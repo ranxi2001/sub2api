@@ -242,6 +242,8 @@ type SystemSettings struct {
 
 	// Available Channels feature (user-facing aggregate view)
 	AvailableChannelsEnabled bool `json:"available_channels_enabled"`
+	PublicTransitEnabled     bool `json:"public_transit_enabled"`
+	PublicTransitPageEnabled bool `json:"public_transit_page_enabled"`
 
 	// Pelican showcase (user-facing gallery of scheduled Pelican HTML results)
 	PelicanShowcaseEnabled bool                  `json:"pelican_showcase_enabled"`
@@ -490,6 +492,8 @@ type PublicSettings struct {
 
 	// Available Channels feature (user-facing aggregate view)
 	AvailableChannelsEnabled bool `json:"available_channels_enabled"`
+	PublicTransitEnabled     bool `json:"public_transit_enabled"`
+	PublicTransitPageEnabled bool `json:"public_transit_page_enabled"`
 
 	// Pelican showcase feature (user-facing gallery; limits stay admin-only)
 	PelicanShowcaseEnabled bool `json:"pelican_showcase_enabled"`

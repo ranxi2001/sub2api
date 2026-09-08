@@ -244,6 +244,8 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyPelicanShowcaseEnabled,
 		SettingKeySubscriptionEnabled,
 		SettingKeyAPIKeyMultiGroupEnabled,
+		SettingKeyPublicTransitEnabled,
+		SettingKeyPublicTransitPageEnabled,
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyPluginManagementEnabled,
@@ -393,8 +395,10 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		AvailableChannelsEnabled: settings[SettingKeyAvailableChannelsEnabled] == "true",
 		PelicanShowcaseEnabled:   settings[SettingKeyPelicanShowcaseEnabled] == "true",
 
-		SubscriptionEnabled:     !isFalseSettingValue(settings[SettingKeySubscriptionEnabled]),
-		APIKeyMultiGroupEnabled: !isFalseSettingValue(settings[SettingKeyAPIKeyMultiGroupEnabled]),
+		SubscriptionEnabled:      !isFalseSettingValue(settings[SettingKeySubscriptionEnabled]),
+		APIKeyMultiGroupEnabled:  !isFalseSettingValue(settings[SettingKeyAPIKeyMultiGroupEnabled]),
+		PublicTransitEnabled:     settings[SettingKeyPublicTransitEnabled] == "true",
+		PublicTransitPageEnabled: publicTransitPageEnabledFromSettings(settings),
 
 		ModelPlazaEnabled:       settings[SettingKeyModelPlazaEnabled] == "true",
 		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
@@ -760,11 +764,13 @@ type PublicSettingsInjectionPayload struct {
 	UsageShowCacheRateToUsers             bool `json:"usage_show_cache_rate_to_users"`
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
 	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
-	ThemePrimary     string  `json:"theme_primary"`
-	ThemeNeutral     string  `json:"theme_neutral"`
-	ThemeRadius      float64 `json:"theme_radius"`
-	ThemeFont        string  `json:"theme_font"`
-	ThemeDefaultMode string  `json:"theme_default_mode"`
+	ThemePrimary             string  `json:"theme_primary"`
+	ThemeNeutral             string  `json:"theme_neutral"`
+	ThemeRadius              float64 `json:"theme_radius"`
+	ThemeFont                string  `json:"theme_font"`
+	ThemeDefaultMode         string  `json:"theme_default_mode"`
+	PublicTransitEnabled     bool    `json:"public_transit_enabled"`
+	PublicTransitPageEnabled bool    `json:"public_transit_page_enabled"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -869,6 +875,8 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ThemeRadius:                           settings.SiteTheme.Radius,
 		ThemeFont:                             settings.SiteTheme.Font,
 		ThemeDefaultMode:                      settings.SiteTheme.DefaultMode,
+		PublicTransitEnabled:                  settings.PublicTransitEnabled,
+		PublicTransitPageEnabled:              settings.PublicTransitPageEnabled,
 	}, nil
 }
 

@@ -435,6 +435,8 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		SubscriptionEnabled:              settings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:          settings.APIKeyMultiGroupEnabled,
 		APIKeyGroupQualityRoutingEnabled: settings.APIKeyGroupQualityRoutingEnabled,
+		PublicTransitEnabled:             settings.PublicTransitEnabled,
+		PublicTransitPageEnabled:         settings.PublicTransitPageEnabled,
 
 		ModelPlazaEnabled:       settings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:   settings.ModelPlazaRequireAuth,

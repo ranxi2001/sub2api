@@ -1,3 +1,4 @@
+import publicTransit from './publicTransit'
 import subsiteAdmin from './subsiteAdmin'
 import companySites from './companySites'
 import teams from './teams'
@@ -258,7 +259,7 @@ export default {
     scope_required: 'Allow at least one permission before activation.', parent_origin_required: 'Embedded apps need at least one allowed parent origin.',
     scopes: { profile: 'Read ID and name', email: 'Read email', 'balance:read': 'Read balance or subscription', 'usage:read': 'Read app spend', 'models:read': 'List models', 'inference:invoke': 'Run models', offline_access: 'Refresh access offline' }
   },
-  ...landing,
+  ...landing, ...publicTransit,
   ...common,
   ...dashboard,
   ...channelMonitorV2,

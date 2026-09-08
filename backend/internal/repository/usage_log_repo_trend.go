@@ -758,6 +758,52 @@ func (r *usageLogRepository) GetAllGroupUsageSummary(ctx context.Context, todayS
 	return r.getAllGroupUsageSummaryFromRollups(ctx, todayStart)
 }
 
+func (r *usageLogRepository) GetGroupCacheUsageSummary(ctx context.Context, since24h, since7d time.Time) ([]usagestats.GroupCacheUsageSummary, error) {
+	// Use one resolution per window. Cumulative means retained daily rollups.
+	// No anonymous request should scan the raw usage log.
+	query := `SELECT m.group_id,
+		SUM(CASE WHEN m.bucket_seconds=300 THEN m.input_tokens ELSE 0 END),
+		SUM(CASE WHEN m.bucket_seconds=300 THEN m.cache_creation_tokens ELSE 0 END),
+		SUM(CASE WHEN m.bucket_seconds=300 THEN m.cache_read_tokens ELSE 0 END),
+		SUM(CASE WHEN m.bucket_seconds=3600 THEN m.input_tokens ELSE 0 END),
+		SUM(CASE WHEN m.bucket_seconds=3600 THEN m.cache_creation_tokens ELSE 0 END),
+		SUM(CASE WHEN m.bucket_seconds=3600 THEN m.cache_read_tokens ELSE 0 END),
+		SUM(CASE WHEN m.bucket_seconds=86400 THEN m.input_tokens ELSE 0 END),
+		SUM(CASE WHEN m.bucket_seconds=86400 THEN m.cache_creation_tokens ELSE 0 END),
+		SUM(CASE WHEN m.bucket_seconds=86400 THEN m.cache_read_tokens ELSE 0 END)
+		FROM channel_monitor_v2_metrics_rollup m
+		JOIN groups g ON g.id=m.group_id AND g.deleted_at IS NULL AND g.status='active' AND NOT g.is_exclusive
+		WHERE (m.bucket_seconds=300 AND m.bucket_start >= $1)
+			OR (m.bucket_seconds=3600 AND m.bucket_start >= $2)
+			OR m.bucket_seconds=86400
+		GROUP BY m.group_id`
+	rows, err := r.sql.QueryContext(ctx, query, since24h, since7d)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var results []usagestats.GroupCacheUsageSummary
+	for rows.Next() {
+		var row usagestats.GroupCacheUsageSummary
+		if err := rows.Scan(&row.GroupID, &row.Last24h.InputTokens, &row.Last24h.CacheCreationTokens, &row.Last24h.CacheReadTokens, &row.Last7d.InputTokens, &row.Last7d.CacheCreationTokens, &row.Last7d.CacheReadTokens, &row.Total.InputTokens, &row.Total.CacheCreationTokens, &row.Total.CacheReadTokens); err != nil {
+			return nil, err
+		}
+		row.Last24h.CacheHitRate = cacheHitRate(row.Last24h.InputTokens, row.Last24h.CacheCreationTokens, row.Last24h.CacheReadTokens)
+		row.Last7d.CacheHitRate = cacheHitRate(row.Last7d.InputTokens, row.Last7d.CacheCreationTokens, row.Last7d.CacheReadTokens)
+		row.Total.CacheHitRate = cacheHitRate(row.Total.InputTokens, row.Total.CacheCreationTokens, row.Total.CacheReadTokens)
+		results = append(results, row)
+	}
+	return results, rows.Err()
+}
+
+func cacheHitRate(inputTokens, cacheCreationTokens, cacheReadTokens int64) float64 {
+	total := inputTokens + cacheCreationTokens + cacheReadTokens
+	if total <= 0 || cacheReadTokens <= 0 {
+		return 0
+	}
+	return float64(cacheReadTokens) / float64(total) * 100
+}
+
 // resolveModelDimensionExpression maps model source type to a safe SQL expression.
 func resolveModelDimensionExpression(modelType string) string {
 	return resolveModelDimensionExpressionWithAlias(modelType, "")
