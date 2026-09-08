@@ -198,3 +198,34 @@ func jsonNonEmptyString(v gjson.Result) (string, bool) {
 	}
 	return v.Str, true
 }
+
+func isOllamaCloudDeepSeekUpstream(account *Account, upstreamModel string) bool {
+	if account == nil {
+		return false
+	}
+	if !isOllamaCloudBaseURL(account.GetOpenAIBaseURL()) {
+		return false
+	}
+	return isDeepSeekModel(upstreamModel)
+}
+
+func applyOllamaCloudRawChatCompletionsRequest(account *Account, upstreamModel string, body []byte) []byte {
+	if !isOllamaCloudDeepSeekUpstream(account, upstreamModel) || len(body) == 0 {
+		return body
+	}
+	return normalizeOllamaCloudChatCompletionsRequest(body)
+}
+
+func applyOllamaCloudRawChatCompletionsResponse(account *Account, upstreamModel string, body []byte) []byte {
+	if !isOllamaCloudDeepSeekUpstream(account, upstreamModel) || len(body) == 0 {
+		return body
+	}
+	return normalizeOllamaCloudChatCompletionsResponseJSON(body)
+}
+
+func applyOllamaCloudRawChatCompletionsSSELine(account *Account, upstreamModel string, line string) string {
+	if !isOllamaCloudDeepSeekUpstream(account, upstreamModel) || line == "" {
+		return line
+	}
+	return normalizeOllamaCloudChatCompletionsSSELine(line)
+}
