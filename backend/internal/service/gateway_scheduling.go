@@ -57,6 +57,11 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 			if !ok {
 				return nil, fmt.Errorf("%w supporting model: %s (composite target platform unknown)", ErrNoAvailableAccounts, requestedModel)
 			}
+			if isCompositePoolDecision(decision) {
+				// 多平台候选池由统一 OpenAI 兼容 selector 选择（openai_gateway_scheduling
+				// 链路）；generic 调度器不消费池，显式失败避免以空平台误调度。
+				return nil, fmt.Errorf("%w supporting model: %s (composite candidate pool %s)", ErrNoAvailableAccounts, requestedModel, strings.Join(decision.CandidatePlatforms, ","))
+			}
 			platform = decision.TargetPlatform
 			requestedModel = decision.UpstreamModel
 			ctx = WithCompositeRouteDecision(ctx, decision)
@@ -1002,6 +1007,9 @@ func (s *GatewayService) resolvePlatform(ctx context.Context, groupID *int64, gr
 			if !ok {
 				return "", false, fmt.Errorf("%w supporting model: %s (composite target platform unknown)", ErrNoAvailableAccounts, requestedModel)
 			}
+			if isCompositePoolDecision(decision) {
+				return "", false, fmt.Errorf("%w supporting model: %s (composite candidate pool %s)", ErrNoAvailableAccounts, requestedModel, strings.Join(decision.CandidatePlatforms, ","))
+			}
 			return decision.TargetPlatform, false, nil
 		}
 		return group.Platform, false, nil
@@ -1018,6 +1026,9 @@ func (s *GatewayService) resolvePlatform(ctx context.Context, groupID *int64, gr
 			}
 			if !ok {
 				return "", false, fmt.Errorf("%w supporting model: %s (composite target platform unknown)", ErrNoAvailableAccounts, requestedModel)
+			}
+			if isCompositePoolDecision(decision) {
+				return "", false, fmt.Errorf("%w supporting model: %s (composite candidate pool %s)", ErrNoAvailableAccounts, requestedModel, strings.Join(decision.CandidatePlatforms, ","))
 			}
 			return decision.TargetPlatform, false, nil
 		}
@@ -2745,7 +2756,7 @@ func (s *GatewayService) isModelSupportedByAccountWithContext(ctx context.Contex
 		return false
 	}
 	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
-		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !explicitModelMappingClaims(*account, publicModel) {
+		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountClaimsModel(account, publicModel) {
 			return false
 		}
 	}
