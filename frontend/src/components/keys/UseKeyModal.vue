@@ -1346,6 +1346,7 @@ function generateRoutedCodexFiles(
     command_code: 'Command Code',
     cline: 'Cline',
     mistral: 'Mistral',
+    ollama_cloud: 'Ollama Cloud',
     composite: 'Composite'
   }
   const label = labels[platform]

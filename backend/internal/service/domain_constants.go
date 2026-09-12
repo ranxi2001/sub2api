@@ -59,7 +59,8 @@ const (
 	PlatformDoubao      = domain.PlatformDoubao
 	PlatformHunyuan     = domain.PlatformHunyuan
 
-	PlatformComposite = domain.PlatformComposite
+	PlatformComposite   = domain.PlatformComposite
+	PlatformOllamaCloud = domain.PlatformOllamaCloud
 	// PlatformKiro is retained for unsupported-platform threshold tests and legacy
 	// account rows. Scheduling-threshold evaluation never pauses kiro accounts.
 	PlatformKiro = "kiro"
