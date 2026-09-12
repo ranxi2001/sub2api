@@ -309,6 +309,8 @@ func (s *OpenAIGatewayService) SelectAccountForTokenCount(
 // NormalizeOpenAICompatiblePlatform 保留走 OpenAI 网关的平台（openai、grok 与多协议
 // API Key 供应商，见平台清单）的原值，其他值一律归一为 openai。调度器据此对账号与请求做精确平台匹配：
 // kimi 分组请求只命中 kimi 账号，语义与 openai/grok 一致。
+// Ollama Cloud 同样必须保留原值：归一为 openai 会让 ollama_cloud 分组去查
+// openai 候选桶，表现为静默空池。
 // （upstream 曾将本函数改为未导出 normalizeOpenAICompatiblePlatform，本分支的
 // handler 调度入口仍需导出，保持导出名。）
 func NormalizeOpenAICompatiblePlatform(platform string) string {
