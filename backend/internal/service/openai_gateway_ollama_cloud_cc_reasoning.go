@@ -1,10 +1,10 @@
 package service
 
 import (
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"strconv"
 	"strings"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
