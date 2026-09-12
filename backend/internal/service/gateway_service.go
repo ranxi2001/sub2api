@@ -1696,6 +1696,19 @@ func availableModelsFromAccounts(accounts []Account, groupID *int64, platform st
 			modelSet[model] = struct{}{}
 			hasAnyMapping = true
 		}
+		if len(mapping) == 0 && acc.IsOllamaCloud() {
+			// ollama_cloud 空 mapping：extra.allowed_models 清单即公开模型
+			// 列表（空映射下公开名=出站名）；无清单（deny-all）账号不贡献
+			// 任何模型名，与 IsModelSupported 的运行时白名单语义一致。
+			if allowed := ollamaCloudOutboundModelNames(&acc); len(allowed) > 0 {
+				hasAnyMapping = true
+				for _, model := range allowed {
+					if acc.IsModelAllowedInGroup(groupID, model) {
+						modelSet[model] = struct{}{}
+					}
+				}
+			}
+		}
 		// 没有映射的账号默认支持全部模型；在本分组被限制时改为公布限制清单里的具体模型名。
 		if len(mapping) == 0 && !acc.hasOAuthInitialModelSelection() {
 			for _, model := range groupAllowedConcreteModels(&acc, groupID) {

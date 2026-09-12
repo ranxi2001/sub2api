@@ -1488,6 +1488,13 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
+	// ollama_cloud 无静态默认模型列表（defaultModelIDsForPlatform 返回空）：
+	// 账号侧清单缺失时返回空列表，不得回落 Claude 默认模型。
+	if platform == service.PlatformOllamaCloud {
+		writeModelsListResponse(c, []claude.Model{})
+		return
+	}
+
 	writeModelsListResponse(c, claude.DefaultModels)
 }
 
