@@ -341,6 +341,7 @@ export const GROK_BASE_URL_PRESETS: GrokBaseUrlPreset[] = [
 
 export type CnAccountMode = 'payg' | 'coding'
 export type OpenCodeAccountMode = 'zen' | 'go'
+export type OllamaCloudAccountMode = 'ollama_legacy' | 'ollama_credits'
 export type CnProviderPlatform = 'kimi' | 'zhipu' | 'deepseek' | 'minimax'
 
 /** adaptive 按入站协议（或按模型规则）选择原生端点。 */
@@ -421,6 +422,12 @@ export const OPENCODE_GO_BASE_URL = builtinModeBaseUrl('opencode_go', 'go', 'cha
 export const OPENCODE_GO_ANTHROPIC_BASE_URL = builtinModeBaseUrl('opencode_go', 'go', 'anthropic')
 export const OPENCODE_ZEN_BASE_URL = builtinModeBaseUrl('opencode_go', 'zen', 'chat_completions')
 export const OPENCODE_ZEN_ANTHROPIC_BASE_URL = builtinModeBaseUrl('opencode_go', 'zen', 'anthropic')
+
+// Ollama Cloud 默认端点（与后端 service/domain_constants.go 的 DefaultOllamaCloudBaseURL /
+// DefaultOllamaCloudAnthropicBaseURL 一字不差）。anthropic 档不带 /v1：后端按协议拼接
+// /v1/messages，预设若带 /v1 会拼出 /v1/v1/messages 静默 404。
+export const OLLAMA_BASE_URL = 'https://ollama.com/v1'
+export const OLLAMA_ANTHROPIC_BASE_URL = 'https://ollama.com'
 
 export function isOpenCodeGoPlatform(platform: string): boolean {
   return platform === 'opencode_go'
