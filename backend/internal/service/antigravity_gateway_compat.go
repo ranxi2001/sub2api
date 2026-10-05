@@ -83,13 +83,22 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "model is required")
 	}
 
-	responsesRequest, err := chatCompletionsToResponses(settingServiceConfig(s.settingService), &request)
+	responsesRequest, err := apicompat.ChatCompletionsToResponsesForGeminiWithMinOutputTokens(
+		&request,
+		configuredMinOutputTokens(settingServiceConfig(s.settingService)),
+	)
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 	}
 	claudeRequest, err := convertAntigravityCompatResponsesToAnthropic(responsesRequest)
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+	}
+	mappedModel := s.getAntigravityCompatMappedModel(account, request.Model, (*antigravity.ThinkingConfig)(claudeRequest.Thinking))
+	if !strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
+		if _, err := apicompat.ChatCompletionsToResponses(&request); err != nil {
+			return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		}
 	}
 	preserveChatCompletionTokenLimit(&request, claudeRequest)
 	claudeRequest.Stream = request.Stream
@@ -269,6 +278,12 @@ func (s *AntigravityGatewayService) forwardAntigravityCompat(
 	}
 
 	return s.consumeAntigravityCompatResponse(ctx, c, account, call, result.resp)
+}
+
+func (s *AntigravityGatewayService) getAntigravityCompatMappedModel(account *Account, originalModel string, thinking *antigravity.ThinkingConfig) string {
+	mappedModel := s.getMappedModelForThinkingLevel(account, originalModel, geminiThinkingLevelFromClaudeThinking(thinking))
+	thinkingEnabled := thinking != nil && (thinking.Type == "enabled" || thinking.Type == "adaptive")
+	return applyThinkingModelSuffix(mappedModel, thinkingEnabled)
 }
 
 func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
