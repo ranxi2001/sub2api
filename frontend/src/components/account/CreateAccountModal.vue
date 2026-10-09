@@ -4623,6 +4623,7 @@ import {
   isCNProviderPlatform,
   isHeaderOverrideCapable,
   isMultiProtocolApiKeyPlatform,
+  parseOllamaMonthlyCreditUsd,
   providerAccountModes,
   providerModeLabel,
   providerNativeProtocols,
@@ -6987,17 +6988,15 @@ const handleSubmit = async () => {
   // account_mode 路由额度/余额探测，按 api_protocol 路由转发端点与格式。注意这些 apikey
   // 平台走本函数的通用路径（直接 doCreateAccount），不经过 createAccountAndFinish。
   if (isMultiProtocolApiKeyPlatform(form.platform)) {
-    if (form.platform === 'ollama_cloud') {
-      // Ollama Cloud 双额度模式：credits 需同时录入月度信用额度（USD）作为分母。
-      credentials.account_mode = ollamaAccountMode.value
-      if (ollamaAccountMode.value === 'ollama_credits') {
-        const monthlyCreditUsd = Number.parseFloat(ollamaMonthlyCreditUsdInput.value)
-        if (Number.isFinite(monthlyCreditUsd) && monthlyCreditUsd > 0) {
-          credentials.monthly_credit_usd = monthlyCreditUsd
-        }
+    credentials.account_mode = currentOpenCodeOrCNMode()
+    if (form.platform === 'ollama_cloud' && ollamaAccountMode.value === 'ollama_credits') {
+      // Ollama Cloud credits 模式需同时录入月度信用额度（USD）作为分母。
+      const monthlyCreditUsd = parseOllamaMonthlyCreditUsd(ollamaMonthlyCreditUsdInput.value)
+      if (monthlyCreditUsd === null) {
+        appStore.showError(t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsdInvalid'))
+        return
       }
-    } else {
-      credentials.account_mode = form.platform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value
+      credentials.monthly_credit_usd = monthlyCreditUsd
     }
     credentials.api_protocol = apiProtocol.value
     if (apiProtocol.value === 'adaptive') {
