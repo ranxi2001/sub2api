@@ -543,6 +543,25 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			})
 		}
 
+		// 池委派 OpenAI 网关链的结果按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
+		submitDelegatedUsage := func() {
+			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
+			if isPoolAttempt {
+				quotaPlatform = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)
+			}
+			h.submitDelegatedOpenAIUsage(c, delegatedOpenAIUsage{
+				Result:             delegatedResult,
+				APIKey:             apiKey,
+				Account:            account,
+				Subscription:       subscription,
+				QuotaPlatform:      quotaPlatform,
+				PricingAt:          pricingAt,
+				RequestPayloadHash: service.HashUsageRequestPayload(body),
+				ChannelUsageFields: clientRequestedUsageFields(c, attemptChannelMapping, reqModel, delegatedResult.UpstreamModel),
+				LogComponent:       "handler.gateway.responses",
+			})
+		}
+
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
@@ -577,7 +596,11 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			// The response is already committed, so the client retries; send that
 			// retry through scheduling again instead of back to this account.
 			h.gatewayService.ReleaseStickySessionAfterCommittedNoContent(context.WithoutCancel(requestCtx), apiKey.GroupID, sessionHash, account.ID, err)
-			if result != nil {
+			// 委派链流中断与 OpenAI handler 同语义：上游已计量的部分 usage 照常入账（#5148）；
+			// failover 错误恒定 result=nil，不会重复计费。
+			if delegatedResult != nil {
+				submitDelegatedUsage()
+			} else if result != nil {
 				submitForwardUsage(result)
 			}
 			return
@@ -585,21 +608,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 
 		// 6. Record usage
 		if delegatedResult != nil {
-			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
-			if isPoolAttempt {
-				quotaPlatform = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)
-			}
-			h.submitDelegatedOpenAIUsage(c, delegatedOpenAIUsage{
-				Result:             delegatedResult,
-				APIKey:             apiKey,
-				Account:            account,
-				Subscription:       subscription,
-				QuotaPlatform:      quotaPlatform,
-				PricingAt:          pricingAt,
-				RequestPayloadHash: service.HashUsageRequestPayload(body),
-				ChannelUsageFields: clientRequestedUsageFields(c, attemptChannelMapping, reqModel, delegatedResult.UpstreamModel),
-				LogComponent:       "handler.gateway.responses",
-			})
+			submitDelegatedUsage()
 			return
 		}
 		submitForwardUsage(result)
