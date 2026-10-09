@@ -371,6 +371,8 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			forwardBody = h.gatewayService.ReplaceModelInBody(body, attemptChannelMapping.MappedModel)
 		}
 		var result *service.ForwardResult
+		// 池委派 OpenAI 网关链时的原始结果：按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
+		var delegatedResult *service.OpenAIForwardResult
 		setActualUpstreamEndpoint(c, "")
 		var probeResponse *probePenaltyResponse
 		if account.ProbePenaltyMinimum() > 0 {
@@ -424,6 +426,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			// 包装。defaultMappedModel 传 ""，与 OpenAI handler CC 路径一致。
 			openAIResult, delegateErr := h.openAIGatewayService.ForwardAsChatCompletions(
 				attemptCtx, c, account, forwardBody, poolPromptCacheKey, "")
+			delegatedResult = openAIResult
 			result = adaptOpenAIForwardResultToForwardResult(openAIResult)
 			err = delegateErr
 		} else {
@@ -540,6 +543,24 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		}
 
 		// 6. Record usage
+		if delegatedResult != nil {
+			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
+			if isPoolAttempt {
+				quotaPlatform = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)
+			}
+			h.submitDelegatedOpenAIUsage(c, delegatedOpenAIUsage{
+				Result:             delegatedResult,
+				APIKey:             apiKey,
+				Account:            account,
+				Subscription:       subscription,
+				QuotaPlatform:      quotaPlatform,
+				PricingAt:          pricingAt,
+				RequestPayloadHash: service.HashUsageRequestPayload(body),
+				ChannelUsageFields: clientRequestedUsageFields(c, attemptChannelMapping, reqModel, delegatedResult.UpstreamModel),
+				LogComponent:       "handler.gateway.chat_completions",
+			})
+			return
+		}
 		submitForwardUsage(result)
 		return
 	}

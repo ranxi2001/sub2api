@@ -44,6 +44,9 @@ func (s *GatewayService) ForwardAsResponses(
 
 	body = filterDeepSeekRequest(body, account)
 	startTime := time.Now()
+	if err := rejectGeminiAccountOnAnthropicChain(account); err != nil {
+		return nil, err
+	}
 
 	normalizedBody, normalized, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
 	if err != nil {

@@ -41,6 +41,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 
 	body = filterDeepSeekRequest(body, account)
 	startTime := time.Now()
+	if err := rejectGeminiAccountOnAnthropicChain(account); err != nil {
+		return nil, err
+	}
 
 	// 1. Parse Chat Completions request
 	var ccReq apicompat.ChatCompletionsRequest
