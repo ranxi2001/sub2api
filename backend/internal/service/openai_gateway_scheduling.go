@@ -378,7 +378,7 @@ func openAISchedulingModelSupported(ctx context.Context, account *Account, reque
 		return true
 	}
 	if openAICompositePoolActive(ctx) {
-		return CompositeAccountClaimsModel(account, requestedModel) || account.IsOpenAIPassthroughEnabled()
+		return CompositeAccountMeetsClaimTier(ctx, account, requestedModel) || account.IsOpenAIPassthroughEnabled()
 	}
 	requireCompact := len(compact) > 0 && compact[0]
 	return supportsOpenAIRequestModel(account, requestedModel, requireCompact, oauth429CompactModel(ctx))
@@ -486,7 +486,7 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	// non-owner would forward the raw public alias and get model_not_found or
 	// hit an unrelated same-name upstream model.
 	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
-		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountClaimsModel(account, publicModel) {
+		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountMeetsClaimTier(ctx, account, publicModel) {
 			return "account_model_not_owned"
 		}
 	}

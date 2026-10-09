@@ -1291,7 +1291,7 @@ func (s *GatewayService) gatewaySchedulingModelSupported(ctx context.Context, ac
 		return true
 	}
 	if GenericCompositePoolActive(ctx) {
-		return CompositeAccountClaimsModel(account, requestedModel)
+		return CompositeAccountMeetsClaimTier(ctx, account, requestedModel)
 	}
 	var groupID *int64
 	if len(groups) > 0 {
@@ -2857,7 +2857,7 @@ func (s *GatewayService) isModelSupportedByAccountWithContext(ctx context.Contex
 		return false
 	}
 	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
-		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountClaimsModel(account, publicModel) {
+		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountMeetsClaimTier(ctx, account, publicModel) {
 			return false
 		}
 	}
