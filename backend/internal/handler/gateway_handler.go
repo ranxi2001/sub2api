@@ -185,6 +185,19 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	bindRequestedReasoningEffort(c, body, reqModel)
 	ensureCompositeTargetPlatform(c, apiKey, reqModel)
 	reasoningPolicyRewrites := false
+	if service.GenericCompositePoolActive(c.Request.Context()) {
+		if policyBody, err := prepareOpenAIReasoningEffortPolicyForMessagesRequest(c, apiKey, body); err != nil {
+			respondOpenAIReasoningEffortPolicyError(c, err, h.errorResponse)
+			return
+		} else if !bytes.Equal(policyBody, body) {
+			if err := parsedReq.ReplaceBody(policyBody); err != nil {
+				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to apply reasoning effort policy")
+				return
+			}
+			body = policyBody
+			reasoningPolicyRewrites = true
+		}
+	}
 	if policyBody, changed, err := applyAnthropicReasoningEffortPolicyForRequest(c, apiKey, body); err != nil {
 		respondOpenAIReasoningEffortPolicyError(c, err, h.errorResponse)
 		return
