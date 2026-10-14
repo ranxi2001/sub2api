@@ -233,8 +233,10 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 // array into a Responses API input items array.
 func convertChatMessagesToResponsesInput(msgs []ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
 	var out []ResponsesInputItem
+	messageInputIndexes := make([]int, len(msgs))
 	legacyIDs := legacyFunctionCallIDs{msgs: msgs}
-	for _, m := range msgs {
+	for messageIndex, m := range msgs {
+		messageInputIndexes[messageIndex] = len(out)
 		switch {
 		case m.Role == "assistant" && m.FunctionCall != nil && len(m.ToolCalls) == 0:
 			m.ToolCalls = []ChatToolCall{{
@@ -247,11 +249,11 @@ func convertChatMessagesToResponsesInput(msgs []ChatMessage, anthropicCache bool
 		}
 		items, err := chatMessageToResponsesItems(m, anthropicCache)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out = append(out, items...)
 	}
-	return out, nil
+	return out, messageInputIndexes, nil
 }
 
 func validateChatAudioParts(parts []json.RawMessage) error {
