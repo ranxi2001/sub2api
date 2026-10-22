@@ -1423,6 +1423,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		historyLost := false
 		var bridgeReplayInput []json.RawMessage
 		bridgeReplayInputExists := false
+		bridgeLastResponseID := ""
 		var bridgeAccountFailoverInput []json.RawMessage
 		bridgeAccountFailoverInputExists := false
 		var bridgeAccountFailoverTools json.RawMessage
@@ -1441,6 +1442,15 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					)
 					return err
 				}
+			}
+			// HTTP cannot resolve an opaque parent; only this connection's replay can.
+			if parent := currentBridgePayload.previousResponseID; parent != "" &&
+				(parent != bridgeLastResponseID || !bridgeReplayInputExists || len(bridgeReplayInput) == 0) {
+				return NewOpenAIWSClientCloseError(
+					coderws.StatusPolicyViolation,
+					"previous_response_id cannot be resolved on this connection; resend full input without previous_response_id",
+					nil,
+				)
 			}
 			if hooks != nil && hooks.BeforeTurn != nil {
 				if err := hooks.BeforeTurn(turn); err != nil {
@@ -1765,6 +1775,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			responseID := strings.TrimSpace(result.RequestID)
 			if smartStrict && !warmupHandled {
 				smartSession.LastResponse = responseID
+			}
+			bridgeLastResponseID = ""
+			if result.UpstreamTerminalEvent == "response.completed" || result.UpstreamTerminalEvent == "response.done" {
+				bridgeLastResponseID = responseID
 			}
 			if responseID != "" && stateStore != nil && !warmupHandled {
 				ttl := s.openAIWSResponseStickyTTL()
