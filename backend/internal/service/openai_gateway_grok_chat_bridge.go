@@ -543,6 +543,9 @@ func (s *OpenAIGatewayService) forwardGrokChatCompletionsViaResponses(
 
 	responsesReq, err := chatCompletionsToResponses(s.cfg, &chatReq)
 	if err != nil {
+		if writeChatInputAudioValidationError(c, err) {
+			return nil, fmt.Errorf("%w: %w", errInvalidGatewayRequest, fmt.Errorf("convert grok chat completions to responses: %w", err))
+		}
 		return nil, rejectGatewayRequest(c, writeChatCompletionsError, err.Error(), err)
 	}
 	responsesReq.Model = upstreamModel

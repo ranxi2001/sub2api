@@ -346,6 +346,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 			err = apicompat.PreserveChatToolFileIDs(&chatReq, responsesReq, false)
 		}
 		if err != nil {
+			if writeChatInputAudioValidationError(c, err) {
+				return nil, fmt.Errorf("%w: %w", errInvalidGatewayRequest, fmt.Errorf("convert chat completions to responses: %w", err))
+			}
 			return nil, rejectGatewayRequest(c, writeChatCompletionsError, err.Error(), fmt.Errorf("convert chat completions to responses: %w", err))
 		}
 		responsesReq.Model = upstreamModel

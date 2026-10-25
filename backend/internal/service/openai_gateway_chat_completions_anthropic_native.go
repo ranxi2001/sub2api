@@ -60,6 +60,9 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	// 2. Convert CC → Responses → Anthropic (chained conversion)
 	responsesReq, err := apicompat.ChatCompletionsToResponsesForAnthropic(&ccReq)
 	if err != nil {
+		if writeChatInputAudioValidationError(c, err) {
+			return nil, fmt.Errorf("%w: %w", errInvalidGatewayRequest, fmt.Errorf("convert chat completions to responses: %w", err))
+		}
 		return nil, rejectGatewayRequest(c, writeChatCompletionsError, "Failed to convert request", fmt.Errorf("convert chat completions to responses: %w", err))
 	}
 	if supportsDeepSeekFileIDs(account) {
