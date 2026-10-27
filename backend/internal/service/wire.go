@@ -1069,6 +1069,7 @@ var ProviderSet = wire.NewSet(
 	ProvideAPIKeyServiceWithGroupProtection,
 	NewGroupAntiDistillationService,
 	NewSecurityPenaltyService,
+	NewMCPOAuthService,
 	ProvideAPIKeyAuthCacheInvalidator,
 	ProvideAuthCacheInvalidationWorker,
 	NewGroupService,
