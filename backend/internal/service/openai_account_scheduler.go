@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"go.uber.org/zap"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"golang.org/x/sync/singleflight"
 )
 
