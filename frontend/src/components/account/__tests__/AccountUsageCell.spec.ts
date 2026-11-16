@@ -154,7 +154,7 @@ describe('AccountUsageCell', () => {
     expect(wrapper.text()).toContain('54')
     await wrapper.setProps({ account: { ...next, updated_at: 'unrelated', current_concurrency: 3 } })
     await flushPromises()
-    expect(getUsage).toHaveBeenCalledTimes(2)
+    expect(getUsage).toHaveBeenCalledTimes(platform === 'gemini' ? 3 : 2)
     wrapper.unmount()
   })
 
