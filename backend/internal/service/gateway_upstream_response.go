@@ -1025,6 +1025,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	needModelReplace := originalModel != mappedModel
 	clientModel := compositeClientModel(ctx, "")
 	status := &anthropicCompatStream{body: resp.Body, maxLineSize: maxLineSize, pump: &anthropicNativeLinePump{interval: streamInterval}}
+	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	var terminalFrames strings.Builder
 	pendingBytes := 0
 	useNoopDeltaKeepalive := c != nil && c.Request != nil && shouldUseClaudeCodeNoopDeltaKeepalive(c.GetHeader("User-Agent"))
@@ -1265,7 +1266,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 		kind := gjson.Get(data, "type").String()
 		hold := kind == "message_stop" || (kind == "message_delta" && gjson.Get(data, "delta.stop_reason").String() != "")
-		for _, block := range outputBlocks {
+		for _, block := range restoreToolNameSSEBlocks(toolNameRestorer, outputBlocks) {
 			if hold {
 				if len(block) > 2*maxLineSize-terminalFrames.Len() {
 					return errAnthropicSSEFrameTooLarge
