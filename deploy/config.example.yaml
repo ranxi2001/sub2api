@@ -304,6 +304,12 @@ gateway:
   # Takes precedence over owner opt-out, 400/409 history rebuild and lossy restart.
   # See docs/openai-legacy-compatibility.md; restart all traffic-serving nodes together.
   openai_legacy_compatibility_mode: false
+  # Opt out of OpenAI gateway transport cooldowns (30 seconds for network reachability, 10 minutes for rejected proxy credentials).
+  # Env: GATEWAY_DISABLE_OPENAI_TRANSPORT_ERROR_COOLDOWN=true; default false retains protection.
+  # Errors/Ops and bounded request failover remain; HTTP 401/403/429, quota/model limits,
+  # stream timeouts and token-refresh cooldowns are unchanged. Existing cooldowns and admin pauses are not cleared.
+  # With shared egress still broken, later requests retry it: this does not repair DNS/proxies or guarantee faster models.
+  disable_openai_transport_error_cooldown: false
   # Grok text Responses first-byte timeout (seconds, 0=disabled; default 120)
   # Grok 文本 Responses 首字节超时时间（秒，0=禁用；默认 120）
   grok_response_header_timeout: 120

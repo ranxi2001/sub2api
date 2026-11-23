@@ -1377,7 +1377,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 						ResponseBody:           body,
 						RetryableOnSameAccount: true,
 					}
-					if usesOpenAIOAuthRetryAffinity(account) && !classifyUpstreamTransportError(ev.err).Persistent {
+					if usesOpenAIOAuthRetryAffinity(account) && classifyUpstreamTransportError(ev.err) == upstreamTransportTransient {
 						failoverErr.preserveOpenAIOAuthBinding()
 					}
 					return nil, failoverErr
