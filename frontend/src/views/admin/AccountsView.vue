@@ -666,7 +666,7 @@ const loadProxyCatalog = async () => {
   proxiesLoading.value = true
   proxiesLoadError.value = false
   try {
-    const result = await adminAPI.proxies.getAll()
+    const result = await adminAPI.proxies.getAllWithCount()
     if (!accountViewDisposed) proxies.value = result
   } catch (error) {
     if (!accountViewDisposed) proxiesLoadError.value = true
