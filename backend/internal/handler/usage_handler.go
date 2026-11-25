@@ -116,14 +116,13 @@ func (h *UsageHandler) userUsageLogs(c *gin.Context, records []service.UsageLog)
 		exposed = h.channelService.ResponseModelExposedChannels(c.Request.Context(), ids)
 	}
 
-	acceptLanguage := c.GetHeader("Accept-Language")
 	out := make([]dto.UsageLog, 0, len(records))
 	for i := range records {
 		item := h.userUsageLogDTO(c, &records[i], h.userMaySeeUpstreamResponseModel(c))
 		if records[i].ChannelID != nil && exposed[*records[i].ChannelID] {
 			item.ApplyResponseModel(&records[i])
 		}
-		out = append(out, *item.Localized(acceptLanguage))
+		out = append(out, *item)
 	}
 	return out
 }
@@ -324,7 +323,14 @@ func (h *UsageHandler) List(c *gin.Context) {
 	}
 
 	if isObserverUsageRequest(c) {
-		response.Paginated(c, h.userUsageLogs(c, records), result.Total, page, pageSize)
+		out := make([]dto.AdminUsageLog, 0, len(records))
+		for i := range records {
+			out = append(out, *dto.UsageLogFromServiceAdmin(&records[i]))
+		}
+		response.Paginated(c, out, result.Total, page, pageSize)
+		return
+	}
+	response.Paginated(c, h.userUsageLogs(c, records), result.Total, page, pageSize)
 }
 
 // ListErrors handles listing the current user's failed requests (redacted).
