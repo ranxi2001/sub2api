@@ -90,20 +90,11 @@ func shouldPreserveOpenAIResponsesNoneReasoningEffort(account *Account, model st
 	return baseURL == "" || isOfficialOpenAIModelsBaseURL(baseURL)
 }
 
-// K3.1 treats none as an explicit unsupported request, not a catalog
-// placeholder. Preserve it after resolving aliases so upstream can reject it.
-func isKimiK31RequestModel(account *Account, model string) bool {
-	if account != nil {
-		model = account.GetMappedModel(model)
-	}
-	return isKimiK31Model(model)
-}
-
 // Codex 0.149.0 needs a single advertised effort to directly select a visible
 // non-reasoning model. Treat that catalog-only "none" value as omission for
 // compatible upstreams, while preserving official OpenAI request semantics.
 func filterOpenAIResponsesNoneReasoningEffortForAccount(account *Account, body []byte) ([]byte, error) {
-	if len(body) == 0 || shouldPreserveOpenAIResponsesNoneReasoningEffort(account, gjson.GetBytes(body, "model").Str) || isKimiK31RequestModel(account, gjson.GetBytes(body, "model").String()) {
+	if len(body) == 0 || shouldPreserveOpenAIResponsesNoneReasoningEffort(account, gjson.GetBytes(body, "model").Str) {
 		return body, nil
 	}
 
@@ -132,9 +123,6 @@ func filterOpenAIResponsesNoneReasoningEffortForAccount(account *Account, body [
 func deleteOpenAIResponsesNoneReasoningEffortFromObject(account *Account, body map[string]any) {
 	model, _ := body["model"].(string)
 	if body == nil || shouldPreserveOpenAIResponsesNoneReasoningEffort(account, model) {
-		return
-	}
-	if model, _ := body["model"].(string); isKimiK31RequestModel(account, model) {
 		return
 	}
 	if effort, ok := body["reasoning_effort"].(string); ok && strings.EqualFold(strings.TrimSpace(effort), "none") {
