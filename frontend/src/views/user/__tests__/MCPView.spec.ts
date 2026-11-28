@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MCPView from '../MCPView.vue'
@@ -22,6 +23,7 @@ const mounted: ReturnType<typeof mount>[] = []
 function render() {
   const wrapper = mount(MCPView, {
     global: {
+      plugins: [createPinia()],
       stubs: {
         BaseDialog: {
           props: ['show', 'title'], emits: ['close'],
