@@ -73,7 +73,7 @@ createApp(component).use(pinia).use(router).use(createI18n({legacy:false,locale:
       for (const lang of ['zh','en']) for (const scenario of ['overview','channels',...(mode==='after'?['mcp']:[])]) {
         await page.goto(`http://127.0.0.1:4197/${suffix}.html?scenario=${scenario}&lang=${lang}`)
         if (scenario==='channels') {
-          await page.getByRole('button',{name:lang==='zh'?'创建渠道':'Create Channel',exact:true}).click()
+          await page.getByRole('button',{name:lang==='zh'?'创建渠道':'Create Channel',exact:true}).first().click()
           await page.getByRole('dialog').waitFor()
           const control = page.getByTestId('channel-expose-response-model')
           assert.equal(await control.count(),mode==='after'?1:0)
