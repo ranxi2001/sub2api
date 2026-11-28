@@ -266,7 +266,7 @@ func TestChatToolOutputLiftsURLImageAlongsideUnsupportedFiles(t *testing.T) {
 }
 
 func TestChatToolOutputNestedInlineFiles(t *testing.T) {
-	const parts = `[{"type":"input_image","image_url":"https://example.com/tool.png"},{"type":"input_file","file_data":"data:application/pdf;base64,cGRm"},{"type":"file","file_id":"nested-id","file_data":"cGRm"}]`
+	const parts = `[{"type":"input_image","image_url":"https://example.com/tool.png"},{"type":"input_file","file_data":"data:application/pdf;base64,cGRm"},{"type":"file","file_id":"nested-id","file_data":"cGRm"},{"type":"input_image","file_id":"unvalidated-image"},{"type":"image_url","file_id":"unvalidated-alias","image_url":{"url":" "}}]`
 	const marker = `{"type":"input_text","text":"[Tool output media moved to the following user message]"}`
 	const wrapped = `{"sequence":9007199254740993,"content":` + parts + `}`
 	for _, tc := range []struct{ name, output, want string }{

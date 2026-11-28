@@ -15,7 +15,17 @@ import (
 // Filter before conversion: for example, a Messages server tool could otherwise
 // become an ordinary function with the same name. Keep the input for failover.
 func filterDeepSeekRequest(body []byte, account *Account) []byte {
-	return filterDeepSeekRequestObject(body, account, true)
+	original := parseRawJSONView(body)
+	body = filterDeepSeekRequestObject(body, account, true)
+	if response := original.Get("response"); response.IsObject() {
+		// HTTP omits empty declarations. A removed root catalog must still
+		// override any shadowed catalog in the envelope.
+		if original.Get("tools").Exists() && !gjson.GetBytes(body, "tools").Exists() {
+			body, _ = sjson.DeleteBytes(body, "response.tools")
+		}
+		body = filterDeepSeekEnvelope(body, account, "response", true)
+	}
+	return body
 }
 
 func filterDeepSeekRequestObject(body []byte, account *Account, omitEmptyTools bool) []byte {
@@ -198,17 +208,39 @@ func stripDeepSeekTools(body []byte, path string, tools gjson.Result, omitEmpty 
 }
 
 func filterDeepSeekFrameEnvelope(body []byte, account *Account, field string) []byte {
+	return filterDeepSeekEnvelope(body, account, field, false)
+}
+
+func filterDeepSeekEnvelope(body []byte, account *Account, field string, omitEmptyTools bool) []byte {
 	inner := gjson.GetBytes(body, field)
 	if !inner.IsObject() {
 		return body
 	}
 	raw := []byte(inner.Raw)
-	filtered := filterDeepSeekRequestObject(raw, account, false)
+	filtered := filterDeepSeekRequestObject(raw, account, omitEmptyTools)
 	if bytes.Equal(raw, filtered) {
 		return body
 	}
 	body, _ = sjson.SetRawBytes(body, field, filtered)
 	return body
+}
+
+// Visit the root first so a declaration, including null, takes precedence
+// over the corresponding response.create default regardless of key order.
+// The visitor tracks which fields it has seen and may stop either scan early.
+func visitOpenAIResponseFields(root gjson.Result, visit func(gjson.Result, gjson.Result) bool) {
+	var response gjson.Result
+	more := true
+	root.ForEach(func(key, value gjson.Result) bool {
+		if key.Str == "response" && !response.Exists() {
+			response = value
+		}
+		more = visit(key, value)
+		return more
+	})
+	if more && response.IsObject() {
+		response.ForEach(visit)
+	}
 }
 
 // Wrapped response.create fields are defaults. An explicit root value, even

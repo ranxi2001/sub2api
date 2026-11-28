@@ -180,9 +180,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, err
 	}
 	ctx = withOpenAITransportRoute(ctx, "http", "native", "", "")
-	// A rebuilt OAuth request first verifies its original input and controls.
-	// Its HTTP projection applies the Codex web tool filter after that check.
-	if recovery := openAIAgentRecoveryFromContext(ctx); recovery == nil || !recovery.omittedHistory || !account.IsOpenAIOAuthLike() {
+	// Protected native history was verified by prepareOpenAIAgentOAuthReplay.
+	// Both account types verify rebuilt history in prepareOpenAI409HTTPProjection.
+	if recovery := openAIAgentRecoveryFromContext(ctx); recovery == nil || (!recovery.omittedHistory && !recovery.nativeReplayPrepared) {
 		body = filterDeepSeekRequest(body, account)
 	}
 	beginUpstreamResponseModelObservation(c)

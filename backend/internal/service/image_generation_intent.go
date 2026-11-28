@@ -137,7 +137,7 @@ func openAIImageGenerationIntent(endpoint string, requestedModel string, body []
 func imageGenerationDeclarationsFromRoot(root gjson.Result) bool {
 	var modelSeen, toolsSeen, inputSeen, toolChoiceSeen bool
 	imageIntent := false
-	root.ForEach(func(key, value gjson.Result) bool {
+	visitOpenAIResponseFields(root, func(key, value gjson.Result) bool {
 		// GetBytes returns the first duplicate key; retain that behavior while walking the root once.
 		switch key.Str {
 		case "model":
@@ -171,7 +171,7 @@ func imageGenerationDeclarationsFromRoot(root gjson.Result) bool {
 func explicitImageGenerationDeclarationsFromRoot(root gjson.Result) bool {
 	var modelSeen, toolsSeen, toolChoiceSeen bool
 	imageIntent := false
-	root.ForEach(func(key, value gjson.Result) bool {
+	visitOpenAIResponseFields(root, func(key, value gjson.Result) bool {
 		switch key.Str {
 		case "model":
 			if !modelSeen {
@@ -205,13 +205,16 @@ func IsImageGenerationIntentMap(endpoint string, requestedModel string, reqBody 
 	if reqBody == nil {
 		return false
 	}
-	if isOpenAIImageGenerationModel(firstNonEmptyString(reqBody["model"])) {
-		return true
+	response, _ := reqBody["response"].(map[string]any)
+	field := func(name string) any {
+		if value, present := reqBody[name]; present {
+			return value
+		}
+		return response[name]
 	}
-	if hasOpenAIImageGenerationTool(reqBody) {
-		return true
-	}
-	return openAIAnyToolChoiceSelectsImageGeneration(reqBody["tool_choice"])
+	return isOpenAIImageGenerationModel(firstNonEmptyString(field("model"))) ||
+		toolsContainImageGeneration(field("tools")) || inputContainsImageGenerationTool(field("input")) ||
+		openAIAnyToolChoiceSelectsImageGeneration(field("tool_choice"))
 }
 
 // IsImageGenerationEndpoint identifies dedicated generated-image endpoints.
@@ -568,11 +571,18 @@ func mayContainExplicitImageGenerationIntent(body []byte) bool {
 	if bytes.Contains(body, []byte("_generation")) || bytes.Contains(body, []byte(`\u`)) {
 		return true
 	}
-	if isOpenAIImageGenerationModel(gjson.GetBytes(body, "model").String()) {
+	root := parseRawJSONView(body)
+	field := func(name string) gjson.Result {
+		if value := root.Get(name); value.Exists() {
+			return value
+		}
+		return root.Get("response." + name)
+	}
+	if isOpenAIImageGenerationModel(field("model").String()) {
 		return true
 	}
 	if !bytes.Contains(body, []byte("_gen")) || !bytes.Contains(body, []byte("_choice")) {
 		return false
 	}
-	return strings.Contains(gjson.GetBytes(body, "tool_choice").Raw, "image_gen")
+	return strings.Contains(field("tool_choice").Raw, "image_gen")
 }

@@ -563,15 +563,18 @@ func prepareOpenAI409KnownReadableReplay(raw []byte) ([]byte, error) {
 // input. Model mappings and transport flags are independently account-specific.
 func openAI409ControlsDigest(raw []byte) [32]byte {
 	fields := []string{"tools", "tool_choice", "parallel_tool_calls", "instructions", "functions", "function_call"}
-	selected := make(map[string]any, len(fields))
-	// Bind legacy inputs to the same immutable source before converting them.
-	// Keep the digest of requests without aliases byte-for-byte compatible.
+	root := parseRawJSONView(raw)
+	if root.Get("response").IsObject() {
+		for _, field := range openAI409ControlFields {
+			fields = append(fields, "response."+field)
+		}
+	}
+	// Only the original four controls use a placeholder when absent.
+	// Bind present aliases and envelope fields, including explicit null.
+	selected := map[string]any{"tools": nil, "tool_choice": nil, "parallel_tool_calls": nil, "instructions": nil}
 	for _, field := range fields {
-		value := gjson.GetBytes(raw, field)
+		value := root.Get(field)
 		if !value.Exists() {
-			if field != "functions" && field != "function_call" {
-				selected[field] = nil
-			}
 			continue
 		}
 		decoder := json.NewDecoder(strings.NewReader(value.Raw))
@@ -683,6 +686,20 @@ func prepareOpenAI409OAuthReplay(ctx context.Context, c *gin.Context, body map[s
 	if err := checkOpenAIRecoveryProjectionSource(ctx, "oauth_projection_source", before, r); err != nil {
 		return err
 	}
+	httpReplay := c != nil && c.Request != nil && c.Request.Method == http.MethodPost && GetOpenAIClientTransport(c) != OpenAIClientTransportWS
+	if !httpReplay {
+		// The WS wire compacts declaration IDs and matching item references.
+		// The native HTTP replay builder preserves the verified input IDs.
+		normalized, changed, err := normalizeCodexAdditionalToolsIDsBody(before)
+		if err != nil {
+			return err
+		}
+		if changed {
+			if err := decodeOpenAIJSONUseNumber(normalized, &body); err != nil {
+				return err
+			}
+		}
+	}
 	// ChatGPT rejects this output-only metadata. Normalize before freezing the
 	// OAuth representation; the later ordinary transform must be idempotent.
 	normalizeOpenAIOAuthResponsesCompatibilityFields(body)
@@ -690,7 +707,6 @@ func prepareOpenAI409OAuthReplay(ctx context.Context, c *gin.Context, body map[s
 		body["instructions"] = defaultCodexSynthInstructions(firstNonEmptyString(body["model"]))
 	}
 	extractSystemMessagesFromInput(body, false)
-	httpReplay := c != nil && c.Request != nil && c.Request.Method == http.MethodPost && GetOpenAIClientTransport(c) != OpenAIClientTransportWS
 	legacyCall, hasLegacyCall := body["function_call"]
 	if httpReplay {
 		_, functions := body["functions"]
@@ -804,7 +820,8 @@ func (s *OpenAIGatewayService) prepareOpenAI409HTTPProjection(ctx context.Contex
 	if err := checkOpenAIRecoveryProjectionSource(ctx, "http_projection_source", body, r); err != nil {
 		return ctx, body, err
 	}
-	clean := s.normalizeRequestTimezone(ctx, account, body, "http")
+	clean := filterDeepSeekRequest(body, account)
+	clean = s.normalizeRequestTimezone(ctx, account, clean, "http")
 	var err error
 	if account.IsOpenAIOAuthLike() {
 		clean, _, err = stripOpenAICodexUnsupportedWebSearchFields(clean)

@@ -28,8 +28,7 @@ func (s *OpenAIGatewayService) PrepareOpenAIAgentReplayBody(body []byte) ([]byte
 }
 
 // Derive the selected account's native input from the immutable source before
-// other builders run. OAuth stateless metadata and administrator-enabled manual
-// timezone normalization are the only permitted projections here.
+// other builders run. Keep other request metadata from the current attempt.
 func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context, account *Account, body []byte) (context.Context, []byte, error) {
 	r := openAIAgentRecoveryFromContext(ctx)
 	if r == nil || !r.disableOwnerBinding || !r.preservesHistory() || r.omittedHistory || r.omitted400History || account == nil || !account.IsOpenAI() {
@@ -43,7 +42,10 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 	if err != nil {
 		return ctx, nil, err
 	}
-	next, err := sjson.SetRawBytes(body, "input", []byte(gjson.GetBytes(projected, "input").Raw))
+	// Keep this attempt's unprotected metadata. The expected input comes
+	// exclusively from the verified source, independently of these wire bytes.
+	next := filterDeepSeekRequest(body, account)
+	next, err = sjson.SetRawBytes(next, "input", []byte(gjson.GetBytes(projected, "input").Raw))
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -62,6 +64,18 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 
 func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Context, account *Account, source []byte, transport string) ([]byte, error) {
 	projected := append([]byte(nil), source...)
+	if transport == "ws" {
+		projected = filterOpenAIWSCreateExtensions(projected)
+		if account.IsOpenAIOAuthLike() {
+			var err error
+			projected, _, err = normalizeCodexAdditionalToolsIDsBody(projected)
+			if err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		projected = filterDeepSeekRequest(projected, account)
+	}
 	if account.UsesOpenAICodexProtocol() {
 		var err error
 		projected, err = projectOpenAIOAuthReasoningMetadata(projected)

@@ -929,6 +929,9 @@ func rewriteToolOutputMediaValue(value any, opts toolOutputMediaOptions) (any, [
 				"text": toolOutputMediaMarker,
 			}, []ResponsesContentPart{{Type: "input_image", ImageURL: imageURL}}, true
 		}
+		if opts.chat && (partType == "input_image" || partType == "image_url") {
+			return nil, nil, true
+		}
 
 		content, ok := typed["content"]
 		if !ok {

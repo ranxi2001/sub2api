@@ -260,6 +260,7 @@ backend/internal/service/account_deepseek_tools_capability_test.go
 backend/internal/service/deepseek_file_owner_test.go
 backend/internal/service/deepseek_files_test.go
 backend/internal/service/deepseek_ocr_capture_test.go
+backend/internal/service/deepseek_recovery_projection_test.go
 backend/internal/service/deepseek_request_extensions_test.go
 backend/internal/service/deepseek_review_test.go
 backend/internal/service/deepseek_server_tool_use_test.go
