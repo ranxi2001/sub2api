@@ -74,13 +74,17 @@ createApp(component).use(pinia).use(router).use(createI18n({legacy:false,locale:
         await page.goto(`http://127.0.0.1:4197/${suffix}.html?scenario=${scenario}&lang=${lang}`)
         if (scenario==='channels') {
           await page.getByRole('button',{name:lang==='zh'?'创建渠道':'Create Channel',exact:true}).first().click()
-          await page.getByRole('dialog').waitFor()
+          await page.locator('#channel-form').waitFor({state:'visible'})
           const control = page.getByTestId('channel-expose-response-model')
           assert.equal(await control.count(),mode==='after'?1:0)
           if(mode==='after'){assert.equal(await control.isChecked(),false);await control.check();assert.equal(await control.isChecked(),true)}
         } else if(scenario==='mcp') { await page.getByText('Example desktop assistant',{exact:true}).waitFor() }
         else { await page.locator('section').first().waitFor(); assert.equal(await page.getByTestId('today-upstream-errors').count(),mode==='after'?1:0) }
-        await page.evaluate(()=>document.fonts.ready)
+        await page.evaluate(async () => {
+          await document.fonts.ready
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+          await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})))
+        })
         const filename=`${mode}-${scenario}-${lang}.png`
         await page.screenshot({path:join(output,filename),fullPage:true,animations:'disabled'})
         manifest.screenshots.push({filename,sha256:createHash('sha256').update(readFileSync(join(output,filename))).digest('hex')})
