@@ -70,6 +70,14 @@ func openAIWSHTTPBridgeRawField(body []byte, name string) (json.RawMessage, bool
 		return nil, false
 	}
 	raw, present := fields[name]
+	// Unsent recovery checks presence before inheriting the last turn's
+	// declarations. Match the root-first lookup of the HTTP wire builder.
+	if !present && name == "tools" {
+		var response map[string]json.RawMessage
+		if json.Unmarshal(fields["response"], &response) == nil {
+			raw, present = response[name]
+		}
+	}
 	return append(json.RawMessage(nil), raw...), present
 }
 

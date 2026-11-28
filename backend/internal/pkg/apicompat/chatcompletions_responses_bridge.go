@@ -654,7 +654,11 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 			}
 			delete(mediaByCallID, callID)
 
-			outputText, media, rewritten := extractToolOutputMedia(outputRaw, opts != nil && opts.PreserveFileIDs)
+			preserveFiles := opts != nil && opts.PreserveFileIDs
+			if !preserveFiles {
+				outputRaw = flattenChatToolOutputParts(outputRaw)
+			}
+			outputText, media, rewritten := extractToolOutputMedia(outputRaw, preserveFiles)
 			if rewritten {
 				if callID != "" {
 					for _, part := range media {
@@ -754,6 +758,41 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 
 	flushSteps()
 	return messages, mediaByCallID, nil
+}
+
+// Legacy Chat tool results concatenate text parts. File contents restored for
+// ownership checks must not become prompt text on accounts without file support.
+func flattenChatToolOutputParts(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 || raw[0] != '[' {
+		return raw
+	}
+	var parts []struct {
+		Type   string `json:"type"`
+		Text   string `json:"text"`
+		FileID string `json:"file_id"`
+	}
+	if json.Unmarshal(raw, &parts) != nil || len(parts) == 0 {
+		return raw
+	}
+	var text strings.Builder
+	hasFile, hasImage := false, false
+	for _, part := range parts {
+		switch part.Type {
+		case "input_text", "output_text", "text":
+			_, _ = text.WriteString(part.Text)
+		case "input_file", "file":
+			hasFile = true
+		case "input_image", "image_url":
+			hasImage = true
+			hasFile = hasFile || part.FileID != ""
+		default:
+			return raw // Arbitrary JSON results, including tool discovery lists.
+		}
+	}
+	if hasImage && !hasFile {
+		return raw // The existing Chat media adapter lifts image URLs.
+	}
+	return rawJSONString(nonEmpty(text.String(), emptyToolResultOutput))
 }
 
 // AgentMessageText concatenates agent_message text and plaintext encrypted_content

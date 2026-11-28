@@ -12,6 +12,18 @@ const groupCodexFrameCheckKey = "group_codex_frame_check"
 
 type groupCodexFrameCheck func(body []byte, headersOnly bool) service.CodexClientRestrictionDetectionResult
 
+func groupCodexClientPolicy(c *gin.Context, settings *service.SettingService, headersOnly bool) service.CodexRestrictionPolicy {
+	policy := service.CodexRestrictionPolicy{EngineFingerprintSignals: openai.DefaultEngineFingerprintSignals}
+	if settings != nil {
+		policy = settings.GetCodexRestrictionPolicy(c.Request.Context())
+	}
+	if headersOnly {
+		// Discovery and WS handshakes lack a generation body. WS checks the original create frame later.
+		policy.EngineFingerprintSignals = nil
+	}
+	return policy
+}
+
 // GroupCodexCLIOnly checks employee requests after API key authentication and
 // before composite routing, account selection or upstream header normalization.
 // Admin account tests, IQ tests and quality judging use internal service calls;
@@ -30,15 +42,7 @@ func GroupCodexCLIOnly(settings *service.SettingService) gin.HandlerFunc {
 		clientContext := c.Copy()
 		clientContext.Request = c.Request.Clone(c.Request.Context())
 		check := groupCodexFrameCheck(func(body []byte, headersOnly bool) service.CodexClientRestrictionDetectionResult {
-			policy := service.CodexRestrictionPolicy{EngineFingerprintSignals: openai.DefaultEngineFingerprintSignals}
-			if settings != nil {
-				policy = settings.GetCodexRestrictionPolicy(c.Request.Context())
-			}
-			if headersOnly {
-				// Discovery requests and WS handshakes have no generation body.
-				// WS fingerprints are checked on the original response.create frame.
-				policy.EngineFingerprintSignals = nil
-			}
+			policy := groupCodexClientPolicy(c, settings, headersOnly)
 			return service.DetectCodexGroupClient(clientContext, &group, policy, body)
 		})
 

@@ -349,6 +349,9 @@ func (w *deepseekResponsesStream) finish(state *ChatCompletionsToResponsesStream
 		w.index = state.nextOutputIndex
 		w.items = items
 		events = append(events, deepseekWebStepEvents(state, items)...)
+		if w.lastStepEnd == 0 {
+			w.consumeSignedReasoningPrefix(items)
+		}
 	}
 	for i, choice := range w.pending {
 		if len(items) > 0 && i < w.lastStepEnd {
@@ -359,6 +362,37 @@ func (w *deepseekResponsesStream) finish(state *ChatCompletionsToResponsesStream
 	w.pending = nil
 	w.lastStepEnd = 0
 	return events
+}
+
+// A terminal-only relay can omit step_reasoning_done. Consume the signed
+// steps only when their complete text matches the leading pending deltas.
+func (w *deepseekResponsesStream) consumeSignedReasoningPrefix(items []ResponsesOutput) {
+	var prefix strings.Builder
+	for _, item := range items {
+		if item.Type == "reasoning" {
+			_, _ = prefix.WriteString(responsesReasoningText(item))
+		}
+	}
+	remaining := prefix.String()
+	if remaining == "" {
+		return
+	}
+	for i, choice := range w.pending {
+		text := choice.Delta.reasoningText()
+		if text == nil {
+			continue
+		}
+		if final, matched := strings.CutPrefix(*text, remaining); matched {
+			w.lastStepEnd = i
+			w.pending[i].Delta.ReasoningContent = &final
+			w.pending[i].Delta.Reasoning = nil
+			return
+		}
+		var matched bool
+		if remaining, matched = strings.CutPrefix(remaining, *text); !matched {
+			return
+		}
+	}
 }
 
 // All parallel calls in a step are announced before any of their results.

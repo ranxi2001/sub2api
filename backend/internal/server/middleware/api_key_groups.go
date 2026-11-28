@@ -8,7 +8,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -31,23 +30,26 @@ func IsGatewayUsagePath(path string) bool {
 
 const modelListingGroupsKey = "api_key.model_listing_groups"
 const modelListingRefreshKey = "api_key.model_listing_refresh"
-const modelListingClientPolicyKey = "api_key.model_listing_client_policy"
+const groupClientPolicySettingsKey = "api_key.group_client_policy_settings"
 
 type modelListingRefresh func(context.Context) ([]*service.APIKey, error)
 
-// ModelListingClientPolicy supplies the same configured client policy used by
-// GroupCodexCLIOnly before authentication considers each directory candidate.
+// ModelListingClientPolicy supplies configured Codex policy during candidate
+// selection for the model directory and bounded JSON tool requests.
 func ModelListingClientPolicy(settings *service.SettingService, auth APIKeyAuthMiddleware) APIKeyAuthMiddleware {
 	return APIKeyAuthMiddleware(func(c *gin.Context) {
-		if settings != nil && c.Request.Method == http.MethodGet &&
+		listing := c.Request.Method == http.MethodGet &&
 			(c.Request.URL.Path == "/v1/models" || c.Request.URL.Path == "/models") &&
-			!c.Request.URL.Query().Has("model") && c.Query("client_version") == "" {
-			c.Set(modelListingClientPolicyKey, func() service.CodexRestrictionPolicy {
-				return settings.GetCodexRestrictionPolicy(c.Request.Context())
-			})
+			!c.Request.URL.Query().Has("model") && c.Query("client_version") == ""
+		if settings != nil && (listing || isDeepseekJSONToolRequest(c)) {
+			c.Set(groupClientPolicySettingsKey, settings)
 		}
 		auth(c)
 	})
+}
+
+func isDeepseekJSONToolRequest(c *gin.Context) bool {
+	return c.Request.Method == http.MethodPost && (c.FullPath() == "/v1/tools/search" || c.FullPath() == "/v1/tools/fetch" || c.FullPath() == "/v1/tools/tts")
 }
 
 // Only the ordinary collection uses a union. Explicit model selection, model
@@ -143,7 +145,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		}
 	}
 	balanceDenied := false
-	readToolPolicyBody := c.Request.Method == http.MethodPost && (c.FullPath() == "/v1/tools/search" || c.FullPath() == "/v1/tools/fetch" || c.FullPath() == "/v1/tools/tts")
+	readToolPolicyBody := isDeepseekJSONToolRequest(c)
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
 		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
@@ -185,17 +187,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 			return false
 		}
 		if group.CodexCLIOnly {
-			policy := service.CodexRestrictionPolicy{EngineFingerprintSignals: openai.DefaultEngineFingerprintSignals}
-			if isMultiGroupModelListing(c, key) {
-				if value, exists := c.Get(modelListingClientPolicyKey); exists {
-					if loadPolicy, ok := value.(func() service.CodexRestrictionPolicy); ok {
-						policy = loadPolicy()
-					}
-				}
-			}
-			if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
-				policy.EngineFingerprintSignals = nil
-			}
+			value, _ := c.Get(groupClientPolicySettingsKey)
+			settings, _ := value.(*service.SettingService)
+			policy := groupCodexClientPolicy(c, settings, c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead)
 			if !service.DetectCodexGroupClient(c, group, policy, body).Matched {
 				return false
 			}

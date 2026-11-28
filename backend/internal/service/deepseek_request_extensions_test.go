@@ -567,14 +567,37 @@ func TestDeepseekWSHTTPBridgeReplacesPreviousTools(t *testing.T) {
 			for i := 0; i < 2; i++ {
 				up.responses = append(up.responses, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + `{"type":"response.completed","response":{"id":"resp_ok","model":"gpt-5","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n"))})
 			}
-			svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up}
+			svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up,
+				settingService: NewSettingService(&contentModerationTestSettingRepo{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}, nil)}
 			account := structuredInputRetryTestAccount()
 			c, _ := newDeepseekToolsTestContext("GET", "/v1/responses", nil)
+			account.GroupIDs = []int64{9}
+			c.Set("api_key", &APIKey{ID: 7, UserID: 8, GroupID: int64Ptr(9)})
+			SetOpenAIWSRecoveryPrincipal(c, 8, 7)
 			frame := []byte(`{"type":"response.create","model":"gpt-5","input":"one","tools":[{"type":"custom","name":"previous"}]}`)
 			send := func(raw []byte, turn int) []byte {
+				ctx := t.Context()
+				if turn == 2 {
+					var changed bool
+					var err error
+					ctx, raw, changed, err = svc.RebuildOpenAIWSUnsentTurn(ctx, c, raw, "fixture", "gpt-5")
+					require.NoError(t, err)
+					require.True(t, changed)
+					manager := newOpenAIWSAgentRecovery(svc, ctx, c)
+					defer manager.abort()
+					ctx = context.WithValue(ctx, openAIWSAgentRecoveryKey{}, manager)
+					ctx = context.WithValue(ctx, openAIWSAgentSourceKey{}, raw)
+					// Historical Issue715 overlays compile this fixture with an older manager.
+					preparer, ok := any(manager).(interface {
+						prepareReadable(*Account, []byte) ([]byte, error)
+					})
+					require.True(t, ok)
+					raw, err = preparer.prepareReadable(account, raw)
+					require.NoError(t, err)
+				}
 				frame, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(svc.cfg, raw, account, false)
 				require.NoError(t, err)
-				_, err = svc.proxyOpenAIWSHTTPBridgeTurn(t.Context(), c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
+				_, err = svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
 				require.NoError(t, err)
 				return frame
 			}
@@ -590,8 +613,8 @@ func TestDeepseekWSHTTPBridgeReplacesPreviousTools(t *testing.T) {
 }
 
 func TestDeepseekResponsesChatSignedWebReplay(t *testing.T) {
-	const calls = `[{"index":0,"reasoning_content":"read first","calls":[{"index":0,"id":"web1","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"https://example.test/a","provider_options":{"revision":9007199254740993}},"status":"completed","page":{"url":"https://example.test/a","title":"A"},"signature":"signed+/="},{"index":1,"id":"web2","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["author"]},"status":"completed","sources":[{"type":"url","url":"https://example.test/b"}]}]}]`
-	for _, mode := range []string{"buffered", "stream", "terminal-only stream"} {
+	const calls = `[{"index":0,"reasoning_content":"lookup","calls":[{"index":0,"id":"web1","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"https://example.test/a","provider_options":{"revision":9007199254740993}},"status":"completed","page":{"url":"https://example.test/a","title":"A"},"signature":"signed+/="},{"index":1,"id":"web2","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["author"]},"status":"completed","sources":[{"type":"url","url":"https://example.test/b"}]}]}]`
+	for _, mode := range []string{"buffered", "stream", "terminal-only stream", "answer with terminal calls"} {
 		t.Run(mode, func(t *testing.T) {
 			stream := mode != "buffered"
 			account := structuredInputRetryTestAccount()
@@ -604,10 +627,17 @@ func TestDeepseekResponsesChatSignedWebReplay(t *testing.T) {
 			if stream {
 				headers.Set("Content-Type", "text/event-stream")
 				var frames []string
-				for _, choice := range []string{`{"delta":{"reasoning_content":"read first"}}`, `{"delta":{},"server_tool_event":{"type":"step_reasoning_done","step":0}}`, `{"delta":{"reasoning_content":"ready"}}`, `{"delta":{"content":"answer"}}`, `{"delta":{"server_tool_calls":` + calls + `},"finish_reason":"stop"}`} {
-					if mode == "terminal-only stream" && strings.Contains(choice, "server_tool_event") {
-						continue
-					}
+				choices := []string{`{"delta":{"reasoning_content":"lookup"}}`}
+				if mode == "stream" {
+					choices = append(choices, `{"delta":{},"server_tool_event":{"type":"step_reasoning_done","step":0}}`)
+				}
+				choices = append(choices, `{"delta":{"reasoning_content":"ready"}}`)
+				if mode == "answer with terminal calls" {
+					choices = append(choices, `{"delta":{"content":"answer","server_tool_calls":`+calls+`},"finish_reason":"stop"}`)
+				} else {
+					choices = append(choices, `{"delta":{"content":"answer"}}`, `{"delta":{"server_tool_calls":`+calls+`},"finish_reason":"stop"}`)
+				}
+				for _, choice := range choices {
 					frames = append(frames, "data: "+`{"id":"chat1","choices":[`+choice+`]}`)
 				}
 				answer = strings.Join(append(frames, "data: [DONE]", ""), "\n\n")
@@ -664,6 +694,10 @@ func TestDeepseekResponsesChatSignedWebReplay(t *testing.T) {
 				require.JSONEq(t, output.Array()[doneIndex].Raw, done.Raw)
 			}
 			require.True(t, output.IsArray(), out)
+			if mode == "answer with terminal calls" {
+				require.Equal(t, "lookup", reasoning[output.Get("0.id").String()])
+				require.Equal(t, "ready", reasoning[output.Get("3.id").String()])
+			}
 			item := output.Get(`#(id=="web1")`)
 			require.Equal(t, "web_search_call", item.Get("type").String())
 			require.Equal(t, "signed+/=", item.Get("signature").String())

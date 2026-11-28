@@ -1,8 +1,15 @@
 package service
 
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/tidwall/gjson"
+)
+
 // The OCR result has at most 1,000 pages. For billing we only need its JSON
-// structure, page_count, and the object discriminator. Drop long strings (page
-// text) and coalesce whitespace in the private copy. The client gets the
+// structure, page_count, the object discriminator, and whether a page has text.
+// Compact long strings and coalesce whitespace in the private copy. The client gets the
 // original bytes. Keep enough bytes for even a fully escaped "page_count" or
 // "ocr.result". Final envelope validation and unit calculation stay in
 // extractDeepseekToolsUsage.
@@ -10,6 +17,7 @@ type deepseekOCRBillingCapture struct {
 	body                          []byte
 	stringStart                   int
 	inString, longString, invalid bool
+	hasText                       bool
 	escape                        bool
 	hexLeft                       int
 }
@@ -22,6 +30,15 @@ func (c *deepseekOCRBillingCapture) Write(p []byte) (int, error) {
 	}
 	for _, b := range p {
 		if c.inString {
+			// Decode bounded segments at JSON escape and UTF-8 boundaries. A
+			// nonblank character can occur anywhere, including after a long gap.
+			if (len(c.body)-c.stringStart > maxString || c.longString && b == '"') &&
+				!c.escape && c.hexLeft == 0 && utf8.RuneStart(b) {
+				chunk := append(c.body, '"')[c.stringStart-1:]
+				c.hasText = c.hasText || strings.TrimSpace(gjson.ParseBytes(chunk).Str) != ""
+				c.body = c.body[:c.stringStart]
+				c.longString = true
+			}
 			// Validate escapes and control characters even in discarded text.
 			switch {
 			case c.hexLeft > 0:
@@ -42,14 +59,13 @@ func (c *deepseekOCRBillingCapture) Write(p []byte) (int, error) {
 				c.escape = true
 			case b == '"':
 				c.inString = false
+				if c.hasText {
+					c.body = append(c.body, '_')
+				}
 			case b < 0x20:
 				c.invalid = true
 			}
-			if c.inString && !c.longString && len(c.body)-c.stringStart >= maxString {
-				c.body = c.body[:c.stringStart]
-				c.longString = true
-			}
-			if !c.inString || !c.longString {
+			if !c.inString || !c.hasText {
 				c.body = append(c.body, b)
 			}
 		} else {
@@ -62,6 +78,7 @@ func (c *deepseekOCRBillingCapture) Write(p []byte) (int, error) {
 			case '"':
 				c.inString = true
 				c.longString = false
+				c.hasText = false
 				c.stringStart = len(c.body) + 1
 			}
 			c.body = append(c.body, b)

@@ -209,3 +209,18 @@ func filterDeepSeekFrameEnvelope(body []byte, account *Account, field string) []
 	body, _ = sjson.SetRawBytes(body, field, filtered)
 	return body
 }
+
+// The readable-recovery proof starts from the original frame. Project its
+// declarations independently of the final HTTP request before tool lowering.
+func projectOpenAIWSHTTPBridgeTools(frame []byte) []byte {
+	root := parseRawJSONView(frame)
+	tools := root.Get("tools")
+	if !tools.Exists() {
+		tools = root.Get("response.tools")
+		if !tools.Exists() {
+			return frame
+		}
+		frame, _ = sjson.SetRawBytes(frame, "tools", []byte(tools.Raw))
+	}
+	return stripDeepSeekTools(frame, "tools", tools, false)
+}

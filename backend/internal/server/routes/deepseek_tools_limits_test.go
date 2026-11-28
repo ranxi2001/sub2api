@@ -186,6 +186,9 @@ type deepseekRouteUpstream struct{ service.HTTPUpstream }
 func (deepseekRouteUpstream) Do(req *http.Request, _ string, id int64, _ int) (*http.Response, error) {
 	group := req.Context().Value(ctxkey.Group).(*service.Group)
 	body := fmt.Sprintf(`{"account":%d,"group":%d,"results":[]}`, id, group.ID)
+	if req.URL.Path == "/v1/tools/tts" {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"audio/pcm"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
 	if req.Method == http.MethodDelete {
 		body = fmt.Sprintf(`{"id":"owned","deleted":true,"group":%d,"account":%d}`, group.ID, id)
 	} else if req.Method == http.MethodPost && req.URL.Path == "/v1/files" {
@@ -230,7 +233,10 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 	auth := middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg)
 	openAIGateway := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, nil, nil, cache, cfg, nil, nil, nil, nil, billing, deepseekRouteUpstream{}, nil, nil, nil, nil, nil, nil, nil, nil)
 	h := handler.NewOpenAIGatewayHandler(openAIGateway, counts, billing, keys, nil, nil, nil, nil, cfg)
-	RegisterGatewayRoutes(r, &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: h, AsyncImage: handler.NewAsyncImageHandler(nil, nil)}, auth, keys, nil, nil, nil, nil, cfg)
+	settings := service.NewSettingService(&unionSettings{values: map[string]string{
+		service.SettingKeyCodexCLIOnlyEngineFingerprintSignals: `[{"type":"body_path","match":["client_metadata.tool_client"],"required":true}]`,
+	}}, cfg)
+	RegisterGatewayRoutes(r, &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: h, AsyncImage: handler.NewAsyncImageHandler(nil, nil)}, auth, keys, nil, nil, settings, nil, cfg)
 	send := func(method, path string, body io.Reader) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, body)
 		req.Header.Set("Authorization", "Bearer "+key.Key)
@@ -291,4 +297,24 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 	require.Equal(t, 200, w.Code, w.Body.String())
 	require.Equal(t, "3", gjson.GetBytes(w.Body.Bytes(), "group").String())
 	require.Equal(t, "11", gjson.GetBytes(w.Body.Bytes(), "account").String())
+	t.Run("configured Codex tool policy", func(t *testing.T) {
+		groups.groups[3].CodexCLIOnly = true
+		for _, endpoint := range []string{"search", "fetch", "tts"} {
+			for _, tc := range []struct{ body, group string }{
+				{`{"text":"hello"}`, "4"},
+				{`{"text":"hello","client_metadata":{"tool_client":true}}`, "3"},
+			} {
+				req := httptest.NewRequest(http.MethodPost, "/v1/tools/"+endpoint, strings.NewReader(tc.body))
+				req.Header.Set("Authorization", "Bearer "+key.Key)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("User-Agent", "codex-tui/0.163.0")
+				req.Header.Set("Originator", "codex-tui")
+				req.Header.Set("X-Codex-Window-Id", "fixture")
+				rec := httptest.NewRecorder()
+				r.ServeHTTP(rec, req)
+				require.Equal(t, http.StatusOK, rec.Code, "%s: %s", endpoint, rec.Body)
+				require.Equal(t, tc.group, gjson.GetBytes(rec.Body.Bytes(), "group").String(), endpoint)
+			}
+		}
+	})
 }

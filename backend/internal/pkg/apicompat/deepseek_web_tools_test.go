@@ -207,3 +207,28 @@ func TestDeepseekLiftToolOutputKeepsFileMediaType(t *testing.T) {
 	require.JSONEq(t, `{"type":"input_image","file_id":"image"}`, gjson.GetBytes(wire, "1.content.1").Raw)
 	require.JSONEq(t, `{"type":"input_file","file_id":"document"}`, gjson.GetBytes(wire, "1.content.2").Raw)
 }
+
+func TestLegacyChatToolOutputFileFallback(t *testing.T) {
+	const idPart = `{"type":"file","file":{"file_id":"owned"}}`
+	const inlinePart = `{"type":"file","file":{"file_data":"data:application/pdf;base64,cGRm"}}`
+	for _, tc := range []struct{ name, parts, text string }{
+		{"text and files", `{"type":"text","text":"4"},` + idPart + `,` + inlinePart + `,{"type":"text","text":"2"}`, "42"},
+		{"files only", idPart + `,` + inlinePart, "(empty)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var chat ChatCompletionsRequest
+			require.NoError(t, json.Unmarshal([]byte(`{"messages":[{"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"read","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c","content":[`+tc.parts+`]}]}`), &chat))
+			responses, err := ChatCompletionsToResponses(&chat)
+			require.NoError(t, err)
+			require.NoError(t, PreserveChatToolFileIDs(&chat, responses, false))
+			plain, err := ResponsesToChatCompletionsRequestWithOptions(responses, &ResponsesToChatOptions{PreserveFileIDs: false})
+			require.NoError(t, err)
+			require.Len(t, plain.Messages, 2)
+			require.Equal(t, tc.text, rawString(plain.Messages[1].Content))
+			withFiles, err := ResponsesToChatCompletionsRequestWithOptions(responses, &ResponsesToChatOptions{PreserveFileIDs: true})
+			require.NoError(t, err)
+			require.Len(t, withFiles.Messages, 3)
+			require.JSONEq(t, `{"type":"file","file_id":"owned"}`, gjson.GetBytes(withFiles.Messages[2].Content, "1").Raw)
+		})
+	}
+}

@@ -405,6 +405,9 @@ func TestDeepseekToolsStreamSettlement(t *testing.T) {
 		cost                        float64
 	}{
 		{"OCR keepalive and pages", "ocr", "\n", `{"pages":[{"text":"first"},{"text":"second"}]}`, false, false, 2 * .225 / 1000},
+		{"OCR long recognized text", "ocr", `{"pages":[{"text":"` + strings.Repeat("a", 220), `"}]}`, false, false, .225 / 1000},
+		{"OCR text after long whitespace", "ocr", `{"pages":[{"text":"` + strings.Repeat(" ", 220), `x"}]}`, false, false, .225 / 1000},
+		{"OCR long blank text", "ocr", `{"pages":[{"text":"` + strings.Repeat(`\t\u2003`, 40), "\u3000" + `"}]}`, false, false, 0},
 		{"OCR error in 200", "ocr", "\n", `{"error":{"message":"timeout"},"pages":[{}],"page_count":5}`, false, false, 0},
 		{"OCR client disconnect", "ocr", "\n", `{"object":"ocr.result","page_count":3}`, true, false, 3 * .225 / 1000},
 		{"TTS client disconnect", "tts", "PCM", "more audio", true, false, 4 * .45 / 10000},

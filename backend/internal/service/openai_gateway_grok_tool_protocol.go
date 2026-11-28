@@ -18,6 +18,9 @@ import (
 const grokResponsesClientToolMappingContextKey = "grok_responses_client_tool_mapping"
 
 func adaptResponsesClientToolsForFunctionUpstream(body []byte, upstream string) ([]byte, apicompat.ResponsesClientToolMapping, error) {
+	if upstream == "OpenAI WS HTTP bridge" {
+		body = projectOpenAIWSHTTPBridgeTools(body)
+	}
 	return adaptResponsesClientToolsForFunctionUpstreamWithMapping(
 		body,
 		upstream,
