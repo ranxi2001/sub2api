@@ -18,7 +18,7 @@
             @create="showCreate = true"
           >
             <template #after>
-<NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountUpstreamErrors" :user-id="authStore.user?.id" />
+<NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamErrors" :user-id="authStore.user?.id" />
               <a href="/admin/upstream-channels" class="btn btn-secondary" data-testid="manage-upstream-channels">{{ t('upstreamEntities.manage') }}</a>
               <!-- Auto Refresh Dropdown -->
               <div class="relative" ref="autoRefreshDropdownRef" data-testid="account-auto-refresh">

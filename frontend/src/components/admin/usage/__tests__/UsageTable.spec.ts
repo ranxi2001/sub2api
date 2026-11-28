@@ -413,10 +413,10 @@ describe('admin UsageTable tooltip', () => {
       global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
     })
     try {
-      await wrapper.get('button[aria-label="usage.costDetails"]').trigger('click')
+      await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
       await nextTick()
       expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-      expect(wrapper.get('[role="dialog"]').text()).toContain('usage.costDetails')
+      expect(wrapper.get('[role="dialog"]').text()).toContain('Cost Breakdown')
       expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
     } finally {
       wrapper.unmount()
@@ -722,6 +722,18 @@ describe('admin UsageTable tooltip', () => {
 		expect(text).toContain(expectedBadge)
 		expect(wrapper.find('[data-testid="user-upstream-response-model"]').exists()).toBe(false)
 	})
+
+  it('renders the actual response model once when channel and global visibility are both enabled', () => {
+    appStoreMocks.cachedPublicSettings = { usage_show_upstream_response_model_to_users: true }
+    const wrapper = mount(UsageTable, {
+      props: { data: [{ request_id: 'dual-visibility', model: 'requested', response_model: 'actual-model', upstream_response_model: 'actual-model' }], loading: false, columns: [], cacheRateAudience: 'user' },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      expect(wrapper.text().match(/actual-model/g)).toHaveLength(1)
+      expect(wrapper.get('[data-testid="user-upstream-response-model"]').text()).toContain('actual-model')
+    } finally { wrapper.unmount(); appStoreMocks.cachedPublicSettings = undefined }
+  })
 
 	it('shows the upstream response model to users only when the admin setting is on', () => {
 		const row = {

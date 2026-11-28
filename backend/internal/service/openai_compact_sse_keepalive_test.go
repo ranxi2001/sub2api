@@ -366,6 +366,8 @@ func TestOpenAICompactKeepaliveAdjustedWrittenSize_CumulativeAcrossRestarts(t *t
 	stop()
 	require.Equal(t, -1, OpenAICompactKeepaliveAdjustedWrittenSize(c), "仅心跳时必须归一化为未写出")
 	require.Contains(t, rec.Body.String(), ": keepalive")
+	c.Set(openAICompactSSEKeepaliveKey, nil)
+	require.Equal(t, -1, OpenAICompactKeepaliveAdjustedWrittenSize(c), "header-wait handoff retains request accounting")
 
 	stop = startOpenAISSEKeepalive(c, time.Hour)
 	require.Equal(t, -1, OpenAICompactKeepaliveAdjustedWrittenSize(c), "新实例尚未心跳时，旧实例的心跳字节也必须扣除")

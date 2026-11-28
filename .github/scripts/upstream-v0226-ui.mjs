@@ -65,7 +65,7 @@ const component = scenario==='channels'?Channels:${mode === 'after' ? "scenario=
 createApp(component).use(pinia).use(router).use(createI18n({legacy:false,locale:lang,fallbackLocale:'en',messages:{zh,en}})).mount('#app');
 `)
       const outDir = join(output, mode + '-build')
-      await build({ root, configFile:false, resolve:{alias:[{find:'@/components/layout/AppLayout.vue',replacement:layout},{find:'@',replacement:join(root,'src')}]}, plugins:[vue()], css:{postcss:{plugins:[require('tailwindcss')({...theme,content:[html,join(root,suffix+'.js'),join(root,'src/**/*.{vue,js,ts}')]}),require('autoprefixer')()]}}, build:{outDir,emptyOutDir:true,minify:false,rollupOptions:{input:html}} })
+      await build({ root, configFile:false, resolve:{alias:[{find:'@/components/layout/AppLayout.vue',replacement:layout},{find:'@',replacement:join(root,'src')}]}, plugins:[vue()], css:{postcss:{plugins:[require('tailwindcss')({...theme,content:[html,join(root,suffix+'.js'),join(root,'src/**/*.{vue,js,ts}')]}),require('autoprefixer')()]}}, build:{outDir,target:"esnext",emptyOutDir:true,minify:false,rollupOptions:{input:html}} })
       server = await preview({root,configFile:false,build:{outDir},preview:{host:'127.0.0.1',port:4197,strictPort:true}})
       page = await browser.newPage({viewport:{width:1200,height:950},locale:'zh-CN'})
       page.on('pageerror',e=>manifest.errors.push(e.message))
