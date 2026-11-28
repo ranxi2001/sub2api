@@ -655,9 +655,7 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 			delete(mediaByCallID, callID)
 
 			preserveFiles := opts != nil && opts.PreserveFileIDs
-			if !preserveFiles {
-				outputRaw = flattenChatToolOutputParts(outputRaw)
-			}
+			outputRaw = prepareChatToolOutputParts(outputRaw, preserveFiles)
 			outputText, media, rewritten := extractToolOutputMedia(outputRaw, preserveFiles)
 			if rewritten {
 				if callID != "" {
@@ -760,39 +758,55 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 	return messages, mediaByCallID, nil
 }
 
-// Legacy Chat tool results concatenate text parts. File contents restored for
-// ownership checks must not become prompt text on accounts without file support.
-func flattenChatToolOutputParts(raw json.RawMessage) json.RawMessage {
+// Remove unsupported attachments before the Chat media adapter lifts file IDs
+// and image URLs. Tool results with only text left use the legacy string form.
+func prepareChatToolOutputParts(raw json.RawMessage, preserveFiles bool) json.RawMessage {
 	if len(raw) == 0 || raw[0] != '[' {
 		return raw
 	}
-	var parts []struct {
-		Type   string `json:"type"`
-		Text   string `json:"text"`
-		FileID string `json:"file_id"`
-	}
-	if json.Unmarshal(raw, &parts) != nil || len(parts) == 0 {
+	value, _ := decodeToolOutputJSON(raw)
+	parts, _ := value.([]any)
+	if len(parts) == 0 {
 		return raw
 	}
 	var text strings.Builder
-	hasFile, hasImage := false, false
-	for _, part := range parts {
-		switch part.Type {
+	kept := parts[:0]
+	textOnly := true
+	aliasedFile := false
+	for _, item := range parts {
+		part, _ := item.(map[string]any)
+		kind := stringValue(part["type"])
+		switch kind {
 		case "input_text", "output_text", "text":
-			_, _ = text.WriteString(part.Text)
+			_, _ = text.WriteString(stringValue(part["text"]))
+			kept = append(kept, item)
+			continue
 		case "input_file", "file":
-			hasFile = true
+			if !preserveFiles || stringValue(part["file_id"]) == "" {
+				continue
+			}
+			if kind == "file" {
+				part["type"] = "input_file"
+				aliasedFile = true
+			}
 		case "input_image", "image_url":
-			hasImage = true
-			hasFile = hasFile || part.FileID != ""
-		default:
-			return raw // Arbitrary JSON results, including tool discovery lists.
+			_, hasURL := recognizedToolOutputImageURL(part)
+			hasFileID := preserveFiles && kind == "input_image" && stringValue(part["file_id"]) != ""
+			if !hasURL && !hasFileID {
+				continue
+			}
 		}
+		textOnly = false
+		kept = append(kept, item)
 	}
-	if hasImage && !hasFile {
-		return raw // The existing Chat media adapter lifts image URLs.
+	if textOnly && (!preserveFiles || len(kept) < len(parts)) {
+		return rawJSONString(nonEmpty(text.String(), emptyToolResultOutput))
 	}
-	return rawJSONString(nonEmpty(text.String(), emptyToolResultOutput))
+	if len(kept) == len(parts) && !aliasedFile {
+		return raw
+	}
+	encoded, _ := json.Marshal(kept)
+	return encoded
 }
 
 // AgentMessageText concatenates agent_message text and plaintext encrypted_content

@@ -561,8 +561,15 @@ func TestDeepseekLegacyResponsesToolOutputFileOwnership(t *testing.T) {
 }
 
 func TestDeepseekWSHTTPBridgeReplacesPreviousTools(t *testing.T) {
-	for _, field := range []string{"tools", "response.tools"} {
-		t.Run(field, func(t *testing.T) {
+	for _, tc := range []struct{ tools, parallel string }{
+		{"tools", ""},
+		{"response.tools", ""},
+		{"tools", "parallel_tool_calls"},
+		{"tools", "response.parallel_tool_calls"},
+		{"response.tools", "parallel_tool_calls"},
+		{"response.tools", "response.parallel_tool_calls"},
+	} {
+		t.Run(strings.TrimSuffix(tc.tools+"/"+tc.parallel, "/"), func(t *testing.T) {
 			up := &httpUpstreamRecorder{}
 			for i := 0; i < 2; i++ {
 				up.responses = append(up.responses, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + `{"type":"response.completed","response":{"id":"resp_ok","model":"gpt-5","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n"))})
@@ -595,19 +602,42 @@ func TestDeepseekWSHTTPBridgeReplacesPreviousTools(t *testing.T) {
 					raw, err = preparer.prepareReadable(account, raw)
 					require.NoError(t, err)
 				}
-				frame, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(svc.cfg, raw, account, false)
+				frame, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(svc.cfg, raw, account, isOpenAIResponsesLiteWebSocketPayload(raw))
 				require.NoError(t, err)
-				_, err = svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
+				result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
 				require.NoError(t, err)
+				require.Equal(t, "resp_ok", result.RequestID)
 				return frame
 			}
 			send(frame, 1)
 			require.Contains(t, string(up.lastBody), "previous")
-			raw, err := sjson.SetRawBytes([]byte(`{"type":"response.create","model":"gpt-5","input":"two"}`), field, []byte(`[{"type":"deepseek_web_search"}]`))
+			raw, err := sjson.SetRawBytes([]byte(`{"type":"response.create","model":"gpt-5","input":"two"}`), tc.tools, []byte(`[{"type":"deepseek_web_search"}]`))
 			require.NoError(t, err)
-			require.Equal(t, "[]", gjson.GetBytes(send(raw, 2), field).Raw)
+			if tc.parallel != "" {
+				raw, err = sjson.SetBytes(raw, tc.parallel, true)
+				require.NoError(t, err)
+			}
+			require.Equal(t, "[]", gjson.GetBytes(send(raw, 2), tc.tools).Raw)
+			require.Len(t, up.requests, 2)
 			require.NotContains(t, string(up.lastBody), "previous")
 			require.Equal(t, "[]", gjson.GetBytes(up.lastBody, "tools").Raw)
+			require.False(t, gjson.GetBytes(up.lastBody, "parallel_tool_calls").Exists())
+			require.False(t, gjson.GetBytes(up.lastBody, "response.parallel_tool_calls").Exists())
+		})
+	}
+}
+
+func TestDeepseekWSHTTPBridgeParallelToolPolicy(t *testing.T) {
+	for _, tc := range []struct{ name, fields, want string }{
+		{"additional tools", `"input":[{"type":"additional_tools","tools":[{"type":"function","name":"other"}]}]`, "true"},
+		{"responses Lite", `"client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}`, "false"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := []byte(`{"tools":[{"type":"deepseek_web_search"}],"parallel_tool_calls":true,` + tc.fields + `}`)
+			projected, _, err := adaptResponsesClientToolsForFunctionUpstream(frame, "OpenAI WS HTTP bridge")
+			require.NoError(t, err)
+			require.Equal(t, "[]", gjson.GetBytes(projected, "tools").Raw)
+			require.Equal(t, tc.want, gjson.GetBytes(projected, "parallel_tool_calls").Raw)
 		})
 	}
 }

@@ -211,24 +211,56 @@ func TestDeepseekLiftToolOutputKeepsFileMediaType(t *testing.T) {
 func TestLegacyChatToolOutputFileFallback(t *testing.T) {
 	const idPart = `{"type":"file","file":{"file_id":"owned"}}`
 	const inlinePart = `{"type":"file","file":{"file_data":"data:application/pdf;base64,cGRm"}}`
-	for _, tc := range []struct{ name, parts, text string }{
-		{"text and files", `{"type":"text","text":"4"},` + idPart + `,` + inlinePart + `,{"type":"text","text":"2"}`, "42"},
-		{"files only", idPart + `,` + inlinePart, "(empty)"},
+	const marker = `{"type":"input_text","text":"[File attachment]"}`
+	for _, tc := range []struct{ name, parts, text, withID string }{
+		{"text and files", `{"type":"text","text":"4"},` + idPart + `,` + inlinePart + `,{"type":"text","text":"2"}`, "42",
+			`[{"type":"input_text","text":"4"},` + marker + `,{"type":"input_text","text":"2"}]`},
+		{"files only", idPart + `,` + inlinePart, "(empty)", `[` + marker + `]`},
+		{"inline PDF only", inlinePart, "(empty)", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var chat ChatCompletionsRequest
 			require.NoError(t, json.Unmarshal([]byte(`{"messages":[{"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"read","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c","content":[`+tc.parts+`]}]}`), &chat))
 			responses, err := ChatCompletionsToResponses(&chat)
 			require.NoError(t, err)
-			require.NoError(t, PreserveChatToolFileIDs(&chat, responses, false))
+			// Strict media conversion also restores an inline-only output array.
+			require.NoError(t, PreserveChatToolFileIDs(&chat, responses, tc.withID == ""))
+			require.True(t, gjson.GetBytes(responses.Input, `#(type=="function_call_output").output`).IsArray())
 			plain, err := ResponsesToChatCompletionsRequestWithOptions(responses, &ResponsesToChatOptions{PreserveFileIDs: false})
 			require.NoError(t, err)
 			require.Len(t, plain.Messages, 2)
-			require.Equal(t, tc.text, rawString(plain.Messages[1].Content))
+			require.Equal(t, tc.text, chatToolContentString(t, plain.Messages[1]))
 			withFiles, err := ResponsesToChatCompletionsRequestWithOptions(responses, &ResponsesToChatOptions{PreserveFileIDs: true})
 			require.NoError(t, err)
+			toolText := chatToolContentString(t, withFiles.Messages[1])
+			require.NotContains(t, toolText, "file_data")
+			require.NotContains(t, toolText, "cGRm")
+			if tc.withID == "" {
+				require.Len(t, withFiles.Messages, 2)
+				require.Equal(t, "(empty)", toolText)
+				return
+			}
 			require.Len(t, withFiles.Messages, 3)
+			require.JSONEq(t, tc.withID, toolText)
+			require.Equal(t, "user", withFiles.Messages[2].Role)
 			require.JSONEq(t, `{"type":"file","file_id":"owned"}`, gjson.GetBytes(withFiles.Messages[2].Content, "1").Raw)
 		})
 	}
+}
+
+func TestChatToolOutputLiftsURLImageAlongsideUnsupportedFiles(t *testing.T) {
+	req := &ResponsesRequest{Input: json.RawMessage(`[
+		{"type":"function_call","call_id":"c","name":"read","arguments":"{}"},
+		{"type":"function_call_output","call_id":"c","output":[
+			{"type":"input_file","file_id":"owned"},
+			{"type":"input_file","file_data":"data:application/pdf;base64,cGRm"},
+			{"type":"input_image","file_id":"image-id"},
+			{"type":"input_image","image_url":"https://example.com/tool-output.png"}
+		]}
+	]`)}
+	chat, err := ResponsesToChatCompletionsRequestWithOptions(req, &ResponsesToChatOptions{PreserveFileIDs: false})
+	require.NoError(t, err)
+	require.Equal(t, []string{"assistant", "tool", "user"}, chatMessageRoles(chat.Messages))
+	require.JSONEq(t, `[{"type":"input_text","text":"[Tool output media moved to the following user message]"}]`, chatToolContentString(t, chat.Messages[1]))
+	require.JSONEq(t, `[{"type":"text","text":"[Tool output media for call c]"},{"type":"image_url","image_url":{"url":"https://example.com/tool-output.png"}}]`, string(chat.Messages[2].Content))
 }

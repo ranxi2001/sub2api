@@ -210,17 +210,29 @@ func filterDeepSeekFrameEnvelope(body []byte, account *Account, field string) []
 	return body
 }
 
-// The readable-recovery proof starts from the original frame. Project its
-// declarations independently of the final HTTP request before tool lowering.
-func projectOpenAIWSHTTPBridgeTools(frame []byte) []byte {
+// Resolve explicit WS tool declarations before function-tool lowering. Recovery
+// applies this to its frozen source independently of the actual HTTP request.
+func projectOpenAIWSHTTPBridgeTools(frame []byte) ([]byte, error) {
 	root := parseRawJSONView(frame)
 	tools := root.Get("tools")
 	if !tools.Exists() {
 		tools = root.Get("response.tools")
 		if !tools.Exists() {
-			return frame
+			return frame, nil
 		}
 		frame, _ = sjson.SetRawBytes(frame, "tools", []byte(tools.Raw))
 	}
-	return stripDeepSeekTools(frame, "tools", tools, false)
+	frame = stripDeepSeekTools(frame, "tools", tools, false)
+	if isOpenAIResponsesLiteWebSocketPayload(frame) {
+		normalized, _, err := normalizeOpenAIResponsesLiteParallelToolCallsPayload(frame)
+		return normalized, err
+	}
+	if root.Get("response.parallel_tool_calls").Exists() && !openAIRequestBodyHasTools(frame) {
+		frame, _ = sjson.DeleteBytes(frame, "response.parallel_tool_calls")
+		if len(gjson.GetBytes(frame, "response").Map()) == 0 {
+			frame, _ = sjson.DeleteBytes(frame, "response")
+		}
+	}
+	normalized, _, err := normalizeOpenAIParallelToolCallsWithoutTools(frame, false)
+	return normalized, err
 }
