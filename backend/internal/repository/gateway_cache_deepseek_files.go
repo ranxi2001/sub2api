@@ -187,15 +187,20 @@ func (c *gatewayCache) ListDeepseekFiles(ctx context.Context, userID int64, page
 	reverse := page.Descending != page.Before
 	for len(files) <= page.Limit {
 		n := page.Limit + 1 - len(files)
-		args := redis.ZRangeArgs{Key: order, Start: "-", Stop: "+", ByLex: true, Rev: reverse, Count: int64(n)}
+		bounds := &redis.ZRangeBy{Min: "-", Max: "+", Count: int64(n)}
+		var cmd *redis.StringSliceCmd
 		if reverse {
-			// ZRANGE ... BYLEX REV takes the upper bound first.
-			args.Start, args.Stop = "+", "-"
+			if bound != "" {
+				bounds.Max = "(" + bound
+			}
+			cmd = c.rdb.ZRevRangeByLex(ctx, order, bounds) //nolint:staticcheck // Redis 6.0 compatibility; replacement options require Redis 6.2.
+		} else {
+			if bound != "" {
+				bounds.Min = "(" + bound
+			}
+			cmd = c.rdb.ZRangeByLex(ctx, order, bounds) //nolint:staticcheck // Redis 6.0 compatibility; replacement options require Redis 6.2.
 		}
-		if bound != "" {
-			args.Start = "(" + bound
-		}
-		members, err := c.rdb.ZRangeArgs(ctx, args).Result()
+		members, err := cmd.Result()
 		if err != nil {
 			return nil, err
 		}

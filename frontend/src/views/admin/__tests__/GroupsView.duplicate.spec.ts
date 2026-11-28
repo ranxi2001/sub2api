@@ -442,6 +442,28 @@ describe('GroupsView duplicate action', () => {
     wrapper.unmount()
   })
 
+  it('removes DeepSeek-only wildcard models on submission after switching to OpenAI', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
+    const form = wrapper.get('#create-group-form')
+    await form.get('[data-tour="group-form-name"]').setValue('Switched')
+    const platform = wrapper.getComponent('[data-tour="group-form-platform"]')
+    platform.vm.$emit('update:modelValue', 'deepseek')
+    await flushPromises()
+    await form.findAll('button').find(button => button.text() === 'admin.groups.modelPricing.add')!.trigger('click')
+    const card = wrapper.getComponent(PricingEntryCard)
+    card.vm.$emit('update', { ...card.props('entry'), models: ['deepseek-tools-*', 'shared'], billing_mode: 'per_request', per_request_price: 0.002 })
+    platform.vm.$emit('update:modelValue', 'openai')
+    await flushPromises()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(vi.mocked(adminAPI.groups.create).mock.lastCall![0].model_pricing).toEqual([
+      expect.objectContaining({ platform: 'openai', models: ['shared'], per_request_price: 0.002 }),
+    ])
+    wrapper.unmount()
+  })
+
   it('loads, edits, and saves custom reasoning multipliers for group pricing', async () => {
     const group = {
       ...sourceGroup,

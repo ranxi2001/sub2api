@@ -337,3 +337,20 @@ func (s *OpenAIGatewayService) selectPinnedOpenAIAccount(ctx context.Context, re
 	decision.SelectedAccountType = selection.Account.Type
 	return selection, decision, nil
 }
+
+// DeepseekToolsGroupKind identifies model-less standalone routes during multi-group auth.
+const DeepseekToolsGroupKind = "deepseek_tools"
+
+func IsDeepseekToolsRoute(route string) bool {
+	switch route {
+	case "/v1/tools/search", "/v1/tools/fetch", "/v1/tools/ocr", "/v1/tools/asr", "/v1/tools/tts", "/v1/files", "/v1/files/:file_id":
+		return true
+	}
+	return false
+}
+
+type deepseekGroupFileKey struct{}
+
+func WithDeepseekGroupFile(ctx context.Context, fileID string) context.Context {
+	return context.WithValue(ctx, deepseekGroupFileKey{}, fileID)
+}

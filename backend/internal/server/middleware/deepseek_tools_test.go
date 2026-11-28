@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"io"
 	"mime/multipart"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -188,4 +190,41 @@ func TestDeepseekASRMultipartRouteBoundary(t *testing.T) {
 			require.Equal(t, 413, rec.Code)
 		}
 	}
+}
+
+type deepseekPenaltySettings struct{ service.SettingRepository }
+
+func (deepseekPenaltySettings) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return map[string]string{service.SettingKeySecurityPenalty: `{"enabled":true,"observe_only":false,"policy":"session_block"}`, service.SettingKeyRiskControlEnabled: "true"}, nil
+}
+
+func TestDeepseekSessionPenaltyAfterBodyAdmission(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	keys := &service.APIKeyService{}
+	service.NewSecurityPenaltyService(db, deepseekPenaltySettings{}, keys)
+	key := &service.APIKey{ID: 1, UserID: 7, User: &service.User{ID: 7}}
+	body := []byte(`{"query":"read","client_metadata":{"session_id":"session-body"}}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/tools/search", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r := gin.New()
+	r.POST("/v1/tools/search", func(c *gin.Context) {
+		selected, err := applySecurityPenalty(c, keys, key)
+		require.NoError(t, err)
+		require.Same(t, key, selected)
+		raw, err := io.ReadAll(c.Request.Body)
+		require.NoError(t, err)
+		require.Equal(t, body, raw)
+		identity := service.ResolveCyberSessionIdentity(key.ID, c, raw)
+		require.NotEmpty(t, identity.BlockKey)
+		now := time.Now()
+		mock.ExpectQuery("FROM security_penalty_subjects").WithArgs(key.UserID, "session", identity.BlockKey, "session_block").WillReturnRows(
+			sqlmock.NewRows([]string{"user_id", "scope", "subject_key", "policy", "strike_count", "window_started_at", "blocked_until", "route_until", "updated_at"}).AddRow(7, "session", identity.BlockKey, "session_block", 3, now, now.Add(time.Hour), nil, now))
+		err = CheckDeepseekSessionPenalty(c, keys, key, raw)
+		require.Equal(t, 403, infraerrors.Code(err))
+		require.Equal(t, "security_penalty_blocked", infraerrors.Reason(err))
+	})
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

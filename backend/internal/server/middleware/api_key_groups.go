@@ -96,12 +96,13 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if len(key.ConfiguredGroupIDs()) < 2 || isMultiGroupBillingInfoRequest(c, key) || IsGatewayUsagePath(c.Request.URL.Path) || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) {
 		return key, nil
 	}
+	toolsRoute := service.IsDeepseekToolsRoute(c.FullPath())
 	var models []string
 	var body []byte
 	if model := groupModelAllowlistModelFromParams(c); model != "" {
 		models = []string{model}
 	}
-	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch {
+	if !toolsRoute && (c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch) {
 		var ok bool
 		body, ok = readAdmissionRequestBody(c)
 		if !ok {
@@ -111,13 +112,17 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 			models = requestmodel.FromBodyCandidates(c.FullPath(), c.GetHeader("Content-Type"), body)
 		}
 	}
-	if len(models) == 0 && c.Query("model") != "" {
+	if !toolsRoute && len(models) == 0 && c.Query("model") != "" {
 		models = []string{c.Query("model")}
 	}
-	if service.IsAPIKeyModelPolicyPath(c.Request.URL.Path) {
+	if !toolsRoute && service.IsAPIKeyModelPolicyPath(c.Request.URL.Path) {
 		models = service.APIKeyModelCandidates(key, models)
 	}
 	kind := "token"
+	if toolsRoute {
+		kind = service.DeepseekToolsGroupKind
+		models = nil
+	}
 	path := c.Request.URL.Path
 	if strings.Contains(path, "/images/") {
 		kind = "image"
@@ -140,6 +145,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	balanceDenied := false
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
+		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
+			return false
+		}
 		// Binding the restricted target must not make the normal cheapest-group
 		// selector send healthy conversations there. Forced penalties returned
 		// above already passed the normal target authorization checks.
@@ -191,6 +199,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return true
 	}
 	ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, key.UserID)
+	if toolsRoute && c.FullPath() == "/v1/files/:file_id" {
+		ctx = service.WithDeepseekGroupFile(ctx, c.Param("file_id"))
+	}
 	if isMultiGroupModelListing(c, key) {
 		groups, err := keys.ModelListingGroups(ctx, key, accepts)
 		if err != nil {
@@ -224,7 +235,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		if status >= 500 {
 			message = "No selected group is currently available for this request"
 		}
-		if google {
+		if toolsRoute && strings.HasPrefix(path, "/v1/files") && service.IsDeepseekFilesAnthropicRequest(c) {
+			c.AbortWithStatusJSON(status, gin.H{"type": "error", "error": gin.H{"type": reason, "message": message}})
+		} else if google {
 			abortWithGoogleError(c, status, message)
 		} else {
 			AbortWithError(c, status, reason, message)

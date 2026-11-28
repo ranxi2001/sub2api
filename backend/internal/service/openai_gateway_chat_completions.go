@@ -336,6 +336,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		// ChatCompletionsToResponses always sets Stream=true (upstream always streams).
 		chatReq.Model = upstreamModel
 		responsesReq, err = chatCompletionsToResponses(s.cfg, &chatReq)
+		if err == nil && preservesDeepSeekWebToolHistory(account) {
+			err = apicompat.PreserveChatToolFileIDs(&chatReq, responsesReq, false)
+		}
 		if err != nil {
 			return nil, rejectGatewayRequest(c, writeChatCompletionsError, err.Error(), fmt.Errorf("convert chat completions to responses: %w", err))
 		}

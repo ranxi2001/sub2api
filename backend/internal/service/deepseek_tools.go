@@ -50,7 +50,12 @@ type DeepseekToolsRequest struct {
 	contentType      string
 }
 
-func (r *DeepseekToolsRequest) SchedulingContext(ctx context.Context) context.Context {
+func (r *DeepseekToolsRequest) SchedulingContext(ctx context.Context, key *APIKey) context.Context {
+	// A model-less multi-group route is priced and probed for one particular group.
+	// Keep this selection even in simple mode, whose normal pool spans a platform.
+	if _, restricted := primaryOnlyGroupFromContext(ctx); !restricted && key != nil && key.GroupID != nil && len(key.ConfiguredGroupIDs()) > 1 {
+		ctx = context.WithValue(ctx, apiKeyGroupConstraintKey{}, *key.GroupID)
+	}
 	return withDeepseekFileAccount(ctx, r.owner.accountID)
 }
 
@@ -90,6 +95,29 @@ func (s *OpenAIGatewayService) PrepareDeepseekToolsRequest(ctx context.Context, 
 		return nil, invalidFileRequest("Unsupported DeepSeek tools endpoint")
 	}
 	return r, nil
+}
+
+// RefreshDeepseekToolsAccount checks authoritative state after waiting for capacity.
+func (s *OpenAIGatewayService) RefreshDeepseekToolsAccount(ctx context.Context, groupID *int64, id int64) (*Account, error) {
+	var fresh *Account
+	var err error
+	switch {
+	case s.schedulerSnapshot != nil && s.schedulerSnapshot.localSnapshotReader != nil:
+		fresh, err = s.schedulerSnapshot.GetAccount(ctx, id)
+	case s.accountRepo != nil:
+		fresh, err = s.accountRepo.GetByID(ctx, id)
+	}
+	if err != nil || fresh == nil || fresh.ID != id {
+		return nil, denyOpenAITurn("latest_state_unavailable")
+	}
+	if !s.openAIAccountMatchesRequestGroup(ctx, fresh, groupID) {
+		return nil, denyOpenAITurn("group_membership_changed")
+	}
+	if !fresh.IsSchedulable() || !fresh.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityDeepseekTools) ||
+		(s.openAIGroupRequiresPrivacySet(ctx, groupID) && !fresh.IsPrivacySet()) {
+		return nil, denyOpenAITurn("account_unavailable")
+	}
+	return fresh, nil
 }
 
 func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.Context, account *Account, r *DeepseekToolsRequest) (*DeepseekToolsForwardResult, error) {
@@ -132,17 +160,19 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 		method = http.MethodDelete
 	}
 
-	// A disconnected caller can still owe for a completed recognition or
-	// synthesis. Allow the documented maximum job duration for the drain.
-	drainTimeout := 180 * time.Second
-	if endpoint == "tts" {
-		drainTimeout = 30 * time.Minute
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	upstreamCtx, release := deepseekUpstreamContext(ctx, drainTimeout)
-	defer release()
+	upstreamCtx := ctx
+	if endpoint == "ocr" || endpoint == "tts" {
+		drain := 180 * time.Second
+		if endpoint == "tts" {
+			drain = 30 * time.Minute
+		}
+		var release context.CancelFunc
+		upstreamCtx, release = deepseekUpstreamContext(ctx, drain)
+		defer release()
+	}
 	var reader io.Reader
 	if method == http.MethodPost {
 		reader = bytes.NewReader(body)
@@ -177,6 +207,9 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 	}
 	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
 	if err != nil {
+		if upstreamCtx.Err() != nil {
+			return nil, upstreamCtx.Err()
+		}
 		// 网络层错误统一走既有 transport error 通道，供 handler 按需 failover。
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
@@ -470,8 +503,13 @@ func extractDeepseekToolsUsage(endpoint string, reqBody, respBody []byte, status
 	units := 0
 	switch endpoint {
 	case "search":
-		if results := gjson.GetBytes(respBody, "results"); results.IsArray() && results.Get("0").Exists() {
-			units = 1
+		if results := gjson.GetBytes(respBody, "results"); results.IsArray() {
+			results.ForEach(func(_, item gjson.Result) bool {
+				if item.IsObject() {
+					units = 1
+				}
+				return units == 0
+			})
 		}
 	case "fetch":
 		if content := gjson.GetBytes(respBody, "content"); content.Type == gjson.String && strings.TrimSpace(content.Str) != "" {
@@ -490,7 +528,12 @@ func extractDeepseekToolsUsage(endpoint string, reqBody, respBody []byte, status
 				units = int(pages.Int())
 			}
 		} else if pages := gjson.GetBytes(respBody, "pages"); pages.IsArray() {
-			units = int(pages.Get("#").Int())
+			pages.ForEach(func(_, page gjson.Result) bool {
+				if page.IsObject() {
+					units++
+				}
+				return true
+			})
 		}
 	case "asr":
 		if ms := gjson.GetBytes(respBody, "duration_ms"); ms.Type == gjson.Number {

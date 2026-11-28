@@ -525,7 +525,10 @@ func (s *ConcurrencyService) trackUnlimitedUserSlot(ctx context.Context, userID 
 	// Release even after a timeout: Redis may have accepted the write.
 	var once sync.Once
 	result.RequestID = requestID
-	result.ReleaseFunc = func() {
+	result.ReleaseFunc = keepDrainingSlot(ctx, func(refreshCtx context.Context) (bool, error) {
+		err := tracker.TrackUserSlot(refreshCtx, userID, requestID)
+		return err == nil, err
+	}, func() {
 		once.Do(func() {
 			releaseCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
@@ -533,7 +536,7 @@ func (s *ConcurrencyService) trackUnlimitedUserSlot(ctx context.Context, userID 
 				logger.LegacyPrintf("service.concurrency", "Warning: failed to release tracked user slot for %d: %v", userID, err)
 			}
 		})
-	}
+	})
 	return result
 }
 
@@ -611,6 +614,10 @@ func (s *ConcurrencyService) TrackAPIKeySlotOwned(ctx context.Context, apiKeyID 
 		logger.LegacyPrintf("service.concurrency", "Warning: failed to track api key slot for %d (req=%s): %v", apiKeyID, requestID, err)
 	}
 
+	if HoldsDrainingSlot(ctx) {
+		// Stats-only key slots must keep renewing until the drain owner releases them.
+		ctx = context.WithoutCancel(ctx)
+	}
 	release, pause := keepAPIKeySlotState(ctx, cache, apiKeyID, requestID)
 	return requestID, release, pause
 }

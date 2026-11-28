@@ -1,6 +1,7 @@
 package apicompat
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -46,6 +47,28 @@ func ValidateChatCompletionsAnthropicMedia(req *ChatCompletionsRequest) error {
 // are unchanged. Only actual content arrays with convertible data URI media are
 // replaced; string tool output and the generic bridge remain untouched.
 func PreserveChatCompletionsAnthropicToolMedia(chat *ChatCompletionsRequest, responses *ResponsesRequest) error {
+	return preserveChatToolMedia(chat, responses, ResponsesToAnthropicOptions{StrictMedia: true})
+}
+
+// PreserveChatToolFileIDs restores file-bearing tool outputs flattened by the generic Chat bridge.
+func PreserveChatToolFileIDs(chat *ChatCompletionsRequest, responses *ResponsesRequest, strictMedia bool) error {
+	if !strictMedia {
+		hasToolParts := false
+		for _, message := range chat.Messages {
+			content := bytes.TrimSpace(message.Content)
+			if (message.Role == "tool" || message.Role == "function") && len(content) > 0 && content[0] == '[' {
+				hasToolParts = true
+				break
+			}
+		}
+		if !hasToolParts {
+			return nil
+		}
+	}
+	return preserveChatToolMedia(chat, responses, ResponsesToAnthropicOptions{StrictMedia: strictMedia, PreserveFileIDs: true})
+}
+
+func preserveChatToolMedia(chat *ChatCompletionsRequest, responses *ResponsesRequest, opts ResponsesToAnthropicOptions) error {
 	var items []json.RawMessage
 	if err := json.Unmarshal(responses.Input, &items); err != nil {
 		return err
@@ -83,7 +106,10 @@ func PreserveChatCompletionsAnthropicToolMedia(chat *ChatCompletionsRequest, res
 		hasMedia := false
 		for _, part := range converted {
 			if part.Type == "input_image" || part.Type == "input_file" {
-				block, err := responsesMediaPartToAnthropicBlock(part, ResponsesToAnthropicOptions{StrictMedia: true})
+				if !opts.StrictMedia && part.FileID == "" {
+					continue
+				}
+				block, err := responsesMediaPartToAnthropicBlock(part, opts)
 				if err != nil {
 					return err
 				}
@@ -115,11 +141,41 @@ func PreserveChatCompletionsAnthropicToolMedia(chat *ChatCompletionsRequest, res
 	return nil
 }
 
+func anthropicMediaToResponsesPart(block AnthropicContentBlock, preserveFiles bool) (ResponsesContentPart, bool) {
+	if preserveFiles && block.Source != nil && block.Source.Type == "file" && block.Source.FileID != "" {
+		typ := "input_file"
+		if block.Type == "image" {
+			typ = "input_image"
+		}
+		return ResponsesContentPart{Type: typ, FileID: block.Source.FileID}, true
+	}
+	if block.Type == "image" {
+		if uri := anthropicImageToDataURI(block.Source); uri != "" {
+			return ResponsesContentPart{Type: "input_image", ImageURL: uri}, true
+		}
+	}
+	return ResponsesContentPart{}, false
+}
+
+func (source AnthropicImageSource) MarshalJSON() ([]byte, error) {
+	if source.Type == "file" {
+		return json.Marshal(struct {
+			Type   string `json:"type"`
+			FileID string `json:"file_id"`
+		}{source.Type, source.FileID})
+	}
+	type wire AnthropicImageSource
+	return json.Marshal(wire(source))
+}
+
 func responsesMediaPartToAnthropicBlock(part ResponsesContentPart, opts ResponsesToAnthropicOptions) (*AnthropicContentBlock, error) {
 	uri := part.ImageURL
 	blockType := "image"
 	if part.Type == "input_file" {
 		uri, blockType = part.FileData, "document"
+	}
+	if opts.PreserveFileIDs && part.FileID != "" {
+		return &AnthropicContentBlock{Type: blockType, Source: &AnthropicImageSource{Type: "file", FileID: part.FileID}}, nil
 	}
 	if opts.StrictMedia {
 		return dataURIToAnthropicMediaBlock(uri)

@@ -1216,6 +1216,10 @@ func (r *accountRepository) UpdateCredentials(ctx context.Context, id int64, cre
 		SET
 			credentials = $1::jsonb,
 			extra = CASE
+				WHEN jsonb_typeof(extra) IS DISTINCT FROM 'object' THEN extra
+				ELSE (SELECT CASE WHEN platform = 'deepseek' AND (`+deepseekToolsBaseChangedSQL("$1::jsonb")+`)
+					THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END
+					FROM (SELECT CASE
 				-- 正确性依赖（非防御）：OpenCode 分支必须先于 Ollama 分支求值。两分支
 				-- 的 WHEN 并不互斥：Ollama 分支的守卫是宽谓词——NOT(ollamaMatch(old)
 				-- AND ollamaMatch(new)) 在旧行不匹配 ollama.com 基址时恒真，且两侧
@@ -1277,8 +1281,7 @@ func (r *accountRepository) UpdateCredentials(ctx context.Context, id int64, cre
 					AND credentials IS DISTINCT FROM $1::jsonb
 				THEN COALESCE(extra, '{}'::jsonb) - 'upstream_billing_probe'
 				ELSE extra
-			END - CASE WHEN platform = 'deepseek' AND (`+deepseekToolsBaseChangedSQL("$1::jsonb")+`)
-				THEN ARRAY['deepseek_tools_supported'] ELSE ARRAY[]::text[] END,
+			END AS cleaned) AS managed_extra) END,
 			updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL
 	`, string(payload), id)
@@ -4037,7 +4040,11 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		}
 		if deepseekBaseEdited {
 			newCredentials := "(COALESCE(credentials, '{}'::jsonb) || " + credentialPlaceholder + "::jsonb)"
-			extraExpression = "(" + extraExpression + ") - CASE WHEN platform = 'deepseek' AND (" + deepseekToolsBaseChangedSQL(newCredentials) + ") THEN ARRAY['deepseek_tools_supported'] ELSE ARRAY[]::text[] END"
+			extraExpression = "(SELECT CASE WHEN platform = 'deepseek' AND jsonb_typeof(extra) = 'object' AND (" + deepseekToolsBaseChangedSQL(newCredentials) + ") THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END FROM (SELECT (" + extraExpression + ") AS cleaned) AS managed_extra)"
+			if len(updates.Extra) == 0 && updates.Concurrency == nil && !updates.EnsureCodexFingerprintSeed && len(updates.ExcelBPSAuthorizationPending) == 0 {
+				// Credential-only edits must also skip the older provider cleanups on scalar rows.
+				extraExpression = "CASE WHEN jsonb_typeof(extra) IS DISTINCT FROM 'object' THEN extra ELSE " + extraExpression + " END"
+			}
 		}
 		if updates.EnsureCodexFingerprintSeed {
 			extraExpression = ensureCodexFingerprintSeedSQL(extraExpression)

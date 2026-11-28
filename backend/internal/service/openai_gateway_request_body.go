@@ -179,7 +179,7 @@ func normalizeDeepSeekResponsesRequestBody(account *Account, body []byte) []byte
 	}
 
 	changed := false
-	if liftedInput, lifted := apicompat.LiftResponsesToolOutputMedia(input); lifted {
+	if liftedInput, lifted := apicompat.LiftResponsesToolOutputMediaForTarget(input, preservesDeepSeekWebToolHistory(account)); lifted {
 		requestBody["input"] = liftedInput
 		input = liftedInput
 		changed = true
@@ -1519,18 +1519,18 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBody(body []byte, account *Ac
 }
 
 func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Config, body []byte, account *Account, responsesLite bool) ([]byte, bool, error) {
-	if strings.TrimSpace(gjson.GetBytes(body, "type").String()) == "session.update" {
-		if account != nil && account.Platform == PlatformDeepseek {
-			return body, false, nil
-		}
-		// An explicit empty list clears tools from the previous session state.
-		filtered := stripDeepSeekTools(body, "session.tools", gjson.GetBytes(body, "session.tools"), false)
-		return filtered, !bytes.Equal(filtered, body), nil
+	original := body
+	switch strings.TrimSpace(gjson.GetBytes(body, "type").String()) {
+	case "session.update":
+		filtered := filterDeepSeekFrameEnvelope(body, account, "session")
+		return filtered, !bytes.Equal(filtered, original), nil
+	case "response.create":
+		body = filterDeepSeekFrameEnvelope(body, account, "response")
 	}
 	protected := cfg != nil && !openAILegacyCompatibilityEnabled(cfg) && cfg.Gateway.DisableEncryptedAgentOwnerBinding && len(openAIAgentRecoveryItemDigests(body)) > 0
 	filtered := filterDeepSeekRequest(body, account)
 	out, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(filtered, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected})
-	return out, changed || !bytes.Equal(filtered, body), err
+	return out, changed || !bytes.Equal(filtered, original), err
 }
 
 type openAIResponsesCompatibilityOptions struct {

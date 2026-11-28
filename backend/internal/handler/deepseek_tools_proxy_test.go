@@ -84,7 +84,7 @@ func newDeepseekProxyHandler(t *testing.T, n int, up *deepseekTestTransport, slo
 	if slots == nil {
 		slots = service.NewConcurrencyService(nil)
 	}
-	return &OpenAIGatewayHandler{gatewayService: gateway, billingCacheService: billing, apiKeyService: &service.APIKeyService{},
+	return &OpenAIGatewayHandler{gatewayService: gateway, billingCacheService: billing, apiKeyService: &service.APIKeyService{}, maxAccountSwitches: 3,
 		concurrencyHelper: NewConcurrencyHelper(slots, SSEPingFormatNone, 0), cfg: cfg}, repo, commands
 }
 
@@ -501,5 +501,149 @@ func TestDeepseekTTSRejectsNonAudioResults(t *testing.T) {
 		if tc.body != "" {
 			require.Contains(t, w.Body.String(), "synthesis rejected")
 		}
+	}
+}
+
+type deepseekWaitingAccountSlot struct {
+	deepseekToolsSlotCache
+	waiting, resume chan struct{}
+}
+
+func (s *deepseekWaitingAccountSlot) AcquireAccountSlot(ctx context.Context, id int64, limit int, request string) (bool, error) {
+	close(s.waiting)
+	select {
+	case <-s.resume:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	return s.deepseekToolsSlotCache.AcquireAccountSlot(ctx, id, limit, request)
+}
+func TestIssue1081DeepseekMembershipChangedDuringSlotWait(t *testing.T) {
+	slots := &deepseekWaitingAccountSlot{deepseekToolsSlotCache: deepseekToolsSlotCache{held: map[string]struct{}{}}, waiting: make(chan struct{}), resume: make(chan struct{})}
+	up := &deepseekTestTransport{}
+	h, repo, commands := newDeepseekProxyHandler(t, 1, up, service.NewConcurrencyService(slots))
+	c, w := fileOwnerTestContext("POST", "/v1/tools/search", `{"query":"x"}`, service.PlatformDeepseek, "", 7)
+	key, _ := middleware.GetAPIKeyFromContext(c)
+	key.GroupIDs = []int64{*key.GroupID, 99}
+	h.apiKeyService.SetGroupPolicy(issue1081HandlerPolicy{})
+	primary, err := h.apiKeyService.SelectRequestGroup(t.Context(), key, nil, service.DeepseekToolsGroupKind, nil, nil, false)
+	require.NoError(t, err)
+	require.Equal(t, *key.GroupID, primary.PrimaryOnlyGroupID())
+	c.Set(string(middleware.ContextKeyAPIKey), primary)
+	c.Request = c.Request.WithContext(service.WithAPIKeyGroupConstraint(c.Request.Context(), primary))
+	h.cfg.RunMode = config.RunModeSimple
+	done := make(chan struct{})
+	go func() { defer close(done); h.DeepseekTools(c, "search") }()
+	select {
+	case <-slots.waiting:
+	case <-time.After(3 * time.Second):
+		t.Fatal("slot was not requested")
+	}
+	repo.accounts[0].GroupIDs = []int64{99}
+	close(slots.resume)
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("request did not finish")
+	}
+	_, err = h.gatewayService.RefreshDeepseekToolsAccount(c.Request.Context(), primary.GroupID, 1)
+	var denied *service.OpenAITurnAdmissionError
+	require.ErrorAs(t, err, &denied)
+	require.Equal(t, "group_membership_changed", denied.Reason)
+	requireDeepseekError(t, w, 503, false)
+	require.Equal(t, "admission_unavailable", gjson.GetBytes(w.Body.Bytes(), "error.type").String())
+	require.Empty(t, up.accounts)
+	require.Empty(t, repo.disabled)
+	require.Empty(t, repo.rateLimitedIDs)
+	require.Empty(t, commands.commands)
+	require.Equal(t, 1, slots.releaseCount())
+	require.Zero(t, h.gatewayService.SnapshotOpenAIAccountSchedulerMetrics().RuntimeStatsAccountCount)
+}
+
+func TestDeepseekConfiguredAccountSwitches(t *testing.T) {
+	for _, limit := range []int{0, 1, 4} {
+		up := &deepseekTestTransport{respond: func(_ *http.Request, id int64) (*http.Response, error) {
+			if id == 5 {
+				return deepseekTestReply(200, strings.NewReader(`{"results":[]}`)), nil
+			}
+			return deepseekTestReply(503, strings.NewReader(`{"error":{"message":"busy"}}`)), nil
+		}}
+		h, _, _ := newDeepseekProxyHandler(t, 5, up, nil)
+		h.maxAccountSwitches = limit
+		c, w := fileOwnerTestContext("POST", "/v1/tools/search", "{}", service.PlatformDeepseek, "", 7)
+		h.DeepseekTools(c, "search")
+		require.Len(t, up.accounts, limit+1)
+		if limit == 4 {
+			require.Equal(t, 200, w.Code)
+		}
+	}
+}
+
+func TestDeepseekModerationBindingBeforeEveryOperation(t *testing.T) {
+	for _, endpoint := range []string{"search", "fetch", "tts", "ocr", "asr", "files_create", "files_get/owned", "files_delete/owned"} {
+		t.Run(endpoint, func(t *testing.T) {
+			up := &deepseekTestTransport{}
+			h, repo, commands := newDeepseekProxyHandler(t, 1, up, nil)
+			settings := &contentModerationHandlerSettingRepo{values: map[string]string{
+				service.SettingKeyRiskControlEnabled:      "true",
+				service.SettingKeyContentModerationConfig: `{"enabled":true,"mode":"pre_block","all_groups":true,"sample_rate":100,"upstream_account_scope":"selected","upstream_account_ids":[1],"upstream_account_bindings":{"1":{"platform":"deepseek","type":"apikey","group_ids":[999]}}}`,
+			}}
+			h.contentModerationService = service.NewContentModerationService(settings, &contentModerationHandlerTestRepo{}, nil, nil, nil, nil, nil, nil, repo)
+			method, path, body := "POST", "/v1/tools/"+endpoint, "{}"
+			switch endpoint {
+			case "files_create":
+				path, body = "/v1/files", "--x--\r\n"
+			case "files_get/owned":
+				method, path, body = "GET", "/v1/files/owned", ""
+			case "files_delete/owned":
+				method, path, body = "DELETE", "/v1/files/owned", ""
+			}
+			c, w := fileOwnerTestContext(method, path, body, service.PlatformDeepseek, "", 7)
+			if endpoint == "files_create" {
+				c.Request.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+			}
+			h.DeepseekTools(c, endpoint)
+			require.Equal(t, 503, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), "moderation scope")
+			require.Empty(t, up.accounts)
+			require.Empty(t, commands.commands)
+			require.Empty(t, repo.disabled)
+			require.Zero(t, h.gatewayService.SnapshotOpenAIAccountSchedulerMetrics().RuntimeStatsAccountCount)
+		})
+	}
+}
+
+func TestDeepseekDisconnectCancelsOrdinaryUpstream(t *testing.T) {
+	for _, endpoint := range []string{"search", "fetch", "asr", "files_create", "files_get/owned", "files_delete/owned"} {
+		t.Run(endpoint, func(t *testing.T) {
+			client, disconnect := context.WithCancel(t.Context())
+			defer disconnect()
+			up := &deepseekTestTransport{respond: func(req *http.Request, _ int64) (*http.Response, error) {
+				disconnect()
+				select {
+				case <-req.Context().Done():
+				case <-time.After(time.Second):
+					t.Error("upstream outlived the client")
+				}
+				return nil, context.Canceled
+			}}
+			slots := &deepseekToolsSlotCache{held: map[string]struct{}{}}
+			h, repo, commands := newDeepseekProxyHandler(t, 1, up, service.NewConcurrencyService(slots))
+			c, _ := fileOwnerTestContext("POST", "/v1/tools/"+endpoint, "{}", service.PlatformDeepseek, "", 7)
+			if endpoint == "files_create" {
+				c, _ = fileOwnerTestContext("POST", "/v1/files", "--x--\r\n", service.PlatformDeepseek, "", 7)
+				c.Request.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+			}
+			if strings.HasPrefix(endpoint, "files_get") || strings.HasPrefix(endpoint, "files_delete") {
+				c, _ = fileOwnerTestContext("GET", "/v1/files/owned", "", service.PlatformDeepseek, "", 7)
+			}
+			c.Request = c.Request.WithContext(client)
+			h.DeepseekTools(c, endpoint)
+			require.Equal(t, []int64{1}, up.accounts)
+			require.Empty(t, repo.disabled)
+			require.Empty(t, commands.commands)
+			require.Equal(t, 1, slots.releaseCount())
+			require.Zero(t, h.gatewayService.SnapshotOpenAIAccountSchedulerMetrics().RuntimeStatsAccountCount)
+		})
 	}
 }

@@ -79,6 +79,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	s.recacheReasoningItemsFromInput(responsesReq.Input)
 
 	chatReq, err := apicompat.ResponsesToChatCompletionsRequestWithOptions(&responsesReq, &apicompat.ResponsesToChatOptions{
+		PreserveFileIDs:        preservesDeepSeekWebToolHistory(account),
 		ReasoningContentByID:   s.reasoningContentByID,
 		PreserveWebToolHistory: preservesDeepSeekWebToolHistory(account),
 	})

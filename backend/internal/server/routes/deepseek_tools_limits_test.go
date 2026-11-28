@@ -5,12 +5,17 @@ package routes
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/Wei-Shaw/sub2api/internal/testutil"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
@@ -140,4 +145,139 @@ func TestDeepseekUploadAdmissionBeforeBodyRead(t *testing.T) {
 			require.Equal(t, 2, slots.released)
 		})
 	}
+}
+
+type deepseekRouteKeys struct{ keyBillingRouteAPIKeyRepo }
+
+func (*deepseekRouteKeys) UpdateLastUsed(context.Context, int64, time.Time) error { return nil }
+
+type deepseekRouteGroups struct {
+	service.GroupRepository
+	groups map[int64]*service.Group
+}
+
+func (r deepseekRouteGroups) GetByIDLite(_ context.Context, id int64) (*service.Group, error) {
+	return r.groups[id], nil
+}
+
+type deepseekRouteAccounts struct {
+	service.AccountRepository
+	accounts []service.Account
+}
+
+func (r deepseekRouteAccounts) ListSchedulableByPlatform(context.Context, string) ([]service.Account, error) {
+	return r.accounts, nil
+}
+func (r deepseekRouteAccounts) ListSchedulableByGroupIDAndPlatform(context.Context, int64, string) ([]service.Account, error) {
+	return r.accounts, nil
+}
+
+func (r deepseekRouteAccounts) GetByID(_ context.Context, id int64) (*service.Account, error) {
+	for _, a := range r.accounts {
+		if a.ID == id {
+			return &a, nil
+		}
+	}
+	return nil, service.ErrAccountNotFound
+}
+
+type deepseekRouteUpstream struct{ service.HTTPUpstream }
+
+func (deepseekRouteUpstream) Do(req *http.Request, _ string, id int64, _ int) (*http.Response, error) {
+	group := req.Context().Value(ctxkey.Group).(*service.Group)
+	body := fmt.Sprintf(`{"account":%d,"group":%d,"results":[]}`, id, group.ID)
+	if req.Method == http.MethodDelete {
+		body = fmt.Sprintf(`{"id":"owned","deleted":true,"group":%d,"account":%d}`, group.ID, id)
+	} else if req.Method == http.MethodPost && req.URL.Path == "/v1/files" {
+		body = fmt.Sprintf(`{"id":"uploaded","object":"file","group":%d,"account":%d}`, group.ID, id)
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+type deepseekReadGate struct {
+	io.Reader
+	once  sync.Once
+	enter func()
+}
+
+func (r *deepseekReadGate) Read(p []byte) (int, error) { r.once.Do(r.enter); return r.Reader.Read(p) }
+
+func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
+	groups := deepseekRouteGroups{groups: map[int64]*service.Group{}}
+	for i, platform := range []string{service.PlatformOpenAI, service.PlatformComposite, service.PlatformDeepseek} {
+		id := int64(i + 1)
+		groups.groups[id] = &service.Group{ID: id, Status: service.StatusActive, Hydrated: true, Platform: platform, RateMultiplier: []float64{0.1, 2, 1}[i]}
+	}
+	key := &service.APIKey{ID: 8, Key: "deepseek-route-key", Group: groups.groups[1], GroupID: new(int64(1)), GroupIDs: []int64{1, 2, 3}, UserID: 7, Status: service.StatusActive, ConcurrencyLimit: 1, User: &service.User{ID: 7, Concurrency: 1, Status: service.StatusActive, Balance: 5}}
+	cfg := &config.Config{RunMode: config.RunModeSimple, Gateway: config.GatewayConfig{MaxBodySize: 1024 * 1024, TextMaxBodySize: 2048}}
+	keys := service.NewAPIKeyService(&deepseekRouteKeys{keyBillingRouteAPIKeyRepo{apiKey: key}}, nil, groups, nil, nil, nil, cfg)
+	acc := service.Account{ID: 10, GroupIDs: []int64{2}, Platform: service.PlatformDeepseek, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 1, Credentials: map[string]any{"api_key": "fixture"}}
+	composite := acc
+	composite.ID, composite.GroupIDs = 11, []int64{3}
+	cache := testutil.NewRedisGatewayCache(t)
+	require.NoError(t, cache.(service.DeepseekFileStore).SaveDeepseekFile(t.Context(), 7, service.DeepseekFile{ID: "owned", AccountID: 10, Origin: service.DefaultDeepseekBaseURL}))
+	accounts := deepseekRouteAccounts{accounts: []service.Account{acc, composite}}
+	gateway := service.NewGatewayService(accounts, groups, nil, nil, nil, nil, nil, cache, cfg, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	keys.SetGroupRouter(gateway)
+	slotCache := testutil.NewRedisConcurrencyCache(t)
+	counts := service.NewConcurrencyService(slotCache)
+	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(billing.Stop)
+	r := gin.New()
+	auth := middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg)
+	openAIGateway := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, nil, nil, cache, cfg, nil, nil, nil, nil, billing, deepseekRouteUpstream{}, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := handler.NewOpenAIGatewayHandler(openAIGateway, counts, billing, keys, nil, nil, nil, nil, cfg)
+	RegisterGatewayRoutes(r, &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: h, AsyncImage: handler.NewAsyncImageHandler(nil, nil)}, auth, keys, nil, nil, nil, nil, cfg)
+	send := func(method, path string, body io.Reader) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, body)
+		req.Header.Set("Authorization", "Bearer "+key.Key)
+		if method == "POST" && path == "/v1/files" {
+			req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	for _, tc := range []struct{ method, path, group, account string }{{"POST", "/v1/tools/search", "3", "11"}, {"GET", "/v1/files/owned", "2", "10"}, {"DELETE", "/v1/files/owned", "2", "10"}} {
+		w := send(tc.method, tc.path, strings.NewReader("{}"))
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.Equal(t, tc.group, gjson.GetBytes(w.Body.Bytes(), "group").String(), w.Body.String())
+		require.Equal(t, tc.account, gjson.GetBytes(w.Body.Bytes(), "account").String())
+	}
+	require.Equal(t, 404, send("GET", "/v1/files/owned", nil).Code)
+	require.Equal(t, 404, send("GET", "/v1/files/unknown", nil).Code)
+	oversized := httptest.NewRequest("POST", "/v1/tools/search", strings.NewReader(strings.Repeat("a", 2049)))
+	wTooLarge := httptest.NewRecorder()
+	r.ServeHTTP(wTooLarge, oversized)
+	require.Equal(t, 413, wTooLarge.Code, "known oversized body must be rejected before authentication")
+	body := "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a\"\r\n\r\na\r\n--x--\r\n"
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	out := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		out <- send("POST", "/v1/files", &deepseekReadGate{Reader: strings.NewReader(body), enter: func() { close(entered); <-release }})
+	}()
+	select {
+	case <-entered:
+	case w := <-out:
+		t.Fatalf("upload rejected: %s", w.Body.String())
+	case <-time.After(3 * time.Second):
+		t.Fatal("first body was never admitted")
+	}
+	n, err := slotCache.GetUserConcurrency(t.Context(), 7)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	keySlots, err := counts.GetAPIKeyConcurrencyBatch(t.Context(), []int64{key.ID})
+	require.NoError(t, err)
+	require.Equal(t, 1, keySlots[key.ID])
+	read := false
+	w := send("POST", "/v1/files", &deepseekReadGate{Reader: strings.NewReader(body), enter: func() { read = true }})
+	require.Equal(t, 429, w.Code, w.Body.String())
+	require.False(t, read)
+	unblock()
+	w = <-out
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Equal(t, "3", gjson.GetBytes(w.Body.Bytes(), "group").String())
+	require.Equal(t, "11", gjson.GetBytes(w.Body.Bytes(), "account").String())
 }

@@ -10,6 +10,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/DATA-DOG/go-sqlmock"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
@@ -62,7 +63,7 @@ func TestDeepseekToolsBulkEditInvalidatesBaseInSameWrite(t *testing.T) {
 			require.Contains(t, query, "credentials = COALESCE(credentials, '{}'::jsonb) || $1::jsonb")
 			require.Contains(t, query, "CASE WHEN platform = 'deepseek'")
 			require.Contains(t, query, "credentials -> '"+key+"' IS DISTINCT FROM (COALESCE(credentials, '{}'::jsonb) || $1::jsonb) -> '"+key+"'")
-			require.Contains(t, query, "THEN ARRAY['deepseek_tools_supported'] ELSE ARRAY[]::text[] END")
+			require.Contains(t, query, "THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END")
 		})
 	}
 }
@@ -81,4 +82,60 @@ func TestDeepseekToolsLateProbeCannotOverwriteEditedBase(t *testing.T) {
 	mock.ExpectRollback()
 	require.NoError(t, repo.UpdateDeepseekToolsSupport(context.Background(), account, new(true)))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// Both credential writers must bypass JSONB key deletion on legacy scalar,
+// JSON null and SQL NULL values, including the older provider probe cleanups.
+func TestDeepseekCredentialUpdatesGuardLegacyExtra(t *testing.T) {
+	for _, bulk := range []bool{false, true} {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+		t.Cleanup(func() { _ = client.Close() })
+		repo := newAccountRepositoryWithSQL(client, db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(`(?s)UPDATE accounts.*extra = CASE WHEN jsonb_typeof\(extra\) IS DISTINCT FROM 'object' THEN extra ELSE .*CASE WHEN platform = 'deepseek'.*api_protocol' IS DISTINCT FROM .*THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END`).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("INSERT INTO scheduler_outbox").WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectCommit()
+		creds := map[string]any{"api_protocol": "chat_completions"}
+		if bulk {
+			_, err = repo.BulkUpdate(t.Context(), []int64{7}, service.AccountBulkUpdate{Credentials: creds})
+		} else {
+			err = repo.UpdateCredentials(t.Context(), 7, creds)
+		}
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
+}
+
+func TestDeepseekSchedulerSelectsProjectedRelay(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Gateway.Scheduling.LoadBatchEnabled = true
+	cache := newSchedulerCacheUnit(t)
+	account := service.Account{ID: 42, Type: service.AccountTypeAPIKey, Platform: service.PlatformDeepseek, GroupIDs: []int64{7}, Status: service.StatusActive, Schedulable: true, Concurrency: 1,
+		Credentials: map[string]any{"base_url": "https://relay.test", "api_protocol": "adaptive", "account_mode": "deepseek", "api_base_urls": map[string]any{"chat_completions": "https://relay.test/chat"}},
+		Extra:       map[string]any{"deepseek_tools_supported": true, "deepseek_tools_mode": "auto"}}
+	ctx := t.Context()
+	for _, mode := range []string{service.SchedulerModeSingle, service.SchedulerModeForced} {
+		bucket := service.SchedulerBucket{GroupID: 7, Platform: service.PlatformDeepseek, Mode: mode}
+		token, err := cache.CaptureBucketWriteToken(ctx, bucket)
+		require.NoError(t, err)
+		require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{account}))
+		candidates, hit, err := cache.GetSnapshot(ctx, bucket)
+		require.NoError(t, err)
+		require.True(t, hit)
+		require.Len(t, candidates, 1)
+		require.Equal(t, account.Credentials, candidates[0].Credentials)
+		require.Equal(t, account.Extra, candidates[0].Extra)
+		require.True(t, candidates[0].SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityDeepseekTools))
+	}
+	snapshot := service.NewSchedulerSnapshotService(cache, nil, nil, nil, cfg)
+	slots := service.NewConcurrencyService(NewConcurrencyCache(cache.rdb, 1, 60))
+	gateway := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, nil, nil, cfg, snapshot, slots, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	selected, _, err := gateway.SelectAccountWithSchedulerForCapability(ctx, new(int64(7)), "", "", "", nil, service.OpenAIUpstreamTransportHTTPSSE, service.OpenAIEndpointCapabilityDeepseekTools, false, false, false, service.PlatformDeepseek)
+	require.NoError(t, err)
+	require.Equal(t, account.ID, selected.Account.ID)
+	if selected.ReleaseFunc != nil {
+		selected.ReleaseFunc()
+	}
 }

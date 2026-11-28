@@ -79,6 +79,7 @@ type AnthropicContentBlock struct {
 	Input json.RawMessage `json:"input,omitempty"`
 
 	// type=tool_result
+	Kind      string          `json:"kind,omitempty"`
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Content   json.RawMessage `json:"content,omitempty"` // string or []AnthropicContentBlock
 	IsError   bool            `json:"is_error,omitempty"`
@@ -115,7 +116,8 @@ func (b AnthropicContentBlock) MarshalJSON() ([]byte, error) {
 
 // AnthropicImageSource describes the source data for an image content block.
 type AnthropicImageSource struct {
-	Type      string `json:"type"` // "base64"
+	FileID    string `json:"file_id,omitempty"`
+	Type      string `json:"type"` // "base64", "text" or "file"
 	MediaType string `json:"media_type"`
 	Data      string `json:"data"`
 }
@@ -388,6 +390,7 @@ type ResponsesText struct {
 // ResponsesInputItem is one item in the Responses API input array.
 // The Type field determines which other fields are populated.
 type ResponsesInputItem struct {
+	FileID string `json:"file_id,omitempty"`
 	// Common
 	Type string `json:"type,omitempty"` // "message" for role-based messages
 
@@ -1070,6 +1073,9 @@ type ChatCompletionsChunk struct {
 
 // ChatChunkChoice is a single choice in a streaming chunk.
 type ChatChunkChoice struct {
+	ServerToolEvent *struct {
+		Type string `json:"type"`
+	} `json:"server_tool_event,omitempty"`
 	Index        int       `json:"index"`
 	Delta        ChatDelta `json:"delta"`
 	FinishReason *string   `json:"finish_reason"` // pointer: null when not final
@@ -1077,12 +1083,13 @@ type ChatChunkChoice struct {
 
 // ChatDelta carries incremental content in a streaming chunk.
 type ChatDelta struct {
-	Role             string         `json:"role,omitempty"`
-	Content          *string        `json:"content,omitempty"` // pointer: omit when not present, null vs "" matters
-	Refusal          *string        `json:"refusal,omitempty"`
-	ReasoningContent *string        `json:"reasoning_content,omitempty"`
-	Reasoning        *string        `json:"reasoning,omitempty"`
-	ToolCalls        []ChatToolCall `json:"tool_calls,omitempty"`
+	ServerToolCalls  json.RawMessage `json:"server_tool_calls,omitempty"`
+	Role             string          `json:"role,omitempty"`
+	Content          *string         `json:"content,omitempty"` // pointer: omit when not present, null vs "" matters
+	Refusal          *string         `json:"refusal,omitempty"`
+	ReasoningContent *string         `json:"reasoning_content,omitempty"`
+	Reasoning        *string         `json:"reasoning,omitempty"`
+	ToolCalls        []ChatToolCall  `json:"tool_calls,omitempty"`
 }
 
 func (m ChatMessage) reasoningText() string {

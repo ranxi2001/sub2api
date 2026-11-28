@@ -206,6 +206,7 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 	// 3. Convert Anthropic → Responses after compatibility-only replay guard.
 	anthropicReq.Model = upstreamModel
 	responsesReq, err := apicompat.AnthropicToResponsesWithOptions(&anthropicReq, apicompat.AnthropicToResponsesOptions{
+		PreserveFileIDs:                preservesDeepSeekWebToolHistory(account),
 		MinOutputTokens:                configuredMinOutputTokens(s.cfg),
 		DeferReasoningEffortValidation: true,
 	})

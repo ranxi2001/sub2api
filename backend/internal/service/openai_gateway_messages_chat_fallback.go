@@ -50,9 +50,9 @@ func (s *OpenAIGatewayService) forwardAnthropicViaRawChatCompletions(
 	clientStream := anthropicReq.Stream
 
 	// 2. Anthropic → Chat Completions (direct, no Responses intermediary)
-	chatReq, err := apicompat.AnthropicToChatCompletionsRequestWithMinOutputTokens(
+	chatReq, err := apicompat.AnthropicToChatCompletionsRequestForTarget(
 		&anthropicReq,
-		configuredMinOutputTokens(s.cfg),
+		configuredMinOutputTokens(s.cfg), preservesDeepSeekWebToolHistory(account),
 	)
 	if err != nil {
 		return nil, rejectGatewayRequest(c, writeAnthropicError, err.Error(), fmt.Errorf("convert anthropic to chat completions: %w", err))
@@ -170,7 +170,7 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsAnthropic(
 	if err != nil {
 		return nil, err
 	}
-	anthropicResp := apicompat.ChatCompletionsResponseToAnthropic(ccResp, compositeClientModel(c.Request.Context(), originalModel))
+	anthropicResp := apicompat.ChatCompletionsResponseToAnthropicForTarget(ccResp, compositeClientModel(c.Request.Context(), originalModel), preservesDeepSeekWebToolHistory(account))
 
 	if s.responseHeaderFilter != nil {
 		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
@@ -209,6 +209,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
 
 	anthropicState := apicompat.NewChatCompletionsToAnthropicStreamState(compositeClientModel(c.Request.Context(), originalModel))
+	anthropicState.PreserveWebToolHistory = preservesDeepSeekWebToolHistory(account)
 	clientDisconnected := false
 
 	// 与 responses 兄弟不同：客户端断开后仍继续做事件转换（喂 anthropicState），

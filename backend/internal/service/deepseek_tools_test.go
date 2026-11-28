@@ -65,7 +65,7 @@ func forwardDeepseekToolsTest(svc *OpenAIGatewayService, c *gin.Context, account
 	if err != nil {
 		return nil, err
 	}
-	return svc.ForwardDeepseekTools(request.SchedulingContext(ctx), c, account, request)
+	return svc.ForwardDeepseekTools(request.SchedulingContext(ctx, nil), c, account, request)
 }
 
 func TestForwardDeepseekTools_SearchPassthrough(t *testing.T) {
@@ -299,6 +299,8 @@ func TestDeepseekToolsBillableUnits(t *testing.T) {
 	}{
 		{"search counts a call", "search", 200, "", `{"results":[{},{}]}`, 1},
 		{"empty results", "search", 200, "", `{"results":[]}`, 0},
+		{"malformed result", "search", 200, "", `{"results":[false]}`, 0},
+		{"mixed results", "search", 200, "", `{"results":[false,{},null]}`, 1},
 		{"missing results", "search", 200, "", `{}`, 0},
 		{"non-array results", "search", 200, "", `{"results":{"0":{},"#":1}}`, 0},
 		{"incomplete result", "search", 200, "", `{"results":[{}]`, 0},
@@ -310,6 +312,8 @@ func TestDeepseekToolsBillableUnits(t *testing.T) {
 		{"partial page", "fetch", 206, "", `{"content":"text"}`, 0},
 		{"OCR result", "ocr", 200, "", "\n" + `{"object":"ocr.result","page_count":3}`, 3},
 		{"OCR pages fallback", "ocr", 200, "", `{"pages":[{},{}]}`, 2},
+		{"OCR malformed page", "ocr", 200, "", `{"pages":[null]}`, 0},
+		{"OCR mixed pages", "ocr", 200, "", `{"pages":[null,{},false,{}]}`, 2},
 		{"OCR empty result", "ocr", 200, "", `{"object":"ocr.result","pages":[]}`, 0},
 		{"OCR count is authoritative", "ocr", 200, "", `{"object":"ocr.result","page_count":0,"pages":[{}]}`, 0},
 		{"OCR error after keepalive", "ocr", 200, "", "\n\n" + `{"error":{"code":"gateway_timeout_error"},"page_count":5,"pages":[{}]}`, 0},
@@ -648,4 +652,24 @@ func TestAdminGroupDeepseekToolPrices_RejectNegative(t *testing.T) {
 			require.Nil(t, repo.updated)
 		})
 	}
+}
+
+func TestDeepseekDuplicateGroupPricing(t *testing.T) {
+	source := &Group{ID: 41, Name: "source", Platform: PlatformDeepseek, LongContextPricingEnabled: true, ModelPricing: []ChannelModelPricing{
+		{Platform: PlatformDeepseek, Models: []string{"deepseek-*"}, InputPrice: new(1.25)},
+		{Platform: PlatformDeepseek, Models: []string{"deepseek-tools-search"}, PerRequestPrice: new(0.0)},
+	}}
+	repo := newDuplicateGroupRepoStub(source)
+	svc := &adminServiceImpl{groupRepo: repo, groupDuplicateRepo: repo}
+	copy, err := svc.DuplicateGroup(t.Context(), source.ID, "admin:1", "pricing")
+	require.NoError(t, err)
+	saved := repo.groups[copy.ID]
+	require.True(t, saved.LongContextPricingEnabled)
+	require.Equal(t, source.ModelPricing, saved.ModelPricing)
+	source.ModelPricing[0].Models[0] = "changed"
+	*source.ModelPricing[0].InputPrice = 2
+	*source.ModelPricing[1].PerRequestPrice = 5
+	require.Equal(t, []string{"deepseek-*"}, saved.ModelPricing[0].Models)
+	require.Equal(t, 1.25, *saved.ModelPricing[0].InputPrice)
+	require.Zero(t, *saved.ModelPricing[1].PerRequestPrice)
 }

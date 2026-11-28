@@ -12,6 +12,7 @@ import (
 // ResponsesToAnthropicOptions separates actual Anthropic targets from callers
 // that use Anthropic blocks only as an intermediate representation.
 type ResponsesToAnthropicOptions struct {
+	PreserveFileIDs bool
 	// StrictMedia validates MIME and encoding for an actual Anthropic target.
 	// Leave false when these blocks are only an intermediate representation.
 	StrictMedia bool
@@ -228,6 +229,13 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 
 	for _, item := range items {
 		switch {
+		case opts.PreserveFileIDs && item.FileID != "" && (item.Type == "input_file" || item.Type == "input_image"):
+			block, err := responsesMediaPartToAnthropicBlock(ResponsesContentPart{Type: item.Type, FileID: item.FileID}, opts)
+			if err != nil {
+				return nil, nil, err
+			}
+			content, _ := json.Marshal([]*AnthropicContentBlock{block})
+			messages = append(messages, AnthropicMessage{Role: "user", Content: content})
 		case item.Role == "system" || item.Role == "developer":
 			text := extractTextFromContent(item.Content)
 			if text != "" {
@@ -381,7 +389,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, opts Res
 					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text})
 				}
 			case "input_image", "input_file":
-				if part.Type == "input_file" && !opts.StrictMedia {
+				if part.Type == "input_file" && !opts.StrictMedia && (!opts.PreserveFileIDs || part.FileID == "") {
 					// Legacy intermediate tool outputs recognized images only.
 					continue
 				}

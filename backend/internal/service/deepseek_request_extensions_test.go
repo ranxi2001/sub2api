@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -54,8 +55,7 @@ func captureExtensionRequest(t *testing.T, account *Account, ingress string, bod
 		case "chat/completions":
 			_, err = s.ForwardAsChatCompletions(ctx, c, account, body)
 		case "responses":
-			gateway := &GatewayService{cfg: cfg, httpUpstream: up}
-			_, err = gateway.ForwardAsResponses(ctx, c, account, body, nil)
+			_, err = s.ForwardAsResponses(ctx, c, account, body)
 		}
 	case PlatformAntigravity:
 		s := newAntigravityCompatService(cfg.Gateway, up)
@@ -403,4 +403,107 @@ func TestWriteResponsesStreamErrorIncludesPublicModel(t *testing.T) {
 	require.Equal(t, "response.failed", events[0][0])
 	require.Equal(t, "public-alias", gjson.Get(events[0][1], "response.model").String())
 	require.Equal(t, "bad input", gjson.Get(events[0][1], "response.error.message").String())
+}
+
+func TestDeepSeekWebSocketEnvelopesAfterPayloadParse(t *testing.T) {
+	up := newStagedPassthroughConn()
+	svc := newPassthroughLifecycleService(passthroughLifecycleConfig(), up)
+	seen := make(chan string, 1)
+	settled := make(chan struct{}, 2)
+	server, _ := startPassthroughLifecycleServerWithHooks(t, t.Context(), svc, passthroughLifecycleAccount(), func(*gin.Context) *OpenAIWSIngressHooks {
+		return &OpenAIWSIngressHooks{BeforePayloadParse: func(_ int, raw []byte, _ string) error { seen <- string(raw); return nil },
+			AfterTurn: func(int, *OpenAIForwardResult, error) { settled <- struct{}{} }}
+	})
+	defer server.Close()
+	client := dialPassthroughLifecycleClient(t, server)
+	defer client.CloseNow()
+	requirePassthroughUpstreamWrite(t, up, time.Second)
+	up.Send(`{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":1,"output_tokens":1}}}`)
+	_, err := readPassthroughLifecycleFrame(t, client, time.Second)
+	require.NoError(t, err)
+	select {
+	case <-settled:
+	case <-time.After(time.Second):
+		t.Fatal("first turn did not settle")
+	}
+	const session = `{"type":"session.update","session":{"title":{},"safety_check":{},"tools":[]}}`
+	require.NoError(t, client.Write(t.Context(), coderws.MessageText, []byte(session)))
+	frame := requirePassthroughUpstreamWrite(t, up, time.Second)
+	require.Equal(t, "[]", gjson.GetBytes(frame, "session.tools").Raw)
+	require.False(t, gjson.GetBytes(frame, "session.title").Exists())
+	require.False(t, gjson.GetBytes(frame, "session.safety_check").Exists())
+	const create = `{"type":"response.create","model":"gpt-5.1","response":{"title":{},"safety_check":{},"tools":[{"type":"deepseek_read_url"},{"type":"function","name":"keep"}],"input":[{"type":"additional_tools","tools":[{"type":"deepseek_web_search"}]}]}}`
+	require.NoError(t, client.Write(t.Context(), coderws.MessageText, []byte(create)))
+	frame = requirePassthroughUpstreamWrite(t, up, time.Second)
+	require.Equal(t, create, <-seen)
+	require.False(t, gjson.GetBytes(frame, "response.title").Exists())
+	require.False(t, gjson.GetBytes(frame, "response.safety_check").Exists())
+	require.JSONEq(t, `[{"type":"function","name":"keep"}]`, gjson.GetBytes(frame, "response.tools").Raw)
+	require.Equal(t, "[]", gjson.GetBytes(frame, "response.input.0.tools").Raw)
+	up.Send(`{"type":"response.completed","response":{"id":"resp_2"}}`)
+}
+
+func TestDeepseekFileIDOnFixedProtocolWire(t *testing.T) {
+	bodies := map[string]string{
+		APIProtocolAnthropic:       `{"model":"deepseek-chat","messages":[{"role":"user","content":[{"type":"text","text":"inspect"},{"type":"document","source":{"type":"file","file_id":"doc"}},{"type":"image","source":{"type":"file","file_id":"img"}}]}]}`,
+		APIProtocolResponses:       `{"model":"deepseek-chat","input":[{"role":"user","content":[{"type":"input_text","text":"inspect"},{"type":"input_file","file_id":"doc"},{"type":"input_image","file_id":"img"}]}]}`,
+		APIProtocolChatCompletions: `{"model":"deepseek-chat","messages":[{"role":"user","content":[{"type":"text","text":"inspect"},{"type":"file","file_id":"doc"},{"type":"file","file_id":"img"}]}]}`,
+	}
+	for target := range bodies {
+		for ingress, in := range bodies {
+			t.Run(ingress+"-to-"+target, func(t *testing.T) {
+				acc := structuredInputRetryTestAccount()
+				acc.Platform = PlatformDeepseek
+				acc.Credentials["base_url"] = DefaultDeepseekBaseURL
+				acc.Credentials["api_protocol"] = target
+				acc.Extra["openai_responses_supported"] = target == APIProtocolResponses
+				cache := &testDeepseekFileCache{}
+				for _, id := range []string{"doc", "img"} {
+					require.NoError(t, cache.SaveDeepseekFile(t.Context(), 7, DeepseekFile{ID: id, AccountID: acc.ID, Origin: DefaultDeepseekBaseURL}))
+				}
+				up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 418, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"end"}}`))}}
+				svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up, cache: cache}
+				ctx, body, err := svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, ingress, 7, []byte(in))
+				require.NoError(t, err)
+				c, _ := newDeepseekToolsTestContext("POST", "/v1/"+map[string]string{APIProtocolAnthropic: "messages", APIProtocolChatCompletions: "chat/completions", APIProtocolResponses: "responses"}[ingress], body)
+				c.Request = c.Request.WithContext(ctx)
+				switch ingress {
+				case APIProtocolAnthropic:
+					_, err = svc.ForwardAsAnthropic(ctx, c, acc, body, "", "")
+				case APIProtocolResponses:
+					_, err = svc.Forward(ctx, c, acc, body)
+				case APIProtocolChatCompletions:
+					_, err = svc.ForwardAsChatCompletions(ctx, c, acc, body, "", "")
+				}
+				require.Len(t, up.bodies, 1, "%v", err)
+				field := "messages.0.content"
+				if target == APIProtocolResponses {
+					field = "input.0.content"
+				}
+				parts := gjson.GetBytes(up.lastBody, field).Array()
+				require.Len(t, parts, 3, "%s", up.lastBody)
+				for i, id := range []string{"doc", "img"} {
+					part := parts[i+1]
+					switch target {
+					case APIProtocolChatCompletions:
+						require.JSONEq(t, `{"type":"file","file_id":"`+id+`"}`, part.Raw)
+					case APIProtocolAnthropic:
+						require.JSONEq(t, `{"type":"file","file_id":"`+id+`"}`, part.Get("source").Raw)
+						typ := "document"
+						if id == "img" && ingress != APIProtocolChatCompletions {
+							typ = "image"
+						}
+						require.Equal(t, typ, part.Get("type").String())
+					case APIProtocolResponses:
+						require.Equal(t, id, part.Get("file_id").String())
+						typ := "input_file"
+						if id == "img" && ingress != APIProtocolChatCompletions {
+							typ = "input_image"
+						}
+						require.Equal(t, typ, part.Get("type").String())
+					}
+				}
+			})
+		}
+	}
 }

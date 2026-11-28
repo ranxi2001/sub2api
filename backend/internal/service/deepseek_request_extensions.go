@@ -14,6 +14,10 @@ import (
 // Filter before conversion: for example, a Messages server tool could otherwise
 // become an ordinary function with the same name. Keep the input for failover.
 func filterDeepSeekRequest(body []byte, account *Account) []byte {
+	return filterDeepSeekRequestObject(body, account, true)
+}
+
+func filterDeepSeekRequestObject(body []byte, account *Account, omitEmptyTools bool) []byte {
 	deepseek := account != nil && account.Platform == PlatformDeepseek
 	root := parseRawJSONView(body)
 	root.ForEach(func(key, value gjson.Result) bool {
@@ -25,7 +29,7 @@ func filterDeepSeekRequest(body []byte, account *Account) []byte {
 			}
 		case "tools":
 			if !deepseek {
-				body = stripDeepSeekTools(body, field, value, true)
+				body = stripDeepSeekTools(body, field, value, omitEmptyTools)
 			}
 		case "messages":
 			if !deepseek && value.IsArray() && mayContainDeepSeekTool(value.Raw) {
@@ -189,5 +193,19 @@ func stripDeepSeekTools(body []byte, path string, tools gjson.Result, omitEmpty 
 	} else {
 		body, _ = sjson.SetBytes(body, path, kept)
 	}
+	return body
+}
+
+func filterDeepSeekFrameEnvelope(body []byte, account *Account, field string) []byte {
+	inner := gjson.GetBytes(body, field)
+	if !inner.IsObject() {
+		return body
+	}
+	raw := []byte(inner.Raw)
+	filtered := filterDeepSeekRequestObject(raw, account, field != "session")
+	if bytes.Equal(raw, filtered) {
+		return body
+	}
+	body, _ = sjson.SetRawBytes(body, field, filtered)
 	return body
 }

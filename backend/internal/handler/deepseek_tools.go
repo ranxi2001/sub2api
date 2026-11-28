@@ -229,14 +229,20 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 		middleware2.AbortWithRequestBodyReadFailure(c, "handler.openai_gateway.deepseek_tools", err)
 		return
 	}
+	if err := middleware2.CheckDeepseekSessionPenalty(c, h.apiKeyService, apiKey, body); err != nil {
+		e := infraerrors.FromError(err)
+		write(c, int(e.Code), e.Reason, e.Message)
+		return
+	}
 	request, err := h.gatewayService.PrepareDeepseekToolsRequest(c.Request.Context(), c, apiKey.UserID, endpoint, body, c.GetHeader("Content-Type"))
 	if err != nil {
 		e := infraerrors.FromError(err)
 		write(c, int(e.Code), e.Reason, e.Message)
 		return
 	}
-	// 文本类端点（search/fetch/tts）在调用上游前做内容审计；ocr/asr 处理的是
-	// 文档/音频（multipart，无模型文本提示），files_* 是纯文件管理，均不走审计。
+	// Binary and file operations need the account-scoped gate without retaining their bodies.
+	operation, _, _ := strings.Cut(endpoint, "/")
+	auditModel := "deepseek-tools-" + operation
 	if deepseekToolsEndpointHasPrompt(endpoint) {
 		auditBody := body
 		if input := extractDeepseekToolsPromptText(endpoint, body); input != "" {
@@ -246,10 +252,12 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 				auditBody = b
 			}
 		}
-		if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIChat, "deepseek-tools-"+endpoint, auditBody); decision != nil && !decision.AllowNextStage {
+		if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIChat, auditModel, auditBody); decision != nil && !decision.AllowNextStage {
 			h.openAISecurityAuditError(c, decision)
 			return
 		}
+	} else {
+		prepareUpstreamAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, service.ContentModerationProtocolOpenAIChat, auditModel, nil, "http")
 	}
 	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
 	if estimate := deepseekToolsInflightEstimate(endpoint, body); estimate.DeepseekTool != nil {
@@ -265,10 +273,10 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 		defer inflightDone()
 	}
 
-	ctx := request.SchedulingContext(c.Request.Context())
+	ctx := request.SchedulingContext(c.Request.Context(), apiKey)
 	failed := map[int64]struct{}{}
 	var last *service.UpstreamFailoverError
-	for attempts := 0; attempts < 4; attempts++ {
+	for switches := 0; switches <= h.maxAccountSwitches; switches++ {
 		selection, _, selectErr := h.gatewayService.SelectAccountWithSchedulerForCapability(
 			ctx,
 			apiKey.GroupID,
@@ -286,6 +294,9 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 		if selectErr != nil || selection == nil || selection.Account == nil {
 			break
 		}
+		if switches > 0 {
+			h.gatewayService.RecordOpenAIAccountSwitch()
+		}
 		release, status := h.acquireOpenAIAccountSlot(c, apiKey.GroupID, "", selection, false, &started, reqLog, writeSlotError)
 		if status == openAISlotAcquireProfitVetoed {
 			failed[selection.Account.ID] = struct{}{}
@@ -300,6 +311,11 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 			if release != nil {
 				defer release()
 			}
+			fresh, err := h.gatewayService.RefreshDeepseekToolsAccount(ctx, apiKey.GroupID, account.ID)
+			if err != nil {
+				return nil, err
+			}
+			account = fresh
 			return h.gatewayService.ForwardDeepseekTools(ctx, c, account, request)
 		}()
 		if forwardErr == nil {
@@ -331,7 +347,6 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 		if !last.ShouldRetryNextAccount() || ctx.Err() != nil {
 			break
 		}
-		h.gatewayService.RecordOpenAIAccountSwitch()
 		failed[account.ID] = struct{}{}
 	}
 	if last == nil {

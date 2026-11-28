@@ -4703,6 +4703,12 @@ const groupPricingToAPI = (
   toolPrices: DeepseekToolPrices,
 ): ChannelModelPricing[] => {
   const entries: ChannelModelPricing[] = pricing
+    .map((entry) => ({
+      ...entry,
+      models: platform === "deepseek"
+        ? entry.models
+        : entry.models.filter((model) => !model.trim().toLowerCase().startsWith("deepseek-tools-")),
+    }))
     .filter((entry) => entry.models.length > 0)
     .map((entry) => ({
       platform,

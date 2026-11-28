@@ -116,3 +116,83 @@ func TestDeepSeekChatWebHistory(t *testing.T) {
 	require.NotContains(t, string(raw), "server_tool_calls")
 	require.Len(t, other.Messages, 4)
 }
+
+func TestDeepSeekMessagesChatTwoTurnReadURL(t *testing.T) {
+	const calls = `[{"index":0,"reasoning_content":"read first","calls":[{"index":0,"id":"web1","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"https://example.test/a"},"status":"completed","page":{"url":"https://example.test/a","title":"A","published_at":null},"signature":"signed+/="},{"index":1,"id":"web2","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["a"]},"status":"completed","sources":[{"type":"url","url":"https://example.test/b","published_at":null}]}]}]`
+	msg := ChatMessage{Role: "assistant", Content: json.RawMessage(`"answer"`), ReasoningContent: "finished", ServerToolCalls: json.RawMessage(calls)}
+	resp := ChatCompletionsResponseToAnthropicForTarget(&ChatCompletionsResponse{Choices: []ChatChoice{{Message: msg}}}, "deepseek", true)
+	content, err := json.Marshal(resp.Content)
+	require.NoError(t, err)
+	require.Equal(t, "read_link", gjson.GetBytes(content, "1.input.action").String())
+	require.Equal(t, "web1", gjson.GetBytes(content, "3.tool_use_id").String())
+	require.Equal(t, "signed+/=", gjson.GetBytes(content, "3.signature").String())
+	req := &AnthropicRequest{Model: "deepseek", Messages: []AnthropicMessage{{Role: "user", Content: json.RawMessage(`"read"`)}, {Role: "assistant", Content: content}, {Role: "user", Content: json.RawMessage(`"quote it"`)}}}
+	replay, err := AnthropicToChatCompletionsRequestForTarget(req, 1, true)
+	require.NoError(t, err)
+	require.JSONEq(t, calls, string(replay.Messages[1].ServerToolCalls))
+	require.Equal(t, "finished", replay.Messages[1].ReasoningContent)
+	ordinary, err := AnthropicToChatCompletionsRequest(req)
+	require.NoError(t, err)
+	require.Empty(t, ordinary.Messages[1].ServerToolCalls)
+	secondStep := `{"index":1,"reasoning_content":"check more","calls":[{"index":0,"id":"web3","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"https://example.test/c"},"status":"failed","error":{"code":"unavailable"}}]}`
+	allSteps := calls[:len(calls)-1] + "," + secondStep + "]"
+	stream := NewChatCompletionsToAnthropicStreamState("deepseek")
+	stream.PreserveWebToolHistory = true
+	var blocks []AnthropicContentBlock
+	for _, frame := range []string{
+		`{"delta":{"reasoning_content":"read first"}}`,
+		`{"server_tool_event":{"type":"step_reasoning_done","step":0},"delta":{}}`,
+		`{"delta":{"reasoning_content":"check more"}}`,
+		`{"server_tool_event":{"type":"step_reasoning_done","step":1},"delta":{}}`,
+		`{"delta":{"reasoning_content":"finished"}}`, `{"delta":{"content":"answer"}}`,
+		`{"finish_reason":"stop","delta":{"server_tool_calls":` + allSteps + `}}`,
+	} {
+		var chunk ChatCompletionsChunk
+		require.NoError(t, json.Unmarshal([]byte(`{"choices":[`+frame+`]}`), &chunk))
+		for _, event := range ChatCompletionsChunkToAnthropicEvents(&chunk, stream) {
+			switch event.Type {
+			case "content_block_start":
+				require.Equal(t, len(blocks), *event.Index)
+				blocks = append(blocks, *event.ContentBlock)
+			case "content_block_delta":
+				block := &blocks[*event.Index]
+				block.Text += event.Delta.Text
+				block.Thinking += event.Delta.Thinking
+			}
+		}
+	}
+	msg.ServerToolCalls = json.RawMessage(allSteps)
+	want := ChatCompletionsResponseToAnthropicForTarget(&ChatCompletionsResponse{Choices: []ChatChoice{{Message: msg}}}, "deepseek", true)
+	require.Equal(t, want.Content, blocks)
+	req.Messages[1].Content, err = json.Marshal(blocks)
+	require.NoError(t, err)
+	replay, err = AnthropicToChatCompletionsRequestForTarget(req, 1, true)
+	require.NoError(t, err)
+	require.JSONEq(t, allSteps, string(replay.Messages[1].ServerToolCalls))
+	require.Equal(t, "finished", replay.Messages[1].ReasoningContent)
+}
+
+func TestDeepSeekFileToolResultRoundTrip(t *testing.T) {
+	const wire = `{"model":"deepseek","messages":[{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"read","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c1","content":[{"type":"text","text":"document"},{"type":"file","file_id":"owned"}]}]}`
+	var chat ChatCompletionsRequest
+	require.NoError(t, json.Unmarshal([]byte(wire), &chat))
+	responses, err := ChatCompletionsToResponses(&chat)
+	require.NoError(t, err)
+	require.NoError(t, PreserveChatToolFileIDs(&chat, responses, false))
+	out := gjson.GetBytes(responses.Input, `#(type=="function_call_output").output`)
+	require.Equal(t, "owned", out.Get("1.file_id").String())
+	anthropic, err := ResponsesToAnthropicRequestWithOptions(responses, ResponsesToAnthropicOptions{StrictMedia: true, PreserveFileIDs: true})
+	require.NoError(t, err)
+	blocks := gjson.ParseBytes(anthropic.Messages[len(anthropic.Messages)-1].Content)
+	require.Equal(t, "owned", blocks.Get("0.content.1.source.file_id").String())
+	chatBack, err := ResponsesToChatCompletionsRequestWithOptions(responses, &ResponsesToChatOptions{PreserveFileIDs: true})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"type":"file","file_id":"owned"}`, gjson.GetBytes(chatBack.Messages[len(chatBack.Messages)-1].Content, "1").Raw)
+
+	// Tool text that happens to contain JSON is ordinary conversation text.
+	chat.Messages[1].Content = rawJSONString(`[{"type":"file","file_id":"quoted"}]`)
+	responses, err = ChatCompletionsToResponses(&chat)
+	require.NoError(t, err)
+	require.NoError(t, PreserveChatToolFileIDs(&chat, responses, true))
+	require.Equal(t, gjson.String, gjson.GetBytes(responses.Input, `#(type=="function_call_output").output`).Type)
+}
