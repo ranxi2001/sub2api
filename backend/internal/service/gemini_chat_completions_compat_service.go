@@ -36,6 +36,7 @@ func (s *GeminiMessagesCompatService) ForwardAsChatCompletions(
 		return nil, err
 	}
 
+	body = filterDeepSeekRequest(body, account)
 	startTime := time.Now()
 
 	var ccReq apicompat.ChatCompletionsRequest

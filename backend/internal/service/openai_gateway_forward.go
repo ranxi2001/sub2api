@@ -180,6 +180,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, err
 	}
 	ctx = withOpenAITransportRoute(ctx, "http", "native", "", "")
+	body = filterDeepSeekRequest(body, account)
 	beginUpstreamResponseModelObservation(c)
 	ClearActualOpenAIUpstreamEndpoint(c)
 	// A failed account attempt must not leave a bypass reason on a later BPS response.
@@ -299,7 +300,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	legacyIngressBody, legacyIngressChanged, legacyIngressErr := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
 	if legacyIngressErr != nil {
-		return nil, legacyIngressErr
+		return nil, rejectGatewayRequest(c, writeResponsesError, legacyIngressErr.Error(), legacyIngressErr)
 	}
 	if legacyIngressChanged {
 		body = legacyIngressBody
@@ -570,7 +571,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		decoded, decodeErr := requestView.Decode(c)
 		if decodeErr != nil {
-			return nil, decodeErr
+			return nil, rejectGatewayRequest(c, writeResponsesError, "Failed to parse request body", decodeErr)
 		}
 		reqBody = decoded
 		return reqBody, nil
@@ -2256,7 +2257,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	if err := applyMappedGPT55LiteCompatibility(req, account, body); err != nil {
 		return nil, err
 	}
-	return req, nil
+	return withDeepseekWireFiles(req, account, APIProtocolResponses, body), nil
 }
 
 // codexIdentityOverrideUA 返回账号级显式配置的出站 User-Agent，供强制统一身份时作为覆写来源。

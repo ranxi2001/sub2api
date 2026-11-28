@@ -38,6 +38,13 @@ type PrereadBody struct {
 	reader *bytes.Reader
 }
 
+type decodedBodyLimitKey struct{}
+
+// WithDecodedBodyLimit applies a route's wire limit to decompression as well.
+func WithDecodedBodyLimit(ctx context.Context, maxBytes int64) context.Context {
+	return context.WithValue(ctx, decodedBodyLimitKey{}, maxBytes)
+}
+
 // NewPrereadBody 包装一段已读取的请求体。
 func NewPrereadBody(body []byte) *PrereadBody {
 	return &PrereadBody{body: body, reader: bytes.NewReader(body)}
@@ -250,6 +257,11 @@ func decompressRequestBodyWithBudget(ctx context.Context, encoding string, raw [
 		maxDecodedBytes = limits[0]
 	}
 
+	decoderMaxBytes := maxDecodedBytes
+	if limit, ok := ctx.Value(decodedBodyLimitKey{}).(int64); ok && limit > 0 && limit < maxDecodedBytes {
+		maxDecodedBytes = limit
+	}
+
 	var reader io.Reader
 	switch encoding {
 	case "zstd":
@@ -260,7 +272,7 @@ func decompressRequestBodyWithBudget(ctx context.Context, encoding string, raw [
 		dec, err := zstd.NewReader(bytes.NewReader(raw),
 			zstd.WithDecoderConcurrency(1),
 			zstd.WithDecoderMaxWindow(maxRequestZstdWindowSize),
-			zstd.WithDecoderMaxMemory(uint64(maxDecodedBytes)))
+			zstd.WithDecoderMaxMemory(uint64(decoderMaxBytes)))
 		if err != nil {
 			return requestBodyBuffer{}, err
 		}

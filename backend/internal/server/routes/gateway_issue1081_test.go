@@ -149,8 +149,7 @@ func TestIssue1081RealRoutingAndTransportRoundTrip(t *testing.T) {
 			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
 			// Account selection must honor the group chosen by the policy.
-			schedulerCfg := *cfg
-			schedulerCfg.RunMode = config.RunModeStandard
+			schedulerCfg := config.Config{RunMode: config.RunModeStandard, Gateway: cfg.Gateway}
 			openAI := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, nil, nil, nil, &schedulerCfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
 			gateway := service.NewGatewayService(accounts, f.groups, nil, nil, nil, nil, nil, nil, &config.Config{RunMode: config.RunModeStandard}, nil, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			h := &handler.Handlers{Gateway: handler.NewGatewayHandler(gateway, openAI, nil, nil, nil, concurrency, billing, nil, keys, nil, nil, nil, nil, cfg, nil), OpenAIGateway: handler.NewOpenAIGatewayHandler(openAI, concurrency, billing, keys, nil, nil, nil, nil, cfg), AsyncImage: handler.NewAsyncImageHandler(nil, nil)}
