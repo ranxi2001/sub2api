@@ -204,11 +204,12 @@ func (r *deepseekReadGate) Read(p []byte) (int, error) { r.once.Do(r.enter); ret
 
 func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 	groups := deepseekRouteGroups{groups: map[int64]*service.Group{}}
-	for i, platform := range []string{service.PlatformOpenAI, service.PlatformComposite, service.PlatformDeepseek} {
+	for i, platform := range []string{service.PlatformOpenAI, service.PlatformComposite, service.PlatformDeepseek, service.PlatformDeepseek} {
 		id := int64(i + 1)
-		groups.groups[id] = &service.Group{ID: id, Status: service.StatusActive, Hydrated: true, Platform: platform, RateMultiplier: []float64{0.1, 2, 1}[i]}
+		groups.groups[id] = &service.Group{ID: id, Status: service.StatusActive, Hydrated: true, Platform: platform, RateMultiplier: []float64{0.1, 3, 1, 2}[i]}
 	}
-	key := &service.APIKey{ID: 8, Key: "deepseek-route-key", Group: groups.groups[1], GroupID: new(int64(1)), GroupIDs: []int64{1, 2, 3}, UserID: 7, Status: service.StatusActive, ConcurrencyLimit: 1, User: &service.User{ID: 7, Concurrency: 1, Status: service.StatusActive, Balance: 5}}
+	groups.groups[3].BlockSubagents = true
+	key := &service.APIKey{ID: 8, Key: "deepseek-route-key", Group: groups.groups[1], GroupID: new(int64(1)), GroupIDs: []int64{1, 2, 3, 4}, UserID: 7, Status: service.StatusActive, ConcurrencyLimit: 1, User: &service.User{ID: 7, Concurrency: 1, Status: service.StatusActive, Balance: 5}}
 	cfg := &config.Config{RunMode: config.RunModeSimple, Gateway: config.GatewayConfig{MaxBodySize: 1024 * 1024, TextMaxBodySize: 2048}}
 	keys := service.NewAPIKeyService(&deepseekRouteKeys{keyBillingRouteAPIKeyRepo{apiKey: key}}, nil, groups, nil, nil, nil, cfg)
 	acc := service.Account{ID: 10, GroupIDs: []int64{2}, Platform: service.PlatformDeepseek, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 1, Credentials: map[string]any{"api_key": "fixture"}}
@@ -216,7 +217,9 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 	composite.ID, composite.GroupIDs = 11, []int64{3}
 	cache := testutil.NewRedisGatewayCache(t)
 	require.NoError(t, cache.(service.DeepseekFileStore).SaveDeepseekFile(t.Context(), 7, service.DeepseekFile{ID: "owned", AccountID: 10, Origin: service.DefaultDeepseekBaseURL}))
-	accounts := deepseekRouteAccounts{accounts: []service.Account{acc, composite}}
+	subagentAccount := acc
+	subagentAccount.ID, subagentAccount.GroupIDs = 12, []int64{4}
+	accounts := deepseekRouteAccounts{accounts: []service.Account{acc, composite, subagentAccount}}
 	gateway := service.NewGatewayService(accounts, groups, nil, nil, nil, nil, nil, cache, cfg, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	keys.SetGroupRouter(gateway)
 	slotCache := testutil.NewRedisConcurrencyCache(t)
@@ -244,6 +247,14 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 		require.Equal(t, tc.group, gjson.GetBytes(w.Body.Bytes(), "group").String(), w.Body.String())
 		require.Equal(t, tc.account, gjson.GetBytes(w.Body.Bytes(), "account").String())
 	}
+	t.Run("JSON subagent skips the cheaper blocking group", func(t *testing.T) {
+		for _, path := range []string{"/v1/tools/search", "/v1/tools/fetch"} {
+			w := send("POST", path, strings.NewReader(`{"query":"hello","client_metadata":{"x-openai-subagent":"worker"}}`))
+			require.Equal(t, 200, w.Code, w.Body.String())
+			require.Equal(t, "4", gjson.GetBytes(w.Body.Bytes(), "group").String())
+			require.Equal(t, "12", gjson.GetBytes(w.Body.Bytes(), "account").String())
+		}
+	})
 	require.Equal(t, 404, send("GET", "/v1/files/owned", nil).Code)
 	require.Equal(t, 404, send("GET", "/v1/files/unknown", nil).Code)
 	oversized := httptest.NewRequest("POST", "/v1/tools/search", strings.NewReader(strings.Repeat("a", 2049)))

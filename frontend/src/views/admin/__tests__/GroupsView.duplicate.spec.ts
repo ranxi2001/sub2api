@@ -442,6 +442,33 @@ describe('GroupsView duplicate action', () => {
     wrapper.unmount()
   })
 
+  it('retains free and custom tool prices when renaming a composite group and adding a rule', async () => {
+    const rows = [
+      { platform: 'deepseek', models: ['deepseek-tools-search'], billing_mode: 'per_request', per_request_price: 0 },
+      { platform: 'composite', models: ['deepseek-tools-ocr'], billing_mode: 'per_request', per_request_price: 0.003 },
+    ]
+    const group = { ...sourceGroup, platform: 'composite', model_pricing: rows }
+    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    const form = wrapper.get('#edit-group-form')
+    await form.get('[data-tour="edit-group-form-name"]').setValue('Renamed composite')
+    await form.findAll('button').find(button => button.text() === 'admin.groups.modelPricing.add')!.trigger('click')
+    const card = wrapper.findAllComponents(PricingEntryCard)[2]
+    card.vm.$emit('update', { ...card.props('entry'), models: ['deepseek-tools-tts'], billing_mode: 'per_request', per_request_price: 0.004 })
+    await form.trigger('submit')
+    await flushPromises()
+    const saved = vi.mocked(adminAPI.groups.update).mock.lastCall![1]
+    expect(saved.name).toBe('Renamed composite')
+    expect(saved.model_pricing).toEqual([
+      ...rows.map(row => expect.objectContaining(row)),
+      expect.objectContaining({ platform: 'composite', models: ['deepseek-tools-tts'], per_request_price: 0.004 }),
+    ])
+    wrapper.unmount()
+  })
+
   it('removes DeepSeek-only wildcard models on submission after switching to OpenAI', async () => {
     const wrapper = mountView()
     await flushPromises()

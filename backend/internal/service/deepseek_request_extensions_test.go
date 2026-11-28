@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -461,12 +463,44 @@ func TestDeepseekFileIDOnFixedProtocolWire(t *testing.T) {
 				for _, id := range []string{"doc", "img"} {
 					require.NoError(t, cache.SaveDeepseekFile(t.Context(), 7, DeepseekFile{ID: id, AccountID: acc.ID, Origin: DefaultDeepseekBaseURL}))
 				}
-				up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 418, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"end"}}`))}}
+				var calls int
+				var sent []byte
+				up := &deepseekToolsHTTPUpstream{handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					calls++
+					var readErr error
+					sent, readErr = io.ReadAll(req.Body)
+					require.NoError(t, readErr)
+					if target != APIProtocolAnthropic {
+						w.WriteHeader(http.StatusTeapot)
+						return
+					}
+					betas := strings.Split(getHeaderRaw(req.Header, "anthropic-beta"), ",")
+					if !slices.Contains(betas, deepseekFilesBetaHeader) {
+						http.Error(w, "missing files beta", http.StatusBadRequest)
+						return
+					}
+					if ingress == APIProtocolAnthropic {
+						require.ElementsMatch(t, []string{deepseekFilesBetaHeader, "beta-one", "beta-two"}, betas)
+					} else {
+						require.Equal(t, []string{deepseekFilesBetaHeader}, betas)
+					}
+					if gjson.GetBytes(sent, "stream").Bool() {
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, miniAnthropicSSEStream())
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"type":"message","id":"msg_file","role":"assistant","model":"deepseek-chat","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+				})}
 				svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up, cache: cache}
 				ctx, body, err := svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, ingress, 7, []byte(in))
 				require.NoError(t, err)
-				c, _ := newDeepseekToolsTestContext("POST", "/v1/"+map[string]string{APIProtocolAnthropic: "messages", APIProtocolChatCompletions: "chat/completions", APIProtocolResponses: "responses"}[ingress], body)
+				c, rec := newDeepseekToolsTestContext("POST", "/v1/"+map[string]string{APIProtocolAnthropic: "messages", APIProtocolChatCompletions: "chat/completions", APIProtocolResponses: "responses"}[ingress], body)
 				c.Request = c.Request.WithContext(ctx)
+				if ingress == APIProtocolAnthropic {
+					c.Request.Header.Add("anthropic-beta", "beta-one,"+deepseekFilesBetaHeader)
+					c.Request.Header.Add("anthropic-beta", deepseekFilesBetaHeader+",beta-two")
+				}
 				switch ingress {
 				case APIProtocolAnthropic:
 					_, err = svc.ForwardAsAnthropic(ctx, c, acc, body, "", "")
@@ -475,13 +509,17 @@ func TestDeepseekFileIDOnFixedProtocolWire(t *testing.T) {
 				case APIProtocolChatCompletions:
 					_, err = svc.ForwardAsChatCompletions(ctx, c, acc, body, "", "")
 				}
-				require.Len(t, up.bodies, 1, "%v", err)
+				require.Equal(t, 1, calls, "%v", err)
+				if target == APIProtocolAnthropic {
+					require.NoError(t, err)
+					require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				}
 				field := "messages.0.content"
 				if target == APIProtocolResponses {
 					field = "input.0.content"
 				}
-				parts := gjson.GetBytes(up.lastBody, field).Array()
-				require.Len(t, parts, 3, "%s", up.lastBody)
+				parts := gjson.GetBytes(sent, field).Array()
+				require.Len(t, parts, 3, "%s", sent)
 				for i, id := range []string{"doc", "img"} {
 					part := parts[i+1]
 					switch target {
@@ -505,5 +543,142 @@ func TestDeepseekFileIDOnFixedProtocolWire(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestDeepseekLegacyResponsesToolOutputFileOwnership(t *testing.T) {
+	const input = `{"model":"deepseek-chat","messages":[{"role":"assistant","tool_calls":[{"id":"call1","type":"function","function":{"name":"read","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call1","content":[{"type":"file","file":{"file_id":"owned"}}]}]}`
+	cache := &testDeepseekFileCache{}
+	require.NoError(t, cache.SaveDeepseekFile(t.Context(), 7, DeepseekFile{ID: "owned", AccountID: 12, Origin: DefaultDeepseekBaseURL}))
+	svc := &OpenAIGatewayService{cache: cache}
+	ctx, body, err := svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, APIProtocolResponses, 7, []byte(input))
+	require.NoError(t, err)
+	out := gjson.GetBytes(body, `input.#(type=="function_call_output").output`)
+	require.JSONEq(t, `[{"type":"input_file","file_id":"owned"}]`, out.Raw)
+	require.Equal(t, int64(12), ctx.Value(deepseekReferencesKey{}).(deepseekReferences).binding.accountID)
+	_, _, err = svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, APIProtocolResponses, 99, []byte(input))
+	require.ErrorContains(t, err, "Referenced file not found")
+}
+
+func TestDeepseekWSHTTPBridgeReplacesPreviousTools(t *testing.T) {
+	for _, field := range []string{"tools", "response.tools"} {
+		t.Run(field, func(t *testing.T) {
+			up := &httpUpstreamRecorder{}
+			for i := 0; i < 2; i++ {
+				up.responses = append(up.responses, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + `{"type":"response.completed","response":{"id":"resp_ok","model":"gpt-5","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n"))})
+			}
+			svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up}
+			account := structuredInputRetryTestAccount()
+			c, _ := newDeepseekToolsTestContext("GET", "/v1/responses", nil)
+			frame := []byte(`{"type":"response.create","model":"gpt-5","input":"one","tools":[{"type":"custom","name":"previous"}]}`)
+			send := func(raw []byte, turn int) []byte {
+				frame, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(svc.cfg, raw, account, false)
+				require.NoError(t, err)
+				_, err = svc.proxyOpenAIWSHTTPBridgeTurn(t.Context(), c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
+				require.NoError(t, err)
+				return frame
+			}
+			send(frame, 1)
+			require.Contains(t, string(up.lastBody), "previous")
+			raw, err := sjson.SetRawBytes([]byte(`{"type":"response.create","model":"gpt-5","input":"two"}`), field, []byte(`[{"type":"deepseek_web_search"}]`))
+			require.NoError(t, err)
+			require.Equal(t, "[]", gjson.GetBytes(send(raw, 2), field).Raw)
+			require.NotContains(t, string(up.lastBody), "previous")
+			require.Equal(t, "[]", gjson.GetBytes(up.lastBody, "tools").Raw)
+		})
+	}
+}
+
+func TestDeepseekResponsesChatSignedWebReplay(t *testing.T) {
+	const calls = `[{"index":0,"reasoning_content":"read first","calls":[{"index":0,"id":"web1","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"https://example.test/a","provider_options":{"revision":9007199254740993}},"status":"completed","page":{"url":"https://example.test/a","title":"A"},"signature":"signed+/="},{"index":1,"id":"web2","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["author"]},"status":"completed","sources":[{"type":"url","url":"https://example.test/b"}]}]}]`
+	for _, mode := range []string{"buffered", "stream", "terminal-only stream"} {
+		t.Run(mode, func(t *testing.T) {
+			stream := mode != "buffered"
+			account := structuredInputRetryTestAccount()
+			account.Platform = PlatformDeepseek
+			account.Credentials["base_url"] = DefaultDeepseekBaseURL
+			account.Credentials["api_protocol"] = APIProtocolChatCompletions
+			account.Extra["openai_responses_supported"] = false
+			answer := `{"id":"chat1","choices":[{"message":{"role":"assistant","reasoning_content":"ready","content":"answer","server_tool_calls":` + calls + `},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2}}`
+			headers := http.Header{"Content-Type": {"application/json"}}
+			if stream {
+				headers.Set("Content-Type", "text/event-stream")
+				var frames []string
+				for _, choice := range []string{`{"delta":{"reasoning_content":"read first"}}`, `{"delta":{},"server_tool_event":{"type":"step_reasoning_done","step":0}}`, `{"delta":{"reasoning_content":"ready"}}`, `{"delta":{"content":"answer"}}`, `{"delta":{"server_tool_calls":` + calls + `},"finish_reason":"stop"}`} {
+					if mode == "terminal-only stream" && strings.Contains(choice, "server_tool_event") {
+						continue
+					}
+					frames = append(frames, "data: "+`{"id":"chat1","choices":[`+choice+`]}`)
+				}
+				answer = strings.Join(append(frames, "data: [DONE]", ""), "\n\n")
+			}
+			up := &httpUpstreamRecorder{responses: []*http.Response{
+				{StatusCode: 200, Header: headers, Body: io.NopCloser(strings.NewReader(answer))},
+				{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"id":"chat2","choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`))},
+			}}
+			reasoning := make(map[string]string)
+			svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up, cache: &reasoningRecordingCache{sets: reasoning, getResp: reasoning}}
+			send := func(body []byte) string {
+				c, rec := newDeepseekToolsTestContext("POST", "/v1/responses", body)
+				_, err := svc.Forward(t.Context(), c, account, body)
+				require.NoError(t, err)
+				require.Equal(t, 200, rec.Code, rec.Body.String())
+				require.Equal(t, "/v1/chat/completions", up.lastReq.URL.Path)
+				return rec.Body.String()
+			}
+			out := send([]byte(fmt.Sprintf(`{"model":"deepseek-chat","tools":[{"type":"deepseek_read_url"},{"type":"deepseek_web_search"}],"input":"read","stream":%t}`, stream)))
+			output := gjson.Get(out, "output")
+			if stream {
+				var added, done gjson.Result
+				var webEvents []string
+				addedIndex, doneIndex := -1, -1
+				for _, line := range strings.Split(out, "\n") {
+					data, ok := strings.CutPrefix(line, "data: ")
+					if !ok {
+						continue
+					}
+					event := gjson.Parse(data)
+					switch event.Get("type").String() {
+					case "response.completed":
+						output = event.Get("response.output")
+					case "response.output_item.added", "response.output_item.done":
+						if event.Get("item.type").String() == "web_search_call" {
+							webEvents = append(webEvents, event.Get("type").String()+"/"+event.Get("item.id").String())
+						}
+						if event.Get("item.id").String() == "web1" {
+							if event.Get("type").String() == "response.output_item.added" {
+								added = event.Get("item")
+								addedIndex = int(event.Get("output_index").Int())
+							} else {
+								done = event.Get("item")
+								doneIndex = int(event.Get("output_index").Int())
+							}
+						}
+					}
+				}
+				require.Equal(t, []string{"response.output_item.added/web1", "response.output_item.added/web2", "response.output_item.done/web1", "response.output_item.done/web2"}, webEvents)
+				require.Equal(t, "9007199254740993", added.Get("action.provider_options.revision").Raw)
+				require.Equal(t, "open_page", added.Get("action.type").String())
+				require.Equal(t, addedIndex, doneIndex)
+				require.GreaterOrEqual(t, doneIndex, 0)
+				require.JSONEq(t, output.Array()[doneIndex].Raw, done.Raw)
+			}
+			require.True(t, output.IsArray(), out)
+			item := output.Get(`#(id=="web1")`)
+			require.Equal(t, "web_search_call", item.Get("type").String())
+			require.Equal(t, "signed+/=", item.Get("signature").String())
+			require.Equal(t, "read_link", item.Get("kind").String())
+			require.Equal(t, "open_page", item.Get("action.type").String())
+			require.Equal(t, "https://example.test/a", item.Get("action.url").String())
+			require.Equal(t, "A", item.Get("page.title").String())
+			require.Equal(t, "9007199254740993", item.Get("action.provider_options.revision").Raw)
+			require.Equal(t, "author", output.Get(`#(id=="web2").action.queries.0`).String())
+			turn2 := `{"model":"deepseek-chat","input":[{"role":"user","content":"read"},` + strings.TrimSuffix(strings.TrimPrefix(output.Raw, "["), "]") + `,{"role":"user","content":"quote it"}]}`
+			send([]byte(turn2))
+			assistant := gjson.GetBytes(up.lastBody, `messages.#(role=="assistant")`)
+			require.Equal(t, "answer", assistant.Get("content").String())
+			require.Equal(t, "ready", assistant.Get("reasoning_content").String())
+			require.JSONEq(t, calls, assistant.Get("server_tool_calls").Raw)
+		})
 	}
 }

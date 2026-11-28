@@ -183,7 +183,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		toolTextDecoder = apicompat.NewDeepSeekToolTextDecoder(chatReq.Tools)
 	}
 	if clientStream {
-		return s.streamChatCompletionsAsResponses(c, resp, account, originalModel, customTools, functionTools, toolSearch, namespaceTools, billingModel, upstreamModel, reasoningEffort, serviceTier, suppressSummary, startTime, toolTextDecoder)
+		return s.streamChatCompletionsAsResponses(c, resp, account, originalModel, customTools, functionTools, toolSearch, namespaceTools, billingModel, upstreamModel, reasoningEffort, serviceTier, suppressSummary, startTime, toolTextDecoder, chatReq.Tools...)
 	}
 	return s.bufferChatCompletionsAsResponses(c, resp, account, originalModel, customTools, functionTools, toolSearch, namespaceTools, billingModel, upstreamModel, reasoningEffort, serviceTier, suppressSummary, startTime, compact, toolTextDecoder)
 }
@@ -215,7 +215,11 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 	if toolTextDecoder != nil && len(ccResp.Choices) > 0 {
 		toolTextErr = toolTextDecoder.RecoverMessage(&ccResp.Choices[0].Message, ccResp.Choices[0].FinishReason)
 	}
-	responsesResp := apicompat.ChatCompletionsResponseToResponses(ccResp, originalModel, customTools, functionTools, toolSearch, namespaceTools)
+	convert := apicompat.ChatCompletionsResponseToResponses
+	if preservesDeepSeekWebToolHistory(account) {
+		convert = apicompat.DeepSeekChatResponseToResponses
+	}
+	responsesResp := convert(ccResp, originalModel, customTools, functionTools, toolSearch, namespaceTools)
 	if toolTextErr != nil {
 		responsesResp.Status = "failed"
 		responsesResp.IncompleteDetails = nil
@@ -302,11 +306,15 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 	suppressSummary bool,
 	startTime time.Time,
 	toolTextDecoder *apicompat.DeepSeekToolTextDecoder,
+	upstreamTools ...apicompat.ChatTool,
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
 	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
 
 	state := apicompat.NewChatCompletionsToResponsesStreamState(originalModel)
+	if preservesDeepSeekWebToolHistory(account) {
+		state.EnableDeepSeekWebHistory(upstreamTools)
+	}
 	state.CustomTools = customTools
 	state.FunctionTools = functionTools
 	state.ToolSearchDeclared = toolSearch

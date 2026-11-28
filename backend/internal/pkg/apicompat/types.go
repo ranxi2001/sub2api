@@ -567,7 +567,11 @@ type ResponsesOutput struct {
 	Input string `json:"input,omitempty"`
 
 	// type=web_search_call
-	Action *WebSearchAction `json:"action,omitempty"`
+	Action    *WebSearchAction `json:"action,omitempty"`
+	Kind      string           `json:"kind,omitempty"`
+	Signature json.RawMessage  `json:"signature,omitempty"`
+	Page      json.RawMessage  `json:"page,omitempty"`
+	Error     json.RawMessage  `json:"error,omitempty"`
 }
 
 // MarshalJSON 处理 tool_search_call 项的线上形态（复用 CallID/Arguments 字段）：
@@ -658,8 +662,11 @@ func (o *ResponsesOutput) UnmarshalJSON(data []byte) error {
 
 // WebSearchAction describes the search action in a web_search_call output item.
 type WebSearchAction struct {
-	Type  string `json:"type,omitempty"`  // "search"
-	Query string `json:"query,omitempty"` // primary search query
+	providerFields map[string]json.RawMessage
+	Queries        json.RawMessage `json:"queries,omitempty"`
+	Pattern        json.RawMessage `json:"pattern,omitempty"`
+	Type           string          `json:"type,omitempty"`  // "search"
+	Query          string          `json:"query,omitempty"` // primary search query
 	// URL and Sources stay raw: a strictly typed value of an unexpected shape
 	// would fail decoding the whole terminal event that carries this call.
 	URL     json.RawMessage `json:"url,omitempty"` // open_page / find_in_page target

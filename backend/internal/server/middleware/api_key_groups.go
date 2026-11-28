@@ -143,6 +143,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		}
 	}
 	balanceDenied := false
+	readToolPolicyBody := c.Request.Method == http.MethodPost && (c.FullPath() == "/v1/tools/search" || c.FullPath() == "/v1/tools/fetch" || c.FullPath() == "/v1/tools/tts")
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
 		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
@@ -168,6 +169,15 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 				return false
 			}
 			if streamOnlyGeminiRoutes[c.FullPath()] && strings.HasSuffix(c.Param("modelAction"), ":generateContent") {
+				return false
+			}
+		}
+		if readToolPolicyBody && (group.BlockSubagents || group.CodexCLIOnly) {
+			// Only these bounded JSON routes can be read before upload admission.
+			readToolPolicyBody = false
+			var ok bool
+			body, ok = readAdmissionRequestBody(c)
+			if !ok {
 				return false
 			}
 		}
@@ -226,6 +236,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return groups[0], nil
 	}
 	selected, err := keys.SelectRequestGroup(ctx, key, models, kind, subscriptions, accepts, checkBilling)
+	if c.IsAborted() {
+		return nil, nil
+	}
 	if err != nil {
 		if balanceDenied && infraerrors.Reason(err) == "NO_ELIGIBLE_API_KEY_GROUP" {
 			err = infraerrors.Forbidden("INSUFFICIENT_BALANCE", service.InsufficientUserBalanceMessage)

@@ -1528,7 +1528,7 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Co
 		body = filterDeepSeekFrameEnvelope(body, account, "response")
 	}
 	protected := cfg != nil && !openAILegacyCompatibilityEnabled(cfg) && cfg.Gateway.DisableEncryptedAgentOwnerBinding && len(openAIAgentRecoveryItemDigests(body)) > 0
-	filtered := filterDeepSeekRequest(body, account)
+	filtered := filterDeepSeekRequestObject(body, account, false)
 	out, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(filtered, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected})
 	return out, changed || !bytes.Equal(filtered, original), err
 }

@@ -505,10 +505,11 @@ func extractDeepseekToolsUsage(endpoint string, reqBody, respBody []byte, status
 	case "search":
 		if results := gjson.GetBytes(respBody, "results"); results.IsArray() {
 			results.ForEach(func(_, item gjson.Result) bool {
-				if item.IsObject() {
+				if deepseekHasResultText(item, "url", "link", "title", "snippet", "content", "text") {
 					units = 1
+					return false
 				}
-				return units == 0
+				return true
 			})
 		}
 	case "fetch":
@@ -523,16 +524,17 @@ func extractDeepseekToolsUsage(endpoint string, reqBody, respBody []byte, status
 		if !object.Exists() && !gjson.GetBytes(respBody, "pages").IsArray() {
 			return DeepseekToolsUsage{}
 		}
+		const maxPages = 1000
 		if pages := gjson.GetBytes(respBody, "page_count"); pages.Exists() {
-			if pages.Type == gjson.Number && pages.Float() == float64(pages.Int()) {
-				units = int(pages.Int())
+			if n, err := strconv.Atoi(pages.Raw); err == nil && pages.Type == gjson.Number && n > 0 && n <= maxPages {
+				units = n
 			}
 		} else if pages := gjson.GetBytes(respBody, "pages"); pages.IsArray() {
 			pages.ForEach(func(_, page gjson.Result) bool {
-				if page.IsObject() {
+				if deepseekHasResultText(page, "text", "markdown", "content") || deepseekFinishedOCRPage(page) {
 					units++
 				}
-				return true
+				return units < maxPages
 			})
 		}
 	case "asr":
@@ -544,6 +546,26 @@ func extractDeepseekToolsUsage(endpoint string, reqBody, respBody []byte, status
 		units = 0
 	}
 	return DeepseekToolsUsage{Endpoint: endpoint, Units: units}
+}
+
+func deepseekHasResultText(item gjson.Result, fields ...string) bool {
+	if item.IsObject() {
+		for _, field := range fields {
+			if v := item.Get(field); v.Type == gjson.String && strings.TrimSpace(v.Str) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A successfully recognized blank page can legitimately contain an empty text string.
+func deepseekFinishedOCRPage(page gjson.Result) bool {
+	index := page.Get("index")
+	number, err := strconv.Atoi(index.Raw)
+	reason := page.Get("finish_reason").String()
+	return index.Type == gjson.Number && err == nil && number >= 0 && number < 1000 &&
+		page.Get("text").Type == gjson.String && (reason == "stop" || reason == "length")
 }
 
 // DeepseekTTSBillingChars reads the exact text sent to the synthesis endpoint.

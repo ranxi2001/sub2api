@@ -63,10 +63,19 @@ func (e ResponsesStreamEvent) MarshalJSON() ([]byte, error) {
 		m["part"] = summaryTextPartWire(e.Part)
 		return json.Marshal(m)
 
+	case "response.web_search_call.in_progress", "response.web_search_call.searching", "response.web_search_call.completed":
+		m := e.wireBase()
+		e.putItemID(m)
+		m["output_index"] = e.OutputIndex
+		return json.Marshal(m)
 	case "response.output_item.added", "response.output_item.done":
 		m := e.wireBase()
 		m["output_index"] = e.OutputIndex
-		m["item"] = responsesItemWire(e.Item)
+		if e.Item != nil && e.Item.Type == "web_search_call" {
+			m["item"] = e.Item
+		} else {
+			m["item"] = responsesItemWire(e.Item)
+		}
 		return json.Marshal(m)
 
 	case "response.function_call_arguments.delta", "response.function_call_arguments.done":

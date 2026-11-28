@@ -202,7 +202,7 @@ func filterDeepSeekFrameEnvelope(body []byte, account *Account, field string) []
 		return body
 	}
 	raw := []byte(inner.Raw)
-	filtered := filterDeepSeekRequestObject(raw, account, field != "session")
+	filtered := filterDeepSeekRequestObject(raw, account, false)
 	if bytes.Equal(raw, filtered) {
 		return body
 	}

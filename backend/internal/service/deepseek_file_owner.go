@@ -277,6 +277,17 @@ func withDeepseekWireFiles(req *http.Request, account *Account, protocol string,
 	if len(ids) == 0 {
 		return req
 	}
+	if protocol == APIProtocolAnthropic {
+		// Header overrides and client betas can use different wire casing and multiple lines.
+		var betas []string
+		for key, values := range req.Header {
+			if strings.EqualFold(key, "anthropic-beta") {
+				betas = append(betas, values...)
+				delete(req.Header, key)
+			}
+		}
+		setHeaderRaw(req.Header, "anthropic-beta", mergeAnthropicBeta([]string{deepseekFilesBetaHeader}, strings.Join(betas, ",")))
+	}
 	ctx := req.Context()
 	ref, ok := ctx.Value(deepseekReferencesKey{}).(deepseekReferences)
 	if !ok {

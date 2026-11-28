@@ -4674,10 +4674,13 @@ function updateGroupPricingEntry(
   form.model_pricing[index] = entry;
 }
 
+type GroupPricingEntry = PricingFormEntry & { platform?: string };
+
 const groupPricingFromAPI = (
   pricing: ChannelModelPricing[] | undefined,
-): PricingFormEntry[] =>
+): GroupPricingEntry[] =>
   (pricing || []).map((entry) => ({
+    platform: entry.platform,
     models: entry.models || [],
     billing_mode: entry.billing_mode || "token",
     input_price: perTokenToMTok(entry.input_price),
@@ -4698,20 +4701,20 @@ const groupPricingFromAPI = (
   }));
 
 const groupPricingToAPI = (
-  pricing: PricingFormEntry[],
+  pricing: GroupPricingEntry[],
   platform: string,
   toolPrices: DeepseekToolPrices,
 ): ChannelModelPricing[] => {
   const entries: ChannelModelPricing[] = pricing
     .map((entry) => ({
       ...entry,
-      models: platform === "deepseek"
+      models: platform === "deepseek" || platform === "composite"
         ? entry.models
         : entry.models.filter((model) => !model.trim().toLowerCase().startsWith("deepseek-tools-")),
     }))
     .filter((entry) => entry.models.length > 0)
     .map((entry) => ({
-      platform,
+      platform: platform === "composite" ? entry.platform || platform : platform,
       models: entry.models,
       billing_mode: entry.billing_mode,
       input_price: mTokToPerToken(entry.input_price),

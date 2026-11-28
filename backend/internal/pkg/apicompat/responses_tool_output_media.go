@@ -7,9 +7,8 @@ import (
 )
 
 type responsesToolOutputMedia struct {
-	callID   string
-	imageURL string
-	fileID   string
+	callID string
+	part   ResponsesContentPart
 }
 
 // LiftResponsesToolOutputMedia moves image parts out of Responses tool outputs
@@ -109,21 +108,8 @@ func liftResponsesToolOutputMediaItem(item map[string]any, preserveFiles bool) (
 	callID := strings.TrimSpace(stringValue(item["call_id"]))
 	lifted := make([]responsesToolOutputMedia, 0, len(media))
 	for _, part := range media {
-		if part.FileID != "" {
-			lifted = append(lifted, responsesToolOutputMedia{callID: callID, fileID: part.FileID})
-			continue
-		}
-		if part.ImageURL == nil {
-			continue
-		}
-		imageURL := strings.TrimSpace(part.ImageURL.URL)
-		if imageURL == "" {
-			continue
-		}
-		lifted = append(lifted, responsesToolOutputMedia{
-			callID:   callID,
-			imageURL: imageURL,
-		})
+		part.ImageURL = strings.TrimSpace(part.ImageURL)
+		lifted = append(lifted, responsesToolOutputMedia{callID: callID, part: part})
 	}
 	return item, lifted, true
 }
@@ -143,13 +129,13 @@ func buildResponsesToolOutputMediaMessage(pending []responsesToolOutputMedia) ma
 			})
 			lastCallID = media.callID
 		}
-		if media.fileID != "" {
-			content = append(content, map[string]any{"type": "input_file", "file_id": media.fileID})
+		if media.part.FileID != "" {
+			content = append(content, map[string]any{"type": media.part.Type, "file_id": media.part.FileID})
 			continue
 		}
 		content = append(content, map[string]any{
 			"type":      "input_image",
-			"image_url": media.imageURL,
+			"image_url": media.part.ImageURL,
 		})
 	}
 

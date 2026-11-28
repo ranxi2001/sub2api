@@ -404,7 +404,7 @@ func TestDeepseekToolsStreamSettlement(t *testing.T) {
 		disconnect, truncated       bool
 		cost                        float64
 	}{
-		{"OCR keepalive and pages", "ocr", "\n", `{"pages":[{},{}]}`, false, false, 2 * .225 / 1000},
+		{"OCR keepalive and pages", "ocr", "\n", `{"pages":[{"text":"first"},{"text":"second"}]}`, false, false, 2 * .225 / 1000},
 		{"OCR error in 200", "ocr", "\n", `{"error":{"message":"timeout"},"pages":[{}],"page_count":5}`, false, false, 0},
 		{"OCR client disconnect", "ocr", "\n", `{"object":"ocr.result","page_count":3}`, true, false, 3 * .225 / 1000},
 		{"TTS client disconnect", "tts", "PCM", "more audio", true, false, 4 * .45 / 10000},

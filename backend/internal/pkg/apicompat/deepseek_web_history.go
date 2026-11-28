@@ -2,6 +2,7 @@ package apicompat
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 )
 
@@ -233,4 +234,168 @@ func (call chatServerToolCall) anthropicResult() AnthropicContentBlock {
 			"content": map[string]any{"type": "document", "title": page.Title, "source": AnthropicImageSource{Type: "text", MediaType: "text/plain"}}})
 	}
 	return block
+}
+
+// DeepSeekChatResponseToResponses includes the signed server-side history in the Responses turn.
+func DeepSeekChatResponseToResponses(resp *ChatCompletionsResponse, model string, customTools, functionTools map[string]bool, toolSearch bool, namespaceTools map[string]NamespacedToolName) *ResponsesResponse {
+	return chatCompletionsResponseToResponses(resp, model, customTools, functionTools, toolSearch, namespaceTools, true)
+}
+
+// Preserve provider action parameters, including fields added after this gateway
+// release. Only the protocol action type and the placement of sources differ.
+func (a WebSearchAction) MarshalJSON() ([]byte, error) {
+	if a.providerFields == nil {
+		type wire WebSearchAction
+		return json.Marshal(wire(a))
+	}
+	fields := maps.Clone(a.providerFields)
+	fields["type"] = rawJSONString(a.Type)
+	delete(fields, "sources")
+	if len(a.Sources) > 0 {
+		fields["sources"] = a.Sources
+	}
+	return json.Marshal(fields)
+}
+
+func deepseekResponsesWebItems(raw json.RawMessage) []ResponsesOutput {
+	var steps []chatServerToolStep
+	if len(raw) == 0 || json.Unmarshal(raw, &steps) != nil {
+		return nil
+	}
+	var items []ResponsesOutput
+	for _, step := range steps {
+		var calls []ResponsesOutput
+		for _, call := range step.Calls {
+			if !IsDeepSeekWebTool(call.Type) || call.ID == "" || rawString(call.Action["type"]) == "" {
+				continue
+			}
+			action := &WebSearchAction{providerFields: call.Action, Type: rawString(call.Action["type"]), Query: rawString(call.Action["query"]),
+				Queries: call.Action["queries"], URL: call.Action["url"], Pattern: call.Action["pattern"], Sources: call.Sources}
+			if call.Kind == "read_link" {
+				action.Type = "open_page"
+			}
+			calls = append(calls, ResponsesOutput{Type: "web_search_call", ID: call.ID, Kind: call.Kind, Action: action,
+				Status: rawString(call.Status), Signature: call.Signature, Page: call.Page, Error: call.Error})
+		}
+		if len(calls) == 0 {
+			continue
+		}
+		// Even an empty reasoning item separates consecutive steps for turn-two replay.
+		if step.ReasoningContent != "" || len(items) > 0 {
+			reason := ResponsesOutput{Type: "reasoning", ID: generateItemID()}
+			if step.ReasoningContent != "" {
+				reason.Summary = []ResponsesSummary{{Type: "summary_text", Text: step.ReasoningContent}}
+			}
+			items = append(items, reason)
+		}
+		items = append(items, calls...)
+	}
+	return items
+}
+
+type deepseekResponsesStream struct {
+	holding     bool
+	sawProgress bool
+	pending     []ChatChunkChoice
+	lastStepEnd int
+	index       int
+	items       []ResponsesOutput
+}
+
+func (state *ChatCompletionsToResponsesStreamState) EnableDeepSeekWebHistory(tools []ChatTool) {
+	state.webHistory = &deepseekResponsesStream{}
+	for _, tool := range tools {
+		if IsDeepSeekWebTool(tool.Type) {
+			state.webHistory.holding = true
+			break
+		}
+	}
+}
+
+// Chat sends the complete signed calls on the terminal delta. Keep the answer
+// behind these items so streaming clients can replay output in output_index order.
+func (w *deepseekResponsesStream) convert(state *ChatCompletionsToResponsesStreamState, choice ChatChunkChoice) []ResponsesStreamEvent {
+	event := choice.ServerToolEvent
+	if event != nil {
+		w.holding = true
+		w.sawProgress = true
+	}
+	wire := choice.Delta.ServerToolCalls
+	if !w.holding && len(wire) == 0 {
+		return chatChoiceToResponsesEvents(choice, state)
+	}
+	choice.Delta.ServerToolCalls = nil
+	if choice.Delta.reasoningText() != nil || choice.Delta.Content != nil || len(choice.Delta.ToolCalls) != 0 || choice.FinishReason != nil {
+		w.pending = append(w.pending, choice)
+	}
+	if event != nil && event.Type == "step_reasoning_done" {
+		w.lastStepEnd = len(w.pending)
+	}
+	if len(wire) == 0 && choice.FinishReason == nil {
+		if !w.sawProgress && choice.Delta.Content != nil && *choice.Delta.Content != "" {
+			// No web step preceded the answer. Stream ordinary content now.
+			return w.finish(state, nil)
+		}
+		return nil
+	}
+	return w.finish(state, wire)
+}
+
+func (w *deepseekResponsesStream) finish(state *ChatCompletionsToResponsesStreamState, wire json.RawMessage) []ResponsesStreamEvent {
+	w.holding = false
+	var events []ResponsesStreamEvent
+	items := deepseekResponsesWebItems(wire)
+	if len(items) != 0 && len(w.items) == 0 {
+		w.index = state.nextOutputIndex
+		w.items = items
+		events = append(events, deepseekWebStepEvents(state, items)...)
+	}
+	for i, choice := range w.pending {
+		if len(items) > 0 && i < w.lastStepEnd {
+			choice.Delta.Reasoning, choice.Delta.ReasoningContent = nil, nil
+		}
+		events = append(events, chatChoiceToResponsesEvents(choice, state)...)
+	}
+	w.pending = nil
+	w.lastStepEnd = 0
+	return events
+}
+
+// All parallel calls in a step are announced before any of their results.
+func deepseekWebStepEvents(state *ChatCompletionsToResponsesStreamState, items []ResponsesOutput) []ResponsesStreamEvent {
+	var events []ResponsesStreamEvent
+	for len(items) > 0 {
+		if item := items[0]; item.Type == "reasoning" {
+			index := state.allocOutputIndex()
+			for _, typ := range []string{"response.output_item.added", "response.output_item.done"} {
+				events = append(events, chatToResponsesEvent(state, typ, &ResponsesStreamEvent{OutputIndex: index, Item: &item}))
+			}
+			items = items[1:]
+			continue
+		}
+		n := 1
+		for n < len(items) && items[n].Type == "web_search_call" {
+			n++
+		}
+		firstIndex := state.nextOutputIndex
+		for _, item := range items[:n] {
+			index := state.allocOutputIndex()
+			start := item
+			start.Status, start.Page, start.Signature, start.Error = "in_progress", nil, nil, nil
+			action := *item.Action
+			action.Sources = nil
+			start.Action = &action
+			events = append(events, chatToResponsesEvent(state, "response.output_item.added", &ResponsesStreamEvent{OutputIndex: index, Item: &start}))
+			events = append(events, chatToResponsesEvent(state, "response.web_search_call.in_progress", &ResponsesStreamEvent{OutputIndex: index, ItemID: item.ID}))
+		}
+		for i, item := range items[:n] {
+			index := firstIndex + i
+			for _, phase := range []string{"searching", "completed"} {
+				events = append(events, chatToResponsesEvent(state, "response.web_search_call."+phase, &ResponsesStreamEvent{OutputIndex: index, ItemID: item.ID}))
+			}
+			events = append(events, chatToResponsesEvent(state, "response.output_item.done", &ResponsesStreamEvent{OutputIndex: index, Item: &item}))
+		}
+		items = items[n:]
+	}
+	return events
 }

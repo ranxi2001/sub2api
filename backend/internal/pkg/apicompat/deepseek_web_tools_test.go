@@ -196,3 +196,14 @@ func TestDeepSeekFileToolResultRoundTrip(t *testing.T) {
 	require.NoError(t, PreserveChatToolFileIDs(&chat, responses, true))
 	require.Equal(t, gjson.String, gjson.GetBytes(responses.Input, `#(type=="function_call_output").output`).Type)
 }
+
+func TestDeepseekLiftToolOutputKeepsFileMediaType(t *testing.T) {
+	var input []any
+	require.NoError(t, json.Unmarshal([]byte(`[{"type":"function_call_output","call_id":"call1","output":[{"type":"input_image","file_id":"image"},{"type":"input_file","file_id":"document"}]}]`), &input))
+	out, changed := LiftResponsesToolOutputMediaForTarget(input, true)
+	require.True(t, changed)
+	wire, err := json.Marshal(out)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"type":"input_image","file_id":"image"}`, gjson.GetBytes(wire, "1.content.1").Raw)
+	require.JSONEq(t, `{"type":"input_file","file_id":"document"}`, gjson.GetBytes(wire, "1.content.2").Raw)
+}

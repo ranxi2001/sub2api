@@ -292,6 +292,19 @@ func prepareOpenAIWSHTTPBridgeSessionBody(account *Account, payload []byte, pres
 	if body == nil {
 		return nil, errors.New("response.create payload must be a JSON object")
 	}
+	// The HTTP tool adapter reads top-level declarations. A wrapped WS turn
+	// can explicitly replace the prior set, including clearing it with [].
+	if response, ok := body["response"].(map[string]any); ok {
+		if tools, declared := response["tools"]; declared {
+			if _, declaredAtRoot := body["tools"]; !declaredAtRoot {
+				body["tools"] = tools
+			}
+			delete(response, "tools")
+			if len(response) == 0 {
+				delete(body, "response")
+			}
+		}
+	}
 	delete(body, "type")
 	delete(body, "generate")
 	if !preservePrevious {
