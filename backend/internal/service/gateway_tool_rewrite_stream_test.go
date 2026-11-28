@@ -94,7 +94,7 @@ func TestHandleStreamingResponse_RestoresToolNameSplitAcrossTextDeltas(t *testin
 	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: pr}
 	go func() {
 		defer func() { _ = pw.Close() }()
-		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`))
+		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`))
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`))
 		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")))
 		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")))
@@ -118,7 +118,7 @@ func TestHandleStreamingResponse_RestoresToolNameSplitAcrossInputJSONDeltas(t *t
 	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: pr}
 	go func() {
 		defer func() { _ = pw.Close() }()
-		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"message_start","message":{"id":"msg_2","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`))
+		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"message_start","message":{"id":"msg_2","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`))
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu_1","name":"analyze_rea01","input":{}}}`))
 		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 1, "input_json_delta", "partial_json", `{"file_path":"analyze_r`)))
 		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 1, "input_json_delta", "partial_json", `ea01"}`)))
@@ -137,7 +137,7 @@ func TestHandleStreamingResponse_RestoresToolNameSplitAcrossInputJSONDeltas(t *t
 func TestHandleCCStreamingFromAnthropic_RestoresToolNameSplitAcrossTextDeltas(t *testing.T) {
 	c, rec, _ := newToolNameSplitContext(t)
 	stream := strings.Join([]string{
-		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_3","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`),
+		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_3","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`),
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")),
@@ -157,7 +157,7 @@ func TestHandleCCStreamingFromAnthropic_RestoresToolNameSplitAcrossTextDeltas(t 
 func TestHandleResponsesStreamingResponse_RestoresToolNameSplitAcrossTextDeltas(t *testing.T) {
 	c, rec, _ := newToolNameSplitContext(t)
 	stream := strings.Join([]string{
-		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_4","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`),
+		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_4","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`),
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")),
@@ -628,7 +628,7 @@ func (r *tnErrReader) Close() error { return nil }
 // 的真前缀，这几个字节只能靠结束路径补发（真名 sessions_x 不是任何假名的前缀，扣不住）。
 func tnHeldStream(t *testing.T) string {
 	t.Helper()
-	return tnSSEEvent(`{"type":"message_start","message":{"id":"msg_h","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`) +
+	return tnSSEEvent(`{"type":"message_start","message":{"id":"msg_h","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`) +
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`) +
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use cc_sess"))
 }
@@ -732,7 +732,7 @@ func TestHandleStreamingResponse_NoMappingKeepsBytes(t *testing.T) {
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 
-	stream := tnSSEEvent(`{"type":"message_start","message":{"id":"msg_n","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`) +
+	stream := tnSSEEvent(`{"type":"message_start","message":{"id":"msg_n","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`) +
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`) +
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")) +
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")) +
@@ -921,7 +921,7 @@ func TestHandleStreamingResponse_CarryFlushUsesDeltaEventLine(t *testing.T) {
 	svc := newToolNameSplitGatewayService()
 	c, rec := tnStaticContext(t)
 	stream := strings.Join([]string{
-		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_e","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`),
+		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_e","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`),
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use cc_sess_x")),
 		tnSSEEvent(`{"type":"content_block_stop","index":0}`),
@@ -942,7 +942,7 @@ func TestHandleStreamingResponse_CarryFlushAfterCitationsUsesDeltaEventLine(t *t
 	svc := newToolNameSplitGatewayService()
 	c, rec := tnStaticContext(t)
 	stream := strings.Join([]string{
-		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_c","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`),
+		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_c","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`),
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use cc_sess_x")),
 		tnSSEEvent(tnCitationsEvent),
@@ -967,7 +967,7 @@ func TestHandleStreamingResponse_CitationsBetweenTextDeltasStitches(t *testing.T
 	svc := newToolNameSplitGatewayService()
 	c, rec, _ := newToolNameSplitContext(t)
 	stream := strings.Join([]string{
-		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_s","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`),
+		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_s","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1,"output_tokens":0}}}`),
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")),
 		tnSSEEvent(tnCitationsEvent),
