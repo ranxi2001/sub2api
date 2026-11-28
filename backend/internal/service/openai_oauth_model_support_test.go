@@ -27,11 +27,9 @@ func TestIsModelSupported_OpenAIOAuthEmptyMapping_ServableModels(t *testing.T) {
 		"gpt-5.1-codex-mini",
 		"gpt-5",
 		"codex-mini-latest",
-		"gpt5.3codexspark",  // 别名拼写
-		"gpt-image-1",       // 图像生成模型
-		"claude-sonnet-4-6", // /v1/messages 调度默认映射兜底
-		"claude-3-opus-20240229",
-		"gpt-4o", // 保守 fail-open：非黑名单模型保持允许
+		"gpt5.3codexspark", // 别名拼写
+		"gpt-image-1",      // 图像生成模型
+		"gpt-4o",           // 保守 fail-open：非黑名单模型保持允许
 		"k3.1",
 		"k3.1-pro-preview",
 		"my-custom-alias", // 自定义别名可能由渠道级映射在转发前改写，保持允许

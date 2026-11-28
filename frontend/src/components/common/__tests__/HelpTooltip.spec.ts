@@ -18,8 +18,6 @@ describe('HelpTooltip', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     document.body.innerHTML = ''
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
   })
 
   it('keeps the existing hover interaction by default', async () => {

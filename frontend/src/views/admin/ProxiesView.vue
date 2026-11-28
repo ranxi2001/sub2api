@@ -12,6 +12,7 @@
       </template>
       <template v-if="activeManagementTab === 'proxies'" #filters>
         <div class="flex flex-wrap items-center gap-3">
+<NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.proxyExitObservation" :user-id="authStore.user?.id" />
           <!-- Left: Search + Filters -->
           <div class="relative w-full sm:w-64">
             <Icon
@@ -924,6 +925,10 @@
 </template>
 
 <script setup lang="ts">
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
+
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MihomoSettings from './settings/MihomoSettings.vue'
@@ -2013,4 +2018,6 @@ onUnmounted(() => {
   abortController?.abort()
   document.removeEventListener('click', closeCopyMenu)
 })
+
+const authStore = useAuthStore()
 </script>

@@ -1233,6 +1233,23 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		result := &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}
 		return result, fmt.Errorf("stream usage incomplete: client disconnected: %w", cause)
 	}
+	flushToolCarry := func() error {
+		if toolNameRestorer == nil || !c.Writer.Written() || status.clientDisconnected || c.Request.Context().Err() != nil || ctx.Err() != nil {
+			return nil
+		}
+		for _, data := range toolNameRestorer.flush() {
+			block := "event: content_block_delta\ndata: " + string(data) + "\n\n"
+			if _, err := io.WriteString(w, reverseToolNamesIfPresentString(c, block)); err != nil {
+				status.clientDisconnected = true
+				return err
+			}
+		}
+		if err := FlushGatewayResponse(w); err != nil {
+			status.clientDisconnected = true
+			return err
+		}
+		return nil
+	}
 	consumePending := func() error {
 		if len(pendingEventLines) == 0 {
 			return nil
@@ -1241,6 +1258,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		pendingEventLines = pendingEventLines[:0]
 		pendingBytes = 0
 		if err != nil {
+			if flushErr := flushToolCarry(); flushErr != nil {
+				return flushErr
+			}
 			var sseErr *sseStreamErrorEventError
 			if !errors.As(err, &sseErr) || c.Writer.Written() || usage.hasObservedTokens() {
 				message := "upstream stream protocol failure"
@@ -1316,6 +1336,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					}
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, err
 				}
+				if err := flushToolCarry(); err != nil {
+					return clientGone(err)
+				}
 				status.readErr = io.EOF
 				if failure := status.failure(); failure != nil {
 					// An empty stream leaves no client message or measured usage to preserve.
@@ -1381,6 +1404,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 						failoverErr.preserveOpenAIOAuthBinding()
 					}
 					return nil, failoverErr
+				}
+				if err := flushToolCarry(); err != nil {
+					return clientGone(err)
 				}
 				sendErrorEvent("stream_read_error", disconnectMsg)
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", ev.err)

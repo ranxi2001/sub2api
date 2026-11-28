@@ -9,7 +9,7 @@
       <template v-else>
         <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.title') }}</h1>
+            <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.imageSafetyRecords" :user-id="authStore.user?.id" /></h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.description') }}</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -2556,4 +2556,6 @@ onUnmounted(() => {
     statusTimer = null
   }
 })
+
+const authStore = useAuthStore()
 </script>
