@@ -656,7 +656,7 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 
 			preserveFiles := opts != nil && opts.PreserveFileIDs
 			outputRaw = prepareChatToolOutputParts(outputRaw, preserveFiles)
-			outputText, media, rewritten := extractToolOutputMedia(outputRaw, preserveFiles)
+			outputText, media, rewritten := extractToolOutputMedia(outputRaw, toolOutputMediaOptions{preserveFiles: preserveFiles, chat: true})
 			if rewritten {
 				if callID != "" {
 					for _, part := range media {
@@ -836,10 +836,14 @@ func AgentMessageText(raw json.RawMessage) string {
 	return b.String()
 }
 
-// extractToolOutputMedia rewrites only recognized image nodes. Media-free
-// outputs return rewritten=false so the caller can preserve their original
-// bytes and prompt-cache prefix.
-func extractToolOutputMedia(outputRaw json.RawMessage, preserveFiles bool) (string, []ResponsesContentPart, bool) {
+type toolOutputMediaOptions struct {
+	preserveFiles bool // Only direct parts of a structured output array have validated file IDs.
+	chat          bool // Chat tool text cannot represent file attachments.
+}
+
+// Preserve the original bytes and prompt-cache prefix when no recognized
+// attachment needs to be lifted or removed for this target.
+func extractToolOutputMedia(outputRaw json.RawMessage, opts toolOutputMediaOptions) (string, []ResponsesContentPart, bool) {
 	outputRaw = bytesTrimSpace(outputRaw)
 	if len(outputRaw) == 0 || string(outputRaw) == "null" {
 		return "", nil, false
@@ -855,22 +859,20 @@ func extractToolOutputMedia(outputRaw json.RawMessage, preserveFiles bool) (stri
 		if !ok {
 			return "", nil, false
 		}
-		rewritten, media, changed := rewriteToolOutputMediaValue(nested, false)
-		if !changed {
-			return "", nil, false
-		}
-		encoded, err := json.Marshal(rewritten)
-		if err != nil {
-			return "", nil, false
-		}
-		return string(encoded), media, true
+		opts.preserveFiles = false
+		return encodeToolOutputMedia(nested, opts)
 	}
 
 	value, ok := decodeToolOutputJSON(outputRaw)
 	if !ok {
 		return "", nil, false
 	}
-	rewritten, media, changed := rewriteToolOutputMediaValue(value, preserveFiles && outputRaw[0] == '[')
+	opts.preserveFiles = opts.preserveFiles && outputRaw[0] == '['
+	return encodeToolOutputMedia(value, opts)
+}
+
+func encodeToolOutputMedia(value any, opts toolOutputMediaOptions) (string, []ResponsesContentPart, bool) {
+	rewritten, media, changed := rewriteToolOutputMediaValue(value, opts)
 	if !changed {
 		return "", nil, false
 	}
@@ -894,25 +896,32 @@ func decodeToolOutputJSON(raw []byte) (any, bool) {
 	return value, true
 }
 
-func rewriteToolOutputMediaValue(value any, preserveFiles bool) (any, []ResponsesContentPart, bool) {
+func rewriteToolOutputMediaValue(value any, opts toolOutputMediaOptions) (any, []ResponsesContentPart, bool) {
 	switch typed := value.(type) {
 	case []any:
 		var media []ResponsesContentPart
 		changed := false
-		for i, item := range typed {
-			rewritten, itemMedia, itemChanged := rewriteToolOutputMediaValue(item, preserveFiles)
-			if !itemChanged {
-				continue
+		kept := typed[:0]
+		for _, item := range typed {
+			partOpts := opts
+			if _, nested := item.([]any); nested {
+				partOpts.preserveFiles = false
 			}
-			typed[i] = rewritten
+			rewritten, itemMedia, itemChanged := rewriteToolOutputMediaValue(item, partOpts)
+			if rewritten != nil || !itemChanged {
+				kept = append(kept, rewritten)
+			}
 			media = append(media, itemMedia...)
-			changed = true
+			changed = changed || itemChanged
 		}
-		return typed, media, changed
+		return kept, media, changed
 	case map[string]any:
 		partType, _ := typed["type"].(string)
-		if id, ok := typed["file_id"].(string); preserveFiles && ok && id != "" && (partType == "input_file" || partType == "input_image") {
+		if id, ok := typed["file_id"].(string); opts.preserveFiles && ok && id != "" && (partType == "input_file" || partType == "input_image") {
 			return map[string]any{"type": "input_text", "text": "[File attachment]"}, []ResponsesContentPart{{Type: partType, FileID: id}}, true
+		}
+		if opts.chat && (partType == "input_file" || partType == "file") {
+			return nil, nil, true
 		}
 		if imageURL, ok := recognizedToolOutputImageURL(typed); ok {
 			return map[string]any{
@@ -925,7 +934,8 @@ func rewriteToolOutputMediaValue(value any, preserveFiles bool) (any, []Response
 		if !ok {
 			return typed, nil, false
 		}
-		rewritten, media, changed := rewriteToolOutputMediaValue(content, false)
+		opts.preserveFiles = false
+		rewritten, media, changed := rewriteToolOutputMediaValue(content, opts)
 		if !changed {
 			return typed, nil, false
 		}

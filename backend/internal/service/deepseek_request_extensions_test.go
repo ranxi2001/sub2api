@@ -560,6 +560,55 @@ func TestDeepseekLegacyResponsesToolOutputFileOwnership(t *testing.T) {
 	require.ErrorContains(t, err, "Referenced file not found")
 }
 
+// Exercise both HTTP writes, including the independent frozen-source check on turn two.
+func runDeepseekWSBridgeRecovery(t *testing.T, account *Account, turnTwo []byte) ([]byte, []byte) {
+	t.Helper()
+	up := &httpUpstreamRecorder{}
+	for i := 0; i < 2; i++ {
+		up.responses = append(up.responses, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + `{"type":"response.completed","response":{"id":"resp_ok","model":"gpt-5","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n"))})
+	}
+	svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up,
+		settingService: NewSettingService(&contentModerationTestSettingRepo{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}, nil)}
+	c, _ := newDeepseekToolsTestContext("GET", "/v1/responses", nil)
+	account.GroupIDs = []int64{9}
+	c.Set("api_key", &APIKey{ID: 7, UserID: 8, GroupID: int64Ptr(9)})
+	SetOpenAIWSRecoveryPrincipal(c, 8, 7)
+	frame := []byte(`{"type":"response.create","model":"gpt-5","input":"one","tools":[{"type":"custom","name":"previous"}]}`)
+	send := func(raw []byte, turn int) []byte {
+		ctx := t.Context()
+		if turn == 2 {
+			var changed bool
+			var err error
+			ctx, raw, changed, err = svc.RebuildOpenAIWSUnsentTurn(ctx, c, raw, "fixture", "gpt-5")
+			require.NoError(t, err)
+			require.True(t, changed)
+			manager := newOpenAIWSAgentRecovery(svc, ctx, c)
+			defer manager.abort()
+			ctx = context.WithValue(ctx, openAIWSAgentRecoveryKey{}, manager)
+			ctx = context.WithValue(ctx, openAIWSAgentSourceKey{}, raw)
+			// Historical Issue715 overlays compile this fixture with an older manager.
+			preparer, ok := any(manager).(interface {
+				prepareReadable(*Account, []byte) ([]byte, error)
+			})
+			require.True(t, ok)
+			raw, err = preparer.prepareReadable(account, raw)
+			require.NoError(t, err)
+		}
+		frame, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(svc.cfg, raw, account, isOpenAIResponsesLiteWebSocketPayload(raw))
+		require.NoError(t, err)
+		result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
+		require.NoError(t, err)
+		require.Equal(t, "resp_ok", result.RequestID)
+		return frame
+	}
+	send(frame, 1)
+	require.Contains(t, string(up.lastBody), "previous")
+	normalized := send(turnTwo, 2)
+	require.Len(t, up.requests, 2)
+	require.NotContains(t, string(up.lastBody), "previous")
+	return normalized, up.lastBody
+}
+
 func TestDeepseekWSHTTPBridgeReplacesPreviousTools(t *testing.T) {
 	for _, tc := range []struct{ tools, parallel string }{
 		{"tools", ""},
@@ -570,59 +619,17 @@ func TestDeepseekWSHTTPBridgeReplacesPreviousTools(t *testing.T) {
 		{"response.tools", "response.parallel_tool_calls"},
 	} {
 		t.Run(strings.TrimSuffix(tc.tools+"/"+tc.parallel, "/"), func(t *testing.T) {
-			up := &httpUpstreamRecorder{}
-			for i := 0; i < 2; i++ {
-				up.responses = append(up.responses, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + `{"type":"response.completed","response":{"id":"resp_ok","model":"gpt-5","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n"))})
-			}
-			svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up,
-				settingService: NewSettingService(&contentModerationTestSettingRepo{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}, nil)}
-			account := structuredInputRetryTestAccount()
-			c, _ := newDeepseekToolsTestContext("GET", "/v1/responses", nil)
-			account.GroupIDs = []int64{9}
-			c.Set("api_key", &APIKey{ID: 7, UserID: 8, GroupID: int64Ptr(9)})
-			SetOpenAIWSRecoveryPrincipal(c, 8, 7)
-			frame := []byte(`{"type":"response.create","model":"gpt-5","input":"one","tools":[{"type":"custom","name":"previous"}]}`)
-			send := func(raw []byte, turn int) []byte {
-				ctx := t.Context()
-				if turn == 2 {
-					var changed bool
-					var err error
-					ctx, raw, changed, err = svc.RebuildOpenAIWSUnsentTurn(ctx, c, raw, "fixture", "gpt-5")
-					require.NoError(t, err)
-					require.True(t, changed)
-					manager := newOpenAIWSAgentRecovery(svc, ctx, c)
-					defer manager.abort()
-					ctx = context.WithValue(ctx, openAIWSAgentRecoveryKey{}, manager)
-					ctx = context.WithValue(ctx, openAIWSAgentSourceKey{}, raw)
-					// Historical Issue715 overlays compile this fixture with an older manager.
-					preparer, ok := any(manager).(interface {
-						prepareReadable(*Account, []byte) ([]byte, error)
-					})
-					require.True(t, ok)
-					raw, err = preparer.prepareReadable(account, raw)
-					require.NoError(t, err)
-				}
-				frame, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(svc.cfg, raw, account, isOpenAIResponsesLiteWebSocketPayload(raw))
-				require.NoError(t, err)
-				result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
-				require.NoError(t, err)
-				require.Equal(t, "resp_ok", result.RequestID)
-				return frame
-			}
-			send(frame, 1)
-			require.Contains(t, string(up.lastBody), "previous")
 			raw, err := sjson.SetRawBytes([]byte(`{"type":"response.create","model":"gpt-5","input":"two"}`), tc.tools, []byte(`[{"type":"deepseek_web_search"}]`))
 			require.NoError(t, err)
 			if tc.parallel != "" {
 				raw, err = sjson.SetBytes(raw, tc.parallel, true)
 				require.NoError(t, err)
 			}
-			require.Equal(t, "[]", gjson.GetBytes(send(raw, 2), tc.tools).Raw)
-			require.Len(t, up.requests, 2)
-			require.NotContains(t, string(up.lastBody), "previous")
-			require.Equal(t, "[]", gjson.GetBytes(up.lastBody, "tools").Raw)
-			require.False(t, gjson.GetBytes(up.lastBody, "parallel_tool_calls").Exists())
-			require.False(t, gjson.GetBytes(up.lastBody, "response.parallel_tool_calls").Exists())
+			frame, wire := runDeepseekWSBridgeRecovery(t, structuredInputRetryTestAccount(), raw)
+			require.Equal(t, "[]", gjson.GetBytes(frame, tc.tools).Raw)
+			require.Equal(t, "[]", gjson.GetBytes(wire, "tools").Raw)
+			require.False(t, gjson.GetBytes(wire, "parallel_tool_calls").Exists())
+			require.False(t, gjson.GetBytes(wire, "response.parallel_tool_calls").Exists())
 		})
 	}
 }
@@ -638,6 +645,129 @@ func TestDeepseekWSHTTPBridgeParallelToolPolicy(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "[]", gjson.GetBytes(projected, "tools").Raw)
 			require.Equal(t, tc.want, gjson.GetBytes(projected, "parallel_tool_calls").Raw)
+		})
+	}
+}
+
+func TestDeepseekWSRecoveryToolDeclarations(t *testing.T) {
+	const deepseek = `[{"type":"deepseek_web_search"}]`
+	const custom = `[{"type":"custom","name":"current"}]`
+	const additional = `, "input":[{"role":"user","content":"two"},{"type":"additional_tools","tools":` + deepseek + `}]`
+	const lite = `, "client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}`
+	for _, tc := range []struct {
+		name, fields, wantParallel  string
+		oauth, wantCustom, implicit bool
+	}{
+		{name: "API key additional tools", fields: `"tools":` + deepseek + `,"parallel_tool_calls":true` + additional},
+		{name: "OAuth root", oauth: true, fields: `"tools":` + deepseek},
+		{name: "OAuth wrapped", oauth: true, fields: `"response":{"tools":` + deepseek + `}`},
+		{name: "OAuth additional tools", oauth: true, fields: `"response":{"tools":` + deepseek + `}` + additional},
+		{name: "implicit OAuth create", oauth: true, implicit: true, fields: `"tools":` + deepseek + additional},
+		{name: "OAuth Lite wrapped parallel", oauth: true, fields: `"response":{"tools":` + deepseek + `,"parallel_tool_calls":true}` + lite, wantParallel: "false"},
+		{name: "wrapped custom serial", fields: `"response":{"tools":` + custom + `},"parallel_tool_calls":false`, wantParallel: "false", wantCustom: true},
+		{name: "wrapped parallel", fields: `"response":{"tools":` + custom + `,"parallel_tool_calls":true}`, wantParallel: "true", wantCustom: true},
+		{name: "root parallel wins", fields: `"parallel_tool_calls":false,"response":{"tools":` + custom + `,"parallel_tool_calls":true}`, wantParallel: "false", wantCustom: true},
+		{name: "root empty tools win", fields: `"tools":[],"parallel_tool_calls":false,"response":{"tools":` + custom + `,"parallel_tool_calls":true}`},
+		{name: "Lite wrapped parallel", fields: `"response":{"tools":` + custom + `,"parallel_tool_calls":true}` + lite, wantParallel: "false", wantCustom: true},
+		{name: "Lite root serial", fields: `"parallel_tool_calls":false,"response":{"tools":` + custom + `,"parallel_tool_calls":true}` + lite, wantParallel: "false", wantCustom: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := structuredInputRetryTestAccount()
+			if tc.oauth {
+				account = newOpenAIOAuthNamespaceTestAccount()
+			}
+			raw := []byte(`{"type":"response.create","model":"gpt-5","title":{},"safety_check":{},` + tc.fields + `}`)
+			if tc.implicit {
+				var err error
+				raw, err = sjson.DeleteBytes(raw, "type")
+				require.NoError(t, err)
+			}
+			if !gjson.GetBytes(raw, "input").Exists() {
+				var err error
+				raw, err = sjson.SetBytes(raw, "input", "two")
+				require.NoError(t, err)
+			}
+			_, wire := runDeepseekWSBridgeRecovery(t, account, raw)
+			for _, field := range []string{"title", "safety_check", "response.tools", "response.parallel_tool_calls"} {
+				require.False(t, gjson.GetBytes(wire, field).Exists(), "%s: %s", field, wire)
+			}
+			require.Equal(t, tc.wantParallel, gjson.GetBytes(wire, "parallel_tool_calls").Raw)
+			if tc.wantCustom {
+				require.Equal(t, "current", gjson.GetBytes(wire, "tools.0.name").String())
+				require.Equal(t, "function", gjson.GetBytes(wire, "tools.0.type").String())
+			} else {
+				require.Equal(t, "[]", gjson.GetBytes(wire, "tools").Raw)
+			}
+			if gjson.GetBytes(raw, "input").IsArray() {
+				require.Equal(t, "[]", gjson.GetBytes(wire, `input.#(type=="additional_tools").tools`).Raw)
+			}
+		})
+	}
+}
+
+func TestDeepseekOAuthHTTPRecoveryToolDeclarations(t *testing.T) {
+	for _, tampered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tampered=%t", tampered), func(t *testing.T) {
+			const source = `{"model":"gpt-5","previous_response_id":"resp_old","input":[{"role":"user","content":"continue"},{"type":"additional_tools","tools":[{"type":"deepseek_web_search"}]}],"tools":[{"type":"deepseek_web_search"}]}`
+			c, _ := newTurnStateTestContext(t, 7, "fixture")
+			const terminal = `{"type":"response.completed","response":{"id":"resp_ok","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}`
+			up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+				Body: io.NopCloser(strings.NewReader("data: " + terminal + "\n\n"))}}
+			svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up,
+				settingService: NewSettingService(&contentModerationTestSettingRepo{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}, nil)}
+			ctx := svc.WithOpenAIAgentMessageRecovery(t.Context(), c, []byte(source), "fixture", "gpt-5")
+			ctx, raw, changed, err := svc.TryRebuildOpenAI409History(ctx, c, []byte(source), "fixture", "gpt-5", openAIAgentRecoveryError("owner_unavailable"))
+			require.NoError(t, err)
+			require.True(t, changed)
+			if tampered {
+				raw, err = sjson.SetBytes(raw, "tools.0.type", "deepseek_read_url")
+				require.NoError(t, err)
+			}
+			_, err = svc.Forward(ctx, c, newOpenAIOAuthNamespaceTestAccount(), raw)
+			if tampered {
+				require.Error(t, err)
+				require.Empty(t, up.requests)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, up.requests, 1)
+			require.False(t, gjson.GetBytes(up.lastBody, "tools").Exists(), "%s", up.lastBody)
+			require.Equal(t, "[]", gjson.GetBytes(up.lastBody, `input.#(type=="additional_tools").tools`).Raw)
+		})
+	}
+}
+
+func TestDeepseekWSRecoveryDiscoveryProjection(t *testing.T) {
+	const function = `{"type":"function","name":"deepseek_web_search","parameters":{"type":"object","enum":[9007199254740993]}}`
+	const catalog = `[{"type":"tool_search_call","call_id":"c","arguments":{"query":"fixture"}},{"type":"tool_search_output","call_id":"c","tools":[{"type":"deepseek_read_url"},` + function + `]}]`
+	source := []byte(`{"type":"response.create","model":"gpt-5","input":` + catalog + `,"title":{},"safety_check":{},"response":{"title":{},"safety_check":{},"metadata":{"keep":true}}}`)
+	c, _ := newDeepseekToolsTestContext(http.MethodGet, "/v1/responses", nil)
+	for _, account := range []*Account{structuredInputRetryTestAccount(), newOpenAIOAuthNamespaceTestAccount()} {
+		t.Run(account.Type, func(t *testing.T) {
+			// Exercise the account projection after the verified catalog is frozen.
+			// No root tools field is needed to declare tools in a discovery result.
+			snapshot := &openAIAgentRecoveryRequest{omittedHistory: true,
+				inputDigest: openAIAgentRecoveryInputDigest(source), replayControlsDigest: openAI409ControlsDigest(source)}
+			ctx := context.WithValue(t.Context(), openAIAgentRecoveryContextKey{}, snapshot)
+			prepared := source
+			var err error
+			if account.UsesOpenAICodexProtocol() {
+				var body map[string]any
+				require.NoError(t, decodeOpenAIJSONUseNumber(source, &body))
+				require.NoError(t, prepareOpenAI409OAuthReplay(ctx, c, body))
+				prepared, err = json.Marshal(body)
+			} else {
+				prepared, err = prepareOpenAI409APIKeyReplay(ctx, source, false)
+			}
+			require.NoError(t, err)
+			second, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(nil, prepared, account, false)
+			require.NoError(t, err)
+			require.Equal(t, openAIAgentRecoveryInputDigest(second), openAIAgentRecoveryInputDigest(prepared))
+			require.JSONEq(t, "["+function+"]", gjson.GetBytes(prepared, "input.1.tools").Raw)
+			require.Equal(t, "9007199254740993", gjson.GetBytes(prepared, "input.1.tools.0.parameters.enum.0").Raw)
+			require.JSONEq(t, `{"metadata":{"keep":true}}`, gjson.GetBytes(prepared, "response").Raw)
+			require.False(t, gjson.GetBytes(prepared, "title").Exists())
+			require.False(t, gjson.GetBytes(prepared, "safety_check").Exists())
 		})
 	}
 }

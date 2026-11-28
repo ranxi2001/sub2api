@@ -99,7 +99,7 @@ func liftResponsesToolOutputMediaItem(item map[string]any, preserveFiles bool) (
 		return item, nil, false
 	}
 
-	outputText, media, didRewrite := extractToolOutputMedia(outputRaw, preserveFiles)
+	outputText, media, didRewrite := extractToolOutputMedia(outputRaw, toolOutputMediaOptions{preserveFiles: preserveFiles})
 	if !didRewrite {
 		return item, nil, false
 	}

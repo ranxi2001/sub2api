@@ -662,29 +662,38 @@ func normalizeOpenAICompactRequestBody(body []byte) ([]byte, bool, error) {
 }
 
 func normalizeOpenAIParallelToolCallsWithoutTools(body []byte, responsesLite bool) ([]byte, bool, error) {
-	if responsesLite {
+	original := body
+	event := strings.TrimSpace(gjson.GetBytes(body, "type").Str)
+	if event == "response.create" || event == "" && (gjson.GetBytes(body, "response").IsObject() || isOpenAIResponsesLiteWebSocketPayload(body) || mayContainDeepSeekTool(openAIWSPayloadStringView(body))) {
+		// Native WS and HTTP-bridge recovery both freeze controls here,
+		// before ingress compatibility. Keep wrapped tools for native WS.
+		body = filterOpenAIWSCreateExtensions(body)
+		body = promoteOpenAIWSResponseFields(body, "parallel_tool_calls")
+		if responsesLite {
+			next, changed, err := normalizeOpenAIResponsesLiteParallelToolCallsPayload(body)
+			return next, changed || !bytes.Equal(body, original), err
+		}
+	} else if responsesLite {
 		return body, false, nil
 	}
-	parallel := gjson.GetBytes(body, "parallel_tool_calls")
-	if !parallel.Exists() {
-		return body, false, nil
-	}
-	if openAIRequestBodyHasTools(body) {
-		return body, false, nil
-	}
-	normalized, err := sjson.DeleteBytes(body, "parallel_tool_calls")
+	normalized, err := removeOpenAIParallelToolCallsIfToolless(body)
 	if err != nil {
-		return body, false, fmt.Errorf("normalize parallel_tool_calls without tools: %w", err)
+		return original, false, fmt.Errorf("normalize parallel_tool_calls without tools: %w", err)
 	}
-	return normalized, true, nil
+	return normalized, !bytes.Equal(normalized, original), nil
 }
 
-// openAIRequestBodyHasTools 同时识别顶层 tools 和 input[].additional_tools。
+// A WS response.create can declare its tools in the response envelope.
+// An explicit root declaration (including []) takes precedence.
 // additional_tools 类型字符串只有在字面出现、或被能拼出可见 ASCII 的 \u 转义
 // 拼出时才可能匹配，其余请求体跳过对 input 的结构扫描。
 func openAIRequestBodyHasTools(body []byte) bool {
 	root := parseRawJSONView(body)
-	if gjsonArrayHasElements(root.Get("tools")) {
+	tools := root.Get("tools")
+	if !tools.Exists() {
+		tools = root.Get("response.tools")
+	}
+	if gjsonArrayHasElements(tools) {
 		return true
 	}
 	return openAIRequestBodyHasAdditionalTools(body)
@@ -1321,6 +1330,10 @@ func normalizeOpenAIOAuthResponsesCompatibilityFields(reqBody map[string]any) bo
 		return false
 	}
 	changed := false
+	event, _ := reqBody["type"].(string)
+	if strings.TrimSpace(event) == "response.create" || event == "" && mayNeedImplicitOAuthWSProjection(reqBody) {
+		changed = projectOpenAIOAuthWSResponseTools(reqBody)
+	}
 	if prompt, exists := reqBody["prompt"]; exists {
 		if input, hasInput := reqBody["input"]; !hasInput || input == nil {
 			if prompt != nil {
@@ -1520,17 +1533,25 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBody(body []byte, account *Ac
 
 func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Config, body []byte, account *Account, responsesLite bool) ([]byte, bool, error) {
 	original := body
-	switch strings.TrimSpace(gjson.GetBytes(body, "type").String()) {
-	case "session.update":
+	kind := strings.TrimSpace(gjson.GetBytes(body, "type").String())
+	if kind == "session.update" {
 		filtered := filterDeepSeekFrameEnvelope(body, account, "session")
 		return filtered, !bytes.Equal(filtered, original), nil
-	case "response.create":
-		body = filterDeepSeekFrameEnvelope(body, account, "response")
+	}
+	// API-key response.create uses the same filter at ingress and when the
+	// recovery manager freezes its independent pre-builder expectation.
+	if kind != "response.create" || account == nil || !account.IsOpenAIApiKey() {
+		if kind == "response.create" {
+			body = filterDeepSeekFrameEnvelope(body, account, "response")
+			if account != nil && account.IsOpenAI() {
+				body = promoteOpenAIWSResponseFields(body, "parallel_tool_calls")
+			}
+		}
+		body = filterDeepSeekRequestObject(body, account, false)
 	}
 	protected := cfg != nil && !openAILegacyCompatibilityEnabled(cfg) && cfg.Gateway.DisableEncryptedAgentOwnerBinding && len(openAIAgentRecoveryItemDigests(body)) > 0
-	filtered := filterDeepSeekRequestObject(body, account, false)
-	out, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(filtered, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected})
-	return out, changed || !bytes.Equal(filtered, original), err
+	out, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected})
+	return out, changed || !bytes.Equal(body, original), err
 }
 
 type openAIResponsesCompatibilityOptions struct {

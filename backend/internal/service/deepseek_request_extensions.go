@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -210,29 +211,109 @@ func filterDeepSeekFrameEnvelope(body []byte, account *Account, field string) []
 	return body
 }
 
-// Resolve explicit WS tool declarations before function-tool lowering. Recovery
-// applies this to its frozen source independently of the actual HTTP request.
-func projectOpenAIWSHTTPBridgeTools(frame []byte) ([]byte, error) {
+// Wrapped response.create fields are defaults. An explicit root value, even
+// null or an empty tools array, replaces the value in the envelope.
+func promoteOpenAIWSResponseFields(frame []byte, fields ...string) []byte {
 	root := parseRawJSONView(frame)
-	tools := root.Get("tools")
-	if !tools.Exists() {
-		tools = root.Get("response.tools")
-		if !tools.Exists() {
-			return frame, nil
-		}
-		frame, _ = sjson.SetRawBytes(frame, "tools", []byte(tools.Raw))
+	response := root.Get("response")
+	if !response.IsObject() {
+		return frame
 	}
-	frame = stripDeepSeekTools(frame, "tools", tools, false)
+	changed := false
+	for _, field := range fields {
+		value := response.Get(field)
+		if !value.Exists() {
+			continue
+		}
+		if !root.Get(field).Exists() {
+			frame, _ = sjson.SetRawBytes(frame, field, []byte(value.Raw))
+		}
+		frame, _ = sjson.DeleteBytes(frame, "response."+field)
+		changed = true
+	}
+	if changed && len(gjson.GetBytes(frame, "response").Map()) == 0 {
+		frame, _ = sjson.DeleteBytes(frame, "response")
+	}
+	return frame
+}
+
+func filterOpenAIWSCreateExtensions(frame []byte) []byte {
+	frame = filterDeepSeekFrameEnvelope(frame, nil, "response")
+	return filterDeepSeekRequestObject(frame, nil, false)
+}
+
+// A create frame may omit type. Ordinary HTTP OAuth traffic is already
+// filtered. Inspect declaration fields before encoding a historical input.
+func mayNeedImplicitOAuthWSProjection(body map[string]any) bool {
+	for key, value := range body {
+		switch strings.ToLower(key) {
+		case "response", "title", "safety_check", "messages":
+			return true
+		case "client_metadata":
+			metadata, _ := value.(map[string]any)
+			flag, _ := metadata[responsesLiteWSMetadataKey].(string)
+			if isOpenAIResponsesLiteHeader(flag) {
+				return true
+			}
+		case "tools", "input":
+			items, _ := value.([]any)
+			for _, raw := range items {
+				item, _ := raw.(map[string]any)
+				kind, _ := item["type"].(string)
+				if strings.EqualFold(key, "tools") {
+					if kind == "" || kind == "namespace" || apicompat.IsDeepSeekWebTool(kind) {
+						return true
+					}
+				} else if kind == "additional_tools" || kind == "tool_search_output" || kind == "" && item["role"] == nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Project the verified source independently of the HTTP bridge's final body.
+func projectOpenAIWSHTTPBridgeTools(frame []byte) ([]byte, error) {
+	frame = filterOpenAIWSCreateExtensions(frame)
+	frame = promoteOpenAIWSResponseFields(frame, "tools", "parallel_tool_calls")
 	if isOpenAIResponsesLiteWebSocketPayload(frame) {
 		normalized, _, err := normalizeOpenAIResponsesLiteParallelToolCallsPayload(frame)
 		return normalized, err
 	}
-	if root.Get("response.parallel_tool_calls").Exists() && !openAIRequestBodyHasTools(frame) {
-		frame, _ = sjson.DeleteBytes(frame, "response.parallel_tool_calls")
-		if len(gjson.GetBytes(frame, "response").Map()) == 0 {
-			frame, _ = sjson.DeleteBytes(frame, "response")
+	return removeOpenAIParallelToolCallsIfToolless(frame)
+}
+
+func removeOpenAIParallelToolCallsIfToolless(body []byte) ([]byte, error) {
+	if !gjson.GetBytes(body, "parallel_tool_calls").Exists() || openAIRequestBodyHasTools(body) {
+		return body, nil
+	}
+	return sjson.DeleteBytes(body, "parallel_tool_calls")
+}
+
+// OAuth recovery has already decoded the verified source. Reuse the wire
+// filters, including namespace handling, before the OAuth digests are frozen.
+func projectOpenAIOAuthWSResponseTools(body map[string]any) bool {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return false
+	}
+	projected := filterOpenAIWSCreateExtensions(raw)
+	projected = promoteOpenAIWSResponseFields(projected, "tools", "parallel_tool_calls")
+	if isOpenAIResponsesLiteWebSocketPayload(projected) {
+		// Invalid Lite controls are reported by the regular WS admission path.
+		if lite, _, err := normalizeOpenAIResponsesLiteToolsPayload(projected); err == nil {
+			projected = lite
 		}
 	}
-	normalized, _, err := normalizeOpenAIParallelToolCallsWithoutTools(frame, false)
-	return normalized, err
+	if bytes.Equal(projected, raw) {
+		return false
+	}
+	var normalized map[string]any
+	if err := decodeOpenAIJSONUseNumber(projected, &normalized); err != nil {
+		return false
+	}
+	clear(body)
+	maps.Copy(body, normalized)
+	return true
 }

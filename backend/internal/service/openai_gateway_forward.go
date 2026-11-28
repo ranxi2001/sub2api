@@ -180,7 +180,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, err
 	}
 	ctx = withOpenAITransportRoute(ctx, "http", "native", "", "")
-	body = filterDeepSeekRequest(body, account)
+	// A rebuilt OAuth request first verifies its original input and controls.
+	// Its HTTP projection applies the Codex web tool filter after that check.
+	if recovery := openAIAgentRecoveryFromContext(ctx); recovery == nil || !recovery.omittedHistory || !account.IsOpenAIOAuthLike() {
+		body = filterDeepSeekRequest(body, account)
+	}
 	beginUpstreamResponseModelObservation(c)
 	ClearActualOpenAIUpstreamEndpoint(c)
 	// A failed account attempt must not leave a bypass reason on a later BPS response.

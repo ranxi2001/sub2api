@@ -264,3 +264,25 @@ func TestChatToolOutputLiftsURLImageAlongsideUnsupportedFiles(t *testing.T) {
 	require.JSONEq(t, `[{"type":"input_text","text":"[Tool output media moved to the following user message]"}]`, chatToolContentString(t, chat.Messages[1]))
 	require.JSONEq(t, `[{"type":"text","text":"[Tool output media for call c]"},{"type":"image_url","image_url":{"url":"https://example.com/tool-output.png"}}]`, string(chat.Messages[2].Content))
 }
+
+func TestChatToolOutputNestedInlineFiles(t *testing.T) {
+	const parts = `[{"type":"input_image","image_url":"https://example.com/tool.png"},{"type":"input_file","file_data":"data:application/pdf;base64,cGRm"},{"type":"file","file_id":"nested-id","file_data":"cGRm"}]`
+	const marker = `{"type":"input_text","text":"[Tool output media moved to the following user message]"}`
+	const wrapped = `{"sequence":9007199254740993,"content":` + parts + `}`
+	for _, tc := range []struct{ name, output, want string }{
+		{"object", wrapped, `{"sequence":9007199254740993,"content":[` + marker + `]}`},
+		{"stringified object", string(rawJSONString(wrapped)), `{"sequence":9007199254740993,"content":[` + marker + `]}`},
+		{"stringified array", string(rawJSONString(parts)), `[` + marker + `]`},
+	} {
+		for _, preserve := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/preserve=%t", tc.name, preserve), func(t *testing.T) {
+				req := &ResponsesRequest{Input: json.RawMessage(`[{"type":"function_call","call_id":"c","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"c","output":` + tc.output + `}]`)}
+				chat, err := ResponsesToChatCompletionsRequestWithOptions(req, &ResponsesToChatOptions{PreserveFileIDs: preserve})
+				require.NoError(t, err)
+				require.Equal(t, []string{"assistant", "tool", "user"}, chatMessageRoles(chat.Messages))
+				require.JSONEq(t, tc.want, chatToolContentString(t, chat.Messages[1]))
+				require.JSONEq(t, `[{"type":"text","text":"[Tool output media for call c]"},{"type":"image_url","image_url":{"url":"https://example.com/tool.png"}}]`, string(chat.Messages[2].Content))
+			})
+		}
+	}
+}
