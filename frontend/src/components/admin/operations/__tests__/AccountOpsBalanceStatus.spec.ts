@@ -9,6 +9,16 @@ const account: AccountOpsThresholdAccount = { account_id: 1, account_name: 'Demo
 const create = () => mount(Status, { props: { accounts: [account] } })
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(getUpstreamBillingProbeSettings).mockResolvedValue({ enabled: true, interval_minutes: 30 }) })
 describe('balance collection recovery', () => {
+  it.each(['ok', 'stale', 'failed'] as const)('refreshes an enabled CN fallback with %s status without consulting the global enable guard', async balance_status => {
+    vi.mocked(getUpstreamBillingProbeSettings).mockResolvedValue({ enabled: false, interval_minutes: 30 })
+    vi.mocked(probeUpstreamBilling).mockResolvedValue({ account_id: 1, snapshot: { status: 'unsupported', last_attempt_at: '', next_probe_at: '' } })
+    const wrapper = mount(Status, { props: { accounts: [{ ...account, platform: 'deepseek', unit: 'CNY', probe_enabled: true, balance_status }] } })
+    await wrapper.get('button').trigger('click'); await flushPromises()
+    expect(getUpstreamBillingProbeSettings).not.toHaveBeenCalled()
+    expect(setUpstreamBillingProbeEnabled).not.toHaveBeenCalled()
+    expect(probeUpstreamBilling).toHaveBeenCalledWith(1)
+    wrapper.unmount()
+  })
   it('explains disabled collection and keeps historical balances labelled', () => {
     const wrapper = create()
     expect(wrapper.text()).toContain('accountOps.collectionDisabled')
