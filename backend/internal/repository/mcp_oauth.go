@@ -53,10 +53,15 @@ func (r *mcpOAuthRepository) CreateAuthorization(ctx context.Context, grant *ser
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Serialize the per-user limit with other authorizations for this owner.
-	var ownerID int64
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, grant.UserID).Scan(&ownerID); err != nil {
+	// Lock owner before grants, matching account updates and bulk revocation.
+	// Recheck the actual auth fingerprint and consent revision after any wait.
+	owner := &service.User{}
+	if err := tx.QueryRowContext(ctx, `SELECT id,email,password_hash,status,role,updated_at FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, grant.UserID).
+		Scan(&owner.ID, &owner.Email, &owner.PasswordHash, &owner.Status, &owner.Role, &owner.UpdatedAt); err != nil {
 		return mcpOAuthSQLError(err)
+	}
+	if err := service.ValidateMCPOAuthAuthorization(grant, owner); err != nil {
+		return err
 	}
 	var count int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM mcp_oauth_grants WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>$2`, grant.UserID, grant.CreatedAt).Scan(&count); err != nil {
@@ -204,7 +209,21 @@ func (r *mcpOAuthRepository) RevokeGrant(ctx context.Context, userID int64, id s
 }
 
 func (r *mcpOAuthRepository) RevokeUserGrants(ctx context.Context, userID int64, at time.Time) error {
-	return revokeMCPGrants(ctx, r.db, userID, false, at)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// UPDATE takes the same owner lock as creation and advances the consent
+	// fence even when no grants exist yet. A waiting stale consent cannot mint
+	// a new family just after this revocation commits.
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET updated_at=GREATEST(clock_timestamp(),updated_at+INTERVAL '1 microsecond') WHERE id=$1`, userID); err != nil {
+		return err
+	}
+	if err := revokeMCPGrants(ctx, tx, userID, false, at); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // revokeMCPGrants persists revocation instead of relying on per-request user

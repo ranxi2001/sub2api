@@ -4,6 +4,8 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"strings"
 	"testing"
@@ -156,7 +158,8 @@ func TestMCPOAuthRepositoryAuthorizationSerializesLimit(t *testing.T) {
 			defer db.Close()
 			repo := NewMCPOAuthRepository(nil, db)
 			now := time.Now().UTC()
-			grant := &service.MCPOAuthGrant{ID: "grant", ClientID: "client", ClientName: "Client", UserID: 7, TokenVersion: 42, Resource: "https://example.com/mcp", Scope: "user", ReadOnly: true, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+			fingerprint := sha256.Sum256([]byte("owner@example.test\nhash"))
+			grant := &service.MCPOAuthGrant{ID: "grant", ClientID: "client", ClientName: "Client", UserID: 7, TokenVersion: int64(binary.BigEndian.Uint64(fingerprint[:8]) & 0x7fffffffffffffff), UserUpdatedAt: now, Resource: "https://example.com/mcp", Scope: "user", ReadOnly: true, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
 			code := &service.MCPOAuthCode{Hash: "code-digest", GrantID: grant.ID, ClientID: grant.ClientID, RedirectURI: "https://client.example/cb", Resource: grant.Resource, CodeChallenge: "challenge", ExpiresAt: now.Add(time.Minute)}
 			count := 19
 			if atLimit {
@@ -165,7 +168,7 @@ func TestMCPOAuthRepositoryAuthorizationSerializesLimit(t *testing.T) {
 			// Bounded retention runs before the owner row is locked.
 			mock.ExpectExec(`DELETE FROM mcp_oauth_grants WHERE id IN \(SELECT id FROM mcp_oauth_grants WHERE expires_at<\$1 ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED\)`).WithArgs(now.Add(-7 * 24 * time.Hour)).WillReturnResult(sqlmock.NewResult(0, 2))
 			mock.ExpectBegin()
-			mock.ExpectQuery(`SELECT id FROM users WHERE id=\$1 AND deleted_at IS NULL FOR UPDATE`).WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+			mock.ExpectQuery(`SELECT id,email,password_hash,status,role,updated_at FROM users WHERE id=\$1 AND deleted_at IS NULL FOR UPDATE`).WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id", "email", "password_hash", "status", "role", "updated_at"}).AddRow(7, "owner@example.test", "hash", service.StatusActive, service.RoleUser, now))
 			mock.ExpectQuery(`SELECT COUNT\(\*\) FROM mcp_oauth_grants WHERE user_id=\$1 AND revoked_at IS NULL AND expires_at>\$2`).WithArgs(int64(7), now).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count))
 			if atLimit {
 				mock.ExpectRollback()
@@ -200,9 +203,57 @@ func TestMCPOAuthRepositoryRevokeUserGrantsCoversEveryActiveGrant(t *testing.T) 
 	defer db.Close()
 	repo := NewMCPOAuthRepository(nil, db)
 	now := time.Now().UTC()
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE users SET updated_at=GREATEST`).WithArgs(int64(8)).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE mcp_oauth_grants SET revoked_at=\$2 WHERE user_id=\$1 AND revoked_at IS NULL$`).WithArgs(int64(8), now).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 	require.NoError(t, repo.RevokeUserGrants(context.Background(), 8, now), "no active grants is not an error")
 	mock.ExpectExec(`UPDATE mcp_oauth_grants SET revoked_at=\$2 WHERE user_id=\$1 AND revoked_at IS NULL AND scope='admin'`).WithArgs(int64(8), now).WillReturnResult(sqlmock.NewResult(0, 3))
 	require.NoError(t, revokeMCPGrants(context.Background(), db, 8, true, now))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMCPOAuthRepositoryAuthorizationRechecksLockedOwner(t *testing.T) {
+	for _, change := range []string{"disabled", "demoted", "password", "email", "restored", "missing"} {
+		t.Run(change, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			now := time.Now().UTC()
+			fingerprint := sha256.Sum256([]byte("owner@example.test\nhash"))
+			grant := &service.MCPOAuthGrant{ID: "grant", UserID: 7, Scope: service.MCPScopeAdmin,
+				TokenVersion:  int64(binary.BigEndian.Uint64(fingerprint[:8]) & 0x7fffffffffffffff),
+				UserUpdatedAt: now, CreatedAt: now}
+			email, password, status, role, revision := "owner@example.test", "hash", service.StatusActive, service.RoleAdmin, now
+			switch change {
+			case "disabled":
+				status = service.StatusDisabled
+			case "demoted":
+				role = service.RoleUser
+			case "password":
+				password = "changed-hash"
+			case "email":
+				email = "changed@example.test"
+			case "restored":
+				revision = now.Add(time.Microsecond)
+			}
+			mock.ExpectExec(`DELETE FROM mcp_oauth_grants`).WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectBegin()
+			rows := sqlmock.NewRows([]string{"id", "email", "password_hash", "status", "role", "updated_at"})
+			if change != "missing" {
+				rows.AddRow(7, email, password, status, role, revision)
+			}
+			mock.ExpectQuery(`SELECT id,email,password_hash,status,role,updated_at FROM users WHERE id=\$1 AND deleted_at IS NULL FOR UPDATE`).WithArgs(int64(7)).WillReturnRows(rows)
+			mock.ExpectRollback()
+			err = NewMCPOAuthRepository(nil, db).CreateAuthorization(context.Background(), grant, &service.MCPOAuthCode{}, 20)
+			if change == "missing" {
+				require.ErrorIs(t, err, service.ErrMCPOAuthNotFound)
+			} else {
+				var oauthErr *service.MCPOAuthError
+				require.ErrorAs(t, err, &oauthErr)
+				require.Equal(t, "access_denied", oauthErr.Code)
+			}
+			require.NoError(t, mock.ExpectationsWereMet(), "no grant or code may be inserted")
+		})
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"net/url"
 	"strings"
@@ -206,8 +207,10 @@ func TestMCPOAuthIntegrationAccountChangesRevokeGrantsPersistently(t *testing.T)
 	user.Role = service.RoleAdmin
 	require.NoError(t, users.Update(ctx, user, service.UserUpdateFields{Role: true}))
 	now := time.Now().UTC()
+	fingerprint := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(user.Email)) + "\n" + user.PasswordHash))
 	adminGrant := &service.MCPOAuthGrant{
-		ID: "admin-" + strings.Repeat("g", 20), ClientID: f.input.ClientID, UserID: f.userID, TokenVersion: 1,
+		ID: "admin-" + strings.Repeat("g", 20), ClientID: f.input.ClientID, UserID: f.userID,
+		TokenVersion: int64(binary.BigEndian.Uint64(fingerprint[:8]) & 0x7fffffffffffffff), UserUpdatedAt: user.UpdatedAt,
 		Resource: mcpIntegrationResource, Scope: service.MCPScopeAdmin, ReadOnly: true, CreatedAt: now, ExpiresAt: now.Add(time.Hour),
 	}
 	require.NoError(t, f.repo.CreateAuthorization(ctx, adminGrant, &service.MCPOAuthCode{
