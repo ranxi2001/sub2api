@@ -715,6 +715,17 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		c.Header("Cache-Control", "no-cache")
 		c.Header("Connection", "keep-alive")
 		c.Header("X-Accel-Buffering", "no")
+		// Until a frame is written, the caller still owns the response format.
+		// Gin otherwise retains the SSE Content-Type when a failover or terminal
+		// error is subsequently returned as JSON.
+		defer func() {
+			if !c.Writer.Written() {
+				c.Writer.Header().Del("Content-Type")
+				c.Writer.Header().Del("Cache-Control")
+				c.Writer.Header().Del("Connection")
+				c.Writer.Header().Del("X-Accel-Buffering")
+			}
+		}()
 		f, ok := c.Writer.(http.Flusher)
 		if !ok {
 			lease.MarkBroken()
@@ -1007,10 +1018,6 @@ readLoop:
 				// B. Known usage stays attached to A; absence of usage stays unknown.
 				// The handler now owns the final wire format, including JSON if
 				// its retry budget or eligible account set is exhausted.
-				c.Writer.Header().Del("Content-Type")
-				c.Writer.Header().Del("Cache-Control")
-				c.Writer.Header().Del("Connection")
-				c.Writer.Header().Del("X-Accel-Buffering")
 				partial := partialResultWithUsage()
 				if partial != nil && partial.RequestID == "" {
 					// A local attempt identity keeps authoritative A usage distinct

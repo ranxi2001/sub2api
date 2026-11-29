@@ -355,6 +355,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 						require.Equal(t, 1, terminal, "failure must have one terminal")
 						if rec.Code >= 400 {
 							require.Contains(t, rec.Header().Get("Content-Type"), "application/json", "uncommitted failure must have matching wire format")
+							require.Empty(t, rec.Header().Get("X-Accel-Buffering"), "JSON failures must not retain prepared streaming headers")
 						}
 					}
 				}
@@ -410,7 +411,11 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				require.JSONEq(t, gjson.Get(body, "input").Raw, gjson.GetBytes(bWire[0], "input").Raw)
 			}
 			if tc.extra != "" {
-				require.Equal(t, gjson.Get(body, "instructions").String(), gjson.GetBytes(bWire[0], "instructions").String())
+				if instructions := gjson.Get(body, "instructions"); instructions.Exists() {
+					require.Equal(t, instructions.String(), gjson.GetBytes(bWire[0], "instructions").String())
+				} else {
+					require.NotEmpty(t, gjson.GetBytes(bWire[0], "instructions").String(), "Codex adds its default instructions when omitted")
+				}
 				require.JSONEq(t, gjson.Get(body, "tools").Raw, gjson.GetBytes(bWire[0], "tools").Raw)
 			}
 			mu.Unlock()
@@ -459,7 +464,8 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				require.EqualValues(t, 2, bGenerations.Load(), "one submit for each actual B turn")
 				mu.Lock()
 				require.Len(t, bWire, 2)
-				require.Equal(t, "call_fixture", gjson.GetBytes(bWire[1], "input.1.call_id").String())
+				require.Equal(t, "fc_fixture", gjson.GetBytes(bWire[1], "input.1.call_id").String(), "Codex normalizes legacy function call IDs")
+				require.Equal(t, "fc_fixture", gjson.GetBytes(bWire[1], "input.2.call_id").String(), "tool output must retain the same normalized call identity")
 				require.Equal(t, "fixture result", gjson.GetBytes(bWire[1], "input.2.output").String())
 				require.Equal(t, "9007199254740993", gjson.GetBytes(bWire[1], "tools.0.parameters.properties.n.maximum").Raw)
 				mu.Unlock()
