@@ -263,6 +263,8 @@ func TestStream_ValidToolCallAtOutputLimitKeepsIncompleteResponse(t *testing.T) 
 			sawArgsDone = true
 			require.Equal(t, `{}`, event.Arguments)
 		case "response.completed":
+			t.Fatalf("length-truncated stream must terminate with response.incomplete, got response.completed")
+		case "response.incomplete":
 			require.NotNil(t, event.Response)
 			sawIncomplete = event.Response.Status == "incomplete"
 		}

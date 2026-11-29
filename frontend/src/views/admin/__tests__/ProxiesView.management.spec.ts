@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ProxiesView from '../ProxiesView.vue'
@@ -7,7 +8,7 @@ vi.mock('@/api/admin', () => ({ adminAPI: { proxies: { list, getAllWithCount: vi
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
 vi.mock('vue-i18n', async () => ({ ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'), useI18n: () => ({ t: (key: string) => key }) }))
 let wrapper: VueWrapper
-const mountView = () => shallowMount(ProxiesView, { global: { stubs: {
+const mountView = () => shallowMount(ProxiesView, { global: { plugins: [createPinia()], stubs: {
   AppLayout: { template: '<div><slot /></div>' },
   TablePageLayout: { template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' }
 } } })

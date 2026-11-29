@@ -117,6 +117,35 @@ func TestDeepSeekChatWebHistory(t *testing.T) {
 	require.Len(t, other.Messages, 4)
 }
 
+func TestDeepSeekChatCommentaryPreservesSignedWebHistory(t *testing.T) {
+	const input = `[
+		{"role":"user","content":"look these up"},
+		{"type":"function_call","call_id":"f","name":"lookup","arguments":"{}"},
+		{"type":"web_search_call","id":"a","kind":"read_link","action":{"type":"open_page","url":"a"},"signature":"first+/=","status":"completed"},
+		{"role":"assistant","content":"first answer"},
+		{"type":"function_call_output","call_id":"f","output":"result"},
+		{"role":"assistant","content":"checking again"},
+		{"type":"web_search_call","id":"b","kind":"read_link","action":{"type":"open_page","url":"b"},"signature":"second+/=","status":"completed"},
+		{"role":"assistant","content":"second answer"},
+		{"type":"web_search_call","id":"c","kind":"read_link","action":{"type":"open_page","url":"c"},"signature":"third+/=","status":"completed"},
+		{"role":"assistant","content":"third answer"}
+	]`
+	out, err := ResponsesToChatCompletionsRequestWithOptions(&ResponsesRequest{Input: json.RawMessage(input)}, &ResponsesToChatOptions{PreserveWebToolHistory: true})
+	require.NoError(t, err)
+	require.Len(t, out.Messages, 5)
+	first := out.Messages[1]
+	require.Equal(t, "first answer", chatMessageContentText(first.Content))
+	require.Len(t, first.ToolCalls, 1)
+	require.Equal(t, "f", first.ToolCalls[0].ID)
+	require.Equal(t, "f", out.Messages[2].ToolCallID)
+	require.Equal(t, "checking again\n\nsecond answer", chatMessageContentText(out.Messages[3].Content))
+	require.Equal(t, "third answer", chatMessageContentText(out.Messages[4].Content))
+	for i, want := range map[int]string{1: "first+/=", 3: "second+/=", 4: "third+/="} {
+		call := gjson.GetBytes(out.Messages[i].ServerToolCalls, "0.calls.0.signature")
+		require.Equal(t, want, call.String())
+	}
+}
+
 func TestDeepSeekMessagesChatTwoTurnReadURL(t *testing.T) {
 	const calls = `[{"index":0,"reasoning_content":"read first","calls":[{"index":0,"id":"web1","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"https://example.test/a"},"status":"completed","page":{"url":"https://example.test/a","title":"A","published_at":null},"signature":"signed+/="},{"index":1,"id":"web2","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["a"]},"status":"completed","sources":[{"type":"url","url":"https://example.test/b","published_at":null}]}]}]`
 	msg := ChatMessage{Role: "assistant", Content: json.RawMessage(`"answer"`), ReasoningContent: "finished", ServerToolCalls: json.RawMessage(calls)}

@@ -247,6 +247,8 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	// 字段，上游 400 "The `reasoning_content` in the thinking mode must be
 	// passed back to the API"。在共用出站点补空格占位，真实明文不覆盖。
 	body = ensureDeepSeekChatReasoningPlaceholders(account, body)
+	// AI Studio rejects replayed tool calls without a Gemini thought signature.
+	body = ensureGeminiChatThoughtSignatures(account, body)
 	body = stripDisallowedMistralChatMessageExtras(account, body)
 	// Mistral answers 400 for efforts outside the model allow-list. Every caller
 	// already normalizes; this keeps any future CC send path safe as well.

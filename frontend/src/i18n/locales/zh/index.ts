@@ -29,6 +29,7 @@ import pelicanTests from './pelicanTests'
 import modelTrace from './modelTrace'
 import tokenGuardV2 from './tokenGuardV2'
 import adminAccessKeys from './adminAccessKeys'
+import mcp from './mcp'
 import landing from './landing'
 import common from './common'
 import dashboard from './dashboard'
@@ -79,6 +80,7 @@ export default {
   requestTiming,
   latencyObservability,
   adminAccessKeys,
+  mcp,
   ...landing,
   ...common,
   ...dashboard,

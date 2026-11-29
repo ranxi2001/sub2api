@@ -4,6 +4,13 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  channelResponseModel: 'channel-response-model-20261129',
+  accountUpstreamErrors: 'account-upstream-errors-20261129',
+  proxyExitObservation: 'proxy-exit-observation-20261129',
+  usageUsernameColumn: 'usage-username-column-20261129',
+  managementMCP: 'management-mcp-20261129',
+  imageSafetyRecords: 'image-safety-records-20261129',
+
   apiKeyMultiGroupPolicy: 'api-key-multi-group-policy-v1',
   monitorV3ComponentModels: 'channel-monitor-v3-component-models',
   adminKeyFullAccess: 'admin-key-full-access-compatibility',
