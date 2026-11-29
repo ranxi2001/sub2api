@@ -1,5 +1,7 @@
 export default {
+
     accounts: {
+      statsRead: {"failed": "Could not load usage. Please retry.", "missing": "Some account usage is missing. Please retry.", "retry": "Retry", "updated": "Updated {time}", "stale": "Showing previous data; refresh failed", "lifetimePending": "Updating lifetime usage", "lifetimeStale": "Lifetime usage is stale", "lifetimeUnknown": "Lifetime usage unavailable"},
       domesticRouteAutoSchedule: 'Automatic scheduling by domestic model route latency',
       domesticRouteAutoScheduleHint: 'Sends a short streaming request over this account’s route every hour. Upstream charges may apply. A first text under 3 seconds enables scheduling. A slower response, timeout or upstream failure pauses scheduling. Paused accounts are tested again.',
       platformSwitch: {

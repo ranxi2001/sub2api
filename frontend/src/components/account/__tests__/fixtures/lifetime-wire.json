@@ -1,0 +1,97 @@
+[
+  {
+    "name": "initial-failure",
+    "wire": {
+      "requests": 1,
+      "tokens": 100,
+      "cost": 1,
+      "standard_cost": 1,
+      "user_cost": 1,
+      "lifetime_status": "unavailable"
+    }
+  },
+  {
+    "name": "ready-zero",
+    "wire": {
+      "requests": 1,
+      "tokens": 100,
+      "cost": 1,
+      "standard_cost": 1,
+      "user_cost": 1,
+      "lifetime_status": "ready",
+      "lifetime_tokens": 0,
+      "lifetime_cost": 0,
+      "lifetime_updated_at": "2026-11-29T07:00:00Z"
+    }
+  },
+  {
+    "name": "stale-zero",
+    "wire": {
+      "requests": 1,
+      "tokens": 100,
+      "cost": 1,
+      "standard_cost": 1,
+      "user_cost": 1,
+      "lifetime_status": "stale",
+      "lifetime_tokens": 0,
+      "lifetime_cost": 0,
+      "lifetime_updated_at": "2026-11-29T07:00:00Z"
+    }
+  },
+  {
+    "name": "failed-refresh-zero",
+    "wire": {
+      "requests": 1,
+      "tokens": 100,
+      "cost": 1,
+      "standard_cost": 1,
+      "user_cost": 1,
+      "lifetime_status": "stale",
+      "lifetime_tokens": 0,
+      "lifetime_cost": 0,
+      "lifetime_updated_at": "2026-11-29T07:00:00Z"
+    }
+  },
+  {
+    "name": "recovered-zero",
+    "wire": {
+      "requests": 1,
+      "tokens": 100,
+      "cost": 1,
+      "standard_cost": 1,
+      "user_cost": 1,
+      "lifetime_status": "ready",
+      "lifetime_tokens": 0,
+      "lifetime_cost": 0,
+      "lifetime_updated_at": "2026-11-29T07:02:00Z"
+    }
+  },
+  {
+    "name": "ready-free",
+    "wire": {
+      "requests": 1,
+      "tokens": 100,
+      "cost": 1,
+      "standard_cost": 1,
+      "user_cost": 1,
+      "lifetime_status": "ready",
+      "lifetime_tokens": 5000,
+      "lifetime_cost": 0,
+      "lifetime_updated_at": "2026-11-29T07:00:00Z"
+    }
+  },
+  {
+    "name": "stale-free",
+    "wire": {
+      "requests": 1,
+      "tokens": 100,
+      "cost": 1,
+      "standard_cost": 1,
+      "user_cost": 1,
+      "lifetime_status": "stale",
+      "lifetime_tokens": 5000,
+      "lifetime_cost": 0,
+      "lifetime_updated_at": "2026-11-29T07:00:00Z"
+    }
+  }
+]

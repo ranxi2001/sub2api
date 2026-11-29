@@ -89,7 +89,7 @@ func TestGetTodayStatsBatch_OmitsUpstreamErrorsWhenMonitoringDisabled(t *testing
 }
 
 func TestGetTodayStats_UpstreamErrorQueryFailureKeepsUsageStats(t *testing.T) {
-	repo := &upstreamErrorUsageLogRepoStub{errorsErr: errors.New("boom")}
+	repo := &upstreamErrorUsageLogRepoStub{errorsErr: errors.New("boom"), windowStats: map[int64]*usagestats.AccountStats{1: {Requests: 3}}}
 	svc := &AccountUsageService{usageLogRepo: repo, opsMonitoring: opsMonitoringStatusStub(true)}
 
 	result, err := svc.GetTodayStats(context.Background(), 1)

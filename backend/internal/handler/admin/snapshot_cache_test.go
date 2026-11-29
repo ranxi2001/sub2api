@@ -183,3 +183,40 @@ func TestParseBoolQueryWithDefault(t *testing.T) {
 		})
 	}
 }
+
+func TestSnapshotCache_BoundedAcrossDatesAndAccountSets(t *testing.T) {
+	c := newBoundedSnapshotCache(30*time.Second, 8)
+	for day := 0; day < 30; day++ {
+		// Time passes without reading any previous date key again.
+		c.mu.Lock()
+		for key, entry := range c.items {
+			entry.ExpiresAt = time.Now().Add(-time.Second)
+			c.items[key] = entry
+		}
+		c.mu.Unlock()
+		date := time.Date(2026, 11, 1+day, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+		for account := int64(1); account <= 20; account++ {
+			c.Set(date+":"+buildAccountTodayStatsBatchCacheKey([]int64{account}), account)
+			require.LessOrEqual(t, len(c.items), 8)
+			for _, entry := range c.items {
+				require.True(t, entry.ExpiresAt.After(time.Now()), "expired keys must not survive the next write")
+			}
+		}
+	}
+}
+
+func TestSnapshotCache_MidnightDoesNotServeYesterday(t *testing.T) {
+	c := newBoundedSnapshotCache(30*time.Second, 8)
+	ids := []int64{41, 42}
+	before := time.Date(2026, 11, 29, 23, 59, 59, 0, time.FixedZone("CST", 8*3600))
+	key := func(at time.Time) string {
+		return at.Format("2006-01-02") + ":" + buildAccountTodayStatsBatchCacheKey(ids)
+	}
+	c.Set(key(before), "yesterday")
+	_, ok := c.Get(key(before.Add(time.Second)))
+	require.False(t, ok)
+	c.Set(key(before.Add(time.Second)), "today")
+	got, ok := c.Get(key(before.Add(time.Second)))
+	require.True(t, ok)
+	require.Equal(t, "today", got.Payload)
+}

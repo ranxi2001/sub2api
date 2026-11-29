@@ -83,6 +83,7 @@ const backend: AxiosAdapter = async config => {
     case '/admin/proxies/all':
     case '/admin/tls-fingerprint-profiles':
     case '/admin/groups/all': data = []; break
+    case '/admin/accounts/upstream-billing-rates': data = { items: rows.map(row => ({ account_id: row.id, snapshot: row.extra?.upstream_billing_probe })), total, page: 1, page_size: 20 }; break
     case '/admin/accounts/performance': data = {}; break
     case '/admin/accounts/today-stats/batch': data = { stats: {} }; break
     default:
@@ -232,16 +233,14 @@ describe('AccountsView automatic declaration refresh', () => {
     expect(requests.some(request => /probe$|upstream-billing-rates|\/accounts\/\d+$/.test(request.url ?? ''))).toBe(false)
   })
 
-  it('does not start the dormant five-minute reader while an automatic list is pending', async () => {
+  it('refreshes declarations while an automatic list is pending', async () => {
     const view = await mountView()
     const pending = holdNext('/admin/accounts', pageData())
     await tick()
     await vi.advanceTimersByTimeAsync(300_000)
     await flushPromises()
-    // useIntervalFn(..., { immediate: false }) is never resumed for this reader.
-    // Do not fabricate an unreachable five-minute response race in the test.
     expect(requests.filter(request => request.url === '/admin/accounts')).toHaveLength(2)
-    expect(requests.filter(request => request.url === '/admin/accounts/upstream-billing-rates')).toHaveLength(0)
+    expect(requests.filter(request => request.url === '/admin/accounts/upstream-billing-rates').length).toBeGreaterThan(0)
     expect(view.findAll('[data-row-id]')).toHaveLength(2)
     pending.complete()
     await flushPromises()
@@ -317,7 +316,7 @@ describe('AccountsView automatic declaration refresh', () => {
     await vi.advanceTimersByTimeAsync(21_000)
     await flushPromises()
     expect(view.findAll('[data-testid="upstream-billing-rate"]').map(cell => cell.text())).toEqual(['0.90x', '0.90x'])
-    expect(compact.config().signal?.aborted).toBe(true)
+    expect(compact.config().signal?.aborted).toBe(false)
     compact.complete()
     await flushPromises()
     expect(view.findAll('[data-testid="upstream-billing-rate"]').map(cell => cell.text())).toEqual(['0.90x', '0.90x'])
@@ -364,7 +363,7 @@ describe('AccountsView automatic declaration refresh', () => {
     await vi.advanceTimersByTimeAsync(300_000)
     await flushPromises()
     expect(requests.filter(request => request.url === '/admin/accounts')).toHaveLength(1)
-    expect(requests.some(request => request.url === '/admin/accounts/upstream-billing-rates')).toBe(false)
+    expect(requests.some(request => request.url === '/admin/accounts/upstream-billing-rates')).toBe(true)
   })
 
   it('preserves filters, capacity sort, page size and the new page when an old page returns late', async () => {
@@ -681,4 +680,151 @@ describe('AccountsView automatic declaration refresh', () => {
     await tick()
     expect(requests).toHaveLength(before)
   })
+  it('issue1100: refreshes both columns independently while whole-list auto-refresh is off', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    rows = rows.map(row => ({ ...row, extra: { upstream_billing_probe: snapshot(0.5) } }))
+    overrides.set('/admin/accounts/today-stats/batch', async config => reply(config, { stats: {
+      41: { requests: 10, tokens: 1000, cost: 1, user_cost: 2 },
+      42: { requests: 10, tokens: 1000, cost: 1, user_cost: 2 }
+    } }))
+    const view = await mountView()
+    expect(view.text()).toContain('10 req')
+    rows = rows.map(row => ({ ...row, extra: { upstream_billing_probe: snapshot(0.8) } }))
+    overrides.set('/admin/accounts/today-stats/batch', async config => reply(config, { stats: {
+      41: { requests: 20, tokens: 2000, cost: 2 }, 42: { requests: 20, tokens: 2000, cost: 2 }
+    } }))
+    requests.length = 0
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(view.findAll('[data-testid="upstream-billing-rate"]').map(cell => cell.text())).toEqual(['0.80x', '0.80x'])
+    expect(view.text()).toContain('20 req')
+    expect(requests.filter(r => /upstream-billing-rates|today-stats/.test(r.url ?? ''))).toHaveLength(2)
+  })
+
+  it('issue1100: missing stats show an error instead of zero usage', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    const view = await mountView()
+    expect(requests.some(r => r.url === '/admin/accounts/today-stats/batch')).toBe(true)
+    expect(view.text()).not.toContain('0 req')
+    expect(view.text()).toContain('部分账号用量未返回')
+  })
+
+  it('issue1100: batch HTTP failure is visible and retryable', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    overrides.set('/admin/accounts/today-stats/batch', async () => { throw new Error('fixture HTTP 500') })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const view = await mountView()
+    expect(log).toHaveBeenCalledWith('Failed to load account today stats:', expect.anything())
+    expect(view.text()).not.toContain('Failed')
+    expect(view.text()).not.toContain('fixture HTTP 500')
+    expect(view.text()).toContain('用量加载失败')
+    expect(view.text()).toContain('重试')
+    expect(view.text()).not.toContain('0 req')
+    expect(view.findAll('.animate-pulse')).toHaveLength(0)
+  })
+
+  it('issue1100: pending today-stats keeps three gray bars despite an existing account', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    const pending = holdNext('/admin/accounts/today-stats/batch', { stats: {
+      41: { requests: 10, tokens: 1000, cost: 1 }, 42: { requests: 10, tokens: 1000, cost: 1 }
+    } })
+    const view = await mountView()
+    expect(view.findAll('[data-row-id="41"] .animate-pulse')).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(view.findAll('[data-row-id="41"] .animate-pulse')).toHaveLength(3)
+    pending.complete()
+    await flushPromises()
+    expect(view.findAll('[data-row-id="41"] .animate-pulse')).toHaveLength(0)
+    expect(view.text()).toContain('10 req')
+  })
+
+  it.each(['pending', 'failed'])('issue1100 F1: declarations update with auto-refresh enabled and list %s', async mode => {
+    rows = rows.map(row => ({ ...row, extra: { upstream_billing_probe: snapshot(0.5) } }))
+    const view = await mountView()
+    const old = mode === 'pending' ? holdNext('/admin/accounts', pageData()) : null
+    if (mode === 'failed') {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      overrides.set('/admin/accounts', async () => { throw new Error('fixture list 500') })
+    }
+    rows = rows.map(row => ({ ...row, extra: { upstream_billing_probe: snapshot(0.8) } }))
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(view.findAll('[data-testid="upstream-billing-rate"]').map(cell => cell.text())).toEqual(['0.80x', '0.80x'])
+    if (old) { old.complete(); await flushPromises() }
+    expect(view.findAll('[data-testid="upstream-billing-rate"]').map(cell => cell.text())).toEqual(['0.80x', '0.80x'])
+  })
+
+  it('issue1100 F1: independent reads pause behind menus and hidden tabs and resume on visibility', async () => {
+    const view = await mountView()
+    const reads = () => requests.filter(r => r.url === '/admin/accounts/upstream-billing-rates').length
+    await view.get('button[title="自动刷新"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(reads()).toBe(0)
+    await view.get('button[title="自动刷新"]').trigger('click')
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(reads()).toBe(0)
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(reads()).toBe(1)
+  })
+
+  it.each(['stats-first', 'list-first'])('issue1100 R1: a declaration membership change refreshes stats with %s completion', async order => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    const statsReply: AxiosAdapter = async config => reply(config, { stats: Object.fromEntries(
+      (JSON.parse(config.data).account_ids as number[]).map(id => [id, { requests: id, tokens: 1000, cost: 1 }])
+    ) })
+    overrides.set('/admin/accounts/today-stats/batch', statsReply)
+    const view = await mountView()
+    const old = holdNext('/admin/accounts/today-stats/batch', { stats: { 41: { requests: 999, tokens: 1, cost: 1 }, 42: { requests: 999, tokens: 1, cost: 1 } } })
+    rows = [account(43), account(44)]
+    const list = holdNext('/admin/accounts', pageData())
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    overrides.set('/admin/accounts/today-stats/batch', statsReply)
+    if (order === 'stats-first') { old.complete(); await flushPromises() }
+    list.complete()
+    await flushPromises()
+    if (order === 'list-first') { expect(old.config().signal?.aborted).toBe(true); old.complete(); await flushPromises() }
+    expect(view.get('[data-row-id="43"]').text()).toContain('43 req')
+    expect(view.get('[data-row-id="44"]').text()).toContain('44 req')
+    expect(view.text()).not.toContain('999 req')
+    const batches = requests.filter(r => r.url === '/admin/accounts/today-stats/batch')
+    expect(JSON.parse(batches.at(-1)!.data).account_ids).toEqual([43, 44])
+  })
+
+  it('issue1100 R1: declaration-only reordering keeps same-account stats in flight', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    const view = await mountView()
+    const old = holdNext('/admin/accounts/today-stats/batch', { stats: { 41: { requests: 41, tokens: 1, cost: 1 }, 42: { requests: 42, tokens: 1, cost: 1 } } })
+    rows.reverse()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(old.config().signal?.aborted).toBe(false)
+    old.complete()
+    await flushPromises()
+    expect(view.get('[data-row-id="41"]').text()).toContain('41 req')
+    expect(view.get('[data-row-id="42"]').text()).toContain('42 req')
+  })
+
+  it('issue1100 F1: independent declarations pause while an edit modal is open', async () => {
+    const view = await mountView()
+    overrides.set('/admin/accounts/41', async config => reply(config, account(41)))
+    await view.get('[data-row-id="41"]').findAll('button').find(button => button.text() === i18n.global.t('common.edit'))!.trigger('click')
+    await flushPromises()
+    const count = requests.filter(r => r.url === '/admin/accounts/upstream-billing-rates').length
+    await vi.advanceTimersByTimeAsync(60_000)
+    await flushPromises()
+    expect(requests.filter(r => r.url === '/admin/accounts/upstream-billing-rates')).toHaveLength(count)
+  })
+
 })

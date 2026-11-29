@@ -18,10 +18,11 @@ type snapshotCacheEntry struct {
 }
 
 type snapshotCache struct {
-	mu    sync.RWMutex
-	ttl   time.Duration
-	items map[string]snapshotCacheEntry
-	sf    singleflight.Group
+	mu         sync.RWMutex
+	ttl        time.Duration
+	maxEntries int
+	items      map[string]snapshotCacheEntry
+	sf         singleflight.Group
 }
 
 type snapshotCacheLoadResult struct {
@@ -39,6 +40,17 @@ func newSnapshotCache(ttl time.Duration) *snapshotCache {
 	}
 }
 
+// Bounded caches also discard expired keys on writes, including keys which
+// will never be read again (for example yesterday's date-prefixed snapshots).
+func newBoundedSnapshotCache(ttl time.Duration, maxEntries int) *snapshotCache {
+	c := newSnapshotCache(ttl)
+	if maxEntries < 1 {
+		maxEntries = 256
+	}
+	c.maxEntries = maxEntries
+	return c
+}
+
 func (c *snapshotCache) Get(key string) (snapshotCacheEntry, bool) {
 	if c == nil || key == "" {
 		return snapshotCacheEntry{}, false
@@ -53,7 +65,9 @@ func (c *snapshotCache) Get(key string) (snapshotCacheEntry, bool) {
 	}
 	if now.After(entry.ExpiresAt) {
 		c.mu.Lock()
-		delete(c.items, key)
+		if current, exists := c.items[key]; exists && !current.ExpiresAt.After(now) {
+			delete(c.items, key)
+		}
 		c.mu.Unlock()
 		return snapshotCacheEntry{}, false
 	}
@@ -73,6 +87,24 @@ func (c *snapshotCache) Set(key string, payload any) snapshotCacheEntry {
 		return entry
 	}
 	c.mu.Lock()
+	if c.maxEntries > 0 {
+		now := time.Now()
+		for k, previous := range c.items {
+			if !previous.ExpiresAt.After(now) {
+				delete(c.items, k)
+			}
+		}
+		if _, replacing := c.items[key]; !replacing && len(c.items) >= c.maxEntries {
+			var oldestKey string
+			var oldest time.Time
+			for k, previous := range c.items {
+				if oldest.IsZero() || previous.ExpiresAt.Before(oldest) {
+					oldestKey, oldest = k, previous.ExpiresAt
+				}
+			}
+			delete(c.items, oldestKey)
+		}
+	}
 	c.items[key] = entry
 	c.mu.Unlock()
 	return entry
