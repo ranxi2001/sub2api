@@ -766,9 +766,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			readableReplay = true
 			markDecodedModified()
 		}
-		var protectedHistory *openAIAgentRecoveryRequest
-		if recovery != nil && recovery.nativeReplayPrepared && !recovery.disallowLearning && GetOpenAIClientTransport(c) != OpenAIClientTransportWS {
-			protectedHistory = recovery
+		var protectedHistory *codexHTTPHistory
+		if recovery != nil && recovery.nativeReplayPrepared && !recovery.omittedHistory && !recovery.omitted400History &&
+			!recovery.disallowLearning && GetOpenAIClientTransport(c) != OpenAIClientTransportWS {
+			protectedHistory = &recovery.codexHTTPHistory
 		}
 		// Responses OAuth 与 Chat 兼容入口保持一致：纯文本 system 可以无损提升后删除，
 		// JSON object 模式仍需在 input 中保留 JSON 指令供上游兼容校验。
@@ -802,8 +803,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			})
 		}
 		if codexResult.Error != nil {
-			if errors.Is(codexResult.Error, errOpenAIAgentRecoveryUnavailable) {
-				return nil, codexResult.Error
+			if codexResult.Error == errCodexHistoryInputChanged {
+				return nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
 			}
 			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": codexResult.Error.Error()}})
 			return nil, codexResult.Error

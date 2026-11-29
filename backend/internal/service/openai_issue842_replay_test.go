@@ -155,7 +155,8 @@ func TestIssue842OAuthProjectionRejectsChangedSourceOrWire(t *testing.T) {
 				var decoded map[string]any
 				require.NoError(t, decodeOpenAIJSONUseNumber(prepared, &decoded))
 				result := applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{
-					PreserveReadableReplay: true, protectedHistory: openAIAgentRecoveryFromContext(preparedCtx),
+					PreserveReadableReplay: true,
+					protectedHistory:       &openAIAgentRecoveryFromContext(preparedCtx).codexHTTPHistory,
 				})
 				require.NoError(t, result.Error)
 				require.Equal(t, "keep task842", decoded["instructions"])

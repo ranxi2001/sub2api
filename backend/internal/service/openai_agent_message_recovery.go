@@ -48,6 +48,7 @@ type openAIAgentRecoveryState struct {
 }
 
 type openAIAgentRecoveryRequest struct {
+	codexHTTPHistory
 	omitted400History    bool // one authorized, same-route HTTP 400 history replacement
 	retry400Route        *openAIAgentRecoveryBinding
 	omittedHistory       bool // explicit Beta sanitization; preserve the resulting input and prohibit replay
@@ -55,8 +56,6 @@ type openAIAgentRecoveryRequest struct {
 	previousResponseID   string
 	inputDigest          [32]byte
 	replaySource         []byte // immutable pre-builder source, never a retry's mutable wire
-	nativeInputDigest    [32]byte
-	nativeInstructions   string
 	nativeReplayPrepared bool
 	nativeAccountID      int64
 	replayControlsDigest [32]byte
@@ -263,14 +262,6 @@ func openAIAgentRecoveryInputDigest(body []byte) [32]byte {
 		return [32]byte{}
 	}
 	return openAIAgentRecoveryInputValueDigest(value)
-}
-
-func openAIAgentRecoveryInputValueDigest(value any) [32]byte {
-	canonical, err := json.Marshal(value)
-	if err != nil {
-		return [32]byte{}
-	}
-	return sha256.Sum256(canonical)
 }
 
 func (s *OpenAIGatewayService) preserveOpenAIAgentHistory(body []byte) bool {

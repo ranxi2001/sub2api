@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -95,6 +96,22 @@ type codexTransformResult struct {
 	Error           error
 }
 
+// Per-attempt expectations for a protected HTTP continuation.
+type codexHTTPHistory struct {
+	nativeInputDigest  [32]byte
+	nativeInstructions string
+}
+
+var errCodexHistoryInputChanged = errors.New("protected input changed before Codex conversion")
+
+func openAIAgentRecoveryInputValueDigest(value any) [32]byte {
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		return [32]byte{}
+	}
+	return sha256.Sum256(canonical)
+}
+
 type codexOAuthTransformOptions struct {
 	IsCodexCLI                          bool
 	IsCompact                           bool
@@ -102,7 +119,7 @@ type codexOAuthTransformOptions struct {
 	PreserveToolCallIDs                 bool
 	OmitPromotedSystemMessagesFromInput bool
 	PreserveReadableReplay              bool // explicitly prepared and digest-protected HTTP replay
-	protectedHistory                    *openAIAgentRecoveryRequest
+	protectedHistory                    *codexHTTPHistory
 	// ResponsesLite selects where an injected hosted tool is declared.
 	ResponsesLite bool
 }
@@ -254,7 +271,7 @@ func applyCodexOAuthTransformWithOptions(reqBody map[string]any, opts codexOAuth
 	// below. All earlier builders must still match the account's frozen input.
 	history := opts.protectedHistory
 	if history != nil && openAIAgentRecoveryInputValueDigest(reqBody["input"]) != history.nativeInputDigest {
-		result.Error = openAIRecoveryDiagnosticError("wire_changed", "input_integrity", history)
+		result.Error = errCodexHistoryInputChanged
 		return result
 	}
 	// Collect aliases only after prompt/functions/function_call compatibility
