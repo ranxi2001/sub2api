@@ -22,12 +22,12 @@ func (s *OpenAIGatewayService) ObserveGroupAntiDistillationUsage(ctx context.Con
 	if s == nil || s.groupAntiDistillation == nil || key == nil || account == nil || account.Platform != PlatformOpenAI || result == nil {
 		return
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if result.Stream || (result.OpenAIWSMode && groupAntiDistillationModel(ctx) == "") || gjson.GetBytes(requestBody, "stream").Bool() || !openAIGroupAntiDistillationUsageEligible(result) || !gjson.ValidBytes(requestBody) ||
 		openAIGroupAntiDistillationRequestHasOpaqueHistory(requestBody) || openAIGroupAntiDistillationRequestHasMedia(requestBody) {
 		return
-	}
-	if ctx == nil {
-		ctx = context.Background()
 	}
 	if startedAt.IsZero() {
 		startedAt, _ = ctx.Value(ctxkey.RequestStartTime).(time.Time)

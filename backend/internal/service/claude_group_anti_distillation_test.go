@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -117,4 +118,35 @@ func TestClaudeGroupProtectionRejectsFailedNativeResults(t *testing.T) {
 		api.ObserveClaudeGroupAntiDistillationUsage(ctx, key, &Account{Platform: PlatformAnthropic}, result, tc.err, []byte(`{"messages":[]}`))
 	}
 	require.Empty(t, cache.Observations())
+}
+
+func TestClaudeGroupProtectionNativeMessagesEvidence(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, explicit := range []bool{false, true} {
+		t.Run(fmt.Sprint(explicit), func(t *testing.T) {
+			protection, cache := antiDistillationTestService(t)
+			ctx := WithGroupAntiDistillationModel(context.Background(), "claude-public")
+			require.NoError(t, protection.SaveConfig(ctx, 3, GroupAntiDistillationConfig{Enabled: true, PauseMinutes: 5}))
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+			raw := `{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":100,"output_tokens":2}}`
+			if explicit {
+				raw = strings.Replace(raw, `"output_tokens":2`, `"output_tokens":2,"cache_read_input_tokens":0`, 1)
+			}
+			resp := &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(raw))}
+			gateway := &GatewayService{cfg: &config.Config{}, rateLimitService: &RateLimitService{}}
+			account := &Account{ID: 1, Platform: PlatformAnthropic}
+			usage, err := gateway.handleNonStreamingResponse(ctx, resp, c, account, "claude-public", "claude-public")
+			require.NoError(t, err)
+			require.Equal(t, explicit, usage.antiDistillationCacheKnown)
+			result := &ForwardResult{Model: "claude-public", Usage: *usage}
+			api := &APIKeyService{groupAntiDistillation: protection}
+			api.ObserveClaudeGroupAntiDistillationUsage(ctx, &APIKey{UserID: 7, Group: &Group{ID: 3, Platform: PlatformAnthropic}}, account, result, nil, []byte(`{"model":"claude-public","messages":[{"role":"user","content":"hello"}]}`))
+			if explicit {
+				require.Len(t, cache.Observations(), 1)
+			} else {
+				require.Empty(t, cache.Observations())
+			}
+		})
+	}
 }

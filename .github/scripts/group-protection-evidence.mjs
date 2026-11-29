@@ -27,7 +27,7 @@ apiClient.defaults.adapter=async request=>{
  return{data:{code:0,message:'success',data:{...state.config}},status:200,statusText:'OK',headers:{},config:request};
 };
 const app=createApp({components:{Component},template:'<main class="mx-auto max-w-3xl p-6"><Component :group-id="41" :user-id="7" /></main>'});
-app.use(createPinia());app.use(createI18n({legacy:false,locale,messages:{zh:{...zh,common:{newFeature:'新功能',loading:'加载中',saving:'保存中'}},en:{...en,common:{newFeature:'New',loading:'Loading',saving:'Saving'}}}}));app.mount('#app');
+app.use(createPinia());app.use(createI18n({legacy:false,locale,messages:{zh:{admin:zh,common:{newFeature:'新功能',loading:'加载中',saving:'保存中'}},en:{admin:en,common:{newFeature:'New',loading:'Loading',saving:'Saving'}}}}));app.mount('#app');
 `
 const {chromium}=await import(pathToFileURL(join(process.env.PLAYWRIGHT_ROOT,'index.mjs')).href)
 const browser=await chromium.launch({headless:true})
