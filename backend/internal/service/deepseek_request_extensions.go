@@ -409,32 +409,36 @@ func openAIResponsesImageTool(root, response gjson.Result) gjson.Result {
 	return tool
 }
 
-func openAIResponsesImageToolMap(root, response map[string]any) map[string]any {
-	find := func(value any) map[string]any {
-		tools, _ := value.([]any)
-		for _, value := range tools {
-			tool, _ := value.(map[string]any)
-			if isOpenAIImageGenerationType(firstNonEmptyString(tool["type"])) {
-				return tool
-			}
-		}
-		return nil
-	}
+func openAIResponsesToolCatalogsMatch(root, response map[string]any, match func(any) bool) bool {
 	for _, object := range []map[string]any{root, response} {
-		if tool := find(object["tools"]); tool != nil {
-			return tool
+		if match(object["tools"]) {
+			return true
 		}
 		input, _ := object["input"].([]any)
 		for _, value := range input {
 			item, _ := value.(map[string]any)
-			if firstNonEmptyString(item["type"]) == "additional_tools" {
-				if tool := find(item["tools"]); tool != nil {
-					return tool
-				}
+			if strings.TrimSpace(firstNonEmptyString(item["type"])) == "additional_tools" && match(item["tools"]) {
+				return true
 			}
 		}
 	}
-	return nil
+	return false
+}
+
+func openAIResponsesImageToolMap(root, response map[string]any) map[string]any {
+	var imageTool map[string]any
+	openAIResponsesToolCatalogsMatch(root, response, func(value any) bool {
+		tools, _ := value.([]any)
+		for _, raw := range tools {
+			tool, _ := raw.(map[string]any)
+			if isOpenAIImageGenerationType(firstNonEmptyString(tool["type"])) {
+				imageTool = tool
+				return true
+			}
+		}
+		return false
+	})
+	return imageTool
 }
 
 func resolveOpenAIResponsesImageBillingModel(toolModel string, hasTool bool, rootModel, responseModel, fallbackModel string) string {

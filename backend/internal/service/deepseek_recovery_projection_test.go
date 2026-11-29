@@ -363,6 +363,152 @@ func TestDeepseekLiteNonStringPrompt(t *testing.T) {
 	}
 }
 
+func TestDeepseekLegacyMixedTools(t *testing.T) {
+	const custom = `{"type":"custom","name":"patch","format":{"type":"text"}}`
+	const search = `{"type":"tool_search","execution":"client"}`
+	const flat = `{"type":"function","name":"flat","defer_loading":true}`
+	const chat = `{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}`
+	const converted = `{"type":"function","name":"weather","parameters":{"type":"object"},"strict":false}`
+	const legacy = `{"type":"function","name":"older","strict":true}`
+	const fields = `"model":"gpt-5","messages":[{"role":"user","content":"hello"}],"tools":[` +
+		custom + `,` + chat + `,` + deepseekRecoveryNamespace + `,` + flat + `,` + search + `],"functions":[{"name":"older","strict":true}]`
+
+	t.Run("legacy Responses", func(t *testing.T) {
+		body, _, err := normalizeOpenAIResponsesLegacyIngress([]byte(`{` + fields + `}`))
+		require.NoError(t, err)
+		require.Equal(t, "hello", gjson.GetBytes(body, "input.0.content").Str)
+		require.JSONEq(t, `[`+custom+`,`+converted+`,`+deepseekRecoveryNamespace+`,`+flat+`,`+search+`,`+legacy+`]`, gjson.GetBytes(body, "tools").Raw)
+		require.False(t, gjson.GetBytes(body, "functions").Exists())
+	})
+	t.Run("string custom tool", func(t *testing.T) {
+		body, _, err := normalizeOpenAIResponsesLegacyIngress([]byte(`{"messages":[{"role":"user","content":"hello"}],"tools":["patch",` + chat + `]}`))
+		require.NoError(t, err)
+		require.JSONEq(t, `["patch",`+converted+`]`, gjson.GetBytes(body, "tools").Raw)
+	})
+	for _, transport := range []string{"HTTP Lite", "WS Lite"} {
+		t.Run(transport, func(t *testing.T) {
+			var wire []byte
+			if transport == "HTTP Lite" {
+				up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+					Body: io.NopCloser(strings.NewReader("data: " + deepseekRecoveryTerminal + "\n\n"))}}
+				svc := newOpenAIImageGenerationControlTestService(up)
+				c, _ := newOpenAIImageGenerationControlTestContext(true, "codex_cli_rs/0.98.0")
+				c.Request.Header.Set(responsesLiteHeader, "true")
+				account := newOpenAIOAuthNamespaceTestAccount()
+				account.GroupIDs = []int64{*getAPIKeyFromContext(c).GroupID}
+				_, err := svc.Forward(t.Context(), c, account, []byte(`{`+fields+`}`))
+				require.NoError(t, err)
+				wire = up.lastBody
+			} else {
+				svc, account, up := deepseekLiteWSFixture(t, OpenAIWSIngressModePassthrough, AccountTypeOAuth)
+				server, _ := startPassthroughLifecycleServer(t, t.Context(), svc, account)
+				defer server.Close()
+				client := dialPassthroughLifecycleClientWithPayload(t, server, `{"type":"response.create",`+responsesLiteFrameMarker+`,`+fields+`}`)
+				defer func() { _ = client.CloseNow() }()
+				wire = requirePassthroughUpstreamWrite(t, up, 3*time.Second)
+			}
+			require.Equal(t, "hello", gjson.GetBytes(wire, "input.0.content").Str)
+			require.JSONEq(t, deepseekRecoveryNamespace, gjson.GetBytes(wire, `input.#(type=="additional_tools").tools.0`).Raw)
+			require.JSONEq(t, `[`+custom+`,`+converted+`,`+flat+`,`+search+`,`+legacy+`]`, gjson.GetBytes(wire, "tools").Raw)
+		})
+	}
+}
+
+func TestDeepseekCodexImageBridgeResponseTools(t *testing.T) {
+	const imageTool = `{"type":"image_generation","model":"gpt-image-1","size":"1024x1024"}`
+	const clientTool = `{"type":"function","name":"image_gen.imagegen"}`
+	for _, tc := range []struct{ name, tool, field string }{
+		{"native tools", imageTool, "tools"}, {"native input", imageTool, "input"},
+		{"client tools", clientTool, "tools"}, {"client input", clientTool, "input"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalog := `[` + tc.tool + `]`
+			if tc.field == "input" {
+				catalog = `[{"type":"additional_tools","tools":` + catalog + `}]`
+			}
+			svc, account, up := deepseekLiteWSFixture(t, OpenAIWSIngressModeCtxPool, AccountTypeAPIKey)
+			svc.cfg.Gateway.CodexImageGenerationBridgeEnabled = true
+			results := make(chan *OpenAIForwardResult, 1)
+			server, done := startPassthroughLifecycleServerWithHooks(t, t.Context(), svc, account, func(c *gin.Context) *OpenAIWSIngressHooks {
+				c.Request.Header.Set("User-Agent", "codex_cli_rs/0.98.0")
+				c.Set("api_key", &APIKey{ID: 7, Group: &Group{AllowImageGeneration: true}})
+				return &OpenAIWSIngressHooks{AfterTurn: func(_ int, result *OpenAIForwardResult, _ error) { results <- result }}
+			})
+			defer server.Close()
+			body := `{"type":"response.create","model":"gpt-5","input":"draw","response":{"` + tc.field + `":` + catalog + `}}`
+			client := dialPassthroughLifecycleClientWithPayload(t, server, body)
+			defer func() { _ = client.CloseNow() }()
+			wire := requirePassthroughUpstreamWrite(t, up, 3*time.Second)
+			require.False(t, gjson.GetBytes(wire, `tools.#(type=="image_generation")`).Exists(), string(wire))
+			require.JSONEq(t, catalog, gjson.GetBytes(wire, "response."+tc.field).Raw)
+			if tc.tool == clientTool {
+				require.NotContains(t, gjson.GetBytes(wire, "instructions").Str, codexImageGenerationBridgeMarker)
+				return
+			}
+			require.Equal(t, "gpt-image-1", openAIImageRequestModel(WithOpenAIImageGenerationRequest(t.Context(), "gpt-5", []byte(body)), "gpt-5"))
+			up.Send(strings.Replace(deepseekRecoveryTerminal, `"output":[]`, `"output":[{"type":"image_generation_call","id":"ig_1","result":"image"}]`, 1))
+			select {
+			case result := <-results:
+				require.NotNil(t, result)
+				require.Equal(t, 1, result.ImageCount)
+				require.Equal(t, "gpt-image-1", result.BillingModel)
+				require.Equal(t, "1024x1024", result.ImageInputSize)
+				require.Equal(t, "1K", result.ImageSize)
+			case err := <-done:
+				t.Fatalf("connection ended before image billing: %v", err)
+			case <-time.After(3 * time.Second):
+				t.Fatal("missing image billing result")
+			}
+		})
+	}
+}
+
+func TestDeepseekImageOnlyModelNestedTool(t *testing.T) {
+	const rootTools = `[{"type":"function","name":"keep"}]`
+	for _, tc := range []struct{ path, model, size string }{
+		{"input.0.tools.0", "gpt-image-1", "1024x1024"},
+		{"response.tools.0", "gpt-image-1", "1024x1024"},
+		{"response.input.0.tools.0", "gpt-image-1", "1024x1024"},
+		{"input.0.tools.0", "", ""},
+	} {
+		t.Run(tc.path+"/"+tc.model, func(t *testing.T) {
+			body := []byte(`{"model":"gpt-image-2","size":"1536x1024","quality":"high","tools":` + rootTools + `}`)
+			if item, _, ok := strings.Cut(tc.path, ".tools.0"); ok && strings.HasSuffix(item, "input.0") {
+				var err error
+				body, err = sjson.SetBytes(body, item+".type", "additional_tools")
+				require.NoError(t, err)
+			}
+			tool := map[string]any{"type": "image_generation", "model": tc.model}
+			if tc.size != "" {
+				tool["size"] = tc.size
+			}
+			body, err := sjson.SetBytes(body, tc.path, tool)
+			require.NoError(t, err)
+			wantModel := firstNonEmpty(tc.model, "gpt-image-2")
+			wantSize := firstNonEmpty(tc.size, "1536x1024")
+			ctx := WithOpenAIImageGenerationRequest(t.Context(), "gpt-image-2", body)
+			require.Equal(t, wantModel, openAIImageRequestModel(ctx, "gpt-image-2"))
+			up := &httpUpstreamRecorder{resp: newOpenAIRejectedFieldTestResponse(http.StatusOK,
+				`{"id":"resp_image","output":[{"type":"image_generation_call","id":"ig_1","result":"image"}],"usage":{"input_tokens":1,"output_tokens":1}}`)}
+			svc := newOpenAIImageGenerationControlTestService(up)
+			c, _ := newOpenAIImageGenerationControlTestContext(true, "test-client")
+			result, err := svc.Forward(ctx, c, newOpenAIImageGenerationControlTestAccount(), body)
+			require.NoError(t, err)
+			wire := gjson.ParseBytes(up.lastBody)
+			require.JSONEq(t, rootTools, wire.Get("tools").Raw)
+			require.Equal(t, openAIImagesResponsesMainModelValue(), wire.Get("model").Str)
+			require.Equal(t, wantModel, wire.Get(tc.path+".model").Str)
+			require.Equal(t, wantSize, wire.Get(tc.path+".size").Str)
+			require.Equal(t, "high", wire.Get(tc.path+".quality").Str)
+			require.False(t, wire.Get("size").Exists())
+			require.False(t, wire.Get("quality").Exists())
+			require.Equal(t, 1, result.ImageCount)
+			require.Equal(t, wantModel, result.BillingModel)
+			require.Equal(t, wantSize, result.ImageInputSize)
+		})
+	}
+}
+
 func TestDeepseekForwarderFrozenFirstTurn(t *testing.T) {
 	for _, tc := range []struct{ mode, event string }{{OpenAIWSIngressModeHTTPBridge, "response.create"}, {OpenAIWSIngressModeCtxPool, ""}} {
 		t.Run(tc.mode, func(t *testing.T) {

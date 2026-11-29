@@ -153,10 +153,10 @@ func IsImageGenerationIntentMap(endpoint string, requestedModel string, reqBody 
 	}
 	declares := func(object map[string]any) bool {
 		return isOpenAIImageGenerationModel(firstNonEmptyString(object["model"])) ||
-			hasOpenAIImageGenerationTool(object) || openAIAnyToolChoiceSelectsImageGeneration(object["tool_choice"])
+			openAIAnyToolChoiceSelectsImageGeneration(object["tool_choice"])
 	}
 	response, _ := reqBody["response"].(map[string]any)
-	return declares(reqBody) || declares(response)
+	return declares(reqBody) || declares(response) || hasOpenAIImageGenerationTool(reqBody)
 }
 
 // IsImageGenerationEndpoint identifies dedicated generated-image endpoints.
