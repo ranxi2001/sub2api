@@ -60,6 +60,41 @@ func (r *cnBalanceProbeRepo) UpdateExtra(_ context.Context, _ int64, updates map
 	return nil
 }
 
+func (r *cnBalanceProbeRepo) CNBalanceObservationTime(context.Context) (time.Time, error) {
+	return time.Now().UTC(), nil
+}
+
+func (r *cnBalanceProbeRepo) UpdateCNBalanceSnapshot(ctx context.Context, a *Account, _ time.Time, updates map[string]any) (bool, error) {
+	err := r.UpdateExtra(ctx, a.ID, updates)
+	return err == nil, err
+}
+
+type cnBalanceUnguardedRepo struct {
+	AccountRepository
+	account *Account
+	writes  int
+}
+
+func (r *cnBalanceUnguardedRepo) GetByID(context.Context, int64) (*Account, error) {
+	return r.account, nil
+}
+func (r *cnBalanceUnguardedRepo) UpdateExtra(context.Context, int64, map[string]any) error {
+	r.writes++
+	return nil
+}
+
+func TestCNProviderBalanceService_RequiresGuardedObservationRepository(t *testing.T) {
+	a := newDeepSeekBalanceProbeAccount()
+	a.Credentials["base_url"] = DefaultDeepseekBaseURL
+	repo := &cnBalanceUnguardedRepo{account: a}
+	svc := NewCNProviderBalanceService(repo, nil, &cnBalanceResponseUpstream{statusCode: 200, body: `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"1"}]}`}, nil)
+	result, err := svc.QueryBalance(context.Background(), a.ID)
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.False(t, result.Persisted)
+	require.Zero(t, repo.writes, "never fall back to an unguarded snapshot merge")
+}
+
 func newDeepSeekBalanceProbeAccount() *Account {
 	return &Account{
 		ID:       42,

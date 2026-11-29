@@ -128,10 +128,10 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 		if eligible && (queryErr != nil || out == nil || !out.Success) {
 			// Do not overwrite the historical amount on failure, but invalidate its
 			// use for threshold alert/recovery. This runs only on the query path.
-			updates := map[string]any{cnExtraKey(account.Platform, cnBalanceExtraSuffixObservation): s.balanceObservation(account, nil, time.Now().UTC())}
+			updates := map[string]any{}
 			persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			if err := s.accountRepo.UpdateExtra(persistCtx, account.ID, updates); err != nil {
+			if _, err := s.persistCNBalanceSnapshot(persistCtx, account, nil, updates); err != nil {
 				slog.Warn("cn_balance_observation_persist_failed", "account_id", account.ID, "error", err)
 			}
 		}
@@ -253,13 +253,10 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	result.Success = true
 
 	updates := cnBalanceExtraUpdates(provider, result, now)
-	if eligible {
-		updates[cnExtraKey(provider, cnBalanceExtraSuffixObservation)] = s.balanceObservation(account, result, now)
-	}
-	if err := s.accountRepo.UpdateExtra(ctx, account.ID, updates); err != nil {
+	if persisted, err := s.persistCNBalanceSnapshot(ctx, account, result, updates); err != nil {
 		slog.Warn("cn_balance_persist_failed", "account_id", account.ID, "provider", provider, "error", err)
 	} else {
-		result.Persisted = true
+		result.Persisted = persisted
 	}
 	return result, nil
 }

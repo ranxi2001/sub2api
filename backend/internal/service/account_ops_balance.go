@@ -95,6 +95,7 @@ func opsBalanceAccount(a *Account, now time.Time) AccountOpsBalanceAccount {
 			}
 		}
 		if fallback, ok := opsCNBalanceAccount(a, now); ok {
+			fallback.ProbeEnabled = item.ProbeEnabled
 			return fallback
 		}
 	}

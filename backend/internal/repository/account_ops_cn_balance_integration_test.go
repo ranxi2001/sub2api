@@ -86,6 +86,13 @@ func TestAccountOpsCNBalancePersistenceAndCompactQuery(t *testing.T) {
 		t.Fatalf("missing threshold account %d", id)
 		return service.AccountOpsBalanceAccount{}
 	}
+	checkProbeFlag := func(id int64) {
+		t.Helper()
+		for _, enabled := range []bool{true, false} {
+			require.NoError(t, accounts.UpdateExtra(ctx, id, map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}))
+			require.Equal(t, enabled, find(id).ProbeEnabled)
+		}
+	}
 	for _, id := range ids {
 		item := find(id)
 		require.Equal(t, "ok", item.BalanceStatus)
@@ -94,6 +101,7 @@ func TestAccountOpsCNBalancePersistenceAndCompactQuery(t *testing.T) {
 		require.Zero(t, *item.Balance)
 	}
 	require.Equal(t, 2, upstream.calls, "read APIs never probe providers")
+	checkProbeFlag(ids[0])
 	// The real assessor and durable outbox must carry CNY and the original
 	// observation time, including a zero against an explicit zero threshold.
 	rules := service.AccountOpsConfig{Enabled: true, Recipient: "fixture@example.test", CooldownMinutes: 60}
@@ -127,12 +135,14 @@ func TestAccountOpsCNBalancePersistenceAndCompactQuery(t *testing.T) {
 	require.Nil(t, item.Balance)
 	require.NotNil(t, item.LastKnownBalance)
 	require.Zero(t, *item.LastKnownBalance)
+	checkProbeFlag(ids[0])
 	upstream.status = 503
 	_, err = probe.QueryBalance(ctx, ids[1])
 	require.NoError(t, err)
 	item = find(ids[1])
 	require.Equal(t, "failed", item.BalanceStatus)
 	require.Nil(t, item.Balance)
+	checkProbeFlag(ids[1])
 	a, err = accounts.GetByID(ctx, ids[1])
 	require.NoError(t, err)
 	require.Equal(t, 0.0, a.Extra["kimi_balance"], "failed query must retain legacy display history")

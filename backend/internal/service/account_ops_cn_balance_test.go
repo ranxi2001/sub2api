@@ -133,6 +133,26 @@ func TestAccountOpsCNBalanceBillingPrecedence(t *testing.T) {
 	require.Equal(t, "CNY", opsBalanceAccount(a, now).Unit)
 }
 
+func TestAccountOpsCNBalancePreservesProbeEnabled(t *testing.T) {
+	now := time.Now().UTC()
+	for _, enabled := range []bool{true, false} {
+		for _, status := range []string{"ok", "stale", "failed"} {
+			a, o := opsCNFixture(t, now)
+			if status == "stale" {
+				o.FreshUntil = now
+			}
+			if status == "failed" {
+				o.Status = "failed"
+			}
+			opsSetCNObservation(t, a, o)
+			a.Extra[UpstreamBillingProbeEnabledExtraKey] = enabled
+			item := opsBalanceAccount(a, now)
+			require.Equal(t, status, item.BalanceStatus)
+			require.Equal(t, enabled, item.ProbeEnabled)
+		}
+	}
+}
+
 func TestCNBalanceObservationCapturesEffectiveHorizonAndKimiEligibility(t *testing.T) {
 	now := time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC)
 	a, _ := opsCNFixture(t, now)

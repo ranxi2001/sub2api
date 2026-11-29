@@ -1,7 +1,9 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/url"
 	"strings"
@@ -9,6 +11,30 @@ import (
 )
 
 const cnBalanceExtraSuffixObservation = "balance_observation"
+
+// Observation ordering and identity admission must be shared across replicas.
+// Repositories without this capability cannot publish threshold observations.
+type cnBalanceSnapshotWriter interface {
+	CNBalanceObservationTime(context.Context) (time.Time, error)
+	UpdateCNBalanceSnapshot(context.Context, *Account, time.Time, map[string]any) (bool, error)
+}
+
+func (s *CNProviderBalanceService) persistCNBalanceSnapshot(ctx context.Context, a *Account, result *CNProviderBalanceResult, updates map[string]any) (bool, error) {
+	if !cnBalanceObservationEligible(a) {
+		err := s.accountRepo.UpdateExtra(ctx, a.ID, updates)
+		return err == nil, err
+	}
+	writer, ok := s.accountRepo.(cnBalanceSnapshotWriter)
+	if !ok {
+		return false, errors.New("CN balance repository does not support guarded observations")
+	}
+	observed, err := writer.CNBalanceObservationTime(ctx)
+	if err != nil {
+		return false, err
+	}
+	updates[cnExtraKey(a.Platform, cnBalanceExtraSuffixObservation)] = s.balanceObservation(a, result, observed)
+	return writer.UpdateCNBalanceSnapshot(ctx, a, observed, updates)
+}
 
 // Legacy balance fields retain the last success even after a failed query and
 // have no expiry or endpoint identity. Only these complete observations can
