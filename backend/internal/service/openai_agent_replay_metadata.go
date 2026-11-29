@@ -27,10 +27,8 @@ func (s *OpenAIGatewayService) PrepareOpenAIAgentReplayBody(body []byte) ([]byte
 	return normalizeOpenAIReplayMetadata(body)
 }
 
-// Derive the selected account's native input from the immutable source before
-// other builders run. OAuth stateless metadata and administrator-enabled manual
-// timezone normalization are the only permitted projections here.
-func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context, account *Account, body []byte) (context.Context, []byte, error) {
+// Each account attempt derives its expected input from the immutable client history.
+func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context, account *Account, body []byte, clientHTTP bool) (context.Context, []byte, error) {
 	r := openAIAgentRecoveryFromContext(ctx)
 	if r == nil || !r.disableOwnerBinding || !r.preservesHistory() || r.omittedHistory || r.omitted400History || account == nil || !account.IsOpenAI() {
 		return ctx, body, nil
@@ -39,7 +37,8 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 		openAI409ControlsDigest(body) != openAI409ControlsDigest(r.replaySource) {
 		return ctx, nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
 	}
-	projected, err := s.projectOpenAIAgentAccountReplay(ctx, account, r.replaySource, "http")
+	stripNamespaces := clientHTTP && !r.disallowLearning && !account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIResponsesFlattenNamespacesEnabled()
+	projected, err := s.projectOpenAIAgentAccountReplay(ctx, account, r.replaySource, "http", stripNamespaces)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -60,20 +59,21 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 	return context.WithValue(ctx, openAIAgentRecoveryContextKey{}, &private), next, nil
 }
 
-func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Context, account *Account, source []byte, transport string) ([]byte, error) {
+func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Context, account *Account, source []byte, transport string, stripNamespaces bool) ([]byte, error) {
 	projected := append([]byte(nil), source...)
 	if account.UsesOpenAICodexProtocol() {
 		var err error
 		projected, err = projectOpenAIOAuthReasoningMetadata(projected)
+		if err == nil && stripNamespaces {
+			projected, err = stripOpenAIResponsesInputNamespaces(projected, true)
+		}
 		if err != nil {
 			return nil, err
 		}
 	}
 	// Auto mode retains its existing transport-boundary body preservation.
 	projected = s.normalizeRequestTimezone(ctx, account, projected, transport)
-	// An opaque item's readable envelope is part of its protected identity,
-	// even when role=user makes it eligible for the general timezone builder.
-	// Refuse that projection; never authorize it by replacing the item proof.
+	// Account projections must preserve the complete identity of every opaque item.
 	if !slices.Equal(openAIAgentRecoveryItemDigests(source), openAIAgentRecoveryItemDigests(projected)) {
 		return nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
 	}

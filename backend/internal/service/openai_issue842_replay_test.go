@@ -136,11 +136,11 @@ func TestIssue842OAuthProjectionRejectsChangedSourceOrWire(t *testing.T) {
 			// Historical overlay compiles against its old service; this method is
 			// required only when this exact candidate regression actually runs.
 			preparer, ok := any(svc).(interface {
-				prepareOpenAIAgentOAuthReplay(context.Context, *Account, []byte) (context.Context, []byte, error)
+				prepareOpenAIAgentOAuthReplay(context.Context, *Account, []byte, bool) (context.Context, []byte, error)
 			})
 			require.True(t, ok)
 			account := &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
-			preparedCtx, prepared, err := preparer.prepareOpenAIAgentOAuthReplay(ctx, account, body)
+			preparedCtx, prepared, err := preparer.prepareOpenAIAgentOAuthReplay(ctx, account, body, true)
 			if strings.HasPrefix(mutation, "source_") {
 				var refusal *OpenAIAgentRecoveryError
 				require.ErrorAs(t, err, &refusal)
