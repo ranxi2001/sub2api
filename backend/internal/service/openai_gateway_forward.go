@@ -108,7 +108,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		account = view
 	}
 	ctx = s.withOAuth429Routing(ctx, gjson.GetBytes(body, "model").String(), IsOpenAIResponsesCompactPath(c))
-	preparedCtx, preparedBody, prepareErr := s.prepareOpenAIAgentOAuthReplay(ctx, account, body, GetOpenAIClientTransport(c) != OpenAIClientTransportWS)
+	preparedCtx, preparedBody, prepareErr := s.prepareOpenAIAgentOAuthReplayForTransport(ctx, account, body, GetOpenAIClientTransport(c) != OpenAIClientTransportWS)
 	if prepareErr != nil {
 		return nil, prepareErr
 	}

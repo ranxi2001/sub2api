@@ -23,10 +23,10 @@ func issue892PrepareHTTP(t *testing.T, svc *OpenAIGatewayService, ctx context.Co
 	// Older unrelated RED overlays predate this method. Keep them compilable;
 	// this regression requires the method whenever it is actually executed.
 	preparer, ok := any(svc).(interface {
-		prepareOpenAIAgentOAuthReplay(context.Context, *Account, []byte, bool) (context.Context, []byte, error)
+		prepareOpenAIAgentOAuthReplay(context.Context, *Account, []byte) (context.Context, []byte, error)
 	})
 	require.True(t, ok)
-	return preparer.prepareOpenAIAgentOAuthReplay(ctx, account, source, true)
+	return preparer.prepareOpenAIAgentOAuthReplay(ctx, account, source)
 }
 
 func issue892PrepareWS(t *testing.T, manager *openAIWSAgentRecovery, account *Account, source []byte) ([]byte, error) {

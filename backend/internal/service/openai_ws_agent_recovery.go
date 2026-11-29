@@ -158,7 +158,7 @@ func (r *openAIWSAgentRecovery) prepareReadable(account *Account, source []byte)
 			return nil, err
 		}
 		if r.service.preserveOpenAIAgentHistory(source) {
-			clean, err = r.service.projectOpenAIAgentAccountReplay(r.ctx, account, clean, "ws", false)
+			clean, err = r.service.projectOpenAIAgentAccountReplay(r.ctx, account, clean, "ws")
 			if err != nil {
 				return nil, err
 			}

@@ -27,8 +27,13 @@ func (s *OpenAIGatewayService) PrepareOpenAIAgentReplayBody(body []byte) ([]byte
 	return normalizeOpenAIReplayMetadata(body)
 }
 
+// Preserve the historical caller contract without opting into HTTP namespace stripping.
+func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context, account *Account, body []byte) (context.Context, []byte, error) {
+	return s.prepareOpenAIAgentOAuthReplayForTransport(ctx, account, body, false)
+}
+
 // Each account attempt derives its expected input from the immutable client history.
-func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context, account *Account, body []byte, clientHTTP bool) (context.Context, []byte, error) {
+func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplayForTransport(ctx context.Context, account *Account, body []byte, clientHTTP bool) (context.Context, []byte, error) {
 	r := openAIAgentRecoveryFromContext(ctx)
 	if r == nil || !r.disableOwnerBinding || !r.preservesHistory() || r.omittedHistory || r.omitted400History || account == nil || !account.IsOpenAI() {
 		return ctx, body, nil
@@ -38,7 +43,7 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 		return ctx, nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
 	}
 	stripNamespaces := clientHTTP && !r.disallowLearning && !account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIResponsesFlattenNamespacesEnabled()
-	projected, err := s.projectOpenAIAgentAccountReplay(ctx, account, r.replaySource, "http", stripNamespaces)
+	projected, err := s.projectOpenAIAgentAccountReplayWithNamespacePolicy(ctx, account, r.replaySource, "http", stripNamespaces)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -59,7 +64,12 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 	return context.WithValue(ctx, openAIAgentRecoveryContextKey{}, &private), next, nil
 }
 
-func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Context, account *Account, source []byte, transport string, stripNamespaces bool) ([]byte, error) {
+// Historical callers, including native WS overlays, retain namespaces.
+func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Context, account *Account, source []byte, transport string) ([]byte, error) {
+	return s.projectOpenAIAgentAccountReplayWithNamespacePolicy(ctx, account, source, transport, false)
+}
+
+func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplayWithNamespacePolicy(ctx context.Context, account *Account, source []byte, transport string, stripNamespaces bool) ([]byte, error) {
 	projected := append([]byte(nil), source...)
 	if account.UsesOpenAICodexProtocol() {
 		var err error
