@@ -6,7 +6,7 @@
       </h4>
       <NewFeatureBadge
         v-if="userId != null"
-        :notice-id="NEW_FEATURE_NOTICES.groupAntiDistillation"
+        :notice-id="NEW_FEATURE_NOTICES.groupNonStreamAntiDistillation"
         :user-id="userId"
       />
     </div>

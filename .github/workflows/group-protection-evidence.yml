@@ -1,0 +1,56 @@
+name: Group protection rendered evidence
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - '.github/scripts/group-protection-evidence.mjs'
+      - '.github/workflows/group-protection-evidence.yml'
+      - 'frontend/src/components/admin/group/GroupAntiDistillationSettings.vue'
+      - 'frontend/src/components/admin/group/__tests__/GroupAntiDistillationSettings.spec.ts'
+      - 'frontend/src/views/admin/GroupsView.vue'
+      - 'frontend/src/views/admin/__tests__/GroupsView.streamOnly.spec.ts'
+      - 'frontend/src/i18n/locales/*/admin/overview.ts'
+permissions:
+  contents: read
+concurrency:
+  group: group-protection-evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  component-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Actual group entries and shared announcement regressions
+        working-directory: frontend
+        run: pnpm exec vitest run src/views/admin/__tests__/GroupsView.streamOnly.spec.ts src/components/admin/group/__tests__/GroupAntiDistillationSettings.spec.ts src/components/common/__tests__/NewFeatureBadge.spec.ts
+      - name: Install browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/protection-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/protection-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Capture immutable component previews
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/protection-browser/node_modules/playwright
+          SCREENSHOT_DIR: ${{ runner.temp }}/group-protection-evidence
+        run: node .github/scripts/group-protection-evidence.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: group-protection-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/group-protection-evidence
+          if-no-files-found: error

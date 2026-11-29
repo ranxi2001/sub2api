@@ -22,17 +22,19 @@ func NewGroupAntiDistillationCache(rdb *redis.Client) service.GroupAntiDistillat
 	return &groupAntiDistillationCache{rdb: rdb}
 }
 
-func groupAntiDistillationRedisKeys(userID int64) []string {
+func groupAntiDistillationRedisKeys(scope service.GroupAntiDistillationScope) []string {
 	// All keys share a Redis hash slot; no API key, email or request body is kept.
-	base := "group-anti-distillation:{" + strconv.FormatInt(userID, 10) + "}:"
+	// v2 deliberately does not inherit the legacy user-wide OpenAI pause.
+	model := sha256.Sum256([]byte(scope.Model))
+	base := "group-anti-distillation:v2:{" + strconv.FormatInt(scope.UserID, 10) + "}:" + strconv.FormatInt(scope.GroupID, 10) + ":" + hex.EncodeToString(model[:]) + ":"
 	return []string{base + "samples", base + "seen", base + "pause", base + "last-pause-until"}
 }
 
-func (c *groupAntiDistillationCache) PauseRemaining(ctx context.Context, userID int64) (time.Duration, error) {
+func (c *groupAntiDistillationCache) PauseRemaining(ctx context.Context, scope service.GroupAntiDistillationScope) (time.Duration, error) {
 	if c == nil || c.rdb == nil {
 		return 0, errors.New("group protection Redis unavailable")
 	}
-	remaining, err := c.rdb.PTTL(ctx, groupAntiDistillationRedisKeys(userID)[2]).Result()
+	remaining, err := c.rdb.PTTL(ctx, groupAntiDistillationRedisKeys(scope)[2]).Result()
 	if err != nil {
 		return 0, err
 	}
@@ -76,7 +78,7 @@ redis.call('DEL', KEYS[1])
 return {1, pause, until_ms}
 `)
 
-func (c *groupAntiDistillationCache) Observe(ctx context.Context, userID int64, requestID string, zero bool, pause time.Duration, startedAt time.Time) (bool, time.Time, error) {
+func (c *groupAntiDistillationCache) Observe(ctx context.Context, scope service.GroupAntiDistillationScope, requestID string, zero bool, pause time.Duration, startedAt time.Time) (bool, time.Time, error) {
 	if c == nil || c.rdb == nil {
 		return false, time.Time{}, errors.New("group protection Redis unavailable")
 	}
@@ -89,7 +91,7 @@ func (c *groupAntiDistillationCache) Observe(ctx context.Context, userID int64, 
 	if !startedAt.IsZero() {
 		startedMS = startedAt.UnixMilli()
 	}
-	values, err := groupAntiDistillationObserveScript.Run(ctx, c.rdb, groupAntiDistillationRedisKeys(userID),
+	values, err := groupAntiDistillationObserveScript.Run(ctx, c.rdb, groupAntiDistillationRedisKeys(scope),
 		hex.EncodeToString(digest[:]), zeroSample, pause.Milliseconds(), groupAntiDistillationStateTTL.Milliseconds(), startedMS).Int64Slice()
 	if err != nil {
 		return false, time.Time{}, err

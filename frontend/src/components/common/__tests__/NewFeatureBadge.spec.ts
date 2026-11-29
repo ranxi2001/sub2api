@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['non-streaming group protection', NEW_FEATURE_NOTICES.groupNonStreamAntiDistillation],
     ['Resend email provider', NEW_FEATURE_NOTICES.resendEmailProvider],
     ['channelResponseModel', NEW_FEATURE_NOTICES.channelResponseModel],
     ['accountUpstreamErrors', NEW_FEATURE_NOTICES.accountUpstreamErrors],

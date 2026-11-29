@@ -37,11 +37,34 @@ type groupAntiDistillationCachedConfig struct {
 	expiresAt time.Time
 }
 
-// GroupAntiDistillationCache owns atomic per-user evidence and pause state.
+// GroupAntiDistillationScope shares API keys, but isolates groups and requested models.
+// The model is the client-facing name captured before routing/model mapping.
+type GroupAntiDistillationScope struct {
+	UserID  int64
+	GroupID int64
+	Model   string
+}
+
+func SupportsGroupAntiDistillation(platform string) bool {
+	return platform == PlatformOpenAI || platform == PlatformAnthropic
+}
+
+type groupAntiDistillationModelKey struct{}
+
+func WithGroupAntiDistillationModel(ctx context.Context, model string) context.Context {
+	return context.WithValue(ctx, groupAntiDistillationModelKey{}, strings.TrimSpace(model))
+}
+
+func groupAntiDistillationModel(ctx context.Context) string {
+	model, _ := ctx.Value(groupAntiDistillationModelKey{}).(string)
+	return model
+}
+
+// GroupAntiDistillationCache owns atomic per-scope evidence and pause state.
 // Adapters must deduplicate logical request IDs and never extend active pauses.
 type GroupAntiDistillationCache interface {
-	PauseRemaining(ctx context.Context, userID int64) (time.Duration, error)
-	Observe(ctx context.Context, userID int64, requestID string, zero bool, pause time.Duration, startedAt time.Time) (bool, time.Time, error)
+	PauseRemaining(ctx context.Context, scope GroupAntiDistillationScope) (time.Duration, error)
+	Observe(ctx context.Context, scope GroupAntiDistillationScope, requestID string, zero bool, pause time.Duration, startedAt time.Time) (bool, time.Time, error)
 }
 
 type GroupAntiDistillationService struct {
@@ -141,7 +164,7 @@ func (s *GroupAntiDistillationService) loadConfig(ctx context.Context, groupID i
 		return GroupAntiDistillationConfig{}, ErrGroupNotFound
 	}
 	cfg := DefaultGroupAntiDistillationConfig()
-	if group.Platform == PlatformOpenAI {
+	if SupportsGroupAntiDistillation(group.Platform) {
 		raw, err := s.settings.GetValue(ctx, groupAntiDistillationSettingKey(groupID))
 		if err != nil && !errors.Is(err, ErrSettingNotFound) {
 			return cfg, fmt.Errorf("read group protection config: %w", err)
@@ -181,8 +204,8 @@ func (s *GroupAntiDistillationService) SaveConfig(ctx context.Context, groupID i
 	if group == nil {
 		return ErrGroupNotFound
 	}
-	if group.Platform != PlatformOpenAI {
-		return infraerrors.BadRequest("GROUP_PROTECTION_OPENAI_ONLY", "仅 OpenAI 分组支持此保护")
+	if !SupportsGroupAntiDistillation(group.Platform) {
+		return infraerrors.BadRequest("GROUP_PROTECTION_UNSUPPORTED_PLATFORM", "仅 OpenAI 和 Claude 分组支持此保护")
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
@@ -224,11 +247,11 @@ func (s *GroupAntiDistillationService) cacheConfigLocked(groupID int64, cfg Grou
 
 // Check returns the remaining pause for enabled groups only. Errors must be
 // treated as fail-open by admission; storage failures never establish a pause.
-func (s *GroupAntiDistillationService) Check(ctx context.Context, userID, groupID int64) (time.Duration, error) {
-	if s == nil || userID <= 0 || groupID <= 0 {
+func (s *GroupAntiDistillationService) Check(ctx context.Context, scope GroupAntiDistillationScope) (time.Duration, error) {
+	if s == nil || scope.UserID <= 0 || scope.GroupID <= 0 || scope.Model == "" {
 		return 0, nil
 	}
-	cfg, err := s.GetConfig(ctx, groupID)
+	cfg, err := s.GetConfig(ctx, scope.GroupID)
 	if err != nil {
 		return 0, err
 	}
@@ -238,15 +261,15 @@ func (s *GroupAntiDistillationService) Check(ctx context.Context, userID, groupI
 	if s.cache == nil {
 		return 0, errors.New("group protection cache unavailable")
 	}
-	return s.cache.PauseRemaining(ctx, userID)
+	return s.cache.PauseRemaining(ctx, scope)
 }
 
 // Observe is intentionally separate from billing's lossy usage queue. Callers
 // supply only final, successful text-generation results with an explicit valid
 // cached-token count. Unknown counts, failures and synthetic defaults are not
-// samples. requestID must identify one logical gateway request or WS turn.
-func (s *GroupAntiDistillationService) Observe(ctx context.Context, key *APIKey, requestID string, cacheReadTokens int) {
-	if s == nil || key == nil || key.UserID <= 0 || key.Group == nil || key.Group.Platform != PlatformOpenAI || cacheReadTokens < 0 || strings.TrimSpace(requestID) == "" {
+// samples. requestID must identify one logical non-streaming gateway request.
+func (s *GroupAntiDistillationService) Observe(ctx context.Context, key *APIKey, model, requestID string, cacheReadTokens int) {
+	if s == nil || key == nil || key.UserID <= 0 || key.Group == nil || !SupportsGroupAntiDistillation(key.Group.Platform) || strings.TrimSpace(model) == "" || cacheReadTokens < 0 || strings.TrimSpace(requestID) == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -259,7 +282,7 @@ func (s *GroupAntiDistillationService) Observe(ctx context.Context, key *APIKey,
 	if !cfg.Enabled || s.cache == nil {
 		return
 	}
-	triggered, until, err := s.observe(ctx, key.UserID, requestID, cacheReadTokens, time.Duration(cfg.PauseMinutes)*time.Minute)
+	triggered, until, err := s.observe(ctx, GroupAntiDistillationScope{UserID: key.UserID, GroupID: key.Group.ID, Model: strings.TrimSpace(model)}, requestID, cacheReadTokens, time.Duration(cfg.PauseMinutes)*time.Minute)
 	if err != nil {
 		slog.Warn("group zero-cache protection observation unavailable", "group_id", key.Group.ID)
 		return
@@ -270,9 +293,9 @@ func (s *GroupAntiDistillationService) Observe(ctx context.Context, key *APIKey,
 	}
 }
 
-func (s *GroupAntiDistillationService) observe(ctx context.Context, userID int64, requestID string, cacheReadTokens int, pause time.Duration) (bool, time.Time, error) {
+func (s *GroupAntiDistillationService) observe(ctx context.Context, scope GroupAntiDistillationScope, requestID string, cacheReadTokens int, pause time.Duration) (bool, time.Time, error) {
 	startedAt, _ := ctx.Value(groupAntiDistillationRequestStartKey{}).(time.Time)
-	return s.cache.Observe(ctx, userID, requestID, cacheReadTokens == 0, pause, startedAt)
+	return s.cache.Observe(ctx, scope, requestID, cacheReadTokens == 0, pause, startedAt)
 }
 
 func (s *GroupAntiDistillationService) notify(userID int64, until time.Time) {
@@ -297,7 +320,7 @@ func (s *GroupAntiDistillationService) notify(userID int64, until time.Time) {
 			slog.Warn("group zero-cache protection email recipient unavailable", "user_id", userID)
 			return
 		}
-		body := fmt.Sprintf("<p>您最近的 20 条有效请求中，至少 18 条明确报告缓存读取为 0，已触发分组的零缓存保护。</p><p>新请求暂停至 %s（UTC）；仅影响启用此保护的 OpenAI 分组，已有响应继续完成。可在恢复后重试，或选择未启用此保护的分组。</p><p>零缓存只是保护信号，不代表已认定蒸馏。如有疑问请联系站点管理员。</p>", until.UTC().Format("2006-01-02 15:04:05"))
+		body := fmt.Sprintf("<p>您在同一分组、同一模型的最近 20 条有效非流式请求中，至少 18 条明确报告缓存读取为 0，已触发分组的零缓存保护。</p><p>新请求暂停至 %s（UTC）；仅影响触发保护的分组和模型的非流式新请求，流式请求仍可使用，已有响应继续完成。可在恢复后重试，或选择未启用此保护的分组。</p><p>零缓存只是保护信号，不代表已认定蒸馏。如有疑问请联系站点管理员。</p>", until.UTC().Format("2006-01-02 15:04:05"))
 		if s.email.SendEmail(ctx, user.Email, "请求暂时暂停：分组零缓存保护", body) == nil {
 			return
 		}

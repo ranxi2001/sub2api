@@ -58,7 +58,7 @@ func TestOpenAIUsageProtectionExcludesRequestMediaWithoutTokenBreakdown(t *testi
 				usage = copyOpenAIUsageFromResponsesUsage(&typed, usage)
 			}
 			for i := 0; i < 20; i++ {
-				result := &OpenAIForwardResult{Usage: usage, OpenAIWSMode: tc.ws, UpstreamTerminalEvent: "response.completed"}
+				result := &OpenAIForwardResult{Model: "public-model", Usage: usage, OpenAIWSMode: tc.ws, UpstreamTerminalEvent: "response.completed"}
 				require.True(t, openAIGroupAntiDistillationUsageEligible(result), "usage alone cannot identify the media request")
 				svc.ObserveGroupAntiDistillationUsage(ctx, key, account, result, time.Now(), []byte(tc.body))
 			}
@@ -81,7 +81,7 @@ func TestOpenAIUsageProtectionStillSamplesTextWithMediaNamesInStringsOrTools(t *
 			svc := &OpenAIGatewayService{groupAntiDistillation: protection}
 			key := &APIKey{UserID: 7, Group: &Group{ID: 1, Platform: PlatformOpenAI}}
 			for i := 0; i < 20; i++ {
-				result := &OpenAIForwardResult{Usage: OpenAIUsage{InputTokens: 2000, CacheReadKnown: true}}
+				result := &OpenAIForwardResult{Model: "public-model", Usage: OpenAIUsage{InputTokens: 2000, CacheReadKnown: true}}
 				svc.ObserveGroupAntiDistillationUsage(ctx, key, &Account{Platform: PlatformOpenAI}, result, time.Now(), []byte(body))
 			}
 			require.Len(t, cache.Observations(), 20, "text requests still reach the protection cache; atomic 20/18 enforcement is covered by repository adapter tests")
@@ -282,4 +282,20 @@ func TestOpenAIUsageProtectionWSPoolRetainsProgressiveMediaEvidence(t *testing.T
 	require.True(t, usage.cacheReadMediaObserved)
 	require.False(t, usage.CacheReadKnown)
 	require.Zero(t, usage.ImageInputTokens)
+}
+
+func TestOpenAIGroupProtectionExemptsStreamingAndUsesIngressModel(t *testing.T) {
+	protection, cache := antiDistillationTestService(t)
+	ctx := WithGroupAntiDistillationModel(context.Background(), "requested-model")
+	require.NoError(t, protection.SaveConfig(ctx, 1, GroupAntiDistillationConfig{Enabled: true, PauseMinutes: 5}))
+	svc := &OpenAIGatewayService{groupAntiDistillation: protection}
+	key := &APIKey{UserID: 7, Group: &Group{ID: 1, Platform: PlatformOpenAI}}
+	account := &Account{Platform: PlatformOpenAI}
+	for _, stream := range []bool{true, false} {
+		result := &OpenAIForwardResult{Model: "mapped-model", Stream: stream, Usage: OpenAIUsage{InputTokens: 100, CacheReadKnown: true}}
+		svc.ObserveGroupAntiDistillationUsage(ctx, key, account, result, time.Now(), []byte(`{"input":"hello"}`))
+	}
+	samples := cache.Observations()
+	require.Len(t, samples, 1)
+	require.Equal(t, GroupAntiDistillationScope{UserID: 7, GroupID: 1, Model: "requested-model"}, samples[0].scope)
 }
