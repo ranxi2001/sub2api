@@ -49,8 +49,11 @@ type cnOrderingHTTP struct {
 	amount float64
 }
 
-func (u cnOrderingHTTP) Do(_ *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+func (u cnOrderingHTTP) Do(r *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
 	body := fmt.Sprintf(`{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"%g"}]}`, u.amount)
+	if r.URL.Hostname() == "api.moonshot.cn" {
+		body = fmt.Sprintf(`{"code":0,"data":{"available_balance":%g}}`, u.amount)
+	}
 	return &http.Response{StatusCode: u.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 func (u cnOrderingHTTP) DoWithTLS(r *http.Request, p string, id int64, n int, _ *tlsfingerprint.Profile) (*http.Response, error) {
