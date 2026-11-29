@@ -67,6 +67,15 @@ jobs:
           fi
           test -z "$(git -C "$red" ls-files --others --exclude-standard)"
           git -C "$red" diff -- "$production" > "$evidence/red-production.diff"
+          # This unrelated v0.2.26 optimization fixture needs helper APIs absent
+          # from the exact historical filter. Keep both numeric oracles unchanged;
+          # candidate GREEN/main CI still execute the optimization fixture.
+          independent=backend/internal/service/gateway_thinking_filter_precheck_test.go
+          if ! git cat-file -e "$BASELINE_SHA:$independent" 2>/dev/null && test -f "$red/$independent"; then
+            test "$(git hash-object "$red/$independent")" = "$(git rev-parse "$CANDIDATE_SHA:$independent")"
+            printf '%s %s historical=absent\n' "$(git rev-parse "$CANDIDATE_SHA:$independent")" "$independent" >> "$evidence/independent-fixtures.txt"
+            rm -- "$red/$independent"
+          fi
           fixtures=(backend/internal/service/claude_apikey_signature_numbers_test.go backend/internal/service/claude_apikey_signature_retry_test.go backend/go.mod backend/go.sum .github/scripts/claude-signature-numbers-oracle.py .github/workflows/claude-signature-numbers.yml)
           for path in "${fixtures[@]}"; do
             blob="$(git rev-parse "$CANDIDATE_SHA:$path")"

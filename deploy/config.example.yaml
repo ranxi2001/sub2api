@@ -168,6 +168,19 @@ cors:
   allow_credentials: true
 
 # =============================================================================
+# MCP OAuth Configuration / MCP OAuth 配置
+# =============================================================================
+mcp:
+  # Canonical public MCP endpoint, e.g. https://example.com/api/v1/mcp.
+  # 固定的 MCP 对外地址，例如 https://example.com/api/v1/mcp。
+  # Leave empty to keep the management MCP and its OAuth endpoints disabled (default).
+  # 留空则关闭 MCP 及其 OAuth 接口（默认），不会回落到前端地址或请求中的 Host。
+  # HTTPS is required except localhost/loopback development; site-root /api/v1/mcp path, no trailing slash.
+  # 除 localhost/回环 IP 开发环境外必须使用 HTTPS；路径固定为站点根下的 /api/v1/mcp，末尾不加斜杠。
+  # Environment / 环境变量: MCP_PUBLIC_URL
+  public_url: ""
+
+# =============================================================================
 # Security Configuration
 # 安全配置
 # =============================================================================
@@ -304,6 +317,12 @@ gateway:
   # Takes precedence over owner opt-out, 400/409 history rebuild and lossy restart.
   # See docs/openai-legacy-compatibility.md; restart all traffic-serving nodes together.
   openai_legacy_compatibility_mode: false
+  # Opt out of OpenAI gateway transport cooldowns (30 seconds for network reachability, 10 minutes for rejected proxy credentials).
+  # Env: GATEWAY_DISABLE_OPENAI_TRANSPORT_ERROR_COOLDOWN=true; default false retains protection.
+  # Errors/Ops and bounded request failover remain; HTTP 401/403/429, quota/model limits,
+  # stream timeouts and token-refresh cooldowns are unchanged. Existing cooldowns and admin pauses are not cleared.
+  # With shared egress still broken, later requests retry it: this does not repair DNS/proxies or guarantee faster models.
+  disable_openai_transport_error_cooldown: false
   # Grok text Responses first-byte timeout (seconds, 0=disabled; default 120)
   # Grok 文本 Responses 首字节超时时间（秒，0=禁用；默认 120）
   grok_response_header_timeout: 120
@@ -644,6 +663,11 @@ gateway:
   # 30 秒。仅作用于普通共享 Redis 实现；account/user 槽位、Live 租约及
   # regional authority 不受影响。
   api_key_slot_ttl_seconds: 0
+  # On Antigravity Gemini Chat Completions and Responses streams, let the upstream decide
+  # whether to return thought summaries. Long silent thinking periods may hit the stream timeout.
+  # 让上游决定是否返回思考摘要。长时间没有数据的思考阶段可能触发流超时。
+  # Env: GATEWAY_ANTIGRAVITY_GEMINI_OMIT_INCLUDE_THOUGHTS
+  antigravity_gemini_omit_include_thoughts: false
   # Stream data interval timeout (seconds), 0=disable
   # 流数据间隔超时（秒），0=禁用
   stream_data_interval_timeout: 180

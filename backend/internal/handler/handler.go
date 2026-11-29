@@ -58,6 +58,7 @@ type Handlers struct {
 	Lottery          *LotteryHandler
 	Auth             *AuthHandler
 	User             *UserHandler
+	MCPOAuth         *MCPOAuthHandler
 	APIKey           *APIKeyHandler
 	Usage            *UsageHandler
 	UsageRecords     *UsageRecordsHandler

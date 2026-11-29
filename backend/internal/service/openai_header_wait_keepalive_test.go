@@ -78,6 +78,7 @@ func TestOpenAIHeaderWaitHeartbeatAcrossAttempts(t *testing.T) {
 	_, err := c.Writer.WriteString("data: semantic\n\n")
 	require.NoError(t, err)
 	require.True(t, openAIStreamClientOutputStarted(c, false))
+	require.Equal(t, len("data: semantic\n\n"), OpenAICompactKeepaliveAdjustedWrittenSize(c), "stopped header heartbeats must be subtracted exactly once")
 	require.Equal(t, prefix+"data: semantic\n\n", rec.Body.String())
 	svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{StreamKeepaliveInterval: 1}}}
 	stop := svc.startOpenAIHeaderWaitKeepalive(c, true)

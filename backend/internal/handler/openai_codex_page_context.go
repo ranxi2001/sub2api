@@ -20,7 +20,7 @@ func normalizeCodexPageContext(body []byte) ([]byte, bool) {
 }
 
 func normalizeCodexUntrustedContext(body []byte) ([]byte, bool) {
-	if !mayContainCodexCallOutputCandidate(body, "codex_apps_open_page", "codex_apps_selected_page_part_", "browser_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan") {
+	if !mayContainCodexCallOutputCandidate(body, "codex_apps_open_page", "codex_apps_selected_page_part_", "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan") {
 		return body, false
 	}
 	input := gjson.GetBytes(body, "input")
@@ -144,7 +144,7 @@ func validCodexPageSnapshot(text string) bool {
 
 func codexStandaloneContextName(name string) bool {
 	switch name {
-	case "browser_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan":
+	case "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan":
 		return true
 	}
 	return false

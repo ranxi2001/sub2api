@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import ProxiesView from '../ProxiesView.vue'
@@ -17,7 +18,7 @@ vi.mock('vue-i18n', async () => ({
 }))
 
 const mountView = () => shallowMount(ProxiesView, {
-  global: {
+  global: { plugins: [createPinia()],
     stubs: {
       AppLayout: { template: '<div><slot /></div>' },
       TablePageLayout: {

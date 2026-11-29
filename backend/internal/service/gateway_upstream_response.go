@@ -1025,6 +1025,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	needModelReplace := originalModel != mappedModel
 	clientModel := compositeClientModel(ctx, "")
 	status := &anthropicCompatStream{body: resp.Body, maxLineSize: maxLineSize, pump: &anthropicNativeLinePump{interval: streamInterval}}
+	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	var terminalFrames strings.Builder
 	pendingBytes := 0
 	useNoopDeltaKeepalive := c != nil && c.Request != nil && shouldUseClaudeCodeNoopDeltaKeepalive(c.GetHeader("User-Agent"))
@@ -1232,6 +1233,23 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		result := &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}
 		return result, fmt.Errorf("stream usage incomplete: client disconnected: %w", cause)
 	}
+	flushToolCarry := func() error {
+		if toolNameRestorer == nil || !c.Writer.Written() || status.clientDisconnected || c.Request.Context().Err() != nil || ctx.Err() != nil {
+			return nil
+		}
+		for _, data := range toolNameRestorer.flush() {
+			block := "event: content_block_delta\ndata: " + string(data) + "\n\n"
+			if _, err := io.WriteString(w, reverseToolNamesIfPresentString(c, block)); err != nil {
+				status.clientDisconnected = true
+				return err
+			}
+		}
+		if err := FlushGatewayResponse(w); err != nil {
+			status.clientDisconnected = true
+			return err
+		}
+		return nil
+	}
 	consumePending := func() error {
 		if len(pendingEventLines) == 0 {
 			return nil
@@ -1240,6 +1258,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		pendingEventLines = pendingEventLines[:0]
 		pendingBytes = 0
 		if err != nil {
+			if flushErr := flushToolCarry(); flushErr != nil {
+				return flushErr
+			}
 			var sseErr *sseStreamErrorEventError
 			if !errors.As(err, &sseErr) || c.Writer.Written() || usage.hasObservedTokens() {
 				message := "upstream stream protocol failure"
@@ -1265,7 +1286,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 		kind := gjson.Get(data, "type").String()
 		hold := kind == "message_stop" || (kind == "message_delta" && gjson.Get(data, "delta.stop_reason").String() != "")
-		for _, block := range outputBlocks {
+		for _, block := range restoreToolNameSSEBlocks(toolNameRestorer, outputBlocks) {
 			if hold {
 				if len(block) > 2*maxLineSize-terminalFrames.Len() {
 					return errAnthropicSSEFrameTooLarge
@@ -1314,6 +1335,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 						return clientGone(err)
 					}
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, err
+				}
+				if err := flushToolCarry(); err != nil {
+					return clientGone(err)
 				}
 				status.readErr = io.EOF
 				if failure := status.failure(); failure != nil {
@@ -1376,10 +1400,13 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 						ResponseBody:           body,
 						RetryableOnSameAccount: true,
 					}
-					if usesOpenAIOAuthRetryAffinity(account) && !classifyUpstreamTransportError(ev.err).Persistent {
+					if usesOpenAIOAuthRetryAffinity(account) && classifyUpstreamTransportError(ev.err) == upstreamTransportTransient {
 						failoverErr.preserveOpenAIOAuthBinding()
 					}
 					return nil, failoverErr
+				}
+				if err := flushToolCarry(); err != nil {
+					return clientGone(err)
 				}
 				sendErrorEvent("stream_read_error", disconnectMsg)
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", ev.err)
@@ -1487,12 +1514,6 @@ func (s *GatewayService) extractSSEUsagePatch(event map[string]any) *sseUsagePat
 		}
 
 		patch := extractAnthropicPromptPatch(usageObj)
-		// message_start may already meter output tokens. Preserve them when
-		// the client disconnects before the cumulative message_delta arrives.
-		if v, ok := parseSSEUsageInt(usageObj["output_tokens"]); ok {
-			patch.outputTokens = v
-			patch.hasOutputTokens = true
-		}
 		patch.hasInputTokens = true
 		if v, ok := parseSSEUsageInt(usageObj["input_tokens"]); ok {
 			patch.inputTokens = v
@@ -1506,6 +1527,12 @@ func (s *GatewayService) extractSSEUsagePatch(event map[string]any) *sseUsagePat
 			patch.hasCacheReadInput = true
 		}
 		applyAnthropicCacheReadAliases(patch, usageObj)
+		// message_start 可能已带非零 output_tokens；流在 message_delta 前中断时它是
+		// 唯一已观测到的输出用量。message_delta 的 output_tokens 是累计值，后续覆盖即可。
+		if v, ok := parseSSEUsageInt(usageObj["output_tokens"]); ok && v > 0 {
+			patch.outputTokens = v
+			patch.hasOutputTokens = true
+		}
 		if cc, ok := usageObj["cache_creation"].(map[string]any); ok {
 			if v, exists := parseSSEUsageInt(cc["ephemeral_5m_input_tokens"]); exists {
 				patch.cacheCreation5mTokens = v
