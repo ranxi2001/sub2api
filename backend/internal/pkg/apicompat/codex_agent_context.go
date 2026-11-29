@@ -179,7 +179,7 @@ func validCodexPageSnapshot(text string) bool {
 
 func codexStandaloneContextName(name string) bool {
 	switch name {
-	case "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan":
+	case "browser_info", "browser_tabs", "terminal_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan":
 		return true
 	}
 	return false
