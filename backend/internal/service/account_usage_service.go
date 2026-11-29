@@ -170,6 +170,20 @@ type WindowStats struct {
 	UpstreamErrors *int64 `json:"upstream_errors,omitempty"`
 }
 
+// MarshalJSON keeps confirmed lifetime zeroes explicit, including stale values.
+// Unknown first reads continue to omit lifetime fields instead of inventing zero.
+func (stats WindowStats) MarshalJSON() ([]byte, error) {
+	type plain WindowStats
+	if stats.LifetimeStatus == "ready" || stats.LifetimeStatus == "stale" {
+		return json.Marshal(struct {
+			plain
+			LifetimeTokens int64   `json:"lifetime_tokens"`
+			LifetimeCost   float64 `json:"lifetime_cost"`
+		}{plain(stats), stats.LifetimeTokens, stats.LifetimeCost})
+	}
+	return json.Marshal(plain(stats))
+}
+
 // UsageProgress 使用量进度
 type UsageProgress struct {
 	Utilization        float64      `json:"utilization"`                   // 使用率百分比 (0-100+，100表示100%)

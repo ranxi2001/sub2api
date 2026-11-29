@@ -927,6 +927,8 @@ const autoRefreshFetching = ref(false)
 let autoRefreshAbortController: AbortController | null = null
 let accountViewDisposed = false
 let accountListContextVersion = 0
+let accountReadSequence = 0
+let accountAppliedReadSequence = 0
 const AUTO_REFRESH_SILENT_WINDOW_MS = 15000
 const autoRefreshSilentUntil = ref(0)
 const hasPendingListSync = ref(false)
@@ -1100,7 +1102,7 @@ const queueBatchedUsage = (account: Account, options?: { force?: boolean }) => {
 const refreshTodayStatsBatch = async () => {
   if (accountViewDisposed) return
   const ids = accounts.value.map(account => account.id)
-  const context = JSON.stringify([accountListContextVersion, ids, pagination.page, params])
+  const context = JSON.stringify([accountListContextVersion, [...ids].sort((a, b) => a - b), pagination.page, params])
   if (todayStatsLoading.value && context === todayStatsContext) return
   todayStatsAbort?.abort()
   const seq = ++todayStatsReqSeq.value
@@ -1500,7 +1502,8 @@ const upstreamBillingRateContextKey = () => JSON.stringify({
 const applyUpstreamBillingRateSnapshots = async (
   result: NonNullable<Awaited<ReturnType<typeof adminAPI.accounts.getUpstreamBillingRatesWithEtag>>['data']>,
   requestContextKey: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  readSequence: number
 ) => {
   const nextIDs = result.items.map(item => item.account_id)
   const currentIDs = accounts.value.map(account => account.id)
@@ -1515,7 +1518,8 @@ const applyUpstreamBillingRateSnapshots = async (
       { ...toRaw(params), lite: '1' },
       { signal }
     )
-    if (signal.aborted || loading.value || requestContextKey !== upstreamBillingRateContextKey()) return
+    if (signal.aborted || loading.value || requestContextKey !== upstreamBillingRateContextKey() || readSequence < accountAppliedReadSequence) return
+    accountAppliedReadSequence = readSequence
     pagination.total = page.total
     pagination.pages = page.pages
     mergeAccountsIncrementally(page.items)
@@ -1524,6 +1528,7 @@ const applyUpstreamBillingRateSnapshots = async (
     return
   }
 
+  accountAppliedReadSequence = readSequence
   const itemsByID = new Map(result.items.map(item => [item.account_id, item]))
   let changed = !sameAccountIDOrder(nextIDs, currentIDs)
   const nextAccounts = nextIDs.map(id => {
@@ -1570,8 +1575,10 @@ const refreshUpstreamBillingRates = async (force = false) => {
   )) return
 
   const controller = new AbortController()
-  // A newer compact read must not be overwritten by an older list response.
-  cancelAutoRefreshRequest()
+  // Routine readers do not cancel each other: only a successfully applied
+  // newer response supersedes an older one. Explicit probes may cancel lists.
+  const readSequence = ++accountReadSequence
+  if (force) cancelAutoRefreshRequest()
   upstreamBillingRateAbortController = controller
   upstreamBillingRateRefreshing.value = true
   try {
@@ -1583,13 +1590,14 @@ const refreshUpstreamBillingRates = async (force = false) => {
       buildUpstreamBillingRateFilters(),
       { etag: force ? null : upstreamBillingRateETag.value, signal: controller.signal }
     )
-    if (controller.signal.aborted || loading.value || requestContextKey !== upstreamBillingRateContextKey()) return
+    if (controller.signal.aborted || loading.value || requestContextKey !== upstreamBillingRateContextKey() || readSequence < accountAppliedReadSequence) return
     upstreamBillingReadError.value = false
     if (result.etag) upstreamBillingRateETag.value = result.etag
     if (!result.notModified && result.data) {
-      await applyUpstreamBillingRateSnapshots(result.data, requestContextKey, controller.signal)
+      await applyUpstreamBillingRateSnapshots(result.data, requestContextKey, controller.signal, readSequence)
     }
   } catch (error) {
+    if (controller.signal.aborted || accountViewDisposed || readSequence < accountAppliedReadSequence) return
     upstreamBillingRateETag.value = null
     const refreshError = error as { name?: string; code?: string }
     if (refreshError.name !== 'AbortError' && refreshError.name !== 'CanceledError' && refreshError.code !== 'ERR_CANCELED') {
@@ -1607,7 +1615,7 @@ const refreshUpstreamBillingRates = async (force = false) => {
 const refreshVisibleStats = () => {
   if (accountViewDisposed || document.hidden || loading.value || !accounts.value.length || isAnyModalOpen.value || menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value) return
   void refreshTodayStatsBatch()
-  if (!autoRefreshEnabled.value) void refreshUpstreamBillingRates()
+  void refreshUpstreamBillingRates()
 }
 useIntervalFn(refreshVisibleStats, 30_000)
 
@@ -1674,6 +1682,22 @@ watch(loading, (isLoading, wasLoading) => {
     })
   }
 })
+
+watch(
+  () => accounts.value.map(account => account.id).sort((a, b) => a - b).join(','),
+  () => {
+    todayStatsAbort?.abort()
+    todayStatsReqSeq.value++
+    todayStatsLoading.value = false
+    todayStatsError.value = null
+    const ids = new Set(accounts.value.map(account => String(account.id)))
+    todayStatsByAccountId.value = Object.fromEntries(Object.entries(todayStatsByAccountId.value).filter(([id]) => ids.has(id)))
+    // load() already starts the initial/page read. A declaration-only membership
+    // change has no load() caller, so it must start its own stats read here.
+    if (!loading.value) void refreshTodayStatsBatch()
+  },
+  { flush: 'sync' }
+)
 
 watch(accounts, (rows) => {
   const visibleIDs = new Set(rows.map((row) => String(row.id)))
@@ -1800,8 +1824,7 @@ const refreshAccountsIncrementally = async () => {
   syncAccountListDerivedParams()
   const requestContextVersion = accountListContextVersion
   const controller = new AbortController()
-  // Both readers write the same rows; the newer request owns the update.
-  upstreamBillingRateAbortController?.abort()
+  const readSequence = ++accountReadSequence
   autoRefreshAbortController = controller
   autoRefreshFetching.value = true
   const upgradeStateRefresh = loadConcurrencyUpgradeState()
@@ -1824,7 +1847,7 @@ const refreshAccountsIncrementally = async () => {
     )
 
     // A sort/filter/page change may finish while this refresh is in flight.
-    if (controller.signal.aborted || !autoRefreshEnabled.value || requestContextVersion !== accountListContextVersion) return
+    if (controller.signal.aborted || !autoRefreshEnabled.value || requestContextVersion !== accountListContextVersion || readSequence < accountAppliedReadSequence) return
 
     if (result.etag) {
       autoRefreshETag.value = result.etag
@@ -1832,6 +1855,7 @@ const refreshAccountsIncrementally = async () => {
     if (!result.notModified && result.data) {
       pagination.total = result.data.total || 0
       pagination.pages = result.data.pages || 0
+      accountAppliedReadSequence = readSequence
       mergeAccountsIncrementally(result.data.items || [])
       hasPendingListSync.value = false
     }

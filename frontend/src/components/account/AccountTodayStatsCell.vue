@@ -18,7 +18,7 @@
       <div class="flex min-w-0 items-center gap-1">
         <span class="min-w-0 truncate text-gray-500 dark:text-gray-400">{{ t('admin.accounts.stats.lifetimeTokens') }}:</span>
         <span class="whitespace-nowrap font-medium text-gray-900 dark:text-gray-100">{{
-          props.stats.lifetime_status === 'ready' || props.stats.lifetime_tokens != null ? formatTokens(props.stats.lifetime_tokens ?? 0) : '—'
+          ['ready', 'stale'].includes(props.stats.lifetime_status ?? '') || props.stats.lifetime_tokens != null ? formatTokens(props.stats.lifetime_tokens ?? 0) : '—'
         }}</span>
       </div>
       <div class="flex min-w-0 items-center gap-1">
@@ -30,7 +30,7 @@
       <div class="flex min-w-0 items-center gap-1">
         <span class="min-w-0 truncate text-gray-500 dark:text-gray-400">{{ t('admin.accounts.stats.lifetimeCost') }}:</span>
         <span class="whitespace-nowrap font-medium text-gray-900 dark:text-gray-100">{{
-          props.stats.lifetime_status === 'ready' || props.stats.lifetime_cost != null ? formatCurrency(props.stats.lifetime_cost ?? 0) : '—'
+          ['ready', 'stale'].includes(props.stats.lifetime_status ?? '') || props.stats.lifetime_cost != null ? formatCurrency(props.stats.lifetime_cost ?? 0) : '—'
         }}</span>
       </div>
       <!-- Upstream errors (absent when ops monitoring is disabled) -->
