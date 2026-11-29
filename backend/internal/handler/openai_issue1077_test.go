@@ -42,6 +42,9 @@ func (r *issue1077Repo) SetTempUnschedulable(_ context.Context, id int64, _ time
 	return nil
 }
 func (r *issue1077Repo) UpdateExtra(context.Context, int64, map[string]any) error { return nil }
+func (r *issue1077Repo) UpdateSessionWindow(context.Context, int64, *time.Time, *time.Time, string) error {
+	return nil
+}
 
 // Records the exact identity used by each durable boundary. A canceled A hold
 // cannot be started or completed as B's request.
@@ -78,13 +81,18 @@ func (l *issue1077Ledger) Complete(_ context.Context, e ledger.Event) error {
 	return nil
 }
 
+type issue1077HTTPCase struct {
+	name, refusal, extra, streamFailure                                              string
+	turnState                                                                        string
+	handshakeState, noEligible, followup                                             bool
+	knownUsage                                                                       bool
+	before                                                                           []string
+	status, switches                                                                 int
+	prewarm, metered, cancelFail, cancelClient, committed, failB, wantB, streamQuota bool
+}
+
 func TestIssue1077HandlerSamePOST(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	for _, tc := range []struct {
-		name, refusal, extra                                                             string
-		status, switches                                                                 int
-		prewarm, metered, cancelFail, cancelClient, committed, failB, wantB, streamQuota bool
-	}{
+	runIssue1077HandlerSamePOST(t, []issue1077HTTPCase{
 		{name: "stream_quota", switches: 1, streamQuota: true},
 		{name: "credential", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, wantB: true},
 		{name: "quota", status: 429, refusal: `{"error":{"type":"usage_limit_reached"}}`, switches: 1, wantB: true},
@@ -102,19 +110,38 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 		{name: "quota_conflict", status: 429, refusal: `{"error":{"code":"rate_limit_exceeded","type":"usage_limit_reached"}}`, switches: 1},
 		{name: "bound_vector_store", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, extra: `,"tools":[{"type":"file_search","vector_store_ids":["vs_A"]}]`, switches: 1},
 		{name: "bound_container", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, extra: `,"tools":[{"type":"code_interpreter","container":"container_A"}]`, switches: 1},
-	} {
+	})
+}
+
+// Shared production Responses -> Forward -> disposable WS network harness.
+func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			var aHandshakes, bHandshakes, aGenerations, bGenerations atomic.Int32
 			var mu sync.Mutex
-			var bWire [][]byte
+			var bWire, aWire [][]byte
+			var aHeaders, bHeaders http.Header
+			var closed atomic.Int32
+
 			peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				isA := r.Header.Get("Authorization") == "Bearer fixture-A"
+				mu.Lock()
+				if isA {
+					aHeaders = r.Header.Clone()
+				} else {
+					bHeaders = r.Header.Clone()
+				}
+				mu.Unlock()
+				if tc.handshakeState {
+					w.Header().Set("X-Codex-Turn-State", fmt.Sprintf("state-%t", isA))
+				}
 				if isA {
 					aHandshakes.Add(1)
 				}
-				if isA && !tc.streamQuota {
+				if isA && !tc.streamQuota && tc.streamFailure == "" {
 					if tc.cancelClient {
 						cancel()
 					}
@@ -136,9 +163,31 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 					return
 				}
 				defer conn.CloseNow()
+				defer closed.Add(1)
 				for {
 					_, raw, err := conn.Read(r.Context())
 					if err != nil {
+						return
+					}
+					if isA && tc.streamFailure != "" {
+						aGenerations.Add(1)
+						mu.Lock()
+						aWire = append(aWire, append([]byte(nil), raw...))
+						mu.Unlock()
+						for _, frame := range tc.before {
+							_ = conn.Write(r.Context(), ws.MessageText, []byte(frame))
+						}
+						if tc.cancelClient {
+							cancel()
+						}
+						if tc.streamFailure == "close" {
+							return
+						}
+						if tc.streamFailure == "timeout" {
+							_, _, _ = conn.Read(r.Context()) // wait for the gateway's bounded read deadline to close the lease
+							return
+						}
+						_ = conn.Write(r.Context(), ws.MessageText, []byte(tc.streamFailure))
 						return
 					}
 					if tc.streamQuota {
@@ -153,7 +202,15 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 						bWire = append(bWire, append([]byte(nil), raw...))
 						mu.Unlock()
 					}
-					if err := conn.Write(r.Context(), ws.MessageText, []byte(`{"type":"response.completed","response":{"id":"resp_issue1077","model":"gpt-5.4","status":"completed","output":[],"usage":{"input_tokens":7,"output_tokens":2}}}`)); err != nil {
+					response := `{"type":"response.completed","response":{"id":"resp_issue1077","model":"gpt-5.4","status":"completed","output":[],"usage":{"input_tokens":7,"output_tokens":2}}}`
+					if tc.followup {
+						output := `[{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"lookup","arguments":"{\"n\":9007199254740993}","status":"completed"}]`
+						if bGenerations.Load() > 1 {
+							output = `[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}]`
+						}
+						response = fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_issue1099_%d","model":"gpt-5.4","status":"completed","output":%s,"usage":{"input_tokens":7,"output_tokens":2}}}`, bGenerations.Load(), output)
+					}
+					if err := conn.Write(r.Context(), ws.MessageText, []byte(response)); err != nil {
 						return
 					}
 				}
@@ -182,12 +239,16 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 			cfg.Gateway.OpenAIWS.PrewarmGenerateEnabled = tc.prewarm
 			cfg.Gateway.OpenAIWS.ReadTimeoutSeconds = 2
 			groupID := int64(777)
-			a := service.Account{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{groupID}, Credentials: map[string]any{"access_token": "fixture-A"}, Extra: map[string]any{"openai_oauth_responses_websockets_v2_enabled": true, "openai_oauth_responses_websockets_v2_mode": service.OpenAIWSIngressModeCtxPool, "openai_oauth_ws_sse_acceleration": true}}
+			a := service.Account{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{groupID}, Credentials: map[string]any{"access_token": "fixture-A", "chatgpt_account_id": "fixture-account-A"}, Extra: map[string]any{"openai_oauth_responses_websockets_v2_enabled": true, "openai_oauth_responses_websockets_v2_mode": service.OpenAIWSIngressModeCtxPool, "openai_oauth_ws_sse_acceleration": true}}
 			b := a
 			b.ID = 2
 			b.Priority = 1
-			b.Credentials = map[string]any{"access_token": "fixture-B"}
-			repo := &issue1077Repo{openAIWSFailoverHandlerAccountRepoStub: openAIWSFailoverHandlerAccountRepoStub{accounts: []service.Account{a, b}}}
+			b.Credentials = map[string]any{"access_token": "fixture-B", "chatgpt_account_id": "fixture-account-B"}
+			accounts := []service.Account{a, b}
+			if tc.noEligible {
+				accounts = accounts[:1]
+			}
+			repo := &issue1077Repo{openAIWSFailoverHandlerAccountRepoStub: openAIWSFailoverHandlerAccountRepoStub{accounts: accounts}}
 			usage := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
 			meterLedger := &issue1077Ledger{}
 			if tc.cancelFail {
@@ -202,9 +263,16 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 			up := &incompleteRegionalHTTP{}
 			gateway := service.NewOpenAIGatewayService(repo, nil, usage, nil, nil, nil, nil, nil, cfg, nil, nil, service.NewBillingService(cfg, nil), service.NewRateLimitService(repo, nil, cfg, nil, nil), nil, up, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, options...)
 			t.Cleanup(gateway.CloseOpenAIWSPool)
+			if tc.streamFailure != "" {
+				defer func() {
+					gateway.CloseOpenAIWSPool()
+					require.Eventually(t, func() bool { return closed.Load() == aHandshakes.Load()+bHandshakes.Load() }, time.Second, time.Millisecond, "all disposable WS leases close, including negatives")
+				}()
+			}
 			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
-			h := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(nil), billing, service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
+			slots := &helperConcurrencyCacheStub{accountSeq: []bool{true, true, true}, userSeq: []bool{true, true}}
+			h := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(slots), billing, service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
 			h.maxAccountSwitches = tc.switches
 			key := &service.APIKey{ID: 7772, UserID: 7773, AllowLongContext: true, GroupID: &groupID, User: &service.User{ID: 7773, Status: service.StatusActive}, Group: &service.Group{ID: groupID, Platform: service.PlatformOpenAI, Status: service.StatusActive}}
 			router := gin.New()
@@ -222,14 +290,21 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				}
 			})
 			router.POST("/v1/responses", func(c *gin.Context) { posts.Add(1); h.Responses(c) })
-			body := `{"model":"gpt-5.4","input":[{"role":"user","content":"synthetic text"}],"max_output_tokens":10,"stream":true` + tc.extra + `}`
+			body := `{"model":"gpt-5.4","prompt_cache_key":"fixture1099-cache","input":[{"role":"user","content":"synthetic text"}],"max_output_tokens":10,"stream":true` + tc.extra + `}`
 			if tc.metered {
 				body = `{"model":"gpt-5.4","input":"synthetic text","max_output_tokens":10,"stream":true}`
 			}
 			request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/responses", strings.NewReader(body))
 			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Session-Id", "fixture1099-session")
+			if tc.turnState != "" {
+				request.Header.Set("X-Codex-Turn-State", tc.turnState)
+			}
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, request)
+			slots.mu.Lock()
+			require.Equal(t, slots.accountAcquireCalls, slots.accountReleaseCalls, "all attempted account slots released")
+			slots.mu.Unlock()
 			require.EqualValues(t, 1, posts.Load())
 			t.Logf("fixture wire result: status=%d A=%d B=%d body=%s", rec.Code, aHandshakes.Load(), bHandshakes.Load(), rec.Body.String())
 			if tc.name == "bound_vector_store" || tc.name == "bound_container" {
@@ -255,12 +330,46 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				require.Equal(t, int64(429), gjson.Get(job.entry.ErrorBody, "error.status").Int())
 				return
 			}
-			require.Zero(t, aGenerations.Load(), "A handshake refusal receives zero generation/prewarm frames")
+			if tc.wantB {
+				require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST ISSUE1099_SAME_POST: B must be reached in the original POST")
+			}
+			if tc.streamFailure != "" {
+				require.EqualValues(t, 1, aGenerations.Load())
+				if !tc.cancelClient && strings.Contains(tc.streamFailure, "usage_limit_reached") {
+					require.Contains(t, repo.rateLimitedIDs, int64(1), "ISSUE1099_COOLDOWN: both error envelope forms cool A")
+					if strings.Contains(tc.streamFailure, "resets_in_seconds") {
+						require.Greater(t, time.Until(*repo.accounts[0].RateLimitResetAt), 4*time.Minute, "nested quota reset must survive normalization")
+					}
+				}
+			} else {
+				require.Zero(t, aGenerations.Load(), "A handshake refusal receives zero generation/prewarm frames")
+			}
 			if !tc.wantB {
+				if tc.streamFailure != "" {
+					require.Zero(t, bGenerations.Load(), "unsafe or exhausted POST cannot submit B")
+					if !tc.cancelClient {
+						terminal := strings.Count(rec.Body.String(), `"type":"response.failed"`)
+						if rec.Code >= 400 {
+							terminal++
+						}
+						require.Equal(t, 1, terminal, "failure must have one terminal")
+						if rec.Code >= 400 {
+							require.Contains(t, rec.Header().Get("Content-Type"), "application/json", "uncommitted failure must have matching wire format")
+							require.Empty(t, rec.Header().Get("X-Accel-Buffering"), "JSON failures must not retain prepared streaming headers")
+						}
+					}
+				}
 				if tc.name == "relay" || tc.name == "bare" || tc.name == "proxy" {
 					require.Empty(t, repo.stateWrites, "relay/proxy refusal must not mutate selected credential state")
 				}
-				if tc.metered {
+				if tc.metered && tc.streamFailure != "" {
+					require.Len(t, meterLedger.reserved, 1)
+					require.Equal(t, []string{"same-post-account-1"}, meterLedger.started, "regional negative must actually submit A")
+					require.Empty(t, meterLedger.canceled, "a sent attempt cannot be certified unsent")
+					require.Empty(t, meterLedger.events, "unknown final usage retains the hold")
+					require.Empty(t, usage.created, "no fabricated zero usage")
+				}
+				if tc.metered && tc.streamFailure == "" {
 					require.Len(t, meterLedger.reserved, 1)
 					require.Equal(t, []string{"same-post-account-1"}, meterLedger.canceled)
 					require.Empty(t, meterLedger.started)
@@ -270,7 +379,7 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				require.Zero(t, bGenerations.Load())
 				return
 			}
-			require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST: B must be reached in the original POST")
+			require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST ISSUE1099_SAME_POST: B must be reached in the original POST")
 			if tc.status == 401 {
 				require.Contains(t, repo.stateWrites, int64(1), "explicit credential rejection applies the existing account policy")
 			}
@@ -281,7 +390,20 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 			require.EqualValues(t, 1, bGenerations.Load())
 			require.Equal(t, 1, strings.Count(rec.Body.String(), `"type":"response.completed"`))
 			require.NotContains(t, rec.Body.String(), "response.failed")
+			if tc.streamFailure != "" {
+				require.NotContains(t, rec.Body.String(), "codex.rate_limits", "A control metadata must stay private")
+				if tc.handshakeState {
+					require.Equal(t, "state-false", rec.Header().Get("X-Codex-Turn-State"), "only B handshake state may be delivered")
+				}
+			}
 			mu.Lock()
+			require.Len(t, bWire, 1)
+			if tc.streamFailure != "" {
+				require.Len(t, aWire, 1)
+				require.Empty(t, bHeaders.Get("X-Codex-Turn-State"), "B must not inherit A handshake state")
+				require.NotEqual(t, aHeaders.Get("Session-Id"), bHeaders.Get("Session-Id"), "account identity namespaces differ")
+				require.NotEqual(t, gjson.GetBytes(aWire[0], "prompt_cache_key").String(), gjson.GetBytes(bWire[0], "prompt_cache_key").String(), "cache namespaces differ")
+			}
 			require.Len(t, bWire, 1)
 			if tc.metered {
 				require.Equal(t, "synthetic text", gjson.GetBytes(bWire[0], "input.0.content").String())
@@ -289,6 +411,11 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				require.JSONEq(t, gjson.Get(body, "input").Raw, gjson.GetBytes(bWire[0], "input").Raw)
 			}
 			if tc.extra != "" {
+				if instructions := gjson.Get(body, "instructions"); instructions.Exists() {
+					require.Equal(t, instructions.String(), gjson.GetBytes(bWire[0], "instructions").String())
+				} else {
+					require.NotEmpty(t, gjson.GetBytes(bWire[0], "instructions").String(), "Codex adds its default instructions when omitted")
+				}
 				require.JSONEq(t, gjson.Get(body, "tools").Raw, gjson.GetBytes(bWire[0], "tools").Raw)
 			}
 			mu.Unlock()
@@ -304,6 +431,16 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				require.Equal(t, int64(2), meterLedger.reserved[1].AccountID)
 				require.Empty(t, usage.created, "legacy usage must not double-bill a metered result")
 			} else {
+				if tc.knownUsage {
+					select {
+					case log := <-usage.created:
+						require.Equal(t, int64(1), log.AccountID, "known A usage must survive the actual RecordUsage path")
+						require.Equal(t, 3, log.InputTokens)
+						require.Equal(t, 1, log.OutputTokens)
+					case <-time.After(3 * time.Second):
+						t.Fatal("missing A known usage")
+					}
+				}
 				select {
 				case log := <-usage.created:
 					require.Equal(t, int64(2), log.AccountID)
@@ -312,8 +449,42 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				case <-time.After(3 * time.Second):
 					t.Fatal("missing B usage")
 				}
-				require.Empty(t, usage.created, "A must not create usage")
+				require.Empty(t, usage.created, "each known attempt must create usage exactly once; unknown A has no row")
 			}
+			if tc.followup {
+				followBody := `{"model":"gpt-5.4","stream":true,"instructions":"fixture instruction","tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"n":{"type":"integer","maximum":9007199254740993}}}}],"input":[{"role":"user","content":"synthetic text"},{"type":"function_call","call_id":"call_fixture","name":"lookup","arguments":"{\"n\":9007199254740993}","status":"completed"},{"type":"function_call_output","call_id":"call_fixture","output":"fixture result"}]}`
+				followReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/responses", strings.NewReader(followBody))
+				followReq.Header = request.Header.Clone()
+				followRec := httptest.NewRecorder()
+				router.ServeHTTP(followRec, followReq)
+				require.Contains(t, followRec.Body.String(), `"type":"response.completed"`, "next tool turn must complete on B")
+				require.NotContains(t, followRec.Body.String(), "response.failed")
+				require.EqualValues(t, 2, posts.Load())
+				require.EqualValues(t, 1, aGenerations.Load())
+				require.EqualValues(t, 2, bGenerations.Load(), "one submit for each actual B turn")
+				mu.Lock()
+				require.Len(t, bWire, 2)
+				require.Equal(t, "fc_fixture", gjson.GetBytes(bWire[1], "input.1.call_id").String(), "Codex normalizes legacy function call IDs")
+				require.Equal(t, "fc_fixture", gjson.GetBytes(bWire[1], "input.2.call_id").String(), "tool output must retain the same normalized call identity")
+				require.Equal(t, "fixture result", gjson.GetBytes(bWire[1], "input.2.output").String())
+				require.Equal(t, "9007199254740993", gjson.GetBytes(bWire[1], "tools.0.parameters.properties.n.maximum").Raw)
+				mu.Unlock()
+				select {
+				case log := <-usage.created:
+					require.Equal(t, int64(2), log.AccountID)
+				case <-time.After(3 * time.Second):
+					t.Fatal("missing tool-turn usage")
+				}
+				require.Empty(t, usage.created)
+				slots.mu.Lock()
+				require.Equal(t, slots.accountAcquireCalls, slots.accountReleaseCalls, "tool-turn slots released")
+				slots.mu.Unlock()
+			}
+			gateway.CloseOpenAIWSPool()
+			if tc.streamFailure == "" {
+				return
+			}
+			require.Eventually(t, func() bool { return closed.Load() == aHandshakes.Load()+bHandshakes.Load() }, time.Second, time.Millisecond, "all disposable WS leases close")
 		})
 	}
 }

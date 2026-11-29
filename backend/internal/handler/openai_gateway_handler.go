@@ -1278,7 +1278,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			service.SetOpsLatencyMs(c, service.OpsTimeToFirstTokenMsKey, int64(*result.FirstTokenMs))
 		}
 		// #5148 对齐：错误返回携带的部分 result（流中断前上游已计量的 usage）照常
-		// 入账；failover 错误恒定 result=nil，不会重复计费。
+		// 入账；额度拒绝换号时也保留被拒账号已明确返回的部分 usage。
 		submitResponsesUsage := func(res *service.OpenAIForwardResult) {
 			if res == nil {
 				return
@@ -1357,6 +1357,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			} else {
 				var failoverErr *service.UpstreamFailoverError
 				if errors.As(err, &failoverErr) {
+					if failoverErr.Reason == service.OpenAIWSSSEQuotaRejectedReason {
+						submitResponsesUsage(result)
+					}
 					if failoverErr.HeaderTimeoutSubmitted {
 						headerTimeoutRetries++
 						reqLog.Warn("openai.header_timeout_failover",
