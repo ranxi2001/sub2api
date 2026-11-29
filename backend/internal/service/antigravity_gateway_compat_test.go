@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -196,6 +197,286 @@ func TestAntigravityCompatToolSchemaItemsMatchSelectedType(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, http.StatusOK, recorder.Code)
 			require.JSONEq(t, expected, gjson.GetBytes(forwarded, "request.tools.0.functionDeclarations.0.parameters").Raw)
+		})
+	}
+}
+
+func TestConvertAntigravityCompatResponsesToAnthropic_VersionlessCodex(t *testing.T) {
+	const identity = "You are Codex, a coding agent."
+	const task = "\n  Keep subsequent instructions and GPT-6 model ids."
+	for _, placement := range []string{"instructions", "system/string", "system/array", "developer/string", "developer/array"} {
+		for _, text := range []string{identity + task, "Example:\n" + identity, identity + "example", "You are Codex, a coding agent helping with tests."} {
+			t.Run(placement+"/"+text, func(t *testing.T) {
+				input := []map[string]any{{"role": "user", "content": identity}}
+				body := map[string]any{
+					"model": "gemini-3.1-pro-high",
+					"tools": []map[string]any{{
+						"type": "function", "name": "example", "description": identity,
+						"parameters": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]string{"type": "string", "description": identity}}},
+					}},
+				}
+				if placement == "instructions" {
+					body["instructions"] = text
+				} else {
+					role, form, _ := strings.Cut(placement, "/")
+					var content any = text
+					if form == "array" {
+						content = []map[string]string{{"type": "input_text", "text": text}}
+					}
+					input = append([]map[string]any{{"role": role, "content": content}}, input...)
+				}
+				body["input"] = input
+				encoded, err := json.Marshal(body)
+				require.NoError(t, err)
+				var request apicompat.ResponsesRequest
+				require.NoError(t, json.Unmarshal(encoded, &request))
+				got, err := convertAntigravityCompatResponsesToAnthropic(&request)
+				require.NoError(t, err)
+				want := text
+				if text == identity+task {
+					want = "You are an AI agent." + task
+				}
+				var system string
+				require.NoError(t, json.Unmarshal(got.System, &system))
+				require.Equal(t, want, system)
+				require.Len(t, got.Messages, 1)
+				require.Equal(t, "user", got.Messages[0].Role)
+				var userText string
+				require.NoError(t, json.Unmarshal(got.Messages[0].Content, &userText))
+				require.Equal(t, identity, userText)
+				require.Len(t, got.Tools, 1)
+				require.Equal(t, "example", got.Tools[0].Name)
+				require.Equal(t, identity, got.Tools[0].Description)
+				require.JSONEq(t, gjson.GetBytes(encoded, "tools.0.parameters").Raw, string(got.Tools[0].InputSchema))
+			})
+		}
+	}
+}
+
+func TestAntigravitySystemIdentityAcrossProtocols(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const task = "\nKeep GPT-5.6, gpt-6 and Claude model ids unchanged."
+	for _, identity := range []string{"You are Codex, based on GPT-5.6.", "You are Codex, an agent based on GPT-6.", "You are Codex, a coding agent.", "You are GPT-6 running in the Codex CLI.", "You are Claude Code, Anthropic's official CLI for Claude."} {
+		for _, model := range []string{"gemini-3.1-pro-high", "claude-sonnet-4-6"} {
+			for _, protocol := range []string{"responses", "chat", "messages"} {
+				for _, arraySystem := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%s/%s/array=%t", identity, model, protocol, arraySystem), func(t *testing.T) {
+						text := "x-anthropic-billing-header: cc_version=example;\n" + identity + task
+						var system any = text
+						if arraySystem {
+							system = []map[string]any{{"type": "text", "text": text}}
+						}
+						request := map[string]any{"model": model, "max_tokens": 128}
+						switch protocol {
+						case "responses":
+							request["input"] = identity
+							request["instructions"] = text
+							if arraySystem {
+								delete(request, "instructions")
+								request["input"] = []map[string]any{
+									{"type": "message", "role": "developer", "content": []map[string]string{{"type": "input_text", "text": text}}},
+									{"type": "message", "role": "user", "content": identity},
+								}
+							}
+						case "chat":
+							request["messages"] = []map[string]any{{"role": "system", "content": system}, {"role": "user", "content": identity}}
+						case "messages":
+							request["system"] = system
+							request["messages"] = []map[string]any{{"role": "user", "content": identity}}
+						}
+						body, err := json.Marshal(request)
+						require.NoError(t, err)
+						var forwarded []byte
+						upstream := &queuedHTTPUpstreamStub{
+							responses: []*http.Response{antigravityCompatSuccessResponse()},
+							onCall: func(req *http.Request, _ *queuedHTTPUpstreamStub) {
+								forwarded, err = io.ReadAll(req.Body)
+								require.NoError(t, err)
+							},
+						}
+						svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, upstream)
+						account := newAntigravityCompatAccount(AccountTypeOAuth)
+						c, _ := newAntigravityCompatContext(http.MethodPost, "/v1/"+protocol, body)
+						switch protocol {
+						case "responses":
+							_, err = svc.ForwardAsResponses(context.Background(), c, account, body, nil)
+						case "chat":
+							_, err = svc.ForwardAsChatCompletions(context.Background(), c, account, body, nil)
+						case "messages":
+							_, err = svc.Forward(context.Background(), c, account, body, false)
+						}
+						require.NoError(t, err)
+						systemText := gjson.GetBytes(forwarded, "request.systemInstruction.parts").Raw
+						require.Contains(t, systemText, "You are an AI agent.")
+						require.Contains(t, systemText, "Keep GPT-5.6, gpt-6 and Claude model ids unchanged.")
+						require.NotContains(t, systemText, identity)
+						require.NotContains(t, systemText, "x-anthropic-billing-header:")
+						require.Equal(t, identity, gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String())
+						require.Equal(t, model, gjson.GetBytes(forwarded, "model").String())
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestAntigravitySystemIdentityMultipleBlocksForward(test *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const model = "gemini-3.1-pro-high"
+	const stale = "You are Codex, based on GPT-6."
+	const otherStale = "You are Claude Code, Anthropic's official CLI for Claude."
+	const benign = "Keep GPT-5.6, gpt-6 and Claude model ids unchanged."
+	const quoted = `"You are Codex, based on GPT-6."`
+	const embedded = "Example identity:\nYou are Codex, based on GPT-6."
+	const userText = stale + "\n" + otherStale
+	for _, scenario := range []struct {
+		name   string
+		blocks []string
+	}{
+		{"benign_then_stale", []string{benign, stale}},
+		{"native_then_stale", []string{"You are Antigravity, a helpful assistant.", stale}},
+		{"multiple_stale", []string{stale, otherStale}},
+	} {
+		for _, protocol := range []string{"responses", "chat", "messages"} {
+			for _, separateMessages := range []bool{false, true} {
+				if protocol == "messages" && separateMessages {
+					continue
+				}
+				test.Run(fmt.Sprintf("%s/%s/separate=%t", scenario.name, protocol, separateMessages), func(test *testing.T) {
+					texts := append(append([]string{}, scenario.blocks...), quoted, embedded, benign)
+					blocks := make([]map[string]any, 0, len(texts))
+					for _, text := range texts {
+						blocks = append(blocks, map[string]any{"type": "text", "text": text})
+					}
+					request := map[string]any{"model": model, "max_tokens": 128}
+					tool := map[string]any{"name": "example", "description": userText, "parameters": map[string]any{"type": "object"}}
+					switch protocol {
+					case "responses", "chat":
+						if protocol == "responses" {
+							for _, block := range blocks {
+								block["type"] = "input_text"
+							}
+							tool["type"] = "function"
+							request["tools"] = []any{tool}
+						} else {
+							request["tools"] = []any{map[string]any{"type": "function", "function": tool}}
+						}
+						messages := []map[string]any{{"role": "system", "content": blocks}}
+						if separateMessages {
+							messages = nil
+							for index, text := range texts {
+								role := "system"
+								if index%2 == 1 {
+									role = "developer"
+								}
+								if protocol == "responses" && index == 0 {
+									request["instructions"] = text
+									continue
+								}
+								messages = append(messages, map[string]any{"role": role, "content": text})
+							}
+						}
+						messages = append(messages, map[string]any{"role": "user", "content": userText})
+						if protocol == "responses" {
+							request["input"] = messages
+						} else {
+							request["messages"] = messages
+						}
+					case "messages":
+						request["system"] = blocks
+						request["messages"] = []map[string]any{{"role": "user", "content": userText}}
+						request["tools"] = []any{map[string]any{"name": "example", "description": userText, "input_schema": map[string]any{"type": "object"}}}
+					}
+					body, err := json.Marshal(request)
+					require.NoError(test, err)
+					var forwarded []byte
+					upstream := &queuedHTTPUpstreamStub{
+						responses: []*http.Response{antigravityCompatSuccessResponse()},
+						onCall: func(req *http.Request, _ *queuedHTTPUpstreamStub) {
+							forwarded, err = io.ReadAll(req.Body)
+							require.NoError(test, err)
+						},
+					}
+					svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, upstream)
+					account := newAntigravityCompatAccount(AccountTypeOAuth)
+					requestContext, _ := newAntigravityCompatContext(http.MethodPost, "/v1/"+protocol, body)
+					switch protocol {
+					case "responses":
+						_, err = svc.ForwardAsResponses(context.Background(), requestContext, account, body, nil)
+					case "chat":
+						_, err = svc.ForwardAsChatCompletions(context.Background(), requestContext, account, body, nil)
+					case "messages":
+						_, err = svc.Forward(context.Background(), requestContext, account, body, false)
+					}
+					require.NoError(test, err)
+					parts := gjson.GetBytes(forwarded, "request.systemInstruction.parts").Array()
+					var systemTexts []string
+					for _, part := range parts {
+						systemTexts = append(systemTexts, part.Get("text").String())
+					}
+					require.NotEmpty(test, systemTexts)
+					wantTexts := append([]string{}, texts...)
+					for index, text := range wantTexts {
+						if text == stale || text == otherStale {
+							wantTexts[index] = "You are an AI agent."
+						}
+					}
+					if scenario.name != "native_then_stale" {
+						require.Contains(test, systemTexts[0], "You are Antigravity")
+						systemTexts = systemTexts[1:]
+						if protocol == "messages" {
+							require.GreaterOrEqual(test, len(systemTexts), 2)
+							require.Contains(test, systemTexts[0], "Below are your system instructions.")
+							require.Equal(test, "\n--- [SYSTEM_PROMPT_END] ---", systemTexts[len(systemTexts)-1])
+							systemTexts = systemTexts[1 : len(systemTexts)-1]
+						}
+					}
+					separator := "\n\n"
+					if protocol == "messages" {
+						separator = "\n"
+					}
+					require.Equal(test, strings.Join(wantTexts, separator), strings.Join(systemTexts, "\n"))
+					require.Equal(test, userText, gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String())
+					require.Equal(test, userText, gjson.GetBytes(forwarded, "request.tools.0.functionDeclarations.0.description").String())
+					require.Equal(test, model, gjson.GetBytes(forwarded, "model").String())
+				})
+			}
+		}
+	}
+}
+
+func TestInjectAntigravityGeminiSystemIdentity(t *testing.T) {
+	const identity = "You are Codex, based on GPT-6."
+	const mention = "Example: You are GPT-5.6 running in the Codex CLI."
+	for _, existingIdentity := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existing identity=%t", existingIdentity), func(t *testing.T) {
+			parts := []map[string]any{
+				{"text": "x-anthropic-billing-header: cc_version=example;"},
+				{"text": identity, "custom": "preserved"},
+				{"text": mention},
+				{"text": `"You are Codex, based on GPT-6."`},
+			}
+			if existingIdentity {
+				parts = append([]map[string]any{{"text": "You are Antigravity."}}, parts...)
+			}
+			body, err := json.Marshal(map[string]any{
+				"systemInstruction": map[string]any{"parts": parts},
+				"contents":          []map[string]any{{"role": "user", "parts": []map[string]string{{"text": identity}}}},
+				"tools":             []map[string]any{{"functionDeclarations": []map[string]string{{"name": "example", "description": identity}}}},
+			})
+			require.NoError(t, err)
+			got, err := injectIdentityPatchToGeminiRequest(body)
+			require.NoError(t, err)
+			require.Equal(t, "You are an AI agent.", gjson.GetBytes(got, "systemInstruction.parts.2.text").String())
+			require.Equal(t, "preserved", gjson.GetBytes(got, "systemInstruction.parts.2.custom").String())
+			require.Equal(t, mention, gjson.GetBytes(got, "systemInstruction.parts.3.text").String())
+			require.Equal(t, `"You are Codex, based on GPT-6."`, gjson.GetBytes(got, "systemInstruction.parts.4.text").String())
+			for _, field := range []string{"contents", "tools"} {
+				require.JSONEq(t, gjson.GetBytes(body, field).Raw, gjson.GetBytes(got, field).Raw)
+			}
+			again, err := injectIdentityPatchToGeminiRequest(got)
+			require.NoError(t, err)
+			require.Equal(t, string(got), string(again))
 		})
 	}
 }
@@ -952,27 +1233,31 @@ func TestAntigravityCompatHandlerPreContentKeepalive(t *testing.T) {
 }
 
 func TestAntigravityCompatHandlerRepeatsPreContentKeepalive(t *testing.T) {
-	svc := newAntigravityCompatService(config.GatewayConfig{
-		MaxLineSize: defaultMaxLineSize, StreamDataIntervalTimeout: 30, StreamKeepaliveInterval: 0,
-	}, nil)
-	c, recorder := newAntigravityCompatContext(http.MethodPost, "/", nil)
-	reader, pipeWriter := io.Pipe()
-	defer func() { _ = reader.Close() }()
-	resp := &http.Response{StatusCode: http.StatusOK, Body: reader}
-	done := make(chan error, 1)
-	go func() {
-		_, err := svc.handleAntigravityCompatStreamWithKeepaliveInterval(
-			c, resp, time.Now().Add(-15*time.Millisecond), "gemini-3.1-pro",
-			newAntigravityResponsesStreamAdapter("gemini-3.1-pro"), "test", 15*time.Millisecond, time.Second,
-		)
-		done <- err
-	}()
-	time.Sleep(55 * time.Millisecond)
-	require.NoError(t, pipeWriter.Close())
-	require.Error(t, <-done)
-	require.GreaterOrEqual(t, strings.Count(recorder.Body.String(), ": ping\n\n"), 3)
-	require.Contains(t, recorder.Body.String(), "event: error")
-	require.True(t, IsResponseCommitted(c))
+	synctest.Test(t, func(t *testing.T) {
+		svc := newAntigravityCompatService(config.GatewayConfig{
+			MaxLineSize: defaultMaxLineSize, StreamDataIntervalTimeout: 30, StreamKeepaliveInterval: 0,
+		}, nil)
+		c, recorder := newAntigravityCompatContext(http.MethodPost, "/", nil)
+		reader, pipeWriter := io.Pipe()
+		defer func() { _ = reader.Close() }()
+		resp := &http.Response{StatusCode: http.StatusOK, Body: reader}
+		done := make(chan error, 1)
+		go func() {
+			_, err := svc.handleAntigravityCompatStreamWithKeepaliveInterval(
+				c, resp, time.Now().Add(-15*time.Millisecond), "gemini-3.1-pro",
+				newAntigravityResponsesStreamAdapter("gemini-3.1-pro"), "test", 15*time.Millisecond, time.Second,
+			)
+			done <- err
+		}()
+		// Start the handler and scanner before advancing the virtual clock.
+		synctest.Wait()
+		time.Sleep(55 * time.Millisecond)
+		require.NoError(t, pipeWriter.Close())
+		require.Error(t, <-done)
+		require.GreaterOrEqual(t, strings.Count(recorder.Body.String(), ": ping\n\n"), 3)
+		require.Contains(t, recorder.Body.String(), "event: error")
+		require.True(t, IsResponseCommitted(c))
+	})
 }
 
 func TestAntigravityCompatHandlerPreContentDeadlineWithCommentOnlyStream(t *testing.T) {
@@ -1186,6 +1471,25 @@ func TestAntigravityCompatGeminiThinkingConfig(t *testing.T) {
 		cfg := gjson.GetBytes(upstream.requestBodies[0], "request.generationConfig.thinkingConfig")
 		require.Equal(t, "medium", cfg.Get("thinkingLevel").String(), "thinkingConfig=%s", cfg.Raw)
 		require.True(t, cfg.Get("includeThoughts").Bool(), "thinkingConfig=%s", cfg.Raw)
+	})
+
+	t.Run("streaming chat can omit includeThoughts and keep the requested effort", func(t *testing.T) {
+		reply := antigravityCompatSuccessResponse()
+		reply.Body = io.NopCloser(strings.NewReader(`data: {"response":{"candidates":[{"content":{"parts":[{"thought":true,"text":"summary"},{"text":"answer"}]},"finishReason":"STOP"}]}}` + "\n\n"))
+		upstream := &queuedHTTPUpstreamStub{responses: []*http.Response{reply}}
+		svc := newAntigravityCompatService(config.GatewayConfig{AntigravityGeminiOmitIncludeThoughts: true}, upstream)
+		account := newAntigravityCompatAccount(AccountTypeOAuth)
+		account.Credentials["model_mapping"] = map[string]any{"gemini-3.5-flash": "gemini-3.5-flash"}
+		body := []byte(`{"model":"gemini-3.5-flash","reasoning_effort":"medium","stream":true,"messages":[{"role":"user","content":"hello"}]}`)
+		c, recorder := newAntigravityCompatContext(http.MethodPost, "/v1/chat/completions", body)
+		_, err := svc.ForwardAsChatCompletions(context.Background(), c, account, body, nil)
+		require.NoError(t, err)
+		require.Len(t, upstream.requestBodies, 1)
+		cfg := gjson.GetBytes(upstream.requestBodies[0], "request.generationConfig.thinkingConfig")
+		require.False(t, cfg.Get("includeThoughts").Exists())
+		require.Equal(t, "medium", cfg.Get("thinkingLevel").String())
+		require.Contains(t, recorder.Body.String(), `"reasoning_content":"summary"`)
+		require.Contains(t, recorder.Body.String(), `"content":"answer"`)
 	})
 
 	t.Run("non-streaming responses do not force includeThoughts", func(t *testing.T) {

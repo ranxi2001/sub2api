@@ -271,6 +271,23 @@
               </p>
             </div>
 
+            <!-- Expose actual response model to users -->
+            <div>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  v-model="form.expose_response_model"
+                  data-testid="channel-expose-response-model"
+                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                />
+                <span class="input-label mb-0">{{ t('admin.channels.form.exposeResponseModel', 'Show Actual Model to Users') }}</span>
+<NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.channelResponseModel" :user-id="authStore.user?.id" />
+              </label>
+              <p class="mt-1 ml-6 text-xs text-gray-400">
+                {{ t('admin.channels.form.exposeResponseModelHint') }}
+              </p>
+            </div>
+
             <!-- Billing Basis -->
             <div>
               <label class="input-label">{{ t('admin.channels.form.billingModelSource', 'Billing Basis') }}</label>
@@ -708,6 +725,7 @@
 </template>
 
 <script setup lang="ts">
+
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -867,6 +885,7 @@ const form = reactive({
   description: '',
   status: 'active',
   restrict_models: false,
+  expose_response_model: false,
   billing_model_source: 'channel_mapped' as string,
   platforms: [] as PlatformSection[],
   apply_pricing_to_account_stats: false,
@@ -1473,6 +1492,8 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
   featuresConfig.bedrock_cc_compat = form.platforms.some(
     section => section.enabled && section.platform === 'anthropic' && section.bedrock_cc_compat
   )
+  // Channel-level boolean: lets users see the actual response model in usage records.
+  featuresConfig.expose_response_model = !!form.expose_response_model
 
   return { group_ids: uniqueGroupIds, model_pricing, model_mapping, features_config: featuresConfig }
 }
@@ -1644,6 +1665,7 @@ function resetForm() {
   form.description = ''
   form.status = 'active'
   form.restrict_models = false
+  form.expose_response_model = false
   form.billing_model_source = 'channel_mapped'
   form.platforms = []
   form.apply_pricing_to_account_stats = false
@@ -1683,6 +1705,7 @@ async function openEditDialog(channel: Channel) {
   form.description = channel.description || ''
   form.status = channel.status
   form.restrict_models = channel.restrict_models || false
+  form.expose_response_model = channel.features_config?.expose_response_model === true
   form.billing_model_source = channel.billing_model_source || 'channel_mapped'
   form.apply_pricing_to_account_stats = channel.apply_pricing_to_account_stats || false
   // Must load groups first so apiToForm can map groupID → platform

@@ -295,32 +295,36 @@ func filterOpenCodePrompt(text string) string {
 	return ""
 }
 
-// stripClaudeAttribution removes the leading Claude Code attribution metadata line
-// from Antigravity system text. This is prompt metadata, not an HTTP header; it
-// can trigger RESOURCE_EXHAUSTED on the Google upstream. Keep this scoped to the
-// Antigravity transformer: native Anthropic OAuth may require the attribution.
-// claudeIdentityOpeners 是部分 Anthropic 客户端放在系统块开头的 Claude Agent SDK 身份语句。
-// 仅移除 x-anthropic-billing-header 行还不够：如果系统文本仍以这些语句开头，
-// Google 上游仍会返回 429 RESOURCE_EXHAUSTED。
-//
 // The patterns are anchored at the start of a system block on purpose, so user
-// instructions that merely mention Claude or Anthropic are left untouched.
-var claudeIdentityOpeners = []*regexp.Regexp{
+// instructions that merely mention Claude, GPT or their vendors are left untouched.
+var systemIdentityOpeners = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)^[ \t\r\n]*You are a Claude agent, built on Anthropic'?s Claude Agent SDK\.?`),
 	regexp.MustCompile(`(?i)^[ \t\r\n]*You are Claude Code, Anthropic'?s official CLI for Claude\.?`),
+	regexp.MustCompile(`(?i)^[ \t\r\n]*You are Codex,? (?:a coding agent |an agent )?based on GPT-[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+)*\.?`),
+	regexp.MustCompile(`(?i)^[ \t\r\n]*You are Codex, a coding agent\.`),
+	regexp.MustCompile(`(?i)^[ \t\r\n]*You are GPT-[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+)* running in the Codex CLI\.?`),
 }
 
-// neutralizeClaudeIdentity rewrites a leading vendor identity sentence into a
-// vendor-neutral one. It keeps the rest of the block, including any user
-// instructions that follow.
-func neutralizeClaudeIdentity(text string) string {
-	for _, re := range claudeIdentityOpeners {
+// NeutralizeSystemIdentity removes leading client attribution and rewrites a
+// leading vendor identity sentence, preserving the rest of the system block.
+// Only Antigravity forwarding should use this; native Anthropic may require attribution.
+func NeutralizeSystemIdentity(text string) string {
+	text = stripClaudeAttribution(text)
+	for _, re := range systemIdentityOpeners {
 		if loc := re.FindStringIndex(text); loc != nil {
+			if strings.HasPrefix(text[loc[1]:], ",") {
+				return "You are an AI agent" + text[loc[1]:]
+			}
+			if loc[1] < len(text) && !strings.ContainsAny(text[loc[1]:loc[1]+1], " \t\r\n") {
+				continue
+			}
 			return "You are an AI agent." + text[loc[1]:]
 		}
 	}
 	return text
 }
+
+func neutralizeClaudeIdentity(text string) string { return NeutralizeSystemIdentity(text) }
 
 func stripClaudeAttribution(text string) string {
 	trimmed := strings.TrimLeft(text, " \t\r\n")
@@ -486,6 +490,7 @@ const DummyThoughtSignature = "skip_thought_signature_validator"
 // allowDummyThought: 只有 Gemini 模型支持 dummy thought signature
 func buildParts(content json.RawMessage, toolIDToName map[string]string, allowDummyThought, multimodalToolResults bool) ([]GeminiPart, bool, error) {
 	var parts []GeminiPart
+	var toolResults []GeminiPart
 	strippedThinking := false
 
 	// 尝试解析为字符串
@@ -596,7 +601,7 @@ func buildParts(content json.RawMessage, toolIDToName map[string]string, allowDu
 					response.Parts = append(response.Parts, GeminiFunctionResponsePart{InlineData: part.InlineData})
 				}
 			}
-			parts = append(parts, GeminiPart{FunctionResponse: response})
+			toolResults = append(toolResults, GeminiPart{FunctionResponse: response})
 			if !multimodalToolResults {
 				toolMediaParts = append(toolMediaParts, media...)
 			}
@@ -605,7 +610,7 @@ func buildParts(content json.RawMessage, toolIDToName map[string]string, allowDu
 
 	parts = append(parts, toolMediaParts...)
 
-	return parts, strippedThinking, nil
+	return append(toolResults, parts...), strippedThinking, nil
 }
 
 // parseToolResultContent 解析 tool_result 的 content

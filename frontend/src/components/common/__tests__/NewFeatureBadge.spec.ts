@@ -24,6 +24,12 @@ describe('NewFeatureBadge', () => {
 
   it.each([
     ['Resend email provider', NEW_FEATURE_NOTICES.resendEmailProvider],
+    ['channelResponseModel', NEW_FEATURE_NOTICES.channelResponseModel],
+    ['accountUpstreamErrors', NEW_FEATURE_NOTICES.accountUpstreamErrors],
+    ['proxyExitObservation', NEW_FEATURE_NOTICES.proxyExitObservation],
+    ['usageUsernameColumn', NEW_FEATURE_NOTICES.usageUsernameColumn],
+    ['managementMCP', NEW_FEATURE_NOTICES.managementMCP],
+    ['imageSafetyRecords', NEW_FEATURE_NOTICES.imageSafetyRecords],
     ['API key multi-group site policy', NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy],
     ['admin key full access', NEW_FEATURE_NOTICES.adminKeyFullAccess],
     ['cross-platform gateway accounts', NEW_FEATURE_NOTICES.crossPlatformGatewayAccounts],

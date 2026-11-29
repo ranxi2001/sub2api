@@ -122,7 +122,20 @@ func (s *CNProviderBalanceService) QueryBalanceForAccount(ctx context.Context, a
 	}
 }
 
-func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, account *Account) (*CNProviderBalanceResult, error) {
+func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, account *Account) (out *CNProviderBalanceResult, queryErr error) {
+	eligible := cnBalanceObservationEligible(account)
+	defer func() {
+		if eligible && (queryErr != nil || out == nil || !out.Success) {
+			// Do not overwrite the historical amount on failure, but invalidate its
+			// use for threshold alert/recovery. This runs only on the query path.
+			updates := map[string]any{}
+			persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if _, err := s.persistCNBalanceSnapshot(persistCtx, account, nil, updates); err != nil {
+				slog.Warn("cn_balance_observation_persist_failed", "account_id", account.ID, "error", err)
+			}
+		}
+	}()
 	if account.IsCommandCode() {
 		return s.queryCommandCodeBalance(ctx, account)
 	}
@@ -190,11 +203,22 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	switch provider {
 	case PlatformKimi:
 		// Moonshot：code==0 成功；data.available_balance（number），单币种 CNY。
-		balance, _ := cnParseF64(gjson.GetBytes(bodyBytes, "data.available_balance").Value())
+		value := gjson.GetBytes(bodyBytes, "data.available_balance")
+		balance, ok := cnParseF64(value.Value())
+		code := gjson.GetBytes(bodyBytes, "code")
+		if !value.Exists() || !ok || code.Type != gjson.Number || code.Num != 0 {
+			result.Error = "Invalid balance response: missing or invalid available_balance"
+			return result, nil
+		}
 		entries = append(entries, CNProviderBalanceEntry{Currency: "CNY", Balance: balance})
 	case PlatformDeepseek:
 		// is_available 缺省视为 true（健康）；显式存在时取其值。
-		if v := gjson.GetBytes(bodyBytes, "is_available"); v.Exists() {
+		v := gjson.GetBytes(bodyBytes, "is_available")
+		if eligible && v.Type != gjson.True && v.Type != gjson.False {
+			result.Error = "Invalid balance response: missing or invalid is_available"
+			return result, nil
+		}
+		if v.Exists() {
 			available = v.Bool()
 		}
 		// balance_infos 逐条解析：双币种账号同时返回 CNY + USD（数组顺序即
@@ -212,7 +236,7 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 				return true
 			}
 			if currency == "" {
-				currency = "CNY"
+				return true
 			}
 			entries = append(entries, CNProviderBalanceEntry{Currency: currency, Balance: balance})
 			return true
@@ -229,10 +253,10 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	result.Success = true
 
 	updates := cnBalanceExtraUpdates(provider, result, now)
-	if err := s.accountRepo.UpdateExtra(ctx, account.ID, updates); err != nil {
+	if persisted, err := s.persistCNBalanceSnapshot(ctx, account, result, updates); err != nil {
 		slog.Warn("cn_balance_persist_failed", "account_id", account.ID, "provider", provider, "error", err)
 	} else {
-		result.Persisted = true
+		result.Persisted = persisted
 	}
 	return result, nil
 }

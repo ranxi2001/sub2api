@@ -23,7 +23,7 @@ func TestIssue1085TerminalDelivery(t *testing.T) {
 				defer cancel()
 				body := testutil.NewIssue1085Body(
 					"data: {\"type\":\"response.output_text.delta\",\"delta\":\"fixture delta\"}\n\n",
-					"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"type\":\"invalid_request_error\",\"code\":\"codex_session_failover_context_required\",\"message\":\"fixture context\"},\"usage\":{\"input_tokens\":7,\"output_tokens\":2}}}\n\n" +
+					"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"type\":\"invalid_request_error\",\"code\":\"codex_session_failover_context_required\",\"message\":\"fixture context\"},\"usage\":{\"input_tokens\":7,\"output_tokens\":2}}}\n\n"+
 						"data: [DONE]\n\n")
 				defer body.Close()
 				rec := httptest.NewRecorder()

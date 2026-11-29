@@ -1,0 +1,57 @@
+name: Upstream v0.2.26 UI evidence
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - '.github/scripts/upstream-v0226-ui.mjs'
+      - '.github/workflows/upstream-v0226-ui.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upstream-v0226-ui-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      NODE_OPTIONS: --max-old-space-size=6144
+      SOURCE_BASE: a5682336513fd5d2ea7a93c4ad18d5c9e85fb2f0
+      EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.EXPECTED_HEAD_SHA }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Prepare fixed source baseline and browser
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/upstream-v0226-before" "$SOURCE_BASE"
+          cmp frontend/pnpm-lock.yaml "$RUNNER_TEMP/upstream-v0226-before/frontend/pnpm-lock.yaml"
+          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/upstream-v0226-before/frontend/node_modules"
+          npm install --prefix "$RUNNER_TEMP/upstream-v0226-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/upstream-v0226-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Capture real component states
+        env:
+          BASELINE_ROOT: ${{ runner.temp }}/upstream-v0226-before/frontend
+          SCREENSHOT_DIR: ${{ runner.temp }}/upstream-v0226-evidence
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/upstream-v0226-browser/node_modules/playwright
+        run: node .github/scripts/upstream-v0226-ui.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-v0226-ui-${{ env.EXPECTED_HEAD_SHA }}
+          path: |
+            ${{ runner.temp }}/upstream-v0226-evidence/*.png
+            ${{ runner.temp }}/upstream-v0226-evidence/manifest.json
+          if-no-files-found: error

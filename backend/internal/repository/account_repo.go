@@ -1149,6 +1149,18 @@ func lockAndMergeAccountProbeExtra(
 			}
 		}
 	}
+	// CN observations are server-owned. Ordinary edits must retain the latest
+	// locked value (including absence), even when the caller holds an old
+	// successful snapshot. Keep this after all client/platform extra merges.
+	for _, key := range []string{"deepseek_balance_observation", "kimi_balance_observation"} {
+		delete(extra, key)
+		if value, exists := currentExtra[key]; exists {
+			if extra == nil {
+				extra = make(map[string]any)
+			}
+			extra[key] = value
+		}
+	}
 	return extra, nil
 }
 

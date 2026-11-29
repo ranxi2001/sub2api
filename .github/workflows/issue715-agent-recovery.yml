@@ -87,6 +87,21 @@ jobs:
           path.write_text(source.replace(current, historical, 1))
           PYTHON
           echo "historical manifest compatibility caller path=$models_caller blob=$(git hash-object "$models_caller")"
+          # Only additive constants needed by unrelated current callers/tests.
+          # Historical bridge capability logic and all RED assertions stay intact.
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import re, subprocess
+          path = Path('backend/internal/service/openai_codex_models_service.go')
+          current = subprocess.check_output(['git', 'show', 'HEAD:' + str(path)], text=True)
+          historical = path.read_text()
+          for name in ['deepSeekDefaultReasoningEffort', 'ImageInputModelsExtraKey']:
+              declaration = re.search(r'^const ' + name + r' = "[^"\n]+"$', current, re.M)
+              if declaration is None or re.search(r'^const ' + name + r'\b', historical, re.M):
+                  raise SystemExit('unexpected catalog constant: ' + name)
+              historical += '\n' + declaration.group(0) + '\n'
+          path.write_text(historical)
+          PYTHON
           set +e
           (cd backend && go test -tags=unit ./internal/service -run '^TestIssue715(BridgeDoesNotAdvertiseEncryptedAgent|FetchedAndPinnedBridgeCapabilities|LiveBridgeCapabilityCannotOverrideWire)$' -count=1 -v -timeout=10m) > "$RUNNER_TEMP/issue715-red.log" 2>&1
           result=$?

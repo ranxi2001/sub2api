@@ -22,3 +22,18 @@ anchor = 'type codexModelMetadataOverride struct {\n'
 if source.count(anchor) != 1:
     raise SystemExit('historical descriptor declaration missing or ambiguous')
 descriptor.write_text(source.replace(anchor, anchor + '\taudioInput bool\n', 1))
+
+# The current caller/tests reference additive catalog constants introduced by
+# v0.2.26. Preserve their declarations only; the pinned quality selection and
+# manifest implementations above remain historical, so the RED assertions must
+# still fail for their original behavioral reasons.
+candidate_descriptor = pathlib.Path(sys.argv[1]).with_name('openai_codex_models_service.go').read_text()
+source = descriptor.read_text()
+for name in ['deepSeekDefaultReasoningEffort', 'ImageInputModelsExtraKey']:
+    declaration = re.search(r'^const ' + name + r' = "[^"\n]+"$', candidate_descriptor, re.M)
+    if declaration is None:
+        raise SystemExit(f'candidate catalog constant missing: {name}')
+    if re.search(r'^const ' + name + r'\b', source, re.M):
+        raise SystemExit(f'historical catalog unexpectedly defines {name}')
+    source += '\n' + declaration.group(0) + '\n'
+descriptor.write_text(source)
