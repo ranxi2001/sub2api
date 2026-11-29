@@ -135,3 +135,6 @@
 
 
 后续 CI 整合修复：按需审核队列与 fork 空闲 worker 协同，使用锁读取队列并等待首次入队唤醒；race 回归通过。message_start 忽略负输出计数，保留已有非负用量；上游流式 fixture 补齐终态和显式零用量，不放宽生产完整性校验。代理显式重试继续合并并发点击，打开新弹窗仍刷新账号数；相关 62 项前端用例和 MCP 路由回归通过。历史计费和目录 RED 仅补新增声明，原业务失败断言保留。
+
+
+并行维护更新：远端原 PR 追加 `5323212ade2243df166f045a288f6fbddb2b5a85` / `4c9db11e1d4557230411a27ea747c9878a911d15`，修复 MCP 授权与用户停用/恢复/撤销的并发边界，新增 `403_mcp_oauth_lifecycle_fence.sql` 和真实 PostgreSQL barrier 回归。本地普通 merge 保留这些提交；production 已前进至 `d77c6b5f9ed52cbf5da9521bdaddbe98f2e5490a`（PR #1097），该基线也纳入本 PR。上述新增代码与原适配共同由最终 head CI 验证。
