@@ -86,6 +86,23 @@ func opsFresh(observed, until *time.Time, now time.Time) bool {
 	return observed != nil && until != nil && !observed.IsZero() && !observed.After(now) && until.After(*observed) && until.After(now)
 }
 func opsBalanceAccount(a *Account, now time.Time) AccountOpsBalanceAccount {
+	item := opsBillingBalanceAccount(a, now)
+	if item.Balance == nil {
+		if snap := decodeUpstreamBillingProbeSnapshot(a.Extra); snap != nil && snap.Balance != nil {
+			b := snap.Balance
+			if unlimited, _ := b.Data["unlimited"].(bool); unlimited && b.Status == "ok" && opsFresh(b.ReceivedAt, b.FreshUntil, now) {
+				return item
+			}
+		}
+		if fallback, ok := opsCNBalanceAccount(a, now); ok {
+			fallback.ProbeEnabled = item.ProbeEnabled
+			return fallback
+		}
+	}
+	return item
+}
+
+func opsBillingBalanceAccount(a *Account, now time.Time) AccountOpsBalanceAccount {
 	item := AccountOpsBalanceAccount{AccountID: a.ID, AccountName: a.Name, Platform: a.Platform, Type: a.Type, Unit: "USD", BalanceStatus: "unknown", UsageWindows: []AccountOpsUsageWindow{}}
 	if a.Type != AccountTypeAPIKey {
 		item.Unit = "%"
