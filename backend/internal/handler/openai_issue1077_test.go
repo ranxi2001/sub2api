@@ -78,13 +78,15 @@ func (l *issue1077Ledger) Complete(_ context.Context, e ledger.Event) error {
 	return nil
 }
 
+type issue1077HTTPCase struct {
+	name, refusal, extra, streamFailure                                              string
+	before                                                                           []string
+	status, switches                                                                 int
+	prewarm, metered, cancelFail, cancelClient, committed, failB, wantB, streamQuota bool
+}
+
 func TestIssue1077HandlerSamePOST(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	for _, tc := range []struct {
-		name, refusal, extra                                                             string
-		status, switches                                                                 int
-		prewarm, metered, cancelFail, cancelClient, committed, failB, wantB, streamQuota bool
-	}{
+	runIssue1077HandlerSamePOST(t, []issue1077HTTPCase{
 		{name: "stream_quota", switches: 1, streamQuota: true},
 		{name: "credential", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, wantB: true},
 		{name: "quota", status: 429, refusal: `{"error":{"type":"usage_limit_reached"}}`, switches: 1, wantB: true},
@@ -102,7 +104,13 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 		{name: "quota_conflict", status: 429, refusal: `{"error":{"code":"rate_limit_exceeded","type":"usage_limit_reached"}}`, switches: 1},
 		{name: "bound_vector_store", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, extra: `,"tools":[{"type":"file_search","vector_store_ids":["vs_A"]}]`, switches: 1},
 		{name: "bound_container", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, extra: `,"tools":[{"type":"code_interpreter","container":"container_A"}]`, switches: 1},
-	} {
+	})
+}
+
+// Shared production Responses -> Forward -> disposable WS network harness.
+func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -114,7 +122,7 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				if isA {
 					aHandshakes.Add(1)
 				}
-				if isA && !tc.streamQuota {
+				if isA && !tc.streamQuota && tc.streamFailure == "" {
 					if tc.cancelClient {
 						cancel()
 					}
@@ -139,6 +147,14 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				for {
 					_, raw, err := conn.Read(r.Context())
 					if err != nil {
+						return
+					}
+					if isA && tc.streamFailure != "" {
+						aGenerations.Add(1)
+						for _, frame := range tc.before {
+							_ = conn.Write(r.Context(), ws.MessageText, []byte(frame))
+						}
+						_ = conn.Write(r.Context(), ws.MessageText, []byte(tc.streamFailure))
 						return
 					}
 					if tc.streamQuota {
@@ -255,7 +271,12 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				require.Equal(t, int64(429), gjson.Get(job.entry.ErrorBody, "error.status").Int())
 				return
 			}
-			require.Zero(t, aGenerations.Load(), "A handshake refusal receives zero generation/prewarm frames")
+			if tc.streamFailure != "" {
+				require.EqualValues(t, 1, aGenerations.Load())
+				require.Contains(t, repo.rateLimitedIDs, int64(1), "ISSUE1099_COOLDOWN: both error envelope forms cool A")
+			} else {
+				require.Zero(t, aGenerations.Load(), "A handshake refusal receives zero generation/prewarm frames")
+			}
 			if !tc.wantB {
 				if tc.name == "relay" || tc.name == "bare" || tc.name == "proxy" {
 					require.Empty(t, repo.stateWrites, "relay/proxy refusal must not mutate selected credential state")
@@ -270,7 +291,7 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 				require.Zero(t, bGenerations.Load())
 				return
 			}
-			require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST: B must be reached in the original POST")
+			require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST ISSUE1099_SAME_POST: B must be reached in the original POST")
 			if tc.status == 401 {
 				require.Contains(t, repo.stateWrites, int64(1), "explicit credential rejection applies the existing account policy")
 			}
@@ -281,6 +302,9 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 			require.EqualValues(t, 1, bGenerations.Load())
 			require.Equal(t, 1, strings.Count(rec.Body.String(), `"type":"response.completed"`))
 			require.NotContains(t, rec.Body.String(), "response.failed")
+			if tc.streamFailure != "" {
+				require.NotContains(t, rec.Body.String(), "codex.rate_limits", "A control metadata must stay private")
+			}
 			mu.Lock()
 			require.Len(t, bWire, 1)
 			if tc.metered {

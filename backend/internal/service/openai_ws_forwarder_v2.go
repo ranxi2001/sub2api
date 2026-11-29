@@ -489,13 +489,21 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		handshakeTurnState != "",
 		len(handshakeTurnState),
 	)
-	if handshakeTurnState != "" {
+	publishHandshakeTurnState := func() {
+		if handshakeTurnState == "" {
+			return
+		}
 		if stateStore != nil && sessionHash != "" {
 			stateStore.BindSessionTurnState(groupID, sessionHash, handshakeTurnState, s.openAIWSSessionStickyTTL())
 		}
 		if c != nil {
 			c.Header(http.CanonicalHeaderKey(openAIWSTurnStateHeader), handshakeTurnState)
 		}
+	}
+	// An accelerated POST may still receive an explicit quota refusal. Keep
+	// this attempt's state private until it actually delivers a response.
+	if !accelerateHTTPSSE || !reqStream {
+		publishHandshakeTurnState()
 	}
 
 	checkBeforeWrite := func() error {
@@ -741,6 +749,9 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		if clientDisconnected {
 			return
 		}
+		if accelerateHTTPSSE && !wroteDownstream {
+			publishHandshakeTurnState()
+		}
 		frame := make([]byte, 0, len(message)+8)
 		frame = append(frame, "data: "...)
 		frame = append(frame, message...)
@@ -977,15 +988,25 @@ readLoop:
 			markOpenAICyberPolicyEvent(c, message, http.StatusOK, usage)
 		}
 
-		// The generation frame was already sent. Quota is a terminal business
-		// error, never proof that execution did not begin. Emit one allowlisted
-		// Responses failure rather than forwarding a bare error and appending a
-		// generic terminal from the outer handler.
+		// Missing output alone never permits replay. Only an explicit quota
+		// refusal of a self-contained accelerated POST can return to the HTTP
+		// handler's existing admission, cooldown and account-switch budget.
 		if accelerateHTTPSSE && reqStream && (eventType == "error" || eventType == "response.failed") &&
 			isOpenAIExplicitStreamQuota(message) {
 			lease.MarkBroken()
-			errCode, errType, errMessage := parseOpenAIWSErrorEventFields(message)
+			quotaBody := openAICapacityShedRuleBody(message)
+			errCode, errType, errMessage := parseOpenAIWSErrorEventFields(quotaBody)
 			s.persistOpenAIWSRateLimitSignal(openAI429LeaseObservation(ctx, lease), account, lease.HandshakeHeaders(), message, errCode, errType, errMessage, mappedModel)
+			if !clientDisconnected && ctx.Err() == nil && !wroteDownstream &&
+				!c.Writer.Written() && !IsResponseCommitted(c) && turnState == "" && preferredConnID == "" &&
+				ctx.Value(openAIWSHandshakeReplayKey{}) == true &&
+				OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
+				codexWSAnchorFromContext(ctx) == nil && regionalMeterAttemptFrom(ctx) == nil &&
+				openAIWSHandshakePayloadPortable(payloadAsJSONBytes(payload)) {
+				// Do not publish A's buffered control frames or handshake state to
+				// B. Known usage stays attached to A; absence of usage stays unknown.
+				return partialResultWithUsage(), s.newOpenAIWSRateLimitFailoverError(account, nil, quotaBody, "The usage limit has been reached")
+			}
 			if !clientDisconnected && ctx.Err() == nil {
 				id := responseID
 				if id == "" {
