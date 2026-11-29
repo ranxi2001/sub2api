@@ -220,6 +220,18 @@ func isOpenAIExplicitStreamQuota(raw []byte) bool {
 	return openAIEncryptedJSONUnambiguous(raw) && isOpenAIExplicitQuota429(http.StatusTooManyRequests, nil, openAICapacityShedRuleBody(raw))
 }
 
+// An explicit contradictory status is not certified quota rejection evidence.
+// response.status is the Responses lifecycle string, not an HTTP status.
+func openAIWSStreamQuotaReplayStatus(raw []byte) bool {
+	for _, path := range []string{"status_code", "status", "error.status_code", "error.status", "response.status_code", "response.error.status_code", "response.error.status"} {
+		if value := gjson.GetBytes(raw, path); value.Exists() &&
+			(value.Type != gjson.Number || value.Raw != "429") {
+			return false
+		}
+	}
+	return true
+}
+
 func openAIWSHandshakeHasOpaqueResource(value gjson.Result, depth int) bool {
 	if depth > 64 {
 		return true

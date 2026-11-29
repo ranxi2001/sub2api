@@ -1002,9 +1002,15 @@ readLoop:
 				ctx.Value(openAIWSHandshakeReplayKey{}) == true &&
 				OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
 				codexWSAnchorFromContext(ctx) == nil && regionalMeterAttemptFrom(ctx) == nil &&
-				openAIWSHandshakePayloadPortable(payloadAsJSONBytes(payload)) {
+				openAIWSStreamQuotaReplayStatus(message) && openAIWSHandshakePayloadPortable(payloadAsJSONBytes(payload)) {
 				// Do not publish A's buffered control frames or handshake state to
 				// B. Known usage stays attached to A; absence of usage stays unknown.
+				// The handler now owns the final wire format, including JSON if
+				// its retry budget or eligible account set is exhausted.
+				c.Writer.Header().Del("Content-Type")
+				c.Writer.Header().Del("Cache-Control")
+				c.Writer.Header().Del("Connection")
+				c.Writer.Header().Del("X-Accel-Buffering")
 				return partialResultWithUsage(), s.newOpenAIWSRateLimitFailoverError(account, nil, quotaBody, "The usage limit has been reached")
 			}
 			if !clientDisconnected && ctx.Err() == nil {
