@@ -3,6 +3,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -145,7 +146,7 @@ func solToolsTestAccounts(supported ...bool) []service.Account {
 		accounts = append(accounts, service.Account{
 			ID: int64(i + 1), Name: fmt.Sprintf("responses-account-%d", i+1),
 			Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
-			Status: service.StatusActive, Schedulable: true, Priority: i,
+			Status: service.StatusActive, Schedulable: true, Priority: i, GroupIDs: []int64{3132},
 			Credentials: map[string]any{
 				"api_key": "test-key", "base_url": "https://upstream.example",
 				"model_mapping": map[string]any{"public-alias": "gpt-6.1-sol"},
@@ -159,7 +160,7 @@ func solToolsTestAccounts(supported ...bool) []service.Account {
 func newSolToolsFailoverHandler(t *testing.T, accounts []service.Account, upstream service.HTTPUpstream) (*OpenAIGatewayHandler, *grokCredentialHandlerRepo) {
 	t.Helper()
 	cfg := &config.Config{RunMode: config.RunModeSimple}
-	repo := &grokCredentialHandlerRepo{accounts: accounts}
+	repo := &solToolsAdmissionRepo{grokCredentialHandlerRepo: &grokCredentialHandlerRepo{accounts: accounts}}
 	gateway := service.NewOpenAIGatewayService(
 		repo, nil, nil, nil, nil, nil, nil, nil, cfg,
 		nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil,
@@ -172,5 +173,13 @@ func newSolToolsFailoverHandler(t *testing.T, accounts []service.Account, upstre
 		nil, nil, nil, nil, cfg,
 	)
 	h.maxAccountSwitches = 10
-	return h, repo
+	return h, repo.grokCredentialHandlerRepo
+}
+
+// Match production's authoritative pre-send recheck without relaxing admission.
+type solToolsAdmissionRepo struct{ *grokCredentialHandlerRepo }
+
+func (r *solToolsAdmissionRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	account, err := r.GetByID(ctx, id)
+	return account, nil, err
 }

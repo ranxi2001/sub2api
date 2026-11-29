@@ -38,5 +38,18 @@ old = subprocess.check_output(['git', 'show', f'{baseline}:{name}'])
 assert path.read_bytes() == old, f'expected exact historical declaration: {name}'
 assert old.count(marker.encode()) == 1
 new = old.replace(marker.encode(), (marker + addition).encode(), 1)
+# The independent v0.2.26 response-model DTO assertions compile in the
+# same package. Preserve only that additive field/method, never cost producers.
+if phase == 'admin-usage':
+    new = new.replace(b'type UsageLog struct {', b'type UsageLog struct {\n\tResponseModel *string `json:"response_model,omitempty"`\n', 1)
+    mapper = pathlib.Path('backend/internal/handler/dto/mappers.go')
+    original_mapper = subprocess.check_output(['git', 'show', f'{baseline}:{mapper}'])
+    assert mapper.read_bytes() == original_mapper
+    candidate_mapper = subprocess.check_output(['git', 'show', f'HEAD:{mapper}'], text=True)
+    import re
+    match = re.search(r'^func \(u \*UsageLog\) ApplyResponseModel\(', candidate_mapper, re.M)
+    assert match is not None
+    end = candidate_mapper.index('\n}', match.start()) + 2
+    mapper.write_bytes(original_mapper + b'\n' + candidate_mapper[match.start():end].encode() + b'\n')
 path.write_bytes(new)
 print(f'image receipt DTO compatibility phase={phase} baseline={baseline} path={name}; producers and selected tests unchanged')
