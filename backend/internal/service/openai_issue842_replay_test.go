@@ -154,10 +154,13 @@ func TestIssue842OAuthProjectionRejectsChangedSourceOrWire(t *testing.T) {
 			if mutation == "promoted_instructions" {
 				var decoded map[string]any
 				require.NoError(t, decodeOpenAIJSONUseNumber(prepared, &decoded))
-				result := applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{
-					PreserveReadableReplay: true,
-					protectedHistory:       &openAIAgentRecoveryFromContext(preparedCtx).codexHTTPHistory,
+				projection, ok := any(openAIAgentRecoveryFromContext(preparedCtx)).(interface {
+					configureCodexHistory(*codexOAuthTransformOptions, bool)
 				})
+				require.True(t, ok)
+				var options codexOAuthTransformOptions
+				projection.configureCodexHistory(&options, true)
+				result := applyCodexOAuthTransformWithOptions(decoded, options)
 				require.NoError(t, result.Error)
 				require.Equal(t, "keep task842", decoded["instructions"])
 				delete(decoded, "instructions")

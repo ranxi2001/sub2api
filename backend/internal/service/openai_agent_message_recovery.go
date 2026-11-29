@@ -248,6 +248,13 @@ func (r *openAIAgentRecoveryRequest) preservesHistory() bool {
 	return r != nil && (r.omitted400History || r.omittedHistory || (r.disableOwnerBinding && len(r.items) > 0))
 }
 
+func (r *openAIAgentRecoveryRequest) configureCodexHistory(opts *codexOAuthTransformOptions, httpTransport bool) {
+	opts.PreserveReadableReplay = r.preservesHistory()
+	if httpTransport && r != nil && r.nativeReplayPrepared && !r.omittedHistory && !r.omitted400History && !r.disallowLearning {
+		opts.protectedHistory = &r.codexHTTPHistory
+	}
+}
+
 func openAIAgentRecoveryPreservesHistory(ctx context.Context) bool {
 	return openAIAgentRecoveryFromContext(ctx).preservesHistory()
 }
