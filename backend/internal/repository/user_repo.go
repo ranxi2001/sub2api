@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/apikey"
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
@@ -311,7 +312,14 @@ func (r *userRepository) Update(ctx context.Context, userIn *service.User, field
 		}
 	}
 
-	existing, err := clientFromContext(txCtx, txClient).User.Get(txCtx, userIn.ID)
+	// Read transitions under the owner lock used by MCP creation/revocation.
+	// Otherwise a concurrent restore can make the revocation decision from an
+	// obsolete role/status snapshot. SQLite fixtures serialize their writes.
+	existingQuery := clientFromContext(txCtx, txClient).User.Query().Where(dbuser.IDEQ(userIn.ID))
+	if txClient.Driver().Dialect() == dialect.Postgres {
+		existingQuery = existingQuery.ForUpdate()
+	}
+	existing, err := existingQuery.Only(txCtx)
 	if err != nil {
 		return translatePersistenceError(err, service.ErrUserNotFound, nil)
 	}

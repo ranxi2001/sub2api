@@ -111,6 +111,9 @@ type MCPOAuthGrant struct {
 	UserID       int64      `json:"-"`
 	TokenVersion int64      `json:"-"`
 	Resource     string     `json:"-"`
+	// UserUpdatedAt fences the consent snapshot against intervening account
+	// changes, including disable/restore cycles. It is checked only on creation.
+	UserUpdatedAt time.Time `json:"-"`
 }
 
 type MCPPrincipal struct {
@@ -453,7 +456,7 @@ func (s *MCPOAuthService) Decide(ctx context.Context, userID int64, input MCPOAu
 	}
 	now := time.Now().UTC()
 	grant := &MCPOAuthGrant{ID: id, ClientID: input.Authorization.ClientID, ClientName: client.Name,
-		UserID: user.ID, TokenVersion: resolvedTokenVersion(user), Resource: resource,
+		UserID: user.ID, TokenVersion: resolvedTokenVersion(user), Resource: resource, UserUpdatedAt: user.UpdatedAt,
 		Scope: input.Scope, ReadOnly: true, CreatedAt: now, ExpiresAt: now.Add(MCPOAuthGrantLifetime)}
 	if input.ReadOnly != nil {
 		grant.ReadOnly = *input.ReadOnly
@@ -608,6 +611,20 @@ func (s *MCPOAuthService) validateGrant(ctx context.Context, grant *MCPOAuthGran
 
 func mcpGrantInvalidated(grant *MCPOAuthGrant, user *User) bool {
 	return user == nil || !user.IsActive() || user.DeletedAt != nil || grant.TokenVersion != resolvedTokenVersion(user) || (grant.Scope == MCPScopeAdmin && !user.IsAdmin())
+}
+
+// ValidateMCPOAuthAuthorization must run against the owner read under the
+// repository's transaction lock. TokenVersion is the auth fingerprint, not a
+// persisted counter; the revision additionally fences role/status restoration
+// and explicit revocation without changing browser token semantics.
+func ValidateMCPOAuthAuthorization(grant *MCPOAuthGrant, user *User) error {
+	if grant == nil || user == nil || grant.UserID != user.ID ||
+		(grant.Scope != MCPScopeUser && grant.Scope != MCPScopeAdmin) ||
+		grant.UserUpdatedAt.IsZero() || !grant.UserUpdatedAt.Equal(user.UpdatedAt) ||
+		mcpGrantInvalidated(grant, user) {
+		return mcpOAuthError("access_denied", "Account changed; restart authorization")
+	}
+	return nil
 }
 
 func (s *MCPOAuthService) Authenticate(ctx context.Context, raw string) (*MCPPrincipal, error) {
