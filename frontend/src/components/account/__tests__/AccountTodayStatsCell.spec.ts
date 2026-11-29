@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import AccountTodayStatsCell from '../AccountTodayStatsCell.vue'
+import lifetimeWire from './fixtures/lifetime-wire.json'
 import type { WindowStats } from '@/types'
 
 vi.mock('vue-i18n', async () => {
@@ -42,5 +43,22 @@ describe('AccountTodayStatsCell upstream errors', () => {
     expect(
       mountCell({ ...baseStats, upstream_errors: null }).find('[data-testid="today-upstream-errors"]').exists()
     ).toBe(false)
+  })
+})
+
+// These exact response payloads are checked against WindowStats.MarshalJSON by Go.
+describe('AccountTodayStatsCell lifetime wire contract', () => {
+  it.each(lifetimeWire)('$name retains known zero and original observation time', ({ wire }) => {
+    const wrapper = mountCell(wire as WindowStats)
+    const row = (key: string) => wrapper.findAll('span').find(span => span.text() === key + ':')!.element.parentElement!.textContent!
+    if (wire.lifetime_status === 'unavailable') {
+      expect(row('admin.accounts.stats.lifetimeTokens')).toContain('—')
+      expect(row('admin.accounts.stats.lifetimeCost')).toContain('—')
+    } else {
+      expect(row('admin.accounts.stats.lifetimeTokens')).toContain(wire.lifetime_tokens === 5000 ? '5.0K' : '0')
+      expect(row('admin.accounts.stats.lifetimeCost')).toContain('$0.00')
+      expect(row('admin.accounts.stats.lifetimeCost')).not.toContain('—')
+      if (wire.lifetime_status === 'stale') expect(wrapper.get('p[title]').attributes('title')).toBe(wire.lifetime_updated_at)
+    }
   })
 })

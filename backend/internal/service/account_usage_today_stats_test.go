@@ -44,7 +44,7 @@ func (r *todayStatsWindowRepoStub) GetAccountWindowStatsBatch(_ context.Context,
 	return out, nil
 }
 
-func TestGetTodayStatsIncludesLifetimeTotals(t *testing.T) {
+func TestGetTodayStatsLegacyReaderDoesNotScanLifetime(t *testing.T) {
 	t.Parallel()
 	repo := &todayStatsWindowRepoStub{
 		today: map[int64]*usagestats.AccountStats{
@@ -63,12 +63,12 @@ func TestGetTodayStatsIncludesLifetimeTotals(t *testing.T) {
 	if got.Tokens != 1000 || got.Cost != 1.25 {
 		t.Fatalf("today stats = tokens %d cost %v, want 1000 / 1.25", got.Tokens, got.Cost)
 	}
-	if got.LifetimeTokens != 800000000 || got.LifetimeCost != 1904.56 {
+	if got.LifetimeStatus != "unavailable" || got.LifetimeTokens != 0 {
 		t.Fatalf("lifetime stats = tokens %d cost %v, want 800000000 / 1904.56", got.LifetimeTokens, got.LifetimeCost)
 	}
 }
 
-func TestGetTodayStatsBatchIncludesLifetimeTotals(t *testing.T) {
+func TestGetTodayStatsBatchLegacyReaderDoesNotScanLifetime(t *testing.T) {
 	t.Parallel()
 	repo := &todayStatsWindowRepoStub{
 		today: map[int64]*usagestats.AccountStats{
@@ -89,10 +89,10 @@ func TestGetTodayStatsBatchIncludesLifetimeTotals(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %d accounts, want 2", len(got))
 	}
-	if got[3].Tokens != 200 || got[3].LifetimeTokens != 900 || got[3].LifetimeCost != 9.5 {
+	if got[3].Tokens != 200 || got[3].LifetimeStatus != "unavailable" {
 		t.Fatalf("account 3 = %+v", got[3])
 	}
-	if got[8].LifetimeTokens != 12 || got[8].LifetimeCost != 0.4 {
+	if got[8].LifetimeStatus != "unavailable" {
 		t.Fatalf("account 8 = %+v", got[8])
 	}
 }

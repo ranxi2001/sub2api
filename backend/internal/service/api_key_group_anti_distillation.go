@@ -10,14 +10,15 @@ import (
 // CheckGroupAntiDistillation uses the effective customer billing group and
 // never changes the upstream account state or routes to a more expensive group.
 func (s *APIKeyService) CheckGroupAntiDistillation(ctx context.Context, key *APIKey) (time.Duration, error) {
-	if s == nil || s.groupAntiDistillation == nil || key == nil || key.Group == nil || key.Group.Platform != PlatformOpenAI {
+	if s == nil || s.groupAntiDistillation == nil || key == nil || key.Group == nil || !SupportsGroupAntiDistillation(key.Group.Platform) {
 		return 0, nil
 	}
-	return s.groupAntiDistillation.Check(ctx, key.UserID, key.Group.ID)
+	return s.groupAntiDistillation.Check(ctx, GroupAntiDistillationScope{UserID: key.UserID, GroupID: key.Group.ID, Model: groupAntiDistillationModel(ctx)})
 }
 
 // WithGroupAntiDistillationAdmission preserves the existing fresh auth check,
-// then rechecks the pause before queue admission and each WebSocket turn.
+// then rechecks the non-stream pause before queue admission. Streaming ingress
+// never installs this callback.
 func WithGroupAntiDistillationAdmission(ctx context.Context, check func(context.Context) (time.Duration, error)) context.Context {
 	previous := apiKeyQueueAuthRevalidatorFromContext(ctx)
 	if previous == nil || check == nil {

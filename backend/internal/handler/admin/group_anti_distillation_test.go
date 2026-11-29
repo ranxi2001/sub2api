@@ -30,10 +30,14 @@ func (s *groupProtectionSettings) Set(_ context.Context, key, value string) erro
 type groupProtectionGroups struct{ service.GroupRepository }
 
 func (groupProtectionGroups) GetByIDLite(_ context.Context, id int64) (*service.Group, error) {
-	if id != 7 {
+	if id != 7 && id != 9 {
 		return nil, service.ErrGroupNotFound
 	}
-	return &service.Group{ID: id, Platform: service.PlatformOpenAI}, nil
+	platform := service.PlatformOpenAI
+	if id == 9 {
+		platform = service.PlatformAnthropic
+	}
+	return &service.Group{ID: id, Platform: platform}, nil
 }
 
 func TestGroupAntiDistillationIndependentSettingsAPI(t *testing.T) {
@@ -53,6 +57,13 @@ func TestGroupAntiDistillationIndependentSettingsAPI(t *testing.T) {
 	res = serveGroupRequest(r, "GET", "/groups/7/anti-distillation", "")
 	require.Contains(t, res.Body.String(), `"enabled":true`)
 	require.Contains(t, res.Body.String(), `"pause_minutes":10`)
+	res = serveGroupRequest(r, "PUT", "/groups/9/anti-distillation", `{"enabled":true,"pause_minutes":12}`)
+	require.Equal(t, 200, res.Code)
+	res = serveGroupRequest(r, "GET", "/groups/9/anti-distillation", "")
+	require.Contains(t, res.Body.String(), `"enabled":true`)
+	require.Contains(t, res.Body.String(), `"pause_minutes":12`)
+	res = serveGroupRequest(r, "GET", "/groups/7/anti-distillation", "")
+	require.Contains(t, res.Body.String(), `"pause_minutes":10`, "saving Claude must not modify GPT")
 	for _, body := range []string{`{}`, `null`, `{"enabled":false}`, `{"pause_minutes":5}`, `{"enabled":null,"pause_minutes":5}`, `{"enabled":true,"pause_minutes":0}`, `{"enabled":true,"pause_minutes":1441}`} {
 		res = serveGroupRequest(r, "PUT", "/groups/7/anti-distillation", body)
 		require.Equal(t, 400, res.Code, body)

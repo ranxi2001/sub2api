@@ -1,0 +1,14 @@
+{
+  "source": "2f69e014bd648fc648df551dcb94472d40f457ed",
+  "source_files": {
+    "src/components/account/AccountUsageCell.vue": "034335d1f6e1871d5e0a53cdfee858bf29bbf5e1ba98255382a085c8d6f7fb59",
+    "src/components/admin/account/AccountStatsModal.vue": "b3b174f77f313eebc9d32497e875c17b705984c96dbc541acea64263751b0dfe",
+    "src/style.css": "2475e6c7582dafaf5909a85f5dc15673d51d7d59c33cd8124e2099f785af34cd"
+  },
+  "mode": "actual components with synthetic data, not full-page or production acceptance",
+  "components": [
+    "AccountUsageCell",
+    "AccountStatsModal"
+  ],
+  "errors": []
+}

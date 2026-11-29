@@ -17,17 +17,17 @@ func (s *OpenAIGatewayService) SetGroupAntiDistillationService(protection *Group
 
 // ObserveGroupAntiDistillationUsage runs independently of asynchronous billing:
 // a saturated usage worker pool must not silently skip protection evidence.
-// Call once after a successful HTTP request or websocket turn, never on retry.
+// Call once after a successful non-streaming HTTP request, never on retry.
 func (s *OpenAIGatewayService) ObserveGroupAntiDistillationUsage(ctx context.Context, key *APIKey, account *Account, result *OpenAIForwardResult, startedAt time.Time, requestBody []byte) {
 	if s == nil || s.groupAntiDistillation == nil || key == nil || account == nil || account.Platform != PlatformOpenAI || result == nil {
 		return
 	}
-	if !openAIGroupAntiDistillationUsageEligible(result) || !gjson.ValidBytes(requestBody) ||
-		openAIGroupAntiDistillationRequestHasOpaqueHistory(requestBody) || openAIGroupAntiDistillationRequestHasMedia(requestBody) {
-		return
-	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if result.Stream || (result.OpenAIWSMode && groupAntiDistillationModel(ctx) == "") || gjson.GetBytes(requestBody, "stream").Bool() || !openAIGroupAntiDistillationUsageEligible(result) || !gjson.ValidBytes(requestBody) ||
+		openAIGroupAntiDistillationRequestHasOpaqueHistory(requestBody) || openAIGroupAntiDistillationRequestHasMedia(requestBody) {
+		return
 	}
 	if startedAt.IsZero() {
 		startedAt, _ = ctx.Value(ctxkey.RequestStartTime).(time.Time)
@@ -43,7 +43,11 @@ func (s *OpenAIGatewayService) ObserveGroupAntiDistillationUsage(ctx context.Con
 	if result.antiDistillationRequestID == "" {
 		result.antiDistillationRequestID = uuid.NewString()
 	}
-	s.groupAntiDistillation.Observe(sampleCtx, key, result.antiDistillationRequestID, result.Usage.CacheReadInputTokens)
+	model := groupAntiDistillationModel(ctx)
+	if model == "" {
+		model = result.Model
+	}
+	s.groupAntiDistillation.Observe(sampleCtx, key, model, result.antiDistillationRequestID, result.Usage.CacheReadInputTokens)
 }
 
 // A reference can hide prior media even when the current turn only sends text.

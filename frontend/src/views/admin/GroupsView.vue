@@ -651,12 +651,12 @@
           />
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
         </div>
-        <div v-if="createForm.platform === 'openai'" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
+        <div v-if="['openai', 'anthropic'].includes(createForm.platform)" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
           <div class="flex flex-wrap items-center gap-2">
             <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ t("admin.groups.antiDistillation.title") }}</h4>
             <NewFeatureBadge
               v-if="authStore.user?.id != null"
-              :notice-id="NEW_FEATURE_NOTICES.groupAntiDistillation"
+              :notice-id="NEW_FEATURE_NOTICES.groupNonStreamAntiDistillation"
               :user-id="authStore.user?.id"
             />
           </div>
@@ -2324,7 +2324,7 @@
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
         </div>
         <GroupAntiDistillationSettings
-          v-if="editForm.platform === 'openai'"
+          v-if="['openai', 'anthropic'].includes(editForm.platform)"
           :group-id="editingGroup.id"
           :user-id="authStore.user?.id"
           :active="showEditModal"

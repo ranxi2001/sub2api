@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-var accountTodayStatsBatchCache = newSnapshotCache(30 * time.Second)
+var accountTodayStatsBatchCache = newBoundedSnapshotCache(30*time.Second, 256)
 
 func buildAccountTodayStatsBatchCacheKey(accountIDs []int64) string {
 	if len(accountIDs) == 0 {

@@ -1230,7 +1230,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			var capacityFailover *UpstreamFailoverError
 			if errors.As(wsErr, &capacityFailover) && !c.Writer.Written() {
-				return nil, wsErr
+				if capacityFailover.Reason != OpenAIWSSSEQuotaRejectedReason {
+					return nil, wsErr
+				}
+				if wsResult != nil {
+					wsResult.UpstreamModel = upstreamModel
+					wsResult.BillingModel = billingModel
+				}
+				return wsResult, wsErr
 			}
 			if IsOpenAITurnAdmissionError(wsErr) {
 				return nil, wsErr

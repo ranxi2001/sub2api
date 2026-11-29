@@ -1628,6 +1628,9 @@ export interface AccountSchedulerGroupScore {
 
 // Account Usage types
 export interface WindowStats {
+  updated_at?: string
+  lifetime_status?: 'loading' | 'ready' | 'stale' | 'unavailable'
+  lifetime_updated_at?: string
   requests: number
   tokens: number
   cost: number // Account cost (account multiplier)

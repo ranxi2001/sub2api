@@ -111,7 +111,12 @@ func TestIssue1077StreamQuotaHasOneSafeTerminal(t *testing.T) {
 				require.Error(t, err)
 				require.Nil(t, result, "quota must not manufacture billable usage")
 				var replay *UpstreamFailoverError
-				require.False(t, errors.As(err, &replay), "generation already sent; never switch on absence of tokens")
+				if before == "" {
+					require.True(t, errors.As(err, &replay), "explicit quota refusal permits the portable HTTP POST retry")
+					require.False(t, c.Writer.Written())
+					return
+				}
+				require.False(t, errors.As(err, &replay), "delivered response cannot switch accounts")
 				require.Equal(t, http.StatusOK, w.Code)
 				messages := issue776SSEMessages(t, w.Body.String())
 				want := 1
