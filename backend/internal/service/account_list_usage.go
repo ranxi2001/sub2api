@@ -89,7 +89,11 @@ func (s *AccountUsageService) GetTodayStatsBatch(ctx context.Context, ids []int6
 		if res.Err != nil {
 			return nil, res.Err
 		}
-		return res.Val.(map[int64]*WindowStats), nil
+		stats, ok := res.Val.(map[int64]*WindowStats)
+		if !ok {
+			return nil, fmt.Errorf("invalid account statistics result")
+		}
+		return stats, nil
 	}
 }
 
