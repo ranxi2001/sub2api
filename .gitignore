@@ -253,3 +253,4 @@ tools/local-worker/
 !/.github/scripts/free-ultrafast-browser.mjs
 
 !docs/smart-ops-retirement.md
+!docs/upstream-rejection-matcher.md
