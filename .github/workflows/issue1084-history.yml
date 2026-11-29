@@ -6,6 +6,7 @@ on:
     paths:
       - 'backend/internal/service/openai_ws*'
       - 'backend/internal/service/openai_lossy_history_restart.go'
+      - 'backend/internal/service/openai_agent_replay_metadata.go'
       - 'backend/internal/handler/openai_ws*'
       - '.github/workflows/issue1084-history.yml'
 
