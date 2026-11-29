@@ -372,6 +372,7 @@
               :stats="todayStatsByAccountId[String(row.id)] ?? null"
               :loading="todayStatsLoading"
               :error="todayStatsError"
+              @retry="refreshTodayStatsBatch"
             />
           </template>
           <template #cell-groups="{ row }">
@@ -389,6 +390,8 @@
               :notice-user-id="authStore.isAdmin ? authStore.user?.id : null"
               :today-stats="todayStatsByAccountId[String(row.id)] ?? null"
               :today-stats-loading="todayStatsLoading"
+              :today-stats-error="todayStatsError"
+              @retry-stats="refreshTodayStatsBatch"
               :manual-refresh-token="usageManualRefreshToken"
               :batched-usage="usageBatchByAccountId[String(row.id)] ?? null"
               :batched-usage-error="usageBatchErrorByAccountId[String(row.id)] ?? null"
@@ -439,6 +442,7 @@
               <span @click.stop>
                 <HelpTooltip :content="t('admin.accounts.upstreamBilling.trustWarning')" width-class="w-80" />
               </span>
+              <button v-if="upstreamBillingReadError" type="button" class="text-amber-600 underline" :disabled="upstreamBillingRateRefreshing" :title="t('admin.accounts.statsRead.stale')" @click.stop="refreshUpstreamBillingRates(true)">{{ t('admin.accounts.statsRead.retry') }}</button>
             </div>
           </template>
           <template #cell-upstream_billing_rate="{ row }">
@@ -798,6 +802,7 @@ const upstreamBillingProbeGloballyEnabled = ref<boolean | undefined>(undefined)
 const upstreamBillingNow = ref(Date.now())
 const upstreamBillingRateETag = ref<string | null>(null)
 const upstreamBillingRateRefreshing = ref(false)
+const upstreamBillingReadError = ref(false)
 let upstreamBillingRateAbortController: AbortController | null = null
 useIntervalFn(() => { upstreamBillingNow.value = Date.now() }, 60_000)
 
@@ -936,6 +941,8 @@ const todayStatsByAccountId = ref<Record<string, WindowStats>>({})
 const todayStatsLoading = ref(false)
 const todayStatsError = ref<string | null>(null)
 const todayStatsReqSeq = ref(0)
+let todayStatsAbort: AbortController | null = null
+let todayStatsContext = ''
 const pendingTodayStatsRefresh = ref(false)
 const usageManualRefreshToken = ref(0)
 
@@ -956,14 +963,6 @@ const pendingUsageBatchIds = new Set<number>()
 let usageBatchFlushTimer: ReturnType<typeof setTimeout> | null = null
 let queuedUsageBatchForce = false
 let usageBatchRequestToken = 0
-
-const buildDefaultTodayStats = (): WindowStats => ({
-  requests: 0,
-  tokens: 0,
-  cost: 0,
-  standard_cost: 0,
-  user_cost: 0
-})
 
 const accountSupportsBatchUsage = (account: Account) => {
   if (account.platform === 'anthropic') {
@@ -1099,46 +1098,46 @@ const queueBatchedUsage = (account: Account, options?: { force?: boolean }) => {
 }
 
 const refreshTodayStatsBatch = async () => {
-  // Why this checks both columns:
-  // - today_stats column shows dedicated today's metrics.
-  // - usage column also embeds today's stats for Key/Bedrock rows.
-  // So we only skip fetching when BOTH columns are hidden.
-  if (hiddenColumns.has('today_stats') && hiddenColumns.has('usage')) {
+  if (accountViewDisposed) return
+  const ids = accounts.value.map(account => account.id)
+  const context = JSON.stringify([accountListContextVersion, ids, pagination.page, params])
+  if (todayStatsLoading.value && context === todayStatsContext) return
+  todayStatsAbort?.abort()
+  const seq = ++todayStatsReqSeq.value
+  const controller = new AbortController()
+  todayStatsAbort = controller
+  todayStatsContext = context
+  todayStatsByAccountId.value = Object.fromEntries(Object.entries(todayStatsByAccountId.value).filter(([id]) => ids.includes(Number(id))))
+  if (!ids.length || (hiddenColumns.has('today_stats') && hiddenColumns.has('usage'))) {
     todayStatsLoading.value = false
     todayStatsError.value = null
     return
   }
-
-  const accountIDs = accounts.value.map(account => account.id)
-  const reqSeq = ++todayStatsReqSeq.value
-  if (accountIDs.length === 0) {
-    todayStatsByAccountId.value = {}
-    todayStatsError.value = null
-    todayStatsLoading.value = false
-    return
-  }
-
   todayStatsLoading.value = true
   todayStatsError.value = null
-
+  const version = accountListContextVersion
   try {
-    const result = await adminAPI.accounts.getBatchTodayStats(accountIDs)
-    if (reqSeq !== todayStatsReqSeq.value) return
-    const serverStats = result.stats ?? {}
-    const nextStats: Record<string, WindowStats> = {}
-    for (const accountID of accountIDs) {
-      const key = String(accountID)
-      nextStats[key] = serverStats[key] ?? buildDefaultTodayStats()
+    const result = await adminAPI.accounts.getBatchTodayStats(ids, { signal: controller.signal })
+    if (controller.signal.aborted || accountViewDisposed || seq !== todayStatsReqSeq.value || version !== accountListContextVersion) return
+    const next: Record<string, WindowStats> = {}
+    let missing = false
+    for (const id of ids) {
+      const key = String(id)
+      const value = result.stats?.[key]
+      if (value) next[key] = value
+      else {
+        missing = true
+        if (todayStatsByAccountId.value[key]) next[key] = todayStatsByAccountId.value[key]
+      }
     }
-    todayStatsByAccountId.value = nextStats
+    todayStatsByAccountId.value = next
+    todayStatsError.value = missing ? t('admin.accounts.statsRead.missing') : null
   } catch (error) {
-    if (reqSeq !== todayStatsReqSeq.value) return
-    todayStatsError.value = 'Failed'
+    if (controller.signal.aborted || accountViewDisposed || seq !== todayStatsReqSeq.value || version !== accountListContextVersion) return
+    todayStatsError.value = t('admin.accounts.statsRead.failed')
     console.error('Failed to load account today stats:', error)
   } finally {
-    if (reqSeq === todayStatsReqSeq.value) {
-      todayStatsLoading.value = false
-    }
+    if (seq === todayStatsReqSeq.value) todayStatsLoading.value = false
   }
 }
 
@@ -1585,6 +1584,7 @@ const refreshUpstreamBillingRates = async (force = false) => {
       { etag: force ? null : upstreamBillingRateETag.value, signal: controller.signal }
     )
     if (controller.signal.aborted || loading.value || requestContextKey !== upstreamBillingRateContextKey()) return
+    upstreamBillingReadError.value = false
     if (result.etag) upstreamBillingRateETag.value = result.etag
     if (!result.notModified && result.data) {
       await applyUpstreamBillingRateSnapshots(result.data, requestContextKey, controller.signal)
@@ -1593,6 +1593,7 @@ const refreshUpstreamBillingRates = async (force = false) => {
     upstreamBillingRateETag.value = null
     const refreshError = error as { name?: string; code?: string }
     if (refreshError.name !== 'AbortError' && refreshError.name !== 'CanceledError' && refreshError.code !== 'ERR_CANCELED') {
+      if (!controller.signal.aborted && !accountViewDisposed) upstreamBillingReadError.value = true
       console.error('Failed to refresh upstream billing rates:', error)
     }
   } finally {
@@ -1601,7 +1602,14 @@ const refreshUpstreamBillingRates = async (force = false) => {
   }
 }
 
-useIntervalFn(() => { void refreshUpstreamBillingRates() }, 5 * 60_000, { immediate: false })
+// Persisted metrics refresh independently of the optional whole-list refresh.
+// This reader never probes upstreams or enables model discovery.
+const refreshVisibleStats = () => {
+  if (accountViewDisposed || document.hidden || loading.value || !accounts.value.length || isAnyModalOpen.value || menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value) return
+  void refreshTodayStatsBatch()
+  if (!autoRefreshEnabled.value) void refreshUpstreamBillingRates()
+}
+useIntervalFn(refreshVisibleStats, 30_000)
 
 const saveAccountFilterValues = () => {
   try {
@@ -1829,7 +1837,7 @@ const refreshAccountsIncrementally = async () => {
     }
     upstreamBillingNow.value = Date.now()
 
-    await refreshTodayStatsBatch()
+    void refreshTodayStatsBatch()
   } catch (error) {
     if (!controller.signal.aborted) console.error('Auto refresh failed:', error)
   } finally {
@@ -1948,6 +1956,7 @@ const refreshCurrentPageUpstreamModels = async () => {
 
 const handleModelSyncVisibilityChange = () => {
   if (document.hidden) upstreamModelAutoSync.cancel()
+  else refreshVisibleStats()
 }
 
 const { pause: pauseAutoRefresh, resume: resumeAutoRefresh } = useIntervalFn(
@@ -3087,6 +3096,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   accountViewDisposed = true
+  todayStatsAbort?.abort()
+  todayStatsReqSeq.value++
   accountListContextVersion++
   cancelAutoRefreshRequest()
   performanceRequest++

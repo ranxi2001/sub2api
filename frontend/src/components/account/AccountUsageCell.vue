@@ -785,9 +785,11 @@
       >-</div>
     </div>
   </div>
+  <AccountStatsReadStatus :stats="todayStats" :error="todayStatsError" :loading="todayStatsLoading" @retry="emit('retry-stats')" />
 </template>
 
 <script setup lang="ts">
+import AccountStatsReadStatus from './AccountStatsReadStatus.vue'
 import ExcelBPSCredentialStatus from './ExcelBPSCredentialStatus.vue'
 import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
@@ -824,6 +826,7 @@ const props = withDefaults(
     account: Account
     noticeUserId?: number | null
     todayStats?: WindowStats | null
+    todayStatsError?: string | null
     todayStatsLoading?: boolean
     manualRefreshToken?: number
     batchedUsage?: AccountUsageInfo | null
@@ -844,6 +847,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  'retry-stats': []
   'account-updated': [account: Account]
   'usage-loaded': [usage: AccountUsageInfo]
 }>()

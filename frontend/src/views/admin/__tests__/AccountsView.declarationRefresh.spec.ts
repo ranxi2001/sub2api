@@ -83,6 +83,7 @@ const backend: AxiosAdapter = async config => {
     case '/admin/proxies/all':
     case '/admin/tls-fingerprint-profiles':
     case '/admin/groups/all': data = []; break
+    case '/admin/accounts/upstream-billing-rates': data = { items: rows.map(row => ({ account_id: row.id, snapshot: row.extra?.upstream_billing_probe })), total, page: 1, page_size: 20 }; break
     case '/admin/accounts/performance': data = {}; break
     case '/admin/accounts/today-stats/batch': data = { stats: {} }; break
     default:
@@ -681,4 +682,67 @@ describe('AccountsView automatic declaration refresh', () => {
     await tick()
     expect(requests).toHaveLength(before)
   })
+  it('issue1100: refreshes both columns independently while whole-list auto-refresh is off', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    rows = rows.map(row => ({ ...row, extra: { upstream_billing_probe: snapshot(0.5) } }))
+    overrides.set('/admin/accounts/today-stats/batch', async config => reply(config, { stats: {
+      41: { requests: 10, tokens: 1000, cost: 1, user_cost: 2 },
+      42: { requests: 10, tokens: 1000, cost: 1, user_cost: 2 }
+    } }))
+    const view = await mountView()
+    expect(view.text()).toContain('10 req')
+    rows = rows.map(row => ({ ...row, extra: { upstream_billing_probe: snapshot(0.8) } }))
+    overrides.set('/admin/accounts/today-stats/batch', async config => reply(config, { stats: {
+      41: { requests: 20, tokens: 2000, cost: 2 }, 42: { requests: 20, tokens: 2000, cost: 2 }
+    } }))
+    requests.length = 0
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(view.findAll('[data-testid="upstream-billing-rate"]').map(cell => cell.text())).toEqual(['0.80x', '0.80x'])
+    expect(view.text()).toContain('20 req')
+    expect(requests.filter(r => /upstream-billing-rates|today-stats/.test(r.url ?? ''))).toHaveLength(2)
+  })
+
+  it('issue1100: missing stats show an error instead of zero usage', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    const view = await mountView()
+    expect(requests.some(r => r.url === '/admin/accounts/today-stats/batch')).toBe(true)
+    expect(view.text()).not.toContain('0 req')
+    expect(view.text()).toContain('部分账号用量未返回')
+  })
+
+  it('issue1100: batch HTTP failure is visible and retryable', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    overrides.set('/admin/accounts/today-stats/batch', async () => { throw new Error('fixture HTTP 500') })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const view = await mountView()
+    expect(log).toHaveBeenCalledWith('Failed to load account today stats:', expect.anything())
+    expect(view.text()).not.toContain('Failed')
+    expect(view.text()).not.toContain('fixture HTTP 500')
+    expect(view.text()).toContain('用量加载失败')
+    expect(view.text()).toContain('重试')
+    expect(view.text()).not.toContain('0 req')
+    expect(view.findAll('.animate-pulse')).toHaveLength(0)
+  })
+
+  it('issue1100: pending today-stats keeps three gray bars despite an existing account', async () => {
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']))
+    const pending = holdNext('/admin/accounts/today-stats/batch', { stats: {
+      41: { requests: 10, tokens: 1000, cost: 1 }, 42: { requests: 10, tokens: 1000, cost: 1 }
+    } })
+    const view = await mountView()
+    expect(view.findAll('[data-row-id="41"] .animate-pulse')).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(view.findAll('[data-row-id="41"] .animate-pulse')).toHaveLength(3)
+    pending.complete()
+    await flushPromises()
+    expect(view.findAll('[data-row-id="41"] .animate-pulse')).toHaveLength(0)
+    expect(view.text()).toContain('10 req')
+  })
+
 })

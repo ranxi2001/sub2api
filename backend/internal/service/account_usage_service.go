@@ -161,8 +161,11 @@ type WindowStats struct {
 	StandardCost float64 `json:"standard_cost"`
 	UserCost     float64 `json:"user_cost"`
 	// Lifetime totals (no time filter); only populated by today-stats queries.
-	LifetimeTokens int64   `json:"lifetime_tokens,omitempty"`
-	LifetimeCost   float64 `json:"lifetime_cost,omitempty"`
+	LifetimeTokens    int64      `json:"lifetime_tokens,omitempty"`
+	LifetimeCost      float64    `json:"lifetime_cost,omitempty"`
+	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
+	LifetimeStatus    string     `json:"lifetime_status,omitempty"`
+	LifetimeUpdatedAt *time.Time `json:"lifetime_updated_at,omitempty"`
 	// UpstreamErrors 仅今日统计填充；运维监控关闭时为 nil。
 	UpstreamErrors *int64 `json:"upstream_errors,omitempty"`
 }
@@ -327,6 +330,7 @@ type ClaudeUsageFetcher interface {
 
 // AccountUsageService 账号使用量查询服务
 type AccountUsageService struct {
+	listStats               accountListStatsCache
 	accountRepo             AccountRepository
 	usageLogRepo            UsageLogRepository
 	usageFetcher            ClaudeUsageFetcher
@@ -1492,23 +1496,11 @@ func (s *AccountUsageService) addWindowStats(ctx context.Context, account *Accou
 
 // GetTodayStats 获取账号今日统计，并附带账号累计 Token/费用。
 func (s *AccountUsageService) GetTodayStats(ctx context.Context, accountID int64) (*WindowStats, error) {
-	stats, err := s.usageLogRepo.GetAccountTodayStats(ctx, accountID)
+	stats, err := s.GetTodayStatsBatch(ctx, []int64{accountID})
 	if err != nil {
-		return nil, fmt.Errorf("get today stats failed: %w", err)
+		return nil, err
 	}
-
-	ws := &WindowStats{
-		Requests:     stats.Requests,
-		Tokens:       stats.Tokens,
-		Cost:         stats.Cost,
-		StandardCost: stats.StandardCost,
-		UserCost:     stats.UserCost,
-	}
-	if lifetime, lerr := s.usageLogRepo.GetAccountWindowStats(ctx, accountID, time.Time{}); lerr == nil {
-		attachLifetimeStats(ws, lifetime)
-	}
-	s.attachTodayUpstreamErrors(ctx, map[int64]*WindowStats{accountID: ws}, []int64{accountID})
-	return ws, nil
+	return stats[accountID], nil
 }
 
 // upstreamErrorStatsReader 返回上游错误统计读取器；运维监控关闭（不再写入错误日志）时返回 nil，
@@ -1543,77 +1535,6 @@ func (s *AccountUsageService) attachTodayUpstreamErrors(ctx context.Context, res
 		count := counts[accountID]
 		stats.UpstreamErrors = &count
 	}
-}
-
-// GetTodayStatsBatch 批量获取账号今日统计，优先走批量 SQL，失败时回退单账号查询。
-func (s *AccountUsageService) GetTodayStatsBatch(ctx context.Context, accountIDs []int64) (map[int64]*WindowStats, error) {
-	uniqueIDs := make([]int64, 0, len(accountIDs))
-	seen := make(map[int64]struct{}, len(accountIDs))
-	for _, accountID := range accountIDs {
-		if accountID <= 0 {
-			continue
-		}
-		if _, exists := seen[accountID]; exists {
-			continue
-		}
-		seen[accountID] = struct{}{}
-		uniqueIDs = append(uniqueIDs, accountID)
-	}
-
-	result := make(map[int64]*WindowStats, len(uniqueIDs))
-	if len(uniqueIDs) == 0 {
-		return result, nil
-	}
-
-	startTime := timezone.Today()
-	if batchReader, ok := s.usageLogRepo.(accountWindowStatsBatchReader); ok {
-		statsByAccount, err := batchReader.GetAccountWindowStatsBatch(ctx, uniqueIDs, startTime)
-		if err == nil {
-			lifetimeByAccount, lerr := batchReader.GetAccountWindowStatsBatch(ctx, uniqueIDs, time.Time{})
-			for _, accountID := range uniqueIDs {
-				ws := windowStatsFromAccountStats(statsByAccount[accountID])
-				if lerr == nil {
-					attachLifetimeStats(ws, lifetimeByAccount[accountID])
-				}
-				result[accountID] = ws
-			}
-			s.attachTodayUpstreamErrors(ctx, result, uniqueIDs)
-			return result, nil
-		}
-	}
-
-	var mu sync.Mutex
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(8)
-
-	for _, accountID := range uniqueIDs {
-		id := accountID
-		g.Go(func() error {
-			stats, err := s.usageLogRepo.GetAccountWindowStats(gctx, id, startTime)
-			if err != nil {
-				return nil
-			}
-			mu.Lock()
-			result[id] = windowStatsFromAccountStats(stats)
-			mu.Unlock()
-			return nil
-		})
-	}
-
-	_ = g.Wait()
-
-	for _, accountID := range uniqueIDs {
-		ws, ok := result[accountID]
-		if !ok {
-			ws = &WindowStats{}
-			result[accountID] = ws
-		}
-		if lifetime, err := s.usageLogRepo.GetAccountWindowStats(ctx, accountID, time.Time{}); err == nil {
-			attachLifetimeStats(ws, lifetime)
-		}
-	}
-	s.attachTodayUpstreamErrors(ctx, result, uniqueIDs)
-	return result, nil
 }
 
 func windowStatsFromAccountStats(stats *usagestats.AccountStats) *WindowStats {
