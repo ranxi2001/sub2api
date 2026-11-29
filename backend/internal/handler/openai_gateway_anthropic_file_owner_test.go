@@ -236,23 +236,10 @@ func TestDeepseekFilesDocumentUploadPolicyThroughHandler(t *testing.T) {
 	}
 }
 
-type mappedFileStore struct {
-	stickyWritebackCache
-	service.DeepseekFileStore
-}
-
-func (*mappedFileStore) LookupDeepseekFiles(_ context.Context, userID int64, ids []string) (map[string]service.DeepseekFile, error) {
-	files := map[string]service.DeepseekFile{}
-	for _, id := range ids {
-		if userID == 7 && id == "own" {
-			files[id] = service.DeepseekFile{ID: id, AccountID: 11, Origin: service.DefaultDeepseekBaseURL, Format: "openai"}
-		}
-	}
-	return files, nil
-}
-
 func TestDeepseekMappedOpenAIFileOwnerHandler(t *testing.T) {
-	h, up := fileOwnerTestHandler(t, &mappedFileStore{}, service.PlatformOpenAI, service.DefaultDeepseekBaseURL)
+	cache := testutil.NewRedisGatewayCache(t)
+	require.NoError(t, cache.(service.DeepseekFileStore).SaveDeepseekFile(t.Context(), 7, service.DeepseekFile{ID: "own", AccountID: 11, Origin: service.DefaultDeepseekBaseURL, Format: "openai"}))
+	h, up := fileOwnerTestHandler(t, cache, service.PlatformOpenAI, service.DefaultDeepseekBaseURL)
 	body := `{"model":"deepseek-flash","messages":[{"role":"user","content":[{"type":"file","file":{"file_id":"own"}}]}]}`
 	for _, user := range []int64{8, 7} {
 		c, rec := fileOwnerTestContext("POST", "/v1/chat/completions", body, service.PlatformOpenAI, "", user)

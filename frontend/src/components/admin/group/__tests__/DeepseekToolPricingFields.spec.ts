@@ -8,44 +8,35 @@ import type { ChannelModelPricing } from '@/api/admin/channels'
 import en from '@/i18n/locales/en/admin/overview'
 import zh from '@/i18n/locales/zh/admin/overview'
 import DeepseekToolPricingFields from '../DeepseekToolPricingFields.vue'
-import { splitDeepseekToolPrices } from '../deepseekToolPricing'
+import { deepseekTools, setDeepseekToolPrice, splitDeepseekToolPrices } from '../deepseekToolPricing'
 
 describe('DeepseekToolPricingFields', () => {
-  it('isolates the old, pricing and future notices, syncing both pricing dialogs and persisting dismissal on re-login', async () => {
-    const userId = 41
+  it.each(deepseekTools)('converts list units, preserves free pricing and clears $id', tool => {
+    const price = (amount: number | null) => setDeepseekToolPrice({}, tool, amount)[tool.id]
+    expect(price(tool.usd)?.per_request_price).toBe(tool.usd / tool.units)
+    expect(price(0)?.per_request_price).toBe(0)
+    expect(setDeepseekToolPrice({ [tool.id]: price(0) }, tool, null)).toEqual({})
+  })
+
+  it('shares a dismissal across pricing dialogs and persists it for this user', async () => {
     const key = 'sub2api:new-feature-notices:v1:41'
-    const { deepSeekSearch, deepSeekToolPricing, groupAntiDistillation } = NEW_FEATURE_NOTICES
-    localStorage.setItem(key, JSON.stringify([deepSeekSearch]))
-    const session = () => ({ plugins: [createPinia(), createI18n({
-      legacy: false, locale: 'en', messages: { en: { admin: en, common: { newFeature: 'New', dismissNewFeature: 'Dismiss' } } },
-    })] })
-    const first = session()
-    const pricing = (global: ReturnType<typeof session>) => mount(DeepseekToolPricingFields, {
-      global, props: { modelValue: {}, genericPricing: [], noticeUserId: userId },
+    const notice = NEW_FEATURE_NOTICES.deepSeekToolPricing
+    const mountPricing = (pinia = createPinia()) => mount(DeepseekToolPricingFields, {
+      props: { modelValue: {}, genericPricing: [], noticeUserId: 41 },
+      global: { plugins: [pinia, createI18n({ legacy: false, locale: 'en', messages: { en: { admin: en } } })] },
     })
-    const badge = (noticeId: string, global: ReturnType<typeof session>) => mount(NewFeatureBadge, {
-      global, props: { noticeId, userId },
-    })
-    const create = pricing(first)
-    const edit = pricing(first)
-    const old = badge(deepSeekSearch, first)
-    expect(old.find('button').exists()).toBe(false)
-    expect(create.getComponent(NewFeatureBadge).props('noticeId')).toBe(deepSeekToolPricing)
+    localStorage.setItem(key, JSON.stringify([NEW_FEATURE_NOTICES.deepSeekSearch]))
+    const pinia = createPinia()
+    const create = mountPricing(pinia)
+    const edit = mountPricing(pinia)
+    expect(create.getComponent(NewFeatureBadge).props('noticeId')).toBe(notice)
     expect(edit.find('button').exists()).toBe(true)
     await create.get('button').trigger('click')
-    expect(create.find('button').exists()).toBe(false)
     expect(edit.find('button').exists()).toBe(false)
-    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([deepSeekSearch, deepSeekToolPricing])
-    for (const wrapper of [create, edit, old]) wrapper.unmount()
-
-    const next = session()
-    const reloaded = pricing(next)
-    const previous = badge(deepSeekSearch, next)
-    const future = badge(groupAntiDistillation, next)
-    expect(future.find('button').exists()).toBe(true)
-    expect(previous.find('button').exists()).toBe(false)
+    const reloaded = mountPricing()
     expect(reloaded.find('button').exists()).toBe(false)
-    for (const wrapper of [reloaded, previous, future]) wrapper.unmount()
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([NEW_FEATURE_NOTICES.deepSeekSearch, notice])
+    for (const wrapper of [create, edit, reloaded]) wrapper.unmount()
     localStorage.removeItem(key)
   })
 

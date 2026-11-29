@@ -55,13 +55,11 @@ func TestDeepSeekToolDeclarationDecoding(t *testing.T) {
 		require.NoError(t, json.Unmarshal(wire, &responses))
 		require.NoError(t, json.Unmarshal(wire, &messages))
 		require.NoError(t, json.Unmarshal(wire, &chat))
-		fromResponses, err := ResponsesToChatCompletionsRequest(&responses)
-		require.NoError(t, err)
-		fromMessages, err := AnthropicToChatCompletionsRequest(&messages)
+		asMessages, err := ResponsesToAnthropicRequest(&responses)
 		require.NoError(t, err)
 		fromChat, err := ChatCompletionsToResponses(&chat)
 		require.NoError(t, err)
-		for _, tools := range []any{fromResponses.Tools, fromMessages.Tools, fromChat.Tools} {
+		for _, tools := range []any{messages.Tools, asMessages.Tools, fromChat.Tools} {
 			raw, err := json.Marshal(tools)
 			require.NoError(t, err)
 			require.JSONEq(t, "["+decl+"]", string(raw))
@@ -78,127 +76,6 @@ func TestDeepSeekToolDeclarationDecoding(t *testing.T) {
 		var typeErr *json.UnmarshalTypeError
 		require.ErrorAs(t, json.Unmarshal([]byte(tc.decl), tc.tool), &typeErr)
 	}
-}
-
-func TestDeepSeekChatWebHistory(t *testing.T) {
-	const input = `[
-		{"role":"user","content":"read these"},
-		{"type":"reasoning","content":[{"type":"reasoning_text","text":"look up"}]},
-		{"type":"web_search_call","id":"s","kind":"search","action":{"type":"search","queries":["q"],"sources":[{"url":"u"}]},"status":"completed"},
-		{"type":"reasoning","content":[{"type":"reasoning_text","text":"read both"}]},
-		{"type":"web_search_call","id":"a","kind":"read_link","action":{"type":"open_page","url":"a"},"page":{"title":"A"},"signature":"opaque+/=","status":"completed"},
-		{"type":"web_search_call","id":"b","kind":"read_link","action":{"type":"open_page","url":"b"},"error":{"code":"fetch_failed"},"status":"failed"},
-		{"type":"reasoning","content":[{"type":"reasoning_text","text":"answer"}]},
-		{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]},
-		{"role":"user","content":"next"},
-		{"type":"web_search_call","id":"c","kind":"read_link","action":{"type":"open_page","url":"c"},"signature":"signed","status":"completed"},
-		{"role":"user","content":"after refusal"}
-	]`
-	req := &ResponsesRequest{Input: json.RawMessage(input)}
-	out, err := ResponsesToChatCompletionsRequestWithOptions(req, &ResponsesToChatOptions{PreserveWebToolHistory: true})
-	require.NoError(t, err)
-	raw, err := json.Marshal(out.Messages)
-	require.NoError(t, err)
-	require.Len(t, out.Messages, 5)
-	require.Equal(t, "answer", out.Messages[1].ReasoningContent)
-	require.JSONEq(t, `[
-		{"index":0,"reasoning_content":"look up","calls":[{"index":0,"id":"s","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["q"]},"sources":[{"url":"u"}],"status":"completed"}]},
-		{"index":1,"reasoning_content":"read both","calls":[
-			{"index":0,"id":"a","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"a"},"page":{"title":"A"},"signature":"opaque+/=","status":"completed"},
-			{"index":1,"id":"b","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"b"},"error":{"code":"fetch_failed"},"status":"failed"}]}
-	]`, gjson.GetBytes(raw, "1.server_tool_calls").Raw)
-	require.Equal(t, "assistant", out.Messages[3].Role)
-	require.Equal(t, "signed", gjson.GetBytes(raw, "3.server_tool_calls.0.calls.0.signature").String())
-	other, err := ResponsesToChatCompletionsRequest(req)
-	require.NoError(t, err)
-	raw, err = json.Marshal(other)
-	require.NoError(t, err)
-	require.NotContains(t, string(raw), "server_tool_calls")
-	require.Len(t, other.Messages, 4)
-}
-
-func TestDeepSeekChatCommentaryPreservesSignedWebHistory(t *testing.T) {
-	const input = `[
-		{"role":"user","content":"look these up"},
-		{"type":"function_call","call_id":"f","name":"lookup","arguments":"{}"},
-		{"type":"web_search_call","id":"a","kind":"read_link","action":{"type":"open_page","url":"a"},"signature":"first+/=","status":"completed"},
-		{"role":"assistant","content":"first answer"},
-		{"type":"function_call_output","call_id":"f","output":"result"},
-		{"role":"assistant","content":"checking again"},
-		{"type":"web_search_call","id":"b","kind":"read_link","action":{"type":"open_page","url":"b"},"signature":"second+/=","status":"completed"},
-		{"role":"assistant","content":"second answer"},
-		{"type":"web_search_call","id":"c","kind":"read_link","action":{"type":"open_page","url":"c"},"signature":"third+/=","status":"completed"},
-		{"role":"assistant","content":"third answer"}
-	]`
-	out, err := ResponsesToChatCompletionsRequestWithOptions(&ResponsesRequest{Input: json.RawMessage(input)}, &ResponsesToChatOptions{PreserveWebToolHistory: true})
-	require.NoError(t, err)
-	require.Len(t, out.Messages, 5)
-	first := out.Messages[1]
-	require.Equal(t, "first answer", chatMessageContentText(first.Content))
-	require.Len(t, first.ToolCalls, 1)
-	require.Equal(t, "f", first.ToolCalls[0].ID)
-	require.Equal(t, "f", out.Messages[2].ToolCallID)
-	require.Equal(t, "checking again\n\nsecond answer", chatMessageContentText(out.Messages[3].Content))
-	require.Equal(t, "third answer", chatMessageContentText(out.Messages[4].Content))
-	for i, want := range map[int]string{1: "first+/=", 3: "second+/=", 4: "third+/="} {
-		call := gjson.GetBytes(out.Messages[i].ServerToolCalls, "0.calls.0.signature")
-		require.Equal(t, want, call.String())
-	}
-}
-
-func TestDeepSeekMessagesChatTwoTurnReadURL(t *testing.T) {
-	const calls = `[{"index":0,"reasoning_content":"read first","calls":[{"index":0,"id":"web1","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"https://example.test/a"},"status":"completed","page":{"url":"https://example.test/a","title":"A","published_at":null},"signature":"signed+/="},{"index":1,"id":"web2","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["a"]},"status":"completed","sources":[{"type":"url","url":"https://example.test/b","published_at":null}]}]}]`
-	msg := ChatMessage{Role: "assistant", Content: json.RawMessage(`"answer"`), ReasoningContent: "finished", ServerToolCalls: json.RawMessage(calls)}
-	resp := ChatCompletionsResponseToAnthropicForTarget(&ChatCompletionsResponse{Choices: []ChatChoice{{Message: msg}}}, "deepseek", true)
-	content, err := json.Marshal(resp.Content)
-	require.NoError(t, err)
-	require.Equal(t, "read_link", gjson.GetBytes(content, "1.input.action").String())
-	require.Equal(t, "web1", gjson.GetBytes(content, "3.tool_use_id").String())
-	require.Equal(t, "signed+/=", gjson.GetBytes(content, "3.signature").String())
-	req := &AnthropicRequest{Model: "deepseek", Messages: []AnthropicMessage{{Role: "user", Content: json.RawMessage(`"read"`)}, {Role: "assistant", Content: content}, {Role: "user", Content: json.RawMessage(`"quote it"`)}}}
-	replay, err := AnthropicToChatCompletionsRequestForTarget(req, 1, true)
-	require.NoError(t, err)
-	require.JSONEq(t, calls, string(replay.Messages[1].ServerToolCalls))
-	require.Equal(t, "finished", replay.Messages[1].ReasoningContent)
-	ordinary, err := AnthropicToChatCompletionsRequest(req)
-	require.NoError(t, err)
-	require.Empty(t, ordinary.Messages[1].ServerToolCalls)
-	secondStep := `{"index":1,"reasoning_content":"check more","calls":[{"index":0,"id":"web3","type":"deepseek_read_url","kind":"read_link","action":{"type":"read_link","url":"https://example.test/c"},"status":"failed","error":{"code":"unavailable"}}]}`
-	allSteps := calls[:len(calls)-1] + "," + secondStep + "]"
-	stream := NewChatCompletionsToAnthropicStreamState("deepseek")
-	stream.PreserveWebToolHistory = true
-	var blocks []AnthropicContentBlock
-	for _, frame := range []string{
-		`{"delta":{"reasoning_content":"read first"}}`,
-		`{"server_tool_event":{"type":"step_reasoning_done","step":0},"delta":{}}`,
-		`{"delta":{"reasoning_content":"check more"}}`,
-		`{"server_tool_event":{"type":"step_reasoning_done","step":1},"delta":{}}`,
-		`{"delta":{"reasoning_content":"finished"}}`, `{"delta":{"content":"answer"}}`,
-		`{"finish_reason":"stop","delta":{"server_tool_calls":` + allSteps + `}}`,
-	} {
-		var chunk ChatCompletionsChunk
-		require.NoError(t, json.Unmarshal([]byte(`{"choices":[`+frame+`]}`), &chunk))
-		for _, event := range ChatCompletionsChunkToAnthropicEvents(&chunk, stream) {
-			switch event.Type {
-			case "content_block_start":
-				require.Equal(t, len(blocks), *event.Index)
-				blocks = append(blocks, *event.ContentBlock)
-			case "content_block_delta":
-				block := &blocks[*event.Index]
-				block.Text += event.Delta.Text
-				block.Thinking += event.Delta.Thinking
-			}
-		}
-	}
-	msg.ServerToolCalls = json.RawMessage(allSteps)
-	want := ChatCompletionsResponseToAnthropicForTarget(&ChatCompletionsResponse{Choices: []ChatChoice{{Message: msg}}}, "deepseek", true)
-	require.Equal(t, want.Content, blocks)
-	req.Messages[1].Content, err = json.Marshal(blocks)
-	require.NoError(t, err)
-	replay, err = AnthropicToChatCompletionsRequestForTarget(req, 1, true)
-	require.NoError(t, err)
-	require.JSONEq(t, allSteps, string(replay.Messages[1].ServerToolCalls))
-	require.Equal(t, "finished", replay.Messages[1].ReasoningContent)
 }
 
 func TestDeepSeekFileToolResultRoundTrip(t *testing.T) {

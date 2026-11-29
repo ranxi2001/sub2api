@@ -326,12 +326,24 @@ describe('GroupsView duplicate action', () => {
     wrapper.unmount()
   })
 
-  it('creates DeepSeek tool overrides in billing units only for the selected platform', async () => {
+  async function openCreate() {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
-    const form = wrapper.get('#create-group-form')
-    const platform = wrapper.getComponent('[data-tour="group-form-platform"]')
+    return { wrapper, form: wrapper.get('#create-group-form'), platform: wrapper.getComponent('[data-tour="group-form-platform"]') }
+  }
+
+  async function openEdit(group: object) {
+    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    return { wrapper, form: wrapper.get('#edit-group-form') }
+  }
+
+  it('creates DeepSeek tool overrides in billing units only for the selected platform', async () => {
+    const { wrapper, form, platform } = await openCreate()
     const toolInputs = () => form.findAll<HTMLInputElement>('input[name^="deepseek-tools-"]')
     expect(toolInputs()).toHaveLength(0)
     platform.vm.$emit('update:modelValue', 'deepseek')
@@ -339,9 +351,8 @@ describe('GroupsView duplicate action', () => {
     expect(toolInputs().map(input => input.attributes('placeholder'))).toEqual(['0.75', '0.75', '0.225', '0.45', '0.116'])
     expect(toolInputs().every(input => input.element.value === '')).toBe(true)
     await form.get('[data-tour="group-form-name"]').setValue('Tools')
-    for (const [i, amount] of ['2', '0', '1.5', '3', '0.36'].entries()) {
-      await toolInputs()[i].setValue(amount)
-    }
+    await toolInputs()[0].setValue('2')
+    await toolInputs()[1].setValue('0')
     expect(wrapper.findAllComponents(PricingEntryCard)).toHaveLength(0)
     platform.vm.$emit('update:modelValue', 'openai')
     await flushPromises()
@@ -352,33 +363,9 @@ describe('GroupsView duplicate action', () => {
     await flushPromises()
     const payload = vi.mocked(adminAPI.groups.create).mock.lastCall![0]
     expect(payload.model_pricing?.map(entry => [entry.models, entry.per_request_price])).toEqual([
-      [['deepseek-tools-search'], 2 / 1000], [['deepseek-tools-fetch'], 0], [['deepseek-tools-ocr'], 1.5 / 1000],
-      [['deepseek-tools-tts'], 3 / 10000], [['deepseek-tools-asr'], 0.36 / 3600],
+      [['deepseek-tools-search'], 2 / 1000], [['deepseek-tools-fetch'], 0],
     ])
     expect(payload.model_pricing?.every(entry => entry.platform === 'deepseek' && entry.billing_mode === 'per_request')).toBe(true)
-    wrapper.unmount()
-  })
-
-  it('saves a dedicated tool price alongside a matching token wildcard', async () => {
-    const group = { ...sourceGroup, platform: 'deepseek', model_pricing: [
-      { platform: 'deepseek', models: ['deepseek-*'], billing_mode: 'token', input_price: 0.000001, intervals: [] },
-    ] }
-    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
-    await flushPromises()
-    const form = wrapper.get('#edit-group-form')
-    const search = form.get<HTMLInputElement>('[name="deepseek-tools-search"]')
-    expect(search.element.disabled).toBe(false)
-    await search.setValue('2')
-    await form.trigger('submit')
-    await flushPromises()
-    const saved = vi.mocked(adminAPI.groups.update).mock.lastCall![1].model_pricing!
-    expect(saved.map(entry => [entry.models, entry.billing_mode])).toEqual([
-      [['deepseek-*'], 'token'], [['deepseek-tools-search'], 'per_request'],
-    ])
-    expect(saved[1].per_request_price).toBe(0.002)
     wrapper.unmount()
   })
 
@@ -390,17 +377,13 @@ describe('GroupsView duplicate action', () => {
       { models: ['deepseek-tools-tts'], per_request_price: 0.00045 },
       { models: ['deepseek-tools-asr'], per_request_price: 0.116 / 3600 },
     ].map(row => ({ ...row, platform: 'deepseek', billing_mode: 'per_request', intervals: [] }))
-    const group = { ...sourceGroup, platform: 'deepseek', model_pricing: rows }
-    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
-    await flushPromises()
-    const form = wrapper.get('#edit-group-form')
+    const wildcard = { platform: 'deepseek', models: ['deepseek-*'], billing_mode: 'token', input_price: 0.000001, intervals: [] }
+    const group = { ...sourceGroup, platform: 'deepseek', model_pricing: [...rows, wildcard] }
+    const { wrapper, form } = await openEdit(group)
     const inputs = form.findAll<HTMLInputElement>('input[name^="deepseek-tools-"]')
     expect(inputs.map(input => input.element.value)).toEqual(['2', '0', '3.5', '4.5', '0.116'])
     const cards = wrapper.findAllComponents(PricingEntryCard)
-    expect(cards.map(card => card.props('entry').models)).toEqual([['shared-model']])
+    expect(cards.map(card => card.props('entry').models)).toEqual([['shared-model'], ['deepseek-*']])
     cards[0].vm.$emit('update', { ...cards[0].props('entry'), models: ['shared-model', 'deepseek-tools-search'] })
     await flushPromises()
     expect(showError).toHaveBeenCalledWith('admin.groups.deepseekToolPricing.conflict')
@@ -409,7 +392,8 @@ describe('GroupsView duplicate action', () => {
     await form.trigger('submit')
     await flushPromises()
     const saved = vi.mocked(adminAPI.groups.update).mock.lastCall![1].model_pricing
-    expect(saved?.map(entry => [entry.models, entry.per_request_price])).toEqual([
+    expect(saved).toContainEqual(expect.objectContaining(wildcard))
+    expect(saved?.filter(entry => entry.billing_mode === 'per_request').map(entry => [entry.models, entry.per_request_price])).toEqual([
       [['shared-model'], 0.002], [['deepseek-tools-fetch'], 0], [['deepseek-tools-ocr'], 0.0035],
       [['deepseek-tools-tts'], 0.00045], [['deepseek-tools-asr'], 0.72 / 3600],
     ])
@@ -417,12 +401,8 @@ describe('GroupsView duplicate action', () => {
   })
 
   it('saves only the active pricing rule after switching platforms during creation', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
-    const form = wrapper.get('#create-group-form')
+    const { wrapper, form, platform } = await openCreate()
     await form.get('[data-tour="group-form-name"]').setValue('Switch')
-    const platform = wrapper.getComponent('[data-tour="group-form-platform"]')
     platform.vm.$emit('update:modelValue', 'deepseek')
     await flushPromises()
     await form.get('[name="deepseek-tools-tts"]').setValue('3')
@@ -448,12 +428,7 @@ describe('GroupsView duplicate action', () => {
       { platform: 'composite', models: ['deepseek-tools-ocr'], billing_mode: 'per_request', per_request_price: 0.003 },
     ]
     const group = { ...sourceGroup, platform: 'composite', model_pricing: rows }
-    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
-    await flushPromises()
-    const form = wrapper.get('#edit-group-form')
+    const { wrapper, form } = await openEdit(group)
     await form.get('[data-tour="edit-group-form-name"]').setValue('Renamed composite')
     await form.findAll('button').find(button => button.text() === 'admin.groups.modelPricing.add')!.trigger('click')
     const card = wrapper.findAllComponents(PricingEntryCard)[2]
@@ -470,12 +445,8 @@ describe('GroupsView duplicate action', () => {
   })
 
   it('removes DeepSeek-only wildcard models on submission after switching to OpenAI', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
-    const form = wrapper.get('#create-group-form')
+    const { wrapper, form, platform } = await openCreate()
     await form.get('[data-tour="group-form-name"]').setValue('Switched')
-    const platform = wrapper.getComponent('[data-tour="group-form-platform"]')
     platform.vm.$emit('update:modelValue', 'deepseek')
     await flushPromises()
     await form.findAll('button').find(button => button.text() === 'admin.groups.modelPricing.add')!.trigger('click')

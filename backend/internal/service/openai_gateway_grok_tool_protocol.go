@@ -31,15 +31,6 @@ func adaptResponsesClientToolsForFunctionUpstreamWithMapping(
 	inherited apicompat.ResponsesClientToolMapping,
 	inheritedLoweredTools ...[]any,
 ) ([]byte, apicompat.ResponsesClientToolMapping, error) {
-	// Only the OpenAI API-key bridge and its pre-builder recovery proof use
-	// this adapter name. OAuth and Grok follow their own wire rules.
-	if upstream == "OpenAI WS HTTP bridge" {
-		var err error
-		body, err = projectOpenAIWSHTTPBridgeTools(body)
-		if err != nil {
-			return body, apicompat.ResponsesClientToolMapping{}, err
-		}
-	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	var requestBody map[string]any

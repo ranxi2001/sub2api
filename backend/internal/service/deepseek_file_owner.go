@@ -232,19 +232,23 @@ func chatUsesResponsesShape(body []byte) bool {
 // Resolve the same history shape that forwarding will consume. Native input
 // takes precedence over an accompanying legacy Messages history.
 func (s *OpenAIGatewayService) PrepareDeepseekFileIngress(ctx context.Context, platform, protocol string, userID int64, body []byte) (context.Context, []byte, error) {
+	fileBody := body
 	if protocol == APIProtocolResponses && hasTopLevelJSONField(body, "messages") {
 		if len(deepseekFileIDs(body, APIProtocolChatCompletions)) > 0 {
 			normalized, _, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
 			if err != nil {
 				return ctx, body, invalidFileRequest("Invalid legacy Responses file input")
 			}
-			body = normalized
+			fileBody = normalized
+			if !hasDeepSeekCatalog(body) && !deepSeekChatWebHistory(body) {
+				body = normalized
+			}
 		}
 	}
 	if protocol == APIProtocolChatCompletions && chatUsesResponsesShape(body) {
 		protocol = APIProtocolResponses
 	}
-	ids := deepseekFileIDs(body, protocol)
+	ids := deepseekFileIDs(fileBody, protocol)
 	if len(ids) == 0 {
 		return ctx, body, nil
 	}

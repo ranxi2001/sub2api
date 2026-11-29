@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
@@ -68,6 +70,11 @@ func (*deepseekProxyFileCache) LookupDeepseekFiles(context.Context, int64, []str
 
 func newDeepseekProxyHandler(t *testing.T, n int, up *deepseekTestTransport, slots *service.ConcurrencyService) (*OpenAIGatewayHandler, *deepseekPolicyRepo, *compatStreamUsageBillingRepo) {
 	t.Helper()
+	return newDeepseekBillingHandler(t, n, up, slots, &cachedBillingUsageRepo{}, nil)
+}
+
+func newDeepseekBillingHandler(t *testing.T, n int, up *deepseekTestTransport, slots *service.ConcurrencyService, logs *cachedBillingUsageRepo, quotas service.UserPlatformQuotaRepository) (*OpenAIGatewayHandler, *deepseekPolicyRepo, *compatStreamUsageBillingRepo) {
+	t.Helper()
 	cfg := &config.Config{}
 	repo := &deepseekPolicyRepo{}
 	for i := range n {
@@ -75,12 +82,12 @@ func newDeepseekProxyHandler(t *testing.T, n int, up *deepseekTestTransport, slo
 			Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Priority: i + 1, Concurrency: 1,
 			Credentials: map[string]any{"api_key": "test"}})
 	}
-	billing := service.NewBillingCacheService(nil, &cachedBillingUserRepo{balance: 5}, nil, nil, nil, nil, cfg, nil)
+	billing := service.NewBillingCacheService(nil, &cachedBillingUserRepo{balance: 5}, nil, nil, nil, nil, cfg, quotas)
 	t.Cleanup(billing.Stop)
 	commands := &compatStreamUsageBillingRepo{}
 	rateLimit := service.NewRateLimitService(repo, nil, cfg, nil, nil)
-	gateway := service.NewOpenAIGatewayService(repo, nil, &cachedBillingUsageRepo{}, commands, nil, nil, nil, &deepseekProxyFileCache{}, cfg, nil, slots,
-		service.NewBillingService(cfg, nil), rateLimit, billing, up, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
+	gateway := service.NewOpenAIGatewayService(repo, nil, logs, commands, nil, nil, nil, &deepseekProxyFileCache{}, cfg, nil, slots,
+		service.NewBillingService(cfg, nil), rateLimit, billing, up, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, quotas)
 	if slots == nil {
 		slots = service.NewConcurrencyService(nil)
 	}
@@ -103,15 +110,18 @@ func TestDeepseekToolsHTTPFailover(t *testing.T) {
 				if id == 1 {
 					return deepseekTestReply(status, strings.NewReader(`{"error":{"message":"rejected"}}`)), nil
 				}
-				return deepseekTestReply(200, strings.NewReader(`{"results":[]}`)), nil
+				return deepseekTestReply(200, strings.NewReader(`{"results":[{"title":"found"}]}`)), nil
 			}}
 			h, repo, commands := newDeepseekProxyHandler(t, 2, up, nil)
 			c, w := fileOwnerTestContext("POST", "/v1/tools/search", `{"query":"q"}`, service.PlatformDeepseek, "", 7)
+			key, _ := middleware.GetAPIKeyFromContext(c)
+			key.Group.RateMultiplier = 1
 			h.DeepseekTools(c, "search")
 			require.Equal(t, []int64{1, 2}, up.accounts)
 			require.Equal(t, 200, w.Code)
-			require.JSONEq(t, `{"results":[]}`, w.Body.String())
-			require.Empty(t, commands.commands)
+			require.JSONEq(t, `{"results":[{"title":"found"}]}`, w.Body.String())
+			require.Len(t, commands.commands, 1)
+			require.InDelta(t, .00075, commands.commands[0].BalanceCost, 1e-12)
 			switch status {
 			case 401, 402, 403:
 				require.Contains(t, repo.disabled, int64(1))
@@ -380,10 +390,10 @@ func TestDeepseekToolsOwnedFileErrors(t *testing.T) {
 }
 
 func TestDeepseekToolsAuditPrompt(t *testing.T) {
-	require.Equal(t, "你好\n原始问题", extractDeepseekToolsPromptText("search", []byte(`{"query":" \u4f60\u597d ","ori_question":" 原始问题 ","text":"unused"}`)))
-	require.Equal(t, "hello tts", extractDeepseekToolsPromptText("tts", []byte(`{"query":"ignored","text":" hello tts "}`)))
-	require.Equal(t, "https://example.com", extractDeepseekToolsPromptText("fetch", []byte(`{"query":"ignored","url":" https://example.com "}`)))
-	require.Empty(t, extractDeepseekToolsPromptText("tts", []byte(`{"text":"unterminated"`)))
+	require.Equal(t, "你好\n原始问题", extractDeepseekToolsPromptText(deepseekPromptFields["search"], []byte(`{"query":" \u4f60\u597d ","ori_question":" 原始问题 ","text":"unused"}`)))
+	require.Equal(t, "hello tts", extractDeepseekToolsPromptText(deepseekPromptFields["tts"], []byte(`{"query":"ignored","text":" hello tts "}`)))
+	require.Equal(t, "https://example.com", extractDeepseekToolsPromptText(deepseekPromptFields["fetch"], []byte(`{"query":"ignored","url":" https://example.com "}`)))
+	require.Empty(t, extractDeepseekToolsPromptText(deepseekPromptFields["tts"], []byte(`{"text":"unterminated"`)))
 }
 
 type deepseekDisconnectWriter struct {
@@ -648,5 +658,118 @@ func TestDeepseekDisconnectCancelsOrdinaryUpstream(t *testing.T) {
 			require.Equal(t, 1, slots.releaseCount())
 			require.Zero(t, h.gatewayService.SnapshotOpenAIAccountSchedulerMetrics().RuntimeStatsAccountCount)
 		})
+	}
+}
+
+type deepseekToolsQuotaRepo struct {
+	service.UserPlatformQuotaRepository
+	mu    sync.Mutex
+	usage map[service.UserPlatformQuotaKey]float64
+}
+
+func (r *deepseekToolsQuotaRepo) GetByUserPlatform(_ context.Context, id int64, platform string) (*service.UserPlatformQuotaRecord, error) {
+	if platform != service.PlatformDeepseek {
+		return nil, nil
+	}
+	limit := 2 * 0.00075
+	now := time.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return &service.UserPlatformQuotaRecord{
+		UserID: id, Platform: platform, DailyLimitUSD: &limit, DailyWindowStart: &now,
+		DailyUsageUSD: r.usage[service.UserPlatformQuotaKey{UserID: id, Platform: platform}],
+	}, nil
+}
+
+func (r *deepseekToolsQuotaRepo) IncrementUsageWithReset(_ context.Context, id int64, platform string, cost float64, _ time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.usage[service.UserPlatformQuotaKey{UserID: id, Platform: platform}] += cost
+	return nil
+}
+
+func TestDeepseekToolsIdenticalRequestsAndCompositeQuota(t *testing.T) {
+	quotas := &deepseekToolsQuotaRepo{usage: map[service.UserPlatformQuotaKey]float64{}}
+	logs := &cachedBillingUsageRepo{}
+	var reply string
+	up := &deepseekTestTransport{respond: func(*http.Request, int64) (*http.Response, error) {
+		return deepseekTestReply(200, strings.NewReader(reply)), nil
+	}}
+	h, _, commands := newDeepseekBillingHandler(t, 1, up, nil, logs, quotas)
+	const body = `{"query":"same query"}`
+	call := func(wantStatus int) {
+		t.Helper()
+		c, w := fileOwnerTestContext("POST", "/v1/tools/search", body, service.PlatformComposite, "", 7)
+		key, _ := middleware.GetAPIKeyFromContext(c)
+		key.Group.RateMultiplier = 1
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkey.ClientRequestID, "same-client-id"))
+		h.DeepseekTools(c, "search")
+		require.Equal(t, wantStatus, w.Code, w.Body.String())
+	}
+
+	reply = `{"results":[]}`
+	call(http.StatusOK)
+	require.Empty(t, commands.commands)
+	require.Empty(t, logs.logs)
+	reply = `{"results":[{"title":"found"}]}`
+	call(http.StatusOK)
+	call(http.StatusOK)
+	require.Len(t, commands.commands, 2)
+	require.Len(t, logs.logs, 2)
+	for i, cmd := range commands.commands {
+		require.Equal(t, service.HashUsageRequestPayload([]byte(body)), cmd.RequestPayloadHash)
+		require.True(t, strings.HasPrefix(cmd.RequestID, "deepseek_tools:"))
+		require.LessOrEqual(t, len(cmd.RequestID), 64)
+		require.Equal(t, cmd.RequestID, logs.logs[i].RequestID)
+		require.InDelta(t, 0.00075, cmd.BalanceCost, 1e-12)
+	}
+	require.NotEqual(t, commands.commands[0].RequestID, commands.commands[1].RequestID)
+	// Settlement persists platform quota asynchronously after the request returns.
+	wantUsage := map[service.UserPlatformQuotaKey]float64{{UserID: 7, Platform: service.PlatformDeepseek}: 0.0015}
+	require.EventuallyWithT(t, func(check *assert.CollectT) {
+		quotas.mu.Lock()
+		defer quotas.mu.Unlock()
+		assert.Equal(check, wantUsage, quotas.usage)
+	}, 3*time.Second, time.Millisecond)
+	call(http.StatusTooManyRequests)
+	require.Len(t, up.accounts, 3, "the exhausted quota must reject the next request before forwarding")
+	require.Len(t, commands.commands, 2)
+}
+
+func TestDeepseekTTSHandlerReservesWhatItSettles(t *testing.T) {
+	cache := newHandlerInflightCache(5)
+	var reserved float64
+	up := &deepseekTestTransport{respond: func(_ *http.Request, _ int64) (*http.Response, error) {
+		cache.mu.Lock()
+		require.Len(t, cache.res, 1)
+		for _, v := range cache.res {
+			reserved = v
+		}
+		cache.mu.Unlock()
+		r := deepseekTestReply(200, strings.NewReader("audio"))
+		r.Header.Set("Content-Type", "audio/wav")
+		return r, nil
+	}}
+	h, _, billing := newDeepseekProxyHandler(t, 1, up, nil)
+	h.cfg.Billing.InflightReservation.Enabled = true
+	h.billingCacheService = service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, h.cfg, nil)
+	t.Cleanup(h.billingCacheService.Stop)
+	for i, text := range []string{" x ", strings.Repeat("你", 5000)} {
+		c, rec := fileOwnerTestContext("POST", "/v1/tools/tts", `{"text":"`+text+`"}`, service.PlatformDeepseek, "", 7)
+		key, _ := middleware.GetAPIKeyFromContext(c)
+		key.Group.RateMultiplier = 2
+		h.DeepseekTools(c, "tts")
+		require.Equal(t, 200, rec.Code)
+		require.Len(t, billing.commands, i+1)
+		want := []float64{3, 10000}[i] * 2 * .45 / 10000
+		require.InDelta(t, want, reserved, 1e-12)
+		require.InDelta(t, reserved, billing.commands[i].BalanceCost, 1e-12)
+		require.Zero(t, cache.count())
+	}
+}
+
+func TestDeepseekFilesHaveNoReservation(t *testing.T) {
+	for _, endpoint := range []string{"files_create", "files_list", "files_get/file-1", "files_delete/file-1"} {
+		require.Zero(t, deepseekToolsInflightEstimate(endpoint, nil), endpoint)
 	}
 }

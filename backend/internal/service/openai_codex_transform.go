@@ -711,15 +711,15 @@ func isCodexSparkModel(model string) bool {
 }
 
 func hasOpenAIImageGenerationTool(reqBody map[string]any) bool {
-	response, _ := reqBody["response"].(map[string]any)
-	return openAIResponsesToolCatalogsMatch(reqBody, response, toolsContainImageGeneration)
+	if toolsContainImageGeneration(reqBody["tools"]) {
+		return true
+	}
+	return inputContainsImageGenerationTool(reqBody["input"])
 }
 
 func hasCodexImageGenerationFunctionTool(reqBody map[string]any) bool {
-	response, _ := reqBody["response"].(map[string]any)
-	return openAIResponsesToolCatalogsMatch(reqBody, response, func(tools any) bool {
-		return codexToolsContainFunctionName(tools, codexImageGenerationFunctionToolName)
-	})
+	return len(reqBody) > 0 &&
+		codexToolsContainFunctionName(reqBody["tools"], codexImageGenerationFunctionToolName)
 }
 
 func toolsContainImageGeneration(rawTools any) bool {
@@ -750,6 +750,26 @@ func isOpenAIImageGenerationToolMap(tool map[string]any) bool {
 func isImageGenNamespaceToolMap(tool map[string]any) bool {
 	return strings.TrimSpace(firstNonEmptyString(tool["type"])) == "namespace" &&
 		isOpenAIImageGenNamespaceName(firstNonEmptyString(tool["name"]))
+}
+
+func inputContainsImageGenerationTool(rawInput any) bool {
+	input, ok := rawInput.([]any)
+	if !ok {
+		return false
+	}
+	for _, rawItem := range input {
+		item, ok := rawItem.(map[string]any)
+		if !ok {
+			continue
+		}
+		if strings.TrimSpace(firstNonEmptyString(item["type"])) != "additional_tools" {
+			continue
+		}
+		if toolsContainImageGeneration(item["tools"]) {
+			return true
+		}
+	}
+	return false
 }
 
 // stripOpenAIImageGenerationTools keeps account-level strip policy symmetric
@@ -1161,35 +1181,50 @@ func normalizeOpenAIResponsesImageOnlyModel(reqBody map[string]any) bool {
 	}
 
 	modified := false
-	response, _ := reqBody["response"].(map[string]any)
-	toolMap := openAIResponsesImageToolMap(reqBody, response)
-	if toolMap == nil {
-		toolMap = map[string]any{"type": "image_generation"}
-		tools, _ := reqBody["tools"].([]any)
-		reqBody["tools"] = append(tools, toolMap)
+	tools, _ := reqBody["tools"].([]any)
+	imageToolIndex := -1
+	for i, rawTool := range tools {
+		toolMap, ok := rawTool.(map[string]any)
+		if !ok {
+			continue
+		}
+		if strings.TrimSpace(firstNonEmptyString(toolMap["type"])) == "image_generation" {
+			imageToolIndex = i
+			break
+		}
+	}
+	if imageToolIndex < 0 {
+		tools = append(tools, map[string]any{
+			"type":  "image_generation",
+			"model": imageModel,
+		})
+		imageToolIndex = len(tools) - 1
+		reqBody["tools"] = tools
 		modified = true
 	}
 
-	if strings.TrimSpace(firstNonEmptyString(toolMap["model"])) == "" {
-		toolMap["model"] = imageModel
-		modified = true
-	}
-	for _, key := range []string{
-		"size",
-		"quality",
-		"background",
-		"output_format",
-		"output_compression",
-		"moderation",
-		"style",
-		"partial_images",
-	} {
-		if value, exists := reqBody[key]; exists && value != nil {
-			if _, toolHas := toolMap[key]; !toolHas {
-				toolMap[key] = value
-			}
-			delete(reqBody, key)
+	if toolMap, ok := tools[imageToolIndex].(map[string]any); ok {
+		if strings.TrimSpace(firstNonEmptyString(toolMap["model"])) == "" {
+			toolMap["model"] = imageModel
 			modified = true
+		}
+		for _, key := range []string{
+			"size",
+			"quality",
+			"background",
+			"output_format",
+			"output_compression",
+			"moderation",
+			"style",
+			"partial_images",
+		} {
+			if value, exists := reqBody[key]; exists && value != nil {
+				if _, toolHas := toolMap[key]; !toolHas {
+					toolMap[key] = value
+				}
+				delete(reqBody, key)
+				modified = true
+			}
 		}
 	}
 

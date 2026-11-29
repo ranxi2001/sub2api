@@ -79,7 +79,6 @@ type AnthropicContentBlock struct {
 	Input json.RawMessage `json:"input,omitempty"`
 
 	// type=tool_result
-	Kind      string          `json:"kind,omitempty"`
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Content   json.RawMessage `json:"content,omitempty"` // string or []AnthropicContentBlock
 	IsError   bool            `json:"is_error,omitempty"`
@@ -583,11 +582,7 @@ type ResponsesOutput struct {
 	Input string `json:"input,omitempty"`
 
 	// type=web_search_call
-	Action    *WebSearchAction `json:"action,omitempty"`
-	Kind      string           `json:"kind,omitempty"`
-	Signature json.RawMessage  `json:"signature,omitempty"`
-	Page      json.RawMessage  `json:"page,omitempty"`
-	Error     json.RawMessage  `json:"error,omitempty"`
+	Action *WebSearchAction `json:"action,omitempty"`
 }
 
 // MarshalJSON 处理 tool_search_call 项的线上形态（复用 CallID/Arguments 字段）：
@@ -678,11 +673,8 @@ func (o *ResponsesOutput) UnmarshalJSON(data []byte) error {
 
 // WebSearchAction describes the search action in a web_search_call output item.
 type WebSearchAction struct {
-	providerFields map[string]json.RawMessage
-	Queries        json.RawMessage `json:"queries,omitempty"`
-	Pattern        json.RawMessage `json:"pattern,omitempty"`
-	Type           string          `json:"type,omitempty"`  // "search"
-	Query          string          `json:"query,omitempty"` // primary search query
+	Type  string `json:"type,omitempty"`  // "search"
+	Query string `json:"query,omitempty"` // primary search query
 	// URL and Sources stay raw: a strictly typed value of an unexpected shape
 	// would fail decoding the whole terminal event that carries this call.
 	URL     json.RawMessage `json:"url,omitempty"` // open_page / find_in_page target
@@ -921,7 +913,6 @@ type ChatMessage struct {
 	Reasoning        string          `json:"reasoning,omitempty"`
 	Name             string          `json:"name,omitempty"`
 	ToolCalls        []ChatToolCall  `json:"tool_calls,omitempty"`
-	ServerToolCalls  json.RawMessage `json:"server_tool_calls,omitempty"`
 	ToolCallID       string          `json:"tool_call_id,omitempty"`
 
 	// Legacy function calling
@@ -1096,9 +1087,6 @@ type ChatCompletionsChunk struct {
 
 // ChatChunkChoice is a single choice in a streaming chunk.
 type ChatChunkChoice struct {
-	ServerToolEvent *struct {
-		Type string `json:"type"`
-	} `json:"server_tool_event,omitempty"`
 	Index        int       `json:"index"`
 	Delta        ChatDelta `json:"delta"`
 	FinishReason *string   `json:"finish_reason"` // pointer: null when not final
@@ -1106,13 +1094,12 @@ type ChatChunkChoice struct {
 
 // ChatDelta carries incremental content in a streaming chunk.
 type ChatDelta struct {
-	ServerToolCalls  json.RawMessage `json:"server_tool_calls,omitempty"`
-	Role             string          `json:"role,omitempty"`
-	Content          *string         `json:"content,omitempty"` // pointer: omit when not present, null vs "" matters
-	Refusal          *string         `json:"refusal,omitempty"`
-	ReasoningContent *string         `json:"reasoning_content,omitempty"`
-	Reasoning        *string         `json:"reasoning,omitempty"`
-	ToolCalls        []ChatToolCall  `json:"tool_calls,omitempty"`
+	Role             string         `json:"role,omitempty"`
+	Content          *string        `json:"content,omitempty"` // pointer: omit when not present, null vs "" matters
+	Refusal          *string        `json:"refusal,omitempty"`
+	ReasoningContent *string        `json:"reasoning_content,omitempty"`
+	Reasoning        *string        `json:"reasoning,omitempty"`
+	ToolCalls        []ChatToolCall `json:"tool_calls,omitempty"`
 }
 
 func (m ChatMessage) reasoningText() string {

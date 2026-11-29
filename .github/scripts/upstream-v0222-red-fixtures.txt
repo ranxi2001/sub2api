@@ -325,11 +325,9 @@ backend/internal/handler/usage_observer_error_test.go
 backend/internal/server/routes/usage_records_test.go
 
 # DeepSeek application tool APIs and file ownership fixtures need the matching production code.
-backend/internal/handler/deepseek_tools_billing_test.go
 backend/internal/handler/deepseek_tools_proxy_test.go
 backend/internal/handler/deepseek_tools_test.go
 backend/internal/handler/openai_gateway_anthropic_file_owner_test.go
-backend/internal/pkg/apicompat/chatcompletions_to_responses_deepseek_extensions_test.go
 backend/internal/pkg/apicompat/deepseek_web_tools_test.go
 backend/internal/repository/account_repo_deepseek_tools_test.go
 backend/internal/repository/gateway_cache_anthropic_file_owner_test.go

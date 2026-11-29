@@ -4,17 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"maps"
+	"errors"
 	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
+	coderws "github.com/coder/websocket"
+	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
-
-// HTTP negotiates Responses Lite in a header. WS negotiates it per frame.
-type openAIHTTPReplayLiteKey struct{}
 
 // Filter before conversion: for example, a Messages server tool could otherwise
 // become an ordinary function with the same name. Keep the input for failover.
@@ -25,25 +24,36 @@ func filterDeepSeekRequest(body []byte, account *Account) []byte {
 
 func filterDeepSeekRequestObject(body []byte, account *Account, omitEmptyTools bool) []byte {
 	deepseek := account != nil && account.Platform == PlatformDeepseek
+	body = filterDeepSeekCatalogs(body, deepseek, omitEmptyTools)
+	parseRawJSONView(body).ForEach(func(key, value gjson.Result) bool {
+		switch strings.ToLower(key.String()) {
+		case "title", "safety_check":
+			if !deepseek || !value.IsObject() {
+				body, _ = sjson.DeleteBytes(body, key.String())
+			}
+		}
+		return true
+	})
+	return body
+}
+
+func filterDeepSeekCatalogs(body []byte, deepseek, omitEmptyTools bool) []byte {
+	if deepseek || !mayContainDeepSeekTool(openAIWSPayloadStringView(body)) {
+		return body
+	}
 	root := parseRawJSONView(body)
 	root.ForEach(func(key, value gjson.Result) bool {
 		field := key.String()
 		switch strings.ToLower(field) {
-		case "title", "safety_check":
-			if !deepseek || !value.IsObject() {
-				body, _ = sjson.DeleteBytes(body, field)
-			}
 		case "tools":
-			if !deepseek {
-				body = stripDeepSeekTools(body, field, value, omitEmptyTools)
-			}
+			body, _ = stripDeepSeekTools(body, field, value, omitEmptyTools)
 		case "messages":
-			if !deepseek && value.IsArray() && mayContainDeepSeekTool(value.Raw) {
+			if value.IsArray() && mayContainDeepSeekTool(value.Raw) {
 				body = stripDeepSeekSystemTools(body, field, value)
 			}
 		case "input":
 			// Codex can declare tools inside input as well as at the top level.
-			if !deepseek && value.IsArray() && mayContainDeepSeekTool(value.Raw) {
+			if value.IsArray() && mayContainDeepSeekTool(value.Raw) {
 				value.ForEach(func(i, item gjson.Result) bool {
 					if !item.IsObject() || !mayContainDeepSeekTool(item.Raw) {
 						return true
@@ -62,7 +72,7 @@ func filterDeepSeekRequestObject(body []byte, account *Account, omitEmptyTools b
 					switch typ.String() {
 					case "additional_tools", "tool_search_output":
 						if toolsKey != "" {
-							body = stripDeepSeekTools(body, field+"."+strconv.FormatInt(i.Int(), 10)+"."+toolsKey, tools, false)
+							body, _ = stripDeepSeekTools(body, field+"."+strconv.FormatInt(i.Int(), 10)+"."+toolsKey, tools, false)
 						}
 					}
 					return true
@@ -74,7 +84,7 @@ func filterDeepSeekRequestObject(body []byte, account *Account, omitEmptyTools b
 	return body
 }
 
-func preservesDeepSeekWebToolHistory(account *Account) bool {
+func supportsDeepSeekFileIDs(account *Account) bool {
 	if account == nil {
 		return false
 	}
@@ -107,7 +117,7 @@ func stripDeepSeekSystemTools(body []byte, path string, messages gjson.Result) [
 			continue
 		}
 		raw := []byte(msg.Raw)
-		filtered := stripDeepSeekTools(raw, toolsKey, tools, true)
+		filtered, _ := stripDeepSeekTools(raw, toolsKey, tools, true)
 		if bytes.Equal(raw, filtered) {
 			continue
 		}
@@ -136,9 +146,9 @@ func mayContainDeepSeekTool(raw string) bool {
 	return strings.Contains(raw, "deepseek_") || strings.Contains(raw, `\u`)
 }
 
-func stripDeepSeekTools(body []byte, path string, tools gjson.Result, omitEmpty bool) []byte {
+func stripDeepSeekTools(body []byte, path string, tools gjson.Result, omitEmpty bool) ([]byte, int) {
 	if !tools.IsArray() || !mayContainDeepSeekTool(tools.Raw) {
-		return body
+		return body, int(tools.Get("#").Int())
 	}
 	var kept []json.RawMessage
 	changed := false
@@ -160,27 +170,19 @@ func stripDeepSeekTools(body []byte, path string, tools gjson.Result, omitEmpty 
 		raw := json.RawMessage(tool.Raw)
 		if typ == "namespace" && tool.IsObject() {
 			filtered := []byte(raw)
+			children := 0
 			tool.ForEach(func(key, value gjson.Result) bool {
 				switch strings.ToLower(key.String()) {
 				case "tools", "children":
-					filtered = stripDeepSeekTools(filtered, key.String(), value, false)
+					var remaining int
+					filtered, remaining = stripDeepSeekTools(filtered, key.String(), value, false)
+					children += remaining
 				}
 				return true
 			})
 			if !bytes.Equal(filtered, raw) {
 				changed = true
-				hasChild := false
-				parseRawJSONView(filtered).ForEach(func(key, value gjson.Result) bool {
-					switch strings.ToLower(key.String()) {
-					case "tools", "children":
-						if value.IsArray() && value.Get("0").Exists() {
-							hasChild = true
-							return false
-						}
-					}
-					return true
-				})
-				if !hasChild {
+				if children == 0 {
 					return true
 				}
 				raw = filtered
@@ -190,7 +192,7 @@ func stripDeepSeekTools(body []byte, path string, tools gjson.Result, omitEmpty 
 		return true
 	})
 	if !changed {
-		return body
+		return body, len(kept)
 	}
 	if len(kept) == 0 && omitEmpty {
 		body, _ = sjson.DeleteBytes(body, path)
@@ -199,7 +201,7 @@ func stripDeepSeekTools(body []byte, path string, tools gjson.Result, omitEmpty 
 	} else {
 		body, _ = sjson.SetBytes(body, path, kept)
 	}
-	return body
+	return body, len(kept)
 }
 
 func filterDeepSeekFrameEnvelope(body []byte, account *Account, field string) []byte {
@@ -220,34 +222,45 @@ func filterDeepSeekEnvelope(body []byte, account *Account, field string, omitEmp
 	return body
 }
 
-func filterOpenAIWSCreateExtensions(frame []byte) []byte {
-	frame = filterDeepSeekFrameEnvelope(frame, nil, "response")
-	return filterDeepSeekRequestObject(frame, nil, false)
+type deepSeekFrozenCatalogKey struct{}
+
+var (
+	errDeepSeekChatWebTools  = errors.New("DeepSeek web tools and signed web history require native Chat Completions for this upstream")
+	errDeepSeekLiteCatalog   = errors.New("legacy messages with a mixed DeepSeek tool catalog are unsupported in Responses Lite; use native Responses input")
+	errDeepSeekFrozenCatalog = errors.New("protected recovery does not support rewriting a DeepSeek tool catalog; use the native protocol")
+)
+
+func hasDeepSeekCatalog(body []byte) bool {
+	if !mayContainDeepSeekTool(openAIWSPayloadStringView(body)) {
+		return false
+	}
+	if !bytes.Equal(body, filterDeepSeekCatalogs(body, false, false)) {
+		return true
+	}
+	if inner := gjson.GetBytes(body, "response"); inner.IsObject() {
+		raw := []byte(inner.Raw)
+		return !bytes.Equal(raw, filterDeepSeekCatalogs(raw, false, false))
+	}
+	return false
 }
 
-// A create frame may omit type. Ordinary HTTP OAuth traffic is already
-// filtered. Inspect declaration fields before encoding a historical input.
-func mayNeedImplicitOAuthWSProjection(body map[string]any) bool {
-	for key, value := range body {
-		switch strings.ToLower(key) {
-		case "response", "title", "safety_check", "messages":
+// OpenAI web_search_call and Anthropic thinking signatures are ordinary history.
+// Match DeepSeek's provider fields only on the corresponding server-tool items.
+func deepSeekChatWebHistory(body []byte) bool {
+	for _, item := range gjson.GetBytes(body, "input").Array() {
+		if item.Get("type").Str == "web_search_call" && (item.Get("kind").Exists() || item.Get("signature").Exists() || item.Get("page").Exists()) {
 			return true
-		case "client_metadata":
-			metadata, _ := value.(map[string]any)
-			flag, _ := metadata[responsesLiteWSMetadataKey].(string)
-			if isOpenAIResponsesLiteHeader(flag) {
-				return true
-			}
-		case "tools", "input":
-			items, _ := value.([]any)
-			for _, raw := range items {
-				item, _ := raw.(map[string]any)
-				kind, _ := item["type"].(string)
-				if strings.EqualFold(key, "tools") {
-					if kind == "" || kind == "namespace" || apicompat.IsDeepSeekWebTool(kind) {
-						return true
-					}
-				} else if kind == "additional_tools" || kind == "tool_search_output" || kind == "" && item["role"] == nil {
+		}
+	}
+	for _, msg := range gjson.GetBytes(body, "messages").Array() {
+		for _, block := range msg.Get("content").Array() {
+			switch block.Get("type").Str {
+			case "server_tool_use":
+				if apicompat.IsDeepSeekWebTool(block.Get("name").Str) {
+					return true
+				}
+			case "web_search_tool_result", "web_fetch_tool_result":
+				if block.Get("kind").Exists() || block.Get("signature").Exists() {
 					return true
 				}
 			}
@@ -256,202 +269,56 @@ func mayNeedImplicitOAuthWSProjection(body map[string]any) bool {
 	return false
 }
 
-// Project the verified source independently of the HTTP bridge's final body.
-func projectOpenAIWSHTTPBridgeTools(frame []byte) ([]byte, error) {
-	frame = filterDeepSeekRequestObject(frame, nil, false)
-	if isOpenAIResponsesLiteWebSocketPayload(frame) {
-		normalized, _, err := normalizeOpenAIResponsesLiteParallelToolCallsPayload(frame)
-		return normalized, err
+func (s *OpenAIGatewayService) checkDeepSeekChatBridge(ctx context.Context, c *gin.Context, account *Account, body []byte, inbound, defaultModel string) error {
+	if !supportsDeepSeekFileIDs(account) || !hasDeepSeekCatalog(body) && !deepSeekChatWebHistory(body) {
+		return nil
 	}
-	return removeOpenAIParallelToolCallsIfToolless(frame)
+	if s.resolveUpstreamProtocolFor(ctx, account, inbound, upstreamRoutingModel(account, body, defaultModel)) == APIProtocolChatCompletions ||
+		inbound == APIProtocolResponses && (shouldForwardDeepSeekResponsesLiteViaChatCompletions(account, body) || isOpenAINativeCompactionV2(c) && shouldForwardDeepSeekResponsesCompactViaChatCompletions(account, body)) {
+		return errDeepSeekChatWebTools
+	}
+	return nil
 }
 
-func removeOpenAIParallelToolCallsIfToolless(body []byte) ([]byte, error) {
-	if !gjson.GetBytes(body, "parallel_tool_calls").Exists() || openAIRequestBodyHasTools(body) {
-		return body, nil
+type deepSeekCatalogKinds struct{ provider, other bool }
+
+func deepSeekToolKinds(tools gjson.Result) deepSeekCatalogKinds {
+	if !tools.IsArray() {
+		return deepSeekCatalogKinds{}
 	}
-	return sjson.DeleteBytes(body, "parallel_tool_calls")
+	total := int(tools.Get("#").Int())
+	if !mayContainDeepSeekTool(tools.Raw) {
+		return deepSeekCatalogKinds{other: total > 0}
+	}
+	filtered, remaining := stripDeepSeekTools(nil, "tools", tools, false)
+	return deepSeekCatalogKinds{provider: filtered != nil, other: remaining > 0}
 }
 
-// OAuth recovery has already decoded the verified source. Reuse the wire
-// filters, including namespace handling, before the OAuth digests are frozen.
-func projectOpenAIOAuthWSResponseTools(body map[string]any) bool {
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return false
+func checkDeepSeekCatalog(body []byte, inherited deepSeekCatalogKinds, lite, protected, frozen bool) error {
+	if !lite && !protected {
+		return nil
 	}
-	projected := filterOpenAIWSCreateExtensions(raw)
-	if isOpenAIResponsesLiteWebSocketPayload(projected) {
-		// Invalid Lite controls are reported by the regular WS admission path.
-		if lite, _, err := normalizeOpenAIResponsesLiteToolsPayload(projected); err == nil {
-			projected = lite
-		}
+	root := parseRawJSONView(body)
+	tools := root.Get("tools")
+	if !tools.Exists() {
+		tools = root.Get("response.tools")
 	}
-	if bytes.Equal(projected, raw) {
-		return false
+	if tools.Exists() {
+		inherited = deepSeekToolKinds(tools)
 	}
-	var normalized map[string]any
-	if err := decodeOpenAIJSONUseNumber(projected, &normalized); err != nil {
-		return false
+	provider := inherited.provider || hasDeepSeekCatalog(body)
+	if protected && (provider || frozen) {
+		return errDeepSeekFrozenCatalog
 	}
-	clear(body)
-	maps.Copy(body, normalized)
-	return true
+	if lite && provider && (inherited.other || root.Get("functions.0").Exists()) && root.Get("messages.0").Exists() && root.Get("input").Type == gjson.Null {
+		return errDeepSeekLiteCatalog
+	}
+	return nil
 }
 
-// Only a string prompt aliases input. A supplied native input wins.
-func openAIResponsesInputWithLegacyPrompt(request map[string]any) (input any, hasLegacyPrompt bool) {
-	input = request["input"]
-	prompt, hasLegacyPrompt := request["prompt"].(string)
-	if hasLegacyPrompt && input == nil {
-		input = prompt
+func deepSeekWSCatalogError(body []byte, inherited deepSeekCatalogKinds, protected, frozen bool) error {
+	if err := checkDeepSeekCatalog(body, inherited, isOpenAIResponsesLiteWebSocketPayload(body), protected, frozen); err != nil {
+		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
 	}
-	return input, hasLegacyPrompt
-}
-
-// The recovery snapshot uses the upstream spelling; the ordinary HTTP/WS
-// builder needs the client spelling to record its per-turn reverse map.
-// Only a projection which actually changed a name publishes a body. One
-// ingress reader prepares each frame and consumes it before the next turn.
-type openAIReplayBuilderBodyKey struct{}
-type openAIReplayBuilderBody struct{ body []byte }
-
-func (slot *openAIReplayBuilderBody) withContext(ctx context.Context) context.Context {
-	return context.WithValue(ctx, openAIReplayBuilderBodyKey{}, slot)
-}
-
-func (slot *openAIReplayBuilderBody) take(prepared []byte) []byte {
-	if slot == nil || slot.body == nil {
-		return prepared
-	}
-	body := slot.body
-	slot.body = nil
-	return body
-}
-
-// Visit only tool catalogs carried by additional_tools input items.
-func openAIAdditionalToolsMatch(input gjson.Result, hasTool func(gjson.Result) bool) bool {
-	if !input.IsArray() {
-		return false
-	}
-	found := false
-	input.ForEach(func(_, item gjson.Result) bool {
-		if openAIJSONString(item.Get("type")) != "additional_tools" {
-			return true
-		}
-		found = hasTool(item.Get("tools"))
-		return !found
-	})
-	return found
-}
-
-// Native WS can pass both objects through. Inspect declarations independently,
-// keeping the first occurrence of a field within each object.
-func scanImageGenerationDeclarations(root gjson.Result, hasTool, selectsTool func(gjson.Result) bool) bool {
-	var response gjson.Result
-	scan := func(object gjson.Result) bool {
-		var modelSeen, toolsSeen, inputSeen, choiceSeen, found bool
-		object.ForEach(func(key, value gjson.Result) bool {
-			switch key.Str {
-			case "model":
-				if !modelSeen {
-					modelSeen = true
-					found = isOpenAIImageGenerationModel(strings.TrimSpace(value.String()))
-				}
-			case "tools":
-				if !toolsSeen {
-					toolsSeen = true
-					found = hasTool(value)
-				}
-			case "input":
-				if !inputSeen {
-					inputSeen = true
-					found = openAIAdditionalToolsMatch(value, hasTool)
-				}
-			case "tool_choice":
-				if !choiceSeen {
-					choiceSeen = true
-					found = selectsTool(value)
-				}
-			case "response":
-				if !response.Exists() {
-					response = value
-				}
-			}
-			return !found
-		})
-		return found
-	}
-	return scan(root) || response.IsObject() && scan(response)
-}
-
-// Prefer root declarations, then the response envelope. Within each scope
-// the first native declaration in tools precedes any additional_tools item.
-func openAIResponsesImageTool(root, response gjson.Result) gjson.Result {
-	var tool gjson.Result
-	find := func(tools gjson.Result) bool {
-		if tools.IsArray() {
-			tools.ForEach(func(_, item gjson.Result) bool {
-				if isOpenAIImageGenerationType(openAIJSONString(item.Get("type"))) {
-					tool = item
-					return false
-				}
-				return true
-			})
-		}
-		return tool.Exists()
-	}
-	for _, object := range []gjson.Result{root, response} {
-		if find(object.Get("tools")) || openAIAdditionalToolsMatch(object.Get("input"), find) {
-			break
-		}
-	}
-	return tool
-}
-
-func openAIResponsesToolCatalogsMatch(root, response map[string]any, match func(any) bool) bool {
-	for _, object := range []map[string]any{root, response} {
-		if match(object["tools"]) {
-			return true
-		}
-		input, _ := object["input"].([]any)
-		for _, value := range input {
-			item, _ := value.(map[string]any)
-			if strings.TrimSpace(firstNonEmptyString(item["type"])) == "additional_tools" && match(item["tools"]) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func openAIResponsesImageToolMap(root, response map[string]any) map[string]any {
-	var imageTool map[string]any
-	openAIResponsesToolCatalogsMatch(root, response, func(value any) bool {
-		tools, _ := value.([]any)
-		for _, raw := range tools {
-			tool, _ := raw.(map[string]any)
-			if isOpenAIImageGenerationType(firstNonEmptyString(tool["type"])) {
-				imageTool = tool
-				return true
-			}
-		}
-		return false
-	})
-	return imageTool
-}
-
-func resolveOpenAIResponsesImageBillingModel(toolModel string, hasTool bool, rootModel, responseModel, fallbackModel string) string {
-	if toolModel != "" {
-		return toolModel
-	}
-	for _, model := range []string{rootModel, responseModel} {
-		if isOpenAIImageBillingModelAlias(model) {
-			return model
-		}
-	}
-	if hasTool {
-		return "gpt-image-2"
-	}
-	return firstNonEmpty(rootModel, responseModel, fallbackModel)
+	return nil
 }

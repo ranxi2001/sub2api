@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 
@@ -16,15 +15,11 @@ func stripOpenAICodexUnsupportedWebSearchFields(body []byte) ([]byte, bool, erro
 	if len(body) == 0 || !gjson.ValidBytes(body) {
 		return body, false, nil
 	}
-	// The HTTP recovery projection calls this on the verified source before
-	// freezing its account-specific controls. HTTP omits emptied declarations.
-	filtered := filterDeepSeekRequest(body, nil)
-	changed := !bytes.Equal(filtered, body)
-	body = filtered
 	tools := gjson.GetBytes(body, "tools")
 	if !tools.IsArray() {
-		return body, changed, nil
+		return body, false, nil
 	}
+	changed := false
 	for index, tool := range tools.Array() {
 		kind := strings.ToLower(strings.TrimSpace(tool.Get("type").String()))
 		if !strings.HasPrefix(kind, "web_search") {

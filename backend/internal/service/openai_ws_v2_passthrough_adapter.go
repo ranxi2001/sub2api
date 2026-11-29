@@ -748,10 +748,19 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if err := validateOpenAIWSBearerToken(account, token); err != nil {
 		return err
 	}
-	builderInput, _ := ctx.Value(openAIReplayBuilderBodyKey{}).(*openAIReplayBuilderBody)
-	clientSource := firstClientMessage
+	initial := openAIAgentRecoveryFromContext(ctx)
+	frozen, _ := ctx.Value(deepSeekFrozenCatalogKey{}).(bool)
+	if initial.preservesHistory() {
+		frozen = frozen || hasDeepSeekCatalog(initial.replaySource)
+	}
+	if err := deepSeekWSCatalogError(firstClientMessage, deepSeekCatalogKinds{}, initial.preservesHistory() || s.preserveOpenAIAgentHistory(firstClientMessage), frozen); err != nil {
+		return err
+	}
+	firstClientMessage = filterDeepSeekEnvelope(firstClientMessage, account, "response", false)
+	firstClientMessage = filterDeepSeekRequestObject(firstClientMessage, account, false)
+	var sessionDeepSeekTools deepSeekCatalogKinds
 	if isOpenAIResponsesLiteWebSocketPayload(firstClientMessage) {
-		liteFirstMessage, _, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(firstClientMessage, account, s.cfg)
+		liteFirstMessage, _, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(firstClientMessage, account)
 		if liteErr != nil {
 			return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, liteErr.Error(), liteErr)
 		}
@@ -759,23 +768,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	}
 	originalFirstClientMessage := firstClientMessage
 	agentRecovery := openAIWSAgentRecoveryFromContext(ctx)
-	if initial := openAIAgentRecoveryFromContext(ctx); agentRecovery != nil && initial != nil {
-		if initial.omittedHistory {
-			// This is the same unsent turn. Verify before a Lite change can be
-			// mistaken for a new client turn and discard the original fences.
-			if err := checkOpenAIRecoveryProjectionSource(ctx, "ws_first_projection_source", clientSource, initial); err != nil {
-				return openAIWSAgentRecoveryClose(err)
-			}
-			originalFirstClientMessage = clientSource
-		} else if s.preserveOpenAIAgentHistory(clientSource) {
-			originalFirstClientMessage = clientSource
-		}
-	}
 	pendingAgentSource := originalFirstClientMessage
-	if prepared, err := agentRecovery.prepareReadable(account, originalFirstClientMessage); err != nil {
+	if prepared, err := agentRecovery.prepareReadable(account, firstClientMessage); err != nil {
 		return openAIWSAgentRecoveryClose(err)
 	} else {
-		firstClientMessage = builderInput.take(prepared)
+		firstClientMessage = prepared
 	}
 	if next, policyErr := applyOpenAIWSReasoningEffortPolicy(firstClientMessage, hooks, hooks.forcedReasoningEffort()); policyErr != nil {
 		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
@@ -1169,26 +1166,28 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					}
 				}()
 			}
+			if eventType == "session.update" {
+				if tools := gjson.GetBytes(payload, "session.tools"); tools.Exists() {
+					sessionDeepSeekTools = deepSeekToolKinds(tools)
+				}
+				payload = filterDeepSeekFrameEnvelope(payload, account, "session")
+			}
 			responsesLite := isResponseCreate && isOpenAIResponsesLiteWebSocketPayload(payload)
 			if isResponseCreate {
+				protected := s.preserveOpenAIAgentHistory(payload)
+				if err := deepSeekWSCatalogError(payload, sessionDeepSeekTools, protected, false); err != nil {
+					return payload, nil, err
+				}
 				prepared, err := agentRecovery.prepareReadable(account, payload)
 				if err != nil {
-					var liteErr *openAIResponsesLiteValidationError
-					if errors.As(err, &liteErr) {
-						return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, liteErr.Error(), liteErr)
-					}
 					return payload, nil, openAIWSAgentRecoveryClose(err)
 				}
-				payload = builderInput.take(prepared)
-				if responsesLite {
-					litePayload, _, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(payload, account, s.cfg)
-					if liteErr != nil {
-						return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, liteErr.Error(), liteErr)
+				if !protected && agentRecovery.readablePrepared() {
+					if err := deepSeekWSCatalogError(payload, sessionDeepSeekTools, true, false); err != nil {
+						return payload, nil, err
 					}
-					payload = litePayload
 				}
-			}
-			if isResponseCreate || eventType == "session.update" {
+				payload = prepared
 				if normalized, compatibilityChanged, normalizeErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, payload, account, responsesLite); normalizeErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", normalizeErr)
 				} else if compatibilityChanged {
@@ -1221,6 +1220,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				payload = s.normalizeRequestTimezone(ctx, account, accountScopedPayload, "ws")
 			}
 			if isResponseCreate {
+				if responsesLite {
+					litePayload, _, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(payload, account)
+					if liteErr != nil {
+						return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, liteErr.Error(), liteErr)
+					}
+					payload = litePayload
+				}
 				originalResponseCreate := payload
 				if next, policyErr := applyOpenAIWSReasoningEffortPolicy(payload, hooks, hooks.forcedReasoningEffort()); policyErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)

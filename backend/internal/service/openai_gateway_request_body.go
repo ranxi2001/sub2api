@@ -179,7 +179,7 @@ func normalizeDeepSeekResponsesRequestBody(account *Account, body []byte) []byte
 	}
 
 	changed := false
-	if liftedInput, lifted := apicompat.LiftResponsesToolOutputMediaForTarget(input, preservesDeepSeekWebToolHistory(account)); lifted {
+	if liftedInput, lifted := apicompat.LiftResponsesToolOutputMediaForTarget(input, supportsDeepSeekFileIDs(account)); lifted {
 		requestBody["input"] = liftedInput
 		input = liftedInput
 		changed = true
@@ -662,24 +662,21 @@ func normalizeOpenAICompactRequestBody(body []byte) ([]byte, bool, error) {
 }
 
 func normalizeOpenAIParallelToolCallsWithoutTools(body []byte, responsesLite bool) ([]byte, bool, error) {
-	original := body
-	event := strings.TrimSpace(gjson.GetBytes(body, "type").Str)
-	if event == "response.create" || event == "" && (gjson.GetBytes(body, "response").IsObject() || isOpenAIResponsesLiteWebSocketPayload(body) || mayContainDeepSeekTool(openAIWSPayloadStringView(body))) {
-		// Native WS and HTTP-bridge recovery both freeze controls here,
-		// before ingress compatibility. Keep wrapped tools for native WS.
-		body = filterOpenAIWSCreateExtensions(body)
-		if responsesLite {
-			next, changed, err := normalizeOpenAIResponsesLiteParallelToolCallsPayload(body)
-			return next, changed || !bytes.Equal(body, original), err
-		}
-	} else if responsesLite {
+	if responsesLite {
 		return body, false, nil
 	}
-	normalized, err := removeOpenAIParallelToolCallsIfToolless(body)
-	if err != nil {
-		return original, false, fmt.Errorf("normalize parallel_tool_calls without tools: %w", err)
+	parallel := gjson.GetBytes(body, "parallel_tool_calls")
+	if !parallel.Exists() {
+		return body, false, nil
 	}
-	return normalized, !bytes.Equal(normalized, original), nil
+	if openAIRequestBodyHasTools(body) {
+		return body, false, nil
+	}
+	normalized, err := sjson.DeleteBytes(body, "parallel_tool_calls")
+	if err != nil {
+		return body, false, fmt.Errorf("normalize parallel_tool_calls without tools: %w", err)
+	}
+	return normalized, true, nil
 }
 
 // openAIRequestBodyHasTools 同时识别顶层 tools 和 input[].additional_tools。
@@ -1324,10 +1321,6 @@ func normalizeOpenAIOAuthResponsesCompatibilityFields(reqBody map[string]any) bo
 		return false
 	}
 	changed := false
-	event, _ := reqBody["type"].(string)
-	if strings.TrimSpace(event) == "response.create" || event == "" && mayNeedImplicitOAuthWSProjection(reqBody) {
-		changed = projectOpenAIOAuthWSResponseTools(reqBody)
-	}
 	if prompt, exists := reqBody["prompt"]; exists {
 		if input, hasInput := reqBody["input"]; !hasInput || input == nil {
 			if prompt != nil {
@@ -1527,22 +1520,15 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBody(body []byte, account *Ac
 
 func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Config, body []byte, account *Account, responsesLite bool) ([]byte, bool, error) {
 	original := body
-	kind := strings.TrimSpace(gjson.GetBytes(body, "type").String())
-	if kind == "session.update" {
+	if gjson.GetBytes(body, "type").Str == "session.update" {
 		filtered := filterDeepSeekFrameEnvelope(body, account, "session")
-		return filtered, !bytes.Equal(filtered, original), nil
+		return filtered, !bytes.Equal(body, filtered), nil
 	}
-	// API-key response.create uses the same filter at ingress and when the
-	// recovery manager freezes its independent pre-builder expectation.
-	if kind != "response.create" || account == nil || !account.IsOpenAIApiKey() {
-		if kind == "response.create" {
-			body = filterDeepSeekFrameEnvelope(body, account, "response")
-		}
-		body = filterDeepSeekRequestObject(body, account, false)
-	}
+	body = filterDeepSeekEnvelope(body, account, "response", false)
+	body = filterDeepSeekRequestObject(body, account, false)
 	protected := cfg != nil && !openAILegacyCompatibilityEnabled(cfg) && cfg.Gateway.DisableEncryptedAgentOwnerBinding && len(openAIAgentRecoveryItemDigests(body)) > 0
-	out, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected})
-	return out, changed || !bytes.Equal(body, original), err
+	next, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected})
+	return next, changed || !bytes.Equal(original, body), err
 }
 
 type openAIResponsesCompatibilityOptions struct {

@@ -128,6 +128,9 @@ func (s *OpenAIGatewayService) TryRebuildOpenAI409History(ctx context.Context, c
 	request := openAIAgentRecoveryFromContext(next)
 	// Preserve the sanitized input at the actual send and reuse the existing
 	// native HTTP delivery fence and no-replay gates. Old owner records stay put.
+	if hasDeepSeekCatalog(clean) {
+		next = context.WithValue(next, deepSeekFrozenCatalogKey{}, true)
+	}
 	request.omittedHistory = true
 	request.inputDigest = openAIAgentRecoveryInputDigest(clean)
 	request.replayControlsDigest = openAI409ControlsDigest(clean)
@@ -683,20 +686,6 @@ func prepareOpenAI409OAuthReplay(ctx context.Context, c *gin.Context, body map[s
 	if err := checkOpenAIRecoveryProjectionSource(ctx, "oauth_projection_source", before, r); err != nil {
 		return err
 	}
-	httpReplay := c != nil && c.Request != nil && c.Request.Method == http.MethodPost && GetOpenAIClientTransport(c) != OpenAIClientTransportWS
-	if !httpReplay {
-		// The WS wire compacts declaration IDs and matching item references.
-		// The native HTTP replay builder preserves the verified input IDs.
-		normalized, changed, err := normalizeCodexAdditionalToolsIDsBody(before)
-		if err != nil {
-			return err
-		}
-		if changed {
-			if err := decodeOpenAIJSONUseNumber(normalized, &body); err != nil {
-				return err
-			}
-		}
-	}
 	// ChatGPT rejects this output-only metadata. Normalize before freezing the
 	// OAuth representation; the later ordinary transform must be idempotent.
 	normalizeOpenAIOAuthResponsesCompatibilityFields(body)
@@ -704,6 +693,7 @@ func prepareOpenAI409OAuthReplay(ctx context.Context, c *gin.Context, body map[s
 		body["instructions"] = defaultCodexSynthInstructions(firstNonEmptyString(body["model"]))
 	}
 	extractSystemMessagesFromInput(body, false)
+	httpReplay := c != nil && c.Request != nil && c.Request.Method == http.MethodPost && GetOpenAIClientTransport(c) != OpenAIClientTransportWS
 	legacyCall, hasLegacyCall := body["function_call"]
 	if httpReplay {
 		_, functions := body["functions"]
@@ -817,8 +807,7 @@ func (s *OpenAIGatewayService) prepareOpenAI409HTTPProjection(ctx context.Contex
 	if err := checkOpenAIRecoveryProjectionSource(ctx, "http_projection_source", body, r); err != nil {
 		return ctx, body, err
 	}
-	clean := filterDeepSeekRequest(body, account)
-	clean = s.normalizeRequestTimezone(ctx, account, clean, "http")
+	clean := s.normalizeRequestTimezone(ctx, account, body, "http")
 	var err error
 	if account.IsOpenAIOAuthLike() {
 		clean, _, err = stripOpenAICodexUnsupportedWebSearchFields(clean)

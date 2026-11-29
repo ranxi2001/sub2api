@@ -32,9 +32,6 @@ const (
 	OpenAIEndpointCapabilityDeepseekTools OpenAIEndpointCapability = "deepseek_tools"
 )
 
-// deepseekToolsModeExtraKey / deepseekToolsSupportedExtraKey 是账号 extra 的
-// DeepSeek 工具能力标记：mode 供运维强制覆盖，supported 由账号创建/更新后的
-// 自动探测写入（见 ProbeDeepseekToolsSupport）。
 const (
 	deepseekToolsModeExtraKey      = "deepseek_tools_mode"
 	deepseekToolsSupportedExtraKey = "deepseek_tools_supported"
@@ -46,9 +43,7 @@ const (
 	deepseekToolsModeForceUnsupported = "force_unsupported"
 )
 
-// supportsDeepseekTools 判定 platform=deepseek 账号是否可承接 DeepSeek 独立
-// 工具接口（/v1/tools/* 与 /v1/files*）。运维强制覆盖优先；官方域名直接
-// 支持，第三方中转须有成功的 search 探测记录。
+// Explicit overrides take precedence over the official host and the last probe.
 func (a *Account) supportsDeepseekTools() bool {
 	if a == nil || a.Platform != PlatformDeepseek {
 		return false
@@ -86,8 +81,6 @@ func (u DeepseekToolsUsage) Model() string {
 	return "deepseek-tools-" + u.Endpoint
 }
 
-// DeepseekToolsForwardResult 是 ForwardDeepseekTools 的回执：
-// 计费量 + 上游状态码/响应头，供 handler 记账与观测使用。
 type DeepseekToolsForwardResult struct {
 	StatusCode      int
 	Usage           DeepseekToolsUsage

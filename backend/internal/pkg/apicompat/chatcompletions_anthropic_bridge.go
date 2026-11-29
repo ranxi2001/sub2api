@@ -159,9 +159,6 @@ func anthropicToChatMessages(system json.RawMessage, msgs []AnthropicMessage, de
 func anthropicMsgToChatMessages(m AnthropicMessage, deepseek bool) ([]ChatMessage, error) {
 	switch m.Role {
 	case "assistant":
-		if deepseek {
-			return anthropicAssistantToChatMessagesForTarget(m.Content, true)
-		}
 		return anthropicAssistantToChatMessages(m.Content)
 	default: // "user" and any unknown role
 		return anthropicUserToChatMessages(m.Content, deepseek)
@@ -250,14 +247,6 @@ func anthropicUserToChatMessages(raw json.RawMessage, deepseek bool) ([]ChatMess
 	return out, nil
 }
 
-// anthropicAssistantToChatMessages handles an Anthropic assistant message.
-// Text content → assistant message content; tool_use blocks → tool_calls on the
-// same assistant message; thinking blocks → reasoning_content, but only on a
-// message that carries tool calls (see anthropicThinkingToReasoningContent).
-func anthropicAssistantToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
-	return anthropicAssistantToChatMessagesForTarget(raw, false)
-}
-
 func responsesMediaToChatPart(part ResponsesContentPart) ChatContentPart {
 	if part.FileID != "" {
 		return ChatContentPart{Type: "file", FileID: part.FileID}
@@ -265,7 +254,11 @@ func responsesMediaToChatPart(part ResponsesContentPart) ChatContentPart {
 	return ChatContentPart{Type: "image_url", ImageURL: &ChatImageURL{URL: part.ImageURL}}
 }
 
-func anthropicAssistantToChatMessagesForTarget(raw json.RawMessage, deepseek bool) ([]ChatMessage, error) {
+// anthropicAssistantToChatMessages handles an Anthropic assistant message.
+// Text content → assistant message content; tool_use blocks → tool_calls on the
+// same assistant message; thinking blocks → reasoning_content, but only on a
+// message that carries tool calls (see anthropicThinkingToReasoningContent).
+func anthropicAssistantToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
 	// Plain string → single assistant message.
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
@@ -303,10 +296,7 @@ func anthropicAssistantToChatMessagesForTarget(raw json.RawMessage, deepseek boo
 		})
 	}
 
-	if deepseek {
-		msg.ServerToolCalls, blocks = anthropicServerToolHistory(blocks)
-	}
-	msg.ReasoningContent = anthropicThinkingToReasoningContent(blocks, len(msg.ToolCalls) > 0 || len(msg.ServerToolCalls) > 0)
+	msg.ReasoningContent = anthropicThinkingToReasoningContent(blocks, len(msg.ToolCalls) > 0)
 
 	return []ChatMessage{msg}, nil
 }
@@ -346,10 +336,6 @@ func anthropicThinkingToReasoningContent(blocks []AnthropicContentBlock, hasTool
 func anthropicToolsToChatTools(tools []AnthropicTool) []ChatTool {
 	var out []ChatTool
 	for _, t := range tools {
-		if IsDeepSeekWebTool(t.Type) {
-			out = append(out, ChatTool{Type: t.Type, Name: t.Name, deepSeekDeclaration: t.deepSeekDeclaration})
-			continue
-		}
 		if strings.HasPrefix(t.Type, "web_search") {
 			continue
 		}
@@ -427,10 +413,6 @@ func joinResponsesContentPartText(parts []ResponsesContentPart) string {
 // ResponsesResponse. It is semantically equivalent to composing
 // ChatCompletionsResponseToResponses + ResponsesToAnthropic.
 func ChatCompletionsResponseToAnthropic(resp *ChatCompletionsResponse, model string) *AnthropicResponse {
-	return ChatCompletionsResponseToAnthropicForTarget(resp, model, false)
-}
-
-func ChatCompletionsResponseToAnthropicForTarget(resp *ChatCompletionsResponse, model string, deepseek bool) *AnthropicResponse {
 	out := &AnthropicResponse{
 		Type:  "message",
 		Role:  "assistant",
@@ -447,13 +429,6 @@ func ChatCompletionsResponseToAnthropicForTarget(resp *ChatCompletionsResponse, 
 		if len(resp.Choices) > 0 {
 			choice := resp.Choices[0]
 			out.Content = chatMessageToAnthropicBlocks(choice.Message)
-			if deepseek {
-				history := deepseekChatHistoryBlocks(choice.Message.ServerToolCalls)
-				if len(history) > 0 && len(out.Content) == 1 && out.Content[0].Type == "text" && out.Content[0].Text == "" {
-					out.Content = nil
-				}
-				out.Content = append(history, out.Content...)
-			}
 			out.StopReason = AnthropicStopReasonPtr(chatFinishReasonToAnthropicStopReason(choice.FinishReason, out.Content))
 			// "length" → "max_tokens" is handled by chatFinishReasonToAnthropicStopReason;
 			// Anthropic conveys max-tokens via stop_reason only, no incomplete_details field.
@@ -582,10 +557,8 @@ func chatUsageToAnthropicUsage(usage *ChatUsage) AnthropicUsage {
 // ChatCompletionsToResponsesStreamState + ResponsesEventToAnthropicState pair
 // into one state machine.
 type ChatCompletionsToAnthropicStreamState struct {
-	PreserveWebToolHistory bool
-	pendingWebHistory      *deepseekChatStreamHistory
-	MessageStartSent       bool
-	MessageStopSent        bool
+	MessageStartSent bool
+	MessageStopSent  bool
 
 	// Current content block lifecycle.
 	ContentBlockIndex   int
@@ -668,44 +641,35 @@ func ChatCompletionsChunkToAnthropicEvents(
 	events = append(events, ensureCCAnthropicMessageStart(state)...)
 
 	for _, choice := range chunk.Choices {
-		if state.PreserveWebToolHistory {
-			events = append(events, deepseekChatChoiceEvents(state, choice)...)
-		} else {
-			events = append(events, ccAnthropicContentEvents(state, choice.Delta)...)
+		// Reasoning content → thinking block.
+		reasoning := choice.Delta.reasoningText()
+		if reasoning != nil && *reasoning != "" {
+			events = append(events, ensureCCAnthropicThinkingBlock(state)...)
+			events = append(events, ccAnthropicDelta(state, &AnthropicDelta{
+				Type:     "thinking_delta",
+				Thinking: *reasoning,
+			})...)
 		}
+
+		// Text content → text block (closes any open thinking block first).
+		if choice.Delta.Content != nil && *choice.Delta.Content != "" {
+			events = append(events, closeCCAnthropicBlockIfOpen(state, "thinking")...)
+			events = append(events, ensureCCAnthropicTextBlock(state)...)
+			events = append(events, ccAnthropicDelta(state, &AnthropicDelta{
+				Type: "text_delta",
+				Text: *choice.Delta.Content,
+			})...)
+		}
+
+		// Tool calls → tool_use blocks.
+		for _, toolCall := range choice.Delta.ToolCalls {
+			events = append(events, closeCCAnthropicBlockIfOpen(state, "thinking")...)
+			events = append(events, handleCCAnthropicToolCall(state, &toolCall)...)
+		}
+
 		if choice.FinishReason != nil && *choice.FinishReason != "" {
 			state.FinishReason = *choice.FinishReason
 		}
-	}
-	return events
-}
-
-func ccAnthropicContentEvents(state *ChatCompletionsToAnthropicStreamState, delta ChatDelta) []AnthropicStreamEvent {
-	var events []AnthropicStreamEvent
-	// Reasoning content → thinking block.
-	reasoning := delta.reasoningText()
-	if reasoning != nil && *reasoning != "" {
-		events = append(events, ensureCCAnthropicThinkingBlock(state)...)
-		events = append(events, ccAnthropicDelta(state, &AnthropicDelta{
-			Type:     "thinking_delta",
-			Thinking: *reasoning,
-		})...)
-	}
-
-	// Text content → text block (closes any open thinking block first).
-	if delta.Content != nil && *delta.Content != "" {
-		events = append(events, closeCCAnthropicBlockIfOpen(state, "thinking")...)
-		events = append(events, ensureCCAnthropicTextBlock(state)...)
-		events = append(events, ccAnthropicDelta(state, &AnthropicDelta{
-			Type: "text_delta",
-			Text: *delta.Content,
-		})...)
-	}
-
-	// Tool calls → tool_use blocks.
-	for _, toolCall := range delta.ToolCalls {
-		events = append(events, closeCCAnthropicBlockIfOpen(state, "thinking")...)
-		events = append(events, handleCCAnthropicToolCall(state, &toolCall)...)
 	}
 
 	return events
@@ -721,9 +685,6 @@ func FinalizeChatCompletionsAnthropicStream(state *ChatCompletionsToAnthropicStr
 	var events []AnthropicStreamEvent
 	if !state.MessageStartSent {
 		events = append(events, ensureCCAnthropicMessageStart(state)...)
-	}
-	if state.pendingWebHistory != nil {
-		events = append(events, finishDeepseekChatHistory(state, nil)...)
 	}
 
 	// Announce tools whose name never arrived so their buffered arguments are

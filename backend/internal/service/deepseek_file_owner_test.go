@@ -83,69 +83,20 @@ func (c *testDeepseekFileCache) DeleteDeepseekFile(_ context.Context, userID, ac
 }
 
 func TestAnthropicFileIDs(t *testing.T) {
-	tests := []struct {
-		name string
-		body string
-		want []string
+	const file = `{"type":"image","source":{"type":"file","file_id":"b"}}`
+	const document = `{"type":"document","source":{"type":"file","file_id":"a"}}`
+	const inline = `{"type":"image","source":{"type":"base64","data":"x"}}`
+	const nested = `{"type":"tool_result","tool_use_id":"call","content":[` + file + `]}`
+	for _, tc := range []struct {
+		name, content string
+		want          []string
 	}{
-		{
-			name: "direct image file source",
-			body: `{"messages":[{"role":"user","content":[
-				{"type":"text","text":"look"},
-				{"type":"image","source":{"type":"file","file_id":"file_a"}}
-			]}]}`,
-			want: []string{"file_a"},
-		},
-		{
-			name: "tool_result nested image file source",
-			body: `{"messages":[{"role":"user","content":[
-				{"type":"tool_result","tool_use_id":"toolu_1","content":[
-					{"type":"image","source":{"type":"file","file_id":"file_b"}}
-				]}
-			]}]}`,
-			want: []string{"file_b"},
-		},
-		{
-			name: "document file source",
-			body: `{"messages":[{"role":"user","content":[
-				{"type":"document","source":{"type":"file","file_id":"file_c"}}
-			]}]}`,
-			want: []string{"file_c"},
-		},
-		{
-			name: "base64 image source is ignored",
-			body: `{"messages":[{"role":"user","content":[
-				{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}
-			]}]}`,
-			want: nil,
-		},
-		{
-			name: "text only content",
-			body: `{"messages":[{"role":"user","content":"plain text"}]}`,
-			want: nil,
-		},
-		{
-			name: "mixed blocks dedupe preserving order",
-			body: `{"messages":[
-				{"role":"user","content":[
-					{"type":"image","source":{"type":"file","file_id":"file_b"}},
-					{"type":"document","source":{"type":"file","file_id":"file_a"}}
-				]},
-				{"role":"assistant","content":[
-					{"type":"tool_result","tool_use_id":"toolu_2","content":[
-						{"type":"image","source":{"type":"file","file_id":"file_b"}},
-						{"type":"image","source":{"type":"base64","data":"x"}}
-					]}
-				]}
-			]}`,
-			want: []string{"file_b", "file_a"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, deepseekFileIDs([]byte(tt.body), APIProtocolAnthropic))
-		})
+		{"file", file, []string{"b"}}, {"document", document, []string{"a"}}, {"nested tool result", nested, []string{"b"}},
+		{"inline", inline, nil}, {"text", `{"type":"text","text":"plain"}`, nil},
+		{"ordered distinct references", file + "," + document + "," + nested + "," + inline, []string{"b", "a"}},
+	} {
+		body := []byte(`{"messages":[{"role":"user","content":[` + tc.content + `]}]}`)
+		require.Equal(t, tc.want, deepseekFileIDs(body, APIProtocolAnthropic), tc.name)
 	}
 }
 

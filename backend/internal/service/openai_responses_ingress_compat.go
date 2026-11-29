@@ -48,7 +48,7 @@ func normalizeOpenAIResponsesLegacyIngressWithConfig(cfg *config.Config, body []
 	if hasMessages {
 		messages, messagesAreArray := messagesValue.([]any)
 		if messagesAreArray && len(messages) > 0 {
-			legacy, err := convertLegacyResponsesMessages(cfg, body, request)
+			legacy, err := convertLegacyResponsesMessages(cfg, body)
 			if err != nil {
 				return body, false, err
 			}
@@ -67,10 +67,18 @@ func normalizeOpenAIResponsesLegacyIngressWithConfig(cfg *config.Config, body []
 		changed = true
 	}
 
-	if input, hasLegacyPrompt := openAIResponsesInputWithLegacyPrompt(request); hasLegacyPrompt {
-		request["input"] = input
-		delete(request, "prompt")
-		changed = true
+	if prompt, hasPrompt := request["prompt"]; hasPrompt {
+		// Only the legacy string alias is unambiguously equivalent to Responses
+		// input. Objects are native reusable prompt templates and must remain in
+		// prompt; arrays and other shapes are left for upstream validation rather
+		// than being relabeled as a structurally different input value.
+		if promptText, isLegacyString := prompt.(string); isLegacyString {
+			if input, hasInput := request["input"]; !hasInput || input == nil {
+				request["input"] = promptText
+			}
+			delete(request, "prompt")
+			changed = true
+		}
 	}
 	if _, hasCommands := request["commands"]; hasCommands {
 		delete(request, "commands")
@@ -125,40 +133,20 @@ type convertedLegacyResponsesMessages struct {
 	reasoning          any
 	toolChoice         any
 	serviceTier        string
+	hasChatTools       bool
 	hasChatToolChoice  bool
 	hasReasoningEffort bool
 }
 
-func convertLegacyResponsesMessages(cfg *config.Config, body []byte, request map[string]any) (convertedLegacyResponsesMessages, error) {
+func convertLegacyResponsesMessages(cfg *config.Config, body []byte) (convertedLegacyResponsesMessages, error) {
 	var converted convertedLegacyResponsesMessages
-	var wire struct {
-		apicompat.ChatCompletionsRequest
-		Tools []json.RawMessage `json:"tools"`
-	}
-	if err := json.Unmarshal(body, &wire); err != nil {
+	var chatRequest apicompat.ChatCompletionsRequest
+	if err := json.Unmarshal(body, &chatRequest); err != nil {
 		return converted, fmt.Errorf("normalize legacy Responses messages: %w", err)
 	}
-	// Only wrapped functions belong to the Chat converter. Responses-native
-	// declarations can have arbitrary fields or use the string shorthand.
-	chatRequest := &wire.ChatCompletionsRequest
-	var functionIndexes []int
-	for i, raw := range wire.Tools {
-		tool := gjson.ParseBytes(raw)
-		if tool.Get("type").Str != "function" || !tool.Get("function").Exists() {
-			continue
-		}
-		var declaration apicompat.ChatTool
-		if err := json.Unmarshal(raw, &declaration); err != nil {
-			return converted, fmt.Errorf("normalize legacy Responses tools[%d]: %w", i, err)
-		}
-		if declaration.Type == "function" && declaration.Function != nil {
-			chatRequest.Tools = append(chatRequest.Tools, declaration)
-			functionIndexes = append(functionIndexes, i)
-		}
-	}
-	responsesRequest, err := chatCompletionsToResponses(cfg, chatRequest)
-	if err == nil {
-		err = apicompat.PreserveChatToolFileIDs(chatRequest, responsesRequest, false)
+	responsesRequest, err := chatCompletionsToResponses(cfg, &chatRequest)
+	if err == nil && len(deepseekFileIDs(body, APIProtocolChatCompletions)) > 0 {
+		err = apicompat.PreserveChatToolFileIDs(&chatRequest, responsesRequest, false)
 	}
 	if err != nil {
 		return converted, fmt.Errorf("normalize legacy Responses messages: %w", err)
@@ -180,21 +168,15 @@ func convertLegacyResponsesMessages(cfg *config.Config, body []byte, request map
 		converted.reasoning = responsesRequest.Reasoning
 	}
 
-	if len(responsesRequest.Tools) > 0 {
-		tools := make([]any, len(wire.Tools), len(wire.Tools)+len(chatRequest.Functions))
-		for i, raw := range wire.Tools {
-			tools[i] = raw
-		}
-		for i, index := range functionIndexes {
-			tools[index] = responsesRequest.Tools[i]
-		}
-		// The converter appends declarations from legacy functions[] last.
-		for _, function := range responsesRequest.Tools[len(functionIndexes):] {
-			tools = append(tools, function)
-		}
-		converted.tools = tools
+	var rawRequest map[string]any
+	if err := decodeOpenAIJSONUseNumber(body, &rawRequest); err != nil {
+		return converted, fmt.Errorf("inspect legacy Responses fields: %w", err)
 	}
-	converted.hasChatToolChoice = hasChatStyleToolChoice(request) || request["function_call"] != nil
+	converted.hasChatTools = hasChatStyleTools(rawRequest) || rawRequest["functions"] != nil
+	if converted.hasChatTools && len(responsesRequest.Tools) > 0 {
+		converted.tools = responsesRequest.Tools
+	}
+	converted.hasChatToolChoice = hasChatStyleToolChoice(rawRequest) || rawRequest["function_call"] != nil
 	if converted.hasChatToolChoice && len(responsesRequest.ToolChoice) > 0 {
 		choice, err := normalizeLegacyResponsesToolChoice(responsesRequest.ToolChoice)
 		if err != nil {
@@ -203,6 +185,20 @@ func convertLegacyResponsesMessages(cfg *config.Config, body []byte, request map
 		converted.toolChoice = choice
 	}
 	return converted, nil
+}
+
+func hasChatStyleTools(request map[string]any) bool {
+	tools, ok := request["tools"].([]any)
+	if !ok {
+		return false
+	}
+	for _, rawTool := range tools {
+		tool, _ := rawTool.(map[string]any)
+		if _, ok := tool["function"].(map[string]any); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func hasChatStyleToolChoice(request map[string]any) bool {
@@ -244,7 +240,7 @@ func applyLegacyResponsesTopLevelFields(request map[string]any, legacy converted
 	if legacy.topP != nil {
 		request["top_p"] = *legacy.topP
 	}
-	if legacy.tools != nil {
+	if legacy.hasChatTools && legacy.tools != nil {
 		request["tools"] = legacy.tools
 	}
 	if legacy.hasReasoningEffort && legacy.reasoning != nil {

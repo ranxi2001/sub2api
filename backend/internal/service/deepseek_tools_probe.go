@@ -12,19 +12,11 @@ import (
 )
 
 const (
-	// deepseekToolsProbeTimeout 是探测请求的超时时长。tools/search 是同步
-	// 轻量端点，10 秒足够；超时则保持 unknown，由 host 兜底。
 	deepseekToolsProbeTimeout = 10 * time.Second
-	// deepseekToolsProbePayload 构造最小的探测请求体（按次计费约 0.005 元/次）。
 	deepseekToolsProbePayload = `{"query":"probe","count":1}`
 )
 
-// ProbeDeepseekToolsSupport 探测 platform=deepseek 的 APIKey 账号上游是否支持
-// DeepSeek 独立工具接口（/v1/tools/search 等），结果持久化到
-// accounts.extra.deepseek_tools_supported。
-//
-// 调用时机：账号创建/更新后异步执行（见 admin.账户 handler 的
-// scheduleOpenAIResponsesProbe）。幂等：重复调用以最新结果覆盖。
+// ProbeDeepseekToolsSupport records the search capability of an automatic third-party account.
 func (s *AccountTestService) ProbeDeepseekToolsSupport(ctx context.Context, accountID int64) {
 	account, err := s.accountRepo.GetByID(ctx, accountID)
 	if err != nil || account == nil {

@@ -36,103 +36,34 @@ func newDeepseekToolsProbeTestService(account Account, resp *http.Response) (*Ac
 	return svc, repo, upstream
 }
 
-func TestProbeDeepseekToolsSupportThirdParty200(t *testing.T) {
-	account := Account{
-		ID:          903,
-		Platform:    PlatformDeepseek,
-		Type:        AccountTypeAPIKey,
-		Concurrency: 1,
-		Credentials: map[string]any{
-			"api_key":  "sk-probe",
-			"base_url": "https://relay.example.com/v1",
-		},
+func TestProbeDeepseekToolsSupport(t *testing.T) {
+	for _, tc := range []struct {
+		name, host, mode string
+		status           int
+		marker           any
+	}{
+		{"official", "https://api.deepseek.com", "", 0, nil},
+		{"forced support", "https://relay.example.com/v1", deepseekToolsModeForceSupported, 0, nil},
+		{"forced off", "https://relay.example.com/v1", deepseekToolsModeForceUnsupported, 0, nil},
+		{"supported", "https://relay.example.com/v1", "", 200, true},
+		{"unavailable", "https://relay.example.com/v1", "", 404, false},
+		{"unknown", "https://relay.example.com/v1", "", 503, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := &Account{ID: 903, Platform: PlatformDeepseek, Type: AccountTypeAPIKey, Concurrency: 1, Credentials: map[string]any{"base_url": tc.host, "api_key": "sk-dstest"}}
+			account.Extra = map[string]any{deepseekToolsModeExtraKey: tc.mode}
+			svc, repo, up := newDeepseekToolsProbeTestService(*account, &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(`{"results":[]}`))})
+			svc.ProbeDeepseekToolsSupport(t.Context(), account.ID)
+			if tc.status == 0 {
+				require.Nil(t, up.lastReq)
+				require.Empty(t, repo.updateExtraCalls)
+				return
+			}
+			require.NotNil(t, up.lastReq)
+			require.Equal(t, tc.host+"/tools/search", up.lastReq.URL.String())
+			require.Equal(t, "Bearer sk-dstest", up.lastReq.Header.Get("Authorization"))
+			require.Len(t, repo.updateExtraCalls, 1)
+			require.Equal(t, tc.marker, (<-repo.updateExtraCalls)[deepseekToolsSupportedExtraKey])
+		})
 	}
-	svc, repo, upstream := newDeepseekToolsProbeTestService(account, &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     make(http.Header),
-		Body:       io.NopCloser(strings.NewReader(`{"results":[]}`)),
-	})
-	svc.ProbeDeepseekToolsSupport(context.Background(), account.ID)
-	require.NotNil(t, upstream.lastReq)
-	require.Equal(t, "https://relay.example.com/v1/tools/search", upstream.lastReq.URL.String())
-	require.Equal(t, "Bearer sk-probe", upstream.lastReq.Header.Get("Authorization"))
-	updates := <-repo.updateExtraCalls
-	require.Equal(t, true, updates[deepseekToolsSupportedExtraKey])
-}
-
-func TestProbeDeepseekToolsSupportThirdParty404(t *testing.T) {
-	account := Account{
-		ID:          904,
-		Platform:    PlatformDeepseek,
-		Type:        AccountTypeAPIKey,
-		Concurrency: 1,
-		Credentials: map[string]any{
-			"api_key":  "sk-probe",
-			"base_url": "https://relay.example.com/v1",
-		},
-	}
-	svc, repo, _ := newDeepseekToolsProbeTestService(account, &http.Response{
-		StatusCode: http.StatusNotFound,
-		Header:     make(http.Header),
-		Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"Invalid URL"}}`)),
-	})
-	svc.ProbeDeepseekToolsSupport(context.Background(), account.ID)
-	updates := <-repo.updateExtraCalls
-	require.Equal(t, false, updates[deepseekToolsSupportedExtraKey])
-}
-
-func TestProbeDeepseekToolsSupportOfficialSkipsNetwork(t *testing.T) {
-	account := Account{
-		ID:          905,
-		Platform:    PlatformDeepseek,
-		Type:        AccountTypeAPIKey,
-		Concurrency: 1,
-		Credentials: map[string]any{
-			"api_key":  "sk-probe",
-			"base_url": "https://api.deepseek.com",
-		},
-	}
-	svc, repo, upstream := newDeepseekToolsProbeTestService(account, nil)
-	svc.ProbeDeepseekToolsSupport(context.Background(), account.ID)
-	require.Nil(t, upstream.lastReq, "official accounts must not spend a billed probe call")
-	require.Empty(t, repo.updateExtraCalls)
-}
-
-func TestProbeDeepseekToolsSupportSkipsForcedMode(t *testing.T) {
-	account := Account{
-		ID:          906,
-		Platform:    PlatformDeepseek,
-		Type:        AccountTypeAPIKey,
-		Concurrency: 1,
-		Credentials: map[string]any{
-			"api_key":  "sk-probe",
-			"base_url": "https://relay.example.com/v1",
-		},
-		Extra: map[string]any{deepseekToolsModeExtraKey: deepseekToolsModeForceSupported},
-	}
-	svc, repo, upstream := newDeepseekToolsProbeTestService(account, nil)
-	svc.ProbeDeepseekToolsSupport(context.Background(), account.ID)
-	require.Nil(t, upstream.lastReq)
-	require.Len(t, repo.updateExtraCalls, 0, "forced mode must skip probing and marker writes")
-}
-
-func TestProbeDeepseekToolsSupportServerErrorKeepsUnknown(t *testing.T) {
-	account := Account{
-		ID:          907,
-		Platform:    PlatformDeepseek,
-		Type:        AccountTypeAPIKey,
-		Concurrency: 1,
-		Credentials: map[string]any{
-			"api_key":  "sk-probe",
-			"base_url": "https://relay.example.com/v1",
-		},
-	}
-	svc, repo, _ := newDeepseekToolsProbeTestService(account, &http.Response{
-		StatusCode: http.StatusInternalServerError,
-		Header:     make(http.Header),
-		Body:       io.NopCloser(strings.NewReader(`error`)),
-	})
-	svc.ProbeDeepseekToolsSupport(context.Background(), account.ID)
-	require.Len(t, repo.updateExtraCalls, 1)
-	require.Nil(t, (<-repo.updateExtraCalls)[deepseekToolsSupportedExtraKey])
 }

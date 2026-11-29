@@ -169,6 +169,11 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
 	}
+	if isResponsesShape {
+		if err := s.checkDeepSeekChatBridge(ctx, c, account, body, APIProtocolResponses, defaultMappedModel); err != nil {
+			return nil, rejectGatewayRequest(c, writeChatCompletionsError, err.Error(), err)
+		}
+	}
 	body = filterDeepSeekRequest(body, account)
 	rememberOpenCodeInboundBody(c, body)
 	beginUpstreamResponseModelObservation(c)
@@ -336,7 +341,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		// ChatCompletionsToResponses always sets Stream=true (upstream always streams).
 		chatReq.Model = upstreamModel
 		responsesReq, err = chatCompletionsToResponses(s.cfg, &chatReq)
-		if err == nil && preservesDeepSeekWebToolHistory(account) {
+		if err == nil && supportsDeepSeekFileIDs(account) {
 			err = apicompat.PreserveChatToolFileIDs(&chatReq, responsesReq, false)
 		}
 		if err != nil {

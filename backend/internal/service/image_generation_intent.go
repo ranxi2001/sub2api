@@ -132,12 +132,66 @@ func openAIImageGenerationIntent(endpoint string, requestedModel string, body []
 	return imageGenerationDeclarationsFromRoot(root)
 }
 
+// imageGenerationDeclarationsFromRoot 走一遍根对象，保留「重复键取第一个」语义，
+// 覆盖 model、tools、input.additional_tools 与 tool_choice。调用方负责 JSON 合法性。
 func imageGenerationDeclarationsFromRoot(root gjson.Result) bool {
-	return scanImageGenerationDeclarations(root, openAIJSONToolsContainImageGeneration, openAIJSONToolChoiceSelectsImageGeneration)
+	var modelSeen, toolsSeen, inputSeen, toolChoiceSeen bool
+	imageIntent := false
+	root.ForEach(func(key, value gjson.Result) bool {
+		// GetBytes returns the first duplicate key; retain that behavior while walking the root once.
+		switch key.Str {
+		case "model":
+			if !modelSeen {
+				modelSeen = true
+				imageIntent = isOpenAIImageGenerationModel(strings.TrimSpace(value.String()))
+			}
+		case "tools":
+			if !toolsSeen {
+				toolsSeen = true
+				imageIntent = openAIJSONToolsContainImageGeneration(value)
+			}
+		case "input":
+			if !inputSeen {
+				inputSeen = true
+				imageIntent = openAIJSONInputContainsImageGenTool(value)
+			}
+		case "tool_choice":
+			if !toolChoiceSeen {
+				toolChoiceSeen = true
+				imageIntent = openAIJSONToolChoiceSelectsImageGeneration(value)
+			}
+		}
+		return !imageIntent && (!modelSeen || !toolsSeen || !inputSeen || !toolChoiceSeen)
+	})
+	return imageIntent
 }
 
+// explicitImageGenerationDeclarationsFromRoot 只认原生 image_generation 工具、图片模型
+// 与显式 tool_choice，不认被动的 image_gen namespace 声明。
 func explicitImageGenerationDeclarationsFromRoot(root gjson.Result) bool {
-	return scanImageGenerationDeclarations(root, openAIJSONToolsContainNativeImageGeneration, openAIJSONToolChoiceSelectsExplicitImageGeneration)
+	var modelSeen, toolsSeen, toolChoiceSeen bool
+	imageIntent := false
+	root.ForEach(func(key, value gjson.Result) bool {
+		switch key.Str {
+		case "model":
+			if !modelSeen {
+				modelSeen = true
+				imageIntent = isOpenAIImageGenerationModel(strings.TrimSpace(value.String()))
+			}
+		case "tools":
+			if !toolsSeen {
+				toolsSeen = true
+				imageIntent = openAIJSONToolsContainNativeImageGeneration(value)
+			}
+		case "tool_choice":
+			if !toolChoiceSeen {
+				toolChoiceSeen = true
+				imageIntent = openAIJSONToolChoiceSelectsExplicitImageGeneration(value)
+			}
+		}
+		return !imageIntent && (!modelSeen || !toolsSeen || !toolChoiceSeen)
+	})
+	return imageIntent
 }
 
 // IsImageGenerationIntentMap is the map-backed variant used after service-side request mutation.
@@ -151,12 +205,13 @@ func IsImageGenerationIntentMap(endpoint string, requestedModel string, reqBody 
 	if reqBody == nil {
 		return false
 	}
-	declares := func(object map[string]any) bool {
-		return isOpenAIImageGenerationModel(firstNonEmptyString(object["model"])) ||
-			openAIAnyToolChoiceSelectsImageGeneration(object["tool_choice"])
+	if isOpenAIImageGenerationModel(firstNonEmptyString(reqBody["model"])) {
+		return true
 	}
-	response, _ := reqBody["response"].(map[string]any)
-	return declares(reqBody) || declares(response) || hasOpenAIImageGenerationTool(reqBody)
+	if hasOpenAIImageGenerationTool(reqBody) {
+		return true
+	}
+	return openAIAnyToolChoiceSelectsImageGeneration(reqBody["tool_choice"])
 }
 
 // IsImageGenerationEndpoint identifies dedicated generated-image endpoints.
@@ -228,8 +283,23 @@ func isImageGenNamespaceTool(tool gjson.Result) bool {
 		isOpenAIImageGenNamespaceName(openAIJSONString(tool.Get("name")))
 }
 
+// openAIJSONInputContainsImageGenTool scans Responses input items for
+// additional_tools entries that declare the image_gen namespace. This covers
+// the "Responses Lite" format where tools are embedded inside input items
+// rather than top-level tools.
 func openAIJSONInputContainsImageGenTool(input gjson.Result) bool {
-	return openAIAdditionalToolsMatch(input, openAIJSONToolsContainImageGeneration)
+	if !input.IsArray() {
+		return false
+	}
+	found := false
+	input.ForEach(func(_, item gjson.Result) bool {
+		if openAIJSONString(item.Get("type")) != "additional_tools" {
+			return true
+		}
+		found = openAIJSONToolsContainImageGeneration(item.Get("tools"))
+		return !found
+	})
+	return found
 }
 
 func openAIRequestBodyHasImageGenerationDeclaration(body []byte) bool {
@@ -387,12 +457,43 @@ type OpenAIResponsesImageBillingConfig struct {
 }
 
 func resolveOpenAIResponsesImageBillingConfigDetailed(reqBody map[string]any, fallbackModel string) (OpenAIResponsesImageBillingConfig, error) {
-	response, _ := reqBody["response"].(map[string]any)
-	tool := openAIResponsesImageToolMap(reqBody, response)
-	model := resolveOpenAIResponsesImageBillingModel(firstNonEmptyString(tool["model"]), tool != nil,
-		firstNonEmptyString(reqBody["model"]), firstNonEmptyString(response["model"]), fallbackModel)
-	size := firstNonEmptyString(tool["size"], reqBody["size"], response["size"])
-	return OpenAIResponsesImageBillingConfig{Model: model, SizeTier: normalizeOpenAIImageSizeTier(size), InputSize: size}, nil
+	imageModel := ""
+	imageSize := ""
+	hasImageTool := false
+	if reqBody != nil {
+		rawTools, _ := reqBody["tools"].([]any)
+		for _, rawTool := range rawTools {
+			toolMap, ok := rawTool.(map[string]any)
+			if !ok || strings.TrimSpace(firstNonEmptyString(toolMap["type"])) != "image_generation" {
+				continue
+			}
+			hasImageTool = true
+			imageModel = strings.TrimSpace(firstNonEmptyString(toolMap["model"]))
+			imageSize = strings.TrimSpace(firstNonEmptyString(toolMap["size"]))
+			break
+		}
+		if imageSize == "" {
+			imageSize = strings.TrimSpace(firstNonEmptyString(reqBody["size"]))
+		}
+	}
+	if imageModel == "" && reqBody != nil {
+		bodyModel := strings.TrimSpace(firstNonEmptyString(reqBody["model"]))
+		if isOpenAIImageBillingModelAlias(bodyModel) || !hasImageTool {
+			imageModel = bodyModel
+		}
+	}
+	if imageModel == "" && hasImageTool {
+		imageModel = "gpt-image-2"
+	}
+	if imageModel == "" {
+		imageModel = strings.TrimSpace(fallbackModel)
+	}
+	sizeTier := normalizeOpenAIImageSizeTier(imageSize)
+	return OpenAIResponsesImageBillingConfig{
+		Model:     imageModel,
+		SizeTier:  sizeTier,
+		InputSize: imageSize,
+	}, nil
 }
 
 func resolveOpenAIResponsesImageBillingConfigFromBody(body []byte, fallbackModel string) (string, string, error) {
@@ -404,16 +505,43 @@ func resolveOpenAIResponsesImageBillingConfigFromBody(body []byte, fallbackModel
 }
 
 func resolveOpenAIResponsesImageBillingConfigDetailedFromBody(body []byte, fallbackModel string) (OpenAIResponsesImageBillingConfig, error) {
-	var root gjson.Result
-	if gjson.ValidBytes(body) {
-		root = parseRawJSONView(body)
+	imageModel := ""
+	imageSize := ""
+	hasImageTool := false
+	if len(body) > 0 && gjson.ValidBytes(body) {
+		tools := gjson.GetBytes(body, "tools")
+		if tools.IsArray() {
+			tools.ForEach(func(_, item gjson.Result) bool {
+				if openAIJSONString(item.Get("type")) != "image_generation" {
+					return true
+				}
+				hasImageTool = true
+				imageModel = openAIJSONString(item.Get("model"))
+				imageSize = openAIJSONString(item.Get("size"))
+				return false
+			})
+		}
+		if imageSize == "" {
+			imageSize = openAIJSONString(gjson.GetBytes(body, "size"))
+		}
+		if imageModel == "" {
+			bodyModel := openAIJSONString(gjson.GetBytes(body, "model"))
+			if isOpenAIImageBillingModelAlias(bodyModel) || !hasImageTool {
+				imageModel = bodyModel
+			}
+		}
 	}
-	response := root.Get("response")
-	tool := openAIResponsesImageTool(root, response)
-	model := resolveOpenAIResponsesImageBillingModel(openAIJSONString(tool.Get("model")), tool.Exists(),
-		openAIJSONString(root.Get("model")), openAIJSONString(response.Get("model")), fallbackModel)
-	size := firstNonEmpty(openAIJSONString(tool.Get("size")), openAIJSONString(root.Get("size")), openAIJSONString(response.Get("size")))
-	return OpenAIResponsesImageBillingConfig{Model: model, SizeTier: normalizeOpenAIImageSizeTier(size), InputSize: size}, nil
+	if imageModel == "" && hasImageTool {
+		imageModel = "gpt-image-2"
+	}
+	if imageModel == "" {
+		imageModel = strings.TrimSpace(fallbackModel)
+	}
+	return OpenAIResponsesImageBillingConfig{
+		Model:     imageModel,
+		SizeTier:  normalizeOpenAIImageSizeTier(imageSize),
+		InputSize: imageSize,
+	}, nil
 }
 
 func isOpenAIImageBillingModelAlias(model string) bool {
@@ -440,13 +568,11 @@ func mayContainExplicitImageGenerationIntent(body []byte) bool {
 	if bytes.Contains(body, []byte("_generation")) || bytes.Contains(body, []byte(`\u`)) {
 		return true
 	}
-	root := parseRawJSONView(body)
-	response := root.Get("response")
-	if isOpenAIImageGenerationModel(root.Get("model").String()) || isOpenAIImageGenerationModel(response.Get("model").String()) {
+	if isOpenAIImageGenerationModel(gjson.GetBytes(body, "model").String()) {
 		return true
 	}
 	if !bytes.Contains(body, []byte("_gen")) || !bytes.Contains(body, []byte("_choice")) {
 		return false
 	}
-	return strings.Contains(root.Get("tool_choice").Raw, "image_gen") || strings.Contains(response.Get("tool_choice").Raw, "image_gen")
+	return strings.Contains(gjson.GetBytes(body, "tool_choice").Raw, "image_gen")
 }

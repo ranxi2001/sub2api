@@ -84,6 +84,11 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
 	}
+
+	if err := s.checkDeepSeekChatBridge(ctx, c, account, body, APIProtocolAnthropic, defaultMappedModel); err != nil {
+		return nil, rejectGatewayRequest(c, writeAnthropicError, err.Error(), err)
+	}
+
 	body = filterDeepSeekRequest(body, account)
 	// 工具 Schema 清洗必须先于所有分流：下游每条路径（原生 Anthropic 直通、
 	// Chat Completions 转换、Responses 转换）都会把 tools 原样带给上游，而
@@ -206,7 +211,7 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 	// 3. Convert Anthropic → Responses after compatibility-only replay guard.
 	anthropicReq.Model = upstreamModel
 	responsesReq, err := apicompat.AnthropicToResponsesWithOptions(&anthropicReq, apicompat.AnthropicToResponsesOptions{
-		PreserveFileIDs:                preservesDeepSeekWebToolHistory(account),
+		PreserveFileIDs:                supportsDeepSeekFileIDs(account),
 		MinOutputTokens:                configuredMinOutputTokens(s.cfg),
 		DeferReasoningEffortValidation: true,
 	})

@@ -107,21 +107,19 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		account = view
 	}
-	ctx = s.withOAuth429Routing(ctx, gjson.GetBytes(body, "model").String(), IsOpenAIResponsesCompactPath(c))
-	responsesLite := account.IsOpenAI() && isOpenAIResponsesLiteHeader(c.GetHeader(responsesLiteHeader))
-	if responsesLite {
-		ctx = context.WithValue(ctx, openAIHTTPReplayLiteKey{}, true)
-		// Recovery can validate the same Lite request before the ordinary builder.
-		defer func() {
-			var validationErr *openAIResponsesLiteValidationError
-			if errors.As(resultErr, &validationErr) && !c.Writer.Written() {
-				setOpsUpstreamError(c, http.StatusBadRequest, validationErr.Error(), "")
-				c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{
-					"type": "invalid_request_error", "message": validationErr.Error(), "param": validationErr.param,
-				}})
-			}
-		}()
+	snapshot := openAIAgentRecoveryFromContext(ctx)
+	frozen, _ := ctx.Value(deepSeekFrozenCatalogKey{}).(bool)
+	protected := account.Platform != PlatformDeepseek && snapshot.preservesHistory()
+	if protected && !frozen {
+		frozen = hasDeepSeekCatalog(snapshot.replaySource)
 	}
+	if err := checkDeepSeekCatalog(body, deepSeekCatalogKinds{}, isOpenAIResponsesLiteHeader(c.GetHeader(responsesLiteHeader)), protected, frozen); err != nil {
+		return nil, rejectGatewayRequest(c, writeResponsesError, err.Error(), err)
+	}
+	if err := s.checkDeepSeekChatBridge(ctx, c, account, body, APIProtocolResponses, ""); err != nil {
+		return nil, rejectGatewayRequest(c, writeResponsesError, err.Error(), err)
+	}
+	ctx = s.withOAuth429Routing(ctx, gjson.GetBytes(body, "model").String(), IsOpenAIResponsesCompactPath(c))
 	preparedCtx, preparedBody, prepareErr := s.prepareOpenAIAgentOAuthReplay(ctx, account, body)
 	if prepareErr != nil {
 		return nil, prepareErr
@@ -194,11 +192,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, err
 	}
 	ctx = withOpenAITransportRoute(ctx, "http", "native", "", "")
-	// Protected native history was verified by prepareOpenAIAgentOAuthReplay.
-	// Both account types verify rebuilt history in prepareOpenAI409HTTPProjection.
-	if recovery := openAIAgentRecoveryFromContext(ctx); recovery == nil || (!recovery.omittedHistory && !recovery.nativeReplayPrepared) {
-		body = filterDeepSeekRequest(body, account)
-	}
+	body = filterDeepSeekRequest(body, account)
 	beginUpstreamResponseModelObservation(c)
 	ClearActualOpenAIUpstreamEndpoint(c)
 	// A failed account attempt must not leave a bypass reason on a later BPS response.
@@ -340,9 +334,19 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			body = reasoningBody
 		}
 	}
+	responsesLite := account.IsOpenAI() && isOpenAIResponsesLiteHeader(c.GetHeader(responsesLiteHeader))
 	if responsesLite {
-		liteBody, changed, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(body, account, s.cfg)
+		liteBody, changed, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(body, account)
 		if liteErr != nil {
+			param := "tools"
+			var validationErr *openAIResponsesLiteValidationError
+			if errors.As(liteErr, &validationErr) {
+				param = validationErr.param
+			}
+			setOpsUpstreamError(c, http.StatusBadRequest, liteErr.Error(), "")
+			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{
+				"type": "invalid_request_error", "message": liteErr.Error(), "param": param,
+			}})
 			return nil, liteErr
 		}
 		if changed {

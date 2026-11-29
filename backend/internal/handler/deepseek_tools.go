@@ -55,32 +55,15 @@ func deepseekToolsInflightEstimate(endpoint string, body []byte) service.Infligh
 	return service.InflightEstimateRequest{DeepseekTool: &service.DeepseekToolsUsage{Endpoint: endpoint, Units: units}}
 }
 
-// deepseekToolsEndpointHasPrompt 报告端点请求体是否携带会被上游当作模型输入的
-// 用户文本（需要内容审计）。
-func deepseekToolsEndpointHasPrompt(endpoint string) bool {
-	switch endpoint {
-	case "search", "fetch", "tts":
-		return true
-	default:
-		return false
-	}
+var deepseekPromptFields = map[string][]string{
+	"search": {"query", "ori_question", "q"},
+	"fetch":  {"url"},
+	"tts":    {"text", "input"},
 }
 
-// extractDeepseekToolsPromptText 提取请求体里的文本字段供内容审计归一化。
-func extractDeepseekToolsPromptText(endpoint string, body []byte) string {
+func extractDeepseekToolsPromptText(keys []string, body []byte) string {
 	if !gjson.ValidBytes(body) {
 		return ""
-	}
-	var keys []string
-	switch endpoint {
-	case "search":
-		keys = []string{"query", "ori_question", "q"}
-	case "tts":
-		keys = []string{"text", "input"}
-	case "fetch":
-		keys = []string{"url"}
-	default:
-		keys = []string{"query", "q", "text", "input", "prompt", "url"}
 	}
 	var parts []string
 	for _, key := range keys {
@@ -243,9 +226,9 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 	// Binary and file operations need the account-scoped gate without retaining their bodies.
 	operation, _, _ := strings.Cut(endpoint, "/")
 	auditModel := "deepseek-tools-" + operation
-	if deepseekToolsEndpointHasPrompt(endpoint) {
+	if keys := deepseekPromptFields[operation]; len(keys) > 0 {
 		auditBody := body
-		if input := extractDeepseekToolsPromptText(endpoint, body); input != "" {
+		if input := extractDeepseekToolsPromptText(keys, body); input != "" {
 			if b, marshalErr := json.Marshal(map[string]any{
 				"messages": []map[string]any{{"role": "user", "content": input}},
 			}); marshalErr == nil {

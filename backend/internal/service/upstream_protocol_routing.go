@@ -127,8 +127,8 @@ func (s *OpenAIGatewayService) convertResponsesShapedChatBody(body []byte, accou
 	chatReq, err := apicompat.ResponsesToChatCompletionsRequestWithOptions(
 		&responsesReq,
 		&apicompat.ResponsesToChatOptions{
-			ReasoningContentByID:   s.reasoningContentByID,
-			PreserveWebToolHistory: preservesDeepSeekWebToolHistory(account),
+			ReasoningContentByID: s.reasoningContentByID,
+			PreserveFileIDs:      supportsDeepSeekFileIDs(account),
 		},
 	)
 	if err != nil {

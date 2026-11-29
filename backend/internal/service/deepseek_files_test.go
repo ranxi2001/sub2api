@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"strconv"
@@ -238,5 +239,51 @@ func TestDeepseekFilesListDefaultLimits(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, page["data"], tc.limit)
 		require.Equal(t, true, page["has_more"])
+	}
+}
+
+func TestDeepseekFileUploadWire(t *testing.T) {
+	for _, tc := range []struct {
+		format, path, beta, reply string
+		expires                   int64
+	}{
+		{"anthropic", "/anthropic/v1/files", deepseekFilesBetaHeader, `{"id":"bound","type":"file","size_bytes":70,"created_at":"2026-11-17T04:20:28.705+00:00","filename":"a.png","mime_type":"image/png"}`, 0},
+		{"openai", "/v1/files", "", `{"id":"bound","object":"file","bytes":70,"created_at":1700000000,"expires_at":1700086400,"purpose":"user_data"}`, 1700086400},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			body, ct := deepseekUploadForm(t, "user_data")
+			c, rec := newDeepseekToolsTestContext("POST", "/v1/files", body)
+			account := newDeepseekToolsTestAccount("https://relay.test")
+			if tc.beta != "" {
+				c.Request.Header.Set("anthropic-beta", tc.beta)
+				c.Request.Header.Set("anthropic-version", "2023-06-01")
+				account = newDeepseekToolsAnthropicFilesAccount("https://relay.test/anthropic")
+			}
+			cache := &testDeepseekFileCache{onSave: func() { require.Zero(t, rec.Body.Len()) }}
+			up := &deepseekToolsHTTPUpstream{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, tc.path, r.URL.Path)
+				require.Equal(t, tc.beta, r.Header.Get("anthropic-beta"))
+				require.Equal(t, c.Request.Header.Get("anthropic-version"), r.Header.Get("anthropic-version"))
+				require.Equal(t, "Bearer sk-dstest", r.Header.Get("Authorization"))
+				sent, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Equal(t, body, sent)
+				_, _ = io.WriteString(w, tc.reply)
+			})}
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: up, cache: cache}
+			res, err := forwardDeepseekToolsTest(svc, c, account, 7, "files_create", body, ct)
+			require.NoError(t, err)
+			require.Zero(t, res.Usage)
+			require.Equal(t, tc.reply, rec.Body.String())
+			file := cache.files[7]["bound"]
+			require.Equal(t, account.ID, file.AccountID)
+			require.Equal(t, tc.expires, file.ExpiresAt)
+			require.Equal(t, tc.format, file.Format)
+			require.Equal(t, "user_data", file.Purpose)
+			require.Equal(t, int64(70), file.Bytes)
+			if tc.beta != "" {
+				require.Equal(t, "image/png", file.MIMEType)
+			}
+		})
 	}
 }

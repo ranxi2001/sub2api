@@ -1,14 +1,9 @@
 package service
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"reflect"
 	"strings"
-
-	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/tidwall/gjson"
 )
 
 type openAIResponsesLiteValidationError struct {
@@ -88,16 +83,12 @@ func normalizeOpenAIResponsesLiteTools(reqBody map[string]any) (bool, error) {
 		return ensureOpenAIResponsesLiteParallelToolCalls(reqBody, changed)
 	}
 
-	inputValue, hasLegacyPrompt := openAIResponsesInputWithLegacyPrompt(reqBody)
-	input, err := appendOpenAIResponsesLiteAdditionalTools(inputValue, namespaceTools)
+	input, err := appendOpenAIResponsesLiteAdditionalTools(reqBody["input"], namespaceTools)
 	if err != nil {
 		return false, err
 	}
 	if _, err := ensureOpenAIResponsesLiteReasoningContext(reqBody); err != nil {
 		return false, err
-	}
-	if hasLegacyPrompt {
-		delete(reqBody, "prompt")
 	}
 	reqBody["input"] = input
 	if len(topLevelTools) == 0 {
@@ -277,39 +268,12 @@ func normalizeOpenAIResponsesLiteParallelToolCallsPayload(body []byte) ([]byte, 
 	return rebuilt, true, nil
 }
 
-func normalizeOpenAIResponsesLitePayloadForAccount(body []byte, account *Account, configs ...*config.Config) ([]byte, bool, error) {
-	original := body
-	if account == nil || account.Platform != PlatformDeepseek {
-		// Preserve an explicit empty catalog for response.create replacement.
-		body = filterOpenAIWSCreateExtensions(body)
-	}
+func normalizeOpenAIResponsesLitePayloadForAccount(body []byte, account *Account) ([]byte, bool, error) {
 	if account == nil || !account.IsOpenAI() {
-		return body, !bytes.Equal(body, original), nil
+		return body, false, nil
 	}
-	normalize := normalizeOpenAIResponsesLiteParallelToolCallsPayload
 	if account.IsOpenAIOAuthLike() {
-		// Legacy messages take precedence over a string prompt. Convert them
-		// before Lite inserts an additional_tools item into a missing input.
-		if messages := gjson.GetBytes(body, "messages"); messages.IsArray() && gjson.GetBytes(body, "input").Type == gjson.Null {
-			var cfg *config.Config
-			if len(configs) > 0 {
-				cfg = configs[0]
-			}
-			legacy, _, err := normalizeOpenAIResponsesLegacyIngressWithConfig(cfg, body)
-			if err != nil {
-				return original, false, err
-			}
-			body = legacy
-		}
-		normalize = normalizeOpenAIResponsesLiteToolsPayload
+		return normalizeOpenAIResponsesLiteToolsPayload(body)
 	}
-	next, changed, err := normalize(body)
-	if err != nil {
-		var validationErr *openAIResponsesLiteValidationError
-		if !errors.As(err, &validationErr) {
-			err = &openAIResponsesLiteValidationError{param: "tools", message: err.Error()}
-		}
-		return original, false, err
-	}
-	return next, changed || !bytes.Equal(body, original), nil
+	return normalizeOpenAIResponsesLiteParallelToolCallsPayload(body)
 }

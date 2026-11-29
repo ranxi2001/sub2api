@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -23,9 +22,6 @@ type toolOutputMediaByCallID map[string][]ChatContentPart
 // *ResponsesToChatOptions behaves exactly like ResponsesToChatCompletionsRequest.
 type ResponsesToChatOptions struct {
 	PreserveFileIDs bool
-	// PreserveWebToolHistory translates Responses web_search_call history into
-	// assistant.server_tool_calls when the chat endpoint supports that extension.
-	PreserveWebToolHistory bool
 	// ReasoningContentByID looks up the cached reasoning text for a reasoning
 	// item id. Codex histories may carry reasoning items with no plaintext
 	// summary (empty summary + opaque encrypted_content, e.g. after remote
@@ -453,34 +449,6 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 	// replaying the turn's reasoning on B's message satisfies the contract. Only
 	// a user-side item ends the turn and clears it.
 	var lastTurnReasoning string
-	var steps []chatServerToolStep
-	newStep := false
-	takeSteps := func() json.RawMessage {
-		if len(steps) == 0 {
-			return nil
-		}
-		raw, _ := json.Marshal(steps) // All raw fields came from decoded JSON.
-		steps = nil
-		return raw
-	}
-	flushSteps := func() {
-		if len(steps) != 0 {
-			// A relay may provide signed results only after it has streamed the
-			// answer. Trailing call items still belong to that same assistant.
-			if n := len(messages); n > 0 && messages[n-1].Role == "assistant" && len(messages[n-1].ServerToolCalls) == 0 {
-				var stepReasoning strings.Builder
-				for _, step := range steps {
-					_, _ = stepReasoning.WriteString(step.ReasoningContent)
-				}
-				last := &messages[n-1]
-				last.ReasoningContent = strings.TrimPrefix(last.ReasoningContent, stepReasoning.String())
-				last.ServerToolCalls = takeSteps()
-				return
-			}
-			// A refusal can end with tool calls and no assistant text.
-			messages = append(messages, ChatMessage{Role: "assistant", Content: json.RawMessage(`""`), ServerToolCalls: takeSteps()})
-		}
-	}
 	mediaByCallID := make(toolOutputMediaByCallID)
 	invalidFunctionCallIDs := make(map[string]struct{})
 	invalidEmptyFunctionCallOutputs := 0
@@ -502,7 +470,6 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 		if err := json.Unmarshal(raw, &item); err != nil {
 			var text string
 			if textErr := json.Unmarshal(raw, &text); textErr == nil {
-				flushSteps()
 				content, _ := json.Marshal(text)
 				messages = append(messages, ChatMessage{Role: "user", Content: content})
 				pendingReasoning = ""
@@ -514,28 +481,8 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 
 		role := chatCompletionsBridgeRole(rawString(item["role"]))
 		itemType := rawString(item["type"])
-		assistantMessage := (itemType == "" || itemType == "message") && role == "assistant"
-		if !assistantMessage && itemType != "web_search_call" && itemType != "reasoning" {
-			flushSteps()
-		}
 		switch itemType {
-		case "web_search_call":
-			if opts != nil && opts.PreserveWebToolHistory {
-				if call := deepSeekChatWebCall(item); call != nil {
-					if newStep || len(steps) == 0 {
-						steps = append(steps, chatServerToolStep{Index: len(steps), ReasoningContent: pendingReasoning})
-						newStep = false
-					}
-					step := &steps[len(steps)-1]
-					call.Index = len(step.Calls)
-					step.Calls = append(step.Calls, *call)
-					lastTurnReasoning = ""
-				}
-			}
-			pendingReasoning = ""
-			continue
 		case "reasoning":
-			newStep = true
 			if txt := extractResponsesReasoningText(item); txt != "" {
 				pendingReasoning = txt
 			} else if opts != nil && opts.ReasoningContentByID != nil {
@@ -744,17 +691,19 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 		// appendAssistantToolCall merges into this message and only fills
 		// ReasoningContent when it is still empty.
 		if role == "assistant" {
-			msg.ServerToolCalls = takeSteps()
 			msg.ReasoningContent = reasoningForAssistant()
+			pendingReasoning = ""
+		} else {
+			pendingReasoning = ""
+			lastTurnReasoning = ""
+		}
+		if role == "assistant" {
 			messages = appendAssistantMessage(messages, msg)
 		} else {
-			lastTurnReasoning = ""
 			messages = append(messages, msg)
 		}
-		pendingReasoning = ""
 	}
 
-	flushSteps()
 	return messages, mediaByCallID, nil
 }
 
@@ -821,13 +770,6 @@ func appendAssistantMessage(messages []ChatMessage, msg ChatMessage) []ChatMessa
 	}
 
 	prev := &messages[len(messages)-1]
-	if len(msg.ServerToolCalls) > 0 {
-		// Each signed history starts at step zero and belongs to its own answer.
-		if len(prev.ServerToolCalls) > 0 {
-			return append(messages, msg)
-		}
-		prev.ServerToolCalls = msg.ServerToolCalls
-	}
 	if !isBlankChatContent(msg.Content) {
 		if isBlankChatContent(prev.Content) {
 			prev.Content = msg.Content
@@ -1366,8 +1308,6 @@ func responsesToolsToChatTools(tools []ResponsesTool) ([]ChatTool, error) {
 				return nil, err
 			}
 			out = append(out, flattened...)
-		case "deepseek_web_search", "deepseek_read_url":
-			out = append(out, ChatTool{Type: tool.Type, Name: tool.Name, deepSeekDeclaration: tool.deepSeekDeclaration})
 		case "x_search":
 			out = append(out, ChatTool{
 				Type:                     "x_search",
@@ -1556,10 +1496,6 @@ func extractCustomToolCallInput(arguments string) string {
 // 的调用会还原为 tool_search_call 项；namespaceTools 是 namespace 子工具的摊平名
 // 映射（见 NamespaceToolNames），命中的调用还原为带 namespace 字段的原始工具类型。
 func ChatCompletionsResponseToResponses(resp *ChatCompletionsResponse, model string, customTools, functionTools map[string]bool, toolSearch bool, namespaceTools map[string]NamespacedToolName) *ResponsesResponse {
-	return chatCompletionsResponseToResponses(resp, model, customTools, functionTools, toolSearch, namespaceTools, false)
-}
-
-func chatCompletionsResponseToResponses(resp *ChatCompletionsResponse, model string, customTools, functionTools map[string]bool, toolSearch bool, namespaceTools map[string]NamespacedToolName, preserveWebTools bool) *ResponsesResponse {
 	id := ""
 	if resp != nil {
 		id = resp.ID
@@ -1596,16 +1532,12 @@ func chatCompletionsResponseToResponses(resp *ChatCompletionsResponse, model str
 
 	if len(resp.Choices) > 0 {
 		choice := resp.Choices[0]
-		var history []ResponsesOutput
-		if preserveWebTools {
-			history = deepseekResponsesWebItems(choice.Message.ServerToolCalls)
-		}
-		out.Output = append(history, chatMessageToResponsesOutput(choice.Message, customTools, functionTools, toolSearch, namespaceTools, len(history) > 0)...)
+		out.Output = chatMessageToResponsesOutput(choice.Message, customTools, functionTools, toolSearch, namespaceTools)
 		if choice.FinishReason == "length" {
 			out.Status = "incomplete"
 			out.IncompleteDetails = &ResponsesIncompleteDetails{Reason: "max_output_tokens"}
 		}
-		if strings.TrimSpace(choice.Message.reasoningText()) != "" && strings.TrimSpace(chatMessageContentText(choice.Message.Content)) == "" && len(choice.Message.ToolCalls) == 0 && len(history) == 0 {
+		if strings.TrimSpace(choice.Message.reasoningText()) != "" && strings.TrimSpace(chatMessageContentText(choice.Message.Content)) == "" && len(choice.Message.ToolCalls) == 0 {
 			out.Status = "failed"
 			out.IncompleteDetails = nil
 			out.Error = chatReasoningOnlyError()
@@ -1627,7 +1559,7 @@ func chatServiceTier(resp *ChatCompletionsResponse) string {
 	return resp.ServiceTier
 }
 
-func chatMessageToResponsesOutput(message ChatMessage, customTools, functionTools map[string]bool, toolSearch bool, namespaceTools map[string]NamespacedToolName, hasWebCalls bool) []ResponsesOutput {
+func chatMessageToResponsesOutput(message ChatMessage, customTools, functionTools map[string]bool, toolSearch bool, namespaceTools map[string]NamespacedToolName) []ResponsesOutput {
 	var outputs []ResponsesOutput
 	reasoning := message.reasoningText()
 	if reasoning != "" {
@@ -1642,7 +1574,7 @@ func chatMessageToResponsesOutput(message ChatMessage, customTools, functionTool
 	}
 
 	text := chatMessageContentText(message.Content)
-	if text != "" || (len(message.ToolCalls) == 0 && !hasWebCalls) {
+	if text != "" || len(message.ToolCalls) == 0 {
 		outputs = append(outputs, ResponsesOutput{
 			Type: "message",
 			ID:   generateItemID(),
@@ -1820,7 +1752,6 @@ func ChatUsageToResponsesUsage(usage *ChatUsage) *ResponsesUsage {
 // ChatCompletionsToResponsesStreamState tracks state while converting Chat
 // Completions SSE chunks into Responses SSE events.
 type ChatCompletionsToResponsesStreamState struct {
-	webHistory     *deepseekResponsesStream
 	ResponseID     string
 	Model          string
 	Created        int64
@@ -1989,97 +1920,88 @@ func ChatCompletionsChunkToResponsesEvents(
 	events = append(events, ensureChatToResponsesCreated(state)...)
 
 	for _, choice := range chunk.Choices {
-		if state.webHistory != nil {
-			events = append(events, state.webHistory.convert(state, choice)...)
-		} else {
-			events = append(events, chatChoiceToResponsesEvents(choice, state)...)
+		// Reasoning is emitted as its own output item and must be opened
+		// (output_item.added + reasoning_summary_part.added) before the first
+		// delta, otherwise a strict client discards the delta. The leading
+		// empty-string reasoning delta upstreams send is filtered out.
+		reasoning := choice.Delta.reasoningText()
+		if reasoning != nil && *reasoning != "" {
+			events = append(events, ensureChatReasoningItem(state)...)
+			_, _ = state.Reasoning.WriteString(*reasoning)
+			events = append(events, chatToResponsesEvent(state, "response.reasoning_summary_text.delta", &ResponsesStreamEvent{
+				OutputIndex:  state.ReasoningIndex,
+				SummaryIndex: 0,
+				Delta:        *reasoning,
+				ItemID:       state.ReasoningItemID,
+			}))
 		}
-	}
-	return events
-}
-
-func chatChoiceToResponsesEvents(choice ChatChunkChoice, state *ChatCompletionsToResponsesStreamState) []ResponsesStreamEvent {
-	var events []ResponsesStreamEvent
-	// Reasoning is emitted as its own output item and must be opened
-	// (output_item.added + reasoning_summary_part.added) before the first
-	// delta, otherwise a strict client discards the delta. The leading
-	// empty-string reasoning delta upstreams send is filtered out.
-	reasoning := choice.Delta.reasoningText()
-	if reasoning != nil && *reasoning != "" {
-		events = append(events, ensureChatReasoningItem(state)...)
-		_, _ = state.Reasoning.WriteString(*reasoning)
-		events = append(events, chatToResponsesEvent(state, "response.reasoning_summary_text.delta", &ResponsesStreamEvent{
-			OutputIndex:  state.ReasoningIndex,
-			SummaryIndex: 0,
-			Delta:        *reasoning,
-			ItemID:       state.ReasoningItemID,
-		}))
-	}
-	if choice.Delta.Content != nil && *choice.Delta.Content != "" {
-		// First real content closes the reasoning item, then opens the
-		// message item and its output_text content part.
-		events = append(events, closeChatReasoningItem(state)...)
-		events = append(events, ensureChatToResponsesMessageItem(state)...)
-		events = append(events, ensureChatToResponsesTextPart(state)...)
-		_, _ = state.Text.WriteString(*choice.Delta.Content)
-		events = append(events, chatToResponsesEvent(state, "response.output_text.delta", &ResponsesStreamEvent{
-			OutputIndex:  state.MessageIndex,
-			ContentIndex: 0,
-			Delta:        *choice.Delta.Content,
-			ItemID:       state.MessageItemID,
-		}))
-	}
-	for _, toolCall := range choice.Delta.ToolCalls {
-		idx := chatToolCallSlot(state, toolCall)
-		stored, ok := state.ToolCalls[idx]
-		if !ok {
-			// A tool call closes any open reasoning item first.
+		if choice.Delta.Content != nil && *choice.Delta.Content != "" {
+			// First real content closes the reasoning item, then opens the
+			// message item and its output_text content part.
 			events = append(events, closeChatReasoningItem(state)...)
-			copyCall := toolCall
-			if copyCall.ID == "" {
-				copyCall.ID = generateItemID()
+			events = append(events, ensureChatToResponsesMessageItem(state)...)
+			events = append(events, ensureChatToResponsesTextPart(state)...)
+			_, _ = state.Text.WriteString(*choice.Delta.Content)
+			events = append(events, chatToResponsesEvent(state, "response.output_text.delta", &ResponsesStreamEvent{
+				OutputIndex:  state.MessageIndex,
+				ContentIndex: 0,
+				Delta:        *choice.Delta.Content,
+				ItemID:       state.MessageItemID,
+			}))
+		}
+		for _, toolCall := range choice.Delta.ToolCalls {
+			idx := chatToolCallSlot(state, toolCall)
+			stored, ok := state.ToolCalls[idx]
+			if !ok {
+				// A tool call closes any open reasoning item first.
+				events = append(events, closeChatReasoningItem(state)...)
+				copyCall := toolCall
+				if copyCall.ID == "" {
+					copyCall.ID = generateItemID()
+				}
+				copyCall.Type = "function"
+				// Arguments are accumulated by the shared block below so the
+				// emitted delta and the stored value stay in sync. Some upstreams
+				// (e.g. GLM/Zhipu) pack id+name+arguments into the first tool_call
+				// chunk; without this reset the first chunk's arguments would be
+				// counted twice (once from this copy, once from the += below),
+				// producing a doubled, invalid JSON like {"a":1}{"a":1}.
+				copyCall.Function.Arguments = ""
+				state.ToolCalls[idx] = &copyCall
+				stored = &copyCall
+				state.ToolItemIDs[idx] = generateItemID()
+				state.ToolOutputIndex[idx] = state.allocOutputIndex()
+			} else {
+				if toolCall.ID != "" {
+					stored.ID = toolCall.ID
+				}
+				if toolCall.Function.Name != "" {
+					stored.Function.Name = toolCall.Function.Name
+				}
 			}
-			copyCall.Type = "function"
-			// Arguments are accumulated by the shared block below so the
-			// emitted delta and the stored value stay in sync. Some upstreams
-			// (e.g. GLM/Zhipu) pack id+name+arguments into the first tool_call
-			// chunk; without this reset the first chunk's arguments would be
-			// counted twice (once from this copy, once from the += below),
-			// producing a doubled, invalid JSON like {"a":1}{"a":1}.
-			copyCall.Function.Arguments = ""
-			state.ToolCalls[idx] = &copyCall
-			stored = &copyCall
-			state.ToolItemIDs[idx] = generateItemID()
-			state.ToolOutputIndex[idx] = state.allocOutputIndex()
-		} else {
-			if toolCall.ID != "" {
-				stored.ID = toolCall.ID
-			}
-			if toolCall.Function.Name != "" {
-				stored.Function.Name = toolCall.Function.Name
+			events = append(events, announceChatToolItem(state, idx, stored, false)...)
+			if toolCall.Function.Arguments != "" {
+				stored.Function.Arguments += toolCall.Function.Arguments
+				// 未宣告（名字未到）时仅累积，宣告时统一补发；custom 调用的
+				// arguments 是包裹 input 的 JSON 片段，无法增量还原为自由文本
+				// 输入，缓冲整份 arguments 收尾时一次性下发（见 closeChatToolItems）；
+				// tool_search 调用同样收尾时随 output_item.done 全量下发。
+				if state.toolAnnounced[idx] && !state.toolIsCustom[idx] && !state.toolIsToolSearch[idx] {
+					events = append(events, chatToResponsesEvent(state, "response.function_call_arguments.delta", &ResponsesStreamEvent{
+						OutputIndex: state.ToolOutputIndex[idx],
+						ItemID:      state.ToolItemIDs[idx],
+						Delta:       toolCall.Function.Arguments,
+						CallID:      stored.ID,
+						Name:        stored.Function.Name,
+					}))
+				}
 			}
 		}
-		events = append(events, announceChatToolItem(state, idx, stored, false)...)
-		if toolCall.Function.Arguments != "" {
-			stored.Function.Arguments += toolCall.Function.Arguments
-			// 未宣告（名字未到）时仅累积，宣告时统一补发；custom 调用的
-			// arguments 是包裹 input 的 JSON 片段，无法增量还原为自由文本
-			// 输入，缓冲整份 arguments 收尾时一次性下发（见 closeChatToolItems）；
-			// tool_search 调用同样收尾时随 output_item.done 全量下发。
-			if state.toolAnnounced[idx] && !state.toolIsCustom[idx] && !state.toolIsToolSearch[idx] {
-				events = append(events, chatToResponsesEvent(state, "response.function_call_arguments.delta", &ResponsesStreamEvent{
-					OutputIndex: state.ToolOutputIndex[idx],
-					ItemID:      state.ToolItemIDs[idx],
-					Delta:       toolCall.Function.Arguments,
-					CallID:      stored.ID,
-					Name:        stored.Function.Name,
-				}))
-			}
+		if choice.FinishReason != nil && *choice.FinishReason != "" {
+			state.FinishReason = *choice.FinishReason
 		}
 	}
-	if choice.FinishReason != nil && *choice.FinishReason != "" {
-		state.FinishReason = *choice.FinishReason
-	}
+
 	return events
 }
 
@@ -2102,9 +2024,6 @@ func FinalizeChatCompletionsResponsesStream(state *ChatCompletionsToResponsesStr
 		}))
 	}
 
-	if state.webHistory != nil && state.webHistory.holding {
-		events = append(events, state.webHistory.finish(state, nil)...)
-	}
 	// Close a reasoning item that never transitioned to content (reasoning-only
 	// or empty completion).
 	events = append(events, closeChatReasoningItem(state)...)
@@ -2155,7 +2074,7 @@ func FinalizeChatCompletionsResponsesStream(state *ChatCompletionsToResponsesStr
 	}
 	terminalType := eventType
 	var responseError *ResponsesError
-	if strings.TrimSpace(state.Reasoning.String()) != "" && strings.TrimSpace(state.Text.String()) == "" && len(state.ToolCalls) == 0 && (state.webHistory == nil || len(state.webHistory.items) == 0) {
+	if strings.TrimSpace(state.Reasoning.String()) != "" && strings.TrimSpace(state.Text.String()) == "" && len(state.ToolCalls) == 0 {
 		status, terminalType = "failed", "response.failed"
 		incompleteDetails = nil
 		responseError = chatReasoningOnlyError()
@@ -2474,7 +2393,7 @@ func (state *ChatCompletionsToResponsesStreamState) chatOutput() []ResponsesOutp
 			}},
 		})
 	}
-	if state.MessageItemID != "" || (len(state.ToolCalls) == 0 && (state.webHistory == nil || len(state.webHistory.items) == 0)) {
+	if state.MessageItemID != "" || len(state.ToolCalls) == 0 {
 		outputs = append(outputs, ResponsesOutput{
 			Type: "message",
 			ID:   nonEmpty(state.MessageItemID, generateItemID()),
@@ -2535,10 +2454,6 @@ func (state *ChatCompletionsToResponsesStreamState) chatOutput() []ResponsesOutp
 			Status:    "completed",
 		})
 	}
-	if web := state.webHistory; web != nil && len(web.items) > 0 {
-		outputs = slices.Insert(outputs, min(web.index, len(outputs)), web.items...)
-	}
-
 	return outputs
 }
 

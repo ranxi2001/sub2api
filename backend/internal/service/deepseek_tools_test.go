@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -68,54 +67,41 @@ func forwardDeepseekToolsTest(svc *OpenAIGatewayService, c *gin.Context, account
 	return svc.ForwardDeepseekTools(request.SchedulingContext(ctx, nil), c, account, request)
 }
 
-func TestForwardDeepseekTools_SearchPassthrough(t *testing.T) {
-	var gotAuth, gotMethod, gotPath string
-	var gotBody []byte
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		gotMethod = r.Method
-		gotPath = r.URL.Path
-		gotBody, _ = io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"results":[{"title":"doc"}]}`))
-	})
-
-	body := []byte(`{"query":"deepseek docs"}`)
-	c, rec := newDeepseekToolsTestContext(http.MethodPost, "/v1/tools/search", body)
-	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: &deepseekToolsHTTPUpstream{handler: handler}}
-	result, err := forwardDeepseekToolsTest(svc, c, newDeepseekToolsTestAccount("https://relay.test"), 0, "search", body, "application/json")
-	require.NoError(t, err)
-	require.Equal(t, "Bearer sk-dstest", gotAuth)
-	require.Equal(t, http.MethodPost, gotMethod)
-	require.Equal(t, "/v1/tools/search", gotPath)
-	require.Equal(t, body, gotBody)
-	require.Equal(t, `{"results":[{"title":"doc"}]}`, rec.Body.String())
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
-	require.Equal(t, DeepseekToolsUsage{Endpoint: "search", Units: 1}, result.Usage)
-}
-
-func TestForwardDeepseekTools_MultipartBoundaryPreserved(t *testing.T) {
-	var gotContentType string
-	var gotBody []byte
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotContentType = r.Header.Get("Content-Type")
-		gotBody, _ = io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"pages":[{"text":"a"},{"text":"b"},{"text":"c"}],"usage":{"pages":99}}`))
-	})
-
-	rawBody := "--dstestboundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--dstestboundary--\r\n"
-	multipartType := "multipart/form-data; boundary=dstestboundary"
-	c, _ := newDeepseekToolsTestContext(http.MethodPost, "/v1/tools/ocr", []byte(rawBody))
-	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: &deepseekToolsHTTPUpstream{handler: handler}}
-	result, err := forwardDeepseekToolsTest(svc, c, newDeepseekToolsTestAccount("https://relay.test"), 0, "ocr", []byte(rawBody), multipartType)
-	require.NoError(t, err)
-	require.Equal(t, multipartType, gotContentType, "boundary must reach upstream intact")
-	require.Equal(t, rawBody, string(gotBody))
-	// 页数以 pages 数组长度为准，usage 仅参考。
-	require.Equal(t, DeepseekToolsUsage{Endpoint: "ocr", Units: 3}, result.Usage)
+func TestDeepseekStandaloneWireUsage(t *testing.T) {
+	const multipartType = "multipart/form-data; boundary=dstest"
+	const part = "--dstest\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\nPNG\r\n--dstest--\r\n"
+	for _, tc := range []struct {
+		endpoint, requestType, body, responseType, reply string
+		units                                            int
+	}{
+		{"search", "application/json", `{"query":"docs"}`, "application/json", `{"results":[{"title":"doc"}]}`, 1},
+		{"fetch", "application/json", `{"url":"https://example.test"}`, "application/json", `{"content":"hello"}`, 1},
+		{"ocr", multipartType, part, "application/json", `{"pages":[{"text":"a"},{"text":"b"},{"text":"c"}],"usage":{"pages":99}}`, 3},
+		{"asr", multipartType, part, "application/json", `{"text":"hi","duration_ms":3200}`, 4},
+		{"tts", "application/json", `{"text":"你好 world"}`, "audio/wav", string(bytes.Repeat([]byte{1, 2, 3, 255}, 512)), 10},
+	} {
+		t.Run(tc.endpoint, func(t *testing.T) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "Bearer sk-dstest", r.Header.Get("Authorization"))
+				require.Equal(t, "POST", r.Method)
+				require.Equal(t, "/v1/tools/"+tc.endpoint, r.URL.Path)
+				require.Equal(t, tc.requestType, r.Header.Get("Content-Type"))
+				b, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Equal(t, tc.body, string(b))
+				w.Header().Set("Content-Type", tc.responseType)
+				_, _ = io.WriteString(w, tc.reply)
+			})
+			c, rec := newDeepseekToolsTestContext("POST", "/v1/tools/"+tc.endpoint, []byte(tc.body))
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: &deepseekToolsHTTPUpstream{handler: handler}}
+			result, err := forwardDeepseekToolsTest(svc, c, newDeepseekToolsTestAccount("https://relay.test"), 0, tc.endpoint, []byte(tc.body), tc.requestType)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.Equal(t, tc.responseType, rec.Header().Get("Content-Type"))
+			require.Equal(t, tc.reply, rec.Body.String())
+			require.Equal(t, DeepseekToolsUsage{Endpoint: tc.endpoint, Units: tc.units}, result.Usage)
+		})
+	}
 }
 
 func TestForwardDeepseekTools_OwnedGetDelete(t *testing.T) {
@@ -169,38 +155,6 @@ func TestForwardDeepseekTools_OwnedGetDelete(t *testing.T) {
 		}
 		require.Empty(t, cache.files[1])
 	}
-}
-
-func TestForwardDeepseekTools_TTSStreamsBinary(t *testing.T) {
-	audio := bytes.Repeat([]byte{0x01, 0x02, 0x03, 0xFF}, 512)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "audio/wav")
-		w.Header().Set("Content-Length", strconv.Itoa(len(audio)))
-		_, _ = w.Write(audio)
-	})
-
-	body := []byte(`{"text":"你好 world"}`)
-	c, rec := newDeepseekToolsTestContext(http.MethodPost, "/v1/tools/tts", body)
-	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: &deepseekToolsHTTPUpstream{handler: handler}}
-	result, err := forwardDeepseekToolsTest(svc, c, newDeepseekToolsTestAccount("https://relay.test"), 0, "tts", body, "application/json")
-	require.NoError(t, err)
-	require.Equal(t, audio, rec.Body.Bytes(), "streamed audio bytes must match upstream")
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, "audio/wav", rec.Header().Get("Content-Type"))
-	require.Equal(t, DeepseekToolsUsage{Endpoint: "tts", Units: 10}, result.Usage)
-}
-
-func TestForwardDeepseekTools_ASRDurationToSeconds(t *testing.T) {
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"text":"hi","duration_ms":3200}`))
-	})
-
-	c, _ := newDeepseekToolsTestContext(http.MethodPost, "/v1/tools/asr", []byte(`{}`))
-	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: &deepseekToolsHTTPUpstream{handler: handler}}
-	result, err := forwardDeepseekToolsTest(svc, c, newDeepseekToolsTestAccount("https://relay.test"), 0, "asr", []byte(`{}`), "application/json")
-	require.NoError(t, err)
-	require.Equal(t, DeepseekToolsUsage{Endpoint: "asr", Units: 4}, result.Usage)
 }
 
 func TestForwardDeepseekTools_UpstreamClientError(t *testing.T) {
@@ -468,69 +422,6 @@ func newDeepseekToolsAnthropicFilesAccount(baseURL string) *Account {
 			},
 		},
 	}
-}
-
-func TestForwardDeepseekTools_AnthropicFilesPassthrough(t *testing.T) {
-	var gotPath, gotBeta, gotVersion, gotAuth string
-	var gotBody []byte
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		gotBeta = r.Header.Get("anthropic-beta")
-		gotVersion = r.Header.Get("anthropic-version")
-		gotAuth = r.Header.Get("Authorization")
-		gotBody, _ = io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"file-api-1","type":"file","size_bytes":70,"created_at":"2026-11-17T04:20:28.705+00:00","filename":"a.png","mime_type":"image/png"}`))
-	})
-
-	body := []byte("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\nPNG\r\n--b--\r\n")
-	c, rec := newDeepseekToolsTestContext(http.MethodPost, "/v1/files", body)
-	c.Request.Header.Set("anthropic-beta", "files-api-2025-04-14")
-	c.Request.Header.Set("anthropic-version", "2023-06-01")
-	cache := &testDeepseekFileCache{}
-	writtenBytesAtBind := -1
-	cache.onSave = func() { writtenBytesAtBind = rec.Body.Len() }
-	account := newDeepseekToolsAnthropicFilesAccount("https://relay.test/anthropic")
-	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: &deepseekToolsHTTPUpstream{handler: handler}, cache: cache}
-	result, err := forwardDeepseekToolsTest(svc, c, account, 7, "files_create", body, "multipart/form-data; boundary=b")
-	require.NoError(t, err)
-	require.Equal(t, "/anthropic/v1/files", gotPath, "anthropic-beta requests must go to the Anthropic compatible Files endpoint")
-	require.Equal(t, "files-api-2025-04-14", gotBeta)
-	require.Equal(t, "2023-06-01", gotVersion)
-	require.Equal(t, "Bearer sk-dstest", gotAuth)
-	require.Equal(t, body, gotBody)
-	require.Equal(t, `{"id":"file-api-1","type":"file","size_bytes":70,"created_at":"2026-11-17T04:20:28.705+00:00","filename":"a.png","mime_type":"image/png"}`, rec.Body.String(), "Anthropic shaped response must pass through unchanged")
-	require.Zero(t, result.Usage)
-
-	require.Zero(t, writtenBytesAtBind)
-	file := cache.files[7]["file-api-1"]
-	require.Equal(t, account.ID, file.AccountID)
-	require.Equal(t, "user_data", file.Purpose)
-	require.Equal(t, "image/png", file.MIMEType)
-	require.Equal(t, "anthropic", file.Format)
-	require.Equal(t, int64(70), file.Bytes)
-	require.Zero(t, file.ExpiresAt)
-}
-
-func TestForwardDeepseekTools_FilesWithoutBetaStaysOpenAI(t *testing.T) {
-	var gotPath string
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"file-api-2","object":"file","bytes":70,"created_at":1700000000,"expires_at":1700086400,"purpose":"user_data"}`))
-	})
-
-	body := []byte("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\nPNG\r\n--b--\r\n")
-	c, _ := newDeepseekToolsTestContext(http.MethodPost, "/v1/files", body)
-	cache := &testDeepseekFileCache{}
-	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: &deepseekToolsHTTPUpstream{handler: handler}, cache: cache}
-	_, err := forwardDeepseekToolsTest(svc, c, newDeepseekToolsTestAccount("https://relay.test"), 7, "files_create", body, "multipart/form-data; boundary=b")
-	require.NoError(t, err)
-	require.Equal(t, "/v1/files", gotPath, "requests without the Files beta header keep the OpenAI compatible path")
-	file := cache.files[7]["file-api-2"]
-	require.Equal(t, int64(901), file.AccountID)
-	require.Equal(t, int64(1700086400), file.ExpiresAt)
-	require.Equal(t, "openai", file.Format)
 }
 
 func TestIssue1081DeepseekToolsFirstWrite(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 )
 
 // Exercise both Redis 6.0 lexicographic commands with exclusive cursor bounds.
-func TestDeepseekFileStoreOrderedPagesRealRedis(t *testing.T) {
+func TestDeepseekFilesOrderedPagesRealRedis(t *testing.T) {
 	cache := NewGatewayCache(testRedis(t)).(service.DeepseekFileStore)
 	ctx := t.Context()
 	now := time.Now().Truncate(time.Second).UTC()
