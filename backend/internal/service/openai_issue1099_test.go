@@ -15,7 +15,7 @@ import (
 )
 
 func TestIssue1099StreamQuotaContextGuards(t *testing.T) {
-	for _, mode := range []string{"portable", "no_replay", "owner", "anchor", "turn_state", "cached_turn_state", "preferred_connection", "committed", "cancel", "regional_sent"} {
+	for _, mode := range []string{"portable", "no_replay", "owner", "anchor", "turn_state", "cached_turn_state", "preferred_connection", "committed", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(rec)
@@ -49,13 +49,11 @@ func TestIssue1099StreamQuotaContextGuards(t *testing.T) {
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
-			case "regional_sent":
-				meter := &regionalMeterAttempt{}
-				meter.sent.Store(true)
-				ctx = context.WithValue(ctx, regionalMeterKey{}, meter)
 			}
 			c.Request = c.Request.WithContext(ctx)
-			_, err := s.Forward(ctx, c, wsSSETestAccount(), []byte(wsSSETestRequest))
+			raw := []byte(wsSSETestRequest)
+			_, err := s.Forward(ctx, c, wsSSETestAccount(), raw)
+			require.Equal(t, wsSSETestRequest, string(raw), "client source must remain immutable")
 			var replay *UpstreamFailoverError
 			require.Equal(t, mode == "portable", errors.As(err, &replay), "ISSUE1099_CONTEXT_GUARD: %s: %v", mode, err)
 		})

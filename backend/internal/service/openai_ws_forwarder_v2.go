@@ -996,7 +996,7 @@ readLoop:
 			lease.MarkBroken()
 			quotaBody := openAICapacityShedRuleBody(message)
 			errCode, errType, errMessage := parseOpenAIWSErrorEventFields(quotaBody)
-			s.persistOpenAIWSRateLimitSignal(openAI429LeaseObservation(ctx, lease), account, lease.HandshakeHeaders(), message, errCode, errType, errMessage, mappedModel)
+			s.persistOpenAIWSRateLimitSignal(openAI429LeaseObservation(ctx, lease), account, lease.HandshakeHeaders(), quotaBody, errCode, errType, errMessage, mappedModel)
 			if !clientDisconnected && ctx.Err() == nil && !wroteDownstream &&
 				!c.Writer.Written() && !IsResponseCommitted(c) && turnState == "" && preferredConnID == "" &&
 				ctx.Value(openAIWSHandshakeReplayKey{}) == true &&
@@ -1011,7 +1011,15 @@ readLoop:
 				c.Writer.Header().Del("Cache-Control")
 				c.Writer.Header().Del("Connection")
 				c.Writer.Header().Del("X-Accel-Buffering")
-				return partialResultWithUsage(), s.newOpenAIWSRateLimitFailoverError(account, nil, quotaBody, "The usage limit has been reached")
+				partial := partialResultWithUsage()
+				if partial != nil && partial.RequestID == "" {
+					// A local attempt identity keeps authoritative A usage distinct
+					// from B even when the provider omitted its response ID.
+					partial.RequestID = "ws_quota_" + uuid.NewString()
+				}
+				failure := s.newOpenAIWSRateLimitFailoverError(account, nil, quotaBody, "The usage limit has been reached")
+				failure.Reason = OpenAIWSSSEQuotaRejectedReason
+				return partial, failure
 			}
 			if !clientDisconnected && ctx.Err() == nil {
 				id := responseID

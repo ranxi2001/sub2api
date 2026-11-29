@@ -109,6 +109,9 @@ func openAIWSReplayToolsPortable(tools gjson.Result) bool {
 	return true
 }
 
+// OpenAIWSSSEQuotaRejectedReason identifies only the certified HTTP acceleration retry.
+const OpenAIWSSSEQuotaRejectedReason GatewayFailureReason = "openai_http_ws_quota_rejected"
+
 type openAIWSHandshakeReplayKey struct{}
 type openAIWSHandshakeClientSourceKey struct{}
 

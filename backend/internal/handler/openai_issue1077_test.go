@@ -42,6 +42,9 @@ func (r *issue1077Repo) SetTempUnschedulable(_ context.Context, id int64, _ time
 	return nil
 }
 func (r *issue1077Repo) UpdateExtra(context.Context, int64, map[string]any) error { return nil }
+func (r *issue1077Repo) UpdateSessionWindow(context.Context, int64, *time.Time, *time.Time, string) error {
+	return nil
+}
 
 // Records the exact identity used by each durable boundary. A canceled A hold
 // cannot be started or completed as B's request.
@@ -122,6 +125,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			var bWire, aWire [][]byte
 			var aHeaders, bHeaders http.Header
 			var closed atomic.Int32
+
 			peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				isA := r.Header.Get("Authorization") == "Bearer fixture-A"
 				mu.Lock()
@@ -235,11 +239,11 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			cfg.Gateway.OpenAIWS.PrewarmGenerateEnabled = tc.prewarm
 			cfg.Gateway.OpenAIWS.ReadTimeoutSeconds = 2
 			groupID := int64(777)
-			a := service.Account{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{groupID}, Credentials: map[string]any{"access_token": "fixture-A"}, Extra: map[string]any{"openai_oauth_responses_websockets_v2_enabled": true, "openai_oauth_responses_websockets_v2_mode": service.OpenAIWSIngressModeCtxPool, "openai_oauth_ws_sse_acceleration": true}}
+			a := service.Account{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{groupID}, Credentials: map[string]any{"access_token": "fixture-A", "chatgpt_account_id": "fixture-account-A"}, Extra: map[string]any{"openai_oauth_responses_websockets_v2_enabled": true, "openai_oauth_responses_websockets_v2_mode": service.OpenAIWSIngressModeCtxPool, "openai_oauth_ws_sse_acceleration": true}}
 			b := a
 			b.ID = 2
 			b.Priority = 1
-			b.Credentials = map[string]any{"access_token": "fixture-B"}
+			b.Credentials = map[string]any{"access_token": "fixture-B", "chatgpt_account_id": "fixture-account-B"}
 			accounts := []service.Account{a, b}
 			if tc.noEligible {
 				accounts = accounts[:1]
@@ -259,6 +263,12 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			up := &incompleteRegionalHTTP{}
 			gateway := service.NewOpenAIGatewayService(repo, nil, usage, nil, nil, nil, nil, nil, cfg, nil, nil, service.NewBillingService(cfg, nil), service.NewRateLimitService(repo, nil, cfg, nil, nil), nil, up, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, options...)
 			t.Cleanup(gateway.CloseOpenAIWSPool)
+			if tc.streamFailure != "" {
+				defer func() {
+					gateway.CloseOpenAIWSPool()
+					require.Eventually(t, func() bool { return closed.Load() == aHandshakes.Load()+bHandshakes.Load() }, time.Second, time.Millisecond, "all disposable WS leases close, including negatives")
+				}()
+			}
 			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
 			slots := &helperConcurrencyCacheStub{accountSeq: []bool{true, true, true}, userSeq: []bool{true, true}}
@@ -320,10 +330,16 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				require.Equal(t, int64(429), gjson.Get(job.entry.ErrorBody, "error.status").Int())
 				return
 			}
+			if tc.wantB {
+				require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST ISSUE1099_SAME_POST: B must be reached in the original POST")
+			}
 			if tc.streamFailure != "" {
 				require.EqualValues(t, 1, aGenerations.Load())
-				if strings.Contains(tc.streamFailure, "usage_limit_reached") {
+				if !tc.cancelClient && strings.Contains(tc.streamFailure, "usage_limit_reached") {
 					require.Contains(t, repo.rateLimitedIDs, int64(1), "ISSUE1099_COOLDOWN: both error envelope forms cool A")
+					if strings.Contains(tc.streamFailure, "resets_in_seconds") {
+						require.Greater(t, time.Until(*repo.accounts[0].RateLimitResetAt), 4*time.Minute, "nested quota reset must survive normalization")
+					}
 				}
 			} else {
 				require.Zero(t, aGenerations.Load(), "A handshake refusal receives zero generation/prewarm frames")
@@ -344,6 +360,13 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				}
 				if tc.name == "relay" || tc.name == "bare" || tc.name == "proxy" {
 					require.Empty(t, repo.stateWrites, "relay/proxy refusal must not mutate selected credential state")
+				}
+				if tc.metered && tc.streamFailure != "" {
+					require.Len(t, meterLedger.reserved, 1)
+					require.Equal(t, []string{"same-post-account-1"}, meterLedger.started, "regional negative must actually submit A")
+					require.Empty(t, meterLedger.canceled, "a sent attempt cannot be certified unsent")
+					require.Empty(t, meterLedger.events, "unknown final usage retains the hold")
+					require.Empty(t, usage.created, "no fabricated zero usage")
 				}
 				if tc.metered && tc.streamFailure == "" {
 					require.Len(t, meterLedger.reserved, 1)
@@ -368,6 +391,9 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			require.NotContains(t, rec.Body.String(), "response.failed")
 			if tc.streamFailure != "" {
 				require.NotContains(t, rec.Body.String(), "codex.rate_limits", "A control metadata must stay private")
+				if tc.handshakeState {
+					require.Equal(t, "state-false", rec.Header().Get("X-Codex-Turn-State"), "only B handshake state may be delivered")
+				}
 			}
 			mu.Lock()
 			require.Len(t, bWire, 1)
@@ -444,6 +470,9 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 					t.Fatal("missing tool-turn usage")
 				}
 				require.Empty(t, usage.created)
+				slots.mu.Lock()
+				require.Equal(t, slots.accountAcquireCalls, slots.accountReleaseCalls, "tool-turn slots released")
+				slots.mu.Unlock()
 			}
 			gateway.CloseOpenAIWSPool()
 			if tc.streamFailure == "" {
