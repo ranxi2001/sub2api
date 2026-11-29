@@ -303,3 +303,293 @@ func TestDeepseekOAuthLiteFirstFrameCompactionOrder(t *testing.T) {
 	require.True(t, compactionTriggerIsLastInputItem(wire))
 	require.NotContains(t, string(wire), "deepseek_")
 }
+
+const responsesLiteFrameMarker = `"client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}`
+
+func deepseekLiteWSFixture(t *testing.T, mode, accountType string) (*OpenAIGatewayService, *Account, *stagedPassthroughConn) {
+	t.Helper()
+	up := newStagedPassthroughConn()
+	cfg := passthroughLifecycleConfig()
+	cfg.Gateway.OpenAIWS.OAuthEnabled = true
+	svc := newPassthroughLifecycleService(cfg, up)
+	if mode == OpenAIWSIngressModeCtxPool {
+		svc.openaiWSPool = newOpenAIWSConnPool(cfg)
+		svc.openaiWSPool.setClientDialerForTest(&stagedPassthroughDialer{conn: &ingressDrainTestConn{up}})
+		t.Cleanup(svc.openaiWSPool.Close)
+	}
+	account := passthroughLifecycleAccount()
+	account.Extra["openai_apikey_responses_websockets_v2_mode"] = mode
+	if accountType == AccountTypeOAuth {
+		account = newOpenAIOAuthNamespaceTestAccount()
+		account.Extra = map[string]any{"openai_oauth_responses_websockets_v2_mode": mode}
+	}
+	return svc, account, up
+}
+
+func TestDeepseekLiteLegacyPromptOnWire(t *testing.T) {
+	for _, tc := range []struct{ name, fields, wantInput string }{
+		{"string", `"prompt":"  legacy text  "`, "  legacy text  "},
+		{"null input", `"input":null,"prompt":"legacy text"`, "legacy text"},
+		{"native input wins", `"input":"native","prompt":"legacy"`, "native"},
+		{"messages take precedence", `"messages":[{"role":"user","content":"message"}],"prompt":"legacy"`, "message"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, account, up := deepseekLiteWSFixture(t, OpenAIWSIngressModePassthrough, AccountTypeOAuth)
+			server, _ := startPassthroughLifecycleServer(t, t.Context(), svc, account)
+			defer server.Close()
+			client := dialPassthroughLifecycleClientWithPayload(t, server, `{"type":"response.create","model":"gpt-5",`+responsesLiteFrameMarker+`,`+tc.fields+`,"tools":[{"type":"deepseek_web_search"},`+deepseekRecoveryNamespace+`]}`)
+			defer func() { _ = client.CloseNow() }()
+			wire := requirePassthroughUpstreamWrite(t, up, 3*time.Second)
+			input := gjson.GetBytes(wire, "input").Array()
+			require.Len(t, input, 2)
+			require.Equal(t, "user", input[0].Get("role").Str)
+			require.Equal(t, tc.wantInput, input[0].Get("content").Str)
+			require.Equal(t, "additional_tools", input[1].Get("type").Str)
+			require.JSONEq(t, deepseekRecoveryNamespace, input[1].Get("tools.0").Raw)
+			require.False(t, gjson.GetBytes(wire, "prompt").Exists())
+			require.NotContains(t, string(wire), "deepseek_web_search")
+		})
+	}
+}
+
+// Ingress preserves non-string values for the existing upstream-specific validation.
+func TestDeepseekLiteNonStringPrompt(t *testing.T) {
+	for _, prompt := range []string{`{"id":"pmpt_1"}`, `["legacy"]`, `42`, `null`} {
+		body := []byte(`{"prompt":` + prompt + `,"tools":[` + deepseekRecoveryNamespace + `]}`)
+		wire, _, err := normalizeOpenAIResponsesLiteToolsPayload(body)
+		require.NoError(t, err)
+		require.JSONEq(t, prompt, gjson.GetBytes(wire, "prompt").Raw)
+		require.Len(t, gjson.GetBytes(wire, "input").Array(), 1)
+	}
+}
+
+func TestDeepseekForwarderFrozenFirstTurn(t *testing.T) {
+	for _, tc := range []struct{ mode, event string }{{OpenAIWSIngressModeHTTPBridge, "response.create"}, {OpenAIWSIngressModeCtxPool, ""}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			account := passthroughLifecycleAccount()
+			account.Extra["openai_apikey_responses_websockets_v2_mode"] = tc.mode
+			up := newStagedPassthroughConn()
+			svc := newPassthroughLifecycleService(passthroughLifecycleConfig(), up)
+			svc.settingService = NewSettingService(&contentModerationTestSettingRepo{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}, nil)
+			httpUp := &httpUpstreamRecorder{resp: newOpenAIRejectedFieldTestResponse(http.StatusBadRequest, `{"error":{"message":"unexpected write"}}`)}
+			svc.httpUpstream = httpUp
+			svc.openaiWSPool = newOpenAIWSConnPool(svc.cfg)
+			dialer := &openAIWSCaptureDialer{conn: &openAIWSCaptureConn{}}
+			svc.openaiWSPool.setClientDialerForTest(dialer)
+			defer svc.openaiWSPool.Close()
+			source := []byte(`{"model":"gpt-5","input":"continue","instructions":"original"}`)
+			if tc.event != "" {
+				source, _ = sjson.SetBytes(source, "type", tc.event)
+			}
+			c, _ := newTurnStateTestContext(t, 7, "fixture")
+			ctx, frozen, changed, err := svc.RebuildOpenAIWSUnsentTurn(t.Context(), c, source, "fixture", "gpt-5")
+			require.NoError(t, err)
+			require.True(t, changed)
+			frame, err := sjson.SetBytes(frozen, "instructions", "changed")
+			require.NoError(t, err)
+			server, done := startPassthroughLifecycleServer(t, ctx, svc, account)
+			defer server.Close()
+			client := dialPassthroughLifecycleClientWithPayload(t, server, string(frame))
+			defer func() { _ = client.CloseNow() }()
+			select {
+			case err := <-done:
+				var refusal *OpenAIAgentRecoveryError
+				require.ErrorAs(t, err, &refusal)
+				require.Equal(t, "wire_changed", refusal.Reason)
+				require.NotNil(t, refusal.diagnostic)
+				require.Equal(t, "ws_first_projection_source", refusal.diagnostic.subreason)
+				require.Empty(t, httpUp.requests)
+				require.Zero(t, dialer.DialCount())
+			case <-time.After(4 * time.Second):
+				t.Fatal("expected changed first frame to be rejected before forwarding")
+			}
+		})
+	}
+}
+
+func TestDeepseekImageDeclarationRoutingAndBilling(t *testing.T) {
+	const tools = `[{"type":"image_generation","model":"gpt-image-1","size":"1024x1024"}]`
+	const input = `[{"type":"message","tools":[{"type":"image_generation","model":"decoy"}]},{"type":"additional_tools","tools":` + tools + `}]`
+	for _, tc := range []struct{ name, fields string }{
+		{"root input", `"input":` + input},
+		{"response tools", `"tools":[],"response":{"tools":` + tools + `}`},
+		{"response input", `"input":"draw","response":{"input":` + input + `}`},
+		{"response model and size", `"response":{"model":"gpt-image-1","size":"1024x1024"}`},
+		{"tool defaults from response", `"input":[{"type":"additional_tools","tools":[{"type":"image_generation"}]}],"response":{"model":"gpt-image-1","size":"1024x1024"}`},
+		{"root tool wins", `"tools":` + tools + `,"input":[{"type":"additional_tools","tools":[{"type":"image_generation","model":"gpt-image-2"}]}],"response":{"tools":[{"type":"image_generation","model":"gpt-image-2","size":"3840x2160"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"model":"gpt-5",` + tc.fields + `}`)
+			ctx := WithOpenAIImageGenerationRequest(t.Context(), "gpt-5", body)
+			account := imageRoutingAccount(1, map[string]any{"gpt-5": "gpt-5", "gpt-image-1": "gpt-image-1"})
+			require.Equal(t, "gpt-image-1", openAIImageRequestModel(ctx, "gpt-5"))
+			require.Empty(t, openAIImageRequestRejection(ctx, &account, "gpt-5"))
+			setAccountModelRateLimitSnapshot(&account, "gpt-image-1", time.Now().Add(time.Hour), "fixture", time.Now())
+			require.Equal(t, "image_model_rate_limited", openAIImageRequestRejection(ctx, &account, "gpt-5"))
+			want := OpenAIResponsesImageBillingConfig{Model: "gpt-image-1", SizeTier: "1K", InputSize: "1024x1024"}
+			cfg, err := resolveOpenAIResponsesImageBillingConfigDetailedFromBody(body, "gpt-5")
+			require.NoError(t, err)
+			require.Equal(t, want, cfg)
+			var decoded map[string]any
+			require.NoError(t, decodeOpenAIJSONUseNumber(body, &decoded))
+			cfg, err = resolveOpenAIResponsesImageBillingConfigDetailed(decoded, "gpt-5")
+			require.NoError(t, err)
+			require.Equal(t, want, cfg)
+		})
+	}
+}
+
+func TestDeepseekImageBillingOnBridge(t *testing.T) {
+	svc, account, _ := deepseekLiteWSFixture(t, OpenAIWSIngressModeHTTPBridge, AccountTypeAPIKey)
+	terminal := strings.Replace(deepseekRecoveryTerminal, `"output":[]`, `"output":[{"type":"image_generation_call","id":"ig_1","result":"fixture-image"}]`, 1)
+	svc.httpUpstream = &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + terminal + "\n\n"))}}
+	results := make(chan *OpenAIForwardResult, 1)
+	hooks := &OpenAIWSIngressHooks{AfterTurn: func(_ int, result *OpenAIForwardResult, _ error) { results <- result }}
+	server, done := startPassthroughLifecycleServer(t, t.Context(), svc, account, hooks)
+	defer server.Close()
+	client := dialPassthroughLifecycleClientWithPayload(t, server, `{"type":"response.create","model":"gpt-5","input":[{"role":"user","content":"draw"},{"type":"additional_tools","tools":[{"type":"image_generation","model":"gpt-image-1","size":"1024x1024"}]}]}`)
+	defer func() { _ = client.CloseNow() }()
+	event, err := readPassthroughLifecycleFrame(t, client, 3*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "response.completed", gjson.GetBytes(event, "type").Str)
+	select {
+	case result := <-results:
+		require.NotNil(t, result)
+		require.Equal(t, 1, result.ImageCount)
+		require.Equal(t, "gpt-image-1", result.BillingModel)
+		require.Equal(t, "1K", result.ImageSize)
+		require.Equal(t, "1024x1024", result.ImageInputSize)
+	case err := <-done:
+		t.Fatalf("bridge ended before billing: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing bridge billing result")
+	}
+}
+
+func TestDeepseekProtectedLiteToolAliasRoundTrip(t *testing.T) {
+	const source = `{"type":"response.create","model":"gpt-5","store":false,"stream":false,` + responsesLiteFrameMarker + `,"input":[{"type":"agent_message","encrypted_content":"fixture-agent"}],"tools":[{"type":"deepseek_web_search"},{"type":"namespace","name":"catalog","tools":[{"type":"function","name":"python"}]}]}`
+	const call = `{"type":"function_call","name":"python__sub2api","call_id":"call_py","arguments":"{}"}`
+	terminal := strings.Replace(deepseekRecoveryTerminal, `"output":[]`, `"output":[`+call+`]`, 1)
+	checkWire := func(t *testing.T, wire []byte) {
+		t.Helper()
+		require.Equal(t, codexPythonToolAlias, gjson.GetBytes(wire, `input.#(type=="additional_tools").tools.0.tools.0.name`).Str)
+		require.JSONEq(t, gjson.Get(source, "input.0").Raw, gjson.GetBytes(wire, "input.0").Raw)
+		require.NotContains(t, string(wire), "deepseek_web_search")
+	}
+	t.Run("http", func(t *testing.T) {
+		up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + terminal + "\n\n"))}}
+		svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up}
+		svc.cfg.Gateway.DisableEncryptedAgentOwnerBinding = true
+		c, rec := newTurnStateTestContext(t, 7, "fixture")
+		c.Set("api_key", &APIKey{ID: 7, AllowLongContext: true})
+		c.Request.Header.Set(responsesLiteHeader, "true")
+		ctx := svc.WithOpenAIAgentMessageRecovery(t.Context(), c, []byte(source), "fixture", "gpt-5")
+		require.True(t, openAIAgentRecoveryPreservesHistory(ctx))
+		_, err := svc.Forward(ctx, c, newOpenAIOAuthNamespaceTestAccount(), []byte(source))
+		require.NoError(t, err)
+		require.Len(t, up.requests, 1)
+		checkWire(t, up.lastBody)
+		require.Equal(t, "python", gjson.Get(rec.Body.String(), "output.0.name").Str, rec.Body.String())
+	})
+	for _, mode := range []string{OpenAIWSIngressModePassthrough, OpenAIWSIngressModeCtxPool} {
+		t.Run(mode, func(t *testing.T) {
+			svc, account, up := deepseekLiteWSFixture(t, mode, AccountTypeOAuth)
+			svc.cfg.Gateway.DisableEncryptedAgentOwnerBinding = true
+			c, _ := newTurnStateTestContext(t, 7, "fixture")
+			ctx := svc.WithOpenAIWSAgentRecovery(t.Context(), c, []byte(source), "fixture", "gpt-5")
+			require.True(t, openAIAgentRecoveryPreservesHistory(ctx))
+			server, done := startPassthroughLifecycleServerWithHooks(t, ctx, svc, account, func(c *gin.Context) *OpenAIWSIngressHooks {
+				c.Set("api_key", &APIKey{ID: 7, AllowLongContext: true})
+				return nil
+			})
+			defer server.Close()
+			client := dialPassthroughLifecycleClientWithPayload(t, server, source)
+			defer func() { _ = client.CloseNow() }()
+			select {
+			case wire := <-up.writes:
+				checkWire(t, wire)
+			case err := <-done:
+				t.Fatalf("protected frame refused before upstream write: %v", err)
+			case <-time.After(3 * time.Second):
+				t.Fatal("missing protected upstream frame")
+			}
+			up.Send(terminal)
+			event, err := readPassthroughLifecycleFrame(t, client, 3*time.Second)
+			require.NoError(t, err)
+			require.Equal(t, "python", gjson.GetBytes(event, "response.output.0.name").Str)
+			// An explicit literal alias belongs to the next turn's own catalog.
+			next := strings.ReplaceAll(source, `"name":"python"`, `"name":"python__sub2api"`)
+			require.NoError(t, client.Write(t.Context(), coderws.MessageText, []byte(next)))
+			checkWire(t, requirePassthroughUpstreamWrite(t, up, 3*time.Second))
+			up.Send(strings.Replace(terminal, "resp_ok", "resp_next", 1))
+			event, err = readPassthroughLifecycleFrame(t, client, 3*time.Second)
+			require.NoError(t, err)
+			require.Equal(t, codexPythonToolAlias, gjson.GetBytes(event, "response.output.0.name").Str)
+		})
+	}
+}
+
+func TestDeepseekSubsequentLiteFrame(t *testing.T) {
+	for _, tc := range []struct {
+		name, typ string
+		protected bool
+	}{{"oauth", AccountTypeOAuth, false}, {"apikey", AccountTypeAPIKey, false}, {"protected apikey", AccountTypeAPIKey, true}} {
+		for _, mode := range []string{OpenAIWSIngressModePassthrough, OpenAIWSIngressModeCtxPool} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				svc, account, up := deepseekLiteWSFixture(t, mode, tc.typ)
+				ctx := t.Context()
+				if tc.protected {
+					svc.cfg.Gateway.DisableEncryptedAgentOwnerBinding = true
+					c, _ := newTurnStateTestContext(t, 7, "fixture")
+					ctx = svc.WithOpenAIWSAgentRecovery(ctx, c, nil, "fixture", "gpt-5.1")
+				}
+				server, done := startPassthroughLifecycleServerWithHooks(t, ctx, svc, account, func(c *gin.Context) *OpenAIWSIngressHooks {
+					c.Set("api_key", &APIKey{ID: 7, AllowLongContext: true})
+					return nil
+				})
+				defer server.Close()
+				client := dialPassthroughLifecycleClient(t, server)
+				defer func() { _ = client.CloseNow() }()
+				requirePassthroughUpstreamWrite(t, up, 3*time.Second)
+				up.Send(deepseekRecoveryTerminal)
+				_, err := readPassthroughLifecycleFrame(t, client, 3*time.Second)
+				require.NoError(t, err)
+				fields := `"input":[{"role":"user","content":"compact"},{"type":"compaction_trigger"}],"tools":[{"type":"deepseek_web_search"},` + deepseekRecoveryNamespace + `]`
+				if tc.typ == AccountTypeAPIKey {
+					fields = `"parallel_tool_calls":"false"`
+					if tc.protected {
+						fields += `,"input":[{"type":"agent_message","encrypted_content":"fixture-agent"}]`
+					}
+				}
+				require.NoError(t, client.Write(t.Context(), coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1",`+responsesLiteFrameMarker+`,`+fields+`}`)))
+				if tc.typ == AccountTypeAPIKey {
+					if mode == OpenAIWSIngressModePassthrough {
+						_, err = readPassthroughLifecycleFrame(t, client, 3*time.Second)
+						var closed coderws.CloseError
+						require.ErrorAs(t, err, &closed)
+						require.Equal(t, coderws.StatusPolicyViolation, closed.Code)
+						require.Contains(t, closed.Reason, "parallel_tool_calls")
+					}
+					select {
+					case err := <-done:
+						var closed *OpenAIWSClientCloseError
+						require.ErrorAs(t, err, &closed)
+						require.Equal(t, coderws.StatusPolicyViolation, closed.StatusCode())
+						require.Equal(t, "responses Lite requires parallel_tool_calls to be a boolean", closed.Reason())
+						require.Empty(t, up.writes)
+					case <-time.After(4 * time.Second):
+						t.Fatal("expected parameter-specific close")
+					}
+					return
+				}
+				wire := requirePassthroughUpstreamWrite(t, up, 3*time.Second)
+				require.JSONEq(t, deepseekRecoveryNamespace, gjson.GetBytes(wire, "input.1.tools.0").Raw)
+				require.True(t, compactionTriggerIsLastInputItem(wire))
+				require.NotContains(t, string(wire), "deepseek_web_search")
+				up.Send(deepseekRecoveryTerminal)
+				_, err = readPassthroughLifecycleFrame(t, client, 3*time.Second)
+				require.NoError(t, err)
+			})
+		}
+	}
+}

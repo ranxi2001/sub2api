@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/tidwall/gjson"
 )
 
 type openAIResponsesLiteValidationError struct {
@@ -85,12 +88,16 @@ func normalizeOpenAIResponsesLiteTools(reqBody map[string]any) (bool, error) {
 		return ensureOpenAIResponsesLiteParallelToolCalls(reqBody, changed)
 	}
 
-	input, err := appendOpenAIResponsesLiteAdditionalTools(reqBody["input"], namespaceTools)
+	inputValue, hasLegacyPrompt := openAIResponsesInputWithLegacyPrompt(reqBody)
+	input, err := appendOpenAIResponsesLiteAdditionalTools(inputValue, namespaceTools)
 	if err != nil {
 		return false, err
 	}
 	if _, err := ensureOpenAIResponsesLiteReasoningContext(reqBody); err != nil {
 		return false, err
+	}
+	if hasLegacyPrompt {
+		delete(reqBody, "prompt")
 	}
 	reqBody["input"] = input
 	if len(topLevelTools) == 0 {
@@ -270,7 +277,7 @@ func normalizeOpenAIResponsesLiteParallelToolCallsPayload(body []byte) ([]byte, 
 	return rebuilt, true, nil
 }
 
-func normalizeOpenAIResponsesLitePayloadForAccount(body []byte, account *Account) ([]byte, bool, error) {
+func normalizeOpenAIResponsesLitePayloadForAccount(body []byte, account *Account, configs ...*config.Config) ([]byte, bool, error) {
 	original := body
 	if account == nil || account.Platform != PlatformDeepseek {
 		// Preserve an explicit empty catalog for response.create replacement.
@@ -281,6 +288,19 @@ func normalizeOpenAIResponsesLitePayloadForAccount(body []byte, account *Account
 	}
 	normalize := normalizeOpenAIResponsesLiteParallelToolCallsPayload
 	if account.IsOpenAIOAuthLike() {
+		// Legacy messages take precedence over a string prompt. Convert them
+		// before Lite inserts an additional_tools item into a missing input.
+		if messages := gjson.GetBytes(body, "messages"); messages.IsArray() && gjson.GetBytes(body, "input").Type == gjson.Null {
+			var cfg *config.Config
+			if len(configs) > 0 {
+				cfg = configs[0]
+			}
+			legacy, _, err := normalizeOpenAIResponsesLegacyIngressWithConfig(cfg, body)
+			if err != nil {
+				return original, false, err
+			}
+			body = legacy
+		}
 		normalize = normalizeOpenAIResponsesLiteToolsPayload
 	}
 	next, changed, err := normalize(body)

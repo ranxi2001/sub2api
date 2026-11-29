@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,11 +14,13 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type deepseekToolsQuotaRepo struct {
 	service.UserPlatformQuotaRepository
+	mu    sync.Mutex
 	usage map[service.UserPlatformQuotaKey]float64
 }
 
@@ -27,6 +30,8 @@ func (r *deepseekToolsQuotaRepo) GetByUserPlatform(_ context.Context, id int64, 
 	}
 	limit := 2 * 0.00075
 	now := time.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	return &service.UserPlatformQuotaRecord{
 		UserID: id, Platform: platform, DailyLimitUSD: &limit, DailyWindowStart: &now,
 		DailyUsageUSD: r.usage[service.UserPlatformQuotaKey{UserID: id, Platform: platform}],
@@ -34,6 +39,8 @@ func (r *deepseekToolsQuotaRepo) GetByUserPlatform(_ context.Context, id int64, 
 }
 
 func (r *deepseekToolsQuotaRepo) IncrementUsageWithReset(_ context.Context, id int64, platform string, cost float64, _ time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.usage[service.UserPlatformQuotaKey{UserID: id, Platform: platform}] += cost
 	return nil
 }
@@ -83,7 +90,13 @@ func TestDeepseekToolsIdenticalRequestsAndCompositeQuota(t *testing.T) {
 		require.InDelta(t, 0.00075, cmd.BalanceCost, 1e-12)
 	}
 	require.NotEqual(t, commands.commands[0].RequestID, commands.commands[1].RequestID)
-	require.Equal(t, map[service.UserPlatformQuotaKey]float64{{UserID: 7, Platform: service.PlatformDeepseek}: 0.0015}, quotas.usage)
+	// Settlement persists platform quota asynchronously after the request returns.
+	wantUsage := map[service.UserPlatformQuotaKey]float64{{UserID: 7, Platform: service.PlatformDeepseek}: 0.0015}
+	require.EventuallyWithT(t, func(check *assert.CollectT) {
+		quotas.mu.Lock()
+		defer quotas.mu.Unlock()
+		assert.Equal(check, wantUsage, quotas.usage)
+	}, 3*time.Second, time.Millisecond)
 	call(http.StatusTooManyRequests)
 	require.Len(t, up.paths, 3, "the exhausted quota must reject the next request before forwarding")
 	require.Len(t, commands.commands, 2)

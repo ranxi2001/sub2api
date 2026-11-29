@@ -341,7 +341,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 	}
 	if responsesLite {
-		liteBody, changed, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(body, account)
+		liteBody, changed, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(body, account, s.cfg)
 		if liteErr != nil {
 			return nil, liteErr
 		}

@@ -38,18 +38,20 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 		openAI409ControlsDigest(body) != openAI409ControlsDigest(r.replaySource) {
 		return ctx, nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
 	}
-	projected, err := s.projectOpenAIAgentAccountReplay(ctx, account, r.replaySource, "http")
+	var builderInput openAIReplayBuilderBody
+	projected, err := s.projectOpenAIAgentAccountReplay(builderInput.withContext(ctx), account, r.replaySource, "http")
 	if err != nil {
 		return ctx, nil, err
 	}
 	// Keep this attempt's unprotected metadata. The expected input comes
 	// exclusively from the verified source, independently of these wire bytes.
+	builderBody := builderInput.take(projected)
 	next := filterDeepSeekRequest(body, account)
-	next, err = sjson.SetRawBytes(next, "input", []byte(gjson.GetBytes(projected, "input").Raw))
+	next, err = sjson.SetRawBytes(next, "input", []byte(gjson.GetBytes(builderBody, "input").Raw))
 	if err != nil {
 		return ctx, nil, err
 	}
-	if tools := gjson.GetBytes(projected, "tools"); tools.Exists() {
+	if tools := gjson.GetBytes(builderBody, "tools"); tools.Exists() {
 		next, err = sjson.SetRawBytes(next, "tools", []byte(tools.Raw))
 	} else {
 		next, err = sjson.DeleteBytes(next, "tools")
@@ -75,7 +77,7 @@ func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Conte
 	}
 	if lite {
 		var err error
-		projected, _, err = normalizeOpenAIResponsesLitePayloadForAccount(projected, account)
+		projected, _, err = normalizeOpenAIResponsesLitePayloadForAccount(projected, account, s.cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -100,11 +102,24 @@ func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Conte
 	}
 	// Auto mode retains its existing transport-boundary body preservation.
 	projected = s.normalizeRequestTimezone(ctx, account, projected, transport)
+	var builderBody []byte
+	if (transport == "http" && account.UsesOpenAICodexProtocol()) || (transport == "ws" && account.IsOpenAIOAuthLike()) {
+		wire, _, changed, err := aliasOpenAIOAuthReservedToolNamesBody(projected)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			builderBody, projected = projected, wire
+		}
+	}
 	// An opaque item's readable envelope is part of its protected identity,
 	// even when role=user makes it eligible for the general timezone builder.
 	// Refuse that projection; never authorize it by replacing the item proof.
 	if !slices.Equal(openAIAgentRecoveryItemDigests(source), openAIAgentRecoveryItemDigests(projected)) {
 		return nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
+	}
+	if slot, _ := ctx.Value(openAIReplayBuilderBodyKey{}).(*openAIReplayBuilderBody); slot != nil {
+		slot.body = builderBody
 	}
 	return projected, nil
 }

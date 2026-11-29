@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"maps"
 	"strconv"
@@ -296,4 +297,157 @@ func projectOpenAIOAuthWSResponseTools(body map[string]any) bool {
 	clear(body)
 	maps.Copy(body, normalized)
 	return true
+}
+
+// Only a string prompt aliases input. A supplied native input wins.
+func openAIResponsesInputWithLegacyPrompt(request map[string]any) (input any, hasLegacyPrompt bool) {
+	input = request["input"]
+	prompt, hasLegacyPrompt := request["prompt"].(string)
+	if hasLegacyPrompt && input == nil {
+		input = prompt
+	}
+	return input, hasLegacyPrompt
+}
+
+// The recovery snapshot uses the upstream spelling; the ordinary HTTP/WS
+// builder needs the client spelling to record its per-turn reverse map.
+// Only a projection which actually changed a name publishes a body. One
+// ingress reader prepares each frame and consumes it before the next turn.
+type openAIReplayBuilderBodyKey struct{}
+type openAIReplayBuilderBody struct{ body []byte }
+
+func (slot *openAIReplayBuilderBody) withContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, openAIReplayBuilderBodyKey{}, slot)
+}
+
+func (slot *openAIReplayBuilderBody) take(prepared []byte) []byte {
+	if slot == nil || slot.body == nil {
+		return prepared
+	}
+	body := slot.body
+	slot.body = nil
+	return body
+}
+
+// Visit only tool catalogs carried by additional_tools input items.
+func openAIAdditionalToolsMatch(input gjson.Result, hasTool func(gjson.Result) bool) bool {
+	if !input.IsArray() {
+		return false
+	}
+	found := false
+	input.ForEach(func(_, item gjson.Result) bool {
+		if openAIJSONString(item.Get("type")) != "additional_tools" {
+			return true
+		}
+		found = hasTool(item.Get("tools"))
+		return !found
+	})
+	return found
+}
+
+// Native WS can pass both objects through. Inspect declarations independently,
+// keeping the first occurrence of a field within each object.
+func scanImageGenerationDeclarations(root gjson.Result, hasTool, selectsTool func(gjson.Result) bool) bool {
+	var response gjson.Result
+	scan := func(object gjson.Result) bool {
+		var modelSeen, toolsSeen, inputSeen, choiceSeen, found bool
+		object.ForEach(func(key, value gjson.Result) bool {
+			switch key.Str {
+			case "model":
+				if !modelSeen {
+					modelSeen = true
+					found = isOpenAIImageGenerationModel(strings.TrimSpace(value.String()))
+				}
+			case "tools":
+				if !toolsSeen {
+					toolsSeen = true
+					found = hasTool(value)
+				}
+			case "input":
+				if !inputSeen {
+					inputSeen = true
+					found = openAIAdditionalToolsMatch(value, hasTool)
+				}
+			case "tool_choice":
+				if !choiceSeen {
+					choiceSeen = true
+					found = selectsTool(value)
+				}
+			case "response":
+				if !response.Exists() {
+					response = value
+				}
+			}
+			return !found
+		})
+		return found
+	}
+	return scan(root) || response.IsObject() && scan(response)
+}
+
+// Prefer root declarations, then the response envelope. Within each scope
+// the first native declaration in tools precedes any additional_tools item.
+func openAIResponsesImageTool(root, response gjson.Result) gjson.Result {
+	var tool gjson.Result
+	find := func(tools gjson.Result) bool {
+		if tools.IsArray() {
+			tools.ForEach(func(_, item gjson.Result) bool {
+				if isOpenAIImageGenerationType(openAIJSONString(item.Get("type"))) {
+					tool = item
+					return false
+				}
+				return true
+			})
+		}
+		return tool.Exists()
+	}
+	for _, object := range []gjson.Result{root, response} {
+		if find(object.Get("tools")) || openAIAdditionalToolsMatch(object.Get("input"), find) {
+			break
+		}
+	}
+	return tool
+}
+
+func openAIResponsesImageToolMap(root, response map[string]any) map[string]any {
+	find := func(value any) map[string]any {
+		tools, _ := value.([]any)
+		for _, value := range tools {
+			tool, _ := value.(map[string]any)
+			if isOpenAIImageGenerationType(firstNonEmptyString(tool["type"])) {
+				return tool
+			}
+		}
+		return nil
+	}
+	for _, object := range []map[string]any{root, response} {
+		if tool := find(object["tools"]); tool != nil {
+			return tool
+		}
+		input, _ := object["input"].([]any)
+		for _, value := range input {
+			item, _ := value.(map[string]any)
+			if firstNonEmptyString(item["type"]) == "additional_tools" {
+				if tool := find(item["tools"]); tool != nil {
+					return tool
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func resolveOpenAIResponsesImageBillingModel(toolModel string, hasTool bool, rootModel, responseModel, fallbackModel string) string {
+	if toolModel != "" {
+		return toolModel
+	}
+	for _, model := range []string{rootModel, responseModel} {
+		if isOpenAIImageBillingModelAlias(model) {
+			return model
+		}
+	}
+	if hasTool {
+		return "gpt-image-2"
+	}
+	return firstNonEmpty(rootModel, responseModel, fallbackModel)
 }
