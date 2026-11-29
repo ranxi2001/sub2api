@@ -30,8 +30,7 @@ type issue842FaultCache struct {
 	client *redis.Client
 }
 
-// Exercise actual account builders after the handler has frozen the complete
-// input. These rewrites have semantics and are outside the metadata allowlist.
+// Exercise the final wire for allowed projections and reject unrelated rewrites.
 func TestIssue842HTTPBuilderChangesStopBeforeNetwork(t *testing.T) {
 	for _, kind := range []string{service.AccountTypeAPIKey, service.AccountTypeOAuth} {
 		for _, change := range []string{"namespace", "timezone", "system_promotion"} {
@@ -56,6 +55,10 @@ func TestIssue842HTTPBuilderChangesStopBeforeNetwork(t *testing.T) {
 					body, err = sjson.Set(body, "input.1.namespace", "semantic-namespace842")
 				case "system_promotion":
 					body, err = sjson.Set(body, "input.1.role", "system")
+					require.NoError(t, err)
+					body, err = sjson.Set(body, "input.2.name", "python")
+					require.NoError(t, err)
+					body, err = sjson.Set(body, "instructions", "Original instructions.")
 				case "timezone":
 					body, err = sjson.Set(body, "input.1.content", "<environment_context>\n<timezone>UTC</timezone>\n</environment_context>")
 					settingsRepo.values["openai_request_timezone_enabled"] = "true"
@@ -69,21 +72,26 @@ func TestIssue842HTTPBuilderChangesStopBeforeNetwork(t *testing.T) {
 				h.cfg.Security.URLAllowlist.AllowInsecureHTTP = true
 				issue805Policy(t, h.cfg, true)
 				answer := issue758Request(t, h, body)
-				if change == "timezone" {
-					require.Equal(t, http.StatusOK, answer.Code, "Issue892 permits the administrator's finite timezone projection: %s", answer.Body.String())
-					want, setErr := sjson.Set(want, "input.1.content", "<environment_context>\n<timezone>"+service.DefaultOpenAIRequestTimezone+"</timezone>\n</environment_context>")
-					require.NoError(t, setErr)
-					u.mu.Lock()
-					defer u.mu.Unlock()
+				u.mu.Lock()
+				defer u.mu.Unlock()
+				if change == "timezone" || change == "system_promotion" {
+					require.Equal(t, http.StatusOK, answer.Code, answer.Body.String())
 					require.Len(t, u.frames, 1)
+					if change == "system_promotion" {
+						require.Equal(t, gjson.Get(body, "input.1.content").String()+"\n\nOriginal instructions.", gjson.GetBytes(u.frames[0], "instructions").String())
+						want, err = sjson.Set(want, "input.1.role", "developer")
+						require.NoError(t, err)
+						want, err = sjson.Set(want, "input.2.name", "python__sub2api")
+					} else {
+						want, err = sjson.Set(want, "input.1.content", "<environment_context>\n<timezone>"+service.DefaultOpenAIRequestTimezone+"</timezone>\n</environment_context>")
+					}
+					require.NoError(t, err)
 					require.JSONEq(t, gjson.Get(want, "input").Raw, gjson.GetBytes(u.frames[0], "input").Raw)
 					require.Equal(t, "9007199254740993", gjson.GetBytes(u.frames[0], "input.1.sequence").Raw)
 					return
 				}
 				require.Equal(t, http.StatusConflict, answer.Code, answer.Body.String())
 				require.Contains(t, answer.Body.String(), "encrypted_agent_recovery_wire_changed")
-				u.mu.Lock()
-				defer u.mu.Unlock()
 				require.Empty(t, u.frames, "a gateway builder cannot rebase trust onto its changed input")
 				require.Empty(t, issue805Owners(t, clients()))
 			})

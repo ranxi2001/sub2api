@@ -56,6 +56,7 @@ type openAIAgentRecoveryRequest struct {
 	inputDigest          [32]byte
 	replaySource         []byte // immutable pre-builder source, never a retry's mutable wire
 	nativeInputDigest    [32]byte
+	nativeInstructions   string
 	nativeReplayPrepared bool
 	nativeAccountID      int64
 	replayControlsDigest [32]byte
@@ -261,6 +262,10 @@ func openAIAgentRecoveryInputDigest(body []byte) [32]byte {
 	if decoder.Decode(&value) != nil {
 		return [32]byte{}
 	}
+	return openAIAgentRecoveryInputValueDigest(value)
+}
+
+func openAIAgentRecoveryInputValueDigest(value any) [32]byte {
 	canonical, err := json.Marshal(value)
 	if err != nil {
 		return [32]byte{}
@@ -500,6 +505,12 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 			return noop, openAIAgentRecoveryRefusal(ctx, "route_identity")
 		}
 		expectedInput = request.nativeInputDigest
+		if request.nativeInstructions != "" {
+			instructions := gjson.GetBytes(body, "instructions")
+			if instructions.Type != gjson.String || instructions.String() != request.nativeInstructions {
+				return noop, openAIAgentRecoveryRefusal(ctx, "input_integrity")
+			}
+		}
 	}
 	if request.omittedHistory && account.IsOpenAIApiKey() && request.apiReplayPrepared {
 		expectedInput, expectedControls = request.apiInputDigest, request.apiControlsDigest
