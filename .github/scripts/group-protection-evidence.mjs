@@ -15,7 +15,7 @@ const output=resolve(process.env.SCREENSHOT_DIR)
 mkdirSync(output,{recursive:true})
 const manifest={candidate,baseline,boundary:'Real component preview with mock admin API; GroupsView entry is covered separately in vitest. No production calls.',screenshots:[],errors:[]}
 const entry=`
-import {createApp} from 'vue';import {createPinia} from 'pinia';
+import {createApp,h} from 'vue';import {createPinia} from 'pinia';
 import {createI18n} from 'vue-i18n';import zh from '/src/i18n/locales/zh/admin/overview.ts';import en from '/src/i18n/locales/en/admin/overview.ts';
 import {apiClient} from '/src/api/client.ts';import Component from '/src/components/admin/group/GroupAntiDistillationSettings.vue';import '/src/style.css';
 const locale=new URL(location.href).searchParams.get('locale')||'zh';
@@ -26,7 +26,7 @@ apiClient.defaults.adapter=async request=>{
  else if(request.method==='get')state.reads++;else throw Error('Unexpected method');
  return{data:{code:0,message:'success',data:{...state.config}},status:200,statusText:'OK',headers:{},config:request};
 };
-const app=createApp({components:{Component},template:'<main class="mx-auto max-w-3xl p-6"><Component :group-id="41" :user-id="7" /></main>'});
+const app=createApp({render:()=>h('main',{class:'mx-auto max-w-3xl p-6'},[h(Component,{groupId:41,userId:7})])});
 app.use(createPinia());app.use(createI18n({legacy:false,locale,messages:{zh:{admin:zh,common:{newFeature:'新功能',loading:'加载中',saving:'保存中'}},en:{admin:en,common:{newFeature:'New',loading:'Loading',saving:'Saving'}}}}));app.mount('#app');
 `
 const {chromium}=await import(pathToFileURL(join(process.env.PLAYWRIGHT_ROOT,'index.mjs')).href)
