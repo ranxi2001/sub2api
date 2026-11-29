@@ -36,7 +36,14 @@ describe('DeepseekToolPricingFields', () => {
     const reloaded = mountPricing()
     expect(reloaded.find('button').exists()).toBe(false)
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual([NEW_FEATURE_NOTICES.deepSeekSearch, notice])
-    for (const wrapper of [create, edit, reloaded]) wrapper.unmount()
+    const later = createPinia()
+    const badge = (noticeId: string) => mount(NewFeatureBadge, {
+      props: { noticeId, userId: 41 },
+      global: { plugins: [later, createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false })] },
+    })
+    const badges = [NEW_FEATURE_NOTICES.deepSeekSearch, notice, NEW_FEATURE_NOTICES.groupAntiDistillation].map(badge)
+    expect(badges.map(wrapper => wrapper.find('button').exists())).toEqual([false, false, true])
+    for (const wrapper of [create, edit, reloaded, ...badges]) wrapper.unmount()
     localStorage.removeItem(key)
   })
 
