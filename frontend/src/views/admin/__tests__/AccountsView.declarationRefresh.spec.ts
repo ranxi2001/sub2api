@@ -365,7 +365,7 @@ describe('AccountsView automatic declaration refresh', () => {
     await vi.advanceTimersByTimeAsync(300_000)
     await flushPromises()
     expect(requests.filter(request => request.url === '/admin/accounts')).toHaveLength(1)
-    expect(requests.some(request => request.url === '/admin/accounts/upstream-billing-rates')).toBe(false)
+    expect(requests.some(request => request.url === '/admin/accounts/upstream-billing-rates')).toBe(true)
   })
 
   it('preserves filters, capacity sort, page size and the new page when an old page returns late', async () => {

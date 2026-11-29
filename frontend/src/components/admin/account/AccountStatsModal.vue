@@ -706,6 +706,7 @@ const loadStats = async () => {
   error.value = null
   try {
     const result = await adminAPI.accounts.getStats(props.account.id, 30, { signal: controller.signal })
+    if (!result?.summary) throw new Error('Incomplete account statistics response')
     if (seq === requestSeq && !controller.signal.aborted) stats.value = result
   } catch (cause) {
     if (seq === requestSeq && !controller.signal.aborted) {

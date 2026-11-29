@@ -2989,16 +2989,15 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 	}
 
 	cacheKey := timezone.Today().Format(time.RFC3339) + ":" + buildAccountTodayStatsBatchCacheKey(accountIDs)
-	cached, hit, err := accountTodayStatsBatchCache.GetOrLoad(cacheKey, func() (any, error) {
+	cached, hit := accountTodayStatsBatchCache.Get(cacheKey)
+	if !hit {
+		// The service coalesces reads while preserving each waiter's cancellation.
 		stats, err := h.accountUsageService.GetTodayStatsBatch(c.Request.Context(), accountIDs)
 		if err != nil {
-			return nil, err
+			response.ErrorFrom(c, err)
+			return
 		}
-		return gin.H{"stats": stats}, nil
-	})
-	if err != nil {
-		response.ErrorFrom(c, err)
-		return
+		cached = accountTodayStatsBatchCache.Set(cacheKey, gin.H{"stats": stats})
 	}
 	if hit {
 		c.Header("X-Snapshot-Cache", "hit")

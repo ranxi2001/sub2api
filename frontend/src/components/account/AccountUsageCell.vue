@@ -1,4 +1,5 @@
 <template>
+  <div :aria-busy="loading || activeQueryLoading">
   <div ref="rootRef" v-if="showUsageWindows" :aria-busy="loading || activeQueryLoading">
     <ExcelBPSCredentialStatus :state="account.excel_bps_credential_state" />
     <!-- Anthropic OAuth and Setup Token accounts: fetch real usage data -->
@@ -786,6 +787,7 @@
     </div>
   </div>
   <AccountStatsReadStatus :stats="todayStats" :error="todayStatsError" :loading="todayStatsLoading" @retry="emit('retry-stats')" />
+  </div>
 </template>
 
 <script setup lang="ts">
