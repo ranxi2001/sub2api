@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/stretchr/testify/require"
@@ -14,6 +16,7 @@ import (
 type cnBalanceResponseUpstream struct {
 	statusCode int
 	body       string
+	err        error
 }
 
 func (u *cnBalanceResponseUpstream) Do(
@@ -22,6 +25,9 @@ func (u *cnBalanceResponseUpstream) Do(
 	_ int64,
 	_ int,
 ) (*http.Response, error) {
+	if u.err != nil {
+		return nil, u.err
+	}
 	return &http.Response{
 		StatusCode: u.statusCode,
 		Body:       io.NopCloser(strings.NewReader(u.body)),
@@ -89,6 +95,11 @@ func TestCNProviderBalanceService_DeepSeekInvalidBalancePayloadDoesNotBecomeZero
 			body:      `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"not-a-number"}]}`,
 			wantError: "no valid balance entries",
 		},
+		{
+			name:      "missing currency cannot invent CNY",
+			body:      `{"is_available":true,"balance_infos":[{"total_balance":"0"}]}`,
+			wantError: "no valid balance entries",
+		},
 	}
 
 	for _, tt := range tests {
@@ -127,4 +138,64 @@ func TestCNProviderBalanceService_DeepSeekValidZeroBalanceRemainsSuccessful(t *t
 	require.Zero(t, result.Balance)
 	require.Len(t, result.Balances, 1)
 	require.Len(t, repo.extraWrites, 1, "a valid upstream zero balance must still be persisted")
+}
+
+func TestCNProviderBalanceService_OfficialObservationInvalidatesFailure(t *testing.T) {
+	for _, platform := range []string{PlatformDeepseek, PlatformKimi} {
+		t.Run(platform, func(t *testing.T) {
+			a := newDeepSeekBalanceProbeAccount()
+			a.Platform = platform
+			a.Credentials["base_url"] = DefaultDeepseekBaseURL
+			body := `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"0"},{"currency":"USD","total_balance":"99"}]}`
+			if platform == PlatformKimi {
+				a.Credentials["base_url"] = DefaultKimiPayGBaseURL
+				body = `{"code":0,"data":{"available_balance":0}}`
+			}
+			repo := &cnBalanceProbeRepo{account: a}
+			upstream := &cnBalanceResponseUpstream{statusCode: 200, body: body}
+			svc := NewCNProviderBalanceService(repo, nil, upstream, nil)
+			result, err := svc.QueryBalance(context.Background(), a.ID)
+			require.NoError(t, err)
+			require.True(t, result.Success)
+			require.True(t, result.Persisted)
+			require.Len(t, repo.extraWrites, 1)
+			a.Extra = repo.extraWrites[0]
+			item := opsBalanceAccount(a, time.Now())
+			require.Equal(t, "ok", item.BalanceStatus)
+			require.Equal(t, "CNY", item.Unit)
+			require.Zero(t, *item.Balance, "never sum or substitute another currency")
+			upstream.statusCode = 503
+			_, err = svc.QueryBalance(context.Background(), a.ID)
+			require.NoError(t, err)
+			require.Len(t, repo.extraWrites, 2)
+			for k, v := range repo.extraWrites[1] {
+				a.Extra[k] = v
+			}
+			require.Equal(t, 0.0, a.Extra[cnExtraKey(platform, cnBalanceExtraSuffixBalance)], "failed queries preserve display history")
+			item = opsBalanceAccount(a, time.Now())
+			require.Equal(t, "failed", item.BalanceStatus)
+			require.Nil(t, item.Balance, "failed query cannot recover from the old success")
+			upstream.err = errors.New("fixture transport failed")
+			_, err = svc.QueryBalance(context.Background(), a.ID)
+			require.Error(t, err)
+			require.Len(t, repo.extraWrites, 3, "transport failures must also invalidate the observation")
+		})
+	}
+}
+
+func TestCNProviderBalanceService_KimiMalformedPayloadNeverBecomesZero(t *testing.T) {
+	for _, body := range []string{`{}`, `{"code":0,"data":{}}`, `{"data":{"available_balance":0}}`, `{"code":0,"data":{"available_balance":"NaN"}}`, `{"code":1,"data":{"available_balance":0}}`} {
+		a := newDeepSeekBalanceProbeAccount()
+		a.Platform = PlatformKimi
+		a.Credentials["base_url"] = DefaultKimiPayGBaseURL
+		repo := &cnBalanceProbeRepo{account: a}
+		svc := NewCNProviderBalanceService(repo, nil, &cnBalanceResponseUpstream{statusCode: 200, body: body}, nil)
+		result, err := svc.QueryBalance(context.Background(), a.ID)
+		require.NoError(t, err)
+		require.False(t, result.Success)
+		require.Len(t, repo.extraWrites, 1)
+		require.NotContains(t, repo.extraWrites[0], "kimi_balance")
+		a.Extra = repo.extraWrites[0]
+		require.Nil(t, opsBalanceAccount(a, time.Now()).Balance)
+	}
 }
