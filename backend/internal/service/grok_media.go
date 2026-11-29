@@ -1284,6 +1284,51 @@ func sanitizeGrokMediaForwardBody(endpoint GrokMediaEndpoint, body []byte, conte
 		return body, contentType, nil
 	}
 	switch endpoint {
+	case GrokMediaEndpointVideosGenerations:
+		seen := make(map[string]bool, 4)
+		valid := true
+		gjson.ParseBytes(body).ForEach(func(key, _ gjson.Result) bool {
+			name := strings.ToLower(key.String())
+			switch name {
+			case "duration", "resolution", "n", "seconds":
+				if key.String() != name || seen[name] || name == "seconds" {
+					valid = false
+					return false
+				}
+				seen[name] = true
+			}
+			return true
+		})
+		duration := gjson.GetBytes(body, "duration")
+		if duration.Exists() && (duration.Type != gjson.Number || duration.Float() != float64(duration.Int()) || duration.Int() < 1 || duration.Int() > 15) {
+			valid = false
+		}
+		resolution := gjson.GetBytes(body, "resolution")
+		if resolution.Exists() {
+			switch strings.ToLower(strings.TrimSpace(resolution.String())) {
+			case "480p", "720p", "1080p":
+				valid = valid && resolution.Type == gjson.String
+			default:
+				valid = false
+			}
+		}
+		if n := gjson.GetBytes(body, "n"); n.Exists() && (n.Type != gjson.Number || n.Float() != 1) {
+			valid = false
+		}
+		if !valid {
+			return nil, "", &GrokMediaInputValidationError{Reason: "video generation requires unambiguous duration (integer 1-15), resolution (480p/720p/1080p), and n=1; use duration, not seconds"}
+		}
+		// Pin the same defaults used by the pending billing snapshot. Compatible
+		// providers may otherwise choose a different duration when it is omitted.
+		info := ParseGrokMediaRequest(contentType, body)
+		out, err := sjson.SetBytes(body, "duration", info.DurationSeconds)
+		if err == nil {
+			out, err = sjson.SetBytes(out, "resolution", info.Resolution)
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("pin grok video billing parameters: %w", err)
+		}
+		return out, contentType, nil
 	case GrokMediaEndpointImagesGenerations, GrokMediaEndpointImagesEdits:
 		out, err := applyGrokImagineImageGeometry(body)
 		if err != nil {
