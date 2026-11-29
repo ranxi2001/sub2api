@@ -160,7 +160,7 @@ func TestGrokMediaUsageFromResponseVideoCreateDoesNotBill(t *testing.T) {
 	require.Equal(t, VideoBillingResolution720P, meta.VideoResolution)
 }
 
-func TestGrokMediaUsageFromResponseVideoStatusBillsOnOfficialDone(t *testing.T) {
+func TestGrokMediaUsageFromResponseVideoStatusBillsOnTerminalSuccess(t *testing.T) {
 	t.Parallel()
 	meta := grokMediaUsageFromResponse(
 		GrokMediaEndpointVideoStatus,
@@ -179,11 +179,17 @@ func TestGrokMediaUsageFromResponseVideoStatusBillsOnOfficialDone(t *testing.T) 
 	)
 	require.Equal(t, 0, pendingOnly.VideoCount)
 
-	// completed is not official done.
+	// Compatible completed receipts carry the same billable units.
 	completed := grokMediaUsageFromResponse(
 		GrokMediaEndpointVideoStatus,
 		GrokMediaRequestInfo{},
 		[]byte(`{"status":"completed","video":{"url":"https://vidgen.x.ai/a.mp4","duration":9}}`),
 	)
-	require.Equal(t, 0, completed.VideoCount)
+	require.Equal(t, 1, completed.VideoCount)
+	require.Equal(t, 9, completed.VideoDurationSeconds)
+	for _, status := range []string{"failed", "cancelled", "expired"} {
+		failed := grokMediaUsageFromResponse(GrokMediaEndpointVideoStatus, GrokMediaRequestInfo{},
+			[]byte(`{"status":"`+status+`","video":{"url":"https://vidgen.x.ai/a.mp4","duration":9}}`))
+		require.Equal(t, 0, failed.VideoCount)
+	}
 }
