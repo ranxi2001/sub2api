@@ -1378,6 +1378,11 @@ func (s *PricingService) buildModelLookupCandidates(modelLower string) []string 
 		// Prefer canonical model names for all other aliases (including models/xxx).
 		candidates = append([]string{normalized}, candidates...)
 	}
+	// The retired preview and the common supplier spelling share Max pricing.
+	// Keep explicit alias entries ahead of the canonical model's price.
+	if name := lastSegment(modelLower); name == "qwen4-max-preview" || name == "qwen4_max" {
+		candidates = append(candidates, "qwen4-max")
+	}
 
 	seen := make(map[string]struct{}, len(candidates))
 	out := make([]string, 0, len(candidates))
@@ -1458,6 +1463,13 @@ func isAntigravityThinkingTierAlias(model string) bool {
 // the published token rate, so this keeps -high/-low/-medium and -tiered
 // requests on the corresponding base model's price card.
 func normalizeGeminiThinkingTierAlias(model string) string {
+	for _, baseModel := range []string{"gemini-4-neon", "gemini-4-neon-cyber-permissive"} {
+		for _, tier := range []string{"-low", "-medium", "-high", "-xhigh", "-tiered"} {
+			if model == baseModel+tier {
+				return baseModel
+			}
+		}
+	}
 	for _, baseModel := range []string{"gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"} {
 		for _, tier := range []string{"-high", "-low", "-medium", "-tiered"} {
 			if model == baseModel+tier {
