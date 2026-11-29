@@ -11,6 +11,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 type groupAntiDistillationChecker func(context.Context, *service.APIKey) (time.Duration, error)
@@ -18,11 +19,27 @@ type groupAntiDistillationChecker func(context.Context, *service.APIKey) (time.D
 func GroupAntiDistillation(check groupAntiDistillationChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key, ok := GetAPIKeyFromContext(c)
-		if !ok || key == nil || key.Group == nil || key.Group.Platform != service.PlatformOpenAI || check == nil || !isAntiDistillationGeneration(c) {
+		if !ok || key == nil || key.Group == nil || !service.SupportsGroupAntiDistillation(key.Group.Platform) || check == nil || !isAntiDistillationGeneration(c) {
+			c.Next()
+			return
+		}
+		body, ok := readAdmissionRequestBody(c)
+		if !ok {
+			return
+		}
+		// Invalid requests retain the normal handler error. Streams (including WS)
+		// never install a pause revalidator, so queued streaming clients stay usable.
+		if !gjson.ValidBytes(body) || jsonBodyRequestsStream(body) {
+			c.Next()
+			return
+		}
+		model := gjson.GetBytes(body, "model")
+		if model.Type != gjson.String || strings.TrimSpace(model.String()) == "" {
 			c.Next()
 			return
 		}
 		ctx := service.WithGroupAntiDistillationRequestStart(c.Request.Context(), time.Now())
+		ctx = service.WithGroupAntiDistillationModel(ctx, model.String())
 		boundedCheck := func(ctx context.Context) (time.Duration, error) {
 			bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
@@ -35,10 +52,14 @@ func GroupAntiDistillation(check groupAntiDistillationChecker) gin.HandlerFunc {
 		if err == nil && remaining > 0 {
 			service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
 			c.Header("Retry-After", strconv.Itoa(int(math.Ceil(remaining.Seconds()))))
-			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": gin.H{
+			payload := gin.H{"error": gin.H{
 				"type": "rate_limit_error", "code": "group_anti_distillation_paused",
-				"message": "此分组的零缓存保护已暂停新请求，请按 Retry-After 等待恢复；此信号不代表已认定蒸馏。",
-			}})
+				"message": "此分组和模型的零缓存保护已暂停非流式新请求，流式请求仍可使用；请按 Retry-After 等待恢复，此信号不代表已认定蒸馏。",
+			}}
+			if strings.HasSuffix(strings.TrimSuffix(c.Request.URL.Path, "/"), "/messages") {
+				payload["type"] = "error"
+			}
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, payload)
 			return
 		}
 		ctx = service.WithGroupAntiDistillationAdmission(ctx, boundedCheck)
@@ -51,12 +72,5 @@ func isAntiDistillationGeneration(c *gin.Context) bool {
 	if c.Request == nil {
 		return false
 	}
-	path := strings.TrimSuffix(c.Request.URL.Path, "/")
-	if c.Request.Method == http.MethodGet {
-		return strings.HasSuffix(path, "/responses")
-	}
-	if c.Request.Method != http.MethodPost {
-		return false
-	}
-	return service.IsAPIKeyModelPolicyPath(path) && !strings.HasSuffix(path, "/count_tokens")
+	return c.Request.Method == http.MethodPost && streamOnlyJSONRoutes[c.FullPath()]
 }

@@ -170,8 +170,8 @@ describe('GroupAntiDistillationSettings', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const notices = useNewFeatureNoticeStore()
-    const oldId = NEW_FEATURE_NOTICES.protocolFeatureSwitches
-    const newId = NEW_FEATURE_NOTICES.groupAntiDistillation
+    const oldId = NEW_FEATURE_NOTICES.groupAntiDistillation
+    const newId = NEW_FEATURE_NOTICES.groupNonStreamAntiDistillation
     notices.dismiss(7, oldId)
     const first = mountSettings(41, pinia)
     const second = mountSettings(42, pinia)

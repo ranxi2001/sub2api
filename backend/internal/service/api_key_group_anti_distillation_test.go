@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGroupAntiDistillationAdmissionRechecksWebSocketTurns(t *testing.T) {
+func TestGroupAntiDistillationAdmissionRechecksQueuedNonStreamRequests(t *testing.T) {
 	paused, authCalls, checks := false, 0, 0
 	ctx := WithAPIKeyQueueAuthRevalidator(context.Background(), func(context.Context) (int, error) {
 		authCalls++
