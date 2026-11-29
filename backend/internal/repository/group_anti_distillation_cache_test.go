@@ -186,7 +186,7 @@ func TestGroupAntiDistillationCacheScopeIsolationAndLegacyPause(t *testing.T) {
 	cache, server := newGroupAntiDistillationTestCache(t)
 	ctx := context.Background()
 	scope := protectionScope(7)
-	server.Set("group-anti-distillation:{7}:pause", "legacy")
+	require.NoError(t, server.Set("group-anti-distillation:{7}:pause", "legacy"))
 	server.SetTTL("group-anti-distillation:{7}:pause", time.Hour)
 	remaining, err := cache.PauseRemaining(ctx, scope)
 	require.NoError(t, err)
