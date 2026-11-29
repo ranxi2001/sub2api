@@ -1,6 +1,6 @@
 -- Consent uses users.updated_at as an optimistic revision, then rechecks it
--- under the owner row lock. All user writers must advance it, including raw SQL
--- balance/moderation updates and multiple updates in a single transaction.
+-- under the owner row lock. Only actual lifecycle/security transitions advance
+-- it here; ordinary balance/settings writers retain their timestamp semantics.
 -- Do not change browser/JWT fingerprint semantics or previously applied SQL.
 CREATE OR REPLACE FUNCTION mcp_oauth_user_lifecycle_fence() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -23,8 +23,15 @@ BEGIN
 END;
 $$;
 DROP TRIGGER IF EXISTS mcp_oauth_user_lifecycle_fence ON users;
-CREATE TRIGGER mcp_oauth_user_lifecycle_fence BEFORE UPDATE ON users
-FOR EACH ROW EXECUTE FUNCTION mcp_oauth_user_lifecycle_fence();
+CREATE TRIGGER mcp_oauth_user_lifecycle_fence
+BEFORE UPDATE OF status,role,email,password_hash,deleted_at ON users
+FOR EACH ROW
+WHEN (NEW.status IS DISTINCT FROM OLD.status
+      OR NEW.role IS DISTINCT FROM OLD.role
+      OR NEW.email IS DISTINCT FROM OLD.email
+      OR NEW.password_hash IS DISTINCT FROM OLD.password_hash
+      OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at)
+EXECUTE FUNCTION mcp_oauth_user_lifecycle_fence();
 
 -- Seal already-ineligible families before a later account/role restoration.
 UPDATE mcp_oauth_grants g SET revoked_at=clock_timestamp()

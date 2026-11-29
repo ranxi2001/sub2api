@@ -331,3 +331,50 @@ func TestMCPOAuthIntegrationFingerprintRestoreDoesNotReviveConsent(t *testing.T)
 		})
 	}
 }
+
+func TestMCPOAuthIntegrationLifecycleFencePreservesOrdinaryUpdateTimestamps(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	f := newMCPOAuthIntegrationFixture(t, ctx)
+	var original time.Time
+	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT updated_at FROM users WHERE id=$1`, f.userID).Scan(&original))
+	// These real raw SQL writes must not acquire lifecycle timestamp behavior.
+	// Even naming a security column with an unchanged value is not a transition.
+	for _, query := range []string{
+		`UPDATE users SET balance=balance+1 WHERE id=$1 RETURNING updated_at`,
+		`UPDATE users SET notes='timestamp regression setting' WHERE id=$1 RETURNING updated_at`,
+		`UPDATE users SET status=status,role=role,email=email,password_hash=password_hash,deleted_at=deleted_at WHERE id=$1 RETURNING updated_at`,
+	} {
+		var got time.Time
+		require.NoError(t, integrationDB.QueryRowContext(ctx, query, f.userID).Scan(&got))
+		require.True(t, got.Equal(original), "ordinary update must retain caller timestamp: %s", query)
+	}
+	explicit := original.Add(-time.Hour)
+	var got time.Time
+	require.NoError(t, integrationDB.QueryRowContext(ctx,
+		`UPDATE users SET balance=balance+1,notes='explicit timestamp',updated_at=$2 WHERE id=$1 RETURNING updated_at`, f.userID, explicit).Scan(&got))
+	require.True(t, got.Equal(explicit), "ordinary writers retain explicit timestamp changes")
+	grant, err := f.repo.GetGrant(ctx, f.grantID)
+	require.NoError(t, err)
+	require.Nil(t, grant.RevokedAt, "balance/settings updates must not revoke grants")
+
+	// The lifecycle transition advances beyond the old timestamp even if the
+	// caller tries to reuse it, and restoration never clears revocation.
+	var disabled, restored time.Time
+	require.NoError(t, integrationDB.QueryRowContext(ctx,
+		`UPDATE users SET status='disabled',updated_at=$2 WHERE id=$1 RETURNING updated_at`, f.userID, explicit).Scan(&disabled))
+	require.True(t, disabled.After(explicit))
+	grant, err = f.repo.GetGrant(ctx, f.grantID)
+	require.NoError(t, err)
+	require.NotNil(t, grant.RevokedAt)
+	revokedAt := *grant.RevokedAt
+	require.NoError(t, integrationDB.QueryRowContext(ctx,
+		`UPDATE users SET status='active',updated_at=$2 WHERE id=$1 RETURNING updated_at`, f.userID, explicit).Scan(&restored))
+	require.True(t, restored.After(disabled))
+	grant, err = f.repo.GetGrant(ctx, f.grantID)
+	require.NoError(t, err)
+	require.NotNil(t, grant.RevokedAt)
+	require.True(t, grant.RevokedAt.Equal(revokedAt), "restoration must preserve persistent revocation")
+	_, err = f.oauth.Token(ctx, f.input, mcpIntegrationResource)
+	requireMCPIntegrationInvalidGrant(t, err)
+}
