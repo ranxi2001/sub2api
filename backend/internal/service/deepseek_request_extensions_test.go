@@ -605,31 +605,29 @@ func runDeepseekWSBridgeRecovery(t *testing.T, account *Account, turnTwo []byte)
 	require.Contains(t, string(up.lastBody), "previous")
 	normalized := send(turnTwo, 2)
 	require.Len(t, up.requests, 2)
-	require.NotContains(t, string(up.lastBody), "previous")
 	return normalized, up.lastBody
 }
 
 func TestDeepseekWSHTTPBridgeReplacesPreviousTools(t *testing.T) {
-	for _, tc := range []struct{ tools, parallel string }{
-		{"tools", ""},
-		{"response.tools", ""},
-		{"tools", "parallel_tool_calls"},
-		{"tools", "response.parallel_tool_calls"},
-		{"response.tools", "parallel_tool_calls"},
-		{"response.tools", "response.parallel_tool_calls"},
+	const fields = `"response":{"tools":[{"type":"custom","name":"nested"},{"type":"deepseek_web_search"}],"parallel_tool_calls":true}`
+	for _, tc := range []struct{ name, root, want string }{
+		{"explicit root replaces previous", `"tools":[{"type":"deepseek_web_search"}],"parallel_tool_calls":true,`, "[]"},
+		{"absent root inherits previous", "", ""},
 	} {
-		t.Run(strings.TrimSuffix(tc.tools+"/"+tc.parallel, "/"), func(t *testing.T) {
-			raw, err := sjson.SetRawBytes([]byte(`{"type":"response.create","model":"gpt-5","input":"two"}`), tc.tools, []byte(`[{"type":"deepseek_web_search"}]`))
-			require.NoError(t, err)
-			if tc.parallel != "" {
-				raw, err = sjson.SetBytes(raw, tc.parallel, true)
-				require.NoError(t, err)
-			}
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(`{"type":"response.create","model":"gpt-5","input":"two",` + tc.root + fields + `}`)
 			frame, wire := runDeepseekWSBridgeRecovery(t, structuredInputRetryTestAccount(), raw)
-			require.Equal(t, "[]", gjson.GetBytes(frame, tc.tools).Raw)
-			require.Equal(t, "[]", gjson.GetBytes(wire, "tools").Raw)
+			require.JSONEq(t, `[{"type":"custom","name":"nested"}]`, gjson.GetBytes(frame, "response.tools").Raw)
+			require.Equal(t, "nested", gjson.GetBytes(wire, "response.tools.0.name").Str)
+			require.Equal(t, "true", gjson.GetBytes(wire, "response.parallel_tool_calls").Raw)
 			require.False(t, gjson.GetBytes(wire, "parallel_tool_calls").Exists())
-			require.False(t, gjson.GetBytes(wire, "response.parallel_tool_calls").Exists())
+			if tc.want != "" {
+				require.Equal(t, tc.want, gjson.GetBytes(frame, "tools").Raw)
+				require.Equal(t, tc.want, gjson.GetBytes(wire, "tools").Raw)
+			} else {
+				require.Equal(t, "previous", gjson.GetBytes(wire, "tools.0.name").Str)
+				require.Equal(t, "function", gjson.GetBytes(wire, "tools.0.type").Str)
+			}
 		})
 	}
 }
@@ -660,16 +658,12 @@ func TestDeepseekWSRecoveryToolDeclarations(t *testing.T) {
 	}{
 		{name: "API key additional tools", fields: `"tools":` + deepseek + `,"parallel_tool_calls":true` + additional},
 		{name: "OAuth root", oauth: true, fields: `"tools":` + deepseek},
-		{name: "OAuth wrapped", oauth: true, fields: `"response":{"tools":` + deepseek + `}`},
-		{name: "OAuth additional tools", oauth: true, fields: `"response":{"tools":` + deepseek + `}` + additional},
+		{name: "OAuth additional tools", oauth: true, fields: `"tools":` + deepseek + additional},
 		{name: "implicit OAuth create", oauth: true, implicit: true, fields: `"tools":` + deepseek + additional},
-		{name: "OAuth Lite wrapped parallel", oauth: true, fields: `"response":{"tools":` + deepseek + `,"parallel_tool_calls":true}` + lite, wantParallel: "false"},
-		{name: "wrapped custom serial", fields: `"response":{"tools":` + custom + `},"parallel_tool_calls":false`, wantParallel: "false", wantCustom: true},
-		{name: "wrapped parallel", fields: `"response":{"tools":` + custom + `,"parallel_tool_calls":true}`, wantParallel: "true", wantCustom: true},
-		{name: "root parallel wins", fields: `"parallel_tool_calls":false,"response":{"tools":` + custom + `,"parallel_tool_calls":true}`, wantParallel: "false", wantCustom: true},
-		{name: "root empty tools win", fields: `"tools":[],"parallel_tool_calls":false,"response":{"tools":` + custom + `,"parallel_tool_calls":true}`},
-		{name: "Lite wrapped parallel", fields: `"response":{"tools":` + custom + `,"parallel_tool_calls":true}` + lite, wantParallel: "false", wantCustom: true},
-		{name: "Lite root serial", fields: `"parallel_tool_calls":false,"response":{"tools":` + custom + `,"parallel_tool_calls":true}` + lite, wantParallel: "false", wantCustom: true},
+		{name: "OAuth Lite", oauth: true, fields: `"tools":` + deepseek + `,"parallel_tool_calls":true` + lite, wantParallel: "false"},
+		{name: "custom serial", fields: `"tools":` + custom + `,"parallel_tool_calls":false`, wantParallel: "false", wantCustom: true},
+		{name: "custom parallel", fields: `"tools":` + custom + `,"parallel_tool_calls":true`, wantParallel: "true", wantCustom: true},
+		{name: "Lite custom", fields: `"tools":` + custom + `,"parallel_tool_calls":true` + lite, wantParallel: "false", wantCustom: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			account := structuredInputRetryTestAccount()

@@ -132,66 +132,52 @@ func openAIImageGenerationIntent(endpoint string, requestedModel string, body []
 	return imageGenerationDeclarationsFromRoot(root)
 }
 
-// imageGenerationDeclarationsFromRoot 走一遍根对象，保留「重复键取第一个」语义，
-// 覆盖 model、tools、input.additional_tools 与 tool_choice。调用方负责 JSON 合法性。
 func imageGenerationDeclarationsFromRoot(root gjson.Result) bool {
-	var modelSeen, toolsSeen, inputSeen, toolChoiceSeen bool
-	imageIntent := false
-	visitOpenAIResponseFields(root, func(key, value gjson.Result) bool {
-		// GetBytes returns the first duplicate key; retain that behavior while walking the root once.
-		switch key.Str {
-		case "model":
-			if !modelSeen {
-				modelSeen = true
-				imageIntent = isOpenAIImageGenerationModel(strings.TrimSpace(value.String()))
-			}
-		case "tools":
-			if !toolsSeen {
-				toolsSeen = true
-				imageIntent = openAIJSONToolsContainImageGeneration(value)
-			}
-		case "input":
-			if !inputSeen {
-				inputSeen = true
-				imageIntent = openAIJSONInputContainsImageGenTool(value)
-			}
-		case "tool_choice":
-			if !toolChoiceSeen {
-				toolChoiceSeen = true
-				imageIntent = openAIJSONToolChoiceSelectsImageGeneration(value)
-			}
-		}
-		return !imageIntent && (!modelSeen || !toolsSeen || !inputSeen || !toolChoiceSeen)
-	})
-	return imageIntent
+	return scanImageGenerationDeclarations(root, openAIJSONToolsContainImageGeneration, openAIJSONToolChoiceSelectsImageGeneration)
 }
 
-// explicitImageGenerationDeclarationsFromRoot 只认原生 image_generation 工具、图片模型
-// 与显式 tool_choice，不认被动的 image_gen namespace 声明。
 func explicitImageGenerationDeclarationsFromRoot(root gjson.Result) bool {
-	var modelSeen, toolsSeen, toolChoiceSeen bool
-	imageIntent := false
-	visitOpenAIResponseFields(root, func(key, value gjson.Result) bool {
-		switch key.Str {
-		case "model":
-			if !modelSeen {
-				modelSeen = true
-				imageIntent = isOpenAIImageGenerationModel(strings.TrimSpace(value.String()))
+	return scanImageGenerationDeclarations(root, openAIJSONToolsContainNativeImageGeneration, openAIJSONToolChoiceSelectsExplicitImageGeneration)
+}
+
+// Native WS can pass both objects through. Inspect declarations independently,
+// keeping the first occurrence of a field within each object.
+func scanImageGenerationDeclarations(root gjson.Result, hasTool, selectsTool func(gjson.Result) bool) bool {
+	var response gjson.Result
+	scan := func(object gjson.Result) bool {
+		var modelSeen, toolsSeen, inputSeen, choiceSeen, found bool
+		object.ForEach(func(key, value gjson.Result) bool {
+			switch key.Str {
+			case "model":
+				if !modelSeen {
+					modelSeen = true
+					found = isOpenAIImageGenerationModel(strings.TrimSpace(value.String()))
+				}
+			case "tools":
+				if !toolsSeen {
+					toolsSeen = true
+					found = hasTool(value)
+				}
+			case "input":
+				if !inputSeen {
+					inputSeen = true
+					found = openAIJSONInputContainsImageGenTool(value, hasTool)
+				}
+			case "tool_choice":
+				if !choiceSeen {
+					choiceSeen = true
+					found = selectsTool(value)
+				}
+			case "response":
+				if !response.Exists() {
+					response = value
+				}
 			}
-		case "tools":
-			if !toolsSeen {
-				toolsSeen = true
-				imageIntent = openAIJSONToolsContainNativeImageGeneration(value)
-			}
-		case "tool_choice":
-			if !toolChoiceSeen {
-				toolChoiceSeen = true
-				imageIntent = openAIJSONToolChoiceSelectsExplicitImageGeneration(value)
-			}
-		}
-		return !imageIntent && (!modelSeen || !toolsSeen || !toolChoiceSeen)
-	})
-	return imageIntent
+			return !found
+		})
+		return found
+	}
+	return scan(root) || response.IsObject() && scan(response)
 }
 
 // IsImageGenerationIntentMap is the map-backed variant used after service-side request mutation.
@@ -205,16 +191,12 @@ func IsImageGenerationIntentMap(endpoint string, requestedModel string, reqBody 
 	if reqBody == nil {
 		return false
 	}
-	response, _ := reqBody["response"].(map[string]any)
-	field := func(name string) any {
-		if value, present := reqBody[name]; present {
-			return value
-		}
-		return response[name]
+	declares := func(object map[string]any) bool {
+		return isOpenAIImageGenerationModel(firstNonEmptyString(object["model"])) ||
+			hasOpenAIImageGenerationTool(object) || openAIAnyToolChoiceSelectsImageGeneration(object["tool_choice"])
 	}
-	return isOpenAIImageGenerationModel(firstNonEmptyString(field("model"))) ||
-		toolsContainImageGeneration(field("tools")) || inputContainsImageGenerationTool(field("input")) ||
-		openAIAnyToolChoiceSelectsImageGeneration(field("tool_choice"))
+	response, _ := reqBody["response"].(map[string]any)
+	return declares(reqBody) || declares(response)
 }
 
 // IsImageGenerationEndpoint identifies dedicated generated-image endpoints.
@@ -290,7 +272,7 @@ func isImageGenNamespaceTool(tool gjson.Result) bool {
 // additional_tools entries that declare the image_gen namespace. This covers
 // the "Responses Lite" format where tools are embedded inside input items
 // rather than top-level tools.
-func openAIJSONInputContainsImageGenTool(input gjson.Result) bool {
+func openAIJSONInputContainsImageGenTool(input gjson.Result, hasTool func(gjson.Result) bool) bool {
 	if !input.IsArray() {
 		return false
 	}
@@ -299,7 +281,7 @@ func openAIJSONInputContainsImageGenTool(input gjson.Result) bool {
 		if openAIJSONString(item.Get("type")) != "additional_tools" {
 			return true
 		}
-		found = openAIJSONToolsContainImageGeneration(item.Get("tools"))
+		found = hasTool(item.Get("tools"))
 		return !found
 	})
 	return found
@@ -310,7 +292,7 @@ func openAIRequestBodyHasImageGenerationDeclaration(body []byte) bool {
 		return false
 	}
 	return openAIJSONToolsContainImageGeneration(gjson.GetBytes(body, "tools")) ||
-		openAIJSONInputContainsImageGenTool(gjson.GetBytes(body, "input")) ||
+		openAIJSONInputContainsImageGenTool(gjson.GetBytes(body, "input"), openAIJSONToolsContainImageGeneration) ||
 		openAIJSONToolChoiceSelectsImageGeneration(gjson.GetBytes(body, "tool_choice"))
 }
 
@@ -572,17 +554,12 @@ func mayContainExplicitImageGenerationIntent(body []byte) bool {
 		return true
 	}
 	root := parseRawJSONView(body)
-	field := func(name string) gjson.Result {
-		if value := root.Get(name); value.Exists() {
-			return value
-		}
-		return root.Get("response." + name)
-	}
-	if isOpenAIImageGenerationModel(field("model").String()) {
+	response := root.Get("response")
+	if isOpenAIImageGenerationModel(root.Get("model").String()) || isOpenAIImageGenerationModel(response.Get("model").String()) {
 		return true
 	}
 	if !bytes.Contains(body, []byte("_gen")) || !bytes.Contains(body, []byte("_choice")) {
 		return false
 	}
-	return strings.Contains(field("tool_choice").Raw, "image_gen")
+	return strings.Contains(root.Get("tool_choice").Raw, "image_gen") || strings.Contains(response.Get("tool_choice").Raw, "image_gen")
 }

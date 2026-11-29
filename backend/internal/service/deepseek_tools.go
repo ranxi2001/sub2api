@@ -11,6 +11,7 @@ import (
 	"math"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,60 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
+
+const (
+	// OpenAIEndpointCapabilityDeepseekTools 表示上游提供 DeepSeek 独立工具接口
+	// （/v1/tools/* 与 /v1/files*）。官方 api.deepseek.com 支持；ollama /
+	// crazyhub 等第三方中转通常只有对话端点，不支持这些路径。支持状态来自
+	// accounts.extra 的自动探测标记（deepseek_tools_supported）与运维强制覆盖
+	// （deepseek_tools_mode）；未探测时按 base_url host 兜底：官方域名视为
+	// 支持，第三方默认不支持（避免把请求调度到 404 的账号）。
+	OpenAIEndpointCapabilityDeepseekTools OpenAIEndpointCapability = "deepseek_tools"
+)
+
+// deepseekToolsModeExtraKey / deepseekToolsSupportedExtraKey 是账号 extra 的
+// DeepSeek 工具能力标记：mode 供运维强制覆盖，supported 由账号创建/更新后的
+// 自动探测写入（见 ProbeDeepseekToolsSupport）。
+const (
+	deepseekToolsModeExtraKey      = "deepseek_tools_mode"
+	deepseekToolsSupportedExtraKey = "deepseek_tools_supported"
+)
+
+// deepseek_tools_mode 的取值。
+const (
+	deepseekToolsModeForceSupported   = "force_supported"
+	deepseekToolsModeForceUnsupported = "force_unsupported"
+)
+
+// supportsDeepseekTools 判定 platform=deepseek 账号是否可承接 DeepSeek 独立
+// 工具接口（/v1/tools/* 与 /v1/files*）。运维强制覆盖优先；官方域名直接
+// 支持，第三方中转须有成功的 search 探测记录。
+func (a *Account) supportsDeepseekTools() bool {
+	if a == nil || a.Platform != PlatformDeepseek {
+		return false
+	}
+	if mode, ok := a.Extra[deepseekToolsModeExtraKey].(string); ok {
+		switch strings.TrimSpace(mode) {
+		case deepseekToolsModeForceSupported:
+			return true
+		case deepseekToolsModeForceUnsupported:
+			return false
+		}
+	}
+	baseURL, _ := deepseekToolsBase(a, false)
+	supported, _ := a.Extra[deepseekToolsSupportedExtraKey].(bool)
+	return baseURL != "" && (isDeepseekOfficialHost(baseURL) || supported)
+}
+
+// isDeepseekOfficialHost 报告 base_url 是否指向 DeepSeek 官方域名
+// （api.deepseek.com）。空值由调用方按"官方默认"处理。
+func isDeepseekOfficialHost(rawBaseURL string) bool {
+	host := ""
+	if parsed, err := url.Parse(strings.TrimSpace(rawBaseURL)); err == nil {
+		host = strings.ToLower(parsed.Hostname())
+	}
+	return host == "api.deepseek.com"
+}
 
 // DeepseekToolsUsage measures successful calls, pages, whole seconds or billing characters.
 type DeepseekToolsUsage struct {

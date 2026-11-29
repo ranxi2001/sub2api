@@ -3,9 +3,7 @@
 package service
 
 import (
-	"context"
 	"crypto/sha256"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -27,11 +25,15 @@ func TestDeepseekWrappedImageIntent(t *testing.T) {
 		{"native", `"response":{"tools":[{"type":"image_generation"}]}`, true, true},
 		{"namespace", `"response":{"tools":[{"type":"namespace","name":"image_gen"}]}`, true, false},
 		{"additional", `"response":{"input":[{"type":"additional_tools","tools":[{"type":"namespace","name":"image_gen"}]}]}`, true, false},
+		{"native additional", `"input":[{"type":"additional_tools","tools":[{"type":"image_generation"}]}]`, true, true},
+		{"nested native additional", `"input":"hello","response":{"input":[{"type":"additional_tools","tools":[{"type":"image_generation"}]}]}`, true, true},
 		{"model", `"response":{"model":"GPT-IMAGE-2"}`, true, true},
+		{"nested model with text model", `"model":"gpt-5","response":{"model":"GPT-IMAGE-2"}`, true, true},
+		{"nested choice with auto", `"tool_choice":"auto","response":{"tool_choice":{"type":"namespace","name":"image_gen"}}`, true, true},
 		{"choice", `"response":{"tool_choice":{"type":"namespace","name":"image_gen"}}`, true, true},
 		{"escaped", `"respo\u006ese":{"tools":[{"type":"image_\u0067eneration"}]}`, true, true},
-		{"root fields override", `"response":{"model":"gpt-image-2","tools":[{"type":"image_generation"}],"tool_choice":"image_generation","input":[{"type":"additional_tools","tools":[{"type":"image_generation"}]}]},"model":"gpt-5","tools":[],"tool_choice":null,"input":[]`, false, false},
-		{"independent defaults", `"tools":[],"response":{"model":"gpt-image-2","tools":[{"type":"function"}]}`, true, true},
+		{"both scopes inspected", `"response":{"model":"gpt-image-2","tools":[{"type":"image_generation"}],"tool_choice":"image_generation","input":[{"type":"additional_tools","tools":[{"type":"image_generation"}]}]},"model":"gpt-5","tools":[],"tool_choice":null,"input":[]`, true, true},
+		{"nested model", `"tools":[],"response":{"model":"gpt-image-2","tools":[{"type":"function"}]}`, true, true},
 		{"first envelope wins", `"response":null,"response":{"model":"gpt-image-2"}`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,43 +74,27 @@ func TestDeepseekWSBridgeWrappedImagePermission(t *testing.T) {
 	}
 }
 
-func TestDeepseekNestedRecoveryControls(t *testing.T) {
-	// This is the canonical digest input used before envelope controls were supported.
-	canonical := `{"instructions":null,"parallel_tool_calls":null,"tool_choice":null,"tools":[true,[]]}`
-	for _, raw := range []string{`{"tools":[]}`, `{"tools":[],"response":{"metadata":true}}`, `{"tools":[],"response":null}`} {
-		require.Equal(t, sha256.Sum256([]byte(canonical)), openAI409ControlsDigest([]byte(raw)))
+func TestDeepseekWSRecoveryControlsAreRootOnly(t *testing.T) {
+	const canonical = `{"instructions":null,"parallel_tool_calls":null,"tool_choice":null,"tools":[true,[]]}`
+	digest := sha256.Sum256([]byte(canonical))
+	for _, raw := range []string{`{"tools":[]}`, `{"tools":[],"response":{"tools":[{"type":"custom"}],"parallel_tool_calls":true,"tool_choice":"auto","instructions":"nested"}}`} {
+		require.Equal(t, digest, openAI409ControlsDigest([]byte(raw)))
 	}
-	source := []byte(`{"input":[],"response":{"tools":[{"type":"deepseek_web_search"}],"parallel_tool_calls":true,"tool_choice":"auto","instructions":null}}`)
-	snapshot := &openAIAgentRecoveryRequest{omittedHistory: true, inputDigest: openAIAgentRecoveryInputDigest(source), replayControlsDigest: openAI409ControlsDigest(source)}
-	ctx := context.WithValue(t.Context(), openAIAgentRecoveryContextKey{}, snapshot)
-	for _, tc := range []struct{ path, replacement string }{
-		{"response.tools.0.type", `"deepseek_read_url"`}, {"response.parallel_tool_calls", "false"},
-		{"response.tool_choice", `"none"`}, {"response.instructions", `""`}, {"response.instructions", ""},
-	} {
-		t.Run(tc.path+tc.replacement, func(t *testing.T) {
-			var changed []byte
-			var err error
-			if tc.replacement == "" {
-				changed, err = sjson.DeleteBytes(source, tc.path)
-			} else {
-				changed, err = sjson.SetRawBytes(source, tc.path, []byte(tc.replacement))
-			}
-			require.NoError(t, err)
-			_, err = prepareOpenAI409APIKeyReplay(ctx, changed, false)
-			var refusal *OpenAIAgentRecoveryError
-			require.ErrorAs(t, err, &refusal)
-			require.Equal(t, "wire_changed", refusal.Reason)
-		})
-	}
+	require.NotEqual(t, digest, openAI409ControlsDigest([]byte(`{"tools":[{"type":"custom"}]}`)))
+	require.NotEqual(t, digest, openAI409ControlsDigest([]byte(`{"tools":[],"parallel_tool_calls":true}`)))
 }
 
 const deepseekRecoveryCatalog = `{"type":"additional_tools","id":"at_12345678-1234-5678-9abc-123456789abc","tools":[{"type":"deepseek_web_search"},{"type":"function","name":"keep","parameters":{"type":"object"}}]}`
+const deepseekRecoveryNamespace = `{"type":"namespace","name":"catalog","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]}`
 const deepseekRecoveryTerminal = `{"type":"response.completed","response":{"id":"resp_ok","status":"completed","model":"gpt-5","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}`
 
 func TestDeepseekHTTPRecoveryCatalog(t *testing.T) {
 	for _, account := range []*Account{structuredInputRetryTestAccount(), newOpenAIOAuthNamespaceTestAccount()} {
-		for _, protected := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/protected=%t", account.Type, protected), func(t *testing.T) {
+		for _, mode := range []string{"rebuilt", "protected", "rebuilt Lite", "protected Lite", "native compaction"} {
+			t.Run(account.Type+"/"+mode, func(t *testing.T) {
+				lite := strings.HasSuffix(mode, "Lite")
+				compact := mode == "native compaction"
+				protected := strings.HasPrefix(mode, "protected") || compact
 				up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
 					Body: io.NopCloser(strings.NewReader("data: " + deepseekRecoveryTerminal + "\n\n"))}}
 				svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up,
@@ -123,6 +109,20 @@ func TestDeepseekHTTPRecoveryCatalog(t *testing.T) {
 				raw := []byte(`{"model":"gpt-5","store":false,` + fields + `"tools":[{"type":"deepseek_web_search"}],"input":[` + firstItem + `,` + deepseekRecoveryCatalog + `]}`)
 				c, _ := newTurnStateTestContext(t, 7, "fixture")
 				c.Set("api_key", &APIKey{ID: 7, AllowLongContext: true})
+				if lite {
+					c.Request.Header.Set(responsesLiteHeader, "true")
+					var err error
+					raw, err = sjson.SetRawBytes(raw, "tools.-1", []byte(deepseekRecoveryNamespace))
+					require.NoError(t, err)
+				}
+				if compact {
+					MarkOpenAINativeCompactionV2(c)
+					var err error
+					raw, err = sjson.SetBytes(raw, "stream", true)
+					require.NoError(t, err)
+					raw, err = sjson.SetRawBytes(raw, "input.-1", []byte(`{"type":"compaction_trigger"}`))
+					require.NoError(t, err)
+				}
 				ctx := svc.WithOpenAIAgentMessageRecovery(t.Context(), c, raw, "fixture", "gpt-5")
 				if !protected {
 					next, rebuilt, changed, err := svc.TryRebuildOpenAI409History(ctx, c, raw, "fixture", "gpt-5", openAIAgentRecoveryError("owner_unavailable"))
@@ -134,10 +134,24 @@ func TestDeepseekHTTPRecoveryCatalog(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, up.requests, 1)
 				require.NotContains(t, string(up.lastBody), "deepseek_")
-				require.False(t, gjson.GetBytes(up.lastBody, "tools").Exists())
+				if compact {
+					require.True(t, compactionTriggerIsLastInputItem(up.lastBody))
+					require.Contains(t, up.lastReq.Header.Get("x-codex-beta-features"), openAIRemoteCompactionV2Feature)
+					require.True(t, strings.HasSuffix(up.lastReq.URL.Path, "/responses"), up.lastReq.URL.Path)
+				}
+				if lite {
+					require.Equal(t, gjson.False, gjson.GetBytes(up.lastBody, "parallel_tool_calls").Type)
+					require.Contains(t, string(up.lastBody), "lookup")
+				}
+				if !lite || account.IsOpenAIOAuthLike() {
+					require.False(t, gjson.GetBytes(up.lastBody, "tools").Exists())
+				}
 				catalog := gjson.GetBytes(up.lastBody, `input.#(type=="additional_tools")`)
 				require.Equal(t, "at_12345678-1234-5678-9abc-123456789abc", catalog.Get("id").Str)
 				require.Equal(t, "keep", catalog.Get("tools.0.name").Str)
+				if lite && account.IsOpenAIOAuthLike() {
+					require.JSONEq(t, deepseekRecoveryNamespace, catalog.Get("tools.1").Raw)
+				}
 				if protected {
 					require.JSONEq(t, firstItem, gjson.GetBytes(up.lastBody, "input.0").Raw)
 					require.True(t, gjson.GetBytes(up.lastBody, "response.metadata.keep").Bool())
@@ -155,13 +169,31 @@ func TestDeepseekWSRecoveryAdditionalToolIDs(t *testing.T) {
 	require.Equal(t, "keep", catalog.Get("tools.0.name").Str)
 }
 
+func TestDeepseekProtectedHTTPLiteInvalidControl(t *testing.T) {
+	account := newOpenAIOAuthNamespaceTestAccount()
+	up := &httpUpstreamRecorder{}
+	svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: up}
+	svc.cfg.Gateway.DisableEncryptedAgentOwnerBinding = true
+	c, rec := newTurnStateTestContext(t, 7, "fixture")
+	c.Request.Header.Set(responsesLiteHeader, "true")
+	raw := []byte(`{"model":"gpt-5","input":[{"type":"agent_message","encrypted_content":"fixture-agent"}],"parallel_tool_calls":"yes","tools":[{"type":"deepseek_web_search"}]}`)
+	ctx := svc.WithOpenAIAgentMessageRecovery(t.Context(), c, raw, "fixture", "gpt-5")
+	require.True(t, openAIAgentRecoveryPreservesHistory(ctx))
+	_, err := svc.Forward(ctx, c, account, raw)
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Equal(t, "parallel_tool_calls", gjson.Get(rec.Body.String(), "error.param").Str)
+	require.Empty(t, up.requests)
+}
+
 func TestDeepseekWSPassthroughRecoveryCatalog(t *testing.T) {
 	for _, typ := range []string{AccountTypeAPIKey, AccountTypeOAuth} {
-		for _, mode := range []string{"lite", "lite reconnect", "protected"} {
+		for _, mode := range []string{"lite", "lite reconnect", "reconnect changed controls", "protected", "protected lite"} {
 			t.Run(typ+"/"+mode, func(t *testing.T) {
 				cfg := passthroughLifecycleConfig()
 				cfg.Gateway.OpenAIWS.OAuthEnabled = true
-				cfg.Gateway.DisableEncryptedAgentOwnerBinding = mode == "protected"
+				protected := strings.HasPrefix(mode, "protected")
+				cfg.Gateway.DisableEncryptedAgentOwnerBinding = protected
 				up := newStagedPassthroughConn()
 				svc := newPassthroughLifecycleService(cfg, up)
 				account := passthroughLifecycleAccount()
@@ -172,11 +204,18 @@ func TestDeepseekWSPassthroughRecoveryCatalog(t *testing.T) {
 				}
 				firstItem := `{"role":"user","content":"continue"}`
 				control := `"parallel_tool_calls":true,"client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}`
-				if mode == "protected" {
+				if protected {
 					firstItem = `{"type":"agent_message","author":"parent","recipient":"worker","encrypted_content":"fixture-agent"}`
-					control = `"response":{"tools":[{"type":"deepseek_read_url"}]}`
+					if mode == "protected" {
+						control = `"response":{"tools":[{"type":"deepseek_read_url"}]}`
+					}
 				}
 				raw := []byte(`{"type":"response.create","model":"gpt-5","store":false,"input":[` + firstItem + `,` + deepseekRecoveryCatalog + `],"tools":[{"type":"deepseek_web_search"}],` + control + `}`)
+				if mode != "protected" {
+					var err error
+					raw, err = sjson.SetRawBytes(raw, "tools.-1", []byte(deepseekRecoveryNamespace))
+					require.NoError(t, err)
+				}
 				ctx := t.Context()
 				setPrincipal := func(c *gin.Context) *OpenAIWSIngressHooks {
 					c.Set("api_key", &APIKey{ID: 7, UserID: 8, AllowLongContext: true})
@@ -185,19 +224,35 @@ func TestDeepseekWSPassthroughRecoveryCatalog(t *testing.T) {
 				}
 				c, _ := newDeepseekToolsTestContext(http.MethodGet, "/v1/responses", nil)
 				setPrincipal(c)
-				if mode == "lite reconnect" {
+				if mode == "lite reconnect" || mode == "reconnect changed controls" {
 					svc.settingService = NewSettingService(&contentModerationTestSettingRepo{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}, nil)
 					next, rebuilt, changed, err := svc.RebuildOpenAIWSUnsentTurn(ctx, c, raw, "fixture", "gpt-5")
 					require.NoError(t, err)
 					require.True(t, changed)
 					ctx, raw = next, rebuilt
-				} else if mode == "protected" {
+					if mode == "reconnect changed controls" {
+						raw, err = sjson.SetBytes(raw, "tools.0.type", "deepseek_read_url")
+						require.NoError(t, err)
+					}
+				} else if protected {
 					ctx = svc.WithOpenAIWSAgentRecovery(ctx, c, raw, "fixture", "gpt-5")
 				}
 				server, done := startPassthroughLifecycleServerWithHooks(t, ctx, svc, account, setPrincipal)
 				defer server.Close()
 				client := dialPassthroughLifecycleClientWithPayload(t, server, string(raw))
 				defer func() { _ = client.CloseNow() }()
+				if mode == "reconnect changed controls" {
+					select {
+					case err := <-done:
+						var refusal *OpenAIAgentRecoveryError
+						require.ErrorAs(t, err, &refusal)
+						require.Equal(t, "wire_changed", refusal.Reason)
+						require.Empty(t, up.writes)
+					case <-time.After(3 * time.Second):
+						t.Fatal("expected refusal before first upstream write")
+					}
+					return
+				}
 				var wire []byte
 				select {
 				case err := <-done:
@@ -212,7 +267,11 @@ func TestDeepseekWSPassthroughRecoveryCatalog(t *testing.T) {
 				if account.IsOpenAIOAuthLike() {
 					require.Equal(t, "at_12345678123456789abc123456789abc", catalog.Get("id").Str)
 				}
-				if mode == "protected" {
+				if account.IsOpenAIOAuthLike() && mode != "protected" {
+					require.JSONEq(t, deepseekRecoveryNamespace, catalog.Get("tools.1").Raw)
+					require.False(t, gjson.GetBytes(wire, "tools").Exists())
+				}
+				if protected {
 					require.JSONEq(t, firstItem, gjson.GetBytes(wire, "input.0").Raw)
 				} else {
 					require.Equal(t, gjson.False, gjson.GetBytes(wire, "parallel_tool_calls").Type)
@@ -224,4 +283,23 @@ func TestDeepseekWSPassthroughRecoveryCatalog(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestDeepseekOAuthLiteFirstFrameCompactionOrder(t *testing.T) {
+	cfg := passthroughLifecycleConfig()
+	cfg.Gateway.OpenAIWS.OAuthEnabled = true
+	up := newStagedPassthroughConn()
+	svc := newPassthroughLifecycleService(cfg, up)
+	account := newOpenAIOAuthNamespaceTestAccount()
+	account.Extra = map[string]any{"openai_oauth_responses_websockets_v2_mode": OpenAIWSIngressModePassthrough}
+	server, _ := startPassthroughLifecycleServerWithHooks(t, t.Context(), svc, account, nil)
+	defer server.Close()
+	const payload = `{"type":"response.create","model":"gpt-5","input":[{"role":"user","content":"compact"},{"type":"compaction_trigger"}],"tools":[{"type":"deepseek_web_search"},` + deepseekRecoveryNamespace + `],"client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}}`
+	client := dialPassthroughLifecycleClientWithPayload(t, server, payload)
+	defer func() { _ = client.CloseNow() }()
+	wire := requirePassthroughUpstreamWrite(t, up, 3*time.Second)
+	require.Equal(t, "additional_tools", gjson.GetBytes(wire, "input.1.type").Str)
+	require.JSONEq(t, deepseekRecoveryNamespace, gjson.GetBytes(wire, "input.1.tools.0").Raw)
+	require.True(t, compactionTriggerIsLastInputItem(wire))
+	require.NotContains(t, string(wire), "deepseek_")
 }

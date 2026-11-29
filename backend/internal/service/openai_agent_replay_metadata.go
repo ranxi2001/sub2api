@@ -51,9 +51,11 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 	}
 	if tools := gjson.GetBytes(projected, "tools"); tools.Exists() {
 		next, err = sjson.SetRawBytes(next, "tools", []byte(tools.Raw))
-		if err != nil {
-			return ctx, nil, err
-		}
+	} else {
+		next, err = sjson.DeleteBytes(next, "tools")
+	}
+	if err != nil {
+		return ctx, nil, err
 	}
 	private := *r
 	private.nativeInputDigest = openAIAgentRecoveryInputDigest(projected)
@@ -64,17 +66,30 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 
 func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Context, account *Account, source []byte, transport string) ([]byte, error) {
 	projected := append([]byte(nil), source...)
+	lite, _ := ctx.Value(openAIHTTPReplayLiteKey{}).(bool)
 	if transport == "ws" {
 		projected = filterOpenAIWSCreateExtensions(projected)
-		if account.IsOpenAIOAuthLike() {
-			var err error
-			projected, _, err = normalizeCodexAdditionalToolsIDsBody(projected)
-			if err != nil {
-				return nil, err
-			}
-		}
+		lite = isOpenAIResponsesLiteWebSocketPayload(source)
 	} else {
 		projected = filterDeepSeekRequest(projected, account)
+	}
+	if lite {
+		var err error
+		projected, _, err = normalizeOpenAIResponsesLitePayloadForAccount(projected, account)
+		if err != nil {
+			return nil, err
+		}
+		projected, _, err = NormalizeCompactionTriggerInputOrder(projected)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if transport == "ws" && account.IsOpenAIOAuthLike() {
+		var err error
+		projected, _, err = normalizeCodexAdditionalToolsIDsBody(projected)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if account.UsesOpenAICodexProtocol() {
 		var err error

@@ -255,3 +255,28 @@ func TestDeepseekToolsSchedulerFiltersBeforeSlotAcquisition(t *testing.T) {
 	require.Zero(t, slotCache.releaseCount())
 	require.Equal(t, 0, slotCache.outstanding(), "槽位不得滞留")
 }
+
+func TestDeepseekNativeWSImagePermission(t *testing.T) {
+	const input = `[{"type":"additional_tools","tools":[{"type":"image_generation"}]}]`
+	for _, tc := range []struct{ name, fields string }{
+		{"root input", `"input":` + input},
+		{"response input", `"input":"hello","response":{"input":` + input + `}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
+				ingressMode:             service.OpenAIWSIngressModePassthrough,
+				group:                   &service.Group{ID: 2, Platform: service.PlatformOpenAI, AllowImageGeneration: false},
+				firstPayload:            `{"type":"response.create","model":"gpt-5",` + tc.fields + `}`,
+				firstFrameCloseExpected: true, closeReason: service.ImageGenerationPermissionMessage(),
+			})
+		})
+	}
+}
+
+func TestDeepseekAPIKeyLiteInvalidFirstFrame(t *testing.T) {
+	runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
+		ingressMode:             service.OpenAIWSIngressModePassthrough,
+		firstPayload:            `{"type":"response.create","model":"gpt-5","input":"hello","tools":[{"type":"deepseek_web_search"}],"parallel_tool_calls":"yes","client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}}`,
+		firstFrameCloseExpected: true, closeReason: "parallel_tool_calls to be a boolean",
+	})
+}

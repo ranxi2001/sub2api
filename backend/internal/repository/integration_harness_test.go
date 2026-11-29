@@ -18,6 +18,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	_ "github.com/Wei-Shaw/sub2api/ent/runtime"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/panjf2000/ants/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
@@ -48,10 +49,16 @@ var (
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
+	// The default ants pool starts its clock at package init. Join its timers
+	// before setting time.Local, then start them again in the configured zone.
+	if err := ants.ReleaseTimeout(5 * time.Second); err != nil {
+		log.Fatalf("stop pool clock before timezone initialization: %v", err)
+	}
 	if err := timezone.Init("UTC"); err != nil {
 		log.Printf("failed to init timezone: %v", err)
 		os.Exit(1)
 	}
+	ants.Reboot()
 
 	// CI may provision disposable services before starting the race binary.
 	// Require both endpoints so a typo cannot silently fall back to Docker.

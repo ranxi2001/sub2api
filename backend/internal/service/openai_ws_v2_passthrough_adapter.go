@@ -748,10 +748,30 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if err := validateOpenAIWSBearerToken(account, token); err != nil {
 		return err
 	}
+	clientSource := firstClientMessage
+	if isOpenAIResponsesLiteWebSocketPayload(firstClientMessage) {
+		liteFirstMessage, _, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(firstClientMessage, account)
+		if liteErr != nil {
+			return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, liteErr.Error(), liteErr)
+		}
+		firstClientMessage = liteFirstMessage
+	}
 	originalFirstClientMessage := firstClientMessage
 	agentRecovery := openAIWSAgentRecoveryFromContext(ctx)
+	if initial := openAIAgentRecoveryFromContext(ctx); agentRecovery != nil && initial != nil {
+		if initial.omittedHistory {
+			// This is the same unsent turn. Verify before a Lite change can be
+			// mistaken for a new client turn and discard the original fences.
+			if err := checkOpenAIRecoveryProjectionSource(ctx, "ws_first_projection_source", clientSource, initial); err != nil {
+				return openAIWSAgentRecoveryClose(err)
+			}
+			originalFirstClientMessage = clientSource
+		} else if s.preserveOpenAIAgentHistory(clientSource) {
+			originalFirstClientMessage = clientSource
+		}
+	}
 	pendingAgentSource := originalFirstClientMessage
-	if prepared, err := agentRecovery.prepareReadable(account, firstClientMessage); err != nil {
+	if prepared, err := agentRecovery.prepareReadable(account, originalFirstClientMessage); err != nil {
 		return openAIWSAgentRecoveryClose(err)
 	} else {
 		firstClientMessage = prepared
@@ -823,13 +843,6 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		return fmt.Errorf("normalize first websocket response.create: %w", normalizeErr)
 	} else if compatibilityChanged {
 		firstClientMessage = normalized
-	}
-	if firstMessageResponsesLite {
-		liteFirstMessage, _, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(firstClientMessage, account)
-		if liteErr != nil {
-			return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, liteErr.Error(), liteErr)
-		}
-		firstClientMessage = liteFirstMessage
 	}
 	if account.IsOpenAIOAuthLike() {
 		aliasedBody, reverse, aliased, aliasErr := aliasOpenAIOAuthReservedToolNamesBody(firstClientMessage)

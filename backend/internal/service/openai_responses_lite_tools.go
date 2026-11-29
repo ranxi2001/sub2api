@@ -1,6 +1,8 @@
 package service
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -269,11 +271,25 @@ func normalizeOpenAIResponsesLiteParallelToolCallsPayload(body []byte) ([]byte, 
 }
 
 func normalizeOpenAIResponsesLitePayloadForAccount(body []byte, account *Account) ([]byte, bool, error) {
+	original := body
+	if account == nil || account.Platform != PlatformDeepseek {
+		// Preserve an explicit empty catalog for response.create replacement.
+		body = filterOpenAIWSCreateExtensions(body)
+	}
 	if account == nil || !account.IsOpenAI() {
-		return body, false, nil
+		return body, !bytes.Equal(body, original), nil
 	}
+	normalize := normalizeOpenAIResponsesLiteParallelToolCallsPayload
 	if account.IsOpenAIOAuthLike() {
-		return normalizeOpenAIResponsesLiteToolsPayload(body)
+		normalize = normalizeOpenAIResponsesLiteToolsPayload
 	}
-	return normalizeOpenAIResponsesLiteParallelToolCallsPayload(body)
+	next, changed, err := normalize(body)
+	if err != nil {
+		var validationErr *openAIResponsesLiteValidationError
+		if !errors.As(err, &validationErr) {
+			err = &openAIResponsesLiteValidationError{param: "tools", message: err.Error()}
+		}
+		return original, false, err
+	}
+	return next, changed || !bytes.Equal(body, original), nil
 }

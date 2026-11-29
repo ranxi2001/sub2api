@@ -563,18 +563,15 @@ func prepareOpenAI409KnownReadableReplay(raw []byte) ([]byte, error) {
 // input. Model mappings and transport flags are independently account-specific.
 func openAI409ControlsDigest(raw []byte) [32]byte {
 	fields := []string{"tools", "tool_choice", "parallel_tool_calls", "instructions", "functions", "function_call"}
-	root := parseRawJSONView(raw)
-	if root.Get("response").IsObject() {
-		for _, field := range openAI409ControlFields {
-			fields = append(fields, "response."+field)
-		}
-	}
-	// Only the original four controls use a placeholder when absent.
-	// Bind present aliases and envelope fields, including explicit null.
-	selected := map[string]any{"tools": nil, "tool_choice": nil, "parallel_tool_calls": nil, "instructions": nil}
+	selected := make(map[string]any, len(fields))
+	// Bind legacy inputs to the same immutable source before converting them.
+	// Keep the digest of requests without aliases byte-for-byte compatible.
 	for _, field := range fields {
-		value := root.Get(field)
+		value := gjson.GetBytes(raw, field)
 		if !value.Exists() {
+			if field != "functions" && field != "function_call" {
+				selected[field] = nil
+			}
 			continue
 		}
 		decoder := json.NewDecoder(strings.NewReader(value.Raw))

@@ -769,7 +769,14 @@ func (s *OpenAIGatewayService) checkOpenAIAgentRecoveryCompaction(ctx context.Co
 	if err != nil || !utf8.Valid(body) || !openAIEncryptedJSONUnambiguous(body) {
 		return openAIAgentRecoveryError("wire_changed")
 	}
-	if request.preservesHistory() && openAIAgentRecoveryInputDigest(body) != request.inputDigest {
+	expectedInput := request.inputDigest
+	if request.nativeReplayPrepared && !request.omittedHistory {
+		if request.nativeAccountID != account.ID {
+			return openAIAgentRecoveryRefusal(ctx, "route_identity")
+		}
+		expectedInput = request.nativeInputDigest
+	}
+	if request.preservesHistory() && openAIAgentRecoveryInputDigest(body) != expectedInput {
 		return openAIAgentRecoveryError("wire_changed")
 	}
 	if request.previousResponseID != "" && gjson.GetBytes(body, "previous_response_id").String() != request.previousResponseID {

@@ -668,7 +668,6 @@ func normalizeOpenAIParallelToolCallsWithoutTools(body []byte, responsesLite boo
 		// Native WS and HTTP-bridge recovery both freeze controls here,
 		// before ingress compatibility. Keep wrapped tools for native WS.
 		body = filterOpenAIWSCreateExtensions(body)
-		body = promoteOpenAIWSResponseFields(body, "parallel_tool_calls")
 		if responsesLite {
 			next, changed, err := normalizeOpenAIResponsesLiteParallelToolCallsPayload(body)
 			return next, changed || !bytes.Equal(body, original), err
@@ -683,17 +682,12 @@ func normalizeOpenAIParallelToolCallsWithoutTools(body []byte, responsesLite boo
 	return normalized, !bytes.Equal(normalized, original), nil
 }
 
-// A WS response.create can declare its tools in the response envelope.
-// An explicit root declaration (including []) takes precedence.
+// openAIRequestBodyHasTools 同时识别顶层 tools 和 input[].additional_tools。
 // additional_tools 类型字符串只有在字面出现、或被能拼出可见 ASCII 的 \u 转义
 // 拼出时才可能匹配，其余请求体跳过对 input 的结构扫描。
 func openAIRequestBodyHasTools(body []byte) bool {
 	root := parseRawJSONView(body)
-	tools := root.Get("tools")
-	if !tools.Exists() {
-		tools = root.Get("response.tools")
-	}
-	if gjsonArrayHasElements(tools) {
+	if gjsonArrayHasElements(root.Get("tools")) {
 		return true
 	}
 	return openAIRequestBodyHasAdditionalTools(body)
@@ -1543,9 +1537,6 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Co
 	if kind != "response.create" || account == nil || !account.IsOpenAIApiKey() {
 		if kind == "response.create" {
 			body = filterDeepSeekFrameEnvelope(body, account, "response")
-			if account != nil && account.IsOpenAI() {
-				body = promoteOpenAIWSResponseFields(body, "parallel_tool_calls")
-			}
 		}
 		body = filterDeepSeekRequestObject(body, account, false)
 	}

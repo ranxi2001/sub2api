@@ -12,20 +12,14 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+// HTTP negotiates Responses Lite in a header. WS negotiates it per frame.
+type openAIHTTPReplayLiteKey struct{}
+
 // Filter before conversion: for example, a Messages server tool could otherwise
 // become an ordinary function with the same name. Keep the input for failover.
 func filterDeepSeekRequest(body []byte, account *Account) []byte {
-	original := parseRawJSONView(body)
 	body = filterDeepSeekRequestObject(body, account, true)
-	if response := original.Get("response"); response.IsObject() {
-		// HTTP omits empty declarations. A removed root catalog must still
-		// override any shadowed catalog in the envelope.
-		if original.Get("tools").Exists() && !gjson.GetBytes(body, "tools").Exists() {
-			body, _ = sjson.DeleteBytes(body, "response.tools")
-		}
-		body = filterDeepSeekEnvelope(body, account, "response", true)
-	}
-	return body
+	return filterDeepSeekEnvelope(body, account, "response", true)
 }
 
 func filterDeepSeekRequestObject(body []byte, account *Account, omitEmptyTools bool) []byte {
@@ -225,50 +219,6 @@ func filterDeepSeekEnvelope(body []byte, account *Account, field string, omitEmp
 	return body
 }
 
-// Visit the root first so a declaration, including null, takes precedence
-// over the corresponding response.create default regardless of key order.
-// The visitor tracks which fields it has seen and may stop either scan early.
-func visitOpenAIResponseFields(root gjson.Result, visit func(gjson.Result, gjson.Result) bool) {
-	var response gjson.Result
-	more := true
-	root.ForEach(func(key, value gjson.Result) bool {
-		if key.Str == "response" && !response.Exists() {
-			response = value
-		}
-		more = visit(key, value)
-		return more
-	})
-	if more && response.IsObject() {
-		response.ForEach(visit)
-	}
-}
-
-// Wrapped response.create fields are defaults. An explicit root value, even
-// null or an empty tools array, replaces the value in the envelope.
-func promoteOpenAIWSResponseFields(frame []byte, fields ...string) []byte {
-	root := parseRawJSONView(frame)
-	response := root.Get("response")
-	if !response.IsObject() {
-		return frame
-	}
-	changed := false
-	for _, field := range fields {
-		value := response.Get(field)
-		if !value.Exists() {
-			continue
-		}
-		if !root.Get(field).Exists() {
-			frame, _ = sjson.SetRawBytes(frame, field, []byte(value.Raw))
-		}
-		frame, _ = sjson.DeleteBytes(frame, "response."+field)
-		changed = true
-	}
-	if changed && len(gjson.GetBytes(frame, "response").Map()) == 0 {
-		frame, _ = sjson.DeleteBytes(frame, "response")
-	}
-	return frame
-}
-
 func filterOpenAIWSCreateExtensions(frame []byte) []byte {
 	frame = filterDeepSeekFrameEnvelope(frame, nil, "response")
 	return filterDeepSeekRequestObject(frame, nil, false)
@@ -307,8 +257,7 @@ func mayNeedImplicitOAuthWSProjection(body map[string]any) bool {
 
 // Project the verified source independently of the HTTP bridge's final body.
 func projectOpenAIWSHTTPBridgeTools(frame []byte) ([]byte, error) {
-	frame = filterOpenAIWSCreateExtensions(frame)
-	frame = promoteOpenAIWSResponseFields(frame, "tools", "parallel_tool_calls")
+	frame = filterDeepSeekRequestObject(frame, nil, false)
 	if isOpenAIResponsesLiteWebSocketPayload(frame) {
 		normalized, _, err := normalizeOpenAIResponsesLiteParallelToolCallsPayload(frame)
 		return normalized, err
@@ -331,7 +280,6 @@ func projectOpenAIOAuthWSResponseTools(body map[string]any) bool {
 		return false
 	}
 	projected := filterOpenAIWSCreateExtensions(raw)
-	projected = promoteOpenAIWSResponseFields(projected, "tools", "parallel_tool_calls")
 	if isOpenAIResponsesLiteWebSocketPayload(projected) {
 		// Invalid Lite controls are reported by the regular WS admission path.
 		if lite, _, err := normalizeOpenAIResponsesLiteToolsPayload(projected); err == nil {
