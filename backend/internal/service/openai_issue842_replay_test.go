@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -113,13 +114,16 @@ func TestIssue842FrozenHTTPInputRejectsSemanticMutation(t *testing.T) {
 }
 
 func TestIssue842OAuthProjectionRejectsChangedSourceOrWire(t *testing.T) {
-	for _, mutation := range []string{"intact", "source_input", "source_controls", "final_input"} {
+	for _, mutation := range []string{"intact", "source_input", "source_controls", "final_input", "promoted_instructions"} {
 		t.Run(mutation, func(t *testing.T) {
 			svc := &OpenAIGatewayService{cfg: &config.Config{}}
 			svc.cfg.Gateway.DisableEncryptedAgentOwnerBinding = true
 			c, _ := newTurnStateTestContext(t, 715, "fixture-session")
 			c.Set("api_key", &APIKey{ID: 715, GroupID: int64Ptr(715)})
 			body := []byte(strings.ReplaceAll(strings.ReplaceAll(issue842Source, `,"status":"completed"`, ""), `"store":false,`, ""))
+			if mutation == "promoted_instructions" {
+				body = bytes.Replace(body, []byte(`"role":"user"`), []byte(`"role":"system"`), 1)
+			}
 			ctx := svc.WithOpenAIAgentMessageRecovery(context.Background(), c, body, "fixture-session", "gpt-6-astra")
 			switch mutation {
 			case "source_input":
@@ -146,6 +150,22 @@ func TestIssue842OAuthProjectionRejectsChangedSourceOrWire(t *testing.T) {
 			require.NoError(t, err)
 			if mutation == "final_input" {
 				prepared = bytes.Replace(prepared, []byte("readable reasoning842"), []byte("changed reasoning842"), 1)
+			}
+			if mutation == "promoted_instructions" {
+				var decoded map[string]any
+				require.NoError(t, decodeOpenAIJSONUseNumber(prepared, &decoded))
+				projection, ok := any(openAIAgentRecoveryFromContext(preparedCtx)).(interface {
+					configureCodexHistory(*codexOAuthTransformOptions, bool)
+				})
+				require.True(t, ok)
+				var options codexOAuthTransformOptions
+				projection.configureCodexHistory(&options, true)
+				result := applyCodexOAuthTransformWithOptions(decoded, options)
+				require.NoError(t, result.Error)
+				require.Equal(t, "keep task842", decoded["instructions"])
+				delete(decoded, "instructions")
+				prepared, err = json.Marshal(decoded)
+				require.NoError(t, err)
 			}
 			req, err := http.NewRequest(http.MethodPost, "https://fixture.example/v1/responses", bytes.NewReader(prepared))
 			require.NoError(t, err)

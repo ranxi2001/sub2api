@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -95,6 +96,22 @@ type codexTransformResult struct {
 	Error           error
 }
 
+// Per-attempt expectations for a protected HTTP continuation.
+type codexHTTPHistory struct {
+	nativeInputDigest  [32]byte
+	nativeInstructions string
+}
+
+var errCodexHistoryInputChanged = errors.New("protected input changed before Codex conversion")
+
+func openAIAgentRecoveryInputValueDigest(value any) [32]byte {
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		return [32]byte{}
+	}
+	return sha256.Sum256(canonical)
+}
+
 type codexOAuthTransformOptions struct {
 	IsCodexCLI                          bool
 	IsCompact                           bool
@@ -102,6 +119,7 @@ type codexOAuthTransformOptions struct {
 	PreserveToolCallIDs                 bool
 	OmitPromotedSystemMessagesFromInput bool
 	PreserveReadableReplay              bool // explicitly prepared and digest-protected HTTP replay
+	protectedHistory                    *codexHTTPHistory
 	// ResponsesLite selects where an injected hosted tool is declared.
 	ResponsesLite bool
 }
@@ -249,6 +267,13 @@ func applyCodexOAuthTransformWithOptions(reqBody map[string]any, opts codexOAuth
 	if normalizeCodexTools(reqBody) {
 		result.Modified = true
 	}
+	// Only advance the protected input digest across the two native conversions
+	// below. All earlier builders must still match the account's frozen input.
+	history := opts.protectedHistory
+	if history != nil && openAIAgentRecoveryInputValueDigest(reqBody["input"]) != history.nativeInputDigest {
+		result.Error = errCodexHistoryInputChanged
+		return result
+	}
 	// Collect aliases only after prompt/functions/function_call compatibility
 	// has produced the final Responses protocol nodes. Otherwise references
 	// introduced by those migrations can retain the reserved name.
@@ -260,6 +285,15 @@ func applyCodexOAuthTransformWithOptions(reqBody map[string]any, opts codexOAuth
 	result.ToolNameReverse = toolNameReverse
 	if toolNamesChanged {
 		result.Modified = true
+	}
+	// ChatGPT requires system guidance in instructions. Protected history
+	// also keeps the entire message, including non-text fields, as developer.
+	promoted := extractSystemMessagesFromInput(reqBody, opts.OmitPromotedSystemMessagesFromInput && history == nil)
+	if promoted {
+		result.Modified = true
+	}
+	if history != nil && (promoted || toolNamesChanged) {
+		history.nativeInputDigest = openAIAgentRecoveryInputValueDigest(reqBody["input"])
 	}
 	if normalizeCodexToolChoice(reqBody) {
 		result.Modified = true
@@ -273,21 +307,15 @@ func applyCodexOAuthTransformWithOptions(reqBody map[string]any, opts codexOAuth
 		}
 	}
 
-	// ChatGPT internal Codex endpoint does not accept role:"system".
-	// Mirror its text into instructions because Codex OAuth requires it. Some
-	// callers must also keep the guidance in input as developer (notably
-	// Responses JSON object mode), while Chat Completions compatibility can
-	// omit text-only messages after promoting them losslessly.
-	if extractSystemMessagesFromInput(reqBody, opts.OmitPromotedSystemMessagesFromInput) {
-		result.Modified = true
-	}
-
 	// instructions 处理逻辑：根据是否是 Codex CLI 分别调用不同方法
 	if !opts.SkipDefaultInstructions && applyInstructions(reqBody, opts.IsCodexCLI) {
 		result.Modified = true
 	}
 	if isCodexSparkModel(normalizedModel) && applyCodexSparkImageUnsupportedInstructions(reqBody) {
 		result.Modified = true
+	}
+	if history != nil && promoted {
+		history.nativeInstructions, _ = reqBody["instructions"].(string)
 	}
 	// gpt-5.3-codex-spark rejects the image_generation tool upstream (HTTP 400,
 	// param=tools); Codex CLI advertises it by default, so strip it for spark.

@@ -759,7 +759,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			return nil, decodeErr
 		}
 		readableReplay := false
-		if recovery := openAIAgentRecoveryFromContext(ctx); recovery != nil && recovery.omittedHistory {
+		if recovery != nil && recovery.omittedHistory {
 			if err := prepareOpenAI409OAuthReplay(ctx, c, decoded); err != nil {
 				return nil, err
 			}
@@ -772,30 +772,24 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			strings.TrimSpace(gjson.GetBytes(body, "text.format.type").String()),
 			"json_object",
 		)
-		codexResult := codexTransformResult{}
+		options := codexOAuthTransformOptions{
+			IsCodexCLI:                          isCodexCLI,
+			IsCompact:                           isCompactRequest,
+			SkipDefaultInstructions:             compatMessagesBridge || readableReplay,
+			PreserveToolCallIDs:                 compatMessagesBridge,
+			OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
+			ResponsesLite:                       responsesLite,
+		}
+		recovery.configureCodexHistory(&options, GetOpenAIClientTransport(c) != OpenAIClientTransportWS)
+		codexResult := applyCodexOAuthTransformWithOptions(decoded, options)
 		if compatMessagesBridge {
-			codexResult = applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{
-				IsCodexCLI:                          isCodexCLI,
-				IsCompact:                           isCompactRequest,
-				SkipDefaultInstructions:             true,
-				PreserveToolCallIDs:                 true,
-				PreserveReadableReplay:              readableReplay || openAIAgentRecoveryPreservesHistory(ctx),
-				OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
-				ResponsesLite:                       responsesLite,
-			})
 			ensureCodexOAuthInstructionsField(decoded)
 			markDecodedModified()
-		} else {
-			codexResult = applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{
-				IsCodexCLI:                          isCodexCLI,
-				IsCompact:                           isCompactRequest,
-				SkipDefaultInstructions:             readableReplay,
-				PreserveReadableReplay:              readableReplay || openAIAgentRecoveryPreservesHistory(ctx),
-				OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
-				ResponsesLite:                       responsesLite,
-			})
 		}
 		if codexResult.Error != nil {
+			if codexResult.Error == errCodexHistoryInputChanged {
+				return nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
+			}
 			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": codexResult.Error.Error()}})
 			return nil, codexResult.Error
 		}
