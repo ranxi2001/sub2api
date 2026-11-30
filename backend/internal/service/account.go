@@ -221,6 +221,25 @@ func (r TempUnschedulableRule) TriggerWindowMinutes() int {
 	return r.TriggerWindow
 }
 
+// matchesSchedulingGroup accepts both the full account and the scheduler projection.
+func (a *Account) matchesSchedulingGroup(groupID *int64) bool {
+	if a == nil {
+		return false
+	}
+	if groupID == nil {
+		return len(a.GroupIDs) == 0 && len(a.AccountGroups) == 0
+	}
+	if slices.Contains(a.GroupIDs, *groupID) {
+		return true
+	}
+	for _, binding := range a.AccountGroups {
+		if binding.GroupID == *groupID {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *Account) IsActive() bool {
 	return a.Status == StatusActive
 }

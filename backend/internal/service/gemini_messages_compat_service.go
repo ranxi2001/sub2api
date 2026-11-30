@@ -140,7 +140,7 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 	}
 	// 强制平台模式下，分组中找不到账户时回退查询全部
 	_, primaryOnly := primaryOnlyGroupFromContext(ctx)
-	if len(accounts) == 0 && groupID != nil && hasForcePlatform && !primaryOnly {
+	if len(accounts) == 0 && groupID != nil && hasForcePlatform && !primaryOnly && !s.cfg.SimpleModeGroupIsolationEnabled() {
 		accounts, err = s.listSchedulableAccountsOnce(ctx, nil, platform, hasForcePlatform)
 		if err != nil {
 			return nil, fmt.Errorf("query accounts failed: %w", err)
@@ -164,7 +164,7 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 		_ = s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), cacheKey, selected.ID, geminiStickySessionTTL)
 	}
 
-	return s.hydrateSelectedAccount(ctx, selected)
+	return s.hydrateSelectedAccount(ctx, selected, groupID)
 }
 
 // resolvePlatformAndSchedulingMode 解析目标平台和调度模式。
@@ -231,7 +231,7 @@ func (s *GeminiMessagesCompatService) tryStickySessionHit(
 
 	// 检查账号是否需要清理粘性会话
 	// Check if sticky session should be cleared
-	if shouldClearStickySession(account, requestedModel) {
+	if shouldClearStickySession(account, requestedModel) || (s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID)) {
 		_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
 		return nil
 	}
@@ -460,7 +460,14 @@ func (s *GeminiMessagesCompatService) getSchedulableAccount(ctx context.Context,
 	return s.accountRepo.GetByID(ctx, accountID)
 }
 
-func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context, account *Account) (*Account, error) {
+func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context, account *Account, groups ...*int64) (*Account, error) {
+	var groupID *int64
+	if len(groups) > 0 {
+		groupID = groups[0]
+	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() && (account == nil || !account.matchesSchedulingGroup(groupID)) {
+		return nil, ErrNoAvailableAccounts
+	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
@@ -474,7 +481,7 @@ func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context
 	if hydrated == nil {
 		return nil, fmt.Errorf("selected gemini account %d not found during hydration", account.ID)
 	}
-	if !accountAllowedByAPIKeyGroup(ctx, hydrated) {
+	if !accountAllowedByAPIKeyGroup(ctx, hydrated) || (s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(groupID)) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
 	return hydrated, nil
