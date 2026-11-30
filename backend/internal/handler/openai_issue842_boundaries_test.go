@@ -52,7 +52,7 @@ func TestIssue842HTTPBuilderChangesStopBeforeNetwork(t *testing.T) {
 				settingsRepo := &issue842Settings{values: map[string]string{}}
 				switch change {
 				case "namespace":
-					body, err = sjson.Set(body, "input.1.namespace", "semantic-namespace842")
+					body, err = sjson.Set(body, "input.3.namespace", "completed-tool-output")
 				case "system_promotion":
 					body, err = sjson.Set(body, "input.1.role", "system")
 					require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestIssue842HTTPBuilderChangesStopBeforeNetwork(t *testing.T) {
 				answer := issue758Request(t, h, body)
 				u.mu.Lock()
 				defer u.mu.Unlock()
-				if change == "timezone" || change == "system_promotion" {
+				if change != "namespace" || kind == service.AccountTypeOAuth {
 					require.Equal(t, http.StatusOK, answer.Code, answer.Body.String())
 					require.Len(t, u.frames, 1)
 					if change == "system_promotion" {
@@ -82,7 +82,7 @@ func TestIssue842HTTPBuilderChangesStopBeforeNetwork(t *testing.T) {
 						want, err = sjson.Set(want, "input.1.role", "developer")
 						require.NoError(t, err)
 						want, err = sjson.Set(want, "input.2.name", "python__sub2api")
-					} else {
+					} else if change == "timezone" {
 						want, err = sjson.Set(want, "input.1.content", "<environment_context>\n<timezone>"+service.DefaultOpenAIRequestTimezone+"</timezone>\n</environment_context>")
 					}
 					require.NoError(t, err)
