@@ -363,6 +363,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 	var pendingLines []string
 	var terminalFrames strings.Builder
 	status := &anthropicCompatStream{body: resp.Body, pump: &anthropicNativeLinePump{}}
+	toolMarkupGuard := newAnthropicTextToolMarkupGuard(c)
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Split(anthropicSSELineSplit())
@@ -483,6 +484,9 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				return result(), writeNativeAnthropicSemanticFailure(c, []byte(status.upstreamErrPayload), originalModel)
 			}
 			payload, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": failure.errType, "message": failure.message}})
+			if errors.Is(failure.err, errAnthropicToolCallMarkupAsText) {
+				MarkOpsStreamFailure(c, failure.errType, failure.errType, failure.message, http.StatusBadGateway)
+			}
 			MarkOpsStreamError(c, failure.errType, failure.message, http.StatusBadGateway)
 			MarkResponseCommitted(c)
 			_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", payload)
@@ -533,6 +537,22 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				}
 				if event.Type == "error" {
 					return false
+				}
+				if toolMarkupGuard != nil {
+					var object map[string]any
+					if err := json.Unmarshal([]byte(payload), &object); err != nil {
+						status.protocolFailure = "invalid Anthropic event JSON"
+						return false
+					}
+					frames, err := toolMarkupGuard.filter(object, []string{raw})
+					if err != nil {
+						status.readErr = err
+						return false
+					}
+					raw = strings.Join(frames, "")
+					if raw == "" {
+						return true
+					}
 				}
 				if event.Type == "message_stop" || (event.Type == "message_delta" && event.Delta != nil && event.Delta.StopReason != "") {
 					if len(raw) > 2*maxLineSize-terminalFrames.Len() {

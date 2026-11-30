@@ -1025,6 +1025,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	needModelReplace := originalModel != mappedModel
 	clientModel := compositeClientModel(ctx, "")
 	status := &anthropicCompatStream{body: resp.Body, maxLineSize: maxLineSize, pump: &anthropicNativeLinePump{interval: streamInterval}}
+	toolMarkupGuard := newAnthropicTextToolMarkupGuard(c)
 	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	var terminalFrames strings.Builder
 	pendingBytes := 0
@@ -1076,7 +1077,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 
 		dataLineBytes := []byte(dataLine)
-		if !sseEventNeedsJSONParse(eventName, dataLineBytes, useNoopDeltaKeepalive, needModelReplace) {
+		if !sseEventNeedsJSONParse(eventName, dataLineBytes, useNoopDeltaKeepalive, needModelReplace) &&
+			!toolMarkupGuard.needsInspection(eventName, dataLineBytes) {
 			// Fast path: the event is forwarded verbatim. Skip the map decode and
 			// only do the cheap observations that still need the raw payload.
 			if bytes.Contains(dataLineBytes, sseModelFieldBytes) {
@@ -1206,7 +1208,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				block = "event: " + eventName + "\n"
 			}
 			block += "data: " + dataLine + "\n\n"
-			return []string{block}, dataLine, usagePatch, nil
+			output, guardErr := toolMarkupGuard.filter(event, []string{block})
+			return output, dataLine, usagePatch, guardErr
 		}
 
 		newData, err := json.Marshal(event)
@@ -1217,7 +1220,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				block = "event: " + eventName + "\n"
 			}
 			block += "data: " + dataLine + "\n\n"
-			return []string{block}, dataLine, usagePatch, nil
+			output, guardErr := toolMarkupGuard.filter(event, []string{block})
+			return output, dataLine, usagePatch, guardErr
 		}
 
 		block := ""
@@ -1225,7 +1229,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			block = "event: " + eventName + "\n"
 		}
 		block += "data: " + string(newData) + "\n\n"
-		return []string{block}, string(newData), usagePatch, nil
+		output, guardErr := toolMarkupGuard.filter(event, []string{block})
+		return output, string(newData), usagePatch, guardErr
 	}
 
 	clientGone := func(cause error) (*streamingResult, error) {
@@ -1257,6 +1262,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		outputBlocks, data, usagePatch, err := processSSEEvent(pendingEventLines)
 		pendingEventLines = pendingEventLines[:0]
 		pendingBytes = 0
+		if usagePatch != nil {
+			mergeSSEUsagePatch(usage, usagePatch)
+		}
 		if err != nil {
 			if flushErr := flushToolCarry(); flushErr != nil {
 				return flushErr
@@ -1265,6 +1273,11 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if !errors.As(err, &sseErr) || c.Writer.Written() || usage.hasObservedTokens() {
 				message := "upstream stream protocol failure"
 				kind := "stream_protocol_error"
+				if errors.Is(err, errAnthropicToolCallMarkupAsText) {
+					kind = anthropicToolMarkupErrorType
+					message = anthropicToolMarkupErrorMessage
+					MarkOpsStreamFailure(c, kind, kind, message, http.StatusBadGateway)
+				}
 				if sseErr != nil {
 					kind = status.upstreamErrType
 					message = status.upstreamErrMessage
@@ -1279,9 +1292,6 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if firstTokenMs == nil && status.semanticContent {
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
-			}
-			if usagePatch != nil {
-				mergeSSEUsagePatch(usage, usagePatch)
 			}
 		}
 		kind := gjson.Get(data, "type").String()
@@ -1443,6 +1453,10 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream data interval timeout")
 
 		case <-keepaliveCh:
+			if toolMarkupGuard.holding() {
+				resetKeepaliveTimer()
+				continue
+			}
 			if time.Since(lastDataAt) < keepaliveInterval {
 				resetKeepaliveTimer()
 				continue
