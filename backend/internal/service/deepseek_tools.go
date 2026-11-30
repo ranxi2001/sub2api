@@ -112,7 +112,7 @@ func (s *OpenAIGatewayService) PrepareDeepseekToolsRequest(ctx context.Context, 
 	r := &DeepseekToolsRequest{endpoint: endpoint, fileID: fileID, userID: userID, body: body, contentType: contentType,
 		anthropicFiles: strings.HasPrefix(endpoint, "files_") && IsDeepseekFilesAnthropicRequest(c)}
 	switch endpoint {
-	case "files_get", "files_delete":
+	case "files_get", "files_delete", "files_content":
 		owner, err := lookupDeepseekFileBinding(ctx, s.cache, userID, []string{fileID})
 		if err != nil {
 			return nil, err
@@ -190,7 +190,7 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 	if err != nil {
 		return nil, infraerrors.New(http.StatusBadGateway, "api_error", "Invalid DeepSeek upstream URL").WithCause(err)
 	}
-	if (endpoint == "files_get" || endpoint == "files_delete") && (account.ID != r.owner.accountID || r.owner.origin != deepseekStorageOrigin(targetURL)) {
+	if (endpoint == "files_get" || endpoint == "files_delete" || endpoint == "files_content") && (account.ID != r.owner.accountID || r.owner.origin != deepseekStorageOrigin(targetURL)) {
 		return nil, errDeepseekFileNotFound
 	}
 	// These HTTP operations take their arguments in the body or path. Only
@@ -202,7 +202,7 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 
 	method := http.MethodPost
 	switch endpoint {
-	case "files_get":
+	case "files_get", "files_content":
 		method = http.MethodGet
 	case "files_delete":
 		method = http.MethodDelete
@@ -284,6 +284,13 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 		return nil, s.deepseekToolsUpstreamError(ctx, c, account, resp, endpoint)
 	}
 	success := resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
+	if endpoint == "files_content" && success {
+		// Stream only the authenticated, origin-bound API response. Receipt URLs
+		// in stored metadata are never fetched or used as download destinations.
+		writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+		streamDeepseekToolsResponse(c, resp, endpoint)
+		return &DeepseekToolsForwardResult{StatusCode: resp.StatusCode, UpstreamHeaders: resp.Header}, nil
+	}
 	if endpoint == "tts" && success {
 		if err := validateDeepseekAudioResponse(resp); err != nil {
 			return nil, err

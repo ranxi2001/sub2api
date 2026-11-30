@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -188,6 +189,109 @@ func TestDeepseekASRMultipartRouteBoundary(t *testing.T) {
 			require.Equal(t, 200, rec.Code)
 		} else {
 			require.Equal(t, 413, rec.Code)
+		}
+	}
+}
+
+type deepseekClientPolicySettings struct {
+	service.SettingRepository
+	values map[string]string
+}
+
+func (r deepseekClientPolicySettings) GetValue(_ context.Context, key string) (string, error) {
+	return r.values[key], nil
+}
+
+type deepseekPolicyAdmissionBody struct {
+	t        *testing.T
+	admitted *bool
+	io.Reader
+}
+
+func (r deepseekPolicyAdmissionBody) Read(p []byte) (int, error) {
+	r.t.Helper()
+	require.True(r.t, *r.admitted, "candidate selection must not read multipart uploads")
+	return r.Reader.Read(p)
+}
+
+func TestDeepseekMultiGroupConfiguredClientPolicy(t *testing.T) {
+	for _, platform := range []string{service.PlatformDeepseek, service.PlatformComposite} {
+		for _, policy := range []string{"whitelist", "app-server", "blacklist", "delete headers only"} {
+			for _, route := range []struct{ method, path, target string }{
+				{http.MethodPost, "/v1/files", "/v1/files"},
+				{http.MethodPost, "/v1/tools/ocr", "/v1/tools/ocr"},
+				{http.MethodPost, "/v1/tools/asr", "/v1/tools/asr"},
+				{http.MethodGet, "/v1/files", "/v1/files"},
+				{http.MethodGet, "/v1/files/:file_id", "/v1/files/owned"},
+				{http.MethodGet, "/v1/files/:file_id/content", "/v1/files/owned/content"},
+				{http.MethodDelete, "/v1/files/:file_id", "/v1/files/owned"},
+			} {
+				if policy == "delete headers only" && route.method != http.MethodDelete {
+					continue
+				}
+				t.Run(platform+"/"+policy+"/"+route.method+route.path, func(t *testing.T) {
+					cfg := &config.Config{RunMode: config.RunModeSimple}
+					values := map[string]string{}
+					switch policy {
+					case "whitelist", "blacklist":
+						values[service.SettingKeyCodexCLIOnlyWhitelist] = `[{"originator":"fixture-client","ua_contains":["fixture-client/"],"skip_engine_fingerprint":true}]`
+					case "app-server":
+						values[service.SettingKeyCodexCLIOnlyAllowAppServerClients] = "true"
+					}
+					if policy == "blacklist" {
+						values[service.SettingKeyCodexCLIOnlyBlacklist] = `[{"originator":"fixture-client"}]`
+					}
+					settings := service.NewSettingService(deepseekClientPolicySettings{values: values}, cfg)
+					id := int64(1)
+					groups := map[int64]*service.Group{
+						1: {ID: 1, Status: service.StatusActive, Platform: platform, RateMultiplier: 0.1, CodexCLIOnly: true},
+						2: {ID: 2, Status: service.StatusActive, Platform: platform, RateMultiplier: 1, CodexCLIOnly: true},
+					}
+					key := &service.APIKey{ID: 7, UserID: 8, GroupID: &id, GroupIDs: []int64{1, 2}, Group: groups[1], User: &service.User{ID: 8, Balance: 1}}
+					keys := service.NewAPIKeyService(nil, nil, creditFallbackGroups{groups: groups}, nil, nil, nil, cfg)
+					probe := &balanceGroupRouter{available: true}
+					keys.SetGroupRouter(probe)
+					admitted := false
+					r := gin.New()
+					r.Use(gin.HandlerFunc(ModelListingClientPolicy(settings, func(c *gin.Context) {
+						selected, err := selectAPIKeyRequestGroup(c, keys, nil, cfg, key, false)
+						if policy == "blacklist" {
+							require.Equal(t, "NO_ELIGIBLE_API_KEY_GROUP", infraerrors.Reason(err))
+							require.Zero(t, probe.calls)
+							return
+						}
+						require.NoError(t, err)
+						require.Equal(t, int64(1), *selected.GroupID)
+						c.Set(string(ContextKeyAPIKey), selected)
+						admitted = true
+						c.Next()
+					})))
+					r.Use(GroupCodexCLIOnly(settings))
+					r.Handle(route.method, route.path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+					req := httptest.NewRequest(route.method, route.target, nil)
+					req.Header.Set("User-Agent", "fixture-client/1.0")
+					req.Header.Set("Originator", "fixture-client")
+					if policy == "delete headers only" {
+						req.Header.Set("User-Agent", "codex-tui/0.163.0")
+						req.Header.Set("Originator", "codex-tui")
+					} else {
+						req.Header.Set("X-Codex-Window-Id", "fixture-window")
+					}
+					if route.method == http.MethodPost {
+						req.Header.Set("Content-Type", "multipart/form-data; boundary=fixture")
+						req.Body = io.NopCloser(deepseekPolicyAdmissionBody{t, &admitted, strings.NewReader("upload")})
+					} else {
+						req.Body = unreadDeepseekBody{t}
+					}
+					rec := httptest.NewRecorder()
+					r.ServeHTTP(rec, req)
+					if policy == "blacklist" {
+						require.Equal(t, http.StatusForbidden, rec.Code)
+					} else {
+						require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+					}
+				})
+			}
 		}
 	}
 }

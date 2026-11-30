@@ -481,6 +481,7 @@ func RegisterGatewayRoutes(
 		gateway.POST("/files", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_create") }))
 		gateway.GET("/files", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_list") }))
 		gateway.GET("/files/:file_id", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_get/"+c.Param("file_id")) }))
+		gateway.GET("/files/:file_id/content", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_content/"+c.Param("file_id")) }))
 		gateway.DELETE("/files/:file_id", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_delete/"+c.Param("file_id")) }))
 	}
 

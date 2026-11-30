@@ -63,7 +63,7 @@ func deepseekToolsBase(account *Account, anthropic bool) (base string, deriveAnt
 // routing query, without storing credentials embedded in that query.
 func deepseekStorageOrigin(u *url.URL) string {
 	path := strings.TrimRight(u.EscapedPath(), "/")
-	if i := strings.LastIndex(path, "/files/"); i >= 0 && !strings.Contains(path[i+7:], "/") {
+	if i := strings.LastIndex(path, "/files/"); i >= 0 && isValidDeepseekFileID(strings.TrimSuffix(path[i+7:], "/content")) {
 		path = path[:i]
 	} else {
 		for _, suffix := range []string{"/chat/completions", "/responses", "/messages", "/files"} {
@@ -94,11 +94,14 @@ func buildDeepseekToolsURL(account *Account, endpoint, fileID string, anthropic 
 	switch endpoint {
 	case "files_create":
 		path = "/v1/files"
-	case "files_get", "files_delete":
+	case "files_get", "files_delete", "files_content":
 		if !isValidDeepseekFileID(fileID) {
 			return nil, fmt.Errorf("invalid file id for deepseek tools url path")
 		}
 		path = "/v1/files/" + fileID
+		if endpoint == "files_content" {
+			path += "/content"
+		}
 	case "search", "fetch", "ocr", "asr", "tts":
 		if anthropic {
 			return nil, fmt.Errorf("endpoint %s does not support Anthropic files", endpoint)

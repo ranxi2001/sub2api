@@ -85,6 +85,22 @@ func TestDeepseekToolsLimitsBeforeCompositePreread(t *testing.T) {
 	}
 }
 
+func TestDeepseekFileContentRegisteredPlatformGate(t *testing.T) {
+	cfg := &config.Config{Gateway: config.GatewayConfig{MaxBodySize: 2048, TextMaxBodySize: 32}}
+	router := newDeepseekUploadTestRouter(t, cfg, &service.Group{ID: 1, Platform: service.PlatformOpenAI}, &deepseekUploadSlots{})
+	for _, beta := range []bool{false, true} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/files/owned/content", nil)
+		if beta {
+			req.Header.Set("anthropic-beta", "files-api-2025-04-14")
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusNotFound, rec.Code)
+		require.Equal(t, "DeepSeek tools API is not supported for this platform", gjson.GetBytes(rec.Body.Bytes(), "error.message").String())
+		require.Equal(t, beta, gjson.GetBytes(rec.Body.Bytes(), "type").String() == "error")
+	}
+}
+
 type admittedUploadReader struct {
 	t     *testing.T
 	slots *deepseekUploadSlots

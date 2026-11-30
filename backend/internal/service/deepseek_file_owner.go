@@ -358,7 +358,7 @@ const DeepseekToolsGroupKind = "deepseek_tools"
 
 func IsDeepseekToolsRoute(route string) bool {
 	switch route {
-	case "/v1/tools/search", "/v1/tools/fetch", "/v1/tools/ocr", "/v1/tools/asr", "/v1/tools/tts", "/v1/files", "/v1/files/:file_id":
+	case "/v1/tools/search", "/v1/tools/fetch", "/v1/tools/ocr", "/v1/tools/asr", "/v1/tools/tts", "/v1/files", "/v1/files/:file_id", "/v1/files/:file_id/content":
 		return true
 	}
 	return false

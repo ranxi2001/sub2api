@@ -67,7 +67,7 @@ func TestDeepseekOwnershipFollowsWireShapeAndOrigin(t *testing.T) {
 	req = httptest.NewRequest("POST", DefaultDeepseekBaseURL+"/anthropic/v1/messages", nil).WithContext(ctx)
 	require.NoError(t, verifyDeepseekFileDestination(ctx, store, account, req.URL))
 	account.Credentials["api_base_urls"] = map[string]any{APIProtocolAnthropic: "https://different.example/anthropic"}
-	for _, op := range []string{"files_get/own", "files_delete/own"} {
+	for _, op := range []string{"files_get/own", "files_delete/own", "files_content/own"} {
 		c, _ := newDeepseekToolsTestContext("GET", "/v1/files/own", nil)
 		c.Request.Header.Set("anthropic-beta", deepseekFilesBetaHeader)
 		_, err := forwardDeepseekToolsTest(gateway, c, account, 1, op, nil, "")

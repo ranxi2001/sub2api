@@ -199,7 +199,7 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 	}
 
 	// POST 系端点读入 body（multipart/JSON 同样字节读入，Content-Type 原样传
-	// service）；GET/DELETE（files_list/files_get/files_delete）传 nil。
+	// service）；GET/DELETE（文件列表、详情、正文、删除）传 nil。
 	body, err := readGrokVoiceGatewayBody(c)
 	if err != nil {
 		if c.Request.Body == nil {

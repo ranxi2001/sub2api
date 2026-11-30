@@ -25,19 +25,21 @@ func TestDeepseekToolsURLUsesProtocolOrigin(t *testing.T) {
 			account := newDeepseekToolsTestAccount(tc.legacy)
 			account.Credentials["api_protocol"] = tc.protocol
 			account.Credentials["api_base_urls"] = map[string]any{APIProtocolChatCompletions: tc.chat, APIProtocolAnthropic: tc.anthropic}
-			for _, endpoint := range []string{"search", "fetch", "ocr", "asr", "tts", "files_create", "files_get", "files_delete"} {
+			for _, endpoint := range []string{"search", "fetch", "ocr", "asr", "tts", "files_create", "files_get", "files_delete", "files_content"} {
 				path := "/v1/tools/" + endpoint
 				switch endpoint {
 				case "files_create":
 					path = "/v1/files"
 				case "files_get", "files_delete":
 					path = "/v1/files/file-abc_1"
+				case "files_content":
+					path = "/v1/files/file-abc_1/content"
 				}
 				svc := &OpenAIGatewayService{}
 				u, err := buildDeepseekToolsURL(account, endpoint, "file-abc_1", false, svc.validateUpstreamBaseURL)
 				require.NoError(t, err)
 				require.Equal(t, tc.wantBase+path, u.String())
-				if endpoint == "files_create" || endpoint == "files_get" || endpoint == "files_delete" {
+				if endpoint == "files_create" || endpoint == "files_get" || endpoint == "files_delete" || endpoint == "files_content" {
 					u, err = buildDeepseekToolsURL(account, endpoint, "file-abc_1", true, svc.validateUpstreamBaseURL)
 					require.NoError(t, err)
 					require.Equal(t, tc.wantAnthropic+path, u.String())

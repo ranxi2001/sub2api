@@ -35,13 +35,14 @@ const groupClientPolicySettingsKey = "api_key.group_client_policy_settings"
 type modelListingRefresh func(context.Context) ([]*service.APIKey, error)
 
 // ModelListingClientPolicy supplies configured Codex policy during candidate
-// selection for the model directory and bounded JSON tool requests.
+// selection for the model directory and all standalone tool/file requests.
+// Supplying settings does not read an upload body before admission.
 func ModelListingClientPolicy(settings *service.SettingService, auth APIKeyAuthMiddleware) APIKeyAuthMiddleware {
 	return APIKeyAuthMiddleware(func(c *gin.Context) {
 		listing := c.Request.Method == http.MethodGet &&
 			(c.Request.URL.Path == "/v1/models" || c.Request.URL.Path == "/models") &&
 			!c.Request.URL.Query().Has("model") && c.Query("client_version") == ""
-		if settings != nil && (listing || isDeepseekJSONToolRequest(c)) {
+		if settings != nil && (listing || service.IsDeepseekToolsRoute(c.FullPath())) {
 			c.Set(groupClientPolicySettingsKey, settings)
 		}
 		auth(c)
@@ -189,7 +190,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		if group.CodexCLIOnly {
 			value, _ := c.Get(groupClientPolicySettingsKey)
 			settings, _ := value.(*service.SettingService)
-			policy := groupCodexClientPolicy(c, settings, c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead)
+			policy := groupCodexClientPolicy(c, settings, c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead || c.Request.Method == http.MethodDelete)
 			if !service.DetectCodexGroupClient(c, group, policy, body).Matched {
 				return false
 			}
@@ -203,7 +204,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return true
 	}
 	ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, key.UserID)
-	if toolsRoute && c.FullPath() == "/v1/files/:file_id" {
+	if toolsRoute && (c.FullPath() == "/v1/files/:file_id" || c.FullPath() == "/v1/files/:file_id/content") {
 		ctx = service.WithDeepseekGroupFile(ctx, c.Param("file_id"))
 	}
 	if isMultiGroupModelListing(c, key) {

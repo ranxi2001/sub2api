@@ -2385,7 +2385,7 @@ func (s *BillingService) calculateDeepseekToolCost(ctx context.Context, resolver
 		model := usage.Model()
 		group := apiKey.Group
 		ctx = WithResolvedTargetPlatform(ctx, PlatformDeepseek)
-		pricing := matchGroupModelPricingMode(group, model, BillingModePerRequest)
+		pricing := matchGroupModelPricingModeForPlatform(group, model, BillingModePerRequest, PlatformDeepseek)
 		source := PricingSourceGroup
 		if pricing == nil {
 			pricing = resolver.lookupChannelPricingNormalized(ctx, group.ID, model)

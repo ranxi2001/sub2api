@@ -389,6 +389,58 @@ func TestDeepseekToolsOwnedFileErrors(t *testing.T) {
 	}
 }
 
+func TestDeepseekFileContentHandler(t *testing.T) {
+	for _, beta := range []bool{false, true} {
+		for _, outcome := range []string{"complete", "truncated", "read error", "not found"} {
+			t.Run(strconv.FormatBool(beta)+"/"+outcome, func(t *testing.T) {
+				up := &deepseekTestTransport{respond: func(req *http.Request, accountID int64) (*http.Response, error) {
+					require.Equal(t, int64(1), accountID)
+					require.Equal(t, http.MethodGet, req.Method)
+					path := "/v1/files/owned/content"
+					if beta {
+						path = "/anthropic" + path
+						require.Equal(t, "files-api-2025-04-14", req.Header.Get("anthropic-beta"))
+					}
+					require.Equal(t, path, req.URL.Path)
+					require.Empty(t, req.URL.RawQuery)
+					require.True(t, service.HTTPUpstreamRedirectsDisabled(req.Context()))
+					resp := deepseekTestReply(200, strings.NewReader("file bytes"))
+					resp.Header.Set("Content-Type", "application/octet-stream")
+					switch outcome {
+					case "truncated":
+						resp.ContentLength = 100
+					case "read error":
+						resp.Body = io.NopCloser(io.MultiReader(strings.NewReader("file bytes"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+					case "not found":
+						resp = deepseekTestReply(404, strings.NewReader(`{"error":{"message":"File not found"}}`))
+					}
+					return resp, nil
+				}}
+				slots := &deepseekToolsSlotCache{held: map[string]struct{}{}}
+				h, _, commands := newDeepseekProxyHandler(t, 2, up, service.NewConcurrencyService(slots))
+				c, w := fileOwnerTestContext("GET", "/v1/files/owned/content?url=https://untrusted.test", "", service.PlatformDeepseek, "", 7)
+				if beta {
+					c.Request.Header.Set("anthropic-beta", "files-api-2025-04-14")
+				}
+				forward := func() { h.DeepseekTools(c, "files_content/owned") }
+				if outcome == "truncated" || outcome == "read error" {
+					require.PanicsWithValue(t, http.ErrAbortHandler, forward)
+				} else {
+					forward()
+				}
+				if outcome == "not found" {
+					requireDeepseekError(t, w, 404, beta)
+				} else {
+					require.Equal(t, "file bytes", w.Body.String())
+				}
+				require.Equal(t, []int64{1}, up.accounts, "content dispatch must remain bound to its owner")
+				require.Empty(t, commands.commands, "downloads have no billing units")
+				require.Equal(t, 1, slots.releaseCount())
+			})
+		}
+	}
+}
+
 func TestDeepseekToolsAuditPrompt(t *testing.T) {
 	require.Equal(t, "你好\n原始问题", extractDeepseekToolsPromptText(deepseekPromptFields["search"], []byte(`{"query":" \u4f60\u597d ","ori_question":" 原始问题 ","text":"unused"}`)))
 	require.Equal(t, "hello tts", extractDeepseekToolsPromptText(deepseekPromptFields["tts"], []byte(`{"query":"ignored","text":" hello tts "}`)))
@@ -593,7 +645,7 @@ func TestDeepseekConfiguredAccountSwitches(t *testing.T) {
 }
 
 func TestDeepseekModerationBindingBeforeEveryOperation(t *testing.T) {
-	for _, endpoint := range []string{"search", "fetch", "tts", "ocr", "asr", "files_create", "files_get/owned", "files_delete/owned"} {
+	for _, endpoint := range []string{"search", "fetch", "tts", "ocr", "asr", "files_create", "files_get/owned", "files_delete/owned", "files_content/owned"} {
 		t.Run(endpoint, func(t *testing.T) {
 			up := &deepseekTestTransport{}
 			h, repo, commands := newDeepseekProxyHandler(t, 1, up, nil)
@@ -608,6 +660,8 @@ func TestDeepseekModerationBindingBeforeEveryOperation(t *testing.T) {
 				path, body = "/v1/files", "--x--\r\n"
 			case "files_get/owned":
 				method, path, body = "GET", "/v1/files/owned", ""
+			case "files_content/owned":
+				method, path, body = "GET", "/v1/files/owned/content", ""
 			case "files_delete/owned":
 				method, path, body = "DELETE", "/v1/files/owned", ""
 			}
@@ -627,7 +681,7 @@ func TestDeepseekModerationBindingBeforeEveryOperation(t *testing.T) {
 }
 
 func TestDeepseekDisconnectCancelsOrdinaryUpstream(t *testing.T) {
-	for _, endpoint := range []string{"search", "fetch", "asr", "files_create", "files_get/owned", "files_delete/owned"} {
+	for _, endpoint := range []string{"search", "fetch", "asr", "files_create", "files_get/owned", "files_delete/owned", "files_content/owned"} {
 		t.Run(endpoint, func(t *testing.T) {
 			client, disconnect := context.WithCancel(t.Context())
 			defer disconnect()
@@ -647,7 +701,7 @@ func TestDeepseekDisconnectCancelsOrdinaryUpstream(t *testing.T) {
 				c, _ = fileOwnerTestContext("POST", "/v1/files", "--x--\r\n", service.PlatformDeepseek, "", 7)
 				c.Request.Header.Set("Content-Type", "multipart/form-data; boundary=x")
 			}
-			if strings.HasPrefix(endpoint, "files_get") || strings.HasPrefix(endpoint, "files_delete") {
+			if strings.HasPrefix(endpoint, "files_get") || strings.HasPrefix(endpoint, "files_delete") || strings.HasPrefix(endpoint, "files_content") {
 				c, _ = fileOwnerTestContext("GET", "/v1/files/owned", "", service.PlatformDeepseek, "", 7)
 			}
 			c.Request = c.Request.WithContext(client)
@@ -769,7 +823,7 @@ func TestDeepseekTTSHandlerReservesWhatItSettles(t *testing.T) {
 }
 
 func TestDeepseekFilesHaveNoReservation(t *testing.T) {
-	for _, endpoint := range []string{"files_create", "files_list", "files_get/file-1", "files_delete/file-1"} {
+	for _, endpoint := range []string{"files_create", "files_list", "files_get/file-1", "files_delete/file-1", "files_content/file-1"} {
 		require.Zero(t, deepseekToolsInflightEstimate(endpoint, nil), endpoint)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -172,6 +174,79 @@ func TestForwardDeepseekTools_UpstreamClientError(t *testing.T) {
 	require.Equal(t, "bad audio", infraerrors.Message(err))
 	require.False(t, c.Writer.Written())
 	require.Nil(t, result)
+}
+
+type deepseekContentReadCloser struct {
+	t      *testing.T
+	rec    *httptest.ResponseRecorder
+	closed bool
+	io.Reader
+}
+
+func (r *deepseekContentReadCloser) Read(p []byte) (int, error) {
+	r.t.Helper()
+	require.True(r.t, r.rec.Flushed, "content must stream without buffering the whole response")
+	return r.Reader.Read(p)
+}
+
+func (r *deepseekContentReadCloser) Close() error {
+	r.closed = true
+	return nil
+}
+
+func TestDeepseekFileContentBoundStreaming(t *testing.T) {
+	for _, anthropic := range []bool{false, true} {
+		for _, length := range []int64{-1, 96 << 10} {
+			t.Run(strconv.FormatBool(anthropic)+"/length="+strconv.FormatInt(length, 10), func(t *testing.T) {
+				account := newDeepseekToolsTestAccount("https://relay.test/prefix/v1?partition=one")
+				c, rec := newDeepseekToolsTestContext(http.MethodGet, "/v1/files/owned/content?url=http://127.0.0.1/internal", nil)
+				prefix := "https://relay.test/prefix"
+				if anthropic {
+					c.Request.Header.Set("anthropic-beta", deepseekFilesBetaHeader)
+					prefix += "/anthropic"
+				}
+				data := bytes.Repeat([]byte{0, 255, 'a'}, 32<<10)
+				body := &deepseekContentReadCloser{t: t, rec: rec, Reader: bytes.NewReader(data)}
+				up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 200, ContentLength: length, Body: body,
+					Header: http.Header{"Content-Type": {"application/pdf"}, "Content-Disposition": {`attachment; filename="fixture.pdf"`}}}}
+				cache := &testDeepseekFileCache{}
+				svc := &OpenAIGatewayService{cfg: &config.Config{}, cache: cache, httpUpstream: up}
+				uploadURL, err := buildDeepseekToolsURL(account, "files_create", "", anthropic, svc.validateUpstreamBaseURL)
+				require.NoError(t, err)
+				require.NoError(t, cache.SaveDeepseekFile(t.Context(), 1, DeepseekFile{ID: "owned", AccountID: account.ID, Origin: deepseekStorageOrigin(uploadURL)}))
+				for _, userID := range []int64{0, 2} {
+					_, err := forwardDeepseekToolsTest(svc, c, account, userID, "files_content/owned", nil, "")
+					require.ErrorIs(t, err, errDeepseekFileNotFound)
+				}
+				for _, id := range []string{"missing", "../owned", "owned/content", "owned%2fcontent"} {
+					_, err := forwardDeepseekToolsTest(svc, c, account, 1, "files_content/"+id, nil, "")
+					require.ErrorIs(t, err, errDeepseekFileNotFound)
+				}
+				wrong := *account
+				wrong.ID++
+				_, err = forwardDeepseekToolsTest(svc, c, &wrong, 1, "files_content/owned", nil, "")
+				require.ErrorIs(t, err, errDeepseekFileNotFound)
+				moved := newDeepseekToolsTestAccount("https://relay.test/other/v1?partition=one")
+				_, err = forwardDeepseekToolsTest(svc, c, moved, 1, "files_content/owned", nil, "")
+				require.ErrorIs(t, err, errDeepseekFileNotFound)
+				moved = newDeepseekToolsTestAccount("https://relay.test/prefix/v1?partition=two")
+				_, err = forwardDeepseekToolsTest(svc, c, moved, 1, "files_content/owned", nil, "")
+				require.ErrorIs(t, err, errDeepseekFileNotFound)
+				require.Nil(t, up.lastReq, "rejected access must never reach upstream")
+				result, err := forwardDeepseekToolsTest(svc, c, account, 1, "files_content/owned", nil, "")
+				require.NoError(t, err)
+				require.Equal(t, http.MethodGet, up.lastReq.Method)
+				require.Equal(t, prefix+"/v1/files/owned/content?partition=one", up.lastReq.URL.String())
+				require.Equal(t, "Bearer sk-dstest", up.lastReq.Header.Get("Authorization"))
+				require.True(t, HTTPUpstreamRedirectsDisabled(up.lastReq.Context()))
+				require.Equal(t, data, rec.Body.Bytes())
+				require.Equal(t, "application/pdf", rec.Header().Get("Content-Type"))
+				require.Equal(t, `attachment; filename="fixture.pdf"`, rec.Header().Get("Content-Disposition"))
+				require.True(t, body.closed)
+				require.Zero(t, result.Usage.Units)
+			})
+		}
+	}
 }
 
 func TestForwardDeepseekTools_RejectsBadInput(t *testing.T) {
@@ -404,6 +479,51 @@ func TestDeepseekToolsCompositeChannelPricing(t *testing.T) {
 	estimate, priced := gateway.EstimateInflightReservation(t.Context(), key, InflightEstimateRequest{DeepseekTool: &usage})
 	require.True(t, priced)
 	require.InDelta(t, cost.ActualCost, estimate, 1e-12)
+}
+
+func TestDeepseekToolsCompositeGroupPricingIsolation(t *testing.T) {
+	for _, endpoint := range []string{"search", "fetch", "ocr", "asr", "tts"} {
+		usage := DeepseekToolsUsage{Endpoint: endpoint, Units: 3}
+		model := usage.Model()
+		rule := func(platform, pattern string, price float64) ChannelModelPricing {
+			return ChannelModelPricing{Platform: platform, Models: []string{pattern}, BillingMode: BillingModePerRequest, PerRequestPrice: &price}
+		}
+		for _, tc := range []struct {
+			name string
+			rows []ChannelModelPricing
+			want float64
+		}{
+			{"foreign exact falls back to channel", []ChannelModelPricing{rule(PlatformOpenAI, model, 9)}, 0.03},
+			{"foreign wildcard cannot mask DeepSeek", []ChannelModelPricing{rule(PlatformOpenAI, "deepseek-tools-*", 9), rule(PlatformDeepseek, model, 0.07)}, 0.07},
+			{"same name on different platforms", []ChannelModelPricing{rule(PlatformOpenAI, model, 9), rule(PlatformDeepseek, model, 0.07)}, 0.07},
+			{"concrete wildcard before legacy exact", []ChannelModelPricing{rule(PlatformComposite, model, 9), rule(PlatformDeepseek, "deepseek-tools-*", 0.07)}, 0.07},
+			{"legacy composite fallback", []ChannelModelPricing{rule(PlatformOpenAI, model, 9), rule(PlatformComposite, model, 0.05)}, 0.05},
+			{"legacy unscoped fallback", []ChannelModelPricing{rule("", "deepseek-tools-*", 0.05)}, 0.05},
+			{"explicit zero", []ChannelModelPricing{rule(PlatformOpenAI, model, 9), rule(PlatformDeepseek, model, 0)}, 0},
+		} {
+			for _, reverse := range []bool{false, true} {
+				t.Run(endpoint+"/"+tc.name+"/reverse="+strconv.FormatBool(reverse), func(t *testing.T) {
+					rows := append([]ChannelModelPricing(nil), tc.rows...)
+					if reverse {
+						slices.Reverse(rows)
+					}
+					resolver := newResolverWithChannelForPlatform(t, PlatformComposite, []ChannelModelPricing{rule(PlatformDeepseek, model, 0.03)})
+					key := &APIKey{User: &User{ID: 1}, GroupID: groupIDPtr(), Group: &Group{
+						ID: *groupIDPtr(), Platform: PlatformComposite, RateMultiplier: 2, ModelPricing: rows,
+					}}
+					gateway := &OpenAIGatewayService{billingService: resolver.billingService, resolver: resolver}
+					result := &OpenAIForwardResult{Model: model}
+					cost, err := gateway.calculateOpenAIRecordUsageCost(context.WithValue(t.Context(), deepseekSettlementKey{}, &usage), result, key, []string{model},
+						2, 2, 2, 2, UsageTokens{}, "", nil, false, time.Time{})
+					require.NoError(t, err)
+					require.InDelta(t, 6*tc.want, cost.ActualCost, 1e-12)
+					estimate, priced := gateway.EstimateInflightReservation(t.Context(), key, InflightEstimateRequest{DeepseekTool: &usage})
+					require.True(t, priced)
+					require.InDelta(t, cost.ActualCost, estimate, 1e-12)
+				})
+			}
+		}
+	}
 }
 
 func newDeepseekToolsAnthropicFilesAccount(baseURL string) *Account {
