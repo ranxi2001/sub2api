@@ -228,6 +228,9 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 	var messages []AnthropicMessage
 
 	for _, item := range items {
+		if item.Type == "function_call_output" && strings.TrimSpace(item.CallID) == "" {
+			return nil, nil, fmt.Errorf("standalone function_call_output requires native Responses and cannot be represented by Anthropic Messages")
+		}
 		switch {
 		case opts.PreserveFileIDs && item.FileID != "" && (item.Type == "input_file" || item.Type == "input_image"):
 			block, err := responsesMediaPartToAnthropicBlock(ResponsesContentPart{Type: item.Type, FileID: item.FileID}, opts)

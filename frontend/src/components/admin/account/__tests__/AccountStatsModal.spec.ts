@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AccountStatsModal from '../AccountStatsModal.vue'
+import usageChain from '@/components/account/__tests__/fixtures/issue1100-usage-chain.json'
 import type { Account, AccountUsageStatsResponse } from '@/types'
 
 const { getStats } = vi.hoisted(() => ({
@@ -130,6 +131,33 @@ describe('AccountStatsModal upstream errors', () => {
     expect(wrapper.find('.chart-data').exists()).toBe(true)
     wrapper.unmount()
     log.mockRestore()
+  })
+
+  it('issue1100: renders the PostgreSQL-checked 30-day totals without the empty state', async () => {
+    const stats = makeStats(false)
+    Object.assign(stats.summary, usageChain.summary)
+    getStats.mockResolvedValue(stats)
+    const wrapper = await mountModal()
+    expect(wrapper.text()).not.toContain('admin.accounts.stats.noData')
+    expect(wrapper.text()).toContain('$14.00')
+    expect(wrapper.find('.chart-data').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('issue1100: a successful empty history renders zero totals and an empty chart without an error', async () => {
+    const stats = makeStats(false)
+    stats.history = []
+    Object.assign(stats.summary, {
+      total_requests: 0, total_tokens: 0, total_cost: 0,
+      total_user_cost: 0, total_standard_cost: 0, today: null
+    })
+    getStats.mockResolvedValue(stats)
+    const wrapper = await mountModal()
+    expect(wrapper.text()).toContain('admin.dashboard.noDataAvailable')
+    expect(wrapper.text()).toContain('$0.00')
+    expect(wrapper.find('.chart-data').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
 })

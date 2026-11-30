@@ -5,6 +5,10 @@ on:
     paths:
       - '**admin_balance_history**'
       - '**UserBalanceHistoryModal*'
+      - '**UserAutoCredit*'
+      - 'frontend/src/api/autoCredit.ts'
+      - 'frontend/src/i18n/locales/*/autoCredit.ts'
+      - '.github/scripts/vip-credit-user-preview.mjs'
       - '.github/scripts/vip-credit-history-preview.mjs'
       - '.github/workflows/vip-credit-history.yml'
 permissions:
@@ -42,6 +46,16 @@ jobs:
         with:
           name: vip-history-ui-${{ github.event.pull_request.head.sha }}
           path: ${{ runner.temp }}/vip-history-ui
+          if-no-files-found: error
+      - name: Capture customer pending payments and advance history
+        env:
+          SUB2API_PLAYWRIGHT_MODULE: ${{ runner.temp }}/vip-history-browser/node_modules/playwright/index.mjs
+        run: node .github/scripts/vip-credit-user-preview.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/vip-user-ui"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: vip-user-ui-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/vip-user-ui
           if-no-files-found: error
       - name: Frontend production build
         run: pnpm --dir frontend run build

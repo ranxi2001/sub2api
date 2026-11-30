@@ -90,9 +90,11 @@ func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplayWithNamespacePolic
 	return projected, nil
 }
 
-// Match the existing OAuth stateless reasoning contract without its general
-// input filter: no readable content, ciphertext, item or tool relationship is
-// removed. Missing/null summary becomes []; a nonempty summary stays exact.
+// Match the OAuth metadata contract before nativeInputDigest is frozen. For
+// independent inputs, only unsupported internal message metadata is removed;
+// type/id/name/namespace/output and array order remain intact. The later OAuth
+// cleanup must be idempotent, never a reason to rebase a changed final wire.
+// Reasoning keeps its existing stateless projection without a general filter.
 func projectOpenAIOAuthReasoningMetadata(body []byte) ([]byte, error) {
 	var source map[string]any
 	if err := decodeOpenAIJSONUseNumber(body, &source); err != nil {
@@ -101,7 +103,14 @@ func projectOpenAIOAuthReasoningMetadata(body []byte) ([]byte, error) {
 	input, _ := source["input"].([]any)
 	for _, value := range input {
 		item, ok := value.(map[string]any)
-		if !ok || strings.TrimSpace(firstNonEmptyString(item["type"])) != "reasoning" {
+		if !ok {
+			continue
+		}
+		if isStandaloneResponseInputMap(item) {
+			delete(item, "internal_chat_message_metadata_passthrough")
+			continue
+		}
+		if strings.TrimSpace(firstNonEmptyString(item["type"])) != "reasoning" {
 			continue
 		}
 		delete(item, "id")
