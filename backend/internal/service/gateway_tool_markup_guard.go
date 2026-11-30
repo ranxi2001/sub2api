@@ -63,14 +63,14 @@ func newAnthropicTextToolMarkupGuard(c *gin.Context) *anthropicTextToolMarkupGua
 	return &anthropicTextToolMarkupGuard{names: names}
 }
 
-func (g *anthropicTextToolMarkupGuard) needsInspection(eventName string, _ []byte) bool {
+func (g *anthropicTextToolMarkupGuard) needsInspection(eventType string) bool {
 	if g == nil {
 		return false
 	}
 	if g.active || g.rejected {
 		return true
 	}
-	return eventName == "content_block_start"
+	return eventType == "content_block_start"
 }
 
 func (g *anthropicTextToolMarkupGuard) holding() bool {
