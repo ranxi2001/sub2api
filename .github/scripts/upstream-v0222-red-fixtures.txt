@@ -356,3 +356,6 @@ backend/internal/service/openai_standalone_context_boundaries_test.go
 backend/internal/config/deepseek_file_quota_test.go
 backend/internal/service/deepseek_file_quota_test.go
 backend/internal/repository/gateway_cache_deepseek_file_quota_integration_test.go
+
+# Claude recovery terminal fixtures require the matching current gateway and handler helpers.
+backend/internal/handler/gateway_claude_recovery_terminal_test.go

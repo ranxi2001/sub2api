@@ -18,6 +18,14 @@ import (
 
 const claudeRecoveryHold = 300 * time.Second
 const claudeRecoveryKeepalive = 10 * time.Second
+const claudeToolRecoveryResentKey = "claude_tool_recovery_resent"
+
+// This request-level budget survives handing the response back to either SSE
+// reader and the outer failover loop. Consume it before starting the resend,
+// including when that send never produces a usable response.
+func claudeToolRecoveryResent(c *gin.Context) bool {
+	return c != nil && c.GetBool(claudeToolRecoveryResentKey)
+}
 
 type claudeRecoveryChunk struct {
 	data []byte
@@ -329,13 +337,14 @@ func prepareClaudeToolRecoveryWithLimits(ctx context.Context, c *gin.Context, ac
 			return resp, nil, nil
 		}
 		recordClaudeRecoveryAttempt(c, account, attempt, "invalid_text_call", stage.envelope.usage)
-		if attempt == 2 || resend == nil {
+		if attempt == 2 || resend == nil || claudeToolRecoveryResent(c) {
 			return fail(errClaudeRecoveryProtocol, false)
 		}
 		if recoveryCtx.Err() != nil {
 			return fail(recoveryCtx.Err(), true)
 		}
 		_ = resp.Body.Close()
+		c.Set(claudeToolRecoveryResentKey, true)
 		next, sendErr, deliveryFailed := resendClaudeRecoveryWithKeepalive(recoveryCtx, c, resend, heartbeat, hold)
 		if sendErr != nil || next == nil || next.Body == nil || next.StatusCode != http.StatusOK {
 			if next != nil && next.Body != nil {
