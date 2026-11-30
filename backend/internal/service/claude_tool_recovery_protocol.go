@@ -20,7 +20,7 @@ const claudeRecoveryLimit = 1 << 20
 const claudeRecoveryFrames = 16384
 const claudeRecoverySchemaLimit = 64 << 10
 
-var errClaudeRecoveryProtocol = errors.New("Claude text tool recovery rejected an incomplete or ambiguous call")
+var errClaudeRecoveryProtocol = errors.New("claude text tool recovery rejected an incomplete or ambiguous call")
 
 type claudeRecoveryPolicy struct {
 	schemas  map[string]json.RawMessage
@@ -278,9 +278,10 @@ func (e *claudeRecoveryEnvelope) observe(name, payload string) bool {
 		return false
 	}
 	usagePath := ""
-	if kind == "message_start" {
+	switch kind {
+	case "message_start":
 		usagePath = "message.usage"
-	} else if kind == "message_delta" {
+	case "message_delta":
 		usagePath = "usage"
 	}
 	if usagePath != "" {
@@ -454,7 +455,11 @@ func (e *claudeRecoveryEnvelope) recover(p *claudeRecoveryPolicy) ([]byte, bool,
 			event["index"] = mapping[index]
 		}
 		if kind == "message_delta" {
-			event["delta"].(map[string]any)["stop_reason"] = "tool_use"
+			delta, ok := event["delta"].(map[string]any)
+			if !ok {
+				return nil, true, errClaudeRecoveryProtocol
+			}
+			delta["stop_reason"] = "tool_use"
 		}
 		if err := writeClaudeRecoveryEvent(&out, event); err != nil {
 			return nil, true, err
