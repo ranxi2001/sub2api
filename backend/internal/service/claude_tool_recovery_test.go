@@ -302,7 +302,8 @@ func TestClaudeToolRecoveryRoundTrip(t *testing.T) {
 	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
 	_, err = svc.Forward(context.Background(), c, a, parsed)
 	require.NoError(t, err)
-	require.Contains(t, rec.Body.String(), "DONE")
+	text, _, _ = toolMarkupOutput(t, rec.Body.String())
+	require.Contains(t, text, "DONE")
 	require.Len(t, upstream.bodies, 1)
 	for _, id := range ids {
 		require.Equal(t, 2, strings.Count(string(upstream.bodies[0]), id))

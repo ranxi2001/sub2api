@@ -34,6 +34,8 @@ func (w *recoverySignalWriter) Write(p []byte) (int, error) {
 	}
 	return w.ResponseRecorder.Write(p)
 }
+func (w *recoverySignalWriter) WriteString(s string) (int, error) { return w.Write([]byte(s)) }
+
 func (w *recoverySignalWriter) FlushError() error {
 	if w.fault == "flush" {
 		return io.ErrClosedPipe
