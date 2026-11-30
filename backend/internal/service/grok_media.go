@@ -577,21 +577,73 @@ func StableGrokVideoBillingRequestID(taskRequestID string) string {
 // Request may include resolution ("480p"|"720p"|"1080p"); completed status does not
 // document a resolution field — bill resolution from the create-time request snapshot.
 
-// IsGrokVideoStatusBillable matches official success: status == "done" AND non-empty video.url.
-// pending / expired / failed, or done without a video URL, are not billable.
+// IsGrokVideoStatusBillable accepts native done and compatible completed receipts
+// with an output URL. Failed or incomplete receipts never become billable.
 func IsGrokVideoStatusBillable(statusBody []byte) bool {
 	if len(statusBody) == 0 || !gjson.ValidBytes(statusBody) {
 		return false
 	}
-	if !isOfficialGrokVideoStatusDone(statusBody) {
+	if !isGrokVideoStatusComplete(statusBody) {
 		return false
 	}
 	return strings.TrimSpace(gjson.GetBytes(statusBody, "video.url").String()) != ""
 }
 
-func isOfficialGrokVideoStatusDone(statusBody []byte) bool {
-	// Official enum: pending | done | expired | failed.
-	return strings.EqualFold(strings.TrimSpace(gjson.GetBytes(statusBody, "status").String()), "done")
+func isGrokVideoStatusComplete(statusBody []byte) bool {
+	switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(statusBody, "status").String())) {
+	case "done", "completed":
+		return true
+	default:
+		return false
+	}
+}
+
+// normalizeCompatibleGrokVideoStatus validates terminal receipt identity and
+// bridges compatible top-level output into the native video object only with
+// a matching content route. Arbitrary output URLs are never download targets.
+func normalizeCompatibleGrokVideoStatus(body []byte, requestID string) ([]byte, error) {
+	if !gjson.ValidBytes(body) || !isGrokVideoStatusComplete(body) {
+		return body, nil
+	}
+	// Native receipts may omit task IDs. Every ID that is present must agree
+	// with the authenticated lookup, including receipts already carrying video.url.
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" {
+		return nil, fmt.Errorf("grok video lookup task identity is missing")
+	}
+	for _, path := range []string{"request_id", "id", "data.request_id", "data.id", "video.request_id", "video.id", "task_id", "data.task_id", "video.task_id"} {
+		id := strings.TrimSpace(gjson.GetBytes(body, path).String())
+		if id != "" && id != requestID {
+			return nil, fmt.Errorf("grok video task identity mismatch")
+		}
+	}
+	for _, path := range []string{"video.url", "metadata.url"} {
+		if id, ok := grokMediaVideoContentRequestID(gjson.GetBytes(body, path).String()); ok && id != requestID {
+			return nil, fmt.Errorf("grok video content task identity mismatch")
+		}
+	}
+	if !strings.EqualFold(gjson.GetBytes(body, "object").String(), "video") ||
+		gjson.GetBytes(body, "video.url").Exists() {
+		return body, nil
+	}
+	output := gjson.GetBytes(body, "video_url")
+	if output.Type != gjson.String || strings.TrimSpace(output.String()) == "" {
+		return body, nil
+	}
+	if requestID == "" || extractGrokMediaVideoRequestID(body) != requestID {
+		return nil, fmt.Errorf("compatible Grok video task identity mismatch")
+	}
+	content := strings.TrimSpace(gjson.GetBytes(body, "metadata.url").String())
+	if !isGrokMediaVideoContentURL(content, requestID) {
+		return nil, fmt.Errorf("compatible Grok video is missing its task content route")
+	}
+	// Downloads rebuild this route against the configured account origin. The
+	// upstream metadata host and anonymous output URL are never followed here.
+	out, err := sjson.SetBytes(body, "video.url", "/v1/videos/"+url.PathEscape(requestID)+"/content")
+	if err != nil {
+		return nil, fmt.Errorf("normalize compatible Grok video receipt: %w", err)
+	}
+	return out, nil
 }
 
 // ExtractGrokVideoBillingFromStatusBody builds usage units from an official done status.
@@ -788,6 +840,10 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		}
 	}
 	if endpoint == GrokMediaEndpointVideoStatus {
+		respBody, err = normalizeCompatibleGrokVideoStatus(respBody, requestID)
+		if err != nil {
+			return nil, err
+		}
 		sourceURL := grokMediaVideoSourceURL(respBody, requestID)
 		if sourceURL != "" && !s.settingService.IsGrokVideoSourceURLEnabled(ctx) {
 			sourceURL = ""
@@ -801,6 +857,11 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	}
 	writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
 	usage := grokMediaUsageFromResponse(endpoint, requestInfo, respBody)
+	if endpoint == GrokMediaEndpointVideoStatus {
+		// The receipt was checked before response delivery. Use the same task
+		// identity for the pending snapshot, claim, and durable settlement.
+		usage.ResponseID = strings.TrimSpace(requestID)
+	}
 	resultModel := requestModel
 	resultBillingModel := requestModel
 	if endpoint == GrokMediaEndpointVideoStatus {
@@ -887,6 +948,10 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	_ = statusResp.Body.Close()
 	if err != nil {
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+		return nil, err
+	}
+	statusBody, err = normalizeCompatibleGrokVideoStatus(statusBody, requestID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1243,6 +1308,51 @@ func sanitizeGrokMediaForwardBody(endpoint GrokMediaEndpoint, body []byte, conte
 		return body, contentType, nil
 	}
 	switch endpoint {
+	case GrokMediaEndpointVideosGenerations:
+		seen := make(map[string]bool, 4)
+		valid := true
+		gjson.ParseBytes(body).ForEach(func(key, _ gjson.Result) bool {
+			name := strings.ToLower(key.String())
+			switch name {
+			case "duration", "resolution", "n", "seconds":
+				if key.String() != name || seen[name] || name == "seconds" {
+					valid = false
+					return false
+				}
+				seen[name] = true
+			}
+			return true
+		})
+		duration := gjson.GetBytes(body, "duration")
+		if duration.Exists() && (duration.Type != gjson.Number || duration.Float() != float64(duration.Int()) || duration.Int() < 1 || duration.Int() > 15) {
+			valid = false
+		}
+		resolution := gjson.GetBytes(body, "resolution")
+		if resolution.Exists() {
+			switch strings.ToLower(strings.TrimSpace(resolution.String())) {
+			case "480p", "720p", "1080p":
+				valid = valid && resolution.Type == gjson.String
+			default:
+				valid = false
+			}
+		}
+		if n := gjson.GetBytes(body, "n"); n.Exists() && (n.Type != gjson.Number || n.Float() != 1) {
+			valid = false
+		}
+		if !valid {
+			return nil, "", &GrokMediaInputValidationError{Reason: "video generation requires unambiguous duration (integer 1-15), resolution (480p/720p/1080p), and n=1; use duration, not seconds"}
+		}
+		// Pin the same defaults used by the pending billing snapshot. Compatible
+		// providers may otherwise choose a different duration when it is omitted.
+		info := ParseGrokMediaRequest(contentType, body)
+		out, err := sjson.SetBytes(body, "duration", info.DurationSeconds)
+		if err == nil {
+			out, err = sjson.SetBytes(out, "resolution", info.Resolution)
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("pin grok video billing parameters: %w", err)
+		}
+		return out, contentType, nil
 	case GrokMediaEndpointImagesGenerations, GrokMediaEndpointImagesEdits:
 		out, err := applyGrokImagineImageGeometry(body)
 		if err != nil {
@@ -1557,6 +1667,11 @@ func rewriteGrokMediaKnownVideoURL(value *any, proxyURL string) bool {
 		return false
 	}
 	video["url"] = proxyURL
+	// Compatible Videos APIs expose the same output at the top level. Keep
+	// these clients on the authenticated downstream content route as well.
+	if raw, ok := root["video_url"].(string); ok && strings.TrimSpace(raw) != "" {
+		root["video_url"] = proxyURL
+	}
 	return true
 }
 
@@ -1595,22 +1710,31 @@ func rewriteGrokMediaVideoContentURLValue(value *any, requestID, proxyURL string
 }
 
 func isGrokMediaVideoContentURL(rawURL, requestID string) bool {
+	id, ok := grokMediaVideoContentRequestID(rawURL)
+	return ok && id == strings.Trim(requestID, "/")
+}
+
+func grokMediaVideoContentRequestID(rawURL string) (string, bool) {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || parsed.Path == "" {
-		return false
+		return "", false
 	}
 	segments := strings.Split(strings.Trim(parsed.EscapedPath(), "/"), "/")
 	if len(segments) < 3 {
-		return false
+		return "", false
 	}
-	requestID = strings.Trim(requestID, "/")
 	decodedID, err := url.PathUnescape(segments[len(segments)-2])
 	if err != nil {
-		return false
+		return "", false
 	}
-	return segments[len(segments)-3] == "videos" &&
-		decodedID == requestID &&
-		segments[len(segments)-1] == "content"
+	videoRoute := segments[len(segments)-3] == "videos"
+	if len(segments) >= 4 && segments[len(segments)-4] == "videos" {
+		switch segments[len(segments)-3] {
+		case "generations", "edits", "extensions":
+			videoRoute = true
+		}
+	}
+	return decodedID, videoRoute && segments[len(segments)-1] == "content"
 }
 
 func grokMediaContentProxyURL(c *gin.Context, requestID string) string {

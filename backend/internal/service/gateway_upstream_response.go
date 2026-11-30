@@ -901,10 +901,6 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	})
 
 	w := c.Writer
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		return nil, errors.New("streaming not supported")
-	}
 
 	usage := &ClaudeUsage{}
 	var firstTokenMs *int
@@ -998,9 +994,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	// 这样 Anthropic SDK / Claude Code 等客户端能按标准 error 类型解析，UI 能显示具体错误文案，
 	// 服务端 ExtractUpstreamErrorMessage 也能从透传的 body 中提取 message。
 	errorEventSent := false
-	sendErrorEvent := func(reason, message string) {
+	sendErrorEvent := func(reason, message string) error {
 		if errorEventSent {
-			return
+			return nil
 		}
 		errorEventSent = true
 		if message == "" {
@@ -1018,13 +1014,16 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			body = []byte(fmt.Sprintf(`{"type":"error","error":{"type":%q,"message":%q}}`, reason, message))
 		}
 		prepareHeaders()
-		_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", body)
-		flusher.Flush()
+		if _, err := fmt.Fprintf(w, "event: error\ndata: %s\n\n", body); err != nil {
+			return err
+		}
+		return FlushGatewayResponse(w)
 	}
 
 	needModelReplace := originalModel != mappedModel
 	clientModel := compositeClientModel(ctx, "")
 	status := &anthropicCompatStream{body: resp.Body, maxLineSize: maxLineSize, pump: &anthropicNativeLinePump{interval: streamInterval}}
+	toolMarkupGuard := newAnthropicTextToolMarkupGuard(c)
 	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	var terminalFrames strings.Builder
 	pendingBytes := 0
@@ -1076,7 +1075,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 
 		dataLineBytes := []byte(dataLine)
-		if !sseEventNeedsJSONParse(eventName, dataLineBytes, useNoopDeltaKeepalive, needModelReplace) {
+		if !sseEventNeedsJSONParse(eventName, dataLineBytes, useNoopDeltaKeepalive, needModelReplace) &&
+			!toolMarkupGuard.needsInspection(decoded.Type) {
 			// Fast path: the event is forwarded verbatim. Skip the map decode and
 			// only do the cheap observations that still need the raw payload.
 			if bytes.Contains(dataLineBytes, sseModelFieldBytes) {
@@ -1206,7 +1206,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				block = "event: " + eventName + "\n"
 			}
 			block += "data: " + dataLine + "\n\n"
-			return []string{block}, dataLine, usagePatch, nil
+			output, guardErr := toolMarkupGuard.filter(event, []string{block})
+			return output, dataLine, usagePatch, guardErr
 		}
 
 		newData, err := json.Marshal(event)
@@ -1217,7 +1218,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				block = "event: " + eventName + "\n"
 			}
 			block += "data: " + dataLine + "\n\n"
-			return []string{block}, dataLine, usagePatch, nil
+			output, guardErr := toolMarkupGuard.filter(event, []string{block})
+			return output, dataLine, usagePatch, guardErr
 		}
 
 		block := ""
@@ -1225,7 +1227,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			block = "event: " + eventName + "\n"
 		}
 		block += "data: " + string(newData) + "\n\n"
-		return []string{block}, string(newData), usagePatch, nil
+		output, guardErr := toolMarkupGuard.filter(event, []string{block})
+		return output, string(newData), usagePatch, guardErr
 	}
 
 	clientGone := func(cause error) (*streamingResult, error) {
@@ -1257,6 +1260,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		outputBlocks, data, usagePatch, err := processSSEEvent(pendingEventLines)
 		pendingEventLines = pendingEventLines[:0]
 		pendingBytes = 0
+		if usagePatch != nil {
+			mergeSSEUsagePatch(usage, usagePatch)
+		}
 		if err != nil {
 			if flushErr := flushToolCarry(); flushErr != nil {
 				return flushErr
@@ -1265,13 +1271,23 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if !errors.As(err, &sseErr) || c.Writer.Written() || usage.hasObservedTokens() {
 				message := "upstream stream protocol failure"
 				kind := "stream_protocol_error"
+				if errors.Is(err, errAnthropicToolCallMarkupAsText) {
+					kind = anthropicToolMarkupErrorType
+					message = anthropicToolMarkupErrorMessage
+					MarkOpsStreamFailure(c, kind, kind, message, http.StatusBadGateway)
+				}
 				if sseErr != nil {
 					kind = status.upstreamErrType
 					message = status.upstreamErrMessage
 				}
 				MarkOpsStreamError(c, kind, message, http.StatusBadGateway)
 				MarkResponseCommitted(c)
-				sendErrorEvent(kind, message)
+				if deliveryErr := sendErrorEvent(kind, message); deliveryErr != nil {
+					status.clientDisconnected = true
+					// The caller still needs the semantic error for safety policy
+					// classification, even when its notification could not be delivered.
+					return errors.Join(err, deliveryErr)
+				}
 			}
 			return err
 		}
@@ -1279,9 +1295,6 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if firstTokenMs == nil && status.semanticContent {
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
-			}
-			if usagePatch != nil {
-				mergeSSEUsagePatch(usage, usagePatch)
 			}
 		}
 		kind := gjson.Get(data, "type").String()
@@ -1356,7 +1369,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					}
 					MarkOpsStreamError(c, failure.errType, failure.message, http.StatusBadGateway)
 					MarkResponseCommitted(c)
-					sendErrorEvent(failure.errType, failure.message)
+					if err := sendErrorEvent(failure.errType, failure.message); err != nil {
+						return clientGone(err)
+					}
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, failure.err
 				}
 				prepareHeaders()
@@ -1376,7 +1391,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// 客户端未断开，正常的错误处理
 				if errors.Is(ev.err, bufio.ErrTooLong) {
 					logger.LegacyPrintf("service.gateway", "SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, ev.err)
-					sendErrorEvent("response_too_large", fmt.Sprintf("upstream SSE line exceeded %d bytes", maxLineSize))
+					if err := sendErrorEvent("response_too_large", fmt.Sprintf("upstream SSE line exceeded %d bytes", maxLineSize)); err != nil {
+						return clientGone(err)
+					}
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, ev.err
 				}
 				// 上游中途读错误（unexpected EOF / connection reset 等，常见于 HTTP/2 GOAWAY）：
@@ -1408,7 +1425,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				if err := flushToolCarry(); err != nil {
 					return clientGone(err)
 				}
-				sendErrorEvent("stream_read_error", disconnectMsg)
+				if err := sendErrorEvent("stream_read_error", disconnectMsg); err != nil {
+					return clientGone(err)
+				}
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", ev.err)
 			}
 			sawUpstreamLine = true
@@ -1423,7 +1442,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				continue
 			}
 			if len(line)+1 > maxLineSize-pendingBytes {
-				sendErrorEvent("response_too_large", "upstream SSE frame exceeds size limit")
+				if err := sendErrorEvent("response_too_large", "upstream SSE frame exceeds size limit"); err != nil {
+					return clientGone(err)
+				}
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, errAnthropicSSEFrameTooLarge
 			}
 			pendingBytes += len(line) + 1
@@ -1439,7 +1460,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if s.rateLimitService != nil {
 				s.rateLimitService.HandleStreamTimeout(ctx, account, originalModel)
 			}
-			sendErrorEvent("stream_timeout", fmt.Sprintf("upstream stream idle for %s", streamInterval))
+			if err := sendErrorEvent("stream_timeout", fmt.Sprintf("upstream stream idle for %s", streamInterval)); err != nil {
+				return clientGone(err)
+			}
 			return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream data interval timeout")
 
 		case <-keepaliveCh:
@@ -1448,7 +1471,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				continue
 			}
 			keepaliveBlock := "event: ping\ndata: {\"type\": \"ping\"}\n\n"
-			if useNoopDeltaKeepalive && noopDeltaKeepaliveBlockIndex >= 0 {
+			// A held block may never reach the client. Keep the connection alive
+			// without emitting a delta for an unpublished or rejected block.
+			if !toolMarkupGuard.holding() && useNoopDeltaKeepalive && noopDeltaKeepaliveBlockIndex >= 0 {
 				if block, ok := buildClaudeCodeNoopDeltaKeepalive(noopDeltaKeepaliveBlockIndex, noopDeltaKeepaliveDeltaType); ok {
 					keepaliveBlock = block
 				}

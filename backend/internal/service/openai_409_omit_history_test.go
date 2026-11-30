@@ -267,6 +267,57 @@ func TestOpenAI409RebuildRechecksOriginalDeliveryBeforeSend(t *testing.T) {
 	}
 }
 
+func TestOpenAI409HTTPDiscoveryRecoveryPreservesStandaloneInput(t *testing.T) {
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, settingService: NewSettingService(&codexPolicyMigrationRepoStub{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}, nil)}
+	c, _ := newTurnStateTestContext(t, 715, "fixture-session")
+	c.Set("api_key", &APIKey{ID: 715, GroupID: int64Ptr(715)})
+	SetOpenAIHTTPResponseOwner(c, 715, 715)
+	seed := []byte(`{"model":"gpt-6-astra","input":[{"role":"user","content":"Find tools for the existing task."}]}`)
+	ctx := svc.WithOpenAIAgentMessageRecovery(context.Background(), c, seed, "fixture-session", "gpt-6-astra")
+	req, err := http.NewRequest(http.MethodPost, "https://native.example/v1/responses", bytes.NewReader(seed))
+	require.NoError(t, err)
+	finish, err := svc.prepareOpenAIAgentRecoveryAttempt(ctx, &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth}, req)
+	require.NoError(t, err)
+	const call = `{"type":"tool_search_call","call_id":"call_discovery","execution":"client","status":"completed","arguments":{"query":"inspect"}}`
+	const result = `{"type":"tool_search_output","call_id":"call_discovery","execution":"client","status":"completed","tools":[{"type":"function","name":"inspect","parameters":{"type":"object"}}]}`
+	const standalone = `{"type":"function_call_output","id":"fco_ide","namespace":"agent","name":"ide_context","output":"Active file: main.go"}`
+	opaque := gjson.Get(issue715OpaqueBody, "input.0").Raw
+	c.Request = c.Request.WithContext(ctx)
+	require.NoError(t, observeOpenAIAgentRecoveryOutput(c, []byte(`{"type":"response.completed","response":{"id":"resp_discovery","status":"completed","output":[`+opaque+`,`+call+`]}}`), true))
+	finish(true)
+	// The HTTP recovery consumes the actually observed call and its committed
+	// delivery proof. The independent context contributes no invocation evidence.
+	body := []byte(`{"model":"gpt-6-astra","tools":[{"type":"tool_search"}],"input":[` + opaque + `,` + call + `,` + result + `,` + standalone + `,{"role":"user","content":"Continue with the discovered tools."}]}`)
+	ctx = svc.WithOpenAIAgentMessageRecovery(context.Background(), c, body, "fixture-session", "gpt-6-astra")
+	next, clean, changed, err := svc.TryRebuildOpenAI409History(ctx, c, body, "fixture-session", "gpt-6-astra", openAIAgentRecoveryError("owner_unavailable"))
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.JSONEq(t, standalone, gjson.GetBytes(clean, "input.3").Raw)
+
+	orphan, err := sjson.SetBytes(body, "input.2.call_id", "call_never_issued")
+	require.NoError(t, err)
+	orphanCtx := svc.WithOpenAIAgentMessageRecovery(context.Background(), c, orphan, "fixture-session", "gpt-6-astra")
+	_, refused, rebuilt, err := svc.TryRebuildOpenAI409History(orphanCtx, c, orphan, "fixture-session", "gpt-6-astra", openAIAgentRecoveryError("owner_unavailable"))
+	require.Error(t, err, "standalone context cannot supply a missing discovery invocation")
+	require.False(t, rebuilt)
+	require.Equal(t, orphan, refused)
+
+	var decoded map[string]any
+	require.NoError(t, decodeOpenAIJSONUseNumber(clean, &decoded))
+	require.NoError(t, prepareOpenAI409OAuthReplay(next, c, decoded))
+	transformed := applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{PreserveReadableReplay: true})
+	require.NoError(t, transformed.Error)
+	wire, err := json.Marshal(decoded)
+	require.NoError(t, err)
+	require.JSONEq(t, standalone, gjson.GetBytes(wire, "input.3").Raw)
+	require.NotContains(t, gjson.GetBytes(wire, "instructions").String(), "Active file: main.go")
+	req, err = http.NewRequest(http.MethodPost, "https://native.example/v1/responses", bytes.NewReader(wire))
+	require.NoError(t, err)
+	finish, err = svc.prepareOpenAIAgentRecoveryAttempt(next, &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth}, req)
+	require.NoError(t, err)
+	finish(false)
+}
+
 func TestOpenAI409OAuthReplayKeepsOriginalSnapshotAndFinalControls(t *testing.T) {
 	for _, mode := range []string{"unchanged", "tools_removed", "insert_instructions", "replace_instructions"} {
 		t.Run(mode, func(t *testing.T) {

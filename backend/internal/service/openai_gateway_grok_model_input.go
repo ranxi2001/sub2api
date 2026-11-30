@@ -32,6 +32,13 @@ func sanitizeGrokResponsesModelInput(body []byte) ([]byte, error) {
 	if err := decoder.Decode(&items); err != nil {
 		return nil, fmt.Errorf("parse Grok Responses model input: %w", err)
 	}
+	for _, raw := range items {
+		item, ok := raw.(map[string]any)
+		if ok && item["type"] == "function_call_output" && item["namespace"] == "agent" &&
+			firstNonEmptyGrokString(item["call_id"], item["tool_call_id"]) == "" {
+			return nil, fmt.Errorf("standalone agent context requires native Responses and cannot be represented by Grok")
+		}
+	}
 	callIDs, outputIDs := pairGrokReplayCallIDs(items)
 	filtered := make([]any, 0, len(items))
 	pendingOutputImages := make([]grokToolOutputImage, 0)

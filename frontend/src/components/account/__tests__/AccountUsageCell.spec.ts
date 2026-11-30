@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import AccountUsageCell from '../AccountUsageCell.vue'
+import usageChain from './fixtures/issue1100-usage-chain.json'
 import type { Account, AccountUsageInfo } from '@/types'
 
 const { getUsage } = vi.hoisted(() => ({
@@ -1594,6 +1595,27 @@ describe('AccountUsageCell', () => {
   expect(getUsage).toHaveBeenCalledWith(2004)
   expect(wrapper.text()).toContain('5h|100|106540000')
   expect(wrapper.text()).toContain('7d|100|106540000')
+  })
+
+  it('issue1100: persisted OpenAI Key contract completes loading and displays account charges', async () => {
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 1100, platform: 'openai', type: 'apikey' }),
+        todayStats: null,
+        todayStatsLoading: true
+      },
+      global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    expect(wrapper.find('.animate-pulse').exists()).toBe(true)
+    // Go validates this same contract against migrated PostgreSQL and handlers.
+    await wrapper.setProps({ todayStats: usageChain.today, todayStatsLoading: false })
+    await flushPromises()
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
+    expect(wrapper.text()).toContain('100')
+    expect(wrapper.text()).toContain('A $2.00')
+    expect(wrapper.text()).toContain('U $3.00')
+    expect(getUsage).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('Key 账号会展示 today stats 徽章并带 A/U 提示', async () => {

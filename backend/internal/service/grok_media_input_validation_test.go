@@ -77,6 +77,36 @@ func TestPrepareGrokImageEditSourceLimit(t *testing.T) {
 	}
 }
 
+func TestGrokVideoGenerationPinsBillingDefaults(t *testing.T) {
+	for _, body := range []string{
+		`{"model":"grok-imagine-video","prompt":"waves"}`,
+		`{"model":"grok-imagine-video","prompt":"waves","duration":5,"resolution":"720p","n":1}`,
+	} {
+		info := ParseGrokMediaRequest("application/json", []byte(body))
+		out, contentType, err := sanitizeGrokMediaForwardBody(GrokMediaEndpointVideosGenerations, []byte(body), "application/json")
+		require.NoError(t, err)
+		require.Equal(t, "application/json", contentType)
+		require.EqualValues(t, info.DurationSeconds, gjson.GetBytes(out, "duration").Int())
+		require.Equal(t, info.Resolution, gjson.GetBytes(out, "resolution").String())
+		require.Equal(t, "waves", gjson.GetBytes(out, "prompt").String())
+	}
+}
+
+func TestGrokVideoGenerationRejectsAmbiguousBillingParameters(t *testing.T) {
+	for _, fields := range []string{
+		`"duration":0`, `"duration":16`, `"duration":1.5`, `"duration":"5"`,
+		`"seconds":5`, `"duration":5,"duration":6`, `"Duration":5`,
+		`"resolution":"4k"`, `"resolution":720`, `"Resolution":"720p"`,
+		`"n":2`, `"n":1,"n":2`,
+	} {
+		body := []byte(`{"model":"grok-imagine-video","prompt":"waves",` + fields + `}`)
+		out, _, err := sanitizeGrokMediaForwardBody(GrokMediaEndpointVideosGenerations, body, "application/json")
+		var validation *GrokMediaInputValidationError
+		require.ErrorAs(t, err, &validation, fields)
+		require.Nil(t, out)
+	}
+}
+
 func TestGrokMediaInternalErrorsAreNotInputValidation(t *testing.T) {
 	for _, test := range []struct {
 		name    string

@@ -1,0 +1,19 @@
+{
+  "today": {
+    "requests": 1,
+    "tokens": 100,
+    "cost": 2,
+    "standard_cost": 5,
+    "user_cost": 3,
+    "lifetime_tokens": 1500,
+    "lifetime_cost": 30,
+    "lifetime_status": "ready"
+  },
+  "summary": {
+    "total_requests": 3,
+    "total_tokens": 700,
+    "total_cost": 14,
+    "total_user_cost": 21,
+    "total_standard_cost": 35
+  }
+}

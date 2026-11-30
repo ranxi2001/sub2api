@@ -27,10 +27,13 @@ func (s *OpenAIGatewayService) PrepareOpenAIAgentReplayBody(body []byte) ([]byte
 	return normalizeOpenAIReplayMetadata(body)
 }
 
-// Derive the selected account's native input from the immutable source before
-// other builders run. OAuth stateless metadata and administrator-enabled manual
-// timezone normalization are the only permitted projections here.
+// Preserve the historical caller contract without opting into HTTP namespace stripping.
 func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context, account *Account, body []byte) (context.Context, []byte, error) {
+	return s.prepareOpenAIAgentOAuthReplayForTransport(ctx, account, body, false)
+}
+
+// Each account attempt derives its expected input from the immutable client history.
+func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplayForTransport(ctx context.Context, account *Account, body []byte, clientHTTP bool) (context.Context, []byte, error) {
 	r := openAIAgentRecoveryFromContext(ctx)
 	if r == nil || !r.disableOwnerBinding || !r.preservesHistory() || r.omittedHistory || r.omitted400History || account == nil || !account.IsOpenAI() {
 		return ctx, body, nil
@@ -39,7 +42,8 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 		openAI409ControlsDigest(body) != openAI409ControlsDigest(r.replaySource) {
 		return ctx, nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
 	}
-	projected, err := s.projectOpenAIAgentAccountReplay(ctx, account, r.replaySource, "http")
+	stripNamespaces := clientHTTP && !r.disallowLearning && !account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIResponsesFlattenNamespacesEnabled()
+	projected, err := s.projectOpenAIAgentAccountReplayWithNamespacePolicy(ctx, account, r.replaySource, "http", stripNamespaces)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -60,29 +64,37 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentOAuthReplay(ctx context.Context
 	return context.WithValue(ctx, openAIAgentRecoveryContextKey{}, &private), next, nil
 }
 
+// Historical callers, including native WS overlays, retain namespaces.
 func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplay(ctx context.Context, account *Account, source []byte, transport string) ([]byte, error) {
+	return s.projectOpenAIAgentAccountReplayWithNamespacePolicy(ctx, account, source, transport, false)
+}
+
+func (s *OpenAIGatewayService) projectOpenAIAgentAccountReplayWithNamespacePolicy(ctx context.Context, account *Account, source []byte, transport string, stripNamespaces bool) ([]byte, error) {
 	projected := append([]byte(nil), source...)
 	if account.UsesOpenAICodexProtocol() {
 		var err error
 		projected, err = projectOpenAIOAuthReasoningMetadata(projected)
+		if err == nil && stripNamespaces {
+			projected, err = stripOpenAIResponsesInputNamespaces(projected, true)
+		}
 		if err != nil {
 			return nil, err
 		}
 	}
 	// Auto mode retains its existing transport-boundary body preservation.
 	projected = s.normalizeRequestTimezone(ctx, account, projected, transport)
-	// An opaque item's readable envelope is part of its protected identity,
-	// even when role=user makes it eligible for the general timezone builder.
-	// Refuse that projection; never authorize it by replacing the item proof.
+	// Account projections must preserve the complete identity of every opaque item.
 	if !slices.Equal(openAIAgentRecoveryItemDigests(source), openAIAgentRecoveryItemDigests(projected)) {
 		return nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
 	}
 	return projected, nil
 }
 
-// Match the existing OAuth stateless reasoning contract without its general
-// input filter: no readable content, ciphertext, item or tool relationship is
-// removed. Missing/null summary becomes []; a nonempty summary stays exact.
+// Match the OAuth metadata contract before nativeInputDigest is frozen. For
+// independent inputs, only unsupported internal message metadata is removed;
+// type/id/name/namespace/output and array order remain intact. The later OAuth
+// cleanup must be idempotent, never a reason to rebase a changed final wire.
+// Reasoning keeps its existing stateless projection without a general filter.
 func projectOpenAIOAuthReasoningMetadata(body []byte) ([]byte, error) {
 	var source map[string]any
 	if err := decodeOpenAIJSONUseNumber(body, &source); err != nil {
@@ -91,7 +103,14 @@ func projectOpenAIOAuthReasoningMetadata(body []byte) ([]byte, error) {
 	input, _ := source["input"].([]any)
 	for _, value := range input {
 		item, ok := value.(map[string]any)
-		if !ok || strings.TrimSpace(firstNonEmptyString(item["type"])) != "reasoning" {
+		if !ok {
+			continue
+		}
+		if isStandaloneResponseInputMap(item) {
+			delete(item, "internal_chat_message_metadata_passthrough")
+			continue
+		}
+		if strings.TrimSpace(firstNonEmptyString(item["type"])) != "reasoning" {
 			continue
 		}
 		delete(item, "id")

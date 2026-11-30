@@ -226,6 +226,9 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 	var messages []AnthropicMessage
 
 	for _, item := range items {
+		if item.Type == "function_call_output" && strings.TrimSpace(item.CallID) == "" {
+			return nil, nil, fmt.Errorf("standalone function_call_output requires native Responses and cannot be represented by Anthropic Messages")
+		}
 		switch {
 		case item.Role == "system" || item.Role == "developer":
 			text := extractTextFromContent(item.Content)
