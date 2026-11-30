@@ -1284,7 +1284,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				MarkResponseCommitted(c)
 				if deliveryErr := sendErrorEvent(kind, message); deliveryErr != nil {
 					status.clientDisconnected = true
-					return deliveryErr
+					// The caller still needs the semantic error for safety policy
+					// classification, even when its notification could not be delivered.
+					return errors.Join(err, deliveryErr)
 				}
 			}
 			return err

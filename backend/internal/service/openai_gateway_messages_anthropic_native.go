@@ -495,7 +495,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 			}
 			if deliveryErr != nil {
 				markDisconnected()
-				return result(), fmt.Errorf("stream usage incomplete: client disconnected: %w", deliveryErr)
+				return result(), errors.Join(failure.err, fmt.Errorf("stream usage incomplete: client disconnected: %w", deliveryErr))
 			}
 		}
 		return result(), failure.err

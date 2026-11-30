@@ -100,21 +100,29 @@ func requireToolMarkupNoReplay(t *testing.T, err error) {
 	require.False(t, errors.As(err, &replay), "held content and delivery failures must not request failover")
 }
 
-// Only the markup error frame fails. Earlier Writes and Flushes succeed.
+// Only the selected error frame fails. Earlier Writes and Flushes succeed.
 type toolMarkupErrorDeliveryWriter struct {
 	*httptest.ResponseRecorder
 	fault                           string
+	errorType                       string
 	failed                          bool
 	errorWrites, writesAfterFailure int
 	flushesAfterFailure             int
 	pings                           chan struct{}
 }
 
+func (w *toolMarkupErrorDeliveryWriter) errorMarker() string {
+	if w.errorType != "" {
+		return w.errorType
+	}
+	return anthropicToolMarkupErrorType
+}
+
 func (w *toolMarkupErrorDeliveryWriter) Write(p []byte) (int, error) {
 	if w.failed {
 		w.writesAfterFailure++
 	}
-	if strings.Contains(string(p), anthropicToolMarkupErrorType) {
+	if strings.Contains(string(p), w.errorMarker()) {
 		w.errorWrites++
 		if w.fault == "write" {
 			w.failed = true
@@ -140,7 +148,7 @@ func (w *toolMarkupErrorDeliveryWriter) FlushError() error {
 		w.flushesAfterFailure++
 		return io.ErrClosedPipe
 	}
-	if w.fault == "flush" && strings.Contains(w.Body.String(), anthropicToolMarkupErrorType) {
+	if w.fault == "flush" && strings.Contains(w.Body.String(), w.errorMarker()) {
 		w.failed = true
 		return io.ErrClosedPipe
 	}
@@ -175,6 +183,7 @@ func TestAnthropicToolMarkupGuardTerminalDeliveryFailure(t *testing.T) {
 				body := &toolMarkupObservedBody{ReadCloser: io.NopCloser(strings.NewReader(toolMarkupReaderPrefix(t, "rejected") + toolMarkupReaderEnding(t))), closed: make(chan struct{})}
 				result, err := h.run(body)
 				require.ErrorIs(t, err, io.ErrClosedPipe)
+				require.ErrorIs(t, err, errAnthropicToolCallMarkupAsText)
 				requireToolMarkupNoReplay(t, err)
 				require.NotNil(t, result)
 				require.True(t, result.clientDisconnect)
@@ -201,6 +210,33 @@ func TestAnthropicToolMarkupGuardTerminalDeliveryFailure(t *testing.T) {
 				requireToolMarkupBodyClosed(t, body)
 			})
 		}
+	}
+}
+
+func TestAnthropicToolMarkupGuardSafetyErrorSurvivesDeliveryFailure(t *testing.T) {
+	for _, fault := range []string{"write", "flush"} {
+		t.Run(fault, func(t *testing.T) {
+			writer := &toolMarkupErrorDeliveryWriter{ResponseRecorder: httptest.NewRecorder(), fault: fault, errorType: "safety_error"}
+			h := newToolMarkupReaderHarness("native", writer)
+			wire := toolMarkupReaderPrefix(t, "rejected") + toolMarkupReaderFrame(t, map[string]any{
+				"type": "error", "error": map[string]any{"type": "safety_error", "message": "synthetic rejection"},
+			})
+			body := &toolMarkupObservedBody{ReadCloser: io.NopCloser(strings.NewReader(wire)), closed: make(chan struct{})}
+			result, err := h.run(body)
+			require.ErrorIs(t, err, io.ErrClosedPipe)
+			var semantic *sseStreamErrorEventError
+			require.ErrorAs(t, err, &semantic, "Forward must still classify the upstream rejection")
+			require.True(t, isAnthropicCompatSafetyRejection([]byte(semantic.RawData)))
+			require.False(t, errors.Is(err, errAnthropicToolCallMarkupAsText))
+			requireToolMarkupNoReplay(t, err)
+			require.NotNil(t, result)
+			require.True(t, result.clientDisconnect)
+			require.Equal(t, 2, result.usage.InputTokens)
+			require.Equal(t, 1, writer.errorWrites)
+			require.Zero(t, writer.writesAfterFailure)
+			require.Zero(t, writer.flushesAfterFailure)
+			requireToolMarkupBodyClosed(t, body)
+		})
 	}
 }
 
