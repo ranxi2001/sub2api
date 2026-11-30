@@ -59,7 +59,7 @@ func TestDeepseekUploadQuotaAtomicAcrossGateways(t *testing.T) {
 	f.Bytes = 3
 	require.Error(t, b.CommitDeepseekFileUpload(ctx, 8, f, replacement), "a hold is scoped to its user")
 	require.NoError(t, b.CommitDeepseekFileUpload(ctx, 7, f, replacement))
-	require.EqualValues(t, 1, rdb.HLen(ctx, deepseekUploadHolds(7)).Val(), "commit atomically consumes its hold")
+	require.Len(t, rdb.HGetAll(ctx, deepseekUploadHolds(7)).Val(), 1, "commit atomically consumes its hold")
 	_, err = a.ReserveDeepseekFileUpload(ctx, 7, 1, 3, 10)
 	require.ErrorIs(t, err, service.ErrDeepseekFileQuota)
 	require.NoError(t, a.DeleteDeepseekFile(ctx, 7, 9, "committed"))
