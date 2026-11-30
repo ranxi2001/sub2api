@@ -1,0 +1,52 @@
+name: Issue1118 frozen candidate external acceptance
+
+on:
+  push:
+    branches: [acceptance/issue1118-stream-delivery-20261130]
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    if: github.ref == 'refs/heads/acceptance/issue1118-stream-delivery-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+    steps:
+      - name: Initialize manifest before checkout and toolchain setup
+        env:
+          HARNESS_SHA: ${{ github.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/issue1118-acceptance"
+          printf '{"status":"runner_not_started","harness_sha":"%s","candidate_tested_sha":"7c26128fe383744673bca02ce2bd6f0ef8aaa6e0","baseline_production_sha":"b4f50b6e79286318a18fdb753e5ea6d4b6719560","candidate_check":false}\n' "$HARNESS_SHA" > "$RUNNER_TEMP/issue1118-acceptance/manifest.json"
+      - name: Checkout acceptance harness
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: harness
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout complete immutable candidate
+        uses: actions/checkout@v6
+        with:
+          ref: 7c26128fe383744673bca02ce2bd6f0ef8aaa6e0
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: candidate/backend/go.mod
+          cache-dependency-path: candidate/backend/go.sum
+      - name: Serial isolated RED counterexamples then full GREEN race selection
+        run: python3 "$GITHUB_WORKSPACE/harness/.github/scripts/issue1118-stream-delivery.py"
+      - name: Upload raw JSON, stderr, exit codes and manifest
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: issue1118-acceptance-7c26128fe383744673bca02ce2bd6f0ef8aaa6e0-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/issue1118-acceptance/
+          if-no-files-found: error
+          retention-days: 14
