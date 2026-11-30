@@ -70,7 +70,7 @@ func TestClaudeToolRecoveryHoldKeepaliveCancel(t *testing.T) {
 				}
 			}()
 			attempts := 0
-			_, result, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { attempts++; return nil, errors.New("must not retry") }, time.Second, 10*time.Millisecond)
+			_, result, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, claudeTextRecoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { attempts++; return nil, errors.New("must not retry") }, time.Second, 10*time.Millisecond)
 			require.Error(t, err)
 			require.NotNil(t, result)
 			require.True(t, result.clientDisconnect)
@@ -104,7 +104,7 @@ func TestClaudeToolRecoveryTerminalDeliveryFailure(t *testing.T) {
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(bad))}
 			}
 			attempts := 0
-			_, result, err := prepareClaudeToolRecovery(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), response(), func(context.Context) (*http.Response, error) { attempts++; return response(), nil })
+			_, result, err := prepareClaudeToolRecovery(context.Background(), c, claudeTextRecoveryTestAccount(), []byte(recoveryTestWire), response(), func(context.Context) (*http.Response, error) { attempts++; return response(), nil })
 			require.ErrorIs(t, err, errClaudeRecoveryProtocol)
 			require.ErrorIs(t, err, io.ErrClosedPipe)
 			require.Equal(t, 1, attempts)
@@ -153,7 +153,7 @@ func TestClaudeToolRecoveryLimitsReleaseExactBytes(t *testing.T) {
 			}
 			calls := 0
 			resp := &http.Response{StatusCode: 200, Body: source}
-			out, _, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { calls++; return nil, nil }, hold, time.Second)
+			out, _, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, claudeTextRecoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { calls++; return nil, nil }, hold, time.Second)
 			require.NoError(t, err)
 			data, err := io.ReadAll(out.Body)
 			require.NoError(t, err)
@@ -178,7 +178,7 @@ func TestClaudeToolRecoveryDoesNotRetryAfterDelivery(t *testing.T) {
 	wire := recoveryTestSSE(t, "text", "msg_bad", toolMarkupFixture, "end_turn", 20)
 	resp := &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(wire))}
 	calls := 0
-	out, _, err := prepareClaudeToolRecovery(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { calls++; return nil, nil })
+	out, _, err := prepareClaudeToolRecovery(context.Background(), c, claudeTextRecoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { calls++; return nil, nil })
 	require.NoError(t, err)
 	require.Same(t, resp, out)
 	require.Zero(t, calls)
@@ -193,7 +193,7 @@ func TestClaudeToolRecoveryIdleAndTruncation(t *testing.T) {
 	defer func() { _ = w.Close() }()
 	resp := &http.Response{StatusCode: 200, Body: r}
 	attempts := 0
-	_, result, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { attempts++; return nil, nil }, time.Second, time.Second, 10*time.Millisecond)
+	_, result, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, claudeTextRecoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { attempts++; return nil, nil }, time.Second, time.Second, 10*time.Millisecond)
 	require.ErrorIs(t, err, errAnthropicNativeStreamIdle)
 	require.NotNil(t, result)
 	require.False(t, result.clientDisconnect)
@@ -206,7 +206,7 @@ func TestClaudeToolRecoveryIdleAndTruncation(t *testing.T) {
 	c, _ = gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
 	resp = &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(wire))}
-	resp, _, err = prepareClaudeToolRecovery(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, nil)
+	resp, _, err = prepareClaudeToolRecovery(context.Background(), c, claudeTextRecoveryTestAccount(), []byte(recoveryTestWire), resp, nil)
 	require.NoError(t, err)
 	data, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -234,7 +234,7 @@ func TestClaudeToolRecoveryRefusesSemanticErrorAndMixedCalls(t *testing.T) {
 			}
 			attempts := 0
 			resp := &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(wire))}
-			resp, _, err := prepareClaudeToolRecovery(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { attempts++; return nil, nil })
+			resp, _, err := prepareClaudeToolRecovery(context.Background(), c, claudeTextRecoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { attempts++; return nil, nil })
 			require.NoError(t, err)
 			data, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
@@ -267,7 +267,7 @@ func TestClaudeToolRecoveryResendHeaderWaitKeepalive(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(good))}, nil
 			}
-			resp, result, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(bad))}, resend, time.Second, 10*time.Millisecond)
+			resp, result, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, claudeTextRecoveryTestAccount(), []byte(recoveryTestWire), &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(bad))}, resend, time.Second, 10*time.Millisecond)
 			require.Equal(t, 1, attempts)
 			if fault == "" {
 				require.NoError(t, err)

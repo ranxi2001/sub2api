@@ -22,7 +22,7 @@ import (
 const recoveryTestWire = `{"model":"claude-opus-5-5","stream":true,"max_tokens":8192,"tools":[{"name":"Bash","input_schema":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}}],"messages":[{"role":"user","content":"continue synthetic task"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_prior","name":"Bash","input":{"command":"printf prior"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_prior","content":"prior complete; do not execute again"}]}]}`
 const recoveryTestGood = `<tool_calls>[{"arguments":{"command":"printf synthetic"},"name":"Bash"}]</tool_calls>`
 
-func recoveryTestAccount() *Account {
+func claudeTextRecoveryTestAccount() *Account {
 	a := newAnthropicAPIKeyAccountForTest()
 	a.Credentials["base_url"] = ""
 	a.Extra = map[string]any{claudeToolRecoveryExtra: true}
@@ -30,7 +30,7 @@ func recoveryTestAccount() *Account {
 }
 
 func TestClaudeToolRecoveryValidation(t *testing.T) {
-	p := newClaudeRecoveryPolicy(recoveryTestAccount(), []byte(recoveryTestWire))
+	p := newClaudeRecoveryPolicy(claudeTextRecoveryTestAccount(), []byte(recoveryTestWire))
 	require.NotNil(t, p)
 	cases := []struct {
 		name, text       string
@@ -84,7 +84,7 @@ func TestClaudeToolRecoveryPolicy(t *testing.T) {
 		{"no tools", "tools", []any{}}, {"none", "tool_choice.type", "none"}, {"other model", "model", "deepseek-chat"}, {"nonstream", "stream", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			a := recoveryTestAccount()
+			a := claudeTextRecoveryTestAccount()
 			wire := recoveryTestWire
 			if tt.path == "" {
 				a.Extra[claudeToolRecoveryExtra] = tt.value
@@ -162,7 +162,7 @@ func TestClaudeToolRecoveryForward(t *testing.T) {
 				rec := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(rec)
 				c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
-				a := recoveryTestAccount()
+				a := claudeTextRecoveryTestAccount()
 				a.Extra["anthropic_passthrough"] = passthrough
 				bad := recoveryTestSSE(t, "text", "msg_bad", toolMarkupFixture, "end_turn", 2935)
 				good := recoveryTestSSE(t, "text", "msg_good", recoveryTestGood, "end_turn", 17)
@@ -260,7 +260,7 @@ func TestClaudeToolRecoveryForward(t *testing.T) {
 func TestClaudeToolRecoveryRoundTrip(t *testing.T) {
 	// Recover a complete parallel batch and replay the resulting call/result
 	// pairs through Forward. Verify IDs and large argument values survive.
-	a := recoveryTestAccount()
+	a := claudeTextRecoveryTestAccount()
 	p := newClaudeRecoveryPolicy(a, []byte(recoveryTestWire))
 	require.NotNil(t, p)
 	text := `<tool_calls>[{"name":"Bash","arguments":{"command":"printf a"}},{"name":"Bash","arguments":{"command":"printf b"}}]</tool_calls>`
@@ -318,7 +318,7 @@ func TestClaudeToolRecoveryMalformedThenContinuation(t *testing.T) {
 	}}
 	svc := newForwardPartialUsageServiceForTest(nil)
 	svc.httpUpstream = upstream
-	account := recoveryTestAccount()
+	account := claudeTextRecoveryTestAccount()
 	call := func(wire string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
