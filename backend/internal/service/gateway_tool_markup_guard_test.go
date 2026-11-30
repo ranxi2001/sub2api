@@ -44,7 +44,7 @@ func toolMarkupNative() []map[string]any {
 	}
 }
 
-func runToolMarkupStream(t *testing.T, mode, ua, body, reason string, content []map[string]any, terminal bool) (*httptest.ResponseRecorder, *gin.Context, *streamingResult, error) {
+func runToolMarkupStream(t *testing.T, mode, ua, body, reason string, content []map[string]any, terminal bool, eventStyles ...string) (*httptest.ResponseRecorder, *gin.Context, *streamingResult, error) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	svc := newMinimalGatewayService()
@@ -72,7 +72,19 @@ func runToolMarkupStream(t *testing.T, mode, ua, body, reason string, content []
 	for _, e := range events {
 		encoded, eerr := json.Marshal(e)
 		require.NoError(t, eerr)
-		stream.WriteString("event: " + e["type"].(string) + "\ndata: " + string(encoded) + "\n\n")
+		name := e["type"].(string)
+		if len(eventStyles) > 0 {
+			switch eventStyles[0] {
+			case "data_only":
+				name = ""
+			case "message", "mismatch":
+				name = eventStyles[0]
+			}
+		}
+		if name != "" {
+			stream.WriteString("event: " + name + "\n")
+		}
+		stream.WriteString("data: " + string(encoded) + "\n\n")
 	}
 	resp := &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(stream.String()))}
 	var result *streamingResult

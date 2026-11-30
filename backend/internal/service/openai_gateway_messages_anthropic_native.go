@@ -489,9 +489,13 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 			}
 			MarkOpsStreamError(c, failure.errType, failure.message, http.StatusBadGateway)
 			MarkResponseCommitted(c)
-			_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", payload)
-			if err := FlushGatewayResponse(w); err != nil {
+			_, deliveryErr := fmt.Fprintf(w, "event: error\ndata: %s\n\n", payload)
+			if deliveryErr == nil {
+				deliveryErr = FlushGatewayResponse(w)
+			}
+			if deliveryErr != nil {
 				markDisconnected()
+				return result(), errors.Join(failure.err, fmt.Errorf("stream usage incomplete: client disconnected: %w", deliveryErr))
 			}
 		}
 		return result(), failure.err
