@@ -73,6 +73,7 @@ export const NEW_FEATURE_NOTICES = {
   keyRiskSources: 'key-risk-per-key-source-restriction-initial-announcement',
   mistralBudgetUsage: 'mistral-budget-usage-initial-announcement',
   deepSeekSearch: 'deepseek-search-provider-initial-announcement',
+  deepSeekToolPricing: 'group-deepseek-tool-pricing-initial-announcement',
   groupAntiDistillation: 'group-openai-anti-distillation-initial-announcement',
   groupNonStreamAntiDistillation: 'group-nonstream-scoped-anti-distillation-v2',
   channelPricingTransfer: 'channel-pricing-import-export-initial-announcement',

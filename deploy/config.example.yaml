@@ -295,6 +295,18 @@ gateway:
     #     region: us
     # Inject SUB2API_EGRESS_US_PROXY_URL via Secret/EnvironmentFile, for example
     # socks5h://127.0.0.1:11080 (SSH SOCKS tunnel terminating on a US host).
+  # Set true to allow text_recognition and rich_layout_recognition uploads. DeepSeek charges
+  # the upstream account per page. The gateway neither reserves nor charges user balance for files.
+  allow_unbilled_deepseek_document_parsing: false
+  # Per-user cumulative file quota, shared across API Keys, accounts and file formats.
+  # Existing live records count. Zero/unset uses defaults; negative values are invalid.
+  deepseek_file_max_count: 100
+  deepseek_file_max_bytes: 1073741824 # 1 GiB
+  # See docs/deepseek-file-quota.md for ambiguous uploads and rollback constraints.
+  # Upgrade from the original DeepSeek Files PR: re-upload files with legacy
+  # bindings. Those Redis values retained only user ID, account ID and platform.
+  # They contain no original host or storage namespace. Looking up the same
+  # file ID on today's account URL cannot establish which upstream issued it.
   # Minimum max_output_tokens when converting Chat Completions or Anthropic requests to Responses (minimum 16, default 128)
   # Chat Completions 或 Anthropic 请求转换为 Responses 时的最小 max_output_tokens（最小 16，默认 128）
   min_output_tokens: 128

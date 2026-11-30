@@ -128,6 +128,9 @@ func (s *OpenAIGatewayService) TryRebuildOpenAI409History(ctx context.Context, c
 	request := openAIAgentRecoveryFromContext(next)
 	// Preserve the sanitized input at the actual send and reuse the existing
 	// native HTTP delivery fence and no-replay gates. Old owner records stay put.
+	if hasDeepSeekCatalog(clean) {
+		next = context.WithValue(next, deepSeekFrozenCatalogKey{}, true)
+	}
 	request.omittedHistory = true
 	request.inputDigest = openAIAgentRecoveryInputDigest(clean)
 	request.replayControlsDigest = openAI409ControlsDigest(clean)

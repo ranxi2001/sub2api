@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"math"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 )
 
 // ProbeAPIKeyGroup checks scheduler eligibility without reserving slots,
@@ -12,20 +14,37 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		return APIKeyGroupAvailability{}, nil
 	}
 	ctx = s.withGroupContext(ctx, group)
-	platform, forced, err := s.resolvePlatform(ctx, &group.ID, group, model)
-	if err != nil {
-		return APIKeyGroupAvailability{}, nil
-	}
-	if group.Platform == PlatformComposite {
-		decision, ok, err := s.resolveCompositeRouteDecision(ctx, group, model, CompositeRouteEndpointAny)
-		if err != nil {
-			return APIKeyGroupAvailability{}, err
-		}
-		if !ok {
+	platform, forced := PlatformDeepseek, true
+	var fileOwner int64
+	if kind == DeepseekToolsGroupKind {
+		if group == nil || group.Platform != PlatformDeepseek && group.Platform != PlatformComposite {
 			return APIKeyGroupAvailability{}, nil
 		}
-		model = decision.UpstreamModel
-		ctx = WithCompositeRouteDecision(ctx, decision)
+		if fileID, ok := ctx.Value(deepseekGroupFileKey{}).(string); ok {
+			userID, _ := ctx.Value(ctxkey.UserID).(int64)
+			binding, err := lookupDeepseekFileBinding(ctx, s.cache, userID, []string{fileID})
+			if err != nil {
+				return APIKeyGroupAvailability{}, err
+			}
+			fileOwner = binding.accountID
+		}
+	} else {
+		var err error
+		platform, forced, err = s.resolvePlatform(ctx, &group.ID, group, model)
+		if err != nil {
+			return APIKeyGroupAvailability{}, nil
+		}
+		if group.Platform == PlatformComposite {
+			decision, ok, err := s.resolveCompositeRouteDecision(ctx, group, model, CompositeRouteEndpointAny)
+			if err != nil {
+				return APIKeyGroupAvailability{}, err
+			}
+			if !ok {
+				return APIKeyGroupAvailability{}, nil
+			}
+			model = decision.UpstreamModel
+			ctx = WithCompositeRouteDecision(ctx, decision)
+		}
 	}
 	if kind == "token" {
 		ctx, _ = WithGatewayTokenRequestPricing(ctx)
@@ -43,6 +62,10 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	eligible := make([]AccountWithConcurrency, 0, len(accounts))
 	for i := range accounts {
 		account := &accounts[i]
+		if kind == DeepseekToolsGroupKind && (!account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityDeepseekTools) ||
+			!openAIStickyAccountMatchesGroup(account, &group.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
+			continue
+		}
 		if !s.isAccountSchedulableForSelection(account) || !s.isGatewayAccountProfitEligible(ctx, account) ||
 			(group.RequirePrivacySet && !account.IsPrivacySet()) ||
 			(model != "" && !s.isModelSupportedByAccountInGroup(ctx, account, &group.ID, model)) ||

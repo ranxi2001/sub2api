@@ -145,26 +145,59 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 }
 
 func matchGroupModelPricing(group *Group, model string) *ChannelModelPricing {
+	return matchGroupModelPricingMode(group, model, "")
+}
+
+func matchGroupModelPricingMode(group *Group, model string, mode BillingMode) *ChannelModelPricing {
+	return matchGroupModelPricingModeForPlatform(group, model, mode, "")
+}
+
+// A concrete platform's rules take precedence over legacy unscoped/composite
+// rules, including when a concrete wildcard competes with a generic exact rule.
+// Within each scope, preserve exact-before-wildcard and configured row order.
+func matchGroupModelPricingModeForPlatform(group *Group, model string, mode BillingMode, platform string) *ChannelModelPricing {
 	if group == nil {
 		return nil
 	}
 	model = normalizeChannelPricingModelName(model)
-	var wildcard *ChannelModelPricing
+	var wildcard, genericExact, genericWildcard *ChannelModelPricing
 	for i := range group.ModelPricing {
 		entry := &group.ModelPricing[i]
+		if platform != "" && entry.Platform != platform && entry.Platform != "" && entry.Platform != PlatformComposite {
+			continue
+		}
+		if mode != "" && entry.BillingMode != mode {
+			continue
+		}
+		generic := platform != "" && entry.Platform != platform
 		for _, pattern := range entry.Models {
 			normalized := normalizeChannelPricingModelName(pattern)
 			if normalized == model {
 				cp := entry.Clone()
-				return &cp
+				if !generic {
+					return &cp
+				}
+				if genericExact == nil {
+					genericExact = &cp
+				}
 			}
-			if strings.HasSuffix(normalized, "*") && strings.HasPrefix(model, strings.TrimSuffix(normalized, "*")) && wildcard == nil {
+			if strings.HasSuffix(normalized, "*") && strings.HasPrefix(model, strings.TrimSuffix(normalized, "*")) {
 				cp := entry.Clone()
-				wildcard = &cp
+				if generic && genericWildcard == nil {
+					genericWildcard = &cp
+				} else if !generic && wildcard == nil {
+					wildcard = &cp
+				}
 			}
 		}
 	}
-	return wildcard
+	if wildcard != nil {
+		return wildcard
+	}
+	if genericExact != nil {
+		return genericExact
+	}
+	return genericWildcard
 }
 
 // resolveBasePricing 从 LiteLLM 或 Fallback 获取基础定价

@@ -179,7 +179,7 @@ func normalizeDeepSeekResponsesRequestBody(account *Account, body []byte) []byte
 	}
 
 	changed := false
-	if liftedInput, lifted := apicompat.LiftResponsesToolOutputMedia(input); lifted {
+	if liftedInput, lifted := apicompat.LiftResponsesToolOutputMediaForTarget(input, supportsDeepSeekFileIDs(account)); lifted {
 		requestBody["input"] = liftedInput
 		input = liftedInput
 		changed = true
@@ -1519,8 +1519,16 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBody(body []byte, account *Ac
 }
 
 func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Config, body []byte, account *Account, responsesLite bool) ([]byte, bool, error) {
+	original := body
+	if gjson.GetBytes(body, "type").Str == "session.update" {
+		filtered := filterDeepSeekFrameEnvelope(body, account, "session")
+		return filtered, !bytes.Equal(body, filtered), nil
+	}
+	body = filterDeepSeekEnvelope(body, account, "response", false)
+	body = filterDeepSeekRequestObject(body, account, false)
 	protected := cfg != nil && !openAILegacyCompatibilityEnabled(cfg) && cfg.Gateway.DisableEncryptedAgentOwnerBinding && len(openAIAgentRecoveryItemDigests(body)) > 0
-	return normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected})
+	next, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected})
+	return next, changed || !bytes.Equal(original, body), err
 }
 
 type openAIResponsesCompatibilityOptions struct {

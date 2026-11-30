@@ -145,6 +145,9 @@ func convertLegacyResponsesMessages(cfg *config.Config, body []byte) (convertedL
 		return converted, fmt.Errorf("normalize legacy Responses messages: %w", err)
 	}
 	responsesRequest, err := chatCompletionsToResponses(cfg, &chatRequest)
+	if err == nil && len(deepseekFileIDs(body, APIProtocolChatCompletions)) > 0 {
+		err = apicompat.PreserveChatToolFileIDs(&chatRequest, responsesRequest, false)
+	}
 	if err != nil {
 		return converted, fmt.Errorf("normalize legacy Responses messages: %w", err)
 	}

@@ -12,6 +12,7 @@ import (
 // ResponsesToAnthropicOptions separates actual Anthropic targets from callers
 // that use Anthropic blocks only as an intermediate representation.
 type ResponsesToAnthropicOptions struct {
+	PreserveFileIDs bool
 	// StrictMedia validates MIME and encoding for an actual Anthropic target.
 	// Leave false when these blocks are only an intermediate representation.
 	StrictMedia bool
@@ -38,11 +39,12 @@ func ResponsesToAnthropicRequestWithOptions(req *ResponsesRequest, opts Response
 	}
 
 	out := &AnthropicRequest{
-		Model:       req.Model,
-		Messages:    messages,
-		Temperature: req.Temperature,
-		TopP:        req.TopP,
-		Stream:      req.Stream,
+		DeepSeekRequestFields: req.objects(),
+		Model:                 req.Model,
+		Messages:              messages,
+		Temperature:           req.Temperature,
+		TopP:                  req.TopP,
+		Stream:                req.Stream,
 	}
 
 	if len(system) > 0 {
@@ -230,6 +232,13 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 			return nil, nil, fmt.Errorf("standalone function_call_output requires native Responses and cannot be represented by Anthropic Messages")
 		}
 		switch {
+		case opts.PreserveFileIDs && item.FileID != "" && (item.Type == "input_file" || item.Type == "input_image"):
+			block, err := responsesMediaPartToAnthropicBlock(ResponsesContentPart{Type: item.Type, FileID: item.FileID}, opts)
+			if err != nil {
+				return nil, nil, err
+			}
+			content, _ := json.Marshal([]*AnthropicContentBlock{block})
+			messages = append(messages, AnthropicMessage{Role: "user", Content: content})
 		case item.Role == "system" || item.Role == "developer":
 			text := extractTextFromContent(item.Content)
 			if text != "" {
@@ -383,7 +392,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, opts Res
 					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text})
 				}
 			case "input_image", "input_file":
-				if part.Type == "input_file" && !opts.StrictMedia {
+				if part.Type == "input_file" && !opts.StrictMedia && (!opts.PreserveFileIDs || part.FileID == "") {
 					// Legacy intermediate tool outputs recognized images only.
 					continue
 				}
@@ -721,6 +730,12 @@ func convertResponsesToAnthropicTools(tools []ResponsesTool) []AnthropicTool {
 	var out []AnthropicTool
 	for _, t := range tools {
 		switch t.Type {
+		case "deepseek_web_search", "deepseek_read_url":
+			name := t.Name
+			if name == "" {
+				name = t.Type // Messages requires a name for a server tool.
+			}
+			out = append(out, AnthropicTool{Type: t.Type, Name: name, deepSeekDeclaration: t.deepSeekDeclaration})
 		case "web_search", "google_search", "web_search_20250305":
 			out = append(out, AnthropicTool{
 				Type: "web_search_20250305",

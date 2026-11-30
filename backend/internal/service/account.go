@@ -2232,6 +2232,10 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			return false
 		}
 		capability = OpenAIEndpointCapabilityChatCompletions
+	case OpenAIEndpointCapabilityDeepseekTools:
+		// 支持状态由 accounts.extra 的探测标记 / 强制覆盖决定，未探测时按
+		// base_url host 兜底（官方支持、第三方默认不支持）。
+		return a.supportsDeepseekTools()
 	case OpenAIEndpointCapabilityAlphaSearch:
 		// alpha/search 的转发按账号类型分流：OAuth/PAT 走
 		// chatgpt.com/backend-api/codex/alpha/search，API key 走

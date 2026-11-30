@@ -346,6 +346,50 @@ type UserLoadInfo struct {
 	LoadRate           int // 0-100+ (percent)
 }
 
+type slotRenewalIntervalKey struct{}
+
+// WithDrainingSlotTTL enables renewal only for handlers that keep working
+// after their HTTP client disconnects.
+func WithDrainingSlotTTL(ctx context.Context, ttl time.Duration) context.Context {
+	return context.WithValue(ctx, slotRenewalIntervalKey{}, ttl/3)
+}
+
+// HoldsDrainingSlot reports whether the forwarding handler owns release after disconnect.
+func HoldsDrainingSlot(ctx context.Context) bool {
+	_, ok := ctx.Value(slotRenewalIntervalKey{}).(time.Duration)
+	return ok
+}
+
+func keepDrainingSlot(ctx context.Context, refresh func(context.Context) (bool, error), release func()) func() {
+	interval, _ := ctx.Value(slotRenewalIntervalKey{}).(time.Duration)
+	if interval <= 0 {
+		return release
+	}
+	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-lifetime.Done():
+				return
+			case <-ticker.C:
+				attempt, cancel := context.WithTimeout(lifetime, min(interval, 5*time.Second))
+				acquired, err := refresh(attempt)
+				cancel()
+				if err != nil && lifetime.Err() == nil {
+					logger.LegacyPrintf("service.concurrency", "Failed to renew draining request slot: %v", err)
+				} else if err == nil && !acquired {
+					return
+				}
+			}
+		}
+	}()
+	return func() { stop(); <-done; release() }
+}
+
 // AcquireAccountSlot attempts to acquire a concurrency slot for an account.
 // If the account is at max concurrency, it waits until a slot is available or timeout.
 // Returns a release function that MUST be called when the request completes.
@@ -399,13 +443,15 @@ func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID i
 		return &AcquireResult{
 			Acquired:  true,
 			RequestID: requestID,
-			ReleaseFunc: func() {
+			ReleaseFunc: keepDrainingSlot(ctx, func(ctx context.Context) (bool, error) {
+				return s.cache.AcquireAccountSlot(ctx, accountID, maxConcurrency, requestID)
+			}, func() {
 				bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				if err := s.cache.ReleaseAccountSlot(bgCtx, accountID, requestID); err != nil {
 					logger.LegacyPrintf("service.concurrency", "Warning: failed to release account slot for %d (req=%s): %v", accountID, requestID, err)
 				}
-			},
+			}),
 		}, nil
 	}
 
@@ -435,13 +481,15 @@ func (s *ConcurrencyService) AcquireUserSlot(ctx context.Context, userID int64, 
 		return &AcquireResult{
 			Acquired:  true,
 			RequestID: requestID,
-			ReleaseFunc: func() {
+			ReleaseFunc: keepDrainingSlot(ctx, func(ctx context.Context) (bool, error) {
+				return s.cache.AcquireUserSlot(ctx, userID, maxConcurrency, requestID)
+			}, func() {
 				bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				if err := s.cache.ReleaseUserSlot(bgCtx, userID, requestID); err != nil {
 					logger.LegacyPrintf("service.concurrency", "Warning: failed to release user slot for %d (req=%s): %v", userID, requestID, err)
 				}
-			},
+			}),
 		}, nil
 	}
 
@@ -477,7 +525,10 @@ func (s *ConcurrencyService) trackUnlimitedUserSlot(ctx context.Context, userID 
 	// Release even after a timeout: Redis may have accepted the write.
 	var once sync.Once
 	result.RequestID = requestID
-	result.ReleaseFunc = func() {
+	result.ReleaseFunc = keepDrainingSlot(ctx, func(refreshCtx context.Context) (bool, error) {
+		err := tracker.TrackUserSlot(refreshCtx, userID, requestID)
+		return err == nil, err
+	}, func() {
 		once.Do(func() {
 			releaseCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
@@ -485,7 +536,7 @@ func (s *ConcurrencyService) trackUnlimitedUserSlot(ctx context.Context, userID 
 				logger.LegacyPrintf("service.concurrency", "Warning: failed to release tracked user slot for %d: %v", userID, err)
 			}
 		})
-	}
+	})
 	return result
 }
 
@@ -563,6 +614,10 @@ func (s *ConcurrencyService) TrackAPIKeySlotOwned(ctx context.Context, apiKeyID 
 		logger.LegacyPrintf("service.concurrency", "Warning: failed to track api key slot for %d (req=%s): %v", apiKeyID, requestID, err)
 	}
 
+	if HoldsDrainingSlot(ctx) {
+		// Stats-only key slots must keep renewing until the drain owner releases them.
+		ctx = context.WithoutCancel(ctx)
+	}
 	release, pause := keepAPIKeySlotState(ctx, cache, apiKeyID, requestID)
 	return requestID, release, pause
 }

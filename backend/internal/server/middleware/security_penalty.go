@@ -27,10 +27,16 @@ func applySecurityPenalty(c *gin.Context, keys *service.APIKeyService, key *serv
 	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch {
 		contentType := strings.ToLower(c.GetHeader("Content-Type"))
 		if contentType == "" || strings.Contains(contentType, "json") {
-			var ok bool
-			body, ok = readAdmissionRequestBody(c)
-			if !ok {
-				return nil, nil
+			if service.IsDeepseekToolsRoute(c.FullPath()) {
+				// Header and user penalties apply now. Check a body-only session
+				// after admission, when the user/key slot owns the body.
+				c.Set(deepseekSessionPenaltyKey, true)
+			} else {
+				var ok bool
+				body, ok = readAdmissionRequestBody(c)
+				if !ok {
+					return nil, nil
+				}
 			}
 		}
 	}
@@ -61,4 +67,28 @@ func applySecurityPenalty(c *gin.Context, keys *service.APIKeyService, key *serv
 	}
 	// Normal auth below validates target subscription, model and billing limits.
 	return target, nil
+}
+
+const deepseekSessionPenaltyKey = "security_penalty.deepseek_body_session"
+
+// CheckDeepseekSessionPenalty enforces a JSON session identity discovered after admission.
+func CheckDeepseekSessionPenalty(c *gin.Context, keys *service.APIKeyService, key *service.APIKey, body []byte) error {
+	if !c.GetBool(deepseekSessionPenaltyKey) {
+		return nil
+	}
+	identity := service.ResolveCyberSessionIdentity(key.ID, c, body)
+	if identity.BlockKey == "" || identity.BlockKey == service.ResolveCyberSessionIdentity(key.ID, c, nil).BlockKey {
+		return nil
+	}
+	admission, err := keys.SecurityPenaltyAdmission(c.Request.Context(), key.UserID, identity.BlockKey)
+	if err != nil {
+		return infraerrors.ServiceUnavailable("security_penalty_unavailable", "请求权限检查暂时不可用")
+	}
+	if admission.Blocked {
+		return infraerrors.Forbidden("security_penalty_blocked", "请求权限已受限，请登录个人资料查看安全记录")
+	}
+	if admission.TargetGroupID != nil && (key.GroupID == nil || *key.GroupID != *admission.TargetGroupID) {
+		return infraerrors.Forbidden("security_penalty_target_unavailable", "Send the session identity in the request headers to authenticate in the restricted group")
+	}
+	return nil
 }

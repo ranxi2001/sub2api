@@ -39,6 +39,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		return nil, err
 	}
 
+	body = filterDeepSeekRequest(body, account)
 	startTime := time.Now()
 
 	// 1. Parse Chat Completions request

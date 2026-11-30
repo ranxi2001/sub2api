@@ -893,11 +893,34 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		return rebuilt, nil
 	}
 
+	state, _ := openAIWSHTTPBridgeToolStateFromContext(c)
+	previousDeepSeekTools := deepSeekToolKinds(gjson.ParseBytes(state.ClientTools))
+	inheritCreateTools := forceHTTPBridge
+	initial := openAIAgentRecoveryFromContext(ctx)
+	frozen, _ := ctx.Value(deepSeekFrozenCatalogKey{}).(bool)
+	if initial.preservesHistory() {
+		frozen = frozen || hasDeepSeekCatalog(initial.replaySource)
+	}
 	parseClientPayload := func(turn int, raw []byte) (openAIWSClientPayload, error) {
 		clientPayloadRaw := append([]byte(nil), raw...)
+		protected := s.preserveOpenAIAgentHistory(raw) || turn == 1 && initial.preservesHistory()
+		if err := deepSeekWSCatalogError(raw, previousDeepSeekTools, protected, turn == 1 && frozen); err != nil {
+			return openAIWSClientPayload{}, err
+		}
 		prepared, prepareErr := agentRecovery.prepareReadable(account, raw)
 		if prepareErr != nil {
 			return openAIWSClientPayload{}, openAIWSAgentRecoveryClose(prepareErr)
+		}
+		if !protected && agentRecovery.readablePrepared() {
+			if err := deepSeekWSCatalogError(raw, previousDeepSeekTools, true, false); err != nil {
+				return openAIWSClientPayload{}, err
+			}
+		}
+		if tools := gjson.GetBytes(raw, "tools"); tools.Exists() {
+			previousDeepSeekTools = deepSeekToolKinds(tools)
+		}
+		if !inheritCreateTools && turn > 1 {
+			previousDeepSeekTools = deepSeekCatalogKinds{}
 		}
 		raw = prepared
 		trimmed := bytes.TrimSpace(raw)
@@ -1272,6 +1295,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 
 	legacyPayloadBridge := s.shouldBridgeOpenAIWSHTTP(account, firstPayload.payloadBytes, firstPayload.previousResponseID)
 	useHTTPBridge := forceHTTPBridge || legacyPayloadBridge
+	inheritCreateTools = useHTTPBridge
+	if !inheritCreateTools {
+		previousDeepSeekTools = deepSeekCatalogKinds{}
+	}
 	if smartSession != nil {
 		if legacyPayloadBridge {
 			smartSession.Decision.Protocol, smartSession.Decision.Candidate, smartSession.Decision.Reason = "http", "http", "legacy_bridge"

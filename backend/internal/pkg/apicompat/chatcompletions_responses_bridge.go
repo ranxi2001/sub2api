@@ -21,6 +21,7 @@ type toolOutputMediaByCallID map[string][]ChatContentPart
 // ResponsesToChatCompletionsRequestWithOptions. All fields are optional; a nil
 // *ResponsesToChatOptions behaves exactly like ResponsesToChatCompletionsRequest.
 type ResponsesToChatOptions struct {
+	PreserveFileIDs bool
 	// ReasoningContentByID looks up the cached reasoning text for a reasoning
 	// item id. Codex histories may carry reasoning items with no plaintext
 	// summary (empty summary + opaque encrypted_content, e.g. after remote
@@ -53,15 +54,16 @@ func ResponsesToChatCompletionsRequestWithOptions(req *ResponsesRequest, opts *R
 	}
 
 	out := &ChatCompletionsRequest{
-		Model:               req.Model,
-		Messages:            messages,
-		MaxCompletionTokens: req.MaxOutputTokens,
-		Temperature:         req.Temperature,
-		TopP:                req.TopP,
-		Stream:              req.Stream,
-		ServiceTier:         req.ServiceTier,
-		ParallelToolCalls:   req.ParallelToolCalls,
-		Stop:                req.Stop,
+		Model:                 req.Model,
+		Messages:              messages,
+		MaxCompletionTokens:   req.MaxOutputTokens,
+		Temperature:           req.Temperature,
+		TopP:                  req.TopP,
+		Stream:                req.Stream,
+		ServiceTier:           req.ServiceTier,
+		ParallelToolCalls:     req.ParallelToolCalls,
+		Stop:                  req.Stop,
+		DeepSeekRequestFields: req.objects(),
 	}
 	if req.Reasoning != nil {
 		out.ReasoningEffort = req.Reasoning.Effort
@@ -603,10 +605,14 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 			}
 			delete(mediaByCallID, callID)
 
-			outputText, media, rewritten := extractToolOutputMedia(outputRaw)
+			preserveFiles := opts != nil && opts.PreserveFileIDs
+			outputRaw = prepareChatToolOutputParts(outputRaw, preserveFiles)
+			outputText, media, rewritten := extractToolOutputMedia(outputRaw, toolOutputMediaOptions{preserveFiles: preserveFiles, chat: true})
 			if rewritten {
 				if callID != "" {
-					mediaByCallID[callID] = media
+					for _, part := range media {
+						mediaByCallID[callID] = append(mediaByCallID[callID], responsesMediaToChatPart(part))
+					}
 				}
 			} else {
 				outputText = rawString(outputRaw)
@@ -644,8 +650,12 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 			pendingReasoning = ""
 			lastTurnReasoning = ""
 			continue
-		case "input_image":
-			content, err := chatContentFromSingleResponsesPart(itemType, item)
+		case "input_file", "input_image":
+			preserveFiles := opts != nil && opts.PreserveFileIDs
+			if itemType == "input_file" && (!preserveFiles || rawString(item["file_id"]) == "") {
+				continue
+			}
+			content, err := chatContentFromSingleResponsesPart(itemType, item, preserveFiles)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -672,7 +682,7 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 				content, _ = json.Marshal(text)
 			}
 		}
-		chatContent, err := responsesContentToChatContent(content, role)
+		chatContent, err := responsesContentToChatContent(content, role, opts != nil && opts.PreserveFileIDs)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -699,6 +709,57 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 	}
 
 	return messages, mediaByCallID, nil
+}
+
+// Remove unsupported attachments before the Chat media adapter lifts file IDs
+// and image URLs. Tool results with only text left use the legacy string form.
+func prepareChatToolOutputParts(raw json.RawMessage, preserveFiles bool) json.RawMessage {
+	if len(raw) == 0 || raw[0] != '[' {
+		return raw
+	}
+	value, _ := decodeToolOutputJSON(raw)
+	parts, _ := value.([]any)
+	if len(parts) == 0 {
+		return raw
+	}
+	var text strings.Builder
+	kept := parts[:0]
+	textOnly := true
+	aliasedFile := false
+	for _, item := range parts {
+		part, _ := item.(map[string]any)
+		kind := stringValue(part["type"])
+		switch kind {
+		case "input_text", "output_text", "text":
+			_, _ = text.WriteString(stringValue(part["text"]))
+			kept = append(kept, item)
+			continue
+		case "input_file", "file":
+			if !preserveFiles || stringValue(part["file_id"]) == "" {
+				continue
+			}
+			if kind == "file" {
+				part["type"] = "input_file"
+				aliasedFile = true
+			}
+		case "input_image", "image_url":
+			_, hasURL := recognizedToolOutputImageURL(part)
+			hasFileID := preserveFiles && kind == "input_image" && stringValue(part["file_id"]) != ""
+			if !hasURL && !hasFileID {
+				continue
+			}
+		}
+		textOnly = false
+		kept = append(kept, item)
+	}
+	if textOnly && (!preserveFiles || len(kept) < len(parts)) {
+		return rawJSONString(nonEmpty(text.String(), emptyToolResultOutput))
+	}
+	if len(kept) == len(parts) && !aliasedFile {
+		return raw
+	}
+	encoded, _ := json.Marshal(kept)
+	return encoded
 }
 
 // appendAssistantMessage merges consecutive assistant items into one message.
@@ -761,10 +822,14 @@ func AgentMessageText(raw json.RawMessage) string {
 	return b.String()
 }
 
-// extractToolOutputMedia rewrites only recognized image nodes. Media-free
-// outputs return rewritten=false so the caller can preserve their original
-// bytes and prompt-cache prefix.
-func extractToolOutputMedia(outputRaw json.RawMessage) (string, []ChatContentPart, bool) {
+type toolOutputMediaOptions struct {
+	preserveFiles bool // Only direct parts of a structured output array have validated file IDs.
+	chat          bool // Chat tool text cannot represent file attachments.
+}
+
+// Preserve the original bytes and prompt-cache prefix when no recognized
+// attachment needs to be lifted or removed for this target.
+func extractToolOutputMedia(outputRaw json.RawMessage, opts toolOutputMediaOptions) (string, []ResponsesContentPart, bool) {
 	outputRaw = bytesTrimSpace(outputRaw)
 	if len(outputRaw) == 0 || string(outputRaw) == "null" {
 		return "", nil, false
@@ -773,29 +838,27 @@ func extractToolOutputMedia(outputRaw json.RawMessage) (string, []ChatContentPar
 	var outputString string
 	if err := json.Unmarshal(outputRaw, &outputString); err == nil {
 		if isToolOutputImageDataURL(outputString) {
-			return toolOutputMediaMarker, []ChatContentPart{toolOutputImagePart(outputString)}, true
+			return toolOutputMediaMarker, []ResponsesContentPart{{Type: "input_image", ImageURL: outputString}}, true
 		}
 
 		nested, ok := decodeToolOutputJSON([]byte(outputString))
 		if !ok {
 			return "", nil, false
 		}
-		rewritten, media, changed := rewriteToolOutputMediaValue(nested)
-		if !changed {
-			return "", nil, false
-		}
-		encoded, err := json.Marshal(rewritten)
-		if err != nil {
-			return "", nil, false
-		}
-		return string(encoded), media, true
+		opts.preserveFiles = false
+		return encodeToolOutputMedia(nested, opts)
 	}
 
 	value, ok := decodeToolOutputJSON(outputRaw)
 	if !ok {
 		return "", nil, false
 	}
-	rewritten, media, changed := rewriteToolOutputMediaValue(value)
+	opts.preserveFiles = opts.preserveFiles && outputRaw[0] == '['
+	return encodeToolOutputMedia(value, opts)
+}
+
+func encodeToolOutputMedia(value any, opts toolOutputMediaOptions) (string, []ResponsesContentPart, bool) {
+	rewritten, media, changed := rewriteToolOutputMediaValue(value, opts)
 	if !changed {
 		return "", nil, false
 	}
@@ -819,34 +882,49 @@ func decodeToolOutputJSON(raw []byte) (any, bool) {
 	return value, true
 }
 
-func rewriteToolOutputMediaValue(value any) (any, []ChatContentPart, bool) {
+func rewriteToolOutputMediaValue(value any, opts toolOutputMediaOptions) (any, []ResponsesContentPart, bool) {
 	switch typed := value.(type) {
 	case []any:
-		var media []ChatContentPart
+		var media []ResponsesContentPart
 		changed := false
-		for i, item := range typed {
-			rewritten, itemMedia, itemChanged := rewriteToolOutputMediaValue(item)
-			if !itemChanged {
-				continue
+		kept := typed[:0]
+		for _, item := range typed {
+			partOpts := opts
+			if _, nested := item.([]any); nested {
+				partOpts.preserveFiles = false
 			}
-			typed[i] = rewritten
+			rewritten, itemMedia, itemChanged := rewriteToolOutputMediaValue(item, partOpts)
+			if rewritten != nil || !itemChanged {
+				kept = append(kept, rewritten)
+			}
 			media = append(media, itemMedia...)
-			changed = true
+			changed = changed || itemChanged
 		}
-		return typed, media, changed
+		return kept, media, changed
 	case map[string]any:
+		partType, _ := typed["type"].(string)
+		if id, ok := typed["file_id"].(string); opts.preserveFiles && ok && id != "" && (partType == "input_file" || partType == "input_image") {
+			return map[string]any{"type": "input_text", "text": "[File attachment]"}, []ResponsesContentPart{{Type: partType, FileID: id}}, true
+		}
+		if opts.chat && (partType == "input_file" || partType == "file") {
+			return nil, nil, true
+		}
 		if imageURL, ok := recognizedToolOutputImageURL(typed); ok {
 			return map[string]any{
 				"type": "input_text",
 				"text": toolOutputMediaMarker,
-			}, []ChatContentPart{toolOutputImagePart(imageURL)}, true
+			}, []ResponsesContentPart{{Type: "input_image", ImageURL: imageURL}}, true
+		}
+		if opts.chat && (partType == "input_image" || partType == "image_url") {
+			return nil, nil, true
 		}
 
 		content, ok := typed["content"]
 		if !ok {
 			return typed, nil, false
 		}
-		rewritten, media, changed := rewriteToolOutputMediaValue(content)
+		opts.preserveFiles = false
+		rewritten, media, changed := rewriteToolOutputMediaValue(content, opts)
 		if !changed {
 			return typed, nil, false
 		}
@@ -886,13 +964,6 @@ func isToolOutputImageDataURL(value string) bool {
 	}
 	payloadIndex := len(prefix) + separatorIndex + len(separator)
 	return payloadIndex < len(value)
-}
-
-func toolOutputImagePart(imageURL string) ChatContentPart {
-	return ChatContentPart{
-		Type:     "image_url",
-		ImageURL: &ChatImageURL{URL: imageURL},
-	}
 }
 
 // appendAssistantToolCall merges a tool call into the chat message list.
@@ -1078,7 +1149,7 @@ func chatCompletionsBridgeRole(role string) string {
 	return role
 }
 
-func responsesContentToChatContent(raw json.RawMessage, role string) (json.RawMessage, error) {
+func responsesContentToChatContent(raw json.RawMessage, role string, preserveFiles bool) (json.RawMessage, error) {
 	raw = bytesTrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {
 		empty, _ := json.Marshal("")
@@ -1092,18 +1163,18 @@ func responsesContentToChatContent(raw json.RawMessage, role string) (json.RawMe
 
 	var rawParts []json.RawMessage
 	if err := json.Unmarshal(raw, &rawParts); err == nil {
-		return responsesContentPartsToChatContent(rawParts, role)
+		return responsesContentPartsToChatContent(rawParts, role, preserveFiles)
 	}
 
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err == nil {
-		return chatContentFromSingleResponsesPart(rawString(obj["type"]), obj)
+		return chatContentFromSingleResponsesPart(rawString(obj["type"]), obj, preserveFiles)
 	}
 
 	return raw, nil
 }
 
-func responsesContentPartsToChatContent(rawParts []json.RawMessage, role string) (json.RawMessage, error) {
+func responsesContentPartsToChatContent(rawParts []json.RawMessage, role string, preserveFiles bool) (json.RawMessage, error) {
 	var textParts []string
 	var chatParts []ChatContentPart
 	hasNonText := false
@@ -1114,6 +1185,11 @@ func responsesContentPartsToChatContent(rawParts []json.RawMessage, role string)
 			continue
 		}
 		partType := rawString(part["type"])
+		if id := rawString(part["file_id"]); preserveFiles && id != "" && (partType == "input_file" || partType == "input_image") {
+			chatParts = append(chatParts, ChatContentPart{Type: "file", FileID: id})
+			hasNonText = true
+			continue
+		}
 		switch partType {
 		case "input_text", "output_text", "text", "":
 			text := rawString(part["text"])
@@ -1153,7 +1229,10 @@ func responsesContentPartsToChatContent(rawParts []json.RawMessage, role string)
 	return json.Marshal(chatParts)
 }
 
-func chatContentFromSingleResponsesPart(partType string, part map[string]json.RawMessage) (json.RawMessage, error) {
+func chatContentFromSingleResponsesPart(partType string, part map[string]json.RawMessage, preserveFiles bool) (json.RawMessage, error) {
+	if id := rawString(part["file_id"]); preserveFiles && id != "" && (partType == "input_file" || partType == "input_image") {
+		return json.Marshal([]ChatContentPart{{Type: "file", FileID: id}})
+	}
 	switch partType {
 	case "input_image", "image_url":
 		imageURL := rawString(part["image_url"])

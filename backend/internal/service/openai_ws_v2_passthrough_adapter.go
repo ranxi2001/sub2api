@@ -748,6 +748,17 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if err := validateOpenAIWSBearerToken(account, token); err != nil {
 		return err
 	}
+	initial := openAIAgentRecoveryFromContext(ctx)
+	frozen, _ := ctx.Value(deepSeekFrozenCatalogKey{}).(bool)
+	if initial.preservesHistory() {
+		frozen = frozen || hasDeepSeekCatalog(initial.replaySource)
+	}
+	if err := deepSeekWSCatalogError(firstClientMessage, deepSeekCatalogKinds{}, initial.preservesHistory() || s.preserveOpenAIAgentHistory(firstClientMessage), frozen); err != nil {
+		return err
+	}
+	firstClientMessage = filterDeepSeekEnvelope(firstClientMessage, account, "response", false)
+	firstClientMessage = filterDeepSeekRequestObject(firstClientMessage, account, false)
+	var sessionDeepSeekTools deepSeekCatalogKinds
 	if isOpenAIResponsesLiteWebSocketPayload(firstClientMessage) {
 		liteFirstMessage, _, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(firstClientMessage, account)
 		if liteErr != nil {
@@ -1155,11 +1166,26 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					}
 				}()
 			}
+			if eventType == "session.update" {
+				if tools := gjson.GetBytes(payload, "session.tools"); tools.Exists() {
+					sessionDeepSeekTools = deepSeekToolKinds(tools)
+				}
+				payload = filterDeepSeekFrameEnvelope(payload, account, "session")
+			}
 			responsesLite := isResponseCreate && isOpenAIResponsesLiteWebSocketPayload(payload)
 			if isResponseCreate {
+				protected := s.preserveOpenAIAgentHistory(payload)
+				if err := deepSeekWSCatalogError(payload, sessionDeepSeekTools, protected, false); err != nil {
+					return payload, nil, err
+				}
 				prepared, err := agentRecovery.prepareReadable(account, payload)
 				if err != nil {
 					return payload, nil, openAIWSAgentRecoveryClose(err)
+				}
+				if !protected && agentRecovery.readablePrepared() {
+					if err := deepSeekWSCatalogError(payload, sessionDeepSeekTools, true, false); err != nil {
+						return payload, nil, err
+					}
 				}
 				payload = prepared
 				if normalized, compatibilityChanged, normalizeErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, payload, account, responsesLite); normalizeErr != nil {
