@@ -1,0 +1,50 @@
+name: Issue1115 frozen candidate RED GREEN evidence
+
+on:
+  push:
+    branches: [acceptance/issue1115-redgreen-20261130]
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    if: github.ref == 'refs/heads/acceptance/issue1115-redgreen-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+    steps:
+      - name: Initialize evidence even if checkout or toolchain setup fails
+        run: |
+          mkdir -p "$RUNNER_TEMP/issue1115-redgreen"
+          printf '%s\n' '{"status":"runner_not_started","candidate_tested_sha":"200e549bebda1d6913bb471808e146312a205752","baseline_tested_sha":"1ad3fe8dd964785d8c4f106163746d8e5acc057b"}' > "$RUNNER_TEMP/issue1115-redgreen/manifest.json"
+      - name: Checkout acceptance harness
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: harness
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout immutable candidate (not the acceptance head)
+        uses: actions/checkout@v6
+        with:
+          ref: 200e549bebda1d6913bb471808e146312a205752
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: candidate/backend/go.mod
+          cache-dependency-path: candidate/backend/go.sum
+      - name: Serial isolated RED then GREEN with the same handler oracle
+        run: python3 "$GITHUB_WORKSPACE/harness/.github/scripts/issue1115-redgreen.py"
+      - name: Upload raw evidence and exact tested identities
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: issue1115-redgreen-200e549bebda1d6913bb471808e146312a205752-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/issue1115-redgreen/
+          if-no-files-found: error
+          retention-days: 14
