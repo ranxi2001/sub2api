@@ -253,6 +253,8 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 		}
 	case st.clientDisconnected:
 		return &anthropicCompatStreamFailure{err: fmt.Errorf("stream usage incomplete: client disconnected: %w", context.Canceled), errType: "client_disconnected", message: "client disconnected"}
+	case errors.Is(st.readErr, errAnthropicToolCallMarkupAsText):
+		return &anthropicCompatStreamFailure{err: errAnthropicToolCallMarkupAsText, errType: anthropicToolMarkupErrorType, message: anthropicToolMarkupErrorMessage}
 	case errors.Is(st.readErr, errAnthropicNativeStreamIdle):
 		return &anthropicCompatStreamFailure{
 			err:     errAnthropicNativeStreamIdle,
