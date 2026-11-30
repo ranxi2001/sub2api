@@ -246,14 +246,40 @@ func TestClaudeToolRecoveryRefusesSemanticErrorAndMixedCalls(t *testing.T) {
 }
 
 func TestClaudeToolRecoveryResendHeaderWaitKeepalive(t *testing.T) {
- for _,fault:=range []string{"","write","flush"}{t.Run(fault,func(t *testing.T){
-  writer:=&recoverySignalWriter{ResponseRecorder:httptest.NewRecorder(),ping:make(chan struct{}),fault:fault}
-  c,_:=gin.CreateTestContext(writer);c.Request=httptest.NewRequest("POST","/v1/messages",nil)
-  bad:=recoveryTestSSE(t,"text","msg_bad",toolMarkupFixture,"end_turn",20)
-  good:=recoveryTestSSE(t,"native","msg_good","","tool_use",4)
-  attempts:=0
-  resend:=func(ctx context.Context)(*http.Response,error){attempts++;select{case <-ctx.Done():return nil,ctx.Err();case <-writer.ping:};if fault=="flush"{<-ctx.Done();return nil,ctx.Err()};return &http.Response{StatusCode:200,Body:io.NopCloser(strings.NewReader(good))},nil}
-  resp,result,err:=prepareClaudeToolRecoveryWithLimits(context.Background(),c,recoveryTestAccount(),[]byte(recoveryTestWire),&http.Response{StatusCode:200,Body:io.NopCloser(strings.NewReader(bad))},resend,time.Second,10*time.Millisecond)
-  require.Equal(t,1,attempts)
-  if fault==""{require.NoError(t,err);require.Contains(t,writer.Body.String(),": claude-tool-recovery");data,err:=io.ReadAll(resp.Body);require.NoError(t,err);require.NoError(t,resp.Body.Close());require.Equal(t,good,string(data))}else{require.ErrorIs(t,err,io.ErrClosedPipe);require.True(t,result.clientDisconnect)}
- })}
+	for _, fault := range []string{"", "write", "flush"} {
+		t.Run(fault, func(t *testing.T) {
+			writer := &recoverySignalWriter{ResponseRecorder: httptest.NewRecorder(), ping: make(chan struct{}), fault: fault}
+			c, _ := gin.CreateTestContext(writer)
+			c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+			bad := recoveryTestSSE(t, "text", "msg_bad", toolMarkupFixture, "end_turn", 20)
+			good := recoveryTestSSE(t, "native", "msg_good", "", "tool_use", 4)
+			attempts := 0
+			resend := func(ctx context.Context) (*http.Response, error) {
+				attempts++
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-writer.ping:
+				}
+				if fault == "flush" {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(good))}, nil
+			}
+			resp, result, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(bad))}, resend, time.Second, 10*time.Millisecond)
+			require.Equal(t, 1, attempts)
+			if fault == "" {
+				require.NoError(t, err)
+				require.Contains(t, writer.Body.String(), ": claude-tool-recovery")
+				data, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				require.NoError(t, resp.Body.Close())
+				require.Equal(t, good, string(data))
+			} else {
+				require.ErrorIs(t, err, io.ErrClosedPipe)
+				require.True(t, result.clientDisconnect)
+			}
+		})
+	}
+}
