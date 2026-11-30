@@ -595,7 +595,7 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 				continue
 			}
 			if itemType == "function_call_output" && strings.TrimSpace(callID) == "" {
-				return nil, nil, fmt.Errorf("Chat Completions cannot represent a standalone function_call_output without a tool invocation; this input requires native Responses")
+				return nil, nil, fmt.Errorf("standalone function_call_output requires native Responses and cannot be represented by Chat Completions")
 			}
 			if _, skipped := invalidFunctionCallIDs[callID]; skipped {
 				pendingReasoning = ""

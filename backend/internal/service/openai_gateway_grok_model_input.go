@@ -36,7 +36,7 @@ func sanitizeGrokResponsesModelInput(body []byte) ([]byte, error) {
 		item, ok := raw.(map[string]any)
 		if ok && item["type"] == "function_call_output" && item["namespace"] == "agent" &&
 			firstNonEmptyGrokString(item["call_id"], item["tool_call_id"]) == "" {
-			return nil, fmt.Errorf("Grok cannot represent standalone agent context without an invocation; this input requires native Responses")
+			return nil, fmt.Errorf("standalone agent context requires native Responses and cannot be represented by Grok")
 		}
 	}
 	callIDs, outputIDs := pairGrokReplayCallIDs(items)

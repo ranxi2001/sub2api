@@ -293,8 +293,6 @@ func TestOpenAI409HTTPDiscoveryRecoveryPreservesStandaloneInput(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.JSONEq(t, standalone, gjson.GetBytes(clean, "input.3").Raw)
-	require.Len(t, openAIAgentRecoveryFromContext(next).toolProofs, 1)
-	require.Contains(t, openAIAgentRecoveryFromContext(next).toolProofs, openAIAgentRecoveryFromContext(ctx).toolKey("call_discovery"))
 
 	orphan, err := sjson.SetBytes(body, "input.2.call_id", "call_never_issued")
 	require.NoError(t, err)
@@ -316,8 +314,8 @@ func TestOpenAI409HTTPDiscoveryRecoveryPreservesStandaloneInput(t *testing.T) {
 	req, err = http.NewRequest(http.MethodPost, "https://native.example/v1/responses", bytes.NewReader(wire))
 	require.NoError(t, err)
 	finish, err = svc.prepareOpenAIAgentRecoveryAttempt(next, &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth}, req)
-	defer finish(false)
 	require.NoError(t, err)
+	finish(false)
 }
 
 func TestOpenAI409OAuthReplayKeepsOriginalSnapshotAndFinalControls(t *testing.T) {

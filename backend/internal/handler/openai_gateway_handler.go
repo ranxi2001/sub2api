@@ -759,7 +759,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	}
 
 	// Scope legacy text compatibility to the complete original HTTP request.
-	if mayContainCodexCallOutputCandidate(body, "") {
+	if mayContainCodexLegacyContext(body) {
 		c.Request = c.Request.WithContext(apicompat.WithCodexLegacyContextSource(c.Request.Context(), body))
 	}
 	service.PreserveOpenAIWSHandshakeClientSource(c, body)

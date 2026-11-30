@@ -227,7 +227,7 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 
 	for _, item := range items {
 		if item.Type == "function_call_output" && strings.TrimSpace(item.CallID) == "" {
-			return nil, nil, fmt.Errorf("Anthropic Messages cannot represent a standalone function_call_output without a tool invocation; this input requires native Responses")
+			return nil, nil, fmt.Errorf("standalone function_call_output requires native Responses and cannot be represented by Anthropic Messages")
 		}
 		switch {
 		case item.Role == "system" || item.Role == "developer":
