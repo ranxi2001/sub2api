@@ -609,17 +609,17 @@ func normalizeCompatibleGrokVideoStatus(body []byte, requestID string) ([]byte, 
 	// with the authenticated lookup, including receipts already carrying video.url.
 	requestID = strings.TrimSpace(requestID)
 	if requestID == "" {
-		return nil, fmt.Errorf("Grok video lookup task identity is missing")
+		return nil, fmt.Errorf("grok video lookup task identity is missing")
 	}
 	for _, path := range []string{"request_id", "id", "data.request_id", "data.id", "video.request_id", "video.id", "task_id", "data.task_id", "video.task_id"} {
 		id := strings.TrimSpace(gjson.GetBytes(body, path).String())
 		if id != "" && id != requestID {
-			return nil, fmt.Errorf("Grok video task identity mismatch")
+			return nil, fmt.Errorf("grok video task identity mismatch")
 		}
 	}
 	for _, path := range []string{"video.url", "metadata.url"} {
 		if id, ok := grokMediaVideoContentRequestID(gjson.GetBytes(body, path).String()); ok && id != requestID {
-			return nil, fmt.Errorf("Grok video content task identity mismatch")
+			return nil, fmt.Errorf("grok video content task identity mismatch")
 		}
 	}
 	if !strings.EqualFold(gjson.GetBytes(body, "object").String(), "video") ||
