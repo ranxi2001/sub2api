@@ -308,3 +308,43 @@ func TestClaudeToolRecoveryRoundTrip(t *testing.T) {
 		require.Equal(t, 2, strings.Count(string(upstream.bodies[0]), id))
 	}
 }
+
+func TestClaudeToolRecoveryMalformedThenContinuation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &recoveryTestUpstream{responses: []string{
+		recoveryTestSSE(t, "text", "msg_bad", toolMarkupFixture, "end_turn", 2935),
+		recoveryTestSSE(t, "native", "msg_recovered", "", "tool_use", 23),
+		recoveryTestSSE(t, "text", "msg_done", "DONE", "end_turn", 3),
+	}}
+	svc := newForwardPartialUsageServiceForTest(nil)
+	svc.httpUpstream = upstream
+	account := recoveryTestAccount()
+	call := func(wire string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+		parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(wire)), PlatformAnthropic)
+		require.NoError(t, err)
+		_, err = svc.Forward(context.Background(), c, account, parsed)
+		require.NoError(t, err)
+		return rec
+	}
+	first := call(recoveryTestWire)
+	_, _, calls := toolMarkupOutput(t, first.Body.String())
+	require.Equal(t, 1, calls)
+	require.Len(t, upstream.bodies, 2)
+	require.Equal(t, string(upstream.bodies[0]), string(upstream.bodies[1]))
+	require.NotContains(t, first.Body.String(), "msg_bad")
+	history := gjson.Get(recoveryTestWire, "messages").Value().([]any)
+	history = append(history, map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "tool_use", "id": "toolu_fixture", "name": "Bash", "input": map[string]any{"command": "printf '<tool_calls>'"}}}}, map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "toolu_fixture", "content": "synthetic executed exactly once"}}})
+	next, err := sjson.Set(recoveryTestWire, "messages", history)
+	require.NoError(t, err)
+	final := call(next)
+	require.Len(t, upstream.bodies, 3)
+	require.Equal(t, 3, upstream.closed)
+	text, _, calls := toolMarkupOutput(t, final.Body.String())
+	require.Contains(t, text, "DONE")
+	require.Zero(t, calls)
+	require.Equal(t, 2, strings.Count(string(upstream.bodies[2]), "toolu_prior"))
+	require.Equal(t, 2, strings.Count(string(upstream.bodies[2]), "toolu_fixture"))
+}

@@ -331,7 +331,7 @@ func prepareClaudeToolRecoveryWithLimits(ctx context.Context, c *gin.Context, ac
 			return fail(recoveryCtx.Err(), true)
 		}
 		_ = resp.Body.Close()
-		next, sendErr, deliveryFailed := resendClaudeRecoveryWithKeepalive(recoveryCtx, c, resend, heartbeat)
+		next, sendErr, deliveryFailed := resendClaudeRecoveryWithKeepalive(recoveryCtx, c, resend, heartbeat, hold)
 		if sendErr != nil || next == nil || next.Body == nil || next.StatusCode != http.StatusOK {
 			if next != nil && next.Body != nil {
 				_ = next.Body.Close()
@@ -394,7 +394,7 @@ func recordClaudeRecoveryFinal(c *gin.Context, account *Account, result *streami
 
 // Keep transport comments alive during the one extra HTTP header wait too.
 // Only this goroutine writes downstream; cancellation owns late responses.
-func resendClaudeRecoveryWithKeepalive(ctx context.Context, c *gin.Context, resend claudeRecoveryResend, heartbeat time.Duration) (*http.Response, error, bool) {
+func resendClaudeRecoveryWithKeepalive(ctx context.Context, c *gin.Context, resend claudeRecoveryResend, heartbeat, headerBudget time.Duration) (*http.Response, error, bool) {
 	retryCtx, cancel := context.WithCancel(ctx)
 	type outcome struct {
 		response *http.Response
@@ -420,6 +420,8 @@ func resendClaudeRecoveryWithKeepalive(ctx context.Context, c *gin.Context, rese
 			<-exited
 		}
 	}()
+	headerTimer := time.NewTimer(headerBudget)
+	defer headerTimer.Stop()
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
 	for {
@@ -440,6 +442,8 @@ func resendClaudeRecoveryWithKeepalive(ctx context.Context, c *gin.Context, rese
 			retained = true
 			out.response.Body = &claudeRecoveryCancelBody{ReadCloser: out.response.Body, cancel: cancel, stop: func() bool { return true }}
 			return out.response, out.err, false
+		case <-headerTimer.C:
+			return nil, context.DeadlineExceeded, false
 		case <-ctx.Done():
 			return nil, ctx.Err(), true
 		case <-ticker.C:
