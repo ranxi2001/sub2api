@@ -726,9 +726,9 @@ func shouldRecordGrokMediaUsage(endpoint service.GrokMediaEndpoint, requestModel
 	return result.ImageCount > 0
 }
 
-// prepareGrokVideoCompletionBilling claims one-shot billing for official done+video.url
-// observations (status poll or content download). Duration/model prefer status body;
-// resolution uses create-time request (status response does not document resolution).
+// prepareGrokVideoCompletionBilling shares one claim for status and content.
+// The saved request determines the billing model/resolution; status may supply
+// actual duration. Receipt identity must agree before claiming any billing work.
 func prepareGrokVideoCompletionBilling(
 	ctx context.Context,
 	h *OpenAIGatewayHandler,
@@ -741,12 +741,16 @@ func prepareGrokVideoCompletionBilling(
 	if h == nil || h.gatewayService == nil || apiKey == nil || statusResult == nil {
 		return nil
 	}
-	// Forward already set VideoCount only when status=done && video.url (official).
+	// Forward sets VideoCount only for a completed receipt with output.
 	if statusResult.VideoCount <= 0 {
 		return nil
 	}
 	taskRequestID = strings.TrimSpace(firstNonEmptyString(taskRequestID, statusResult.ResponseID))
 	if taskRequestID == "" {
+		return nil
+	}
+	if receiptID := strings.TrimSpace(statusResult.ResponseID); receiptID != "" && receiptID != taskRequestID {
+		reqLog.Warn("grok_media.video_billing_task_identity_mismatch", zap.String("request_id", taskRequestID))
 		return nil
 	}
 	// Load create-time snapshot before claim so we can fail-closed without burning the claim
@@ -780,15 +784,12 @@ func prepareGrokVideoCompletionBilling(
 		reqLog.Debug("grok_media.video_billing_already_claimed", zap.String("request_id", taskRequestID))
 		return nil
 	}
-	// Re-merge with pending: resolution is request-only; model/duration fill gaps.
+	// Preserve the accepted request's quote even when the upstream model is
+	// mapped or service extraction already supplied a default model.
 	merged := *statusResult
 	if pending != nil {
-		if strings.TrimSpace(merged.Model) == "" {
-			merged.Model = firstNonEmptyString(pending.BillingModel, pending.Model, pending.OriginalModel)
-		}
-		if strings.TrimSpace(merged.BillingModel) == "" {
-			merged.BillingModel = firstNonEmptyString(pending.BillingModel, pending.Model, merged.Model)
-		}
+		merged.Model = firstNonEmptyString(pending.Model, pending.BillingModel, pending.OriginalModel, merged.Model)
+		merged.BillingModel = firstNonEmptyString(pending.BillingModel, pending.Model, pending.OriginalModel, merged.BillingModel)
 		if strings.TrimSpace(merged.UpstreamModel) == "" {
 			merged.UpstreamModel = pending.UpstreamModel
 		}
@@ -803,9 +804,6 @@ func prepareGrokVideoCompletionBilling(
 		if merged.VideoDurationSeconds <= 0 {
 			merged.VideoDurationSeconds = pending.VideoDurationSeconds
 		}
-		if strings.TrimSpace(merged.ResponseID) == "" {
-			merged.ResponseID = taskRequestID
-		}
 	}
 	if strings.TrimSpace(merged.Model) == "" {
 		merged.Model = "grok-imagine-video"
@@ -815,8 +813,8 @@ func prepareGrokVideoCompletionBilling(
 	}
 	// Always force durable task id so usage_billing_dedup survives multi-poll +
 	// context-local request ids (do not prefer empty-only fill).
-	merged.RequestID = service.StableGrokVideoBillingRequestID(firstNonEmptyString(merged.ResponseID, taskRequestID))
-	merged.ResponseID = firstNonEmptyString(merged.ResponseID, taskRequestID)
+	merged.RequestID = service.StableGrokVideoBillingRequestID(taskRequestID)
+	merged.ResponseID = taskRequestID
 	merged.VideoCount = 1
 	// Pure video: do not keep legacy ImageCount (avoids image-path heuristics).
 	merged.ImageCount = 0
@@ -878,7 +876,7 @@ func recordGrokMediaUsage(
 	videoTaskID := ""
 	if result != nil && (result.VideoCount > 0 || strings.HasPrefix(result.ResponseID, "seedance:")) {
 		videoTaskID = strings.TrimSpace(firstNonEmptyString(requestID, result.ResponseID))
-		if stable := service.StableGrokVideoBillingRequestID(firstNonEmptyString(result.ResponseID, requestID)); stable != "" {
+		if stable := service.StableGrokVideoBillingRequestID(videoTaskID); stable != "" {
 			result.RequestID = stable
 		}
 		// Prefer task id hash for payload fingerprint stability across status/content.

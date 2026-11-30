@@ -272,6 +272,38 @@ func TestForwardGrokMediaContentRejectsUntrustedSignedURL(t *testing.T) {
 	require.Len(t, upstream.requests, 1)
 }
 
+func TestForwardCompatibleGrokVideoStatusKeepsOutputBehindContentRoute(t *testing.T) {
+	upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse(`{"id":"request-1","object":"video","status":"completed","model":"grok-imagine-video","video_url":"https://media.example/output.mp4","metadata":{"url":"https://relay.example/v1/videos/generations/request-1/content"}}`)}
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+	c, recorder := grokMediaContentTestContext(http.MethodGet, "https://api.example/v1/videos/request-1", nil)
+	result, err := svc.ForwardGrokMedia(context.Background(), c, grokMediaContentTestAccount(), GrokMediaEndpointVideoStatus, "request-1", nil, "")
+	require.NoError(t, err)
+	require.Equal(t, 1, result.VideoCount)
+	require.Equal(t, "request-1", result.ResponseID)
+	for _, field := range []string{"video.url", "video_url", "metadata.url"} {
+		require.Equal(t, "/v1/videos/request-1/content", gjson.Get(recorder.Body.String(), field).String())
+	}
+	require.Equal(t, "completed", gjson.Get(recorder.Body.String(), "status").String())
+	require.NotContains(t, recorder.Body.String(), "media.example")
+	require.NotContains(t, recorder.Body.String(), "relay.example")
+}
+
+func TestForwardCompatibleGrokVideoContentUsesConfiguredAccount(t *testing.T) {
+	upstream := &grokMediaContentUpstreamStub{responses: []*http.Response{
+		grokMediaContentStatusResponse(`{"id":"task-1","object":"video","status":"completed","model":"grok-imagine-video","video_url":"https://media.example/output.mp4","metadata":{"url":"https://relay.example/v1/videos/generations/task-1/content"}}`),
+		{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"video/mp4"}}, Body: io.NopCloser(strings.NewReader("video-payload"))},
+	}}
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+	c, recorder := grokMediaContentTestContext(http.MethodGet, "https://api.example/v1/videos/task-1/content", nil)
+	result, err := svc.ForwardGrokMedia(context.Background(), c, grokMediaContentTestAccount(), GrokMediaEndpointVideoContent, "task-1", nil, "")
+	require.NoError(t, err)
+	require.Equal(t, "video-payload", recorder.Body.String())
+	require.Equal(t, 1, result.VideoCount)
+	require.Len(t, upstream.requests, 2)
+	require.Equal(t, "https://relay.example/v1/videos/task-1/content", upstream.requests[1].URL.String())
+	require.Equal(t, "Bearer upstream-key", upstream.requests[1].Header.Get("Authorization"))
+}
+
 func TestGrokMediaSignedVideoContentURLRejectsDeceptiveOrigins(t *testing.T) {
 	for _, rawURL := range []string{
 		"https://vidgen.x.ai.attacker.invalid/video.mp4",
