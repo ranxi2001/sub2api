@@ -588,10 +588,14 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 				outputRaw = bytesTrimSpace(item["tools"])
 			}
 			callID := rawString(item["call_id"])
-			if callID == "" && invalidEmptyFunctionCallOutputs > 0 {
+			if callID == "" && invalidEmptyFunctionCallOutputs > 0 &&
+				len(item["name"]) == 0 && len(item["namespace"]) == 0 {
 				invalidEmptyFunctionCallOutputs--
 				pendingReasoning = ""
 				continue
+			}
+			if itemType == "function_call_output" && strings.TrimSpace(callID) == "" {
+				return nil, nil, fmt.Errorf("Chat Completions cannot represent a standalone function_call_output without a tool invocation; this input requires native Responses")
 			}
 			if _, skipped := invalidFunctionCallIDs[callID]; skipped {
 				pendingReasoning = ""

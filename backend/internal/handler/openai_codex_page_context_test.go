@@ -48,7 +48,7 @@ func (u *codexPageContextUpstream) Do(req *http.Request, _ string, _ int64, _ in
 	}, nil
 }
 
-func TestOpenAIResponsesCodexPageContextReachesUpstream(t *testing.T) {
+func TestOpenAIResponsesCodexPageContextPreservesNativeInput(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, accountType := range []string{service.AccountTypeAPIKey, service.AccountTypeOAuth} {
 		for _, stream := range []bool{false, true} {
@@ -78,10 +78,7 @@ func TestOpenAIResponsesCodexPageContextReachesUpstream(t *testing.T) {
 
 				require.Equal(t, http.StatusOK, w.Code, "%s; upstream error: %s", w.Body.String(), c.GetString(service.OpsUpstreamErrorMessageKey))
 				require.NotEmpty(t, upstream.body)
-				require.Equal(t, "user", gjson.GetBytes(upstream.body, "input.0.role").String())
-				require.Equal(t, "<external_codex_apps_open_page>\n"+`{"page_id":null}`+"\n</external_codex_apps_open_page>", gjson.GetBytes(upstream.body, "input.0.content.0.text").String())
-				require.Equal(t, "<external_codex_apps_selected_page_part_1_of_1>\nCompanion Page snapshot part 1 of 1:\n{\"page_id\":null,\"document_view\":null}\n</external_codex_apps_selected_page_part_1_of_1>", gjson.GetBytes(upstream.body, "input.1.content.0.text").String())
-				require.False(t, gjson.GetBytes(upstream.body, `input.#(type=="function_call_output")`).Exists())
+				require.JSONEq(t, "["+codexPageContextInput+`,{"role":"user","content":"hello"}]`, gjson.GetBytes(upstream.body, "input").Raw)
 				require.Contains(t, w.Body.String(), "resp_page_context")
 			})
 		}
