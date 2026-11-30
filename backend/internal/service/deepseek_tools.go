@@ -253,8 +253,33 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
+	var uploadStore DeepseekFileUploadStore
+	var reservation string
+	retainReservation := false
+	if endpoint == "files_create" {
+		uploadStore, reservation, err = s.deepseekUploadQuota(ctx, r.userID, r.upload.bytes)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if !retainReservation {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+				defer cancel()
+				_ = uploadStore.ReleaseDeepseekFileUpload(cleanup, r.userID, reservation)
+			}
+		}()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		// From dispatch onward an ambiguous outcome may already own upstream
+		// storage. Keep the hold and refuse failover until it is reconciled.
+		retainReservation = true
+	}
 	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
 	if err != nil {
+		if endpoint == "files_create" {
+			return nil, infraerrors.New(http.StatusBadGateway, "upload_outcome_unknown", "File upload outcome is unknown; storage remains reserved").WithCause(err)
+		}
 		if upstreamCtx.Err() != nil {
 			return nil, upstreamCtx.Err()
 		}
@@ -279,6 +304,12 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 			return &DeepseekToolsForwardResult{StatusCode: http.StatusNoContent}, nil
 		}
 		resp.Body = io.NopCloser(bytes.NewReader(data))
+	}
+	if endpoint == "files_create" && (resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout || (resp.StatusCode >= 300 && resp.StatusCode < 400)) {
+		return nil, infraerrors.New(http.StatusBadGateway, "upload_outcome_unknown", "File upload outcome is unknown; storage remains reserved")
+	}
+	if endpoint == "files_create" && resp.StatusCode >= 400 {
+		retainReservation = false // Explicit upstream rejection did not create a file.
 	}
 	if resp.StatusCode >= 400 {
 		return nil, s.deepseekToolsUpstreamError(ctx, c, account, resp, endpoint)
@@ -327,9 +358,14 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 				return nil, infraerrors.New(http.StatusBadGateway, "api_error", "Invalid upstream file metadata").WithCause(err)
 			}
 			file.Origin = deepseekStorageOrigin(targetURL)
-			if err := store.SaveDeepseekFile(upstreamCtx, r.userID, file); err != nil {
+			// Charge the locally measured single file, not a provider's claim.
+			file.Bytes = r.upload.bytes
+			commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			if err := uploadStore.CommitDeepseekFileUpload(commitCtx, r.userID, file, reservation); err != nil {
 				return nil, errDeepseekFileStore.WithCause(err)
 			}
+			retainReservation = false
 		} else {
 			if resp.StatusCode != http.StatusNoContent && !deepseekFileDeleted(data, r.fileID, r.anthropicFiles) {
 				return nil, infraerrors.New(http.StatusBadGateway, "api_error", "Upstream did not confirm file deletion")

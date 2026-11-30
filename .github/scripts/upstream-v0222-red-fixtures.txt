@@ -351,3 +351,8 @@ backend/internal/service/deepseek_upstream_url_test.go
 backend/internal/service/gateway_websearch_block_filter_test.go
 backend/internal/service/model_pricing_resolver_test.go
 backend/internal/service/openai_standalone_context_boundaries_test.go
+
+# DeepSeek cumulative upload quota requires current gateway/config APIs.
+backend/internal/config/deepseek_file_quota_test.go
+backend/internal/service/deepseek_file_quota_test.go
+backend/internal/repository/gateway_cache_deepseek_file_quota_integration_test.go

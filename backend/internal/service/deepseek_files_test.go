@@ -280,7 +280,7 @@ func TestDeepseekFileUploadWire(t *testing.T) {
 			require.Equal(t, tc.expires, file.ExpiresAt)
 			require.Equal(t, tc.format, file.Format)
 			require.Equal(t, "user_data", file.Purpose)
-			require.Equal(t, int64(70), file.Bytes)
+			require.Equal(t, int64(len("report")), file.Bytes, "quota uses measured bytes, not upstream metadata")
 			if tc.beta != "" {
 				require.Equal(t, "image/png", file.MIMEType)
 			}

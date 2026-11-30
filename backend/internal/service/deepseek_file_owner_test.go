@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,8 @@ import (
 type testDeepseekFileCache struct {
 	schedulerTestGatewayCache
 	files            map[int64]map[string]DeepseekFile
+	holds            map[int64]map[string]int64
+	nextHold         int
 	getErr, writeErr error
 	onSave           func()
 }
@@ -297,4 +300,48 @@ func TestDeepseekToolsSchedulerCapabilityAndFilePin(t *testing.T) {
 			require.ErrorIs(t, err, ErrNoAvailableAccounts)
 		})
 	}
+}
+
+func (c *testDeepseekFileCache) ReserveDeepseekFileUpload(_ context.Context, userID, size int64, maxFiles int, maxBytes int64) (string, error) {
+	if c.writeErr != nil {
+		return "", c.writeErr
+	}
+	count, total := 0, int64(0)
+	for _, f := range c.files[userID] {
+		if f.ExpiresAt == 0 || f.ExpiresAt > time.Now().Unix() {
+			count++
+			total += f.Bytes
+		}
+	}
+	for _, n := range c.holds[userID] {
+		count++
+		total += n
+	}
+	if count+1 > maxFiles || total+size > maxBytes {
+		return "", ErrDeepseekFileQuota
+	}
+	if c.holds == nil {
+		c.holds = make(map[int64]map[string]int64)
+	}
+	if c.holds[userID] == nil {
+		c.holds[userID] = make(map[string]int64)
+	}
+	c.nextHold++
+	token := fmt.Sprintf("fixture-%d", c.nextHold)
+	c.holds[userID][token] = size
+	return token, nil
+}
+func (c *testDeepseekFileCache) ReleaseDeepseekFileUpload(_ context.Context, userID int64, token string) error {
+	delete(c.holds[userID], token)
+	return nil
+}
+func (c *testDeepseekFileCache) CommitDeepseekFileUpload(ctx context.Context, userID int64, f DeepseekFile, token string) error {
+	size, ok := c.holds[userID][token]
+	if !ok || size != f.Bytes {
+		return errors.New("missing fixture reservation")
+	}
+	if err := c.SaveDeepseekFile(ctx, userID, f); err != nil {
+		return err
+	}
+	return c.ReleaseDeepseekFileUpload(ctx, userID, token)
 }

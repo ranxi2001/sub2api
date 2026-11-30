@@ -84,6 +84,10 @@ end
 var pruneDeepseekFilePage = redis.NewScript(pruneDeepseekOrder + "pruneExpired(KEYS[1], KEYS[2], ARGV[1]); return 1")
 
 var saveDeepseekFile = redis.NewScript(`
+if ARGV[11] ~= '' then
+  local reserved = redis.call('HGET', KEYS[7], ARGV[11])
+  if not reserved or tonumber(reserved) ~= tonumber(ARGV[12]) then return 0 end
+end
 local owner = redis.call('GET', KEYS[1])
 local legacy = redis.call('GET', KEYS[4])
 if (owner and owner ~= ARGV[1]) or (legacy and legacy ~= ARGV[1]) then return 0 end
@@ -102,10 +106,15 @@ redis.call('ZADD', KEYS[3], ARGV[4], ARGV[5])
 redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', ARGV[6])
 redis.call('ZADD', KEYS[5], 0, ARGV[7])
 if ARGV[8] ~= '' then redis.call('ZADD', KEYS[5]..ARGV[8], 0, ARGV[7]) end
+if ARGV[11] ~= '' then redis.call('HDEL', KEYS[7], ARGV[11]) end
 ` + expireDeepseekFileIndex)
 
 func (c *gatewayCache) SaveDeepseekFile(ctx context.Context, userID int64, file service.DeepseekFile) error {
-	if userID <= 0 || file.AccountID <= 0 || file.ID == "" || file.Origin == "" {
+	return c.saveDeepseekFile(ctx, userID, file, "")
+}
+
+func (c *gatewayCache) saveDeepseekFile(ctx context.Context, userID int64, file service.DeepseekFile, reservation string) error {
+	if userID <= 0 || file.AccountID <= 0 || file.ID == "" || file.Origin == "" || file.Bytes < 0 {
 		return errors.New("invalid DeepSeek file owner or origin")
 	}
 	member := fileIndexMember(file)
@@ -117,9 +126,9 @@ func (c *gatewayCache) SaveDeepseekFile(ctx context.Context, userID int64, file 
 	if file.ExpiresAt != 0 {
 		deadline = strconv.FormatInt(time.Unix(file.ExpiresAt, 0).Add(24*time.Hour).Unix(), 10)
 	}
-	ok, err := saveDeepseekFile.Run(ctx, c.rdb, deepseekFileKeys(userID, file.AccountID, file.ID),
+	ok, err := saveDeepseekFile.Run(ctx, c.rdb, append(deepseekFileKeys(userID, file.AccountID, file.ID), deepseekUploadHolds(userID)),
 		deepseekFileOwner(userID, file.AccountID), file.AccountID, data, deadline, file.ID, time.Now().Unix(),
-		member, file.Purpose, file.Origin, file.ExpiresAt).Int()
+		member, file.Purpose, file.Origin, file.ExpiresAt, reservation, file.Bytes).Int()
 	if err == nil && ok != 1 {
 		return errors.New("DeepSeek file binding changed")
 	}

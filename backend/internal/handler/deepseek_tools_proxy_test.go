@@ -64,6 +64,16 @@ type deepseekProxyFileCache struct {
 	service.DeepseekFileStore
 }
 
+func (*deepseekProxyFileCache) ReserveDeepseekFileUpload(context.Context, int64, int64, int, int64) (string, error) {
+	return "fixture-upload", nil
+}
+func (*deepseekProxyFileCache) ReleaseDeepseekFileUpload(context.Context, int64, string) error {
+	return nil
+}
+func (*deepseekProxyFileCache) CommitDeepseekFileUpload(context.Context, int64, service.DeepseekFile, string) error {
+	return nil
+}
+
 func (*deepseekProxyFileCache) LookupDeepseekFiles(context.Context, int64, []string) (map[string]service.DeepseekFile, error) {
 	return map[string]service.DeepseekFile{"owned": {AccountID: 1, Origin: service.DefaultDeepseekBaseURL}}, nil
 }
@@ -657,7 +667,7 @@ func TestDeepseekModerationBindingBeforeEveryOperation(t *testing.T) {
 			method, path, body := "POST", "/v1/tools/"+endpoint, "{}"
 			switch endpoint {
 			case "files_create":
-				path, body = "/v1/files", "--x--\r\n"
+				path, body = "/v1/files", "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fixture.txt\"\r\n\r\nfixture\r\n--x--\r\n"
 			case "files_get/owned":
 				method, path, body = "GET", "/v1/files/owned", ""
 			case "files_content/owned":
@@ -698,7 +708,7 @@ func TestDeepseekDisconnectCancelsOrdinaryUpstream(t *testing.T) {
 			h, repo, commands := newDeepseekProxyHandler(t, 1, up, service.NewConcurrencyService(slots))
 			c, _ := fileOwnerTestContext("POST", "/v1/tools/"+endpoint, "{}", service.PlatformDeepseek, "", 7)
 			if endpoint == "files_create" {
-				c, _ = fileOwnerTestContext("POST", "/v1/files", "--x--\r\n", service.PlatformDeepseek, "", 7)
+				c, _ = fileOwnerTestContext("POST", "/v1/files", "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fixture.txt\"\r\n\r\nfixture\r\n--x--\r\n", service.PlatformDeepseek, "", 7)
 				c.Request.Header.Set("Content-Type", "multipart/form-data; boundary=x")
 			}
 			if strings.HasPrefix(endpoint, "files_get") || strings.HasPrefix(endpoint, "files_delete") || strings.HasPrefix(endpoint, "files_content") {

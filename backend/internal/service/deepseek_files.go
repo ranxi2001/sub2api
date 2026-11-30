@@ -86,10 +86,13 @@ func (s *OpenAIGatewayService) deepseekUploadMetadata(body []byte, contentType s
 		return meta, invalidFileRequest("File uploads require multipart/form-data with a boundary")
 	}
 	reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
-	havePurpose := false
+	havePurpose, haveFile := false, false
 	for {
 		part, err := reader.NextPart()
 		if err == io.EOF {
+			if !haveFile {
+				return meta, invalidFileRequest("File upload requires exactly one file")
+			}
 			return meta, nil
 		}
 		if err != nil {
@@ -97,6 +100,10 @@ func (s *OpenAIGatewayService) deepseekUploadMetadata(body []byte, contentType s
 		}
 		switch part.FormName() {
 		case "file":
+			if haveFile {
+				return meta, invalidFileRequest("File upload requires exactly one file")
+			}
+			haveFile = true
 			meta.filename = part.FileName()
 			meta.bytes, err = checkDeepseekFilePart(part, DeepseekDocumentFileLimit)
 			if err != nil {
