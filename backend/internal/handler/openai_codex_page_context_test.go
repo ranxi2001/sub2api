@@ -25,10 +25,12 @@ const codexPageContextInput = `{"type":"function_call_output","namespace":"agent
 
 type codexPageContextUpstream struct {
 	service.HTTPUpstream
-	body []byte
+	body  []byte
+	sends int
 }
 
 func (u *codexPageContextUpstream) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	u.sends++
 	var err error
 	u.body, err = io.ReadAll(req.Body)
 	if err != nil {
@@ -37,6 +39,9 @@ func (u *codexPageContextUpstream) Do(req *http.Request, _ string, _ int64, _ in
 	response := `{"id":"resp_page_context","model":"` + gjson.GetBytes(u.body, "model").String() + `","status":"completed",` +
 		`"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1,"output_tokens":2}}`
 	contentType := "application/json"
+	if strings.HasSuffix(req.URL.Path, "/compact") {
+		response = `{"id":"resp_page_context","status":"completed","output":[{"type":"compaction","encrypted_content":"fixture-compact"}],"usage":{"input_tokens":1,"output_tokens":2}}`
+	}
 	if gjson.GetBytes(u.body, "stream").Bool() {
 		contentType = "text/event-stream"
 		response = "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":" + response + "}\n\n"
@@ -78,9 +83,62 @@ func TestOpenAIResponsesCodexPageContextPreservesNativeInput(t *testing.T) {
 
 				require.Equal(t, http.StatusOK, w.Code, "%s; upstream error: %s", w.Body.String(), c.GetString(service.OpsUpstreamErrorMessageKey))
 				require.NotEmpty(t, upstream.body)
-				require.JSONEq(t, "["+codexPageContextInput+`,{"role":"user","content":"hello"}]`, gjson.GetBytes(upstream.body, "input").Raw)
+				want := "[" + codexPageContextInput + `,{"role":"user","content":"hello"}]`
+				if accountType == service.AccountTypeOAuth {
+					// Independent oracle for the existing OAuth-only metadata
+					// cleanup; all semantic fields and item order remain exact.
+					var err error
+					want, err = sjson.Delete(want, "0.internal_chat_message_metadata_passthrough")
+					require.NoError(t, err)
+					require.False(t, gjson.GetBytes(upstream.body, "input.0.internal_chat_message_metadata_passthrough").Exists())
+				}
+				require.JSONEq(t, want, gjson.GetBytes(upstream.body, "input").Raw)
 				require.Contains(t, w.Body.String(), "resp_page_context")
 			})
+		}
+	}
+}
+
+func TestOpenAIResponsesCompactStandaloneContextBoundary(t *testing.T) {
+	for _, accountType := range []string{service.AccountTypeOAuth, service.AccountTypeAPIKey} {
+		for _, withID := range []bool{false, true} {
+			for _, name := range []string{"ide_context", "codex_apps_open_page", "editor_selection"} {
+				t.Run(fmt.Sprintf("%s/%s/id=%t", accountType, name, withID), func(t *testing.T) {
+					item := map[string]any{"type": "function_call_output", "namespace": "agent", "name": name, "output": "fixture editor context"}
+					if name == "codex_apps_open_page" {
+						item["output"] = `{"page_id":null}`
+					}
+					if withID {
+						item["id"] = "fco_fixture_context"
+					}
+					body, err := json.Marshal(map[string]any{"model": "gpt-5.1", "input": []any{item, map[string]any{"role": "user", "content": "Summarize the supplied task."}}})
+					require.NoError(t, err)
+					upstream := &codexPageContextUpstream{}
+					h := newOpenAIResponsesFailoverTestHandler(t, upstream, service.Account{
+						ID: 1, Platform: service.PlatformOpenAI, Type: accountType, Status: service.StatusActive, Schedulable: true,
+						Credentials: map[string]any{"api_key": "synthetic", "access_token": "synthetic"},
+						Extra:       map[string]any{"openai_compact_supported": true},
+					})
+					c, recorder := newOpenAIResponsesFailoverTestContext(t, nil)
+					c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses/compact", strings.NewReader(string(body)))
+					c.Request.Header.Set("Content-Type", "application/json")
+					h.Responses(c)
+					if name == "editor_selection" {
+						require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+						require.Contains(t, recorder.Body.String(), "standalone agent context")
+						require.Zero(t, upstream.sends, "unrepresentable independent input must stop before any send")
+						return
+					}
+					require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+					require.Equal(t, 1, upstream.sends)
+					require.Equal(t, "message", gjson.GetBytes(upstream.body, "input.0.type").String())
+					require.Equal(t, "user", gjson.GetBytes(upstream.body, "input.0.role").String())
+					require.Contains(t, gjson.GetBytes(upstream.body, "input.0.content.0.text").String(), "<external_"+name+">")
+					for _, field := range []string{"call_id", "tool_call_id", "id", "namespace"} {
+						require.False(t, gjson.GetBytes(upstream.body, "input.0."+field).Exists(), field)
+					}
+				})
+			}
 		}
 	}
 }

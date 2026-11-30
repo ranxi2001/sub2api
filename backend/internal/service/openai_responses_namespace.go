@@ -216,6 +216,11 @@ func stripOpenAIResponsesInputNamespaces(body []byte, keepToolCallNamespaces boo
 }
 
 func stripOpenAIResponsesInputNamespacesForEndpoint(body []byte, keepToolCallNamespaces, compactPath bool) ([]byte, error) {
+	if compactPath {
+		if err := ValidateOpenAICompactStandaloneInput(body); err != nil {
+			return body, err
+		}
+	}
 	if !bytes.Contains(body, openAIResponsesNamespaceFieldBytes) {
 		return body, nil
 	}

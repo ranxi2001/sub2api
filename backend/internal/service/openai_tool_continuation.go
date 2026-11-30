@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -94,6 +95,21 @@ func isStandaloneResponseInputMap(item map[string]any) bool {
 	}
 	name, _ := item["name"].(string)
 	return strings.TrimSpace(name) != ""
+}
+
+// Compact requires the ingress-approved legacy text projection. Reject any
+// remaining independent input before namespace removal can erase its identity
+// and ordinary tool filtering can manufacture a call_id from its item ID.
+func ValidateOpenAICompactStandaloneInput(body []byte) error {
+	var err error
+	parseRawJSONView(body).Get("input").ForEach(func(_, item gjson.Result) bool {
+		if isStandaloneResponseInput(item) {
+			err = errors.New("standalone agent context cannot be represented by responses/compact")
+			return false
+		}
+		return true
+	})
+	return err
 }
 
 // NeedsToolContinuation 判定请求是否需要工具调用续链处理。

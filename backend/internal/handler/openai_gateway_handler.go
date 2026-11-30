@@ -814,6 +814,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				zap.String("normalization", "call_output_to_user_message"),
 			)
 		}
+		if err := service.ValidateOpenAICompactStandaloneInput(body); err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
 	}
 	if normalizedBody, changed := normalizeCodexAutomationBootstrap(body); changed {
 		body = normalizedBody
