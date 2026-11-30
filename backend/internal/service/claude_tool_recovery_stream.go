@@ -312,6 +312,11 @@ func prepareClaudeToolRecoveryWithLimits(ctx context.Context, c *gin.Context, ac
 		}
 		recovered, candidate, err := stage.envelope.recover(policy)
 		if !candidate {
+			// The complete response has been classified as ordinary prose.
+			// Do not let the older prefix-only guard reinterpret an example.
+			if stage.envelope.inputSeen && stage.envelope.outputSeen {
+				c.Set(anthropicToolMarkupContextKey, map[string]bool(nil))
+			}
 			if attempt == 2 {
 				recordClaudeRecoveryAttempt(c, account, attempt, "retry_completed", stage.envelope.usage)
 			}

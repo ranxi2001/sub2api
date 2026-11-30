@@ -174,6 +174,14 @@ func (p *claudeRecoveryPolicy) parse(text string) ([]claudeRecoveredCall, bool, 
 	if !strings.HasPrefix(text, "<tool_calls>") {
 		return nil, false, nil
 	}
+	afterTag := strings.TrimSpace(strings.TrimPrefix(text, "<tool_calls>"))
+	// A tag mentioned in an explanation is not a tool call candidate.
+	if !strings.HasPrefix(afterTag, "[") {
+		return nil, false, nil
+	}
+	if end := strings.LastIndex(text, "</tool_calls>"); end >= 0 && strings.TrimSpace(text[end+len("</tool_calls>"):]) != "" {
+		return nil, false, nil
+	}
 	if !strings.HasSuffix(text, "</tool_calls>") {
 		return nil, true, errClaudeRecoveryProtocol
 	}

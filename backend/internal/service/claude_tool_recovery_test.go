@@ -46,7 +46,7 @@ func TestClaudeToolRecoveryValidation(t *testing.T) {
 		{"extra property", strings.ReplaceAll(recoveryTestGood, `"command":`, `"extra":1,"command":`), true, false},
 		{"prose", "Explanation " + recoveryTestGood, false, true},
 		{"fenced", "```\n" + recoveryTestGood + "\n```", false, true},
-		{"trailing prose", recoveryTestGood + "\nThis is an example", true, false},
+		{"trailing prose", recoveryTestGood + "\nThis is an example", false, true},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -156,7 +156,7 @@ func (u *recoveryTestUpstream) DoWithTLS(req *http.Request, _ string, _ int64, _
 
 func TestClaudeToolRecoveryForward(t *testing.T) {
 	for _, passthrough := range []bool{false, true} {
-		for _, test := range []string{"convert", "retry native", "retry convert", "exhausted", "disabled", "native", "refusal", "incomplete", "example"} {
+		for _, test := range []string{"convert", "retry native", "retry convert", "exhausted", "disabled", "native", "refusal", "incomplete", "example", "trailing example", "tag explanation"} {
 			t.Run(test+map[bool]string{false: "/normal", true: "/passthrough"}[passthrough], func(t *testing.T) {
 				gin.SetMode(gin.TestMode)
 				rec := httptest.NewRecorder()
@@ -204,6 +204,12 @@ func TestClaudeToolRecoveryForward(t *testing.T) {
 					wantError = true
 					wantCalls = 0
 					wantOutput = 2935
+				case "trailing example":
+					upstream.responses = []string{recoveryTestSSE(t, "text", "msg_example", recoveryTestGood+"\nThis is an example.", "end_turn", 17)}
+					wantCalls = 0
+				case "tag explanation":
+					upstream.responses = []string{recoveryTestSSE(t, "text", "msg_example", "<tool_calls> is a tag.", "end_turn", 17)}
+					wantCalls = 0
 				case "example":
 					upstream.responses = []string{recoveryTestSSE(t, "text", "msg_example", "```json\n"+recoveryTestGood+"\n```", "end_turn", 17)}
 					wantCalls = 0
