@@ -186,8 +186,12 @@ func (p *claudeRecoveryPolicy) parse(text string) ([]claudeRecoveredCall, bool, 
 	if !ok || len(arr) == 0 || len(arr) > 32 || (!p.parallel && len(arr) > 1) {
 		return nil, true, errClaudeRecoveryProtocol
 	}
+	var originals []claudeRecoveredCall
+	if err := json.Unmarshal(raw, &originals); err != nil {
+		return nil, true, errClaudeRecoveryProtocol
+	}
 	calls := make([]claudeRecoveredCall, 0, len(arr))
-	for _, item := range arr {
+	for i, item := range arr {
 		obj, ok := item.(map[string]any)
 		if !ok || len(obj) != 2 {
 			return nil, true, errClaudeRecoveryProtocol
@@ -221,11 +225,7 @@ func (p *claudeRecoveryPolicy) parse(text string) ([]claudeRecoveredCall, bool, 
 		}
 		// Preserve the original number spellings and string values. Only validated
 		// parameters become an Anthropic input object; no shell/JSON repair occurs.
-		encoded, err := json.Marshal(args)
-		if err != nil {
-			return nil, true, errClaudeRecoveryProtocol
-		}
-		calls = append(calls, claudeRecoveredCall{Name: name, Arguments: encoded})
+		calls = append(calls, claudeRecoveredCall{Name: name, Arguments: originals[i].Arguments})
 	}
 	return calls, true, nil
 }

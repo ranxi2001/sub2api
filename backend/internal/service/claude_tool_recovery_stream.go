@@ -331,13 +331,13 @@ func prepareClaudeToolRecoveryWithLimits(ctx context.Context, c *gin.Context, ac
 			return fail(recoveryCtx.Err(), true)
 		}
 		_ = resp.Body.Close()
-		next, sendErr := resend(recoveryCtx)
+		next, sendErr, deliveryFailed := resendClaudeRecoveryWithKeepalive(recoveryCtx, c, resend, heartbeat)
 		if sendErr != nil || next == nil || next.Body == nil || next.StatusCode != http.StatusOK {
 			if next != nil && next.Body != nil {
 				_ = next.Body.Close()
 			}
 			recordClaudeRecoveryAttempt(c, account, 2, "resend_failed", ClaudeUsage{})
-			return fail(errClaudeRecoveryProtocol, recoveryCtx.Err() != nil)
+			return fail(errors.Join(errClaudeRecoveryProtocol, sendErr), deliveryFailed || recoveryCtx.Err() != nil)
 		}
 		c.Set("claude_tool_recovery_second_attempt", true)
 		resp = next
@@ -390,4 +390,69 @@ func recordClaudeRecoveryFinal(c *gin.Context, account *Account, result *streami
 		return
 	}
 	recordClaudeRecoveryAttempt(c, account, 2, "final_observed_usage", *result.usage)
+}
+
+// Keep transport comments alive during the one extra HTTP header wait too.
+// Only this goroutine writes downstream; cancellation owns late responses.
+func resendClaudeRecoveryWithKeepalive(ctx context.Context, c *gin.Context, resend claudeRecoveryResend, heartbeat time.Duration) (*http.Response, error, bool) {
+	retryCtx, cancel := context.WithCancel(ctx)
+	type outcome struct {
+		response *http.Response
+		err      error
+	}
+	result := make(chan outcome)
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		resp, err := resend(retryCtx)
+		select {
+		case result <- outcome{resp, err}:
+		case <-retryCtx.Done():
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+		}
+	}()
+	retained := false
+	defer func() {
+		if !retained {
+			cancel()
+			<-exited
+		}
+	}()
+	ticker := time.NewTicker(heartbeat)
+	defer ticker.Stop()
+	for {
+		select {
+		case out := <-result:
+			if ctx.Err() != nil {
+				if out.response != nil && out.response.Body != nil {
+					_ = out.response.Body.Close()
+				}
+				return nil, ctx.Err(), true
+			}
+			if out.err != nil || out.response == nil || out.response.Body == nil {
+				if out.response != nil && out.response.Body != nil {
+					_ = out.response.Body.Close()
+				}
+				return nil, out.err, false
+			}
+			retained = true
+			out.response.Body = &claudeRecoveryCancelBody{ReadCloser: out.response.Body, cancel: cancel, stop: func() bool { return true }}
+			return out.response, out.err, false
+		case <-ctx.Done():
+			return nil, ctx.Err(), true
+		case <-ticker.C:
+			c.Header("Content-Type", "text/event-stream")
+			c.Header("Cache-Control", "no-cache")
+			c.Header("X-Accel-Buffering", "no")
+			_, err := io.WriteString(c.Writer, ": claude-tool-recovery\n\n")
+			if err == nil {
+				err = FlushGatewayResponse(c.Writer)
+			}
+			if err != nil {
+				return nil, err, true
+			}
+		}
+	}
 }
