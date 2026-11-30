@@ -263,7 +263,12 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 		r.ServeHTTP(w, req)
 		return w
 	}
-	for _, tc := range []struct{ method, path, group, account string }{{"POST", "/v1/tools/search", "3", "11"}, {"GET", "/v1/files/owned", "2", "10"}, {"DELETE", "/v1/files/owned", "2", "10"}} {
+	for _, tc := range []struct{ method, path, group, account string }{
+		{"POST", "/v1/tools/search", "3", "11"},
+		{"GET", "/v1/files/owned", "2", "10"},
+		{"GET", "/v1/files/owned/content", "2", "10"},
+		{"DELETE", "/v1/files/owned", "2", "10"},
+	} {
 		w := send(tc.method, tc.path, strings.NewReader("{}"))
 		require.Equal(t, 200, w.Code, w.Body.String())
 		require.Equal(t, tc.group, gjson.GetBytes(w.Body.Bytes(), "group").String(), w.Body.String())
@@ -278,7 +283,9 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 		}
 	})
 	require.Equal(t, 404, send("GET", "/v1/files/owned", nil).Code)
+	require.Equal(t, 404, send("GET", "/v1/files/owned/content", nil).Code)
 	require.Equal(t, 404, send("GET", "/v1/files/unknown", nil).Code)
+	require.Equal(t, 404, send("GET", "/v1/files/unknown/content", nil).Code)
 	oversized := httptest.NewRequest("POST", "/v1/tools/search", strings.NewReader(strings.Repeat("a", 2049)))
 	wTooLarge := httptest.NewRecorder()
 	r.ServeHTTP(wTooLarge, oversized)
