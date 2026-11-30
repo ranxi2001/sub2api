@@ -178,6 +178,8 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/user/__tests__/PaymentView.spec.ts \
 	src/views/user/__tests__/PaymentResultView.spec.ts \
 	src/views/user/__tests__/ChannelStatusView.mode.spec.ts \
+	src/components/user/UserAutoCredit.spec.ts \
+	src/views/user/__tests__/RedeemView.spec.ts \
 	src/components/user/profile/__tests__/ProfileInfoCard.spec.ts \
 	src/components/settings/ServerlessSettings.spec.ts \
 	src/components/settings/AccountPerformanceSettings.spec.ts \
