@@ -83,16 +83,16 @@ func TestOpenAIResponsesCodexPageContextPreservesNativeInput(t *testing.T) {
 
 				require.Equal(t, http.StatusOK, w.Code, "%s; upstream error: %s", w.Body.String(), c.GetString(service.OpsUpstreamErrorMessageKey))
 				require.NotEmpty(t, upstream.body)
-				want := "[" + codexPageContextInput + `,{"role":"user","content":"hello"}]`
+				wantInput := "[" + codexPageContextInput + `,{"role":"user","content":"hello"}]`
 				if accountType == service.AccountTypeOAuth {
-					// Independent oracle for the existing OAuth-only metadata
-					// cleanup; all semantic fields and item order remain exact.
+					// OAuth keeps its existing removal of private message metadata.
+					// The independent context fields and item order still survive.
 					var err error
-					want, err = sjson.Delete(want, "0.internal_chat_message_metadata_passthrough")
+					wantInput, err = sjson.Delete(wantInput, "0.internal_chat_message_metadata_passthrough")
 					require.NoError(t, err)
 					require.False(t, gjson.GetBytes(upstream.body, "input.0.internal_chat_message_metadata_passthrough").Exists())
 				}
-				require.JSONEq(t, want, gjson.GetBytes(upstream.body, "input").Raw)
+				require.JSONEq(t, wantInput, gjson.GetBytes(upstream.body, "input").Raw)
 				require.Contains(t, w.Body.String(), "resp_page_context")
 			})
 		}
