@@ -16,6 +16,7 @@ import (
 
 // UserHandler handles user-related requests
 type UserHandler struct {
+	autoCredit            service.AutoCreditRepository
 	userService           *service.UserService
 	authService           *service.AuthService
 	emailService          *service.EmailService

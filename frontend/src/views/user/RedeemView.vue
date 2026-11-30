@@ -19,6 +19,8 @@
         </div>
       </div>
 
+      <UserAutoCredit v-if="user" :key="user.id" show-history />
+
       <LotteryRechargeNotice source="redeem" />
 
       <!-- Redeem Form -->
@@ -370,6 +372,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import UserAutoCredit from '@/components/user/UserAutoCredit.vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'

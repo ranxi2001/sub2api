@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import type { User } from '@/types'
 
+vi.mock('@/components/user/UserAutoCredit.vue', () => ({ default: { template: '<div data-testid="auto-credit-stub" />' } }))
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     fullPath: '/profile'

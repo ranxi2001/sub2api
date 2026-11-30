@@ -1,4 +1,12 @@
 export default {
+  customerOutstanding: 'Pending payment',
+  customerHistory: 'Advance top-ups',
+  customerPending: 'Advance top-up (unpaid)',
+  customerSettled: 'Advance top-up (paid)',
+  customerEmpty: 'No advance top-ups yet',
+  customerHelp: 'Advances are included in your balance. An administrator records settlement after payment.',
+  customerLoadError: 'Unable to load pending payments. Please retry.',
+
   title: 'VIP auto credit',
   enabled: 'Enable for this user',
   notifyEmail: 'Email this VIP user after successful automatic credit',
