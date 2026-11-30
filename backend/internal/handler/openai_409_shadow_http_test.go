@@ -84,6 +84,19 @@ func TestOpenAI409FutureShadowHTTP(t *testing.T) {
 	}
 }
 
+func TestOpenAI409FutureShadowStandaloneContext(t *testing.T) {
+	const external = `{"type":"function_call_output","id":"fco_shadow_selection","namespace":"agent","name":"editor_selection","output":"fixture selected expression","status":"completed"}`
+	for _, accountType := range []string{service.AccountTypeAPIKey, service.AccountTypeOAuth} {
+		for _, stream := range []bool{false, true} {
+			for _, scenario := range []string{"recover", "write_failed", "pending_owner", "failed_owner", "conflicted_owner", "other_user", "other_key", "other_group", "other_model", "other_session", "store_read_failed", "recovery_failure"} {
+				t.Run(fmt.Sprintf("%s/stream=%t/%s", accountType, stream, scenario), func(t *testing.T) {
+					runFutureShadowTransportWithContext(t, accountType, stream, scenario, external)
+				})
+			}
+		}
+	}
+}
+
 func TestOpenAI409FutureShadowOAuth(t *testing.T) {
 	for _, stream := range []bool{false, true} {
 		for _, scenario := range []string{"recover", "write_failed", "pending_owner", "store_read_failed", "two_known_tasks", "fresh_intent"} {
@@ -149,6 +162,11 @@ func runFutureShadowHTTP(t *testing.T, stream bool, scenario string) {
 }
 
 func runFutureShadowTransport(t *testing.T, accountType string, stream bool, scenario string) {
+	t.Helper()
+	runFutureShadowTransportWithContext(t, accountType, stream, scenario, "")
+}
+
+func runFutureShadowTransportWithContext(t *testing.T, accountType string, stream bool, scenario, external string) {
 	t.Helper()
 	clients := issue805Redis(t)
 	probe := clients()
@@ -226,6 +244,11 @@ func runFutureShadowTransport(t *testing.T, accountType string, stream bool, sce
 			if !valid {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = io.WriteString(w, `{"error":{"message":"fixture rejects guessed task or missing completed result"}}`)
+				return
+			}
+			if scenario == "recovery_failure" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = io.WriteString(w, `{"error":{"message":"fixture generation outcome unavailable"}}`)
 				return
 			}
 			output = []json.RawMessage{json.RawMessage(httpRebuildJSON(map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": "shadow-task-complete; patch already applied once"}}}))}
@@ -352,6 +375,9 @@ func runFutureShadowTransport(t *testing.T, accountType string, stream bool, sce
 		task += strings.Repeat(" fixture long task", 5000)
 	}
 	history := []string{httpRebuildMessage("user", task)}
+	if external != "" {
+		history = append([]string{external}, history...)
+	}
 	status, answer := request(history, false)
 	require.Equal(t, http.StatusOK, status, answer)
 	first := issue758CompletedResponse(t, answer, stream)
@@ -429,6 +455,28 @@ func runFutureShadowTransport(t *testing.T, accountType string, stream bool, sce
 	accounts[0].Schedulable = false
 	shadowKeys, err := probe.Keys(context.Background(), "openai_readable_shadow:v1:*").Result()
 	require.NoError(t, err)
+	var originalToolProofs map[string]string
+	if external != "" {
+		proofKeys, err := probe.Keys(context.Background(), "openai_tool_provenance:v1:*").Result()
+		require.NoError(t, err)
+		require.Len(t, proofKeys, 1, "only the actual model call may create a proof-store record")
+		originalToolProofs = make(map[string]string)
+		for _, key := range proofKeys {
+			value, err := probe.Get(context.Background(), key).Result()
+			require.NoError(t, err)
+			originalToolProofs[key] = value
+		}
+	}
+	if external != "" && scenario != "write_failed" {
+		require.Len(t, shadowKeys, 1, "independent input must not disable a successfully delivered task snapshot")
+		value, err := probe.Get(context.Background(), shadowKeys[0]).Result()
+		require.NoError(t, err)
+		mu.Lock()
+		capturedInput := gjson.GetBytes(bodies[1], "input").Raw
+		mu.Unlock()
+		require.JSONEq(t, capturedInput, gjson.Get(value, "input").Raw, "the full actually sent history must survive the snapshot")
+		require.JSONEq(t, external, gjson.Get(value, "input.0").Raw)
+	}
 	if reusedOutput {
 		require.Len(t, shadowKeys, 1)
 		value, err := probe.Get(context.Background(), shadowKeys[0]).Result()
@@ -519,6 +567,9 @@ func runFutureShadowTransport(t *testing.T, accountType string, stream bool, sce
 			require.NotEmpty(t, last.header.Get("session_id"))
 			require.NotEqual(t, wires[0].header.Get("session_id"), last.header.Get("session_id"), "B must receive a new upstream account namespace")
 		}
+		if external != "" {
+			require.JSONEq(t, external, gjson.GetBytes(bodies[len(bodies)-1], "input.0").Raw, "recovery retains the external input without a call identity")
+		}
 		require.Equal(t, 1, tool.patches, "completed side effect was reused, never executed again")
 		if scenario == "recover" {
 			require.NotEmpty(t, shadowKeys, "cross-node recovery must use the shared store")
@@ -532,6 +583,12 @@ func runFutureShadowTransport(t *testing.T, accountType string, stream bool, sce
 				require.LessOrEqual(t, len(value), 64*1024, "each shadow record must be bounded")
 			}
 		}
+	} else if scenario == "recovery_failure" {
+		require.GreaterOrEqual(t, status, http.StatusBadRequest, answer)
+		require.NotContains(t, answer, "shadow-task-complete")
+		require.Len(t, bodies, producerRequests+1, "a dispatched recovery with an ambiguous outcome must not replay")
+		require.JSONEq(t, external, gjson.GetBytes(bodies[len(bodies)-1], "input.0").Raw)
+		require.Equal(t, 1, tool.patches, "failed recovery must not reexecute a completed side effect")
 	} else {
 		require.GreaterOrEqual(t, status, 400, answer)
 		require.NotEmpty(t, gjson.Get(answer, "error.message").String(), answer)
@@ -547,6 +604,16 @@ func runFutureShadowTransport(t *testing.T, accountType string, stream bool, sce
 	}
 	if scenario == "store_write_failed" || scenario == "store_read_failed" {
 		require.Positive(t, storeFailure.calls.Load(), "must inject a fault in the actual shared shadow data plane")
+	}
+	if external != "" {
+		proofKeys, err := probe.Keys(context.Background(), "openai_tool_provenance:v1:*").Result()
+		require.NoError(t, err)
+		require.Len(t, proofKeys, len(originalToolProofs), "restored external inputs cannot mint call proofs")
+		for _, key := range proofKeys {
+			value, err := probe.Get(context.Background(), key).Result()
+			require.NoError(t, err)
+			require.Equal(t, originalToolProofs[key], value, "recovery cannot rebind an existing call proof")
+		}
 	}
 	require.Equal(t, owners, issue805Owners(t, probe), "shadow lookup must not clear or rewrite producer/delivery records")
 }

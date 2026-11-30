@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -56,6 +57,61 @@ func isCodexToolCallOutputItemType(typ string) bool {
 	return false
 }
 
+// An independent input cannot supply a tool completion or a continuation anchor.
+func isStandaloneResponseInput(item gjson.Result) bool {
+	if item.Get("type").Str != "function_call_output" || item.Get("namespace").Str != "agent" {
+		return false
+	}
+	if item.Get("role").Exists() || item.Get("content").Exists() || item.Get("output").Type != gjson.String {
+		return false
+	}
+	for _, field := range []string{"call_id", "tool_call_id"} {
+		id := item.Get(field)
+		if id.Exists() && (id.Type != gjson.String || strings.TrimSpace(id.Str) != "") {
+			return false
+		}
+	}
+	return strings.TrimSpace(item.Get("name").Str) != "" && item.Get("name").Type == gjson.String
+}
+
+func isStandaloneResponseInputMap(item map[string]any) bool {
+	kind, _ := item["type"].(string)
+	if kind != "function_call_output" || item["namespace"] != "agent" {
+		return false
+	}
+	_, hasRole := item["role"]
+	_, hasContent := item["content"]
+	_, hasText := item["output"].(string)
+	if hasRole || hasContent || !hasText {
+		return false
+	}
+	for _, field := range []string{"call_id", "tool_call_id"} {
+		if raw, present := item[field]; present {
+			id, ok := raw.(string)
+			if !ok || strings.TrimSpace(id) != "" {
+				return false
+			}
+		}
+	}
+	name, _ := item["name"].(string)
+	return strings.TrimSpace(name) != ""
+}
+
+// Compact requires the ingress-approved legacy text projection. Reject any
+// remaining independent input before namespace removal can erase its identity
+// and ordinary tool filtering can manufacture a call_id from its item ID.
+func ValidateOpenAICompactStandaloneInput(body []byte) error {
+	var err error
+	parseRawJSONView(body).Get("input").ForEach(func(_, item gjson.Result) bool {
+		if isStandaloneResponseInput(item) {
+			err = errors.New("standalone agent context cannot be represented by responses/compact")
+			return false
+		}
+		return true
+	})
+	return err
+}
+
 // NeedsToolContinuation 判定请求是否需要工具调用续链处理。
 // 满足以下任一信号即视为续链：previous_response_id、input 内包含工具输出/item_reference、
 // 或显式声明 tools/tool_choice。
@@ -82,7 +138,7 @@ func NeedsToolContinuation(reqBody map[string]any) bool {
 			continue
 		}
 		itemType, _ := itemMap["type"].(string)
-		if isCodexToolCallItemType(itemType) || itemType == "item_reference" {
+		if (isCodexToolCallItemType(itemType) && !isStandaloneResponseInputMap(itemMap)) || itemType == "item_reference" {
 			return true
 		}
 	}
@@ -117,7 +173,7 @@ func AnalyzeToolContinuationSignals(reqBody map[string]any) ToolContinuationSign
 			if strings.TrimSpace(callID) != "" {
 				signals.HasToolCallContext = true
 			}
-		case isCodexToolCallOutputItemType(itemType):
+		case isCodexToolCallOutputItemType(itemType) && !isStandaloneResponseInputMap(itemMap):
 			signals.HasFunctionCallOutput = true
 			callID, _ := itemMap["call_id"].(string)
 			callID = strings.TrimSpace(callID)
@@ -180,7 +236,7 @@ func ValidateFunctionCallOutputContextBytes(body []byte) FunctionCallOutputValid
 		}
 		itemType := item.Get("type").String()
 		switch {
-		case isCodexToolCallOutputItemType(itemType):
+		case isCodexToolCallOutputItemType(itemType) && !isStandaloneResponseInput(item):
 			result.HasFunctionCallOutput = true
 			callID := strings.TrimSpace(item.Get("call_id").String())
 			if callID == "" {
@@ -254,7 +310,7 @@ func AnalyzeToolCallOutputContextCoverageBytes(body []byte) ToolCallOutputContex
 		}
 		itemType := item.Get("type").String()
 		switch {
-		case isCodexToolCallOutputItemType(itemType):
+		case isCodexToolCallOutputItemType(itemType) && !isStandaloneResponseInput(item):
 			coverage.HasFunctionCallOutput = true
 			callID := strings.TrimSpace(item.Get("call_id").String())
 			if callID == "" {
@@ -328,7 +384,7 @@ func ValidateFunctionCallOutputContext(reqBody map[string]any) FunctionCallOutpu
 		}
 		itemType, _ := itemMap["type"].(string)
 		switch {
-		case isCodexToolCallOutputItemType(itemType):
+		case isCodexToolCallOutputItemType(itemType) && !isStandaloneResponseInputMap(itemMap):
 			result.HasFunctionCallOutput = true
 		case isCodexToolCallContextItemType(itemType):
 			callID, _ := itemMap["call_id"].(string)
@@ -354,7 +410,7 @@ func ValidateFunctionCallOutputContext(reqBody map[string]any) FunctionCallOutpu
 		}
 		itemType, _ := itemMap["type"].(string)
 		switch {
-		case isCodexToolCallOutputItemType(itemType):
+		case isCodexToolCallOutputItemType(itemType) && !isStandaloneResponseInputMap(itemMap):
 			callID, _ := itemMap["call_id"].(string)
 			callID = strings.TrimSpace(callID)
 			if callID == "" {

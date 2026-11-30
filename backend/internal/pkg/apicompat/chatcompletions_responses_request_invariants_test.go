@@ -1,6 +1,7 @@
 package apicompat
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -39,6 +40,49 @@ func convertGolden(t *testing.T, input string) []ChatMessage {
 	msgs, err := responsesInputToChatMessages("You are a helpful assistant.", json.RawMessage(input))
 	require.NoError(t, err)
 	return msgs
+}
+
+func TestResponsesLegacyContextConversionContract(t *testing.T) {
+	original := []byte(`{"model":"m","input":[{"type":"function_call_output","namespace":"agent","name":"ide_context","output":"file"}]}`)
+	var req ResponsesRequest
+	require.NoError(t, json.Unmarshal(original, &req))
+	_, err := ResponsesToChatCompletionsRequest(&req)
+	require.Error(t, err, "a decoded request cannot grant HTTP context compatibility")
+	_, err = ResponsesToAnthropicRequest(&req)
+	require.Error(t, err)
+	ctx := WithCodexLegacyContextSource(context.Background(), original)
+	projected, changed := ApplyCodexLegacyContext(ctx, original)
+	require.True(t, changed)
+	require.NoError(t, json.Unmarshal(projected, &req))
+	const want = "<external_ide_context>file</external_ide_context>"
+	chat, err := ResponsesToChatCompletionsRequest(&req)
+	require.NoError(t, err)
+	require.Len(t, chat.Messages, 1)
+	require.Equal(t, "user", chat.Messages[0].Role)
+	var text string
+	require.NoError(t, json.Unmarshal(chat.Messages[0].Content, &text))
+	require.Equal(t, want, text)
+	anthropic, err := ResponsesToAnthropicRequest(&req)
+	require.NoError(t, err)
+	require.Empty(t, anthropic.System)
+	require.Len(t, anthropic.Messages, 1)
+	require.Equal(t, "user", anthropic.Messages[0].Role)
+	blocks := parseContentBlocks(anthropic.Messages[0].Content)
+	require.Len(t, blocks, 1)
+	require.Equal(t, want, blocks[0].Text)
+	// Reparsing must not erase a duplicate elsewhere in the original request.
+	original = []byte(`{"model":"m","extra":1,"extra":2,"input":[{"type":"function_call_output","namespace":"agent","name":"goal_objective","output":"Continue the task."}]}`)
+	ctx = WithCodexLegacyContextSource(context.Background(), original)
+	require.NoError(t, json.Unmarshal(original, &req))
+	decoded, err := json.Marshal(req)
+	require.NoError(t, err)
+	projected, changed = ApplyCodexLegacyContext(ctx, decoded)
+	require.False(t, changed)
+	require.Equal(t, decoded, projected)
+	_, err = ResponsesToChatCompletionsRequest(&req)
+	require.Error(t, err)
+	_, err = ResponsesToAnthropicRequest(&req)
+	require.Error(t, err)
 }
 
 // Golden sample: a single tool-call turn (codex runs one shell/curl command),

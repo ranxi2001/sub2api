@@ -93,6 +93,10 @@ func issue842History(t *testing.T, stream bool, variant string) (string, string)
 	require.NoError(t, err)
 	body, err = sjson.SetRaw(body, "input.-1", reasoning)
 	require.NoError(t, err)
+	if variant == "standalone_metadata" {
+		body, err = sjson.SetRaw(body, "input.-1", `{"type":"function_call_output","id":"fco_fixture842","namespace":"agent","name":"ide_context","output":"fixture active file","internal_chat_message_metadata_passthrough":{"fixture":true}}`)
+		require.NoError(t, err)
+	}
 	// Independent expected representation: exactly the metadata permitted by
 	// the pre-freeze contract; no production normalizer is used as the oracle.
 	want := body
@@ -106,7 +110,7 @@ func issue842History(t *testing.T, stream bool, variant string) (string, string)
 func TestIssue842HTTPReplayMetadata(t *testing.T) {
 	for _, kind := range []string{service.AccountTypeAPIKey, service.AccountTypeOAuth} {
 		for _, stream := range []bool{false, true} {
-			for _, variant := range []string{"reasoning_status", "reasoning_content", "plaintext_reasoning", "reasoning_id", "invalid_replay_id", "message_call_id"} {
+			for _, variant := range []string{"reasoning_status", "reasoning_content", "plaintext_reasoning", "reasoning_id", "invalid_replay_id", "message_call_id", "standalone_metadata"} {
 				for _, known := range []bool{true, false} {
 					t.Run(fmt.Sprintf("%s/stream=%t/%s/known=%t", kind, stream, variant, known), func(t *testing.T) {
 						clients := issue805Redis(t)
@@ -175,6 +179,11 @@ func TestIssue842HTTPReplayMetadata(t *testing.T) {
 						require.Len(t, original, offset, "A must actually complete delivery")
 						accounts[0].Schedulable = false
 						body, want := issue842History(t, stream, variant)
+						if variant == "standalone_metadata" && kind == service.AccountTypeOAuth {
+							var err error
+							want, err = sjson.Delete(want, "input.6.internal_chat_message_metadata_passthrough")
+							require.NoError(t, err)
+						}
 						answer := issue758Request(t, newNode(true), body)
 						require.Equal(t, http.StatusOK, answer.Code, "Issue842 benign replay metadata must reach B once: %s", answer.Body.String())
 						issue758CompletedResponse(t, answer.Body.String(), stream)

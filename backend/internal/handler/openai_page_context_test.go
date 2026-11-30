@@ -30,14 +30,9 @@ func TestNormalizeCodexPageContextFirstMessage(t *testing.T) {
 	h := &OpenAIGatewayHandler{}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	require.False(t, h.validateFunctionCallOutputRequest(c, body, zap.NewNop()))
-	require.Equal(t, 400, w.Code)
-	require.Contains(t, w.Body.String(), "function_call_output requires call_id")
 
 	got, changed := normalizeCodexUntrustedContext(body)
 	require.True(t, changed)
-	w = httptest.NewRecorder()
-	c, _ = gin.CreateTestContext(w)
 	require.True(t, h.validateFunctionCallOutputRequest(c, got, zap.NewNop()))
 	require.False(t, c.Writer.Written())
 	for i, original := range []string{open, selected} {
@@ -61,15 +56,10 @@ func TestNormalizeCodexTerminalInfoIssue8991(t *testing.T) {
 	h := &OpenAIGatewayHandler{}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	require.False(t, h.validateFunctionCallOutputRequest(c, body, zap.NewNop()))
-	require.Equal(t, 400, w.Code)
-	require.Contains(t, w.Body.String(), "function_call_output requires call_id")
 
 	got, changed := normalizeCodexUntrustedContext(body)
 	require.True(t, changed)
 	require.JSONEq(t, `{"model":"deepseek-flash","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"<external_terminal_info>retest context</external_terminal_info>"}]}]}`, string(got))
-	w = httptest.NewRecorder()
-	c, _ = gin.CreateTestContext(w)
 	require.True(t, h.validateFunctionCallOutputRequest(c, got, zap.NewNop()))
 	require.False(t, c.Writer.Written())
 }
@@ -126,7 +116,7 @@ func TestNormalizeCodexTerminalInfoPreservesUnrelatedResults(t *testing.T) {
 	body := pageContextRequest(t,
 		pageContextItem("terminal_info", "retest context"),
 		map[string]any{"type": "function_call_output", "namespace": "agent", "name": "terminal_info", "call_id": "call_real", "output": "real result"},
-		pageContextItem("read_file", "unrelated result"))
+		map[string]any{"type": "function_call_output", "namespace": "functions", "name": "read_file", "output": "unrelated result"})
 	got, changed := normalizeCodexUntrustedContext(body)
 	require.True(t, changed)
 	require.Equal(t, "message", gjson.GetBytes(got, "input.0.type").String())
@@ -154,14 +144,9 @@ func TestNormalizeCodexAdditionalUntrustedContext(t *testing.T) {
 			h := &OpenAIGatewayHandler{}
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
-			require.False(t, h.validateFunctionCallOutputRequest(c, body, zap.NewNop()))
-			require.Equal(t, 400, w.Code)
-			require.Contains(t, w.Body.String(), "function_call_output requires call_id")
 
 			got, changed := normalizeCodexUntrustedContext(body)
 			require.True(t, changed)
-			w = httptest.NewRecorder()
-			c, _ = gin.CreateTestContext(w)
 			require.True(t, h.validateFunctionCallOutputRequest(c, got, zap.NewNop()))
 			require.False(t, c.Writer.Written())
 			item := gjson.GetBytes(got, "input.0")
@@ -209,7 +194,7 @@ func TestNormalizeCodexAdditionalUntrustedContextPreservesRealAndMalformedOutput
 	}
 	// Recognized external context cannot make an unrelated tool result valid.
 	body := pageContextRequest(t, pageContextItem("browser_info", "tab"),
-		pageContextItem("read_file", "result"))
+		map[string]any{"type": "function_call_output", "namespace": "functions", "name": "read_file", "output": "result"})
 	got, changed := normalizeCodexUntrustedContext(body)
 	require.True(t, changed)
 	h := &OpenAIGatewayHandler{}
@@ -304,7 +289,7 @@ func TestNormalizeCodexPageContextPreservesHistoryAndToolValidation(t *testing.T
 		require.JSONEq(t, gjson.GetBytes(body, index).Raw, gjson.GetBytes(got, index).Raw)
 	}
 
-	badTool := pageContextItem("read_file", "result")
+	badTool := map[string]any{"type": "function_call_output", "namespace": "functions", "name": "read_file", "output": "result"}
 	body = pageContextRequest(t, pageContextItem("codex_apps_open_page", `{"page_id":null}`), badTool)
 	got, changed = normalizeCodexUntrustedContext(body)
 	require.True(t, changed)

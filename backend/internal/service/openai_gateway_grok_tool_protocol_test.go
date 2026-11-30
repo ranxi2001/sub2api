@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 func TestPatchGrokResponsesBodyWithClientToolsLowersCodexProtocol(t *testing.T) {
@@ -258,6 +259,9 @@ func TestForwardGrokResponsesOAuthRestoresClientToolsNonStreaming(t *testing.T) 
 	gin.SetMode(gin.TestMode)
 
 	body := grokClientToolProtocolRequest(false)
+	body, err := sjson.SetRawBytes(body, "input.-1", []byte(`{"type":"function_call_output","namespace":"agent","name":"goal_objective","output":"Keep the existing task."}`))
+	require.NoError(t, err)
+	ctx := apicompat.WithCodexLegacyContextSource(context.Background(), body)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
@@ -290,7 +294,7 @@ func TestForwardGrokResponsesOAuthRestoresClientToolsNonStreaming(t *testing.T) 
 		accountRepo:       repo,
 	}
 
-	result, err := svc.forwardGrokResponses(context.Background(), c, account, body, "grok", false, time.Now())
+	result, err := svc.forwardGrokResponses(ctx, c, account, body, "grok", false, time.Now())
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -299,6 +303,8 @@ func TestForwardGrokResponsesOAuthRestoresClientToolsNonStreaming(t *testing.T) 
 	require.Equal(t, xai.DefaultCLIBaseURL+"/responses", upstream.lastReq.URL.String())
 	require.Equal(t, "Bearer oauth-protocol-token", upstream.lastReq.Header.Get("Authorization"))
 	assertGrokProtocolRequestLowered(t, upstream.lastBody)
+	require.Equal(t, "<external_goal_objective>Keep the existing task.</external_goal_objective>", gjson.GetBytes(upstream.lastBody, "input.7.content.0.text").String())
+	require.False(t, gjson.GetBytes(upstream.lastBody, "input.7.call_id").Exists())
 
 	response := recorder.Body.Bytes()
 	require.Equal(t, "custom_tool_call", gjson.GetBytes(response, "output.0.type").String())
@@ -312,6 +318,17 @@ func TestForwardGrokResponsesOAuthRestoresClientToolsNonStreaming(t *testing.T) 
 	require.Equal(t, "function_call", gjson.GetBytes(response, "output.2.type").String())
 	require.Equal(t, "collaboration", gjson.GetBytes(response, "output.2.namespace").String())
 	require.Equal(t, "send_message", gjson.GetBytes(response, "output.2.name").String())
+
+	body, err = sjson.SetBytes(body, "input.7.name", "editor_snapshot")
+	require.NoError(t, err)
+	rejected := httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(rejected)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+	_, err = svc.forwardGrokResponses(ctx, c, account, body, "grok", false, time.Now())
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, rejected.Code)
+	require.Equal(t, "invalid_request_error", gjson.Get(rejected.Body.String(), "error.type").String())
+	require.Len(t, upstream.requests, 1, "unqualified context must not acquire a call ID or reach xAI")
 }
 
 func TestForwardGrokResponsesAPIKeyRestoresClientToolsFromSSEForNonStreamingRequest(t *testing.T) {

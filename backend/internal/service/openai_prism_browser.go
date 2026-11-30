@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -291,6 +292,7 @@ func (s *OpenAIGatewayService) forwardPrismBrowser(ctx context.Context, c *gin.C
 		}
 		body = mapped
 	}
+	body, _ = apicompat.ApplyCodexLegacyContext(ctx, body)
 	sessionID, err := prismBrowserSessionID(c, account.ID, body)
 	if err != nil {
 		fail(http.StatusBadRequest, "invalid_request_error", err.Error())
