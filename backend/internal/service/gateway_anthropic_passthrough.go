@@ -293,7 +293,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	if input.RequestStream {
 		var recoveryResult *streamingResult
 		var recoveryErr error
-		resp, recoveryResult, recoveryErr = prepareClaudeToolRecovery(ctx, c, account, recoveryWire, resp, s.resendClaudeRecovery(recoveryRequest, account, proxyURL))
+		resp, recoveryResult, recoveryErr = prepareClaudeToolRecovery(ctx, c, account, recoveryWire, resp, s.resendClaudeRecovery(recoveryRequest, account, proxyURL), anthropicNativeStreamInterval(s.cfg))
 		if recoveryErr != nil {
 			return partialStreamUsageResult(c, resp, recoveryResult, input.OriginalModel, input.RequestModel, input.StartTime, recoveryErr), recoveryErr
 		}

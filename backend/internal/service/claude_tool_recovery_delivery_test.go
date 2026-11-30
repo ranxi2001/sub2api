@@ -184,3 +184,63 @@ func TestClaudeToolRecoveryDoesNotRetryAfterDelivery(t *testing.T) {
 	require.Zero(t, calls)
 	require.NoError(t, out.Body.Close())
 }
+
+func TestClaudeToolRecoveryIdleAndTruncation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+	r, w := io.Pipe()
+	defer func() { _ = w.Close() }()
+	resp := &http.Response{StatusCode: 200, Body: r}
+	attempts := 0
+	_, result, err := prepareClaudeToolRecoveryWithLimits(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { attempts++; return nil, nil }, time.Second, time.Second, 10*time.Millisecond)
+	require.ErrorIs(t, err, errAnthropicNativeStreamIdle)
+	require.NotNil(t, result)
+	require.False(t, result.clientDisconnect)
+	require.Zero(t, attempts)
+
+	// No usable usage/terminal proof: passthrough the same bytes, never recover.
+	wire := recoveryTestSSE(t, "text", "msg_no_usage", recoveryTestGood, "end_turn", 20)
+	wire = strings.ReplaceAll(wire, `"output_tokens":20`, `"other_tokens":20`)
+	rec := httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+	resp = &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(wire))}
+	resp, _, err = prepareClaudeToolRecovery(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, nil)
+	require.NoError(t, err)
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, wire, string(data))
+}
+
+func TestClaudeToolRecoveryRefusesSemanticErrorAndMixedCalls(t *testing.T) {
+	for _, kind := range []string{"error", "mixed"} {
+		t.Run(kind, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+			wire := recoveryTestSSE(t, "text", "msg_bad", toolMarkupFixture, "end_turn", 20)
+			terminal := strings.Index(wire, "event: message_delta")
+			if kind == "error" {
+				wire = wire[:terminal] + "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"safety_error\",\"message\":\"synthetic\"}}\n\n"
+			} else {
+				var out strings.Builder
+				for _, e := range toolMarkupNative() {
+					e["index"] = 3
+					require.NoError(t, writeClaudeRecoveryEvent(&out, e))
+				}
+				wire = wire[:terminal] + out.String() + wire[terminal:]
+			}
+			attempts := 0
+			resp := &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(wire))}
+			resp, _, err := prepareClaudeToolRecovery(context.Background(), c, recoveryTestAccount(), []byte(recoveryTestWire), resp, func(context.Context) (*http.Response, error) { attempts++; return nil, nil })
+			require.NoError(t, err)
+			data, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			require.Zero(t, attempts)
+			require.Equal(t, wire, string(data))
+		})
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -83,6 +84,9 @@ func (claudeRecoverySchemaLoader) Load(string) (any, error) {
 // Decode with duplicate-key, depth, token-count and number-expansion limits.
 // UseNumber preserves large integer IDs when validating schema/arguments.
 func decodeClaudeRecoveryJSON(raw []byte) (any, error) {
+	if !utf8.Valid(raw) {
+		return nil, errClaudeRecoveryProtocol
+	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	budget := 32768
@@ -233,13 +237,15 @@ type claudeRecoveryBlock struct {
 	closed bool
 }
 type claudeRecoveryEnvelope struct {
-	frames []claudeRecoveryFrame
-	blocks []*claudeRecoveryBlock
-	start  bool
-	stop   bool
-	reason string
-	active int
-	usage  ClaudeUsage
+	frames     []claudeRecoveryFrame
+	blocks     []*claudeRecoveryBlock
+	start      bool
+	stop       bool
+	reason     string
+	active     int
+	usage      ClaudeUsage
+	inputSeen  bool
+	outputSeen bool
 }
 
 // Only a complete, sequential Anthropic message can be reconstructed. Any
@@ -262,6 +268,30 @@ func (e *claudeRecoveryEnvelope) observe(name, payload string) bool {
 	}
 	if e.stop {
 		return false
+	}
+	usagePath := ""
+	if kind == "message_start" {
+		usagePath = "message.usage"
+	} else if kind == "message_delta" {
+		usagePath = "usage"
+	}
+	if usagePath != "" {
+		u := gjson.Get(payload, usagePath)
+		for _, key := range []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
+			v := u.Get(key)
+			if !v.Exists() {
+				continue
+			}
+			if v.Type != gjson.Number || v.Float() < 0 || v.Float() != float64(v.Int()) || v.Float() > 1e12 {
+				return false
+			}
+			if key == "input_tokens" {
+				e.inputSeen = true
+			}
+			if key == "output_tokens" && kind == "message_delta" {
+				e.outputSeen = true
+			}
+		}
 	}
 	parseSSEUsagePassthrough(payload, &e.usage)
 	switch kind {
@@ -353,7 +383,7 @@ func writeClaudeRecoveryEvent(w io.Writer, event map[string]any) error {
 }
 
 func (e *claudeRecoveryEnvelope) recover(p *claudeRecoveryPolicy) ([]byte, bool, error) {
-	if !e.start || !e.stop || e.reason == "" {
+	if !e.start || !e.stop || e.reason == "" || !e.inputSeen || !e.outputSeen {
 		return nil, false, nil
 	}
 	replacements := make(map[int][]claudeRecoveredCall)

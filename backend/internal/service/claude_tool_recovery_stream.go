@@ -116,13 +116,20 @@ type claudeRecoveryStage struct {
 	released bool
 }
 
-func stageClaudeRecovery(ctx context.Context, c *gin.Context, resp *http.Response, hold, heartbeat time.Duration) (stage claudeRecoveryStage, err error) {
+func stageClaudeRecovery(ctx context.Context, c *gin.Context, resp *http.Response, hold, heartbeat time.Duration, idle time.Duration) (stage claudeRecoveryStage, err error) {
 	body := newClaudeRecoveryBody(ctx, resp.Body)
 	resp.Body = body
 	timer := time.NewTimer(hold)
 	defer timer.Stop()
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
+	var idleTimer *time.Timer
+	var idleCh <-chan time.Time
+	if idle > 0 {
+		idleTimer = time.NewTimer(idle)
+		idleCh = idleTimer.C
+		defer idleTimer.Stop()
+	}
 	var partial string
 	var frame anthropicSSEFrameAssembler
 	eligible := true
@@ -149,6 +156,15 @@ func stageClaudeRecovery(ctx context.Context, c *gin.Context, resp *http.Respons
 		case chunk, ok := <-body.events:
 			if !ok {
 				chunk.err = io.EOF
+			}
+			if idleTimer != nil && len(chunk.data) > 0 {
+				if !idleTimer.Stop() {
+					select {
+					case <-idleTimer.C:
+					default:
+					}
+				}
+				idleTimer.Reset(idle)
 			}
 			stage.raw = append(stage.raw, chunk.data...)
 			if len(stage.raw) > claudeRecoveryLimit {
@@ -185,6 +201,9 @@ func stageClaudeRecovery(ctx context.Context, c *gin.Context, resp *http.Respons
 				resp.Body = io.NopCloser(bytes.NewReader(stage.raw))
 				return stage, nil
 			}
+		case <-idleCh:
+			_ = body.Close()
+			return stage, errAnthropicNativeStreamIdle
 		case <-timer.C:
 			release()
 			return stage, nil
@@ -222,10 +241,10 @@ func recordClaudeRecoveryAttempt(c *gin.Context, account *Account, attempt int, 
 // Preparation happens before either native SSE reader. Only comments may be
 // delivered while holding. A retry never follows a real message/tool event,
 // a hosted tool, refusal, transport failure, cap release or client write error.
-func prepareClaudeToolRecovery(ctx context.Context, c *gin.Context, account *Account, wire []byte, resp *http.Response, resend claudeRecoveryResend) (*http.Response, *streamingResult, error) {
-	return prepareClaudeToolRecoveryWithLimits(ctx, c, account, wire, resp, resend, claudeRecoveryHold, claudeRecoveryKeepalive)
+func prepareClaudeToolRecovery(ctx context.Context, c *gin.Context, account *Account, wire []byte, resp *http.Response, resend claudeRecoveryResend, idle ...time.Duration) (*http.Response, *streamingResult, error) {
+	return prepareClaudeToolRecoveryWithLimits(ctx, c, account, wire, resp, resend, claudeRecoveryHold, claudeRecoveryKeepalive, idle...)
 }
-func prepareClaudeToolRecoveryWithLimits(ctx context.Context, c *gin.Context, account *Account, wire []byte, resp *http.Response, resend claudeRecoveryResend, hold, heartbeat time.Duration) (*http.Response, *streamingResult, error) {
+func prepareClaudeToolRecoveryWithLimits(ctx context.Context, c *gin.Context, account *Account, wire []byte, resp *http.Response, resend claudeRecoveryResend, hold, heartbeat time.Duration, idle ...time.Duration) (*http.Response, *streamingResult, error) {
 	policy := newClaudeRecoveryPolicy(account, wire)
 	if policy == nil || c == nil || c.Request == nil || c.Writer.Written() || resp.StatusCode != http.StatusOK {
 		return resp, nil, nil
@@ -243,13 +262,25 @@ func prepareClaudeToolRecoveryWithLimits(ctx context.Context, c *gin.Context, ac
 		}
 	}()
 	var stage claudeRecoveryStage
+	var idleInterval time.Duration
+	if len(idle) > 0 {
+		idleInterval = idle[0]
+	}
 	fail := func(cause error, disconnected bool) (*http.Response, *streamingResult, error) {
 		_ = resp.Body.Close()
-		MarkOpsStreamFailure(c, anthropicToolMarkupErrorType, anthropicToolMarkupErrorType, anthropicToolMarkupErrorMessage, http.StatusBadGateway)
+		kind, message := anthropicToolMarkupErrorType, anthropicToolMarkupErrorMessage
+		if errors.Is(cause, errAnthropicNativeStreamIdle) {
+			kind, message = "stream_timeout", "Upstream stream idle during tool recovery."
+		}
+		if disconnected {
+			MarkOpsStreamError(c, "client_disconnected", "client disconnected during tool recovery", 499)
+		} else {
+			MarkOpsStreamFailure(c, kind, kind, message, http.StatusBadGateway)
+		}
 		if !disconnected && recoveryCtx.Err() == nil {
 			c.Header("Content-Type", "text/event-stream")
 			MarkResponseCommitted(c)
-			e := writeClaudeRecoveryEvent(c.Writer, map[string]any{"type": "error", "error": map[string]string{"type": anthropicToolMarkupErrorType, "message": anthropicToolMarkupErrorMessage}})
+			e := writeClaudeRecoveryEvent(c.Writer, map[string]any{"type": "error", "error": map[string]string{"type": kind, "message": message}})
 			if e == nil {
 				e = FlushGatewayResponse(c.Writer)
 			}
@@ -262,10 +293,10 @@ func prepareClaudeToolRecoveryWithLimits(ctx context.Context, c *gin.Context, ac
 	}
 	for attempt := 1; attempt <= 2; attempt++ {
 		var err error
-		stage, err = stageClaudeRecovery(recoveryCtx, c, resp, hold, heartbeat)
+		stage, err = stageClaudeRecovery(recoveryCtx, c, resp, hold, heartbeat, idleInterval)
 		if err != nil {
-			recordClaudeRecoveryAttempt(c, account, attempt, "delivery_or_cancel", stage.envelope.usage)
-			return fail(err, true)
+			recordClaudeRecoveryAttempt(c, account, attempt, "hold_failed", stage.envelope.usage)
+			return fail(err, !errors.Is(err, errAnthropicNativeStreamIdle))
 		}
 		if stage.released {
 			// The ordinary reader owns any remaining upstream bytes and errors.
@@ -331,6 +362,12 @@ func (s *GatewayService) resendClaudeRecovery(request *http.Request, account *Ac
 		}
 		if account.gatewayProtocolSource != nil {
 			return nil, errClaudeRecoveryProtocol
+		}
+		if s.accountRepo != nil {
+			latest, err := s.accountRepo.GetByID(ctx, account.ID)
+			if err != nil || latest == nil || latest.Status != StatusActive || !latest.Schedulable || openAITurnRouteFingerprint(latest) != openAITurnRouteFingerprint(account) {
+				return nil, errClaudeRecoveryProtocol
+			}
 		}
 		retry := request.Clone(ctx)
 		body, err := request.GetBody()

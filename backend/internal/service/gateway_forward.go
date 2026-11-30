@@ -921,7 +921,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if reqStream {
 		var recoveryResult *streamingResult
 		var recoveryErr error
-		resp, recoveryResult, recoveryErr = prepareClaudeToolRecovery(ctx, c, account, lastWireBody, resp, s.resendClaudeRecovery(recoveryRequest, account, proxyURL))
+		resp, recoveryResult, recoveryErr = prepareClaudeToolRecovery(ctx, c, account, lastWireBody, resp, s.resendClaudeRecovery(recoveryRequest, account, proxyURL), anthropicNativeStreamInterval(s.cfg))
 		if recoveryErr != nil {
 			return partialStreamUsageResult(c, resp, recoveryResult, originalModel, mappedModel, startTime, recoveryErr), recoveryErr
 		}
