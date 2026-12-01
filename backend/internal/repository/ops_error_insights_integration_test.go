@@ -25,7 +25,7 @@ func TestErrorRequestInsightsHideCollapseAndPagination(t *testing.T) {
 			ErrorOwner: owner, ErrorSource: source, StatusCode: 403, UpstreamStatusCode: upstream, ErrorMessage: message, Model: model, Severity: "P3"})
 		require.NoError(t, err)
 	}
-	insert(1, "client", "client_request", "request", "Insufficient user balance", "model-a", nil)
+	insert(1, "client", "client_request", "request", service.InsufficientUserBalanceMessage, "model-a", nil)
 	insert(2, "client", "client_request", "request", "Insufficient user balance", "model-b", nil)
 	upstream := 403
 	insert(3, "provider", "upstream_http", "upstream", "Insufficient user balance", "model-a", &upstream)

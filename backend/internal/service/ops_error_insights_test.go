@@ -41,5 +41,6 @@ func TestErrorInsightsSettingsPersist(t *testing.T) {
 		svc := NewSettingService(repo, &config.Config{})
 		require.NoError(t, svc.UpdateSettings(context.Background(), &SystemSettings{ErrorRequestsBalanceMode: mode}))
 		require.Equal(t, NormalizeErrorRequestsBalanceMode(mode), repo.updates[SettingKeyErrorRequestsBalanceMode])
+		require.Equal(t, NormalizeErrorRequestsBalanceMode(mode), svc.parseSettings(repo.updates).ErrorRequestsBalanceMode)
 	}
 }

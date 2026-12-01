@@ -9,7 +9,7 @@ const opsLocalUserBalanceSQL = `COALESCE((e.status_code = 403
  AND e.error_owner = 'client' AND e.error_source = 'client_request'
  AND e.error_phase IN ('request', 'auth') AND e.account_id IS NULL
  AND COALESCE(e.upstream_status_code, 0) = 0
- AND (LOWER(TRIM(e.error_message)) IN ('insufficient user balance', 'insufficient balance', 'insufficient account balance', '用户余额不足', '余额不足')
+ AND (LOWER(TRIM(e.error_message)) IN ('insufficient user balance. please top up your user balance.', 'insufficient user balance', 'insufficient balance', 'insufficient account balance', '用户余额不足', '余额不足')
  OR LOWER(e.error_type) = 'insufficient_balance')), false)`
 
 // Collapse before counting/pagination; the newest matching balance event is

@@ -967,7 +967,7 @@ const loadAdminErrors = async () => {
       sort_order: errSortOrder.value,
     })
     if (seq !== errRequestSeq) return
-    errInsights.value = 'insights' in resp ? resp.insights as OpsErrorInsights : null
+    errInsights.value = 'insights' in resp ? (resp.insights as OpsErrorInsights | undefined) ?? null : null
     errRows.value = resp.items
     errTotal.value = resp.total
   } catch (error) {
