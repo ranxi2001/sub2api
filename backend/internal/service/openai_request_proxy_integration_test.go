@@ -71,7 +71,8 @@ func TestOpenAIRequestProxyInferenceAndCatalogShareHealthFeedback(t *testing.T) 
 			t.Cleanup(release)
 			route, ok := openAIRequestProxyFromContext(ctx, account.ID)
 			require.True(t, ok)
-			dialTimeout := &net.OpError{Op: "proxyconnect", Net: "tcp", Err: context.DeadlineExceeded}
+			resolved := &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 8080}
+			dialTimeout := &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp", Addr: resolved, Err: context.DeadlineExceeded}}
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			route.observeFailure(canceled, nil, dialTimeout)
@@ -110,6 +111,9 @@ func TestOpenAIRequestProxyInferenceAndCatalogShareHealthFeedback(t *testing.T) 
 			bound, ok := openAIRequestProxyFromContext(ctx, account.ID)
 			require.True(t, ok)
 			require.Same(t, route, bound)
+			release()
+			_, err = route.bind(httptest.NewRequest(http.MethodGet, "/", nil))
+			require.ErrorIs(t, err, errOpenAIRequestProxyUnavailable)
 		})
 	}
 }
