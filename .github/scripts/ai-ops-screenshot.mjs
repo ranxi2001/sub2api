@@ -49,13 +49,26 @@ export const aiOpsControlAPI = {
  async probe(){globalThis.__aiOpsFixture.paidCalls.push('probe');throw new Error('unexpected_probe');}
 };
 `
+
+const foundationFixture = `
+const stamp=new Date().toISOString();
+const scope={group_id:2,model:'fixture-sol',window_start:stamp,window_end:stamp};
+export const getAll=async()=>[{id:2,name:'Example GPT group'}];
+export const aiOpsFoundationAPI={
+ policies:async()=>({items:[],control_enabled:false}),incidents:async()=>({items:[{id:'incident-fixture',policy_id:1,policy_revision:1,scope,status:'observing_recovery',reason:'awaiting_natural_traffic',first_observed:stamp,last_observed:stamp,evidence_id:'evidence-fixture',capacity_errors:18,eligible_count:0,account_id:3,activated_at:stamp,propagated_at:stamp,recovery_usage:0}]}),
+ read:async()=>({schema_version:1,evidence_id:'evidence-fixture',observed_at:stamp,scope,group_name:'Example GPT group',platform:'openai',sources:{sla:'ok',requests:'ok',scheduling:'ok'},sla_scope:'group',sla:{sla:98.5,request_count_sla:200,error_count_sla:3},capacity_errors:18,usage_rows:2,eligible_count:0,requests:[{id:1,kind:'error',request_id:'synthetic-request',api_key_id:1,account_id:null,created_at:stamp,status:404,category:'capacity',usage_recorded:false}],candidates:[{account_id:3,name:'Example backup',platform:'openai',type:'apikey',revision:1,schedulable:false,model_supported:true,config_eligible:false,backup_eligible:true,reasons:['scheduling_off'],group_ids:[2]}],limitations:[]}),
+ save:async()=>{throw new Error('unexpected_write')},investigate:async()=>{throw new Error('unexpected_paid_call')}
+};
+`
 const modules = {
   fixture,
+  foundation: foundationFixture,
   auth: `export const useAuthStore=()=>({isAdmin:true,isObserver:false,user:{id:41,role:'admin'}})`,
   settings: `export const useAdminSettingsStore=()=>({requestCaptureEnabled:false})`,
   layout: `import {h} from 'vue';export default {setup(_,ctx){return ()=>h('main',{class:'mx-auto max-w-7xl p-4 text-gray-900'},ctx.slots.default?.())}}`,
 }
 const aliases = [
+  ['@/api/admin/aiOpsFoundation', 'foundation'], ['@/api/admin/groups','foundation'],
   ['@/api/admin/aiOpsControl', 'fixture'], ['@/api/admin/aiOps', 'fixture'],
   ['@/stores/auth', 'auth'], ['@/stores/adminSettings', 'settings'],
   ['@/components/layout/AppLayout.vue', 'layout'],
@@ -111,6 +124,11 @@ try {
 
   await page.goto('http://127.0.0.1:4185/admin/ai-ops?scenario=observe', { waitUntil: 'networkidle' })
   await page.getByTestId('ai-ops-summary').waitFor()
+  await page.getByTestId('ai-foundation-group').selectOption('2')
+  await page.getByTestId('ai-foundation-model').fill('fixture-sol')
+  await page.getByTestId('ai-foundation-refresh').click()
+  await page.getByTestId('ai-foundation-save').waitFor({state:'attached'})
+  await page.screenshot({path:path.join(output,'foundation-desktop-synthetic.png'),fullPage:true})
   await page.getByTestId('ai-control-disabled').waitFor()
   if (await page.getByTestId('ai-ops-cooldown').count()) throw new Error('observe_fixture_unexpected_cooldown')
   await requireClosed(page, 'ai-ops-history')

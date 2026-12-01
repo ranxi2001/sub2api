@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  aiOpsFoundation: 'ai-ops-foundation-emergency-20261202',
   channelResponseModel: 'channel-response-model-20261129',
   accountUpstreamErrors: 'account-upstream-errors-20261129',
   proxyExitObservation: 'proxy-exit-observation-20261129',

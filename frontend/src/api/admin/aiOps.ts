@@ -42,6 +42,7 @@ export interface AIOpsProposal {
 }
 
 export interface AIOpsRun {
+  incident?: {incident_id:string; evidence_id:string; policy_revision:number}
   id: string
   status: AIOpsRunStatus
   created_at: string

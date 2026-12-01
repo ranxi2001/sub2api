@@ -16,6 +16,8 @@
 
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
 
+      <AIOpsFoundation @diagnosis="selectRun" />
+
       <section class="card space-y-4 p-5" aria-labelledby="ai-ops-start-title">
         <h2 id="ai-ops-start-title" class="font-semibold">{{ t('aiOps.runDiagnostic') }}</h2>
         <p v-if="!status && loading" class="text-sm text-gray-500">{{ t('aiOps.loading') }}</p>
@@ -89,6 +91,7 @@ import { useI18n } from 'vue-i18n'
 import { aiOpsAPI, type AIOpsRun, type AIOpsStatus } from '@/api/admin/aiOps'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import AIOpsFoundation from '@/components/admin/operations/AIOpsFoundation.vue'
 import AIOpsControls from '@/components/admin/operations/AIOpsControls.vue'
 import AIOpsReport from '@/components/admin/operations/AIOpsReport.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
