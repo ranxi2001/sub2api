@@ -244,7 +244,8 @@ func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
 	// writer; buffering it would falsely promote unknown status to the body's
 	// status. Error events need no display rewrite, so retain those boundaries.
 	line := strings.TrimSuffix(strings.TrimSuffix(string(p), "\n"), "\r")
-	errorHeader := line == "event: response.failed" || line == "event: response.incomplete" || line == "event: error"
+	eventName := strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+	errorHeader := strings.HasPrefix(line, "event:") && (eventName == "response.failed" || eventName == "response.incomplete" || eventName == "error")
 	if len(w.pending) == 0 && errorHeader && bytes.HasSuffix(p, []byte("\n")) {
 		for _, frame := range w.filter.flush(func(*openAIRecoveryDisplayDelta) bool { return true }) {
 			w.writeRaw(append(append([]byte("data: "), frame...), '\n', '\n'))
