@@ -19,9 +19,19 @@ import (
 )
 
 func TestIssue1126NativeFullHistorySameConnection(t *testing.T) {
+	runIssue1126NativeFullHistorySameConnection(t, []string{"credential", "quota", "buffered_failed", "later_tool_turn", "B_ciphertext_rejected"})
+}
+
+func TestIssue1126NativeQuotaRejectedUsage(t *testing.T) {
+	runIssue1126NativeFullHistorySameConnection(t, []string{"known_usage", "known_usage_no_id", "buffered_failed"})
+}
+
+func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string) {
+	t.Helper()
 	for _, mode := range []string{service.OpenAIWSIngressModeCtxPool, service.OpenAIWSIngressModePassthrough} {
-		for _, refusal := range []string{"credential", "quota", "buffered_failed", "later_tool_turn", "B_ciphertext_rejected"} {
+		for _, refusal := range refusals {
 			t.Run(mode+"/"+refusal, func(t *testing.T) {
+				knownRejectedUsage := refusal == "known_usage" || refusal == "known_usage_no_id"
 				clients := issue805Redis(t)
 				var mu sync.Mutex
 				var aGenerations, bGenerations, aHandshakes, bHandshakes int
@@ -70,7 +80,14 @@ func TestIssue1126NativeFullHistorySameConnection(t *testing.T) {
 						}
 						if isA {
 							_ = conn.Write(r.Context(), ws.MessageText, []byte(issue1099RateLimits))
-							_ = conn.Write(r.Context(), ws.MessageText, []byte(issue1099FailedQuota))
+							failure := issue1099FailedQuota
+							if knownRejectedUsage {
+								failure = `{"type":"response.failed","response":{"id":"resp_A_quota","status":"failed","error":{"code":"usage_limit_reached"},"usage":{"input_tokens":3,"output_tokens":1}}}`
+								if refusal == "known_usage_no_id" {
+									failure = `{"type":"response.failed","response":{"status":"failed","error":{"code":"usage_limit_reached"},"usage":{"input_tokens":3,"output_tokens":1}}}`
+								}
+							}
+							_ = conn.Write(r.Context(), ws.MessageText, []byte(failure))
 							return
 						}
 						if refusal == "B_ciphertext_rejected" {
@@ -147,17 +164,31 @@ func TestIssue1126NativeFullHistorySameConnection(t *testing.T) {
 				}
 				if refusal != "B_ciphertext_rejected" {
 					ids := []int64{2}
-					if refusal == "later_tool_turn" {
+					if refusal == "later_tool_turn" || knownRejectedUsage {
 						ids = []int64{1, 2}
 					}
-					for _, expectedID := range ids {
+					seenRequestIDs := map[string]bool{}
+					var recordedAccounts []int64
+					for range ids {
 						select {
 						case log := <-h.usageLogs:
-							require.Equal(t, expectedID, log.AccountID)
+							require.Contains(t, ids, log.AccountID, "ISSUE1126_NATIVE_QUOTA_USAGE: unknown A usage must not create a row")
+							recordedAccounts = append(recordedAccounts, log.AccountID)
+							require.NotEmpty(t, log.RequestID)
+							require.False(t, seenRequestIDs[log.RequestID], "A/B usage identities must remain distinct")
+							seenRequestIDs[log.RequestID] = true
+							if log.AccountID == 2 {
+								require.Equal(t, 7, log.InputTokens)
+								require.Equal(t, 2, log.OutputTokens)
+							} else if knownRejectedUsage {
+								require.Equal(t, 3, log.InputTokens)
+								require.Equal(t, 1, log.OutputTokens)
+							}
 						case <-ctx.Done():
 							t.Fatal("missing native usage attribution")
 						}
 					}
+					require.ElementsMatch(t, ids, recordedAccounts, "each known attempt must reach RecordUsage exactly once")
 					require.Empty(t, h.usageLogs, "known attempts settle once")
 				}
 			})

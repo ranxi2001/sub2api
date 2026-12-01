@@ -2191,7 +2191,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				lease.MarkBroken()
 				failure := s.newOpenAIWSRateLimitFailoverError(account, lease.HandshakeHeaders(), upstreamMessage, message)
 				failure.openaiWSExplicitAccountRejection = true
-				return nil, failure
+				return openAIWSQuotaRejectionUsageResult(upstreamMessage, originalModel, mappedModel, lease.HandshakeHeaders(), turnStart), failure
 			}
 			modelUnavailable := false
 			if eventType == "response.failed" && openAIWSModelFailureStatus(account, upstreamMessage) != 0 {
@@ -3154,7 +3154,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			return relayErr
 		}
-		if relayErr != nil && smartStrict {
+		if relayErr != nil && (smartStrict || (result != nil && result.ObservedUsageOnError)) {
 			sessionLease.MarkBroken()
 			if hooks != nil && hooks.AfterTurn != nil {
 				hooks.AfterTurn(turn, result, relayErr)

@@ -68,6 +68,9 @@ else:
         native = "TestIssue1126NativeFullHistorySameConnection/"
         required += [(handler, native + mode + "/" + refusal) for mode in ("ctx_pool", "passthrough")
                      for refusal in ("credential", "quota", "buffered_failed", "later_tool_turn", "B_ciphertext_rejected")]
+        required += [(handler, "TestIssue1126NativeQuotaRejectedUsage/" + mode + "/" + refusal)
+                     for mode in ("ctx_pool", "passthrough")
+                     for refusal in ("known_usage", "known_usage_no_id", "buffered_failed")]
         required += [(service, name) for name in (
             "TestIssue1126SharedHandshakeCredentialState", "TestIssue1126AcceleratedHandshakeStateExactlyOnce",
             "TestIssue1126HistoryFlagMatrix", "TestIssue1126CurrentTurnHistoryReconstruction",

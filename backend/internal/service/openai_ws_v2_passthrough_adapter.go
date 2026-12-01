@@ -1515,6 +1515,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	}
 	failureAccountSideEffectsApplied := false
 	var modelUnavailable atomic.Bool
+	var quotaRejectedResult *OpenAIForwardResult // Read only after Relay joins both directions.
 	relayResult, relayExit := openaiwsv2.RunEntry(openaiwsv2.EntryInput{
 		Ctx:                ctx,
 		ClientConn:         policyClientConn,
@@ -1698,6 +1699,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 						!wroteDownstream && ctx.Err() == nil && !clientFrameConn.reader.disconnected() &&
 						OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) {
 						quotaBody := openAICapacityShedRuleBody(payload)
+						regionalMeterObserveUsage(ctx, payload, eventType)
+						requestModel, upstreamModel := usageMeta.turnModels("")
+						started := firstTurnStartedAt
+						if accepted := acceptedTurnStartedAt.Load(); accepted != nil {
+							started = *accepted
+						}
+						quotaRejectedResult = openAIWSQuotaRejectionUsageResult(payload, requestModel, upstreamModel, handshakeHeaders, started)
 						code, typ, message := parseOpenAIWSErrorEventFields(quotaBody)
 						s.persistOpenAIWSRateLimitSignal(ctx, account, handshakeHeaders, quotaBody, code, typ, message, *activePolicyModel.Load())
 						failure := s.newOpenAIWSRateLimitFailoverError(account, handshakeHeaders, payload, message)
@@ -1771,8 +1779,8 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	// Relay has joined both directions. Only this unfinished turn may settle
 	// here: completed terminal callbacks already consumed activeTurn. Never use
 	// relayResult.Usage, which aggregates earlier completed turns.
-	var unfinishedResult *OpenAIForwardResult
-	if smartProtocolStrict(ctx) && !pendingUpstreamTurn.Load() && relayResult.UnfinishedTurn != nil {
+	unfinishedResult := quotaRejectedResult
+	if unfinishedResult == nil && smartProtocolStrict(ctx) && !pendingUpstreamTurn.Load() && relayResult.UnfinishedTurn != nil {
 		turn := relayResult.UnfinishedTurn
 		requestModel, upstreamModel := usageMeta.turnModels(turn.RequestModel)
 		unfinishedResult = &OpenAIForwardResult{
