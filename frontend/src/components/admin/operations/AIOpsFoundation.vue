@@ -13,7 +13,7 @@
   <template v-if="snapshot">
    <p class="text-xs text-gray-500">{{ snapshot.group_name }} · {{ snapshot.scope.model }} · {{ formatTime(snapshot.observed_at) }}</p>
    <div class="grid gap-3 sm:grid-cols-3">
-    <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-800"><p class="text-xs">{{ t('aiOpsFoundation.sla') }}</p><strong>{{ snapshot.sla && snapshot.sla.request_count_sla > 0 ? `${snapshot.sla.sla.toFixed(2)}%` : '—' }}</strong><p class="text-xs">{{ t('aiOpsFoundation.slaSamples', { n: snapshot.sla?.request_count_sla ?? 0 }) }}</p></div>
+    <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-800"><p class="text-xs">{{ t('aiOpsFoundation.sla') }}</p><strong>{{ snapshot.sla && snapshot.sla.request_count_sla > 0 ? `${(snapshot.sla.sla * 100).toFixed(2)}%` : '—' }}</strong><p class="text-xs">{{ t('aiOpsFoundation.slaSamples', { n: snapshot.sla?.request_count_sla ?? 0 }) }}</p></div>
     <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-800"><p class="text-xs">{{ t('aiOpsFoundation.capacityErrors') }}</p><strong>{{ snapshot.capacity_errors }}</strong></div>
     <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-800"><p class="text-xs">{{ t('aiOpsFoundation.eligible') }}</p><strong>{{ snapshot.eligible_count }} / {{ snapshot.candidates.length }}</strong></div>
    </div>
@@ -82,7 +82,7 @@ async function save(){
  if(!snapshot.value||staleScope.value||!consent.value||policyReadFailed.value)return
  const previous=policies.value.find(p=>p.group_id===snapshot.value?.scope.group_id&&p.model===snapshot.value?.scope.model)
  const p:FallbackPolicy={id:previous?.id??0,revision:previous?.revision??0,group_id:snapshot.value.scope.group_id,model:snapshot.value.scope.model,mode:mode.value,
- backups:selected.value.map(id=>({account_id:id,revision:snapshot.value!.candidates.find(a=>a.account_id===id)?.revision??-1})),min_errors:3,confirmation_seconds:30,cooldown_seconds:300,daily_limit:10}
+ backups:selected.value.map(id=>({account_id:id,revision:snapshot.value!.candidates.find(a=>a.account_id===id)?.revision??-1})),min_errors:previous?.min_errors??3,confirmation_seconds:previous?.confirmation_seconds??30,cooldown_seconds:previous?.cooldown_seconds??300,daily_limit:previous?.daily_limit??10}
  saving.value=true;error.value='';consent.value=false
  try{await aiOpsFoundationAPI.save(p);if(alive){saved.value=true;await loadMeta()}}catch{if(alive){policyReadFailed.value=true;error.value=t('aiOpsFoundation.saveUnknown')}}finally{if(alive)saving.value=false}
 }

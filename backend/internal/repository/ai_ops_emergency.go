@@ -152,26 +152,37 @@ func storeCapacityIncident(ctx context.Context, tx *sql.Tx, v service.AIOpsCapac
  ON CONFLICT(id) DO UPDATE SET status=EXCLUDED.status,data=EXCLUDED.data,updated_at=NOW()`, v.ID, v.PolicyID, v.Status, string(raw))
 	return err
 }
-func (r *accountRepository) AIOpsEmergencyTick(ctx context.Context, writeEnabled bool) error {
+func (r *accountRepository) AIOpsEmergencyTick(ctx context.Context, writeEnabled bool, capture func(context.Context, service.AIOpsScope) (service.AIOpsFoundation, error)) error {
 	policies, err := r.ListAIOpsFallbackPolicies(ctx)
 	if err != nil {
 		return err
 	}
+	// Rotate the first scope so bounded cycles cannot permanently starve later groups.
+	if len(policies) > 0 {
+		offset := int(time.Now().Unix()/15) % len(policies)
+		policies = append(policies[offset:], policies[:offset]...)
+	}
+	var lastErr error
 	for _, p := range policies {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err = r.aiOpsEmergencyPolicyTick(ctx, p, writeEnabled); err != nil {
+		if err = r.aiOpsEmergencyPolicyTick(ctx, p, writeEnabled, capture); err != nil {
+			lastErr = err
 			continue
 		}
 	}
-	return nil
+	return lastErr
 }
-func (r *accountRepository) aiOpsEmergencyPolicyTick(ctx context.Context, p service.AIOpsFallbackPolicy, writeEnabled bool) error {
+func (r *accountRepository) aiOpsEmergencyPolicyTick(ctx context.Context, p service.AIOpsFallbackPolicy, writeEnabled bool, captures ...func(context.Context, service.AIOpsScope) (service.AIOpsFoundation, error)) error {
 	now := time.Now().UTC()
 	scope := service.AIOpsScope{GroupID: p.GroupID, Model: p.Model, Start: now.Add(-2 * time.Minute), End: now}
 	// Read-only evidence capture occurs outside the short mutation transaction.
-	evidence, err := r.AIOpsFoundation(ctx, scope)
+	capture := r.AIOpsFoundation
+	if len(captures) > 0 && captures[0] != nil {
+		capture = captures[0]
+	}
+	evidence, err := capture(ctx, scope)
 	if err != nil {
 		return err
 	}

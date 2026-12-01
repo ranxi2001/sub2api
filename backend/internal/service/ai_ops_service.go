@@ -69,7 +69,7 @@ func (s *OpsService) StartAIOpsController(ctx context.Context) {
 			}
 			emergencyCtx, emergencyCancel := context.WithTimeout(workerCtx, 12*time.Second)
 			if emergency, e := s.AIOpsEmergencyRepository(); e == nil {
-				if e = emergency.AIOpsEmergencyTick(emergencyCtx, s.AIOpsControlEnabled()); e != nil {
+				if e = emergency.AIOpsEmergencyTick(emergencyCtx, s.AIOpsControlEnabled(), s.GetAIOpsFoundation); e != nil {
 					slog.Warn("AI emergency cycle deferred")
 				}
 			}

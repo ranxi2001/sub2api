@@ -68,7 +68,7 @@ type AIOpsEmergencyRepository interface {
 	ListAIOpsFallbackPolicies(context.Context) ([]AIOpsFallbackPolicy, error)
 	SaveAIOpsFallbackPolicy(context.Context, AIOpsFallbackPolicy, int64) (AIOpsFallbackPolicy, error)
 	ListAIOpsCapacityIncidents(context.Context) ([]AIOpsCapacityIncident, error)
-	AIOpsEmergencyTick(context.Context, bool) error
+	AIOpsEmergencyTick(context.Context, bool, func(context.Context, AIOpsScope) (AIOpsFoundation, error)) error
 }
 
 func (s *OpsService) AIOpsEmergencyRepository() (AIOpsEmergencyRepository, error) {
@@ -87,6 +87,11 @@ func (s *OpsService) AIOpsEmergencyRepository() (AIOpsEmergencyRepository, error
 func EmergencyBackupBalance(a *Account, now time.Time) string {
 	if a == nil || a.Type != AccountTypeAPIKey {
 		return "balance_unconfirmed"
+	}
+	if snapshot := decodeUpstreamBillingProbeSnapshot(a.Extra); snapshot != nil && snapshot.Balance != nil {
+		if valid, ok := snapshot.Balance.Data["is_valid"].(bool); ok && !valid {
+			return "balance_exhausted"
+		}
 	}
 	b := opsBalanceAccount(a, now)
 	if b.Balance == nil {

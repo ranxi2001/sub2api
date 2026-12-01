@@ -109,7 +109,13 @@ func (h *OpsHandler) InvestigateAIOpsIncident(c *gin.Context) {
 		for _, a := range v.Evidence.Candidates {
 			accounts = append(accounts, map[string]any{"account_id": a.ID, "revision": a.Revision, "schedulable": a.Schedulable, "model_supported": a.ModelSupported, "config_eligible": a.ConfigEligible, "backup_eligible": a.BackupEligible, "reasons": a.Reasons})
 		}
-		payload := map[string]any{"incident_id": v.ID, "evidence_id": v.EvidenceID, "group_id": v.Scope.GroupID, "window": map[string]string{"start": v.Evidence.Scope.Start.Format(time.RFC3339Nano), "end": v.Evidence.Scope.End.Format(time.RFC3339Nano)}, "observed_at": v.Evidence.ObservedAt.Format(time.RFC3339Nano), "policy_revision": v.PolicyRevision, "capacity_errors": v.Evidence.CapacityErrors, "usage_rows": v.Evidence.UsageRows, "eligible_count": v.Evidence.EligibleCount, "sources": map[string]string{"requests": v.Evidence.Sources["requests"], "scheduling": v.Evidence.Sources["scheduling"], "sla": "unavailable"}, "accounts": accounts}
+		var sla any
+		slaStatus := "unavailable"
+		if m := v.Evidence.SLA; m != nil {
+			sla = map[string]any{"sla": m.SLA, "request_count_sla": m.RequestCountSLA, "error_count_sla": m.ErrorCountSLA}
+			slaStatus = "ok"
+		}
+		payload := map[string]any{"incident_id": v.ID, "evidence_id": v.EvidenceID, "group_id": v.Scope.GroupID, "window": map[string]string{"start": v.Evidence.Scope.Start.Format(time.RFC3339Nano), "end": v.Evidence.Scope.End.Format(time.RFC3339Nano)}, "observed_at": v.Evidence.ObservedAt.Format(time.RFC3339Nano), "policy_revision": v.PolicyRevision, "capacity_errors": v.Evidence.CapacityErrors, "usage_rows": v.Evidence.UsageRows, "eligible_count": v.Evidence.EligibleCount, "sources": map[string]string{"requests": v.Evidence.Sources["requests"], "scheduling": v.Evidence.Sources["scheduling"], "sla": slaStatus}, "accounts": accounts, "sla": sla}
 		var run aiOpsRun
 		status, err := h.aiOps.requestBody(c.Request.Context(), http.MethodPost, "/v1/investigations", payload, &run)
 		if err != nil || !validAIOpsRun(&run) || run.GroupID != v.Scope.GroupID || run.Incident == nil || run.Incident.IncidentID != v.ID || run.Incident.EvidenceID != v.EvidenceID {

@@ -72,6 +72,19 @@ func TestAIOpsEmergencyPostgresEvidenceAndAtomicOpening(t *testing.T) {
 	// Move only confirmation timestamps; do not generate paid requests or wait on wall time.
 	_, err = integrationDB.Exec(`UPDATE ai_ops_capacity_incidents SET data=jsonb_set(data,'{first_observed}',to_jsonb($2::timestamptz)) WHERE policy_id=$1`, p.ID, now.Add(-30*time.Second))
 	require.NoError(t, err)
+	// Reject outbox insertion once: scheduling and incident changes must both roll back.
+	fn := fmt.Sprintf("ai_emergency_fail_%d", a.ID)
+	_, err = integrationDB.Exec(fmt.Sprintf(`CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.account_id=%d THEN RAISE EXCEPTION 'synthetic outbox failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER %s BEFORE INSERT ON scheduler_outbox FOR EACH ROW EXECUTE FUNCTION %s()`, fn, a.ID, fn, fn))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = integrationDB.Exec(fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON scheduler_outbox; DROP FUNCTION IF EXISTS %s()`, fn, fn))
+	})
+	require.Error(t, repo.aiOpsEmergencyPolicyTick(ctx, p, true))
+	var rolledBack bool
+	require.NoError(t, integrationDB.QueryRow(`SELECT schedulable FROM accounts WHERE id=$1`, a.ID).Scan(&rolledBack))
+	require.False(t, rolledBack)
+	_, err = integrationDB.Exec(fmt.Sprintf(`DROP TRIGGER %s ON scheduler_outbox; DROP FUNCTION %s()`, fn, fn))
+	require.NoError(t, err)
 	require.NoError(t, repo.aiOpsEmergencyPolicyTick(ctx, p, true))
 	var sched bool
 	require.NoError(t, integrationDB.QueryRow(`SELECT schedulable FROM accounts WHERE id=$1`, a.ID).Scan(&sched))
