@@ -480,12 +480,13 @@ func setOpsUpstreamError(c *gin.Context, upstreamStatusCode int, upstreamMessage
 
 const openAI400HistoryDiagnosticKey = "openai_400_history_diagnostic"
 
-// Only fixed decisions and booleans reach the existing Ops event JSON.
+// Only fixed decisions, subreasons and booleans reach the existing Ops event JSON.
 // Applied means a replacement was prepared, not that upstream received it.
 type OpenAI400HistoryDiagnostic struct {
-	Applied  bool   `json:"applied"`
-	After409 bool   `json:"after_409"`
-	Decision string `json:"decision"`
+	Applied   bool   `json:"applied"`
+	After409  bool   `json:"after_409"`
+	Decision  string `json:"decision"`
+	Subreason string `json:"subreason,omitempty"`
 }
 
 func sanitizeOpenAI400HistoryDiagnostic(d *OpenAI400HistoryDiagnostic) *OpenAI400HistoryDiagnostic {
@@ -497,6 +498,20 @@ func sanitizeOpenAI400HistoryDiagnostic(d *OpenAI400HistoryDiagnostic) *OpenAI40
 		"delivery_unconfirmed", "history_integrity", "ownership_unavailable", "no_eligible_history",
 		"same_account_retry_scheduled":
 		copy := *d
+		if copy.Decision != "no_eligible_history" {
+			copy.Subreason = ""
+		} else {
+			switch copy.Subreason {
+			case "invalid_json", "provider_pointer", "input_not_array", "provider_reference", "provider_compaction",
+				"current_task_missing", "current_task_unreadable", "ciphertext_not_string",
+				"current_reasoning_ciphertext", "current_agent_ciphertext", "current_other_ciphertext",
+				"ciphertext_item_unsupported", "reasoning_field_unsupported", "reasoning_content_unsupported",
+				"reasoning_part_unsupported", "agent_content_unsupported", "current_part_ciphertext",
+				"no_ciphertext_converted", "serialization_failed":
+			default:
+				copy.Subreason = ""
+			}
+		}
 		return &copy
 	default:
 		return nil
