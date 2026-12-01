@@ -94,3 +94,62 @@ func TestIssue1126RecoverableAuthRepositoryCandidatesAndFencedRecovery(t *testin
 		})
 	}
 }
+
+func TestIssue1126RecoverableAuthProbeRevocationCAS(t *testing.T) {
+	for _, change := range []string{"current", "new_credentials", "new_event", "new_proxy", "manual_pause"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := context.Background()
+			tx := testEntTx(t)
+			cache := &schedulerCacheRecorder{}
+			repo := newAccountRepositoryWithSQL(tx.Client(), tx, cache)
+			a := mustCreateAccount(t, tx.Client(), &service.Account{Name: "probe-revocation", Platform: service.PlatformOpenAI,
+				Type: service.AccountTypeOAuth, Credentials: map[string]any{"access_token": "fixture-C1", "refresh_token": "fixture-R1"}})
+			require.NoError(t, repo.SetSchedulable(ctx, a.ID, true))
+			now := time.Now().UTC()
+			failure := service.OpenAIRecoverableAuthFailure{CredentialOperationFailure: service.CredentialOperationFailure{
+				Category: "recoverable_auth_failure", Code: "invalid_token", Stage: "upstream_auth", Action: "refresh_token", OccurredAt: &now}, EventID: "fixture-E1"}
+			const message = "Authentication failed (401): awaiting credential refresh and validation"
+			applied, err := repo.MarkOpenAIRecoverableAuthFailure(ctx, a, failure, message)
+			require.NoError(t, err)
+			require.True(t, applied)
+			probing, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+			switch change {
+			case "new_credentials":
+				require.NoError(t, repo.UpdateCredentials(ctx, a.ID, map[string]any{"access_token": "fixture-C2", "refresh_token": "fixture-R2"}))
+			case "new_event":
+				next := failure
+				next.EventID = "fixture-E2"
+				applied, err = repo.MarkOpenAIRecoverableAuthFailure(ctx, probing, next, message)
+				require.NoError(t, err)
+				require.True(t, applied)
+			case "new_proxy":
+				proxy := mustCreateProxy(t, tx.Client(), &service.Proxy{Name: "new-probe-proxy"})
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetProxyID(proxy.ID).Exec(ctx))
+			case "manual_pause":
+				require.NoError(t, repo.SetSchedulable(ctx, a.ID, false))
+			}
+			expected, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+			publications := len(cache.setAccounts)
+			applied, err = repo.RevokeOpenAIRecoverableAuthFailure(ctx, probing, failure, "Token revoked (401): validation rejected current token")
+			require.NoError(t, err)
+			require.Equal(t, change == "current" || change == "manual_pause", applied)
+			current, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+			require.Equal(t, expected.Schedulable, current.Schedulable)
+			require.Equal(t, expected.Credentials, current.Credentials)
+			require.Equal(t, expected.ProxyID, current.ProxyID)
+			if applied {
+				require.NotContains(t, current.Extra, "recoverable_auth_failure")
+				require.Contains(t, current.ErrorMessage, "Token revoked")
+				require.Len(t, cache.setAccounts, publications+1)
+			} else {
+				require.Equal(t, expected.Status, current.Status)
+				require.Equal(t, expected.ErrorMessage, current.ErrorMessage)
+				require.Equal(t, expected.Extra, current.Extra)
+				require.Len(t, cache.setAccounts, publications, "stale evidence must not publish a health mutation")
+			}
+		})
+	}
+}

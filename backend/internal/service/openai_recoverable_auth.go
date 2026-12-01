@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"strings"
@@ -25,6 +26,46 @@ type OpenAIRecoverableAuthFailure struct {
 type OpenAIRecoverableAuthRepository interface {
 	MarkOpenAIRecoverableAuthFailure(context.Context, *Account, OpenAIRecoverableAuthFailure, string) (bool, error)
 	ClearOpenAIRecoverableAuthFailure(context.Context, *Account, OpenAIRecoverableAuthFailure) (bool, error)
+}
+
+// Recovery probes return evidence to the event owner; the ordinary directory
+// handler must not mutate account health from their potentially stale snapshot.
+type openAIRecoverableAuthValidationKey struct{}
+
+func isOpenAIRecoverableAuthValidation(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	validation, _ := ctx.Value(openAIRecoverableAuthValidationKey{}).(bool)
+	return validation
+}
+
+type OpenAIRecoverableAuthRevocationRepository interface {
+	RevokeOpenAIRecoverableAuthFailure(context.Context, *Account, OpenAIRecoverableAuthFailure, string) (bool, error)
+}
+
+func (s *TokenRefreshService) recordRecoverableOpenAIAuthProbeFailure(ctx context.Context, current *Account, failure OpenAIRecoverableAuthFailure, probeErr error) {
+	var upstream *codexModelsManifestUpstreamError
+	if !errors.As(probeErr, &upstream) ||
+		!isOpenAIExplicitAccountCredential401(upstream.statusCode, upstream.headers, upstream.body) {
+		return
+	}
+	code := strings.ToLower(strings.TrimSpace(extractUpstreamErrorCode(upstream.body)))
+	if code != "token_revoked" && code != "token_invalidated" {
+		return
+	}
+	repo, ok := s.accountRepo.(OpenAIRecoverableAuthRevocationRepository)
+	if !ok {
+		return
+	} // The existing visible error and scheduling block remain.
+	stateCtx, cancel := openAIAccountStateContext(ctx)
+	defer cancel()
+	// No unconditional runtime/cache mutation: E1 was already blocked, and
+	// the repository publishes only an actually matched durable transition.
+	if _, err := repo.RevokeOpenAIRecoverableAuthFailure(stateCtx, current, failure,
+		"Token revoked (401): credential refresh validation rejected the current token"); err != nil {
+		slog.Warn("token_refresh.recoverable_auth_revocation_persist_failed", "account_id", current.ID)
+	}
 }
 
 func openAIRecoverableAuthFailure(account *Account) *OpenAIRecoverableAuthFailure {
@@ -130,7 +171,9 @@ func (s *TokenRefreshService) refreshRecoverableOpenAIAuth(ctx context.Context, 
 	if reflect.DeepEqual(current.Credentials, account.Credentials) && !result.Refreshed {
 		return errRefreshSkipped
 	}
-	if _, err := probe.FetchOpenAIModelsListFresh(attemptCtx, current); err != nil {
+	validationCtx := context.WithValue(attemptCtx, openAIRecoverableAuthValidationKey{}, true)
+	if _, err := probe.FetchOpenAIModelsListFresh(validationCtx, current); err != nil {
+		s.recordRecoverableOpenAIAuthProbeFailure(attemptCtx, current, *failure, err)
 		return err
 	}
 	if err := attemptCtx.Err(); err != nil {
