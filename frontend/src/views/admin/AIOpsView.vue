@@ -7,7 +7,7 @@
           <div class="flex flex-wrap items-center gap-3">
             <h1 class="text-2xl font-semibold text-gray-900 dark:text-gray-100">{{ t('aiOps.title') }}</h1>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsCodex" :user-id="authStore.user?.id" />
-            <span class="rounded-full bg-sky-50 px-3 py-1 text-xs text-sky-800 dark:bg-sky-900/20 dark:text-sky-200">{{ t('aiOps.observeOnly') }}</span>
+            <span class="rounded-full bg-sky-50 px-3 py-1 text-xs text-sky-800 dark:bg-sky-900/20 dark:text-sky-200">{{ t('aiOpsFoundation.consoleLabel') }}</span>
           </div>
           <p class="mt-2 text-sm leading-6 text-gray-500">{{ t('aiOps.description') }}</p>
         </div>

@@ -1,4 +1,6 @@
 export default {
+  consoleLabel: "Evidence and actions",
+  incidentEvidence: "Evidence captured when the incident started",
   "minErrors": "Minimum capacity errors in 2 minutes",
   "confirmSeconds": "Confirmation seconds",
   "cooldownSeconds": "Action cooldown seconds",

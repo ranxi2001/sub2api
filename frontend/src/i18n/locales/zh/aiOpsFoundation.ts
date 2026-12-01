@@ -1,4 +1,6 @@
 export default {
+  consoleLabel: "证据与处置",
+  incidentEvidence: "查看事件触发时的证据",
   "minErrors": "2 分钟内最少容量错误数",
   "confirmSeconds": "持续确认秒数",
   "cooldownSeconds": "动作冷却秒数",
