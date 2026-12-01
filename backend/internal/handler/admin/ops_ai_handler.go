@@ -130,11 +130,19 @@ func newAIOpsProxyFromEnv() *aiOpsProxy {
 	}
 }
 
-func allowAIOps(c *gin.Context) bool {
+func allowAIOpsAdmin(c *gin.Context) bool {
 	role, ok := middleware.GetUserRoleFromContext(c)
 	_, observer := service.ObserverGroupIDs(c.Request.Context())
 	if !ok || role != "admin" || observer || adminaccess.FromContext(c.Request.Context()) != nil {
 		response.Error(c, http.StatusForbidden, "AI operations requires full administrator access")
+		return false
+	}
+	c.Header("Cache-Control", "no-store")
+	return true
+}
+
+func allowAIOps(c *gin.Context) bool {
+	if !allowAIOpsAdmin(c) {
 		return false
 	}
 	// No caller-controlled URL, scope, pagination or instructions reach the agent.
@@ -142,7 +150,6 @@ func allowAIOps(c *gin.Context) bool {
 		response.BadRequest(c, "AI operations does not accept query parameters")
 		return false
 	}
-	c.Header("Cache-Control", "no-store")
 	return true
 }
 
