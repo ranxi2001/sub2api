@@ -291,11 +291,15 @@ func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
 func (w *openAIRecoveryDisplayWriter) WriteString(s string) (int, error) { return w.Write([]byte(s)) }
 
 func (w *openAIRecoveryDisplayWriter) writeRaw(p []byte) {
+	w.writeRawChunks(p, w.preserveLineWrites)
+}
+
+func (w *openAIRecoveryDisplayWriter) writeRawChunks(p []byte, splitLines bool) {
 	// Passthrough emits each SSE line separately. Preserve the blank-line
 	// write so a disconnect there cannot become a delivered/flushed event.
 	for len(p) > 0 && w.err == nil {
 		chunk := p
-		if w.preserveLineWrites {
+		if splitLines {
 			if end := bytes.IndexByte(p, '\n'); end >= 0 {
 				chunk = p[:end+1]
 			}
@@ -326,8 +330,9 @@ func (w *openAIRecoveryDisplayWriter) writeEvent(event []byte) {
 		}
 	}
 	if len(data) == 0 {
-		// A heartbeat does not terminate a text delta or split its identity.
-		w.writeRaw(event)
+		// Heartbeats arrive as one physical write, unlike scanned data lines.
+		// Preserve that boundary and the existing keepalive byte accounting.
+		w.writeRawChunks(event, false)
 		return
 	}
 	value := []byte(strings.Join(data, "\n"))
