@@ -823,6 +823,7 @@ type GatewayFailureReason string
 // trigger account failover. Additive metadata keeps existing composite literals
 // source-compatible and preserves their legacy retry-next-account behavior.
 type UpstreamFailoverError struct {
+	openaiWSExplicitAccountRejection bool
 	// QuotaRejectedBeforeExecution is set after any provisional tool receipts are restored.
 	QuotaRejectedBeforeExecution bool
 	StatusCode                   int

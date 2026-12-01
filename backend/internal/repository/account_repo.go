@@ -1798,8 +1798,20 @@ func (r *accountRepository) ListOAuthRefreshCandidatePage(ctx context.Context, o
 			AND platform = ANY($1)
 			AND id > $2`
 	if options.ActiveOnly {
-		query += `
+		if options.IncludeRecoverableAuthFailures {
+			query += `
+			AND (status = 'active' OR (status = 'error' AND platform = 'openai' AND type = 'oauth'
+				AND parent_account_id IS NULL
+				AND error_message = 'Authentication failed (401): awaiting credential refresh and validation'
+				AND extra #>> '{recoverable_auth_failure,category}' = 'recoverable_auth_failure'
+				AND extra #>> '{recoverable_auth_failure,code}' IN ('invalid_token', 'access_token_invalid')
+				AND extra #>> '{recoverable_auth_failure,stage}' = 'upstream_auth'
+				AND extra #>> '{recoverable_auth_failure,action}' = 'refresh_token'
+				AND extra #>> '{recoverable_auth_failure,event_id}' <> ''))`
+		} else {
+			query += `
 			AND status = 'active'`
+		}
 	}
 	if options.IncludeSetupToken {
 		query += `
@@ -1980,6 +1992,7 @@ func (r *accountRepository) SetError(ctx context.Context, id int64, errorMsg str
 		UPDATE accounts
 		SET status = $2,
 			error_message = $3,
+			extra = extra - 'recoverable_auth_failure',
 			schedulable = CASE WHEN platform = $4 AND type = $5 THEN schedulable ELSE FALSE END,
 			updated_at = NOW()
 		WHERE id = $1 AND deleted_at IS NULL

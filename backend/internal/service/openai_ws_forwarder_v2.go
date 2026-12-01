@@ -407,7 +407,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 			!c.Writer.Written() && !IsResponseCommitted(c) && turnState == "" &&
 			ctx.Value(openAIWSHandshakeReplayKey{}) == true &&
 			OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) && codexWSAnchorFromContext(ctx) == nil &&
-			openAIWSHandshakePayloadPortable(payloadAsJSONBytes(payload)) &&
+			s.openAIWSAccountReplayPayloadPortable(payloadAsJSONBytes(payload)) &&
 			errors.As(err, &dialErr) && dialErr != nil &&
 			(isOpenAIExplicitAccountCredential401(dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody) ||
 				isOpenAIExplicitQuota429(dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody)) {
@@ -1016,7 +1016,7 @@ readLoop:
 				ctx.Value(openAIWSHandshakeReplayKey{}) == true &&
 				OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
 				codexWSAnchorFromContext(ctx) == nil && regionalMeterAttemptFrom(ctx) == nil &&
-				openAIWSStreamQuotaReplayStatus(message) && openAIWSHandshakePayloadPortable(payloadAsJSONBytes(payload)) {
+				openAIWSStreamQuotaReplayStatus(message) && s.openAIWSAccountReplayPayloadPortable(payloadAsJSONBytes(payload)) {
 				// Do not publish A's buffered control frames or handshake state to
 				// B. Known usage stays attached to A; absence of usage stays unknown.
 				// The handler now owns the final wire format, including JSON if

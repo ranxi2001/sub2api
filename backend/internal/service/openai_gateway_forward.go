@@ -96,8 +96,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
 	}
 	portable := OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
-		codexWSAnchorFromContext(ctx) == nil && openAIWSHandshakePayloadPortable(body)
+		codexWSAnchorFromContext(ctx) == nil && s.openAIWSAccountReplayPayloadPortable(body)
 	if original, ok := ctx.Value(openAIWSHandshakeClientSourceKey{}).(bool); ok {
+		if s.openAILegacyCompatibility() {
+			original, _ = ctx.Value(openAIWSFullHistoryClientSourceKey{}).(bool)
+		}
 		portable = portable && original
 	}
 	ctx = context.WithValue(ctx, openAIWSHandshakeReplayKey{}, portable)
@@ -1039,7 +1042,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	lineageGroupID := getOpenAIGroupIDFromContext(c)
 	lineageEntryBody := body
 	lineageSessionHash := ""
-	if stateStore := s.getOpenAIWSStateStore(); !openAIAgentRecoveryPreservesHistory(ctx) && stateStore != nil && stateStore.HasAnySessionInvalidEncryptedContent() {
+	if stateStore := s.getOpenAIWSStateStore(); !s.openAILegacyCompatibility() && !openAIAgentRecoveryPreservesHistory(ctx) && stateStore != nil && stateStore.HasAnySessionInvalidEncryptedContent() {
 		lineageSessionHash = openAIEncryptedLineageKey(c, account.ID, s.openAIWSLineageSessionHashFromContext(c, body))
 		if invalidDigests := stateStore.GetSessionInvalidEncryptedContentDigests(lineageGroupID, lineageSessionHash); len(invalidDigests) > 0 {
 			strippedBody, strippedCount := s.stripSessionInvalidEncryptedContentLogged(
@@ -1163,7 +1166,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		recoverInvalidEncryptedContent := func(attempt int, rejection []byte) bool {
 			rejectedBody := openAIEncryptedAttemptBody(wsReqBody)
-			if wsInvalidEncryptedContentRecoveryTried || isControlledExperiment(ctx) || ctx.Err() != nil {
+			if s.openAILegacyCompatibility() || wsInvalidEncryptedContentRecoveryTried || isControlledExperiment(ctx) || ctx.Err() != nil {
 				return false
 			}
 			// Attribute only the rejected item from this attempt; later failures
@@ -1426,7 +1429,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	// HTTP 400 and pre-output SSE rejection share one same-account retry.
 	recoverInvalidEncryptedContentHTTP := func(resp *http.Response, rejection []byte) (bool, error) {
-		if isControlledExperiment(ctx) || openAIAgentRecoveryPreservesHistory(ctx) || httpInvalidEncryptedContentRetryTried || ctx.Err() != nil ||
+		if s.openAILegacyCompatibility() || isControlledExperiment(ctx) || openAIAgentRecoveryPreservesHistory(ctx) || httpInvalidEncryptedContentRetryTried || ctx.Err() != nil ||
 			(c != nil && c.Request != nil && c.Request.Context().Err() != nil) || openAIStreamClientOutputStarted(c, false) {
 			return false, nil
 		}

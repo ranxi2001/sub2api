@@ -580,6 +580,10 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 			shouldDisable = true
 			break
 		}
+		if handled, disabled := s.markOpenAIRecoverableAuth(ctx, authAccount, headers, responseBody); handled {
+			shouldDisable = disabled
+			break
+		}
 		// OAuth 账号在 401 错误时临时不可调度（给 token 刷新窗口）；非 OAuth 账号保持原有 SetError 行为。
 		if authAccount.Type == AccountTypeOAuth {
 			// 1. 失效缓存

@@ -1,0 +1,230 @@
+name: Issue1126 WS full history and auth recovery
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'backend/internal/service/openai*'
+      - 'backend/internal/service/gateway_service.go'
+      - 'backend/internal/service/account_service.go'
+      - 'backend/internal/service/token_refresher.go'
+      - 'backend/internal/service/token_refresh*'
+      - 'backend/internal/service/oauth_refresh*'
+      - 'backend/internal/service/ratelimit_service.go'
+      - 'backend/internal/handler/openai*'
+      - 'backend/internal/repository/account_repo*'
+      - '.github/workflows/issue1126-ws-history-auth.yml'
+      - '.github/scripts/issue1126-oracle.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: issue1126-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [red, green]
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      BASELINE_SHA: 6dc962e5f6d0f11521e981c435acd0613c3b1d82
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Install isolated Redis fixture executable
+        run: |
+          if ! command -v redis-server >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends redis-server
+          fi
+      - name: Fix complete production closure and identical HTTP network oracle
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/issue1126-$SIDE"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          root="$GITHUB_WORKSPACE"
+          if [ "$SIDE" = red ]; then
+            root="$RUNNER_TEMP/issue1126-baseline"
+            git worktree add --detach "$root" "$BASELINE_SHA"
+            # Test-only overlay. No candidate production files, compatibility
+            # production patches or edited assertions enter this fixed closure.
+            cp backend/internal/handler/openai_issue1077_test.go "$root/backend/internal/handler/"
+            cp backend/internal/handler/openai_issue1126_test.go "$root/backend/internal/handler/"
+            git -C "$root" diff --name-only > "$evidence/overlay.txt"
+            git -C "$root" ls-files --others --exclude-standard >> "$evidence/overlay.txt"
+            python3 - "$evidence/overlay.txt" <<'PY'
+          import sys
+          expected={'backend/internal/handler/openai_issue1077_test.go','backend/internal/handler/openai_issue1126_test.go'}
+          assert set(open(sys.argv[1]).read().splitlines()) == expected
+          PY
+          fi
+          for path in backend/internal/handler/openai_issue1077_test.go backend/internal/handler/openai_issue1126_test.go; do
+            expected="$(git rev-parse "$CANDIDATE_SHA:$path")"
+            test "$(git -C "$root" hash-object "$path")" = "$expected"
+            printf '%s %s\n' "$expected" "$path" >> "$evidence/oracle-blobs.txt"
+          done
+          printf 'candidate=%s\nbaseline=%s\nside=%s\n' "$CANDIDATE_SHA" "$BASELINE_SHA" "$SIDE" > "$evidence/identity.txt"
+          git -C "$root" rev-parse HEAD HEAD^{tree} > "$evidence/source.txt"
+          source="$CANDIDATE_SHA"
+          if [ "$SIDE" = red ]; then source="$BASELINE_SHA"; fi
+          # Verify every tracked production Go blob, rather than a short list
+          # of implementation files which could miss a mixed closure.
+          git -C "$root" ls-files 'backend/**/*.go' ':!:backend/**/*_test.go' | while IFS= read -r path; do
+            actual="$(git -C "$root" hash-object "$path")"
+            test "$actual" = "$(git rev-parse "$source:$path")"
+            printf '%s %s\n' "$actual" "$path" >> "$evidence/production-blobs.txt"
+          done
+          echo "TEST_ROOT=$root" >> "$GITHUB_ENV"
+          echo "EVIDENCE=$evidence" >> "$GITHUB_ENV"
+      - name: Execute named real handler and service regressions
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          packages=(./internal/handler ./internal/service ./internal/service/openai_ws_v2)
+          pattern='^Test(Issue1126|Issue1077|Issue1099|BuildOpenAIWSCurrentTurnRetryPayload)'
+          if [ "$SIDE" = red ]; then
+            packages=(./internal/handler)
+            pattern='^TestIssue1126HandlerFullHistorySamePOST$/(assistant_credential|tools_quota|encrypted_buffered_error|combined_buffered_failed)$'
+          fi
+          go version > "$EVIDENCE/go-version.txt"
+          printf 'go test -race -p=2 -json -tags=unit,issue1077 %s -run %s -count=1 -timeout=10m\n' "${packages[*]}" "$pattern" > "$EVIDENCE/command.txt"
+          set +e
+          (cd "$TEST_ROOT/backend" && go test -race -p=2 -json -tags=unit,issue1077 "${packages[@]}" -run "$pattern" -count=1 -timeout=10m) > "$EVIDENCE/tests.jsonl" 2>&1
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$EVIDENCE/exitcode.txt"
+          cat "$EVIDENCE/tests.jsonl"
+          python3 .github/scripts/issue1126-oracle.py "$SIDE" "$EVIDENCE" | tee "$EVIDENCE/verdict.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: issue1126-${{ matrix.side }}-${{ env.CANDIDATE_SHA }}
+          path: ${{ runner.temp }}/issue1126-${{ matrix.side }}/
+          if-no-files-found: error
+  auth-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [auth_red, auth_green]
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      BASELINE_SHA: bce2da95adc5cc9cc11c71e645aaaad54d3e8d0c
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Real recovery probe barrier on fixed RED and clean GREEN
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          evidence="$RUNNER_TEMP/issue1126-$SIDE"
+          mkdir -p "$evidence"
+          root="$GITHUB_WORKSPACE"
+          fixture=backend/internal/service/openai_issue1126_probe_race_test.go
+          if [ "$SIDE" = auth_red ]; then
+            root="$RUNNER_TEMP/issue1126-auth-base"
+            git worktree add --detach "$root" "$BASELINE_SHA"
+            cp "$fixture" "$root/$fixture"
+            test "$(git -C "$root" ls-files --others --exclude-standard)" = "$fixture"
+            git -C "$root" diff --exit-code
+          fi
+          expected="$(git rev-parse "$CANDIDATE_SHA:$fixture")"
+          test "$(git -C "$root" hash-object "$fixture")" = "$expected"
+          printf '%s %s\n' "$expected" "$fixture" > "$evidence/oracle-blob.txt"
+          git -C "$root" rev-parse HEAD HEAD^{tree} > "$evidence/source.txt"
+          pattern='^Test(Issue1126RecoveryProbeRevocationSnapshotBarrier|Issue1126OrdinaryFreshProbeKeepsRevocationHandling|FetchCodexModelsManifestOAuth401TokenRevokedDisablesAccount)$'
+          if [ "$SIDE" = auth_red ]; then pattern='^TestIssue1126RecoveryProbeRevocationSnapshotBarrier$'; fi
+          printf 'go test -race -json -tags=unit ./internal/service -run %s -count=1 -timeout=5m\n' "$pattern" > "$evidence/command.txt"
+          set +e
+          (cd "$root/backend" && go test -race -json -tags=unit ./internal/service -run "$pattern" -count=1 -timeout=5m) > "$evidence/tests.jsonl" 2>&1
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$evidence/exitcode.txt"
+          cat "$evidence/tests.jsonl"
+          python3 .github/scripts/issue1126-oracle.py "$SIDE" "$evidence" | tee "$evidence/verdict.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: issue1126-${{ matrix.side }}-${{ env.CANDIDATE_SHA }}
+          path: ${{ runner.temp }}/issue1126-${{ matrix.side }}/
+          if-no-files-found: error
+  repository:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: issue1126
+        ports: ['15432:5432']
+        options: >-
+          --health-cmd "pg_isready -U fixture -d issue1126"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['16379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Verify repository recovery on exact clean candidate
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SUB2API_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/issue1126?sslmode=disable'
+          SUB2API_TEST_REDIS_URL: 'redis://127.0.0.1:16379/0'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          evidence="$RUNNER_TEMP/issue1126-repository"
+          mkdir -p "$evidence"
+          git rev-parse HEAD HEAD^{tree} > "$evidence/source.txt"
+          set +e
+          (cd backend && go test -race -json -tags=integration ./internal/repository -run '^TestIssue1126(RecoverableAuthRepositoryCandidatesAndFencedRecovery|RecoverableAuthProbeRevocationCAS)$' -count=1 -timeout=8m) > "$evidence/tests.jsonl" 2>&1
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$evidence/exitcode.txt"
+          cat "$evidence/tests.jsonl"
+          python3 .github/scripts/issue1126-oracle.py repository "$evidence" | tee "$evidence/verdict.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: issue1126-repository-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/issue1126-repository/
+          if-no-files-found: error

@@ -2018,6 +2018,11 @@ func isAgentIdentityTaskInvalidCodexModelsError(err error) bool {
 // and API key manifests come from custom upstreams whose /models auth may
 // diverge from their chat endpoints.
 func (s *OpenAIGatewayService) handleCodexModelsManifestAccountAuthError(ctx context.Context, account, credAccount *Account, err error) {
+	if isOpenAIRecoverableAuthValidation(ctx) {
+		// This probe's event owner conditionally handles revocation after the
+		// response returns. A generic SetError here could overwrite C2/E2.
+		return
+	}
 	if s == nil || account == nil || err == nil {
 		return
 	}

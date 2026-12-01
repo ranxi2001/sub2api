@@ -22,6 +22,17 @@ def git(*args, optional=False):
 def blob(ref, name):
     return git('show', f'{ref}:{name}', optional=True)
 
+# A complete old repository closure may also lack the OpenAI rotation CAS.
+# Delegate only when that production contract is still exactly historical;
+# the helper archives the unrelated candidate-only test with blob evidence.
+auth_contract = 'backend/internal/repository/account_repo.go'
+auth_old = blob(baseline, auth_contract)
+auth_current = root / auth_contract
+if (auth_old is not None and auth_current.is_file()
+        and auth_current.read_bytes() == auth_old):
+    subprocess.run(['bash', str(pathlib.Path(__file__).resolve().with_name('prepare-issue1126-auth-red-fixture.sh')),
+                    baseline, str(root), candidate, str(root / 'evidence')], check=True)
+
 contracts = ('backend/internal/handler/openai_gateway_handler.go',
              'backend/internal/service/openai_gateway_service.go')
 for name in contracts:
