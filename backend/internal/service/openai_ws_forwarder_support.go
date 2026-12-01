@@ -441,7 +441,13 @@ func (s *OpenAIGatewayService) handleOpenAIWSDialTransientFailure(ctx context.Co
 	if errors.As(err, &dialErr) && dialErr != nil {
 		s.rateLimitService.observeQualityStatus(ctx, account, dialErr.StatusCode)
 	}
-	if !errors.As(err, &dialErr) || dialErr == nil || !shouldCooldownOpenAITransientUpstreamError(dialErr.StatusCode, dialErr.ResponseBody) {
+	if !errors.As(err, &dialErr) || dialErr == nil {
+		return
+	}
+	// Credential health is independent of whether this turn can be handed to
+	// another account. A bare/proxy/policy 401 is not credential evidence.
+	if !isOpenAIExplicitAccountCredential401(dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody) &&
+		!shouldCooldownOpenAITransientUpstreamError(dialErr.StatusCode, dialErr.ResponseBody) {
 		return
 	}
 	s.handleOpenAIAccountUpstreamError(ctx, account, dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody, canonicalModel)
