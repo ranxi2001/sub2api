@@ -2244,7 +2244,7 @@
             step="1"
             class="input"
             data-testid="account-rpm-limit"
-            placeholder="200"
+            placeholder="0"
           />
           <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.editOpenaiHint') }}</p>
         </div>
@@ -6321,7 +6321,7 @@ function loadQuotaControlSettings(account: Account) {
   if (account.platform === 'openai' && account.type === 'oauth') {
     // Preserve explicit zero (disabled), including when the DTO omits base_rpm.
     const savedRPM = account.extra?.base_rpm ?? account.base_rpm
-    baseRpm.value = savedRPM == null ? 200 : Number(savedRPM)
+    baseRpm.value = savedRPM == null ? 0 : Number(savedRPM)
     return
   }
 
@@ -6636,7 +6636,7 @@ const handleSubmit = async () => {
   }
   const accountID = editingAccount.value.id
   if (editingAccount.value.platform === 'openai' && editingAccount.value.type === 'oauth') {
-    const rpm = baseRpm.value == null || String(baseRpm.value).trim() === '' ? 200 : Number(baseRpm.value)
+    const rpm = baseRpm.value == null || String(baseRpm.value).trim() === '' ? 0 : Number(baseRpm.value)
     if (!Number.isInteger(rpm) || rpm < 0 || rpm > 10000) {
       appStore.showError(t('admin.accounts.quotaControl.rpmLimit.invalidLimit'))
       return

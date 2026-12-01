@@ -1,4 +1,5 @@
 export default {
+  rpm: { label: 'RPM limit', hint: 'Written to OpenAI OAuth accounts by initial configuration. Defaults to 200; 0 disables. Applies only to newly created or imported accounts while initial configuration is enabled; existing accounts are unchanged.', invalid: 'RPM limit must be an integer from 0 to 10000' },
   apikeyDisposition: {
     timerSource: 'OAuth initial configuration action',
     superseded: 'Account changed or the paired close did not execute; automatic action skipped',
