@@ -1,0 +1,15 @@
+{
+  "head": "8369ce9fceea9015f70b96d546dc0d5ff7c32a81",
+  "scope": "Actual complete EditAccountModal; offline synthetic account and API responses. Screenshot only; no server save or production verification.",
+  "errors": [],
+  "blocked": [],
+  "provenance": "Historical author capture; no new rendering or dynamic validation in this repair. The original head identifies only the EditAccountModal.vue source substituted by SCREENSHOT_BEFORE, not a complete baseline checkout; shared components, locale messages and CSS came from the capture working tree. errors and blocked are original capture results.",
+  "screenshot_archive": "https://github.com/ranxi2001/sub2api/tree/95c73ea6bce1fbcdecf32de6fa5d3817619609ac/docs/screenshots/account-rpm-default",
+  "screenshots": {
+    "before": {
+      "url": "https://github.com/user-attachments/assets/21129b89-0cff-4c5b-9c0b-cfdab83368c4",
+      "sha256": "4c0c6802cd2cd93a070dfed64a6ee1a18cba8828ee96ad9d6840350054190483",
+      "capture_source": "8369ce9fceea9015f70b96d546dc0d5ff7c32a81"
+    }
+  }
+}
