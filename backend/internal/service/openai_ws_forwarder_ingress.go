@@ -1223,14 +1223,23 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		return hooks.BeforePayloadParse(turn, raw, effectiveModel)
 	}
 
+	var displayFilter openAIRecoveryDisplayFilter
+	var displayMu sync.Mutex
 	writeClientMessage := func(message []byte) error {
+		displayMu.Lock()
+		defer displayMu.Unlock()
 		writeCtx, cancel := newOpenAIWSDownstreamWriteContext(ctx, hooks, s.openAIWSWriteTimeout())
 		writeCtx = requestcapture.WithSession(writeCtx, requestcapture.FromContext(c.Request.Context()))
 		defer cancel()
 		message = restoreCodexToolNamesFromContext(c, message)
-		return agentRecovery.write(message, func() error {
-			return WriteCapturedWSClient(writeCtx, clientConn, coderws.MessageText, message)
-		})
+		for _, visible := range displayFilter.process(message) {
+			if err := agentRecovery.write(visible, func() error {
+				return WriteCapturedWSClient(writeCtx, clientConn, coderws.MessageText, visible)
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 
 	clientReader := openAIWSGetIngressReader(c, clientConn)

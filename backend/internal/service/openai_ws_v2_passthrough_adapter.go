@@ -25,6 +25,8 @@ import (
 )
 
 type openAIWSClientFrameConn struct {
+	displayFilter        openAIRecoveryDisplayFilter
+	displayMu            sync.Mutex
 	conn                 *coderws.Conn
 	reader               *openAIWSIngressReader
 	controlCtx           context.Context
@@ -691,6 +693,8 @@ func (c *openAIWSClientFrameConn) WriteFrame(ctx context.Context, msgType coderw
 	if c == nil || c.conn == nil {
 		return errOpenAIWSConnClosed
 	}
+	c.displayMu.Lock()
+	defer c.displayMu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -708,9 +712,18 @@ func (c *openAIWSClientFrameConn) WriteFrame(ctx context.Context, msgType coderw
 	if c.controlCtx != nil {
 		ctx = requestcapture.WithSession(ctx, requestcapture.FromContext(c.controlCtx))
 	}
-	return c.agentRecovery.write(payload, func() error {
-		return WriteCapturedWSClient(ctx, c.conn, msgType, payload)
-	})
+	frames := [][]byte{payload}
+	if msgType == coderws.MessageText {
+		frames = c.displayFilter.process(payload)
+	}
+	for _, visible := range frames {
+		if err := c.agentRecovery.write(visible, func() error {
+			return WriteCapturedWSClient(ctx, c.conn, msgType, visible)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *openAIWSClientFrameConn) Close() error {

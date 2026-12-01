@@ -1,0 +1,28 @@
+name: Recovery notice display
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'backend/internal/service/openai_recovery_notice_display*'
+      - 'backend/internal/service/openai_gateway_response_handling.go'
+      - 'backend/internal/service/openai_gateway_passthrough.go'
+      - 'backend/internal/service/openai_ws_forwarder_ingress.go'
+      - 'backend/internal/service/openai_ws_v2_passthrough_adapter.go'
+      - '.github/workflows/recovery-notice-display.yml'
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: JSON, fragmented SSE and real WebSocket presentation
+        working-directory: backend
+        run: go test -race -tags=unit,recoverydisplay ./internal/service -run '^TestOpenAIRecoveryDisplay' -count=1 -timeout=5m -v
