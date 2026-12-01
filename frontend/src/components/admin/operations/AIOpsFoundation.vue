@@ -28,7 +28,8 @@
      <label v-for="account in snapshot.candidates.filter(a=>a.backup_eligible && a.group_ids.length===1)" :key="account.account_id" class="flex items-center gap-2"><input v-model="selected" type="checkbox" :value="account.account_id" />{{ account.name }} #{{ account.account_id }}</label>
      <p v-if="!snapshot.candidates.some(a=>a.backup_eligible && a.group_ids.length===1)">{{ t('aiOpsFoundation.noBackup') }}</p>
      <label class="block">{{ t('aiOpsFoundation.mode') }} <select v-model="mode" class="input"><option value="disabled">{{ t('aiOpsFoundation.disabled') }}</option><option value="observe">{{ t('aiOpsFoundation.observe') }}</option><option value="automatic" :disabled="!controlEnabled">{{ t('aiOpsFoundation.automatic') }}</option></select></label>
-     <p class="text-xs text-gray-500">{{ t('aiOpsFoundation.defaults') }}</p>
+     <div class="grid gap-3 sm:grid-cols-2"><label>{{ t('aiOpsFoundation.minErrors') }}<input v-model.number="minErrors" type="number" min="1" max="10000" class="input w-full" /></label><label>{{ t('aiOpsFoundation.confirmSeconds') }}<input v-model.number="confirmationSeconds" type="number" min="15" max="600" class="input w-full" /></label><label>{{ t('aiOpsFoundation.cooldownSeconds') }}<input v-model.number="cooldownSeconds" type="number" min="60" max="86400" class="input w-full" /></label><label>{{ t('aiOpsFoundation.dailyLimit') }}<input v-model.number="dailyLimit" type="number" min="1" max="100" class="input w-full" /></label></div>
+     <p class="text-xs text-gray-500">{{ t('aiOpsFoundation.defaults' , { errors: minErrors, confirm: confirmationSeconds, cooldown: cooldownSeconds, limit: dailyLimit }) }}</p>
      <label class="flex gap-2"><input v-model="consent" type="checkbox" />{{ t('aiOpsFoundation.consent') }}</label>
      <button type="button" class="btn btn-primary" :disabled="saving || !consent || staleScope || policyReadFailed" data-testid="ai-foundation-save" @click="save">{{ t('aiOpsFoundation.save') }}</button>
      <p v-if="saved" role="status">{{ t('aiOpsFoundation.saved') }}</p>
@@ -55,6 +56,7 @@ const investigationConsent=ref<Record<string,boolean>>({}),investigating=ref(fal
 const { t,te }=useI18n(); const auth=useAuthStore()
 const groups=ref<{id:number;name:string}[]>([]),groupId=ref(0),model=ref(''),minutes=ref(15),snapshot=ref<Foundation|null>(null)
 const policies=ref<FallbackPolicy[]>([]),incidents=ref<CapacityIncident[]>([]),selected=ref<number[]>([]),mode=ref<FallbackPolicy['mode']>('observe')
+const minErrors=ref(3),confirmationSeconds=ref(30),cooldownSeconds=ref(300),dailyLimit=ref(10)
 const loading=ref(false),saving=ref(false),error=ref(''),consent=ref(false),saved=ref(false),controlEnabled=ref(false),policyReadFailed=ref(true)
 let alive=true;let controller:AbortController|undefined
 const staleScope=computed(()=>!snapshot.value||snapshot.value.scope.group_id!==groupId.value||snapshot.value.scope.model!==model.value)
@@ -75,14 +77,14 @@ async function loadMeta(signal?:AbortSignal){
 async function refresh(){
  controller?.abort();controller=new AbortController();const current=controller;loading.value=true;error.value='';saved.value=false;consent.value=false;snapshot.value=null
  try{const value=await aiOpsFoundationAPI.read(groupId.value,model.value,minutes.value,current.signal);if(!alive||current.signal.aborted)return;snapshot.value=value;await loadMeta(current.signal)
- const p=policies.value.find(p=>p.group_id===value.scope.group_id&&p.model===value.scope.model);selected.value=p?.backups.map(b=>b.account_id)??[];mode.value=p?.mode??'observe'
+ const p=policies.value.find(p=>p.group_id===value.scope.group_id&&p.model===value.scope.model);selected.value=p?.backups.map(b=>b.account_id)??[];mode.value=p?.mode??'observe';minErrors.value=p?.min_errors??3;confirmationSeconds.value=p?.confirmation_seconds??30;cooldownSeconds.value=p?.cooldown_seconds??300;dailyLimit.value=p?.daily_limit??10
  }catch{if(alive&&!current.signal.aborted)error.value=t('aiOpsFoundation.failed')}finally{if(alive&&!current.signal.aborted)loading.value=false}
 }
 async function save(){
  if(!snapshot.value||staleScope.value||!consent.value||policyReadFailed.value)return
  const previous=policies.value.find(p=>p.group_id===snapshot.value?.scope.group_id&&p.model===snapshot.value?.scope.model)
  const p:FallbackPolicy={id:previous?.id??0,revision:previous?.revision??0,group_id:snapshot.value.scope.group_id,model:snapshot.value.scope.model,mode:mode.value,
- backups:selected.value.map(id=>({account_id:id,revision:snapshot.value!.candidates.find(a=>a.account_id===id)?.revision??-1})),min_errors:previous?.min_errors??3,confirmation_seconds:previous?.confirmation_seconds??30,cooldown_seconds:previous?.cooldown_seconds??300,daily_limit:previous?.daily_limit??10}
+ backups:selected.value.map(id=>({account_id:id,revision:snapshot.value!.candidates.find(a=>a.account_id===id)?.revision??-1})),min_errors:minErrors.value,confirmation_seconds:confirmationSeconds.value,cooldown_seconds:cooldownSeconds.value,daily_limit:dailyLimit.value}
  saving.value=true;error.value='';consent.value=false
  try{await aiOpsFoundationAPI.save(p);if(alive){saved.value=true;await loadMeta()}}catch{if(alive){policyReadFailed.value=true;error.value=t('aiOpsFoundation.saveUnknown')}}finally{if(alive)saving.value=false}
 }

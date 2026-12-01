@@ -1,4 +1,10 @@
 export default {
+  "minErrors": "2 分钟内最少容量错误数",
+  "confirmSeconds": "持续确认秒数",
+  "cooldownSeconds": "动作冷却秒数",
+  "dailyLimit": "每日动作上限（UTC）",
+  "defaults": "当前策略：2 分钟至少 {errors} 次容量错误、持续 {confirm} 秒；一次开启 1 个账号，动作间隔 {cooldown} 秒、每日最多 {limit} 次（UTC）。开启后保留，需人工关闭。",
+
   investigationUnknown: "调查未确认或当前证据已过期。先刷新诊断历史核对，不自动重试。",
   "title": "数据关联与应急兜底",
   "description": "关联分组 SLA、模型请求记录和账号调度；诊断模型离线时仍可读取。",
@@ -29,7 +35,6 @@ export default {
   "disabled": "关闭",
   "observe": "观察",
   "automatic": "自动开启",
-  "defaults": "当前策略：2 分钟至少 3 次容量错误、持续 30 秒；一次开启 1 个账号，动作间隔 5 分钟、每日最多 10 次（UTC）。开启后保留，需人工关闭。",
   "consent": "我已核对作用范围和备用账号，授权保存此策略。",
   "save": "保存策略",
   "saved": "策略已保存。",

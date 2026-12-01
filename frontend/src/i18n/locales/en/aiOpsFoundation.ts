@@ -1,4 +1,10 @@
 export default {
+  "minErrors": "Minimum capacity errors in 2 minutes",
+  "confirmSeconds": "Confirmation seconds",
+  "cooldownSeconds": "Action cooldown seconds",
+  "dailyLimit": "Daily action limit (UTC)",
+  "defaults": "Current policy: at least {errors} capacity errors in 2 minutes, sustained for {confirm} seconds. One account per incident, {cooldown}-second cooldown, at most {limit} daily actions (UTC). Activated accounts remain enabled until manually changed.",
+
   investigationUnknown: "Investigation outcome is unknown or evidence is stale. Refresh diagnostic history before retrying.",
   "title": "Evidence and emergency fallback",
   "description": "Correlate group SLA, model requests and account scheduling, independently of the diagnostic model.",
@@ -29,7 +35,6 @@ export default {
   "disabled": "Disabled",
   "observe": "Observe",
   "automatic": "Automatic activation",
-  "defaults": "Current policy: at least 3 capacity errors in 2 minutes, sustained for 30 seconds. One account per incident, 5-minute cooldown, at most 10 daily actions (UTC). Activated accounts remain enabled until manually changed.",
   "consent": "I have checked the scope and backup accounts and authorize saving this policy.",
   "save": "Save policy",
   "saved": "Policy saved.",
