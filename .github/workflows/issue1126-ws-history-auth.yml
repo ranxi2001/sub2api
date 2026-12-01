@@ -116,6 +116,64 @@ jobs:
           name: issue1126-${{ matrix.side }}-${{ env.CANDIDATE_SHA }}
           path: ${{ runner.temp }}/issue1126-${{ matrix.side }}/
           if-no-files-found: error
+  auth-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [auth_red, auth_green]
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      BASELINE_SHA: bce2da95adc5cc9cc11c71e645aaaad54d3e8d0c
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Real recovery probe barrier on fixed RED and clean GREEN
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          evidence="$RUNNER_TEMP/issue1126-$SIDE"
+          mkdir -p "$evidence"
+          root="$GITHUB_WORKSPACE"
+          fixture=backend/internal/service/openai_issue1126_probe_race_test.go
+          if [ "$SIDE" = auth_red ]; then
+            root="$RUNNER_TEMP/issue1126-auth-base"
+            git worktree add --detach "$root" "$BASELINE_SHA"
+            cp "$fixture" "$root/$fixture"
+            test "$(git -C "$root" ls-files --others --exclude-standard)" = "$fixture"
+            git -C "$root" diff --exit-code
+          fi
+          expected="$(git rev-parse "$CANDIDATE_SHA:$fixture")"
+          test "$(git -C "$root" hash-object "$fixture")" = "$expected"
+          printf '%s %s\n' "$expected" "$fixture" > "$evidence/oracle-blob.txt"
+          git -C "$root" rev-parse HEAD HEAD^{tree} > "$evidence/source.txt"
+          pattern='^Test(Issue1126RecoveryProbeRevocationSnapshotBarrier|Issue1126OrdinaryFreshProbeKeepsRevocationHandling|FetchCodexModelsManifestOAuth401TokenRevokedDisablesAccount)$'
+          if [ "$SIDE" = auth_red ]; then pattern='^TestIssue1126RecoveryProbeRevocationSnapshotBarrier$'; fi
+          printf 'go test -race -json -tags=unit ./internal/service -run %s -count=1 -timeout=5m\n' "$pattern" > "$evidence/command.txt"
+          set +e
+          (cd "$root/backend" && go test -race -json -tags=unit ./internal/service -run "$pattern" -count=1 -timeout=5m) > "$evidence/tests.jsonl" 2>&1
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$evidence/exitcode.txt"
+          cat "$evidence/tests.jsonl"
+          python3 .github/scripts/issue1126-oracle.py "$SIDE" "$evidence" | tee "$evidence/verdict.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: issue1126-${{ matrix.side }}-${{ env.CANDIDATE_SHA }}
+          path: ${{ runner.temp }}/issue1126-${{ matrix.side }}/
+          if-no-files-found: error
   repository:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -158,7 +216,7 @@ jobs:
           mkdir -p "$evidence"
           git rev-parse HEAD HEAD^{tree} > "$evidence/source.txt"
           set +e
-          (cd backend && go test -race -json -tags=integration ./internal/repository -run '^TestIssue1126RecoverableAuthRepositoryCandidatesAndFencedRecovery$' -count=1 -timeout=8m) > "$evidence/tests.jsonl" 2>&1
+          (cd backend && go test -race -json -tags=integration ./internal/repository -run '^TestIssue1126(RecoverableAuthRepositoryCandidatesAndFencedRecovery|RecoverableAuthProbeRevocationCAS)$' -count=1 -timeout=8m) > "$evidence/tests.jsonl" 2>&1
           result=$?
           set -e
           printf '%s\n' "$result" > "$evidence/exitcode.txt"

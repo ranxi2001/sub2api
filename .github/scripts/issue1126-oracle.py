@@ -18,6 +18,25 @@ repository = "github.com/Wei-Shaw/sub2api/internal/repository"
 network = "TestIssue1126HandlerFullHistorySamePOST"
 red_cases = [network + "/" + name for name in (
     "assistant_credential", "tools_quota", "encrypted_buffered_error", "combined_buffered_failed")]
+if side in ("auth_red", "auth_green"):
+    prefix = "TestIssue1126RecoveryProbeRevocationSnapshotBarrier"
+    children = [prefix + "/" + name for name in ("current", "new_credentials", "new_event", "new_proxy", "manual_pause")]
+    action = "fail" if side == "auth_red" else "pass"
+    assert code == (1 if side == "auth_red" else 0), (side, code)
+    expected = set(children + [prefix])
+    if side == "auth_red":
+        assert {r.get("Test") for r in rows if r.get("Test") and r.get("Action") == "fail"} == expected
+    else:
+        assert not any(r.get("Action") == "fail" for r in rows)
+        children += ["TestIssue1126OrdinaryFreshProbeKeepsRevocationHandling", "TestFetchCodexModelsManifestOAuth401TokenRevokedDisablesAccount"]
+    for name in children:
+        events = [r for r in rows if r.get("Package") == service and r.get("Test") == name]
+        assert sum(r.get("Action") == "run" for r in events) == 1, name
+        assert sum(r.get("Action") == action for r in events) == 1, name
+        if side == "auth_red":
+            assert "recovery validation must not call generic SetError" in "".join(r.get("Output", "") for r in events), name
+    print(f"{side.upper()}: actual HTTP probe barrier and preserved ordinary revocation policy.")
+    sys.exit(0)
 if side == "red":
     assert code == 1, f"expected assertion RED exit=1, got {code}"
     expected = set(red_cases + [network])
@@ -37,6 +56,8 @@ else:
         prefix = "TestIssue1126RecoverableAuthRepositoryCandidatesAndFencedRecovery"
         required = [(repository, prefix)] + [(repository, prefix + "/" + name) for name in (
             "none", "revoked", "new_event", "new_credentials", "manual_pause")]
+        required += [(repository, "TestIssue1126RecoverableAuthProbeRevocationCAS/" + name)
+                     for name in ("current", "new_credentials", "new_event", "new_proxy", "manual_pause")]
     else:
         required = [(handler, network + "/" + shape + "_" + refusal)
                     for shape in ("assistant", "tools", "encrypted", "combined")
@@ -57,6 +78,9 @@ else:
         required += [(service, recovery + name) for name in (
             "verified", "refresh_failed", "verification_failed", "new_revocation", "new_recoverable_event",
             "new_credentials", "new_runtime_block")]
+        required += [(service, "TestIssue1126RecoveryProbeRevocationSnapshotBarrier/" + name)
+                     for name in ("current", "new_credentials", "new_event", "new_proxy", "manual_pause")]
+        required += [(service, "TestIssue1126OrdinaryFreshProbeKeepsRevocationHandling")]
     for package, name in required:
         events = [r for r in rows if r.get("Package") == package and r.get("Test") == name]
         assert sum(r.get("Action") == "run" for r in events) == 1, name
