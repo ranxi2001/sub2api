@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
   errorRequestInsights: 'error-request-insights-20261202',
+  aiOpsFoundation: 'ai-ops-foundation-emergency-20261202',
   oauthInitialRPM: 'oauth-initial-rpm-20261201',
   accountRPMDefault: 'account-rpm-default-200-20261201',
   channelResponseModel: 'channel-response-model-20261129',
