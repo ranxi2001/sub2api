@@ -256,7 +256,12 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	if freshAccount.ID != account.ID {
 		return nil, fmt.Errorf("%w: account identity mismatch", errOAuthRefreshAccountRereadFailed)
 	}
-	if !freshAccount.IsActive() {
+	// Error accounts are refreshable only for this exact structured event on
+	// the background path. Request-path refresh cannot reopen failed accounts.
+	recoverable := !requestPath && openAIRecoverableAuthFailure(account) != nil &&
+		reflect.DeepEqual(openAIRecoverableAuthFailure(account), openAIRecoverableAuthFailure(freshAccount)) &&
+		account.ErrorMessage == freshAccount.ErrorMessage
+	if !freshAccount.IsActive() && !recoverable {
 		if requestPath {
 			return nil, fmt.Errorf("%w: account is not active", errOAuthRefreshAccountStateChanged)
 		}
