@@ -104,7 +104,7 @@ func (h *OpsHandler) GetErrorLogs(c *gin.Context) {
 		return
 	}
 
-	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize}
+	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize, UsageInsights: c.Query("usage_insights") == "true"}
 
 	if !startTime.IsZero() {
 		filter.StartTime = &startTime
@@ -207,6 +207,13 @@ func (h *OpsHandler) GetErrorLogs(c *gin.Context) {
 	result, err := h.opsService.GetErrorLogs(c.Request.Context(), filter)
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+	if filter.UsageInsights {
+		response.Success(c, struct {
+			response.PaginatedData
+			Insights *service.OpsErrorInsights `json:"insights"`
+		}{response.PaginatedData{Items: result.Errors, Total: int64(result.Total), Page: result.Page, PageSize: result.PageSize, Pages: max(1, (result.Total+result.PageSize-1)/result.PageSize)}, result.Insights})
 		return
 	}
 	response.Paginated(c, result.Errors, int64(result.Total), result.Page, result.PageSize)
