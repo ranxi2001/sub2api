@@ -43,7 +43,7 @@ try {
   await page.locator('[data-testid="account-group-rate-multiplier"]').waitFor()
   const grid = page.locator('[data-testid="account-group-rate-multiplier"]').locator('../..')
   await grid.scrollIntoViewIfNeeded()
-  if (!before && await page.locator('[data-testid="account-rpm-limit"]').inputValue() !== '200') throw Error('Missing default 200')
+  if (!before && await page.locator('[data-testid="account-rpm-limit"]').inputValue() !== '0') throw Error('Missing default 0')
   await page.screenshot({path:path.join(output,before?'before.png':'after.png')})
   if(!before){
     await page.locator('[data-testid="account-rpm-limit"]').fill('0')

@@ -1,4 +1,5 @@
 export default {
+  rpm: { label: 'RPM 限制', hint: 'OpenAI OAuth 首次配置时写入账号，默认 200；0 表示关闭。仅在启用首次配置后应用于新建或导入账号，不修改已有账号。', invalid: 'RPM 限制须为 0–10000 的整数' },
   apikeyDisposition: {
     timerSource: 'OAuth 首次配置自动处置',
     superseded: '账号已变更或配对关闭未执行，已跳过自动处置',
