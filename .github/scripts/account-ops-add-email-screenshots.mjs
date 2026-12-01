@@ -12,6 +12,16 @@ const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).tr
 const component = join(root, 'src/components/admin/operations/AccountOpsAddChannelDialog.vue')
 const oldComponent = execFileSync('git', ['show', `${baseline}:frontend/src/components/admin/operations/AccountOpsAddChannelDialog.vue`], { encoding: 'utf8' })
 const entry = join(root, '.add-email-preview.js'), origin = 'http://127.0.0.1:4316'
+async function settleDialog(page, selector) {
+ await page.waitForFunction(selector => {
+  const element = document.querySelector(selector), overlay = element?.closest('.modal-overlay')
+  const overlays = document.querySelectorAll('.modal-overlay')
+  if (!overlay || overlays.length !== 1 || /modal-(enter|leave)/.test(overlay.className)) return false
+  const panel = overlay.querySelector('.modal-content'), bounds = panel?.getBoundingClientRect()
+  return panel && getComputedStyle(overlay).opacity === '1' && getComputedStyle(panel).opacity === '1'
+   && bounds.width > 0 && bounds.height > 0 && bounds.top >= 0 && bounds.bottom <= innerHeight
+ }, selector)
+}
 let before = false, server, browser
 mkdirSync(out, { recursive: true })
 try {
@@ -39,9 +49,11 @@ h(Email,{show:email.value,addRecipients:true,config:config.value,smtpConfigured:
   await page.goto(`${origin}/preview?lang=${language}`,{waitUntil:'networkidle'})
   await page.getByTestId('add-channel-email').waitFor()
   if(await page.getByTestId('add-channel-email').isDisabled()!==before)throw new Error('Email addition availability differs')
+  await settleDialog(page, '[data-testid="add-channel-email"]')
   await page.screenshot({path:join(out,`${phase}-${language}-entry.png`),fullPage:true,animations:'disabled'})
   if(!before){
    await page.getByTestId('add-channel-email').click();await page.locator('#account-ops-email').fill('oncall@example.test')
+   await settleDialog(page, '#account-ops-email')
    await page.screenshot({path:join(out,`after-${language}-append.png`),fullPage:true,animations:'disabled'})
    await page.locator('button[form="account-ops-email-form"]').click()
    await page.waitForFunction(()=>document.querySelector('[data-testid="recipients"]')?.textContent==='ops@example.test\noncall@example.test')
