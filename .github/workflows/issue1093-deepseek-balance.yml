@@ -148,6 +148,11 @@ jobs:
       - name: Install locked remote toolchain
         run: |
           set -euo pipefail
+          bash .github/scripts/ci-ubuntu-mirrors.sh
+          sudo timeout 180s apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+            -o Acquire::Retries=2 -o APT::Update::Error-Mode=any \
+            -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false \
+            update
           pnpm --dir frontend install --frozen-lockfile
           npm install --prefix "$RUNNER_TEMP/issue1093-browser" --no-save --ignore-scripts playwright@1.56.1
           "$RUNNER_TEMP/issue1093-browser/node_modules/.bin/playwright" install --with-deps chromium

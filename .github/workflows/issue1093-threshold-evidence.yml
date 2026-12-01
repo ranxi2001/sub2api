@@ -1,0 +1,62 @@
+name: Issue1093 historical CN threshold RED GREEN
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/issue1093-threshold-evidence.yml'
+      - '.github/scripts/issue1093-threshold-*.py'
+      - 'backend/internal/repository/issue1093_threshold_oracle_integration_test.go'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  threshold-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+      SUB2API_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/sub2api_test?sslmode=disable&TimeZone=UTC'
+      SUB2API_TEST_REDIS_URL: 'redis://127.0.0.1:16379/0'
+      GOFLAGS: '-p=2'
+      GOMAXPROCS: '2'
+    services:
+      postgres:
+        image: postgres:18.1-alpine3.23
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: sub2api_test
+        ports: ['15432:5432']
+        options: >-
+          --health-cmd "pg_isready -U fixture -d sub2api_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:8.4-alpine
+        ports: ['16379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: backend/go.sum
+      - name: Run identical CN writer PG assessor outbox oracle in complete trees
+        run: |
+          export EVIDENCE_DIR="$RUNNER_TEMP/issue1093-threshold-evidence"
+          python3 .github/scripts/issue1093-threshold-evidence.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: issue1093-threshold-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/issue1093-threshold-evidence
+          if-no-files-found: error
+          retention-days: 14
