@@ -9,11 +9,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 )
 
-func init() {
-	// 测试固定全局时区为 UTC，确保判定可复现。
-	_ = timezone.Init("UTC")
-}
-
 func newPeakGroup(enabled bool, start, end string, mult float64) *Group {
 	return &Group{
 		SubscriptionType:   "subscription",
@@ -25,7 +20,9 @@ func newPeakGroup(enabled bool, start, end string, mult float64) *Group {
 }
 
 func at(hour, min int) time.Time {
-	return time.Date(2026, 6, 29, hour, min, 0, 0, time.UTC)
+	// Express fixtures in the configured location without replacing time.Local
+	// after imported packages may already have started timer goroutines.
+	return time.Date(2026, 6, 29, hour, min, 0, 0, timezone.Location())
 }
 
 func TestPeakMultiplierAt_DisabledOrUnconfigured(t *testing.T) {
@@ -79,20 +76,19 @@ func TestPeakMultiplierAt_Boundaries(t *testing.T) {
 }
 
 func TestPeakMultiplierAt_RespectsTimezoneLocation(t *testing.T) {
-	// 全局时区为 UTC。北京 15:00 = UTC 07:00，不在 [14:00,18:00)。
-	nonUTC := time.Date(2026, 6, 29, 15, 0, 0, 0, mustLoad("Asia/Shanghai"))
 	g := newPeakGroup(true, "14:00", "18:00", 3.0)
-	if got := g.PeakMultiplierAt(nonUTC); got != 1.0 {
-		t.Fatalf("expect 1.0 (converted to UTC 07:00), got %v", got)
+	for _, tc := range []struct {
+		local time.Time
+		want  float64
+	}{{at(13, 30), 1.0}, {at(17, 30), 3.0}} {
+		_, offset := tc.local.Zone()
+		// Both alternate wall-clock times cross a tariff boundary. A missing
+		// conversion to the configured location would invert both results.
+		other := tc.local.In(time.FixedZone("fixture-other", offset+3600))
+		if got := g.PeakMultiplierAt(other); got != tc.want {
+			t.Fatalf("configured=%s alternate=%s: want %v, got %v", tc.local, other, tc.want, got)
+		}
 	}
-}
-
-func mustLoad(name string) *time.Location {
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		panic(err)
-	}
-	return loc
 }
 
 func TestValidatePeakRateConfig(t *testing.T) {
