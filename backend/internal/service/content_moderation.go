@@ -586,6 +586,11 @@ type ContentModerationService struct {
 	runtimeRefreshRetryAt    atomic.Int64
 	keyHealthMu              sync.Mutex
 	keyHealth                map[string]*contentModerationKeyHealth
+	// stopCh is closed by Stop; workers tracks the goroutines started by
+	// NewContentModerationService so Stop can wait for them to exit.
+	stopCh   chan struct{}
+	stopOnce sync.Once
+	workers  sync.WaitGroup
 }
 
 type contentModerationRuntimeSnapshot struct {
@@ -651,17 +656,69 @@ func NewContentModerationService(
 		asyncQueueLazy:       true,
 		asyncWake:            make(chan struct{}),
 		keyHealth:            make(map[string]*contentModerationKeyHealth),
+		stopCh:               make(chan struct{}),
 	}
 	if len(accounts) > 0 {
 		svc.accountRepo = accounts[0]
 	}
 	if settingRepo != nil && repo != nil {
+		svc.workers.Add(svc.workerCount + 1)
 		for i := 0; i < svc.workerCount; i++ {
-			go svc.worker(i)
+			go func(id int) {
+				defer svc.workers.Done()
+				svc.worker(id)
+			}(i)
 		}
-		go svc.cleanupWorker()
+		go func() {
+			defer svc.workers.Done()
+			svc.cleanupWorker()
+		}()
 	}
 	return svc
+}
+
+// Stop stops the background goroutines started by NewContentModerationService
+// and waits for them to exit, then waits for an in-flight runtime snapshot
+// refresh. A worker finishes the task it is processing before it exits.
+// Refreshes that callers trigger after Stop still run; calling Stop again
+// waits for them. Stop is safe to call more than once and on a service that
+// started no goroutines.
+func (s *ContentModerationService) Stop() {
+	if s == nil {
+		return
+	}
+	if s.stopCh != nil {
+		s.stopOnce.Do(func() { close(s.stopCh) })
+		s.workers.Wait()
+	}
+	s.waitRuntimeRefresh()
+}
+
+// waitRuntimeRefresh waits for an in-flight runtime snapshot refresh, which
+// holds runtimeRefreshMu until it finishes.
+func (s *ContentModerationService) waitRuntimeRefresh() {
+	s.runtimeRefreshMu.Lock()
+	defer s.runtimeRefreshMu.Unlock()
+}
+
+// stopped reports whether Stop has been called.
+func (s *ContentModerationService) stopped() bool {
+	select {
+	case <-s.stopCh:
+		return true
+	default:
+		return false
+	}
+}
+
+// sleepUnlessStopped waits for d, returning early when Stop is called.
+func (s *ContentModerationService) sleepUnlessStopped(d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-s.stopCh:
+	case <-timer.C:
+	}
 }
 
 func (s *ContentModerationService) GetConfig(ctx context.Context) (*ContentModerationConfigView, error) {
@@ -1482,13 +1539,15 @@ func (s *ContentModerationService) worker(id int) {
 }
 
 func (s *ContentModerationService) runWorker(workerCtx context.Context, id int) {
-	for s.waitForAsyncWork(workerCtx) {
+	for !s.stopped() && s.waitForAsyncWork(workerCtx) {
 		ctx, cancel := context.WithTimeout(workerCtx, maxContentModerationTimeoutMS*time.Millisecond+10*time.Second)
 		runtimeSnapshot, err := s.loadRuntimeSnapshot(ctx)
 		if err != nil || runtimeSnapshot == nil || runtimeSnapshot.config == nil || id >= runtimeSnapshot.config.WorkerCount {
 			cancel()
 			select {
 			case <-workerCtx.Done():
+				return
+			case <-s.stopCh:
 				return
 			case <-time.After(time.Second):
 			}
@@ -1568,6 +1627,8 @@ func (s *ContentModerationService) waitForAsyncWork(ctx context.Context) bool {
 		select {
 		case <-ctx.Done():
 			return false
+		case <-s.stopCh:
+			return false
 		case <-wake:
 		case <-ticker.C:
 		}
@@ -1599,6 +1660,9 @@ func (s *ContentModerationService) dequeueAsyncTask(ctx context.Context, idleWai
 			case <-ctx.Done():
 				timer.Stop()
 				return zero, false
+			case <-s.stopCh:
+				timer.Stop()
+				return zero, false
 			case <-timer.C:
 				return zero, false
 			}
@@ -1613,6 +1677,9 @@ func (s *ContentModerationService) dequeueAsyncTask(ctx context.Context, idleWai
 			timer.Stop()
 			continue
 		case <-ctx.Done():
+			timer.Stop()
+			return zero, false
+		case <-s.stopCh:
 			timer.Stop()
 			return zero, false
 		case <-timer.C:
@@ -1765,7 +1832,11 @@ func (s *ContentModerationService) cleanupWorker() {
 	timer := time.NewTimer(contentModerationCleanupDelay)
 	defer timer.Stop()
 	for {
-		<-timer.C
+		select {
+		case <-s.stopCh:
+			return
+		case <-timer.C:
+		}
 		s.runCleanupOnce()
 		timer.Reset(contentModerationCleanupInterval)
 	}
