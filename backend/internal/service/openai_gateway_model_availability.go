@@ -62,6 +62,7 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 
 	diag := ModelAvailabilityDiagnosis{Complete: true}
 	now := time.Now()
+	var earliestRecovery time.Duration
 	for i := range accounts {
 		if !accountAllowedByAPIKeyGroup(ctx, &accounts[i]) {
 			continue
@@ -74,6 +75,19 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		// Keep old negative-cache records in the scheduler, not this verdict:
 		// otherwise another relay starts a new 30-minute cache near our expiry.
 		diag.recordAccount(&accounts[i], accounts[i].IsModelSupportedInGroup(groupID, requestedModel), now)
+		// Mirrors the per-candidate filter used during account selection
+		// (openai_account_scheduler.isAccountRequestCompatible): empty
+		// model_mapping accepts everything; otherwise the explicit / wildcard
+		// mapping must match.
+		if accounts[i].IsModelSupportedInGroup(groupID, requestedModel) {
+			diag.HasModelSupport = true
+			if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
+				if earliestRecovery == 0 || remaining < earliestRecovery {
+					earliestRecovery = remaining
+				}
+			}
+		}
 	}
+	diag.RetryAfterSeconds = ceilRetryAfterSeconds(earliestRecovery, DownstreamRetryAfterMaxSeconds(s.cfg))
 	return diag
 }
