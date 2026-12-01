@@ -46,7 +46,7 @@ try {
  await page.route('**/*',route=>{if(new URL(route.request().url()).hostname!=='127.0.0.1'){blocked.push(route.request().url());return route.abort()}return route.continue()})
  await page.goto('http://127.0.0.1:4199/',{waitUntil:'networkidle'})
  const section=page.locator('[data-testid="initial-enabled"]').locator('xpath=ancestor::section[1]')
- await section.waitFor();await section.scrollIntoViewIfNeeded()
+ await section.waitFor();await section.evaluate(element=>element.scrollIntoView({block:'start',behavior:'instant'}))
  if(!before&&await page.getByTestId('base_rpm').inputValue()!=='200')throw Error('Missing default RPM 200')
  await page.screenshot({path:path.join(output,before?'auto-before.png':'auto-after.png')})
  if(errors.length||blocked.length)throw Error(JSON.stringify({errors,blocked}))
