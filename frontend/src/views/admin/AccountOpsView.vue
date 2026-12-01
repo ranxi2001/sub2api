@@ -113,9 +113,9 @@
                   class="min-w-0 truncate text-sm font-medium" :title="remote.config.email_name || t('accountOps.providers.email')">{{ remote.config.email_name || t('accountOps.providers.email') }}</span><span
                   class="text-xs text-gray-500">{{ t(remote.config.recipient ? 'accountOps.channelConfigured' : 'accountOps.channelUnconfigured') }}</span>
               </div>
-              <p class="mt-2 truncate text-xs text-gray-500">{{ remote.config.email_name ? `${t('accountOps.providers.email')} · ` : '' }}{{ remote.config.recipient }}</p>
+              <ul class="mt-2 space-y-1 text-xs text-gray-500"><li v-for="recipient in emailRecipients" :key="recipient.toLowerCase()" class="break-all">{{ recipient }}</li></ul>
               <div class="mt-3 flex gap-4 text-xs"><button type="button" class="text-primary-600" data-testid="edit-email-channel"
-                  @click="showEmail = true">{{ t('common.edit') }}</button><button type="button" :disabled="mutating"
+                  @click="emailAddMode = false; showEmail = true">{{ t('common.edit') }}</button><button type="button" :disabled="mutating"
                   class="text-gray-500 hover:text-red-600 disabled:opacity-40" data-testid="delete-email-channel"
                   @click="removeEmail">{{ t('common.delete') }}</button></div>
             </div>
@@ -145,12 +145,12 @@
       <template v-if="remote && auth.user">
         <AccountOpsBatchRuleDialog :show="batchAccounts.length > 0" :accounts="batchAccounts" :config="remote.config" @close="batchAccounts = []"
           @saved="acceptBatchConfig" @error="app.showError" />
-        <AccountOpsAddChannelDialog :show="showAddChannel" :email-configured="!!remote.config.recipient"
+        <AccountOpsAddChannelDialog :show="showAddChannel" :email-count="emailRecipients.length"
           :webhook-count="remote.config.webhooks?.length ?? 0" :encryption-configured="remote.encryption_key_configured === true"
           @close="showAddChannel = false" @select="addChannel" />
         <AccountOpsWebhookDialog :show="showWebhook" :hook="editingHook" :encryption-configured="remote.encryption_key_configured === true"
           :testing-id="testingId" @close="showWebhook = false" @saved="acceptConfig" @error="app.showError" @test="testWebhook" />
-        <AccountOpsEmailDialog :user-id="auth.user?.id" :show="showEmail" :config="remote.config" :smtp-configured="remote.smtp_configured"
+        <AccountOpsEmailDialog :user-id="auth.user?.id" :show="showEmail" :add-recipients="emailAddMode" :config="remote.config" :smtp-configured="remote.smtp_configured"
           @close="showEmail = false" @saved="acceptConfig" @error="app.showError" />
         <AccountOpsGroupDialog :show="showGroupDialog" :groups="accountGroups" :accounts="scopedAccounts"
           @close="showGroupDialog = false" @saved="acceptGroupConfig" @error="app.showError" />
@@ -181,6 +181,7 @@ import { getAccountOpsSettings, saveAccountOpsNotificationSettings, getAccountOp
 import type { AccountOpsConfig, AccountOpsEvent, AccountOpsThresholdAccount, AccountOpsWebhook, AccountOpsGroup, AccountOpsRuleBatchGroup } from '@/api/admin/accountOps'
 import { readProfitChannelAccountIDs } from '@/api/admin/profitOperations'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { accountOpsRecipients, MAX_ACCOUNT_OPS_RECIPIENTS } from '@/utils/accountOpsRecipients'
 const props = withDefaults(defineProps<{ embedded?: boolean; active?: boolean; channelId?: number; accountId?: number }>(), {active:true})
 const { t } = useI18n(), auth = useAuthStore(), app = useAppStore()
 const { remote, events, hasMore } = storeToRefs(useAccountOpsStore())
@@ -189,7 +190,9 @@ const loading = ref(false), loadingMore = ref(false), mutating = ref(false)
 const thresholdAccounts = ref<AccountOpsThresholdAccount[]>([]), thresholdLoading = ref(false), thresholdReady = ref(false), thresholdError = ref('')
 const accountGroups = ref<AccountOpsGroup[]>([]), showGroupDialog = ref(false)
 const enabledDraft = ref(false), globalSaving = ref(false), showAddChannel = ref(false)
-const canAddChannel = computed(() => !!remote.value && (!remote.value.config.recipient || ((remote.value.config.webhooks?.length ?? 0) < 5 && remote.value.encryption_key_configured === true)))
+const emailAddMode = ref(false)
+const emailRecipients = computed(() => accountOpsRecipients(remote.value?.config.recipient ?? ''))
+const canAddChannel = computed(() => !!remote.value && (emailRecipients.value.length < MAX_ACCOUNT_OPS_RECIPIENTS || ((remote.value.config.webhooks?.length ?? 0) < 5 && remote.value.encryption_key_configured === true)))
 watch(() => remote.value?.config.enabled, enabled => { enabledDraft.value = enabled ?? false }, { immediate: true })
 const ruleList = ref<InstanceType<typeof AccountOpsRuleList> | null>(null)
 const batchAccounts = ref<AccountOpsThresholdAccount[]>([])
@@ -281,7 +284,8 @@ function editWebhook(hook:AccountOpsWebhook|null){editingHook.value=hook;showWeb
 function addChannel(provider: 'email'|'webhook') {
   if (!remote.value) return
   if (provider === 'email') {
-    if (remote.value.config.recipient) return
+    if (emailRecipients.value.length >= MAX_ACCOUNT_OPS_RECIPIENTS) return
+    emailAddMode.value = true
     showEmail.value = true
   } else {
     if (remote.value.encryption_key_configured !== true || (remote.value.config.webhooks?.length ?? 0) >= 5) return
