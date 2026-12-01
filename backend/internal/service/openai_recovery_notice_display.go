@@ -237,6 +237,9 @@ func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
 	for _, b := range p {
 		w.pending = append(w.pending, b)
 		if len(w.pending) > 1<<20 {
+			for _, frame := range w.filter.flush(func(*openAIRecoveryDisplayDelta) bool { return true }) {
+				w.writeRaw(append(append([]byte("data: "), frame...), '\n', '\n'))
+			}
 			w.writeRaw(w.pending)
 			w.pending = nil
 			w.bypass = true
@@ -274,20 +277,20 @@ func (w *openAIRecoveryDisplayWriter) writeEvent(event []byte) {
 		return
 	}
 	var data, metadata []string
+	unknown := false
 	for _, line := range strings.Split(strings.ReplaceAll(string(event), "\r\n", "\n"), "\n") {
 		if strings.HasPrefix(line, "data:") {
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
 		} else if strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") {
 			metadata = append(metadata, line)
 		} else if line != "" && !strings.HasPrefix(line, "event:") {
-			// Preserve comments/unknown fields and release any incomplete
-			// lookalike before bypassing data we cannot match across.
-			for _, frame := range w.filter.flush(func(*openAIRecoveryDisplayDelta) bool { return true }) {
-				w.writeRaw(append(append([]byte("data: "), frame...), '\n', '\n'))
-			}
-			w.writeRaw(event)
-			return
+			unknown = true
 		}
+	}
+	if len(data) == 0 {
+		// A heartbeat does not terminate a text delta or split its identity.
+		w.writeRaw(event)
+		return
 	}
 	value := []byte(strings.Join(data, "\n"))
 	if string(value) == "[DONE]" {
@@ -297,7 +300,10 @@ func (w *openAIRecoveryDisplayWriter) writeEvent(event []byte) {
 		w.writeRaw(event)
 		return
 	}
-	if !gjson.ValidBytes(value) {
+	if unknown || !gjson.ValidBytes(value) {
+		for _, frame := range w.filter.flush(func(*openAIRecoveryDisplayDelta) bool { return true }) {
+			w.writeRaw(append(append([]byte("data: "), frame...), '\n', '\n'))
+		}
 		w.writeRaw(event)
 		return
 	}

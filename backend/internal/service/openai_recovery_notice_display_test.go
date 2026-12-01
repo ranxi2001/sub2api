@@ -97,7 +97,8 @@ func TestOpenAIRecoveryDisplaySSEWriter(t *testing.T) {
 	var input bytes.Buffer
 	input.WriteString(": keepalive\n\n")
 	for i, text := range []string{"summary" + notice[:30], notice[30:] + " result"} {
-		fmt.Fprintf(&input, "event: response.output_text.delta\ndata: %s\n\n", recoveryDisplayDelta("response.output_text.delta", "item", text, i))
+		fmt.Fprintf(&input, "id: fixture-%d\nevent: response.output_text.delta\ndata: %s\n\n", i, recoveryDisplayDelta("response.output_text.delta", "item", text, i))
+		input.WriteString(": heartbeat between fragments\n\n")
 	}
 	input.WriteString("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n")
 	for _, b := range input.Bytes() {
@@ -112,6 +113,7 @@ func TestOpenAIRecoveryDisplaySSEWriter(t *testing.T) {
 	})
 	require.Equal(t, "summary result", visible.String())
 	require.Contains(t, rec.Body.String(), ": keepalive")
+	require.Contains(t, rec.Body.String(), "id: fixture-1")
 	require.Contains(t, rec.Body.String(), "response.completed")
 	require.NotContains(t, rec.Body.String(), "Historical encrypted")
 	other := httptest.NewRecorder()
