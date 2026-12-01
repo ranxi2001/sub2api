@@ -224,6 +224,7 @@ func (f *openAIRecoveryDisplayFilter) flush(match func(*openAIRecoveryDisplayDel
 // This writer sits AFTER semantic-output/replay decisions. Removing display
 // notices cannot turn an already-sent generation into permission to retry.
 type openAIRecoveryDisplayWriter struct {
+	preserveLineWrites bool
 	gin.ResponseWriter
 	mu            sync.Mutex
 	filter        openAIRecoveryDisplayFilter
@@ -290,12 +291,21 @@ func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
 func (w *openAIRecoveryDisplayWriter) WriteString(s string) (int, error) { return w.Write([]byte(s)) }
 
 func (w *openAIRecoveryDisplayWriter) writeRaw(p []byte) {
-	if w.err == nil {
-		var n int
-		n, w.err = w.ResponseWriter.Write(p)
-		if w.err == nil && n != len(p) {
+	// Passthrough emits each SSE line separately. Preserve the blank-line
+	// write so a disconnect there cannot become a delivered/flushed event.
+	for len(p) > 0 && w.err == nil {
+		chunk := p
+		if w.preserveLineWrites {
+			if end := bytes.IndexByte(p, '\n'); end >= 0 {
+				chunk = p[:end+1]
+			}
+		}
+		n, err := w.ResponseWriter.Write(chunk)
+		w.err = err
+		if w.err == nil && n != len(chunk) {
 			w.err = io.ErrShortWrite
 		}
+		p = p[len(chunk):]
 	}
 }
 

@@ -2332,7 +2332,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 		c.Header("x-request-id", v)
 	}
 
-	displayWriter := &openAIRecoveryDisplayWriter{ResponseWriter: c.Writer}
+	displayWriter := &openAIRecoveryDisplayWriter{ResponseWriter: c.Writer, preserveLineWrites: true}
 	defer displayWriter.finish()
 	var w gin.ResponseWriter = displayWriter
 	_, ok := w.(http.Flusher)
