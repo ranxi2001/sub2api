@@ -7,7 +7,7 @@
           <div class="flex flex-wrap items-center gap-3">
             <h1 class="text-2xl font-semibold text-gray-900 dark:text-gray-100">{{ t('aiOps.title') }}</h1>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsCodex" :user-id="authStore.user?.id" />
-            <span class="rounded-full bg-sky-50 px-3 py-1 text-xs text-sky-800 dark:bg-sky-900/20 dark:text-sky-200">{{ t('aiOps.observeOnly') }}</span>
+            <span class="rounded-full bg-sky-50 px-3 py-1 text-xs text-sky-800 dark:bg-sky-900/20 dark:text-sky-200">{{ t('aiOpsFoundation.consoleLabel') }}</span>
           </div>
           <p class="mt-2 text-sm leading-6 text-gray-500">{{ t('aiOps.description') }}</p>
         </div>
@@ -15,6 +15,8 @@
       </header>
 
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
+
+      <AIOpsFoundation @diagnosis="selectRun" />
 
       <section class="card space-y-4 p-5" aria-labelledby="ai-ops-start-title">
         <h2 id="ai-ops-start-title" class="font-semibold">{{ t('aiOps.runDiagnostic') }}</h2>
@@ -89,6 +91,7 @@ import { useI18n } from 'vue-i18n'
 import { aiOpsAPI, type AIOpsRun, type AIOpsStatus } from '@/api/admin/aiOps'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import AIOpsFoundation from '@/components/admin/operations/AIOpsFoundation.vue'
 import AIOpsControls from '@/components/admin/operations/AIOpsControls.vue'
 import AIOpsReport from '@/components/admin/operations/AIOpsReport.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'

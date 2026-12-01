@@ -80,5 +80,5 @@ export default {
   evidenceStatus: { ok: 'Available', unavailable: 'Unavailable', truncated: 'Truncated' },
   severity: { info: 'Info', warning: 'Warning', critical: 'Critical' },
   category: { availability: 'Availability', capacity: 'Capacity', upstream: 'Upstream', data_quality: 'Data quality' },
-  action: { none: 'Keep current settings', set_concurrency: 'Adjust concurrency', set_load_factor: 'Adjust load factor', pause_account: 'Pause account', resume_account: 'Resume account' },
+  action: { activate_emergency_backup: 'Suggest emergency backup (fallback policy required)', none: 'Keep current settings', set_concurrency: 'Adjust concurrency', set_load_factor: 'Adjust load factor', pause_account: 'Pause account', resume_account: 'Resume account' },
 }

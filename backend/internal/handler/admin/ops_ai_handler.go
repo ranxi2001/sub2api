@@ -84,15 +84,16 @@ type aiOpsResult struct {
 }
 
 type aiOpsRun struct {
-	ID         string          `json:"id"`
-	Status     string          `json:"status"`
-	CreatedAt  string          `json:"created_at"`
-	FinishedAt string          `json:"finished_at,omitempty"`
-	GroupID    int64           `json:"group_id"`
-	Window     aiOpsWindow     `json:"window"`
-	Evidence   []aiOpsEvidence `json:"evidence"`
-	Result     *aiOpsResult    `json:"result,omitempty"`
-	ErrorCode  string          `json:"error_code,omitempty"`
+	Incident   *aiOpsIncidentReference `json:"incident,omitempty"`
+	ID         string                  `json:"id"`
+	Status     string                  `json:"status"`
+	CreatedAt  string                  `json:"created_at"`
+	FinishedAt string                  `json:"finished_at,omitempty"`
+	GroupID    int64                   `json:"group_id"`
+	Window     aiOpsWindow             `json:"window"`
+	Evidence   []aiOpsEvidence         `json:"evidence"`
+	Result     *aiOpsResult            `json:"result,omitempty"`
+	ErrorCode  string                  `json:"error_code,omitempty"`
 }
 
 type aiOpsRunList struct {
@@ -129,11 +130,19 @@ func newAIOpsProxyFromEnv() *aiOpsProxy {
 	}
 }
 
-func allowAIOps(c *gin.Context) bool {
+func allowAIOpsAdmin(c *gin.Context) bool {
 	role, ok := middleware.GetUserRoleFromContext(c)
 	_, observer := service.ObserverGroupIDs(c.Request.Context())
 	if !ok || role != "admin" || observer || adminaccess.FromContext(c.Request.Context()) != nil {
 		response.Error(c, http.StatusForbidden, "AI operations requires full administrator access")
+		return false
+	}
+	c.Header("Cache-Control", "no-store")
+	return true
+}
+
+func allowAIOps(c *gin.Context) bool {
+	if !allowAIOpsAdmin(c) {
 		return false
 	}
 	// No caller-controlled URL, scope, pagination or instructions reach the agent.
@@ -141,17 +150,26 @@ func allowAIOps(c *gin.Context) bool {
 		response.BadRequest(c, "AI operations does not accept query parameters")
 		return false
 	}
-	c.Header("Cache-Control", "no-store")
 	return true
 }
 
 func (p *aiOpsProxy) request(ctx context.Context, method, path string, out any) (int, error) {
+	return p.requestBody(ctx, method, path, nil, out)
+}
+func (p *aiOpsProxy) requestBody(ctx context.Context, method, path string, payload any, out any) (int, error) {
 	if p == nil || p.invalid {
 		return http.StatusServiceUnavailable, errors.New("AI operations is not configured")
 	}
 	var body io.Reader
 	if method == http.MethodPost {
 		body = strings.NewReader("{}")
+		if payload != nil {
+			raw, err := json.Marshal(payload)
+			if err != nil || len(raw) > 65536 {
+				return http.StatusBadRequest, errors.New("invalid evidence")
+			}
+			body = bytes.NewReader(raw)
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, p.baseURL+path, body)
 	if err != nil {
@@ -330,4 +348,11 @@ func normalizeAIOpsRun(run *aiOpsRun) {
 			run.Result.Proposals[i].EvidenceIDs = []string{}
 		}
 	}
+}
+
+// References only; the application retains the authority for incident evidence and actions.
+type aiOpsIncidentReference struct {
+	IncidentID     string `json:"incident_id"`
+	EvidenceID     string `json:"evidence_id"`
+	PolicyRevision int64  `json:"policy_revision"`
 }

@@ -1,0 +1,62 @@
+{
+  "commit": "fa11cd6fa02c9f48c266c4c824cd29b3471ef074",
+  "synthetic": true,
+  "actualComponents": [
+    "AIOpsView.vue",
+    "AIOpsFoundation.vue",
+    "AIOpsReport.vue",
+    "AIOpsControls.vue",
+    "AIOpsRecoveryProbes.vue",
+    "SmartOpsNav.vue"
+  ],
+  "defaultDetailsCollapsed": [
+    "ai-ops-history",
+    "ai-control-advanced",
+    "ai-ops-report-details"
+  ],
+  "activeEmergencyHaltVisible": true,
+  "disabledExecutionHaltHidden": true,
+  "cooldownBlocksConsentedSubmission": true,
+  "frozenPreviewPreservedAcrossCollapse": true,
+  "cancelledProposalCannotApplyOrRevive": true,
+  "cancellationMutations": [
+    {
+      "kind": "cancel",
+      "id": "synthetic-proposal-a",
+      "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ],
+  "disabledSideEffects": 0,
+  "observeSideEffects": 0,
+  "cooldownSideEffects": 0,
+  "unapprovedWrites": 0,
+  "confirmedSyntheticMutations": [
+    {
+      "kind": "apply",
+      "id": "synthetic-proposal-a",
+      "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ],
+  "paidRequests": 0,
+  "productionApiCalls": 0,
+  "browserErrors": [],
+  "blockedRequests": [],
+  "mobileWidths": [
+    {
+      "body": 390,
+      "viewport": 390
+    },
+    {
+      "body": 390,
+      "viewport": 390
+    },
+    {
+      "body": 390,
+      "viewport": 390
+    },
+    {
+      "body": 390,
+      "viewport": 390
+    }
+  ]
+}
