@@ -250,7 +250,9 @@ func readableOpenAI400Compaction(item map[string]any) (map[string]any, bool) {
 			return nil, false
 		}
 		for _, part := range text {
-			readable = readable || strings.TrimSpace(part.(map[string]any)["text"].(string)) != ""
+			object, _ := part.(map[string]any)
+			value, _ := object["text"].(string)
+			readable = readable || strings.TrimSpace(value) != ""
 		}
 		parts = append(parts, text...)
 	}
