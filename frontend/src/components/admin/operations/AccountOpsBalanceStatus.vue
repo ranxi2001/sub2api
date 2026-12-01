@@ -22,7 +22,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getUpstreamBillingProbeSettings, probeUpstreamBilling, setUpstreamBillingProbeEnabled } from '@/api/admin/accounts'
+import { getUpstreamBillingProbeSettings, setUpstreamBillingProbeEnabled } from '@/api/admin/accounts'
+import { refreshAccountOpsBalance } from '@/api/admin/accountOps'
 import type { AccountOpsThresholdAccount } from '@/api/admin/accountOps'
 import { formatDateTime } from '@/utils/format'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -48,12 +49,11 @@ async function refresh(account: AccountOpsThresholdAccount) {
       await setUpstreamBillingProbeEnabled(account.account_id, true)
       if (!alive) return
     }
-    const result = await probeUpstreamBilling(account.account_id)
+    const result = await refreshAccountOpsBalance(account.account_id)
     if (!alive) return
     // A 200 transport response can still contain a failed/unsupported balance.
-    const balance = result.snapshot?.balance
-    if (result.error || balance?.status !== 'ok') {
-      feedback.value = t(balance?.status === 'unsupported' ? 'accountOps.balanceUnsupportedHint' : 'accountOps.balanceRefreshFailed')
+    if (result.balance_status !== 'ok') {
+      feedback.value = t(result.balance_status === 'unsupported' ? 'accountOps.balanceUnsupportedHint' : 'accountOps.balanceRefreshFailed')
     }
   } catch (error) {
     if (alive) feedback.value = extractApiErrorMessage(error, t('accountOps.balanceRefreshFailed'))

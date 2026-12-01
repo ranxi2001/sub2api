@@ -257,6 +257,7 @@ type UpstreamBillingProbeService struct {
 	accountRepo        AccountRepository
 	accountTestService *AccountTestService
 	settingService     *SettingService
+	cnBalance          *CNProviderBalanceService
 
 	parentCtx    context.Context
 	parentCancel context.CancelFunc
@@ -317,10 +318,12 @@ func ProvideUpstreamBillingProbeService(
 	cfg *config.Config,
 	newAPIRepo NewAPIAuthorizationRepository,
 	encryptor SecretEncryptor,
+	cnBalance *CNProviderBalanceService,
 ) *UpstreamBillingProbeService {
 	svc := NewUpstreamBillingProbeService(accountRepo, accountTestService, settingService)
 	svc.SetLeaderLock(lockCache, db)
 	svc.SetNewAPIAuthorization(newAPIRepo, encryptor, cfg != nil && cfg.Totp.EncryptionKeyConfigured)
+	svc.SetCNBalanceService(cnBalance)
 	startBackgroundService(cfg, svc)
 	return svc
 }
@@ -1266,7 +1269,7 @@ func isUpstreamBillingProbeAccount(account *Account) bool {
 // ollama.com is a first-class configuration here (Ollama Cloud accounts are
 // platform openai/anthropic with base_url https://ollama.com/v1), and it is
 // an official provider API just like the rest, so it belongs on this list.
-// CN provider domains (moonshot.cn / kimi.com / bigmodel.cn / deepseek.com)
+// CN provider domains (moonshot.cn / moonshot.ai / kimi.com / bigmodel.cn / deepseek.com)
 // serve the same role: official APIs that can never host /v1/sub2api/billing,
 // so their accounts short-circuit to "unsupported" without a request.
 var upstreamBillingProbeOfficialAPIDomains = []string{
@@ -1277,6 +1280,7 @@ var upstreamBillingProbeOfficialAPIDomains = []string{
 	"openai.com",
 	"ollama.com",
 	"moonshot.cn",
+	"moonshot.ai",
 	"kimi.com",
 	"bigmodel.cn",
 	"deepseek.com",
