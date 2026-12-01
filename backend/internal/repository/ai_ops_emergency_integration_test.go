@@ -38,7 +38,7 @@ func TestAIOpsEmergencyPostgresEvidenceAndAtomicOpening(t *testing.T) {
 	})
 	model := "gpt-test"
 	credentials := map[string]any{"api_key": "synthetic-only", "model_mapping": map[string]string{model: model}}
-	extra := map[string]any{"upstream_billing_probe": map[string]any{"balance": map[string]any{"status": "ok", "received_at": now.Add(-time.Minute), "fresh_until": now.Add(time.Hour), "data": map[string]any{"remaining": 10, "unit": "USD", "is_valid": true}}}}
+	extra := map[string]any{"upstream_billing_probe": map[string]any{"status": "ok", "balance": map[string]any{"status": "ok", "received_at": now.Add(-time.Minute), "fresh_until": now.Add(time.Hour), "data": map[string]any{"remaining": 10, "unit": "USD", "is_valid": true}}}}
 	_, err := integrationDB.Exec(`UPDATE accounts SET credentials=$2,extra=$3,schedulable=false WHERE id=$1`, a.ID, aiOpsJSON(credentials), aiOpsJSON(extra))
 	require.NoError(t, err)
 	_, err = integrationDB.Exec(`INSERT INTO account_groups(account_id,group_id) VALUES($1,$2)`, a.ID, group.ID)
@@ -60,7 +60,7 @@ func TestAIOpsEmergencyPostgresEvidenceAndAtomicOpening(t *testing.T) {
 	require.EqualValues(t, 3, evidence.CapacityErrors)
 	require.Zero(t, evidence.EligibleCount)
 	require.Len(t, evidence.Requests, 3)
-	require.True(t, evidence.Candidates[0].BackupEligible)
+	require.True(t, evidence.Candidates[0].BackupEligible, "candidate reasons: %v", evidence.Candidates[0].Reasons)
 	p, err := repo.SaveAIOpsFallbackPolicy(ctx, service.AIOpsFallbackPolicy{GroupID: group.ID, Model: model, Mode: "automatic", Backups: []service.AIOpsBackup{{AccountID: a.ID, Revision: evidence.Candidates[0].Revision}}, MinErrors: 3, ConfirmationSeconds: 15, CooldownSeconds: 60, DailyLimit: 100}, user.ID)
 	require.NoError(t, err)
 	policyID = p.ID
