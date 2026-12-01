@@ -196,6 +196,13 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		account := selection.Account
+		if modErr := checkAccountModerationHook(ctx, account.ID); modErr != nil {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			releaseJoint()
+			return nil, modErr
+		}
 		if identity.BeforeGeneration != nil {
 			if err := identity.BeforeGeneration(ctx, account); err != nil {
 				selection.ReleaseFunc()

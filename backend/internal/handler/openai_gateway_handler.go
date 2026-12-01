@@ -1212,6 +1212,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			)
 			continue
 		}
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.openAISecurityAuditError) {
+			return
+		}
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
 		setOpsSelectedAccount(c, account.ID, account.Platform)
@@ -1905,6 +1908,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			return
 		}
 		account := selection.Account
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
+			return
+		}
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai_messages.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
 		_ = scheduleDecision
@@ -3715,6 +3721,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			return
 		}
 		ctx = rpmAdmission.forwardContext(ctx, account)
+		if wsDecision := checkSelectedAccountModeration(c, account.ID); wsDecision != nil && !wsDecision.AllowNextStage {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			writeSecurityAuditWSError(ctx, wsConn, wsDecision)
+			closeOpenAIClientWS(wsConn, securityAuditWSCloseStatus(wsDecision), securityAuditWSCloseReason(wsDecision))
+			return
+		}
 		// Account selection starts a fresh upstream attempt. Clear any model
 		// captured by the previous failover account before credential lookup.
 		setOpsSelectedAccount(c, account.ID, account.Platform)
@@ -4350,6 +4364,28 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				wsAttemptMessage = nextAttemptMessage
 				if retryCurrentTurn {
 					previousResponseID = ""
+					retryModPayload := retryPayload
+					if len(retryModPayload) == 0 {
+						retryModPayload = wsAttemptMessage
+					}
+					retryModModel := strings.TrimSpace(gjson.GetBytes(retryModPayload, "model").String())
+					if retryModModel == "" {
+						retryModModel = reqModel
+					}
+					if retryDecision := resetWSRetryAccountModeration(
+						c,
+						reqLog,
+						h.contentModerationService,
+						apiKey,
+						subject,
+						service.ContentModerationProtocolOpenAIResponses,
+						retryModModel,
+						retryModPayload,
+					); retryDecision != nil && !retryDecision.AllowNextStage {
+						writeSecurityAuditWSError(ctx, wsConn, retryDecision)
+						closeOpenAIClientWS(wsConn, securityAuditWSCloseStatus(retryDecision), securityAuditWSCloseReason(retryDecision))
+						return
+					}
 					reqLog.Warn("openai.websocket_current_turn_failover_retry",
 						zap.Int64("account_id", account.ID),
 						zap.Int("upstream_status", failoverErr.StatusCode),
@@ -4375,6 +4411,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						}
 						currentAccountRelease = accountRelease
 					}
+					if sameAccDecision := checkSelectedAccountModeration(c, account.ID); sameAccDecision != nil && !sameAccDecision.AllowNextStage {
+						writeSecurityAuditWSError(ctx, wsConn, sameAccDecision)
+						closeOpenAIClientWS(wsConn, securityAuditWSCloseStatus(sameAccDecision), securityAuditWSCloseReason(sameAccDecision))
+						return
+					}
+					setOpsSelectedAccount(c, account.ID, account.Platform)
 					wsFirstMessage = wsAttemptMessage
 					if !service.OpenAISameAccountRetryAdmissible(ctx, account.ID) {
 						releaseTurnSlots()
@@ -5841,6 +5883,7 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarkedWithIdentity(c *gin.Cont
 				UpstreamStatus:    mark.UpstreamStatus,
 				UpstreamInTok:     mark.UpstreamInTok,
 				UpstreamOutTok:    mark.UpstreamOutTok,
+				AccountID:         accountID,
 			})
 		}
 		if forwardErrored && gwSvc != nil {

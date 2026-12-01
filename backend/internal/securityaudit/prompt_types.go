@@ -88,6 +88,8 @@ type Request struct {
 	NoBodyRetention bool
 	Stage           string
 	PenaltyContext  PenaltyRequestContext
+	AccountID       int64
+	SkipLegacy      bool
 }
 
 func (r Request) Clone() Request {
