@@ -6,7 +6,8 @@ const root = resolve('frontend'), out = join(process.env.EVIDENCE_DIR, 'add-emai
 const { createServer } = await import(pathToFileURL(join(root, 'node_modules/vite/dist/node/index.js')))
 const { default: vue } = await import(pathToFileURL(join(root, 'node_modules/@vitejs/plugin-vue/dist/index.mjs')))
 const { chromium } = await import(pathToFileURL(process.env.SUB2API_PLAYWRIGHT_MODULE))
-const baseline = process.env.EVIDENCE_BASE_SHA || execFileSync('git', ['rev-parse', 'HEAD^'], { encoding: 'utf8' }).trim()
+// Keep the actual disabled-entry implementation as the regression baseline.
+const baseline = process.env.EVIDENCE_EMAIL_BASE_SHA || '6dc962e5f6d0f11521e981c435acd0613c3b1d82'
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 const component = join(root, 'src/components/admin/operations/AccountOpsAddChannelDialog.vue')
 const oldComponent = execFileSync('git', ['show', `${baseline}:frontend/src/components/admin/operations/AccountOpsAddChannelDialog.vue`], { encoding: 'utf8' })
