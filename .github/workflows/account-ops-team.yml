@@ -12,6 +12,7 @@ on:
       - 'frontend/src/components/admin/operations/MatureProvidersPanel.vue'
       - '.github/workflows/account-ops-team.yml'
       - '.github/scripts/account-ops-team-screenshots.mjs'
+      - '.github/scripts/account-ops-add-email-screenshots.mjs'
       - '.github/scripts/account-ops-cn-refresh-screenshots.mjs'
   workflow_dispatch:
 permissions:
@@ -72,6 +73,12 @@ jobs:
           EVIDENCE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           SUB2API_PLAYWRIGHT_MODULE: ${{ runner.temp }}/ops-team-browser/node_modules/playwright/index.mjs
         run: node .github/scripts/account-ops-cn-refresh-screenshots.mjs
+      - name: Render adding recipients with an existing email channel
+        env:
+          EVIDENCE_DIR: ${{ runner.temp }}/account-ops-team-ui
+          EVIDENCE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SUB2API_PLAYWRIGHT_MODULE: ${{ runner.temp }}/ops-team-browser/node_modules/playwright/index.mjs
+        run: node .github/scripts/account-ops-add-email-screenshots.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
