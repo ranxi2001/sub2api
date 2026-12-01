@@ -140,6 +140,26 @@ func openAIWSFullHistoryHasOwnedResource(value gjson.Result, depth int) bool {
 	return bound
 }
 
+// Terminal output proves only what this socket observed. A server-side
+// conversation or owned resource can contribute older, unread context which
+// must remain a dependency when later turns contain only a response pointer.
+func openAIWSReplaySourceSelfContained(raw []byte) bool {
+	if !openAIEncryptedJSONUnambiguous(raw) {
+		return false
+	}
+	root := gjson.ParseBytes(raw)
+	if !root.IsObject() || openAIWSFullHistoryHasOwnedResource(root, 0) || !openAIWSReplayToolsPortable(root.Get("tools")) {
+		return false
+	}
+	for _, key := range []string{"conversation", "conversation_id"} {
+		if value := root.Get(key); value.Exists() && value.Type != gjson.Null && value.String() != "" {
+			return false
+		}
+	}
+	input := root.Get("input")
+	return input.Type == gjson.String || input.IsArray()
+}
+
 func (s *OpenAIGatewayService) buildOpenAIWSAccountRetryPayload(payload []byte, fullInput []json.RawMessage, complete bool, originalModel string) ([]byte, bool, error) {
 	if !s.openAILegacyCompatibility() {
 		return buildOpenAIWSCurrentTurnRetryPayload(payload, fullInput, complete, originalModel)
@@ -226,7 +246,7 @@ func (h *openAIWSAccountReplayHistory) begin(payload []byte) {
 	}
 	previous := gjson.GetBytes(payload, "previous_response_id").String()
 	items, exists, err := h.service.buildOpenAIWSAccountReplayInputSequence(h.input, h.inputExists, payload, previous != "")
-	h.complete = err == nil && !h.invalidated && (previous == "" ||
+	h.complete = err == nil && !h.invalidated && openAIWSReplaySourceSelfContained(payload) && (previous == "" ||
 		(h.complete && h.outputComplete && previous == h.lastResponseID))
 	h.input, h.inputExists = items, exists
 	h.payload = append([]byte(nil), payload...)

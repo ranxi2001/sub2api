@@ -61,3 +61,17 @@ func TestIssue1126FullHistoryResourceAndToolBoundaries(t *testing.T) {
 		require.False(t, openAIWSFullHistoryPayloadPortable([]byte(`{"input":`+issue1126FullInput+extra+`}`)))
 	}
 }
+
+func TestIssue1126HistorySourceDependencySurvivesPreviousPointer(t *testing.T) {
+	for _, origin := range []string{`"conversation":"conv_owned"`, `"conversation_id":"conv_owned"`, `"tools":[{"type":"file_search","vector_store_ids":["vs_owned"]}]`} {
+		t.Run(origin, func(t *testing.T) {
+			s := &OpenAIGatewayService{cfg: &config.Config{}}
+			s.cfg.Gateway.OpenAILegacyCompatibilityMode = true
+			h := &openAIWSAccountReplayHistory{service: s}
+			h.begin([]byte(`{"type":"response.create","model":"gpt-5.1",` + origin + `,"input":[{"role":"user","content":"only this turn, not the server's older history"}]}`))
+			h.observe("response.completed", []byte(`{"type":"response.completed","response":{"id":"resp_first","output":[{"type":"message","role":"assistant","content":"local output does not reveal older server history"}]}}`))
+			h.begin([]byte(`{"type":"response.create","model":"gpt-5.1","previous_response_id":"resp_first","input":[{"role":"user","content":"second turn"}]}`))
+			require.Empty(t, h.retryPayload(), "terminal output cannot promote a server-dependent origin to complete history")
+		})
+	}
+}

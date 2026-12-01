@@ -26,12 +26,25 @@ func TestIssue1126NativeQuotaRejectedUsage(t *testing.T) {
 	runIssue1126NativeFullHistorySameConnection(t, []string{"known_usage", "known_usage_no_id", "buffered_failed"})
 }
 
+func TestIssue1126NativeHistorySourceProvenance(t *testing.T) {
+	runIssue1126NativeFullHistorySameConnection(t, []string{"conversation_origin", "conversation_id_origin", "later_tool_turn"})
+}
+
 func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string) {
 	t.Helper()
 	for _, mode := range []string{service.OpenAIWSIngressModeCtxPool, service.OpenAIWSIngressModePassthrough} {
 		for _, refusal := range refusals {
 			t.Run(mode+"/"+refusal, func(t *testing.T) {
 				knownRejectedUsage := refusal == "known_usage" || refusal == "known_usage_no_id"
+				conversationField := ""
+				if refusal == "conversation_origin" {
+					conversationField = "conversation"
+				}
+				if refusal == "conversation_id_origin" {
+					conversationField = "conversation_id"
+				}
+				sourceDependent := conversationField != ""
+				laterTurn := refusal == "later_tool_turn" || sourceDependent
 				clients := issue805Redis(t)
 				var mu sync.Mutex
 				var aGenerations, bGenerations, aHandshakes, bHandshakes int
@@ -74,7 +87,10 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 						}
 						aCount := aGenerations
 						mu.Unlock()
-						if isA && refusal == "later_tool_turn" && aCount == 1 {
+						if isA && laterTurn && aCount == 1 {
+							if sourceDependent {
+								require.Equal(t, "conv_owned", gjson.GetBytes(payload, conversationField).String(), "the first upstream turn really depends on unread server history")
+							}
 							_ = conn.Write(r.Context(), ws.MessageText, []byte(`{"type":"response.completed","response":{"id":"resp_first","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"first completed"}]},{"type":"reasoning","encrypted_content":"native-opaque-fixture","summary":[]},{"type":"function_call","id":"fc_old","call_id":"fc_old","name":"lookup","arguments":"{}","status":"completed"}],"usage":{"input_tokens":5,"output_tokens":1}}}`))
 							continue
 						}
@@ -118,13 +134,16 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 					})
 				require.NoError(t, service.RouteIssue842OAuthSocketsToLoopbackForTest(h.handler.gatewayService, peer.URL))
 				body := `{"type":"response.create","model":"gpt-5.1","input":` + issue1126Combined + `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]}`
-				if refusal == "later_tool_turn" {
+				if laterTurn {
 					body = `{"type":"response.create","model":"gpt-5.1","input":[{"role":"user","content":"first turn"}],"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]}`
+					if sourceDependent {
+						body = body[:len(body)-1] + `,"` + conversationField + `":"conv_owned"}`
+					}
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 				defer cancel()
 				require.NoError(t, h.clientConn.Write(ctx, ws.MessageText, []byte(body)))
-				if refusal == "later_tool_turn" {
+				if laterTurn {
 					_, first, err := h.clientConn.Read(ctx)
 					require.NoError(t, err)
 					require.Equal(t, "resp_first", gjson.GetBytes(first, "response.id").String())
@@ -132,18 +151,32 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 					require.NoError(t, h.clientConn.Write(ctx, ws.MessageText, []byte(second)))
 				}
 				_, final, err := h.clientConn.Read(ctx)
-				require.NoError(t, err, "ISSUE1126_NATIVE: same client connection must reach B")
+				if sourceDependent {
+					require.NotErrorIs(t, err, context.DeadlineExceeded, "incomplete-source rejection must not rely on a client timeout")
+					if err == nil {
+						require.NotEqual(t, "resp_B", gjson.GetBytes(final, "response.id").String(), "ISSUE1126_SOURCE_PROVENANCE: unread server history must not be replayed on B")
+						require.Contains(t, []string{"error", "response.failed"}, gjson.GetBytes(final, "type").String())
+					}
+				} else {
+					require.NoError(t, err, "ISSUE1126_NATIVE: same client connection must reach B")
+				}
 				if refusal == "B_ciphertext_rejected" {
 					require.Equal(t, "invalid_encrypted_content", gjson.GetBytes(final, "response.error.code").String())
-				} else {
+				} else if !sourceDependent {
 					require.Equal(t, "resp_B", gjson.GetBytes(final, "response.id").String(), "ISSUE1126_NATIVE")
 				}
 				mu.Lock()
 				aH, bH, aG, bG, outbound := aHandshakes, bHandshakes, aGenerations, bGenerations, append([]byte(nil), bPayload...)
 				mu.Unlock()
 				require.Equal(t, 1, aH)
-				require.Equal(t, 1, bH)
-				require.Equal(t, 1, bG, "B receives exactly the refused current generation")
+				if sourceDependent {
+					require.Zero(t, bH, "ISSUE1126_SOURCE_PROVENANCE: B must not be contacted with an incomplete transcript")
+					require.Zero(t, bG, "ISSUE1126_SOURCE_PROVENANCE: B must receive zero generations")
+					require.Equal(t, 2, aG)
+				} else {
+					require.Equal(t, 1, bH)
+					require.Equal(t, 1, bG, "B receives exactly the refused current generation")
+				}
 				if refusal == "credential" || refusal == "quota" || refusal == "B_ciphertext_rejected" {
 					require.Zero(t, aG, "refused upgrade cannot receive response.create")
 				}
@@ -153,7 +186,7 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 					require.Equal(t, "already executed once", gjson.GetBytes(outbound, "input.4.output").String())
 					require.Equal(t, "native-opaque-fixture", gjson.GetBytes(outbound, "input.2.encrypted_content").String())
 					require.Len(t, gjson.GetBytes(outbound, "input").Array(), 6)
-				} else {
+				} else if !sourceDependent {
 					require.JSONEq(t, issue1126Combined, gjson.GetBytes(outbound, "input").Raw)
 				}
 				_ = h.clientConn.CloseNow()
@@ -166,6 +199,9 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 					ids := []int64{2}
 					if refusal == "later_tool_turn" || knownRejectedUsage {
 						ids = []int64{1, 2}
+					}
+					if sourceDependent {
+						ids = []int64{1}
 					}
 					seenRequestIDs := map[string]bool{}
 					var recordedAccounts []int64
@@ -182,6 +218,9 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 								require.Equal(t, 2, log.OutputTokens)
 							} else if knownRejectedUsage {
 								require.Equal(t, 3, log.InputTokens)
+								require.Equal(t, 1, log.OutputTokens)
+							} else if laterTurn {
+								require.Equal(t, 5, log.InputTokens)
 								require.Equal(t, 1, log.OutputTokens)
 							}
 						case <-ctx.Done():

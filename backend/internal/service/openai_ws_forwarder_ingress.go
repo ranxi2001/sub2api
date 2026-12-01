@@ -2853,8 +2853,20 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			currentPayload,
 			currentPreviousResponseID != "",
 		)
-		currentTurnReplayInputComplete = replayInputErr == nil && (currentPreviousResponseID == "" ||
-			(lastTurnReplayInputComplete && currentPreviousResponseID == lastTurnResponseID))
+		replaySourcePreviousID := currentPreviousResponseID
+		if s.openAILegacyCompatibility() {
+			// Internal pointer normalization cannot erase the original client's
+			// dependency on a previous turn with unread server-side context.
+			if originalPrevious := gjson.GetBytes(currentClientPayload, "previous_response_id").String(); originalPrevious != "" {
+				replaySourcePreviousID = originalPrevious
+			}
+		}
+		currentTurnReplayInputComplete = replayInputErr == nil && (replaySourcePreviousID == "" ||
+			(lastTurnReplayInputComplete && replaySourcePreviousID == lastTurnResponseID))
+		if s.openAILegacyCompatibility() {
+			currentTurnReplayInputComplete = currentTurnReplayInputComplete &&
+				openAIWSReplaySourceSelfContained(currentClientPayload) && openAIWSReplaySourceSelfContained(currentPayload)
+		}
 		if replayInputErr != nil {
 			logOpenAIWSModeInfo(
 				"ingress_ws_replay_input_skip account_id=%d turn=%d conn_id=%s reason=build_error cause=%s",

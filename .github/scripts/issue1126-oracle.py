@@ -71,10 +71,13 @@ else:
         required += [(handler, "TestIssue1126NativeQuotaRejectedUsage/" + mode + "/" + refusal)
                      for mode in ("ctx_pool", "passthrough")
                      for refusal in ("known_usage", "known_usage_no_id", "buffered_failed")]
+        required += [(handler, "TestIssue1126NativeHistorySourceProvenance/" + mode + "/" + refusal)
+                     for mode in ("ctx_pool", "passthrough")
+                     for refusal in ("conversation_origin", "conversation_id_origin", "later_tool_turn")]
         required += [(service, name) for name in (
             "TestIssue1126SharedHandshakeCredentialState", "TestIssue1126AcceleratedHandshakeStateExactlyOnce",
             "TestIssue1126HistoryFlagMatrix", "TestIssue1126CurrentTurnHistoryReconstruction",
-            "TestIssue1126FullHistoryResourceAndToolBoundaries")]
+            "TestIssue1126FullHistoryResourceAndToolBoundaries", "TestIssue1126HistorySourceDependencySurvivesPreviousPointer")]
         required += [(service + "/openai_ws_v2", "TestIssue1126BufferedRateLimitsDeliveryBoundary/" + name)
                      for name in ("rejected", "delivered")]
         recovery = "TestIssue1126RecoverableAuthRefreshRequiresFreshValidationAndEventFence/"
