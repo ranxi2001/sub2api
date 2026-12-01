@@ -16,6 +16,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/geminicli"
 )
 
@@ -1474,6 +1475,34 @@ func (s *AccountTestService) fetchAntigravityOAuthUpstreamModels(ctx context.Con
 		return nil, nil, newUpstreamModelSyncUpstreamError("Failed to read Antigravity model metadata", err)
 	}
 	return dedupeAndSortModelIDs(models), body, nil
+}
+
+// A catalog refresh owns one healthy exit for the lifetime of the upstream read.
+func (s *OpenAIGatewayService) beginOpenAIModelCatalogProxy(ctx context.Context, account *Account) (context.Context, string, func(), error) {
+	noop := func() {}
+	unavailable := func() (context.Context, string, func(), error) {
+		return ctx, "", noop, infraerrors.New(http.StatusServiceUnavailable, "OPENAI_PROXY_UNAVAILABLE", "No selected OpenAI proxy is available; direct fallback is disabled")
+	}
+	if s == nil || s.proxyRepo == nil || account == nil {
+		return unavailable()
+	}
+	if account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
+		_, err := resolveOpenAIMaintenanceProxy(ctx, account, s.proxyRepo)
+		return ctx, "", noop, err
+	}
+	next, release, err := s.beginOpenAIRequestProxy(ctx, nil, account)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx, "", noop, ctx.Err()
+		}
+		return unavailable()
+	}
+	proxyURL, err := resolveOpenAIMaintenanceProxy(next, account, s.proxyRepo)
+	if err != nil {
+		release()
+		return ctx, "", noop, err
+	}
+	return next, proxyURL, release, nil
 }
 
 func (s *AccountTestService) doUpstreamModelsRequest(req *http.Request, proxyURL string, account *Account) (result *http.Response, resultErr error) {
