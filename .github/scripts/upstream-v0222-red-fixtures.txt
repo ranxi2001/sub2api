@@ -359,3 +359,4 @@ backend/internal/repository/gateway_cache_deepseek_file_quota_integration_test.g
 
 # Claude recovery terminal fixtures require the matching current gateway and handler helpers.
 backend/internal/handler/gateway_claude_recovery_terminal_test.go
+backend/internal/handler/gateway_claude_initial_safety_test.go

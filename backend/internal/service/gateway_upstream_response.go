@@ -1268,7 +1268,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				return flushErr
 			}
 			var sseErr *sseStreamErrorEventError
-			if !errors.As(err, &sseErr) || c.Writer.Written() || usage.hasObservedTokens() || claudeToolRecoveryResent(c) {
+			isSemanticError := errors.As(err, &sseErr)
+			safetyRejected := isSemanticError && isAnthropicStructuredSafetyRejection([]byte(sseErr.RawData))
+			if !isSemanticError || safetyRejected || c.Writer.Written() || usage.hasObservedTokens() || claudeToolRecoveryResent(c) {
 				message := "upstream stream protocol failure"
 				kind := "stream_protocol_error"
 				if errors.Is(err, errAnthropicToolCallMarkupAsText) {

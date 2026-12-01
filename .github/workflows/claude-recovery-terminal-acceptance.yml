@@ -7,6 +7,7 @@ on:
       - '.github/workflows/claude-recovery-terminal-acceptance.yml'
       - '.github/scripts/claude-recovery-terminal-evidence.py'
       - 'backend/internal/handler/gateway_claude_recovery_terminal_test.go'
+      - 'backend/internal/handler/gateway_claude_initial_safety_test.go'
       - 'backend/internal/service/claude_tool_recovery*'
       - 'backend/internal/service/gateway_forward.go'
       - 'backend/internal/service/gateway_upstream_response.go'
@@ -71,6 +72,7 @@ jobs:
             printf '%s baseline=%s candidate=%s actual=%s\n' "$path" "$baseline" "$candidate" "$actual" >> "$evidence/production-blobs.txt"
           done
           oracles=(backend/internal/handler/gateway_claude_recovery_terminal_test.go backend/internal/service/claude_tool_recovery_test.go backend/internal/service/claude_tool_recovery_delivery_test.go .github/scripts/claude-recovery-terminal-evidence.py .github/workflows/claude-recovery-terminal-acceptance.yml)
+          oracles+=(backend/internal/handler/gateway_claude_initial_safety_test.go)
           for path in "${oracles[@]}"; do
             blob="$(git rev-parse "$CANDIDATE_SHA:$path")"
             test "$(git -C "$target" hash-object "$path")" = "$blob"
@@ -102,7 +104,7 @@ jobs:
           target="$RUNNER_TEMP/claude-terminal-$MODE"
           args=(go test -p=2 -tags=unit -count=1 -json -timeout=10m)
           if [ "$MODE" = green ]; then
-            args+=(-race ./internal/handler ./internal/service -run '^Test(GatewayMessagesClaudeRecovery(TerminalBudget|Compatibility)|ClaudeToolRecovery.*)$')
+            args+=(-race ./internal/handler ./internal/service -run '^Test(GatewayMessagesClaudeRecovery(TerminalBudget|Compatibility)|GatewayMessagesClaudeInitialSafetyRejection|ClaudeToolRecovery.*)$')
           else
             args+=(./internal/handler -run '^TestGatewayMessagesClaudeRecovery(TerminalBudget|Compatibility)$')
           fi

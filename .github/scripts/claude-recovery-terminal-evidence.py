@@ -11,6 +11,13 @@ HANDLER = "github.com/Wei-Shaw/sub2api/internal/handler"
 SERVICE = "github.com/Wei-Shaw/sub2api/internal/service"
 TERMINAL = "TestGatewayMessagesClaudeRecoveryTerminalBudget"
 COMPAT = "TestGatewayMessagesClaudeRecoveryCompatibility"
+INITIAL_SAFETY = "TestGatewayMessagesClaudeInitialSafetyRejection"
+INITIAL_SAFETY_CASES = (
+    "safety_error", "cyber_policy", "content_policy_violation", "content_policy_error",
+    "safety_violation", "normalized_type", "after_keepalive", "write_failure", "flush_failure",
+    "write_failure_after_keepalive", "recovery_disabled",
+    "empty_stream_control", "retryable_http_control", "text_only_error_control",
+)
 TERMINAL_CASES = (
     "safety_before_keepalive", "safety_after_keepalive", "protocol_exhausted",
     "empty_stream", "first_read_failure", "resend_transport_failure",
@@ -72,8 +79,13 @@ def verify(mode, directory):
               for root, cases in ((TERMINAL, TERMINAL_CASES), (COMPAT, COMPAT_CASES))
               for passthrough in ("false", "true") for case in cases}
     handler_tests = leaves | {TERMINAL, COMPAT}
+    safety_leaves = set()
+    if mode == "green":
+        safety_leaves = {f"{INITIAL_SAFETY}/passthrough={passthrough}/{case}"
+                         for passthrough in ("false", "true") for case in INITIAL_SAFETY_CASES}
+        handler_tests |= safety_leaves | {INITIAL_SAFETY}
     require({name for package, name in started if package == HANDLER} == handler_tests,
-            "missing or extra handler oracle root/leaf (expected exactly 24 leaves)")
+            "missing or extra handler oracle root/leaf (24 original, plus 28 initial safety in GREEN)")
     red_leaves = {f"{TERMINAL}/passthrough=false/{case}" for case in
                   ("safety_before_keepalive", "empty_stream", "first_read_failure")}
     expected_failed = {(HANDLER, name) for name in red_leaves | {TERMINAL}} if mode == "red" else set()
@@ -114,8 +126,9 @@ def verify(mode, directory):
         "mode": mode, "exitcode": status, "handler_leaves": 24,
         "terminal_pass": 11 if mode == "red" else 14,
         "terminal_fail": 3 if mode == "red" else 0, "compatibility_pass": 10,
+        "initial_safety_pass": len(safety_leaves),
         "leaf_outcomes": {name: "fail" if (HANDLER, name) in expected_failed else "pass"
-                          for name in sorted(leaves)},
+                          for name in sorted(leaves | safety_leaves)},
         "service_roots": len(SERVICE_ROOTS) if mode == "green" else 0,
     }, indent=2))
 
