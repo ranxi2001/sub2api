@@ -46,22 +46,22 @@ func (r *accountRepository) AIOpsFoundation(ctx context.Context, scope service.A
 	if status != "active" || !groupModels.Allows(scope.Model) {
 		out.Limitations = append(out.Limitations, "group_model_not_allowed")
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT DISTINCT o.api_key_id,COALESCE(NULLIF(o.request_id,''),'row:'||o.id::text)
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT DISTINCT o.api_key_id,COALESCE(NULLIF(o.client_request_id,''),NULLIF(regexp_replace(COALESCE(o.request_id,''),'^client:',''),''),'row:'||o.id::text)
  FROM ops_error_logs o WHERE o.group_id=$1 AND o.model=$2 AND o.created_at>=$3 AND o.created_at<$4 AND NOT COALESCE(o.is_count_tokens,false) AND `+aiOpsCapacityPredicate+`) x`, scope.GroupID, scope.Model, scope.Start, scope.End).Scan(&out.CapacityErrors); err != nil {
 		return out, err
 	}
 	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_logs WHERE group_id=$1 AND model=$2 AND created_at>=$3 AND created_at<$4`, scope.GroupID, scope.Model, scope.Start, scope.End).Scan(&out.UsageRows); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `WITH e AS (SELECT DISTINCT ON (o.api_key_id,COALESCE(NULLIF(o.request_id,''),'row:'||o.id::text)) o.id,o.request_id,o.api_key_id,o.account_id,o.created_at,o.status_code,
+	rows, err := tx.QueryContext(ctx, `WITH e AS (SELECT DISTINCT ON (o.api_key_id,COALESCE(NULLIF(o.client_request_id,''),NULLIF(regexp_replace(COALESCE(o.request_id,''),'^client:',''),''),'row:'||o.id::text)) o.id,o.request_id,o.api_key_id,o.account_id,o.created_at,o.status_code,COALESCE(NULLIF(o.client_request_id,''),regexp_replace(COALESCE(o.request_id,''),'^client:','')) AS correlation_id,
  CASE WHEN `+aiOpsCapacityPredicate+` THEN 'capacity' ELSE 'other' END AS category
  FROM ops_error_logs o WHERE o.group_id=$1 AND o.model=$2 AND o.created_at>=$3 AND o.created_at<$4 AND o.status_code>=400 AND NOT COALESCE(o.is_count_tokens,false)
- ORDER BY o.api_key_id,COALESCE(NULLIF(o.request_id,''),'row:'||o.id::text),o.created_at DESC,o.id DESC),
- u AS (SELECT id,request_id,api_key_id,account_id,created_at FROM usage_logs WHERE group_id=$1 AND model=$2 AND created_at>=$3 AND created_at<$4)
+ ORDER BY o.api_key_id,COALESCE(NULLIF(o.client_request_id,''),NULLIF(regexp_replace(COALESCE(o.request_id,''),'^client:',''),''),'row:'||o.id::text),o.created_at DESC,o.id DESC),
+ u AS (SELECT id,request_id,api_key_id,account_id,created_at,regexp_replace(COALESCE(request_id,''),'^client:','') AS correlation_id FROM usage_logs WHERE group_id=$1 AND model=$2 AND created_at>=$3 AND created_at<$4)
  SELECT e.id,'error',COALESCE(e.request_id,''),COALESCE(e.api_key_id,0),e.account_id,e.created_at,e.status_code,e.category,
- EXISTS(SELECT 1 FROM u WHERE u.api_key_id=e.api_key_id AND u.request_id=e.request_id AND e.request_id<>'') FROM e
+ EXISTS(SELECT 1 FROM u WHERE u.api_key_id=e.api_key_id AND u.correlation_id=e.correlation_id AND e.correlation_id<>'') FROM e
  UNION ALL SELECT u.id,'usage',COALESCE(u.request_id,''),u.api_key_id,u.account_id,u.created_at,0,'usage_recorded',true FROM u
- WHERE NOT EXISTS(SELECT 1 FROM e WHERE e.api_key_id=u.api_key_id AND e.request_id=u.request_id AND u.request_id<>'')
+ WHERE NOT EXISTS(SELECT 1 FROM e WHERE e.api_key_id=u.api_key_id AND e.correlation_id=u.correlation_id AND u.correlation_id<>'')
  ORDER BY 6 DESC LIMIT 51`, scope.GroupID, scope.Model, scope.Start, scope.End)
 	if err != nil {
 		return out, err

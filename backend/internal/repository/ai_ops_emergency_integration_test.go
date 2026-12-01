@@ -51,7 +51,7 @@ func TestAIOpsEmergencyPostgresEvidenceAndAtomicOpening(t *testing.T) {
 		require.NoError(t, err)
 	}
 	// A retained error plus usage must remain one displayed request with an explicit usage flag.
-	_, err = integrationDB.Exec(`INSERT INTO usage_logs(user_id,api_key_id,account_id,group_id,request_id,model,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, user.ID, key.ID, a.ID, group.ID, requestID, model, now.Add(-time.Second))
+	_, err = integrationDB.Exec(`INSERT INTO usage_logs(user_id,api_key_id,account_id,group_id,request_id,model,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, user.ID, key.ID, a.ID, group.ID, "client:"+requestID, model, now.Add(-time.Second))
 	require.NoError(t, err)
 	repo := &accountRepository{sql: integrationDB}
 	scope := service.AIOpsScope{GroupID: group.ID, Model: model, Start: now.Add(-time.Minute), End: now}

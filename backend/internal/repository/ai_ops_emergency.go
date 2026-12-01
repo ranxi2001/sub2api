@@ -243,8 +243,8 @@ func (r *accountRepository) aiOpsEmergencyPolicyTick(ctx context.Context, p serv
 		v.Evidence = &evidence
 	}
 	v.EvidenceID = v.Evidence.EvidenceID
-	v.CapacityErrors = evidence.CapacityErrors
-	v.EligibleCount = evidence.EligibleCount
+	v.CapacityErrors = v.Evidence.CapacityErrors
+	v.EligibleCount = v.Evidence.EligibleCount
 	v.Status = "observing"
 	v.Reason = "confirmation_pending"
 	if now.Sub(v.FirstObserved) >= time.Duration(p.ConfirmationSeconds)*time.Second {
@@ -253,6 +253,9 @@ func (r *accountRepository) aiOpsEmergencyPolicyTick(ctx context.Context, p serv
 		if p.Mode == "automatic" && writeEnabled {
 			if err = r.activateEmergency(ctx, tx, p, &v, now); err != nil {
 				return err
+			}
+			if v.ActivatedAt != nil {
+				v.ActionEvidence = &evidence
 			}
 		} else if !writeEnabled {
 			v.Reason = "execution_disabled"
@@ -358,7 +361,9 @@ func (r *accountRepository) observeEmergency(ctx context.Context, tx *sql.Tx, v 
 			}
 		}
 		if v.PropagatedAt != nil {
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_logs WHERE account_id=$1 AND group_id=$2 AND model=$3 AND created_at>=$4 AND created_at<=$5 AND duration_ms IS NOT NULL AND duration_ms>=0 AND created_at-duration_ms*interval '1 millisecond'>=$4`, v.AccountID, v.Scope.GroupID, v.Scope.Model, *v.PropagatedAt, now).Scan(&v.RecoveryUsage); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_logs WHERE account_id=$1 AND group_id=$2 AND model=$3 AND created_at>=$4 AND created_at<=$5 AND duration_ms IS NOT NULL AND duration_ms>=0 AND created_at-duration_ms*interval '1 millisecond'>=$4
+ AND NOT EXISTS(SELECT 1 FROM ops_error_logs o WHERE o.api_key_id=usage_logs.api_key_id AND o.group_id=$2 AND o.created_at>=$4 AND o.created_at<=$5 AND o.status_code>=400
+ AND COALESCE(NULLIF(o.client_request_id,''),regexp_replace(COALESCE(o.request_id,''),'^client:',''))=regexp_replace(usage_logs.request_id,'^client:','') AND usage_logs.request_id<>'')`, v.AccountID, v.Scope.GroupID, v.Scope.Model, *v.PropagatedAt, now).Scan(&v.RecoveryUsage); err != nil {
 				return err
 			}
 			if v.RecoveryUsage >= 3 && e.CapacityErrors == 0 && e.EligibleCount > 0 {

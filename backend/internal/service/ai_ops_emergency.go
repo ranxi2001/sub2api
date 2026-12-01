@@ -46,6 +46,7 @@ func (p AIOpsFallbackPolicy) Valid() bool {
 }
 
 type AIOpsCapacityIncident struct {
+	ActionEvidence  *AIOpsFoundation `json:"action_evidence,omitempty"`
 	ID              string           `json:"id"`
 	PolicyID        int64            `json:"policy_id"`
 	PolicyRevision  int64            `json:"policy_revision"`
