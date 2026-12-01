@@ -121,6 +121,14 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 
 // Forward 转发请求到Claude API
 func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest) (result *ForwardResult, err error) {
+	defer func() {
+		// Neither native reader may replenish a consumed recovery budget through
+		// an outer same-account retry or account switch.
+		var failoverErr *UpstreamFailoverError
+		if claudeToolRecoveryResent(c) && errors.As(err, &failoverErr) {
+			failoverErr.NextAccountAction = NextAccountStop
+		}
+	}()
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
@@ -936,8 +944,18 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		if err != nil {
 			var sseErr *sseStreamErrorEventError
 			if errors.As(err, &sseErr) {
+				if isAnthropicStructuredSafetyRejection([]byte(sseErr.RawData)) {
+					// A safety rejection is terminal even on the first attempt and
+					// when notifying the client failed. Do not apply account policy.
+					return partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, err), err
+				}
 				policyErr := s.sseStreamErrorEventFailover(ctx, c, account, resp, sseErr.RawData, reqModel, c.Writer.Size() != writerSizeBeforeStream)
 				partial := partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, err)
+				if claudeToolRecoveryResent(c) {
+					// Retain the semantic error (also after a failed notification)
+					// instead of turning the terminal attempt into another failover.
+					return partial, err
+				}
 				if partial != nil || c.Writer.Size() != writerSizeBeforeStream {
 					return partial, errors.New("stream usage incomplete: upstream semantic stream failure")
 				}
@@ -1136,6 +1154,17 @@ func (s *GatewayService) isStickyAccountUpstreamRestricted(ctx context.Context, 
 		return false
 	}
 	return s.isUpstreamModelRestrictedByChannel(ctx, *groupID, account, requestedModel)
+}
+
+// Only explicit structured types establish this terminal boundary. Message text
+// and unrelated provider errors retain their existing retry policy.
+func isAnthropicStructuredSafetyRejection(body []byte) bool {
+	switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "error.type").String())) {
+	case "cyber_policy", "content_policy_violation", "content_policy_error", "safety_error", "safety_violation":
+		return true
+	default:
+		return false
+	}
 }
 
 // anthropicStreamErrorStatus 把 Claude SSE error.type 映射到临时不可调度规则使用的状态码。
