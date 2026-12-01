@@ -273,12 +273,18 @@ func (w *openAIRecoveryDisplayWriter) writeEvent(event []byte) {
 		w.writeRaw(event)
 		return
 	}
-	var data []string
+	var data, metadata []string
 	for _, line := range strings.Split(strings.ReplaceAll(string(event), "\r\n", "\n"), "\n") {
 		if strings.HasPrefix(line, "data:") {
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
+		} else if strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") {
+			metadata = append(metadata, line)
 		} else if line != "" && !strings.HasPrefix(line, "event:") {
-			// Preserve comments, id/retry and unknown SSE fields verbatim.
+			// Preserve comments/unknown fields and release any incomplete
+			// lookalike before bypassing data we cannot match across.
+			for _, frame := range w.filter.flush(func(*openAIRecoveryDisplayDelta) bool { return true }) {
+				w.writeRaw(append(append([]byte("data: "), frame...), '\n', '\n'))
+			}
 			w.writeRaw(event)
 			return
 		}
@@ -300,7 +306,12 @@ func (w *openAIRecoveryDisplayWriter) writeEvent(event []byte) {
 		w.writeRaw(event)
 		return
 	}
-	for _, frame := range frames {
+	for i, frame := range frames {
+		if i == len(frames)-1 {
+			for _, line := range metadata {
+				w.writeRaw([]byte(line + "\n"))
+			}
+		}
 		kind := gjson.GetBytes(frame, "type").String()
 		if kind != "" && !strings.ContainsAny(kind, "\r\n") {
 			w.writeRaw([]byte("event: " + kind + "\n"))

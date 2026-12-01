@@ -1,3 +1,5 @@
+//go:build unit && recoverydisplay
+
 package service
 
 import (
