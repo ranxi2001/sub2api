@@ -26,11 +26,11 @@ function snapshot(): IPRiskSnapshot {
     }
   }
 }
-function create() {
-  return mount(IPRiskSettings, { global: { stubs: { teleport: true }, plugins: [createI18n({ legacy: false, locale: 'zh', messageCompiler: message => () => String(message), messages: { zh: { ...zhDashboard, admin: { settings: { ipRisk: zh } } }, en: { ...enDashboard, admin: { settings: { ipRisk: en } } } } })] } })
+function create(view: 'config' | 'records' = 'config') {
+  return mount(IPRiskSettings, { props: { view }, global: { stubs: { teleport: true }, plugins: [createI18n({ legacy: false, locale: 'zh', messageCompiler: message => () => String(message), messages: { zh: { ...zhDashboard, admin: { settings: { ipRisk: zh } } }, en: { ...enDashboard, admin: { settings: { ipRisk: en } } } } })] } })
 }
-async function opened() {
-  const wrapper = create()
+async function opened(view: 'config' | 'records' = 'config') {
+  const wrapper = create(view)
   ;(wrapper.get('details').element as HTMLDetailsElement).open = true
   await wrapper.get('details').trigger('toggle'); await flushPromises()
   return wrapper
@@ -39,6 +39,19 @@ function button(wrapper: ReturnType<typeof create>, text: string) {
   const result = wrapper.findAll('button').find(b => b.text() === text)
   if (!result) throw new Error('Missing button: ' + text)
   return result
+}
+async function addWhitelist(wrapper: ReturnType<typeof create>, network: string) {
+  await wrapper.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+  await wrapper.get('[data-testid="risk-add-rule"]').trigger('click')
+  await wrapper.get('[data-testid="risk-rule-network"]').setValue(network)
+  await wrapper.get('[data-testid="risk-rule-form"]').trigger('submit')
+  await wrapper.get('[data-testid="risk-whitelist-apply"]').trigger('click')
+}
+async function whitelistNetworks(wrapper: ReturnType<typeof create>) {
+  await wrapper.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+  const text = wrapper.get('[data-testid="risk-whitelist-table"]').text()
+  await wrapper.get('[data-testid="risk-whitelist-cancel"]').trigger('click')
+  return text
 }
 beforeEach(() => {
   vi.resetAllMocks()
@@ -94,11 +107,15 @@ describe('IP risk settings', () => {
     loaded.unmount()
   })
 
-  it('saves edited reactive rules, deduplicated whitelist and country codes', async () => {
+  it('saves managed whitelist rules and deduplicated country codes', async () => {
     const wrapper = await opened()
     await wrapper.get('[data-testid="risk-enabled"]').setValue(true)
-    await wrapper.get('[data-testid="risk-whitelist"]').setValue(' 192.0.2.1\n192.0.2.1\n2001:db8::/64 ')
+    await addWhitelist(wrapper, ' 192.0.2.1 ')
+    await addWhitelist(wrapper, '2001:db8::/64')
     await wrapper.get('[data-testid="risk-whitelist-current"]').trigger('click')
+    expect((wrapper.get('[data-testid="risk-rule-network"]').element as HTMLInputElement).value).toBe('203.0.113.10')
+    await wrapper.get('[data-testid="risk-rule-form"]').trigger('submit')
+    await wrapper.get('[data-testid="risk-whitelist-apply"]').trigger('click')
     await wrapper.get('[data-testid="risk-countries"]').setValue(' us, jp,us ')
     await wrapper.get('[data-testid="risk-manage-blacklist"]').trigger('click')
     await wrapper.get('[data-testid="risk-add-rule"]').trigger('click')
@@ -111,7 +128,8 @@ describe('IP risk settings', () => {
     const payload = vi.mocked(ipRiskAPI.save).mock.calls[0]![0]
     expect(payload.enabled).toBe(true)
     expect(payload.observe_only).toBe(true)
-    expect(payload.whitelist).toEqual(['192.0.2.1', '2001:db8::/64', '203.0.113.10'])
+    expect(payload.whitelist).toEqual([])
+    expect(payload.whitelist_rules?.map(rule => rule.network)).toEqual(['192.0.2.1', '2001:db8::/64', '203.0.113.10'])
     expect(payload.blocked_countries).toEqual(['US', 'JP'])
     expect(payload.blacklist).toEqual([{ network: '198.51.100.0/24', enabled: true, note: '', expires_at: 0 }])
     expect(payload.login_failures.limit).toBe(7)
@@ -124,7 +142,7 @@ describe('IP risk settings', () => {
     current.config.blacklist = [{ network: '198.51.100.1', note: 'original', enabled: true, expires_at: 2000000037 }]
     vi.mocked(ipRiskAPI.get).mockResolvedValue(current)
     const wrapper = await opened()
-    await wrapper.get('[data-testid="risk-whitelist"]').setValue('192.0.2.55')
+    await addWhitelist(wrapper, '192.0.2.55')
     expect(wrapper.find('[data-testid="risk-rule-network"]').exists()).toBe(false)
     await wrapper.get('[data-testid="risk-manage-blacklist"]').trigger('click')
     expect(wrapper.get('[role="dialog"]').text()).toContain(zh.blacklistDraftHint)
@@ -141,7 +159,7 @@ describe('IP risk settings', () => {
     expect(wrapper.get('[role="status"]').text()).toBe(zh.blacklistApplied)
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(ipRiskAPI.save).toHaveBeenLastCalledWith(expect.objectContaining({
-      whitelist: ['192.0.2.55'],
+      whitelist_rules: [{ network: '192.0.2.55', note: '', enabled: true, expires_at: 0 }],
       blacklist: [
         { network: '198.51.100.1', note: 'updated', enabled: false, expires_at: 2000000037 },
         { network: '203.0.113.0/24', note: '', enabled: true, expires_at: 0 }
@@ -293,10 +311,11 @@ describe('IP risk settings', () => {
 
   it('refreshes records without overwriting unsaved rules', async () => {
     const wrapper = await opened()
-    await wrapper.get('[data-testid="risk-whitelist"]').setValue('198.51.100.10')
+    await addWhitelist(wrapper, '198.51.100.10')
+    await wrapper.setProps({ view: 'records' })
     await wrapper.get('[data-testid="risk-category"]').setValue('login')
     await button(wrapper, zh.refreshRecords).trigger('click'); await flushPromises()
-    expect((wrapper.get('[data-testid="risk-whitelist"]').element as HTMLTextAreaElement).value).toBe('198.51.100.10')
+    expect(await whitelistNetworks(wrapper)).toContain('198.51.100.10')
     expect(ipRiskAPI.get).toHaveBeenCalledOnce()
     expect(ipRiskAPI.events).toHaveBeenLastCalledWith('', '', 'login', 1, 20)
     wrapper.unmount()
@@ -306,7 +325,7 @@ describe('IP risk settings', () => {
     vi.mocked(ipRiskAPI.events).mockImplementation(async (_ip, _reason, _category, page = 1, pageSize = 20) => ({
       items: [], total: 65, page, page_size: pageSize, pages: Math.ceil(65 / pageSize)
     }))
-    const wrapper = await opened()
+    const wrapper = await opened('records')
     const pagination = () => wrapper.getComponent(Pagination)
     expect(pagination().props()).toMatchObject({ total: 65, page: 1, pageSize: 20 })
     await wrapper.get(`button[aria-label="${zhDashboard.pagination.next}"]`).trigger('click')
@@ -333,7 +352,7 @@ describe('IP risk settings', () => {
 
   it('keeps the displayed page after a failed request and accepts a server-adjusted page', async () => {
     vi.mocked(ipRiskAPI.events).mockResolvedValue({ items: [], total: 65, page: 2, page_size: 20, pages: 4 })
-    const wrapper = await opened()
+    const wrapper = await opened('records')
     vi.mocked(ipRiskAPI.events).mockRejectedValueOnce(new Error('Records unavailable'))
     wrapper.getComponent(Pagination).vm.$emit('update:page', 3); await flushPromises()
     expect(wrapper.getComponent(Pagination).props('page')).toBe(2)
@@ -347,10 +366,10 @@ describe('IP risk settings', () => {
   it('preserves the draft and displays the server self-lockout error', async () => {
     const wrapper = await opened()
     vi.mocked(ipRiskAPI.save).mockRejectedValue({ message: 'blacklist would block your current IP' })
-    await wrapper.get('[data-testid="risk-whitelist"]').setValue('192.0.2.11')
+    await addWhitelist(wrapper, '192.0.2.11')
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('blacklist would block your current IP')
-    expect((wrapper.get('[data-testid="risk-whitelist"]').element as HTMLTextAreaElement).value).toBe('192.0.2.11')
+    expect(await whitelistNetworks(wrapper)).toContain('192.0.2.11')
     wrapper.unmount()
   })
 
@@ -369,9 +388,16 @@ describe('IP risk settings', () => {
     const record = { id: 'event1', at: 1700000000, ip: '198.51.100.1', network: '198.51.100.1/32', peer: '127.0.0.1', ip_source: 'trusted_proxy_chain', country: '', method: 'POST', category: 'login', path: '/api/v1/auth/login', user_agent: '<script>alert(1)</script>', status: 401, reason: 'login_failures', error_reason: 'INVALID_CREDENTIALS', decision: 'auto_banned' }
     vi.mocked(ipRiskAPI.events).mockResolvedValue({ items: [record], total: 1, page: 1, page_size: 20, pages: 1 })
     vi.mocked(ipRiskAPI.bans).mockResolvedValue([{ network: '198.51.100.1/32', reason: 'login_failures', created_at: 1700000000, expires_at: 1700003600, observe_only: false }])
-    const wrapper = await opened()
+    const wrapper = await opened('records')
     expect(wrapper.find('script').exists()).toBe(false)
-    expect(wrapper.text()).toContain('<script>alert(1)</script>')
+    expect(wrapper.get('[data-testid="risk-events-table"]').text()).not.toContain(record.user_agent)
+    expect(wrapper.get('[data-testid="risk-events-table"] thead').text()).toContain(zh.ruleActions)
+    await wrapper.get('[data-testid="risk-event-details-event1"]').trigger('click')
+    expect(wrapper.get('[data-testid="risk-event-detail"]').text()).toContain(record.user_agent)
+    expect(wrapper.get('[data-testid="risk-event-detail"]').text()).toContain(record.peer)
+    expect(wrapper.get('[data-testid="risk-event-detail"]').text()).toContain(record.error_reason)
+    expect(wrapper.find('script').exists()).toBe(false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await flushPromises()
     await button(wrapper, zh.unban).trigger('click'); await flushPromises()
     expect(ipRiskAPI.unban).toHaveBeenCalledWith('198.51.100.1/32')
     await button(wrapper, zh.clearEvents).trigger('click')
@@ -380,6 +406,101 @@ describe('IP risk settings', () => {
     expect(ipRiskAPI.clearEvents).toHaveBeenCalledOnce()
     expect(wrapper.findComponent(Pagination).exists()).toBe(false)
     expect(wrapper.text()).toContain(zh.noEvents)
+    wrapper.unmount()
+  })
+
+  it('migrates legacy whitelist drafts and preserves metadata after save and reload', async () => {
+    const current = snapshot()
+    current.config.whitelist = ['192.0.2.10', '192.0.2.10']
+    current.config.whitelist_rules = [{ network: '2001:db8::/64', note: 'trusted office', enabled: false, expires_at: 2000000037 }]
+    vi.mocked(ipRiskAPI.get).mockResolvedValue(current)
+    const wrapper = await opened()
+    await wrapper.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+    expect(wrapper.get('[data-testid="risk-whitelist-table"]').findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.get('[data-testid="risk-rule-row-1"]').text()).toContain('trusted office')
+    await wrapper.get('[data-testid="risk-rule-edit-0"]').trigger('click')
+    await wrapper.get('[data-testid="risk-rule-note"]').setValue('temporary support access')
+    await wrapper.get('[data-testid="risk-rule-expiry"]').setValue('2030-05-06T12:30')
+    await wrapper.get('[data-testid="risk-rule-form"]').trigger('submit')
+    await wrapper.get('[data-testid="risk-whitelist-apply"]').trigger('click')
+    expect(ipRiskAPI.save).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="status"]').text()).toBe(zh.whitelistApplied)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    const payload = vi.mocked(ipRiskAPI.save).mock.calls[0]![0]
+    expect(payload.whitelist).toEqual([])
+    expect(payload.whitelist_rules).toEqual([
+      { network: '192.0.2.10', note: 'temporary support access', enabled: true, expires_at: new Date('2030-05-06T12:30').getTime() / 1000 },
+      current.config.whitelist_rules[0]
+    ])
+    // A persisted reload must not recreate a permanent legacy exemption.
+    vi.mocked(ipRiskAPI.get).mockResolvedValue({ ...current, config: payload })
+    await button(wrapper, zh.load).trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+    expect(wrapper.get('[data-testid="risk-whitelist-table"]').findAll('tbody tr')).toHaveLength(2)
+    await wrapper.get('[data-testid="risk-rule-edit-1"]').trigger('click')
+    await wrapper.get('[data-testid="risk-rule-form"]').trigger('submit')
+    await wrapper.get('[data-testid="risk-whitelist-apply"]').trigger('click')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(vi.mocked(ipRiskAPI.save).mock.calls[1]![0].whitelist_rules?.[1]?.expires_at).toBe(2000000037)
+    wrapper.unmount()
+  })
+
+  it('discards whitelist cancellation and saves deletion without restoring legacy entries', async () => {
+    const current = snapshot()
+    current.config.whitelist = ['192.0.2.10']
+    vi.mocked(ipRiskAPI.get).mockResolvedValue(current)
+    const wrapper = await opened()
+    await wrapper.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+    await wrapper.get('[data-testid="risk-rule-remove-0"]').trigger('click')
+    await wrapper.get('[data-testid="risk-whitelist-cancel"]').trigger('click')
+    expect(await whitelistNetworks(wrapper)).toContain('192.0.2.10')
+    await wrapper.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+    await wrapper.get('[data-testid="risk-rule-edit-0"]').trigger('click')
+    await wrapper.get('[data-testid="risk-rule-note"]').setValue('discard this')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await flushPromises()
+    expect(await whitelistNetworks(wrapper)).not.toContain('discard this')
+    await wrapper.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+    await wrapper.get('[data-testid="risk-rule-remove-0"]').trigger('click')
+    await wrapper.get('[data-testid="risk-whitelist-apply"]').trigger('click')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(ipRiskAPI.save).toHaveBeenCalledWith(expect.objectContaining({ whitelist: [], whitelist_rules: [] }))
+    wrapper.unmount()
+  })
+
+  it('preserves configuration and records across view changes and refreshes without reloading config', async () => {
+    const wrapper = await opened()
+    expect(wrapper.get('[data-testid="risk-config-panel"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-testid="risk-records-panel"]').isVisible()).toBe(false)
+    expect(wrapper.get('[data-testid="risk-settings-grid"]').classes()).toContain('lg:grid-cols-2')
+    await addWhitelist(wrapper, '192.0.2.20')
+    await wrapper.setProps({ view: 'records' })
+    expect(wrapper.get('[data-testid="risk-config-panel"]').isVisible()).toBe(false)
+    expect(wrapper.get('[data-testid="risk-records-panel"]').isVisible()).toBe(true)
+    await button(wrapper, zh.refreshRecords).trigger('click'); await flushPromises()
+    expect(ipRiskAPI.get).toHaveBeenCalledOnce()
+    await wrapper.setProps({ view: 'config' })
+    expect(await whitelistNetworks(wrapper)).toContain('192.0.2.20')
+    expect(ipRiskAPI.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('edits an existing current-IP rule without duplication and labels expired rules', async () => {
+    const current = snapshot()
+    current.config.whitelist_rules = [
+      { network: `${current.current_ip}/32`, note: 'existing office access', enabled: true, expires_at: 0 },
+      { network: '198.51.100.10', note: 'finished support', enabled: true, expires_at: 1 }
+    ]
+    vi.mocked(ipRiskAPI.get).mockResolvedValue(current)
+    const wrapper = await opened()
+    await wrapper.get('[data-testid="risk-whitelist-current"]').trigger('click')
+    expect((wrapper.get('[data-testid="risk-rule-note"]').element as HTMLInputElement).value).toBe('existing office access')
+    await wrapper.get('[data-testid="risk-rule-note"]').setValue('updated office access')
+    await wrapper.get('[data-testid="risk-rule-form"]').trigger('submit')
+    expect(wrapper.get('[data-testid="risk-whitelist-table"]').findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.get('[data-testid="risk-rule-row-1"]').text()).toContain(zh.ruleExpired)
+    await wrapper.get('[data-testid="risk-whitelist-apply"]').trigger('click')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(vi.mocked(ipRiskAPI.save).mock.calls[0]![0].whitelist_rules).toHaveLength(2)
     wrapper.unmount()
   })
 

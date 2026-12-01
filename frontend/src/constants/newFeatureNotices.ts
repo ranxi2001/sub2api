@@ -117,4 +117,6 @@ export const NEW_FEATURE_NOTICES = {
   cacheTtlBillingFromRequest: 'anthropic-apikey-cache-ttl-billing-from-request-initial-announcement',
   accountProbePenalty: 'account-claude-probe-penalty-initial-announcement',
   resendEmailProvider: 'resend-transactional-email-provider-v1',
+  ipRiskManagedWhitelist: 'ip-risk-managed-whitelist-v1',
+  ipRiskAccessRecords: 'ip-risk-access-records-tab-v1',
 } as const
