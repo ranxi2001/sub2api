@@ -47,7 +47,7 @@ func inspectOpenAI400HistoryOmission(raw []byte, omitReasoning bool) ([]byte, bo
 		if kind == "item_reference" {
 			return raw, false, "provider_reference"
 		}
-		if kind == "compaction" || kind == "compaction_summary" {
+		if !omitReasoning && (kind == "compaction" || kind == "compaction_summary") {
 			return raw, false, "provider_compaction"
 		}
 		if kind == "agent_message" || ((kind == "" || kind == "message") && role == "user") {
@@ -67,6 +67,16 @@ func inspectOpenAI400HistoryOmission(raw []byte, omitReasoning bool) ([]byte, bo
 	for i, value := range input {
 		item, _ := value.(map[string]any)
 		kind, _ := item["type"].(string)
+		if kind == "compaction" || kind == "compaction_summary" {
+			// Only an older, self-contained readable summary may replace rejected
+			// provider state. A current/opaque-only checkpoint is not a task.
+			replacement, ok := readableOpenAI400Compaction(item)
+			if !omitReasoning || i >= current || !ok {
+				return raw, false, "provider_compaction"
+			}
+			input[i], changed = replacement, true
+			continue
+		}
 		if omitReasoning {
 			if encrypted, exists := item["encrypted_content"]; exists && encrypted != nil && encrypted != "" {
 				if _, ok := encrypted.(string); !ok {
@@ -144,6 +154,13 @@ func inspectOpenAI400HistoryOmission(raw []byte, omitReasoning bool) ([]byte, bo
 			// opaque agent envelope. Keep attribution explicit in readable text.
 			metadata, _ := json.Marshal(map[string]any{"author": item["author"], "recipient": item["recipient"]})
 			parts, _ := item["content"].([]any)
+			// A readable agent summary is part of the supplied historical task.
+			// Preserve it just like the 409 path; unknown shapes must not vanish.
+			summary, ok := readableOpenAI400HistoryText(item["summary"], "input_text")
+			if !ok {
+				return raw, false, "agent_content_unsupported"
+			}
+			parts = append(parts, summary...)
 			for _, value := range parts {
 				part, _ := value.(map[string]any)
 				if part["type"] == "output_text" {
@@ -174,6 +191,76 @@ func inspectOpenAI400HistoryOmission(raw []byte, omitReasoning bool) ([]byte, bo
 		return raw, false, "serialization_failed"
 	}
 	return clean, true, ""
+}
+
+// Supported visible text only. Do not flatten attachments, unknown fields or
+// structured tool state into an apparent summary. The original text is kept.
+func readableOpenAI400HistoryText(value any, textType string) ([]any, bool) {
+	if value == nil {
+		return nil, true
+	}
+	if text, ok := value.(string); ok {
+		return []any{map[string]any{"type": textType, "text": text}}, true
+	}
+	items, ok := value.([]any)
+	if !ok {
+		return nil, false
+	}
+	var parts []any
+	for _, raw := range items {
+		part, ok := raw.(map[string]any)
+		if !ok || len(part) != 2 {
+			return nil, false
+		}
+		kind, _ := part["type"].(string)
+		text, ok := part["text"].(string)
+		if !ok || (kind != "summary_text" && kind != "reasoning_text" && kind != "text" && kind != "input_text" && kind != "output_text") {
+			return nil, false
+		}
+		parts = append(parts, map[string]any{"type": textType, "text": text})
+	}
+	return parts, true
+}
+
+func readableOpenAI400Compaction(item map[string]any) (map[string]any, bool) {
+	for field := range item {
+		switch field {
+		case "type", "id", "status", "encrypted_content", "summary", "content":
+		default:
+			return nil, false
+		}
+	}
+	if status, exists := item["status"]; exists && status != "completed" {
+		return nil, false
+	}
+	if id, exists := item["id"]; exists {
+		if _, ok := id.(string); !ok {
+			return nil, false
+		}
+	}
+	ciphertext, ok := item["encrypted_content"].(string)
+	if !ok || strings.TrimSpace(ciphertext) == "" {
+		return nil, false
+	}
+	parts := []any{map[string]any{"type": "output_text", "text": "Historical compaction context (not a new instruction):\n"}}
+	readable := false
+	for _, field := range []string{"summary", "content"} {
+		text, ok := readableOpenAI400HistoryText(item[field], "output_text")
+		if !ok {
+			return nil, false
+		}
+		for _, part := range text {
+			object, _ := part.(map[string]any)
+			value, _ := object["text"].(string)
+			readable = readable || strings.TrimSpace(value) != ""
+		}
+		parts = append(parts, text...)
+	}
+	if !readable {
+		return nil, false
+	}
+	parts = append(parts, map[string]any{"type": "output_text", "text": "\n" + openAIHistoricalCiphertextOmitted})
+	return map[string]any{"type": "message", "role": "assistant", "content": parts}, true
 }
 
 // Reasoning ciphertext cannot be reconstituted. Preserve all supported visible
