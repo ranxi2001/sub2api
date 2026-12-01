@@ -78,7 +78,7 @@ func (s *OpsService) GetAIOpsFoundation(ctx context.Context, scope AIOpsScope) (
 		return result, err
 	}
 	overview, err := s.GetDashboardOverview(ctx, &OpsDashboardFilter{StartTime: scope.Start, EndTime: scope.End, GroupID: &scope.GroupID, QueryMode: OpsQueryModeRaw})
-	if err != nil {
+	if err != nil || overview == nil {
 		result.Sources["sla"] = "unavailable"
 	} else {
 		overview.SystemMetrics = nil

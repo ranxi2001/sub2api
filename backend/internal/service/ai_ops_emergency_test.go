@@ -34,3 +34,10 @@ func TestAIOpsEmergencyRejectsMissingExpiredAndExhaustedBalance(t *testing.T) {
 	snapshot.Balance.Data["remaining"] = 2.0
 	require.Equal(t, "balance_unconfirmed", EmergencyBackupBalance(a, until.Add(time.Second)))
 }
+
+func TestAIOpsEmergencyAccountBalanceInvalidFlagBlocksOpening(t *testing.T) {
+	now := time.Now()
+	until := now.Add(time.Hour)
+	a := &Account{Type: AccountTypeAPIKey, Extra: map[string]any{UpstreamBillingProbeExtraKey: &UpstreamBillingProbeSnapshot{Balance: &UpstreamBalanceSnapshot{Status: "ok", ReceivedAt: &now, FreshUntil: &until, Data: map[string]any{"remaining": 200.0, "unit": "USD", "is_valid": false}}}}}
+	require.Equal(t, "balance_exhausted", EmergencyBackupBalance(a, now))
+}

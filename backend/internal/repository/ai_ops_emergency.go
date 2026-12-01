@@ -61,7 +61,7 @@ func (r *accountRepository) SaveAIOpsFallbackPolicy(ctx context.Context, p servi
 			return p, service.ErrAIOpsConflict
 		}
 	}
-	if p.Mode != "disabled" {
+	if p.Mode == "automatic" {
 		if unsupported, e := aiOpsRegionalUnsupported(ctx, tx); e != nil {
 			return p, e
 		} else if unsupported {

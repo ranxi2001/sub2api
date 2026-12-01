@@ -41,3 +41,20 @@ func TestAIOpsEmergencyPolicyDoesNotOverwriteNewRevision(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrAIOpsConflict)
 	require.NoError(t, m.ExpectationsWereMet())
 }
+
+func TestAIOpsEmergencyObservationCanBeSavedAfterBackupChanges(t *testing.T) {
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	repo := &accountRepository{sql: db}
+	aiOpsExpectTx(m)
+	m.ExpectQuery("SELECT group_id,model,revision").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"group_id", "model", "revision"}).AddRow(2, "fixture-model", 7))
+	m.ExpectExec("UPDATE ai_ops_fallback_policies").WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectExec("UPDATE ai_ops_capacity_incidents").WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectCommit()
+	p := service.AIOpsFallbackPolicy{ID: 1, Revision: 7, GroupID: 2, Model: "fixture-model", Mode: "observe", Backups: []service.AIOpsBackup{{AccountID: 3, Revision: 1}}, MinErrors: 3, ConfirmationSeconds: 30, CooldownSeconds: 300, DailyLimit: 10}
+	saved, err := repo.SaveAIOpsFallbackPolicy(context.Background(), p, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 8, saved.Revision)
+	require.NoError(t, m.ExpectationsWereMet())
+}
