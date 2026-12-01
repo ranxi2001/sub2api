@@ -56,6 +56,12 @@ func (s *OpenAIGatewayService) ForwardAlphaSearch(ctx context.Context, c *gin.Co
 	}
 	body = sanitizedBody
 
+	ctx, releaseProxy, err := s.beginOpenAIRequestProxy(ctx, c, account)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseProxy()
+
 	token, _, err := s.GetAccessToken(ctx, account)
 	if err != nil {
 		return nil, err

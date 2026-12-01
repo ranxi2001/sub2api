@@ -301,12 +301,17 @@ func TestOpenAIRequestProxyForwardFinishedRequestReleasesExit(t *testing.T) {
 }
 
 func TestOpenAIRequestProxyCompatibilityUsesSelectedExit(t *testing.T) {
-	for _, entry := range []string{"native", "passthrough", "chat", "messages"} {
+	for _, entry := range []string{"native", "passthrough", "chat", "messages", "v1/alpha/search"} {
 		t.Run(entry, func(t *testing.T) {
 			observed := make(chan int, 1)
 			svc, account := localBPSRequestProxyFixture(t, 3, func(id int, w http.ResponseWriter, r *http.Request) {
 				_, _ = io.Copy(io.Discard, r.Body)
 				observed <- id
+				if r.URL.Path == "/backend-api/codex/alpha/search" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"output":"search result"}`)
+					return
+				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = io.WriteString(w, bpsRequestCompletedWire)
 			})
@@ -315,6 +320,9 @@ func TestOpenAIRequestProxyCompatibilityUsesSelectedExit(t *testing.T) {
 			account.Extra["openai_proxy_mode"] = "request"
 			account.Extra["openai_proxy_ids"] = []int64{2}
 			body := []byte(`{"model":"gpt-5.4","messages":[{"role":"user","content":"test"}],"input":"test","max_tokens":32,"stream":true}`)
+			if entry == "v1/alpha/search" {
+				body = []byte(`{"model":"gpt-5.4","commands":{"search_query":[{"q":"test"}]}}`)
+			}
 			rec := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = httptest.NewRequest(http.MethodPost, "/"+entry, bytes.NewReader(body))
@@ -324,6 +332,9 @@ func TestOpenAIRequestProxyCompatibilityUsesSelectedExit(t *testing.T) {
 				_, err = svc.ForwardAsChatCompletions(t.Context(), c, account, body, "", "")
 			case "messages":
 				_, err = svc.ForwardAsAnthropic(t.Context(), c, account, body, "", "")
+			case "v1/alpha/search":
+				_, err = svc.ForwardAlphaSearch(t.Context(), c, account, body)
+				require.JSONEq(t, `{"output":"search result"}`, rec.Body.String())
 			default:
 				_, err = svc.Forward(t.Context(), c, account, body)
 			}
