@@ -1,4 +1,8 @@
 import { apiClient } from '../client'
+export async function refreshAccountOpsBalance(id: number): Promise<{ account_id: number; balance_status: AccountOpsObservationStatus }> {
+  const { data } = await apiClient.post(`/admin/account-ops/accounts/${id}/balance/refresh`, undefined, { timeout: 45_000 })
+  return data
+}
 export async function setAccountOpsBalanceLowNotification(id: number, enabled: boolean): Promise<AccountOpsConfig> {
   const { data } = await apiClient.put(`/admin/account-ops/accounts/${id}/balance-notification`, { enabled })
   return data

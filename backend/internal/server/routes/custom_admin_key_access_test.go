@@ -112,6 +112,7 @@ func TestScopedAdminRegisteredRoutesEnforceDefaultDenyAndAccountScope(t *testing
 				{"GET", "/api/v1/admin/accounts/6"},
 				{"DELETE", "/api/v1/admin/accounts/1"},
 				{"GET", "/api/v1/admin/users"},
+				{"POST", "/api/v1/admin/account-ops/accounts/1/balance/refresh"},
 				{"PUT", "/api/v1/admin/settings"},
 				{"GET", "/api/v1/admin/settings/admin-api-keys"},
 				{"GET", "/api/v1/admin/groups"},
@@ -417,4 +418,14 @@ func TestScopedAdminRegisteredRoutesExcludeForkOnlyEndpoints(t *testing.T) {
 	for _, path := range []string{"GET /api/v1/admin/proxies", "GET /api/v1/admin/proxies/all", "GET /api/v1/admin/groups/:id/model-allowlist-candidates", "POST /api/v1/admin/accounts/import/codex-session"} {
 		require.True(t, paths[path], path)
 	}
+}
+
+func TestAccountOpsRefreshRegisteredRouteRequiresAuthentication(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	auth := middleware.NewAdminAuthMiddleware(nil, nil, nil, nil)
+	RegisterAdminRoutes(r.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/admin/account-ops/accounts/1/balance/refresh", nil))
+	require.Equal(t, 401, w.Code, "authentication must reject the request before any collector is reached")
 }

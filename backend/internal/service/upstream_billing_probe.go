@@ -257,6 +257,7 @@ type UpstreamBillingProbeService struct {
 	accountRepo        AccountRepository
 	accountTestService *AccountTestService
 	settingService     *SettingService
+	cnBalance          *CNProviderBalanceService
 
 	parentCtx    context.Context
 	parentCancel context.CancelFunc
@@ -317,10 +318,12 @@ func ProvideUpstreamBillingProbeService(
 	cfg *config.Config,
 	newAPIRepo NewAPIAuthorizationRepository,
 	encryptor SecretEncryptor,
+	cnBalance *CNProviderBalanceService,
 ) *UpstreamBillingProbeService {
 	svc := NewUpstreamBillingProbeService(accountRepo, accountTestService, settingService)
 	svc.SetLeaderLock(lockCache, db)
 	svc.SetNewAPIAuthorization(newAPIRepo, encryptor, cfg != nil && cfg.Totp.EncryptionKeyConfigured)
+	svc.SetCNBalanceService(cnBalance)
 	startBackgroundService(cfg, svc)
 	return svc
 }

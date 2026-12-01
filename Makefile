@@ -1,6 +1,9 @@
 .PHONY: build build-backend build-frontend test test-backend test-frontend test-frontend-critical
 
 FRONTEND_CRITICAL_VITEST := \
+	src/components/admin/operations/__tests__/AccountOpsBalanceStatus.spec.ts \
+	src/api/__tests__/admin.accountOps.spec.ts \
+	src/views/admin/__tests__/AccountOpsView.spec.ts \
 	src/components/account/__tests__/AccountTodayStatsCell.spec.ts \
 	src/components/account/__tests__/UsageProgressBar.spec.ts \
 	src/components/admin/account/__tests__/AccountStatsModal.spec.ts \

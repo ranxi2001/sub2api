@@ -40,6 +40,7 @@ func TestObserverGuardRejectsWholeUnauthorizedBatch(t *testing.T) {
 		grants                          []int64
 		status                          int
 	}{
+		{"account_ops_refresh", "POST", "/account-ops/accounts/:id/balance/refresh", "/account-ops/accounts/1/balance/refresh", "", []int64{10}, 403},
 		{"session_export", "POST", "/accounts/:id/export-session", "/accounts/1/export-session", `{}`, []int64{10}, 204},
 		{"session_export_hidden", "POST", "/accounts/:id/export-session", "/accounts/2/export-session", `{}`, []int64{10}, 403},
 		{"single", "GET", "/accounts/:id", "/accounts/1", "", []int64{10}, 204},
