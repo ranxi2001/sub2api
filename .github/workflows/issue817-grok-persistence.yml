@@ -18,6 +18,7 @@ on:
       - 'backend/internal/pkg/xai/**'
       - 'backend/internal/repository/account_repo.go'
       - 'backend/internal/repository/account_repo_integration_test.go'
+      - 'backend/internal/repository/account_repo_issue1126_integration_test.go'
       - 'backend/internal/repository/scheduler_cache.go'
       - 'backend/internal/repository/scheduled_test_repo.go'
       - 'backend/internal/repository/integration_harness_test.go'
@@ -27,6 +28,7 @@ on:
       - '.github/workflows/issue817-grok-persistence.yml'
       - '.github/scripts/issue817-race-gate.sh'
       - '.github/scripts/issue817-billing-adapter.go.txt'
+      - '.github/scripts/prepare-issue1126-auth-red-fixture.sh'
 
 permissions:
   contents: read
@@ -97,6 +99,11 @@ jobs:
             printf '%s %s %s\n' "$original" "$source" "$expected_blob" > evidence/original-blob.txt
             git show "$original:$source" > "$source"
             test "$(git hash-object "$source")" = "$expected_blob"
+            if [ "$source" = backend/internal/repository/account_repo.go ]; then
+              # Unrelated candidate-only #1126 tests need a newer OpenAI CAS
+              # seam. Keep the old Grok business oracle and production source.
+              bash .github/scripts/prepare-issue1126-auth-red-fixture.sh "$original" . "$EXPECTED_HEAD" evidence | tee evidence/issue1126-fixture-isolation.txt
+            fi
             if [ "$BEHAVIOR" = red ]; then
               # Keep the historical observer business code. Add only the
               # zero-value struct fields required by current helper callers.
