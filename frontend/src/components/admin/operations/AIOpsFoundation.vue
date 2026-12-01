@@ -36,7 +36,7 @@
     </div>
    </details>
   </template>
-  <div><h3 class="text-sm font-semibold">{{ t('aiOpsFoundation.incidents') }}</h3><p v-if="!incidents.length" class="mt-2 text-sm text-gray-500">{{ t('aiOpsFoundation.empty') }}</p>
+  <div><div class="flex items-center justify-between gap-3"><h3 class="text-sm font-semibold">{{ t('aiOpsFoundation.incidents') }}</h3><button type="button" class="btn btn-secondary btn-sm" :disabled="refreshingIncidents" @click="refreshIncidents">{{ t('aiOps.refresh') }}</button></div><p v-if="!incidents.length" class="mt-2 text-sm text-gray-500">{{ t('aiOpsFoundation.empty') }}</p>
    <details v-for="incident in incidents" :key="incident.id" class="mt-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700"><summary class="cursor-pointer text-sm">#{{ incident.scope.group_id }} · {{ incident.scope.model }} · {{ stateText(incident.status) }} · {{ formatTime(incident.last_observed) }}</summary>
     <div class="mt-3 space-y-2 text-xs"><p>{{ reasonText(incident.reason) }}</p><p>{{ t('aiOpsFoundation.evidenceCount',{ n:incident.capacity_errors }) }}</p><p v-if="incident.account_id">{{ t('aiOpsFoundation.enabledAccount',{ id:incident.account_id }) }} · {{ formatTime(incident.activated_at ?? '') }}</p><p v-if="incident.propagated_at">{{ t('aiOpsFoundation.propagated') }} · {{ formatTime(incident.propagated_at) }}</p><p>{{ t('aiOpsFoundation.recoveryUsage',{ n:incident.recovery_usage }) }}</p><label class="flex items-center gap-2"><input v-model="investigationConsent[incident.id]" type="checkbox" />{{ t('aiOps.costConsent') }}</label><button type="button" class="btn btn-secondary btn-sm" :disabled="investigating || !investigationConsent[incident.id]" @click="investigate(incident.id)">{{ t('aiOps.runDiagnostic') }}</button><p class="break-all">{{ incident.id }} · {{ incident.evidence_id }}</p></div>
    </details>
@@ -59,6 +59,7 @@ const policies=ref<FallbackPolicy[]>([]),incidents=ref<CapacityIncident[]>([]),s
 const minErrors=ref(3),confirmationSeconds=ref(30),cooldownSeconds=ref(300),dailyLimit=ref(10)
 const loading=ref(false),saving=ref(false),error=ref(''),consent=ref(false),saved=ref(false),controlEnabled=ref(false),policyReadFailed=ref(true)
 let alive=true;let controller:AbortController|undefined
+const refreshingIncidents=ref(false),editingPolicy=ref<FallbackPolicy|null>(null)
 const staleScope=computed(()=>!snapshot.value||snapshot.value.scope.group_id!==groupId.value||snapshot.value.scope.model!==model.value)
 const reasonText=(v:string)=>te(`aiOpsFoundation.reasons.${v}`)?t(`aiOpsFoundation.reasons.${v}`):v
 const stateText=(v:string)=>te(`aiOpsFoundation.states.${v}`)?t(`aiOpsFoundation.states.${v}`):v
@@ -67,6 +68,11 @@ async function investigate(id:string){
  if(!investigationConsent.value[id]||investigating.value)return
  investigationConsent.value[id]=false;investigating.value=true;error.value=''
  try{const run=await aiOpsFoundationAPI.investigate(id);if(alive)emit('diagnosis',run.id)}catch{if(alive)error.value=t('aiOpsFoundation.investigationUnknown')}finally{if(alive)investigating.value=false}
+}
+async function refreshIncidents(){
+ if(refreshingIncidents.value)return
+ refreshingIncidents.value=true
+ try{const data=await aiOpsFoundationAPI.incidents();if(alive)incidents.value=data.items}catch{if(alive)error.value=t('aiOpsFoundation.failed')}finally{if(alive)refreshingIncidents.value=false}
 }
 async function loadMeta(signal?:AbortSignal){
  const [p,i]=await Promise.allSettled([aiOpsFoundationAPI.policies(signal),aiOpsFoundationAPI.incidents(signal)])
@@ -77,16 +83,16 @@ async function loadMeta(signal?:AbortSignal){
 async function refresh(){
  controller?.abort();controller=new AbortController();const current=controller;loading.value=true;error.value='';saved.value=false;consent.value=false;snapshot.value=null
  try{const value=await aiOpsFoundationAPI.read(groupId.value,model.value,minutes.value,current.signal);if(!alive||current.signal.aborted)return;snapshot.value=value;await loadMeta(current.signal)
- const p=policies.value.find(p=>p.group_id===value.scope.group_id&&p.model===value.scope.model);selected.value=p?.backups.map(b=>b.account_id)??[];mode.value=p?.mode??'observe';minErrors.value=p?.min_errors??3;confirmationSeconds.value=p?.confirmation_seconds??30;cooldownSeconds.value=p?.cooldown_seconds??300;dailyLimit.value=p?.daily_limit??10
+ const p=policies.value.find(p=>p.group_id===value.scope.group_id&&p.model===value.scope.model);selected.value=p?.backups.map(b=>b.account_id)??[];editingPolicy.value=p?{...p,backups:p.backups.map(b=>({...b}))}:null;mode.value=p?.mode??'observe';minErrors.value=p?.min_errors??3;confirmationSeconds.value=p?.confirmation_seconds??30;cooldownSeconds.value=p?.cooldown_seconds??300;dailyLimit.value=p?.daily_limit??10
  }catch{if(alive&&!current.signal.aborted)error.value=t('aiOpsFoundation.failed')}finally{if(alive&&!current.signal.aborted)loading.value=false}
 }
 async function save(){
  if(!snapshot.value||staleScope.value||!consent.value||policyReadFailed.value)return
- const previous=policies.value.find(p=>p.group_id===snapshot.value?.scope.group_id&&p.model===snapshot.value?.scope.model)
+ const previous=editingPolicy.value
  const p:FallbackPolicy={id:previous?.id??0,revision:previous?.revision??0,group_id:snapshot.value.scope.group_id,model:snapshot.value.scope.model,mode:mode.value,
  backups:selected.value.map(id=>({account_id:id,revision:snapshot.value!.candidates.find(a=>a.account_id===id)?.revision??-1})),min_errors:minErrors.value,confirmation_seconds:confirmationSeconds.value,cooldown_seconds:cooldownSeconds.value,daily_limit:dailyLimit.value}
  saving.value=true;error.value='';consent.value=false
- try{await aiOpsFoundationAPI.save(p);if(alive){saved.value=true;await loadMeta()}}catch{if(alive){policyReadFailed.value=true;error.value=t('aiOpsFoundation.saveUnknown')}}finally{if(alive)saving.value=false}
+ try{const result=await aiOpsFoundationAPI.save(p);if(alive){editingPolicy.value=result;saved.value=true;await loadMeta()}}catch{if(alive){policyReadFailed.value=true;error.value=t('aiOpsFoundation.saveUnknown')}}finally{if(alive)saving.value=false}
 }
 onMounted(async()=>{if(!auth.isAdmin)return;controller=new AbortController();const signal=controller.signal;await loadMeta(signal);try{const list=await getAll(undefined,signal);if(alive&&!signal.aborted)groups.value=list}catch{if(alive&&!signal.aborted)error.value=t('aiOpsFoundation.failed')}})
 onBeforeUnmount(()=>{alive=false;controller?.abort()})

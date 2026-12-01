@@ -39,7 +39,7 @@ func TestAIOpsEmergencyPostgresEvidenceAndAtomicOpening(t *testing.T) {
 	model := "gpt-test"
 	credentials := map[string]any{"api_key": "synthetic-only", "model_mapping": map[string]string{model: model}}
 	extra := map[string]any{"upstream_billing_probe": map[string]any{"balance": map[string]any{"status": "ok", "received_at": now.Add(-time.Minute), "fresh_until": now.Add(time.Hour), "data": map[string]any{"remaining": 10, "unit": "USD", "is_valid": true}}}}
-	_, err := integrationDB.Exec(`UPDATE accounts SET credentials=$2,extra=$3 WHERE id=$1`, a.ID, aiOpsJSON(credentials), aiOpsJSON(extra))
+	_, err := integrationDB.Exec(`UPDATE accounts SET credentials=$2,extra=$3,schedulable=false WHERE id=$1`, a.ID, aiOpsJSON(credentials), aiOpsJSON(extra))
 	require.NoError(t, err)
 	_, err = integrationDB.Exec(`INSERT INTO account_groups(account_id,group_id) VALUES($1,$2)`, a.ID, group.ID)
 	require.NoError(t, err)
