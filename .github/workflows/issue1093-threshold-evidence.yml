@@ -19,7 +19,6 @@ jobs:
       EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
       SUB2API_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/sub2api_test?sslmode=disable&TimeZone=UTC'
       SUB2API_TEST_REDIS_URL: 'redis://127.0.0.1:16379/0'
-      EVIDENCE_DIR: ${{ runner.temp }}/issue1093-threshold-evidence
       GOFLAGS: '-p=2'
       GOMAXPROCS: '2'
     services:
@@ -51,7 +50,9 @@ jobs:
           cache: true
           cache-dependency-path: backend/go.sum
       - name: Run identical CN writer PG assessor outbox oracle in complete trees
-        run: python3 .github/scripts/issue1093-threshold-evidence.py
+        run: |
+          export EVIDENCE_DIR="$RUNNER_TEMP/issue1093-threshold-evidence"
+          python3 .github/scripts/issue1093-threshold-evidence.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
