@@ -23,11 +23,14 @@ func TestIssue1126NativeFullHistorySameConnection(t *testing.T) {
 }
 
 func TestIssue1126NativeQuotaRejectedUsage(t *testing.T) {
-	runIssue1126NativeFullHistorySameConnection(t, []string{"known_usage", "known_usage_no_id", "buffered_failed"})
+	runIssue1126NativeFullHistorySameConnection(t, []string{
+		"known_usage", "known_usage_no_id", "explicit_zero_usage", "buffered_failed",
+		"empty_usage", "null_usage", "unrelated_usage", "string_usage", "negative_usage", "fractional_usage", "overflow_usage",
+	})
 }
 
 func TestIssue1126NativeHistorySourceProvenance(t *testing.T) {
-	runIssue1126NativeFullHistorySameConnection(t, []string{"conversation_origin", "conversation_id_origin", "later_tool_turn"})
+	runIssue1126NativeFullHistorySameConnection(t, []string{"conversation_origin", "conversation_id_origin", "file_search_origin", "later_tool_turn"})
 }
 
 func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string) {
@@ -35,7 +38,19 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 	for _, mode := range []string{service.OpenAIWSIngressModeCtxPool, service.OpenAIWSIngressModePassthrough} {
 		for _, refusal := range refusals {
 			t.Run(mode+"/"+refusal, func(t *testing.T) {
-				knownRejectedUsage := refusal == "known_usage" || refusal == "known_usage_no_id"
+				knownRejectedUsage := refusal == "known_usage" || refusal == "known_usage_no_id" || refusal == "explicit_zero_usage"
+				quotaUsage, hasQuotaUsage := map[string]string{
+					"known_usage":         `{"input_tokens":3,"output_tokens":1}`,
+					"known_usage_no_id":   `{"input_tokens":3,"output_tokens":1}`,
+					"explicit_zero_usage": `{"input_tokens":0,"output_tokens":0}`,
+					"empty_usage":         `{}`,
+					"null_usage":          `{"input_tokens":null,"output_tokens":null}`,
+					"unrelated_usage":     `{"requests":1}`,
+					"string_usage":        `{"input_tokens":"3","output_tokens":"1"}`,
+					"negative_usage":      `{"input_tokens":-1,"output_tokens":1}`,
+					"fractional_usage":    `{"input_tokens":3.5,"output_tokens":1}`,
+					"overflow_usage":      `{"input_tokens":18446744073709551616,"output_tokens":1}`,
+				}[refusal]
 				conversationField := ""
 				if refusal == "conversation_origin" {
 					conversationField = "conversation"
@@ -43,7 +58,8 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 				if refusal == "conversation_id_origin" {
 					conversationField = "conversation_id"
 				}
-				sourceDependent := conversationField != ""
+				fileSource := refusal == "file_search_origin"
+				sourceDependent := conversationField != "" || fileSource
 				laterTurn := refusal == "later_tool_turn" || sourceDependent
 				clients := issue805Redis(t)
 				var mu sync.Mutex
@@ -88,8 +104,14 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 						aCount := aGenerations
 						mu.Unlock()
 						if isA && laterTurn && aCount == 1 {
-							if sourceDependent {
+							if conversationField != "" {
 								require.Equal(t, "conv_owned", gjson.GetBytes(payload, conversationField).String(), "the first upstream turn really depends on unread server history")
+							}
+							if fileSource {
+								require.Equal(t, "file_search", gjson.GetBytes(payload, "tools.0.type").String())
+								require.Equal(t, "vs_owned", gjson.GetBytes(payload, "tools.0.vector_store_ids.0").String())
+								_ = conn.Write(r.Context(), ws.MessageText, []byte(`{"type":"response.completed","response":{"id":"resp_first","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"local result does not reconstruct the vector store"}]}],"usage":{"input_tokens":5,"output_tokens":1}}}`))
+								continue
 							}
 							_ = conn.Write(r.Context(), ws.MessageText, []byte(`{"type":"response.completed","response":{"id":"resp_first","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"first completed"}]},{"type":"reasoning","encrypted_content":"native-opaque-fixture","summary":[]},{"type":"function_call","id":"fc_old","call_id":"fc_old","name":"lookup","arguments":"{}","status":"completed"}],"usage":{"input_tokens":5,"output_tokens":1}}}`))
 							continue
@@ -97,8 +119,8 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 						if isA {
 							_ = conn.Write(r.Context(), ws.MessageText, []byte(issue1099RateLimits))
 							failure := issue1099FailedQuota
-							if knownRejectedUsage {
-								failure = `{"type":"response.failed","response":{"id":"resp_A_quota","status":"failed","error":{"code":"usage_limit_reached"},"usage":{"input_tokens":3,"output_tokens":1}}}`
+							if hasQuotaUsage {
+								failure = `{"type":"response.failed","response":{"id":"resp_A_quota","status":"failed","error":{"code":"usage_limit_reached"},"usage":` + quotaUsage + `}}`
 								if refusal == "known_usage_no_id" {
 									failure = `{"type":"response.failed","response":{"status":"failed","error":{"code":"usage_limit_reached"},"usage":{"input_tokens":3,"output_tokens":1}}}`
 								}
@@ -136,8 +158,11 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 				body := `{"type":"response.create","model":"gpt-5.1","input":` + issue1126Combined + `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]}`
 				if laterTurn {
 					body = `{"type":"response.create","model":"gpt-5.1","input":[{"role":"user","content":"first turn"}],"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]}`
-					if sourceDependent {
+					if conversationField != "" {
 						body = body[:len(body)-1] + `,"` + conversationField + `":"conv_owned"}`
+					}
+					if fileSource {
+						body = `{"type":"response.create","model":"gpt-5.1","input":[{"role":"user","content":"first turn"}],"tools":[{"type":"file_search","vector_store_ids":["vs_owned"]}]}`
 					}
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
@@ -148,6 +173,9 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 					require.NoError(t, err)
 					require.Equal(t, "resp_first", gjson.GetBytes(first, "response.id").String())
 					second := `{"type":"response.create","model":"gpt-5.1","previous_response_id":"resp_first","input":[{"type":"function_call_output","call_id":"fc_old","output":"already executed once"},{"role":"user","content":"second turn"}],"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]}`
+					if fileSource {
+						second = `{"type":"response.create","model":"gpt-5.1","previous_response_id":"resp_first","input":[{"role":"user","content":"second turn"}]}`
+					}
 					require.NoError(t, h.clientConn.Write(ctx, ws.MessageText, []byte(second)))
 				}
 				_, final, err := h.clientConn.Read(ctx)
@@ -217,8 +245,13 @@ func runIssue1126NativeFullHistorySameConnection(t *testing.T, refusals []string
 								require.Equal(t, 7, log.InputTokens)
 								require.Equal(t, 2, log.OutputTokens)
 							} else if knownRejectedUsage {
-								require.Equal(t, 3, log.InputTokens)
-								require.Equal(t, 1, log.OutputTokens)
+								if refusal == "explicit_zero_usage" {
+									require.Zero(t, log.InputTokens, "explicit zero is observed usage, not unknown")
+									require.Zero(t, log.OutputTokens)
+								} else {
+									require.Equal(t, 3, log.InputTokens)
+									require.Equal(t, 1, log.OutputTokens)
+								}
 							} else if laterTurn {
 								require.Equal(t, 5, log.InputTokens)
 								require.Equal(t, 1, log.OutputTokens)
