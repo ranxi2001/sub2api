@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -224,6 +225,7 @@ func (f *openAIRecoveryDisplayFilter) flush(match func(*openAIRecoveryDisplayDel
 // notices cannot turn an already-sent generation into permission to retry.
 type openAIRecoveryDisplayWriter struct {
 	gin.ResponseWriter
+	mu      sync.Mutex
 	filter  openAIRecoveryDisplayFilter
 	pending []byte
 	err     error
@@ -231,6 +233,8 @@ type openAIRecoveryDisplayWriter struct {
 }
 
 func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.err != nil {
 		return 0, w.err
 	}
@@ -281,7 +285,7 @@ func (w *openAIRecoveryDisplayWriter) writeEvent(event []byte) {
 	for _, line := range strings.Split(strings.ReplaceAll(string(event), "\r\n", "\n"), "\n") {
 		if strings.HasPrefix(line, "data:") {
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
-		} else if strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") {
+		} else if strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") || strings.HasPrefix(line, ":") {
 			metadata = append(metadata, line)
 		} else if line != "" && !strings.HasPrefix(line, "event:") {
 			unknown = true
@@ -327,6 +331,12 @@ func (w *openAIRecoveryDisplayWriter) writeEvent(event []byte) {
 }
 
 func (w *openAIRecoveryDisplayWriter) FlushError() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.flushUnderlying()
+}
+
+func (w *openAIRecoveryDisplayWriter) flushUnderlying() error {
 	if w.err != nil {
 		return w.err
 	}
@@ -336,6 +346,8 @@ func (w *openAIRecoveryDisplayWriter) FlushError() error {
 func (w *openAIRecoveryDisplayWriter) Flush() { _ = w.FlushError() }
 
 func (w *openAIRecoveryDisplayWriter) finish() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	wrote := false
 	for _, frame := range w.filter.flush(func(*openAIRecoveryDisplayDelta) bool { return true }) {
 		w.writeRaw(append(append([]byte("data: "), frame...), '\n', '\n'))
@@ -347,6 +359,6 @@ func (w *openAIRecoveryDisplayWriter) finish() {
 		wrote = true
 	}
 	if wrote {
-		_ = w.FlushError()
+		_ = w.flushUnderlying()
 	}
 }

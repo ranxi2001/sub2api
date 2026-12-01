@@ -26,6 +26,7 @@ import (
 
 type openAIWSClientFrameConn struct {
 	displayFilter        openAIRecoveryDisplayFilter
+	displayMu            sync.Mutex
 	conn                 *coderws.Conn
 	reader               *openAIWSIngressReader
 	controlCtx           context.Context
@@ -692,6 +693,8 @@ func (c *openAIWSClientFrameConn) WriteFrame(ctx context.Context, msgType coderw
 	if c == nil || c.conn == nil {
 		return errOpenAIWSConnClosed
 	}
+	c.displayMu.Lock()
+	defer c.displayMu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
 	}

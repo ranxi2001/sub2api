@@ -1224,7 +1224,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 
 	var displayFilter openAIRecoveryDisplayFilter
+	var displayMu sync.Mutex
 	writeClientMessage := func(message []byte) error {
+		displayMu.Lock()
+		defer displayMu.Unlock()
 		writeCtx, cancel := newOpenAIWSDownstreamWriteContext(ctx, hooks, s.openAIWSWriteTimeout())
 		writeCtx = requestcapture.WithSession(writeCtx, requestcapture.FromContext(c.Request.Context()))
 		defer cancel()
