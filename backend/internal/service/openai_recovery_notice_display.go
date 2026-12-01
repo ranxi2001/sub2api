@@ -357,6 +357,14 @@ func (w *openAIRecoveryDisplayWriter) writeEvent(event []byte) {
 func (w *openAIRecoveryDisplayWriter) FlushError() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	// The upstream reader owns flush timing, including its deliberate final
+	// flush of a residual event at EOF/cancellation. Do not emit an empty
+	// flush now and move those bytes to our deferred cleanup instead.
+	if len(w.pending) > 0 && w.err == nil {
+		w.writeEvent(w.pending)
+		w.pending = nil
+		w.bypass = false
+	}
 	return w.flushUnderlying()
 }
 
