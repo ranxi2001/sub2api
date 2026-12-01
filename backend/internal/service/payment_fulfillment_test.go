@@ -746,7 +746,7 @@ func TestFulfillmentLeaseVersionRejectsStaleWorker(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, firstLease)
 
-	_, err = client.PaymentOrder.UpdateOneID(order.ID).SetUpdatedAt(staleAt).Save(ctx)
+	_, err = client.PaymentOrder.UpdateOneID(order.ID).SetUpdatedAt(staleAt.UTC()).Save(ctx)
 	require.NoError(t, err)
 	time.Sleep(time.Millisecond)
 	staleOrder, err := client.PaymentOrder.Get(ctx, order.ID)
@@ -872,7 +872,7 @@ func TestExecuteBalanceFulfillmentRecoversAfterRedeemWithoutCreditingAgain(t *te
 		ClearPlanID().
 		ClearSubscriptionGroupID().
 		ClearSubscriptionDays().
-		SetUpdatedAt(staleAt).
+		SetUpdatedAt(staleAt.UTC()).
 		Save(ctx)
 	require.NoError(t, err)
 
@@ -1046,7 +1046,7 @@ func TestExecuteSubscriptionFulfillmentRecoversCommittedAssignmentWithoutExtendi
 	// must make replay a no-op for the subscription entitlement.
 	_, err = client.PaymentOrder.UpdateOneID(order.ID).
 		SetStatus(OrderStatusRecharging).
-		SetUpdatedAt(staleAt).
+		SetUpdatedAt(staleAt.UTC()).
 		ClearCompletedAt().
 		Save(ctx)
 	require.NoError(t, err)
@@ -1105,7 +1105,9 @@ func createPaymentFulfillmentSubscriptionOrder(
 		SetExpiresAt(time.Now().Add(time.Hour)).
 		SetClientIP("127.0.0.1").
 		SetSrcHost("api.example.com").
-		SetUpdatedAt(updatedAt).
+		// SQLite stores fixture timestamps as text; use the same UTC
+		// representation as the production lease comparison and writes.
+		SetUpdatedAt(updatedAt.UTC()).
 		Save(ctx)
 	require.NoError(t, err)
 	return order
