@@ -114,6 +114,7 @@ const OpenAIWSSSEQuotaRejectedReason GatewayFailureReason = "openai_http_ws_quot
 
 type openAIWSHandshakeReplayKey struct{}
 type openAIWSHandshakeClientSourceKey struct{}
+type openAIWSFullHistoryClientSourceKey struct{}
 
 // PreserveOpenAIWSHandshakeClientSource freezes the portability decision before
 // the HTTP handler can omit, recover, normalize or project any client history.
@@ -122,6 +123,7 @@ func PreserveOpenAIWSHandshakeClientSource(c *gin.Context, raw []byte) {
 	if c != nil && c.Request != nil {
 		ctx := c.Request.Context()
 		c.Request = c.Request.WithContext(context.WithValue(ctx, openAIWSHandshakeClientSourceKey{}, openAIWSHandshakePayloadPortable(raw)))
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), openAIWSFullHistoryClientSourceKey{}, openAIWSFullHistoryPayloadPortable(raw)))
 	}
 }
 

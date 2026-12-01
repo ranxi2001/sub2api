@@ -45,3 +45,18 @@ WebSocket 握手失败且状态允许回退，或本地在任何 WS 写入前发
 ## 相关文档
 
 - [OpenAI Responses WebSocket 模式（WS mode）](openai-ws-mode.md)：模式、账号字段、连接池和 1013 排障。
+
+## 明确拒绝与完整历史换号（#1126 候选）
+
+`GATEWAY_OPENAI_LEGACY_COMPATIBILITY_MODE=true` 时，明确凭据握手 401 或额度 429 可以在原请求、本轮尚未交付且完整上下文可移交时尝试备用账号。assistant、配对工具历史和 `encrypted_content` 原样作为输入保留；不重新执行历史工具，也不保证备用账号可以解密。备用账号拒绝密文时保留实际错误，不删密文后重试。原生 ctx_pool / passthrough 可根据本连接保留的完整输入与上一轮终态 output 重建被拒当前轮，不重新发送已完成轮次。
+
+| legacy compatibility | disable encrypted agent owner binding | 本增量的历史准入 |
+| --- | --- | --- |
+| false | false | 保留原 strict owner / no-replay / 窄历史准入 |
+| false | true | 仅取消 owner binding 不开启完整历史换号 |
+| true | false | 开启完整历史准入；legacy 优先 |
+| true | true | 同上；不建立新增 agent 恢复冻结上下文 |
+
+仍保留账户独占资源、缺失/仅指针上下文、待执行或未配对工具、已交付本轮事件、执行结果未知、客户端取消、候选/预算不足及短期限流等边界。只缓冲有界 `codex.rate_limits` 控制事件；其他已交付事件关闭换号窗口。passthrough 的会话/对话修改、取消或累计重建上下文超过 8 MiB 时停止保留迁移上下文。未增加 5xx 重试范围。
+
+具名网络、状态恢复及仓储回归的远程入口为 `.github/workflows/issue1126-ws-history-auth.yml`；这些是候选源码和待执行验收，不是已通过或已上线的声明。

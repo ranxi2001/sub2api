@@ -82,6 +82,8 @@ func (l *issue1077Ledger) Complete(_ context.Context, e ledger.Event) error {
 }
 
 type issue1077HTTPCase struct {
+	input                                                                            string
+	disableLegacy, disableOwnerBinding                                               bool
 	name, refusal, extra, streamFailure                                              string
 	turnState                                                                        string
 	handshakeState, noEligible, followup                                             bool
@@ -234,6 +236,10 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			cfg.Runtime.Role = config.RuntimeRoleGateway
 			cfg.Default.RateMultiplier = 1
 			cfg.Gateway.OpenAILegacyCompatibilityMode = true
+			if tc.disableLegacy {
+				cfg.Gateway.OpenAILegacyCompatibilityMode = false
+			}
+			cfg.Gateway.DisableEncryptedAgentOwnerBinding = tc.disableOwnerBinding
 			cfg.Gateway.OpenAIWS.Enabled, cfg.Gateway.OpenAIWS.OAuthEnabled = true, true
 			cfg.Gateway.OpenAIWS.ResponsesWebsocketsV2, cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = true, true
 			cfg.Gateway.OpenAIWS.PrewarmGenerateEnabled = tc.prewarm
@@ -291,6 +297,9 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			})
 			router.POST("/v1/responses", func(c *gin.Context) { posts.Add(1); h.Responses(c) })
 			body := `{"model":"gpt-5.4","prompt_cache_key":"fixture1099-cache","input":[{"role":"user","content":"synthetic text"}],"max_output_tokens":10,"stream":true` + tc.extra + `}`
+			if tc.input != "" {
+				body = `{"model":"gpt-5.4","prompt_cache_key":"fixture1099-cache","input":` + tc.input + `,"max_output_tokens":10,"stream":true` + tc.extra + `}`
+			}
 			if tc.metered {
 				body = `{"model":"gpt-5.4","input":"synthetic text","max_output_tokens":10,"stream":true}`
 			}
