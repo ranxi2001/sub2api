@@ -109,6 +109,7 @@ type Manager struct {
 	bpsStaticMode bool                                // dedicated static (IP 管理) pool: no kernel, no listeners
 	bpsStatic     map[string]string                   // static node key -> upstream proxy URL; protected by bpsMu
 	bpsRequests   bpsRequestPool                      // account request leases; protected by bpsMu
+	bpsRecheck    chan struct{}                       // coalesced wakeup for the existing warm worker
 
 	astraGate            sync.RWMutex
 	astraLanes           chan int

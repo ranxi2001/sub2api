@@ -153,7 +153,52 @@ func AcquireBPSStaticRequestLease(ctx context.Context, accountID int64, proxyIDs
 			// SetBPSStaticRequestGroups removes unconfigured idle accounts.
 		})
 	}
-	return &BPSLease{ProxyID: selected[best].ID, ProxyName: selected[best].Name, ProxyURL: m.bpsStatic[best], manager: m, node: best, generation: m.bpsHealthAtLocked(best, now).generation, release: release}, nil
+	health := m.bpsHealthAtLocked(best, now)
+	return &BPSLease{ProxyID: selected[best].ID, ProxyName: selected[best].Name, ProxyURL: m.bpsStatic[best], manager: m, node: best, generation: health.generation, healthRevision: health.revision, release: release}, nil
+}
+
+// ReportConnectFailure requests confirmation, not quarantine or business replay.
+// One health revision coalesces concurrent leases, and the existing warm worker
+// owns all probe goroutines and deadlines. A newer probe supersedes old leases.
+func (l *BPSLease) ReportConnectFailure() {
+	if l == nil || l.manager == nil || !l.manager.bpsStaticMode || l.ProxyID <= 0 {
+		return
+	}
+	l.failureOnce.Do(func() {
+		m := l.manager
+		m.bpsMu.Lock()
+		defer m.bpsMu.Unlock()
+		now := time.Now()
+		h := l.feedbackHealthLocked(now)
+		if h == nil || h.revision != l.healthRevision || h.probing != nil || h.recheck ||
+			m.bpsStatic[l.node] != l.ProxyURL || now.Before(h.retryAfter) {
+			return
+		}
+		h.recheck = true
+		if m.bpsRecheck == nil {
+			m.bpsRecheck = make(chan struct{}, 1)
+		}
+		select {
+		case m.bpsRecheck <- struct{}{}:
+		default:
+		}
+	})
+}
+
+// BPSRequestRechecks wakes the existing periodic worker without starting a
+// goroutine per failed request. Pending nodes remain in the original health map.
+func BPSRequestRechecks() <-chan struct{} {
+	m := bpsStaticManager
+	m.bpsMu.Lock()
+	defer m.bpsMu.Unlock()
+	if m.bpsRecheck == nil {
+		m.bpsRecheck = make(chan struct{}, 1)
+	}
+	return m.bpsRecheck
+}
+
+func RecheckBPSRequestPool(ctx context.Context) {
+	bpsStaticManager.warmBPSRequestGroups(ctx)
 }
 
 // Warming selected subsets is independent of the old global warm target. A
@@ -165,6 +210,10 @@ func (m *Manager) warmBPSRequestGroups(ctx context.Context) {
 	now := time.Now()
 	nodes := make([]string, 0)
 	seen := map[string]bool{}
+	if !now.Before(m.bpsRequests.refreshedAt.Add(BPSStaticRequestMembershipMaxAge)) {
+		m.bpsMu.Unlock()
+		return
+	}
 	for _, ids := range m.bpsRequests.groups {
 		for _, id := range ids {
 			p, ok := m.bpsRequests.records[id]
@@ -173,7 +222,7 @@ func (m *Manager) warmBPSRequestGroups(ctx context.Context) {
 			}
 			node := bpsStaticNodeKey(p.URL)
 			h := m.bpsHealthAtLocked(node, now)
-			if seen[node] || m.bpsCoolingLocked(node, now) || now.Add(30*time.Second).Before(h.verifiedUntil) {
+			if seen[node] || m.bpsCoolingLocked(node, now) || (!h.recheck && now.Add(30*time.Second).Before(h.verifiedUntil)) {
 				continue
 			}
 			seen[node] = true

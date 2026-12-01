@@ -61,15 +61,21 @@ func TestFetchCodexModelsManifestRequestProxyReplacesSingleAndIsolatesCache(t *t
 	svc := &OpenAIGatewayService{proxyRepo: repo}
 	account := newCodexModelsTestAccount()
 	account.ProxyID, account.Proxy = &singleProxy.ID, singleProxy
+	boundProxy := selectedProxy
 	fetch := func(want string) {
 		t.Helper()
-		manifest, err := svc.FetchCodexModelsManifest(context.Background(), account, "0.137.0", "")
+		ctx := t.Context()
+		if account.OpenAIRequestProxyEnabled() {
+			ctx = context.WithValue(ctx, openAIRequestProxyContextKey{}, &openAIRequestProxyRoute{accountID: account.ID, proxy: boundProxy.URL()})
+		}
+		manifest, err := svc.FetchCodexModelsManifest(ctx, account, "0.137.0", "")
 		require.NoError(t, err)
 		require.JSONEq(t, `{"models":[{"slug":"`+want+`"}]}`, string(manifest.Body))
 	}
 	fetch("single")
-	account.Extra = map[string]any{"openai_proxy_mode": "request", "openai_proxy_ids": []int64{20}}
+	account.Extra = map[string]any{"openai_proxy_mode": "request", "openai_proxy_ids": []int64{20, 30}}
 	fetch("selected")
+	boundProxy = replacementProxy
 	fetch("selected")
 	account.Extra["openai_proxy_ids"] = []int64{30}
 	fetch("replacement")
@@ -130,7 +136,8 @@ func TestFetchCodexModelsManifestRequestProxyOwnsTransportAndCachePolicy(t *test
 	manager.route.Store(&pluginRoute{rolloutPercent: 100, unavailable: "fixture plugin unavailable"})
 	svc.pluginManager = manager
 	account.Extra = map[string]any{"openai_proxy_mode": "request", "openai_proxy_ids": []int64{20}}
-	_, err = svc.FetchCodexModelsManifest(context.Background(), account, "0.137.0", "")
+	ctx := context.WithValue(t.Context(), openAIRequestProxyContextKey{}, &openAIRequestProxyRoute{accountID: account.ID, proxy: proxy.URL})
+	_, err = svc.FetchCodexModelsManifest(ctx, account, "0.137.0", "")
 	require.NoError(t, err, "request proxies keep the selected native transport")
 	require.Equal(t, int32(2), calls.Load(), "the old single-mode cache cannot conceal a different transport policy")
 }
