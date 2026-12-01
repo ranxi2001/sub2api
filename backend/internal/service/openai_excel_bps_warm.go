@@ -70,15 +70,15 @@ func (s *OpenAIGatewayService) StartBPSWarmPool() {
 		defer close(done)
 		ticker := time.NewTicker(excelBPSWarmSyncInterval)
 		defer ticker.Stop()
+		s.safeSyncBPSWarmPool(ctx)
 		for {
-			if ctx.Err() != nil {
-				return
-			}
-			s.safeSyncBPSWarmPool(ctx)
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				s.safeSyncBPSWarmPool(ctx)
+			case <-mihomo.BPSRequestRechecks():
+				s.safeSyncBPSWarmPool(ctx, true)
 			}
 		}
 	}()
@@ -133,11 +133,15 @@ func (s *OpenAIGatewayService) syncBPSWarmPool(ctx context.Context) {
 }
 
 // A maintenance failure must not crash the request-serving process.
-func (s *OpenAIGatewayService) safeSyncBPSWarmPool(ctx context.Context) {
+func (s *OpenAIGatewayService) safeSyncBPSWarmPool(ctx context.Context, rechecksOnly ...bool) {
 	defer func() {
 		if recover() != nil {
 			logger.FromContext(ctx).Error("excel_bps.warm_pool_refresh_panicked")
 		}
 	}()
+	if len(rechecksOnly) > 0 && rechecksOnly[0] {
+		mihomo.RecheckBPSRequestPool(ctx)
+		return
+	}
 	s.syncBPSWarmPool(ctx)
 }

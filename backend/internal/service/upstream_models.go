@@ -237,6 +237,14 @@ func visibleUpstreamModelIDs(account *Account, models []string) []string {
 // snapshot. When no model is complete, the existing account snapshot is left
 // untouched.
 func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, account *Account) (*UpstreamModelCatalog, error) {
+	if account != nil && account.OpenAIRequestProxyEnabled() {
+		proxyCtx, _, release, err := s.openaiGatewayService.beginOpenAIModelCatalogProxy(ctx, account)
+		if err != nil {
+			return nil, newUpstreamModelSyncUpstreamError("Failed to request upstream model list", err)
+		}
+		defer release()
+		ctx = proxyCtx
+	}
 	// A gateway aggregates providers. Discovery must neither infer provider
 	// capabilities nor write metadata/health state; only explicit apply saves IDs.
 	if account != nil && (account.IsGateway() || account.Platform == PlatformGateway) {
@@ -1468,7 +1476,29 @@ func (s *AccountTestService) fetchAntigravityOAuthUpstreamModels(ctx context.Con
 	return dedupeAndSortModelIDs(models), body, nil
 }
 
-func (s *AccountTestService) doUpstreamModelsRequest(req *http.Request, proxyURL string, account *Account) (*http.Response, error) {
+func (s *AccountTestService) doUpstreamModelsRequest(req *http.Request, proxyURL string, account *Account) (result *http.Response, resultErr error) {
+	if account.OpenAIRequestProxyEnabled() {
+		ctx, selected, release, err := s.openaiGatewayService.beginOpenAIModelCatalogProxy(req.Context(), account)
+		if err != nil {
+			return nil, err
+		}
+		route, _ := openAIRequestProxyFromContext(ctx, account.ID)
+		req, err = route.bind(req.WithContext(ctx))
+		if err != nil {
+			release()
+			return nil, err
+		}
+		proxyURL = selected
+		defer func() {
+			route.observeFailure(req.Context(), result, resultErr)
+			if resultErr != nil || result == nil || result.Body == nil {
+				release()
+				return
+			}
+			route.track(result)
+			result.Body = &openAIRequestProxyOwnedBody{ReadCloser: result.Body, finish: release}
+		}()
+	}
 	if s.tlsFPProfileService == nil {
 		return s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, nil)
 	}

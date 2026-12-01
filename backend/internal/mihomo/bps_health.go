@@ -44,6 +44,7 @@ type bpsNodeHealth struct {
 	lastStreamFailure time.Time
 	revision          uint64
 	probing           chan struct{}
+	recheck           bool
 }
 
 // BPSLease keeps the selected exit alive until the response body closes.
@@ -51,14 +52,15 @@ type bpsNodeHealth struct {
 // even if a later request has rebound the same session.
 type BPSLease struct {
 	// Durable identity of a selected managed proxy; never contains its URL credentials.
-	ProxyID     int64
-	ProxyName   string
-	ProxyURL    string
-	manager     *Manager
-	node        string
-	generation  uint64
-	release     func()
-	failureOnce sync.Once
+	ProxyID        int64
+	ProxyName      string
+	ProxyURL       string
+	manager        *Manager
+	node           string
+	generation     uint64
+	healthRevision uint64
+	release        func()
+	failureOnce    sync.Once
 }
 
 func (l *BPSLease) Release() { l.release() }
@@ -274,6 +276,7 @@ func (m *Manager) checkBPSHealth(ctx context.Context, node, proxy string, force 
 		}
 		pending := make(chan struct{})
 		h.probing = pending
+		h.recheck = false
 		h.lastProbe = now
 		revision := h.revision
 		recovering := h.failures > 0
@@ -333,6 +336,7 @@ func (m *Manager) checkBPSHealth(ctx context.Context, node, proxy string, force 
 		}
 		if !canceled && !stale {
 			if probeErr == nil && successes >= needed {
+				h.revision++
 				h.failures = 0
 				h.lastFailureReason = ""
 				h.retryAfter = time.Time{}

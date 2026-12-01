@@ -153,19 +153,79 @@ func AcquireBPSStaticRequestLease(ctx context.Context, accountID int64, proxyIDs
 			// SetBPSStaticRequestGroups removes unconfigured idle accounts.
 		})
 	}
-	return &BPSLease{ProxyID: selected[best].ID, ProxyName: selected[best].Name, ProxyURL: m.bpsStatic[best], manager: m, node: best, generation: m.bpsHealthAtLocked(best, now).generation, release: release}, nil
+	health := m.bpsHealthAtLocked(best, now)
+	return &BPSLease{ProxyID: selected[best].ID, ProxyName: selected[best].Name, ProxyURL: m.bpsStatic[best], manager: m, node: best, generation: health.generation, healthRevision: health.revision, release: release}, nil
+}
+
+// ReportConnectFailure requests confirmation, not quarantine or business replay.
+// One health revision coalesces concurrent leases, and the existing warm worker
+// owns all probe goroutines and deadlines. A newer probe supersedes old leases.
+func (l *BPSLease) ReportConnectFailure() {
+	if l == nil || l.manager == nil || !l.manager.bpsStaticMode || l.ProxyID <= 0 {
+		return
+	}
+	l.failureOnce.Do(func() {
+		m := l.manager
+		m.bpsMu.Lock()
+		defer m.bpsMu.Unlock()
+		now := time.Now()
+		h := l.feedbackHealthLocked(now)
+		if h == nil || h.revision != l.healthRevision || h.probing != nil || h.recheck ||
+			m.bpsStatic[l.node] != l.ProxyURL || now.Before(h.retryAfter) {
+			return
+		}
+		h.recheck = true
+		if m.bpsRecheck == nil {
+			m.bpsRecheck = make(chan struct{}, 1)
+		}
+		select {
+		case m.bpsRecheck <- struct{}{}:
+		default:
+		}
+	})
+}
+
+// BPSRequestRechecks wakes the existing periodic worker without starting a
+// goroutine per failed request. Pending nodes remain in the original health map.
+func BPSRequestRechecks() <-chan struct{} {
+	m := bpsStaticManager
+	m.bpsMu.Lock()
+	defer m.bpsMu.Unlock()
+	if m.bpsRecheck == nil {
+		m.bpsRecheck = make(chan struct{}, 1)
+	}
+	return m.bpsRecheck
+}
+
+func RecheckBPSRequestPool(ctx context.Context) {
+	bpsStaticManager.warmBPSRequestGroups(ctx, true)
 }
 
 // Warming selected subsets is independent of the old global warm target. A
 // rotating cursor prevents large or unhealthy groups from starving other groups.
-func (m *Manager) warmBPSRequestGroups(ctx context.Context) {
+func (m *Manager) warmBPSRequestGroups(ctx context.Context, rechecksOnly ...bool) {
 	m.bpsWarmMu.Lock()
 	defer m.bpsWarmMu.Unlock()
 	m.bpsMu.Lock()
 	now := time.Now()
 	nodes := make([]string, 0)
 	seen := map[string]bool{}
-	for _, ids := range m.bpsRequests.groups {
+	if now.Before(m.bpsRequests.refreshedAt.Add(BPSStaticRequestMembershipMaxAge)) {
+		for _, p := range m.bpsRequests.records {
+			node := bpsStaticNodeKey(p.URL)
+			h := m.bpsHealth[node]
+			if h != nil && h.recheck && !seen[node] && m.bpsStatic[node] == p.URL &&
+				(p.ExpiresAt == nil || p.ExpiresAt.After(now)) && !m.bpsCoolingLocked(node, now) {
+				seen[node] = true
+				nodes = append(nodes, node)
+			}
+		}
+	}
+	groups := m.bpsRequests.groups
+	if len(rechecksOnly) > 0 && rechecksOnly[0] {
+		groups = nil
+	}
+	for _, ids := range groups {
 		for _, id := range ids {
 			p, ok := m.bpsRequests.records[id]
 			if !ok || (p.ExpiresAt != nil && !p.ExpiresAt.After(now)) {

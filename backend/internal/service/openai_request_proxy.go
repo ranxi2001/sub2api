@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"sync"
 
 	"github.com/Wei-Shaw/sub2api/internal/mihomo"
@@ -26,6 +28,32 @@ type openAIRequestProxyRoute struct {
 	cancelSends []context.CancelFunc
 	finished    bool
 	once        sync.Once
+}
+
+// A dial timeout is a reason to recheck the selected proxy, not to replay the
+// request or penalize its account. HTTP responses and caller cancellation do
+// not establish proxy failure. net/http marks proxy dial errors as proxyconnect;
+// other transports must identify the selected socket explicitly.
+func (r *openAIRequestProxyRoute) observeFailure(ctx context.Context, resp *http.Response, err error) {
+	if r == nil || r.lease == nil || resp != nil || ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	r.mu.Lock()
+	finished := r.finished
+	r.mu.Unlock()
+	if finished {
+		return
+	}
+	proxy, _ := url.Parse(r.proxy)
+	var op *net.OpError
+	for errors.As(err, &op) {
+		if op.Timeout() && (op.Op == "proxyconnect" ||
+			(op.Op == "dial" && op.Addr != nil && proxy != nil && op.Addr.String() == proxy.Host)) {
+			r.lease.ReportConnectFailure()
+			return
+		}
+		err = op.Err
+	}
 }
 
 func (r *openAIRequestProxyRoute) bind(req *http.Request) (*http.Request, error) {

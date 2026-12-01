@@ -7,12 +7,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/mihomo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -33,6 +35,59 @@ func (r *requestProxyAccountTestRepo) GetByID(context.Context, int64) (*Account,
 }
 func (r *requestProxyAccountTestRepo) UpdateExtra(context.Context, int64, map[string]any) error {
 	return nil
+}
+
+func TestOpenAIRequestProxyInferenceAndCatalogShareHealthFeedback(t *testing.T) {
+	gateway, account := localBPSRequestProxyFixture(t, 1, func(_ int, w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	account.Extra["openai_excel_bps"] = false
+	account.Extra[OpenAIProxyModeKey] = OpenAIProxyModeRequest
+	account.Extra[OpenAIProxyIDsKey] = []int64{1}
+	ctx, release, err := gateway.beginOpenAIRequestProxy(t.Context(), nil, account)
+	require.NoError(t, err)
+	t.Cleanup(release)
+	route, ok := openAIRequestProxyFromContext(ctx, account.ID)
+	require.True(t, ok)
+	dialTimeout := &net.OpError{Op: "proxyconnect", Net: "tcp", Err: context.DeadlineExceeded}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	route.observeFailure(canceled, nil, dialTimeout)
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		route.observeFailure(ctx, &http.Response{StatusCode: status}, dialTimeout)
+	}
+	select {
+	case <-mihomo.BPSRequestRechecks():
+		t.Fatal("caller cancellation or an upstream response requested a proxy recheck")
+	default:
+	}
+	requests := 0
+	upstream := &requestProxyAccountTestUpstream{HTTPUpstream: &nativeAttachmentUpstream{do: func(r *http.Request, proxy string, id int64, _ int) (*http.Response, error) {
+		requests++
+		require.NoError(t, r.Context().Err(), "the caller remains live when the proxy dial times out")
+		require.Equal(t, account.ID, id)
+		require.Equal(t, route.proxy, proxy)
+		return nil, dialTimeout
+	}}}
+	gateway.httpUpstream = upstream
+	_, _, err = forwardLocalBPSRequest(ctx, gateway, account, []byte(`{"model":"gpt-5.4","input":"hello","stream":true}`))
+	require.Error(t, err)
+	tests := &AccountTestService{httpUpstream: upstream, openaiGatewayService: gateway, cfg: upstreamModelSyncTestConfig()}
+	_, err = tests.FetchUpstreamSupportedModels(ctx, account)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Equal(t, 2, requests, "neither consumer replays the failed business request")
+	select {
+	case <-mihomo.BPSRequestRechecks():
+	default:
+		t.Fatal("selected proxy failure did not wake the existing health worker")
+	}
+	mihomo.RecheckBPSRequestPool(t.Context())
+	lease, err := mihomo.AcquireBPSStaticRequestLease(t.Context(), account.ID, []int64{1})
+	require.NoError(t, err, "successful confirmation keeps the exit usable")
+	lease.Release()
+	bound, ok := openAIRequestProxyFromContext(ctx, account.ID)
+	require.True(t, ok)
+	require.Same(t, route, bound)
 }
 
 func TestOpenAIRequestProxyAccountTestUsesSelectedExit(t *testing.T) {
