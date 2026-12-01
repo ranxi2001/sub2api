@@ -225,11 +225,12 @@ func (f *openAIRecoveryDisplayFilter) flush(match func(*openAIRecoveryDisplayDel
 // notices cannot turn an already-sent generation into permission to retry.
 type openAIRecoveryDisplayWriter struct {
 	gin.ResponseWriter
-	mu      sync.Mutex
-	filter  openAIRecoveryDisplayFilter
-	pending []byte
-	err     error
-	bypass  bool
+	mu            sync.Mutex
+	filter        openAIRecoveryDisplayFilter
+	pending       []byte
+	err           error
+	bypass        bool
+	rawErrorEvent bool
 }
 
 func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
@@ -237,6 +238,28 @@ func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	if w.err != nil {
 		return 0, w.err
+	}
+	// The passthrough reader writes event-name lines separately. An error
+	// header's physical Write can fail before its body reaches the capture
+	// writer; buffering it would falsely promote unknown status to the body's
+	// status. Error events need no display rewrite, so retain those boundaries.
+	line := strings.TrimSuffix(strings.TrimSuffix(string(p), "\n"), "\r")
+	errorHeader := line == "event: response.failed" || line == "event: response.incomplete" || line == "event: error"
+	if len(w.pending) == 0 && errorHeader && bytes.HasSuffix(p, []byte("\n")) {
+		for _, frame := range w.filter.flush(func(*openAIRecoveryDisplayDelta) bool { return true }) {
+			w.writeRaw(append(append([]byte("data: "), frame...), '\n', '\n'))
+		}
+		w.rawErrorEvent = true
+	}
+	if w.rawErrorEvent {
+		w.writeRaw(p)
+		if bytes.Equal(p, []byte("\n")) || bytes.Equal(p, []byte("\r\n")) || bytes.Contains(p, []byte("\n\n")) || bytes.Contains(p, []byte("\r\n\r\n")) {
+			w.rawErrorEvent = false
+		}
+		if w.err != nil {
+			return 0, w.err
+		}
+		return len(p), nil
 	}
 	for _, b := range p {
 		w.pending = append(w.pending, b)

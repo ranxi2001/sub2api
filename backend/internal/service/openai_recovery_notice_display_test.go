@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -189,4 +190,30 @@ func TestOpenAIRecoveryDisplayActualWebSocket(t *testing.T) {
 	}
 	require.Equal(t, "visible summary", text.String())
 	require.NoError(t, <-serverErrors)
+}
+
+type recoveryDisplayFailingHeaderWriter struct {
+	gin.ResponseWriter
+	writes []string
+}
+
+func (w *recoveryDisplayFailingHeaderWriter) Write(p []byte) (int, error) {
+	w.writes = append(w.writes, string(p))
+	return 0, errors.New("fixture downstream write failed")
+}
+
+func TestOpenAIRecoveryDisplayFailureHeaderWrite(t *testing.T) {
+	for _, event := range []string{"response.failed", "response.incomplete", "error"} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		underlying := &recoveryDisplayFailingHeaderWriter{ResponseWriter: c.Writer}
+		writer := &openAIRecoveryDisplayWriter{ResponseWriter: underlying}
+		header := "event: " + event + "\n"
+		n, err := writer.Write([]byte(header))
+		require.Error(t, err, "a failed header must not be acknowledged as buffered success")
+		require.Zero(t, n)
+		require.Equal(t, []string{header}, underlying.writes)
+		writer.finish()
+		require.Len(t, underlying.writes, 1, "cleanup cannot retry failed delivery")
+	}
 }
