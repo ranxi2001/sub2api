@@ -1,0 +1,20 @@
+{
+  "head": "e5d06d52d9212a291fe1aba40e17c9ecc7ee1c29",
+  "scope": "Actual complete EditAccountModal; offline synthetic account and API responses. Screenshot only; no server save or production verification.",
+  "errors": [],
+  "blocked": [],
+  "provenance": "Historical author capture at the original head e5d06d52d9212a291fe1aba40e17c9ecc7ee1c29; no new rendering or dynamic validation in this repair. EditAccountModal.vue is identical at original PR head 95c73ea6bce1fbcdecf32de6fa5d3817619609ac, but shared AccountRpmSettings.vue and its Chinese/English hints changed later. These captures do not validate those later changes. errors and blocked are original capture results.",
+  "screenshot_archive": "https://github.com/ranxi2001/sub2api/tree/95c73ea6bce1fbcdecf32de6fa5d3817619609ac/docs/screenshots/account-rpm-default",
+  "screenshots": {
+    "after": {
+      "url": "https://github.com/user-attachments/assets/c2494173-4c62-46c7-964c-0127cc07e933",
+      "sha256": "006a0ec17af4436f9b1769ecb600d6c96495af355677a9eb199f56a8c4f5179d",
+      "capture_source": "e5d06d52d9212a291fe1aba40e17c9ecc7ee1c29"
+    },
+    "disabled": {
+      "url": "https://github.com/user-attachments/assets/3e4019a5-3205-4926-8b0a-28c9b828ba5c",
+      "sha256": "aef8ff43940180fd1e666a952d6b1ec847f667e17a88e1cbdc604d207bc47cf8",
+      "capture_source": "e5d06d52d9212a291fe1aba40e17c9ecc7ee1c29"
+    }
+  }
+}

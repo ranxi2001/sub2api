@@ -64,7 +64,7 @@ export default {
     "acknowledge": "I understand; pause this reminder",
     "ackConfirm": "I have read this risk notice and understand that I need to review my key usage. Confirmation records the time and stops future email for this event. New events may trigger reminders; email already being sent may still arrive."
 },
-  tabs: { sources: 'Sources and recovery', config: 'Risk settings and access records' },
+  tabs: { sources: 'Sources and recovery', config: 'Risk settings', records: 'Access and block records' },
   stillRestricted: "The selected source still has state after recovery, possibly from a new finding. Review its current restrictions.",
   confirmUserScope: "This explicitly releases and resets ALL current security penalty states for this user, including sessions and policies outside this bounded page. It does not activate the account or change any IP/ACL policy. New findings may restrict the user again.",
   "title": "IP Audit",

@@ -9,7 +9,8 @@ const { createServer } = await import(pathToFileURL(join(root, 'node_modules/vit
 const { default: vue } = await import(pathToFileURL(join(root, 'node_modules/@vitejs/plugin-vue/dist/index.mjs')))
 const { chromium } = await import(pathToFileURL(process.env.SUB2API_PLAYWRIGHT_MODULE))
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-const baseline = process.env.EVIDENCE_BASE_SHA || execFileSync('git', ['rev-parse', 'HEAD^'], { encoding: 'utf8' }).trim()
+// This fixture asserts the historical bug, so a moving PR base is not a red baseline.
+const baseline = process.env.EVIDENCE_CN_REFRESH_BASE_SHA || '7cb006744619acba8f6920ca337e7319008a869a'
 const component = join(root, 'src/components/admin/operations/AccountOpsBalanceStatus.vue')
 const original = execFileSync('git', ['show', `${baseline}:frontend/src/components/admin/operations/AccountOpsBalanceStatus.vue`], { encoding: 'utf8' })
 const origin = 'http://127.0.0.1:4312', entry = join(root, '.cn-refresh-preview.js')

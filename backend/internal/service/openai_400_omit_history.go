@@ -79,8 +79,9 @@ func (s *OpenAIGatewayService) prepareOpenAI400HistoryRecovery(ctx context.Conte
 	if s.checkOpenAIAgentRecoveryRecords(ctx, r, r.delivery.binding) != nil {
 		return refuse("ownership_unavailable")
 	}
-	clean, changed := omitOpenAIHistoricalCiphertextForRecovery(body, true)
+	clean, changed, reason := inspectOpenAI400HistoryOmission(body, true)
 	if !changed {
+		d.Subreason = reason
 		return refuse("no_eligible_history")
 	}
 	if ctx.Err() != nil || (c.Request != nil && c.Request.Context().Err() != nil) {
@@ -128,45 +129,4 @@ func openAI400CurrentTaskReadable(item map[string]any) bool {
 		}
 	}
 	return false
-}
-
-// Reasoning ciphertext cannot be reconstituted. Preserve all supported visible
-// text in ordinary history, with an explicit loss marker; unknown shapes stop
-// recovery rather than silently dropping readable fields or attachments.
-func omitOpenAI400Reasoning(item map[string]any) (map[string]any, bool) {
-	for key := range item {
-		switch key {
-		case "type", "id", "status", "encrypted_content", "summary", "content":
-		default:
-			return nil, false
-		}
-	}
-	parts := []any{map[string]any{"type": "output_text", "text": openAIHistoricalCiphertextOmitted}}
-	for _, field := range []string{"summary", "content"} {
-		value := item[field]
-		if value == nil {
-			continue
-		}
-		if text, ok := value.(string); ok && field == "content" {
-			parts = append(parts, map[string]any{"type": "output_text", "text": text})
-			continue
-		}
-		items, ok := value.([]any)
-		if !ok {
-			return nil, false
-		}
-		for _, raw := range items {
-			part, ok := raw.(map[string]any)
-			if !ok || len(part) != 2 {
-				return nil, false
-			}
-			kind, _ := part["type"].(string)
-			text, ok := part["text"].(string)
-			if !ok || (kind != "summary_text" && kind != "reasoning_text" && kind != "text") {
-				return nil, false
-			}
-			parts = append(parts, map[string]any{"type": "output_text", "text": text})
-		}
-	}
-	return map[string]any{"type": "message", "role": "assistant", "content": parts}, true
 }

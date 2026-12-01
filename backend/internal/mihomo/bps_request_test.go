@@ -9,11 +9,91 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestBPSRequestConnectFailureRechecksOnceBeforeQuarantine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var probes, phase atomic.Int32
+		started, release := make(chan struct{}), make(chan struct{})
+		bpsStaticTestPool(t, func(ctx context.Context, _ string) error {
+			probes.Add(1)
+			switch phase.Load() {
+			case 1:
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			case 2:
+				return errors.New("proxy unreachable")
+			}
+			return nil
+		})
+		records := []BPSStaticProxy{{ID: 1, URL: "http://selected.invalid:8080"}}
+		SetBPSStaticProxyRecords(records)
+		SetBPSStaticRequestGroups(map[int64][]int64{300: {1}})
+		WarmBPSPools(t.Context(), 0, 1)
+		acquire := func() *BPSLease {
+			lease, err := AcquireBPSStaticRequestLease(t.Context(), 300, []int64{1})
+			require.NoError(t, err)
+			t.Cleanup(lease.Release)
+			return lease
+		}
+		stale := make([]*BPSLease, 16)
+		leases := make([]*BPSLease, 16)
+		for i := range leases {
+			stale[i] = acquire()
+			leases[i] = acquire()
+		}
+		phase.Store(1)
+		var reports sync.WaitGroup
+		for _, lease := range leases {
+			reports.Add(1)
+			go func() { defer reports.Done(); lease.ReportConnectFailure() }()
+		}
+		reports.Wait()
+		<-BPSRequestRechecks()
+		done := make(chan struct{})
+		go func() { RecheckBPSRequestPool(t.Context()); close(done) }()
+		<-started
+		acquire().Release() // A suspected failure cannot remove a verified exit.
+		close(release)
+		<-done
+		require.EqualValues(t, 2, probes.Load(), "concurrent failures share one successful confirmation")
+		acquire().Release()
+		for _, lease := range stale {
+			reports.Add(1)
+			go func() { defer reports.Done(); lease.ReportConnectFailure() }()
+		}
+		reports.Wait()
+		select {
+		case <-BPSRequestRechecks():
+			t.Fatal("an old lease requested another probe after a newer successful check")
+		default:
+		}
+
+		phase.Store(2)
+		acquire().ReportConnectFailure()
+		<-BPSRequestRechecks()
+		RecheckBPSRequestPool(t.Context())
+		_, err := AcquireBPSStaticRequestLease(t.Context(), 300, []int64{1})
+		require.Error(t, err, "confirmed failure must remove the selected exit")
+		require.EqualValues(t, 4, probes.Load())
+		time.Sleep(bpsFailureCooldown + time.Second)
+		phase.Store(3)
+		SetBPSStaticProxyRecords(records)
+		WarmBPSPools(t.Context(), 0, 1)
+		require.EqualValues(t, 6, probes.Load(), "the existing recovery path requires two successes")
+		acquire().Release()
+	})
+}
 
 // Real HTTP proxy endpoints observe the selected physical egress. The sole
 // injected boundary is the external HTTPS health probe, never selection.

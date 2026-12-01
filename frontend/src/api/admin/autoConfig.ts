@@ -32,6 +32,7 @@ export interface AutoConfig {
  priority: number
  load_factor: number
  concurrency: number
+ base_rpm?: number
  group_ids: number[]
  upgrade_enabled: boolean
  upgrade_group_ids: number[]

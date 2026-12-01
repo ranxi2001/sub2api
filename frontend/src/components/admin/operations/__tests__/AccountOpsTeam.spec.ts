@@ -20,6 +20,23 @@ describe('account operations team settings', () => {
   expect(saveAccountOpsNotificationSettings).toHaveBeenCalledWith({ recipient: 'one@example.test\nthree@example.test', email_name: '' })
   expect(wrapper.emitted('saved')).toHaveLength(1)
  })
+ it('appends deduplicated recipients to the current list and preserves its label', async () => {
+  vi.mocked(saveAccountOpsNotificationSettings).mockResolvedValue(config)
+  const wrapper = mount(EmailDialog, { props: { show: true, addRecipients: true, config: { ...config, email_name: 'On call' }, smtpConfigured: true }, global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } } } })
+  expect((wrapper.get('#account-ops-email').element as HTMLTextAreaElement).value).toBe('')
+  expect(wrapper.text()).toContain('one@example.test')
+  await wrapper.get('#account-ops-email').setValue('ONE@example.test;three@example.test, three@example.test')
+  await wrapper.setProps({ config: { ...config, recipient: config.recipient + ', four@example.test', email_name: 'Updated label' } })
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(saveAccountOpsNotificationSettings).toHaveBeenCalledWith({ recipient: 'one@example.test\ntwo@example.test\nfour@example.test\nthree@example.test', email_name: 'Updated label' })
+ })
+ it('rejects an addition exceeding ten unique recipients without saving', async () => {
+  const wrapper = mount(EmailDialog, { props: { show: true, addRecipients: true, config, smtpConfigured: true }, global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } } } })
+  await wrapper.get('#account-ops-email').setValue(Array.from({ length: 9 }, (_, i) => `new${i}@example.test`).join(';'))
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(saveAccountOpsNotificationSettings).not.toHaveBeenCalled()
+  expect(wrapper.emitted('error')).toEqual([['accountOps.emailLimitReached']])
+ })
  it('defaults existing OAuth to temporary and persists a long-term override', async () => {
   vi.mocked(setAccountOpsOAuthLifecycle).mockResolvedValue(undefined)
   const wrapper = mount(Lifecycle, { props: { account } })

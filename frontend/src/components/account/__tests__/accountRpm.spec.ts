@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { applyAccountRPMSettings } from '../accountRpm'
 
 describe('shared account RPM settings', () => {
+  it('uses 200 for an enabled strict limit and persists explicit disable on replacement', () => {
+    const extra: Record<string, unknown> = { unrelated: true }
+    applyAccountRPMSettings(extra, { enabled: true, baseRpm: null, strict: true })
+    expect(extra).toEqual({ unrelated: true, base_rpm: 200 })
+    applyAccountRPMSettings(extra, { enabled: false, baseRpm: 200, strict: true })
+    expect(extra).toEqual({ unrelated: true, base_rpm: 0 })
+  })
+
   it('preserves Anthropic strategy and buffer with the existing default limit', () => {
     const extra: Record<string, unknown> = { unrelated: true }
     applyAccountRPMSettings(extra, {

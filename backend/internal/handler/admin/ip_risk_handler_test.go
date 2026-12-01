@@ -69,16 +69,19 @@ func TestIPRiskHandlerDefaultAndPersistence(t *testing.T) {
 	require.JSONEq(t, `{"code":0,"message":"success","data":{"config":`+mustIPRiskJSON(t, iprisk.DefaultConfig())+`,"health":{"config_error":"","emergency_disabled":false,"redis_available":false},"current_ip":"198.51.100.1","current_peer_ip":"198.51.100.1","trusted_proxies_configured":true}}`, w.Body.String())
 	c := iprisk.DefaultConfig()
 	c.Whitelist = []string{"::ffff:192.0.2.1"}
+	c.WhitelistRules = []iprisk.Rule{{Network: "2001:db8::1/64", Note: "temporary office access", Enabled: true, ExpiresAt: 2000000037}}
 	c.BlockedCountries = []string{"us", "jp"}
 	w = ipRiskHandlerRequest(t, h.SaveIPRisk, http.MethodPut, c)
 	require.Equal(t, 200, w.Code)
 	require.Contains(t, repo.values[iprisk.SettingKey], `"192.0.2.1/32"`)
 	require.Contains(t, repo.values[iprisk.SettingKey], `"US","JP"`)
+	require.Contains(t, repo.values[iprisk.SettingKey], `"whitelist_rules":[{"network":"2001:db8::/64","note":"temporary office access","enabled":true,"expires_at":2000000037}]`)
 	// A fresh manager reads the saved setting rather than depending on process memory.
 	h.settingService.IPRisk = iprisk.New(h.settingService.IPRiskStore(), nil, nil, false)
 	w = ipRiskHandlerRequest(t, h.GetIPRisk, http.MethodGet, nil)
 	require.Equal(t, 200, w.Code)
 	require.Contains(t, w.Body.String(), `"192.0.2.1/32"`)
+	require.Contains(t, w.Body.String(), `"note":"temporary office access","enabled":true,"expires_at":2000000037`)
 }
 
 func TestIPRiskHandlerReportsTrustedClientAndTCPPeer(t *testing.T) {

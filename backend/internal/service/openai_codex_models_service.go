@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -1725,6 +1726,7 @@ type openAIModelsRequest struct {
 	accountConcurrency  int
 	useAPIKeyUpstream   bool
 	requestProxy        bool
+	requestProxyAccount *Account
 	// Cached bodies have already been converted to their requested format.
 	standardModelsList bool
 }
@@ -1939,6 +1941,13 @@ func (s *OpenAIGatewayService) fetchNativeCodexModelsManifestWithPolicy(ctx cont
 		useAPIKeyUpstream:   useAPIKeyUpstream,
 		requestProxy:        requestProxy,
 	}
+	if requestProxy {
+		snapshot := *account
+		snapshot.Extra = maps.Clone(account.Extra)
+		snapshot.Extra[OpenAIProxyModeKey] = OpenAIProxyModeRequest
+		snapshot.Extra[OpenAIProxyIDsKey] = append([]int64(nil), account.OpenAIRequestProxyIDs()...)
+		request.requestProxyAccount = &snapshot
+	}
 	if !useCache {
 		request.headers.Del("If-None-Match")
 		request.headers.Set("Cache-Control", "no-cache")
@@ -2035,7 +2044,8 @@ func (s *OpenAIGatewayService) fetchCachedOpenAIModels(ctx context.Context, requ
 	if state == openAIModelsCacheFresh {
 		return openAIModelsResponseForClient(manifest, ifNoneMatch), nil
 	}
-	if HasAPIKeyAdmissionOwner(ctx) {
+	_, proxyBound := openAIRequestProxyFromContext(ctx, request.accountID)
+	if HasAPIKeyAdmissionOwner(ctx) || proxyBound {
 		// A background singleflight has no request-capacity owner. Limited
 		// callers share completed cache entries, but own and join their refresh
 		// independently so cancellation cannot strand work or cancel a peer.
@@ -2115,6 +2125,15 @@ func (s *OpenAIGatewayService) fetchCodexModelsManifestUpstreamForRequest(reques
 }
 
 func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, request openAIModelsRequest, ifNoneMatch string) (*OpenAIModelsResponse, error) {
+	if request.requestProxy {
+		var release func()
+		var err error
+		ctx, request.proxyURL, release, err = s.beginOpenAIModelCatalogProxy(ctx, request.requestProxyAccount)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, codexModelsManifestRequestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, request.url, nil)
@@ -2124,6 +2143,19 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 	req.Header = request.headers.Clone()
 	if ifNoneMatch = strings.TrimSpace(ifNoneMatch); ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
+	}
+
+	var route *openAIRequestProxyRoute
+	if request.requestProxy {
+		var found bool
+		route, found = openAIRequestProxyFromContext(reqCtx, request.accountID)
+		if !found {
+			return nil, errOpenAIRequestProxyUnavailable
+		}
+		req, err = route.bind(req)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var resp *http.Response
@@ -2152,6 +2184,10 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 			resp, err = client.Do(req)
 		}
 	}
+	if route != nil {
+		route.complete(reqCtx, resp, err, nil)
+	}
+
 	if err != nil {
 		return nil, &codexModelsManifestUpstreamError{
 			err:       infraerrors.New(http.StatusBadGateway, "OPENAI_CODEX_MODELS_UPSTREAM_FAILED", "模型列表请求失败，请稍后重试"),
@@ -2802,7 +2838,13 @@ func validateCodexModelsManifestEnvelope(body []byte) error {
 
 func buildOpenAIModelsCacheKey(request openAIModelsRequest) string {
 	hasher := sha256.New()
-	_, _ = fmt.Fprintf(hasher, "%d\n%d\n%t\n%t\n%s\n%s\n", request.accountID, request.credentialAccountID, request.standardModelsList, request.requestProxy, request.proxyURL, request.url)
+	proxyScope := request.proxyURL
+	if request.requestProxy && request.requestProxyAccount != nil {
+		ids := request.requestProxyAccount.OpenAIRequestProxyIDs()
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		proxyScope = fmt.Sprint(ids)
+	}
+	_, _ = fmt.Fprintf(hasher, "%d\n%d\n%t\n%t\n%s\n%s\n", request.accountID, request.credentialAccountID, request.standardModelsList, request.requestProxy, proxyScope, request.url)
 	headerNames := make([]string, 0, len(request.headers))
 	for name := range request.headers {
 		headerNames = append(headerNames, name)

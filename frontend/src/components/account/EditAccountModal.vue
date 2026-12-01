@@ -2230,19 +2230,26 @@
           />
           <p class="input-hint">{{ t('admin.accounts.groupBillingRateMultiplierHint') }}</p>
         </div>
+        <div v-if="editingAccount?.platform === 'openai' && editingAccount?.type === 'oauth'" data-testid="account-rpm-setting">
+          <div class="flex items-center gap-2">
+            <label for="edit-account-rpm-limit" class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.label') }}</label>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountRPMDefault" :user-id="authStore.user?.id" />
+          </div>
+          <input
+            id="edit-account-rpm-limit"
+            v-model.number="baseRpm"
+            type="number"
+            min="0"
+            max="10000"
+            step="1"
+            class="input"
+            data-testid="account-rpm-limit"
+            placeholder="0"
+          />
+          <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.editOpenaiHint') }}</p>
+        </div>
       </div>
       <ProbePenaltySettings v-if="editingAccount?.platform === 'anthropic'" v-model:enabled="probePenaltyEnabled" v-model:minimum="probePenaltyMinimum" />
-      <!-- OpenAI OAuth RPM limit -->
-      <div
-        v-if="editingAccount?.platform === 'openai' && editingAccount?.type === 'oauth'"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600"
-      >
-        <AccountRpmSettings
-          v-model:enabled="rpmLimitEnabled"
-          v-model:base-rpm="baseRpm"
-          strict
-        />
-      </div>
 
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <label class="input-label">{{ t('admin.accounts.expiresAt') }}</label>
@@ -6312,10 +6319,9 @@ function loadQuotaControlSettings(account: Account) {
 
   // OpenAI OAuth only uses the shared RPM fields; Anthropic uses the full quota controls below.
   if (account.platform === 'openai' && account.type === 'oauth') {
-    if (account.base_rpm != null && account.base_rpm > 0) {
-      rpmLimitEnabled.value = true
-      baseRpm.value = account.base_rpm
-    }
+    // Preserve explicit zero (disabled), including when the DTO omits base_rpm.
+    const savedRPM = account.extra?.base_rpm ?? account.base_rpm
+    baseRpm.value = savedRPM == null ? 0 : Number(savedRPM)
     return
   }
 
@@ -6629,6 +6635,14 @@ const handleSubmit = async () => {
     return
   }
   const accountID = editingAccount.value.id
+  if (editingAccount.value.platform === 'openai' && editingAccount.value.type === 'oauth') {
+    const rpm = baseRpm.value == null || String(baseRpm.value).trim() === '' ? 0 : Number(baseRpm.value)
+    if (!Number.isInteger(rpm) || rpm < 0 || rpm > 10000) {
+      appStore.showError(t('admin.accounts.quotaControl.rpmLimit.invalidLimit'))
+      return
+    }
+    baseRpm.value = rpm
+  }
   if (editingAccount.value.platform === 'openai' && editingAccount.value.type === 'oauth' && !isSparkShadow.value && (excelBPSEnabled.value || excelBPS403RecoveryPending.value) && excelBPSAutoDisableOn403.value && excelBPSAutoRecoverOn403.value && !isValidBPSRecoveryInterval(excelBPSRecoveryIntervalMinutes.value)) {
     appStore.showError(t('admin.accounts.openai.excelBPS403RecoveryIntervalInvalid'))
     return
@@ -7267,7 +7281,7 @@ const handleSubmit = async () => {
       }
       if (editingAccount.value.type === 'oauth') {
         applyAccountRPMSettings(newExtra, {
-          enabled: rpmLimitEnabled.value,
+          enabled: baseRpm.value !== 0,
           baseRpm: baseRpm.value,
           strict: true
         })

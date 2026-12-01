@@ -424,6 +424,30 @@ describe('account operations tabs and independent saves', () => {
     expect(wrapper.find('#account-ops-email').exists()).toBe(true)
     wrapper.unmount()
   })
+  it('adds another email when one exists even without an available robot slot', async () => {
+    vi.mocked(getAccountOpsSettings).mockResolvedValue({ ...settings(), config: { ...config, recipient: 'ops@example.test', email_name: 'Team', webhooks: Array.from({ length: 5 }, (_, i) => ({ id: `hook-${i}`, provider: 'custom', enabled: true })) }, encryption_key_configured: false })
+    const wrapper = create(); await flushPromises()
+    expect(wrapper.get('[data-testid="account-ops-add-channel"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-testid="account-ops-add-channel"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-testid="add-channel-email"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-testid="add-channel-email"]').trigger('click'); await flushPromises()
+    await wrapper.get('#account-ops-email').setValue('oncall@example.test')
+    await wrapper.get('#account-ops-email-form').trigger('submit'); await flushPromises()
+    expect(saveAccountOpsNotificationSettings).toHaveBeenCalledWith({ recipient: 'ops@example.test\noncall@example.test', email_name: 'Team' })
+    expect(wrapper.get('[data-testid="account-ops-email-channel"]').text()).toContain('ops@example.test')
+    expect(wrapper.get('[data-testid="account-ops-email-channel"]').text()).toContain('oncall@example.test')
+    wrapper.unmount()
+  })
+
+  it('disables additions at ten emails while retaining the edit entry', async () => {
+    vi.mocked(getAccountOpsSettings).mockResolvedValue({ ...settings(), config: { ...config, recipient: Array.from({ length: 10 }, (_, i) => `ops${i}@example.test`).join(',') }, encryption_key_configured: false })
+    const wrapper = create(); await flushPromises()
+    expect(wrapper.get('[data-testid="account-ops-add-channel"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="edit-email-channel"]').trigger('click'); await flushPromises()
+    expect((wrapper.get('#account-ops-email').element as HTMLTextAreaElement).value.split('\n')).toHaveLength(10)
+    wrapper.unmount()
+  })
+
   it('offers only email and Webhook and opens an automatic Webhook editor', async () => {
     const wrapper = create(); await flushPromises()
     await wrapper.get('[data-testid="account-ops-add-channel"]').trigger('click'); await flushPromises()

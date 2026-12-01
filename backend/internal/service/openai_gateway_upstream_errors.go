@@ -141,6 +141,13 @@ func isOpenAITransientProcessingError(upstreamStatusCode int, upstreamMsg string
 		if strings.Contains(lower, "an error occurred while processing your request") {
 			return true
 		}
+		// 兼容型上游（多为中转池）在「当前账号不支持本次请求形态」时会回
+		// "The request could not be processed. Please check the request parameters."
+		// 同一份请求换一个账号往往能成功，属于账号级失败而非请求本身有错，
+		// 因此按可切换账号处理，避免被误判为不可重试而直接放弃。
+		if strings.Contains(lower, "the request could not be processed") {
+			return true
+		}
 		return strings.Contains(lower, "you can retry your request") &&
 			strings.Contains(lower, "help.openai.com") &&
 			strings.Contains(lower, "request id")

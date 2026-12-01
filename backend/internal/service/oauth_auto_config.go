@@ -43,6 +43,7 @@ type OAuthAutoConfig struct {
 	Priority                                       int                          `json:"priority"`
 	LoadFactor                                     int                          `json:"load_factor"`
 	Concurrency                                    int                          `json:"concurrency"`
+	BaseRPM                                        int                          `json:"base_rpm"`
 	GroupIDs                                       []int64                      `json:"group_ids"`
 	UpgradeEnabled                                 bool                         `json:"upgrade_enabled"`
 	UpgradeGroupIDs                                []int64                      `json:"upgrade_group_ids"`
@@ -63,12 +64,15 @@ func (c *OAuthAutoConfig) UnmarshalJSON(data []byte) error {
 	if raw, exists := fields[OpenAIDisableSchedulingOn4297dThresholdExtraKey]; exists && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return errors.New("7d scheduling threshold must be a number")
 	}
+	if raw, exists := fields["base_rpm"]; exists && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return errors.New("base RPM must be an integer")
+	}
 	return json.Unmarshal(data, (*configJSON)(c))
 }
 
 func DefaultOAuthAutoConfig() OAuthAutoConfig {
 	wsMode, wsSSEAcceleration := OpenAIWSIngressModeCtxPool, false
-	return OAuthAutoConfig{APIKeyDisposition: DefaultOAuthAPIKeyDispositionConfig(), OpenAIAPIKeyFallback: DefaultOpenAIAPIKeyFallbackConfig(), OpenAIDisableSchedulingOn4297dThresholdPercent: DefaultOpenAIDisableSchedulingOn4297dThresholdPercent, DegradationAction: DefaultOAuthDegradationConfig(), OpenAIWSMode: &wsMode, OpenAIWSSSEAcceleration: &wsSSEAcceleration, OpenAITwoFAAdmission: DefaultOpenAITwoFAAdmissionConfig(), ModelMappings: defaultOAuthModelMappings(PlatformOpenAI), ModelBilling: DefaultModelBillingConfig(), ExcelBPS: DefaultExcelBPSDefaults(), Platform: PlatformOpenAI, Priority: 50, LoadFactor: 1, Concurrency: 3, CostMultiplier: 0.07, GroupIDs: []int64{}, UpgradeGroupIDs: []int64{}, SuccessesPerStep: 20, UpgradeStep: 1, MaxConcurrency: 100, CooldownSeconds: 60}
+	return OAuthAutoConfig{APIKeyDisposition: DefaultOAuthAPIKeyDispositionConfig(), OpenAIAPIKeyFallback: DefaultOpenAIAPIKeyFallbackConfig(), OpenAIDisableSchedulingOn4297dThresholdPercent: DefaultOpenAIDisableSchedulingOn4297dThresholdPercent, DegradationAction: DefaultOAuthDegradationConfig(), OpenAIWSMode: &wsMode, OpenAIWSSSEAcceleration: &wsSSEAcceleration, OpenAITwoFAAdmission: DefaultOpenAITwoFAAdmissionConfig(), ModelMappings: defaultOAuthModelMappings(PlatformOpenAI), ModelBilling: DefaultModelBillingConfig(), ExcelBPS: DefaultExcelBPSDefaults(), Platform: PlatformOpenAI, Priority: 50, LoadFactor: 1, Concurrency: 3, BaseRPM: 200, CostMultiplier: 0.07, GroupIDs: []int64{}, UpgradeGroupIDs: []int64{}, SuccessesPerStep: 20, UpgradeStep: 1, MaxConcurrency: 100, CooldownSeconds: 60}
 }
 func ValidateOAuthAutoConfig(c OAuthAutoConfig) error {
 	if err := c.APIKeyDisposition.Validate(); err != nil {
@@ -110,6 +114,9 @@ func ValidateOAuthAutoConfig(c OAuthAutoConfig) error {
 	}
 	if c.Priority < 0 || c.Priority > 10000 || c.LoadFactor < 1 || c.LoadFactor > 10000 || c.Concurrency < 1 || c.Concurrency > 10000 {
 		return bad("priority must be 0–10000; concurrency and load factor must be 1–10000")
+	}
+	if c.BaseRPM < 0 || c.BaseRPM > 10000 {
+		return bad("base RPM must be 0–10000")
 	}
 	if _, ok := accountCostMultiplierNumber(c.CostMultiplier); !ok {
 		return bad("cost multiplier must be a finite number between 0 and 1000000")
@@ -278,6 +285,8 @@ func (s *adminServiceImpl) ApplyOAuthAutoConfig(ctx context.Context, input *Crea
 	input.Extra["auto_config_initial_revision"] = c.Revision
 	input.Extra[AccountCostMultiplierExtraKey] = c.CostMultiplier
 	if input.Platform == PlatformOpenAI {
+		// Initial configuration owns the account limit, including explicit zero.
+		input.Extra["base_rpm"] = c.BaseRPM
 		input.Extra[OpenAITOTPRotateOn429ExtraKey] = c.OpenAITOTPRotateOn429
 		input.Extra[OpenAIDisableSchedulingOn429ExtraKey] = c.OpenAIDisableSchedulingOn429
 		input.Extra[OpenAIDisableSchedulingOn4297dThresholdExtraKey] = c.OpenAIDisableSchedulingOn4297dThresholdPercent

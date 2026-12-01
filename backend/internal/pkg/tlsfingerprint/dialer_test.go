@@ -13,7 +13,9 @@ package tlsfingerprint
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -188,49 +190,51 @@ func TestDialerWithProfile(t *testing.T) {
 	}
 }
 
-// TestHTTPProxyDialerBasic tests HTTP proxy dialer creation.
-// Note: This is a unit test - actual proxy testing requires a proxy server.
-func TestHTTPProxyDialerBasic(t *testing.T) {
-	profile := &Profile{
-		Name:         "Test Profile",
-		EnableGREASE: false,
-	}
-
-	// Test that dialer is created without panic
-	proxyURL := mustParseURL("http://proxy.example.com:8080")
-	dialer := NewHTTPProxyDialer(profile, proxyURL)
-
-	if dialer == nil {
-		t.Fatal("expected dialer to be created")
-	}
-	if dialer.profile != profile {
-		t.Error("expected profile to be set")
-	}
-	if dialer.proxyURL != proxyURL {
-		t.Error("expected proxyURL to be set")
-	}
-}
-
-// TestSOCKS5ProxyDialerBasic tests SOCKS5 proxy dialer creation.
-// Note: This is a unit test - actual proxy testing requires a proxy server.
-func TestSOCKS5ProxyDialerBasic(t *testing.T) {
-	profile := &Profile{
-		Name:         "Test Profile",
-		EnableGREASE: false,
-	}
-
-	// Test that dialer is created without panic
-	proxyURL := mustParseURL("socks5://proxy.example.com:1080")
-	dialer := NewSOCKS5ProxyDialer(profile, proxyURL)
-
-	if dialer == nil {
-		t.Fatal("expected dialer to be created")
-	}
-	if dialer.profile != profile {
-		t.Error("expected profile to be set")
-	}
-	if dialer.proxyURL != proxyURL {
-		t.Error("expected proxyURL to be set")
+func TestHTTPProxyAndSOCKSDialTimeoutStage(t *testing.T) {
+	for _, scheme := range []string{"http", "socks5"} {
+		for _, stage := range []string{"dial", "handshake"} {
+			t.Run(scheme+"/"+stage, func(t *testing.T) {
+				proxyURL := mustParseURL(scheme + "://proxy.example:8080")
+				dial := func(_ context.Context, network, addr string) (net.Conn, error) {
+					if addr != proxyURL.Host || network != "tcp" {
+						t.Fatalf("unexpected dial %s %s", network, addr)
+					}
+					if stage == "dial" {
+						resolved := &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 8080}
+						return nil, &net.OpError{Op: "dial", Net: network, Addr: resolved, Err: context.DeadlineExceeded}
+					}
+					client, peer := net.Pipe()
+					t.Cleanup(func() { _ = peer.Close() })
+					go func() {
+						_, _ = peer.Read(make([]byte, 4096)) // Accept the first handshake write.
+						_ = client.SetReadDeadline(time.Now())
+						_, _ = io.Copy(io.Discard, peer)
+					}()
+					return client, nil
+				}
+				httpDialer := NewHTTPProxyDialer(&Profile{}, proxyURL)
+				httpDialer.dialTCP = dial
+				connect := httpDialer.DialTLSContext
+				if scheme == "socks5" {
+					socksDialer := NewSOCKS5ProxyDialer(&Profile{}, proxyURL)
+					socksDialer.dialTCP = dial
+					connect = socksDialer.DialTLSContext
+				}
+				_, err := connect(t.Context(), "tcp", "models.example:443")
+				var timedOut, tagged bool
+				for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+					if e, ok := cause.(net.Error); ok && e.Timeout() {
+						timedOut = true
+					}
+					if op, ok := cause.(*net.OpError); ok && op.Op == "proxyconnect" {
+						tagged = true
+					}
+				}
+				if t.Context().Err() != nil || !timedOut || tagged != (stage == "dial") {
+					t.Fatalf("stage=%s caller=%v timeout=%t proxyconnect=%t error=%v", stage, t.Context().Err(), timedOut, tagged, err)
+				}
+			})
+		}
 	}
 }
 

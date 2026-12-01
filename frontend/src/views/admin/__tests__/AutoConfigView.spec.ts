@@ -32,7 +32,7 @@ vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn(), list: vi.fn() }))
 vi.mock('@/api/admin/accounts', () => ({ list: vi.fn() }))
 const fallbackPicker = '[data-testid="apikey-fallback-account-picker"]'
 const fallbackAccountInput = (id: number) => `${fallbackPicker} [data-account-id="${id}"] input`
-const config: AutoConfig = { apikey_disposition: oauthAPIKeyDispositionPayload(), openai_apikey_fallback: defaultOpenAIAPIKeyFallbackConfig(), degradation_action: defaultOAuthDegradationConfig(), openai_ws_mode: 'ctx_pool', openai_ws_sse_acceleration: false, openai_totp_rotate_on_429: false, openai_disable_scheduling_on_429: false, openai_disable_scheduling_on_429_7d_threshold_percent: 98, openai_two_fa_admission: defaultOpenAITwoFAAdmissionConfig(), model_billing: defaultModelBillingConfig(), model_mappings: defaultOAuthModelMappings('openai'), excel_bps: defaultExcelBPSDefaults(), enabled: false, platform: 'openai', priority: 50, load_factor: 1, concurrency: 3, cost_multiplier: 0.07, group_ids: [], upgrade_enabled: false, upgrade_group_ids: [], successes_per_step: 20, upgrade_step: 1, max_concurrency: 100, cooldown_seconds: 60, revision: '' }
+const config: AutoConfig = { apikey_disposition: oauthAPIKeyDispositionPayload(), openai_apikey_fallback: defaultOpenAIAPIKeyFallbackConfig(), degradation_action: defaultOAuthDegradationConfig(), openai_ws_mode: 'ctx_pool', openai_ws_sse_acceleration: false, openai_totp_rotate_on_429: false, openai_disable_scheduling_on_429: false, openai_disable_scheduling_on_429_7d_threshold_percent: 98, openai_two_fa_admission: defaultOpenAITwoFAAdmissionConfig(), model_billing: defaultModelBillingConfig(), model_mappings: defaultOAuthModelMappings('openai'), excel_bps: defaultExcelBPSDefaults(), enabled: false, platform: 'openai', priority: 50, load_factor: 1, concurrency: 3, base_rpm: 200, cost_multiplier: 0.07, group_ids: [], upgrade_enabled: false, upgrade_group_ids: [], successes_per_step: 20, upgrade_step: 1, max_concurrency: 100, cooldown_seconds: 60, revision: '' }
 beforeEach(() => {
  localStorage.clear(); setActivePinia(createPinia())
  vi.resetAllMocks(); vi.mocked(listAccounts).mockResolvedValue({ items: [], page: 1, page_size: 100, pages: 0, total: 0 }); vi.mocked(listQualityPlans).mockResolvedValue([]); state.auth = reactive({ user: { id: 1, role: 'admin' } })
@@ -1006,5 +1006,54 @@ describe('initial model selection real page interactions', () => {
   await w.get('form').trigger('submit'); await flushPromises()
   expect(vi.mocked(saveAutoConfig).mock.calls.at(-1)![0].selected_models).toContain('custom-model')
   w.unmount()
+ })
+})
+
+describe('OAuth initial RPM configuration', () => {
+ it('defaults missing configuration to 200, saves a custom limit and retains explicit zero on reload', async () => {
+  const legacy = { ...config }; delete legacy.base_rpm
+  vi.mocked(getAutoConfig).mockResolvedValueOnce(legacy)
+  const w = mount(AutoConfigView); await flushPromises()
+  expect(w.get<HTMLInputElement>('[data-testid="base_rpm"]').element.value).toBe('200')
+  await w.get('[data-testid="base_rpm"]').setValue(75)
+  await w.get('form').trigger('submit'); await flushPromises()
+  expect(saveAutoConfig).toHaveBeenLastCalledWith(expect.objectContaining({ base_rpm: 75 }))
+  expect(w.get<HTMLInputElement>('[data-testid="base_rpm"]').element.value).toBe('75')
+  await w.get('[data-testid="base_rpm"]').setValue(0)
+  await w.get('form').trigger('submit'); await flushPromises()
+  const saved = vi.mocked(saveAutoConfig).mock.calls.at(-1)![0]
+  expect(saved.base_rpm).toBe(0)
+  w.unmount()
+  vi.mocked(getAutoConfig).mockResolvedValueOnce(saved)
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(reloaded.get<HTMLInputElement>('[data-testid="base_rpm"]').element.value).toBe('0')
+  await reloaded.get('[data-testid="platform"]').setValue('anthropic')
+  expect(reloaded.find('[data-testid="base_rpm"]').exists()).toBe(false)
+  await reloaded.get('[data-testid="platform"]').setValue('openai')
+  expect(reloaded.get<HTMLInputElement>('[data-testid="base_rpm"]').element.value).toBe('0')
+  reloaded.unmount()
+ })
+ it.each([-1, 10001, 1.5, ''])('rejects invalid RPM %s without saving', async value => {
+  const w = mount(AutoConfigView); await flushPromises()
+  await w.get('[data-testid="base_rpm"]').setValue(value)
+  await w.get('form').trigger('submit'); await flushPromises()
+  expect(saveAutoConfig).not.toHaveBeenCalled()
+  expect(w.text()).toContain('autoConfig.rpm.invalid')
+  w.unmount()
+ })
+ it('keeps the RPM notice independent of the account editor announcement and persists dismissal', async () => {
+  useNewFeatureNoticeStore().dismiss(1, NEW_FEATURE_NOTICES.accountRPMDefault)
+  const w = mount(AutoConfigView); await flushPromises()
+  const badge = w.get('[data-testid="auto-rpm-setting"]').getComponent(NewFeatureBadge)
+  expect(badge.props('noticeId')).toBe(NEW_FEATURE_NOTICES.oauthInitialRPM)
+  expect(badge.find('button').exists()).toBe(true)
+  await badge.get('button').trigger('click')
+  w.unmount(); setActivePinia(createPinia())
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(reloaded.get('[data-testid="auto-rpm-setting"]').getComponent(NewFeatureBadge).find('button').exists()).toBe(false)
+  expect(useNewFeatureNoticeStore().isDismissed(1, NEW_FEATURE_NOTICES.accountRPMDefault)).toBe(true)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'rpm-next-fixture', userId: 1 } })
+  expect(future.find('button').exists()).toBe(true)
+  reloaded.unmount(); future.unmount()
  })
 })

@@ -18,12 +18,13 @@ export function applyAccountRPMSettings(
     else delete extra[key]
   }
   if (!settings.enabled) {
-    clear('base_rpm', 0)
+    if (settings.strict) extra.base_rpm = 0
+    else clear('base_rpm', 0)
     clear('rpm_strategy', '')
     clear('rpm_sticky_buffer', 0)
     return
   }
-  extra.base_rpm = settings.baseRpm != null && settings.baseRpm > 0 ? settings.baseRpm : 15
+  extra.base_rpm = settings.baseRpm != null && settings.baseRpm > 0 ? settings.baseRpm : (settings.strict ? 200 : 15)
   if (settings.strict) {
     clear('rpm_strategy', '')
     clear('rpm_sticky_buffer', 0)
