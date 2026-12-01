@@ -27,10 +27,10 @@
      <p>{{ t('aiOpsFoundation.backupOrder') }}</p>
      <label v-for="account in snapshot.candidates.filter(a=>a.backup_eligible && a.group_ids.length===1)" :key="account.account_id" class="flex items-center gap-2"><input v-model="selected" type="checkbox" :value="account.account_id" />{{ account.name }} #{{ account.account_id }}</label>
      <p v-if="!snapshot.candidates.some(a=>a.backup_eligible && a.group_ids.length===1)">{{ t('aiOpsFoundation.noBackup') }}</p>
-     <label class="block">{{ t('aiOpsFoundation.mode') }} <select v-model="mode" class="input"><option value="disabled">{{ t('aiOpsFoundation.disabled') }}</option><option value="observe">{{ t('aiOpsFoundation.observe') }}</option><option value="automatic" :disabled="!controlEnabled">{{ t('aiOpsFoundation.automatic') }}</option></select></label>
+     <label class="block">{{ t('aiOpsFoundation.mode') }} <select v-model="mode" class="input" data-testid="ai-foundation-mode"><option value="disabled">{{ t('aiOpsFoundation.disabled') }}</option><option value="observe">{{ t('aiOpsFoundation.observe') }}</option><option value="automatic" :disabled="!controlEnabled">{{ t('aiOpsFoundation.automatic') }}</option></select></label>
      <div class="grid gap-3 sm:grid-cols-2"><label>{{ t('aiOpsFoundation.minErrors') }}<input v-model.number="minErrors" type="number" min="1" max="10000" class="input w-full" /></label><label>{{ t('aiOpsFoundation.confirmSeconds') }}<input v-model.number="confirmationSeconds" type="number" min="15" max="600" class="input w-full" /></label><label>{{ t('aiOpsFoundation.cooldownSeconds') }}<input v-model.number="cooldownSeconds" type="number" min="60" max="86400" class="input w-full" /></label><label>{{ t('aiOpsFoundation.dailyLimit') }}<input v-model.number="dailyLimit" type="number" min="1" max="100" class="input w-full" /></label></div>
      <p class="text-xs text-gray-500">{{ t('aiOpsFoundation.defaults' , { errors: minErrors, confirm: confirmationSeconds, cooldown: cooldownSeconds, limit: dailyLimit }) }}</p>
-     <label class="flex gap-2"><input v-model="consent" type="checkbox" />{{ t('aiOpsFoundation.consent') }}</label>
+     <label class="flex gap-2"><input v-model="consent" type="checkbox" data-testid="ai-foundation-consent" />{{ t('aiOpsFoundation.consent') }}</label>
      <button type="button" class="btn btn-primary" :disabled="saving || !consent || staleScope || policyReadFailed" data-testid="ai-foundation-save" @click="save">{{ t('aiOpsFoundation.save') }}</button>
      <p v-if="saved" role="status">{{ t('aiOpsFoundation.saved') }}</p>
     </div>
@@ -91,7 +91,7 @@ async function save(){
  if(!snapshot.value||staleScope.value||!consent.value||policyReadFailed.value)return
  const previous=editingPolicy.value
  const p:FallbackPolicy={id:previous?.id??0,revision:previous?.revision??0,group_id:snapshot.value.scope.group_id,model:snapshot.value.scope.model,mode:mode.value,
- backups:selected.value.map(id=>({account_id:id,revision:snapshot.value!.candidates.find(a=>a.account_id===id)?.revision??-1})),min_errors:minErrors.value,confirmation_seconds:confirmationSeconds.value,cooldown_seconds:cooldownSeconds.value,daily_limit:dailyLimit.value}
+ backups:selected.value.map(id=>({account_id:id,revision:snapshot.value!.candidates.find(a=>a.account_id===id)?.revision??previous?.backups.find(b=>b.account_id===id)?.revision??-1})),min_errors:minErrors.value,confirmation_seconds:confirmationSeconds.value,cooldown_seconds:cooldownSeconds.value,daily_limit:dailyLimit.value}
  saving.value=true;error.value='';consent.value=false
  try{const result=await aiOpsFoundationAPI.save(p);if(alive){editingPolicy.value=result;saved.value=true;await loadMeta()}}catch{if(alive){policyReadFailed.value=true;error.value=t('aiOpsFoundation.saveUnknown')}}finally{if(alive)saving.value=false}
 }
