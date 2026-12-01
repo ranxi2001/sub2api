@@ -1490,13 +1490,7 @@ func (s *AccountTestService) doUpstreamModelsRequest(req *http.Request, proxyURL
 		}
 		proxyURL = selected
 		defer func() {
-			route.observeFailure(req.Context(), result, resultErr)
-			if resultErr != nil || result == nil || result.Body == nil {
-				release()
-				return
-			}
-			route.track(result)
-			result.Body = &openAIRequestProxyOwnedBody{ReadCloser: result.Body, finish: release}
+			route.complete(req.Context(), result, resultErr, release)
 		}()
 	}
 	if s.tlsFPProfileService == nil {

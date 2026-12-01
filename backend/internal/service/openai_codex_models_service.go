@@ -1922,14 +1922,10 @@ func (s *OpenAIGatewayService) fetchNativeCodexModelsManifestWithPolicy(ctx cont
 	proxyURL := ""
 	requestProxy := account.OpenAIRequestProxyEnabled()
 	if requestProxy {
-		var release func()
-		_, proxyURL, release, err = s.beginOpenAIModelCatalogProxy(ctx, account)
+		proxyURL, err = resolveOpenAIMaintenanceProxy(ctx, account, s.proxyRepo)
 		if err != nil {
 			return nil, err
 		}
-		// A cached catalog still needs an authorized, healthy selected exit.
-		// The actual refresh owns its lease, including background refreshes.
-		release()
 	} else if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
@@ -2189,8 +2185,7 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 		}
 	}
 	if route != nil {
-		route.observeFailure(reqCtx, resp, err)
-		route.track(resp)
+		route.complete(reqCtx, resp, err, nil)
 	}
 
 	if err != nil {

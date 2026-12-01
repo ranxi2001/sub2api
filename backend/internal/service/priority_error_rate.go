@@ -256,8 +256,7 @@ func (s *OpenAIGatewayService) doPriorityObservedHTTP(req *http.Request, proxy s
 			return nil, err
 		}
 		defer func() {
-			route.observeFailure(req.Context(), result, resultErr)
-			route.track(result)
+			route.complete(req.Context(), result, resultErr, nil)
 		}()
 	}
 	if s.excelOAuthReauth != nil {

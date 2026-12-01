@@ -39,8 +39,7 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 		proxyURL = route.proxy
 		callerCtx := request.Context()
 		defer func() {
-			route.observeFailure(callerCtx, result, resultErr)
-			route.track(result)
+			route.complete(callerCtx, result, resultErr, nil)
 		}()
 		if s.codexTicketPinsEgress(request, account) || account.AuthConnectionID != "" {
 			return nil, errOpenAIRequestProxyUnavailable
@@ -194,13 +193,7 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 		}
 		proxyURL = route.proxy
 		defer func() {
-			route.observeFailure(request.Context(), result, resultErr)
-			if resultErr != nil || result == nil || result.Body == nil {
-				release()
-				return
-			}
-			route.track(result)
-			result.Body = &openAIRequestProxyOwnedBody{ReadCloser: result.Body, finish: release}
+			route.complete(request.Context(), result, resultErr, release)
 		}()
 	}
 	model := extractOpenAICodexTicketModel(body)

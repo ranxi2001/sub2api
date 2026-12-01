@@ -91,6 +91,22 @@ func (r *openAIRequestProxyRoute) track(resp *http.Response) {
 		_ = b.Close()
 	}
 }
+
+// Track feedback and retain an owned lease until its response body is consumed.
+// A borrowed request scope passes nil and remains owned by the outer request.
+func (r *openAIRequestProxyRoute) complete(ctx context.Context, resp *http.Response, err error, release func()) {
+	r.observeFailure(ctx, resp, err)
+	r.track(resp)
+	if release == nil {
+		return
+	}
+	if err != nil || resp == nil || resp.Body == nil {
+		release()
+		return
+	}
+	resp.Body = &openAIRequestProxyOwnedBody{ReadCloser: resp.Body, finish: release}
+}
+
 func (r *openAIRequestProxyRoute) finish() {
 	r.once.Do(func() {
 		r.mu.Lock()

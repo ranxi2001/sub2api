@@ -46,9 +46,10 @@ func TestBPSRequestConnectFailureRechecksOnceBeforeQuarantine(t *testing.T) {
 			t.Cleanup(lease.Release)
 			return lease
 		}
-		stale := acquire()
+		stale := make([]*BPSLease, 16)
 		leases := make([]*BPSLease, 16)
 		for i := range leases {
+			stale[i] = acquire()
 			leases[i] = acquire()
 		}
 		phase.Store(1)
@@ -67,7 +68,11 @@ func TestBPSRequestConnectFailureRechecksOnceBeforeQuarantine(t *testing.T) {
 		<-done
 		require.EqualValues(t, 2, probes.Load(), "concurrent failures share one successful confirmation")
 		acquire().Release()
-		stale.ReportConnectFailure()
+		for _, lease := range stale {
+			reports.Add(1)
+			go func() { defer reports.Done(); lease.ReportConnectFailure() }()
+		}
+		reports.Wait()
 		select {
 		case <-BPSRequestRechecks():
 			t.Fatal("an old lease requested another probe after a newer successful check")

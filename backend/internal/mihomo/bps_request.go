@@ -198,34 +198,23 @@ func BPSRequestRechecks() <-chan struct{} {
 }
 
 func RecheckBPSRequestPool(ctx context.Context) {
-	bpsStaticManager.warmBPSRequestGroups(ctx, true)
+	bpsStaticManager.warmBPSRequestGroups(ctx)
 }
 
 // Warming selected subsets is independent of the old global warm target. A
 // rotating cursor prevents large or unhealthy groups from starving other groups.
-func (m *Manager) warmBPSRequestGroups(ctx context.Context, rechecksOnly ...bool) {
+func (m *Manager) warmBPSRequestGroups(ctx context.Context) {
 	m.bpsWarmMu.Lock()
 	defer m.bpsWarmMu.Unlock()
 	m.bpsMu.Lock()
 	now := time.Now()
 	nodes := make([]string, 0)
 	seen := map[string]bool{}
-	if now.Before(m.bpsRequests.refreshedAt.Add(BPSStaticRequestMembershipMaxAge)) {
-		for _, p := range m.bpsRequests.records {
-			node := bpsStaticNodeKey(p.URL)
-			h := m.bpsHealth[node]
-			if h != nil && h.recheck && !seen[node] && m.bpsStatic[node] == p.URL &&
-				(p.ExpiresAt == nil || p.ExpiresAt.After(now)) && !m.bpsCoolingLocked(node, now) {
-				seen[node] = true
-				nodes = append(nodes, node)
-			}
-		}
+	if !now.Before(m.bpsRequests.refreshedAt.Add(BPSStaticRequestMembershipMaxAge)) {
+		m.bpsMu.Unlock()
+		return
 	}
-	groups := m.bpsRequests.groups
-	if len(rechecksOnly) > 0 && rechecksOnly[0] {
-		groups = nil
-	}
-	for _, ids := range groups {
+	for _, ids := range m.bpsRequests.groups {
 		for _, id := range ids {
 			p, ok := m.bpsRequests.records[id]
 			if !ok || (p.ExpiresAt != nil && !p.ExpiresAt.After(now)) {
@@ -233,7 +222,7 @@ func (m *Manager) warmBPSRequestGroups(ctx context.Context, rechecksOnly ...bool
 			}
 			node := bpsStaticNodeKey(p.URL)
 			h := m.bpsHealthAtLocked(node, now)
-			if seen[node] || m.bpsCoolingLocked(node, now) || now.Add(30*time.Second).Before(h.verifiedUntil) {
+			if seen[node] || m.bpsCoolingLocked(node, now) || (!h.recheck && now.Add(30*time.Second).Before(h.verifiedUntil)) {
 				continue
 			}
 			seen[node] = true
