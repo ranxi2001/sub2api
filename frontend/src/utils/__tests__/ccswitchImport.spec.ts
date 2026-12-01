@@ -55,6 +55,8 @@ describe('ccswitchImport utils', () => {
     expect(embedded.config.match(/^service_tier = /gm)).toHaveLength(1)
     expect(embedded.config).toContain(`base_url = "${endpoint}"`)
     expect(embedded.config).toContain('model_catalog_url = "https://api.example.com/v1/models"')
+    expect(embedded.config).toMatch(/^requires_openai_auth = false$/m)
+    expect(embedded.config).toContain(`experimental_bearer_token = "${baseInput.apiKey}"`)
     expect(atob(params.get('usageScript') || '')).toBe(baseInput.usageScript)
   })
 
