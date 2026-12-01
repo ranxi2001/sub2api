@@ -11,7 +11,7 @@ import sys
 
 
 BASELINE = "d77c6b5f9ed52cbf5da9521bdaddbe98f2e5490a"
-CANDIDATE_BASE = "208c1b15b6daef3395fb1b3131af285e45ddfda1"
+CANDIDATE_BASE = "33ccaf48cba0105de45db42999ed644d2959bd01"
 DEFECT = "backend/internal/service/account_ops_balance.go"
 BASELINE_DEFECT_BLOB = "7f0b24fc6cca933791431748164ec6a2dc2fa533"
 FIXTURE = "backend/internal/repository/issue1093_threshold_oracle_integration_test.go"
