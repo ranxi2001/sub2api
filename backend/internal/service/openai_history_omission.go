@@ -175,3 +175,44 @@ func inspectOpenAI400HistoryOmission(raw []byte, omitReasoning bool) ([]byte, bo
 	}
 	return clean, true, ""
 }
+
+// Reasoning ciphertext cannot be reconstituted. Preserve all supported visible
+// text in ordinary history, with an explicit loss marker; unknown shapes stop
+// recovery rather than silently dropping readable fields or attachments.
+func inspectOpenAI400Reasoning(item map[string]any) (map[string]any, string) {
+	for key := range item {
+		switch key {
+		case "type", "id", "status", "encrypted_content", "summary", "content":
+		default:
+			return nil, "reasoning_field_unsupported"
+		}
+	}
+	parts := []any{map[string]any{"type": "output_text", "text": openAIHistoricalCiphertextOmitted}}
+	for _, field := range []string{"summary", "content"} {
+		value := item[field]
+		if value == nil {
+			continue
+		}
+		if text, ok := value.(string); ok && field == "content" {
+			parts = append(parts, map[string]any{"type": "output_text", "text": text})
+			continue
+		}
+		items, ok := value.([]any)
+		if !ok {
+			return nil, "reasoning_content_unsupported"
+		}
+		for _, raw := range items {
+			part, ok := raw.(map[string]any)
+			if !ok || len(part) != 2 {
+				return nil, "reasoning_part_unsupported"
+			}
+			kind, _ := part["type"].(string)
+			text, ok := part["text"].(string)
+			if !ok || (kind != "summary_text" && kind != "reasoning_text" && kind != "text") {
+				return nil, "reasoning_part_unsupported"
+			}
+			parts = append(parts, map[string]any{"type": "output_text", "text": text})
+		}
+	}
+	return map[string]any{"type": "message", "role": "assistant", "content": parts}, ""
+}
