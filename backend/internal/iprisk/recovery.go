@@ -209,8 +209,19 @@ func (m *Manager) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error
 				rows = append(rows, row)
 			}
 		} else {
-			for _, network := range p.config.Whitelist {
-				rows = append(rows, AuditEntry{ID: AuditIdentity(q.Source, network), Source: q.Source, Network: network, Scope: "site", Reason: "allowlist", State: "allowlisted", Effective: "conditional", Manual: true, Duration: "permanent"})
+			for index, rule := range p.allowRules {
+				row := AuditEntry{ID: AuditIdentity(q.Source, fmt.Sprintf("%d:%s", index, rule.Network)), Source: q.Source, Network: rule.Network, Scope: "site", Reason: "allowlist", State: "allowlisted", Effective: "conditional", Manual: true, Duration: "permanent"}
+				if (!p.config.Enabled && !p.config.AnonymousAPI.Enabled) || !rule.Enabled || m.emergencyDisabled {
+					row.State, row.Effective = "disabled", "disabled"
+				}
+				if rule.ExpiresAt > 0 {
+					expiry := rule.ExpiresAt
+					row.Duration, row.ExpiresAt = "temporary", &expiry
+					if expiry <= time.Now().Unix() {
+						row.State, row.Effective = "expired", "disabled"
+					}
+				}
+				rows = append(rows, row)
 			}
 		}
 		return AuditSlice(rows, q), nil

@@ -43,6 +43,7 @@ type Config struct {
 	Enabled              bool               `json:"enabled"`
 	ObserveOnly          bool               `json:"observe_only"`
 	Whitelist            []string           `json:"whitelist"`
+	WhitelistRules       []Rule             `json:"whitelist_rules"`
 	Blacklist            []Rule             `json:"blacklist"`
 	AllowedCountries     []string           `json:"allowed_countries"`
 	BlockedCountries     []string           `json:"blocked_countries"`
@@ -62,7 +63,7 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		AnonymousAPI: defaultAnonymousAPIConfig(),
-		ObserveOnly:  true, Whitelist: []string{}, Blacklist: []Rule{}, BlockedCountries: []string{}, AllowedCountries: []string{},
+		ObserveOnly:  true, Whitelist: []string{}, WhitelistRules: []Rule{}, Blacklist: []Rule{}, BlockedCountries: []string{}, AllowedCountries: []string{},
 		DenyUserAgents: []string{"python-requests", "python-urllib", "aiohttp", "httpx", "curl/", "wget/"},
 		IPv6Prefix:     64, BanSeconds: 3600, LoginAttempts: Threshold{60, 60}, LoginFailures: Threshold{10, 900},
 		RegisterAttempts: Threshold{10, 600}, RegisterFailures: Threshold{5, 600},
@@ -89,10 +90,11 @@ func NormalizeConfig(c Config) (Config, error) {
 			return c, fmt.Errorf("counter limit must be 0–100000 and window 1–86400 seconds")
 		}
 	}
-	if len(c.Whitelist) > 2048 || len(c.Blacklist) > 2048 || len(c.BlockedCountries) > 250 || len(c.AllowedCountries) > 250 || len(c.DenyUserAgents) > 64 {
+	if len(c.Whitelist)+len(c.WhitelistRules) > 2048 || len(c.Blacklist) > 2048 || len(c.BlockedCountries) > 250 || len(c.AllowedCountries) > 250 || len(c.DenyUserAgents) > 64 {
 		return c, fmt.Errorf("too many IP, country or UA rules")
 	}
 	c.Whitelist = append([]string{}, c.Whitelist...)
+	c.WhitelistRules = append([]Rule{}, c.WhitelistRules...)
 	c.Blacklist = append([]Rule{}, c.Blacklist...)
 	c.BlockedCountries = append([]string{}, c.BlockedCountries...)
 	c.AllowedCountries = append([]string{}, c.AllowedCountries...)
@@ -104,16 +106,18 @@ func NormalizeConfig(c Config) (Config, error) {
 		}
 		c.Whitelist[i] = network.String()
 	}
-	for i, r := range c.Blacklist {
-		network, err := ParseNetwork(r.Network)
-		if err != nil {
-			return c, err
+	for _, rules := range [][]Rule{c.Blacklist, c.WhitelistRules} {
+		for i, r := range rules {
+			network, err := ParseNetwork(r.Network)
+			if err != nil {
+				return c, err
+			}
+			if utf8.RuneCountInString(r.Note) > 256 || r.ExpiresAt < 0 {
+				return c, fmt.Errorf("invalid IP rule note or expiration")
+			}
+			rules[i].Network = network.String()
+			rules[i].Note = cleanText(r.Note, 1024)
 		}
-		if utf8.RuneCountInString(r.Note) > 256 || r.ExpiresAt < 0 {
-			return c, fmt.Errorf("invalid blacklist note or expiration")
-		}
-		c.Blacklist[i].Network = network.String()
-		c.Blacklist[i].Note = cleanText(r.Note, 1024)
 	}
 	for _, countries := range [][]string{c.AllowedCountries, c.BlockedCountries} {
 		for i, raw := range countries {
@@ -162,15 +166,25 @@ func ParseNetwork(raw string) (netip.Prefix, error) {
 }
 
 type policy struct {
-	config    Config
-	whitelist []netip.Prefix
-	blacklist []netip.Prefix
+	config     Config
+	whitelist  []netip.Prefix
+	allowRules []Rule
+	blacklist  []netip.Prefix
+}
+
+// allowRules preserves legacy permanent entries while supporting managed rules.
+func (c Config) allowRules() []Rule {
+	rules := make([]Rule, 0, len(c.Whitelist)+len(c.WhitelistRules))
+	for _, network := range c.Whitelist {
+		rules = append(rules, Rule{Network: network, Enabled: true})
+	}
+	return append(rules, c.WhitelistRules...)
 }
 
 func compile(c Config) *policy {
-	p := &policy{config: c}
-	for _, raw := range c.Whitelist {
-		network, _ := ParseNetwork(raw)
+	p := &policy{config: c, allowRules: c.allowRules()}
+	for _, rule := range p.allowRules {
+		network, _ := ParseNetwork(rule.Network)
 		p.whitelist = append(p.whitelist, network)
 	}
 	for _, rule := range c.Blacklist {
@@ -181,8 +195,13 @@ func compile(c Config) *policy {
 }
 
 func (p *policy) allowed(ip netip.Addr) bool {
-	for _, network := range p.whitelist {
-		if network.Contains(ip) {
+	return p.allowedAt(ip, time.Now())
+}
+
+func (p *policy) allowedAt(ip netip.Addr, now time.Time) bool {
+	for i, network := range p.whitelist {
+		rule := p.allowRules[i]
+		if rule.Enabled && (rule.ExpiresAt == 0 || rule.ExpiresAt > now.Unix()) && network.Contains(ip) {
 			return true
 		}
 	}
