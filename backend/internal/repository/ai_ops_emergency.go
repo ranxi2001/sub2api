@@ -354,7 +354,7 @@ func (r *accountRepository) observeEmergency(ctx context.Context, tx *sql.Tx, v 
 	} else {
 		if v.PropagatedAt == nil && r.schedulerCache != nil {
 			cached, err := r.schedulerCache.GetAccount(ctx, v.AccountID)
-			if err == nil && cached != nil && cached.Schedulable {
+			if err == nil && cached != nil && cached.Schedulable && !cached.UpdatedAt.Before(*v.ActivatedAt) {
 				v.PropagatedAt = &now
 				v.Status = "observing_recovery"
 				v.Reason = "awaiting_natural_traffic"

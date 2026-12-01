@@ -33,7 +33,7 @@ export interface AIOpsFinding {
 }
 
 export interface AIOpsProposal {
-  action: 'none' | 'set_concurrency' | 'set_load_factor' | 'pause_account' | 'resume_account'
+  action: 'none' | 'set_concurrency' | 'set_load_factor' | 'pause_account' | 'resume_account' | 'activate_emergency_backup'
   account_id: number | null
   proposed_value: number | null
   reason: string

@@ -80,5 +80,5 @@ export default {
   evidenceStatus: { ok: '可用', unavailable: '不可用', truncated: '已截断' },
   severity: { info: '提示', warning: '警告', critical: '严重' },
   category: { availability: '可用性', capacity: '容量', upstream: '上游', data_quality: '数据质量' },
-  action: { none: '保持现状', set_concurrency: '调整并发', set_load_factor: '调整负载因子', pause_account: '暂停账号', resume_account: '恢复账号' },
+  action: { activate_emergency_backup: '建议开启应急备用（按兜底策略执行）', none: '保持现状', set_concurrency: '调整并发', set_load_factor: '调整负载因子', pause_account: '暂停账号', resume_account: '恢复账号' },
 }
