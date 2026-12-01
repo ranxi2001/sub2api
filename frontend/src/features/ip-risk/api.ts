@@ -9,6 +9,7 @@ export interface IPRiskConfig {
   enabled: boolean
   observe_only: boolean
   whitelist: string[]
+  whitelist_rules?: IPBlockRule[]
   blacklist: IPBlockRule[]
   allowed_countries: string[]
   blocked_countries: string[]
