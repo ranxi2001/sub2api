@@ -82,6 +82,8 @@ func (l *issue1077Ledger) Complete(_ context.Context, e ledger.Event) error {
 }
 
 type issue1077HTTPCase struct {
+	wantInput                                                                        string
+	rejectBeforeSelection                                                            bool
 	input                                                                            string
 	disableLegacy, disableOwnerBinding                                               bool
 	name, refusal, extra, streamFailure                                              string
@@ -316,6 +318,16 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			slots.mu.Unlock()
 			require.EqualValues(t, 1, posts.Load())
 			t.Logf("fixture wire result: status=%d A=%d B=%d body=%s", rec.Code, aHandshakes.Load(), bHandshakes.Load(), rec.Body.String())
+			if tc.rejectBeforeSelection {
+				require.Equal(t, http.StatusBadRequest, rec.Code)
+				require.Contains(t, rec.Body.String(), "previous_response_id is not available for this user")
+				require.Zero(t, aHandshakes.Load())
+				require.Zero(t, bHandshakes.Load())
+				require.Zero(t, aGenerations.Load())
+				require.Zero(t, bGenerations.Load())
+				require.Empty(t, usage.created)
+				return
+			}
 			if tc.name == "bound_vector_store" || tc.name == "bound_container" {
 				require.Zero(t, bHandshakes.Load())
 				require.Zero(t, bGenerations.Load())
@@ -417,7 +429,11 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			if tc.metered {
 				require.Equal(t, "synthetic text", gjson.GetBytes(bWire[0], "input.0.content").String())
 			} else {
-				require.JSONEq(t, gjson.Get(body, "input").Raw, gjson.GetBytes(bWire[0], "input").Raw)
+				wantInput := gjson.Get(body, "input").Raw
+				if tc.wantInput != "" {
+					wantInput = tc.wantInput
+				}
+				require.JSONEq(t, wantInput, gjson.GetBytes(bWire[0], "input").Raw)
 			}
 			if tc.extra != "" {
 				if instructions := gjson.Get(body, "instructions"); instructions.Exists() {
