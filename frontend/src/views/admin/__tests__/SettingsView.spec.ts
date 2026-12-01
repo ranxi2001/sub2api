@@ -717,6 +717,24 @@ describe("admin SettingsView Resend provider", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it('persists the error balance display mode and resolves its settings anchor', async () => {
+    settingsRoute.query = { tab: 'features' };
+    settingsRoute.hash = '#settings-section-error-requests';
+    const wrapper = mountView();
+    await flushPromises();
+    const selector = '[name="error-requests-balance-mode"]';
+    expect(wrapper.get<HTMLInputElement>(`${selector}[value="hide"]`).element.checked).toBe(true);
+    await wrapper.get(`${selector}[value="collapse"]`).setValue();
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ error_requests_balance_mode: 'collapse' }));
+    wrapper.unmount();
+    const reloaded = mountView();
+    await flushPromises();
+    expect(reloaded.get<HTMLInputElement>(`${selector}[value="collapse"]`).element.checked).toBe(true);
+    expect(reloaded.get('#settings-section-error-requests').isVisible()).toBe(true);
+  });
+
   async function openEmailTab(wrapper: ReturnType<typeof mountView>) {
     await wrapper.get('#settings-tab-email').trigger('click');
     await flushPromises();
