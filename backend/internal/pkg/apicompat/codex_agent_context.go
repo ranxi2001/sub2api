@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
+
+var codexSelectedPageContextName = regexp.MustCompile(`^codex_apps_selected_page_part_([1-9][0-9]*)_of_([1-9][0-9]*)$`)
 
 type codexLegacyContextSourceKey struct{}
 type codexLegacyContextSource map[string]int
@@ -95,7 +98,9 @@ func codexContextItemIdentity(raw string) string {
 func codexContextMessage(item gjson.Result) json.RawMessage {
 	name, output := item.Get("name").String(), item.Get("output").String()
 	text := "<external_" + name + ">\n" + output + "\n</external_" + name + ">"
-	if codexStandaloneContextName(name) {
+	if !knownCodexContextName(name) {
+		text = "<external_agent_context>" + output + "</external_agent_context>"
+	} else if codexStandaloneContextName(name) {
 		text = "<external_" + name + ">" + output + "</external_" + name + ">"
 	}
 	message, _ := json.Marshal(map[string]any{
@@ -124,6 +129,9 @@ func isCodexContext(item gjson.Result) bool {
 		return false
 	}
 	name := item.Get("name").String()
+	if !knownCodexContextName(name) {
+		return true
+	}
 	if codexStandaloneContextName(name) {
 		if name == "untrusted_content" {
 			return true
@@ -175,6 +183,10 @@ func validCodexPageSnapshot(text string) bool {
 	}
 	var value string
 	return json.Unmarshal(id, &value) == nil && strings.TrimSpace(value) != ""
+}
+
+func knownCodexContextName(name string) bool {
+	return name == "codex_apps_open_page" || codexStandaloneContextName(name) || codexSelectedPageContextName.MatchString(name)
 }
 
 func codexStandaloneContextName(name string) bool {
