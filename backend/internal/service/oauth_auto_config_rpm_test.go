@@ -22,6 +22,7 @@ func TestOAuthAutoConfigRPMDefaultsAndPersistence(t *testing.T) {
 		loaded, err := GetOAuthAutoConfig(t.Context(), repo)
 		require.NoError(t, err)
 		require.Equal(t, rpm, loaded.BaseRPM, "explicit zero must remain disabled")
+		cfg = loaded
 	}
 	for _, raw := range []string{`-1`, `10001`, `1.5`, `"200"`, `null`, `true`} {
 		_, err := GetOAuthAutoConfig(t.Context(), &accountOpsSettingsStub{raw: `{"base_rpm":` + raw + `}`})
