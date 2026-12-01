@@ -4,7 +4,7 @@ import { defineComponent } from 'vue'
 import { readFileSync } from 'node:fs'
 import IPRiskSettings from '@/features/ip-risk/IPRiskSettings.vue'
 import type { IPRiskSnapshot } from '@/features/ip-risk/api'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { RouterView } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en'
@@ -58,9 +58,12 @@ async function open(url: string, locale: 'en' | 'zh' = 'en') {
   i18n.global.locale.value = locale
   await router.push(url)
   await router.isReady()
-  wrapper = mount(RouterView, { global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale, messages: { en, zh } })], stubs: { RuntimeOverview: true, EndpointPool: true, PolicyPanel: true, PenaltyPolicyPanel: true, EventWorkspace: true, EventDetailDialog: true, FilterDeleteDialog: true, ConfirmDialog: true } } })
+  wrapper = mount(RouterView, { global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale, messages: { en, zh } })], stubs: { KeyRiskPanel: true, RuntimeOverview: true, EndpointPool: true, PolicyPanel: true, PenaltyPolicyPanel: true, EventWorkspace: true, EventDetailDialog: true, FilterDeleteDialog: true, ConfirmDialog: true } } })
   await flushPromises()
   return wrapper
+}
+function dialog() {
+  return new DOMWrapper(document.querySelector('[role="dialog"]:not(.modal-leave-active)')!)
 }
 beforeEach(() => {
   vi.clearAllMocks()
@@ -193,25 +196,68 @@ describe('IP settings migration through real routes', () => {
     const settings = page.getComponent(IPRiskSettings)
     expect(page.get('[role="tablist"]').classes()).toContain('flex-wrap')
     expect(settings.find('.overflow-x-auto').exists()).toBe(true)
-    expect(page.get('[data-test="ip-tab-config"]').text()).toBe(locale === 'zh' ? '风控配置与访问记录' : 'Risk settings and access records')
+    expect(page.get('[data-test="ip-tab-config"]').text()).toBe(locale === 'zh' ? '风控配置' : 'Risk settings')
     expect((settings.get('[data-testid="anonymous-threshold"]').element as HTMLInputElement).value).toBe('43')
     expect((settings.get('[data-testid="risk-enabled"]').element as HTMLInputElement).checked).toBe(true)
     expect((settings.get('[data-testid="risk-observe"]').element as HTMLInputElement).checked).toBe(false)
     expect(state.risk.save).not.toHaveBeenCalled()
-    await settings.get('[data-testid="risk-whitelist"]').setValue('192.0.2.10\n192.0.2.11')
+    await settings.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+    await dialog().get('[data-testid="risk-add-rule"]').trigger('click')
+    await dialog().get('[data-testid="risk-rule-network"]').setValue('192.0.2.11')
+    await dialog().get('[data-testid="risk-rule-form"]').trigger('submit')
+    await dialog().get('[data-testid="risk-whitelist-apply"]').trigger('click')
     await page.get('[data-test="ip-tab-sources"]').trigger('click'); await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('sources')
     expect(page.find('[data-testid="ip-risk-settings"]').exists()).toBe(false)
     await page.get('[data-test="ip-tab-config"]').trigger('click'); await flushPromises()
     expect(state.risk.get).toHaveBeenCalledOnce()
-    expect((settings.get('[data-testid="risk-whitelist"]').element as HTMLTextAreaElement).value).toContain('192.0.2.11')
+    await settings.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+    expect(dialog().get('[data-testid="risk-whitelist-table"]').text()).toContain('192.0.2.11')
+    await dialog().get('[data-testid="risk-whitelist-cancel"]').trigger('click')
     expect(state.risk.save).not.toHaveBeenCalled()
     await settings.get('form').trigger('submit'); await flushPromises()
     expect(state.risk.save).toHaveBeenCalledOnce()
-    expect(state.risk.save).toHaveBeenCalledWith({ ...riskSnapshot().config, whitelist: ['192.0.2.10', '192.0.2.11'] })
+    expect(state.risk.save).toHaveBeenCalledWith({ ...riskSnapshot().config, whitelist: [], whitelist_rules: [
+      { network: '192.0.2.10', note: '', enabled: true, expires_at: 0 },
+      { network: '192.0.2.11', note: '', enabled: true, expires_at: 0 }
+    ] })
     expect(page.find('[data-test="tab-panel-config"]').exists()).toBe(false)
     expect(state.prompt.getConfig).not.toHaveBeenCalled()
   })
+  it('opens access records independently, preserves config drafts and supports tab history', async () => {
+    const page = await open('/admin/ip-audit?tab=records&keep=1')
+    const settings = page.getComponent(IPRiskSettings)
+    expect(page.get('[data-test="ip-tab-records"]').attributes('aria-selected')).toBe('true')
+    expect(settings.get('[data-testid="risk-records-panel"]').isVisible()).toBe(true)
+    expect(settings.get('[data-testid="risk-config-panel"]').isVisible()).toBe(false)
+    await page.get('[data-test="ip-tab-config"]').trigger('click'); await flushPromises()
+    await settings.get('[data-testid="risk-login_failures-limit"]').setValue(21)
+    await page.get('[data-test="ip-tab-records"]').trigger('click'); await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'records', keep: '1' })
+    expect(settings.get('[data-testid="risk-records-panel"]').isVisible()).toBe(true)
+    router.back()
+    await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe('config'))
+    expect((settings.get('[data-testid="risk-login_failures-limit"]').element as HTMLInputElement).value).toBe('21')
+    expect(state.risk.get).toHaveBeenCalledOnce()
+    expect(state.risk.save).not.toHaveBeenCalled()
+  })
+
+  it('supports keyboard tab selection and closes dialogs when switching to access records', async () => {
+    const page = await open('/admin/ip-audit?tab=config')
+    await page.get('[data-testid="risk-manage-whitelist"]').trigger('click'); await flushPromises()
+    expect(document.body.classList.contains('modal-open')).toBe(true)
+    await page.get('[data-test="ip-tab-config"]').trigger('keydown', { key: 'ArrowRight' }); await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('records')
+    expect(page.get('[data-test="ip-tab-records"]').attributes('tabindex')).toBe('0')
+    expect(document.body.classList.contains('modal-open')).toBe(false)
+    await page.get('[data-test="ip-tab-records"]').trigger('keydown', { key: 'Home' }); await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('keys')
+    await page.get('[data-test="ip-tab-keys"]').trigger('keydown', { key: 'End' }); await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('records')
+    expect(state.risk.get).toHaveBeenCalledOnce()
+    expect(state.risk.save).not.toHaveBeenCalled()
+  })
+
   it('opens settings from source management and restores both tabs through history', async () => {
     const page = await open('/admin/ip-audit?tab=sources')
     expect(state.risk.get).not.toHaveBeenCalled()
@@ -238,7 +284,8 @@ describe('IP settings migration through real routes', () => {
     state.risk.save.mockRejectedValueOnce(new Error('fixture self-lockout validation'))
     await settings.get('form').trigger('submit'); await flushPromises()
     expect(settings.get('[role="alert"]').text()).toBe('fixture self-lockout validation')
-    expect((settings.get('[data-testid="risk-whitelist"]').element as HTMLTextAreaElement).value).toBe('192.0.2.10')
+    await settings.get('[data-testid="risk-manage-whitelist"]').trigger('click')
+    expect(dialog().get('[data-testid="risk-whitelist-table"]').text()).toContain('192.0.2.10')
   })
   it('keeps unrelated settings routes and removes the duplicate settings form/import', async () => {
     const page = await open('/admin/settings?tab=security#settings-section-registration')
