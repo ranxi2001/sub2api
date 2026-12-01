@@ -1477,6 +1477,7 @@ export default {
           idleTimeoutHint: 'Sessions will be released after idle timeout'
         },
         rpmLimit: {
+          strictBaseRpmHint: 'Maximum requests per minute; empty uses 200. Turn off the switch to disable the limit.',
           invalidLimit: 'RPM limit must be an integer from 0 to 10000',
           editOpenaiHint: 'Per-account requests per minute. Defaults to 200; 0 disables. Applies after saving. Scheduling pauses at the limit and resumes next minute.',
           label: 'RPM Limit',

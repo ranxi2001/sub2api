@@ -1581,6 +1581,7 @@ export default {
           idleTimeoutHint: '会话空闲超时后自动释放'
         },
         rpmLimit: {
+          strictBaseRpmHint: '每分钟最大请求数，留空使用 200；关闭开关可取消限制。',
           invalidLimit: 'RPM 限制须为 0–10000 的整数',
           editOpenaiHint: '单账号每分钟请求上限，默认 200，0 为关闭。保存后生效；达到上限暂停调度，下一分钟自动恢复。',
           label: 'RPM 限制',
