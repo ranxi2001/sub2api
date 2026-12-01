@@ -121,6 +121,8 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/account/__tests__/EditAccountModal.autoBPS.spec.ts \
 	src/stores/__tests__/accountQuality.spec.ts \
 	src/api/__tests__/observerUsage.spec.ts \
+	src/components/settings/ErrorRequestSettings.spec.ts \
+	src/components/admin/usage/__tests__/ErrorRequestInsights.spec.ts \
 	src/views/admin/__tests__/UsageView.spec.ts \
 	src/components/common/__tests__/DateRangePicker.rolling24h.spec.ts \
 	src/components/common/__tests__/DateRangePicker.spec.ts \

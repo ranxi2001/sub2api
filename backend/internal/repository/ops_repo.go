@@ -224,7 +224,16 @@ func (r *opsRepository) ListErrorLogs(ctx context.Context, filter *service.OpsEr
 	}
 
 	where, args := buildOpsErrorLogsWhere(filter)
-	countSQL := "SELECT COUNT(*) FROM ops_error_logs e " + where
+	prefix, source, listWhere, countColumn := opsErrorListSource(filter, where)
+	countSQL := prefix + "SELECT COUNT(*) FROM " + source + " " + listWhere
+	var insights *service.OpsErrorInsights
+	if filter.UsageInsights {
+		var err error
+		insights, err = r.queryErrorInsights(ctx, filter, where, args)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	var total int
 	if err := r.db.QueryRowContext(ctx, countSQL, args...).Scan(&total); err != nil {
@@ -233,8 +242,9 @@ func (r *opsRepository) ListErrorLogs(ctx context.Context, filter *service.OpsEr
 
 	offset := (page - 1) * pageSize
 	argsWithLimit := append(args, pageSize, offset)
-	selectSQL := `
+	selectSQL := prefix + `
 SELECT
+  ` + countColumn + `,
   e.id,
   e.created_at,
   ` + opsEffectivePhaseSQL("e") + `,
@@ -270,13 +280,13 @@ SELECT
   e.request_type,
   COALESCE(ak.name, ''),
   ak.deleted_at
-FROM ops_error_logs e
+FROM ` + source + `
 LEFT JOIN accounts a ON e.account_id = a.id
 LEFT JOIN groups g ON e.group_id = g.id
 LEFT JOIN users u ON e.user_id = u.id
 LEFT JOIN users u2 ON e.resolved_by_user_id = u2.id
 LEFT JOIN api_keys ak ON ak.id = e.api_key_id
-` + where + `
+` + listWhere + `
 ORDER BY ` + opsErrorLogsOrderBy(filter) + `
 LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 
@@ -305,6 +315,7 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 		var apiKeyName string
 		var apiKeyDeletedAt sql.NullTime
 		if err := rows.Scan(
+			&item.CollapsedCount,
 			&item.ID,
 			&item.CreatedAt,
 			&item.Phase,
@@ -389,6 +400,7 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 	}
 
 	return &service.OpsErrorLogList{
+		Insights: insights,
 		Errors:   out,
 		Total:    total,
 		Page:     page,
@@ -897,6 +909,9 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	clauses := make([]string, 0, 12)
 	args := make([]any, 0, 12)
 	clauses = append(clauses, "1=1")
+	if filter != nil && filter.BalanceMode == "hide" {
+		clauses = append(clauses, "NOT "+opsLocalUserBalanceSQL)
+	}
 
 	phaseFilter := ""
 	if filter != nil {
