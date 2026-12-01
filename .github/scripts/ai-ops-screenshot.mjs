@@ -138,6 +138,8 @@ try {
   if (await page.getByTestId('ai-control-halted').count()) throw new Error('disabled_execution_shows_halt_warning')
   await page.screenshot({ path: path.join(output, 'observe-desktop-synthetic.png'), fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
+  const scopeWidths=await page.locator('[data-testid="ai-foundation-group"], [data-testid="ai-foundation-model"]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().width))
+  if(scopeWidths.some(width=>width<180))throw new Error('foundation_mobile_scope_fields_collapsed')
   await page.screenshot({ path: path.join(output, 'observe-mobile-synthetic.png'), fullPage: true })
   await recordMobileWidth(page)
   const observeCalls = await page.evaluate(() => globalThis.__aiOpsFixture)
@@ -207,7 +209,7 @@ try {
   if (blocked.length || errors.length) throw new Error('unexpected_cancellation_network_or_browser_error')
   await fs.writeFile(path.join(output, 'verification.json'), JSON.stringify({
     commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), synthetic: true,
-    actualComponents: ['AIOpsView.vue', 'AIOpsReport.vue', 'AIOpsControls.vue', 'AIOpsRecoveryProbes.vue', 'SmartOpsNav.vue'],
+    actualComponents: ['AIOpsView.vue', 'AIOpsFoundation.vue', 'AIOpsReport.vue', 'AIOpsControls.vue', 'AIOpsRecoveryProbes.vue', 'SmartOpsNav.vue'],
     defaultDetailsCollapsed: ['ai-ops-history', 'ai-control-advanced', 'ai-ops-report-details'],
     activeEmergencyHaltVisible: true, disabledExecutionHaltHidden: true, cooldownBlocksConsentedSubmission: true,
     frozenPreviewPreservedAcrossCollapse: true, cancelledProposalCannotApplyOrRevive: true, cancellationMutations: cancellation.mutations,

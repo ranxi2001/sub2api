@@ -2,7 +2,7 @@
  <section v-if="auth.isAdmin" class="card space-y-5 p-5" data-testid="ai-foundation">
   <div class="flex flex-wrap items-center gap-3"><h2 class="font-semibold">{{ t('aiOpsFoundation.title') }}</h2><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsFoundation" :user-id="auth.user?.id" /></div>
   <p class="text-sm text-gray-500">{{ t('aiOpsFoundation.description') }}</p>
-  <form class="flex flex-wrap items-end gap-3" @submit.prevent="refresh">
+  <form class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] sm:items-end" @submit.prevent="refresh">
    <label class="min-w-0 flex-1 text-sm">{{ t('aiOpsFoundation.group') }}<select v-model.number="groupId" class="input mt-1 w-full" data-testid="ai-foundation-group"><option :value="0">—</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
    <label class="min-w-0 flex-1 text-sm">{{ t('aiOpsFoundation.model') }}<input v-model.trim="model" class="input mt-1 w-full" maxlength="128" required data-testid="ai-foundation-model" /></label>
    <label class="text-sm">{{ t('aiOpsFoundation.window') }}<select v-model.number="minutes" class="input mt-1"><option v-for="n in [5,15,60]" :key="n" :value="n">{{ n }} min</option></select></label>
