@@ -907,12 +907,19 @@ const rankingRef = ref<InstanceType<typeof UserTokenRanking> | null>(null)
 
 const switchTab = (tab: DetailTab) => {
   if (!detailTabs.value.some(item => item.key === tab)) return
+  const previousTab = activeTab.value
   const clearPlatform = tab !== 'usage' && tab !== 'errors' && !!filters.value.platform
   if (clearPlatform) filters.value.platform = undefined
   activeTab.value = tab
   if (clearPlatform) applyFilters()
   if (tab === 'errors') loadAdminErrors()
-  if (tab === 'usage') { loadLogs(); loadStats(); loadModelStats(modelDistributionSource.value, true); loadChartData() }
+  if (previousTab === 'errors' && tab !== 'errors' && !clearPlatform) {
+    invalidateModelStatsCache()
+    loadLogs()
+    loadStats()
+    loadModelStats(modelDistributionSource.value, true)
+    loadChartData()
+  }
   if (tab === 'ranking') rankingMounted.value = true
 }
 
