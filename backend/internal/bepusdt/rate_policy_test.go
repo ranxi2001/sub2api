@@ -110,6 +110,18 @@ func TestBEpusdtRatePolicyBinanceChannelAdjustmentAndFailure(t *testing.T) {
 	n, err = model.GetOrderRate("USDT", "CNY", "")
 	require.NoError(t, err)
 	require.Equal(t, "6.68", n.String())
+	// A market move below the adjustment blocks orders instead of retaining
+	// an older usable quote. The raw quotation still remains visible.
+	p.Adjustment = "-6"
+	require.NoError(t, model.SaveRatePolicy(ctx, p))
+	response = `{"code":"000000","data":{"asset":"USDT","fiat":"CNY","price":5}}`
+	require.Error(t, model.SyncRateSources(ctx, true))
+	_, err = model.GetOrderRate("USDT", "CNY", "")
+	require.Error(t, err)
+	p.Adjustment = "+0.03"
+	require.NoError(t, model.SaveRatePolicy(ctx, p))
+	response = `{"code":"000000","data":{"asset":"USDT","fiat":"CNY","price":6.65}}`
+	require.NoError(t, model.SyncRateSources(ctx, true))
 	p.Adjustment = "-6.65"
 	require.Error(t, model.SaveRatePolicy(ctx, p))
 	p.Adjustment = "0"
