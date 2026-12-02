@@ -62,16 +62,19 @@ func writeAnthropicContextRejection(c *gin.Context, account *Account, upstreamSt
 	status, _, message, rule, matched := applyErrorPassthroughRuleWithRule(
 		c, account.Platform, upstreamStatus, body, http.StatusBadRequest, "invalid_request_error", diagnostic,
 	)
-	fields := gin.H{"type": "invalid_request_error", "code": "context_length_exceeded", "message": diagnostic}
+	publicMessage := diagnostic
+	fields := gin.H{"type": "invalid_request_error", "code": "context_length_exceeded"}
 	if matched {
 		if rule.PassthroughBody {
+			publicMessage = upstreamMessage
 			for key, value := range upstreamFields {
 				fields[key] = value
 			}
 		} else {
-			fields["message"] = sanitizeOpenAIPassthroughClientErrorText(account, message)
+			publicMessage = sanitizeOpenAIPassthroughClientErrorText(account, message)
 		}
 	}
+	fields["message"] = publicMessage
 	// This evidence is produced by the final context interceptor, separately
 	// from any earlier attempt's diagnostics. Preserve it even for custom text.
 	detail, _ := json.Marshal(gin.H{"error": upstreamFields})
@@ -84,7 +87,7 @@ func writeAnthropicContextRejection(c *gin.Context, account *Account, upstreamSt
 	if gatewaySSEStarted(c) {
 		MarkOpsStreamErrorValue(c, OpsStreamError{
 			ErrType: "invalid_request_error", Code: "context_length_exceeded",
-			Message: fields["message"].(string), IntendedStatus: status,
+			Message: publicMessage, IntendedStatus: status,
 			UpstreamStatus: upstreamStatus, RequestScoped: true,
 			SkipMonitoring: matched && rule.SkipMonitoring,
 		})
