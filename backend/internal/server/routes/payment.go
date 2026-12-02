@@ -125,6 +125,7 @@ func RegisterPaymentRoutes(
 		collection.DELETE("/wallets/:id", adminPaymentHandler.DeleteBEpusdtWallet)
 		collection.POST("/rates/sync", adminPaymentHandler.SyncBEpusdtRates)
 		collection.POST("/rates", adminPaymentHandler.SaveBEpusdtRate)
+		collection.PUT("/rate-policy", adminPaymentHandler.SaveBEpusdtRatePolicy)
 
 		// Orders
 		adminOrders := adminGroup.Group("/orders")

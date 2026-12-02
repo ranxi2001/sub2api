@@ -45,21 +45,7 @@
             </div>
           </div>
         </section>
-        <section class="space-y-3 border-t border-gray-200 pt-5 dark:border-dark-600">
-          <h3 class="font-medium">{{ t(`${prefix}.nodes`) }}</h3>
-          <p class="text-xs text-gray-500">{{ t(`${prefix}.nodesHint`) }}</p>
-          <div class="grid gap-3 md:grid-cols-2">
-            <div v-for="node in nodes" :key="node.key">
-              <label class="input-label">{{ node.label }}</label><input v-model="settings[node.key]" class="input font-mono text-xs" :disabled="busy" />
-            </div>
-            <div v-for="secret in secrets" :key="secret.key">
-              <label class="input-label">{{ secret.label }}</label><input v-model="settings[secret.key]" type="password" class="input" :disabled="busy" autocomplete="new-password" :placeholder="secretConfigured[secret.key] ? t('admin.accounts.leaveEmptyToKeep') : ''" />
-            </div>
-            <div><label class="input-label">{{ t(`${prefix}.rateSource`) }}</label><input v-model="settings.rate_sync_coingecko_api_url" class="input" :disabled="busy" /></div>
-            <div><label class="input-label">{{ t(`${prefix}.rateInterval`) }}</label><input v-model="settings.rate_sync_interval" type="number" min="60" max="86400" class="input" :disabled="busy" /></div>
-          </div>
-          <button type="button" class="btn btn-primary" :disabled="busy" @click="run(() => bepusdtAPI.saveSettings(settings))">{{ t('common.save') }}</button>
-        </section>
+        <CryptoRateSettings :policies="ratePolicies" :busy="busy" :user-id="userId" @save="saveRatePolicy" @sync="run(bepusdtAPI.syncRates)" />
         <section class="space-y-3 border-t border-gray-200 pt-5 dark:border-dark-600">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h3 class="font-medium">{{ t(`${prefix}.scanStatus`) }}</h3>
@@ -103,7 +89,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { bepusdtAPI, type CollectionConfig, type CryptoWallet, type CryptoRate } from '@/api/admin/bepusdt'
+import { bepusdtAPI, type CollectionConfig, type CryptoWallet, type CryptoRatePolicy, type CryptoRatePolicyView } from '@/api/admin/bepusdt'
+import CryptoRateSettings from './CryptoRateSettings.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { BEPUSDT_TRADE_TYPES } from './providerConfig'
@@ -116,24 +103,19 @@ const error = ref('')
 const settings = reactive<Record<string, string>>({})
 const secretConfigured = ref<Record<string, boolean>>({})
 const wallets = ref<CryptoWallet[]>([])
-const rates = ref<CryptoRate[]>([])
+const ratePolicies = ref<CryptoRatePolicyView[]>([])
 const stats = ref<CollectionConfig['stats']>({})
 const nodeChecks = ref<NonNullable<CollectionConfig['node_checks']>>({})
 const deleteTarget = ref<number | null>(null)
 const emptyWallet = (): CryptoWallet => ({ id: 0, name: '', address: '', trade_type: 'usdt.bep20', status: 1, remark: '' })
 const walletForm = reactive(emptyWallet())
 const walletEnabled = computed({ get: () => walletForm.status === 1, set: (value: boolean) => { walletForm.status = value ? 1 : 0 } })
-const rateForm = reactive({ fiat: 'CNY', crypto: 'USDT', rate: '' })
 const nodes = [
   { key: 'rpc_endpoint_tron', label: 'Tron gRPC' },
   ...[['ethereum', 'Ethereum'], ['bsc', 'BSC'], ['polygon', 'Polygon'], ['solana', 'Solana'], ['aptos', 'Aptos'], ['arbitrum', 'Arbitrum'], ['xlayer', 'X-Layer'], ['base', 'Base'], ['plasma', 'Plasma']].map(([key, label]) => ({ key: `rpc_endpoint_${key}`, label: `${label} RPC` })),
   { key: 'rpc_global_config_url_ton', label: 'TON Global Config' },
 ]
 const secrets = [{ key: 'rpc_endpoint_tron_grid_api_key', label: 'TronGrid API Key' }, { key: 'rate_sync_coingecko_api_key', label: 'CoinGecko API Key' }]
-const latestRates = computed(() => {
-  const seen = new Set<string>()
-  return rates.value.filter(rate => { const key = `${rate.crypto}:${rate.fiat}`; if (seen.has(key)) return false; seen.add(key); return true })
-})
 function networkName(value: string) { return BEPUSDT_TRADE_TYPES.find(network => network.value === value)?.label || value }
 function resetWallet() { Object.assign(walletForm, emptyWallet()) }
 function editWallet(wallet: CryptoWallet) { Object.assign(walletForm, wallet) }
@@ -143,7 +125,7 @@ async function load() {
   Object.assign(settings, data.settings)
   secretConfigured.value = data.secret_configured
   wallets.value = data.wallets || []
-  rates.value = data.rates || []
+  ratePolicies.value = data.rate_policies || []
   stats.value = data.stats || {}
   nodeChecks.value = data.node_checks || {}
   loaded.value = true
@@ -161,9 +143,14 @@ async function run(action?: () => Promise<unknown>) {
   busy.value = true
   error.value = ''
   try { if (action) await action(); await load(); deleteTarget.value = null }
-  catch (cause) { error.value = (cause as { message?: string }).message || t(`${prefix}.collectionError`) }
+  catch (cause) {
+    error.value = (cause as { message?: string }).message || t(`${prefix}.collectionError`)
+    // A partial source sync can still have updated other pairs.
+    try { await load() } catch { /* Keep the original operation error visible. */ }
+  }
   finally { busy.value = false }
 }
+async function saveRatePolicy(policy: CryptoRatePolicy) { await run(() => bepusdtAPI.saveRatePolicy(policy)) }
 async function saveWallet() { await run(() => bepusdtAPI.saveWallet({ ...walletForm })); if (!error.value) resetWallet() }
 function onToggle(event: Event) { if ((event.target as HTMLDetailsElement).open && !loaded.value) void run() }
 </script>

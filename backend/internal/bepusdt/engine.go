@@ -417,7 +417,7 @@ func SyncRates() error {
 	if err := Ensure(); err != nil {
 		return err
 	}
-	return model.CoingeckoRate()
+	return model.SyncRateSources(context.Background(), true)
 }
 
 func SaveRate(ctx context.Context, fiat, crypto, value string) error {

@@ -4,6 +4,9 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  cryptoRateBinance: 'crypto-rate-binance-c2c-20261202',
+  cryptoRateLock: 'crypto-rate-manual-lock-20261202',
+  cryptoRateAdjustment: 'crypto-rate-fixed-adjustment-20261202',
   aiOpsFoundation: 'ai-ops-foundation-emergency-20261202',
   oauthInitialRPM: 'oauth-initial-rpm-20261201',
   accountRPMDefault: 'account-rpm-default-200-20261201',
