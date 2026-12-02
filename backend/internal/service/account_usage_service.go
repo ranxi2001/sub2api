@@ -1154,9 +1154,13 @@ func (s *AccountUsageService) cachedAntigravityUsage(accountID int64, accessToke
 func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *Account, force bool) (*UsageInfo, error) {
 	now := time.Now()
 	if account.Type == AccountTypeOAuth {
-		if usage := antigravityQuotaAuthStatus(account, now); usage != nil {
-			enrichUsageWithAccountError(usage, account)
-			return usage, nil
+		// OAuth stores expires_at with a refresh margin, before the provider deadline.
+		if expiresAt := account.GetCredentialAsTime("expires_at"); expiresAt != nil && !now.Before(expiresAt.Add(antigravityOAuthExpirySkew)) {
+			return antigravityUsageWithAccountStatus(&UsageInfo{
+				UpdatedAt: &now,
+				ErrorCode: errorCodeAccessTokenExpired,
+				Error:     "OAuth access token expired",
+			}, account), nil
 		}
 	}
 	if s.antigravityQuotaFetcher == nil || !s.antigravityQuotaFetcher.CanFetch(account) {
@@ -1165,7 +1169,7 @@ func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *
 
 	accessTokenHash := sha256.Sum256([]byte(account.GetCredential("access_token")))
 	if usage, ok := s.cachedAntigravityUsage(account.ID, accessTokenHash, force); ok {
-		return usage, nil
+		return antigravityUsageWithAccountStatus(usage, account), nil
 	}
 
 	flightKey := fmt.Sprintf("ag-usage:%d:%x", account.ID, accessTokenHash)
@@ -1182,7 +1186,6 @@ func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *
 		fetchResult, err := s.antigravityQuotaFetcher.FetchQuota(fetchCtx, account, proxyURL)
 		if err != nil {
 			degraded := buildAntigravityDegradedUsage(err)
-			enrichUsageWithAccountError(degraded, account)
 			s.cache.antigravityCache.Store(account.ID, &antigravityUsageCache{
 				accessTokenHash: accessTokenHash,
 				usageInfo:       degraded,
@@ -1191,7 +1194,6 @@ func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *
 			return degraded, nil
 		}
 
-		enrichUsageWithAccountError(fetchResult.UsageInfo, account)
 		s.cache.antigravityCache.Store(account.ID, &antigravityUsageCache{
 			accessTokenHash: accessTokenHash,
 			usageInfo:       fetchResult.UsageInfo,
@@ -1208,7 +1210,7 @@ func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *
 		now := time.Now()
 		return &UsageInfo{UpdatedAt: &now}, nil
 	}
-	return usage, nil
+	return antigravityUsageWithAccountStatus(usage, account), nil
 }
 
 func (s *AccountUsageService) getGrokUsage(ctx context.Context, account *Account, force bool) (*UsageInfo, error) {
@@ -1398,32 +1400,17 @@ func antigravityCacheTTL(info *UsageInfo) time.Duration {
 	return apiCacheTTL
 }
 
-// antigravityQuotaAuthStatus uses local credential state so checking quota never
-// sends a known-expired access token or starts a token refresh.
-func antigravityQuotaAuthStatus(account *Account, now time.Time) *UsageInfo {
-	if account.Status == StatusError {
-		message := strings.ToLower(account.ErrorMessage)
-		if strings.HasPrefix(message, "token refresh failed (non-retryable):") &&
-			(strings.Contains(message, "invalid_grant") || strings.Contains(message, "invalid_refresh_token")) {
-			return &UsageInfo{
-				UpdatedAt:   &now,
-				ErrorCode:   errorCodeUnauthenticated,
-				Error:       "OAuth refresh credential was rejected",
-				NeedsReauth: true,
-			}
-		}
+func antigravityUsageWithAccountStatus(raw *UsageInfo, account *Account) *UsageInfo {
+	usage := *raw
+	if account.Type == AccountTypeOAuth && (usage.ErrorCode == errorCodeUnauthenticated || usage.ErrorCode == errorCodeAccessTokenExpired) {
+		message := strings.ToLower(strings.TrimSpace(account.ErrorMessage))
+		refreshRejected := account.Status == StatusError &&
+			strings.HasPrefix(message, "token refresh failed (non-retryable):") &&
+			(strings.Contains(message, "invalid_grant") || strings.Contains(message, "invalid_refresh_token"))
+		usage.NeedsReauth = refreshRejected || strings.TrimSpace(account.GetCredential("refresh_token")) == ""
 	}
-
-	expiresAt := account.GetCredentialAsTime("expires_at")
-	if expiresAt == nil || now.Before(*expiresAt) {
-		return nil
-	}
-	return &UsageInfo{
-		UpdatedAt:   &now,
-		ErrorCode:   errorCodeAccessTokenExpired,
-		Error:       "OAuth access token expired",
-		NeedsReauth: strings.TrimSpace(account.GetCredential("refresh_token")) == "",
-	}
+	enrichUsageWithAccountError(&usage, account)
+	return &usage
 }
 
 // buildAntigravityDegradedUsage 从 FetchQuota 错误构建降级 UsageInfo
