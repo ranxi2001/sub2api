@@ -36,6 +36,12 @@ var sharedResponsesWSBridgeHistory responsesWSBridgeProcessHistory
 // connections may run concurrently.
 type openAIWSBridgeReplayCollectorKey struct{}
 
+type openAIWSBridgeReplayBudget struct {
+	reserve  func(int) bool
+	disabled bool
+	overflow bool
+}
+
 type ResponsesWSBridgeHistory struct {
 	bytes int
 }

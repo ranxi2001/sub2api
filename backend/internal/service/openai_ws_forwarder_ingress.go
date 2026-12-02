@@ -1602,8 +1602,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					return fmt.Errorf("resolve Grok websocket cache identity: %w", err)
 				}
 			}
-			collector := &openAIWSToolCallReplayCollector{
-				all:      openAIWSReplayOutput{reserve: history.reserve},
+			collector := &openAIWSBridgeReplayBudget{
 				reserve:  history.reserve,
 				disabled: !cacheTurn,
 			}
