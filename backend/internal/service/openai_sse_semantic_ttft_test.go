@@ -108,7 +108,7 @@ func TestOpenAIResponsesTTFTSharedSemanticForwarders(t *testing.T) {
 					upstream := &httpUpstreamRecorder{resp: resp}
 					svc = &OpenAIGatewayService{cfg: newOpenAIWSV2TestConfig(), httpUpstream: upstream}
 					payload := []byte(`{"type":"response.create","model":"gpt-5.1","input":"synthetic"}`)
-					r, e := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "sk-test", payload, len(payload), "gpt-5.1", "", "", "", "", 1, nil, func([]byte) error { return nil })
+					r, e := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "sk-test", payload, len(payload), "gpt-5.1", "", "", "", "", 1, func([]byte) error { return nil })
 					err = e
 					require.NotNil(t, r)
 					require.Len(t, upstream.requests, 1, "WS HTTP bridge must submit exactly one HTTP request")

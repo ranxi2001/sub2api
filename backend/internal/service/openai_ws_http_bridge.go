@@ -541,7 +541,6 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	imageInputSize string,
 	grokCacheIdentity string,
 	turn int,
-	replayCollector *openAIWSToolCallReplayCollector,
 	writeClientMessage func([]byte) error,
 ) (*OpenAIForwardResult, error) {
 	if s == nil {
@@ -896,6 +895,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	eventCount := 0
 	tokenEventCount := 0
 	terminalEventCount := 0
+	replayCollector, _ := ctx.Value(openAIWSBridgeReplayCollectorKey{}).(*openAIWSToolCallReplayCollector)
 	if replayCollector == nil {
 		replayCollector = &openAIWSToolCallReplayCollector{}
 	}

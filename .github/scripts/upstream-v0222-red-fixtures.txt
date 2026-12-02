@@ -362,7 +362,7 @@ backend/internal/repository/gateway_cache_deepseek_file_quota_integration_test.g
 backend/internal/handler/gateway_claude_recovery_terminal_test.go
 backend/internal/handler/gateway_claude_initial_safety_test.go
 
-# v0.2.27 independent fixtures; retained on every candidate GREEN.
+# v0.2.27 independent imported fixtures; candidate GREEN retains every test.
 backend/internal/handler/admin/content_moderation_accounts_handler_test.go
 backend/internal/handler/admin/setting_handler_websearch_emulation_test.go
 backend/internal/handler/content_moderation_account_gate_test.go
@@ -386,10 +386,7 @@ backend/internal/service/content_moderation_test.go
 backend/internal/service/cyber_policy_allowlist_test.go
 backend/internal/service/gateway_model_availability_test.go
 backend/internal/service/gemini_messages_tool_schema_test.go
-backend/internal/service/grok_forbidden_forward_test.go
 backend/internal/service/grok_upstream_errors_test.go
-backend/internal/service/http2_peer_reset_adapters_test.go
-backend/internal/service/oauth429_weekly_only_gateway_test.go
 backend/internal/service/openai_alpha_search_test.go
 backend/internal/service/openai_codex_models_etag_test.go
 backend/internal/service/openai_codex_models_etag_ws_test.go
@@ -397,19 +394,15 @@ backend/internal/service/openai_codex_models_keep_auto_modes_test.go
 backend/internal/service/openai_gateway_chat_session_id_test.go
 backend/internal/service/openai_gateway_failed_event_sanitize_test.go
 backend/internal/service/openai_gateway_grok_test.go
-backend/internal/service/openai_lossy_protocol_test.go
 backend/internal/service/openai_quota_manual_reset_test.go
 backend/internal/service/openai_quota_spark_window_test.go
 backend/internal/service/openai_responses_created_at_test.go
-backend/internal/service/openai_sse_semantic_ttft_test.go
 backend/internal/service/openai_upstream_connection_reset_retry_test.go
 backend/internal/service/openai_ws_failed_event_safety_review_test.go
-backend/internal/service/openai_ws_http_bridge_delivered_history_test.go
 backend/internal/service/openai_ws_http_bridge_history_test.go
 backend/internal/service/openai_ws_http_bridge_resume_test.go
 backend/internal/service/openai_ws_http_bridge_test.go
-backend/internal/service/openai_ws_replay_collector_test.go
-backend/internal/service/openai_ws_semantic_first_token_test.go
 backend/internal/service/openai_ws_string_input_test.go
 backend/internal/service/retry_after_test.go
+backend/internal/service/openai_ws_http_bridge_delivered_history_test.go
 backend/internal/service/upstream_v0227_fork_test.go

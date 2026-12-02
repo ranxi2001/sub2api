@@ -579,7 +579,7 @@ func runDeepseekWSBridgeTurns(t *testing.T, account *Account, turnTwo []byte) ([
 		ctx := t.Context()
 		frame, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(svc.cfg, raw, account, isOpenAIResponsesLiteWebSocketPayload(raw))
 		require.NoError(t, err)
-		result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, nil, func([]byte) error { return nil })
+		result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
 		require.NoError(t, err)
 		require.Equal(t, "resp_ok", result.RequestID)
 		return frame

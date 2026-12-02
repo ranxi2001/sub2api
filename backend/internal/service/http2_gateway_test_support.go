@@ -50,6 +50,6 @@ func HTTP2SchedulerErrorRateForTest(s *OpenAIGatewayService, id int64) float64 {
 // ForwardHTTP2BridgeTurnForTest exposes the production bridge to an upgraded
 // socket fixture whose turn scopes and Ops middleware remain real.
 func ForwardHTTP2BridgeTurnForTest(s *OpenAIGatewayService, c *gin.Context, account *Account, payload []byte, turn int, write func([]byte) error) error {
-	_, err := s.proxyOpenAIWSHTTPBridgeTurn(c.Request.Context(), c, account, "synthetic", payload, len(payload), "gpt-5.1", "", "", "", "", turn, nil, write)
+	_, err := s.proxyOpenAIWSHTTPBridgeTurn(c.Request.Context(), c, account, "synthetic", payload, len(payload), "gpt-5.1", "", "", "", "", turn, write)
 	return err
 }

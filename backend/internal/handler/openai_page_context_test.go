@@ -463,8 +463,9 @@ func TestNormalizeCodexBrowserTabs(t *testing.T) {
 	h := &OpenAIGatewayHandler{}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	require.False(t, h.validateFunctionCallOutputRequest(c, body, zap.NewNop()))
-	require.Equal(t, 400, w.Code)
+	// Native Responses already accepts named agent context without a tool call.
+	require.True(t, h.validateFunctionCallOutputRequest(c, body, zap.NewNop()))
+	require.False(t, c.Writer.Written())
 
 	got, changed := normalizeCodexUntrustedContext(body)
 	require.True(t, changed)

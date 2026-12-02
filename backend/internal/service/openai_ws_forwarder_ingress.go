@@ -1616,7 +1616,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			if !warmupHandled {
 				result, bridgeErr = s.proxyOpenAIWSHTTPBridgeTurn(
-					context.WithValue(bridgeCtx, openAIWSQueueArrivalKey{}, turnArrivedAt),
+					context.WithValue(context.WithValue(bridgeCtx, openAIWSQueueArrivalKey{}, turnArrivedAt), openAIWSBridgeReplayCollectorKey{}, collector),
 					c,
 					account,
 					token,
@@ -1628,7 +1628,6 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					currentBridgePayload.imageInputSize,
 					grokCacheIdentity,
 					turn,
-					collector,
 					writeClientMessage,
 				)
 			}

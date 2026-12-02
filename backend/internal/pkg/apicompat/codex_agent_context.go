@@ -13,8 +13,6 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-var codexSelectedPageContextName = regexp.MustCompile(`^codex_apps_selected_page_part_([1-9][0-9]*)_of_([1-9][0-9]*)$`)
-
 var codexContextTagName = regexp.MustCompile("^[A-Za-z0-9_]{1,128}$")
 
 type codexLegacyContextSourceKey struct{}
@@ -192,7 +190,7 @@ func validCodexPageSnapshot(text string) bool {
 }
 
 func knownCodexContextName(name string) bool {
-	return name == "codex_apps_open_page" || codexStandaloneContextName(name) || codexSelectedPageContextName.MatchString(name)
+	return name == "codex_apps_open_page" || codexStandaloneContextName(name) || strings.HasPrefix(name, "codex_apps_selected_page_part_")
 }
 
 func codexStandaloneContextName(name string) bool {

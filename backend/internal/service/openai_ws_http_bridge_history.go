@@ -34,6 +34,8 @@ var sharedResponsesWSBridgeHistory responsesWSBridgeProcessHistory
 // ResponsesWSBridgeHistory accounts for replay history on one client connection.
 // Callers on a connection must serialize access. Reservations on other
 // connections may run concurrently.
+type openAIWSBridgeReplayCollectorKey struct{}
+
 type ResponsesWSBridgeHistory struct {
 	bytes int
 }

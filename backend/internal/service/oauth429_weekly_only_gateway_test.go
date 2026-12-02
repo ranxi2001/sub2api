@@ -327,7 +327,7 @@ func TestOAuth429WeeklyOnlyHTTPStreamExpiredObservation(t *testing.T) {
 			var err error
 			if mode == "ws_http_bridge" {
 				payload := []byte(`{"type":"response.create","model":"gpt-5.2","stream":true,"input":"fictional test"}`)
-				_, err = gateway.proxyOpenAIWSHTTPBridgeTurn(t.Context(), c, a, "fictional-token", payload, len(payload), "gpt-5.2", "", "", "", "", 1, nil, func([]byte) error { return nil })
+				_, err = gateway.proxyOpenAIWSHTTPBridgeTurn(t.Context(), c, a, "fictional-token", payload, len(payload), "gpt-5.2", "", "", "", "", 1, func([]byte) error { return nil })
 			} else {
 				stream := !strings.HasSuffix(mode, "buffered")
 				_, err = gateway.Forward(t.Context(), c, a, []byte(fmt.Sprintf(`{"model":"gpt-5.2","stream":%t,"input":"fictional test"}`, stream)))

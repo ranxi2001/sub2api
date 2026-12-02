@@ -455,7 +455,7 @@ func BenchmarkContentModerationExcludedAccount(b *testing.B) {
 		SettingKeyRiskControlEnabled:      "true",
 		SettingKeyContentModerationConfig: string(raw),
 	}}, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
-	t.Cleanup(svc.Stop)
+	b.Cleanup(svc.Stop)
 	_, err = svc.loadRuntimeSnapshot(context.Background())
 	require.NoError(b, err)
 

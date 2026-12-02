@@ -58,7 +58,7 @@ func TestWSSemanticFirstTokenForwarders(t *testing.T) {
 					body := "data: " + strings.Join(events, "\n\ndata: ") + "\n\n"
 					s := &OpenAIGatewayService{cfg: newOpenAIWSV2TestConfig(), httpUpstream: &httpUpstreamRecorder{resp: &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}}}
 					payload := []byte(`{"type":"response.create","model":"gpt-5.1","input":"synthetic"}`)
-					result, err = s.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, "sk-test", payload, len(payload), "gpt-5.1", "", "", "", "", 1, nil, func([]byte) error { return nil })
+					result, err = s.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, "sk-test", payload, len(payload), "gpt-5.1", "", "", "", "", 1, func([]byte) error { return nil })
 				}
 				require.NoError(t, err)
 				require.NotNil(t, result)
