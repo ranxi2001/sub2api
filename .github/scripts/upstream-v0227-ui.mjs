@@ -11,7 +11,7 @@ assert.equal(head,process.env.EXPECTED_HEAD_SHA)
 assert.equal(process.env.SOURCE_BASE,'d6d99d04ded59b89df6505169090dc4d870b879d')
 const out=process.env.SCREENSHOT_DIR
 mkdirSync(out,{recursive:true})
-const manifest={head,base:process.env.SOURCE_BASE,scope:'Actual components, CSS and locales; synthetic accounts and mocked APIs. No production, login or real save verification.',images:[],diagnostics:[],errors:[],passed:false}
+const manifest={head,base:process.env.SOURCE_BASE,renderer:'vite-static-build-preview',scope:'Actual components, CSS and locales; synthetic accounts and mocked APIs. No production, login or real save verification.',images:[],diagnostics:[],errors:[],passed:false}
 const {chromium}=createRequire(join(process.env.PLAYWRIGHT_ROOT,'package.json'))('playwright')
 const browser=await chromium.launch({headless:true})
 try {
@@ -20,7 +20,7 @@ try {
   assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),mode==='before'?manifest.base:head)
   const req=createRequire(join(root,'package.json'))
   const theme=(await import(pathToFileURL(join(root,'tailwind.config.js')).href)).default
-  const {createServer}=req('vite'),vueMod=req('@vitejs/plugin-vue')
+  const {build,preview}=req('vite'),vueMod=req('@vitejs/plugin-vue')
   const entry=join(root,'.ci-upstream-v0227.js')
   const source=[
    "import {createApp,h,ref,nextTick} from 'vue';import {createPinia} from 'pinia';import {createI18n} from 'vue-i18n';import {createRouter,createMemoryHistory} from 'vue-router';",
@@ -51,9 +51,15 @@ try {
   ].join('\n')
   writeFileSync(entry,source,{flag:'wx'})
   const html='<!doctype html><html><head><link rel="icon" href="data:,"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module" src="/.ci-upstream-v0227.js"></script></body></html>'
-  const server=await createServer({root,cacheDir:join(out,mode+'-vite-cache'),configFile:false,plugins:[(vueMod.default||vueMod)(),{name:'offline-v0227',configureServer(vite){vite.middlewares.use((request,response,next)=>{if(request.url?.split('?')[0]!=='/')return next();response.setHeader('Content-Type','text/html');void vite.transformIndexHtml('/',html).then(v=>response.end(v)).catch(next)})}}],resolve:{alias:{'@':join(root,'src')},dedupe:['vue','vue-router','pinia','vue-i18n']},css:{postcss:{plugins:[req('tailwindcss')({...theme,content:[entry,join(root,'src/**/*.{vue,js,ts,jsx,tsx}')]}),req('autoprefixer')()]}},server:{host:'127.0.0.1',port:4197,strictPort:true,warmup:{clientFiles:[entry]}},optimizeDeps:{noDiscovery:true,include:['vue','vue-i18n','pinia','vue-router','axios','@vueuse/core','qrcode','dompurify','driver.js','file-saver']}})
-  await server.listen()
+  const htmlPath=join(root,'.ci-upstream-v0227.html')
+  writeFileSync(htmlPath,html,{flag:'wx'})
+  const outDir=join(out,mode+'-build')
+  let server
   try{
+   // Build each source revision once. Preview has no optimizer/HMR navigation
+   // that can replace a mounted scene between assertions and its screenshot.
+   await build({root,configFile:false,plugins:[(vueMod.default||vueMod)()],resolve:{alias:{'@':join(root,'src')},dedupe:['vue','vue-router','pinia','vue-i18n']},css:{postcss:{plugins:[req('tailwindcss')({...theme,content:[entry,htmlPath,join(root,'src/**/*.{vue,js,ts,jsx,tsx}')]}),req('autoprefixer')()]}},build:{outDir,target:'esnext',emptyOutDir:true,minify:false,rollupOptions:{input:htmlPath}}})
+   server=await preview({root,configFile:false,build:{outDir},preview:{host:'127.0.0.1',port:4197,strictPort:true}})
    for(const lang of ['zh','en'])for(const scenario of ['manifest','account',...(mode==='after'?['excluded']:[])]){
     const page=await browser.newPage({viewport:{width:1280,height:1000}})
     page.setDefaultTimeout(90000)
@@ -71,10 +77,10 @@ try {
      if(url.origin==='http://127.0.0.1:4197'&&request.method()==='GET'&&!url.pathname.startsWith('/api/'))return route.continue()
      fail('Unexpected network request: '+request.method()+' '+request.url());await route.abort()
     })
-    await page.goto('http://127.0.0.1:4197/?scenario='+scenario+'&lang='+lang,{waitUntil:'domcontentloaded',timeout:120000})
+    await page.goto('http://127.0.0.1:4197/.ci-upstream-v0227.html?scenario='+scenario+'&lang='+lang,{waitUntil:'domcontentloaded',timeout:120000})
     await page.waitForFunction(()=>window.fixtureReady===true&&window.fixturePending===0)
     await page.locator('main h1').waitFor({state:'visible'})
-    // Do not interact with a page still loading modules or mounting Vue.
+    // Static output avoids HMR; still wait for assets and Vue to settle.
     await page.waitForLoadState('networkidle')
     if(scenario==='manifest'){
      const toggle=page.getByTestId('codex-manifest-keep-hidden-auto-modes-toggle')
@@ -92,6 +98,7 @@ try {
     const component=page.locator(scenario==='account'?'[role="dialog"] .modal-content':scenario==='excluded'?'[data-test="excluded-accounts-section"]':'main')
     const control=scenario==='manifest'?page.getByTestId(mode==='after'?'codex-manifest-keep-hidden-auto-modes-toggle':'codex-manifest-toggle'):scenario==='account'?page.locator(mode==='after'?'[data-testid="account-scheduling-threshold-override-enabled"]':'[data-testid="account-group-rate-multiplier"]'):page.locator('[data-test="excluded-account-chip-77"]')
     const verifyState=async()=>{
+     assert.ok(await page.locator('main h1').isVisible(),'fixture heading must remain visible')
      assert.equal(await component.isVisible(),true,'component must remain visible')
      assert.equal(await control.isVisible(),true,'scenario control must remain visible')
      if(scenario==='manifest'){
@@ -155,7 +162,10 @@ try {
     }
     await page.close()
    }
-  }finally{await server.close();rmSync(entry,{force:true})}
+  }finally{
+   try{if(server)await new Promise((resolve,reject)=>server.httpServer.close(error=>error?reject(error):resolve()))}
+   finally{rmSync(entry,{force:true});rmSync(htmlPath,{force:true})}
+  }
  }
  assert.equal(manifest.images.length,11);assert.deepEqual(manifest.errors,[]);manifest.passed=true
 }catch(error){manifest.errors.push({message:String(error),stack:error.stack});throw error}finally{writeFileSync(join(out,'manifest.json'),JSON.stringify(manifest,null,2));await browser.close()}
