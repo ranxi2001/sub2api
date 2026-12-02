@@ -34,6 +34,25 @@ func copyForkRetryAfter(c *gin.Context, headers http.Header) {
 	c.Header("Retry-After", retryAfter)
 }
 
+// Capacity hints above the downstream limit are omitted, not capped: a long
+// overload window must not make clients sleep through a transient failure.
+// Local admission and non-capacity request-scoped failures retain their own
+// contracts through copyForkRetryAfter.
+func copyForkCapacityRetryAfter(c *gin.Context, headers http.Header, maxSeconds int) {
+	retryAfter := strings.TrimSpace(headers.Get("Retry-After"))
+	if seconds, err := strconv.ParseUint(retryAfter, 10, 32); err == nil {
+		if seconds > uint64(maxSeconds) {
+			return
+		}
+	} else {
+		retryAt, err := http.ParseTime(retryAfter)
+		if err != nil || time.Until(retryAt).Seconds() > float64(maxSeconds) {
+			return
+		}
+	}
+	copyForkRetryAfter(c, headers)
+}
+
 func isSafeForkRetryAfter(value string) bool {
 	digitsOnly := true
 	for _, char := range value {

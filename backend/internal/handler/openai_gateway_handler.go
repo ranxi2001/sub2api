@@ -4741,8 +4741,14 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 		h.handleStreamingAwareError(c, failoverErr.ClientStatusCode, "invalid_request_error", failoverErr.ClientMessage, streamStarted)
 		return
 	}
-	if failoverErr.RequestScopedTransient || failoverErr.IsExcelBPSImageAdmissionRejection() {
-		// Fork capacity/admission signals have explicit short recovery hints.
+	switch {
+	case failoverErr.IsExcelBPSImageAdmissionRejection():
+		copyForkRetryAfter(c, failoverErr.ResponseHeaders)
+	case failoverErr.IsOpenAICapacityShed():
+		// Preserve bounded capacity hints across fork relays, but omit long
+		// provider overload windows instead of turning them into a cooldown.
+		copyForkCapacityRetryAfter(c, failoverErr.ResponseHeaders, service.DownstreamRetryAfterMaxSeconds(h.cfg))
+	case failoverErr.RequestScopedTransient:
 		copyForkRetryAfter(c, failoverErr.ResponseHeaders)
 	}
 	// Local BPS image admission rejection: nothing reached the upstream, so
