@@ -72,6 +72,7 @@ func TestDeepseekToolsPersistedBilling(t *testing.T) {
 	cfg.Runtime.Role = config.RuntimeRoleGateway
 	cfg.Default.RateMultiplier = 9 // deliberately distinct from both group rates
 	cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, TTLSeconds: 60}
+	keyService := service.NewAPIKeyService(keys, users, groups, nil, nil, nil, cfg)
 	billingCache := service.NewBillingCacheService(cache, users, nil, keys, nil, nil, cfg, nil)
 	t.Cleanup(billingCache.Stop)
 	prices := service.NewBillingService(cfg, nil)
@@ -147,12 +148,14 @@ func TestDeepseekToolsPersistedBilling(t *testing.T) {
 					heldCount, err := rdb.ZCard(ctx, zkey).Result()
 					require.NoError(t, err)
 					require.EqualValues(t, 1, heldCount)
-					holds, err := rdb.HVals(ctx, hkey).Result()
+					holds, err := rdb.HGetAll(ctx, hkey).Result()
 					require.NoError(t, err)
 					require.Len(t, holds, 1)
-					held, err := strconv.ParseFloat(holds[0], 64)
-					require.NoError(t, err)
-					require.InDelta(t, estimate, held, 1e-12)
+					for _, amount := range holds {
+						held, err := strconv.ParseFloat(amount, 64)
+						require.NoError(t, err)
+						require.InDelta(t, estimate, held, 1e-12)
+					}
 					billingDone = reservation.Acquire()
 					t.Cleanup(billingDone)
 				}
@@ -184,6 +187,7 @@ func TestDeepseekToolsPersistedBilling(t *testing.T) {
 					APIKey: key, User: key.User, Account: account, QuotaPlatform: service.PlatformDeepseek,
 					InboundEndpoint: "/v1/tools/" + tc.endpoint, UpstreamEndpoint: "/v1/tools/" + tc.endpoint,
 					RequestPayloadHash: service.HashUsageRequestPayload([]byte(tc.request)),
+					APIKeyService:      keyService,
 				}
 				// Replay the same settlement identity, without forwarding again:
 				// durable usage and wallet/key debits must remain exactly once.
@@ -221,9 +225,9 @@ func TestDeepseekToolsPersistedBilling(t *testing.T) {
 					heldCount, err := rdb.ZCard(ctx, zkey).Result()
 					require.NoError(t, err)
 					require.Zero(t, heldCount)
-					amountCount, err := rdb.HLen(ctx, hkey).Result()
+					holds, err := rdb.HGetAll(ctx, hkey).Result()
 					require.NoError(t, err)
-					require.Zero(t, amountCount)
+					require.Empty(t, holds)
 					cachedBalance, err := cache.GetUserBalance(ctx, user.ID)
 					require.NoError(t, err)
 					require.InDelta(t, 100-charged, cachedBalance, 1e-10)
