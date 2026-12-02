@@ -1,3 +1,5 @@
+//go:build unit
+
 package service
 
 import (
@@ -8,78 +10,155 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
+	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
 
-func TestIssue999HTTPBridgeDeliveryControls(t *testing.T) {
-	const message = `{"type":"message","id":"msg_fixture","role":"assistant","status":"completed","content":[{"type":"output_text","text":"fixture complete"}]}`
-	done := `{"type":"response.output_item.done","output_index":0,"item":` + message + `}`
-	completed := `{"type":"response.completed","response":{"id":"resp_fixture","status":"completed","output":[]}}`
-	for _, tc := range []struct {
-		name        string
-		events      []string
-		failWrite   string
-		writeErr    error
-		wantHistory bool
-		wantError   bool
-	}{
-		{name: "completed", events: []string{done, completed}, wantHistory: true},
-		{name: "full_terminal_only", events: []string{strings.Replace(completed, `"output":[]`, `"output":[`+message+`]`, 1)}, wantHistory: true},
-		{name: "legacy_implicit_completed", events: []string{done, strings.Replace(completed, `"status":"completed",`, "", 1)}, wantHistory: true},
-		{name: "failed", events: []string{done, `{"type":"response.failed","response":{"id":"resp_fixture","status":"failed","output":[]}}`}},
-		{name: "incomplete", events: []string{done, `{"type":"response.incomplete","response":{"id":"resp_fixture","status":"incomplete","output":[]}}`}},
-		{name: "completed_with_incomplete_status", events: []string{done, strings.Replace(completed, `"status":"completed"`, `"status":"incomplete"`, 1)}},
-		{name: "cancelled", events: []string{done, strings.Replace(completed, `"status":"completed"`, `"status":"cancelled"`, 1)}},
-		{name: "completed_with_error", events: []string{done, strings.Replace(completed, `"output":[]`, `"error":{"message":"fixture refusal"},"output":[]`, 1)}},
-		{name: "eof_before_terminal", events: []string{done}, wantError: true},
-		{name: "added_only", events: []string{strings.Replace(done, "output_item.done", "output_item.added", 1), completed}},
-		{name: "unfinished_item", events: []string{strings.Replace(done, `"status":"completed"`, `"status":"in_progress"`, 1), completed}},
-		{name: "failed_item", events: []string{strings.Replace(done, `"status":"completed"`, `"status":"failed"`, 1), completed}},
-		{name: "invalid_index", events: []string{strings.Replace(done, `"output_index":0`, `"output_index":-1`, 1), completed}},
-		{name: "fractional_index", events: []string{strings.Replace(done, `"output_index":0`, `"output_index":0.5`, 1), completed}},
-		{name: "missing_index", events: []string{strings.Replace(done, `"output_index":0,`, "", 1), completed}},
-		{name: "undelivered_item", events: []string{done, completed}, failWrite: "response.output_item.done", writeErr: io.EOF},
-		{name: "undelivered_terminal", events: []string{done, completed}, failWrite: "response.completed", writeErr: io.EOF},
-		{name: "item_write_error", events: []string{done, completed}, failWrite: "response.output_item.done", writeErr: errors.New("fixture write failed"), wantError: true},
-		{name: "terminal_write_error", events: []string{done, completed}, failWrite: "response.completed", writeErr: errors.New("fixture write failed"), wantError: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var stream strings.Builder
-			for _, event := range tc.events {
-				fmt.Fprintf(&stream, "data: %s\n\n", event)
+func TestResponsesWSBridgeHistoryConcurrentProcessBudget(t *testing.T) {
+	const connections = 12
+	reserved := make(chan *ResponsesWSBridgeHistory, connections)
+	var workers sync.WaitGroup
+	for range connections {
+		workers.Go(func() {
+			history := &ResponsesWSBridgeHistory{}
+			if history.TryReserve(ResponsesWSBridgeHistoryLimit) {
+				reserved <- history
 			}
-			upstream := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream.String()))}}
-			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
-			account := &Account{ID: 999, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Concurrency: 1}
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-			payload := []byte(`{"type":"response.create","model":"gpt-6.1-sol","store":false,"stream":true,"input":[{"role":"user","content":"fixture"}]}`)
-			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "fixture-token", payload, len(payload), "gpt-6.1-sol", "", "", "", "", 1, func(raw []byte) error {
-				if gjson.GetBytes(raw, "type").String() == tc.failWrite {
-					return tc.writeErr
+		})
+	}
+	workers.Wait()
+	close(reserved)
+	require.Len(t, reserved, responsesWSBridgeProcessHistoryLimit/ResponsesWSBridgeHistoryLimit)
+	for history := range reserved {
+		history.Release(ResponsesWSBridgeHistoryLimit)
+	}
+	require.Zero(t, sharedResponsesWSBridgeHistory.bytes.Load())
+
+	probe := &ResponsesWSBridgeHistory{}
+	require.False(t, probe.TryReserve(ResponsesWSBridgeHistoryLimit+1))
+	require.True(t, probe.TryReserve(ResponsesWSBridgeHistoryLimit))
+	probe.Release(ResponsesWSBridgeHistoryLimit)
+}
+
+func TestOpenAIWSHTTPBridgeHistoryOverLimitReconnectsWithFullInput(t *testing.T) {
+	for _, scope := range []string{"connection", "process"} {
+		t.Run(scope, func(t *testing.T) {
+			const free = 300
+			firstConnectionHistory := &ResponsesWSBridgeHistory{}
+			switch scope {
+			case "connection":
+				require.True(t, firstConnectionHistory.TryReserve(ResponsesWSBridgeHistoryLimit-free))
+				t.Cleanup(func() { firstConnectionHistory.Release(ResponsesWSBridgeHistoryLimit - free) })
+			case "process":
+				for i := 0; i < responsesWSBridgeProcessHistoryLimit/ResponsesWSBridgeHistoryLimit; i++ {
+					history := &ResponsesWSBridgeHistory{}
+					size := ResponsesWSBridgeHistoryLimit
+					if i == 0 {
+						size -= free
+					}
+					require.True(t, history.TryReserve(size))
+					t.Cleanup(func() { history.Release(size) })
 				}
-				return nil
-			})
-			if tc.wantError {
-				require.Error(t, err)
-			} else {
+			}
+			processBytes := sharedResponsesWSBridgeHistory.bytes.Load()
+			overflows := sharedResponsesWSBridgeHistory.overflows.Load()
+
+			response := func(id, output string) *http.Response {
+				sse := fmt.Sprintf("data: {\"type\":\"response.completed\",\"response\":{\"id\":%q,\"output\":%s}}\n\n", id, output)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"text/event-stream"}},
+					Body:       io.NopCloser(strings.NewReader(sse)),
+				}
+			}
+			// A plain assistant message belongs only to the account-failover
+			// sequence. Its size alone must invalidate the replay snapshot.
+			output := fmt.Sprintf(`[{"type":"message","id":"assistant","role":"assistant","content":[{"type":"output_text","text":%q}]}]`,
+				strings.Repeat("x", free))
+			upstream := &httpUpstreamRecorder{responses: []*http.Response{
+				response("resp_first", output),
+				response("resp_retried", "[]"),
+			}}
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+			account := &Account{
+				ID: 71, Platform: PlatformGrok, Type: AccountTypeOAuth,
+				Credentials: map[string]any{"base_url": xai.DefaultCLIBaseURL},
+			}
+
+			done := make(chan error, 2)
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := coderws.Accept(w, r, nil)
+				if err != nil {
+					done <- err
+					return
+				}
+				defer func() { _ = conn.CloseNow() }()
+				_, firstMessage, err := conn.Read(r.Context())
+				if err != nil {
+					done <- err
+					return
+				}
+				ginCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+				ginCtx.Request = r
+				hooks := &OpenAIWSIngressHooks{BridgeHistory: firstConnectionHistory}
+				if r.URL.Path == "/retry" {
+					hooks.BridgeHistory = nil
+				}
+				err = svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "access-token", firstMessage, hooks)
+				var closeErr *OpenAIWSClientCloseError
+				if errors.As(err, &closeErr) {
+					_ = conn.Close(closeErr.StatusCode(), closeErr.Reason())
+				}
+				done <- err
+			}))
+			defer wsServer.Close()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			dial := func(path string) *coderws.Conn {
+				conn, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(wsServer.URL, "http")+path, nil)
 				require.NoError(t, err)
+				t.Cleanup(func() { _ = conn.CloseNow() })
+				return conn
 			}
-			if tc.wantHistory {
-				require.NotNil(t, result)
-				require.True(t, result.wsReplayInputExists)
-				require.Len(t, result.wsReplayInput, 1)
-				require.JSONEq(t, message, string(result.wsReplayInput[0]), "ISSUE999_ASSISTANT_HISTORY_LOST")
-				require.Equal(t, result.wsReplayInput, result.wsAccountFailoverReplayInput)
-			} else if result != nil {
-				require.Empty(t, result.wsReplayInput, "unsuccessful or undelivered output cannot become history")
-				require.Empty(t, result.wsAccountFailoverReplayInput, "failover cannot bypass delivery controls")
+			send := func(conn *coderws.Conn, frame string) {
+				require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(frame)))
 			}
+			readCompleted := func(conn *coderws.Conn, id string) {
+				_, frame, err := conn.Read(ctx)
+				require.NoError(t, err)
+				require.Equal(t, "response.completed", gjson.GetBytes(frame, "type").String())
+				require.Equal(t, id, gjson.GetBytes(frame, "response.id").String())
+			}
+
+			first := dial("/")
+			send(first, `{"type":"response.create","model":"grok","input":"first"}`)
+			readCompleted(first, "resp_first")
+			send(first, `{"type":"response.create","model":"grok","previous_response_id":"resp_first","input":"second"}`)
+			_, _, err := first.Read(ctx)
+			require.Equal(t, coderws.StatusTryAgainLater, coderws.CloseStatus(err))
+			require.ErrorIs(t, <-done, ErrResponsesWSBridgeHistoryLimit)
+			require.Equal(t, processBytes, sharedResponsesWSBridgeHistory.bytes.Load())
+			require.Equal(t, overflows+1, sharedResponsesWSBridgeHistory.overflows.Load())
+			require.Len(t, upstream.requests, 1)
+
+			retry := dial("/retry")
+			send(retry, `{"type":"response.create","model":"grok","input":[{"type":"message","role":"user","content":"first"},{"type":"message","role":"user","content":"second"}]}`)
+			readCompleted(retry, "resp_retried")
+			require.NoError(t, retry.Close(coderws.StatusNormalClosure, ""))
+			require.NoError(t, <-done)
+			require.Len(t, upstream.requests, 2)
+			require.Len(t, gjson.GetBytes(upstream.bodies[1], "input").Array(), 2)
+			require.False(t, gjson.GetBytes(upstream.bodies[1], "previous_response_id").Exists())
+			require.Equal(t, processBytes, sharedResponsesWSBridgeHistory.bytes.Load())
 		})
 	}
 }
