@@ -153,7 +153,7 @@ func TestResponsesWebSocketDeferredModerationPreservesRPM(t *testing.T) {
 				defer cancel()
 				conn, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/v1/responses", nil)
 				require.NoError(t, err)
-				defer conn.CloseNow()
+				defer func() { _ = conn.CloseNow() }()
 				require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(fmt.Sprintf(`{"type":"response.create","model":"gpt-5.1","input":%q}`, input))))
 				_, event, err := conn.Read(ctx)
 				if exhausted {

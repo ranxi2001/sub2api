@@ -49,7 +49,7 @@ func TestCodexModelsUserFilteredETagOverWebSocket(t *testing.T) {
 				if err != nil {
 					return
 				}
-				defer conn.CloseNow()
+				defer func() { _ = conn.CloseNow() }()
 				for {
 					ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 					_, _, err := conn.Read(ctx)
@@ -143,7 +143,7 @@ func TestCodexModelsUserFilteredETagOverWebSocket(t *testing.T) {
 				req.Header.Set("If-None-Match", etag)
 				response, err := server.Client().Do(req)
 				require.NoError(t, err)
-				defer response.Body.Close()
+				defer func() { _ = response.Body.Close() }()
 				body, err := io.ReadAll(response.Body)
 				require.NoError(t, err)
 				require.Equal(t, status, response.StatusCode, string(body))
@@ -161,7 +161,7 @@ func TestCodexModelsUserFilteredETagOverWebSocket(t *testing.T) {
 					HTTPHeader: http.Header{"X-Fixture-Key": []string{principal}},
 				})
 				require.NoError(t, err)
-				defer conn.CloseNow()
+				defer func() { _ = conn.CloseNow() }()
 				require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(fmt.Sprintf(`{"type":"response.create","model":%q,"input":"catalog fixture"}`, model))))
 				var received []byte
 				for {
