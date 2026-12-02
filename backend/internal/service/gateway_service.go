@@ -968,6 +968,9 @@ type GatewayService struct {
 	modelCatalogMu        sync.RWMutex
 	modelsListGeneration  uint64
 	modelsListCacheTTL    time.Duration
+
+	modelAvailabilityDiagCache modelAvailabilityDiagnosisCache
+
 	settingService        *SettingService
 	responseHeaderFilter  *responseheaders.CompiledHeaderFilter
 	debugModelRouting     atomic.Bool

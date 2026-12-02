@@ -70,7 +70,7 @@ func (chain *runtimeProxyFallbackChain) next(ctx context.Context, s *OpenAIGatew
 			chain.urls[url] = true
 			now := time.Now()
 			if !duplicate && p.IsActive() && !p.IsExpired(now) &&
-				!s.getOpenAIProxyStreamCircuit().isBlocked(p.ID, now) {
+				!s.getOpenAIProxyStreamCircuit().isBlocked(openAIProxyStreamCircuitKey{accountID: account.ID, proxyID: p.ID}, now) {
 				return runtimeProxyEgress{url: url,
 					proxyID: p.ID, proxyName: p.Name}, true
 			}
@@ -213,7 +213,7 @@ func (s *OpenAIGatewayService) doUpstreamWithProxyFallback(ctx context.Context, 
 	// A new request can select an authorized alternative before sending any
 	// bytes. This is not a replay and also works for non-rewindable bodies.
 	if account.Platform == PlatformOpenAI && primary.proxyID > 0 &&
-		s.getOpenAIProxyStreamCircuit().isBlocked(primary.proxyID, time.Now()) {
+		s.getOpenAIProxyStreamCircuit().isBlocked(openAIProxyStreamCircuitKey{accountID: account.ID, proxyID: primary.proxyID}, time.Now()) {
 		if fallback, ok := chain.next(ctx, s); ok {
 			target = fallback
 			logger.L().With(zap.String("component", "service.openai_gateway")).Warn(
