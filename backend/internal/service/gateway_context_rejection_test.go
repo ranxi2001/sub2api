@@ -134,7 +134,9 @@ func TestAnthropicContextRejectionSanitizesPassthroughFields(t *testing.T) {
 	for _, secret := range []string{"fixture.invalid", "synthetic-account-secret", "synthetic-query-secret", "private input", "hidden"} {
 		require.NotContains(t, output, secret)
 	}
-	require.Contains(t, output, "215123 tokens > 200000 maximum")
+	for _, payload := range []string{writer.Body.String(), c.GetString(OpsContextRejectionDetailKey)} {
+		require.Contains(t, gjson.Get(payload, "error.message").String(), "215123 tokens > 200000 maximum")
+	}
 	require.Equal(t, "context_too_large", gjson.Get(writer.Body.String(), "error.type").String())
 	require.Equal(t, "context_length_exceeded", gjson.Get(writer.Body.String(), "error.code").String())
 	require.False(t, gjson.Get(writer.Body.String(), "error.param").Exists())
