@@ -384,9 +384,11 @@ func SyncRateSources(ctx context.Context, force bool) error {
 			n := decimal.RequireFromString(raw)
 			f, _ := n.Float64()
 			r := Rate{Crypto: p.Crypto, Fiat: p.Fiat, Rate: raw, RawRate: f, BaseRate: raw, Source: quoteSource(p)}
-			_, err = adjustedRate(p, r)
+			// Persist a valid source quote even when the configured adjustment makes
+			// its result invalid. New orders must fail, not reuse an older price.
+			err = Db.WithContext(ctx).Create(&r).Error
 			if err == nil {
-				err = Db.WithContext(ctx).Create(&r).Error
+				_, err = adjustedRate(p, r)
 			}
 		}
 		if err != nil {

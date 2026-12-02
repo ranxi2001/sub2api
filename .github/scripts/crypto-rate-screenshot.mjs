@@ -18,7 +18,7 @@ const html = [
  "import {createApp,h,ref} from 'vue'; import {createI18n} from 'vue-i18n'; import {createPinia} from 'pinia';",
  "import View from '/src/components/payment/CryptoRateSettings.vue'; import settings from '/src/i18n/locales/zh/admin/settings.ts'; import '/src/style.css';",
  "const policies=ref([{crypto:'USDT',fiat:'CNY',source:'binance_c2c',trade_type:'SELL',adjustment:'-0.05',fixed_rate:'',base_rate:'6.65',effective_rate:'6.6',quoted_at:'2026-12-02T07:00:00Z'}]);",
- "createApp({setup:()=>()=>h('main',{class:'mx-auto max-w-3xl space-y-4 p-6'},[h('h1',{class:'text-xl font-semibold'},'加密货币充值汇率 — 组件预览'),h('p',{class:'text-sm text-gray-500'},'系统设置 → 支付设置 → 内置收款管理。虚构报价，未连接真实收款。'),h(View,{policies:policies.value,busy:false,userId:41,onSave:p=>{policies.value=[{...p,base_rate:p.source==='manual'?p.fixed_rate:'6.65',effective_rate:p.source==='manual'?p.fixed_rate:'6.6',quoted_at:p.source==='manual'?'':'2026-12-02T07:00:00Z'}]}})])}).use(createPinia()).use(createI18n({legacy:false,locale:'zh',messages:{zh:{admin:{settings},common:{save:'保存',newFeature:'新功能',dismissNewFeature:'关闭新功能提示'}}}})).mount('#app');",
+ "createApp({setup:()=>()=>h('main',{class:'mx-auto max-w-3xl space-y-4 p-6'},[h('h1',{class:'text-xl font-semibold'},'加密货币充值汇率 — 组件预览'),h('p',{class:'text-sm text-gray-500'},'系统设置 → 支付设置 → 内置收款管理。虚构报价，未连接真实收款。'),h(View,{policies:policies.value,busy:false,userId:41,onSave:p=>{policies.value=[{...p,base_rate:p.source==='manual'?p.fixed_rate:'6.65',effective_rate:p.source==='manual'?p.fixed_rate:'6.6',quoted_at:p.source==='manual'?'':'2026-12-02T07:00:00Z'}]}})])}).use(createPinia()).use(createI18n({legacy:false,locale:'zh',messages:{zh:{admin:settings,common:{save:'保存',newFeature:'新功能',dismissNewFeature:'关闭新功能提示'}}}})).mount('#app');",
  '</script>'
 ].join('\n')
 process.chdir(frontend)
@@ -31,6 +31,8 @@ try {
  await page.goto('http://127.0.0.1:4179/',{waitUntil:'networkidle'})
  await page.locator('#crypto-rate-source').waitFor()
  assert.equal(await page.locator('#crypto-rate-source').inputValue(),'binance_c2c')
+ assert.match(await page.locator('body').innerText(), /币安 C2C/)
+ assert.ok(!(await page.locator('body').innerText()).includes('admin.settings.payment.'))
  assert.match(await page.getByTestId('saved-rate').innerText(),/6\.65/)
  assert.match(await page.getByTestId('saved-rate').innerText(),/6\.6/)
  await page.screenshot({path:path.join(output,'binance-c2c-adjustment.png'),fullPage:true})
