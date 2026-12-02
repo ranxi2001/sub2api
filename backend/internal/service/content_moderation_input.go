@@ -29,24 +29,24 @@ type moderationTextCollector struct {
 }
 
 func extractContentModerationInput(protocol string, body []byte, filterReminders, recovered bool) ContentModerationInput {
-	return extractContentModerationInputCore(protocol, body, filterReminders, true, false, nil, recovered)
+	return extractContentModerationInputCore(protocol, body, filterReminders, true, nil, recovered)
 }
 
 // extractContentModerationInputFast 单次遍历请求体，同时产出语义审核输入（过滤 <system-reminder>）与本地关键词文本（保留 <system-reminder>）。
-func extractContentModerationInputFast(protocol string, body []byte, includeKeywords, includeImages, assumeValidJSON bool, recoveredContext ...bool) (ContentModerationInput, string) {
+func extractContentModerationInputFast(protocol string, body []byte, includeKeywords, includeImages bool, recoveredContext ...bool) (ContentModerationInput, string) {
 	recovered := len(recoveredContext) > 0 && recoveredContext[0]
 	var kwParts []string
 	var kwPtr *[]string
 	if includeKeywords {
 		kwPtr = &kwParts
 	}
-	content := extractContentModerationInputCore(protocol, body, true, includeImages, assumeValidJSON, kwPtr, recovered)
+	content := extractContentModerationInputCore(protocol, body, true, includeImages, kwPtr, recovered)
 	return content, normalizeContentModerationText(strings.Join(kwParts, "\n"))
 }
 
-func extractContentModerationInputCore(protocol string, body []byte, filterReminders, includeImages, assumeValidJSON bool, keywordParts *[]string, recovered bool) ContentModerationInput {
+func extractContentModerationInputCore(protocol string, body []byte, filterReminders, includeImages bool, keywordParts *[]string, recovered bool) ContentModerationInput {
 	collector := moderationTextCollector{filterReminders: filterReminders, keywordParts: keywordParts}
-	if len(body) == 0 || (!assumeValidJSON && !gjson.ValidBytes(body)) {
+	if len(body) == 0 || !gjson.ValidBytes(body) {
 		return ContentModerationInput{}
 	}
 	var parts []string

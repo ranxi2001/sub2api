@@ -354,7 +354,6 @@ type ContentModerationCheckInput struct {
 	moderationVersion  *int64
 	riskControlLogOnly bool // Captured at admission and retained by asynchronous tasks.
 	noBodyRetention    bool
-	BodyValidated      bool
 	RequestID          string
 	AccountID          int64
 	UserID             int64
@@ -533,6 +532,10 @@ type ContentModerationRepository interface {
 	CleanupExpiredLogs(ctx context.Context, hitBefore time.Time, nonHitBefore time.Time) (*ContentModerationCleanupResult, error)
 	// UpdateLogEmailSent 回写邮件发送结果（F7：CreateLog 先行后补 EmailSent）。
 	UpdateLogEmailSent(ctx context.Context, id int64, sent bool) error
+	// SearchModerationAccounts 按审计分组范围模糊搜索排除账户候选。
+	SearchModerationAccounts(ctx context.Context, filter ContentModerationAccountSearchFilter) ([]ContentModerationExcludedAccount, error)
+	// ListModerationAccountsByIDs 回填排除账户简要信息（已删除账户不返回）。
+	ListModerationAccountsByIDs(ctx context.Context, ids []int64) ([]ContentModerationExcludedAccount, error)
 }
 
 type ContentModerationHashCache interface {
@@ -728,7 +731,7 @@ func (s *ContentModerationService) GetConfig(ctx context.Context) (*ContentModer
 	if err != nil {
 		return nil, err
 	}
-	return s.engineConfigViewWithContext(ctx, cfg), nil
+	return s.engineConfigViewWithContext(ctx, cfg)
 }
 
 func (s *ContentModerationService) UpdateConfig(ctx context.Context, input UpdateContentModerationConfigInput) (*ContentModerationConfigView, error) {
@@ -859,7 +862,7 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	s.replaceRuntimeConfig(cfg, raw)
 	// 代理选择可能已变化，丢弃已解析的代理 URL 缓存，下次调用即时生效。
 	s.moderationProxyCache.Store(nil)
-	return s.engineConfigViewWithContext(ctx, cfg), nil
+	return s.engineConfigViewWithContext(ctx, cfg)
 }
 
 func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestContentModerationAPIKeysInput) (*TestContentModerationAPIKeysResult, error) {
@@ -1113,7 +1116,6 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		input.Body,
 		keywordEnabled,
 		needImages,
-		input.BodyValidated,
 		input.noBodyRetention,
 	)
 
@@ -1295,8 +1297,11 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 			evalDigest = computeModerationEvalDigest(cfg)
 		}
 	}
-	hasMutableImage := hasMutableExternalModerationImage(content.Images)
-	useCleanFastPath := s != nil && allowBlock && queueDelay == nil && cfg != nil && !cfg.RecordNonHits && hashText != "" && !hasMutableImage
+	// 外链图片内容可变；超过上限的多图每次只随机抽检一张，同一 hash 的放行结论不代表全部图片。
+	// 两种情况都不得复用放行缓存或合并在途请求。
+	nonReusable := hasMutableExternalModerationImage(content.Images) ||
+		len(content.Images) > maxContentModerationInputImages
+	useCleanFastPath := s != nil && allowBlock && queueDelay == nil && cfg != nil && !cfg.RecordNonHits && hashText != "" && !nonReusable
 	if useCleanFastPath && s.lookupCleanInputCache(hashText, evalDigest) {
 		if trackPreBlock {
 			s.recordPreBlockSyncMetric(0, ContentModerationActionAllow)
@@ -1310,7 +1315,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		err    error
 	)
 	moderationInput := content.ModerationInput()
-	if s != nil && queueDelay == nil && hashText != "" && !hasMutableImage {
+	if s != nil && queueDelay == nil && hashText != "" && !nonReusable {
 		sfKey := hex.EncodeToString(evalDigest[:16]) + ":" + hashText
 		ch := s.inflightSync.DoChan(sfKey, func() (any, error) {
 			sharedCtx := context.WithoutCancel(ctx)
@@ -1360,7 +1365,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	if result.EngineMeta != nil {
 		result.EngineMeta.MatchedCategories = matched
 	}
-	if !flagged && hashText != "" && !hasMutableImage && s != nil {
+	if !flagged && hashText != "" && !nonReusable && s != nil {
 		s.storeCleanInputCache(hashText, evalDigest)
 	}
 	action := ContentModerationActionAllow
@@ -3638,9 +3643,6 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 		return
 	}
 	if !runtimeSnapshot.riskControlEnabled {
-		return
-	}
-	if runtimeSnapshot.isAccountExcluded(in.AccountID) {
 		return
 	}
 	cfg := runtimeSnapshot.config

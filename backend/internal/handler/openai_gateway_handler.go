@@ -5883,7 +5883,6 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarkedWithIdentity(c *gin.Cont
 				UpstreamStatus:    mark.UpstreamStatus,
 				UpstreamInTok:     mark.UpstreamInTok,
 				UpstreamOutTok:    mark.UpstreamOutTok,
-				AccountID:         accountID,
 			})
 		}
 		if forwardErrored && gwSvc != nil {
