@@ -63,6 +63,10 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	diag := ModelAvailabilityDiagnosis{Complete: true}
 	now := time.Now()
 	var earliestRecovery time.Duration
+	// A supporting account with no persisted cooldown is waiting on a runtime
+	// filter (quota, RPM, window cost, ...) whose recovery time is unknown, so
+	// the pool-level hint must be omitted rather than inflated by a cooling peer.
+	hasUncooledCandidate := false
 	for i := range accounts {
 		if !accountAllowedByAPIKeyGroup(ctx, &accounts[i]) {
 			continue
@@ -85,8 +89,13 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 				if earliestRecovery == 0 || remaining < earliestRecovery {
 					earliestRecovery = remaining
 				}
+			} else {
+				hasUncooledCandidate = true
 			}
 		}
+	}
+	if hasUncooledCandidate {
+		earliestRecovery = 0
 	}
 	diag.RetryAfterSeconds = ceilRetryAfterSeconds(earliestRecovery, DownstreamRetryAfterMaxSeconds(s.cfg))
 	return diag
