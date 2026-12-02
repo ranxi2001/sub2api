@@ -414,10 +414,14 @@ func Rates(ctx context.Context) ([]model.Rate, error) {
 }
 
 func SyncRates() error {
+	return SyncRatesContext(context.Background())
+}
+
+func SyncRatesContext(ctx context.Context) error {
 	if err := Ensure(); err != nil {
 		return err
 	}
-	return model.CoingeckoRate()
+	return model.SyncRateSources(ctx, true)
 }
 
 func SaveRate(ctx context.Context, fiat, crypto, value string) error {

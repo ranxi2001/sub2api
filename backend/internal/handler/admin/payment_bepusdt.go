@@ -34,12 +34,17 @@ func (h *PaymentHandler) GetBEpusdt(c *gin.Context) {
 		collectionError(c, err)
 		return
 	}
+	policies, err := model.RatePolicyViews(c.Request.Context())
+	if err != nil {
+		collectionError(c, err)
+		return
+	}
 	configured := make(map[string]bool)
 	for _, key := range []string{"rpc_endpoint_tron_grid_api_key", "rate_sync_coingecko_api_key"} {
 		configured[key] = settings[key] != ""
 		delete(settings, key)
 	}
-	response.Success(c, gin.H{"settings": settings, "secret_configured": configured, "wallets": wallets, "rates": rates, "stats": bepusdt.Stats(), "node_checks": bepusdt.NodeChecks()})
+	response.Success(c, gin.H{"settings": settings, "secret_configured": configured, "wallets": wallets, "rates": rates, "rate_policies": policies, "stats": bepusdt.Stats(), "node_checks": bepusdt.NodeChecks()})
 }
 
 func (h *PaymentHandler) CheckBEpusdtNodes(c *gin.Context) {
@@ -112,7 +117,7 @@ func (h *PaymentHandler) DeleteBEpusdtWallet(c *gin.Context) {
 }
 
 func (h *PaymentHandler) SyncBEpusdtRates(c *gin.Context) {
-	if err := bepusdt.SyncRates(); err != nil {
+	if err := bepusdt.SyncRatesContext(c.Request.Context()); err != nil {
 		collectionError(c, err)
 		return
 	}
@@ -130,6 +135,24 @@ func (h *PaymentHandler) SaveBEpusdtRate(c *gin.Context) {
 		return
 	}
 	if err := bepusdt.SaveRate(c.Request.Context(), req.Fiat, req.Crypto, req.Rate); err != nil {
+		collectionError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"saved": true})
+}
+
+// SaveBEpusdtRatePolicy persists a source, absolute adjustment or manual lock.
+func (h *PaymentHandler) SaveBEpusdtRatePolicy(c *gin.Context) {
+	var req model.RatePolicy
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid exchange rate policy")
+		return
+	}
+	if err := bepusdt.Ensure(); err != nil {
+		collectionError(c, err)
+		return
+	}
+	if err := model.SaveRatePolicy(c.Request.Context(), model.CleanRatePolicy(req)); err != nil {
 		collectionError(c, err)
 		return
 	}

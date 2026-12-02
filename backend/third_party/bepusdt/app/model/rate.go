@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,8 @@ import (
 )
 
 type Rate struct {
+	Source   string `gorm:"column:source;type:varchar(32);not null;default:''" json:"source"`
+	BaseRate string `gorm:"column:base_rate;type:varchar(32);not null;default:''" json:"base_rate"`
 	Id
 	Rate    string  `gorm:"column:rate;type:varchar(32);not null;comment:订单汇率" json:"rate"`
 	Fiat    string  `gorm:"column:fiat;type:varchar(16);not null;comment:法币" json:"fiat"`
@@ -34,6 +37,9 @@ func (r *Rate) TableName() string {
 }
 
 func (r *Rate) BeforeCreate(*gorm.DB) error {
+	if r.Source != "" && r.Source != RateSourceCoinGecko {
+		return nil
+	}
 	var syntax = GetK(ConfKey(fmt.Sprintf("rate_float_%s_%s", r.Crypto, r.Fiat)))
 	if syntax == "" {
 
@@ -46,7 +52,9 @@ func (r *Rate) BeforeCreate(*gorm.DB) error {
 	return nil
 }
 
-func CoingeckoRate() error {
+func CoingeckoRate() error { return CoingeckoRateContext(context.Background()) }
+
+func CoingeckoRateContext(ctx context.Context) error {
 	var fiats = make([]string, 0)
 	for k := range supportFiat {
 		fiats = append(fiats, string(k))
@@ -62,7 +70,7 @@ func CoingeckoRate() error {
 	var url = fmt.Sprintf("%s/api/v3/simple/price?ids=%s&vs_currencies=%s", GetC(RateSyncCoingeckoApiUrl), strings.Join(ids, ","), strings.Join(fiats, ","))
 	var client = &http.Client{Timeout: 15 * time.Second}
 
-	req, err := http.NewRequest("GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return err
 	}
@@ -104,10 +112,12 @@ func CoingeckoRate() error {
 
 		for fiat, val := range v.Map() {
 			rows = append(rows, Rate{
-				Rate:    val.String(),
-				Fiat:    strings.ToUpper(fiat),
-				Crypto:  string(token),
-				RawRate: val.Float(),
+				Rate:     val.String(),
+				Fiat:     strings.ToUpper(fiat),
+				Crypto:   string(token),
+				RawRate:  val.Float(),
+				BaseRate: val.String(),
+				Source:   RateSourceCoinGecko,
 			})
 		}
 	}
@@ -117,9 +127,7 @@ func CoingeckoRate() error {
 		return errors.New("CoingeckoRate: no data")
 	}
 
-	Db.Create(&rows)
-
-	return nil
+	return Db.WithContext(ctx).Create(&rows).Error
 }
 
 func ParseFloatRate(syntax string, rawVal float64) float64 {
@@ -174,8 +182,11 @@ func round(val float64, precision int) float64 {
 }
 
 func GetOrderRate(token Crypto, fiat Fiat, syntax string) (decimal.Decimal, error) {
+	if n, configured, err := policyOrderRate(token, fiat); configured || err != nil {
+		return n, err
+	}
 	var r Rate
-	Db.Where("crypto = ? and fiat = ?", token, fiat).Order("created_at desc").Limit(1).Find(&r)
+	Db.Where("crypto = ? and fiat = ?", token, fiat).Where("source = ? OR source = '' OR source IS NULL", RateSourceCoinGecko).Order("created_at desc, id desc").Limit(1).Find(&r)
 	if r.ID == 0 {
 
 		return decimal.Decimal{}, fmt.Errorf("创建失败，请检查汇率同步是否正常：%s %s", token, fiat)

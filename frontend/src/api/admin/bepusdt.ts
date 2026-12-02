@@ -16,11 +16,27 @@ export interface CryptoRate {
   rate: string
 }
 
+export interface CryptoRatePolicy {
+  crypto: string
+  fiat: string
+  source: 'coingecko' | 'binance_c2c' | 'manual'
+  adjustment: string
+  fixed_rate: string
+  trade_type: string
+}
+export interface CryptoRatePolicyView extends CryptoRatePolicy {
+  base_rate: string
+  effective_rate: string
+  quoted_at: string
+  error?: string
+}
+
 export interface CollectionConfig {
   settings: Record<string, string>
   secret_configured: Record<string, boolean>
   wallets: CryptoWallet[]
   rates: CryptoRate[]
+  rate_policies?: CryptoRatePolicyView[]
   stats: Record<string, { block: string; succ: string; time: number; head?: string; status?: string; error?: string; endpoint?: string; failover?: boolean }>
   node_checks?: Record<string, { status: string; checked_at: number; error?: string }>
 }
@@ -34,6 +50,7 @@ export const bepusdtAPI = {
     ? apiClient.put(`${base}/wallets/${wallet.id}`, wallet)
     : apiClient.post(`${base}/wallets`, wallet),
   deleteWallet: (id: number) => apiClient.delete(`${base}/wallets/${id}`),
-  syncRates: () => apiClient.post(`${base}/rates/sync`),
+  syncRates: () => apiClient.post(`${base}/rates/sync`, {}, { timeout: 60000 }),
+  saveRatePolicy: (policy: CryptoRatePolicy) => apiClient.put(`${base}/rate-policy`, policy),
   saveRate: (fiat: string, crypto: string, rate: string) => apiClient.post(`${base}/rates`, { fiat, crypto, rate }),
 }

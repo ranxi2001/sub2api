@@ -29,6 +29,7 @@ on:
       - 'backend/Dockerfile'
       - 'deploy/Dockerfile'
       - '.github/workflows/collection-reliability.yml'
+      - '.github/scripts/crypto-rate-screenshot.mjs'
   workflow_dispatch:
 
 permissions:
@@ -77,6 +78,22 @@ jobs:
           src/views/admin/__tests__/SettingsView.spec.ts
           src/components/common/__tests__/NewFeatureBadge.spec.ts
           src/i18n/__tests__/localeKeyCompleteness.spec.ts
+      - name: Install isolated screenshot browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/crypto-rate-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/crypto-rate-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Render crypto rate component with synthetic quotes
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/crypto-rate-browser/node_modules/playwright
+          SCREENSHOT_DIR: ${{ runner.temp }}/crypto-rate-screenshots
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node .github/scripts/crypto-rate-screenshot.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: crypto-rate-ui-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/crypto-rate-screenshots
+          if-no-files-found: warn
       - name: Frontend production build
         run: pnpm --dir frontend run build
       - uses: actions/setup-go@v6
