@@ -248,12 +248,12 @@ func (f *openAIRecoveryDisplayFilter) flush(match func(*openAIRecoveryDisplayDel
 type openAIRecoveryDisplayWriter struct {
 	preserveLineWrites bool
 	gin.ResponseWriter
-	mu            sync.Mutex
-	filter        openAIRecoveryDisplayFilter
-	pending       []byte
-	err           error
-	bypass        bool
-	errorEvent    bool
+	mu         sync.Mutex
+	filter     openAIRecoveryDisplayFilter
+	pending    []byte
+	err        error
+	bypass     bool
+	errorEvent bool
 }
 
 func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
