@@ -18,7 +18,7 @@ try {
   const root=realpathSync(resolve(mode==='before'?process.env.BASELINE_ROOT:'frontend'))
   const req=createRequire(join(root,'package.json'))
   const theme=(await import(pathToFileURL(join(root,'tailwind.config.js')).href)).default
-  const {createServer}=req('vite'),vueMod=req('@vitejs/plugin-vue')
+  const {build,preview}=req('vite'),vueMod=req('@vitejs/plugin-vue')
   const entry=join(root,'.ci-upstream-v0227.js')
   const source=[
    "import {createApp,h,ref} from 'vue';import {createPinia} from 'pinia';import {createI18n} from 'vue-i18n';import {createRouter,createMemoryHistory} from 'vue-router';",
@@ -39,17 +39,20 @@ try {
   ].join('\n')
   writeFileSync(entry,source,{flag:'wx'})
   const html='<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/.ci-upstream-v0227.js"></script></html>'
-  const server=await createServer({root,cacheDir:join(out,mode+'-vite-cache'),configFile:false,plugins:[(vueMod.default||vueMod)(),{name:'offline-v0227',configureServer(vite){vite.middlewares.use((request,response,next)=>{if(request.url?.split('?')[0]!=='/')return next();response.setHeader('Content-Type','text/html');void vite.transformIndexHtml('/',html).then(v=>response.end(v))})}}],resolve:{alias:{'@':join(root,'src')}},css:{postcss:{plugins:[req('tailwindcss')({...theme,content:[entry,join(root,'src/**/*.{vue,js,ts,jsx,tsx}')]}),req('autoprefixer')()]}},server:{host:'127.0.0.1',port:4197,strictPort:true},optimizeDeps:{noDiscovery:true,include:['vue','vue-i18n','pinia','vue-router','axios','@vueuse/core','qrcode','dompurify','driver.js','file-saver']}})
-  await server.listen()
+  const htmlPath=join(root,'.ci-upstream-v0227.html')
+  writeFileSync(htmlPath,html,{flag:'wx'})
+  const outDir=join(out,mode+'-build')
+  await build({root,configFile:false,plugins:[(vueMod.default||vueMod)()],resolve:{alias:{'@':join(root,'src')}},css:{postcss:{plugins:[req('tailwindcss')({...theme,content:[entry,htmlPath,join(root,'src/**/*.{vue,js,ts,jsx,tsx}')]}),req('autoprefixer')()]}},build:{outDir,target:'esnext',emptyOutDir:true,minify:false,rollupOptions:{input:htmlPath}}})
+  const server=await preview({root,configFile:false,build:{outDir},preview:{host:'127.0.0.1',port:4197,strictPort:true}})
   try{
    for(const lang of ['zh','en'])for(const scenario of ['manifest','account',...(mode==='after'?['excluded']:[])]){
     const page=await browser.newPage({viewport:{width:1280,height:1000}})
     page.setDefaultTimeout(90000)
     page.on('pageerror',e=>manifest.errors.push(e.message))
     await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort())
-    await page.goto('http://127.0.0.1:4197/?scenario='+scenario+'&lang='+lang,{waitUntil:'domcontentloaded',timeout:120000})
+    await page.goto('http://127.0.0.1:4197/.ci-upstream-v0227.html?scenario='+scenario+'&lang='+lang,{waitUntil:'domcontentloaded',timeout:120000})
     await page.locator('main h1').waitFor()
-    // Wait for Vite dependency discovery before interacting with the page.
+    // Static output has no dependency-discovery reload during screenshot capture.
     await page.waitForLoadState('networkidle')
     if(scenario==='manifest'){
      const toggle=page.getByTestId('codex-manifest-keep-hidden-auto-modes-toggle')
@@ -66,6 +69,7 @@ try {
     }
     await page.waitForLoadState('networkidle')
     await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})
+    assert.ok(await page.locator('main h1').isVisible())
     const name=mode+'-'+scenario+'-'+lang+'.png'
     await page.screenshot({path:join(out,name),fullPage:scenario!=='account',animations:'disabled'})
     manifest.images.push({name,sha256:createHash('sha256').update(readFileSync(join(out,name))).digest('hex')})
@@ -75,7 +79,7 @@ try {
     }
     await page.close()
    }
-  }finally{await server.close();rmSync(entry,{force:true})}
+  }finally{await new Promise(resolve=>server.httpServer.close(resolve));rmSync(entry,{force:true});rmSync(htmlPath,{force:true})}
  }
  assert.deepEqual(manifest.errors,[]);manifest.passed=true
 }finally{writeFileSync(join(out,'manifest.json'),JSON.stringify(manifest,null,2));await browser.close()}

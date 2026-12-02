@@ -1,0 +1,53 @@
+{
+  "head": "1f1c6d086715deea63888ebe62cfe0fc37d9c445",
+  "base": "d6d99d04ded59b89df6505169090dc4d870b879d",
+  "scope": "Actual components, CSS and locales; synthetic accounts and mocked APIs. No production, login or real save verification.",
+  "images": [
+    {
+      "name": "before-manifest-zh.png",
+      "sha256": "26a3c96f6d56b5b58f954dc442ed2995c734fdd0b1e4c79ce3cb1c33f34577b7"
+    },
+    {
+      "name": "before-account-zh.png",
+      "sha256": "109cf8a6352c6ef1189f3e9fc14a9bd8bb5e7288c034e9f5d4fad9282809044c"
+    },
+    {
+      "name": "before-manifest-en.png",
+      "sha256": "69ab567a145734c1dbf6ce32b371094f7225feb12e4428f41d18851d815fc67d"
+    },
+    {
+      "name": "before-account-en.png",
+      "sha256": "82ffc0ba4aa712cc5574ef34c1216de63ed579287521282fd7aafa0873fe1ae2"
+    },
+    {
+      "name": "after-manifest-zh.png",
+      "sha256": "bb2646303fda3a52f3b42bcd94051a1c4b4bb6ba6eaa08508d5b158aa4a6e107"
+    },
+    {
+      "name": "after-account-zh.png",
+      "sha256": "225e5fb25fa1a23229adefd27cf16275e927e55cc45dba641b188531c8262d88"
+    },
+    {
+      "name": "after-excluded-zh.png",
+      "sha256": "207f01da0057883d56aec8f545266f98771e54a15cefb00b15aa36eb54b8f59e"
+    },
+    {
+      "name": "after-excluded-mobile-dark.png",
+      "sha256": "7759382ec3090a51a012f7c7bda553b4d00c05ea8bc53b0a532be35db4a5b06c"
+    },
+    {
+      "name": "after-manifest-en.png",
+      "sha256": "a080663118a3cd4d8a9a71ebedf4737b6977d914851d1b858ae1b11878905afb"
+    },
+    {
+      "name": "after-account-en.png",
+      "sha256": "fa2a9518004e9880d9add75c40972d779af7e6c39f4b8e11078e62c3434ce27a"
+    },
+    {
+      "name": "after-excluded-en.png",
+      "sha256": "04b8ca530431efb1f76bdb3f35b5ded8c9d23498e4f65bcc2c7278c12c719acb"
+    }
+  ],
+  "errors": [],
+  "passed": true
+}
