@@ -27,7 +27,8 @@ func opsErrorListSource(filter *service.OpsErrorLogFilter, where string) (prefix
 
 // Aggregate the same filter over the full time window, before visual collapse.
 // Rank dimensions in SQL and retain an Other bucket so the response is bounded
-// without changing the denominator or dropping long-tail errors.
+// without changing the denominator or dropping long-tail errors. Unassigned
+// accounts/groups stay separate and do not consume an assigned entity's Top 10 slot.
 func (r *opsRepository) queryErrorInsights(ctx context.Context, filter *service.OpsErrorLogFilter, where string, args []any) (*service.OpsErrorInsights, error) {
 	query := `WITH dimensions AS (
  SELECT ` + opsEffectiveTypeSQL("e") + ` AS kind, e.account_id, e.group_id, COALESCE(NULLIF(e.requested_model,''), NULLIF(e.model,''), '') AS model
@@ -36,8 +37,9 @@ func (r *opsRepository) queryErrorInsights(ctx context.Context, filter *service.
  UNION ALL SELECT 'accounts', COALESCE(account_id::text,''), COUNT(*) FROM dimensions GROUP BY account_id
  UNION ALL SELECT 'groups', COALESCE(group_id::text,''), COUNT(*) FROM dimensions GROUP BY group_id
  UNION ALL SELECT 'models', model, COUNT(*) FROM dimensions GROUP BY model
- ), ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY dimension ORDER BY n DESC, key) AS rank FROM counts),
- buckets AS (SELECT dimension, CASE WHEN rank <= 10 THEN key ELSE '__other__' END AS key, SUM(n)::bigint AS n FROM ranked GROUP BY dimension, CASE WHEN rank <= 10 THEN key ELSE '__other__' END)
+ ), ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY dimension ORDER BY n DESC, key) AS rank FROM counts WHERE dimension NOT IN ('accounts', 'groups') OR key <> ''),
+ buckets AS (SELECT dimension, CASE WHEN rank <= 10 THEN key ELSE '__other__' END AS key, SUM(n)::bigint AS n FROM ranked GROUP BY dimension, CASE WHEN rank <= 10 THEN key ELSE '__other__' END
+ UNION ALL SELECT dimension, key, n FROM counts WHERE dimension IN ('accounts', 'groups') AND key = '')
  SELECT b.dimension, b.key, COALESCE(a.name, g.name, b.key), b.n FROM buckets b
  LEFT JOIN accounts a ON b.dimension='accounts' AND a.id::text=b.key
  LEFT JOIN groups g ON b.dimension='groups' AND g.id::text=b.key
