@@ -578,7 +578,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	// staged IDs; without staging, the bridge sends no account-level session_id, so clients without
 	// prompt_cache_key get random upstream prompt-cache routing and rarely hit the cache.
 	stageCodexFingerprintIDs(c, nil)
-	if account.UsesOpenAICodexProtocol() {
+	if account.UsesOpenAICodexProtocol() && !s.harvestPinsCodexIdentity(ctx, account, extractOpenAICodexTicketModel(body)) {
 		var clientHeaders http.Header
 		if c != nil && c.Request != nil {
 			clientHeaders = c.Request.Header

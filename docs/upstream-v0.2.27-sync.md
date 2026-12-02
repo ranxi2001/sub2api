@@ -80,3 +80,9 @@
 | 24b70236d5354172444194487d91e8ef61ab25cf | 5341dadb71c0bdf4a7b91444baefbba25f862f16 | 已引入／必要冲突适配 | fix(risk-control): audit follow-up for #9191 |
 | ce7940a9007f77cd38294c4608d425b72bb6adda | 2b0626e895ae0d63defef4a216663bee2ad0247f | 已引入／必要冲突适配 | chore: update sponsors |
 | 4f41f253f4422753ce7ba16f7ad7ab5d0bdf05e5 | d100ec9b3b6a54e9beeba08968df207a777bb151 | 已引入／必要冲突适配 | chore: release v0.2.27 |
+
+## 后续依赖补齐
+
+- 40d9c0964b05f192f3b31ab155aa037eebf42593：HTTP bridge 指纹初始化。v0.2.27 新测试依赖该历史实现，production 原先缺失；以 -x 来源提交补入，随后独立 fix 保留 harvest 身份优先级。46 条版本范围来源之外另计 1 条前置依赖。
+- 40 MiB 回放测试保留原输入规模、两轮网络请求及预算断言；race 模式下允许 2 分钟完成 fork 校验扫描。
+- transport reset 额外重试不能借用 400/409 可读历史恢复的单次预算；原断连用例继续要求生产请求数不增加。

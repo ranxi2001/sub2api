@@ -49,6 +49,8 @@ try {
     await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort())
     await page.goto('http://127.0.0.1:4197/?scenario='+scenario+'&lang='+lang,{waitUntil:'domcontentloaded',timeout:120000})
     await page.locator('main h1').waitFor()
+    // Wait for Vite dependency discovery before interacting with the page.
+    await page.waitForLoadState('networkidle')
     if(scenario==='manifest'){
      const toggle=page.getByTestId('codex-manifest-keep-hidden-auto-modes-toggle')
      assert.equal(await toggle.count(),mode==='after'?1:0)
@@ -62,6 +64,7 @@ try {
      await page.locator('[data-test="excluded-account-option-77"]').click()
      await page.locator('[data-test="excluded-account-chip-77"]').waitFor()
     }
+    await page.waitForLoadState('networkidle')
     await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})
     const name=mode+'-'+scenario+'-'+lang+'.png'
     await page.screenshot({path:join(out,name),fullPage:scenario!=='account',animations:'disabled'})
