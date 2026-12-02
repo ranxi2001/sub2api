@@ -1562,6 +1562,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			if headerGuard != nil {
 				headerGuard.close()
 			}
+			// A peer reset can arrive after the upstream consumed the POST but
+			// before response headers. Preserve its terminal transport-error path
+			// before considering the generic pre-output connection-reset retry.
+			if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, "", err); handled {
+				return nil, resetErr
+			}
 			// #8933: a reset/EOF on the established upstream connection failed this
 			// request before the first client byte. The same account is still healthy
 			// (the shared connection died), so replay once on a fresh connection
