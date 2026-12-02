@@ -1671,6 +1671,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				}
 				var failoverErr *UpstreamFailoverError
 				if turn > 1 && errors.As(bridgeErr, &failoverErr) && failoverErr != nil {
+					// Keep the upstream error and AfterTurn cleanup, but do not
+					// materialize replay history for a client that has departed.
+					if !OpenAIWSIngressCanFailover(ctx, c) {
+						return bridgeErr
+					}
 					retrySource := currentBridgePayload.accountIdentitySourceRaw
 					// An omitted tools field cannot erase resource bindings from
 					// the delivered conversation. Preserve client declarations,

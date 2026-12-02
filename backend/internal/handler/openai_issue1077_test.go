@@ -662,6 +662,9 @@ func TestIssue1077HandlerBridgeLater401(t *testing.T) {
 					}
 				}
 				issue600Finish(t, h, headers)
+				if control == "cancel" {
+					require.Zero(t, h.requestLogs.FilterMessage("openai.websocket_current_turn_failover_retry").Len(), "departed client must not prepare a current-turn retry")
+				}
 				up.mu.Lock()
 				defer up.mu.Unlock()
 				if control != "success" {
