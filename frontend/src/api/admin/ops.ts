@@ -908,6 +908,7 @@ export interface OpsSystemLogSinkHealth {
 }
 
 export interface OpsErrorLog {
+  collapsed_count?: number
   id: number
   created_at: string
 
@@ -976,7 +977,16 @@ export interface OpsErrorDetail extends OpsErrorLog {
   api_key_prefix?: string | null
 }
 
-export type OpsErrorLogsResponse = PaginatedResponse<OpsErrorLog>
+export interface OpsErrorInsightBucket { key: string; label: string; count: number }
+export interface OpsErrorInsights {
+  total: number
+  balance_mode: '' | 'hide' | 'collapse'
+  types: OpsErrorInsightBucket[]
+  accounts: OpsErrorInsightBucket[]
+  groups: OpsErrorInsightBucket[]
+  models: OpsErrorInsightBucket[]
+}
+export type OpsErrorLogsResponse = PaginatedResponse<OpsErrorLog> & { insights?: OpsErrorInsights }
 
 export async function getDashboardOverview(
   params: {
@@ -1100,6 +1110,7 @@ export async function getOpenAITokenStats(
 export type OpsErrorListView = 'errors' | 'excluded' | 'all'
 
 export type OpsErrorListQueryParams = {
+  usage_insights?: boolean
   page?: number
   page_size?: number
   time_range?: string
