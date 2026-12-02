@@ -123,12 +123,12 @@ func TestOpenAIQuotaMaintenanceRequestProxyUsesSelectedGroup(t *testing.T) {
 	result, err := svc.ResetCredit(context.Background(), account.ID)
 	require.NoError(t, err)
 	require.Equal(t, "ok", result.Code)
-	require.EqualValues(t, 3, selectedHits.Load())
+	require.EqualValues(t, 4, selectedHits.Load(), "manual reset queries expiry order before consuming a credit")
 	require.Zero(t, outsideHits.Load())
 
 	_, err = svc.ResetCreditTargeted(context.Background(), account.ID, "test-credit", "test-redeem")
 	require.NoError(t, err)
-	require.EqualValues(t, 4, selectedHits.Load())
+	require.EqualValues(t, 5, selectedHits.Load())
 	require.Zero(t, outsideHits.Load())
 
 	// Existing BPS request groups use the same maintenance boundary when the
@@ -142,7 +142,7 @@ func TestOpenAIQuotaMaintenanceRequestProxyUsesSelectedGroup(t *testing.T) {
 	require.NoError(t, err)
 	_, err = svc.ResetCredit(context.Background(), account.ID)
 	require.NoError(t, err)
-	require.EqualValues(t, 7, selectedHits.Load())
+	require.EqualValues(t, 9, selectedHits.Load())
 	require.Zero(t, outsideHits.Load())
 	require.EqualValues(t, 99, *account.ProxyID)
 }
@@ -239,7 +239,7 @@ func TestOpenAIQuotaMaintenanceSinglePreservesExistingProxyResolution(t *testing
 			require.NoError(t, err)
 			_, err = svc.ResetCredit(context.Background(), account.ID)
 			require.NoError(t, err)
-			require.EqualValues(t, 3, hits.Load())
+			require.EqualValues(t, 4, hits.Load(), "usage, detail lookup, reset detail lookup, consume")
 		})
 	}
 }

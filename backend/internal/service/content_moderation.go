@@ -716,16 +716,6 @@ func (s *ContentModerationService) stopped() bool {
 	}
 }
 
-// sleepUnlessStopped waits for d, returning early when Stop is called.
-func (s *ContentModerationService) sleepUnlessStopped(d time.Duration) {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-s.stopCh:
-	case <-timer.C:
-	}
-}
-
 func (s *ContentModerationService) GetConfig(ctx context.Context) (*ContentModerationConfigView, error) {
 	cfg, err := s.loadConfig(ctx)
 	if err != nil {

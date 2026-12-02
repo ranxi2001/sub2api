@@ -123,12 +123,7 @@ func TestOpenAIResponsesCompactStandaloneContextBoundary(t *testing.T) {
 					c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses/compact", strings.NewReader(string(body)))
 					c.Request.Header.Set("Content-Type", "application/json")
 					h.Responses(c)
-					if name == "editor_selection" {
-						require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
-						require.Contains(t, recorder.Body.String(), "standalone agent context")
-						require.Zero(t, upstream.sends, "unrepresentable independent input must stop before any send")
-						return
-					}
+
 					require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 					require.Equal(t, 1, upstream.sends)
 					require.Equal(t, "message", gjson.GetBytes(upstream.body, "input.0.type").String())

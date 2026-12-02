@@ -1566,7 +1566,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			// request before the first client byte. The same account is still healthy
 			// (the shared connection died), so replay once on a fresh connection
 			// instead of turning the incident into an account failure / 502.
-			if !connectionResetRetryUsed && !openAIUpstreamRequestMayHaveReachedUpstreamViaPlugin(err) && openAIUpstreamResetRetryAllowed(
+			if !connectionResetRetryUsed && !openAIAgentRecoveryPreservesHistory(ctx) && !openAIUpstreamRequestMayHaveReachedUpstreamViaPlugin(err) && openAIUpstreamResetRetryAllowed(
 				c, upstreamReq, ctx, attemptOutputSizeBefore, isOpenAIUpstreamConnectionResetError(err),
 			) {
 				connectionResetRetryUsed = true
@@ -1776,7 +1776,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				// the same account; the reset is a transport incident, not an account
 				// failure, so no failover/health bookkeeping is involved.
 				var resetFailoverErr *UpstreamFailoverError
-				if !connectionResetRetryUsed && errors.As(err, &resetFailoverErr) && openAIUpstreamResetRetryAllowed(
+				if !connectionResetRetryUsed && !openAIAgentRecoveryPreservesHistory(ctx) && errors.As(err, &resetFailoverErr) && openAIUpstreamResetRetryAllowed(
 					c, upstreamReq, ctx, attemptOutputSizeBefore, resetFailoverErr.ConnectionResetBeforeOutput,
 				) {
 					connectionResetRetryUsed = true

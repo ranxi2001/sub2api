@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -31,6 +32,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
       update: updateAccountMock,
+      getManagementCapabilities: vi.fn().mockResolvedValue({ web_search_enabled: false, account_quota_notify_enabled: false }),
       checkMixedChannelRisk: checkMixedChannelRiskMock,
       previewUpstreamGroup: vi.fn()
     },
@@ -130,6 +132,7 @@ function mountModal(account: any) {
 
 describe('EditAccountModal 账号自动停调阈值覆盖（套餐平台）', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     authIsSimpleMode.value = true
     updateAccountMock.mockReset()
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })

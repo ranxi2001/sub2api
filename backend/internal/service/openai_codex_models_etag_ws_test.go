@@ -56,15 +56,17 @@ func runCodexMetadataWSTurn(t *testing.T, passthrough bool, groupID int64, upstr
 		svc.openaiWSPool = pool
 	}
 	account := &Account{
-		ID:          9_601,
-		Name:        "codex-metadata-etag",
-		Platform:    PlatformOpenAI,
-		Type:        AccountTypeAPIKey,
-		Status:      StatusActive,
-		Schedulable: true,
-		Concurrency: 1,
-		Credentials: map[string]any{"api_key": "sk-test"},
-		Extra:       extra,
+		ID:            9_601,
+		GroupIDs:      []int64{groupID},
+		AccountGroups: []AccountGroup{{GroupID: groupID}},
+		Name:          "codex-metadata-etag",
+		Platform:      PlatformOpenAI,
+		Type:          AccountTypeAPIKey,
+		Status:        StatusActive,
+		Schedulable:   true,
+		Concurrency:   1,
+		Credentials:   map[string]any{"api_key": "sk-test"},
+		Extra:         extra,
 	}
 
 	serverErrCh := make(chan error, 1)

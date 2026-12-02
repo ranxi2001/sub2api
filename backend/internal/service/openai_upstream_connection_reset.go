@@ -125,9 +125,7 @@ func openAIUpstreamResetRetryAllowed(
 		return false
 	}
 	if clientCtx != nil {
-		if clientCtx.Err() != nil || openAIAgentRecoveryPreservesHistory(clientCtx) {
-			// Readable/400 recovery owns a single attempt and must not borrow a
-			// second transport retry after a possibly executed upstream request.
+		if clientCtx.Err() != nil {
 			return false
 		}
 	}

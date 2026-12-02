@@ -190,7 +190,7 @@ func TestSchedulerCacheWriteAccountIDsFallsBackWhenPayloadReadFails(t *testing.T
 	require.Equal(t, []string{
 		"mget " + schedulerAccountKey("941"),
 		"set " + schedulerAccountKey("941"),
-		"set " + schedulerAccountMetaKey("941"),
+		"getset " + schedulerAccountMetaKey("941"),
 		"set " + memoAnthropicRevisionKey,
 	}, recorder.recorded(), "the fallback reads first, then rewrites the account unconditionally")
 
@@ -200,7 +200,7 @@ func TestSchedulerCacheWriteAccountIDsFallsBackWhenPayloadReadFails(t *testing.T
 	_, err = cache.writeAccountIDs(ctx, []service.Account{account})
 	require.NoError(t, err)
 	require.NotEmpty(t, memoRevision(t, cache, schedulerAccountMetaRevisionKey),
-		"the fallback SET ... GET path still detects platform changes")
+		"the Redis 6.0 fallback GETSET path still detects platform changes")
 
 	cachedPayload, err := cache.rdb.Get(ctx, schedulerAccountKey("941")).Result()
 	require.NoError(t, err)

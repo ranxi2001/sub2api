@@ -39,9 +39,6 @@ const openAIResetRetryCompletedStream = "event: response.created\n" +
 type openAIResetRetryUpstream struct {
 	responses []*http.Response
 	errors    []error
-	// clearGetBody simulates a one-shot request body: after the first send the
-	// request can no longer be recreated from GetBody.
-	clearGetBody bool
 
 	requests []*http.Request
 	bodies   [][]byte
@@ -57,9 +54,6 @@ func (u *openAIResetRetryUpstream) Do(req *http.Request, _ string, _ int64, _ in
 			_ = req.Body.Close()
 			req.Body = io.NopCloser(bytes.NewReader(body))
 		}
-	}
-	if u.clearGetBody {
-		req.GetBody = nil
 	}
 	if attempt < len(u.errors) && u.errors[attempt] != nil {
 		return nil, u.errors[attempt]
@@ -234,30 +228,28 @@ func TestOpenAIForwardDoesNotRetryConnectionResetOnTimeoutOrCancel(t *testing.T)
 			_, err := svc.Forward(c.Request.Context(), c, newOpenAIResetRetryAccount(), body)
 
 			require.Error(t, err)
-			require.Len(t, upstream.requests, 1, "timeout/cancel must not be replayed")
+			if tc.ctx != nil && tc.ctx.Err() != nil {
+				require.Empty(t, upstream.requests, "fork admission rejects an already-canceled client before sending")
+			} else {
+				require.Len(t, upstream.requests, 1, "timeout must not be replayed")
+			}
 		})
 	}
 }
 
-// body 不可重放（GetBody 为空）时放弃重放，返回原错误。
+// The send wrapper clones requests. Mutating that copy's GetBody does not make
+// the original request one-shot; exercise the actual retry gate with one-shot input.
 func TestOpenAIForwardDoesNotRetryConnectionResetWhenBodyIsNotReplayable(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	upstream := &openAIResetRetryUpstream{
-		clearGetBody: true,
-		errors:       []error{syscall.ECONNRESET},
-		responses: []*http.Response{
-			openAIResetRetryStreamResponse("rid-unused", io.NopCloser(strings.NewReader(openAIResetRetryCompletedStream))),
-		},
-	}
-	c, _, body, svc := newOpenAIResetRetryForward(t, upstream, nil)
-
-	_, err := svc.Forward(c.Request.Context(), c, newOpenAIResetRetryAccount(), body)
-
-	require.Error(t, err)
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
-	require.Len(t, upstream.requests, 1, "a body that cannot be recreated must not be replayed")
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx := context.Background()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://upstream.example/v1/responses", io.NopCloser(strings.NewReader("fixture")))
+	require.NoError(t, err)
+	require.Nil(t, req.GetBody)
+	c.Request = req
+	before := OpenAICompactKeepaliveAdjustedWrittenSize(c)
+	require.False(t, openAIUpstreamResetRetryAllowed(c, req, ctx, before, true))
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("fixture")), nil }
+	require.True(t, openAIUpstreamResetRetryAllowed(c, req, ctx, before, true), "same pre-output reset is eligible when the original body can be recreated")
 }
 
 func TestOpenAIUpstreamConnectionResetClassifier(t *testing.T) {

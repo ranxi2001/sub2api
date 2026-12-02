@@ -781,10 +781,10 @@ func TestBillingService_Gemini4ArgonThinkingTierFallbacksAreBillable(t *testing.
 		t.Run(model, func(t *testing.T) {
 			cost, err := svc.CalculateCost(model, tokens, 1)
 			require.NoError(t, err)
-			require.InDelta(t, 2.0, cost.InputCost, 1e-12)
-			require.InDelta(t, 10.0, cost.OutputCost, 1e-12)
-			require.InDelta(t, 0.1, cost.CacheReadCost, 1e-12)
-			require.InDelta(t, 12.1, cost.TotalCost, 1e-12)
+			require.InDelta(t, 4.0, cost.InputCost, 1e-12)
+			require.InDelta(t, 20.0, cost.OutputCost, 1e-12)
+			require.InDelta(t, 0.2, cost.CacheReadCost, 1e-12)
+			require.InDelta(t, 24.2, cost.TotalCost, 1e-12)
 		})
 	}
 }
@@ -803,9 +803,9 @@ func TestDefaultPricingIncludesGemini4ArgonRates(t *testing.T) {
 			pricing := pricingSvc.GetModelPricing(model)
 			require.NotNil(t, pricing)
 			require.Equal(t, "gemini", pricing.LiteLLMProvider)
-			require.InDelta(t, 2e-6, pricing.InputCostPerToken, 1e-15)
-			require.InDelta(t, 10e-6, pricing.OutputCostPerToken, 1e-15)
-			require.InDelta(t, 0.1e-6, pricing.CacheReadInputTokenCost, 1e-15)
+			require.InDelta(t, 4e-6, pricing.InputCostPerToken, 1e-15)
+			require.InDelta(t, 20e-6, pricing.OutputCostPerToken, 1e-15)
+			require.InDelta(t, 0.2e-6, pricing.CacheReadInputTokenCost, 1e-15)
 			require.Zero(t, pricing.LongContextInputTokenThreshold)
 		})
 	}

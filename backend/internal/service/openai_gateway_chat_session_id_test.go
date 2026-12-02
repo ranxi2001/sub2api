@@ -83,7 +83,14 @@ func TestOpenAIChatSessionIDHeaderDisabledKeepsHeaders(t *testing.T) {
 	for name, account := range disabled {
 		t.Run(name, func(t *testing.T) {
 			got := sendOpenAIChatSessionTestRequest(t, 7, account, client, `{"model":"deepseek-v4.1-flash","prompt_cache_key":"pck-1"}`)
-			require.Equal(t, want, got)
+			expected := want.Clone()
+			if account.IsOpenAIApiKey() {
+				expected.Set("User-Agent", codexCLIUserAgent)
+				expected.Set("Originator", "codex_cli_rs")
+				expected.Set("Version", codexCLIVersion)
+			}
+			require.Equal(t, expected, got)
+			require.Empty(t, got.Get(openAIChatSessionIDHeader))
 		})
 	}
 }

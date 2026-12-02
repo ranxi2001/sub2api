@@ -86,3 +86,12 @@
 - 40d9c0964b05f192f3b31ab155aa037eebf42593：HTTP bridge 指纹初始化。v0.2.27 新测试依赖该历史实现，production 原先缺失；以 -x 来源提交补入，随后独立 fix 保留 harvest 身份优先级。46 条版本范围来源之外另计 1 条前置依赖。
 - 40 MiB 回放测试保留原输入规模、两轮网络请求及预算断言；race 模式下允许 2 分钟完成 fork 校验扫描。
 - transport reset 额外重试不能借用 400/409 可读历史恢复的单次预算；原断连用例继续要求生产请求数不增加。
+
+## 全量 CI 后续适配
+
+- 旧版 RED 仅补 sourceETags 存储字段；恢复状态判断留在当前 Forward 调用点，避免纯 transport helper 依赖旧版不存在的恢复实现。
+- 保留 DeepSeek、本地 BPS 拒绝与 request-scoped capacity 的安全 Retry-After；一般上游 429 使用新增 300 秒上限。
+- 测试 fixtures 补齐真实分组归属、fork 既有身份请求头、手动额度重置前的到期顺序查询；Gemini Argon 断言同步正式价格。
+- 原生 ctx-pool 的字符串 input 断言按列表表示检查相同内容，passthrough 保持原字符串；原始数组历史的断言不变。取消请求在 fork 准入前停止，不产生上游提交。
+- one-shot body 测试直接传递不可重建的原请求给 retry gate，并保留可重建请求的阳性对照；不再通过修改发送层克隆请求的 GetBody 模拟原始请求。
+- 前端配置检查区分 TOML 顶层与 sandbox_workspace_write 节，管理能力与 Pinia fixtures 补齐；停调阈值和生成配置共 40 项定向测试通过。

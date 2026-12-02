@@ -212,7 +212,7 @@ func TestOpenAIResponsesExcelBPS429OnEveryAccountReturnsRateLimit(t *testing.T) 
 		{name: "stream request", retryAfter: "30", wantRetryAfter: "30", stream: true},
 		{name: "load-aware scheduling", retryAfter: "30", wantRetryAfter: "30", loadBatch: true},
 		{name: "invalid retry after", retryAfter: "soon"},
-		{name: "retry after beyond a week", retryAfter: "999999"},
+		{name: "retry after beyond a week", retryAfter: "999999", wantRetryAfter: "300"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := &excelBPSFailoverUpstream{answer: func(int) *http.Response { return excelBPS429(tc.retryAfter) }}
