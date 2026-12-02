@@ -65,10 +65,6 @@ func (s *AccountOpsService) opsBalanceAccount(ctx context.Context, a *Account, c
 	item.Unit = p.Metrics.Currency
 	item.ReceivedAt = p.ObservedAt
 	item.ProbeEnabled = p.RefreshIntervalSeconds > 0
-	if p.Status != "connected" {
-		item.BalanceStatus = "failed"
-		return item
-	}
 	if p.Metrics.Balance == nil || math.IsNaN(*p.Metrics.Balance) || math.IsInf(*p.Metrics.Balance, 0) || p.ObservedAt == nil || p.Metrics.Currency == "" {
 		return item
 	}

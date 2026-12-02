@@ -142,6 +142,9 @@ func (h *ChannelHandler) refreshMatureProvider(ctx context.Context, id, revision
 			}
 			u.Cipher = &renewed
 		}
+		if probe.metrics.Balance != nil {
+			u.Metrics = &probe.metrics
+		}
 		if e != nil {
 			u.Status = "disconnected"
 			u.LastError = providerPublicError(e)

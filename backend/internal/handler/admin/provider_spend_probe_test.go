@@ -107,6 +107,33 @@ func TestSub2APITodayWindowStillUsesDashboardStats(t *testing.T) {
 	require.Equal(t, "sub2api_dashboard_stats", probe.spendSource)
 }
 
+func TestSub2APIStatsFailureRetainsProfileBalance(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"access_token":"fixture-token"}}`))
+		case "/api/v1/user/profile":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"balance":4380.81,"total_recharged":5000}}`))
+		case "/api/v1/usage/dashboard/stats":
+			http.Error(w, `{"error":"stats unavailable"}`, http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	probe, err := probeProviderAccount(context.Background(), providerRecord{
+		SiteType: "sub2api", AuthMode: "password", BaseURL: server.URL, Account: "ops",
+	}, "fixture-password", server.Client())
+	require.Error(t, err)
+	require.NotNil(t, probe.metrics.Balance)
+	require.InDelta(t, 4380.81, *probe.metrics.Balance, 1e-9)
+	require.InDelta(t, 5000.0, *probe.metrics.TotalRecharge, 1e-9)
+	require.Nil(t, probe.metrics.TodaySpend)
+	require.Nil(t, probe.metrics.TotalSpend)
+}
+
 func TestNewAPIWindowPassesRequestedTimestamps(t *testing.T) {
 	loc := service.ProfitConsumptionLocation()
 	from := time.Date(2026, 11, 10, 0, 0, 0, 0, loc)

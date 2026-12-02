@@ -601,7 +601,10 @@ func probeProviderAccountWindow(ctx context.Context, provider providerRecord, se
 		}
 		stats, err := r.spendGet(ctx, providerID, "/api/v1/usage/dashboard/stats", renewSpend)
 		if err != nil {
-			return providerProbe{secret: rotatedSecret}, err
+			// The profile balance is an independent observation. Preserve it when
+			// the optional spend endpoint is unavailable so callers can persist a
+			// current wallet balance while still reporting the spend error.
+			return providerProbe{metrics: balance, secret: rotatedSecret}, err
 		}
 		balance.TodaySpend = field(stats, "today_actual_cost", "today_cost")
 		balance.TotalSpend = field(stats, "total_actual_cost", "total_cost")
