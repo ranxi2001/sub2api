@@ -15,6 +15,8 @@ import (
 
 var codexSelectedPageContextName = regexp.MustCompile(`^codex_apps_selected_page_part_([1-9][0-9]*)_of_([1-9][0-9]*)$`)
 
+var codexContextTagName = regexp.MustCompile("^[A-Za-z0-9_]{1,128}$")
+
 type codexLegacyContextSourceKey struct{}
 type codexLegacyContextSource map[string]int
 
@@ -99,7 +101,11 @@ func codexContextMessage(item gjson.Result) json.RawMessage {
 	name, output := item.Get("name").String(), item.Get("output").String()
 	text := "<external_" + name + ">\n" + output + "\n</external_" + name + ">"
 	if !knownCodexContextName(name) {
-		text = "<external_agent_context>" + output + "</external_agent_context>"
+		tag := "agent_context"
+		if codexContextTagName.MatchString(name) {
+			tag = name
+		}
+		text = "<external_" + tag + ">" + output + "</external_" + tag + ">"
 	} else if codexStandaloneContextName(name) {
 		text = "<external_" + name + ">" + output + "</external_" + name + ">"
 	}
