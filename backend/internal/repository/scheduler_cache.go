@@ -1336,6 +1336,7 @@ type schedulerAccountCacheChange struct {
 // 写入前按块读回旧载荷（完整记录与精简记录同批 MGET），只写入发生变化的账号：
 // 调度刷新反复写入相同内容时不再产生整键 SET，避免 AOF/复制放大。
 // 未变化的载荷仅 PERSIST，清除升级前遗留的 TTL；不重写内容或推进修订号。
+// PERSIST 后在同一 pipeline 中用 EXISTS 确认键仍存在；旧 TTL 在读写之间到期时失败关闭。
 // 未变化的账号仍返回其 ID，调用方需要的成员列表不因此改变。
 // 所涉平台的修订号追加在最后一个有写入的块末尾，与最后一批精简记录同一次往返发出，
 // 且排在全部精简记录写入之后；全部未变化时不写修订号，读侧进程内缓存继续复用。
@@ -1385,6 +1386,10 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 		platform string
 		previous *redis.StringCmd
 	}
+	type persistedPayload struct {
+		key    string
+		exists *redis.IntCmd
+	}
 	execFailed := false
 	platformChanged := false
 	defer func() {
@@ -1398,6 +1403,7 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 		chunk := writes[start:end]
 		pipe := c.rdb.Pipeline()
 		metaWrites := make([]metaWrite, 0, len(chunk))
+		persisted := make([]persistedPayload, 0, len(chunk)*2)
 		queued := 0
 		for offset := range chunk {
 			change := changes[start+offset]
@@ -1405,7 +1411,10 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 			if change.fullChanged {
 				pipe.Set(ctx, schedulerAccountKey(write.keyID), write.fullPayload, 0)
 			} else {
-				pipe.Persist(ctx, schedulerAccountKey(write.keyID))
+				key := schedulerAccountKey(write.keyID)
+				pipe.Persist(ctx, key)
+				persisted = append(persisted, persistedPayload{key: key, exists: pipe.Exists(ctx, key)})
+				queued++
 			}
 			queued++
 			if change.metaChanged {
@@ -1418,7 +1427,10 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 				})
 				platformChanged = platformChanged || change.platformChanged
 			} else {
-				pipe.Persist(ctx, schedulerAccountMetaKey(write.keyID))
+				key := schedulerAccountMetaKey(write.keyID)
+				pipe.Persist(ctx, key)
+				persisted = append(persisted, persistedPayload{key: key, exists: pipe.Exists(ctx, key)})
+				queued++
 			}
 			queued++
 			if (change.fullChanged || change.metaChanged) && !slices.Contains(platforms, write.platform) {
@@ -1443,6 +1455,15 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 			if cmdErr := cmd.Err(); cmdErr != nil && !errors.Is(cmdErr, redis.Nil) {
 				execFailed = true
 				return nil, cmdErr
+			}
+		}
+		// PERSIST returns 0 for both a persistent key and a missing key. Only
+		// the latter must prevent publication. This is not a CAS against other
+		// writers/deletes; it closes natural expiry between MGET and PERSIST.
+		for _, payload := range persisted {
+			if payload.exists.Val() != 1 {
+				execFailed = true
+				return nil, fmt.Errorf("scheduler cache payload disappeared during persistence: %s", payload.key)
 			}
 		}
 		for _, write := range metaWrites {

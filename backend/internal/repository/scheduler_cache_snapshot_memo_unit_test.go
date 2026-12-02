@@ -617,7 +617,9 @@ func TestSchedulerCacheSnapshotMemoWriteAccountIDsAdvancesRevision(t *testing.T)
 		require.Equal(t, []string{
 			"mget " + schedulerAccountKey("131"),
 			"persist " + schedulerAccountKey("131"),
+			"exists " + schedulerAccountKey("131"),
 			"persist " + schedulerAccountMetaKey("131"),
+			"exists " + schedulerAccountMetaKey("131"),
 		}, recorder.recorded(),
 			"an unchanged payload only clears legacy TTL without rewriting content")
 		require.Equal(t, first, memoRevision(t, cache, memoAnthropicRevisionKey),

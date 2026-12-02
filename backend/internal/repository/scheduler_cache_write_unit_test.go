@@ -81,9 +81,13 @@ func TestSchedulerCacheWriteAccountIDsSkipsUnchangedPayloads(t *testing.T) {
 	require.Equal(t, []string{
 		"mget " + schedulerAccountKey("901"),
 		"persist " + schedulerAccountKey("901"),
+		"exists " + schedulerAccountKey("901"),
 		"persist " + schedulerAccountMetaKey("901"),
+		"exists " + schedulerAccountMetaKey("901"),
 		"persist " + schedulerAccountKey("902"),
+		"exists " + schedulerAccountKey("902"),
 		"persist " + schedulerAccountMetaKey("902"),
+		"exists " + schedulerAccountMetaKey("902"),
 	}, recorder.recorded(),
 		"unchanged payloads must not be rewritten")
 	require.Equal(t, firstAnthropic, memoRevision(t, cache, memoAnthropicRevisionKey),
@@ -114,7 +118,9 @@ func TestSchedulerCacheWriteAccountIDsRewritesChangedPayloads(t *testing.T) {
 	require.Equal(t, []string{
 		"mget " + schedulerAccountKey("911"),
 		"persist " + schedulerAccountKey("911"),
+		"exists " + schedulerAccountKey("911"),
 		"persist " + schedulerAccountMetaKey("911"),
+		"exists " + schedulerAccountMetaKey("911"),
 		"set " + schedulerAccountKey("912"),
 		"getset " + schedulerAccountMetaKey("912"),
 		"set " + memoAnthropicRevisionKey,
@@ -153,7 +159,9 @@ func TestSchedulerCacheWriteAccountIDsSkipsUnchangedChunks(t *testing.T) {
 		"mget " + schedulerAccountKey("921"),
 		"mget " + schedulerAccountKey("922"),
 		"persist " + schedulerAccountKey("921"),
+		"exists " + schedulerAccountKey("921"),
 		"persist " + schedulerAccountMetaKey("921"),
+		"exists " + schedulerAccountMetaKey("921"),
 		"set " + schedulerAccountKey("922"),
 		"getset " + schedulerAccountMetaKey("922"),
 		"set " + memoAnthropicRevisionKey,
