@@ -253,6 +253,15 @@ func (s *GatewayService) shouldFailoverOn400(respBody []byte) bool {
 		return true
 	}
 
+	// 兼容型上游（多为中转池）在「当前账号不支持本次请求形态」时会回
+	// "The request could not be processed. Please check the request parameters."
+	// 同一份请求换一个账号往往能成功，属于账号级失败而非请求本身有错，
+	// 与 OpenAI 路径（isOpenAITransientProcessingError）保持一致地允许切换，
+	// 避免被当作参数错误直接回给客户端。
+	if strings.Contains(msg, "the request could not be processed") {
+		return true
+	}
+
 	return false
 }
 
