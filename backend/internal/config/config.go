@@ -1688,7 +1688,9 @@ type GatewayOpenAIWSConfig struct {
 	// Explicit destructive compatibility mode for HTTP and WS: discard opaque
 	// provider state and carry tool history only as caller-supplied text.
 	LossyHistoryRestartEnabled bool `mapstructure:"lossy_history_restart_enabled"`
-	// HTTPBridgeThresholdBytes: 触发 HTTP bridge 的入站 WS payload 阈值。
+	// HTTPBridgeThresholdBytes caps the first-message size from which a WebSocket session is
+	// bridged to HTTP. Zero (the default) follows the limit announced by the upstream handshake
+	// (x-codex-websocket-max-message-bytes) and falls back to 15 MiB until one is known.
 	HTTPBridgeThresholdBytes int64 `mapstructure:"http_bridge_threshold_bytes"`
 	// SSEAccelerationMaxPayloadBytes bounds the encoded HTTP-to-WS request, including its JSON newline.
 	// Larger requests remain on HTTP/SSE; native WS ingress is unaffected.
@@ -2936,7 +2938,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.openai_ws.http_bridge_enabled", true)
 	viper.SetDefault("gateway.openai_ws.client_history_recovery_enabled", false)
 	viper.SetDefault("gateway.openai_ws.lossy_history_restart_enabled", false)
-	viper.SetDefault("gateway.openai_ws.http_bridge_threshold_bytes", 15*1024*1024)
+	viper.SetDefault("gateway.openai_ws.http_bridge_threshold_bytes", 0)
 	viper.SetDefault("gateway.openai_ws.sse_acceleration_max_payload_bytes", 15*1024*1024)
 	viper.SetDefault("gateway.openai_ws.responses_websockets", false)
 	viper.SetDefault("gateway.openai_ws.responses_websockets_v2", true)
@@ -4101,9 +4103,6 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.OpenAIWS.HTTPBridgeThresholdBytes < 0 {
 		return fmt.Errorf("gateway.openai_ws.http_bridge_threshold_bytes must be non-negative")
-	}
-	if c.Gateway.OpenAIWS.HTTPBridgeEnabled && c.Gateway.OpenAIWS.HTTPBridgeThresholdBytes == 0 {
-		return fmt.Errorf("gateway.openai_ws.http_bridge_threshold_bytes must be positive when http_bridge_enabled is true")
 	}
 	if c.Gateway.OpenAIWS.FallbackCooldownSeconds < 0 {
 		return fmt.Errorf("gateway.openai_ws.fallback_cooldown_seconds must be non-negative")
