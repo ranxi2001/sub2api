@@ -409,3 +409,10 @@ backend/internal/service/upstream_v0227_fork_test.go
 
 # Later model-switch case depends on the candidate WS harness field.
 backend/internal/handler/openai_gateway_ws_model_conflict_test.go
+
+# PR1147 review regressions are absent from the fixed recovery baselines.
+# Complete old source overlays lack RecordCodexModelsManifestETag and, on older
+# snapshots, the account-aware moderation constructor. Keep these independent
+# fixtures in candidate GREEN and selective overlays with the current seams.
+backend/internal/handler/content_moderation_ws_rpm_test.go
+backend/internal/handler/openai_codex_models_etag_ws_test.go
