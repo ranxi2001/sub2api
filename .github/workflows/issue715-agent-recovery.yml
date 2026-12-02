@@ -100,6 +100,10 @@ jobs:
               if declaration is None or re.search(r'^const ' + name + r'\b', historical, re.M):
                   raise SystemExit('unexpected catalog constant: ' + name)
               historical += '\n' + declaration.group(0) + '\n'
+          # Storage only; old manifest does not populate candidate ETag metadata.
+          anchor = "type OpenAIModelsResponse struct {\n"
+          if historical.count(anchor) != 1: raise SystemExit("ambiguous historical response layout")
+          historical = historical.replace(anchor, anchor + "\tsourceETags []string\n", 1)
           path.write_text(historical)
           PYTHON
           set +e

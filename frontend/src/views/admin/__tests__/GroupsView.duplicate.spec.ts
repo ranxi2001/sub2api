@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from "pinia"
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -178,6 +179,7 @@ function mountView() {
 
 describe('GroupsView duplicate action', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     authState.isSimpleMode = false
     localStorage.clear()
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -571,7 +573,7 @@ describe('GroupsView duplicate action', () => {
       await flushPromises()
       expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
         codex_models_manifest_config: {
-          enabled: true, account_ids: [5], fallback_to_scheduler: true
+          enabled: true, account_ids: [5], fallback_to_scheduler: true, keep_hidden_auto_modes: false
         }
       }))
 

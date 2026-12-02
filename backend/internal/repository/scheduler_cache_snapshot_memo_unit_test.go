@@ -611,9 +611,19 @@ func TestSchedulerCacheSnapshotMemoWriteAccountIDsAdvancesRevision(t *testing.T)
 		require.Len(t, first, schedulerAccountMetaRevisionBytes*2)
 		require.Len(t, memoRevision(t, cache, geminiRevisionKey), schedulerAccountMetaRevisionBytes*2)
 
+		recorder.reset()
 		_, err = cache.writeAccountIDs(ctx, accounts[:1])
 		require.NoError(t, err)
-		require.NotEqual(t, first, memoRevision(t, cache, memoAnthropicRevisionKey))
+		require.Equal(t, []string{
+			"mget " + schedulerAccountKey("131"),
+			"persist " + schedulerAccountKey("131"),
+			"exists " + schedulerAccountKey("131"),
+			"persist " + schedulerAccountMetaKey("131"),
+			"exists " + schedulerAccountMetaKey("131"),
+		}, recorder.recorded(),
+			"an unchanged payload only clears legacy TTL without rewriting content")
+		require.Equal(t, first, memoRevision(t, cache, memoAnthropicRevisionKey),
+			"an unchanged payload must not rewrite the account or advance its revision")
 	})
 
 	t.Run("account count is a multiple of the chunk size", func(t *testing.T) {
@@ -635,7 +645,8 @@ func TestSchedulerCacheSnapshotMemoWriteAccountIDsAdvancesRevision(t *testing.T)
 			"getset " + schedulerAccountMetaKey("144"),
 			"set " + memoAnthropicRevisionKey,
 		}, batches[1])
-		require.Len(t, recorder.recorded(), 9, "every command travels inside the two pipelines")
+		require.Len(t, recorder.recorded(), 11, "one payload read per chunk plus every write inside the two pipelines")
+		require.Equal(t, 2, recorder.countPrefix("mget "), "each chunk reads its old payloads once")
 	})
 
 	t.Run("failure in a later chunk advances the global revision", func(t *testing.T) {
@@ -1240,6 +1251,8 @@ func TestSchedulerCacheSnapshotMemoNilBeforeRealPipelineError(t *testing.T) {
 	ctx := context.Background()
 	cache, mr, _ := newSchedulerCacheMemoUnit(t, defaultSchedulerSnapshotWriteChunkSize)
 	mr.HSet(schedulerAccountMetaKey("262"), "field", "value")
+	// 让写前读取失败，覆盖降级后的 SET ... GET 错误处理路径。
+	cache.rdb.AddHook(&schedulerCacheMGetFailHook{})
 
 	_, err := cache.writeAccountIDs(ctx, []service.Account{
 		memoTestAccount(261, "fresh"),

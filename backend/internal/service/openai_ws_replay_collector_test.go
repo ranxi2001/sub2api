@@ -85,8 +85,8 @@ func BenchmarkOpenAIWSTerminalReplayOutput(b *testing.B) {
 			for b.Loop() {
 				var collector openAIWSToolCallReplayCollector
 				collector.AddEvent("response.completed", event)
-				if len(collector.allItems) != tc.count {
-					b.Fatalf("got %d replay items, want %d", len(collector.allItems), tc.count)
+				if len(collector.AllItems()) != tc.count {
+					b.Fatalf("got %d replay items, want %d", len(collector.AllItems()), tc.count)
 				}
 			}
 		})

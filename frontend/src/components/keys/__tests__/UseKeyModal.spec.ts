@@ -326,7 +326,8 @@ describe('UseKeyModal', () => {
     expect(configToml).toMatch(/# experimental_bearer_token = "sk-grok-codex-test"/)
     expect(configToml).not.toContain('supports_websockets = true')
     expect(configToml).not.toContain('responses_websockets_v2')
-    expect(configToml).not.toMatch(/^(disable_response_storage|network_access|windows_wsl_setup_acknowledged) =/m)
+    expect(configToml).not.toMatch(/^(disable_response_storage|windows_wsl_setup_acknowledged) =/m)
+    expect(configToml!.split(/\r?\n\[/, 1)[0]).not.toMatch(/^network_access =/m)
     expect(wrapper.text()).not.toContain('auth.json')
     expect(codeBlocks.join('\n')).toContain('SUB2API_API_KEY')
 
@@ -378,7 +379,8 @@ describe('UseKeyModal', () => {
     expect(configToml).not.toContain('image_generation')
     expect(configToml).not.toContain('supports_websockets')
     expect(configToml).not.toContain('responses_websockets_v2')
-    expect(configToml).not.toMatch(/^(disable_response_storage|network_access|windows_wsl_setup_acknowledged) =/m)
+    expect(configToml).not.toMatch(/^(disable_response_storage|windows_wsl_setup_acknowledged) =/m)
+    expect(configToml!.split(/\r?\n\[/, 1)[0]).not.toMatch(/^network_access =/m)
     const features = configToml?.split('[features]\n')[1]?.split('\n[')[0]
     expect(features).toContain('goals = true')
     expect(features).toContain('api_key_model_discovery = true')
@@ -1091,7 +1093,8 @@ describe('UseKeyModal', () => {
           .find((content) => content.includes('model_provider = "OpenAI"'))
         expect(configToml).toMatch(/^model = "gpt-6-astra"$/m)
         expect(configToml).toMatch(/^review_model = "gpt-6-astra"$/m)
-        expect(configToml).not.toMatch(/^(disable_response_storage|network_access|windows_wsl_setup_acknowledged) =/m)
+        expect(configToml).not.toMatch(/^(disable_response_storage|windows_wsl_setup_acknowledged) =/m)
+        expect(configToml!.split(/\r?\n\[/, 1)[0]).not.toMatch(/^network_access =/m)
         expect(configToml!.split('\n[')[0]).toContain('service_tier = "fast"')
         expect(configToml).toContain('[model_providers.OpenAI]\nname = "示例 \\"站\\""\nbase_url = "https://example.com/v1"\nmodel_catalog_url = "https://example.com/v1/models"')
         expect(configToml).not.toContain('model_catalog_json')
@@ -1170,4 +1173,56 @@ describe('UseKeyModal', () => {
       }
     }
   )
+
+  // Codex rejects these removed top-level keys, and network_access now only
+  // exists as a boolean under [sandbox_workspace_write].
+  it('generates only config keys supported by current Codex clients', async () => {
+    const wrapper = mount(UseKeyModal, {
+      props: {
+        show: true,
+        apiKey: 'sk-test',
+        baseUrl: 'https://example.com/v1',
+        platform: 'openai'
+      },
+      global: {
+        stubs: {
+          BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+          Icon: { template: '<span />' }
+        }
+      }
+    })
+
+    for (const transport of ['keys.useKeyModal.cliTabs.codexCli', 'keys.useKeyModal.cliTabs.codexCliWs']) {
+      const transportTab = wrapper.findAll('button').find(
+        (button) => button.text().trim() === transport
+      )
+      expect(transportTab).toBeDefined()
+      await transportTab!.trigger('click')
+      await nextTick()
+
+      const configToml = wrapper.findAll('pre code')
+        .map((code) => code.text())
+        .find((content) => content.includes('model_provider = "OpenAI"'))!
+      expect(configToml).not.toContain('disable_response_storage')
+      expect(configToml).not.toContain('windows_wsl_setup_acknowledged')
+      expect(configToml).not.toMatch(/^network_access = "enabled"$/m)
+      expect(configToml).toContain('[sandbox_workspace_write]\nnetwork_access = true')
+    }
+
+    await wrapper.setProps({ platform: 'deepseek' })
+    await nextTick()
+    const codexTab = wrapper.findAll('button').find(
+      (button) => button.text().includes('keys.useKeyModal.cliTabs.codexCli')
+    )
+    expect(codexTab).toBeDefined()
+    await codexTab!.trigger('click')
+    await nextTick()
+
+    const routedConfig = wrapper.findAll('pre code')
+      .map((code) => code.text())
+      .find((content) => content.includes('[model_providers.sub2api]'))!
+    expect(routedConfig).not.toContain('disable_response_storage')
+    expect(routedConfig).not.toContain('windows_wsl_setup_acknowledged')
+    expect(routedConfig).not.toMatch(/^network_access = "enabled"$/m)
+  })
 })

@@ -4,6 +4,9 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  moderationExcludedAccounts: 'moderation-excluded-accounts-20261202',
+  codexHiddenAutoModes: 'codex-hidden-auto-modes-20261202',
+  accountSchedulingThresholds: 'account-scheduling-thresholds-20261202',
   cryptoRateBinance: 'crypto-rate-binance-c2c-20261202',
   cryptoRateLock: 'crypto-rate-manual-lock-20261202',
   cryptoRateAdjustment: 'crypto-rate-fixed-adjustment-20261202',
