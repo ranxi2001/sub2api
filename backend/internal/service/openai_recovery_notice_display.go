@@ -97,8 +97,10 @@ type openAIRecoveryDisplayDelta struct {
 }
 
 type openAIRecoveryDisplayFilter struct {
-	channels map[string]*openAIRecoveryDisplayDelta
-	offset   int64
+	channels     map[string]*openAIRecoveryDisplayDelta
+	offset       int64
+	nextSequence int64
+	sequenced    bool
 }
 
 func recoveryDisplayDeltaKind(kind string) bool {
@@ -180,7 +182,8 @@ func (f *openAIRecoveryDisplayFilter) process(raw []byte) [][]byte {
 	// Extra deltas release an incomplete lookalike before done/terminal. Keep
 	// sequence numbers monotonic without changing IDs or event order.
 	seq := gjson.GetBytes(raw, "sequence_number")
-	if seq.Type == gjson.Number && seq.Int() >= 0 && seq.Int() < 1<<52 {
+	f.sequenced = seq.Type == gjson.Number && seq.Int() >= 0 && seq.Int() < 1<<52
+	if f.sequenced {
 		for i, payload := range before {
 			if next, err := sjson.SetBytes(payload, "sequence_number", seq.Int()+f.offset+int64(i)); err == nil {
 				before[i] = next
@@ -191,13 +194,32 @@ func (f *openAIRecoveryDisplayFilter) process(raw []byte) [][]byte {
 				clean = next
 			}
 		}
+		f.nextSequence = seq.Int() + f.offset + int64(len(before)) + 1
 	}
 	f.offset += int64(len(before))
 	if terminal {
 		f.channels = nil
 		f.offset = 0
+		f.sequenced = false
 	}
 	return append(before, clean)
+}
+
+// A separately written error header must reach the transport before its body.
+// Release lookalikes before that header using the next downstream sequence, and
+// retain the added offset for the terminal JSON that has not arrived yet.
+func (f *openAIRecoveryDisplayFilter) flushBeforeErrorHeader() [][]byte {
+	frames := f.flush(func(*openAIRecoveryDisplayDelta) bool { return true })
+	for i, frame := range frames {
+		if f.sequenced {
+			if next, err := sjson.SetBytes(frame, "sequence_number", f.nextSequence); err == nil {
+				frames[i] = next
+			}
+			f.nextSequence++
+		}
+	}
+	f.offset += int64(len(frames))
+	return frames
 }
 
 func (f *openAIRecoveryDisplayFilter) flush(match func(*openAIRecoveryDisplayDelta) bool) [][]byte {
@@ -226,12 +248,12 @@ func (f *openAIRecoveryDisplayFilter) flush(match func(*openAIRecoveryDisplayDel
 type openAIRecoveryDisplayWriter struct {
 	preserveLineWrites bool
 	gin.ResponseWriter
-	mu            sync.Mutex
-	filter        openAIRecoveryDisplayFilter
-	pending       []byte
-	err           error
-	bypass        bool
-	rawErrorEvent bool
+	mu         sync.Mutex
+	filter     openAIRecoveryDisplayFilter
+	pending    []byte
+	err        error
+	bypass     bool
+	errorEvent bool
 }
 
 func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
@@ -243,21 +265,16 @@ func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
 	// The passthrough reader writes event-name lines separately. An error
 	// header's physical Write can fail before its body reaches the capture
 	// writer; buffering it would falsely promote unknown status to the body's
-	// status. Error events need no display rewrite, so retain those boundaries.
+	// status. Retain those boundaries while still filtering the JSON data line.
 	line := strings.TrimSuffix(strings.TrimSuffix(string(p), "\n"), "\r")
 	eventName := strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 	errorHeader := strings.HasPrefix(line, "event:") && (eventName == "response.failed" || eventName == "response.incomplete" || eventName == "error")
 	if len(w.pending) == 0 && errorHeader && bytes.HasSuffix(p, []byte("\n")) {
-		for _, frame := range w.filter.flush(func(*openAIRecoveryDisplayDelta) bool { return true }) {
+		for _, frame := range w.filter.flushBeforeErrorHeader() {
 			w.writeRaw(append(append([]byte("data: "), frame...), '\n', '\n'))
 		}
-		w.rawErrorEvent = true
-	}
-	if w.rawErrorEvent {
+		w.errorEvent = true
 		w.writeRaw(p)
-		if bytes.Equal(p, []byte("\n")) || bytes.Equal(p, []byte("\r\n")) || bytes.Contains(p, []byte("\n\n")) || bytes.Contains(p, []byte("\r\n\r\n")) {
-			w.rawErrorEvent = false
-		}
 		if w.err != nil {
 			return 0, w.err
 		}
@@ -276,7 +293,14 @@ func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
 		if b != '\n' {
 			continue
 		}
-		if bytes.HasSuffix(w.pending, []byte("\n\n")) || bytes.HasSuffix(w.pending, []byte("\r\n\r\n")) {
+		if w.errorEvent {
+			w.writeErrorLine(w.pending)
+			if bytes.Equal(w.pending, []byte("\n")) || bytes.Equal(w.pending, []byte("\r\n")) {
+				w.errorEvent = false
+				w.bypass = false
+			}
+			w.pending = nil
+		} else if bytes.HasSuffix(w.pending, []byte("\n\n")) || bytes.HasSuffix(w.pending, []byte("\r\n\r\n")) {
 			w.writeEvent(w.pending)
 			w.pending = nil
 			w.bypass = false
@@ -289,6 +313,25 @@ func (w *openAIRecoveryDisplayWriter) Write(p []byte) (int, error) {
 }
 
 func (w *openAIRecoveryDisplayWriter) WriteString(s string) (int, error) { return w.Write([]byte(s)) }
+
+func (w *openAIRecoveryDisplayWriter) writeErrorLine(line []byte) {
+	if !w.bypass && bytes.HasPrefix(line, []byte("data:")) {
+		value := bytes.TrimSpace(line[len("data:"):])
+		kind := gjson.GetBytes(value, "type").String()
+		if gjson.ValidBytes(value) && (kind == "response.failed" || kind == "response.incomplete" || kind == "error") {
+			// The header already drained every channel, so this terminal produces
+			// exactly one frame. Preserve the data prefix and its physical newline.
+			frame := w.filter.process(value)[0]
+			if !bytes.Equal(frame, value) {
+				start := bytes.Index(line, value)
+				clean := append([]byte(nil), line[:start]...)
+				clean = append(clean, frame...)
+				line = append(clean, line[start+len(value):]...)
+			}
+		}
+	}
+	w.writeRaw(line)
+}
 
 func (w *openAIRecoveryDisplayWriter) writeRaw(p []byte) {
 	w.writeRawChunks(p, w.preserveLineWrites)
@@ -376,7 +419,11 @@ func (w *openAIRecoveryDisplayWriter) FlushError() error {
 	// flush of a residual event at EOF/cancellation. Do not emit an empty
 	// flush now and move those bytes to our deferred cleanup instead.
 	if len(w.pending) > 0 && w.err == nil {
-		w.writeEvent(w.pending)
+		if w.errorEvent {
+			w.writeErrorLine(w.pending)
+		} else {
+			w.writeEvent(w.pending)
+		}
 		w.pending = nil
 		w.bypass = false
 	}
