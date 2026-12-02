@@ -329,7 +329,7 @@ func (c *openAIWSToolCallReplayCollector) AddEvent(eventType string, message []b
 				return true
 			})
 			if c.overflow {
-				c.finalItems, c.items, c.seen, c.finalItems = nil, nil, nil, nil
+				c.finalItems, c.items, c.seen = nil, nil, nil
 				c.all = openAIWSReplayOutput{}
 				return
 			}

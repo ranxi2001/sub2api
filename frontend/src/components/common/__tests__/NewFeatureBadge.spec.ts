@@ -23,6 +23,9 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['moderation excluded accounts', NEW_FEATURE_NOTICES.moderationExcludedAccounts],
+    ['Codex hidden automatic modes', NEW_FEATURE_NOTICES.codexHiddenAutoModes],
+    ['account scheduling thresholds', NEW_FEATURE_NOTICES.accountSchedulingThresholds],
     ['error request insights', NEW_FEATURE_NOTICES.errorRequestInsights],
     ['non-streaming group protection', NEW_FEATURE_NOTICES.groupNonStreamAntiDistillation],
     ['Resend email provider', NEW_FEATURE_NOTICES.resendEmailProvider],

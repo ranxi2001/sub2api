@@ -957,6 +957,9 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 
 func (s *ContentModerationService) Check(ctx context.Context, input ContentModerationCheckInput) (decision *ContentModerationDecision, err error) {
 	input.noBodyRetention = HasRecoveredContextPrivacy(ctx)
+	if input.UpstreamAccount != nil {
+		input.AccountID = input.UpstreamAccount.ID
+	}
 	allow := &ContentModerationDecision{Allowed: true, Action: ContentModerationActionAllow}
 	if s == nil || s.settingRepo == nil || s.repo == nil {
 		slog.Debug("content_moderation.skip_unavailable",
@@ -1361,6 +1364,14 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		return allow
 	}
 
+	if result.EngineMeta != nil {
+		copyResult := *result
+		copyMeta := *result.EngineMeta
+		copyMeta.CategorySettings = maps.Clone(result.EngineMeta.CategorySettings)
+		copyMeta.MatchedCategories = append([]string(nil), result.EngineMeta.MatchedCategories...)
+		copyResult.EngineMeta = &copyMeta
+		result = &copyResult
+	}
 	flagged, highestCategory, highestScore, matched := evaluateModerationScores(result.CategoryScores, cfg)
 	if result.EngineMeta != nil {
 		result.EngineMeta.MatchedCategories = matched

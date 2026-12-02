@@ -635,7 +635,7 @@
       >
         <div class="mb-2 flex items-center justify-between">
           <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.accountSchedulingThresholdOverride') }}</label>
+            <label class="input-label mb-0">{{ t('admin.accounts.accountSchedulingThresholdOverride') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountSchedulingThresholds" :user-id="authStore.user?.id" /></label>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.cnProviders.schedulingThresholdCreateHint') }}
             </p>

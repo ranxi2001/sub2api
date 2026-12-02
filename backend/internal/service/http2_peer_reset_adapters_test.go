@@ -37,7 +37,7 @@ func TestHTTP2PeerResetWebSocketHTTPBridge(t *testing.T) {
 			account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true}
 			payload := []byte(`{"type":"response.create","model":"gpt-5.1","input":"synthetic"}`)
 			var frames []string
-			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "synthetic", payload, len(payload), "gpt-5.1", "", "", "", "", 1, func(frame []byte) error { frames = append(frames, string(frame)); return nil })
+			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "synthetic", payload, len(payload), "gpt-5.1", "", "", "", "", 1, nil, func(frame []byte) error { frames = append(frames, string(frame)); return nil })
 			require.Error(t, err)
 			require.NotNil(t, result)
 			var failover *UpstreamFailoverError

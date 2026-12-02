@@ -83,7 +83,7 @@ func TestGrokWSHTTPBridgeContentErrorRetainsScope(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 			payload := []byte(`{"type":"response.create","model":"grok-4.5","input":"synthetic test"}`)
 			writes := 0
-			_, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "synthetic-token", payload, len(payload), "grok-4.5", "", "", "", "", 2, func([]byte) error { writes++; return nil })
+			_, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "synthetic-token", payload, len(payload), "grok-4.5", "", "", "", "", 2, nil, func([]byte) error { writes++; return nil })
 			require.Error(t, err)
 			require.True(t, isGrokRequestScopedFailure(err))
 			require.Positive(t, writes, "terminal error remains on the existing connection")

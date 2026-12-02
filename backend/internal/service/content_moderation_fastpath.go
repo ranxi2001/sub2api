@@ -3,6 +3,7 @@ package service
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -100,6 +101,15 @@ func computeModerationEvalDigest(cfg *ContentModerationConfig) [sha256.Size]byte
 			_, _ = fmt.Fprintf(h, "=%.6f;", cfg.Thresholds[k])
 		}
 	}
+	// Fork category switches and per-key provider endpoints affect the verdict.
+	// Encode in a stable key order without retaining credentials in the cache.
+	policy, _ := json.Marshal(struct {
+		Categories map[string]ContentModerationCategorySetting
+		KeyURLs    map[string]string
+		Keys       []string
+		Rules      string
+	}{cfg.CategorySettings, cfg.APIKeyBaseURLs, cfg.apiKeys(), TypeSafeModerationRulesVersion})
+	_, _ = h.Write(policy)
 	var sum [sha256.Size]byte
 	copy(sum[:], h.Sum(nil))
 	return sum

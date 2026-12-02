@@ -79,7 +79,7 @@ func runLossyDiscoveryBridgeWire(t *testing.T, lossy bool) {
 	// Keep the real begin gate active and prove against the same frozen source.
 	ctx = context.WithValue(ctx, openAIWSAgentSourceKey{}, append([]byte(nil), clean...))
 	var events [][]byte
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture-token", prepared, len(prepared), "gpt-5.1", "", "", "", "", 1,
+	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture-token", prepared, len(prepared), "gpt-5.1", "", "", "", "", 1, nil,
 		func(event []byte) error {
 			return manager.write(event, func() error {
 				events = append(events, append([]byte(nil), event...))

@@ -59,7 +59,7 @@ func TestIssue999HTTPBridgeDeliveryControls(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 			payload := []byte(`{"type":"response.create","model":"gpt-6.1-sol","store":false,"stream":true,"input":[{"role":"user","content":"fixture"}]}`)
-			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "fixture-token", payload, len(payload), "gpt-6.1-sol", "", "", "", "", 1, func(raw []byte) error {
+			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "fixture-token", payload, len(payload), "gpt-6.1-sol", "", "", "", "", 1, nil, func(raw []byte) error {
 				if gjson.GetBytes(raw, "type").String() == tc.failWrite {
 					return tc.writeErr
 				}

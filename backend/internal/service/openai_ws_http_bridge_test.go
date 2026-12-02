@@ -60,7 +60,7 @@ func TestProxyOpenAIWSHTTPBridgeSilentDisconnectBoundsDrain(t *testing.T) {
 			var err error
 			go func() {
 				defer close(done)
-				result, err = svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, "sk-test", payload, len(payload), "gpt-5", "", "", "", "", 2, func([]byte) error { return io.EOF })
+				result, err = svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, "sk-test", payload, len(payload), "gpt-5", "", "", "", "", 2, nil, func([]byte) error { return io.EOF })
 			}()
 			close(disconnected)
 			if usageArrives {
@@ -166,7 +166,7 @@ func TestOpenAIWSHTTPBridgeAdmissionFailureClearsStickyState(t *testing.T) {
 		"",
 		"",
 		"",
-		2,
+		2, nil,
 		func([]byte) error { return nil },
 	)
 
@@ -297,7 +297,7 @@ func TestOpenAIWSHTTPBridgeTracksExplicitToolDeclarations(t *testing.T) {
 			account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1}
 			body := []byte(`{"type":"response.create","model":"gpt-5","input":"fixture"` + tc.fields + "}")
 			_, err := svc.proxyOpenAIWSHTTPBridgeTurn(t.Context(), c, account, "fixture", body, len(body),
-				"gpt-5", "", "", "", "", 1, func([]byte) error { return nil })
+				"gpt-5", "", "", "", "", 1, nil, func([]byte) error { return nil })
 			require.NoError(t, err)
 			state, ok := openAIWSHTTPBridgeToolStateFromContext(c)
 			require.True(t, ok)
@@ -2663,7 +2663,7 @@ func BenchmarkOpenAIWSHTTPBridgeLongTurn(b *testing.B) {
 				c, _ := gin.CreateTestContext(httptest.NewRecorder())
 				c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 				result, err := svc.proxyOpenAIWSHTTPBridgeTurn(b.Context(), c, account, "fixture", payload, len(payload),
-					tc.model, "", "", "", "", 1, func([]byte) error { return nil })
+					tc.model, "", "", "", "", 1, nil, func([]byte) error { return nil })
 				if err != nil {
 					b.Fatal(err)
 				}

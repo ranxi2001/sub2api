@@ -7,7 +7,7 @@
     <div class="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
       <div>
         <h3 class="text-base font-semibold text-gray-900 dark:text-white">
-          {{ t('admin.riskControl.excludedAccounts.title') }}
+          {{ t('admin.riskControl.excludedAccounts.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.moderationExcludedAccounts" :user-id="authStore.user?.id" />
         </h3>
         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
           {{ t('admin.riskControl.excludedAccounts.hint') }}
@@ -162,6 +162,10 @@
 </template>
 
 <script setup lang="ts">
+import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue"
+import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices"
+import { useAuthStore } from "@/stores/auth"
+const authStore = useAuthStore()
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'

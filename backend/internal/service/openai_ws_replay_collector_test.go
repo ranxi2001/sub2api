@@ -46,7 +46,7 @@ func TestOpenAIWSTerminalReplayPreservesAuthoritativeOutput(t *testing.T) {
 			payload := []byte(`{"type":"response.create","model":"gpt-5","input":"fixture"}`)
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				t.Context(), c, account, "fixture", payload, len(payload), "gpt-5",
-				"", "", "", "", 1, func([]byte) error { return nil },
+				"", "", "", "", 1, nil, func([]byte) error { return nil },
 			)
 			require.NoError(t, err)
 			require.NotNil(t, result)
@@ -85,8 +85,8 @@ func BenchmarkOpenAIWSTerminalReplayOutput(b *testing.B) {
 			for b.Loop() {
 				var collector openAIWSToolCallReplayCollector
 				collector.AddEvent("response.completed", event)
-				if len(collector.allItems) != tc.count {
-					b.Fatalf("got %d replay items, want %d", len(collector.allItems), tc.count)
+				if len(collector.all.items) != tc.count {
+					b.Fatalf("got %d replay items, want %d", len(collector.all.items), tc.count)
 				}
 			}
 		})

@@ -127,7 +127,7 @@
     <div class="mt-3 flex items-start justify-between gap-3">
       <div class="min-w-0 flex-1">
         <label class="text-sm text-gray-700 dark:text-gray-300">
-          {{ t("admin.groups.codexModelsManifest.keepHiddenAutoModes") }}
+          {{ t("admin.groups.codexModelsManifest.keepHiddenAutoModes") }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.codexHiddenAutoModes" :user-id="authStore.user?.id" />
         </label>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
           {{ t("admin.groups.codexModelsManifest.keepHiddenAutoModesHint") }}
@@ -144,6 +144,10 @@
 </template>
 
 <script setup lang="ts">
+import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue"
+import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices"
+import { useAuthStore } from "@/stores/auth"
+const authStore = useAuthStore()
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import Icon from "@/components/icons/Icon.vue";
