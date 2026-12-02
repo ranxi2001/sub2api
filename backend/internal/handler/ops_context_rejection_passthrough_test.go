@@ -43,7 +43,13 @@ func TestOpsContextRejectionKeepsFinalEvidenceAfterPassthrough(t *testing.T) {
 			})
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/messages", nil))
-			require.Equal(t, int64(1), OpsErrorLogQueueLength())
+			wantRows := int64(1)
+			if stream {
+				// Existing middleware also preserves the earlier attempt as a
+				// separate recovered row; it is not a duplicate final failure.
+				wantRows = 2
+			}
+			require.Equal(t, wantRows, OpsErrorLogQueueLength())
 			entry := (<-opsErrorLogQueue).entry
 			require.Equal(t, 502, entry.StatusCode)
 			require.Equal(t, "client", entry.ErrorOwner)
@@ -57,6 +63,12 @@ func TestOpsContextRejectionKeepsFinalEvidenceAfterPassthrough(t *testing.T) {
 			require.NotNil(t, entry.UpstreamErrorDetail)
 			require.JSONEq(t, detail, *entry.UpstreamErrorDetail)
 			require.Empty(t, entry.UpstreamErrors)
+			if stream {
+				recovered := (<-opsErrorLogQueue).entry
+				require.Equal(t, http.StatusOK, recovered.StatusCode)
+				require.Equal(t, "provider", recovered.ErrorOwner)
+				require.Equal(t, "Recovered upstream error 503: earlier attempt", recovered.ErrorMessage)
+			}
 		})
 	}
 }
