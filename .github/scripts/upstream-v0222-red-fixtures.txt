@@ -218,6 +218,7 @@ backend/internal/handler/model_plaza_currency_test.go
 # Context-rejection attribution tests require the candidate's native WS failure
 # marker. Historical RED overlays predate that field; candidate GREEN keeps it.
 backend/internal/handler/ops_context_rejection_test.go
+backend/internal/handler/ops_context_rejection_passthrough_test.go
 backend/internal/service/compat_context_rejection_test.go
 backend/internal/service/gateway_context_rejection_test.go
 backend/internal/service/openai_context_rejection_scheduler_test.go

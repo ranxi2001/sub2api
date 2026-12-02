@@ -2,12 +2,14 @@ package service
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 // Inspect deterministic context rejections before retry/cooldown policy. Keep
@@ -28,8 +30,72 @@ func (s *GatewayService) interceptAnthropicContextRejection(c *gin.Context, acco
 		return false
 	}
 	_ = resp.Body.Close()
-	writeGatewayContextRejection(c, resp.StatusCode)
+	writeAnthropicContextRejection(c, account, resp.StatusCode, body)
 	return true
+}
+
+// Keep request rejection policy separate from the administrator's display rule.
+// Only allowlisted, sanitized error fields survive; echoed input and arbitrary
+// provider response fields are never copied into the client or Ops envelope.
+func writeAnthropicContextRejection(c *gin.Context, account *Account, upstreamStatus int, body []byte) {
+	const diagnostic = "Input exceeds the model context window. Shorten or compact the conversation and try again."
+	upstreamError := gjson.GetBytes(body, "response.error")
+	if !upstreamError.IsObject() {
+		upstreamError = gjson.GetBytes(body, "error")
+	}
+	if !upstreamError.IsObject() && gjson.GetBytes(body, "type").String() == "error" {
+		upstreamError = gjson.ParseBytes(body)
+	}
+	upstreamMessage := ""
+	if value := upstreamError.Get("message"); value.Type == gjson.String {
+		upstreamMessage = sanitizeOpenAIPassthroughClientErrorText(account, value.String())
+	}
+	if upstreamMessage == "" {
+		upstreamMessage = diagnostic
+	}
+	upstreamFields := gin.H{"message": upstreamMessage}
+	for _, key := range []string{"type", "code", "param"} {
+		if value := openAIPassthroughClientErrorField(account, upstreamError.Get(key)); value != "" {
+			upstreamFields[key] = value
+		}
+	}
+	status, _, message, rule, matched := applyErrorPassthroughRuleWithRule(
+		c, account.Platform, upstreamStatus, body, http.StatusBadRequest, "invalid_request_error", diagnostic,
+	)
+	publicMessage := diagnostic
+	fields := gin.H{"type": "invalid_request_error", "code": "context_length_exceeded"}
+	if matched {
+		if rule.PassthroughBody {
+			publicMessage = upstreamMessage
+			for key, value := range upstreamFields {
+				fields[key] = value
+			}
+		} else {
+			publicMessage = sanitizeOpenAIPassthroughClientErrorText(account, message)
+		}
+	}
+	fields["message"] = publicMessage
+	// This evidence is produced by the final context interceptor, separately
+	// from any earlier attempt's diagnostics. Preserve it even for custom text.
+	detail, _ := json.Marshal(gin.H{"error": upstreamFields})
+	c.Set(OpsContextRejectionStatusKey, upstreamStatus)
+	c.Set(OpsContextRejectionDetailKey, string(detail))
+	setOpsUpstreamError(c, upstreamStatus, upstreamMessage, string(detail))
+	MarkOpsRequestScopedError(c, "invalid_request_error")
+	MarkResponseCommitted(c)
+	payload := gin.H{"type": "error", "error": fields}
+	if gatewaySSEStarted(c) {
+		MarkOpsStreamErrorValue(c, OpsStreamError{
+			ErrType: "invalid_request_error", Code: "context_length_exceeded",
+			Message: publicMessage, IntendedStatus: status,
+			UpstreamStatus: upstreamStatus, RequestScoped: true,
+			SkipMonitoring: matched && rule.SkipMonitoring,
+		})
+		c.SSEvent("error", payload)
+		c.Writer.Flush()
+	} else {
+		c.JSON(status, payload)
+	}
 }
 
 func writeGatewayContextRejection(c *gin.Context, upstreamStatus int) {
@@ -37,6 +103,9 @@ func writeGatewayContextRejection(c *gin.Context, upstreamStatus int) {
 }
 
 const OpsContextRejectionStatusKey = "ops_context_rejection_status"
+
+// OpsContextRejectionDetailKey contains only the sanitized final error envelope.
+const OpsContextRejectionDetailKey = "ops_context_rejection_detail"
 
 func writeContextRejection(c *gin.Context, upstreamStatus int, chat bool, platform string, terminal []byte) error {
 	const code = "context_length_exceeded"
