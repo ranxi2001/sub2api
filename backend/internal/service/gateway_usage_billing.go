@@ -925,7 +925,14 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 
 	// Freeze the penalty before building the deduplicated ledger command. Raw
 	// token components and account procurement costs remain unchanged.
-	if result.ProbePenaltyEligible && account.ProbePenaltyMinimum() > 0 {
+	if result.emptyStreamChargeWaived && cost != nil {
+		// An upstream usage declaration is not evidence of delivered content.
+		// Keep TotalCost and observed tokens for supplier reconciliation; every
+		// customer balance/subscription/key/platform quota uses ActualCost.
+		cost.ActualCost = 0
+		result.ProbePenalty = nil
+	}
+	if !result.emptyStreamChargeWaived && result.ProbePenaltyEligible && account.ProbePenaltyMinimum() > 0 {
 		outputPrice := 0.0
 		if cost != nil && result.Usage.OutputTokens > 0 {
 			outputPrice = cost.OutputCost / float64(result.Usage.OutputTokens) * multiplier * costModelBillingMultiplier(cost)

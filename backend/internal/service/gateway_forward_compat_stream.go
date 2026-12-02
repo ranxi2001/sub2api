@@ -24,6 +24,11 @@ import (
 // 未启用时，客户端断开后继续读取上游的读间隔上限，与该配置项的默认值一致。
 var anthropicCompatDisconnectDrainInterval = 180 * time.Second
 
+// Only the completed stream's explicit absence of semantic content waives a
+// customer charge. Missing headers, partial delivery and client cancellation do
+// not qualify, even when the client-facing protocol error has similar wording.
+var errAnthropicEmptyStream = errors.New("stream usage incomplete: missing semantic content")
+
 // anthropicCompatStream 是 Anthropic 上游经 chat/responses 兼容入口流式转发时的
 // 上游读取状态。上游请求 ctx 与客户端解绑，客户端断开后调用方停止向下游写入、
 // 继续读取上游以合并最终 usage。逐行读间隔受 gateway.stream_data_interval_timeout
@@ -282,7 +287,11 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 			message: "upstream stream ended without a terminal event",
 		}
 	case !st.sawMessageStart || !st.semanticContent:
-		return &anthropicCompatStreamFailure{err: errors.New("stream usage incomplete: missing semantic content"), errType: "stream_protocol_error", message: "upstream stream ended without semantic content"}
+		err := errors.New("stream usage incomplete: missing semantic content")
+		if !st.semanticContent {
+			err = errAnthropicEmptyStream
+		}
+		return &anthropicCompatStreamFailure{err: err, errType: "stream_protocol_error", message: "upstream stream ended without semantic content"}
 	case !st.inputUsageSeen || !st.outputUsageSeen:
 		return &anthropicCompatStreamFailure{err: errors.New("stream usage incomplete: missing usage fields"), errType: "usage_incomplete", message: "upstream stream ended without complete usage"}
 	default:
@@ -293,6 +302,7 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 // Preserve partial usage on failure. Only the existing pre-output upstream
 // rejection policy may fail over; incomplete/protocol errors never replay.
 func finishAnthropicCompatStreamFailure(c *gin.Context, writerSizeBeforeStream int, failure *anthropicCompatStreamFailure, result *ForwardResult, writeFailure func()) (*ForwardResult, error) {
+	result.emptyStreamChargeWaived = errors.Is(failure.err, errAnthropicEmptyStream)
 	var sseErr *sseStreamErrorEventError
 	isSSEError := errors.As(failure.err, &sseErr)
 	clientDisconnected := result.ClientDisconnect

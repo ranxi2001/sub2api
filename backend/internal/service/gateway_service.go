@@ -719,6 +719,9 @@ type AudioUsage struct {
 
 type ForwardResult struct {
 	antiDistillationRequestID string
+	// Preserve upstream metering/account costs while charging no customer money
+	// for a completed stream rejected for having no semantic content.
+	emptyStreamChargeWaived bool
 	// Only a successfully completed Claude response can receive the opt-in floor.
 	ProbePenaltyEligible bool
 	ProbePenalty         *ProbePenaltyReceipt

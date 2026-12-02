@@ -544,6 +544,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 		}
 
 		result := &ForwardResult{
+			emptyStreamChargeWaived:     errors.Is(failure.err, errAnthropicEmptyStream),
 			UpstreamResponseServiceTier: observer.ServiceTier(),
 			RequestID:                   requestID,
 			UpstreamHeaders:             resp.Header,
