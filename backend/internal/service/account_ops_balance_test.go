@@ -30,6 +30,33 @@ func TestAccountOpsFreshBalanceBoundary(t *testing.T) {
 	a.Type = AccountTypeOAuth
 	require.Nil(t, opsBalanceAccount(a, now).Balance)
 }
+
+func TestAccountOpsDisabledProbeDoesNotExposeHistoricalFailure(t *testing.T) {
+	now := time.Now()
+	received := now.Add(-time.Hour)
+	a := &Account{ID: 3, Type: AccountTypeAPIKey, Extra: map[string]any{
+		UpstreamBillingProbeEnabledExtraKey: false,
+		UpstreamBillingProbeExtraKey: &UpstreamBillingProbeSnapshot{Status: "failed", Balance: &UpstreamBalanceSnapshot{
+			Status: "failed", LastAttemptAt: now, ReceivedAt: &received,
+			Data: map[string]any{"remaining": 12.0, "unit": "USD"},
+		}},
+	}}
+	item := opsBalanceAccount(a, now)
+	require.False(t, item.ProbeEnabled)
+	require.Equal(t, "stale", item.BalanceStatus)
+	require.Nil(t, item.Balance)
+	require.Equal(t, 12.0, *item.LastKnownBalance)
+
+	snapshot, ok := a.Extra[UpstreamBillingProbeExtraKey].(*UpstreamBillingProbeSnapshot)
+	require.True(t, ok)
+	snapshot.Balance.Data = nil
+	item = opsBalanceAccount(a, now)
+	require.Equal(t, "unknown", item.BalanceStatus)
+	a.Extra[UpstreamBillingProbeEnabledExtraKey] = true
+	item = opsBalanceAccount(a, now)
+	require.Equal(t, "failed", item.BalanceStatus, "enabled collection must retain its failure")
+}
+
 func TestAccountOpsOAuthPercentNeedsFreshRealWindow(t *testing.T) {
 	now := time.Now()
 	a := &Account{ID: 2, Type: AccountTypeOAuth, Platform: PlatformOpenAI, Extra: map[string]any{"codex_usage_updated_at": now.Add(-time.Minute).Format(time.RFC3339), "codex_5h_used_percent": 80.0, "codex_5h_reset_at": now.Add(time.Hour).Format(time.RFC3339)}}

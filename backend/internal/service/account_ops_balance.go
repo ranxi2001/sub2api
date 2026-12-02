@@ -119,6 +119,16 @@ func opsBillingBalanceAccount(a *Account, now time.Time) AccountOpsBalanceAccoun
 	if unit, ok := b.Data["unit"].(string); ok && unit != "" {
 		item.Unit = unit
 	}
+	if !item.ProbeEnabled && b.Status == "failed" {
+		// A disabled probe's last error is historical, not a current failure.
+		if n, ok := opsNumber(b.Data["remaining"]); ok && b.ReceivedAt != nil && !b.ReceivedAt.After(now) {
+			item.LastKnownBalance = &n
+			item.BalanceStatus = "stale"
+		} else {
+			item.BalanceStatus = "unknown"
+		}
+		return item
+	}
 	if b.Status != "ok" {
 		return item
 	}

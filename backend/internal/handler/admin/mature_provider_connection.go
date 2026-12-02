@@ -142,13 +142,23 @@ func (h *ChannelHandler) refreshMatureProvider(ctx context.Context, id, revision
 			}
 			u.Cipher = &renewed
 		}
-		if e != nil {
-			u.Status = "disconnected"
-			u.LastError = providerPublicError(e)
-		} else {
-			u.Status = "connected"
-			u.Metrics = &probe.metrics
-		}
-		return u, nil
+		observation := providerObservationUpdate(probe, e)
+		observation.Cipher = u.Cipher
+		return observation, nil
 	})
+}
+
+// A successful wallet read remains connected when only spend collection fails.
+// Store the sanitized spend error and nil spend fields, never an old or zero cost.
+// Authentication/profile failures have no fresh metrics and remain disconnected.
+func providerObservationUpdate(probe providerProbe, err error) service.ProviderSessionUpdate {
+	u := service.ProviderSessionUpdate{Status: "disconnected"}
+	if err == nil || probe.metrics.Balance != nil {
+		u.Status = "connected"
+		u.Metrics = &probe.metrics
+	}
+	if err != nil {
+		u.LastError = providerPublicError(err)
+	}
+	return u
 }

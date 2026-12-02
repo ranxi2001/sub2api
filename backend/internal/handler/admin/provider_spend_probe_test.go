@@ -107,6 +107,67 @@ func TestSub2APITodayWindowStillUsesDashboardStats(t *testing.T) {
 	require.Equal(t, "sub2api_dashboard_stats", probe.spendSource)
 }
 
+func TestSub2APIStatsFailureRetainsProfileBalance(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"access_token":"fixture-token"}}`))
+		case "/api/v1/user/profile":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"balance":4380.81,"total_recharged":5000}}`))
+		case "/api/v1/usage/dashboard/stats":
+			http.Error(w, `{"error":"stats unavailable"}`, http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	probe, err := probeProviderAccount(context.Background(), providerRecord{
+		SiteType: "sub2api", AuthMode: "password", BaseURL: server.URL, Account: "ops",
+	}, "fixture-password", server.Client())
+	require.Error(t, err)
+	require.NotNil(t, probe.metrics.Balance)
+	require.InDelta(t, 4380.81, *probe.metrics.Balance, 1e-9)
+	require.InDelta(t, 5000.0, *probe.metrics.TotalRecharge, 1e-9)
+	require.Nil(t, probe.metrics.TodaySpend)
+	require.Nil(t, probe.metrics.TotalSpend)
+}
+
+func TestProviderObservationUpdateSeparatesWalletAndSpendFailures(t *testing.T) {
+	balance := -2.0
+	for _, tc := range []struct {
+		name    string
+		probe   providerProbe
+		err     error
+		status  string
+		metrics bool
+	}{
+		{"success", providerProbe{metrics: providerMetrics{Balance: &balance, Currency: "USD"}}, nil, "connected", true},
+		{"stats HTTP 500", providerProbe{metrics: providerMetrics{Balance: &balance, Currency: "USD"}}, &providerRemoteError{operation: "/api/v1/usage/dashboard/stats", status: 500}, "connected", true},
+		{"stats timeout", providerProbe{metrics: providerMetrics{Balance: &balance, Currency: "USD"}}, context.DeadlineExceeded, "connected", true},
+		{"profile auth failure", providerProbe{}, errProviderAuthentication, "disconnected", false},
+		{"profile timeout", providerProbe{}, context.DeadlineExceeded, "disconnected", false},
+		{"missing balance with stats failure", providerProbe{metrics: providerMetrics{Currency: "USD"}}, context.DeadlineExceeded, "disconnected", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := providerObservationUpdate(tc.probe, tc.err)
+			require.Equal(t, tc.status, u.Status)
+			require.Equal(t, tc.metrics, u.Metrics != nil)
+			if tc.err != nil {
+				require.NotEmpty(t, u.LastError)
+			} else {
+				require.Empty(t, u.LastError)
+			}
+			if tc.metrics {
+				require.Equal(t, balance, *u.Metrics.Balance)
+				require.Nil(t, u.Metrics.TodaySpend)
+				require.Nil(t, u.Metrics.TotalSpend)
+			}
+		})
+	}
+}
+
 func TestNewAPIWindowPassesRequestedTimestamps(t *testing.T) {
 	loc := service.ProfitConsumptionLocation()
 	from := time.Date(2026, 11, 10, 0, 0, 0, 0, loc)
