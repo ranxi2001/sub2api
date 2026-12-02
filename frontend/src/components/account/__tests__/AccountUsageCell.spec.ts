@@ -117,6 +117,38 @@ const cnUsageCellStubs = {
 }
 
 describe('AccountUsageCell', () => {
+  it('shows small nonzero Antigravity quota usage', async () => {
+    getUsage.mockResolvedValue({
+      antigravity_quota: {
+        'claude-sonnet-4-5': { utilization: 0.021136, reset_time: '2026-10-21T01:00:00Z' }
+      }
+    })
+    const wrapper = mount(AccountUsageCell, {
+      props: { account: makeAccount({ id: 6401 }) },
+      global: { stubs: { AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('0.02%')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['access_token_expired', false, 'accessTokenExpired'],
+    ['unauthenticated', false, 'usageAuthenticationFailed'],
+    ['unauthenticated', true, 'needsReauth'],
+  ])('labels Antigravity usage error %s (reauth %s)', async (errorCode, needsReauth, label) => {
+    getUsage.mockResolvedValue({ error_code: errorCode, error: 'quota unavailable', needs_reauth: needsReauth })
+    const wrapper = mount(AccountUsageCell, {
+      props: { account: makeAccount({ id: 6403 }) },
+      global: { stubs: { AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(`admin.accounts.${label}`)
+    expect(wrapper.text().includes('admin.accounts.needsReauth')).toBe(needsReauth)
+    wrapper.unmount()
+  })
+
   it('shows the standard API key usage row for a DeepSeek key', async () => {
     const wrapper = mount(AccountUsageCell, {
       props: {
