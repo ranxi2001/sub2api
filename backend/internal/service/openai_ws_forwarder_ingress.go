@@ -1232,7 +1232,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		writeCtx = requestcapture.WithSession(writeCtx, requestcapture.FromContext(c.Request.Context()))
 		defer cancel()
 		message = restoreCodexToolNamesFromContext(c, message)
-		message = rewriteCodexResponseMetadataModelsETag(getOpenAIGroupIDFromContext(c), message)
+		message = rewriteCodexResponseMetadataModelsETag(c, message)
 		for _, visible := range displayFilter.process(message) {
 			if err := agentRecovery.write(visible, func() error {
 				return WriteCapturedWSClient(writeCtx, clientConn, coderws.MessageText, visible)

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -192,9 +193,18 @@ func (s *OpenAIGatewayService) RecordCodexModelsManifestETag(groupID int64, mani
 
 // rewriteCodexResponseMetadataModelsETag translates the x-models-etag header of
 // a codex.response.metadata event into the ETag the gateway served for the
-// group, or removes it when no mapping is known. Other messages are returned
-// unchanged.
-func rewriteCodexResponseMetadataModelsETag(groupID int64, message []byte) []byte {
+// group, or removes it when no mapping is known. A user-filtered /models
+// representation has no ETag, so it must never advertise the shared group tag.
+// Read the current request key rather than caching policy for the WS session.
+// Other messages are returned unchanged.
+func rewriteCodexResponseMetadataModelsETag(c *gin.Context, message []byte) []byte {
+	var groupID int64
+	if c != nil {
+		if key := getAPIKeyFromContext(c); key != nil && key.GroupID != nil && len(key.DeniedModelsInGroup()) == 0 {
+			groupID = *key.GroupID
+		}
+	}
+	// Group zero cannot resolve a mapping and uses the existing removal path.
 	return rewriteCodexResponseMetadataModelsETagWith(codexModelsETags, groupID, message, time.Now())
 }
 
