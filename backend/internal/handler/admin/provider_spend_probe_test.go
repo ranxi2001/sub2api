@@ -134,6 +134,40 @@ func TestSub2APIStatsFailureRetainsProfileBalance(t *testing.T) {
 	require.Nil(t, probe.metrics.TotalSpend)
 }
 
+func TestProviderObservationUpdateSeparatesWalletAndSpendFailures(t *testing.T) {
+	balance := -2.0
+	for _, tc := range []struct {
+		name    string
+		probe   providerProbe
+		err     error
+		status  string
+		metrics bool
+	}{
+		{"success", providerProbe{metrics: providerMetrics{Balance: &balance, Currency: "USD"}}, nil, "connected", true},
+		{"stats HTTP 500", providerProbe{metrics: providerMetrics{Balance: &balance, Currency: "USD"}}, &providerRemoteError{operation: "/api/v1/usage/dashboard/stats", status: 500}, "connected", true},
+		{"stats timeout", providerProbe{metrics: providerMetrics{Balance: &balance, Currency: "USD"}}, context.DeadlineExceeded, "connected", true},
+		{"profile auth failure", providerProbe{}, errProviderAuthentication, "disconnected", false},
+		{"profile timeout", providerProbe{}, context.DeadlineExceeded, "disconnected", false},
+		{"missing balance with stats failure", providerProbe{metrics: providerMetrics{Currency: "USD"}}, context.DeadlineExceeded, "disconnected", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := providerObservationUpdate(tc.probe, tc.err)
+			require.Equal(t, tc.status, u.Status)
+			require.Equal(t, tc.metrics, u.Metrics != nil)
+			if tc.err != nil {
+				require.NotEmpty(t, u.LastError)
+			} else {
+				require.Empty(t, u.LastError)
+			}
+			if tc.metrics {
+				require.Equal(t, balance, *u.Metrics.Balance)
+				require.Nil(t, u.Metrics.TodaySpend)
+				require.Nil(t, u.Metrics.TotalSpend)
+			}
+		})
+	}
+}
+
 func TestNewAPIWindowPassesRequestedTimestamps(t *testing.T) {
 	loc := service.ProfitConsumptionLocation()
 	from := time.Date(2026, 11, 10, 0, 0, 0, 0, loc)

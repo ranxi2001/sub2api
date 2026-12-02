@@ -47,10 +47,14 @@ func TestAccountOpsDisabledProbeDoesNotExposeHistoricalFailure(t *testing.T) {
 	require.Nil(t, item.Balance)
 	require.Equal(t, 12.0, *item.LastKnownBalance)
 
-	snapshot := a.Extra[UpstreamBillingProbeExtraKey].(*UpstreamBillingProbeSnapshot)
+	snapshot, ok := a.Extra[UpstreamBillingProbeExtraKey].(*UpstreamBillingProbeSnapshot)
+	require.True(t, ok)
 	snapshot.Balance.Data = nil
 	item = opsBalanceAccount(a, now)
 	require.Equal(t, "unknown", item.BalanceStatus)
+	a.Extra[UpstreamBillingProbeEnabledExtraKey] = true
+	item = opsBalanceAccount(a, now)
+	require.Equal(t, "failed", item.BalanceStatus, "enabled collection must retain its failure")
 }
 
 func TestAccountOpsOAuthPercentNeedsFreshRealWindow(t *testing.T) {

@@ -68,7 +68,6 @@ func TestAccountOpsProviderBalanceIsSharedAndDoesNotFallBackToKeyQuota(t *testin
 				accounts.providers[0].ObservedAt = &old
 			case "failed":
 				accounts.providers[0].Status = "disconnected"
-				accounts.providers[0].Metrics.Balance = nil
 			case "missing":
 				accounts.providers = nil
 			case "storage_error":
@@ -82,7 +81,7 @@ func TestAccountOpsProviderBalanceIsSharedAndDoesNotFallBackToKeyQuota(t *testin
 	t.Run("fresh wallet balance survives spend endpoint failure", func(t *testing.T) {
 		provider := accounts.providers[0]
 		defer func() { accounts.providers[0] = provider }()
-		accounts.providers[0].Status = "disconnected"
+		accounts.providers[0].LastError = "Provider /api/v1/usage/dashboard/stats returned HTTP 500"
 		item := svc.opsBalanceAccount(context.Background(), accounts.items[1], cfg, now)
 		require.Equal(t, "ok", item.BalanceStatus)
 		require.Equal(t, 4.0, *item.Balance)
