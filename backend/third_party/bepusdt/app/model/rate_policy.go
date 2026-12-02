@@ -47,6 +47,7 @@ type RatePolicyView struct {
 }
 
 var rateSyncMu sync.Mutex
+var rateLastAttempt = make(map[string]time.Time) // guarded by rateSyncMu
 
 func ratePolicyKey(crypto, fiat string) ConfKey {
 	return ConfKey(ratePolicyPrefix + crypto + "_" + fiat)
@@ -306,6 +307,9 @@ func fetchBinanceQuote(ctx context.Context, p RatePolicy) (string, error) {
 	if data.Get("code").String() != "000000" || (data.Get("success").Exists() && !data.Get("success").Bool()) {
 		return "", errors.New("Binance C2C rejected the quotation request")
 	}
+	if data.Get("data.asset").String() != p.Crypto || data.Get("data.fiat").String() != p.Fiat {
+		return "", errors.New("Binance C2C quote pair mismatch")
+	}
 	price, err := validateRateDecimal(data.Get("data.price").String(), true)
 	if err != nil {
 		return "", errors.New("Binance C2C returned no valid price")
@@ -316,8 +320,19 @@ func fetchBinanceQuote(ctx context.Context, p RatePolicy) (string, error) {
 // Each source has its own freshness check: a successful CoinGecko sync must not
 // postpone a failed Binance source, and a manual rate never drives the timer.
 func SyncRateSources(ctx context.Context, force bool) error {
-	rateSyncMu.Lock()
+	if !rateSyncMu.TryLock() {
+		return errors.New("exchange rate synchronization already running")
+	}
 	defer rateSyncMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	canAttempt := func(key string) bool {
+		if !force && time.Since(rateLastAttempt[key]) < time.Minute {
+			return false
+		}
+		rateLastAttempt[key] = time.Now()
+		return true
+	}
 	interval := cast.ToInt64(GetC(RateSyncInterval))
 	if interval < 60 {
 		interval = 3600
@@ -330,7 +345,7 @@ func SyncRateSources(ctx context.Context, force bool) error {
 	if err := Db.WithContext(ctx).Where("source = ? OR source = '' OR source IS NULL", RateSourceCoinGecko).Order("id DESC").First(&last).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
-	if due(last) {
+	if due(last) && canAttempt(RateSourceCoinGecko) {
 		if err := CoingeckoRateContext(ctx); err != nil {
 			failures = append(failures, err)
 		}
@@ -361,7 +376,7 @@ func SyncRateSources(ctx context.Context, force bool) error {
 			failures = append(failures, err)
 			continue
 		}
-		if !due(last) {
+		if !due(last) || !canAttempt(quoteSource(p)+":"+p.Crypto+":"+p.Fiat) {
 			continue
 		}
 		raw, err := fetchBinanceQuote(ctx, p)

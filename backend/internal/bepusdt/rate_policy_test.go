@@ -77,7 +77,7 @@ func TestBEpusdtRatePolicyBinanceChannelAdjustmentAndFailure(t *testing.T) {
 	require.ErrorContains(t, err, "no quote")
 	old := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = old })
-	response := `{"code":"000000","success":true,"data":{"price":"6.65"}}`
+	response := `{"code":"000000","success":true,"data":{"asset":"USDT","fiat":"CNY","price":"6.65"}}`
 	status := 200
 	binanceCalls := 0
 	http.DefaultTransport = rateRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -113,7 +113,7 @@ func TestBEpusdtRatePolicyBinanceChannelAdjustmentAndFailure(t *testing.T) {
 	p.Adjustment = "-6.65"
 	require.Error(t, model.SaveRatePolicy(ctx, p))
 	p.Adjustment = "0"
-	for _, invalid := range []string{`{}`, `{"code":"error","data":{"price":"9"}}`, `{"code":"000000","success":false,"data":{"price":"9"}}`, `{"code":"000000","data":{"price":"0"}}`, `{"code":"000000","data":{"price":"NaN"}}`, `{"code":"000000","data":{"price":"1e999999"}}`} {
+	for _, invalid := range []string{`{}`, `{"code":"error","data":{"asset":"USDT","fiat":"CNY","price":"9"}}`, `{"code":"000000","success":false,"data":{"asset":"USDT","fiat":"CNY","price":"9"}}`, `{"code":"000000","data":{"asset":"USDT","fiat":"CNY","price":"0"}}`, `{"code":"000000","data":{"asset":"USDT","fiat":"CNY","price":"NaN"}}`, `{"code":"000000","data":{"asset":"USDT","fiat":"CNY","price":"1e999999"}}`} {
 		response = invalid
 		require.Error(t, model.SyncRateSources(ctx, true))
 		n, err = model.GetOrderRate("USDT", "CNY", "")
@@ -127,7 +127,7 @@ func TestBEpusdtRatePolicyBinanceChannelAdjustmentAndFailure(t *testing.T) {
 	_, err = model.GetOrderRate("USDT", "CNY", "")
 	require.ErrorContains(t, err, "no quote", "must not reuse SELL or CoinGecko for BUY")
 	status = 200
-	response = `{"code":"000000","success":true,"data":{"price":"6.7"}}`
+	response = `{"code":"000000","success":true,"data":{"asset":"USDT","fiat":"CNY","price":"6.7"}}`
 	require.NoError(t, model.SyncRateSources(ctx, true))
 	n, err = model.GetOrderRate("USDT", "CNY", "")
 	require.NoError(t, err)

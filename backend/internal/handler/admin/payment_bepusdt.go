@@ -117,7 +117,7 @@ func (h *PaymentHandler) DeleteBEpusdtWallet(c *gin.Context) {
 }
 
 func (h *PaymentHandler) SyncBEpusdtRates(c *gin.Context) {
-	if err := bepusdt.SyncRates(); err != nil {
+	if err := bepusdt.SyncRatesContext(c.Request.Context()); err != nil {
 		collectionError(c, err)
 		return
 	}

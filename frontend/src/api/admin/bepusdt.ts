@@ -50,7 +50,7 @@ export const bepusdtAPI = {
     ? apiClient.put(`${base}/wallets/${wallet.id}`, wallet)
     : apiClient.post(`${base}/wallets`, wallet),
   deleteWallet: (id: number) => apiClient.delete(`${base}/wallets/${id}`),
-  syncRates: () => apiClient.post(`${base}/rates/sync`),
+  syncRates: () => apiClient.post(`${base}/rates/sync`, {}, { timeout: 60000 }),
   saveRatePolicy: (policy: CryptoRatePolicy) => apiClient.put(`${base}/rate-policy`, policy),
   saveRate: (fiat: string, crypto: string, rate: string) => apiClient.post(`${base}/rates`, { fiat, crypto, rate }),
 }

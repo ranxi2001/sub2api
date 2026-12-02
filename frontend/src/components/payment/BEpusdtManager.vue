@@ -45,7 +45,21 @@
             </div>
           </div>
         </section>
-        <CryptoRateSettings :policies="ratePolicies" :busy="busy" :user-id="userId" @save="saveRatePolicy" @sync="run(bepusdtAPI.syncRates)" />
+        <section class="space-y-3 border-t border-gray-200 pt-5 dark:border-dark-600">
+          <h3 class="font-medium">{{ t(`${prefix}.nodes`) }}</h3>
+          <p class="text-xs text-gray-500">{{ t(`${prefix}.nodesHint`) }}</p>
+          <div class="grid gap-3 md:grid-cols-2">
+            <div v-for="node in nodes" :key="node.key">
+              <label class="input-label">{{ node.label }}</label><input v-model="settings[node.key]" class="input font-mono text-xs" :disabled="busy" />
+            </div>
+            <div v-for="secret in secrets" :key="secret.key">
+              <label class="input-label">{{ secret.label }}</label><input v-model="settings[secret.key]" type="password" class="input" :disabled="busy" autocomplete="new-password" :placeholder="secretConfigured[secret.key] ? t('admin.accounts.leaveEmptyToKeep') : ''" />
+            </div>
+            <div><label class="input-label">{{ t(`${prefix}.rateSource`) }}</label><input v-model="settings.rate_sync_coingecko_api_url" class="input" :disabled="busy" /></div>
+            <div><label class="input-label">{{ t(`${prefix}.rateInterval`) }}</label><input v-model="settings.rate_sync_interval" type="number" min="60" max="86400" class="input" :disabled="busy" /></div>
+          </div>
+          <button type="button" class="btn btn-primary" :disabled="busy" @click="run(() => bepusdtAPI.saveSettings(settings))">{{ t('common.save') }}</button>
+        </section>
         <section class="space-y-3 border-t border-gray-200 pt-5 dark:border-dark-600">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h3 class="font-medium">{{ t(`${prefix}.scanStatus`) }}</h3>
@@ -68,19 +82,7 @@
             <p v-if="check.error" class="mt-1 break-words">{{ check.error }}</p>
           </div>
         </section>
-        <section class="space-y-3 border-t border-gray-200 pt-5 dark:border-dark-600">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h3 class="font-medium">{{ t(`${prefix}.rates`) }}</h3><button type="button" class="btn btn-secondary" :disabled="busy" @click="run(bepusdtAPI.syncRates)">{{ t(`${prefix}.syncRates`) }}</button>
-          </div>
-          <p class="text-xs text-gray-500">{{ t(`${prefix}.ratesHint`) }}</p>
-          <div class="grid gap-2 sm:grid-cols-3"><p v-for="rate in latestRates" :key="`${rate.crypto}:${rate.fiat}`" class="text-sm">1 {{ rate.crypto }} = {{ rate.rate }} {{ rate.fiat }}</p></div>
-          <div class="flex flex-wrap items-end gap-3">
-            <div><label class="input-label">{{ t(`${prefix}.coin`) }}</label><select v-model="rateForm.crypto" class="input"><option v-for="coin in ['USDT', 'USDC', 'TRX', 'ETH', 'BNB', 'GRAM']" :key="coin">{{ coin }}</option></select></div>
-            <div><label class="input-label">{{ t(`${prefix}.fiat`) }}</label><select v-model="rateForm.fiat" class="input"><option v-for="fiat in ['CNY', 'USD', 'EUR', 'GBP', 'JPY']" :key="fiat">{{ fiat }}</option></select></div>
-            <div><label class="input-label">{{ t(`${prefix}.manualRate`) }}</label><input v-model="rateForm.rate" type="number" min="0" step="any" class="input" /></div>
-            <button type="button" class="btn btn-secondary" :disabled="busy || Number(rateForm.rate) <= 0" @click="run(() => bepusdtAPI.saveRate(rateForm.fiat, rateForm.crypto, rateForm.rate))">{{ t('common.save') }}</button>
-          </div>
-        </section>
+        <CryptoRateSettings :policies="ratePolicies" :busy="busy" :user-id="userId" @save="saveRatePolicy" @sync="run(bepusdtAPI.syncRates)" />
       </template>
     </div>
   </details>
