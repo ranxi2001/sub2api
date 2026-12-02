@@ -394,6 +394,7 @@ type SystemSettings struct {
 	AccountSchedulingThresholds map[string]int `json:"account_scheduling_thresholds,omitempty"`
 
 	// 允许终端用户在用量页查看自己的失败请求
+	ErrorRequestsBalanceMode              string `json:"error_requests_balance_mode"`
 	AllowUserViewErrorRequests            bool   `json:"allow_user_view_error_requests"`
 	UsageShowLongContextBadge             bool   `json:"usage_show_long_context_badge"`
 	UsageShowCacheRate                    bool   `json:"usage_show_cache_rate"`

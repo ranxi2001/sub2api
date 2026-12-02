@@ -23,8 +23,9 @@ type OpsSystemLog struct {
 }
 
 type OpsErrorLog struct {
-	ID        int64     `json:"id"`
-	CreatedAt time.Time `json:"created_at"`
+	CollapsedCount int64     `json:"collapsed_count,omitempty"`
+	ID             int64     `json:"id"`
+	CreatedAt      time.Time `json:"created_at"`
 
 	// Standardized classification
 	// - phase: request|auth|account_auth|routing|upstream|network|internal
@@ -102,6 +103,9 @@ type OpsErrorLogDetail struct {
 }
 
 type OpsErrorLogFilter struct {
+	UsageInsights bool
+	BalanceMode   string // server-resolved: hide, collapse, or empty (show all)
+
 	StartTime *time.Time
 	EndTime   *time.Time
 
@@ -174,8 +178,9 @@ func (f *OpsErrorLogFilter) SetSort(sortBy, sortOrder string) {
 }
 
 type OpsErrorLogList struct {
-	Errors   []*OpsErrorLog `json:"errors"`
-	Total    int            `json:"total"`
-	Page     int            `json:"page"`
-	PageSize int            `json:"page_size"`
+	Insights *OpsErrorInsights `json:"insights,omitempty"`
+	Errors   []*OpsErrorLog    `json:"errors"`
+	Total    int               `json:"total"`
+	Page     int               `json:"page"`
+	PageSize int               `json:"page_size"`
 }

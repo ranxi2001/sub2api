@@ -866,10 +866,30 @@ describe('admin UsageView errors tab filter forwarding', () => {
 
     expect(listErrorLogs).toHaveBeenCalledWith(expect.objectContaining({
       view: 'all',
+      usage_insights: true,
       model: 'gpt-5.3-codex',
       account_id: 7,
       group_id: 3,
     }))
+    expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(true)
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
+    expect(wrapper.findComponent(TokenUsageTrend).exists()).toBe(false)
+    const usageCalls = list.mock.calls.length
+    const chartCalls = getSnapshotV2.mock.calls.length
+    vm.filters.status_code = 403
+    await vm.refreshData()
+    await flushPromises()
+    expect(listErrorLogs.mock.lastCall?.[0].status_codes).toBe('403')
+    expect(list.mock.calls.length).toBe(usageCalls)
+    expect(getSnapshotV2.mock.calls.length).toBe(chartCalls)
+    await tabs[2].trigger('click')
+    await flushPromises()
+    expect(getSnapshotV2.mock.calls.length).toBeGreaterThan(chartCalls)
+    await tabs[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(false)
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(true)
+    wrapper.unmount()
   })
 })
 

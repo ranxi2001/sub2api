@@ -126,6 +126,7 @@
         </template>
 
         <template #cell-message="{ row }">
+          <span v-if="row.collapsed_count" class="block text-sm font-semibold text-amber-700 dark:text-amber-300">{{ t('errorInsights.collapsed', { count: row.collapsed_count }) }}</span>
           <span v-if="balanceErrorSource(row)" class="block text-sm font-medium text-amber-700 dark:text-amber-300" data-testid="balance-source">
             {{ t(`admin.ops.balanceError.${balanceErrorSource(row)}`) }}
           </span>
