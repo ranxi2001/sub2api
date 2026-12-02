@@ -80,14 +80,9 @@ func (h *ChannelHandler) refreshOneProviderSpend(parent context.Context, store s
 		}
 		// Only the consumption-day window may update the channel-operations card.
 		if service.ProfitWindowUsesWalletToday(from, until, time.Now()) {
-			if probeErr != nil {
-				u.Status = "disconnected"
-				u.LastError = providerPublicError(probeErr)
-			} else {
-				u.Status = "connected"
-				metrics := probe.metrics
-				u.Metrics = &metrics
-			}
+			observation := providerObservationUpdate(probe, probeErr)
+			observation.Cipher = u.Cipher
+			u = observation
 		} else {
 			u.LastError = p.LastError
 		}

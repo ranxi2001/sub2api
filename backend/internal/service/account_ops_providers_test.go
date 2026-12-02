@@ -78,6 +78,15 @@ func TestAccountOpsProviderBalanceIsSharedAndDoesNotFallBackToKeyQuota(t *testin
 			require.NotEqual(t, "ok", item.BalanceStatus)
 		})
 	}
+	t.Run("fresh wallet balance survives spend endpoint failure", func(t *testing.T) {
+		provider := accounts.providers[0]
+		defer func() { accounts.providers[0] = provider }()
+		accounts.providers[0].LastError = "Provider /api/v1/usage/dashboard/stats returned HTTP 500"
+		item := svc.opsBalanceAccount(context.Background(), accounts.items[1], cfg, now)
+		require.Equal(t, "ok", item.BalanceStatus)
+		require.Equal(t, 4.0, *item.Balance)
+		require.Equal(t, now, *item.ReceivedAt)
+	})
 	old, _, _, _ := cfg.ThresholdGroupCriteria(cfg.Groups[0].ID, "balance_threshold")
 	cfg.Groups[0].AccountIDs = append(cfg.Groups[0].AccountIDs, 3)
 	cfg.BalanceThresholds = append(cfg.BalanceThresholds, AccountOpsBalanceRule{AccountID: 3, Enabled: true, Threshold: 50, Unit: "USD"})
