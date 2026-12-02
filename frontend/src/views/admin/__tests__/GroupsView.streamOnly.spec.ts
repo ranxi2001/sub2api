@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from "pinia"
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -91,6 +92,7 @@ const buttonByText = (wrapper: ReturnType<typeof mountView>, text: string) =>
 
 describe('GroupsView stream-only switch', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     localStorage.clear()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.clearAllMocks()

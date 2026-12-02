@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from "pinia"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import RiskControlExcludedAccountsSelector from '../RiskControlExcludedAccountsSelector.vue'
@@ -39,6 +40,7 @@ vi.mock('vue-i18n', async () => {
 
 describe('RiskControlExcludedAccountsSelector', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.useFakeTimers()
     searchAccounts.mockReset()
     showError.mockReset()

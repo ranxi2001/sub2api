@@ -36,14 +36,23 @@ type openAIWSHTTPBridgeOutputHistory struct {
 	output     []json.RawMessage
 	responseID string
 	completed  bool
+	reserve    func(int) bool
+	disabled   bool
+	overflow   bool
 }
 
 func (h *openAIWSHTTPBridgeOutputHistory) delivered(message []byte) {
+	if h.disabled || h.overflow {
+		return
+	}
 	switch gjson.GetBytes(message, "type").String() {
 	case "response.output_item.done":
 		index := gjson.GetBytes(message, "output_index")
 		item := gjson.GetBytes(message, "item")
 		if index.Type != gjson.Number || index.Int() < 0 || index.Float() != float64(index.Int()) || !openAIWSHTTPBridgeCompletedItem(item) {
+			return
+		}
+		if !h.reserveItem(item) {
 			return
 		}
 		if h.done == nil {
@@ -71,6 +80,9 @@ func (h *openAIWSHTTPBridgeOutputHistory) delivered(message []byte) {
 			// membership. Never append the earlier done items to it.
 			for _, item := range output {
 				if openAIWSHTTPBridgeCompletedItem(item) {
+					if !h.reserveItem(item) {
+						return
+					}
 					h.output = append(h.output, json.RawMessage(item.Raw))
 				}
 			}
@@ -116,4 +128,14 @@ func deduplicateOpenAIWSHTTPBridgeOutput(items []json.RawMessage) []json.RawMess
 		output = append(output, raw)
 	}
 	return output
+}
+
+func (h *openAIWSHTTPBridgeOutputHistory) reserveItem(item gjson.Result) bool {
+	if h.reserve == nil || h.reserve(len(item.Raw)+responsesWSBridgeHistoryItemOverhead) {
+		return true
+	}
+	h.overflow = true
+	h.completed = false
+	h.done, h.output = nil, nil
+	return false
 }

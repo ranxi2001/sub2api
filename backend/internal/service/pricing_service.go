@@ -1892,3 +1892,19 @@ func isNumeric(s string) bool {
 	}
 	return true
 }
+
+// ListModelNamesByProvider retains the provider catalog API used by fork callers.
+func (s *PricingService) ListModelNamesByProvider(provider string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	names := make([]string, 0)
+	for name, p := range s.pricingData {
+		if strings.ToLower(p.LiteLLMProvider) == provider {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}

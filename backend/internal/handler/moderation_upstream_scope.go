@@ -92,6 +92,7 @@ func (s *upstreamAuditState) check(ctx context.Context, account *service.Account
 	}
 	req := s.request.Clone()
 	req.UpstreamAccount, req.UpstreamConfig, req.SkipPrompt = account, s.config, true
+	req.SkipLegacy = false
 	// Keep the original request frozen; derive audit text only for transport
 	// envelopes not understood by the legacy prompt extractor. Prompt audit
 	// still receives the untouched ingress request at its existing stage.
@@ -129,6 +130,9 @@ func (s *upstreamAuditState) check(ctx context.Context, account *service.Account
 	if !applies {
 		return nil
 	} // Never mark an unselected attempt as audited.
+	if account != nil && s.legacy.IsAccountExcluded(ctx, account.ID) {
+		return nil
+	}
 	if s.completed != nil {
 		return s.completed
 	}

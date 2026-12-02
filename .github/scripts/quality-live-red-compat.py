@@ -37,3 +37,9 @@ for name in ['deepSeekDefaultReasoningEffort', 'ImageInputModelsExtraKey']:
         raise SystemExit(f'historical catalog unexpectedly defines {name}')
     source += '\n' + declaration.group(0) + '\n'
 descriptor.write_text(source)
+
+# Add storage only for current ETag callers; historical quality behavior stays pinned.
+source = descriptor.read_text()
+anchor = "type OpenAIModelsResponse struct {\n"
+if source.count(anchor) != 1: raise SystemExit("historical models response missing")
+descriptor.write_text(source.replace(anchor, anchor + "\tsourceETags []string\n", 1))

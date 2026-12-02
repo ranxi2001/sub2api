@@ -899,7 +899,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	if replayCollector == nil {
 		replayCollector = &openAIWSToolCallReplayCollector{}
 	}
-	var deliveredOutput openAIWSHTTPBridgeOutputHistory
+	deliveredOutput := openAIWSHTTPBridgeOutputHistory{reserve: replayCollector.reserve, disabled: replayCollector.disabled}
 	preserveOAuthOutput := account.IsOpenAIOAuth() && openAIWSPlaintextBridgeAccount(account)
 	firstEventType := ""
 	lastEventType := ""
@@ -1267,6 +1267,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 					}
 					if preserveOAuthOutput {
 						deliveredOutput.delivered(message)
+						replayCollector.overflow = replayCollector.overflow || deliveredOutput.overflow
 					}
 				}
 			}

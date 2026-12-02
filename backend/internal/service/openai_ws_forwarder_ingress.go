@@ -1745,7 +1745,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			history.budget.LogSize(openAIWSLegacyBridgeHistoryPath)
 			if preserveOAuthOutput {
 				bridgeResponseID = ""
-				if result.wsReplayInputExists {
+				if result.wsReplayInputExists && !historyLost {
 					bridgeResponseID = strings.TrimSpace(result.RequestID)
 				} else {
 					bridgeReplayInput, bridgeAccountFailoverInput = nil, nil

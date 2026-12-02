@@ -377,6 +377,8 @@ func (collector moderationTextCollector) isResponsesUserTextItem(item gjson.Resu
 }
 
 func (collector moderationTextCollector) responseItemHasModerationText(item gjson.Result) bool {
+	collector.keywordParts = nil
+	collector.filterReminders = false
 	var parts []string
 	var images []string
 	collector.collectContentValue(item.Get("content"), &parts, &images)
