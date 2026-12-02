@@ -4900,18 +4900,6 @@ func credentialFailoverClientResponse(failoverErr *service.UpstreamFailoverError
 	return http.StatusServiceUnavailable, service.GrokCredentialUnavailableClientMessage
 }
 
-// applyRateLimitRetryAfter forwards an upstream rate-limit cooldown hint to the
-// downstream error response. Only explicit upstream 429s qualify: capacity-shed
-// and generic 5xx responses advertise long windows that clients would honor by
-// sleeping through a transient blip (#8560, #8938).
-func applyRateLimitRetryAfter(c *gin.Context, failoverErr *service.UpstreamFailoverError, cfg *config.Config) {
-	if c == nil || failoverErr == nil || failoverErr.IsOpenAICapacityShed() {
-		return
-	}
-	service.SetUpstreamRateLimitRetryAfter(c, failoverErr.StatusCode, failoverErr.ResponseHeaders, failoverErr.ResponseBody, cfg)
-}
-
-// handleFailoverExhaustedSimple 简化版本，用于没有响应体的情况
 func (h *OpenAIGatewayHandler) handleFailoverExhaustedSimple(c *gin.Context, statusCode int, streamStarted bool) {
 	status, errType, errMsg := h.mapUpstreamError(statusCode)
 	service.SetOpsUpstreamError(c, statusCode, errMsg, "")

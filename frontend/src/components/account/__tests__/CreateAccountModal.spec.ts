@@ -2033,6 +2033,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     for (const [payload] of createAccountMock.mock.calls) {
       expect(payload.extra).toEqual({
         mixed_scheduling: true,
+        cost_multiplier: 0.1,
         allow_overages: true,
         upstream_request_id_header: 'x-trace-id',
       })

@@ -406,3 +406,6 @@ backend/internal/service/openai_ws_string_input_test.go
 backend/internal/service/retry_after_test.go
 backend/internal/service/openai_ws_http_bridge_delivered_history_test.go
 backend/internal/service/upstream_v0227_fork_test.go
+
+# Later model-switch case depends on the candidate WS harness field.
+backend/internal/handler/openai_gateway_ws_model_conflict_test.go

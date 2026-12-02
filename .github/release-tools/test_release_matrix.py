@@ -234,7 +234,9 @@ class ReleaseMatrixTest(unittest.TestCase):
                 self.assertNotIn(':latest', log)
                 self.assertNotRegex(log, r':9(?:\.8)?(?:\s|$)')
         workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
-        self.assertIn("prerelease != 'true'", workflow['jobs']['sync-version-file']['if'])
+        # Both stable and prerelease tags must already contain VERSION; no
+        # post-release writer may mutate the default branch.
+        self.assertNotIn("sync-version-file", workflow["jobs"])
         notification = next(step for step in workflow['jobs']['release']['steps'] if step.get('name') == 'Send Telegram Notification')
         self.assertIn("prerelease != 'true'", notification['if'])
 

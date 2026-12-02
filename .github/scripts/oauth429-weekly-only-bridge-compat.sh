@@ -28,3 +28,22 @@ actual=$(git hash-object "$tree/$target")
 test "$actual" = "$after"
 printf 'bridge compatibility expected_post=%s actual_post=%s\n' "$after" "$actual"
 git -C "$tree" diff --exit-code -- '*_test.go'
+
+# The current ingress also carries an optional replay budget. Historical bridge
+# methods never use these fields: preserve executable statements and add only
+# the storage layout needed by current callers in selective expiry overlays.
+python3 - "$tree/$target" <<'PY_REPLAY'
+from pathlib import Path
+import sys, hashlib
+p = Path(sys.argv[1])
+s = p.read_text()
+anchor = 'type openAIWSToolCallReplayCollector struct {\n'
+if s.count(anchor) != 1:
+    raise SystemExit('historical collector declaration missing')
+fields = '\tall openAIWSReplayOutput\n\treserve func(int) bool\n\tdisabled bool\n\toverflow bool\n'
+declaration = '\ntype openAIWSReplayOutput struct {\n\treserve func(int) bool\n}\n'
+updated = s.replace(anchor, anchor + fields, 1) + declaration
+assert updated.replace(anchor + fields, anchor, 1).removesuffix(declaration) == s
+p.write_text(updated)
+print('historical collector storage-only compatibility sha256=' + hashlib.sha256(updated.encode()).hexdigest())
+PY_REPLAY
