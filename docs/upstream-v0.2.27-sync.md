@@ -95,3 +95,4 @@
 - 原生 ctx-pool 的字符串 input 断言按列表表示检查相同内容，passthrough 保持原字符串；原始数组历史的断言不变。取消请求在 fork 准入前停止，不产生上游提交。
 - one-shot body 测试直接传递不可重建的原请求给 retry gate，并保留可重建请求的阳性对照；不再通过修改发送层克隆请求的 GetBody 模拟原始请求。
 - 前端配置检查区分 TOML 顶层与 sandbox_workspace_write 节，管理能力与 Pinia fixtures 补齐；停调阈值和生成配置共 40 项定向测试通过。
+- Redis 真实集成回归发现相同载荷跳写会留下旧 TTL，且 MGET 将错误类型与缺失值都表示为 nil。相同载荷以 PERSIST 恢复无过期语义、不重写内容或推进修订号；变化的元数据继续使用 Redis 6.0 兼容 GETSET，保留 WRONGTYPE、旧快照不激活及失败后的全局失效。原集成断言不变，新增对应单测；调度缓存单测与三个真实 Redis 集成用例已定向通过，最终全量 CI 以 PR 记录为准。

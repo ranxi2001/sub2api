@@ -600,7 +600,7 @@ func TestSchedulerCacheSnapshotMemoWriteAccountIDsAdvancesRevision(t *testing.T)
 		require.Len(t, batches, 2, "one execution per chunk")
 		require.Equal(t, []string{
 			"set " + schedulerAccountKey("133"),
-			"set " + schedulerAccountMetaKey("133"),
+			"getset " + schedulerAccountMetaKey("133"),
 			"set " + memoAnthropicRevisionKey,
 			"set " + geminiRevisionKey,
 		}, batches[1])
@@ -614,8 +614,12 @@ func TestSchedulerCacheSnapshotMemoWriteAccountIDsAdvancesRevision(t *testing.T)
 		recorder.reset()
 		_, err = cache.writeAccountIDs(ctx, accounts[:1])
 		require.NoError(t, err)
-		require.Equal(t, []string{"mget " + schedulerAccountKey("131")}, recorder.recorded(),
-			"an unchanged payload is only read back")
+		require.Equal(t, []string{
+			"mget " + schedulerAccountKey("131"),
+			"persist " + schedulerAccountKey("131"),
+			"persist " + schedulerAccountMetaKey("131"),
+		}, recorder.recorded(),
+			"an unchanged payload only clears legacy TTL without rewriting content")
 		require.Equal(t, first, memoRevision(t, cache, memoAnthropicRevisionKey),
 			"an unchanged payload must not rewrite the account or advance its revision")
 	})
@@ -634,9 +638,9 @@ func TestSchedulerCacheSnapshotMemoWriteAccountIDsAdvancesRevision(t *testing.T)
 		require.Len(t, batches, 2, "no extra execution for the revision")
 		require.Equal(t, []string{
 			"set " + schedulerAccountKey("143"),
-			"set " + schedulerAccountMetaKey("143"),
+			"getset " + schedulerAccountMetaKey("143"),
 			"set " + schedulerAccountKey("144"),
-			"set " + schedulerAccountMetaKey("144"),
+			"getset " + schedulerAccountMetaKey("144"),
 			"set " + memoAnthropicRevisionKey,
 		}, batches[1])
 		require.Len(t, recorder.recorded(), 11, "one payload read per chunk plus every write inside the two pipelines")

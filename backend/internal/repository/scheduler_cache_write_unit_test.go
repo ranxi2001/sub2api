@@ -78,7 +78,13 @@ func TestSchedulerCacheWriteAccountIDsSkipsUnchangedPayloads(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []int64{901, 902}, ids, "unchanged accounts are still reported to the caller")
 	// 记录器只保留命令名与首个参数：一次 MGET 覆盖整块旧载荷。
-	require.Equal(t, []string{"mget " + schedulerAccountKey("901")}, recorder.recorded(),
+	require.Equal(t, []string{
+		"mget " + schedulerAccountKey("901"),
+		"persist " + schedulerAccountKey("901"),
+		"persist " + schedulerAccountMetaKey("901"),
+		"persist " + schedulerAccountKey("902"),
+		"persist " + schedulerAccountMetaKey("902"),
+	}, recorder.recorded(),
 		"unchanged payloads must not be rewritten")
 	require.Equal(t, firstAnthropic, memoRevision(t, cache, memoAnthropicRevisionKey),
 		"a stable payload must not advance its platform revision")
@@ -107,8 +113,10 @@ func TestSchedulerCacheWriteAccountIDsRewritesChangedPayloads(t *testing.T) {
 	require.Equal(t, []int64{911, 912}, ids)
 	require.Equal(t, []string{
 		"mget " + schedulerAccountKey("911"),
+		"persist " + schedulerAccountKey("911"),
+		"persist " + schedulerAccountMetaKey("911"),
 		"set " + schedulerAccountKey("912"),
-		"set " + schedulerAccountMetaKey("912"),
+		"getset " + schedulerAccountMetaKey("912"),
 		"set " + memoAnthropicRevisionKey,
 	}, recorder.recorded(), "only the changed account is rewritten; the revision shares the write batch")
 	require.NotEqual(t, before, memoRevision(t, cache, memoAnthropicRevisionKey))
@@ -144,8 +152,10 @@ func TestSchedulerCacheWriteAccountIDsSkipsUnchangedChunks(t *testing.T) {
 	require.Equal(t, []string{
 		"mget " + schedulerAccountKey("921"),
 		"mget " + schedulerAccountKey("922"),
+		"persist " + schedulerAccountKey("921"),
+		"persist " + schedulerAccountMetaKey("921"),
 		"set " + schedulerAccountKey("922"),
-		"set " + schedulerAccountMetaKey("922"),
+		"getset " + schedulerAccountMetaKey("922"),
 		"set " + memoAnthropicRevisionKey,
 	}, recorder.recorded(), "unchanged chunks are read but not rewritten")
 }

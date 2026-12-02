@@ -1335,6 +1335,7 @@ type schedulerAccountCacheChange struct {
 // writeAccountIDs 分块写入整账号与精简记录，返回成功编码并写入的有序账号 ID。
 // 写入前按块读回旧载荷（完整记录与精简记录同批 MGET），只写入发生变化的账号：
 // 调度刷新反复写入相同内容时不再产生整键 SET，避免 AOF/复制放大。
+// 未变化的载荷仅 PERSIST，清除升级前遗留的 TTL；不重写内容或推进修订号。
 // 未变化的账号仍返回其 ID，调用方需要的成员列表不因此改变。
 // 所涉平台的修订号追加在最后一个有写入的块末尾，与最后一批精简记录同一次往返发出，
 // 且排在全部精简记录写入之后；全部未变化时不写修订号，读侧进程内缓存继续复用。
@@ -1378,10 +1379,7 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 		return accountIDs, nil
 	}
 
-	changes, unconditional, lastWriteChunk := c.planSchedulerAccountWrites(ctx, writes, chunkSize)
-	if lastWriteChunk < 0 {
-		return accountIDs, nil
-	}
+	changes, _, lastWriteChunk := c.planSchedulerAccountWrites(ctx, writes, chunkSize)
 
 	type metaWrite struct {
 		platform string
@@ -1403,27 +1401,27 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 		queued := 0
 		for offset := range chunk {
 			change := changes[start+offset]
-			if !change.fullChanged && !change.metaChanged {
-				continue
-			}
 			write := chunk[offset]
 			if change.fullChanged {
 				pipe.Set(ctx, schedulerAccountKey(write.keyID), write.fullPayload, 0)
-				queued++
+			} else {
+				pipe.Persist(ctx, schedulerAccountKey(write.keyID))
 			}
+			queued++
 			if change.metaChanged {
-				if unconditional {
-					metaWrites = append(metaWrites, metaWrite{
-						platform: write.platform,
-						previous: pipe.GetSet(ctx, schedulerAccountMetaKey(write.keyID), write.metaPayload), //nolint:staticcheck // Redis 6.0 compatibility.
-					})
-				} else {
-					pipe.Set(ctx, schedulerAccountMetaKey(write.keyID), write.metaPayload, 0)
-					platformChanged = platformChanged || change.platformChanged
-				}
-				queued++
+				// MGET returns nil for both missing and non-string keys. GETSET
+				// preserves WRONGTYPE instead of overwriting corrupt metadata,
+				// and observes platform changes made after the planning read.
+				metaWrites = append(metaWrites, metaWrite{
+					platform: write.platform,
+					previous: pipe.GetSet(ctx, schedulerAccountMetaKey(write.keyID), write.metaPayload), //nolint:staticcheck // Redis 6.0 compatibility.
+				})
+				platformChanged = platformChanged || change.platformChanged
+			} else {
+				pipe.Persist(ctx, schedulerAccountMetaKey(write.keyID))
 			}
-			if !slices.Contains(platforms, write.platform) {
+			queued++
+			if (change.fullChanged || change.metaChanged) && !slices.Contains(platforms, write.platform) {
 				platforms = append(platforms, write.platform)
 			}
 		}
