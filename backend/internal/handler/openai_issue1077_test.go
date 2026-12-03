@@ -98,6 +98,35 @@ type issue1077HTTPCase struct {
 	prewarm, metered, cancelFail, cancelClient, committed, failB, wantB, streamQuota bool
 }
 
+type issue1077AccountSlot struct {
+	accountID int64
+	requestID string
+}
+
+// Observe the real scheduler's cache boundary, including the identity released
+// by the handler after each attempt, without changing the shared fake's defaults.
+type issue1077ConcurrencyCache struct {
+	*helperConcurrencyCacheStub
+	accountAcquired, accountReleased []issue1077AccountSlot
+}
+
+func (s *issue1077ConcurrencyCache) AcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int, requestID string) (bool, error) {
+	acquired, err := s.helperConcurrencyCacheStub.AcquireAccountSlot(ctx, accountID, maxConcurrency, requestID)
+	if acquired && err == nil {
+		s.mu.Lock()
+		s.accountAcquired = append(s.accountAcquired, issue1077AccountSlot{accountID, requestID})
+		s.mu.Unlock()
+	}
+	return acquired, err
+}
+
+func (s *issue1077ConcurrencyCache) ReleaseAccountSlot(ctx context.Context, accountID int64, requestID string) error {
+	s.mu.Lock()
+	s.accountReleased = append(s.accountReleased, issue1077AccountSlot{accountID, requestID})
+	s.mu.Unlock()
+	return s.helperConcurrencyCacheStub.ReleaseAccountSlot(ctx, accountID, requestID)
+}
+
 // The explicit transport matrix sends ordinary OAuth HTTP requests through the
 // same loopback peer as WS. The client refuses every non-fixture destination.
 type issue1077HTTPUpstream struct {
@@ -360,7 +389,15 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			if tc.acceleration != nil {
 				up = &issue1077HTTPUpstream{client: http.DefaultClient}
 			}
-			gateway := service.NewOpenAIGatewayService(repo, nil, usage, nil, nil, nil, nil, nil, cfg, nil, nil, service.NewBillingService(cfg, nil), service.NewRateLimitService(repo, nil, cfg, nil, nil), nil, up, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, options...)
+			slots := &issue1077ConcurrencyCache{helperConcurrencyCacheStub: &helperConcurrencyCacheStub{accountSeq: []bool{true, true, true}, userSeq: []bool{true, true}}}
+			concurrency := service.NewConcurrencyService(slots)
+			var gatewayConcurrency *service.ConcurrencyService
+			if tc.acceleration != nil {
+				// A nil scheduler service fabricates Acquired=true with a no-op
+				// release. The explicit matrix must acquire real cache slots.
+				gatewayConcurrency = concurrency
+			}
+			gateway := service.NewOpenAIGatewayService(repo, nil, usage, nil, nil, nil, nil, nil, cfg, nil, gatewayConcurrency, service.NewBillingService(cfg, nil), service.NewRateLimitService(repo, nil, cfg, nil, nil), nil, up, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, options...)
 			t.Cleanup(gateway.CloseOpenAIWSPool)
 			if tc.streamFailure != "" {
 				defer func() {
@@ -370,8 +407,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			}
 			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
-			slots := &helperConcurrencyCacheStub{accountSeq: []bool{true, true, true}, userSeq: []bool{true, true}}
-			h := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(slots), billing, service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
+			h := NewOpenAIGatewayHandler(gateway, concurrency, billing, service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
 			h.maxAccountSwitches = tc.switches
 			key := &service.APIKey{ID: 7772, UserID: 7773, AllowLongContext: true, GroupID: &groupID, User: &service.User{ID: 7773, Status: service.StatusActive}, Group: &service.Group{ID: groupID, Platform: service.PlatformOpenAI, Status: service.StatusActive}}
 			router := gin.New()
@@ -408,15 +444,27 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			}
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, request)
-			slots.mu.Lock()
-			require.Equal(t, slots.accountAcquireCalls, slots.accountReleaseCalls, "all attempted account slots released")
-			if tc.acceleration != nil {
-				require.Equal(t, 2, slots.accountAcquireCalls, "exactly one slot each for A and B")
-				require.Equal(t, 1, slots.userAcquireCalls, "one client request owns one user slot")
-				require.Equal(t, slots.userAcquireCalls, slots.userReleaseCalls, "the user slot is released")
-				require.Equal(t, slots.apiKeyTrackCalls, slots.apiKeyReleaseCalls, "API key slots are released")
-			}
-			slots.mu.Unlock()
+			func() {
+				slots.mu.Lock()
+				defer slots.mu.Unlock()
+				require.Equal(t, slots.accountAcquireCalls, slots.accountReleaseCalls, "all attempted account slots released")
+				if tc.acceleration != nil {
+					require.Equal(t, 2, slots.accountAcquireCalls, "exactly one slot each for A and B")
+					require.Len(t, slots.accountAcquired, 2)
+					require.Equal(t, int64(1), slots.accountAcquired[0].accountID, "A owns the first slot")
+					require.Equal(t, int64(2), slots.accountAcquired[1].accountID, "B owns the second slot")
+					for _, slot := range slots.accountAcquired {
+						require.NotEmpty(t, slot.requestID, "each acquired account slot has a real lease identity")
+					}
+					require.NotEqual(t, slots.accountAcquired[0].requestID, slots.accountAcquired[1].requestID, "A and B have distinct slot leases")
+					require.Equal(t, slots.accountAcquired, slots.accountReleased, "each account releases its own slot exactly once in attempt order")
+					require.Equal(t, 1, slots.userAcquireCalls, "one client request owns one user slot")
+					require.Equal(t, slots.userAcquireCalls, slots.userReleaseCalls, "the user slot is released")
+					require.Equal(t, 1, slots.apiKeyTrackCalls, "one client request tracks one API key slot")
+					require.Equal(t, slots.apiKeyTrackCalls, slots.apiKeyReleaseCalls, "API key slots are released")
+					require.Equal(t, []int64{key.ID}, slots.apiKeyTrackIDs, "the tracked slot belongs to the client API key")
+				}
+			}()
 			require.EqualValues(t, 1, posts.Load())
 			t.Logf("fixture wire result: status=%d A=%d B=%d body=%s", rec.Code, aHandshakes.Load(), bHandshakes.Load(), rec.Body.String())
 			if tc.rejectBeforeSelection {
