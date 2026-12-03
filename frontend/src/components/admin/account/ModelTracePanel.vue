@@ -28,21 +28,23 @@
         <h3 class="font-semibold text-gray-900 dark:text-gray-100">{{ t(`modelTrace.status.${result.status}`) }}</h3>
         <span class="text-xs text-gray-500">{{ result.analysis?.used_outputs || 0 }} / 3 · {{ result.requested_model }} · {{ result.reasoning_effort || t('modelTrace.providerDefault') }}</span>
       </div>
-      <p v-if="result.analysis" class="text-sm text-gray-800 dark:text-gray-200">
+      <p v-if="result.analysis?.prediction" class="text-sm text-gray-800 dark:text-gray-200">
         {{ t('modelTrace.prediction') }} <strong>{{ result.analysis.prediction }}</strong> · {{ percent(result.analysis.probability) }}
       </p>
+      <p v-if="result.status === 'not_model'" class="text-xs text-amber-700 dark:text-amber-300">{{ t('modelTrace.notModelHint') }}</p>
       <p v-if="result.disagreement" class="text-sm text-amber-700 dark:text-amber-300">{{ t('modelTrace.disagreement') }}</p>
       <p v-if="result.status === 'partial'" class="text-xs text-amber-700 dark:text-amber-300">{{ t('modelTrace.partialHint') }}</p>
       <div v-if="result.analysis" class="space-y-2">
         <div v-for="candidate in result.analysis.candidates.slice(0, 5)" :key="candidate.model" class="text-xs">
           <div class="mb-1 flex justify-between gap-3 text-gray-700 dark:text-gray-300"><span>{{ candidate.model }}</span><span>{{ percent(candidate.probability) }}</span></div>
-          <div class="h-1.5 overflow-hidden rounded bg-gray-100 dark:bg-dark-700"><div class="h-full bg-primary-500" :style="{ width: `${candidate.probability * 100}%` }" /></div>
+          <div v-if="candidate.probability != null" class="h-1.5 overflow-hidden rounded bg-gray-100 dark:bg-dark-700"><div class="h-full bg-primary-500" :style="{ width: `${candidate.probability * 100}%` }" /></div>
         </div>
-        <p class="text-xs text-gray-500">{{ t('modelTrace.families') }} {{ result.analysis.families.map(item => `${item.family} ${percent(item.probability)}`).join(' · ') }}</p>
+        <p v-if="result.analysis.families.length" class="text-xs text-gray-500">{{ t('modelTrace.families') }} {{ result.analysis.families.map(item => `${item.family} ${percent(item.probability)}`).join(' · ') }}</p>
       </div>
       <details class="text-xs text-gray-500 dark:text-gray-400">
         <summary class="cursor-pointer">{{ t('modelTrace.bank') }}</summary>
         <p class="mt-2 break-all">{{ result.bank.algorithm }} · {{ result.bank.source_commit }} · SHA256 {{ result.bank.sha256 }}</p>
+        <p v-if="result.bank.detector_sha256" class="mt-1 break-all">{{ result.bank.built_at }} · {{ result.bank.source_repository }} · {{ result.bank.detector_sha256 }}</p>
         <p class="mt-1">{{ result.bank.models.join(', ') }}</p>
       </details>
     </section>
@@ -56,7 +58,7 @@
         </header>
         <template v-if="samples[index]">
           <p class="mt-2 text-xs text-gray-500">{{ samples[index]!.mapped_model || '—' }} · {{ samples[index]!.environment.protocol || '—' }} · {{ t('modelTrace.numbers', { count: samples[index]!.parsed_numbers, minimum: samples[index]!.minimum_numbers }) }} · {{ (samples[index]!.latency_ms / 1000).toFixed(1) }} s</p>
-          <p v-if="samples[index]!.analysis" class="mt-1 text-sm text-gray-800 dark:text-gray-200">{{ samples[index]!.analysis!.prediction }} · {{ percent(samples[index]!.analysis!.probability) }}</p>
+          <p v-if="samples[index]!.analysis?.prediction" class="mt-1 text-sm text-gray-800 dark:text-gray-200">{{ samples[index]!.analysis!.prediction }} · {{ percent(samples[index]!.analysis!.probability) }}</p>
           <p class="mt-1 text-xs text-gray-500">{{ t('modelTrace.system') }} {{ t(`modelTrace.systems.${samples[index]!.environment.system_prompt || 'none'}`) }}</p>
         </template>
         <details class="mt-2 text-xs text-gray-600 dark:text-gray-400">
@@ -75,7 +77,7 @@
       <p class="text-xs text-gray-500">{{ t('modelTrace.historyHint') }}</p>
       <button v-for="record in history" :key="record.created_at" type="button" :disabled="running" class="flex w-full flex-wrap justify-between gap-2 rounded-lg border border-gray-200 p-3 text-left text-xs text-gray-700 disabled:opacity-50 dark:border-dark-600 dark:text-gray-300" @click="showRecord(record)">
         <span>{{ new Date(record.created_at).toLocaleString() }} · {{ record.requested_model }}</span>
-        <span>{{ record.analysis?.prediction || t('modelTrace.status.insufficient') }} · {{ record.analysis?.used_outputs || 0 }}/3</span>
+        <span>{{ record.analysis?.prediction || t(`modelTrace.status.${record.status}`) }} · {{ record.analysis?.used_outputs || 0 }}/3</span>
       </button>
     </section>
   </div>
@@ -109,7 +111,7 @@ let controller: AbortController | undefined
 const storageKey = computed(() => `sub2api-modeltrace-test:${props.account.id}`)
 const supported = computed(() => ['openai', 'anthropic'].includes(props.account.platform) && ['apikey', 'oauth', 'setup-token'].includes(props.account.type))
 const effortOptions = computed(() => [{ value: '', label: t('modelTrace.providerDefault') }, ...props.reasoningLevels.map(value => ({ value, label: value }))])
-const percent = (value: number) => `${(value * 100).toFixed(1)}%`
+const percent = (value: number | null) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
 
 function showRecord(record: ModelTraceResult) {
   result.value = record
@@ -169,7 +171,7 @@ watch(storageKey, () => {
   error.value = ''
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey.value) || '[]')
-    history.value = Array.isArray(saved) ? saved.filter(record => record?.bank?.sha256 && Array.isArray(record.samples) && ['complete', 'partial', 'insufficient'].includes(record.status)).slice(0, 5) : []
+    history.value = Array.isArray(saved) ? saved.filter(record => record?.bank?.sha256 && Array.isArray(record.samples) && ['complete', 'partial', 'insufficient', 'not_model'].includes(record.status)).slice(0, 5) : []
   } catch { history.value = [] }
 }, { immediate: true })
 

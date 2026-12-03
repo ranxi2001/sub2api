@@ -1,0 +1,10 @@
+{
+  "source_repository": "https://github.com/Ikaleio/lm-detector",
+  "source_commit": "59ce13d1d206f29d980a9c2f8e494d7dee36402a",
+  "source_bank_sha256": "6ea718c315b2ae7b635616ae4da1a22bb0ddbb4b0e8f716df9d1f2b70ec4d02b",
+  "reference_sha256": "7d3037c287a904f917716beaa2f1976a2a297f38d56d5e0690dc738777e91d38",
+  "bank_sha256": "b7231b406e29fe48d938f651d01f202e4f20b22a2ffa8548a97c92ebd335dc16",
+  "detector_sha256": "cb82e71c137b41d31f3cad761801278b8f0b201d9837d094eabcd07568ab4187",
+  "models": 80,
+  "responses": 3457
+}
