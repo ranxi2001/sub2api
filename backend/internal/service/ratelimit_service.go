@@ -2851,7 +2851,8 @@ const tempUnschedMessageMaxBytes = 2048
 // to fail the current attempt over to another account; the scheduler skips the
 // (account, model) pair via IsSchedulableForModelWithContext until the
 // cooldown expires, instead of re-selecting an account that can never serve
-// the model.
+// the model. A pool-mode account keeps it off local state like any other
+// upstream error, unless it configures custom error codes.
 func (s *RateLimitService) HandleUpstreamModelNotFound(ctx context.Context, account *Account, requestedModel string, statusCode int, responseBody []byte) bool {
 	if s == nil || account == nil || s.accountRepo == nil {
 		return false
