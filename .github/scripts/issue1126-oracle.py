@@ -63,6 +63,8 @@ else:
                     for shape in ("assistant", "tools", "encrypted", "combined")
                     for refusal in ("credential", "quota", "direct_error", "buffered_error", "buffered_failed")]
         required += [(handler, network + "/" + name) for name in (
+            "combined_credential_acceleration_off", "combined_credential_acceleration_on",
+            "combined_quota_acceleration_off", "combined_quota_acceleration_on",
             "owner_optout_and_legacy", "known_usage", "budget_zero", "no_eligible", "cancel", "delivered",
             "unknown_execution", "resource", "pointer_only", "generic_401", "short_throttle")]
         native = "TestIssue1126NativeFullHistorySameConnection/"

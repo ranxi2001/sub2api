@@ -14,7 +14,7 @@ const issue1126Combined = `[{"role":"user","content":"synthetic text"},{"role":"
 const issue1126EncryptedWire = `[{"role":"user","content":"synthetic text"},{"type":"reasoning","encrypted_content":"synthetic-opaque-bytes-1126","summary":[]},{"role":"user","content":"continue"}]`
 const issue1126CombinedWire = `[{"role":"user","content":"synthetic text"},{"role":"assistant","content":"previous answer"},{"type":"reasoning","encrypted_content":"synthetic-opaque-bytes-1126","summary":[]},{"type":"function_call","id":"fc_history","call_id":"fc_history","name":"lookup","arguments":"{}","status":"completed"},{"type":"function_call_output","call_id":"fc_history","output":"already completed fixture result"},{"role":"user","content":"continue"}]`
 
-// Same production handler/service and real upstream WS sockets as #1077. The
+// Same production handler/service and real upstream HTTP/SSE or WS as #1077. The
 // client makes one POST, with no client retries; the harness checks B's entire
 // input, account identity, one terminal, generations, slots and usage rows.
 func TestIssue1126HandlerFullHistorySamePOST(t *testing.T) {
@@ -39,6 +39,28 @@ func TestIssue1126HandlerFullHistorySamePOST(t *testing.T) {
 			}
 			cases = append(cases, tc)
 		}
+	}
+	// Only acceleration changes: both configuration flags are explicitly true,
+	// and both accounts receive the same combined history and refusal contract.
+	legacy := true
+	for _, transport := range []struct {
+		name         string
+		acceleration bool
+	}{{"off", false}, {"on", true}} {
+		acceleration := transport.acceleration
+		cases = append(cases, issue1077HTTPCase{
+			name: "combined_credential_acceleration_" + transport.name,
+			input: issue1126Combined, wantInput: issue1126CombinedWire,
+			legacyCompatibility: &legacy, disableOwnerBinding: true, acceleration: &acceleration,
+			switches: 1, wantB: true, status: 401,
+			refusal: `{"error":{"type":"authentication_error","code":"token_invalidated","message":"Synthetic revoked token"}}`,
+		}, issue1077HTTPCase{
+			name: "combined_quota_acceleration_" + transport.name,
+			input: issue1126Combined, wantInput: issue1126CombinedWire,
+			legacyCompatibility: &legacy, disableOwnerBinding: true, acceleration: &acceleration,
+			switches: 1, wantB: true, status: 429,
+			refusal: `{"error":{"type":"usage_limit_reached","code":"usage_limit_reached","message":"Synthetic quota exhausted","resets_in_seconds":300}}`,
+		})
 	}
 	cases = append(cases,
 		issue1077HTTPCase{name: "owner_optout_and_legacy", input: issue1126Combined, wantInput: issue1126CombinedWire, disableOwnerBinding: true, switches: 1, status: 401, refusal: `{"error":{"code":"token_revoked"}}`, wantB: true},
