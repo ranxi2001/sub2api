@@ -109,5 +109,8 @@ describe('lm-detector confidence states', () => {
     expect(result.text()).toContain('modelTrace.notModelHint')
     expect(result.text()).not.toContain('modelTrace.prediction')
     wrapper.unmount()
+    const restored = mountPanel()
+    expect(restored.text()).toContain('modelTrace.status.not_model')
+    restored.unmount()
   })
 })

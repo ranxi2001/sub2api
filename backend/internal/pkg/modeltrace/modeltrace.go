@@ -57,7 +57,12 @@ func digest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-var loadDetector = sync.OnceValues(func() (*lmfpd.Detector, Metadata, error) {
+type loadedDetector struct {
+	detector *lmfpd.Detector
+	metadata Metadata
+}
+
+var loadDetector = sync.OnceValues(func() (*loadedDetector, error) {
 	var manifest struct {
 		SourceCommit     string `json:"source_commit"`
 		SourceRepository string `json:"source_repository"`
@@ -72,31 +77,35 @@ var loadDetector = sync.OnceValues(func() (*lmfpd.Detector, Metadata, error) {
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(manifestJSON, &manifest); err != nil {
-		return nil, Metadata{}, err
+		return nil, err
 	}
 	if manifest.SourceCommit != SourceCommit || digest(bankJSON) != manifest.BankSHA256 || digest(detectorBytes) != manifest.DetectorSHA256 {
-		return nil, Metadata{}, fmt.Errorf("embedded lm-detector data checksum mismatch")
+		return nil, fmt.Errorf("embedded lm-detector data checksum mismatch")
 	}
 	if err := json.Unmarshal(bankJSON, &bank); err != nil {
-		return nil, Metadata{}, err
+		return nil, err
 	}
 	if len(bank.Models) != manifest.Models {
-		return nil, Metadata{}, fmt.Errorf("embedded lm-detector model count mismatch")
+		return nil, fmt.Errorf("embedded lm-detector model count mismatch")
 	}
 	detector, err := lmfpd.New(bankJSON, detectorBytes)
 	if err != nil {
-		return nil, Metadata{}, err
+		return nil, err
 	}
 	models := make([]string, len(bank.Models))
 	for i, m := range bank.Models {
 		models[i] = m.ID
 	}
-	return detector, Metadata{SourceCommit: SourceCommit, SourceRepository: manifest.SourceRepository, SHA256: manifest.BankSHA256,
-		DetectorSHA256: manifest.DetectorSHA256, BuiltAt: bank.BuiltAt, Algorithm: Algorithm, Models: models}, nil
+	return &loadedDetector{detector: detector, metadata: Metadata{SourceCommit: SourceCommit, SourceRepository: manifest.SourceRepository, SHA256: manifest.BankSHA256,
+		DetectorSHA256: manifest.DetectorSHA256, BuiltAt: bank.BuiltAt, Algorithm: Algorithm, Models: models}}, nil
 })
 
 func BankMetadata() (Metadata, error) {
-	_, metadata, err := loadDetector()
+	loaded, err := loadDetector()
+	if err != nil {
+		return Metadata{}, err
+	}
+	metadata := loaded.metadata
 	metadata.Models = append([]string(nil), metadata.Models...)
 	return metadata, err
 }
@@ -107,11 +116,11 @@ func Challenges() ([]Challenge, error) { return lmfpd.GenerateChallenges(3) }
 // Analyze keeps the admin result shape. One or two answers have rankings but no
 // calibrated probabilities; sequence rejection never receives candidates.
 func Analyze(outputs []Output) (*Analysis, error) {
-	detector, _, err := loadDetector()
+	loaded, err := loadDetector()
 	if err != nil {
 		return nil, err
 	}
-	a, err := detector.Analyze(outputs, false)
+	a, err := loaded.detector.Analyze(outputs, false)
 	if err != nil {
 		return nil, err
 	}

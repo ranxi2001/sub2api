@@ -171,7 +171,7 @@ watch(storageKey, () => {
   error.value = ''
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey.value) || '[]')
-    history.value = Array.isArray(saved) ? saved.filter(record => record?.bank?.sha256 && Array.isArray(record.samples) && ['complete', 'partial', 'insufficient'].includes(record.status)).slice(0, 5) : []
+    history.value = Array.isArray(saved) ? saved.filter(record => record?.bank?.sha256 && Array.isArray(record.samples) && ['complete', 'partial', 'insufficient', 'not_model'].includes(record.status)).slice(0, 5) : []
   } catch { history.value = [] }
 }, { immediate: true })
 
