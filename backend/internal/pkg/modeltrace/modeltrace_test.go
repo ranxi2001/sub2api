@@ -157,8 +157,8 @@ func TestExtraNumbersAreNotScored(t *testing.T) {
 		var b strings.Builder
 		for _, n := range numbers[:o.ExpectedCount] {
 			fmtValue, _ := json.Marshal(n)
-			b.Write(fmtValue)
-			b.WriteByte(',')
+			_, _ = b.Write(fmtValue)
+			_ = b.WriteByte(',')
 		}
 		outputs[i].Text = b.String() + strings.Repeat("17,", 1000)
 	}

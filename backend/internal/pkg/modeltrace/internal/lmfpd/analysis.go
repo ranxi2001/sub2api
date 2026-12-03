@@ -9,8 +9,8 @@ import (
 const maxSafeInteger = 1<<53 - 1
 
 var (
-	errInvalidOutputs = errors.New("Each input round must contain one to three outputs with text and a positive integer expected_count.")
-	errScoringFailed  = errors.New("Scoring failed. Check that the reference bank and detector files are valid.")
+	errInvalidOutputs = errors.New("each input round must contain one to three outputs with text and a positive integer expected_count")
+	errScoringFailed  = errors.New("scoring failed: check that the reference bank and detector files are valid")
 )
 
 func itoa(v int) string { return strconv.Itoa(v) }

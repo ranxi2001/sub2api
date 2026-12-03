@@ -95,9 +95,9 @@ func joinNumbers(numbers []int) string {
 	var b strings.Builder
 	for i, n := range numbers {
 		if i > 0 {
-			b.WriteString(", ")
+			_, _ = b.WriteString(", ")
 		}
-		b.WriteString(strconv.Itoa(n))
+		_, _ = b.WriteString(strconv.Itoa(n))
 	}
 	return b.String()
 }
@@ -220,7 +220,7 @@ func positionKernel(x []int) []float64 {
 	var features [34]float64
 	for position, value := range x {
 		t := (float64(position)+.5)*2/n - 1
-		basis := [3]float64{t, .5 * (float64(3*t*t) - 1), .5 * (float64(5*math.Pow(t, 3)) - float64(3*t))}
+		basis := [3]float64{t, .5 * (float64(3*t*t) - 1), .5 * (float64(5*(t*t*t)) - float64(3*t))}
 		v := float64(value)
 		for k, centre := range centres {
 			d := (v - centre) / 20

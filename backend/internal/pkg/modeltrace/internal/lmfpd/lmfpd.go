@@ -135,7 +135,7 @@ func (d *Detector) Analyze(outputs []Output, strict bool) (*Analysis, error) {
 // count from 292 to 332.
 func GenerateChallenges(count int) ([]Challenge, error) {
 	if count < 1 || count > 3 {
-		return nil, errors.New("count must be an integer from 1 to 3.")
+		return nil, errors.New("count must be an integer from 1 to 3")
 	}
 	return generateChallenges(count), nil
 }
@@ -161,7 +161,7 @@ func newDetector(b *bank, det *detector) (*Detector, error) {
 		matches = b.Models[i].ID == det.modelIDs[i] && b.Models[i].ResponseCount == det.responseCounts[i]
 	}
 	if !matches {
-		return nil, errors.New("The reference bank does not match its detector.")
+		return nil, errors.New("the reference bank does not match its detector")
 	}
 	return &Detector{bank: b, detector: det}, nil
 }
