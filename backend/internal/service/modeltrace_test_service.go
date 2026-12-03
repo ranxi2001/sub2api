@@ -174,7 +174,7 @@ func completeModelTraceResult(result *ModelTraceResult) {
 	for _, sample := range result.Samples {
 		if sample.Accepted {
 			outputs = append(outputs, modeltrace.Output{Text: sample.Text, ExpectedCount: sample.Challenge.ExpectedCount})
-			if sample.Analysis != nil {
+			if sample.Analysis != nil && sample.Analysis.Prediction != "" {
 				predictions[sample.Analysis.Prediction] = true
 			}
 		}
@@ -183,7 +183,9 @@ func completeModelTraceResult(result *ModelTraceResult) {
 	result.Status = "insufficient"
 	if result.Analysis != nil {
 		result.Status = "partial"
-		if result.Analysis.UsedOutputs == 3 {
+		if result.Analysis.Decision == "not_model" {
+			result.Status = "not_model"
+		} else if result.Analysis.UsedOutputs == 3 {
 			result.Status = "complete"
 		}
 	}

@@ -122,7 +122,7 @@ func TestModelTraceIncompleteAnswersAndRefusalsAreExcluded(t *testing.T) {
 		})
 	}
 	result := ModelTraceResult{Samples: []ModelTraceSample{
-		{Accepted: true, Text: strings.Repeat("17,", 200), Challenge: modeltrace.Challenge{ExpectedCount: 300}},
+		{Accepted: true, Text: strings.Repeat("17,83,247,", 70), Challenge: modeltrace.Challenge{ExpectedCount: 300}},
 		{Accepted: false, Text: strings.Repeat("83,", 300), Error: "generation_failed"},
 		{Accepted: false, Text: "refused", Error: "too_few_numbers"},
 	}}
@@ -164,4 +164,19 @@ func TestModelTraceOAuthInstructionsAreRetainedAndOtherRoutesRejected(t *testing
 	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
 	require.Error(t, svc.TestModelTraceAccountConnection(c, 77, "gpt-6-astra", ""))
 	require.Empty(t, rec.Body.String(), "busy validation must precede SSE headers")
+}
+
+func TestModelTraceSequenceRejectionIsNotComplete(t *testing.T) {
+	result := ModelTraceResult{}
+	for range 3 {
+		result.Samples = append(result.Samples, ModelTraceSample{
+			Accepted: true, Text: strings.Repeat("17,", 300), Challenge: modeltrace.Challenge{ExpectedCount: 300},
+		})
+	}
+	completeModelTraceResult(&result)
+	require.Equal(t, "not_model", result.Status)
+	require.Empty(t, result.Analysis.Prediction)
+	require.Empty(t, result.Analysis.Candidates)
+	require.Nil(t, result.Analysis.Probability)
+	require.False(t, result.Disagreement)
 }
