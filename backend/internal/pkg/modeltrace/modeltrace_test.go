@@ -40,7 +40,7 @@ func TestLongestNumberRunAndAcceptanceBoundary(t *testing.T) {
 		{"999999999999999999999999999999999 355 0 356", []int{355}},
 		{"refused", nil},
 	} {
-		if got := ParseNumbers(tt.text); !reflect.DeepEqual(got, tt.want) {
+		if got := ParseNumbers(tt.text); !slices.Equal(got, tt.want) {
 			t.Fatalf("ParseNumbers(%q)=%v", tt.text, got)
 		}
 	}
