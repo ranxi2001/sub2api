@@ -72,6 +72,9 @@
   "vip-auto-credit.yml": {
     "postgres-repository": [
       "backend/**"
+    ],
+    "payment-admission": [
+      "backend/**"
     ]
   }
 }

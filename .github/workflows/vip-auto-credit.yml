@@ -5,6 +5,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      test_pattern:
+        description: Go test regex (default runs all VIP regressions)
+        required: false
+        default: '^TestVipCredit'
 # PR updates replace older runs; other events keep a separate group per commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
@@ -19,6 +24,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       postgres-repository: ${{ steps.select.outputs['postgres-repository'] }}
+      payment-admission: ${{ steps.select.outputs['payment-admission'] }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -68,16 +74,70 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - name: Exact same regressions GREEN, real PostgreSQL ledger, admission, mail, concurrency and upgrades
+      - name: Real PostgreSQL ledger, admission, mail, concurrency and upgrades
         working-directory: backend
         shell: bash
+        env:
+          TEST_PATTERN: ${{ inputs.test_pattern || '^TestVipCredit' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/vip-credit-logs"
-          go test -race -p 1 -tags=vipcreditintegration ./internal/repository -run '^TestVipCredit' -count=1 -v -timeout=10m | tee "$RUNNER_TEMP/vip-credit-logs/green.log"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/vip-credit-logs/source-sha.txt"
+          go test -race -p 1 -tags=vipcreditintegration ./internal/repository -run "$TEST_PATTERN" -count=1 -v -timeout=10m 2>&1 | tee "$RUNNER_TEMP/vip-credit-logs/regression.log"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: vip-credit-logs-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/vip-credit-logs
+          if-no-files-found: error
+
+  payment-admission:
+    needs: changes
+    if: needs.changes.outputs['payment-admission'] == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: vip_credit_payment_test
+          POSTGRES_INITDB_ARGS: --encoding=UTF8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d vip_credit_payment_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      VIP_CREDIT_PAYMENT_TEST_REDIS_ADDR: 127.0.0.1:6379
+      VIP_CREDIT_PAYMENT_TEST_DSN: host=127.0.0.1 port=5432 user=postgres password=fixture-only dbname=vip_credit_payment_test sslmode=disable
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Signed payment fulfillment against ineligible admission, real PostgreSQL and Redis
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vip-payment-logs"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/vip-payment-logs/source-sha.txt"
+          go test -race -p 1 -tags=vipcreditpaymentintegration ./internal/repository -run '^TestVipCreditPayment' -count=1 -v -timeout=10m 2>&1 | tee "$RUNNER_TEMP/vip-payment-logs/regression.log"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: vip-credit-payment-logs-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/vip-payment-logs
           if-no-files-found: error
