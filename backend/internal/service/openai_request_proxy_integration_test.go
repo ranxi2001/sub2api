@@ -37,6 +37,47 @@ func (r *requestProxyAccountTestRepo) UpdateExtra(context.Context, int64, map[st
 	return nil
 }
 
+func (r *requestProxyAccountTestRepo) ListBPSWarmAccounts(context.Context) ([]Account, error) {
+	return []Account{*r.account}, nil
+}
+
+func TestOpenAIRequestProxyPausedCatalogWarmup(t *testing.T) {
+	hits := make(chan int, 2)
+	gateway, account := localBPSRequestProxyFixture(t, 2, func(id int, w http.ResponseWriter, _ *http.Request) {
+		hits <- id
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"models":[{"slug":"gpt-6.1-sol"}]}`)
+	})
+	account.Status, account.Schedulable = StatusActive, false
+	account.Extra["openai_excel_bps"] = false
+	account.Extra[OpenAIProxyModeKey] = OpenAIProxyModeRequest
+	account.Extra[OpenAIProxyIDsKey] = []int64{1, 2}
+	gateway.accountRepo = &requestProxyAccountTestRepo{account: account}
+	savedRepo := gateway.proxyRepo
+	var records []Proxy
+	for _, id := range account.OpenAIRequestProxyIDs() {
+		p, err := savedRepo.GetByID(t.Context(), id)
+		require.NoError(t, err)
+		records = append(records, *p)
+	}
+	// Start with no membership or health state. Only the normal worker may fill it.
+	restore := mihomo.InstallBPSRequestIntegrationProbe(func(context.Context, string) error { return nil })
+	t.Cleanup(restore)
+	gateway.proxyRepo = &ipPoolProxyRepoStub{proxies: records}
+	gateway.syncBPSWarmPool(t.Context())
+	gateway.proxyRepo = savedRepo
+	originalURL := chatgptCodexModelsURL
+	chatgptCodexModelsURL = "http://catalog.fixture.invalid/backend-api/codex/models"
+	t.Cleanup(func() { chatgptCodexModelsURL = originalURL })
+	for range 2 {
+		catalog, err := gateway.FetchOpenAIModelsListFresh(t.Context(), account)
+		require.NoError(t, err)
+		require.Contains(t, string(catalog.Body), "gpt-6.1-sol")
+	}
+	require.NotEqual(t, <-hits, <-hits, "both selected exits remain available while paused")
+	require.False(t, account.Schedulable)
+}
+
 func TestOpenAIRequestProxyInferenceAndCatalogShareHealthFeedback(t *testing.T) {
 	for _, entry := range []string{"inference", "catalog"} {
 		t.Run(entry, func(t *testing.T) {
