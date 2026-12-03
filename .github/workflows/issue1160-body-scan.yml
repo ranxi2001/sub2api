@@ -25,7 +25,6 @@ jobs:
     timeout-minutes: 40
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      ISSUE1160_EVIDENCE: ${{ runner.temp }}/issue1160-body-scan
       GOMAXPROCS: '2'
       GOFLAGS: '-p=1'
       GOTOOLCHAIN: local
@@ -41,6 +40,8 @@ jobs:
       - name: Record exact candidate and runner
         run: |
           set -euo pipefail
+          export ISSUE1160_EVIDENCE="$RUNNER_TEMP/issue1160-body-scan"
+          printf 'ISSUE1160_EVIDENCE=%s\n' "$ISSUE1160_EVIDENCE" >> "$GITHUB_ENV"
           mkdir -p "$ISSUE1160_EVIDENCE"
           git rev-parse HEAD 'HEAD^{tree}' > "$ISSUE1160_EVIDENCE/source.txt"
           printf 'candidate=%s\nrun_id=%s\nattempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$ISSUE1160_EVIDENCE/identity.txt"
