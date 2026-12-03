@@ -1,0 +1,158 @@
+name: Issue1160 body scan evidence
+
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'backend/internal/service/deepseek*.go'
+      - 'backend/internal/service/openai_responses_ingress_compat.go'
+      - 'backend/internal/service/gateway_service.go'
+      - 'backend/go.mod'
+      - 'backend/go.sum'
+      - '.github/workflows/issue1160-body-scan.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue1160-body-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      ISSUE1160_EVIDENCE: ${{ runner.temp }}/issue1160-body-scan
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=1'
+      GOTOOLCHAIN: local
+      TZ: UTC
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Record exact candidate and runner
+        run: |
+          set -euo pipefail
+          mkdir -p "$ISSUE1160_EVIDENCE"
+          git rev-parse HEAD 'HEAD^{tree}' > "$ISSUE1160_EVIDENCE/source.txt"
+          printf 'candidate=%s\nrun_id=%s\nattempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$ISSUE1160_EVIDENCE/identity.txt"
+          uname -a > "$ISSUE1160_EVIDENCE/uname.txt"
+          lscpu > "$ISSUE1160_EVIDENCE/cpu.txt"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          git ls-files -s -- backend/go.mod backend/go.sum backend/internal/service/deepseek_file_owner.go backend/internal/service/deepseek_file_owner_test.go > "$ISSUE1160_EVIDENCE/source-blobs.txt"
+          # Use the intact candidate fixture. No historical restore/RED overlay
+          # may remove the Issue1160 tests or substitute a compile-error oracle.
+          cat > "$ISSUE1160_EVIDENCE/expected-tests.txt" <<'NAMES'
+          TestIssue1160DeepseekFilePrefilter
+          TestIssue1160DeepseekFileIDsMatchBaseline
+          TestIssue1160DeepseekFileOwnershipAfterPrefilter
+          TestIssue1160DeepseekFileFreeIngressUnchanged
+          TestIssue1160DeepseekFilePrefilterRechecksRewrittenBody
+          TestAnthropicFileIDs
+          TestDeepseekFileReferencesPinEachProtocol
+          TestDeepseekFileReferencesMixedOwnersAndStoreFailure
+          TestDeepseekFileOwnerUnavailable
+          TestPrepareDeepseekFileIngressLegacyResponsesFlatFileID
+          TestDeepseekToolsSchedulerCapabilityAndFilePin
+          TestDeepseekOwnershipFollowsWireShapeAndOrigin
+          TestDeepseekLegacyResponsesToolOutputFileOwnership
+          TestDeepseekFileIDOnFixedProtocolWire
+          FuzzIssue1160DeepseekFileIDs
+          NAMES
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          check-latest: false
+          cache: false
+      - name: Record and verify Go toolchain
+        id: toolchain
+        run: |
+          set -euo pipefail
+          go version > "$ISSUE1160_EVIDENCE/go-version.txt"
+          go env GOVERSION GOOS GOARCH CGO_ENABLED GOTOOLCHAIN > "$ISSUE1160_EVIDENCE/go-env.txt"
+          printf 'GOMAXPROCS=%s\nGOFLAGS=%s\n' "$GOMAXPROCS" "$GOFLAGS" > "$ISSUE1160_EVIDENCE/go-settings.txt"
+          expected="go$(awk '$1 == "go" {print $2}' backend/go.mod)"
+          test "$(go env GOVERSION)" = "$expected"
+      - name: Run named service regressions and fuzz seeds with race detector
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          pattern="^($(paste -sd '|' "$ISSUE1160_EVIDENCE/expected-tests.txt"))$"
+          printf 'go test -race -p=1 -json -tags=unit ./internal/service -run %q -count=1 -timeout=8m\n' "$pattern" > "$ISSUE1160_EVIDENCE/test-command.txt"
+          set +e
+          go test -race -p=1 -json -tags=unit ./internal/service -run "$pattern" -count=1 -timeout=8m 2> "$ISSUE1160_EVIDENCE/tests.stderr" | tee "$ISSUE1160_EVIDENCE/tests.jsonl"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf 'go_test=%s\ntee=%s\n' "${statuses[0]}" "${statuses[1]}" > "$ISSUE1160_EVIDENCE/test-exitcodes.txt"
+          # Reconstruct text from this same execution, and fail on absent,
+          # skipped or failed cases even when go test itself returns zero.
+          set +e
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          evidence = Path(os.environ['ISSUE1160_EVIDENCE'])
+          events, invalid_lines = [], []
+          with (evidence / 'tests.txt').open('w') as output:
+              for index, line in enumerate((evidence / 'tests.jsonl').read_text().splitlines(), 1):
+                  try:
+                      event = json.loads(line)
+                  except json.JSONDecodeError:
+                      invalid_lines.append(index)
+                      output.write(line + '\n')
+                      continue
+                  events.append(event)
+                  output.write(event.get('Output', ''))
+              output.write((evidence / 'tests.stderr').read_text())
+          required = set((evidence / 'expected-tests.txt').read_text().splitlines())
+          required.update(f'FuzzIssue1160DeepseekFileIDs/seed#{index}' for index in range(5))
+          ran = {event.get('Test') for event in events if event.get('Action') == 'run'}
+          passed = {event.get('Test') for event in events if event.get('Action') == 'pass'}
+          bad = [(event.get('Test', event.get('Package')), event['Action']) for event in events
+                 if event.get('Action') in {'fail', 'build-fail', 'skip'}]
+          verdict = {'missing_run': sorted(required - ran), 'missing_pass': sorted(required - passed), 'bad_events': bad, 'invalid_json_lines': invalid_lines}
+          (evidence / 'test-selection.json').write_text(json.dumps(verdict, indent=2) + '\n')
+          print(json.dumps(verdict, indent=2))
+          raise SystemExit(1 if required - ran or required - passed or bad or invalid_lines else 0)
+          PY
+          selection_status=$?
+          set -e
+          printf 'selection=%s\n' "$selection_status" >> "$ISSUE1160_EVIDENCE/test-exitcodes.txt"
+          if [ "${statuses[0]}" -ne 0 ]; then exit "${statuses[0]}"; fi
+          if [ "${statuses[1]}" -ne 0 ]; then exit "${statuses[1]}"; fi
+          exit "$selection_status"
+      - name: Measure existing same-input baseline and current collector
+        # Collect measurements after a regression failure without clearing it.
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          # Existing synthetic microbenchmarks only; these do not measure
+          # full-request CPU or recreate the production incident.
+          printf '%s\n' 'go test -p=1 -tags=unit ./internal/service -run ^$ -bench ^BenchmarkIssue1160DeepseekFileIDs$ -benchmem -benchtime=200ms -count=3 -timeout=5m' > "$ISSUE1160_EVIDENCE/benchmark-command.txt"
+          set +e
+          go test -p=1 -tags=unit ./internal/service -run '^$' -bench '^BenchmarkIssue1160DeepseekFileIDs$' -benchmem -benchtime=200ms -count=3 -timeout=5m 2>&1 | tee "$ISSUE1160_EVIDENCE/benchmarks.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf 'go_test=%s\ntee=%s\n' "${statuses[0]}" "${statuses[1]}" > "$ISSUE1160_EVIDENCE/benchmark-exitcodes.txt"
+          if [ "${statuses[0]}" -ne 0 ]; then exit "${statuses[0]}"; fi
+          if [ "${statuses[1]}" -ne 0 ]; then exit "${statuses[1]}"; fi
+          grep -Eq '^BenchmarkIssue1160DeepseekFileIDs/.*/baseline-[0-9]+[[:space:]]+[0-9]+' "$ISSUE1160_EVIDENCE/benchmarks.txt"
+          grep -Eq '^BenchmarkIssue1160DeepseekFileIDs/.*/current-[0-9]+[[:space:]]+[0-9]+' "$ISSUE1160_EVIDENCE/benchmarks.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: issue1160-body-scan-${{ env.CANDIDATE_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/issue1160-body-scan/
+          if-no-files-found: error
+          retention-days: 14
