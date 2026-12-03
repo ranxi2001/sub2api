@@ -234,7 +234,14 @@ data: {"type":"message_stop"}
 		require.False(t, errors.As(err, &failover), "local file refusal must not trigger account failover")
 		require.Nil(t, result)
 		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-		require.Equal(t, "invalid_request_error", gjson.GetBytes(rec.Body.Bytes(), "error.type").String())
+		require.True(t, gjson.ValidBytes(rec.Body.Bytes()), "pre-dispatch refusal must be a JSON response: %s", rec.Body.String())
+		errorKindPath := "error.type"
+		if protocol == service.APIProtocolResponses {
+			// writeResponsesError carries the reason in error.code before any
+			// downstream stream starts; upstream streaming does not change it.
+			errorKindPath = "error.code"
+		}
+		require.Equal(t, "invalid_request_error", gjson.GetBytes(rec.Body.Bytes(), errorKindPath).String())
 		require.Equal(t, "Referenced file not found", gjson.GetBytes(rec.Body.Bytes(), "error.message").String())
 		require.Equal(t, calls, upstream.calls, "final destination refusal must precede provider dispatch")
 	}
