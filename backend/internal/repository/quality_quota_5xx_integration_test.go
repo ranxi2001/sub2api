@@ -32,7 +32,10 @@ func TestIssue817QuotaSkipPreservesPending5xxExecution(t *testing.T) {
 			require.NoError(t, err)
 			_, err = integrationDB.Exec(`UPDATE accounts SET extra=$2::jsonb WHERE id=$1`, f.account, string(extra))
 			require.NoError(t, err)
-			_, err = integrationDB.Exec(`UPDATE scheduled_test_plans SET last_run_at=$2,next_run_at=$3 WHERE id=$1`, f.plan.ID, lastRun, now.Add(-time.Minute))
+			// Keep the next cron about an hour ahead throughout the worker run.
+			// A cron that becomes due during the trigger is legitimately advanced.
+			f.plan.CronExpression = now.Add(time.Hour).Format("CRON_TZ=UTC 4 15 * * *")
+			_, err = integrationDB.Exec(`UPDATE scheduled_test_plans SET last_run_at=$2,next_run_at=$3,cron_expression=$4 WHERE id=$1`, f.plan.ID, lastRun, now.Add(-time.Minute), f.plan.CronExpression)
 			require.NoError(t, err)
 
 			templates := NewQualityRuleTemplateRepository(integrationEntClient, integrationDB)

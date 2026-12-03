@@ -106,7 +106,9 @@ def main():
                 report['runs'].append(run_command(['make', 'test-unit-packages', 'TEST_FLAGS=-json -timeout=20m',
                                                   'TEST_PACKAGES=' + ' '.join(shards[args.shard])], output, 'unit'))
         else:
-            report['runs'].append(run_command(['make', 'test-integration', 'TEST_FLAGS=-json -count=1'], output, 'integration'))
+            # Repeated isolated database migrations can exhaust Go's default
+            # ten-minute package budget while individual tests keep passing.
+            report['runs'].append(run_command(['make', 'test-integration', 'TEST_FLAGS=-json -count=1 -timeout=20m'], output, 'integration'))
         status = int(any(r['exit_code'] != 0 for r in report['runs']))
     finally:
         (output / 'timings.json').write_text(json.dumps(report, indent=2) + '\n')
