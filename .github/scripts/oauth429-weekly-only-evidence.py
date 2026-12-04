@@ -69,7 +69,16 @@ if mode.startswith("red"):
         ):
             assert "TestOAuth429WeeklyOnly" + name in failed, name
         assert "TestOAuth429WeeklyOnlyWSForward/body_only_no_percentage" in passed
-        assert "TestOAuth429WeeklyOnlyHTTPStreamExpiredObservation" in passed
+        # The historical-source overlay omits the candidate receipt-time binder,
+        # so the cooldown or permanent-disable assertion must fail; a separate
+        # step checks the permanent-disable regression in isolation.
+        for name in ("native_stream", "passthrough_stream", "native_buffered", "passthrough_buffered", "ws_http_bridge"):
+            test = "TestOAuth429WeeklyOnlyHTTPStreamExpiredObservation/" + name
+            assert test in failed, name
+            assert any(event.get("Test") == test and (
+                "expired HTTP response quota must not permanently disable" in event.get("Output", "") or
+                "nested-event fallback cooldown must remain bounded" in event.get("Output", ""))
+                for event in events), "wrong expiry failure: " + name
         assert "request admission denied:" not in output
 else:
     assert int(status) == 0 and not failed and terminal[0]["Action"] == "pass", "candidate failed"
