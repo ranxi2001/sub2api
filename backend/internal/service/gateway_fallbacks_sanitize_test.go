@@ -182,8 +182,8 @@ func TestBuildUpstreamRequest_OAuthMimicHaiku_StripsFallbacksEndToEnd(t *testing
 		"mimic beta 集合本身不受影响")
 }
 
-// API-key passthrough + 客户端 header 未带 fallback beta → strip
-func TestBuildUpstreamRequestAnthropicAPIKeyPassthrough_StripsFallbacksWhenClientHeaderMissingBeta(t *testing.T) {
+// API-key payload passthrough keeps fallback fields independently of beta.
+func TestBuildUpstreamRequestAnthropicAPIKeyPassthrough_PreservesFallbacksWhenClientHeaderMissingBeta(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
@@ -197,8 +197,7 @@ func TestBuildUpstreamRequestAnthropicAPIKeyPassthrough_StripsFallbacksWhenClien
 		context.Background(), c, newAnthropicAPIKeyPassthroughAccountForBetaTest(), body, "token",
 	)
 	require.NoError(t, err)
-	require.False(t, gjson.GetBytes(readUpstreamBodyForTest(t, req), "fallbacks").Exists(),
-		"API-key passthrough + 客户端未带 fallback beta → strip body 字段")
+	require.Equal(t, body, readUpstreamBodyForTest(t, req), "opted-in Messages keeps fallback fields without beta rewriting")
 }
 
 // API-key passthrough + 客户端 header 带 fallback beta → 保留（不过度删除）

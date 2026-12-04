@@ -218,7 +218,21 @@ func TestClaudeToolRecoveryForward(t *testing.T) {
 				svc.httpUpstream = upstream
 				parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(recoveryTestWire)), PlatformAnthropic)
 				require.NoError(t, err)
+				firstPayload := upstream.responses[0]
 				result, err := svc.Forward(context.Background(), c, a, parsed)
+				if passthrough {
+					require.NoError(t, err)
+					require.Equal(t, firstPayload, rec.Body.String(), "no recovery conversion or terminal gate")
+					require.Len(t, upstream.bodies, 1)
+					require.Equal(t, []byte(recoveryTestWire), upstream.bodies[0])
+					require.Equal(t, 1, upstream.closed)
+					require.NotNil(t, result)
+					require.Equal(t, 11, result.Usage.InputTokens)
+					require.Equal(t, 7, result.Usage.CacheReadInputTokens)
+					_, recovery := c.Get(OpsUpstreamErrorsKey)
+					require.False(t, recovery)
+					return
+				}
 				if wantError {
 					require.Error(t, err)
 				} else {
