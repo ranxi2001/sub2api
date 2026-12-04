@@ -8,6 +8,7 @@ on:
       - '.github/scripts/test_discovery_red_compat.py'
       - '.github/scripts/prepare-openai-usage-red-compat.py'
       - '.github/scripts/test_openai_usage_red_compat.py'
+      - '.github/scripts/historical-upstream-payload-compat.sh'
       - '.github/workflows/issue715-agent-recovery.yml'
       - 'backend/internal/service/openai_*'
       - 'backend/internal/handler/openai_*'
@@ -164,7 +165,8 @@ jobs:
           weekly_leaves=(backend/internal/service/openai_disable_scheduling_429.go backend/internal/service/openai_gateway_passthrough.go backend/internal/service/openai_plugin_transport.go backend/internal/service/openai_quota_service.go backend/internal/service/openai_quota_usage_snapshot.go backend/internal/service/openai_ws_forwarder_support.go backend/internal/service/openai_ws_forwarder_v2.go)
           projection_types=backend/internal/service/openai_ws_plaintext_projection.go
           # The compression fallback calls OpenAIAgentRecoveryNoReplay, which
-          # is absent from this pre-recovery assembly. Pin both callers together.
+          # is absent from this pre-recovery assembly. Pin both callers together,
+          # then retain the unrelated payload context API for current callers.
           compression_compat=dd263b60c5880531f2b1c9e5eb659a257542f50b
           compression_leaves=(backend/internal/service/http_upstream_profile.go backend/internal/repository/upstream_request_compression.go)
           git fetch --no-tags --depth=1 origin "$original"
@@ -177,6 +179,7 @@ jobs:
           for leaf in "${compression_leaves[@]}"; do
             test "$(git hash-object "$leaf")" = "$(git rev-parse "$compression_compat:$leaf")"
           done
+          bash .github/scripts/historical-upstream-payload-compat.sh
           git restore --source="$original" -- "${targets[@]}"
           git restore --source="$metadata_compat" -- "$metadata_leaf"
           test "$(git hash-object "$metadata_leaf")" = "$(git rev-parse "$metadata_compat:$metadata_leaf")"
@@ -362,6 +365,7 @@ jobs:
           for leaf in "${compression_leaves[@]}"; do
             test "$(git hash-object "$leaf")" = "$(git rev-parse "$compression_compat:$leaf")"
           done
+          bash .github/scripts/historical-upstream-payload-compat.sh
           git restore --source="$original" -- "${targets[@]}"
           git restore --source="$ws_original" -- "${ws_targets[@]}"
           git fetch --no-tags --depth=1 origin "$model_compat"

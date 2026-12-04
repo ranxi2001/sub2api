@@ -61,7 +61,9 @@ func TestIssue1165LifetimeAdmission(t *testing.T) {
 				require.Equal(t, 1, dialer.DialCount())
 			}
 			require.True(t, old.isClosed(), "ISSUE1165_AGED_ADMISSION: retire before generation")
-			require.Empty(t, old.ws.(*openAIWSFakeConn).payload, "retirement sends no generation")
+			fake, ok := old.ws.(*openAIWSFakeConn)
+			require.True(t, ok)
+			require.Empty(t, fake.payload, "retirement sends no generation")
 		})
 	}
 }
@@ -190,7 +192,7 @@ func TestIssue1165LifetimeRealSocket(t *testing.T) {
 		if err != nil {
 			return
 		}
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		dials.Add(1)
 		for {
 			_, _, err := conn.Read(r.Context())
