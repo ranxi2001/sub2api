@@ -605,3 +605,220 @@ func BenchmarkIssue1160DeepseekFileIDs(b *testing.B) {
 		}
 	}
 }
+
+// Frozen complete ingress helper from production 238160776d521cc70e0806081de0ffd48ab11b19.
+// Only the method name differs; byte helpers retain their existing semantics.
+func (s *OpenAIGatewayService) issue1160PrepareDeepseekFileIngressBaseline(ctx context.Context, platform, protocol string, userID int64, body []byte) (context.Context, []byte, error) {
+	// No history-shape normalization can reveal a file_id absent from the
+	// original bytes. Re-evaluate for each supplied body, including rewrites.
+	if !deepseekMayHaveFileID(body) {
+		return ctx, body, nil
+	}
+	fileBody := body
+	if protocol == APIProtocolResponses && hasTopLevelJSONField(body, "messages") {
+		if len(deepseekFileIDs(body, APIProtocolChatCompletions)) > 0 {
+			normalized, _, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
+			if err != nil {
+				return ctx, body, invalidFileRequest("Invalid legacy Responses file input")
+			}
+			fileBody = normalized
+			if !hasDeepSeekCatalog(body) && !deepSeekChatWebHistory(body) {
+				body = normalized
+			}
+		}
+	}
+	if protocol == APIProtocolChatCompletions && chatUsesResponsesShape(body) {
+		protocol = APIProtocolResponses
+	}
+	ids := deepseekFileIDs(fileBody, protocol)
+	if len(ids) == 0 {
+		return ctx, body, nil
+	}
+	ref := deepseekReferences{userID: userID, ids: ids}
+	if platform == PlatformDeepseek {
+		var err error
+		ref.binding, err = lookupDeepseekFileBinding(ctx, s.cache, userID, ids)
+		if err != nil {
+			return ctx, body, deepseekReferenceError(err)
+		}
+		ctx = withDeepseekFileAccount(ctx, ref.binding.accountID)
+	}
+	return context.WithValue(ctx, deepseekReferencesKey{}, ref), body, nil
+}
+
+type issue1160IngressFileCache struct {
+	testDeepseekFileCache
+	lookups [][]string
+}
+
+func (c *issue1160IngressFileCache) LookupDeepseekFiles(ctx context.Context, userID int64, ids []string) (map[string]DeepseekFile, error) {
+	c.lookups = append(c.lookups, slices.Clone(ids))
+	return c.testDeepseekFileCache.LookupDeepseekFiles(ctx, userID, ids)
+}
+
+func issue1160IngressCases() []struct{ name, body string } {
+	return []struct{ name, body string }{
+		{"empty", ``},
+		{"plain", `{"input":"synthetic task"}`},
+		{"escaped_text", `{"input":"synthetic\ntext"}`},
+		{"text_marker", `{"input":"file_id is only text"}`},
+		{"native", `{"input":[{"type":"input_file","file_id":"owned"}]}`},
+		{"escaped_key", `{"in\u0070ut":[{"type":"input_file","fi\u006ce_id":"owned"}]}`},
+		{"duplicate_id", `{"input":[{"type":"input_file","file_id":"owned","FiLe_Id":"foreign"}]}`},
+		{"duplicate_input", `{"input":[],"InPuT":[{"type":"input_file","FILE_ID":"owned"}]}`},
+		{"duplicate_content", `{"messages":[{"content":[],"content":[{"type":"file","file_id":"owned"}]}]}`},
+		{"duplicate_type", `{"messages":[{"content":[{"type":"text","type":"file","file_id":"owned"}]}]}`},
+		{"invalid_id", `{"input":[{"type":"input_file","file_id":null}]}`},
+		{"truncated", `{"input":[{"type":"input_file","file_id":"owned"}]`},
+		{"invalid_escape", `{"input":"\q","file_id":"owned"}`},
+		{"trailing_json", `{"input":[{"type":"input_file","file_id":"owned"}]}{}`},
+		{"invalid_utf8", "{\"input\":\"\xff\",\"file_id\":\"owned\"}"},
+		{"scalar", `"file_id"`},
+		{"array_root", `[{"file_id":"owned"}]`},
+		{"legacy_flat", `{"messages":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`},
+		{"legacy_nested", `{"messages":[{"role":"user","content":[{"type":"file","file":{"file_id":"owned"}}]}]}`},
+		{"legacy_escaped", `{"mess\u0061ges":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`},
+		{"legacy_duplicate", `{"messages":[],"messages":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`},
+		{"legacy_case", `{"Messages":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`},
+		{"native_overrides_legacy", `{"input":[{"type":"input_file","file_id":"foreign"}],"messages":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`},
+		{"empty_native_overrides_legacy", `{"input":[],"messages":[{"role":"user","content":[{"type":"file","file_id":"foreign"}]}]}`},
+		{"legacy_tool_pair", `{"messages":[{"role":"assistant","tool_calls":[{"id":"call1","type":"function","function":{"name":"read","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call1","content":[{"type":"file","file":{"file_id":"owned"}}]}]}`},
+		{"legacy_catalog", `{"tools":[{"type":"deepseek_web_search"}],"messages":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`},
+		{"legacy_signed_history", `{"input":[{"type":"web_search_call","signature":"synthetic"}],"messages":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`},
+		{"anthropic_tool_file", `{"messages":[{"content":[{"type":"tool_result","content":[{"type":"document","source":{"type":"file","file_id":"owned"}}]}]}]}`},
+	}
+}
+
+func issue1160AssertIngressParity(t *testing.T, body []byte, platform, protocol string, userID int64, storeErr error) {
+	t.Helper()
+	ctx := t.Context()
+	original := bytes.Clone(body)
+	makeService := func() (*OpenAIGatewayService, *issue1160IngressFileCache) {
+		store := &issue1160IngressFileCache{testDeepseekFileCache: testDeepseekFileCache{
+			files:  map[int64]map[string]DeepseekFile{1: {"owned": {ID: "owned", AccountID: 42, Origin: DefaultDeepseekBaseURL}}},
+			getErr: storeErr,
+		}}
+		return &OpenAIGatewayService{cfg: &config.Config{}, cache: store}, store
+	}
+	baseline, baselineStore := makeService()
+	current, currentStore := makeService()
+	wantCtx, wantBody, wantErr := baseline.issue1160PrepareDeepseekFileIngressBaseline(ctx, platform, protocol, userID, body)
+	require.Equal(t, original, body, "baseline mutated input")
+	gotCtx, gotBody, gotErr := current.PrepareDeepseekFileIngress(ctx, platform, protocol, userID, body)
+	require.Equal(t, original, body, "current mutated input")
+	require.Equal(t, wantBody, gotBody)
+	require.Equal(t, fmt.Sprint(wantErr), fmt.Sprint(gotErr))
+	require.Equal(t, infraerrors.Code(wantErr), infraerrors.Code(gotErr))
+	require.Equal(t, wantCtx.Value(deepseekFileAccountKey{}), gotCtx.Value(deepseekFileAccountKey{}))
+	require.Equal(t, wantCtx.Value(deepseekReferencesKey{}), gotCtx.Value(deepseekReferencesKey{}))
+	require.Equal(t, baselineStore.lookups, currentStore.lookups, "ownership calls and ID order must match")
+}
+
+func TestIssue1160DeepseekIngressViewParity(t *testing.T) {
+	for _, tc := range issue1160IngressCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, protocol := range []string{APIProtocolResponses, APIProtocolChatCompletions, APIProtocolAnthropic} {
+				for _, platform := range []string{PlatformOpenAI, PlatformDeepseek} {
+					for _, userID := range []int64{1, 2} {
+						issue1160AssertIngressParity(t, []byte(tc.body), platform, protocol, userID, nil)
+					}
+					issue1160AssertIngressParity(t, []byte(tc.body), platform, protocol, 1, errors.New("synthetic store failure"))
+				}
+			}
+		})
+	}
+}
+
+func TestIssue1160DeepseekIngressViewTruncationParity(t *testing.T) {
+	for _, raw := range []string{
+		`{"input":[{"type":"input_file","fi\u006ce_id":"owned"}]}`,
+		`{"messages":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`,
+		`{"messages":[],"input":[{"type":"input_file","file_id":"foreign"}]}`,
+	} {
+		for end := 0; end <= len(raw); end++ {
+			for _, protocol := range []string{APIProtocolResponses, APIProtocolChatCompletions, APIProtocolAnthropic} {
+				issue1160AssertIngressParity(t, []byte(raw[:end]), PlatformDeepseek, protocol, 1, nil)
+			}
+		}
+	}
+}
+
+func TestIssue1160DeepseekIngressViewRechecksRewrite(t *testing.T) {
+	store := &testDeepseekFileCache{files: map[int64]map[string]DeepseekFile{
+		1: {"owned": {ID: "owned", AccountID: 42, Origin: DefaultDeepseekBaseURL}},
+	}}
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, cache: store}
+	body := []byte(`{"input":[{"type":"input_file","file_id":"owned"}]}`)
+	ctx, _, err := svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, APIProtocolResponses, 1, body)
+	require.NoError(t, err)
+	require.Equal(t, int64(42), ctx.Value(deepseekFileAccountKey{}))
+	// Keep the pointer and length, and pass the previous context back in. The
+	// previous successful owner lookup must not authorize the rewritten ID.
+	copy(body[bytes.Index(body, []byte("owned")):], "other")
+	_, _, err = svc.PrepareDeepseekFileIngress(ctx, PlatformDeepseek, APIProtocolResponses, 1, body)
+	require.ErrorContains(t, err, "Referenced file not found")
+	req := httptest.NewRequest("POST", DefaultDeepseekBaseURL+"/v1/responses", nil).WithContext(ctx)
+	account := &Account{ID: 42, Platform: PlatformDeepseek}
+	req = withDeepseekWireFiles(req, account, APIProtocolResponses, body)
+	require.ErrorContains(t, verifyDeepseekFileDestination(req.Context(), store, account, req.URL), "Referenced file not found")
+	// Native input wins after normalization, even when the original legacy
+	// view still contains a foreign reference that must not be reused.
+	ctx, normalized, err := svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, APIProtocolResponses, 1,
+		[]byte(`{"input":[],"messages":[{"role":"user","content":[{"type":"file","file_id":"other"}]}]}`))
+	require.NoError(t, err)
+	require.Nil(t, ctx.Value(deepseekReferencesKey{}))
+	require.Empty(t, deepseekFileIDs(normalized, APIProtocolResponses))
+	_, _, err = svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, APIProtocolResponses, 1,
+		[]byte(`{"input":[{"type":"input_file","file_id":"other"}],"messages":[{"role":"user","content":[{"type":"file","file_id":"owned"}]}]}`))
+	require.ErrorContains(t, err, "Referenced file not found")
+}
+
+var issue1160IngressBenchmarkRefs int
+
+func BenchmarkIssue1160DeepseekIngressView(b *testing.B) {
+	for _, mib := range []int{1, 10, 30, 70} {
+		for _, shape := range []string{"long_text", "many_messages", "escaped_text", "file_tail", "legacy_file"} {
+			size := mib << 20
+			var body []byte
+			switch shape {
+			case "many_messages":
+				item := `{"role":"user","content":"synthetic file_id text"}`
+				body = []byte(`{"model":"fixture","input":[` + strings.Repeat(item+",", max(1, size/(len(item)+1))) + item + `]}`)
+			case "escaped_text":
+				body = []byte(`{"model":"fixture","input":"` + strings.Repeat(`x\n`, size/3) + `"}`)
+			case "file_tail":
+				body = []byte(`{"model":"fixture","input":[{"role":"user","content":"` + strings.Repeat("x", size) + `"},{"type":"input_file","file_id":"owned"}]}`)
+			case "legacy_file":
+				body = []byte(`{"model":"fixture","messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("x", size) + `"},{"type":"file","file_id":"owned"}]}]}`)
+			default:
+				body = []byte(`{"model":"fixture","input":"` + strings.Repeat("x", size) + `"}`)
+			}
+			store := &testDeepseekFileCache{files: map[int64]map[string]DeepseekFile{
+				1: {"owned": {ID: "owned", AccountID: 42, Origin: DefaultDeepseekBaseURL}},
+			}}
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, cache: store}
+			for _, impl := range []struct {
+				name    string
+				prepare func(context.Context, string, string, int64, []byte) (context.Context, []byte, error)
+			}{
+				{"baseline", svc.issue1160PrepareDeepseekFileIngressBaseline},
+				{"current", svc.PrepareDeepseekFileIngress},
+			} {
+				b.Run(fmt.Sprintf("%s/%dMiB/%s", shape, mib, impl.name), func(b *testing.B) {
+					b.ReportAllocs()
+					b.SetBytes(int64(len(body)))
+					ctx := b.Context()
+					for b.Loop() {
+						next, _, err := impl.prepare(ctx, PlatformDeepseek, APIProtocolResponses, 1, body)
+						if err != nil {
+							b.Fatal(err)
+							return
+						}
+						ref, _ := next.Value(deepseekReferencesKey{}).(deepseekReferences)
+						issue1160IngressBenchmarkRefs = len(ref.ids)
+					}
+				})
+			}
+		}
+	}
+}
