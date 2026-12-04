@@ -316,6 +316,11 @@ gateway:
   # Timeout for waiting upstream response headers (seconds)
   # 等待上游响应头超时时间（秒）
   response_header_timeout: 600
+  # Upstream hosts whose replayable JSON request bodies are gzip-compressed.
+  # Empty disables the feature. Exact hosts and "*.example.com" wildcards are supported.
+  # 需要 gzip 压缩上游 JSON 请求体的主机白名单（空=关闭）。
+  # 支持精确主机名和 "*.example.com" 通配。
+  upstream_gzip_request_hosts: []
   # OpenAI/Codex upstream response header timeout (seconds; default 0=disabled; positive values opt in)
   # OpenAI/Codex 等待上游响应头超时时间（秒；默认 0=禁用，显式配置正数以启用）
   # Saved admin enabled/disabled settings and seconds override this default.
