@@ -90,6 +90,12 @@ for name in manifest.read_text().splitlines():
     path = root / name
     old, new = blob(baseline, name), blob(candidate, name)
     current = path.read_bytes() if path.exists() else None
+    if name == 'backend/internal/handler/ops_error_logger_test.go':
+        for contract in ('backend/internal/service/ops_port.go',
+                         'backend/internal/handler/ops_error_logger.go'):
+            historical = blob(baseline, contract)
+            if historical is None or (root / contract).read_bytes() != historical:
+                raise RuntimeError(f'ops fixture requires the exact historical contract: {contract}')
     if current == old:
         continue
     if current != new:
@@ -98,4 +104,11 @@ for name in manifest.read_text().splitlines():
         path.unlink()
     else:
         path.write_bytes(old)
+    if name == 'backend/internal/handler/ops_error_logger_test.go':
+        expected = git('rev-parse', f'{baseline}:{name}').decode().strip() if old is not None else 'absent'
+        actual = git('hash-object', str(path)).decode().strip() if path.exists() else 'absent'
+        if actual != expected:
+            raise RuntimeError(f'historical ops fixture blob mismatch: {name}')
+        candidate_blob = git('rev-parse', f'{candidate}:{name}').decode().strip()
+        print(f'ops fixture baseline={baseline} candidate={candidate} path={name} candidate_blob={candidate_blob} baseline_blob={expected} actual_blob={actual}')
     print(f'upstream independent fixture baseline={baseline} candidate={candidate} path={name} restored={"baseline" if old else "absent"}')

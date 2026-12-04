@@ -424,3 +424,8 @@ backend/internal/handler/gateway_anthropic_true_passthrough_test.go
 backend/internal/repository/http_upstream_payload_test.go
 backend/internal/service/gateway_anthropic_payload_test.go
 backend/internal/service/gateway_anthropic_payload_admission_test.go
+
+# PR1167 ops wire-status assertions need the matching OpsInsertErrorLogInput.
+# Restore the pinned historical fixture only in full old-source overlays;
+# current GREEN retains every assertion. This shared list is its sole owner.
+backend/internal/handler/ops_error_logger_test.go

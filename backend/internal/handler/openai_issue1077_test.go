@@ -245,10 +245,16 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 					if isA {
 						if tc.streamFailure != "" {
 							aGenerations.Add(1)
+							flusher, ok := w.(http.Flusher)
+							if !ok {
+								invalidTransport.Add(1)
+								http.Error(w, "fixture SSE flushing unavailable", http.StatusInternalServerError)
+								return
+							}
 							w.Header().Set("Content-Type", "text/event-stream")
 							for _, frame := range append(append([]string(nil), tc.before...), tc.streamFailure) {
 								_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", gjson.Get(frame, "type").String(), frame)
-								w.(http.Flusher).Flush()
+								flusher.Flush()
 							}
 							_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 							return // A really accepted one HTTP generation before its SSE refusal.

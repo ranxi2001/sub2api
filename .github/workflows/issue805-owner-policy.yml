@@ -83,7 +83,6 @@ jobs:
             backend/internal/handler/api_key_long_context_ws_test.go
             backend/internal/handler/api_key_model_policy_write_permissions_test.go
             backend/internal/handler/gemini_cached_contents_billing_test.go
-            backend/internal/handler/ops_error_logger_test.go
           )
           omission_tests=(
             backend/internal/handler/openai_409_omit_history_test.go
