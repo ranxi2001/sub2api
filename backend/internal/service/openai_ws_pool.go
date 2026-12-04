@@ -20,7 +20,9 @@ import (
 )
 
 const (
-	openAIWSConnMaxAge          = 60 * time.Minute
+	// Stop assigning unprotected connections before the upstream's 60-minute
+	// limit. This is an admission limit, never a deadline for an active turn.
+	openAIWSConnMaxAge          = 50 * time.Minute
 	openAIWSConnHealthCheckIdle = 90 * time.Second
 	// 仅对没有常驻读循环的连接实现生效：这类连接空闲时无人应答上游 ping，须在
 	// 上游保活窗口到期前回收。coder/websocket 连接由池常驻读循环应答 ping，不受此阈值约束。
@@ -1151,7 +1153,39 @@ func (p *openAIWSConnPool) Acquire(ctx context.Context, req openAIWSAcquireReque
 		requestcapture.FromContext(ctx).BindAccount(req.Account.ID)
 	}
 	queueWait := &openAIWSAcquireQueueWait{}
-	lease, err := p.acquire(ctx, cloneOpenAIWSAcquireRequest(req), 0, queueWait)
+	var lease *openAIWSConnLease
+	var err error
+	for {
+		lease, err = p.acquire(ctx, cloneOpenAIWSAcquireRequest(req), 0, queueWait)
+		if lease != nil && queueWait.rewoken {
+			// A topology wake-up may race cancellation when taking the token.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				lease.Release()
+				return nil, ctxErr
+			}
+		}
+		if err == nil && lease != nil && lease.conn != nil && req.CheckBinding != nil {
+			if checkErr := req.CheckBinding(ctx, lease.conn.turnBinding); checkErr != nil {
+				lease.MarkBroken()
+				lease.Release()
+				return nil, checkErr
+			}
+		}
+		if err != nil || lease == nil || !p.retireAgedLease(lease, time.Now()) {
+			break
+		}
+		// No response.create has been written by this acquire. Reselect only
+		// here; a later EOF or missing downstream output is not replay proof.
+		lease = nil
+		if req.ForcePreferredConn && !req.ForceNewConn {
+			err = errOpenAIWSPreferredConnUnavailable
+			break
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			err = ctxErr
+			break
+		}
+	}
 	if err != nil && req.Account != nil {
 		var dial *openAIWSDialError
 		if errors.As(err, &dial) {
@@ -1160,31 +1194,41 @@ func (p *openAIWSConnPool) Acquire(ctx context.Context, req openAIWSAcquireReque
 			requestcapture.FromContext(ctx).SelectionFailed(req.Account.ID, 0, nil, nil, err)
 		}
 	}
-	if lease != nil && queueWait.rewoken {
-		// 广播重选经 tryAcquire 拿令牌，不像排队分支那样在取得令牌后检查取消，
-		// 这里补上复查：上下文已取消就归还令牌并按取消返回。
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			lease.Release()
-			return nil, ctxErr
-		}
-	}
 	if lease != nil && queueWait.total > 0 {
 		lease.queueWait = queueWait.total
 		p.metrics.acquireQueueWaitMs.Add(queueWait.total.Milliseconds())
 	}
 	if lease != nil && lease.conn != nil {
-		if req.CheckBinding != nil {
-			if checkErr := req.CheckBinding(ctx, lease.conn.turnBinding); checkErr != nil {
-				lease.MarkBroken()
-				lease.Release()
-				return nil, checkErr
-			}
-		}
 		now := time.Now()
 		lease.idleBefore = lease.conn.idleDuration(now)
 		lease.ageBefore = lease.conn.age(now)
 	}
 	return lease, err
+}
+
+// retireAgedLease checks after taking the token, including time spent waiting
+// or probing. Owning the lease prevents cleanup from closing an active turn or
+// a queued caller acquiring the connection between the check and removal.
+func (p *openAIWSConnPool) retireAgedLease(lease *openAIWSConnLease, now time.Time) bool {
+	if lease == nil || lease.conn == nil || lease.conn.age(now) < p.maxConnAge() {
+		return false
+	}
+	ap, ok := p.getAccountPool(lease.accountID)
+	if !ok {
+		return false
+	}
+	conn := lease.conn
+	ap.mu.Lock()
+	if ap.conns[conn.id] != conn || now.UnixNano() < conn.anchorUntilNano.Load() || p.isConnPinnedLocked(ap, conn.id) {
+		ap.mu.Unlock()
+		return false
+	}
+	delete(ap.conns, conn.id)
+	ap.signalChangedLocked()
+	ap.mu.Unlock()
+	conn.close()
+	lease.Release()
+	return true
 }
 
 func (p *openAIWSConnPool) acquire(ctx context.Context, req openAIWSAcquireRequest, retry int, queueWait *openAIWSAcquireQueueWait) (*openAIWSConnLease, error) {
@@ -1732,7 +1776,7 @@ func (p *openAIWSConnPool) cleanupAccountLocked(ap *openAIWSAccountPool, now tim
 			p.metrics.scaleDownTotal.Add(1)
 			continue
 		}
-		if maxAge > 0 && !conn.isLeased() && conn.age(now) > maxAge {
+		if maxAge > 0 && conn.age(now) >= maxAge && conn.tryAcquire() {
 			delete(ap.conns, id)
 			if len(ap.pinnedConns) > 0 {
 				delete(ap.pinnedConns, id)
