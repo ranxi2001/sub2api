@@ -121,10 +121,22 @@ type openAIWSFullHistoryClientSourceKey struct{}
 // No request body is retained in Gin or placed in a public header.
 func PreserveOpenAIWSHandshakeClientSource(c *gin.Context, raw []byte) {
 	if c != nil && c.Request != nil {
+		handshake, fullHistory := openAIWSClientSourcePortability(raw)
 		ctx := c.Request.Context()
-		c.Request = c.Request.WithContext(context.WithValue(ctx, openAIWSHandshakeClientSourceKey{}, openAIWSHandshakePayloadPortable(raw)))
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), openAIWSFullHistoryClientSourceKey{}, openAIWSFullHistoryPayloadPortable(raw)))
+		c.Request = c.Request.WithContext(context.WithValue(ctx, openAIWSHandshakeClientSourceKey{}, handshake))
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), openAIWSFullHistoryClientSourceKey{}, fullHistory))
 	}
+}
+
+// Share only validation and the parsed root of this unchanged client body.
+// Nothing is cached across calls or retained in context except the two bools.
+// Any rewritten body must enter the byte predicates again, including at send.
+func openAIWSClientSourcePortability(raw []byte) (handshake, fullHistory bool) {
+	if !openAIEncryptedJSONUnambiguous(raw) {
+		return false, false
+	}
+	root := gjson.ParseBytes(raw)
+	return openAIWSHandshakeRootPortable(root), openAIWSFullHistoryRootPortable(root)
 }
 
 // Capture this before any account projection or history normalization. Both
@@ -135,7 +147,11 @@ func openAIWSHandshakePayloadPortable(raw []byte) bool {
 	if !openAIEncryptedJSONUnambiguous(raw) {
 		return false
 	}
-	root := gjson.ParseBytes(raw)
+	return openAIWSHandshakeRootPortable(gjson.ParseBytes(raw))
+}
+
+// The caller must validate the exact, unchanged body before sharing its root.
+func openAIWSHandshakeRootPortable(root gjson.Result) bool {
 	if !root.IsObject() || openAIWSHandshakeHasOpaqueResource(root, 0) {
 		return false
 	}
