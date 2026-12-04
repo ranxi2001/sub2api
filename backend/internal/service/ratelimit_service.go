@@ -584,6 +584,22 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 			shouldDisable = disabled
 			break
 		}
+		// These explicit credential rejections have no supported refresh recovery
+		// classification. Keep them visible as errors even when a refresh token
+		// exists; the old OAuth cooldown would leave rejected credentials active.
+		if authAccount.Platform == PlatformOpenAI &&
+			(openai401Code == "invalid_credentials" || openai401Code == "credential_invalid" ||
+				openai401Code == "invalid_api_key" || openai401Code == "api_key_disabled") &&
+			isOpenAIExplicitAccountCredential401(statusCode, headers, responseBody) {
+			if authAccount.Type == AccountTypeOAuth && s.tokenCacheInvalidator != nil {
+				if err := s.tokenCacheInvalidator.InvalidateToken(ctx, authAccount); err != nil {
+					slog.Warn("oauth_401_invalidate_cache_failed", "account_id", authAccount.ID, "error", err)
+				}
+			}
+			s.handleAuthError(ctx, authAccount, "Authentication failed (401): account credentials rejected")
+			shouldDisable = true
+			break
+		}
 		// OAuth 账号在 401 错误时临时不可调度（给 token 刷新窗口）；非 OAuth 账号保持原有 SetError 行为。
 		if authAccount.Type == AccountTypeOAuth {
 			// 1. 失效缓存
