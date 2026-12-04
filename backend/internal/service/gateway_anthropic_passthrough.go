@@ -1,8 +1,7 @@
 package service
 
-// 本文件由 gateway_service.go 纯移动拆分而来：Anthropic APIKey 直通
-// （passthrough）转发路径及其流式/非流式响应与 usage 解析。仅做代码搬迁，
-// 无任何行为变更。
+// Anthropic API-key passthrough forwards payload bytes unchanged. Usage is observed
+// separately and must never control response delivery.
 
 import (
 	"bytes"
@@ -15,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/tidwall/gjson"
@@ -58,6 +57,20 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	account *Account,
 	input anthropicPassthroughForwardInput,
 ) (*ForwardResult, error) {
+	if c != nil && c.Writer.Written() {
+		return nil, errors.New("cannot begin Anthropic payload passthrough after response commitment")
+	}
+	// Revalidate gateway protocol identity before sending, as on the legacy path.
+	if account.gatewayProtocolSource != nil {
+		latest, err := s.gatewayProtocolAccount(ctx, account.gatewayProtocolSource, "anthropic", account.gatewayProtocolModel)
+		if err != nil {
+			return nil, err
+		}
+		if openAITurnRouteFingerprint(latest) != openAITurnRouteFingerprint(account) {
+			return nil, ErrGatewayAccountIdentity
+		}
+		account = latest
+	}
 	token, tokenType, err := s.GetAccessToken(ctx, account)
 	if err != nil {
 		return nil, err
@@ -65,275 +78,68 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	if tokenType != "apikey" {
 		return nil, fmt.Errorf("anthropic api key passthrough requires apikey token, got: %s", tokenType)
 	}
-
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-
-	logger.LegacyPrintf("service.gateway", "[Anthropic 自动透传] 命中 API Key 透传分支: account=%d name=%s model=%s stream=%v",
-		account.ID, account.Name, input.RequestModel, input.RequestStream)
-
+	// Keep cancellation attached. No retry, redirect, tool recovery or detached drain.
+	req, _, err := s.buildUpstreamRequestAnthropicAPIKeyPassthrough(WithHTTPUpstreamPayloadPreserved(WithHTTPUpstreamRedirectsDisabled(ctx)), c, account, input.Body, token)
+	if err != nil {
+		return nil, err
+	}
+	req.GetBody = nil // also disables transport-level replay of this POST
 	if c != nil {
 		c.Set("anthropic_passthrough", true)
+		c.Set("anthropic_payload_passthrough", true)
 	}
-	// Pre-filter: strip empty text blocks (including nested in tool_result) to prevent upstream 400.
-	input.Body = StripEmptyTextBlocks(input.Body)
-	// Pre-filter: strip web-search history blocks the upstream cannot accept
-	// (emulation-synthesized ones always; genuine ones additionally for
-	// passback-required third-party upstreams such as GLM/Kimi/DeepSeek,
-	// which reject server_tool_use with 400). input.RequestModel 已是映射后的模型 ID。
-	input.Body = FilterWebSearchHistoryBlocks(input.Body, input.RequestModel, account)
-	if input.Parsed != nil {
-		// 透传分支也会改写实际 wire body，成功 usage hash 依赖这里同步当前 body。
-		if err := input.Parsed.ReplaceBody(input.Body); err != nil {
-			return nil, err
-		}
-	}
-
-	var resp *http.Response
-	var recoveryRequest *http.Request
-	var recoveryWire []byte
-	retryStart := time.Now()
-	for attempt := 1; attempt <= maxRetryAttempts; attempt++ {
-		if account.gatewayProtocolSource != nil {
-			latest, err := s.gatewayProtocolAccount(ctx, account.gatewayProtocolSource, "anthropic", account.gatewayProtocolModel)
-			if err != nil {
-				return nil, err
-			}
-			if openAITurnRouteFingerprint(latest) != openAITurnRouteFingerprint(account) {
-				return nil, ErrGatewayAccountIdentity
-			}
-			account = latest
-			token, _, err = s.GetAccessToken(ctx, account)
-			if err != nil {
-				return nil, err
-			}
-			proxyURL = ""
-			if account.ProxyID != nil && account.Proxy != nil {
-				proxyURL = account.Proxy.URL()
-			}
-		}
-		upstreamCtx, releaseUpstreamCtx := detachStreamUpstreamContext(ctx, input.RequestStream)
-		upstreamReq, wireBody, err := s.buildUpstreamRequestAnthropicAPIKeyPassthrough(upstreamCtx, c, account, input.Body, token)
-		releaseUpstreamCtx()
-		if err != nil {
-			return nil, err
-		}
-		if input.Parsed != nil && !bytes.Equal(wireBody, input.Body) {
-			// build 阶段会按 beta 能力清理 body，发送前同步到 ParsedRequest 当前视图。
-			if err := input.Parsed.ReplaceBody(wireBody); err != nil {
-				return nil, err
-			}
-			input.Body = input.Parsed.Body.Bytes()
-		}
-
-		recoveryRequest, recoveryWire = upstreamReq, wireBody
-		resp, err = s.httpUpstream.DoWithTLS(upstreamReq, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
-		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
-		if err != nil {
-			if resp != nil && resp.Body != nil {
-				_ = resp.Body.Close()
-			}
-			return nil, s.handleUpstreamTransportError(ctx, c, account, err, OpsUpstreamErrorEvent{
-				UpstreamURL: safeUpstreamURL(upstreamReq.URL.String()),
-				Passthrough: true,
-			})
-		}
-		if isAnthropicRequestTooLarge(account, resp) {
-			return handleAnthropicRequestTooLarge(c, resp)
-		}
-
-		if resp.StatusCode == http.StatusBadRequest && aiwanwuThinkingRoute(account, input.RequestModel) {
-			body, readErr := s.readUpstreamErrorBody(resp)
+	resp, err := s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+	s.rateLimitService.observeQualityResponse(req.Context(), account, resp, err)
+	if err != nil {
+		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
-			if readErr == nil {
-				if failure := aiwanwuThinkingFailover(c, account, resp, body); failure != nil {
-					return nil, failure
-				}
-			}
-			resp.Body = io.NopCloser(bytes.NewReader(body))
 		}
-		// 透传分支禁止 400 请求体降级重试（该重试会改写请求体）
-		if failure := s.anthropicModelNotFoundFailover(c, account, resp); failure != nil {
-			return nil, failure
+		// The handler must terminate without inventing a frame or replaying a POST.
+		if c != nil && !c.Writer.Written() {
+			c.Status(http.StatusBadGateway)
+			c.Writer.WriteHeaderNow()
 		}
-		if resp.StatusCode >= 400 && resp.StatusCode != 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
-			if attempt < maxRetryAttempts {
-				elapsed := time.Since(retryStart)
-				if elapsed >= maxRetryElapsed {
-					break
-				}
-
-				delay := retryBackoffDelay(attempt)
-				remaining := maxRetryElapsed - elapsed
-				if delay > remaining {
-					delay = remaining
-				}
-				if delay <= 0 {
-					break
-				}
-
-				respBody, _ := s.readUpstreamErrorBody(resp)
-				_ = resp.Body.Close()
-				appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
-					ProxyID:            opsUpstreamProxyID(account),
-					ProxyName:          opsUpstreamProxyName(account),
-					Platform:           account.Platform,
-					AccountID:          account.ID,
-					AccountName:        account.Name,
-					UpstreamStatusCode: resp.StatusCode,
-					UpstreamRequestID:  resp.Header.Get("x-request-id"),
-					UpstreamURL:        safeUpstreamURL(upstreamReq.URL.String()),
-					Passthrough:        true,
-					Kind:               "retry",
-					Message:            extractUpstreamErrorMessage(respBody),
-					Detail: func() string {
-						if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
-							return truncateString(string(respBody), s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes)
-						}
-						return ""
-					}(),
-				})
-				logger.LegacyPrintf("service.gateway", "Anthropic passthrough account %d: upstream error %d, retry %d/%d after %v (elapsed=%v/%v)",
-					account.ID, resp.StatusCode, attempt, maxRetryAttempts, delay, elapsed, maxRetryElapsed)
-				if err := sleepWithContext(ctx, delay); err != nil {
-					return nil, err
-				}
-				continue
-			}
-			break
+		if !errors.Is(err, context.Canceled) {
+			scheduleOllamaCloudUsageActivity(s.deferredService, account)
 		}
-
-		break
+		InflightReservationFromContext(ctx).HoldUntilExpiry()
+		return nil, errors.New("anthropic passthrough transport failed")
 	}
 	if resp == nil || resp.Body == nil {
-		return nil, errors.New("upstream request failed: empty response")
+		if c != nil && !c.Writer.Written() {
+			c.Status(http.StatusBadGateway)
+			c.Writer.WriteHeaderNow()
+		}
+		InflightReservationFromContext(ctx).HoldUntilExpiry()
+		return nil, errors.New("anthropic passthrough: empty response")
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
-		if s.shouldFailoverUpstreamError(resp.StatusCode) {
-			respBody, _ := s.readUpstreamErrorBody(resp)
-			_ = resp.Body.Close()
-			resp.Body = io.NopCloser(bytes.NewReader(respBody))
-
-			logger.LegacyPrintf("service.gateway", "[Anthropic Passthrough] Upstream error (retry exhausted, failover): Account=%d(%s) Status=%d RequestID=%s Body=%s",
-				account.ID, account.Name, resp.StatusCode, resp.Header.Get("x-request-id"), truncateString(string(respBody), 1000))
-
-			s.handleRetryExhaustedSideEffects(ctx, resp, account, input.RequestModel)
-			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
-				ProxyID:            opsUpstreamProxyID(account),
-				ProxyName:          opsUpstreamProxyName(account),
-				Platform:           account.Platform,
-				AccountID:          account.ID,
-				AccountName:        account.Name,
-				UpstreamStatusCode: resp.StatusCode,
-				UpstreamRequestID:  resp.Header.Get("x-request-id"),
-				Passthrough:        true,
-				Kind:               "retry_exhausted_failover",
-				Message:            extractUpstreamErrorMessage(respBody),
-				Detail: func() string {
-					if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
-						return truncateString(string(respBody), s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes)
-					}
-					return ""
-				}(),
-			})
-			return nil, &UpstreamFailoverError{
-				StatusCode:             resp.StatusCode,
-				ResponseBody:           respBody,
-				RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
-			}
-		}
-		return s.handleRetryExhaustedError(ctx, resp, c, account, input.RequestModel)
+	if input.Parsed != nil && input.Parsed.OnUpstreamAccepted != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		input.Parsed.OnUpstreamAccepted()
 	}
-
-	if resp.StatusCode >= 400 && s.shouldFailoverUpstreamError(resp.StatusCode) {
-		respBody, _ := s.readUpstreamErrorBody(resp)
-		_ = resp.Body.Close()
-		resp.Body = io.NopCloser(bytes.NewReader(respBody))
-
-		logger.LegacyPrintf("service.gateway", "[Anthropic Passthrough] Upstream error (failover): Account=%d(%s) Status=%d RequestID=%s Body=%s",
-			account.ID, account.Name, resp.StatusCode, resp.Header.Get("x-request-id"), truncateString(string(respBody), 1000))
-
-		s.handleFailoverSideEffects(ctx, resp, account, input.RequestModel)
-		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
-			ProxyID:            opsUpstreamProxyID(account),
-			ProxyName:          opsUpstreamProxyName(account),
-			Platform:           account.Platform,
-			AccountID:          account.ID,
-			AccountName:        account.Name,
-			UpstreamStatusCode: resp.StatusCode,
-			UpstreamRequestID:  resp.Header.Get("x-request-id"),
-			Passthrough:        true,
-			Kind:               "failover",
-			Message:            extractUpstreamErrorMessage(respBody),
-			Detail: func() string {
-				if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
-					return truncateString(string(respBody), s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes)
-				}
-				return ""
-			}(),
-		})
-		return nil, &UpstreamFailoverError{
-			StatusCode:             resp.StatusCode,
-			ResponseBody:           respBody,
-			RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
-		}
-	}
-
-	if resp.StatusCode >= 400 {
-		return s.handleErrorResponse(ctx, resp, c, account, input.RequestModel)
-	}
-
-	var usage *ClaudeUsage
-	var firstTokenMs *int
-	var clientDisconnect bool
-	if input.RequestStream {
-		var recoveryResult *streamingResult
-		var recoveryErr error
-		resp, recoveryResult, recoveryErr = prepareClaudeToolRecovery(ctx, c, account, recoveryWire, resp, s.resendClaudeRecovery(recoveryRequest, account, proxyURL), anthropicNativeStreamInterval(s.cfg))
-		if recoveryErr != nil {
-			return partialStreamUsageResult(c, resp, recoveryResult, input.OriginalModel, input.RequestModel, input.StartTime, recoveryErr), recoveryErr
-		}
-		streamResult, err := s.handleStreamingResponseAnthropicAPIKeyPassthrough(ctx, resp, c, account, input.StartTime, input.RequestModel)
-		recordClaudeRecoveryFinal(c, account, streamResult)
-		if err != nil {
-			// 流中断时保留已观测到的 usage 与错误一起返回，避免上游已计量的请求
-			// 完全漏记漏计费（issue #5148）。
-			if partial := partialStreamUsageResult(c, resp, streamResult, input.OriginalModel, input.RequestModel, input.StartTime, err); partial != nil {
-				return partial, err
-			}
-			return nil, err
-		}
-		usage = streamResult.usage
-		firstTokenMs = streamResult.firstTokenMs
-		clientDisconnect = streamResult.clientDisconnect
-	} else {
-		usage, err = s.handleNonStreamingResponseAnthropicAPIKeyPassthrough(ctx, resp, c, account)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if usage == nil {
-		usage = &ClaudeUsage{}
-	}
-
-	return &ForwardResult{
-		RequestID:                     resp.Header.Get("x-request-id"),
-		UpstreamHeaders:               resp.Header,
-		Usage:                         *usage,
-		Model:                         input.OriginalModel,
-		UpstreamModel:                 input.RequestModel,
+	observed, relayErr := s.relayAnthropicPayload(ctx, resp, c, account, input.RequestStream, input.StartTime)
+	result := &ForwardResult{
+		RequestID: resp.Header.Get("x-request-id"), UpstreamHeaders: resp.Header,
+		Usage: *observed.usage, UsageUnavailable: observed.usageUnavailable,
+		PassthroughUsage: observed.passthroughUsage,
+		UsageIncomplete:  !observed.passthroughUsage.complete(), UpstreamHTTPStatus: resp.StatusCode,
+		Model: input.OriginalModel, UpstreamModel: input.RequestModel,
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
-		Stream:                        input.RequestStream,
-		Duration:                      time.Since(input.StartTime),
-		FirstTokenMs:                  firstTokenMs,
-		ClientDisconnect:              clientDisconnect,
-	}, nil
+		Stream:                        input.RequestStream, Duration: time.Since(input.StartTime),
+		FirstTokenMs: observed.firstTokenMs, ClientDisconnect: observed.clientDisconnect,
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// Error responses are already delivered verbatim and cannot become success usage.
+		scheduleOllamaCloudUsageActivity(s.deferredService, account)
+		return result, fmt.Errorf("anthropic passthrough upstream status %d", resp.StatusCode)
+	}
+	return result, relayErr
 }
 
 func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
@@ -343,7 +149,9 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 	body []byte,
 	token string,
 ) (*http.Request, []byte, error) {
-	body = stripDeferredToolCacheControl(body)
+	if !account.IsAnthropicPayloadPassthroughEnabled() {
+		return s.buildUpstreamRequestAnthropicAPIKeyCompatibility(ctx, c, account, body, token)
+	}
 	targetURL := claudeAPIURL
 	baseURL := getAnthropicGatewayBaseURL(account)
 	if baseURL != "" {
@@ -354,46 +162,6 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 		targetURL = buildAnthropicMessagesURL(validatedURL)
 	}
 
-	stripClaudeCodeIdentity := account != nil && account.IsAnthropicStripClaudeCodeIdentityEnabled()
-	if stripClaudeCodeIdentity {
-		body = stripAnthropicClaudeCodeIdentityFromBody(body)
-	}
-
-	// 「模拟 Claude Code」：与标准转发路径共用补齐规则，记录身份句供可选估算扣减使用。
-	mimicClaudeCode := account != nil && account.IsAnthropicMimicClaudeCodeEnabled()
-	mimicUserAgent := claude.DefaultUserAgent()
-	var mimicInjection claudeCodeMimicInjection
-	if mimicClaudeCode {
-		body, mimicInjection = mimicAnthropicClaudeCodeBody(body, account, claudeCodeMimicAPIKeyID(c), mimicUserAgent, gjson.GetBytes(body, "model").String())
-	}
-	if account != nil {
-		mimicInjection.AccountID = account.ID
-	}
-	setClaudeCodeMimicInjection(c, mimicInjection)
-
-	// 能力维度 body sanitize：透传路径上 anthropic-beta header 原样透传客户端值，
-	// 依此决定是否保留 body 中的 context_management。避免“客户端 body 带字段但
-	// header 忘记带 beta token”的客户端 bug 在透传场景下让上游 400。
-	clientBeta := ""
-	if c != nil && c.Request != nil {
-		clientBeta = getHeaderRaw(c.Request.Header, "anthropic-beta")
-	}
-	if stripClaudeCodeIdentity {
-		clientBeta = stripAnthropicClaudeCodeIdentityFromBetaHeader(clientBeta)
-	}
-	// 账号覆写了 anthropic-beta 时，覆写值即最终上游值：净化以覆写值为准
-	if beta, ok := account.HeaderOverrideValue("anthropic-beta"); ok {
-		clientBeta = beta
-	}
-	if sanitized, changed := sanitizeAnthropicBodyForBetaTokens(body, clientBeta); changed {
-		body = sanitized
-	}
-
-	// Ollama Cloud DeepSeek 出站 max_tokens clamp：判定与上方 targetURL 的
-	// base 取值同源，详见 helper 注释。
-	body = clampOllamaCloudAnthropicMessagesMaxTokens(account, baseURL, body)
-
-	setAnthropicToolMarkupScope(c, account, gjson.GetBytes(body, "model").String(), body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
@@ -428,25 +196,38 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 		setHeaderRaw(req.Header, "anthropic-version", "2023-06-01")
 	}
 
-	if stripClaudeCodeIdentity {
-		stripAnthropicClaudeCodeIdentityFromHeaders(req.Header)
-	}
-	if mimicClaudeCode {
-		applyAnthropicClaudeCodeMimicHeaders(req.Header, mimicUserAgent)
-	}
-
-	// 账号级请求头覆写（最终生效，覆盖上面所有来源的同名头）
+	// Explicit account header policy remains effective; payload bytes never change.
 	account.ApplyHeaderOverridesWithContext(req.Context(), req.Header)
-	filterSonnet55ToolsetBetaHeader(req.Header, body, gjson.GetBytes(body, "model").String())
+	// Disable implicit transport decompression so the response entity is relayed
+	// byte for byte, including when an upstream ignores the identity preference.
+	req.Header.Set("Accept-Encoding", "identity")
+	for _, value := range req.Header.Values("Connection") {
+		for _, key := range strings.Split(value, ",") {
+			req.Header.Del(strings.TrimSpace(key))
+		}
+	}
+	for _, key := range []string{"Connection", "Proxy-Connection", "Keep-Alive", "Transfer-Encoding", "TE", "Trailer", "Upgrade", "Content-Length"} {
+		req.Header.Del(key)
+	}
 
-	if err := checkAPIKeyLongContextBeforeForward(ctx, c, s.billingService, body, gjson.GetBytes(body, "model").String()); err != nil {
+	policyBody := bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf})
+	if err := checkAPIKeyLongContextBeforeForward(ctx, c, s.billingService, policyBody, gjson.GetBytes(policyBody, "model").String()); err != nil {
 		return nil, nil, err
 	}
-	if err := s.verifyAnthropicDeepseekFiles(ctx, c, account, req.URL, body); err != nil {
+	if err := s.verifyAnthropicDeepseekFiles(ctx, c, account, req.URL, policyBody); err != nil {
 		return nil, nil, err
 	}
 	if isDeepseekOfficialHost(req.URL.String()) {
 		req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(req.Context()))
+	}
+	if original, ok := pkghttputil.OriginalMessagesPayload(ctx); ok && original.Encoding != "" && original.Encoding != "identity" {
+		// Policies above inspect decoded bytes; only the transport uses the
+		// original compressed entity and its Content-Encoding.
+		req.Body = io.NopCloser(bytes.NewReader(original.Wire))
+		req.ContentLength = int64(len(original.Wire))
+		req.Header.Set("Content-Encoding", original.Encoding)
+		req.GetBody = nil
+		body = original.Wire
 	}
 	return req, body, nil
 }
@@ -459,6 +240,13 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	startTime time.Time,
 	model string,
 ) (*streamingResult, error) {
+	if account.IsAnthropicPayloadPassthroughEnabled() {
+		return s.relayAnthropicPayload(ctx, resp, c, account, true, startTime)
+	}
+	return s.handleStreamingResponseAnthropicAPIKeyCompatibility(ctx, resp, c, account, startTime, model)
+}
+
+func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyCompatibility(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, model string) (*streamingResult, error) {
 	adapter := &OpenAIGatewayService{cfg: s.cfg, rateLimitService: s.rateLimitService, responseHeaderFilter: s.responseHeaderFilter}
 	return adapter.relayAnthropicStream(ctx, resp, c, account, model, model, startTime, false)
 }
@@ -659,6 +447,17 @@ func (s *GatewayService) handleNonStreamingResponseAnthropicAPIKeyPassthrough(
 	c *gin.Context,
 	account *Account,
 ) (*ClaudeUsage, error) {
+	if account.IsAnthropicPayloadPassthroughEnabled() {
+		result, err := s.relayAnthropicPayload(ctx, resp, c, account, false, time.Now())
+		if result.usageUnavailable {
+			return nil, err
+		}
+		return result.usage, err
+	}
+	return s.handleNonStreamingResponseAnthropicAPIKeyCompatibility(ctx, resp, c, account)
+}
+
+func (s *GatewayService) handleNonStreamingResponseAnthropicAPIKeyCompatibility(ctx context.Context, resp *http.Response, c *gin.Context, account *Account) (*ClaudeUsage, error) {
 	if s.rateLimitService != nil {
 		s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
 	}

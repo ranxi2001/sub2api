@@ -230,6 +230,18 @@ func TestGatewayMessagesClaudeRecoveryTerminalBudget(t *testing.T) {
 				run := runTerminalRecoveryHandler(t, passthrough, true, terminalRecoveryStep{payload: bad}, tc.second)
 				run.upstream.mu.Lock()
 				defer run.upstream.mu.Unlock()
+				if passthrough {
+					require.Equal(t, []int64{9551}, run.upstream.accounts)
+					require.Equal(t, bad, run.rec.Body.String(), "original first payload, without recovery")
+					require.Equal(t, int32(1), run.upstream.closed.Load())
+					run.billing.mu.Lock()
+					defer run.billing.mu.Unlock()
+					require.Len(t, run.billing.commands, 1)
+					require.Equal(t, 11, run.billing.commands[0].InputTokens)
+					require.Equal(t, 2935, run.billing.commands[0].OutputTokens)
+					return
+				}
+
 				require.Equal(t, []int64{9551, 9551}, run.upstream.accounts, "no third request or account switch")
 				require.Equal(t, run.upstream.bodies[0], run.upstream.bodies[1])
 				wantClosed := int32(2)
@@ -298,6 +310,27 @@ func TestGatewayMessagesClaudeRecoveryCompatibility(t *testing.T) {
 				run := runTerminalRecoveryHandler(t, passthrough, tc.enabled, tc.steps...)
 				run.upstream.mu.Lock()
 				defer run.upstream.mu.Unlock()
+				if passthrough {
+					require.Equal(t, []int64{9551}, run.upstream.accounts)
+					require.Equal(t, tc.steps[0].payload, run.rec.Body.String())
+					require.Equal(t, int32(1), run.upstream.closed.Load())
+					run.billing.mu.Lock()
+					defer run.billing.mu.Unlock()
+					if tc.steps[0].status >= 300 {
+						require.Equal(t, tc.steps[0].status, run.rec.Code)
+						require.Empty(t, run.billing.commands)
+						require.Empty(t, run.usage.created)
+					} else {
+						require.Len(t, run.billing.commands, 1)
+						output := 17
+						if tc.steps[0].payload == bad {
+							output = 2935
+						}
+						require.Equal(t, output, run.billing.commands[0].OutputTokens)
+					}
+					return
+				}
+
 				require.Equal(t, tc.want, run.upstream.accounts)
 				require.Equal(t, int32(len(tc.steps)), run.upstream.closed.Load())
 				out := run.rec.Body.String()

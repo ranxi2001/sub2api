@@ -204,6 +204,23 @@ func TestAnthropic413MessagesHTTP(t *testing.T) {
 					// Exercise actual ops middleware, selection, Forward and wire output.
 					router.ServeHTTP(rec, req)
 
+					if variant.passthrough {
+						upstream.mu.Lock()
+						defer upstream.mu.Unlock()
+						if committed {
+							require.Empty(t, upstream.accounts, "no passthrough POST after response commitment")
+							require.True(t, strings.HasPrefix(rec.Body.String(), prefix))
+						} else {
+							require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+							require.Equal(t, "<html>Request body exceeds the 32 MiB limit for Messages requests; fixture-must-not-leak</html>", rec.Body.String())
+							require.Len(t, upstream.accounts, 1)
+						}
+						repo.mu.Lock()
+						defer repo.mu.Unlock()
+						require.Empty(t, repo.mutations)
+						return
+					}
+
 					if !committed {
 						require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, "anthropic_413_wire_status: upstream HTTP 413 must reach the client")
 						require.Contains(t, rec.Result().Header.Get("Content-Type"), "application/json")

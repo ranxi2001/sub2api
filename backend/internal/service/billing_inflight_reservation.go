@@ -75,12 +75,13 @@ type InflightReservation struct {
 	scopeCache InflightScopeReservationCache
 	scopes     []string
 
-	refs        atomic.Int64
-	releaseOnce sync.Once
-	stopOnce    sync.Once
-	closeOnce   sync.Once
-	stopRenew   chan struct{}
-	renewDone   chan struct{}
+	refs            atomic.Int64
+	holdUntilExpiry atomic.Bool
+	releaseOnce     sync.Once
+	stopOnce        sync.Once
+	closeOnce       sync.Once
+	stopRenew       chan struct{}
+	renewDone       chan struct{}
 }
 
 // Amount 预留金额。
@@ -121,6 +122,15 @@ func (r *InflightReservation) HandlerDone() {
 	})
 }
 
+// HoldUntilExpiry keeps existing balance/subscription/key reservations when
+// upstream metering is unknown. It does not invent a debit or extend the TTL.
+// HandlerDone still stops renewal and releases all local resources.
+func (r *InflightReservation) HoldUntilExpiry() {
+	if r != nil {
+		r.holdUntilExpiry.Store(true)
+	}
+}
+
 // Release 立即释放预留（幂等），不论引用计数。
 func (r *InflightReservation) Release() {
 	if r == nil {
@@ -129,6 +139,9 @@ func (r *InflightReservation) Release() {
 	r.stopRenewal()
 	r.releaseOnce.Do(func() {
 		r.refs.Store(0)
+		if r.holdUntilExpiry.Load() {
+			return
+		}
 		relCtx, relCancel := context.WithTimeout(context.Background(), inflightReservationReleaseTimeout)
 		defer relCancel()
 		if r.cache != nil {

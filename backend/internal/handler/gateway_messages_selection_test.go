@@ -81,9 +81,9 @@ func TestGatewayProtocolMessagesHandlerSchedulerToUsage(t *testing.T) {
 	for _, batch := range []bool{false, true} {
 		for _, bound := range []bool{false, true} {
 			for _, revoke := range []bool{false, true} {
-				name := "fallback"
+				name := "passthrough-off/fallback"
 				if batch {
-					name = "load-aware"
+					name = "passthrough-off/load-aware"
 				}
 				if bound {
 					name += "/sticky"
@@ -111,6 +111,7 @@ func TestGatewayProtocolMessagesHandlerSchedulerToUsage(t *testing.T) {
 					groupID := int64(9591)
 					group := &service.Group{ID: groupID, Hydrated: true, Platform: service.PlatformAnthropic, Status: service.StatusActive, RateMultiplier: 1}
 					account := &service.Account{ID: 9592, Platform: service.PlatformGateway, Type: service.AccountTypeGateway,
+						Extra:  map[string]any{"anthropic_passthrough": false},
 						Status: service.StatusActive, Schedulable: true, Concurrency: 2, Priority: 3,
 						Credentials: map[string]any{"upstream_kind": "new_api", "api_key": "synthetic-gateway-key", "base_url": peer.URL + "/tenant/v1",
 							"model_mapping": map[string]any{"claude-sonnet-4.5": "upstream-claude"}},
@@ -147,6 +148,9 @@ func TestGatewayProtocolMessagesHandlerSchedulerToUsage(t *testing.T) {
 					c.Set(string(middleware.ContextKeyAPIKey), key)
 					c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 9594})
 					h.Messages(c)
+					require.NotEqual(t, true, account.Extra["anthropic_passthrough"], "Gateway source has not opted in")
+					require.False(t, c.GetBool("anthropic_payload_passthrough"), "synthetic transport view flag must not opt in")
+
 					require.Equal(t, account.ID, slots.id)
 					require.Equal(t, account.Concurrency, slots.limit)
 					require.Zero(t, slots.active)
@@ -286,6 +290,15 @@ func TestGatewayProtocolMessagesChannelMappingPreservesBindingModel(t *testing.T
 				c.Set(string(middleware.ContextKeyAPIKey), key)
 				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 9599})
 				h.Messages(c)
+				if legacy && mapped {
+					require.Equal(t, http.StatusBadRequest, rec.Code)
+					require.Contains(t, rec.Body.String(), "actual upstream model")
+					require.Zero(t, peerCalls.Load())
+					require.Empty(t, usage.created)
+					require.Zero(t, slots.active)
+					return
+				}
+
 				require.Equal(t, account.ID, slots.id)
 				require.Equal(t, 2, slots.limit)
 				require.Zero(t, slots.active)

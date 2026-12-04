@@ -133,6 +133,13 @@ func TestBuildUpstreamRequestAnthropicAPIKeyPassthrough_ClampsOllamaCloudDeepSee
 	require.Equal(t, "https://ollama.com/v1/messages?beta=true", req.URL.String())
 	require.Equal(t, int64(65535), gjson.GetBytes(wireBody, "max_tokens").Int())
 
+	// Same builder with explicit payload opt-in must preserve the value even
+	// when the compatibility account above clamps it.
+	account.Extra["anthropic_passthrough"] = true
+	_, raw, err := svc.buildUpstreamRequestAnthropicAPIKeyPassthrough(context.Background(), c, account, body, "sk-test")
+	require.NoError(t, err)
+	require.Equal(t, body, raw)
+
 	// 官方 Anthropic（api.anthropic.com）即使 max_tokens 超过 65535 也字节级不变。
 	official := newAnthropicAPIKeyAccountForTest()
 	_, wire, err := svc.buildUpstreamRequestAnthropicAPIKeyPassthrough(
