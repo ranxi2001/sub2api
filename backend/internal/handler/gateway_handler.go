@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	pkgerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/geminicli"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
@@ -31,6 +33,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
 
@@ -145,7 +148,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	defer h.maybeLogCompatibilityFallbackMetrics(reqLog)
 
 	// 读取请求体
-	body, err := readLenientJSONRequestBodyWithPrealloc(c.Request, h.cfg)
+	body, originalPayload, err := pkghttputil.ReadJSONRequestBodyWithOriginal(c.Request, gatewayMaxBodySize(h.cfg))
 	if err != nil {
 		if middleware2.RejectRequestBodyReadError(c, err) {
 			return
@@ -159,6 +162,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		return
 	}
 
+	if _, captured, _, ok := pkghttputil.OriginalMessagesPayload(c.Request.Context()); ok {
+		originalPayload = captured
+	}
 	if len(body) == 0 {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Request body is empty")
 		return
@@ -178,10 +184,12 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	reqStream := parsedReq.Stream
 	bindRequestedReasoningEffort(c, body, reqModel)
 	ensureCompositeTargetPlatform(c, apiKey, reqModel)
+	reasoningPolicyRewrites := false
 	if policyBody, changed, err := applyAnthropicReasoningEffortPolicyForRequest(c, apiKey, body); err != nil {
 		respondOpenAIReasoningEffortPolicyError(c, err, h.errorResponse)
 		return
 	} else if changed {
+		reasoningPolicyRewrites = true
 		if err := parsedReq.ReplaceBody(policyBody); err != nil {
 			reqLog.Warn("gateway.reasoning_effort_policy_parse_failed", zap.Error(err))
 			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to apply reasoning effort policy")
@@ -253,6 +261,26 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 
 	// 获取订阅信息（可能为nil）- 提前获取用于后续检查
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
+
+	var admissionPrelude *messagesAdmissionPrelude
+	if reqStream {
+		admissionPrelude = newMessagesAdmissionPrelude(c.Writer)
+		c.Writer = admissionPrelude
+	}
+	releaseAdmissionPrelude := func(passthrough bool) error {
+		if admissionPrelude == nil {
+			return nil
+		}
+		prelude := admissionPrelude
+		admissionPrelude = nil
+		c.Writer = prelude.ResponseWriter
+		if passthrough {
+			streamStarted = false
+			return nil
+		}
+		return prelude.commit()
+	}
+	defer func() { _ = releaseAdmissionPrelude(false) }()
 
 	// 1. 首先获取用户并发槽位
 	userReleaseFunc, err := h.concurrencyHelper.AcquireUserSlotWithWait(c, subject.UserID, subject.Concurrency, apiKey.ID, apiKey.ConcurrencyLimit, reqStream, &streamStarted)
@@ -505,6 +533,12 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				requestCtx = service.WithAccountSwitchCount(requestCtx, fs.SwitchCount, h.metadataBridgeEnabled())
 			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
+			if err := releaseAdmissionPrelude(false); err != nil {
+				if accountReleaseFunc != nil {
+					accountReleaseFunc()
+				}
+				return
+			}
 			writerSizeBeforeForward := c.Writer.Size()
 			if account.Platform == service.PlatformAntigravity {
 				result, err = h.antigravityGatewayService.ForwardGemini(
@@ -741,6 +775,15 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
 				return
 			}
+			truePassthrough := account.IsAnthropicAPIKeyPassthroughEnabled() || account.IsGateway()
+			if truePassthrough && (reasoningPolicyRewrites || gjson.GetBytes(bytes.TrimPrefix(originalPayload, []byte{0xef, 0xbb, 0xbf}), "model").String() != reqModel || (channelMapping.Mapped && channelMapping.MappedModel != reqModel) || account.ProbePenaltyMinimum() > 0) {
+				// Never silently bypass an enforced rewrite or settlement policy.
+				if selection.Acquired && selection.ReleaseFunc != nil {
+					selection.ReleaseFunc()
+				}
+				h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", "Anthropic passthrough requires the actual upstream model, compatible model/effort policies, and no response-dependent probe penalty", streamStarted)
+				return
+			}
 			setOpsSelectedAccount(c, account.ID, account.Platform)
 
 			// [DEBUG-STICKY] 打印账号选择结果
@@ -754,7 +797,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			)
 
 			// 检查请求拦截（预热请求、SUGGESTION MODE等）
-			if account.IsInterceptWarmupEnabled() {
+			if !truePassthrough && account.IsInterceptWarmupEnabled() {
 				interceptType := detectInterceptType(body, reqModel, parsedReq.MaxTokens, isClaudeCodeClient)
 				if interceptType != InterceptTypeNone {
 					if selection.Acquired && selection.ReleaseFunc != nil {
@@ -906,19 +949,27 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			attemptParsedReq.OnUpstreamAccepted = queueRelease
 			// ===== 用户消息串行队列 END =====
 
-			// 渠道模型映射只作用于本次账号尝试，避免 failover 后污染原始 ParsedRequest。
-			if channelMapping.Mapped {
-				attemptParsedReq.Model = channelMapping.MappedModel
-				if err := attemptParsedReq.ReplaceBody(h.gatewayService.ReplaceModelInBody(attemptParsedReq.Body.Bytes(), channelMapping.MappedModel)); err != nil {
+			if truePassthrough {
+				// Restore the captured payload after routing/policy inspection. Parsed
+				// metadata is sideband only; even the body model is never replaced.
+				attemptParsedReq.Body = service.NewRequestBodyRef(originalPayload)
+				attemptParsedReq.Model = reqModel
+			} else {
+				// 渠道模型映射只作用于本次账号尝试，避免 failover 后污染原始 ParsedRequest。
+				if channelMapping.Mapped {
+					attemptParsedReq.Model = channelMapping.MappedModel
+					if err := attemptParsedReq.ReplaceBody(h.gatewayService.ReplaceModelInBody(attemptParsedReq.Body.Bytes(), channelMapping.MappedModel)); err != nil {
+						h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
+						return
+					}
+				}
+				// Bedrock CC 兼容：清理 body 专有字段 + 过滤 anthropic-beta header，适用于所有转发路径
+				if err := attemptParsedReq.ReplaceBody(h.gatewayService.ApplyBedrockCCCompat(c, attemptParsedReq.Body.Bytes(), attemptParsedReq.Model, account, apiKey.GroupID)); err != nil {
 					h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
 					return
 				}
 			}
-			// Bedrock CC 兼容：清理 body 专有字段 + 过滤 anthropic-beta header，适用于所有转发路径
-			if err := attemptParsedReq.ReplaceBody(h.gatewayService.ApplyBedrockCCCompat(c, attemptParsedReq.Body.Bytes(), attemptParsedReq.Model, account, apiKey.GroupID)); err != nil {
-				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
-				return
-			}
+
 			attemptBody := attemptParsedReq.Body.Bytes()
 
 			// 转发请求 - 根据账号平台分流
@@ -941,6 +992,27 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				attemptedAccountIDs = append(attemptedAccountIDs, account.ID)
 			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
+			if err := releaseAdmissionPrelude(truePassthrough); err != nil {
+				if queueRelease != nil {
+					queueRelease()
+				}
+				if accountReleaseFunc != nil {
+					accountReleaseFunc()
+				}
+				return
+			}
+			if truePassthrough && c.Writer.Written() {
+				if queueRelease != nil {
+					queueRelease()
+				}
+				if accountReleaseFunc != nil {
+					accountReleaseFunc()
+				}
+				// A previous compatibility attempt may already have sent a prelude.
+				// Refuse a new POST instead of mixing it with a passthrough response.
+				h.handleStreamingAwareError(c, http.StatusBadGateway, "api_error", "Cannot begin Anthropic passthrough after the response has started", true)
+				return
+			}
 			writerSizeBeforeForward := c.Writer.Size()
 			var probeResponse *probePenaltyResponse
 			if account.ProbePenaltyMinimum() > 0 {
@@ -1005,6 +1077,15 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// 提交 usage 记录。成功路径与"流中断但 Forward 已观测到 usage 的部分结果"
 			// 错误路径共用：后者若不入账，上游已计量的请求会完全漏记漏计费（#5148）。
 			submitForwardUsage := func(result *service.ForwardResult) {
+				if result == nil {
+					return
+				}
+				if result.UsageUnavailable {
+					service.InflightReservationFromContext(c.Request.Context()).HoldUntilExpiry()
+					reqLog.Error("gateway.upstream_usage_unknown", zap.Int64("account_id", account.ID), zap.String("upstream_request_id", result.RequestID))
+					return
+				}
+
 				h.apiKeyService.ObserveClaudeGroupAntiDistillationUsage(c.Request.Context(), currentAPIKey, account, result, err, body)
 				// 捕获请求信息（用于异步记录，避免在 goroutine 中访问 gin.Context）
 				userAgent := c.GetHeader("User-Agent")
@@ -1072,6 +1153,14 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			}
 
 			if err != nil {
+				if c.GetBool("anthropic_passthrough") {
+					if result != nil {
+						submitForwardUsage(result)
+					}
+					reqLog.Warn("gateway.passthrough_terminated", zap.Int64("account_id", account.ID), zap.Error(err))
+					return
+				}
+
 				// Beta policy block: return 400 immediately, no failover
 				var betaBlockedErr *service.BetaBlockedError
 				if errors.As(err, &betaBlockedErr) {
