@@ -32,9 +32,62 @@ const requests = [], errors = [], blocked = []
 const startupProbes = []
 let productionStartAttempted = false
 let server, browser, stage = 'prepare'
+let diagnosticPage, exportedTarget, adminLoggedIn = false, complianceAccepted = false
+let refreshClickCompleted = false, recordResponseObserved = false
+const refreshObservations = []
 const requireFrontend = createRequire(path.join(root, 'package.json'))
 const { createServer } = requireFrontend('vite')
 const { chromium } = await import(pathToFileURL(process.env.SUB2API_PLAYWRIGHT_MODULE).href)
+
+function safeBrowserError(error) {
+  const name = ['TimeoutError', 'Error', 'AssertionError'].includes(error?.name) ? error.name : 'Unclassified'
+  const message = typeof error?.message === 'string' ? error.message : ''
+  // Match locally; neither the raw message nor any captured substring leaves.
+  const category = /strict mode violation/.test(message) ? 'locator_not_unique'
+    : /intercepts pointer events/.test(message) ? 'pointer_intercepted'
+      : /Target page, context or browser has been closed/.test(message) ? 'page_closed'
+        : name === 'TimeoutError' ? 'timeout' : name === 'AssertionError' ? 'assertion' : 'unclassified'
+  return { name, category }
+}
+async function refreshDiagnostics(page) {
+  if (!page || page.isClosed()) return { available: false }
+  try {
+    const candidates = await page.getByRole('button', { name: 'Refresh', exact: true }).evaluateAll(nodes => ({
+      count: Math.min(nodes.length, 100), count_capped: nodes.length > 100,
+      candidates: nodes.slice(0, 5).map(node => {
+        const style = getComputedStyle(node)
+        return { visible: node.getClientRects().length > 0 && style.visibility !== 'hidden' && style.display !== 'none', enabled: !node.disabled && node.getAttribute('aria-disabled') !== 'true' }
+      }),
+    }))
+    const ui = await page.evaluate(() => {
+      const visible = node => !!node && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none'
+      const dialogs = [...document.querySelectorAll('[role="dialog"]')]
+      const lang = document.documentElement.lang.toLowerCase()
+      return {
+        locale: lang.startsWith('en') ? 'en' : lang.startsWith('zh') ? 'zh' : 'other',
+        visible_dialog_count: Math.min(dialogs.filter(visible).length, 20),
+        compliance_input_visible: visible(document.querySelector('#admin-compliance-phrase')),
+        announcement_dismiss_visible: visible(document.querySelector('[data-testid="announcement-popup-dismiss"]')),
+        usage_tabs_visible: [...document.querySelectorAll('[data-testid="usage-detail-tab"]')].some(visible),
+        login_fields_present: !!document.querySelector('#email, #password, input[type="password"]'),
+      }
+    })
+    return { available: true, exact_refresh: candidates, ...ui }
+  } catch { return { available: false } }
+}
+async function safeUsageFailureScreenshot() {
+  if (!diagnosticPage || diagnosticPage.isClosed() || !adminLoggedIn || !complianceAccepted || !exportedTarget) return 'not_eligible'
+  try {
+    // No login, token/config page, arbitrary return URL or changed filters.
+    if (diagnosticPage.url() !== exportedTarget || new URL(exportedTarget).origin !== origin || new URL(exportedTarget).pathname !== '/admin/usage') return 'route_guard_rejected'
+    if (await diagnosticPage.locator('#email, #password, input[type="password"]').count()) return 'login_field_guard_rejected'
+    await diagnosticPage.screenshot({
+      path: path.join(output, 'e2e-usage-failure.png'), fullPage: true,
+      mask: [diagnosticPage.locator('input, textarea, [contenteditable]')],
+    })
+    return 'captured_synthetic_usage'
+  } catch { return 'capture_unavailable' }
+}
 
 function docker(args, options = {}) {
   try { return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim() }
@@ -127,6 +180,7 @@ try {
   fixture('seed')
   const expected = JSON.parse(await readFile(path.join(output, 'e2e-expected.json'), 'utf8'))
   assert.equal(expected.head, head)
+  exportedTarget = expected.url
   const mail = await readFile(path.join(output, 'e2e-mail.html'), 'utf8')
   stage = 'ordinary production server'
   const env = {
@@ -163,6 +217,7 @@ try {
   browser = await chromium.launch({ headless: true })
   stage = 'anonymous mail link and login'
   const ctx = await context(), page = await ctx.newPage()
+  diagnosticPage = page
   page.on('pageerror', err => errors.push(err.message))
   page.on('response', response => {
     const url = new URL(response.url())
@@ -190,10 +245,13 @@ try {
   // expected.url here would conceal a lost redirect/filter regression.
   const recordResponse = page.waitForResponse(r => {
     const url = new URL(r.url())
-    return url.pathname === '/api/v1/admin/ops/errors' && url.searchParams.get('report_key') === target.searchParams.get('report_key') && r.status() === 200
+    const matches = url.pathname === '/api/v1/admin/ops/errors' && url.searchParams.get('report_key') === target.searchParams.get('report_key') && r.status() === 200
+    if (matches) recordResponseObserved = true
+    return matches
   })
   void recordResponse.catch(() => {}) // still awaited below; avoid an unhandled rejection during a failed login
   const adminToken = await login(page, 'admin')
+  adminLoggedIn = true
   await page.waitForURL(url => url.pathname + url.search === target.pathname + target.search)
   const loginReturnURL = page.url()
   assert.equal(new URL(loginReturnURL).pathname + new URL(loginReturnURL).search, target.pathname + target.search, 'login itself must retain the complete mail filters')
@@ -206,11 +264,19 @@ try {
   await page.locator('#admin-compliance-phrase').waitFor({ state: 'hidden' })
   const complianceReturnURL = page.url()
   assert.equal(new URL(complianceReturnURL).pathname + new URL(complianceReturnURL).search, target.pathname + target.search, 'compliance acceptance must retain the original destination')
-  stage = 'full UsageView production HTTP and SQL records'
+  complianceAccepted = true
+  stage = 'refresh locator inspection'
+  refreshObservations.push({ point: 'before_click', ...await refreshDiagnostics(page) })
   // The real compliance dialog does not replay previously blocked requests.
   // Retry through the existing page control, without replacing route or filters.
+  stage = 'refresh click'
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-  const response = await recordResponse, body = await response.json(), data = body.data
+  refreshClickCompleted = true
+  stage = 'admin ops response wait'
+  const response = await recordResponse
+  stage = 'admin ops response decode'
+  const body = await response.json(), data = body.data
+  stage = 'admin ops response body assertions'
   assert.equal(data.total, expected.count)
   assert.equal(data.insights.total, expected.count)
   assert.deepEqual(data.items.map(row => row.id).sort((a, b) => a - b), expected.ids)
@@ -222,6 +288,7 @@ try {
   assert.equal(row.account_id, expected.account_id)
   assert.equal(row.group_id, expected.group_id)
   assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, target.pathname + target.search)
+  stage = 'UsageView DOM assertions'
   await page.getByTestId('error-report-details').waitFor()
   assert.match(await page.getByTestId('error-report-details').innerText(), /Concurrency limit of 20/)
   await page.screenshot({ path: path.join(output, 'e2e-usage-admin.png'), fullPage: true })
@@ -263,8 +330,12 @@ try {
     // and typed state/status fields leave the bounded in-memory raw capture.
     await writeFile(path.join(output, 'e2e-startup.json'), JSON.stringify({ head, probes: startupProbes, ...startupDiagnostics(prefix) }, null, 2))
   }
+  if (adminLoggedIn && complianceAccepted) {
+    refreshObservations.push({ point: 'failure', ...await refreshDiagnostics(diagnosticPage) })
+  }
+  const failureScreenshot = await safeUsageFailureScreenshot()
   // Do not serialize Playwright request bodies, JWTs, server env or Docker logs.
-  await writeFile(path.join(output, 'e2e-failure.json'), JSON.stringify({ head, stage, assertion: error instanceof assert.AssertionError ? error.message : 'See failing fixture stage; private request/config details withheld', requests }, null, 2))
+  await writeFile(path.join(output, 'e2e-failure.json'), JSON.stringify({ head, stage, error: safeBrowserError(error), refresh_click_completed: refreshClickCompleted, record_response_observed: recordResponseObserved, refresh_observations: refreshObservations, failure_screenshot: failureScreenshot, requests }, null, 2))
   throw new Error(`issue1166 end-to-end evidence failed at ${stage}`)
 } finally {
   await browser?.close()
