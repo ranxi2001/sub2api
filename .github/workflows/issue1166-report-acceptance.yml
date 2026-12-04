@@ -65,6 +65,13 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Build production server and run named production-package regressions
         run: python3 .github/scripts/issue1166-acceptance.py backend
+      - name: Transfer exact production and isolated fixture binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue1166-e2e-binaries-${{ env.EXPECTED_HEAD_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/issue1166-e2e-binaries.tgz
+          retention-days: 14
+          if-no-files-found: error
       - name: Upload raw results and synthetic mail snapshots even on failure
         if: always()
         uses: actions/upload-artifact@v4
@@ -96,6 +103,10 @@ jobs:
         with:
           name: issue1166-backend-${{ env.EXPECTED_HEAD_SHA }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/issue1166-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: issue1166-e2e-binaries-${{ env.EXPECTED_HEAD_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
       - uses: pnpm/action-setup@v6
         with:
           version: 9
@@ -119,6 +130,13 @@ jobs:
         run: |
           set -euo pipefail
           node .github/scripts/issue1166-report-evidence.mjs 2>&1 | tee "$OPS_REPORT_EVIDENCE_DIR/browser.log"
+      - name: Actual mailed link through login, full UsageView, HTTP and PostgreSQL
+        shell: bash
+        env:
+          SUB2API_PLAYWRIGHT_MODULE: ${{ runner.temp }}/issue1166-browser/node_modules/playwright/index.mjs
+        run: |
+          set -euo pipefail
+          node .github/scripts/issue1166-e2e.mjs 2>&1 | tee "$OPS_REPORT_EVIDENCE_DIR/e2e.log"
           python3 .github/scripts/issue1166-acceptance.py verify
       - name: Upload raw results, mail snapshots and native screenshots
         if: always()

@@ -1,0 +1,218 @@
+// Remote-only journey through the actual app entry, auth, admin middleware,
+// HTTP handlers and PostgreSQL. Only the mail transport is captured by the seed.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { randomBytes, createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
+import { mkdir, readFile, writeFile, chmod } from 'node:fs/promises'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+assert.equal(process.env.GITHUB_ACTIONS, 'true', 'remote CI only')
+const repo = process.cwd(), root = path.join(repo, 'frontend')
+const output = process.env.OPS_REPORT_EVIDENCE_DIR
+const privateDir = path.join(process.env.RUNNER_TEMP, 'issue1166-e2e-private')
+const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+assert.equal(head, process.env.EXPECTED_HEAD_SHA)
+assert.equal((await readFile(path.join(output, 'head.txt'), 'utf8')).trim(), head)
+await mkdir(privateDir, { recursive: true, mode: 0o700 })
+await mkdir(path.join(privateDir, 'data'), { mode: 0o700 })
+execFileSync('tar', ['-xzf', path.join(process.env.RUNNER_TEMP, 'issue1166-e2e-binaries.tgz'), '-C', privateDir])
+for (const name of ['issue1166-server', 'issue1166-fixture']) await chmod(path.join(privateDir, name), 0o755)
+const build = JSON.parse(await readFile(path.join(output, 'production-build.json'), 'utf8'))
+assert.equal(build.head, head)
+assert.equal(createHash('sha256').update(await readFile(path.join(privateDir, 'issue1166-server'))).digest('hex'), build.sha256)
+const prefix = `issue1166-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`
+const network = `${prefix}-isolated`, containers = []
+const origin = 'http://127.0.0.1:4317', api = 'http://127.0.0.1:18086'
+const password = randomBytes(24).toString('hex')
+const requests = [], errors = [], blocked = []
+let server, browser, stage = 'prepare'
+const requireFrontend = createRequire(path.join(root, 'package.json'))
+const { createServer } = requireFrontend('vite')
+const { chromium } = await import(pathToFileURL(process.env.SUB2API_PLAYWRIGHT_MODULE).href)
+
+function docker(args, options = {}) {
+  try { return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim() }
+  catch (error) {
+    const fixedStage = String(error.stderr || '').match(/issue1166 fixture failed stage=([a-z-]+)/)?.[1]
+    if (fixedStage) stage += ` / fixture:${fixedStage}`
+    throw new Error(`isolated Docker operation failed at ${stage}; private credentials/logs withheld`)
+  }
+}
+async function until(check, label) {
+  for (let i = 0; i < 60; i++) {
+    if (await check()) return
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  }
+  throw new Error(`fixture readiness failed: ${label}`)
+}
+const user = `${process.getuid()}:${process.getgid()}`
+function fixture(mode) {
+  return docker(['run', '--rm', '--network', network, '--user', user,
+    '-e', 'ISSUE1166_ISOLATED=1', '-e', 'EXPECTED_HEAD_SHA', '-e', 'ISSUE1166_PASSWORD',
+    '-v', `${privateDir}:/fixture:ro`, '-v', `${output}:/evidence`,
+    'alpine:3.22', '/fixture/issue1166-fixture', mode], { env: { ...process.env, ISSUE1166_PASSWORD: password } })
+}
+async function context() {
+  const ctx = await browser.newContext({ viewport: { width: 1500, height: 1050 }, locale: 'en-US', timezoneId: 'UTC' })
+  await ctx.addInitScript(() => { try { localStorage.setItem('sub2api_locale', 'en') } catch { /* about:blank mail document */ } })
+  // No API fulfillment, auth injection, fake route or synthetic response.
+  await ctx.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin === origin) return route.continue()
+    blocked.push(url.origin) // never record credentials/query strings
+    return route.abort()
+  })
+  return ctx
+}
+async function login(page, role) {
+  await page.locator('#email').fill(`${role}@example.invalid`)
+  await page.locator('#password').fill(password)
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/auth/login' && r.request().method() === 'POST')
+  await page.locator('form button[type="submit"]').click()
+  const result = await response
+  assert.equal(result.status(), 200, 'normal production password login must succeed')
+  // Validate identity without retaining password/token/auth response bodies.
+  const body = await result.json()
+  assert.equal(body.data.user.role, role)
+  return body.data.access_token
+}
+try {
+  // Pull before creating the internal-only application network.
+  for (const image of ['postgres:16-alpine', 'redis:7-alpine', 'alpine:3.22']) docker(['pull', image])
+  docker(['network', 'create', '--internal', network])
+  assert.equal(JSON.parse(docker(['network', 'inspect', network]))[0].Internal, true)
+  for (const [suffix, alias, image, env] of [
+    ['pg', 'issue1166-pg', 'postgres:16-alpine', ['-e', 'POSTGRES_USER=fixture', '-e', 'POSTGRES_PASSWORD=fixture', '-e', 'POSTGRES_DB=issue1166_e2e']],
+    ['redis', 'issue1166-redis', 'redis:7-alpine', []],
+  ]) {
+    const name = `${prefix}-${suffix}`
+    docker(['run', '-d', '--name', name, '--network', network, '--network-alias', alias, ...env, image])
+    containers.push(name)
+  }
+  stage = 'database readiness'
+  await until(() => { try { docker(['exec', `${prefix}-pg`, 'pg_isready', '-U', 'fixture', '-d', 'issue1166_e2e']); return true } catch { return false } }, 'PostgreSQL')
+  stage = 'seed and actual report mail export'
+  fixture('seed')
+  const expected = JSON.parse(await readFile(path.join(output, 'e2e-expected.json'), 'utf8'))
+  assert.equal(expected.head, head)
+  const mail = await readFile(path.join(output, 'e2e-mail.html'), 'utf8')
+  stage = 'ordinary production server'
+  const env = {
+    AUTO_SETUP: 'true', DATA_DIR: '/data', TZ: 'UTC', SERVER_HOST: '0.0.0.0', SERVER_PORT: '8080', SERVER_MODE: 'release',
+    DATABASE_HOST: 'issue1166-pg', DATABASE_PORT: '5432', DATABASE_USER: 'fixture', DATABASE_PASSWORD: 'fixture', DATABASE_DBNAME: 'issue1166_e2e', DATABASE_SSLMODE: 'disable',
+    REDIS_HOST: 'issue1166-redis', REDIS_PORT: '6379', ADMIN_EMAIL: 'admin@example.invalid', ADMIN_PASSWORD: password,
+    JWT_SECRET: randomBytes(48).toString('hex'), SERVER_FRONTEND_URL: origin,
+  }
+  const envFile = path.join(privateDir, 'server.env')
+  await writeFile(envFile, Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n'), { mode: 0o600 })
+  const name = `${prefix}-server`
+  docker(['run', '-d', '--name', name, '--network', network, '--user', user, '--workdir', '/data',
+    '-p', '127.0.0.1:18086:8080', '--env-file', envFile, '-v', `${privateDir}:/fixture:ro`,
+    '-v', `${privateDir}/data:/data`, 'alpine:3.22', '/fixture/issue1166-server'])
+  containers.push(name)
+  await until(async () => { try { return (await fetch(`${api}/health`, { signal: AbortSignal.timeout(1000) })).ok } catch { return false } }, 'ordinary server')
+  process.chdir(root)
+  process.env.VITE_DEV_PROXY_TARGET = api
+  process.env.VITE_DEV_PORT = '4317'
+  server = await createServer({ root, configFile: path.join(root, 'vite.config.ts'), server: { host: '127.0.0.1', port: 4317, strictPort: true } })
+  await server.listen()
+  browser = await chromium.launch({ headless: true })
+  stage = 'anonymous mail link and login'
+  const ctx = await context(), page = await ctx.newPage()
+  page.on('pageerror', err => errors.push(err.message))
+  page.on('response', response => {
+    const url = new URL(response.url())
+    if (url.pathname.startsWith('/api/')) requests.push({ method: response.request().method(), path: url.pathname, status: response.status() })
+  })
+  await page.setContent(mail)
+  const link = page.locator(`a[href=${JSON.stringify(expected.url)}]`)
+  assert.equal(await link.count(), 1, 'click the actual exported error row')
+  await link.click()
+  await page.waitForURL(url => url.pathname === '/login')
+  const target = new URL(expected.url)
+  assert.equal(new URL(page.url()).searchParams.get('redirect'), target.pathname + target.search)
+  const apiQuery = new URLSearchParams(target.search)
+  apiQuery.delete('tab')
+  apiQuery.set('start_time', apiQuery.get('start_date')); apiQuery.delete('start_date')
+  apiQuery.set('end_time', apiQuery.get('end_date')); apiQuery.delete('end_date')
+  apiQuery.set('usage_insights', 'true'); apiQuery.set('view', 'all')
+  const errorAPI = `${origin}/api/v1/admin/ops/errors?${apiQuery}`
+  const anonymous = await ctx.request.get(errorAPI)
+  assert.equal(anonymous.status(), 401, 'anonymous HTTP negative control')
+  const anonymousBody = await anonymous.json()
+  assert.equal(anonymousBody.code, 'UNAUTHORIZED')
+  assert.equal(anonymousBody.data?.items, undefined)
+  const adminToken = await login(page, 'admin')
+  // Exercise, rather than bypass, the production administrator compliance gate.
+  await page.locator('#admin-compliance-phrase').waitFor()
+  await page.locator('#admin-compliance-phrase').fill('I have read, understood, and agree to the Sub2API Deployment and Operation Compliance Commitment')
+  const ack = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/admin/compliance/accept')
+  await page.locator('[role="dialog"] button.btn-primary').click()
+  assert.equal((await ack).status(), 200)
+  stage = 'full UsageView production HTTP and SQL records'
+  const recordResponse = page.waitForResponse(r => {
+    const url = new URL(r.url())
+    return url.pathname === '/api/v1/admin/ops/errors' && url.searchParams.get('report_key') === target.searchParams.get('report_key') && r.status() === 200
+  })
+  await page.goto(expected.url)
+  const response = await recordResponse, body = await response.json(), data = body.data
+  assert.equal(data.total, expected.count)
+  assert.equal(data.insights.total, expected.count)
+  assert.deepEqual(data.items.map(row => row.id).sort((a, b) => a - b), expected.ids)
+  assert.equal(data.insights.details.length, 1)
+  const row = data.insights.details[0]
+  assert.equal(row.reason, 'Concurrency limit of 20 reached; retry after 3 seconds')
+  assert.equal(row.model, 'model/a + 漢')
+  assert.equal(row.code, 'rate_limit_exceeded')
+  assert.equal(row.account_id, expected.account_id)
+  assert.equal(row.group_id, expected.group_id)
+  assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, target.pathname + target.search)
+  await page.getByTestId('error-report-details').waitFor()
+  assert.match(await page.getByTestId('error-report-details').innerText(), /Concurrency limit of 20/)
+  await page.screenshot({ path: path.join(output, 'e2e-usage-admin.png'), fullPage: true })
+  // Real tokens are only held in memory, never put in evidence or request logs.
+  assert.ok(adminToken)
+  const negative = [401]
+  for (const role of ['user', 'observer']) {
+    stage = `${role} negative control`
+    const wrong = await context(), wrongPage = await wrong.newPage()
+    await wrongPage.goto(expected.url)
+    await wrongPage.waitForURL(url => url.pathname === '/login')
+    const token = await login(wrongPage, role)
+    assert.ok(token)
+    await wrongPage.waitForURL(url => url.pathname === '/dashboard')
+    // Use the logged-in browser's IP/UA and its genuinely issued JWT, so a
+    // session-binding rejection cannot masquerade as the wrong-role oracle.
+    const denied = await wrongPage.evaluate(async ({ url, token }) => {
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+      const body = await response.json()
+      return { status: response.status, hasItems: body.data?.items !== undefined, code: body.code }
+    }, { url: errorAPI, token })
+    assert.equal(denied.status, 403, 'wrong-role production middleware must deny')
+    assert.equal(denied.code, 'FORBIDDEN')
+    assert.equal(denied.hasItems, false)
+    negative.push(denied.status)
+    await wrong.close()
+  }
+  assert.deepEqual(errors, [])
+  await writeFile(path.join(output, 'e2e-browser.json'), JSON.stringify({ head, request_url: response.url(), ids: data.items.map(item => item.id), count: data.total, report_count: data.insights.total, negative_statuses: negative, requests, blocked_external_origins: [...new Set(blocked)] }, null, 2))
+  stage = 'independent database count and ID oracle'
+  fixture('verify')
+  const db = JSON.parse(await readFile(path.join(output, 'e2e-db.json'), 'utf8'))
+  assert.equal(db.count, expected.count)
+  assert.deepEqual(db.ids, expected.ids)
+  await writeFile(path.join(output, 'e2e-complete.json'), JSON.stringify({ head, production_server_sha256: build.sha256, real_password_login: true, full_usage_view: true, actual_http_postgresql: true, negative_statuses: negative, count: db.count, screenshot: 'e2e-usage-admin.png' }, null, 2))
+} catch (error) {
+  // Do not serialize Playwright request bodies, JWTs, server env or Docker logs.
+  await writeFile(path.join(output, 'e2e-failure.json'), JSON.stringify({ head, stage, assertion: error instanceof assert.AssertionError ? error.message : 'See failing fixture stage; private request/config details withheld', requests }, null, 2))
+  throw new Error(`issue1166 end-to-end evidence failed at ${stage}`)
+} finally {
+  await browser?.close()
+  await server?.close()
+  process.chdir(repo)
+  for (const name of containers.reverse()) { try { docker(['stop', '--time', '2', name]) } catch {} }
+  // No project/cache/reserve cleanup. Fixture directories and stopped isolated
+  // containers remain for this disposable runner's teardown; never upload secrets.
+}

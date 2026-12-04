@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = "github.com/Wei-Shaw/sub2api/internal/"
@@ -134,6 +135,15 @@ def main():
         go_tests(output, "go-unit", "unit", UNIT)
         go_tests(output, "go-sql", "integration", SQL)
         mail_exports(output)
+        # CI-only seeder/oracle; the browser still talks to the exact ordinary
+        # production server built above, with real auth/routes/repositories.
+        fixture = Path(os.environ["RUNNER_TEMP"]) / "issue1166-fixture"
+        run(output, "e2e-fixture-build", ["go", "build", "-tags=issue1166fixture", "-trimpath",
+                                        "-o", str(fixture), "./cmd/issue1166-fixture"], ROOT / "backend",
+            {**os.environ, "CGO_ENABLED": "0"})
+        with tarfile.open(Path(os.environ["RUNNER_TEMP"]) / "issue1166-e2e-binaries.tgz", "w:gz") as archive:
+            archive.add(binary, arcname=binary.name)
+            archive.add(fixture, arcname=fixture.name)
         save(output, "backend-complete.json", {"head": actual, "required_unit_tests": UNIT, "required_sql_tests": SQL})
     elif mode == "frontend":
         require(json.loads((output / "backend-complete.json").read_text())["head"] == actual, "backend evidence mismatch")
@@ -159,12 +169,18 @@ def main():
         require(set(ui["captures"]) == expected_png, "missing captures")
         for name in expected_png:
             require((output / name).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"invalid screenshot: {name}")
+        e2e = json.loads((output / "e2e-complete.json").read_text())
+        require(e2e["head"] == actual and e2e["real_password_login"] and e2e["full_usage_view"] and e2e["actual_http_postgresql"], "missing real browser/HTTP/DB chain")
+        require(e2e["negative_statuses"] == [401, 403, 403] and e2e["count"] == 3, "end-to-end controls/count failed")
+        db = json.loads((output / "e2e-db.json").read_text())
+        require(db["head"] == actual and db["independent_sql_oracle"] and db["count"] == e2e["count"], "missing independent database oracle")
+        require((output / "e2e-usage-admin.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "missing actual full-page capture")
         manifest = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in output.iterdir() if path.is_file()}
         summary = {"head": actual, "captured_files_sha256": manifest,
-                   "remaining_gate": "Anonymous login -> administrator -> UsageView -> real HTTP handler -> isolated PostgreSQL has separate component/package tests, not one end-to-end execution. Human screenshot review/native PR attachments remain pending."}
+                   "remaining_gate": "Human review of synthetic exported mail, full browser/HTTP/DB evidence and native PR screenshot attachments remains pending; existing main CI gates still apply."}
         save(output, "evidence-manifest.json", summary)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as target:
-            target.write(f"Issue1166 evidence generated for `{actual}`. Required named tests and six screenshots verified.\n\nRemaining gate: {summary['remaining_gate']}\n")
+            target.write(f"Issue1166 evidence generated for `{actual}`. Named tests, seven screenshots and the real login/HTTP/PostgreSQL journey verified.\n\nRemaining gate: {summary['remaining_gate']}\n")
     else:
         raise RuntimeError("expected backend, frontend or verify")
 
