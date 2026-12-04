@@ -244,13 +244,12 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 // One policy for canonical and coupon confirmations. Coupon callers evaluate
 // this predicate while holding the order row lock in their financial transaction.
 func paymentRecoveryEligibility(ctx context.Context, o *dbent.PaymentOrder, pk string, now time.Time) predicate.PaymentOrder {
-	grace := now.Add(-paymentGraceMinutes * time.Minute)
+	expired := paymentorder.StatusEQ(OrderStatusExpired)
 	if pk == payment.TypeBEpusdt && psSnapshotStringValue(o.ProviderSnapshot["collection_mode"]) == "embedded" {
 		// Match the collection engine's three-hour historical scan window.
 		// Chain confirmations and callback retries can exceed the fiat grace.
-		grace = now.Add(-bepusdtOrderRecoveryWindow)
+		expired = paymentorder.And(expired, paymentorder.UpdatedAtGTE(now.Add(-bepusdtOrderRecoveryWindow)))
 	}
-	expired := paymentorder.And(paymentorder.StatusEQ(OrderStatusExpired), paymentorder.UpdatedAtGTE(grace))
 	if payment.GetBasePaymentType(pk) == payment.TypeEasyPay {
 		expired = paymentorder.And(paymentorder.StatusEQ(OrderStatusExpired), paymentorder.ExpiresAtGTE(now.Add(-easyPayOrderRecoveryWindow)))
 	}
