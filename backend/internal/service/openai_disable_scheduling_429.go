@@ -298,6 +298,10 @@ func openAI429LeaseObservation(ctx context.Context, lease *openAIWSConnLease) co
 	if lease != nil && lease.conn != nil {
 		observed = lease.conn.createdAt()
 	}
+	return openAI429NativeWSObservation(ctx, observed)
+}
+
+func openAI429NativeWSObservation(ctx context.Context, observed time.Time) context.Context {
 	ctx = context.WithValue(ctx, openAI429HTTPObservedAtKey{}, time.Time{})
 	return context.WithValue(ctx, openAI429WeeklyObservedAtKey{}, observed)
 }

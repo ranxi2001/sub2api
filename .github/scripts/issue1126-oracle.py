@@ -95,6 +95,13 @@ else:
         required += [(service, "TestIssue1126HTTPQuotaResetObservationScope/" + name) for name in (
             "no_headers", "expired_weekly", "fresh_weekly", "invalid_weekly",
             "nonweekly", "missing_receipt", "native_ws", "top_level")]
+        required += [(service, "TestIssue1126HTTPQuotaResetMixedWindowScope/" + window + "_weekly/" + name)
+                     for window in ("primary", "secondary") for name in (
+                         "mixed_explicit_5h", "mixed_no_event_window", "mixed_weekly99", "mixed_weekly_zero",
+                         "explicit_5h_only", "explicit_weekly_only", "both_expired", "neighbor_low",
+                         "neighbor_unknown", "neighbor_missing_reset", "neighbor_unidentified", "neighbor_duplicate",
+                         "event_null", "event_string")]
+        required += [(service, "TestIssue1126NativeWSPassthroughObservationScope")]
         required += [(service + "/openai_ws_v2", "TestIssue1126BufferedRateLimitsDeliveryBoundary/" + name)
                      for name in ("rejected", "delivered")]
         recovery = "TestIssue1126RecoverableAuthRefreshRequiresFreshValidationAndEventFence/"

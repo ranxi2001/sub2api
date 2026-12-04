@@ -2082,12 +2082,39 @@ func openAIHTTPStream429AccountErrorBody(ctx context.Context, account *Account, 
 	if _, present, valid := openAI429WeeklyHeaderUsage(headers); !present || !valid {
 		return payload
 	}
+	if window := gjson.GetBytes(payload, "response.error.limit_window_minutes"); window.Exists() &&
+		(window.Type != gjson.Number || window.Float() != 7*24*60) {
+		return payload // An explicit nonweekly or unknown event scope owns its reset.
+	}
 	for _, window := range []string{"primary", "secondary"} {
 		prefix := "x-codex-" + window + "-"
 		minutes, _ := strconv.Atoi(headers.Get(prefix + "window-minutes"))
 		seconds, err := strconv.ParseInt(headers.Get(prefix+"reset-after-seconds"), 10, 64)
 		if minutes != 7*24*60 || err != nil || observed.Add(time.Duration(seconds)*time.Second).After(now) {
 			continue
+		}
+		for _, other := range []string{"primary", "secondary"} {
+			if other == window {
+				continue
+			}
+			otherPrefix := "x-codex-" + other + "-"
+			windows := headers.Values(otherPrefix + "window-minutes")
+			usage := headers.Values(otherPrefix + "used-percent")
+			resets := headers.Values(otherPrefix + "reset-after-seconds")
+			if len(windows)+len(usage)+len(resets) == 0 {
+				continue // The legacy expiry exception has no competing observation.
+			}
+			if len(windows) != 1 || len(usage) != 1 || len(resets) != 1 {
+				return payload
+			}
+			otherMinutes, windowErr := strconv.Atoi(windows[0])
+			used, usageErr := strconv.ParseFloat(usage[0], 64)
+			reset, resetErr := strconv.ParseInt(resets[0], 10, 64)
+			if windowErr != nil || otherMinutes <= 0 || usageErr != nil || !validOpenAI429Percent(used) ||
+				resetErr != nil || reset <= 0 || reset > 7*24*60*60 ||
+				(used >= 100 && observed.Add(time.Duration(reset)*time.Second).After(now)) {
+				return payload // Unknown or still-exhausted neighbors cannot be overruled by weekly expiry.
+			}
 		}
 		body, err := sjson.DeleteBytes(payload, "response.error.resets_at")
 		if err != nil {
