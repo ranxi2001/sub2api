@@ -75,9 +75,20 @@ func (s *OpenAIGatewayService) RestoreOpenAIReadableShadow(ctx context.Context, 
 	}
 	state := openAIRecoveryShadowState{lookup: "not_consulted", epoch: "not_checked"}
 	defer func() { restoredCtx = context.WithValue(restoredCtx, openAIRecoveryShadowStateKey{}, state) }()
-	if s == nil || s.settingService == nil || openAI409HasReadableIntent(body) ||
-		isOpenAIResponsesCompactPath(c) || isOpenAINativeCompactionV2(c) ||
-		!utf8.Valid(body) || !openAIEncryptedJSONUnambiguous(body) {
+	if s == nil || s.settingService == nil || isOpenAIResponsesCompactPath(c) || isOpenAINativeCompactionV2(c) {
+		return ctx, body
+	}
+	// These request-scoped prerequisites cannot be supplied by scanning body.
+	// Keep the persisted Beta read below the body checks: it is not a cached
+	// request snapshot and must still observe a concurrent disable fail-closed.
+	store, hasStore := s.cache.(OpenAIReadableShadowCache)
+	epochs, hasEpoch := s.cache.(OpenAIAgentRecoveryEpochCache)
+	keyID := getAPIKeyIDFromContext(c)
+	userID := openAIReadableRecoveryUser(c, keyID)
+	if !hasStore || !hasEpoch || keyID <= 0 || userID <= 0 || session == "" {
+		return ctx, body
+	}
+	if openAI409HasReadableIntent(body) || !utf8.Valid(body) || !openAIEncryptedJSONUnambiguous(body) {
 		return ctx, body
 	}
 	items := openAIAgentRecoveryItemDigests(body)
@@ -91,21 +102,15 @@ func (s *OpenAIGatewayService) RestoreOpenAIReadableShadow(ctx context.Context, 
 			return ctx, body
 		}
 	}
-	keyID := getAPIKeyIDFromContext(c)
-	r := &openAIAgentRecoveryRequest{keyID: keyID, userID: openAIReadableRecoveryUser(c, keyID),
+	r := &openAIAgentRecoveryRequest{keyID: keyID, userID: userID,
 		groupID: getOpenAIGroupIDFromContext(c), session: session, shadowModel: gjson.GetBytes(body, "model").String()}
-	store, ok := s.cache.(OpenAIReadableShadowCache)
-	if !ok || r.userID <= 0 || r.keyID <= 0 || r.session == "" || r.shadowModel == "" ||
+	if r.shadowModel == "" ||
 		!s.settingService.IsOpenAI409OmitEncryptedHistoryEnabled(ctx) {
 		return ctx, body
 	}
 	storeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	task := r.shadowTaskKey(items[0])
-	epochs, ok := s.cache.(OpenAIAgentRecoveryEpochCache)
-	if !ok {
-		return ctx, body
-	}
 	var epoch string
 	state.lookup, state.epoch = "miss", "unknown"
 	for {
