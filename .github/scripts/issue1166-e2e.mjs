@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { mkdir, readFile, writeFile, chmod } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { probeFailure, startupDiagnostics } from './issue1166-startup-diagnostics.mjs'
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'remote CI only')
 const repo = process.cwd(), root = path.join(repo, 'frontend')
@@ -27,6 +28,8 @@ const network = `${prefix}-isolated`, containers = []
 const origin = 'http://127.0.0.1:4317', api = 'http://127.0.0.1:18086'
 const password = randomBytes(24).toString('hex')
 const requests = [], errors = [], blocked = []
+const startupProbes = []
+let productionStartAttempted = false
 let server, browser, stage = 'prepare'
 const requireFrontend = createRequire(path.join(root, 'package.json'))
 const { createServer } = requireFrontend('vite')
@@ -108,11 +111,22 @@ try {
   const envFile = path.join(privateDir, 'server.env')
   await writeFile(envFile, Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n'), { mode: 0o600 })
   const name = `${prefix}-server`
+  productionStartAttempted = true
   docker(['run', '-d', '--name', name, '--network', network, '--user', user, '--workdir', '/data',
     '-p', '127.0.0.1:18086:8080', '--env-file', envFile, '-v', `${privateDir}:/fixture:ro`,
     '-v', `${privateDir}/data:/data`, 'alpine:3.22', '/fixture/issue1166-server'])
   containers.push(name)
-  await until(async () => { try { return (await fetch(`${api}/health`, { signal: AbortSignal.timeout(1000) })).ok } catch { return false } }, 'ordinary server')
+  await until(async () => {
+    try {
+      const result = await fetch(`${api}/health`, { signal: AbortSignal.timeout(1000) })
+      startupProbes.push({ attempt: startupProbes.length + 1, status: result.status, connectivity: 'HTTP_RESPONSE' })
+      await result.body?.cancel().catch(() => {}) // never read or export a health response body
+      return result.ok
+    } catch (error) {
+      startupProbes.push({ attempt: startupProbes.length + 1, status: null, connectivity: probeFailure(error) })
+      return false
+    }
+  }, 'ordinary server')
   process.chdir(root)
   process.env.VITE_DEV_PROXY_TARGET = api
   process.env.VITE_DEV_PORT = '4317'
@@ -216,6 +230,11 @@ try {
   assert.deepEqual(db.ids, expected.ids)
   await writeFile(path.join(output, 'e2e-complete.json'), JSON.stringify({ head, production_server_sha256: build.sha256, real_password_login: true, full_usage_view: true, actual_http_postgresql: true, negative_statuses: negative, count: db.count, screenshot: 'e2e-usage-admin.png' }, null, 2))
 } catch (error) {
+  if (productionStartAttempted && stage === 'ordinary production server') {
+    // Capture before stopping the container. Only whitelisted classifications
+    // and typed state/status fields leave the bounded in-memory raw capture.
+    await writeFile(path.join(output, 'e2e-startup.json'), JSON.stringify({ head, probes: startupProbes, ...startupDiagnostics(prefix) }, null, 2))
+  }
   // Do not serialize Playwright request bodies, JWTs, server env or Docker logs.
   await writeFile(path.join(output, 'e2e-failure.json'), JSON.stringify({ head, stage, assertion: error instanceof assert.AssertionError ? error.message : 'See failing fixture stage; private request/config details withheld', requests }, null, 2))
   throw new Error(`issue1166 end-to-end evidence failed at ${stage}`)
