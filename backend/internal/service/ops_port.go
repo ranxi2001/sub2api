@@ -90,10 +90,14 @@ type OpsInsertErrorLogInput struct {
 	RequestType *int16
 	UserAgent   string
 
-	ErrorPhase        string
-	ErrorType         string
-	Severity          string
-	StatusCode        int
+	ErrorPhase string
+	ErrorType  string
+	Severity   string
+	StatusCode int
+	// Explicit client-boundary evidence; distinct from normalized StatusCode.
+	ClientStatusCode  *int
+	StreamError       bool
+	ErrorCode         string
 	IsBusinessLimited bool
 	IsCountTokens     bool // 是否为 count_tokens 请求
 

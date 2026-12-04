@@ -27,6 +27,7 @@ describe('NewFeatureBadge', () => {
     ['Codex hidden automatic modes', NEW_FEATURE_NOTICES.codexHiddenAutoModes],
     ['account scheduling thresholds', NEW_FEATURE_NOTICES.accountSchedulingThresholds],
     ['error request insights', NEW_FEATURE_NOTICES.errorRequestInsights],
+    ['operations error report details', NEW_FEATURE_NOTICES.opsErrorReportDetails],
     ['non-streaming group protection', NEW_FEATURE_NOTICES.groupNonStreamAntiDistillation],
     ['Resend email provider', NEW_FEATURE_NOTICES.resendEmailProvider],
     ['channelResponseModel', NEW_FEATURE_NOTICES.channelResponseModel],

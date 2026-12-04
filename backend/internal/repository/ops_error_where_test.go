@@ -24,7 +24,7 @@ func TestBuildOpsErrorLogsWhere_UserScopedFilters(t *testing.T) {
 	for _, want := range []string{
 		"e.user_id = $",
 		"e.api_key_id = $",
-		"COALESCE(e.requested_model, e.model, '') = $",
+		"COALESCE(NULLIF(e.requested_model,''), NULLIF(e.model,''), '') = $",
 		"COALESCE(e.is_count_tokens, false) = false",
 		opsEffectivePhaseSQL("e") + " = ANY($",
 		opsEffectiveTypeSQL("e") + " = ANY($",
@@ -42,7 +42,7 @@ func TestBuildOpsErrorLogsWhere_ModelFuzzy(t *testing.T) {
 	// 默认（ModelFuzzy=false）保持精确匹配
 	exact := &service.OpsErrorLogFilter{Model: "claude"}
 	whereExact, _ := buildOpsErrorLogsWhere(exact)
-	if !strings.Contains(whereExact, "COALESCE(e.requested_model, e.model, '') = $") {
+	if !strings.Contains(whereExact, "COALESCE(NULLIF(e.requested_model,''), NULLIF(e.model,''), '') = $") {
 		t.Fatalf("default should be exact match, got: %s", whereExact)
 	}
 

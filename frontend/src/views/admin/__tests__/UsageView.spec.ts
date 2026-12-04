@@ -838,6 +838,37 @@ describe('admin UsageView errors tab filter forwarding', () => {
     vi.useRealTimers()
   })
 
+  it('opens a fixed email report directly on errors with exact encoded dimensions', async () => {
+    Object.assign(routeQuery, { tab: 'errors', start_date: '2026-12-04T09:32:00.123Z', end_date: '2026-12-04T09:37:00.123Z', account_id: '42', group_id: '7', model: 'model/a + 漢', platform: 'openai', error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32), client_status: '200', upstream_status: '0', report_balance_mode: 'collapse' })
+    const wrapper = mount(UsageView, { global: { stubs: {
+      AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
+      UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true, UserBalanceHistoryModal: true,
+      Pagination: true, Select: true, DateRangePicker: true, Icon: true, TokenUsageTrend: true,
+      ModelDistributionChart: true, GroupDistributionChart: true, EndpointDistributionChart: true,
+      UserTokenRanking: true, OpsErrorLogTable: true, OpsErrorDetailModal: true,
+    } } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(true)
+    expect(listErrorLogs).toHaveBeenCalledWith(expect.objectContaining({
+      usage_insights: true, view: 'all', account_id: 42, group_id: 7, model: 'model/a + 漢', platform: 'openai',
+      start_time: '2026-12-04T09:32:00.123Z', end_time: '2026-12-04T09:37:00.123Z',
+      error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32),
+      client_status: 200, upstream_status: 0, report_balance_mode: 'collapse',
+    }))
+    const vm = wrapper.vm as any
+    vm.filters.status_code = 403
+    vm.filters.api_key_id = 999
+    vm.filters.error_phase = 'request'
+    vm.errPage = 4
+    vm.applyRouteQueryFilters()
+    await vm.refreshData()
+    await flushPromises()
+    expect(listErrorLogs.mock.lastCall?.[0].end_time).toBe('2026-12-04T09:37:00.123Z')
+    expect(listErrorLogs.mock.lastCall?.[0]).toMatchObject({ page: 1, api_key_id: undefined, status_codes: undefined, phase: undefined })
+    wrapper.unmount()
+    for (const key of Object.keys(routeQuery)) delete routeQuery[key]
+  })
+
   it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {
     const wrapper = mount(UsageView, {
       global: { stubs: {

@@ -123,6 +123,9 @@ FRONTEND_CRITICAL_VITEST := \
 	src/api/__tests__/observerUsage.spec.ts \
 	src/components/settings/ErrorRequestSettings.spec.ts \
 	src/components/admin/usage/__tests__/ErrorRequestInsights.spec.ts \
+	src/views/admin/ops/utils/__tests__/opsErrorReportLink.spec.ts \
+	src/router/__tests__/ops-error-report-link.spec.ts \
+	src/views/auth/__tests__/LoginView.spec.ts \
 	src/views/admin/__tests__/UsageView.spec.ts \
 	src/components/common/__tests__/DateRangePicker.rolling24h.spec.ts \
 	src/components/common/__tests__/DateRangePicker.spec.ts \

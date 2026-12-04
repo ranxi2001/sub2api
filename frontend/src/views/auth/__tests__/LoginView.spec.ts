@@ -2,9 +2,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import LoginView from '@/views/auth/LoginView.vue'
 
-const { getPublicSettingsMock, pushMock } = vi.hoisted(() => ({
+const { getPublicSettingsMock, pushMock, loginMock, loginQuery } = vi.hoisted(() => ({
   getPublicSettingsMock: vi.fn(),
-  pushMock: vi.fn()
+  pushMock: vi.fn(),
+  loginMock: vi.fn(),
+  loginQuery: {} as Record<string, string>
 }))
 
 const publicSettings = {
@@ -33,7 +35,7 @@ const publicSettings = {
 vi.mock('vue-router', () => ({
   useRouter: () => ({
     push: pushMock,
-    currentRoute: { value: { query: {} } }
+    currentRoute: { value: { query: loginQuery } }
   })
 }))
 
@@ -50,7 +52,7 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@/stores', () => ({
   useAuthStore: () => ({
-    login: vi.fn(),
+    login: loginMock,
     loginWithPasskey: vi.fn(),
     login2FA: vi.fn()
   }),
@@ -94,6 +96,9 @@ describe('LoginView registration entry', () => {
   beforeEach(() => {
     getPublicSettingsMock.mockReset()
     pushMock.mockReset()
+    loginMock.mockReset()
+    loginMock.mockResolvedValue({})
+    for (const key of Object.keys(loginQuery)) delete loginQuery[key]
     getPublicSettingsMock.mockResolvedValue(publicSettings)
   })
 
@@ -114,5 +119,25 @@ describe('LoginView registration entry', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('auth.signUp')
+  })
+})
+
+
+describe('LoginView error report return path', () => {
+  it('submits normal login and returns the exact encoded error filters', async () => {
+    getPublicSettingsMock.mockResolvedValue(publicSettings)
+    loginMock.mockResolvedValue({})
+    const target = '/admin/usage?' + new URLSearchParams({ tab: 'errors', start_date: '2026-12-04T09:32:00Z', end_date: '2026-12-04T09:37:00Z', account_id: '42', model: 'model/a + 漢', error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32) }).toString()
+    loginQuery.redirect = target
+    const wrapper = mountLogin()
+    await flushPromises()
+    await wrapper.get('#email').setValue('admin@example.invalid')
+    await wrapper.get('#password').setValue('synthetic-password')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(loginMock).toHaveBeenCalled()
+    expect(pushMock).toHaveBeenLastCalledWith(target)
+    wrapper.unmount()
+    delete loginQuery.redirect
   })
 })
