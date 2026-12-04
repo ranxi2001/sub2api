@@ -3,9 +3,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 type testDeepseekFileCache struct {
@@ -344,4 +347,261 @@ func (c *testDeepseekFileCache) CommitDeepseekFileUpload(ctx context.Context, us
 		return err
 	}
 	return c.ReleaseDeepseekFileUpload(ctx, userID, token)
+}
+
+func TestIssue1160DeepseekFilePrefilter(t *testing.T) {
+	for _, body := range []string{"", `{}`, `{"input":"ordinary text"}`, `{"input_text":"a_b_c"}`, `{"file_data":"inline"}`, `_file_i`, `FILE_I`, `not JSON`} {
+		require.False(t, deepseekMayHaveFileID([]byte(body)), body)
+	}
+	// All six letters can be independently uppercased. EqualFold in the
+	// existing collector accepts every variant, including duplicate keys.
+	for mask := 0; mask < 64; mask++ {
+		key := []byte("file_id")
+		bit := 0
+		for i := range key {
+			if key[i] != '_' {
+				if mask&(1<<bit) != 0 {
+					key[i] -= 'a' - 'A'
+				}
+				bit++
+			}
+		}
+		body := []byte(`{"input":[{"type":"input_file","` + string(key) + `":"owned"}]}`)
+		require.True(t, deepseekMayHaveFileID(body), string(key))
+		require.Equal(t, []string{"owned"}, deepseekFileIDs(body, APIProtocolResponses), string(key))
+	}
+	for _, body := range []string{`{"fi\u006ce_id":"owned"}`, `{"text":"escaped\ntext"}`, `{"bad":"\q"}`, `\`} {
+		require.True(t, deepseekMayHaveFileID([]byte(body)), body)
+	}
+}
+
+func TestIssue1160DeepseekFileIDsMatchBaseline(t *testing.T) {
+	bodies := []string{
+		``, `null`, `[]`, `not JSON`, `{"input":`,
+		`{"input":"plain text","messages":[{"content":"text"}]}`,
+		`{"input":[{"type":"input_file","file_data":"inline"}]}`,
+		`{"input":[{"type":"input_file","fi\u006ce_id":"escaped"}]}`,
+		`{"input":[{"type":"input_file","file_id":"first","FiLe_Id":"second","file_id":"first"}]}`,
+		`{"input":[],"InPuT":[{"type":"input_image","FILE_ID":"duplicate-input"}]}`,
+		`{"input":[{"type":"input_file","file_id":"truncated"}]`,
+		`{"input":[{"type":"function_call_output","output":[{"type":"input_file","file_id":"tool"}]}]}`,
+		`{"messages":[{"content":[{"type":"file","file":{"FILE_ID":"nested"}}]}]}`,
+		`{"messages":[{"content":[{"type":"tool_result","content":[{"type":"document","source":{"type":"file","fi\u006ce_id":"nested"}}]}]}]}`,
+		`{"messages":[{"content":[{"type":"text","type":"file","file_id":"duplicate-type"}]}]}`,
+		`{"messages":[{"content":[],"content":[{"type":"file","file_id":"duplicate-content"}]}]}`,
+		`{"input":[{"type":"input_file","file_id":null},{"type":"input_file","file_id":17}]}`,
+		`{"input":[{"role":"user","content":"escaped \"text\""}]}`,
+		`{"input":[{"role":"user","content":"escaped \\"text\\""}]}`,
+	}
+	for _, protocol := range []string{APIProtocolResponses, APIProtocolChatCompletions, APIProtocolAnthropic} {
+		t.Run(protocol, func(t *testing.T) {
+			for _, raw := range bodies {
+				body := []byte(raw)
+				original := bytes.Clone(body)
+				require.Equal(t, issue1160DeepseekFileIDsBaseline(body, protocol), deepseekFileIDs(body, protocol), raw)
+				require.Equal(t, original, body, "collector must not mutate the client body")
+			}
+		})
+	}
+}
+
+func TestIssue1160DeepseekFileOwnershipAfterPrefilter(t *testing.T) {
+	store := &testDeepseekFileCache{}
+	require.NoError(t, store.SaveDeepseekFile(t.Context(), 1, DeepseekFile{ID: "owned", AccountID: 42, Origin: DefaultDeepseekBaseURL}))
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, cache: store}
+	for _, fields := range []string{`"file_id":"owned"`, `"FiLe_Id":"owned"`, `"fi\u006ce_id":"owned"`, `"file_id":"owned","file_id":"foreign"`} {
+		for _, tc := range []struct{ protocol, body string }{
+			{APIProtocolResponses, `{"input":[{"type":"input_file",` + fields + `}]}`},
+			{APIProtocolChatCompletions, `{"messages":[{"content":[{"type":"file","file":{` + fields + `}}]}]}`},
+			{APIProtocolAnthropic, `{"messages":[{"content":[{"type":"document","source":{"type":"file",` + fields + `}}]}]}`},
+		} {
+			t.Run(tc.protocol+"/"+fields, func(t *testing.T) {
+				body := []byte(tc.body)
+				original := bytes.Clone(body)
+				_, _, err := svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, tc.protocol, 2, body)
+				require.ErrorContains(t, err, "Referenced file not found")
+				ctx, _, err := svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, tc.protocol, 1, body)
+				if strings.Contains(fields, "foreign") {
+					require.ErrorContains(t, err, "Referenced file not found")
+				} else {
+					require.NoError(t, err)
+					require.Equal(t, int64(42), ctx.Value(deepseekFileAccountKey{}))
+					req := httptest.NewRequest("POST", DefaultDeepseekBaseURL+"/v1/responses", nil).WithContext(ctx)
+					account := &Account{ID: 42, Platform: PlatformDeepseek}
+					req = withDeepseekWireFiles(req, account, tc.protocol, body)
+					require.NoError(t, verifyDeepseekFileDestination(req.Context(), store, account, req.URL))
+					account.ID = 43
+					require.ErrorContains(t, verifyDeepseekFileDestination(req.Context(), store, account, req.URL), "Referenced file not found")
+					account.ID = 42
+					req.URL.Host = "different.example"
+					require.ErrorContains(t, verifyDeepseekFileDestination(req.Context(), store, account, req.URL), "Referenced file not found")
+				}
+				// An OpenAI-platform mapping must still verify the final DeepSeek
+				// destination; ingress platform alone cannot bypass ownership.
+				ctx, _, err = svc.PrepareDeepseekFileIngress(t.Context(), PlatformOpenAI, tc.protocol, 2, body)
+				require.NoError(t, err)
+				req := httptest.NewRequest("POST", DefaultDeepseekBaseURL+"/v1/responses", nil).WithContext(ctx)
+				account := &Account{ID: 42, Platform: PlatformOpenAI}
+				req = withDeepseekWireFiles(req, account, tc.protocol, body)
+				require.ErrorContains(t, verifyDeepseekFileDestination(req.Context(), store, account, req.URL), "Referenced file not found")
+				store.getErr = errors.New("fixture store unavailable")
+				_, _, err = svc.PrepareDeepseekFileIngress(t.Context(), PlatformDeepseek, tc.protocol, 1, body)
+				require.Equal(t, 503, infraerrors.Code(err))
+				store.getErr = nil
+				require.Equal(t, original, body)
+			})
+		}
+	}
+}
+
+func TestIssue1160DeepseekFileFreeIngressUnchanged(t *testing.T) {
+	svc := &OpenAIGatewayService{cfg: &config.Config{}}
+	for _, raw := range []string{
+		`{"input":[{"role":"user","content":"ordinary text"}]}`,
+		`{"messages":[{"role":"user","content":"legacy text"}]}`,
+		`{"input":[{"type":"input_file","file_data":"inline"}]}`,
+		`{"input":"escaped\ntext"}`, `{"input":`,
+	} {
+		for _, protocol := range []string{APIProtocolResponses, APIProtocolChatCompletions, APIProtocolAnthropic} {
+			for _, platform := range []string{PlatformOpenAI, PlatformDeepseek} {
+				ctx := t.Context()
+				body := []byte(raw)
+				original := bytes.Clone(body)
+				next, unchanged, err := svc.PrepareDeepseekFileIngress(ctx, platform, protocol, 1, body)
+				require.NoError(t, err, raw)
+				require.Equal(t, ctx, next)
+				require.Equal(t, original, unchanged)
+				require.Equal(t, original, body)
+			}
+		}
+	}
+}
+
+func TestIssue1160DeepseekFilePrefilterRechecksRewrittenBody(t *testing.T) {
+	// The two bodies deliberately have equal lengths and share the same backing
+	// array. Neither length nor pointer identity can authorize reusing absence.
+	body := []byte(`{"input":[{"type":"input_file","text_id":"owned"}]}`)
+	original := bytes.Clone(body)
+	svc := &OpenAIGatewayService{cfg: &config.Config{}}
+	ctx := t.Context()
+	unchangedCtx, unchanged, err := svc.PrepareDeepseekFileIngress(ctx, PlatformDeepseek, APIProtocolResponses, 1, body)
+	require.NoError(t, err)
+	require.Equal(t, ctx, unchangedCtx)
+	require.Equal(t, original, unchanged)
+	copy(body[bytes.Index(body, []byte("text_id")):], "file_id")
+	require.Len(t, body, len(original))
+	require.Equal(t, []string{"owned"}, deepseekFileIDs(body, APIProtocolResponses))
+	_, _, err = svc.PrepareDeepseekFileIngress(ctx, PlatformDeepseek, APIProtocolResponses, 1, body)
+	require.Equal(t, 503, infraerrors.Code(err), "a rewritten file reference must reach the ownership store")
+	copy(body, original)
+	_, unchanged, err = svc.PrepareDeepseekFileIngress(ctx, PlatformDeepseek, APIProtocolResponses, 1, body)
+	require.NoError(t, err)
+	require.Equal(t, original, unchanged)
+}
+
+func FuzzIssue1160DeepseekFileIDs(f *testing.F) {
+	for _, seed := range []string{`{}`, `{"input":[{"type":"input_file","file_id":"owned"}]}`, `{"input":[{"type":"input_file","fi\u006ce_id":"escaped"}]}`, `{"input":`, `{"FILE_ID":1,"file_id":2}`} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, body []byte) {
+		if len(body) > 64<<10 {
+			t.Skip("bounded synthetic collector fixture")
+		}
+		for _, protocol := range []string{APIProtocolResponses, APIProtocolChatCompletions, APIProtocolAnthropic} {
+			require.Equal(t, issue1160DeepseekFileIDsBaseline(body, protocol), deepseekFileIDs(body, protocol))
+		}
+	})
+}
+
+// Frozen collector from 7e7c459ead738dfeb0534bca457eb5fefc88c482, before the
+// negative guard. Both benchmark arms consume the exact same synthetic bytes.
+func issue1160DeepseekFileIDsBaseline(body []byte, protocol string) []string {
+	var ids []string
+	seen := make(map[string]bool)
+	add := func(v gjson.Result) {
+		id := v.String()
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	readID := func(v gjson.Result) { eachFileField(v, "file_id", add) }
+	visitPart := func(block gjson.Result) {
+		switch protocol {
+		case APIProtocolAnthropic:
+			if deepseekFileBlockType(block, "image", "document") {
+				eachFileField(block, "source", func(source gjson.Result) {
+					if deepseekFileBlockType(source, "file") {
+						readID(source)
+					}
+				})
+			}
+		case APIProtocolChatCompletions:
+			if deepseekFileBlockType(block, "file") {
+				readID(block)
+				eachFileField(block, "file", readID)
+			}
+		case APIProtocolResponses:
+			if deepseekFileBlockType(block, "input_file", "input_image") {
+				readID(block)
+			}
+		}
+	}
+	content := func(parts gjson.Result) {
+		eachFilePart(parts, func(block gjson.Result) {
+			visitPart(block)
+			if protocol == APIProtocolAnthropic && deepseekFileBlockType(block, "tool_result") {
+				eachFileField(block, "content", func(nested gjson.Result) { eachFilePart(nested, visitPart) })
+			}
+		})
+	}
+	field := "messages"
+	if protocol == APIProtocolResponses {
+		field = "input"
+	}
+	eachFileField(parseRawJSONView(body), field, func(messages gjson.Result) {
+		eachFilePart(messages, func(message gjson.Result) {
+			eachFileField(message, "content", content)
+			if protocol == APIProtocolResponses {
+				visitPart(message)
+				eachFileField(message, "output", content)
+			}
+		})
+	})
+	return ids
+}
+
+var issue1160FileIDsBenchmarkCount int
+
+func BenchmarkIssue1160DeepseekFileIDs(b *testing.B) {
+	// Target sizes stop at 8 MiB plus the JSON envelope. Construction is untimed;
+	// no real request data, upstream traffic, disk fixtures or global body cache.
+	for _, size := range []int{1 << 10, 1 << 20, 8 << 20} {
+		for _, shape := range []string{"long-text", "many-items", "escaped-text", "file-reference"} {
+			var body []byte
+			switch shape {
+			case "many-items":
+				item := `{"role":"user","content":[{"type":"input_text","text":"synthetic"}]}`
+				body = []byte(`{"model":"fixture","input":[` + strings.Repeat(item+",", max(1, size/(len(item)+1))) + item + `]}`)
+			case "escaped-text":
+				body = []byte(`{"model":"fixture","input":"` + strings.Repeat(`x\n`, size/3) + `"}`)
+			case "file-reference":
+				body = []byte(`{"model":"fixture","input":[{"role":"user","content":"` + strings.Repeat("x", size) + `"},{"type":"input_file","file_id":"fixture-owned"}]}`)
+			default:
+				body = []byte(`{"model":"fixture","input":[{"role":"user","content":"` + strings.Repeat("x", size) + `"}]}`)
+			}
+			for _, impl := range []struct {
+				name string
+				read func([]byte, string) []string
+			}{{"baseline", issue1160DeepseekFileIDsBaseline}, {"current", deepseekFileIDs}} {
+				b.Run(fmt.Sprintf("%s/%d/%s", shape, size, impl.name), func(b *testing.B) {
+					b.ReportAllocs()
+					b.SetBytes(int64(len(body)))
+					for b.Loop() {
+						issue1160FileIDsBenchmarkCount = len(impl.read(body, APIProtocolResponses))
+					}
+				})
+			}
+		}
+	}
 }
