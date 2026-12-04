@@ -130,10 +130,10 @@ type issue1160ShadowStore struct {
 	OpenAIReadableShadowCache
 	OpenAIAgentRecoveryEpochCache
 	OpenAIAgentRecoveryCache
-	raw, epoch, owner                     string
+	raw, epoch, owner                      string
 	rawReads, epochReads, ownerReads       int
 	changeRecord, changeEpoch, changeOwner bool
-	err                                   error
+	err                                    error
 }
 
 func (s *issue1160ShadowStore) GetOpenAIReadableShadow(context.Context, string, string) (string, error) {
