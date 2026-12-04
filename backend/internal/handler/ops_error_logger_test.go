@@ -653,6 +653,10 @@ func TestLogOpsStreamError_UpstreamFailureCountsTowardsSLA(t *testing.T) {
 	job := <-opsErrorLogQueue
 	require.NotNil(t, job.entry)
 	require.Equal(t, http.StatusBadGateway, job.entry.StatusCode)
+	require.NotNil(t, job.entry.ClientStatusCode)
+	require.Equal(t, http.StatusOK, *job.entry.ClientStatusCode)
+	require.True(t, job.entry.StreamError)
+	require.Equal(t, service.OpenAIUpstreamHTTP2StreamErrorCode, job.entry.ErrorCode)
 	require.Equal(t, "upstream_error", job.entry.ErrorType)
 	require.Equal(t, "upstream", job.entry.ErrorPhase)
 	require.Equal(t, "provider", job.entry.ErrorOwner)

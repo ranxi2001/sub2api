@@ -40,17 +40,26 @@ var opsAlertMetadataPrivatePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:[0-9a-f]{0,4}:){2,}[0-9a-f:.]*(?:%[a-z0-9_-]+)?`),
 }
 
+var opsReportAuthValue = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+[^\s,;]+`)
+var opsReportAuthHeader = regexp.MustCompile(`(?i)\b(?:authorization|cookie|set-cookie)\s*[:=].*`)
+
 // For display metadata only, never error bodies, prompts or request payloads.
 func opsAlertMetadataLabel(value string) string {
+	return opsReportSafeText(value, 80)
+}
+
+func opsReportSafeText(value string, limit int) string {
+	value = opsReportAuthValue.ReplaceAllString(value, "[redacted]")
+	value = opsReportAuthHeader.ReplaceAllString(value, "[redacted]")
 	value = logredact.RedactText(value, "api_key", "authorization", "cookie", "secret", "token")
-	value = redactContentModerationSecrets(value)
+	value = strings.ReplaceAll(redactContentModerationSecrets(value), "[已脱敏]", "[redacted]")
 	for _, pattern := range opsAlertMetadataPrivatePatterns {
 		value = pattern.ReplaceAllString(value, "[redacted]")
 	}
 	value = strings.Join(strings.Fields(value), " ")
 	runes := []rune(value)
-	if len(runes) > 80 {
-		value = string(runes[:80]) + "…"
+	if len(runes) > limit {
+		value = string(runes[:limit]) + "…"
 	}
 	return value
 }
@@ -69,6 +78,11 @@ func opsAlertErrorInsightsHTML(insights *OpsErrorInsights, window OpsDashboardFi
 	fmt.Fprintf(&out, "<p>[%s, %s) UTC</p>", window.StartTime.UTC().Format(time.RFC3339Nano), window.EndTime.UTC().Format(time.RFC3339Nano))
 	if insights == nil {
 		out.WriteString("<p>" + tr("Error report unavailable; account attribution requires review.", "错误报表不可用；账号归因待核。") + "</p>")
+		return out.String()
+	}
+	fmt.Fprintf(&out, "<p>%s: %s</p>", tr("Site", "站点"), html.EscapeString(insights.SiteName))
+	if insights.Total > 0 && len(insights.Details) > 0 {
+		out.WriteString(opsErrorReportDetailsHTML(insights, locale))
 		return out.String()
 	}
 	if insights.Total == 0 {

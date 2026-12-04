@@ -19,12 +19,12 @@ func TestOpsErrorInsightsOnlyUsesOneSharedAggregateQuery(t *testing.T) {
 	// count, raw-record fetch, or per-account lookup makes this test fail.
 	mock.ExpectQuery(`(?s)^WITH dimensions AS .*e.created_at >= \$1 AND e.created_at < \$2.*LEFT JOIN accounts.*LEFT JOIN groups`).
 		WithArgs(start, end).
-		WillReturnRows(sqlmock.NewRows([]string{"dimension", "key", "label", "n"}).
-			AddRow("types", "api_error", "api_error", 9).
-			AddRow("accounts", "42", "North pool", 7).
-			AddRow("accounts", "", "", 2).
-			AddRow("groups", "7", "Primary group", 9).
-			AddRow("models", "model-a", "model-a", 9))
+		WillReturnRows(sqlmock.NewRows([]string{"dimension", "key", "label", "n", "detail"}).
+			AddRow("types", "api_error", "api_error", 9, "").
+			AddRow("accounts", "42", "North pool", 7, "").
+			AddRow("accounts", "", "", 2, "").
+			AddRow("groups", "7", "Primary group", 9, "").
+			AddRow("models", "model-a", "model-a", 9, ""))
 	result, err := repo.ListErrorLogs(context.Background(), &service.OpsErrorLogFilter{
 		StartTime: &start, EndTime: &end, View: "all", UsageInsights: true, InsightsOnly: true,
 	})

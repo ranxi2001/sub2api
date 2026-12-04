@@ -985,6 +985,10 @@ export interface OpsErrorInsights {
   accounts: OpsErrorInsightBucket[]
   groups: OpsErrorInsightBucket[]
   models: OpsErrorInsightBucket[]
+  // Escaped server renderer shared with the operations email. Admin API only.
+  details_html?: string
+  site_name?: string
+  report_url?: string
 }
 export type OpsErrorLogsResponse = PaginatedResponse<OpsErrorLog> & { insights?: OpsErrorInsights }
 
@@ -1110,6 +1114,12 @@ export async function getOpenAITokenStats(
 export type OpsErrorListView = 'errors' | 'excluded' | 'all'
 
 export type OpsErrorListQueryParams = {
+  report_key?: string
+  reason_key?: string
+  error_code?: string
+  client_status?: number
+  upstream_status?: number
+  report_balance_mode?: string
   usage_insights?: boolean
   page?: number
   page_size?: number

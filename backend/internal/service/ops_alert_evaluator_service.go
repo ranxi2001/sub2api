@@ -767,7 +767,7 @@ func (s *OpsAlertEvaluatorService) maybeSendAlertEmail(ctx context.Context, runt
 		if headline != "" {
 			subject = "[" + headline + "] " + subject
 		}
-		if err := s.emailService.SendEmail(ctx, addr, subject, body); err != nil {
+		if err := s.emailService.SendEmailAlternative(ctx, addr, subject, body, notificationEmailPlainText(body)); err != nil {
 			// Ignore per-recipient failures; continue best-effort.
 			continue
 		}
