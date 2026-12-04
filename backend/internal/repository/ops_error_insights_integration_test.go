@@ -42,6 +42,12 @@ func TestErrorRequestInsightsHideCollapseAndPagination(t *testing.T) {
 	require.Len(t, out.Errors, 1)
 	require.Len(t, out.Insights.Accounts, 1)
 	require.Empty(t, out.Insights.Accounts[0].Key)
+	filter.InsightsOnly = true
+	insightsOnly, err := repo.ListErrorLogs(ctx, filter)
+	require.NoError(t, err)
+	require.Equal(t, out.Insights, insightsOnly.Insights, "mail and report must use the same aggregation and filter")
+	require.Empty(t, insightsOnly.Errors, "aggregate-only reads must not retrieve raw records")
+	filter.InsightsOnly = false
 	filter.BalanceMode = "collapse"
 	out, err = repo.ListErrorLogs(ctx, filter)
 	require.NoError(t, err)

@@ -233,6 +233,9 @@ func (r *opsRepository) ListErrorLogs(ctx context.Context, filter *service.OpsEr
 		if err != nil {
 			return nil, err
 		}
+		if filter.InsightsOnly {
+			return &service.OpsErrorLogList{Insights: insights, Errors: []*service.OpsErrorLog{}, Page: page, PageSize: pageSize}, nil
+		}
 	}
 
 	var total int

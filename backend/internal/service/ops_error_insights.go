@@ -1,6 +1,9 @@
 package service
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 type OpsErrorInsightBucket struct {
 	Key   string `json:"key"`
@@ -14,6 +17,25 @@ type OpsErrorInsights struct {
 	Accounts    []OpsErrorInsightBucket `json:"accounts"`
 	Groups      []OpsErrorInsightBucket `json:"groups"`
 	Models      []OpsErrorInsightBucket `json:"models"`
+}
+
+// GetErrorInsights reads the same full-window aggregation used by the admin
+// Errors tab. Pagination and raw records are deliberately omitted; Total is the
+// pre-collapse error-sample count, never a total-request denominator.
+func (s *OpsService) GetErrorInsights(ctx context.Context, filter OpsErrorLogFilter) (*OpsErrorInsights, error) {
+	if filter.StartTime == nil || filter.EndTime == nil || filter.StartTime.IsZero() || filter.EndTime.IsZero() || !filter.StartTime.Before(*filter.EndTime) {
+		return nil, fmt.Errorf("error insights require a non-empty fixed time window")
+	}
+	filter.UsageInsights = true
+	filter.InsightsOnly = true
+	result, err := s.GetErrorLogs(ctx, &filter)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil || result.Insights == nil {
+		return nil, fmt.Errorf("error insights unavailable")
+	}
+	return result.Insights, nil
 }
 
 func NormalizeErrorRequestsBalanceMode(mode string) string {
