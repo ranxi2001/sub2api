@@ -148,7 +148,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	defer h.maybeLogCompatibilityFallbackMetrics(reqLog)
 
 	// 读取请求体
-	body, originalPayload, err := pkghttputil.ReadJSONRequestBodyWithOriginal(c.Request, gatewayMaxBodySize(h.cfg))
+	body, originalDecodedPayload, err := pkghttputil.ReadJSONRequestBodyWithOriginal(c.Request, gatewayMaxBodySize(h.cfg))
 	if err != nil {
 		if middleware2.RejectRequestBodyReadError(c, err) {
 			return
@@ -162,8 +162,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		return
 	}
 
-	if _, captured, _, ok := pkghttputil.OriginalMessagesPayload(c.Request.Context()); ok {
-		originalPayload = captured
+	if captured, ok := pkghttputil.OriginalMessagesPayload(c.Request.Context()); ok {
+		originalDecodedPayload = captured.Decoded
 	}
 	if len(body) == 0 {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Request body is empty")
@@ -262,28 +262,15 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	// 获取订阅信息（可能为nil）- 提前获取用于后续检查
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 
-	var admissionPrelude *messagesAdmissionPrelude
-	if reqStream {
-		admissionPrelude = newMessagesAdmissionPrelude(c.Writer)
-		c.Writer = admissionPrelude
+	// Before selection, suppress pings only when every authorized candidate is
+	// explicitly opted in. Mixed/unknown sets retain live compatibility timing.
+	userQueueStream := reqStream
+	if reqStream && h.concurrencyHelper.pingInterval > 0 && h.gatewayService.MessagesAdmissionWithoutPings(c.Request.Context(), apiKey.GroupID, reqModel) {
+		userQueueStream = false
 	}
-	releaseAdmissionPrelude := func(passthrough bool) error {
-		if admissionPrelude == nil {
-			return nil
-		}
-		prelude := admissionPrelude
-		admissionPrelude = nil
-		c.Writer = prelude.ResponseWriter
-		if passthrough {
-			streamStarted = false
-			return nil
-		}
-		return prelude.commit()
-	}
-	defer func() { _ = releaseAdmissionPrelude(false) }()
 
 	// 1. 首先获取用户并发槽位
-	userReleaseFunc, err := h.concurrencyHelper.AcquireUserSlotWithWait(c, subject.UserID, subject.Concurrency, apiKey.ID, apiKey.ConcurrencyLimit, reqStream, &streamStarted)
+	userReleaseFunc, err := h.concurrencyHelper.AcquireUserSlotWithWait(c, subject.UserID, subject.Concurrency, apiKey.ID, apiKey.ConcurrencyLimit, userQueueStream, &streamStarted)
 	if err != nil {
 		reqLog.Warn("gateway.user_slot_acquire_failed", zap.Error(err))
 		h.handleConcurrencyError(c, err, "user", streamStarted)
@@ -533,12 +520,6 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				requestCtx = service.WithAccountSwitchCount(requestCtx, fs.SwitchCount, h.metadataBridgeEnabled())
 			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
-			if err := releaseAdmissionPrelude(false); err != nil {
-				if accountReleaseFunc != nil {
-					accountReleaseFunc()
-				}
-				return
-			}
 			writerSizeBeforeForward := c.Writer.Size()
 			if account.Platform == service.PlatformAntigravity {
 				result, err = h.antigravityGatewayService.ForwardGemini(
@@ -775,8 +756,15 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
 				return
 			}
-			truePassthrough := account.IsAnthropicAPIKeyPassthroughEnabled() || account.IsGateway()
-			if truePassthrough && (reasoningPolicyRewrites || gjson.GetBytes(bytes.TrimPrefix(originalPayload, []byte{0xef, 0xbb, 0xbf}), "model").String() != reqModel || (channelMapping.Mapped && channelMapping.MappedModel != reqModel) || account.ProbePenaltyMinimum() > 0) {
+			truePassthrough, passthroughAdmissionErr := h.gatewayService.ResolveAnthropicMessagesPassthrough(c.Request.Context(), account, reqModel)
+			if passthroughAdmissionErr != nil {
+				if selection.Acquired && selection.ReleaseFunc != nil {
+					selection.ReleaseFunc()
+				}
+				h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", "Anthropic passthrough routing admission failed", streamStarted)
+				return
+			}
+			if truePassthrough && (reasoningPolicyRewrites || gjson.GetBytes(bytes.TrimPrefix(originalDecodedPayload, []byte{0xef, 0xbb, 0xbf}), "model").String() != reqModel || (channelMapping.Mapped && channelMapping.MappedModel != reqModel) || account.ProbePenaltyMinimum() > 0) {
 				// Never silently bypass an enforced rewrite or settlement policy.
 				if selection.Acquired && selection.ReleaseFunc != nil {
 					selection.ReleaseFunc()
@@ -852,7 +840,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					account.ID,
 					selection.WaitPlan.MaxConcurrency,
 					selection.WaitPlan.Timeout,
-					reqStream,
+					reqStream && !truePassthrough,
 					&streamStarted,
 				)
 				if err != nil {
@@ -906,7 +894,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				// 串行模式：获取锁 + RPM 延迟 + 释放（当前行为不变）
 				baseRPM := account.GetBaseRPM()
 				release, qErr := h.userMsgQueueHelper.AcquireWithWait(
-					c, account.ID, baseRPM, reqStream, &streamStarted,
+					c, account.ID, baseRPM, reqStream && !truePassthrough, &streamStarted,
 					h.cfg.Gateway.UserMessageQueue.WaitTimeout(),
 					reqLog,
 				)
@@ -924,7 +912,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				// 软性限速：仅施加 RPM 自适应延迟，不阻塞并发
 				baseRPM := account.GetBaseRPM()
 				if tErr := h.userMsgQueueHelper.ThrottleWithPing(
-					c, account.ID, baseRPM, reqStream, &streamStarted,
+					c, account.ID, baseRPM, reqStream && !truePassthrough, &streamStarted,
 					h.cfg.Gateway.UserMessageQueue.WaitTimeout(),
 					reqLog,
 				); tErr != nil {
@@ -952,7 +940,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			if truePassthrough {
 				// Restore the captured payload after routing/policy inspection. Parsed
 				// metadata is sideband only; even the body model is never replaced.
-				attemptParsedReq.Body = service.NewRequestBodyRef(originalPayload)
+				attemptParsedReq.Body = service.NewRequestBodyRef(originalDecodedPayload)
 				attemptParsedReq.Model = reqModel
 			} else {
 				// 渠道模型映射只作用于本次账号尝试，避免 failover 后污染原始 ParsedRequest。
@@ -992,15 +980,6 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				attemptedAccountIDs = append(attemptedAccountIDs, account.ID)
 			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
-			if err := releaseAdmissionPrelude(truePassthrough); err != nil {
-				if queueRelease != nil {
-					queueRelease()
-				}
-				if accountReleaseFunc != nil {
-					accountReleaseFunc()
-				}
-				return
-			}
 			if truePassthrough && c.Writer.Written() {
 				if queueRelease != nil {
 					queueRelease()
@@ -1080,9 +1059,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				if result == nil {
 					return
 				}
-				if result.UsageUnavailable {
+				if result.UsageUnavailable || result.UsageIncomplete || (result.UpstreamHTTPStatus != 0 && (result.UpstreamHTTPStatus < 200 || result.UpstreamHTTPStatus >= 300)) {
 					service.InflightReservationFromContext(c.Request.Context()).HoldUntilExpiry()
-					reqLog.Error("gateway.upstream_usage_unknown", zap.Int64("account_id", account.ID), zap.String("upstream_request_id", result.RequestID))
+					reqLog.Error("gateway.upstream_usage_unsettled", zap.Int64("account_id", account.ID), zap.String("upstream_request_id", result.RequestID), zap.Int("upstream_status", result.UpstreamHTTPStatus), zap.Any("observed_usage", result.PassthroughUsage), zap.Bool("usage_incomplete", result.UsageIncomplete))
 					return
 				}
 
@@ -1153,11 +1132,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			}
 
 			if err != nil {
-				if c.GetBool("anthropic_passthrough") {
+				if c.GetBool("anthropic_payload_passthrough") {
 					if result != nil {
 						submitForwardUsage(result)
 					}
-					reqLog.Warn("gateway.passthrough_terminated", zap.Int64("account_id", account.ID), zap.Error(err))
+					reqLog.Warn("gateway.passthrough_terminated", zap.Int64("account_id", account.ID), zap.Bool("client_canceled", c.Request.Context().Err() != nil))
 					return
 				}
 

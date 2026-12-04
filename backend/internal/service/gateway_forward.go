@@ -152,7 +152,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if parsed == nil {
 		return nil, fmt.Errorf("parse request: empty request")
 	}
-	if account.IsAnthropicAPIKeyPassthroughEnabled() {
+	if account.IsAnthropicPayloadPassthroughEnabled() {
 		// Authentication, group admission and moderation above still apply. Body
 		// preparation, model aliases and emulation belong only to compatibility mode.
 		if c != nil {
@@ -174,7 +174,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		if result != nil {
 			result.ServiceTier = anthropicSpeedServiceTier(account, parsed.Speed, parsed.Model)
 			if account.IsCacheTTLBillingFromRequestEnabled() {
-				result.RequestedCacheTTL = requestedAnthropicCacheTTL(parsed.Body.Bytes())
+				result.RequestedCacheTTL = requestedAnthropicCacheTTL(bytes.TrimPrefix(parsed.Body.Bytes(), []byte{0xef, 0xbb, 0xbf}))
 			}
 		}
 		return result, err
@@ -223,6 +223,26 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	// Web Search 模拟：纯 web_search 请求时，直接调用搜索 API 构造响应
 	if account != nil && s.shouldEmulateWebSearch(ctx, account, parsed.GroupID, parsed.Body.Bytes()) {
 		return s.handleWebSearchEmulation(ctx, c, account, parsed)
+	}
+
+	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() {
+		passthroughBody := parsed.Body.Bytes()
+		passthroughModel := parsed.Model
+		if passthroughModel != "" {
+			if mappedModel := account.GetMappedModel(passthroughModel); mappedModel != passthroughModel {
+				passthroughBody = s.replaceModelInBody(passthroughBody, mappedModel)
+				logger.LegacyPrintf("service.gateway", "Passthrough model mapping: %s -> %s (account: %s)", parsed.Model, mappedModel, account.Name)
+				passthroughModel = mappedModel
+			}
+		}
+		return s.forwardAnthropicAPIKeyCompatibilityWithInput(ctx, c, account, anthropicPassthroughForwardInput{
+			Body:          passthroughBody,
+			Parsed:        parsed,
+			RequestModel:  passthroughModel,
+			OriginalModel: parsed.Model,
+			RequestStream: parsed.Stream,
+			StartTime:     startTime,
+		})
 	}
 
 	if account != nil && account.IsBedrock() {

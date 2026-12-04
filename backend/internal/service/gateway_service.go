@@ -728,7 +728,11 @@ type ForwardResult struct {
 	Usage           ClaudeUsage
 	// UsageUnavailable preserves unknown metering; it must never create a zero-cost success.
 	UsageUnavailable bool
-	Model            string
+	// Numeric zero and unknown remain distinct, including partial/cache-only usage.
+	PassthroughUsage   *AnthropicPayloadUsage
+	UsageIncomplete    bool
+	UpstreamHTTPStatus int
+	Model              string
 	// UpstreamModel is the actual upstream model after mapping.
 	// Prefer empty when it is identical to Model; persistence normalizes equal values away as no-op mappings.
 	UpstreamModel string

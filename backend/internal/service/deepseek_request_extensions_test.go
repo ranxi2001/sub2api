@@ -165,6 +165,10 @@ func TestDeepSeekRequestAtSelectedUpstream(t *testing.T) {
 					require.JSONEq(t, gjson.Get(dsTools, "1").Raw, tools[1].Raw)
 					return
 				}
+				if route.platform == PlatformAnthropic && ingress == "messages" {
+					require.Equal(t, body, out, "opted-in native Messages preserves all extension bytes")
+					return
+				}
 				require.False(t, gjson.GetBytes(out, "title").Exists())
 				require.False(t, gjson.GetBytes(out, "safety_check").Exists())
 				require.NotContains(t, string(out), "deepseek_")

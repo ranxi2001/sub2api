@@ -57,6 +57,9 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	account *Account,
 	input anthropicPassthroughForwardInput,
 ) (*ForwardResult, error) {
+	if c != nil && c.Writer.Written() {
+		return nil, errors.New("cannot begin Anthropic payload passthrough after response commitment")
+	}
 	// Revalidate gateway protocol identity before sending, as on the legacy path.
 	if account.gatewayProtocolSource != nil {
 		latest, err := s.gatewayProtocolAccount(ctx, account.gatewayProtocolSource, "anthropic", account.gatewayProtocolModel)
@@ -80,13 +83,14 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		proxyURL = account.Proxy.URL()
 	}
 	// Keep cancellation attached. No retry, redirect, tool recovery or detached drain.
-	req, _, err := s.buildUpstreamRequestAnthropicAPIKeyPassthrough(WithHTTPUpstreamRedirectsDisabled(ctx), c, account, input.Body, token)
+	req, _, err := s.buildUpstreamRequestAnthropicAPIKeyPassthrough(WithHTTPUpstreamPayloadPreserved(WithHTTPUpstreamRedirectsDisabled(ctx)), c, account, input.Body, token)
 	if err != nil {
 		return nil, err
 	}
 	req.GetBody = nil // also disables transport-level replay of this POST
 	if c != nil {
 		c.Set("anthropic_passthrough", true)
+		c.Set("anthropic_payload_passthrough", true)
 	}
 	resp, err := s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
 	s.rateLimitService.observeQualityResponse(req.Context(), account, resp, err)
@@ -99,15 +103,19 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 			c.Status(http.StatusBadGateway)
 			c.Writer.WriteHeaderNow()
 		}
+		if !errors.Is(err, context.Canceled) {
+			scheduleOllamaCloudUsageActivity(s.deferredService, account)
+		}
 		InflightReservationFromContext(ctx).HoldUntilExpiry()
-		return nil, fmt.Errorf("anthropic passthrough transport: %w", err)
+		return nil, errors.New("anthropic passthrough transport failed")
 	}
 	if resp == nil || resp.Body == nil {
 		if c != nil && !c.Writer.Written() {
 			c.Status(http.StatusBadGateway)
 			c.Writer.WriteHeaderNow()
 		}
-		return nil, errors.New("anthropic passthrough: empty upstream response")
+		InflightReservationFromContext(ctx).HoldUntilExpiry()
+		return nil, errors.New("anthropic passthrough: empty response")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if input.Parsed != nil && input.Parsed.OnUpstreamAccepted != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -117,6 +125,8 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	result := &ForwardResult{
 		RequestID: resp.Header.Get("x-request-id"), UpstreamHeaders: resp.Header,
 		Usage: *observed.usage, UsageUnavailable: observed.usageUnavailable,
+		PassthroughUsage: observed.passthroughUsage,
+		UsageIncomplete:  !observed.passthroughUsage.complete(), UpstreamHTTPStatus: resp.StatusCode,
 		Model: input.OriginalModel, UpstreamModel: input.RequestModel,
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
@@ -126,7 +136,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// Error responses are already delivered verbatim and cannot become success usage.
-		result.UsageUnavailable = true
+		scheduleOllamaCloudUsageActivity(s.deferredService, account)
 		return result, fmt.Errorf("anthropic passthrough upstream status %d", resp.StatusCode)
 	}
 	return result, relayErr
@@ -139,6 +149,9 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 	body []byte,
 	token string,
 ) (*http.Request, []byte, error) {
+	if !account.IsAnthropicPayloadPassthroughEnabled() {
+		return s.buildUpstreamRequestAnthropicAPIKeyCompatibility(ctx, c, account, body, token)
+	}
 	targetURL := claudeAPIURL
 	baseURL := getAnthropicGatewayBaseURL(account)
 	if baseURL != "" {
@@ -197,23 +210,24 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 		req.Header.Del(key)
 	}
 
-	if err := checkAPIKeyLongContextBeforeForward(ctx, c, s.billingService, body, gjson.GetBytes(body, "model").String()); err != nil {
+	policyBody := bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf})
+	if err := checkAPIKeyLongContextBeforeForward(ctx, c, s.billingService, policyBody, gjson.GetBytes(policyBody, "model").String()); err != nil {
 		return nil, nil, err
 	}
-	if err := s.verifyAnthropicDeepseekFiles(ctx, c, account, req.URL, body); err != nil {
+	if err := s.verifyAnthropicDeepseekFiles(ctx, c, account, req.URL, policyBody); err != nil {
 		return nil, nil, err
 	}
 	if isDeepseekOfficialHost(req.URL.String()) {
 		req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(req.Context()))
 	}
-	if wire, _, encoding, ok := pkghttputil.OriginalMessagesPayload(ctx); ok && encoding != "" && encoding != "identity" {
+	if original, ok := pkghttputil.OriginalMessagesPayload(ctx); ok && original.Encoding != "" && original.Encoding != "identity" {
 		// Policies above inspect decoded bytes; only the transport uses the
 		// original compressed entity and its Content-Encoding.
-		req.Body = io.NopCloser(bytes.NewReader(wire))
-		req.ContentLength = int64(len(wire))
-		req.Header.Set("Content-Encoding", encoding)
+		req.Body = io.NopCloser(bytes.NewReader(original.Wire))
+		req.ContentLength = int64(len(original.Wire))
+		req.Header.Set("Content-Encoding", original.Encoding)
 		req.GetBody = nil
-		body = wire
+		body = original.Wire
 	}
 	return req, body, nil
 }
@@ -226,9 +240,13 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	startTime time.Time,
 	model string,
 ) (*streamingResult, error) {
-	if account.IsAnthropicAPIKeyPassthroughEnabled() {
+	if account.IsAnthropicPayloadPassthroughEnabled() {
 		return s.relayAnthropicPayload(ctx, resp, c, account, true, startTime)
 	}
+	return s.handleStreamingResponseAnthropicAPIKeyCompatibility(ctx, resp, c, account, startTime, model)
+}
+
+func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyCompatibility(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, model string) (*streamingResult, error) {
 	adapter := &OpenAIGatewayService{cfg: s.cfg, rateLimitService: s.rateLimitService, responseHeaderFilter: s.responseHeaderFilter}
 	return adapter.relayAnthropicStream(ctx, resp, c, account, model, model, startTime, false)
 }
@@ -429,13 +447,17 @@ func (s *GatewayService) handleNonStreamingResponseAnthropicAPIKeyPassthrough(
 	c *gin.Context,
 	account *Account,
 ) (*ClaudeUsage, error) {
-	if account.IsAnthropicAPIKeyPassthroughEnabled() {
+	if account.IsAnthropicPayloadPassthroughEnabled() {
 		result, err := s.relayAnthropicPayload(ctx, resp, c, account, false, time.Now())
 		if result.usageUnavailable {
 			return nil, err
 		}
 		return result.usage, err
 	}
+	return s.handleNonStreamingResponseAnthropicAPIKeyCompatibility(ctx, resp, c, account)
+}
+
+func (s *GatewayService) handleNonStreamingResponseAnthropicAPIKeyCompatibility(ctx context.Context, resp *http.Response, c *gin.Context, account *Account) (*ClaudeUsage, error) {
 	if s.rateLimitService != nil {
 		s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
 	}

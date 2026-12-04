@@ -136,6 +136,14 @@ func (u *stickyWritebackUpstream) DoWithTLS(_ *http.Request, _ string, accountID
 }
 
 func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
+	for _, passthrough := range []bool{false, true} {
+		t.Run(fmt.Sprintf("passthrough=%t", passthrough), func(t *testing.T) {
+			runGatewayMessagesStickyWritebackAfterForward(t, passthrough)
+		})
+	}
+}
+
+func runGatewayMessagesStickyWritebackAfterForward(t *testing.T, passthrough bool) {
 	gin.SetMode(gin.TestMode)
 	for _, stream := range []bool{false, true} {
 		name := "buffered"
@@ -235,7 +243,7 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 						Status: service.StatusActive, Schedulable: schedulable, Concurrency: 1, Priority: priority,
 						RateMultiplier: &rate,
 						Credentials:    map[string]any{"api_key": "test-key"},
-						Extra:          map[string]any{"anthropic_passthrough": true},
+						Extra:          map[string]any{"anthropic_passthrough": passthrough},
 						AccountGroups:  []service.AccountGroup{{AccountID: id, GroupID: groupID}},
 					}
 				}
@@ -338,6 +346,14 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 9403})
 
 				h.Messages(c)
+
+				if passthrough && tt.failover {
+					require.Equal(t, []int64{9401}, upstream.seen, "explicit passthrough cannot switch accounts")
+					require.Equal(t, http.StatusInternalServerError, rec.Code)
+					require.Equal(t, `{"type":"error","error":{"type":"api_error","message":"upstream boom"}}`, rec.Body.String())
+					require.Empty(t, cache.calls, "failed passthrough must not write a successful sticky binding")
+					return
+				}
 
 				require.Equal(t, wantCalls, len(upstream.seen))
 				if tt.wantSeen != nil {

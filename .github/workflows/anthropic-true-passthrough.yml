@@ -8,6 +8,8 @@ on:
       - 'backend/internal/service/gateway*'
       - 'backend/internal/service/billing_inflight_reservation*'
       - 'backend/internal/pkg/httputil/body.go'
+      - 'backend/internal/repository/http_upstream*.go'
+      - 'backend/internal/service/http_upstream_profile.go'
       - '.github/workflows/anthropic-true-passthrough.yml'
   workflow_dispatch:
 
@@ -77,7 +79,17 @@ jobs:
         if: matrix.source == 'candidate'
         run: |
           set -euo pipefail
-          (cd backend && go test -race -tags=unit ./internal/handler ./internal/service -run '^TestAnthropic(TruePassthroughHTTP|Payload.*)$' -count=1 -v -timeout=10m) 2>&1 | tee "$RUNNER_TEMP/passthrough-green.log"
+          (cd backend && go test -race -tags=unit ./internal/handler ./internal/service -run '^Test(Anthropic(TruePassthroughHTTP|Payload.*)|GatewayProtocolMessagesHandlerSchedulerToUsage|GatewayProtocolMessagesChannelMappingPreservesBindingModel)$' -count=1 -v -timeout=10m) 2>&1 | tee "$RUNNER_TEMP/passthrough-green.log"
+      - name: Preserve encoded payload with ordinary decompression control
+        if: matrix.source == 'candidate'
+        run: |
+          set -euo pipefail
+          (cd backend && go test -race ./internal/repository -run '^TestHTTPUpstreamPayloadPreservesEncodingOnlyWhenOptedIn$' -count=1 -v -timeout=5m) 2>&1 | tee "$RUNNER_TEMP/passthrough-encoding.log"
+      - name: Changed compatibility expectations and retained controls
+        if: matrix.source == 'candidate'
+        run: |
+          set -euo pipefail
+          (cd backend && go test -tags=unit ./internal/handler ./internal/service -run '^Test(Anthropic413MessagesHTTP|GatewayMessagesClaude(InitialSafetyRejection|Recovery.*)|ClaudeToolRecoveryForward|Forward_PerTurnControlMessageOutputConfig|BuildUpstreamRequestAnthropicAPIKeyPassthrough_.*|GatewayService_AnthropicAPIKeyPassthrough_.*|AnthropicModelNotFoundFailover|GatewayUpstreamErrorAfterKeepalive|GatewayProtocolForward.*)$' -count=1 -v -timeout=10m) 2>&1 | tee "$RUNNER_TEMP/passthrough-compatibility.log"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

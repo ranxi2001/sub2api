@@ -39,26 +39,28 @@ type PrereadBody struct {
 }
 
 type messagesPayloadKey struct{}
-type messagesPayload struct {
-	wire, decoded []byte
-	encoding      string
+
+// MessagesPayload separates immutable wire bytes from the decoded policy view.
+type MessagesPayload struct {
+	Wire, Decoded []byte
+	Encoding      string
 }
 
 // OriginalMessagesPayload returns the first entity read, before decompression
 // or admission rewrites. The decoded view is only for routing and policy checks.
-func OriginalMessagesPayload(ctx context.Context) (wire, decoded []byte, encoding string, ok bool) {
-	p, ok := ctx.Value(messagesPayloadKey{}).(messagesPayload)
-	return p.wire, p.decoded, p.encoding, ok
+func OriginalMessagesPayload(ctx context.Context) (MessagesPayload, bool) {
+	p, ok := ctx.Value(messagesPayloadKey{}).(MessagesPayload)
+	return p, ok
 }
 
 func retainMessagesPayload(req *http.Request, raw, decoded []byte, encoding string) bool {
 	if req.URL == nil || !strings.HasSuffix(req.URL.Path, "/messages") {
 		return false
 	}
-	if _, ok := req.Context().Value(messagesPayloadKey{}).(messagesPayload); ok {
+	if _, ok := req.Context().Value(messagesPayloadKey{}).(MessagesPayload); ok {
 		return false
 	}
-	*req = *req.WithContext(context.WithValue(req.Context(), messagesPayloadKey{}, messagesPayload{raw, decoded, encoding}))
+	*req = *req.WithContext(context.WithValue(req.Context(), messagesPayloadKey{}, MessagesPayload{Wire: raw, Decoded: decoded, Encoding: encoding}))
 	return true
 }
 
@@ -271,7 +273,7 @@ func ReadLenientJSONRequestBodyWithPrealloc(req *http.Request, maxNormalizedByte
 		return nil, err
 	}
 	normalized, err := normalizeLenientJSONRequestBody(req.Context(), body.data, maxNormalizedBytes)
-	if _, _, _, retained := OriginalMessagesPayload(req.Context()); !retained && (err != nil || normalized.charged > 0) {
+	if _, retained := OriginalMessagesPayload(req.Context()); !retained && (err != nil || normalized.charged > 0) {
 		body.release(req.Context())
 	}
 	return normalized.data, err

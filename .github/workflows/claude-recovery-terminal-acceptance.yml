@@ -37,6 +37,7 @@ jobs:
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       BASELINE_SHA: c1686a3439843c212cc7dfdfed043a09cb9a0411
+      HISTORICAL_ORACLE_SHA: 239c40186d43cd78f35a33345327a9f71bc345ad
       MODE: ${{ matrix.mode }}
       CGO_ENABLED: '1'
     steps:
@@ -54,8 +55,13 @@ jobs:
           mkdir -p "$evidence"
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test -z "$(git status --porcelain)"
-          git worktree add --detach "$target" "$CANDIDATE_SHA"
-          test "$(git -C "$target" rev-parse HEAD)" = "$CANDIDATE_SHA"
+          oracle_sha="$CANDIDATE_SHA"
+          # The historical recovery RED must retain its coherent pre-payload
+          # production and oracle contract. GREEN always runs current tests.
+          if [ "$MODE" = red ]; then oracle_sha="$HISTORICAL_ORACLE_SHA"; fi
+          git worktree add --detach "$target" "$oracle_sha"
+          test "$(git -C "$target" rev-parse HEAD)" = "$oracle_sha"
+          printf 'oracle_sha=%s\n' "$oracle_sha" > "$evidence/oracle-identity.txt"
           printf 'candidate=%s\nbaseline=%s\nmode=%s\n' "$CANDIDATE_SHA" "$BASELINE_SHA" "$MODE" > "$evidence/identity.txt"
           git rev-parse HEAD HEAD^{tree} >> "$evidence/identity.txt"
           production=(backend/internal/service/claude_tool_recovery_stream.go backend/internal/service/gateway_forward.go backend/internal/service/gateway_upstream_response.go)
@@ -74,7 +80,7 @@ jobs:
           oracles=(backend/internal/handler/gateway_claude_recovery_terminal_test.go backend/internal/service/claude_tool_recovery_test.go backend/internal/service/claude_tool_recovery_delivery_test.go .github/scripts/claude-recovery-terminal-evidence.py .github/workflows/claude-recovery-terminal-acceptance.yml)
           oracles+=(backend/internal/handler/gateway_claude_initial_safety_test.go)
           for path in "${oracles[@]}"; do
-            blob="$(git rev-parse "$CANDIDATE_SHA:$path")"
+            blob="$(git rev-parse "$oracle_sha:$path")"
             test "$(git -C "$target" hash-object "$path")" = "$blob"
             printf '%s %s\n' "$blob" "$path" >> "$evidence/oracle-blobs.txt"
           done

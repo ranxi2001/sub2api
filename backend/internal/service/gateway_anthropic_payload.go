@@ -18,10 +18,29 @@ const anthropicPayloadObservationLimit = 1 << 20
 
 type anthropicPayloadObserver struct {
 	usage                     ClaudeUsage
-	inputKnown, outputKnown   bool
+	observed                  AnthropicPayloadUsage
 	line, data                []byte
 	discardLine, discardEvent bool
 	model                     *upstreamResponseModelObserver
+}
+
+// Nil means unknown; a pointer to zero means explicitly measured zero. Keep
+// cache-only/partial measurements even when the remaining totals are unknown.
+type AnthropicPayloadUsage struct {
+	OutputFinal     bool `json:"output_final"`
+	Input           *int `json:"input_tokens,omitempty"`
+	Output          *int `json:"output_tokens,omitempty"`
+	CacheRead       *int `json:"cache_read_input_tokens,omitempty"`
+	CacheCreation   *int `json:"cache_creation_input_tokens,omitempty"`
+	CacheCreation5m *int `json:"cache_creation_5m_input_tokens,omitempty"`
+	CacheCreation1h *int `json:"cache_creation_1h_input_tokens,omitempty"`
+}
+
+func (u AnthropicPayloadUsage) any() bool {
+	return u.Input != nil || u.Output != nil || u.CacheRead != nil || u.CacheCreation != nil || u.CacheCreation5m != nil || u.CacheCreation1h != nil
+}
+func (u AnthropicPayloadUsage) complete() bool {
+	return u.Input != nil && u.Output != nil && u.OutputFinal
 }
 
 func (o *anthropicPayloadObserver) observe(data []byte, stream bool) {
@@ -36,17 +55,41 @@ func (o *anthropicPayloadObserver) observe(data []byte, stream bool) {
 	validCount := func(v gjson.Result) bool {
 		return v.Type == gjson.Number && v.Float() >= 0 && v.Float() == float64(v.Int())
 	}
-	input, output := node.Get("input_tokens"), node.Get("output_tokens")
-	if validCount(input) {
-		o.inputKnown = true
+	for _, field := range []struct {
+		path   string
+		target **int
+	}{
+		{"input_tokens", &o.observed.Input}, {"output_tokens", &o.observed.Output},
+		{"cache_read_input_tokens", &o.observed.CacheRead}, {"cache_creation_input_tokens", &o.observed.CacheCreation},
+		{"cache_creation.ephemeral_5m_input_tokens", &o.observed.CacheCreation5m},
+		{"cache_creation.ephemeral_1h_input_tokens", &o.observed.CacheCreation1h},
+	} {
+		if value := node.Get(field.path); validCount(value) {
+			count := int(value.Int())
+			*field.target = &count
+		}
 	}
-	if validCount(output) {
-		o.outputKnown = true
+	if validCount(node.Get("output_tokens")) && (!stream || parsed.Get("type").String() == "message_delta") {
+		o.observed.OutputFinal = true
 	}
 	if stream {
 		parseSSEUsagePassthrough(string(data), &o.usage)
 	} else {
 		o.usage = *parseClaudeUsageFromResponseBody(data)
+	}
+	// Preserve explicit zeros too; the shared compatible parser only replaces
+	// positive totals. No inference fills an absent native measurement.
+	for _, field := range []struct {
+		observed *int
+		target   *int
+	}{
+		{o.observed.Input, &o.usage.InputTokens}, {o.observed.Output, &o.usage.OutputTokens},
+		{o.observed.CacheRead, &o.usage.CacheReadInputTokens}, {o.observed.CacheCreation, &o.usage.CacheCreationInputTokens},
+		{o.observed.CacheCreation5m, &o.usage.CacheCreation5mTokens}, {o.observed.CacheCreation1h, &o.usage.CacheCreation1hTokens},
+	} {
+		if field.observed != nil {
+			*field.target = *field.observed
+		}
 	}
 	if o.model != nil {
 		o.model.ObserveAnthropic(data)
@@ -85,9 +128,20 @@ func (o *anthropicPayloadObserver) feed(p []byte) {
 	}
 }
 
+func (o *anthropicPayloadObserver) finish() {
+	// EOF can leave a complete usage JSON record without its blank separator.
+	// Observe it if possible without completing or changing the client payload.
+	if len(o.line) > 0 {
+		o.feed([]byte{'\n'})
+	}
+	if !o.discardEvent {
+		o.observe(bytes.TrimSuffix(o.data, []byte{'\n'}), true)
+	}
+}
+
 func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, stream bool, start time.Time) (*streamingResult, error) {
 	observer := anthropicPayloadObserver{model: upstreamResponseModelObserverFromContext(c)}
-	result := &streamingResult{usage: &observer.usage, usageUnavailable: true}
+	result := &streamingResult{usage: &observer.usage, usageUnavailable: true, passthroughUsage: &observer.observed}
 	if s.rateLimitService != nil {
 		s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
 	}
@@ -140,7 +194,7 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 					oversized = true
 				}
 			}
-			result.usageUnavailable = !observer.inputKnown || !observer.outputKnown
+			result.usageUnavailable = !observer.observed.any()
 			if writeErr != nil {
 				result.clientDisconnect = true
 				return result, writeErr
@@ -157,10 +211,13 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 			}
 		}
 		if readErr != nil {
+			if stream {
+				observer.finish()
+			}
 			if !stream && !oversized {
 				observer.observe(body, false)
 			}
-			result.usageUnavailable = !observer.inputKnown || !observer.outputKnown
+			result.usageUnavailable = !observer.observed.any()
 			if readErr == io.EOF {
 				return result, nil
 			}
