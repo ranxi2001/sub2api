@@ -92,6 +92,9 @@ else:
             "top_level", "nested_seconds", "nested_string_seconds", "nested_absolute", "top_level_priority",
             "unknown_top_level", "null_top_level", "invalid_top_level", "top_level_without_reset",
             "unknown_nested", "not_failed", "no_event_type", "no_recursive_search")]
+        required += [(service, "TestIssue1126HTTPQuotaResetObservationScope/" + name) for name in (
+            "no_headers", "expired_weekly", "fresh_weekly", "invalid_weekly",
+            "nonweekly", "missing_receipt", "native_ws", "top_level")]
         required += [(service + "/openai_ws_v2", "TestIssue1126BufferedRateLimitsDeliveryBoundary/" + name)
                      for name in ("rejected", "delivered")]
         recovery = "TestIssue1126RecoverableAuthRefreshRequiresFreshValidationAndEventFence/"
