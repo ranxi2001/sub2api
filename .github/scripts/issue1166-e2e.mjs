@@ -144,19 +144,30 @@ try {
   const anonymousBody = await anonymous.json()
   assert.equal(anonymousBody.code, 'UNAUTHORIZED')
   assert.equal(anonymousBody.data?.items, undefined)
+  // Observe the original login return and UsageView request. Re-navigating to
+  // expected.url here would conceal a lost redirect/filter regression.
+  const recordResponse = page.waitForResponse(r => {
+    const url = new URL(r.url())
+    return url.pathname === '/api/v1/admin/ops/errors' && url.searchParams.get('report_key') === target.searchParams.get('report_key') && r.status() === 200
+  })
+  void recordResponse.catch(() => {}) // still awaited below; avoid an unhandled rejection during a failed login
   const adminToken = await login(page, 'admin')
+  await page.waitForURL(url => url.pathname + url.search === target.pathname + target.search)
+  const loginReturnURL = page.url()
+  assert.equal(new URL(loginReturnURL).pathname + new URL(loginReturnURL).search, target.pathname + target.search, 'login itself must retain the complete mail filters')
   // Exercise, rather than bypass, the production administrator compliance gate.
   await page.locator('#admin-compliance-phrase').waitFor()
   await page.locator('#admin-compliance-phrase').fill('I have read, understood, and agree to the Sub2API Deployment and Operation Compliance Commitment')
   const ack = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/admin/compliance/accept')
   await page.locator('[role="dialog"] button.btn-primary').click()
   assert.equal((await ack).status(), 200)
+  await page.locator('#admin-compliance-phrase').waitFor({ state: 'hidden' })
+  const complianceReturnURL = page.url()
+  assert.equal(new URL(complianceReturnURL).pathname + new URL(complianceReturnURL).search, target.pathname + target.search, 'compliance acceptance must retain the original destination')
   stage = 'full UsageView production HTTP and SQL records'
-  const recordResponse = page.waitForResponse(r => {
-    const url = new URL(r.url())
-    return url.pathname === '/api/v1/admin/ops/errors' && url.searchParams.get('report_key') === target.searchParams.get('report_key') && r.status() === 200
-  })
-  await page.goto(expected.url)
+  // The real compliance dialog does not replay previously blocked requests.
+  // Retry through the existing page control, without replacing route or filters.
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   const response = await recordResponse, body = await response.json(), data = body.data
   assert.equal(data.total, expected.count)
   assert.equal(data.insights.total, expected.count)
@@ -197,7 +208,7 @@ try {
     await wrong.close()
   }
   assert.deepEqual(errors, [])
-  await writeFile(path.join(output, 'e2e-browser.json'), JSON.stringify({ head, request_url: response.url(), ids: data.items.map(item => item.id), count: data.total, report_count: data.insights.total, negative_statuses: negative, requests, blocked_external_origins: [...new Set(blocked)] }, null, 2))
+  await writeFile(path.join(output, 'e2e-browser.json'), JSON.stringify({ head, login_return_url: loginReturnURL, compliance_return_url: complianceReturnURL, retry_control: 'UsageView Refresh', request_url: response.url(), ids: data.items.map(item => item.id), count: data.total, report_count: data.insights.total, negative_statuses: negative, requests, blocked_external_origins: [...new Set(blocked)] }, null, 2))
   stage = 'independent database count and ID oracle'
   fixture('verify')
   const db = JSON.parse(await readFile(path.join(output, 'e2e-db.json'), 'utf8'))
