@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -92,13 +93,14 @@ func (w *passthroughFlushFailure) FlushError() error { w.failed = true; return i
 func TestAnthropicTruePassthroughHTTP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	stop := "event: message_stop\r\ndata: {\"type\":\"message_stop\"}\r\n\r\n"
-	for _, tc := range []struct {
+	type payloadHTTPCase struct {
 		name   string
 		body   string
 		status int
 		stream bool
 		broken bool
-	}{
+	}
+	cases := []payloadHTTPCase{
 		{"missing_message_start", stop, 200, true, false},
 		{"non_passthrough_guard", stop, 200, true, false},
 		{"malformed_gzip_response", "not gzip\x00\r\n", 200, true, false},
@@ -130,7 +132,37 @@ func TestAnthropicTruePassthroughHTTP(t *testing.T) {
 		{"queued_503", "provider unavailable\n", 503, true, false},
 		{"upstream_503", "provider unavailable\n", 503, true, false},
 		{"transport_disconnect", "data: partial\r\n", 200, true, true},
+	}
+	maxCount := int(^uint(0) >> 1)
+	for _, field := range []string{"cache_read_input_tokens", "cache_creation_input_tokens", "ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"} {
+		for _, invalid := range []string{"-7", `"7"`, "true", "null", "1.5", "1.0000000000000000001", strconv.FormatUint(uint64(maxCount)+1, 10), "1e999999999", "NaN", "Infinity"} {
+			member := fmt.Sprintf(`%q:%s`, field, invalid)
+			if strings.HasPrefix(field, "ephemeral_") {
+				member = `"cache_creation":{` + member + `}`
+			}
+			cases = append(cases, payloadHTTPCase{"meter_invalid/" + field + "/" + invalid, `{"usage":{"input_tokens":10,"output_tokens":2,` + member + `}}`, 200, false, false})
+		}
+	}
+	for _, container := range []string{"null", "[]", `"bad"`, "true", "7"} {
+		cases = append(cases, payloadHTTPCase{"meter_invalid/container/" + container, `{"usage":{"input_tokens":10,"output_tokens":2,"cache_creation":` + container + `}}`, 200, false, false})
+	}
+	for _, tc := range []struct{ name, extra string }{
+		{"total_less_than_bucket", `"cache_creation_input_tokens":2,"cache_creation":{"ephemeral_5m_input_tokens":3}`},
+		{"total_differs_from_sum", `"cache_creation_input_tokens":6,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":3}`},
+		{"ttl_sum_overflow", fmt.Sprintf(`"cache_creation":{"ephemeral_5m_input_tokens":%d,"ephemeral_1h_input_tokens":1}`, maxCount)},
+		{"ledger_sum_overflow", fmt.Sprintf(`"cache_read_input_tokens":%d`, maxCount)},
 	} {
+		cases = append(cases, payloadHTTPCase{"meter_invalid/" + tc.name, `{"usage":{"input_tokens":10,"output_tokens":2,` + tc.extra + `}}`, 200, false, false})
+	}
+	validStart := "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,\"output_tokens\":0,\"cache_read_input_tokens\":7}}}\r\n\r\n"
+	validDelta := "data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":2}}\r\n\r\n"
+	invalidDelta := "data: {\"type\":\"message_delta\",\"usage\":{\"cache_read_input_tokens\":-7}}\r\n\r\n"
+	cases = append(cases,
+		payloadHTTPCase{"meter_invalid/prior_valid_then_invalid", validStart + validDelta + invalidDelta + validDelta + stop, 200, true, false},
+		payloadHTTPCase{"meter_valid_known", `{"usage":{"input_tokens":10,"output_tokens":2,"cache_read_input_tokens":7,"cache_creation_input_tokens":5,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":3}}}`, 200, false, false},
+		payloadHTTPCase{"meter_valid_zero", `{"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0}}}`, 200, false, false},
+	)
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			request := fmt.Sprintf("{\n  \"model\": \"claude-sonnet-4-5\", \"stream\": %t, \"max_tokens\":16,\n  \"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"\"},{\"type\":\"text\",\"text\":\"synthetic\"}]}], \"context_management\":{\"edits\":[]}, \"future\":1e+03\n}\n", tc.stream)
 			if tc.name == "bom_payload" {
@@ -198,6 +230,11 @@ func TestAnthropicTruePassthroughHTTP(t *testing.T) {
 			}))
 			t.Cleanup(provider.Close)
 			cfg := &config.Config{}
+			meteringCase := strings.HasPrefix(tc.name, "meter_")
+			if meteringCase {
+				cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, TTLSeconds: 60, DefaultMaxTokens: 16, MaxOutputTokens: 128, MaxInputTokens: 1000}
+				cfg.Default.RateMultiplier = 1
+			}
 			cfg.Security.URLAllowlist.AllowPrivateHosts = true
 			cfg.Security.URLAllowlist.AllowInsecureHTTP = true
 			upstream := repository.NewHTTPUpstream(cfg)
@@ -209,6 +246,9 @@ func TestAnthropicTruePassthroughHTTP(t *testing.T) {
 				Credentials:   map[string]any{"api_key": "fixture-key", "base_url": provider.URL, "model_mapping": map[string]any{"claude-sonnet-4-5": "rewritten-model"}},
 				Extra:         map[string]any{"anthropic_passthrough": tc.name != "non_passthrough_guard" && tc.name != "queued_compatibility", "claude_tool_text_recovery": true},
 				AccountGroups: []service.AccountGroup{{AccountID: 8241, GroupID: groupID}},
+			}
+			if meteringCase {
+				delete(account.Credentials, "model_mapping")
 			}
 			if tc.name == "disabled_account" {
 				account.Status = service.StatusDisabled
@@ -224,7 +264,8 @@ func TestAnthropicTruePassthroughHTTP(t *testing.T) {
 			if tc.name == "negative_balance" {
 				balance = -1
 			}
-			billing := service.NewBillingCacheService(newHandlerInflightCache(balance), nil, nil, nil, nil, nil, cfg, nil)
+			balanceCache := newHandlerInflightCache(balance)
+			billing := service.NewBillingCacheService(balanceCache, nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
 			h := &GatewayHandler{gatewayService: gw, billingCacheService: billing, cfg: cfg, maxAccountSwitches: 1,
 				concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(&fakeConcurrencyCache{}), SSEPingFormatClaude, 0)}
@@ -340,16 +381,35 @@ func TestAnthropicTruePassthroughHTTP(t *testing.T) {
 				}
 			}
 			ledger.mu.Lock()
-			if tc.name == "explicit_zero" {
+			if tc.name == "explicit_zero" || tc.name == "meter_valid_zero" {
 				require.Len(t, ledger.commands, 1)
 				require.Zero(t, ledger.commands[0].InputTokens)
 				require.Zero(t, ledger.commands[0].OutputTokens)
+				require.Len(t, usage.created, 1)
+			} else if tc.name == "meter_valid_known" {
+				require.Len(t, ledger.commands, 1)
+				require.Equal(t, 10, ledger.commands[0].InputTokens)
+				require.Equal(t, 2, ledger.commands[0].OutputTokens)
 				require.Len(t, usage.created, 1)
 			} else {
 				require.Empty(t, ledger.commands)
 				require.Empty(t, usage.created)
 			}
 			ledger.mu.Unlock()
+			if meteringCase {
+				reservation := service.InflightReservationFromContext(c.Request.Context())
+				require.NotNil(t, reservation, "exercise a real reservation, not a disabled billing fence")
+				require.Positive(t, reservation.Amount())
+				if strings.HasPrefix(tc.name, "meter_invalid/") {
+					require.Equal(t, 1, balanceCache.count(), "unsettled accounting must retain headroom after handler return")
+					// Ask for the entire original balance; the retained reservation
+					// must prevent the next request from treating it as free money.
+					_, err := billing.ReserveInflight(context.Background(), &service.User{ID: 8243}, nil, nil, balance)
+					require.ErrorIs(t, err, service.ErrInsufficientBalance)
+				} else {
+					require.Zero(t, balanceCache.count(), "valid native metering settles and releases headroom")
+				}
+			}
 			require.Equal(t, tc.status, rec.Code)
 			require.Equal(t, responsePayload, rec.Body.String(), "response payload must be byte exact")
 			if tc.name == "gzip_response" {

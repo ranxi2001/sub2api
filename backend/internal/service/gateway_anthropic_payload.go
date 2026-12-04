@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,58 +28,153 @@ type anthropicPayloadObserver struct {
 // Nil means unknown; a pointer to zero means explicitly measured zero. Keep
 // cache-only/partial measurements even when the remaining totals are unknown.
 type AnthropicPayloadUsage struct {
-	OutputFinal     bool `json:"output_final"`
-	Input           *int `json:"input_tokens,omitempty"`
-	Output          *int `json:"output_tokens,omitempty"`
-	CacheRead       *int `json:"cache_read_input_tokens,omitempty"`
-	CacheCreation   *int `json:"cache_creation_input_tokens,omitempty"`
-	CacheCreation5m *int `json:"cache_creation_5m_input_tokens,omitempty"`
-	CacheCreation1h *int `json:"cache_creation_1h_input_tokens,omitempty"`
+	// Invalid is monotonic: a later valid record cannot erase bad accounting
+	// evidence. Valid fields remain available for partial-usage diagnostics.
+	Invalid               bool `json:"invalid"`
+	CacheBreakdownPresent bool `json:"cache_breakdown_present"`
+	OutputFinal           bool `json:"output_final"`
+	Input                 *int `json:"input_tokens,omitempty"`
+	Output                *int `json:"output_tokens,omitempty"`
+	CacheRead             *int `json:"cache_read_input_tokens,omitempty"`
+	CacheCreation         *int `json:"cache_creation_input_tokens,omitempty"`
+	CacheCreation5m       *int `json:"cache_creation_5m_input_tokens,omitempty"`
+	CacheCreation1h       *int `json:"cache_creation_1h_input_tokens,omitempty"`
 }
 
 func (u AnthropicPayloadUsage) any() bool {
 	return u.Input != nil || u.Output != nil || u.CacheRead != nil || u.CacheCreation != nil || u.CacheCreation5m != nil || u.CacheCreation1h != nil
 }
 func (u AnthropicPayloadUsage) complete() bool {
-	return u.Input != nil && u.Output != nil && u.OutputFinal
+	return !u.Invalid && u.Input != nil && u.Output != nil && u.OutputFinal &&
+		(!u.CacheBreakdownPresent || (u.CacheCreation != nil && u.CacheCreation5m != nil && u.CacheCreation1h != nil))
+}
+
+// nativeAnthropicCounter parses the JSON number lexeme exactly. Float64/Int
+// coercion can round fractions or overflow; never use it for accounting. Decimal
+// and exponent forms are accepted only if their exact value is a bounded integer.
+func nativeAnthropicCounter(value gjson.Result) (int, bool) {
+	if value.Type != gjson.Number {
+		return 0, false
+	}
+	raw := value.Raw
+	negative := strings.HasPrefix(raw, "-")
+	raw = strings.TrimPrefix(raw, "-")
+	var exponent int64
+	if index := strings.IndexAny(raw, "eE"); index >= 0 {
+		var err error
+		exponent, err = strconv.ParseInt(raw[index+1:], 10, 32)
+		if err != nil {
+			return 0, false
+		}
+		raw = raw[:index]
+	}
+	fractionDigits := 0
+	if index := strings.IndexByte(raw, '.'); index >= 0 {
+		fractionDigits = len(raw) - index - 1
+		raw = raw[:index] + raw[index+1:]
+	}
+	digits := strings.TrimLeft(raw, "0")
+	if digits == "" {
+		return 0, raw != ""
+	}
+	if negative {
+		return 0, false
+	}
+	scale := exponent - int64(fractionDigits)
+	if scale < 0 {
+		if -scale > int64(len(digits)) {
+			return 0, false
+		}
+		cut := len(digits) + int(scale)
+		if strings.Trim(digits[cut:], "0") != "" {
+			return 0, false
+		}
+		digits = digits[:cut]
+	} else {
+		// Bound before allocating exponent padding (including 1e999999999).
+		if int64(len(digits))+scale > int64(len(strconv.Itoa(int(^uint(0)>>1)))) {
+			return 0, false
+		}
+		digits += strings.Repeat("0", int(scale))
+	}
+	count, err := strconv.ParseUint(digits, 10, strconv.IntSize-1)
+	return int(count), err == nil
+}
+
+func (o *anthropicPayloadObserver) counter(value gjson.Result, target **int) bool {
+	count, valid := nativeAnthropicCounter(value)
+	if !valid {
+		o.observed.Invalid = true
+		return false
+	}
+	*target = &count
+	return true
+}
+
+func (o *anthropicPayloadObserver) checkNativeTotals() {
+	u := &o.observed
+	maxCount := int(^uint(0) >> 1)
+	// Compare each known TTL bucket even when its sibling is absent. Missing
+	// buckets/totals stay unknown; none is inferred from another measurement.
+	for _, bucket := range []*int{u.CacheCreation5m, u.CacheCreation1h} {
+		if bucket != nil && u.CacheCreation != nil && *bucket > *u.CacheCreation {
+			u.Invalid = true
+		}
+	}
+	if u.CacheCreation5m != nil && u.CacheCreation1h != nil {
+		if *u.CacheCreation5m > maxCount-*u.CacheCreation1h {
+			u.Invalid = true
+		} else if u.CacheCreation != nil && *u.CacheCreation5m+*u.CacheCreation1h != *u.CacheCreation {
+			u.Invalid = true
+		}
+	}
+	// The downstream token ledger adds these disjoint native buckets as ints.
+	// Reject an overflowing aggregate even when each individual count fits.
+	total := 0
+	for _, value := range []*int{u.Input, u.Output, u.CacheRead, u.CacheCreation} {
+		if value == nil {
+			continue
+		}
+		if *value > maxCount-total {
+			u.Invalid = true
+			return
+		}
+		total += *value
+	}
 }
 
 func (o *anthropicPayloadObserver) observe(data []byte, stream bool) {
 	if !gjson.ValidBytes(data) {
+		// Non-JSON/nonfinite metering cannot repair earlier observations. This
+		// only affects settlement; the relay has already delivered these bytes.
+		trimmed := bytes.TrimSpace(data)
+		if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("[DONE]")) {
+			o.observed.Invalid = true
+		}
 		return
 	}
 	parsed := gjson.ParseBytes(data)
-	node := parsed.Get("usage")
-	if parsed.Get("type").String() == "message_start" {
-		node = parsed.Get("message.usage")
-	}
-	validCount := func(v gjson.Result) bool {
-		return v.Type == gjson.Number && v.Float() >= 0 && v.Float() == float64(v.Int())
-	}
-	for _, field := range []struct {
-		path   string
-		target **int
-	}{
-		{"input_tokens", &o.observed.Input}, {"output_tokens", &o.observed.Output},
-		{"cache_read_input_tokens", &o.observed.CacheRead}, {"cache_creation_input_tokens", &o.observed.CacheCreation},
-		{"cache_creation.ephemeral_5m_input_tokens", &o.observed.CacheCreation5m},
-		{"cache_creation.ephemeral_1h_input_tokens", &o.observed.CacheCreation1h},
-	} {
-		if value := node.Get(field.path); validCount(value) {
-			count := int(value.Int())
-			*field.target = &count
+	kind := parsed.Get("type").String()
+	parsed.ForEach(func(key, value gjson.Result) bool {
+		if kind == "message_start" && key.String() == "message" {
+			if !value.IsObject() {
+				o.observed.Invalid = true
+				return true
+			}
+			value.ForEach(func(key, value gjson.Result) bool {
+				if key.String() == "usage" {
+					o.observeNativeUsage(value, kind, stream)
+				}
+				return true
+			})
+		} else if kind != "message_start" && key.String() == "usage" {
+			o.observeNativeUsage(value, kind, stream)
 		}
-	}
-	if validCount(node.Get("output_tokens")) && (!stream || parsed.Get("type").String() == "message_delta") {
-		o.observed.OutputFinal = true
-	}
-	if stream {
-		parseSSEUsagePassthrough(string(data), &o.usage)
-	} else {
-		o.usage = *parseClaudeUsageFromResponseBody(data)
-	}
-	// Preserve explicit zeros too; the shared compatible parser only replaces
-	// positive totals. No inference fills an absent native measurement.
+		return true
+	})
+	o.checkNativeTotals()
+	// Project ONLY validated native observations. Shared compatibility parsers
+	// infer aliases, clamp and coerce; their behavior is not used in payload mode.
 	for _, field := range []struct {
 		observed *int
 		target   *int
@@ -96,6 +192,47 @@ func (o *anthropicPayloadObserver) observe(data []byte, stream bool) {
 	}
 }
 
+func (o *anthropicPayloadObserver) observeNativeUsage(node gjson.Result, kind string, stream bool) {
+	if node.Exists() {
+		if !node.IsObject() {
+			o.observed.Invalid = true
+		} else {
+			// Iterate fields so duplicate invalid-present values cannot hide
+			// behind a valid first value. Provider aliases are deliberately ignored.
+			node.ForEach(func(key, value gjson.Result) bool {
+				switch key.String() {
+				case "input_tokens":
+					o.counter(value, &o.observed.Input)
+				case "output_tokens":
+					if o.counter(value, &o.observed.Output) && (!stream || kind == "message_delta") {
+						o.observed.OutputFinal = true
+					}
+				case "cache_read_input_tokens":
+					o.counter(value, &o.observed.CacheRead)
+				case "cache_creation_input_tokens":
+					o.counter(value, &o.observed.CacheCreation)
+				case "cache_creation":
+					o.observed.CacheBreakdownPresent = true
+					if !value.IsObject() {
+						o.observed.Invalid = true
+						break
+					}
+					value.ForEach(func(key, value gjson.Result) bool {
+						switch key.String() {
+						case "ephemeral_5m_input_tokens":
+							o.counter(value, &o.observed.CacheCreation5m)
+						case "ephemeral_1h_input_tokens":
+							o.counter(value, &o.observed.CacheCreation1h)
+						}
+						return true
+					})
+				}
+				return true
+			})
+		}
+	}
+}
+
 func (o *anthropicPayloadObserver) feed(p []byte) {
 	for _, b := range p {
 		if b != '\n' {
@@ -104,6 +241,7 @@ func (o *anthropicPayloadObserver) feed(p []byte) {
 			} else {
 				o.discardLine = true
 				o.discardEvent = true
+				o.observed.Invalid = true
 			}
 			continue
 		}
@@ -121,6 +259,7 @@ func (o *anthropicPayloadObserver) feed(p []byte) {
 				o.data = append(o.data, '\n')
 			} else {
 				o.discardEvent = true
+				o.observed.Invalid = true
 			}
 		}
 		o.line = o.line[:0]

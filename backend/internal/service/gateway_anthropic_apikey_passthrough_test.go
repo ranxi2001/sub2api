@@ -186,7 +186,8 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardStreamPreservesBodyAnd
 
 	require.Contains(t, rec.Body.String(), `"cached_tokens":7`)
 	require.NotContains(t, rec.Body.String(), `"cache_read_input_tokens":7`, "透传输出不应被网关改写")
-	require.Equal(t, 7, result.Usage.CacheReadInputTokens, "计费 usage 解析应保留 cached_tokens 兼容")
+	require.Zero(t, result.Usage.CacheReadInputTokens, "payload mode does not infer native usage from cached_tokens")
+	require.Nil(t, result.PassthroughUsage.CacheRead)
 	require.Empty(t, rec.Header().Get("Set-Cookie"), "响应头应经过安全过滤")
 }
 
@@ -1189,8 +1190,13 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardDirect_NonStreamingSuc
 	require.NotNil(t, result)
 	require.Equal(t, 12, result.Usage.InputTokens)
 	require.Equal(t, 7, result.Usage.OutputTokens)
-	require.Equal(t, 5, result.Usage.CacheCreationInputTokens)
-	require.Equal(t, 4, result.Usage.CacheReadInputTokens)
+	require.Zero(t, result.Usage.CacheCreationInputTokens, "TTL buckets do not invent an absent native total")
+	require.Zero(t, result.Usage.CacheReadInputTokens, "cached_tokens is not a native counter")
+	require.Equal(t, 2, result.Usage.CacheCreation5mTokens)
+	require.Equal(t, 3, result.Usage.CacheCreation1hTokens)
+	require.True(t, result.UsageIncomplete)
+	require.Nil(t, result.PassthroughUsage.CacheCreation)
+	require.Nil(t, result.PassthroughUsage.CacheRead)
 	require.Equal(t, upstreamJSON, rec.Body.String())
 }
 
