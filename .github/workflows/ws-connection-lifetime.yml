@@ -112,5 +112,7 @@ jobs:
         if: always()
         with:
           name: ws-lifetime-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ runner.temp }}/ws-lifetime-*
+          path: |
+            ${{ runner.temp }}/ws-lifetime-*.jsonl
+            ${{ runner.temp }}/ws-lifetime-identities.txt
           if-no-files-found: error
