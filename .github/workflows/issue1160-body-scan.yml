@@ -64,6 +64,9 @@ jobs:
           TestIssue1160DeepseekFileOwnershipAfterPrefilter
           TestIssue1160DeepseekFileFreeIngressUnchanged
           TestIssue1160DeepseekFilePrefilterRechecksRewrittenBody
+          TestIssue1160DeepseekIngressViewParity
+          TestIssue1160DeepseekIngressViewTruncationParity
+          TestIssue1160DeepseekIngressViewRechecksRewrite
           TestAnthropicFileIDs
           TestDeepseekFileReferencesPinEachProtocol
           TestDeepseekFileReferencesMixedOwnersAndStoreFailure
@@ -148,6 +151,13 @@ jobs:
           required = set((evidence / 'expected-tests.txt').read_text().splitlines())
           required.update(f'FuzzIssue1160DeepseekFileIDs/seed#{index}' for index in range(5))
           required.update(f'FuzzIssue1160ClientSourcePortability/seed#{index}' for index in range(32))
+          required.update('TestIssue1160DeepseekIngressViewParity/' + case for case in (
+              'empty', 'plain', 'escaped_text', 'text_marker', 'native', 'escaped_key', 'duplicate_id',
+              'duplicate_input', 'duplicate_content', 'duplicate_type', 'invalid_id', 'truncated',
+              'invalid_escape', 'trailing_json', 'invalid_utf8', 'scalar', 'array_root', 'legacy_flat',
+              'legacy_nested', 'legacy_escaped', 'legacy_duplicate', 'legacy_case',
+              'native_overrides_legacy', 'empty_native_overrides_legacy', 'legacy_tool_pair',
+              'legacy_catalog', 'legacy_signed_history', 'anthropic_tool_file'))
           required.update('TestIssue1160ClientSourcePortabilityParity/' + case for case in (
               'string', 'messages', 'empty_array', 'assistant', 'completed_tools', 'opaque_history',
               'compaction', 'strict_only_resource', 'missing_input', 'null_input', 'object_input',
@@ -264,6 +274,42 @@ jobs:
           (evidence / 'client-source-benchmark-selection.json').write_text(json.dumps(verdict, indent=2) + '\n')
           if set(rows) != expected or any(rows[k] != 3 for k in expected):
               raise SystemExit('expected exactly three completed rows per client-source benchmark arm')
+          PYCODE
+      - name: Measure complete DeepSeek ingress with identical 1 10 30 70 MiB inputs
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          # Frozen complete helper and shared-view helper in one process.
+          # Synthetic bytes and an in-memory owner store; no provider traffic.
+          printf '%s\n' 'go test -p=1 -tags=unit ./internal/service -run ^$ -bench ^BenchmarkIssue1160DeepseekIngressView$ -benchmem -benchtime=200ms -count=3 -timeout=12m' > "$ISSUE1160_EVIDENCE/ingress-benchmark-command.txt"
+          set +e
+          go test -p=1 -tags=unit ./internal/service -run '^$' -bench '^BenchmarkIssue1160DeepseekIngressView$' -benchmem -benchtime=200ms -count=3 -timeout=12m 2>&1 | tee "$ISSUE1160_EVIDENCE/ingress-benchmarks.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf 'go_test=%s\ntee=%s\n' "${statuses[0]}" "${statuses[1]}" > "$ISSUE1160_EVIDENCE/ingress-benchmark-exitcodes.txt"
+          if [ "${statuses[0]}" -ne 0 ]; then exit "${statuses[0]}"; fi
+          if [ "${statuses[1]}" -ne 0 ]; then exit "${statuses[1]}"; fi
+          python3 - <<'PYCODE'
+          import json
+          import os
+          import re
+          from collections import Counter
+          from pathlib import Path
+
+          evidence = Path(os.environ['ISSUE1160_EVIDENCE'])
+          rows = Counter()
+          for line in (evidence / 'ingress-benchmarks.txt').read_text().splitlines():
+              match = re.match(r'^BenchmarkIssue1160DeepseekIngressView/(\w+)/(\d+)MiB/(baseline|current)-\d+\s+\d+\s+', line)
+              if match:
+                  rows[match.groups()] += 1
+          expected = {(scenario, size, arm) for scenario in ('long_text', 'many_messages', 'escaped_text', 'file_tail', 'legacy_file')
+                      for size in ('1', '10', '30', '70') for arm in ('baseline', 'current')}
+          verdict = {'rows': [{'scenario': k[0], 'mib': k[1], 'arm': k[2], 'count': rows[k]} for k in sorted(expected)],
+                     'unexpected': [list(k) for k in sorted(set(rows) - expected)]}
+          (evidence / 'ingress-benchmark-selection.json').write_text(json.dumps(verdict, indent=2) + '\n')
+          if set(rows) != expected or any(rows[k] != 3 for k in expected):
+              raise SystemExit('expected exactly three completed rows per DeepSeek ingress benchmark arm')
           PYCODE
       - name: Build candidate production server without test tags
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
