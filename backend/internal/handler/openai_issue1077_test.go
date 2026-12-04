@@ -179,7 +179,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			var mu sync.Mutex
 			var bWire, aWire [][]byte
 			var aHeaders, bHeaders http.Header
-			var closed atomic.Int32
+			var accepted, closed atomic.Int32
 			completion := `{"type":"response.completed","response":{"id":"resp_issue1077","model":"gpt-5.4","status":"completed","output":[],"usage":{"input_tokens":7,"output_tokens":2}}}`
 			if tc.acceleration != nil {
 				completion = `{"type":"response.completed","response":{"id":"resp_issue1126_B","created_at":1700000000,"model":"gpt-5.4","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"fixture B completed"}]}],"usage":{"input_tokens":7,"output_tokens":2}}}`
@@ -291,6 +291,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				if err != nil {
 					return
 				}
+				accepted.Add(1)
 				defer conn.CloseNow()
 				defer closed.Add(1)
 				for {
@@ -418,7 +419,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			if tc.streamFailure != "" {
 				defer func() {
 					gateway.CloseOpenAIWSPool()
-					require.Eventually(t, func() bool { return closed.Load() == aUpgrades.Load()+bUpgrades.Load() }, time.Second, time.Millisecond, "all disposable WS leases close, including negatives")
+					require.Eventually(t, func() bool { return closed.Load() == accepted.Load() }, time.Second, time.Millisecond, "all accepted disposable WS leases close, including negatives")
 				}()
 			}
 			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
@@ -778,12 +779,13 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				if tc.streamFailure != "" {
 					wantClosed += aUpgrades.Load()
 				}
-				require.Eventually(t, func() bool { return closed.Load() == wantClosed }, time.Second, time.Millisecond, "accepted WS leases are released; refused Upgrade and HTTP open no lease")
+				require.Equal(t, wantClosed, accepted.Load(), "only successful Upgrades open disposable WS leases")
+				require.Eventually(t, func() bool { return closed.Load() == accepted.Load() }, time.Second, time.Millisecond, "accepted WS leases are released; refused Upgrade and HTTP open no lease")
 			}
 			if tc.streamFailure == "" {
 				return
 			}
-			require.Eventually(t, func() bool { return closed.Load() == aUpgrades.Load()+bUpgrades.Load() }, time.Second, time.Millisecond, "all disposable WS leases close")
+			require.Eventually(t, func() bool { return closed.Load() == accepted.Load() }, time.Second, time.Millisecond, "all accepted disposable WS leases close")
 		})
 	}
 }
