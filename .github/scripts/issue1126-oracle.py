@@ -88,6 +88,10 @@ else:
             "TestIssue1126HistoryFlagMatrix", "TestIssue1126CurrentTurnHistoryReconstruction",
             "TestIssue1126FullHistoryResourceAndToolBoundaries", "TestIssue1126HistorySourceDependencySurvivesPreviousPointer",
             "TestIssue1126QuotaUsageEvidence")]
+        required += [(service, "TestIssue1126QuotaResetErrorEnvelope/" + name) for name in (
+            "top_level", "nested_seconds", "nested_string_seconds", "nested_absolute", "top_level_priority",
+            "unknown_top_level", "null_top_level", "invalid_top_level", "top_level_without_reset",
+            "unknown_nested", "not_failed", "no_event_type", "no_recursive_search")]
         required += [(service + "/openai_ws_v2", "TestIssue1126BufferedRateLimitsDeliveryBoundary/" + name)
                      for name in ("rejected", "delivered")]
         recovery = "TestIssue1126RecoverableAuthRefreshRequiresFreshValidationAndEventFence/"

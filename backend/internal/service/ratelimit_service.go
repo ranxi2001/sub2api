@@ -2041,7 +2041,15 @@ func parseOpenAIRateLimitResetTime(body []byte) *int64 {
 		return nil
 	}
 
-	errObj, ok := parsed["error"].(map[string]any)
+	errorValue, present := parsed["error"]
+	if !present && parsed["type"] == "response.failed" {
+		// HTTP 200 SSE failures carry the same quota error one level down.
+		// An explicit top-level error, including null or an unknown type, wins.
+		if response, ok := parsed["response"].(map[string]any); ok {
+			errorValue = response["error"]
+		}
+	}
+	errObj, ok := errorValue.(map[string]any)
 	if !ok {
 		return nil
 	}
