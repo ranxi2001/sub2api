@@ -111,6 +111,11 @@ func TestIssue1126CredentialStatusHandshakeEntrances(t *testing.T) {
 					require.NoError(t, service.RouteIssue842OAuthSocketsToLoopbackForTest(h.handler.gatewayService, peer.URL))
 					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 					defer cancel()
+					groupID := repo.accounts[0].GroupIDs[0]
+					initial, err := h.handler.gatewayService.SelectAccountForModelWithExclusions(ctx, &groupID, "new-credential-status-request", "gpt-5.1", nil)
+					require.NoError(t, err)
+					require.NotNil(t, initial)
+					require.Equal(t, int64(1), initial.ID, "the same stale active snapshot is eligible before the refusal")
 					if mode == "http_acceleration" {
 						_ = h.clientConn.CloseNow()
 						select {
@@ -145,7 +150,6 @@ func TestIssue1126CredentialStatusHandshakeEntrances(t *testing.T) {
 					require.Empty(t, temps, "explicit credential rejection is not temporary auth recovery")
 					require.Equal(t, []int64{1}, invalidations, "token cache invalidates once")
 					require.True(t, repo.accounts[0].Schedulable, "retain the administrator's switch")
-					groupID := repo.accounts[0].GroupIDs[0]
 					selected, err := h.handler.gatewayService.SelectAccountForModelWithExclusions(ctx, &groupID, "new-credential-status-request", "gpt-5.1", nil)
 					require.Error(t, err)
 					require.Nil(t, selected, "runtime fence excludes the stale active scheduler snapshot")
