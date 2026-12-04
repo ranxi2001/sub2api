@@ -35,6 +35,7 @@ let server, browser, stage = 'prepare'
 let diagnosticPage, exportedTarget, adminLoggedIn = false, complianceAccepted = false
 let refreshClickCompleted = false, recordResponseObserved = false
 const refreshObservations = []
+const onboardingExit = { popover_observed: false, user_control: 'not_used', popover_closed: false, overlay_closed: false, original_url_preserved: false }
 const requireFrontend = createRequire(path.join(root, 'package.json'))
 const { createServer } = requireFrontend('vite')
 const { chromium } = await import(pathToFileURL(process.env.SUB2API_PLAYWRIGHT_MODULE).href)
@@ -68,6 +69,8 @@ async function refreshDiagnostics(page) {
         visible_dialog_count: Math.min(dialogs.filter(visible).length, 20),
         compliance_input_visible: visible(document.querySelector('#admin-compliance-phrase')),
         announcement_dismiss_visible: visible(document.querySelector('[data-testid="announcement-popup-dismiss"]')),
+        onboarding_popover_visible: visible(document.querySelector('.driver-popover.theme-tour-popover')),
+        onboarding_overlay_visible: visible(document.querySelector('.driver-overlay')),
         usage_tabs_visible: [...document.querySelectorAll('[data-testid="usage-detail-tab"]')].some(visible),
         login_fields_present: !!document.querySelector('#email, #password, input[type="password"]'),
       }
@@ -265,6 +268,25 @@ try {
   const complianceReturnURL = page.url()
   assert.equal(new URL(complianceReturnURL).pathname + new URL(complianceReturnURL).search, target.pathname + target.search, 'compliance acceptance must retain the original destination')
   complianceAccepted = true
+  // AppLayout auto-starts the real tour for a fresh standard-mode admin. Wait
+  // for its UI, then use the application's normal Escape handler to exit it.
+  stage = 'onboarding popover wait'
+  const onboardingPopover = page.locator('.driver-popover.theme-tour-popover')
+  const onboardingOverlay = page.locator('.driver-overlay')
+  await onboardingPopover.waitFor({ state: 'visible' })
+  onboardingExit.popover_observed = true
+  await onboardingOverlay.waitFor({ state: 'visible' })
+  stage = 'onboarding Escape exit'
+  await page.keyboard.press('Escape')
+  onboardingExit.user_control = 'Escape'
+  stage = 'onboarding closed assertions'
+  await onboardingPopover.waitFor({ state: 'hidden' })
+  onboardingExit.popover_closed = true
+  await onboardingOverlay.waitFor({ state: 'hidden' })
+  onboardingExit.overlay_closed = true
+  const onboardingReturnURL = page.url()
+  assert.equal(onboardingReturnURL, expected.url, 'exiting onboarding must retain the complete original mail URL and filters')
+  onboardingExit.original_url_preserved = true
   stage = 'refresh locator inspection'
   refreshObservations.push({ point: 'before_click', ...await refreshDiagnostics(page) })
   // The real compliance dialog does not replay previously blocked requests.
@@ -317,13 +339,13 @@ try {
     await wrong.close()
   }
   assert.deepEqual(errors, [])
-  await writeFile(path.join(output, 'e2e-browser.json'), JSON.stringify({ head, login_return_url: loginReturnURL, compliance_return_url: complianceReturnURL, retry_control: 'UsageView Refresh', request_url: response.url(), ids: data.items.map(item => item.id), count: data.total, report_count: data.insights.total, negative_statuses: negative, requests, blocked_external_origins: [...new Set(blocked)] }, null, 2))
+  await writeFile(path.join(output, 'e2e-browser.json'), JSON.stringify({ head, login_return_url: loginReturnURL, compliance_return_url: complianceReturnURL, onboarding_return_url: onboardingReturnURL, onboarding_exit: onboardingExit, retry_control: 'UsageView Refresh', request_url: response.url(), ids: data.items.map(item => item.id), count: data.total, report_count: data.insights.total, negative_statuses: negative, requests, blocked_external_origins: [...new Set(blocked)] }, null, 2))
   stage = 'independent database count and ID oracle'
   fixture('verify')
   const db = JSON.parse(await readFile(path.join(output, 'e2e-db.json'), 'utf8'))
   assert.equal(db.count, expected.count)
   assert.deepEqual(db.ids, expected.ids)
-  await writeFile(path.join(output, 'e2e-complete.json'), JSON.stringify({ head, production_server_sha256: build.sha256, real_password_login: true, full_usage_view: true, actual_http_postgresql: true, negative_statuses: negative, count: db.count, screenshot: 'e2e-usage-admin.png' }, null, 2))
+  await writeFile(path.join(output, 'e2e-complete.json'), JSON.stringify({ head, production_server_sha256: build.sha256, real_password_login: true, onboarding_exit: onboardingExit, full_usage_view: true, actual_http_postgresql: true, negative_statuses: negative, count: db.count, screenshot: 'e2e-usage-admin.png' }, null, 2))
 } catch (error) {
   if (productionStartAttempted && stage === 'ordinary production server') {
     // Capture before stopping the container. Only whitelisted classifications
@@ -335,7 +357,7 @@ try {
   }
   const failureScreenshot = await safeUsageFailureScreenshot()
   // Do not serialize Playwright request bodies, JWTs, server env or Docker logs.
-  await writeFile(path.join(output, 'e2e-failure.json'), JSON.stringify({ head, stage, error: safeBrowserError(error), refresh_click_completed: refreshClickCompleted, record_response_observed: recordResponseObserved, refresh_observations: refreshObservations, failure_screenshot: failureScreenshot, requests }, null, 2))
+  await writeFile(path.join(output, 'e2e-failure.json'), JSON.stringify({ head, stage, error: safeBrowserError(error), onboarding_exit: onboardingExit, refresh_click_completed: refreshClickCompleted, record_response_observed: recordResponseObserved, refresh_observations: refreshObservations, failure_screenshot: failureScreenshot, requests }, null, 2))
   throw new Error(`issue1166 end-to-end evidence failed at ${stage}`)
 } finally {
   await browser?.close()
