@@ -321,11 +321,16 @@ func runGatewayMessagesStickyWritebackAfterForward(t *testing.T, passthrough boo
 				}
 				upstream := &stickyWritebackUpstream{responses: responses}
 				cfg := &config.Config{RunMode: config.RunModeSimple}
+				// The unflagged 400/500 controls execute normal rectifier and
+				// failover policy. Supply their real services with default settings;
+				// a nil service is not a disabled-policy fixture.
+				settings := service.NewSettingService(&contentModerationHandlerSettingRepo{}, cfg)
+				rateLimits := service.NewRateLimitService(nil, nil, cfg, nil, nil)
 				snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account, other, third}}, nil, nil, nil, nil)
 				gw := service.NewGatewayService(
 					nil, &fakeGroupRepo{group: group}, nil, nil, nil, nil, nil, cache, cfg,
-					snapshot, nil, service.NewBillingService(cfg, nil), nil, nil, nil, upstream,
-					&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+					snapshot, nil, service.NewBillingService(cfg, nil), rateLimits, nil, nil, upstream,
+					&service.DeferredService{}, nil, nil, nil, nil, settings, nil, nil, nil, nil, nil, nil,
 				)
 				billingCache := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 				t.Cleanup(billingCache.Stop)

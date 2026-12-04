@@ -80,6 +80,24 @@ jobs:
         run: |
           set -euo pipefail
           (cd backend && go test -race -tags=unit ./internal/handler ./internal/service -run '^Test(Anthropic(TruePassthroughHTTP|Payload.*)|GatewayProtocolMessagesHandlerSchedulerToUsage|GatewayProtocolMessagesChannelMappingPreservesBindingModel)$' -count=1 -v -timeout=10m) 2>&1 | tee "$RUNNER_TEMP/passthrough-green.log"
+      - name: Full sticky writeback matrix with race detection
+        if: matrix.source == 'candidate'
+        run: |
+          set -euo pipefail
+          (cd backend && go test -race -tags=unit ./internal/handler -run '^TestGatewayMessagesStickyWritebackAfterForward$' -count=1 -json -timeout=5m) 2>&1 | tee "$RUNNER_TEMP/passthrough-sticky.jsonl"
+          python3 - "$RUNNER_TEMP/passthrough-sticky.jsonl" <<'PY'
+          import json, pathlib, sys
+          rows = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if line.startswith('{')]
+          root = 'TestGatewayMessagesStickyWritebackAfterForward'
+          passed = {row.get('Test') for row in rows if row.get('Action') == 'pass'}
+          started = {row.get('Test') for row in rows if row.get('Action') == 'run'}
+          required = {root} | {f'{root}/passthrough={mode}/{stream}/forward_failed'
+                               for mode in ('false', 'true') for stream in ('buffered', 'streaming')}
+          assert required <= started & passed, 'sticky root or failure controls did not execute and pass'
+          assert started <= passed, 'unfinished sticky test'
+          assert not any(row.get('Action') in ('skip', 'fail') for row in rows), 'sticky controls failed or skipped'
+          print(f'Sticky roots/subtests passed: {len(started)}; both modes and both forward-failed variants verified')
+          PY
       - name: Preserve encoded payload with ordinary decompression control
         if: matrix.source == 'candidate'
         run: |
