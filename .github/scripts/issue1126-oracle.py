@@ -67,6 +67,12 @@ else:
             "combined_quota_acceleration_off", "combined_quota_acceleration_on",
             "owner_optout_and_legacy", "known_usage", "budget_zero", "no_eligible", "cancel", "delivered",
             "unknown_execution", "resource", "pointer_only", "generic_401", "short_throttle")]
+        http_terminal = "TestIssue1126HandlerHTTPStreamTerminalMatrix/"
+        required += [(handler, http_terminal + "combined_" + rejection + "_" + delivery + "_" + envelope + "_acceleration_off")
+                     for rejection in ("credential", "quota") for delivery in ("direct", "buffered")
+                     for envelope in ("error", "failed")]
+        required += [(handler, http_terminal + name) for name in (
+            "strict_credential_no_replay", "unknown_401_no_replay", "delivered_no_replay")]
         native = "TestIssue1126NativeFullHistorySameConnection/"
         required += [(handler, native + mode + "/" + refusal) for mode in ("ctx_pool", "passthrough")
                      for refusal in ("credential", "quota", "buffered_failed", "later_tool_turn", "B_ciphertext_rejected")]

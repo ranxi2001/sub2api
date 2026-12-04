@@ -2,7 +2,10 @@
 
 package handler
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 const issue1126Assistant = `[{"role":"user","content":"synthetic text"},{"role":"assistant","content":"previous answer"},{"role":"user","content":"continue"}]`
 const issue1126Tools = `[{"role":"user","content":"synthetic text"},{"type":"function_call","id":"fc_history","call_id":"fc_history","name":"lookup","arguments":"{}","status":"completed"},{"type":"function_call_output","call_id":"fc_history","output":"already completed fixture result"},{"role":"user","content":"continue"}]`
@@ -74,6 +77,61 @@ func TestIssue1126HandlerFullHistorySamePOST(t *testing.T) {
 		issue1077HTTPCase{name: "pointer_only", rejectBeforeSelection: true, switches: 1, extra: `,"previous_response_id":"resp_pointer_only"`, streamFailure: issue1099Quota},
 		issue1077HTTPCase{name: "generic_401", input: issue1126Combined, switches: 1, status: 401, refusal: `{"error":{"type":"authentication_error"}}`},
 		issue1077HTTPCase{name: "short_throttle", input: issue1126Combined, switches: 1, streamFailure: `{"type":"error","status_code":429,"error":{"code":"rate_limit_exceeded"}}`},
+	)
+	runIssue1077HandlerSamePOST(t, cases)
+}
+
+// Complements the accelerated WS matrix above: the upstream accepts an ordinary
+// HTTP POST with status 200, then rejects in SSE before any semantic output.
+func TestIssue1126HandlerHTTPStreamTerminalMatrix(t *testing.T) {
+	legacy, acceleration, acceleratedControl := true, false, true
+	var cases []issue1077HTTPCase
+	for _, rejection := range []struct {
+		name, fields string
+		status       int
+	}{
+		{"credential", `"type":"authentication_error","code":"token_invalidated","message":"Synthetic revoked token"`, 401},
+		{"quota", `"type":"usage_limit_reached","code":"usage_limit_reached","message":"Synthetic quota exhausted","resets_in_seconds":300`, 429},
+	} {
+		for _, envelope := range []string{"error", "failed"} {
+			failure := fmt.Sprintf(`{"type":"error","status_code":%d,"error":{%s}}`, rejection.status, rejection.fields)
+			if envelope == "failed" {
+				failure = fmt.Sprintf(`{"type":"response.failed","response":{"id":"resp_issue1126_A","status":"failed","error":{%s}}}`, rejection.fields)
+			}
+			for _, buffered := range []bool{false, true} {
+				prefix := "direct"
+				var before []string
+				if buffered {
+					prefix, before = "buffered", []string{issue1099RateLimits}
+				}
+				cases = append(cases, issue1077HTTPCase{
+					name: "combined_" + rejection.name + "_" + prefix + "_" + envelope + "_acceleration_off",
+					input: issue1126Combined, wantInput: issue1126CombinedWire,
+					legacyCompatibility: &legacy, disableOwnerBinding: true, acceleration: &acceleration,
+					status: rejection.status, before: before, streamFailure: failure, switches: 1, wantB: true,
+				})
+			}
+		}
+	}
+	// Preserve the accelerated strict/unknown-401 controls and check the ordinary
+	// HTTP path's no-replay boundary after model output was already delivered.
+	cases = append(cases,
+		issue1077HTTPCase{
+			name: "strict_credential_no_replay", input: issue1126Combined, wantInput: issue1126CombinedWire,
+			disableLegacy: true, disableOwnerBinding: true, acceleration: &acceleratedControl,
+			status: 401, refusal: `{"error":{"type":"authentication_error","code":"token_invalidated"}}`, switches: 1,
+		},
+		issue1077HTTPCase{
+			name: "unknown_401_no_replay", input: issue1126Combined, wantInput: issue1126CombinedWire,
+			legacyCompatibility: &legacy, disableOwnerBinding: true, acceleration: &acceleratedControl,
+			status: 401, refusal: `{"error":{"type":"authentication_error"}}`, switches: 1,
+		},
+		issue1077HTTPCase{
+			name: "delivered_no_replay", input: issue1126Combined, wantInput: issue1126CombinedWire,
+			legacyCompatibility: &legacy, disableOwnerBinding: true, acceleration: &acceleration,
+			status: 429, before: []string{`{"type":"response.output_text.delta","delta":"already delivered"}`},
+			streamFailure: `{"type":"error","status_code":429,"error":{"type":"usage_limit_reached","code":"usage_limit_reached","resets_in_seconds":300}}`, switches: 1,
+		},
 	)
 	runIssue1077HandlerSamePOST(t, cases)
 }
