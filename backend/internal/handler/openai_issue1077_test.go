@@ -179,7 +179,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			var mu sync.Mutex
 			var bWire, aWire [][]byte
 			var aHeaders, bHeaders http.Header
-			var closed atomic.Int32
+			var accepted, closed atomic.Int32
 			completion := `{"type":"response.completed","response":{"id":"resp_issue1077","model":"gpt-5.4","status":"completed","output":[],"usage":{"input_tokens":7,"output_tokens":2}}}`
 			if tc.acceleration != nil {
 				completion = `{"type":"response.completed","response":{"id":"resp_issue1126_B","created_at":1700000000,"model":"gpt-5.4","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"fixture B completed"}]}],"usage":{"input_tokens":7,"output_tokens":2}}}`
@@ -243,6 +243,22 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 					}
 					mu.Unlock()
 					if isA {
+						if tc.streamFailure != "" {
+							aGenerations.Add(1)
+							flusher, ok := w.(http.Flusher)
+							if !ok {
+								invalidTransport.Add(1)
+								http.Error(w, "fixture SSE flushing unavailable", http.StatusInternalServerError)
+								return
+							}
+							w.Header().Set("Content-Type", "text/event-stream")
+							for _, frame := range append(append([]string(nil), tc.before...), tc.streamFailure) {
+								_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", gjson.Get(frame, "type").String(), frame)
+								flusher.Flush()
+							}
+							_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+							return // A really accepted one HTTP generation before its SSE refusal.
+						}
 						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(tc.status)
 						_, _ = w.Write([]byte(tc.refusal))
@@ -275,6 +291,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				if err != nil {
 					return
 				}
+				accepted.Add(1)
 				defer conn.CloseNow()
 				defer closed.Add(1)
 				for {
@@ -362,7 +379,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			a := service.Account{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{groupID}, Credentials: map[string]any{"access_token": "fixture-A", "chatgpt_account_id": "fixture-account-A"}, Extra: map[string]any{"openai_oauth_responses_websockets_v2_enabled": true, "openai_oauth_responses_websockets_v2_mode": service.OpenAIWSIngressModeCtxPool, "openai_oauth_ws_sse_acceleration": true}}
 			if tc.acceleration != nil {
 				a.Extra["openai_oauth_ws_sse_acceleration"] = *tc.acceleration
-				require.True(t, cfg.Gateway.OpenAILegacyCompatibilityMode)
+				require.Equal(t, !tc.disableLegacy, cfg.Gateway.OpenAILegacyCompatibilityMode)
 				require.True(t, cfg.Gateway.DisableEncryptedAgentOwnerBinding)
 			}
 			b := a
@@ -402,7 +419,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			if tc.streamFailure != "" {
 				defer func() {
 					gateway.CloseOpenAIWSPool()
-					require.Eventually(t, func() bool { return closed.Load() == aHandshakes.Load()+bHandshakes.Load() }, time.Second, time.Millisecond, "all disposable WS leases close, including negatives")
+					require.Eventually(t, func() bool { return closed.Load() == accepted.Load() }, time.Second, time.Millisecond, "all accepted disposable WS leases close, including negatives")
 				}()
 			}
 			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
@@ -449,14 +466,20 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				defer slots.mu.Unlock()
 				require.Equal(t, slots.accountAcquireCalls, slots.accountReleaseCalls, "all attempted account slots released")
 				if tc.acceleration != nil {
-					require.Equal(t, 2, slots.accountAcquireCalls, "exactly one slot each for A and B")
-					require.Len(t, slots.accountAcquired, 2)
+					attempts := 1
+					if tc.wantB {
+						attempts++
+					}
+					require.Equal(t, attempts, slots.accountAcquireCalls, "exactly one slot per attempted account")
+					require.Len(t, slots.accountAcquired, attempts)
 					require.Equal(t, int64(1), slots.accountAcquired[0].accountID, "A owns the first slot")
-					require.Equal(t, int64(2), slots.accountAcquired[1].accountID, "B owns the second slot")
+					if tc.wantB {
+						require.Equal(t, int64(2), slots.accountAcquired[1].accountID, "B owns the second slot")
+						require.NotEqual(t, slots.accountAcquired[0].requestID, slots.accountAcquired[1].requestID, "A and B have distinct slot leases")
+					}
 					for _, slot := range slots.accountAcquired {
 						require.NotEmpty(t, slot.requestID, "each acquired account slot has a real lease identity")
 					}
-					require.NotEqual(t, slots.accountAcquired[0].requestID, slots.accountAcquired[1].requestID, "A and B have distinct slot leases")
 					require.Equal(t, slots.accountAcquired, slots.accountReleased, "each account releases its own slot exactly once in attempt order")
 					require.Equal(t, 1, slots.userAcquireCalls, "one client request owns one user slot")
 					require.Equal(t, slots.userAcquireCalls, slots.userReleaseCalls, "the user slot is released")
@@ -505,18 +528,22 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			}
 			if tc.acceleration != nil {
 				require.Zero(t, invalidTransport.Load())
+				wantBAttempts := int32(0)
+				if tc.wantB {
+					wantBAttempts = 1
+				}
 				if *tc.acceleration {
 					require.EqualValues(t, 1, aUpgrades.Load(), "A refusal is an actual WS Upgrade response")
-					require.EqualValues(t, 1, bUpgrades.Load(), "B must use accelerated WS")
+					require.Equal(t, wantBAttempts, bUpgrades.Load(), "B must use accelerated WS when replay is allowed")
 					require.Zero(t, aHTTPPosts.Load(), "401/429 must not fall back to same-account HTTP")
 					require.Zero(t, bHTTPPosts.Load(), "B must not silently fall back to HTTP")
 				} else {
 					require.EqualValues(t, 1, aHTTPPosts.Load(), "HTTP refusal requires one actual A POST")
-					require.EqualValues(t, 1, bHTTPPosts.Load(), "B receives one HTTP POST")
+					require.Equal(t, wantBAttempts, bHTTPPosts.Load(), "only safe replay sends B one HTTP POST")
 					require.Zero(t, aUpgrades.Load(), "acceleration off must never dial A WS")
 					require.Zero(t, bUpgrades.Load(), "acceleration off must never dial B WS")
 				}
-				if tc.status == http.StatusUnauthorized {
+				if tc.status == http.StatusUnauthorized && tc.name != "unknown_401_no_replay" {
 					require.Equal(t, []int64{1}, repo.stateWrites, "A credential state changes exactly once; B is untouched")
 				} else if tc.status == http.StatusTooManyRequests {
 					require.Equal(t, []int64{1}, repo.rateLimitedIDs, "A quota state changes exactly once; B is untouched")
@@ -524,6 +551,12 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 					require.NotNil(t, repo.accounts[0].RateLimitResetAt)
 					require.Greater(t, time.Until(*repo.accounts[0].RateLimitResetAt), 4*time.Minute, "quota reset survives either transport")
 				}
+				mu.Lock()
+				if !*tc.acceleration || tc.streamFailure != "" {
+					require.Len(t, aWire, 1)
+					require.JSONEq(t, tc.wantInput, gjson.GetBytes(aWire[0], "input").Raw, "A receives the complete history before refusal")
+				}
+				mu.Unlock()
 			}
 			if tc.streamFailure != "" {
 				require.EqualValues(t, 1, aGenerations.Load())
@@ -537,6 +570,17 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				require.Zero(t, aGenerations.Load(), "A handshake refusal receives zero generation/prewarm frames")
 			}
 			if !tc.wantB {
+				if tc.acceleration != nil {
+					require.NotContains(t, rec.Body.String(), `"type":"response.completed"`)
+					require.Empty(t, usage.created, "no fabricated usage for a rejected attempt with unknown consumption")
+					if tc.name == "unknown_401_no_replay" {
+						require.Empty(t, repo.stateWrites, "unknown 401 must not mark selected credentials")
+						require.Empty(t, repo.rateLimitedIDs)
+					}
+					if tc.name == "delivered_no_replay" {
+						require.Contains(t, rec.Body.String(), "already delivered")
+					}
+				}
 				if tc.streamFailure != "" {
 					require.Zero(t, bGenerations.Load(), "unsafe or exhausted POST cannot submit B")
 					if !tc.cancelClient {
@@ -597,6 +641,18 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				}
 				require.Len(t, completed, 1, "exactly one B success terminal in the original POST")
 				require.JSONEq(t, completion, completed[0], "B output and usage survive both transports")
+				// A completed historical lookup is input, never a new client tool invocation.
+				for _, line := range strings.Split(rec.Body.String(), "\n") {
+					if !strings.HasPrefix(line, "data:") {
+						continue
+					}
+					data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+					require.NotEqual(t, "function_call", gjson.Get(data, "item.type").String())
+					require.NotContains(t, gjson.Get(data, "type").String(), "function_call_arguments")
+					for _, item := range gjson.Get(data, "response.output").Array() {
+						require.NotEqual(t, "function_call", item.Get("type").String(), "completed historical tool must not execute again")
+					}
+				}
 			}
 			if tc.streamFailure != "" {
 				require.NotContains(t, rec.Body.String(), "codex.rate_limits", "A control metadata must stay private")
@@ -612,7 +668,9 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				require.Equal(t, "fixture-account-A", aHeaders.Get("Chatgpt-Account-Id"))
 				require.Equal(t, "fixture-account-B", bHeaders.Get("Chatgpt-Account-Id"))
 				if *tc.acceleration {
-					require.Empty(t, aWire, "refused WS Upgrade receives zero response.create frames")
+					if tc.streamFailure == "" {
+						require.Empty(t, aWire, "refused WS Upgrade receives zero response.create frames")
+					}
 					require.Equal(t, "response.create", gjson.GetBytes(bWire[0], "type").String())
 				} else {
 					require.Len(t, aWire, 1)
@@ -620,7 +678,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 					require.False(t, gjson.GetBytes(bWire[0], "type").Exists(), "HTTP body is a Responses request, not a WS frame")
 				}
 			}
-			if tc.streamFailure != "" {
+			if tc.streamFailure != "" && (tc.acceleration == nil || *tc.acceleration) {
 				require.Len(t, aWire, 1)
 				require.Empty(t, bHeaders.Get("X-Codex-Turn-State"), "B must not inherit A handshake state")
 				require.NotEqual(t, aHeaders.Get("Session-Id"), bHeaders.Get("Session-Id"), "account identity namespaces differ")
@@ -717,12 +775,17 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			}
 			gateway.CloseOpenAIWSPool()
 			if tc.acceleration != nil {
-				require.Eventually(t, func() bool { return closed.Load() == bUpgrades.Load() }, time.Second, time.Millisecond, "B disposable WS lease is released; HTTP opens no lease")
+				wantClosed := bUpgrades.Load()
+				if tc.streamFailure != "" {
+					wantClosed += aUpgrades.Load()
+				}
+				require.Equal(t, wantClosed, accepted.Load(), "only successful Upgrades open disposable WS leases")
+				require.Eventually(t, func() bool { return closed.Load() == accepted.Load() }, time.Second, time.Millisecond, "accepted WS leases are released; refused Upgrade and HTTP open no lease")
 			}
 			if tc.streamFailure == "" {
 				return
 			}
-			require.Eventually(t, func() bool { return closed.Load() == aHandshakes.Load()+bHandshakes.Load() }, time.Second, time.Millisecond, "all disposable WS leases close")
+			require.Eventually(t, func() bool { return closed.Load() == accepted.Load() }, time.Second, time.Millisecond, "all accepted disposable WS leases close")
 		})
 	}
 }
