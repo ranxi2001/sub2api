@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
+import { BlockList, isIPv4 } from 'node:net'
 import { mkdir, readFile, writeFile, chmod } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -25,7 +26,7 @@ assert.equal(build.head, head)
 assert.equal(createHash('sha256').update(await readFile(path.join(privateDir, 'issue1166-server'))).digest('hex'), build.sha256)
 const prefix = `issue1166-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`
 const network = `${prefix}-isolated`, containers = []
-const origin = 'http://127.0.0.1:4317', api = 'http://127.0.0.1:18086'
+const origin = 'http://127.0.0.1:4317'
 const password = randomBytes(24).toString('hex')
 const requests = [], errors = [], blocked = []
 const startupProbes = []
@@ -42,6 +43,31 @@ function docker(args, options = {}) {
     if (fixedStage) stage += ` / fixture:${fixedStage}`
     throw new Error(`isolated Docker operation failed at ${stage}; private credentials/logs withheld`)
   }
+}
+function internalAPI(name, networkID) {
+  // Host processes can reach a Linux bridge container directly without port
+  // publication. Only inspect this run's network and this server's attachment;
+  // never export addresses, full inspect output, environment or configuration.
+  const identity = JSON.parse(docker(['network', 'inspect', '--format',
+    '{"id":{{json .Id}},"internal":{{json .Internal}},"driver":{{json .Driver}}}', network]))
+  assert.ok(identity.id === networkID && identity.internal === true && identity.driver === 'bridge', 'exact isolated bridge required')
+  const subnets = docker(['network', 'inspect', '--format', '{{range .IPAM.Config}}{{println .Subnet}}{{end}}', network]).split(/\s+/).filter(Boolean)
+  assert.ok(subnets.length > 0, 'isolated bridge requires an assigned subnet')
+  const ranges = new BlockList()
+  for (const subnet of subnets) {
+    const parts = subnet.split('/')
+    const bits = Number(parts[1])
+    assert.ok(parts.length === 2 && isIPv4(parts[0]) && Number.isInteger(bits) && bits >= 1 && bits <= 30, 'valid IPv4 bridge subnet required')
+    ranges.addSubnet(parts[0], bits, 'ipv4')
+  }
+  const attachment = JSON.parse(docker(['inspect', '--format',
+    `{"only_network":{{eq (len .NetworkSettings.Networks) 1}},"network_matches":{{with index .NetworkSettings.Networks "${network}"}}{{eq .NetworkID "${networkID}"}}{{else}}false{{end}},"ip":{{with index .NetworkSettings.Networks "${network}"}}{{json .IPAddress}}{{else}}""{{end}}}`, name]))
+  assert.ok(attachment.only_network === true && attachment.network_matches === true, 'server must attach only to this run\'s isolated bridge')
+  assert.ok(isIPv4(attachment.ip), 'assigned server IPv4 required')
+  const octets = attachment.ip.split('.').map(Number)
+  const privateAddress = octets[0] === 10 || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) || (octets[0] === 192 && octets[1] === 168)
+  assert.ok(privateAddress && ranges.check(attachment.ip, 'ipv4'), 'server address must be private and inside this exact bridge subnet')
+  return `http://${attachment.ip}:8080`
 }
 async function until(check, label) {
   for (let i = 0; i < 60; i++) {
@@ -84,8 +110,9 @@ async function login(page, role) {
 try {
   // Pull before creating the internal-only application network.
   for (const image of ['postgres:16-alpine', 'redis:7-alpine', 'alpine:3.22']) docker(['pull', image])
-  docker(['network', 'create', '--internal', network])
-  assert.equal(JSON.parse(docker(['network', 'inspect', network]))[0].Internal, true)
+  const networkID = docker(['network', 'create', '--internal', network])
+  assert.match(networkID, /^[a-f0-9]{64}$/, 'exact created network identity required')
+  assert.equal(docker(['network', 'inspect', '--format', '{{.Internal}}', network]), 'true')
   for (const [suffix, alias, image, env] of [
     ['pg', 'issue1166-pg', 'postgres:16-alpine', ['-e', 'POSTGRES_USER=fixture', '-e', 'POSTGRES_PASSWORD=fixture', '-e', 'POSTGRES_DB=issue1166_e2e']],
     ['redis', 'issue1166-redis', 'redis:7-alpine', []],
@@ -113,9 +140,10 @@ try {
   const name = `${prefix}-server`
   productionStartAttempted = true
   docker(['run', '-d', '--name', name, '--network', network, '--user', user, '--workdir', '/data',
-    '-p', '127.0.0.1:18086:8080', '--env-file', envFile, '-v', `${privateDir}:/fixture:ro`,
+    '--env-file', envFile, '-v', `${privateDir}:/fixture:ro`,
     '-v', `${privateDir}/data:/data`, 'alpine:3.22', '/fixture/issue1166-server'])
   containers.push(name)
+  const api = internalAPI(name, networkID)
   await until(async () => {
     try {
       const result = await fetch(`${api}/health`, { signal: AbortSignal.timeout(1000) })
