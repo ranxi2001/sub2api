@@ -34,7 +34,7 @@ func TestOpsErrorReportGroupsRoundTripAndObservationSemantics(t *testing.T) {
 	sequence := 0
 	insert := func(account *int64, platform, reason, kind string, status, upstream int, stream bool, at time.Time) {
 		sequence++
-		entry := &service.OpsInsertErrorLogInput{RequestID: fmt.Sprintf("issue1166-%d", sequence), AccountID: account, GroupID: &g.ID, Platform: platform, RequestedModel: "", Model: "model/a + 漢", ErrorPhase: "upstream", ErrorOwner: "provider", ErrorSource: "upstream_http", ErrorType: kind, ErrorCode: "rate_limit_exceeded", ErrorMessage: reason, StatusCode: status, CreatedAt: at, Stream: stream}
+		entry := &service.OpsInsertErrorLogInput{RequestID: fmt.Sprintf("issue1166-%d", sequence), AccountID: account, GroupID: &g.ID, Platform: platform, RequestedModel: "", Model: "model/a + 漢", ErrorPhase: "upstream", ErrorOwner: "provider", ErrorSource: "upstream_http", ErrorType: kind, Severity: "P2", ErrorCode: "rate_limit_exceeded", ErrorMessage: reason, StatusCode: status, CreatedAt: at, Stream: stream}
 		entry.APIKeyID = &key.ID
 		if upstream != 0 {
 			entry.UpstreamStatusCode = &upstream
@@ -136,7 +136,7 @@ func TestOpsErrorReportUnknownAndUnassignedDoNotConsumeAssignedSlots(t *testing.
 		if i >= 36 {
 			status = 200
 		}
-		_, err := repo.InsertErrorLog(ctx, &service.OpsInsertErrorLogInput{RequestID: fmt.Sprintf("issue1166-tail-%d", i), AccountID: account, ErrorPhase: "upstream", ErrorType: "api_error", StatusCode: status, ErrorMessage: fmt.Sprintf("Reason %d", i%12), Stream: true, CreatedAt: start})
+		_, err := repo.InsertErrorLog(ctx, &service.OpsInsertErrorLogInput{RequestID: fmt.Sprintf("issue1166-tail-%d", i), AccountID: account, ErrorPhase: "upstream", ErrorType: "api_error", Severity: "P2", StatusCode: status, ErrorMessage: fmt.Sprintf("Reason %d", i%12), Stream: true, CreatedAt: start})
 		require.NoError(t, err)
 	}
 	out, err := repo.ListErrorLogs(ctx, &service.OpsErrorLogFilter{StartTime: &start, EndTime: &end, UsageInsights: true, InsightsOnly: true, View: "all"})

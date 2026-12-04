@@ -20,11 +20,11 @@ func notificationEmailPlainText(body string) string {
 			return
 		}
 		if n.Type == xhtml.TextNode {
-			out.WriteString(n.Data)
+			_, _ = out.WriteString(n.Data)
 		}
 		block := n.Type == xhtml.ElementNode && (n.Data == "p" || n.Data == "div" || n.Data == "tr" || n.Data == "h2" || n.Data == "h3" || n.Data == "li")
 		if block {
-			out.WriteByte('\n')
+			_ = out.WriteByte('\n')
 		}
 		for child := n.FirstChild; child != nil; child = child.NextSibling {
 			visit(child)
@@ -34,17 +34,17 @@ func notificationEmailPlainText(body string) string {
 			case "a":
 				for _, attr := range n.Attr {
 					if attr.Key == "href" && isSafeNotificationEmailURL(attr.Val) {
-						out.WriteString(" <" + attr.Val + ">")
+						_, _ = out.WriteString(" <" + attr.Val + ">")
 					}
 				}
 			case "td", "th":
-				out.WriteString(" | ")
+				_, _ = out.WriteString(" | ")
 			case "br":
-				out.WriteByte('\n')
+				_ = out.WriteByte('\n')
 			}
 		}
 		if block {
-			out.WriteByte('\n')
+			_ = out.WriteByte('\n')
 		}
 	}
 	visit(root)

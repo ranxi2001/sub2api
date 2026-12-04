@@ -397,7 +397,13 @@ func (s *EmailService) SendEmailWithConfig(config *SMTPConfig, to, subject, body
 }
 
 func (s *EmailService) sendEmailWithSMTPAlternative(config *SMTPConfig, to, subject, body, plain string) error {
-	message, err := buildSMTPMessageAlternative(config, to, subject, body, plain)
+	var message smtpMessage
+	var err error
+	if plain == "" {
+		message, err = buildSMTPMessage(config, to, subject, body)
+	} else {
+		message, err = buildSMTPMessageAlternative(config, to, subject, body, plain)
+	}
 	if err != nil {
 		return err
 	}

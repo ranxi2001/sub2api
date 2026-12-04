@@ -34,9 +34,10 @@ func opsErrorReportDetailsHTML(data *OpsErrorInsights, locale string) string {
 				out.WriteString("; ")
 			}
 			label := bucket.Label
-			if bucket.Key == "__other__" {
+			switch bucket.Key {
+			case "__other__":
 				label = tr("Other", "其他")
-			} else if bucket.Key == "" {
+			case "":
 				label = tr("Not recorded", "未记录")
 			}
 			fmt.Fprintf(&out, "%s: %d", html.EscapeString(label), bucket.Count)
