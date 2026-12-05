@@ -213,7 +213,7 @@
         <div class="p-6">
           <div v-if="historyError" class="mb-4 rounded-xl border border-red-300 p-4 text-sm text-red-700 dark:text-red-300" role="alert">
             {{ t('redeem.historyLoadFailed') }}
-            <button class="btn btn-secondary ml-2" :disabled="loadingHistory" @click="fetchHistory(historyPage)">{{ t('common.retry') }}</button>
+            <button class="btn btn-secondary ml-2" :disabled="loadingHistory" @click="fetchHistory(historyPage)">{{ t('common.tryAgain') }}</button>
           </div>
           <!-- Loading State -->
           <div v-if="loadingHistory" class="flex items-center justify-center py-8">
@@ -334,7 +334,7 @@
           </div>
 
           <!-- Empty State -->
-          <div v-else class="empty-state py-8">
+          <div v-else-if="!historyError" class="empty-state py-8">
             <div
               class="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gray-100 dark:bg-dark-800"
             >
