@@ -24,6 +24,7 @@ h(Settings,{modelValue:enabled.value,multiGroupEnabled:multi.value,userId:42,'on
 h('output',{'data-testid':'value'},String(enabled.value)),
 h('button',{'data-testid':'multi',onClick:()=>multi.value=!multi.value},'切换多分组主开关'),
 h('div',{'data-testid':'same-notice'},[h(Badge,{noticeId:NEW_FEATURE_NOTICES.groupQualityRouting,userId:42})]),
+h('div',{'data-testid':'old-notice'},[h(Badge,{noticeId:'fixture-old-feature',userId:42})]),
 h('div',{'data-testid':'future-notice'},[h(Badge,{noticeId:'fixture-next-feature',userId:42})])
 ])}).use(createPinia()).use(createI18n({legacy:false,locale:'zh',messages:{zh:{common:{newFeature:'新功能',dismissNewFeature:'关闭新功能提示'}}}})).mount('#app');</script>`
 process.chdir(frontend)
@@ -36,6 +37,9 @@ try {
  await page.goto('http://127.0.0.1:4179/',{waitUntil:'networkidle'})
  const card=page.getByTestId('group-quality-routing-settings'),toggle=card.getByRole('switch')
  await card.waitFor()
+ await page.getByTestId('old-notice').getByRole('button').click()
+ await page.reload({waitUntil:'networkidle'})
+ if(await page.getByTestId('old-notice').getByRole('button').count()!==0||await card.getByTestId('new-feature-badge').count()!==1)throw new Error('A dismissal must preserve new B')
  if(await toggle.getAttribute('aria-checked')!=='false')throw new Error('default not legacy')
  await page.screenshot({path:path.join(output,'legacy-default.png'),fullPage:true})
  await toggle.focus();await page.keyboard.press('Space')

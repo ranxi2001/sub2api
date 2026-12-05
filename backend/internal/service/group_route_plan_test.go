@@ -202,3 +202,43 @@ func TestGroupQualityBindingRequiresSuccessfulActualGroup(t *testing.T) {
 	ConfirmGroupRouteServed(ctx, got)
 	require.Len(t, bindings.values, 1)
 }
+
+type routeSubscriptionStub struct{ UserSubscriptionRepository }
+
+func (routeSubscriptionStub) GetActiveByUserIDAndGroupID(_ context.Context, userID, groupID int64) (*UserSubscription, error) {
+	return &UserSubscription{UserID: userID, GroupID: groupID, Status: StatusActive}, nil
+}
+func TestGroupQualityUsesUserOverrideAndPeakRateForBinding(t *testing.T) {
+	svc, key, _, src := routeFixture()
+	setRouteQuality(t, svc, src, 0, 1)
+	svc.userGroupRateRepo = multiGroupRateStub{rates: map[int64]float64{2: 0.25}}
+	got, r := selectQualityRoute(t, svc, key, "session")
+	require.EqualValues(t, 2, *got.GroupID)
+	require.Contains(t, r.selected, "2:0.25:", "effective user rate, not group default")
+	// Peak calculation remains in SelectRequestGroup before the quality layer.
+	group := svc.groupRepo.(multiGroupRepoStub).groups[2]
+	group.SubscriptionType = SubscriptionTypeSubscription
+	group.PeakRateEnabled = true
+	group.PeakStart = "00:00"
+	group.PeakEnd = "23:59"
+	group.PeakRateMultiplier = 3
+	svc.userSubRepo = routeSubscriptionStub{}
+	got, r = selectQualityRoute(t, svc, key, "session")
+	require.EqualValues(t, 2, *got.GroupID)
+	want := 0.25 * group.PeakMultiplierAt(time.Now())
+	require.Equal(t, routeBindingValue(apiKeyGroupCandidate{key: got, rate: want}), r.selected)
+}
+func TestGroupQualityBindingIsolatesKeyModelProtocolTier(t *testing.T) {
+	svc, key, bindings, src := routeFixture()
+	setRouteQuality(t, svc, src, 0, 1)
+	for _, scope := range []string{"responses:POST:auto", "responses:POST:priority", "responses:GET:", "messages:POST:"} {
+		ctx, _ := WithGroupRouteRequest(context.Background(), "same-session", scope)
+		got, err := svc.SelectRequestGroup(ctx, key, []string{"fixture-model"}, "token", nil, nil, true)
+		require.NoError(t, err)
+		ConfirmGroupRouteServed(ctx, got)
+	}
+	copyKey := *key
+	copyKey.ID++
+	selectQualityRoute(t, svc, &copyKey, "same-session")
+	require.Len(t, bindings.values, 5)
+}
