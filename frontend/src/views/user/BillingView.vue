@@ -20,7 +20,18 @@
               <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('billing.balance') }}</p>
               <p class="mt-2 break-all text-3xl font-semibold tabular-nums text-gray-900 dark:text-white" data-testid="billing-balance">{{ balance }}</p>
             </div>
-            <button class="btn btn-secondary" :disabled="refreshing" @click="refreshBalance">{{ t(refreshing ? 'common.loading' : 'common.refresh') }}</button>
+            <button class="btn btn-secondary" :disabled="refreshing" @click="refreshBalance(true)">{{ t(refreshing ? 'common.loading' : 'common.refresh') }}</button>
+          </div>
+          <dl class="mt-5 grid grid-cols-1 gap-4 border-t border-gray-100 pt-4 text-sm dark:border-dark-700 sm:grid-cols-3">
+            <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.frozen') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-frozen">{{ frozenBalance }}</dd></div>
+            <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.total') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-total">{{ totalBalance }}</dd></div>
+            <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.todayCost') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-today">{{ summaryLoading && !stats ? t('common.loading') : stats ? formatMoney(stats.today_actual_cost) : '—' }}</dd></div>
+          </dl>
+          <p class="mt-4 text-xs text-gray-500 dark:text-gray-400">{{ t('billing.period', { timezone: summaryTimezone }) }}</p>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" data-testid="billing-summary-updated" role="status">{{ summaryLoading ? t('common.loading') : updatedAt ? t('dashboard.snapshotUpdated', { time: snapshotTime }) : t('dashboard.snapshotPending') }}</p>
+          <div v-if="summaryError" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">
+            {{ t(summaryError) }} <span v-if="stats">{{ t('dashboard.retainedSnapshot') }}</span>
+            <button class="btn btn-secondary mt-2" :disabled="summaryLoading" @click="refreshSummary(true)">{{ t('common.tryAgain') }}</button>
           </div>
           <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ t('billing.balanceHint') }}</p>
           <p v-if="balanceError" class="mt-3 text-sm text-red-600 dark:text-red-400" role="alert">{{ t('billing.balanceError') }}</p>
@@ -64,6 +75,7 @@ import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 
 const UserOrdersView = defineAsyncComponent(() => import('./UserOrdersView.vue'))
@@ -72,10 +84,20 @@ const { t } = useI18n()
 const route = useRoute()
 const authStore = useAuthStore()
 const appStore = useAppStore()
+const { stats, loading: summaryLoading, error: summaryError, updatedAt, refresh: refreshSummary } = useCustomerSummary()
 const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled === true)
 const subscriptionsEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 const canRecharge = computed(() => paymentEnabled.value && appStore.cachedPublicSettings?.payment_balance_disabled !== true)
-const balance = computed(() => typeof authStore.user?.balance === 'number' ? `$${authStore.user.balance.toFixed(2)}` : '—')
+const formatMoney = (value: number | undefined) => typeof value === 'number' && Number.isFinite(value) ? `$${value.toFixed(2)}` : '—'
+const balance = computed(() => formatMoney(authStore.user?.balance))
+const frozenBalance = computed(() => formatMoney(authStore.user ? authStore.user.frozen_balance ?? 0 : undefined))
+const totalBalance = computed(() => formatMoney(authStore.user ? authStore.user.balance + (authStore.user.frozen_balance ?? 0) : undefined))
+const summaryTimezone = computed(() => {
+  const settings = appStore.cachedPublicSettings
+  if (!settings?.server_timezone || !settings.server_utc_offset) return t('billing.unknownTimezone')
+  return `${settings.server_timezone} (UTC${settings.server_utc_offset})`
+})
+const snapshotTime = computed(() => updatedAt.value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'long' }).format(updatedAt.value) : '')
 const tabs = computed(() => [
   ...(paymentEnabled.value ? [{ key: 'orders', label: t('billing.orders') }] : []),
   { key: 'redeem', label: t('billing.redeem') },
@@ -83,11 +105,14 @@ const tabs = computed(() => [
 const activeTab = computed(() => route.query.tab === 'redeem' || !paymentEnabled.value ? 'redeem' : 'orders')
 const refreshing = ref(false)
 const balanceError = ref(false)
-async function refreshBalance() {
+async function refreshBalance(force = false) {
   if (refreshing.value || !authStore.user || authStore.isSimpleMode) return
   refreshing.value = true
   balanceError.value = false
-  try { await authStore.refreshUser() } catch { balanceError.value = true } finally { refreshing.value = false }
+  try { await authStore.refreshUser() } catch { balanceError.value = true } finally {
+    await refreshSummary(force)
+    refreshing.value = false
+  }
 }
-onMounted(refreshBalance)
+onMounted(() => refreshBalance())
 </script>

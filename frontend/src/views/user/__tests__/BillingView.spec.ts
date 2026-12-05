@@ -8,9 +8,11 @@ import { reactive } from 'vue'
 import BillingView from '../BillingView.vue'
 
 const state = vi.hoisted(() => ({
-  user: { id: 7, balance: 25.5 }, isAdmin: false, isSimpleMode: false, refreshUser: vi.fn(),
+  user: { id: 7, balance: 25.5, frozen_balance: 4 }, isAuthenticated: true, $onAction: () => () => {}, isAdmin: false, isSimpleMode: false, refreshUser: vi.fn(),
 }))
 const settings = vi.hoisted(() => ({ payment_enabled: true, subscription_enabled: true, payment_balance_disabled: false }))
+const summaryAPI = vi.hoisted(() => ({ getDashboardStats: vi.fn() }))
+vi.mock('@/api/usage', () => ({ usageAPI: summaryAPI }))
 let auth: typeof state
 let app: { cachedPublicSettings: typeof settings }
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
@@ -22,9 +24,10 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
-  auth = reactive({ ...state, user: { id: 7, balance: 25.5 } })
+  auth = reactive({ ...state, user: { id: 7, balance: 25.5, frozen_balance: 4 } })
   app = reactive({ cachedPublicSettings: { ...settings } })
   state.refreshUser.mockResolvedValue(undefined)
+  summaryAPI.getDashboardStats.mockResolvedValue({ today_actual_cost: 1.25 })
 })
 async function open(path = '/billing') {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: BillingView }] })
@@ -37,6 +40,10 @@ describe('billing hub', () => {
   it('shares live account balance and mounts the existing orders or redemption page', async () => {
     const { wrapper, router } = await open()
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$25.50')
+    expect(wrapper.get('[data-testid="billing-frozen"]').text()).toBe('$4.00')
+    expect(wrapper.get('[data-testid="billing-total"]').text()).toBe('$29.50')
+    expect(wrapper.get('[data-testid="billing-today"]').text()).toBe('$1.25')
+    expect(summaryAPI.getDashboardStats).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="orders"]').exists()).toBe(true)
     await wrapper.get('[data-testid="billing-tab-redeem"]').trigger('click')
     await flushPromises()
@@ -67,6 +74,7 @@ describe('billing hub', () => {
     expect(wrapper.find('[data-testid="orders"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="redeem"]').exists()).toBe(false)
     expect(state.refreshUser).not.toHaveBeenCalled()
+    expect(summaryAPI.getDashboardStats).not.toHaveBeenCalled()
   })
   it('retains balance on refresh failure and lets users retry', async () => {
     state.refreshUser.mockRejectedValueOnce(new Error('offline'))

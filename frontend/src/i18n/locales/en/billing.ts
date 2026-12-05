@@ -1,7 +1,12 @@
 export default {
+  frozen: 'Frozen credit (USD)',
+  total: 'Total credit (available + frozen)',
+  todayCost: 'Charged today (USD)',
+  period: 'Today is the calendar day in server timezone {timezone}.',
+  unknownTimezone: 'unknown (awaiting server timezone)',
   title: 'Billing & top-up',
   description: 'Review your balance, payment orders and redemption history, and manage subscriptions.',
-  balance: 'Account balance (USD)',
+  balance: 'Available credit (USD)',
   balanceHint: 'Balance is account credit. Orders retain their payment currency; usage details show consumption charges.',
   balanceError: 'Balance refresh failed. The previous balance is still shown. Select Refresh to retry.',
   actions: 'Top-up and subscription options',

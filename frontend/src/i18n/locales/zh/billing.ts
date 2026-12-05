@@ -1,7 +1,12 @@
 export default {
+  frozen: '冻结额度（USD）',
+  total: '总额度（可用 + 冻结）',
+  todayCost: '今日实扣（USD）',
+  period: '今日按服务器时区 {timezone} 的自然日统计。',
+  unknownTimezone: '未知（等待服务器时区信息）',
   title: '账单与充值',
   description: '查看余额、充值订单与兑换记录，管理订阅。',
-  balance: '账户余额（USD）',
+  balance: '可用额度（USD）',
   balanceHint: '余额为账户额度；订单实付金额保留原支付币种，消费扣费请查看用量明细。',
   balanceError: '余额刷新失败，仍显示上次数据。请点击刷新重试。',
   actions: '充值与订阅入口',

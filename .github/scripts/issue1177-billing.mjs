@@ -16,14 +16,15 @@ const modules = {
   state: `import {reactive} from 'vue';
     export const calls=[];window.fixtureCalls=calls;
     const params=new URLSearchParams(location.search);
-    export const auth=reactive({user:{id:41,role:'admin',balance:25.50,concurrency:5},isAdmin:true,isSimpleMode:params.has('simple'),refreshUser:async()=>auth.user});
-    export const app=reactive({cachedPublicSettings:{payment_enabled:!params.has('disabled'),subscription_enabled:!params.has('disabled'),payment_balance_disabled:false,server_utc_offset:8,lottery_enabled:false},showError:()=>{},showSuccess:()=>{},showWarning:()=>{}});
+    export const auth=reactive({user:{id:41,role:'admin',balance:25.50,frozen_balance:4,concurrency:5},isAuthenticated:true,$onAction:()=>()=>{},isAdmin:true,isSimpleMode:params.has('simple'),refreshUser:async()=>auth.user});
+    export const app=reactive({cachedPublicSettings:{payment_enabled:!params.has('disabled'),subscription_enabled:!params.has('disabled'),payment_balance_disabled:false,server_timezone:'Asia/Shanghai',server_utc_offset:'+08:00',lottery_enabled:false},showError:()=>{},showSuccess:()=>{},showWarning:()=>{}});
     let status='PENDING';let redeemed=false;let fail=params.has('error');
     const order=()=>({id:101,out_trade_no:'DEMO-ORDER-101',amount:20,pay_amount:140,currency:'CNY',fee_rate:0,payment_type:'alipay',order_type:'balance',status,created_at:'2026-12-06T02:00:00Z'});
     export const paymentAPI={getMyOrders:async p=>{calls.push({method:'orders',...p});if(fail){fail=false;throw Error('offline fixture')}return{data:{items:!p.status||p.status===status?[order()]:[],total:!p.status||p.status===status?1:0}}},getRefundEligibleProviders:async()=>({data:{provider_instance_ids:[]}}),cancelOrder:async id=>{calls.push({method:'cancel',id});status='CANCELLED'}};
     export const redeemAPI={getHistory:async()=>{calls.push({method:'redeem-history'});return {items:[{id:10,code:'DEMO-HISTORY',type:'balance',value:redeemed?10:5,status:'used',used_at:'2026-12-06T02:00:00Z',created_at:'2026-12-06T02:00:00Z'}],total:1}},redeem:async code=>{calls.push({method:'redeem',code});redeemed=true;auth.user.balance+=10;return{type:'balance',value:10,new_balance:auth.user.balance,message:'ok'}}};
     export const authAPI={getPublicSettings:async()=>({contact_info:''})};`,
   stores: `export {auth as default} from './state.js';import {auth,app} from './state.js';export const useAuthStore=()=>auth;export const useAppStore=()=>app;`,
+  usage: `export const usageAPI={getDashboardStats:async()=>({today_actual_cost:1.25})};`,
   payment: `export {paymentAPI} from './state.js';`,
   api: `export {redeemAPI,authAPI} from './state.js';`,
   lottery: `export const useLotteryStore=()=>({refresh:async()=>{}});`,
@@ -47,7 +48,7 @@ const { chromium } = createRequire(join(process.env.PLAYWRIGHT_ROOT, 'package.js
 const alias=(find,name)=>({find,replacement:join(fixture,name+'.js')})
 const server=await createServer({root:frontend,configFile:false,plugins:[(vueModule.default||vueModule)()],resolve:{alias:[
   alias(/^@\/stores$/, 'stores'),alias('@/stores/auth','stores'),alias('@/stores/app','stores'),alias('@/stores/lottery','lottery'),alias('@/stores/subscriptions','subscriptions'),
-  alias(/^@\/api$/, 'api'),alias('@/api/payment','payment'),alias('@/components/layout/AppLayout.vue','layout'),alias('@/components/user/UserAutoCredit.vue','empty'),alias('@/components/lottery/LotteryRechargeNotice.vue','empty'),
+  alias(/^@\/api$/, 'api'),alias('@/api/payment','payment'),alias('@/api/usage','usage'),alias('@/components/layout/AppLayout.vue','layout'),alias('@/components/user/UserAutoCredit.vue','empty'),alias('@/components/lottery/LotteryRechargeNotice.vue','empty'),
   {find:'@',replacement:join(frontend,'src')},
 ]},css:{postcss:{plugins:[requireFrontend('tailwindcss')({...theme,content:[join(frontend,'src/**/*.{vue,ts,js}'),join(fixture,'*.{js,html}')]}),requireFrontend('autoprefixer')()]}},
   server:{host:'127.0.0.1',port:4195,strictPort:true},optimizeDeps:{entries:[join(fixture,'index.html')]}})
