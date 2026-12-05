@@ -529,7 +529,7 @@ type PublicSettings struct {
 
 	// 是否向终端用户展示上游响应里声明的实际模型。默认关闭。
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
-	// Site theme (read-only here; the primary admin edits it via /admin/settings/theme).
+	// Site theme (read-only here; an administrator edits it via /admin/settings/theme).
 	ThemePrimary     string  `json:"theme_primary"`
 	ThemeNeutral     string  `json:"theme_neutral"`
 	ThemeRadius      float64 `json:"theme_radius"`

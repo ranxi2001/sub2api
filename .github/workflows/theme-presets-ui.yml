@@ -14,7 +14,7 @@ concurrency:
 jobs:
   theme-evidence:
     if: github.head_ref == 'feat/issue1177-themes'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}

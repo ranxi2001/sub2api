@@ -27,11 +27,11 @@ func (h *SettingHandler) GetSiteTheme(c *gin.Context) {
 	response.Success(c, theme)
 }
 
-// UpdateSiteTheme changes the site theme. Only the primary administrator may write it.
+// UpdateSiteTheme changes the site theme. Uses the same administrator role as the other settings endpoints.
 // PUT /api/v1/admin/settings/theme
 func (h *SettingHandler) UpdateSiteTheme(c *gin.Context) {
-	if !middleware.IsPrimaryAdmin(c) {
-		response.Forbidden(c, "Primary administrator access required")
+	if _, ok := middleware.GetAuthSubjectFromContext(c); !ok || c.GetString(string(middleware.ContextKeyUserRole)) != service.RoleAdmin {
+		response.Forbidden(c, "Administrator access required")
 		return
 	}
 	var req UpdateSiteThemeRequest

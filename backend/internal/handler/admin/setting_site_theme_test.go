@@ -49,12 +49,21 @@ func decodeSiteTheme(t *testing.T, rec *httptest.ResponseRecorder) service.SiteT
 	return resp.Data
 }
 
-func TestUpdateSiteThemeRequiresPrimaryAdmin(t *testing.T) {
+func TestUpdateSiteThemeRequiresAdmin(t *testing.T) {
 	h, repo := newSiteThemeTestHandler(t, map[string]string{service.SettingKeyThemePrimary: "green"})
-	rec := doSiteThemeRequest(t, h, http.MethodPut, `{"theme_primary":"red"}`, 2)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/theme", bytes.NewBufferString(`{"theme_primary":"red"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
+	c.Set(string(middleware.ContextKeyUserRole), service.RoleUser)
+	h.UpdateSiteTheme(c)
 	require.Equal(t, http.StatusForbidden, rec.Code)
 	require.Nil(t, repo.lastUpdates)
 	require.Equal(t, "green", repo.values[service.SettingKeyThemePrimary])
+	// Any authenticated administrator can configure this fork, not just user ID 1.
+	rec = doSiteThemeRequest(t, h, http.MethodPut, `{"theme_primary":"red"}`, 2)
+	require.Equal(t, http.StatusOK, rec.Code)
 }
 
 func TestUpdateSiteThemePartialWriteKeepsOtherFields(t *testing.T) {
@@ -62,7 +71,7 @@ func TestUpdateSiteThemePartialWriteKeepsOtherFields(t *testing.T) {
 		service.SettingKeyThemeNeutral: "zinc",
 		service.SettingKeyThemeFont:    "inter",
 	})
-	rec := doSiteThemeRequest(t, h, http.MethodPut, `{"theme_primary":"sakura","theme_radius":0,"theme_font":null}`, middleware.PrimaryAdminUserID)
+	rec := doSiteThemeRequest(t, h, http.MethodPut, `{"theme_primary":"sakura","theme_radius":0,"theme_font":null}`, 1)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, map[string]string{service.SettingKeyThemePrimary: "sakura", service.SettingKeyThemeRadius: "0"}, repo.lastUpdates)
 	require.Equal(t, service.SiteThemeSettings{Primary: "sakura", Neutral: "zinc", Radius: 0, Font: "inter", DefaultMode: "system"}, decodeSiteTheme(t, rec))
@@ -83,7 +92,7 @@ func TestUpdateSiteThemeRejectsInvalidValues(t *testing.T) {
 		`not json`,
 	} {
 		h, repo := newSiteThemeTestHandler(t, map[string]string{service.SettingKeyThemePrimary: "green"})
-		rec := doSiteThemeRequest(t, h, http.MethodPut, body, middleware.PrimaryAdminUserID)
+		rec := doSiteThemeRequest(t, h, http.MethodPut, body, 1)
 		require.Equal(t, http.StatusBadRequest, rec.Code, body)
 		require.Nil(t, repo.lastUpdates, body)
 		require.Equal(t, "green", repo.values[service.SettingKeyThemePrimary], body)
@@ -92,7 +101,7 @@ func TestUpdateSiteThemeRejectsInvalidValues(t *testing.T) {
 
 func TestGetSiteThemeDefaultsAndStoredValues(t *testing.T) {
 	h, _ := newSiteThemeTestHandler(t, map[string]string{})
-	rec := doSiteThemeRequest(t, h, http.MethodGet, "", middleware.PrimaryAdminUserID)
+	rec := doSiteThemeRequest(t, h, http.MethodGet, "", 1)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, service.DefaultSiteThemeSettings(), decodeSiteTheme(t, rec))
 
@@ -103,6 +112,6 @@ func TestGetSiteThemeDefaultsAndStoredValues(t *testing.T) {
 		service.SettingKeyThemeFont:        "noto-sans-sc",
 		service.SettingKeyThemeNeutral:     "unknown",
 	})
-	rec = doSiteThemeRequest(t, h, http.MethodGet, "", middleware.PrimaryAdminUserID)
+	rec = doSiteThemeRequest(t, h, http.MethodGet, "", 1)
 	require.Equal(t, service.SiteThemeSettings{Primary: "violet", Neutral: "slate", Radius: 0.125, Font: "noto-sans-sc", DefaultMode: "light"}, decodeSiteTheme(t, rec))
 }
