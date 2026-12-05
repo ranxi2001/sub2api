@@ -3,11 +3,11 @@
     <div class="signal-chart-toolbar">
       <div class="signal-date-control">
         <span>{{ t('dashboard.timeRange') }}</span>
-        <DateRangePicker :start-date="startDate" :end-date="endDate" @update:startDate="$emit('update:startDate', $event)" @update:endDate="$emit('update:endDate', $event)" @change="$emit('dateRangeChange', $event)" />
+        <DateRangePicker :show-last24-hours="false" :start-date="startDate" :end-date="endDate" @update:startDate="$emit('update:startDate', $event)" @update:endDate="$emit('update:endDate', $event)" @change="$emit('dateRangeChange', $event)" />
       </div>
       <div class="signal-chart-actions">
         <label for="signal-dashboard-granularity">{{ t('dashboard.granularity') }}</label>
-        <Select id="signal-dashboard-granularity" class="signal-granularity" :model-value="granularity" :options="[{value:'day', label:t('dashboard.day')}, {value:'hour', label:t('dashboard.hour')}]" @update:model-value="$emit('update:granularity', $event)" @change="$emit('granularityChange')" />
+        <Select id="signal-dashboard-granularity" :aria-label="t('dashboard.granularity')" class="signal-granularity" :model-value="granularity" :options="[{value:'day', label:t('dashboard.day')}, {value:'hour', label:t('dashboard.hour')}]" @update:model-value="$emit('update:granularity', $event)" @change="$emit('granularityChange')" />
         <button class="signal-refresh" :disabled="loading" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="$emit('refresh')">
           <Icon name="refresh" size="md" />
         </button>

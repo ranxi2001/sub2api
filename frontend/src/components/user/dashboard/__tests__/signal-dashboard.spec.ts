@@ -62,7 +62,7 @@ const log = (id = 1): UsageLog => ({
   actual_cost: 0.123456, total_cost: 0.234567,
 } as UsageLog)
 const chartStubs = {
-  DateRangePicker: { props: ['startDate', 'endDate'], template: '<div />' },
+  DateRangePicker: { props: ['startDate', 'endDate', 'showLast24Hours'], template: '<div />' },
   Select: { props: ['modelValue', 'options'], template: '<div />' },
 }
 
@@ -161,6 +161,7 @@ describe('SIGNAL dashboard accounting and access contracts', () => {
     const models = [{ model: 'test', requests: 3, total_tokens: 42, actual_cost: 0.5, cost: 1 }]
     const wrapper = mount(Charts, { props: { loading: false, startDate: '2026-09-11', endDate: '2026-09-17', granularity: 'day', trend: [], models } as any,
       global: { stubs: chartStubs } })
+    expect(wrapper.findComponent({ name: 'DateRangePicker' }).props('showLast24Hours')).toBe(false)
     const doughnut = wrapper.findComponent({ name: 'Doughnut' })
     const trend = wrapper.findComponent({ name: 'TokenUsageTrend' })
     expect(doughnut.props('data').datasets[0].data).toEqual([42])
