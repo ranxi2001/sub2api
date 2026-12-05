@@ -20,6 +20,7 @@ window.fixtureErrors = []
 window.fixtureRequests = []
 window.fixtureEvents = []
 window.fixtureReady = false
+/* THEME_SETUP */
 apiClient.defaults.adapter = async config => {
   window.fixtureRequests.push(config.url)
   if (config.method !== 'get' || config.url !== '/keys') throw new Error('Unexpected API ' + config.url)
