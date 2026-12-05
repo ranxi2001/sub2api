@@ -9614,7 +9614,7 @@
         </div>
 
         <!-- Tab: Appearance (site theme; the panel loads and saves on its own) -->
-        <div v-if="activeTab === 'appearance'" data-testid="settings-appearance">
+        <div v-if="activeTab === 'appearance'" id="settings-section-site-theme-title" data-testid="settings-appearance">
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" />
           <ThemeCustomizer />
         </div>

@@ -37,7 +37,7 @@ describe('settings feature search', () => {
     const anchors = new Map<string, string>()
     function visit(node: Node, tab = '') {
       if (node.type !== 1) return
-      const show = node.props.find(prop => prop.type === 7 && prop.name === 'show')
+      const show = node.props.find(prop => prop.type === 7 && (prop.name === 'show' || prop.name === 'if'))
       if (show?.type === 7 && show.exp?.type === 4) tab = show.exp.content.match(/activeTab === '([^']+)'/)?.[1] ?? tab
       const id = node.props.find(prop => prop.type === 6 && prop.name === 'id')
       if (id?.type === 6 && id.value?.content.startsWith('settings-section-')) {
