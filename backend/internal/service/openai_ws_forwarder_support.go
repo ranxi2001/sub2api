@@ -744,6 +744,10 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		default:
 			latest, latestErr = s.accountRepo.GetByID(ctx, account.ID)
 		}
+		if errors.Is(latestErr, ErrAccountNotFound) {
+			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+			return 0, nil, "", nil
+		}
 		if latestErr != nil {
 			dropTransient()
 			return 0, nil, "", nil

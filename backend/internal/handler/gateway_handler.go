@@ -725,6 +725,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 
 	for {
 		fs := NewFailoverState(h.maxAccountSwitches, hasBoundSession)
+		var lastPolicyFailure compositePoolAttemptPolicyFailure
 		retryWithFallback := false
 		schedAPIKey := currentAPIKey
 
@@ -789,6 +790,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				default: // FailoverExhausted
 					if fs.LastFailoverErr != nil {
 						h.handleFailoverExhausted(c, fs.LastFailoverErr, platform, streamStarted)
+					} else if lastPolicyFailure.denied() {
+						streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
+							h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+						}
+						respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, streamAwareWrite)
 					} else {
 						h.handleFailoverExhaustedSimple(c, 502, streamStarted)
 					}
@@ -802,7 +808,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			var switchedGroup bool
 			schedAPIKey, _, channelMapping, isPoolRequest, poolDenials, switchedGroup = h.syncSelectionEffectiveGroup(
 				c, currentAPIKey, schedAPIKey, c.Request.Context(), channelMapping, reqModel, isPoolRequest, poolDenials, selection)
-			if switchedGroup && isPoolRequest {
+			if switchedGroup && compositeOrPoolDispatchActive(isPoolRequest, schedAPIKey) {
 				policyBody, policyErr := prepareOpenAIReasoningEffortPolicyForMessagesRequest(c, schedAPIKey, body)
 				if policyErr != nil {
 					if selection.ReleaseFunc != nil {
@@ -823,7 +829,15 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					body = policyBody
 				}
 				if !schedAPIKey.Group.AllowMessagesDispatch {
-					poolDenials.deny(service.PlatformOpenAI)
+					if !isPoolRequest && account.Platform == service.PlatformOpenAI {
+						releaseCompositePoolSelection(selection)
+						h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionKey)
+						h.handleStreamingAwareError(c, http.StatusForbidden, "permission_error", "This group does not allow /v1/messages dispatch", streamStarted)
+						return
+					}
+					if isPoolRequest {
+						poolDenials.deny(service.PlatformOpenAI)
+					}
 				}
 			}
 			truePassthrough, passthroughAdmissionErr := h.gatewayService.ResolveAnthropicMessagesPassthrough(c.Request.Context(), account, reqModel)
@@ -867,7 +881,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					c.Request.Context(), h.billingCacheService, h.openAIGatewayService, schedAPIKey, currentSubscription, account, reqModel, false)
 				isPoolAttempt = true
 				if isPoolRequest && !schedAPIKey.Group.AllowMessagesDispatch && account.Platform == service.PlatformOpenAI {
-					attemptPolicy.Failure.ChannelRestricted = true
+					attemptPolicy.Failure.MessagesDispatchForbidden = true
 				}
 				if attemptPolicy.Failure.denied() {
 					releaseCompositePoolSelection(selection)
@@ -876,6 +890,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					if attemptPolicy.Failure.deniesPlatform() {
 						poolDenials.deny(account.Platform)
 					}
+					lastPolicyFailure = attemptPolicy.Failure
 					fs.FailedAccountIDs[account.ID] = struct{}{}
 					// 候选全部被业务限制：按 deny 原因明确终止（后续重选不再尝试）。
 					if _, ok := compositePoolSelectionRetryContext(c.Request.Context(), poolDenials); !ok {
@@ -2588,8 +2603,15 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 			h.errorResponse(c, cls.Status, cls.ErrType, cls.Message)
 			return
 		}
-		if !isPoolRequest || service.GenericCompositePoolCountableAccount(account) {
+		if service.GenericCompositePoolCountableAccount(account) {
 			break
+		}
+		if !isPoolRequest {
+			// ClaudeCodeOnly 等跨组降级选到不可计数的外平台账号时，不得把其凭据送进
+			// Anthropic /v1/messages/count_tokens 链路。
+			h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionHash)
+			h.errorResponse(c, http.StatusNotFound, "not_found_error", "count_tokens endpoint is not supported for this platform")
+			return
 		}
 		reqLog.Info("gateway.count_tokens_pool_skip_uncountable_account",
 			zap.Int64("account_id", account.ID),
