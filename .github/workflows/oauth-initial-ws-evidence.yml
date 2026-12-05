@@ -45,9 +45,11 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/oauth-ws-base"
           git archive "$SOURCE_BASE" | tar -x -C "$RUNNER_TEMP/oauth-ws-base"
-          cmp frontend/package.json "$RUNNER_TEMP/oauth-ws-base/frontend/package.json"
-          cmp frontend/pnpm-lock.yaml "$RUNNER_TEMP/oauth-ws-base/frontend/pnpm-lock.yaml"
-          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/oauth-ws-base/frontend/node_modules"
+          if cmp -s frontend/package.json "$RUNNER_TEMP/oauth-ws-base/frontend/package.json" && cmp -s frontend/pnpm-lock.yaml "$RUNNER_TEMP/oauth-ws-base/frontend/pnpm-lock.yaml"; then
+            ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/oauth-ws-base/frontend/node_modules"
+          else
+            pnpm --dir "$RUNNER_TEMP/oauth-ws-base/frontend" install --frozen-lockfile --ignore-scripts
+          fi
       - name: Install isolated browser
         run: |
           npm install --prefix "$RUNNER_TEMP/oauth-ws-browser" --no-save --ignore-scripts playwright@1.56.1
@@ -98,9 +100,11 @@ jobs:
           git rev-parse HEAD > "$RUNNER_TEMP/fallback-evidence/head.txt"
           git rev-parse "$SOURCE_BASE" > "$RUNNER_TEMP/fallback-evidence/base.txt"
           git archive "$SOURCE_BASE" | tar -x -C "$RUNNER_TEMP/fallback-base"
-          cmp frontend/package.json "$RUNNER_TEMP/fallback-base/frontend/package.json"
-          cmp frontend/pnpm-lock.yaml "$RUNNER_TEMP/fallback-base/frontend/pnpm-lock.yaml"
-          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/fallback-base/frontend/node_modules"
+          if cmp -s frontend/package.json "$RUNNER_TEMP/fallback-base/frontend/package.json" && cmp -s frontend/pnpm-lock.yaml "$RUNNER_TEMP/fallback-base/frontend/pnpm-lock.yaml"; then
+            ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/fallback-base/frontend/node_modules"
+          else
+            pnpm --dir "$RUNNER_TEMP/fallback-base/frontend" install --frozen-lockfile --ignore-scripts
+          fi
       - name: Install isolated screenshot browser
         run: |
           npm install --prefix "$RUNNER_TEMP/fallback-browser" --no-save --ignore-scripts playwright@1.56.1

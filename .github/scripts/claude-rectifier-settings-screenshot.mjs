@@ -93,10 +93,14 @@ try {
   execFileSync('git', ['archive', '--format=tar', `--output=${archive}`, baseline])
   execFileSync('tar', ['-xf', archive, '-C', beforeTree])
   const beforeRoot = join(beforeTree, 'frontend')
-  for (const path of ['package.json', 'pnpm-lock.yaml']) {
-    assert(readFileSync(join(beforeRoot, path)).equals(readFileSync(join(root, path))), `Dependency identity differs: ${path}`)
+  const dependencyInputs = ['package.json', 'pnpm-lock.yaml']
+  const originalInputs = dependencyInputs.map(path => readFileSync(join(beforeRoot, path)))
+  if (dependencyInputs.every((path, index) => originalInputs[index].equals(readFileSync(join(root, path))))) {
+    symlinkSync(join(root, 'node_modules'), join(beforeRoot, 'node_modules'), 'dir')
+  } else {
+    execFileSync('pnpm', ['--dir', beforeRoot, 'install', '--frozen-lockfile', '--ignore-scripts'], { stdio: 'inherit' })
+    dependencyInputs.forEach((path, index) => assert(originalInputs[index].equals(readFileSync(join(beforeRoot, path))), 'Frozen dependency input changed: ' + path))
   }
-  symlinkSync(join(root, 'node_modules'), join(beforeRoot, 'node_modules'), 'dir')
   for (const mode of ['before', 'after']) {
     const sourceRoot = mode === 'before' ? beforeRoot : root
     const revision = mode === 'before' ? baseline : candidate
