@@ -131,10 +131,20 @@ func openAICompatContinuationError(upstreamMsg string, upstreamBody []byte) (cod
 			return "", body
 		}
 		envelope := gjson.Parse(body)
+		if envelope.Type == gjson.String {
+			body = strings.TrimSpace(envelope.String())
+			continue
+		}
 		if !envelope.IsObject() {
 			return "", ""
 		}
 		if nested := envelope.Get("error"); nested.Exists() {
+			if nested.Type == gjson.String {
+				// Select only this error string. Encoded envelopes consume the
+				// same depth budget and never inherit outer code/context fields.
+				body = strings.TrimSpace(nested.String())
+				continue
+			}
 			if !nested.IsObject() {
 				return "", ""
 			}
