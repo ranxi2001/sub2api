@@ -93,6 +93,19 @@ describe('shared customer summary', () => {
     expect(usageAPI.getDashboardStats).toHaveBeenCalledTimes(2)
   })
 
+  it('does not interpret another user balance as a payment refresh', async () => {
+    const pending = deferred<UserDashboardStats>()
+    vi.mocked(usageAPI.getDashboardStats).mockResolvedValueOnce(snapshot(1)).mockReturnValueOnce(pending.promise)
+    const summary = useCustomerSummary(); await summary.refresh()
+    useAuthStore().user = { id: 2, balance: 100 } as ReturnType<typeof useAuthStore>['user']
+    const load = summary.refresh()
+    await nextTick()
+    pending.resolve(snapshot(2)); await load
+    await nextTick()
+    expect(usageAPI.getDashboardStats).toHaveBeenCalledTimes(2)
+    expect(summary.stats.value?.today_actual_cost).toBe(2)
+  })
+
   it('blocks refresh throughout asynchronous logout revocation', async () => {
     const revocation = deferred<void>()
     logoutRequest.wait = () => revocation.promise
