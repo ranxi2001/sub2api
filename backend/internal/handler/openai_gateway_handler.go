@@ -4150,7 +4150,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				cyberBlocked := service.GetOpsCyberPolicy(c) != nil
 				if turnErr == nil && !cyberBlocked {
 					if openAIForwardSucceededForScheduling(result) {
-						service.ConfirmGroupRouteServed(ctx, turnBillingAPIKey)
+						service.ConfirmGroupRouteServed(ctx, turnBillingAPIKey, turnRequestedModel)
 					}
 					h.gatewayService.ObserveGroupAntiDistillationUsage(ctx, turnBillingAPIKey, account, result, turnStart, cyberBlockBody)
 				}

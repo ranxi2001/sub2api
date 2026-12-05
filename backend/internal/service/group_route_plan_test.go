@@ -235,10 +235,22 @@ func TestGroupQualityBindingIsolatesKeyModelProtocolTier(t *testing.T) {
 		ctx, _ := WithGroupRouteRequest(context.Background(), "same-session", scope)
 		got, err := svc.SelectRequestGroup(ctx, key, []string{"fixture-model"}, "token", nil, nil, true)
 		require.NoError(t, err)
-		ConfirmGroupRouteServed(ctx, got)
+		ConfirmGroupRouteServed(ctx, got, "fixture-model")
 	}
 	copyKey := *key
 	copyKey.ID++
 	selectQualityRoute(t, svc, &copyKey, "same-session")
 	require.Len(t, bindings.values, 5)
+}
+
+func TestGroupQualityWSModelChangeCannotBindUnservedHandshakeModel(t *testing.T) {
+	svc, key, bindings, src := routeFixture()
+	setRouteQuality(t, svc, src, 0, 1)
+	ctx, _ := WithGroupRouteRequest(context.Background(), "session", "/v1/responses:GET:")
+	got, err := svc.SelectRequestGroup(ctx, key, []string{"fixture-model"}, "token", nil, nil, false)
+	require.NoError(t, err)
+	ConfirmGroupRouteServed(ctx, got, "other-model")
+	require.Empty(t, bindings.values)
+	ConfirmGroupRouteServed(ctx, got, "fixture-model")
+	require.Len(t, bindings.values, 1)
 }

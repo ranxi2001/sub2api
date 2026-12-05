@@ -340,7 +340,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			clientIP := ip.GetClientIP(c)
 			inboundEndpoint := GetInboundEndpoint(c)
 			upstreamEndpoint := resolveOpenAIUpstreamEndpoint(c, account, res)
-			if err == nil {
+			if err == nil && openAIForwardSucceededForScheduling(res) {
 				service.ConfirmGroupRouteServed(c.Request.Context(), apiKey)
 			}
 			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)

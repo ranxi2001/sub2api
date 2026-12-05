@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -37,6 +38,7 @@ type GroupRouteRequest struct {
 	bindings             RouteGroupBindingCache
 	bindingKey, selected string
 	groupID              int64
+	model                string
 }
 
 // WithGroupRouteRequest uses only explicit conversation identity, never prompt
@@ -173,6 +175,7 @@ func (s *APIKeyService) qualityRouteGroup(ctx context.Context, key *APIKey, cand
 			}
 			request.selected = routeBindingValue(chosen)
 			request.groupID = chosen.key.Group.ID
+			request.model = models[0]
 		}
 	}
 	return chosen.key, true, nil
@@ -188,9 +191,14 @@ func routeUnit(value float64) float64 {
 // ConfirmGroupRouteServed is called only by successful forwarding paths. Partial
 // usage/error settlement must never create affinity, nor may a fallback group
 // bind the originally selected (but unserved) group.
-func ConfirmGroupRouteServed(ctx context.Context, key *APIKey) {
+func ConfirmGroupRouteServed(ctx context.Context, key *APIKey, requestedModel ...string) {
 	request, _ := ctx.Value(groupRouteRequestKey{}).(*GroupRouteRequest)
 	if request == nil || request.bindings == nil || request.bindingKey == "" || key == nil || key.GroupID == nil || *key.GroupID != request.groupID || ctx.Err() != nil {
+		return
+	}
+	// WS frames may change model without changing the admitted group. Only an
+	// actual turn for the handshake model may establish that model's binding.
+	if strings.Contains(request.scope, ":GET:") && (len(requestedModel) == 0 || requestedModel[0] != request.model) {
 		return
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
