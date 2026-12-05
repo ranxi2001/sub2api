@@ -7,8 +7,8 @@ import { mkdirSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const local = process.env.CUSTOMER_UI_LOCAL === '1'
-assert(local || process.env.CI === 'true', 'Use CI or explicit CUSTOMER_UI_LOCAL=1')
+const local = process.env.LOCAL_EVIDENCE === '1'
+assert(local || process.env.CI === 'true', 'Use CI or explicit LOCAL_EVIDENCE=1')
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const head = process.env.CANDIDATE_SHA, base = 'acc68be3e3aa885a09dcf200836ed88f04bf9c01'
 assert.equal(git('rev-parse', 'HEAD'), head)
@@ -44,7 +44,7 @@ try {
     const require = createRequire(join(root, 'package.json'))
     const { createServer } = require('vite'), vue = require('@vitejs/plugin-vue').default
     const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"></head><body><div id="app"></div><script type="module" src="/.ci-customer.mjs"></script></body></html>'
-    const server = await createServer({ root, configFile: false, plugins: [vue(), {
+    const server = await createServer({ root, configFile: false, cacheDir: join(process.env.CUSTOMER_UI_CACHE || join(tree, 'vite-cache'), mode), plugins: [vue(), {
       name: 'customer-fixture',
       resolveId(id) { if (id.startsWith('virtual:customer-')) return '\0' + id },
       load(id) { if (id === '\0virtual:customer-api') return mock; if (id === '\0virtual:customer-layout') return shell },
