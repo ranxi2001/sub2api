@@ -68,14 +68,8 @@ func classifyAccountOpsFailure(platform string, status int, headers http.Header,
 		return "weekly_quota", "weekly_error_code"
 	}
 	text := strings.ToLower(message)
-	if strings.Contains(text, "余额不足") || strings.Contains(text, "余额已用尽") || strings.Contains(text, "余额耗尽") || strings.Contains(text, "账户欠费") || strings.Contains(text, "账号欠费") || strings.Contains(text, "用户额度不足") || strings.Contains(text, "额度已用尽") {
-		return "balance_low", "balance_error_message"
-	}
-	for _, phrase := range []string{"insufficient balance", "insufficient credit balance", "credit balance is too low", "balance is insufficient", "balance has been exhausted", "balance depleted", "not enough balance", "balance is not enough", "no enough balance", "insufficient user quota", "insufficient account balance", "insufficient_quota"} {
-		if strings.Contains(text, phrase) {
-			return "balance_low", "balance_error_message"
-		}
-	}
+	// 周额度必须排在余额之前判断：中文写法 "本周额度已用尽" 里含了 "额度已用尽"，
+	// 先判断余额会把它误认成账号欠费并直接摘号。
 	weekly := false
 	for _, phrase := range []string{"weekly limit", "weekly quota", "weekly usage limit", "周额度", "周限额", "周使用额度"} {
 		if strings.Contains(text, phrase) {
@@ -87,6 +81,14 @@ func classifyAccountOpsFailure(platform string, status int, headers http.Header,
 			if strings.Contains(text, phrase) {
 				return "weekly_quota", "weekly_error_message"
 			}
+		}
+	}
+	if strings.Contains(text, "余额不足") || strings.Contains(text, "余额已用尽") || strings.Contains(text, "余额耗尽") || strings.Contains(text, "账户欠费") || strings.Contains(text, "账号欠费") || strings.Contains(text, "用户额度不足") || strings.Contains(text, "额度已用尽") {
+		return "balance_low", "balance_error_message"
+	}
+	for _, phrase := range []string{"insufficient balance", "insufficient credit balance", "credit balance is too low", "balance is insufficient", "balance has been exhausted", "balance depleted", "not enough balance", "balance is not enough", "no enough balance", "insufficient user quota", "insufficient account balance", "insufficient_quota"} {
+		if strings.Contains(text, phrase) {
+			return "balance_low", "balance_error_message"
 		}
 	}
 	return "", ""
