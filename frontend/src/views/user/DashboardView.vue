@@ -3,7 +3,7 @@
     <div class="space-y-6">
       <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600 dark:text-gray-400">
         <div>
-          <p>{{ t('dashboard.summaryPeriod') }}</p>
+          <p>{{ t('dashboard.summaryPeriod', { timezone: summaryTimezone }) }}</p>
           <p>{{ t('dashboard.rangePeriod', { timezone }) }}</p>
           <p role="status" data-testid="summary-updated">{{ loading ? t('common.loading') : updatedAt ? t('dashboard.snapshotUpdated', { time: formatDateTime(new Date(updatedAt).toISOString()) }) : t('dashboard.snapshotPending') }}</p>
         </div>
@@ -49,6 +49,8 @@
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
+import { serverTimezoneLabel } from '@/utils/peak-rate'
 import { usageAPI } from '@/api/usage'
 import { getMyPlatformQuotas } from '@/api/user'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
@@ -62,6 +64,13 @@ import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboard
 
 const { t } = useI18n()
 const authStore = useAuthStore()
+const appStore = useAppStore()
+// Public settings and stats both use backend timezone.Location(). The current offset
+// is a display label, not a fixed-offset replacement for calendar-day boundaries.
+const summaryTimezone = computed(() => {
+  const settings = appStore.cachedPublicSettings
+  return [settings?.server_timezone, serverTimezoneLabel(settings?.server_utc_offset)].filter(Boolean).join(' · ') || t('dashboard.unknownServerTimezone')
+})
 const user = computed(() => authStore.user)
 const { stats, loading, error, updatedAt, refresh } = useCustomerSummary()
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'

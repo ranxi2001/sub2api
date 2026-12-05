@@ -1,7 +1,8 @@
 export default {
   dashboard: {
+    unknownServerTimezone: 'server statistics timezone (unknown)',
     retryLoad: 'Retry',
-    summaryPeriod: "Today: calendar day in the server statistics timezone (zone not returned; not rolling 24 hours)",
+    summaryPeriod: "Today: calendar day in {timezone} (not rolling 24 hours)",
     rangePeriod: "Charts and recent usage: selected calendar dates · {timezone}",
     snapshotUpdated: "Summary updated at {time}",
     snapshotPending: "Summary not loaded yet",

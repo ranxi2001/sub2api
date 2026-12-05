@@ -34,8 +34,8 @@ const useCustomerSummaryStore = defineStore('customerSummary', () => {
     logoutPending = false
     reset()
   }, { flush: 'sync' })
-  watch(() => auth.user?.balance, (balance, previous) => {
-    if (previous !== undefined && balance !== undefined && balance !== previous && (stats.value || inflight)) {
+  watch([() => auth.user?.id, () => auth.user?.balance], ([id, balance], [previousId, previous]) => {
+    if (id === previousId && previous !== undefined && balance !== undefined && balance !== previous && (stats.value || inflight)) {
       void refresh(true)
     }
   })
