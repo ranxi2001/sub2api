@@ -105,9 +105,11 @@ try {
           await page.waitForLoadState('networkidle')
           // Exercise the real switcher; it deliberately reloads backend-localized data.
           await page.getByTitle(locale === 'en' ? 'English' : '中文', { exact: true }).click()
-          await page.getByRole('button', { name: locale === 'en' ? '🇨🇳 中文' : '🇺🇸 English' }).click()
+          await Promise.all([
+            page.waitForNavigation({ waitUntil: 'networkidle' }),
+            page.getByRole('button', { name: locale === 'en' ? '🇨🇳 中文' : '🇺🇸 English' }).click()
+          ])
           await page.waitForFunction(expected => document.documentElement.lang === expected, locale === 'en' ? 'zh' : 'en')
-          await page.waitForLoadState('networkidle')
           assert.equal(await page.evaluate(() => localStorage.getItem('sub2api_locale')), locale === 'en' ? 'zh' : 'en')
           // A direct public console route must pull its own translation scope.
           await page.goto(origin + '/model-plaza')
