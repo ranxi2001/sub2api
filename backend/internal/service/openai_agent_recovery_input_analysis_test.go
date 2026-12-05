@@ -1,4 +1,7 @@
-//go:build unit
+//go:build unit && recoveryinputshare
+
+// Opt in on intact candidate source: historical unit RED restores can replace
+// the production helpers this fixture compares. Issue1160 CI enables this tag.
 
 package service
 

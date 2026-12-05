@@ -143,9 +143,10 @@ jobs:
         run: |
           set -euo pipefail
           pattern="^($(paste -sd '|' "$ISSUE1160_EVIDENCE/expected-tests.txt"))$"
-          printf 'go test -race -p=1 -json -tags=unit,ownerconflict ./internal/service -run %q -count=1 -timeout=8m\n' "$pattern" > "$ISSUE1160_EVIDENCE/test-command.txt"
+          # Opt in to helper-dependent fixtures only on this intact candidate.
+          printf 'go test -race -p=1 -json -tags=unit,ownerconflict,recoveryinputshare ./internal/service -run %q -count=1 -timeout=8m\n' "$pattern" > "$ISSUE1160_EVIDENCE/test-command.txt"
           set +e
-          go test -race -p=1 -json -tags=unit,ownerconflict ./internal/service -run "$pattern" -count=1 -timeout=8m 2> "$ISSUE1160_EVIDENCE/tests.stderr" | tee "$ISSUE1160_EVIDENCE/tests.jsonl"
+          go test -race -p=1 -json -tags=unit,ownerconflict,recoveryinputshare ./internal/service -run "$pattern" -count=1 -timeout=8m 2> "$ISSUE1160_EVIDENCE/tests.stderr" | tee "$ISSUE1160_EVIDENCE/tests.jsonl"
           statuses=("${PIPESTATUS[@]}")
           set -e
           printf 'go_test=%s\ntee=%s\n' "${statuses[0]}" "${statuses[1]}" > "$ISSUE1160_EVIDENCE/test-exitcodes.txt"
@@ -353,9 +354,9 @@ jobs:
           set -euo pipefail
           # Frozen byte predicates vs one local input view in the same process.
           # Helper work only: no complete HTTP/WS or production CPU claim.
-          printf '%s\n' 'go test -p=1 -tags=unit ./internal/service -run ^$ -bench ^BenchmarkIssue1160RecoveryInput$ -benchmem -benchtime=200ms -count=3 -timeout=12m' > "$ISSUE1160_EVIDENCE/recovery-input-benchmark-command.txt"
+          printf '%s\n' 'go test -p=1 -tags=unit,recoveryinputshare ./internal/service -run ^$ -bench ^BenchmarkIssue1160RecoveryInput$ -benchmem -benchtime=200ms -count=3 -timeout=12m' > "$ISSUE1160_EVIDENCE/recovery-input-benchmark-command.txt"
           set +e
-          go test -p=1 -tags=unit ./internal/service -run '^$' -bench '^BenchmarkIssue1160RecoveryInput$' -benchmem -benchtime=200ms -count=3 -timeout=12m 2>&1 | tee "$ISSUE1160_EVIDENCE/recovery-input-benchmarks.txt"
+          go test -p=1 -tags=unit,recoveryinputshare ./internal/service -run '^$' -bench '^BenchmarkIssue1160RecoveryInput$' -benchmem -benchtime=200ms -count=3 -timeout=12m 2>&1 | tee "$ISSUE1160_EVIDENCE/recovery-input-benchmarks.txt"
           statuses=("${PIPESTATUS[@]}")
           set -e
           printf 'go_test=%s\ntee=%s\n' "${statuses[0]}" "${statuses[1]}" > "$ISSUE1160_EVIDENCE/recovery-input-benchmark-exitcodes.txt"
