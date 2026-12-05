@@ -42,8 +42,14 @@ try {
     execFileSync('tar', ['-xf', tar, '-C', tree])
     const root = join(tree, 'frontend')
     // Never share dependencies unless both package inputs are identical.
-    for (const path of ['package.json', 'pnpm-lock.yaml']) assert(readFileSync(join(root, path)).equals(readFileSync(join('frontend', path))), 'Dependency mismatch: ' + path)
-    symlinkSync(resolve('frontend/node_modules'), join(root, 'node_modules'), 'dir')
+    const inputs = ['package.json', 'pnpm-lock.yaml']
+    const original = inputs.map(path => readFileSync(join(root, path)))
+    if (inputs.every((path, index) => original[index].equals(readFileSync(join('frontend', path))))) {
+      symlinkSync(resolve('frontend/node_modules'), join(root, 'node_modules'), 'dir')
+    } else {
+      execFileSync('pnpm', ['--dir', root, 'install', '--frozen-lockfile', '--ignore-scripts'], { stdio: 'inherit' })
+      inputs.forEach((path, index) => assert(original[index].equals(readFileSync(join(root, path))), 'Frozen dependency input changed: ' + path))
+    }
     const identity = manifest.sources[mode] = { revision, tree: git('rev-parse', `${revision}^{tree}`), files: {}, css: [] }
     for (const path of paths) {
       const file = join(root, path), blob = git('rev-parse', `${revision}:frontend/${path}`)

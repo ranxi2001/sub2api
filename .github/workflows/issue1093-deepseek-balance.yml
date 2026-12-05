@@ -64,9 +64,11 @@ jobs:
           OLD="$RUNNER_TEMP/issue1093-test-before"
           mkdir -p "$OLD"
           git archive "$BASELINE_SHA" | tar -x -C "$OLD"
-          cmp frontend/package.json "$OLD/frontend/package.json"
-          cmp frontend/pnpm-lock.yaml "$OLD/frontend/pnpm-lock.yaml"
-          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$OLD/frontend/node_modules"
+          if cmp -s frontend/package.json "$OLD/frontend/package.json" && cmp -s frontend/pnpm-lock.yaml "$OLD/frontend/pnpm-lock.yaml"; then
+            ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$OLD/frontend/node_modules"
+          else
+            pnpm --dir "$OLD/frontend" install --frozen-lockfile --ignore-scripts
+          fi
           TEST_FILE=src/components/account/__tests__/AccountUsageCell.deepseekBalance.spec.ts
           cp "frontend/$TEST_FILE" "$OLD/frontend/$TEST_FILE"
           cmp "frontend/$TEST_FILE" "$OLD/frontend/$TEST_FILE"
