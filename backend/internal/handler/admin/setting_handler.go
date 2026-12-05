@@ -421,11 +421,12 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		OpenAI409OmitEncryptedHistoryEnabled: settings.OpenAI409OmitEncryptedHistoryEnabled,
 		OpenAI400OmitEncryptedHistoryEnabled: settings.OpenAI400OmitEncryptedHistoryEnabled,
 
-		AvailableChannelsEnabled: settings.AvailableChannelsEnabled,
-		PelicanShowcaseEnabled:   settings.PelicanShowcaseEnabled,
-		PelicanShowcase:          settings.PelicanShowcase,
-		SubscriptionEnabled:      settings.SubscriptionEnabled,
-		APIKeyMultiGroupEnabled:  settings.APIKeyMultiGroupEnabled,
+		AvailableChannelsEnabled:         settings.AvailableChannelsEnabled,
+		PelicanShowcaseEnabled:           settings.PelicanShowcaseEnabled,
+		PelicanShowcase:                  settings.PelicanShowcase,
+		SubscriptionEnabled:              settings.SubscriptionEnabled,
+		APIKeyMultiGroupEnabled:          settings.APIKeyMultiGroupEnabled,
+		APIKeyGroupQualityRoutingEnabled: settings.APIKeyGroupQualityRoutingEnabled,
 
 		ModelPlazaEnabled:       settings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:   settings.ModelPlazaRequireAuth,

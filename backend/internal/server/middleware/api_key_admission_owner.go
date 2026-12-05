@@ -33,7 +33,20 @@ func nextWithAPIKeyAdmissionOwner(c *gin.Context, apiKeyService *service.APIKeyS
 			return apiKeyService.PinAPIKeyGroup(ctx, latest, groupID)
 		}
 	}
+	requestCtx := c.Request.Context()
 	nextWithAPIKeyAdmissionLookup(c, lookup, credential, trustedClientIP, key, googleStyle)
+	// Reconsider failed sessions on their next request; never move a request
+	// after admission/output or reinterpret a live WS connection's history.
+	if requestCtx.Err() == nil {
+		_, streamFailed := service.GetOpsStreamError(c)
+		if c.Writer.Status() >= 500 || c.Writer.Status() == 429 || streamFailed {
+			if value, ok := c.Get("api_key.group_route_request"); ok {
+				if request, ok := value.(*service.GroupRouteRequest); ok {
+					request.ForgetOnFailure(requestCtx)
+				}
+			}
+		}
+	}
 }
 
 // A regional lookup uses the authenticated local stream directly. Sharing the
