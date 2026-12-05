@@ -18,8 +18,8 @@ let app: { cachedPublicSettings: typeof settings }
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('vue-i18n', async original => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('../UserOrdersView.vue', () => ({ default: { template: '<div data-testid="orders">Existing orders</div>' } }))
-vi.mock('../RedeemView.vue', () => ({ default: { template: '<div data-testid="redeem">Existing redemption form and history</div>' } }))
+vi.mock('../UserOrdersView.vue', () => ({ __esModule: true, default: { template: '<div data-testid="orders">Existing orders</div>' } }))
+vi.mock('../RedeemView.vue', () => ({ __esModule: true, default: { template: '<div data-testid="redeem">Existing redemption form and history</div>' } }))
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   localStorage.clear()
