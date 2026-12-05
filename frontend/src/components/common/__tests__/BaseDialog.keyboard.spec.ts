@@ -7,6 +7,7 @@ import Select from '../Select.vue'
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 enableAutoUnmount(afterEach)
+afterEach(() => { document.body.replaceChildren() })
 const tab = (shiftKey = false) => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true }))
 
 describe('BaseDialog keyboard navigation', () => {
@@ -30,6 +31,13 @@ describe('BaseDialog keyboard navigation', () => {
     await wrapper.setProps({ show: false })
     expect(document.activeElement).toBe(trigger)
     trigger.remove()
+  })
+
+  it('leaves IME Escape to the input method', async () => {
+    const wrapper = mount(BaseDialog, { attachTo: document.body, props: { show: true, title: 'IME' } })
+    await nextTick()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, cancelable: true }))
+    expect(wrapper.emitted('close')).toBeUndefined()
   })
 
   it('keeps Tab in an informational dialog without controls', async () => {

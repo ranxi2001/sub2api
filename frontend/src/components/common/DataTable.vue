@@ -101,7 +101,7 @@
             :data-field="column.key"
             class="flex min-w-0 items-start justify-between gap-4"
           >
-            <span class="min-w-0 break-words text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400">
+            <span class="min-w-0 max-w-[40%] shrink-0 break-words text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400">
               {{ column.label }}
             </span>
             <div class="mobile-cell-value min-w-0 max-w-full text-right text-sm text-gray-900 dark:text-gray-100">
