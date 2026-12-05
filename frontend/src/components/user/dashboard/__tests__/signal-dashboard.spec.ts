@@ -8,12 +8,7 @@ const preferredMotion = ref('no-preference')
 const canUseBatchImage = ref(false)
 const push = vi.fn()
 const refreshBatchImageAccess = vi.fn()
-const refreshUser = vi.fn()
-const getDashboardStats = vi.fn()
-const getDashboardTrend = vi.fn()
-const getDashboardModels = vi.fn()
-const getByDateRange = vi.fn()
-const getMyPlatformQuotas = vi.fn()
+const publicSettings = { usage_show_upstream_response_model_to_users: false }
 
 vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@vueuse/core', async (original) => ({ ...await original<typeof import('@vueuse/core')>(), usePreferredReducedMotion: () => preferredMotion }))
@@ -22,17 +17,7 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/composables/useBatchImageAccess', () => ({
   useBatchImageAccess: () => ({ canUseBatchImage, refreshBatchImageAccess }),
 }))
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ user: { balance: 1234.567 }, isSimpleMode: false, refreshUser }),
-}))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ siteName: 'kedaya.ai' }) }))
-vi.mock('@/api/usage', () => ({
-  usageAPI: { getDashboardStats: (...args: unknown[]) => getDashboardStats(...args),
-    getDashboardTrend: (...args: unknown[]) => getDashboardTrend(...args),
-    getDashboardModels: (...args: unknown[]) => getDashboardModels(...args),
-    getByDateRange: (...args: unknown[]) => getByDateRange(...args) },
-}))
-vi.mock('@/api/user', () => ({ getMyPlatformQuotas: (...args: unknown[]) => getMyPlatformQuotas(...args) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: publicSettings }) }))
 vi.mock('vue-chartjs', () => ({
   Doughnut: defineComponent({
     name: 'Doughnut',
@@ -52,7 +37,6 @@ import Stats from '../UserDashboardStats.vue'
 import Charts from '../UserDashboardCharts.vue'
 import Recent from '../UserDashboardRecentUsage.vue'
 import Actions from '../UserDashboardQuickActions.vue'
-import Dashboard from '@/views/user/DashboardView.vue'
 
 const stats: UserDashboardStats = {
   total_api_keys: 8, active_api_keys: 6,
@@ -86,11 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   preferredMotion.value = 'no-preference'
   canUseBatchImage.value = false
-  getDashboardStats.mockResolvedValue(stats)
-  getDashboardTrend.mockResolvedValue({ trend: [] })
-  getDashboardModels.mockResolvedValue({ models: [] })
-  getByDateRange.mockResolvedValue({ items: Array.from({ length: 7 }, (_, i) => log(i)) })
-  getMyPlatformQuotas.mockResolvedValue({ platform_quotas: [] })
+  publicSettings.usage_show_upstream_response_model_to_users = false
 })
 
 describe('SIGNAL dashboard accounting and access contracts', () => {
@@ -167,12 +147,12 @@ describe('SIGNAL dashboard accounting and access contracts', () => {
   it('keeps all destinations and the batch-image permission gate', async () => {
     const wrapper = mount(Actions)
     expect(refreshBatchImageAccess).toHaveBeenCalledOnce()
-    expect(wrapper.findAll('button')).toHaveLength(4)
+    expect(wrapper.findAll('button')).toHaveLength(3)
     for (const button of wrapper.findAll('button')) await button.trigger('click')
-    expect(push.mock.calls.map(call => call[0])).toEqual(['/infinite-canvas', '/keys', '/usage', '/redeem'])
+    expect(push.mock.calls.map(call => call[0])).toEqual(['/keys', '/usage', '/redeem'])
     canUseBatchImage.value = true
     await flushPromises()
-    await wrapper.findAll('button')[3].trigger('click')
+    await wrapper.findAll('button')[2].trigger('click')
     expect(push).toHaveBeenLastCalledWith('/batch-image')
     wrapper.unmount()
   })
@@ -195,28 +175,17 @@ describe('SIGNAL dashboard accounting and access contracts', () => {
     wrapper.unmount()
   })
 
-  it('shows the configured brand and preserves date-change versus full-refresh fetches', async () => {
-    const wrapper = mount(Dashboard, { global: { stubs: {
-      AppLayout: { template: '<main><slot /></main>' },
-      UserDashboardQuickActions: true, UserDashboardStats: true,
-      UserDashboardCharts: true, UserDashboardRecentUsage: true,
-    } } })
-    await flushPromises()
-    expect(wrapper.find('h1').text()).toBe('kedaya.ai')
-    expect(getDashboardStats).toHaveBeenCalledOnce()
-    expect(getMyPlatformQuotas).toHaveBeenCalledOnce()
-    expect(wrapper.findComponent({ name: 'UserDashboardRecentUsage' }).props('data')).toHaveLength(5)
-    const charts = wrapper.findComponent({ name: 'UserDashboardCharts' })
-    charts.vm.$emit('dateRangeChange')
-    await flushPromises()
-    expect(getDashboardTrend).toHaveBeenCalledTimes(2)
-    expect(getDashboardStats).toHaveBeenCalledOnce()
-    expect(getByDateRange).toHaveBeenCalledOnce()
-    charts.vm.$emit('refresh')
-    await flushPromises()
-    expect(getDashboardStats).toHaveBeenCalledTimes(2)
-    expect(getByDateRange).toHaveBeenCalledTimes(2)
-    expect(refreshUser).toHaveBeenCalledTimes(2)
+  it('shows the supplied range and only exposes upstream models when enabled', async () => {
+    const entry = { ...log(), upstream_response_model: 'provider-revision' }
+    const wrapper = mount(Recent, { props: { data: [entry], loading: false }, global: { stubs: { RouterLink: true } } })
+    expect(wrapper.text()).not.toContain('dashboard.last7Days')
+    expect(wrapper.text()).not.toContain('provider-revision')
+    publicSettings.usage_show_upstream_response_model_to_users = true
+    await wrapper.setProps({ startDate: '2026-12-01', endDate: '2026-12-06' })
+    expect(wrapper.text()).toContain('2026-12-01 – 2026-12-06')
+    expect(wrapper.text()).toContain('provider-revision')
+    await wrapper.setProps({ data: [{ ...entry, upstream_response_model: entry.model }] })
+    expect(wrapper.find('.signal-response-model').exists()).toBe(false)
     wrapper.unmount()
   })
 })

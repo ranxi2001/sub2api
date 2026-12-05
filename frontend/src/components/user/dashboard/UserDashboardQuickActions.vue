@@ -11,6 +11,7 @@
 </template>
 
 <script setup lang="ts">
+import './signal-dashboard.css'
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -27,12 +28,12 @@ onMounted(() => {
 
 <style scoped>
 .signal-actions { display: flex; align-items: center; gap: 18px; padding: 12px 0; min-width: 0; }
-.signal-actions-label { flex-shrink: 0; font-size: 11px; color: var(--signal-muted, #65716a); }
+.signal-actions-label { flex-shrink: 0; font-size: 11px; color: var(--signal-muted, var(--dashboard-muted)); }
 .signal-actions-list { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-.signal-actions button { display: inline-flex; align-items: center; justify-content: flex-start; gap: 7px; min-height: 36px; padding: 6px 9px; border-radius: 4px; font-size: 12px; font-weight: 500; color: var(--signal-text, #202423); text-align: left; }
-.signal-actions button :deep(svg) { color: var(--signal-accent, #087f68); flex-shrink: 0; }
-.signal-actions button:hover { background: var(--signal-surface, #fff); color: var(--signal-accent, #087f68); }
-.signal-actions button:focus-visible { outline: 2px solid var(--signal-accent, #087f68); outline-offset: 2px; }
+.signal-actions button { display: inline-flex; align-items: center; justify-content: flex-start; gap: 7px; min-height: 36px; padding: 6px 9px; border-radius: 4px; font-size: 12px; font-weight: 500; color: var(--signal-text, var(--dashboard-text)); text-align: left; }
+.signal-actions button :deep(svg) { color: var(--signal-accent, var(--dashboard-accent)); flex-shrink: 0; }
+.signal-actions button:hover { background: var(--signal-surface, var(--dashboard-surface)); color: var(--signal-accent, var(--dashboard-accent)); }
+.signal-actions button:focus-visible { outline: 2px solid var(--signal-accent, var(--dashboard-accent)); outline-offset: 2px; }
 @media (max-width: 640px) {
   .signal-actions { align-items: flex-start; gap: 8px; padding: 10px 0; }
   .signal-actions-label { padding-top: 14px; }

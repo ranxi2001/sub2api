@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import './signal-dashboard.css'
 import { computed } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -101,34 +102,34 @@ const doughnutOptions = computed(() => ({
 </script>
 
 <style scoped>
-.signal-charts { margin-top: 12px; border-top: 1px solid var(--signal-line, #dce2df); }
+.signal-charts { margin-top: 12px; border-top: 1px solid var(--signal-line, var(--dashboard-line)); }
 .signal-chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 0; }
 .signal-date-control, .signal-chart-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.signal-date-control > span, .signal-chart-actions label { font-size: 12px; color: var(--signal-muted, #65716a); flex-shrink: 0; }
+.signal-date-control > span, .signal-chart-actions label { font-size: 12px; color: var(--signal-muted, var(--dashboard-muted)); flex-shrink: 0; }
 .signal-granularity { width: 108px; }
-.signal-refresh { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; color: var(--signal-muted, #65716a); border: 1px solid var(--signal-line, #dce2df); border-radius: 6px; background: var(--signal-surface, #fff); }
-.signal-refresh:hover { color: var(--signal-accent, #087f68); }
-.signal-refresh:focus-visible { outline: 2px solid var(--signal-accent, #087f68); outline-offset: 3px; }
+.signal-refresh { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; color: var(--signal-muted, var(--dashboard-muted)); border: 1px solid var(--signal-line, var(--dashboard-line)); border-radius: 6px; background: var(--signal-surface, var(--dashboard-surface)); }
+.signal-refresh:hover { color: var(--signal-accent, var(--dashboard-accent)); }
+.signal-refresh:focus-visible { outline: 2px solid var(--signal-accent, var(--dashboard-accent)); outline-offset: 3px; }
 .signal-refresh:disabled { opacity: .45; cursor: wait; }
-.signal-chart-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--signal-line, #dce2df); }
-.signal-trend, .signal-distribution { min-width: 0; background: var(--signal-surface, #fff); }
+.signal-chart-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--signal-line, var(--dashboard-line)); }
+.signal-trend, .signal-distribution { min-width: 0; background: var(--signal-surface, var(--dashboard-surface)); }
 .signal-trend :deep(.card) { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 16px; }
-.signal-trend :deep(h3), .signal-distribution h2 { margin: 0 0 18px; font-size: 14px; font-weight: 600; color: var(--signal-text, #202423); }
+.signal-trend :deep(h3), .signal-distribution h2 { margin: 0 0 18px; font-size: 14px; font-weight: 600; color: var(--signal-text, var(--dashboard-text)); }
 .signal-trend :deep(.h-48) { height: 240px; }
 .signal-distribution { position: relative; padding: 16px; }
 .signal-distribution-body { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .signal-doughnut { width: 120px; height: 120px; flex-shrink: 0; }
-.signal-chart-empty { display: grid; place-items: center; height: 100%; font-size: 12px; color: var(--signal-muted, #65716a); text-align: center; }
-.signal-chart-overlay { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: var(--signal-surface, #fff); opacity: .85; }
+.signal-chart-empty { display: grid; place-items: center; height: 100%; font-size: 12px; color: var(--signal-muted, var(--dashboard-muted)); text-align: center; }
+.signal-chart-overlay { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: var(--signal-surface, var(--dashboard-surface)); opacity: .85; }
 .signal-model-table { width: 100%; max-height: 122px; overflow: auto; scrollbar-gutter: stable; }
-.signal-model-table:focus-visible { outline: 2px solid var(--signal-accent, #087f68); outline-offset: 2px; }
+.signal-model-table:focus-visible { outline: 2px solid var(--signal-accent, var(--dashboard-accent)); outline-offset: 2px; }
 .signal-model-table table { width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; }
-.signal-model-table th { padding: 0 8px 8px; color: var(--signal-muted, #65716a); font-weight: 500; white-space: nowrap; text-align: right; }
+.signal-model-table th { padding: 0 8px 8px; color: var(--signal-muted, var(--dashboard-muted)); font-weight: 500; white-space: nowrap; text-align: right; }
 .signal-model-table th:first-child { text-align: left; padding-left: 0; }
-.signal-model-table td { border-top: 1px solid var(--signal-line, #dce2df); padding: 7px 8px; text-align: right; white-space: nowrap; }
+.signal-model-table td { border-top: 1px solid var(--signal-line, var(--dashboard-line)); padding: 7px 8px; text-align: right; white-space: nowrap; }
 .signal-model-table td.signal-model-name { max-width: 160px; text-align: left; padding-left: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
-.signal-model-cost { color: var(--signal-amber, #99640c); }
-.signal-model-standard { color: var(--signal-muted, #65716a); }
+.signal-model-cost { color: var(--signal-amber, var(--dashboard-amber)); }
+.signal-model-standard { color: var(--signal-muted, var(--dashboard-muted)); }
 @media (max-width: 1200px) {
   .signal-chart-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .signal-distribution-body { flex-direction: row; gap: 24px; }

@@ -11,7 +11,7 @@
         <p class="signal-value" :title="t('dashboard.actual')">${{ formatCost(stats?.today_actual_cost || 0) }}</p>
         <p class="signal-detail"><span>{{ t('dashboard.standard') }}</span> <span>${{ formatCost(stats?.today_cost || 0) }}</span></p>
         <p class="signal-detail signal-detail--wrap">
-          <span>{{ t('dashboard.last30Days') }}:</span>
+          <span>{{ t('common.total') }}:</span>
           <span class="signal-spend" :title="t('dashboard.actual')">${{ formatCost(stats?.total_actual_cost || 0) }}</span>
           <span :title="t('dashboard.standard')">/ ${{ formatCost(stats?.total_cost || 0) }}</span>
         </p>
@@ -19,7 +19,7 @@
       <div class="signal-metric">
         <p class="signal-label"><Icon name="chart" size="sm" />{{ t('dashboard.todayRequests') }}</p>
         <p class="signal-value">{{ stats?.today_requests || 0 }}</p>
-        <p class="signal-detail">{{ t('dashboard.last30Days') }}: {{ formatNumber(stats?.total_requests || 0) }}</p>
+        <p class="signal-detail">{{ t('common.total') }}: {{ formatNumber(stats?.total_requests || 0) }}</p>
       </div>
       <div class="signal-metric">
         <p class="signal-label"><Icon name="key" size="sm" />{{ t('dashboard.apiKeys') }}</p>
@@ -109,6 +109,7 @@
 </template>
 
 <script setup lang="ts">
+import './signal-dashboard.css'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
@@ -292,44 +293,44 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 .signal-stat-strip, .signal-telemetry {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-bottom: 1px solid var(--signal-line, #dce2df);
+  border-bottom: 1px solid var(--signal-line, var(--dashboard-line));
 }
-.signal-stat-strip { background: var(--signal-surface, #fff); border-top: 1px solid var(--signal-line, #dce2df); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--signal-accent, #087f68) 12%, transparent); }
+.signal-stat-strip { background: var(--signal-surface, var(--dashboard-surface)); border-top: 1px solid var(--signal-line, var(--dashboard-line)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--signal-accent, var(--dashboard-accent)) 12%, transparent); }
 .signal-stat-strip--simple { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .signal-metric, .signal-reading { min-width: 0; padding: 20px; }
-.signal-metric + .signal-metric, .signal-reading + .signal-reading { border-left: 1px solid var(--signal-line, #dce2df); }
-.signal-label { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: var(--signal-muted, #65716a); }
+.signal-metric + .signal-metric, .signal-reading + .signal-reading { border-left: 1px solid var(--signal-line, var(--dashboard-line)); }
+.signal-label { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: var(--signal-muted, var(--dashboard-muted)); }
 .signal-value { margin: 10px 0 5px; font-size: 28px; line-height: 1.25; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.signal-metric--balance .signal-value, .signal-active { color: var(--signal-accent, #087f68); }
-.signal-metric--cost .signal-value, .signal-spend { color: var(--signal-amber, #99640c); }
-.signal-detail { margin-top: 4px; font-size: 12px; line-height: 1.6; color: var(--signal-muted, #65716a); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.signal-metric--balance .signal-value, .signal-active { color: var(--signal-accent, var(--dashboard-accent)); }
+.signal-metric--cost .signal-value, .signal-spend { color: var(--signal-amber, var(--dashboard-amber)); }
+.signal-detail { margin-top: 4px; font-size: 12px; line-height: 1.6; color: var(--signal-muted, var(--dashboard-muted)); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .signal-detail--wrap { display: flex; flex-wrap: wrap; gap: 0 8px; }
-.signal-detail.signal-active { color: var(--signal-accent, #087f68); }
+.signal-detail.signal-active { color: var(--signal-accent, var(--dashboard-accent)); }
 .signal-reading { padding-top: 16px; padding-bottom: 16px; }
 .signal-reading-value { margin-top: 7px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.signal-reading-value span { font-size: 11px; color: var(--signal-muted, #65716a); font-weight: 500; }
+.signal-reading-value span { font-size: 11px; color: var(--signal-muted, var(--dashboard-muted)); font-weight: 500; }
 .signal-section-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 20px 0 12px; }
 .signal-section-heading h2 { font-size: 14px; font-weight: 600; }
-.signal-section-heading > span { font-size: 12px; color: var(--signal-muted, #65716a); }
+.signal-section-heading > span { font-size: 12px; color: var(--signal-muted, var(--dashboard-muted)); }
 .signal-platform-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 24px; }
-.signal-platform { min-width: 0; padding: 16px 0; border-top: 1px solid var(--signal-line, #dce2df); }
+.signal-platform { min-width: 0; padding: 16px 0; border-top: 1px solid var(--signal-line, var(--dashboard-line)); }
 .signal-platform--other { border-top-style: dashed; }
 .signal-platform-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .signal-platform-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-.signal-platform-name :deep(svg) { color: var(--signal-text, #202423); flex-shrink: 0; }
+.signal-platform-name :deep(svg) { color: var(--signal-text, var(--dashboard-text)); flex-shrink: 0; }
 .signal-platform-ledger { margin-top: 12px; }
 .signal-platform-ledger > div, .signal-quota-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; }
-.signal-platform-ledger dt { color: var(--signal-muted, #65716a); }
+.signal-platform-ledger dt { color: var(--signal-muted, var(--dashboard-muted)); }
 .signal-platform-ledger dd, .signal-quota-label > span:last-child { text-align: right; overflow-wrap: anywhere; min-width: 0; }
-.signal-quota { margin-top: 12px; border-top: 1px solid var(--signal-line, #dce2df); padding-top: 10px; }
+.signal-quota { margin-top: 12px; border-top: 1px solid var(--signal-line, var(--dashboard-line)); padding-top: 10px; }
 .signal-quota-window { margin-top: 8px; }
-.signal-quota-track { height: 4px; margin-top: 4px; overflow: hidden; background: var(--signal-line, #dce2df); }
+.signal-quota-track { height: 4px; margin-top: 4px; overflow: hidden; background: var(--signal-line, var(--dashboard-line)); }
 .signal-quota-fill { height: 100%; }
-.signal-quota-fill.bg-green-500 { background: var(--signal-accent, #087f68); }
-.signal-quota-fill.bg-amber-500 { background: var(--signal-amber, #99640c); }
-.signal-quota-fill.bg-red-500 { background: var(--signal-danger, #dc4545); }
-.signal-disabled { color: var(--signal-danger, #dc4545); }
-.signal-reset { margin-top: 4px; font-size: 11px; color: var(--signal-muted, #65716a); }
+.signal-quota-fill.bg-green-500 { background: #16835d; }
+.signal-quota-fill.bg-amber-500 { background: var(--signal-amber, var(--dashboard-amber)); }
+.signal-quota-fill.bg-red-500 { background: var(--signal-danger, var(--dashboard-danger)); }
+.signal-disabled { color: var(--signal-danger, var(--dashboard-danger)); }
+.signal-reset { margin-top: 4px; font-size: 11px; color: var(--signal-muted, var(--dashboard-muted)); }
 @media (max-width: 1100px) {
   .signal-platform-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .signal-metric, .signal-reading { padding: 16px 12px; }
@@ -337,7 +338,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 @media (max-width: 640px) {
   .signal-stat-strip, .signal-stat-strip--simple, .signal-telemetry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .signal-metric:nth-child(odd), .signal-reading:nth-child(odd) { border-left: 0; }
-  .signal-metric:nth-child(n+3), .signal-reading:nth-child(n+3) { border-top: 1px solid var(--signal-line, #dce2df); }
+  .signal-metric:nth-child(n+3), .signal-reading:nth-child(n+3) { border-top: 1px solid var(--signal-line, var(--dashboard-line)); }
   .signal-value { font-size: 24px; }
   .signal-platform-grid { gap: 0 16px; }
 }
