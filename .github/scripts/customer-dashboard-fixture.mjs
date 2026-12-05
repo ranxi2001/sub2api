@@ -14,6 +14,7 @@ import zh from '/src/i18n/locales/zh/index'
 import en from '/src/i18n/locales/en/index'
 import '/src/style.css'
 const query = new URLSearchParams(location.search)
+document.documentElement.classList.toggle('dark', query.has('dark'))
 const simple = query.has('simple'), lang = query.get('lang') || 'zh'
 window.fixtureErrors = []
 window.fixtureRequests = []
