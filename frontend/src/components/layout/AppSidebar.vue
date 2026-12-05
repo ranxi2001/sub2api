@@ -199,7 +199,13 @@
             <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
 <span v-if="navBadge(item)" class="sidebar-nav-badge" :class="{ 'sidebar-nav-badge-collapsed': sidebarCollapsed }" data-testid="sidebar-nav-badge">{{ sidebarCollapsed ? '' : navBadgeText(item) }}</span>
           </router-link>
-            <AnnouncementBell v-if="section.id === 'support'" sidebar :collapsed="sidebarCollapsed" />
+            <template v-if="section.id === 'support'">
+              <AnnouncementBell sidebar :collapsed="sidebarCollapsed" />
+              <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="sidebar-link mb-1" :class="{ 'sidebar-link-collapsed': sidebarCollapsed }" :aria-label="sidebarCollapsed ? t('nav.docs') : undefined" :title="sidebarCollapsed ? t('nav.docs') : undefined">
+                <Icon name="book" class="h-5 w-5 shrink-0" />
+                <span v-if="!sidebarCollapsed">{{ t('nav.docs') }}</span>
+              </a>
+            </template>
           </div>
         </section>
       </template>
@@ -332,6 +338,7 @@ const groupExpandOverrides = ref<Map<string, boolean>>(new Map())
 
 // Site settings from appStore (cached, no flicker)
 const siteName = computed(() => appStore.siteName)
+const docUrl = computed(() => sanitizeUrl(appStore.docUrl || ''))
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const siteVersion = computed(() => appStore.siteVersion)
 const settingsLoaded = computed(() => appStore.publicSettingsLoaded)

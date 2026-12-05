@@ -28,6 +28,7 @@ try {
   const tar=join(tree,'source.tar');execFileSync('git',['archive','--format=tar',`--output=${tar}`,revision]);execFileSync('tar',['-xf',tar,'-C',tree])
   const frontend=join(tree,'frontend');symlinkSync(join(root,'frontend/node_modules'),join(frontend,'node_modules'),'dir')
   const virtual={ 'virtual:customer-stores':stores, 'virtual:batch-access':batchAccess }
+  process.chdir(frontend)
   const server=await createServer({root:frontend,configFile:false,plugins:[(vueModule.default||vueModule)(),{
    name:'customer-navigation-fixture',resolveId(id){if(virtual[id])return '\0'+id},load(id){return virtual[id.slice(1)]},
    configureServer(vite){vite.middlewares.use((req,res,next)=>{if(req.url?.split('?')[0]==='/'){res.setHeader('Content-Type','text/html');void vite.transformIndexHtml('/',html).then(value=>res.end(value));return}next()})}
@@ -75,7 +76,7 @@ try {
     } else manifest.scenarios.push({...scenario,mode,checks:['original-flat-sidebar','no-overflow']})
     await context.close()
    }
-  } finally {await server.close();rmSync(tree,{recursive:true,force:true})}
+  } finally {await server.close();process.chdir(root);rmSync(tree,{recursive:true,force:true})}
  }
  assert.deepEqual(manifest.errors,[]);manifest.passed=true
 } finally {await browser.close();writeFileSync(join(output,'manifest.json'),JSON.stringify(manifest,null,2)+'\n')}

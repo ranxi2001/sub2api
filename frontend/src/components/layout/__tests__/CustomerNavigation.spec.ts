@@ -21,7 +21,7 @@ let wrapper: ReturnType<typeof mount> | undefined
 beforeEach(() => {
   localStorage.clear()
   fixture.auth = reactive({ isAdmin: false, isObserver: false, isSimpleMode: false, user: { id: 1177 } })
-  fixture.app = reactive({ sidebarCollapsed: false, mobileOpen: false, sidebarScrollTop: 0, siteName: 'Preview', publicSettingsLoaded: true,
+  fixture.app = reactive({ sidebarCollapsed: false, mobileOpen: false, sidebarScrollTop: 0, siteName: 'Preview', docUrl: 'https://example.com/docs', publicSettingsLoaded: true,
     cachedPublicSettings: { payment_enabled: true, subscription_enabled: true, support_ticket_enabled: true, channel_monitor_enabled: true },
     backendModeEnabled: false, setMobileOpen(value: boolean) { fixture.app.mobileOpen = value }, toggleSidebar() { fixture.app.sidebarCollapsed = !fixture.app.sidebarCollapsed } })
   fixture.admin = reactive({ customMenuItems: [], smartOpsHiddenMenuItems: [], fetch: vi.fn() })
@@ -39,6 +39,13 @@ async function setup(hubs = false) {
 const paths = () => wrapper!.findAll('nav a').map(link => link.attributes('href'))
 
 describe('customer navigation rendered behavior', () => {
+  it('uses the configured documentation URL and rejects unsafe schemes', async () => {
+    await setup()
+    expect(wrapper!.get('a[href="https://example.com/docs"]').attributes('rel')).toBe('noopener noreferrer')
+    fixture.app.docUrl = 'javascript:alert(1)'
+    await flushPromises()
+    expect(wrapper!.find('nav a[target="_blank"]').exists()).toBe(false)
+  })
   it('groups visible routes and does not mistake catch-all routes for optional hubs', async () => {
     await setup()
     expect(wrapper!.findAll('[data-customer-section]').map(section => section.attributes('data-customer-section'))).toEqual(['workspace', 'account', 'support'])
