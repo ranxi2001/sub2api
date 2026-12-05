@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-6xl space-y-6">
+      <div><h1 class="text-2xl font-bold">{{ t('admin.settings.title') }}</h1><p class="mt-1 text-gray-500">{{ t('admin.settings.description') }}</p></div>
       <!-- Loading State -->
       <div v-if="loading" class="flex items-center justify-center py-12">
         <div
@@ -19,6 +20,7 @@
           >
             <div class="settings-tabs">
               <template v-for="tab in settingsTabs" :key="tab.key">
+                <NewFeatureBadge v-if="tab.key === 'appearance'" :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" class="settings-tab-badge" />
                 <button
                   :id="`settings-tab-${tab.key}`"
                   type="button"
@@ -9611,8 +9613,14 @@
           <BackupSettings />
         </div>
 
+        <!-- Tab: Appearance (site theme; the panel loads and saves on its own) -->
+        <div v-if="activeTab === 'appearance'" id="settings-section-site-theme-title" data-testid="settings-appearance">
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" />
+          <ThemeCustomizer />
+        </div>
+
         <!-- Save dock — sticky so long tabs never require scrolling to the end -->
-        <div v-show="activeTab !== 'backup'" class="settings-save-dock">
+        <div v-show="activeTab !== 'backup' && activeTab !== 'appearance'" class="settings-save-dock">
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.settingsSaveDock" :user-id="authStore.user?.id" />
           <button
             type="submit"
@@ -9761,6 +9769,7 @@ import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import ServerlessSettings from "@/components/settings/ServerlessSettings.vue";
+import ThemeCustomizer from "@/components/admin/theme/ThemeCustomizer.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import {
@@ -9834,6 +9843,7 @@ const loadFailed = ref(false);
 const { activeTab, selectSettingsTab } = useSettingsNavigation(loading, loadFailed);
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
+  { key: "appearance" as SettingsTab, icon: "sun" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
   { key: "features" as SettingsTab, icon: "bolt" as const },
   { key: "security" as SettingsTab, icon: "shield" as const },

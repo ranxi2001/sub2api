@@ -13,7 +13,7 @@ import promptAudit from './promptAudit'
 import safetyPromptAudit from './safetyPromptAudit'
 import plugins from './plugins'
 
-export default {
+const messages = {
   ...moderationUsers,
   ...groupCacheTest,
   ...requestCapture,
@@ -29,3 +29,6 @@ export default {
   ...safetyPromptAudit,
   ...plugins,
 }
+
+import siteTheme from '@/components/admin/theme/siteTheme.zh'
+export default {...messages,settings:{...messages.settings,siteTheme}}
