@@ -136,6 +136,11 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		UsageShowCacheRate:                    settings.UsageShowCacheRate,
 		UsageShowCacheRateToUsers:             settings.UsageShowCacheRateToUsers,
 		UsageShowUpstreamResponseModelToUsers: settings.UsageShowUpstreamResponseModelToUsers,
+		ThemePrimary:                          settings.SiteTheme.Primary,
+		ThemeNeutral:                          settings.SiteTheme.Neutral,
+		ThemeRadius:                           settings.SiteTheme.Radius,
+		ThemeFont:                             settings.SiteTheme.Font,
+		ThemeDefaultMode:                      settings.SiteTheme.DefaultMode,
 	})
 }
 

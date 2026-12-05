@@ -506,6 +506,8 @@ type PublicSettings struct {
 
 	// 是否向终端用户展示上游响应里声明的实际模型。默认关闭。
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
+	// 站点主题（只读公开；写入见 UpdateSiteTheme）
+	SiteTheme SiteThemeSettings
 }
 
 type LoginAgreementDocument struct {
