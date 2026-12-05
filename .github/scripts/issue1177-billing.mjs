@@ -1,4 +1,4 @@
-// CI-only: actual BillingView, UserOrdersView, RedeemView, shared tables/dialogs/CSS.
+// CI/local opt-in evidence: actual BillingView, UserOrdersView, RedeemView, shared tables/dialogs/CSS.
 // The shell and authenticated APIs use synthetic data; no real payment is sent.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const root = process.cwd(), frontend = join(root, 'frontend'), out = process.env.SCREENSHOT_DIR
-assert(process.env.CI && out, 'Remote CI only')
+assert((process.env.CI || process.env.LOCAL_EVIDENCE === '1') && out, 'Set CI or LOCAL_EVIDENCE=1 and SCREENSHOT_DIR')
 mkdirSync(out, { recursive: true })
 const fixture = join(frontend, '.billing-fixture')
 mkdirSync(fixture, { recursive: true })
@@ -46,15 +46,15 @@ const vueModule = requireFrontend('@vitejs/plugin-vue')
 const { default: theme } = await import(pathToFileURL(join(frontend, 'tailwind.config.js')))
 const { chromium } = createRequire(join(process.env.PLAYWRIGHT_ROOT, 'package.json'))('playwright')
 const alias=(find,name)=>({find,replacement:join(fixture,name+'.js')})
-const server=await createServer({root:frontend,configFile:false,plugins:[(vueModule.default||vueModule)()],resolve:{alias:[
+const server=await createServer({root:frontend,cacheDir:process.env.BILLING_VITE_CACHE || join(frontend,'node_modules/.vite-billing'),configFile:false,plugins:[(vueModule.default||vueModule)()],resolve:{alias:[
   alias(/^@\/stores$/, 'stores'),alias('@/stores/auth','stores'),alias('@/stores/app','stores'),alias('@/stores/lottery','lottery'),alias('@/stores/subscriptions','subscriptions'),
   alias(/^@\/api$/, 'api'),alias('@/api/payment','payment'),alias('@/api/usage','usage'),alias('@/components/layout/AppLayout.vue','layout'),alias('@/components/user/UserAutoCredit.vue','empty'),alias('@/components/lottery/LotteryRechargeNotice.vue','empty'),
   {find:'@',replacement:join(frontend,'src')},
 ]},css:{postcss:{plugins:[requireFrontend('tailwindcss')({...theme,content:[join(frontend,'src/**/*.{vue,ts,js}'),join(fixture,'*.{js,html}')]}),requireFrontend('autoprefixer')()]}},
-  server:{host:'127.0.0.1',port:4195,strictPort:true},optimizeDeps:{entries:[join(fixture,'index.html')]}})
+  server:{host:'127.0.0.1',port:4195,strictPort:true},optimizeDeps:{noDiscovery:true,include:['vue','vue-router','vue-i18n','pinia','@tanstack/vue-virtual']}})
 await server.listen()
 const browser=await chromium.launch({headless:true})
-const manifest={head,boundary:'Actual Vue pages and shared components; synthetic API/auth/shell; no real payment/provider or production verification.',checks:[],screenshots:[]}
+const manifest={head,dirty:execFileSync('git',['status','--porcelain','--untracked-files=no'],{encoding:'utf8'}).trim() !== '',platform:process.platform,environment:process.env.LOCAL_EVIDENCE === '1'?'local mock':'CI mock',boundary:'Actual Vue pages and shared components; synthetic API/auth/shell; no real payment/provider or production verification.',checks:[],screenshots:[]}
 try {
   const page=await browser.newPage({viewport:{width:1440,height:1100},reducedMotion:'reduce'})
   const errors=[];page.on('pageerror',err=>errors.push(err.message))
