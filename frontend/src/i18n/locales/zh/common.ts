@@ -189,6 +189,7 @@ export default {
   // Navigation
   nav: {
     customerSummary: {
+      knownDayBoundary: '自然日 · {timezone} {offset}',
       title: '账户摘要',
       balance: '账户余额',
       today: '今日实际消费',

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CustomerSidebarSummary from '../customer/CustomerSidebarSummary.vue'
 import zh from '@/i18n/locales/zh'
 const fixture = vi.hoisted(() => ({ auth: {} as any, summary: {} as any, refresh: vi.fn(async () => {}) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: { server_timezone: 'Asia/Shanghai', server_utc_offset: '+08:00' } }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => fixture.auth }))
 vi.mock('@/composables/useCustomerSummary', () => ({ useCustomerSummary: () => ({ ...toRefs(fixture.summary), refresh: fixture.refresh }) }))
 beforeEach(() => {
@@ -21,6 +22,7 @@ describe('shared customer sidebar summary', () => {
     expect(wrapper.get('[data-testid="sidebar-balance"]').text()).toContain('12.50')
     expect(wrapper.get('[data-testid="sidebar-today-cost"]').text()).toBe('—')
     expect(fixture.refresh).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Asia/Shanghai +08:00')
     fixture.summary.loading = false
     fixture.summary.stats = { today_actual_cost: 0 }
     fixture.summary.updatedAt = Date.now()

@@ -11,7 +11,7 @@
         <dd class="font-semibold tabular-nums text-gray-900 dark:text-white" data-testid="sidebar-today-cost">{{ money(stats?.today_actual_cost) }}</dd>
       </div>
     </dl>
-    <p class="mt-2 text-xs leading-relaxed text-gray-500 dark:text-dark-400">{{ t('nav.customerSummary.dayBoundary') }}</p>
+    <p class="mt-2 text-xs leading-relaxed text-gray-500 dark:text-dark-400">{{ dayBoundary }}</p>
     <div class="mt-1 flex items-center justify-between gap-1 text-xs text-gray-500 dark:text-dark-400">
       <span v-if="updatedAt !== null">{{ t('nav.customerSummary.updated', { time: updatedTime }) }}</span>
       <span v-else>{{ loading ? t('common.loading') : t('nav.customerSummary.notLoaded') }}</span>
@@ -30,6 +30,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import Icon from '@/components/icons/Icon.vue'
@@ -38,6 +39,13 @@ defineProps<{ showPurchase: boolean; purchaseLabel: string }>()
 defineEmits<{ navigate: [path: string] }>()
 const { t, locale } = useI18n()
 const authStore = useAuthStore()
+const appStore = useAppStore()
+const dayBoundary = computed(() => {
+  const settings = appStore.cachedPublicSettings
+  return settings?.server_timezone
+    ? t('nav.customerSummary.knownDayBoundary', { timezone: settings.server_timezone, offset: settings.server_utc_offset || '' })
+    : t('nav.customerSummary.dayBoundary')
+})
 const { stats, loading, error, updatedAt, refresh } = useCustomerSummary()
 const updatedTime = computed(() => updatedAt.value === null ? '' : new Date(updatedAt.value).toLocaleTimeString(locale.value))
 function money(value: unknown): string {

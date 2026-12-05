@@ -3,7 +3,7 @@
     <!-- 铃铛按钮 -->
     <button
       @click="openModal"
-      :class="sidebar ? ['sidebar-link relative mb-1 min-h-11 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', { 'sidebar-link-collapsed': collapsed }] : 'relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-all hover:bg-gray-100 hover:scale-105 dark:text-gray-400 dark:hover:bg-dark-800'"
+      :class="[sidebar ? ['sidebar-link relative mb-1 min-h-11 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', { 'sidebar-link-collapsed': collapsed }] : 'relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-all hover:bg-gray-100 hover:scale-105 dark:text-gray-400 dark:hover:bg-dark-800', { 'text-blue-600 dark:text-blue-400': unreadCount > 0 || lottery.available > 0 }]"
       :aria-label="sidebar ? t('nav.announcements') : bellLabel"
       :title="bellLabel"
     >

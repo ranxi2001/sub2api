@@ -189,6 +189,7 @@ export default {
   // Navigation
   nav: {
     customerSummary: {
+      knownDayBoundary: 'Calendar day · {timezone} {offset}',
       title: 'Account summary',
       balance: 'Balance',
       today: 'Today’s actual cost',
