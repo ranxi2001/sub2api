@@ -10,7 +10,7 @@ const settings = reactive({ support_ticket_enabled: true })
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: settings, showError: mocks.error, showSuccess: vi.fn() }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: mocks.copy }) }))
 vi.mock('@/api/supportTickets', async () => ({ ...await vi.importActual('@/api/supportTickets'), getMySummary: mocks.summary, createTicket: mocks.create }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async () => ({ ...await vi.importActual('vue-i18n'), useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
 const detail: UserErrorRequestDetail = {
   id: 42, request_id: 'req-demo-499', created_at: '2026-12-06T03:00:00Z',
