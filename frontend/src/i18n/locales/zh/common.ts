@@ -188,6 +188,13 @@ export default {
 
   // Navigation
   nav: {
+    customerWorkspace: '工作台与密钥',
+    customerTools: '接入与工具',
+    customerAccount: '费用与账户',
+    customerSupport: '状态、公告与支持',
+    customerConnect: '接入中心',
+    customerBilling: '账单概览',
+
     dashboard: '仪表盘',
     announcements: '公告',
     apiKeys: 'API 密钥',

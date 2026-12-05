@@ -188,6 +188,13 @@ export default {
 
   // Navigation
   nav: {
+    customerWorkspace: 'Workspace & keys',
+    customerTools: 'Connect & tools',
+    customerAccount: 'Billing & account',
+    customerSupport: 'Status, news & support',
+    customerConnect: 'Connect hub',
+    customerBilling: 'Billing overview',
+
     dashboard: 'Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
