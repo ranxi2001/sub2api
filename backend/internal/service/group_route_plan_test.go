@@ -99,7 +99,7 @@ func TestGroupQualityRouteCannotBypassGates(t *testing.T) {
 			got, _ := selectQualityRoute(t, svc, key, "session")
 			require.EqualValues(t, 2, *got.GroupID)
 			setRouteQuality(t, svc, src, 1, 0.8)
-			group := svc.groupRepo.(multiGroupRepoStub).groups[2]
+			group := requireQualityGroups(t, svc)[2]
 			switch mode {
 			case "revoked":
 				group.IsExclusive = true
@@ -108,9 +108,9 @@ func TestGroupQualityRouteCannotBypassGates(t *testing.T) {
 			case "model":
 				svc.userGroupRateRepo = multiGroupRateStub{denied: map[int64][]string{2: {"fixture-model"}}}
 			case "capacity":
-				svc.groupRouter.(qualityRouterStub).multiGroupRouterStub[2] = APIKeyGroupAvailability{}
+				requireQualityRouter(t, svc).multiGroupRouterStub[2] = APIKeyGroupAvailability{}
 			case "busy":
-				svc.groupRouter.(qualityRouterStub).multiGroupRouterStub[2] = APIKeyGroupAvailability{Available: true, Busy: true}
+				requireQualityRouter(t, svc).multiGroupRouterStub[2] = APIKeyGroupAvailability{Available: true, Busy: true}
 			case "price":
 				group.RateMultiplier = 5
 			case "unhealthy":
@@ -218,7 +218,7 @@ func TestGroupQualityUsesUserOverrideAndPeakRateForBinding(t *testing.T) {
 	require.EqualValues(t, 2, *got.GroupID)
 	require.Contains(t, r.selected, "2:0.25:", "effective user rate, not group default")
 	// Peak calculation remains in SelectRequestGroup before the quality layer.
-	group := svc.groupRepo.(multiGroupRepoStub).groups[2]
+	group := requireQualityGroups(t, svc)[2]
 	group.SubscriptionType = SubscriptionTypeSubscription
 	group.PeakRateEnabled = true
 	group.PeakStart = "00:00"
@@ -292,4 +292,17 @@ func TestGroupQualityAdditionalScansHaveFixedConcurrencyBudget(t *testing.T) {
 	require.EqualValues(t, 8, probe.calls.Load())
 	wg.Wait()
 	require.Zero(t, svc.groupQualityActive.Load())
+}
+
+func requireQualityGroups(t *testing.T, svc *APIKeyService) map[int64]*Group {
+	t.Helper()
+	repo, ok := svc.groupRepo.(multiGroupRepoStub)
+	require.True(t, ok)
+	return repo.groups
+}
+func requireQualityRouter(t *testing.T, svc *APIKeyService) qualityRouterStub {
+	t.Helper()
+	router, ok := svc.groupRouter.(qualityRouterStub)
+	require.True(t, ok)
+	return router
 }
