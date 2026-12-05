@@ -205,6 +205,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/connect',
+    name: 'ConnectHub',
+    component: () => import('@/views/user/ConnectHubView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Connection Hub', titleKey: 'connectHub.title' }
+  },
+  {
     path: '/keys',
     name: 'Keys',
     component: () => import('@/views/user/KeysView.vue'),

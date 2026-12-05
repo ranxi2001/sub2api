@@ -1,3 +1,4 @@
+import connectHub from './connectHub'
 import imageUsage from './imageUsage'
 import coupon from './coupon'
 import qqbot from './qqbot'
@@ -49,6 +50,7 @@ import autoConfig from './autoConfig'
 import errorInsights from './errorInsights'
 
 export default {
+  connectHub,
   errorInsights,
   imageUsage,
   coupon,
