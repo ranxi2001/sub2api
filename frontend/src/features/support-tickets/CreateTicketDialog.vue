@@ -78,7 +78,7 @@ import {
 import { useAppStore } from '@/stores/app'
 import { supportTicketErrorMessage } from './supportTickets'
 
-const props = defineProps<{ show: boolean; summary: SupportTicketUserSummary | null }>()
+const props = defineProps<{ show: boolean; summary: SupportTicketUserSummary | null; initialDraft?: { title: string; body: string } }>()
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'created', detail: SupportTicketDetail): void
@@ -109,8 +109,8 @@ const canSubmit = computed(() =>
 watch(() => props.show, (open) => {
   if (open) {
     category.value = ''
-    title.value = ''
-    body.value = ''
+    title.value = props.initialDraft?.title ?? ''
+    body.value = props.initialDraft?.body ?? ''
   }
 })
 

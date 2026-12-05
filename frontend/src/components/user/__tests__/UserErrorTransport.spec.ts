@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
+import { createPinia } from 'pinia'
 import en from '@/i18n/locales/en/dashboard'
 import zh from '@/i18n/locales/zh/dashboard'
 import UserErrorDetailModal from '../UserErrorDetailModal.vue'
@@ -20,7 +21,7 @@ describe('peer reset detail in the real user component', () => {
     const i18n = createI18n({ legacy: false, locale, messages: { en, zh } })
     const wrapper = mount(UserErrorDetailModal, {
       props: { show: false, errorId: 833 },
-      global: { plugins: [i18n], stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } }
+      global: { plugins: [i18n, createPinia()], stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } }
     })
     await wrapper.setProps({ show: true }); await flushPromises()
     for (const text of [category, reset, incomplete, retry, statusLabel, explanation, generatedBodyLabel, 'HTTP/2 INTERNAL_ERROR', '200']) expect(wrapper.text()).toContain(text)

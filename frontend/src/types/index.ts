@@ -2556,6 +2556,7 @@ export interface UserErrorRequest {
 }
 
 export interface UserErrorRequestDetail extends UserErrorRequest {
+  request_id?: string
   reset_reason?: string
   error_body: string
   upstream_status_code?: number
