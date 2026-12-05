@@ -44,7 +44,7 @@ try {
     await page.goto(`http://127.0.0.1:4181/?lang=${scenario.lang}`,{waitUntil:'networkidle'})
     await page.locator('aside nav a[href="/keys"]').waitFor()
     if(scenario.dark)await page.evaluate(()=>document.documentElement.classList.add('dark'))
-    const shot=async label=>{const file=`${mode}-${scenario.name}-${label}.png`;await page.screenshot({path:join(output,file),fullPage:true,animations:'disabled'});manifest.screenshots.push({file,revision,sha256:hash(join(output,file))})}
+    const shot=async label=>{await page.evaluate(()=>document.fonts.ready);await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));await page.waitForFunction(()=>!document.querySelector('.modal-enter-active,.modal-enter-from,.modal-enter-to,.modal-leave-active'));const file=`${mode}-${scenario.name}-${label}.png`;await page.screenshot({path:join(output,file),fullPage:true,animations:'disabled'});manifest.screenshots.push({file,revision,sha256:hash(join(output,file))})}
     await shot('initial')
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'No page overflow')
     if(mode==='after') {
