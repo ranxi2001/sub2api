@@ -627,7 +627,8 @@ func applyFinalOpenAIReasoningEffortCeiling(ctx context.Context, account *Accoun
 		return body, false, nil
 	}
 	policy, bound := ctx.Value(openAIReasoningEffortPolicyContextKey{}).(openAIReasoningEffortPolicy)
-	if !bound || (policy.maxEffort == "" && len(policy.mappings) == 0) {
+	maxRank, hasMax := reasoningEffortRank(policy.maxEffort)
+	if !bound || !hasMax {
 		return body, false, nil
 	}
 	glmModel := strings.HasPrefix(strings.ToLower(strings.TrimSpace(upstreamModel)), "glm-")
@@ -635,7 +636,6 @@ func applyFinalOpenAIReasoningEffortCeiling(ctx context.Context, account *Accoun
 	if !glmModel {
 		return applyReasoningEffortPolicyForModel(body, policy.maxEffort, nil, policy.overLimit, upstreamModel, requested)
 	}
-	maxRank, hasMax := reasoningEffortRank(policy.maxEffort)
 	tiers := []string{"high", "max"}
 	if isGLM53Model(upstreamModel) {
 		tiers = []string{"low", "high", "max"}
@@ -653,7 +653,7 @@ func applyFinalOpenAIReasoningEffortCeiling(ctx context.Context, account *Accoun
 			original = *requested
 		}
 		policyErr := &ReasoningEffortOverLimitError{Requested: original, Max: NormalizeMaxReasoningEffort(policy.maxEffort)}
-		if hasMax && rank > maxRank {
+		if rank > maxRank {
 			if NormalizeMaxReasoningEffortOverLimit(policy.overLimit) == ReasoningEffortOverLimitDeny {
 				return body, false, policyErr
 			}
@@ -666,10 +666,7 @@ func applyFinalOpenAIReasoningEffortCeiling(ctx context.Context, account *Accoun
 			}
 		}
 		if target == "" {
-			ceiling := effort
-			if hasMax {
-				ceiling = NormalizeMaxReasoningEffort(policy.maxEffort)
-			}
+			ceiling := NormalizeMaxReasoningEffort(policy.maxEffort)
 			return body, false, fmt.Errorf("%s has no supported native reasoning tier at or below %q: %w", upstreamModel, ceiling, policyErr)
 		}
 		if target != field.String() {
