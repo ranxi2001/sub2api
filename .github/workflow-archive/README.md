@@ -85,7 +85,7 @@ manual-compensation handling and the original incident remain unresolved.
 
 本批归档只移动九个临时取证入口，并从 `group-quality-routing.yml` 拆出一次性 `actual-component` UI job；其 `routing-regression` 的 runner、命令、race、benchmark、超时和 artifact 原样保留在活动工作流。去掉该活动工作流的 UI 路径触发，仍覆盖全部 `backend/**`、工作流自身修改和手动执行。
 
-以下记录绑定各原 PR 已成功的实际候选与 run。准备时十个 PR 仍为 OPEN，全部已触发检查仅为 SUCCESS/SKIPPED；工作流通过不等于 PR 已合并或截图附件已发布。此补丁须在父协调任务完成其他九项合并后纳入原 #1182，并保留最终合并结果的 CI。不得通过归档失败或未完成的检查绕过验证。
+以下记录绑定各原 PR 已成功的实际候选与 run。准备时十个 PR 仍为 OPEN，全部已触发检查仅为 SUCCESS/SKIPPED；工作流通过不等于 PR 已合并或截图附件已发布。原 #1182 可作为显式最终整合 PR，普通合入已全绿的其他九个原 head，保留原提交和祖先关系；父协调任务仍须确认最终 #1182 联合 CI 全绿、附件齐备后才执行合并。准备时本地审查提交尚未推送，也没有合并任何原 PR。不得通过归档失败或未完成的检查绕过验证。
 
 | 归档入口 | 原 PR | 已成功候选 SHA | 成功取证 run | 范围 |
 | --- | --- | --- | --- | --- |
