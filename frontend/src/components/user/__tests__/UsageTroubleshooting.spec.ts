@@ -6,6 +6,8 @@ import { usageSupportSummary, usageErrorGuidance } from '@/utils/usageTroublesho
 import type { UserErrorRequestDetail } from '@/types'
 
 const mocks = vi.hoisted(() => ({ copy: vi.fn(), summary: vi.fn(), create: vi.fn(), error: vi.fn() }))
+const auth = reactive({ user: { id: 41 } })
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 const settings = reactive({ support_ticket_enabled: true })
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: settings, showError: mocks.error, showSuccess: vi.fn() }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: mocks.copy }) }))
@@ -21,7 +23,7 @@ const detail: UserErrorRequestDetail = {
 }
 const dialog = { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }
 function render(value = detail) { return mount(UsageTroubleshooting, { props: { detail: value }, global: { stubs: { BaseDialog: dialog, Select: true } } }) }
-beforeEach(() => { vi.clearAllMocks(); settings.support_ticket_enabled = true; mocks.summary.mockResolvedValue({ open_count: 0, max_open: 5, categories: [], notice: '' }); mocks.create.mockResolvedValue({ ticket: { id: 1 }, messages: [] }) })
+beforeEach(() => { vi.clearAllMocks(); auth.user = { id: 41 }; settings.support_ticket_enabled = true; mocks.summary.mockResolvedValue({ open_count: 0, max_open: 5, categories: [], notice: '' }); mocks.create.mockResolvedValue({ ticket: { id: 1 }, messages: [] }) })
 
 describe('usage troubleshooting', () => {
   it('copies the complete request ID and an explicit summary allowlist', async () => {
@@ -71,4 +73,25 @@ describe('usage troubleshooting', () => {
     resolve({ open_count: 0, max_open: 5, categories: [], notice: '' }); await flushPromises()
     expect(wrapper.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
   })
+  it('ignores late errors after unmount without showing a toast', async () => {
+    let reject!: (error: Error) => void
+    mocks.summary.mockReturnValueOnce(new Promise((_, r) => { reject = r }))
+    const wrapper = render()
+    await wrapper.get('[data-testid="error-create-ticket"]').trigger('click')
+    wrapper.unmount()
+    reject(new Error('late failure')); await flushPromises()
+    expect(mocks.error).not.toHaveBeenCalled()
+  })
+  it('hides the old user detail and discards the pending ticket response on account switch', async () => {
+    let resolve!: (value: unknown) => void
+    mocks.summary.mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const wrapper = render()
+    await wrapper.get('[data-testid="error-create-ticket"]').trigger('click')
+    auth.user = { id: 99 }; await flushPromises()
+    resolve({ open_count: 0, max_open: 5, categories: [], notice: '' }); await flushPromises()
+    expect(wrapper.find('[data-testid="usage-troubleshooting"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
 })
