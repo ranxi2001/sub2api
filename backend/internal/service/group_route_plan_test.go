@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"github.com/stretchr/testify/require"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -253,4 +255,41 @@ func TestGroupQualityWSModelChangeCannotBindUnservedHandshakeModel(t *testing.T)
 	require.Empty(t, bindings.values)
 	ConfirmGroupRouteServed(ctx, got, "fixture-model")
 	require.Len(t, bindings.values, 1)
+}
+
+type boundedQualityProbe struct {
+	entered chan struct{}
+	calls   atomic.Int32
+}
+
+func (p *boundedQualityProbe) ProbeAPIKeyGroup(ctx context.Context, _ *Group, _, _ string) (APIKeyGroupAvailability, error) {
+	p.calls.Add(1)
+	p.entered <- struct{}{}
+	<-ctx.Done()
+	return APIKeyGroupAvailability{}, ctx.Err()
+}
+func TestGroupQualityAdditionalScansHaveFixedConcurrencyBudget(t *testing.T) {
+	svc, key, _, _ := routeFixture()
+	probe := &boundedQualityProbe{entered: make(chan struct{}, 8)}
+	svc.groupRouter = probe
+	candidate := apiKeyGroupCandidate{key: key, rate: 1}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, _ = svc.qualityRouteGroup(context.Background(), key, []apiKeyGroupCandidate{candidate}, []string{"fixture-model"}, "token")
+		}()
+	}
+	for range 8 {
+		<-probe.entered
+	}
+	for range 100 {
+		_, handled, err := svc.qualityRouteGroup(context.Background(), key, []apiKeyGroupCandidate{candidate}, []string{"fixture-model"}, "token")
+		require.NoError(t, err)
+		require.False(t, handled, "busy quality scanner yields to legacy without starting another probe")
+	}
+	require.EqualValues(t, 8, probe.calls.Load())
+	wg.Wait()
+	require.Zero(t, svc.groupQualityActive.Load())
 }

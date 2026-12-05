@@ -312,6 +312,7 @@ type APIKeyService struct {
 	apiKeyRepo                APIKeyRepository
 	userRepo                  UserRepository
 	groupRouteQuality         *GroupRouteQualityCache
+	groupQualityActive        atomic.Int32
 	groupRouter               APIKeyGroupRouter
 	securityPenalties         *SecurityPenaltyService
 	groupRepo                 GroupRepository

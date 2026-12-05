@@ -14,14 +14,6 @@ import (
 // the existing entitlement/model/protocol/rate gates, and never replays requests.
 const SettingKeyAPIKeyGroupQualityRoutingEnabled = "api_key_group_quality_routing_enabled"
 
-func (s *SettingService) APIKeyGroupQualityRoutingEnabled(ctx context.Context) bool {
-	if s == nil || s.settingRepo == nil {
-		return false
-	}
-	value, err := s.settingRepo.GetValue(ctx, SettingKeyAPIKeyGroupQualityRoutingEnabled)
-	return err == nil && value == "true"
-}
-
 type RouteGroupBindingCache interface {
 	GetRouteGroupBinding(context.Context, string) (string, error)
 	SetRouteGroupBinding(context.Context, string, string, time.Duration) error
@@ -83,11 +75,23 @@ func (s *APIKeyService) qualityRouteGroup(ctx context.Context, key *APIKey, cand
 	if !ok || kind != "token" || len(models) == 0 || models[0] == "" || !policy.APIKeyGroupQualityRoutingEnabled(ctx) {
 		return nil, false, nil
 	}
+	// Bound the additional all-candidate scan. Saturated requests use the
+	// existing cheaper-first path; never spawn one goroutine per candidate.
+	if s.groupQualityActive.Add(1) > 8 {
+		s.groupQualityActive.Add(-1)
+		return nil, false, nil
+	}
+	defer s.groupQualityActive.Add(-1)
+	probeCtx, cancelProbes := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancelProbes()
 	quality := s.groupRouteQuality.Current(ctx)
 	ready := make([]apiKeyGroupCandidate, 0, len(candidates))
 	var lastErr error
 	for _, candidate := range candidates {
-		availability, err := s.groupRouter.ProbeAPIKeyGroup(ctx, candidate.key.Group, models[0], kind)
+		if probeCtx.Err() != nil {
+			return nil, false, nil
+		}
+		availability, err := s.groupRouter.ProbeAPIKeyGroup(probeCtx, candidate.key.Group, models[0], kind)
 		if err != nil {
 			lastErr = err
 			continue
@@ -97,6 +101,9 @@ func (s *APIKeyService) qualityRouteGroup(ctx context.Context, key *APIKey, cand
 		}
 		candidate.availability = availability
 		ready = append(ready, candidate)
+	}
+	if probeCtx.Err() != nil {
+		return nil, false, nil
 	}
 	if len(ready) == 0 {
 		return nil, true, lastErr
