@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
+import { defineComponent, h, KeepAlive, reactive, ref } from 'vue'
 import UsageTroubleshooting from '../UsageTroubleshooting.vue'
 import { usageSupportSummary, usageErrorGuidance } from '@/utils/usageTroubleshooting'
 import type { UserErrorRequestDetail } from '@/types'
@@ -92,6 +92,21 @@ describe('usage troubleshooting', () => {
     expect(wrapper.find('[data-testid="usage-troubleshooting"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
     expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it('invalidates a pending draft while a KeepAlive view is deactivated', async () => {
+    let resolve!: (value: unknown) => void
+    mocks.summary.mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const visible = ref(true)
+    const host = mount(defineComponent({ setup: () => () => h(KeepAlive, null, { default: () => visible.value ? h(UsageTroubleshooting, { detail }) : null }) }), {
+      global: { stubs: { BaseDialog: dialog, Select: true } },
+    })
+    await host.get('[data-testid="error-create-ticket"]').trigger('click')
+    visible.value = false; await flushPromises()
+    resolve({ open_count: 0, max_open: 5, categories: [], notice: '' }); await flushPromises()
+    visible.value = true; await flushPromises()
+    expect(host.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
+    expect(host.get('[data-testid="error-create-ticket"]').attributes('disabled')).toBeUndefined()
   })
 
 })

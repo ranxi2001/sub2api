@@ -11,3 +11,5 @@
 请求 ID 来源边界：`RequestLogger` 优先接受通过长度校验的客户端 `X-Request-ID`，缺失时生成 UUID；错误采集从 request context 取值并可回退响应头。因此用户详情出口再次校验：1–64 字节，ASCII 字母/数字起始，仅字母数字、点、下划线、连字符；已知凭据前缀和现有凭据专用脱敏器（不使用会误伤 UUID 的通用文本脱敏器）判定的内容不返回。非法值整项省略，不截断成另一 ID。任意不带特征的短秘密无法只凭形状识别，摘要仍要求用户核对后分享。既有用量 ID 展示未重写。
 
 工单 summary 请求在卸载、KeepAlive 停用、用户切换、记录切换或开关关闭时失效；用户变化后隐藏旧详情的辅助面板，不让旧响应打开草稿或弹出错误。
+
+本机获得验证授权后可复用同一脚本：显式设置 `USAGE_LOCAL_EVIDENCE=1`、`USAGE_EXPECTED_HEAD`、`USAGE_SCREENSHOT_DIR` 和 `PLAYWRIGHT_ROOT`；`evidence.json` 标记 `environment: local`，不能记为 GitHub CI 结果。依赖与浏览器必须已准备好，不由脚本安装或调用生产。
