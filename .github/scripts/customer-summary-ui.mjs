@@ -7,13 +7,14 @@ import { mkdirSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-assert.equal(process.env.CI, 'true')
+const local = process.env.CUSTOMER_UI_LOCAL === '1'
+assert(local || process.env.CI === 'true', 'Use CI or explicit CUSTOMER_UI_LOCAL=1')
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const head = process.env.CANDIDATE_SHA, base = 'acc68be3e3aa885a09dcf200836ed88f04bf9c01'
 assert.equal(git('rev-parse', 'HEAD'), head)
 const output = process.env.EVIDENCE_DIR
 mkdirSync(output, { recursive: true })
-const manifest = { head, base, synthetic: true, boundary: 'Actual Dashboard and all dashboard children/CSS; preview layout shell, mocked auth/API; no backend, login, payment or production verification', scenarios: [], errors: [], passed: false }
+const manifest = { head, base, environment: local ? 'local-authorized' : 'github-actions', synthetic: true, boundary: 'Actual Dashboard and all dashboard children/CSS; preview layout shell, mocked auth/API; no backend, login, payment or production verification', scenarios: [], errors: [], passed: false }
 const { chromium } = await import(pathToFileURL(join(process.env.PLAYWRIGHT_ROOT, 'index.mjs')).href)
 const mock = `
 import {defineStore} from 'pinia'; import {computed,ref} from 'vue';
@@ -38,7 +39,7 @@ try {
     execFileSync('tar', ['-xf', join(tree, 'source.tar'), '-C', tree])
     const root = join(tree, 'frontend')
     for (const file of ['package.json', 'pnpm-lock.yaml']) assert(readFileSync(join(root, file)).equals(readFileSync(join('frontend', file))))
-    symlinkSync(resolve('frontend/node_modules'), join(root, 'node_modules'), 'dir')
+    symlinkSync(resolve(process.env.CUSTOMER_UI_NODE_MODULES || 'frontend/node_modules'), join(root, 'node_modules'), 'dir')
     writeFileSync(join(root, '.ci-customer.mjs'), readFileSync('.github/scripts/customer-summary-fixture.mjs'))
     const require = createRequire(join(root, 'package.json'))
     const { createServer } = require('vite'), vue = require('@vitejs/plugin-vue').default
