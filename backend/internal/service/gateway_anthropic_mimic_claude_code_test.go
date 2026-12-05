@@ -239,15 +239,17 @@ func TestBuildUpstreamRequest_AnthropicMimicClaudeCode(t *testing.T) {
 		require.Equal(t, claudeCodeMimicInjection{AccountID: 3001, Tokens: 23}, value)
 	})
 
-	t.Run("passthrough path passes the Claude Code only check", func(t *testing.T) {
+	t.Run("passthrough does not synthesize Claude Code identity", func(t *testing.T) {
 		account := newMimicClaudeCodeAccountForTest(3002, map[string]any{"anthropic_passthrough": true})
 		c := newPlainClientContext(clientBody)
 		req, wireBody, err := svc.buildUpstreamRequestAnthropicAPIKeyPassthrough(context.Background(), c, account, clientBody, "relay-key")
 		require.NoError(t, err)
 
-		requireClaudeCodeOnlyGroupAccepts(t, req, wireBody)
-		value, _ := c.Get(claudeCodeMimicInjectionKey)
-		require.Equal(t, claudeCodeMimicInjection{AccountID: 3002, Tokens: 23}, value)
+		require.Equal(t, clientBody, wireBody)
+		require.Equal(t, "python-httpx/0.28.1", getHeaderRaw(req.Header, "User-Agent"))
+		_, injected := c.Get(claudeCodeMimicInjectionKey)
+		require.False(t, injected)
+
 	})
 
 	t.Run("count_tokens only gets headers so the count stays exact", func(t *testing.T) {
@@ -281,8 +283,8 @@ func TestBuildUpstreamRequest_AnthropicMimicClaudeCode(t *testing.T) {
 		require.Equal(t, "claude-cli/2.1.302 (external, cli)", getHeaderRaw(req.Header, "User-Agent"))
 		require.Equal(t, "claude-code-20250219,interleaved-thinking-2025-05-14", getHeaderRaw(req.Header, "anthropic-beta"))
 		require.JSONEq(t, string(ccBody), string(wireBody))
-		value, _ := c.Get(claudeCodeMimicInjectionKey)
-		require.Zero(t, value.(claudeCodeMimicInjection).Tokens)
+		_, injected := c.Get(claudeCodeMimicInjectionKey)
+		require.False(t, injected)
 	})
 
 	t.Run("account header override keeps the final say on anthropic-beta", func(t *testing.T) {
@@ -306,7 +308,7 @@ func TestBuildUpstreamRequest_AnthropicMimicClaudeCode(t *testing.T) {
 	})
 }
 
-func TestForward_AnthropicMimicClaudeCode_PassthroughAttachesInjection(t *testing.T) {
+func TestForward_AnthropicMimicClaudeCode_PassthroughDoesNotInjectOrDeduct(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rec := httptest.NewRecorder()
@@ -345,13 +347,13 @@ func TestForward_AnthropicMimicClaudeCode_PassthroughAttachesInjection(t *testin
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
-	requireClaudeCodeOnlyGroupAccepts(t, upstream.lastReq, upstream.lastBody)
+	require.Equal(t, body, upstream.lastBody, "passthrough does not inject identity")
 	require.Contains(t, rec.Body.String(), `"input_tokens":34`, "返回给客户端的 usage 保持上游原值")
 	require.Equal(t, 34, result.Usage.InputTokens)
-	require.Equal(t, claudeCodeMimicInjection{AccountID: 4001, Tokens: 24}, result.claudeCodeMimic)
+	require.Zero(t, result.claudeCodeMimic.Tokens)
 
-	require.Equal(t, 24, deductClaudeCodeMimicUsage(result))
-	require.Equal(t, 10, result.Usage.InputTokens, "扣回后等于官方裸 ping 的 10")
+	require.Zero(t, deductClaudeCodeMimicUsage(result))
+	require.Equal(t, 34, result.Usage.InputTokens, "no deduction for identity that was never injected")
 }
 
 func TestAttachClaudeCodeMimicInjection_IgnoresOtherAccounts(t *testing.T) {

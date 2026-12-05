@@ -136,6 +136,14 @@ func (u *stickyWritebackUpstream) DoWithTLS(_ *http.Request, _ string, accountID
 }
 
 func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
+	for _, passthrough := range []bool{false, true} {
+		t.Run(fmt.Sprintf("passthrough=%t", passthrough), func(t *testing.T) {
+			runGatewayMessagesStickyWritebackAfterForward(t, passthrough)
+		})
+	}
+}
+
+func runGatewayMessagesStickyWritebackAfterForward(t *testing.T, passthrough bool) {
 	gin.SetMode(gin.TestMode)
 	for _, stream := range []bool{false, true} {
 		name := "buffered"
@@ -235,7 +243,7 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 						Status: service.StatusActive, Schedulable: schedulable, Concurrency: 1, Priority: priority,
 						RateMultiplier: &rate,
 						Credentials:    map[string]any{"api_key": "test-key"},
-						Extra:          map[string]any{"anthropic_passthrough": true},
+						Extra:          map[string]any{"anthropic_passthrough": passthrough},
 						AccountGroups:  []service.AccountGroup{{AccountID: id, GroupID: groupID}},
 					}
 				}
@@ -313,11 +321,16 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 				}
 				upstream := &stickyWritebackUpstream{responses: responses}
 				cfg := &config.Config{RunMode: config.RunModeSimple}
+				// The unflagged 400/500 controls execute normal rectifier and
+				// failover policy. Supply their real services with default settings;
+				// a nil service is not a disabled-policy fixture.
+				settings := service.NewSettingService(&contentModerationHandlerSettingRepo{}, cfg)
+				rateLimits := service.NewRateLimitService(nil, nil, cfg, nil, nil)
 				snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account, other, third}}, nil, nil, nil, nil)
 				gw := service.NewGatewayService(
 					nil, &fakeGroupRepo{group: group}, nil, nil, nil, nil, nil, cache, cfg,
-					snapshot, nil, service.NewBillingService(cfg, nil), nil, nil, nil, upstream,
-					&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+					snapshot, nil, service.NewBillingService(cfg, nil), rateLimits, nil, nil, upstream,
+					&service.DeferredService{}, nil, nil, nil, nil, settings, nil, nil, nil, nil, nil, nil,
 				)
 				billingCache := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 				t.Cleanup(billingCache.Stop)
@@ -338,6 +351,14 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 9403})
 
 				h.Messages(c)
+
+				if passthrough && tt.failover {
+					require.Equal(t, []int64{9401}, upstream.seen, "explicit passthrough cannot switch accounts")
+					require.Equal(t, http.StatusInternalServerError, rec.Code)
+					require.Equal(t, `{"type":"error","error":{"type":"api_error","message":"upstream boom"}}`, rec.Body.String())
+					require.Empty(t, cache.calls, "failed passthrough must not write a successful sticky binding")
+					return
+				}
 
 				require.Equal(t, wantCalls, len(upstream.seen))
 				if tt.wantSeen != nil {

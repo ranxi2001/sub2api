@@ -2,7 +2,7 @@
 
 原生 `/v1/messages` SSE 有时将工具调用输出为独立的文本块，例如 `<tool_calls>[{"name":"Bash","arguments":{...}}]</tool_calls>`，随后返回 `end_turn` 或没有对应工具块的 `tool_use`。这时客户端没有可执行的原生工具调用，容易把任务当作已结束。
 
-本补丁在 Anthropic 普通转发和 API Key passthrough 的流式路径增加检测。实际出站模型名包含 `claude` 且声明了带 `input_schema` 的客户端工具时启用；仅检查文本块第一个非空白位置的 `<tool_calls>` 标签，后接数组、首个对象的 `name` 和 `arguments` 对象开头，并要求工具名存在于本轮声明中。检测跨 SSE 分片，不解析或修复命令参数。
+本防护仅作用于 Anthropic 非完全透传的流式路径。开启 `anthropic_passthrough` 后不检测、不修复、不抑制输出，见[完全透传说明](anthropic-passthrough.md)。实际出站模型名包含 `claude` 且声明了带 `input_schema` 的客户端工具时启用；仅检查文本块第一个非空白位置的 `<tool_calls>` 标签，后接数组、首个对象的 `name` 和 `arguments` 对象开头，并要求工具名存在于本轮声明中。检测跨 SSE 分片，不解析或修复命令参数。
 
 检测使用已通过校验的 JSON 事件类型，标准同名 `event:`、省略 `event:` 和既有的 `event: message` 别名行为一致；事件名与 JSON 类型冲突仍按协议错误处理。Vertex service_account、Bedrock 和其他协议转发不启用本检测。
 
@@ -22,7 +22,7 @@
 
 在指定 Anthropic API Key 账号的 `extra` 中设置 `claude_tool_text_recovery: true` 可开启恢复，默认关闭。通过正常管理 API 编辑 `extra` 时须保留该账号其他字段。本次没有新增 UI；关闭此字段即可恢复既有防护行为，无数据库迁移。
 
-只作用于出站模型名含 `claude` 的原生流式 `/v1/messages`，覆盖普通转发和 API Key passthrough。请求必须声明客户端 JSON Schema 工具；服务端工具、延迟加载工具、其他平台、非流式、Vertex/Bedrock 不启用。开启时也禁止签名重试将客户端工具历史降级成普通文字，thinking 整流仍沿用既有处理。
+只作用于出站模型名含 `claude` 的原生流式 `/v1/messages`，仅覆盖非完全透传的普通转发；`anthropic_passthrough=true` 时不启用恢复。请求必须声明客户端 JSON Schema 工具；服务端工具、延迟加载工具、其他平台、非流式、Vertex/Bedrock 不启用。开启时也禁止签名重试将客户端工具历史降级成普通文字，thinking 整流仍沿用既有处理。
 
 本轮 SSE 在真实交付前暂存，默认最多 1 MiB、16,384 个事件和 300 秒；每 10 秒发 SSE 注释保活，并保留配置的上游读间隔超时。额外请求的响应头等待也最多 300 秒且持续保活。正常原生工具一出现就释放暂存并退出恢复；超限或等待预算用完也释放原始字节并永久放弃本轮重试资格。已经交付真实消息、上游传输失败、事件生命周期不合法、安全拒绝、max_tokens 或客户端取消都不作为透明重试触发条件。读取 goroutine、源 body 和取消订阅由同一 reader 管理，释放缓存时不丢预读字节。
 

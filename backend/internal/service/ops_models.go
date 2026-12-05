@@ -105,6 +105,19 @@ type OpsErrorLogDetail struct {
 type OpsErrorLogFilter struct {
 	UsageInsights bool
 	BalanceMode   string // server-resolved: hide, collapse, or empty (show all)
+	// InsightsOnly is internal: reuse the report aggregation without fetching
+	// raw error records or running a separate pagination count query.
+	InsightsOnly bool
+	// Admin report drill-downs. Keys identify a group, never authorize access.
+	ReportKey         string
+	ReasonKey         string
+	ErrorCode         string
+	ClientStatus      *int
+	UpstreamStatus    *int
+	ReportBalanceMode string
+	ReportSiteName    string
+	ReportBaseURL     string
+	ReportLocale      string
 
 	StartTime *time.Time
 	EndTime   *time.Time

@@ -1,0 +1,4330 @@
+{
+  "source_commit": "59ce13d1d206f29d980a9c2f8e494d7dee36402a",
+  "reference_only": true,
+  "expected_generator": "Pinned Python SDK with pinned data; no API requests",
+  "cases": [
+    {
+      "name": "claude-fable-5.2",
+      "outputs": [
+        {
+          "text": "147, 23, 289, 301, 56, 198, 342, 77, 12, 233, 164, 91, 318, 205, 49, 270, 133, 8, 351, 186, 67, 242, 119, 307, 38, 174, 259, 95, 221, 329, 14, 158, 283, 62, 201, 346, 107, 29, 247, 178, 313, 84, 139, 266, 3, 225, 192, 334, 51, 116, 297, 170, 41, 238, 353, 99, 152, 276, 19, 209, 323, 72, 127, 254, 187, 340, 33, 163, 291, 110, 218, 5, 263, 145, 311, 58, 196, 349, 87, 231, 172, 26, 304, 122, 250, 69, 337, 154, 215, 43, 281, 102, 189, 326, 16, 236, 141, 273, 79, 355, 207, 54, 167, 299, 113, 244, 31, 316, 181, 93, 227, 344, 65, 135, 261, 10, 194, 286, 124, 332, 47, 212, 156, 75, 309, 239, 21, 268, 104, 176, 347, 60, 222, 131, 294, 36, 184, 321, 89, 252, 149, 7, 278, 203, 114, 338, 53, 229, 168, 302, 82, 257, 28, 191, 315, 137, 97, 245, 350, 64, 213, 160, 288, 45, 120, 327, 179, 235, 13, 271, 108, 199, 341, 74, 143, 296, 35, 224, 162, 265, 86, 319, 126, 208, 52, 354, 183, 248, 18, 280, 101, 151, 305, 70, 232, 330, 40, 195, 117, 274, 9, 216, 157, 343, 92, 255, 130, 298, 59, 177, 24, 312, 220, 85, 241, 144, 335, 66, 202, 111, 284, 30, 260, 169, 324, 48, 129, 237",
+          "expected_count": 218
+        },
+        {
+          "text": "187, 42, 301, 96, 255, 13, 148, 330, 71, 209, 5, 264, 119, 347, 88, 176, 233, 29, 312, 154, 67, 198, 283, 9, 141, 326, 54, 219, 102, 350, 237, 18, 165, 291, 76, 124, 343, 38, 205, 270, 111, 61, 318, 183, 247, 3, 136, 299, 82, 222, 157, 341, 25, 194, 108, 276, 49, 333, 169, 91, 213, 7, 258, 127, 305, 64, 189, 242, 33, 352, 143, 99, 287, 172, 16, 229, 321, 58, 115, 261, 201, 45, 338, 152, 79, 294, 11, 226, 180, 133, 309, 69, 250, 22, 196, 345, 104, 163, 273, 36, 217, 121, 328, 85, 240, 2, 178, 297, 56, 145, 354, 93, 207, 266, 27, 131, 315, 191, 73, 244, 160, 336, 14, 112, 281, 224, 47, 185, 303, 97, 253, 139, 6, 323, 174, 68, 235, 289, 117, 40, 211, 348, 150, 81, 268, 20, 199, 129, 311, 59, 245, 167, 340, 31, 106, 278, 215, 89, 153, 325, 12, 231, 193, 75, 296, 138, 259, 43, 181, 334, 123, 66, 284, 203, 24, 162, 317, 101, 248, 52, 227, 349, 135, 8, 190, 274, 86, 307, 147, 221, 35, 263, 114, 331, 171, 62, 239, 292, 19, 156, 208, 95, 342, 126, 280, 51, 186, 314, 74, 252, 142, 30, 300, 218, 109, 355, 166, 77, 236, 269, 4, 195, 322, 132, 57, 286, 177, 241, 103, 337, 26, 212, 149",
+          "expected_count": 233
+        },
+        {
+          "text": "212, 47, 318, 93, 156, 7, 289, 134, 71, 340, 198, 26, 265, 112, 303, 59, 181, 244, 15, 327, 88, 170, 231, 42, 296, 119, 353, 64, 207, 139, 9, 276, 185, 98, 322, 51, 238, 163, 30, 311, 126, 77, 254, 193, 4, 347, 109, 220, 68, 283, 147, 35, 301, 174, 90, 259, 18, 332, 121, 202, 56, 270, 143, 313, 82, 227, 39, 189, 349, 104, 246, 13, 293, 160, 74, 216, 335, 48, 129, 279, 195, 23, 306, 115, 251, 66, 178, 343, 95, 224, 31, 287, 152, 209, 2, 320, 84, 137, 262, 44, 191, 329, 107, 235, 58, 298, 167, 21, 273, 124, 351, 79, 204, 146, 310, 37, 241, 99, 183, 268, 11, 326, 133, 61, 218, 291, 172, 86, 345, 28, 249, 117, 200, 304, 53, 158, 281, 92, 229, 6, 337, 141, 69, 256, 187, 33, 315, 102, 214, 274, 49, 165, 354, 123, 239, 17, 295, 81, 176, 330, 60, 222, 111, 263, 149, 40, 308, 196, 73, 285, 25, 233, 135, 342, 97, 179, 52, 258, 317, 14, 205, 128, 277, 63, 154, 324, 89, 243, 36, 190, 299, 106, 225, 350, 45, 169, 271, 78, 131, 211, 333, 20, 253, 114, 286, 67, 161, 307, 29, 199, 348, 94, 237, 144, 55, 266, 182, 10, 321, 120, 226, 75, 292, 157, 43, 339, 101, 208, 260, 24, 175, 312, 85, 136, 247, 57, 302, 188, 116, 5, 278, 162, 221, 70, 334, 148, 34, 250, 194, 91, 284, 127, 355, 46, 213, 269, 108, 16, 177, 319, 65, 232, 142, 297, 83, 203, 22",
+          "expected_count": 247
+        }
+      ],
+      "expected": {
+        "decision": "scored",
+        "prediction": "claude-fable-5.2",
+        "prediction_name": "claude-fable-5.2",
+        "family_prediction": "claude",
+        "family_prediction_name": "Claude",
+        "results": [
+          {
+            "model": "claude-fable-5.2",
+            "display_name": "claude-fable-5.2",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 4.792155867226958,
+            "probability": 0.9999929990585851
+          },
+          {
+            "model": "glm-5.4",
+            "display_name": "glm-5.4",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 2.4268006568874894,
+            "probability": 6.621928258185289e-06
+          },
+          {
+            "model": "kimi-k3.1-pro",
+            "display_name": "kimi-k3.1-pro",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.8015318167036503,
+            "probability": 2.8310045488019005e-07
+          },
+          {
+            "model": "kimi-k3",
+            "display_name": "kimi-k3",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.355896856923422,
+            "probability": 2.993712921175214e-08
+          },
+          {
+            "model": "claude-opus-5.5",
+            "display_name": "claude-opus-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 1.3396524153195588,
+            "probability": 2.7583062598204333e-08
+          },
+          {
+            "model": "gpt-6-astra",
+            "display_name": "gpt-6-astra/6.1-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.126652873024247,
+            "probability": 9.424838799721027e-09
+          },
+          {
+            "model": "deepseek-v4.1-flash-1017",
+            "display_name": "deepseek-v4.1-flash-1017",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 1.0126400889922804,
+            "probability": 5.304441918892418e-09
+          },
+          {
+            "model": "claude-sonnet-5.5",
+            "display_name": "claude-sonnet-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.9813598737245912,
+            "probability": 4.530548435201286e-09
+          },
+          {
+            "model": "gpt-6.2-sol",
+            "display_name": "gpt-6.2-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.9592638914601153,
+            "probability": 4.052947669479854e-09
+          },
+          {
+            "model": "ergo-1.0",
+            "display_name": "ergo-1.0",
+            "family": "ergo",
+            "family_name": "Amazon Ergo",
+            "score": 0.9361057441160276,
+            "probability": 3.6063309097639165e-09
+          },
+          {
+            "model": "claude-fable-5.1",
+            "display_name": "claude-fable-5.1",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.9146964595569161,
+            "probability": 3.23734762999913e-09
+          },
+          {
+            "model": "openpangu-2.0-pro",
+            "display_name": "openpangu-2.0-pro",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": 0.7681197622480802,
+            "probability": 1.5461637625655536e-09
+          },
+          {
+            "model": "qwen3.8-omni-flash",
+            "display_name": "qwen3.8-omni-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.7294991231569065,
+            "probability": 1.2726075723901098e-09
+          },
+          {
+            "model": "deepseek-v4.1-flash",
+            "display_name": "deepseek-v4.1-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.6571481264681677,
+            "probability": 8.836493018183107e-10
+          },
+          {
+            "model": "step-5",
+            "display_name": "step-5",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.6295946961816368,
+            "probability": 7.690435243837478e-10
+          },
+          {
+            "model": "deepseek-v3.2",
+            "display_name": "deepseek-v3.2",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.5269901839273085,
+            "probability": 4.584536372109517e-10
+          },
+          {
+            "model": "swe-2.1",
+            "display_name": "SWE-2.1",
+            "family": "swe",
+            "family_name": "SWE",
+            "score": 0.5030811002573429,
+            "probability": 4.0639261200052744e-10
+          },
+          {
+            "model": "gpt-6.1-terra",
+            "display_name": "gpt-6.1-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.4773432710787439,
+            "probability": 3.5693743243895774e-10
+          },
+          {
+            "model": "grok-4.6",
+            "display_name": "grok-4.6",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.46697121196965985,
+            "probability": 3.387522410200983e-10
+          },
+          {
+            "model": "deepseek-v4-flash-0731",
+            "display_name": "deepseek-v4-flash-0731",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.40945498943209946,
+            "probability": 2.5348296144026366e-10
+          },
+          {
+            "model": "gpt-5.5",
+            "display_name": "gpt-5.5",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.35965467840411863,
+            "probability": 1.972012099854135e-10
+          },
+          {
+            "model": "step-5-preview",
+            "display_name": "step-5-preview",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.33440946034955493,
+            "probability": 1.7363387303235427e-10
+          },
+          {
+            "model": "qwen3.8-flash",
+            "display_name": "qwen3.8-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.2766534170463159,
+            "probability": 1.297704927224147e-10
+          },
+          {
+            "model": "gpt-4o",
+            "display_name": "gpt-4o",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.2616525008621089,
+            "probability": 1.203181154962342e-10
+          },
+          {
+            "model": "gpt-6.2-astra",
+            "display_name": "gpt-6.2-astra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.2569387215328965,
+            "probability": 1.1749247901119048e-10
+          },
+          {
+            "model": "kimi-k2.8-preview",
+            "display_name": "kimi-k2.8-preview",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.2169115570153866,
+            "probability": 9.602171366406319e-11
+          },
+          {
+            "model": "gpt-6-sol",
+            "display_name": "gpt-6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.21139569177315687,
+            "probability": 9.338826534642753e-11
+          },
+          {
+            "model": "grok-4.5",
+            "display_name": "grok-4.5",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.18344849082326065,
+            "probability": 8.111498972327089e-11
+          },
+          {
+            "model": "claude-opus-5",
+            "display_name": "claude-opus-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.16686198732518465,
+            "probability": 7.460784510751888e-11
+          },
+          {
+            "model": "gpt-6-luna",
+            "display_name": "gpt-6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.1642908147922424,
+            "probability": 7.364696277652356e-11
+          },
+          {
+            "model": "hy4",
+            "display_name": "hy4",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": 0.1549653721247564,
+            "probability": 7.02645904493223e-11
+          },
+          {
+            "model": "gemini-4-hydrogen",
+            "display_name": "gemini-4-hydrogen",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": 0.15194321938236804,
+            "probability": 6.920212488334147e-11
+          },
+          {
+            "model": "muse-wonder",
+            "display_name": "muse-wonder",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": 0.11527487344523,
+            "probability": 5.7521876303565045e-11
+          },
+          {
+            "model": "seed-2.1-turbo",
+            "display_name": "seed-2.1-turbo",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": 0.10425771803343974,
+            "probability": 5.441400207080924e-11
+          },
+          {
+            "model": "gpt-5.6-sol",
+            "display_name": "gpt-5.6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.08889148518805245,
+            "probability": 5.035769754554371e-11
+          },
+          {
+            "model": "claude-haiku-5.5",
+            "display_name": "claude-haiku-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.06353618320663224,
+            "probability": 4.431489355421587e-11
+          },
+          {
+            "model": "mimo-v2.5",
+            "display_name": "mimo-v2.5",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": 0.05574762498774943,
+            "probability": 4.260851916237339e-11
+          },
+          {
+            "model": "gemini-4-argon",
+            "display_name": "gemini-4-argon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": 0.05186158780180998,
+            "probability": 4.1781867921092756e-11
+          },
+          {
+            "model": "hy4-flash",
+            "display_name": "hy4-flash",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": 0.0412594737401213,
+            "probability": 3.960720732246302e-11
+          },
+          {
+            "model": "qwen3.8-27b",
+            "display_name": "qwen3.8-27b",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.026807901083436808,
+            "probability": 3.6824095859609544e-11
+          },
+          {
+            "model": "gemini-3.7-flash",
+            "display_name": "gemini-3.7-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.015243462223608242,
+            "probability": 2.978924092036325e-11
+          },
+          {
+            "model": "deepseek-v4-flash",
+            "display_name": "deepseek-v4-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.024772254448960224,
+            "probability": 2.8391992740348428e-11
+          },
+          {
+            "model": "gemini-4-carbon",
+            "display_name": "gemini-4-carbon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.028849603160910703,
+            "probability": 2.7814317278737558e-11
+          },
+          {
+            "model": "deepseek-v4-pro-0813",
+            "display_name": "deepseek-v4-pro-0813",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.030739731977112706,
+            "probability": 2.7550527184235985e-11
+          },
+          {
+            "model": "glm-5.3",
+            "display_name": "glm-5.3",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.07713437451711598,
+            "probability": 2.1804569901531854e-11
+          },
+          {
+            "model": "gemini-3.6-flash",
+            "display_name": "gemini-3.6-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.08405769943261193,
+            "probability": 2.105662233408087e-11
+          },
+          {
+            "model": "muse-spark-1.3",
+            "display_name": "muse-spark-1.3",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.12439549911084832,
+            "probability": 1.718177187227135e-11
+          },
+          {
+            "model": "openpangu-2.0-flash",
+            "display_name": "openpangu-2.0-flash",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": -0.14747372701721392,
+            "probability": 1.5294578479687103e-11
+          },
+          {
+            "model": "muse-ember",
+            "display_name": "muse-ember",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.14994848407038233,
+            "probability": 1.510493849898773e-11
+          },
+          {
+            "model": "muse-spark-1.2",
+            "display_name": "muse-spark-1.2",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.2077339141137331,
+            "probability": 1.1287457269398986e-11
+          },
+          {
+            "model": "gpt-5.4",
+            "display_name": "gpt-5.4",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.24899438432272036,
+            "probability": 9.167589246884227e-12
+          },
+          {
+            "model": "claude-sonnet-5",
+            "display_name": "claude-sonnet-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.2645833572579152,
+            "probability": 8.474667093932992e-12
+          },
+          {
+            "model": "gemini-3.8-flash",
+            "display_name": "gemini-3.8-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.2653482665225315,
+            "probability": 8.442048764091835e-12
+          },
+          {
+            "model": "mimo-v2.5-pro",
+            "display_name": "mimo-v2.5-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.2658452971907418,
+            "probability": 8.420921011455288e-12
+          },
+          {
+            "model": "deepseek-v4-pro",
+            "display_name": "deepseek-v4-pro",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.28500159593525487,
+            "probability": 7.645683796701422e-12
+          },
+          {
+            "model": "gemini-3.5-flash-lite",
+            "display_name": "gemini-3.5-flash-lite",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.34314951242665076,
+            "probability": 5.7029533146618046e-12
+          },
+          {
+            "model": "qwen4-max",
+            "display_name": "qwen4-max",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.344155574137307,
+            "probability": 5.674100394084404e-12
+          },
+          {
+            "model": "grok-4.7",
+            "display_name": "grok-4.7",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": -0.4794583703433411,
+            "probability": 2.8684527222823832e-12
+          },
+          {
+            "model": "qwen3.8-max-0902",
+            "display_name": "qwen3.8-max-0902",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.525354286802048,
+            "probability": 2.2759215193167214e-12
+          },
+          {
+            "model": "mimo-v2.6-flash",
+            "display_name": "mimo-v2.6-flash",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.5276072175119145,
+            "probability": 2.2502171293231666e-12
+          },
+          {
+            "model": "glm-5.3-flash",
+            "display_name": "glm-5.3-flash",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.5441519318459915,
+            "probability": 2.070138030632451e-12
+          },
+          {
+            "model": "gemini-4-neon",
+            "display_name": "gemini-4-neon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.6282648617820404,
+            "probability": 1.3546641950272416e-12
+          },
+          {
+            "model": "claude-opus-4.8",
+            "display_name": "claude-opus-4.8",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.6385929503839087,
+            "probability": 1.2859320141554787e-12
+          },
+          {
+            "model": "minimax-m3.1-flash",
+            "display_name": "minimax-m3.1-flash",
+            "family": "minimax",
+            "family_name": "MiniMax",
+            "score": -0.6390823541802966,
+            "probability": 1.282763060054767e-12
+          },
+          {
+            "model": "claude-opus-4.6",
+            "display_name": "claude-opus-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.6596576856473448,
+            "probability": 1.1563682841353e-12
+          },
+          {
+            "model": "glm-5.3-flashx",
+            "display_name": "glm-5.3-flashx",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.681661766519472,
+            "probability": 1.0349458108567275e-12
+          },
+          {
+            "model": "gpt-5.6-terra",
+            "display_name": "gpt-5.6-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.7241962627347798,
+            "probability": 8.351935315478947e-13
+          },
+          {
+            "model": "glm-5.2",
+            "display_name": "glm-5.2",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.8396087174061858,
+            "probability": 4.667542392195655e-13
+          },
+          {
+            "model": "gemini-3.1-pro-preview",
+            "display_name": "gemini-3.1-pro-preview",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.018897795442699,
+            "probability": 1.8902956585182902e-13
+          },
+          {
+            "model": "mimo-v2.6-pro",
+            "display_name": "mimo-v2.6-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -1.059631106863558,
+            "probability": 1.539369910597522e-13
+          },
+          {
+            "model": "hy4-preview",
+            "display_name": "hy4-preview",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -1.0988296826006803,
+            "probability": 1.263329382903558e-13
+          },
+          {
+            "model": "gpt-5.6-luna",
+            "display_name": "gpt-5.6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -1.1941230017884235,
+            "probability": 7.813923684624238e-14
+          },
+          {
+            "model": "gemini-2.5-pro",
+            "display_name": "gemini-2.5-pro",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.2009094643836105,
+            "probability": 7.551096362743094e-14
+          },
+          {
+            "model": "gemini-3.5-flash",
+            "display_name": "gemini-3.5-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.2201840228313316,
+            "probability": 6.851849556495649e-14
+          },
+          {
+            "model": "claude-fable-5",
+            "display_name": "claude-fable-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.2785231927756098,
+            "probability": 5.1059028518025756e-14
+          },
+          {
+            "model": "claude-sonnet-4.6",
+            "display_name": "claude-sonnet-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.4535009787390543,
+            "probability": 2.1132637810912236e-14
+          },
+          {
+            "model": "seed-2.0-lite",
+            "display_name": "seed-2.0-lite",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -1.5797225936320536,
+            "probability": 1.118376145222494e-14
+          },
+          {
+            "model": "claude-haiku-4.5",
+            "display_name": "claude-haiku-4.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.6031168579839639,
+            "probability": 9.939521743257567e-15
+          },
+          {
+            "model": "claude-opus-4.7",
+            "display_name": "claude-opus-4.7",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.6823544317650088,
+            "probability": 6.666111403881444e-15
+          },
+          {
+            "model": "seed-2.0-mini",
+            "display_name": "seed-2.0-mini",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -1.9168654957440896,
+            "probability": 2.04363778957501e-15
+          }
+        ],
+        "ranking_score": 4.792155867226958,
+        "probability": 0.9999929990585851,
+        "probability_status": "reference_calibrated",
+        "probability_scope": "reference-closed-set",
+        "calibration": {
+          "method": "ranking-temperature",
+          "run": ".training/20261201T213832864Z-76f7c401/calibration",
+          "tau": 5.041575531515873,
+          "sha256": "f3569bd4e5eb9c2f989d745fc280e40ddb1ccb24350ade0e4f1387cde6adb079"
+        },
+        "used_outputs": 3,
+        "diagnostics": [
+          {
+            "index": 0,
+            "parsed_numbers": 218,
+            "minimum_numbers": 120,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 1,
+            "parsed_numbers": 233,
+            "minimum_numbers": 129,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 2,
+            "parsed_numbers": 247,
+            "minimum_numbers": 136,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          }
+        ],
+        "sequence": {
+          "autocorrelation": -0.49725752639891924,
+          "small_step_share": 0.0,
+          "model_like": true
+        },
+        "method": "shared-detector-v2",
+        "model_version": {
+          "base_sha256": "b6015113c3e372f7c6d0956dbc9040fb088a816d193d38edd8d578bffa9300e1"
+        },
+        "evidence": {
+          "insufficient": true,
+          "label": "Calibrated ranking",
+          "reason": "Confidence is a closed-set probability within the reference bank.",
+          "threshold": null,
+          "method": "reference-calibrated-ranking"
+        }
+      }
+    },
+    {
+      "name": "glm-5.4",
+      "outputs": [
+        {
+          "text": "147, 302, 58, 219, 91, 336, 12, 264, 236, 43, 289, 106, 327, 68, 231, 154, 19, 293, 87, 341, 122, 206, 5, 178, 259, 74, 313, 46, 190, 272, 133, 349, 28, 241, 97, 164, 318, 61, 225, 109, 284, 15, 198, 353, 82, 137, 246, 39, 305, 170, 118, 267, 3, 229, 94, 152, 330, 57, 211, 280, 126, 343, 22, 183, 76, 297, 143, 250, 49, 321, 166, 8, 234, 101, 276, 189, 64, 311, 35, 158, 253, 115, 338, 79, 202, 27, 287, 131, 223, 54, 345, 172, 96, 262, 17, 307, 148, 238, 71, 325, 110, 195, 41, 271, 160, 334, 86, 217, 129, 295, 11, 244, 177, 52, 319, 103, 209, 269, 33, 151, 351, 92, 228, 185, 66, 301, 124, 256, 25, 339, 146, 78, 213, 291, 163, 47, 324, 107, 237, 199, 14, 278, 136, 60, 347, 181, 222, 99, 310, 30, 168, 255, 121, 298, 73, 205, 340, 44, 156, 233, 89, 274, 187, 6, 322, 141, 215, 56, 265, 113, 346, 173, 37, 248, 290, 81, 194, 127, 316, 21, 235, 161, 70, 303, 104, 208, 261, 50, 333, 149, 95, 221, 281, 16, 179, 243, 130, 344, 63, 200, 111, 268, 32, 315, 157, 84, 227, 296, 139, 53, 329, 192, 118, 245, 67, 312, 159, 24",
+          "expected_count": 218
+        },
+        {
+          "text": "217, 43, 308, 156, 91, 274, 12, 339, 185, 67, 246, 133, 5, 291, 178, 62, 322, 109, 254, 37, 163, 288, 74, 201, 346, 19, 137, 263, 95, 312, 48, 229, 171, 6, 297, 118, 340, 83, 206, 151, 277, 24, 193, 354, 66, 142, 269, 101, 315, 8, 187, 233, 59, 306, 124, 45, 258, 176, 349, 92, 213, 31, 284, 147, 70, 331, 198, 113, 242, 16, 265, 87, 302, 154, 39, 221, 128, 345, 180, 53, 294, 107, 236, 14, 169, 327, 78, 251, 144, 195, 61, 318, 222, 99, 281, 27, 160, 353, 116, 247, 204, 72, 299, 135, 41, 268, 183, 336, 9, 97, 226, 152, 310, 64, 279, 121, 46, 343, 191, 255, 33, 208, 164, 286, 105, 325, 57, 239, 130, 300, 77, 199, 347, 22, 173, 261, 112, 319, 86, 232, 145, 4, 271, 190, 333, 69, 216, 126, 289, 51, 348, 103, 244, 168, 18, 295, 139, 79, 227, 313, 55, 182, 260, 352, 94, 211, 35, 303, 148, 266, 123, 11, 238, 329, 71, 196, 157, 283, 44, 107, 321, 166, 25, 252, 89, 342, 134, 209, 63, 276, 175, 307, 119, 2, 245, 188, 334, 56, 218, 141, 292, 82, 159, 230, 13, 324, 104, 267, 47, 197, 350, 129, 214, 73, 285, 161, 30, 338, 110, 249, 186, 58, 311, 96, 240, 172, 20, 298, 143, 328, 81, 264, 205",
+          "expected_count": 233
+        },
+        {
+          "text": "217, 43, 308, 129, 76, 264, 181, 12, 339, 95, 152, 287, 34, 201, 346, 68, 113, 259, 7, 174, 322, 89, 145, 236, 51, 298, 190, 27, 273, 106, 61, 341, 168, 222, 14, 305, 97, 253, 138, 186, 39, 279, 116, 331, 84, 209, 162, 350, 23, 247, 124, 195, 56, 314, 73, 231, 288, 9, 147, 266, 202, 38, 325, 101, 177, 284, 65, 219, 156, 343, 92, 241, 18, 307, 133, 268, 45, 191, 354, 79, 226, 164, 293, 30, 119, 276, 208, 57, 332, 143, 85, 251, 179, 316, 22, 238, 104, 345, 67, 213, 291, 126, 46, 172, 328, 99, 255, 16, 187, 302, 71, 234, 150, 353, 108, 263, 35, 197, 280, 82, 319, 141, 54, 223, 296, 12, 165, 244, 88, 335, 205, 27, 270, 121, 177, 348, 63, 230, 154, 301, 42, 258, 193, 110, 323, 75, 215, 286, 4, 137, 249, 169, 96, 340, 204, 31, 277, 128, 232, 59, 312, 185, 80, 261, 20, 349, 146, 224, 103, 295, 50, 198, 267, 136, 330, 69, 218, 157, 282, 25, 242, 111, 355, 178, 86, 303, 40, 225, 160, 274, 132, 49, 317, 206, 91, 254, 182, 11, 337, 115, 289, 74, 239, 151, 326, 28, 200, 127, 265, 58, 344, 171, 94, 220, 306, 37, 148, 275, 107, 235, 189, 62, 297, 13, 256, 139, 329, 83, 211, 173, 116, 310, 47, 243, 194, 70, 278, 135, 351, 26, 227, 158, 93, 334, 184, 60, 245",
+          "expected_count": 247
+        }
+      ],
+      "expected": {
+        "decision": "scored",
+        "prediction": "glm-5.4",
+        "prediction_name": "glm-5.4",
+        "family_prediction": "glm",
+        "family_prediction_name": "GLM",
+        "results": [
+          {
+            "model": "glm-5.4",
+            "display_name": "glm-5.4",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 4.952760966615047,
+            "probability": 0.9999997070115244
+          },
+          {
+            "model": "claude-fable-5.2",
+            "display_name": "claude-fable-5.2",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 1.952418536689998,
+            "probability": 2.69565812585183e-07
+          },
+          {
+            "model": "gpt-6.2-sol",
+            "display_name": "gpt-6.2-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.1315193495463851,
+            "probability": 4.298161217195759e-09
+          },
+          {
+            "model": "qwen4-max",
+            "display_name": "qwen4-max",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 1.0831301419658623,
+            "probability": 3.367698126307842e-09
+          },
+          {
+            "model": "kimi-k3",
+            "display_name": "kimi-k3",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.0738647748399095,
+            "probability": 3.2140036861353e-09
+          },
+          {
+            "model": "claude-fable-5.1",
+            "display_name": "claude-fable-5.1",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.9817086271001415,
+            "probability": 2.019611638358336e-09
+          },
+          {
+            "model": "deepseek-v4.1-flash-1017",
+            "display_name": "deepseek-v4.1-flash-1017",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.9412757333714794,
+            "probability": 1.647171784147828e-09
+          },
+          {
+            "model": "kimi-k3.1-pro",
+            "display_name": "kimi-k3.1-pro",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.863397514136309,
+            "probability": 1.1123009775452476e-09
+          },
+          {
+            "model": "claude-opus-5.5",
+            "display_name": "claude-opus-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.8607863458156901,
+            "probability": 1.09775416014252e-09
+          },
+          {
+            "model": "deepseek-v4-flash-0731",
+            "display_name": "deepseek-v4-flash-0731",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.822662577652721,
+            "probability": 9.057993761506877e-10
+          },
+          {
+            "model": "gpt-6-astra",
+            "display_name": "gpt-6-astra/6.1-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.7718652115538758,
+            "probability": 7.011480649916087e-10
+          },
+          {
+            "model": "claude-sonnet-5.5",
+            "display_name": "claude-sonnet-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.745996827466527,
+            "probability": 6.154179756426519e-10
+          },
+          {
+            "model": "glm-5.3",
+            "display_name": "glm-5.3",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 0.6848660911270303,
+            "probability": 4.521918097164362e-10
+          },
+          {
+            "model": "openpangu-2.0-pro",
+            "display_name": "openpangu-2.0-pro",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": 0.6779620279308974,
+            "probability": 4.3672298457498434e-10
+          },
+          {
+            "model": "gpt-5.6-sol",
+            "display_name": "gpt-5.6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.6612342719611082,
+            "probability": 4.014025729675159e-10
+          },
+          {
+            "model": "claude-opus-5",
+            "display_name": "claude-opus-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.6423933197698615,
+            "probability": 3.6502898550343945e-10
+          },
+          {
+            "model": "gpt-6-sol",
+            "display_name": "gpt-6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.6392427572654921,
+            "probability": 3.5927674319748897e-10
+          },
+          {
+            "model": "step-5",
+            "display_name": "step-5",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.6310724013909131,
+            "probability": 3.447782641085297e-10
+          },
+          {
+            "model": "grok-4.6",
+            "display_name": "grok-4.6",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.5839775184591927,
+            "probability": 2.7190944504218596e-10
+          },
+          {
+            "model": "deepseek-v4.1-flash",
+            "display_name": "deepseek-v4.1-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.5412788988232027,
+            "probability": 2.192473999268886e-10
+          },
+          {
+            "model": "step-5-preview",
+            "display_name": "step-5-preview",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.5124069346525548,
+            "probability": 1.895476765421342e-10
+          },
+          {
+            "model": "gpt-5.5",
+            "display_name": "gpt-5.5",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.5021148951700691,
+            "probability": 1.7996321874526125e-10
+          },
+          {
+            "model": "deepseek-v4-pro-0813",
+            "display_name": "deepseek-v4-pro-0813",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.4774285225794535,
+            "probability": 1.589030515684791e-10
+          },
+          {
+            "model": "deepseek-v4-flash",
+            "display_name": "deepseek-v4-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.43766858174220075,
+            "probability": 1.3003992683896167e-10
+          },
+          {
+            "model": "ergo-1.0",
+            "display_name": "ergo-1.0",
+            "family": "ergo",
+            "family_name": "Amazon Ergo",
+            "score": 0.370676392666064,
+            "probability": 9.276740617939187e-11
+          },
+          {
+            "model": "deepseek-v4-pro",
+            "display_name": "deepseek-v4-pro",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.3659328926412312,
+            "probability": 9.057521748373565e-11
+          },
+          {
+            "model": "qwen3.8-max-0902",
+            "display_name": "qwen3.8-max-0902",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.33210064451309573,
+            "probability": 7.637174543218439e-11
+          },
+          {
+            "model": "deepseek-v3.2",
+            "display_name": "deepseek-v3.2",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.32030592524795165,
+            "probability": 7.196276522075804e-11
+          },
+          {
+            "model": "glm-5.3-flash",
+            "display_name": "glm-5.3-flash",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 0.300216886111996,
+            "probability": 6.503128276164155e-11
+          },
+          {
+            "model": "mimo-v2.5",
+            "display_name": "mimo-v2.5",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": 0.2768729269505629,
+            "probability": 5.7810943638334574e-11
+          },
+          {
+            "model": "hy4-flash",
+            "display_name": "hy4-flash",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": 0.25242715455468456,
+            "probability": 5.1107583234905095e-11
+          },
+          {
+            "model": "swe-2.1",
+            "display_name": "SWE-2.1",
+            "family": "swe",
+            "family_name": "SWE",
+            "score": 0.2498633340199498,
+            "probability": 5.045123323631618e-11
+          },
+          {
+            "model": "qwen3.8-omni-flash",
+            "display_name": "qwen3.8-omni-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.24804637451145947,
+            "probability": 4.999119313553743e-11
+          },
+          {
+            "model": "gpt-6.2-astra",
+            "display_name": "gpt-6.2-astra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.2353595678036821,
+            "probability": 4.689379473862823e-11
+          },
+          {
+            "model": "kimi-k2.8-preview",
+            "display_name": "kimi-k2.8-preview",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.2178251995189736,
+            "probability": 4.292629246826787e-11
+          },
+          {
+            "model": "muse-wonder",
+            "display_name": "muse-wonder",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": 0.12561510160698142,
+            "probability": 2.6966634507884318e-11
+          },
+          {
+            "model": "grok-4.5",
+            "display_name": "grok-4.5",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.09711163115664731,
+            "probability": 2.3357028463238527e-11
+          },
+          {
+            "model": "mimo-v2.6-flash",
+            "display_name": "mimo-v2.6-flash",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": 0.07912852125556936,
+            "probability": 2.133256411247644e-11
+          },
+          {
+            "model": "claude-fable-5",
+            "display_name": "claude-fable-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.0728965468056568,
+            "probability": 2.0672736749025794e-11
+          },
+          {
+            "model": "gpt-6-luna",
+            "display_name": "gpt-6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.03496535364891612,
+            "probability": 1.707444312771213e-11
+          },
+          {
+            "model": "claude-sonnet-5",
+            "display_name": "claude-sonnet-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.008077561259773339,
+            "probability": 1.4909907955362037e-11
+          },
+          {
+            "model": "gpt-6.1-terra",
+            "display_name": "gpt-6.1-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.003998233413520874,
+            "probability": 1.4029256855428734e-11
+          },
+          {
+            "model": "gpt-4o",
+            "display_name": "gpt-4o",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.03844842907377541,
+            "probability": 1.1792475528074377e-11
+          },
+          {
+            "model": "qwen3.8-27b",
+            "display_name": "qwen3.8-27b",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.04402053087776431,
+            "probability": 1.1465809142712758e-11
+          },
+          {
+            "model": "claude-haiku-5.5",
+            "display_name": "claude-haiku-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.049458690140053746,
+            "probability": 1.1155722535998494e-11
+          },
+          {
+            "model": "qwen3.8-flash",
+            "display_name": "qwen3.8-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.062217890167079015,
+            "probability": 1.0460707840444788e-11
+          },
+          {
+            "model": "hy4",
+            "display_name": "hy4",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -0.08998388848102759,
+            "probability": 9.094244581028767e-12
+          },
+          {
+            "model": "glm-5.3-flashx",
+            "display_name": "glm-5.3-flashx",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.11933046556590661,
+            "probability": 7.843528248659859e-12
+          },
+          {
+            "model": "openpangu-2.0-flash",
+            "display_name": "openpangu-2.0-flash",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": -0.20831993481902694,
+            "probability": 5.008025041556595e-12
+          },
+          {
+            "model": "gemini-3.6-flash",
+            "display_name": "gemini-3.6-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.2088053694504418,
+            "probability": 4.9957836103049195e-12
+          },
+          {
+            "model": "minimax-m3.1-flash",
+            "display_name": "minimax-m3.1-flash",
+            "family": "minimax",
+            "family_name": "MiniMax",
+            "score": -0.2223041307835623,
+            "probability": 4.667106347793969e-12
+          },
+          {
+            "model": "seed-2.1-turbo",
+            "display_name": "seed-2.1-turbo",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -0.28576473363800264,
+            "probability": 3.3892133059745767e-12
+          },
+          {
+            "model": "gpt-5.6-terra",
+            "display_name": "gpt-5.6-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.2960998994864661,
+            "probability": 3.217138539274365e-12
+          },
+          {
+            "model": "glm-5.2",
+            "display_name": "glm-5.2",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.3660766880478157,
+            "probability": 2.260755494642028e-12
+          },
+          {
+            "model": "hy4-preview",
+            "display_name": "hy4-preview",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -0.3839049156449138,
+            "probability": 2.066418036161684e-12
+          },
+          {
+            "model": "gemini-4-hydrogen",
+            "display_name": "gemini-4-hydrogen",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.3844977255757615,
+            "probability": 2.060251360505255e-12
+          },
+          {
+            "model": "mimo-v2.5-pro",
+            "display_name": "mimo-v2.5-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.41121856824721925,
+            "probability": 1.8005872261104792e-12
+          },
+          {
+            "model": "gemini-3.7-flash",
+            "display_name": "gemini-3.7-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.41693288898564823,
+            "probability": 1.749453876766959e-12
+          },
+          {
+            "model": "gemini-4-argon",
+            "display_name": "gemini-4-argon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.500605673260441,
+            "probability": 1.1473569661623966e-12
+          },
+          {
+            "model": "gpt-5.4",
+            "display_name": "gpt-5.4",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.5156426553016595,
+            "probability": 1.063591008199023e-12
+          },
+          {
+            "model": "gemini-4-carbon",
+            "display_name": "gemini-4-carbon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.531692715311391,
+            "probability": 9.809177523117143e-13
+          },
+          {
+            "model": "gpt-5.6-luna",
+            "display_name": "gpt-5.6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.5352451677207118,
+            "probability": 9.635059451906177e-13
+          },
+          {
+            "model": "gemini-3.8-flash",
+            "display_name": "gemini-3.8-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.5954266357633047,
+            "probability": 7.11353320884458e-13
+          },
+          {
+            "model": "mimo-v2.6-pro",
+            "display_name": "mimo-v2.6-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.6264974389900271,
+            "probability": 6.082119603560637e-13
+          },
+          {
+            "model": "muse-spark-1.3",
+            "display_name": "muse-spark-1.3",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.6763064964323597,
+            "probability": 4.731475642376349e-13
+          },
+          {
+            "model": "muse-spark-1.2",
+            "display_name": "muse-spark-1.2",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.6786629946585057,
+            "probability": 4.675596111930049e-13
+          },
+          {
+            "model": "grok-4.7",
+            "display_name": "grok-4.7",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": -0.793686970765283,
+            "probability": 2.618115022314218e-13
+          },
+          {
+            "model": "gemini-4-neon",
+            "display_name": "gemini-4-neon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.8749373898596062,
+            "probability": 1.7381554711106887e-13
+          },
+          {
+            "model": "muse-ember",
+            "display_name": "muse-ember",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.894185832450358,
+            "probability": 1.5774064321914784e-13
+          },
+          {
+            "model": "claude-haiku-4.5",
+            "display_name": "claude-haiku-4.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.9703252594417264,
+            "probability": 1.0745686525215101e-13
+          },
+          {
+            "model": "claude-opus-4.8",
+            "display_name": "claude-opus-4.8",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.0548347121752553,
+            "probability": 7.017756860951866e-14
+          },
+          {
+            "model": "claude-opus-4.6",
+            "display_name": "claude-opus-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.1149162942958728,
+            "probability": 5.183796988863894e-14
+          },
+          {
+            "model": "gemini-3.5-flash-lite",
+            "display_name": "gemini-3.5-flash-lite",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.1842408970967333,
+            "probability": 3.6547678518962434e-14
+          },
+          {
+            "model": "claude-opus-4.7",
+            "display_name": "claude-opus-4.7",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.2904296823701427,
+            "probability": 2.1397174645699583e-14
+          },
+          {
+            "model": "seed-2.0-lite",
+            "display_name": "seed-2.0-lite",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -1.4107954820726571,
+            "probability": 1.166304874082011e-14
+          },
+          {
+            "model": "gemini-3.1-pro-preview",
+            "display_name": "gemini-3.1-pro-preview",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.5051308425601686,
+            "probability": 7.248733555497957e-15
+          },
+          {
+            "model": "gemini-3.5-flash",
+            "display_name": "gemini-3.5-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.5718502160348278,
+            "probability": 5.178192260070375e-15
+          },
+          {
+            "model": "claude-sonnet-4.6",
+            "display_name": "claude-sonnet-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.6600702937843452,
+            "probability": 3.319080628488737e-15
+          },
+          {
+            "model": "seed-2.0-mini",
+            "display_name": "seed-2.0-mini",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -2.050920339195012,
+            "probability": 4.6263716178041e-16
+          },
+          {
+            "model": "gemini-2.5-pro",
+            "display_name": "gemini-2.5-pro",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -2.1326678699607444,
+            "probability": 3.0637404603507233e-16
+          }
+        ],
+        "ranking_score": 4.952760966615047,
+        "probability": 0.9999997070115244,
+        "probability_status": "reference_calibrated",
+        "probability_scope": "reference-closed-set",
+        "calibration": {
+          "method": "ranking-temperature",
+          "run": ".training/20261201T213832864Z-76f7c401/calibration",
+          "tau": 5.041575531515873,
+          "sha256": "f3569bd4e5eb9c2f989d745fc280e40ddb1ccb24350ade0e4f1387cde6adb079"
+        },
+        "used_outputs": 3,
+        "diagnostics": [
+          {
+            "index": 0,
+            "parsed_numbers": 218,
+            "minimum_numbers": 120,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 1,
+            "parsed_numbers": 233,
+            "minimum_numbers": 129,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 2,
+            "parsed_numbers": 247,
+            "minimum_numbers": 136,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          }
+        ],
+        "sequence": {
+          "autocorrelation": -0.5939971207721043,
+          "small_step_share": 0.0,
+          "model_like": true
+        },
+        "method": "shared-detector-v2",
+        "model_version": {
+          "base_sha256": "b6015113c3e372f7c6d0956dbc9040fb088a816d193d38edd8d578bffa9300e1"
+        },
+        "evidence": {
+          "insufficient": true,
+          "label": "Calibrated ranking",
+          "reason": "Confidence is a closed-set probability within the reference bank.",
+          "threshold": null,
+          "method": "reference-calibrated-ranking"
+        }
+      }
+    },
+    {
+      "name": "gpt-6.2-astra",
+      "outputs": [
+        {
+          "text": "147, 32, 289, 216, 73, 351, 124, 198, 56, 263, 91, 304, 17, 152, 237, 109, 338, 64, 181, 42, 276, 119, 8, 322, 195, 83, 214, 159, 347, 101, 68, 242, 173, 35, 310, 129, 226, 54, 97, 286, 203, 15, 167, 354, 88, 120, 257, 39, 194, 231, 112, 308, 62, 141, 274, 185, 26, 333, 79, 217, 164, 103, 298, 12, 65, 251, 137, 323, 178, 49, 281, 90, 153, 228, 31, 340, 117, 201, 76, 266, 59, 192, 345, 134, 24, 245, 106, 171, 313, 85, 209, 51, 278, 156, 96, 332, 18, 122, 235, 167, 70, 294, 207, 43, 149, 262, 114, 5, 318, 183, 239, 80, 162, 303, 53, 211, 127, 348, 99, 29, 271, 189, 67, 223, 139, 335, 13, 102, 250, 176, 87, 312, 148, 34, 220, 265, 61, 197, 116, 291, 45, 174, 329, 94, 232, 19, 155, 283, 108, 205, 258, 72, 133, 352, 47, 186, 238, 121, 301, 86, 168, 23, 275, 199, 63, 316, 144, 219, 7, 254, 104, 182, 342, 58, 225, 136, 78, 296, 41, 160, 247, 93, 327, 208, 28, 113, 269, 151, 75, 187, 306, 52, 230, 98, 14, 280, 165, 215, 346, 123, 69, 241, 177, 37, 311, 89, 204, 130, 259, 46, 193, 321, 107, 252, 81, 158, 287, 21",
+          "expected_count": 218
+        },
+        {
+          "text": "247, 38, 169, 312, 84, 221, 57, 143, 298, 106, 19, 275, 184, 63, 337, 121, 252, 96, 14, 207, 158, 324, 71, 233, 45, 192, 116, 286, 9, 174, 305, 82, 53, 219, 137, 348, 26, 164, 93, 261, 314, 68, 202, 151, 34, 278, 110, 187, 49, 329, 134, 17, 243, 87, 290, 155, 228, 61, 103, 353, 196, 42, 281, 128, 73, 215, 306, 22, 176, 99, 244, 59, 146, 318, 11, 264, 183, 80, 231, 124, 39, 297, 161, 74, 209, 345, 118, 52, 269, 193, 86, 304, 25, 136, 257, 95, 178, 332, 47, 213, 150, 6, 238, 114, 284, 65, 199, 320, 29, 171, 101, 248, 56, 302, 142, 217, 88, 351, 36, 166, 225, 109, 267, 3, 181, 76, 319, 132, 54, 240, 157, 295, 92, 204, 31, 139, 283, 67, 224, 120, 342, 46, 190, 107, 258, 15, 173, 310, 83, 236, 129, 62, 291, 152, 21, 263, 197, 79, 335, 113, 250, 41, 168, 299, 69, 212, 143, 8, 275, 182, 94, 327, 51, 232, 117, 279, 33, 160, 246, 85, 308, 125, 44, 201, 355, 72, 149, 260, 18, 191, 105, 287, 64, 222, 154, 311, 27, 177, 97, 239, 138, 50, 326, 205, 12, 268, 115, 189, 77, 294, 162, 37, 254, 90, 216, 141, 333, 58, 198, 24, 277, 123, 70, 230, 165, 303, 43, 185, 102, 249, 13, 317, 145",
+          "expected_count": 233
+        },
+        {
+          "text": "284, 71, 193, 336, 48, 125, 302, 17, 219, 156, 91, 347, 238, 104, 66, 271, 143, 32, 198, 314, 57, 162, 289, 83, 211, 9, 134, 252, 321, 76, 203, 118, 39, 297, 174, 53, 348, 225, 96, 147, 312, 24, 185, 264, 111, 68, 231, 153, 341, 42, 127, 299, 87, 214, 16, 190, 259, 73, 328, 115, 241, 59, 177, 305, 102, 36, 222, 149, 281, 94, 12, 196, 334, 158, 79, 247, 121, 303, 47, 208, 275, 139, 64, 319, 182, 27, 105, 236, 351, 164, 88, 217, 133, 54, 292, 11, 246, 168, 307, 99, 185, 324, 41, 207, 75, 262, 154, 19, 229, 116, 339, 284, 93, 171, 8, 254, 128, 301, 62, 213, 146, 35, 276, 197, 84, 318, 52, 159, 243, 106, 224, 69, 311, 138, 21, 266, 179, 97, 343, 58, 192, 249, 113, 286, 45, 163, 4, 234, 309, 81, 129, 270, 56, 202, 354, 98, 187, 30, 251, 144, 316, 77, 221, 103, 263, 14, 176, 332, 49, 205, 67, 294, 152, 237, 109, 40, 278, 186, 324, 122, 258, 95, 29, 173, 344, 210, 136, 60, 283, 117, 199, 323, 44, 261, 85, 150, 7, 230, 298, 167, 101, 216, 354, 74, 132, 287, 23, 178, 242, 55, 313, 161, 90, 227, 34, 267, 124, 201, 349, 72, 155, 18, 291, 112, 239, 63, 183, 306, 141, 38, 274, 195, 86, 329, 120, 46, 253, 169, 218, 10, 145, 282, 78, 233, 108, 317, 61",
+          "expected_count": 247
+        }
+      ],
+      "expected": {
+        "decision": "scored",
+        "prediction": "gpt-6.2-astra",
+        "prediction_name": "gpt-6.2-astra",
+        "family_prediction": "gpt",
+        "family_prediction_name": "GPT",
+        "results": [
+          {
+            "model": "gpt-6.2-astra",
+            "display_name": "gpt-6.2-astra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 4.69982107688568,
+            "probability": 0.9999957930806438
+          },
+          {
+            "model": "step-5",
+            "display_name": "step-5",
+            "family": "step",
+            "family_name": "Step",
+            "score": 2.161654439885398,
+            "probability": 2.770831730993164e-06
+          },
+          {
+            "model": "gpt-6-astra",
+            "display_name": "gpt-6-astra/6.1-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.9521426714816572,
+            "probability": 9.635587030298767e-07
+          },
+          {
+            "model": "gpt-6.2-sol",
+            "display_name": "gpt-6.2-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.7770261013832076,
+            "probability": 3.985249068916964e-07
+          },
+          {
+            "model": "deepseek-v3.2",
+            "display_name": "deepseek-v3.2",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 1.1139744139977437,
+            "probability": 1.4082668186158543e-08
+          },
+          {
+            "model": "gpt-6.1-terra",
+            "display_name": "gpt-6.1-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.0749755981728226,
+            "probability": 1.1569002915003936e-08
+          },
+          {
+            "model": "claude-fable-5.2",
+            "display_name": "claude-fable-5.2",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 1.0631628594939722,
+            "probability": 1.0900128135648003e-08
+          },
+          {
+            "model": "hy4-flash",
+            "display_name": "hy4-flash",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": 1.0231322865849255,
+            "probability": 8.90806804351997e-09
+          },
+          {
+            "model": "claude-opus-4.8",
+            "display_name": "claude-opus-4.8",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.8930932842126635,
+            "probability": 4.624443018761871e-09
+          },
+          {
+            "model": "kimi-k3.1-pro",
+            "display_name": "kimi-k3.1-pro",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.8833030674007636,
+            "probability": 4.401730758606114e-09
+          },
+          {
+            "model": "ergo-1.0",
+            "display_name": "ergo-1.0",
+            "family": "ergo",
+            "family_name": "Amazon Ergo",
+            "score": 0.860980328476143,
+            "probability": 3.9332106177929e-09
+          },
+          {
+            "model": "kimi-k3",
+            "display_name": "kimi-k3",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.8525149855751852,
+            "probability": 3.768878125815991e-09
+          },
+          {
+            "model": "swe-2.1",
+            "display_name": "SWE-2.1",
+            "family": "swe",
+            "family_name": "SWE",
+            "score": 0.7375019723148071,
+            "probability": 2.1105120259067953e-09
+          },
+          {
+            "model": "deepseek-v4.1-flash-1017",
+            "display_name": "deepseek-v4.1-flash-1017",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.7080257423833853,
+            "probability": 1.8190673865328726e-09
+          },
+          {
+            "model": "gpt-6-sol",
+            "display_name": "gpt-6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.7035946211935911,
+            "probability": 1.7788802843034708e-09
+          },
+          {
+            "model": "glm-5.4",
+            "display_name": "glm-5.4",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 0.587780053224701,
+            "probability": 9.921273732755968e-10
+          },
+          {
+            "model": "minimax-m3.1-flash",
+            "display_name": "minimax-m3.1-flash",
+            "family": "minimax",
+            "family_name": "MiniMax",
+            "score": 0.4831982205365023,
+            "probability": 5.855750118993443e-10
+          },
+          {
+            "model": "kimi-k2.8-preview",
+            "display_name": "kimi-k2.8-preview",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.4568318565604679,
+            "probability": 5.126873859578932e-10
+          },
+          {
+            "model": "deepseek-v4-flash-0731",
+            "display_name": "deepseek-v4-flash-0731",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.4225470386753151,
+            "probability": 4.3130555203861114e-10
+          },
+          {
+            "model": "gemini-4-argon",
+            "display_name": "gemini-4-argon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": 0.41040645009904697,
+            "probability": 4.056980168840797e-10
+          },
+          {
+            "model": "gpt-5.4",
+            "display_name": "gpt-5.4",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.4059134105575528,
+            "probability": 3.9661144912138435e-10
+          },
+          {
+            "model": "mimo-v2.5",
+            "display_name": "mimo-v2.5",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": 0.39920031451401483,
+            "probability": 3.8341291024874873e-10
+          },
+          {
+            "model": "gpt-5.6-sol",
+            "display_name": "gpt-5.6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.34101657943957375,
+            "probability": 2.859379439311435e-10
+          },
+          {
+            "model": "qwen3.8-flash",
+            "display_name": "qwen3.8-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.28956415111222944,
+            "probability": 2.2060494094451549e-10
+          },
+          {
+            "model": "deepseek-v4.1-flash",
+            "display_name": "deepseek-v4.1-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.25596250797521736,
+            "probability": 1.8622735807071732e-10
+          },
+          {
+            "model": "claude-opus-4.7",
+            "display_name": "claude-opus-4.7",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.22845030724907958,
+            "probability": 1.6210810775154024e-10
+          },
+          {
+            "model": "claude-opus-5",
+            "display_name": "claude-opus-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.22288399288313016,
+            "probability": 1.5762210853334173e-10
+          },
+          {
+            "model": "qwen3.8-omni-flash",
+            "display_name": "qwen3.8-omni-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.20651114650276764,
+            "probability": 1.4513371769512558e-10
+          },
+          {
+            "model": "gpt-5.6-terra",
+            "display_name": "gpt-5.6-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.19876399958275043,
+            "probability": 1.3957438460361374e-10
+          },
+          {
+            "model": "mimo-v2.6-flash",
+            "display_name": "mimo-v2.6-flash",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": 0.17103692673981288,
+            "probability": 1.2136585152168728e-10
+          },
+          {
+            "model": "muse-ember",
+            "display_name": "muse-ember",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": 0.12312043055778027,
+            "probability": 9.531954848645101e-11
+          },
+          {
+            "model": "muse-wonder",
+            "display_name": "muse-wonder",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": 0.09206150851271849,
+            "probability": 8.150374857571024e-11
+          },
+          {
+            "model": "step-5-preview",
+            "display_name": "step-5-preview",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.07692467221568362,
+            "probability": 7.551531704775612e-11
+          },
+          {
+            "model": "grok-4.7",
+            "display_name": "grok-4.7",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.07321289726451628,
+            "probability": 7.411532430906997e-11
+          },
+          {
+            "model": "gpt-6-luna",
+            "display_name": "gpt-6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.05950472297470122,
+            "probability": 6.916614581783965e-11
+          },
+          {
+            "model": "deepseek-v4-flash",
+            "display_name": "deepseek-v4-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.053205766181923686,
+            "probability": 6.700416986123956e-11
+          },
+          {
+            "model": "grok-4.5",
+            "display_name": "grok-4.5",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.0476798671885013,
+            "probability": 6.516324721877284e-11
+          },
+          {
+            "model": "gemini-4-carbon",
+            "display_name": "gemini-4-carbon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": 0.017736747846319706,
+            "probability": 5.6032681527980754e-11
+          },
+          {
+            "model": "grok-4.6",
+            "display_name": "grok-4.6",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.0024469084197046576,
+            "probability": 5.1875687884527026e-11
+          },
+          {
+            "model": "gpt-4o",
+            "display_name": "gpt-4o",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.07058781528982812,
+            "probability": 3.5896513108589056e-11
+          },
+          {
+            "model": "claude-opus-5.5",
+            "display_name": "claude-opus-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.07653238319407452,
+            "probability": 3.4836656315049276e-11
+          },
+          {
+            "model": "gpt-5.5",
+            "display_name": "gpt-5.5",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.07862660724709199,
+            "probability": 3.4470779221050586e-11
+          },
+          {
+            "model": "gemini-4-hydrogen",
+            "display_name": "gemini-4-hydrogen",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.08557196887142182,
+            "probability": 3.328465303139458e-11
+          },
+          {
+            "model": "claude-fable-5.1",
+            "display_name": "claude-fable-5.1",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.15790988776861356,
+            "probability": 2.3113094974232695e-11
+          },
+          {
+            "model": "hy4-preview",
+            "display_name": "hy4-preview",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -0.17969434867246192,
+            "probability": 2.0709060997676927e-11
+          },
+          {
+            "model": "claude-sonnet-5",
+            "display_name": "claude-sonnet-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.23298551074965812,
+            "probability": 1.5829889842338522e-11
+          },
+          {
+            "model": "glm-5.2",
+            "display_name": "glm-5.2",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.24566282238134562,
+            "probability": 1.484979842303227e-11
+          },
+          {
+            "model": "openpangu-2.0-pro",
+            "display_name": "openpangu-2.0-pro",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": -0.2647803728006979,
+            "probability": 1.3485347377286321e-11
+          },
+          {
+            "model": "gemini-3.1-pro-preview",
+            "display_name": "gemini-3.1-pro-preview",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.28498133698686257,
+            "probability": 1.2179558696114627e-11
+          },
+          {
+            "model": "gemini-4-neon",
+            "display_name": "gemini-4-neon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.2911060126592146,
+            "probability": 1.1809225107097592e-11
+          },
+          {
+            "model": "gemini-3.6-flash",
+            "display_name": "gemini-3.6-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.3260618245576347,
+            "probability": 9.901127591834321e-12
+          },
+          {
+            "model": "qwen3.8-27b",
+            "display_name": "qwen3.8-27b",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.3262173757082734,
+            "probability": 9.893365944917236e-12
+          },
+          {
+            "model": "qwen4-max",
+            "display_name": "qwen4-max",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.3751706856364033,
+            "probability": 7.729642525333725e-12
+          },
+          {
+            "model": "gemini-3.7-flash",
+            "display_name": "gemini-3.7-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.3854814150293331,
+            "probability": 7.338102508700265e-12
+          },
+          {
+            "model": "glm-5.3-flash",
+            "display_name": "glm-5.3-flash",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.386298573396364,
+            "probability": 7.307933433635338e-12
+          },
+          {
+            "model": "seed-2.1-turbo",
+            "display_name": "seed-2.1-turbo",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -0.3913555265855239,
+            "probability": 7.123972593215543e-12
+          },
+          {
+            "model": "openpangu-2.0-flash",
+            "display_name": "openpangu-2.0-flash",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": -0.40061471402274673,
+            "probability": 6.799061755218661e-12
+          },
+          {
+            "model": "claude-sonnet-4.6",
+            "display_name": "claude-sonnet-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.42581495412766573,
+            "probability": 5.987869732656285e-12
+          },
+          {
+            "model": "muse-spark-1.2",
+            "display_name": "muse-spark-1.2",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.5100305469602685,
+            "probability": 3.916335673237633e-12
+          },
+          {
+            "model": "glm-5.3",
+            "display_name": "glm-5.3",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.5132165798259268,
+            "probability": 3.853931569215106e-12
+          },
+          {
+            "model": "glm-5.3-flashx",
+            "display_name": "glm-5.3-flashx",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.5452219241770647,
+            "probability": 3.2796491594536137e-12
+          },
+          {
+            "model": "claude-haiku-5.5",
+            "display_name": "claude-haiku-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.5465493883300706,
+            "probability": 3.2577733557345795e-12
+          },
+          {
+            "model": "hy4",
+            "display_name": "hy4",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -0.5467028205704055,
+            "probability": 3.255254311404871e-12
+          },
+          {
+            "model": "gemini-3.8-flash",
+            "display_name": "gemini-3.8-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.5898603055523797,
+            "probability": 2.6187279426163242e-12
+          },
+          {
+            "model": "gemini-3.5-flash-lite",
+            "display_name": "gemini-3.5-flash-lite",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.6414024268130984,
+            "probability": 2.019470168921157e-12
+          },
+          {
+            "model": "muse-spark-1.3",
+            "display_name": "muse-spark-1.3",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.6513848245114708,
+            "probability": 1.920351365983612e-12
+          },
+          {
+            "model": "deepseek-v4-pro",
+            "display_name": "deepseek-v4-pro",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.6644337794604107,
+            "probability": 1.798082609895234e-12
+          },
+          {
+            "model": "deepseek-v4-pro-0813",
+            "display_name": "deepseek-v4-pro-0813",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.6776703252756711,
+            "probability": 1.6820071878336793e-12
+          },
+          {
+            "model": "seed-2.0-lite",
+            "display_name": "seed-2.0-lite",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -0.6892948748847643,
+            "probability": 1.5862643556371885e-12
+          },
+          {
+            "model": "mimo-v2.5-pro",
+            "display_name": "mimo-v2.5-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.7648115205979658,
+            "probability": 1.0840010989438362e-12
+          },
+          {
+            "model": "qwen3.8-max-0902",
+            "display_name": "qwen3.8-max-0902",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.8454939426808552,
+            "probability": 7.217275194581746e-13
+          },
+          {
+            "model": "claude-haiku-4.5",
+            "display_name": "claude-haiku-4.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.8751424082506647,
+            "probability": 6.215228599821125e-13
+          },
+          {
+            "model": "claude-sonnet-5.5",
+            "display_name": "claude-sonnet-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.8846052585635682,
+            "probability": 5.925676345469877e-13
+          },
+          {
+            "model": "gemini-3.5-flash",
+            "display_name": "gemini-3.5-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.9315989026377908,
+            "probability": 4.67567167182938e-13
+          },
+          {
+            "model": "gpt-5.6-luna",
+            "display_name": "gpt-5.6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -1.1109804417278784,
+            "probability": 1.892705424853647e-13
+          },
+          {
+            "model": "claude-fable-5",
+            "display_name": "claude-fable-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.141666405355362,
+            "probability": 1.6214189223351892e-13
+          },
+          {
+            "model": "mimo-v2.6-pro",
+            "display_name": "mimo-v2.6-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -1.1668322409064025,
+            "probability": 1.42821610018155e-13
+          },
+          {
+            "model": "claude-opus-4.6",
+            "display_name": "claude-opus-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.532047560988771,
+            "probability": 2.2653984388567006e-14
+          },
+          {
+            "model": "gemini-2.5-pro",
+            "display_name": "gemini-2.5-pro",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -2.5545834561395866,
+            "probability": 1.3069927552098424e-16
+          },
+          {
+            "model": "seed-2.0-mini",
+            "display_name": "seed-2.0-mini",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -2.7618798563603653,
+            "probability": 4.5961248540656483e-17
+          }
+        ],
+        "ranking_score": 4.69982107688568,
+        "probability": 0.9999957930806438,
+        "probability_status": "reference_calibrated",
+        "probability_scope": "reference-closed-set",
+        "calibration": {
+          "method": "ranking-temperature",
+          "run": ".training/20261201T213832864Z-76f7c401/calibration",
+          "tau": 5.041575531515873,
+          "sha256": "f3569bd4e5eb9c2f989d745fc280e40ddb1ccb24350ade0e4f1387cde6adb079"
+        },
+        "used_outputs": 3,
+        "diagnostics": [
+          {
+            "index": 0,
+            "parsed_numbers": 218,
+            "minimum_numbers": 120,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 1,
+            "parsed_numbers": 233,
+            "minimum_numbers": 129,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 2,
+            "parsed_numbers": 247,
+            "minimum_numbers": 136,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          }
+        ],
+        "sequence": {
+          "autocorrelation": -0.4776538378631532,
+          "small_step_share": 0.0,
+          "model_like": true
+        },
+        "method": "shared-detector-v2",
+        "model_version": {
+          "base_sha256": "b6015113c3e372f7c6d0956dbc9040fb088a816d193d38edd8d578bffa9300e1"
+        },
+        "evidence": {
+          "insufficient": true,
+          "label": "Calibrated ranking",
+          "reason": "Confidence is a closed-set probability within the reference bank.",
+          "threshold": null,
+          "method": "reference-calibrated-ranking"
+        }
+      }
+    },
+    {
+      "name": "deepseek-v3.2",
+      "outputs": [
+        {
+          "text": "352, 94, 217, 139, 268, 45, 322, 191, 303, 78, 25, 156, 327, 244, 111, 62, 289, 200, 73, 342, 127, 18, 265, 180, 347, 52, 213, 98, 331, 166, 39, 284, 229, 86, 307, 142, 69, 252, 197, 12, 321, 106, 173, 34, 295, 238, 151, 60, 311, 184, 55, 330, 89, 206, 273, 28, 134, 49, 290, 223, 78, 315, 160, 41, 276, 101, 338, 185, 64, 249, 128, 9, 302, 207, 72, 153, 332, 117, 46, 263, 194, 81, 141, 22, 299, 234, 93, 168, 347, 54, 225, 110, 31, 284, 177, 68, 253, 136, 17, 308, 243, 88, 329, 196, 51, 274, 123, 6, 341, 210, 75, 152, 287, 38, 223, 96, 164, 25, 298, 231, 86, 313, 148, 63, 258, 193, 8, 333, 118, 47, 272, 205, 70, 147, 322, 91, 174, 37, 294, 229, 104, 355, 190, 59, 246, 133, 14, 307, 222, 77, 162, 291, 44, 199, 336, 111, 26, 281, 214, 87, 318, 153, 68, 253, 138, 23, 300, 235, 98, 329, 186, 53, 274, 125, 10, 343, 208, 71, 154, 287, 42, 221, 96, 172, 31, 296, 231, 90, 313, 148, 67, 258, 203, 12, 335, 120, 49, 270, 195, 78, 343, 144, 29, 304, 219, 82, 167, 292, 55, 246, 131, 18, 317, 232, 105, 191, 64, 279, 146, 7, 330, 215, 76, 159, 294, 43, 204, 337, 114",
+          "expected_count": 218
+        },
+        {
+          "text": "122, 54, 188, 23, 267, 311, 79, 93, 141, 212, 45, 156, 327, 68, 182, 235, 17, 293, 102, 148, 204, 36, 279, 113, 169, 248, 61, 195, 335, 87, 129, 220, 49, 307, 74, 163, 240, 14, 288, 97, 178, 255, 31, 321, 110, 200, 152, 269, 58, 191, 341, 83, 136, 216, 41, 299, 70, 172, 227, 9, 281, 120, 201, 159, 245, 52, 332, 91, 142, 210, 27, 264, 108, 180, 233, 65, 315, 133, 223, 47, 290, 99, 186, 251, 38, 273, 114, 197, 150, 260, 81, 328, 123, 165, 237, 20, 302, 105, 176, 258, 72, 344, 138, 225, 56, 297, 94, 207, 185, 242, 33, 319, 117, 199, 145, 266, 63, 350, 127, 214, 44, 286, 101, 174, 231, 12, 309, 88, 192, 153, 249, 28, 278, 136, 221, 49, 330, 78, 167, 239, 25, 296, 112, 203, 160, 253, 40, 312, 92, 181, 235, 16, 269, 107, 189, 147, 228, 59, 348, 130, 217, 35, 292, 98, 170, 244, 5, 275, 119, 198, 154, 262, 53, 334, 85, 211, 26, 283, 103, 177, 230, 61, 320, 132, 206, 47, 301, 89, 184, 156, 247, 21, 306, 110, 194, 139, 256, 71, 343, 124, 218, 38, 295, 96, 173, 241, 8, 268, 116, 200, 151, 259, 55, 326, 80, 162, 232, 18, 304, 109, 193, 144, 252, 30, 317, 105, 180, 224, 42, 287, 91, 169, 237, 7, 274, 122, 204, 158, 246, 50, 331, 82, 215, 34",
+          "expected_count": 233
+        },
+        {
+          "text": "289, 154, 47, 218, 93, 336, 12, 175, 240, 298, 45, 132, 67, 200, 327, 3, 141, 276, 51, 189, 310, 22, 78, 265, 119, 355, 84, 153, 224, 37, 95, 168, 247, 8, 191, 299, 61, 142, 206, 333, 26, 109, 172, 258, 15, 74, 236, 102, 277, 44, 128, 163, 315, 70, 204, 21, 150, 292, 53, 120, 194, 340, 87, 158, 231, 5, 135, 263, 31, 98, 177, 244, 19, 147, 321, 64, 212, 39, 113, 185, 252, 10, 79, 162, 228, 56, 196, 348, 127, 92, 213, 27, 149, 278, 71, 115, 183, 254, 33, 96, 164, 235, 12, 190, 307, 48, 124, 176, 248, 2, 139, 273, 90, 156, 222, 59, 200, 324, 105, 67, 239, 18, 143, 291, 82, 169, 245, 38, 112, 188, 260, 9, 131, 205, 72, 152, 225, 55, 198, 330, 24, 121, 170, 249, 14, 107, 181, 314, 50, 134, 211, 29, 85, 159, 233, 6, 146, 268, 63, 192, 317, 41, 100, 174, 241, 16, 138, 295, 77, 126, 202, 342, 91, 155, 219, 1, 117, 276, 35, 103, 178, 256, 20, 144, 304, 66, 129, 186, 265, 4, 111, 227, 58, 195, 337, 81, 151, 218, 49, 123, 171, 251, 23, 140, 289, 95, 163, 235, 10, 108, 180, 312, 44, 125, 194, 269, 71, 153, 226, 32, 99, 176, 243, 7, 136, 298, 60, 118, 187, 259, 27, 145, 320, 83, 165, 232, 54, 201, 333, 19, 110, 178, 250, 5, 129, 292, 42, 97, 168, 237, 13, 142, 309, 75, 122, 191, 263, 31, 106, 173, 246, 8, 134, 284, 68, 157, 216, 52, 199, 338, 89, 147, 221, 25, 116, 185, 254, 3, 127, 275, 46, 101, 166, 240",
+          "expected_count": 247
+        }
+      ],
+      "expected": {
+        "decision": "scored",
+        "prediction": "deepseek-v3.2",
+        "prediction_name": "deepseek-v3.2",
+        "family_prediction": "deepseek",
+        "family_prediction_name": "DeepSeek",
+        "results": [
+          {
+            "model": "deepseek-v3.2",
+            "display_name": "deepseek-v3.2",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 4.897291564550294,
+            "probability": 0.9999997900455656
+          },
+          {
+            "model": "gpt-4o",
+            "display_name": "gpt-4o",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.6721166908904248,
+            "probability": 8.677364088338403e-08
+          },
+          {
+            "model": "deepseek-v4-flash",
+            "display_name": "deepseek-v4-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 1.4116440531643755,
+            "probability": 2.333864154046216e-08
+          },
+          {
+            "model": "kimi-k3",
+            "display_name": "kimi-k3",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.4082781731842204,
+            "probability": 2.2945941592697137e-08
+          },
+          {
+            "model": "mimo-v2.5",
+            "display_name": "mimo-v2.5",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": 1.3500305424139842,
+            "probability": 1.710688910285311e-08
+          },
+          {
+            "model": "qwen3.8-flash",
+            "display_name": "qwen3.8-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 1.3174577182377174,
+            "probability": 1.4516165645623711e-08
+          },
+          {
+            "model": "step-5",
+            "display_name": "step-5",
+            "family": "step",
+            "family_name": "Step",
+            "score": 1.2972922850179955,
+            "probability": 1.3112911373176086e-08
+          },
+          {
+            "model": "kimi-k3.1-pro",
+            "display_name": "kimi-k3.1-pro",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.2624367359291848,
+            "probability": 1.0999727089041419e-08
+          },
+          {
+            "model": "swe-2.1",
+            "display_name": "SWE-2.1",
+            "family": "swe",
+            "family_name": "SWE",
+            "score": 1.1224088743116813,
+            "probability": 5.429838664044818e-09
+          },
+          {
+            "model": "grok-4.6",
+            "display_name": "grok-4.6",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 1.0589976041879186,
+            "probability": 3.944083917078867e-09
+          },
+          {
+            "model": "grok-4.5",
+            "display_name": "grok-4.5",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 1.0124343897097172,
+            "probability": 3.118851268592242e-09
+          },
+          {
+            "model": "gpt-6.2-astra",
+            "display_name": "gpt-6.2-astra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.9138623352828874,
+            "probability": 1.8974412977695613e-09
+          },
+          {
+            "model": "step-5-preview",
+            "display_name": "step-5-preview",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.8232686808829466,
+            "probability": 1.2017412441618972e-09
+          },
+          {
+            "model": "mimo-v2.5-pro",
+            "display_name": "mimo-v2.5-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": 0.7510692820688271,
+            "probability": 8.350804757826872e-10
+          },
+          {
+            "model": "openpangu-2.0-pro",
+            "display_name": "openpangu-2.0-pro",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": 0.7468339007996353,
+            "probability": 8.174380367025541e-10
+          },
+          {
+            "model": "deepseek-v4-flash-0731",
+            "display_name": "deepseek-v4-flash-0731",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.7328074615096744,
+            "probability": 7.61629144872794e-10
+          },
+          {
+            "model": "claude-fable-5.2",
+            "display_name": "claude-fable-5.2",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.6905416279694148,
+            "probability": 6.1546209429335e-10
+          },
+          {
+            "model": "openpangu-2.0-flash",
+            "display_name": "openpangu-2.0-flash",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": 0.6595099084578291,
+            "probability": 5.263280043005644e-10
+          },
+          {
+            "model": "kimi-k2.8-preview",
+            "display_name": "kimi-k2.8-preview",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.5414444489280055,
+            "probability": 2.9023434092720736e-10
+          },
+          {
+            "model": "glm-5.4",
+            "display_name": "glm-5.4",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 0.5377731165739688,
+            "probability": 2.8491171759697276e-10
+          },
+          {
+            "model": "qwen3.8-27b",
+            "display_name": "qwen3.8-27b",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.5201162053226359,
+            "probability": 2.6064536217164253e-10
+          },
+          {
+            "model": "gpt-6.2-sol",
+            "display_name": "gpt-6.2-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.45562747249700497,
+            "probability": 1.8829989918467028e-10
+          },
+          {
+            "model": "glm-5.3-flash",
+            "display_name": "glm-5.3-flash",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 0.3718284160286735,
+            "probability": 1.234154896636857e-10
+          },
+          {
+            "model": "claude-opus-4.8",
+            "display_name": "claude-opus-4.8",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.34564193810979105,
+            "probability": 1.0815177030877674e-10
+          },
+          {
+            "model": "claude-sonnet-5",
+            "display_name": "claude-sonnet-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.3347187404764405,
+            "probability": 1.0235686620163255e-10
+          },
+          {
+            "model": "muse-wonder",
+            "display_name": "muse-wonder",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": 0.32278487230986574,
+            "probability": 9.638011434596997e-11
+          },
+          {
+            "model": "hy4-flash",
+            "display_name": "hy4-flash",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": 0.30353019836211964,
+            "probability": 8.746388843490075e-11
+          },
+          {
+            "model": "deepseek-v4.1-flash-1017",
+            "display_name": "deepseek-v4.1-flash-1017",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.18601642844071895,
+            "probability": 4.836476039508446e-11
+          },
+          {
+            "model": "muse-spark-1.3",
+            "display_name": "muse-spark-1.3",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": 0.17731699921825428,
+            "probability": 4.6289383096152937e-11
+          },
+          {
+            "model": "claude-opus-5",
+            "display_name": "claude-opus-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.17559229878415333,
+            "probability": 4.5888632136053596e-11
+          },
+          {
+            "model": "gemini-3.6-flash",
+            "display_name": "gemini-3.6-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": 0.17422936319741958,
+            "probability": 4.55743964652649e-11
+          },
+          {
+            "model": "gpt-5.4",
+            "display_name": "gpt-5.4",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.1293400945282662,
+            "probability": 3.6344156672009183e-11
+          },
+          {
+            "model": "deepseek-v4.1-flash",
+            "display_name": "deepseek-v4.1-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.11337054430686073,
+            "probability": 3.3532722247984573e-11
+          },
+          {
+            "model": "hy4-preview",
+            "display_name": "hy4-preview",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": 0.11136830370846218,
+            "probability": 3.3195930675705556e-11
+          },
+          {
+            "model": "claude-haiku-5.5",
+            "display_name": "claude-haiku-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.04847727857157799,
+            "probability": 2.4175928424369716e-11
+          },
+          {
+            "model": "glm-5.3-flashx",
+            "display_name": "glm-5.3-flashx",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 0.024004336345441205,
+            "probability": 2.136972622804749e-11
+          },
+          {
+            "model": "qwen3.8-omni-flash",
+            "display_name": "qwen3.8-omni-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.004238989232164911,
+            "probability": 1.8533583284051063e-11
+          },
+          {
+            "model": "glm-5.3",
+            "display_name": "glm-5.3",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.09252685312209613,
+            "probability": 1.1875464497441386e-11
+          },
+          {
+            "model": "mimo-v2.6-pro",
+            "display_name": "mimo-v2.6-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.11049915330198545,
+            "probability": 1.0846752819641106e-11
+          },
+          {
+            "model": "gpt-6.1-terra",
+            "display_name": "gpt-6.1-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.1171967985454431,
+            "probability": 1.0486608597513974e-11
+          },
+          {
+            "model": "claude-opus-4.7",
+            "display_name": "claude-opus-4.7",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.12884443101068965,
+            "probability": 9.888541402274261e-12
+          },
+          {
+            "model": "gemini-4-argon",
+            "display_name": "gemini-4-argon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.1301284009842154,
+            "probability": 9.824737315685827e-12
+          },
+          {
+            "model": "gpt-6-astra",
+            "display_name": "gpt-6-astra/6.1-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.14010453073825052,
+            "probability": 9.342818837276764e-12
+          },
+          {
+            "model": "muse-ember",
+            "display_name": "muse-ember",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.1593206111762936,
+            "probability": 8.480154665263145e-12
+          },
+          {
+            "model": "gemini-3.8-flash",
+            "display_name": "gemini-3.8-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.23296592564387802,
+            "probability": 5.849991878985069e-12
+          },
+          {
+            "model": "seed-2.1-turbo",
+            "display_name": "seed-2.1-turbo",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -0.25178077682508515,
+            "probability": 5.3205877665809e-12
+          },
+          {
+            "model": "gemini-3.1-pro-preview",
+            "display_name": "gemini-3.1-pro-preview",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.26329462857128094,
+            "probability": 5.0205316097517e-12
+          },
+          {
+            "model": "claude-opus-5.5",
+            "display_name": "claude-opus-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.2677120285204266,
+            "probability": 4.9099569353190475e-12
+          },
+          {
+            "model": "claude-haiku-4.5",
+            "display_name": "claude-haiku-4.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.29590386033986915,
+            "probability": 4.259423921608975e-12
+          },
+          {
+            "model": "deepseek-v4-pro-0813",
+            "display_name": "deepseek-v4-pro-0813",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.3095051671538872,
+            "probability": 3.977135775554266e-12
+          },
+          {
+            "model": "gemini-2.5-pro",
+            "display_name": "gemini-2.5-pro",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.4096578647858663,
+            "probability": 2.400397901829426e-12
+          },
+          {
+            "model": "seed-2.0-lite",
+            "display_name": "seed-2.0-lite",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -0.5254452198850383,
+            "probability": 1.338947449304693e-12
+          },
+          {
+            "model": "grok-4.7",
+            "display_name": "grok-4.7",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": -0.5280904995880633,
+            "probability": 1.3212092851019668e-12
+          },
+          {
+            "model": "hy4",
+            "display_name": "hy4",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -0.5393057067799459,
+            "probability": 1.2485777807165332e-12
+          },
+          {
+            "model": "gemini-4-carbon",
+            "display_name": "gemini-4-carbon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.5630535400625117,
+            "probability": 1.1076920682151008e-12
+          },
+          {
+            "model": "deepseek-v4-pro",
+            "display_name": "deepseek-v4-pro",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.5753595514330025,
+            "probability": 1.0410574205169605e-12
+          },
+          {
+            "model": "muse-spark-1.2",
+            "display_name": "muse-spark-1.2",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.5862085594431063,
+            "probability": 9.856448852338e-13
+          },
+          {
+            "model": "claude-fable-5.1",
+            "display_name": "claude-fable-5.1",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.5929048385549198,
+            "probability": 9.529251278186925e-13
+          },
+          {
+            "model": "mimo-v2.6-flash",
+            "display_name": "mimo-v2.6-flash",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.6056851893481013,
+            "probability": 8.934614886586209e-13
+          },
+          {
+            "model": "claude-sonnet-5.5",
+            "display_name": "claude-sonnet-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.6205517252678511,
+            "probability": 8.289438894876846e-13
+          },
+          {
+            "model": "qwen4-max",
+            "display_name": "qwen4-max",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.6214028427354725,
+            "probability": 8.253945341799552e-13
+          },
+          {
+            "model": "gemini-4-hydrogen",
+            "display_name": "gemini-4-hydrogen",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.6335817364476986,
+            "probability": 7.762391709864329e-13
+          },
+          {
+            "model": "gemini-3.5-flash",
+            "display_name": "gemini-3.5-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.6890022991017513,
+            "probability": 5.870169705812652e-13
+          },
+          {
+            "model": "minimax-m3.1-flash",
+            "display_name": "minimax-m3.1-flash",
+            "family": "minimax",
+            "family_name": "MiniMax",
+            "score": -0.7002939942331455,
+            "probability": 5.545327106073847e-13
+          },
+          {
+            "model": "glm-5.2",
+            "display_name": "glm-5.2",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.7868790921975322,
+            "probability": 3.583823685282051e-13
+          },
+          {
+            "model": "gpt-5.5",
+            "display_name": "gpt-5.5",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.789448150650699,
+            "probability": 3.537704946548622e-13
+          },
+          {
+            "model": "ergo-1.0",
+            "display_name": "ergo-1.0",
+            "family": "ergo",
+            "family_name": "Amazon Ergo",
+            "score": -0.7977218380991287,
+            "probability": 3.3931740338549215e-13
+          },
+          {
+            "model": "gemini-3.5-flash-lite",
+            "display_name": "gemini-3.5-flash-lite",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.8437872699876774,
+            "probability": 2.6899521954773763e-13
+          },
+          {
+            "model": "seed-2.0-mini",
+            "display_name": "seed-2.0-mini",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -0.8904493616978948,
+            "probability": 2.1260652320435692e-13
+          },
+          {
+            "model": "gpt-6-luna",
+            "display_name": "gpt-6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.9223123081444031,
+            "probability": 1.8105551505745777e-13
+          },
+          {
+            "model": "gemini-3.7-flash",
+            "display_name": "gemini-3.7-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.9495876450832772,
+            "probability": 1.577944167445323e-13
+          },
+          {
+            "model": "gpt-6-sol",
+            "display_name": "gpt-6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -1.0001562939053374,
+            "probability": 1.2228414124776903e-13
+          },
+          {
+            "model": "claude-sonnet-4.6",
+            "display_name": "claude-sonnet-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.0056655336043852,
+            "probability": 1.1893440412753129e-13
+          },
+          {
+            "model": "gemini-4-neon",
+            "display_name": "gemini-4-neon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.0166110112005358,
+            "probability": 1.1254911040037075e-13
+          },
+          {
+            "model": "gpt-5.6-sol",
+            "display_name": "gpt-5.6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -1.0238548878613498,
+            "probability": 1.0851290564628151e-13
+          },
+          {
+            "model": "claude-fable-5",
+            "display_name": "claude-fable-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.0795522409531921,
+            "probability": 8.194650853298611e-14
+          },
+          {
+            "model": "gpt-5.6-terra",
+            "display_name": "gpt-5.6-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -1.107464935572981,
+            "probability": 7.118931530556497e-14
+          },
+          {
+            "model": "qwen3.8-max-0902",
+            "display_name": "qwen3.8-max-0902",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -1.1455760403184319,
+            "probability": 5.874480526303269e-14
+          },
+          {
+            "model": "claude-opus-4.6",
+            "display_name": "claude-opus-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.7074489963873893,
+            "probability": 3.4572648854285065e-15
+          },
+          {
+            "model": "gpt-5.6-luna",
+            "display_name": "gpt-5.6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -2.2403815557821343,
+            "probability": 2.3542992446347082e-16
+          }
+        ],
+        "ranking_score": 4.897291564550294,
+        "probability": 0.9999997900455656,
+        "probability_status": "reference_calibrated",
+        "probability_scope": "reference-closed-set",
+        "calibration": {
+          "method": "ranking-temperature",
+          "run": ".training/20261201T213832864Z-76f7c401/calibration",
+          "tau": 5.041575531515873,
+          "sha256": "f3569bd4e5eb9c2f989d745fc280e40ddb1ccb24350ade0e4f1387cde6adb079"
+        },
+        "used_outputs": 3,
+        "diagnostics": [
+          {
+            "index": 0,
+            "parsed_numbers": 218,
+            "minimum_numbers": 120,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 1,
+            "parsed_numbers": 233,
+            "minimum_numbers": 129,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 2,
+            "parsed_numbers": 247,
+            "minimum_numbers": 136,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          }
+        ],
+        "sequence": {
+          "autocorrelation": -0.4012911916537567,
+          "small_step_share": 0.0,
+          "model_like": true
+        },
+        "method": "shared-detector-v2",
+        "model_version": {
+          "base_sha256": "b6015113c3e372f7c6d0956dbc9040fb088a816d193d38edd8d578bffa9300e1"
+        },
+        "evidence": {
+          "insufficient": true,
+          "label": "Calibrated ranking",
+          "reason": "Confidence is a closed-set probability within the reference bank.",
+          "threshold": null,
+          "method": "reference-calibrated-ranking"
+        }
+      }
+    },
+    {
+      "name": "partial-1",
+      "outputs": [
+        {
+          "text": "147, 23, 289, 301, 56, 198, 342, 77, 12, 233, 164, 91, 318, 205, 49, 270, 133, 8, 351, 186, 67, 242, 119, 307, 38, 174, 259, 95, 221, 329, 14, 158, 283, 62, 201, 346, 107, 29, 247, 178, 313, 84, 139, 266, 3, 225, 192, 334, 51, 116, 297, 170, 41, 238, 353, 99, 152, 276, 19, 209, 323, 72, 127, 254, 187, 340, 33, 163, 291, 110, 218, 5, 263, 145, 311, 58, 196, 349, 87, 231, 172, 26, 304, 122, 250, 69, 337, 154, 215, 43, 281, 102, 189, 326, 16, 236, 141, 273, 79, 355, 207, 54, 167, 299, 113, 244, 31, 316, 181, 93, 227, 344, 65, 135, 261, 10, 194, 286, 124, 332, 47, 212, 156, 75, 309, 239, 21, 268, 104, 176, 347, 60, 222, 131, 294, 36, 184, 321, 89, 252, 149, 7, 278, 203, 114, 338, 53, 229, 168, 302, 82, 257, 28, 191, 315, 137, 97, 245, 350, 64, 213, 160, 288, 45, 120, 327, 179, 235, 13, 271, 108, 199, 341, 74, 143, 296, 35, 224, 162, 265, 86, 319, 126, 208, 52, 354, 183, 248, 18, 280, 101, 151, 305, 70, 232, 330, 40, 195, 117, 274, 9, 216, 157, 343, 92, 255, 130, 298, 59, 177, 24, 312, 220, 85, 241, 144, 335, 66, 202, 111, 284, 30, 260, 169, 324, 48, 129, 237",
+          "expected_count": 218
+        }
+      ],
+      "expected": {
+        "decision": "partial",
+        "prediction": "claude-fable-5.2",
+        "prediction_name": "claude-fable-5.2",
+        "family_prediction": "claude",
+        "family_prediction_name": "Claude",
+        "results": [
+          {
+            "model": "claude-fable-5.2",
+            "display_name": "claude-fable-5.2",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 4.28781755984111,
+            "probability": null
+          },
+          {
+            "model": "glm-5.4",
+            "display_name": "glm-5.4",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 2.126107958354144,
+            "probability": null
+          },
+          {
+            "model": "kimi-k3.1-pro",
+            "display_name": "kimi-k3.1-pro",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.6222393332895755,
+            "probability": null
+          },
+          {
+            "model": "kimi-k3",
+            "display_name": "kimi-k3",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.5303489798780499,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-5.5",
+            "display_name": "claude-opus-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 1.4678609087176753,
+            "probability": null
+          },
+          {
+            "model": "claude-fable-5.1",
+            "display_name": "claude-fable-5.1",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 1.2574107108243298,
+            "probability": null
+          },
+          {
+            "model": "gpt-6-astra",
+            "display_name": "gpt-6-astra/6.1-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.2189177756517402,
+            "probability": null
+          },
+          {
+            "model": "openpangu-2.0-pro",
+            "display_name": "openpangu-2.0-pro",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": 1.152073338249561,
+            "probability": null
+          },
+          {
+            "model": "ergo-1.0",
+            "display_name": "ergo-1.0",
+            "family": "ergo",
+            "family_name": "Amazon Ergo",
+            "score": 1.071392284318502,
+            "probability": null
+          },
+          {
+            "model": "gpt-6.2-sol",
+            "display_name": "gpt-6.2-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.067639312334488,
+            "probability": null
+          },
+          {
+            "model": "grok-4.6",
+            "display_name": "grok-4.6",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 1.0125009445159252,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v3.2",
+            "display_name": "deepseek-v3.2",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 1.0025955644607285,
+            "probability": null
+          },
+          {
+            "model": "claude-sonnet-5.5",
+            "display_name": "claude-sonnet-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.9984173188972588,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4.1-flash-1017",
+            "display_name": "deepseek-v4.1-flash-1017",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.9626371437668118,
+            "probability": null
+          },
+          {
+            "model": "gpt-6.1-terra",
+            "display_name": "gpt-6.1-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.9211625099350622,
+            "probability": null
+          },
+          {
+            "model": "qwen3.8-omni-flash",
+            "display_name": "qwen3.8-omni-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.7023100989692703,
+            "probability": null
+          },
+          {
+            "model": "kimi-k2.8-preview",
+            "display_name": "kimi-k2.8-preview",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.6486886704809165,
+            "probability": null
+          },
+          {
+            "model": "gpt-6-sol",
+            "display_name": "gpt-6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.6343655280360901,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4.1-flash",
+            "display_name": "deepseek-v4.1-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.6230311461871627,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4-pro-0813",
+            "display_name": "deepseek-v4-pro-0813",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.5466299256650652,
+            "probability": null
+          },
+          {
+            "model": "gpt-6.2-astra",
+            "display_name": "gpt-6.2-astra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.5205490121761553,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4-pro",
+            "display_name": "deepseek-v4-pro",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.43622200687365154,
+            "probability": null
+          },
+          {
+            "model": "step-5-preview",
+            "display_name": "step-5-preview",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.29485644965133484,
+            "probability": null
+          },
+          {
+            "model": "swe-2.1",
+            "display_name": "SWE-2.1",
+            "family": "swe",
+            "family_name": "SWE",
+            "score": 0.28491345007255997,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4-flash-0731",
+            "display_name": "deepseek-v4-flash-0731",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.22374224174162444,
+            "probability": null
+          },
+          {
+            "model": "hy4",
+            "display_name": "hy4",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": 0.15473604018774728,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.5",
+            "display_name": "gpt-5.5",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.14943605537844817,
+            "probability": null
+          },
+          {
+            "model": "qwen3.8-max-0902",
+            "display_name": "qwen3.8-max-0902",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.141594107137694,
+            "probability": null
+          },
+          {
+            "model": "step-5",
+            "display_name": "step-5",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.12060273717350464,
+            "probability": null
+          },
+          {
+            "model": "openpangu-2.0-flash",
+            "display_name": "openpangu-2.0-flash",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": 0.11019754103779353,
+            "probability": null
+          },
+          {
+            "model": "gemini-4-hydrogen",
+            "display_name": "gemini-4-hydrogen",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": 0.09012675561622424,
+            "probability": null
+          },
+          {
+            "model": "gpt-6-luna",
+            "display_name": "gpt-6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.08904693910390521,
+            "probability": null
+          },
+          {
+            "model": "seed-2.1-turbo",
+            "display_name": "seed-2.1-turbo",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": 0.08031823282909409,
+            "probability": null
+          },
+          {
+            "model": "claude-haiku-5.5",
+            "display_name": "claude-haiku-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.0772386531937877,
+            "probability": null
+          },
+          {
+            "model": "gpt-4o",
+            "display_name": "gpt-4o",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.029169888313275744,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.6-flash",
+            "display_name": "gemini-3.6-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.00695672914126563,
+            "probability": null
+          },
+          {
+            "model": "muse-spark-1.2",
+            "display_name": "muse-spark-1.2",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.025983010004222602,
+            "probability": null
+          },
+          {
+            "model": "mimo-v2.6-flash",
+            "display_name": "mimo-v2.6-flash",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.029150330000718157,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.7-flash",
+            "display_name": "gemini-3.7-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.04068862992780965,
+            "probability": null
+          },
+          {
+            "model": "mimo-v2.5",
+            "display_name": "mimo-v2.5",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.0422929538490478,
+            "probability": null
+          },
+          {
+            "model": "muse-spark-1.3",
+            "display_name": "muse-spark-1.3",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.07370804230574074,
+            "probability": null
+          },
+          {
+            "model": "gemini-4-argon",
+            "display_name": "gemini-4-argon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.07569234012826798,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-5",
+            "display_name": "claude-opus-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.09591853306445787,
+            "probability": null
+          },
+          {
+            "model": "qwen3.8-27b",
+            "display_name": "qwen3.8-27b",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.10267471630953728,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.6-terra",
+            "display_name": "gpt-5.6-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.12491748746741416,
+            "probability": null
+          },
+          {
+            "model": "mimo-v2.5-pro",
+            "display_name": "mimo-v2.5-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.15827369969681884,
+            "probability": null
+          },
+          {
+            "model": "hy4-flash",
+            "display_name": "hy4-flash",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -0.16178412259370348,
+            "probability": null
+          },
+          {
+            "model": "grok-4.5",
+            "display_name": "grok-4.5",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": -0.17044439064813954,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.6-sol",
+            "display_name": "gpt-5.6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.2311873556540296,
+            "probability": null
+          },
+          {
+            "model": "qwen3.8-flash",
+            "display_name": "qwen3.8-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.2704364924650306,
+            "probability": null
+          },
+          {
+            "model": "glm-5.3",
+            "display_name": "glm-5.3",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.2790019924656497,
+            "probability": null
+          },
+          {
+            "model": "claude-sonnet-5",
+            "display_name": "claude-sonnet-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.3006568312712121,
+            "probability": null
+          },
+          {
+            "model": "muse-wonder",
+            "display_name": "muse-wonder",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.3121459346349821,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.4",
+            "display_name": "gpt-5.4",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.31614551121225,
+            "probability": null
+          },
+          {
+            "model": "gemini-4-carbon",
+            "display_name": "gemini-4-carbon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.3346854935960937,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4-flash",
+            "display_name": "deepseek-v4-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.3508210543282958,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.8-flash",
+            "display_name": "gemini-3.8-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.4042564256913778,
+            "probability": null
+          },
+          {
+            "model": "grok-4.7",
+            "display_name": "grok-4.7",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": -0.42618114910774363,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-4.6",
+            "display_name": "claude-opus-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.4795606765699175,
+            "probability": null
+          },
+          {
+            "model": "glm-5.3-flash",
+            "display_name": "glm-5.3-flash",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.5169085571747463,
+            "probability": null
+          },
+          {
+            "model": "muse-ember",
+            "display_name": "muse-ember",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.5190403212000343,
+            "probability": null
+          },
+          {
+            "model": "qwen4-max",
+            "display_name": "qwen4-max",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.5269002713249668,
+            "probability": null
+          },
+          {
+            "model": "gemini-4-neon",
+            "display_name": "gemini-4-neon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.5640149801683467,
+            "probability": null
+          },
+          {
+            "model": "glm-5.3-flashx",
+            "display_name": "glm-5.3-flashx",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.6872669723018678,
+            "probability": null
+          },
+          {
+            "model": "minimax-m3.1-flash",
+            "display_name": "minimax-m3.1-flash",
+            "family": "minimax",
+            "family_name": "MiniMax",
+            "score": -0.6995510576892743,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.6-luna",
+            "display_name": "gpt-5.6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.8549282455830912,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-4.8",
+            "display_name": "claude-opus-4.8",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.8957859053943773,
+            "probability": null
+          },
+          {
+            "model": "claude-fable-5",
+            "display_name": "claude-fable-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.0194965715918398,
+            "probability": null
+          },
+          {
+            "model": "mimo-v2.6-pro",
+            "display_name": "mimo-v2.6-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -1.0302080605972912,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.5-flash-lite",
+            "display_name": "gemini-3.5-flash-lite",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.0881972283267096,
+            "probability": null
+          },
+          {
+            "model": "claude-haiku-4.5",
+            "display_name": "claude-haiku-4.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.1407911825000148,
+            "probability": null
+          },
+          {
+            "model": "glm-5.2",
+            "display_name": "glm-5.2",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -1.1600894081802267,
+            "probability": null
+          },
+          {
+            "model": "claude-sonnet-4.6",
+            "display_name": "claude-sonnet-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.2370634628211488,
+            "probability": null
+          },
+          {
+            "model": "hy4-preview",
+            "display_name": "hy4-preview",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -1.272139558855022,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-4.7",
+            "display_name": "claude-opus-4.7",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.3846731336616869,
+            "probability": null
+          },
+          {
+            "model": "seed-2.0-mini",
+            "display_name": "seed-2.0-mini",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -1.4634423878340113,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.5-flash",
+            "display_name": "gemini-3.5-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.596926036624485,
+            "probability": null
+          },
+          {
+            "model": "seed-2.0-lite",
+            "display_name": "seed-2.0-lite",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -1.7067471516541746,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.1-pro-preview",
+            "display_name": "gemini-3.1-pro-preview",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.711113610191075,
+            "probability": null
+          },
+          {
+            "model": "gemini-2.5-pro",
+            "display_name": "gemini-2.5-pro",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.7680491170521493,
+            "probability": null
+          }
+        ],
+        "ranking_score": 4.28781755984111,
+        "probability": null,
+        "probability_status": "unavailable",
+        "probability_scope": null,
+        "calibration": null,
+        "used_outputs": 1,
+        "diagnostics": [
+          {
+            "index": 0,
+            "parsed_numbers": 218,
+            "minimum_numbers": 120,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          }
+        ],
+        "sequence": {
+          "autocorrelation": -0.49725752639891924,
+          "small_step_share": 0.004608294930875576,
+          "model_like": true
+        },
+        "method": "shared-ranker-partial-v1",
+        "model_version": {
+          "base_sha256": "b6015113c3e372f7c6d0956dbc9040fb088a816d193d38edd8d578bffa9300e1"
+        },
+        "evidence": {
+          "insufficient": true,
+          "label": "Partial sample ranking",
+          "reason": "Ranked 1 valid sample. Confidence requires three valid samples.",
+          "threshold": null,
+          "method": "partial-sample-ranking"
+        }
+      }
+    },
+    {
+      "name": "partial-2",
+      "outputs": [
+        {
+          "text": "147, 23, 289, 301, 56, 198, 342, 77, 12, 233, 164, 91, 318, 205, 49, 270, 133, 8, 351, 186, 67, 242, 119, 307, 38, 174, 259, 95, 221, 329, 14, 158, 283, 62, 201, 346, 107, 29, 247, 178, 313, 84, 139, 266, 3, 225, 192, 334, 51, 116, 297, 170, 41, 238, 353, 99, 152, 276, 19, 209, 323, 72, 127, 254, 187, 340, 33, 163, 291, 110, 218, 5, 263, 145, 311, 58, 196, 349, 87, 231, 172, 26, 304, 122, 250, 69, 337, 154, 215, 43, 281, 102, 189, 326, 16, 236, 141, 273, 79, 355, 207, 54, 167, 299, 113, 244, 31, 316, 181, 93, 227, 344, 65, 135, 261, 10, 194, 286, 124, 332, 47, 212, 156, 75, 309, 239, 21, 268, 104, 176, 347, 60, 222, 131, 294, 36, 184, 321, 89, 252, 149, 7, 278, 203, 114, 338, 53, 229, 168, 302, 82, 257, 28, 191, 315, 137, 97, 245, 350, 64, 213, 160, 288, 45, 120, 327, 179, 235, 13, 271, 108, 199, 341, 74, 143, 296, 35, 224, 162, 265, 86, 319, 126, 208, 52, 354, 183, 248, 18, 280, 101, 151, 305, 70, 232, 330, 40, 195, 117, 274, 9, 216, 157, 343, 92, 255, 130, 298, 59, 177, 24, 312, 220, 85, 241, 144, 335, 66, 202, 111, 284, 30, 260, 169, 324, 48, 129, 237",
+          "expected_count": 218
+        },
+        {
+          "text": "187, 42, 301, 96, 255, 13, 148, 330, 71, 209, 5, 264, 119, 347, 88, 176, 233, 29, 312, 154, 67, 198, 283, 9, 141, 326, 54, 219, 102, 350, 237, 18, 165, 291, 76, 124, 343, 38, 205, 270, 111, 61, 318, 183, 247, 3, 136, 299, 82, 222, 157, 341, 25, 194, 108, 276, 49, 333, 169, 91, 213, 7, 258, 127, 305, 64, 189, 242, 33, 352, 143, 99, 287, 172, 16, 229, 321, 58, 115, 261, 201, 45, 338, 152, 79, 294, 11, 226, 180, 133, 309, 69, 250, 22, 196, 345, 104, 163, 273, 36, 217, 121, 328, 85, 240, 2, 178, 297, 56, 145, 354, 93, 207, 266, 27, 131, 315, 191, 73, 244, 160, 336, 14, 112, 281, 224, 47, 185, 303, 97, 253, 139, 6, 323, 174, 68, 235, 289, 117, 40, 211, 348, 150, 81, 268, 20, 199, 129, 311, 59, 245, 167, 340, 31, 106, 278, 215, 89, 153, 325, 12, 231, 193, 75, 296, 138, 259, 43, 181, 334, 123, 66, 284, 203, 24, 162, 317, 101, 248, 52, 227, 349, 135, 8, 190, 274, 86, 307, 147, 221, 35, 263, 114, 331, 171, 62, 239, 292, 19, 156, 208, 95, 342, 126, 280, 51, 186, 314, 74, 252, 142, 30, 300, 218, 109, 355, 166, 77, 236, 269, 4, 195, 322, 132, 57, 286, 177, 241, 103, 337, 26, 212, 149",
+          "expected_count": 233
+        }
+      ],
+      "expected": {
+        "decision": "partial",
+        "prediction": "claude-fable-5.2",
+        "prediction_name": "claude-fable-5.2",
+        "family_prediction": "claude",
+        "family_prediction_name": "Claude",
+        "results": [
+          {
+            "model": "claude-fable-5.2",
+            "display_name": "claude-fable-5.2",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 4.611476453125329,
+            "probability": null
+          },
+          {
+            "model": "glm-5.4",
+            "display_name": "glm-5.4",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": 2.264845586550284,
+            "probability": null
+          },
+          {
+            "model": "kimi-k3.1-pro",
+            "display_name": "kimi-k3.1-pro",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.6935089200309204,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-5.5",
+            "display_name": "claude-opus-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 1.4518353888712878,
+            "probability": null
+          },
+          {
+            "model": "kimi-k3",
+            "display_name": "kimi-k3",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 1.424981374753695,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4.1-flash-1017",
+            "display_name": "deepseek-v4.1-flash-1017",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 1.1784342395396739,
+            "probability": null
+          },
+          {
+            "model": "gpt-6-astra",
+            "display_name": "gpt-6-astra/6.1-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 1.022567799177412,
+            "probability": null
+          },
+          {
+            "model": "claude-sonnet-5.5",
+            "display_name": "claude-sonnet-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 1.0207757619763655,
+            "probability": null
+          },
+          {
+            "model": "claude-fable-5.1",
+            "display_name": "claude-fable-5.1",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.9760187663928652,
+            "probability": null
+          },
+          {
+            "model": "openpangu-2.0-pro",
+            "display_name": "openpangu-2.0-pro",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": 0.8959066235461555,
+            "probability": null
+          },
+          {
+            "model": "ergo-1.0",
+            "display_name": "ergo-1.0",
+            "family": "ergo",
+            "family_name": "Amazon Ergo",
+            "score": 0.890434447541782,
+            "probability": null
+          },
+          {
+            "model": "gpt-6.2-sol",
+            "display_name": "gpt-6.2-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.8729184576005254,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v3.2",
+            "display_name": "deepseek-v3.2",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.7673604614467369,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4.1-flash",
+            "display_name": "deepseek-v4.1-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.7587554999250132,
+            "probability": null
+          },
+          {
+            "model": "grok-4.6",
+            "display_name": "grok-4.6",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.7169498298643968,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.5",
+            "display_name": "gpt-5.5",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.6803035620594375,
+            "probability": null
+          },
+          {
+            "model": "qwen3.8-omni-flash",
+            "display_name": "qwen3.8-omni-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.6552562843551528,
+            "probability": null
+          },
+          {
+            "model": "gpt-6-sol",
+            "display_name": "gpt-6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.5469326051452384,
+            "probability": null
+          },
+          {
+            "model": "gpt-6.1-terra",
+            "display_name": "gpt-6.1-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.5270979563617493,
+            "probability": null
+          },
+          {
+            "model": "hy4",
+            "display_name": "hy4",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": 0.49386502667071935,
+            "probability": null
+          },
+          {
+            "model": "step-5",
+            "display_name": "step-5",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.4350366162225416,
+            "probability": null
+          },
+          {
+            "model": "kimi-k2.8-preview",
+            "display_name": "kimi-k2.8-preview",
+            "family": "kimi",
+            "family_name": "Kimi",
+            "score": 0.37057958331502383,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4-flash-0731",
+            "display_name": "deepseek-v4-flash-0731",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.3310348734014881,
+            "probability": null
+          },
+          {
+            "model": "swe-2.1",
+            "display_name": "SWE-2.1",
+            "family": "swe",
+            "family_name": "SWE",
+            "score": 0.28323761800857633,
+            "probability": null
+          },
+          {
+            "model": "step-5-preview",
+            "display_name": "step-5-preview",
+            "family": "step",
+            "family_name": "Step",
+            "score": 0.22808807639032502,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4-pro-0813",
+            "display_name": "deepseek-v4-pro-0813",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.2254040158425311,
+            "probability": null
+          },
+          {
+            "model": "qwen3.8-flash",
+            "display_name": "qwen3.8-flash",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.2164601886162931,
+            "probability": null
+          },
+          {
+            "model": "gpt-6.2-astra",
+            "display_name": "gpt-6.2-astra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.18759461734623786,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-5",
+            "display_name": "claude-opus-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": 0.17841210136145483,
+            "probability": null
+          },
+          {
+            "model": "gpt-4o",
+            "display_name": "gpt-4o",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.16621737148009097,
+            "probability": null
+          },
+          {
+            "model": "grok-4.5",
+            "display_name": "grok-4.5",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.10450196590704902,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.6-flash",
+            "display_name": "gemini-3.6-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": 0.07923225369216816,
+            "probability": null
+          },
+          {
+            "model": "gpt-6-luna",
+            "display_name": "gpt-6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": 0.07459164973590557,
+            "probability": null
+          },
+          {
+            "model": "grok-4.7",
+            "display_name": "grok-4.7",
+            "family": "grok",
+            "family_name": "Grok",
+            "score": 0.07297146283230438,
+            "probability": null
+          },
+          {
+            "model": "mimo-v2.5",
+            "display_name": "mimo-v2.5",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": 0.06847942994848488,
+            "probability": null
+          },
+          {
+            "model": "openpangu-2.0-flash",
+            "display_name": "openpangu-2.0-flash",
+            "family": "openpangu",
+            "family_name": "openPangu",
+            "score": 0.0659028934531235,
+            "probability": null
+          },
+          {
+            "model": "qwen3.8-27b",
+            "display_name": "qwen3.8-27b",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": 0.026637794015724775,
+            "probability": null
+          },
+          {
+            "model": "gemini-4-hydrogen",
+            "display_name": "gemini-4-hydrogen",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": 0.011555987458291228,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4-pro",
+            "display_name": "deepseek-v4-pro",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": 0.005805921980103469,
+            "probability": null
+          },
+          {
+            "model": "muse-wonder",
+            "display_name": "muse-wonder",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.025501372373588807,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.6-sol",
+            "display_name": "gpt-5.6-sol",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.03374993806436816,
+            "probability": null
+          },
+          {
+            "model": "hy4-flash",
+            "display_name": "hy4-flash",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -0.07868360570658467,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.7-flash",
+            "display_name": "gemini-3.7-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.0831734251062091,
+            "probability": null
+          },
+          {
+            "model": "claude-haiku-5.5",
+            "display_name": "claude-haiku-5.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.09007602704254469,
+            "probability": null
+          },
+          {
+            "model": "deepseek-v4-flash",
+            "display_name": "deepseek-v4-flash",
+            "family": "deepseek",
+            "family_name": "DeepSeek",
+            "score": -0.10981559232159643,
+            "probability": null
+          },
+          {
+            "model": "gemini-4-argon",
+            "display_name": "gemini-4-argon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.11171882557462504,
+            "probability": null
+          },
+          {
+            "model": "glm-5.3",
+            "display_name": "glm-5.3",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.18598897195211456,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.8-flash",
+            "display_name": "gemini-3.8-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.20903170383611724,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.4",
+            "display_name": "gpt-5.4",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.21183821522060403,
+            "probability": null
+          },
+          {
+            "model": "qwen3.8-max-0902",
+            "display_name": "qwen3.8-max-0902",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.21398754610997087,
+            "probability": null
+          },
+          {
+            "model": "muse-spark-1.2",
+            "display_name": "muse-spark-1.2",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.21932188496494248,
+            "probability": null
+          },
+          {
+            "model": "gemini-4-carbon",
+            "display_name": "gemini-4-carbon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.24270114813733012,
+            "probability": null
+          },
+          {
+            "model": "muse-spark-1.3",
+            "display_name": "muse-spark-1.3",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.2636331510430532,
+            "probability": null
+          },
+          {
+            "model": "mimo-v2.6-flash",
+            "display_name": "mimo-v2.6-flash",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.2929324517716098,
+            "probability": null
+          },
+          {
+            "model": "claude-sonnet-5",
+            "display_name": "claude-sonnet-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.30286838760236523,
+            "probability": null
+          },
+          {
+            "model": "mimo-v2.5-pro",
+            "display_name": "mimo-v2.5-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.31464340680422787,
+            "probability": null
+          },
+          {
+            "model": "seed-2.1-turbo",
+            "display_name": "seed-2.1-turbo",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -0.3582116620788626,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-4.6",
+            "display_name": "claude-opus-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.42335754466167796,
+            "probability": null
+          },
+          {
+            "model": "qwen4-max",
+            "display_name": "qwen4-max",
+            "family": "qwen",
+            "family_name": "Qwen",
+            "score": -0.43162131811996607,
+            "probability": null
+          },
+          {
+            "model": "muse-ember",
+            "display_name": "muse-ember",
+            "family": "muse",
+            "family_name": "Muse",
+            "score": -0.4440286086759544,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.5-flash-lite",
+            "display_name": "gemini-3.5-flash-lite",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.4743834009261559,
+            "probability": null
+          },
+          {
+            "model": "glm-5.3-flash",
+            "display_name": "glm-5.3-flash",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.6052783515595033,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-4.8",
+            "display_name": "claude-opus-4.8",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -0.6128122738724051,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.6-terra",
+            "display_name": "gpt-5.6-terra",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -0.6469700903015347,
+            "probability": null
+          },
+          {
+            "model": "gemini-4-neon",
+            "display_name": "gemini-4-neon",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -0.665907519671552,
+            "probability": null
+          },
+          {
+            "model": "glm-5.3-flashx",
+            "display_name": "glm-5.3-flashx",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -0.7913861756015188,
+            "probability": null
+          },
+          {
+            "model": "minimax-m3.1-flash",
+            "display_name": "minimax-m3.1-flash",
+            "family": "minimax",
+            "family_name": "MiniMax",
+            "score": -0.8171267169958472,
+            "probability": null
+          },
+          {
+            "model": "mimo-v2.6-pro",
+            "display_name": "mimo-v2.6-pro",
+            "family": "mimo",
+            "family_name": "MiMo",
+            "score": -0.8209204945259805,
+            "probability": null
+          },
+          {
+            "model": "glm-5.2",
+            "display_name": "glm-5.2",
+            "family": "glm",
+            "family_name": "GLM",
+            "score": -1.0369071325886807,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.1-pro-preview",
+            "display_name": "gemini-3.1-pro-preview",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.0900862008628738,
+            "probability": null
+          },
+          {
+            "model": "gemini-2.5-pro",
+            "display_name": "gemini-2.5-pro",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.1206906171824276,
+            "probability": null
+          },
+          {
+            "model": "gpt-5.6-luna",
+            "display_name": "gpt-5.6-luna",
+            "family": "gpt",
+            "family_name": "GPT",
+            "score": -1.1817666455052491,
+            "probability": null
+          },
+          {
+            "model": "claude-fable-5",
+            "display_name": "claude-fable-5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.2173279120851044,
+            "probability": null
+          },
+          {
+            "model": "hy4-preview",
+            "display_name": "hy4-preview",
+            "family": "hunyuan",
+            "family_name": "Hunyuan",
+            "score": -1.2220988666119248,
+            "probability": null
+          },
+          {
+            "model": "claude-opus-4.7",
+            "display_name": "claude-opus-4.7",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.3372831574371067,
+            "probability": null
+          },
+          {
+            "model": "gemini-3.5-flash",
+            "display_name": "gemini-3.5-flash",
+            "family": "gemini",
+            "family_name": "Gemini",
+            "score": -1.3997830437680883,
+            "probability": null
+          },
+          {
+            "model": "claude-sonnet-4.6",
+            "display_name": "claude-sonnet-4.6",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.4645584776863365,
+            "probability": null
+          },
+          {
+            "model": "claude-haiku-4.5",
+            "display_name": "claude-haiku-4.5",
+            "family": "claude",
+            "family_name": "Claude",
+            "score": -1.6215081477983906,
+            "probability": null
+          },
+          {
+            "model": "seed-2.0-mini",
+            "display_name": "seed-2.0-mini",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -1.8444797803124322,
+            "probability": null
+          },
+          {
+            "model": "seed-2.0-lite",
+            "display_name": "seed-2.0-lite",
+            "family": "seed",
+            "family_name": "Seed",
+            "score": -1.9638096734810317,
+            "probability": null
+          }
+        ],
+        "ranking_score": 4.611476453125329,
+        "probability": null,
+        "probability_status": "unavailable",
+        "probability_scope": null,
+        "calibration": null,
+        "used_outputs": 2,
+        "diagnostics": [
+          {
+            "index": 0,
+            "parsed_numbers": 218,
+            "minimum_numbers": 120,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 1,
+            "parsed_numbers": 233,
+            "minimum_numbers": 129,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          }
+        ],
+        "sequence": {
+          "autocorrelation": -0.48581012110886845,
+          "small_step_share": 0.002304147465437788,
+          "model_like": true
+        },
+        "method": "shared-ranker-partial-v1",
+        "model_version": {
+          "base_sha256": "b6015113c3e372f7c6d0956dbc9040fb088a816d193d38edd8d578bffa9300e1"
+        },
+        "evidence": {
+          "insufficient": true,
+          "label": "Partial sample ranking",
+          "reason": "Ranked 2 valid samples. Confidence requires three valid samples.",
+          "threshold": null,
+          "method": "partial-sample-ranking"
+        }
+      }
+    },
+    {
+      "name": "not-model-sorted",
+      "outputs": [
+        {
+          "text": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,290,291,292,293,294,295,296,297,298,299,300",
+          "expected_count": 300
+        },
+        {
+          "text": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,290,291,292,293,294,295,296,297,298,299,300",
+          "expected_count": 300
+        },
+        {
+          "text": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,290,291,292,293,294,295,296,297,298,299,300",
+          "expected_count": 300
+        }
+      ],
+      "expected": {
+        "decision": "not_model",
+        "prediction": "",
+        "prediction_name": "Not a model reply",
+        "family_prediction": "",
+        "family_prediction_name": "",
+        "results": [],
+        "ranking_score": null,
+        "probability": null,
+        "probability_status": "unavailable",
+        "probability_scope": null,
+        "calibration": null,
+        "used_outputs": 3,
+        "diagnostics": [
+          {
+            "index": 0,
+            "parsed_numbers": 300,
+            "minimum_numbers": 165,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 1,
+            "parsed_numbers": 300,
+            "minimum_numbers": 165,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          },
+          {
+            "index": 2,
+            "parsed_numbers": 300,
+            "minimum_numbers": 165,
+            "accepted": true,
+            "raw_out_of_range_count": 0
+          }
+        ],
+        "sequence": {
+          "autocorrelation": 0.9933110367892977,
+          "small_step_share": 1.0,
+          "model_like": false
+        },
+        "method": "shared-detector-v2",
+        "model_version": {
+          "base_sha256": "b6015113c3e372f7c6d0956dbc9040fb088a816d193d38edd8d578bffa9300e1"
+        },
+        "evidence": {
+          "insufficient": true,
+          "label": "Not like a language model reply",
+          "reason": "Consecutive numbers change differently from the language-model replies in the reference bank. Program-generated, sorted or shuffled numbers often do this. No ranking was produced.",
+          "threshold": null,
+          "method": "sequence-shape"
+        }
+      }
+    }
+  ]
+}

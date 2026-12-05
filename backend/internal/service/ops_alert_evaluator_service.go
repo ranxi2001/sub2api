@@ -708,6 +708,7 @@ func (s *OpsAlertEvaluatorService) maybeSendAlertEmail(ctx context.Context, runt
 	s.emailLimiter.SetLimit(emailCfg.Alert.RateLimitPerHour)
 
 	var loadPlatformStats func() opsAlertPlatformResult
+	var loadErrorInsights func() *OpsErrorInsights
 	if rule.MetricType == "success_rate" || rule.MetricType == "error_rate" {
 		loadPlatformStats = sync.OnceValue(func() opsAlertPlatformResult {
 			queryCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -715,6 +716,7 @@ func (s *OpsAlertEvaluatorService) maybeSendAlertEmail(ctx context.Context, runt
 			rows, err := s.opsRepo.GetAlertPlatformStats(queryCtx, filter)
 			return opsAlertPlatformResult{rows: rows, available: err == nil}
 		})
+		loadErrorInsights = newOpsAlertErrorInsightsLoader(ctx, s.opsService, filter)
 	}
 
 	anySent := false
@@ -734,6 +736,9 @@ func (s *OpsAlertEvaluatorService) maybeSendAlertEmail(ctx context.Context, runt
 		headline, summary := "", ""
 		if loadPlatformStats != nil {
 			headline, summary = loadPlatformStats().summary(rule, filter, locale)
+		}
+		if loadErrorInsights != nil {
+			summary += opsAlertErrorInsightsHTML(loadErrorInsights(), filter, locale)
 		}
 		variables := opsAlertEmailVariables(rule, event)
 		variables["platform_headline"] = headline
@@ -762,7 +767,7 @@ func (s *OpsAlertEvaluatorService) maybeSendAlertEmail(ctx context.Context, runt
 		if headline != "" {
 			subject = "[" + headline + "] " + subject
 		}
-		if err := s.emailService.SendEmail(ctx, addr, subject, body); err != nil {
+		if err := s.emailService.SendEmailAlternative(ctx, addr, subject, body, notificationEmailPlainText(body)); err != nil {
 			// Ignore per-recipient failures; continue best-effort.
 			continue
 		}

@@ -1258,9 +1258,13 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		phase, isBusinessLimited, errorOwner, errorSource := classifyOpsErrorLog(c, normalizedType, parsed.Message, parsed.Code, status)
 		normalizedType = normalizeOpsLocalBalanceType(normalizedType, parsed.Message, phase, errorOwner)
 
+		wireStatus := c.Writer.Status()
 		entry := &service.OpsInsertErrorLogInput{
-			RequestID:       requestID,
-			ClientRequestID: clientRequestID,
+			ClientStatusCode: &wireStatus,
+			StreamError:      parsed.StreamFailure,
+			ErrorCode:        parsed.Code,
+			RequestID:        requestID,
+			ClientRequestID:  clientRequestID,
 
 			AccountID: accountID,
 			Platform:  platform,
@@ -1674,6 +1678,9 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 		ErrorType:         normalizedType,
 		Severity:          classifyOpsSeverity(normalizedType, classifyStatus),
 		StatusCode:        recordedStatus,
+		ClientStatusCode:  &wireStatus,
+		StreamError:       true,
+		ErrorCode:         streamErr.Code,
 		IsBusinessLimited: isBusinessLimited,
 		IsCountTokens:     isCountTokensRequest(c),
 

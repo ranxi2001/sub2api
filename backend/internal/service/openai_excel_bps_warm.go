@@ -118,12 +118,12 @@ func (s *OpenAIGatewayService) syncBPSWarmPool(ctx context.Context) {
 	groups := make(map[int64][]int64)
 	for i := range accounts {
 		a, _ := effectiveExcelBPSWarmAccount(&accounts[i])
-		if a.IsActive() && a.Schedulable && a.OpenAIRequestProxyEnabled() {
+		if a.IsActive() && a.OpenAIRequestProxyEnabled() {
 			groups[a.ID] = a.OpenAIRequestProxyIDs()
 		}
 	}
 	mihomo.SetBPSStaticRequestGroups(groups)
-	if static > 0 {
+	if static > 0 || len(groups) > 0 {
 		proxyCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		s.refreshExcelBPSIPPool(proxyCtx)
 		stop()

@@ -136,17 +136,11 @@ func TestBuildUpstreamRequest_AnthropicStripClaudeCodeIdentity(t *testing.T) {
 		req, wireBody, err := svc.buildUpstreamRequestAnthropicAPIKeyPassthrough(context.Background(), c, account, clientBody, "sk-ant-usr-test")
 		require.NoError(t, err)
 
-		require.Equal(t, defaultAnthropicAPIKeyNeutralUserAgent, getHeaderRaw(req.Header, "User-Agent"))
-		require.Equal(t, "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14", getHeaderRaw(req.Header, "anthropic-beta"))
-		require.Empty(t, getHeaderRaw(req.Header, "x-app"))
-		require.Empty(t, getHeaderRaw(req.Header, "X-Claude-Code-Session-Id"))
-		require.Empty(t, getHeaderRaw(req.Header, "anthropic-dangerous-direct-browser-access"))
+		require.Equal(t, clientBody, wireBody, "passthrough wins over optional identity rewrite")
+		require.Equal(t, c.GetHeader("User-Agent"), getHeaderRaw(req.Header, "User-Agent"))
+		require.Equal(t, c.GetHeader("anthropic-beta"), getHeaderRaw(req.Header, "anthropic-beta"))
+		require.Equal(t, "cli", getHeaderRaw(req.Header, "x-app"))
 
-		blocks := gjson.GetBytes(wireBody, "system").Array()
-		require.Len(t, blocks, 1)
-		require.Equal(t, neutralCodingAssistantSystemPrompt, blocks[0].Get("text").String())
-		require.Equal(t, "ephemeral", blocks[0].Get("cache_control.type").String())
-		require.False(t, gjson.GetBytes(wireBody, "metadata").Exists())
 	})
 
 	t.Run("non-passthrough with strip enabled", func(t *testing.T) {

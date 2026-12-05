@@ -16,7 +16,8 @@ export default {
   prediction: 'Fingerprint suggests:',
   families: 'Model families:',
   disagreement: 'Individual predictions differ. Sampling variation or routing differences may contribute; inspect the samples before drawing conclusions.',
-  partialHint: 'Fewer than three valid answers: attribution is preliminary. Failed, truncated and insufficient answers were excluded.',
+  notModelHint: 'The number sequence did not pass the shape check. No ranking or confidence is available; this does not prove how the reply was generated.',
+  partialHint: 'Fewer than three valid replies provide a preliminary ranking without confidence. Failed, truncated and insufficient answers were excluded.',
   bank: 'Bank version and candidate models',
   sample: 'Sample {index}',
   accepted: 'Valid',
@@ -35,7 +36,7 @@ export default {
   saveFailed: 'Browser history could not be saved. The current result is still available.',
   requestFailed: 'The request failed or disconnected before completion. This round was not saved.',
   httpError: 'Request failed (HTTP {status}). Check account type, route and whether a test is already running.',
-  status: { complete: 'Three-question attribution', partial: 'Insufficient samples: preliminary attribution', insufficient: 'No valid samples for attribution' },
+  status: { not_model: 'Sequence shape rejected', complete: 'Three-question attribution', partial: 'Insufficient samples: preliminary attribution', insufficient: 'No valid samples for attribution' },
   errors: {
     account_unavailable: 'Account unavailable',
     unsupported: 'Unsupported route',

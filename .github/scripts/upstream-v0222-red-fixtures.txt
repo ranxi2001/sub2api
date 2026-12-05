@@ -416,3 +416,16 @@ backend/internal/handler/openai_gateway_ws_model_conflict_test.go
 # fixtures in candidate GREEN and selective overlays with the current seams.
 backend/internal/handler/content_moderation_ws_rpm_test.go
 backend/internal/handler/openai_codex_models_etag_ws_test.go
+
+# PR1168 payload fixtures require the new admission/transport/metering contract.
+# Exact dependency set for historical production overlays only; current GREEN
+# and the dedicated payload RED/GREEN run every new assertion.
+backend/internal/handler/gateway_anthropic_true_passthrough_test.go
+backend/internal/repository/http_upstream_payload_test.go
+backend/internal/service/gateway_anthropic_payload_test.go
+backend/internal/service/gateway_anthropic_payload_admission_test.go
+
+# PR1167 ops wire-status assertions need the matching OpsInsertErrorLogInput.
+# Restore the pinned historical fixture only in full old-source overlays;
+# current GREEN retains every assertion. This shared list is its sole owner.
+backend/internal/handler/ops_error_logger_test.go

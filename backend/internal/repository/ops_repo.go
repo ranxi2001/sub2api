@@ -56,9 +56,10 @@ INSERT INTO ops_error_logs (
   time_to_first_token_ms,
   created_at,
   api_key_prefix,
-  duration_ms
+  duration_ms,
+  report_metadata
 ) VALUES (
-  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39
+  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40
 )`
 
 func NewOpsRepository(db *sql.DB) service.OpsRepository {
@@ -169,7 +170,23 @@ func opsInsertErrorLogArgs(input *service.OpsInsertErrorLogInput) []any {
 		input.CreatedAt,
 		opsNullString(input.APIKeyPrefix),
 		opsNullableDurationMs(input.DurationMs),
+		opsReportMetadataJSON(input),
 	}
+}
+
+func opsReportMetadataJSON(input *service.OpsInsertErrorLogInput) any {
+	if input.ClientStatusCode == nil && !input.StreamError && input.ErrorCode == "" {
+		return nil
+	}
+	metadata := map[string]any{"stream_error": input.StreamError}
+	if input.ClientStatusCode != nil && *input.ClientStatusCode >= 100 && *input.ClientStatusCode <= 599 {
+		metadata["wire_status"] = *input.ClientStatusCode
+	}
+	if code := service.OpsReportMachineCode(input.ErrorCode); code != "" {
+		metadata["code"] = code
+	}
+	encoded, _ := json.Marshal(metadata) // scalar allowlist cannot fail
+	return string(encoded)
 }
 
 // opsErrorLogsOrderBy builds the ORDER BY clause from a whitelist, mirroring
@@ -232,6 +249,9 @@ func (r *opsRepository) ListErrorLogs(ctx context.Context, filter *service.OpsEr
 		insights, err = r.queryErrorInsights(ctx, filter, where, args)
 		if err != nil {
 			return nil, err
+		}
+		if filter.InsightsOnly {
+			return &service.OpsErrorLogList{Insights: insights, Errors: []*service.OpsErrorLog{}, Page: page, PageSize: pageSize}, nil
 		}
 	}
 
@@ -924,15 +944,42 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	if filter != nil {
 		resolvedFilter = filter.Resolved
 	}
-	// Keep list endpoints scoped to client errors unless the caller explicitly opts
-	// into recovered provider-health rows (upstream/account_auth). Request-error
-	// endpoints never set the opt-in and retain this guard.
+	// Customer lists retain the client-error guard. The admin report includes
+	// explicitly labeled unknown/recovered observations; provider-health lists
+	// have their existing separate opt-in (upstream/account_auth).
 	// cyber_policy is exempt from the status >= 400 guard: streaming cyber hits arrive with
 	// status 200 (the SSE stream opened successfully before upstream returned response.failed),
 	// but they are always client-visible blocked requests that belong in admin + user error
 	// lists.  Without the exemption the entire streaming-path cyber sink would be invisible.
-	if !opsFilterIncludesRecoveredProviderRows(filter, phaseFilter) {
+	if !filter.UsageInsights && !opsFilterIncludesRecoveredProviderRows(filter, phaseFilter) {
 		clauses = append(clauses, "(COALESCE(e.status_code, 0) >= 400 OR e.error_type = 'cyber_policy' OR e.error_type = 'transport_error')")
+	}
+	// The admin report also retains recovered/unknown observations, explicitly
+	// classified as such. Customer lists never enable UsageInsights.
+	if filter.ReportKey != "" {
+		args = append(args, filter.ReportKey)
+		clauses = append(clauses, opsReportKeySQL("e")+" = $"+itoa(len(args)))
+	}
+	if filter.ReasonKey != "" {
+		args = append(args, filter.ReasonKey)
+		clauses = append(clauses, "md5("+opsReportReasonSQL("e")+") = $"+itoa(len(args)))
+	}
+	if filter.ErrorCode != "" {
+		args = append(args, filter.ErrorCode)
+		clauses = append(clauses, opsReportCodeSQL("e")+" = $"+itoa(len(args)))
+	}
+	for _, status := range []struct {
+		column string
+		value  *int
+	}{{"status_code", filter.ClientStatus}, {"upstream_status_code", filter.UpstreamStatus}} {
+		if status.value != nil {
+			args = append(args, *status.value)
+			expr := "e." + status.column
+			if status.column == "status_code" {
+				expr = opsReportClientStatusSQL("e")
+			}
+			clauses = append(clauses, "COALESCE("+expr+",0) = $"+itoa(len(args)))
+		}
 	}
 
 	if filter.StartTime != nil && !filter.StartTime.IsZero() {
@@ -1045,7 +1092,7 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 			clauses = append(clauses, "COALESCE(e.requested_model, e.model, '') ILIKE $"+itoa(len(args)))
 		} else {
 			args = append(args, m)
-			clauses = append(clauses, "COALESCE(e.requested_model, e.model, '') = $"+itoa(len(args)))
+			clauses = append(clauses, "COALESCE(NULLIF(e.requested_model,''), NULLIF(e.model,''), '') = $"+itoa(len(args)))
 		}
 	}
 	if filter.ExcludeCountTokens {

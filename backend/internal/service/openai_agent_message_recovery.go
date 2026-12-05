@@ -131,7 +131,10 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 		// argument or the connection's initial model after an explicit switch.
 		request.shadowModel = openAIWSRecoveryClientModelFromContext(c)
 	}
-	request.shadowReadableIntent = openAI409HasReadableIntent(body)
+	// This view is local to the unchanged body in this call. Do not retain it
+	// in the recovery snapshot or reuse it after normalization/rebuilding.
+	input := gjson.GetBytes(body, "input")
+	request.shadowReadableIntent = openAI409InputHasReadableIntent(body, input)
 	request.shadowObservation, _ = ctx.Value(openAIReadableShadowContextKey{}).(*openAIReadableShadowObservation)
 	if request.shadowObservation != nil {
 		request.shadowFences = request.shadowObservation.fences
@@ -148,14 +151,14 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 		return context.WithValue(ctx, openAIAgentRecoveryContextKey{}, request)
 	}
 	request.items = openAIAgentRecoveryItemDigests(body)
-	request.diagnostics.tools, _ = inspectOpenAIWSCompletedTools(body)
+	request.diagnostics.tools, _ = inspectOpenAIWSCompletedToolInput(input)
 	request.diagnostics.shadow, _ = ctx.Value(openAIRecoveryShadowStateKey{}).(openAIRecoveryShadowState)
 	request.diagnostics.owners = openAIRecoveryOwnerCounts{observed: true, total: len(request.items), unexamined: len(request.items)}
 	if request.preservesHistory() {
 		request.inputDigest = openAIAgentRecoveryInputDigest(body)
 		request.replaySource = append([]byte(nil), body...)
 	}
-	gjson.GetBytes(body, "input").ForEach(func(_, item gjson.Result) bool {
+	input.ForEach(func(_, item gjson.Result) bool {
 		request.toolResult = request.toolResult || isCodexToolCallOutputItemType(item.Get("type").String())
 		return !request.toolResult
 	})

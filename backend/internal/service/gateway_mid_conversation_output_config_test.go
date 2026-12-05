@@ -214,7 +214,7 @@ func TestForward_PerTurnControlMessageOutputConfig(t *testing.T) {
 
 				beta := getHeaderRaw(upstream.lastReq.Header, "anthropic-beta")
 				require.Equal(t, withBeta && mode != "oauth_mimic", anthropicBetaTokensContains(beta, perTurnBeta))
-				wantControl := withBeta || mode == "oauth_mimic"
+				wantControl := withBeta || mode == "oauth_mimic" || mode == "apikey_passthrough"
 				messages := gjson.GetBytes(upstream.lastBody, "messages").Array()
 				if wantControl {
 					require.Len(t, messages, 4)
@@ -421,10 +421,8 @@ func TestBuildUpstreamRequestAnthropicAPIKeyPassthrough_MidConversationOutputCon
 
 			require.Equalf(t, tc.wantField, anthropicBetaTokensContains(outBeta, claude.BetaMidConversationOutputConfig),
 				"出站 header 必须与客户端传入的 beta 一致（outgoing beta=%q）", outBeta)
-			require.Equal(t, tc.wantField, gjson.GetBytes(outBody, "messages.0.output_config").Exists(),
-				"header/body 必须一致")
-			require.Len(t, gjson.GetBytes(outBody, "messages").Array(), tc.wantMsgLen,
-				"缺 beta 时空控制 system 消息整条删除；带 beta 时保留")
+			require.Equal(t, body, outBody, "beta capability must not rewrite passthrough history")
+
 		})
 	}
 }

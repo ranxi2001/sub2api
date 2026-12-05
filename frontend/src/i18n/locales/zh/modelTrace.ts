@@ -16,7 +16,8 @@ export default {
   prediction: '指纹倾向：',
   families: '模型家族：',
   disagreement: '单题归因存在分歧，可能受采样波动或路由差异影响；请查看各题结果，不能据此直接认定混用模型。',
-  partialHint: '不足三份有效回答，当前归因仅供初步参考。失败、截断和数字不足的回答未计入。',
+  notModelHint: '数字序列未通过形态检查，本轮不给出型号排名或置信度；这不证明回答来自哪种程序或模型。',
+  partialHint: '不足三份有效回答，只提供初步排名，不显示置信度。失败、截断和数字不足的回答未计入。',
   bank: '指纹库版本与候选模型',
   sample: '样本 {index}',
   accepted: '有效',
@@ -35,7 +36,7 @@ export default {
   saveFailed: '浏览器未能保存历史；当前结果仍可查看。',
   requestFailed: '测试请求失败或连接提前结束，本轮未写入历史。',
   httpError: '请求失败（HTTP {status}）。请检查账号类型、通道及是否已有测试正在运行。',
-  status: { complete: '三题归因结果', partial: '样本不足：初步归因', insufficient: '无有效样本，无法归因' },
+  status: { not_model: '序列形态异常', complete: '三题归因结果', partial: '样本不足：初步归因', insufficient: '无有效样本，无法归因' },
   errors: {
     account_unavailable: '账号不可用',
     unsupported: '不支持此通道',

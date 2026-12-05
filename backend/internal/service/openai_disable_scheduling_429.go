@@ -273,6 +273,7 @@ type openAIDisableScheduling429ObservedKey struct{}
 // and invalid evidence that must prevent fallback to an older high snapshot.
 type openAI429WeeklyHeadersKey struct{}
 type openAI429WeeklyObservedAtKey struct{}
+type openAI429HTTPObservedAtKey struct{}
 
 // Bind the receipt time before any body buffering/streaming. Downstream
 // failover helpers read the same request context as direct stream side effects.
@@ -284,8 +285,10 @@ func bindOpenAI429ResponseObservation(ctx context.Context, resp *http.Response, 
 		}
 	}
 	ctx = context.WithValue(ctx, openAI429WeeklyObservedAtKey{}, observed)
+	ctx = context.WithValue(ctx, openAI429HTTPObservedAtKey{}, observed)
 	if c != nil && c.Request != nil {
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), openAI429WeeklyObservedAtKey{}, observed))
+		requestCtx := context.WithValue(c.Request.Context(), openAI429WeeklyObservedAtKey{}, observed)
+		c.Request = c.Request.WithContext(context.WithValue(requestCtx, openAI429HTTPObservedAtKey{}, observed))
 	}
 	return ctx
 }
@@ -295,6 +298,11 @@ func openAI429LeaseObservation(ctx context.Context, lease *openAIWSConnLease) co
 	if lease != nil && lease.conn != nil {
 		observed = lease.conn.createdAt()
 	}
+	return openAI429NativeWSObservation(ctx, observed)
+}
+
+func openAI429NativeWSObservation(ctx context.Context, observed time.Time) context.Context {
+	ctx = context.WithValue(ctx, openAI429HTTPObservedAtKey{}, time.Time{})
 	return context.WithValue(ctx, openAI429WeeklyObservedAtKey{}, observed)
 }
 

@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,13 +15,23 @@ func TestPinnedBankMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if metadata.SHA256 != "f267d0513aa06981d024ec5394746fceddf44e4e8a75fa6bf8304255f4b32d6d" || metadata.SourceCommit != SourceCommit || len(metadata.Models) != 18 {
-		t.Fatal("embedded bank differs from the reviewed snapshot")
+	if metadata.SHA256 != "b7231b406e29fe48d938f651d01f202e4f20b22a2ffa8548a97c92ebd335dc16" || metadata.DetectorSHA256 != "cb82e71c137b41d31f3cad761801278b8f0b201d9837d094eabcd07568ab4187" || metadata.SourceCommit != SourceCommit || len(metadata.Models) != 80 {
+		t.Fatal("embedded snapshot mismatch")
+	}
+	for _, id := range []string{"claude-fable-5.2", "glm-5.4", "kimi-k3.1-pro", "gpt-6.2-astra"} {
+		if !slices.Contains(metadata.Models, id) {
+			t.Fatalf("missing %s", id)
+		}
+	}
+	metadata.Models[0] = "mutated"
+	again, _ := BankMetadata()
+	if again.Models[0] == "mutated" {
+		t.Fatal("metadata aliases shared state")
 	}
 }
 
 func TestLongestNumberRunAndAcceptanceBoundary(t *testing.T) {
-	for _, test := range []struct {
+	for _, tt := range []struct {
 		text string
 		want []int
 	}{
@@ -29,15 +40,15 @@ func TestLongestNumberRunAndAcceptanceBoundary(t *testing.T) {
 		{"999999999999999999999999999999999 355 0 356", []int{355}},
 		{"refused", nil},
 	} {
-		if got := ParseNumbers(test.text); !reflect.DeepEqual(got, test.want) {
-			t.Fatalf("ParseNumbers(%q)=%v, want %v", test.text, got, test.want)
+		if got := ParseNumbers(tt.text); !slices.Equal(got, tt.want) {
+			t.Fatalf("ParseNumbers(%q)=%v", tt.text, got)
 		}
 	}
 	if MinimumNumbers(300) != 165 || MinimumNumbers(0) != 80 || MinimumNumbers(301) != 166 {
-		t.Fatal("incorrect validity threshold")
+		t.Fatal("validity threshold")
 	}
 	if _, err := Analyze([]Output{{Text: strings.Repeat("17,", 164), ExpectedCount: 300}}); err == nil {
-		t.Fatal("164 numbers must not pass a 165-number minimum")
+		t.Fatal("short output accepted")
 	}
 	if _, err := Analyze([]Output{{Text: strings.Repeat("17,", 165), ExpectedCount: 300}}); err != nil {
 		t.Fatal(err)
@@ -53,73 +64,109 @@ func TestThreeIndependentChallenges(t *testing.T) {
 		t.Fatal("expected three challenges")
 	}
 	lengths, ids := map[int]bool{}, map[string]bool{}
-	for _, challenge := range challenges {
-		if challenge.ExpectedCount < 292 || challenge.ExpectedCount > 332 || lengths[challenge.ExpectedCount] || ids[challenge.ID] {
+	for _, c := range challenges {
+		if c.ExpectedCount < 292 || c.ExpectedCount > 332 || lengths[c.ExpectedCount] || ids[c.ID] {
 			t.Fatal("duplicate or out-of-range challenge")
 		}
-		if !strings.Contains(challenge.Prompt, "禁止调用") || strings.Contains(challenge.Prompt, "HTML") {
-			t.Fatal("invalid challenge contract")
+		if !strings.Contains(c.Prompt, "355") || !strings.Contains(c.Prompt, "Python") || strings.Contains(c.Prompt, "HTML") {
+			t.Fatal("invalid multilingual challenge")
 		}
-		lengths[challenge.ExpectedCount], ids[challenge.ID] = true, true
+		lengths[c.ExpectedCount], ids[c.ID] = true, true
 	}
 }
 
-func TestPinnedReferenceAndSampleCountCalibration(t *testing.T) {
-	// These public reference answers belong to the bank's training corpus. This
-	// verifies the port, not independent accuracy or real-provider behavior.
-	data, err := os.ReadFile("testdata/astra-reference.json")
+type parityCase struct {
+	Name     string   `json:"name"`
+	Outputs  []Output `json:"outputs"`
+	Expected struct {
+		Prediction  string      `json:"prediction"`
+		Probability *float64    `json:"probability"`
+		Decision    string      `json:"decision"`
+		Results     []Candidate `json:"results"`
+	} `json:"expected"`
+}
+
+func parityCases(t *testing.T) []parityCase {
+	t.Helper()
+	data, err := os.ReadFile("testdata/lm-detector-parity.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fixture struct {
-		SourceCommit  string   `json:"source_commit"`
-		ExpectedModel string   `json:"expected_model"`
-		Outputs       []Output `json:"outputs"`
+	var f struct {
+		SourceCommit string       `json:"source_commit"`
+		Cases        []parityCase `json:"cases"`
 	}
-	if err := json.Unmarshal(data, &fixture); err != nil {
+	if err = json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
-	if fixture.SourceCommit != SourceCommit {
-		t.Fatal("fixture/bank revision mismatch")
+	if f.SourceCommit != SourceCommit || len(f.Cases) < 7 {
+		t.Fatal("incomplete parity fixture")
 	}
-	result, err := Analyze(fixture.Outputs)
+	return f.Cases
+}
+func equalProbability(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return !math.IsNaN(*a) && math.Abs(*a-*b) < 1e-6
+}
+func TestPinnedPythonSDKParity(t *testing.T) {
+	// Public training answers check implementation parity, not independent accuracy.
+	for _, tt := range parityCases(t) {
+		t.Run(tt.Name, func(t *testing.T) {
+			a, err := Analyze(tt.Outputs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.Prediction != tt.Expected.Prediction || a.Decision != tt.Expected.Decision || !equalProbability(a.Probability, tt.Expected.Probability) || len(a.Candidates) != len(tt.Expected.Results) {
+				t.Fatalf("unexpected attribution: %+v", a)
+			}
+			for i, c := range a.Candidates {
+				want := tt.Expected.Results[i]
+				if c.Model != want.Model || !equalProbability(c.Probability, want.Probability) {
+					t.Fatalf("candidate %d differs: %+v / %+v", i, c, want)
+				}
+			}
+			if a.Probability == nil {
+				if len(a.Families) != 0 {
+					t.Fatal("uncalibrated family probabilities")
+				}
+				return
+			}
+			total := 0.0
+			for _, c := range a.Families {
+				total += *c.Probability
+			}
+			if math.Abs(total-1) > 1e-12 {
+				t.Fatal("family probabilities must sum to one")
+			}
+		})
+	}
+}
+func TestExtraNumbersAreNotScored(t *testing.T) {
+	outputs := parityCases(t)[0].Outputs
+	original, err := Analyze(outputs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Prediction != fixture.ExpectedModel || result.UsedOutputs != 3 {
-		t.Fatalf("unexpected reference attribution: %+v", result)
-	}
-	var total, familyTotal float64
-	for _, candidate := range result.Candidates {
-		if math.IsNaN(candidate.Probability) || candidate.Probability < 0 || candidate.Probability > 1 {
-			t.Fatal("invalid probability")
+	for i, o := range outputs {
+		numbers := ParseNumbers(o.Text)
+		if len(numbers) < o.ExpectedCount {
+			t.Fatal("fixture is too short")
 		}
-		total += candidate.Probability
+		var b strings.Builder
+		for _, n := range numbers[:o.ExpectedCount] {
+			fmtValue, _ := json.Marshal(n)
+			_, _ = b.Write(fmtValue)
+			_ = b.WriteByte(',')
+		}
+		outputs[i].Text = b.String() + strings.Repeat("17,", 1000)
 	}
-	for _, family := range result.Families {
-		familyTotal += family.Probability
-	}
-	if math.Abs(total-1) > 1e-12 || math.Abs(familyTotal-1) > 1e-12 {
-		t.Fatal("probabilities must sum to one")
-	}
-	// Three copies of one output must preserve the ranking but use the
-	// three-query calibration. Adding a refusal must not change calibration.
-	one, err := Analyze(fixture.Outputs[:1])
+	capped, err := Analyze(outputs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	three, err := Analyze([]Output{fixture.Outputs[0], fixture.Outputs[0], fixture.Outputs[0]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	withRefusal, err := Analyze(append(append([]Output(nil), fixture.Outputs...), Output{Text: "refused", ExpectedCount: 300}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if one.Prediction != three.Prediction || three.Probability < one.Probability {
-		t.Fatal("sample-count calibration changed ranking or reduced confidence for identical samples")
-	}
-	if !reflect.DeepEqual(result, withRefusal) {
-		t.Fatal("invalid answers must not affect attribution")
+	if !reflect.DeepEqual(original, capped) {
+		t.Fatal("extra numbers changed ranking")
 	}
 }

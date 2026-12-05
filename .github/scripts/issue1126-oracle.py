@@ -63,8 +63,16 @@ else:
                     for shape in ("assistant", "tools", "encrypted", "combined")
                     for refusal in ("credential", "quota", "direct_error", "buffered_error", "buffered_failed")]
         required += [(handler, network + "/" + name) for name in (
+            "combined_credential_acceleration_off", "combined_credential_acceleration_on",
+            "combined_quota_acceleration_off", "combined_quota_acceleration_on",
             "owner_optout_and_legacy", "known_usage", "budget_zero", "no_eligible", "cancel", "delivered",
             "unknown_execution", "resource", "pointer_only", "generic_401", "short_throttle")]
+        http_terminal = "TestIssue1126HandlerHTTPStreamTerminalMatrix/"
+        required += [(handler, http_terminal + "combined_" + rejection + "_" + delivery + "_" + envelope + "_acceleration_off")
+                     for rejection in ("credential", "quota") for delivery in ("direct", "buffered")
+                     for envelope in ("error", "failed")]
+        required += [(handler, http_terminal + name) for name in (
+            "strict_credential_no_replay", "unknown_401_no_replay", "delivered_no_replay")]
         native = "TestIssue1126NativeFullHistorySameConnection/"
         required += [(handler, native + mode + "/" + refusal) for mode in ("ctx_pool", "passthrough")
                      for refusal in ("credential", "quota", "buffered_failed", "later_tool_turn", "B_ciphertext_rejected")]
@@ -80,6 +88,20 @@ else:
             "TestIssue1126HistoryFlagMatrix", "TestIssue1126CurrentTurnHistoryReconstruction",
             "TestIssue1126FullHistoryResourceAndToolBoundaries", "TestIssue1126HistorySourceDependencySurvivesPreviousPointer",
             "TestIssue1126QuotaUsageEvidence")]
+        required += [(service, "TestIssue1126QuotaResetErrorEnvelope/" + name) for name in (
+            "top_level", "nested_seconds", "nested_string_seconds", "nested_absolute", "top_level_priority",
+            "unknown_top_level", "null_top_level", "invalid_top_level", "top_level_without_reset",
+            "unknown_nested", "not_failed", "no_event_type", "no_recursive_search")]
+        required += [(service, "TestIssue1126HTTPQuotaResetObservationScope/" + name) for name in (
+            "no_headers", "expired_weekly", "fresh_weekly", "invalid_weekly",
+            "nonweekly", "missing_receipt", "native_ws", "top_level")]
+        required += [(service, "TestIssue1126HTTPQuotaResetMixedWindowScope/" + window + "_weekly/" + name)
+                     for window in ("primary", "secondary") for name in (
+                         "mixed_explicit_5h", "mixed_no_event_window", "mixed_weekly99", "mixed_weekly_zero",
+                         "explicit_5h_only", "explicit_weekly_only", "both_expired", "neighbor_low",
+                         "neighbor_unknown", "neighbor_missing_reset", "neighbor_unidentified", "neighbor_duplicate",
+                         "event_null", "event_string")]
+        required += [(service, "TestIssue1126NativeWSPassthroughObservationScope")]
         required += [(service + "/openai_ws_v2", "TestIssue1126BufferedRateLimitsDeliveryBoundary/" + name)
                      for name in ("rejected", "delivered")]
         recovery = "TestIssue1126RecoverableAuthRefreshRequiresFreshValidationAndEventFence/"

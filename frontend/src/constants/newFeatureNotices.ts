@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  opsErrorReportDetails: 'ops-error-report-details-20261204',
   moderationExcludedAccounts: 'moderation-excluded-accounts-20261202',
   codexHiddenAutoModes: 'codex-hidden-auto-modes-20261202',
   accountSchedulingThresholds: 'account-scheduling-thresholds-20261202',

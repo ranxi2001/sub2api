@@ -39,9 +39,15 @@ type openAIRecoveryToolCounts struct {
 }
 
 func inspectOpenAIWSCompletedTools(body []byte) (openAIRecoveryToolCounts, string) {
+	return inspectOpenAIWSCompletedToolInput(gjson.GetBytes(body, "input"))
+}
+
+// Share extraction only; Array semantics and diagnostic classification remain
+// independent of the broader tool-result continuation predicate.
+func inspectOpenAIWSCompletedToolInput(input gjson.Result) (openAIRecoveryToolCounts, string) {
 	d := openAIRecoveryToolCounts{observed: true}
 	calls, results := map[string]string{}, map[string]string{}
-	for _, item := range gjson.GetBytes(body, "input").Array() {
+	for _, item := range input.Array() {
 		// External input neither needs nor supplies a completed invocation.
 		if isStandaloneResponseInput(item) {
 			continue

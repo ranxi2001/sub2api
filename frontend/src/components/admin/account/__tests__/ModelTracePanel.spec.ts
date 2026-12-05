@@ -78,3 +78,39 @@ describe('ModelTracePanel', () => {
     unsupported.unmount()
   })
 })
+
+
+describe('lm-detector confidence states', () => {
+  it('keeps partial probabilities unavailable instead of showing zero percent', async () => {
+    const partial = structuredClone(record)
+    partial.analysis!.probability = null
+    partial.analysis!.candidates[0]!.probability = null
+    partial.analysis!.families = []
+    runModelTrace.mockResolvedValue(partial)
+    const wrapper = mountPanel()
+    await wrapper.get('[data-testid="modeltrace-start"]').trigger('click')
+    await flushPromises()
+    const result = wrapper.get('[data-testid="modeltrace-result"]')
+    expect(result.text()).toContain('—')
+    expect(result.text()).not.toContain('0.0%')
+    expect(result.find('[style]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('displays sequence rejection without a model prediction', async () => {
+    const rejected = structuredClone(record)
+    rejected.status = 'not_model'
+    rejected.analysis = { prediction: '', probability: null, used_outputs: 3, candidates: [], families: [], decision: 'not_model' }
+    runModelTrace.mockResolvedValue(rejected)
+    const wrapper = mountPanel()
+    await wrapper.get('[data-testid="modeltrace-start"]').trigger('click')
+    await flushPromises()
+    const result = wrapper.get('[data-testid="modeltrace-result"]')
+    expect(result.text()).toContain('modelTrace.notModelHint')
+    expect(result.text()).not.toContain('modelTrace.prediction')
+    wrapper.unmount()
+    const restored = mountPanel()
+    expect(restored.text()).toContain('modelTrace.status.not_model')
+    restored.unmount()
+  })
+})

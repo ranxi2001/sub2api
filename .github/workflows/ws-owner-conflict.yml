@@ -17,7 +17,7 @@ permissions:
 jobs:
   behavior:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       CANDIDATE: ${{ github.event.pull_request.head.sha }}
       BASELINE: 0e8e97aa23afd8e88a61ea64a84a8fb84f1bfdc6

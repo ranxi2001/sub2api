@@ -125,7 +125,7 @@ jobs:
           test ! -L "$target"
           test "$(git diff --name-only --diff-filter=D "$EXPECTED_HEAD_SHA" -- "$target")" = "$target"
           echo "$target owner=shared baseline=absent candidate=$candidate_blob actual=absent" >> "$RUNNER_TEMP/issue805-evidence/red-blobs.txt"
-          # These unrelated context-policy tests require newer production symbols.
+          # These unrelated context-policy/ops tests require newer production symbols.
           # Use their baseline versions only in this disposable RED checkout so
           # compilation can reach the unchanged Issue805 business assertions.
           for target in "${baseline_tests[@]}"; do

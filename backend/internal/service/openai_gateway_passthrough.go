@@ -2046,6 +2046,7 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffectsWithC
 			// 普通模型的流式 429 不能继承外层 HTTP 200 的全局 quota 快照；
 			// 只有 OAuth/SetupToken 的 Spark 配额 429 才需要保留 headers 读取明确的 5h/7d reset。
 			accountHeaders = openAIWSSemantic429Headers(account, model, headers)
+			payload = openAIHTTPStream429AccountErrorBody(ctx, account, model, headers, payload)
 		}
 		ctx = withTempUnschedStreamPhase(ctx, tempUnschedPhaseMidStreamLegacy)
 		return statusCode, s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, accountHeaders, payload, model)
@@ -2065,6 +2066,67 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffectsWithC
 		}
 		return statusCode, false
 	}
+}
+
+// Keep the HTTP receipt-time expiry guard local to account side effects. A later
+// nested terminal cannot extend an explicitly elapsed weekly observation; a
+// headerless refusal still owns its reset. The original event remains intact
+// for delivery, usage and replay classification, including native WS events.
+func openAIHTTPStream429AccountErrorBody(ctx context.Context, account *Account, model string, headers http.Header, payload []byte) []byte {
+	observed, ok := ctx.Value(openAI429HTTPObservedAtKey{}).(time.Time)
+	now := time.Now()
+	if !ok || observed.IsZero() || observed.After(now) || !isOpenAIOAuthAccount(account) || isCodexSparkModel(model) ||
+		gjson.GetBytes(payload, "type").String() != "response.failed" || gjson.GetBytes(payload, "error").Exists() {
+		return payload
+	}
+	if _, present, valid := openAI429WeeklyHeaderUsage(headers); !present || !valid {
+		return payload
+	}
+	if window := gjson.GetBytes(payload, "response.error.limit_window_minutes"); window.Exists() &&
+		(window.Type != gjson.Number || window.Float() != 7*24*60) {
+		return payload // An explicit nonweekly or unknown event scope owns its reset.
+	}
+	for _, window := range []string{"primary", "secondary"} {
+		prefix := "x-codex-" + window + "-"
+		minutes, _ := strconv.Atoi(headers.Get(prefix + "window-minutes"))
+		seconds, err := strconv.ParseInt(headers.Get(prefix+"reset-after-seconds"), 10, 64)
+		if minutes != 7*24*60 || err != nil || observed.Add(time.Duration(seconds)*time.Second).After(now) {
+			continue
+		}
+		for _, other := range []string{"primary", "secondary"} {
+			if other == window {
+				continue
+			}
+			otherPrefix := "x-codex-" + other + "-"
+			windows := headers.Values(otherPrefix + "window-minutes")
+			usage := headers.Values(otherPrefix + "used-percent")
+			resets := headers.Values(otherPrefix + "reset-after-seconds")
+			if len(windows)+len(usage)+len(resets) == 0 {
+				continue // The legacy expiry exception has no competing observation.
+			}
+			if len(windows) != 1 || len(usage) != 1 || len(resets) != 1 {
+				return payload
+			}
+			otherMinutes, windowErr := strconv.Atoi(windows[0])
+			used, usageErr := strconv.ParseFloat(usage[0], 64)
+			reset, resetErr := strconv.ParseInt(resets[0], 10, 64)
+			if windowErr != nil || otherMinutes <= 0 || usageErr != nil || !validOpenAI429Percent(used) ||
+				resetErr != nil || reset <= 0 || reset > 7*24*60*60 ||
+				(used >= 100 && observed.Add(time.Duration(reset)*time.Second).After(now)) {
+				return payload // Unknown or still-exhausted neighbors cannot be overruled by weekly expiry.
+			}
+		}
+		body, err := sjson.DeleteBytes(payload, "response.error.resets_at")
+		if err != nil {
+			return payload
+		}
+		body, err = sjson.DeleteBytes(body, "response.error.resets_in_seconds")
+		if err != nil {
+			return payload
+		}
+		return body
+	}
+	return payload
 }
 
 func openAIStreamFailedEventRetryableOnSameAccount(account *Account, payload []byte, message string) bool {

@@ -105,6 +105,11 @@ func (h *OpsHandler) GetErrorLogs(c *gin.Context) {
 	}
 
 	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize, UsageInsights: c.Query("usage_insights") == "true"}
+	filter.ReportLocale = c.GetHeader("Accept-Language")
+	if err := applyOpsErrorReportFilters(c, filter); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
 
 	if !startTime.IsZero() {
 		filter.StartTime = &startTime
