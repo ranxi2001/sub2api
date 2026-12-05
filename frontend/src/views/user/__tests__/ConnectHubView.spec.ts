@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({ list: vi.fn(), getById: vi.fn(), settings: vi.
 vi.mock('@/api/keys', () => ({ keysAPI: { list: mocks.list, getById: mocks.getById } }))
 vi.mock('@/api/auth', () => ({ authAPI: { getPublicSettings: mocks.settings } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
 const key = (id: number, platform = 'anthropic', rest = {}): ApiKey => ({
   id, name: `Fictional Key ${id}`, key: `fixture-only-${id}`, user_id: 41,
