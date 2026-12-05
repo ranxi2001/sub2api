@@ -13,6 +13,7 @@ const useCustomerSummaryStore = defineStore('customerSummary', () => {
   const error = ref<string | null>(null)
   const updatedAt = ref<number | null>(null)
   let epoch = 0
+  let logoutPending = false
   let request: AbortController | null = null
   let inflight: Promise<void> | null = null
   let forcedRefresh: Promise<void> | null = null
@@ -29,18 +30,21 @@ const useCustomerSummaryStore = defineStore('customerSummary', () => {
     updatedAt.value = null
   }
 
-  watch([() => auth.user?.id, () => auth.isAuthenticated], reset, { flush: 'sync' })
+  watch([() => auth.user?.id, () => auth.isAuthenticated], () => {
+    logoutPending = false
+    reset()
+  }, { flush: 'sync' })
   watch(() => auth.user?.balance, (balance, previous) => {
     if (previous !== undefined && balance !== undefined && balance !== previous && (stats.value || inflight)) {
       void refresh(true)
     }
   })
   // Clear at logout initiation, even while the revocation request is pending.
-  const unsubscribe = auth.$onAction(({ name }) => { if (name === 'logout') reset() }, true)
+  const unsubscribe = auth.$onAction(({ name }) => { if (name === 'logout') { logoutPending = true; reset() } }, true)
   onScopeDispose(() => { unsubscribe(); reset() })
 
   function refresh(force = false): Promise<void> {
-    if (!auth.isAuthenticated || auth.user?.id == null) {
+    if (logoutPending || !auth.isAuthenticated || auth.user?.id == null) {
       reset()
       return Promise.resolve()
     }

@@ -5,6 +5,8 @@ import { usageAPI, type UserDashboardStats } from '@/api/usage'
 import { useCustomerSummary } from '../useCustomerSummary'
 import { useAuthStore } from '@/stores/auth'
 
+const logoutRequest = vi.hoisted(() => ({ wait: () => Promise.resolve() }))
+
 vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardStats: vi.fn() } }))
 vi.mock('@/stores/auth', async () => {
   const { defineStore } = await import('pinia')
@@ -12,7 +14,7 @@ vi.mock('@/stores/auth', async () => {
   return { useAuthStore: defineStore('auth', () => {
   const user = ref<{ id: number; balance: number } | null>({ id: 1, balance: 10 })
   const isAuthenticated = computed(() => !!user.value)
-  async function logout() { user.value = null }
+  async function logout() { await logoutRequest.wait(); user.value = null }
   return { user, isAuthenticated, logout }
 }) }
 })
@@ -89,6 +91,26 @@ describe('shared customer summary', () => {
     useAuthStore().user!.balance = 30
     await nextTick(); await summary.refresh()
     expect(usageAPI.getDashboardStats).toHaveBeenCalledTimes(2)
+  })
+
+  it('blocks refresh throughout asynchronous logout revocation', async () => {
+    const revocation = deferred<void>()
+    logoutRequest.wait = () => revocation.promise
+    vi.mocked(usageAPI.getDashboardStats).mockResolvedValue(snapshot(4))
+    const summary = useCustomerSummary(), auth = useAuthStore()
+    await summary.refresh()
+    const exiting = auth.logout()
+    expect(auth.isAuthenticated).toBe(true)
+    expect(summary.stats.value).toBeNull()
+    await summary.refresh(true)
+    await summary.refresh()
+    expect(usageAPI.getDashboardStats).toHaveBeenCalledTimes(1)
+    expect(summary.stats.value).toBeNull()
+    revocation.resolve(); await exiting
+    auth.user = { id: 2, balance: 20 } as typeof auth.user
+    await summary.refresh()
+    expect(usageAPI.getDashboardStats).toHaveBeenCalledTimes(2)
+    logoutRequest.wait = () => Promise.resolve()
   })
 
   it('does not leak data between Pinia instances or start polling on its own', async () => {
