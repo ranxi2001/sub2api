@@ -1215,6 +1215,26 @@ func anthropicStreamErrorStatus(body []byte) int {
 	}
 }
 
+// disableQuotaExhaustedAccount 把额度耗尽的账号移出调度。
+// 使用与请求解耦的 context：客户端断开或流已失败时 ctx 往往已经取消，
+// 但摘号必须落库，否则下一次请求还会选中这个必然失败的账号。
+func disableQuotaExhaustedAccount(ctx context.Context, repo AccountRepository, account *Account) {
+	if repo == nil || account == nil || !account.Schedulable {
+		return
+	}
+	adminCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	// 先改内存副本，避免同一次请求内的后续判断再次认为它可调度。
+	account.Schedulable = false
+	if err := repo.SetSchedulable(adminCtx, account.ID, false); err != nil {
+		logger.LegacyPrintf("service.gateway",
+			"[Forward] quota exhausted but disabling account failed: account_id=%d err=%v", account.ID, err)
+		return
+	}
+	logger.LegacyPrintf("service.gateway",
+		"[Forward] quota exhausted, account removed from scheduling: account_id=%d", account.ID)
+}
+
 // sseStreamErrorEventFailover 把上游 HTTP 200 + SSE 流体内的 event:error 帧转为
 // UpstreamFailoverError：尚未向客户端写出内容且错误类型为 overloaded_error 时按 529
 // 处理并触发账号侧副作用。stream_incomplete 按 502 记录到 Ops，其余沿用 403。
@@ -1226,6 +1246,16 @@ func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin
 	errorType := gjson.GetBytes(body, "error.type").String()
 	if errorType == "stream_incomplete" {
 		semanticStatus = http.StatusBadGateway
+	}
+	// 上游额度/余额耗尽并不是本次请求的问题：在充值前，这个账号的每一条
+	// 请求都会失败。兼容型 upstream（多为 new-api 中转）习惯先回 200 开流，
+	// 再把 "用户额度不足/Insufficient user quota" 作为 event:error 塞进流里，
+	// 此时客户端已经收到 200，协议上无法为本单换号；但账号必须立刻退出调度，
+	// 否则下一单仍会按优先级选中它，形成"每单先撞废号"的死循环。
+	if account != nil && resp != nil {
+		if kind, _ := classifyAccountOpsFailure(account.Platform, http.StatusForbidden, resp.Header, body); kind == "balance_low" {
+			disableQuotaExhaustedAccount(ctx, s.accountRepo, account)
+		}
 	}
 	if !outputStarted && errorType == "overloaded_error" {
 		semanticStatus = 529
