@@ -136,6 +136,8 @@ let sequence = 0
 let preferredKeyId = Number(route.query.key) || null
 
 async function loadKeys() {
+  if (!auth.user?.id) return
+  const returnKeyId = preferredKeyId
   const request = ++sequence
   controller?.abort()
   controller = new AbortController()
@@ -148,8 +150,9 @@ async function loadKeys() {
       keysAPI.list(page.value, pageSize, { search: search.value.trim() }, { signal: controller.signal }),
       authAPI.getPublicSettings()
     ])
+    if (request !== sequence) return
     // The return path contains an ID only; fetch it through the authenticated API.
-    const preferred = preferredKeyId ? await keysAPI.getById(preferredKeyId) : null
+    const preferred = returnKeyId ? await keysAPI.getById(returnKeyId) : null
     if (request !== sequence) return
     settings.value = publicSettings
     if (publicSettings.hide_ccs_import_button && selectedClient.value === 'ccswitch') selectedClient.value = 'claude'
@@ -181,7 +184,8 @@ watch(selectedClient, () => {
   importAttempted.value = false
 })
 watch(selectedKeyId, () => { showManual.value = false; importAttempted.value = false; ccClient.value = 'claude' })
-watch(() => auth.user?.id, () => {
+watch(() => auth.user?.id, (_userId, previousUserId) => {
+  if (previousUserId !== undefined) preferredKeyId = null
   sequence++
   controller?.abort()
   keys.value = []
@@ -191,6 +195,9 @@ watch(() => auth.user?.id, () => {
   importAttempted.value = false
   page.value = 1
   search.value = ''
+  loading.value = false
+  error.value = false
+  total.value = 0
   if (auth.user?.id) void loadKeys()
 }, { immediate: true })
 onUnmounted(() => { sequence++; controller?.abort(); keys.value = []; settings.value = null })

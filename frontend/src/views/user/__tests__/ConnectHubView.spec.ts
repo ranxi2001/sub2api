@@ -128,6 +128,20 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     await flushPromises()
     expect(wrapper.text()).not.toContain('Fictional Key 20')
   })
+  it('does not start a returned-Key lookup after the owning account logs out', async () => {
+    let resolveOld!: (value: unknown) => void
+    mocks.list.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
+    const { wrapper } = await render('/connect?key=99')
+    mocks.auth.user = null
+    await flushPromises()
+    resolveOld(result([key(1)]))
+    await flushPromises()
+    expect(mocks.getById).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="connect-manual"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.list).toHaveBeenCalledTimes(1)
+  })
+
   it('links to the existing create form with a fixed return target', async () => {
     const { wrapper } = await render()
     expect(wrapper.get('[data-testid="connect-create"]').attributes('href')).toBe('/keys?create=1&returnTo=connect')

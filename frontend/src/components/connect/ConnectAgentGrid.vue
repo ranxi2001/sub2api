@@ -45,7 +45,7 @@ const emit = defineEmits<{ (event: 'update:modelValue', client: ConnectClient): 
 @media (hover: hover) and (pointer: fine) {
   .connect-agent-card:hover {
     transform: translateY(-2px);
-    border-color: rgb(var(--color-primary-500, 20 184 166));
+    @apply border-primary-400;
   }
 }
 
