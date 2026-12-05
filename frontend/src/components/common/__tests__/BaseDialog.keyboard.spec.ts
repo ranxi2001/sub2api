@@ -14,7 +14,7 @@ describe('BaseDialog keyboard navigation', () => {
     const wrapper = mount(BaseDialog, {
       attachTo: document.body,
       props: { show: true, title: 'Test', showCloseButton: false },
-      slots: { default: '<button disabled>Disabled</button><input id="first"><button id="last">Done</button>' }
+      slots: { default: '<button disabled>Disabled</button><div style="display:none"><button>Hidden</button></div><button tabindex="-2">Skipped</button><input id="first"><button id="last">Done</button>' }
     })
     await nextTick()
     const first = document.getElementById('first')!

@@ -67,9 +67,13 @@
 
 .customer-layout :is(button, a, input, select, textarea):focus-visible,
 .modal-content :is(button, a, input, select, textarea):focus-visible {
-  outline: 2px solid #0d9488;
-  outline-color: var(--color-primary-600, #0d9488);
+  outline: 2px solid rgb(var(--c-primary-700, 15 118 110));
   outline-offset: 2px;
+}
+
+.dark .customer-layout :is(button, a, input, select, textarea):focus-visible,
+.dark .modal-content :is(button, a, input, select, textarea):focus-visible {
+  outline-color: rgb(var(--c-primary-400, 45 212 191));
 }
 
 @media (prefers-reduced-motion: reduce) {

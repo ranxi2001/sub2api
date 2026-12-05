@@ -56,7 +56,6 @@ import { computed, watch, onMounted, onUnmounted, ref, nextTick } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import '@/styles/customer-mobile.css'
 
-
 // 生成唯一ID以避免多个对话框时ID冲突
 const dialogId = `modal-title-${++dialogIdCounter}`
 
@@ -141,10 +140,16 @@ const handleClose = () => {
 
 const focusableElements = () => Array.from(dialogRef.value?.querySelectorAll<HTMLElement>(
   'button, [href], input, select, textarea, [tabindex]'
-) ?? []).filter(element => !element.matches(':disabled, [tabindex="-1"], input[type="hidden"]')
-  && !element.closest('[hidden], [inert]')
-  && getComputedStyle(element).display !== 'none'
-  && getComputedStyle(element).visibility !== 'hidden')
+) ?? []).filter(element => {
+  if (element.tabIndex < 0 || element.matches(':disabled, input[type="hidden"]') || element.closest('[hidden], [inert]')) return false
+  // A v-show container may hide an otherwise focusable child.
+  for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+    const style = getComputedStyle(ancestor)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+    if (ancestor === dialogRef.value) break
+  }
+  return true
+})
 
 const handleKeydown = (event: KeyboardEvent) => {
   if (!props.show || [...openDialogs].pop() !== dialogId || event.defaultPrevented) return
@@ -193,9 +198,10 @@ watch(
         (focusableElements()[0] ?? dialogRef.value)?.focus()
       }
     } else {
+      const wasTopmost = [...openDialogs].pop() === dialogId
       updateScrollLock(false)
-      // 恢复之前的焦点
-      if (previousActiveElement && typeof previousActiveElement.focus === 'function') {
+      // Closing a parent behind another dialog must not steal the child's focus.
+      if (wasTopmost && previousActiveElement?.isConnected) {
         previousActiveElement.focus()
       }
       previousActiveElement = null
