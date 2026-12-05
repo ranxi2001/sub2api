@@ -48,6 +48,10 @@
           <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.category') }}</span>
           <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ t('usage.errors.categories.' + detail.category) }}</p>
         </div>
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('admin.usage.group') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.group_name || '-' }}</p>
+        </div>
         <!-- Platform -->
         <div>
           <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.platform') }}</span>
