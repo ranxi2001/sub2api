@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import type { UserDashboardStats } from '@/api/usage'
 import type { PlatformQuotaItem, UsageLog } from '@/types'
+import { applySiteTheme, DEFAULT_SITE_THEME, setColorModePreference, setThemePreset } from '@/composables/useSiteTheme'
+import { paletteHex } from '@/theme/palettes'
 
 const preferredMotion = ref('no-preference')
 const canUseBatchImage = ref(false)
@@ -68,6 +70,9 @@ const chartStubs = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
+  setThemePreset(null)
+  applySiteTheme(DEFAULT_SITE_THEME, { colorMode: true })
   preferredMotion.value = 'no-preference'
   canUseBatchImage.value = false
   publicSettings.usage_show_upstream_response_model_to_users = false
@@ -173,6 +178,23 @@ describe('SIGNAL dashboard accounting and access contracts', () => {
     expect(trend.props('animationDuration')).toBe(0)
     await wrapper.find('.signal-refresh').trigger('click')
     expect(wrapper.emitted('refresh')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('recolors an existing model chart on preset and mode changes without changing data or filters', async () => {
+    const models = [{ model: 'test', requests: 3, total_tokens: 42, actual_cost: 0.5, cost: 1 }]
+    const wrapper = mount(Charts, { props: { loading: false, startDate: '2026-12-01', endDate: '2026-12-06', granularity: 'day', trend: [], models } as any, global: { stubs: chartStubs } })
+    const doughnut = wrapper.findComponent({ name: 'Doughnut' })
+    setThemePreset('orange')
+    setColorModePreference('light')
+    await flushPromises()
+    expect(doughnut.props('data').datasets[0].backgroundColor[0]).toBe(paletteHex('orange', 700))
+    setColorModePreference('dark')
+    await flushPromises()
+    expect(doughnut.props('data').datasets[0].backgroundColor[0]).toBe(paletteHex('orange', 400))
+    expect(doughnut.props('data').datasets[0].data).toEqual([42])
+    expect(wrapper.props('startDate')).toBe('2026-12-01')
+    expect(wrapper.emitted('refresh')).toBeUndefined()
     wrapper.unmount()
   })
 

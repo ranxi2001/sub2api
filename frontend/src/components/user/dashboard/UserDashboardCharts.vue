@@ -57,6 +57,7 @@
 import './signal-dashboard.css'
 import { computed } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
+import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { useI18n } from 'vue-i18n'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
@@ -74,13 +75,14 @@ const props = defineProps<{ loading: boolean, startDate: string, endDate: string
 defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'dateRangeChange', 'granularityChange', 'refresh'])
 const { t } = useI18n()
 const preferredMotion = usePreferredReducedMotion()
+const chartColors = useThemeChartColors()
 const reducedMotion = computed(() => preferredMotion.value === 'reduce')
 
 const modelData = computed(() => !props.models?.length ? null : {
   labels: props.models.map((m: ModelStat) => m.model),
   datasets: [{
     data: props.models.map((m: ModelStat) => m.total_tokens),
-    backgroundColor: ['#14866e', '#5483a5', '#78867a', '#bd8741', '#526a66', '#a07684', '#65a69c', '#9ba4ab']
+    backgroundColor: chartColors.value.series
   }]
 })
 
