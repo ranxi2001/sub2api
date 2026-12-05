@@ -183,3 +183,37 @@ func TestToUserErrorRequestDetail_Nil(t *testing.T) {
 		t.Errorf("expected nil for nil input, got %+v", out)
 	}
 }
+
+func TestUserErrorDetailRequestIDWhitelist(t *testing.T) {
+	for _, kind := range []string{"api_error", "transport_error"} {
+		src := &OpsErrorLogDetail{OpsErrorLog: OpsErrorLog{
+			ID: 42, RequestID: "req-owned", ClientRequestID: "private-client-id",
+			UserEmail: "private@example.invalid", UpstreamEndpoint: "https://private.invalid",
+			Type: kind,
+		}, ErrorBody: `{ "error": { "reset_reason": "CANCEL", "headers": { "Authorization": "private-token" } } }`}
+		out := ToUserErrorRequestDetail(src)
+		if out.RequestID != "req-owned" {
+			t.Fatalf("%s: request ID missing", kind)
+		}
+		encoded, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(encoded, &fields); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"client_request_id", "user_email", "upstream_endpoint", "account_id", "api_key", "request_body"} {
+			if _, ok := fields[key]; ok {
+				t.Errorf("unexpected field %s", key)
+			}
+		}
+		if kind == "transport_error" && strings.Contains(out.ErrorBody, "private-token") {
+			t.Fatal("transport error body leaked credentials")
+		}
+		listJSON, _ := json.Marshal(ToUserErrorRequest(&src.OpsErrorLog))
+		if strings.Contains(string(listJSON), "request_id") {
+			t.Fatal("detail-only ID leaked into list")
+		}
+	}
+}

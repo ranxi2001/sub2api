@@ -40,7 +40,7 @@
 
         <template #cell-status="{ row }">
           <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="statusClass(row.status_code)">
-            {{ row.status_code || '-' }}
+            {{ formatErrorStatusLabel(row.status_code, t) }}
           </span>
         </template>
 
@@ -50,10 +50,10 @@
 
         <template #cell-message="{ row }">
           <span
-            v-if="row.message"
+            v-if="row.message || row.status_code === 499"
             class="block max-w-[280px] truncate text-sm text-gray-600 dark:text-gray-400"
-            :title="userErrorMessage(row, t)"
-          >{{ userErrorMessage(row, t) }}</span>
+            :title="formatErrorMessageForStatus(row.status_code, userErrorMessage(row, t), t)"
+          >{{ formatErrorMessageForStatus(row.status_code, userErrorMessage(row, t), t) }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
@@ -132,6 +132,8 @@ import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar.vue'
 import { formatDateTime } from '@/utils/format'
 import {
+  formatErrorStatusLabel,
+  formatErrorMessageForStatus,
   mapErrorSortKey,
   numericRequestTypeKind,
   requestTypeBadgeClass,

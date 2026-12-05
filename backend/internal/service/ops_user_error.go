@@ -135,9 +135,10 @@ func ToUserErrorRequest(e *OpsErrorLog) *UserErrorRequest {
 
 // UserErrorRequestDetail 是错误请求详情的脱敏视图(点击单行查看)。
 // 在 UserErrorRequest 基础上额外暴露 error_body(上游错误响应正文)与 upstream_status_code;
-// 仍严禁任何内部/敏感字段。
+// request_id 是用户自有请求的网关关联 ID；仍严禁任何内部/敏感字段。
 type UserErrorRequestDetail struct {
 	ResetReason string `json:"reset_reason,omitempty"`
+	RequestID   string `json:"request_id,omitempty"`
 	UserErrorRequest
 	ErrorBody          string `json:"error_body"`
 	UpstreamStatusCode *int   `json:"upstream_status_code,omitempty"`
@@ -160,10 +161,11 @@ func ToUserErrorRequestDetail(e *OpsErrorLogDetail) *UserErrorRequestDetail {
 		base.Message = openAIHTTP2PeerResetMessage(reason)
 		failure := &OpsTransportFailure{ResetReason: reason}
 		body, _ := json.Marshal(map[string]any{"error": failure.ErrorFields()})
-		return &UserErrorRequestDetail{UserErrorRequest: *base, ErrorBody: string(body), ResetReason: reason}
+		return &UserErrorRequestDetail{UserErrorRequest: *base, RequestID: e.RequestID, ErrorBody: string(body), ResetReason: reason}
 	}
 	return &UserErrorRequestDetail{
 		UserErrorRequest:   *base,
+		RequestID:          e.RequestID,
 		ErrorBody:          e.ErrorBody,
 		UpstreamStatusCode: e.UpstreamStatusCode,
 	}
