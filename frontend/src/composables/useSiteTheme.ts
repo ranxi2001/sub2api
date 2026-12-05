@@ -3,13 +3,10 @@ import {
   CHROMATIC_PALETTE_NAMES,
   NEUTRAL_PALETTE_NAMES,
   PALETTE_SHADES,
-  paletteColor,
   paletteHex,
   paletteRgbChannels,
-  type ChromaticPaletteName,
   type NeutralPaletteName,
   type PaletteName,
-  type PaletteShade
 } from '@/theme/palettes'
 
 export const THEME_PRIMARY_OPTIONS = ['black', ...CHROMATIC_PALETTE_NAMES] as const
@@ -33,8 +30,8 @@ export interface SiteThemeSettings {
 }
 
 export const DEFAULT_SITE_THEME: Readonly<SiteThemeSettings> = Object.freeze({
-  theme_primary: 'black',
-  theme_neutral: 'neutral',
+  theme_primary: 'teal',
+  theme_neutral: 'slate',
   theme_radius: 0.375,
   theme_font: 'system',
   theme_default_mode: 'system'
@@ -46,9 +43,8 @@ const SYSTEM_FONT_STACK = "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe 
 /**
  * Font-family stacks only; nothing is downloaded (Google Fonts is blocked for
  * mainland China visitors). Self-hosted @font-face files for Public Sans, Inter
- * and Noto Sans SC are added at integration; until then a visitor without the
- * font installed gets the system fallbacks. `system` writes nothing, so the
- * stylesheet's own font stack stays in charge.
+ * and Noto Sans SC are not bundled; visitors without these fonts installed
+ * get the system fallback. No external font requests are made.
  */
 export const THEME_FONT_STACKS: Readonly<Record<ThemeFont, string | null>> = {
   system: null,
@@ -76,89 +72,49 @@ export function normalizeSiteTheme(input: unknown): SiteThemeSettings {
   }
 }
 
-// The console's --signal-* tokens live on these elements (styles/console-studio.css),
-// so they are overridden there rather than on :root.
-const CONSOLE_SCOPE = ':is(.console-signal, body:has(.console-signal) > .modal-overlay, body:has(.console-signal) > .dialog-overlay, body:has(.console-signal) > .select-dropdown-portal, body:has(.console-signal) > .account-popover)'
-// html:root.* outranks every :root / .dark / html:not(.dark) rule in the stylesheets
-// regardless of load order (Vite may inject route CSS after this element).
-const LIGHT = 'html:root:not(.dark)'
-const DARK = 'html:root.dark'
-
 type Vars = Record<string, string>
-
 function rule(selector: string, vars: Vars): string {
   return `${selector}{${Object.entries(vars).map(([name, value]) => `${name}:${value};`).join('')}}`
 }
-
-function scale(prefix: string, palette: PaletteName, value: (palette: PaletteName, shade: PaletteShade) => string): Vars {
-  return Object.fromEntries(PALETTE_SHADES.map((shade) => [`${prefix}-${shade}`, value(palette, shade)]))
+function scale(prefix: string, palette: PaletteName): Vars {
+  return Object.fromEntries(PALETTE_SHADES.map(shade => [`${prefix}-${shade}`, paletteRgbChannels(palette, shade)]))
 }
 
-/**
- * Builds the theme stylesheet from allowlisted settings. Default values for
- * radius, font and the black primary write nothing that the existing
- * stylesheets define, so the default theme keeps the current look. With the
- * black primary, dark mode gets no primary variables at all: the night theme
- * (rose buttons, dark --c-primary-*, --signal-accent) stays exactly as styled.
- */
+/** Tailwind v3 utilities and the imported dashboard share the same palette. */
 export function buildSiteThemeCss(input: unknown): string {
   const theme = normalizeSiteTheme(input)
+  const primary = theme.theme_primary === 'black' ? theme.theme_neutral : theme.theme_primary
   const neutral = theme.theme_neutral
-  const chromatic: ChromaticPaletteName | null = theme.theme_primary === 'black' ? null : theme.theme_primary
-  const primary: PaletteName = chromatic ?? neutral
-  const neutralScale = scale('--ui-color-neutral', neutral, paletteColor)
-  const light: Vars = {
-    ...scale('--ui-color-primary', primary, paletteColor),
-    ...neutralScale,
-    '--ui-primary': chromatic ? 'var(--ui-color-primary-500)' : paletteColor(neutral, 900)
+  const common: Vars = {
+    ...scale('--c-primary', primary), ...scale('--c-neutral', neutral),
+    '--ui-radius': `${theme.theme_radius}rem`,
+    '--font-sans': THEME_FONT_STACKS[theme.theme_font] ?? SYSTEM_FONT_STACK,
+    ...Object.fromEntries(PALETTE_SHADES.map(shade => [`--ui-color-neutral-${shade}`, paletteHex(neutral, shade)])),
   }
-  const dark: Vars = chromatic
-    ? { ...scale('--ui-color-primary', chromatic, paletteColor), ...neutralScale, '--ui-primary': 'var(--ui-color-primary-400)' }
-    : { ...neutralScale }
-  if (theme.theme_radius !== DEFAULT_SITE_THEME.theme_radius) {
-    light['--ui-radius'] = dark['--ui-radius'] = `${theme.theme_radius}rem`
-  }
-  const fontStack = THEME_FONT_STACKS[theme.theme_font]
-  if (fontStack) light['--font-sans'] = dark['--font-sans'] = fontStack
-
-  const rules: string[] = []
-  if (chromatic) {
-    const hex = (shade: PaletteShade) => paletteHex(chromatic, shade)
-    const rgb = (shade: PaletteShade, alpha: number) => `rgb(${paletteRgbChannels(chromatic, shade)} / ${alpha})`
-    const legacy = scale('--c-primary', chromatic, paletteRgbChannels)
-    Object.assign(light, legacy, {
-      '--ui-sakura': hex(400),
-      '--ui-halo': `0 0 0 3px ${rgb(400, 0.5)}`,
-      '--ui-btn': `linear-gradient(180deg, ${hex(600)} 0%, ${hex(700)} 100%)`,
-      '--ui-btn-hover': `linear-gradient(180deg, ${hex(500)} 0%, ${hex(600)} 100%)`
+  const rules = [false, true].map(dark => {
+    const accent = paletteHex(primary, dark ? 400 : 700)
+    return rule(dark ? 'html:root.dark' : 'html:root:not(.dark)', {
+      ...common,
+      '--ui-primary': accent,
+      '--signal-text': paletteHex(neutral, dark ? 100 : 900),
+      '--signal-muted': paletteHex(neutral, dark ? 400 : 600),
+      '--signal-line': paletteHex(neutral, dark ? 700 : 200),
+      '--signal-bg': paletteHex(neutral, dark ? 950 : 50),
+      '--signal-surface': dark ? paletteHex(neutral, 900) : '#ffffff',
+      '--signal-accent': accent,
+      '--signal-command': paletteHex(primary, 700),
+      '--signal-command-hover': paletteHex(primary, 800),
+      '--signal-command-text': '#ffffff',
+      '--signal-nav-active': `rgb(${paletteRgbChannels(primary, dark ? 400 : 600)} / 0.12)`,
+      '--signal-nav-active-text': accent,
+      '--signal-hero-mark': accent,
+      '--chart-primary': accent,
     })
-    Object.assign(dark, legacy)
-    rules.push(rule(`${LIGHT} ${CONSOLE_SCOPE}`, {
-      '--signal-accent': hex(600),
-      '--signal-command': hex(600),
-      '--signal-command-hover': hex(700),
-      '--signal-sakura': hex(400),
-      '--signal-hero-mark': hex(500)
-    }))
-    rules.push(rule(`${DARK} ${CONSOLE_SCOPE}`, {
-      '--signal-accent': hex(400),
-      '--signal-on-accent': hex(950),
-      '--signal-accent-soft': rgb(400, 0.16),
-      '--signal-command': hex(400),
-      '--signal-command-text': hex(950),
-      '--signal-command-hover': hex(300),
-      '--signal-nav-active': rgb(400, 0.16),
-      '--signal-nav-active-text': hex(200),
-      '--signal-nav-brand': hex(200),
-      '--signal-hero-mark': hex(300),
-      '--signal-sakura': hex(400)
-    }))
-  }
-  rules.unshift(rule(LIGHT, light), rule(DARK, dark))
-  if (fontStack) rules.push(`html:root,html:root ${CONSOLE_SCOPE}{font-family:var(--font-sans);}`)
+  })
   return rules.join('\n')
 }
 const appliedTheme = ref<SiteThemeSettings>({ ...DEFAULT_SITE_THEME })
+const renderedTheme = ref<SiteThemeSettings>({ ...DEFAULT_SITE_THEME })
 
 function writeTheme(theme: SiteThemeSettings): void {
   if (typeof document === 'undefined') return
@@ -169,6 +125,7 @@ function writeTheme(theme: SiteThemeSettings): void {
     style.id = SITE_THEME_STYLE_ID
     document.head.appendChild(style)
   }
+  renderedTheme.value = theme
   style.textContent = buildSiteThemeCss(theme)
 }
 
@@ -225,7 +182,7 @@ function watchColorMode(): void {
   // With "system" in force, follow the OS switching between light and dark.
   const query = typeof window.matchMedia === 'function' ? window.matchMedia(DARK_QUERY) : null
   query?.addEventListener?.('change', () => {
-    if ((savedVisitorMode() ?? appliedTheme.value.theme_default_mode) === 'system') setDark(systemPrefersDark())
+    if ((visitorMode.value ?? appliedTheme.value.theme_default_mode) === 'system') setDark(systemPrefersDark())
   })
 }
 
@@ -241,7 +198,7 @@ export interface ApplySiteThemeOptions {
 export function applySiteTheme(input: unknown, options: ApplySiteThemeOptions = {}): SiteThemeSettings {
   const theme = normalizeSiteTheme(input)
   appliedTheme.value = theme
-  writeTheme(theme)
+  writeTheme(visitorTheme(theme))
   if (options.colorMode) {
     watchColorMode()
     visitorMode.value = savedVisitorMode()
@@ -270,6 +227,10 @@ export function restoreSiteTheme(options: ApplySiteThemeOptions = {}): SiteTheme
 export function useSiteTheme() {
   return {
     theme: readonly(appliedTheme),
+    renderedTheme: readonly(renderedTheme),
+    effectiveTheme: computed(() => visitorTheme(appliedTheme.value)),
+    preset: readonly(visitorPreset),
+    setPreset: setThemePreset,
     apply: applySiteTheme,
     preview: previewSiteTheme,
     previewMode: previewSiteThemeMode,
@@ -278,15 +239,16 @@ export function useSiteTheme() {
 }
 
 /** Saves the visitor's light / dark / system choice and applies it at once. */
-export function setColorModePreference(mode: ThemeMode): void {
-  const next = pick(THEME_MODE_OPTIONS, mode, DEFAULT_SITE_THEME.theme_default_mode)
+export function setColorModePreference(mode: ThemeMode | null): void {
+  const next = mode === null ? null : pick(THEME_MODE_OPTIONS, mode, DEFAULT_SITE_THEME.theme_default_mode)
   try {
-    localStorage.setItem('theme', next)
+    if (next === null) localStorage.removeItem('theme')
+    else localStorage.setItem('theme', next)
   } catch {
     // Private mode: the choice still applies to this page.
   }
   visitorMode.value = next
-  setDark(modeIsDark(next))
+  setDark(modeIsDark(next ?? appliedTheme.value.theme_default_mode))
 }
 
 /** Flips whatever mode is in force now (read from <html>) and saves the result. */
@@ -305,8 +267,53 @@ export function useSiteColorMode() {
   visitorMode.value = savedVisitorMode()
   return {
     isDark: readonly(htmlDark),
+    override: readonly(visitorMode),
     preference: computed<ThemeMode>(() => visitorMode.value ?? appliedTheme.value.theme_default_mode),
     setPreference: setColorModePreference,
     toggle: toggleColorMode
   }
+}
+
+// A preset is a visitor override; the administrator's settings remain independent.
+export const THEME_PRESETS = [
+  { id: 'orange', primary: 'orange', neutral: 'stone', zh: '暖橙', en: 'Warm orange' },
+  { id: 'teal', primary: 'teal', neutral: 'slate', zh: '青绿', en: 'Teal' },
+  { id: 'blue', primary: 'blue', neutral: 'slate', zh: '海蓝', en: 'Ocean blue' },
+  { id: 'violet', primary: 'violet', neutral: 'zinc', zh: '柔紫', en: 'Soft violet' },
+  { id: 'graphite', primary: 'black', neutral: 'neutral', zh: '石墨', en: 'Graphite' },
+] as const
+export type ThemePreset = typeof THEME_PRESETS[number]['id']
+function readPreset(): ThemePreset | null {
+  try {
+    const value = localStorage.getItem('site-theme-preset')
+    return THEME_PRESETS.find(p => p.id === value)?.id ?? null
+  } catch { return null }
+}
+const visitorPreset = ref<ThemePreset | null>(readPreset())
+export function presetTheme(id: string, base: SiteThemeSettings): SiteThemeSettings {
+  const preset = THEME_PRESETS.find(p => p.id === id)
+  return preset ? { ...base, theme_primary: preset.primary, theme_neutral: preset.neutral } : base
+}
+function visitorTheme(base: SiteThemeSettings): SiteThemeSettings {
+  return visitorPreset.value ? presetTheme(visitorPreset.value, base) : base
+}
+export function setThemePreset(id: string | null): void {
+  visitorPreset.value = THEME_PRESETS.find(p => p.id === id)?.id ?? null
+  try {
+    if (visitorPreset.value) localStorage.setItem('site-theme-preset', visitorPreset.value)
+    else localStorage.removeItem('site-theme-preset')
+  } catch { /* The current tab still applies preferences when storage is unavailable. */ }
+  writeTheme(visitorTheme(appliedTheme.value))
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key === 'site-theme-preset' || event.key === null) {
+      visitorPreset.value = readPreset()
+      writeTheme(visitorTheme(appliedTheme.value))
+    }
+    if (event.key === 'theme' || event.key === null) {
+      visitorMode.value = savedVisitorMode()
+      setDark(resolveSiteThemeDark(appliedTheme.value))
+    }
+  })
 }

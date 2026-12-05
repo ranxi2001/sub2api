@@ -7,6 +7,12 @@
     <div class="space-y-5 p-6" :aria-busy="loading || saving">
       <p v-if="loading" role="status" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
       <template v-else>
+        <fieldset class="flex flex-wrap gap-2" :disabled="saving || loadFailed">
+          <legend class="mb-2 text-sm font-medium">{{ locale.startsWith('zh') ? '预制主题' : 'Theme presets' }}</legend>
+          <button v-for="preset in THEME_PRESETS" :key="preset.id" type="button" class="btn btn-secondary btn-sm" @click="applyPreset(preset.id)">
+            {{ locale.startsWith('zh') ? preset.zh : preset.en }}
+          </button>
+        </fieldset>
         <div class="divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
           <div v-for="row in rows" :key="row.field" :data-testid="`site-theme-row-${row.field}`">
             <button
@@ -97,6 +103,7 @@ import {
   type ThemeFont,
   type ThemePrimary
 } from '@/composables/useSiteTheme'
+import { THEME_PRESETS, presetTheme } from '@/composables/useSiteTheme'
 import { paletteHex, type PaletteName, type PaletteShade } from '@/theme/palettes'
 import { useAppStore } from '@/stores'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -111,7 +118,7 @@ const FONT_LABEL_KEYS: Record<ThemeFont, string> = { system: 'system', 'public-s
 
 const emit = defineEmits<{ save: [theme: SiteThemeSettings] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const appStore = useAppStore()
 const loading = ref(true)
 const saving = ref(false)
@@ -127,8 +134,8 @@ function swatch(palette: PaletteName, lightShade: PaletteShade, darkShade: Palet
   return { '--swatch-light': paletteHex(palette, lightShade), '--swatch-dark': paletteHex(palette, darkShade) }
 }
 
-// Black keeps the stylesheet's night theme in dark mode, whose accent is this rose.
-const NIGHT_ACCENT = '#e89ab3'
+// Graphite uses a neutral accent in both modes.
+const NIGHT_ACCENT = '#a3a3a3'
 
 function primarySwatch(value: ThemePrimary): Record<string, string> {
   if (value === 'black') return { '--swatch-light': paletteHex(draft.value.theme_neutral, 900), '--swatch-dark': NIGHT_ACCENT }
@@ -208,15 +215,21 @@ function resetToDefault() {
   if (modePreviewed) previewSiteThemeMode(draft.value.theme_default_mode)
 }
 
+function applyPreset(id: string) {
+  draft.value = presetTheme(id, draft.value)
+  preview(draft.value)
+}
+
 async function save() {
   if (saving.value || loadFailed.value) return
   saving.value = true
   error.value = ''
   try {
-    const theme = normalizeSiteTheme(await updateSiteTheme({ ...draft.value }))
+    const theme = normalizeSiteTheme(await updateSiteTheme(Object.fromEntries(FIELDS.filter(field => draft.value[field] !== saved.value[field]).map(field => [field, draft.value[field]]))))
     saved.value = theme
     draft.value = { ...theme }
-    applySiteTheme(theme)
+    if (appStore.cachedPublicSettings) Object.assign(appStore.cachedPublicSettings, theme)
+    applySiteTheme(theme, { colorMode: true })
     appStore.showSuccess(t('admin.settings.siteTheme.saved'))
     emit('save', theme)
   } catch (err) {
@@ -277,7 +290,7 @@ onBeforeUnmount(() => {
   background: var(--ui-primary, #171717);
   color: #ffffff;
 }
-/* Black writes no dark primary, so fall back to the stylesheet's night rose. */
+/* Dark preview uses light accent on a dark foreground. */
 .dark .site-theme-preview-button {
   background: var(--ui-primary, rgb(var(--c-primary-400)));
   color: var(--ui-color-neutral-900, #171717);

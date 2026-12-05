@@ -10,9 +10,12 @@ import {
   restoreSiteTheme,
   toggleColorMode,
   useSiteColorMode,
-  useSiteTheme
+  useSiteTheme,
+  setThemePreset,
+  THEME_PRESETS,
+  presetTheme
 } from '../useSiteTheme'
-import { paletteColor, paletteHex, paletteRgbChannels } from '@/theme/palettes'
+import { paletteHex, paletteRgbChannels } from '@/theme/palettes'
 
 function css(): string {
   return document.getElementById(SITE_THEME_STYLE_ID)?.textContent ?? ''
@@ -41,6 +44,7 @@ describe('useSiteTheme', () => {
   beforeEach(() => {
     localStorage.clear()
     document.documentElement.classList.remove('dark')
+    setThemePreset(null)
     applySiteTheme(DEFAULT_SITE_THEME)
   })
 
@@ -49,51 +53,57 @@ describe('useSiteTheme', () => {
     document.getElementById(SITE_THEME_STYLE_ID)?.remove()
   })
 
-  it('default theme: Nuxt UI tokens in light, no primary at all in dark, legacy tokens untouched', () => {
-    const out = css()
-    const light = block(out, 'html:root:not(.dark){')
-    const dark = block(out, 'html:root.dark{')
-    expect(light.startsWith(`html:root:not(.dark){--ui-color-primary-50:${paletteColor('neutral', 50)};`)).toBe(true)
-    expect(light).toContain(`--ui-primary:${paletteColor('neutral', 900)};`)
-    // Black keeps today's night theme: dark mode only gets the neutral scale.
-    expect(dark).toContain(`--ui-color-neutral-950:${paletteColor('neutral', 950)};`)
-    expect(dark).not.toContain('primary')
-    for (const token of ['--c-primary-', '--signal-', '--ui-radius', '--font-sans', 'font-family']) {
-      expect(out).not.toContain(token)
+  it('defaults to teal and supplies surfaces, controls and chart colors in both modes', () => {
+    expect(DEFAULT_SITE_THEME.theme_primary).toBe('teal')
+    for (const preset of THEME_PRESETS) {
+      const out = buildSiteThemeCss(presetTheme(preset.id, { ...DEFAULT_SITE_THEME }))
+      const primary = preset.primary === 'black' ? preset.neutral : preset.primary
+      for (const dark of [false, true]) {
+        const rule = block(out, dark ? 'html:root.dark{' : 'html:root:not(.dark){')
+        expect(rule).toContain(`--chart-primary:${paletteHex(primary, dark ? 400 : 700)};`)
+        expect(rule).toContain(`--c-primary-600:${paletteRgbChannels(primary, 600)};`)
+        expect(rule).toContain(`--signal-bg:${paletteHex(preset.neutral, dark ? 950 : 50)};`)
+        expect(rule).toContain('--signal-command-text:#ffffff;')
+      }
+      expectNoFontDownload(out)
     }
-    expectNoFontDownload(out)
   })
 
-  it('applies a chromatic primary to both modes: Nuxt UI, the legacy --c-primary scale and the console tokens', () => {
-    const out = buildSiteThemeCss({ ...DEFAULT_SITE_THEME, theme_primary: 'sakura', theme_neutral: 'zinc' })
-    const light = block(out, 'html:root:not(.dark){')
-    const dark = block(out, 'html:root.dark{')
-    expect(light).toContain('--ui-primary:var(--ui-color-primary-500);')
-    expect(dark).toContain('--ui-primary:var(--ui-color-primary-400);')
-    for (const rule of [light, dark]) {
-      expect(rule).toContain(`--ui-color-primary-400:${paletteColor('sakura', 400)};`)
-      expect(rule).toContain(`--ui-color-neutral-500:${paletteColor('zinc', 500)};`)
-      expect(rule).toContain(`--c-primary-600:${paletteRgbChannels('sakura', 600)};`)
-    }
-    expect(block(out, 'html:root:not(.dark) :is(.console-signal,')).toContain(`--signal-accent:${paletteHex('sakura', 600)};`)
-    expect(block(out, 'html:root.dark :is(.console-signal,')).toContain(`--signal-accent:${paletteHex('sakura', 400)};`)
-  })
-
-  it('writes radius and a font stack only when they differ from the default, without downloading fonts', () => {
+  it('uses local fonts only and clears a previous font/radius override', () => {
     applySiteTheme({ ...DEFAULT_SITE_THEME, theme_radius: 0, theme_font: 'inter' })
     expect(css()).toContain('--ui-radius:0rem;')
     expect(css()).toContain("--font-sans:'Inter', system-ui")
-    expect(css()).toContain("'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;")
-    expect(css()).toContain('html:root,html:root :is(.console-signal,')
     expectNoFontDownload(css())
-
-    applySiteTheme({ ...DEFAULT_SITE_THEME, theme_font: 'noto-sans-sc' })
-    expect(document.querySelectorAll(`#${SITE_THEME_STYLE_ID}`)).toHaveLength(1)
-    expect(css()).toContain("--font-sans:'Noto Sans SC', system-ui")
-    expectNoFontDownload(css())
-
     applySiteTheme(DEFAULT_SITE_THEME)
-    expect(css()).not.toContain('--font-sans')
+    expect(css()).toContain('--ui-radius:0.375rem;')
+    expect(css()).not.toContain("--font-sans:'Inter'")
+    expect(document.querySelectorAll(`#${SITE_THEME_STYLE_ID}`)).toHaveLength(1)
+  })
+
+  it('keeps visitor presets independent from site settings and restores the latest default', () => {
+    const state = useSiteTheme()
+    setThemePreset('orange')
+    applySiteTheme({ ...DEFAULT_SITE_THEME, theme_primary: 'blue' })
+    expect(state.theme.value.theme_primary).toBe('blue')
+    expect(state.effectiveTheme.value.theme_primary).toBe('orange')
+    expect(localStorage.getItem('site-theme-preset')).toBe('orange')
+    previewSiteTheme({ ...DEFAULT_SITE_THEME, theme_primary: 'violet' })
+    restoreSiteTheme()
+    expect(css()).toContain(paletteHex('orange', 700))
+    setThemePreset(null)
+    expect(css()).toContain(paletteHex('blue', 700))
+    expect(localStorage.getItem('site-theme-preset')).toBeNull()
+    setThemePreset('invalid')
+    expect(state.effectiveTheme.value.theme_primary).toBe('blue')
+  })
+
+  it('syncs cross-tab presets and invalid saved values fall back to the site', () => {
+    localStorage.setItem('site-theme-preset', 'violet')
+    window.dispatchEvent(new StorageEvent('storage', { key: 'site-theme-preset' }))
+    expect(useSiteTheme().preset.value).toBe('violet')
+    localStorage.setItem('site-theme-preset', 'invalid')
+    window.dispatchEvent(new StorageEvent('storage', { key: 'site-theme-preset' }))
+    expect(useSiteTheme().preset.value).toBeNull()
   })
 
   it('never writes a value outside the allowlist', () => {
@@ -120,11 +130,11 @@ describe('useSiteTheme', () => {
     const { theme } = useSiteTheme()
     applySiteTheme({ ...DEFAULT_SITE_THEME, theme_primary: 'green' })
     previewSiteTheme({ ...DEFAULT_SITE_THEME, theme_primary: 'violet' })
-    expect(css()).toContain(paletteColor('violet', 500))
+    expect(css()).toContain(paletteHex('violet', 700))
     expect(theme.value.theme_primary).toBe('green')
     restoreSiteTheme()
-    expect(css()).toContain(paletteColor('green', 500))
-    expect(css()).not.toContain(paletteColor('violet', 500))
+    expect(css()).toContain(paletteHex('green', 700))
+    expect(css()).not.toContain(paletteHex('violet', 700))
   })
 
   it('applies the default mode at startup unless the visitor chose light or dark', () => {

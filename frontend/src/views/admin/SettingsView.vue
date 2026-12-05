@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-6xl space-y-6">
-      <AdminPageHeader :title="t('admin.settings.title')" :description="t('admin.settings.description')" />
+      <div><h1 class="text-2xl font-bold">{{ t('admin.settings.title') }}</h1><p class="mt-1 text-gray-500">{{ t('admin.settings.description') }}</p></div>
       <!-- Loading State -->
       <div v-if="loading" class="flex items-center justify-center py-12">
         <div
@@ -20,6 +20,7 @@
           >
             <div class="settings-tabs">
               <template v-for="tab in settingsTabs" :key="tab.key">
+                <NewFeatureBadge v-if="tab.key === 'appearance'" :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" class="settings-tab-badge" />
                 <button
                   :id="`settings-tab-${tab.key}`"
                   type="button"
@@ -9614,6 +9615,7 @@
 
         <!-- Tab: Appearance (site theme; the panel loads and saves on its own) -->
         <div v-if="activeTab === 'appearance'" data-testid="settings-appearance">
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" />
           <ThemeCustomizer />
         </div>
 

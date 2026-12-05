@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ThemeCustomizer from '../ThemeCustomizer.vue'
 import { DEFAULT_SITE_THEME, SITE_THEME_STYLE_ID, applySiteTheme } from '@/composables/useSiteTheme'
-import { paletteColor } from '@/theme/palettes'
+import { paletteHex, paletteRgbChannels } from '@/theme/palettes'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 
 const { getTheme, updateTheme, showSuccess } = vi.hoisted(() => ({ getTheme: vi.fn(), updateTheme: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/api/admin/siteTheme', () => ({ getSiteTheme: getTheme, updateSiteTheme: updateTheme }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showSuccess }) }))
-vi.mock('vue-i18n', async (original) => ({ ...(await original<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (original) => ({ ...(await original<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh' } }) }))
 
 const stored = { theme_primary: 'green', theme_neutral: 'zinc', theme_radius: 0.25, theme_font: 'inter', theme_default_mode: 'light' }
 
@@ -34,7 +34,7 @@ describe('ThemeCustomizer', () => {
     document.documentElement.classList.remove('dark')
     applySiteTheme(DEFAULT_SITE_THEME)
     getTheme.mockResolvedValue({ ...stored })
-    updateTheme.mockImplementation(async (value) => value)
+    updateTheme.mockImplementation(async (value) => ({ ...stored, ...value }))
   })
 
   afterEach(() => {
@@ -63,17 +63,17 @@ describe('ThemeCustomizer', () => {
     expect(wrapper.get('[data-testid="site-theme-save"]').attributes('disabled')).toBeDefined()
   })
 
-  it('previews a selection live and saves the whole draft', async () => {
+  it('previews live and saves only changed fields without overwriting another editor', async () => {
     const wrapper = await render()
-    expect(css()).toContain(paletteColor('green', 500))
+    expect(css()).toContain(paletteHex('green', 700))
     await wrapper.get('[data-value="sakura"]').trigger('click')
-    expect(css()).toContain(`--ui-color-primary-400:${paletteColor('sakura', 400)};`)
+    expect(css()).toContain(`--c-primary-400:${paletteRgbChannels('sakura', 400)};`)
     expect(wrapper.get('[data-value="sakura"]').attributes('aria-checked')).toBe('true')
 
     await wrapper.get('[data-testid="site-theme-save"]').trigger('click')
     await flushPromises()
     const theme = { ...stored, theme_primary: 'sakura' }
-    expect(updateTheme).toHaveBeenCalledWith(theme)
+    expect(updateTheme).toHaveBeenCalledWith({ theme_primary: 'sakura' })
     expect(wrapper.emitted('save')?.[0]).toEqual([theme])
     expect(showSuccess).toHaveBeenCalledOnce()
     expect(wrapper.get('[data-testid="site-theme-save"]').attributes('disabled')).toBeDefined()
@@ -83,8 +83,8 @@ describe('ThemeCustomizer', () => {
     const wrapper = await render()
     await wrapper.get('[data-testid="site-theme-reset"]').trigger('click')
     expect(updateTheme).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-value="black"]').attributes('aria-checked')).toBe('true')
-    expect(css()).toContain(`--ui-color-neutral-500:${paletteColor('neutral', 500)};`)
+    expect(wrapper.get('[data-value="teal"]').attributes('aria-checked')).toBe('true')
+    expect(css()).toContain(`--ui-color-neutral-500:${paletteHex('slate', 500)};`)
     await wrapper.get('[data-testid="site-theme-save"]').trigger('click')
     await flushPromises()
     expect(updateTheme).toHaveBeenCalledWith({ ...DEFAULT_SITE_THEME })
@@ -112,10 +112,10 @@ describe('ThemeCustomizer', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(true)
     await wrapper.get('[data-testid="site-theme-row-theme_primary"] button[aria-expanded]').trigger('click')
     await wrapper.get('[data-value="violet"]').trigger('click')
-    expect(css()).toContain(paletteColor('violet', 500))
+    expect(css()).toContain(paletteHex('violet', 700))
     wrapper.unmount()
-    expect(css()).not.toContain(paletteColor('violet', 500))
-    expect(css()).not.toContain(paletteColor('green', 500))
+    expect(css()).not.toContain(paletteHex('violet', 700))
+    expect(css()).not.toContain(paletteHex('green', 700))
     expect(document.documentElement.classList.contains('dark')).toBe(false)
     expect(updateTheme).not.toHaveBeenCalled()
   })

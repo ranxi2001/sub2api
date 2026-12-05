@@ -104,5 +104,5 @@ func TestGetSiteThemeDefaultsAndStoredValues(t *testing.T) {
 		service.SettingKeyThemeNeutral:     "unknown",
 	})
 	rec = doSiteThemeRequest(t, h, http.MethodGet, "", middleware.PrimaryAdminUserID)
-	require.Equal(t, service.SiteThemeSettings{Primary: "violet", Neutral: "neutral", Radius: 0.125, Font: "noto-sans-sc", DefaultMode: "light"}, decodeSiteTheme(t, rec))
+	require.Equal(t, service.SiteThemeSettings{Primary: "violet", Neutral: "slate", Radius: 0.125, Font: "noto-sans-sc", DefaultMode: "light"}, decodeSiteTheme(t, rec))
 }
