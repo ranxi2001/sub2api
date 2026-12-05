@@ -28,7 +28,7 @@ h('div',{'data-testid':'old-notice'},[h(Badge,{noticeId:'fixture-old-feature',us
 h('div',{'data-testid':'future-notice'},[h(Badge,{noticeId:'fixture-next-feature',userId:42})])
 ])}).use(createPinia()).use(createI18n({legacy:false,locale:'zh',messages:{zh:{common:{newFeature:'新功能',dismissNewFeature:'关闭新功能提示'}}}})).mount('#app');</script>`
 process.chdir(frontend)
-const server = await createServer({root:frontend,configFile:false,plugins:[vue(),{name:'offline-routing',configureServer(vite){vite.middlewares.use((req,res,next)=>{if(req.url==='/'){res.setHeader('Content-Type','text/html');void vite.transformIndexHtml('/',html).then(value=>res.end(value));return}next()})}}],resolve:{alias:{'@':path.join(frontend,'src')}},css:{postcss:{plugins:[tailwind({config:path.join(frontend,'tailwind.config.js')}),autoprefixer()]}},server:{host:'127.0.0.1',port:4179,strictPort:true}})
+const server = await createServer({root:frontend,cacheDir:process.env.ROUTING_VITE_CACHE_DIR || path.join(frontend, 'node_modules/.vite-group-quality'),configFile:false,plugins:[vue(),{name:'offline-routing',configureServer(vite){vite.middlewares.use((req,res,next)=>{if(req.url==='/'){res.setHeader('Content-Type','text/html');void vite.transformIndexHtml('/',html).then(value=>res.end(value));return}next()})}}],resolve:{alias:{'@':path.join(frontend,'src')}},css:{postcss:{plugins:[tailwind({config:path.join(frontend,'tailwind.config.js')}),autoprefixer()]}},server:{host:'127.0.0.1',port:4179,strictPort:true}})
 await server.listen()
 const browser = await chromium.launch()
 try {
@@ -57,5 +57,5 @@ try {
  await page.screenshot({path:path.join(output,'disabled-mobile-dark.png'),fullPage:true})
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw new Error('mobile overflow')
  if(errors.length)throw new Error(errors.join('\n'))
- await fs.writeFile(path.join(output,'verification.json'),JSON.stringify({head,component:'GroupQualityRoutingSettings.vue',synthetic:true,apiRequests:0,checks:['legacy-default','keyboard-enable','master-disable','notice-sync','notice-refresh','future-notice','390px-dark-no-overflow'],errors},null,2))
+ await fs.writeFile(path.join(output,'verification.json'),JSON.stringify({head,environment:process.env.ROUTING_EVIDENCE_ENV || 'github-actions-ubuntu',component:'GroupQualityRoutingSettings.vue',synthetic:true,apiRequests:0,checks:['legacy-default','keyboard-enable','master-disable','notice-sync','notice-refresh','future-notice','390px-dark-no-overflow'],errors},null,2))
 }finally{await browser.close();await server.close()}
