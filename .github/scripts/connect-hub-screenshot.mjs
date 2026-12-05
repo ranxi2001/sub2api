@@ -45,8 +45,9 @@ try {
     import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createWebHashHistory} from 'vue-router';
     import {i18n} from '@fixture-i18n';import Hub from '/src/views/user/ConnectHubView.vue';import '/src/style.css';
     const router=createRouter({history:createWebHashHistory(),routes:[{path:'/connect',component:Hub},{path:'/keys',component:{template:'<div>Existing Key management route</div>'}}]});
-    await router.push('/connect');await router.isReady();
-    createApp({render:()=>h(Hub)}).use(createPinia()).use(i18n).use(router).mount('#app');
+    router.push('/connect').then(()=>router.isReady()).then(()=>{
+      createApp({render:()=>h(Hub)}).use(createPinia()).use(i18n).use(router).mount('#app');
+    });
   `)
   const html = fixture('.html', `<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="./${suffix}.js"></script></html>`)
   const previewDir = join(output, 'preview-build')
