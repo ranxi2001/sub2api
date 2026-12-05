@@ -381,7 +381,8 @@ func openAISchedulingModelSupported(ctx context.Context, account *Account, reque
 		return true
 	}
 	if openAICompositePoolActive(ctx) {
-		if !CompositeAccountMeetsClaimTier(ctx, account, requestedModel) && !account.IsOpenAIPassthroughEnabled() {
+		passthroughUnfiltered := account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled()
+		if !CompositeAccountMeetsClaimTier(ctx, account, requestedModel) && !passthroughUnfiltered {
 			return false
 		}
 	}
