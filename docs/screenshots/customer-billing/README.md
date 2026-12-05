@@ -16,4 +16,4 @@
 
 `.github/workflows/issue1177-billing.yml` 运行真实 Vue 回归和 `.github/scripts/issue1177-billing.mjs`。截图包含原订单入口、新账单、取消弹窗、兑换后余额、请求失败、390px 暗色、支付关闭。截图由 CI 渲染实际 Vue 页面与表格、弹层、CSS，认证/API/外层布局为虚构 fixture；不代表真实支付、生产或整站导航验收。
 
-初次提交尚未运行，截图及 evidence.json 在 CI 完成后补入此目录。
+截图 PNG 与 evidence.json 只保留在 `billing-<head SHA>` CI artifact，不提交到 Git；PR 附件由协调任务统一处理。初次提交时尚未执行，实际结论以对应 head 的 workflow 与 artifact 为准。
