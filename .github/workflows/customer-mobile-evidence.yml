@@ -1,0 +1,60 @@
+name: Customer mobile evidence
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'frontend/src/components/common/BaseDialog.vue'
+      - 'frontend/src/components/common/SearchInput.vue'
+      - 'frontend/src/components/common/DataTable.vue'
+      - 'frontend/src/components/common/Select.vue'
+      - 'frontend/src/components/common/__tests__/BaseDialog*'
+      - 'frontend/src/components/common/__tests__/SearchInput*'
+      - 'frontend/src/components/layout/AppLayout.vue'
+      - 'frontend/src/styles/customer-mobile.css'
+      - '.github/scripts/customer-mobile-screenshot.mjs'
+      - '.github/workflows/customer-mobile-evidence.yml'
+permissions:
+  contents: read
+concurrency:
+  group: customer-mobile-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Keyboard and existing component regressions
+        working-directory: frontend
+        run: pnpm exec vitest run src/components/common/__tests__/BaseDialog*.spec.ts src/components/common/__tests__/SearchInput.spec.ts src/components/common/__tests__/DataTable.spec.ts src/components/common/__tests__/Select*.spec.ts
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/mobile-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/mobile-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Render actual components and verify interactions
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/mobile-browser/node_modules/playwright
+          SCREENSHOT_DIR: ${{ runner.temp }}/customer-mobile
+        run: node .github/scripts/customer-mobile-screenshot.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: customer-mobile-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/customer-mobile
+          if-no-files-found: warn
