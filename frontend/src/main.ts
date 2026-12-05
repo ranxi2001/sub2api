@@ -44,7 +44,7 @@ async function bootstrap() {
   }
   updateFavicon(appStore.siteLogo)
 
-  await initI18n()
+  await initI18n(['core'])
 
   app.use(router)
   app.use(i18n)
