@@ -8,6 +8,9 @@ on:
       - 'backend/internal/service/openai_responses_ingress_compat.go'
       - 'backend/internal/service/gateway_service.go'
       - 'backend/internal/service/openai_409_*.go'
+      - 'backend/internal/service/openai_agent_message_recovery*.go'
+      - 'backend/internal/service/openai_agent_recovery_diagnostics.go'
+      - 'backend/internal/service/openai_agent_recovery_input_analysis_test.go'
       - 'backend/internal/service/openai_ws_owner_conflict_test.go'
       - 'backend/internal/service/openai_ws_readable_continuation.go'
       - 'backend/internal/service/openai_ws_account_rejection.go'
@@ -56,6 +59,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test -z "$(git status --porcelain)"
           git ls-files -s -- backend/go.mod backend/go.sum backend/internal/service/deepseek_file_owner.go backend/internal/service/deepseek_file_owner_test.go backend/internal/service/openai_409_readable_shadow.go backend/internal/service/openai_409_shadow_candidate_test.go backend/internal/service/openai_ws_account_rejection.go backend/internal/service/openai_ws_full_history_replay.go backend/internal/service/openai_ws_client_source_analysis_test.go > "$ISSUE1160_EVIDENCE/source-blobs.txt"
+          git ls-files -s -- backend/internal/service/openai_409_omit_history.go backend/internal/service/openai_agent_message_recovery.go backend/internal/service/openai_agent_recovery_diagnostics.go backend/internal/service/openai_agent_recovery_input_analysis_test.go >> "$ISSUE1160_EVIDENCE/source-blobs.txt"
           # Use the intact candidate fixture. No historical restore/RED overlay
           # may remove the Issue1160 tests or substitute a compile-error oracle.
           cat > "$ISSUE1160_EVIDENCE/expected-tests.txt" <<'NAMES'
@@ -92,6 +96,17 @@ jobs:
           TestIssue1160ClientSourceTruncationParity
           TestIssue1160ClientSourceRechecksRewrittenBody
           FuzzIssue1160ClientSourcePortability
+          TestIssue1160RecoveryInputParity
+          TestIssue1160RecoveryInputRequestIntegration
+          TestIssue1160RecoveryInputTruncationParity
+          TestIssue1160RecoveryInputRechecksRewrite
+          FuzzIssue1160RecoveryInput
+          TestIssue715RecoveryRejectsAmbiguousTask
+          TestIssue715ToolResultContinuationCoversCodexOutputTypes
+          TestIssue715SharedOwnershipIsAuthoritativeAndMixedTasksRemainIntact
+          TestOpenAIWSMixedOwnerFinalSendFences
+          TestOpenAIWSMixedOwnerProofCannotComeFromDiagnostics
+          TestOpenAIRecoveryDiagnosticsAreAllowlisted
           TestIssue1126HistoryFlagMatrix
           TestIssue1126CurrentTurnHistoryReconstruction
           TestIssue1126FullHistoryResourceAndToolBoundaries
@@ -116,6 +131,13 @@ jobs:
           printf 'GOMAXPROCS=%s\nGOFLAGS=%s\n' "$GOMAXPROCS" "$GOFLAGS" > "$ISSUE1160_EVIDENCE/go-settings.txt"
           expected="go$(awk '$1 == "go" {print $2}' backend/go.mod)"
           test "$(go env GOVERSION)" = "$expected"
+      - name: Check recovery input source formatting
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          gofmt -l internal/service/openai_409_omit_history.go internal/service/openai_agent_message_recovery.go internal/service/openai_agent_recovery_diagnostics.go internal/service/openai_agent_recovery_input_analysis_test.go > "$ISSUE1160_EVIDENCE/recovery-input-gofmt.txt"
+          cat "$ISSUE1160_EVIDENCE/recovery-input-gofmt.txt"
+          test ! -s "$ISSUE1160_EVIDENCE/recovery-input-gofmt.txt"
       - name: Run named service regressions and fuzz seeds with race detector
         working-directory: backend
         run: |
@@ -151,6 +173,19 @@ jobs:
           required = set((evidence / 'expected-tests.txt').read_text().splitlines())
           required.update(f'FuzzIssue1160DeepseekFileIDs/seed#{index}' for index in range(5))
           required.update(f'FuzzIssue1160ClientSourcePortability/seed#{index}' for index in range(32))
+          required.update(f'FuzzIssue1160RecoveryInput/seed#{index}' for index in range(37))
+          recovery_input_cases = (
+              'empty', 'missing', 'null', 'string', 'string_ignores_instructions', 'instructions',
+              'messages', 'opaque_latest_user', 'empty_latest_user', 'summary_after_opaque_user',
+              'summary_before_opaque_user', 'omission_marker', 'historical_prefix', 'function_pair',
+              'custom_pair', 'search_pair', 'unpaired', 'duplicate', 'incomplete', 'invalid',
+              'standalone', 'mcp_output', 'padded_output', 'object_input', 'number_input',
+              'scalar_root', 'array_root', 'duplicate_input', 'escaped_input', 'escaped_duplicate',
+              'escaped_type', 'duplicate_type', 'truncated', 'trailing_json', 'invalid_escape',
+              'invalid_utf8', 'opaque_duplicate')
+          required.update(test + '/' + case for test in (
+              'TestIssue1160RecoveryInputParity', 'TestIssue1160RecoveryInputRequestIntegration')
+              for case in recovery_input_cases)
           required.update('TestIssue1160DeepseekIngressViewParity/' + case for case in (
               'empty', 'plain', 'escaped_text', 'text_marker', 'native', 'escaped_key', 'duplicate_id',
               'duplicate_input', 'duplicate_content', 'duplicate_type', 'invalid_id', 'truncated',
@@ -310,6 +345,42 @@ jobs:
           (evidence / 'ingress-benchmark-selection.json').write_text(json.dumps(verdict, indent=2) + '\n')
           if set(rows) != expected or any(rows[k] != 3 for k in expected):
               raise SystemExit('expected exactly three completed rows per DeepSeek ingress benchmark arm')
+          PYCODE
+      - name: Measure recovery input helpers with identical 1 10 30 70 MiB inputs
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          # Frozen byte predicates vs one local input view in the same process.
+          # Helper work only: no complete HTTP/WS or production CPU claim.
+          printf '%s\n' 'go test -p=1 -tags=unit ./internal/service -run ^$ -bench ^BenchmarkIssue1160RecoveryInput$ -benchmem -benchtime=200ms -count=3 -timeout=12m' > "$ISSUE1160_EVIDENCE/recovery-input-benchmark-command.txt"
+          set +e
+          go test -p=1 -tags=unit ./internal/service -run '^$' -bench '^BenchmarkIssue1160RecoveryInput$' -benchmem -benchtime=200ms -count=3 -timeout=12m 2>&1 | tee "$ISSUE1160_EVIDENCE/recovery-input-benchmarks.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf 'go_test=%s\ntee=%s\n' "${statuses[0]}" "${statuses[1]}" > "$ISSUE1160_EVIDENCE/recovery-input-benchmark-exitcodes.txt"
+          if [ "${statuses[0]}" -ne 0 ]; then exit "${statuses[0]}"; fi
+          if [ "${statuses[1]}" -ne 0 ]; then exit "${statuses[1]}"; fi
+          python3 - <<'PYCODE'
+          import json
+          import os
+          import re
+          from collections import Counter
+          from pathlib import Path
+
+          evidence = Path(os.environ['ISSUE1160_EVIDENCE'])
+          rows = Counter()
+          for line in (evidence / 'recovery-input-benchmarks.txt').read_text().splitlines():
+              match = re.match(r'^BenchmarkIssue1160RecoveryInput/(\w+)/(\d+)MiB/(baseline|current)-\d+\s+\d+\s+', line)
+              if match:
+                  rows[match.groups()] += 1
+          expected = {(scenario, size, arm) for scenario in ('long_text', 'many_messages', 'tool_output', 'escaped_text')
+                      for size in ('1', '10', '30', '70') for arm in ('baseline', 'current')}
+          verdict = {'rows': [{'scenario': k[0], 'mib': k[1], 'arm': k[2], 'count': rows[k]} for k in sorted(expected)],
+                     'unexpected': [list(k) for k in sorted(set(rows) - expected)]}
+          (evidence / 'recovery-input-benchmark-selection.json').write_text(json.dumps(verdict, indent=2) + '\n')
+          if set(rows) != expected or any(rows[k] != 3 for k in expected):
+              raise SystemExit('expected exactly three completed rows per recovery input benchmark arm')
           PYCODE
       - name: Build candidate production server without test tags
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
