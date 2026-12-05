@@ -595,9 +595,11 @@
 
           <template #cell-concurrency="{ row }">
             <UserConcurrencyCell
-              :current="row.current_concurrency ?? 0"
+              v-if="row.concurrency_available !== false && row.current_concurrency != null"
+              :current="row.current_concurrency"
               :max="row.concurrency"
             />
+            <span v-else :title="t('admin.users.liveUsageUnavailable')">—</span>
           </template>
 
           <template #cell-status="{ value }">
@@ -1672,6 +1674,7 @@ const loadUsers = async () => {
       }, 50)
     }
   } catch (error: any) {
+    if (signal.aborted) return
     const errorInfo = error as { name?: string; code?: string }
     if (errorInfo?.name === 'AbortError' || errorInfo?.name === 'CanceledError' || errorInfo?.code === 'ERR_CANCELED') {
       return
