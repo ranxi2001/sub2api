@@ -1,4 +1,4 @@
-// Remote CI only. Actual UsageView, error table/detail, dialogs and project CSS;
+// CI or explicitly enabled local evidence. Actual UsageView, error table/detail, dialogs and project CSS;
 // shell, charts, API, clipboard sink and authentication use synthetic fixtures.
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 const root = process.cwd(), frontend = path.join(root, 'frontend'), out = process.env.USAGE_SCREENSHOT_DIR
-assert(process.env.CI && out)
+const environment = process.env.USAGE_LOCAL_EVIDENCE === '1' ? 'local' : 'ci'
+assert((process.env.CI || process.env.USAGE_LOCAL_EVIDENCE === '1') && out)
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 assert.equal(head, process.env.USAGE_EXPECTED_HEAD)
 const baseline = 'acc68be3e3aa885a09dcf200836ed88f04bf9c01'
@@ -58,5 +59,5 @@ try {
   const mobile=await open('?dark=1',390);await openError(mobile);const copy=mobile.getByTestId('copy-error-request-id');await copy.focus();await mobile.keyboard.press('Enter');assert.equal(await mobile.evaluate(()=>window.copiedText),detail.request_id);await shot(mobile,'after-mobile-dark');assert(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));const panel=await mobile.getByRole('dialog').evaluate(e=>{const r=e.querySelector('.modal-content').getBoundingClientRect();return {left:r.left,right:r.right,width:innerWidth}});assert(panel.left>=0&&panel.right<=panel.width);await mobile.close()
   const en=await open('?locale=en&transport=1&disabled=1');await openError(en,true);assert.equal(await en.getByTestId('error-create-ticket').count(),0);assert(await en.getByText(/HTTP 200 does not guarantee/).isVisible());await shot(en,'after-stream-en');await en.close()
   assert.deepEqual(errors,[])
-  await fs.writeFile(path.join(out,'evidence.json'),JSON.stringify({head,baseline,shots,assertions:['request ID copy','summary allowlist','real ticket draft, no submit','Escape closes nested dialog','390px dark keyboard copy and no horizontal overflow','HTTP200 transport explanation','support disabled hides entry'],scope:'Real components; synthetic APIs/auth/shell/charts/clipboard. No production or paid requests.'},null,2))
+  await fs.writeFile(path.join(out,'evidence.json'),JSON.stringify({head,baseline,environment,shots,assertions:['request ID copy','summary allowlist','real ticket draft, no submit','Escape closes nested dialog','390px dark keyboard copy and no horizontal overflow','HTTP200 transport explanation','support disabled hides entry'],scope:'Real components; synthetic APIs/auth/shell/charts/clipboard. No production or paid requests.'},null,2))
 }finally{await browser.close();await server.close()}
