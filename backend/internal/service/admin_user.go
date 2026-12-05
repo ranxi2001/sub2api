@@ -68,6 +68,9 @@ func (s *adminServiceImpl) ListUsers(ctx context.Context, page, pageSize int, fi
 // populateUserRPM reads the existing limiter counters without querying usage logs
 // or changing admission behavior. Zero limits are still counted.
 func (s *adminServiceImpl) populateUserRPM(ctx context.Context, users []User) {
+	for i := range users {
+		users[i].CurrentRPM = nil
+	}
 	reader, ok := s.userRPMCache.(interface {
 		GetUserRPMBatch(context.Context, []int64) (map[int64]int, error)
 	})
@@ -76,7 +79,6 @@ func (s *adminServiceImpl) populateUserRPM(ctx context.Context, users []User) {
 	}
 	ids := make([]int64, 0, len(users))
 	for i := range users {
-		users[i].CurrentRPM = nil
 		ids = append(ids, users[i].ID)
 	}
 	if len(ids) == 0 {
@@ -85,7 +87,7 @@ func (s *adminServiceImpl) populateUserRPM(ctx context.Context, users []User) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	counts, err := reader.GetUserRPMBatch(ctx, ids)
-	if err != nil {
+	if err != nil || ctx.Err() != nil {
 		// Metrics failure must not prevent user management.
 		return
 	}

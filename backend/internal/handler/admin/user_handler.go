@@ -181,7 +181,9 @@ func (h *UserHandler) List(c *gin.Context) {
 		return
 	}
 
-	// Batch get current concurrency (nil map if unavailable)
+	// Supplemental metrics get their own budget, like the RPM snapshot in
+	// ListUsers. Keep this synchronous so cancellation cannot leave background
+	// Redis/SQL reads running after the request has finished.
 	var loadInfo map[int64]*service.UserLoadInfo
 	if len(users) > 0 && h.concurrencyService != nil {
 		usersConcurrency := make([]service.UserWithConcurrency, len(users))
@@ -192,10 +194,12 @@ func (h *UserHandler) List(c *gin.Context) {
 			}
 		}
 		var loadErr error
-		loadInfo, loadErr = h.concurrencyService.GetUsersLoadBatch(c.Request.Context(), usersConcurrency)
-		if loadErr != nil {
+		loadCtx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		loadInfo, loadErr = h.concurrencyService.GetUsersLoadBatch(loadCtx, usersConcurrency)
+		if loadErr != nil || loadCtx.Err() != nil {
 			loadInfo = nil // Discard partial results: an error is not a measured zero.
 		}
+		cancel()
 	}
 
 	// Build response with concurrency info
