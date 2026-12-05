@@ -20,6 +20,17 @@ type openAICompatSessionResponseBinding struct {
 	ExpiresAt            time.Time
 }
 
+type openAICompatContinuationRecoveryKey struct{}
+
+func openAICompatContinuationRecoveryTried(ctx context.Context) bool {
+	tried, _ := ctx.Value(openAICompatContinuationRecoveryKey{}).(bool)
+	return tried
+}
+
+func markOpenAICompatContinuationRecoveryTried(ctx context.Context) context.Context {
+	return context.WithValue(ctx, openAICompatContinuationRecoveryKey{}, true)
+}
+
 func openAICompatContinuationEnabled(account *Account, model string) bool {
 	if account == nil || account.Type != AccountTypeAPIKey {
 		return false
@@ -110,16 +121,25 @@ func isOpenAICompatPreviousResponseNotFound(statusCode int, upstreamMsg string, 
 	}
 	check := func(s string) bool {
 		lower := strings.ToLower(strings.TrimSpace(s))
+		// An envelope (including JSON encoded inside error.message) is not a
+		// single error message. Never join its fields to infer anchor loss.
+		if strings.HasPrefix(lower, "{") || strings.HasPrefix(lower, "[") {
+			return false
+		}
 		return strings.Contains(lower, "previous_response_not_found") ||
 			lower == "previous_response_id is not available for this user" ||
-			(strings.Contains(lower, "previous response") && previousResponseAnchorLost(lower)) ||
+			previousResponseAnchorLost(lower) ||
 			(strings.Contains(lower, "unsupported parameter") && strings.Contains(lower, "previous_response_id"))
 	}
-	if check(upstreamMsg) || check(string(upstreamBody)) {
-		return true
+	if gjson.ValidBytes(upstreamBody) {
+		if code := gjson.GetBytes(upstreamBody, "error.code"); code.Type == gjson.String && strings.EqualFold(strings.TrimSpace(code.String()), "previous_response_not_found") {
+			return true
+		}
+		// Use the same single message as the HTTP error reader, including its
+		// nested error.message envelope support; never scan the raw JSON.
+		return check(extractUpstreamErrorMessage(upstreamBody))
 	}
-	return check(gjson.GetBytes(upstreamBody, "error.code").String()) ||
-		check(gjson.GetBytes(upstreamBody, "error.message").String())
+	return check(upstreamMsg) || check(string(upstreamBody))
 }
 
 // previousResponseAnchorLost 判断上游这句「上一轮 response 我这边没有了」的具体措辞。
@@ -129,16 +149,28 @@ func isOpenAICompatPreviousResponseNotFound(statusCode int, upstreamMsg string, 
 // 带完整上下文重试一次，而不是把这个 400 直接抛给客户——排查时见过一个客户端
 // 因此连续几个小时每一轮都失败。
 func previousResponseAnchorLost(lower string) bool {
-	for _, phrase := range []string{
+	for _, predicate := range []string{
 		"not found",
-		"unavailable",
-		"expired",
-		"no longer available",
+		"is not found",
+		"is unavailable",
+		"has expired",
+		"is expired",
+		"is no longer available",
 		"cannot be found",
 		"does not exist",
 		"is missing",
 	} {
-		if strings.Contains(lower, phrase) {
+		// The predicate must describe the response itself, not a model/tool
+		// mentioned elsewhere in the sentence. Require a complete clause so
+		// "previous response is missing a tool definition" is not anchor loss.
+		_, suffix, found := strings.Cut(lower, "previous response "+predicate)
+		if !found {
+			continue
+		}
+		if suffix == "" || strings.ContainsAny(suffix[:1], ".,;:!?\r\n") {
+			return true
+		}
+		if predicate == "is unavailable" && (suffix == " for continuation" || strings.HasPrefix(suffix, " for continuation.")) {
 			return true
 		}
 	}
