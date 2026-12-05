@@ -246,7 +246,7 @@
             v-model="editOllamaMonthlyCreditUsd"
             type="number"
             min="0"
-            step="1"
+            step="any"
             class="input"
             :placeholder="t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsdPlaceholder')"
             data-testid="edit-ollama-monthly-credit-usd"
@@ -4777,8 +4777,8 @@ const tempUnschedEnabled = ref(false)
 const accountSchedulingThresholdOverrideEnabled = ref(false)
 const accountSchedulingThresholdOverrideValue = ref(100)
 const ACCOUNT_SCHEDULING_THRESHOLD_CREDENTIAL_KEY = 'account_scheduling_threshold'
-const supportsAccountSchedulingThresholdOverride = computed(() =>
-  supportsAccountSchedulingThresholdOverridePlatform(editingAccount.value?.platform)
+const supportsAccountSchedulingThresholdOverride = computed(
+  () => supportsAccountSchedulingThresholdOverridePlatform(editingAccount.value?.platform) && !isOllamaCreditsAccount.value
 )
 const tempUnschedRules = ref<TempUnschedRuleForm[]>([])
 const getModelMappingKey = createStableObjectKeyResolver<ModelMapping>('edit-model-mapping')
@@ -6294,7 +6294,7 @@ const applyAccountSchedulingThresholdOverridePatch = (
   currentCredentials: Record<string, unknown>,
   platform: Account['platform'] | undefined = editingAccount.value?.platform
 ) => {
-  if (!supportsAccountSchedulingThresholdOverridePlatform(platform)) {
+  if (!supportsAccountSchedulingThresholdOverridePlatform(platform) || isOllamaCreditsAccount.value) {
     return
   }
   const current = normalizeAccountSchedulingThresholdOverride(
