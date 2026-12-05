@@ -13,3 +13,5 @@
 工单 summary 请求在卸载、KeepAlive 停用、用户切换、记录切换或开关关闭时失效；用户变化后隐藏旧详情的辅助面板，不让旧响应打开草稿或弹出错误。
 
 本机获得验证授权后可复用同一脚本：显式设置 `USAGE_LOCAL_EVIDENCE=1`、`USAGE_EXPECTED_HEAD`、`USAGE_SCREENSHOT_DIR` 和 `PLAYWRIGHT_ROOT`；`evidence.json` 标记 `environment: local`，不能记为 GitHub CI 结果。依赖与浏览器必须已准备好，不由脚本安装或调用生产。
+
+ID 口径：错误详情返回网关关联 ID；计费用量可能使用 `client:` 命名空间的客户端 ID 或专用媒体计费 ID，因此界面分别标注，不承诺可用同一字符串直接联表。费用结合时间、模型、分组核对，支持可用网关 ID 追踪链路。
