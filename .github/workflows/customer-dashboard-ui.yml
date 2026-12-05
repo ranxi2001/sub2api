@@ -1,0 +1,60 @@
+name: Customer dashboard UI evidence
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'frontend/src/components/user/dashboard/**'
+      - '.github/scripts/customer-dashboard-*'
+      - '.github/workflows/customer-dashboard-ui.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: customer-dashboard-ui-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      NODE_OPTIONS: --max-old-space-size=6144
+      SOURCE_BASE: acc68be3e3aa885a09dcf200836ed88f04bf9c01
+      EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.EXPECTED_HEAD_SHA }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Dashboard regression tests
+        run: pnpm --dir frontend exec vitest run src/components/user/dashboard/__tests__
+      - name: Prepare baseline and browser
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/dashboard-before" "$SOURCE_BASE"
+          cmp frontend/pnpm-lock.yaml "$RUNNER_TEMP/dashboard-before/frontend/pnpm-lock.yaml"
+          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/dashboard-before/frontend/node_modules"
+          npm install --prefix "$RUNNER_TEMP/dashboard-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/dashboard-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Render real dashboard components with synthetic data
+        env:
+          BASELINE_ROOT: ${{ runner.temp }}/dashboard-before/frontend
+          SCREENSHOT_DIR: ${{ runner.temp }}/dashboard-evidence
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/dashboard-browser
+        run: node .github/scripts/customer-dashboard-ui.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: customer-dashboard-ui-${{ env.EXPECTED_HEAD_SHA }}
+          path: |
+            ${{ runner.temp }}/dashboard-evidence/*.png
+            ${{ runner.temp }}/dashboard-evidence/manifest.json
+          if-no-files-found: error
