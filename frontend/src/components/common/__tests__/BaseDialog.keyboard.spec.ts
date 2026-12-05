@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
 import BaseDialog from '../BaseDialog.vue'
+import Select from '../Select.vue'
+
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 enableAutoUnmount(afterEach)
 const tab = (shiftKey = false) => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true }))
@@ -37,6 +40,46 @@ describe('BaseDialog keyboard navigation', () => {
     tab()
     expect(document.activeElement).toBe(panel)
     wrapper.unmount()
+  })
+
+  it('returns a teleported Select Tab origin to the trigger and leaves Escape to the Select', async () => {
+    const wrapper = mount(BaseDialog, {
+      attachTo: document.body, props: { show: true, title: 'With Select' },
+      slots: { default: () => h(Select, { modelValue: 'one', searchable: true, options: [{ value: 'one', label: 'One' }] }) }
+    })
+    await nextTick()
+    const trigger = document.querySelector<HTMLButtonElement>('.select-trigger')!
+    trigger.click()
+    await nextTick()
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.select-search-input')!
+    expect(document.activeElement).toBe(search)
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(trigger)
+    await nextTick()
+    trigger.click()
+    await nextTick()
+    await nextTick()
+    document.querySelector('.select-search-input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(wrapper.emitted('close')).toBeUndefined()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('uses the highest zIndex even if a lower dialog opens later', async () => {
+    const upper = mount(BaseDialog, { attachTo: document.body, props: { show: true, title: 'Upper', zIndex: 90 } })
+    await nextTick()
+    const upperControl = document.activeElement
+    const lower = mount(BaseDialog, { attachTo: document.body, props: { show: true, title: 'Lower', zIndex: 60 } })
+    await nextTick()
+    expect(document.activeElement).toBe(upperControl)
+    tab(true)
+    expect(document.activeElement).toBe(upperControl)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    expect(upper.emitted('close')).toHaveLength(1)
+    expect(lower.emitted('close')).toBeUndefined()
+    await lower.setProps({ zIndex: 100 })
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    expect(lower.emitted('close')).toHaveLength(1)
   })
 
   it('only traps the topmost dialog and returns to its parent control', async () => {

@@ -35,6 +35,7 @@ import {useAppStore} from '/src/stores/app.ts';
 import AppLayout from '/src/components/layout/AppLayout.vue';
 import SearchInput from '/src/components/common/SearchInput.vue';
 import DataTable from '/src/components/common/DataTable.vue';
+import Select from '/src/components/common/Select.vue';
 import BaseDialog from '/src/components/common/BaseDialog.vue';import '/src/style.css';
 const requests=[];window.__mobileEvidence={requests,searches:[]};
 apiClient.defaults.adapter=async request=>{
@@ -47,10 +48,10 @@ apiClient.defaults.adapter=async request=>{
 };
 localStorage.setItem('user_guide_41_user_v4_interactive','true');
 const pinia=createPinia();const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{template:'<div />'},meta:{title:'Mobile preview'}}]});
-const app=createApp({components:{AppLayout,SearchInput,DataTable,BaseDialog},setup(){
- const query=ref(''),show=ref(false);const rows=[{id:1,model:'claude-opus-long-model-name-with-unbroken-identifier-0123456789012345678901234567890',cost:'$0.012',request:'fixture-request-0001'}];
- return{query,show,rows,columns:[{key:'model',label:'模型 Model'},{key:'cost',label:'费用 Cost'},{key:'request',label:'请求 ID'}],search:v=>window.__mobileEvidence.searches.push(v)};
-},template:'<AppLayout><div class="space-y-4"><h1 class="text-xl font-semibold text-gray-900 dark:text-white">移动端组件预览 · 虚构数据</h1><SearchInput v-model="query" placeholder="搜索模型 / Search models" @search="search"/><button id="open-dialog" class="btn btn-primary" @click="show=true">打开操作弹层</button><DataTable :columns="columns" :data="rows"/><BaseDialog :show="show" title="操作确认 / Long model configuration" @close="show=false"><label for="dialog-query">搜索</label><SearchInput id="dialog-query" v-model="query" placeholder="弹层搜索" @search="search"/><p v-for="n in 12" :key="n" class="py-2">可滚动说明 · 这是虚构模型的操作预览，未调用支付或模型接口。</p><template #footer><button id="cancel" class="btn btn-secondary" @click="show=false">返回 / Cancel</button><button id="confirm" class="btn btn-primary" @click="show=false">完成 / Confirm</button></template></BaseDialog></div></AppLayout>'});
+const app=createApp({components:{AppLayout,SearchInput,DataTable,BaseDialog,Select},setup(){
+ const query=ref(''),show=ref(false),hiddenTab=ref(false),lower=ref(false),upper=ref(false),selected=ref('one');const rows=[{id:1,model:'claude-opus-long-model-name-with-unbroken-identifier-0123456789012345678901234567890',cost:'$0.012',request:'fixture-request-0001'}];
+ return{query,show,hiddenTab,lower,upper,selected,rows,columns:[{key:'model',label:'模型 Model'},{key:'cost',label:'费用 Cost'},{key:'request',label:'请求 ID'}],search:v=>window.__mobileEvidence.searches.push(v)};
+},template:'<AppLayout><div class="space-y-4"><h1 class="text-xl font-semibold text-gray-900 dark:text-white">移动端组件预览 · 虚构数据</h1><SearchInput v-model="query" placeholder="搜索模型 / Search models" @search="search"/><button id="open-dialog" class="btn btn-primary" @click="show=true">打开操作弹层</button><DataTable :columns="columns" :data="rows"/><BaseDialog :show="show" :z-index="80" title="操作确认 / Long model configuration" @close="show=false"><div v-show="hiddenTab"><button>Hidden tab button</button></div><label for="dialog-query">搜索</label><SearchInput id="dialog-query" v-model="query" placeholder="弹层搜索" @search="search"/><Select id="dialog-select" v-model="selected" :searchable="true" :options="[{value:&quot;one&quot;,label:&quot;One&quot;},{value:&quot;two&quot;,label:&quot;Two&quot;}]"/><button id="open-lower" class="btn btn-secondary" @click="lower=true">较低层弹层</button><button id="open-upper" class="btn btn-secondary" @click="lower=false;upper=true">较高层弹层</button><p v-for="n in 12" :key="n" class="py-2">可滚动说明 · 这是虚构模型的操作预览，未调用支付或模型接口。</p><template #footer><button id="cancel" class="btn btn-secondary" @click="show=false">返回 / Cancel</button><button id="confirm" class="btn btn-primary" @click="show=false">完成 / Confirm</button></template></BaseDialog><BaseDialog :show="lower" :z-index="60" title="Lower" @close="lower=false"><button id="lower-control" @click="lower=false">Close lower</button></BaseDialog><BaseDialog :show="upper" :z-index="100" title="Upper" @close="upper=false"><button id="upper-control" @click="upper=false">Close upper</button></BaseDialog></div></AppLayout>'});
 app.use(pinia);useAuthStore(pinia).user={id:41,username:'fixture-user',email:'preview@example.invalid',role:'user',status:'active',balance:0};
 await initI18n();await useAppStore(pinia).fetchPublicSettings();app.use(router).use(i18n);await router.isReady();app.mount('#app');
 `
@@ -109,16 +110,36 @@ try {
         await input.press('Enter')
         await page.waitForTimeout(400)
         assert.deepEqual(await page.evaluate(() => window.__mobileEvidence.searches), ['', 'confirmed'])
+        await page.locator('#dialog-select').click()
+        await page.locator('.select-search-input').fill('Two')
+        await page.keyboard.press('Enter')
+        assert.match(await page.locator('#dialog-select').innerText(), /Two/)
+        await page.locator('#dialog-select').click()
+        await page.keyboard.press('Tab')
+        assert(await page.locator('#open-lower').evaluate(el => el === document.activeElement), 'portal Tab continues from trigger')
+        await page.locator('#dialog-select').click()
+        await page.keyboard.press('Escape')
+        assert.equal(await page.locator('.modal-content').count(), 1, 'Select Escape must not dismiss dialog')
+        await page.locator('#open-lower').click()
+        assert(await page.locator('#open-lower').evaluate(el => el === document.activeElement), 'lower zIndex does not steal focus')
+        await page.locator('#open-upper').click()
+        const upperDialog = page.getByRole('dialog', { name: 'Upper', exact: true })
+        await upperDialog.locator('.modal-close').waitFor()
+        await page.keyboard.press('Escape')
+        await upperDialog.waitFor({ state: 'hidden' })
+        assert(await page.locator('#open-upper').evaluate(el => el === document.activeElement), 'nested focus return')
+        checks.push({ mode, hiddenAncestorSkipped: true, selectPortalTab: true, selectPortalEscape: true, zIndexOrdering: true })
         await page.locator('#cancel').focus()
         await capture('keyboard-focus')
         await page.setViewportSize({ width: 390, height: 420 })
-        const bounds = await page.locator('.modal-content').boundingBox()
+        const bounds = await page.getByRole('dialog', { name: '操作确认 / Long model configuration', exact: true }).locator('.modal-content').boundingBox()
         assert(bounds.y >= 0 && bounds.y + bounds.height <= 421, JSON.stringify(bounds))
         assert(await page.locator('#confirm').isVisible())
         await capture('short-viewport')
         await page.keyboard.press('Escape')
-        await page.locator('.modal-content').waitFor({ state: 'hidden' })
+        await page.getByRole('dialog', { name: '操作确认 / Long model configuration', exact: true }).waitFor({ state: 'hidden' })
         assert(await page.locator('#open-dialog').evaluate(el => el === document.activeElement), 'return focus')
+        await page.keyboard.press('Escape')
         checks.push({ mode, focusLoop: true, escapeClear: true, enterOnce: true, returnFocus: true, shortViewport: bounds })
       } else {
         await page.keyboard.press('Escape')

@@ -48,7 +48,15 @@
 
 <script lang="ts">
 let dialogIdCounter = 0
-const openDialogs = new Set<string>()
+const openDialogs = new Map<string, number>()
+const topDialogId = () => {
+  let top: string | undefined
+  let highest = -Infinity
+  for (const [id, zIndex] of openDialogs) {
+    if (zIndex >= highest) { top = id; highest = zIndex }
+  }
+  return top
+}
 </script>
 
 <script setup lang="ts">
@@ -152,7 +160,7 @@ const focusableElements = () => Array.from(dialogRef.value?.querySelectorAll<HTM
 })
 
 const handleKeydown = (event: KeyboardEvent) => {
-  if (!props.show || [...openDialogs].pop() !== dialogId || event.defaultPrevented) return
+  if (!props.show || topDialogId() !== dialogId || event.defaultPrevented) return
   if (event.key === 'Escape' && props.closeOnEscape) {
     event.preventDefault()
     emit('close')
@@ -174,10 +182,31 @@ const handleKeydown = (event: KeyboardEvent) => {
 }
 
 const updateScrollLock = (isOpen: boolean) => {
-  if (isOpen) openDialogs.add(dialogId)
+  if (isOpen) openDialogs.set(dialogId, props.zIndex)
   else openDialogs.delete(dialogId)
   document.body.classList.toggle('modal-open', openDialogs.size > 0)
 }
+
+const releaseDialog = () => {
+  const wasTopmost = topDialogId() === dialogId
+  updateScrollLock(false)
+  if (wasTopmost) {
+    const remainingId = topDialogId()
+    const remainingPanel = remainingId
+      ? document.getElementById(remainingId)?.closest<HTMLElement>('.modal-content')
+      : null
+    if (previousActiveElement?.isConnected && (!remainingId || remainingPanel?.contains(previousActiveElement))) {
+      previousActiveElement.focus()
+    } else {
+      remainingPanel?.focus()
+    }
+  }
+  previousActiveElement = null
+}
+
+watch(() => props.zIndex, () => {
+  if (props.show) openDialogs.set(dialogId, props.zIndex)
+})
 
 // Prevent body scroll when modal is open and manage focus
 watch(
@@ -194,17 +223,11 @@ watch(
       if (modalBodyRef.value) {
         modalBodyRef.value.scrollTop = 0
       }
-      if (props.show && [...openDialogs].pop() === dialogId) {
+      if (props.show && topDialogId() === dialogId) {
         (focusableElements()[0] ?? dialogRef.value)?.focus()
       }
     } else {
-      const wasTopmost = [...openDialogs].pop() === dialogId
-      updateScrollLock(false)
-      // Closing a parent behind another dialog must not steal the child's focus.
-      if (wasTopmost && previousActiveElement?.isConnected) {
-        previousActiveElement.focus()
-      }
-      previousActiveElement = null
+      releaseDialog()
     }
   },
   { immediate: true }
@@ -216,8 +239,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', handleKeydown)
-  // 确保组件卸载时移除滚动锁定
-  updateScrollLock(false)
+  // Release focus and body lock even when the parent removes an open dialog.
+  releaseDialog()
 })
 </script>
 

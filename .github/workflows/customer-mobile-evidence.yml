@@ -6,6 +6,7 @@ on:
       - 'frontend/src/components/common/BaseDialog.vue'
       - 'frontend/src/components/common/SearchInput.vue'
       - 'frontend/src/components/common/DataTable.vue'
+      - 'frontend/src/components/common/Select.vue'
       - 'frontend/src/components/common/__tests__/BaseDialog*'
       - 'frontend/src/components/common/__tests__/SearchInput*'
       - 'frontend/src/components/layout/AppLayout.vue'
@@ -41,7 +42,7 @@ jobs:
       - run: pnpm --dir frontend install --frozen-lockfile
       - name: Keyboard and existing component regressions
         working-directory: frontend
-        run: pnpm exec vitest run src/components/common/__tests__/BaseDialog*.spec.ts src/components/common/__tests__/SearchInput.spec.ts src/components/common/__tests__/DataTable.spec.ts
+        run: pnpm exec vitest run src/components/common/__tests__/BaseDialog*.spec.ts src/components/common/__tests__/SearchInput.spec.ts src/components/common/__tests__/DataTable.spec.ts src/components/common/__tests__/Select*.spec.ts
       - name: Install isolated browser
         run: |
           npm install --prefix "$RUNNER_TEMP/mobile-browser" --no-save --ignore-scripts playwright@1.56.1
