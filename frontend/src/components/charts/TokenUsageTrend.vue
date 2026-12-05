@@ -95,7 +95,7 @@ const chartData = computed(() => {
     datasets: [
       {
         label: 'Input',
-        pointStyle: 'circle',
+        pointStyle: 'circle' as const,
         data: props.trendData.map((d) => d.input_tokens),
         borderColor: chartColors.value.input,
         backgroundColor: `${chartColors.value.input}20`,
@@ -104,7 +104,7 @@ const chartData = computed(() => {
       },
       {
         label: 'Output',
-        pointStyle: 'rect',
+        pointStyle: 'rect' as const,
         borderDash: [8, 3],
         data: props.trendData.map((d) => d.output_tokens),
         borderColor: chartColors.value.output,
@@ -114,7 +114,7 @@ const chartData = computed(() => {
       },
       {
         label: 'Cache Creation',
-        pointStyle: 'triangle',
+        pointStyle: 'triangle' as const,
         borderDash: [2, 3],
         data: props.trendData.map((d) => d.cache_creation_tokens),
         borderColor: chartColors.value.cacheCreation,
@@ -124,7 +124,7 @@ const chartData = computed(() => {
       },
       {
         label: 'Cache Read',
-        pointStyle: 'rectRot',
+        pointStyle: 'rectRot' as const,
         borderDash: [10, 3, 2, 3],
         data: props.trendData.map((d) => d.cache_read_tokens),
         borderColor: chartColors.value.cacheRead,
@@ -163,7 +163,7 @@ const lineOptions = computed(() => ({
       labels: {
         color: chartColors.value.text,
         usePointStyle: true,
-        pointStyle: 'circle',
+        pointStyle: 'circle' as const,
         padding: 15,
         font: {
           size: 11
