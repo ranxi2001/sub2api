@@ -2,6 +2,9 @@ import { createApp, h } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
+import { Chart } from 'chart.js'
+// Disable only animation so evidence captures the complete real chart.
+Chart.defaults.animation = false
 import Dashboard from './src/views/user/DashboardView.vue'
 import zh from './src/i18n/locales/zh'
 import en from './src/i18n/locales/en'
