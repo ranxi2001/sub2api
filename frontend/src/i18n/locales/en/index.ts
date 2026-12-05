@@ -1,4 +1,5 @@
 import connectHub from './connectHub'
+import billing from './billing'
 import imageUsage from './imageUsage'
 import coupon from './coupon'
 import qqbot from './qqbot'
@@ -51,6 +52,7 @@ import errorInsights from './errorInsights'
 
 export default {
   connectHub,
+  billing,
   errorInsights,
   imageUsage,
   coupon,
