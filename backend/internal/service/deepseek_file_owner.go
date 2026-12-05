@@ -110,6 +110,12 @@ func deepseekFileIDs(body []byte, protocol string) []string {
 	if !deepseekMayHaveFileID(body) {
 		return nil
 	}
+	return deepseekFileIDsFromView(parseRawJSONView(body), protocol)
+}
+
+// The view is only shared synchronously while its source bytes are unchanged.
+// Keep the byte entry point for callers that have not prefiltered their body.
+func deepseekFileIDsFromView(view gjson.Result, protocol string) []string {
 	var ids []string
 	seen := make(map[string]bool)
 	add := func(v gjson.Result) {
@@ -153,7 +159,7 @@ func deepseekFileIDs(body []byte, protocol string) []string {
 	if protocol == APIProtocolResponses {
 		field = "input"
 	}
-	eachFileField(parseRawJSONView(body), field, func(messages gjson.Result) {
+	eachFileField(view, field, func(messages gjson.Result) {
 		eachFilePart(messages, func(message gjson.Result) {
 			eachFileField(message, "content", content)
 			if protocol == APIProtocolResponses {
@@ -246,8 +252,12 @@ func (s *GatewayService) verifyAnthropicDeepseekFiles(ctx context.Context, c *gi
 }
 
 func hasTopLevelJSONField(body []byte, name string) bool {
+	return hasTopLevelJSONViewField(parseRawJSONView(body), name)
+}
+
+func hasTopLevelJSONViewField(view gjson.Result, name string) bool {
 	found := false
-	parseRawJSONView(body).ForEach(func(key, _ gjson.Result) bool {
+	view.ForEach(func(key, _ gjson.Result) bool {
 		found = strings.EqualFold(key.String(), name)
 		return !found
 	})
@@ -266,23 +276,29 @@ func (s *OpenAIGatewayService) PrepareDeepseekFileIngress(ctx context.Context, p
 	if !deepseekMayHaveFileID(body) {
 		return ctx, body, nil
 	}
-	fileBody := body
-	if protocol == APIProtocolResponses && hasTopLevelJSONField(body, "messages") {
-		if len(deepseekFileIDs(body, APIProtocolChatCompletions)) > 0 {
+	view := parseRawJSONView(body)
+	fileView := view
+	if protocol == APIProtocolResponses && hasTopLevelJSONViewField(view, "messages") {
+		if len(deepseekFileIDsFromView(view, APIProtocolChatCompletions)) > 0 {
 			normalized, _, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
 			if err != nil {
 				return ctx, body, invalidFileRequest("Invalid legacy Responses file input")
 			}
-			fileBody = normalized
+			// Normalization invalidates the original view. Reapply the negative
+			// guard and parse only the bytes that ownership will consume.
+			fileView = gjson.Result{}
+			if deepseekMayHaveFileID(normalized) {
+				fileView = parseRawJSONView(normalized)
+			}
 			if !hasDeepSeekCatalog(body) && !deepSeekChatWebHistory(body) {
 				body = normalized
 			}
 		}
 	}
-	if protocol == APIProtocolChatCompletions && chatUsesResponsesShape(body) {
+	if protocol == APIProtocolChatCompletions && !hasTopLevelJSONViewField(view, "messages") && hasTopLevelJSONViewField(view, "input") {
 		protocol = APIProtocolResponses
 	}
-	ids := deepseekFileIDs(fileBody, protocol)
+	ids := deepseekFileIDsFromView(fileView, protocol)
 	if len(ids) == 0 {
 		return ctx, body, nil
 	}
