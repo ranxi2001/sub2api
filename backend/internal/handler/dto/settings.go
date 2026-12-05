@@ -357,8 +357,9 @@ type SystemSettings struct {
 
 	// Subscription feature switch: gates the whole user-facing subscription surface
 	// (sidebar entries, purchase-page subscription tab, header badge, /subscriptions route).
-	SubscriptionEnabled     bool `json:"subscription_enabled"`
-	APIKeyMultiGroupEnabled bool `json:"api_key_multi_group_enabled"`
+	SubscriptionEnabled              bool `json:"subscription_enabled"`
+	APIKeyMultiGroupEnabled          bool `json:"api_key_multi_group_enabled"`
+	APIKeyGroupQualityRoutingEnabled bool `json:"api_key_group_quality_routing_enabled"`
 
 	// Model Plaza feature (public group/model pricing showcase)
 	ModelPlazaEnabled       bool                               `json:"model_plaza_enabled"`

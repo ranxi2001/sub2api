@@ -23,6 +23,9 @@ type channelMonitorV2GroupAuthorizer interface {
 }
 
 func NewChannelMonitorV2Handler(svc *service.ChannelMonitorV2Service, apiKeyService *service.APIKeyService) *ChannelMonitorV2Handler {
+	if apiKeyService != nil {
+		apiKeyService.SetGroupRouteQualityCache(service.NewGroupRouteQualityCache(service.NewChannelMonitorRouteQualitySource(svc)))
+	}
 	return &ChannelMonitorV2Handler{service: svc, apiKeyService: apiKeyService}
 }
 

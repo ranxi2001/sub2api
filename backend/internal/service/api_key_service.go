@@ -311,6 +311,7 @@ type APIKeyService struct {
 	regionalAuthRuntime       *regionalSchedulerRuntime
 	apiKeyRepo                APIKeyRepository
 	userRepo                  UserRepository
+	groupRouteQuality         *GroupRouteQualityCache
 	groupRouter               APIKeyGroupRouter
 	securityPenalties         *SecurityPenaltyService
 	groupRepo                 GroupRepository
