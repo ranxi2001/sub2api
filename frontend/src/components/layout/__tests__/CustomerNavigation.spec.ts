@@ -32,7 +32,7 @@ async function setup(hubs = false) {
   const router = createRouter({ history: createMemoryHistory(), routes: [...paths.map(path => ({ path, component: { template: '<div />' } })), { path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
   await router.push('/dashboard')
   await router.isReady()
-  wrapper = mount(AppSidebar, { attachTo: document.body, global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { VersionBadge: true, AnnouncementBell: { template: '<button>公告</button>' } } } })
+  wrapper = mount(AppSidebar, { attachTo: document.body, global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { CustomerSidebarSummary: true, VersionBadge: true, AnnouncementBell: { template: '<button>公告</button>' } } } })
   await flushPromises()
   return router
 }

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { stores, batchAccess, html } from './customer-navigation-fixture.mjs'
+import { stores, batchAccess, html, usage } from './customer-navigation-fixture.mjs'
 assert.equal(process.env.CI, 'true', 'Remote CI only')
 const root = process.cwd(), head = process.env.CANDIDATE_SHA, base = 'acc68be3e3aa885a09dcf200836ed88f04bf9c01'
 const git = (...args) => execFileSync('git', args, { encoding:'utf8' }).trim()
@@ -27,12 +27,12 @@ try {
   mkdirSync(tree,{recursive:true})
   const tar=join(tree,'source.tar');execFileSync('git',['archive','--format=tar',`--output=${tar}`,revision]);execFileSync('tar',['-xf',tar,'-C',tree])
   const frontend=join(tree,'frontend');symlinkSync(join(root,'frontend/node_modules'),join(frontend,'node_modules'),'dir')
-  const virtual={ 'virtual:customer-stores':stores, 'virtual:batch-access':batchAccess }
+  const virtual={ 'virtual:customer-stores':stores, 'virtual:batch-access':batchAccess, 'virtual:customer-usage':usage }
   process.chdir(frontend)
   const server=await createServer({root:frontend,configFile:false,plugins:[(vueModule.default||vueModule)(),{
    name:'customer-navigation-fixture',resolveId(id){if(virtual[id])return '\0'+id},load(id){return virtual[id.slice(1)]},
    configureServer(vite){vite.middlewares.use((req,res,next)=>{if(req.url?.split('?')[0]==='/'){res.setHeader('Content-Type','text/html');void vite.transformIndexHtml('/',html).then(value=>res.end(value));return}next()})}
-  }],resolve:{alias:[{find:/^@\/stores(?:\/(?:app|auth|announcements|lottery))?$/,replacement:'virtual:customer-stores'},{find:'@/composables/useBatchImageAccess',replacement:'virtual:batch-access'},{find:'@',replacement:join(frontend,'src')}]},css:{postcss:{plugins:[tailwind({config:join(frontend,'tailwind.config.js')}),autoprefixer()]}},server:{host:'127.0.0.1',port:4181,strictPort:true},optimizeDeps:{include:['vue','vue-router','pinia','vue-i18n']}})
+  }],resolve:{alias:[{find:/^@\/stores(?:\/(?:app|auth|announcements|lottery))?$/,replacement:'virtual:customer-stores'},{find:'@/api/usage',replacement:'virtual:customer-usage'},{find:'@/composables/useBatchImageAccess',replacement:'virtual:batch-access'},{find:'@',replacement:join(frontend,'src')}]},css:{postcss:{plugins:[tailwind({config:join(frontend,'tailwind.config.js')}),autoprefixer()]}},server:{host:'127.0.0.1',port:4181,strictPort:true},optimizeDeps:{include:['vue','vue-router','pinia','vue-i18n']}})
   await server.listen()
   try {
    for(const scenario of [{name:'desktop-light',width:1280,dark:false,lang:'zh'},{name:'mobile-dark',width:390,dark:true,lang:'zh'},{name:'desktop-english',width:1280,dark:false,lang:'en'}]) {
@@ -48,6 +48,17 @@ try {
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'No page overflow')
     if(mode==='after') {
      assert.equal(await page.locator('[data-customer-section]').count(),4)
+     await page.getByTestId('sidebar-today-cost').filter({hasText:'1.25'}).waitFor()
+     assert((await page.getByTestId('sidebar-balance').innerText()).includes('12.50'))
+     assert.equal(await page.evaluate(()=>window.__summaryRequests),1)
+     await page.evaluate(()=>window.__summaryFailure=true)
+     await page.getByTestId('customer-sidebar-summary').getByRole('button').click()
+     await page.getByTestId('customer-sidebar-summary').getByRole('status').waitFor()
+     assert((await page.getByTestId('sidebar-today-cost').innerText()).includes('1.25'))
+     await shot('summary-stale-failure')
+     await page.evaluate(()=>window.__summaryFailure=false)
+     await page.getByTestId('customer-sidebar-summary').getByRole('button').click()
+     await page.getByTestId('customer-sidebar-summary').getByRole('status').waitFor({state:'detached'})
      const section=page.locator('[data-customer-section="support"]'), toggle=section.locator('button').first()
      await toggle.click();assert.equal(await toggle.getAttribute('aria-expanded'),'false')
      await page.evaluate(()=>window.__nav.router.push('/support-tickets/42'))
@@ -72,7 +83,7 @@ try {
      await page.evaluate(()=>window.__nav.auth.user.role='observer')
      await page.waitForFunction(()=>!document.querySelector('[data-customer-section]'))
      assert.equal(await page.locator('[aria-haspopup="dialog"]').count(),0)
-     manifest.scenarios.push({...scenario,mode,checks:['sections','deep-link-reveal','nested-active','keyboard-search-enter','escape','mobile-close','feature-flags-and-search','collapsed-label','simple-mode','observer-isolation','no-overflow']})
+     manifest.scenarios.push({...scenario,mode,checks:['shared-summary','unknown-and-stale-regression-in-vitest','summary-retry','sections','deep-link-reveal','nested-active','keyboard-search-enter','escape','mobile-close','feature-flags-and-search','collapsed-label','simple-mode','observer-isolation','no-overflow']})
     } else manifest.scenarios.push({...scenario,mode,checks:['original-flat-sidebar','no-overflow']})
     await context.close()
    }
