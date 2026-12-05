@@ -1,4 +1,4 @@
-// CI only: immutable before/after Dashboard + all four real dashboard children and CSS.
+// Offline evidence: immutable before/after Dashboard + all four real dashboard children and CSS.
 // The outer AppLayout is a preview shell; auth and API boundaries use synthetic fixtures.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -18,7 +18,12 @@ const manifest = { head, base, environment: local ? 'local-authorized' : 'github
 const { chromium } = await import(pathToFileURL(join(process.env.PLAYWRIGHT_ROOT, 'index.mjs')).href)
 const mock = `
 import {defineStore} from 'pinia'; import {computed,ref} from 'vue';
-let release;const initial=new Promise(r=>{release=r});const state=window.__fixture={delay:30,fail:{},calls:[],revision:1,releaseInitial:()=>release()};
+// Each scenario has a fresh browser context. Persist only the fixture gate so a
+// Vite dependency reload cannot strand requests after the loading screenshot.
+const gateKey='customer-summary-initial-released';
+let release;const initial=new Promise(r=>{release=r});
+if(sessionStorage.getItem(gateKey)==='1')release();
+const state=window.__fixture={delay:30,fail:{},calls:[],revision:1,releaseInitial:()=>{sessionStorage.setItem(gateKey,'1');release()}};
 const stats=()=>({total_api_keys:2,active_api_keys:2,total_requests:42,total_input_tokens:12000,total_output_tokens:4000,total_cache_creation_tokens:1000,total_cache_read_tokens:6000,total_tokens:23000,total_cost:2,total_actual_cost:1,today_requests:8,today_input_tokens:2000,today_output_tokens:1000,today_cache_creation_tokens:200,today_cache_read_tokens:500,today_tokens:3700,today_cost:0.8,today_actual_cost:0.4,average_duration_ms:450,rpm:2,tpm:100,by_platform:[{platform:'openai',total_requests:42,total_tokens:23000,total_actual_cost:1,today_requests:8,today_tokens:3700,today_actual_cost:0.4}]});
 async function call(kind,params={},config={}){const revision=state.revision,delay=state.delay,fail=state.fail[kind];const item={kind,params,revision,aborted:false};state.calls.push(item);config.signal?.addEventListener('abort',()=>{item.aborted=true});await initial;await new Promise(r=>setTimeout(r,delay));if(fail)throw Error('Synthetic failure');if(kind==='stats')return stats();if(kind==='trend')return {trend:[{date:params.end_date,input_tokens:2000,output_tokens:1000,cache_creation_tokens:200,cache_read_tokens:500,total_tokens:3700,requests:8,cost:0.8,actual_cost:0.4}]};if(kind==='models')return {models:[{model:'fixture-model-'+revision,requests:8,total_tokens:3700,cost:0.8,actual_cost:0.4}]};return {items:[{id:revision,model:'fixture-model-'+revision,created_at:(params.end_date||'2026-12-06')+'T10:00:00Z',actual_cost:0.4,total_cost:0.8,input_tokens:2000,output_tokens:1000}],pages:1};}
 export const usageAPI={getDashboardStats:(config)=>call('stats',{},config),getDashboardTrend:(p,c)=>call('trend',p,c),getDashboardModels:(p,c)=>call('models',p,c),query:(p,c)=>call('recent',p,c),getByDateRange:(start_date,end_date)=>call('recent',{start_date,end_date})};
@@ -79,9 +84,12 @@ try {
           await snapshot('loading')
         }
         await page.evaluate(() => window.__fixture.releaseInitial())
+        // Reproduce the optimizer reload deterministically after releasing the gate.
+        // The skeleton assertion above still runs in every fresh after-context.
+        await page.reload({ waitUntil: 'networkidle' })
         await page.getByText('fixture-model-1', { exact: true }).first().waitFor()
         assert.equal(await page.locator('main').evaluate(el => getComputedStyle(el).paddingTop), '16px', 'Real Tailwind CSS must apply')
-        await snapshot('loaded')
+        await snapshot('loaded-after-reload')
         if (mode === 'after') {
           await page.evaluate(() => { window.__fixture.delay = 30; window.__fixture.fail = { stats: true, trend: true, recent: true } })
           await page.getByRole('button', { name: locale === 'zh' ? '刷新' : 'Refresh', exact: true }).first().click()
