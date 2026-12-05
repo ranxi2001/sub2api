@@ -22,7 +22,7 @@ type initialOAuthProxyPreparer interface {
 // before CreateAccount. Account-scoped refresh/reauth continues its own policy.
 func initialOAuthRequestPlatform(path string) string {
 	switch strings.TrimPrefix(path, "/api/v1/admin") {
-	case "/accounts/generate-auth-url", "/accounts/exchange-code", "/accounts/cookie-auth":
+	case "/accounts/generate-auth-url", "/accounts/generate-setup-token-url", "/accounts/exchange-code", "/accounts/exchange-setup-token-code", "/accounts/cookie-auth", "/accounts/setup-token-cookie-auth":
 		return service.PlatformAnthropic
 	case "/openai/generate-auth-url", "/openai/exchange-code", "/openai/refresh-token", "/openai/create-from-oauth", "/openai/create-from-codex-pat":
 		return service.PlatformOpenAI

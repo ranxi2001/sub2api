@@ -17,6 +17,9 @@ func (r *proxyRepository) ReserveInitialOAuthProxy(ctx context.Context, ids []in
 	}
 	defer func() { _ = tx.Rollback() }()
 	client := tx.Client()
+	if _, err = client.ExecContext(ctx, `SET LOCAL lock_timeout = '10s'`); err != nil {
+		return nil, err
+	}
 	if _, err = client.ExecContext(ctx, `SELECT pg_advisory_xact_lock(742319830125)`); err != nil {
 		return nil, err
 	}
@@ -57,12 +60,10 @@ func (r *proxyRepository) ReserveInitialOAuthProxy(ctx context.Context, ids []in
 	if len(eligible) == 0 {
 		return nil, fmt.Errorf("OAuth initial proxy pool is unavailable; direct fallback is disabled")
 	}
-	rows, err = client.QueryContext(ctx, `SELECT p.id FROM proxies p LEFT JOIN (
- SELECT proxy_id,COUNT(*) n FROM (
- SELECT proxy_id FROM accounts WHERE deleted_at IS NULL AND proxy_id=ANY($1)
- UNION ALL SELECT proxy_id FROM oauth_initial_proxy_reservations WHERE expires_at>NOW() AND proxy_id=ANY($1)
- ) bindings GROUP BY proxy_id) c ON c.proxy_id=p.id
- WHERE p.id=ANY($1) ORDER BY COALESCE(c.n,0),random() LIMIT 1`, pq.Array(eligible))
+	rows, err = client.QueryContext(ctx, `SELECT p.id FROM proxies p
+ LEFT JOIN (SELECT proxy_id,COUNT(*) n FROM accounts WHERE deleted_at IS NULL AND proxy_id=ANY($1) GROUP BY proxy_id) c ON c.proxy_id=p.id
+ LEFT JOIN (SELECT proxy_id,COUNT(*) n FROM oauth_initial_proxy_reservations WHERE expires_at>clock_timestamp() AND proxy_id=ANY($1) GROUP BY proxy_id) r ON r.proxy_id=p.id
+ WHERE p.id=ANY($1) ORDER BY COALESCE(c.n,0),COALESCE(r.n,0),random() LIMIT 1`, pq.Array(eligible))
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +81,7 @@ func (r *proxyRepository) ReserveInitialOAuthProxy(ctx context.Context, ids []in
 	if err != nil {
 		return nil, err
 	}
-	if _, err = client.ExecContext(ctx, `INSERT INTO oauth_initial_proxy_reservations(proxy_id,expires_at) VALUES($1,NOW()+INTERVAL '15 minutes')`, id); err != nil {
+	if _, err = client.ExecContext(ctx, `INSERT INTO oauth_initial_proxy_reservations(proxy_id,expires_at) VALUES($1,clock_timestamp()+INTERVAL '15 minutes')`, id); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {

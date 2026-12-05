@@ -40,6 +40,14 @@ FOR EACH ROW EXECUTE FUNCTION oauth_initial_proxy_account_fence();
 
 CREATE OR REPLACE FUNCTION oauth_initial_proxy_fallback_fence() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    -- The allocated static endpoint must not turn into an internal relay under
+    -- cached accounts. Create another proxy and explicitly rebind to change it.
+    IF (NEW.host IS DISTINCT FROM OLD.host OR NEW.port IS DISTINCT FROM OLD.port
+        OR NEW.protocol IS DISTINCT FROM OLD.protocol OR NEW.mihomo_node_id IS DISTINCT FROM OLD.mihomo_node_id)
+        AND EXISTS (SELECT 1 FROM accounts WHERE proxy_id=NEW.id AND deleted_at IS NULL
+                    AND extra->>'oauth_initial_proxy_required'='true') THEN
+        RAISE EXCEPTION 'Required static proxy endpoint is pinned; create another proxy and rebind the account';
+    END IF;
     IF (COALESCE(NEW.fallback_mode,'none') NOT IN ('','none') OR NEW.backup_proxy_id IS NOT NULL)
         AND EXISTS (SELECT 1 FROM accounts WHERE proxy_id=NEW.id AND deleted_at IS NULL
                     AND extra->>'oauth_initial_proxy_required'='true') THEN
@@ -50,7 +58,7 @@ END;
 $$;
 DROP TRIGGER IF EXISTS oauth_initial_proxy_fallback_fence ON proxies;
 CREATE TRIGGER oauth_initial_proxy_fallback_fence
-BEFORE UPDATE OF fallback_mode,backup_proxy_id ON proxies
+BEFORE UPDATE OF fallback_mode,backup_proxy_id,host,port,protocol,mihomo_node_id ON proxies
 FOR EACH ROW EXECUTE FUNCTION oauth_initial_proxy_fallback_fence();
 
 -- Publish proxy lifecycle changes for protected accounts. Already-running calls

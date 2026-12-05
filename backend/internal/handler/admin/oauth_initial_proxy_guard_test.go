@@ -100,3 +100,9 @@ func TestInitialOAuthProxyGuardFailureAndDisabled(t *testing.T) {
 		})
 	}
 }
+
+func TestInitialOAuthSetupTokenRoutesUseSamePolicy(t *testing.T) {
+	for _, path := range []string{"/accounts/generate-setup-token-url", "/accounts/exchange-setup-token-code", "/accounts/setup-token-cookie-auth"} {
+		require.Equal(t, service.PlatformAnthropic, initialOAuthRequestPlatform("/api/v1/admin"+path))
+	}
+}

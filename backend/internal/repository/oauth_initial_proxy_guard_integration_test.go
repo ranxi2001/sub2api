@@ -29,6 +29,7 @@ func TestInitialProxyDatabaseFence(t *testing.T) {
 	}
 	assertRejected("UPDATE accounts SET proxy_id=NULL WHERE id=$1", a.ID)
 	assertRejected("UPDATE proxies SET fallback_mode='direct' WHERE id=$1", p.ID)
+	assertRejected("UPDATE proxies SET host='127.0.0.1' WHERE id=$1", p.ID)
 	_, err := tx.ExecContext(ctx, "UPDATE accounts SET extra='{}'::jsonb WHERE id=$1", a.ID)
 	require.NoError(t, err)
 	got, err := repo.GetByID(ctx, a.ID)
