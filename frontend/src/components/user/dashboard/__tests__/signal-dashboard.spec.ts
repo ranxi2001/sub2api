@@ -62,7 +62,7 @@ const log = (id = 1): UsageLog => ({
   actual_cost: 0.123456, total_cost: 0.234567,
 } as UsageLog)
 const chartStubs = {
-  DateRangePicker: { props: ['startDate', 'endDate', 'showLast24Hours'], template: '<div />' },
+  DateRangePicker: { name: 'DateRangePicker', props: ['startDate', 'endDate', 'showLast24Hours'], template: '<div />' },
   Select: { props: ['modelValue', 'options'], template: '<div />' },
 }
 
@@ -136,7 +136,7 @@ describe('SIGNAL dashboard accounting and access contracts', () => {
   })
 
   it('preserves loading and empty states without showing fabricated records', async () => {
-    const wrapper = mount(Recent, { props: { data: [], loading: true } })
+    const wrapper = mount(Recent, { props: { data: [], loading: true }, global: { stubs: { RouterLink: true } } })
     expect(wrapper.findComponent({ name: 'LoadingSpinner' }).exists()).toBe(true)
     await wrapper.setProps({ loading: false })
     expect(wrapper.findComponent({ name: 'EmptyState' }).exists()).toBe(true)
