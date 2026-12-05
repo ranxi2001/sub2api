@@ -1,6 +1,6 @@
 /* Mobile adaptations from kiss-kedaya/sub2api c927789bc and 52b1468e7.
  * Keep selectors scoped to customer layouts or shared dialog/table components. */
-.customer-layout,
+.customer-layout.min-h-screen,
 .customer-layout .app-content {
   min-width: 0;
   min-height: 100svh;
@@ -15,20 +15,20 @@
   overflow-wrap: anywhere;
 }
 
-.modal-content {
+.modal-overlay .modal-content {
   min-width: 0;
   max-height: 95dvh;
 }
 
-.modal-header { gap: 0.75rem; }
-.modal-title { min-width: 0; overflow-wrap: anywhere; }
-.modal-close { flex-shrink: 0; }
-.modal-body { min-height: 0; overscroll-behavior: contain; overflow-wrap: anywhere; }
-.modal-footer { flex-wrap: wrap; }
-.modal-fullscreen { height: 100dvh !important; }
+.modal-overlay .modal-header { gap: 0.75rem; }
+.modal-overlay .modal-title { min-width: 0; overflow-wrap: anywhere; }
+.modal-overlay .modal-close { flex-shrink: 0; }
+.modal-overlay .modal-body { min-height: 0; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.modal-overlay .modal-footer { flex-wrap: wrap; }
+.modal-overlay .modal-fullscreen { height: 100dvh !important; }
 
 @media (min-width: 640px) {
-  .modal-content { max-height: 90dvh; }
+  .modal-overlay .modal-content { max-height: 90dvh; }
 }
 
 @media (max-width: 639px) {
@@ -38,10 +38,10 @@
     padding-left: max(0.5rem, env(safe-area-inset-left));
     padding-right: max(0.5rem, env(safe-area-inset-right));
   }
-  .modal-content {
+  .modal-overlay .modal-content {
     max-height: calc(100dvh - max(0.5rem, env(safe-area-inset-top)) - max(0.5rem, env(safe-area-inset-bottom)));
   }
-  .modal-footer { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+  .modal-overlay .modal-footer { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
 }
 
 @media (max-width: 639px), (pointer: coarse) {

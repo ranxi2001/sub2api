@@ -64,7 +64,7 @@ try {
     const tailwindConfig = (await import(pathToFileURL(join(sourceRoot, 'tailwind.config.js')).href)).default
     const server = await createServer({
       root: sourceRoot, configFile: false, cacheDir: join(output, 'cache', mode),
-      plugins: [vue()], resolve: { alias: { '@': join(sourceRoot, 'src') } },
+      plugins: [vue()], resolve: { alias: { '@': join(sourceRoot, 'src'), vue: require.resolve('vue/dist/vue.esm-bundler.js') } },
       define: { __INTLIFY_JIT_COMPILATION__: true },
       css: { postcss: { plugins: [tailwind({ ...tailwindConfig, content: [html, script, join(sourceRoot, 'src/**/*.{vue,js,ts}')] }), autoprefixer()] } },
       server: { host: '127.0.0.1', port: 4197, strictPort: true, fs: { allow: [root, sourceRoot] } },

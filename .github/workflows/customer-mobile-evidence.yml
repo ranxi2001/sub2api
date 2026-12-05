@@ -40,7 +40,8 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm --dir frontend install --frozen-lockfile
       - name: Keyboard and existing component regressions
-        run: pnpm --dir frontend exec vitest run src/components/common/__tests__/BaseDialog*.spec.ts src/components/common/__tests__/SearchInput.spec.ts src/components/common/__tests__/DataTable.spec.ts
+        working-directory: frontend
+        run: pnpm exec vitest run src/components/common/__tests__/BaseDialog*.spec.ts src/components/common/__tests__/SearchInput.spec.ts src/components/common/__tests__/DataTable.spec.ts
       - name: Install isolated browser
         run: |
           npm install --prefix "$RUNNER_TEMP/mobile-browser" --no-save --ignore-scripts playwright@1.56.1
