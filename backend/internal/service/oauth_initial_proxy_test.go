@@ -1,7 +1,9 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -80,4 +82,47 @@ func TestInitialProxyConfigCompatibility(t *testing.T) {
 	require.Equal(t, c.Revision, roundtrip.Revision)
 	require.Equal(t, 7, roundtrip.Priority)
 	require.Equal(t, c.StaticProxyIDs, roundtrip.StaticProxyIDs)
+}
+
+type initialPoolConfigAccounts struct {
+	AccountRepository
+	err  error
+	seen []int64
+}
+
+func (a *initialPoolConfigAccounts) ValidateInitialStaticProxyPool(_ context.Context, ids []int64) error {
+	a.seen = append([]int64(nil), ids...)
+	return a.err
+}
+
+func TestInitialProxyConfigSavePreservesTemplatesAndRevision(t *testing.T) {
+	repo := &accountOpsSettingsStub{raw: `{"enabled":false,"platform":"openai","revision":"before","priority":17,"json_import_auto_schedule":{"openai":false}}`}
+	svc := NewAccountOpsService(repo, nil, nil)
+	svc.autoGroups = autoConfigGroups{}
+	accounts := &initialPoolConfigAccounts{}
+	svc.accounts = accounts
+	cfg, err := GetOAuthAutoConfig(t.Context(), repo)
+	require.NoError(t, err)
+	cfg.AutoProxyEnabled = true
+	cfg.StaticProxyIDs = []int64{31, 32}
+	saved, err := svc.SaveOAuthAutoConfig(t.Context(), cfg)
+	require.NoError(t, err)
+	require.Equal(t, cfg.StaticProxyIDs, accounts.seen)
+	require.Equal(t, 17, saved.Priority)
+	require.False(t, saved.JSONImportAutoSchedule[PlatformOpenAI])
+	require.NotEqual(t, "before", saved.Revision)
+	// Older client partial updates are decoded over the saved configuration.
+	require.NoError(t, json.Unmarshal([]byte(`{"priority":18}`), &saved))
+	saved, err = svc.SaveOAuthAutoConfig(t.Context(), saved)
+	require.NoError(t, err)
+	require.True(t, saved.AutoProxyEnabled)
+	require.Equal(t, []int64{31, 32}, saved.StaticProxyIDs)
+	before := repo.raw
+	_, err = svc.SaveOAuthAutoConfig(t.Context(), cfg)
+	require.Error(t, err)
+	require.Equal(t, before, repo.raw, "stale revision cannot clobber the proxy or unrelated templates")
+	accounts.err = errors.New("disabled proxy")
+	_, err = svc.SaveOAuthAutoConfig(t.Context(), saved)
+	require.Error(t, err)
+	require.Equal(t, before, repo.raw)
 }

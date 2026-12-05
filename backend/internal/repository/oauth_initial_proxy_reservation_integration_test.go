@@ -3,6 +3,7 @@
 package repository
 
 import (
+	"context"
 	"sync"
 	"testing"
 
@@ -17,6 +18,7 @@ func TestOAuthPreauthReservationsCommitAndBalanceAcrossInstances(t *testing.T) {
 	p2 := mustCreateProxy(t, integrationEntClient, &service.Proxy{Name: "preauth-static-two", Host: "203.0.113.32"})
 	ids := []int64{p1.ID, p2.ID}
 	t.Cleanup(func() {
+		ctx := context.Background()
 		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM oauth_initial_proxy_reservations WHERE proxy_id=ANY($1)`, pq.Array(ids))
 		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM proxies WHERE id=ANY($1)`, pq.Array(ids))
 	})
