@@ -3,7 +3,7 @@
     <button ref="trigger" type="button" class="btn-ghost btn-icon" :aria-label="label" :title="label" :aria-expanded="open" aria-controls="customer-theme-picker" @click="toggle">
       <Icon name="sun" size="md" />
     </button>
-    <div v-if="open" id="customer-theme-picker" class="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-dark-700 dark:bg-dark-900">
+    <div v-if="open" id="customer-theme-picker" class="fixed right-2 top-16 z-50 mt-2 w-72 sm:absolute sm:right-0 sm:top-full max-w-[calc(100vw-1rem)] rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-dark-700 dark:bg-dark-900">
       <fieldset>
         <legend class="mb-3 font-semibold">{{ label }}</legend>
         <label class="mb-3 flex cursor-pointer items-center gap-2 text-sm">

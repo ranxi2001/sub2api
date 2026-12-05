@@ -78,6 +78,8 @@ await initI18n();app.use(i18n).use(router);await router.isReady();app.mount('#ap
     const initialRequests = await page.evaluate(()=>window.__themeEvidence.requests.length)
     for (const preset of ['orange','teal','blue','violet','graphite']) {
       await page.getByRole('button',{name:'外观与主题'}).click()
+      const panel = await page.locator('#customer-theme-picker').boundingBox()
+      assert(panel && panel.x >= 0 && panel.x + panel.width <= width, 'Theme panel outside viewport')
       await page.locator(`input[value="${preset}"]`).check()
       for (const mode of ['浅色','深色']) {
         await page.getByLabel(mode,{exact:true}).check()

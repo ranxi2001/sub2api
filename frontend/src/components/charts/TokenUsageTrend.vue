@@ -163,7 +163,6 @@ const lineOptions = computed(() => ({
       labels: {
         color: chartColors.value.text,
         usePointStyle: true,
-        pointStyle: 'circle' as const,
         padding: 15,
         font: {
           size: 11
