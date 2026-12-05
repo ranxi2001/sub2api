@@ -237,6 +237,14 @@ func TestForwardAsAnthropicHTTP_UnrelatedErrorsKeepBinding(t *testing.T) {
 		{"SameMessageDifferentSubject", `{"error":{"message":"The previous response contains context; the requested model is unavailable."}}`},
 		{"ObjectMessageFields", `{"error":{"message":{"subject":"previous response","detail":"unavailable"}}}`},
 		{"EncodedJSONMessage", `{"error":{"message":"{\"error\":{\"message\":\"The requested model is unavailable\"},\"context\":\"previous response\"}"}}`},
+		{"UnsupportedSplitJSONFields", `{"error":{"message":"The requested model is not supported"},"context":{"parameter":"previous_response_id"}}`},
+		{"UnsupportedModelSameMessage", `{"error":{"message":"The requested model is not supported when previous_response_id is provided."}}`},
+		{"UnsupportedToolSameMessage", `{"error":{"message":"previous_response_id contains a tool call whose tool is not supported."}}`},
+		{"UnsupportedModelSubject", `{"error":{"message":"The model referenced by previous_response_id is not supported."}}`},
+		{"UnsupportedToolSubject", `{"error":{"message":"The tool in previous_response_id is not supported."}}`},
+		{"UnsupportedOtherParameter", `{"error":{"message":"Unsupported parameter: tools; previous_response_id is valid."}}`},
+		{"UnsupportedObjectMessage", `{"error":{"message":{"subject":"previous_response_id","detail":"not supported"}}}`},
+		{"ObjectCode", `{"error":{"code":{"value":"previous_response_not_found"},"message":"Continuation rejected"}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -269,6 +277,9 @@ func TestForwardAsAnthropicHTTP_AnchorLossErrorFormats(t *testing.T) {
 	}{
 		{"StructuredCode", `{"error":{"code":"previous_response_not_found","message":"Continuation rejected"}}`},
 		{"NestedMessage", `{"error":{"message":"{\"error\":{\"message\":\"The previous response is unavailable for continuation. Resend the complete conversation context.\"}}"}}`},
+		{"NullCode", `{"error":{"code":null,"message":"The previous response is unavailable for continuation."}}`},
+		{"NullMessage", `{"error":{"code":"previous_response_not_found","message":null}}`},
+		{"NestedNullCode", `{"error":{"code":null,"message":"{\"error\":{\"code\":\"previous_response_not_found\",\"message\":\"Continuation rejected\"}}"}}`},
 		{"PlainText", "The previous response is unavailable for continuation. Resend the complete conversation context."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -289,6 +300,66 @@ func TestForwardAsAnthropicHTTP_AnchorLossErrorFormats(t *testing.T) {
 			require.Len(t, bodies, 2)
 			require.Equal(t, "resp_lost", gjson.GetBytes(bodies[0], "previous_response_id").String())
 			requireContinuationHTTPFullHistory(t, bodies[1], texts)
+		})
+	}
+}
+
+func TestForwardAsAnthropicHTTP_NestedAnchorLossCodeReplaysCompleteHistory(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusNotFound} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			f := newContinuationHTTPFixture(t, func(w http.ResponseWriter, _ []byte, n int) {
+				if n == 1 {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, `{"error":{"message":"{\"error\":{\"code\":\"previous_response_not_found\",\"message\":\"Continuation rejected\"}}"}}`)
+					return
+				}
+				continuationHTTPCompleted(w, "resp_nested_code_recovered")
+			})
+			f.svc.bindOpenAICompatSessionResponseID(context.Background(), nil, f.account, continuationHTTPKey, "resp_lost")
+			body, texts := continuationHTTPLongHistory(t, "latest-user-turn")
+			reply := f.post(body)
+			require.NoError(t, reply.err)
+			require.Equal(t, http.StatusOK, reply.status, string(reply.body))
+			require.Equal(t, "ok", gjson.GetBytes(reply.body, "content.0.text").String())
+			bodies := f.captured()
+			require.Len(t, bodies, 2)
+			require.Equal(t, "resp_lost", gjson.GetBytes(bodies[0], "previous_response_id").String())
+			requireContinuationHTTPFullHistory(t, bodies[1], texts)
+		})
+	}
+}
+
+func TestForwardAsAnthropicHTTP_UnsupportedContinuationWording(t *testing.T) {
+	for _, message := range []string{
+		"Unsupported parameter: 'previous_response_id'.",
+		"Unsupported parameter: 'previous_response_id' is not supported with this model.",
+		"previous_response_id is not supported",
+		"The parameter 'previous_response_id' is not supported by this provider.",
+		"previous_response_id is only supported on Responses WebSocket v2",
+		"previous_response_id is not available for this user",
+		"previous_response_id requires an OpenAI API-key account for HTTP requests",
+	} {
+		t.Run(message, func(t *testing.T) {
+			f := newContinuationHTTPFixture(t, func(w http.ResponseWriter, _ []byte, n int) {
+				if n == 1 {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
+					return
+				}
+				continuationHTTPCompleted(w, "resp_unsupported_recovered")
+			})
+			f.svc.bindOpenAICompatSessionResponseID(context.Background(), nil, f.account, continuationHTTPKey, "resp_unsupported")
+			body, texts := continuationHTTPLongHistory(t, "latest-user-turn")
+			reply := f.post(body)
+			require.NoError(t, reply.err)
+			require.Equal(t, http.StatusOK, reply.status, string(reply.body))
+			bodies := f.captured()
+			require.Len(t, bodies, 2)
+			require.Equal(t, "resp_unsupported", gjson.GetBytes(bodies[0], "previous_response_id").String())
+			requireContinuationHTTPFullHistory(t, bodies[1], texts)
+			require.True(t, f.svc.isOpenAICompatSessionContinuationDisabled(context.Background(), nil, f.account, continuationHTTPKey))
 		})
 	}
 }
