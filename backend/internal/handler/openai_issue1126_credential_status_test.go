@@ -21,16 +21,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Keep the scheduler's account snapshot active to prove the gateway's runtime
-// fence independently of the visible error written through SetError.
+// Mirror the durable SetError transition used by scheduler snapshots. Observe
+// runtime blocks separately and delegate them to the real gateway: scheduling
+// deliberately clears local blocks when an active snapshot has no cooldown.
 type issue1126CredentialStatusRepo struct {
 	openAIWSFailoverHandlerAccountRepoStub
 	mu            sync.Mutex
+	gateway       *service.OpenAIGatewayService
 	status        string
 	message       string
 	errors        []int64
 	temps         []int64
 	invalidations []int64
+	runtimeBlocks []int64
 }
 
 func (r *issue1126CredentialStatusRepo) SetError(_ context.Context, id int64, message string) error {
@@ -38,7 +41,24 @@ func (r *issue1126CredentialStatusRepo) SetError(_ context.Context, id int64, me
 	defer r.mu.Unlock()
 	r.status, r.message = service.StatusError, message
 	r.errors = append(r.errors, id)
+	for i := range r.accounts {
+		if r.accounts[i].ID == id {
+			r.accounts[i].Status, r.accounts[i].ErrorMessage = service.StatusError, message
+		}
+	}
 	return nil
+}
+
+func (r *issue1126CredentialStatusRepo) BlockAccountScheduling(account *service.Account, until time.Time, reason string) {
+	r.mu.Lock()
+	r.runtimeBlocks = append(r.runtimeBlocks, account.ID)
+	gateway := r.gateway
+	r.mu.Unlock()
+	gateway.BlockAccountScheduling(account, until, reason)
+}
+
+func (r *issue1126CredentialStatusRepo) ClearAccountSchedulingBlock(accountID int64) {
+	r.gateway.ClearAccountSchedulingBlock(accountID)
 }
 
 func (r *issue1126CredentialStatusRepo) SetTempUnschedulable(_ context.Context, id int64, _ time.Time, _ string) error {
@@ -108,6 +128,7 @@ func TestIssue1126CredentialStatusHandshakeEntrances(t *testing.T) {
 							repo.accounts = []service.Account{*a}
 							*accountRepo = repo
 						})
+					repo.gateway = h.handler.gatewayService
 					require.NoError(t, service.RouteIssue842OAuthSocketsToLoopbackForTest(h.handler.gatewayService, peer.URL))
 					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 					defer cancel()
@@ -115,7 +136,8 @@ func TestIssue1126CredentialStatusHandshakeEntrances(t *testing.T) {
 					initial, err := h.handler.gatewayService.SelectAccountForModelWithExclusions(ctx, &groupID, "new-credential-status-request", "gpt-5.1", nil)
 					require.NoError(t, err)
 					require.NotNil(t, initial)
-					require.Equal(t, int64(1), initial.ID, "the same stale active snapshot is eligible before the refusal")
+					require.Equal(t, int64(1), initial.ID, "the same account is eligible before the refusal")
+					require.Empty(t, repo.runtimeBlocks, "selection starts without a runtime block")
 					if mode == "http_acceleration" {
 						_ = h.clientConn.CloseNow()
 						select {
@@ -126,7 +148,7 @@ func TestIssue1126CredentialStatusHandshakeEntrances(t *testing.T) {
 						c, _ := gin.CreateTestContext(httptest.NewRecorder())
 						c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/responses", nil)
 						service.SetOpenAIClientTransport(c, service.OpenAIClientTransportHTTP)
-						_, err := h.handler.gatewayService.Forward(ctx, c, &repo.accounts[0], []byte(`{"model":"gpt-5.1","stream":true,"input":`+issue1126Combined+`}`))
+						_, err := h.handler.gatewayService.Forward(ctx, c, initial, []byte(`{"model":"gpt-5.1","stream":true,"input":`+issue1126Combined+`}`))
 						require.Error(t, err)
 					} else {
 						err := h.clientConn.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","input":`+issue1126Combined+`}`))
@@ -143,16 +165,28 @@ func TestIssue1126CredentialStatusHandshakeEntrances(t *testing.T) {
 					repo.mu.Lock()
 					status, message := repo.status, repo.message
 					errors, temps, invalidations := append([]int64(nil), repo.errors...), append([]int64(nil), repo.temps...), append([]int64(nil), repo.invalidations...)
+					runtimeBlocks := append([]int64(nil), repo.runtimeBlocks...)
 					repo.mu.Unlock()
 					require.Equal(t, service.StatusError, status, "ISSUE1126_CREDENTIAL_VISIBLE_ERROR")
 					require.NotEmpty(t, message)
 					require.Equal(t, []int64{1}, errors, "credential state changes once")
 					require.Empty(t, temps, "explicit credential rejection is not temporary auth recovery")
 					require.Equal(t, []int64{1}, invalidations, "token cache invalidates once")
+					require.NotEmpty(t, runtimeBlocks, "trusted refusal must publish a runtime scheduling block")
+					for _, accountID := range runtimeBlocks {
+						require.Equal(t, int64(1), accountID, "only the rejected credential owner is runtime-blocked")
+					}
 					require.True(t, repo.accounts[0].Schedulable, "retain the administrator's switch")
+					persisted, err := repo.GetByID(ctx, 1)
+					require.NoError(t, err)
+					require.NotNil(t, persisted)
+					require.Equal(t, service.StatusError, persisted.Status)
+					require.Equal(t, message, persisted.ErrorMessage)
+					require.False(t, persisted.IsSchedulable(), "the persisted error excludes new requests")
 					selected, err := h.handler.gatewayService.SelectAccountForModelWithExclusions(ctx, &groupID, "new-credential-status-request", "gpt-5.1", nil)
 					require.Error(t, err)
-					require.Nil(t, selected, "runtime fence excludes the stale active scheduler snapshot")
+					require.ErrorIs(t, err, service.ErrNoAvailableAccounts)
+					require.Nil(t, selected, "a new selection excludes the persisted credential error")
 				})
 			}
 		}

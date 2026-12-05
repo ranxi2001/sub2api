@@ -134,6 +134,9 @@ func newOpenAIWSPassthroughHandlerHarnessWithAuth(t *testing.T, upstreamURL stri
 		service.NewBillingService(cfg, nil), rateLimits, billingCacheSvc, httpUpstream, &service.DeferredService{},
 		nil, nil, nil, nil, nil, settingSvc, nil,
 	)
+	if blocker, ok := accountRepo.(service.AccountRuntimeBlocker); ok {
+		rateLimits.SetAccountRuntimeBlocker(blocker)
+	}
 	t.Cleanup(gatewaySvc.CloseOpenAIWSPool)
 	concurrencyCache := &concurrencyCacheMock{
 		acquireUserSlotFn:    func(context.Context, int64, int, string) (bool, error) { return true, nil },
