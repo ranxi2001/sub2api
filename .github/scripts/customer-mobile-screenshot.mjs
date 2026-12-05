@@ -3,16 +3,18 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const root = resolve('frontend')
-const output = process.env.SCREENSHOT_DIR
+let output = process.env.SCREENSHOT_DIR
 const baseline = 'acc68be3e3aa885a09dcf200836ed88f04bf9c01'
+const environment = process.env.LOCAL_EVIDENCE === '1' ? 'local-macOS' : 'GitHub-Actions'
 const candidate = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 assert(output && process.env.PLAYWRIGHT_ROOT && candidate === process.env.CANDIDATE_SHA)
 mkdirSync(output, { recursive: true })
+output = realpathSync(output)
 const require = createRequire(join(root, 'package.json'))
 const { createServer } = await import(pathToFileURL(join(root, 'node_modules/vite/dist/node/index.js')).href)
 const vue = (await import(pathToFileURL(require.resolve('@vitejs/plugin-vue')).href)).default
@@ -58,9 +60,9 @@ await initI18n();await useAppStore(pinia).fetchPublicSettings();app.use(router).
 try {
   for (const mode of ['before', 'after']) {
     const sourceRoot = mode === 'before' ? join(beforeTree, 'frontend') : root
-    const html = join(sourceRoot, '.ci-mobile.html')
-    const script = join(sourceRoot, '.ci-mobile.js')
-    writeFileSync(html, '<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mobile component preview</title><div id="app"></div><script type="module" src="/.ci-mobile.js"></script></html>')
+    const html = join(sourceRoot, 'ci-mobile.html')
+    const script = join(sourceRoot, 'ci-mobile.js')
+    writeFileSync(html, '<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mobile component preview</title><div id="app"></div><script type="module" src="/ci-mobile.js"></script></html>')
     writeFileSync(script, entry)
     const tailwindConfig = (await import(pathToFileURL(join(sourceRoot, 'tailwind.config.js')).href)).default
     const server = await createServer({
@@ -68,19 +70,20 @@ try {
       plugins: [vue()], resolve: { alias: { '@': join(sourceRoot, 'src'), vue: require.resolve('vue/dist/vue.esm-bundler.js') } },
       define: { __INTLIFY_JIT_COMPILATION__: true },
       css: { postcss: { plugins: [tailwind({ ...tailwindConfig, content: [html, script, join(sourceRoot, 'src/**/*.{vue,js,ts}')] }), autoprefixer()] } },
-      server: { host: '127.0.0.1', port: 4197, strictPort: true, fs: { allow: [root, sourceRoot] } },
+      server: { host: '127.0.0.1', port: 4197, strictPort: true, fs: { allow: [root, sourceRoot, realpathSync(join(root, 'node_modules'))] } },
     })
     try {
       await server.listen()
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+      page.on('console', message => { if (message.type() === 'error') console.error(mode, message.text()) })
       page.on('pageerror', error => errors.push({ mode, error: error.message }))
       await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort())
-      await page.goto('http://127.0.0.1:4197/.ci-mobile.html')
+      await page.goto('http://127.0.0.1:4197/ci-mobile.html')
       await page.locator('#open-dialog').waitFor()
       await page.evaluate(() => document.fonts.ready)
       const capture = async name => {
         const file = `${mode}-${name}.png`
-        await page.screenshot({ path: join(output, file), fullPage: true })
+        await page.screenshot({ path: join(output, file), fullPage: true, animations: 'disabled' })
         captures.push({ mode, file, sha256: createHash('sha256').update(readFileSync(join(output, file))).digest('hex') })
       }
       const overflow = await page.evaluate(() => ({ width: innerWidth, content: document.documentElement.scrollWidth }))
@@ -96,6 +99,7 @@ try {
       }
       await capture('390-light')
       await page.evaluate(() => document.documentElement.classList.add('dark'))
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('h1')).color === 'rgb(255, 255, 255)')
       await capture('390-dark')
       await page.locator('#open-dialog').click()
       await page.locator('.modal-content').waitFor()
@@ -140,6 +144,7 @@ try {
         await page.locator('#cancel').focus()
         await capture('keyboard-focus')
         await page.setViewportSize({ width: 390, height: 420 })
+        await page.waitForFunction(() => Array.from(document.querySelectorAll('.modal-content')).every(el => el.getBoundingClientRect().height <= innerHeight + 1))
         const bounds = await page.getByRole('dialog', { name: '操作确认 / Long model configuration', exact: true }).locator('.modal-content').boundingBox()
         assert(bounds.y >= 0 && bounds.y + bounds.height <= 421, JSON.stringify(bounds))
         assert(await page.locator('#confirm').isVisible())
@@ -164,7 +169,7 @@ try {
   assert.deepEqual(errors, [], 'browser errors')
 } finally {
   await browser.close()
-  writeFileSync(join(output, 'manifest.json'), JSON.stringify({ baseline, candidate, scope: 'Real shared components, synthetic records; not complete customer page or real payment acceptance', captures, checks, errors }, null, 2))
+  writeFileSync(join(output, 'manifest.json'), JSON.stringify({ environment, baseline, candidate, scope: 'Real shared components, synthetic records; not complete customer page or real payment acceptance', captures, checks, errors }, null, 2))
   rmSync(beforeTree, { recursive: true, force: true })
   rmSync(join(output, 'cache'), { recursive: true, force: true })
 }

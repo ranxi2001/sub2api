@@ -160,7 +160,7 @@ const focusableElements = () => Array.from(dialogRef.value?.querySelectorAll<HTM
 })
 
 const handleKeydown = (event: KeyboardEvent) => {
-  if (!props.show || topDialogId() !== dialogId || event.defaultPrevented) return
+  if (!props.show || topDialogId() !== dialogId || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape' && props.closeOnEscape) {
     event.preventDefault()
     emit('close')
