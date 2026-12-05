@@ -1365,6 +1365,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRoute, useRouter } from 'vue-router'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
@@ -1374,6 +1375,10 @@ import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 
 const { t } = useI18n()
+const connectRoute = useRoute()
+const connectRouter = useRouter()
+// Only this fixed return target is accepted; never redirect to a supplied URL.
+const returnToConnect = connectRoute?.query.returnTo === 'connect' && connectRoute?.query.create === '1'
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -2265,7 +2270,7 @@ const handleSubmit = async () => {
       appStore.showSuccess(t('keys.keyUpdatedSuccess'))
     } else {
       const customKey = formData.value.use_custom_key ? formData.value.custom_key : undefined
-      await keysAPI.create(
+      const createdKey = await keysAPI.create(
         formData.value.name,
         formData.value.group_id,
         customKey,
@@ -2278,6 +2283,11 @@ const handleSubmit = async () => {
         multiGroupEnabled.value ? selectedFormGroupIDs() : undefined
       )
       appStore.showSuccess(t('keys.keyCreatedSuccess'))
+      if (returnToConnect) {
+        closeModals()
+        await connectRouter.push({ path: '/connect', query: { key: String(createdKey.id) } })
+        return
+      }
       // Only advance tour if active, on submit step, and creation succeeded
       if (onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')) {
         onboardingStore.nextStep(500)
@@ -2507,6 +2517,7 @@ function formatResetTime(resetAt: string | null): string {
 }
 
 onMounted(() => {
+  if (returnToConnect) showCreateModal.value = true
   loadSavedColumns()
   loadApiKeys()
   loadGroupPricing()
