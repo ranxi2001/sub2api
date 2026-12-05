@@ -226,5 +226,7 @@ test-frontend:
 	@pnpm --dir frontend run typecheck
 	@$(MAKE) test-frontend-critical
 
+FRONTEND_CRITICAL_VITEST += src/composables/__tests__/useCustomerSummary.spec.ts src/composables/__tests__/useDashboardRequest.spec.ts
+
 test-frontend-critical:
 	@pnpm --dir frontend exec vitest run $(FRONTEND_CRITICAL_VITEST) src/components/admin/usage/__tests__/UsageConnections.spec.ts
