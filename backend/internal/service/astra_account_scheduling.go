@@ -171,6 +171,9 @@ func (s *OpenAIGatewayService) ticketPoolSchedulingIncludes(ctx context.Context,
 	return err == nil && scope.includes(account)
 }
 func (s *OpenAIGatewayService) ticketPoolSchedulingReady(account *Account, settings config.AstraRoutingSettings) bool {
+	if account.RequireInitialProxy() {
+		return false
+	}
 	cfg := s.openAICodexTicketConfig()
 	for _, model := range cfg.Models {
 		model = normalizeOpenAICodexTicketModel(model)

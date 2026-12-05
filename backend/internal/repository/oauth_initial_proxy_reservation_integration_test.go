@@ -1,0 +1,67 @@
+//go:build integration
+
+package repository
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/require"
+)
+
+func TestOAuthPreauthReservationsCommitAndBalanceAcrossInstances(t *testing.T) {
+	ctx := t.Context()
+	p1 := mustCreateProxy(t, integrationEntClient, &service.Proxy{Name: "preauth-static-one", Host: "203.0.113.31"})
+	p2 := mustCreateProxy(t, integrationEntClient, &service.Proxy{Name: "preauth-static-two", Host: "203.0.113.32"})
+	ids := []int64{p1.ID, p2.ID}
+	t.Cleanup(func() {
+		ctx := context.Background()
+		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM oauth_initial_proxy_reservations WHERE proxy_id=ANY($1)`, pq.Array(ids))
+		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM proxies WHERE id=ANY($1)`, pq.Array(ids))
+	})
+	results := make(chan *service.Proxy, 20)
+	failures := make(chan error, 20)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			repo := newProxyRepositoryWithSQL(integrationEntClient, integrationDB)
+			p, err := repo.ReserveInitialOAuthProxy(ctx, ids)
+			results <- p
+			failures <- err
+		}()
+	}
+	wg.Wait()
+	close(results)
+	close(failures)
+	for err := range failures {
+		require.NoError(t, err)
+	}
+	counts := map[int64]int{}
+	for p := range results {
+		require.NotNil(t, p)
+		counts[p.ID]++
+	}
+	require.Equal(t, 10, counts[p1.ID])
+	require.Equal(t, 10, counts[p2.ID])
+	// The calling authentication handler sees an already committed reservation.
+	var n int
+	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM oauth_initial_proxy_reservations WHERE proxy_id=ANY($1) AND expires_at>NOW()`, pq.Array(ids)).Scan(&n))
+	require.Equal(t, 20, n)
+	// Expired reservations neither concentrate future auth traffic nor persist
+	// credentials. Existing account bindings are covered by the final allocator.
+	_, err := integrationDB.ExecContext(ctx, `UPDATE oauth_initial_proxy_reservations SET expires_at=NOW()-INTERVAL '1 minute' WHERE proxy_id=$1`, p1.ID)
+	require.NoError(t, err)
+	repo := newProxyRepositoryWithSQL(integrationEntClient, integrationDB)
+	next, err := repo.ReserveInitialOAuthProxy(ctx, ids)
+	require.NoError(t, err)
+	require.Equal(t, p1.ID, next.ID)
+	_, err = integrationDB.ExecContext(ctx, `UPDATE proxies SET status='inactive' WHERE id=ANY($1)`, pq.Array(ids))
+	require.NoError(t, err)
+	_, err = repo.ReserveInitialOAuthProxy(ctx, ids)
+	require.Error(t, err)
+}

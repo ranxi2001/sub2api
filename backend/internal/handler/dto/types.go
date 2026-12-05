@@ -466,17 +466,18 @@ type AccountGroup struct {
 }
 
 type Proxy struct {
-	ID           int64     `json:"id"`
-	Name         string    `json:"name"`
-	Protocol     string    `json:"protocol"`
-	Host         string    `json:"host"`
-	Port         int       `json:"port"`
-	MihomoNodeID string    `json:"mihomo_node_id,omitempty"`
-	Username     string    `json:"username"`
-	Password     string    `json:"-"`
-	Status       string    `json:"status"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	InitialStaticEligible bool      `json:"initial_static_eligible"`
+	ID                    int64     `json:"id"`
+	Name                  string    `json:"name"`
+	Protocol              string    `json:"protocol"`
+	Host                  string    `json:"host"`
+	Port                  int       `json:"port"`
+	MihomoNodeID          string    `json:"mihomo_node_id,omitempty"`
+	Username              string    `json:"username"`
+	Password              string    `json:"-"`
+	Status                string    `json:"status"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
 
 	ExpiresAt      *time.Time `json:"expires_at"`
 	FallbackMode   string     `json:"fallback_mode"`

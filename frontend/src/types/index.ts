@@ -1026,6 +1026,7 @@ export interface ClaudeModel {
 }
 
 export interface Proxy {
+  initial_static_eligible?: boolean
   id: number
   name: string
   protocol: ProxyProtocol

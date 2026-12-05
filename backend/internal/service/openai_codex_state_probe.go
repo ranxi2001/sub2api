@@ -303,6 +303,8 @@ func openAICodexStateProbeUnsupportedReason(account *Account, requestedModel str
 	switch {
 	case account == nil:
 		return "账号不存在"
+	case account.RequireInitialProxy():
+		return "自动静态代理账号禁止门票探测；当前门票工作流不能保证固定出口"
 	case !account.IsOpenAIOAuthLike():
 		return "探针只适用于 OpenAI ChatGPT 订阅（OAuth）账号"
 	case account.IsSyntheticUITest():

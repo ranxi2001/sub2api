@@ -55,6 +55,7 @@
               <input id="oauth-initial-rpm" v-model.number="draft.base_rpm" data-testid="base_rpm" type="number" min="0" max="10000" step="1" required class="input w-full" />
               <p class="mt-2 text-xs leading-5 text-gray-500">{{ t('autoConfig.rpm.hint') }}</p>
             </div>
+            <OAuthInitialProxyPool v-model="draft.static_proxy_ids" v-model:enabled="draft.auto_proxy_enabled" :user-id="auth.user?.id" />
             <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.loadHint') }}</p>
             <div class="space-y-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -167,6 +168,7 @@ import { defaultOpenAITwoFAAdmissionConfig, openaiTwoFAAdmissionError, type Open
 import { OPENAI_WS_MODE_OFF, OPENAI_WS_MODE_CTX_POOL, OPENAI_WS_MODE_PASSTHROUGH, OPENAI_WS_MODE_HTTP_BRIDGE, resolveOpenAIWSModeHintKey, type OpenAIWSMode } from '@/utils/openaiWsMode'
 import { defaultOAuthModelMappings, oauthModelMappingsError, oauthModelMappingsPayload, type OAuthModelMappingRule } from '@/utils/oauthModelMappings'
 import { defaultExcelBPSDefaults, excelBPSDefaultsError, excelBPSDefaultsPayload, type ExcelBPSDefaults } from '@/utils/excelBPSDefaults'
+import OAuthInitialProxyPool from '@/components/admin/operations/OAuthInitialProxyPool.vue'
 import OAuthInitialModelSelection from '@/components/admin/operations/OAuthInitialModelSelection.vue'
 import AutoConfigHistory from '@/components/admin/operations/AutoConfigHistory.vue'
 import { getModelBillingGroups } from '@/api/admin/autoConfig'
@@ -258,6 +260,7 @@ async function save() {
  if (dispositionError) { error.value = t(dispositionError); return }
  const fallbackError = openaiAPIKeyFallbackError(c.openai_apikey_fallback) ?? fallbackCard.value?.validationError()
  if (fallbackError) { error.value = t(fallbackError); return }
+ if (c.auto_proxy_enabled && !c.static_proxy_ids?.length) { error.value = t('autoConfig.staticProxy.select'); return }
  if (oauthDegradationError(c.degradation_action)) { error.value = t('autoConfig.degradation.invalid'); return }
  const admissionError = openaiTwoFAAdmissionError(c.openai_two_fa_admission)
  if (admissionError || c.openai_two_fa_admission.enabled && !groups.value.some(g => g.id === c.openai_two_fa_admission.isolation_group_id && g.platform === 'openai' && g.status === 'active')) { error.value = t(admissionError ?? 'autoConfig.admission.invalid'); return }
