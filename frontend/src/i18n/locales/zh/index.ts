@@ -1,3 +1,4 @@
+import billing from './billing'
 import imageUsage from './imageUsage'
 import coupon from './coupon'
 import qqbot from './qqbot'
@@ -49,6 +50,7 @@ import autoConfig from './autoConfig'
 import errorInsights from './errorInsights'
 
 export default {
+  billing,
   errorInsights,
   imageUsage,
   coupon,
