@@ -4,7 +4,7 @@
     <p class="text-gray-700 dark:text-gray-200">{{ t(usageErrorGuidance(detail)) }}</p>
     <p class="text-xs text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.errorBilling') }}</p>
     <div class="flex flex-wrap items-center gap-2">
-      <span class="font-medium">{{ t('usage.troubleshooting.requestId') }}</span>
+      <span class="font-medium">{{ t('usage.troubleshooting.gatewayRequestId') }}</span>
       <code class="min-w-0 break-all" data-testid="error-request-id">{{ detail.request_id || t('usage.troubleshooting.noRequestId') }}</code>
       <button v-if="detail.request_id" type="button" class="btn btn-secondary" data-testid="copy-error-request-id" @click="copyToClipboard(detail.request_id)">{{ t('keys.copyToClipboard') }}</button>
     </div>

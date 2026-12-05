@@ -5,7 +5,7 @@ export function usageSupportSummary(detail: UserErrorRequestDetail): string {
   const singleLine = (value: string | undefined) => (value || '-').replace(/[\r\n\t]/g, ' ').slice(0, 256)
   return [
     `Error record: ${detail.id}`,
-    `Request ID: ${singleLine(detail.request_id)}`,
+    `Gateway request ID: ${singleLine(detail.request_id)}`,
     `Time: ${singleLine(detail.created_at)}`,
     `Model: ${singleLine(detail.model)}`,
     `Group: ${singleLine(detail.group_name)}`,

@@ -11,7 +11,7 @@
     <!-- Error state -->
     <div v-else-if="loadError" class="py-8 text-center text-sm text-red-500">
       {{ t('usage.errors.detail.loadFailed') }}
-      <button v-if="errorId != null" type="button" class="btn btn-secondary mt-3" @click="fetchDetail(errorId)">{{ t('common.retry') }}</button>
+      <button v-if="errorId != null" type="button" class="btn btn-secondary mt-3" @click="fetchDetail(errorId)">{{ t('usage.troubleshooting.retry') }}</button>
     </div>
 
     <!-- Detail content -->
