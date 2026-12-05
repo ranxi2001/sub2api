@@ -45,7 +45,7 @@ describe('BaseDialog keyboard navigation', () => {
   it('returns a teleported Select Tab origin to the trigger and leaves Escape to the Select', async () => {
     const wrapper = mount(BaseDialog, {
       attachTo: document.body, props: { show: true, title: 'With Select' },
-      slots: { default: () => h(Select, { modelValue: 'one', searchable: true, options: [{ value: 'one', label: 'One' }] }) }
+      slots: { default: () => [h(Select, { modelValue: 'one', searchable: true, options: [{ value: 'one', label: 'One' }] }), h('button', 'Next control')] }
     })
     await nextTick()
     const trigger = document.querySelector<HTMLButtonElement>('.select-trigger')!
