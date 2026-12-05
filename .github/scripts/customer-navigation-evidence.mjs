@@ -66,14 +66,14 @@ try {
      await page.waitForFunction(()=>document.querySelector('[data-customer-section="support"] button')?.getAttribute('aria-expanded')==='true')
      assert.equal(await section.locator('a[href="/support-tickets"]').getAttribute('aria-current'),'page')
      await page.keyboard.press('Control+k');await page.getByRole('combobox').waitFor()
-     await page.getByRole('combobox').fill('/keys');assert.equal(await page.getByRole('option').count(),1)
+     await page.getByRole('combobox').fill('/keys');await page.waitForFunction(()=>document.querySelectorAll('[role=option]').length===1)
      await shot('keyboard-search')
      await page.getByRole('combobox').press('Enter');await page.waitForFunction(()=>window.__nav.router.currentRoute.value.path==='/keys')
      if(scenario.width===390)await page.waitForFunction(()=>window.__nav.app.mobileOpen===false)
      await page.evaluate(()=>{window.__nav.app.mobileOpen=true;window.__nav.app.cachedPublicSettings.payment_enabled=false;window.__nav.app.cachedPublicSettings.subscription_enabled=false;window.__nav.app.cachedPublicSettings.support_ticket_enabled=false})
      await page.waitForFunction(()=>!document.querySelector('nav a[href="/purchase"]'))
      for(const path of ['/purchase','/orders','/subscriptions','/support-tickets'])assert.equal(await page.locator(`nav a[href="${path}"]`).count(),0)
-     await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('/orders');assert.equal(await page.getByRole('option').count(),0)
+     await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('/orders');await page.waitForFunction(()=>document.querySelectorAll('[role=option]').length===0)
      await page.keyboard.press('Escape');await page.getByRole('combobox').waitFor({state:'detached'})
      await page.evaluate(()=>window.__nav.app.sidebarCollapsed=true)
      await shot('collapsed-disabled-features')
@@ -91,4 +91,5 @@ try {
   } finally {await server.close();process.chdir(root);rmSync(tree,{recursive:true,force:true})}
  }
  assert.deepEqual(manifest.errors,[]);manifest.passed=true
+} catch(error) {manifest.errors.push(String(error.stack || error));throw error
 } finally {await browser.close();writeFileSync(join(output,'manifest.json'),JSON.stringify(manifest,null,2)+'\n')}
