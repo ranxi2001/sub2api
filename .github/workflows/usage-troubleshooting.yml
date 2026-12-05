@@ -38,7 +38,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm --dir frontend install --frozen-lockfile
       - name: Focused regressions
-        run: pnpm --dir frontend exec vitest run src/components/user/__tests__/UsageTroubleshooting.spec.ts src/components/user/__tests__/UserErrorDetailModal.spec.ts src/utils/__tests__/errorBadges.spec.ts src/views/user/__tests__/UsageView.spec.ts src/features/support-tickets/__tests__/TicketComponents.spec.ts
+        run: pnpm --dir frontend exec vitest run src/components/user/__tests__/UsageTroubleshooting.spec.ts src/components/user/__tests__/UserErrorDetailModal.spec.ts src/components/user/__tests__/UserErrorTransport.spec.ts src/utils/__tests__/errorBadges.spec.ts src/views/user/__tests__/UsageView.spec.ts src/features/support-tickets/__tests__/TicketComponents.spec.ts
       - name: Production build
         run: pnpm --dir frontend run build
       - name: Install browser
