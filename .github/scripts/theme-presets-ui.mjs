@@ -76,7 +76,7 @@ await initI18n();app.use(i18n).use(router);await router.isReady();app.mount('#ap
       // Capture the settled mode, not the middle of a CSS color transition.
       // Reset scrolling after Playwright brings an offscreen admin save into view.
       await page.evaluate(async () => {
-        scrollTo(0, 0)
+        scrollTo({ top: 0, left: 0, behavior: 'instant' })
         await document.fonts.ready
         await new Promise(requestAnimationFrame)
         await new Promise(requestAnimationFrame)
