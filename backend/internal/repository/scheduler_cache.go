@@ -1305,6 +1305,7 @@ func decodeCachedAccountPayload(payload string) (*service.Account, error) {
 	if err := json.Unmarshal([]byte(payload), &account); err != nil {
 		return nil, err
 	}
+	account.GuardInitialProxy()
 	return &account, nil
 }
 
@@ -1718,6 +1719,14 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		Credentials:             filterSchedulerCredentials(account.Credentials),
 		Extra:                   filterSchedulerExtra(account.Extra),
 	}
+	if account.RequireInitialProxy() {
+		metadata.ProxyID = account.ProxyID
+		if account.Proxy != nil {
+			proxy := *account.Proxy
+			proxy.Username, proxy.Password = "", ""
+			metadata.Proxy = &proxy
+		}
+	}
 	// Media admission runs on this projection before full-account hydration.
 	// Preserve the live JWT tier precedence without copying tokens to metadata.
 	if account.IsGrokOAuth() {
@@ -1893,6 +1902,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_excel_bps",
 		service.ExcelBPSProxyModeKey,
 		service.ExcelBPSProxyIDsKey,
+		service.OAuthInitialProxyRequiredExtraKey,
 		service.OpenAIProxyModeKey,
 		service.OpenAIProxyIDsKey,
 		"openai_excel_bps_proxy_source",

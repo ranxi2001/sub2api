@@ -606,7 +606,13 @@ func (s *OpenAIQuotaService) prepareUpstreamCall(ctx context.Context, accountID 
 	// instead of round-tripping the DB again. Fall back to proxyRepo only
 	// when Proxy isn't pre-populated (defensive — e.g. callers that built
 	// the Account by hand).
-	if !requestProxy && account.ProxyID != nil {
+	if account.RequireInitialProxy() {
+		var proxyErr error
+		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
+		if proxyErr != nil {
+			return "", "", "", false, proxyErr
+		}
+	} else if !requestProxy && account.ProxyID != nil {
 		switch {
 		case account.Proxy != nil:
 			proxyURL = account.Proxy.URL()

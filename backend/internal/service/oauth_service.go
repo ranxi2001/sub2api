@@ -243,16 +243,33 @@ func (s *OAuthService) CookieAuth(ctx context.Context, input *CookieAuthInput) (
 
 // getOrganizationUUID gets the organization UUID from claude.ai using sessionKey
 func (s *OAuthService) getOrganizationUUID(ctx context.Context, sessionKey, proxyURL string) (string, error) {
+	reserved, err := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+	if err != nil {
+		return "", err
+	}
+	proxyURL = reserved
 	return s.oauthClient.GetOrganizationUUID(ctx, sessionKey, proxyURL)
 }
 
 // getAuthorizationCode gets the authorization code using sessionKey
 func (s *OAuthService) getAuthorizationCode(ctx context.Context, sessionKey, orgUUID, scope, codeChallenge, state, proxyURL string) (string, error) {
+	reserved, err := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+	if err != nil {
+		return "", err
+	}
+	proxyURL = reserved
 	return s.oauthClient.GetAuthorizationCode(ctx, sessionKey, orgUUID, scope, codeChallenge, state, proxyURL)
 }
 
 // exchangeCodeForToken exchanges authorization code for tokens
 func (s *OAuthService) exchangeCodeForToken(ctx context.Context, code, codeVerifier, state, proxyURL string, isSetupToken bool) (*TokenInfo, error) {
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
+	}
 	tokenResp, err := s.oauthClient.ExchangeCodeForToken(ctx, code, codeVerifier, state, proxyURL, isSetupToken)
 	if err != nil {
 		return nil, err
@@ -287,6 +304,13 @@ func (s *OAuthService) exchangeCodeForToken(ctx context.Context, code, codeVerif
 
 // RefreshToken refreshes an OAuth token
 func (s *OAuthService) RefreshToken(ctx context.Context, refreshToken string, proxyURL string) (*TokenInfo, error) {
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
+	}
 	tokenResp, err := s.oauthClient.RefreshToken(ctx, refreshToken, proxyURL)
 	if err != nil {
 		return nil, err
@@ -310,7 +334,13 @@ func (s *OAuthService) RefreshAccountToken(ctx context.Context, account *Account
 	}
 
 	var proxyURL string
-	if account.ProxyID != nil {
+	if account.RequireInitialProxy() {
+		var proxyErr error
+		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
+		if proxyErr != nil {
+			return nil, proxyErr
+		}
+	} else if account.ProxyID != nil {
 		proxy, err := s.proxyRepo.GetByID(ctx, *account.ProxyID)
 		if err == nil && proxy != nil {
 			proxyURL = proxy.URL()

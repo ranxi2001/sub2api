@@ -235,6 +235,13 @@ func antigravityQuotaResetTime(quota *antigravity.ModelQuotaInfo) string {
 
 // GetProxyURL 获取账户的代理 URL
 func (f *AntigravityQuotaFetcher) GetProxyURL(ctx context.Context, account *Account) string {
+	if account.RequireInitialProxy() {
+		raw, err := resolveInitialProxy(ctx, account, f.proxyRepo)
+		if err != nil {
+			return blockedInitialProxyURL
+		}
+		return raw
+	}
 	if account.ProxyID == nil || f.proxyRepo == nil {
 		return ""
 	}
