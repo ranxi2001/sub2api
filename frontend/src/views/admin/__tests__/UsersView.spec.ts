@@ -331,9 +331,17 @@ describe('admin UsersView', () => {
 
   it('renders the base list while secondary usage data is still pending', async () => {
     vi.useFakeTimers()
+    // Usage is opt-in; keep the other default-hidden columns hidden.
+    localStorage.setItem('user-column-settings-version', '3')
+    localStorage.setItem('user-hidden-columns', JSON.stringify([
+      'notes', 'groups', 'subscriptions', 'concurrency',
+      'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity',
+      'balance_platform_quota'
+    ]))
     getBatchUsersUsage.mockImplementationOnce(() => new Promise(() => {}))
     const wrapper = mountBulkDeleteView()
     await flushPromises()
+    expect(wrapper.get('[data-test="columns"]').text().split(',')).toContain('usage')
     await vi.advanceTimersByTimeAsync(50)
     expect(getBatchUsersUsage).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
