@@ -72,7 +72,19 @@ await initI18n();app.use(i18n).use(router);await router.isReady();app.mount('#ap
     const page = await context.newPage()
     page.on('pageerror',e=>errors.push(e.message))
     const url = mode => `http://127.0.0.1:4197/${mode}/.ci-theme-${process.pid}.html`
-    const shot = async name => {await page.screenshot({path:join(output,name+'.png'),fullPage:true});captures.push(name+'.png')}
+    const shot = async name => {
+      // Capture the settled mode, not the middle of a CSS color transition.
+      // Reset scrolling after Playwright brings an offscreen admin save into view.
+      await page.evaluate(async () => {
+        scrollTo(0, 0)
+        await document.fonts.ready
+        await new Promise(requestAnimationFrame)
+        await new Promise(requestAnimationFrame)
+        await Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))
+      })
+      await page.screenshot({path:join(output,name+'.png'),fullPage:true})
+      captures.push(name+'.png')
+    }
     await page.goto(url('before'));await page.locator('canvas').waitFor();await shot(`before-${width}`)
     await page.goto(url('after'));await page.locator('canvas').waitFor()
     const initialRequests = await page.evaluate(()=>window.__themeEvidence.requests.length)
