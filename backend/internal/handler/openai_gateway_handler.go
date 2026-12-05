@@ -6313,6 +6313,8 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarkedWithIdentity(c *gin.Cont
 		identity = *identityOverride
 	}
 	nativeCompactionV2 := service.IsOpenAINativeCompactionV2(c)
+	upstreamModel := strings.TrimSpace(c.GetString(service.OpsUpstreamModelKey))
+	pricingAt := service.RequestPricingAtFromContext(requestCtx)
 	apiKeyPrefix := ""
 	if apiKey != nil {
 		apiKeyPrefix = keyPrefix(apiKey.Key, 8)
@@ -6384,6 +6386,8 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarkedWithIdentity(c *gin.Cont
 				Subscription:       subscription,
 				RequestID:          requestID,
 				Model:              model,
+				UpstreamModel:      upstreamModel,
+				PricingAt:          pricingAt,
 				Stream:             stream,
 				InputTokens:        mark.UpstreamInTok,
 				OutputTokens:       mark.UpstreamOutTok,
