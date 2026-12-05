@@ -401,7 +401,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		UsageShowCacheRate:                    settings[SettingKeyUsageShowCacheRate] != "false",
 		UsageShowCacheRateToUsers:             settings[SettingKeyUsageShowCacheRateToUsers] == "true",
 		UsageShowUpstreamResponseModelToUsers: settings[SettingKeyUsageShowUpstreamResponseModelToUsers] == "true",
-		SiteTheme: parseSiteThemeSettings(settings),
+		SiteTheme:                             parseSiteThemeSettings(settings),
 	}, nil
 }
 
@@ -841,11 +841,11 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		UsageShowCacheRate:                    settings.UsageShowCacheRate,
 		UsageShowCacheRateToUsers:             settings.UsageShowCacheRateToUsers,
 		UsageShowUpstreamResponseModelToUsers: settings.UsageShowUpstreamResponseModelToUsers,
-		ThemePrimary:     settings.SiteTheme.Primary,
-		ThemeNeutral:     settings.SiteTheme.Neutral,
-		ThemeRadius:      settings.SiteTheme.Radius,
-		ThemeFont:        settings.SiteTheme.Font,
-		ThemeDefaultMode: settings.SiteTheme.DefaultMode,
+		ThemePrimary:                          settings.SiteTheme.Primary,
+		ThemeNeutral:                          settings.SiteTheme.Neutral,
+		ThemeRadius:                           settings.SiteTheme.Radius,
+		ThemeFont:                             settings.SiteTheme.Font,
+		ThemeDefaultMode:                      settings.SiteTheme.DefaultMode,
 	}, nil
 }
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import ThemeCustomizer from '../ThemeCustomizer.vue'
 import { DEFAULT_SITE_THEME, SITE_THEME_STYLE_ID, applySiteTheme } from '@/composables/useSiteTheme'
@@ -9,7 +10,7 @@ import zh from '@/i18n/locales/zh'
 const { getTheme, updateTheme, showSuccess } = vi.hoisted(() => ({ getTheme: vi.fn(), updateTheme: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/api/admin/siteTheme', () => ({ getSiteTheme: getTheme, updateSiteTheme: updateTheme }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showSuccess }) }))
-vi.mock('vue-i18n', async (original) => ({ ...(await original<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh' } }) }))
+vi.mock('vue-i18n', async (original) => ({ ...(await original<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key, locale: ref('zh') }) }))
 
 const stored = { theme_primary: 'green', theme_neutral: 'zinc', theme_radius: 0.25, theme_font: 'inter', theme_default_mode: 'light' }
 

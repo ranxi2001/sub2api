@@ -10,7 +10,7 @@ export function useThemeChartColors() {
     const theme = renderedTheme.value
     const primary = theme.theme_primary === 'black' ? theme.theme_neutral : theme.theme_primary
     const shade = isDark.value ? 400 : 700
-    const alternatives: PaletteName[] = ['blue', 'emerald', 'amber', 'violet', 'cyan', 'rose', 'lime', 'indigo', 'stone']
+    const alternatives: PaletteName[] = ['blue', 'emerald', 'amber', 'violet', 'cyan', 'rose', 'lime', 'indigo', 'stone', 'pink']
     const series = [primary, ...alternatives.filter(color => color !== primary)].map(color => paletteHex(color, shade))
     return {
       primary: series[0], series,

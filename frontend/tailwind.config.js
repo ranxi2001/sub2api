@@ -1,4 +1,4 @@
-import colors from 'tailwindcss/colors'
+import colors from 'tailwindcss/colors.js'
 
 const themedScale = (name, fallback) => Object.fromEntries(
   Object.entries(fallback).map(([shade, hex]) => {
