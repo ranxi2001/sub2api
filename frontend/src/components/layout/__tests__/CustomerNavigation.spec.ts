@@ -80,6 +80,21 @@ describe('customer navigation rendered behavior', () => {
     expect(wrapper!.get('a[href="/support-tickets"]').isVisible()).toBe(true)
     expect(wrapper!.get('a[href="/keys"]').attributes('aria-label')).toBe('API 密钥')
   })
+  it('reopens the current section when search selects the same route', async () => {
+    await setup()
+    const toggle = wrapper!.get('[data-customer-section="workspace"] button')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!
+    input.value = '/dashboard'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+  })
   it('preserves simple mode and excludes observer and backend-only customers from search', async () => {
     fixture.auth.isSimpleMode = true
     await setup(true)

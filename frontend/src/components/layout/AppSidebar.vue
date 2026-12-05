@@ -900,8 +900,6 @@ function finalizeNav(items: NavItem[]): NavItem[] {
 }
 
 // User navigation items (for regular users)
-
-
 const customerNavSections = computed(() => buildSelfNavSections(true))
 const closedCustomerSections = ref(new Set<string>())
 function toggleCustomerSection(id: string) {
@@ -1072,6 +1070,14 @@ function closeMobile() {
 }
 
 function handleMenuItemClick(itemPath: string) {
+  // Search also emits when the target is already current; no route watch fires then.
+  if (showCustomerNavigation.value) {
+    for (const section of customerNavSections.value) {
+      if (section.items.some(item => item.path === itemPath || itemPath.startsWith(item.path + '/'))) {
+        closedCustomerSections.value.delete(section.id)
+      }
+    }
+  }
   if (mobileOpen.value) {
     setTimeout(() => {
       appStore.setMobileOpen(false)
