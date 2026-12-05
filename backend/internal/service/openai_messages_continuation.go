@@ -112,7 +112,7 @@ func isOpenAICompatPreviousResponseNotFound(statusCode int, upstreamMsg string, 
 		lower := strings.ToLower(strings.TrimSpace(s))
 		return strings.Contains(lower, "previous_response_not_found") ||
 			lower == "previous_response_id is not available for this user" ||
-			(strings.Contains(lower, "previous response") && strings.Contains(lower, "not found")) ||
+			(strings.Contains(lower, "previous response") && previousResponseAnchorLost(lower)) ||
 			(strings.Contains(lower, "unsupported parameter") && strings.Contains(lower, "previous_response_id"))
 	}
 	if check(upstreamMsg) || check(string(upstreamBody)) {
@@ -120,6 +120,29 @@ func isOpenAICompatPreviousResponseNotFound(statusCode int, upstreamMsg string, 
 	}
 	return check(gjson.GetBytes(upstreamBody, "error.code").String()) ||
 		check(gjson.GetBytes(upstreamBody, "error.message").String())
+}
+
+// previousResponseAnchorLost 判断上游这句「上一轮 response 我这边没有了」的具体措辞。
+// 各家兼容型中转的说法并不统一：codex 原生回 previous_response_not_found，
+// vip.mdkj.lol 这类中转回的是 "The previous response is unavailable for continuation.
+// Resend the complete conversation context."。只要确认锚点失效，就应该丢弃续接、
+// 带完整上下文重试一次，而不是把这个 400 直接抛给客户——排查时见过一个客户端
+// 因此连续几个小时每一轮都失败。
+func previousResponseAnchorLost(lower string) bool {
+	for _, phrase := range []string{
+		"not found",
+		"unavailable",
+		"expired",
+		"no longer available",
+		"cannot be found",
+		"does not exist",
+		"is missing",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func isOpenAICompatPreviousResponseUnsupported(statusCode int, upstreamMsg string, upstreamBody []byte) bool {
