@@ -92,7 +92,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 	if !h.bindDeepseekFileReferences(c, apiKey, service.APIProtocolChatCompletions, &body, h.errorResponse) {
 		return
 	}
-	if cappedBody, changed, err := applyOpenAIReasoningEffortPolicyForRequest(c, apiKey, body); err != nil {
+	if cappedBody, changed, err := applyOpenAIChatCompletionsReasoningEffortPolicyForRequest(c, apiKey, body); err != nil {
 		respondOpenAIReasoningEffortPolicyError(c, err, h.errorResponse)
 		return
 	} else if changed {

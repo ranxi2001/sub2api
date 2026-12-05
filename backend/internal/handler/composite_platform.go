@@ -121,7 +121,7 @@ func openAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKe
 		return "", nil, "", false
 	}
 	effectivePlatform := effectiveAPIKeyPlatform(c, apiKey)
-	if effectivePlatform != service.PlatformAnthropic && effectivePlatform != service.PlatformOpenAI {
+	if effectivePlatform != service.PlatformAnthropic && effectivePlatform != service.PlatformOpenAI && !service.IsCNProvider(effectivePlatform) {
 		return "", nil, "", false
 	}
 	maxEffort, mappings := apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings
@@ -138,7 +138,7 @@ func anthropicReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.AP
 	if apiKey.Group.Platform != service.PlatformAnthropic && apiKey.Group.Platform != service.PlatformComposite {
 		return "", nil, "", false
 	}
-	if effectiveAPIKeyPlatform(c, apiKey) != service.PlatformAnthropic {
+	if platform := effectiveAPIKeyPlatform(c, apiKey); platform != service.PlatformAnthropic && !service.IsCNProvider(platform) {
 		return "", nil, "", false
 	}
 	maxEffort, mappings := anthropicCompatibleReasoningEffortPolicy(apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings)
@@ -167,6 +167,7 @@ func bindRequestedReasoningEffort(c *gin.Context, body []byte, model string) {
 		return
 	}
 	ctx := service.MarkRequestedReasoningEffortInspected(c.Request.Context())
+	ctx = service.WithRawRequestedReasoningEffort(ctx, body)
 	effort, pendingPersistent := service.InspectRequestedReasoningEffort(body, model)
 	if effort != nil {
 		ctx = service.WithRequestedReasoningEffort(ctx, *effort)
@@ -182,6 +183,7 @@ func bindRequestedReasoningEffortWithFields(c *gin.Context, body []byte, model, 
 		return
 	}
 	ctx := service.MarkRequestedReasoningEffortInspected(c.Request.Context())
+	ctx = service.WithRawRequestedReasoningEffort(ctx, body)
 	effort, pendingPersistent := service.InspectRequestedReasoningEffortWithIngressFields(
 		body,
 		model,
@@ -225,6 +227,25 @@ func applyOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.
 	requestModel := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
 	bindRequestedReasoningEffort(c, body, requestModel)
 	return applyOpenAIReasoningEffortPolicyForModel(c, apiKey, body, requestModel)
+}
+
+func applyBoundOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte, model string) ([]byte, bool, error) {
+	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
+	if !ok {
+		return body, false, nil
+	}
+	if c != nil && c.Request != nil {
+		model = clientRequestedModel(c, model)
+		ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), maxEffort, mappings, overLimit, model)
+		updated, changed, err := service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
+		c.Request = c.Request.WithContext(service.WithOpenAIReasoningEffortPolicyForModel(ctx, maxEffort, nil, overLimit, model))
+		return updated, changed, err
+	}
+	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
+}
+
+func applyOpenAIChatCompletionsReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte) ([]byte, bool, error) {
+	return applyOpenAIReasoningEffortPolicyForRequest(c, apiKey, body)
 }
 
 func applyOpenAIReasoningEffortPolicyForRequestWithFields(
@@ -290,6 +311,12 @@ func prepareOpenAIReasoningEffortPolicyForMessagesRequest(c *gin.Context, apiKey
 	}
 	if apiKey.ReasoningEffort != "" && effectiveAPIKeyPlatform(c, apiKey) == service.PlatformOpenAI {
 		c.Request = c.Request.WithContext(service.WithAPIKeyOpenAIReasoningEffortPolicy(c.Request.Context(), apiKey.ReasoningEffort, maxEffort, mappings, overLimit, requestModel))
+		return body, nil
+	}
+	if isCNTarget {
+		_, mappings = anthropicCompatibleReasoningEffortPolicy(maxEffort, mappings)
+		model := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
+		c.Request = c.Request.WithContext(service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), maxEffort, mappings, overLimit, model))
 		return body, nil
 	}
 	// The Messages bridge synthesizes a default OpenAI effort when
