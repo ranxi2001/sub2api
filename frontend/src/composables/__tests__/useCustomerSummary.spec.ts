@@ -1,17 +1,21 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, defineStore, disposePinia, setActivePinia, type Pinia } from 'pinia'
-import { computed, nextTick, ref } from 'vue'
+import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
+import { nextTick } from 'vue'
 import { usageAPI, type UserDashboardStats } from '@/api/usage'
 import { useCustomerSummary } from '../useCustomerSummary'
 import { useAuthStore } from '@/stores/auth'
 
 vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardStats: vi.fn() } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: defineStore('auth', () => {
+vi.mock('@/stores/auth', async () => {
+  const { defineStore } = await import('pinia')
+  const { computed, ref } = await import('vue')
+  return { useAuthStore: defineStore('auth', () => {
   const user = ref<{ id: number; balance: number } | null>({ id: 1, balance: 10 })
   const isAuthenticated = computed(() => !!user.value)
   async function logout() { user.value = null }
   return { user, isAuthenticated, logout }
-}) }))
+}) }
+})
 const snapshot = (cost: number) => ({ today_actual_cost: cost } as UserDashboardStats)
 function deferred<T>() {
   let resolve!: (value: T) => void
