@@ -126,11 +126,11 @@ func (s *APIKeyService) qualityRouteGroup(ctx context.Context, key *APIKey, cand
 		id := c.key.Group.ID
 		ids = append(ids, id)
 		byID[id] = c
-		success, cache, ttft := 0.5, 0.5, 0.5
+		success, cache, ttft := groupRouteQualityNeutralScore, groupRouteQualityNeutralScore, groupRouteQualityNeutralScore
 		if q, known := quality[id].lookup(models[0]); known {
 			success, cache = routeUnit(q.SuccessRate), routeUnit(q.CacheRate)
 			if q.TTFTMs > 0 {
-				ttft = routeUnit(1 - q.TTFTMs/5000)
+				ttft = routeUnit(1 - q.TTFTMs/groupRouteQualityTTFTTargetMs)
 			}
 		}
 		cost := 0.5
