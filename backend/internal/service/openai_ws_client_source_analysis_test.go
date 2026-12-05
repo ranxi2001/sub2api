@@ -4,6 +4,7 @@ package service
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,15 @@ type issue1160PortabilityCase struct {
 	name string
 	body string
 	want *[2]bool
+}
+
+// Keep this fixture independent of policy test files removed by historical
+// RED preparation. Match their JSON policy setup, including older Configs.
+func issue1160ClientSourceLegacyPolicy(t *testing.T, cfg *config.Config, enabled bool) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]bool{"OpenAILegacyCompatibilityMode": enabled})
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &cfg.Gateway))
 }
 
 func issue1160PortabilityCases() []issue1160PortabilityCase {
@@ -120,7 +130,7 @@ func TestIssue1160ClientSourceRechecksRewrittenBody(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		for _, optOut := range []bool{false, true} {
 			svc := &OpenAIGatewayService{cfg: &config.Config{}}
-			issue914LegacyPolicy(t, svc.cfg, legacy)
+			issue1160ClientSourceLegacyPolicy(t, svc.cfg, legacy)
 			svc.cfg.Gateway.DisableEncryptedAgentOwnerBinding = optOut
 			require.Equal(t, legacy, svc.openAIWSAccountReplayPayloadPortable(body))
 			// Outgoing rewrites always go through the byte predicate again.
