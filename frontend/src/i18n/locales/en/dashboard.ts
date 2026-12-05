@@ -389,6 +389,7 @@ export default {
   // Usage
   usage: {
     troubleshooting: {
+      retry: 'Retry',
       title: 'Usage and troubleshooting',
       billing: 'Actual cost is settled using the request’s selected group, multiplier and billing mode. Standard cost is a reference, not a cash top-up amount. TTFT measures time to first token; TPS measures output speed.',
       hint: 'Copy the request ID from usage records. Open an error record for guidance, a diagnostic summary or support.',

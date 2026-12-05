@@ -394,6 +394,7 @@ export default {
   // Usage
   usage: {
     troubleshooting: {
+      retry: '重试',
       title: '用量与自助排障',
       billing: '实际费用是本次请求按实际分组、倍率和计费方式结算的费用；标准费用用于参考，不等于现金充值金额。TTFT 为首 Token 延迟，TPS 为输出速度。',
       hint: '在用量明细中复制请求 ID；异常时打开「错误请求」的详情，查看解释、复制排障摘要或联系支持。',
