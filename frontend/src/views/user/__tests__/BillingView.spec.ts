@@ -42,7 +42,7 @@ describe('billing hub', () => {
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$25.50')
     expect(wrapper.get('[data-testid="billing-frozen"]').text()).toBe('$4.00')
     expect(wrapper.get('[data-testid="billing-total"]').text()).toBe('$29.50')
-    expect(wrapper.get('[data-testid="billing-today"]').text()).toBe('$1.25')
+    expect(wrapper.get('[data-testid="billing-today"]').text()).toBe('$1.2500')
     expect(summaryAPI.getDashboardStats).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="orders"]').exists()).toBe(true)
     await wrapper.get('[data-testid="billing-tab-redeem"]').trigger('click')

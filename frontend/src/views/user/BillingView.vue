@@ -25,7 +25,7 @@
           <dl class="mt-5 grid grid-cols-1 gap-4 border-t border-gray-100 pt-4 text-sm dark:border-dark-700 sm:grid-cols-3">
             <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.frozen') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-frozen">{{ frozenBalance }}</dd></div>
             <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.total') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-total">{{ totalBalance }}</dd></div>
-            <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.todayCost') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-today">{{ summaryLoading && !stats ? t('common.loading') : stats ? formatMoney(stats.today_actual_cost) : '—' }}</dd></div>
+            <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.todayCost') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-today">{{ summaryLoading && !stats ? t('common.loading') : stats ? formatCost(stats.today_actual_cost) : '—' }}</dd></div>
           </dl>
           <p class="mt-4 text-xs text-gray-500 dark:text-gray-400">{{ t('billing.period', { timezone: summaryTimezone }) }}</p>
           <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" data-testid="billing-summary-updated" role="status">{{ summaryLoading ? t('common.loading') : updatedAt ? t('dashboard.snapshotUpdated', { time: snapshotTime }) : t('dashboard.snapshotPending') }}</p>
@@ -89,6 +89,7 @@ const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_ena
 const subscriptionsEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 const canRecharge = computed(() => paymentEnabled.value && appStore.cachedPublicSettings?.payment_balance_disabled !== true)
 const formatMoney = (value: number | undefined) => typeof value === 'number' && Number.isFinite(value) ? `$${value.toFixed(2)}` : '—'
+const formatCost = (value: number | undefined) => typeof value === 'number' && Number.isFinite(value) ? `$${value.toFixed(4)}` : '—'
 const balance = computed(() => formatMoney(authStore.user?.balance))
 const frozenBalance = computed(() => formatMoney(authStore.user ? authStore.user.frozen_balance ?? 0 : undefined))
 const totalBalance = computed(() => formatMoney(authStore.user ? authStore.user.balance + (authStore.user.frozen_balance ?? 0) : undefined))
