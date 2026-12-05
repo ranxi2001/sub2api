@@ -1,5 +1,5 @@
 <template>
-  <section class="space-y-3 rounded-xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-800 dark:bg-primary-900/20" data-testid="usage-troubleshooting">
+  <section v-if="ownerMatches" class="space-y-3 rounded-xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-800 dark:bg-primary-900/20" data-testid="usage-troubleshooting">
     <h3 class="font-semibold text-gray-900 dark:text-white">{{ t('usage.troubleshooting.nextSteps') }}</h3>
     <p class="text-gray-700 dark:text-gray-200">{{ t(usageErrorGuidance(detail)) }}</p>
     <p class="text-xs text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.errorBilling') }}</p>
@@ -18,8 +18,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { getMySummary, type SupportTicketUserSummary } from '@/api/supportTickets'
@@ -31,6 +32,11 @@ import type { UserErrorRequestDetail } from '@/types'
 const props = defineProps<{ detail: UserErrorRequestDetail }>()
 const { t } = useI18n()
 const appStore = useAppStore()
+const authStore = useAuthStore()
+// A detail belongs to the user who mounted it, even if a KeepAlive view is reused.
+const ownerId = authStore.user?.id
+const ownerMatches = computed(() => ownerId != null && authStore.user?.id === ownerId)
+const active = ref(true)
 const { copyToClipboard } = useClipboard()
 const supportEnabled = computed(() => appStore.cachedPublicSettings?.support_ticket_enabled === true)
 const opening = ref(false)
@@ -38,14 +44,23 @@ const showTicket = ref(false)
 const ticketSummary = ref<SupportTicketUserSummary | null>(null)
 const draft = computed(() => ({ title: t('usage.troubleshooting.ticketTitle'), body: usageSupportSummary(props.detail) }))
 let version = 0
-watch(() => [props.detail.id, supportEnabled.value], () => { version++; showTicket.value = false; opening.value = false })
+function invalidateDraft() {
+  version++
+  showTicket.value = false
+  opening.value = false
+  ticketSummary.value = null
+}
+watch(() => [props.detail.id, supportEnabled.value, authStore.user?.id], invalidateDraft, { flush: 'sync' })
+onBeforeUnmount(() => { active.value = false; invalidateDraft() })
+onDeactivated(() => { active.value = false; invalidateDraft() })
+onActivated(() => { active.value = true })
 async function openTicket() {
-  if (!supportEnabled.value || opening.value) return
+  if (!supportEnabled.value || !ownerMatches.value || !active.value || opening.value) return
   const current = ++version
   opening.value = true
   try {
     const summary = await getMySummary()
-    if (current !== version || !supportEnabled.value) return
+    if (current !== version || !supportEnabled.value || !ownerMatches.value || !active.value) return
     ticketSummary.value = summary
     showTicket.value = true
   } catch (error) {

@@ -217,3 +217,27 @@ func TestUserErrorDetailRequestIDWhitelist(t *testing.T) {
 		}
 	}
 }
+
+func TestUserErrorDetailRequestIDBoundary(t *testing.T) {
+	for _, kind := range []string{"api_error", "transport_error"} {
+		for _, value := range []string{"", " has-space", "req\nInjected", "req\x00", "请求", "<script>", "https://example.invalid/?token=secret", "Bearer secret", "sk-short", "ghp_private", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature", strings.Repeat("a", 65)} {
+			out := ToUserErrorRequestDetail(&OpsErrorLogDetail{OpsErrorLog: OpsErrorLog{RequestID: value, Type: kind}})
+			if out.RequestID != "" {
+				t.Errorf("%s: unsafe ID exposed: %q", kind, out.RequestID)
+			}
+			data, err := json.Marshal(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), `"request_id"`) {
+				t.Errorf("%s: unsafe ID must be omitted", kind)
+			}
+		}
+		for _, value := range []string{"req-demo_499.1", "523f0785-a761-4af0-b4ca-b8ec3f95f95c", strings.Repeat("a", 64)} {
+			out := ToUserErrorRequestDetail(&OpsErrorLogDetail{OpsErrorLog: OpsErrorLog{RequestID: value, Type: kind}})
+			if out.RequestID != value {
+				t.Errorf("%s: valid ID changed: %q", kind, out.RequestID)
+			}
+		}
+	}
+}

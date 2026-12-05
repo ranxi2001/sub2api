@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"regexp"
 	"time"
 )
 
@@ -135,13 +136,27 @@ func ToUserErrorRequest(e *OpsErrorLog) *UserErrorRequest {
 
 // UserErrorRequestDetail 是错误请求详情的脱敏视图(点击单行查看)。
 // 在 UserErrorRequest 基础上额外暴露 error_body(上游错误响应正文)与 upstream_status_code;
-// request_id 是用户自有请求的网关关联 ID；仍严禁任何内部/敏感字段。
+// request_id 是用户自有请求的网关关联 ID（可能来自客户端 header）；通过展示白名单后返回。
 type UserErrorRequestDetail struct {
 	ResetReason string `json:"reset_reason,omitempty"`
 	RequestID   string `json:"request_id,omitempty"`
 	UserErrorRequest
 	ErrorBody          string `json:"error_body"`
 	UpstreamStatusCode *int   `json:"upstream_status_code,omitempty"`
+}
+
+// RequestLogger accepts bounded client X-Request-ID values as well as generated
+// UUIDs; historical/fallback rows may be less constrained. Never return an
+// unsafe ID or truncate it into a different correlation ID. Existing metadata
+// redactors reject credential-shaped strings; absent IDs use record/time lookup.
+var userErrorRequestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+var userErrorCredentialPrefix = regexp.MustCompile(`(?i)^(sk[-_]|gh[pousr]_|github_pat_|bearer|basic|eyJ)`)
+
+func safeUserErrorRequestID(value string) string {
+	if !userErrorRequestIDPattern.MatchString(value) || userErrorCredentialPrefix.MatchString(value) || opsReportSafeText(value, 64) != value {
+		return ""
+	}
+	return value
 }
 
 // ToUserErrorRequestDetail 把内部 OpsErrorLogDetail 裁剪为用户安全详情视图。
@@ -161,11 +176,11 @@ func ToUserErrorRequestDetail(e *OpsErrorLogDetail) *UserErrorRequestDetail {
 		base.Message = openAIHTTP2PeerResetMessage(reason)
 		failure := &OpsTransportFailure{ResetReason: reason}
 		body, _ := json.Marshal(map[string]any{"error": failure.ErrorFields()})
-		return &UserErrorRequestDetail{UserErrorRequest: *base, RequestID: e.RequestID, ErrorBody: string(body), ResetReason: reason}
+		return &UserErrorRequestDetail{UserErrorRequest: *base, RequestID: safeUserErrorRequestID(e.RequestID), ErrorBody: string(body), ResetReason: reason}
 	}
 	return &UserErrorRequestDetail{
 		UserErrorRequest:   *base,
-		RequestID:          e.RequestID,
+		RequestID:          safeUserErrorRequestID(e.RequestID),
 		ErrorBody:          e.ErrorBody,
 		UpstreamStatusCode: e.UpstreamStatusCode,
 	}
