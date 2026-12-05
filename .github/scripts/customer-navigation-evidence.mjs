@@ -6,7 +6,8 @@ import { mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'nod
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stores, batchAccess, html, usage } from './customer-navigation-fixture.mjs'
-assert.equal(process.env.CI, 'true', 'Remote CI only')
+const local = process.env.CUSTOMER_NAV_LOCAL === '1'
+assert(local || process.env.CI === 'true', 'Use CI or explicit CUSTOMER_NAV_LOCAL=1')
 const root = process.cwd(), head = process.env.CANDIDATE_SHA, base = 'acc68be3e3aa885a09dcf200836ed88f04bf9c01'
 const git = (...args) => execFileSync('git', args, { encoding:'utf8' }).trim()
 assert.equal(git('rev-parse','HEAD'),head)
@@ -17,7 +18,7 @@ const {createServer}=requireFrontend('vite'), vueModule=requireFrontend('@vitejs
 const tailwind=requireFrontend('tailwindcss'), autoprefixer=requireFrontend('autoprefixer')
 const {chromium}=await import(pathToFileURL(join(process.env.PLAYWRIGHT_ROOT,'index.mjs')).href)
 const browser=await chromium.launch({headless:true})
-const manifest={base,head,browser:browser.version(),scenarios:[],screenshots:[],errors:[],passed:false,boundary:'Actual AppSidebar, FeatureSearch, BaseDialog, AnnouncementBell, NewFeatureBadge and VersionBadge; full source archives and repository CSS/locales. Fictional Pinia stores and destination route records. No component stubs, backend, real account data, production or paid requests.'}
+const manifest={base,head,environment:local?'local-authorized':'github-actions',browser:browser.version(),scenarios:[],screenshots:[],errors:[],passed:false,boundary:'Actual AppSidebar, FeatureSearch, BaseDialog, AnnouncementBell, NewFeatureBadge and VersionBadge; full source archives and repository CSS/locales. Fictional Pinia stores and destination route records. No component stubs, backend, real account data, production or paid requests.'}
 const hash = file => createHash('sha256').update(readFileSync(file)).digest('hex')
 manifest.fixture_sha256=hash('.github/scripts/customer-navigation-fixture.mjs')
 manifest.harness_sha256=hash('.github/scripts/customer-navigation-evidence.mjs')
@@ -29,7 +30,7 @@ try {
   const frontend=join(tree,'frontend');symlinkSync(join(root,'frontend/node_modules'),join(frontend,'node_modules'),'dir')
   const virtual={ 'virtual:customer-stores':stores, 'virtual:batch-access':batchAccess, 'virtual:customer-usage':usage }
   process.chdir(frontend)
-  const server=await createServer({root:frontend,configFile:false,plugins:[(vueModule.default||vueModule)(),{
+  const server=await createServer({root:frontend,configFile:false,cacheDir:process.env.VITE_CACHE_DIR?join(process.env.VITE_CACHE_DIR,mode):join(tree,'.vite-cache'),plugins:[(vueModule.default||vueModule)(),{
    name:'customer-navigation-fixture',resolveId(id){if(virtual[id])return '\0'+id},load(id){return virtual[id.slice(1)]},
    configureServer(vite){vite.middlewares.use((req,res,next)=>{if(req.url?.split('?')[0]==='/'){res.setHeader('Content-Type','text/html');void vite.transformIndexHtml('/',html).then(value=>res.end(value));return}next()})}
   }],resolve:{alias:[{find:/^@\/stores(?:\/(?:app|auth|announcements|lottery))?$/,replacement:'virtual:customer-stores'},{find:'@/api/usage',replacement:'virtual:customer-usage'},{find:'@/composables/useBatchImageAccess',replacement:'virtual:batch-access'},{find:'@',replacement:join(frontend,'src')}]},css:{postcss:{plugins:[tailwind({config:join(frontend,'tailwind.config.js')}),autoprefixer()]}},server:{host:'127.0.0.1',port:4181,strictPort:true},optimizeDeps:{include:['vue','vue-router','pinia','vue-i18n']}})
@@ -65,14 +66,14 @@ try {
      await page.waitForFunction(()=>document.querySelector('[data-customer-section="support"] button')?.getAttribute('aria-expanded')==='true')
      assert.equal(await section.locator('a[href="/support-tickets"]').getAttribute('aria-current'),'page')
      await page.keyboard.press('Control+k');await page.getByRole('combobox').waitFor()
-     await page.getByRole('combobox').fill('/keys');assert.equal(await page.getByRole('option').count(),1)
+     await page.getByRole('combobox').fill('/keys');await page.waitForFunction(()=>document.querySelectorAll('[role=option]').length===1)
      await shot('keyboard-search')
      await page.getByRole('combobox').press('Enter');await page.waitForFunction(()=>window.__nav.router.currentRoute.value.path==='/keys')
      if(scenario.width===390)await page.waitForFunction(()=>window.__nav.app.mobileOpen===false)
      await page.evaluate(()=>{window.__nav.app.mobileOpen=true;window.__nav.app.cachedPublicSettings.payment_enabled=false;window.__nav.app.cachedPublicSettings.subscription_enabled=false;window.__nav.app.cachedPublicSettings.support_ticket_enabled=false})
      await page.waitForFunction(()=>!document.querySelector('nav a[href="/purchase"]'))
      for(const path of ['/purchase','/orders','/subscriptions','/support-tickets'])assert.equal(await page.locator(`nav a[href="${path}"]`).count(),0)
-     await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('/orders');assert.equal(await page.getByRole('option').count(),0)
+     await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('/orders');await page.waitForFunction(()=>document.querySelectorAll('[role=option]').length===0)
      await page.keyboard.press('Escape');await page.getByRole('combobox').waitFor({state:'detached'})
      await page.evaluate(()=>window.__nav.app.sidebarCollapsed=true)
      await shot('collapsed-disabled-features')
@@ -90,4 +91,5 @@ try {
   } finally {await server.close();process.chdir(root);rmSync(tree,{recursive:true,force:true})}
  }
  assert.deepEqual(manifest.errors,[]);manifest.passed=true
+} catch(error) {manifest.errors.push(String(error.stack || error));throw error
 } finally {await browser.close();writeFileSync(join(output,'manifest.json'),JSON.stringify(manifest,null,2)+'\n')}
