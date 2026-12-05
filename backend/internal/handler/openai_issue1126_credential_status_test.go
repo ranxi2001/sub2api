@@ -58,7 +58,10 @@ func (r *issue1126CredentialStatusRepo) BlockAccountScheduling(account *service.
 }
 
 func (r *issue1126CredentialStatusRepo) ClearAccountSchedulingBlock(accountID int64) {
-	r.gateway.ClearAccountSchedulingBlock(accountID)
+	r.mu.Lock()
+	gateway := r.gateway
+	r.mu.Unlock()
+	gateway.ClearAccountSchedulingBlock(accountID)
 }
 
 func (r *issue1126CredentialStatusRepo) SetTempUnschedulable(_ context.Context, id int64, _ time.Time, _ string) error {
@@ -128,7 +131,9 @@ func TestIssue1126CredentialStatusHandshakeEntrances(t *testing.T) {
 							repo.accounts = []service.Account{*a}
 							*accountRepo = repo
 						})
+					repo.mu.Lock()
 					repo.gateway = h.handler.gatewayService
+					repo.mu.Unlock()
 					require.NoError(t, service.RouteIssue842OAuthSocketsToLoopbackForTest(h.handler.gatewayService, peer.URL))
 					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 					defer cancel()
@@ -137,7 +142,10 @@ func TestIssue1126CredentialStatusHandshakeEntrances(t *testing.T) {
 					require.NoError(t, err)
 					require.NotNil(t, initial)
 					require.Equal(t, int64(1), initial.ID, "the same account is eligible before the refusal")
-					require.Empty(t, repo.runtimeBlocks, "selection starts without a runtime block")
+					repo.mu.Lock()
+					initialBlocks := len(repo.runtimeBlocks)
+					repo.mu.Unlock()
+					require.Zero(t, initialBlocks, "selection starts without a runtime block")
 					if mode == "http_acceleration" {
 						_ = h.clientConn.CloseNow()
 						select {
