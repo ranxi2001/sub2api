@@ -15,7 +15,7 @@ export default {
     extend: {
       colors: {
         primary: themedScale('primary', colors.teal),
-        gray: themedScale('neutral', colors.slate),
+        gray: themedScale('neutral', colors.gray),
         accent: themedScale('neutral', colors.slate),
         dark: themedScale('neutral', colors.slate)
       },

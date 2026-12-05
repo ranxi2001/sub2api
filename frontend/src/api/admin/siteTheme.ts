@@ -8,7 +8,7 @@ export async function getSiteTheme(): Promise<SiteThemeSettings> {
   return data
 }
 
-/** Partial update: fields left out keep their stored value. Primary administrator only. */
+/** Partial update: fields left out keep their stored value. Administrator only. */
 export async function updateSiteTheme(settings: Partial<SiteThemeSettings>): Promise<SiteThemeSettings> {
   const { data } = await apiClient.put<SiteThemeSettings>('/admin/settings/theme', settings)
   return data
