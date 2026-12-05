@@ -155,7 +155,7 @@ func nativeAnthropicMessagesURL(account *Account, validatedBaseURL string) strin
 // 不再追加，避免拼出 /v1/v1/messages（按模型分流平台的 Chat Completions base 带 /v1；
 // Ollama Cloud 的 anthropic 默认 base 不带，自定义可能带）；其余供应商朴素拼接。
 func anthropicProtocolEndpointURL(account *Account, validatedBaseURL, endpoint string) string {
-	if account.routesByModel() || account.IsOllamaCloud() {
+	if account.routesByModel() || account.IsOllamaCloud() || isOllamaCloudOutboundBaseURL(validatedBaseURL) {
 		return buildOpenAIEndpointURL(validatedBaseURL, endpoint)
 	}
 	return strings.TrimRight(validatedBaseURL, "/") + endpoint
