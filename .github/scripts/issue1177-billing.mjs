@@ -58,11 +58,12 @@ const manifest={head,dirty:execFileSync('git',['status','--porcelain','--untrack
 try {
   const page=await browser.newPage({viewport:{width:1440,height:1100},reducedMotion:'reduce'})
   const errors=[];page.on('pageerror',err=>errors.push(err.message))
-  const open=async(query='')=>{await page.goto('http://127.0.0.1:4195/.billing-fixture/index.html'+query);await page.getByTestId('billing-page').waitFor()}
-  const shot=async name=>{await page.screenshot({path:join(out,name),fullPage:true,animations:'disabled'});manifest.screenshots.push(name)}
-  await page.goto('http://127.0.0.1:4195/.billing-fixture/index.html?before');await page.getByText('DEMO-ORDER-101',{exact:true}).waitFor();await shot('existing-orders-desktop.png')
+  const navigate=async(query='')=>{const url='http://127.0.0.1:4195/.billing-fixture/index.html'+query;try{await page.goto(url)}catch(err){if(!String(err).includes('ERR_ABORTED'))throw err;await page.goto(url)}await page.waitForLoadState('networkidle')}
+  const open=async(query='')=>{await navigate(query);await page.getByTestId('billing-page').waitFor()}
+  const shot=async name=>{await page.waitForLoadState('networkidle');await page.screenshot({path:join(out,name),fullPage:true,animations:'disabled'});manifest.screenshots.push(name)}
+  await navigate('?before');await page.getByText('DEMO-ORDER-101',{exact:true}).waitFor();await shot('existing-orders-desktop.png')
   await open();await page.getByText('DEMO-ORDER-101',{exact:true}).waitFor();await shot('billing-desktop.png')
-  await page.getByRole('button',{name:'取消订单',exact:true}).click();await page.getByRole('dialog').waitFor();await shot('billing-cancel-dialog.png')
+  await page.getByRole('button',{name:'取消订单',exact:true}).click();await page.getByRole('dialog').waitFor();await page.waitForFunction(()=>getComputedStyle(document.querySelector('[role=dialog]')).opacity==='1');await shot('billing-cancel-dialog.png')
   await page.getByRole('dialog').getByRole('button',{name:'取消订单',exact:true}).last().click();
   await page.waitForFunction(()=>window.fixtureCalls.some(c=>c.method==='cancel'))
   manifest.checks.push('Existing cancellation dialog sends one mocked cancelOrder; no new payment flow')
