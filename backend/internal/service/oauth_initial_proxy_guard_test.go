@@ -120,3 +120,37 @@ func TestInitialProxyOwnsImportedBPSExit(t *testing.T) {
 	require.False(t, a.IsExcelBPSMihomoEnabled())
 	require.False(t, accountHasPrismBrowser(a))
 }
+
+func TestInitialProxyPublicEgressRejectsBeforeDependencies(t *testing.T) {
+	a := initialProxyAccountFixture()
+	a.Proxy = nil
+	ctx := context.Background()
+	// Nil dependencies and Gin contexts must never be reached when the mandatory
+	// proxy is missing. This covers inference, catalog and automatic quality entry.
+	calls := map[string]func() error{
+		"openai": func() error { _, err := (&OpenAIGatewayService{}).Forward(ctx, nil, a, nil); return err },
+		"claude": func() error { _, err := (&GatewayService{}).Forward(ctx, nil, a, nil); return err },
+		"gemini": func() error { _, err := (&GeminiMessagesCompatService{}).Forward(ctx, nil, a, nil); return err },
+		"gemini native": func() error {
+			_, err := (&GeminiMessagesCompatService{}).ForwardNative(ctx, nil, a, "model", "generateContent", false, nil)
+			return err
+		},
+		"antigravity":   func() error { _, err := (&AntigravityGatewayService{}).Forward(ctx, nil, a, nil, false); return err },
+		"openai models": func() error { _, err := (&OpenAIGatewayService{}).FetchOpenAIModelsList(ctx, a); return err },
+		"codex models":  func() error { _, err := (&OpenAIGatewayService{}).FetchCodexModelsManifest(ctx, a, "", ""); return err },
+		"gemini models": func() error { _, err := (&GeminiMessagesCompatService{}).ForwardListModels(ctx, a); return err },
+		"test models":   func() error { _, err := (&AccountTestService{}).FetchOpenAIAccountModels(ctx, a); return err },
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) { require.ErrorIs(t, call(), ErrOAuthInitialProxyUnavailable) })
+	}
+}
+
+func TestInitialProxyWebsocketRejectsBlockedRoute(t *testing.T) {
+	a := initialProxyAccountFixture()
+	a.Proxy = nil
+	a.GuardInitialProxy()
+	conn, _, _, err := newDefaultOpenAIWSClientDialer().Dial(context.Background(), "ws://127.0.0.1:1", nil, a.Proxy.URL())
+	require.ErrorContains(t, err, "invalid websocket proxy URL")
+	require.Nil(t, conn)
+}
