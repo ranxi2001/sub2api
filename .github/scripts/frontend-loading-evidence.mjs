@@ -34,7 +34,7 @@ try {
     mkdirSync(tree)
     // archive uses argv, never interpolate source refs into a shell command.
     const archive = join(output, mode + '.tar')
-    execFileSync('git', ['archive', '--format=tar', '-o', archive, sha, 'frontend', 'backend/internal/web'])
+    execFileSync('git', ['archive', '--format=tar', '-o', archive, sha])
     execFileSync('tar', ['-xf', archive, '-C', tree])
     const frontend = join(tree, 'frontend')
     execFileSync('pnpm', ['install', '--frozen-lockfile'], { cwd: frontend, stdio: 'inherit' })
