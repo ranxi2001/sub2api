@@ -220,7 +220,7 @@ func TestUserErrorDetailRequestIDWhitelist(t *testing.T) {
 
 func TestUserErrorDetailRequestIDBoundary(t *testing.T) {
 	for _, kind := range []string{"api_error", "transport_error"} {
-		for _, value := range []string{"", " has-space", "req\nInjected", "req\x00", "请求", "<script>", "https://example.invalid/?token=secret", "Bearer secret", "sk-short", "ghp_private", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature", strings.Repeat("a", 65)} {
+		for _, value := range []string{"", " has-space", "req\nInjected", "req\x00", "请求", "<script>", "https://example.invalid/?token=secret", "Bearer secret", "sk-short", "ghp_private", "token-short", "GOCSPX-abcdefghijklmnopqrstuvwx", "AIza" + strings.Repeat("x", 35), "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature", strings.Repeat("a", 65)} {
 			out := ToUserErrorRequestDetail(&OpsErrorLogDetail{OpsErrorLog: OpsErrorLog{RequestID: value, Type: kind}})
 			if out.RequestID != "" {
 				t.Errorf("%s: unsafe ID exposed: %q", kind, out.RequestID)

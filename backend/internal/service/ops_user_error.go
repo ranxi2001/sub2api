@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/util/logredact"
 )
 
 // UserErrorRequest 是面向终端用户的"错误请求"精简脱敏视图（白名单）。
@@ -149,11 +151,12 @@ type UserErrorRequestDetail struct {
 // UUIDs; historical/fallback rows may be less constrained. Never return an
 // unsafe ID or truncate it into a different correlation ID. Existing metadata
 // redactors reject credential-shaped strings; absent IDs use record/time lookup.
+// Do not use opsReportSafeText here: its prose heuristics redact valid UUIDs.
 var userErrorRequestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-var userErrorCredentialPrefix = regexp.MustCompile(`(?i)^(sk[-_]|gh[pousr]_|github_pat_|bearer|basic|eyJ)`)
+var userErrorCredentialPrefix = regexp.MustCompile(`(?i)^((?:sk|sess|rk|pk|ak|api|key|token|secret)[-_]|gh[pousr]_|github_pat_|bearer|basic|eyJ)`)
 
 func safeUserErrorRequestID(value string) string {
-	if !userErrorRequestIDPattern.MatchString(value) || userErrorCredentialPrefix.MatchString(value) || opsReportSafeText(value, 64) != value {
+	if !userErrorRequestIDPattern.MatchString(value) || userErrorCredentialPrefix.MatchString(value) || logredact.RedactText(value, "api_key", "authorization", "cookie", "secret", "token") != value {
 		return ""
 	}
 	return value
