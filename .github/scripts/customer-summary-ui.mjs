@@ -24,7 +24,7 @@ export const usageAPI={getDashboardStats:(config)=>call('stats',{},config),getDa
 export const getMyPlatformQuotas=async()=>({platform_quotas:[]});
 export const keysAPI={list:async()=>({items:[],pages:1})};
 export const useAuthStore=defineStore('auth',()=>{const user=ref({id:101,balance:50,role:'user'});const isAuthenticated=computed(()=>!!user.value);const isSimpleMode=ref(false);return {user,isAuthenticated,isSimpleMode,refreshUser:async()=>user.value,logout:async()=>{user.value=null}}});
-export const useAppStore=defineStore('app',()=>({cachedPublicSettings:{}}));
+export const useAppStore=defineStore('app',()=>({cachedPublicSettings:{server_timezone:'Asia/Shanghai',server_utc_offset:'+08:00'}}));
 `
 const shell = `import {h} from 'vue'; export default {setup(_,{slots}){return()=>h('main',{class:'mx-auto max-w-7xl p-4 text-gray-900 dark:text-gray-100'},[h('p',{class:'mb-4 text-sm'},'Offline dashboard preview · synthetic data'),slots.default?.()])}}`
 const browser = await chromium.launch({ headless: true })
@@ -69,6 +69,7 @@ try {
         await page.goto('http://127.0.0.1:4183/?locale=' + locale + '&dark=' + Number(dark))
         if (mode === 'after') {
           await page.getByTestId('summary-skeleton').waitFor()
+          await page.getByText(/Asia\/Shanghai · UTC\+08:00/).waitFor()
           await snapshot('loading')
         }
         await page.getByText('fixture-model-1', { exact: true }).first().waitFor()
