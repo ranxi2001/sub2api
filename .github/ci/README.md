@@ -41,3 +41,7 @@ python3 -m unittest discover -s .github/ci -p 'test_*.py' -v
 - `shards.json`：四片完整包列表，便于核对漏测或重新平衡。
 
 [Go JSON 事件](https://pkg.go.dev/cmd/test2json)中的 Elapsed 不包含编译和 Runner 排队；命中测试缓存时可能回放之前的耗时，嵌套/并行用例也不能直接累加。评估加速应同时比较 Actions 的排队时间、job/step 墙钟时间及新报告，不能把四分片等同于四倍加速。首阶段保留完整回归，不引入基于依赖图的用例裁剪；慢测试时钟改造、进一步集成分片、Runner 扩容与发布缓存按采集结果另行评估。
+
+## Issue #1177 临时 UI 验收归档
+
+九个临时 UI/固定基线入口及多分组路由的一次性 UI job 收入 [历史归档](../workflow-archive/README.md#issue-1177-客户体验专属验收收尾)，成功候选和 run 在索引中逐项列出。原专属命令的 37 个缺失 spec 去重纳入根 Makefile 的主前端关键集；脚本和测试源码保留。`group-quality-routing.yml` 继续运行原 race 与 benchmark，只移走 UI job 和它的路径触发。主 CI、安全扫描与发布流程不变，#1191 已删除的旧入口不恢复。

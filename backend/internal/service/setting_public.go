@@ -253,6 +253,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyUsageShowCacheRateToUsers,
 		SettingKeyUsageShowUpstreamResponseModelToUsers,
 	}
+	keys = append(keys, siteThemeSettingKeys()...)
 
 	settings, err := s.settingRepo.GetMultiple(ctx, keys)
 	if err != nil {
@@ -400,6 +401,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		UsageShowCacheRate:                    settings[SettingKeyUsageShowCacheRate] != "false",
 		UsageShowCacheRateToUsers:             settings[SettingKeyUsageShowCacheRateToUsers] == "true",
 		UsageShowUpstreamResponseModelToUsers: settings[SettingKeyUsageShowUpstreamResponseModelToUsers] == "true",
+		SiteTheme:                             parseSiteThemeSettings(settings),
 	}, nil
 }
 
@@ -738,6 +740,12 @@ type PublicSettingsInjectionPayload struct {
 	UsageShowCacheRate                    bool `json:"usage_show_cache_rate"`
 	UsageShowCacheRateToUsers             bool `json:"usage_show_cache_rate_to_users"`
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
+	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
+	ThemePrimary     string  `json:"theme_primary"`
+	ThemeNeutral     string  `json:"theme_neutral"`
+	ThemeRadius      float64 `json:"theme_radius"`
+	ThemeFont        string  `json:"theme_font"`
+	ThemeDefaultMode string  `json:"theme_default_mode"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -833,6 +841,11 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		UsageShowCacheRate:                    settings.UsageShowCacheRate,
 		UsageShowCacheRateToUsers:             settings.UsageShowCacheRateToUsers,
 		UsageShowUpstreamResponseModelToUsers: settings.UsageShowUpstreamResponseModelToUsers,
+		ThemePrimary:                          settings.SiteTheme.Primary,
+		ThemeNeutral:                          settings.SiteTheme.Neutral,
+		ThemeRadius:                           settings.SiteTheme.Radius,
+		ThemeFont:                             settings.SiteTheme.Font,
+		ThemeDefaultMode:                      settings.SiteTheme.DefaultMode,
 	}, nil
 }
 

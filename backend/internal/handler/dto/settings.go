@@ -357,8 +357,9 @@ type SystemSettings struct {
 
 	// Subscription feature switch: gates the whole user-facing subscription surface
 	// (sidebar entries, purchase-page subscription tab, header badge, /subscriptions route).
-	SubscriptionEnabled     bool `json:"subscription_enabled"`
-	APIKeyMultiGroupEnabled bool `json:"api_key_multi_group_enabled"`
+	SubscriptionEnabled              bool `json:"subscription_enabled"`
+	APIKeyMultiGroupEnabled          bool `json:"api_key_multi_group_enabled"`
+	APIKeyGroupQualityRoutingEnabled bool `json:"api_key_group_quality_routing_enabled"`
 
 	// Model Plaza feature (public group/model pricing showcase)
 	ModelPlazaEnabled       bool                               `json:"model_plaza_enabled"`
@@ -529,6 +530,12 @@ type PublicSettings struct {
 
 	// 是否向终端用户展示上游响应里声明的实际模型。默认关闭。
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
+	// Site theme (read-only here; an administrator edits it via /admin/settings/theme).
+	ThemePrimary     string  `json:"theme_primary"`
+	ThemeNeutral     string  `json:"theme_neutral"`
+	ThemeRadius      float64 `json:"theme_radius"`
+	ThemeFont        string  `json:"theme_font"`
+	ThemeDefaultMode string  `json:"theme_default_mode"`
 }
 
 type LoginAgreementDocument struct {

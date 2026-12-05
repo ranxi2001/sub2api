@@ -3,12 +3,12 @@
     <!-- 铃铛按钮 -->
     <button
       @click="openModal"
-      class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-all hover:bg-gray-100 hover:scale-105 dark:text-gray-400 dark:hover:bg-dark-800"
-      :class="{ 'text-blue-600 dark:text-blue-400': unreadCount > 0 || lottery.available > 0 }"
-      :aria-label="bellLabel"
+      :class="[sidebar ? ['sidebar-link relative mb-1 min-h-11 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', { 'sidebar-link-collapsed': collapsed }] : 'relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-all hover:bg-gray-100 hover:scale-105 dark:text-gray-400 dark:hover:bg-dark-800', { 'text-blue-600 dark:text-blue-400': unreadCount > 0 || lottery.available > 0 }]"
+      :aria-label="sidebar ? t('nav.announcements') : bellLabel"
       :title="bellLabel"
     >
       <Icon name="bell" size="md" />
+      <span v-if="sidebar && !collapsed">{{ t('nav.announcements') }}</span>
       <span
         v-if="lottery.available > 0"
         data-testid="lottery-notification-badge"
@@ -338,6 +338,7 @@
 </template>
 
 <script setup lang="ts">
+const props = defineProps<{ sidebar?: boolean; collapsed?: boolean }>()
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
@@ -447,6 +448,8 @@ function handleEscape(e: KeyboardEvent) {
 
 onMounted(() => {
   document.addEventListener('keydown', handleEscape)
+  // The header already owns background refresh; the sidebar is another entry only.
+  if (props.sidebar) return
   window.addEventListener('focus', refreshLottery)
   document.addEventListener('visibilitychange', refreshLottery)
   lotteryTimer = setInterval(refreshLottery, 60_000)
