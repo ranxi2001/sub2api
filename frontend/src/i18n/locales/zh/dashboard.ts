@@ -1,6 +1,7 @@
 export default {
   dashboard: {
-    summaryPeriod: "今日摘要：服务端统计时区的自然日（非滚动 24 小时）",
+    retryLoad: '重试',
+    summaryPeriod: "今日摘要：服务端统计时区的自然日（具体时区未返回，非滚动 24 小时）",
     rangePeriod: "趋势与最近记录：所选日期的自然日 · {timezone}",
     snapshotUpdated: "摘要更新于 {time}",
     snapshotPending: "摘要尚未加载",
