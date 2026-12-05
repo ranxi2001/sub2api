@@ -58,9 +58,9 @@ export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
 
 let localeSelection = 0
 
-export async function initI18n(): Promise<void> {
+export async function initI18n(scopes: LocaleScope[] = ['core', 'console', 'admin']): Promise<void> {
   const current = getLocale()
-  await loadLocaleScopes(['core'], current)
+  await loadLocaleScopes(scopes, current)
   document.documentElement.setAttribute('lang', current)
 }
 

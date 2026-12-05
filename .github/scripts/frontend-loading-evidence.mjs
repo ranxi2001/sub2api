@@ -101,6 +101,8 @@ try {
           const screenshot = `${mode}-login-${locale}.png`
           await page.screenshot({ path: join(output, screenshot), fullPage: true })
           report.screenshots.push(screenshot)
+          await page.goto(origin + '/home')
+          await page.waitForLoadState('networkidle')
           // Exercise the real switcher; it deliberately reloads backend-localized data.
           await page.getByTitle(locale === 'en' ? 'English' : '中文', { exact: true }).click()
           await page.getByRole('button', { name: locale === 'en' ? '🇨🇳 中文' : '🇺🇸 English' }).click()
