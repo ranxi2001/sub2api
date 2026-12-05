@@ -192,6 +192,17 @@ export default {
   // Navigation
   nav: {
     customerWorkspace: '工作台',
+    customerSummary: {
+      title: '账户摘要',
+      balance: '账户余额',
+      today: '今日实际消费',
+      dayBoundary: '服务端统计时区自然日（具体时区未返回）',
+      updated: '摘要更新于 {time}',
+      notLoaded: '摘要尚未加载',
+      refresh: '刷新消费摘要',
+      stale: '保留上次成功结果，待刷新。',
+    },
+    customerWorkspace: '工作台与密钥',
     customerTools: '接入与工具',
     customerAccount: '充值与账单',
     customerSupport: '账户与支持',
