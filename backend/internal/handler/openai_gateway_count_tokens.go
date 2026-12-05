@@ -87,6 +87,9 @@ func (h *OpenAIGatewayHandler) ResponsesInputTokens(c *gin.Context) {
 	}
 
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
+	if compositePoolAttemptPolicyApplies(c, apiKey) {
+		channelMapping = service.ChannelMappingResult{MappedModel: reqModel}
+	}
 	routingModel := reqModel
 	forwardBody := body
 	if channelMapping.Mapped {
@@ -138,6 +141,13 @@ func (h *OpenAIGatewayHandler) ResponsesInputTokens(c *gin.Context) {
 	setOpsSelectedAccount(c, account.ID, account.Platform)
 	if err := service.CheckUpstreamModeration(c.Request.Context(), c, account); err != nil {
 		return
+	}
+	if compositePoolAttemptPolicyApplies(c, apiKey) {
+		attemptMapping := h.gatewayService.CompositePoolAttemptChannelMapping(
+			compositePoolAttemptContext(c.Request.Context(), account), apiKey.GroupID, reqModel)
+		if attemptMapping.Mapped {
+			forwardBody = h.gatewayService.ReplaceModelInBody(body, attemptMapping.MappedModel)
+		}
 	}
 	if err := h.gatewayService.ForwardResponsesInputTokens(c.Request.Context(), c, account, forwardBody); err != nil {
 		reqLog.Error("openai_input_tokens.forward_failed", zap.Int64("account_id", account.ID), zap.Error(err))
@@ -268,6 +278,9 @@ func (h *OpenAIGatewayHandler) CountTokens(c *gin.Context) {
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(false, false)))
 
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
+	if compositePoolAttemptPolicyApplies(c, apiKey) {
+		channelMapping = service.ChannelMappingResult{MappedModel: reqModel}
+	}
 	mappedBodyForMessages := newOpenAIModelMappedBodyCache(body, h.gatewayService.ReplaceModelInBody)
 
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
@@ -329,7 +342,12 @@ func (h *OpenAIGatewayHandler) CountTokens(c *gin.Context) {
 		return
 	}
 	setOpsSelectedAccount(c, account.ID, account.Platform)
-	forwardBody := mappedBodyForMessages(channelMapping.Mapped, channelMapping.MappedModel)
+	attemptMapping := channelMapping
+	if compositePoolAttemptPolicyApplies(c, apiKey) {
+		attemptMapping = h.gatewayService.CompositePoolAttemptChannelMapping(
+			compositePoolAttemptContext(c.Request.Context(), account), apiKey.GroupID, reqModel)
+	}
+	forwardBody := mappedBodyForMessages(attemptMapping.Mapped, attemptMapping.MappedModel)
 	defaultMappedModel := preferredMappedModel
 
 	if err := h.gatewayService.ForwardCountTokensAsAnthropic(c.Request.Context(), c, account, forwardBody, defaultMappedModel); err != nil {

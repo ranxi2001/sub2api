@@ -674,6 +674,10 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	if err != nil {
 		return 0, nil, "", nil
 	}
+	if errors.Is(err, ErrAccountNotFound) {
+		_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+		return 0, nil, "", nil
+	}
 	if account == nil {
 		if _, restricted := primaryOnlyGroupFromContext(ctx); !restricted {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)

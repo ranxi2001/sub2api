@@ -163,7 +163,7 @@ func shouldEstimateOpenAIInputTokensLocally(account *Account) bool {
 	if account.IsSIWCEnabled() {
 		return true
 	}
-	if account == nil || account.IsGrok() || account.RoutesProtocolByInbound() || account.Type == AccountTypeUpstream {
+	if account == nil || account.IsGrok() || account.IsMultiProtocolAPIKey() || account.RoutesProtocolByInbound() || account.Type == AccountTypeUpstream {
 		return true
 	}
 	if account.Type != AccountTypeAPIKey {

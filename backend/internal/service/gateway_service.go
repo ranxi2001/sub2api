@@ -679,6 +679,9 @@ type AccountSelectionResult struct {
 	// 调度栈之外做抢槽后终检与准入后粘性绑定。
 	priorityRequest *OpenAIAccountScheduleRequest
 	profitGate      *openAIProfitControlGate
+	// EffectiveGroup 与 SelectionCtx 携带 ClaudeCodeOnly 降级切换后实际生效的分组与选号上下文。
+	EffectiveGroup *Group
+	SelectionCtx   context.Context
 }
 
 // ProfitGateActive 报告本次选号是否处于利润门之下。
