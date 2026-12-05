@@ -60,12 +60,27 @@ async function settle(page) {
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
 }
 async function shot(page, label) {
+  const hasDialog = await page.getByRole('dialog').count() > 0
+  if (!hasDialog) await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }))
   await settle(page)
+  // Chart.js draws on canvas outside the Web Animations API. Wait for actual
+  // pixels to stabilize, instead of capturing an early partial doughnut.
+  assert(await page.evaluate(async () => {
+    let previous = '', stable = 0
+    for (let i = 0; i < 60; i++) {
+      const current = [...document.querySelectorAll('canvas')].map(canvas => canvas.toDataURL()).join('|')
+      stable = current === previous ? stable + 1 : 0
+      if (stable >= 3) return true
+      previous = current
+      await new Promise(done => setTimeout(done, 100))
+    }
+    return false
+  }), 'Chart pixels must settle: ' + label)
   const text = await page.locator('body').innerText()
   assert(!/\b(?:connectHub|billing|dashboard|nav\.customer\w*|usage\.errors|usage\.troubleshooting)\.[A-Za-z][\w.]*/.test(text), 'No raw new locale key: ' + label)
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No document overflow: '+label)
   const name = `${activeCase}-${label}.png`
-  await page.screenshot({ path:join(output,name),fullPage:true,animations:'disabled' })
+  await page.screenshot({ path:join(output,name),fullPage:!hasDialog,animations:'disabled' })
   manifest.screenshots.push({ file:name, candidate, path:new URL(page.url()).pathname, viewport:page.viewportSize(), sha256:hash(join(output,name)) })
 }
 async function sidebarGo(page, path, lang, mobile) {
