@@ -1,5 +1,15 @@
 export default {
   dashboard: {
+    summaryPeriod: "今日摘要：服务端统计时区的自然日（非滚动 24 小时）",
+    rangePeriod: "趋势与最近记录：所选日期的自然日 · {timezone}",
+    snapshotUpdated: "摘要更新于 {time}",
+    snapshotPending: "摘要尚未加载",
+    summaryLoadError: "摘要加载失败，请重试。",
+    retainedSnapshot: "当前保留上次成功的数据。",
+    quotaLoadError: "平台额度加载失败，请重试。",
+    chartsLoadError: "趋势和模型统计加载失败，请重试。",
+    recentLoadError: "最近记录加载失败，请重试。",
+
     title: '仪表盘',
     welcomeMessage: '欢迎回来！这是您账户的概览。',
     balance: '余额',

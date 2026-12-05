@@ -1,5 +1,15 @@
 export default {
   dashboard: {
+    summaryPeriod: "Today: calendar day in the server statistics timezone (not rolling 24 hours)",
+    rangePeriod: "Charts and recent usage: selected calendar dates · {timezone}",
+    snapshotUpdated: "Summary updated at {time}",
+    snapshotPending: "Summary not loaded yet",
+    summaryLoadError: "Could not load the summary. Please retry.",
+    retainedSnapshot: "Showing the last successful data.",
+    quotaLoadError: "Could not load platform quotas. Please retry.",
+    chartsLoadError: "Could not load charts and model statistics. Please retry.",
+    recentLoadError: "Could not load recent usage. Please retry.",
+
     title: 'Dashboard',
     welcomeMessage: "Welcome back! Here's an overview of your account.",
     balance: 'Balance',
