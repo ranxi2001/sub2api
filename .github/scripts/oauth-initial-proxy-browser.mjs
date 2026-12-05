@@ -12,11 +12,11 @@ const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'packa
 const output = process.env.PROXY_SCREENSHOT_DIR
 await fs.mkdir(output, { recursive: true })
 const html = `<!doctype html><meta charset="utf-8"><div id="app"></div><script type="module">
-import {createApp,ref} from 'vue';import {createPinia} from 'pinia';
+import {createApp,ref,h} from 'vue';import {createPinia} from 'pinia';
 import Pool from '/src/components/admin/operations/OAuthInitialProxyPool.vue';
 import {i18n,loadLocaleMessages} from '/src/i18n/index.ts';import '/src/style.css';
 await loadLocaleMessages('zh');i18n.global.locale.value='zh';
-createApp({components:{Pool},setup:()=>({enabled:ref(false),ids:ref([])}),template:'<main class="mx-auto max-w-3xl p-8"><h1 class="mb-6 text-2xl font-semibold">OAuth 账户首次配置</h1><Pool v-model="ids" v-model:enabled="enabled" :user-id="41" /></main>'}).use(i18n).use(createPinia()).mount('#app');</script>`
+createApp({setup(){const enabled=ref(false),ids=ref([]);return ()=>h('main',{class:'mx-auto max-w-3xl p-8'},[h('h1',{class:'mb-6 text-2xl font-semibold'},'OAuth 账户首次配置'),h(Pool,{enabled:enabled.value,modelValue:ids.value,userId:41,'onUpdate:enabled':v=>enabled.value=v,'onUpdate:modelValue':v=>ids.value=v})])}}).use(i18n).use(createPinia()).mount('#app');</script>`
 process.chdir(frontend)
 const server = await createServer({ root: frontend, configFile: false, envFile: false,
  define: { __INTLIFY_JIT_COMPILATION__: true, 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('/api/v1') },
@@ -31,7 +31,7 @@ await server.listen()
 const browser = await chromium.launch({ headless: true })
 try {
  const page = await browser.newPage({ viewport: { width: 1080, height: 650 } })
- const errors = []; page.on('pageerror', error => errors.push(String(error)))
+ const errors = []; page.on('pageerror', error => { errors.push(String(error)); console.error(error) })
  await page.route('**/*', async route => {
   const url = new URL(route.request().url())
   if (url.origin !== 'http://127.0.0.1:4186') return route.abort()

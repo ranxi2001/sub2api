@@ -10,6 +10,9 @@ import (
 // Cookie/ticket restoration and plugin transport belong to the legacy account
 // lifecycle and cannot run for an independently authorized registration.
 func (s *OpenAIGatewayService) fenceAuthConnectionEgress(ctx context.Context, req *http.Request, a *Account) error {
+	if a.RequireInitialProxy() && (a.AuthConnectionID != "" || a.HasManagedOpenAIConnections()) {
+		return ErrOAuthInitialProxyRouteConflict
+	}
 	if a == nil || a.AuthConnectionID == "" {
 		return nil
 	}

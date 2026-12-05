@@ -66,3 +66,8 @@ func resolveInitialProxy(ctx context.Context, a *Account, repo ProxyRepository) 
 	}
 	return p.URL(), nil
 }
+
+// Ticket harvest and managed authorization connections can own an independent
+// exit. Until those workflows preserve the allocated static binding end to end,
+// reject them explicitly; never disable the ticket gate and send without it.
+var ErrOAuthInitialProxyRouteConflict = infraerrors.ServiceUnavailable("OAUTH_INITIAL_PROXY_ROUTE_CONFLICT", "The required static proxy is incompatible with ticket harvest or managed authorization routing; no request was sent")
