@@ -125,7 +125,10 @@ export default defineConfig(({ mode }) => {
             }
 
             // UI 工具库（较大，单独分离）
-            if (id.includes('/@vueuse/') || id.includes('/xlsx/')) {
+            if (id.includes('/xlsx/')) {
+              return 'vendor-xlsx'
+            }
+            if (id.includes('/@vueuse/')) {
               return 'vendor-ui'
             }
 
@@ -149,8 +152,9 @@ export default defineConfig(({ mode }) => {
               return 'vendor-airwallex'
             }
 
-            // 其他小型第三方库合并
-            return 'vendor-misc'
+            // Leave route-only dependencies with their importing routes. A catch-all
+            // vendor chunk would preload QR/export/editor code on public pages.
+            return undefined
           }
 
           // 应用代码：按入口点自动分包，不手动干预
