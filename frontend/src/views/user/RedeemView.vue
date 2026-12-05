@@ -211,6 +211,10 @@
           </h2>
         </div>
         <div class="p-6">
+          <div v-if="historyError" class="mb-4 rounded-xl border border-red-300 p-4 text-sm text-red-700 dark:text-red-300" role="alert">
+            {{ t('redeem.historyLoadFailed') }}
+            <button class="btn btn-secondary ml-2" :disabled="loadingHistory" @click="fetchHistory(historyPage)">{{ t('common.retry') }}</button>
+          </div>
           <!-- Loading State -->
           <div v-if="loadingHistory" class="flex items-center justify-center py-8">
             <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
@@ -409,6 +413,7 @@ const errorMessage = ref('')
 // History data
 const history = ref<RedeemHistoryItem[]>([])
 const loadingHistory = ref(false)
+const historyError = ref(false)
 const historyPage = ref(1)
 const historyPageSize = ref(20)
 const historyTotal = ref(0)
@@ -464,6 +469,7 @@ const fetchHistory = async (page = 1) => {
   const request = ++historyRequest
   const pageSize = historyPageSize.value
   loadingHistory.value = true
+  historyError.value = false
   try {
     const result = await redeemAPI.getHistory(page, pageSize)
     if (request !== historyRequest) return
@@ -474,6 +480,7 @@ const fetchHistory = async (page = 1) => {
     loadedHistoryPageSize = pageSize
   } catch (error) {
     if (request !== historyRequest) return
+    historyError.value = true
     historyPageSize.value = loadedHistoryPageSize
     appStore.showError(t('redeem.historyLoadFailed'))
     console.error('Failed to fetch history:', error)
