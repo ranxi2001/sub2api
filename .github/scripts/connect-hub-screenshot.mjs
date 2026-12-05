@@ -1,4 +1,4 @@
-// CI renders the actual hub, native UseKeyModal and styles. Only the app shell,
+// CI or an explicitly authorized local run renders the actual hub, native UseKeyModal and styles. Only the app shell,
 // identity and API are fixtures. No model, external origin or production request.
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -24,6 +24,8 @@ const fixture = (name, content) => {
   writeFileSync(path, content, { flag: 'wx' }); files.push(path); return path
 }
 const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+const executionEnvironment = process.env.CI ? 'GitHub Actions' : 'authorized local preview'
+const sourceDirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim() !== ''
 const errors = [], screenshots = [], interactions = []
 let browser, server
 try {
@@ -36,7 +38,8 @@ try {
     window.__fixture={fail:false,empty:false,hide:false,opens:[]};
     window.open=(url)=>{window.__fixture.opens.push(url);return null};
     export const keysAPI={list:async()=>{if(window.__fixture.fail)throw Error('fixture error');return {items:window.__fixture.empty?[]:keys,total:window.__fixture.empty?0:keys.length}},getById:async(id)=>keys.find(key=>key.id===id)};
-    export const authAPI={getPublicSettings:async()=>({site_name:'Fictional Gateway',api_base_url:'https://gateway.example.invalid',hide_ccs_import_button:window.__fixture.hide})};
+    export const getPublicSettings=async()=>({site_name:'Fictional Gateway',api_base_url:'https://gateway.example.invalid',hide_ccs_import_button:window.__fixture.hide});
+    export const authAPI={getPublicSettings};
   `)
   const auth = fixture('-auth.js', `import {reactive} from 'vue';const state=reactive({isAdmin:true,user:{id:41}});export const useAuthStore=()=>state;`)
   const layout = fixture('-layout.vue', `<template><main class="min-h-screen bg-gray-50 p-4 text-gray-900 dark:bg-dark-900 dark:text-gray-100 sm:p-8"><slot /></main></template>`)
@@ -111,7 +114,7 @@ try {
   interactions.push('Administrator badge dismissal persists after reload')
   if(errors.length)throw Error(errors.join('\n'))
 } finally {
-  writeFileSync(join(output,'evidence.json'),JSON.stringify({sourceCommit,boundary:'Actual ConnectHubView/ConnectAgentGrid/UseKeyModal with fictional identity/API and shell; no real backend or installed client acceptance',screenshots,interactions,errors},null,2)+'\n')
+  writeFileSync(join(output,'evidence.json'),JSON.stringify({sourceCommit,sourceDirty,executionEnvironment,platform:process.platform,boundary:'Actual ConnectHubView/ConnectAgentGrid/UseKeyModal with fictional identity/API and shell; no real backend or installed client acceptance',screenshots,interactions,errors},null,2)+'\n')
   await browser?.close();await server?.httpServer.close()
   files.forEach(file=>rmSync(file,{force:true}))
   rmSync(join(output,'preview-build'),{recursive:true,force:true});rmSync(join(output,'vite-cache'),{recursive:true,force:true})
