@@ -1,5 +1,6 @@
 export default {
   common: {
+    retry: '重试',
     qwenPlatformHint: 'Qwen 使用 OpenAI 兼容接口，按独立平台统计。已有 OpenAI 账号和分组不会自动迁移。',
     qwenCache: {
       title: 'Qwen 缓存与会话',
