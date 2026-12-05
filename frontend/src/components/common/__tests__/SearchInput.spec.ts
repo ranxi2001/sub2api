@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import SearchInput from '../SearchInput.vue'
 
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+
 enableAutoUnmount(afterEach)
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
@@ -45,5 +47,41 @@ describe('SearchInput composition', () => {
     expect(wrapper.get('input').element.value).toBe('restored')
     await vi.advanceTimersByTimeAsync(500)
     expect(wrapper.emitted('search')).toBeUndefined()
+  })
+})
+
+describe('SearchInput keyboard and clear controls', () => {
+  it('clears immediately and does not replay a pending query', async () => {
+    const wrapper = mountInput()
+    await wrapper.get('input').setValue('old')
+    await wrapper.setProps({ modelValue: 'old' })
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.emitted('search')).toEqual([['']])
+    await vi.advanceTimersByTimeAsync(500)
+    expect(wrapper.emitted('search')).toEqual([['']])
+  })
+
+  it('submits Enter once and preserves composition', async () => {
+    const wrapper = mountInput()
+    await wrapper.get('input').setValue('query')
+    await wrapper.get('input').trigger('keydown', { key: 'Enter', isComposing: true })
+    expect(wrapper.emitted('search')).toBeUndefined()
+    await wrapper.get('input').trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('search')).toEqual([['query']])
+    await vi.advanceTimersByTimeAsync(500)
+    expect(wrapper.emitted('search')).toEqual([['query']])
+  })
+
+  it('consumes Escape only when there is text to clear', async () => {
+    const wrapper = mountInput()
+    await wrapper.setProps({ modelValue: 'query' })
+    const first = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true })
+    wrapper.get('input').element.dispatchEvent(first)
+    expect(first.defaultPrevented).toBe(true)
+    expect(wrapper.emitted('search')).toEqual([['']])
+    await wrapper.setProps({ modelValue: '' })
+    const second = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true })
+    wrapper.get('input').element.dispatchEvent(second)
+    expect(second.defaultPrevented).toBe(false)
   })
 })
