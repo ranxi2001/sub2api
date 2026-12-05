@@ -43,7 +43,7 @@ apiClient.defaults.adapter=async request=>{
  if(request.method!=='get')throw Error('Unexpected write');
  let data=[];
  if(request.url.includes('settings/public'))data={site_name:'Component preview',subscription_enabled:false,model_plaza_enabled:false,custom_menu_items:[]};
- else if(request.url.includes('announcements'))data={items:[],total:0};
+ else if(request.url.includes('announcements'))data=[];
  return {data:{code:0,data},status:200,statusText:'OK',headers:{},config:request};
 };
 localStorage.setItem('user_guide_41_user_v4_interactive','true');
