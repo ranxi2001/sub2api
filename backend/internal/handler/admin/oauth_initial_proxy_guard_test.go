@@ -106,3 +106,20 @@ func TestInitialOAuthSetupTokenRoutesUseSamePolicy(t *testing.T) {
 		require.Equal(t, service.PlatformAnthropic, initialOAuthRequestPlatform("/api/v1/admin"+path))
 	}
 }
+
+func TestInitialOAuthProxyGuardPoolExhaustionIsActionable(t *testing.T) {
+	repo := &initialProxyPreparerStub{err: service.ErrOAuthInitialProxyPoolExhausted}
+	h := &AccountHandler{adminService: repo}
+	r := gin.New()
+	r.Use(h.InitialOAuthProxyGuard)
+	reached := false
+	r.POST("/api/v1/admin/openai/refresh-token", func(c *gin.Context) { reached = true; c.Status(204) })
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/admin/openai/refresh-token", strings.NewReader(`{}`)))
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.False(t, reached, "no OAuth request may be issued after pool exhaustion")
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Equal(t, "OAUTH_INITIAL_PROXY_POOL_EXHAUSTED", body["reason"])
+	require.Equal(t, "无法自动分配 IP，请补充 IP 代理池后再添加 OAuth 账号", body["message"])
+}

@@ -39,7 +39,7 @@ func allocateInitialStaticProxy(ctx context.Context, client *dbent.Client, accou
 		return err
 	}
 	if len(locked) == 0 {
-		return fmt.Errorf("OAuth initial static proxy pool is empty; direct fallback is disabled")
+		return service.ErrOAuthInitialProxyPoolExhausted
 	}
 	proxies, err := client.Proxy.Query().Where(dbproxy.IDIn(locked...)).All(ctx)
 	if err != nil {

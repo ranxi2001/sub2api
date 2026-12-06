@@ -19,6 +19,7 @@ func TestInitialProxyConcurrentAllocationAndAtomicPublication(t *testing.T) {
 	p2 := mustCreateProxy(t, integrationEntClient, &service.Proxy{Name: "static-two", Host: "203.0.113.11"})
 	pool := []int64{p1.ID, p2.ID}
 	defer func() {
+		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM oauth_initial_proxy_daily_usage WHERE ip=ANY($1::inet[])`, pq.Array([]string{p1.Host, p2.Host}))
 		for _, id := range pool {
 			_, _ = integrationDB.ExecContext(ctx, "DELETE FROM proxies WHERE id=$1", id)
 		}
@@ -46,12 +47,23 @@ func TestInitialProxyConcurrentAllocationAndAtomicPublication(t *testing.T) {
 			}
 		}
 	}()
+	succeeded, exhausted := 0, 0
 	for err := range errs {
-		require.NoError(t, err)
+		if err == nil {
+			succeeded++
+		} else {
+			require.ErrorIs(t, err, service.ErrOAuthInitialProxyPoolExhausted)
+			exhausted++
+		}
 	}
+	require.Equal(t, 2, succeeded)
+	require.Equal(t, 18, exhausted)
 	counts := map[int64]int{}
 	repo := newAccountRepositoryWithSQL(integrationEntClient, integrationDB, nil)
 	for _, a := range accounts {
+		if a.ID == 0 {
+			continue
+		}
 		stored, err := repo.GetByID(ctx, a.ID)
 		require.NoError(t, err)
 		require.NotNil(t, stored.ProxyID)
@@ -62,10 +74,17 @@ func TestInitialProxyConcurrentAllocationAndAtomicPublication(t *testing.T) {
 		require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM scheduler_outbox WHERE account_id=$1", a.ID).Scan(&outbox))
 		require.Positive(t, outbox)
 	}
-	require.Equal(t, 10, counts[p1.ID])
-	require.Equal(t, 10, counts[p2.ID])
+	require.Equal(t, 1, counts[p1.ID])
+	require.Equal(t, 1, counts[p2.ID])
 	// Existing bound rows, including paused accounts, count towards load.
-	paused := accounts[0]
+	var paused *service.Account
+	for _, a := range accounts {
+		if a.ID > 0 {
+			paused = a
+			break
+		}
+	}
+	require.NotNil(t, paused)
 	_, err := integrationDB.ExecContext(ctx, "UPDATE accounts SET schedulable=false WHERE id=$1", paused.ID)
 	require.NoError(t, err)
 	_, err = integrationDB.ExecContext(ctx, "UPDATE proxies SET status='inactive' WHERE id=ANY($1)", pq.Array(pool))
@@ -101,7 +120,7 @@ func TestInitialProxyMinimumAndRandomTies(t *testing.T) {
 	require.Len(t, seen, 2)
 	bound := mustCreateAccount(t, integrationEntClient, &service.Account{Name: "paused-still-bound", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, ProxyID: &p1.ID, Schedulable: false})
 	defer func() { _, _ = integrationDB.ExecContext(ctx, "DELETE FROM accounts WHERE id=$1", bound.ID) }()
-	// Once both IPs have been used today, preserve the least-bound fallback.
+	// Once both IPs have been used today, no fallback to an already used IP.
 	_, err := integrationDB.ExecContext(ctx, `INSERT INTO oauth_initial_proxy_daily_usage(ip,usage_date,usage_count)
  VALUES ($1::inet,(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date,1),($2::inet,(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date,1)
  ON CONFLICT(ip) DO UPDATE SET usage_date=EXCLUDED.usage_date,usage_count=1`, p1.Host, p2.Host)
@@ -114,7 +133,7 @@ func TestInitialProxyMinimumAndRandomTies(t *testing.T) {
 	a := &service.Account{InitialProxyIDs: []int64{p1.ID, p2.ID}, ProxyID: &p1.ID}
 	err = allocateInitialStaticProxy(ctx, tx.Client(), a)
 	rollbackErr := tx.Rollback()
-	require.NoError(t, err)
+	require.ErrorIs(t, err, service.ErrOAuthInitialProxyPoolExhausted)
 	require.NoError(t, rollbackErr)
-	require.Equal(t, p2.ID, *a.ProxyID, "real bindings count even when scheduling is disabled; imported proxy loses priority")
+	require.Equal(t, p1.ID, *a.ProxyID, "failure must not allocate or replace the imported proxy")
 }

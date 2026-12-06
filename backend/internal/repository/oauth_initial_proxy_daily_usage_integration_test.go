@@ -52,7 +52,12 @@ func TestInitialProxyDailyUsagePreferencePersistenceAndRollover(t *testing.T) {
 	counts, err = restarted.initialOAuthDailyCounts(ctx, proxies)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, counts[p2.ID])
-	// A rolled-back account allocation must not consume an IP for the day.
+	// Exhaustion includes aliases of a used IP and does not bump the count.
+	_, err = restarted.ReserveInitialOAuthProxy(ctx, ids)
+	require.ErrorIs(t, err, service.ErrOAuthInitialProxyPoolExhausted)
+	// A rolled-back account allocation must not consume yesterday's IP today.
+	_, err = integrationDB.ExecContext(ctx, `UPDATE oauth_initial_proxy_daily_usage SET usage_date=(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date-1 WHERE ip=$1::inet`, p2.Host)
+	require.NoError(t, err)
 	tx, err := integrationEntClient.Tx(ctx)
 	require.NoError(t, err)
 	err = allocateInitialStaticProxy(ctx, tx.Client(), &service.Account{InitialProxyIDs: []int64{p2.ID}})
@@ -61,7 +66,9 @@ func TestInitialProxyDailyUsagePreferencePersistenceAndRollover(t *testing.T) {
 	require.NoError(t, rollbackErr)
 	counts, err = restarted.initialOAuthDailyCounts(ctx, proxies)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, counts[p2.ID])
+	require.Zero(t, counts[p2.ID])
+	_, err = restarted.ReserveInitialOAuthProxy(ctx, []int64{p2.ID})
+	require.NoError(t, err)
 	// Simulate yesterday without changing process or database session timezones.
 	_, err = integrationDB.ExecContext(ctx, `UPDATE oauth_initial_proxy_daily_usage SET usage_date=(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date-1 WHERE ip=$1::inet`, p1.Host)
 	require.NoError(t, err)

@@ -137,6 +137,21 @@ apiClient.interceptors.response.use(
       // Validate `data` shape to avoid HTML error pages breaking our error handling.
       const apiData = (typeof data === 'object' && data !== null ? data : {}) as Record<string, any>
 
+      // Account imports and OAuth helpers have different local error UIs. Show
+      // this actionable pool error consistently before returning it to callers.
+      if (status === 409 && apiData.reason === 'OAUTH_INITIAL_PROXY_POOL_EXHAUSTED' &&
+          /^\/admin\//.test(url) && originalRequest?.method?.toLowerCase() === 'post') {
+        const message = getLocale().startsWith('zh')
+          ? '无法自动分配 IP，请补充 IP 代理池后再添加 OAuth 账号'
+          : 'Unable to assign an IP. Add proxy IPs to the pool before adding another OAuth account.'
+        apiData.message = message
+        const { useAppStore } = await import('@/stores/app')
+        const app = useAppStore()
+        if (!app.toasts.some(toast => toast.type === 'error' && toast.message === message)) {
+          app.showError(message, 10000)
+        }
+      }
+
       // Ops monitoring disabled: treat as feature-flagged 404, and proactively redirect away
       // from ops pages to avoid broken UI states.
       if (status === 404 && apiData.message === 'Ops monitoring is disabled') {

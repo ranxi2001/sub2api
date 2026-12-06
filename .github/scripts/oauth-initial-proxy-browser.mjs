@@ -14,9 +14,10 @@ await fs.mkdir(output, { recursive: true })
 const html = `<!doctype html><meta charset="utf-8"><div id="app"></div><script type="module">
 import {createApp,ref,h} from 'vue';import {createPinia} from 'pinia';
 import Pool from '/src/components/admin/operations/OAuthInitialProxyPool.vue';
+import Toast from '/src/components/common/Toast.vue';import apiClient from '/src/api/client.ts';
 import {i18n,loadLocaleMessages} from '/src/i18n/index.ts';import '/src/style.css';
 await loadLocaleMessages('zh');i18n.global.locale.value='zh';
-createApp({setup(){const enabled=ref(false),ids=ref([]);return ()=>h('main',{class:'mx-auto max-w-3xl p-8'},[h('h1',{class:'mb-6 text-2xl font-semibold'},'OAuth 账户首次配置'),h(Pool,{enabled:enabled.value,modelValue:ids.value,userId:41,'onUpdate:enabled':v=>enabled.value=v,'onUpdate:modelValue':v=>ids.value=v})])}}).use(i18n).use(createPinia()).mount('#app');</script>`
+createApp({setup(){const enabled=ref(false),ids=ref([]);return ()=>h('main',{class:'mx-auto max-w-3xl p-8'},[h('h1',{class:'mb-6 text-2xl font-semibold'},'OAuth 账户首次配置'),h(Pool,{enabled:enabled.value,modelValue:ids.value,userId:41,'onUpdate:enabled':v=>enabled.value=v,'onUpdate:modelValue':v=>ids.value=v}),h('button',{'data-testid':'exhaust-pool',class:'btn btn-secondary mt-4',onClick:()=>apiClient.post('/admin/openai/refresh-token',{}).catch(()=>{})},'模拟 IP 池耗尽'),h(Toast)])}}).use(i18n).use(createPinia()).mount('#app');</script>`
 process.chdir(frontend)
 const server = await createServer({ root: frontend, configFile: false, envFile: false,
  define: { __INTLIFY_JIT_COMPILATION__: true, 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('/api/v1') },
@@ -39,6 +40,7 @@ try {
    { id: 11, name: '静态代理 A', initial_static_eligible: true, protocol: 'http', status: 'active', account_count: 2, oauth_usage_today: 0, fallback_mode: 'none' },
    { id: 12, name: '静态代理 B', initial_static_eligible: true, protocol: 'http', status: 'active', account_count: 1, oauth_usage_today: 3, fallback_mode: 'none' }
   ] } })
+  if (url.pathname === '/api/v1/admin/openai/refresh-token') return route.fulfill({ status: 409, json: { code: 409, reason: 'OAUTH_INITIAL_PROXY_POOL_EXHAUSTED', message: '无法自动分配 IP，请补充 IP 代理池后再添加 OAuth 账号' } })
   return route.continue()
  })
  await page.goto('http://127.0.0.1:4186/')
@@ -51,6 +53,11 @@ try {
  await page.screenshot({ path: path.join(output, 'selected.png') })
  await page.setViewportSize({ width: 390, height: 844 })
  await page.screenshot({ path: path.join(output, 'mobile.png') })
+ await page.setViewportSize({ width: 1080, height: 650 })
+ await page.getByTestId('exhaust-pool').click()
+ await page.getByText('无法自动分配 IP，请补充 IP 代理池后再添加 OAuth 账号', { exact: true }).waitFor()
+ await page.locator('[aria-live="polite"] .pointer-events-auto').evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)))
+ await page.screenshot({ path: path.join(output, 'exhausted.png') })
  assert.deepEqual(errors, [])
  await fs.writeFile(path.join(output, 'README.txt'), `Real OAuthInitialProxyPool Vue component; mocked API, no production/backend navigation verified.\nSHA ${execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()}\n`)
 } finally { await browser.close(); await server.close() }
