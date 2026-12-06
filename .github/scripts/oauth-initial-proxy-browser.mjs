@@ -36,8 +36,8 @@ try {
   const url = new URL(route.request().url())
   if (url.origin !== 'http://127.0.0.1:4186') return route.abort()
   if (url.pathname === '/api/v1/admin/proxies/all') return route.fulfill({ json: { code: 0, data: [
-   { id: 11, name: '静态代理 A', initial_static_eligible: true, protocol: 'http', status: 'active', account_count: 2, fallback_mode: 'none' },
-   { id: 12, name: '静态代理 B', initial_static_eligible: true, protocol: 'http', status: 'active', account_count: 1, fallback_mode: 'none' }
+   { id: 11, name: '静态代理 A', initial_static_eligible: true, protocol: 'http', status: 'active', account_count: 2, oauth_usage_today: 0, fallback_mode: 'none' },
+   { id: 12, name: '静态代理 B', initial_static_eligible: true, protocol: 'http', status: 'active', account_count: 1, oauth_usage_today: 3, fallback_mode: 'none' }
   ] } })
   return route.continue()
  })
@@ -46,6 +46,8 @@ try {
  await page.screenshot({ path: path.join(output, 'disabled.png') })
  await page.getByTestId('auto-proxy-enabled').check()
  await page.getByTestId('static-proxy-11').check(); await page.getByTestId('static-proxy-12').check()
+ assert.equal(await page.getByTestId('oauth-usage-11').innerText(), '0')
+ assert.equal(await page.getByTestId('oauth-usage-12').innerText(), '3')
  await page.screenshot({ path: path.join(output, 'selected.png') })
  await page.setViewportSize({ width: 390, height: 844 })
  await page.screenshot({ path: path.join(output, 'mobile.png') })

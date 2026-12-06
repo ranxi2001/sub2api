@@ -20,6 +20,7 @@ func TestOAuthPreauthReservationsCommitAndBalanceAcrossInstances(t *testing.T) {
 	t.Cleanup(func() {
 		ctx := context.Background()
 		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM oauth_initial_proxy_reservations WHERE proxy_id=ANY($1)`, pq.Array(ids))
+		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM oauth_initial_proxy_daily_usage WHERE ip=ANY($1::inet[])`, pq.Array([]string{p1.Host, p2.Host}))
 		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM proxies WHERE id=ANY($1)`, pq.Array(ids))
 	})
 	results := make(chan *service.Proxy, 20)
@@ -52,8 +53,11 @@ func TestOAuthPreauthReservationsCommitAndBalanceAcrossInstances(t *testing.T) {
 	var n int
 	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM oauth_initial_proxy_reservations WHERE proxy_id=ANY($1) AND expires_at>NOW()`, pq.Array(ids)).Scan(&n))
 	require.Equal(t, 20, n)
+	var uses int
+	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT SUM(usage_count) FROM oauth_initial_proxy_daily_usage WHERE ip=ANY($1::inet[]) AND usage_date=(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date`, pq.Array([]string{p1.Host, p2.Host})).Scan(&uses))
+	require.Equal(t, 20, uses, "concurrent reservations must not lose increments")
 	// Expired reservations neither concentrate future auth traffic nor persist
-	// credentials. Existing account bindings are covered by the final allocator.
+	// credentials. Daily use survives their expiration.
 	_, err := integrationDB.ExecContext(ctx, `UPDATE oauth_initial_proxy_reservations SET expires_at=NOW()-INTERVAL '1 minute' WHERE proxy_id=$1`, p1.ID)
 	require.NoError(t, err)
 	repo := newProxyRepositoryWithSQL(integrationEntClient, integrationDB)

@@ -57,6 +57,7 @@ func (p *Proxy) URL() string {
 }
 
 type ProxyWithAccountCount struct {
+	OAuthUsageToday int64
 	Proxy
 	AccountCount   int64
 	LatencyMs      *int64

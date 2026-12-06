@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"fmt"
-	"time"
 
 	dbproxy "github.com/Wei-Shaw/sub2api/ent/proxy"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -51,33 +50,7 @@ func (r *proxyRepository) ReserveInitialOAuthProxy(ctx context.Context, ids []in
 	if err != nil {
 		return nil, err
 	}
-	var eligible []int64
-	for _, p := range proxies {
-		if service.IsInitialStaticProxy(proxyEntityToService(p), time.Now()) {
-			eligible = append(eligible, p.ID)
-		}
-	}
-	if len(eligible) == 0 {
-		return nil, fmt.Errorf("OAuth initial proxy pool is unavailable; direct fallback is disabled")
-	}
-	rows, err = client.QueryContext(ctx, `SELECT p.id FROM proxies p
- LEFT JOIN (SELECT proxy_id,COUNT(*) n FROM accounts WHERE deleted_at IS NULL AND proxy_id=ANY($1) GROUP BY proxy_id) c ON c.proxy_id=p.id
- LEFT JOIN (SELECT proxy_id,COUNT(*) n FROM oauth_initial_proxy_reservations WHERE expires_at>clock_timestamp() AND proxy_id=ANY($1) GROUP BY proxy_id) r ON r.proxy_id=p.id
- WHERE p.id=ANY($1) ORDER BY COALESCE(c.n,0),COALESCE(r.n,0),random() LIMIT 1`, pq.Array(eligible))
-	if err != nil {
-		return nil, err
-	}
-	var id int64
-	if !rows.Next() {
-		err = rows.Err()
-		_ = rows.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, fmt.Errorf("OAuth initial proxy reservation failed")
-	}
-	err = rows.Scan(&id)
-	_ = rows.Close()
+	id, err := selectAndRecordInitialOAuthProxy(ctx, client, proxies)
 	if err != nil {
 		return nil, err
 	}

@@ -1036,6 +1036,7 @@ export interface Proxy {
   username: string | null
   password?: string | null
   status: 'active' | 'inactive' | 'expired'
+  oauth_usage_today?: number // Automatic OAuth IP selections today (Asia/Shanghai)
   account_count?: number // Number of accounts using this proxy
   latency_ms?: number
   latency_status?: 'success' | 'failed'

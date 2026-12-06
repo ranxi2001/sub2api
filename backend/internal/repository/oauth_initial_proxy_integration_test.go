@@ -101,6 +101,14 @@ func TestInitialProxyMinimumAndRandomTies(t *testing.T) {
 	require.Len(t, seen, 2)
 	bound := mustCreateAccount(t, integrationEntClient, &service.Account{Name: "paused-still-bound", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, ProxyID: &p1.ID, Schedulable: false})
 	defer func() { _, _ = integrationDB.ExecContext(ctx, "DELETE FROM accounts WHERE id=$1", bound.ID) }()
+	// Once both IPs have been used today, preserve the least-bound fallback.
+	_, err := integrationDB.ExecContext(ctx, `INSERT INTO oauth_initial_proxy_daily_usage(ip,usage_date,usage_count)
+ VALUES ($1::inet,(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date,1),($2::inet,(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date,1)
+ ON CONFLICT(ip) DO UPDATE SET usage_date=EXCLUDED.usage_date,usage_count=1`, p1.Host, p2.Host)
+	require.NoError(t, err)
+	defer func() {
+		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM oauth_initial_proxy_daily_usage WHERE ip=ANY($1::inet[])`, pq.Array([]string{p1.Host, p2.Host}))
+	}()
 	tx, err := integrationEntClient.Tx(ctx)
 	require.NoError(t, err)
 	a := &service.Account{InitialProxyIDs: []int64{p1.ID, p2.ID}, ProxyID: &p1.ID}

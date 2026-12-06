@@ -513,6 +513,7 @@ type AdminProxy struct {
 
 // AdminProxyWithAccountCount 是管理员接口使用的带账号统计的 proxy DTO。
 type AdminProxyWithAccountCount struct {
+	OAuthUsageToday int64 `json:"oauth_usage_today"`
 	AdminProxy
 	AccountCount   int64      `json:"account_count"`
 	LatencyMs      *int64     `json:"latency_ms,omitempty"`

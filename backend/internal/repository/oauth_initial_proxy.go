@@ -45,30 +45,8 @@ func allocateInitialStaticProxy(ctx context.Context, client *dbent.Client, accou
 	if err != nil {
 		return err
 	}
-	eligible := make([]int64, 0, len(proxies))
-	for _, p := range proxies {
-		if service.IsInitialStaticProxy(proxyEntityToService(p), time.Now()) {
-			eligible = append(eligible, p.ID)
-		}
-	}
-	if len(eligible) == 0 {
-		return fmt.Errorf("OAuth initial static proxy pool has no valid active member; account was not created and direct fallback is disabled")
-	}
-	rows, err = client.QueryContext(ctx, `SELECT p.id FROM proxies p
- LEFT JOIN (SELECT proxy_id,COUNT(*) AS n FROM accounts WHERE deleted_at IS NULL AND proxy_id=ANY($1) GROUP BY proxy_id) c ON c.proxy_id=p.id
- WHERE p.id=ANY($1) ORDER BY COALESCE(c.n,0),random() LIMIT 1`, pq.Array(eligible))
+	id, err := selectAndRecordInitialOAuthProxy(ctx, client, proxies)
 	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	var id int64
-	if !rows.Next() {
-		if err = rows.Err(); err != nil {
-			return err
-		}
-		return fmt.Errorf("OAuth initial static proxy allocation failed; direct fallback is disabled")
-	}
-	if err = rows.Scan(&id); err != nil {
 		return err
 	}
 	account.ProxyID = &id
@@ -84,7 +62,7 @@ func allocateInitialStaticProxy(ctx context.Context, client *dbent.Client, accou
 	}
 	account.Extra[service.OAuthInitialProxyRequiredExtraKey] = true
 	account.GuardInitialProxy()
-	return rows.Err()
+	return nil
 }
 
 // ValidateInitialStaticProxyPool validates configuration without network probes.
