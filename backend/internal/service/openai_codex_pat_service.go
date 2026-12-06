@@ -43,6 +43,13 @@ func (s *OpenAIOAuthService) ValidateCodexPersonalAccessToken(ctx context.Contex
 		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_CODEX_PAT_INVALID_PREFIX", "Codex personal access token must start with at-")
 	}
 
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
+	}
 	client, err := httpclient.GetClient(httpclient.Options{
 		ProxyURL:              proxyURL,
 		Timeout:               20 * time.Second,

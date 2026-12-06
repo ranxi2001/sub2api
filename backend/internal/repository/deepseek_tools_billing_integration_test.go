@@ -86,8 +86,8 @@ func TestDeepseekToolsPersistedBilling(t *testing.T) {
 	for _, multiplier := range []float64{0.5, 2.5} {
 		for _, tc := range []struct {
 			endpoint, contentType, request, replyType, reply string
-			units                                          int
-			total                                          float64
+			units                                            int
+			total                                            float64
 		}{
 			{"search", "application/json", `{"query":"synthetic"}`, "application/json", `{"results":[{"title":"synthetic result"}]}`, 1, 0.75 / 1000},
 			{"fetch", "application/json", `{"url":"https://example.invalid/fixture"}`, "application/json", `{"content":"synthetic content"}`, 1, 0.75 / 1000},

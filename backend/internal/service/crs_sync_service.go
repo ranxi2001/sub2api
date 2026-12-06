@@ -1598,6 +1598,7 @@ func (s *CRSSyncService) createSyncedAccount(ctx context.Context, a *Account) er
 		if err := s.autoConfigure(ctx, input); err != nil {
 			return err
 		}
+		a.InitialProxyIDs = input.InitialProxyIDs
 		a.InitialAPIKeyDisposition = input.InitialAPIKeyDisposition
 		a.GroupIDs = append([]int64(nil), input.GroupIDs...)
 		a.InitialQualityPlan = input.InitialQualityPlan
@@ -1611,7 +1612,7 @@ func (s *CRSSyncService) createSyncedAccount(ctx context.Context, a *Account) er
 	if err := s.accountRepo.Create(ctx, a); err != nil {
 		return err
 	}
-	if len(groups) > 0 && a.InitialAPIKeyDisposition == nil {
+	if len(groups) > 0 && a.InitialAPIKeyDisposition == nil && len(a.InitialProxyIDs) == 0 {
 		if err := s.accountRepo.BindGroups(ctx, a.ID, groups); err != nil {
 			return err
 		}

@@ -466,17 +466,18 @@ type AccountGroup struct {
 }
 
 type Proxy struct {
-	ID           int64     `json:"id"`
-	Name         string    `json:"name"`
-	Protocol     string    `json:"protocol"`
-	Host         string    `json:"host"`
-	Port         int       `json:"port"`
-	MihomoNodeID string    `json:"mihomo_node_id,omitempty"`
-	Username     string    `json:"username"`
-	Password     string    `json:"-"`
-	Status       string    `json:"status"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	InitialStaticEligible bool      `json:"initial_static_eligible"`
+	ID                    int64     `json:"id"`
+	Name                  string    `json:"name"`
+	Protocol              string    `json:"protocol"`
+	Host                  string    `json:"host"`
+	Port                  int       `json:"port"`
+	MihomoNodeID          string    `json:"mihomo_node_id,omitempty"`
+	Username              string    `json:"username"`
+	Password              string    `json:"-"`
+	Status                string    `json:"status"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
 
 	ExpiresAt      *time.Time `json:"expires_at"`
 	FallbackMode   string     `json:"fallback_mode"`
@@ -512,6 +513,7 @@ type AdminProxy struct {
 
 // AdminProxyWithAccountCount 是管理员接口使用的带账号统计的 proxy DTO。
 type AdminProxyWithAccountCount struct {
+	OAuthUsageToday int64 `json:"oauth_usage_today"`
 	AdminProxy
 	AccountCount   int64      `json:"account_count"`
 	LatencyMs      *int64     `json:"latency_ms,omitempty"`

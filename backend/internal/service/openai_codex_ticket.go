@@ -752,6 +752,11 @@ func (s *OpenAIGatewayService) applyOpenAICodexTicket(ctx context.Context, accou
 	if model == "" || !s.openAICodexTicketGatedModel(model) {
 		return nil
 	}
+	if account.RequireInitialProxy() {
+		h.Del("Cookie")
+		h.Del(openAICodexTurnStateHeader)
+		return ErrOAuthInitialProxyRouteConflict
+	}
 	if account.AuthConnectionID != "" {
 		h.Del("Cookie")
 		h.Del(openAICodexTurnStateHeader)
@@ -836,6 +841,9 @@ func (s *OpenAIGatewayService) openAICodexTicketBlocksAccount(account *Account, 
 	if s == nil || !isOpenAICodexTicketAccount(account, outboundModel) || !s.openAICodexTicketEnabled() {
 		return false
 	}
+	if account.RequireInitialProxy() && s.openAICodexTicketGatedModel(normalizeOpenAICodexTicketModel(outboundModel)) {
+		return true
+	}
 	cfg := s.openAICodexTicketConfig()
 	if !cfg.FailClosed {
 		return false
@@ -855,6 +863,9 @@ func (s *OpenAIGatewayService) openAICodexTicketBlocksAccount(account *Account, 
 }
 
 func (s *OpenAIGatewayService) openAICodexTicketReadyForRequest(account *Account, requestedModel string, requireCompact bool) bool {
+	if account.RequireInitialProxy() {
+		return false
+	}
 	if s == nil || account == nil || !isOpenAICodexTicketAccount(account) || !s.openAICodexTicketEnabled() {
 		return false
 	}

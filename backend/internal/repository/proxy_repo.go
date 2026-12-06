@@ -409,6 +409,11 @@ func (r *proxyRepository) buildProxyWithAccountCountResult(ctx context.Context, 
 		return nil, nil, err
 	}
 
+	dailyCounts, err := r.initialOAuthDailyCounts(ctx, proxies)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	result := make([]service.ProxyWithAccountCount, 0, len(proxies))
 	for i := range proxies {
 		proxyOut := proxyEntityToService(proxies[i])
@@ -416,8 +421,9 @@ func (r *proxyRepository) buildProxyWithAccountCountResult(ctx context.Context, 
 			continue
 		}
 		result = append(result, service.ProxyWithAccountCount{
-			Proxy:        *proxyOut,
-			AccountCount: counts[proxyOut.ID],
+			Proxy:           *proxyOut,
+			AccountCount:    counts[proxyOut.ID],
+			OAuthUsageToday: dailyCounts[proxyOut.ID],
 		})
 	}
 
@@ -629,6 +635,11 @@ func (r *proxyRepository) ListActiveWithAccountCount(ctx context.Context) ([]ser
 	}
 
 	// Build result with account counts
+	dailyCounts, err := r.initialOAuthDailyCounts(ctx, proxies)
+	if err != nil {
+		return nil, err
+	}
+
 	result := make([]service.ProxyWithAccountCount, 0, len(proxies))
 	for i := range proxies {
 		proxyOut := proxyEntityToService(proxies[i])
@@ -636,8 +647,9 @@ func (r *proxyRepository) ListActiveWithAccountCount(ctx context.Context) ([]ser
 			continue
 		}
 		result = append(result, service.ProxyWithAccountCount{
-			Proxy:        *proxyOut,
-			AccountCount: counts[proxyOut.ID],
+			Proxy:           *proxyOut,
+			AccountCount:    counts[proxyOut.ID],
+			OAuthUsageToday: dailyCounts[proxyOut.ID],
 		})
 	}
 
