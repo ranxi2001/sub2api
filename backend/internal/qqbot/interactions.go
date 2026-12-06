@@ -78,6 +78,14 @@ func (s *Service) enqueueInteraction(ctx context.Context, c Config, p Payload) e
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	enabled, err := lockBotEnabled(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		_ = tx.Rollback()
+		return ack(4)
+	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(71427102)`); err != nil {
 		return err
 	}

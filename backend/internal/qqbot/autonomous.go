@@ -666,7 +666,11 @@ func (s *Service) autonomousMessage(ctx context.Context, c Config, j *Job, e Eve
 	c = current
 	if reason != "" {
 		if reason == "group_cooldown" || reason == "member_cooldown" {
-			return s.deferAutonomous(ctx, c, j, reason)
+			err = s.deferAutonomous(ctx, c, j, reason)
+			if !errors.Is(err, ErrDisabled) {
+				return err
+			}
+			reason = "disabled"
 		}
 		j.Status = "skipped"
 		return s.autonomousDecision(ctx, j, reason)

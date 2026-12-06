@@ -75,23 +75,39 @@ func coalesceAutonomous(ctx context.Context, tx *sql.Tx, c Config, e Event) (boo
 }
 
 func (s *Service) deferAutonomous(ctx context.Context, c Config, j *Job, reason string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	enabled, err := lockBotEnabled(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return ErrDisabled
+	}
 	// Waiting never consumes a model call. The queue timestamp is bounded by the
 	// original job age, so repeated deferral cannot extend a reply indefinitely.
-	result, err := s.db.ExecContext(ctx, `UPDATE qq_bot_jobs SET status='queued',started_at=NULL,decision_reason=$2,
+	result, err := tx.ExecContext(ctx, `UPDATE qq_bot_jobs SET status='queued',started_at=NULL,decision_reason=$2,
  autonomous_ready_at=GREATEST(clock_timestamp()+INTERVAL '1 second',
  COALESCE((SELECT MAX(reply_reserved_at)+($3*INTERVAL '1 second') FROM qq_bot_jobs WHERE app_id=$4 AND group_id=$5 AND kind='ambient_chat'),'epoch'::timestamptz),
  COALESCE((SELECT last_reply_at+($3*INTERVAL '1 second') FROM qq_bot_autonomous_state WHERE app_id=$4 AND group_id=$5),'epoch'::timestamptz),
  COALESCE((SELECT MAX(reply_reserved_at)+($6*INTERVAL '1 second') FROM qq_bot_jobs WHERE app_id=$4 AND group_id=$5 AND member_id=$7 AND kind='ambient_chat'),'epoch'::timestamptz))
  WHERE id=$1 AND status='running' AND model_reserved_at IS NULL`, j.ID, reason, c.Autonomous.CooldownSeconds, c.AppID, j.GroupID, c.Autonomous.MemberCooldownSeconds, j.MemberID)
-	if err == nil {
-		n, countErr := result.RowsAffected()
-		if countErr != nil {
-			return countErr
-		}
-		if n != 1 {
-			return errors.New("自主接话排队状态已改变")
-		}
-		j.Status = "deferred"
+	if err != nil {
+		return err
 	}
-	return err
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("自主接话排队状态已改变")
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	j.Status = "deferred"
+	return nil
 }

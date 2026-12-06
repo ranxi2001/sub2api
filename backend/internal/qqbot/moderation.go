@@ -372,23 +372,6 @@ func (s *Service) moderationRecords(ctx context.Context, c Config) ([]Moderation
 	return out, rows.Err()
 }
 
-func (s *Service) startModeration(ctx context.Context) {
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		ticker := time.NewTicker(200 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.runModeration(ctx)
-			}
-		}
-	}()
-}
-
 // Each operation is reserved durably before making an HTTP request. Unknown
 // outcomes and process crashes are never replayed, including after restart.
 func (s *Service) runModeration(parent context.Context) {
@@ -400,7 +383,7 @@ func (s *Service) runModeration(parent context.Context) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	c, err := s.lockConfig(ctx, tx)
-	if err != nil {
+	if err != nil || !c.Enabled {
 		return
 	}
 	var id int64
@@ -433,7 +416,7 @@ func (s *Service) runModeration(parent context.Context) {
 			status, detail = "expired", spamReportOperationCancellation(spamReportOperationExpiryReason(kind), kind)
 		}
 	} else if !allowed || c.moderationExempt(group, member) || policy != expectedPolicy {
-		status, detail = "cancelled", "配置或白名单已变更，取消处罚"
+		status, detail = "cancelled", moderationPolicyChangedDetail
 	} else if !expires.After(time.Now()) {
 		status, detail = "expired", "已超过处罚时限"
 	}
@@ -538,6 +521,8 @@ func (s *Service) runModeration(parent context.Context) {
 	}
 	_ = finishTx.Commit()
 }
+
+const moderationPolicyChangedDetail = "配置或白名单已变更，取消处罚"
 
 var errModerationRevoked = errors.New("moderation authorization revoked")
 

@@ -90,13 +90,29 @@ func (s *Service) loadConfig(ctx context.Context, db queryRower) (Config, error)
 }
 func (s *Service) Config(ctx context.Context) (Config, error) { return s.loadConfig(ctx, s.db) }
 
+func lockConfigForRead(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(71427101)`)
+	return err
+}
+
 // Authorize writes against the current settings, then keep them stable until
-// commit. Always take this lock before any binding, reward or usage lock.
+// commit. Always take this lock before any queue, binding, reward or usage lock.
 func (s *Service) lockConfig(ctx context.Context, tx *sql.Tx) (Config, error) {
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(71427101)`); err != nil {
+	if err := lockConfigForRead(ctx, tx); err != nil {
 		return Config{}, err
 	}
 	return s.loadConfig(ctx, tx)
+}
+
+func lockBotEnabled(ctx context.Context, tx *sql.Tx) (bool, error) {
+	if err := lockConfigForRead(ctx, tx); err != nil {
+		return false, err
+	}
+	var c struct {
+		Enabled bool `json:"enabled"`
+	}
+	_, err := readActivityConfig(ctx, tx, configKey, &c)
+	return c.Enabled, err
 }
 
 func validateURL(raw string) error {
@@ -354,7 +370,9 @@ func (s *Service) saveConfigTransaction(ctx context.Context, update func(*sql.Tx
 	if err = resetSpamReports(ctx, tx, old, c); err != nil {
 		return c, err
 	}
-	if (old.Moderation.Enabled || c.Moderation.Enabled) && moderationPolicy(old) != moderationPolicy(c) {
+	botToggled := old.Enabled != c.Enabled
+	moderationChanged := (old.Moderation.Enabled || c.Moderation.Enabled) && moderationPolicy(old) != moderationPolicy(c)
+	if moderationChanged {
 		// Retain replay tombstones, but never reuse old counting windows after a
 		// disable/enable cycle or policy change. Successful mutes are not lifted.
 		if _, err = tx.ExecContext(ctx, `UPDATE qq_bot_moderation_events SET policy_hash='' WHERE app_id=$1`, old.AppID); err != nil {
@@ -363,7 +381,11 @@ func (s *Service) saveConfigTransaction(ctx context.Context, update func(*sql.Tx
 		if _, err = tx.ExecContext(ctx, `UPDATE qq_bot_moderation_members m SET cooldown_until=LEAST(cooldown_until,NOW()),active_incident_id='' WHERE app_id=$1 AND NOT EXISTS(SELECT 1 FROM qq_bot_moderation_operations o WHERE o.incident_id=m.active_incident_id AND o.kind='mute' AND o.status IN ('started','succeeded','unconfirmed'))`, old.AppID); err != nil {
 			return c, err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE qq_bot_moderation_operations o SET status='cancelled',error='配置或白名单已变更，取消处罚',finished_at=NOW() FROM qq_bot_moderation_incidents i WHERE i.id=o.incident_id AND i.app_id=$1 AND o.status='queued'`, old.AppID); err != nil {
+	}
+	if moderationChanged || botToggled {
+		// The master switch also covers queued operations for previous AppIDs.
+		if _, err = tx.ExecContext(ctx, `UPDATE qq_bot_moderation_operations o SET status='cancelled',error=$3,finished_at=NOW()
+ FROM qq_bot_moderation_incidents i WHERE i.id=o.incident_id AND (i.app_id=$1 OR $2) AND o.status='queued'`, old.AppID, botToggled, moderationPolicyChangedDetail); err != nil {
 			return c, err
 		}
 	}
@@ -375,6 +397,15 @@ func (s *Service) saveConfigTransaction(ctx context.Context, update func(*sql.Tx
 	}
 	if err = s.resetPriceNotifications(ctx, tx, old, c); err != nil {
 		return c, err
+	}
+	var disabledJobs []Job
+	if botToggled {
+		// On activation this also retires jobs left queued by an older release
+		// while the bot was off. Keep each event key for deduplication.
+		disabledJobs, err = failDisabledJobs(ctx, tx)
+		if err != nil {
+			return c, err
+		}
 	}
 	if c.AppID != "" && (c.HistoryMessages == 0 || !c.Enabled) {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM qq_bot_group_messages WHERE app_id=$1`, c.AppID); err != nil {
@@ -436,6 +467,13 @@ func (s *Service) saveConfigTransaction(ctx context.Context, update func(*sql.Tx
 	if err = tx.Commit(); err != nil {
 		return c, err
 	}
+	select {
+	case s.workerConfigWake <- struct{}{}:
+	default:
+	}
 	s.wakePriceMonitor()
+	for _, job := range disabledJobs {
+		logMembershipEvent(ctx, job, nil, "process", "ignored", "bot_disabled")
+	}
 	return c.Public(), nil
 }

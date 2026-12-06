@@ -130,6 +130,8 @@ jobs:
     if: needs.changes.outputs['integration-test'] == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      QQBOT_TEST_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/qqbot_fixture?sslmode=disable'
     services:
       postgres:
         image: postgres:16-alpine
@@ -137,6 +139,7 @@ jobs:
           POSTGRES_USER: fixture
           POSTGRES_PASSWORD: fixture
           POSTGRES_DB: shadow_audit
+          POSTGRES_INITDB_ARGS: '-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=20000'
         ports: ['15432:5432']
         options: >-
           --health-cmd "pg_isready -U fixture -d shadow_audit"
@@ -191,6 +194,13 @@ jobs:
             sudo apt-get install -y --no-install-recommends redis-server
           fi
           redis-server --version
+      - name: Prepare isolated QQ Bot PostgreSQL fixture
+        id: qqbot-fixture
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture -d shadow_audit \
+            -c 'CREATE DATABASE qqbot_fixture'
       - name: Integration tests with timings
         env:
           PROMPT_AUDIT_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/shadow_audit?sslmode=disable'
@@ -199,6 +209,9 @@ jobs:
           # Every integration package and its existing assertions still run.
           GOFLAGS: '-p=1'
         run: python3 .github/ci/go_tests.py integration --output "$RUNNER_TEMP/go-test-results"
+      - name: QQ Bot PostgreSQL polling and race evidence
+        if: ${{ !cancelled() && steps.qqbot-fixture.outcome == 'success' }}
+        run: bash .github/scripts/qqbot-postgres-evidence.sh "$RUNNER_TEMP/go-test-results/qqbot"
       - name: Anthropic handler and PostgreSQL integrity regression
         env:
           ISSUE985_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/issue985_fixture?sslmode=disable'
