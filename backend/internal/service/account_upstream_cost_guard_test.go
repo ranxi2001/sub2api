@@ -181,3 +181,37 @@ func TestUpstreamCostGuardScopeMarkerIsServerOwned(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, true, data["cost_guard_scope_verified"], "marker is derived from validated schema, never copied from upstream")
 }
+
+func TestUpstreamCostGuardFloatingPeakBoundary(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name                              string
+		base, peak, threshold, hysteresis float64
+		held, wantHeld                    bool
+		reason                            string
+	}{
+		{"peak equals ceiling", 0.1, 3, 0.3, 5, false, false, "within_threshold"},
+		{"peak equals recovery boundary", 0.1, 3, 0.6, 50, true, false, "within_threshold"},
+		{"peak clearly exceeds ceiling", 0.1001, 3, 0.3, 5, false, true, "exceeded_threshold"},
+		{"peak clearly exceeds recovery boundary", 0.1001, 3, 0.6, 50, true, true, "awaiting_recovery"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Values pass through JSON maps and are multiplied at runtime by the real
+			// peak resolver, rather than compile-time constant arithmetic in the test.
+			a := costGuardAccount(t, now, tc.base, tc.held)
+			config := a.Extra[UpstreamCostGuardExtraKey].(map[string]any)
+			config["max_rate_multiplier"] = tc.threshold
+			config["hysteresis_percent"] = tc.hysteresis
+			data := costGuardData(a)
+			data["peak_rate_enabled"] = true
+			data["peak_start"] = "11:00"
+			data["peak_end"] = "13:00"
+			data["timezone"] = "UTC"
+			data["peak_rate_multiplier"] = tc.peak
+			got := EvaluateUpstreamCostGuard(a, now)
+			require.NotNil(t, got.Rate)
+			require.Equal(t, tc.reason, got.Reason)
+			require.Equal(t, tc.wantHeld, got.Held)
+		})
+	}
+}

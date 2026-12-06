@@ -172,13 +172,13 @@ func EvaluateUpstreamCostGuard(a *Account, now time.Time) UpstreamCostGuardVerdi
 		return v
 	}
 	v.Rate = &rate
-	if rate > c.MaxRateMultiplier {
+	if profitControlOverThreshold(rate, c.MaxRateMultiplier) {
 		v.Status = "blocked"
 		v.Reason = "exceeded_threshold"
 		v.Held = true
 		return v
 	}
-	if v.Held && (!c.AutoResume || rate > c.MaxRateMultiplier*(1-c.HysteresisPercent/100)) {
+	if v.Held && (!c.AutoResume || profitControlOverThreshold(rate, c.MaxRateMultiplier*(1-c.HysteresisPercent/100))) {
 		v.Status = "blocked"
 		v.Reason = "awaiting_recovery"
 		return v
