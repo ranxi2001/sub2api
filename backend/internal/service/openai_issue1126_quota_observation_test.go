@@ -62,7 +62,7 @@ func TestIssue1126HTTPQuotaResetMixedWindowScope(t *testing.T) {
 		t.Run(weekly+"_weekly", func(t *testing.T) {
 			for _, tc := range []struct {
 				name, weeklyUsed, neighbor, eventWindow string
-				short                                 bool
+				short                                   bool
 			}{
 				{"mixed_explicit_5h", "20", "exhausted", "300", false},
 				{"mixed_no_event_window", "20", "exhausted", "", false},
