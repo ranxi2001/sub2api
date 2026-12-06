@@ -68,7 +68,7 @@ try {
         await shot('')
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No page overflow')
         if (mode === 'after' && !scenario.backend) {
-          await page.getByRole('button', { name: /功能搜索|Feature search/ }).click()
+          await page.locator('aside [aria-haspopup="dialog"]').click()
           const input = page.getByRole('combobox'); await input.waitFor(); await input.fill('/keys')
           await page.getByRole('option').filter({ hasText: /API/ }).waitFor()
           await shot('search')
