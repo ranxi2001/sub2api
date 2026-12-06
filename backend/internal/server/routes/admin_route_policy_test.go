@@ -5,8 +5,6 @@ package routes
 import (
 	"context"
 	"encoding/csv"
-	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/service"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,9 +15,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/managementmcp"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -202,6 +203,12 @@ func TestAdminRoutePolicyRejectsUnclassifiedRoutes(t *testing.T) {
 	}, unclassifiedPolicyRoutes(r.Routes(), policies))
 }
 
+type policySettingsRepository struct{ service.SettingRepository }
+
+func (*policySettingsRepository) GetValue(context.Context, string) (string, error) {
+	return "false", nil
+}
+
 type policyUserRepository struct {
 	service.UserRepository
 	user *service.User
@@ -227,7 +234,7 @@ func TestAdminRoutePolicyAuthenticationContract(t *testing.T) {
 			}
 			users := service.NewUserService(&policyUserRepository{user: user}, nil, nil, nil)
 			authService := service.NewAuthService(nil, nil, nil, nil, &config.Config{JWT: config.JWTConfig{Secret: "route-policy-fixture", ExpireHour: 1}}, nil, nil, nil, nil, nil, nil, nil, nil)
-			settings := service.NewSettingService(nil, nil)
+			settings := service.NewSettingService(&policySettingsRepository{}, nil)
 			settings.SetScopedAdminKeyRepository(&scopedRouteKeys{})
 			header, credential := "Authorization", ""
 			switch identity {
@@ -314,4 +321,22 @@ func TestAdminRoutePolicyStepUpWiring(t *testing.T) {
 		require.Equal(t, 403, w.Code, p.key())
 		require.Contains(t, w.Body.String(), "STEP_UP_REQUIRED", p.key())
 	}
+}
+
+// MCP has a separate dispatch identity and deliberately narrower tool catalog.
+// Every admin tool must still target a classified real management route.
+func TestAdminRoutePolicyMCPTools(t *testing.T) {
+	policies := readRoutePolicies(t)
+	count := 0
+	for _, tool := range managementmcp.ToolCatalog() {
+		if !tool.Admin {
+			continue
+		}
+		key := tool.Method + " " + tool.Path
+		p, ok := policies[key]
+		require.True(t, ok, "MCP tool %s targets an unclassified route: %s", tool.Name, key)
+		require.Equal(t, "admin", p.Auth, key)
+		count++
+	}
+	require.Positive(t, count)
 }
