@@ -101,7 +101,7 @@ async function capture(root, label) {
       }
       return route.continue()
     })
-    const snap = async name => page.screenshot({path:path.join(output,`${label}-${name}.png`),fullPage:true})
+    const snap = async name => page.screenshot({path:path.join(output,`${label}-${name}.png`),fullPage:true,animations:'disabled'})
     await page.goto('http://127.0.0.1:4199/',{waitUntil:'networkidle'})
     if(label === 'before') {
       await page.getByText('暂无用户',{exact:true}).waitFor()
@@ -122,6 +122,7 @@ async function capture(root, label) {
       await page.locator('#balance-form input[type="number"]').fill('8')
       await page.locator('button[form="balance-form"]').click()
       await page.waitForFunction(()=>window.usersAsync.pending.length===2)
+      await page.locator('#balance-form').waitFor({state:'detached'})
       await page.getByText('$12.75',{exact:true}).waitFor()
       await page.evaluate(()=>window.usersAsync.pending[0].resolve(5))
       await page.waitForTimeout(100)
@@ -140,6 +141,7 @@ async function capture(root, label) {
       await page.goto('http://127.0.0.1:4199/?error',{waitUntil:'networkidle'})
       await page.locator('[role="alert"]').waitFor()
       assert.equal(await page.getByText('暂无用户',{exact:true}).count(),0)
+      assert.equal(await page.getByText('暂无数据',{exact:true}).count(),0)
       await snap('initial-error')
       await page.locator('[role="alert"] button').click()
       await page.waitForFunction(()=>window.usersAsync.pending.length===1)

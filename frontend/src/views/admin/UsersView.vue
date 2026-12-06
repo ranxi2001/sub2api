@@ -683,8 +683,11 @@
           </template>
 
           <template #empty>
+            <p v-if="listError" class="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
+              {{ t('admin.users.failedToLoad') }}
+            </p>
             <EmptyState
-              v-if="!listError"
+              v-else
               :title="t('admin.users.noUsersYet')"
               :description="t('admin.users.createFirstUser')"
               :action-text="t('admin.users.createUser')"

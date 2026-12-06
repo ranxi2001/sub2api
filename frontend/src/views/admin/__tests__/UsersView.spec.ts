@@ -390,6 +390,7 @@ describe('admin UsersView', () => {
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('list unavailable')
     expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('common.noData')
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
