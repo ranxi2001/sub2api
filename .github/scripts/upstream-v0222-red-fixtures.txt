@@ -429,3 +429,9 @@ backend/internal/service/gateway_anthropic_payload_admission_test.go
 # Restore the pinned historical fixture only in full old-source overlays;
 # current GREEN retains every assertion. This shared list is its sole owner.
 backend/internal/handler/ops_error_logger_test.go
+
+# QQ Connect fixtures depend on the new QQ config and callback handlers.
+# Restore/remove these only in historical source overlays; current GREEN keeps them.
+backend/internal/handler/auth_qq_error_test.go
+backend/internal/handler/auth_qq_oauth_test.go
+backend/internal/handler/admin/setting_handler_qq_test.go
