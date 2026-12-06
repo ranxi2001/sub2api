@@ -3,11 +3,12 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"testing"
+	"time"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
-	"testing"
-	"time"
 )
 
 func TestUpstreamCostGuardFencedOutbox(t *testing.T) {
