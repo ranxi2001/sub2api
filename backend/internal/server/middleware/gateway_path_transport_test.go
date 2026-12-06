@@ -45,7 +45,7 @@ func TestGatewayPathAliasTransportInterfaces(t *testing.T) {
 	require.True(t, w.Flushed)
 	require.Contains(t, w.Body.String(), "event:response.completed")
 	client, server := net.Pipe()
-	defer client.Close()
+	defer func() { require.NoError(t, client.Close()) }()
 	h.ServeHTTP(&gatewayHijackWriter{httptest.NewRecorder(), server}, httptest.NewRequest("GET", "/v1/v1/responses", nil))
 	require.Equal(t, 2, calls)
 }
