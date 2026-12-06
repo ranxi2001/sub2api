@@ -43,7 +43,7 @@ type opsOAuthCapacityAccount struct {
 }
 
 func (s *AccountOpsService) loadOAuthCapacity(ctx context.Context, e *AccountOpsEvent) *accountOpsOAuthCapacity {
-	if e.Kind != "weekly_quota" && !(e.Kind == "quota_threshold" && e.Details != nil && e.Details.Window == "7d") {
+	if e.Kind != "weekly_quota" && (e.Kind != "quota_threshold" || e.Details == nil || e.Details.Window != "7d") {
 		return nil
 	}
 	result := &accountOpsOAuthCapacity{At: time.Now(), Unavailable: "账号池统计暂不可用；保留原始告警，请检查用量采集。"}
@@ -279,9 +279,9 @@ func (c *accountOpsOAuthCapacity) html(zone *time.Location) string {
 		conclusion += "存在额度未知账号，不能据此确认账号池充足。"
 	}
 	var b strings.Builder
-	b.WriteString(`<div style="font-family:Arial,sans-serif;max-width:720px;color:#172033"><h2>OAuth 账号池概览</h2><p>`)
-	b.WriteString(html.EscapeString(c.Scope))
-	b.WriteString("</p><p><strong>" + html.EscapeString(conclusion) + "</strong></p>")
+	_, _ = b.WriteString(`<div style="font-family:Arial,sans-serif;max-width:720px;color:#172033"><h2>OAuth 账号池概览</h2><p>`)
+	_, _ = b.WriteString(html.EscapeString(c.Scope))
+	_, _ = b.WriteString("</p><p><strong>" + html.EscapeString(conclusion) + "</strong></p>")
 	rows := [][2]string{
 		{"剩余可用 OAuth 账号", fmt.Sprintf("%d / %d 个（周剩余 > 0 且账号状态允许调度）", s.Available, s.Total)},
 		{"周剩余额度平均值 / 中位数", opsCapacityPercentiles(s)},
@@ -293,20 +293,20 @@ func (c *accountOpsOAuthCapacity) html(zone *time.Location) string {
 		{"统计时间", c.At.In(zone).Format("2006-01-02 15:04:05 MST")},
 		{"最早有效样本", opsCapacityTime(s.Oldest, zone)},
 	}
-	b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
+	_, _ = b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
 	for _, row := range rows {
-		b.WriteString(`<tr><th style="text-align:left;padding:10px;border-bottom:1px solid #e2e8f0">` + html.EscapeString(row[0]) + `</th><td style="padding:10px;border-bottom:1px solid #e2e8f0">` + html.EscapeString(row[1]) + "</td></tr>")
+		_, _ = b.WriteString(`<tr><th style="text-align:left;padding:10px;border-bottom:1px solid #e2e8f0">` + html.EscapeString(row[0]) + `</th><td style="padding:10px;border-bottom:1px solid #e2e8f0">` + html.EscapeString(row[1]) + "</td></tr>")
 	}
-	b.WriteString("</table>")
+	_, _ = b.WriteString("</table>")
 	if len(c.Groups) > 0 {
-		b.WriteString("<h3>触发账号所属业务分组</h3><ul>")
+		_, _ = b.WriteString("<h3>触发账号所属业务分组</h3><ul>")
 		for _, group := range c.Groups {
 			g := group.Stats
-			b.WriteString("<li>" + html.EscapeString(group.Name) + fmt.Sprintf("：可用 %d/%d 个；周剩余均值 / 中位数 %s；未知 %d 个</li>", g.Available, g.Total, opsCapacityPercentiles(g), g.Unknown))
+			_, _ = b.WriteString("<li>" + html.EscapeString(group.Name) + fmt.Sprintf("：可用 %d/%d 个；周剩余均值 / 中位数 %s；未知 %d 个</li>", g.Available, g.Total, opsCapacityPercentiles(g), g.Unknown))
 		}
-		b.WriteString("</ul><p>分组可以重叠，账号数不可相加；这里只统计分组内同平台、同额度类型账号。</p>")
+		_, _ = b.WriteString("</ul><p>分组可以重叠，账号数不可相加；这里只统计分组内同平台、同额度类型账号。</p>")
 	}
-	b.WriteString("<p style=\"font-size:13px;color:#526177\">均值和中位数按有效账号等权计算，包含已耗尽和有余量但不可用账号；未知数据不计入。有效样本最多保留 15 分钟，已越过重置时间的旧样本不视为恢复。可用数依据已保存的账号状态和已知短窗口限制，不包含实时并发、模型路由或全局调度策略判定。不同套餐额度不可等量换算。预计重置不保证届时可调度，24 小时计数包含 1 小时计数。</p></div><hr>")
+	_, _ = b.WriteString("<p style=\"font-size:13px;color:#526177\">均值和中位数按有效账号等权计算，包含已耗尽和有余量但不可用账号；未知数据不计入。有效样本最多保留 15 分钟，已越过重置时间的旧样本不视为恢复。可用数依据已保存的账号状态和已知短窗口限制，不包含实时并发、模型路由或全局调度策略判定。不同套餐额度不可等量换算。预计重置不保证届时可调度，24 小时计数包含 1 小时计数。</p></div><hr>")
 	return b.String()
 }
 
