@@ -1,6 +1,46 @@
 export default {
 
     accounts: {
+      costGuard: {
+  "title": "上游声明倍率保护",
+  "hint": "仅比较同一 Sub2API 账号接口声明的有效倍率（含峰谷）与您明确设置的上限。默认关闭，不使用账号统计倍率兜底。",
+  "enabled": "启用倍率上限保护",
+  "threshold": "有效倍率上限（×）",
+  "age": "报价最长有效时间（秒）",
+  "hysteresis": "恢复滞回（%）",
+  "resume": "倍率降至上限扣除滞回后自动解除本策略暂停",
+  "applied": "当前保护记录",
+  "held": "保护暂停中",
+  "notHeld": "未持有暂停",
+  "rate": "当前有效倍率",
+  "source": "来源",
+  "observed": "报价更新时间",
+  "boundary": "这不是利润或统一单价保护。缺失、过期、未知供应商或无法归属的多分组报价均无法判定，不新增暂停，也不自动解除已有暂停。停用只解除本策略；人工、欠费、鉴权及质量限制保持生效。",
+  "save": "单独保存保护设置",
+  "reload": "重新读取",
+  "failed": "读取或保存失败；账号可能已被修改，请重新读取后重试。",
+  "states": {
+    "disabled": "已关闭",
+    "inconclusive": "无法判定",
+    "blocked": "超限或待恢复",
+    "clear": "倍率在上限内"
+  },
+  "reasons": {
+    "disabled": "未启用",
+    "invalid_config": "配置不完整",
+    "missing_quote": "无报价",
+    "unsupported_account": "账号类型不支持",
+    "probe_disabled": "报价探测未启用",
+    "unknown_provider": "非已识别 Sub2API 来源",
+    "probe_failed": "报价探测失败",
+    "stale_quote": "报价过期或时间无效",
+    "scope_unknown": "多分组或计费归属无法确认",
+    "unknown_rate": "倍率未知或为零",
+    "exceeded_threshold": "有效倍率超过上限",
+    "awaiting_recovery": "未达到恢复条件",
+    "within_threshold": "同口径倍率在上限内"
+  }
+},
       statsRead: {"failed": "用量加载失败，请重试", "missing": "部分账号用量未返回，请重试", "retry": "重试", "updated": "更新于 {time}", "stale": "显示上次数据，尚未更新", "lifetimePending": "累计用量更新中", "lifetimeStale": "累计用量已过期", "lifetimeUnknown": "累计用量暂不可用"},
       domesticRouteAutoSchedule: '国模线路测试自动调度',
       domesticRouteAutoScheduleHint: '每小时沿此账号的出口发送一次短流式请求，可能消耗上游额度。首字低于 3 秒开启调度，达到 3 秒、超时或上游失败时关闭。暂停调度期间继续复测。',

@@ -259,19 +259,20 @@ type UpstreamBillingProbeService struct {
 	settingService     *SettingService
 	cnBalance          *CNProviderBalanceService
 
-	parentCtx    context.Context
-	parentCancel context.CancelFunc
-	wg           sync.WaitGroup
-	mu           sync.Mutex
-	started      bool
-	stopped      bool
-	cycleMu      sync.Mutex
-	probeGroup   singleflight.Group
-	probeSlots   chan struct{}
-	now          func() time.Time
-	lockCache    LeaderLockCache
-	db           *sql.DB
-	instanceID   string
+	parentCtx       context.Context
+	parentCancel    context.CancelFunc
+	wg              sync.WaitGroup
+	mu              sync.Mutex
+	started         bool
+	stopped         bool
+	cycleMu         sync.Mutex
+	costGuardCursor int64
+	probeGroup      singleflight.Group
+	probeSlots      chan struct{}
+	now             func() time.Time
+	lockCache       LeaderLockCache
+	db              *sql.DB
+	instanceID      string
 }
 
 type upstreamBillingProbeSnapshotWriter interface {
@@ -383,6 +384,9 @@ func (s *UpstreamBillingProbeService) RunDue(ctx context.Context) error {
 	s.cycleMu.Lock()
 	defer s.cycleMu.Unlock()
 
+	if err := s.runCostGuard(ctx); err != nil {
+		return err
+	}
 	settings, err := s.getSettings(ctx)
 	if err != nil {
 		return err

@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  upstreamCostGuard: 'upstream-declared-rate-guard-20261206',
   customerThemes: 'customer-theme-presets-initial-announcement',
   connectHub: 'customer-connect-hub-20261206',
   customerBilling: 'customer-billing-20261206',
