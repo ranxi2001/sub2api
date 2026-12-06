@@ -1,0 +1,8 @@
+package service
+
+// Compile-only compatibility for the exact pre-catalog retirement RED blob.
+// That historical scheduler had no model-catalog listeners. These no-ops preserve
+// its behavior; the RED job runs only TestSchedulerRetiredGroupBatchReconcilesOnce
+// and must still fail its original group-authority-count assertion.
+func (*SchedulerSnapshotService) RegisterBucketInvalidationListener(func(*int64)) {}
+func (*SchedulerSnapshotService) invalidateModelCatalogBuckets([]SchedulerBucket) {}
