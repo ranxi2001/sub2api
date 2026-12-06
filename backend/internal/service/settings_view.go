@@ -70,6 +70,12 @@ type SystemSettings struct {
 	LinuxDoConnectRedirectURL            string
 
 	// DingTalk Connect OAuth 登录
+	QQConnectEnabled                       bool
+	QQConnectAppID                         string
+	QQConnectAppKeyConfigured              bool
+	QQConnectRedirectURL                   string
+	QQConnectAppKey                        string
+	QQConnectFrontendRedirectURL           string
 	DingTalkConnectEnabled                 bool
 	DingTalkConnectClientID                string
 	DingTalkConnectClientSecret            string
@@ -365,6 +371,7 @@ type PublicSettings struct {
 	CustomEndpoints             string // JSON array of custom endpoints
 
 	LinuxDoOAuthEnabled      bool
+	QQOAuthEnabled           bool
 	DingTalkOAuthEnabled     bool
 	WeChatOAuthEnabled       bool
 	WeChatOAuthOpenEnabled   bool

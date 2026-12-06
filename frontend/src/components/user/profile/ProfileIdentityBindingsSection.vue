@@ -411,6 +411,9 @@ function isProviderEnabledForBinding(provider: BindableProvider): boolean {
   if (provider === 'dingtalk') {
     return props.dingtalkEnabled
   }
+  if (provider === 'qq') {
+    return appStore.cachedPublicSettings?.qq_oauth_enabled ?? false
+  }
   if (provider === 'oidc') {
     return props.oidcEnabled
   }
@@ -460,6 +463,17 @@ const providerItems = computed(() => [
     details: getBindingDetails('oidc'),
   },
   {
+    provider: 'qq' as const,
+    label: t('profile.authBindings.providers.qq'),
+    bound: getBindingStatus('qq'),
+    canBind:
+      !getBindingStatus('qq') &&
+      isProviderEnabledForBinding('qq') &&
+      (getBindingDetails('qq')?.can_bind ?? true),
+    canUnbind: Boolean(getBindingStatus('qq') && getBindingDetails('qq')?.can_unbind),
+    details: getBindingDetails('qq'),
+  },
+  {
     provider: 'wechat' as const,
     label: t('profile.authBindings.providers.wechat'),
     bound: getBindingStatus('wechat'),
@@ -478,6 +492,9 @@ function providerInitial(provider: UserAuthProvider): string {
   }
   if (provider === 'dingtalk') {
     return 'D'
+  }
+  if (provider === 'qq') {
+    return 'Q'
   }
   if (provider === 'wechat') {
     return 'W'

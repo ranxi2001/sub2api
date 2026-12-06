@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import LinuxDoCallbackView from '../LinuxDoCallbackView.vue'
+import QQCallbackView from '../QQCallbackView.vue'
+
+const query: Record<string, string> = {}
 
 const replace = vi.fn()
 const showSuccess = vi.fn()
@@ -19,7 +22,7 @@ const sendPendingOAuthVerifyCode = vi.fn()
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({
-    query: {}
+    query
   }),
   useRouter: () => ({
     replace
@@ -72,7 +75,7 @@ vi.mock('@/api/auth', async () => {
   }
 })
 
-describe('LinuxDoCallbackView', () => {
+describe('OAuth identity callbacks', () => {
   beforeEach(() => {
     replace.mockReset()
     showSuccess.mockReset()
@@ -91,17 +94,21 @@ describe('LinuxDoCallbackView', () => {
       turnstile_enabled: false,
       turnstile_site_key: ''
     })
+    for (const key of Object.keys(query)) delete query[key]
     window.location.hash = ''
     localStorage.clear()
     sessionStorage.clear()
   })
 
-  it('accepts the legacy fragment token success callback without pending-session exchange', async () => {
+  it.each([
+    ['LinuxDo', LinuxDoCallbackView],
+    ['QQ', QQCallbackView]
+  ])('%s accepts a fragment login token without pending-session exchange', async (_, CallbackView) => {
     window.location.hash =
       '#access_token=legacy-access-token&refresh_token=legacy-refresh-token&expires_in=3600&token_type=Bearer&redirect=%2Flegacy-dashboard'
     setToken.mockResolvedValue({})
 
-    mount(LinuxDoCallbackView, {
+    mount(CallbackView, {
       global: {
         stubs: {
           AuthLayout: { template: '<div><slot /></div>' },
@@ -120,6 +127,64 @@ describe('LinuxDoCallbackView', () => {
     expect(localStorage.getItem('token_expires_at')).not.toBeNull()
     expect(showSuccess).toHaveBeenCalledWith('auth.loginSuccess')
     expect(replace).toHaveBeenCalledWith('/legacy-dashboard')
+  })
+
+  function mountQQCallback() {
+    return mount(QQCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+  }
+
+  it.each(['query', 'fragment'])('shows QQ callback errors from the %s', async (source) => {
+    if (source === 'query') {
+      query.error = 'access_denied'
+      query.error_description = 'QQ authorization was denied'
+    } else {
+      window.location.hash = '#error=access_denied&error_message=QQ+authorization+was+denied'
+    }
+    mountQQCallback()
+    await flushPromises()
+
+    expect(showError).toHaveBeenCalledWith('QQ authorization was denied')
+    expect(exchangePendingOAuthCompletion).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('preserves the QQ provider and destination during pending account selection', async () => {
+    exchangePendingOAuthCompletion.mockResolvedValue({
+      step: 'choose_account_action_required',
+      create_account_allowed: true,
+      redirect: '/dashboard?source=qq'
+    })
+    const wrapper = mountQQCallback()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('auth.oauthFlow.chooseHowToContinue')
+    expect(setPendingAuthSession).toHaveBeenCalledWith({
+      token: '',
+      token_field: 'pending_oauth_token',
+      provider: 'qq',
+      redirect: '/dashboard?source=qq'
+    })
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('returns to the profile destination when QQ binding completes without a login token', async () => {
+    const redirect = '/security-records?from=qq'
+    exchangePendingOAuthCompletion.mockResolvedValue({ redirect })
+    mountQQCallback()
+    await flushPromises()
+
+    expect(showSuccess).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
+    expect(replace).toHaveBeenCalledWith(redirect)
+    expect(setToken).not.toHaveBeenCalled()
   })
 
   it('accepts the legacy pending oauth invitation fragment without pending-session exchange', async () => {

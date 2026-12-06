@@ -309,6 +309,17 @@ export default {
         quickSetCopy: 'Generate & Copy (current site)',
         redirectUrlSetAndCopied: 'Redirect URL generated and copied to clipboard'
       },
+      qqConnect: {
+        title: 'QQ Connect',
+        description: 'Configure Tencent QQ Connect for web sign-in.',
+        enable: 'Enable QQ sign-in',
+        appId: 'App ID',
+        appKey: 'App Key',
+        appKeyConfigured: 'Configured',
+        appKeyHint: 'Leave blank to keep the existing App Key.',
+        redirectUrl: 'Redirect URL',
+        redirectUrlHint: 'Register this callback URL in QQ Connect: {url}',
+      },
       dingtalk: {
         title: 'DingTalk Login',
         description: 'Configure DingTalk OAuth for Sub2API end-user login',

@@ -307,6 +307,17 @@ export default {
         quickSetCopy: '使用当前站点生成并复制',
         redirectUrlSetAndCopied: '已使用当前站点生成回调地址并复制到剪贴板'
       },
+      qqConnect: {
+        title: 'QQ 互联',
+        description: '配置腾讯 QQ 互联网站登录。',
+        enable: '启用 QQ 登录',
+        appId: '应用 ID（App ID）',
+        appKey: '应用密钥（App Key）',
+        appKeyConfigured: '已配置',
+        appKeyHint: '留空以保留现有应用密钥。',
+        redirectUrl: '回调地址',
+        redirectUrlHint: '请在 QQ 互联中登记此回调地址：{url}',
+      },
       dingtalk: {
         title: '钉钉登录',
         description: '配置钉钉 OAuth，用于 Sub2API 用户登录',
