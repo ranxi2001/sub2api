@@ -7,7 +7,7 @@ export default {
     allProxies: 'All proxies', member: 'OAuth proxy pool', loadingFailed: 'Could not load the OAuth pool. Refresh to retry.',
     addSelected: 'Add selected to OAuth pool', removeSelected: 'Remove selected from OAuth pool',
     addFiltered: 'Add filtered to OAuth pool', removeFiltered: 'Remove filtered from OAuth pool',
-    actionHint: 'Search or filter, then add or remove the results directly, or use selected rows. Only valid static public IPs without fallback can join the pool.',
+    actionHint: 'Search or filter, then add or remove the results directly, or use selected rows. Only valid static public IPs without fallback can join the pool. If proxies change during a bulk operation, refresh and repeat it to include any missed matches.',
     noEligible: 'No eligible static proxies in this scope.', emptyEnabled: 'Proxy allocation is enabled. Disable it in automatic configuration before removing the last member.',
     saved: 'OAuth pool updated: {count} proxies.', saveFailed: 'Save failed. Refresh and retry; existing pool members are preserved.',
   },

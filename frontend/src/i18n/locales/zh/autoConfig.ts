@@ -7,7 +7,7 @@ export default {
     allProxies: '全部代理', member: 'OAuth 代理池', loadingFailed: 'OAuth 代理池读取失败，请刷新后重试。',
     addSelected: '将选中项加入 OAuth 池', removeSelected: '将选中项移出 OAuth 池',
     addFiltered: '将当前筛选加入 OAuth 池', removeFiltered: '将当前筛选移出 OAuth 池',
-    actionHint: '搜索或筛选后可直接批量加入、移出；也可操作列表中已选的代理。仅允许有效静态公网 IP，禁止代理回退。',
+    actionHint: '搜索或筛选后可直接批量加入、移出；也可操作列表中已选的代理。仅允许有效静态公网 IP，禁止代理回退。若批量操作期间代理发生变化，请刷新后再次操作以包含可能遗漏的匹配项。',
     noEligible: '当前范围没有可加入的有效静态代理。', emptyEnabled: '代理分配已开启，不能移出最后一个代理；请先关闭自动配置中的代理分配。',
     saved: 'OAuth 代理池已更新，共 {count} 条。', saveFailed: '保存失败，请刷新后重试；现有池成员不会被清空。',
   },

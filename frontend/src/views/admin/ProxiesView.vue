@@ -1070,6 +1070,7 @@ const oauthPoolFailed = ref(false)
 const oauthPoolSaving = ref(false)
 const oauthPoolNotice = ref('')
 const missingPoolIds = ref<number[]>([])
+let poolCleanupController: AbortController | null = null
 let oauthPoolLoadGeneration = 0
 async function loadOAuthPool() {
   const generation = ++oauthPoolLoadGeneration
@@ -1089,7 +1090,8 @@ async function loadOAuthPool() {
   }
 }
 
-// Read every matching page before changing membership; never save a partial list.
+// Reject detectable pagination gaps, but offset pages are not a consistent snapshot.
+// Only use returned rows as candidates; absence does not prove a proxy was deleted.
 async function collectPoolScope(query: ReturnType<typeof buildProxyQueryFilters>, signal?: AbortSignal): Promise<Proxy[]> {
   const result = new Map<number, Proxy>()
   let expectedTotal: number | undefined
@@ -1107,23 +1109,50 @@ async function collectPoolScope(query: ReturnType<typeof buildProxyQueryFilters>
   }
 }
 
+async function findMissingPoolMembers(ids: readonly number[], signal: AbortSignal): Promise<Set<number>> {
+  const missing = new Set<number>()
+  // One request per distinct member, with only one in flight; stop on any uncertainty.
+  for (const id of new Set(ids)) {
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
+    try {
+      await adminAPI.proxies.getById(id, { signal })
+    } catch (error) {
+      // apiClient normalizes HTTP errors to a top-level numeric status, except cancellations.
+      if (isAbortError(error) || !error || typeof error !== 'object' || !('status' in error) || error.status !== 404) throw error
+      missing.add(id)
+    }
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
+  }
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
+  return missing
+}
+
 async function removeMissingPoolMembers() {
   if (oauthPoolSaving.value) return
   oauthPoolSaving.value = true
   oauthPoolNotice.value = ''
+  const controller = new AbortController()
+  poolCleanupController = controller
   try {
     const config = await loadOAuthPool()
-    const rows = await collectPoolScope({ ...buildProxyQueryFilters(), search: undefined, protocol: undefined, status: undefined })
-    const existing = new Set(rows.map(proxy => proxy.id))
-    const ids = (config.static_proxy_ids ?? []).filter(id => existing.has(id))
+    const current = config.static_proxy_ids ?? []
+    const missing = await findMissingPoolMembers(current, controller.signal)
+    if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+    if (!missing.size) {
+      await loadProxies()
+      return
+    }
+    const ids = current.filter(id => !missing.has(id))
     if (config.auto_proxy_enabled && !ids.length) {
       appStore.showError(t('autoConfig.oauthPool.emptyEnabled')); return
     }
     await saveOAuthProxyPool(ids, config.revision)
+    if (controller.signal.aborted) return
     await loadProxies()
-  } catch {
-    appStore.showError(t('autoConfig.oauthPool.saveFailed'))
+  } catch (error) {
+    if (!isAbortError(error)) appStore.showError(t('autoConfig.oauthPool.saveFailed'))
   } finally {
+    poolCleanupController = null
     oauthPoolSaving.value = false
   }
 }
@@ -1318,10 +1347,10 @@ const loadProxies = async () => {
   const currentAbortController = new AbortController()
   abortController = currentAbortController
   loading.value = true
+  missingPoolIds.value = []
   try {
     const response = await (async () => {
       if (activeManagementTab.value !== 'oauth') {
-        missingPoolIds.value = []
         void loadOAuthPool().catch(() => {})
         return adminAPI.proxies.list(pagination.page, pagination.page_size, buildProxyQueryFilters(), { signal: currentAbortController.signal })
       }
@@ -1331,7 +1360,11 @@ const loadProxies = async () => {
       const matches = await collectPoolScope(query, currentAbortController.signal)
       if (currentAbortController.signal.aborted || abortController !== currentAbortController) throw new DOMException('Aborted', 'AbortError')
       const existing = new Set(matches.map(proxy => proxy.id))
-      missingPoolIds.value = !query.search && !query.protocol && !query.status ? [...members].filter(id => !existing.has(id)) : []
+      const missing = !query.search && !query.protocol && !query.status
+        ? await findMissingPoolMembers([...members].filter(id => !existing.has(id)), currentAbortController.signal)
+        : new Set<number>()
+      if (currentAbortController.signal.aborted || abortController !== currentAbortController) throw new DOMException('Aborted', 'AbortError')
+      missingPoolIds.value = [...missing]
       const rows = matches.filter(proxy => members.has(proxy.id))
       const pages = Math.ceil(rows.length / pagination.page_size)
       pagination.page = Math.min(pagination.page, Math.max(1, pages))
@@ -2162,6 +2195,7 @@ onMounted(() => {
 onUnmounted(() => {
   clearTimeout(searchTimeout)
   abortController?.abort()
+  poolCleanupController?.abort()
   document.removeEventListener('click', closeCopyMenu)
 })
 
