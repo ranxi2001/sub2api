@@ -245,7 +245,11 @@ func TestTwoFAPermanentProxyStillRequiresValidStaticBinding(t *testing.T) {
 			_, err := svc.CreateTask(t.Context(), 42)
 			require.NoError(t, err)
 			claim, err := svc.ClaimTask(t.Context(), "worker")
-			require.NoError(t, err)
+			if failure == "missing" {
+				require.ErrorIs(t, err, ErrOAuthInitialProxyUnavailable)
+			} else {
+				require.NoError(t, err)
+			}
 			require.Nil(t, claim)
 			require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
 		})
