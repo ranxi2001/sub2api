@@ -117,7 +117,7 @@
       <template #table>
         <div v-if="!isProxyList" class="min-h-0 flex-1 overflow-y-auto p-4">
           <HarvestProxySettings v-if="activeManagementTab === 'harvest'" />
-          <MihomoSettings v-else :section="activeManagementTab" @static-proxies-added="loadProxies" />
+          <MihomoSettings v-else-if="mihomoSection" :section="mihomoSection" @static-proxies-added="loadProxies" />
         </div>
         <div v-show="isProxyList" ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <DataTable
@@ -1001,6 +1001,10 @@ function tabFromHash(hash?: string): ManagementTab {
 }
 const activeManagementTab = ref<ManagementTab>(tabFromHash(route?.hash))
 const isProxyList = computed(() => ['proxies', 'oauth'].includes(activeManagementTab.value))
+const mihomoSection = computed(() => {
+  const tab = activeManagementTab.value
+  return tab !== 'proxies' && tab !== 'oauth' && tab !== 'harvest' ? tab : undefined
+})
 watch(activeManagementTab, () => {
   if (isProxyList.value) { pagination.page = 1; clearSelectedProxies(); void loadProxies() }
 })
