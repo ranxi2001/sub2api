@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,66 +15,59 @@ import (
 
 type initialProxyLoginSettings struct {
 	SettingRepository
-	initial      OAuthAutoConfig
-	fail         error
-	reloginReads int
+	initial     OAuthAutoConfig
+	fail        error
+	relogin     string
+	policyReads atomic.Int32
 }
 
 func (s *initialProxyLoginSettings) GetValue(_ context.Context, key string) (string, error) {
 	if key == SettingKeyOAuthAutoConfig {
+		s.policyReads.Add(1)
 		if s.fail != nil {
 			return "", s.fail
 		}
 		raw, err := json.Marshal(s.initial)
 		return string(raw), err
 	}
-	s.reloginReads++
-	return "", errors.New("unexpected remote login configuration read")
+	return s.relogin, nil
 }
-
-func TestTwoFAInitialProxyFailsBeforeRemoteLogin(t *testing.T) {
-	cfg := DefaultOAuthAutoConfig()
-	cfg.Enabled = true
-	cfg.GroupIDs = []int64{17}
-	cfg.AutoProxyEnabled = true
-	cfg.StaticProxyIDs = []int64{29}
-	for _, brokenSettings := range []bool{false, true} {
-		t.Run(map[bool]string{false: "required_proxy", true: "settings_unavailable"}[brokenSettings], func(t *testing.T) {
-			repo := &initialProxyLoginSettings{initial: cfg}
-			if brokenSettings {
-				repo.fail = errors.New("offline")
-			}
-			svc := NewOpenAIReloginService(repo)
-			job, err := svc.StartTwoFALogin(context.Background(), OpenAIReloginCredentials{Email: "fixture@example.test", Password: "fixture", MFASecret: "fixture"})
-			require.Error(t, err)
-			require.Nil(t, job)
-			require.Empty(t, svc.logins)
-			require.Zero(t, repo.reloginReads, "must stop before constructing or dispatching a remote login")
-		})
-	}
-}
-
-func TestTwoFAInitialProxyOnlyAppliesToSelectedEnabledPlatform(t *testing.T) {
-	for _, mode := range []string{"disabled_initial", "disabled_proxy", "other_platform"} {
-		t.Run(mode, func(t *testing.T) {
+func TestTwoFARemoteLoginPrecedesProxyBinding(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		t.Run(map[bool]string{false: "forced_proxy", true: "unavailable_proxy_policy"}[broken], func(t *testing.T) {
+			calls := atomic.Int32{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				var payload map[string]any
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+				require.NotContains(t, payload, "proxy_url")
+				require.NotContains(t, payload, "proxy_id")
+				_, _ = io.WriteString(w, `{"credential":{"access_token":"access","refresh_token":"refresh","id_token":"id"}}`)
+			}))
+			defer server.Close()
 			cfg := DefaultOAuthAutoConfig()
 			cfg.Enabled = true
-			cfg.GroupIDs = []int64{17}
 			cfg.AutoProxyEnabled = true
+			cfg.GroupIDs = []int64{17}
 			cfg.StaticProxyIDs = []int64{29}
-			switch mode {
-			case "disabled_initial":
-				cfg.Enabled = false
-			case "disabled_proxy":
-				cfg.AutoProxyEnabled = false
-			case "other_platform":
-				cfg.Platform = PlatformGemini
+			remote := defaultOpenAIReloginConfig()
+			remote.ReloginEndpoint = server.URL
+			raw, err := json.Marshal(remote)
+			require.NoError(t, err)
+			settings := &initialProxyLoginSettings{initial: cfg, relogin: string(raw)}
+			if broken {
+				settings.fail = errors.New("offline")
 			}
-			repo := &initialProxyLoginSettings{initial: cfg}
-			svc := NewOpenAIReloginService(repo)
-			_, err := svc.StartTwoFALogin(context.Background(), OpenAIReloginCredentials{Email: "fixture@example.test", Password: "fixture", MFASecret: "fixture"})
-			require.Error(t, err, "the deliberately missing relogin config stops this fixture")
-			require.Equal(t, 1, repo.reloginReads, "unselected policies retain ordinary login behavior")
+			svc := NewOpenAIReloginService(settings)
+			svc.httpClient = server.Client()
+			defer svc.clearTwoFALogins()
+			job, err := svc.StartTwoFALogin(t.Context(), OpenAIReloginCredentials{Email: "fixture@example.test", Password: "fixture", MFASecret: "fixture"})
+			require.NoError(t, err)
+			require.NotNil(t, job)
+			result := waitTwoFALogin(t, svc, job.ID)
+			require.Equal(t, "succeeded", result.Status)
+			require.EqualValues(t, 1, calls.Load())
+			require.Zero(t, settings.policyReads.Load(), "remote login does not allocate or query the local proxy pool")
 		})
 	}
 }

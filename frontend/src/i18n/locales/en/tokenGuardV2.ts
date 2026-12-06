@@ -148,7 +148,7 @@ sessionExport: {
 
   legacyEngine: "Keep existing account settings",
   legacyEngineHint: "No global engine is selected yet. Existing accounts keep their engine; new accounts use the local worker. Selecting an engine applies it to all password/TOTP accounts. Email OTP continues locally.",
-  sessionStudioGlobalHint: "Session Studio remains available when forced OAuth proxy configuration is off. When it is on, or the account already requires its bound proxy, this remote integration is rejected before credentials are sent. Use the local Worker with a valid proxy.",
+  sessionStudioGlobalHint: "Session Studio remote authorization does not require a proxy. Forced OAuth proxy configuration binds the business proxy after successful remote login; the local Worker binds its proxy before authorization.",
   workerConcurrency: "Local worker count",
   workerConcurrencyHint: "Saved immediately; 1–16 processes per worker instance. Updated workers sync about every 5 seconds; shrinking waits for active tasks to finish. Session Studio tasks also use processes. Older workers must be upgraded.",
   automation: "Automation",
@@ -160,7 +160,7 @@ sessionExport: {
   localWorkerEngine: 'Local Worker (default)',
   sessionStudioEngine: 'Session Studio (temporary fast path)',
   localWorkerEngineHint: "Uses the selected account proxy. Forced OAuth proxy configuration or permanent account protection requires a valid proxy; missing or invalid proxies stop authorization. Otherwise existing settings apply.",
-  sessionStudioEngineHint: "Uses the configured remote login service. Forced OAuth proxy configuration or permanent account proxy protection blocks this integration because it cannot enforce the selected proxy. No direct fallback.",
+  sessionStudioEngineHint: "Uses the configured remote login service without an authorization proxy requirement. Forced proxy mode saves the business binding after success and preserves an existing valid binding.",
   runtimeTitle: 'Automatic re-login service',
   runtimeManaged: 'Prepared and managed by the application. Password / 2FA needs no extra setup.',
   runtimeExternal: 'Using the existing external re-login service.',

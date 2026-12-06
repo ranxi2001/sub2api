@@ -41,18 +41,27 @@ func TestTwoFAClaimRequiresProxyBeforePublishingSecrets(t *testing.T) {
 			_, err := svc.CreateTask(ctx, 42)
 			require.NoError(t, err)
 			claim, err := svc.ClaimTaskWithEngines(ctx, "worker", []string{OpenAIOAuthReauthEngineLocal, OpenAIOAuthReauthEngineSessionStudio})
-			require.NoError(t, err)
-			if scenario == "missing_account_proxy" || scenario == "empty_mihomo" || scenario == "invalid_mihomo" || scenario == "remote_service" {
+			if scenario == "missing_account_proxy" {
+				require.ErrorIs(t, err, ErrOAuthInitialProxyUnavailable)
+			} else {
+				require.NoError(t, err)
+			}
+			if scenario == "missing_account_proxy" || scenario == "empty_mihomo" || scenario == "invalid_mihomo" || scenario == "valid_managed_proxy" || scenario == "valid_mihomo" {
 				require.Nil(t, claim, "no password/TOTP claim may escape without proxy enforcement")
 				require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
 				require.Contains(t, repo.task.Error, "proxy")
 				require.NotContains(t, repo.task.Error, "password-secret")
 				if scenario == "empty_mihomo" || scenario == "invalid_mihomo" {
-					require.True(t, released)
+					require.False(t, released, "override is rejected before acquiring a lease")
 				}
 			} else {
 				require.NotNil(t, claim)
-				require.NotEmpty(t, claim.ProxyURL)
+				if scenario == "remote_service" {
+					require.Empty(t, claim.ProxyURL)
+					require.False(t, reauthClaimProxyRequired(t, claim))
+				} else {
+					require.NotEmpty(t, claim.ProxyURL)
+				}
 				require.Equal(t, "password-secret", claim.Password)
 				require.Equal(t, "totp-secret", claim.TOTPSecret)
 				require.False(t, released)
@@ -162,10 +171,7 @@ func TestTwoFAProxyRequirementFollowsTemplateAndPermanentAccount(t *testing.T) {
 				require.NoError(t, err)
 				claim, err := svc.ClaimTaskWithEngines(t.Context(), "worker", []string{engine})
 				require.NoError(t, err)
-				if required && engine == OpenAIOAuthReauthEngineSessionStudio {
-					require.Nil(t, claim)
-					return
-				}
+				required = required && engine == OpenAIOAuthReauthEngineLocal
 				require.NotNil(t, claim)
 				wire, err := json.Marshal(claim)
 				require.NoError(t, err)
@@ -193,7 +199,7 @@ func TestTwoFAProxyPolicyReadFailureDoesNotClaimOrPublish(t *testing.T) {
 	claim, err := svc.ClaimTask(t.Context(), "worker")
 	require.Error(t, err)
 	require.Nil(t, claim)
-	require.Equal(t, OpenAIOAuthReauthStatusQueued, repo.task.Status)
+	require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
 }
 
 func TestTwoFAPermanentProxyCannotBeReplacedByReauthOverride(t *testing.T) {
@@ -239,9 +245,92 @@ func TestTwoFAPermanentProxyStillRequiresValidStaticBinding(t *testing.T) {
 			_, err := svc.CreateTask(t.Context(), 42)
 			require.NoError(t, err)
 			claim, err := svc.ClaimTask(t.Context(), "worker")
-			require.NoError(t, err)
+			if failure == "missing" {
+				require.ErrorIs(t, err, ErrOAuthInitialProxyUnavailable)
+			} else {
+				require.NoError(t, err)
+			}
 			require.Nil(t, claim)
 			require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
 		})
 	}
+}
+
+type reauthBindingUpdater struct {
+	*reauthTestUpdater
+	reader *reauthTestAccountReader
+	calls  int
+	fail   error
+}
+
+func (u *reauthBindingUpdater) BindInitialOAuthProxy(_ context.Context, id int64, pool []int64) (*Account, error) {
+	u.calls++
+	if u.fail != nil {
+		return nil, u.fail
+	}
+	if len(pool) == 0 {
+		return nil, ErrOAuthInitialProxyPoolExhausted
+	}
+	p := &Proxy{ID: pool[0], Protocol: "http", Host: "203.0.113.29", Port: 8080, Status: StatusActive}
+	u.reader.proxy = p
+	u.reader.account.ProxyID = &p.ID
+	u.reader.account.Extra = map[string]any{OAuthInitialProxyRequiredExtraKey: true}
+	out := *u.reader.account
+	out.Proxy = p
+	return &out, nil
+}
+func TestTwoFALocalBindsBeforeClaimRemoteBindsAfterLogin(t *testing.T) {
+	for _, engine := range []string{OpenAIOAuthReauthEngineLocal, OpenAIOAuthReauthEngineSessionStudio} {
+		t.Run(engine, func(t *testing.T) {
+			svc, reader, repo, updater, _, _ := newReauthTestService("acct-1")
+			saveRequiredProxyReauthConfig(t, svc)
+			repo.config.Engine = engine
+			reader.account.ProxyID = nil
+			reader.proxy = nil
+			binder := &reauthBindingUpdater{reauthTestUpdater: updater, reader: reader}
+			svc.credentialUpdater = binder
+			_, err := svc.CreateTask(t.Context(), 42)
+			require.NoError(t, err)
+			claim, err := svc.ClaimTaskWithEngines(t.Context(), "worker", []string{engine})
+			require.NoError(t, err)
+			require.NotNil(t, claim)
+			if engine == OpenAIOAuthReauthEngineLocal {
+				require.Equal(t, 1, binder.calls)
+				require.NotNil(t, reader.account.ProxyID)
+				require.NotEmpty(t, claim.ProxyURL)
+			} else {
+				require.Zero(t, binder.calls)
+				require.Nil(t, reader.account.ProxyID)
+				require.Empty(t, claim.ProxyURL)
+				require.False(t, reauthClaimProxyRequired(t, claim))
+			}
+			result, err := svc.SubmitCredentials(t.Context(), claim.TaskID, "worker", directReauthCredentials("acct-1", "user-1", "user@example.com"), nil)
+			require.NoError(t, err)
+			require.Equal(t, OpenAIOAuthReauthStatusSucceeded, result.Status)
+			require.Equal(t, 1, binder.calls)
+			require.NotNil(t, reader.account.ProxyID)
+		})
+	}
+}
+func TestTwoFALocalPoolExhaustionDoesNotPublishSecrets(t *testing.T) {
+	svc, reader, repo, updater, _, _ := newReauthTestService("acct-1")
+	saveRequiredProxyReauthConfig(t, svc)
+	reader.account.ProxyID = nil
+	reader.proxy = nil
+	svc.credentialUpdater = &reauthBindingUpdater{reauthTestUpdater: updater, reader: reader, fail: ErrOAuthInitialProxyPoolExhausted}
+	_, err := svc.CreateTask(t.Context(), 42)
+	require.NoError(t, err)
+	claim, err := svc.ClaimTask(t.Context(), "worker")
+	require.ErrorIs(t, err, ErrOAuthInitialProxyPoolExhausted)
+	require.Nil(t, claim)
+	require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
+}
+
+func reauthClaimProxyRequired(t *testing.T, claim *OpenAIOAuthReauthClaim) bool {
+	t.Helper()
+	wire, err := json.Marshal(claim)
+	require.NoError(t, err)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(wire, &payload))
+	return payload["proxy_required"] == true
 }
