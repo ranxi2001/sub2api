@@ -1,17 +1,15 @@
-# 2FA 授权必须使用代理
+# 自动配置强制代理时的 2FA 授权
 
-凭证运营的本地密码/TOTP Worker 必须拿到账号代理、指定管理代理或托管 Mihomo 返回的有效代理 URL。未配置、失效或返回空地址时，后端在解密和下发密码/TOTP 前将任务标记失败；Python Worker 同时校验旧服务端或畸形 claim，在创建临时文件及启动登录进程前拒绝空地址和不支持的协议。保留显式代理的失败行为，禁止改为服务器直连。Codex、Excel、SIWC 的本地密码登录共用此校验。
+只有 OAuth 自动配置 `enabled=true`、`platform=openai`、`auto_proxy_enabled=true` 三者同时满足，才给后续密码/TOTP 授权启用本次强制代理约束。未开启、平台不匹配时，本地 Worker 和 Session Studio 保留原行为。读取自动配置失败时拒绝领取任务，不把失败伪装成开启或关闭。
 
-用户确认两条线为本地 Worker 与远程 Session Studio。本次不改邮箱链接登录，不自动切换账号的重登引擎或代理。首次 2FA 导入的远程登录服务与后续 Session Studio 当前没有可确认的强制代理接口协议；后端在解密/下发凭据前拒绝远程任务，Python 对旧服务端的远程 claim 也在发凭据前拒绝。首次 2FA 的公共入口同样拒绝远程登录。原远程解析、任务生命周期及回归保留在内部协议层，不以删除整个功能代替保护。
+已通过首次自动配置获得 `oauth_initial_proxy_required` 永久标记的账号，继续保留原有绑定保护：即使后来关闭模板，也必须使用该账号有效、未过期、无回退的静态代理，不能借重登改用 Mihomo 或其他 override 绕过。
 
-这意味着当前远程引擎暂不可用于授权；可导入已有 OAuth 凭据，配置有效代理后使用本地 Worker。给调用远端服务的 HTTP 连接加代理不能保证服务向 OpenAI 的出口，未采用未经证实的 proxy 字段。错误码分别为 `remote_2fa_proxy_unsupported` 与 `password_totp_proxy_required`，不包含账号或代理凭据。
+后端自行计算 `proxy_required`，只经已认证 Worker claim 下发，普通客户端的输入不能覆盖。该标记为 true 时，本地 Worker 在解密/下发前及 Python 子进程启动前校验代理，覆盖 Codex、Excel、SIWC；Session Studio 无可验证强制出口契约，因此在解密/发送密码前拒绝。false 或旧 claim 缺字段沿用原 Worker 行为。首次远程 2FA 继续复用 #1189 已有的自动配置开关判断。
 
-公开协议证据：2026-12-06，Session Studio 根页面引用的 `assets/index-zE79gRGo.js` 构造 `/api/v1/relogin` 请求，字段包括 action/email/auth_mode/password/mfa_secret/mfa_code/inbox_url/account_id/phone_binding_mode，没有代理字段。本站 Session Studio Worker 明确拒绝 `proxy_url`。这些证据仅证明当前公开前端和本站集成不支持指定代理，不能据此推断未公开 API 能力。
+当前 Session Studio 集成未发送 proxy 字段，公开页面引用的 `assets/index-zE79gRGo.js` 构造 `/api/v1/relogin` 同样没有该字段。证据限于现有公开前端/集成，不能推断未公开 API 能力。仅给调用远端服务的 HTTP 请求加代理不能决定该服务到 OpenAI 的授权出口。原远程解析、任务生命周期及回归完整保留。
 
-固定 toSub2 来源为 `8548397e89bf80e508eda64a87e0d556d43abc84`。`src/protocol-login.mjs` 使用 `--proxy` 参数；`src/tls-transport.mjs:prepareProxy` 在代理为空时配置直连，非空时配置该代理，检测失败抛错。本补丁在进入该执行链前拒绝空代理。
+`reauthProxyURL` 检查 active/expiry，仅传 `Proxy.URL()`，不会转发 fallback_mode 或 backup_proxy_id；主代理失效不改为 direct/backup。请求代理组只选有效成员，空池报错。Mihomo 每节点使用独立端口，删除节点指向 REJECT；订阅导入排除 direct/reject。固定 toSub2 `8548397e89bf80e508eda64a87e0d556d43abc84` 在显式代理失败时抛错，空配置才采用 direct；强制模式会提前拒绝空配置。
 
-需同时升级应用与登录 Worker，才能保护旧服务端 claim 或旧 Worker 的兼容组合；仅改前端不构成出网约束。上线前应排空/停止旧 Worker 已领取的任务，因为已下发凭据无法通过新后端撤回。本任务未部署、未改变账号或真实执行授权。
+需要同时升级应用与 Worker。旧 claim 没有新字段，因此升级前应排空旧 Worker 已领取任务；关闭模板不会解除已标记账号的永久保护。无数据库迁移、不自动切引擎/账号配置，不改计费。本任务只做代码与公开资料检查，没有生产操作或真实授权验证。
 
-回归覆盖：Go claim 的缺代理、空/非法 Mihomo、有效账号/管理/Mihomo 代理和 lease 释放；Python Codex/Excel/SIWC 的空/非法代理拒绝及显式 --proxy 参数。均为虚构凭据和 mock。本地仅内容检查、gofmt 与 git diff --check；测试待 CI。
-
-`reauthProxyURL` 显式检查 active 与到期时间，仅取 `Proxy.URL()`；它不调用通用 fallback 解析器，`fallback_mode=direct` 或 `backup_proxy_id` 不会下发到 Worker，也不会在主代理失败时使用。回归分别覆盖三种 fallback 元数据下的 active/inactive/expired。请求代理组维护路径也只返回有效成员 URL，空组报错。Mihomo 使用 `AcquireBPSTransientLease`，每个节点独立端口，删除节点端口变成 REJECT；订阅导入排除 direct/reject 节点。未修改这些既有禁止直连的实现。
+回归包含自动配置开启/关闭、平台不匹配、旧/false claim、本地有效/缺失代理、永久保护与配置读取失败，原协议回归保留。本地没有运行测试或构建，交给当前 PR CI；仅执行 gofmt 与 git diff --check。

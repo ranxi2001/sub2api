@@ -89,7 +89,7 @@ class OpenAIOAuthReauthWorkerTest(unittest.TestCase):
         ) as runner:
             with self.assertRaises(WorkerError) as failure:
                 process_password_claim(api, dict(task_id=7, account_id=42, login_email="demo@example.test",
-                                                password="synthetic-secret", oauth_profile="siwc", proxy_url="http://proxy.example.test:8080",
+                                                password="synthetic-secret", oauth_profile="siwc",
                                                 auth_url="https://auth.openai.com/api/accounts/authorize?state=synthetic"))
         self.assertIn("stage=mfa_accepted, reason=browser_interaction_required", str(failure.exception))
         self.assertIn("use browser authorization", str(failure.exception))
@@ -162,7 +162,7 @@ class OpenAIOAuthReauthWorkerTest(unittest.TestCase):
             with self.assertRaises(WorkerError) as raised:
                 process_password_claim(api, {
                     "task_id": 7, "account_id": 42, "login_email": "demo@example.com",
-                    "password": "synthetic-secret", "totp_secret": "synthetic-totp", "proxy_url": "http://proxy.example.test:8080",
+                    "password": "synthetic-secret", "totp_secret": "synthetic-totp",
                 })
         self.assertEqual(str(raised.exception), "password/TOTP protocol failed (exit 1)")
         self.assertNotIn("OPENAI_REAUTH_WORKER_TOKEN", runner.call_args.kwargs["env"])
@@ -567,6 +567,7 @@ class OpenAIOAuthReauthWorkerTest(unittest.TestCase):
                 "task_id": 8,
                 "account_id": 43,
                 "credential_mode": "password_totp",
+                "proxy_required": True,
                 "proxy_url": "http://proxy.example.test:8080",
                 "login_email": "mail@example.com",
                 "password": "password-secret",

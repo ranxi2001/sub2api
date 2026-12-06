@@ -1159,13 +1159,8 @@ def _session_studio_result(response: Any) -> dict[str, Any]:
 
 
 def process_session_studio_claim(api: WorkerAPI, claim: dict[str, Any]) -> None:
-    # Stop old server claims too. Proxying only the provider API request would
-    # not enforce the provider's own OpenAI authorization egress.
-    raise WorkerError("remote_2fa_proxy_unsupported")
-
-
-def _process_session_studio_protocol(api: WorkerAPI, claim: dict[str, Any]) -> None:
-    """Retained legacy protocol for isolated decoder/lifecycle regression tests."""
+    if claim.get("proxy_required") is True:
+        raise WorkerError("remote_2fa_proxy_unsupported")
     task_id = int(claim.get("task_id") or 0)
     account_id = int(claim.get("account_id") or 0)
     email = str(claim.get("login_email") or "").strip()
@@ -1319,7 +1314,7 @@ def process_password_claim(api: WorkerAPI, claim: dict[str, Any]) -> None:
                        and not parsed_proxy.fragment and parsed_proxy.path in {"", "/"})
     except ValueError:
         valid_proxy = False
-    if not valid_proxy:
+    if claim.get("proxy_required") is True and not valid_proxy:
         raise WorkerError("password_totp_proxy_required")
     root = getattr(getattr(api, "config", None), "tosub2_root", None)
     if task_id <= 0 or account_id <= 0 or not email or not password:

@@ -32,8 +32,7 @@ def generate():
         reporter = worker.WorkerAPI(SimpleNamespace(worker_id='fixture-worker'))
         reporter._post = Mock()
         api.fail = reporter.fail
-        # Exercise retained response/error compatibility only; public remote login is fenced.
-        with patch.object(worker, 'process_session_studio_claim', side_effect=worker._process_session_studio_protocol), patch.object(worker.NO_REDIRECT_OPENER, 'open', return_value=Response()):
+        with patch.object(worker.NO_REDIRECT_OPENER, 'open', return_value=Response()):
             assert worker.run_once(api, None)
         api.credentials.assert_not_called()
         reason = reporter._post.call_args.args[1]['reason']

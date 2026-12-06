@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ func TestTwoFAClaimRequiresProxyBeforePublishingSecrets(t *testing.T) {
 	for _, scenario := range []string{"missing_account_proxy", "empty_mihomo", "invalid_mihomo", "remote_service", "valid_account_proxy", "valid_managed_proxy", "valid_mihomo"} {
 		t.Run(scenario, func(t *testing.T) {
 			svc, reader, repo, _, _, _ := newReauthTestService("acct-1")
-			savePasswordReauthConfig(t, svc)
+			saveRequiredProxyReauthConfig(t, svc)
 			ctx := context.Background()
 			released := false
 			switch scenario {
@@ -74,7 +75,7 @@ func TestTwoFAProxyResolutionNeverUsesDirectOrBackupFallback(t *testing.T) {
 		for _, state := range []string{"active", "inactive", "expired"} {
 			t.Run(mode+"/"+state, func(t *testing.T) {
 				svc, reader, repo, _, _, _ := newReauthTestService("acct-1")
-				savePasswordReauthConfig(t, svc)
+				saveRequiredProxyReauthConfig(t, svc)
 				backup := int64(110)
 				reader.proxy.FallbackMode = mode
 				reader.proxy.BackupProxyID = &backup
@@ -98,5 +99,139 @@ func TestTwoFAProxyResolutionNeverUsesDirectOrBackupFallback(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func saveRequiredProxyReauthConfig(t *testing.T, svc *OpenAIOAuthReauthService) {
+	t.Helper()
+	savePasswordReauthConfig(t, svc)
+	reader := svc.accounts.(*reauthTestAccountReader)
+	id := int64(109)
+	reader.account.ProxyID = &id
+	reader.proxy = &Proxy{ID: id, Protocol: "http", Host: "203.0.113.109", Port: 8080, Status: StatusActive}
+	cfg := DefaultOAuthAutoConfig()
+	cfg.Enabled = true
+	cfg.AutoProxyEnabled = true
+	cfg.GroupIDs = []int64{17}
+	cfg.StaticProxyIDs = []int64{id}
+	raw, err := json.Marshal(cfg)
+	require.NoError(t, err)
+	svc.settings = &reauthRuntimeTestSettings{values: map[string]string{SettingKeyOAuthAutoConfig: string(raw)}}
+}
+
+func TestTwoFAProxyRequirementFollowsTemplateAndPermanentAccount(t *testing.T) {
+	for _, scenario := range []string{"enabled", "template_off", "proxy_off", "other_platform", "permanent_off", "permanent_other_platform"} {
+		for _, engine := range []string{OpenAIOAuthReauthEngineLocal, OpenAIOAuthReauthEngineSessionStudio} {
+			t.Run(scenario+"/"+engine, func(t *testing.T) {
+				svc, reader, repo, _, _, _ := newReauthTestService("acct-1")
+				saveRequiredProxyReauthConfig(t, svc)
+				cfg := DefaultOAuthAutoConfig()
+				cfg.Enabled = true
+				cfg.AutoProxyEnabled = true
+				cfg.GroupIDs = []int64{17}
+				cfg.StaticProxyIDs = []int64{109}
+				permanent := false
+				switch scenario {
+				case "template_off":
+					cfg.Enabled = false
+				case "proxy_off":
+					cfg.AutoProxyEnabled = false
+				case "other_platform":
+					cfg.Platform = PlatformGemini
+				case "permanent_off":
+					cfg.Enabled = false
+					permanent = true
+				case "permanent_other_platform":
+					cfg.Platform = PlatformGemini
+					permanent = true
+				}
+				if permanent {
+					reader.account.Extra = map[string]any{OAuthInitialProxyRequiredExtraKey: true}
+				}
+				raw, err := json.Marshal(cfg)
+				require.NoError(t, err)
+				svc.settings = &reauthRuntimeTestSettings{values: map[string]string{SettingKeyOAuthAutoConfig: string(raw)}}
+				repo.config.Engine = engine
+				required := scenario == "enabled" || permanent
+				if !required {
+					reader.account.ProxyID = nil
+					reader.proxy = nil
+				}
+				_, err = svc.CreateTask(t.Context(), 42)
+				require.NoError(t, err)
+				claim, err := svc.ClaimTaskWithEngines(t.Context(), "worker", []string{engine})
+				require.NoError(t, err)
+				if required && engine == OpenAIOAuthReauthEngineSessionStudio {
+					require.Nil(t, claim)
+					return
+				}
+				require.NotNil(t, claim)
+				require.Equal(t, required, claim.ProxyRequired)
+				if required {
+					require.NotEmpty(t, claim.ProxyURL)
+				} else {
+					require.Empty(t, claim.ProxyURL, "disabled requirement preserves the legacy direct or remote path")
+				}
+			})
+		}
+	}
+}
+
+func TestTwoFAProxyPolicyReadFailureDoesNotClaimOrPublish(t *testing.T) {
+	svc, _, repo, _, _, _ := newReauthTestService("acct-1")
+	saveRequiredProxyReauthConfig(t, svc)
+	_, err := svc.CreateTask(t.Context(), 42)
+	require.NoError(t, err)
+	settings := svc.settings.(*reauthRuntimeTestSettings)
+	settings.values[SettingKeyOAuthAutoConfig] = "{broken"
+	claim, err := svc.ClaimTask(t.Context(), "worker")
+	require.Error(t, err)
+	require.Nil(t, claim)
+	require.Equal(t, OpenAIOAuthReauthStatusQueued, repo.task.Status)
+}
+
+func TestTwoFAPermanentProxyCannotBeReplacedByReauthOverride(t *testing.T) {
+	for _, source := range []string{OpenAIOAuthReauthProxySourceManagedProxy, OpenAIOAuthReauthProxySourceMihomo} {
+		t.Run(source, func(t *testing.T) {
+			svc, reader, repo, _, _, _ := newReauthTestService("acct-1")
+			saveRequiredProxyReauthConfig(t, svc)
+			svc.settings = nil // Template disabled; permanent account guard still applies.
+			reader.account.Extra = map[string]any{OAuthInitialProxyRequiredExtraKey: true}
+			repo.config.ProxySource = source
+			repo.config.ProxyID = reader.account.ProxyID
+			_, err := svc.CreateTask(t.Context(), 42)
+			require.NoError(t, err)
+			claim, err := svc.ClaimTask(t.Context(), "worker")
+			require.NoError(t, err)
+			require.Nil(t, claim)
+			require.Equal(t, "password_totp_proxy_required", repo.task.Error)
+		})
+	}
+}
+
+func TestTwoFAPermanentProxyStillRequiresValidStaticBinding(t *testing.T) {
+	for _, failure := range []string{"missing", "expired", "fallback"} {
+		t.Run(failure, func(t *testing.T) {
+			svc, reader, repo, _, _, _ := newReauthTestService("acct-1")
+			saveRequiredProxyReauthConfig(t, svc)
+			svc.settings = nil
+			reader.account.Extra = map[string]any{OAuthInitialProxyRequiredExtraKey: true}
+			switch failure {
+			case "missing":
+				reader.account.ProxyID = nil
+				reader.proxy = nil
+			case "expired":
+				expired := time.Now().Add(-time.Hour)
+				reader.proxy.ExpiresAt = &expired
+			case "fallback":
+				reader.proxy.FallbackMode = FallbackModeDirect
+			}
+			_, err := svc.CreateTask(t.Context(), 42)
+			require.NoError(t, err)
+			claim, err := svc.ClaimTask(t.Context(), "worker")
+			require.NoError(t, err)
+			require.Nil(t, claim)
+			require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
+		})
 	}
 }
