@@ -212,3 +212,50 @@ func TestOAuthDegradationNativeAutomaticModelSync(t *testing.T) {
 		})
 	}
 }
+
+func TestAutomaticModelSyncHonorsExplicitDisable(t *testing.T) {
+	svc, repo, upstream := modelMappingSyncFixture(http.StatusOK, `{"data":[{"id":"new"}]}`)
+	repo.account.Extra = map[string]any{ModelWhitelistAutoSyncExtraKey: map[string]any{"enabled": false}}
+	catalog, err := svc.SyncUpstreamModelCatalogWithOptions(t.Context(), repo.account, UpstreamModelSyncOptions{Apply: true, Automatic: true})
+	require.NoError(t, err)
+	require.Equal(t, "disabled", catalog.Skipped)
+	require.Zero(t, repo.claimCalls)
+	require.Zero(t, repo.applyCalls)
+	require.Empty(t, upstream.requests)
+	catalog, err = svc.SyncUpstreamModelCatalogWithOptions(t.Context(), repo.account, UpstreamModelSyncOptions{Apply: true, WhitelistOnly: true})
+	require.NoError(t, err)
+	require.True(t, catalog.Applied, "explicit manual application remains available")
+}
+
+func TestModelSyncCreateProtectsManualWhitelistAndHonorsOptIn(t *testing.T) {
+	credentials := map[string]any{"model_mapping": map[string]any{"selected": "selected"}}
+	account := &Account{Extra: applyDefaultModelWhitelistAutoSyncOnCreate(AccountTypeAPIKey, credentials, nil)}
+	require.False(t, account.ModelWhitelistAutoSyncEnabled())
+	optIn := map[string]any{ModelWhitelistAutoSyncExtraKey: map[string]any{"enabled": true}}
+	account.Extra = applyDefaultModelWhitelistAutoSyncOnCreate(AccountTypeAPIKey, credentials, optIn)
+	require.True(t, account.ModelWhitelistAutoSyncEnabled())
+	require.True(t, (&Account{}).ModelWhitelistAutoSyncEnabled())
+	require.Error(t, ValidateModelWhitelistAutoSyncExtra(map[string]any{ModelWhitelistAutoSyncExtraKey: map[string]any{"enabled": "false"}}))
+}
+
+func TestAutomaticModelSyncRejectsPartialCatalog(t *testing.T) {
+	svc, repo, _ := modelMappingSyncFixture(http.StatusOK, `{"data":[{"id":"new"}],"has_more":true}`)
+	catalog, err := svc.SyncUpstreamModelCatalogWithOptions(t.Context(), repo.account, UpstreamModelSyncOptions{Apply: true, Automatic: true})
+	require.NoError(t, err)
+	require.Equal(t, "unverified_catalog", catalog.Skipped)
+	require.Zero(t, repo.applyCalls)
+}
+
+func TestAutomaticModelSyncDistinguishesEmptyFromInvalidCatalog(t *testing.T) {
+	for _, body := range []string{`{"data":[]}`, `{}`, `{"data":[{"unknown":"value"}]}`} {
+		svc, repo, _ := modelMappingSyncFixture(http.StatusOK, body)
+		catalog, err := svc.SyncUpstreamModelCatalogWithOptions(t.Context(), repo.account, UpstreamModelSyncOptions{Apply: true, Automatic: true})
+		if body == `{"data":[]}` {
+			require.NoError(t, err)
+			require.Equal(t, "empty", catalog.Skipped)
+		} else {
+			require.Error(t, err)
+		}
+		require.Zero(t, repo.applyCalls)
+	}
+}

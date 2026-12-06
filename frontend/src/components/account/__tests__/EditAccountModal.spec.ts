@@ -3566,6 +3566,19 @@ describe('independent account cost multiplier', () => {
     expect(updateAccountMock.mock.calls.at(-1)?.[1]?.extra?.cost_multiplier_auto_sync).toBe(true)
     wrapper.unmount()
   })
+  it('saves explicit model sync changes and omits a stale unchanged policy', async () => {
+    const account = { ...buildAccount(), extra: { model_whitelist_auto_sync: { enabled: false } } }
+    const wrapper = mountModal(account)
+    expect(wrapper.get('[data-testid="model-auto-sync-toggle"]').attributes('aria-checked')).toBe('false')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('model_whitelist_auto_sync')
+    await wrapper.get('[data-testid="model-auto-sync-toggle"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls.at(-1)?.[1]?.extra?.model_whitelist_auto_sync).toEqual({ enabled: true })
+    wrapper.unmount()
+  })
   it('rejects a negative cost before saving', async () => {
     const wrapper = mountModal()
     await wrapper.get('[data-testid="account-cost-multiplier"]').setValue(-1)

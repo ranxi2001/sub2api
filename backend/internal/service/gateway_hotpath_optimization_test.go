@@ -971,3 +971,63 @@ func TestSelectAccountWithLoadAwareness_StickyReadReuse(t *testing.T) {
 		require.Equal(t, int64(1), cache.getCalls.Load())
 	})
 }
+
+// A database read started before invalidation may finish afterwards; it must
+// never repopulate the shared cache with the old policy.
+type invalidatingModelsRepo struct {
+	AccountRepository
+	gateway *GatewayService
+	calls   int
+}
+
+func (r *invalidatingModelsRepo) ListSchedulableByGroupID(_ context.Context, id int64) ([]Account, error) {
+	r.calls++
+	model := "new"
+	if r.calls == 1 {
+		model = "old"
+		r.gateway.InvalidateAvailableModelsCache(&id, "")
+	}
+	return []Account{{Platform: PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{model: model}}}}, nil
+}
+func TestModelCatalogInvalidationRejectsLateCacheFill(t *testing.T) {
+	repo := &invalidatingModelsRepo{}
+	svc := &GatewayService{accountRepo: repo, modelsListCache: gocache.New(time.Minute, time.Minute), modelsListCacheTTL: time.Minute}
+	repo.gateway = svc
+	id := int64(42)
+	require.Equal(t, []string{"old"}, svc.cachedAvailableModels(t.Context(), &id, PlatformOpenAI))
+	require.Equal(t, []string{"new"}, svc.cachedAvailableModels(t.Context(), &id, PlatformOpenAI))
+	require.Equal(t, 2, repo.calls)
+}
+
+func (s *modelsListAccountRepoStub) ListSchedulableModelCatalogByGroupIDs(_ context.Context, ids []int64) (map[int64][]Account, error) {
+	s.listAllCalls.Add(1)
+	if s.err != nil {
+		return nil, s.err
+	}
+	result := make(map[int64][]Account)
+	for _, id := range ids {
+		for _, account := range s.byGroup[id] {
+			if account.Status == "" {
+				account.Status = StatusActive
+				account.Schedulable = true
+			}
+			if account.IsSchedulable() {
+				result[id] = append(result[id], account)
+			}
+		}
+		if _, ok := result[id]; !ok {
+			result[id] = nil
+		}
+	}
+	return result, nil
+}
+
+func TestModelCatalogInvalidationIsScopedAndDeduplicated(t *testing.T) {
+	snapshot := &SchedulerSnapshotService{}
+	var invalidated []int64
+	snapshot.RegisterBucketInvalidationListener(func(id *int64) { require.NotNil(t, id); invalidated = append(invalidated, *id) })
+	snapshot.invalidateModelCatalogBuckets([]SchedulerBucket{
+		{GroupID: 10, Platform: PlatformOpenAI}, {GroupID: 10, Platform: PlatformAnthropic}, {GroupID: 20, Platform: PlatformOpenAI},
+	})
+	require.Equal(t, []int64{10, 20}, invalidated, "old/new group invalidation must not clear unrelated groups")
+}

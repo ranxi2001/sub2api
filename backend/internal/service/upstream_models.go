@@ -288,6 +288,13 @@ func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, accou
 	} else if saveErr := s.saveGrokCatalogObservation(ctx, account, grokObservation); saveErr != nil {
 		return nil, newUpstreamModelSyncInternalError("Failed to save upstream model catalog", saveErr)
 	}
+	var page struct {
+		HasMore       bool   `json:"has_more"`
+		NextPageToken string `json:"nextPageToken"`
+	}
+	if len(body) > 0 && json.Unmarshal(body, &page) == nil && (page.HasMore || page.NextPageToken != "") {
+		return skippedUpstreamModelSync("unverified_catalog", nil), nil
+	}
 	models = visibleUpstreamModelIDs(account, models)
 	catalog := &UpstreamModelCatalog{Models: models, Metadata: make(map[string]UpstreamModelMetadata), DiscoverySource: "upstream"}
 	if !liveListAvailable {
@@ -373,10 +380,24 @@ func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, accou
 		}
 		snapshot := UpstreamModelMetadataSnapshot{
 			Source:   source,
-			SyncedAt: time.Now().UTC().Format(time.RFC3339),
+			SyncedAt: time.Now().UTC().Format(time.RFC3339Nano),
 			Models:   completeMetadata,
 		}
-		if err := s.accountRepo.UpdateExtra(ctx, account.ID, map[string]any{UpstreamModelMetadataExtraKey: snapshot}); err != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if writer, ok := s.accountRepo.(interface {
+			UpdateUpstreamModelMetadataIfUnchanged(context.Context, *Account, UpstreamModelMetadataSnapshot) (bool, error)
+		}); ok {
+			applied, err := writer.UpdateUpstreamModelMetadataIfUnchanged(ctx, account, snapshot)
+			if err != nil {
+				return nil, newUpstreamModelSyncInternalError("Failed to save upstream model metadata", err)
+			}
+			if !applied {
+				catalog.Skipped = "account_changed"
+				return catalog, nil
+			}
+		} else if err := s.accountRepo.UpdateExtra(ctx, account.ID, map[string]any{UpstreamModelMetadataExtraKey: snapshot}); err != nil {
 			return nil, newUpstreamModelSyncInternalError("Failed to save upstream model metadata", err)
 		}
 		account.SetUpstreamModelMetadataSnapshot(snapshot)
@@ -900,7 +921,19 @@ func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, 
 		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream model list response was not valid JSON", err)
 	}
 	if len(models) == 0 {
-		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
+		var envelope map[string]json.RawMessage
+		_ = json.Unmarshal(body, &envelope) // Model extraction already verified JSON syntax.
+		candidates := []json.RawMessage{envelope["data"], envelope["models"]}
+		if strings.HasPrefix(strings.TrimSpace(string(body)), "[") {
+			candidates = append(candidates, body)
+		}
+		for _, raw := range candidates {
+			var entries []json.RawMessage
+			if len(raw) > 0 && json.Unmarshal(raw, &entries) == nil && entries != nil && len(entries) == 0 {
+				return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", errUpstreamModelCatalogEmpty)
+			}
+		}
+		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned an unrecognized model catalog", nil)
 	}
 
 	return models, body, req, nil
@@ -1039,7 +1072,7 @@ func listVertexGeminiPublisherModels(location string, fetchPage func(page int, l
 		pageToken = strings.TrimSpace(response.NextPageToken)
 		if pageToken == "" {
 			if len(models) == 0 {
-				return nil, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
+				return nil, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", errUpstreamModelCatalogEmpty)
 			}
 			return dedupeAndSortModelIDs(models), nil
 		}
@@ -1466,7 +1499,7 @@ func (s *AccountTestService) fetchAntigravityOAuthUpstreamModels(ctx context.Con
 		return nil, nil, newUpstreamModelSyncUpstreamError("Failed to fetch Antigravity available models", err)
 	}
 	if modelsResp == nil || len(modelsResp.Models) == 0 {
-		return nil, nil, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
+		return nil, nil, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", errUpstreamModelCatalogEmpty)
 	}
 
 	models := make([]string, 0, len(modelsResp.Models))
