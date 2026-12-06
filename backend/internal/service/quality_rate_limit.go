@@ -13,6 +13,12 @@ type Quality429Repository interface {
 	SaveQuality429Round(context.Context, *ScheduledTestPlan, time.Time, []*ScheduledTestResult, string) (string, error)
 }
 
+// GPT-6 Sol has a model-specific rate limit, which is not evidence of account
+// degradation. Keep the HTTP error visible without using it for quality actions.
+func Quality429IndicatesDegradation(model string) bool {
+	return normalizeKnownOpenAICodexModel(model) != "gpt-6-sol"
+}
+
 // A model contributes at most once per complete round. Mixed outcomes for one
 // model cannot establish that its terminal result was a rate limit.
 func Quality429Models(plan *ScheduledTestPlan, results []*ScheduledTestResult) []string {
@@ -37,7 +43,7 @@ func Quality429Models(plan *ScheduledTestPlan, results []*ScheduledTestResult) [
 		if model == "" || count[model] != cfg.ParallelCount {
 			return nil
 		}
-		if limited[model] == cfg.ParallelCount {
+		if limited[model] == cfg.ParallelCount && Quality429IndicatesDegradation(model) {
 			found = append(found, model)
 		}
 	}

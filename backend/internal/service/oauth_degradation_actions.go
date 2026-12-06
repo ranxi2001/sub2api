@@ -140,7 +140,8 @@ type OAuthDegradationCandyReview struct {
 }
 
 func (r OAuthDegradationCandyReview) Confirmed() bool {
-	return r.Incorrect >= 0 && r.Incorrect <= 2 && r.RateLimited == 2-r.Incorrect
+	return r.Incorrect >= 0 && r.Incorrect <= 2 && r.RateLimited == 2-r.Incorrect &&
+		(r.RateLimited == 0 || Quality429IndicatesDegradation(r.ModelID))
 }
 
 func (c OAuthDegradationConfig) TriggerReason(m AccountPerformance) string {

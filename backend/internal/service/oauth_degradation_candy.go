@@ -28,7 +28,7 @@ func (s *ScheduledTestRunnerService) reviewDegradationCandyRound(ctx context.Con
 		if result == nil || result.PelicanConfig == nil || result.PelicanConfig.ModelID == "" {
 			continue
 		}
-		if !wrongCandyAnswer(result) && (result.PelicanConfig.Quality429Streak < 3 || plan.PelicanConfig.Quality.Action == QualityActionObserveOnly) {
+		if !wrongCandyAnswer(result) && (!Quality429IndicatesDegradation(result.PelicanConfig.ModelID) || result.PelicanConfig.Quality429Streak < 3 || plan.PelicanConfig.Quality.Action == QualityActionObserveOnly) {
 			continue
 		}
 		// One pair per claimed round, even when several models failed.

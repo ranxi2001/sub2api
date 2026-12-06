@@ -21,3 +21,17 @@ func TestQuality429ModelsRequiresCompleteTerminalEvidence(t *testing.T) {
 	results[1] = nil
 	require.Empty(t, Quality429Models(plan, results))
 }
+
+func TestQuality429ModelsIgnoresSolRateLimit(t *testing.T) {
+	for _, model := range []string{"gpt-6-sol", "gpt-6-sol-high", "gpt-6-sol-openai-compact"} {
+		t.Run(model, func(t *testing.T) {
+			plan := &ScheduledTestPlan{PelicanConfig: &PelicanTestConfig{ModelIDs: []string{model, "gpt-6.1-sol"}, Quality: &QualityPolicy{}, ParallelCount: 1}}
+			results := []*ScheduledTestResult{
+				{Status: "failed", PelicanConfig: &PelicanTestConfig{ModelID: model, QualityHTTPStatus: 429}},
+				{Status: "failed", PelicanConfig: &PelicanTestConfig{ModelID: "gpt-6.1-sol", QualityHTTPStatus: 429}},
+			}
+			require.Equal(t, []string{"gpt-6.1-sol"}, Quality429Models(plan, results))
+			require.Equal(t, 429, results[0].PelicanConfig.QualityHTTPStatus, "retain the upstream error")
+		})
+	}
+}

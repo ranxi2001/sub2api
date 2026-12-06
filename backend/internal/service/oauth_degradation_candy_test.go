@@ -25,24 +25,28 @@ func TestOAuthDegradationCandyConfirmation(t *testing.T) {
 		revision  string
 		answers   []string
 		confirmed bool
+		model     string
 	}{
-		{"below threshold", "", nil, false},
-		{"persistent", "a", []string{"incorrect", "incorrect"}, true},
-		{"first recovered", "a", []string{"correct", "incorrect"}, false},
-		{"second recovered", "a", []string{"incorrect", "correct"}, false},
-		{"limited twice", "a", []string{"429", "429"}, true},
-		{"limited then wrong", "a", []string{"429", "incorrect"}, true},
-		{"wrong then limited", "a", []string{"incorrect", "429"}, true},
-		{"limited then recovered", "a", []string{"429", "correct"}, false},
-		{"error text only", "a", []string{"text429", "incorrect"}, false},
-		{"judge unavailable", "a", []string{"incorrect", "unknown"}, false},
+		{"sol limited twice", "a", []string{"429", "429"}, false, "gpt-6-sol"},
+		{"sol wrong then limited", "a", []string{"incorrect", "429"}, false, "gpt-6-sol"},
+		{"sol persistent wrong answers", "a", []string{"incorrect", "incorrect"}, true, "gpt-6-sol"},
+		{"below threshold", "", nil, false, "failed-model"},
+		{"persistent", "a", []string{"incorrect", "incorrect"}, true, "failed-model"},
+		{"first recovered", "a", []string{"correct", "incorrect"}, false, "failed-model"},
+		{"second recovered", "a", []string{"incorrect", "correct"}, false, "failed-model"},
+		{"limited twice", "a", []string{"429", "429"}, true, "failed-model"},
+		{"limited then wrong", "a", []string{"429", "incorrect"}, true, "failed-model"},
+		{"wrong then limited", "a", []string{"incorrect", "429"}, true, "failed-model"},
+		{"limited then recovered", "a", []string{"429", "correct"}, false, "failed-model"},
+		{"error text only", "a", []string{"text429", "incorrect"}, false, "failed-model"},
+		{"judge unavailable", "a", []string{"incorrect", "unknown"}, false, "failed-model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &candyReviewAccounts{revision: tc.revision}
 			runner := &ScheduledTestRunnerService{accountTestSvc: &AccountTestService{accountRepo: repo}}
 			plan := qualityAnswerRetryPlan()
 			plan.PelicanConfig.Prompt = CandyPrompt
-			model := "failed-model"
+			model := tc.model
 			calls := 0
 			runner.runPelican = func(_ context.Context, account int64, id string, cfg *PelicanTestConfig) (*ScheduledTestResult, error) {
 				require.Equal(t, model, id)
