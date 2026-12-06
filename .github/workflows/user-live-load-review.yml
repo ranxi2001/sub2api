@@ -52,7 +52,7 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
       SUB2API_TEST_POSTGRES_DSN: postgres://fixture:fixture@127.0.0.1:15432/sub2api_test?sslmode=disable&TimeZone=UTC
       SUB2API_TEST_REDIS_URL: redis://127.0.0.1:16379/0
-      USER_LIVE_LOAD_BASE: 321f11c1a4d23302961c223ac030fd09e3f9e6e8
+      USER_LIVE_LOAD_BASE: 8f89b4cb98d14f531847e4f6f2ba6d3b558e55bf
       USER_LIVE_LOAD_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v6
