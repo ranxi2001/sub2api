@@ -38,9 +38,7 @@ func TestUpstreamCostGuardThresholdHysteresisOwnership(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := costGuardAccount(t, now, tc.rate, tc.held)
-			guard, ok := a.Extra[UpstreamCostGuardExtraKey].(map[string]any)
-			require.True(t, ok)
-			guard["auto_resume"] = tc.resume
+			costGuardExtraObject(t, a, UpstreamCostGuardExtraKey)["auto_resume"] = tc.resume
 			v := EvaluateUpstreamCostGuard(a, now)
 			require.Equal(t, tc.expected, v.Held)
 			require.Equal(t, tc.reason, v.Reason)
@@ -67,23 +65,19 @@ func TestUpstreamCostGuardUnknownCannotPauseOrRecover(t *testing.T) {
 			{"provider", func(a *Account) { a.Extra[UpstreamBillingProviderExtraKey] = "new_api" }},
 			{"disabled probe", func(a *Account) { a.Extra[UpstreamBillingProbeEnabledExtraKey] = false }},
 			{"expired", func(a *Account) {
-				probe, ok := a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)
-				require.True(t, ok)
-				probe["fresh_until"] = now.Format(time.RFC3339Nano)
+				costGuardExtraObject(t, a, UpstreamBillingProbeExtraKey)["fresh_until"] = now.Format(time.RFC3339Nano)
 			}},
 			{"future", func(a *Account) {
-				probe, ok := a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)
-				require.True(t, ok)
-				probe["received_at"] = now.Add(time.Hour).Format(time.RFC3339Nano)
+				costGuardExtraObject(t, a, UpstreamBillingProbeExtraKey)["received_at"] = now.Add(time.Hour).Format(time.RFC3339Nano)
 			}},
-			{"no expiry", func(a *Account) { delete(a.Extra[UpstreamBillingProbeExtraKey].(map[string]any), "fresh_until") }},
-			{"failed cached quote", func(a *Account) { a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)["status"] = "failed" }},
-			{"old upstream observation", func(a *Account) { costGuardData(a)["observed_at"] = now.Add(-time.Hour).Format(time.RFC3339Nano) }},
-			{"legacy unverified scope", func(a *Account) { delete(costGuardData(a), "cost_guard_scope_verified") }},
-			{"zero", func(a *Account) { costGuardData(a)["resolved_rate_multiplier"] = 0 }},
-			{"missing rate", func(a *Account) { delete(costGuardData(a), "resolved_rate_multiplier") }},
-			{"multi group", func(a *Account) { costGuardData(a)["billing_mode"] = "multi_group" }},
-			{"unknown schema", func(a *Account) { costGuardData(a)["schema_version"] = 3 }},
+			{"no expiry", func(a *Account) { delete(costGuardExtraObject(t, a, UpstreamBillingProbeExtraKey), "fresh_until") }},
+			{"failed cached quote", func(a *Account) { costGuardExtraObject(t, a, UpstreamBillingProbeExtraKey)["status"] = "failed" }},
+			{"old upstream observation", func(a *Account) { costGuardData(t, a)["observed_at"] = now.Add(-time.Hour).Format(time.RFC3339Nano) }},
+			{"legacy unverified scope", func(a *Account) { delete(costGuardData(t, a), "cost_guard_scope_verified") }},
+			{"zero", func(a *Account) { costGuardData(t, a)["resolved_rate_multiplier"] = 0 }},
+			{"missing rate", func(a *Account) { delete(costGuardData(t, a), "resolved_rate_multiplier") }},
+			{"multi group", func(a *Account) { costGuardData(t, a)["billing_mode"] = "multi_group" }},
+			{"unknown schema", func(a *Account) { costGuardData(t, a)["schema_version"] = 3 }},
 			{"unsupported", func(a *Account) { a.Type = AccountTypeOAuth }},
 		} {
 			t.Run(tc.name+map[bool]string{true: " held", false: " clear"}[held], func(t *testing.T) {
@@ -98,13 +92,23 @@ func TestUpstreamCostGuardUnknownCannotPauseOrRecover(t *testing.T) {
 		}
 	}
 }
-func costGuardData(a *Account) map[string]any {
-	return a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)["data"].(map[string]any)
+func costGuardExtraObject(t *testing.T, a *Account, key string) map[string]any {
+	t.Helper()
+	value, ok := a.Extra[key].(map[string]any)
+	require.True(t, ok, "fixture extra field %s must be an object", key)
+	return value
+}
+
+func costGuardData(t *testing.T, a *Account) map[string]any {
+	t.Helper()
+	data, ok := costGuardExtraObject(t, a, UpstreamBillingProbeExtraKey)["data"].(map[string]any)
+	require.True(t, ok, "fixture probe data must be an object")
+	return data
 }
 func TestUpstreamCostGuardPeakAndDisable(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	a := costGuardAccount(t, now, 1.5, false)
-	d := costGuardData(a)
+	d := costGuardData(t, a)
 	d["peak_rate_enabled"] = true
 	d["peak_start"] = "11:00"
 	d["peak_end"] = "13:00"
@@ -115,7 +119,7 @@ func TestUpstreamCostGuardPeakAndDisable(t *testing.T) {
 	d["peak_end"] = "14:00"
 	require.False(t, EvaluateUpstreamCostGuard(a, now).Held)
 	a.Extra[UpstreamCostGuardStateExtraKey] = UpstreamCostGuardVerdict{Held: true}
-	a.Extra[UpstreamCostGuardExtraKey].(map[string]any)["enabled"] = false
+	costGuardExtraObject(t, a, UpstreamCostGuardExtraKey)["enabled"] = false
 	v := EvaluateUpstreamCostGuard(a, now)
 	require.False(t, v.Held)
 	require.Equal(t, "disabled", v.Status)
@@ -205,10 +209,10 @@ func TestUpstreamCostGuardFloatingPeakBoundary(t *testing.T) {
 			// Values pass through JSON maps and are multiplied at runtime by the real
 			// peak resolver, rather than compile-time constant arithmetic in the test.
 			a := costGuardAccount(t, now, tc.base, tc.held)
-			config := a.Extra[UpstreamCostGuardExtraKey].(map[string]any)
+			config := costGuardExtraObject(t, a, UpstreamCostGuardExtraKey)
 			config["max_rate_multiplier"] = tc.threshold
 			config["hysteresis_percent"] = tc.hysteresis
-			data := costGuardData(a)
+			data := costGuardData(t, a)
 			data["peak_rate_enabled"] = true
 			data["peak_start"] = "11:00"
 			data["peak_end"] = "13:00"
