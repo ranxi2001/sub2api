@@ -15,6 +15,23 @@ function translate(messages: unknown, key: string): string {
 }
 
 describe('settings feature search', () => {
+  it('finds QQ configuration labels in both languages without reading setting values', () => {
+    for (const [locale, messages, queries] of [
+      ['zh', zh, ['QQ', '腾讯', 'QQ 互联', 'AppID', 'AppKey', '应用密钥', '回调地址']],
+      ['en', en, ['QQ', 'Tencent', 'QQ Connect', 'AppID', 'AppKey', 'App Key', 'callback']]
+    ] as const) {
+      const entries = buildFeatureSearchEntries(withSettingsSearch([
+        { path: '/admin/settings', label: 'Settings' }
+      ], key => translate(messages, key), locale))
+      for (const query of queries) {
+        expect(searchFeatures(entries, query).some(item => item.path === '/admin/settings?tab=security#settings-section-qq-connect'), query).toBe(true)
+      }
+    }
+    expect(settingsLocation('general', '#settings-section-qq-connect')).toEqual({
+      tab: 'security', anchor: 'settings-section-qq-connect', linked: true
+    })
+  })
+
   it('finds risk switches in both languages even when the business page is absent', () => {
     for (const [locale, messages, queries] of [
       ['zh', zh, ['风控', 'cyber', '会话自动屏蔽', '屏蔽时长', '严格要求明确会话身份']],

@@ -62,6 +62,7 @@ func backendModeAllowsAuthPath(path string) bool {
 		"/auth/oauth/oidc/callback",
 		"/auth/oauth/github/callback",
 		"/auth/oauth/google/callback",
+		"/auth/oauth/qq/callback",
 		"/auth/oauth/dingtalk/callback",
 		"/auth/oauth/github/complete-registration",
 		"/auth/oauth/google/complete-registration",

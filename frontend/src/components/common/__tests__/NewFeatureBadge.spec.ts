@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['QQ Connect login', NEW_FEATURE_NOTICES.qqConnectLogin],
     ['upstream declared rate guard', NEW_FEATURE_NOTICES.upstreamCostGuard],
     ['customer theme presets', NEW_FEATURE_NOTICES.customerThemes],
     ['moderation excluded accounts', NEW_FEATURE_NOTICES.moderationExcludedAccounts],

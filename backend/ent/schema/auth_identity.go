@@ -21,6 +21,7 @@ var authProviderTypes = map[string]struct{}{
 	"linuxdo":  {},
 	"oidc":     {},
 	"wechat":   {},
+	"qq":       {},
 	"dingtalk": {},
 }
 

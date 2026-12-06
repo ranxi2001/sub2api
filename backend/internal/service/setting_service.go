@@ -422,6 +422,14 @@ func (s *SettingService) LoadForwardedClientIPSettings(ctx context.Context) erro
 	return headersErr
 }
 
+var qqConnectSettingKeys = []string{
+	SettingKeyQQConnectEnabled,
+	SettingKeyQQConnectAppID,
+	SettingKeyQQConnectAppKey,
+	SettingKeyQQConnectRedirectURL,
+	SettingKeyQQConnectFrontendRedirectURL,
+}
+
 // GetAllSettings 获取所有系统设置
 func (s *SettingService) GetAllSettings(ctx context.Context) (*SystemSettings, error) {
 	settings, err := s.settingRepo.GetAll(ctx)

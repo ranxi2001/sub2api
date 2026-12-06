@@ -319,6 +319,17 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 		updates[SettingKeyLinuxDoConnectClientSecret] = settings.LinuxDoConnectClientSecret
 	}
 
+	updates[SettingKeyQQConnectEnabled] = strconv.FormatBool(settings.QQConnectEnabled)
+	updates[SettingKeyQQConnectAppID] = settings.QQConnectAppID
+	updates[SettingKeyQQConnectRedirectURL] = settings.QQConnectRedirectURL
+	if settings.QQConnectAppKey != "" {
+		updates[SettingKeyQQConnectAppKey] = settings.QQConnectAppKey
+	}
+
+	if settings.QQConnectFrontendRedirectURL != "" {
+		updates[SettingKeyQQConnectFrontendRedirectURL] = settings.QQConnectFrontendRedirectURL
+	}
+
 	// DingTalk Connect OAuth 登录
 	updates[SettingKeyDingTalkConnectEnabled] = strconv.FormatBool(settings.DingTalkConnectEnabled)
 	updates[SettingKeyDingTalkConnectClientID] = settings.DingTalkConnectClientID

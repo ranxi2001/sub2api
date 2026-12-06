@@ -93,6 +93,7 @@ type Config struct {
 	LinuxDo                 LinuxDoConnectConfig          `mapstructure:"linuxdo_connect"`
 	WeChat                  WeChatConnectConfig           `mapstructure:"wechat_connect"`
 	OIDC                    OIDCConnectConfig             `mapstructure:"oidc_connect"`
+	QQ                      QQConnectConfig               `mapstructure:"qq_connect"`
 	DingTalk                DingTalkConnectConfig         `mapstructure:"dingtalk_connect"`
 	GitHubOAuth             EmailOAuthProviderConfig      `mapstructure:"github_oauth"`
 	GoogleOAuth             EmailOAuthProviderConfig      `mapstructure:"google_oauth"`
@@ -427,6 +428,32 @@ type OIDCConnectConfig struct {
 	UserInfoEmailPath    string `mapstructure:"userinfo_email_path"`
 	UserInfoIDPath       string `mapstructure:"userinfo_id_path"`
 	UserInfoUsernamePath string `mapstructure:"userinfo_username_path"`
+}
+
+const QQConnectDefaultFrontendRedirectURL = "/auth/qq/callback"
+
+type QQConnectConfig struct {
+	Enabled             bool   `mapstructure:"enabled"`
+	AppID               string `mapstructure:"app_id"`
+	AppKey              string `mapstructure:"app_key"`
+	RedirectURL         string `mapstructure:"redirect_url"`
+	FrontendRedirectURL string `mapstructure:"frontend_redirect_url"`
+}
+
+func (c QQConnectConfig) Validate() error {
+	if !c.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(c.AppID) == "" || strings.TrimSpace(c.AppKey) == "" {
+		return fmt.Errorf("qq_connect.app_id and qq_connect.app_key are required")
+	}
+	if err := ValidateAbsoluteHTTPURL(c.RedirectURL); err != nil {
+		return fmt.Errorf("qq_connect.redirect_url: %w", err)
+	}
+	if err := ValidateFrontendRedirectURL(c.FrontendRedirectURL); err != nil {
+		return fmt.Errorf("qq_connect.frontend_redirect_url: %w", err)
+	}
+	return nil
 }
 
 type DingTalkConnectConfig struct {
@@ -2606,6 +2633,11 @@ func setDefaults() {
 	viper.SetDefault("oidc_connect.userinfo_id_path", "")
 	viper.SetDefault("oidc_connect.userinfo_username_path", "")
 
+	viper.SetDefault("qq_connect.enabled", false)
+	viper.SetDefault("qq_connect.app_id", "")
+	viper.SetDefault("qq_connect.app_key", "")
+	viper.SetDefault("qq_connect.redirect_url", "")
+	viper.SetDefault("qq_connect.frontend_redirect_url", QQConnectDefaultFrontendRedirectURL)
 	// DingTalk Connect OAuth 登录
 	viper.SetDefault("dingtalk_connect.enabled", false)
 	viper.SetDefault("dingtalk_connect.authorize_url", "https://login.dingtalk.com/oauth2/auth")
@@ -4324,6 +4356,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.Grok.FreeQuotaStatsCacheSeconds < 0 {
 		return fmt.Errorf("gateway.grok.free_quota_stats_cache_seconds must be non-negative")
+	}
+	if err := c.QQ.Validate(); err != nil {
+		return err
 	}
 	if err := ValidateDingTalkConfig(c.DingTalk); err != nil {
 		return fmt.Errorf("dingtalk_connect: %w", err)

@@ -1173,6 +1173,7 @@ export default {
       providers: {
         email: 'Email',
         linuxdo: 'LinuxDo',
+        qq: 'QQ',
         dingtalk: 'DingTalk',
         oidc: '{providerName}',
         wechat: 'WeChat',

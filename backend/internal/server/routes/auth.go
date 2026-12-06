@@ -258,6 +258,18 @@ func RegisterAuthRoutes(
 			}),
 			h.Auth.CreateOIDCOAuthAccount,
 		)
+		auth.GET("/oauth/qq/start", h.Auth.QQOAuthStart)
+		auth.POST("/oauth/qq/start", rateLimiter.LimitWithOptions("oauth-qq-start", 20, time.Minute, middleware.RateLimitOptions{
+			FailureMode: middleware.RateLimitFailClose,
+		}), h.Auth.QQOAuthStart)
+		auth.GET("/oauth/qq/bind/start", func(c *gin.Context) {
+			query := c.Request.URL.Query()
+			query.Set("intent", "bind_current_user")
+			c.Request.URL.RawQuery = query.Encode()
+			h.Auth.QQOAuthStart(c)
+		})
+		auth.GET("/oauth/qq/callback", h.Auth.QQOAuthCallback)
+
 		auth.GET("/oauth/dingtalk/start", h.Auth.DingTalkOAuthStart)
 		auth.POST("/oauth/dingtalk/start", rateLimiter.LimitWithOptions("oauth-dingtalk-start", 20, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,

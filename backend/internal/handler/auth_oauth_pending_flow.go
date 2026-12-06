@@ -1518,6 +1518,8 @@ func clearOAuthLogoutCookies(c *gin.Context) {
 	oidcClearCookie(c, oidcOAuthIntentCookieName, secureCookie)
 	oidcClearCookie(c, oidcOAuthBindUserCookieName, secureCookie)
 
+	clearQQOAuthCookies(c, secureCookie)
+
 	wechatClearCookie(c, wechatOAuthStateCookieName, secureCookie)
 	wechatClearCookie(c, wechatOAuthRedirectCookieName, secureCookie)
 	wechatClearCookie(c, wechatOAuthIntentCookieName, secureCookie)

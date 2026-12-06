@@ -530,6 +530,14 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	}
 	result.LinuxDoConnectClientSecretConfigured = result.LinuxDoConnectClientSecret != ""
 
+	qq := s.qqConnectConfig(settings)
+	result.QQConnectEnabled = qq.Enabled
+	result.QQConnectAppID = qq.AppID
+	result.QQConnectAppKey = qq.AppKey
+	result.QQConnectAppKeyConfigured = qq.AppKey != ""
+	result.QQConnectRedirectURL = qq.RedirectURL
+	result.QQConnectFrontendRedirectURL = qq.FrontendRedirectURL
+
 	// DingTalk Connect 设置：
 	// - 兼容 config.yaml/env
 	// - 支持后台系统设置覆盖并持久化（存储于 DB）

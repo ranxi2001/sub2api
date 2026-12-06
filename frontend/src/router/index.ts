@@ -93,6 +93,16 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/auth/qq/callback',
+    name: 'QQOAuthCallback',
+    component: () => import('@/views/auth/QQCallbackView.vue'),
+    meta: {
+      requiresAuth: false,
+      title: 'QQ OAuth Callback',
+      titleKey: 'auth.qqCallbackPageTitle'
+    }
+  },
+  {
     path: '/auth/wechat/callback',
     name: 'WeChatOAuthCallback',
     component: () => import('@/views/auth/WechatCallbackView.vue'),
@@ -949,6 +959,7 @@ const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/dingtalk/email-completion',
   '/auth/oidc/callback',
   '/auth/wechat/callback',
+  '/auth/qq/callback',
   '/auth/wechat/payment/callback',
 ]
 const BACKEND_MODE_PENDING_AUTH_PATHS = ['/register', '/email-verify']

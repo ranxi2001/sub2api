@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  qqConnectLogin: 'qq-connect-login-initial-announcement',
   modelWhitelistAutoSync: 'model-whitelist-auto-sync-20261206',
   upstreamCostGuard: 'upstream-declared-rate-guard-20261206',
   customerThemes: 'customer-theme-presets-initial-announcement',

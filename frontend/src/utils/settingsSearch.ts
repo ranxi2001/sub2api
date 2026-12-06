@@ -32,6 +32,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'security', id: 'email-oauth', title: ['邮箱快捷登录', 'Email OAuth Sign-in'] },
   { tab: 'security', id: 'wechat-connect', titleKey: 'admin.settings.wechatConnect.title' },
   { tab: 'security', id: 'dingtalk', titleKey: 'admin.settings.dingtalk.title' },
+  { tab: 'security', id: 'qq-connect', titleKey: 'admin.settings.qqConnect.title', keywordKeys: ['searchKeywords', 'enable', 'appId', 'appKey', 'redirectUrl'].map(key => `admin.settings.qqConnect.${key}`) },
   { tab: 'security', id: 'oidc', titleKey: 'admin.settings.oidc.title' },
   { tab: 'users', id: 'defaults', titleKey: 'admin.settings.defaults.title' },
   { tab: 'users', id: 'auth-source-defaults', titleKey: 'admin.settings.authSourceDefaults.title' },

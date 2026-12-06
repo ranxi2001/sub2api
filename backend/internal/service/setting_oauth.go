@@ -1013,3 +1013,43 @@ func oidcResolveProviderMetadata(ctx context.Context, discoveryURL string) (*oid
 	}
 	return metadata, nil
 }
+
+func (s *SettingService) GetQQConnectOAuthConfig(ctx context.Context) (config.QQConnectConfig, error) {
+	settings, err := s.settingRepo.GetMultiple(ctx, qqConnectSettingKeys)
+	if err != nil {
+		return config.QQConnectConfig{}, fmt.Errorf("get qq connect settings: %w", err)
+	}
+	cfg := s.qqConnectConfig(settings)
+	if !cfg.Enabled {
+		return config.QQConnectConfig{}, infraerrors.NotFound("OAUTH_DISABLED", "qq oauth login is disabled")
+	}
+	if err := cfg.Validate(); err != nil {
+		return config.QQConnectConfig{}, infraerrors.InternalServer("OAUTH_CONFIG_INVALID", err.Error())
+	}
+	return cfg, nil
+}
+
+func (s *SettingService) qqConnectConfig(settings map[string]string) config.QQConnectConfig {
+	cfg := config.QQConnectConfig{}
+	if s.cfg != nil {
+		cfg = s.cfg.QQ
+	}
+	if raw, ok := settings[SettingKeyQQConnectEnabled]; ok {
+		cfg.Enabled = raw == "true"
+	}
+	for key, target := range map[string]*string{
+		SettingKeyQQConnectAppID:               &cfg.AppID,
+		SettingKeyQQConnectAppKey:              &cfg.AppKey,
+		SettingKeyQQConnectRedirectURL:         &cfg.RedirectURL,
+		SettingKeyQQConnectFrontendRedirectURL: &cfg.FrontendRedirectURL,
+	} {
+		if raw, ok := settings[key]; ok {
+			*target = raw
+		}
+		*target = strings.TrimSpace(*target)
+	}
+	if cfg.FrontendRedirectURL == "" {
+		cfg.FrontendRedirectURL = config.QQConnectDefaultFrontendRedirectURL
+	}
+	return cfg
+}

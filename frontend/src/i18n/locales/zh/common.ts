@@ -364,6 +364,13 @@ export default {
       completing: '正在完成注册...',
       completeRegistrationFailed: '注册失败，请检查邀请码后重试。'
     },
+    qq: {
+      signIn: '使用 QQ 登录',
+      callbackTitle: '正在完成 QQ 登录',
+      callbackProcessing: '正在验证 QQ 登录信息，请稍候…',
+      callbackHint: '如果页面未自动跳转，请返回登录页重试。',
+      callbackMissingToken: '登录凭证缺失，请重新使用 QQ 登录。',
+    },
     dingtalk: {
       signIn: '钉钉登录',
       callbackTitle: '正在完成钉钉登录',
@@ -439,6 +446,7 @@ export default {
       wechatNotConfigured: '微信登录尚未配置。'
     },
     linuxdoCallbackPageTitle: 'LinuxDo 登录回调',
+    qqCallbackPageTitle: 'QQ 登录回调',
     dingtalkCallbackPageTitle: '钉钉登录回调',
     dingtalkProviderName: '钉钉',
     oidcCallbackPageTitle: 'OIDC 登录回调',

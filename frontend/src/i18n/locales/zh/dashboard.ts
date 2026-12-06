@@ -1177,6 +1177,7 @@ export default {
       providers: {
         email: '邮箱',
         linuxdo: 'LinuxDo',
+        qq: 'QQ 登录',
         dingtalk: '钉钉',
         oidc: '{providerName}',
         wechat: '微信',
