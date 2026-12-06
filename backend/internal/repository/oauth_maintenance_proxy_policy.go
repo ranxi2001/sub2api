@@ -27,11 +27,25 @@ func resolveOAuthMaintenanceProxy(ctx context.Context, client *dbent.Client, a *
 		return "", true, service.ErrOAuthInitialProxyUnavailable
 	}
 	required := a.RequireInitialProxy() || (cfg.Enabled && cfg.Platform == service.PlatformOpenAI && cfg.AutoProxyEnabled)
+	if a.ID <= 0 {
+		if required {
+			return "", true, service.ErrOAuthInitialProxyUnavailable
+		}
+		return "", false, nil
+	}
+	// A callback may hold a snapshot from before the durable marker was added.
+	// Read the current marker even after the template was disabled; do not let
+	// a stale snapshot revive direct maintenance on a protected account.
+	saved, err := client.Account.Query().Where(dbaccount.IDEQ(a.ID), dbaccount.DeletedAtIsNil()).Select(dbaccount.FieldID, dbaccount.FieldProxyID, dbaccount.FieldPlatform, dbaccount.FieldType, dbaccount.FieldExtra).WithProxy().Only(ctx)
+	if err != nil || saved.Platform != service.PlatformOpenAI || saved.Type != service.AccountTypeOAuth {
+		return "", true, service.ErrOAuthInitialProxyUnavailable
+	}
+	savedRequired, _ := saved.Extra[service.OAuthInitialProxyRequiredExtraKey].(bool)
+	required = required || savedRequired
 	if !required {
 		return "", false, nil
 	}
-	saved, err := client.Account.Query().Where(dbaccount.IDEQ(a.ID), dbaccount.DeletedAtIsNil()).Select(dbaccount.FieldID, dbaccount.FieldProxyID, dbaccount.FieldPlatform, dbaccount.FieldType).WithProxy().Only(ctx)
-	if err != nil || saved.ProxyID == nil || saved.Platform != service.PlatformOpenAI || saved.Type != service.AccountTypeOAuth {
+	if saved.ProxyID == nil {
 		return "", true, service.ErrOAuthInitialProxyUnavailable
 	}
 	if saved.Edges.Proxy == nil || saved.Edges.Proxy.DeletedAt != nil {

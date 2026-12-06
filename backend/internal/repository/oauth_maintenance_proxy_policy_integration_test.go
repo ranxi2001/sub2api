@@ -77,4 +77,23 @@ func TestLiveMaintenanceProxyReadsPolicyAndPersistedBinding(t *testing.T) {
 	_, required, err = repo.ResolveOAuthMaintenanceProxy(ctx, a)
 	require.NoError(t, err)
 	require.False(t, required)
+	// The permanent database marker outranks a stale pre-binding snapshot and
+	// a disabled template, including after the configured proxy later expires.
+	_, err = client.ExecContext(ctx, `UPDATE proxies SET expires_at=NULL,deleted_at=NULL WHERE id=$1`, p.ID)
+	require.NoError(t, err)
+	_, err = client.ExecContext(ctx, `UPDATE accounts SET extra=jsonb_build_object('oauth_initial_proxy_required',true) WHERE id=$1`, a.ID)
+	require.NoError(t, err)
+	cfg.Enabled = false
+	setPolicy()
+	a.Extra = nil
+	url, required, err = repo.ResolveOAuthMaintenanceProxy(ctx, a)
+	require.NoError(t, err)
+	require.True(t, required)
+	require.Equal(t, p.URL(), url)
+	_, err = client.ExecContext(ctx, `UPDATE proxies SET expires_at=$1 WHERE id=$2`, expired, p.ID)
+	require.NoError(t, err)
+	_, required, err = repo.ResolveOAuthMaintenanceProxy(ctx, a)
+	require.ErrorIs(t, err, service.ErrOAuthInitialProxyUnavailable)
+	require.True(t, required)
+
 }
