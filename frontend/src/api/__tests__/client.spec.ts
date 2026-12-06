@@ -39,7 +39,8 @@ describe('API Client', () => {
     } } })
     apiClient.defaults.adapter = adapter
     await expect(apiClient.post('/admin/openai/refresh-token', {})).rejects.toMatchObject({ status: 409, message })
-    expect(proxyPoolShowError).toHaveBeenCalledExactlyOnceWith(message, 10000)
+    expect(proxyPoolShowError).toHaveBeenCalledTimes(1)
+    expect(proxyPoolShowError).toHaveBeenCalledWith(message, 10000)
     expect(adapter).toHaveBeenCalledTimes(1)
     proxyPoolToasts.push({ type: 'error', message })
     await expect(apiClient.post('/admin/accounts', {})).rejects.toMatchObject({ message })
