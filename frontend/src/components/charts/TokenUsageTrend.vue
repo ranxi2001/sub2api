@@ -80,11 +80,7 @@ const themeColors = useThemeChartColors()
 const chartColors = computed(() => ({
   text: themeColors.value.text,
   grid: themeColors.value.grid,
-  input: themeColors.value.series[0],
-  output: themeColors.value.series[1],
-  cacheCreation: themeColors.value.series[2],
-  cacheRead: themeColors.value.series[3],
-  cacheHitRate: themeColors.value.series[4]
+  ...themeColors.value.tokens
 }))
 
 const chartData = computed(() => {
@@ -98,8 +94,9 @@ const chartData = computed(() => {
         pointStyle: 'circle' as const,
         data: props.trendData.map((d) => d.input_tokens),
         borderColor: chartColors.value.input,
-        backgroundColor: `${chartColors.value.input}20`,
-        fill: true,
+        pointBackgroundColor: chartColors.value.input,
+        backgroundColor: `${chartColors.value.input}0d`,
+        fill: false,
         tension: 0.3
       },
       {
@@ -108,8 +105,9 @@ const chartData = computed(() => {
         borderDash: [8, 3],
         data: props.trendData.map((d) => d.output_tokens),
         borderColor: chartColors.value.output,
-        backgroundColor: `${chartColors.value.output}20`,
-        fill: true,
+        pointBackgroundColor: chartColors.value.output,
+        backgroundColor: `${chartColors.value.output}0d`,
+        fill: false,
         tension: 0.3
       },
       {
@@ -118,8 +116,9 @@ const chartData = computed(() => {
         borderDash: [2, 3],
         data: props.trendData.map((d) => d.cache_creation_tokens),
         borderColor: chartColors.value.cacheCreation,
-        backgroundColor: `${chartColors.value.cacheCreation}20`,
-        fill: true,
+        pointBackgroundColor: chartColors.value.cacheCreation,
+        backgroundColor: `${chartColors.value.cacheCreation}0d`,
+        fill: false,
         tension: 0.3
       },
       {
@@ -128,7 +127,8 @@ const chartData = computed(() => {
         borderDash: [10, 3, 2, 3],
         data: props.trendData.map((d) => d.cache_read_tokens),
         borderColor: chartColors.value.cacheRead,
-        backgroundColor: `${chartColors.value.cacheRead}20`,
+        pointBackgroundColor: chartColors.value.cacheRead,
+        backgroundColor: `${chartColors.value.cacheRead}0a`,
         fill: true,
         tension: 0.3
       },
@@ -139,6 +139,7 @@ const chartData = computed(() => {
           return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
         }),
         borderColor: chartColors.value.cacheHitRate,
+        pointBackgroundColor: chartColors.value.cacheHitRate,
         backgroundColor: `${chartColors.value.cacheHitRate}20`,
         borderDash: [5, 5],
         fill: false,
@@ -153,6 +154,10 @@ const lineOptions = computed(() => ({
   animation: { duration: props.animationDuration },
   responsive: true,
   maintainAspectRatio: false,
+  elements: {
+    line: { borderWidth: 2 },
+    point: { radius: 1.5, hoverRadius: 4, hitRadius: 8 }
+  },
   interaction: {
     intersect: false,
     mode: 'index' as const
@@ -163,6 +168,8 @@ const lineOptions = computed(() => ({
       labels: {
         color: chartColors.value.text,
         usePointStyle: true,
+        boxWidth: 7,
+        boxHeight: 7,
         padding: 15,
         font: {
           size: 11
