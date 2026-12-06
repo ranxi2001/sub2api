@@ -410,6 +410,28 @@ class ReauthEngineTests(unittest.TestCase):
         with patch.object(worker.NO_REDIRECT_OPENER,'open',return_value=ChunkResponse([json.dumps({'credential':self.credentials()}).encode()])):
             with self.assertRaisesRegex(worker.WorkerError,'credentials were not accepted'):
                 worker.process_password_claim(api,self.claim())
+    def test_required_remote_proxy_stops_before_sending_password(self):
+        api=self.api()
+        with patch.object(worker.NO_REDIRECT_OPENER,'open') as network:
+            with self.assertRaisesRegex(worker.WorkerError,'^remote_2fa_proxy_unsupported$'):
+                worker.process_password_claim(api,dict(self.claim(),proxy_required=True))
+            network.assert_not_called();api.credentials.assert_not_called()
+
+    def test_required_local_proxy_blocks_all_profiles_before_runner(self):
+        for proxy in ('', ' ', 'direct://proxy.test:80', 'http://proxy.test', 'http://proxy.test:bad'):
+            for profile in ('codex', 'excel', 'siwc'):
+                with self.subTest(proxy=proxy,profile=profile), patch.object(worker.subprocess,'run') as runner:
+                    with self.assertRaisesRegex(worker.WorkerError,'^password_totp_proxy_required$'):
+                        worker.process_password_claim(self.api(),dict(self.claim(),engine='local_worker',oauth_profile=profile,proxy_required=True,proxy_url=proxy))
+                    runner.assert_not_called()
+
+    def test_legacy_or_disabled_requirement_keeps_remote_dispatch(self):
+        for fields in ({}, {'proxy_required':False}):
+            api=self.api();response=ChunkResponse([json.dumps({'credential':self.credentials()}).encode()])
+            with self.subTest(fields=fields),patch.object(worker.NO_REDIRECT_OPENER,'open',return_value=response) as network:
+                worker.process_password_claim(api,dict(self.claim(),**fields))
+                network.assert_called_once();api.credentials.assert_called_once()
+
     def test_config_concurrency_bounds(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);(root/'src').mkdir()

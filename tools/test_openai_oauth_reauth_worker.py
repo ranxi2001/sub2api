@@ -538,6 +538,7 @@ class OpenAIOAuthReauthWorkerTest(unittest.TestCase):
                     return {"status": "succeeded"}
 
             def fake_run(command, **kwargs):
+                self.assertEqual(command[command.index("--proxy") + 1], "http://proxy.example.test:8080")
                 self.assertEqual(Path(kwargs["cwd"]), Path(command[command.index("--sub2api-out") + 1]).parent)
                 self.assertNotEqual(Path(kwargs["cwd"]), root)
                 self.assertEqual(kwargs["env"]["CHATGPT_LOGIN_PASSWORD"], "password-secret")
@@ -566,6 +567,8 @@ class OpenAIOAuthReauthWorkerTest(unittest.TestCase):
                 "task_id": 8,
                 "account_id": 43,
                 "credential_mode": "password_totp",
+                "proxy_required": True,
+                "proxy_url": "http://proxy.example.test:8080",
                 "login_email": "mail@example.com",
                 "password": "password-secret",
                 "totp_secret": "totp-secret",
