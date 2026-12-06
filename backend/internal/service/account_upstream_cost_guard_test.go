@@ -1,7 +1,9 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
@@ -119,4 +121,55 @@ func TestUpstreamCostGuardStrictConfiguration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 5.0, cfg.HysteresisPercent)
 	require.False(t, EvaluateUpstreamCostGuard(&Account{}, time.Now()).Held)
+}
+
+type costGuardRunnerRepo struct {
+	*upstreamBillingProbeAccountRepo
+	scans   int
+	scanErr error
+}
+
+func (r *costGuardRunnerRepo) SaveUpstreamCostGuard(context.Context, int64, UpstreamCostGuardConfig, time.Time) (bool, error) {
+	return false, nil
+}
+func (r *costGuardRunnerRepo) ApplyUpstreamCostGuard(context.Context, int64, UpstreamCostGuardVerdict, time.Time) (bool, error) {
+	return false, nil
+}
+func (r *costGuardRunnerRepo) ListUpstreamCostGuardAccounts(context.Context, int64, int) ([]Account, error) {
+	r.scans++
+	return nil, r.scanErr
+}
+func TestUpstreamCostGuardSharesLeaderAndErrorsDoNotBlockProbe(t *testing.T) {
+	for _, key := range []string{upstreamBillingProbeLeaderLockKey, upstreamBillingProbeLeaderLockKeyAt(time.Now())} {
+		t.Run(key, func(t *testing.T) {
+			account := &Account{ID: 31, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Concurrency: 1, Credentials: map[string]any{"api_key": "test", "base_url": "https://upstream.example"}, Extra: map[string]any{UpstreamBillingProbeEnabledExtraKey: true}}
+			base := &upstreamBillingProbeAccountRepo{accounts: map[int64]*Account{31: account}}
+			repo := &costGuardRunnerRepo{upstreamBillingProbeAccountRepo: base, scanErr: errors.New("guard storage failed")}
+			upstream := &upstreamBillingProbeHTTPStub{}
+			cache := &fakeLeaderLockCache{}
+			svc := newUpstreamBillingProbeTestService(base, upstream, &upstreamBillingProbeSettingRepo{})
+			svc.accountRepo = repo
+			svc.SetLeaderLock(cache, nil)
+			peer := newUpstreamBillingProbeTestService(base, upstream, &upstreamBillingProbeSettingRepo{})
+			peer.instanceID = "peer"
+			peer.SetLeaderLock(cache, nil)
+			_, acquired, err := peer.tryAcquireLeaderLock(context.Background(), key)
+			require.NoError(t, err)
+			require.True(t, acquired)
+			require.NoError(t, svc.RunDue(context.Background()))
+			require.Zero(t, repo.scans)
+			require.Zero(t, upstream.calls.Load())
+			require.NoError(t, cache.ReleaseLeaderLock(context.Background(), key, "peer"))
+			require.NoError(t, svc.RunDue(context.Background()))
+			require.Equal(t, 1, repo.scans)
+			require.Equal(t, int64(1), upstream.calls.Load())
+			require.Equal(t, int64(1), upstream.balanceCalls.Load())
+		})
+	}
+}
+func TestUpstreamCostGuardV1CannotDiscardMultiGroupIdentity(t *testing.T) {
+	for _, field := range []string{`,"billing_mode":"multi_group"`, `,"groups":[{"group_id":1}]`} {
+		_, err := parseUpstreamBillingProbeResponse([]byte(`{"object":"sub2api.key_billing","schema_version":1,"billing_scope":"token","group_rate_multiplier":2,"resolved_rate_multiplier":2,"effective_rate_multiplier":2,"peak_rate_enabled":false,"observed_at":"2026-12-06T12:00:00Z"` + field + `}`))
+		require.Error(t, err, "v1 must reject ambiguous identity before sanitization")
+	}
 }

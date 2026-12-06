@@ -14,7 +14,7 @@ fs.mkdirSync(front, { recursive: true })
 execFileSync('tar', ['-x', '-C', output], { input: execFileSync('git', ['archive', 'HEAD', 'frontend'], { maxBuffer: 128 * 1024 * 1024 }) })
 fs.symlinkSync(path.join(repo, 'frontend/node_modules'), path.join(front, 'node_modules'))
 const require = createRequire(path.join(repo, 'frontend/package.json'))
-const { createServer } = await import(require.resolve('vite'))
+const { createServer } = await import(path.join(path.dirname(require.resolve('vite/package.json')), 'dist/node/index.js'))
 const { default: vue } = await import(require.resolve('@vitejs/plugin-vue'))
 const { chromium } = await import(playwrightPath)
 const main = `import {createApp} from 'vue';import {createPinia} from 'pinia';import {createI18n} from 'vue-i18n';import zh from './src/i18n/locales/zh/admin/accounts';import en from './src/i18n/locales/en/admin/accounts';import zhCommon from './src/i18n/locales/zh/common';import enCommon from './src/i18n/locales/en/common';import './src/style.css';import App from './Evidence.vue';const locale=new URLSearchParams(location.search).get('locale')||'zh';createApp(App).use(createPinia()).use(createI18n({legacy:false,locale,messages:{zh:{...zhCommon,admin:zh},en:{...enCommon,admin:en}}})).mount('#app');`
