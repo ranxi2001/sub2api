@@ -67,7 +67,9 @@ func runMigrationCLIWithEnv(t *testing.T, extraEnv []string, args ...string) (in
 	require.NoError(t, os.WriteFile(configFile, []byte("redis:\n  port: invalid\njwt:\n  secret: short\n"), 0600))
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestMigrationCLIHelper$", "--"}, args...)...)
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	command := exec.CommandContext(ctx, executable, append([]string{"-test.run=^TestMigrationCLIHelper$", "--"}, args...)...)
 	command.Env = append(os.Environ(), "SUB2API_MIGRATION_CLI_HELPER=1", "CONFIG_FILE="+configFile, "DATA_DIR="+dir,
 		"DATABASE_HOST=127.0.0.1", "DATABASE_PORT=1", "DATABASE_PASSWORD=fixture-secret", "DATABASE_MIGRATION_MODE=validate", "AUTO_SETUP=true", "TZ=UTC")
 	command.Env = append(command.Env, extraEnv...)
