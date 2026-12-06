@@ -1230,7 +1230,25 @@ func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin
 	if errorType == "stream_incomplete" {
 		semanticStatus = http.StatusBadGateway
 	}
-	if !outputStarted && errorType == "overloaded_error" {
+	walletFailure := false
+	if account != nil && resp != nil {
+		kind, _ := classifyAccountOpsFailure(account.Platform, semanticStatus, resp.Header, body)
+		walletFailure = kind == "balance_low"
+	}
+	if walletFailure {
+		// Relays can report wallet errors under unrecognised SSE error types.
+		// Reuse explicit temporary rules with the existing semantic 403; never
+		// turn this observation into a permanent/manual schedulable mutation.
+		// Pool accounts also honour explicit rules, as in CheckErrorPolicy.
+		if s != nil && s.rateLimitService != nil && s.rateLimitService.accountRepo != nil && account.ShouldHandleErrorCode(semanticStatus) {
+			policyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if outputStarted {
+				policyCtx = withTempUnschedStreamPhase(policyCtx, tempUnschedPhaseMidStreamOptIn)
+			}
+			_ = s.rateLimitService.attemptTempUnschedulable(policyCtx, account, semanticStatus, body, model)
+		}
+	} else if !outputStarted && errorType == "overloaded_error" {
 		semanticStatus = 529
 		syntheticResp := &http.Response{
 			StatusCode: semanticStatus,

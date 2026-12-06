@@ -68,16 +68,9 @@ func classifyAccountOpsFailure(platform string, status int, headers http.Header,
 		return "weekly_quota", "weekly_error_code"
 	}
 	text := strings.ToLower(message)
-	if strings.Contains(text, "余额不足") || strings.Contains(text, "余额已用尽") || strings.Contains(text, "余额耗尽") || strings.Contains(text, "账户欠费") || strings.Contains(text, "账号欠费") {
-		return "balance_low", "balance_error_message"
-	}
-	for _, phrase := range []string{"insufficient balance", "insufficient credit balance", "credit balance is too low", "balance is insufficient", "balance has been exhausted", "balance depleted", "not enough balance", "balance is not enough", "no enough balance"} {
-		if strings.Contains(text, phrase) {
-			return "balance_low", "balance_error_message"
-		}
-	}
+	// Window quotas are distinct from wallet balance, including relay messages.
 	weekly := false
-	for _, phrase := range []string{"weekly limit", "weekly quota", "weekly usage limit", "周额度", "周限额", "周使用额度"} {
+	for _, phrase := range []string{"weekly limit", "weekly quota", "weekly user quota", "weekly usage limit", "周额度", "周限额", "周使用额度"} {
 		if strings.Contains(text, phrase) {
 			weekly = true
 		}
@@ -88,6 +81,24 @@ func classifyAccountOpsFailure(platform string, status int, headers http.Header,
 				return "weekly_quota", "weekly_error_message"
 			}
 		}
+	}
+	if strings.Contains(text, "余额不足") || strings.Contains(text, "余额已用尽") || strings.Contains(text, "余额耗尽") || strings.Contains(text, "账户欠费") || strings.Contains(text, "账号欠费") {
+		return "balance_low", "balance_error_message"
+	}
+	for _, phrase := range []string{"insufficient balance", "insufficient credit balance", "credit balance is too low", "balance is insufficient", "balance has been exhausted", "balance depleted", "not enough balance", "balance is not enough", "no enough balance", "insufficient account balance"} {
+		if strings.Contains(text, phrase) {
+			return "balance_low", "balance_error_message"
+		}
+	}
+	// New-api uses user quota for its wallet. Do not infer a wallet failure from
+	// generic quota exhaustion or from a user quota scoped to a window/model.
+	if strings.Contains(text, "insufficient user quota") || strings.Contains(text, "用户额度不足") {
+		for _, scope := range []string{"daily", "today", "day", "weekly", "week", "monthly", "month", "hour", "minute", "model", "window", "reset", "今日", "今天", "每日", "每天", "日额度", "日限额", "周", "月", "小时", "分钟", "模型", "窗口", "周期", "重置"} {
+			if strings.Contains(text, scope) {
+				return "", ""
+			}
+		}
+		return "balance_low", "balance_error_message"
 	}
 	return "", ""
 }
