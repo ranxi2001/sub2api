@@ -105,7 +105,8 @@ func TestTwoFAProxyResolutionNeverUsesDirectOrBackupFallback(t *testing.T) {
 func saveRequiredProxyReauthConfig(t *testing.T, svc *OpenAIOAuthReauthService) {
 	t.Helper()
 	savePasswordReauthConfig(t, svc)
-	reader := svc.accounts.(*reauthTestAccountReader)
+	reader, ok := svc.accounts.(*reauthTestAccountReader)
+	require.True(t, ok)
 	id := int64(109)
 	reader.account.ProxyID = &id
 	reader.proxy = &Proxy{ID: id, Protocol: "http", Host: "203.0.113.109", Port: 8080, Status: StatusActive}
@@ -186,7 +187,8 @@ func TestTwoFAProxyPolicyReadFailureDoesNotClaimOrPublish(t *testing.T) {
 	saveRequiredProxyReauthConfig(t, svc)
 	_, err := svc.CreateTask(t.Context(), 42)
 	require.NoError(t, err)
-	settings := svc.settings.(*reauthRuntimeTestSettings)
+	settings, ok := svc.settings.(*reauthRuntimeTestSettings)
+	require.True(t, ok)
 	settings.values[SettingKeyOAuthAutoConfig] = "{broken"
 	claim, err := svc.ClaimTask(t.Context(), "worker")
 	require.Error(t, err)
