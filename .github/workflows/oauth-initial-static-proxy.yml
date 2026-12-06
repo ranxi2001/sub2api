@@ -28,7 +28,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm --dir frontend install --frozen-lockfile
-      - run: pnpm --dir frontend exec vitest run src/components/admin/operations/__tests__/OAuthInitialProxyPool.spec.ts src/views/admin/__tests__/ProxiesView.management.spec.ts --maxWorkers=1 --minWorkers=1
+      - run: pnpm --dir frontend exec vitest run src/components/admin/operations/__tests__/OAuthInitialProxyPool.spec.ts src/views/admin/__tests__/ProxiesView.management.spec.ts src/api/__tests__/client.spec.ts --maxWorkers=1 --minWorkers=1
       - name: Install isolated browser
         run: |
           bash .github/scripts/ci-ubuntu-mirrors.sh

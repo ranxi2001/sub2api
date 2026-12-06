@@ -8,6 +8,9 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
+// Pool exhaustion is actionable and must reach every admin OAuth/import entry.
+var ErrOAuthInitialProxyPoolExhausted = infraerrors.Conflict("OAUTH_INITIAL_PROXY_POOL_EXHAUSTED", "无法自动分配 IP，请补充 IP 代理池后再添加 OAuth 账号")
+
 // A pool is an explicit set of static, public IP proxies. DNS aliases, internal
 // relays, managed Mihomo nodes and any fallback configuration are excluded.
 func IsInitialStaticProxy(p *Proxy, now time.Time) bool {

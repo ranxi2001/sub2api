@@ -44,7 +44,7 @@ func (r *proxyRepository) ReserveInitialOAuthProxy(ctx context.Context, ids []in
 		return nil, err
 	}
 	if len(locked) == 0 {
-		return nil, fmt.Errorf("OAuth initial proxy pool is unavailable; direct fallback is disabled")
+		return nil, service.ErrOAuthInitialProxyPoolExhausted
 	}
 	proxies, err := client.Proxy.Query().Where(dbproxy.IDIn(locked...)).All(ctx)
 	if err != nil {

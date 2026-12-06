@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"fmt"
 	"net/netip"
 	"strings"
 	"time"
@@ -31,25 +30,22 @@ func selectAndRecordInitialOAuthProxy(ctx context.Context, client *dbent.Client,
 		ips = append(ips, ip.Unmap().String())
 	}
 	if len(ids) == 0 {
-		return 0, fmt.Errorf("OAuth initial proxy pool has no valid active member; direct fallback is disabled")
+		return 0, service.ErrOAuthInitialProxyPoolExhausted
 	}
 	rows, err := client.QueryContext(ctx, `WITH candidates AS (
- SELECT * FROM unnest($1::bigint[], $2::inet[]) AS c(id, ip)
+ SELECT DISTINCT ON (ip) id,ip FROM unnest($1::bigint[], $2::inet[]) AS c(id, ip) ORDER BY ip,random()
  ), day AS MATERIALIZED (
  SELECT (clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date AS today
  ), chosen AS MATERIALIZED (
  SELECT c.id,c.ip,day.today FROM candidates c CROSS JOIN day
  LEFT JOIN oauth_initial_proxy_daily_usage u ON u.ip=c.ip AND u.usage_date=day.today
- LEFT JOIN (SELECT proxy_id,COUNT(*) n FROM accounts WHERE deleted_at IS NULL AND proxy_id=ANY($1) GROUP BY proxy_id) a ON a.proxy_id=c.id
- LEFT JOIN (SELECT proxy_id,COUNT(*) n FROM oauth_initial_proxy_reservations WHERE expires_at>clock_timestamp() AND proxy_id=ANY($1) GROUP BY proxy_id) r ON r.proxy_id=c.id
- ORDER BY (u.ip IS NOT NULL),
- CASE WHEN u.ip IS NULL THEN 0 ELSE COALESCE(a.n,0) END,
- CASE WHEN u.ip IS NULL THEN 0 ELSE COALESCE(r.n,0) END,random() LIMIT 1
+ WHERE u.ip IS NULL
+ ORDER BY random() LIMIT 1
  ), recorded AS (
  INSERT INTO oauth_initial_proxy_daily_usage AS u(ip,usage_date,usage_count)
  SELECT ip,today,1 FROM chosen
  ON CONFLICT(ip) DO UPDATE SET usage_date=EXCLUDED.usage_date,
- usage_count=CASE WHEN u.usage_date=EXCLUDED.usage_date THEN u.usage_count+1 ELSE 1 END
+ usage_count=1 WHERE u.usage_date<>EXCLUDED.usage_date
  RETURNING ip
  ) SELECT chosen.id FROM chosen JOIN recorded USING(ip)`, pq.Array(ids), pq.Array(ips))
 	if err != nil {
@@ -60,7 +56,7 @@ func selectAndRecordInitialOAuthProxy(ctx context.Context, client *dbent.Client,
 		if err = rows.Err(); err != nil {
 			return 0, err
 		}
-		return 0, fmt.Errorf("OAuth initial proxy allocation failed; direct fallback is disabled")
+		return 0, service.ErrOAuthInitialProxyPoolExhausted
 	}
 	var id int64
 	if err = rows.Scan(&id); err != nil {
