@@ -47,12 +47,11 @@ func (h *OpenAIReloginHandler) StartTwoFALogin(c *gin.Context) {
 		response.BadRequest(c, "请先在凭证运营中启用凭据加密，再进行 2FA 导入")
 		return
 	}
-	job, err := h.svc.StartTwoFALogin(c.Request.Context(), entry)
-	if err != nil {
-		response.Error(c, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-	response.Accepted(c, job)
+	// This entry is unavailable until the remote protocol can enforce the
+	// selected authorization proxy. The service always returns a policy error;
+	// retain its validation and message instead of advertising an accepted job.
+	_, err := h.svc.StartTwoFALogin(c.Request.Context(), entry)
+	response.Error(c, http.StatusServiceUnavailable, err.Error())
 }
 
 func (h *OpenAIReloginHandler) TwoFALogin(c *gin.Context) {
