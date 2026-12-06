@@ -160,7 +160,7 @@ func (c qqOAuthClient) get(ctx context.Context, path string, query url.Values) (
 	if err != nil {
 		return nil, fmt.Errorf("QQ Connect request failed for %s", path)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	const maxQQResponseBytes = 64 << 10
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxQQResponseBytes+1))
 	if err != nil || len(body) > maxQQResponseBytes {
