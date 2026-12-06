@@ -2118,6 +2118,8 @@
         :type="editingAccount.type"
       />
 
+      <UpstreamCostGuardCard v-if="show && (editingAccount.type === 'apikey' || editingAccount.type === 'gateway')" :account-id="editingAccount.id" :user-id="authStore.user?.id" />
+
       <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div>
           <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
@@ -3897,6 +3899,7 @@
 </template>
 
 <script setup lang="ts">
+import UpstreamCostGuardCard from './UpstreamCostGuardCard.vue'
 import { listPlatforms, platformDisplayName } from '@/constants/platformCatalog'
 import { platformAccountDraft } from './accountPlatformChange'
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
