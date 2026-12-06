@@ -380,13 +380,20 @@ func openAISchedulingModelSupported(ctx context.Context, account *Account, reque
 	if account == nil || requestedModel == "" {
 		return true
 	}
+	claimModel := requestedModel
 	if openAICompositePoolActive(ctx) {
-		passthroughUnfiltered := account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled()
-		if !CompositeAccountMeetsClaimTier(ctx, account, requestedModel) && !passthroughUnfiltered {
+		if publicModel, ok := RequestedPublicModelFromContext(ctx); ok && publicModel != "" {
+			claimModel = publicModel
+		}
+		passthroughUnfiltered := account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled() && !account.IsOpenAIOAuthLike()
+		if !CompositeAccountMeetsClaimTier(ctx, account, claimModel) && !passthroughUnfiltered {
 			return false
 		}
 	}
 	requireCompact := len(compact) > 0 && compact[0]
+	if claimModel != requestedModel && supportsOpenAIRequestModel(account, claimModel, requireCompact) {
+		return true
+	}
 	return supportsOpenAIRequestModel(account, requestedModel, requireCompact, oauth429CompactModel(ctx))
 }
 

@@ -103,7 +103,8 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 		// No model specified — cannot decide model_not_found. Caller falls back to 503.
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
-	if strings.TrimSpace(platform) == "" {
+	poolActive := GenericCompositePoolActive(ctx)
+	if !poolActive && strings.TrimSpace(platform) == "" {
 		// Without a platform we cannot scope the lookup; bail out to the
 		// 503 branch rather than make an unscoped scan.
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
@@ -113,10 +114,21 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
 
-	useMixed := platform == PlatformAnthropic || platform == PlatformGemini
-	platforms := []string{platform}
-	if useMixed {
-		platforms = append(platforms, PlatformAntigravity)
+	useMixed := false
+	var platforms []string
+	cachePlatform := platform
+	if poolActive {
+		platforms = activeCompositePoolPlatformsForDiagnosis(ctx)
+		if len(platforms) == 0 {
+			return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
+		}
+		cachePlatform = "pool:" + strings.Join(platforms, ",")
+	} else {
+		useMixed = platform == PlatformAnthropic || platform == PlatformGemini
+		platforms = []string{platform}
+		if useMixed {
+			platforms = append(platforms, PlatformAntigravity)
+		}
 	}
 
 	queryGroupID := groupID
@@ -138,7 +150,13 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 		includeGrouped = true
 	}
 
-	key := modelAvailabilityDiagnosisCacheKey{platform: platform, model: requestedModel, noGroup: queryGroupID == nil, grouped: includeGrouped, contextKey: modelAvailabilityDiagnosisContextKey(ctx)}
+	key := modelAvailabilityDiagnosisCacheKey{
+		platform:   cachePlatform,
+		model:      requestedModel,
+		noGroup:    queryGroupID == nil,
+		grouped:    includeGrouped,
+		contextKey: modelAvailabilityDiagnosisContextKey(ctx),
+	}
 	if queryGroupID != nil {
 		key.groupID = *queryGroupID
 	}
@@ -169,9 +187,18 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 			if useMixed && accounts[i].Platform == PlatformAntigravity && !accounts[i].IsMixedSchedulingEnabled() {
 				continue
 			}
-			diag.recordAccount(&accounts[i], s.isModelSupportedByAccountInGroup(ctx, &accounts[i], groupID, requestedModel), now)
+			if poolActive && !genericCompositePoolAccountServable(&accounts[i]) {
+				continue
+			}
 			diag.HasAccountsInPool = true
-			if s.isModelSupportedByAccountInGroup(ctx, &accounts[i], groupID, requestedModel) {
+			supported := false
+			if poolActive {
+				supported = s.gatewaySchedulingModelSupported(ctx, &accounts[i], requestedModel, groupID)
+			} else {
+				supported = s.isModelSupportedByAccountInGroup(ctx, &accounts[i], groupID, requestedModel)
+			}
+			diag.recordAccount(&accounts[i], supported, now)
+			if supported {
 				diag.HasModelSupport = true
 				if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
 					if earliestRecovery == 0 || remaining < earliestRecovery {
