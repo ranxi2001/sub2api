@@ -32,11 +32,12 @@ try {
     const preview = html.replace("await router.push('/dashboard')", "await router.push('/admin/accounts')")
       .replace("window.__nav={", "const params=new URLSearchParams(location.search);useAuthStore(pinia).user.role='observer';useAuthStore(pinia).isSimpleMode=params.get('simple')==='1';useAppStore(pinia).cachedPublicSettings.backend_mode_enabled=params.get('backend')==='1';window.__nav={")
     const virtual = { 'virtual:customer-stores': stores.replaceAll('2.27.1', '2.27.2'), 'virtual:batch-access': batchAccess, 'virtual:customer-usage': usage }
+    const tailwindConfig = (await import(pathToFileURL(join(front, 'tailwind.config.js')).href)).default
     const server = await createServer({ root: front, configFile: false, cacheDir: join(tree, 'vite-cache'),
       plugins: [(vue.default || vue)(), { name: 'observer-fixture', resolveId(id) { if (virtual[id]) return '\0' + id }, load(id) { return virtual[id.slice(1)] },
         configureServer(vite) { vite.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] === '/') { res.setHeader('Content-Type', 'text/html'); void vite.transformIndexHtml('/', preview).then(body => res.end(body)) } else next() }) } }],
       resolve: { alias: [{ find: /^@\/stores(?:\/(?:app|auth|announcements|lottery))?$/, replacement: 'virtual:customer-stores' }, { find: '@/api/usage', replacement: 'virtual:customer-usage' }, { find: '@/composables/useBatchImageAccess', replacement: 'virtual:batch-access' }, { find: '@', replacement: join(front, 'src') }] },
-      css: { postcss: { plugins: [tailwind({ config: join(front, 'tailwind.config.js'), content: [join(front, 'src/**/*.{vue,ts,js}')] }), autoprefixer()] } },
+      css: { postcss: { plugins: [tailwind({ ...tailwindConfig, content: [join(front, 'src/**/*.{vue,ts,js}')] }), autoprefixer()] } },
       server: { host: '127.0.0.1', port: 0 }, optimizeDeps: { include: ['vue', 'vue-router', 'pinia', 'vue-i18n'] } })
     await server.listen()
     const origin = new URL(server.resolvedUrls.local[0]).origin
@@ -48,6 +49,8 @@ try {
         await page.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin && !url.pathname.startsWith('/api/')) return route.continue(); manifest.errors.push('Unexpected request: ' + url.origin + url.pathname); return route.abort() })
         await page.goto(`${origin}/?lang=${scenario.lang}&simple=${+scenario.simple}&backend=${+scenario.backend}`, { waitUntil: 'networkidle' })
         await page.locator('nav a[href="/admin/accounts"]').waitFor()
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('aside')).position === 'fixed')
+        assert.equal(await page.locator('aside').evaluate(el => Math.round(el.getBoundingClientRect().width)), 256, 'Original sidebar CSS must be rendered')
         if (scenario.name === 'mobile-dark') await page.evaluate(() => document.documentElement.classList.add('dark'))
         const nav = () => page.locator('nav a[href^="/"]').evaluateAll(links => links.map(link => link.getAttribute('href')))
         const shot = async suffix => {
