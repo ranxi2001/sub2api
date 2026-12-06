@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -66,4 +67,36 @@ func TestTwoFAProxyPolicyErrorsSurviveRedaction(t *testing.T) {
 		require.Equal(t, code, safeReauthTask(&OpenAIOAuthReauthTaskRecord{Error: code}).Error)
 	}
 	require.NotContains(t, sanitizeReauthError("password_totp_proxy_required http://user:secret@private.test:8080"), "secret")
+}
+
+func TestTwoFAProxyResolutionNeverUsesDirectOrBackupFallback(t *testing.T) {
+	for _, mode := range []string{FallbackModeNone, FallbackModeDirect, FallbackModeProxy} {
+		for _, state := range []string{"active", "inactive", "expired"} {
+			t.Run(mode+"/"+state, func(t *testing.T) {
+				svc, reader, repo, _, _, _ := newReauthTestService("acct-1")
+				savePasswordReauthConfig(t, svc)
+				backup := int64(110)
+				reader.proxy.FallbackMode = mode
+				reader.proxy.BackupProxyID = &backup
+				switch state {
+				case "inactive":
+					reader.proxy.Status = StatusInactive
+				case "expired":
+					expiry := time.Now().Add(-time.Minute)
+					reader.proxy.ExpiresAt = &expiry
+				}
+				_, err := svc.CreateTask(t.Context(), 42)
+				require.NoError(t, err)
+				claim, err := svc.ClaimTask(t.Context(), "worker")
+				require.NoError(t, err)
+				if state == "active" {
+					require.NotNil(t, claim)
+					require.Equal(t, "http://203.0.113.109:8080", claim.ProxyURL, "authorization receives only the primary URL; fallback metadata is not dispatched")
+				} else {
+					require.Nil(t, claim, "unavailable primary must fail even when direct/backup fallback is configured")
+					require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
+				}
+			})
+		}
+	}
 }

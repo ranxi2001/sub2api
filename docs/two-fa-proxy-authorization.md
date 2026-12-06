@@ -13,3 +13,5 @@
 需同时升级应用与登录 Worker，才能保护旧服务端 claim 或旧 Worker 的兼容组合；仅改前端不构成出网约束。上线前应排空/停止旧 Worker 已领取的任务，因为已下发凭据无法通过新后端撤回。本任务未部署、未改变账号或真实执行授权。
 
 回归覆盖：Go claim 的缺代理、空/非法 Mihomo、有效账号/管理/Mihomo 代理和 lease 释放；Python Codex/Excel/SIWC 的空/非法代理拒绝及显式 --proxy 参数。均为虚构凭据和 mock。本地仅内容检查、gofmt 与 git diff --check；测试待 CI。
+
+`reauthProxyURL` 显式检查 active 与到期时间，仅取 `Proxy.URL()`；它不调用通用 fallback 解析器，`fallback_mode=direct` 或 `backup_proxy_id` 不会下发到 Worker，也不会在主代理失败时使用。回归分别覆盖三种 fallback 元数据下的 active/inactive/expired。请求代理组维护路径也只返回有效成员 URL，空组报错。Mihomo 使用 `AcquireBPSTransientLease`，每个节点独立端口，删除节点端口变成 REJECT；订阅导入排除 direct/reject 节点。未修改这些既有禁止直连的实现。
