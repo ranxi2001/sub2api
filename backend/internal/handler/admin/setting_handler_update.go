@@ -382,8 +382,9 @@ type UpdateSettingsRequest struct {
 	PelicanShowcase        *service.PelicanShowcaseConfig `json:"pelican_showcase_config"`
 
 	// Subscription feature switch (user-facing subscription surface; see SettingKeySubscriptionEnabled)
-	SubscriptionEnabled     *bool `json:"subscription_enabled"`
-	APIKeyMultiGroupEnabled *bool `json:"api_key_multi_group_enabled"`
+	SubscriptionEnabled              *bool `json:"subscription_enabled"`
+	APIKeyMultiGroupEnabled          *bool `json:"api_key_multi_group_enabled"`
+	APIKeyGroupQualityRoutingEnabled *bool `json:"api_key_group_quality_routing_enabled"`
 
 	// Model Plaza feature switches + description
 	ModelPlazaEnabled      *bool                               `json:"model_plaza_enabled"`
@@ -2430,6 +2431,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.PelicanShowcase
 		}(),
+		APIKeyGroupQualityRoutingEnabled: func() bool {
+			if req.APIKeyGroupQualityRoutingEnabled != nil {
+				return *req.APIKeyGroupQualityRoutingEnabled
+			}
+			return previousSettings.APIKeyGroupQualityRoutingEnabled
+		}(),
 		APIKeyMultiGroupEnabled: func() bool {
 			if req.APIKeyMultiGroupEnabled != nil {
 				return *req.APIKeyMultiGroupEnabled
@@ -2953,11 +2960,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		OpenAI409OmitEncryptedHistoryEnabled: updatedSettings.OpenAI409OmitEncryptedHistoryEnabled,
 		OpenAI400OmitEncryptedHistoryEnabled: updatedSettings.OpenAI400OmitEncryptedHistoryEnabled,
 
-		AvailableChannelsEnabled: updatedSettings.AvailableChannelsEnabled,
-		PelicanShowcaseEnabled:   updatedSettings.PelicanShowcaseEnabled,
-		PelicanShowcase:          updatedSettings.PelicanShowcase,
-		SubscriptionEnabled:      updatedSettings.SubscriptionEnabled,
-		APIKeyMultiGroupEnabled:  updatedSettings.APIKeyMultiGroupEnabled,
+		AvailableChannelsEnabled:         updatedSettings.AvailableChannelsEnabled,
+		PelicanShowcaseEnabled:           updatedSettings.PelicanShowcaseEnabled,
+		PelicanShowcase:                  updatedSettings.PelicanShowcase,
+		SubscriptionEnabled:              updatedSettings.SubscriptionEnabled,
+		APIKeyMultiGroupEnabled:          updatedSettings.APIKeyMultiGroupEnabled,
+		APIKeyGroupQualityRoutingEnabled: updatedSettings.APIKeyGroupQualityRoutingEnabled,
 
 		ModelPlazaEnabled:       updatedSettings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:   updatedSettings.ModelPlazaRequireAuth,

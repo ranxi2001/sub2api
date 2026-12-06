@@ -5,7 +5,7 @@ import UserErrorDetailModal from '../UserErrorDetailModal.vue'
 const { getDetail } = vi.hoisted(() => ({ getDetail: vi.fn() }))
 vi.mock('@/api/usage', () => ({ getMyErrorDetail: getDetail }))
 vi.mock('@/utils/format', () => ({ formatDateTime: (value: string) => value }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async () => ({ ...await vi.importActual('vue-i18n'), useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
 beforeEach(() => { getDetail.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 afterEach(() => vi.restoreAllMocks())
@@ -19,13 +19,25 @@ const detail = (model: string) => ({ model, status_code: 500, category: 'upstrea
 async function open() {
   const wrapper = mount(UserErrorDetailModal, {
     props: { show: false, errorId: 1 },
-    global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } },
+    global: { stubs: { UsageTroubleshooting: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } },
   })
   await wrapper.setProps({ show: true })
   return wrapper
 }
 
 describe('user error detail requests', () => {
+  it('loads an initially open detail and retries a failed request', async () => {
+    getDetail.mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce(detail('retry-model'))
+    const wrapper = mount(UserErrorDetailModal, {
+      props: { show: true, errorId: 42 },
+      global: { stubs: { UsageTroubleshooting: true, BaseDialog: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    await wrapper.get('button').trigger('click'); await flushPromises()
+    expect(wrapper.text()).toContain('retry-model')
+    expect(getDetail).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps the newer detail when an earlier request finishes last', async () => {
     const old = deferred(); const current = deferred()
     getDetail.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)

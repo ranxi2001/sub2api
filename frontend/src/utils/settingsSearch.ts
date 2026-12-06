@@ -1,6 +1,6 @@
 import type { SearchNavItem } from '@/utils/featureSearch'
 
-export const SETTINGS_TABS = ['general', 'agreement', 'features', 'security', 'users', 'gateway', 'payment', 'email', 'backup'] as const
+export const SETTINGS_TABS = ['general', 'appearance', 'agreement', 'features', 'security', 'users', 'gateway', 'payment', 'email', 'backup'] as const
 export type SettingsTab = typeof SETTINGS_TABS[number]
 
 interface SettingsSection {
@@ -14,6 +14,7 @@ interface SettingsSection {
 // Match the headings and stable anchors in SettingsView. These are settings
 // entry points, including switches for features whose business pages are hidden.
 export const SETTINGS_SECTIONS: SettingsSection[] = [
+  { tab: 'appearance', id: 'site-theme-title', titleKey: 'admin.settings.siteTheme.title' },
   { tab: 'security', id: 'admin-api-key', titleKey: 'admin.settings.adminApiKey.title' },
   { tab: 'gateway', id: 'overload-cooldown', titleKey: 'admin.settings.overloadCooldown.title' },
   { tab: 'gateway', id: 'rate-limit429cooldown', titleKey: 'admin.settings.rateLimit429Cooldown.title' },

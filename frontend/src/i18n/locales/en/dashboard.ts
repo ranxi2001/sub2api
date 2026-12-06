@@ -1,5 +1,17 @@
 export default {
   dashboard: {
+    unknownServerTimezone: 'server statistics timezone (unknown)',
+    retryLoad: 'Retry',
+    summaryPeriod: "Today: calendar day in {timezone} (not rolling 24 hours)",
+    rangePeriod: "Charts and recent usage: selected calendar dates · {timezone}",
+    snapshotUpdated: "Summary updated at {time}",
+    snapshotPending: "Summary not loaded yet",
+    summaryLoadError: "Could not load the summary. Please retry.",
+    retainedSnapshot: "Showing the last successful data.",
+    quotaLoadError: "Could not load platform quotas. Please retry.",
+    chartsLoadError: "Could not load charts and model statistics. Please retry.",
+    recentLoadError: "Could not load recent usage. Please retry.",
+
     title: 'Dashboard',
     welcomeMessage: "Welcome back! Here's an overview of your account.",
     balance: 'Balance',
@@ -145,7 +157,7 @@ export default {
     groupLabel: 'Group',
     singleGroupHint: 'This site uses the primary group only. Existing additional bindings are preserved and resume when multi-group is enabled again.',
     additionalGroups: 'Use additional groups',
-    multiGroupHint: 'Each request selects an available group with a lower effective multiplier and is billed by the selected group. Select up to 20 groups.',
+    multiGroupHint: 'Each request selects an available group according to site policy and uses that group’s current prices. Multipliers may differ between groups. Select up to 20 groups.',
     multiGroupCount: 'Auto · {count} groups',
     providerLabel: 'Provider',
     providers: {
@@ -388,6 +400,29 @@ export default {
 
   // Usage
   usage: {
+    troubleshooting: {
+      retry: 'Retry',
+      title: 'Usage and troubleshooting',
+      billing: 'Actual cost is settled using the request’s selected group, multiplier and billing mode. Standard cost is a reference, not a cash top-up amount. TTFT measures time to first token; TPS measures output speed.',
+      hint: 'Copy the request ID from usage records. Open an error record for guidance, a diagnostic summary or support.',
+      nextSteps: 'Next steps',
+      requestId: 'Request ID',
+      gatewayRequestId: 'Gateway request ID',
+      noRequestId: 'Not recorded; provide the error record number and time',
+      copySummary: 'Copy diagnostic summary',
+      createTicket: 'Prepare support ticket',
+      ticketTitle: 'Request troubleshooting',
+      summaryHint: 'The summary includes only record number, request ID, time, model, group, statuses and category. Review before sharing; do not attach keys or conversation content.',
+      errorBilling: 'An error record alone does not establish billing. Usage may accrue before interruption. The gateway request ID helps support trace the request and may differ from the usage record ID; compare time, model and group when checking actual cost.',
+      disconnected: '499 indicates the request connection ended early. Cancellation, client timeout or a network/proxy interruption may be involved. The status alone cannot identify responsibility. Check client cancellation and timeout logs before retrying, including whether the prior request produced a result or cost.',
+      transport: 'The connection was interrupted during transport. HTTP 200 does not guarantee successful stream completion. Preserve the final client event and time, and contact support with the request ID.',
+      quota: 'This record is classified as a quota issue. Check balance, Key limits and group subscription. If quota is still available, send the summary to support.',
+      auth: 'This record is classified as an authentication issue. Check Key validity, client URL and permissions. Do not paste a full Key into a ticket.',
+      invalid: 'This record is classified as a request parameter issue. Check model, endpoint protocol and parameters. If needed, provide reproduction conditions without conversation content.',
+      rateLimit: 'The request hit a rate or concurrency limit. Check client concurrency and retry settings, and follow any retry delay. Do not replay concurrent requests immediately.',
+      unknown: 'Keep the recorded category, statuses and message. A status alone cannot identify the cause. Provide the request ID and time so support can correlate upstream, gateway and client evidence.'
+    },
+
     title: 'Usage Records',
     description: 'View and analyze your API usage history',
     costDetails: 'Cost Breakdown',
@@ -546,6 +581,8 @@ export default {
     },
     tabs: { usage: 'Usage', errors: 'Error Requests', ranking: 'User Ranking' },
     errors: {
+      status499Badge: '499 · Connection ended early',
+      status499Label: 'Connection ended early; check cancellation, timeout and transport records.',
       peerReset: 'Upstream connection reset by peer ({protocol}). Content may be incomplete. Do not automatically retry the same request.',
       http200StreamFailure: '200 — Stream failed after headers',
       time: 'Time', model: 'Model', endpoint: 'Endpoint', status: 'Status',

@@ -1,6 +1,11 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
+      <section v-if="showUsageControls" class="card space-y-2 p-4 sm:p-6" aria-labelledby="usage-help-title">
+        <h2 id="usage-help-title" class="font-semibold text-gray-900 dark:text-white">{{ t('usage.troubleshooting.title') }}</h2>
+        <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.billing') }}</p>
+        <p v-if="errorViewEnabled" class="text-sm text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.hint') }}</p>
+      </section>
       <UsageStatsCards v-if="showUsageControls && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
       <p v-else-if="showUsageControls" class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
@@ -280,7 +285,7 @@ import type {
   UserErrorRequest,
 } from '@/types'
 import type { Column } from '@/components/common/types'
-import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
+import { COMMON_ERROR_STATUS_CODES, formatErrorStatusLabel } from '@/utils/errorBadges'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -350,7 +355,7 @@ const errorCategoryOptions = computed<SelectOption[]>(() => [
 const errorStatusOptions = computed<SelectOption[]>(() => [
   { value: null, label: t('usage.errors.allStatuses') },
   { value: 200, label: t('usage.errors.http200StreamFailure') },
-  ...COMMON_ERROR_STATUS_CODES.map((c) => ({ value: c, label: String(c) })),
+  ...COMMON_ERROR_STATUS_CODES.map((c) => ({ value: c, label: formatErrorStatusLabel(c, t) })),
 ])
 
 const applyErrorFilters = () => {
@@ -793,6 +798,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'latency', label: t('usage.latency'), sortable: false },
   { key: 'created_at', label: t('usage.time'), sortable: true },
   { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
+  { key: 'request_id', label: t('usage.troubleshooting.requestId'), sortable: false },
 ])
 
 const hiddenColumns = reactive<Set<string>>(new Set())

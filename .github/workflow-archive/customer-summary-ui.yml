@@ -1,0 +1,51 @@
+name: Customer summary offline UI
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'frontend/src/views/user/DashboardView.vue'
+      - 'frontend/src/composables/useCustomerSummary.ts'
+      - 'frontend/src/composables/useDashboardRequest.ts'
+      - '.github/scripts/customer-summary-*'
+      - '.github/workflows/customer-summary-ui.yml'
+permissions:
+  contents: read
+concurrency:
+  group: customer-summary-ui-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  dashboard-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Regressions
+        run: pnpm --dir frontend exec vitest run src/composables/__tests__/useCustomerSummary.spec.ts src/composables/__tests__/useDashboardRequest.spec.ts
+      - name: Browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/customer-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/customer-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Actual dashboard with offline fixtures
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/customer-browser/node_modules/playwright
+          EVIDENCE_DIR: ${{ runner.temp }}/customer-summary-evidence
+        run: node .github/scripts/customer-summary-ui.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: customer-summary-ui-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/customer-summary-evidence
+          if-no-files-found: warn

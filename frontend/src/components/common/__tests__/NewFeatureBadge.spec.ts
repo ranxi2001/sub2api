@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['customer theme presets', NEW_FEATURE_NOTICES.customerThemes],
     ['moderation excluded accounts', NEW_FEATURE_NOTICES.moderationExcludedAccounts],
     ['Codex hidden automatic modes', NEW_FEATURE_NOTICES.codexHiddenAutoModes],
     ['account scheduling thresholds', NEW_FEATURE_NOTICES.accountSchedulingThresholds],

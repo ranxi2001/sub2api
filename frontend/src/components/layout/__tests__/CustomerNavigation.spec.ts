@@ -1,0 +1,125 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createPinia } from 'pinia'
+import { reactive } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import AppSidebar from '../AppSidebar.vue'
+import zh from '@/i18n/locales/zh'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+
+const fixture = vi.hoisted(() => ({ auth: {} as any, app: {} as any, admin: {} as any }))
+vi.mock('@/stores', () => ({
+  useAuthStore: () => fixture.auth, useAppStore: () => fixture.app,
+  useAdminSettingsStore: () => fixture.admin,
+  useOnboardingStore: () => ({ isCurrentStep: () => false }),
+  useSupportTicketStore: () => ({ userUnread: 123, adminPending: 2 })
+}))
+vi.mock('@/stores/app', () => ({ useAppStore: () => fixture.app }))
+vi.mock('@/composables/useBatchImageAccess', () => ({ useBatchImageAccess: () => ({ canUseBatchImage: { value: false }, refreshBatchImageAccess: vi.fn() }) }))
+let wrapper: ReturnType<typeof mount> | undefined
+beforeEach(() => {
+  localStorage.clear()
+  fixture.auth = reactive({ isAdmin: false, isObserver: false, isSimpleMode: false, user: { id: 1177 } })
+  fixture.app = reactive({ sidebarCollapsed: false, mobileOpen: false, sidebarScrollTop: 0, siteName: 'Preview', docUrl: 'https://example.com/docs', publicSettingsLoaded: true,
+    cachedPublicSettings: { payment_enabled: true, subscription_enabled: true, support_ticket_enabled: true, channel_monitor_enabled: true },
+    backendModeEnabled: false, setMobileOpen(value: boolean) { fixture.app.mobileOpen = value }, toggleSidebar() { fixture.app.sidebarCollapsed = !fixture.app.sidebarCollapsed } })
+  fixture.admin = reactive({ customMenuItems: [], smartOpsHiddenMenuItems: [], fetch: vi.fn() })
+})
+afterEach(() => { wrapper?.unmount(); document.body.innerHTML = ''; vi.restoreAllMocks() })
+async function setup(hubs = false) {
+  const paths = ['/dashboard', '/keys', '/usage', '/purchase', '/orders', '/redeem', '/subscriptions', '/profile', '/monitor', '/support-tickets', '/support-tickets/:id', '/security-records', ...(hubs ? ['/connect', '/billing'] : [])]
+  const router = createRouter({ history: createMemoryHistory(), routes: [...paths.map(path => ({ path, component: { template: '<div />' } })), { path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
+  await router.push('/dashboard')
+  await router.isReady()
+  wrapper = mount(AppSidebar, { attachTo: document.body, global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { CustomerSidebarSummary: true, VersionBadge: true, AnnouncementBell: { template: '<button>公告</button>' } } } })
+  await flushPromises()
+  return router
+}
+const paths = () => wrapper!.findAll('nav a').map(link => link.attributes('href'))
+
+describe('customer navigation rendered behavior', () => {
+  it('uses the configured documentation URL and rejects unsafe schemes', async () => {
+    await setup()
+    expect(wrapper!.get('a[href="https://example.com/docs"]').attributes('rel')).toBe('noopener noreferrer')
+    fixture.app.docUrl = 'javascript:alert(1)'
+    await flushPromises()
+    expect(wrapper!.find('nav a[target="_blank"]').exists()).toBe(false)
+  })
+  it('groups visible routes and does not mistake catch-all routes for optional hubs', async () => {
+    await setup()
+    expect(wrapper!.findAll('[data-customer-section]').map(section => section.attributes('data-customer-section'))).toEqual(['workspace', 'account', 'support'])
+    expect(paths()).toContain('/keys')
+    expect(paths()).not.toContain('/connect')
+    expect(paths()).not.toContain('/billing')
+    expect(wrapper!.get('[data-customer-section="support"]').text()).toContain('99+')
+  })
+  it('filters payment, subscription, tickets and batch images before grouping and searching', async () => {
+    Object.assign(fixture.app.cachedPublicSettings, { payment_enabled: false, subscription_enabled: false, support_ticket_enabled: false })
+    await setup(true)
+    for (const path of ['/purchase', '/orders', '/subscriptions', '/support-tickets', '/batch-image']) expect(paths()).not.toContain(path)
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    const options = document.querySelector('[role=listbox]')!.textContent!
+    expect(options).toContain('接入中心')
+    expect(options).not.toContain('我的订单')
+    expect(options).not.toContain('系统设置')
+  })
+  it('reveals the active nested route after search/deep navigation and supports icon mode', async () => {
+    const router = await setup(true)
+    const toggle = wrapper!.get('[data-customer-section="support"] button')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await router.push('/support-tickets/42')
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper!.get('a[href="/support-tickets"]').attributes('aria-current')).toBe('page')
+    await toggle.trigger('click')
+    fixture.app.sidebarCollapsed = true
+    await flushPromises()
+    expect(wrapper!.get('a[href="/support-tickets"]').isVisible()).toBe(true)
+    expect(wrapper!.get('a[href="/keys"]').attributes('aria-label')).toBe('API 密钥')
+  })
+  it('reopens the current section when search selects the same route', async () => {
+    await setup()
+    const toggle = wrapper!.get('[data-customer-section="workspace"] button')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!
+    input.value = '/dashboard'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+  })
+  it('preserves simple mode and excludes observer and backend-only customers from search', async () => {
+    fixture.auth.isSimpleMode = true
+    await setup(true)
+    expect(paths()).toContain('/connect')
+    for (const path of ['/usage', '/purchase', '/billing', '/redeem']) expect(paths()).not.toContain(path)
+    fixture.auth.isObserver = true
+    await flushPromises()
+    expect(wrapper!.find('[data-customer-section]').exists()).toBe(false)
+    expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
+    fixture.auth.isObserver = false
+    fixture.app.backendModeEnabled = true
+    await flushPromises()
+    expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
+  })
+  it('shows and persists independent admin notices without reviving older dismissed features', async () => {
+    fixture.auth.isAdmin = true
+    const key = 'sub2api:new-feature-notices:v1:1177'
+    localStorage.setItem(key, JSON.stringify([NEW_FEATURE_NOTICES.protocolFeatureSwitches]))
+    await setup(true)
+    const connect = wrapper!.get('a[href="/connect"]')
+    await connect.get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(wrapper!.get('a[href="/billing"]').find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    expect(JSON.parse(localStorage.getItem(key)!)).toContain(NEW_FEATURE_NOTICES.protocolFeatureSwitches)
+    wrapper!.unmount()
+    await setup(true)
+    expect(wrapper!.get('a[href="/connect"]').find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  })
+})

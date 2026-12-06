@@ -215,6 +215,11 @@ export interface LoginAgreementDocument {
 }
 
 export interface PublicSettings {
+  theme_primary?: string
+  theme_neutral?: string
+  theme_radius?: number
+  theme_font?: string
+  theme_default_mode?: string
   excel_bps_enabled?: boolean
   prism_browser_enabled?: boolean
   registration_enabled: boolean
@@ -2556,6 +2561,7 @@ export interface UserErrorRequest {
 }
 
 export interface UserErrorRequestDetail extends UserErrorRequest {
+  request_id?: string
   reset_reason?: string
   error_body: string
   upstream_status_code?: number
