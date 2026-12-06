@@ -67,6 +67,8 @@ func TestGatewayPathContractBoundaries(t *testing.T) {
 	h := middleware.GatewayPathAlias(r)
 	for _, path := range []string{
 		"/v1beta/v1beta/models", "/v1/v1beta/models", "/backend-api/codex/v1beta/responses",
+		"/backend-api/codex/v1evil/responses", "/backend-api/codex/v1/v1evil/responses", "/backend-api/codex/v1x/v1/responses",
+		"/v1/v1evil/responses",
 		"/api/v1/v1/admin/models", "/v1/v1/unknown", "/v1/v1/responses/../compact",
 		"/v1/v1/responses/%2e%2e/compact", "/v1%2fv1/responses", "/%76%31/v1/responses",
 		"/v1/v1/responses/%252e%252e/compact", "/v1/v1/responses/a%5cb",

@@ -142,8 +142,7 @@ func newGatewayRouteIndex(router *gin.Engine) gatewayRouteIndex {
 		}
 		// 只收网关族路由：管理/用户面板挂在 /api/v1 下，路径里也会有 usage、models 等端点词，
 		// 但它们不是网关协议路径，不能成为别名的改写目标（改写后鉴权虽然照常生效，
-		// 别名索引也不该吃面板前缀）。网关族的判定与 IP 共享检测共用同一份清单
-		// （网关前缀 + 根别名），不在这里另维护一套字符串。
+		// 别名索引也不该吃面板前缀）。只接受明确协议命名空间与裸端点清单。
 		if !isGatewayAliasRoute(route.Path) {
 			continue
 		}
@@ -415,27 +414,11 @@ func gatewayVersionFamilies(rest string) []string {
 	return families
 }
 
-// canonicalGatewayPath 计算规范化后的路径，ok=false 表示不需要/不能规范化。
-//
-// 只做三件事，结果都必须真实命中已注册路由（method 也要一致）：
-//
-//  1. 重复版本段折叠（任意前缀之后）：/v1/v1/messages、/antigravity/v1/v1/messages、
-//     /antigravity/v1beta/v1beta/models、/backend-api/codex/v1/v1/responses …
-//     连续重复的同一族版本段折叠成一个；不同族（/v1/v1beta）绝不折叠。
-//  2. 无版本段前缀族剥离版本段：/backend-api/codex 下的真实路由本来就不带版本段
-//     （/backend-api/codex/responses），所以该族里客户端多写的**任意个**版本段都剥掉：
-//     /backend-api/codex/v1/responses、/backend-api/codex/v1/v1/responses、
-//     /backend-api/codex/v1beta/responses … 全部 → /backend-api/codex/responses。
-//     只剥长度 1（/v1）或 2（/v1beta、/v1alpha …）的版本片段，/backend-api 里的连字符
-//     段永远不算版本段。剥完必须命中该族的无版本段模板。
-//  3. 缺版本段补齐（含给带版本段前缀族补版本段）：在前缀（根 / 每个受支持前缀段）
-//     之后插一个版本段，/messages → /v1/messages、/chat/completions →
-//     /v1/chat/completions、/antigravity/messages → /antigravity/v1/messages。
-//     根前缀只接受裸协议路径，/dashboard、/api/v1/* 不会被改写。
-//
-// 规范写法（/v1/messages、/antigravity/v1beta/models、/v1beta/models、
-// /backend-api/codex/responses）处理前后完全一致，一个字节都不动。
-// 版本段超过 maxGatewayVersionSegments 个的路径一律不处理，原样透传。
+// canonicalGatewayPath retains the source fork's index/strip machinery: collapse
+// duplicate versions, remove a version under a registered versionless prefix,
+// or insert a missing version only when the registered target is unambiguous.
+// The HTTP wrapper further limits inputs and targets to safe v1 aliases. Beta
+// families remain indexed to detect ambiguity; they are never rewritten at ingress.
 func (idx gatewayRouteIndex) canonicalGatewayPath(method, path string) (gatewayPathAliasInfo, bool) {
 	segments := splitGatewayPathSegments(path)
 	if len(segments) == 0 {

@@ -92,19 +92,11 @@ func gatewayPathAliasInfoFromContext(ctx context.Context) (gatewayPathAliasInfo,
 	return info, ok
 }
 
-// isGatewayVersionSegment 判断一个路径段是不是协议版本段（v1、v1beta、v1alpha、v1/v1）。
-// 只认小写，且必须以 v1 开头："v12"、"v2"、"v1x" 都不算，避免把模型名或
-// 业务段当成版本段去折叠。
+// isGatewayVersionSegment recognizes only known families for the imported route
+// index. The HTTP alias boundary enables v1 alone; beta/alpha remain untouched.
+// Unknown strings such as v1evil must never extend a removable version run.
 func isGatewayVersionSegment(segment string) bool {
-	if !strings.HasPrefix(segment, gatewayVersionSegmentPrefix) {
-		return false
-	}
-	for _, ch := range segment[len(gatewayVersionSegmentPrefix):] {
-		if ch < 'a' || ch > 'z' {
-			return false
-		}
-	}
-	return true
+	return segment == "v1" || segment == "v1beta" || segment == "v1alpha"
 }
 
 func isExcludedBareGatewayPath(path string) bool {
@@ -326,7 +318,7 @@ func safeGatewayAliasPath(path string) bool {
 		}
 	}
 	for _, segment := range strings.Split(path, "/") {
-		if segment == "." || segment == ".." || segment == "v1beta" || segment == "v1alpha" || segment == "beta" {
+		if segment == "." || segment == ".." || (strings.HasPrefix(segment, "v1") && segment != "v1") || segment == "beta" {
 			return false
 		}
 		for _, b := range []byte(segment) {
