@@ -100,15 +100,12 @@ describe('OAuth identity callbacks', () => {
     sessionStorage.clear()
   })
 
-  it.each([
-    ['LinuxDo', LinuxDoCallbackView],
-    ['QQ', QQCallbackView]
-  ])('%s accepts a fragment login token without pending-session exchange', async (_, CallbackView) => {
+  it('LinuxDo accepts a fragment login token without pending-session exchange', async () => {
     window.location.hash =
       '#access_token=legacy-access-token&refresh_token=legacy-refresh-token&expires_in=3600&token_type=Bearer&redirect=%2Flegacy-dashboard'
     setToken.mockResolvedValue({})
 
-    mount(CallbackView, {
+    mount(LinuxDoCallbackView, {
       global: {
         stubs: {
           AuthLayout: { template: '<div><slot /></div>' },
@@ -141,6 +138,43 @@ describe('OAuth identity callbacks', () => {
       }
     })
   }
+
+  it('requires the QQ pending session even when the URL contains login tokens', async () => {
+    window.location.hash = '#access_token=untrusted-token&refresh_token=untrusted-refresh&expires_in=3600'
+    exchangePendingOAuthCompletion.mockRejectedValue(new Error('Pending session required'))
+
+    mountQQCallback()
+    await flushPromises()
+
+    expect(exchangePendingOAuthCompletion).toHaveBeenCalledTimes(1)
+    expect(setToken).not.toHaveBeenCalled()
+    expect(localStorage.getItem('refresh_token')).toBeNull()
+    expect(localStorage.getItem('token_expires_at')).toBeNull()
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('logs QQ in only with the tokens returned by the pending exchange', async () => {
+    window.location.hash = '#access_token=untrusted-token&refresh_token=untrusted-refresh&expires_in=3600'
+    exchangePendingOAuthCompletion.mockResolvedValue({
+      access_token: 'pending-access-token',
+      refresh_token: 'pending-refresh-token',
+      expires_in: 3600,
+      token_type: 'Bearer',
+      redirect: '/dashboard?source=qq'
+    })
+    setToken.mockResolvedValue({})
+
+    mountQQCallback()
+    await flushPromises()
+
+    expect(exchangePendingOAuthCompletion).toHaveBeenCalledTimes(1)
+    expect(setToken).toHaveBeenCalledTimes(1)
+    expect(setToken).toHaveBeenCalledWith('pending-access-token')
+    expect(localStorage.getItem('refresh_token')).toBe('pending-refresh-token')
+    expect(showSuccess).toHaveBeenCalledWith('auth.loginSuccess')
+    expect(replace).toHaveBeenCalledWith('/dashboard?source=qq')
+  })
 
   it.each(['query', 'fragment'])('shows QQ callback errors from the %s', async (source) => {
     if (source === 'query') {

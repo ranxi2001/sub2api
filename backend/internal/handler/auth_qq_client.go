@@ -28,13 +28,13 @@ type qqOAuthClient struct {
 }
 
 type qqAPIResponse struct {
-	Error            json.Number `json:"error"`
-	ErrorDescription string      `json:"error_description"`
+	// Free provider descriptions can echo credentials from the request query.
+	Error json.Number `json:"error"`
 }
 
 func (r qqAPIResponse) err() error {
 	if r.Error != "" && r.Error != "0" {
-		return fmt.Errorf("QQ Connect error %s: %s", r.Error, r.ErrorDescription)
+		return fmt.Errorf("QQ Connect provider rejected request")
 	}
 	return nil
 }
@@ -42,7 +42,6 @@ func (r qqAPIResponse) err() error {
 type qqUserInfo struct {
 	qqAPIResponse
 	Ret         *int   `json:"ret"`
-	Message     string `json:"msg"`
 	Nickname    string `json:"nickname"`
 	AvatarLarge string `json:"figureurl_qq_2"`
 	AvatarSmall string `json:"figureurl_qq_1"`
@@ -146,7 +145,7 @@ func (c qqOAuthClient) getUserInfo(ctx context.Context, accessToken, openID stri
 		return qqUserInfo{}, fmt.Errorf("QQ Connect user info is missing ret")
 	}
 	if *info.Ret != 0 {
-		return qqUserInfo{}, fmt.Errorf("QQ Connect user info error %d: %s", *info.Ret, info.Message)
+		return qqUserInfo{}, fmt.Errorf("QQ Connect user info request rejected")
 	}
 	return info, nil
 }
@@ -167,13 +166,6 @@ func (c qqOAuthClient) get(ctx context.Context, path string, query url.Values) (
 		return nil, fmt.Errorf("could not read QQ Connect response for %s", path)
 	}
 	if resp.StatusCode != http.StatusOK {
-		var upstream qqAPIResponse
-		if _, err := decodeQQResponse(body, &upstream, false); err != nil {
-			return nil, fmt.Errorf("QQ Connect returned HTTP %d for %s: %w", resp.StatusCode, path, err)
-		}
-		if err := upstream.err(); err != nil {
-			return nil, fmt.Errorf("QQ Connect returned HTTP %d for %s: %w", resp.StatusCode, path, err)
-		}
 		return nil, fmt.Errorf("QQ Connect returned HTTP %d for %s", resp.StatusCode, path)
 	}
 	return body, nil
@@ -204,7 +196,7 @@ func decodeQQResponse(body []byte, dst any, allowTokenForm bool) (url.Values, er
 		return nil, fmt.Errorf("invalid QQ Connect form response")
 	}
 	if code := form.Get("error"); code != "" && code != "0" {
-		return nil, fmt.Errorf("QQ Connect error %s: %s", code, form.Get("error_description"))
+		return nil, fmt.Errorf("QQ Connect provider rejected request")
 	}
 	if allowTokenForm && len(form["access_token"]) == 1 {
 		return form, nil

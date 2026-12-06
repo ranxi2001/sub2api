@@ -43,16 +43,16 @@ func TestQQOAuthClientResponses(t *testing.T) {
 		{name: "token form", path: "/oauth2.0/token", body: `access_token=a%2Bb%26c&expires_in=600`, want: "a+b&c"},
 		{name: "token duplicate", path: "/oauth2.0/token", body: `access_token=a&access_token=b`, wantError: "unrecognized"},
 		{name: "token JSONP trailing script", path: "/oauth2.0/token", body: `callback({"access_token":"token"}); other()`, wantError: "invalid"},
-		{name: "token error JSONP", path: "/oauth2.0/token", body: `callback({"error":100019,"error_description":"code expired"});`, wantError: "100019: code expired"},
-		{name: "token error form", path: "/oauth2.0/token", status: 400, body: `error=100019&error_description=code+expired`, wantError: "100019: code expired"},
+		{name: "token error JSONP", path: "/oauth2.0/token", body: `callback({"error":100019,"error_description":"code expired"});`, wantError: "provider rejected request"},
+		{name: "token error form", path: "/oauth2.0/token", status: 400, body: `error=100019&error_description=code+expired`, wantError: "HTTP 400"},
 		{name: "openid JSON", path: "/oauth2.0/me", body: `{"client_id":"123456789","openid":"open"}`, want: "open"},
 		{name: "openid JSONP without client ID", path: "/oauth2.0/me", body: `callback( {"openid":"open"} );`, want: "open"},
 		{name: "openid app mismatch", path: "/oauth2.0/me", body: `{"client_id":"other","openid":"open"}`, wantError: "client_id does not match"},
 		{name: "openid missing", path: "/oauth2.0/me", body: `{"openid":" "}`, wantError: "missing openid"},
-		{name: "openid error", path: "/oauth2.0/me", body: `callback({"error":100016,"error_description":"invalid token"});`, wantError: "100016: invalid token"},
+		{name: "openid error", path: "/oauth2.0/me", body: `callback({"error":100016,"error_description":"invalid token"});`, wantError: "provider rejected request"},
 		{name: "userinfo JSON", path: "/user/get_user_info", body: `{"ret":0,"nickname":"Nick","figureurl_qq_2":"large","figureurl_qq_1":"small"}`, want: "Nick,large,small"},
 		{name: "userinfo JSONP", path: "/user/get_user_info", body: `callback({"ret":0,"nickname":"Nick","figureurl_qq_1":"small"});`, want: "Nick,,small"},
-		{name: "userinfo error", path: "/user/get_user_info", body: `{"ret":-1,"msg":"denied"}`, wantError: "-1: denied"},
+		{name: "userinfo error", path: "/user/get_user_info", body: `{"ret":-1,"msg":"denied"}`, wantError: "user info request rejected"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status := tc.status

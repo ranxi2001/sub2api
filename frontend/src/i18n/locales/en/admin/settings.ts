@@ -409,7 +409,8 @@ export default {
       },
       qqConnect: {
         title: 'QQ Connect',
-        description: 'Configure Tencent QQ Connect for web sign-in.',
+        description: 'Configure Tencent QQ Connect sign-in and account linking. New accounts require email verification; when registration is closed, users can only link an existing account.',
+        searchKeywords: 'QQ login Tencent QQ Connect AppID AppKey App ID App Key callback redirect URL',
         enable: 'Enable QQ sign-in',
         appId: 'App ID',
         appKey: 'App Key',

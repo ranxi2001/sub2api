@@ -117,8 +117,9 @@ func (h *AuthHandler) QQOAuthCallback(c *gin.Context) {
 	secure := isRequestHTTPS(c)
 	clearQQOAuthCookies(c, secure)
 	clearOAuthPromoCodeCookie(c, secure)
+	// Callback errors and upstream failures must only expose fixed stage messages.
 	if providerErr := strings.TrimSpace(c.Query("error")); providerErr != "" {
-		redirectOAuthError(c, frontend, "provider_error", providerErr, c.Query("error_description"))
+		redirectOAuthError(c, frontend, "provider_error", "qq_authorization_failed", "QQ authorization failed")
 		return
 	}
 	code, state := strings.TrimSpace(c.Query("code")), strings.TrimSpace(c.Query("state"))
@@ -172,12 +173,12 @@ func (h *AuthHandler) QQOAuthCallback(c *gin.Context) {
 	client := qqOAuthClient{config: cfg, httpClient: httpClient}
 	accessToken, err := client.exchangeCode(ctx, code)
 	if err != nil {
-		redirectOAuthError(c, frontend, "provider_error", "qq_token_exchange_failed", singleLine(err.Error()))
+		redirectOAuthError(c, frontend, "provider_error", "qq_token_exchange_failed", "QQ token exchange failed")
 		return
 	}
 	openID, err := client.getOpenID(ctx, accessToken)
 	if err != nil {
-		redirectOAuthError(c, frontend, "provider_error", "qq_openid_fetch_failed", singleLine(err.Error()))
+		redirectOAuthError(c, frontend, "provider_error", "qq_openid_fetch_failed", "QQ identity lookup failed")
 		return
 	}
 	payload.Identity = service.PendingAuthIdentityKey{ProviderType: "qq", ProviderKey: cfg.AppID, ProviderSubject: openID}
@@ -193,7 +194,7 @@ func (h *AuthHandler) QQOAuthCallback(c *gin.Context) {
 	}
 	info, err := client.getUserInfo(ctx, accessToken, openID)
 	if err != nil {
-		redirectOAuthError(c, frontend, "provider_error", "qq_userinfo_fetch_failed", singleLine(err.Error()))
+		redirectOAuthError(c, frontend, "provider_error", "qq_userinfo_fetch_failed", "QQ profile lookup failed")
 		return
 	}
 

@@ -55,6 +55,12 @@
                   class="settings-tab-badge"
                 />
                 <NewFeatureBadge
+                  v-if="tab.key === 'security'"
+                  :notice-id="NEW_FEATURE_NOTICES.qqConnectLogin"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
                   v-if="tab.key === 'features'"
                   :notice-id="NEW_FEATURE_NOTICES.protocolFeatureSwitches"
                   :user-id="authStore.user?.id"
@@ -3582,8 +3588,9 @@
 
           <div class="card">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-              <h2 id="settings-section-qq-connect" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
+              <h2 id="settings-section-qq-connect" tabindex="-1" class="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.qqConnect.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.qqConnectLogin" :user-id="authStore.user?.id" />
               </h2>
               <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 {{ t("admin.settings.qqConnect.description") }}

@@ -754,7 +754,8 @@ async function handleSubmitTotpChallenge() {
 
 onMounted(async () => {
   const params = parseFragmentParams()
-  const legacyLogin = readLegacyFragmentLogin(params)
+  // QQ uses the browser-bound pending session; URL tokens are LinuxDo legacy only.
+  const legacyLogin = provider === 'linuxdo' ? readLegacyFragmentLogin(params) : null
   const legacyPendingToken = params.get('pending_oauth_token')?.trim() || ''
   const queryError = typeof route.query.error === 'string' ? route.query.error : ''
   const queryErrorDescription = typeof route.query.error_description === 'string' ? route.query.error_description : ''
