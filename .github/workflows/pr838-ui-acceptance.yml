@@ -83,6 +83,8 @@ jobs:
           printf '%s\n' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'Acquire::Retries "2";' | sudo tee /etc/apt/apt.conf.d/99-sub2api-ci-timeouts >/dev/null
           npm install --prefix "$RUNNER_TEMP/pr838-browser" --no-save --ignore-scripts playwright@1.56.1
           node "$RUNNER_TEMP/pr838-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Capture declared rate guard with actual Vue components and mock API
+        run: node tools/cost-guard-ui/capture.mjs "$EVIDENCE_DIR/cost-guard" "$SUB2API_PLAYWRIGHT_MODULE"
       - name: Build complete before and after applications with project Vite and CSS
         run: node .github/scripts/pr838-ui-build.mjs
       - name: Build isolated real backend and pre-pull dependencies
@@ -127,6 +129,8 @@ jobs:
             ${{ runner.temp }}/pr838-ui/*.txt
             ${{ runner.temp }}/pr838-ui/*.log
             ${{ runner.temp }}/pr838-ui/*.png
+            ${{ runner.temp }}/pr838-ui/cost-guard/*.png
+            ${{ runner.temp }}/pr838-ui/cost-guard/manifest.json
           if-no-files-found: error
           retention-days: 30
 
