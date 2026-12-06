@@ -13,6 +13,7 @@ enableAutoUnmount(afterEach)
 
 const {
   listUsers,
+  getLiveUsage,
   toggleStatus,
   deleteUser,
   showError,
@@ -23,6 +24,7 @@ const {
   getBatchUserAttributes
 } = vi.hoisted(() => ({
   listUsers: vi.fn(),
+  getLiveUsage: vi.fn(),
   toggleStatus: vi.fn(),
   deleteUser: vi.fn(),
   showError: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     users: {
       list: listUsers,
+      getLiveUsage,
       toggleStatus,
       delete: deleteUser
     },
@@ -95,10 +98,11 @@ const createAdminUser = (overrides: Partial<AdminUser> = {}): AdminUser => ({
 })
 
 const DataTableStub = {
-  props: ['columns', 'data', 'selectedKeys'],
+  props: ['columns', 'data', 'selectedKeys', 'loading'],
   emits: ['sort', 'update:selectedKeys'],
   template: `
     <div>
+      <div data-test="loading">{{ loading }}</div>
       <div data-test="columns">{{ columns.map(col => col.key).join(',') }}</div>
       <div data-test="row-order">{{ data.map(row => row.email).join(',') }}</div>
       <div data-test="row-state">{{ data.map(row => [row.id, row.status, row.current_concurrency].join(':')).join(',') }}</div>
@@ -119,6 +123,7 @@ const DataTableStub = {
         <slot name="cell-last_used_at" :value="row.last_used_at" :row="row" />
         <div :data-test="'actions-' + row.id"><slot name="cell-actions" :row="row" /></div>
         <div :data-test="'live-' + row.id"><slot name="cell-live_usage" :row="row" /></div>
+        <div :data-test="'concurrency-' + row.id"><slot name="cell-concurrency" :row="row" /></div>
         <div :data-test="'balance-' + row.id"><slot name="cell-balance" :row="row" :value="row.balance" /></div>
       </div>
     </div>
@@ -163,7 +168,7 @@ const mountBulkDeleteView = (realLiveTable = false) => mount(UsersView, {
       GroupBadge: true,
       Select: true,
       UserAttributesConfigModal: true,
-      UserConcurrencyCell: realLiveTable ? false : true,
+      UserConcurrencyCell: false,
       UserCreateModal: true,
       UserEditModal: true,
       BulkEditUserModal: true,
@@ -197,6 +202,7 @@ describe('admin UsersView', () => {
     localStorage.clear()
 
     listUsers.mockReset()
+    getLiveUsage.mockReset().mockResolvedValue({ snapshots: {} })
     toggleStatus.mockReset()
     deleteUser.mockReset()
     showError.mockReset()
@@ -256,6 +262,8 @@ describe('admin UsersView', () => {
     const contracts = readdirSync(contractDir).filter(name => name.endsWith('.json'))
     it.each(contracts)('renders actual handler serialization: %s', async (name) => {
       const payload = JSON.parse(readFileSync(join(contractDir, name), 'utf8'))
+      const sampledAt = payload.data.items[0]?.live_usage?.concurrency?.sampled_at
+      if (sampledAt) { vi.useFakeTimers(); vi.setSystemTime(new Date(sampledAt)) }
       listUsers.mockResolvedValue(payload.data)
       const wrapper = mountBulkDeleteView(true)
       await flushPromises()
@@ -276,29 +284,178 @@ describe('admin UsersView', () => {
     expect(wrapper.find('[data-notice="user-live-load-initial-announcement"]').exists()).toBe(true)
   })
 
-  it('refreshes at most once a minute and pauses for hidden pages or columns', async () => {
+  it.each([
+    { current_concurrency: 0, concurrency_available: false, current_rpm: null },
+    { current_concurrency: undefined, concurrency_available: undefined, current_rpm: undefined }
+  ])('shows unavailable metrics without keeping the table loading: %j', async (metrics) => {
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser(metrics)], total: 1, pages: 1 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    expect(wrapper.get('[data-test="concurrency-42"]').text()).toBe('—')
+    expect(wrapper.get('[data-test="live-42"]').text()).toContain('— / ∞')
+    expect(wrapper.get('[data-test="live-42"]').findComponent({ name: 'UserConcurrencyCell' }).exists()).toBe(false)
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('recovers from unavailable metrics and preserves measured zero and legacy responses', async () => {
+    listUsers.mockResolvedValueOnce({
+      items: [createAdminUser({ concurrency_available: false, current_rpm: null })], total: 1, pages: 1
+    })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="concurrency-42"]').text()).toBe('—')
+    for (const availability of [true, undefined]) {
+      listUsers.mockResolvedValueOnce({
+        items: [createAdminUser({ concurrency_available: availability, current_rpm: 0, rpm_limit: 60 })], total: 1, pages: 1
+      })
+      await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="concurrency-42"]').findComponent({ name: 'UserConcurrencyCell' }).props('current')).toBe(0)
+      expect(wrapper.get('[data-test="live-42"]').text()).toContain('0 / 60')
+      expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    }
+  })
+
+  it('ends loading and shows list failures, then permits recovery', async () => {
+    let rejectList!: (reason: Error) => void
+    listUsers.mockImplementationOnce(() => new Promise((_, reject) => { rejectList = reject }))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('true')
+    rejectList(new Error('list unavailable'))
+    await flushPromises()
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    expect(showError).toHaveBeenCalledWith('list unavailable')
+    await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+  })
+
+  it('renders the base list while secondary usage data is still pending', async () => {
+    vi.useFakeTimers()
+    // Usage is opt-in; keep the other default-hidden columns hidden.
+    localStorage.setItem('user-column-settings-version', '3')
+    localStorage.setItem('user-hidden-columns', JSON.stringify([
+      'notes', 'groups', 'subscriptions', 'concurrency',
+      'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity',
+      'balance_platform_quota'
+    ]))
+    getBatchUsersUsage.mockImplementationOnce(() => new Promise(() => {}))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="columns"]').text().split(',')).toContain('usage')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(getBatchUsersUsage).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it.each(['success', 'failure'])('ignores a superseded list %s while keeping the current request loading', async (outcome) => {
+    let finishOld!: (data: unknown) => void
+    let failOld!: (reason: Error) => void
+    let finishNew!: (data: unknown) => void
+    listUsers.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finishOld = resolve
+      failOld = reject
+    }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    const oldSignal = listUsers.mock.calls[0][3].signal as AbortSignal
+    listUsers.mockImplementationOnce(() => new Promise(resolve => { finishNew = resolve }))
+    await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+    expect(oldSignal.aborted).toBe(true)
+    if (outcome === 'success') finishOld({ items: [createAdminUser({ email: 'stale@example.test' })], total: 1, pages: 1 })
+    else failOld(new Error('late failure from cancelled request'))
+    await flushPromises()
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('true')
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('')
+    expect(showError).not.toHaveBeenCalled()
+    finishNew({ items: [createAdminUser()], total: 1, pages: 1 })
+    await flushPromises()
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    const currentSignal = listUsers.mock.calls[1][3].signal as AbortSignal
+    wrapper.unmount()
+    expect(currentSignal.aborted).toBe(true)
+  })
+
+  it('refreshes only metrics and pauses for hidden pages or columns', async () => {
     vi.useFakeTimers()
     const hiddenSpy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     const wrapper = mountBulkDeleteView()
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(59_999)
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
     expect(listUsers).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(listUsers).toHaveBeenCalledTimes(2)
     hiddenSpy.mockReturnValue(true)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(listUsers).toHaveBeenCalledTimes(2)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
     wrapper.unmount()
     hiddenSpy.mockReturnValue(false)
-    localStorage.setItem('user-hidden-columns', JSON.stringify(['live_usage']))
+    localStorage.setItem('user-hidden-columns', JSON.stringify(['live_usage', 'concurrency']))
     const hidden = mountBulkDeleteView()
     await flushPromises()
-    const calls = listUsers.mock.calls.length
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(listUsers).toHaveBeenCalledTimes(calls)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
     hidden.unmount()
+  })
+
+  it.each(['live_usage', 'concurrency'])('keeps polling when only %s is hidden', async (column) => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('user-column-settings-version', '3')
+    localStorage.setItem('user-hidden-columns', JSON.stringify([column]))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('keeps the real table visible while metrics hang and avoids overlapping polls', async () => {
+    vi.useFakeTimers()
+    getLiveUsage.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountBulkDeleteView(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(listUsers).toHaveBeenCalledTimes(calls)
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    const signal = getLiveUsage.mock.calls[0][1] as AbortSignal
+    wrapper.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+
+  it('ignores an old metrics response after the list reloads', async () => {
+    let finish!: (value: unknown) => void
+    getLiveUsage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 99, email: 'new@example.test' })], total: 1, pages: 1 })
+    await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+    await flushPromises()
+    finish({ snapshots: { 42: { concurrency: { value: 777 }, rpm: { value: 777 } } } })
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-order"]').text()).toContain('new@example.test')
+    expect(wrapper.get('[data-test="row-state"]').text()).not.toContain('777')
+  })
+
+  it('keeps user management available when metrics fail', async () => {
+    getLiveUsage.mockRejectedValue(new Error('timeout'))
+    const wrapper = mountBulkDeleteView(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
+    expect(showError).not.toHaveBeenCalled()
   })
 
   it('cancels bulk deletion without deleting or clearing selected users', async () => {

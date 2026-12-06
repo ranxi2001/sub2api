@@ -164,3 +164,23 @@ func TestUserLiveLoadRegionalFailureCancellationAndFailOpen(t *testing.T) {
 		})
 	}
 }
+
+func TestUserLiveLoadRegionalBatchCountsMatchAuthority(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		t.Run(fmt.Sprint(local), func(t *testing.T) {
+			c := userLiveLoadRegionalCache(t, local)
+			id := time.Now().UnixNano()
+			users := []service.UserWithConcurrency{{ID: id}, {ID: id + 1}, {ID: id + 2}}
+			for _, u := range users[:2] {
+				acquireUserLiveLoadResource(t, c, "user", u.ID, fmt.Sprint(u.ID))
+			}
+			counts, err := c.userDisplayCounts(context.Background(), users)
+			require.NoError(t, err)
+			for _, u := range users {
+				expected, err := c.count(context.Background(), "user", u.ID)
+				require.NoError(t, err)
+				require.Equal(t, expected, counts[u.ID])
+			}
+		})
+	}
+}

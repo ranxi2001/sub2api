@@ -102,7 +102,20 @@ export interface User {
   deleted_at?: string | null
 }
 
+export interface UserDisplayMetric {
+  value: number | null
+  sampled_at: string | null
+  stale: boolean
+}
+export interface UserDisplaySnapshot {
+  concurrency: UserDisplayMetric
+  rpm: UserDisplayMetric
+  refreshing: boolean
+}
+
 export interface AdminUser extends User {
+  live_usage?: UserDisplaySnapshot
+
   auto_credit_outstanding?: string
   // 管理员备注（普通用户接口不返回）
   notes: string

@@ -26,7 +26,8 @@ const rows = await Promise.all(scenarios.map(async (name, index) => {
   return { ...payload.data.items[0], id: 101 + index, email: `${name}@example.test`, username: name }
 }))
 await fs.mkdir(output, { recursive: true })
-const evidence = { synthetic: true, paidRequests: 0, liveApiCalls: 0, sources: [], checks: [] }
+const captureTime = Math.max(...rows.flatMap(row => [row.live_usage?.concurrency?.sampled_at, row.live_usage?.rpm?.sampled_at]).filter(Boolean).map(value => Date.parse(value)))
+const evidence = { captureTime, synthetic: true, paidRequests: 0, liveApiCalls: 0, sources: [], checks: [] }
 const browser = await chromium.launch({ headless: true })
 
 async function capture(root, sha, label) {
@@ -43,7 +44,7 @@ async function capture(root, sha, label) {
   const prefix = 'virtual:user-live-review/'
   const modules = {
     api: `export const adminAPI = {
-      users: { list: async () => ({ items: ${JSON.stringify(rows)}, total: ${rows.length}, pages: 1, page: 1, page_size: 20 }) },
+      users: { getLiveUsage: async () => ({ snapshots: {} }), list: async () => ({ items: ${JSON.stringify(rows)}, total: ${rows.length}, pages: 1, page: 1, page_size: 20 }) },
       groups: { getAll: async () => [], getAllIncludingInactive: async () => [] },
       dashboard: { getBatchUsersUsage: async () => ({ stats: {} }) },
       userAttributes: { listEnabledDefinitions: async () => [], getBatchUserAttributes: async () => ({ values: {} }) }
@@ -94,11 +95,13 @@ async function capture(root, sha, label) {
   try {
     await server.listen()
     context = await browser.newContext({ viewport: { width: 1440, height: 1100 } })
-    await context.addInitScript(() => {
+    await context.addInitScript(captureTime => {
+      // Render the captured handler samples at their observation time, then age them explicitly.
+      Date.now = () => captureTime
       // Keep table focus identical on both fixed sources; no product CSS overlays.
       localStorage.setItem('user-hidden-columns', JSON.stringify(['notes', 'role', 'groups', 'subscriptions', 'balance', 'balance_platform_quota', 'usage', 'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity', 'concurrency', 'status', 'last_active_at', 'last_used_at', 'created_at']))
       localStorage.setItem('user-column-settings-version', '3')
-    })
+    }, captureTime)
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
@@ -120,7 +123,7 @@ async function capture(root, sha, label) {
     await page.setViewportSize({ width: 390, height: 1000 })
     await page.locator('[data-field="live_usage"]').first().waitFor()
     const mobile = page.locator('[data-field="live_usage"] [data-testid="new-feature-badge"]')
-    assert.equal(await mobile.count(), label === 'before' ? 0 : rows.length)
+    assert.equal(await mobile.count(), rows.length)
     for (const dark of [false, true]) {
       await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
       await page.screenshot({ path: path.join(output, `${label}-mobile-${dark ? 'dark' : 'light'}.png`), fullPage: true })
@@ -137,6 +140,13 @@ async function capture(root, sha, label) {
       // A later unrelated announcement is independent of the dismissed IDs.
       assert.equal(await page.evaluate(() => window.userLiveReview.notices.isDismissed(41, 'user-live-review-future-fixture')), false)
       await page.screenshot({ path: path.join(output, 'after-shared-dismissal.png'), fullPage: true })
+      await page.evaluate(now => { Date.now = () => now }, captureTime + 16_000)
+      await page.getByText('旧快照 · 待更新').first().waitFor()
+      await page.screenshot({ path: path.join(output, 'after-stale-snapshot.png'), fullPage: true })
+      await page.evaluate(now => { Date.now = () => now }, captureTime + 61_000)
+      await page.waitForFunction(() => !document.body.textContent.includes('旧快照 · 待更新'))
+      await page.screenshot({ path: path.join(output, 'after-expired-snapshot.png'), fullPage: true })
+      evidence.checks.push('stale-sample-marked', 'expired-values-hidden')
       evidence.checks.push('mobile-visible', 'mobile-dismiss-all', 'desktop-shared-dismissal', 'reload-persistence', 'independent-future-id', 'unknown-is-not-zero')
     }
     assert.deepEqual(errors, [])

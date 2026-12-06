@@ -589,7 +589,10 @@ export default {
         rpmLimitPlaceholder: '0 = unlimited',
         rpmLimitHint: 'Max requests per minute for this user; 0 = unlimited. Acts as a fallback only when the group has no rpm_limit set.'
       },
-      liveUsageHint: 'Refreshes this page once per minute. Concurrency shows used / limit. RPM shows the existing user limiter count / limit, resets each calendar minute and may include rejected attempts. Zero limits mean unlimited (∞); usage is still counted. Requests rejected by the earlier group check are excluded.',
+      liveUsagePending: 'Updating',
+      liveUsageCached: 'Cached',
+      liveUsageStale: 'Previous sample · awaiting update',
+      liveUsageHint: 'Cached observations refresh on demand, stay fresh for 15 seconds and expire after 60 seconds. Hover the status for sample times. Concurrency shows used / limit. RPM is the user limiter count / limit, resets each calendar minute and may include rejected attempts, excluding earlier group-check rejections. Zero limits mean unlimited (∞).',
       liveConcurrency: 'Concurrency',
       liveUsageUnavailable: 'Unavailable',
       columns: {

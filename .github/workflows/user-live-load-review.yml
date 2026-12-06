@@ -9,6 +9,8 @@ on:
       - 'backend/internal/repository/*regional*live*'
       - 'backend/internal/repository/user_live_load*'
       - 'backend/internal/handler/admin/user*'
+      - 'backend/internal/service/admin_user.go'
+      - 'backend/internal/service/admin_service_list_users_test.go'
       - 'backend/internal/service/ops_concurrency.go'
       - 'frontend/src/components/user/UserLiveUsageCell.vue'
       - 'frontend/src/components/user/__tests__/UserLiveUsageCell.spec.ts'
@@ -50,7 +52,7 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
       SUB2API_TEST_POSTGRES_DSN: postgres://fixture:fixture@127.0.0.1:15432/sub2api_test?sslmode=disable&TimeZone=UTC
       SUB2API_TEST_REDIS_URL: redis://127.0.0.1:16379/0
-      USER_LIVE_LOAD_BASE: 321f11c1a4d23302961c223ac030fd09e3f9e6e8
+      USER_LIVE_LOAD_BASE: 8f89b4cb98d14f531847e4f6f2ba6d3b558e55bf
       USER_LIVE_LOAD_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v6
@@ -75,7 +77,7 @@ jobs:
         working-directory: backend
         run: |
           set -o pipefail
-          go test -race -tags=unit ./internal/handler/admin ./internal/repository ./internal/service -run '^(TestUserLiveLoad|TestUnlimitedUser|TestAcquireUserSlot_|TestCreateLiveCall|TestAcquireLiveLeaseForIdentity)' -count=1 -v -timeout=10m 2>&1 | tee "$USER_LIVE_LOAD_EVIDENCE/unit.log"
+          go test -race -tags=unit ./internal/handler/admin ./internal/repository ./internal/service -run '^(TestUserDisplay|TestUserLiveLoad|TestUserListLoadBudget|TestAdminService_ListUsers|TestUnlimitedUser|TestAcquireUserSlot_|TestCreateLiveCall|TestAcquireLiveLeaseForIdentity)' -count=1 -v -timeout=10m 2>&1 | tee "$USER_LIVE_LOAD_EVIDENCE/unit.log"
           test "$(find "$USER_LIVE_LOAD_CONTRACT_DIR" -name '*.json' | wc -l)" -eq 8
       - name: Real PostgreSQL and Redis primary and local Live lifecycle
         working-directory: backend

@@ -586,7 +586,7 @@
           </template>
           <template #cell-live_usage="{ row }">
             <div class="flex items-start gap-1">
-              <UserLiveUsageCell :user="row" />
+              <UserLiveUsageCell :user="row" :now="liveUsageNow" />
               <span class="md:hidden">
                 <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.userLiveLoad" :user-id="creditAuth.user?.id" compact />
               </span>
@@ -595,9 +595,11 @@
 
           <template #cell-concurrency="{ row }">
             <UserConcurrencyCell
-              :current="row.current_concurrency ?? 0"
+              v-if="displayConcurrency(row) != null"
+              :current="displayConcurrency(row)!"
               :max="row.concurrency"
             />
+            <span v-else :title="t('admin.users.liveUsageUnavailable')">—</span>
           </template>
 
           <template #cell-status="{ value }">
@@ -1616,11 +1618,48 @@ const handleAttributesModalClose = async () => {
 }
 
 let usersViewActive = true
-let lastUsersLoadAt = 0
+const liveUsageNow = ref(Date.now())
+let liveUsageController: AbortController | null = null
+let usersLoadSeq = 0
+
+const displayConcurrency = (user: AdminUser): number | null => {
+  if (!user.live_usage) return user.concurrency_available === false ? null : user.current_concurrency ?? null
+  const sample = user.live_usage.concurrency
+  return sample.sampled_at && liveUsageNow.value - Date.parse(sample.sampled_at) < 60_000 ? sample.value : null
+}
+
+const refreshLiveUsage = async () => {
+  liveUsageNow.value = Date.now()
+  if (!usersViewActive || document.hidden || (hiddenColumns.has('live_usage') && hiddenColumns.has('concurrency')) || loading.value || liveUsageController) return
+  const ids = users.value.map(user => user.id)
+  if (!ids.length) return
+  const seq = usersLoadSeq
+  const controller = new AbortController()
+  liveUsageController = controller
+  try {
+    const { snapshots } = await adminAPI.users.getLiveUsage(ids, controller.signal)
+    if (controller.signal.aborted || seq !== usersLoadSeq || !usersViewActive) return
+    users.value = users.value.map(user => {
+      const sample = snapshots[user.id]
+      return sample ? {
+        ...user, live_usage: sample,
+        current_concurrency: sample.concurrency.value ?? 0,
+        concurrency_available: sample.concurrency.value != null,
+        current_rpm: sample.rpm.value
+      } : user
+    })
+  } catch {
+    // Retain dated samples; the cell expires them even if this endpoint fails.
+  } finally {
+    if (liveUsageController === controller) liveUsageController = null
+  }
+}
 let liveUsageTimer: ReturnType<typeof setInterval> | undefined
 
 const loadUsers = async () => {
-  lastUsersLoadAt = Date.now()
+  usersLoadSeq++
+  liveUsageController?.abort()
+  liveUsageController = null
   abortController?.abort()
   const currentAbortController = new AbortController()
   abortController = currentAbortController
@@ -1672,6 +1711,7 @@ const loadUsers = async () => {
       }, 50)
     }
   } catch (error: any) {
+    if (signal.aborted) return
     const errorInfo = error as { name?: string; code?: string }
     if (errorInfo?.name === 'AbortError' || errorInfo?.name === 'CanceledError' || errorInfo?.code === 'ERR_CANCELED') {
       return
@@ -1682,6 +1722,7 @@ const loadUsers = async () => {
   } finally {
     if (abortController === currentAbortController) {
       loading.value = false
+      void refreshLiveUsage()
     }
   }
 }
@@ -1933,10 +1974,8 @@ onMounted(async () => {
   loadSavedColumns()
   loadUsers()
   liveUsageTimer = setInterval(() => {
-    if (document.hidden || hiddenColumns.has('live_usage') || loading.value) return
-    if (Date.now() - lastUsersLoadAt < 60_000) return
-    void loadUsers()
-  }, 60_000)
+    void refreshLiveUsage()
+  }, 5_000)
   if (hasVisibleGroupsColumn.value || visibleFilters.has('group')) {
     loadAllGroups()
   }
@@ -1950,6 +1989,7 @@ onMounted(async () => {
 onUnmounted(() => {
   usersViewActive = false
   clearInterval(liveUsageTimer)
+  liveUsageController?.abort()
   document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('scroll', handleScroll, true)
   clearTimeout(searchTimeout)
