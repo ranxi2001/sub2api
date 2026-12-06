@@ -6,6 +6,17 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { getAutoConfig } from '@/api/admin/autoConfig'
 import { defaultExcelBPSDefaults } from '@/utils/excelBPSDefaults'
+// The independently tested guard card has its own read endpoint; this editor
+// suite must not issue real XHRs or reuse unrelated account-list payloads.
+vi.mock('@/api/admin/costGuard', () => ({
+  getCostGuard: vi.fn().mockResolvedValue({
+    config: { enabled: false, auto_resume: true, max_rate_multiplier: 0, max_age_seconds: 900, hysteresis_percent: 5 },
+    revision: '2026-12-06T12:00:00Z',
+    evaluation: { status: 'disabled', reason: 'disabled', source: 'sub2api.effective_rate_multiplier', held: false }
+  }),
+  saveCostGuard: vi.fn()
+}))
+
 vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn() }))
 beforeEach(() => { setActivePinia(createPinia()); vi.mocked(getAutoConfig).mockResolvedValue({ excel_bps: defaultExcelBPSDefaults() } as Awaited<ReturnType<typeof getAutoConfig>>) })
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

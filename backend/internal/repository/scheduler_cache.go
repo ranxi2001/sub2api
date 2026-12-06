@@ -1835,6 +1835,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		return nil
 	}
 	keys := []string{
+		service.UpstreamCostGuardStateExtraKey,
 		service.OAuthDegradationActionExtraKey,
 		// Images candidate authorization runs before full-account hydration.
 		service.ExtraImageModelsKey,

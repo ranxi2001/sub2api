@@ -109,12 +109,14 @@ func stripCodexFingerprintSeedFromExtraUpdate(extra map[string]any) map[string]a
 	_, seedExists := extra["codex_fingerprint_seed"]
 	_, admissionExists := extra[service.OpenAITwoFAAdmissionExtraKey]
 	_, degradationExists := extra[service.OAuthDegradationActionExtraKey]
-	if !seedExists && !admissionExists && !degradationExists {
+	_, costGuardExists := extra[service.UpstreamCostGuardExtraKey]
+	_, costGuardStateExists := extra[service.UpstreamCostGuardStateExtraKey]
+	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists {
 		return extra
 	}
 	stripped := make(map[string]any, len(extra)-1)
 	for key, value := range extra {
-		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey {
+		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey {
 			continue
 		}
 		stripped[key] = value
@@ -196,6 +198,8 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 	}
 	account.Extra = copyJSONMap(account.Extra)
 	delete(account.Extra, service.OAuthDegradationActionExtraKey)
+	delete(account.Extra, service.UpstreamCostGuardExtraKey)
+	delete(account.Extra, service.UpstreamCostGuardStateExtraKey)
 	if account.Platform == service.PlatformDeepseek {
 		delete(account.Extra, "deepseek_tools_supported")
 	}
@@ -983,7 +987,7 @@ func lockAndMergeAccountProbeExtra(
 	// Isolation is server-owned. A normal save must use the latest value read
 	// under this row lock, including absence after a legitimate restoration.
 	// Never revive, erase or replace it from a client/service snapshot.
-	for _, key := range []string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey} {
+	for _, key := range []string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey, service.UpstreamCostGuardExtraKey, service.UpstreamCostGuardStateExtraKey} {
 		delete(extra, key)
 		if state, exists := currentExtra[key]; exists {
 			if extra == nil {

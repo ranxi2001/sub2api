@@ -293,7 +293,7 @@ func (a *Account) IsSchedulable() bool {
 	if a.IsGateway() || a.Platform == PlatformGateway {
 		return false
 	}
-	if !a.IsActive() || !a.Schedulable || a.PerformancePaused {
+	if !a.IsActive() || !a.Schedulable || a.PerformancePaused || HasUpstreamCostGuardHold(a.Extra) {
 		return false
 	}
 	now := time.Now()
