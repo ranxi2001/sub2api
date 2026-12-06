@@ -122,6 +122,7 @@ func TestGatewayPathContractPreservesEncodedCanonical(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, before.Code)
 		expected := probe.last(t)
 		probe.reset()
+		req = httptest.NewRequest(method, path+"?trace=%2F", strings.NewReader(`{}`))
 		after := httptest.NewRecorder()
 		h.ServeHTTP(after, req)
 		require.Equal(t, before.Code, after.Code)
