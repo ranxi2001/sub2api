@@ -4,13 +4,17 @@ on:
     inputs:
       scenario:
         type: choice
-        options: [pr838, gateway-models]
+        options: [pr838, gateway-models, observer-navigation]
         default: gateway-models
         description: Actual application acceptance scenario
       candidate:
         type: string
         required: true
         description: Exact candidate commit SHA (must match the dispatched workflow ref)
+      baseline:
+        type: string
+        required: false
+        description: Exact before commit for observer-navigation evidence
   pull_request:
     branches: [production]
     paths:
@@ -26,6 +30,54 @@ concurrency:
   group: pr838-ui-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  observer-navigation:
+    if: github.event_name == 'workflow_dispatch' && inputs.scenario == 'observer-navigation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.candidate }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require immutable candidate and baseline
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          BASELINE: ${{ inputs.baseline }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BASELINE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$CANDIDATE" = "$WORKFLOW_SHA"
+          git cat-file -e "$BASELINE^{commit}"
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Prepare locked components and browser
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          npm install --prefix "$RUNNER_TEMP/observer-browser" --no-save --ignore-scripts playwright@1.56.1
+          node "$RUNNER_TEMP/observer-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verify actual observer navigation before and after
+        env:
+          BASELINE: ${{ inputs.baseline }}
+        run: node tools/observer-navigation/capture.mjs "$BASELINE" "$RUNNER_TEMP/observer-evidence" "$RUNNER_TEMP/observer-browser/node_modules/playwright/index.mjs"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: observer-navigation-${{ inputs.candidate }}
+          path: |
+            ${{ runner.temp }}/observer-evidence/*.png
+            ${{ runner.temp }}/observer-evidence/manifest.json
+          if-no-files-found: error
+          retention-days: 30
   administration:
     if: github.event_name == 'pull_request' || inputs.scenario == 'pr838'
     runs-on: ubuntu-24.04

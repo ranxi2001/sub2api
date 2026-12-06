@@ -118,6 +118,7 @@ describe('feature route guard', () => {
     authStore.isAuthenticated = true
     authStore.isAdmin = false
     authStore.isObserver = false
+    authStore.canManageAccounts = false
     appStore.backendModeEnabled = false
     authStore.isSimpleMode = false
     appStore.publicSettingsLoaded = false
@@ -144,6 +145,23 @@ describe('feature route guard', () => {
     const user = runGuard({}, '/usage')
     await user.navigation
     expect(user.next).toHaveBeenCalledWith('/login')
+  })
+
+  it.each([false, true])('allows observer personal pages and scoped account management in normal mode (simple=%s)', async simple => {
+    Object.assign(authStore, { isObserver: true, canManageAccounts: true, isSimpleMode: simple })
+    for (const path of ['/dashboard', '/keys', '/usage', '/profile']) {
+      const own = runGuard({}, path)
+      await own.navigation
+      expect(own.next).toHaveBeenCalledWith()
+    }
+    const accounts = runGuard({ requiresAccountManagement: true }, '/admin/accounts')
+    await accounts.navigation
+    expect(accounts.next).toHaveBeenCalledWith()
+    for (const path of ['/admin/users', '/admin/settings', '/admin/usage']) {
+      const admin = runGuard({ requiresAdmin: true }, path)
+      await admin.navigation
+      expect(admin.next).toHaveBeenCalledWith('/dashboard')
+    }
   })
 
   it('waits for the first public-settings request before deciding payment access', async () => {

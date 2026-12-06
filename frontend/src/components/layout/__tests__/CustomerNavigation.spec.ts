@@ -95,18 +95,63 @@ describe('customer navigation rendered behavior', () => {
     await flushPromises()
     expect(toggle.attributes('aria-expanded')).toBe('true')
   })
-  it('preserves simple mode and excludes observer and backend-only customers from search', async () => {
+  it('preserves simple mode and excludes backend-only customers from search', async () => {
     fixture.auth.isSimpleMode = true
     await setup(true)
     expect(paths()).toContain('/connect')
     for (const path of ['/usage', '/purchase', '/billing', '/redeem']) expect(paths()).not.toContain(path)
-    fixture.auth.isObserver = true
-    await flushPromises()
-    expect(wrapper!.find('[data-customer-section]').exists()).toBe(false)
-    expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
-    fixture.auth.isObserver = false
     fixture.app.backendModeEnabled = true
     await flushPromises()
+    expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
+  })
+  it.each(['admin', 'user', 'observer'].flatMap(role => [false, true].flatMap(backend =>
+    [false, true].map(simple => ({ role, backend, simple }))
+  )))('keeps permitted personal links for $role (backend=$backend, simple=$simple)', async ({ role, backend, simple }) => {
+    Object.assign(fixture.auth, { isAdmin: role === 'admin', isObserver: role === 'observer', isSimpleMode: simple })
+    fixture.app.backendModeEnabled = backend
+    await setup(true)
+    const visible = paths()
+    const personal = role === 'admin' ? !simple : !backend
+    expect(visible.filter(value => value === '/keys')).toHaveLength(role === 'admin' || personal ? 1 : 0)
+    expect(visible.filter(value => value === '/profile')).toHaveLength(personal ? 1 : 0)
+    const usage = role === 'observer' || (role === 'admin' ? !simple : !backend && !simple)
+    expect(visible.filter(value => value === '/usage')).toHaveLength(usage ? 1 : 0)
+    expect(visible.includes('/admin/accounts')).toBe(role !== 'user')
+    expect(visible.includes('/admin/users')).toBe(role === 'admin' && !simple)
+    expect(wrapper!.find('[data-customer-section]').exists()).toBe(role !== 'admin' && !backend)
+    expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(role === 'admin' || !backend)
+    if (role === 'observer') {
+      expect(visible.filter(path => path?.startsWith('/admin/'))).toEqual(['/admin/accounts'])
+      expect(visible.includes('/dashboard')).toBe(!backend)
+      if (backend) expect(visible).toEqual(['/admin/accounts', '/usage'])
+    }
+  })
+  it('keeps observer search aligned with permitted navigation and feature switches', async () => {
+    fixture.auth.isObserver = true
+    Object.assign(fixture.app.cachedPublicSettings, { payment_enabled: false, subscription_enabled: false, support_ticket_enabled: false })
+    await setup(true)
+    for (const path of ['/keys', '/usage', '/profile', '/admin/accounts']) expect(paths()).toContain(path)
+    for (const path of ['/purchase', '/orders', '/subscriptions', '/support-tickets']) expect(paths()).not.toContain(path)
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    const options = document.querySelector('[role=listbox]')!.textContent!
+    for (const label of ['账号管理', 'API 密钥', '使用记录', '个人资料']) expect(options).toContain(label)
+    for (const label of ['我的订单', '我的订阅', '工单', '系统设置', '用户管理']) expect(options).not.toContain(label)
+  })
+  it('keeps observer usage reachable in simple icon mode and closes mobile navigation on selection', async () => {
+    Object.assign(fixture.auth, { isObserver: true, isSimpleMode: true })
+    const router = await setup(true)
+    Object.assign(fixture.app, { sidebarCollapsed: true, mobileOpen: true })
+    await flushPromises()
+    for (const path of ['/keys', '/usage', '/profile']) expect(wrapper!.get(`nav a[href="${path}"]`).isVisible()).toBe(true)
+    expect(wrapper!.get('nav a[href="/usage"]').attributes('aria-label')).toBe('使用记录')
+    await wrapper!.get('nav a[href="/usage"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/usage')
+    await vi.waitFor(() => expect(fixture.app.mobileOpen).toBe(false))
+    fixture.app.backendModeEnabled = true
+    await flushPromises()
+    expect(paths()).toEqual(['/admin/accounts', '/usage'])
     expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
   })
   it('shows and persists independent admin notices without reviving older dismissed features', async () => {

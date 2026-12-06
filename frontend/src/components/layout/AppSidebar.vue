@@ -326,7 +326,8 @@ const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
-const showCustomerNavigation = computed(() => !isAdmin.value && !authStore.isObserver && !appStore.backendModeEnabled)
+// Observers keep their personal pages alongside scoped account management.
+const showCustomerNavigation = computed(() => !isAdmin.value && !appStore.backendModeEnabled)
 const sidebarNavRef = ref<HTMLElement | null>(null)
 // Follows the real `dark` class on <html>; main.ts applies the saved choice or the site default.
 const { isDark, toggle: toggleTheme } = useSiteColorMode()
@@ -1053,9 +1054,12 @@ const adminNavItems = computed((): NavItem[] => {
 const searchNavItems = computed(() => isAdmin.value ? [
   ...adminNavItems.value,
   ...(authStore.isSimpleMode ? [] : personalNavItems.value)
-] : showCustomerNavigation.value ? customerNavSections.value.map(section => ({
-  path: `#customer-${section.id}`, label: section.label, expandOnly: true, children: section.items
-})) : [])
+] : showCustomerNavigation.value ? [
+  ...(authStore.isObserver ? [{ path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon }] : []),
+  ...customerNavSections.value.map(section => ({
+    path: `#customer-${section.id}`, label: section.label, expandOnly: true, children: section.items
+  }))
+] : [])
 
 function toggleSidebar() {
   appStore.toggleSidebar()
