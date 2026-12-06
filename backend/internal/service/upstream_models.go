@@ -843,6 +843,9 @@ func (s *AccountTestService) fetchUpstreamModelListWithObservation(ctx context.C
 }
 
 func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, account *Account) ([]string, []byte, *http.Request, error) {
+	if err := account.ValidateInitialProxy(); err != nil {
+		return nil, nil, nil, err
+	}
 	if s == nil {
 		return nil, nil, nil, newUpstreamModelSyncConfigError("Account test service is not configured", nil)
 	}

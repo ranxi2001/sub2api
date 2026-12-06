@@ -77,7 +77,7 @@ func (s *OpenAIGatewayService) harvestTicketConfig(ctx context.Context) config.O
 }
 
 func (s *OpenAIGatewayService) freshHarvestAccount(ctx context.Context, account *Account, model string) (*Account, bool) {
-	if ctx.Err() != nil || account == nil || openAICodexSkipHarvest(account) || !s.openAICodexTicketEnabledContext(ctx) {
+	if ctx.Err() != nil || account == nil || account.RequireInitialProxy() || openAICodexSkipHarvest(account) || !s.openAICodexTicketEnabledContext(ctx) {
 		return nil, false
 	}
 	if s.codexHarvest != nil {
@@ -91,7 +91,7 @@ func (s *OpenAIGatewayService) freshHarvestAccount(ctx context.Context, account 
 			return nil, false
 		}
 	}
-	if !isOpenAICodexTicketAccount(account, model) || account.IsRateLimited() || openAICodexSkipHarvest(account) || s.codexTicketChatHeld(account.ID) || s.ticketProbeCoolingDown(account.ID, model, time.Now()) {
+	if account.RequireInitialProxy() || !isOpenAICodexTicketAccount(account, model) || account.IsRateLimited() || openAICodexSkipHarvest(account) || s.codexTicketChatHeld(account.ID) || s.ticketProbeCoolingDown(account.ID, model, time.Now()) {
 		return nil, false
 	}
 	cfg := s.openAICodexTicketConfig()
@@ -137,6 +137,9 @@ func pinnedHarvestNode(nodes []mihomo.HarvestNode, ticket *openAICodexTicket, tr
 }
 
 func (s *OpenAIGatewayService) prepareHarvestAttempt(ctx context.Context, account *Account, model, proxy string, tried map[string]bool, controls CodexHarvestControls) (codexHarvestAttempt, bool) {
+	if account.RequireInitialProxy() {
+		return codexHarvestAttempt{}, false
+	}
 	a := codexHarvestAttempt{proxy: proxy, release: func() {}}
 	pinned := s.lookupOpenAICodexTicket(account, model)
 	if pinned != nil && strings.TrimSpace(pinned.HarvestProxyURL) != "" && (!controls.NodeMemoryEnabled || s.codexHarvest == nil) {
@@ -235,6 +238,9 @@ func (s *OpenAIGatewayService) waitHarvestPace(ctx context.Context, _ CodexHarve
 }
 
 func (s *OpenAIGatewayService) reserveHarvestRequest(ctx context.Context, account *Account, model string, round *codexHarvestRound, learning bool) bool {
+	if account.RequireInitialProxy() {
+		return false
+	}
 	controls, _ := s.harvestControls(ctx)
 	if learning && !controls.NodeMemoryEnabled {
 		return false

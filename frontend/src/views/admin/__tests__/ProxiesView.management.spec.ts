@@ -15,6 +15,11 @@ const mountView = () => shallowMount(ProxiesView, { global: { plugins: [createPi
 beforeEach(() => { vi.clearAllMocks(); route.hash = ''; list.mockResolvedValue({ items: [], total: 0, pages: 1 }) })
 afterEach(() => wrapper?.unmount())
 describe('IP management navigation', () => {
+  it('exposes daily OAuth usage as a separate IP management column', async () => {
+    wrapper = mountView(); await flushPromises()
+    const columns = wrapper.findComponent({ name: 'DataTable' }).props('columns')
+    expect(columns).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'oauth_usage_today', label: 'autoConfig.staticProxy.todayCount' })]))
+  })
   it('opens harvest exit settings in IP management', async () => {
     route.hash = '#harvest'; wrapper = mountView(); await flushPromises()
     expect(wrapper.findComponent({ name: 'HarvestProxySettings' }).exists()).toBe(true)

@@ -331,16 +331,25 @@ func (s *OpenAIGatewayService) pinCodexTicketWSAcquire(ctx context.Context, head
 
 func (s *OpenAIGatewayService) pinCodexTicketEgressFromHeader(ctx context.Context, h http.Header, account *Account, proxyURL string) (string, func(), error) {
 	noop := func() {}
+	if account.RequireInitialProxy() && h.Get(openAICodexTurnStateHeader) != "" {
+		return "", noop, ErrOAuthInitialProxyRouteConflict
+	}
 	ticket := s.boundCodexTicketFromHeader(ctx, h, account)
 	if ticket == nil {
 		return proxyURL, noop, nil
 	}
-	return s.pinStoredCodexTicketEgress(ctx, ticket, proxyURL)
+	if account.RequireInitialProxy() {
+		return "", noop, ErrOAuthInitialProxyRouteConflict
+	}
+	return s.pinStoredCodexTicketEgress(ctx, account, ticket, proxyURL)
 }
 
 // A single complete ticket determines the egress for self and reuse acquisition.
-func (s *OpenAIGatewayService) pinStoredCodexTicketEgress(ctx context.Context, ticket *openAICodexTicket, proxyURL string) (string, func(), error) {
+func (s *OpenAIGatewayService) pinStoredCodexTicketEgress(ctx context.Context, account *Account, ticket *openAICodexTicket, proxyURL string) (string, func(), error) {
 	noop := func() {}
+	if account.RequireInitialProxy() {
+		return "", noop, ErrOAuthInitialProxyRouteConflict
+	}
 	pinned := strings.TrimSpace(ticket.HarvestProxyURL)
 	if pinned == "" {
 		pinned = s.openAICodexTicketHarvestFixedProxyURL(ctx)

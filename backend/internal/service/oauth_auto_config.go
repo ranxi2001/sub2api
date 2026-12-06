@@ -21,6 +21,8 @@ const AutoConfigConcurrencyExtraKey = "auto_config_concurrency"
 
 // Initial account fields, BPS defaults, model billing and concurrency upgrades are independent.
 type OAuthAutoConfig struct {
+	AutoProxyEnabled                               bool                         `json:"auto_proxy_enabled"`
+	StaticProxyIDs                                 []int64                      `json:"static_proxy_ids"`
 	JSONImportAutoSchedule                         map[string]bool              `json:"json_import_auto_schedule,omitempty"`
 	TwoFALoginAutoSchedule                         map[string]bool              `json:"two_fa_login_auto_schedule,omitempty"`
 	APIKeyDisposition                              OAuthAPIKeyDispositionConfig `json:"apikey_disposition"`
@@ -75,6 +77,9 @@ func DefaultOAuthAutoConfig() OAuthAutoConfig {
 	return OAuthAutoConfig{APIKeyDisposition: DefaultOAuthAPIKeyDispositionConfig(), OpenAIAPIKeyFallback: DefaultOpenAIAPIKeyFallbackConfig(), OpenAIDisableSchedulingOn4297dThresholdPercent: DefaultOpenAIDisableSchedulingOn4297dThresholdPercent, DegradationAction: DefaultOAuthDegradationConfig(), OpenAIWSMode: &wsMode, OpenAIWSSSEAcceleration: &wsSSEAcceleration, OpenAITwoFAAdmission: DefaultOpenAITwoFAAdmissionConfig(), ModelMappings: defaultOAuthModelMappings(PlatformOpenAI), ModelBilling: DefaultModelBillingConfig(), ExcelBPS: DefaultExcelBPSDefaults(), Platform: PlatformOpenAI, Priority: 50, LoadFactor: 1, Concurrency: 3, BaseRPM: 200, CostMultiplier: 0.07, GroupIDs: []int64{}, UpgradeGroupIDs: []int64{}, SuccessesPerStep: 20, UpgradeStep: 1, MaxConcurrency: 100, CooldownSeconds: 60}
 }
 func ValidateOAuthAutoConfig(c OAuthAutoConfig) error {
+	if err := validateInitialProxyPool(c); err != nil {
+		return err
+	}
 	if err := c.APIKeyDisposition.Validate(); err != nil {
 		return infraerrors.BadRequest("OAUTH_APIKEY_DISPOSITION_INVALID", err.Error())
 	}
@@ -220,6 +225,7 @@ func (s *adminServiceImpl) ApplyOAuthAutoConfig(ctx context.Context, input *Crea
 	if input == nil {
 		return ErrAccountNilInput
 	}
+	input.InitialProxyIDs = nil
 	input.InitialAPIKeyDisposition = nil
 	input.InitialQualityPlan = nil
 	input.InitialAdmissionPlan = nil
@@ -229,6 +235,7 @@ func (s *adminServiceImpl) ApplyOAuthAutoConfig(ctx context.Context, input *Crea
 	// Imported/user-supplied markers must not fabricate automatic-configuration history.
 	input.Extra = maps.Clone(input.Extra)
 	delete(input.Extra, "auto_config_initial_revision")
+	delete(input.Extra, OAuthInitialProxyRequiredExtraKey)
 	delete(input.Extra, OpenAITwoFAAdmissionExtraKey)
 	delete(input.Extra, OAuthDegradationActionExtraKey)
 	// Global initialization is an administrator policy. Observers explicitly
@@ -269,6 +276,15 @@ func (s *adminServiceImpl) ApplyOAuthAutoConfig(ctx context.Context, input *Crea
 		policy.GroupIDs = slices.Clone(policy.GroupIDs)
 		input.InitialAPIKeyDisposition = &policy
 	}
+	if c.AutoProxyEnabled {
+		input.InitialProxyIDs = slices.Clone(c.StaticProxyIDs)
+		// Discard imported routing: only the administrator-selected pool may own this exit.
+		input.ProxyID = nil
+		delete(input.Extra, "openai_proxy_mode")
+		delete(input.Extra, "openai_proxy_ids")
+		delete(input.Extra, ExcelBPSProxyModeKey)
+		delete(input.Extra, ExcelBPSProxyIDsKey)
+	}
 	input.initialAutoSchedule = c.importScheduling(input)
 	input.InitialQualityPlan = plan
 	applyOAuthInitialModels(input, c.ModelMappings, c.SelectedModels)
@@ -306,6 +322,17 @@ func (s *AccountOpsService) SaveOAuthAutoConfig(ctx context.Context, c OAuthAuto
 	}
 	if err := ValidateOAuthAutoConfig(c); err != nil {
 		return c, err
+	}
+	if c.AutoProxyEnabled {
+		validator, ok := s.accounts.(interface {
+			ValidateInitialStaticProxyPool(context.Context, []int64) error
+		})
+		if !ok {
+			return c, errors.New("static proxy pool validation unavailable")
+		}
+		if err := validator.ValidateInitialStaticProxyPool(ctx, c.StaticProxyIDs); err != nil {
+			return c, infraerrors.BadRequest("OAUTH_INITIAL_PROXY_POOL_INVALID", err.Error())
+		}
 	}
 	if err := s.validateOpenAIAPIKeyFallbackAccounts(ctx, c.OpenAIAPIKeyFallback); err != nil {
 		return c, err

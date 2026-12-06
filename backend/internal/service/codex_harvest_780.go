@@ -133,6 +133,9 @@ type codex780Seed struct {
 }
 
 func (s *OpenAIGatewayService) requestCodex780Probe(ctx context.Context, account *Account, token, model, proxy string, reserve func() bool, session string) (out codexHarvestProbeResult) {
+	if account.RequireInitialProxy() {
+		return codexHarvestProbeResult{Err: ErrOAuthInitialProxyRouteConflict, Kind: "proxy_policy_conflict", Terminal: true}
+	}
 	// Self collection has no seed. Fast reuse is an explicit candidate, and
 	// only the new state issued to the target may enter its account store.
 	controls, _ := s.harvestControls(ctx)
@@ -172,6 +175,9 @@ func (s *OpenAIGatewayService) requestCodex780Probe(ctx context.Context, account
 }
 
 func (s *OpenAIGatewayService) requestCodex780Shot(ctx context.Context, account *Account, token, model, proxy string, reserve func() bool, session, state string, seed []string, controls CodexHarvestControls) (out codexHarvestProbeResult) {
+	if account.RequireInitialProxy() {
+		return codexHarvestProbeResult{Err: ErrOAuthInitialProxyRouteConflict, Kind: "proxy_policy_conflict", Terminal: true}
+	}
 	ctx = context.WithValue(ctx, openAICodexStateProbeContextKey{}, true)
 	if edge, ok := ctx.Value(codexMintEdgeContextKey{}).(string); ok {
 		controls.EdgeIP = edge
