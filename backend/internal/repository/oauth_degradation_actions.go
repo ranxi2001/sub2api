@@ -101,8 +101,8 @@ func (r *accountRepository) evaluateOAuthDegradation(ctx context.Context, id int
  AND EXISTS (SELECT 1 FROM scheduled_test_results WHERE plan_id=$1 AND quality_round_id=$5
  AND pelican_config->>'model_id'=$6 AND status='failed' AND
  ((error_message='answer_mismatch' AND quality_judgment->>'verdict'='incorrect') OR
- (pelican_config @> '{"quality_429_streak":3,"quality_http_status":429}' AND pelican_config->'quality'->>'action'<>'observe_only')))
- FOR SHARE`, review.PlanID, id, review.PlanUpdatedAt, review.LeaseUntil, review.LeaseUntil.Format(time.RFC3339Nano), review.ModelID).Scan(&planID)
+ ($7 AND pelican_config @> '{"quality_429_streak":3,"quality_http_status":429}' AND pelican_config->'quality'->>'action'<>'observe_only')))
+ FOR SHARE`, review.PlanID, id, review.PlanUpdatedAt, review.LeaseUntil, review.LeaseUntil.Format(time.RFC3339Nano), review.ModelID, service.Quality429IndicatesDegradation(review.ModelID)).Scan(&planID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

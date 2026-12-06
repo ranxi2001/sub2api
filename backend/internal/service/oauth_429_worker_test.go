@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,25 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestOAuth429SolRateLimitDoesNotAuthorizeDegradation(t *testing.T) {
+	for _, model := range []string{"gpt-6-sol", "gpt-6-sol-high", "gpt-6-sol-openai-compact", "gpt-6.1-sol", "gpt-6-astra"} {
+		t.Run(model, func(t *testing.T) {
+			now := time.Now()
+			task := &OAuth429Task{Model: model, TriggeredAt: now, ExpiresAt: now.Add(time.Hour)}
+			for i := range OAuth429ConsecutiveLimit {
+				task.Runs = append(task.Runs, OAuth429Run{ID: fmt.Sprintf("run-%d", i), ResultID: fmt.Sprintf("result-%d", i), StartedAt: now, FinishedAt: now, HTTPStatus: 429, Verdict: "rate_limited"})
+			}
+			eligible := model == "gpt-6.1-sol" || model == "gpt-6-astra"
+			require.Equal(t, eligible, OAuth429ReviewModel(model))
+			if eligible {
+				require.Equal(t, "five_consecutive_429", task.DecisionReason())
+			} else {
+				require.Empty(t, task.DecisionReason(), "previously collected samples cannot authorize an action")
+			}
+		})
+	}
+}
 
 func TestOAuth429VerdictsRequireCompleteExactTarget(t *testing.T) {
 	for _, tc := range []struct {

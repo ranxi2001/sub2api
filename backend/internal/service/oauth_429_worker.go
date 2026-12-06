@@ -187,7 +187,7 @@ func (s *AccountOpsService) startOAuth429Observations(ctx context.Context, repo 
 // OAuth429ReviewModel applies only to the actual upstream target of the 429 branch.
 func OAuth429ReviewModel(model string) bool {
 	switch normalizeKnownOpenAICodexModel(model) {
-	case "gpt-5.6-sol", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra":
+	case "gpt-5.6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra":
 		return true
 	default:
 		return false
@@ -284,7 +284,7 @@ func (task *OAuth429Task) NeedsAnotherRun() bool {
 // A result may authorize action only while its original trigger and lease are
 // current. Require distinct, chronologically ordered run/result pairs.
 func (task *OAuth429Task) DecisionReason() string {
-	if len(task.Runs) < 2 || len(task.Runs) > OAuth429ConsecutiveLimit+1 {
+	if !OAuth429ReviewModel(task.Model) || len(task.Runs) < 2 || len(task.Runs) > OAuth429ConsecutiveLimit+1 {
 		return ""
 	}
 	ids := make(map[string]bool)
