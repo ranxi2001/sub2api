@@ -10,7 +10,22 @@
           </button>
         </div>
       </template>
-      <template v-if="activeManagementTab === 'proxies'" #filters>
+      <template v-if="isProxyList" #filters>
+        <section class="mb-3 space-y-2 rounded-xl border border-gray-200 p-3 dark:border-dark-700" data-testid="oauth-pool-management">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="font-medium">{{ t('autoConfig.oauthPool.summary', { count: oauthPoolIds.length }) }}</h2>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthProxyPoolManagement" :user-id="authStore.user?.id" />
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button v-if="activeManagementTab === 'proxies'" type="button" data-testid="oauth-pool-add" class="btn btn-secondary" :disabled="oauthPoolLoading || oauthPoolSaving || oauthPoolFailed || loading" @click="changePool('add')">{{ t(selectedCount ? 'autoConfig.oauthPool.addSelected' : 'autoConfig.oauthPool.addFiltered') }}</button>
+              <button type="button" data-testid="oauth-pool-remove" class="btn btn-secondary" :disabled="oauthPoolLoading || oauthPoolSaving || oauthPoolFailed || loading" @click="changePool('remove')">{{ t(selectedCount ? 'autoConfig.oauthPool.removeSelected' : 'autoConfig.oauthPool.removeFiltered') }}</button>
+            </div>
+          </div>
+          <p class="text-xs text-gray-500">{{ t('autoConfig.oauthPool.actionHint') }}</p>
+          <p v-if="oauthPoolFailed" role="alert" class="text-sm text-red-600">{{ t('autoConfig.oauthPool.loadingFailed') }}</p>
+          <p v-if="oauthPoolNotice" role="status" class="text-sm text-emerald-600">{{ oauthPoolNotice }}</p>
+        </section>
         <div class="flex flex-wrap items-center gap-3">
 <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.proxyExitObservation" :user-id="authStore.user?.id" />
           <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.oauthDailyProxyUsage" :user-id="authStore.user?.id" />
@@ -99,11 +114,11 @@
       </template>
 
       <template #table>
-        <div v-if="activeManagementTab !== 'proxies'" class="min-h-0 flex-1 overflow-y-auto p-4">
+        <div v-if="!isProxyList" class="min-h-0 flex-1 overflow-y-auto p-4">
           <HarvestProxySettings v-if="activeManagementTab === 'harvest'" />
           <MihomoSettings v-else :section="activeManagementTab" @static-proxies-added="loadProxies" />
         </div>
-        <div v-show="activeManagementTab === 'proxies'" ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div v-show="isProxyList" ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <DataTable
           :columns="columns"
           :data="proxies"
@@ -136,6 +151,7 @@
           <template #cell-name="{ value, row }">
             <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
             <span v-if="row.mihomo_node_id" class="badge badge-primary ml-2">Mihomo</span>
+            <span v-if="oauthPoolSet.has(row.id)" class="badge badge-success ml-2" data-testid="oauth-pool-member">{{ t('autoConfig.oauthPool.member') }}</span>
           </template>
 
           <template #cell-protocol="{ value }">
@@ -384,7 +400,7 @@
         </div>
       </template>
 
-      <template v-if="activeManagementTab === 'proxies'" #pagination>
+      <template v-if="isProxyList" #pagination>
         <Pagination
           v-if="pagination.total > 0"
           :page="pagination.page"
@@ -941,6 +957,8 @@ import HarvestProxySettings from '@/components/admin/HarvestProxySettings.vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
+import { getAutoConfig, saveOAuthProxyPool } from '@/api/admin/autoConfig'
+import { changeOAuthPool } from '@/utils/oauthProxyPool'
 import type { Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -968,6 +986,7 @@ const route = useRoute()
 const router = useRouter()
 const managementTabs = [
   { key: 'proxies', label: 'admin.proxies.proxyList' },
+  { key: 'oauth', label: 'autoConfig.oauthPool.title' },
   { key: 'harvest', label: 'admin.settings.gatewayForwarding.codexTicketHarvestProxy' },
   { key: 'subscriptions', label: 'admin.proxies.subscriptions' },
   { key: 'dynamic', label: 'admin.proxies.dynamicProxies' },
@@ -980,6 +999,10 @@ function tabFromHash(hash?: string): ManagementTab {
   return managementTabs.find(tab => '#' + tab.key === hash)?.key || 'proxies'
 }
 const activeManagementTab = ref<ManagementTab>(tabFromHash(route?.hash))
+const isProxyList = computed(() => ['proxies', 'oauth'].includes(activeManagementTab.value))
+watch(activeManagementTab, () => {
+  if (isProxyList.value) { pagination.page = 1; clearSelectedProxies(); void loadProxies() }
+})
 watch(() => route?.hash, hash => { activeManagementTab.value = tabFromHash(hash) })
 function selectManagementTab(tab: ManagementTab) {
   activeManagementTab.value = tab
@@ -1035,6 +1058,83 @@ const editStatusOptions = computed(() => [
 ])
 
 const proxies = ref<Proxy[]>([])
+const oauthPoolIds = ref<number[]>([])
+const oauthPoolSet = computed(() => new Set(oauthPoolIds.value))
+const oauthPoolLoading = ref(true)
+const oauthPoolFailed = ref(false)
+const oauthPoolSaving = ref(false)
+const oauthPoolNotice = ref('')
+let oauthPoolLoadGeneration = 0
+async function loadOAuthPool() {
+  const generation = ++oauthPoolLoadGeneration
+  oauthPoolLoading.value = true
+  try {
+    const config = await getAutoConfig()
+    if (generation === oauthPoolLoadGeneration) {
+      oauthPoolIds.value = config.static_proxy_ids ?? []
+      oauthPoolFailed.value = false
+    }
+    return config
+  } catch (error) {
+    if (generation === oauthPoolLoadGeneration) oauthPoolFailed.value = true
+    throw error
+  } finally {
+    if (generation === oauthPoolLoadGeneration) oauthPoolLoading.value = false
+  }
+}
+
+// Read every matching page before changing membership; never save a partial list.
+async function collectPoolScope(query: ReturnType<typeof buildProxyQueryFilters>, signal?: AbortSignal): Promise<Proxy[]> {
+  const result = new Map<number, Proxy>()
+  let expectedTotal: number | undefined
+  for (let page = 1; ; page++) {
+    const batch = await adminAPI.proxies.list(page, 100, query, { signal })
+    if (!Number.isSafeInteger(batch.total) || batch.total < 0 || !Number.isSafeInteger(batch.pages) || batch.pages < 0 ||
+        (expectedTotal !== undefined && batch.total !== expectedTotal)) throw new Error('Proxy list changed; reload before saving')
+    expectedTotal = batch.total
+    for (const proxy of batch.items) result.set(proxy.id, proxy)
+    if (page >= batch.pages) {
+      if (result.size !== expectedTotal) throw new Error('Incomplete proxy list')
+      return [...result.values()]
+    }
+    if (!batch.items.length) throw new Error('Incomplete proxy list')
+  }
+}
+
+async function changePool(action: 'add' | 'remove') {
+  if (oauthPoolSaving.value) return
+  oauthPoolSaving.value = true
+  oauthPoolNotice.value = ''
+  // Freeze the operation scope before awaiting network responses.
+  const selected = new Set(selectedProxyIds.value)
+  const poolOnly = activeManagementTab.value === 'oauth'
+  const query = selected.size ? { ...buildProxyQueryFilters(), search: undefined, protocol: undefined, status: undefined } : buildProxyQueryFilters()
+  try {
+    const config = await loadOAuthPool()
+    const current = config.static_proxy_ids ?? []
+    const candidates = (await collectPoolScope(query)).filter(proxy =>
+      (!selected.size || selected.has(proxy.id)) && (!poolOnly || current.includes(proxy.id)))
+    const ids = changeOAuthPool(current, candidates, action)
+    if (action === 'add' && ids.length === new Set(current).size) {
+      appStore.showError(t('autoConfig.oauthPool.noEligible')); return
+    }
+    if (config.auto_proxy_enabled && !ids.length) {
+      appStore.showError(t('autoConfig.oauthPool.emptyEnabled')); return
+    }
+    const saved = await saveOAuthProxyPool(ids, config.revision)
+    ++oauthPoolLoadGeneration
+    oauthPoolIds.value = saved.static_proxy_ids ?? []
+    oauthPoolFailed.value = false
+    oauthPoolNotice.value = t('autoConfig.oauthPool.saved', { count: oauthPoolIds.value.length })
+    clearSelectedProxies()
+    await loadProxies()
+  } catch {
+    appStore.showError(t('autoConfig.oauthPool.saveFailed'))
+  } finally {
+    oauthPoolSaving.value = false
+  }
+}
+
 const visiblePasswordIds = reactive(new Set<number>())
 const copyMenuProxyId = ref<number | null>(null)
 const loading = ref(false)
@@ -1192,12 +1292,19 @@ const loadProxies = async () => {
   abortController = currentAbortController
   loading.value = true
   try {
-    const response = await adminAPI.proxies.list(
-      pagination.page,
-      pagination.page_size,
-      buildProxyQueryFilters(),
-      { signal: currentAbortController.signal }
-    )
+    const response = await (async () => {
+      if (activeManagementTab.value !== 'oauth') {
+        void loadOAuthPool().catch(() => {})
+        return adminAPI.proxies.list(pagination.page, pagination.page_size, buildProxyQueryFilters(), { signal: currentAbortController.signal })
+      }
+      const config = await loadOAuthPool()
+      const members = new Set(config.static_proxy_ids ?? [])
+      const rows = (await collectPoolScope(buildProxyQueryFilters(), currentAbortController.signal)).filter(proxy => members.has(proxy.id))
+      const pages = Math.ceil(rows.length / pagination.page_size)
+      pagination.page = Math.min(pagination.page, Math.max(1, pages))
+      const offset = (pagination.page - 1) * pagination.page_size
+      return { items: rows.slice(offset, offset + pagination.page_size), total: rows.length, pages }
+    })()
     if (currentAbortController.signal.aborted || abortController !== currentAbortController) {
       return
     }

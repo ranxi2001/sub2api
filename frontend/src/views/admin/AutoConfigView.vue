@@ -55,7 +55,7 @@
               <input id="oauth-initial-rpm" v-model.number="draft.base_rpm" data-testid="base_rpm" type="number" min="0" max="10000" step="1" required class="input w-full" />
               <p class="mt-2 text-xs leading-5 text-gray-500">{{ t('autoConfig.rpm.hint') }}</p>
             </div>
-            <OAuthInitialProxyPool v-model="draft.static_proxy_ids" v-model:enabled="draft.auto_proxy_enabled" :user-id="auth.user?.id" />
+            <OAuthInitialProxyPool :model-value="draft.static_proxy_ids" v-model:enabled="draft.auto_proxy_enabled" :user-id="auth.user?.id" />
             <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.loadHint') }}</p>
             <div class="space-y-2">
               <div class="flex flex-wrap items-center gap-2">
