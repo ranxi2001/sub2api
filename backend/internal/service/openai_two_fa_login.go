@@ -34,16 +34,8 @@ func (s *OpenAIReloginService) StartTwoFALogin(ctx context.Context, entry OpenAI
 	if err := ValidateOpenAITwoFALogin(entry); err != nil {
 		return nil, err
 	}
-	// The remote 2FA provider has no contract for a persisted account proxy.
-	// Do not send credentials to it while first-time imports require a static
-	// exit: an ignored proxy field would silently use the provider's own IP.
-	initial, err := GetOAuthAutoConfig(ctx, s.settings)
-	if err != nil {
-		return nil, errors.New("无法读取首次代理配置，已停止 2FA 登录")
-	}
-	if initial.Enabled && initial.Platform == PlatformOpenAI && initial.AutoProxyEnabled {
-		return nil, errors.New("自动配置代理 IP 已启用；当前 2FA 登录服务不能保证使用已绑定代理，请导入已有 OAuth 凭据后再刷新账号")
-	}
+	// Remote authorization owns its egress. Proxy allocation happens when the
+	// resulting credentials are imported, before any local maintenance/probe.
 	cfg, err := s.GetConfig(ctx)
 	if err != nil {
 		return nil, errors.New("无法读取凭证运营配置")

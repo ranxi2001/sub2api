@@ -420,9 +420,14 @@ func (s *OpenAIOAuthService) RefreshAccountToken(ctx context.Context, account *A
 		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_INVALID_ACCOUNT_TYPE", "account is not an OAuth account")
 	}
 
-	var proxyURL string
+	proxyURL, requiredProxy, proxyPolicyErr := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo)
+	if proxyPolicyErr != nil {
+		return nil, proxyPolicyErr
+	}
 	_, hasRequestRoute := openAIRequestProxyFromContext(ctx, account.ID)
-	if account.RequireInitialProxy() {
+	if requiredProxy {
+		// The repository verified a persisted binding before refresh/enrichment.
+	} else if account.RequireInitialProxy() {
 		var proxyErr error
 		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
 		if proxyErr != nil {

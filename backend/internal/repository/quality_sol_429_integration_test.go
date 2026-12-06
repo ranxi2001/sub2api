@@ -28,7 +28,10 @@ func TestOAuth429ExistingSolTasksCannotApplyDegradation(t *testing.T) {
 			}
 			raw, err := json.Marshal(task)
 			require.NoError(t, err)
-			_, err = integrationDB.ExecContext(t.Context(), `UPDATE oauth_429_tasks SET model=$2,state=$3,data=$4 WHERE account_id=$1 AND model='gpt-6.1-sol'`, a.ID, task.Model, state, string(raw))
+			// Priming creates dedup children whose FK deliberately forbids
+			// renaming the parent model. Insert the historical fixture separately
+			// so the test reaches the policy assertion under the current schema.
+			_, err = integrationDB.ExecContext(t.Context(), `INSERT INTO oauth_429_tasks(account_id,model,state,data) VALUES($1,$2,$3,$4)`, a.ID, task.Model, state, string(raw))
 			require.NoError(t, err)
 			current, err := repo.OAuth429Current(t.Context(), task)
 			require.NoError(t, err)

@@ -410,12 +410,13 @@ class ReauthEngineTests(unittest.TestCase):
         with patch.object(worker.NO_REDIRECT_OPENER,'open',return_value=ChunkResponse([json.dumps({'credential':self.credentials()}).encode()])):
             with self.assertRaisesRegex(worker.WorkerError,'credentials were not accepted'):
                 worker.process_password_claim(api,self.claim())
-    def test_required_remote_proxy_stops_before_sending_password(self):
+    def test_remote_authorization_ignores_local_proxy_requirement(self):
         api=self.api()
-        with patch.object(worker.NO_REDIRECT_OPENER,'open') as network:
-            with self.assertRaisesRegex(worker.WorkerError,'^remote_2fa_proxy_unsupported$'):
-                worker.process_password_claim(api,dict(self.claim(),proxy_required=True))
-            network.assert_not_called();api.credentials.assert_not_called()
+        response=ChunkResponse([json.dumps({'credential':self.credentials()}).encode()])
+        with patch.object(worker.NO_REDIRECT_OPENER,'open',return_value=response) as network, patch.object(worker.subprocess,'run') as local:
+            worker.process_password_claim(api,dict(self.claim(),proxy_required=True))
+            network.assert_called_once();local.assert_not_called();api.credentials.assert_called_once()
+            self.assertNotIn('proxy_url',json.loads(network.call_args.args[0].data))
 
     def test_required_local_proxy_blocks_all_profiles_before_runner(self):
         for proxy in ('', ' ', 'direct://proxy.test:80', 'http://proxy.test', 'http://proxy.test:bad'):

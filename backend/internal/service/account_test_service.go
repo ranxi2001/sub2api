@@ -417,6 +417,16 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	if err := account.ValidateInitialProxy(); err != nil {
 		return s.sendErrorAndEnd(c, err.Error())
 	}
+	if boundURL, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.accountRepo); err != nil {
+		return s.sendErrorAndEnd(c, err.Error())
+	} else if required {
+		if !IsInitialStaticProxy(account.Proxy, time.Now()) || account.Proxy.URL() != boundURL {
+			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyUnavailable.Error())
+		}
+		if account.IsExcelBPSEnabled() || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
+			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyRouteConflict.Error())
+		}
+	}
 	if expected, ok := ctx.Value(oauth429ExecutionKey{}).(*oauth429Execution); ok {
 		if account.ID != expected.AccountID || !OAuth429RequestModelSupported(account, modelID, expected.Endpoint, expected.CompactModel) || ResolveOAuth429TargetModel(account, modelID, expected.Endpoint, expected.CompactModel) != expected.Model || account.IsCredentialShadow() || account.IsSIWCEnabled() || account.IsExcelBPSEnabled() || account.IsPrismBrowserEnabledForModel(modelID) || isOpenAIImageModel(expected.Model) {
 			return s.sendErrorAndEnd(c, "Independent test target route is unavailable")

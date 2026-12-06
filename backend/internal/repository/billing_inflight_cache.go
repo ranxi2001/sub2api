@@ -131,7 +131,8 @@ func (c *billingCache) ReserveInflightBalance(ctx context.Context, userID int64,
 	if ttlMs <= 0 {
 		ttlMs = 1
 	}
-	res, err := reserveInflightBalanceScript.Run(ctx, c.rdb, []string{zkey, hkey},
+	script, keys := c.inflightScript(reserveInflightBalanceScript, reserveInflightBalanceAggregateScript, zkey, hkey)
+	res, err := script.Run(ctx, c.rdb, keys,
 		now,
 		now+ttlMs,
 		requestID,
@@ -156,7 +157,8 @@ func (c *billingCache) ReserveInflightBalance(ctx context.Context, userID int64,
 // ReleaseInflightBalance 实现 service.InflightBalanceReservationCache。
 func (c *billingCache) ReleaseInflightBalance(ctx context.Context, userID int64, requestID string) error {
 	zkey, hkey := billingInflightKeys(userID)
-	return releaseInflightBalanceScript.Run(ctx, c.rdb, []string{zkey, hkey}, requestID).Err()
+	script, keys := c.inflightScript(releaseInflightBalanceScript, releaseInflightBalanceAggregateScript, zkey, hkey)
+	return script.Run(ctx, c.rdb, keys, requestID).Err()
 }
 
 // RenewInflightBalance 实现 service.InflightBalanceReservationRenewer。
@@ -167,7 +169,8 @@ func (c *billingCache) RenewInflightBalance(ctx context.Context, userID int64, r
 		ttlMs = 1
 	}
 	now := time.Now().UnixMilli()
-	n, err := renewInflightBalanceScript.Run(ctx, c.rdb, []string{zkey, hkey}, requestID, now+ttlMs, ttlMs, now).Int64()
+	script, keys := c.inflightScript(renewInflightBalanceScript, renewInflightBalanceAggregateScript, zkey, hkey)
+	n, err := script.Run(ctx, c.rdb, keys, requestID, now+ttlMs, ttlMs, now).Int64()
 	if err != nil {
 		return false, err
 	}
@@ -182,7 +185,8 @@ func (c *billingCache) ReserveInflightScope(ctx context.Context, scope, requestI
 	if ttlMs <= 0 {
 		ttlMs = 1
 	}
-	res, err := reserveInflightScopeScript.Run(ctx, c.rdb, []string{zkey, hkey},
+	script, keys := c.inflightScript(reserveInflightScopeScript, reserveInflightScopeAggregateScript, zkey, hkey)
+	res, err := script.Run(ctx, c.rdb, keys,
 		now,
 		now+ttlMs,
 		requestID,
@@ -198,7 +202,8 @@ func (c *billingCache) ReserveInflightScope(ctx context.Context, scope, requestI
 // ReleaseInflightScope 实现 service.InflightScopeReservationCache。
 func (c *billingCache) ReleaseInflightScope(ctx context.Context, scope, requestID string) error {
 	zkey, hkey := billingInflightScopeKeys(scope)
-	return releaseInflightBalanceScript.Run(ctx, c.rdb, []string{zkey, hkey}, requestID).Err()
+	script, keys := c.inflightScript(releaseInflightBalanceScript, releaseInflightBalanceAggregateScript, zkey, hkey)
+	return script.Run(ctx, c.rdb, keys, requestID).Err()
 }
 
 var (

@@ -144,6 +144,11 @@ func NewBillingCacheService(
 	cfg *config.Config,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 ) *BillingCacheService {
+	// Configure before workers or request handlers can access the cache. The
+	// epoch is a deployment boundary, never a runtime toggle on a shared cache.
+	if configurable, ok := cache.(interface{ SetInflightAggregationEpoch(string) }); ok {
+		configurable.SetInflightAggregationEpoch(cfg.Billing.InflightReservation.AggregationEpoch)
+	}
 	svc := &BillingCacheService{
 		cache:                 cache,
 		userRepo:              userRepo,
