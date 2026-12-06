@@ -1226,3 +1226,20 @@ describe('UseKeyModal', () => {
     expect(routedConfig).not.toMatch(/^network_access = "enabled"$/m)
   })
 })
+
+describe('connection hub requested client', () => {
+  it('opens a supported Gemini tab and refuses an unsupported requested tab', async () => {
+    const wrapper = mount(UseKeyModal, {
+      props: { show: true, apiKey: 'fixture-only-key', baseUrl: 'https://gateway.example.invalid', platform: 'antigravity', initialClient: 'gemini' },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
+    })
+    await nextTick()
+    expect(wrapper.findAll('pre').map(node => node.text()).join('\n')).toContain('GEMINI_API_KEY')
+    await wrapper.setProps({ platform: 'openai', initialClient: 'gemini' })
+    await nextTick()
+    const config = wrapper.findAll('pre').map(node => node.text()).join('\n')
+    expect(config).not.toContain('GEMINI_API_KEY')
+    expect(config).toContain('wire_api = "responses"')
+    wrapper.unmount()
+  })
+})

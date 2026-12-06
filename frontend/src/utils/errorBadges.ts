@@ -62,3 +62,55 @@ export function mapErrorSortKey(key: string): string {
  * ——后端 status_code 过滤对全量数据生效,选项不应被当前页数据限制。
  */
 export const COMMON_ERROR_STATUS_CODES = [400, 401, 403, 404, 408, 413, 429, 499, 500, 502, 503, 504, 529]
+
+export const CLIENT_DISCONNECTED_STATUS_CODE = 499
+
+export function isClientDisconnectedStatus(code?: number | null): boolean {
+  return code === CLIENT_DISCONNECTED_STATUS_CODE
+}
+
+/**
+ * 格式化错误状态码展示文案。
+ * HTTP 499 描述连接提前结束，不据此覆盖服务端分类或判定责任。
+ */
+export function formatErrorStatusLabel(
+  code: number | null | undefined,
+  t: (key: string) => string
+): string {
+  if (!code) return '-'
+  if (isClientDisconnectedStatus(code)) {
+    return t('usage.errors.status499Badge')
+  }
+  return String(code)
+}
+
+const GENERIC_CLIENT_DISCONNECTED_MESSAGES = new Set([
+  'context canceled',
+  'request canceled',
+  'request cancelled',
+  'client canceled',
+  'client cancelled',
+  'client closed request',
+  'client disconnected',
+])
+
+function isGenericClientDisconnectedMessage(message: string): boolean {
+  const lower = message.toLowerCase()
+  return GENERIC_CLIENT_DISCONNECTED_MESSAGES.has(lower)
+}
+
+/**
+ * 格式化错误消息。
+ * 状态码为 499 且消息为空或仅包含通用取消文案时，展示面向用户的清晰说明。
+ */
+export function formatErrorMessageForStatus(
+  statusCode: number | null | undefined,
+  message: string | null | undefined,
+  t: (key: string) => string
+): string {
+  const trimmed = (message ?? '').trim()
+  if (isClientDisconnectedStatus(statusCode) && (!trimmed || isGenericClientDisconnectedMessage(trimmed))) {
+    return t('usage.errors.status499Label')
+  }
+  return trimmed
+}

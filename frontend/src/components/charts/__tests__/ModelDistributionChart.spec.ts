@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+
+import { applySiteTheme, DEFAULT_SITE_THEME, setColorModePreference, setThemePreset } from '@/composables/useSiteTheme'
+import { paletteHex } from '@/theme/palettes'
+import { nextTick } from 'vue'
 
 import ModelDistributionChart from '../ModelDistributionChart.vue'
 
@@ -48,6 +52,11 @@ vi.mock('vue-chartjs', () => ({
 }))
 
 describe('ModelDistributionChart', () => {
+  beforeEach(() => {
+    setThemePreset(null)
+    applySiteTheme(DEFAULT_SITE_THEME)
+    setColorModePreference('light')
+  })
   const modelStats = [
     {
       model: 'model-a',
@@ -183,9 +192,15 @@ describe('ModelDistributionChart', () => {
       'Others',
     ])
     expect(chartData.datasets[0].data).toEqual([12, 8, 0, 10])
-    expect(chartData.datasets[0].backgroundColor[0]).toBe('#3b82f6')
+    expect(chartData.datasets[0].backgroundColor[0]).toBe(paletteHex('teal', 700))
     expect(chartData.datasets[0].backgroundColor[3]).toBe('#94a3b8')
     expect(chartData.datasets[0].backgroundColor[3]).not.toBe(chartData.datasets[0].backgroundColor[0])
+    setThemePreset('orange')
+    await nextTick()
+    const updated = JSON.parse(wrapper.find('.chart-data').text())
+    expect(updated.datasets[0].backgroundColor[0]).toBe(paletteHex('orange', 700))
+    expect(updated.datasets[0].data).toEqual([12, 8, 0, 10])
+    expect(updated.datasets[0].backgroundColor[3]).toBe('#94a3b8')
 
     const rows = wrapper.findAll('tbody tr')
     expect(rows).toHaveLength(4)

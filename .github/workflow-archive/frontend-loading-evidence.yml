@@ -1,0 +1,56 @@
+name: Frontend loading evidence
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'frontend/src/i18n/**'
+      - 'frontend/vite.config.ts'
+      - '.github/scripts/frontend-loading-evidence.mjs'
+      - '.github/workflows/frontend-loading-evidence.yml'
+permissions:
+  contents: read
+concurrency:
+  group: frontend-loading-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  bundle-and-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      BASELINE_SHA: acc68be3e3aa885a09dcf200836ed88f04bf9c01
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Language completeness, loading failures, concurrency and switch regressions
+        run: pnpm --dir frontend exec vitest run src/i18n/__tests__ src/components/common/__tests__/LocaleSwitcher.spec.ts src/views/user/__tests__/stripeLazyLoading.spec.ts
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/loading-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/loading-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build and measure fixed baseline and candidate with identical toolchain
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/loading-browser/node_modules/playwright
+          EVIDENCE_DIR: ${{ runner.temp }}/frontend-loading-evidence
+        run: node .github/scripts/frontend-loading-evidence.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: frontend-loading-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/frontend-loading-evidence/*.json
+            ${{ runner.temp }}/frontend-loading-evidence/*.png
+          if-no-files-found: error

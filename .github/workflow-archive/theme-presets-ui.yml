@@ -1,0 +1,53 @@
+name: Theme presets UI evidence
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'frontend/**'
+      - '.github/scripts/theme-presets-ui.mjs'
+      - '.github/workflows/theme-presets-ui.yml'
+permissions:
+  contents: read
+concurrency:
+  group: theme-presets-ui-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  theme-evidence:
+    if: github.head_ref == 'feat/issue1177-themes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Theme regression tests
+        run: pnpm --dir frontend exec vitest run src/theme/__tests__/palettes.spec.ts src/composables/__tests__/useSiteTheme.spec.ts src/composables/__tests__/useThemeChartColors.spec.ts src/components/admin/theme/__tests__/ThemeCustomizer.spec.ts src/components/layout/__tests__/ThemePicker.spec.ts src/components/common/__tests__/NewFeatureBadge.spec.ts src/components/charts/__tests__/ModelDistributionChart.spec.ts src/utils/__tests__/settingsSearch.spec.ts
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/theme-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/theme-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Render actual components and exercise preferences
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/theme-browser/node_modules/playwright
+          SCREENSHOT_DIR: ${{ runner.temp }}/theme-evidence
+        run: node .github/scripts/theme-presets-ui.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: theme-evidence-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/theme-evidence
+          if-no-files-found: warn

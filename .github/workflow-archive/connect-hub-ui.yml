@@ -1,0 +1,53 @@
+name: Connection hub UI
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'frontend/src/views/user/ConnectHubView.vue'
+      - 'frontend/src/views/user/KeysView.vue'
+      - 'frontend/src/views/user/__tests__/ConnectHubView.spec.ts'
+      - 'frontend/src/views/user/__tests__/KeysView.spec.ts'
+      - 'frontend/src/components/connect/**'
+      - 'frontend/src/components/keys/UseKeyModal.vue'
+      - 'frontend/src/data/connectHub*.ts'
+      - 'frontend/src/i18n/locales/*/connectHub.ts'
+      - '.github/scripts/connect-hub-screenshot.mjs'
+      - '.github/workflows/connect-hub-ui.yml'
+permissions:
+  contents: read
+concurrency:
+  group: connect-hub-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  connect-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Connection and existing Key flow regressions
+        run: pnpm --dir frontend exec vitest run src/views/user/__tests__/ConnectHubView.spec.ts src/views/user/__tests__/KeysView.spec.ts src/components/keys/__tests__/UseKeyModal.spec.ts src/utils/__tests__/ccswitchImport.spec.ts
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/connect-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/connect-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Render real connection components with fictional fixtures
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/connect-browser/node_modules/playwright
+          SCREENSHOT_DIR: ${{ runner.temp }}/connect-ui
+        run: node .github/scripts/connect-hub-screenshot.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: connect-hub-ui-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/connect-ui

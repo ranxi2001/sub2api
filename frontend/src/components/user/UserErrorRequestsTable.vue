@@ -15,7 +15,7 @@
         @rowClick="(row) => openDetail(row.id)"
       >
         <template #cell-model="{ row }">
-          <span v-if="row.model" class="text-sm font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
+          <span v-if="row.model" class="break-all text-sm font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
@@ -40,7 +40,7 @@
 
         <template #cell-status="{ row }">
           <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="statusClass(row.status_code)">
-            {{ row.status_code || '-' }}
+            {{ formatErrorStatusLabel(row.status_code, t) }}
           </span>
         </template>
 
@@ -50,10 +50,10 @@
 
         <template #cell-message="{ row }">
           <span
-            v-if="row.message"
+            v-if="row.message || row.status_code === 499"
             class="block max-w-[280px] truncate text-sm text-gray-600 dark:text-gray-400"
-            :title="userErrorMessage(row, t)"
-          >{{ userErrorMessage(row, t) }}</span>
+            :title="formatErrorMessageForStatus(row.status_code, userErrorMessage(row, t), t)"
+          >{{ formatErrorMessageForStatus(row.status_code, userErrorMessage(row, t), t) }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
@@ -101,6 +101,10 @@
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
+        <template #cell-actions="{ row }">
+          <button type="button" class="btn btn-secondary" data-testid="error-open-detail" @click.stop="openDetail(row.id)">{{ t('usage.errors.detail.title') }}</button>
+        </template>
+
         <template #empty><EmptyState :message="t('usage.errors.empty')" /></template>
       </DataTable>
     </div>
@@ -132,6 +136,8 @@ import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar.vue'
 import { formatDateTime } from '@/utils/format'
 import {
+  formatErrorStatusLabel,
+  formatErrorMessageForStatus,
   mapErrorSortKey,
   numericRequestTypeKind,
   requestTypeBadgeClass,
@@ -179,11 +185,12 @@ const allColumns = computed<Column[]>(() => [
   { key: 'message', label: t('usage.errors.message') },
   { key: 'created_at', label: t('usage.errors.time'), sortable: true },
   { key: 'user_agent', label: t('usage.userAgent') },
+  { key: 'actions', label: t('usage.errors.detail.title') },
 ])
 
 const columns = computed<Column[]>(() =>
   props.visibleColumnKeys
-    ? allColumns.value.filter((c) => props.visibleColumnKeys!.includes(c.key))
+    ? allColumns.value.filter((c) => c.key === 'actions' || props.visibleColumnKeys!.includes(c.key))
     : allColumns.value
 )
 

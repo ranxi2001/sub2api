@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 func isMultiGroupBillingInfoRequest(c *gin.Context, key *service.APIKey) bool {
@@ -230,7 +231,15 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		SetOpsFallbackAPIKey(c, groups[0])
 		return groups[0], nil
 	}
+	// Group routing uses explicit identities, independently of account sticky keys.
+	var routeRequest *service.GroupRouteRequest
+	ctx, routeRequest = service.WithGroupRouteRequest(ctx, service.ExtractOpenAIClientSessionID(c, body), c.FullPath()+":"+c.Request.Method+":"+gjson.GetBytes(body, "service_tier").String())
+	routeRequest.PreserveOwner = gjson.GetBytes(body, "previous_response_id").String() != "" || strings.HasPrefix(path, "/v1/files")
 	selected, err := keys.SelectRequestGroup(ctx, key, models, kind, subscriptions, accepts, checkBilling)
+	if err == nil {
+		c.Set("api_key.group_route_request", routeRequest)
+		c.Request = c.Request.WithContext(ctx)
+	}
 	if c.IsAborted() {
 		return nil, nil
 	}
