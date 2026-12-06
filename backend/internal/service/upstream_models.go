@@ -238,7 +238,11 @@ func visibleUpstreamModelIDs(account *Account, models []string) []string {
 // snapshot. When no model is complete, the existing account snapshot is left
 // untouched.
 func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, account *Account) (*UpstreamModelCatalog, error) {
-	if account != nil && account.OpenAIRequestProxyEnabled() {
+	_, requiredProxy, err := s.modelCatalogMaintenanceProxy(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	if account != nil && account.OpenAIRequestProxyEnabled() && !requiredProxy {
 		proxyCtx, _, release, err := s.openaiGatewayService.beginOpenAIModelCatalogProxy(ctx, account)
 		if err != nil {
 			return nil, newUpstreamModelSyncUpstreamError("Failed to request upstream model list", err)
@@ -864,6 +868,9 @@ func (s *AccountTestService) fetchUpstreamModelListWithObservation(ctx context.C
 }
 
 func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, account *Account) ([]string, []byte, *http.Request, error) {
+	if _, _, err := s.modelCatalogMaintenanceProxy(ctx, account); err != nil {
+		return nil, nil, nil, err
+	}
 	if err := account.ValidateInitialProxy(); err != nil {
 		return nil, nil, nil, err
 	}
@@ -1542,7 +1549,14 @@ func (s *OpenAIGatewayService) beginOpenAIModelCatalogProxy(ctx context.Context,
 }
 
 func (s *AccountTestService) doUpstreamModelsRequest(req *http.Request, proxyURL string, account *Account) (result *http.Response, resultErr error) {
-	if account.OpenAIRequestProxyEnabled() {
+	savedProxy, required, err := s.modelCatalogMaintenanceProxy(req.Context(), account)
+	if err != nil {
+		return nil, err
+	}
+	if required {
+		proxyURL = savedProxy
+	}
+	if account.OpenAIRequestProxyEnabled() && !required {
 		ctx, selected, release, err := s.openaiGatewayService.beginOpenAIModelCatalogProxy(req.Context(), account)
 		if err != nil {
 			return nil, err
@@ -1992,4 +2006,40 @@ func dedupeAndSortModelIDs(models []string) []string {
 	}
 	sort.Strings(result)
 	return result
+}
+
+// Reuse the shared production maintenance policy and reject unsupported
+// routes. Deliberately re-read at transport time:
+// an account snapshot may predate a newly required durable proxy binding.
+func (s *AccountTestService) modelCatalogMaintenanceProxy(ctx context.Context, account *Account) (string, bool, error) {
+	if s == nil || account == nil || !account.IsOpenAIOAuth() {
+		return "", false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	if _, ok := s.accountRepo.(oauthMaintenanceProxyResolver); !ok {
+		// Older external repositories cannot verify a required persisted binding.
+		// Never silently degrade that configuration to a direct request.
+		config, err := s.settingService.GetOAuthAutoConfig(ctx)
+		if err != nil {
+			return "", true, ErrOAuthInitialProxyUnavailable
+		}
+		if account.RequireInitialProxy() || (config.Enabled && config.Platform == PlatformOpenAI && config.AutoProxyEnabled) {
+			return "", true, ErrOAuthInitialProxyUnavailable
+		}
+	}
+	proxyURL, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.accountRepo)
+	if err != nil {
+		return "", required, err
+	}
+	if required {
+		if strings.TrimSpace(proxyURL) == "" {
+			return "", true, ErrOAuthInitialProxyUnavailable
+		}
+		if account.IsExcelBPSEnabled() || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
+			return "", true, ErrOAuthInitialProxyRouteConflict
+		}
+	}
+	return proxyURL, required, nil
 }
