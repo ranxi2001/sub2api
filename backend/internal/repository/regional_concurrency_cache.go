@@ -12,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/regional/control"
 	"github.com/Wei-Shaw/sub2api/internal/regional/slots"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 // regionalConcurrencyCache keeps admission, FIFO, and Live ownership in SQL.
@@ -242,11 +243,12 @@ func (c *regionalConcurrencyCache) GetUsersLoadBatch(ctx context.Context, users 
 	if err != nil {
 		return nil, err
 	}
+	counts, err := c.userDisplayCounts(ctx, users)
+	if err != nil {
+		return nil, err
+	}
 	for _, u := range users {
-		n, err := c.count(ctx, "user", u.ID)
-		if err != nil {
-			return nil, err
-		}
+		n := counts[u.ID]
 		if out[u.ID] == nil {
 			return nil, errors.New("regional user statistics incomplete")
 		}
@@ -300,4 +302,34 @@ func (c *regionalConcurrencyCache) CheckRegionalSlots(ctx context.Context) error
 		}
 	}
 	return nil
+}
+
+// Batch the same primary/local count authority used by count(). This leaves
+// Live handoff freshness/exclusion checks around the sample unchanged.
+func (c *regionalConcurrencyCache) userDisplayCounts(ctx context.Context, users []service.UserWithConcurrency) (map[int64]int, error) {
+	ids := make([]int64, len(users))
+	for i, user := range users {
+		ids[i] = user.ID
+	}
+	query := `SELECT resource_id, primary_used+granted FROM regional_slot_budgets WHERE kind='user' AND resource_id=ANY($1::bigint[])`
+	args := []any{pq.Array(ids)}
+	if c.local != nil {
+		query = `SELECT resource_id, COALESCE(SUM(used),0) FROM regional_local_slot_grants WHERE kind='user' AND resource_id=ANY($1::bigint[]) AND region_id=$2 GROUP BY resource_id`
+		args = append(args, c.local.Region)
+	}
+	rows, err := c.database().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	counts := make(map[int64]int, len(ids))
+	for rows.Next() {
+		var id int64
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, err
+		}
+		counts[id] = count
+	}
+	return counts, rows.Err()
 }

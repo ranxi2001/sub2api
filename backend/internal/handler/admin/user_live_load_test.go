@@ -39,13 +39,12 @@ func TestUserLiveLoadHandlerSerialization(t *testing.T) {
 		concurrency *service.ConcurrencyService
 		available   bool
 		count       int
-		expired     bool
 	}{
 		{name: "missing-service"},
 		{name: "missing-cache", concurrency: service.NewConcurrencyService(nil)},
 		{name: "read-error", concurrency: service.NewConcurrencyService(&userLiveLoadCache{err: errors.New("unavailable")})},
 		{name: "partial-error", concurrency: service.NewConcurrencyService(&userLiveLoadCache{loads: map[int64]*service.UserLoadInfo{42: {CurrentConcurrency: 9}}, err: errors.New("partial")})},
-		{name: "timeout", concurrency: service.NewConcurrencyService(&userLiveLoadCache{}), expired: true},
+		{name: "timeout", concurrency: service.NewConcurrencyService(&userLiveLoadCache{err: context.DeadlineExceeded})},
 		{name: "missing-user", concurrency: service.NewConcurrencyService(&userLiveLoadCache{})},
 		{name: "real-zero", concurrency: service.NewConcurrencyService(&userLiveLoadCache{loads: map[int64]*service.UserLoadInfo{42: {}}}), available: true},
 		{name: "active", concurrency: service.NewConcurrencyService(&userLiveLoadCache{loads: map[int64]*service.UserLoadInfo{42: {CurrentConcurrency: 3}}}), available: true, count: 3},
@@ -56,11 +55,9 @@ func TestUserLiveLoadHandlerSerialization(t *testing.T) {
 			admin.users = []service.User{{ID: 42, Email: "fixture@example.test", Role: service.RoleUser, Status: service.StatusActive, CurrentRPM: &rpm}}
 			h := NewUserHandler(admin, tc.concurrency, nil, nil, nil, nil, nil)
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users", nil)
-			if tc.expired {
-				ctx, cancel := context.WithDeadline(req.Context(), time.Now().Add(-time.Second))
-				defer cancel()
-				req = req.WithContext(ctx)
-			}
+			h.displayCache.Read([]int64{42}, true)
+			require.Eventually(t, func() bool { return !h.displayCache.Read([]int64{42}, false)[42].Refreshing }, time.Second, time.Millisecond)
+
 			rec := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = req

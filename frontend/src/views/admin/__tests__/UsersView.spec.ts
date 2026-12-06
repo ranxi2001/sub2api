@@ -13,6 +13,7 @@ enableAutoUnmount(afterEach)
 
 const {
   listUsers,
+  getLiveUsage,
   toggleStatus,
   deleteUser,
   showError,
@@ -23,6 +24,7 @@ const {
   getBatchUserAttributes
 } = vi.hoisted(() => ({
   listUsers: vi.fn(),
+  getLiveUsage: vi.fn(),
   toggleStatus: vi.fn(),
   deleteUser: vi.fn(),
   showError: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     users: {
       list: listUsers,
+      getLiveUsage,
       toggleStatus,
       delete: deleteUser
     },
@@ -197,6 +200,7 @@ describe('admin UsersView', () => {
     localStorage.clear()
 
     listUsers.mockReset()
+    getLiveUsage.mockReset().mockResolvedValue({ snapshots: {} })
     toggleStatus.mockReset()
     deleteUser.mockReset()
     showError.mockReset()
@@ -276,29 +280,64 @@ describe('admin UsersView', () => {
     expect(wrapper.find('[data-notice="user-live-load-initial-announcement"]').exists()).toBe(true)
   })
 
-  it('refreshes at most once a minute and pauses for hidden pages or columns', async () => {
+  it('refreshes only metrics and pauses for hidden pages or columns', async () => {
     vi.useFakeTimers()
     const hiddenSpy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     const wrapper = mountBulkDeleteView()
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(59_999)
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
     expect(listUsers).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(listUsers).toHaveBeenCalledTimes(2)
     hiddenSpy.mockReturnValue(true)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(listUsers).toHaveBeenCalledTimes(2)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
     wrapper.unmount()
     hiddenSpy.mockReturnValue(false)
     localStorage.setItem('user-hidden-columns', JSON.stringify(['live_usage']))
     const hidden = mountBulkDeleteView()
     await flushPromises()
-    const calls = listUsers.mock.calls.length
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(listUsers).toHaveBeenCalledTimes(calls)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
     hidden.unmount()
+  })
+
+  it('keeps the real table visible while metrics hang and avoids overlapping polls', async () => {
+    vi.useFakeTimers()
+    getLiveUsage.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountBulkDeleteView(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(listUsers).toHaveBeenCalledTimes(calls)
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    const signal = getLiveUsage.mock.calls[0][1] as AbortSignal
+    wrapper.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+
+  it('ignores an old metrics response after the list reloads', async () => {
+    let finish!: (value: unknown) => void
+    getLiveUsage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 99, email: 'new@example.test' })], total: 1, pages: 1 })
+    await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+    await flushPromises()
+    finish({ snapshots: { 42: { concurrency: { value: 777 }, rpm: { value: 777 } } } })
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-order"]').text()).toContain('new@example.test')
+    expect(wrapper.get('[data-test="row-state"]').text()).not.toContain('777')
+  })
+
+  it('keeps user management available when metrics fail', async () => {
+    getLiveUsage.mockRejectedValue(new Error('timeout'))
+    const wrapper = mountBulkDeleteView(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
+    expect(showError).not.toHaveBeenCalled()
   })
 
   it('cancels bulk deletion without deleting or clearing selected users', async () => {

@@ -229,3 +229,15 @@ func TestAdminService_ListUsers_ReadsExistingRPMIncludingUnlimitedUsers(t *testi
 		require.Nil(t, user.CurrentRPM)
 	}
 }
+
+func TestAdminService_ListUsers_SkipDisplayRPM(t *testing.T) {
+	cache := &userRPMBatchListStub{}
+	svc := &adminServiceImpl{userRepo: &userRepoStubForListUsers{users: []User{{ID: 101}}}, userRPMCache: cache}
+	users, _, err := svc.ListUsers(context.Background(), 1, 20, UserListFilters{SkipLiveUsage: true}, "", "")
+	require.NoError(t, err)
+	require.Nil(t, cache.ids)
+	require.Nil(t, users[0].CurrentRPM)
+	values, err := svc.GetUserRPMBatchForDisplay(context.Background(), []int64{101})
+	require.NoError(t, err)
+	require.Equal(t, 7, values[101])
+}

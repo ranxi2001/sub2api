@@ -567,7 +567,10 @@ export default {
       passwordCopied: '密码已复制',
       creating: '创建中...',
       updating: '更新中...',
-      liveUsageHint: '每分钟刷新当前页。并发为当前占用／上限；RPM 为现有用户级限流计数／上限，每个自然分钟重置，可能包含被限流请求。上限为 0 表示不限额（∞），仍记录使用量；不包含在分组检查阶段被拒绝的请求。',
+      liveUsagePending: '待更新',
+      liveUsageCached: '已缓存',
+      liveUsageStale: '旧快照 · 待更新',
+      liveUsageHint: '展示缓存快照，后台按需采样；有效期 15 秒，超过 60 秒不再展示。悬停状态文字查看采样时间。并发为占用／上限；RPM 为用户级限流计数／上限，按自然分钟重置，可能包含被限流请求；不包含在分组检查阶段被拒绝的请求。上限 0 表示不限额（∞）。',
       liveConcurrency: '并发',
       liveUsageUnavailable: '暂不可用',
       columns: {

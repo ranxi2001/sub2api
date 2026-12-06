@@ -5,7 +5,7 @@
 
 import { apiClient } from '../client'
 import { listPlatformIds } from '@/constants/platformCatalog'
-import type { AccountPlatform, AdminUser, UpdateUserRequest, PaginatedResponse, ApiKey } from '@/types'
+import type { AccountPlatform, AdminUser, UserDisplaySnapshot, UpdateUserRequest, PaginatedResponse, ApiKey } from '@/types'
 
 export interface AdminBindAuthIdentityChannelRequest {
   channel: string
@@ -416,7 +416,15 @@ export async function resetPlatformQuotaWindow(
   return data
 }
 
+export async function getLiveUsage(userIds: number[], signal?: AbortSignal): Promise<{ snapshots: Record<number, UserDisplaySnapshot> }> {
+  const { data } = await apiClient.get('/admin/users/live-usage', {
+    params: { user_ids: userIds.join(',') }, signal, timeout: 5000
+  })
+  return data
+}
+
 export const usersAPI = {
+  getLiveUsage,
   list,
   getById,
   create,

@@ -61,7 +61,9 @@ func (s *adminServiceImpl) ListUsers(ctx context.Context, page, pageSize int, fi
 			s.loadUserGroupRatesOneByOne(ctx, users)
 		}
 	}
-	s.populateUserRPM(ctx, users)
+	if !filters.SkipLiveUsage {
+		s.populateUserRPM(ctx, users)
+	}
 	return users, result.Total, nil
 }
 
@@ -1456,4 +1458,16 @@ func (s *adminServiceImpl) ExpireRedeemCode(ctx context.Context, id int64) (*Red
 		return nil, err
 	}
 	return code, nil
+}
+
+// GetUserRPMBatchForDisplay reads limiter counters for the bounded background
+// display sampler. It never increments counters or performs admission checks.
+func (s *adminServiceImpl) GetUserRPMBatchForDisplay(ctx context.Context, ids []int64) (map[int64]int, error) {
+	reader, ok := s.userRPMCache.(interface {
+		GetUserRPMBatch(context.Context, []int64) (map[int64]int, error)
+	})
+	if !ok {
+		return nil, errors.New("user RPM display reader unavailable")
+	}
+	return reader.GetUserRPMBatch(ctx, ids)
 }
