@@ -196,6 +196,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		ForceOpenAIFast:                 source.ForceOpenAIFast,
 		ForceOpenAIUltrafast:            source.ForceOpenAIUltrafast,
 		ForceOpenAIUltrafastOAuthOnly:   source.ForceOpenAIUltrafastOAuthOnly,
+		ForceOpenAIFastOAuthOnly:        source.ForceOpenAIFastOAuthOnly,
 		FreeOpenAIFast:                  source.FreeOpenAIFast,
 		FreeOpenAIUltrafast:             source.FreeOpenAIUltrafast,
 		RequireOAuthOnly:                source.RequireOAuthOnly,

@@ -12,23 +12,30 @@ import (
 
 func TestGroupUltrafastOAuthOnlyHTTPAndWebSocket(t *testing.T) {
 	for _, tc := range []struct {
-		name, accountType, model, forced string
-		oauthOnly, forceUltra, forceFast bool
+		name, accountType, model, forced                string
+		oauthOnly, forceUltra, forceFast, fastOAuthOnly bool
 	}{
-		{"oauth", AccountTypeOAuth, "gpt-6.1-sol", "ultrafast", true, true, false},
-		{"api key follows client", AccountTypeAPIKey, "gpt-6.1-sol", "", true, true, false},
-		{"setup token follows client", AccountTypeSetupToken, "gpt-6.1-sol", "", true, true, false},
-		{"legacy api key still forced", AccountTypeAPIKey, "gpt-6.1-sol", "ultrafast", false, true, false},
-		{"legacy setup token still forced", AccountTypeSetupToken, "gpt-6.1-sol", "ultrafast", false, true, false},
-		{"api key fast fallback", AccountTypeAPIKey, "gpt-6.1-sol", "priority", true, true, true},
-		{"scope alone does not enable ultra", AccountTypeOAuth, "gpt-6.1-sol", "", true, false, false},
-		{"unsupported model", AccountTypeOAuth, "gpt-5.6-sol", "", true, true, false},
-		{"oauth still needs 6.2 entitlement", AccountTypeOAuth, "gpt-6.2-astra", "", true, true, false},
+		{"oauth", AccountTypeOAuth, "gpt-6.1-sol", "ultrafast", true, true, false, false},
+		{"api key follows client", AccountTypeAPIKey, "gpt-6.1-sol", "", true, true, false, false},
+		{"setup token follows client", AccountTypeSetupToken, "gpt-6.1-sol", "", true, true, false, false},
+		{"legacy api key still forced", AccountTypeAPIKey, "gpt-6.1-sol", "ultrafast", false, true, false, false},
+		{"legacy setup token still forced", AccountTypeSetupToken, "gpt-6.1-sol", "ultrafast", false, true, false, false},
+		{"api key fast fallback", AccountTypeAPIKey, "gpt-6.1-sol", "priority", true, true, true, false},
+		{"scope alone does not enable ultra", AccountTypeOAuth, "gpt-6.1-sol", "", true, false, false, false},
+		{"unsupported model", AccountTypeOAuth, "gpt-5.6-sol", "", true, true, false, false},
+		{"oauth still needs 6.2 entitlement", AccountTypeOAuth, "gpt-6.2-astra", "", true, true, false, false},
+		{"fast oauth", AccountTypeOAuth, "gpt-6.1-sol", "priority", false, false, true, true},
+		{"fast api key follows client", AccountTypeAPIKey, "gpt-6.1-sol", "", false, false, true, true},
+		{"fast setup follows client", AccountTypeSetupToken, "gpt-6.1-sol", "", false, false, true, true},
+		{"legacy fast API key", AccountTypeAPIKey, "gpt-6.1-sol", "priority", false, false, true, false},
+		{"both OAuth-only API key follows client", AccountTypeAPIKey, "gpt-6.1-sol", "", true, true, true, true},
+		{"OAuth-only fast does not restrict ultra", AccountTypeAPIKey, "gpt-6.1-sol", "ultrafast", false, true, true, true},
+		{"both OAuth-only OAuth still prefers ultra", AccountTypeOAuth, "gpt-6.1-sol", "ultrafast", true, true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, platform := range []string{PlatformOpenAI, PlatformComposite} {
 				group := &Group{ID: 7, Platform: platform, Status: StatusActive, Hydrated: true,
-					ForceOpenAIUltrafast: tc.forceUltra, ForceOpenAIUltrafastOAuthOnly: tc.oauthOnly, ForceOpenAIFast: tc.forceFast}
+					ForceOpenAIUltrafast: tc.forceUltra, ForceOpenAIUltrafastOAuthOnly: tc.oauthOnly, ForceOpenAIFast: tc.forceFast, ForceOpenAIFastOAuthOnly: tc.fastOAuthOnly}
 				ctx := context.WithValue(context.Background(), ctxkey.Group, group)
 				account := &Account{Platform: PlatformOpenAI, Type: tc.accountType}
 				svc := newOpenAIGatewayServiceWithSettings(t, DefaultOpenAIFastPolicySettings())

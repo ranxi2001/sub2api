@@ -93,6 +93,7 @@ func mustCreateGroup(t *testing.T, client *dbent.Client, g *service.Group) *serv
 		SetForceOpenaiFast(g.ForceOpenAIFast).
 		SetForceOpenaiUltrafast(g.ForceOpenAIUltrafast).
 		SetForceOpenaiUltrafastOauthOnly(g.ForceOpenAIUltrafastOAuthOnly).
+		SetForceOpenaiFastOauthOnly(g.ForceOpenAIFastOAuthOnly).
 		SetFreeOpenaiFast(g.FreeOpenAIFast).
 		SetFreeOpenaiUltrafast(g.FreeOpenAIUltrafast).
 		SetModelAllowlist(service.DomainGroupModelAllowlist(g.ModelAllowlist)).

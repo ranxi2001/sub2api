@@ -794,6 +794,20 @@ func (_c *GroupCreate) SetNillableForceOpenaiUltrafast(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field.
+func (_c *GroupCreate) SetForceOpenaiFastOauthOnly(v bool) *GroupCreate {
+	_c.mutation.SetForceOpenaiFastOauthOnly(v)
+	return _c
+}
+
+// SetNillableForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableForceOpenaiFastOauthOnly(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetForceOpenaiFastOauthOnly(*v)
+	}
+	return _c
+}
+
 // SetForceOpenaiUltrafastOauthOnly sets the "force_openai_ultrafast_oauth_only" field.
 func (_c *GroupCreate) SetForceOpenaiUltrafastOauthOnly(v bool) *GroupCreate {
 	_c.mutation.SetForceOpenaiUltrafastOauthOnly(v)
@@ -1283,6 +1297,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultForceOpenaiUltrafast
 		_c.mutation.SetForceOpenaiUltrafast(v)
 	}
+	if _, ok := _c.mutation.ForceOpenaiFastOauthOnly(); !ok {
+		v := group.DefaultForceOpenaiFastOauthOnly
+		_c.mutation.SetForceOpenaiFastOauthOnly(v)
+	}
 	if _, ok := _c.mutation.ForceOpenaiUltrafastOauthOnly(); !ok {
 		v := group.DefaultForceOpenaiUltrafastOauthOnly
 		_c.mutation.SetForceOpenaiUltrafastOauthOnly(v)
@@ -1514,6 +1532,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.ForceOpenaiUltrafast(); !ok {
 		return &ValidationError{Name: "force_openai_ultrafast", err: errors.New(`ent: missing required field "Group.force_openai_ultrafast"`)}
+	}
+	if _, ok := _c.mutation.ForceOpenaiFastOauthOnly(); !ok {
+		return &ValidationError{Name: "force_openai_fast_oauth_only", err: errors.New(`ent: missing required field "Group.force_openai_fast_oauth_only"`)}
 	}
 	if _, ok := _c.mutation.ForceOpenaiUltrafastOauthOnly(); !ok {
 		return &ValidationError{Name: "force_openai_ultrafast_oauth_only", err: errors.New(`ent: missing required field "Group.force_openai_ultrafast_oauth_only"`)}
@@ -1836,6 +1857,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ForceOpenaiUltrafast(); ok {
 		_spec.SetField(group.FieldForceOpenaiUltrafast, field.TypeBool, value)
 		_node.ForceOpenaiUltrafast = value
+	}
+	if value, ok := _c.mutation.ForceOpenaiFastOauthOnly(); ok {
+		_spec.SetField(group.FieldForceOpenaiFastOauthOnly, field.TypeBool, value)
+		_node.ForceOpenaiFastOauthOnly = value
 	}
 	if value, ok := _c.mutation.ForceOpenaiUltrafastOauthOnly(); ok {
 		_spec.SetField(group.FieldForceOpenaiUltrafastOauthOnly, field.TypeBool, value)
@@ -2996,6 +3021,18 @@ func (u *GroupUpsert) SetForceOpenaiUltrafast(v bool) *GroupUpsert {
 // UpdateForceOpenaiUltrafast sets the "force_openai_ultrafast" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateForceOpenaiUltrafast() *GroupUpsert {
 	u.SetExcluded(group.FieldForceOpenaiUltrafast)
+	return u
+}
+
+// SetForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field.
+func (u *GroupUpsert) SetForceOpenaiFastOauthOnly(v bool) *GroupUpsert {
+	u.Set(group.FieldForceOpenaiFastOauthOnly, v)
+	return u
+}
+
+// UpdateForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateForceOpenaiFastOauthOnly() *GroupUpsert {
+	u.SetExcluded(group.FieldForceOpenaiFastOauthOnly)
 	return u
 }
 
@@ -4353,6 +4390,20 @@ func (u *GroupUpsertOne) SetForceOpenaiUltrafast(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateForceOpenaiUltrafast() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateForceOpenaiUltrafast()
+	})
+}
+
+// SetForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field.
+func (u *GroupUpsertOne) SetForceOpenaiFastOauthOnly(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetForceOpenaiFastOauthOnly(v)
+	})
+}
+
+// UpdateForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateForceOpenaiFastOauthOnly() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateForceOpenaiFastOauthOnly()
 	})
 }
 
@@ -5911,6 +5962,20 @@ func (u *GroupUpsertBulk) SetForceOpenaiUltrafast(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateForceOpenaiUltrafast() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateForceOpenaiUltrafast()
+	})
+}
+
+// SetForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field.
+func (u *GroupUpsertBulk) SetForceOpenaiFastOauthOnly(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetForceOpenaiFastOauthOnly(v)
+	})
+}
+
+// UpdateForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateForceOpenaiFastOauthOnly() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateForceOpenaiFastOauthOnly()
 	})
 }
 

@@ -1614,6 +1614,23 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.hint") }}
           </p>
+          <div class="mt-3 pl-4 border-l-2 border-gray-200 dark:border-dark-400">
+            <div class="flex items-center justify-between gap-4">
+              <label class="text-sm text-gray-600 dark:text-gray-400">
+                {{ t("admin.groups.openaiFast.fastOAuthOnly") }}
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly" :user-id="authStore.user?.id" />
+              </label>
+              <Toggle
+                data-testid="create-force-openai-fast-oauth-only"
+                :aria-label="t('admin.groups.openaiFast.fastOAuthOnly')"
+                v-model="createForm.force_openai_fast_oauth_only"
+                :disabled="!createForm.force_openai_fast"
+              />
+            </div>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              {{ t("admin.groups.openaiFast.fastOAuthOnlyHint") }}
+            </p>
+          </div>
           <div class="flex items-center justify-between gap-4 mt-4">
             <label class="text-sm text-gray-600 dark:text-gray-400">
               {{ t("admin.groups.openaiFast.forceUltrafast") }}
@@ -1632,7 +1649,7 @@
             <div class="flex items-center justify-between gap-4">
               <label class="text-sm text-gray-600 dark:text-gray-400">
                 {{ t("admin.groups.openaiFast.ultrafastOAuthOnly") }}
-                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupUltrafastOAuthOnly" :user-id="authStore.user?.id" />
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly" :user-id="authStore.user?.id" />
               </label>
               <Toggle
                 data-testid="create-force-openai-ultrafast-oauth-only"
@@ -3310,6 +3327,23 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.hint") }}
           </p>
+          <div class="mt-3 pl-4 border-l-2 border-gray-200 dark:border-dark-400">
+            <div class="flex items-center justify-between gap-4">
+              <label class="text-sm text-gray-600 dark:text-gray-400">
+                {{ t("admin.groups.openaiFast.fastOAuthOnly") }}
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly" :user-id="authStore.user?.id" />
+              </label>
+              <Toggle
+                data-testid="edit-force-openai-fast-oauth-only"
+                :aria-label="t('admin.groups.openaiFast.fastOAuthOnly')"
+                v-model="editForm.force_openai_fast_oauth_only"
+                :disabled="!editForm.force_openai_fast"
+              />
+            </div>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              {{ t("admin.groups.openaiFast.fastOAuthOnlyHint") }}
+            </p>
+          </div>
           <div class="flex items-center justify-between gap-4 mt-4">
             <label class="text-sm text-gray-600 dark:text-gray-400">
               {{ t("admin.groups.openaiFast.forceUltrafast") }}
@@ -3328,7 +3362,7 @@
             <div class="flex items-center justify-between gap-4">
               <label class="text-sm text-gray-600 dark:text-gray-400">
                 {{ t("admin.groups.openaiFast.ultrafastOAuthOnly") }}
-                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupUltrafastOAuthOnly" :user-id="authStore.user?.id" />
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly" :user-id="authStore.user?.id" />
               </label>
               <Toggle
                 data-testid="edit-force-openai-ultrafast-oauth-only"
@@ -5147,6 +5181,7 @@ const createForm = reactive({
   long_context_pricing_enabled: true,
   force_openai_fast: false,
   force_openai_ultrafast: false,
+  force_openai_fast_oauth_only: false,
   force_openai_ultrafast_oauth_only: false,
   free_openai_fast: false,
   free_openai_ultrafast: false,
@@ -5521,6 +5556,7 @@ const editForm = reactive({
   long_context_pricing_enabled: true,
   force_openai_fast: false,
   force_openai_ultrafast: false,
+  force_openai_fast_oauth_only: false,
   force_openai_ultrafast_oauth_only: false,
   free_openai_fast: false,
   free_openai_ultrafast: false,
@@ -6029,6 +6065,7 @@ const closeCreateModal = () => {
   createForm.long_context_pricing_enabled = true;
   createForm.force_openai_fast = false;
   createForm.force_openai_ultrafast = false;
+  createForm.force_openai_fast_oauth_only = false;
   createForm.force_openai_ultrafast_oauth_only = false;
   createForm.free_openai_fast = false;
   createForm.free_openai_ultrafast = false;
@@ -6164,6 +6201,10 @@ const handleCreateGroup = async () => {
       force_openai_ultrafast: normalizeGroupOpenAIFast(
         createForm.platform,
         createForm.force_openai_ultrafast,
+      ),
+      force_openai_fast_oauth_only: normalizeGroupOpenAIFast(
+        createForm.platform,
+        createForm.force_openai_fast_oauth_only,
       ),
       force_openai_ultrafast_oauth_only: normalizeGroupOpenAIFast(
         createForm.platform,
@@ -6324,6 +6365,7 @@ const handleEdit = async (group: AdminGroup) => {
     group.long_context_pricing_enabled ?? true;
   editForm.force_openai_fast = group.force_openai_fast ?? false;
   editForm.force_openai_ultrafast = group.force_openai_ultrafast ?? false;
+  editForm.force_openai_fast_oauth_only = group.force_openai_fast_oauth_only ?? false;
   editForm.force_openai_ultrafast_oauth_only = group.force_openai_ultrafast_oauth_only ?? false;
   editForm.free_openai_fast = group.free_openai_fast ?? false;
   editForm.free_openai_ultrafast = group.free_openai_ultrafast ?? false;
@@ -6468,6 +6510,7 @@ const closeEditModal = () => {
   editForm.long_context_pricing_enabled = true;
   editForm.force_openai_fast = false;
   editForm.force_openai_ultrafast = false;
+  editForm.force_openai_fast_oauth_only = false;
   editForm.force_openai_ultrafast_oauth_only = false;
   editForm.free_openai_fast = false;
   editForm.free_openai_ultrafast = false;
@@ -6534,6 +6577,10 @@ const handleUpdateGroup = async () => {
       force_openai_ultrafast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.force_openai_ultrafast,
+      ),
+      force_openai_fast_oauth_only: normalizeGroupOpenAIFast(
+        editForm.platform,
+        editForm.force_openai_fast_oauth_only,
       ),
       force_openai_ultrafast_oauth_only: normalizeGroupOpenAIFast(
         editForm.platform,

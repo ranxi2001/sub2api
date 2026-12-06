@@ -159,6 +159,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		ForceOpenAIFast:               g.ForceOpenAIFast,
 		ForceOpenAIUltrafast:          g.ForceOpenAIUltrafast,
 		ForceOpenAIUltrafastOAuthOnly: g.ForceOpenAIUltrafastOAuthOnly,
+		ForceOpenAIFastOAuthOnly:      g.ForceOpenAIFastOAuthOnly,
 		FreeOpenAIFast:                g.FreeOpenAIFast,
 		FreeOpenAIUltrafast:           g.FreeOpenAIUltrafast,
 		StreamOnly:                    g.StreamOnly,

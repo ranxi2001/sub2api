@@ -245,6 +245,7 @@ type CreateGroupRequest struct {
 	ForceOpenAIFast               bool                                      `json:"force_openai_fast"`
 	ForceOpenAIUltrafast          bool                                      `json:"force_openai_ultrafast"`
 	ForceOpenAIUltrafastOAuthOnly bool                                      `json:"force_openai_ultrafast_oauth_only"`
+	ForceOpenAIFastOAuthOnly      bool                                      `json:"force_openai_fast_oauth_only"`
 	FreeOpenAIFast                bool                                      `json:"free_openai_fast"`
 	FreeOpenAIUltrafast           bool                                      `json:"free_openai_ultrafast"`
 	RequireOAuthOnly              bool                                      `json:"require_oauth_only"`
@@ -328,6 +329,7 @@ type UpdateGroupRequest struct {
 	ForceOpenAIFast               *bool                                      `json:"force_openai_fast"`
 	ForceOpenAIUltrafast          *bool                                      `json:"force_openai_ultrafast"`
 	ForceOpenAIUltrafastOAuthOnly *bool                                      `json:"force_openai_ultrafast_oauth_only"`
+	ForceOpenAIFastOAuthOnly      *bool                                      `json:"force_openai_fast_oauth_only"`
 	FreeOpenAIFast                *bool                                      `json:"free_openai_fast"`
 	FreeOpenAIUltrafast           *bool                                      `json:"free_openai_ultrafast"`
 	RequireOAuthOnly              *bool                                      `json:"require_oauth_only"`
@@ -746,6 +748,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		ForceOpenAIFast:                 req.ForceOpenAIFast,
 		ForceOpenAIUltrafast:            req.ForceOpenAIUltrafast,
 		ForceOpenAIUltrafastOAuthOnly:   req.ForceOpenAIUltrafastOAuthOnly,
+		ForceOpenAIFastOAuthOnly:        req.ForceOpenAIFastOAuthOnly,
 		FreeOpenAIFast:                  req.FreeOpenAIFast,
 		FreeOpenAIUltrafast:             req.FreeOpenAIUltrafast,
 		RequireOAuthOnly:                req.RequireOAuthOnly,
@@ -900,6 +903,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		ForceOpenAIFast:                 req.ForceOpenAIFast,
 		ForceOpenAIUltrafast:            req.ForceOpenAIUltrafast,
 		ForceOpenAIUltrafastOAuthOnly:   req.ForceOpenAIUltrafastOAuthOnly,
+		ForceOpenAIFastOAuthOnly:        req.ForceOpenAIFastOAuthOnly,
 		FreeOpenAIFast:                  req.FreeOpenAIFast,
 		FreeOpenAIUltrafast:             req.FreeOpenAIUltrafast,
 		RequireOAuthOnly:                req.RequireOAuthOnly,

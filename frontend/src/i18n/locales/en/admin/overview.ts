@@ -1354,6 +1354,8 @@ export default {
         forceUltrafast: 'Force Ultra Fast (ultrafast)',
         ultrafastHint: 'Forces Ultra Fast (service_tier=ultrafast) on supported models. Pro 200 includes GPT-6.2 Sol Ultrafast. Pro 500 includes both Sol and Astra Ultrafast. Other subscriptions use the tiers advertised by their account. If unavailable, Force Fast takes precedence over the client tier. GPT-6.2 Sol and Astra cost 3× Standard before March 1, 2027 00:00 Pacific, then 6×. GPT-6 Astra and GPT-6.1 Sol cost 6×. Channels can override the Ultra Fast multiplier. Free Fast excludes Ultra Fast; Free UltraFast is a separate setting.',
         free: 'Free Fast',
+        fastOAuthOnly: 'Only force Fast for OAuth accounts',
+        fastOAuthOnlyHint: 'Only applies when Force Fast is enabled. API Key, Setup Token, and other account types are excluded from this override. Force Ultra Fast and global policies still apply independently; clients can still request Fast.',
         ultrafastOAuthOnly: 'Only force Ultra Fast for OAuth accounts',
         ultrafastOAuthOnlyHint: 'Only applies when Force Ultra Fast is enabled. API Key, Setup Token, and other account types are excluded from this override. Force Fast and global policies still apply independently; clients can still request Ultra Fast.',
         freeUltrafast: 'Free UltraFast',

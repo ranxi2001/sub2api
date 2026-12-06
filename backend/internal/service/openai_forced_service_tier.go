@@ -25,7 +25,8 @@ func openAIModelSupportsUltrafast(model string) bool {
 //   - ForceOpenAIUltrafast applies only to models that support Ultrafast
 //     (openAIModelSupportsUltrafast) and yields "ultrafast". When
 //     ForceOpenAIUltrafastOAuthOnly is set, only type=oauth accounts qualify.
-//   - Otherwise ForceOpenAIFast yields "priority", for every model.
+//   - Otherwise ForceOpenAIFast yields "priority", for every model, subject
+//     to its independent ForceOpenAIFastOAuthOnly scope.
 //
 // So a group with only ForceOpenAIUltrafast leaves unsupported models to the
 // client, and a group with both flags falls back to Fast for them.
@@ -53,7 +54,7 @@ func openAIGroupForcedServiceTier(ctx context.Context, account *Account, model s
 			return OpenAIFastTierUltrafast
 		}
 	}
-	if group.ForceOpenAIFast {
+	if group.ForceOpenAIFast && (!group.ForceOpenAIFastOAuthOnly || account.IsOpenAIOAuth()) {
 		return OpenAIFastTierPriority
 	}
 	return ""

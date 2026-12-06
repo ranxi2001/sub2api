@@ -320,6 +320,7 @@ type CreateGroupInput struct {
 	ForceOpenAIFast               bool
 	ForceOpenAIUltrafast          bool
 	ForceOpenAIUltrafastOAuthOnly bool
+	ForceOpenAIFastOAuthOnly      bool
 	FreeOpenAIFast                bool
 	FreeOpenAIUltrafast           bool
 	DefaultMappedModel            string
@@ -409,6 +410,7 @@ type UpdateGroupInput struct {
 	ForceOpenAIFast               *bool
 	ForceOpenAIUltrafast          *bool
 	ForceOpenAIUltrafastOAuthOnly *bool
+	ForceOpenAIFastOAuthOnly      *bool
 	FreeOpenAIFast                *bool
 	FreeOpenAIUltrafast           *bool
 	DefaultMappedModel            *string
