@@ -2,7 +2,7 @@ export default {
   "twoFA": {
   "title": "2FA login and import",
   "label": "Initial login with email, password and 2FA",
-  "hint": "One email----password----2FA per line (commas also supported), up to 100 entries, processing at most 3 accounts at a time. Initial login uses the configured login service. Imported accounts join Credential Operations by default with encrypted password/2FA storage, inspection and automatic re-login enabled. Subsequent logins use the local Worker. Enable credential encryption on this page; automatic re-login also requires a configured Worker. Stopping aborts page requests and further processing; remote logins or saves already submitted may still complete.",
+  "hint": "2FA authorization requires a proxy. The current initial remote login integration cannot guarantee the selected egress, so requests are rejected before credentials are sent. Import existing OAuth credentials, configure a valid account proxy, and use the local Worker in Credential Operations.",
   "settings": "View relogin service settings",
   "credentials": "Login credentials",
   "placeholder": "email----password----2FA secret",

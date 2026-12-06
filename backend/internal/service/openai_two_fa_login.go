@@ -34,6 +34,17 @@ func (s *OpenAIReloginService) StartTwoFALogin(ctx context.Context, entry OpenAI
 	if err := ValidateOpenAITwoFALogin(entry); err != nil {
 		return nil, err
 	}
+	// The integrated remote protocol cannot enforce the authorization egress.
+	// A proxy on the call to the provider does not constrain its OpenAI leg.
+	return nil, errors.New("2FA 登录需要代理授权；当前远程服务未接入强制代理协议，已停止发送凭据，请使用有效代理的本地 Worker")
+}
+
+// Retain the existing job lifecycle and response validation for protocol tests.
+// No production entry may use it until remote proxy enforcement is supported.
+func (s *OpenAIReloginService) startTwoFALoginRemote(ctx context.Context, entry OpenAIReloginCredentials) (*OpenAITwoFALoginJob, error) {
+	if err := ValidateOpenAITwoFALogin(entry); err != nil {
+		return nil, err
+	}
 	// The remote 2FA provider has no contract for a persisted account proxy.
 	// Do not send credentials to it while first-time imports require a static
 	// exit: an ignored proxy field would silently use the provider's own IP.

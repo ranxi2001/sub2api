@@ -37,11 +37,9 @@ func TestOpenAIOAuthReauthEngineSelectionAndLegacyWorker(t *testing.T) {
 	require.Equal(t, OpenAIOAuthReauthStatusQueued, repo.task.Status)
 	claim, err = svc.ClaimTaskWithEngines(ctx, "modern", []string{OpenAIOAuthReauthEngineLocal, OpenAIOAuthReauthEngineSessionStudio})
 	require.NoError(t, err)
-	require.NotNil(t, claim)
-	require.Equal(t, OpenAIOAuthReauthEngineSessionStudio, claim.Engine)
-	require.Equal(t, OpenAIOAuthReauthDefaultSessionStudioEndpoint, claim.ReloginEndpoint)
-	require.Equal(t, "password-secret", claim.Password)
-	require.Equal(t, "totp-secret", claim.TOTPSecret)
+	require.Nil(t, claim)
+	require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
+	require.Contains(t, repo.task.Error, "remote_2fa_proxy_unsupported")
 }
 
 func TestOpenAIOAuthReauthEngineConfigurationUsesGuardSettings(t *testing.T) {
@@ -57,9 +55,7 @@ func TestOpenAIOAuthReauthEngineConfigurationUsesGuardSettings(t *testing.T) {
 	require.NoError(t, err)
 	claim, err := svc.ClaimTaskWithEngines(ctx, "modern", []string{OpenAIOAuthReauthEngineSessionStudio})
 	require.NoError(t, err)
-	require.NotNil(t, claim)
-	require.Equal(t, "https://login.example/api/relogin", claim.ReloginEndpoint)
-	require.Equal(t, "synthetic-service-secret", claim.ReloginHeaders["X-Service-Key"])
+	require.Nil(t, claim, "remote credentials must not leave even with valid service headers")
 }
 
 func TestOpenAIOAuthReauthEngineRejectsInvalidModeAndConfiguration(t *testing.T) {
@@ -97,8 +93,7 @@ func TestOpenAIOAuthReauthEngineRemoteDoesNotAcquireLocalProxy(t *testing.T) {
 	require.NoError(t, err)
 	claim, err := svc.ClaimTaskWithEngines(ctx, "modern", []string{OpenAIOAuthReauthEngineSessionStudio})
 	require.NoError(t, err)
-	require.NotNil(t, claim)
-	require.Empty(t, claim.ProxyURL)
+	require.Nil(t, claim)
 	require.False(t, acquired)
 }
 
@@ -111,7 +106,12 @@ func TestOpenAIOAuthReauthEngineRemoteStillChecksIdentity(t *testing.T) {
 	require.NoError(t, err)
 	claim, err := svc.ClaimTaskWithEngines(ctx, "modern", []string{OpenAIOAuthReauthEngineSessionStudio})
 	require.NoError(t, err)
-	result, err := svc.SubmitCredentials(ctx, claim.TaskID, "modern", map[string]any{
+	require.Nil(t, claim, "remote authorization is fenced; retain independent returned-token identity coverage below")
+	// SubmitCredentials remains identity-safe for an already claimed task from
+	// before the policy upgrade. No remote login or credential publication occurs.
+	repo.task.Status = OpenAIOAuthReauthStatusRunning
+	repo.task.WorkerID = "modern"
+	result, err := svc.SubmitCredentials(ctx, repo.task.ID, "modern", map[string]any{
 		"access_token": "access", "refresh_token": "refresh", "id_token": reauthTestJWT(map[string]any{"email": "wrong@example.com", "https://api.openai.com/auth": map[string]any{"chatgpt_account_id": "wrong", "chatgpt_user_id": "other"}}),
 	}, nil)
 	require.Error(t, err)

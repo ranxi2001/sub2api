@@ -818,6 +818,12 @@ func (s *OpenAIOAuthReauthService) ClaimTaskWithEngines(ctx context.Context, wor
 		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "selected re-login engine is unsupported by this worker")
 		return nil, nil
 	}
+	// The remote engine has no enforceable authorization-proxy contract.
+	// Reject before decrypting passwords/TOTP or publishing a worker claim.
+	if mode == OpenAIOAuthReauthModePasswordTOTP && engine == OpenAIOAuthReauthEngineSessionStudio {
+		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "remote_2fa_proxy_unsupported")
+		return nil, nil
+	}
 	proxySource, proxyErr := normalizeReauthProxySource(stored.ProxySource, stored.ProxyID)
 	if proxyErr != nil {
 		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "configured re-login proxy source is invalid")
@@ -860,6 +866,10 @@ func (s *OpenAIOAuthReauthService) ClaimTaskWithEngines(ctx context.Context, wor
 				release()
 			}
 		}()
+	}
+	if mode == OpenAIOAuthReauthModePasswordTOTP && engine == OpenAIOAuthReauthEngineLocal && !validPasswordTOTPAuthorizationProxy(proxyURL) && proxyErr == nil {
+		proxyErr = errors.New("password/TOTP authorization requires a valid proxy")
+		proxyError = "password_totp_proxy_required"
 	}
 	if proxyErr != nil {
 		_ = s.repo.MarkFailed(ctx, record.ID, workerID, proxyError)
@@ -1348,8 +1358,24 @@ func sanitizeReauthError(raw string) string {
 		return code
 	}
 	switch msg {
-	case "password/TOTP protocol failed (exit 1)", "proxy_unavailable", "password_rejected", "totp_rejected", "upstream_rejected", "worker_timeout", "factor_binding_runtime_required":
+	case "password/TOTP protocol failed (exit 1)", "proxy_unavailable", "password_rejected", "totp_rejected", "upstream_rejected", "worker_timeout", "factor_binding_runtime_required", "remote_2fa_proxy_unsupported", "password_totp_proxy_required":
 		return msg
 	}
 	return "re-login failed; provider details omitted"
+}
+
+// Keep the private worker claim restricted to the proxy transports understood
+// by the password protocol. Invalid leases must fail before secrets are read.
+func validPasswordTOTPAuthorizationProxy(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return false
+	}
+	switch u.Scheme {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return false
+	}
+	port, err := strconv.Atoi(u.Port())
+	return err == nil && port > 0 && port <= 65535
 }

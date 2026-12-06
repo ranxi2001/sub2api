@@ -1,0 +1,69 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestTwoFAClaimRequiresProxyBeforePublishingSecrets(t *testing.T) {
+	for _, scenario := range []string{"missing_account_proxy", "empty_mihomo", "invalid_mihomo", "remote_service", "valid_account_proxy", "valid_managed_proxy", "valid_mihomo"} {
+		t.Run(scenario, func(t *testing.T) {
+			svc, reader, repo, _, _, _ := newReauthTestService("acct-1")
+			savePasswordReauthConfig(t, svc)
+			ctx := context.Background()
+			released := false
+			switch scenario {
+			case "missing_account_proxy":
+				reader.account.ProxyID = nil
+				reader.proxy = nil
+			case "empty_mihomo", "invalid_mihomo", "valid_mihomo":
+				repo.config.ProxySource = OpenAIOAuthReauthProxySourceMihomo
+				svc.acquireMihomoProxy = func(context.Context, string) (string, func(), error) {
+					proxy := "http://127.0.0.1:19018"
+					if scenario == "empty_mihomo" {
+						proxy = ""
+					}
+					if scenario == "invalid_mihomo" {
+						proxy = "direct://proxy.test:80"
+					}
+					return proxy, func() { released = true }, nil
+				}
+			case "remote_service":
+				repo.config.Engine = OpenAIOAuthReauthEngineSessionStudio
+			case "valid_managed_proxy":
+				repo.config.ProxySource = OpenAIOAuthReauthProxySourceManagedProxy
+				repo.config.ProxyID = reader.account.ProxyID
+			}
+			_, err := svc.CreateTask(ctx, 42)
+			require.NoError(t, err)
+			claim, err := svc.ClaimTaskWithEngines(ctx, "worker", []string{OpenAIOAuthReauthEngineLocal, OpenAIOAuthReauthEngineSessionStudio})
+			require.NoError(t, err)
+			if scenario == "missing_account_proxy" || scenario == "empty_mihomo" || scenario == "invalid_mihomo" || scenario == "remote_service" {
+				require.Nil(t, claim, "no password/TOTP claim may escape without proxy enforcement")
+				require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
+				require.Contains(t, repo.task.Error, "proxy")
+				require.NotContains(t, repo.task.Error, "password-secret")
+				if scenario == "empty_mihomo" || scenario == "invalid_mihomo" {
+					require.True(t, released)
+				}
+			} else {
+				require.NotNil(t, claim)
+				require.NotEmpty(t, claim.ProxyURL)
+				require.Equal(t, "password-secret", claim.Password)
+				require.Equal(t, "totp-secret", claim.TOTPSecret)
+				require.False(t, released)
+				svc.releaseMihomoLease(repo.task.ID)
+			}
+		})
+	}
+}
+
+func TestTwoFAProxyPolicyErrorsSurviveRedaction(t *testing.T) {
+	for _, code := range []string{"remote_2fa_proxy_unsupported", "password_totp_proxy_required"} {
+		require.Equal(t, code, sanitizeReauthError(code))
+		require.Equal(t, code, safeReauthTask(&OpenAIOAuthReauthTaskRecord{Error: code}).Error)
+	}
+	require.NotContains(t, sanitizeReauthError("password_totp_proxy_required http://user:secret@private.test:8080"), "secret")
+}

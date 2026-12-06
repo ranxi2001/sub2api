@@ -288,7 +288,8 @@ func TestOpenAIOAuthReauthPasswordConfigPreservesSecretsAndClearsOnModeSwitch(t 
 }
 
 func TestOpenAIOAuthReauthAdminStatusRedactsPasswordSecretsButWorkerClaimReceivesThem(t *testing.T) {
-	svc, _, _, _, _, _ := newReauthTestService("acct-1")
+	svc, reader, _, _, _, _ := newReauthTestService("acct-1")
+	setPasswordReauthTestProxy(reader)
 	ctx := context.Background()
 	_, err := svc.SaveCredentialConfig(ctx, 42, OpenAIOAuthReauthConfigInput{
 		LoginEmail: "user@example.com", CredentialMode: OpenAIOAuthReauthModePasswordTOTP,
@@ -700,6 +701,9 @@ func newReauthTestService(tokenAccountID string) (*OpenAIOAuthReauthService, *re
 
 func savePasswordReauthConfig(t *testing.T, svc *OpenAIOAuthReauthService) {
 	t.Helper()
+	if reader, ok := svc.accounts.(*reauthTestAccountReader); ok {
+		setPasswordReauthTestProxy(reader)
+	}
 	_, err := svc.SaveCredentialConfig(context.Background(), 42, OpenAIOAuthReauthConfigInput{
 		LoginEmail: "user@example.com", CredentialMode: OpenAIOAuthReauthModePasswordTOTP,
 		Password: "password-secret", TOTPSecret: "totp-secret",
@@ -739,4 +743,10 @@ func cloneReauthMap(source map[string]any) map[string]any {
 		clone[key] = value
 	}
 	return clone
+}
+
+func setPasswordReauthTestProxy(reader *reauthTestAccountReader) {
+	id := int64(109)
+	reader.account.ProxyID = &id
+	reader.proxy = &Proxy{ID: id, Protocol: "http", Host: "203.0.113.109", Port: 8080, Status: StatusActive}
 }

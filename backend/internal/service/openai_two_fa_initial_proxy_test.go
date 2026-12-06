@@ -50,7 +50,7 @@ func TestTwoFAInitialProxyFailsBeforeRemoteLogin(t *testing.T) {
 	}
 }
 
-func TestTwoFAInitialProxyOnlyAppliesToSelectedEnabledPlatform(t *testing.T) {
+func TestTwoFARemoteProxyPolicyCannotBeDisabledByInitialTemplate(t *testing.T) {
 	for _, mode := range []string{"disabled_initial", "disabled_proxy", "other_platform"} {
 		t.Run(mode, func(t *testing.T) {
 			cfg := DefaultOAuthAutoConfig()
@@ -70,7 +70,7 @@ func TestTwoFAInitialProxyOnlyAppliesToSelectedEnabledPlatform(t *testing.T) {
 			svc := NewOpenAIReloginService(repo)
 			_, err := svc.StartTwoFALogin(context.Background(), OpenAIReloginCredentials{Email: "fixture@example.test", Password: "fixture", MFASecret: "fixture"})
 			require.Error(t, err, "the deliberately missing relogin config stops this fixture")
-			require.Equal(t, 1, repo.reloginReads, "unselected policies retain ordinary login behavior")
+			require.Zero(t, repo.reloginReads, "initial template settings cannot allow unproxied remote authorization")
 		})
 	}
 }

@@ -56,7 +56,7 @@ class CodexDiagnosticTests(unittest.TestCase):
     def run_worker(self, *, exit_code=1, diagnostic=True, payload=None):
         api = SimpleNamespace(config=SimpleNamespace(tosub2_root=Path('synthetic-runtime')),
                               progress=Mock(), credentials=Mock(return_value={'status': 'succeeded'}))
-        claim = dict(task_id=7, account_id=42, oauth_profile='codex', credential_mode='password_totp',
+        claim = dict(task_id=7, account_id=42, oauth_profile='codex', credential_mode='password_totp', proxy_url='http://proxy.example.test:8080',
                      login_email='test@example.test', password='synthetic-private', totp_secret='synthetic-private')
         def run(command, **kwargs):
             self.assertEqual(kwargs['stdout'], subprocess.DEVNULL)

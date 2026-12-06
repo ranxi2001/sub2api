@@ -1159,6 +1159,13 @@ def _session_studio_result(response: Any) -> dict[str, Any]:
 
 
 def process_session_studio_claim(api: WorkerAPI, claim: dict[str, Any]) -> None:
+    # Stop old server claims too. Proxying only the provider API request would
+    # not enforce the provider's own OpenAI authorization egress.
+    raise WorkerError("remote_2fa_proxy_unsupported")
+
+
+def _process_session_studio_protocol(api: WorkerAPI, claim: dict[str, Any]) -> None:
+    """Retained legacy protocol for isolated decoder/lifecycle regression tests."""
     task_id = int(claim.get("task_id") or 0)
     account_id = int(claim.get("account_id") or 0)
     email = str(claim.get("login_email") or "").strip()
@@ -1301,6 +1308,19 @@ def process_password_claim(api: WorkerAPI, claim: dict[str, Any]) -> None:
     password = str(claim.get("password") or "")
     totp_secret = str(claim.get("totp_secret") or "").strip()
     proxy_url = str(claim.get("proxy_url") or "").strip()
+    # Fence old/malformed server claims before creating files, spawning a
+    # protocol runner, or exposing a password/TOTP to any transport.
+    try:
+        parsed_proxy = urlparse(proxy_url)
+        proxy_port = parsed_proxy.port
+        valid_proxy = (parsed_proxy.scheme in {"http", "https", "socks5", "socks5h"}
+                       and parsed_proxy.hostname and proxy_port is not None
+                       and 0 < proxy_port <= 65535 and not parsed_proxy.query
+                       and not parsed_proxy.fragment and parsed_proxy.path in {"", "/"})
+    except ValueError:
+        valid_proxy = False
+    if not valid_proxy:
+        raise WorkerError("password_totp_proxy_required")
     root = getattr(getattr(api, "config", None), "tosub2_root", None)
     if task_id <= 0 or account_id <= 0 or not email or not password:
         raise WorkerError("claimed password task is missing required fields")
@@ -1687,6 +1707,8 @@ def safe_worker_failure(exc: BaseException) -> str:
         return "local protocol failed; invalid diagnostic omitted"
     if isinstance(exc, OperationWorkerError):
         return exc.code
+    if raw in {"password_totp_proxy_required", "remote_2fa_proxy_unsupported"}:
+        return raw
     if raw in OPERATION_CODES:
         return OPERATION_CODES[raw]
     if raw in OPERATION_TEXTS:

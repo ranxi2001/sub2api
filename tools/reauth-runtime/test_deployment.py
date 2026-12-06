@@ -153,6 +153,8 @@ except RuntimeError as error:
     assert str(error).startswith('409 ')
 else:
     raise AssertionError('reimport must not reenroll an unresolved identity')
+synthetic_proxy = request('POST', '/admin/proxies', {'name':'isolated-reauth-fixture','protocol':'http','host':'203.0.113.109','port':8080,'fallback_mode':'none'})
+request('PUT', f'/admin/accounts/{new_id}', {'proxy_id': synthetic_proxy['id']})
 normal_task = request('POST', f'/admin/accounts/{new_id}/openai-reauth', {})
 normal_claim = api.claim()
 assert normal_claim['task_id'] == normal_task['id'] and normal_claim['account_id'] == new_id

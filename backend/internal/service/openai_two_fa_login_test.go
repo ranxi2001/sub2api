@@ -73,7 +73,7 @@ func TestTwoFALoginForOperationsDoesNotSaveLegacyCredentials(t *testing.T) {
 	require.True(t, ok)
 	before := settings.raw
 	entry := OpenAIReloginCredentials{Email: "operations@example.com", Password: "test-password", MFASecret: "test-secret"}
-	job, err := svc.StartTwoFALogin(context.Background(), entry)
+	job, err := svc.startTwoFALoginRemote(context.Background(), entry)
 	require.NoError(t, err)
 	result := waitTwoFALogin(t, svc, job.ID)
 	require.Equal(t, "succeeded", result.Status)
@@ -102,7 +102,7 @@ func TestTwoFALoginInitialLoginWithoutExistingAccount(t *testing.T) {
 	defer server.Close()
 	svc := newTwoFATestService(t, server)
 	ctx, cancel := context.WithCancel(context.Background())
-	job, err := svc.StartTwoFALogin(ctx, OpenAIReloginCredentials{Email: " USER@example.com ", Password: "p,a!ss", MFASecret: "TEST-SECRET"})
+	job, err := svc.startTwoFALoginRemote(ctx, OpenAIReloginCredentials{Email: " USER@example.com ", Password: "p,a!ss", MFASecret: "TEST-SECRET"})
 	require.NoError(t, err)
 	cancel() // The HTTP request may finish immediately after acceptance.
 	result := waitTwoFALogin(t, svc, job.ID)
@@ -137,7 +137,7 @@ func TestTwoFALoginFailureDoesNotExposeProviderData(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
 			defer server.Close()
 			svc := newTwoFATestService(t, server)
-			job, err := svc.StartTwoFALogin(context.Background(), OpenAIReloginCredentials{Email: "a@example.com", Password: "secret", MFASecret: "secret"})
+			job, err := svc.startTwoFALoginRemote(context.Background(), OpenAIReloginCredentials{Email: "a@example.com", Password: "secret", MFASecret: "secret"})
 			require.NoError(t, err)
 			result := waitTwoFALogin(t, svc, job.ID)
 			require.Equal(t, "failed", result.Status)
@@ -162,7 +162,7 @@ func TestTwoFALoginCancellation(t *testing.T) {
 	}))
 	defer server.Close()
 	svc := newTwoFATestService(t, server)
-	job, err := svc.StartTwoFALogin(context.Background(), OpenAIReloginCredentials{Email: "a@example.com", Password: "secret", MFASecret: "secret"})
+	job, err := svc.startTwoFALoginRemote(context.Background(), OpenAIReloginCredentials{Email: "a@example.com", Password: "secret", MFASecret: "secret"})
 	require.NoError(t, err)
 	select {
 	case <-started:
@@ -187,7 +187,19 @@ func TestTwoFALoginRejectsInvalidInputBeforeNetwork(t *testing.T) {
 		{Email: "a@example.com", Password: "p"},
 		{Email: "a@example.com", Password: strings.Repeat("p", 4097), MFASecret: "s"},
 	} {
-		_, err := svc.StartTwoFALogin(context.Background(), entry)
+		_, err := svc.startTwoFALoginRemote(context.Background(), entry)
 		require.Error(t, err)
 	}
+}
+
+func TestTwoFALoginPublicEntryRejectsRemoteWithoutSendingSecrets(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
+	defer server.Close()
+	svc := newTwoFATestService(t, server)
+	job, err := svc.StartTwoFALogin(context.Background(), OpenAIReloginCredentials{Email: "fixture@example.test", Password: "synthetic-password", MFASecret: "synthetic-totp"})
+	require.ErrorContains(t, err, "未接入强制代理协议")
+	require.Nil(t, job)
+	require.Empty(t, svc.logins)
+	require.Zero(t, calls)
 }
