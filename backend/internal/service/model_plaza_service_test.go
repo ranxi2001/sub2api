@@ -861,3 +861,30 @@ func TestPlazaLoadsOneBatchAndExcludesHeldAccounts(t *testing.T) {
 	require.Equal(t, int64(1), repo.listAllCalls.Load())
 	require.Zero(t, repo.listByGroupCalls.Load(), "channel and account discovery must reuse the batch")
 }
+
+// The rate guard owns an additive hold, independently from manual scheduling.
+// Both priced channel entries and the account catalog must respect that hold.
+func TestPlazaCostGuardHoldAndManualPause(t *testing.T) {
+	group := Group{ID: 10, Platform: PlatformOpenAI}
+	channel := plazaPricedChannel(1, "fixture", []int64{10}, PlatformOpenAI, "kept")
+	a := Account{ID: 1, Status: StatusActive, Schedulable: true, Platform: PlatformOpenAI,
+		Credentials: map[string]any{"model_mapping": map[string]any{"kept": "kept"}},
+		Extra:       map[string]any{UpstreamCostGuardStateExtraKey: map[string]any{"held": true}},
+	}
+	repo := &modelsListAccountRepoStub{byGroup: map[int64][]Account{10: {a}}}
+	svc := newPlazaService([]Channel{channel}, []Group{group}, nil)
+	svc.gatewayService = &GatewayService{accountRepo: repo}
+	out, err := svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, out, "a configured price cannot make a held account routable")
+	a.Extra[UpstreamCostGuardStateExtraKey] = map[string]any{"held": false}
+	repo.byGroup[10] = []Account{a}
+	out, err = svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Len(t, out, 1, "releasing only the policy hold restores the eligible model")
+	a.Schedulable = false
+	repo.byGroup[10] = []Account{a}
+	out, err = svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, out, "clearing a policy hold must not override a manual pause")
+}
