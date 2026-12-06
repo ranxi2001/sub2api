@@ -11,11 +11,13 @@
     <!-- Error state -->
     <div v-else-if="loadError" class="py-8 text-center text-sm text-red-500">
       {{ t('usage.errors.detail.loadFailed') }}
+      <button v-if="errorId != null" type="button" class="btn btn-secondary mt-3" @click="fetchDetail(errorId)">{{ t('usage.troubleshooting.retry') }}</button>
     </div>
 
     <!-- Detail content -->
     <div v-else-if="detail" class="space-y-4 text-sm">
-      <div class="grid grid-cols-2 gap-x-6 gap-y-3">
+      <UsageTroubleshooting :key="detail.id" :detail="detail" />
+      <div class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 [&>div]:min-w-0 [&_p]:break-words">
         <!-- Time -->
         <div>
           <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.time') }}</span>
@@ -33,15 +35,22 @@
         </div>
         <!-- Status Code -->
         <div>
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.status') }}</span>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.clientHttpStatus' : 'usage.errors.status') }}</span>
           <p class="mt-0.5">
-            <span class="badge" :class="statusClass(detail.status_code)">{{ detail.status_code || '-' }}</span>
+            <span class="badge" :class="statusClass(detail.status_code)">{{ formatErrorStatusLabel(detail.status_code, t) }}</span>
+          </p>
+          <p v-if="detail.category === 'transport_error' && detail.status_code >= 200 && detail.status_code < 300" class="mt-1 text-xs text-amber-700 dark:text-amber-300">
+            {{ t('usage.errors.detail.streamFailedAfterHeaders') }}
           </p>
         </div>
         <!-- Category -->
         <div>
           <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.category') }}</span>
           <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ t('usage.errors.categories.' + detail.category) }}</p>
+        </div>
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('admin.usage.group') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.group_name || '-' }}</p>
         </div>
         <!-- Platform -->
         <div>
@@ -56,14 +65,14 @@
       </div>
 
       <!-- Message -->
-      <div v-if="detail.message">
+      <div v-if="detail.message || detail.status_code === 499">
         <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.message') }}</span>
-        <p class="mt-0.5 text-gray-900 dark:text-dark-100 break-all">{{ detail.message }}</p>
+        <p class="mt-0.5 text-gray-900 dark:text-dark-100 break-all">{{ formatErrorMessageForStatus(detail.status_code, userErrorMessage(detail, t), t) }}</p>
       </div>
 
       <!-- Error Body -->
       <div v-if="detail.error_body">
-        <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.detail.responseBody') }}</span>
+        <span class="font-medium text-gray-500 dark:text-dark-400">{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.gatewayErrorBody' : 'usage.errors.detail.responseBody') }}</span>
         <pre class="mt-1 overflow-auto max-h-[40vh] whitespace-pre-wrap break-all rounded-lg bg-gray-50 dark:bg-dark-900 border border-gray-200 dark:border-dark-700 p-3 text-xs text-gray-800 dark:text-dark-200">{{ detail.error_body }}</pre>
       </div>
     </div>
@@ -77,6 +86,9 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import { getMyErrorDetail } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
 import type { UserErrorRequestDetail } from '@/types'
+import UsageTroubleshooting from './UsageTroubleshooting.vue'
+import { formatErrorStatusLabel, formatErrorMessageForStatus } from '@/utils/errorBadges'
+import { userErrorMessage } from '@/utils/userErrorMessage'
 
 const props = defineProps<{
   show: boolean
@@ -92,30 +104,36 @@ const { t } = useI18n()
 const loading = ref(false)
 const loadError = ref(false)
 const detail = ref<UserErrorRequestDetail | null>(null)
+let requestVersion = 0
 
 watch(
   () => [props.show, props.errorId] as const,
-  ([show, id]) => {
+  ([show, id], _, onCleanup) => {
+    onCleanup(() => { requestVersion++ })
     if (show && id != null) {
       fetchDetail(id)
     } else if (!show) {
       detail.value = null
       loadError.value = false
     }
-  }
+  },
+  { immediate: true }
 )
 
 async function fetchDetail(id: number) {
+  const version = ++requestVersion
   loading.value = true
   loadError.value = false
   detail.value = null
   try {
-    detail.value = await getMyErrorDetail(id)
+    const result = await getMyErrorDetail(id)
+    if (version === requestVersion) detail.value = result
   } catch (e) {
+    if (version !== requestVersion) return
     console.error('[UserErrorDetailModal] Failed to load error detail:', e)
     loadError.value = true
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 

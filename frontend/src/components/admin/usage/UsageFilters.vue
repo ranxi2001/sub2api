@@ -5,7 +5,7 @@
       <!-- Left: filters (allowed to wrap to multiple rows) -->
       <div class="flex flex-1 flex-wrap items-end gap-4">
         <!-- User Search -->
-        <div ref="userSearchRef" class="usage-filter-dropdown relative w-full sm:w-auto sm:min-w-[240px]">
+        <div v-if="!observerMode" ref="userSearchRef" class="usage-filter-dropdown relative w-full sm:w-auto sm:min-w-[240px]">
           <label class="input-label">{{ t('admin.usage.userFilter') }}</label>
           <input
             v-model="userKeyword"
@@ -73,9 +73,27 @@
               class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
             >
               <span class="truncate">{{ k.name || `#${k.id}` }}</span>
+              <span v-if="k.deleted" class="ml-1 text-xs text-gray-400">({{ t('admin.usage.userDeletedBadge') }})</span>
               <span class="ml-2 text-xs text-gray-400">#{{ k.id }}</span>
             </button>
           </div>
+        </div>
+
+        <div v-if="showPlatformFilter" data-testid="usage-platform-filter" class="w-full sm:w-52">
+          <label for="usage-platform" class="input-label flex items-center gap-1.5">
+            {{ t('admin.usage.platform') }}
+            <NewFeatureBadge v-if="noticeUserId != null" :notice-id="mode === 'errors' ? NEW_FEATURE_NOTICES.adminErrorPlatform : NEW_FEATURE_NOTICES.adminUsagePlatform" :user-id="noticeUserId" />
+          </label>
+          <Select
+            id="usage-platform"
+            :model-value="filters.platform ?? null"
+            :options="platformOptions"
+            :aria-label="t('admin.usage.platform')"
+            aria-describedby="usage-platform-hint"
+            searchable
+            @update:model-value="filters.platform = $event || undefined"
+            @change="emitChange"
+          />
         </div>
 
         <!-- Model Filter -->
@@ -122,19 +140,19 @@
         </div>
 
         <!-- Request Type Filter (usage only) -->
-        <div v-if="mode !== 'errors'" class="w-full sm:w-auto sm:min-w-[180px]">
+        <div v-if="mode !== 'errors' && mode !== 'connections' && mode !== 'latency'" class="w-full sm:w-auto sm:min-w-[180px]">
           <label class="input-label">{{ t('usage.type') }}</label>
           <Select v-model="filters.request_type" :options="requestTypeOptions" @change="emitChange" />
         </div>
 
         <!-- Native compaction is independent of the transport request type. -->
-        <div v-if="mode !== 'errors'" class="w-full sm:w-auto sm:min-w-[180px]">
+        <div v-if="mode !== 'errors' && mode !== 'connections' && mode !== 'latency'" class="w-full sm:w-auto sm:min-w-[180px]">
           <label class="input-label">{{ t('usage.compactionFilter') }}</label>
           <Select v-model="filters.native_compaction_v2" :options="compactionOptions" @change="emitChange" />
         </div>
 
         <!-- Billing Type Filter (usage only) -->
-        <div v-if="mode !== 'errors'" class="w-full sm:w-auto sm:min-w-[200px]">
+        <div v-if="mode !== 'errors' && mode !== 'connections' && mode !== 'latency'" class="w-full sm:w-auto sm:min-w-[200px]">
           <label class="input-label">{{ t('admin.usage.billingType') }}</label>
           <Select v-model="filters.billing_type" :options="billingTypeOptions" @change="emitChange" />
         </div>
@@ -186,7 +204,7 @@
         </button>
         <slot name="after-reset" />
         <template v-if="mode === 'usage'">
-          <button type="button" @click="$emit('cleanup')" class="btn btn-danger">
+          <button v-if="!observerMode" type="button" @click="$emit('cleanup')" :disabled="!!filters.platform" :title="filters.platform ? t('admin.usage.platformCleanupUnavailable') : undefined" class="btn btn-danger">
             {{ t('admin.usage.cleanup.button') }}
           </button>
           <button type="button" @click="$emit('export')" :disabled="exporting" class="btn btn-primary">
@@ -195,21 +213,28 @@
         </template>
       </div>
     </div>
+    <p v-if="showPlatformFilter" id="usage-platform-hint" class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.usage.platformHistoryHint') }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, toRef, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, toRef, watch, computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { observerUsageAPI, type UsageFilterOption } from '@/api/observerUsage'
+import { observerUsageContext } from './observerUsageContext'
 import { adminAPI } from '@/api/admin'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
-import type { SimpleApiKey, SimpleUser } from '@/api/admin/usage'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
+import type { SimpleUser } from '@/api/admin/usage'
 
 type ModelValue = Record<string, any>
 
 interface Props {
   modelValue: ModelValue
+  noticeUserId?: number
   exporting: boolean
   startDate: string
   endDate: string
@@ -218,8 +243,9 @@ interface Props {
   /**
    * errors 模式:隐藏用量专属字段/按钮,显示错误类型+状态码(错误请求 tab 用)
    * ranking 模式:同 usage 但隐藏计费模式筛选与清理/导出按钮(用户排行 tab 用)
+   * latency 模式:仅保留延迟报告接口支持的身份、模型、账号和分组筛选
    */
-  mode?: 'usage' | 'errors' | 'ranking'
+  mode?: 'usage' | 'errors' | 'ranking' | 'connections' | 'latency'
   /** 嵌入统一卡片内使用：去掉自身卡片外观 */
   flat?: boolean
 }
@@ -239,6 +265,7 @@ const emit = defineEmits([
 ])
 
 const { t } = useI18n()
+const observerMode = inject(observerUsageContext, false)
 const filters = toRef(props, 'modelValue')
 
 const userSearchRef = ref<HTMLElement | null>(null)
@@ -252,9 +279,10 @@ let userSearchTimeout: ReturnType<typeof setTimeout> | null = null
 let userSearchSequence = 0
 
 const apiKeyKeyword = ref('')
-const apiKeyResults = ref<SimpleApiKey[]>([])
+const apiKeyResults = ref<UsageFilterOption[]>([])
 const showApiKeyDropdown = ref(false)
 let apiKeySearchTimeout: ReturnType<typeof setTimeout> | null = null
+let apiKeySearchSequence = 0
 
 interface SimpleAccount {
   id: number
@@ -268,6 +296,12 @@ let accountSearchTimeout: ReturnType<typeof setTimeout> | null = null
 const modelOptions = computed<SelectOption[]>(() => [
   { value: null, label: t('admin.usage.allModels') },
   ...(props.modelOptions ?? []).map((m) => ({ value: m, label: m })),
+])
+const showPlatformFilter = computed(() => !observerMode && (props.mode === 'usage' || props.mode === 'errors'))
+const platformOptions = computed<SelectOption[]>(() => [
+  { value: null, label: t('admin.usage.allPlatforms') },
+  ...CONCRETE_PLATFORM_OPTIONS,
+  { value: 'unknown', label: t('admin.usage.unknownPlatform') },
 ])
 const groupOptions = ref<SelectOption[]>([{ value: null, label: t('admin.usage.allGroups') }])
 
@@ -340,6 +374,7 @@ const clearPendingUserSearch = () => {
 }
 
 const debounceUserSearch = () => {
+  if (observerMode) return
   clearPendingUserSearch()
   const query = userKeyword.value.trim()
   if (!query) {
@@ -363,35 +398,52 @@ const debounceUserSearch = () => {
   }, 300)
 }
 
-const debounceApiKeySearch = () => {
-  if (apiKeySearchTimeout) clearTimeout(apiKeySearchTimeout)
-  apiKeySearchTimeout = setTimeout(async () => {
-    try {
-      apiKeyResults.value = await adminAPI.usage.searchApiKeys(
-        filters.value.user_id,
-        apiKeyKeyword.value || ''
-      )
-    } catch {
+const clearPendingApiKeySearch = () => {
+  if (apiKeySearchTimeout) {
+    clearTimeout(apiKeySearchTimeout)
+    apiKeySearchTimeout = null
+  }
+  apiKeySearchSequence += 1
+}
+
+const searchApiKeys = async (userId: number | undefined, query: string, sequence: number) => {
+  try {
+    const results = observerMode
+      ? await observerUsageAPI.filterOptions('api_key', query)
+      : await adminAPI.usage.searchApiKeys(userId, query)
+    if (sequence === apiKeySearchSequence && userId === filters.value.user_id) {
+      apiKeyResults.value = results
+    }
+  } catch {
+    if (sequence === apiKeySearchSequence && userId === filters.value.user_id) {
       apiKeyResults.value = []
     }
+  }
+}
+
+const debounceApiKeySearch = () => {
+  clearPendingApiKeySearch()
+  apiKeyResults.value = []
+  const sequence = apiKeySearchSequence
+  const userId = filters.value.user_id
+  const query = apiKeyKeyword.value || ''
+  apiKeySearchTimeout = setTimeout(() => {
+    apiKeySearchTimeout = null
+    void searchApiKeys(userId, query, sequence)
   }, 300)
 }
 
 const selectUser = async (u: SimpleUser) => {
+  if (observerMode) return
   clearPendingUserSearch()
   userKeyword.value = u.email
   showUserDropdown.value = false
   filters.value.user_id = u.id
   clearApiKey()
 
-  // Auto-load API keys for this user
-  try {
-    apiKeyResults.value = await adminAPI.usage.searchApiKeys(u.id, '')
-  } catch {
-    apiKeyResults.value = []
-  }
-
   emitChange()
+  // Auto-load keys in the selected user's scope without delaying filtering.
+  await searchApiKeys(u.id, '', apiKeySearchSequence)
 }
 
 const clearUser = () => {
@@ -404,14 +456,16 @@ const clearUser = () => {
   emitChange()
 }
 
-const selectApiKey = (k: SimpleApiKey) => {
-  apiKeyKeyword.value = k.name || String(k.id)
+const selectApiKey = (k: UsageFilterOption) => {
+  clearPendingApiKeySearch()
+  apiKeyKeyword.value = `${k.name || String(k.id)}${k.deleted ? ` (${t('admin.usage.userDeletedBadge')})` : ''}`
   showApiKeyDropdown.value = false
   filters.value.api_key_id = k.id
   emitChange()
 }
 
 const clearApiKey = () => {
+  clearPendingApiKeySearch()
   apiKeyKeyword.value = ''
   apiKeyResults.value = []
   showApiKeyDropdown.value = false
@@ -431,7 +485,9 @@ const debounceAccountSearch = () => {
       return
     }
     try {
-      const res = await adminAPI.accounts.list(1, 20, { search: accountKeyword.value })
+      const res = observerMode
+        ? { items: await observerUsageAPI.filterOptions('account', accountKeyword.value) }
+        : await adminAPI.accounts.list(1, 20, { search: accountKeyword.value })
       accountResults.value = res.items.map((a) => ({ id: a.id, name: a.name }))
     } catch {
       accountResults.value = []
@@ -506,10 +562,12 @@ watch(
   () => filters.value.api_key_id,
   (apiKeyId) => {
     if (!apiKeyId) {
+      clearPendingApiKeySearch()
       apiKeyKeyword.value = ''
       apiKeyResults.value = []
     }
-  }
+  },
+  { flush: 'sync' }
 )
 
 watch(
@@ -525,7 +583,9 @@ watch(
 onMounted(async () => {
   document.addEventListener('click', onDocumentClick)
   try {
-    const gs = await adminAPI.groups.list(1, 1000)
+    const gs = observerMode
+      ? { items: await observerUsageAPI.filterOptions('group') }
+      : await adminAPI.groups.list(1, 1000)
     groupOptions.value.push(...gs.items.map((g: any) => ({ value: g.id, label: g.name })))
   } catch {
     // Ignore filter option loading errors (page still usable)
@@ -534,6 +594,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   clearPendingUserSearch()
+  clearPendingApiKeySearch()
+  if (accountSearchTimeout) clearTimeout(accountSearchTimeout)
   document.removeEventListener('click', onDocumentClick)
 })
 

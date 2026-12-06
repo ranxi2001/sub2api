@@ -23,6 +23,9 @@ type channelMonitorV2GroupAuthorizer interface {
 }
 
 func NewChannelMonitorV2Handler(svc *service.ChannelMonitorV2Service, apiKeyService *service.APIKeyService) *ChannelMonitorV2Handler {
+	if apiKeyService != nil {
+		apiKeyService.SetGroupRouteQualityCache(service.NewGroupRouteQualityCache(service.NewChannelMonitorRouteQualitySource(svc)))
+	}
 	return &ChannelMonitorV2Handler{service: svc, apiKeyService: apiKeyService}
 }
 
@@ -144,6 +147,8 @@ func (h *ChannelMonitorV2Handler) matrix(c *gin.Context, admin bool) {
 	if !h.scopeFilter(c, &filter, admin) {
 		return
 	}
+	// Card view asks for the latest sampled buckets. Those ignore the range.
+	filter.IncludeRecentSamples = parseBoolQuery(c.Query("recent_samples"))
 	result, err := h.service.Matrix(c.Request.Context(), filter, groupBy, admin)
 	if err != nil {
 		response.ErrorFrom(c, err)

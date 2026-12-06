@@ -69,9 +69,14 @@ func SetupRouter(
 		return nil
 	}))
 	r.Use(middleware2.ServerTiming(cfg.Server.EnableServerTiming))
+	// Run before embedded HTML and business handlers. Verified serverless IPs
+	// have already been attached by SessionBindingContext.
+	if settingService.IPRisk != nil {
+		r.Use(settingService.IPRisk.Middleware())
+	}
 
 	// Serve embedded frontend with settings injection if available
-	if web.HasEmbeddedFrontend() {
+	if cfg.RunsBackgroundJobs() && web.HasEmbeddedFrontend() {
 		frontendServer, err := web.NewFrontendServer(settingService) //nolint:staticcheck // SA4023: the !embed stub always errors; embed builds can return nil
 		if err != nil {                                              //nolint:staticcheck // SA4023: see above
 			log.Printf("Warning: Failed to create frontend server with settings injection: %v, using legacy mode", err)
@@ -115,6 +120,23 @@ func registerRoutes(
 ) {
 	// 通用路由（健康检查、状态等）
 	routes.RegisterCommonRoutes(r)
+	if cfg.Runtime.Role == config.RuntimeRoleGateway {
+		if cfg.Runtime.RegionalSchedulerFile != "" || cfg.Runtime.RegionalAuthFile != "" {
+			if cfg.Runtime.RegionalAuthFile != "" {
+				r.Use(middleware2.RegionalAPIKeyAuth(apiKeyService, cfg))
+			}
+			// Local auth preview still cannot spend or schedule: account ownership and
+			// quota leases are not implemented. Never enter primary-backed middleware.
+			// Health routes above remain available.
+			r.Use(func(c *gin.Context) {
+				c.AbortWithStatusJSON(503, gin.H{"error": "regional gateway admission is not enabled"})
+			})
+		}
+		// Global settings, payments, and internal worker/admin APIs stay on the
+		// primary. Request replicas only expose authenticated gateway routes.
+		routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
+		return
+	}
 
 	// API v1
 	v1 := r.Group("/api/v1")
@@ -127,9 +149,12 @@ func registerRoutes(
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, redisClient, settingService, panelRateLimiter)
 	routes.RegisterUserRoutes(v1, h, jwtAuth, auditLog, settingService, panelRateLimiter)
 	routes.RegisterModelPlazaRoutes(v1, h, optionalJWTAuth, settingService, panelRateLimiter)
+	routes.RegisterPublicPelicanShowcaseRoutes(v1, h, apiKeyAuth, panelRateLimiter)
 	routes.RegisterAdminRoutes(v1, h, adminAuth, auditLog, stepUpAuth, settingService, panelRateLimiter)
+	routes.RegisterMCPRoutes(v1, h, auditLog, stepUpAuth, settingService, panelRateLimiter, cfg.CORS.AllowedOrigins, redisClient)
+	routes.RegisterMCPOAuthRoutes(r, v1, h, redisClient)
 	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
-	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter)
+	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient)
 
 	handler.RegisterPageRoutes(v1, cfg.Pricing.DataDir, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), settingService)
 }

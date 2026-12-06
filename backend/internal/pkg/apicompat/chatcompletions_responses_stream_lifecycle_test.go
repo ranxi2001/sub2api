@@ -45,46 +45,31 @@ func TestStream_ReasoningOpensItemBeforeDelta(t *testing.T) {
 	}
 }
 
-func TestStream_ReasoningOnlySynthesizesVisibleText(t *testing.T) {
-	events := collectStreamEvents(t, []string{
-		`{"choices":[{"index":0,"delta":{"role":"assistant","content":null,"reasoning_content":""}}]}`,
-		`{"choices":[{"index":0,"delta":{"reasoning_content":"thinking before final"}}]}`,
-		`{"choices":[{"index":0,"delta":{"content":""},"finish_reason":"length"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`,
-	})
-
-	open := map[int]string{}
-	var sawTextDelta, sawTextDone, sawMessageDone bool
-	for _, e := range events {
-		switch e.Type {
-		case "response.output_item.added":
-			require.NotNil(t, e.Item)
-			open[e.OutputIndex] = e.Item.Type
-		case "response.output_text.delta":
-			sawTextDelta = true
-			require.Equalf(t, "message", open[e.OutputIndex], "fallback text delta before its item was opened")
-			require.Equal(t, "thinking before final", e.Delta)
-		case "response.output_text.done":
-			sawTextDone = true
-			require.Equal(t, "thinking before final", e.Text)
-		case "response.output_item.done":
-			if e.Item != nil && e.Item.Type == "message" {
-				sawMessageDone = true
-				require.Equal(t, "thinking before final", e.Item.Content[0].Text)
+func TestStream_ReasoningOnlyFailsWithoutSynthesizingVisibleText(t *testing.T) {
+	for _, finish := range []string{"stop", "length"} {
+		t.Run(finish, func(t *testing.T) {
+			var chunk ChatCompletionsChunk
+			require.NoError(t, json.Unmarshal([]byte(`{"choices":[{"index":0,"delta":{"reasoning_content":"Let me write. Now. OK."}}]}`), &chunk))
+			state := NewChatCompletionsToResponsesStreamState("deepseek-v4.1-flash")
+			events := ChatCompletionsChunkToResponsesEvents(&chunk, state)
+			state.FinishReason = finish
+			events = append(events, FinalizeChatCompletionsResponsesStream(state)...)
+			require.Empty(t, FinalizeChatCompletionsResponsesStream(state))
+			terminalCount := 0
+			for _, event := range events {
+				require.NotEqual(t, "response.output_text.delta", event.Type)
+				require.NotEqual(t, "response.completed", event.Type)
+				if event.Type == "response.failed" {
+					terminalCount++
+					require.Equal(t, "failed", event.Response.Status)
+					require.Equal(t, "upstream_reasoning_only", event.Response.Error.Code)
+					require.Equal(t, state.ReasoningItemID, event.Response.Output[0].ID)
+					require.Empty(t, event.Response.Output[1].Content[0].Text)
+				}
 			}
-		case "response.completed":
-			require.NotNil(t, e.Response)
-			require.Equal(t, "incomplete", e.Response.Status)
-			require.NotNil(t, e.Response.IncompleteDetails)
-			require.Equal(t, "max_output_tokens", e.Response.IncompleteDetails.Reason)
-			require.Len(t, e.Response.Output, 2)
-			require.Equal(t, "reasoning", e.Response.Output[0].Type)
-			require.Equal(t, "message", e.Response.Output[1].Type)
-			require.Equal(t, "thinking before final", e.Response.Output[1].Content[0].Text)
-		}
+			require.Equal(t, 1, terminalCount)
+		})
 	}
-	require.True(t, sawTextDelta, "reasoning-only stream must produce visible text delta")
-	require.True(t, sawTextDone, "reasoning-only stream must close visible text part")
-	require.True(t, sawMessageDone, "reasoning-only stream must close synthesized message item")
 }
 
 func TestStream_ReasoningOnlyBlankDoesNotSynthesizeVisibleText(t *testing.T) {
@@ -278,6 +263,8 @@ func TestStream_ValidToolCallAtOutputLimitKeepsIncompleteResponse(t *testing.T) 
 			sawArgsDone = true
 			require.Equal(t, `{}`, event.Arguments)
 		case "response.completed":
+			t.Fatalf("length-truncated stream must terminate with response.incomplete, got response.completed")
+		case "response.incomplete":
 			require.NotNil(t, event.Response)
 			sawIncomplete = event.Response.Status == "incomplete"
 		}
@@ -307,4 +294,85 @@ func TestStream_SSEWireComplete(t *testing.T) {
 	// The function_call added event must carry arguments:"" on the wire.
 	require.True(t, strings.Contains(addedLine, `"arguments":""`), "added line missing arguments: %s", addedLine)
 	require.Contains(t, addedLine, `"call_id":"call_a"`)
+}
+
+// completedUsageFromSSE 取出 response.completed 事件在 wire 上的 usage 原始 JSON，
+// 返回空串表示没有该事件或没有 usage。
+func completedUsageFromSSE(t *testing.T, events []ResponsesStreamEvent) string {
+	t.Helper()
+	for _, e := range events {
+		if e.Type != "response.completed" {
+			continue
+		}
+		sse, err := ResponsesEventToSSE(e)
+		require.NoError(t, err)
+		payload := strings.TrimSpace(strings.SplitN(sse, "data: ", 2)[1])
+		var frame struct {
+			Response struct {
+				Usage json.RawMessage `json:"usage"`
+			} `json:"response"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(payload), &frame))
+		return string(frame.Response.Usage)
+	}
+	return ""
+}
+
+// TestStream_CompletedUsageKeepsStrictDetailFields 覆盖 Codex 对用量明细的严格解析：
+// ResponseCompletedOutputTokensDetails.reasoning_tokens 与
+// ResponseCompletedInputTokensDetails.cached_tokens 在客户端都是必填字段。
+// 由于 ResponsesOutputTokensDetails 的 omitempty 不作用于内层字段，零值会被省略，
+// wire 上出现 `output_tokens_details:{}` 就让 Codex 报
+// `missing field `reasoning_tokens“，整条 response.completed 解析失败、流被断开重连。
+func TestStream_CompletedUsageKeepsStrictDetailFields(t *testing.T) {
+	tests := []struct {
+		name         string
+		usagePayload string
+		wantUsage    string
+	}{
+		{
+			// 上游给了明细但推理计数为 0：必须显式输出 reasoning_tokens:0，
+			// 不能退化成空明细对象。
+			name:         "zero reasoning tokens stays explicit",
+			usagePayload: `{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"completion_tokens_details":{"reasoning_tokens":0}}`,
+			wantUsage:    `{"input_tokens":10,"output_tokens":5,"total_tokens":15,"output_tokens_details":{"reasoning_tokens":0}}`,
+		},
+		{
+			// 只有 cache_write 明细时 cached_tokens 为 0，也必须显式输出，
+			// 否则 Codex 报 missing field `cached_tokens`。
+			name:         "zero cached tokens stays explicit alongside cache write",
+			usagePayload: `{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":200}}`,
+			wantUsage:    `{"input_tokens":10,"output_tokens":5,"total_tokens":15,"cache_creation_input_tokens":200,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":200}}`,
+		},
+		{
+			name:         "non-zero reasoning tokens keep their value",
+			usagePayload: `{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":7}}`,
+			wantUsage:    `{"input_tokens":10,"output_tokens":5,"total_tokens":15,"input_tokens_details":{"cached_tokens":4},"output_tokens_details":{"reasoning_tokens":7}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			events := collectStreamEvents(t, []string{
+				`{"choices":[{"index":0,"delta":{"content":"ok"}}]}`,
+				`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":` + tt.usagePayload + `}`,
+			})
+
+			require.Equal(t, tt.wantUsage, completedUsageFromSSE(t, events))
+		})
+	}
+}
+
+// TestStream_CompletedUsageOmitsAbsentDetails 确认上游没有明细时不会被补出误导性的
+// 空明细对象：字段整体缺席是安全的，出现空对象才致命。
+func TestStream_CompletedUsageOmitsAbsentDetails(t *testing.T) {
+	events := collectStreamEvents(t, []string{
+		`{"choices":[{"index":0,"delta":{"content":"ok"}}]}`,
+		`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+	})
+
+	usage := completedUsageFromSSE(t, events)
+	require.Equal(t, `{"input_tokens":10,"output_tokens":5,"total_tokens":15}`, usage)
+	require.NotContains(t, usage, `"output_tokens_details":{}`)
+	require.NotContains(t, usage, `"input_tokens_details":{}`)
 }

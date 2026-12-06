@@ -27,6 +27,22 @@ export const apiClient: AxiosInstance = axios.create({
   }
 })
 
+/**
+ * Reads a delay-seconds Retry-After header (the panel rate limiter sends one with
+ * every 429). HTTP-date values and malformed input yield undefined.
+ */
+export const parseRetryAfterSeconds = (headers: unknown): number | undefined => {
+  if (!headers || typeof headers !== 'object') return undefined
+  const getter = (headers as { get?: unknown }).get
+  const raw = typeof getter === 'function'
+    ? getter.call(headers, 'retry-after')
+    : (headers as Record<string, unknown>)['retry-after'] ?? (headers as Record<string, unknown>)['Retry-After']
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : undefined
+  if (typeof value !== 'string' || !/^\s*\d+\s*$/.test(value)) return undefined
+  return Number(value.trim())
+}
+
 // ==================== Request Interceptor ====================
 
 // Get user's timezone
@@ -40,6 +56,8 @@ const getUserTimezone = (): string => {
 
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    const requestURL = String(config.url || '')
+
     // Attach token from localStorage
     const token = localStorage.getItem('auth_token')
     if (token && config.headers) {
@@ -51,8 +69,11 @@ apiClient.interceptors.request.use(
       config.headers['Accept-Language'] = getLocale()
     }
 
-    // Attach timezone for all GET requests (backend may use it for default date ranges)
-    if (config.method === 'get') {
+    // AI operations rejects query parameters; other GET APIs may use timezone
+    // for default date ranges. Preserve explicitly supplied parameters so the
+    // backend can still reject unsupported input.
+    const isAIOpsRequest = /^\/admin\/ops\/ai(?:\/|$)/.test(requestURL)
+    if (config.method === 'get' && !isAIOpsRequest) {
       if (!config.params) {
         config.params = {}
       }
@@ -60,7 +81,6 @@ apiClient.interceptors.request.use(
     }
 
     if (config.headers) {
-      const requestURL = String(config.url || '')
       if (shouldMarkAdminUIRequest(requestURL)) {
         config.headers[ADMIN_UI_REQUEST_HEADER] = '1'
       }
@@ -116,6 +136,21 @@ apiClient.interceptors.response.use(
 
       // Validate `data` shape to avoid HTML error pages breaking our error handling.
       const apiData = (typeof data === 'object' && data !== null ? data : {}) as Record<string, any>
+
+      // Account imports and OAuth helpers have different local error UIs. Show
+      // this actionable pool error consistently before returning it to callers.
+      if (status === 409 && apiData.reason === 'OAUTH_INITIAL_PROXY_POOL_EXHAUSTED' &&
+          /^\/admin\//.test(url) && originalRequest?.method?.toLowerCase() === 'post') {
+        const message = getLocale().startsWith('zh')
+          ? '无法自动分配 IP，请补充 IP 代理池后再添加 OAuth 账号'
+          : 'Unable to assign an IP. Add proxy IPs to the pool before adding another OAuth account.'
+        apiData.message = message
+        const { useAppStore } = await import('@/stores/app')
+        const app = useAppStore()
+        if (!app.toasts.some(toast => toast.type === 'error' && toast.message === message)) {
+          app.showError(message, 10000)
+        }
+      }
 
       // Ops monitoring disabled: treat as feature-flagged 404, and proactively redirect away
       // from ops pages to avoid broken UI states.
@@ -262,12 +297,14 @@ apiClient.interceptors.response.use(
         error: apiData.error,
         message: apiData.message || apiData.detail || error.message,
         metadata: apiData.metadata,
+        retry_after_seconds: parseRetryAfterSeconds(error.response.headers),
       })
     }
 
     // Network error
     return Promise.reject({
       status: 0,
+      code: error.code || 'ERR_NETWORK',
       message: 'Network error. Please check your connection.'
     })
   }

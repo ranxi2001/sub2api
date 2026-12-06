@@ -1,6 +1,12 @@
 package service
 
-import "time"
+import (
+	"encoding/json"
+	"regexp"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/util/logredact"
+)
 
 // UserErrorRequest 是面向终端用户的"错误请求"精简脱敏视图（白名单）。
 // 严禁包含 account / api_key_prefix / upstream_endpoint / user_email 等
@@ -39,6 +45,9 @@ type UserErrorRequestList struct {
 // MapUserErrorCategory 把后端 error_phase + error_type 映射为用户侧粗分类码。
 // 返回的是稳定的分类 code（前端做 i18n），不是展示文案。
 func MapUserErrorCategory(phase, errType string) string {
+	if errType == "transport_error" {
+		return "transport_error"
+	}
 	switch phase {
 	case "auth":
 		return "auth"
@@ -54,7 +63,7 @@ func MapUserErrorCategory(phase, errType string) string {
 			return "rate_limit"
 		case "billing_error", "subscription_error":
 			return "quota"
-		case "invalid_request_error":
+		case "invalid_request_error", "model_not_found":
 			return "invalid_request"
 		case "cyber_policy":
 			return "cyber"
@@ -68,6 +77,8 @@ func MapUserErrorCategory(phase, errType string) string {
 // 注意："other" 与未知分类都走 default 返回空切片——"other" 无对应的 phase/type 组合，无法精确反查，因此等价于不过滤。
 func CategoryToFilter(category string) (phases []string, errorTypes []string) {
 	switch category {
+	case "transport_error":
+		return nil, []string{"transport_error"}
 	case "auth":
 		return []string{"auth"}, nil
 	case "service_unavailable":
@@ -81,7 +92,7 @@ func CategoryToFilter(category string) (phases []string, errorTypes []string) {
 	case "quota":
 		return nil, []string{"billing_error", "subscription_error"}
 	case "invalid_request":
-		return nil, []string{"invalid_request_error"}
+		return []string{"request"}, []string{"invalid_request_error", "model_not_found"}
 	case "cyber":
 		return []string{"request"}, []string{"cyber_policy"}
 	default:
@@ -102,6 +113,10 @@ func ToUserErrorRequest(e *OpsErrorLog) *UserErrorRequest {
 	if e.ClientIP != nil {
 		clientIP = *e.ClientIP
 	}
+	message := e.Message
+	if e.Type == "transport_error" {
+		message = openAIHTTP2PeerResetMessage("")
+	}
 	return &UserErrorRequest{
 		ID:              e.ID,
 		CreatedAt:       e.CreatedAt,
@@ -110,7 +125,7 @@ func ToUserErrorRequest(e *OpsErrorLog) *UserErrorRequest {
 		StatusCode:      e.StatusCode,
 		Category:        MapUserErrorCategory(e.Phase, e.Type),
 		Platform:        e.Platform,
-		Message:         e.Message,
+		Message:         message,
 		KeyName:         e.APIKeyName,
 		KeyDeleted:      e.APIKeyDeleted,
 		ClientIP:        clientIP,
@@ -123,11 +138,28 @@ func ToUserErrorRequest(e *OpsErrorLog) *UserErrorRequest {
 
 // UserErrorRequestDetail 是错误请求详情的脱敏视图(点击单行查看)。
 // 在 UserErrorRequest 基础上额外暴露 error_body(上游错误响应正文)与 upstream_status_code;
-// 仍严禁任何内部/敏感字段。
+// request_id 是用户自有请求的网关关联 ID（可能来自客户端 header）；通过展示白名单后返回。
 type UserErrorRequestDetail struct {
+	ResetReason string `json:"reset_reason,omitempty"`
+	RequestID   string `json:"request_id,omitempty"`
 	UserErrorRequest
 	ErrorBody          string `json:"error_body"`
 	UpstreamStatusCode *int   `json:"upstream_status_code,omitempty"`
+}
+
+// RequestLogger accepts bounded client X-Request-ID values as well as generated
+// UUIDs; historical/fallback rows may be less constrained. Never return an
+// unsafe ID or truncate it into a different correlation ID. Existing metadata
+// redactors reject credential-shaped strings; absent IDs use record/time lookup.
+// Do not use opsReportSafeText here: its prose heuristics redact valid UUIDs.
+var userErrorRequestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+var userErrorCredentialPrefix = regexp.MustCompile(`(?i)^((?:sk|sess|rk|pk|ak|api|key|token|secret)[-_]|gh[pousr]_|github_pat_|bearer|basic|eyJ)`)
+
+func safeUserErrorRequestID(value string) string {
+	if !userErrorRequestIDPattern.MatchString(value) || userErrorCredentialPrefix.MatchString(value) || logredact.RedactText(value, "api_key", "authorization", "cookie", "secret", "token") != value {
+		return ""
+	}
+	return value
 }
 
 // ToUserErrorRequestDetail 把内部 OpsErrorLogDetail 裁剪为用户安全详情视图。
@@ -136,8 +168,22 @@ func ToUserErrorRequestDetail(e *OpsErrorLogDetail) *UserErrorRequestDetail {
 		return nil
 	}
 	base := ToUserErrorRequest(&e.OpsErrorLog)
+	if e.Type == "transport_error" {
+		var envelope struct {
+			Error struct {
+				ResetReason string `json:"reset_reason"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal([]byte(e.ErrorBody), &envelope)
+		reason := safeHTTP2ResetReason(envelope.Error.ResetReason)
+		base.Message = openAIHTTP2PeerResetMessage(reason)
+		failure := &OpsTransportFailure{ResetReason: reason}
+		body, _ := json.Marshal(map[string]any{"error": failure.ErrorFields()})
+		return &UserErrorRequestDetail{UserErrorRequest: *base, RequestID: safeUserErrorRequestID(e.RequestID), ErrorBody: string(body), ResetReason: reason}
+	}
 	return &UserErrorRequestDetail{
 		UserErrorRequest:   *base,
+		RequestID:          safeUserErrorRequestID(e.RequestID),
 		ErrorBody:          e.ErrorBody,
 		UpstreamStatusCode: e.UpstreamStatusCode,
 	}

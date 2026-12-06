@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
+      <SecurityAuditNav active="/admin/risk-control" />
       <div v-if="loading" class="flex items-center justify-center py-16">
         <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
       </div>
@@ -8,7 +9,7 @@
       <template v-else>
         <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.title') }}</h1>
+            <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.imageSafetyRecords" :user-id="authStore.user?.id" /></h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.description') }}</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -22,6 +23,29 @@
             </button>
           </div>
         </div>
+
+        <section class="space-y-3">
+          <h2>
+            <button
+              id="moderation-users-toggle"
+              type="button"
+              class="btn btn-secondary"
+              data-test="moderation-users-toggle"
+              :aria-expanded="moderationUsersExpanded"
+              aria-controls="moderation-users-region"
+              @click="moderationUsersMounted = true; moderationUsersExpanded = !moderationUsersExpanded"
+            >{{ t('admin.moderationUsers.listTitle') }}</button>
+          </h2>
+          <div id="moderation-users-region" v-show="moderationUsersExpanded" role="region" aria-labelledby="moderation-users-toggle">
+            <ModerationUsersSummary v-if="moderationUsersMounted" />
+          </div>
+        </section>
+        <p class="text-sm text-gray-600 dark:text-gray-300" data-test="active-audit-engine">
+          {{ t('admin.riskControl.activeEngine', { engine: engineLabel(status?.engine ?? savedEngine) }) }}
+        </p>
+        <p v-if="status?.enabled && status.risk_control_enabled && status.mode !== 'off' && status.pre_block_api_key_available_count === 0" class="text-sm text-amber-700 dark:text-amber-300" role="status">
+          {{ t('admin.riskControl.engineUnavailable') }}
+        </p>
 
         <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div
@@ -263,6 +287,34 @@
               </div>
             </div>
 
+            <div
+              v-if="excludedAccountsCount > 0"
+              data-test="excluded-accounts-overview"
+              class="flex flex-col gap-2 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 dark:border-dark-700 dark:bg-dark-900/30 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div class="flex min-w-0 items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                <Icon name="shield" size="sm" class="flex-shrink-0 text-gray-400" />
+                <span class="font-medium">{{ t('admin.riskControl.excludedAccounts.title') }}</span>
+                <span class="truncate text-gray-500 dark:text-gray-400">{{ excludedAccountsSummary }}</span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="acc in excludedAccountPreviewItems"
+                  :key="acc.id"
+                  class="inline-flex max-w-[200px] items-center gap-1 truncate rounded-md bg-white px-2 py-1 text-xs text-gray-600 shadow-sm dark:bg-dark-800 dark:text-gray-300"
+                >
+                  <span class="font-mono text-gray-400">#{{ acc.id }}</span>
+                  <span class="truncate">{{ acc.name }}</span>
+                </span>
+                <span
+                  v-if="hiddenExcludedAccountCount > 0"
+                  class="inline-flex rounded-md bg-white px-2 py-1 text-xs text-gray-500 shadow-sm dark:bg-dark-800 dark:text-gray-400"
+                >
+                  +{{ hiddenExcludedAccountCount }}
+                </span>
+              </div>
+            </div>
+
             <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
               <Select v-model="filters.result" :options="resultOptions" @change="reloadLogsFromFirstPage" />
               <Select v-model="filters.group_id" :options="groupFilterOptions" @change="reloadLogsFromFirstPage" />
@@ -335,7 +387,7 @@
                         @click="unbanUser(row)"
                       >
                         <Icon name="checkCircle" size="xs" :class="unbanningUserID === row.user_id ? 'animate-spin' : ''" />
-                        {{ unbanningUserID === row.user_id ? t('common.processing') : t('admin.riskControl.unbanUser') }}
+                        {{ t('admin.moderationUsers.title') }}
                       </button>
                     </td>
                     <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-700 dark:text-gray-300">
@@ -352,6 +404,7 @@
                         @click="openInputDetail(row)"
                       >
                         <span class="min-w-0 flex-1 truncate">{{ inputSummaryText(row) }}</span>
+                        <span v-if="row.action === 'cyber_policy'" class="text-xs">{{ evidenceStatusLabel(row.evidence_status) }}</span>
                         <Icon name="eye" size="xs" class="flex-shrink-0 text-gray-300 transition-colors group-hover:text-primary-500 dark:text-gray-500" />
                       </button>
                     </td>
@@ -372,8 +425,8 @@
         </div>
       </template>
 
-      <BaseDialog :show="settingsOpen" :title="t('admin.riskControl.settingsTitle')" width="extra-wide" @close="settingsOpen = false">
-        <div class="space-y-6">
+      <BaseDialog :show="settingsOpen" :title="t('admin.riskControl.settingsTitle')" width="extra-wide" :show-close-button="!saving" :close-on-escape="!saving" @close="closeSettings">
+        <fieldset :disabled="saving" class="min-w-0 space-y-6">
           <div class="flex gap-2 overflow-x-auto border-b border-gray-100 pb-3 dark:border-dark-700">
             <button
               v-for="tab in settingsTabs"
@@ -385,6 +438,7 @@
             >
               {{ tab.label }}
             </button>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.moderationUpstreamAccountScope" :user-id="auth.user?.id" />
           </div>
 
           <div v-if="activeSettingsTab === 'basic'" class="space-y-5">
@@ -402,12 +456,20 @@
                 <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ modeDescription(configForm.mode) }}</p>
               </div>
               <div>
-                <label class="input-label">{{ t('admin.riskControl.baseUrl') }}</label>
-                <input v-model.trim="configForm.base_url" type="url" class="input" placeholder="https://api.openai.com" />
+                <label class="input-label">{{ t('admin.riskControl.engine') }}</label>
+                <Select data-test="audit-engine-select" :model-value="configForm.engine" :options="engineOptions" :disabled="apiKeyTesting || saving" @update:model-value="switchEngine" />
+              </div>
+              <div v-if="configForm.engine === 'typesafe'" class="lg:col-span-2 text-sm text-amber-700 dark:text-amber-300" role="status">
+                {{ t('admin.riskControl.typeSafeNotice') }}
+              </div>
+              <div>
+                <label class="input-label">{{ t(configForm.engine === 'typesafe' ? 'admin.riskControl.defaultKeyUrl' : 'admin.riskControl.baseUrl') }}</label>
+                <input ref="baseUrlInput" v-model.trim="configForm.base_url" data-test="audit-base-url" type="url" class="input" :placeholder="configForm.engine === 'typesafe' ? 'https://api.typesafe.ai' : 'https://api.openai.com'" />
+                <p v-if="configForm.engine === 'typesafe'" data-test="audit-base-url-hint" class="input-hint">{{ t('admin.riskControl.typeSafeBaseUrlHint') }}</p>
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.model') }}</label>
-                <input v-model.trim="configForm.model" type="text" class="input" placeholder="omni-moderation-latest" />
+                <input v-model.trim="configForm.model" data-test="audit-model" type="text" class="input" :placeholder="configForm.engine === 'typesafe' ? 'jev-latest' : 'omni-moderation-latest'" />
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.timeoutMs') }}</label>
@@ -588,11 +650,20 @@
                   </div>
                 </div>
 
-                <div class="rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-900/30">
+                <div data-test="audit-key-statuses" class="rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-900/30">
                   <div class="mb-3 flex items-start justify-between gap-3">
                     <div class="min-w-0">
                       <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.apiKeyHealth') }}</p>
                       <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.apiKeyFreezeRule') }}</p>
+                      <button
+                        v-if="configForm.engine === 'typesafe'"
+                        data-test="audit-edit-base-url"
+                        type="button"
+                        class="mt-2 text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
+                        @click="baseUrlInput?.focus()"
+                      >
+                        {{ t('admin.riskControl.editBaseUrl') }}
+                      </button>
                     </div>
                     <span class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[11px] font-medium leading-5 text-gray-600 shadow-sm dark:bg-dark-800 dark:text-gray-300">
                       {{ t('admin.riskControl.apiKeyRows', { count: apiKeyRows.length }) }}
@@ -641,6 +712,12 @@
                             </button>
                           </div>
                         </div>
+                        <ModerationKeyURLEditor
+                          v-if="configForm.engine === 'typesafe' && row.configured && row.key_hash && row.base_url"
+                          :row="row"
+                          :disabled="saving || configForm.clear_api_key || isStoredApiKeyPendingDelete(row)"
+                          :persist="saveKeyURL"
+                        />
                         <p v-if="row.last_error" class="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs leading-5 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
                           {{ row.last_error }}
                         </p>
@@ -663,6 +740,10 @@
                   </div>
 
                   <div v-if="moderationTestResult" class="mt-4 rounded-lg border border-gray-100 bg-white p-3 dark:border-dark-700 dark:bg-dark-800">
+                    <p v-if="moderationTestResult.engine_meta" class="mb-2 break-words text-xs text-gray-500">
+                      {{ engineLabel(moderationTestResult.engine_meta.engine) }} · {{ moderationTestResult.engine_meta.model }} · {{ moderationTestResult.engine_meta.rules_version }}
+                      <span v-if="moderationTestResult.engine_meta.skipped_images"> · {{ t('admin.riskControl.skippedImages', { count: moderationTestResult.engine_meta.skipped_images }) }}</span>
+                    </p>
                     <div class="flex items-start justify-between gap-3">
                       <div>
                         <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.auditTestResult') }}</p>
@@ -686,7 +767,7 @@
                     <div class="mt-3 max-h-52 space-y-2 overflow-y-auto pr-1">
                       <div v-for="score in moderationScoreRows" :key="score.category">
                         <div class="mb-1 flex items-center justify-between gap-3 text-xs">
-                          <span class="truncate text-gray-600 dark:text-gray-300">{{ score.category }}</span>
+                          <span class="truncate text-gray-600 dark:text-gray-300">{{ score.category }} · {{ t(!score.enabled ? 'admin.riskControl.categoryDisabled' : score.hit ? 'admin.riskControl.categoryHit' : 'admin.riskControl.categoryNoHit') }}</span>
                           <span class="font-mono text-gray-500 dark:text-gray-400">{{ percent(score.score) }} / {{ percent(score.threshold) }}</span>
                         </div>
                         <div class="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
@@ -701,6 +782,9 @@
           </div>
 
           <div v-else-if="activeSettingsTab === 'scope'" class="space-y-5">
+            <ModerationUpstreamAccountSelector v-model="configForm.upstream_account_ids" v-model:scope="configForm.upstream_account_scope" :groups="groups" :disabled="saving" @busy="upstreamSelecting = $event">
+              <template #badge><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.moderationUpstreamAccountScope" :user-id="auth.user?.id" /></template>
+            </ModerationUpstreamAccountSelector>
             <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.groupScope') }}</h3>
@@ -800,6 +884,12 @@
                 </p>
               </div>
             </div>
+
+            <RiskControlExcludedAccountsSelector
+              v-model="configForm.excluded_accounts"
+              :all-groups="configForm.all_groups"
+              :group-ids="configForm.group_ids"
+            />
           </div>
 
           <div v-else-if="activeSettingsTab === 'runtime'" class="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -908,6 +998,8 @@
           </div>
 
           <div v-else-if="activeSettingsTab === 'riskThresholds'" class="space-y-5">
+            <p class="text-sm font-medium">{{ engineLabel(configForm.engine) }}</p>
+            <p v-if="configForm.engine === 'typesafe'" class="text-sm text-amber-700 dark:text-amber-300">{{ t('admin.riskControl.typeSafeThresholds') }}</p>
             <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.riskThresholds') }}</h3>
@@ -942,6 +1034,13 @@
                     {{ formatThresholdPercent(row.value) }}
                   </span>
                 </div>
+                <template v-if="optionalModerationCategories.some(category => category === row.category)">
+                  <label class="mt-3 flex items-center gap-2 text-sm">
+                    <input v-model="configForm.category_settings[row.category].enabled" type="checkbox" :aria-label="`${row.category}: ${t('admin.riskControl.categoryEnabled')}`" :data-test="`risk-enabled-${row.category}`" />
+                    {{ t('admin.riskControl.categoryEnabled') }}
+                  </label>
+                  <p class="mt-2 text-xs text-amber-700 dark:text-amber-300">{{ t(`admin.riskControl.categoryDescriptions.${row.category}`) }}</p>
+                </template>
                 <div class="mt-3">
                   <label class="sr-only" :for="`risk-threshold-${row.category}`">
                     {{ t('admin.riskControl.riskThresholdPercent') }}
@@ -951,6 +1050,7 @@
                       :id="`risk-threshold-${row.category}`"
                       v-model.number="configForm.thresholds[row.category]"
                       :data-test="`risk-threshold-${row.category}`"
+                      :disabled="configForm.category_settings[row.category]?.enabled === false"
                       type="number"
                       min="0"
                       max="100"
@@ -1029,6 +1129,7 @@
           </div>
 
           <div v-else class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <CyberEvidenceSettings />
             <div>
               <label class="input-label">{{ t('admin.riskControl.hitRetentionDays') }}</label>
               <input v-model.number="configForm.hit_retention_days" type="number" min="1" max="3650" class="input" />
@@ -1044,12 +1145,12 @@
               </div>
             </div>
           </div>
-        </div>
+        </fieldset>
 
         <template #footer>
           <div class="flex justify-end gap-2">
-            <button type="button" class="btn btn-secondary" @click="settingsOpen = false">{{ t('common.cancel') }}</button>
-            <button type="button" class="btn btn-primary inline-flex items-center gap-2" :disabled="saving" @click="saveConfig">
+            <button type="button" class="btn btn-secondary" :disabled="saving" @click="closeSettings">{{ t('common.cancel') }}</button>
+            <button type="button" class="btn btn-primary inline-flex items-center gap-2" :disabled="saving || upstreamSelecting" @click="saveConfig">
               <Icon v-if="saving" name="refresh" size="sm" class="animate-spin" />
               <Icon v-else name="check" size="sm" />
               {{ saving ? t('common.saving') : t('admin.riskControl.saveConfig') }}
@@ -1065,6 +1166,15 @@
         @close="closeInputDetail"
       >
         <div v-if="inputDetailRow" class="space-y-5">
+          <CyberEvidencePanel v-if="inputDetailRow.action === 'cyber_policy'" :key="inputDetailRow.id" :log-id="inputDetailRow.id" />
+          <div class="text-sm break-words" data-test="audit-engine-meta">
+            <span class="font-medium">{{ t('admin.riskControl.auditSource') }}: </span>
+            <template v-if="inputDetailRow.engine_meta">
+              {{ engineLabel(inputDetailRow.engine_meta.engine) }} · {{ inputDetailRow.engine_meta.model || '-' }} · {{ inputDetailRow.engine_meta.rules_version || '-' }}
+              <span v-if="inputDetailRow.engine_meta.skipped_images"> · {{ t('admin.riskControl.skippedImages', { count: inputDetailRow.engine_meta.skipped_images }) }}</span>
+            </template>
+            <template v-else>{{ ['cyber_policy', 'image_safety', 'keyword_block', 'hash_block'].includes(inputDetailRow.action) ? '-' : t('admin.riskControl.legacyAuditSource') }}</template>
+          </div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div class="rounded-lg border border-gray-100 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/70">
               <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.table.time') }}</p>
@@ -1092,10 +1202,18 @@
             </div>
           </div>
 
+          <div v-if="logScoreRows.length" class="space-y-2" data-test="audit-score-snapshot">
+            <p class="text-sm font-semibold">{{ t('admin.riskControl.categorySnapshot') }}</p>
+            <div v-for="score in logScoreRows" :key="score.category" class="flex justify-between gap-3 text-sm" :data-test="`audit-score-${score.category}`">
+              <span>{{ score.category }} · {{ t(!score.enabled ? 'admin.riskControl.categoryDisabled' : score.hit ? 'admin.riskControl.categoryHit' : 'admin.riskControl.categoryNoHit') }}</span>
+              <span class="font-mono">{{ percent(score.score) }} / {{ Number.isFinite(score.threshold) ? percent(score.threshold) : '-' }}</span>
+            </div>
+          </div>
+
           <div class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm dark:border-dark-700 dark:bg-dark-800">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.inputDetailContent') }}</p>
+                <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t(inputDetailRow.action === 'cyber_policy' ? 'admin.riskControl.evidence.input' : 'admin.riskControl.inputDetailContent') }}</p>
                 <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                   {{ inputDetailRow.endpoint || '-' }} · {{ inputDetailRow.provider || '-' }} / {{ inputDetailRow.model || '-' }}
                 </p>
@@ -1105,6 +1223,10 @@
               </span>
             </div>
             <pre class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm leading-6 text-gray-100 shadow-inner dark:bg-black/50">{{ inputDetailText }}</pre>
+            <template v-if="inputDetailRow.error">
+              <p class="mt-4 text-sm font-medium">{{ t(inputDetailRow.action === 'cyber_policy' ? 'admin.riskControl.evidence.reason' : 'admin.riskControl.errorDetail') }}</p>
+              <pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm">{{ inputDetailRow.error }}</pre>
+            </template>
           </div>
         </div>
 
@@ -1114,26 +1236,42 @@
           </div>
         </template>
       </BaseDialog>
+      <BaseDialog :show="recoveryUserID !== null" :title="t('admin.moderationUsers.title')" @close="recoveryUserID = null">
+        <ModerationUserPanel v-if="recoveryUserID !== null" :key="recoveryUserID" :user-id="recoveryUserID" @changed="loadLogs()" />
+      </BaseDialog>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { moderationThresholdDefaults, moderationCategorySettings, moderationScoreRows as buildModerationScoreRows, optionalModerationCategories } from '@/utils/contentModerationCategories'
+import { computed, onMounted, onUnmounted, reactive, ref, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ModerationUpstreamAccountSelector from '@/components/admin/moderation/ModerationUpstreamAccountSelector.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import SecurityAuditNav from '@/components/admin/security/SecurityAuditNav.vue'
+import ModerationUsersSummary from '@/components/admin/moderation/ModerationUsersSummary.vue'
+import ModerationUserPanel from '@/components/admin/moderation/ModerationUserPanel.vue'
+import ModerationKeyURLEditor from '@/components/admin/ModerationKeyURLEditor.vue'
+import CyberEvidencePanel from '@/components/admin/CyberEvidencePanel.vue'
+import CyberEvidenceSettings from '@/components/admin/CyberEvidenceSettings.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
+import RiskControlExcludedAccountsSelector from '@/components/admin/RiskControlExcludedAccountsSelector.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import { adminAPI } from '@/api/admin'
 import type {
   ContentModerationAPIKeyLoad,
   ContentModerationAPIKeyStatus,
   ContentModerationConfig,
+  ContentModerationExcludedAccount,
   ContentModerationLog,
   ContentModerationModelFilter,
   ContentModerationModelFilterType,
@@ -1141,6 +1279,8 @@ import type {
   ContentModerationTestAuditResult,
   KeywordBlockingMode,
   ModerationMode,
+  ModerationEngine,
+  UpdateModerationEngineConfig,
   UpdateContentModerationConfig,
 } from '@/api/admin/riskControl'
 import type { AdminGroup, Proxy, SelectOption } from '@/types'
@@ -1162,12 +1302,6 @@ type OverviewItem = {
   badge?: string
   badgeClass?: string
 }
-type ModerationScoreRow = {
-  category: string
-  score: number
-  threshold: number
-  hit: boolean
-}
 type RiskThresholdRow = {
   category: string
   value: number
@@ -1178,35 +1312,27 @@ const maxModerationTestImages = 1
 const maxModerationTestImageSize = 8 * 1024 * 1024
 const maxVisibleApiKeyRows: number = 3
 const blockedKeywordMax = 10000
-const riskThresholdDefaults: Record<string, number> = {
-  harassment: 98,
-  'harassment/threatening': 90,
-  hate: 65,
-  'hate/threatening': 65,
-  illicit: 95,
-  'illicit/violent': 95,
-  'self-harm': 65,
-  'self-harm/intent': 85,
-  'self-harm/instructions': 65,
-  sexual: 65,
-  'sexual/minors': 65,
-  violence: 95,
-  'violence/graphic': 95,
-}
-const riskThresholdCategories = Object.keys(riskThresholdDefaults)
+const riskThresholdDefaults = moderationThresholdDefaults('openai')
 
 const { t } = useI18n()
+// Mount on first use, then keep the list and any unsubmitted drafts alive.
+const moderationUsersMounted = ref(false)
+const moderationUsersExpanded = ref(false)
 const appStore = useAppStore()
+const auth = useAuthStore()
 const defaultBlockMessage = () => t('admin.riskControl.defaultBlockMessage')
 
 const loading = ref(true)
 const saving = ref(false)
+const upstreamSelecting = ref(false)
+const savedUpstreamScope = ref<{ scope: 'all' | 'selected'; ids: number[] }>({ scope: 'all', ids: [] })
 const logsLoading = ref(false)
 const statusLoading = ref(false)
 const apiKeyTesting = ref(false)
 const hashActionLoading = ref(false)
 const unbanningUserID = ref<number | null>(null)
 const settingsOpen = ref(false)
+const baseUrlInput = ref<HTMLInputElement | null>(null)
 const activeSettingsTab = ref<SettingsTab>('basic')
 const groupSearch = ref('')
 const flaggedHashInput = ref('')
@@ -1221,9 +1347,13 @@ const moderationTestPrompt = ref('')
 const moderationTestImages = ref<string[]>([])
 const moderationTestResult = ref<ContentModerationTestAuditResult | null>(null)
 const inputDetailRow = ref<ContentModerationLog | null>(null)
+const savedEngine = ref<ModerationEngine>('openai')
+const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }]
+const engineLabel = (engine: ModerationEngine) => engine === 'typesafe' ? 'TypeSafe AI' : 'OpenAI'
 let statusTimer: number | null = null
 
 const configForm = reactive({
+  engine: 'openai' as ModerationEngine,
   enabled: false,
   mode: 'pre_block' as ModerationMode,
   base_url: 'https://api.openai.com',
@@ -1240,8 +1370,11 @@ const configForm = reactive({
   timeout_ms: 3000,
   retry_count: 2,
   sample_rate: 100,
+  upstream_account_scope: 'all' as 'all' | 'selected',
+  upstream_account_ids: [] as number[],
   all_groups: true,
   group_ids: [] as number[],
+  excluded_accounts: [] as ContentModerationExcludedAccount[],
   record_non_hits: false,
   worker_count: 4,
   queue_size: 32768,
@@ -1256,11 +1389,61 @@ const configForm = reactive({
   non_hit_retention_days: 3,
   pre_hash_check_enabled: false,
   thresholds: { ...riskThresholdDefaults } as Record<string, number>,
+  category_settings: moderationCategorySettings('openai'),
   blocked_keywords_text: '',
   keyword_blocking_mode: 'keyword_and_api' as KeywordBlockingMode,
   model_filter_type: 'all' as ContentModerationModelFilterType,
   model_filter_models: [] as string[],
 })
+
+const engineFields = ['base_url', 'model', 'proxy_id', 'api_keys_text', 'api_key_configured', 'api_key_masked', 'api_key_count', 'api_key_masks', 'api_key_statuses', 'api_keys_mode', 'clear_api_key', 'timeout_ms', 'retry_count', 'thresholds', 'category_settings'] as const
+type EngineDraft = Pick<typeof configForm, typeof engineFields[number]> & { pendingDeletes: string[] }
+const engineDrafts = ref<Partial<Record<ModerationEngine, EngineDraft>>>({})
+
+function captureEngineDraft(): EngineDraft {
+  return structuredClone({ ...Object.fromEntries(engineFields.map(key => [key, toRaw(configForm)[key]])), pendingDeletes: [...pendingDeleteApiKeyHashes.value] }) as EngineDraft
+}
+
+function switchEngine(value: string | number | boolean | null) {
+  if ((value !== 'openai' && value !== 'typesafe') || apiKeyTesting.value || saving.value) return
+  engineDrafts.value[configForm.engine] = captureEngineDraft()
+  configForm.engine = value
+  const draft = engineDrafts.value[value]
+  if (draft) {
+    const { pendingDeletes, ...fields } = structuredClone(toRaw(draft))
+    Object.assign(configForm, fields)
+    pendingDeleteApiKeyHashes.value = pendingDeletes
+  }
+  testedApiKeyStatuses.value = []
+  moderationTestResult.value = null
+}
+
+function engineDraftFromConfig(config: ContentModerationConfig | undefined, engine: ModerationEngine): EngineDraft {
+  return {
+    base_url: config?.base_url || (engine === 'typesafe' ? 'https://api.typesafe.ai' : 'https://api.openai.com'),
+    model: config?.model || (engine === 'typesafe' ? 'jev-latest' : 'omni-moderation-latest'),
+    proxy_id: config?.proxy_id ?? null, api_keys_text: '', api_key_configured: config?.api_key_configured ?? false,
+    api_key_masked: config?.api_key_masked ?? '', api_key_count: config?.api_key_count ?? 0,
+    api_key_masks: [...(config?.api_key_masks ?? [])], api_key_statuses: [...(config?.api_key_statuses ?? [])],
+    api_keys_mode: 'append', clear_api_key: false, pendingDeletes: [],
+    timeout_ms: config?.timeout_ms ?? 3000, retry_count: config?.retry_count ?? 2,
+    thresholds: riskThresholdsFromConfig(config?.thresholds, engine),
+    category_settings: moderationCategorySettings(engine, config?.category_settings),
+  }
+}
+
+function engineDraftPayload(draft: EngineDraft, engine: ModerationEngine): UpdateModerationEngineConfig {
+  const keys = parseApiKeys(draft.api_keys_text)
+  if (!draft.clear_api_key && draft.api_keys_mode === 'replace' && keys.length === 0) throw new Error('empty replacement keys')
+  return {
+    base_url: draft.base_url, model: draft.model, proxy_id: draft.proxy_id ?? 0,
+    timeout_ms: draft.timeout_ms, retry_count: draft.retry_count,
+    thresholds: Object.fromEntries(Object.keys(moderationThresholdDefaults(engine)).map(k => [k, clampPercent(draft.thresholds[k]) / 100])),
+    category_settings: moderationCategorySettings(engine, draft.category_settings),
+    clear_api_key: draft.clear_api_key, api_keys: keys.length ? keys : undefined,
+    api_keys_mode: draft.api_keys_mode, delete_api_key_hashes: draft.pendingDeletes,
+  }
+}
 
 const pagination = reactive({
   page: 1,
@@ -1428,6 +1611,20 @@ const modelFilterPreviewModels = computed(() => configForm.model_filter_models.s
 
 const hiddenModelFilterModelCount = computed(() => Math.max(0, configForm.model_filter_models.length - modelFilterPreviewModels.value.length))
 
+const excludedAccountsCount = computed(() => configForm.excluded_accounts.length)
+
+const excludedAccountsSummary = computed(() =>
+  excludedAccountsCount.value > 0
+    ? t('admin.riskControl.excludedAccounts.summaryCount', { count: excludedAccountsCount.value })
+    : t('admin.riskControl.excludedAccounts.summaryNone')
+)
+
+const excludedAccountPreviewItems = computed(() => configForm.excluded_accounts.slice(0, 6))
+
+const hiddenExcludedAccountCount = computed(() =>
+  Math.max(0, configForm.excluded_accounts.length - excludedAccountPreviewItems.value.length)
+)
+
 const filteredGroups = computed(() => {
   const keyword = groupSearch.value.trim().toLowerCase()
   if (!keyword) return groups.value
@@ -1471,7 +1668,7 @@ const storedApiKeyTestButtonText = computed(() => {
 })
 
 const savedApiKeyRows = computed<ContentModerationAPIKeyStatus[]>(() => {
-  const rows = status.value?.api_key_statuses?.length
+  const rows = (status.value?.engine ?? 'openai') === configForm.engine && status.value?.api_key_statuses?.length
     ? status.value.api_key_statuses
     : configForm.api_key_statuses
   return Array.isArray(rows) ? rows : []
@@ -1560,33 +1757,30 @@ const overviewItems = computed<OverviewItem[]>(() => [
   },
 ])
 
-const moderationScoreRows = computed<ModerationScoreRow[]>(() => {
+const moderationScoreRows = computed(() => {
   const result = moderationTestResult.value
   if (!result) return []
-  return Object.entries(result.category_scores || {})
-    .map(([category, score]) => {
-      const threshold = result.thresholds?.[category] ?? 1
-      return {
-        category,
-        score,
-        threshold,
-        hit: score >= threshold,
-      }
-    })
-    .sort((a, b) => b.score - a.score)
+  return buildModerationScoreRows(result.category_scores || {}, result.thresholds || {}, result.engine_meta?.engine ?? configForm.engine, result.category_settings)
+})
+
+const logScoreRows = computed(() => {
+  const row = inputDetailRow.value
+  if (!row) return []
+  return buildModerationScoreRows(row.category_scores || {}, row.threshold_snapshot || {}, row.engine_meta?.engine ?? 'openai', row.engine_meta?.category_settings)
 })
 
 const riskThresholdRows = computed<RiskThresholdRow[]>(() => (
-  riskThresholdCategories.map((category) => ({
+  Object.entries(moderationThresholdDefaults(configForm.engine)).map(([category, defaultValue]) => ({
     category,
-    value: configForm.thresholds[category] ?? riskThresholdDefaults[category],
-    defaultValue: riskThresholdDefaults[category],
+    value: configForm.thresholds[category] ?? defaultValue,
+    defaultValue,
   }))
 ))
 
 const inputDetailText = computed(() => {
   if (!inputDetailRow.value) return '-'
-  return inputDetailRow.value.input_excerpt || inputDetailRow.value.error || '-'
+  // Upstream error text is never a substitute for the user's visible input.
+  return inputDetailRow.value.input_excerpt || (inputDetailRow.value.action === 'cyber_policy' ? t('admin.riskControl.evidence.noInputSummary') : '-')
 })
 
 const queueUsagePercent = computed(() => `${Math.min(100, Math.max(0, status.value?.queue_usage_percent ?? 0)).toFixed(1)}%`)
@@ -1699,6 +1893,8 @@ const runtimeBadgeClass = computed(() => {
 })
 
 function applyConfig(config: ContentModerationConfig) {
+  savedEngine.value = config.engine ?? 'openai'
+  configForm.engine = savedEngine.value
   configForm.enabled = config.enabled
   configForm.mode = config.mode
   configForm.base_url = config.base_url || 'https://api.openai.com'
@@ -1718,8 +1914,12 @@ function applyConfig(config: ContentModerationConfig) {
   configForm.timeout_ms = config.timeout_ms || 3000
   configForm.retry_count = config.retry_count ?? 2
   configForm.sample_rate = config.sample_rate ?? 100
+  configForm.upstream_account_scope = config.upstream_account_scope ?? 'all'
+  configForm.upstream_account_ids = [...(config.upstream_account_ids ?? [])]
+  savedUpstreamScope.value = { scope: configForm.upstream_account_scope, ids: [...configForm.upstream_account_ids] }
   configForm.all_groups = config.all_groups
   configForm.group_ids = Array.isArray(config.group_ids) ? [...config.group_ids] : []
+  configForm.excluded_accounts = config.excluded_accounts.map((item) => ({ ...item }))
   configForm.record_non_hits = config.record_non_hits
   configForm.worker_count = config.worker_count || 4
   configForm.queue_size = config.queue_size || 32768
@@ -1739,6 +1939,29 @@ function applyConfig(config: ContentModerationConfig) {
   const modelFilter = normalizeModelFilter(config.model_filter)
   configForm.model_filter_type = modelFilter.type
   configForm.model_filter_models = modelFilter.models
+  engineDrafts.value = {
+    openai: engineDraftFromConfig(config.engine_configs?.openai ?? (savedEngine.value === 'openai' ? config : undefined), 'openai'),
+    typesafe: engineDraftFromConfig(config.engine_configs?.typesafe ?? (savedEngine.value === 'typesafe' ? config : undefined), 'typesafe'),
+  }
+  const { pendingDeletes, ...fields } = structuredClone(toRaw(engineDrafts.value[configForm.engine]!))
+  Object.assign(configForm, fields)
+  pendingDeleteApiKeyHashes.value = [...pendingDeletes]
+}
+
+async function saveKeyURL(hash: string, baseURL: string, expected: string) {
+  const updated = await adminAPI.riskControl.updateConfig({ engine_configs: { typesafe: {
+    key_url_updates: [{ key_hash: hash, base_url: baseURL, expected_base_url: expected }],
+  } } })
+  const persisted = await adminAPI.riskControl.getConfig()
+  const profile = persisted.engine_configs?.typesafe ?? (persisted.engine === 'typesafe' ? persisted : undefined)
+  const saved = profile?.api_key_statuses.find(row => row.key_hash === hash)
+  const writtenProfile = updated.engine_configs?.typesafe ?? (updated.engine === 'typesafe' ? updated : undefined)
+  const written = writtenProfile?.api_key_statuses.find(row => row.key_hash === hash)
+  if (!saved?.base_url || saved.base_url !== written?.base_url) throw new Error(t('admin.riskControl.keyUrlReadbackFailed'))
+  const merge = (rows: ContentModerationAPIKeyStatus[]) => rows.map(row => row.key_hash === hash ? { ...row, base_url: saved.base_url } : row)
+  if (configForm.engine === 'typesafe') configForm.api_key_statuses = merge(configForm.api_key_statuses)
+  if (engineDrafts.value.typesafe) engineDrafts.value.typesafe.api_key_statuses = merge(engineDrafts.value.typesafe.api_key_statuses)
+  if (status.value?.engine === 'typesafe') status.value.api_key_statuses = merge(status.value.api_key_statuses)
 }
 
 async function loadAll() {
@@ -1755,7 +1978,7 @@ async function loadAll() {
     groups.value = groupItems
     status.value = runtimeStatus
     proxies.value = proxyItems
-    if (Array.isArray(runtimeStatus.api_key_statuses)) {
+    if ((runtimeStatus.engine ?? 'openai') === configForm.engine && Array.isArray(runtimeStatus.api_key_statuses)) {
       configForm.api_key_statuses = [...runtimeStatus.api_key_statuses]
       prunePendingDeleteAPIKeyHashes()
     }
@@ -1772,7 +1995,7 @@ async function loadStatus(silent = true) {
   try {
     const runtimeStatus = await adminAPI.riskControl.getStatus()
     status.value = runtimeStatus
-    if (Array.isArray(runtimeStatus.api_key_statuses)) {
+    if ((runtimeStatus.engine ?? 'openai') === configForm.engine && Array.isArray(runtimeStatus.api_key_statuses)) {
       configForm.api_key_statuses = [...runtimeStatus.api_key_statuses]
       prunePendingDeleteAPIKeyHashes()
     }
@@ -1786,6 +2009,7 @@ async function loadStatus(silent = true) {
 }
 
 async function saveConfig() {
+  if (saving.value || upstreamSelecting.value) return
   saving.value = true
   try {
     const modelFilterPayload = buildModelFilterPayload()
@@ -1794,6 +2018,7 @@ async function saveConfig() {
       return
     }
     const payload: UpdateContentModerationConfig = {
+      engine: configForm.engine,
       enabled: configForm.enabled,
       mode: configForm.mode,
       base_url: configForm.base_url,
@@ -1803,8 +2028,11 @@ async function saveConfig() {
       timeout_ms: Number(configForm.timeout_ms) || 3000,
       retry_count: Number(configForm.retry_count) || 0,
       sample_rate: Number(configForm.sample_rate) || 0,
+      upstream_account_scope: configForm.upstream_account_scope,
+      upstream_account_ids: configForm.upstream_account_scope === 'all' ? [] : [...configForm.upstream_account_ids],
       all_groups: configForm.all_groups,
       group_ids: configForm.all_groups ? [] : [...configForm.group_ids],
+      excluded_account_ids: configForm.excluded_accounts.map((item) => item.id),
       record_non_hits: configForm.record_non_hits,
       clear_api_key: configForm.clear_api_key,
       worker_count: Number(configForm.worker_count) || 4,
@@ -1820,6 +2048,7 @@ async function saveConfig() {
       non_hit_retention_days: Math.min(Math.max(Number(configForm.non_hit_retention_days) || 3, 1), 3),
       pre_hash_check_enabled: configForm.pre_hash_check_enabled,
       thresholds: buildRiskThresholdPayload(),
+      category_settings: moderationCategorySettings(configForm.engine, configForm.category_settings),
       blocked_keywords: blockedKeywordList.value,
       keyword_blocking_mode: configForm.keyword_blocking_mode,
       model_filter: modelFilterPayload,
@@ -1838,6 +2067,8 @@ async function saveConfig() {
       payload.delete_api_key_hashes = [...pendingDeleteApiKeyHashes.value]
     }
 
+    engineDrafts.value[configForm.engine] = captureEngineDraft()
+    payload.engine_configs = Object.fromEntries(Object.entries(engineDrafts.value).map(([engine, draft]) => [engine, engineDraftPayload(draft, engine as ModerationEngine)]))
     const updated = await adminAPI.riskControl.updateConfig(payload)
     applyConfig(updated)
     settingsOpen.value = false
@@ -1877,11 +2108,18 @@ async function loadLogs() {
 }
 
 function canUnbanRow(row: ContentModerationLog): boolean {
-  return Boolean(row.auto_banned && row.user_id && row.user_status === 'disabled')
+  return Boolean(row.user_id)
+}
+
+function evidenceStatusLabel(state?: string): string {
+  const known = ['saved', 'pending', 'expired', 'deleted', 'storage_failed', 'queue_full', 'interrupted', 'disabled', 'encryption_unavailable', 'encryption_failed', 'capture_busy', 'capture_failed', 'request_exceeds_parse_limit', 'input_unavailable_or_invalid', 'no_visible_input', 'structured_input_exceeds_limit', 'unavailable']
+  if (!state) return t('admin.riskControl.evidence.status.historical_unavailable')
+  return t(`admin.riskControl.evidence.status.${known.includes(state) ? state : 'unavailable'}`)
 }
 
 function inputSummaryText(row: ContentModerationLog): string {
-  return row.input_excerpt || row.error || '-'
+  // Never present upstream rejection/error text as the user's input summary.
+  return row.input_excerpt || (row.action === 'cyber_policy' ? t('admin.riskControl.evidence.noInputSummary') : '-')
 }
 
 function openInputDetail(row: ContentModerationLog) {
@@ -1892,22 +2130,8 @@ function closeInputDetail() {
   inputDetailRow.value = null
 }
 
-async function unbanUser(row: ContentModerationLog) {
-  if (!row.user_id || unbanningUserID.value !== null) return
-  unbanningUserID.value = row.user_id
-  try {
-    const result = await adminAPI.riskControl.unbanUser(row.user_id)
-    logs.value = logs.value.map((item) => {
-      if (item.user_id !== row.user_id) return item
-      return { ...item, user_status: result.status }
-    })
-    appStore.showSuccess(t('admin.riskControl.unbanSuccess'))
-  } catch (err: unknown) {
-    appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.unbanFailed')))
-  } finally {
-    unbanningUserID.value = null
-  }
-}
+const recoveryUserID = ref<number | null>(null)
+function unbanUser(row: ContentModerationLog) { recoveryUserID.value = row.user_id ?? null }
 
 async function deleteFlaggedHash() {
   if (!isFlaggedHashInputValid.value || hashActionLoading.value) return
@@ -1940,7 +2164,12 @@ async function clearFlaggedHashes() {
   }
 }
 
+function closeSettings() { if (!saving.value) settingsOpen.value = false }
+
 function openSettings() {
+  if (saving.value) return
+  configForm.upstream_account_scope = savedUpstreamScope.value.scope
+  configForm.upstream_account_ids = [...savedUpstreamScope.value.ids]
   activeSettingsTab.value = 'basic'
   settingsOpen.value = true
 }
@@ -1994,6 +2223,9 @@ async function testApiKeys(useInputKeys: boolean) {
   apiKeyTesting.value = true
   try {
     const result = await adminAPI.riskControl.testAPIKeys({
+      engine: configForm.engine,
+      thresholds: buildRiskThresholdPayload(),
+      category_settings: moderationCategorySettings(configForm.engine, configForm.category_settings),
       api_keys: keys,
       base_url: configForm.base_url,
       model: configForm.model,
@@ -2011,7 +2243,11 @@ async function testApiKeys(useInputKeys: boolean) {
       testedApiKeyStatuses.value = []
       await loadStatus(true)
     }
-    appStore.showSuccess(t('admin.riskControl.apiKeyTestDone', { count: result.items.length }))
+    if (result.items.length === 0 || result.items.some(item => item.status === 'error' || item.status === 'frozen')) {
+      appStore.showError(t('admin.riskControl.apiKeyTestFailed'))
+    } else {
+      appStore.showSuccess(t('admin.riskControl.apiKeyTestDone', { count: result.items.length }))
+    }
   } catch (err: unknown) {
     appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.apiKeyTestFailed')))
   } finally {
@@ -2132,6 +2368,7 @@ function modeDescription(mode: ModerationMode): string {
 
 function resultLabel(row: ContentModerationLog): string {
   if (row.action === 'cyber_policy') return t('admin.riskControl.action.cyberPolicy')
+  if (row.action === 'image_safety') return t('admin.riskControl.action.imageSafety')
   if (row.action === 'keyword_block') return t('admin.riskControl.action.keywordBlock')
   if (row.action === 'block') return t('admin.riskControl.action.block')
   if (row.action === 'error' || row.error) return t('admin.riskControl.action.error')
@@ -2141,6 +2378,8 @@ function resultLabel(row: ContentModerationLog): string {
 
 function resultBadgeClass(row: ContentModerationLog): string {
   if (row.action === 'block' || row.action === 'keyword_block' || row.action === 'cyber_policy') return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+  // image_safety stores the upstream rejection in `error`; it is a log-only hit, not an audit failure.
+  if (row.action === 'image_safety') return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300'
   if (row.action === 'error' || row.error) return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
   if (row.flagged) return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300'
   return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
@@ -2287,9 +2526,9 @@ function buildModelFilterPayload(): ContentModerationModelFilter {
   }
 }
 
-function riskThresholdsFromConfig(thresholds: Record<string, number> | null | undefined): Record<string, number> {
-  const out: Record<string, number> = { ...riskThresholdDefaults }
-  for (const category of riskThresholdCategories) {
+function riskThresholdsFromConfig(thresholds: Record<string, number> | null | undefined, engine: ModerationEngine = configForm.engine): Record<string, number> {
+  const out = moderationThresholdDefaults(engine)
+  for (const category of Object.keys(out)) {
     const value = thresholds?.[category]
     if (Number.isFinite(value)) {
       out[category] = clampPercent(Number(value) * 100)
@@ -2300,14 +2539,14 @@ function riskThresholdsFromConfig(thresholds: Record<string, number> | null | un
 
 function buildRiskThresholdPayload(): Record<string, number> {
   const payload: Record<string, number> = {}
-  for (const category of riskThresholdCategories) {
+  for (const category of Object.keys(moderationThresholdDefaults(configForm.engine))) {
     payload[category] = Number((clampPercent(configForm.thresholds[category]) / 100).toFixed(4))
   }
   return payload
 }
 
 function resetRiskThresholds() {
-  configForm.thresholds = { ...riskThresholdDefaults }
+  configForm.thresholds = moderationThresholdDefaults(configForm.engine)
 }
 
 function clampPercent(value: unknown): number {
@@ -2370,4 +2609,6 @@ onUnmounted(() => {
     statusTimer = null
   }
 })
+
+const authStore = useAuthStore()
 </script>

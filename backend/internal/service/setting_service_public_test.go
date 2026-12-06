@@ -4,10 +4,13 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 type settingPublicRepoStub struct {
@@ -114,6 +117,25 @@ func TestSettingService_ChannelMonitorHideThroughputDefaultsToPrivate(t *testing
 		}}, &config.Config{}).GetChannelMonitorRuntime(context.Background())
 		require.False(t, runtime.HideThroughput, "value=%q", value)
 	}
+}
+
+func TestSettingService_PublicProtocolSwitchesAreAvailableAtBoot(t *testing.T) {
+	public, err := NewSettingService(&settingPublicRepoStub{values: map[string]string{
+		SettingKeyExcelBPSEnabled:     "false",
+		SettingKeyPrismBrowserEnabled: "true",
+	}}, &config.Config{}).GetPublicSettings(context.Background())
+	require.NoError(t, err)
+	require.False(t, public.ExcelBPSEnabled)
+	require.True(t, public.PrismBrowserEnabled)
+
+	injected, err := NewSettingService(&settingPublicRepoStub{values: map[string]string{
+		SettingKeyExcelBPSEnabled: "false",
+	}}, &config.Config{}).GetPublicSettingsForInjection(context.Background())
+	require.NoError(t, err)
+	raw, err := json.Marshal(injected)
+	require.NoError(t, err)
+	require.Equal(t, false, gjson.GetBytes(raw, "excel_bps_enabled").Bool())
+	require.True(t, gjson.GetBytes(raw, "prism_browser_enabled").Exists())
 }
 
 func TestSettingService_ChannelMonitorShowQuotaFailsClosed(t *testing.T) {
@@ -307,5 +329,28 @@ func TestSettingService_GetPublicSettings_PaymentBalanceDisabledStrictTrue(t *te
 			require.True(t, ok)
 			require.Equal(t, tc.want, payload.PaymentBalanceDisabled)
 		})
+	}
+}
+
+func TestSettingService_GetPublicSettings_MCPEnabledFollowsExplicitPublicURL(t *testing.T) {
+	for _, tc := range []struct {
+		publicURL, frontendURL string
+		want                   bool
+	}{
+		{"https://api.example.com/api/v1/mcp", "", true},
+		// A frontend URL alone never enables MCP.
+		{"", "https://platform.example.com", false},
+		{"  ", "", false},
+	} {
+		cfg := &config.Config{MCP: config.MCPConfig{PublicURL: tc.publicURL}}
+		cfg.Server.FrontendURL = tc.frontendURL
+		settings, err := NewSettingService(&settingPublicRepoStub{values: map[string]string{}}, cfg).GetPublicSettings(context.Background())
+		require.NoError(t, err)
+		require.Equal(t, tc.want, settings.MCPEnabled, tc)
+		payload, err := NewSettingService(&settingPublicRepoStub{values: map[string]string{}}, cfg).GetPublicSettingsForInjection(context.Background())
+		require.NoError(t, err)
+		encoded, err := json.Marshal(payload)
+		require.NoError(t, err)
+		require.Contains(t, string(encoded), fmt.Sprintf(`"mcp_enabled":%t`, tc.want))
 	}
 }

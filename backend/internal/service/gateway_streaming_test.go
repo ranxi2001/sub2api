@@ -42,7 +42,7 @@ func TestParseSSEUsage_MessageStart(t *testing.T) {
 	require.Equal(t, 100, usage.InputTokens)
 	require.Equal(t, 50, usage.CacheCreationInputTokens)
 	require.Equal(t, 200, usage.CacheReadInputTokens)
-	require.Equal(t, 0, usage.OutputTokens, "message_start 不应设置 output_tokens")
+	require.Equal(t, 0, usage.OutputTokens, "message_start 未携带 output_tokens 时输出用量保持 0")
 }
 
 func TestParseSSEUsage_MessageDelta(t *testing.T) {
@@ -150,8 +150,9 @@ func TestHandleStreamingResponse_CacheTokens(t *testing.T) {
 	go func() {
 		defer func() { _ = pw.Close() }()
 		_, _ = pw.Write([]byte("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":20,\"cache_read_input_tokens\":30}}}\n\n"))
+		_, _ = io.WriteString(pw, anthropicFixtureTextSSE)
 		_, _ = pw.Write([]byte("data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":15}}\n\n"))
-		_, _ = pw.Write([]byte("data: [DONE]\n\n"))
+		_, _ = pw.Write([]byte("data: {\"type\":\"message_stop\"}\n\n"))
 	}()
 
 	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
@@ -184,8 +185,12 @@ func TestHandleStreamingResponse_EmptyStream(t *testing.T) {
 	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
 	_ = pr.Close()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "missing terminal event")
-	require.NotNil(t, result)
+	var failover *UpstreamFailoverError
+	require.ErrorAs(t, err, &failover)
+	require.Equal(t, http.StatusBadGateway, failover.StatusCode)
+	require.Contains(t, string(failover.ResponseBody), "stream_incomplete")
+	require.False(t, c.Writer.Written())
+	require.Nil(t, result)
 }
 
 func TestHandleStreamingResponse_SpecialCharactersInJSON(t *testing.T) {
@@ -205,7 +210,7 @@ func TestHandleStreamingResponse_SpecialCharactersInJSON(t *testing.T) {
 		_, _ = pw.Write([]byte("data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello \\\"world\\\"\\n你好\"}}\n\n"))
 		_, _ = pw.Write([]byte("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5}}}\n\n"))
 		_, _ = pw.Write([]byte("data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":3}}\n\n"))
-		_, _ = pw.Write([]byte("data: [DONE]\n\n"))
+		_, _ = pw.Write([]byte("data: {\"type\":\"message_stop\"}\n\n"))
 	}()
 
 	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
@@ -418,7 +423,8 @@ func TestHandleStreamingResponse_SSEErrorEvent_ReturnsTypedErrorWithRawData(t *t
 	_ = pr.Close()
 
 	require.Error(t, err)
-	require.Nil(t, result)
+	require.NotNil(t, result)
+	require.False(t, result.usage.hasObservedTokens())
 
 	// typed error 必须可被 errors.As 匹配，RawData 必须保留上游 dataLine 原文
 	var sseErr *sseStreamErrorEventError
@@ -455,15 +461,12 @@ func TestHandleStreamingResponse_SSEErrorEvent_EmptyDataLine(t *testing.T) {
 	_ = pr.Close()
 
 	require.Error(t, err)
-	var sseErr *sseStreamErrorEventError
-	require.True(t, errors.As(err, &sseErr), "即使 data 行为空，也必须返回 typed error 让上层走 stream_error 分支")
-	require.Equal(t, "", sseErr.RawData)
+	var replay *UpstreamFailoverError
+	require.False(t, errors.As(err, &replay))
+	require.Contains(t, rec.Body.String(), "event: error")
+	require.NotContains(t, rec.Body.String(), "message_stop")
 }
 
-// 对抗用例：上游先发 message_start 再发 event:error，模拟"流已开始写客户端"+SSE error 帧。
-// 这是 ping 放大场景的服务侧近似（c.Writer 已被写后才出现 error）。
-// 必须仍然返回 *sseStreamErrorEventError 且 RawData 包含真实错误体，
-// 让 Forward 调用方能正确补全 ResponseBody 与 ops 事件。
 func TestHandleStreamingResponse_SSEErrorEvent_AfterPartialStreamOutput(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc := newMinimalGatewayService()
@@ -522,13 +525,119 @@ func TestHandleStreamingResponse_SSEErrorEvent_NonJSONDataLine(t *testing.T) {
 	_ = pr.Close()
 
 	require.Error(t, err)
-	var sseErr *sseStreamErrorEventError
-	require.True(t, errors.As(err, &sseErr))
-	require.Equal(t, "not-a-json-payload", sseErr.RawData)
+	var replay *UpstreamFailoverError
+	require.False(t, errors.As(err, &replay))
+	require.Contains(t, rec.Body.String(), "event: error")
+	require.NotContains(t, rec.Body.String(), "message_stop")
+}
 
-	// gjson 对非 JSON 输入返回空字符串，不 panic — Forward 主流程靠这个 invariant 安全地走下去
-	require.NotPanics(t, func() {
-		_ = ExtractUpstreamErrorMessage([]byte(sseErr.RawData))
-	})
-	require.Equal(t, "", ExtractUpstreamErrorMessage([]byte(sseErr.RawData)))
+func TestParseSSEUsage_StartOutputIsCumulativeNotAddedTwice(t *testing.T) {
+	s := &GatewayService{}
+	usage := &ClaudeUsage{}
+	s.parseSSEUsage(`{"type":"message_start","message":{"usage":{"input_tokens":11,"output_tokens":2}}}`, usage)
+	require.Equal(t, 2, usage.OutputTokens)
+	s.parseSSEUsage(`{"type":"message_delta","usage":{"output_tokens":7}}`, usage)
+	require.Equal(t, 7, usage.OutputTokens)
+}
+
+func TestSSEEventNeedsJSONParse(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		eventName    string
+		data         string
+		keepalive    bool
+		modelReplace bool
+		want         bool
+	}{
+		{
+			name:      "content_block_delta is forwarded verbatim",
+			eventName: "content_block_delta",
+			data:      `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}`,
+			want:      false,
+		},
+		{
+			name:      "ping is forwarded verbatim",
+			eventName: "ping",
+			data:      `{"type":"ping"}`,
+			want:      false,
+		},
+		{
+			name:      "message_start needs usage parsing",
+			eventName: "message_start",
+			data:      `{"type":"message_start","message":{"usage":{"input_tokens":1}}}`,
+			want:      true,
+		},
+		{
+			name:      "message_delta needs usage parsing",
+			eventName: "message_delta",
+			data:      `{"type":"message_delta","usage":{"output_tokens":1}}`,
+			want:      true,
+		},
+		{
+			name:      "missing event name falls back to parsing",
+			eventName: "",
+			data:      `{"type":"content_block_delta"}`,
+			want:      true,
+		},
+		{
+			name:      "keepalive needs block fields",
+			eventName: "content_block_delta",
+			data:      `{"type":"content_block_delta","index":0}`,
+			keepalive: true,
+			want:      true,
+		},
+		{
+			name:         "model replace needs message parsing",
+			eventName:    "content_block_start",
+			data:         `{"type":"content_block_start","message":{"model":"x"}}`,
+			modelReplace: true,
+			want:         true,
+		},
+		{
+			name:      "unknown event with usage must be parsed",
+			eventName: "custom_event",
+			data:      `{"usage":{"input_tokens":1}}`,
+			want:      true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, sseEventNeedsJSONParse(tt.eventName, []byte(tt.data), tt.keepalive, tt.modelReplace))
+		})
+	}
+}
+
+// 快路径必须原样转发 content_block_delta，不能重新序列化改变 key 顺序/空格/转义；
+// message_stop 在没有 keepalive 的情况下也要能被识别为终态。
+func TestHandleStreamingResponse_FastPathForwardsDeltaBytesVerbatim(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := newMinimalGatewayService()
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+
+	pr, pw := io.Pipe()
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: pr}
+
+	delta := `{"delta":{"text":"你好","type":"text_delta"},"type":"content_block_delta","index":0,"extra":"a  b"}`
+	go func() {
+		defer func() { _ = pw.Close() }()
+		_, _ = io.WriteString(pw, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n")
+		_, _ = pw.Write([]byte("event: content_block_delta\ndata: " + delta + "\n\n"))
+		_, _ = pw.Write([]byte("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"))
+	}()
+
+	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
+	_ = pr.Close()
+	require.NoError(t, err)
+	require.NotNil(t, result)
+
+	body := rec.Body.String()
+	require.Contains(t, body, "event: content_block_delta\ndata: "+delta+"\n\n",
+		"网关必须逐字节转发不需要改写的 delta")
+	require.Contains(t, body, "event: message_stop")
 }

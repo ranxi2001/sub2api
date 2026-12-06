@@ -1,0 +1,52 @@
+name: Customer navigation UI evidence
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'frontend/src/components/layout/AppSidebar.vue'
+      - 'frontend/src/components/layout/FeatureSearch.vue'
+      - 'frontend/src/components/common/AnnouncementBell.vue'
+      - '.github/scripts/customer-navigation-*'
+      - '.github/workflows/customer-navigation-ui.yml'
+permissions:
+  contents: read
+concurrency:
+  group: customer-navigation-ui-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  customer-navigation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/customer-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/customer-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Real sidebar before-after and interactive checks
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/customer-browser/node_modules/playwright
+          EVIDENCE_DIR: ${{ runner.temp }}/customer-navigation
+        run: node .github/scripts/customer-navigation-evidence.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: customer-navigation-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/customer-navigation
+          if-no-files-found: error

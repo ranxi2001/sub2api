@@ -16,6 +16,7 @@ func TestMapUserErrorCategory(t *testing.T) {
 		{"request", "billing_error", "quota"},
 		{"request", "subscription_error", "quota"},
 		{"request", "invalid_request_error", "invalid_request"},
+		{"request", "model_not_found", "invalid_request"},
 		{"routing", "api_error", "service_unavailable"},
 		{"account_auth", "upstream_error", "upstream"},
 		{"upstream", "upstream_error", "upstream"},
@@ -56,7 +57,7 @@ func TestCategoryToFilter(t *testing.T) {
 		t.Fatalf("quota => phases=%v types=%v", phases, types)
 	}
 	phases, types = CategoryToFilter("invalid_request")
-	if len(types) != 1 || types[0] != "invalid_request_error" || len(phases) != 0 {
+	if len(types) != 2 || types[0] != "invalid_request_error" || types[1] != "model_not_found" || len(phases) != 1 || phases[0] != "request" {
 		t.Fatalf("invalid_request => phases=%v types=%v", phases, types)
 	}
 	phases, types = CategoryToFilter("other")
@@ -180,5 +181,63 @@ func TestToUserErrorRequestDetail_WhitelistAndRedacts(t *testing.T) {
 func TestToUserErrorRequestDetail_Nil(t *testing.T) {
 	if out := ToUserErrorRequestDetail(nil); out != nil {
 		t.Errorf("expected nil for nil input, got %+v", out)
+	}
+}
+
+func TestUserErrorDetailRequestIDWhitelist(t *testing.T) {
+	for _, kind := range []string{"api_error", "transport_error"} {
+		src := &OpsErrorLogDetail{OpsErrorLog: OpsErrorLog{
+			ID: 42, RequestID: "req-owned", ClientRequestID: "private-client-id",
+			UserEmail: "private@example.invalid", UpstreamEndpoint: "https://private.invalid",
+			Type: kind,
+		}, ErrorBody: `{ "error": { "reset_reason": "CANCEL", "headers": { "Authorization": "private-token" } } }`}
+		out := ToUserErrorRequestDetail(src)
+		if out.RequestID != "req-owned" {
+			t.Fatalf("%s: request ID missing", kind)
+		}
+		encoded, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(encoded, &fields); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"client_request_id", "user_email", "upstream_endpoint", "account_id", "api_key", "request_body"} {
+			if _, ok := fields[key]; ok {
+				t.Errorf("unexpected field %s", key)
+			}
+		}
+		if kind == "transport_error" && strings.Contains(out.ErrorBody, "private-token") {
+			t.Fatal("transport error body leaked credentials")
+		}
+		listJSON, _ := json.Marshal(ToUserErrorRequest(&src.OpsErrorLog))
+		if strings.Contains(string(listJSON), "request_id") {
+			t.Fatal("detail-only ID leaked into list")
+		}
+	}
+}
+
+func TestUserErrorDetailRequestIDBoundary(t *testing.T) {
+	for _, kind := range []string{"api_error", "transport_error"} {
+		for _, value := range []string{"", " has-space", "req\nInjected", "req\x00", "请求", "<script>", "https://example.invalid/?token=secret", "Bearer secret", "sk-short", "ghp_private", "token-short", "GOCSPX-abcdefghijklmnopqrstuvwx", "AIza" + strings.Repeat("x", 35), "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature", strings.Repeat("a", 65)} {
+			out := ToUserErrorRequestDetail(&OpsErrorLogDetail{OpsErrorLog: OpsErrorLog{RequestID: value, Type: kind}})
+			if out.RequestID != "" {
+				t.Errorf("%s: unsafe ID exposed: %q", kind, out.RequestID)
+			}
+			data, err := json.Marshal(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), `"request_id"`) {
+				t.Errorf("%s: unsafe ID must be omitted", kind)
+			}
+		}
+		for _, value := range []string{"req-demo_499.1", "523f0785-a761-4af0-b4ca-b8ec3f95f95c", strings.Repeat("a", 64)} {
+			out := ToUserErrorRequestDetail(&OpsErrorLogDetail{OpsErrorLog: OpsErrorLog{RequestID: value, Type: kind}})
+			if out.RequestID != value {
+				t.Errorf("%s: valid ID changed: %q", kind, out.RequestID)
+			}
+		}
 	}
 }

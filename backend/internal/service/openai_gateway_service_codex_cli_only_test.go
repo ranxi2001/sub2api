@@ -51,7 +51,10 @@ func TestOpenAIGatewayService_GetCodexClientRestrictionDetector(t *testing.T) {
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 		c.Request.Header.Set("User-Agent", "curl/8.0")
-		account := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"codex_cli_only": true}}
+		account := &Account{
+			Status:      StatusActive,
+			Schedulable: true,
+			Platform:    PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"codex_cli_only": true}}
 
 		result := got.Detect(c, account, CodexRestrictionPolicy{}, nil)
 		require.True(t, result.Enabled)
@@ -70,7 +73,10 @@ func TestOpenAIGatewayService_Forward_VersionGateMessage(t *testing.T) {
 		return rec, c
 	}
 	account := func() *Account {
-		return &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"codex_cli_only": true}}
+		return &Account{
+			Status:      StatusActive,
+			Schedulable: true,
+			Platform:    PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"codex_cli_only": true}}
 	}
 	body := []byte(`{"model":"gpt-5.1-codex"}`)
 
@@ -309,6 +315,14 @@ func TestIsOpenAITransientProcessingError(t *testing.T) {
 		http.StatusBadRequest,
 		"",
 		[]byte(`{"error":{"message":"An error occurred while processing your request. You can retry your request, or contact us through our help center at help.openai.com if the error persists. Please include the request ID req_123 in your message."}}`),
+	))
+
+	// 兼容型上游按账号拒绝请求形态时回的通用文案：同一份请求换账号可成功，
+	// 应触发账号级切换而不是直接判失败。
+	require.True(t, isOpenAITransientProcessingError(
+		http.StatusBadRequest,
+		"",
+		[]byte(`{"error":{"code":"invalid_request","message":"The request could not be processed. Please check the request parameters.","type":"invalid_request_error"}}`),
 	))
 
 	require.False(t, isOpenAITransientProcessingError(

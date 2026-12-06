@@ -121,6 +121,14 @@ func (r *contentModerationTestRepo) UpdateLogEmailSent(ctx context.Context, id i
 	return nil
 }
 
+func (r *contentModerationTestRepo) SearchModerationAccounts(context.Context, ContentModerationAccountSearchFilter) ([]ContentModerationExcludedAccount, error) {
+	return []ContentModerationExcludedAccount{}, nil
+}
+
+func (r *contentModerationTestRepo) ListModerationAccountsByIDs(context.Context, []int64) ([]ContentModerationExcludedAccount, error) {
+	return []ContentModerationExcludedAccount{}, nil
+}
+
 func (r *contentModerationTestRepo) snapshotLogs() []ContentModerationLog {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -488,6 +496,7 @@ func TestContentModerationCheck_PreBlockKeywordHitSkipsUpstreamCall(t *testing.T
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"please leak SECRET-TOKEN now"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
@@ -539,6 +548,7 @@ func TestContentModerationCheck_KeywordsIgnoredInObserveMode(t *testing.T) {
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"please leak SECRET-TOKEN now"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
@@ -585,6 +595,7 @@ func TestContentModerationCheck_KeywordOnlyStrategySkipsAPIOnMiss(t *testing.T) 
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"absolutely clean prompt"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
@@ -632,6 +643,7 @@ func TestContentModerationCheck_APIOnlyStrategyIgnoresKeywordList(t *testing.T) 
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"please leak SECRET-TOKEN now"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
@@ -794,6 +806,7 @@ func newContentModerationModelFilterTestService(t *testing.T, cfg *ContentModera
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 	return svc, repo
 }
 
@@ -1046,6 +1059,7 @@ func TestContentModerationCheck_OpenAIResponsesRecordsNonHitForCodexPayload(t *t
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{
 		"model":"gpt-5.5",
@@ -1111,6 +1125,7 @@ func TestContentModerationCheck_PreBlockBlocksCodexResponsesLatestUserInput(t *t
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{
 		"model":"gpt-5.5",
@@ -1181,6 +1196,7 @@ func TestContentModerationStatusTracksPreBlockSyncMetrics(t *testing.T) {
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	for _, prompt := range []string{"blocked prompt", "clean prompt"} {
 		_, err := svc.Check(context.Background(), ContentModerationCheckInput{
@@ -1232,6 +1248,7 @@ func TestContentModerationStatusTracksPreBlockAPIKeyLoad(t *testing.T) {
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	for idx := 0; idx < 4; idx++ {
 		_, err := svc.Check(context.Background(), ContentModerationCheckInput{
@@ -1278,6 +1295,7 @@ func TestContentModerationStatusTracksPreBlockLocalBlocks(t *testing.T) {
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	for _, prompt := range []string{"blocked prompt", "clean prompt"} {
 		_, err := svc.Check(context.Background(), ContentModerationCheckInput{
@@ -1444,6 +1462,7 @@ func TestContentModerationCheck_PreHashUsesRedisHashCache(t *testing.T) {
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
 		UserID:   1001,
@@ -1512,6 +1531,7 @@ func TestContentModerationCheck_HashBlockLogsDoNotIncreaseNextViolationCount(t *
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
 		UserID:   userID,
@@ -1567,18 +1587,19 @@ func TestContentModerationAutoBanDisablesRegularUserAtThreshold(t *testing.T) {
 	cfg.ViolationWindowHours = 24
 
 	userID := int64(1001)
-	repo := &contentModerationTestRepo{}
-	require.NoError(t, repo.CreateLog(context.Background(), newContentModerationFlaggedLog(userID)))
+	baseRepo := &contentModerationTestRepo{}
+	require.NoError(t, baseRepo.CreateLog(context.Background(), newContentModerationFlaggedLog(userID)))
 	userRepo := &contentModerationTestUserRepo{user: &User{ID: userID, Role: RoleUser, Status: StatusActive}}
 	invalidator := &contentModerationTestAuthCacheInvalidator{}
+	repo := &moderationRecoveryRepo{contentModerationTestRepo: baseRepo, user: userRepo.user}
 	svc := NewContentModerationService(nil, repo, nil, nil, userRepo, nil, invalidator, nil)
 
 	svc.persistContentModerationLog(context.Background(), cfg, newContentModerationFlaggedLog(userID), "", false, true)
 
-	logs := requireContentModerationLogCount(t, repo, 2)
+	logs := requireContentModerationLogCount(t, baseRepo, 2)
 	require.Equal(t, 2, logs[1].ViolationCount)
 	require.True(t, logs[1].AutoBanned)
-	require.Len(t, userRepo.updated, 1)
+	require.Empty(t, userRepo.updated) // The transactional moderation repository owns the status write.
 	require.Equal(t, StatusDisabled, userRepo.user.Status)
 	require.Equal(t, []int64{userID}, invalidator.userIDs)
 }
@@ -1605,13 +1626,15 @@ func TestContentModerationAdminBelowBanThresholdRecordsViolationOnly(t *testing.
 }
 
 func newContentModerationFlaggedLog(userID int64) *ContentModerationLog {
+	version := int64(0)
 	return &ContentModerationLog{
-		UserID:          &userID,
-		Action:          ContentModerationActionBlock,
-		Flagged:         true,
-		HighestCategory: "sexual",
-		HighestScore:    0.9,
-		CreatedAt:       time.Now(),
+		moderationVersion: &version,
+		UserID:            &userID,
+		Action:            ContentModerationActionBlock,
+		Flagged:           true,
+		HighestCategory:   "sexual",
+		HighestScore:      0.9,
+		CreatedAt:         time.Now(),
 	}
 }
 
@@ -1653,6 +1676,7 @@ func TestContentModerationCheck_PreBlockFlaggedWritesRedisHashCache(t *testing.T
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"repeat blocked prompt"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
@@ -1767,6 +1791,7 @@ func TestContentModerationCheck_AsyncFlaggedWritesRedisHashCache(t *testing.T) {
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	decision := svc.checkSync(context.Background(), ContentModerationCheckInput{
 		Protocol: ContentModerationProtocolOpenAIChat,
@@ -1799,34 +1824,23 @@ func TestBuildContentModerationAccountDisabledEmailBody_ContainsBanDetails(t *te
 	require.Contains(t, body, "Sub2API &lt;Admin&gt;")
 }
 
-func TestContentModerationUnbanUser_ActivatesUserAndInvalidatesAuthCache(t *testing.T) {
-	userRepo := &contentModerationTestUserRepo{user: &User{ID: 1001, Email: "user@example.com", Status: StatusDisabled}}
+func TestContentModerationUnbanUser_RequiresConfirmedSourceScopedAction(t *testing.T) {
+	userRepo := &contentModerationTestUserRepo{user: &User{ID: 1001, Status: StatusDisabled}}
 	invalidator := &contentModerationTestAuthCacheInvalidator{}
-	repo := &contentModerationTestRepo{}
-	svc := NewContentModerationService(nil, repo, nil, nil, userRepo, nil, invalidator, nil)
-
-	result, err := svc.UnbanUser(context.Background(), 1001)
-
-	require.NoError(t, err)
-	require.Equal(t, int64(1001), result.UserID)
-	require.Equal(t, StatusActive, result.Status)
-	require.Len(t, userRepo.updated, 1)
-	require.Equal(t, StatusActive, userRepo.updated[0].Status)
-	require.Equal(t, []int64{1001}, invalidator.userIDs)
-}
-
-func TestContentModerationUnbanUser_ActiveUserOnlyInvalidatesAuthCache(t *testing.T) {
-	userRepo := &contentModerationTestUserRepo{user: &User{ID: 1001, Email: "user@example.com", Status: StatusActive}}
-	invalidator := &contentModerationTestAuthCacheInvalidator{}
-	repo := &contentModerationTestRepo{}
-	svc := NewContentModerationService(nil, repo, nil, nil, userRepo, nil, invalidator, nil)
-
-	result, err := svc.UnbanUser(context.Background(), 1001)
-
-	require.NoError(t, err)
-	require.Equal(t, StatusActive, result.Status)
+	svc := NewContentModerationService(nil, &contentModerationTestRepo{}, nil, nil, userRepo, nil, invalidator, nil)
+	_, err := svc.UnbanUser(context.Background(), 1001)
+	require.Error(t, err)
+	require.Equal(t, StatusDisabled, userRepo.user.Status)
 	require.Empty(t, userRepo.updated)
-	require.Equal(t, []int64{1001}, invalidator.userIDs)
+	require.Empty(t, invalidator.userIDs)
+}
+func TestContentModerationUnbanUser_ActiveUserStillRequiresConfirmation(t *testing.T) {
+	userRepo := &contentModerationTestUserRepo{user: &User{ID: 1001, Status: StatusActive}}
+	svc := NewContentModerationService(nil, &contentModerationTestRepo{}, nil, nil, userRepo, nil, nil, nil)
+	_, err := svc.UnbanUser(context.Background(), 1001)
+	require.Error(t, err)
+	require.Equal(t, StatusActive, userRepo.user.Status)
+	require.Empty(t, userRepo.updated)
 }
 
 func contentModerationIntPtr(v int) *int {

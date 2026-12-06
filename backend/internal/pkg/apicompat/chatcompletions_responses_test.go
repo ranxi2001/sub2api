@@ -2,6 +2,8 @@ package apicompat
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -90,6 +92,56 @@ func TestChatCompletionsToResponses_SystemMessage(t *testing.T) {
 	require.Len(t, items, 2)
 	assert.Equal(t, "system", items[0].Role)
 	assert.Equal(t, "user", items[1].Role)
+}
+
+func TestChatCompletionsToResponses_MessageTypesWithReasoningAndTools(t *testing.T) {
+	req := &ChatCompletionsRequest{
+		Model: "step-5-preview",
+		Messages: []ChatMessage{
+			{Role: "system", Content: json.RawMessage(`"You are helpful."`)},
+			{Role: "user", Content: json.RawMessage(`"Check the directory"`)},
+			{
+				Role:             "assistant",
+				Content:          json.RawMessage(`"I will check."`),
+				ReasoningContent: "Need to inspect the directory.",
+				ToolCalls: []ChatToolCall{{
+					ID: "call_1", Type: "function",
+					Function: ChatFunctionCall{Name: "bash", Arguments: `{"cmd":"pwd"}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_1", Content: json.RawMessage(`"/tmp"`)},
+			{Role: "assistant", ReasoningContent: "The tool returned /tmp."},
+			{Role: "user", Content: json.RawMessage(`"Continue"`)},
+		},
+	}
+
+	resp, err := ChatCompletionsToResponses(req)
+	require.NoError(t, err)
+
+	var items []ResponsesInputItem
+	require.NoError(t, json.Unmarshal(resp.Input, &items))
+	require.Len(t, items, 7)
+	for i, want := range []struct{ typ, role string }{
+		{"message", "system"},
+		{"message", "user"},
+		{"message", "assistant"},
+		{"function_call", ""},
+		{"function_call_output", ""},
+		{"message", "assistant"},
+		{"message", "user"},
+	} {
+		assert.Equal(t, want.typ, items[i].Type, "input item %d type", i)
+		assert.Equal(t, want.role, items[i].Role, "input item %d role", i)
+	}
+	var assistantContent, reasoningOnlyContent []ResponsesContentPart
+	require.NoError(t, json.Unmarshal(items[2].Content, &assistantContent))
+	require.NoError(t, json.Unmarshal(items[5].Content, &reasoningOnlyContent))
+	require.Len(t, assistantContent, 1)
+	require.Len(t, reasoningOnlyContent, 1)
+	assert.Equal(t, "<thinking>Need to inspect the directory.</thinking>\nI will check.", assistantContent[0].Text)
+	assert.Equal(t, "<thinking>The tool returned /tmp.</thinking>", reasoningOnlyContent[0].Text)
+	assert.Equal(t, "call_1", items[3].CallID)
+	assert.Equal(t, "call_1", items[4].CallID)
 }
 
 func TestChatCompletionsToResponses_ToolCalls(t *testing.T) {
@@ -240,6 +292,46 @@ func mustMarshalJSON(t *testing.T, value any) []byte {
 }
 
 func TestChatCompletionsToResponses_MaxTokens(t *testing.T) {
+	t.Run("default floor", func(t *testing.T) {
+		maxTokens := 1
+		req := &ChatCompletionsRequest{
+			Model:     "gpt-4o",
+			MaxTokens: &maxTokens,
+			Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"Hi"`)}},
+		}
+		resp, err := ChatCompletionsToResponses(req)
+		require.NoError(t, err)
+		require.NotNil(t, resp.MaxOutputTokens)
+		assert.Equal(t, DefaultMinMaxOutputTokens, *resp.MaxOutputTokens)
+	})
+
+	t.Run("configured floor", func(t *testing.T) {
+		for _, input := range []int{16, 64, 127, 128} {
+			input := input
+			t.Run(fmt.Sprintf("input_%d", input), func(t *testing.T) {
+				req := &ChatCompletionsRequest{
+					Model:     "gpt-4o",
+					MaxTokens: &input,
+					Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"Hi"`)}},
+				}
+				resp, err := ChatCompletionsToResponsesWithMinOutputTokens(req, 16)
+				require.NoError(t, err)
+				require.NotNil(t, resp.MaxOutputTokens)
+				assert.Equal(t, input, *resp.MaxOutputTokens)
+			})
+		}
+		input := 1
+		req := &ChatCompletionsRequest{
+			Model:     "gpt-4o",
+			MaxTokens: &input,
+			Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"Hi"`)}},
+		}
+		resp, err := ChatCompletionsToResponsesWithMinOutputTokens(req, 16)
+		require.NoError(t, err)
+		require.NotNil(t, resp.MaxOutputTokens)
+		assert.Equal(t, 16, *resp.MaxOutputTokens)
+	})
+
 	t.Run("max_tokens", func(t *testing.T) {
 		maxTokens := 100
 		req := &ChatCompletionsRequest{
@@ -267,6 +359,21 @@ func TestChatCompletionsToResponses_MaxTokens(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, resp.MaxOutputTokens)
 		assert.Equal(t, 500, *resp.MaxOutputTokens)
+	})
+
+	t.Run("max_completion_tokens_preferred before configured floor", func(t *testing.T) {
+		maxTokens := 500
+		maxCompletion := 1
+		req := &ChatCompletionsRequest{
+			Model:               "gpt-4o",
+			MaxTokens:           &maxTokens,
+			MaxCompletionTokens: &maxCompletion,
+			Messages:            []ChatMessage{{Role: "user", Content: json.RawMessage(`"Hi"`)}},
+		}
+		resp, err := ChatCompletionsToResponsesWithMinOutputTokens(req, 16)
+		require.NoError(t, err)
+		require.NotNil(t, resp.MaxOutputTokens)
+		assert.Equal(t, 16, *resp.MaxOutputTokens)
 	})
 }
 
@@ -336,6 +443,38 @@ func TestChatCompletionsToResponses_ResponseFormatJsonSchema(t *testing.T) {
 			"additionalProperties":false
 		},
 		"strict":true
+	}`, string(resp.Text.Format))
+}
+
+func TestChatCompletionsToResponses_ResponseFormatJsonSchemaDefaultsStrictFalse(t *testing.T) {
+	req := &ChatCompletionsRequest{
+		Model:    "gpt-4o",
+		Messages: []ChatMessage{{Role: "user", Content: json.RawMessage(`"Return structured JSON"`)}},
+		ResponseFormat: json.RawMessage(`{
+			"type":"json_schema",
+			"json_schema":{
+				"name":"answer",
+				"schema":{
+					"type":"object",
+					"properties":{"ok":{"type":"boolean"}},
+					"required":["ok"]
+				}
+			}
+		}`),
+	}
+
+	resp, err := ChatCompletionsToResponses(req)
+	require.NoError(t, err)
+	require.NotNil(t, resp.Text)
+	assert.JSONEq(t, `{
+		"type":"json_schema",
+		"name":"answer",
+		"schema":{
+			"type":"object",
+			"properties":{"ok":{"type":"boolean"}},
+			"required":["ok"]
+		},
+		"strict":false
 	}`, string(resp.Text.Format))
 }
 
@@ -515,7 +654,7 @@ func TestChatCompletionsToResponses_EmptyContentNeverNull(t *testing.T) {
 	}
 }
 
-func TestChatCompletionsResponseToResponses_DeepSeekReasoningOnlyFallsBackToMessageText(t *testing.T) {
+func TestChatCompletionsResponseToResponses_DeepSeekReasoningOnlyFailsWithoutMessageText(t *testing.T) {
 	content := json.RawMessage(`""`)
 	resp := &ChatCompletionsResponse{
 		ID:     "chatcmpl_deepseek_reasoning_only",
@@ -538,7 +677,9 @@ func TestChatCompletionsResponseToResponses_DeepSeekReasoningOnlyFallsBackToMess
 	require.Equal(t, "reasoning", out.Output[0].Type)
 	require.Equal(t, "message", out.Output[1].Type)
 	require.Len(t, out.Output[1].Content, 1)
-	assert.Equal(t, "reasoning-only answer", out.Output[1].Content[0].Text)
+	assert.Empty(t, out.Output[1].Content[0].Text)
+	require.Equal(t, "failed", out.Status)
+	require.Equal(t, "upstream_reasoning_only", out.Error.Code)
 }
 
 func TestChatCompletionsResponseToResponses_DeepSeekReasoningToolCallDoesNotFallbackToMessageText(t *testing.T) {
@@ -854,6 +995,59 @@ func TestResponsesToChatCompletions_BasicText(t *testing.T) {
 	assert.Equal(t, 10, chat.Usage.PromptTokens)
 	assert.Equal(t, 5, chat.Usage.CompletionTokens)
 	assert.Equal(t, 15, chat.Usage.TotalTokens)
+}
+
+func TestResponsesToChatCompletions_InterleavedContentParts(t *testing.T) {
+	resp := &ResponsesResponse{ID: "resp_mixed", Status: "completed", Output: []ResponsesOutput{
+		{Type: "message", Content: []ResponsesContentPart{
+			{Type: "output_text", Text: "first\n"},
+			{Type: "refusal", Refusal: "one "},
+			{Type: "output_text"},
+		}},
+		{Type: "reasoning", Summary: []ResponsesSummary{{Type: "summary_text", Text: "summary "}}},
+		{Type: "function_call", Name: "lookup", CallID: "call_1", Arguments: "{}"},
+		{Type: "message", Content: []ResponsesContentPart{
+			{Type: "refusal", Refusal: "two"},
+			{Type: "output_text", Text: "second"},
+		}},
+		{Type: "reasoning", Content: []ResponsesContentPart{{Type: "reasoning_text", Text: "fallback"}}},
+	}}
+
+	choice := ResponsesToChatCompletions(resp, "gpt-4o").Choices[0]
+	var content string
+	require.NoError(t, json.Unmarshal(choice.Message.Content, &content))
+	require.Equal(t, "first\nsecond", content)
+	require.Equal(t, "one two", choice.Message.Refusal)
+	require.Equal(t, "summary fallback", choice.Message.ReasoningContent)
+	require.Equal(t, "tool_calls", choice.FinishReason)
+	require.Len(t, choice.Message.ToolCalls, 1)
+	require.Equal(t, "call_1", choice.Message.ToolCalls[0].ID)
+}
+
+func BenchmarkResponsesToChatCompletionsTextParts(b *testing.B) {
+	for _, tc := range []struct {
+		name  string
+		parts int
+		width int
+	}{
+		{"Short", 1, 32},
+		{"Single64KiB", 1, 65536},
+		{"Split16", 16, 4096},
+		{"Split256", 256, 256},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			text := strings.Repeat("x", tc.width)
+			parts := make([]ResponsesContentPart, tc.parts)
+			for i := range parts {
+				parts[i] = ResponsesContentPart{Type: "output_text", Text: text}
+			}
+			resp := &ResponsesResponse{ID: "resp_fixture", Status: "completed", Output: []ResponsesOutput{{Type: "message", Content: parts}}}
+			b.ReportAllocs()
+			for b.Loop() {
+				ResponsesToChatCompletions(resp, "gpt-4o")
+			}
+		})
+	}
 }
 
 func TestResponsesToChatCompletions_ToolCalls(t *testing.T) {

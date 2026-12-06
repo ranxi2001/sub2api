@@ -6,6 +6,7 @@
       @click="toggle"
       :disabled="disabled"
       :aria-expanded="isOpen"
+      :aria-controls="isOpen ? instanceId : undefined"
       :aria-haspopup="true"
       :id="id"
       :aria-label="ariaLabel ?? 'Select option'"
@@ -51,10 +52,13 @@
         <div
           v-if="isOpen"
           ref="dropdownRef"
+          :id="instanceId"
           class="select-dropdown-portal"
           :class="[instanceId]"
           :style="dropdownStyle"
           role="listbox"
+          :aria-multiselectable="multiple || undefined"
+          tabindex="-1"
           @click.stop
           @mousedown.stop
           @keydown="onDropdownKeyDown"
@@ -138,7 +142,8 @@ export interface SelectOption {
 }
 
 interface Props {
-  modelValue: string | number | boolean | null | undefined
+  /** Scalar by default; an array is used when multiple mode is enabled. */
+  modelValue: string | number | boolean | null | undefined | Array<string | number | boolean | null>
   options: SelectOption[] | Array<Record<string, unknown>>
   placeholder?: string
   disabled?: boolean
@@ -151,6 +156,9 @@ interface Props {
   creatable?: boolean
   creatablePrefix?: string
   clearable?: boolean
+  multiple?: boolean
+  /** Keep form dropdowns aligned with their trigger instead of sizing to long option content. */
+  matchTriggerWidth?: boolean
   id?: string
   ariaLabel?: string
   ariaDescribedby?: string
@@ -161,8 +169,9 @@ interface Props {
 }
 
 interface Emits {
-  (e: 'update:modelValue', value: string | number | boolean | null): void
-  (e: 'change', value: string | number | boolean | null, option: SelectOption | null): void
+  (e: 'open'): void
+  (e: 'update:modelValue', value: any): void
+  (e: 'change', value: any, option: SelectOption | null): void
   (e: 'search', query: string): void
 }
 
@@ -173,6 +182,8 @@ const props = withDefaults(defineProps<Props>(), {
   creatable: false,
   creatablePrefix: '',
   clearable: false,
+  multiple: false,
+  matchTriggerWidth: false,
   valueKey: 'value',
   labelKey: 'label',
   remote: false,
@@ -221,11 +232,14 @@ const dropdownStyle = computed(() => {
     viewportRight
   )
   const availableWidth = Math.max(0, viewportRight - left)
-  const preferredMinWidth = Math.max(dropdownMinimumWidth, rect.width)
+  const preferredMinWidth = props.matchTriggerWidth
+    ? rect.width
+    : Math.max(dropdownMinimumWidth, rect.width)
   const minWidth = Math.min(preferredMinWidth, availableWidth)
   const style: Record<string, string> = {
     position: 'fixed',
     left: `${left}px`,
+    ...(props.matchTriggerWidth ? { width: `${minWidth}px` } : {}),
     minWidth: `${minWidth}px`,
     maxWidth: `${availableWidth}px`,
     zIndex: '100000020'
@@ -269,10 +283,24 @@ const isGroupHeaderOption = (option: any): boolean => {
 }
 
 const selectedOption = computed(() => {
+  if (props.multiple) return null
   return props.options.find((opt) => getOptionValue(opt) === props.modelValue) || null
 })
 
+const selectedOptions = computed(() => {
+  if (!props.multiple || !Array.isArray(props.modelValue)) return []
+  const selectedValues = new Set(props.modelValue)
+  return props.options.filter((option) => selectedValues.has(getOptionValue(option)))
+})
+
 const selectedLabel = computed(() => {
+  if (props.multiple) {
+    const options = selectedOptions.value
+    const selectedCount = Array.isArray(props.modelValue) ? props.modelValue.length : 0
+    if (selectedCount === 0) return placeholderText.value
+    if (selectedCount === 1 && options.length === 1) return getOptionLabel(options[0])
+    return t('common.selectedCount', { count: selectedCount })
+  }
   if (selectedOption.value) {
     return getOptionLabel(selectedOption.value)
   }
@@ -283,9 +311,9 @@ const selectedLabel = computed(() => {
   return placeholderText.value
 })
 
-const hasValue = computed(
-  () => props.modelValue !== null && props.modelValue !== undefined && props.modelValue !== ''
-)
+const hasValue = computed(() => props.multiple
+  ? Array.isArray(props.modelValue) && props.modelValue.length > 0
+  : props.modelValue !== null && props.modelValue !== undefined && props.modelValue !== '')
 
 const filteredOptions = computed(() => {
   let opts = props.options as any[]
@@ -310,6 +338,9 @@ const filteredOptions = computed(() => {
 })
 
 const isSelected = (option: any): boolean => {
+  if (props.multiple && Array.isArray(props.modelValue)) {
+    return props.modelValue.includes(getOptionValue(option))
+  }
   return getOptionValue(option) === props.modelValue
 }
 
@@ -332,6 +363,12 @@ const findPrevEnabledIndex = (startIndex: number): number => {
   }
   return -1
 }
+
+watch(filteredOptions, () => {
+  if (!isOpen.value) return
+  focusedIndex.value = findNextEnabledIndex(0)
+  if (focusedIndex.value >= 0) scrollToFocused()
+})
 
 const handleOptionMouseEnter = (option: any, index: number) => {
   if (isOptionDisabled(option) || isGroupHeaderOption(option)) return
@@ -368,8 +405,13 @@ const toggle = () => {
   isOpen.value = !isOpen.value
 }
 
+watch(() => props.disabled, (disabled) => {
+  if (disabled) isOpen.value = false
+})
+
 watch(isOpen, (open) => {
   if (open) {
+    emit('open')
     calculateDropdownPosition()
     // Reset focused index to current selection or first item
     if (filteredOptions.value.length === 0) {
@@ -384,6 +426,8 @@ watch(isOpen, (open) => {
 
     if (isSearchable.value) {
       nextTick(() => searchInputRef.value?.focus())
+    } else {
+      nextTick(() => dropdownRef.value?.focus())
     }
     // Add scroll listener to update position
     window.addEventListener('scroll', updateTriggerRect, { capture: true, passive: true })
@@ -413,6 +457,15 @@ watch(searchQuery, (query) => {
 
 const selectOption = (option: any) => {
   const value = getOptionValue(option) ?? null
+  if (props.multiple) {
+    const current = Array.isArray(props.modelValue) ? [...props.modelValue] : []
+    const index = current.indexOf(value)
+    if (index >= 0) current.splice(index, 1)
+    else current.push(value)
+    emit('update:modelValue', current)
+    emit('change', current, option)
+    return
+  }
   emit('update:modelValue', value)
   emit('change', value, option)
   isOpen.value = false
@@ -421,8 +474,9 @@ const selectOption = (option: any) => {
 
 const clearSelection = () => {
   if (props.disabled) return
-  emit('update:modelValue', null)
-  emit('change', null, null)
+  const value = props.multiple ? [] : null
+  emit('update:modelValue', value)
+  emit('change', value, null)
 }
 
 // Keyboards
@@ -433,6 +487,7 @@ const onTriggerKeyDown = () => {
 }
 
 const onDropdownKeyDown = (e: KeyboardEvent) => {
+  if (e.isComposing) return
   switch (e.key) {
     case 'ArrowDown':
       e.preventDefault()
@@ -457,6 +512,9 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
       triggerRef.value?.focus()
       break
     case 'Tab':
+      // Move the browser's tab origin back into the form before removing the portal.
+      // The enclosing dialog can then wrap only at its actual first/last control.
+      triggerRef.value?.focus()
       isOpen.value = false
       break
   }
@@ -560,7 +618,7 @@ onUnmounted(() => {
 }
 
 .select-dropdown-portal .select-search-input {
-  @apply flex-1 bg-transparent text-sm;
+  @apply min-w-0 flex-1 bg-transparent text-sm;
   @apply text-gray-900 dark:text-gray-100;
   @apply placeholder:text-gray-400 dark:placeholder:text-dark-400;
   @apply focus:outline-none;

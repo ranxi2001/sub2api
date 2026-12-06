@@ -31,6 +31,16 @@
 
           <!-- Right: Actions -->
           <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto">
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.channelPricingListActions" :user-id="authStore.user?.id" />
+            <label class="btn btn-secondary cursor-pointer">
+              <Icon name="upload" size="md" class="mr-2" />
+              {{ t('admin.channels.pricingTransfer.import') }}
+              <input data-testid="list-pricing-import" type="file" accept=".json,application/json" class="sr-only" :aria-label="t('admin.channels.pricingTransfer.import')" :disabled="readingPricing || listActionBusy" @change="importListPricing($event)" />
+            </label>
+            <button data-testid="export-channel-selection" class="btn btn-secondary" :disabled="listActionBusy || (!selectedChannelIds.length && !channels.length)" @click="exportSelectedPricing">
+              <Icon name="download" size="md" class="mr-2" />
+              {{ t(selectedChannelIds.length ? 'admin.channels.pricingTransfer.exportSelected' : 'admin.channels.pricingTransfer.exportPage') }}
+            </button>
             <button
               @click="loadChannels"
               :disabled="loading"
@@ -48,7 +58,24 @@
       </template>
 
       <template #table>
+        <div v-if="selectedChannelIds.length" data-testid="channel-bulk-actions" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary-50 p-3 dark:bg-primary-900/20">
+          <div class="flex flex-wrap items-center gap-3 text-sm">
+            <span>{{ t('admin.channels.pricingTransfer.selectedCount', { count: selectedChannelIds.length }) }}</span>
+            <button class="text-primary-600 hover:underline" @click="selectCurrentPage">{{ t('admin.channels.pricingTransfer.selectPage') }}</button>
+            <button class="text-gray-500 hover:underline" @click="selectedChannelKeys = []">{{ t('admin.channels.pricingTransfer.clearSelection') }}</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button data-testid="bulk-edit-channel-pricing" class="btn btn-secondary btn-sm" :disabled="listActionBusy" @click="openBulkEdit">{{ t('admin.channels.pricingTransfer.bulkEdit') }}</button>
+            <label class="btn btn-secondary btn-sm cursor-pointer">
+              {{ t('admin.channels.pricingTransfer.importSelected') }}
+              <input data-testid="selected-pricing-import" type="file" accept=".json,application/json" class="sr-only" :aria-label="t('admin.channels.pricingTransfer.importSelected')" :disabled="readingPricing || listActionBusy" @change="importListPricing($event, true)" />
+            </label>
+          </div>
+        </div>
         <DataTable
+          v-model:selected-keys="selectedChannelKeys"
+          selectable
+          row-key="id"
           :columns="columns"
           :data="channels"
           :loading="loading"
@@ -97,7 +124,7 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
+            <div class="flex flex-wrap items-center gap-1">
               <button
                 @click="openEditDialog(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
@@ -105,6 +132,25 @@
                 <Icon name="edit" size="sm" />
                 <span class="text-xs">{{ t('common.edit', 'Edit') }}</span>
               </button>
+              <button
+                data-testid="copy-channel-pricing"
+                @click="copyChannelPricing(row)"
+                :disabled="listActionBusy"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+              >
+                <Icon name="copy" size="sm" />
+                <span class="text-xs">{{ t('admin.channels.pricingTransfer.copy') }}</span>
+              </button>
+              <button
+                data-testid="export-channel-pricing"
+                @click="exportChannelPricing(row)"
+                :disabled="listActionBusy"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+              >
+                <Icon name="download" size="sm" />
+                <span class="text-xs">{{ t('admin.channels.pricingTransfer.export') }}</span>
+              </button>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.channelPricingListActions" :user-id="authStore.user?.id" />
               <button
                 @click="handleDelete(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
@@ -143,9 +189,15 @@
       :show="showDialog"
       :title="editingChannel ? t('admin.channels.editChannel', 'Edit Channel') : t('admin.channels.createChannel', 'Create Channel')"
       width="extra-wide"
+      :close-on-escape="!submitting"
+      :show-close-button="!submitting"
       @close="closeDialog"
     >
       <div class="channel-dialog-body">
+        <p v-if="pricingDraft" class="mb-4 rounded-lg bg-primary-50 p-3 text-sm text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">
+          {{ t('admin.channels.pricingTransfer.draftHint') }}
+          <span v-if="pricingImportQueue.length">{{ t('admin.channels.pricingTransfer.remainingImports', { count: pricingImportQueue.length }) }}</span>
+        </p>
         <!-- Tab Bar -->
         <div class="flex items-center border-b border-gray-200 dark:border-dark-700 flex-shrink-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mt-3 sm:-mt-4">
           <!-- Basic Settings Tab -->
@@ -167,7 +219,7 @@
             :class="activeTab === section.platform ? 'channel-tab-active' : 'channel-tab-inactive'"
           >
             <PlatformIcon :platform="section.platform" size="xs" :class="platformTextClass(section.platform)" />
-            <span :class="platformTextClass(section.platform)">{{ t('admin.groups.platforms.' + section.platform, section.platform) }}</span>
+            <span :class="platformTextClass(section.platform)">{{ t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform)) }}</span>
           </button>
         </div>
 
@@ -219,6 +271,23 @@
               </p>
             </div>
 
+            <!-- Expose actual response model to users -->
+            <div>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  v-model="form.expose_response_model"
+                  data-testid="channel-expose-response-model"
+                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                />
+                <span class="input-label mb-0">{{ t('admin.channels.form.exposeResponseModel', 'Show Actual Model to Users') }}</span>
+<NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.channelResponseModel" :user-id="authStore.user?.id" />
+              </label>
+              <p class="mt-1 ml-6 text-xs text-gray-400">
+                {{ t('admin.channels.form.exposeResponseModelHint') }}
+              </p>
+            </div>
+
             <!-- Billing Basis -->
             <div>
               <label class="input-label">{{ t('admin.channels.form.billingModelSource', 'Billing Basis') }}</label>
@@ -247,7 +316,7 @@
                     @change="togglePlatform(p)"
                   />
                   <PlatformIcon :platform="p" size="xs" :class="platformTextClass(p)" />
-                  <span :class="platformTextClass(p)">{{ t('admin.groups.platforms.' + p, p) }}</span>
+                  <span :class="platformTextClass(p)">{{ t('admin.groups.platforms.' + p, catalogPlatformLabel(p)) }}</span>
                 </label>
               </div>
             </div>
@@ -324,8 +393,8 @@
               </div>
             </div>
 
-            <!-- Web Search Emulation (Anthropic only, hidden when global disabled) -->
-            <div v-if="section.platform === 'anthropic' && webSearchGlobalEnabled" class="border-t border-gray-200 pt-3 dark:border-dark-600">
+            <!-- Web Search Emulation (platform whitelist, hidden when global disabled) -->
+            <div v-if="WEB_SEARCH_EMULATION_PLATFORMS.has(section.platform) && webSearchGlobalEnabled" class="border-t border-gray-200 pt-3 dark:border-dark-600">
               <div class="flex items-center justify-between">
                 <div>
                   <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
@@ -419,13 +488,22 @@
 
             <!-- Model Pricing -->
             <div>
-              <div class="mb-1 flex items-center justify-between">
+              <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
                 <label class="input-label text-xs mb-0">{{ t('admin.channels.form.modelPricing', 'Model Pricing') }}</label>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.channelPricingTransfer" :user-id="authStore.user?.id" />
+                  <button type="button" class="text-xs text-primary-600 hover:text-primary-700" @click="exportPricing(sIdx)">
+                    {{ t('admin.channels.pricingTransfer.export') }}
+                  </button>
+                  <label class="cursor-pointer text-xs text-primary-600 hover:text-primary-700">
+                    {{ t('admin.channels.pricingTransfer.import') }}
+                    <input type="file" accept=".json,application/json" class="sr-only" :aria-label="t('admin.channels.pricingTransfer.import')" :disabled="readingPricing" @change="importPricing(sIdx, $event)" />
+                  </label>
                   <button
+                    v-if="supportsPricingModelSync(section.platform)"
                     type="button"
                     @click="syncLatestModels(sIdx)"
-                    :disabled="syncingPlatform === section.platform"
+                    :disabled="!!syncingPlatform"
                     class="text-xs text-gray-500 hover:text-primary-600 disabled:opacity-50"
                   >
                     {{ syncingPlatform === section.platform ? t('admin.channels.form.syncingModels') : t('admin.channels.form.syncLatestModels') }}
@@ -435,6 +513,7 @@
                   </button>
                 </div>
               </div>
+              <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.pricingTransfer.hint') }}</p>
               <div
                 v-if="section.model_pricing.length === 0"
                 class="rounded border border-dashed border-gray-300 p-2 text-center text-xs text-gray-400 dark:border-dark-500"
@@ -442,7 +521,7 @@
                 {{ t('admin.channels.form.noPricingRules', 'No pricing rules yet. Click "Add" to create one.') }}
               </div>
               <div v-else class="space-y-2">
-                <PricingEntryCard
+                <PricingEntryCard :notice-user-id="authStore.user?.id"
                   v-for="(entry, idx) in section.model_pricing"
                   :key="idx"
                   :entry="entry"
@@ -574,7 +653,7 @@
                     {{ t('admin.channels.form.noPricingRules') }}
                   </div>
                   <div v-else class="space-y-2">
-                    <PricingEntryCard
+                    <PricingEntryCard :notice-user-id="authStore.user?.id"
                       v-for="(entry, pIdx) in rule.pricing"
                       :key="pIdx"
                       :entry="entry"
@@ -592,7 +671,7 @@
 
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button @click="closeDialog" type="button" class="btn btn-secondary">
+          <button @click="closeDialog" type="button" :disabled="submitting" class="btn btn-secondary">
             {{ t('common.cancel', 'Cancel') }}
           </button>
           <button
@@ -612,6 +691,25 @@
       </template>
     </BaseDialog>
 
+    <BulkEditChannelDialog :notice-user-id="authStore.user?.id"
+      :show="showBulkEdit"
+      :channels="bulkEditChannels"
+      :initial-pricing="bulkInitialPricing"
+      :initial-pricing-by-id="bulkInitialPricingById"
+      @close="showBulkEdit = false"
+      @updated="handleBulkUpdated"
+    />
+
+    <ConfirmDialog
+      :show="!!pendingPricingImport"
+      :title="t('admin.channels.pricingTransfer.import')"
+      :message="t('admin.channels.pricingTransfer.confirm', { count: pendingPricingImport?.entries.length ?? 0, platform: pendingPricingImport?.section.platform ?? '' })"
+      :confirm-text="t('common.confirm')"
+      :cancel-text="t('common.cancel')"
+      @confirm="confirmPricingImport"
+      @cancel="pendingPricingImport = null"
+    />
+
     <!-- Delete Confirmation -->
     <ConfirmDialog
       :show="showDeleteDialog"
@@ -627,17 +725,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { MAX_PRICING_FILE_BYTES, parseChannelPricing, serializeChannelPricing } from './channelPricingTransfer'
+import { channelPricingToPlatforms, parsePricingCollection, parsePricingImport, serializePricingBundle, serializePricingCollection, type PricingBundle } from './channelPricingBundle'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
 import type { Channel, ChannelModelPricing, CreateChannelRequest, UpdateChannelRequest, AccountStatsPricingRule } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
-import { apiIntervalsToForm, apiTimePricingToForm, createDefaultTimePricingForm, findModelConflict, formIntervalsToAPI, formTimePricingToAPI, isValidPositiveMultiplier, mTokToPerToken, perTokenToMTok, validateIntervals, validateTimePricing } from '@/components/admin/channel/types'
+import { apiIntervalsToForm, apiTimePricingToForm, createDefaultTimePricingForm, findModelConflict, formIntervalsToAPI, formReasoningEffortMultipliersToAPI, formTimePricingToAPI, isValidPositiveMultiplier, mTokToPerToken, perTokenToMTok, validateIntervals, validateReasoningEffortMultipliers, validateTimePricing } from '@/components/admin/channel/types'
 import type { AdminGroup, GroupPlatform } from '@/types'
 import type { Column } from '@/components/common/types'
-import { platformTextClass, platformBadgeLightClass } from '@/utils/platformColors'
+import { platformTextClass, platformBadgeLightClass, platformLabel as catalogPlatformLabel } from '@/utils/platformColors'
+import { listPlatformIds, supportsPricingModelSync } from '@/constants/platformCatalog'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -650,13 +756,27 @@ import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
+import BulkEditChannelDialog from '@/components/admin/channel/BulkEditChannelDialog.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
 
+const operationsRoute = useRoute()
 const { t } = useI18n()
 const appStore = useAppStore()
 
 // Web Search global enabled state (loaded once on mount)
+// Channel dimensions supported by the Anthropic-compatible gateway paths.
+// Keep render/submit in sync; backend merge preserves dimensions unknown to this
+// editor. Account-level overrides retain their separate platform/type guards.
+const WEB_SEARCH_EMULATION_PLATFORMS: ReadonlySet<string> = new Set([
+  'anthropic',
+  'openai',
+  'command_code',
+  'opencode_go',
+  'minimax',
+  'zhipu',
+])
+
 const webSearchGlobalEnabled = ref(false)
 async function loadWebSearchGlobalState() {
   try {
@@ -721,6 +841,15 @@ const billingModelSourceOptions = computed(() => [
 
 // ── State ──
 const channels = ref<Channel[]>([])
+const selectedChannelKeys = ref<(string | number)[]>([])
+const selectedChannelIds = computed(() => selectedChannelKeys.value.map(Number).filter(Number.isSafeInteger))
+const listActionBusy = ref(false)
+const showBulkEdit = ref(false)
+const bulkEditChannels = ref<Channel[]>([])
+const bulkInitialPricing = ref<PricingBundle>()
+const bulkInitialPricingById = ref<Record<number, PricingBundle>>()
+const pricingDraft = ref(false)
+const pricingImportQueue = ref<PricingBundle[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
 const filters = reactive({ status: '' })
@@ -733,6 +862,7 @@ const sortState = reactive({
   sort_by: 'created_at',
   sort_order: 'desc' as 'asc' | 'desc'
 })
+watch(() => [searchQuery.value, filters.status], () => { selectedChannelKeys.value = [] })
 
 // Dialog state
 const showDialog = ref(false)
@@ -755,6 +885,7 @@ const form = reactive({
   description: '',
   status: 'active',
   restrict_models: false,
+  expose_response_model: false,
   billing_model_source: 'channel_mapped' as string,
   platforms: [] as PlatformSection[],
   apply_pricing_to_account_stats: false,
@@ -763,9 +894,10 @@ const form = reactive({
 let abortController: AbortController | null = null
 
 // ── Platform config ──
-const platformOrder: GroupPlatform[] = ['anthropic', 'openai', 'gemini', 'antigravity', 'grok', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go']
+// 平台清单中的全部具体平台（展示顺序）。
+const platformOrder = computed<GroupPlatform[]>(() => listPlatformIds())
 // Composite pricing/mapping may target every concrete schedulable provider.
-const compositePlatforms: GroupPlatform[] = ['anthropic', 'openai', 'gemini', 'antigravity', 'grok', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go']
+const compositePlatforms = platformOrder
 
 // ── Helpers ──
 function formatDate(value: string): string {
@@ -805,7 +937,7 @@ function togglePlatform(platform: GroupPlatform) {
 
 function getGroupsForPlatform(platform: GroupPlatform): AdminGroup[] {
   return allGroups.value.filter(
-    g => g.platform === platform || (g.platform === 'composite' && compositePlatforms.includes(platform))
+    g => g.platform === platform || (g.platform === 'composite' && compositePlatforms.value.includes(platform))
   )
 }
 
@@ -853,6 +985,180 @@ function toggleGroupInSection(sectionIdx: number, groupId: number) {
   }
 }
 
+const authStore = useAuthStore()
+const readingPricing = ref(false)
+const pendingPricingImport = ref<{ section: typeof form.platforms[number], entries: PricingFormEntry[] } | null>(null)
+let pricingImportGeneration = 0
+watch(showDialog, () => {
+  pricingImportGeneration++
+  pendingPricingImport.value = null
+}, { flush: 'sync' })
+watch(showBulkEdit, () => { pricingImportGeneration++ }, { flush: 'sync' })
+onUnmounted(() => { pricingImportGeneration++ })
+
+function pricingTransferError(error: unknown) {
+  const message = error instanceof Error ? error.message : 'admin.channels.pricingTransfer.invalidFile'
+  appStore.showError(message.startsWith('admin.channels.') ? t(message) : message)
+}
+
+function exportPricing(sectionIdx: number) {
+  const section = form.platforms[sectionIdx]
+  try {
+    const text = serializeChannelPricing(section.platform, section.model_pricing, t)
+    downloadPricing(text, `channel-pricing-${section.platform}.json`)
+  } catch (error) {
+    pricingTransferError(error)
+  }
+}
+
+function downloadPricing(text: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function channelPricingDraft(channel: Channel): PricingBundle {
+  return { name: channel.name, platforms: channelPricingToPlatforms(channel.model_pricing || []) }
+}
+
+async function copyChannelPricing(channel: Channel) {
+  pricingImportQueue.value = []
+  // Validate and clone before changing the editor; no source bindings are copied.
+  try {
+    const draft = channelPricingDraft(channel)
+    const [copy] = parsePricingCollection(serializePricingBundle(draft.name, draft.platforms, t), t)
+    copy.name = t('admin.channels.pricingTransfer.copyName', { name: channel.name })
+    await prepareCreateDialog(copy)
+  } catch (error) { pricingTransferError(error) }
+}
+
+function exportChannelPricing(channel: Channel) {
+  try {
+    const draft = channelPricingDraft(channel)
+    downloadPricing(serializePricingBundle(draft.name, draft.platforms, t), `channel-pricing-${channel.id}.json`)
+  } catch (error) { pricingTransferError(error) }
+}
+
+function selectCurrentPage() {
+  selectedChannelKeys.value = [...new Set([...selectedChannelIds.value, ...channels.value.map(channel => channel.id)])]
+}
+
+async function fetchSelectedChannels(ids: number[]): Promise<Channel[]> {
+  const result: Channel[] = []
+  for (let offset = 0; offset < ids.length; offset += 5) {
+    result.push(...await Promise.all(ids.slice(offset, offset + 5).map(id => adminAPI.channels.getById(id))))
+  }
+  return result
+}
+
+async function exportSelectedPricing() {
+  if (listActionBusy.value) return
+  const ids = [...selectedChannelIds.value]
+  const page = [...channels.value]
+  listActionBusy.value = true
+  try {
+    const rows = ids.length ? await fetchSelectedChannels(ids) : page
+    if (!rows.length) return
+    downloadPricing(serializePricingCollection(rows.map(channelPricingDraft), t), 'channel-pricing-collection.json')
+  } catch (error) { pricingTransferError(error) }
+  finally { listActionBusy.value = false }
+}
+
+async function openBulkEdit() {
+  if (listActionBusy.value || !selectedChannelIds.value.length) return
+  const generation = ++pricingImportGeneration
+  const ids = [...selectedChannelIds.value]
+  listActionBusy.value = true
+  try {
+    const targets = await fetchSelectedChannels(ids)
+    if (generation !== pricingImportGeneration) return
+    bulkEditChannels.value = targets
+    bulkInitialPricing.value = undefined
+    bulkInitialPricingById.value = undefined
+    showBulkEdit.value = true
+  } catch (error) { pricingTransferError(error) }
+  finally { listActionBusy.value = false }
+}
+
+function handleBulkUpdated(ids: number[]) {
+  const updated = new Set(ids)
+  selectedChannelKeys.value = selectedChannelKeys.value.filter(id => !updated.has(Number(id)))
+  loadChannels()
+}
+
+async function importListPricing(event: Event, intoSelection = false) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || readingPricing.value || listActionBusy.value) return
+  const generation = pricingImportGeneration
+  const ids = intoSelection ? [...selectedChannelIds.value] : []
+  if (intoSelection && !ids.length) return
+  readingPricing.value = true
+  try {
+    if (file.size > MAX_PRICING_FILE_BYTES) throw new Error('admin.channels.pricingTransfer.invalidFile')
+    const { bundles: drafts, isCollection } = parsePricingImport(await file.text(), t)
+    if (generation !== pricingImportGeneration) return
+    if (intoSelection) {
+      const targets = await fetchSelectedChannels(ids)
+      if (generation !== pricingImportGeneration) return
+      let byId: Record<number, PricingBundle> | undefined
+      if (isCollection) {
+        // Never infer targets by array position: collections must match names exactly.
+        const names = new Set(drafts.map(draft => draft.name))
+        const targetNames = new Set(targets.map(channel => channel.name))
+        if (names.size !== drafts.length || targetNames.size !== targets.length || drafts.length !== targets.length || targets.some(channel => !names.has(channel.name))) {
+          throw new Error('admin.channels.pricingTransfer.selectionMismatch')
+        }
+        byId = Object.fromEntries(targets.map(channel => [channel.id, drafts.find(draft => draft.name === channel.name)!]))
+      }
+      bulkEditChannels.value = targets
+      bulkInitialPricing.value = isCollection ? undefined : drafts[0]
+      bulkInitialPricingById.value = byId
+      showBulkEdit.value = true
+    } else {
+      pricingImportQueue.value = drafts.slice(1)
+      await prepareCreateDialog(drafts[0])
+    }
+  } catch (error) {
+    if (generation === pricingImportGeneration) pricingTransferError(error)
+  } finally { readingPricing.value = false }
+}
+
+async function importPricing(sectionIdx: number, event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || readingPricing.value) return
+  const section = form.platforms[sectionIdx]
+  const generation = pricingImportGeneration
+  readingPricing.value = true
+  pendingPricingImport.value = null
+  try {
+    if (file.size > MAX_PRICING_FILE_BYTES) throw new Error('admin.channels.pricingTransfer.invalidFile')
+    const entries = parseChannelPricing(await file.text(), section.platform, t)
+    if (generation === pricingImportGeneration && form.platforms.includes(section)) {
+      pendingPricingImport.value = { section, entries }
+    }
+  } catch (error) {
+    if (generation === pricingImportGeneration) pricingTransferError(error)
+  } finally {
+    readingPricing.value = false
+  }
+}
+
+function confirmPricingImport() {
+  const pending = pendingPricingImport.value
+  if (pending && form.platforms.includes(pending.section)) {
+    pending.section.model_pricing = pending.entries
+    appStore.showSuccess(t('admin.channels.pricingTransfer.imported'))
+  }
+  pendingPricingImport.value = null
+}
+
 // ── Pricing helpers ──
 function addPricingEntry(sectionIdx: number) {
   form.platforms[sectionIdx].model_pricing.push({
@@ -862,10 +1168,12 @@ function addPricingEntry(sectionIdx: number) {
     output_price: null,
     cache_write_price: null,
     cache_write_1h_price: null,
+    cache_write_12h_price: null,
     cache_read_price: null,
     fast_multiplier: null,
     flex_multiplier: null,
-    max_reasoning_effort_multiplier: null,
+    ultrafast_multiplier: null,
+    reasoning_effort_multipliers: null,
     image_input_price: null,
     image_output_price: null,
     per_request_price: null,
@@ -877,14 +1185,15 @@ function addPricingEntry(sectionIdx: number) {
 const syncingPlatform = ref<string | null>(null)
 
 async function syncLatestModels(sectionIdx: number) {
-  const platform = form.platforms[sectionIdx].platform
-  if (syncingPlatform.value) return
+  const section = form.platforms[sectionIdx]
+  if (!section || syncingPlatform.value || !supportsPricingModelSync(section.platform)) return
+  const platform = section.platform
   syncingPlatform.value = platform
   try {
     const result = await adminAPI.channels.syncPricingModels(platform)
     // Collect all model names already present in this platform's pricing entries
     const existingModels = new Set<string>()
-    for (const entry of form.platforms[sectionIdx].model_pricing) {
+    for (const entry of section.model_pricing) {
       for (const m of entry.models) existingModels.add(m)
     }
     const newModels = result.models.filter(m => !existingModels.has(m))
@@ -893,17 +1202,19 @@ async function syncLatestModels(sectionIdx: number) {
       return
     }
     // Add new models as a single new pricing entry (user fills in prices)
-    form.platforms[sectionIdx].model_pricing.push({
+    section.model_pricing.push({
       models: newModels,
       billing_mode: 'token',
       input_price: null,
       output_price: null,
       cache_write_price: null,
       cache_write_1h_price: null,
+      cache_write_12h_price: null,
       cache_read_price: null,
       fast_multiplier: null,
       flex_multiplier: null,
-      max_reasoning_effort_multiplier: null,
+      ultrafast_multiplier: null,
+      reasoning_effort_multipliers: null,
       image_input_price: null,
       image_output_price: null,
       per_request_price: null,
@@ -970,6 +1281,7 @@ function addRulePricingEntry(sectionIdx: number, ruleIndex: number) {
     output_price: null,
     cache_write_price: null,
     cache_write_1h_price: null,
+    cache_write_12h_price: null,
     cache_read_price: null,
     image_input_price: null,
     image_output_price: null,
@@ -1088,7 +1400,9 @@ function accountStatsRulesToAPI(): AccountStatsPricingRule[] {
             output_price: mTokToPerToken(p.output_price),
             cache_write_price: mTokToPerToken(p.cache_write_price),
             cache_write_1h_price: mTokToPerToken(p.cache_write_1h_price),
+            cache_write_12h_price: mTokToPerToken(p.cache_write_12h_price),
             cache_read_price: mTokToPerToken(p.cache_read_price),
+            reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(p.reasoning_effort_multipliers),
             image_input_price: mTokToPerToken(p.image_input_price),
             image_output_price: mTokToPerToken(p.image_output_price),
             per_request_price: p.per_request_price != null && p.per_request_price !== '' ? Number(p.per_request_price) : null,
@@ -1131,10 +1445,12 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
         output_price: mTokToPerToken(entry.output_price),
         cache_write_price: mTokToPerToken(entry.cache_write_price),
         cache_write_1h_price: mTokToPerToken(entry.cache_write_1h_price),
+        cache_write_12h_price: mTokToPerToken(entry.cache_write_12h_price),
         cache_read_price: mTokToPerToken(entry.cache_read_price),
         fast_multiplier: entry.fast_multiplier != null && entry.fast_multiplier !== '' ? Number(entry.fast_multiplier) : null,
         flex_multiplier: entry.flex_multiplier != null && entry.flex_multiplier !== '' ? Number(entry.flex_multiplier) : null,
-        max_reasoning_effort_multiplier: entry.max_reasoning_effort_multiplier != null && entry.max_reasoning_effort_multiplier !== '' ? Number(entry.max_reasoning_effort_multiplier) : null,
+        ultrafast_multiplier: entry.ultrafast_multiplier != null && entry.ultrafast_multiplier !== '' ? Number(entry.ultrafast_multiplier) : null,
+        reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
         image_input_price: mTokToPerToken(entry.image_input_price),
         image_output_price: mTokToPerToken(entry.image_output_price),
         per_request_price: entry.per_request_price != null && entry.per_request_price !== '' ? Number(entry.per_request_price) : null,
@@ -1145,15 +1461,13 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
   }
   const uniqueGroupIds = Array.from(new Set(group_ids))
 
-  // Collect web_search_emulation (only anthropic platform supports it)
-  // Always write the key so that disabling in the UI correctly sets platform to false,
-  // rather than leaving a stale true value from the cloned features_config.
+  // Collect web_search_emulation（whitelist platforms only: the UI is the single
+  // source of truth, so every whitelisted section is written explicitly — false
+  // included — to avoid leaving a stale `true` behind for disabled sections）.
   const wsEmulation: Record<string, boolean> = {}
   for (const section of form.platforms) {
-    if (!section.enabled) continue
-    if (section.platform === 'anthropic') {
-      wsEmulation[section.platform] = !!section.web_search_emulation
-    }
+    if (!WEB_SEARCH_EMULATION_PLATFORMS.has(section.platform)) continue
+    wsEmulation[section.platform] = section.enabled ? !!section.web_search_emulation : false
   }
   if (Object.keys(wsEmulation).length > 0) {
     featuresConfig.web_search_emulation = wsEmulation
@@ -1174,18 +1488,12 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
     delete featuresConfig.codex_image_generation_bridge
   }
 
-  const bedrockCCCompat: Record<string, boolean> = {}
-  for (const section of form.platforms) {
-    if (!section.enabled) continue
-    if (section.platform === 'anthropic') {
-      bedrockCCCompat[section.platform] = !!section.bedrock_cc_compat
-    }
-  }
-  if (Object.keys(bedrockCCCompat).length > 0) {
-    featuresConfig.bedrock_cc_compat = bedrockCCCompat
-  } else {
-    delete featuresConfig.bedrock_cc_compat
-  }
+  // The backend reads a channel-level boolean; send false explicitly to clear it on update.
+  featuresConfig.bedrock_cc_compat = form.platforms.some(
+    section => section.enabled && section.platform === 'anthropic' && section.bedrock_cc_compat
+  )
+  // Channel-level boolean: lets users see the actual response model in usage records.
+  featuresConfig.expose_response_model = !!form.expose_response_model
 
   return { group_ids: uniqueGroupIds, model_pricing, model_mapping, features_config: featuresConfig }
 }
@@ -1202,7 +1510,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
   for (const gid of channel.group_ids || []) {
     const p = groupPlatformMap.get(gid)
     if (p === 'composite') {
-      compositePlatforms.forEach(platform => activePlatforms.add(platform))
+      compositePlatforms.value.forEach(platform => activePlatforms.add(platform))
     } else if (p) {
       activePlatforms.add(p)
     }
@@ -1211,18 +1519,18 @@ function apiToForm(channel: Channel): PlatformSection[] {
     if (p.platform) activePlatforms.add(p.platform as GroupPlatform)
   }
   for (const p of Object.keys(channel.model_mapping || {})) {
-    if (platformOrder.includes(p as GroupPlatform)) activePlatforms.add(p as GroupPlatform)
+    if (platformOrder.value.includes(p as GroupPlatform)) activePlatforms.add(p as GroupPlatform)
   }
 
   // Build sections in platform order
   const sections: PlatformSection[] = []
-  for (const platform of platformOrder) {
+  for (const platform of platformOrder.value) {
     if (!activePlatforms.has(platform)) continue
 
     const groupIds = (channel.group_ids || []).filter(gid => {
       const groupPlatform = groupPlatformMap.get(gid)
       return groupPlatform === platform ||
-        (groupPlatform === 'composite' && compositePlatforms.includes(platform))
+        (groupPlatform === 'composite' && compositePlatforms.value.includes(platform))
     })
     const mapping = (channel.model_mapping || {})[platform] || {}
     const pricing = (channel.model_pricing || [])
@@ -1234,10 +1542,12 @@ function apiToForm(channel: Channel): PlatformSection[] {
         output_price: perTokenToMTok(p.output_price),
         cache_write_price: perTokenToMTok(p.cache_write_price),
         cache_write_1h_price: perTokenToMTok(p.cache_write_1h_price),
+        cache_write_12h_price: perTokenToMTok(p.cache_write_12h_price),
         cache_read_price: perTokenToMTok(p.cache_read_price),
         fast_multiplier: p.fast_multiplier,
         flex_multiplier: p.flex_multiplier,
-        max_reasoning_effort_multiplier: p.max_reasoning_effort_multiplier,
+        ultrafast_multiplier: p.ultrafast_multiplier,
+        reasoning_effort_multipliers: p.reasoning_effort_multipliers ? { ...p.reasoning_effort_multipliers } : null,
         image_input_price: perTokenToMTok(p.image_input_price),
         image_output_price: perTokenToMTok(p.image_output_price),
         per_request_price: p.per_request_price,
@@ -1350,10 +1660,12 @@ function handleSort(key: string, order: 'asc' | 'desc') {
 
 // ── Dialog ──
 function resetForm() {
+  pricingDraft.value = false
   form.name = ''
   form.description = ''
   form.status = 'active'
   form.restrict_models = false
+  form.expose_response_model = false
   form.billing_model_source = 'channel_mapped'
   form.platforms = []
   form.apply_pricing_to_account_stats = false
@@ -1364,22 +1676,41 @@ function resetForm() {
 }
 
 async function openCreateDialog() {
+  pricingImportQueue.value = []
+  await prepareCreateDialog()
+}
+
+async function prepareCreateDialog(draft?: PricingBundle) {
+  const generation = ++pricingImportGeneration
   editingChannel.value = null
   resetForm()
+  if (draft) {
+    form.name = draft.name || t('admin.channels.pricingTransfer.importedName')
+    for (const platform of draft.platforms) {
+      addPlatformSection(platform.platform)
+      form.platforms[form.platforms.length - 1].model_pricing = platform.entries
+    }
+    pricingDraft.value = true
+  }
   await Promise.all([loadGroups(), loadAllChannelsForConflict()])
-  showDialog.value = true
+  if (generation === pricingImportGeneration) showDialog.value = true
 }
 
 async function openEditDialog(channel: Channel) {
+  const generation = ++pricingImportGeneration
+  pricingImportQueue.value = []
+  pricingDraft.value = false
   editingChannel.value = channel
   form.name = channel.name
   form.description = channel.description || ''
   form.status = channel.status
   form.restrict_models = channel.restrict_models || false
+  form.expose_response_model = channel.features_config?.expose_response_model === true
   form.billing_model_source = channel.billing_model_source || 'channel_mapped'
   form.apply_pricing_to_account_stats = channel.apply_pricing_to_account_stats || false
   // Must load groups first so apiToForm can map groupID → platform
   await Promise.all([loadGroups(), loadAllChannelsForConflict()])
+  if (generation !== pricingImportGeneration) return
   form.platforms = apiToForm(channel)
 
   // Distribute channel-level rules into per-platform sections
@@ -1388,7 +1719,7 @@ async function openEditDialog(channel: Channel) {
   // Populate ruleAccountNameCache for existing rule accounts
   await populateRuleAccountNameCache()
 
-  showDialog.value = true
+  if (generation === pricingImportGeneration) showDialog.value = true
 }
 
 /** Distribute flat channel-level rules into the matching platform section based on group_ids */
@@ -1428,7 +1759,9 @@ function distributeRulesToPlatforms(apiRules: AccountStatsPricingRule[]) {
         output_price: perTokenToMTok(p.output_price),
         cache_write_price: perTokenToMTok(p.cache_write_price),
         cache_write_1h_price: perTokenToMTok(p.cache_write_1h_price),
+        cache_write_12h_price: perTokenToMTok(p.cache_write_12h_price),
         cache_read_price: perTokenToMTok(p.cache_read_price),
+        reasoning_effort_multipliers: p.reasoning_effort_multipliers ? { ...p.reasoning_effort_multipliers } : null,
         image_input_price: perTokenToMTok(p.image_input_price),
         image_output_price: perTokenToMTok(p.image_output_price),
         per_request_price: p.per_request_price,
@@ -1467,6 +1800,9 @@ async function populateRuleAccountNameCache() {
 }
 
 function closeDialog() {
+  if (submitting.value) return
+  pricingImportGeneration++
+  pricingImportQueue.value = []
   showDialog.value = false
   editingChannel.value = null
   resetForm()
@@ -1482,14 +1818,14 @@ async function handleSubmit() {
   // Check for pricing entries with empty models (would be silently skipped)
   for (const section of form.platforms.filter(s => s.enabled)) {
     if (section.group_ids.length === 0) {
-      const platformLabel = t('admin.groups.platforms.' + section.platform, section.platform)
+      const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
       appStore.showError(t('admin.channels.noGroupsSelected', { platform: platformLabel }))
       activeTab.value = section.platform
       return
     }
     for (const entry of section.model_pricing) {
       if (entry.models.length === 0) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, section.platform)
+        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
         appStore.showError(t('admin.channels.emptyModelsInPricing', { platform: platformLabel }))
         activeTab.value = section.platform
         return
@@ -1541,13 +1877,30 @@ async function handleSubmit() {
     }
   }
 
+  // 思考等级倍率同时适用于渠道计价和独立的账号统计计价规则。
+  for (const section of form.platforms.filter(s => s.enabled)) {
+    const entries = [
+      ...section.model_pricing,
+      ...section.account_stats_pricing_rules.flatMap(rule => rule.pricing),
+    ]
+    for (const entry of entries) {
+      const error = validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t)
+      if (!error) continue
+      const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
+      const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
+      appStore.showError(`${platformLabel} - ${modelLabel}: ${error}`)
+      activeTab.value = section.platform
+      return
+    }
+  }
+
   // 校验区间合法性（范围、重叠等）
   for (const section of form.platforms.filter(s => s.enabled)) {
     for (const entry of section.model_pricing) {
       if (!isValidPositiveMultiplier(entry.fast_multiplier) ||
           !isValidPositiveMultiplier(entry.flex_multiplier) ||
-          !isValidPositiveMultiplier(entry.max_reasoning_effort_multiplier)) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, section.platform)
+          !isValidPositiveMultiplier(entry.ultrafast_multiplier)) {
+        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
         const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
         appStore.showError(`${platformLabel} - ${modelLabel}: ${t('admin.channels.form.multiplierPositive')}`)
         activeTab.value = section.platform
@@ -1556,7 +1909,7 @@ async function handleSubmit() {
       if (!entry.intervals || entry.intervals.length === 0) continue
       const intervalErr = validateIntervals(entry.intervals, entry.billing_mode, t)
       if (intervalErr) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, section.platform)
+        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
         const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
         appStore.showError(`${platformLabel} - ${modelLabel}: ${intervalErr}`)
         activeTab.value = section.platform
@@ -1570,7 +1923,7 @@ async function handleSubmit() {
     for (const entry of section.model_pricing) {
       const timePricingError = validateTimePricing(entry.time_pricing, t)
       if (timePricingError) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, section.platform)
+        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
         const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
         appStore.showError(`${platformLabel} - ${modelLabel}: ${timePricingError}`)
         activeTab.value = section.platform
@@ -1580,10 +1933,13 @@ async function handleSubmit() {
   }
 
   const { group_ids, model_pricing, model_mapping, features_config } = formToAPI()
+  const submissionGeneration = pricingImportGeneration
+  const submittedChannel = editingChannel.value
+  const remainingImports = [...pricingImportQueue.value]
 
   submitting.value = true
   try {
-    if (editingChannel.value) {
+    if (submittedChannel) {
       const req: UpdateChannelRequest = {
         name: form.name.trim(),
         description: form.description.trim() || undefined,
@@ -1597,7 +1953,7 @@ async function handleSubmit() {
         apply_pricing_to_account_stats: form.apply_pricing_to_account_stats,
         account_stats_pricing_rules: accountStatsRulesToAPI()
       }
-      await adminAPI.channels.update(editingChannel.value.id, req)
+      await adminAPI.channels.update(submittedChannel.id, req)
       appStore.showSuccess(t('admin.channels.updateSuccess', 'Channel updated'))
     } else {
       const req: CreateChannelRequest = {
@@ -1615,10 +1971,16 @@ async function handleSubmit() {
       await adminAPI.channels.create(req)
       appStore.showSuccess(t('admin.channels.createSuccess', 'Channel created'))
     }
+    if (submissionGeneration !== pricingImportGeneration) return
+    submitting.value = false
     closeDialog()
     loadChannels()
+    if (remainingImports.length) {
+      pricingImportQueue.value = remainingImports.slice(1)
+      await prepareCreateDialog(remainingImports[0])
+    }
   } catch (error: unknown) {
-    appStore.showError(extractApiErrorMessage(error, editingChannel.value
+    appStore.showError(extractApiErrorMessage(error, submittedChannel
       ? t('admin.channels.updateError', 'Failed to update channel')
       : t('admin.channels.createError', 'Failed to create channel')))
   } finally {
@@ -1654,6 +2016,7 @@ async function confirmDelete() {
 
   try {
     await adminAPI.channels.remove(deletingChannel.value.id)
+    selectedChannelKeys.value = selectedChannelKeys.value.filter(id => Number(id) !== deletingChannel.value?.id)
     appStore.showSuccess(t('admin.channels.deleteSuccess', 'Channel deleted'))
     showDeleteDialog.value = false
     deletingChannel.value = null
@@ -1665,6 +2028,10 @@ async function confirmDelete() {
 
 // ── Lifecycle ──
 onMounted(() => {
+  const editId = Number(operationsRoute?.query.edit_channel)
+  if (Number.isSafeInteger(editId) && editId > 0) {
+    void adminAPI.channels.getById(editId).then(openEditDialog).catch(() => appStore.showError(t('channelOps.failed')))
+  }
   loadChannels()
   loadGroups()
   loadWebSearchGlobalState()

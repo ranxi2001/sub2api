@@ -40,19 +40,30 @@ import (
 // ResponsesToChatCompletionsRequest but avoids materializing the intermediate
 // ResponsesRequest and the extra marshal/unmarshal cycle.
 func AnthropicToChatCompletionsRequest(req *AnthropicRequest) (*ChatCompletionsRequest, error) {
+	return AnthropicToChatCompletionsRequestWithMinOutputTokens(req, DefaultMinMaxOutputTokens)
+}
+
+// AnthropicToChatCompletionsRequestWithMinOutputTokens converts an Anthropic
+// Messages request using the supplied max_completion_tokens floor.
+func AnthropicToChatCompletionsRequestWithMinOutputTokens(req *AnthropicRequest, minOutputTokens int) (*ChatCompletionsRequest, error) {
+	return AnthropicToChatCompletionsRequestForTarget(req, minOutputTokens, false)
+}
+
+func AnthropicToChatCompletionsRequestForTarget(req *AnthropicRequest, minOutputTokens int, deepseek bool) (*ChatCompletionsRequest, error) {
 	if req == nil {
 		return nil, fmt.Errorf("anthropic request is nil")
 	}
 
-	messages, err := anthropicToChatMessages(req.System, req.Messages)
+	messages, err := anthropicToChatMessages(req.System, req.Messages, deepseek)
 	if err != nil {
 		return nil, err
 	}
 
 	out := &ChatCompletionsRequest{
-		Model:    req.Model,
-		Messages: messages,
-		Stream:   req.Stream,
+		DeepSeekRequestFields: req.objects(),
+		Model:                 req.Model,
+		Messages:              messages,
+		Stream:                req.Stream,
 	}
 
 	// Sampling params: reasoning models (gpt-5.x) reject temperature/top_p.
@@ -63,8 +74,8 @@ func AnthropicToChatCompletionsRequest(req *AnthropicRequest) (*ChatCompletionsR
 
 	if req.MaxTokens > 0 {
 		v := req.MaxTokens
-		if v < minMaxOutputTokens {
-			v = minMaxOutputTokens
+		if v < minOutputTokens {
+			v = minOutputTokens
 		}
 		out.MaxCompletionTokens = &v
 	}
@@ -99,13 +110,8 @@ func AnthropicToChatCompletionsRequest(req *AnthropicRequest) (*ChatCompletionsR
 		}
 	}
 
-	// Reasoning effort: output_config.effort maps 1:1 (max→xhigh). thinking.type
-	// itself is ignored (the Responses bridge behaves identically).
-	effort := "medium"
-	if req.OutputConfig != nil && req.OutputConfig.Effort != "" {
-		effort = req.OutputConfig.Effort
-	}
-	out.ReasoningEffort = mapAnthropicEffortToResponses(effort)
+	// Match the Responses bridge, including an explicit thinking disable.
+	out.ReasoningEffort = anthropicReasoningEffort(req)
 
 	parallelToolCalls := true
 	out.ParallelToolCalls = &parallelToolCalls
@@ -116,7 +122,7 @@ func AnthropicToChatCompletionsRequest(req *AnthropicRequest) (*ChatCompletionsR
 // anthropicToChatMessages converts the Anthropic system field + message list
 // into Chat Completions messages. It mirrors convertAnthropicToResponsesInput +
 // responsesInputToChatMessages but produces ChatMessage directly.
-func anthropicToChatMessages(system json.RawMessage, msgs []AnthropicMessage) ([]ChatMessage, error) {
+func anthropicToChatMessages(system json.RawMessage, msgs []AnthropicMessage, deepseek bool) ([]ChatMessage, error) {
 	var messages []ChatMessage
 
 	// System prompt → system message. parseAnthropicSystemContentParts handles
@@ -136,7 +142,7 @@ func anthropicToChatMessages(system json.RawMessage, msgs []AnthropicMessage) ([
 	}
 
 	for _, m := range msgs {
-		converted, err := anthropicMsgToChatMessages(m)
+		converted, err := anthropicMsgToChatMessages(m, deepseek)
 		if err != nil {
 			return nil, err
 		}
@@ -150,12 +156,12 @@ func anthropicToChatMessages(system json.RawMessage, msgs []AnthropicMessage) ([
 // Chat messages. tool_result blocks become standalone "tool" role messages
 // (the Chat Completions convention); text/image blocks stay in a user message;
 // assistant tool_use blocks become tool_calls on the assistant message.
-func anthropicMsgToChatMessages(m AnthropicMessage) ([]ChatMessage, error) {
+func anthropicMsgToChatMessages(m AnthropicMessage, deepseek bool) ([]ChatMessage, error) {
 	switch m.Role {
 	case "assistant":
 		return anthropicAssistantToChatMessages(m.Content)
 	default: // "user" and any unknown role
-		return anthropicUserToChatMessages(m.Content)
+		return anthropicUserToChatMessages(m.Content, deepseek)
 	}
 }
 
@@ -164,7 +170,7 @@ func anthropicMsgToChatMessages(m AnthropicMessage) ([]ChatMessage, error) {
 // standalone "tool" role messages; images inside tool_results are lifted into a
 // follow-up user message as image_url parts (the Responses bridge does the same
 // — function_call_output only accepts strings, so images must travel separately).
-func anthropicUserToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
+func anthropicUserToChatMessages(raw json.RawMessage, deepseek bool) ([]ChatMessage, error) {
 	// Plain string → single user message.
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
@@ -185,7 +191,7 @@ func anthropicUserToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
 		if b.Type != "tool_result" {
 			continue
 		}
-		text, imageParts := convertToolResultOutput(b)
+		text, imageParts := convertToolResultOutput(b, deepseek)
 		content, _ := json.Marshal(text)
 		out = append(out, ChatMessage{
 			Role:       "tool",
@@ -193,10 +199,7 @@ func anthropicUserToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
 			ToolCallID: b.ToolUseID,
 		})
 		for _, ip := range imageParts {
-			toolResultImageParts = append(toolResultImageParts, ChatContentPart{
-				Type:     "image_url",
-				ImageURL: &ChatImageURL{URL: ip.ImageURL},
-			})
+			toolResultImageParts = append(toolResultImageParts, responsesMediaToChatPart(ip))
 		}
 	}
 
@@ -215,13 +218,10 @@ func anthropicUserToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
 				textParts = append(textParts, b.Text)
 				parts = append(parts, ChatContentPart{Type: "text", Text: b.Text})
 			}
-		case "image":
-			if uri := anthropicImageToDataURI(b.Source); uri != "" {
+		case "image", "document":
+			if part, ok := anthropicMediaToResponsesPart(b, deepseek); ok {
 				hasImage = true
-				parts = append(parts, ChatContentPart{
-					Type:     "image_url",
-					ImageURL: &ChatImageURL{URL: uri},
-				})
+				parts = append(parts, responsesMediaToChatPart(part))
 			}
 		}
 	}
@@ -245,6 +245,13 @@ func anthropicUserToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
 	out = append(out, ChatMessage{Role: "user", Content: content})
 
 	return out, nil
+}
+
+func responsesMediaToChatPart(part ResponsesContentPart) ChatContentPart {
+	if part.FileID != "" {
+		return ChatContentPart{Type: "file", FileID: part.FileID}
+	}
+	return ChatContentPart{Type: "image_url", ImageURL: &ChatImageURL{URL: part.ImageURL}}
 }
 
 // anthropicAssistantToChatMessages handles an Anthropic assistant message.
@@ -410,6 +417,7 @@ func ChatCompletionsResponseToAnthropic(resp *ChatCompletionsResponse, model str
 		Type:  "message",
 		Role:  "assistant",
 		Model: model,
+		Usage: chatUsageToAnthropicUsage(nil),
 	}
 
 	if resp != nil {
@@ -516,21 +524,13 @@ func chatFinishReasonToAnthropicStopReason(reason string, blocks []AnthropicCont
 // usage shape. Mirrors ChatUsageToResponsesUsage + anthropicUsageFromResponsesUsage.
 func chatUsageToAnthropicUsage(usage *ChatUsage) AnthropicUsage {
 	if usage == nil {
-		return AnthropicUsage{}
+		return AnthropicUsage{CacheCreationInputTokensPresent: true, CacheReadInputTokensPresent: true}
 	}
 
 	cachedTokens := 0
-	cacheCreationTokens := 0
+	cacheCreationTokens := usage.PromptTokensDetails.cacheCreationInputTokens()
 	if usage.PromptTokensDetails != nil {
 		cachedTokens = usage.PromptTokensDetails.CachedTokens
-		// cache_write_tokens and cache_creation_tokens are alternate spellings of
-		// the same quantity, not additive; the double-conversion path
-		// (ChatUsageToResponsesUsage) prefers write and falls back to creation.
-		if usage.PromptTokensDetails.CacheWriteTokens > 0 {
-			cacheCreationTokens = usage.PromptTokensDetails.CacheWriteTokens
-		} else {
-			cacheCreationTokens = usage.PromptTokensDetails.CacheCreationTokens
-		}
 	}
 
 	inputTokens := usage.PromptTokens - cachedTokens - cacheCreationTokens
@@ -539,10 +539,12 @@ func chatUsageToAnthropicUsage(usage *ChatUsage) AnthropicUsage {
 	}
 
 	return AnthropicUsage{
-		InputTokens:              inputTokens,
-		OutputTokens:             usage.CompletionTokens,
-		CacheReadInputTokens:     cachedTokens,
-		CacheCreationInputTokens: cacheCreationTokens,
+		InputTokens:                     inputTokens,
+		OutputTokens:                    usage.CompletionTokens,
+		CacheReadInputTokens:            cachedTokens,
+		CacheCreationInputTokens:        cacheCreationTokens,
+		CacheCreationInputTokensPresent: true,
+		CacheReadInputTokensPresent:     true,
 	}
 }
 
@@ -713,10 +715,12 @@ func FinalizeChatCompletionsAnthropicStream(state *ChatCompletionsToAnthropicStr
 				StopReason: stopReason,
 			},
 			Usage: &AnthropicUsage{
-				InputTokens:              state.InputTokens,
-				OutputTokens:             state.OutputTokens,
-				CacheReadInputTokens:     state.CacheReadInputTokens,
-				CacheCreationInputTokens: state.CacheCreationInputTokens,
+				InputTokens:                     state.InputTokens,
+				OutputTokens:                    state.OutputTokens,
+				CacheReadInputTokens:            state.CacheReadInputTokens,
+				CacheCreationInputTokens:        state.CacheCreationInputTokens,
+				CacheCreationInputTokensPresent: true,
+				CacheReadInputTokensPresent:     true,
 			},
 		},
 		AnthropicStreamEvent{Type: "message_stop"},
@@ -740,7 +744,7 @@ func ensureCCAnthropicMessageStart(state *ChatCompletionsToAnthropicStreamState)
 			Content:    []AnthropicContentBlock{},
 			Model:      state.Model,
 			StopReason: nil, // JSON null; never ""
-			Usage:      AnthropicUsage{InputTokens: 0, OutputTokens: 0},
+			Usage:      chatUsageToAnthropicUsage(nil),
 		},
 	}}
 }

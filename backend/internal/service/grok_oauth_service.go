@@ -188,6 +188,13 @@ func (s *GrokOAuthService) ExchangeCode(ctx context.Context, input *GrokExchange
 		return nil, infraerrors.New(http.StatusBadRequest, "GROK_OAUTH_SESSION_ALREADY_USED", "oauth session has already been used")
 	}
 	defer s.sessionStore.Delete(input.SessionID)
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
+	}
 	tokenResp, err := s.oauthClient.ExchangeCode(ctx, code, session.CodeVerifier, session.RedirectURI, proxyURL, session.ClientID)
 	if err != nil {
 		return nil, err
@@ -212,6 +219,13 @@ func (s *GrokOAuthService) RefreshToken(ctx context.Context, refreshToken, proxy
 	}
 	if err := s.requireOAuthClient(); err != nil {
 		return nil, err
+	}
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
 	}
 	tokenResp, err := s.oauthClient.RefreshToken(ctx, refreshToken, proxyURL, clientID)
 	if err != nil {
@@ -249,6 +263,13 @@ func (s *GrokOAuthService) ValidateSSOToken(ctx context.Context, ssoToken string
 	if err != nil {
 		return nil, err
 	}
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
+	}
 	tokenResp, err := s.oauthClient.ConvertSSOToBuild(ctx, ssoToken, proxyURL)
 	if err != nil {
 		return nil, err
@@ -284,6 +305,13 @@ func (s *GrokOAuthService) AuthorizePassword(ctx context.Context, email, passwor
 	if err != nil {
 		return nil, err
 	}
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
+	}
 	loginResult, err := s.oauthClient.LoginWithPassword(ctx, email, password, proxyURL)
 	if err != nil {
 		return nil, err
@@ -316,7 +344,13 @@ func (s *GrokOAuthService) RefreshAccountToken(ctx context.Context, account *Acc
 		return nil, infraerrors.New(http.StatusBadRequest, "GROK_OAUTH_INVALID_ACCOUNT_TYPE", "account is not an OAuth account")
 	}
 
-	proxyURL, err := s.proxyURL(ctx, account.ProxyID)
+	var proxyURL string
+	var err error
+	if account.RequireInitialProxy() {
+		proxyURL, err = resolveInitialProxy(ctx, account, s.proxyRepo)
+	} else {
+		proxyURL, err = s.proxyURL(ctx, account.ProxyID)
+	}
 	if err != nil {
 		return nil, err
 	}

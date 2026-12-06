@@ -3,8 +3,10 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -36,6 +38,33 @@ func TestDeriveAuditAction(t *testing.T) {
 type auditCaptureRepository struct {
 	mu   sync.Mutex
 	logs []*service.AuditLog
+}
+
+func TestUserQuickEnableUsesUserManagementAudit(t *testing.T) {
+	repository := &auditCaptureRepository{}
+	auditService := service.NewAuditLogService(repository, nil)
+	auditService.Start()
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(ContextKeyUser), AuthSubject{UserID: 17})
+		c.Set(string(ContextKeyUserRole), "admin")
+		c.Next()
+	})
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+	router.PUT("/api/v1/admin/users/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/306", strings.NewReader(`{"status":"active","reason":"reviewed disable source"}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+	auditService.Stop()
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Len(t, repository.logs, 1)
+	entry := repository.logs[0]
+	require.Equal(t, "admin.users.update", entry.Action)
+	require.Equal(t, int64(17), *entry.ActorUserID)
+	require.Equal(t, "admin", entry.ActorRole)
+	require.Equal(t, map[string]string{"id": "306"}, entry.Extra["params"])
+	require.JSONEq(t, `{"status":"active","reason":"reviewed disable source"}`, entry.RequestBody)
 }
 
 func (r *auditCaptureRepository) BatchInsert(_ context.Context, logs []*service.AuditLog) (int64, error) {
@@ -187,4 +216,197 @@ func TestOllamaCloudUsageSessionRouteOmitsAuditBody(t *testing.T) {
 	require.Len(t, logs, 1)
 	require.Equal(t, "<credential-bearing body omitted>", logs[0].RequestBody)
 	require.NotContains(t, logs[0].RequestBody, "audit-canary")
+}
+
+func TestAccountOpsRobotConfigOmitsAuditBody(t *testing.T) {
+	for _, path := range []string{"/api/v1/admin/account-ops/config", "/api/v1/admin/account-ops/webhooks/:id"} {
+		t.Run(path, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+
+			repository := &auditCaptureRepository{}
+			auditService := service.NewAuditLogService(repository, nil)
+			auditService.Start()
+
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(string(ContextKeyUser), AuthSubject{UserID: 77})
+				c.Set(string(ContextKeyUserRole), "admin")
+				c.Next()
+			})
+			router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+			router.PUT(path, func(c *gin.Context) {
+				c.JSON(http.StatusOK, gin.H{"ok": true})
+			})
+
+			requestPath := strings.ReplaceAll(path, ":id", "fixture")
+			request := httptest.NewRequest(http.MethodPut, requestPath,
+				bytes.NewBufferString(`{"webhooks":[{"url":"https://open.feishu.cn/open-apis/bot/v2/hook/audit-canary","secret":"secret-canary"}]}`))
+			request.Header.Set("Content-Type", "application/json")
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+			require.Equal(t, http.StatusOK, recorder.Code)
+			auditService.Stop()
+
+			repository.mu.Lock()
+			logs := append([]*service.AuditLog(nil), repository.logs...)
+			repository.mu.Unlock()
+			require.Len(t, logs, 1)
+			require.Equal(t, "<credential-bearing body omitted>", logs[0].RequestBody)
+			require.NotContains(t, logs[0].RequestBody, "audit-canary")
+		})
+	}
+}
+
+func TestOpenAISessionExportOmitsAuditBody(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	require.Contains(t, auditBodyOmittedRoutes, "POST /api/v1/admin/accounts/:id/export-session")
+
+	repository := &auditCaptureRepository{}
+	auditService := service.NewAuditLogService(repository, nil)
+	auditService.Start()
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(ContextKeyUser), AuthSubject{UserID: 77})
+		c.Set(string(ContextKeyUserRole), "admin")
+		c.Next()
+	})
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+	router.POST("/api/v1/admin/accounts/:id/export-session", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/7/export-session",
+		bytes.NewBufferString(`{"cookie":"__Secure-next-auth.session-token=audit-canary-cookie","remember_cookie":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	auditService.Stop()
+
+	repository.mu.Lock()
+	logs := append([]*service.AuditLog(nil), repository.logs...)
+	repository.mu.Unlock()
+	require.Len(t, logs, 1)
+	require.Equal(t, "<credential-bearing body omitted>", logs[0].RequestBody)
+	require.NotContains(t, logs[0].RequestBody, "audit-canary")
+}
+
+func TestAnonymousGuardAdminAuditOmitsBodies(t *testing.T) {
+	repository := &auditCaptureRepository{}
+	auditService := service.NewAuditLogService(repository, nil)
+	auditService.Start()
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(ContextKeyUser), AuthSubject{UserID: 77})
+		c.Set(string(ContextKeyUserRole), "admin")
+		c.Next()
+	})
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+	router.POST("/api/v1/admin/settings/ip-risk/anonymous-unban", func(c *gin.Context) {
+		SetAuditAction(c, "admin.ip_risk.anonymous.unban")
+		SetAuditExtra(c, map[string]any{"filter_hash": "test-digest", "token": "canary-secret"})
+		c.Status(200)
+	})
+	router.GET("/api/v1/admin/settings/ip-risk/anonymous-bans", func(c *gin.Context) { c.Status(200) })
+	router.PUT("/api/v1/admin/settings/ip-risk", func(c *gin.Context) {
+		SetAuditAction(c, "admin.ip_risk.config.update")
+		SetAuditExtra(c, map[string]any{"anonymous_api_enabled": true})
+		c.Status(200)
+	})
+	for _, tc := range []struct{ method, path string }{{"POST", "/api/v1/admin/settings/ip-risk/anonymous-unban"}, {"GET", "/api/v1/admin/settings/ip-risk/anonymous-bans"}, {"PUT", "/api/v1/admin/settings/ip-risk"}} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"arbitrary":"canary-secret", "network":"8.8.8.8"}`))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	auditService.Stop()
+	repository.mu.Lock()
+	defer repository.mu.Unlock()
+	require.Len(t, repository.logs, 3)
+	actions := map[string]bool{}
+	for _, entry := range repository.logs {
+		actions[entry.Action] = true
+		require.NotContains(t, entry.RequestBody, "canary-secret")
+		require.NotContains(t, entry.RequestBody, "8.8.8.8")
+		require.NotContains(t, fmt.Sprint(entry.Extra), "canary-secret")
+	}
+	require.True(t, actions["admin.ip_risk.anonymous.unban"])
+	require.True(t, actions["admin.ip_risk.anonymous.bans.read"])
+}
+
+func TestIPAuditRecoveryOperatorAuditsWithoutRequestBody(t *testing.T) {
+	repository := &auditCaptureRepository{}
+	auditService := service.NewAuditLogService(repository, nil)
+	auditService.Start()
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(ContextKeyUser), AuthSubject{UserID: 17})
+		c.Set(string(ContextKeyUserRole), "admin")
+		c.Next()
+	})
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+	router.POST("/api/v1/admin/settings/ip-audit/release", func(c *gin.Context) {
+		SetAuditAction(c, "admin.ip_audit.release")
+		SetAuditExtra(c, map[string]any{"source": "anonymous_api", "reason_code": "operator_review", "result": "released", "readback": "released", "filter_hash": "digest", "remaining_count": 1})
+		c.Status(200)
+	})
+	router.GET("/api/v1/admin/settings/ip-audit", func(c *gin.Context) { c.Status(200) })
+	for _, method := range []string{"POST", "GET"} {
+		path := "/api/v1/admin/settings/ip-audit"
+		if method == "POST" {
+			path += "/release"
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(`{"network":"8.8.8.8","key":"private-canary"}`))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	auditService.Stop()
+	repository.mu.Lock()
+	defer repository.mu.Unlock()
+	require.Len(t, repository.logs, 2)
+	for _, row := range repository.logs {
+		require.EqualValues(t, 17, *row.ActorUserID)
+		require.NotContains(t, row.RequestBody, "private-canary")
+		require.NotContains(t, row.RequestBody, "8.8.8.8")
+	}
+	require.Equal(t, "admin.ip_audit.release", repository.logs[0].Action)
+	require.Equal(t, "anonymous_api", repository.logs[0].Extra["source"])
+	require.Equal(t, "operator_review", repository.logs[0].Extra["reason_code"])
+	require.Equal(t, "released", repository.logs[0].Extra["result"])
+}
+
+// MCP OAuth 是机器凭证：只读工具同样可以批量读取邮箱等数据，必须全部入审计并带上 grant。
+func TestAuditRecordsEveryMCPOAuthReadWithGrant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repository := &auditCaptureRepository{}
+	auditService := service.NewAuditLogService(repository, nil)
+	auditService.Start()
+
+	for _, authMethod := range []string{service.AuditAuthMethodMCPOAuth, ""} {
+		router := gin.New()
+		router.Use(func(c *gin.Context) {
+			c.Set(string(ContextKeyUser), AuthSubject{UserID: 77})
+			c.Set(string(ContextKeyUserRole), service.RoleAdmin)
+			if authMethod != "" {
+				c.Set("auth_method", authMethod)
+				SetAuditExtra(c, map[string]any{"mcp_grant_id": "grant-1", "mcp_tool": "admin_list_users"})
+			}
+			c.Next()
+		})
+		router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+		router.GET("/api/v1/admin/users", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"items": []any{}}) })
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/admin/users?search=a", nil))
+		require.Equal(t, http.StatusOK, recorder.Code)
+	}
+	auditService.Stop()
+
+	repository.mu.Lock()
+	logs := append([]*service.AuditLog(nil), repository.logs...)
+	repository.mu.Unlock()
+	require.Len(t, logs, 1, "browser reads stay outside the audit log")
+	require.Equal(t, service.AuditAuthMethodMCPOAuth, logs[0].AuthMethod)
+	require.Equal(t, "admin.users.read", logs[0].Action)
+	require.Equal(t, "grant-1", logs[0].Extra["mcp_grant_id"])
+	require.Equal(t, "admin_list_users", logs[0].Extra["mcp_tool"])
 }

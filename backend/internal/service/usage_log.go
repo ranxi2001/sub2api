@@ -102,6 +102,12 @@ func ApplyLegacyRequestFields(requestType RequestType, fallbackStream bool, fall
 }
 
 type UsageLog struct {
+	SLAExcluded             bool `json:"-"`
+	ProcurementCostSnapshot *ProcurementCostSnapshot
+	CustomerCostDetails     *CustomerCostDetails
+	// Platform snapshots the concrete upstream provider at request time. Gateway
+	// accounts use the resolved request target. Empty is unknown legacy data.
+	Platform  string
 	ID        int64
 	UserID    int64
 	APIKeyID  int64
@@ -152,8 +158,10 @@ type UsageLog struct {
 	CacheCreationTokens int
 	CacheReadTokens     int
 
-	CacheCreation5mTokens int `gorm:"column:cache_creation_5m_tokens"`
-	CacheCreation1hTokens int `gorm:"column:cache_creation_1h_tokens"`
+	CacheCreation5mTokens  int `gorm:"column:cache_creation_5m_tokens"`
+	CacheCreation1hTokens  int `gorm:"column:cache_creation_1h_tokens"`
+	CacheCreation30mTokens int `gorm:"column:cache_creation_30m_tokens"`
+	CacheCreation12hTokens int `gorm:"column:cache_creation_12h_tokens"`
 
 	ImageInputTokens  int
 	ImageInputCost    float64
@@ -180,8 +188,12 @@ type UsageLog struct {
 	NativeCompactionV2 bool
 	DurationMs         *int
 	FirstTokenMs       *int
-	UserAgent          *string
-	IPAddress          *string
+	// QueueWaitMs is nullable pre-forward elapsed time; QueueTiming carries the
+	// measured source and separate server/forward scopes.
+	QueueWaitMs *int
+	QueueTiming *QueueTiming
+	UserAgent   *string
+	IPAddress   *string
 	// SessionID is the explicit client-provided request correlation identifier
 	// (e.g. the session_id / X-Session-Id headers). Nil when the client sent no
 	// valid session header. It is never derived from prompt_cache_key or content.

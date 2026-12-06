@@ -272,6 +272,38 @@ func TestForwardGrokMediaContentRejectsUntrustedSignedURL(t *testing.T) {
 	require.Len(t, upstream.requests, 1)
 }
 
+func TestForwardCompatibleGrokVideoStatusKeepsOutputBehindContentRoute(t *testing.T) {
+	upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse(`{"id":"request-1","object":"video","status":"completed","model":"grok-imagine-video","video_url":"https://media.example/output.mp4","metadata":{"url":"https://relay.example/v1/videos/generations/request-1/content"}}`)}
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+	c, recorder := grokMediaContentTestContext(http.MethodGet, "https://api.example/v1/videos/request-1", nil)
+	result, err := svc.ForwardGrokMedia(context.Background(), c, grokMediaContentTestAccount(), GrokMediaEndpointVideoStatus, "request-1", nil, "")
+	require.NoError(t, err)
+	require.Equal(t, 1, result.VideoCount)
+	require.Equal(t, "request-1", result.ResponseID)
+	for _, field := range []string{"video.url", "video_url", "metadata.url"} {
+		require.Equal(t, "/v1/videos/request-1/content", gjson.Get(recorder.Body.String(), field).String())
+	}
+	require.Equal(t, "completed", gjson.Get(recorder.Body.String(), "status").String())
+	require.NotContains(t, recorder.Body.String(), "media.example")
+	require.NotContains(t, recorder.Body.String(), "relay.example")
+}
+
+func TestForwardCompatibleGrokVideoContentUsesConfiguredAccount(t *testing.T) {
+	upstream := &grokMediaContentUpstreamStub{responses: []*http.Response{
+		grokMediaContentStatusResponse(`{"id":"task-1","object":"video","status":"completed","model":"grok-imagine-video","video_url":"https://media.example/output.mp4","metadata":{"url":"https://relay.example/v1/videos/generations/task-1/content"}}`),
+		{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"video/mp4"}}, Body: io.NopCloser(strings.NewReader("video-payload"))},
+	}}
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+	c, recorder := grokMediaContentTestContext(http.MethodGet, "https://api.example/v1/videos/task-1/content", nil)
+	result, err := svc.ForwardGrokMedia(context.Background(), c, grokMediaContentTestAccount(), GrokMediaEndpointVideoContent, "task-1", nil, "")
+	require.NoError(t, err)
+	require.Equal(t, "video-payload", recorder.Body.String())
+	require.Equal(t, 1, result.VideoCount)
+	require.Len(t, upstream.requests, 2)
+	require.Equal(t, "https://relay.example/v1/videos/task-1/content", upstream.requests[1].URL.String())
+	require.Equal(t, "Bearer upstream-key", upstream.requests[1].Header.Get("Authorization"))
+}
+
 func TestGrokMediaSignedVideoContentURLRejectsDeceptiveOrigins(t *testing.T) {
 	for _, rawURL := range []string{
 		"https://vidgen.x.ai.attacker.invalid/video.mp4",
@@ -322,6 +354,115 @@ func TestForwardGrokVideoStatusRewritesOnlyProtectedContentURL(t *testing.T) {
 	require.Equal(t, "https://vidgen.x.ai/task-1.mp4", gjson.Get(recorder.Body.String(), "video_url").String())
 	require.Equal(t, "9007199254740993", gjson.Get(recorder.Body.String(), "counter").String())
 	require.NotContains(t, recorder.Body.String(), "malicious.invalid")
+}
+
+type grokVideoSourceURLSettingRepoStub struct {
+	grokBaseURLSettingRepoStub
+	lookups int
+}
+
+func (r *grokVideoSourceURLSettingRepoStub) GetValue(ctx context.Context, key string) (string, error) {
+	r.lookups++
+	return r.grokBaseURLSettingRepoStub.GetValue(ctx, key)
+}
+
+func forwardGrokVideoStatusForSourceURLTest(t *testing.T, settings map[string]string, statusBody string) (string, *grokVideoSourceURLSettingRepoStub) {
+	t.Helper()
+	upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse(statusBody)}
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+	var repo *grokVideoSourceURLSettingRepoStub
+	if settings != nil {
+		repo = &grokVideoSourceURLSettingRepoStub{grokBaseURLSettingRepoStub: grokBaseURLSettingRepoStub{values: settings}}
+		svc.settingService = NewSettingService(repo, nil)
+	}
+	c, recorder := grokMediaContentTestContext(http.MethodGet, "https://api.example/v1/videos/request-1", nil)
+
+	_, err := svc.ForwardGrokMedia(
+		context.Background(), c, grokMediaContentTestAccount(),
+		GrokMediaEndpointVideoStatus, "request-1", nil, "",
+	)
+
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	return recorder.Body.String(), repo
+}
+
+func TestForwardGrokVideoStatusAddsSourceURLWhenEnabled(t *testing.T) {
+	body, _ := forwardGrokVideoStatusForSourceURLTest(t,
+		map[string]string{SettingKeyGrokVideoSourceURLEnabled: "true"},
+		`{"status":"done","video":{"url":"https://vidgen.x.ai/xai-vidgen-bucket/xai-video-request-1.mp4","duration":5}}`,
+	)
+
+	require.Equal(t, "/v1/videos/request-1/content", gjson.Get(body, "video.url").String())
+	require.Equal(t, "https://vidgen.x.ai/xai-vidgen-bucket/xai-video-request-1.mp4", gjson.Get(body, "video.source_url").String())
+	require.Equal(t, "5", gjson.Get(body, "video.duration").String())
+}
+
+func TestForwardGrokVideoStatusOmitsSourceURLWhenDisabledOrUnset(t *testing.T) {
+	statusBody := `{"status":"done","video":{"url":"https://vidgen.x.ai/xai-vidgen-bucket/xai-video-request-1.mp4","duration":5}}`
+	for name, settings := range map[string]map[string]string{
+		"disabled":         {SettingKeyGrokVideoSourceURLEnabled: "false"},
+		"missing":          {},
+		"no setting store": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, _ := forwardGrokVideoStatusForSourceURLTest(t, settings, statusBody)
+
+			require.Equal(t, "/v1/videos/request-1/content", gjson.Get(body, "video.url").String())
+			require.False(t, gjson.Get(body, "video.source_url").Exists())
+			require.NotContains(t, body, "vidgen.x.ai")
+		})
+	}
+}
+
+func TestForwardGrokVideoStatusStripsRelayedSourceURLWhenDisabled(t *testing.T) {
+	body, _ := forwardGrokVideoStatusForSourceURLTest(t,
+		map[string]string{SettingKeyGrokVideoSourceURLEnabled: "false"},
+		`{"status":"done","video":{"url":"/v1/videos/request-1/content","source_url":"https://vidgen.x.ai/xai-vidgen-bucket/xai-video-request-1.mp4"}}`,
+	)
+
+	require.Equal(t, "/v1/videos/request-1/content", gjson.Get(body, "video.url").String())
+	require.False(t, gjson.Get(body, "video.source_url").Exists())
+}
+
+func TestForwardGrokVideoStatusForwardsValidatedRelaySourceURL(t *testing.T) {
+	body, _ := forwardGrokVideoStatusForSourceURLTest(t,
+		map[string]string{SettingKeyGrokVideoSourceURLEnabled: "true"},
+		`{"status":"done","video":{"url":"https://relay.example/v1/videos/request-1/content","source_url":"https://vidgen.x.ai/xai-vidgen-bucket/xai-video-request-1.mp4"}}`,
+	)
+
+	require.Equal(t, "/v1/videos/request-1/content", gjson.Get(body, "video.url").String())
+	require.Equal(t, "https://vidgen.x.ai/xai-vidgen-bucket/xai-video-request-1.mp4", gjson.Get(body, "video.source_url").String())
+}
+
+func TestForwardGrokVideoStatusDropsUntrustedSourceURL(t *testing.T) {
+	for _, sourceURL := range []string{
+		"https://vidgen.x.ai.attacker.invalid/video.mp4",
+		"https://vidgen.x.ai" + "@attacker.invalid/video.mp4",
+		"http://vidgen.x.ai/video.mp4",
+		"https://relay.example/v1/videos/request-1/content",
+	} {
+		t.Run(sourceURL, func(t *testing.T) {
+			body, _ := forwardGrokVideoStatusForSourceURLTest(t,
+				map[string]string{SettingKeyGrokVideoSourceURLEnabled: "true"},
+				`{"status":"done","video":{"url":"/v1/videos/request-1/content","source_url":"`+sourceURL+`"}}`,
+			)
+
+			require.Equal(t, "/v1/videos/request-1/content", gjson.Get(body, "video.url").String())
+			require.False(t, gjson.Get(body, "video.source_url").Exists())
+		})
+	}
+}
+
+func TestForwardGrokVideoStatusSkipsSettingLookupWithoutMediaURL(t *testing.T) {
+	statusBody := `{"status":"pending","progress":40}`
+	body, repo := forwardGrokVideoStatusForSourceURLTest(t,
+		map[string]string{SettingKeyGrokVideoSourceURLEnabled: "true"},
+		statusBody,
+	)
+
+	require.JSONEq(t, statusBody, body)
+	require.Zero(t, repo.lookups)
 }
 
 func TestRewriteGrokMediaVideoContentURLsPreservesOtherIDsAndHandlesNestedEscapedID(t *testing.T) {

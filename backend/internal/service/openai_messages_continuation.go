@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,17 @@ type openAICompatSessionResponseBinding struct {
 	TurnState            string
 	ContinuationDisabled bool
 	ExpiresAt            time.Time
+}
+
+type openAICompatContinuationRecoveryKey struct{}
+
+func openAICompatContinuationRecoveryTried(ctx context.Context) bool {
+	tried, _ := ctx.Value(openAICompatContinuationRecoveryKey{}).(bool)
+	return tried
+}
+
+func markOpenAICompatContinuationRecoveryTried(ctx context.Context) context.Context {
+	return context.WithValue(ctx, openAICompatContinuationRecoveryKey{}, true)
 }
 
 func openAICompatContinuationEnabled(account *Account, model string) bool {
@@ -104,44 +116,115 @@ func expandAnthropicCompatResponsesInputToolCallStart(items []apicompat.Response
 	return expandedStart
 }
 
+// Select one error envelope, including JSON encoded in its message. Code and
+// message always come from that same envelope; context fields are never scanned.
+func openAICompatContinuationError(upstreamMsg string, upstreamBody []byte) (code, message string) {
+	body := strings.TrimSpace(string(upstreamBody))
+	if body == "" {
+		body = strings.TrimSpace(upstreamMsg)
+	}
+	for depth := 0; depth < 4; depth++ {
+		if !gjson.Valid(body) {
+			if strings.HasPrefix(body, "{") || strings.HasPrefix(body, "[") {
+				return "", ""
+			}
+			return "", body
+		}
+		envelope := gjson.Parse(body)
+		if envelope.Type == gjson.String {
+			body = strings.TrimSpace(envelope.String())
+			continue
+		}
+		if !envelope.IsObject() {
+			return "", ""
+		}
+		if nested := envelope.Get("error"); nested.Exists() {
+			if nested.Type == gjson.String {
+				// Select only this error string. Encoded envelopes consume the
+				// same depth budget and never inherit outer code/context fields.
+				body = strings.TrimSpace(nested.String())
+				continue
+			}
+			if !nested.IsObject() {
+				return "", ""
+			}
+			envelope = nested
+		}
+		codeValue, messageValue := envelope.Get("code"), envelope.Get("message")
+		if messageValue.Type == gjson.Null {
+			messageValue = envelope.Get("detail")
+		}
+		if (codeValue.Type != gjson.Null && codeValue.Type != gjson.String) ||
+			(messageValue.Type != gjson.Null && messageValue.Type != gjson.String) {
+			return "", ""
+		}
+		code, message = strings.TrimSpace(codeValue.String()), strings.TrimSpace(messageValue.String())
+		if !strings.HasPrefix(message, "{") && !strings.HasPrefix(message, "[") {
+			return code, message
+		}
+		body = message
+	}
+	return "", ""
+}
+
+var openAICompatUnsupportedPreviousResponseParameter = regexp.MustCompile(`(?i)(?:^|[.;:!?\r\n]\s*)unsupported parameter:?\s*['"]?previous_response_id['"]?(?:$|[\s.,;:!?])`)
+var openAICompatUnsupportedPreviousResponseMessage = regexp.MustCompile(`(?i)(?:^|[.;:!?\r\n]\s*)(?:the )?(?:parameter )?['"]?previous_response_id['"]? (?:is (?:not supported|only supported on responses websocket|not available for this user)|requires an openai api-key account for http requests)(?:$|[\s.,;:!?])`)
+
 func isOpenAICompatPreviousResponseNotFound(statusCode int, upstreamMsg string, upstreamBody []byte) bool {
 	if statusCode != http.StatusBadRequest && statusCode != http.StatusNotFound {
 		return false
 	}
-	check := func(s string) bool {
-		lower := strings.ToLower(strings.TrimSpace(s))
-		return strings.Contains(lower, "previous_response_not_found") ||
-			lower == "previous_response_id is not available for this user" ||
-			(strings.Contains(lower, "previous response") && strings.Contains(lower, "not found")) ||
-			(strings.Contains(lower, "unsupported parameter") && strings.Contains(lower, "previous_response_id"))
+	code, message := openAICompatContinuationError(upstreamMsg, upstreamBody)
+	lower := strings.ToLower(message)
+	return strings.EqualFold(code, "previous_response_not_found") ||
+		strings.Contains(lower, "previous_response_not_found") ||
+		lower == "previous_response_id is not available for this user" ||
+		previousResponseAnchorLost(lower) ||
+		openAICompatUnsupportedPreviousResponseParameter.MatchString(message)
+}
+
+// previousResponseAnchorLost 判断上游这句「上一轮 response 我这边没有了」的具体措辞。
+// 各家兼容型中转的说法并不统一：codex 原生回 previous_response_not_found，
+// vip.mdkj.lol 这类中转回的是 "The previous response is unavailable for continuation.
+// Resend the complete conversation context."。只要确认锚点失效，就应该丢弃续接、
+// 带完整上下文重试一次，而不是把这个 400 直接抛给客户——排查时见过一个客户端
+// 因此连续几个小时每一轮都失败。
+func previousResponseAnchorLost(lower string) bool {
+	for _, predicate := range []string{
+		"not found",
+		"is not found",
+		"is unavailable",
+		"has expired",
+		"is expired",
+		"is no longer available",
+		"cannot be found",
+		"does not exist",
+		"is missing",
+	} {
+		// The predicate must describe the response itself, not a model/tool
+		// mentioned elsewhere in the sentence. Require a complete clause so
+		// "previous response is missing a tool definition" is not anchor loss.
+		_, suffix, found := strings.Cut(lower, "previous response "+predicate)
+		if !found {
+			continue
+		}
+		if suffix == "" || strings.ContainsAny(suffix[:1], ".,;:!?\r\n") {
+			return true
+		}
+		if predicate == "is unavailable" && (suffix == " for continuation" || strings.HasPrefix(suffix, " for continuation.")) {
+			return true
+		}
 	}
-	if check(upstreamMsg) || check(string(upstreamBody)) {
-		return true
-	}
-	return check(gjson.GetBytes(upstreamBody, "error.code").String()) ||
-		check(gjson.GetBytes(upstreamBody, "error.message").String())
+	return false
 }
 
 func isOpenAICompatPreviousResponseUnsupported(statusCode int, upstreamMsg string, upstreamBody []byte) bool {
 	if statusCode != http.StatusBadRequest {
 		return false
 	}
-	check := func(s string) bool {
-		lower := strings.ToLower(strings.TrimSpace(s))
-		if !strings.Contains(lower, "previous_response_id") {
-			return false
-		}
-		return strings.Contains(lower, "unsupported parameter") ||
-			strings.Contains(lower, "only supported on responses websocket") ||
-			strings.Contains(lower, "not supported") ||
-			strings.Contains(lower, "is not available for this user") ||
-			strings.Contains(lower, "requires an openai api-key account for http requests")
-	}
-	if check(upstreamMsg) || check(string(upstreamBody)) {
-		return true
-	}
-	return check(gjson.GetBytes(upstreamBody, "error.code").String()) ||
-		check(gjson.GetBytes(upstreamBody, "error.message").String())
+	_, message := openAICompatContinuationError(upstreamMsg, upstreamBody)
+	return openAICompatUnsupportedPreviousResponseParameter.MatchString(message) ||
+		openAICompatUnsupportedPreviousResponseMessage.MatchString(message)
 }
 
 func openAICompatSessionResponseKey(c *gin.Context, account *Account, promptCacheKey string) string {

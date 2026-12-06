@@ -1,0 +1,147 @@
+name: Claude recovery terminal acceptance
+
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - '.github/workflows/claude-recovery-terminal-acceptance.yml'
+      - '.github/scripts/claude-recovery-terminal-evidence.py'
+      - 'backend/internal/handler/gateway_claude_recovery_terminal_test.go'
+      - 'backend/internal/handler/gateway_claude_initial_safety_test.go'
+      - 'backend/internal/service/claude_tool_recovery*'
+      - 'backend/internal/service/gateway_forward.go'
+      - 'backend/internal/service/gateway_upstream_response.go'
+      - 'backend/internal/service/gateway_anthropic_passthrough.go'
+      - 'backend/internal/service/openai_gateway_messages_anthropic_native.go'
+      - 'backend/internal/handler/gateway_handler.go'
+      - 'backend/internal/handler/failover_loop.go'
+      - 'backend/go.mod'
+      - 'backend/go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-terminal-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [red, green]
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      BASELINE_SHA: c1686a3439843c212cc7dfdfed043a09cb9a0411
+      HISTORICAL_ORACLE_SHA: 239c40186d43cd78f35a33345327a9f71bc345ad
+      MODE: ${{ matrix.mode }}
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Isolate exact candidate and historical production blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/claude-terminal-$MODE-evidence"
+          target="$RUNNER_TEMP/claude-terminal-$MODE"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          oracle_sha="$CANDIDATE_SHA"
+          # The historical recovery RED must retain its coherent pre-payload
+          # production and oracle contract. GREEN always runs current tests.
+          if [ "$MODE" = red ]; then oracle_sha="$HISTORICAL_ORACLE_SHA"; fi
+          git worktree add --detach "$target" "$oracle_sha"
+          test "$(git -C "$target" rev-parse HEAD)" = "$oracle_sha"
+          printf 'oracle_sha=%s\n' "$oracle_sha" > "$evidence/oracle-identity.txt"
+          printf 'candidate=%s\nbaseline=%s\nmode=%s\n' "$CANDIDATE_SHA" "$BASELINE_SHA" "$MODE" > "$evidence/identity.txt"
+          git rev-parse HEAD HEAD^{tree} >> "$evidence/identity.txt"
+          production=(backend/internal/service/claude_tool_recovery_stream.go backend/internal/service/gateway_forward.go backend/internal/service/gateway_upstream_response.go)
+          for path in "${production[@]}"; do
+            baseline="$(git rev-parse "$BASELINE_SHA:$path")"
+            candidate="$(git rev-parse "$CANDIDATE_SHA:$path")"
+            expected="$candidate"
+            if [ "$MODE" = red ]; then
+              git show "$BASELINE_SHA:$path" > "$target/$path"
+              expected="$baseline"
+            fi
+            actual="$(git -C "$target" hash-object "$path")"
+            test "$actual" = "$expected"
+            printf '%s baseline=%s candidate=%s actual=%s\n' "$path" "$baseline" "$candidate" "$actual" >> "$evidence/production-blobs.txt"
+          done
+          oracles=(backend/internal/handler/gateway_claude_recovery_terminal_test.go backend/internal/service/claude_tool_recovery_test.go backend/internal/service/claude_tool_recovery_delivery_test.go .github/scripts/claude-recovery-terminal-evidence.py .github/workflows/claude-recovery-terminal-acceptance.yml)
+          oracles+=(backend/internal/handler/gateway_claude_initial_safety_test.go)
+          for path in "${oracles[@]}"; do
+            blob="$(git rev-parse "$oracle_sha:$path")"
+            test "$(git -C "$target" hash-object "$path")" = "$blob"
+            printf '%s %s\n' "$blob" "$path" >> "$evidence/oracle-blobs.txt"
+          done
+          git -C "$target" diff --name-only | sort > "$evidence/changed-paths.txt"
+          if [ "$MODE" = red ]; then
+            printf '%s\n' "${production[@]}" | sort > "$evidence/expected-paths.txt"
+          else
+            : > "$evidence/expected-paths.txt"
+          fi
+          cmp "$evidence/expected-paths.txt" "$evidence/changed-paths.txt"
+          test -z "$(git -C "$target" ls-files --others --exclude-standard)"
+          git -C "$target" diff --binary > "$evidence/production.diff"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Verify toolchain
+        run: |
+          set -euo pipefail
+          go version | tee "$RUNNER_TEMP/claude-terminal-$MODE-evidence/go-version.txt"
+          go version | grep -q 'go1.27.4'
+      - name: Run unchanged oracle and verify every leaf
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/claude-terminal-$MODE-evidence"
+          target="$RUNNER_TEMP/claude-terminal-$MODE"
+          args=(go test -p=2 -tags=unit -count=1 -json -timeout=10m)
+          if [ "$MODE" = green ]; then
+            args+=(-race ./internal/handler ./internal/service -run '^Test(GatewayMessagesClaudeRecovery(TerminalBudget|Compatibility)|GatewayMessagesClaudeInitialSafetyRejection|ClaudeToolRecovery.*)$')
+          else
+            args+=(./internal/handler -run '^TestGatewayMessagesClaudeRecovery(TerminalBudget|Compatibility)$')
+          fi
+          printf 'cd %q\n' "$target/backend" > "$evidence/command.txt"
+          printf '%q ' "${args[@]}" >> "$evidence/command.txt"
+          printf '\n' >> "$evidence/command.txt"
+          set +e
+          (cd "$target/backend" && "${args[@]}") > "$evidence/test.jsonl" 2> "$evidence/test.stderr"
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$evidence/exitcode.txt"
+          cat "$evidence/test.jsonl"
+          cat "$evidence/test.stderr"
+          python3 .github/scripts/claude-recovery-terminal-evidence.py "$MODE" "$evidence" | tee "$evidence/verdict.json"
+      - name: Confirm unchanged execution boundary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/claude-terminal-$MODE-evidence"
+          target="$RUNNER_TEMP/claude-terminal-$MODE"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          git -C "$target" diff --binary > "$evidence/after.diff"
+          cmp "$evidence/production.diff" "$evidence/after.diff"
+          test -z "$(git -C "$target" ls-files --others --exclude-standard)"
+      - name: Upload raw evidence for the exact candidate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-terminal-${{ matrix.mode }}-${{ env.CANDIDATE_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/claude-terminal-${{ matrix.mode }}-evidence
+          if-no-files-found: error
+          retention-days: 14

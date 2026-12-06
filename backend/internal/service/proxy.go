@@ -14,11 +14,14 @@ const (
 )
 
 type Proxy struct {
+	// RequireValid is account-owned runtime policy, never a proxy setting.
+	RequireValid   bool `json:"-"`
 	ID             int64
 	Name           string
 	Protocol       string
 	Host           string
 	Port           int
+	MihomoNodeID   string
 	Username       string
 	Password       string
 	Status         string
@@ -40,6 +43,9 @@ func (p *Proxy) IsExpired(now time.Time) bool {
 }
 
 func (p *Proxy) URL() string {
+	if p.RequireValid && !IsInitialStaticProxy(p, time.Now()) {
+		return blockedInitialProxyURL
+	}
 	u := &url.URL{
 		Scheme: p.Protocol,
 		Host:   net.JoinHostPort(p.Host, strconv.Itoa(p.Port)),
@@ -51,6 +57,7 @@ func (p *Proxy) URL() string {
 }
 
 type ProxyWithAccountCount struct {
+	OAuthUsageToday int64
 	Proxy
 	AccountCount   int64
 	LatencyMs      *int64
@@ -66,6 +73,7 @@ type ProxyWithAccountCount struct {
 	QualityGrade   string
 	QualitySummary string
 	QualityChecked *int64
+	LatencyChecked *time.Time
 }
 
 type ProxyAccountSummary struct {

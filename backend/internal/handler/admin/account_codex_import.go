@@ -22,6 +22,7 @@ import (
 const codexImportClockSkewSeconds int64 = 120
 
 type CodexSessionImportRequest struct {
+	InitializeOpenAITwoFA   bool           `json:"initialize_openai_two_fa"`
 	Content                 string         `json:"content"`
 	Contents                []string       `json:"contents"`
 	Name                    string         `json:"name"`
@@ -37,6 +38,7 @@ type CodexSessionImportRequest struct {
 	CredentialExtras        map[string]any `json:"credential_extras"`
 	Extra                   map[string]any `json:"extra"`
 	UpdateExisting          *bool          `json:"update_existing"`
+	SkipExisting            bool           `json:"skip_existing"`
 	SkipDefaultGroupBind    *bool          `json:"skip_default_group_bind"`
 	ConfirmMixedChannelRisk *bool          `json:"confirm_mixed_channel_risk"`
 }
@@ -76,6 +78,7 @@ type codexImportAccount struct {
 	AccessToken     string
 	RefreshToken    string
 	IDToken         string
+	ClientID        string
 	Email           string
 	AccountID       string
 	UserID          string
@@ -254,6 +257,18 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 		markCodexIdentitySeen(seenIdentity, item.IdentityKeys, entry.Index, item.UserID)
 
 		existing, matchedKey := index.Find(item.IdentityKeys, item.UserID)
+		if existing == nil && item.ClientID == "" && item.RefreshToken == "" {
+			// Reimporting the exact same AT without metadata may retain its known
+			// client/RT. Never use this fallback for a new token or explicit client.
+			existing, matchedKey = index.Find([]string{"access-only:" + codexTokenFingerprint(item.AccessToken)}, item.UserID)
+		}
+		if existing != nil && req.SkipExisting {
+			result.Skipped++
+			result.Items = append(result.Items, CodexSessionImportItem{
+				Index: entry.Index, Name: accountName, Action: "skipped", AccountID: existing.ID,
+			})
+			continue
+		}
 		if existing != nil && updateExisting {
 			if strings.HasPrefix(matchedKey, "account:") && item.UserID != "" &&
 				codexCredentialString(existing.Credentials, "chatgpt_user_id") == "" {
@@ -328,7 +343,12 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 			continue
 		}
 
+		source := service.OAuthImportJSON
+		if req.InitializeOpenAITwoFA && !item.IsAgentIdentity {
+			source = service.OAuthImportTwoFA
+		}
 		account, createErr := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
+			OAuthImportSource:     source,
 			Name:                  accountName,
 			Notes:                 req.Notes,
 			Platform:              service.PlatformOpenAI,
@@ -538,26 +558,44 @@ func normalizeCodexImportEntry(entry codexImportEntry) (*codexImportAccount, err
 			return item, nil
 		}
 		item.AccessToken = firstCodexString(raw,
+			[]string{"session_info", "access_token"},
 			[]string{"tokens", "access_token"},
 			[]string{"tokens", "accessToken"},
+			[]string{"credentials", "access_token"},
 			[]string{"access_token"},
 			[]string{"accessToken"},
 			[]string{"token"},
 		)
 		item.RefreshToken = firstCodexString(raw,
+			[]string{"session_info", "refresh_token"},
 			[]string{"tokens", "refresh_token"},
 			[]string{"tokens", "refreshToken"},
+			[]string{"credentials", "refresh_token"},
 			[]string{"refresh_token"},
 			[]string{"refreshToken"},
 		)
 		item.IDToken = firstCodexString(raw,
+			[]string{"session_info", "id_token"},
 			[]string{"tokens", "id_token"},
 			[]string{"tokens", "idToken"},
+			[]string{"credentials", "id_token"},
 			[]string{"id_token"},
 			[]string{"idToken"},
 		)
+		item.ClientID = firstCodexString(raw,
+			[]string{"session_info", "client_id"},
+			[]string{"tokens", "client_id"},
+			[]string{"credentials", "client_id"},
+			[]string{"client_id"},
+			[]string{"clientId"},
+		)
 		item.Email = firstCodexString(raw, []string{"email"}, []string{"user", "email"})
 		item.AccountID = firstCodexString(raw,
+			[]string{"user_info", "chatgpt_account_id"},
+			[]string{"session_info", "chatgpt_account_id"},
+			[]string{"tokens", "chatgpt_account_id"},
+			[]string{"tokens", "account_id"},
+			[]string{"credentials", "chatgpt_account_id"},
 			[]string{"chatgpt_account_id"},
 			[]string{"chatgptAccountId"},
 			[]string{"account_id"},
@@ -567,6 +605,7 @@ func normalizeCodexImportEntry(entry codexImportEntry) (*codexImportAccount, err
 			[]string{"account", "chatgpt_account_id"},
 		)
 		item.UserID = firstCodexString(raw,
+			[]string{"credentials", "chatgpt_user_id"},
 			[]string{"chatgpt_user_id"},
 			[]string{"chatgptUserId"},
 			[]string{"user_id"},
@@ -598,8 +637,10 @@ func normalizeCodexImportEntry(entry codexImportEntry) (*codexImportAccount, err
 			item.Extra["session_expires_at"] = sessionExpiresAt.Format(time.RFC3339)
 		}
 		if tokenExpiresAt, ok := firstCodexTime(raw,
+			[]string{"session_info", "expires_at"},
 			[]string{"tokens", "expires_at"},
 			[]string{"tokens", "expiresAt"},
+			[]string{"credentials", "expires_at"},
 			[]string{"expires_at"},
 			[]string{"expiresAt"},
 		); ok {
@@ -629,6 +670,11 @@ func normalizeCodexImportEntry(entry codexImportEntry) (*codexImportAccount, err
 		item.Credentials["refresh_token"] = item.RefreshToken
 		item.Credentials["client_id"] = openai.ClientID
 	}
+	// The refresh token belongs to the issuing OAuth client (for example Excel).
+	// Keep the legacy Codex default only when no client identity was supplied.
+	if item.ClientID != "" {
+		item.Credentials["client_id"] = item.ClientID
+	}
 	if item.IDToken != "" {
 		item.Credentials["id_token"] = item.IDToken
 		_ = enrichCodexImportAccountFromJWT(item, item.IDToken, false, now)
@@ -652,6 +698,7 @@ func normalizeCodexImportEntry(entry codexImportEntry) (*codexImportAccount, err
 	fingerprint := codexTokenFingerprint(item.AccessToken)
 	item.Extra["access_token_sha256"] = fingerprint
 	item.IdentityKeys = buildCodexImportIdentityKeys(item.AccountID, item.UserID, item.Email, item.AccessToken, item.RefreshToken)
+	item.IdentityKeys = scopeCodexOAuthIdentityKeys(item.IdentityKeys, item.ClientID, item.AccountID)
 	item.Name = buildCodexImportAccountName(item, entry.Index)
 
 	return item, nil
@@ -908,14 +955,16 @@ func buildCodexAgentIdentityKeys(accountID string) []string {
 	return []string{"account:" + accountID}
 }
 
-// buildCodexStoredIdentityKeys 生成存量账号索引键，保留 user/account 维度，
-// 让 accessToken-only 账号后续升级为完整 OAuth 时仍能命中并更新原账号。
+// buildCodexStoredIdentityKeys 生成存量账号索引键，按 workspace/account
+// 和 user 组合隔离身份，避免同一用户在不同 workspace 的账号误合并。
 func buildCodexStoredIdentityKeys(accountID, userID, email, accessToken string) []string {
 	keys := make([]string, 0, 3)
 	accountID = strings.TrimSpace(accountID)
 	userID = strings.TrimSpace(userID)
 	accessToken = strings.TrimSpace(accessToken)
-	if userID != "" {
+	if accountID != "" && userID != "" {
+		keys = append(keys, "account_user:"+codexCompositeIdentityKey(accountID, userID))
+	} else if userID != "" {
 		keys = append(keys, "user:"+userID)
 	}
 	if accountID == "" && userID == "" {
@@ -930,6 +979,28 @@ func buildCodexStoredIdentityKeys(accountID, userID, email, accessToken string) 
 		keys = append(keys, "account:"+accountID)
 	}
 	return keys
+}
+
+// Non-Codex sessions must not overwrite the same user's Codex account, or a
+// session belonging to a different workspace. Omitted/default client IDs retain
+// the existing Codex matching behavior. Keep key kinds for member conflict checks.
+func scopeCodexOAuthIdentityKeys(keys []string, clientID, accountID string) []string {
+	clientID = strings.TrimSpace(clientID)
+	if clientID == "" || clientID == openai.ClientID {
+		return keys
+	}
+	scope, _ := json.Marshal([]string{clientID, strings.TrimSpace(accountID)})
+	prefix := codexTokenFingerprint(string(scope)) + ":"
+	scoped := make([]string, 0, len(keys))
+	for _, key := range keys {
+		kind, identity, _ := strings.Cut(key, ":")
+		scoped = append(scoped, kind+":"+prefix+identity)
+	}
+	return scoped
+}
+
+func codexCompositeIdentityKey(accountID, userID string) string {
+	return fmt.Sprintf("%d:%s%d:%s", len(accountID), accountID, len(userID), userID)
 }
 
 func buildCodexAccountIndex(accounts []service.Account) *codexAccountIndex {
@@ -959,6 +1030,12 @@ func (i *codexAccountIndex) Add(account service.Account) {
 		codexCredentialString(account.Credentials, "email"),
 		codexCredentialString(account.Credentials, "access_token"),
 	)
+	keys = scopeCodexOAuthIdentityKeys(keys,
+		codexCredentialString(account.Credentials, "client_id"),
+		codexCredentialString(account.Credentials, "chatgpt_account_id"))
+	if token := codexCredentialString(account.Credentials, "access_token"); token != "" {
+		keys = append(keys, "access-only:"+codexTokenFingerprint(token))
+	}
 	orderedKeys := make([]string, 0, len(keys)+1)
 	accountKeys := make(map[string]struct{}, len(keys)+1)
 	for _, key := range keys {
@@ -1098,7 +1175,9 @@ func mergeCodexImportCredentials(existing, incoming map[string]any, item *codexI
 	if strings.TrimSpace(item.RefreshToken) == "" {
 		if codexCredentialString(existing, "refresh_token") == "" {
 			delete(out, "refresh_token")
-			delete(out, "client_id")
+			if item.ClientID == "" {
+				delete(out, "client_id")
+			}
 		} else {
 			out["refresh_token"] = existing["refresh_token"]
 			if clientID, ok := existing["client_id"]; ok {

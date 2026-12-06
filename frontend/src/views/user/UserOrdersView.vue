@@ -1,5 +1,5 @@
 <template>
-  <AppLayout>
+  <component :is="embedded ? 'section' : AppLayout">
     <div class="space-y-4">
       <!-- Filters -->
       <div class="card p-4">
@@ -9,13 +9,18 @@
             <button @click="fetchOrders" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
               <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
             </button>
-            <button class="btn btn-primary" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
+            <button v-if="!embedded" class="btn btn-primary" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
           </div>
         </div>
       </div>
 
+      <div v-if="loadError" role="alert" class="rounded-xl border border-red-300 p-4 text-sm text-red-700 dark:text-red-300">
+        {{ loadError }}
+        <button class="btn btn-secondary ml-2" :disabled="loading" @click="fetchOrders">{{ t('common.tryAgain') }}</button>
+      </div>
+
       <!-- Table -->
-      <OrderTable :orders="orders" :loading="loading">
+      <OrderTable v-if="orders.length || !loadError" :orders="orders" :loading="loading">
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
             <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
@@ -77,11 +82,11 @@
         </div>
       </template>
     </BaseDialog>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores'
@@ -95,10 +100,14 @@ import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
 
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const { t } = useI18n()
 const router = useRouter()
 const appStore = useAppStore()
 
+const loadError = ref('')
+let requestSequence = 0
+onBeforeUnmount(() => { requestSequence++ })
 const loading = ref(false)
 const actionLoading = ref(false)
 const orders = ref<PaymentOrder[]>([])
@@ -118,19 +127,26 @@ const statusFilters = computed(() => [
 ])
 
 async function fetchOrders() {
+  // Adapted from kiss-kedaya/sub2api 7c17e8a01 loadBillingData: discard stale generations.
+  const sequence = ++requestSequence
+  const isStale = () => sequence !== requestSequence
   loading.value = true
+  loadError.value = ''
   try {
     const res = await paymentAPI.getMyOrders({
       page: pagination.page,
       page_size: pagination.page_size,
       status: currentFilter.value || undefined,
     })
+    if (isStale()) return
     orders.value = res.data.items || []
     pagination.total = res.data.total || 0
   } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+    if (isStale()) return
+    loadError.value = extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))
+    appStore.showError(loadError.value)
   } finally {
-    loading.value = false
+    if (!isStale()) loading.value = false
   }
 }
 

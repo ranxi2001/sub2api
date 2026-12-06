@@ -139,6 +139,7 @@ func appendUsageLogModelQueryFilter(query string, args []any, model string, sour
 }
 
 type usageLogRepository struct {
+	configuredTimezone
 	client *dbent.Client
 	sql    sqlExecutor
 	db     *sql.DB

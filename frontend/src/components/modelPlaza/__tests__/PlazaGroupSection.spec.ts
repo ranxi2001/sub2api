@@ -1,3 +1,4 @@
+import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import PlazaGroupSection from '../PlazaGroupSection.vue'
@@ -68,6 +69,8 @@ function group(overrides: Partial<ModelPlazaGroup> = {}): ModelPlazaGroup {
     is_exclusive: false,
     image_rate_independent: false,
     image_rate_multiplier: 1,
+    video_rate_independent: false,
+    video_rate_multiplier: 1,
     long_context_pricing_enabled: true,
     models: [ladderModel(2)],
     ...overrides
@@ -90,6 +93,22 @@ function mountSection(g: ModelPlazaGroup) {
 const NOTE = 'modelPlaza.detail.longContextDisabledNote'
 
 describe('PlazaGroupSection 长上下文说明', () => {
+  it('passes display currency to the table without changing group rates', async () => {
+    const wrapper = mountSection(group({ rate_multiplier: 0.5 }))
+    const priceDisplay = { usdToCny: 7, settings: defaultPlazaCurrencySettings() }
+    await wrapper.setProps({ priceDisplay })
+    expect(wrapper.findComponent(PlazaModelPricingTable).props()).toMatchObject({ priceDisplay, rateMultiplier: 0.5 })
+    wrapper.unmount()
+  })
+
+  it('passes video-specific rates to the pricing table', () => {
+    const wrapper = mountSection(group({ video_rate_independent: true, video_rate_multiplier: 0 }))
+    expect(wrapper.findComponent(PlazaModelPricingTable).props()).toMatchObject({
+      videoRateIndependent: true,
+      videoRateMultiplier: 0
+    })
+    wrapper.unmount()
+  })
   it('分组关闭阶梯且组内有官方阶梯模型时显示说明', () => {
     const wrapper = mountSection(group({ long_context_pricing_enabled: false }))
     expect(wrapper.text()).toContain(NOTE)

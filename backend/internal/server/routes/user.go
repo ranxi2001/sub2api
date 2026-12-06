@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"strings"
+
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -24,11 +26,43 @@ func RegisterUserRoutes(
 	authenticated.Use(panelRateLimiter.Global())
 	// 用户管理面变更类操作入审计（含 TOTP 启用/禁用、step-up 验证、密码修改等安全事件）
 	authenticated.Use(gin.HandlerFunc(auditLog))
+	if h.QQBot != nil {
+		bot := authenticated.Group("/user/qqbot")
+		bot.GET("/binding", h.QQBot.Binding)
+		bot.POST("/binding-code", panelRateLimiter.Heavy(), h.QQBot.CreateBindingCode)
+		bot.POST("/binding-confirm", h.QQBot.ConfirmBinding)
+	}
+	if h.Lottery != nil {
+		lottery := authenticated.Group("/lottery")
+		lottery.Use(handler.LotteryVisitorContext)
+		lottery.GET("/pools", h.Lottery.Pools)
+		lottery.GET("/pools/:id/invite", h.Lottery.InviteLink)
+		lottery.POST("/invitations/claim", h.Lottery.ClaimInvitation)
+		lottery.POST("/pools/:id/draw", h.Lottery.Draw)
+		lottery.GET("/records", h.Lottery.Records)
+	}
 	{
 		// 用户接口
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			user.GET("/auto-credit", h.User.GetMyAutoCredit)
+			if h.Admin != nil && h.Admin.Setting != nil {
+				user.GET("/key-risks", h.Admin.Setting.GetMyKeyRisks)
+				user.POST("/key-risks/:id/acknowledge", h.Admin.Setting.AcknowledgeMyKeyRisk)
+			}
+			if h.Admin != nil && h.Admin.PromptAudit != nil {
+				user.GET("/security/summary", h.Admin.PromptAudit.MyPenaltySummary)
+				user.GET("/security/events", h.Admin.PromptAudit.MyPenaltyEvents)
+				user.GET("/security/events/:id", h.Admin.PromptAudit.MyPenaltyEvent)
+			}
+			if h.MCPOAuth != nil {
+				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)
+				user.GET("/mcp/grants", h.MCPOAuth.ListGrants)
+				user.DELETE("/mcp/grants/:id", h.MCPOAuth.RevokeGrant)
+				user.GET("/mcp/authorize", h.MCPOAuth.Preview)
+				user.POST("/mcp/authorize", h.MCPOAuth.Decide)
+			}
 			user.PUT("/password", h.User.ChangePassword)
 			user.PUT("", h.User.UpdateProfile)
 			user.GET("/aff", h.User.GetAffiliate)
@@ -75,7 +109,15 @@ func RegisterUserRoutes(
 		// API Key管理
 		keys := authenticated.Group("/keys")
 		{
-			keys.GET("", h.APIKey.List)
+			keys.GET("", func(c *gin.Context) {
+				if strings.EqualFold(strings.TrimSpace(c.Query("sort_by")), "usage") {
+					panelRateLimiter.Heavy()(c)
+					return
+				}
+				c.Next()
+			}, h.APIKey.List)
+			// 必须在动态 /:id 路由之前注册，避免被参数路由吞掉。
+			keys.GET("/concurrency", h.APIKey.GetConcurrencyQueue)
 			keys.GET("/:id", h.APIKey.GetByID)
 			keys.POST("", h.APIKey.Create)
 			keys.PUT("/:id", h.APIKey.Update)
@@ -100,9 +142,11 @@ func RegisterUserRoutes(
 		usage.Use(panelRateLimiter.Heavy())
 		{
 			usage.GET("", h.Usage.List)
+			usage.POST("/settled-debits", h.Usage.SettledDebits)
 			usage.GET("/errors", h.Usage.ListErrors)
 			usage.GET("/errors/:id", h.Usage.GetErrorDetail)
 			usage.GET("/:id", h.Usage.GetByID)
+			usage.GET("/filter-options", h.Usage.ObserverFilterOptions)
 			usage.GET("/stats", h.Usage.Stats)
 			// User dashboard endpoints
 			usage.GET("/dashboard/stats", h.Usage.DashboardStats)
@@ -117,6 +161,18 @@ func RegisterUserRoutes(
 		{
 			announcements.GET("", h.Announcement.List)
 			announcements.POST("/:id/read", h.Announcement.MarkRead)
+		}
+
+		// 网站工单（关闭时 service 返回 SUPPORT_TICKET_DISABLED）
+		tickets := authenticated.Group("/support-tickets")
+		{
+			tickets.GET("", h.SupportTicket.List)
+			tickets.POST("", h.SupportTicket.Create)
+			tickets.GET("/summary", h.SupportTicket.Summary)
+			tickets.GET("/:id", h.SupportTicket.Get)
+			tickets.POST("/:id/messages", h.SupportTicket.Reply)
+			tickets.POST("/:id/close", h.SupportTicket.Close)
+			tickets.POST("/:id/reopen", h.SupportTicket.Reopen)
 		}
 
 		// 卡密兑换
@@ -142,6 +198,13 @@ func RegisterUserRoutes(
 			monitors.GET("/:id/status", h.ChannelMonitor.GetStatus)
 		}
 
+		// 鹈鹕测智展示（用户只读；功能关闭时返回空画廊）
+		showcase := authenticated.Group("/pelican-showcase")
+		{
+			showcase.GET("", h.PelicanShowcase.List)
+			showcase.GET("/items/:id", h.PelicanShowcase.GetItem)
+		}
+
 		// V2 passive views require feature on + mode=v2.
 		monitorV2 := authenticated.Group("/channel-monitor-v2")
 		monitorV2.Use(panelRateLimiter.Heavy())
@@ -153,6 +216,15 @@ func RegisterUserRoutes(
 			monitorV2.GET("/matrix", h.ChannelMonitorV2.Matrix)
 			monitorV2.GET("/errors", h.ChannelMonitorV2.Errors)
 			monitorV2.GET("/users", h.ChannelMonitorV2.Users)
+		}
+
+		// V3 component status page requires feature on + mode=v3.
+		monitorV3 := authenticated.Group("/channel-monitor-v3")
+		monitorV3.Use(panelRateLimiter.Heavy())
+		monitorV3.Use(channelMonitorModeV3Guard(settingService))
+		{
+			monitorV3.GET("/status", h.ChannelMonitorV3.Status)
+			monitorV3.GET("/incidents", h.ChannelMonitorV3.Incidents)
 		}
 	}
 }

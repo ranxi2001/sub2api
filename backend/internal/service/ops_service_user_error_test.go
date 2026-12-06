@@ -41,7 +41,7 @@ func TestListUserErrorRequests_ForcesScopeAndRedacts(t *testing.T) {
 	svc := &OpsService{opsRepo: stub}
 	uid := int64(42)
 	kid := int64(7)
-	in := &OpsErrorLogFilter{UserID: nil, View: "errors", Phase: "upstream", APIKeyID: &kid}
+	in := &OpsErrorLogFilter{UserID: nil, View: "errors", Phase: "upstream", APIKeyID: &kid, UsageInsights: true, InsightsOnly: true, ReportKey: "admin-group", ReasonKey: "admin-reason", ErrorCode: "admin-code", ReportBalanceMode: "all"}
 	out, err := svc.ListUserErrorRequests(context.Background(), uid, in)
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +61,9 @@ func TestListUserErrorRequests_ForcesScopeAndRedacts(t *testing.T) {
 	// 强制清空 Phase（防止 "upstream" 绕过 status>=400 子句 + 与 ErrorPhasesAny 双重约束）
 	if stub.gotFilter.Phase != "" {
 		t.Fatalf("Phase not cleared: %q", stub.gotFilter.Phase)
+	}
+	if stub.gotFilter.UsageInsights || stub.gotFilter.InsightsOnly || stub.gotFilter.ReportKey != "" || stub.gotFilter.ReasonKey != "" || stub.gotFilter.ErrorCode != "" || stub.gotFilter.ReportBalanceMode != "" {
+		t.Fatal("admin-only report fields leaked into the user reader")
 	}
 	// APIKeyID 透传保留（用户可按自己 key 过滤；越权由 user_id AND api_key_id 双重防护）
 	if stub.gotFilter.APIKeyID == nil || *stub.gotFilter.APIKeyID != kid {
@@ -84,6 +87,7 @@ func TestGetUserErrorRequestDetail_OwnershipEnforced(t *testing.T) {
 	detail := &OpsErrorLogDetail{
 		OpsErrorLog: OpsErrorLog{
 			ID:              42,
+			RequestID:       "req-owned-error",
 			Phase:           "upstream",
 			Type:            "api_error",
 			Model:           "gpt-4",
@@ -121,6 +125,9 @@ func TestGetUserErrorRequestDetail_OwnershipEnforced(t *testing.T) {
 	}
 	if got2 == nil {
 		t.Fatal("expected non-nil detail for legitimate access")
+	}
+	if got2.RequestID != "req-owned-error" {
+		t.Fatalf("owned request ID missing: %q", got2.RequestID)
 	}
 	if got2.ID != 42 {
 		t.Errorf("want ID=42, got %d", got2.ID)

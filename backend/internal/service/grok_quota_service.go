@@ -172,7 +172,7 @@ func (s *GrokQuotaService) probeUsage(ctx context.Context, accountID int64) (*Gr
 		applyGrokCLIHeaders(req.Header)
 	}
 	// 探测请求与真实转发保持同一套账号级请求头覆写，避免探测通过但转发失败。
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverridesWithContext(req.Context(), req.Header)
 
 	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, maxInt(account.Concurrency, 1))
 	if err != nil {
@@ -391,7 +391,7 @@ func (s *GrokQuotaService) fetchBilling(
 		}
 		xai.ApplyCLIBillingHeaders(req, token)
 		// billing 探测与真实转发保持同一套账号级请求头覆写。
-		account.ApplyHeaderOverrides(req.Header)
+		account.ApplyHeaderOverridesWithContext(req.Context(), req.Header)
 		resp, requestErr := s.httpUpstream.Do(req, proxyURL, account.ID, maxInt(account.Concurrency, 2))
 
 		statusCode := 0
@@ -503,7 +503,10 @@ func (s *GrokQuotaService) prepareProbe(ctx context.Context, accountID int64) (*
 	}
 	proxyURL := s.resolveProxyURL(ctx, account)
 
-	token, err := s.tokenProvider.GetAccessToken(ctx, account)
+	// Quota diagnostics must remain available while scheduling is paused (for
+	// example after a 402). Use the same credential checks and refresh protocol
+	// as an admin connection test, without the model-request scheduling gate.
+	token, err := s.tokenProvider.GetAccessTokenForManualTest(ctx, account)
 	if err != nil {
 		return nil, "", "", infraerrors.Newf(http.StatusBadGateway, "GROK_QUOTA_TOKEN_UNAVAILABLE", "failed to acquire access token: %v", err)
 	}
@@ -515,6 +518,13 @@ func (s *GrokQuotaService) prepareProbe(ctx context.Context, accountID int64) (*
 }
 
 func (s *GrokQuotaService) resolveProxyURL(ctx context.Context, account *Account) string {
+	if account.RequireInitialProxy() {
+		raw, err := resolveInitialProxy(ctx, account, s.proxyRepo)
+		if err != nil {
+			return blockedInitialProxyURL
+		}
+		return raw
+	}
 	if account == nil || account.ProxyID == nil {
 		return ""
 	}

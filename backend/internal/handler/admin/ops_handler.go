@@ -15,6 +15,7 @@ import (
 
 type OpsHandler struct {
 	opsService *service.OpsService
+	aiOps      *aiOpsProxy
 }
 
 // GetErrorLogByID returns ops error log detail.
@@ -69,7 +70,7 @@ func parseOpsViewParam(c *gin.Context) string {
 }
 
 func NewOpsHandler(opsService *service.OpsService) *OpsHandler {
-	return &OpsHandler{opsService: opsService}
+	return &OpsHandler{opsService: opsService, aiOps: newAIOpsProxyFromEnv()}
 }
 
 // GetErrorLogs lists ops error logs.
@@ -103,7 +104,12 @@ func (h *OpsHandler) GetErrorLogs(c *gin.Context) {
 		return
 	}
 
-	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize}
+	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize, UsageInsights: c.Query("usage_insights") == "true"}
+	filter.ReportLocale = c.GetHeader("Accept-Language")
+	if err := applyOpsErrorReportFilters(c, filter); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
 
 	if !startTime.IsZero() {
 		filter.StartTime = &startTime
@@ -206,6 +212,13 @@ func (h *OpsHandler) GetErrorLogs(c *gin.Context) {
 	result, err := h.opsService.GetErrorLogs(c.Request.Context(), filter)
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+	if filter.UsageInsights {
+		response.Success(c, struct {
+			response.PaginatedData
+			Insights *service.OpsErrorInsights `json:"insights"`
+		}{response.PaginatedData{Items: result.Errors, Total: int64(result.Total), Page: result.Page, PageSize: result.PageSize, Pages: max(1, (result.Total+result.PageSize-1)/result.PageSize)}, result.Insights})
 		return
 	}
 	response.Paginated(c, result.Errors, int64(result.Total), result.Page, result.PageSize)

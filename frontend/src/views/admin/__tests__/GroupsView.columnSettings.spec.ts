@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from "pinia"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -235,6 +236,7 @@ const clickColumnToggle = async (wrapper: ReturnType<typeof mount>, label: strin
 
 describe('admin GroupsView column settings', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     localStorage.clear()
 
     listGroups.mockReset()

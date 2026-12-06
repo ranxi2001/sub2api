@@ -29,6 +29,7 @@
                 :options="[
                   { value: '', label: t('admin.users.allRoles') },
                   { value: 'admin', label: t('admin.users.admin') },
+                  { value: 'observer', label: t('admin.users.roles.observer') },
                   { value: 'user', label: t('admin.users.user') }
                 ]"
                 @change="applyFilter"
@@ -455,6 +456,10 @@
                 {{ t('admin.users.deposit') }}
               </button>
             </div>
+            <div v-if="creditAuth.isAdmin && row.auto_credit_outstanding && !/^0(?:\.0+)?$/.test(row.auto_credit_outstanding)" class="mt-1 flex items-center gap-1">
+              <button type="button" class="text-left text-xs font-semibold text-amber-700 dark:text-amber-300" @click="autoCreditUser = row">{{ t('autoCredit.debt', { amount: Number(row.auto_credit_outstanding).toFixed(2) }) }}</button>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.vipAutoCredit" :user-id="creditAuth.user?.id" compact />
+            </div>
           </template>
 
           <template #cell-balance_platform_quota="{ row }">
@@ -573,11 +578,28 @@
             <PlatformCostCell :usage="getPlatformUsage(row.id, 'antigravity')" />
           </template>
 
+          <template #header-live_usage>
+            <span class="inline-flex items-center gap-1" :title="t('admin.users.liveUsageHint')">
+              {{ t('admin.users.columns.liveUsage') }}
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.userLiveLoad" :user-id="creditAuth.user?.id" compact />
+            </span>
+          </template>
+          <template #cell-live_usage="{ row }">
+            <div class="flex items-start gap-1">
+              <UserLiveUsageCell :user="row" :now="liveUsageNow" />
+              <span class="md:hidden">
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.userLiveLoad" :user-id="creditAuth.user?.id" compact />
+              </span>
+            </div>
+          </template>
+
           <template #cell-concurrency="{ row }">
             <UserConcurrencyCell
-              :current="row.current_concurrency ?? 0"
+              v-if="displayConcurrency(row) != null"
+              :current="displayConcurrency(row)!"
               :max="row.concurrency"
             />
+            <span v-else :title="t('admin.users.liveUsageUnavailable')">—</span>
           </template>
 
           <template #cell-status="{ value }">
@@ -612,6 +634,10 @@
 
           <template #cell-actions="{ row }">
             <div class="flex items-center gap-1">
+              <div v-if="creditAuth.isAdmin" class="flex items-center gap-1">
+                <button type="button" class="rounded-lg p-1.5 text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300" @click="autoCreditUser = row">{{ t('autoCredit.title') }}</button>
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.vipAutoCredit" :user-id="creditAuth.user?.id" compact />
+              </div>
               <!-- Edit Button -->
               <button
                 @click="handleEdit(row)"
@@ -784,6 +810,7 @@
     />
     <UserApiKeysModal :show="showApiKeysModal" :user="viewingUser" @close="closeApiKeysModal" />
     <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="loadUsers" />
+    <UserAutoCreditModal :show="!!autoCreditUser" :user="autoCreditUser" @close="autoCreditUser = null" @success="loadUsers" />
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
     <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
     <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
@@ -817,6 +844,7 @@ import GroupBadge from '@/components/common/GroupBadge.vue'
 import Select from '@/components/common/Select.vue'
 import { buildApiKeyGroupFilterOptions } from './apiKeyGroupFilterOptions'
 import UserAttributesConfigModal from '@/components/user/UserAttributesConfigModal.vue'
+import UserLiveUsageCell from '@/components/user/UserLiveUsageCell.vue'
 import UserConcurrencyCell from '@/components/user/UserConcurrencyCell.vue'
 import PlatformUsageBreakdown from '@/components/user/PlatformUsageBreakdown.vue'
 import PlatformCostCell from '@/components/user/PlatformCostCell.vue'
@@ -828,10 +856,16 @@ import UserPlatformQuotaModal from '@/components/admin/user/UserPlatformQuotaMod
 import UserApiKeysModal from '@/components/admin/user/UserApiKeysModal.vue'
 import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsModal.vue'
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
+import UserAutoCreditModal from '@/components/admin/user/UserAutoCreditModal.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
+const creditAuth = useAuthStore()
+const autoCreditUser = ref<AdminUser | null>(null)
 
 // Generate dynamic attribute columns from enabled definitions
 const attributeColumns = computed<Column[]>(() =>
@@ -898,6 +932,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'usage_gemini', label: t('admin.users.columns.usageGemini'), sortable: false },
   { key: 'usage_antigravity', label: t('admin.users.columns.usageAntigravity'), sortable: false },
   { key: 'concurrency', label: t('admin.users.columns.concurrency'), sortable: true },
+  { key: 'live_usage', label: t('admin.users.columns.liveUsage'), sortable: false },
   { key: 'status', label: t('admin.users.columns.status'), sortable: true },
   { key: 'last_active_at', label: t('admin.users.columns.lastActive'), sortable: true },
   { key: 'last_used_at', label: t('admin.users.columns.lastUsed'), sortable: true },
@@ -1582,7 +1617,49 @@ const handleAttributesModalClose = async () => {
   loadUsers()
 }
 
+let usersViewActive = true
+const liveUsageNow = ref(Date.now())
+let liveUsageController: AbortController | null = null
+let usersLoadSeq = 0
+
+const displayConcurrency = (user: AdminUser): number | null => {
+  if (!user.live_usage) return user.concurrency_available === false ? null : user.current_concurrency ?? null
+  const sample = user.live_usage.concurrency
+  return sample.sampled_at && liveUsageNow.value - Date.parse(sample.sampled_at) < 60_000 ? sample.value : null
+}
+
+const refreshLiveUsage = async () => {
+  liveUsageNow.value = Date.now()
+  if (!usersViewActive || document.hidden || (hiddenColumns.has('live_usage') && hiddenColumns.has('concurrency')) || loading.value || liveUsageController) return
+  const ids = users.value.map(user => user.id)
+  if (!ids.length) return
+  const seq = usersLoadSeq
+  const controller = new AbortController()
+  liveUsageController = controller
+  try {
+    const { snapshots } = await adminAPI.users.getLiveUsage(ids, controller.signal)
+    if (controller.signal.aborted || seq !== usersLoadSeq || !usersViewActive) return
+    users.value = users.value.map(user => {
+      const sample = snapshots[user.id]
+      return sample ? {
+        ...user, live_usage: sample,
+        current_concurrency: sample.concurrency.value ?? 0,
+        concurrency_available: sample.concurrency.value != null,
+        current_rpm: sample.rpm.value
+      } : user
+    })
+  } catch {
+    // Retain dated samples; the cell expires them even if this endpoint fails.
+  } finally {
+    if (liveUsageController === controller) liveUsageController = null
+  }
+}
+let liveUsageTimer: ReturnType<typeof setInterval> | undefined
+
 const loadUsers = async () => {
+  usersLoadSeq++
+  liveUsageController?.abort()
+  liveUsageController = null
   abortController?.abort()
   const currentAbortController = new AbortController()
   abortController = currentAbortController
@@ -1634,6 +1711,7 @@ const loadUsers = async () => {
       }, 50)
     }
   } catch (error: any) {
+    if (signal.aborted) return
     const errorInfo = error as { name?: string; code?: string }
     if (errorInfo?.name === 'AbortError' || errorInfo?.name === 'CanceledError' || errorInfo?.code === 'ERR_CANCELED') {
       return
@@ -1644,6 +1722,7 @@ const loadUsers = async () => {
   } finally {
     if (abortController === currentAbortController) {
       loading.value = false
+      void refreshLiveUsage()
     }
   }
 }
@@ -1745,11 +1824,21 @@ const closeEditModal = () => {
 const handleToggleStatus = async (user: AdminUser) => {
   const newStatus = user.status === 'active' ? 'disabled' : 'active'
   try {
-    await adminAPI.users.toggleStatus(user.id, newStatus)
+    const updated = await adminAPI.users.toggleStatus(user.id, newStatus)
     appStore.showSuccess(
       newStatus === 'active' ? t('admin.users.userEnabled') : t('admin.users.userDisabled')
     )
-    loadUsers()
+    if (loading.value) {
+      // 与本次更新并发的列表请求可能读到更新前的状态，重新拉取保证一致。
+      loadUsers()
+      return
+    }
+    // 更新接口的响应不含 current_concurrency、subscriptions 等列表专属字段，只回写状态相关字段。
+    const row = users.value.find((u) => u.id === user.id)
+    if (row) {
+      row.status = updated.status
+      row.updated_at = updated.updated_at
+    }
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.users.failedToToggle'))
     console.error('Error toggling user status:', error)
@@ -1880,9 +1969,13 @@ const handleScroll = () => {
 
 onMounted(async () => {
   await loadAttributeDefinitions()
+  if (!usersViewActive) return
   loadSavedFilters()
   loadSavedColumns()
   loadUsers()
+  liveUsageTimer = setInterval(() => {
+    void refreshLiveUsage()
+  }, 5_000)
   if (hasVisibleGroupsColumn.value || visibleFilters.has('group')) {
     loadAllGroups()
   }
@@ -1894,6 +1987,9 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  usersViewActive = false
+  clearInterval(liveUsageTimer)
+  liveUsageController?.abort()
   document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('scroll', handleScroll, true)
   clearTimeout(searchTimeout)

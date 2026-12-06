@@ -51,7 +51,98 @@ function makeAccount(overrides: Partial<Account>): Account {
 }
 
 describe('AccountStatusIndicator', () => {
-  it('Claude 5 模型限流时显示 Opus 和 Sonnet 的短别名', () => {
+  it('keeps quality cooldown visible after its deadline without a credits bypass', () => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: {
+        account: makeAccount({
+          extra: {
+            allow_overages: true,
+            model_rate_limits: {
+              'gpt-6.1-sol': { reason: 'quality_rule:7', rate_limited_at: '2020-01-01T00:00:00Z', rate_limit_reset_at: '2020-01-02T00:00:00Z' },
+              'expired-native': { reason: 'upstream_429', rate_limited_at: '2020-01-01T00:00:00Z', rate_limit_reset_at: '2020-01-02T00:00:00Z' }
+            }
+          }
+        })
+      },
+      global: { stubs: { Icon: true } }
+    })
+    expect(wrapper.text()).toContain('gpt-6.1-sol')
+    expect(wrapper.text()).toContain('qualityOps.waitingForRecovery')
+    expect(wrapper.text()).not.toContain('expired-native')
+    expect(wrapper.text()).not.toContain('⚡')
+  })
+  it.each([
+    [{}, 'active'],
+    [{ status: 'error', error_message: 'Upstream unavailable' }, 'error'],
+    [{ rate_limit_reset_at: '2099-01-01T00:00:00Z' }, 'rateLimited'],
+    [{ overload_until: '2099-01-01T00:00:00Z' }, 'overloaded'],
+    [{ temp_unschedulable_until: '2099-01-01T00:00:00Z' }, 'tempUnschedulable'],
+    [{ schedulable: false }, 'paused'],
+  ] as [Partial<Account>, string][])('keeps the BPS badge above the %s status', (overrides, status) => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: { account: makeAccount({ platform: 'openai', extra: { openai_excel_bps: true }, ...overrides }) },
+      global: { stubs: { Icon: true } },
+    })
+
+    const badge = wrapper.get('[data-testid="bps-status-badge"]')
+    expect(badge.text()).toBe('bps')
+    expect(badge.attributes('title')).toBe('admin.accounts.openai.excelBPS')
+    expect(wrapper.element.firstElementChild).toBe(badge.element)
+    expect(badge.element.nextElementSibling?.textContent).toContain(`admin.accounts.status.${status}`)
+  })
+
+  it.each([
+    { extra: undefined },
+    { extra: { openai_excel_bps: false } },
+    { extra: { openai_excel_bps: 'true' } },
+    { platform: 'anthropic' },
+    { type: 'apikey' },
+    { parent_account_id: 2 },
+    { credentials: { plan_type: ' Free ' } },
+    { credentials: { auth_mode: ' agentIdentity ' } },
+    { credentials: { auth_mode: 'personalAccessToken' } },
+    { credentials: { openai_auth_mode: ' PERSONAL_ACCESS_TOKEN ' } },
+  ] as Partial<Account>[])('hides BPS for disabled or unsupported accounts: %j', overrides => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: { account: makeAccount({ platform: 'openai', extra: { openai_excel_bps: true }, ...overrides }) },
+    })
+
+    expect(wrapper.find('[data-testid="bps-status-badge"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('admin.accounts.status.active')
+  })
+
+  it('updates the BPS badge when the account setting changes', async () => {
+    const account = makeAccount({ platform: 'openai', extra: { openai_excel_bps: false } })
+    const wrapper = mount(AccountStatusIndicator, { props: { account } })
+    expect(wrapper.find('[data-testid="bps-status-badge"]').exists()).toBe(false)
+
+    await wrapper.setProps({ account: { ...account, extra: { openai_excel_bps: true } } })
+    expect(wrapper.find('[data-testid="bps-status-badge"]').exists()).toBe(true)
+
+    await wrapper.setProps({ account })
+    expect(wrapper.find('[data-testid="bps-status-badge"]').exists()).toBe(false)
+  })
+
+  it('hides the BPS badge when the global protocol switch is off', () => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: {
+        account: makeAccount({ platform: 'openai', extra: { openai_excel_bps: true } }),
+        globalBpsEnabled: false,
+      },
+    })
+
+    expect(wrapper.find('[data-testid="bps-status-badge"]').exists()).toBe(false)
+  })
+
+  it('shows the RPM pause reason and clears it when refreshed after reset', async () => {
+    const account = makeAccount({ platform: 'openai', base_rpm: 10, current_rpm: 10, rpm_paused: true, rpm_reset_at: 1_900_000_020 })
+    const wrapper = mount(AccountStatusIndicator, { props: { account }, global: { stubs: { Icon: true } } })
+    expect(wrapper.text()).toContain('admin.accounts.status.rpmPaused')
+    expect(wrapper.text()).toContain('admin.accounts.status.rpmPausedUntil')
+    await wrapper.setProps({ account: { ...account, current_rpm: 0, rpm_paused: false, rpm_reset_at: undefined } })
+    expect(wrapper.text()).not.toContain('admin.accounts.status.rpmPaused')
+  })
+  it('Claude 5 系列模型限流时显示 Opus 和 Sonnet 的短别名', () => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {
         account: makeAccount({
@@ -64,6 +155,10 @@ describe('AccountStatusIndicator', () => {
               'claude-sonnet-5': {
                 rate_limited_at: '2026-07-28T00:00:00Z',
                 rate_limit_reset_at: '2099-07-28T00:00:00Z'
+              },
+              'claude-sonnet-5-5': {
+                rate_limited_at: '2026-09-28T00:00:00Z',
+                rate_limit_reset_at: '2099-09-28T00:00:00Z'
               }
             }
           }
@@ -78,7 +173,32 @@ describe('AccountStatusIndicator', () => {
 
     expect(wrapper.text()).toContain('COpus5')
     expect(wrapper.text()).toContain('CSon5')
+    expect(wrapper.text()).toContain('CSon55')
     expect(wrapper.text()).not.toContain('claude-sonnet-5')
+  })
+
+  it.each([
+    ['claude-fable-5-2', 'CFable52'],
+    ['claude-mythos-5-2', 'CMythos52']
+  ])('shows a short rate-limit badge for %s', (model, alias) => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: {
+        account: makeAccount({
+          platform: 'anthropic',
+          extra: {
+            model_rate_limits: {
+              [model]: {
+                rate_limited_at: '2026-11-10T00:00:00Z',
+                rate_limit_reset_at: '2099-11-10T00:00:00Z'
+              }
+            }
+          }
+        })
+      },
+      global: { stubs: { Icon: true } }
+    })
+    expect(wrapper.text()).toContain(alias)
+    expect(wrapper.text()).not.toContain(model)
   })
 
   it('Grok 账号额度限流时显示自动恢复时间而非临时不可调度', () => {

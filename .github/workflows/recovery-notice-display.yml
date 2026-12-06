@@ -1,0 +1,127 @@
+name: Recovery notice display
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'backend/internal/service/openai_recovery_notice_display*'
+      - 'backend/internal/handler/openai_recovery_notice_display*'
+      - 'backend/internal/service/openai_gateway_response_handling.go'
+      - 'backend/internal/service/openai_gateway_passthrough.go'
+      - 'backend/internal/service/openai_ws_forwarder_ingress.go'
+      - 'backend/internal/service/openai_ws_v2_passthrough_adapter.go'
+      - 'backend/internal/service/openai_gateway_passthrough_flush_test.go'
+      - 'backend/internal/service/openai_gateway_response_flush_test.go'
+      - 'backend/internal/service/ops_upstream_sse_delivery_test.go'
+      - 'backend/internal/handler/openai_issue1085_sse_delivery_test.go'
+      - 'backend/internal/testutil/sse1085/**'
+      - '.github/workflows/recovery-notice-display.yml'
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Pin production baseline with the identical error display oracle
+        shell: bash
+        run: |
+          baseline=bad0e63230f011b2447a9d8c8a5aa570a2d4237e
+          git worktree add --detach "$RUNNER_TEMP/recovery-display-red" "$baseline"
+          oracle=backend/internal/service/openai_recovery_notice_display_error_test.go
+          cp "$oracle" "$RUNNER_TEMP/recovery-display-red/$oracle"
+          git rev-parse HEAD > "$RUNNER_TEMP/recovery-display-head.txt"
+          git -C "$RUNNER_TEMP/recovery-display-red" rev-parse HEAD > "$RUNNER_TEMP/recovery-display-base.txt"
+          sha256sum "$oracle" "$RUNNER_TEMP/recovery-display-red/$oracle" > "$RUNNER_TEMP/recovery-display-oracle.txt"
+      - name: Old production behavioral RED
+        shell: bash
+        working-directory: ${{ runner.temp }}/recovery-display-red/backend
+        run: |
+          set +e
+          go test -race -json -tags=unit,recoverydisplay ./internal/service -run '^TestOpenAIRecoveryDisplayActualHTTPError(Sequence|TerminalOutput)$' -count=1 -timeout=5m > "$RUNNER_TEMP/recovery-display-red.jsonl" 2>&1
+          result=$?
+          set -e
+          echo "$result" > "$RUNNER_TEMP/recovery-display-red-exit.txt"
+          cat "$RUNNER_TEMP/recovery-display-red.jsonl"
+      - name: Candidate JSON, SSE, WebSocket and physical delivery GREEN
+        shell: bash
+        working-directory: backend
+        run: |
+          set +e
+          go test -race -json -tags=unit,recoverydisplay,issue1085 ./internal/service ./internal/handler -run '^Test(OpenAIRecoveryDisplay|OpenAIStreamingPassthrough|OpenAIResponseFlush_|OpenAISSETerminalFlushDelivery|PassthroughKeepalive|Issue1085TerminalDelivery|Issue1085DeliveryMiddleware)' -count=1 -timeout=8m > "$RUNNER_TEMP/recovery-display-green.jsonl" 2>&1
+          result=$?
+          set -e
+          echo "$result" > "$RUNNER_TEMP/recovery-display-green-exit.txt"
+          cat "$RUNNER_TEMP/recovery-display-green.jsonl"
+      - name: Require named behavior failures and completed candidate regressions
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          evidence = pathlib.Path(sys.argv[1])
+          sequence = "TestOpenAIRecoveryDisplayActualHTTPErrorSequence"
+          terminal = "TestOpenAIRecoveryDisplayActualHTTPErrorTerminalOutput"
+          cases = {
+              f"{sequence}/{event}/{mode}": "RECOVERY_DISPLAY_SEQUENCE"
+              for event in ("response.incomplete", "response.failed")
+              for mode in ("established_offset", "pending_prefix", "offset_and_pending")
+          }
+          cases[f"{terminal}/response.incomplete"] = "RECOVERY_DISPLAY_TERMINAL_TEXT"
+          expected_failed = set(cases) | {sequence, terminal}
+          for phase, code in (("red", 1), ("green", 0)):
+              assert int((evidence / f"recovery-display-{phase}-exit.txt").read_text()) == code, phase
+              events = [json.loads(line) for line in
+                        (evidence / f"recovery-display-{phase}.jsonl").read_text().splitlines()
+                        if line.startswith("{")]
+              finished = {row["Test"]: row["Action"] for row in events
+                          if row.get("Test") and row.get("Action") in ("pass", "fail", "skip")}
+              failed = {name for name, action in finished.items() if action == "fail"}
+              if phase == "red":
+                  assert failed == expected_failed, f"Unexpected RED failures: {failed}"
+                  assert finished.get(f"{terminal}/response.failed") == "pass", "Preserve the existing failed-event safety sanitizer"
+                  for name, marker in cases.items():
+                      assert finished.get(name) == "fail", name
+                      output = "".join(row.get("Output", "") for row in events if row.get("Test") == name)
+                      assert marker in output, f"Missing behavior assertion: {name}"
+              else:
+                  assert not failed, failed
+                  required = set(cases) | {"TestOpenAIRecoveryDisplayFailureHeaderWrite",
+                                           f"{terminal}/response.failed",
+                                           "TestOpenAIRecoveryDisplayEverySplit",
+                                           "TestOpenAIRecoveryDisplayActualHTTPPaths",
+                                           "TestOpenAIRecoveryDisplayActualWebSocket"}
+                  required.update(f"TestOpenAIRecoveryDisplayErrorLineFragments/{event}"
+                                  for event in ("response.failed", "response.incomplete", "error"))
+                  required.update(f"TestOpenAIRecoveryDisplayPendingErrorAttribution/{failure}"
+                                  for failure in ("success", "header", "data", "blank", "flush"))
+                  required.update(f"TestOpenAIRecoveryDisplayActualHTTPErrorWriteBoundaries/{event}/{failure}"
+                                  for event in ("response.failed", "response.incomplete")
+                                  for failure in ("success", "header", "data", "blank", "data_short", "blank_short", "flush"))
+                  required.update(f"{root}/{reader}/{failure}"
+                                  for root in ("TestIssue1085TerminalDelivery", "TestIssue1085DeliveryMiddleware")
+                                  for reader in ("native_async", "passthrough")
+                                  for failure in ("success", "write", "flush"))
+                  assert all(finished.get(name) == "pass" for name in required), required - finished.keys()
+                  packages = {row.get("Package") for row in events
+                              if not row.get("Test") and row.get("Action") == "pass"}
+                  assert packages == {"github.com/Wei-Shaw/sub2api/internal/service",
+                                      "github.com/Wei-Shaw/sub2api/internal/handler"}, packages
+              print(f"{phase.upper()}: named error display behavior verified")
+          PY
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: recovery-display-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/recovery-display-*.txt
+            ${{ runner.temp }}/recovery-display-*.jsonl

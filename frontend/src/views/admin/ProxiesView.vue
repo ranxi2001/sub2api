@@ -1,8 +1,19 @@
 <template>
   <AppLayout>
     <TablePageLayout>
-      <template #filters>
+      <template #actions>
+        <div class="flex flex-wrap gap-2" role="group" :aria-label="t('admin.proxies.managementSections')">
+          <button v-for="tab in managementTabs" :key="tab.key" type="button"
+            class="btn" :class="activeManagementTab === tab.key ? 'btn-primary' : 'btn-secondary'"
+            :aria-pressed="activeManagementTab === tab.key" @click="selectManagementTab(tab.key)">
+            {{ t(tab.label) }}
+          </button>
+        </div>
+      </template>
+      <template v-if="activeManagementTab === 'proxies'" #filters>
         <div class="flex flex-wrap items-center gap-3">
+<NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.proxyExitObservation" :user-id="authStore.user?.id" />
+          <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.oauthDailyProxyUsage" :user-id="authStore.user?.id" />
           <!-- Left: Search + Filters -->
           <div class="relative w-full sm:w-64">
             <Icon
@@ -88,7 +99,11 @@
       </template>
 
       <template #table>
-        <div ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div v-if="activeManagementTab !== 'proxies'" class="min-h-0 flex-1 overflow-y-auto p-4">
+          <HarvestProxySettings v-if="activeManagementTab === 'harvest'" />
+          <MihomoSettings v-else :section="activeManagementTab" @static-proxies-added="loadProxies" />
+        </div>
+        <div v-show="activeManagementTab === 'proxies'" ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <DataTable
           :columns="columns"
           :data="proxies"
@@ -118,8 +133,9 @@
             />
           </template>
 
-          <template #cell-name="{ value }">
+          <template #cell-name="{ value, row }">
             <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+            <span v-if="row.mihomo_node_id" class="badge badge-primary ml-2">Mihomo</span>
           </template>
 
           <template #cell-protocol="{ value }">
@@ -184,17 +200,22 @@
           </template>
 
           <template #cell-location="{ row }">
-            <div class="flex items-center gap-2">
-              <img
-                v-if="row.country_code"
-                :src="flagUrl(row.country_code)"
-                :alt="row.country || row.country_code"
-                class="h-4 w-6 rounded-sm"
-              />
-              <span v-if="formatLocation(row)" class="text-sm text-gray-700 dark:text-gray-200">
-                {{ formatLocation(row) }}
+            <div class="flex flex-col">
+              <div class="flex items-center gap-2">
+                <img
+                  v-if="row.country_code"
+                  :src="flagUrl(row.country_code)"
+                  :alt="row.country || row.country_code"
+                  class="h-4 w-6 rounded-sm"
+                />
+                <span v-if="formatLocation(row)" class="text-sm text-gray-700 dark:text-gray-200">
+                  {{ formatLocation(row) }}
+                </span>
+                <span v-else class="text-sm text-gray-400">-</span>
+              </div>
+              <span v-if="row.ip_address" class="font-mono text-xs text-gray-500 dark:text-gray-400">
+                {{ row.ip_address }}
               </span>
-              <span v-else class="text-sm text-gray-400">-</span>
             </div>
           </template>
 
@@ -213,6 +234,10 @@
             >
               {{ t('admin.groups.accountsCount', { count: 0 }) }}
             </span>
+          </template>
+
+          <template #cell-oauth_usage_today="{ row }">
+            <span class="text-sm tabular-nums" :title="t('autoConfig.staticProxy.todayHint')" :data-testid="'oauth-usage-' + row.id">{{ row.oauth_usage_today ?? '—' }}</span>
           </template>
 
           <template #cell-latency="{ row }">
@@ -237,8 +262,8 @@
                 :title="row.quality_summary || undefined"
               >
                 <span>{{ t('admin.proxies.qualityInline', { grade: row.quality_grade || '-', score: row.quality_score ?? '-' }) }}</span>
-                <span class="badge" :class="qualityOverallClass(row.quality_status)">
-                  {{ qualityOverallLabel(row.quality_status) }}
+                <span class="badge" :class="proxyQualityOverallClass(row.quality_status)">
+                  {{ t(proxyQualityOverallLabelKey(row.quality_status)) }}
                 </span>
               </div>
             </div>
@@ -253,7 +278,12 @@
           </template>
 
           <template #cell-created_at="{ row }">
-            <span class="text-xs text-gray-600 dark:text-gray-300">{{ formatDateTime(row.created_at) }}</span>
+            <div class="flex flex-col text-xs">
+              <span class="text-gray-600 dark:text-gray-300">{{ formatDateTime(row.created_at) }}</span>
+              <span v-if="row.latency_checked_at" class="text-gray-500 dark:text-gray-400">
+                {{ t('admin.proxies.lastCheckedAt', { time: formatDateTime(row.latency_checked_at) }) }}
+              </span>
+            </div>
           </template>
 
           <template #cell-status="{ value }">
@@ -354,7 +384,7 @@
         </div>
       </template>
 
-      <template #pagination>
+      <template v-if="activeManagementTab === 'proxies'" #pagination>
         <Pagination
           v-if="pagination.total > 0"
           :page="pagination.page"
@@ -522,6 +552,7 @@
             { label: t('admin.proxies.fallbackProxy'), value: 'proxy' },
             { label: t('admin.proxies.fallbackDirect'), value: 'direct' },
           ]" />
+          <p class="input-hint mt-2">{{ t('admin.proxies.fallbackModeHint') }}</p>
         </div>
         <div v-if="createForm.fallback_mode === 'proxy'">
           <label class="input-label">{{ t('admin.proxies.backupProxy') }}</label>
@@ -679,12 +710,12 @@
         </div>
         <div>
           <label class="input-label">{{ t('admin.proxies.protocol') }}</label>
-          <Select v-model="editForm.protocol" :options="protocolSelectOptions" />
+          <Select v-model="editForm.protocol" :options="protocolSelectOptions" :disabled="!!editingProxy?.mihomo_node_id" />
         </div>
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="input-label">{{ t('admin.proxies.host') }}</label>
-            <input v-model="editForm.host" type="text" required class="input" />
+            <input v-model="editForm.host" type="text" required class="input" :disabled="!!editingProxy?.mihomo_node_id" />
           </div>
           <div>
             <label class="input-label">{{ t('admin.proxies.port') }}</label>
@@ -695,12 +726,13 @@
               min="1"
               max="65535"
               class="input"
+              :disabled="!!editingProxy?.mihomo_node_id"
             />
           </div>
         </div>
         <div>
           <label class="input-label">{{ t('admin.proxies.username') }}</label>
-          <input v-model="editForm.username" type="text" class="input" />
+          <input v-model="editForm.username" type="text" class="input" :disabled="!!editingProxy?.mihomo_node_id" />
         </div>
         <div>
           <label class="input-label">{{ t('admin.proxies.password') }}</label>
@@ -710,11 +742,13 @@
               :type="editPasswordVisible ? 'text' : 'password'"
               :placeholder="t('admin.proxies.leaveEmptyToKeep')"
               class="input pr-10"
+              :disabled="!!editingProxy?.mihomo_node_id"
               @input="editPasswordDirty = true"
             />
             <button
               type="button"
               class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+              :disabled="!!editingProxy?.mihomo_node_id"
               @click="editPasswordVisible = !editPasswordVisible"
             >
               <Icon :name="editPasswordVisible ? 'eyeOff' : 'eye'" size="md" />
@@ -755,6 +789,7 @@
             { label: t('admin.proxies.fallbackProxy'), value: 'proxy' },
             { label: t('admin.proxies.fallbackDirect'), value: 'direct' },
           ]" />
+          <p class="input-hint mt-2">{{ t('admin.proxies.fallbackModeHint') }}</p>
         </div>
         <div v-if="editForm.fallback_mode === 'proxy'">
           <label class="input-label">{{ t('admin.proxies.backupProxy') }}</label>
@@ -840,81 +875,12 @@
       @imported="handleDataImported"
     />
 
-    <BaseDialog
+    <ProxyQualityReportDialog
       :show="showQualityReportDialog"
-      :title="t('admin.proxies.qualityReportTitle')"
-      width="normal"
+      :name="qualityReportProxy?.name"
+      :report="qualityReport"
       @close="closeQualityReportDialog"
-    >
-      <div v-if="qualityReport" class="space-y-4">
-        <div class="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-dark-600 dark:bg-dark-700">
-          <div class="flex items-center justify-between gap-4">
-            <div>
-              <div class="text-sm text-gray-500 dark:text-gray-400">
-                {{ qualityReportProxy?.name || '-' }}
-              </div>
-              <div class="mt-1 text-sm text-gray-700 dark:text-gray-200">
-                {{ qualityReport.summary }}
-              </div>
-            </div>
-            <div class="text-right">
-              <div class="text-2xl font-semibold text-gray-900 dark:text-white">
-                {{ qualityReport.score }}
-              </div>
-              <div class="text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.proxies.qualityGrade', { grade: qualityReport.grade }) }}
-              </div>
-            </div>
-          </div>
-          <div class="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 dark:text-gray-300">
-            <div>{{ t('admin.proxies.qualityExitIP') }}: {{ qualityReport.exit_ip || '-' }}</div>
-            <div>{{ t('admin.proxies.qualityCountry') }}: {{ qualityReport.country || '-' }}</div>
-            <div>
-              {{ t('admin.proxies.qualityBaseLatency') }}:
-              {{ typeof qualityReport.base_latency_ms === 'number' ? `${qualityReport.base_latency_ms}ms` : '-' }}
-            </div>
-            <div>{{ t('admin.proxies.qualityCheckedAt') }}: {{ new Date(qualityReport.checked_at * 1000).toLocaleString() }}</div>
-          </div>
-        </div>
-
-        <div class="max-h-80 overflow-auto rounded-lg border border-gray-200 dark:border-dark-600">
-          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-700">
-            <thead class="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-dark-800 dark:text-dark-400">
-              <tr>
-                <th class="whitespace-nowrap px-3 py-2 text-left">{{ t('admin.proxies.qualityTableTarget') }}</th>
-                <th class="whitespace-nowrap px-3 py-2 text-left">{{ t('admin.proxies.qualityTableStatus') }}</th>
-                <th class="whitespace-nowrap px-3 py-2 text-left">HTTP</th>
-                <th class="whitespace-nowrap px-3 py-2 text-left">{{ t('admin.proxies.qualityTableLatency') }}</th>
-                <th class="px-3 py-2 text-left">{{ t('admin.proxies.qualityTableMessage') }}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-900">
-              <tr v-for="item in qualityReport.items" :key="item.target">
-                <td class="whitespace-nowrap px-3 py-2 text-gray-900 dark:text-white">{{ qualityTargetLabel(item.target) }}</td>
-                <td class="whitespace-nowrap px-3 py-2">
-                  <span class="badge whitespace-nowrap" :class="qualityStatusClass(item.status)">{{ qualityStatusLabel(item.status) }}</span>
-                </td>
-                <td class="whitespace-nowrap px-3 py-2 text-gray-600 dark:text-gray-300">{{ item.http_status ?? '-' }}</td>
-                <td class="whitespace-nowrap px-3 py-2 text-gray-600 dark:text-gray-300">
-                  {{ typeof item.latency_ms === 'number' ? `${item.latency_ms}ms` : '-' }}
-                </td>
-                <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                  <span>{{ item.message || '-' }}</span>
-                  <span v-if="item.cf_ray" class="ml-1 text-xs text-gray-400">(cf-ray: {{ item.cf_ray }})</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <template #footer>
-        <div class="flex justify-end">
-          <button @click="closeQualityReportDialog" class="btn btn-secondary">
-            {{ t('common.close') }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
+    />
 
     <!-- Proxy Accounts Dialog -->
     <BaseDialog
@@ -964,7 +930,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
+
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import MihomoSettings from './settings/MihomoSettings.vue'
+import HarvestProxySettings from '@/components/admin/HarvestProxySettings.vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
@@ -978,6 +951,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ImportDataModal from '@/components/admin/proxy/ImportDataModal.vue'
+import ProxyQualityReportDialog from '@/components/admin/proxy/ProxyQualityReportDialog.vue'
 import Select from '@/components/common/Select.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -988,7 +962,29 @@ import { useTableSelection } from '@/composables/useTableSelection'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatDateTime } from '@/utils/format'
 import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
+import { proxyQualityOverallClass, proxyQualityOverallLabelKey, summarizeProxyQuality } from '@/utils/proxyQuality'
 
+const route = useRoute()
+const router = useRouter()
+const managementTabs = [
+  { key: 'proxies', label: 'admin.proxies.proxyList' },
+  { key: 'harvest', label: 'admin.settings.gatewayForwarding.codexTicketHarvestProxy' },
+  { key: 'subscriptions', label: 'admin.proxies.subscriptions' },
+  { key: 'dynamic', label: 'admin.proxies.dynamicProxies' },
+  { key: 'nodes', label: 'admin.proxies.nodes' },
+  { key: 'kernel', label: 'admin.proxies.kernelRules' }
+] as const
+type ManagementTab = typeof managementTabs[number]['key']
+function tabFromHash(hash?: string): ManagementTab {
+  if (hash === '#mihomo') return 'subscriptions'
+  return managementTabs.find(tab => '#' + tab.key === hash)?.key || 'proxies'
+}
+const activeManagementTab = ref<ManagementTab>(tabFromHash(route?.hash))
+watch(() => route?.hash, hash => { activeManagementTab.value = tabFromHash(hash) })
+function selectManagementTab(tab: ManagementTab) {
+  activeManagementTab.value = tab
+  if (router) void router.replace({ hash: tab === 'proxies' ? '' : '#' + tab })
+}
 const { t } = useI18n()
 const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
@@ -1001,6 +997,7 @@ const columns = computed<Column[]>(() => [
   { key: 'auth', label: t('admin.proxies.columns.auth'), sortable: false },
   { key: 'location', label: t('admin.proxies.columns.location'), sortable: false },
   { key: 'account_count', label: t('admin.proxies.columns.accounts'), sortable: true },
+  { key: 'oauth_usage_today', label: t('autoConfig.staticProxy.todayCount'), sortable: false },
   { key: 'latency', label: t('admin.proxies.columns.latency'), sortable: false },
   { key: 'expiry', label: t('admin.proxies.columns.expiry'), sortable: true },
   { key: 'created_at', label: t('admin.proxies.columns.createdAt'), sortable: true },
@@ -1469,6 +1466,13 @@ const handleUpdateProxy = async () => {
       expiry_warn_days: editForm.expiry_warn_days,
     }
 
+    if (editingProxy.value.mihomo_node_id) {
+      delete updateData.protocol
+      delete updateData.host
+      delete updateData.port
+      delete updateData.username
+    }
+
     // Only include password if user actually modified the field
     if (editPasswordDirty.value) {
       updateData.password = editForm.password.trim()
@@ -1519,19 +1523,29 @@ const applyLatencyResult = (
     target.city = undefined
   }
   target.latency_message = result.message
+  target.latency_checked_at = new Date().toISOString()
 }
 
-const summarizeQualityStatus = (result: ProxyQualityCheckResult): Proxy['quality_status'] => {
-  if (result.challenge_count > 0) return 'challenge'
-  if (result.failed_count > 0) return 'failed'
-  if (result.warn_count > 0) return 'warn'
-  return 'healthy'
+// Mirrors the backend quality snapshot: it overwrites latency/IP/location whether or not
+// base connectivity passed, so the row stays consistent without a reload.
+const applyQualityLatencyResult = (proxyId: number, result: ProxyQualityCheckResult) => {
+  const baseStep = result.items.find((item) => item.target === 'base_connectivity')
+  applyLatencyResult(proxyId, {
+    success: baseStep?.status === 'pass',
+    latency_ms: result.base_latency_ms || undefined,
+    message: result.summary,
+    ip_address: result.exit_ip,
+    country: result.country,
+    country_code: result.country_code,
+    region: result.region,
+    city: result.city
+  })
 }
 
 const applyQualityResult = (proxyId: number, result: ProxyQualityCheckResult) => {
   const target = proxies.value.find((proxy) => proxy.id === proxyId)
   if (!target) return
-  target.quality_status = summarizeQualityStatus(result)
+  target.quality_status = summarizeProxyQuality(result)
   target.quality_score = result.score
   target.quality_grade = result.grade
   target.quality_summary = result.summary
@@ -1607,17 +1621,7 @@ const handleQualityCheck = async (proxy: Proxy) => {
     qualityReport.value = result
     showQualityReportDialog.value = true
 
-    const baseStep = result.items.find((item) => item.target === 'base_connectivity')
-    if (baseStep && baseStep.status === 'pass') {
-      applyLatencyResult(proxy.id, {
-        success: true,
-        latency_ms: result.base_latency_ms,
-        message: result.summary,
-        ip_address: result.exit_ip,
-        country: result.country,
-        country_code: result.country_code
-      })
-    }
+    applyQualityLatencyResult(proxy.id, result)
     applyQualityResult(proxy.id, result)
 
     appStore.showSuccess(
@@ -1649,20 +1653,7 @@ const runBatchProxyQualityChecks = async (ids: number[]) => {
       startQualityCheckingProxy(current)
       try {
         const result = await adminAPI.proxies.checkProxyQuality(current)
-        const target = proxies.value.find((proxy) => proxy.id === current)
-        if (target) {
-          const baseStep = result.items.find((item) => item.target === 'base_connectivity')
-          if (baseStep && baseStep.status === 'pass') {
-            applyLatencyResult(current, {
-              success: true,
-              latency_ms: result.base_latency_ms,
-              message: result.summary,
-              ip_address: result.exit_ip,
-              country: result.country,
-              country_code: result.country_code
-            })
-          }
-        }
+        applyQualityLatencyResult(current, result)
         applyQualityResult(current, result)
         if (result.challenge_count > 0) {
           challenge++
@@ -1696,20 +1687,6 @@ const closeQualityReportDialog = () => {
   showQualityReportDialog.value = false
   qualityReportProxy.value = null
   qualityReport.value = null
-}
-
-const qualityStatusClass = (status: string) => {
-  if (status === 'pass') return 'badge-success'
-  if (status === 'warn') return 'badge-warning'
-  if (status === 'challenge') return 'badge-danger'
-  return 'badge-danger'
-}
-
-const qualityStatusLabel = (status: string) => {
-  if (status === 'pass') return t('admin.proxies.qualityStatusPass')
-  if (status === 'warn') return t('admin.proxies.qualityStatusWarn')
-  if (status === 'challenge') return t('admin.proxies.qualityStatusChallenge')
-  return t('admin.proxies.qualityStatusFail')
 }
 
 // 有效期「选天数」⇄ 日历联动:天数自 base 起算(创建=今天;编辑=代理创建日),本地日历日 round-trip 稳定;canonical 仍是 expires_at 日期串
@@ -1764,45 +1741,6 @@ const expiryLabel = (row: Proxy): string => {
 
 const expiryBadgeClass = (row: Proxy): string =>
   proxyExpiryBadgeClass(row.expires_at, row.status)
-
-const qualityOverallClass = (status?: string) => {
-  if (status === 'healthy') return 'badge-success'
-  if (status === 'warn') return 'badge-warning'
-  if (status === 'challenge') return 'badge-danger'
-  return 'badge-danger'
-}
-
-const qualityOverallLabel = (status?: string) => {
-  if (status === 'healthy') return t('admin.proxies.qualityStatusHealthy')
-  if (status === 'warn') return t('admin.proxies.qualityStatusWarn')
-  if (status === 'challenge') return t('admin.proxies.qualityStatusChallenge')
-  return t('admin.proxies.qualityStatusFail')
-}
-
-const qualityTargetLabel = (target: string) => {
-  switch (target) {
-    case 'base_connectivity':
-      return t('admin.proxies.qualityTargetBase')
-    case 'openai':
-      return 'OpenAI'
-    case 'anthropic':
-      return 'Anthropic'
-    case 'gemini':
-      return 'Gemini'
-    case 'grok':
-      return 'Grok'
-    case 'kimi':
-      return 'Kimi'
-    case 'zhipu':
-      return 'Zhipu GLM'
-    case 'deepseek':
-      return 'DeepSeek'
-    case 'minimax':
-      return 'MiniMax'
-    default:
-      return target
-  }
-}
 
 const fetchAllProxiesForBatch = async (): Promise<Proxy[]> => {
   const pageSize = 200
@@ -2086,4 +2024,6 @@ onUnmounted(() => {
   abortController?.abort()
   document.removeEventListener('click', closeCopyMenu)
 })
+
+const authStore = useAuthStore()
 </script>

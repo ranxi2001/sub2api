@@ -122,7 +122,29 @@ func (s *CNProviderBalanceService) QueryBalanceForAccount(ctx context.Context, a
 	}
 }
 
-func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, account *Account) (*CNProviderBalanceResult, error) {
+func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, account *Account) (out *CNProviderBalanceResult, queryErr error) {
+	eligible := cnBalanceObservationEligible(account)
+	defer func() {
+		if eligible && (queryErr != nil || out == nil || !out.Success) {
+			// Do not overwrite the historical amount on failure, but invalidate its
+			// use for threshold alert/recovery. This runs only on the query path.
+			updates := map[string]any{}
+			persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if _, err := s.persistCNBalanceSnapshot(persistCtx, account, nil, updates); err != nil {
+				slog.Warn("cn_balance_observation_persist_failed", "account_id", account.ID, "error", err)
+			}
+		}
+	}()
+	if account.IsCommandCode() {
+		return s.queryCommandCodeBalance(ctx, account)
+	}
+	if account.IsCline() {
+		return s.queryClineBalance(ctx, account)
+	}
+	if account.IsMistral() {
+		return s.queryMistralBalance(ctx, account)
+	}
 	provider := account.Platform
 	if provider != PlatformKimi && provider != PlatformDeepseek {
 		return nil, infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_ENDPOINT", "account provider has no balance endpoint")
@@ -150,7 +172,7 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Accept", "application/json")
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverridesWithContext(req.Context(), req.Header)
 
 	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, maxInt(account.Concurrency, 1))
 	if err != nil {
@@ -181,11 +203,22 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	switch provider {
 	case PlatformKimi:
 		// Moonshot：code==0 成功；data.available_balance（number），单币种 CNY。
-		balance, _ := cnParseF64(gjson.GetBytes(bodyBytes, "data.available_balance").Value())
+		value := gjson.GetBytes(bodyBytes, "data.available_balance")
+		balance, ok := cnParseF64(value.Value())
+		code := gjson.GetBytes(bodyBytes, "code")
+		if !value.Exists() || !ok || code.Type != gjson.Number || code.Num != 0 {
+			result.Error = "Invalid balance response: missing or invalid available_balance"
+			return result, nil
+		}
 		entries = append(entries, CNProviderBalanceEntry{Currency: "CNY", Balance: balance})
 	case PlatformDeepseek:
 		// is_available 缺省视为 true（健康）；显式存在时取其值。
-		if v := gjson.GetBytes(bodyBytes, "is_available"); v.Exists() {
+		v := gjson.GetBytes(bodyBytes, "is_available")
+		if eligible && v.Type != gjson.True && v.Type != gjson.False {
+			result.Error = "Invalid balance response: missing or invalid is_available"
+			return result, nil
+		}
+		if v.Exists() {
 			available = v.Bool()
 		}
 		// balance_infos 逐条解析：双币种账号同时返回 CNY + USD（数组顺序即
@@ -203,7 +236,7 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 				return true
 			}
 			if currency == "" {
-				currency = "CNY"
+				return true
 			}
 			entries = append(entries, CNProviderBalanceEntry{Currency: currency, Balance: balance})
 			return true
@@ -219,28 +252,33 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	result.Available = available
 	result.Success = true
 
-	balanceUpdates := make([]any, 0, len(entries))
-	for _, entry := range entries {
+	updates := cnBalanceExtraUpdates(provider, result, now)
+	if persisted, err := s.persistCNBalanceSnapshot(ctx, account, result, updates); err != nil {
+		slog.Warn("cn_balance_persist_failed", "account_id", account.ID, "provider", provider, "error", err)
+	} else {
+		result.Persisted = persisted
+	}
+	return result, nil
+}
+
+// cnBalanceExtraUpdates 构造 provider 维度的余额快照更新。
+func cnBalanceExtraUpdates(provider string, result *CNProviderBalanceResult, now time.Time) map[string]any {
+	balanceUpdates := make([]any, 0, len(result.Balances))
+	for _, entry := range result.Balances {
 		balanceUpdates = append(balanceUpdates, map[string]any{
 			"currency": entry.Currency,
 			"balance":  entry.Balance,
 		})
 	}
-	updates := map[string]any{
+	return map[string]any{
 		cnExtraKey(provider, cnBalanceExtraSuffixBalance):   result.Balance,
 		cnExtraKey(provider, cnBalanceExtraSuffixCurrency):  result.Currency,
-		cnExtraKey(provider, cnBalanceExtraSuffixAvailable): available,
+		cnExtraKey(provider, cnBalanceExtraSuffixAvailable): result.Available,
 		cnExtraKey(provider, cnBalanceExtraSuffixUpdated):   now.Format(time.RFC3339),
 		cnExtraKey(provider, cnBalanceExtraSuffixBalances):  balanceUpdates,
 		// 余额探测成功即清除响应式 402/429 写下的 balance_low 标记。
 		cnExtraKey(provider, cnBalanceExtraSuffixLow): false,
 	}
-	if err := s.accountRepo.UpdateExtra(ctx, account.ID, updates); err != nil {
-		slog.Warn("cn_balance_persist_failed", "account_id", account.ID, "provider", provider, "error", err)
-	} else {
-		result.Persisted = true
-	}
-	return result, nil
 }
 
 // loadPayGAccount 加载 payg 模式的国产供应商账号（余额仅对 payg 有意义；coding 走额度）。
@@ -260,6 +298,27 @@ func (s *CNProviderBalanceService) loadPayGAccount(ctx context.Context, accountI
 func validatePayGAccount(account *Account) error {
 	if account == nil {
 		return infraerrors.New(http.StatusNotFound, "CN_BALANCE_ACCOUNT_NOT_FOUND", "account not found")
+	}
+	// Cline 积分余额只查官方主机。
+	if account.IsCline() {
+		if !account.clineAccountAPISupported() {
+			return infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_ENDPOINT", "cline balance is only available for api key accounts on the official host")
+		}
+		return nil
+	}
+	// Command Code 积分余额与套餐窗口同源，只查官方主机。
+	if account.IsCommandCode() {
+		if !account.commandCodeUsageSupported() {
+			return infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_ENDPOINT", "command code balance is only available for api key accounts on the official host")
+		}
+		return nil
+	}
+	// Mistral 预算剩余额度与月度窗口同源，只查官方主机。
+	if account.IsMistral() {
+		if !account.mistralUsageSupported() {
+			return infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_ENDPOINT", "mistral balance is only available for api key accounts on the official host")
+		}
+		return nil
 	}
 	if !account.IsCNProvider() {
 		return infraerrors.New(http.StatusBadRequest, "CN_BALANCE_INVALID_PLATFORM", "account is not a CN provider account")

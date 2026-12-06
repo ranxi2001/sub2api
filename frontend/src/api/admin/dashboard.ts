@@ -45,6 +45,7 @@ export async function getRealtimeMetrics(): Promise<{
 }
 
 export interface TrendParams {
+  platform?: string
   start_date?: string
   end_date?: string
   granularity?: 'day' | 'hour'
@@ -78,6 +79,7 @@ export async function getUsageTrend(params?: TrendParams): Promise<TrendResponse
 }
 
 export interface ModelStatsParams {
+  platform?: string
   start_date?: string
   end_date?: string
   user_id?: number
@@ -110,6 +112,7 @@ export async function getModelStats(params?: ModelStatsParams): Promise<ModelSta
 }
 
 export interface GroupStatsParams {
+  platform?: string
   start_date?: string
   end_date?: string
   user_id?: number
@@ -235,6 +238,7 @@ export async function getApiKeyUsageTrend(
 
 export interface UserTrendParams extends TrendParams {
   limit?: number
+  metric?: 'tokens' | 'actual_cost'
 }
 
 export interface UserTrendResponse {

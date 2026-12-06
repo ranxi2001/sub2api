@@ -14,6 +14,11 @@ export interface OpsRequestOptions {
 }
 
 export type OpsUpstreamErrorEvent = {
+  encrypted_history_400?: {
+    applied: boolean
+    after_409: boolean
+    decision: string
+  }
   at_unix_ms?: number
   platform?: string
   account_id?: number
@@ -23,6 +28,8 @@ export type OpsUpstreamErrorEvent = {
   kind?: string
   message?: string
   detail?: string
+  /** 本次尝试实际发给上游的身份上报请求头（请求头覆写变量生成），键为小写头名 */
+  reported_headers?: Record<string, string>
 }
 
 export interface OpsDashboardOverview {
@@ -62,6 +69,14 @@ export interface OpsDashboardOverview {
     peak: number
     avg: number
   }
+
+  output_tps?: {
+    p5: number | null
+    p10: number | null
+    p50: number | null
+    avg: number | null
+    sample_count: number
+  } | null
 
   duration: OpsPercentiles
   ttft: OpsPercentiles
@@ -822,6 +837,7 @@ export interface OpsRuntimeLogConfig {
   caller: boolean
   stacktrace_level: 'none' | 'error' | 'fatal'
   retention_days: number
+  request_retention_days: number
   source?: string
   updated_at?: string
   updated_by_user_id?: number
@@ -892,6 +908,7 @@ export interface OpsSystemLogSinkHealth {
 }
 
 export interface OpsErrorLog {
+  collapsed_count?: number
   id: number
   created_at: string
 
@@ -960,7 +977,20 @@ export interface OpsErrorDetail extends OpsErrorLog {
   api_key_prefix?: string | null
 }
 
-export type OpsErrorLogsResponse = PaginatedResponse<OpsErrorLog>
+export interface OpsErrorInsightBucket { key: string; label: string; count: number }
+export interface OpsErrorInsights {
+  total: number
+  balance_mode: '' | 'hide' | 'collapse'
+  types: OpsErrorInsightBucket[]
+  accounts: OpsErrorInsightBucket[]
+  groups: OpsErrorInsightBucket[]
+  models: OpsErrorInsightBucket[]
+  // Escaped server renderer shared with the operations email. Admin API only.
+  details_html?: string
+  site_name?: string
+  report_url?: string
+}
+export type OpsErrorLogsResponse = PaginatedResponse<OpsErrorLog> & { insights?: OpsErrorInsights }
 
 export async function getDashboardOverview(
   params: {
@@ -1084,6 +1114,13 @@ export async function getOpenAITokenStats(
 export type OpsErrorListView = 'errors' | 'excluded' | 'all'
 
 export type OpsErrorListQueryParams = {
+  report_key?: string
+  reason_key?: string
+  error_code?: string
+  client_status?: number
+  upstream_status?: number
+  report_balance_mode?: string
+  usage_insights?: boolean
   page?: number
   page_size?: number
   time_range?: string

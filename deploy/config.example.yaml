@@ -1,3 +1,35 @@
+# Process role: full retains the dashboard and global background jobs (default).
+# gateway exposes model gateway APIs only and keeps request-local workers running.
+# Keep exactly one full instance until every enabled global job has a shared lease.
+runtime:
+  role: "full"
+  # Optional opaque node label for structured logs. No hostname/IP/secret.
+  # If WS node owner is enabled, use the same node_id there.
+  node_id: ""
+  # Optional direct origin for this process's temporary BPS image capabilities.
+  # Empty keeps the shared setting. Must resolve to this node, not a shared LB.
+  image_relay_owner_origin: ""
+  # Seconds to wait for Pod response headers after writing a forwarded request.
+  # 0 adds no forwarding deadline; the request context and Pod upstream budgets apply.
+  # Allowed 0..86400; restart required. Signed health probes keep their separate 3s budget.
+  serverless_response_header_timeout: 0
+  # Opt-in native store=false WS safety gate; no node routing or replay.
+  # Each process must use a unique, stable node_id; boot identity is generated.
+  ws_node_owner:
+    enabled: false
+    node_id: "" # e.g. node-a, safe lowercase identifier only
+  # auto: full publishes scheduler snapshots; gateway only reads shared snapshots.
+  # reader rejects account-cache misses without database fallback or rebuilding.
+  # Keep exactly one full writer; gateway + writer is rejected.
+  # See docs/multi-host-scheduler-snapshots.md before upgrading request replicas.
+  scheduler_snapshot_mode: "auto"
+  # Opt in only after upgrading the full writer; see docs/multi-host-scheduler-snapshots.md.
+  # These scopes must cover the traffic assigned to a shared-Redis gateway.
+  scheduler_readiness:
+    enabled: false
+    buckets: [] # e.g. ["17:openai:single"] (synthetic group ID)
+    max_age_seconds: 900
+
 # Sub2API Configuration File
 # Sub2API 配置文件
 #
@@ -11,6 +43,14 @@
 # 服务器配置
 # =============================================================================
 server:
+  # Shared PostgreSQL/Redis readiness budget: 0 = 1s (default), allowed 1..60s.
+  # If changed, Kubernetes readinessProbe.timeoutSeconds must exceed this budget.
+  readiness_timeout_seconds: 0
+  # HTTP/WS request drain budget after load-balancer withdrawal (seconds).
+  # Default 5 preserves existing deployments; Kubernetes example uses 240.
+  graceful_shutdown_timeout: 5
+  # Fail readiness/reject new work, then wait for endpoint propagation.
+  shutdown_drain_delay: 0
   # Bind address (0.0.0.0 for all interfaces)
   # 绑定地址（0.0.0.0 表示监听所有网络接口）
   host: "0.0.0.0"
@@ -36,12 +76,19 @@ server:
   # Keep-alive idle timeout in seconds.
   # Keep-Alive 空闲连接超时（秒）。
   idle_timeout: 120
-  # Trusted proxies used when security.trust_forwarded_ip_for_api_key_acl is false.
+  # Trusted proxies used by auth IP abuse guards, and by other IP consumers when
+  # security.trust_forwarded_ip_for_api_key_acl is false.
   # List only the exact proxy addresses that connect directly to Sub2API.
+  # When omitted, only 127.0.0.1/32 and ::1/128 are trusted (local Nginx/1Panel).
+  # Local processes can supply forwarding headers within this trust boundary.
   # Set [] explicitly to disable forwarded-IP trust in high-security mode.
-  # security.trust_forwarded_ip_for_api_key_acl=false 时使用的可信代理。
+  # 网页注册额度/登录封禁始终使用本可信代理链；其他 IP 使用方在
+  # security.trust_forwarded_ip_for_api_key_acl=false 时使用。
   # 只填写直接连接 Sub2API 的精确代理地址；显式设置 [] 可在高安全模式下
   # 禁用转发 IP 信任。
+  # 未配置时仅信任 127.0.0.1/32 和 ::1/128；Docker 桥接/远程代理需显式配置。
+  # Docker + 宿主机 Nginx 排障与持久化步骤见 docs/docker-trusted-proxies.md。
+  # SERVER_TRUSTED_PROXIES 环境变量优先于此列表；显式空值会禁用信任。
   trusted_proxies:
     - 127.0.0.1/32
     - ::1/128
@@ -100,6 +147,14 @@ webauthn:
 # - simple: 隐藏 SaaS 功能，跳过计费和余额校验
 run_mode: "standard"
 
+simple_mode:
+  # 仅控制简易模式启动时补齐默认分组；false 不删除已有分组，不改变运行时自动绑定或管理员并发设置。
+  # 环境变量：SIMPLE_MODE_AUTO_CREATE_DEFAULT_GROUPS
+  auto_create_default_groups: true
+
+# Enforce API-key 5h/1d/7d spending windows in simple mode; other billing stays disabled.
+simple_mode_key_rate_limit_enabled: false
+
 # =============================================================================
 # CORS Configuration
 # 跨域资源共享 (CORS) 配置
@@ -111,6 +166,19 @@ cors:
   # Allow credentials (cookies/authorization headers). Cannot be used with "*".
   # 允许携带凭证（cookies/授权头）。不能与 "*" 通配符同时使用。
   allow_credentials: true
+
+# =============================================================================
+# MCP OAuth Configuration / MCP OAuth 配置
+# =============================================================================
+mcp:
+  # Canonical public MCP endpoint, e.g. https://example.com/api/v1/mcp.
+  # 固定的 MCP 对外地址，例如 https://example.com/api/v1/mcp。
+  # Leave empty to keep the management MCP and its OAuth endpoints disabled (default).
+  # 留空则关闭 MCP 及其 OAuth 接口（默认），不会回落到前端地址或请求中的 Host。
+  # HTTPS is required except localhost/loopback development; site-root /api/v1/mcp path, no trailing slash.
+  # 除 localhost/回环 IP 开发环境外必须使用 HTTPS；路径固定为站点根下的 /api/v1/mcp，末尾不加斜杠。
+  # Environment / 环境变量: MCP_PUBLIC_URL
+  public_url: ""
 
 # =============================================================================
 # Security Configuration
@@ -209,12 +277,64 @@ security:
 # 网关配置
 # =============================================================================
 gateway:
+  # Route upstream hosts through operator-managed regional HTTP(S)/SOCKS5 exits.
+  # Disabled by default; reload requires a process restart. Explicit account
+  # proxies, Codex harvest proxies and BPS keep their existing exit policy.
+  upstream_routing:
+    enabled: false
+    regions: []
+    rules: []
+    # regions:
+    #   - id: us
+    #     proxy_url_env: SUB2API_EGRESS_US_PROXY_URL
+    # rules:
+    #   - domain: api.vendor.example
+    #     region: us
+    #     account_ids: [123] # optional upstream account IDs, not client API Key IDs
+    #   - domain: "*.us.vendor.example"
+    #     region: us
+    # Inject SUB2API_EGRESS_US_PROXY_URL via Secret/EnvironmentFile, for example
+    # socks5h://127.0.0.1:11080 (SSH SOCKS tunnel terminating on a US host).
+  # Set true to allow text_recognition and rich_layout_recognition uploads. DeepSeek charges
+  # the upstream account per page. The gateway neither reserves nor charges user balance for files.
+  allow_unbilled_deepseek_document_parsing: false
+  # Per-user cumulative file quota, shared across API Keys, accounts and file formats.
+  # Existing live records count. Zero/unset uses defaults; negative values are invalid.
+  deepseek_file_max_count: 100
+  deepseek_file_max_bytes: 1073741824 # 1 GiB
+  # See docs/deepseek-file-quota.md for ambiguous uploads and rollback constraints.
+  # Upgrade from the original DeepSeek Files PR: re-upload files with legacy
+  # bindings. Those Redis values retained only user ID, account ID and platform.
+  # They contain no original host or storage namespace. Looking up the same
+  # file ID on today's account URL cannot establish which upstream issued it.
+  # Minimum max_output_tokens when converting Chat Completions or Anthropic requests to Responses (minimum 16, default 128)
+  # Chat Completions 或 Anthropic 请求转换为 Responses 时的最小 max_output_tokens（最小 16，默认 128）
+  min_output_tokens: 128
   # Timeout for waiting upstream response headers (seconds)
   # 等待上游响应头超时时间（秒）
   response_header_timeout: 600
-  # OpenAI/Codex upstream response header timeout (seconds, 0=disabled)
-  # OpenAI/Codex 等待上游响应头超时时间（秒，0=禁用本地响应头超时）
+  # OpenAI/Codex upstream response header timeout (seconds; default 0=disabled; positive values opt in)
+  # OpenAI/Codex 等待上游响应头超时时间（秒；默认 0=禁用，显式配置正数以启用）
+  # Saved admin enabled/disabled settings and seconds override this default.
+  # 后台已保存的启用/禁用状态与秒数优先；默认禁用时保留 20 秒供手动启用。
+  # Starts after upload; slow nonstream/SSE headers can time out. Submitted requests are not replayed.
+  # 已提交请求超时后终止，不表示上游停止执行或费用为零；已收到响应头的正文流不受此计时器影响。
+  # 0 disables this timer without inheriting the generic 600s timeout.
   openai_response_header_timeout: 0
+  # Optional cross-account attempt for complete, delivered encrypted agent history.
+  # 默认严格；true 不保证密文兼容，不解除权限/额度/并发和交付安全检查。
+  # 所有节点统一配置、排空旧 WS 后重启；详见 docs/encrypted-agent-owner-policy.md。
+  disable_encrypted_agent_owner_binding: false
+  # Opt-in v2.20-style forwarding without the newer agent recovery integrity gates.
+  # Takes precedence over owner opt-out, 400/409 history rebuild and lossy restart.
+  # See docs/openai-legacy-compatibility.md; restart all traffic-serving nodes together.
+  openai_legacy_compatibility_mode: false
+  # Opt out of OpenAI gateway transport cooldowns (30 seconds for network reachability, 10 minutes for rejected proxy credentials).
+  # Env: GATEWAY_DISABLE_OPENAI_TRANSPORT_ERROR_COOLDOWN=true; default false retains protection.
+  # Errors/Ops and bounded request failover remain; HTTP 401/403/429, quota/model limits,
+  # stream timeouts and token-refresh cooldowns are unchanged. Existing cooldowns and admin pauses are not cleared.
+  # With shared egress still broken, later requests retry it: this does not repair DNS/proxies or guarantee faster models.
+  disable_openai_transport_error_cooldown: false
   # Grok text Responses first-byte timeout (seconds, 0=disabled; default 120)
   # Grok 文本 Responses 首字节超时时间（秒，0=禁用；默认 120）
   grok_response_header_timeout: 120
@@ -225,14 +345,37 @@ gateway:
   # Pre-output attempt staging is capped at 8 MiB; overflow fails over without exposing partial SSE data.
   # 首次输出前的单次尝试暂存上限为 8 MiB；溢出时切号且不暴露不完整 SSE 数据。
   openai_first_output_timeout_seconds: 0
+  # Trusted OpenAI OAuth plugin metadata delivery; opt-in and requires a compatible signed plugin.
+  # 提前提交会缩小首正文前的故障切换窗口；元数据不改变语义 TTFT。
+  openai_plugin_sse_early_events_enabled: false
+  # Opt-in HTTP upload/submission deadline shared across account/proxy retries.
+  # accounts.extra.openai_upload_timeout_seconds overrides it (0 disables).
+  openai_upload_timeout_seconds: 0
+  # Shared HTTP time budget until model output; does not cap normal long SSE.
+  openai_pre_output_budget_seconds: 0
   # Optional high/xhigh/max override (seconds, 0=use the standard timeout)
   openai_high_effort_first_output_timeout_seconds: 0
   # Max request body size in bytes (default: 256MB)
   # 请求体最大字节数（默认 256MB）
   max_body_size: 268435456
+  # Shared ingress buffer budget; final bodies stay reserved throughout long responses.
+  # Unset: 1/4 of min(RAM, cgroup limit, GOMEMLIMIT), at least 1 GiB.
+  # 显式值含 0 保留；0 禁用。未设置时按内存自动计算；参见 EDGE_SECURITY.md。
+  # request_body_memory_budget_bytes: 1073741824
   # Pure-text endpoint body limit (embeddings and alpha/search), default 32 MiB.
   # 纯文本端点请求体上限（embeddings、alpha/search），默认 32 MiB。
   text_max_body_size: 33554432
+  # Default for first-party ChatGPT/Codex HTTP Responses: zstd, gzip, or "off".
+  # 只影响 ChatGPT/Codex 出站 HTTP Responses；修改后重启网关。
+  openai_codex_request_compression: zstd
+  # HTTP request-body compression to explicitly compatible upstreams only.
+  # 按上游地址覆盖；地址须含协议，不含路径。可选 zstd、gzip 或 "off"。
+  upstream_request_compression: []
+  # upstream_request_compression:
+  #   - origin: https://upstream-zstd.example.com
+  #     encoding: zstd
+  #   - origin: https://upstream-gzip.example.com
+  #     encoding: gzip
   # Max bytes to read for non-stream upstream responses (default: 8MB)
   # 非流式上游响应体读取上限（默认 8MB）
   upstream_response_read_max_bytes: 8388608
@@ -245,6 +388,13 @@ gateway:
   # Enable Gemini upstream response header debug logs (default: false)
   # 是否开启 Gemini 上游响应头调试日志（默认 false）
   gemini_debug_response_headers: false
+  # Gemini HTTP-error retries on the same account, excluding the initial request.
+  # 0 disables these retries; allowed 0..10, default 4. Transport errors still exit.
+  # Gemini 同账号重试次数（不含首次请求），0 关闭，默认 4，范围 0–10。
+  max_same_account_retries_gemini: 4
+  # Maximum TTL (seconds) a Gemini explicit context cache may be created or extended to (default: 86400)
+  # Gemini 显式上下文缓存单次可设置的最长有效期（秒，默认 86400）；存储费在创建/延长请求中一次性收取
+  gemini_cached_content_max_ttl_seconds: 86400
   # Connection pool isolation strategy:
   # 连接池隔离策略：
   # - proxy: Isolate by proxy, same proxy shares connection pool (suitable for few proxies, many accounts)
@@ -310,7 +460,37 @@ gateway:
   # OpenAI /responses/compact 上游模型（默认 gpt-5.5）。
   # Use this to avoid compact failures when newer models are not yet supported by the compact endpoint.
   # 当 compact 端点暂未支持更新模型时，可通过这里降级规避失败。
+  # GPT-5.5 is API-only after its ChatGPT Codex retirement; subscription
+  # requests skip this retired fallback and keep their selected model.
   openai_compact_model: "gpt-5.5"
+  # ChatGPT OAuth x-codex-turn-state ticket: harvest a 292-length header via a
+  # dedicated HTTP(S)/SOCKS proxy, store it for ttl_seconds (default 3600), then inject
+  # it on residential-IP production requests. Off by default.
+  # ChatGPT OAuth 门票：用独立 HTTP(S)/SOCKS 代理打到 292 长度的 x-codex-turn-state，默认缓存 1 小时，
+  # 再在住宅 IP 业务请求中覆盖该头。默认关闭。
+  # Env: GATEWAY_OPENAI_CODEX_TICKET_ENABLED=true
+  #      GATEWAY_OPENAI_CODEX_TICKET_HARVEST_PROXY_URL=socks5h://user:pass@host:port
+  # Admin UI 开关（系统设置 → 网关 → Codex 设置 → 780 打票）可覆盖 enabled，无需重启。
+  # Off: do not harvest or inject. On: harvest in the background and inject on production requests.
+  # The harvest proxy should rotate egress IPs itself (fresh CONNECT per request).
+  # Credential shadow accounts retain their existing forwarding policy and are not ticket-gated.
+  openai_codex_ticket:
+    enabled: false
+    target_length: 780
+    ttl_seconds: 240
+    refresh_before_seconds: 60
+    # 后台「系统设置 → 网关 → Codex 设置」可覆盖此值，无需重启。
+    # 后台值的读取缓存为 5 秒，下个探测周期使用新代理；代理服务商自行负责轮换 IP。
+    harvest_proxy_url: ""
+    harvest_probe_interval_seconds: 180
+    harvest_cooldown_seconds: 180
+    max_probes_per_round: 6
+    harvest_attempt_timeout_seconds: 25
+    # 默认仅把票据作为可选增强；开启后，无有效票据的目标模型账号会暂停调度。
+    fail_closed: false
+    models:
+      - gpt-6-astra
+      - gpt-5.6-sol
   # ChatGPT Frameless Live 单会话硬上限（秒）。
   live:
     max_session_duration_seconds: 3600
@@ -348,6 +528,10 @@ gateway:
     store_disabled_force_new_conn: true
     # 是否启用 WSv2 generate=false 预热（默认 false）
     prewarm_generate_enabled: false
+    # HTTP 流式 WS 加速：编码后的消息超过此字节数时，在发送前保留 HTTP/SSE。
+    # 包含 JSON 换行；默认 15 MiB 是保守路由阈值，不代表上游公布的消息大小限制。
+    # 必须为正数；不影响原生 WS 入口。环境变量 GATEWAY_OPENAI_WS_SSE_ACCELERATION_MAX_PAYLOAD_BYTES。
+    sse_acceleration_max_payload_bytes: 15728640
     # 协议 feature 开关，v2 优先于 v1
     responses_websockets: false
     responses_websockets_v2: true
@@ -415,6 +599,10 @@ gateway:
       upstream_cost: 0.0
   # OpenAI 高级调度器补充配置
   openai_scheduler:
+    # 指定分组的 OpenAI 文本会话严格固定账号。默认空；不改变其他分组。
+    # 已绑定账号满载时等待，停用/失败时返回错误，不跨账号回退；需稳定 session_id/prompt_cache_key。
+    # 绑定沿用 sticky_session_ttl_seconds；配置在所有处理该分组请求的节点保持一致。
+    strict_session_affinity_group_ids: []
     # 是否允许 session_hash sticky 在账号健康度恶化时临时逃逸；false 可一键回退旧行为
     sticky_escape_enabled: true
     # TTFT EWMA 超过该阈值（毫秒）时跳过 sticky，默认 15s，避免轻微抖动就逃逸
@@ -477,9 +665,34 @@ gateway:
   # Concurrency slot expiration time (minutes)
   # 并发槽位过期时间（分钟）
   concurrency_slot_ttl_minutes: 30
+  # Dedicated expiration for regular API key concurrency slots (seconds).
+  # 0 = inherit concurrency_slot_ttl_minutes (default; upgrading alone changes
+  # nothing). Explicit values must be at least 30 seconds. Applies only to the
+  # shared Redis implementation; account/user slots, Live leases and the
+  # regional concurrency authority are unaffected.
+  # 普通 API Key 并发槽位的独立过期时间（秒）。0 表示继承
+  # concurrency_slot_ttl_minutes（默认，仅升级不改变行为）；显式设置时不低于
+  # 30 秒。仅作用于普通共享 Redis 实现；account/user 槽位、Live 租约及
+  # regional authority 不受影响。
+  api_key_slot_ttl_seconds: 0
+  # On Antigravity Gemini Chat Completions and Responses streams, let the upstream decide
+  # whether to return thought summaries. Long silent thinking periods may hit the stream timeout.
+  # 让上游决定是否返回思考摘要。长时间没有数据的思考阶段可能触发流超时。
+  # Env: GATEWAY_ANTIGRAVITY_GEMINI_OMIT_INCLUDE_THOUGHTS
+  antigravity_gemini_omit_include_thoughts: false
+  # Antigravity cooldown (minutes) after a 429 that carries no reset time.
+  # GATEWAY_ANTIGRAVITY_FALLBACK_COOLDOWN_SECONDS, when set to a positive value, overrides it in seconds.
+  # Antigravity 上游 429 未带重置时间时的冷却分钟数；环境变量 GATEWAY_ANTIGRAVITY_FALLBACK_COOLDOWN_SECONDS 为正数时按秒覆盖。
+  antigravity_fallback_cooldown_minutes: 1
   # Stream data interval timeout (seconds), 0=disable
   # 流数据间隔超时（秒），0=禁用
   stream_data_interval_timeout: 180
+  # BPS 原始响应读取无进展超时；默认 120 秒，0 禁用，启用时允许 30–300 秒。
+  # 上游 SSE 注释和下游 keepalive 不续期；不重放已接受的生成。
+  excel_bps_stream_data_interval_timeout: 120
+  # 可选 Redis 工具回放/目录共享；默认关闭。稳定 session_id 下按账号/API Key 隔离。
+  # 启用后 Redis 故障明确失败，不回退到本地历史。
+  excel_bps_state_redis_enabled: false
   # Stream keepalive interval (seconds), 0=disable
   # 流式 keepalive 间隔（秒），0=禁用
   stream_keepalive_interval: 10
@@ -510,6 +723,15 @@ gateway:
     # Max image requests waiting in this process when overflow_mode=wait, 0=unlimited
     # wait 模式当前进程允许排队等待的图片请求数，0=不限制
     max_waiting_requests: 100
+  # API Key concurrency wait queue. Global policy; no per-key database field.
+  # API Key 并发等待队列（全局策略，无逐 Key 数据库字段；进程启动时读取）。
+  api_key_queue:
+    # Extra waiting requests per API key with concurrency_limit>0; 0 disables key queueing.
+    # 每个受限 Key 允许额外等待的请求数；0 关闭 Key 排队（仍保留并发上限）。
+    max_waiting: 5
+    # Max wait budget per request in seconds (positive integer; 0 is rejected).
+    # 单个请求等待 Key 容量的最长秒数（正整数，0 会被拒绝）。
+    timeout_seconds: 30
   # SSE max line size in bytes (default: 40MB)
   # SSE 单行最大字节数（默认 40MB）
   max_line_size: 41943040
@@ -519,6 +741,9 @@ gateway:
   # Max bytes to log from upstream error body
   # 记录上游错误响应体的最大字节数
   log_upstream_error_body_max_bytes: 2048
+  # Cap for the downstream Retry-After header in seconds (default: 300)
+  # 下发 Retry-After 的最大秒数，避免客户端按超长上游恢复时间长时间挂起（默认：300）
+  retry_after_max_seconds: 300
   # Auto inject anthropic-beta header for API-key accounts when needed (default: off)
   # 需要时自动为 API-key 账户注入 anthropic-beta 头（默认：关闭）
   inject_beta_for_apikey: false
@@ -559,6 +784,9 @@ gateway:
     db_fallback_timeout_seconds: 0
     # 受控回源限流（实例级 QPS），0 表示不限制
     db_fallback_max_qps: 0
+    # OpenAI 发送前账户快照的进程内缓存 TTL（秒）；0 表示关闭。
+    # 启用后账户停用、换组或代理变更最坏可延迟该时长生效。
+    openai_turn_admission_cache_ttl_seconds: 0
     # outbox 轮询周期（秒）
     outbox_poll_interval_seconds: 1
     # outbox 滞后告警阈值（秒）
@@ -694,20 +922,33 @@ api_key_auth_cache:
   # Maximum concurrent database lookups for authentication cache misses
   # 认证缓存未命中时允许并发回源数据库的最大数量
   lookup_concurrency: 64
-  # Process-local invalid-auth abuse protection. Counts only missing, malformed,
-  # deprecated-query, and confirmed invalid credentials; valid requests and
-  # Redis/DB failures do not consume the budget.
-  # 本机无效鉴权防护：仅统计缺失、格式错误、废弃 query 及确认无效的凭据。
+  # Legacy process-local invalid-auth protection, applied only after credential
+  # failure classification so a valid key behind the same NAT is never denied.
+  # The admin IP risk anonymous_api setting (off by default) supersedes it when enabled.
+  # 本机旧防护仅在确认凭据失败后生效；后台匿名 API 防护启用时接管惩罚。
   invalid_abuse:
     enabled: true
-    # Invalid attempts per trusted client IP (IPv6 grouped by /64) per window.
-    # 每个可信客户端 IP（IPv6 按 /64 聚合）在窗口内允许的无效次数。
+    # Invalid attempts per exact trusted public client IP per window.
+    # 每个可信公网客户端 IP（IPv6 精确地址）在窗口内允许的无效次数。
     threshold: 120
     window_seconds: 60
     block_seconds: 60
     # Maximum tracked client identities per process; memory remains bounded.
     # 每进程最多跟踪的客户端身份数量，确保内存有界。
     capacity: 16384
+
+# =============================================================================
+# API Key Creation Limits
+# 用户创建 API Key 的防滥用限制（0 表示不限制）
+# =============================================================================
+api_key_create:
+  # Maximum non-deleted API keys per user
+  # 单个用户同时存在（未删除）的 API Key 上限
+  max_active_per_user: 200
+  # Maximum API key creations per user per hour (custom and generated keys).
+  # Deleting a key does not refund the count, which blocks delete/recreate loops.
+  # 单个用户每小时可创建的 API Key 次数（自定义与自动生成均计入）；删除 Key 不返还次数，阻断删建循环
+  max_per_user_per_hour: 60
 
 # =============================================================================
 # Dashboard Cache Configuration
@@ -816,8 +1057,8 @@ idempotency:
 # 并发等待配置
 # =============================================================================
 concurrency:
-  # SSE ping interval during concurrency wait (seconds)
-  # 并发等待期间的 SSE ping 间隔（秒）
+  # SSE ping interval during concurrency wait (seconds); 0 disables pings to avoid committing HTTP status early
+  # 并发等待期间的 SSE ping 间隔（秒）；0 禁用 ping，避免提前写入 HTTP 状态码
   ping_interval: 10
 
 # =============================================================================
@@ -1081,6 +1322,19 @@ pricing:
   # 覆盖补丁文件（可选，优先级最高）：条目按字段浅合并覆盖目录/回退数据，
   # 字段值为 null 表示删除该字段。模型名须与目录键完全一致。
   # 修改后在下一次哈希检查时按内容哈希自动重载，无需重启。
+  # Gemini explicit context caching storage price (USD per token per hour) comes
+  # from the field cache_storage_cost_per_token_per_hour here, e.g.
+  # {"gemini-3.8-flash": {"cache_storage_cost_per_token_per_hour": 0.0000005}};
+  # without it, built-in official prices apply (released models first, then the
+  # Pro / Flash series rate). Models with no price at all reject POST /v1beta/cachedContents.
+  # Gemini 显式缓存存储单价（每 token 每小时，USD）优先取这里的 cache_storage_cost_per_token_per_hour 字段，
+  # 未配置时使用内置官方价（先按已发布型号，再按 Pro / Flash 系列兜底）；两者都没有的模型拒绝创建缓存。
+  # 目录中不存在的模型条目还须同时提供 input_cost_per_token / output_cost_per_token。
+  # Explicit nonnegative DeepSeek input/output/cache-read token prices here,
+  # including zero, are final rates and do not receive the official peak multiplier.
+  # Omitted or null fields still use the official defaults and peak/off-peak rules.
+  # DeepSeek 的输入/输出/缓存读单价若在此显式设为非负值（含 0），按该价计费，
+  # 不叠加官方高峰倍率；省略或 null 的字段仍按官方默认价与峰谷规则计费。
   # override_file: "./data/model_pricing_overrides.json"
   # Update interval in hours
   # 更新间隔（小时）
@@ -1118,6 +1372,35 @@ billing:
   # Cache TTL (seconds) for per-user × per-platform quota records
   # 用户 × 平台 quota 缓存 TTL（秒），默认 86400=1天，覆盖典型 daily 窗口
   user_platform_quota_cache_ttl_seconds: 86400
+  # In-flight balance reservation (Redis): at admission, estimate per-request cost
+  # (input estimate + output price x max_tokens) and atomically require
+  # cached_balance - in-flight reservations >= estimate. Released when the request ends.
+  # The first in-flight request of a user is always admitted (same as before).
+  # Fails open when the estimate cannot be computed or Redis is unavailable.
+  # 余额模式在途预留：准入时估算单请求费用，要求 缓存余额 - 在途预留合计 >= 估算；
+  # 用户无在途请求时始终放行（与旧行为一致）；估算失败/Redis 不可用时 fail-open。
+  inflight_reservation:
+    enabled: true
+    # Reservation TTL. Renewed every ttl/3 while the request is running; after the
+    # handler returns it is held (not renewed) until the async billing task has
+    # deducted the cached balance, so a stuck billing task frees it after at most one TTL.
+    # 预留 TTL（秒）。请求进行中每 ttl/3 续期；请求结束后不再续期，保持到异步计费
+    # 扣减余额缓存后释放，计费任务卡死时最多一个 TTL 后自动失效
+    ttl_seconds: 900
+    # Output tokens assumed when the request has no max_tokens
+    # 请求未携带 max_tokens 时假定的输出 token 数
+    default_max_tokens: 8192
+    # Cap for estimated output / input tokens
+    # 估算输出 / 输入 token 上限
+    max_output_tokens: 128000
+    max_input_tokens: 200000
+    # Cap for a single reservation in USD (0 = no cap)
+    # 单请求预留金额上限（USD，0 为不设上限）
+    max_reservation_usd: 0
+    # When a request cannot be priced (no base / group / channel pricing for the
+    # billing model), reject it instead of admitting it without reservation.
+    # 无法为请求定价（计费模型无基础/分组/渠道定价）时拒绝请求；默认 false 为放行不预留（节流告警日志）
+    fail_closed_on_unpriced: false
 
 # =============================================================================
 # Turnstile Configuration

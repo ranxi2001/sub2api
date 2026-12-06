@@ -1,11 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 
 import type { AdminUser } from '@/types'
 import UsersView from '../UsersView.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
+
+enableAutoUnmount(afterEach)
 
 const {
   listUsers,
+  getLiveUsage,
+  toggleStatus,
   deleteUser,
   showError,
   showSuccess,
@@ -15,6 +24,8 @@ const {
   getBatchUserAttributes
 } = vi.hoisted(() => ({
   listUsers: vi.fn(),
+  getLiveUsage: vi.fn(),
+  toggleStatus: vi.fn(),
   deleteUser: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
@@ -28,7 +39,8 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     users: {
       list: listUsers,
-      toggleStatus: vi.fn(),
+      getLiveUsage,
+      toggleStatus,
       delete: deleteUser
     },
     groups: {
@@ -43,6 +55,8 @@ vi.mock('@/api/admin', () => ({
     }
   }
 }))
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: true, user: { id: 1 } }) }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
@@ -84,12 +98,14 @@ const createAdminUser = (overrides: Partial<AdminUser> = {}): AdminUser => ({
 })
 
 const DataTableStub = {
-  props: ['columns', 'data', 'selectedKeys'],
+  props: ['columns', 'data', 'selectedKeys', 'loading'],
   emits: ['sort', 'update:selectedKeys'],
   template: `
     <div>
+      <div data-test="loading">{{ loading }}</div>
       <div data-test="columns">{{ columns.map(col => col.key).join(',') }}</div>
       <div data-test="row-order">{{ data.map(row => row.email).join(',') }}</div>
+      <div data-test="row-state">{{ data.map(row => [row.id, row.status, row.current_concurrency].join(':')).join(',') }}</div>
       <div data-test="selected-keys">{{ (selectedKeys || []).join(',') }}</div>
       <button data-test="sort-last-used" @click="$emit('sort', 'last_used_at', 'desc')">sort</button>
       <button
@@ -105,6 +121,10 @@ const DataTableStub = {
       </template>
       <div v-for="row in data" :key="row.id">
         <slot name="cell-last_used_at" :value="row.last_used_at" :row="row" />
+        <div :data-test="'actions-' + row.id"><slot name="cell-actions" :row="row" /></div>
+        <div :data-test="'live-' + row.id"><slot name="cell-live_usage" :row="row" /></div>
+        <div :data-test="'concurrency-' + row.id"><slot name="cell-concurrency" :row="row" /></div>
+        <div :data-test="'balance-' + row.id"><slot name="cell-balance" :row="row" :value="row.balance" /></div>
       </div>
     </div>
   `
@@ -126,14 +146,14 @@ const BulkEditUserModalStub = {
   `
 }
 
-const mountBulkDeleteView = () => mount(UsersView, {
+const mountBulkDeleteView = (realLiveTable = false) => mount(UsersView, {
   global: {
     stubs: {
       AppLayout: { template: '<div><slot /></div>' },
       TablePageLayout: {
         template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
       },
-      DataTable: DataTableStub,
+      DataTable: realLiveTable ? false : DataTableStub,
       Pagination: PaginationStub,
       ConfirmDialog: {
         props: ['show', 'message'],
@@ -148,13 +168,15 @@ const mountBulkDeleteView = () => mount(UsersView, {
       GroupBadge: true,
       Select: true,
       UserAttributesConfigModal: true,
-      UserConcurrencyCell: true,
+      UserConcurrencyCell: false,
       UserCreateModal: true,
       UserEditModal: true,
       BulkEditUserModal: true,
       UserPlatformQuotaModal: true,
       UserApiKeysModal: true,
       UserAllowedGroupsModal: true,
+      UserAutoCreditModal: { props: ['show', 'user'], template: '<div v-if="show" data-test="credit-dialog">{{ user.id }}</div>' },
+      NewFeatureBadge: realLiveTable ? false : { props: ['noticeId'], template: '<span :data-notice="noticeId" />' },
       UserBalanceModal: true,
       UserBalanceHistoryModal: true,
       GroupReplaceModal: true,
@@ -164,12 +186,24 @@ const mountBulkDeleteView = () => mount(UsersView, {
   }
 })
 
+const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, id: number) => {
+  const button = wrapper
+    .get(`[data-test="actions-${id}"]`)
+    .findAll('button')
+    .find((candidate) => /admin\.users\.(disable|enable)$/.test(candidate.text()))
+  if (!button) throw new Error(`toggle status button not found for user ${id}`)
+  return button
+}
+
 describe('admin UsersView', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.useRealTimers()
     localStorage.clear()
 
     listUsers.mockReset()
+    getLiveUsage.mockReset().mockResolvedValue({ snapshots: {} })
+    toggleStatus.mockReset()
     deleteUser.mockReset()
     showError.mockReset()
     showSuccess.mockReset()
@@ -193,6 +227,235 @@ describe('admin UsersView', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it.each([true, false])('uses the real DataTable and shared notice on desktop=%s', async (desktop) => {
+    const media = window.matchMedia('(min-width: 768px)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: desktop })
+    listUsers.mockResolvedValue({ items: [createAdminUser(), createAdminUser({ id: 43 })], total: 2, pages: 1 })
+    const notices = useNewFeatureNoticeStore()
+    notices.dismiss(1, NEW_FEATURE_NOTICES.vipAutoCredit)
+    const wrapper = mountBulkDeleteView(true)
+    await flushPromises()
+    const badges = wrapper.findAllComponents({ name: 'NewFeatureBadge' })
+      .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.userLiveLoad)
+    expect(badges.length).toBe(desktop ? 3 : 2) // desktop also mounts CSS-hidden cell badges
+    expect(wrapper.find('thead').exists()).toBe(desktop)
+    expect(badges[0].find('button').exists()).toBe(true)
+    await badges[0].get('button').trigger('click')
+    expect(badges.every(badge => !badge.find('button').exists())).toBe(true)
+    wrapper.unmount()
+    setActivePinia(createPinia())
+    expect(useNewFeatureNoticeStore().isDismissed(1, NEW_FEATURE_NOTICES.userLiveLoad)).toBe(true)
+    const reloaded = mountBulkDeleteView(true)
+    await flushPromises()
+    expect(reloaded.findAllComponents({ name: 'NewFeatureBadge' })
+      .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.userLiveLoad)
+      .every(badge => !badge.find('button').exists())).toBe(true)
+  })
+
+  // The focused remote workflow supplies actual Go handler JSON. Ordinary unit
+  // runs retain the existing synthetic fixtures; they do not claim this seam.
+  const contractDir = process.env.USER_LIVE_LOAD_CONTRACT_DIR
+  if (contractDir) {
+    const contracts = readdirSync(contractDir).filter(name => name.endsWith('.json'))
+    it.each(contracts)('renders actual handler serialization: %s', async (name) => {
+      const payload = JSON.parse(readFileSync(join(contractDir, name), 'utf8'))
+      const sampledAt = payload.data.items[0]?.live_usage?.concurrency?.sampled_at
+      if (sampledAt) { vi.useFakeTimers(); vi.setSystemTime(new Date(sampledAt)) }
+      listUsers.mockResolvedValue(payload.data)
+      const wrapper = mountBulkDeleteView(true)
+      await flushPromises()
+      const cell = wrapper.getComponent({ name: 'UserLiveUsageCell' })
+      const available = name === 'real-zero.json' || name === 'active.json'
+      expect(cell.findComponent({ name: 'UserConcurrencyCell' }).exists()).toBe(available)
+      if (!available) expect(cell.text()).toContain('—')
+      else expect(cell.text()).toMatch(name === 'active.json' ? /3\s*\/\s*∞/ : /0\s*\/\s*∞/)
+    })
+  }
+
+  it('shows the limiter column by default and distinguishes missing RPM from zero', async () => {
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser({ current_rpm: 0, rpm_limit: 60 })], total: 1, pages: 1 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="columns"]').text()).toContain('live_usage')
+    expect(wrapper.get('[data-test="live-42"]').text()).toContain('0 / 60')
+    expect(wrapper.find('[data-notice="user-live-load-initial-announcement"]').exists()).toBe(true)
+  })
+
+  it.each([
+    { current_concurrency: 0, concurrency_available: false, current_rpm: null },
+    { current_concurrency: undefined, concurrency_available: undefined, current_rpm: undefined }
+  ])('shows unavailable metrics without keeping the table loading: %j', async (metrics) => {
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser(metrics)], total: 1, pages: 1 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    expect(wrapper.get('[data-test="concurrency-42"]').text()).toBe('—')
+    expect(wrapper.get('[data-test="live-42"]').text()).toContain('— / ∞')
+    expect(wrapper.get('[data-test="live-42"]').findComponent({ name: 'UserConcurrencyCell' }).exists()).toBe(false)
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('recovers from unavailable metrics and preserves measured zero and legacy responses', async () => {
+    listUsers.mockResolvedValueOnce({
+      items: [createAdminUser({ concurrency_available: false, current_rpm: null })], total: 1, pages: 1
+    })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="concurrency-42"]').text()).toBe('—')
+    for (const availability of [true, undefined]) {
+      listUsers.mockResolvedValueOnce({
+        items: [createAdminUser({ concurrency_available: availability, current_rpm: 0, rpm_limit: 60 })], total: 1, pages: 1
+      })
+      await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="concurrency-42"]').findComponent({ name: 'UserConcurrencyCell' }).props('current')).toBe(0)
+      expect(wrapper.get('[data-test="live-42"]').text()).toContain('0 / 60')
+      expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    }
+  })
+
+  it('ends loading and shows list failures, then permits recovery', async () => {
+    let rejectList!: (reason: Error) => void
+    listUsers.mockImplementationOnce(() => new Promise((_, reject) => { rejectList = reject }))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('true')
+    rejectList(new Error('list unavailable'))
+    await flushPromises()
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    expect(showError).toHaveBeenCalledWith('list unavailable')
+    await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+  })
+
+  it('renders the base list while secondary usage data is still pending', async () => {
+    vi.useFakeTimers()
+    // Usage is opt-in; keep the other default-hidden columns hidden.
+    localStorage.setItem('user-column-settings-version', '3')
+    localStorage.setItem('user-hidden-columns', JSON.stringify([
+      'notes', 'groups', 'subscriptions', 'concurrency',
+      'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity',
+      'balance_platform_quota'
+    ]))
+    getBatchUsersUsage.mockImplementationOnce(() => new Promise(() => {}))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="columns"]').text().split(',')).toContain('usage')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(getBatchUsersUsage).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it.each(['success', 'failure'])('ignores a superseded list %s while keeping the current request loading', async (outcome) => {
+    let finishOld!: (data: unknown) => void
+    let failOld!: (reason: Error) => void
+    let finishNew!: (data: unknown) => void
+    listUsers.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finishOld = resolve
+      failOld = reject
+    }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    const oldSignal = listUsers.mock.calls[0][3].signal as AbortSignal
+    listUsers.mockImplementationOnce(() => new Promise(resolve => { finishNew = resolve }))
+    await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+    expect(oldSignal.aborted).toBe(true)
+    if (outcome === 'success') finishOld({ items: [createAdminUser({ email: 'stale@example.test' })], total: 1, pages: 1 })
+    else failOld(new Error('late failure from cancelled request'))
+    await flushPromises()
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('true')
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('')
+    expect(showError).not.toHaveBeenCalled()
+    finishNew({ items: [createAdminUser()], total: 1, pages: 1 })
+    await flushPromises()
+    expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    const currentSignal = listUsers.mock.calls[1][3].signal as AbortSignal
+    wrapper.unmount()
+    expect(currentSignal.aborted).toBe(true)
+  })
+
+  it('refreshes only metrics and pauses for hidden pages or columns', async () => {
+    vi.useFakeTimers()
+    const hiddenSpy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    hiddenSpy.mockReturnValue(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    hiddenSpy.mockReturnValue(false)
+    localStorage.setItem('user-hidden-columns', JSON.stringify(['live_usage', 'concurrency']))
+    const hidden = mountBulkDeleteView()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
+    hidden.unmount()
+  })
+
+  it.each(['live_usage', 'concurrency'])('keeps polling when only %s is hidden', async (column) => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('user-column-settings-version', '3')
+    localStorage.setItem('user-hidden-columns', JSON.stringify([column]))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('keeps the real table visible while metrics hang and avoids overlapping polls', async () => {
+    vi.useFakeTimers()
+    getLiveUsage.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountBulkDeleteView(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    const signal = getLiveUsage.mock.calls[0][1] as AbortSignal
+    wrapper.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+
+  it('ignores an old metrics response after the list reloads', async () => {
+    let finish!: (value: unknown) => void
+    getLiveUsage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 99, email: 'new@example.test' })], total: 1, pages: 1 })
+    await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+    await flushPromises()
+    finish({ snapshots: { 42: { concurrency: { value: 777 }, rpm: { value: 777 } } } })
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-order"]').text()).toContain('new@example.test')
+    expect(wrapper.get('[data-test="row-state"]').text()).not.toContain('777')
+  })
+
+  it('keeps user management available when metrics fail', async () => {
+    getLiveUsage.mockRejectedValue(new Error('timeout'))
+    const wrapper = mountBulkDeleteView(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
+    expect(showError).not.toHaveBeenCalled()
   })
 
   it('cancels bulk deletion without deleting or clearing selected users', async () => {
@@ -269,6 +532,70 @@ describe('admin UsersView', () => {
 
     expect(deleteUser.mock.calls).toEqual([[42]])
     expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('43')
+    wrapper.unmount()
+  })
+
+  it('updates only the toggled row in place without reloading the list', async () => {
+    listUsers.mockResolvedValue({
+      items: [createAdminUser({ id: 42, current_concurrency: 3 }), createAdminUser({ id: 43 })],
+      total: 2, page: 1, page_size: 20, pages: 1
+    })
+    toggleStatus.mockResolvedValue(
+      createAdminUser({ id: 42, status: 'disabled', current_concurrency: undefined })
+    )
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:active:3,43:active:0')
+
+    await getToggleStatusButton(wrapper, 42).trigger('click')
+    await flushPromises()
+
+    expect(toggleStatus.mock.calls).toEqual([[42, 'disabled']])
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:disabled:3,43:active:0')
+    expect(getToggleStatusButton(wrapper, 42).text()).toBe('admin.users.enable')
+    expect(showSuccess).toHaveBeenCalledWith('admin.users.userDisabled')
+    wrapper.unmount()
+  })
+
+  it('keeps the row untouched when toggling status fails', async () => {
+    toggleStatus.mockRejectedValue(new Error('boom'))
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+
+    await getToggleStatusButton(wrapper, 42).trigger('click')
+    await flushPromises()
+
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:active:0')
+    expect(showError).toHaveBeenCalledWith('admin.users.failedToToggle')
+    expect(showSuccess).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('reloads the list when a list request is in flight as the toggle resolves', async () => {
+    let finishToggle!: (user: AdminUser) => void
+    toggleStatus.mockImplementation(() => new Promise<AdminUser>(resolve => { finishToggle = resolve }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+
+    await getToggleStatusButton(wrapper, 42).trigger('click')
+    listUsers.mockImplementationOnce(() => new Promise(() => {}))
+    await wrapper.get('[data-test="sort-last-used"]').trigger('click')
+    await flushPromises()
+    expect(listUsers).toHaveBeenCalledTimes(2)
+
+    listUsers.mockResolvedValue({
+      items: [createAdminUser({ status: 'disabled' })],
+      total: 1, page: 1, page_size: 20, pages: 1
+    })
+    finishToggle(createAdminUser({ status: 'disabled' }))
+    await flushPromises()
+
+    expect(listUsers).toHaveBeenCalledTimes(3)
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:disabled:0')
     wrapper.unmount()
   })
 
@@ -494,4 +821,17 @@ describe('admin UsersView', () => {
     expect(wrapper.find('[data-test="bulk-edit-limits"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
   })
+  it('opens the same credit dialog from actions and visible outstanding debt with a shared notice', async () => {
+    listUsers.mockResolvedValue({ items: [createAdminUser({ auto_credit_outstanding: '5.00000001' })], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountBulkDeleteView(); await flushPromises()
+    const action = wrapper.get('[data-test="actions-42"]').findAll('button').find(b => b.text() === 'autoCredit.title')
+    expect(action).toBeTruthy(); await action!.trigger('click')
+    expect(wrapper.get('[data-test="credit-dialog"]').text()).toBe('42')
+    const debt = wrapper.get('[data-test="balance-42"]').findAll('button').find(b => b.text() === 'autoCredit.debt')
+    expect(debt).toBeTruthy(); await debt!.trigger('click')
+    expect(wrapper.get('[data-test="credit-dialog"]').text()).toBe('42')
+    expect(wrapper.findAll('[data-notice="vip-auto-credit-initial-announcement"]')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
 })

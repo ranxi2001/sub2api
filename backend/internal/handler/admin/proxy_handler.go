@@ -57,6 +57,9 @@ type UpdateProxyRequest struct {
 // List handles listing all proxies with pagination
 // GET /api/v1/admin/proxies
 func (h *ProxyHandler) List(c *gin.Context) {
+	if h.scopedAdminProxyRead(c) {
+		return
+	}
 	page, pageSize := response.ParsePagination(c)
 	protocol := c.Query("protocol")
 	status := c.Query("status")
@@ -86,6 +89,22 @@ func (h *ProxyHandler) List(c *gin.Context) {
 // GET /api/v1/admin/proxies/all
 // Optional query param: with_count=true to include account count per proxy
 func (h *ProxyHandler) GetAll(c *gin.Context) {
+	if _, scoped := service.ObserverGroupIDs(c.Request.Context()); scoped {
+		proxies, err := h.adminService.GetAllProxies(c.Request.Context())
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		choices := make([]gin.H, 0, len(proxies))
+		for _, proxy := range proxies {
+			choices = append(choices, gin.H{"id": proxy.ID, "name": proxy.Name, "protocol": proxy.Protocol, "status": proxy.Status})
+		}
+		response.Success(c, choices)
+		return
+	}
+	if h.scopedAdminProxyRead(c) {
+		return
+	}
 	withCount := c.Query("with_count") == "true"
 
 	if withCount {
@@ -118,6 +137,9 @@ func (h *ProxyHandler) GetAll(c *gin.Context) {
 // GetByID handles getting a proxy by ID
 // GET /api/v1/admin/proxies/:id
 func (h *ProxyHandler) GetByID(c *gin.Context) {
+	if h.scopedAdminProxyRead(c) {
+		return
+	}
 	proxyID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		response.BadRequest(c, "Invalid proxy ID")

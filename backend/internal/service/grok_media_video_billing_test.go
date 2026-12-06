@@ -49,8 +49,8 @@ func TestIsGrokVideoStatusBillable(t *testing.T) {
 	// URL alone (legacy/non-official shapes) is not enough
 	require.False(t, IsGrokVideoStatusBillable([]byte(`{"url":"https://example.com/v.mp4"}`)))
 	require.False(t, IsGrokVideoStatusBillable([]byte(`{"download_url":"/v1/videos/task/content"}`)))
-	// "completed" is not the official enum value
-	require.False(t, IsGrokVideoStatusBillable([]byte(`{"status":"completed","video":{"url":"https://vidgen.x.ai/x.mp4"}}`)))
+	// Compatible pools use completed for the same terminal success.
+	require.True(t, IsGrokVideoStatusBillable([]byte(`{"status":"completed","video":{"url":"https://vidgen.x.ai/x.mp4"}}`)))
 }
 
 func TestExtractGrokVideoBillingFromStatusBodyPrefersUpstreamParams(t *testing.T) {
@@ -105,9 +105,49 @@ func TestExtractGrokVideoBillingRejectsNonDoneStatus(t *testing.T) {
 		pending, "req",
 	))
 	require.Nil(t, ExtractGrokVideoBillingFromStatusBody(
-		[]byte(`{"status":"completed","video":{"url":"https://vidgen.x.ai/x.mp4","duration":8}}`),
+		[]byte(`{"status":"cancelled","video":{"url":"https://vidgen.x.ai/x.mp4","duration":8}}`),
 		pending, "req",
 	))
+}
+
+func TestCompatibleGrokVideoReceiptUsesOriginalQuote(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"id":"task-compat","task_id":"task-compat","object":"video","status":"completed","model":"grok-imagine-video","video_url":"https://media.example/clip.mp4","metadata":{"url":"https://relay.example/v1/videos/generations/task-compat/content"}}`)
+	normalized, err := normalizeCompatibleGrokVideoStatus(body, "task-compat")
+	require.NoError(t, err)
+	pending := &GrokVideoPendingBilling{
+		Model: "grok-imagine-video", BillingModel: "grok-imagine-video",
+		VideoResolution: "720p", VideoDurationSeconds: 5,
+	}
+	result := ExtractGrokVideoBillingFromStatusBody(normalized, pending, "task-compat")
+	require.NotNil(t, result)
+	require.Equal(t, 1, result.VideoCount)
+	require.Equal(t, 5, result.VideoDurationSeconds)
+	require.Equal(t, "720p", result.VideoResolution)
+	require.Equal(t, "task-compat", result.ResponseID)
+}
+
+func TestCompatibleGrokVideoReceiptRequiresMatchingTaskAndOutput(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{
+		`{"id":"task-other","object":"video","status":"completed","video_url":"https://media.example/clip.mp4","metadata":{"url":"/v1/videos/task-compat/content"}}`,
+		`{"id":"task-compat","object":"video","status":"completed","video_url":"https://media.example/clip.mp4","metadata":{"url":"/v1/videos/task-other/content"}}`,
+		`{"id":"task-compat","object":"video","status":"completed","video_url":"https://media.example/clip.mp4"}`,
+	} {
+		_, err := normalizeCompatibleGrokVideoStatus([]byte(body), "task-compat")
+		require.Error(t, err)
+	}
+	for _, status := range []string{"queued", "in_progress", "failed", "cancelled", "expired"} {
+		body := []byte(`{"id":"task-compat","object":"video","status":"` + status + `","video_url":"https://media.example/clip.mp4","metadata":{"url":"/v1/videos/task-compat/content"}}`)
+		normalized, err := normalizeCompatibleGrokVideoStatus(body, "task-compat")
+		require.NoError(t, err)
+		require.Equal(t, body, normalized)
+		require.False(t, IsGrokVideoStatusBillable(normalized))
+	}
+	body := []byte(`{"id":"task-compat","object":"video","status":"completed","metadata":{"url":"/v1/videos/task-compat/content"}}`)
+	normalized, err := normalizeCompatibleGrokVideoStatus(body, "task-compat")
+	require.NoError(t, err)
+	require.False(t, IsGrokVideoStatusBillable(normalized))
 }
 
 func TestGrokMediaUsageFromResponseVideoCreateDoesNotBill(t *testing.T) {
@@ -120,7 +160,7 @@ func TestGrokMediaUsageFromResponseVideoCreateDoesNotBill(t *testing.T) {
 	require.Equal(t, VideoBillingResolution720P, meta.VideoResolution)
 }
 
-func TestGrokMediaUsageFromResponseVideoStatusBillsOnOfficialDone(t *testing.T) {
+func TestGrokMediaUsageFromResponseVideoStatusBillsOnTerminalSuccess(t *testing.T) {
 	t.Parallel()
 	meta := grokMediaUsageFromResponse(
 		GrokMediaEndpointVideoStatus,
@@ -139,11 +179,17 @@ func TestGrokMediaUsageFromResponseVideoStatusBillsOnOfficialDone(t *testing.T) 
 	)
 	require.Equal(t, 0, pendingOnly.VideoCount)
 
-	// completed is not official done.
+	// Compatible completed receipts carry the same billable units.
 	completed := grokMediaUsageFromResponse(
 		GrokMediaEndpointVideoStatus,
 		GrokMediaRequestInfo{},
 		[]byte(`{"status":"completed","video":{"url":"https://vidgen.x.ai/a.mp4","duration":9}}`),
 	)
-	require.Equal(t, 0, completed.VideoCount)
+	require.Equal(t, 1, completed.VideoCount)
+	require.Equal(t, 9, completed.VideoDurationSeconds)
+	for _, status := range []string{"failed", "cancelled", "expired"} {
+		failed := grokMediaUsageFromResponse(GrokMediaEndpointVideoStatus, GrokMediaRequestInfo{},
+			[]byte(`{"status":"`+status+`","video":{"url":"https://vidgen.x.ai/a.mp4","duration":9}}`))
+		require.Equal(t, 0, failed.VideoCount)
+	}
 }

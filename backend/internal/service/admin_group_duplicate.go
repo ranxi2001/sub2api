@@ -93,10 +93,55 @@ func cloneGroupMessagesDispatchModelConfig(value OpenAIMessagesDispatchModelConf
 	return cloned
 }
 
+// ChannelModelPricing.Clone owns its collections but shares the read-only price pointers.
+// A duplicated group must own its editable prices as well.
+func cloneDuplicateGroupPrice(source ChannelModelPricing) ChannelModelPricing {
+	price := source.Clone()
+	price.ImageMinimumCharge = cloneGroupValuePointer(source.ImageMinimumCharge)
+	price.InputPrice = cloneGroupValuePointer(source.InputPrice)
+	price.OutputPrice = cloneGroupValuePointer(source.OutputPrice)
+	price.CacheWritePrice = cloneGroupValuePointer(source.CacheWritePrice)
+	price.CacheWrite1hPrice = cloneGroupValuePointer(source.CacheWrite1hPrice)
+	price.CacheWrite12hPrice = cloneGroupValuePointer(source.CacheWrite12hPrice)
+	price.CacheReadPrice = cloneGroupValuePointer(source.CacheReadPrice)
+	price.FastMultiplier = cloneGroupValuePointer(source.FastMultiplier)
+	price.FlexMultiplier = cloneGroupValuePointer(source.FlexMultiplier)
+	price.UltrafastMultiplier = cloneGroupValuePointer(source.UltrafastMultiplier)
+	price.ImageInputPrice = cloneGroupValuePointer(source.ImageInputPrice)
+	price.ImageOutputPrice = cloneGroupValuePointer(source.ImageOutputPrice)
+	price.PerRequestPrice = cloneGroupValuePointer(source.PerRequestPrice)
+	for i := range price.Intervals {
+		interval := &price.Intervals[i]
+		interval.MaxTokens = cloneGroupValuePointer(interval.MaxTokens)
+		interval.InputPrice = cloneGroupValuePointer(interval.InputPrice)
+		interval.OutputPrice = cloneGroupValuePointer(interval.OutputPrice)
+		interval.CacheWritePrice = cloneGroupValuePointer(interval.CacheWritePrice)
+		interval.CacheWrite1hPrice = cloneGroupValuePointer(interval.CacheWrite1hPrice)
+		interval.CacheWrite12hPrice = cloneGroupValuePointer(interval.CacheWrite12hPrice)
+		interval.CacheReadPrice = cloneGroupValuePointer(interval.CacheReadPrice)
+		interval.InputMultiplier = cloneGroupValuePointer(interval.InputMultiplier)
+		interval.OutputMultiplier = cloneGroupValuePointer(interval.OutputMultiplier)
+		interval.CacheWriteMultiplier = cloneGroupValuePointer(interval.CacheWriteMultiplier)
+		interval.CacheReadMultiplier = cloneGroupValuePointer(interval.CacheReadMultiplier)
+		interval.PerRequestPrice = cloneGroupValuePointer(interval.PerRequestPrice)
+	}
+	return price
+}
+
 func cloneGroupForDuplicate(source *Group, operationID string) *Group {
+	var prices []ChannelModelPricing
+	if source.ModelPricing != nil {
+		prices = make([]ChannelModelPricing, len(source.ModelPricing))
+		for i := range source.ModelPricing {
+			prices[i] = cloneDuplicateGroupPrice(source.ModelPricing[i])
+		}
+	}
 	return &Group{
+		ModelPricing:                    prices,
+		LongContextPricingEnabled:       source.LongContextPricingEnabled,
 		Name:                            duplicateGroupName(source.Name, 1),
 		Description:                     source.Description,
+		I18n:                            cloneGroupI18nForDuplicate(source.I18n),
 		Platform:                        source.Platform,
 		RateMultiplier:                  source.RateMultiplier,
 		PeakRateEnabled:                 source.PeakRateEnabled,
@@ -116,6 +161,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		DefaultValidityDays:             source.DefaultValidityDays,
 		AllowImageGeneration:            source.AllowImageGeneration,
 		AllowBatchImageGeneration:       source.AllowBatchImageGeneration,
+		ImageCountBilling:               source.ImageCountBilling,
 		ImageRateIndependent:            source.ImageRateIndependent,
 		ImageRateMultiplier:             source.ImageRateMultiplier,
 		ImagePrice1K:                    cloneGroupValuePointer(source.ImagePrice1K),
@@ -135,6 +181,9 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		AudioTTSPricePerMillionChars:    cloneGroupValuePointer(source.AudioTTSPricePerMillionChars),
 		AudioSTTPricePerHour:            cloneGroupValuePointer(source.AudioSTTPricePerHour),
 		ClaudeCodeOnly:                  source.ClaudeCodeOnly,
+		StreamOnly:                      source.StreamOnly,
+		CodexCLIOnly:                    source.CodexCLIOnly,
+		BlockSubagents:                  source.BlockSubagents,
 		FallbackGroupID:                 cloneGroupValuePointer(source.FallbackGroupID),
 		FallbackGroupIDOnInvalidRequest: cloneGroupValuePointer(source.FallbackGroupIDOnInvalidRequest),
 		ModelRouting:                    cloneGroupModelRouting(source.ModelRouting),
@@ -145,7 +194,11 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		AllowMessagesDispatch:           source.AllowMessagesDispatch,
 		AllowLive:                       source.AllowLive,
 		ForceOpenAIFast:                 source.ForceOpenAIFast,
+		ForceOpenAIUltrafast:            source.ForceOpenAIUltrafast,
+		ForceOpenAIUltrafastOAuthOnly:   source.ForceOpenAIUltrafastOAuthOnly,
+		ForceOpenAIFastOAuthOnly:        source.ForceOpenAIFastOAuthOnly,
 		FreeOpenAIFast:                  source.FreeOpenAIFast,
+		FreeOpenAIUltrafast:             source.FreeOpenAIUltrafast,
 		RequireOAuthOnly:                source.RequireOAuthOnly,
 		RequirePrivacySet:               source.RequirePrivacySet,
 		DefaultMappedModel:              source.DefaultMappedModel,

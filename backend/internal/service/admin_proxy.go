@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/mihomo"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httpclient"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -77,6 +79,7 @@ func (s *adminServiceImpl) CreateProxy(ctx context.Context, input *CreateProxyIn
 		Protocol:       input.Protocol,
 		Host:           input.Host,
 		Port:           input.Port,
+		MihomoNodeID:   input.MihomoNodeID,
 		Username:       input.Username,
 		Password:       input.Password,
 		Status:         StatusActive,
@@ -104,6 +107,12 @@ func (s *adminServiceImpl) UpdateProxy(ctx context.Context, id int64, input *Upd
 	proxy, err := s.proxyRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if proxy.MihomoNodeID != "" && ((input.Protocol != "" && input.Protocol != proxy.Protocol) ||
+		(input.Host != "" && input.Host != proxy.Host) || (input.Port != 0 && input.Port != proxy.Port) ||
+		(input.Username != nil && *input.Username != proxy.Username) ||
+		(input.Password != nil && *input.Password != proxy.Password)) {
+		return nil, infraerrors.Conflict("MIHOMO_STATIC_PROXY_ENDPOINT_FIXED", "Mihomo static proxy endpoint is managed by the node")
 	}
 
 	// Merge only supplied fields, then validate the resulting fallback configuration.
@@ -159,6 +168,8 @@ func (s *adminServiceImpl) UpdateProxy(ctx context.Context, id int64, input *Upd
 }
 
 func (s *adminServiceImpl) DeleteProxy(ctx context.Context, id int64) error {
+	s.mihomoProxyMu.Lock()
+	defer s.mihomoProxyMu.Unlock()
 	count, err := s.proxyRepo.CountAccountsByProxyID(ctx, id)
 	if err != nil {
 		return err
@@ -166,10 +177,33 @@ func (s *adminServiceImpl) DeleteProxy(ctx context.Context, id int64) error {
 	if count > 0 {
 		return ErrProxyInUse
 	}
-	return s.proxyRepo.Delete(ctx, id)
+	return s.deleteProxyWithStaticBinding(ctx, id)
+}
+
+func (s *adminServiceImpl) deleteProxyWithStaticBinding(ctx context.Context, id int64) error {
+	proxy, err := s.proxyRepo.GetByID(ctx, id)
+	if err != nil && !errors.Is(err, ErrProxyNotFound) {
+		return err
+	}
+	if proxy != nil && proxy.MihomoNodeID != "" {
+		if err := mihomo.DeactivateStaticNode(ctx, proxy.MihomoNodeID); err != nil {
+			return err
+		}
+	}
+	if err := s.proxyRepo.Delete(ctx, id); err != nil {
+		if proxy != nil && proxy.MihomoNodeID != "" {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			mihomo.RestoreStaticNode(cleanup, proxy.MihomoNodeID)
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *adminServiceImpl) BatchDeleteProxies(ctx context.Context, ids []int64) (*ProxyBatchDeleteResult, error) {
+	s.mihomoProxyMu.Lock()
+	defer s.mihomoProxyMu.Unlock()
 	result := &ProxyBatchDeleteResult{}
 	if len(ids) == 0 {
 		return result, nil
@@ -191,7 +225,7 @@ func (s *adminServiceImpl) BatchDeleteProxies(ctx context.Context, ids []int64) 
 			})
 			continue
 		}
-		if err := s.proxyRepo.Delete(ctx, id); err != nil {
+		if err := s.deleteProxyWithStaticBinding(ctx, id); err != nil {
 			result.Skipped = append(result.Skipped, ProxyBatchDeleteSkipped{
 				ID:     id,
 				Reason: err.Error(),
@@ -218,32 +252,23 @@ func (s *adminServiceImpl) TestProxy(ctx context.Context, id int64) (*ProxyTestR
 		return nil, err
 	}
 
-	proxyURL := proxy.URL()
+	result := s.testProxyURL(ctx, proxy.URL())
+	s.saveProxyLatency(ctx, id, proxyTestLatencyInfo(result))
+	return result, nil
+}
+
+// testProxyURL probes connectivity and exit information through proxyURL.
+func (s *adminServiceImpl) testProxyURL(ctx context.Context, proxyURL string) *ProxyTestResult {
+	if s.proxyProber == nil {
+		return &ProxyTestResult{Success: false, Message: "代理探测服务未配置"}
+	}
 	exitInfo, latencyMs, err := s.proxyProber.ProbeProxy(ctx, proxyURL)
 	if err != nil {
-		s.saveProxyLatency(ctx, id, &ProxyLatencyInfo{
-			Success:   false,
-			Message:   err.Error(),
-			UpdatedAt: time.Now(),
-		})
 		return &ProxyTestResult{
 			Success: false,
 			Message: err.Error(),
-		}, nil
+		}
 	}
-
-	latency := latencyMs
-	s.saveProxyLatency(ctx, id, &ProxyLatencyInfo{
-		Success:     true,
-		LatencyMs:   &latency,
-		Message:     "Proxy is accessible",
-		IPAddress:   exitInfo.IP,
-		Country:     exitInfo.Country,
-		CountryCode: exitInfo.CountryCode,
-		Region:      exitInfo.Region,
-		City:        exitInfo.City,
-		UpdatedAt:   time.Now(),
-	})
 	return &ProxyTestResult{
 		Success:     true,
 		Message:     "Proxy is accessible",
@@ -253,7 +278,26 @@ func (s *adminServiceImpl) TestProxy(ctx context.Context, id int64) (*ProxyTestR
 		Region:      exitInfo.Region,
 		Country:     exitInfo.Country,
 		CountryCode: exitInfo.CountryCode,
-	}, nil
+	}
+}
+
+// proxyTestLatencyInfo is the latency snapshot a connection test leaves behind.
+func proxyTestLatencyInfo(result *ProxyTestResult) *ProxyLatencyInfo {
+	info := &ProxyLatencyInfo{
+		Success:   result.Success,
+		Message:   result.Message,
+		UpdatedAt: time.Now(),
+	}
+	if result.Success {
+		latency := result.LatencyMs
+		info.LatencyMs = &latency
+		info.IPAddress = result.IPAddress
+		info.Country = result.Country
+		info.CountryCode = result.CountryCode
+		info.Region = result.Region
+		info.City = result.City
+	}
+	return info
 }
 
 func (s *adminServiceImpl) CheckProxyQuality(ctx context.Context, id int64) (*ProxyQualityCheckResult, error) {
@@ -262,15 +306,22 @@ func (s *adminServiceImpl) CheckProxyQuality(ctx context.Context, id int64) (*Pr
 		return nil, err
 	}
 
+	result, exitInfo := s.checkProxyURLQuality(ctx, proxy.URL())
+	result.ProxyID = id
+	s.saveProxyQualitySnapshot(ctx, id, result, exitInfo)
+	return result, nil
+}
+
+// checkProxyURLQuality runs the base connectivity probe and the AI target
+// checks through proxyURL. The exit is nil when base connectivity failed.
+func (s *adminServiceImpl) checkProxyURLQuality(ctx context.Context, proxyURL string) (*ProxyQualityCheckResult, *ProxyExitInfo) {
 	result := &ProxyQualityCheckResult{
-		ProxyID:   id,
 		Score:     100,
 		Grade:     "A",
 		CheckedAt: time.Now().Unix(),
 		Items:     make([]ProxyQualityCheckItem, 0, len(proxyQualityTargets)+1),
 	}
 
-	proxyURL := proxy.URL()
 	if s.proxyProber == nil {
 		result.Items = append(result.Items, ProxyQualityCheckItem{
 			Target:  "base_connectivity",
@@ -279,7 +330,6 @@ func (s *adminServiceImpl) CheckProxyQuality(ctx context.Context, id int64) (*Pr
 		})
 		result.FailedCount++
 		finalizeProxyQualityResult(result)
-		s.saveProxyQualitySnapshot(ctx, id, result, nil)
 		return result, nil
 	}
 
@@ -293,13 +343,14 @@ func (s *adminServiceImpl) CheckProxyQuality(ctx context.Context, id int64) (*Pr
 		})
 		result.FailedCount++
 		finalizeProxyQualityResult(result)
-		s.saveProxyQualitySnapshot(ctx, id, result, nil)
 		return result, nil
 	}
 
 	result.ExitIP = exitInfo.IP
 	result.Country = exitInfo.Country
 	result.CountryCode = exitInfo.CountryCode
+	result.Region = exitInfo.Region
+	result.City = exitInfo.City
 	result.BaseLatencyMs = latencyMs
 	result.Items = append(result.Items, ProxyQualityCheckItem{
 		Target:    "base_connectivity",
@@ -322,8 +373,7 @@ func (s *adminServiceImpl) CheckProxyQuality(ctx context.Context, id int64) (*Pr
 		})
 		result.FailedCount++
 		finalizeProxyQualityResult(result)
-		s.saveProxyQualitySnapshot(ctx, id, result, exitInfo)
-		return result, nil
+		return result, exitInfo
 	}
 
 	for _, target := range proxyQualityTargets {
@@ -342,8 +392,7 @@ func (s *adminServiceImpl) CheckProxyQuality(ctx context.Context, id int64) (*Pr
 	}
 
 	finalizeProxyQualityResult(result)
-	s.saveProxyQualitySnapshot(ctx, id, result, exitInfo)
-	return result, nil
+	return result, exitInfo
 }
 
 func runProxyQualityTarget(ctx context.Context, client *http.Client, target proxyQualityTarget) ProxyQualityCheckItem {
@@ -494,6 +543,11 @@ func (s *adminServiceImpl) saveProxyQualitySnapshot(ctx context.Context, proxyID
 	if result == nil {
 		return
 	}
+	s.saveProxyLatency(ctx, proxyID, proxyQualityLatencyInfo(result, exitInfo))
+}
+
+// proxyQualityLatencyInfo is the latency snapshot a quality check leaves behind.
+func proxyQualityLatencyInfo(result *ProxyQualityCheckResult, exitInfo *ProxyExitInfo) *ProxyLatencyInfo {
 	score := result.Score
 	checkedAt := result.CheckedAt
 	info := &ProxyLatencyInfo{
@@ -518,7 +572,7 @@ func (s *adminServiceImpl) saveProxyQualitySnapshot(ctx context.Context, proxyID
 		info.Region = exitInfo.Region
 		info.City = exitInfo.City
 	}
-	s.saveProxyLatency(ctx, proxyID, info)
+	return info
 }
 
 func (s *adminServiceImpl) probeProxyLatency(ctx context.Context, proxy *Proxy) {
@@ -587,6 +641,10 @@ func (s *adminServiceImpl) attachProxyLatency(ctx context.Context, proxies []Pro
 		proxies[i].QualityGrade = info.QualityGrade
 		proxies[i].QualitySummary = info.QualitySummary
 		proxies[i].QualityChecked = info.QualityCheckedAt
+		if !info.UpdatedAt.IsZero() {
+			checkedAt := info.UpdatedAt
+			proxies[i].LatencyChecked = &checkedAt
+		}
 	}
 }
 

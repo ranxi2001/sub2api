@@ -1,11 +1,12 @@
 package service
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -14,27 +15,29 @@ import (
 // shapes into the subset accepted by xAI's ModelInput decoder. Call IDs are
 // assigned in a separate pass so an output can safely appear before its call.
 func sanitizeGrokResponsesModelInput(body []byte) ([]byte, error) {
-	input := gjson.GetBytes(body, "input")
-	if !input.Exists() || input.Type == gjson.String {
+	input := gjson.Get(openAIWSPayloadStringView(body), "input")
+	if !input.IsArray() && !input.IsObject() {
 		return body, nil
 	}
+	var source io.Reader = strings.NewReader(input.Raw)
 	if input.IsObject() {
-		var err error
-		body, err = sjson.SetRawBytes(body, "input", []byte("["+input.Raw+"]"))
-		if err != nil {
-			return nil, fmt.Errorf("wrap Grok Responses model input: %w", err)
-		}
-		input = gjson.GetBytes(body, "input")
-	}
-	if !input.IsArray() {
-		return body, nil
+		// A single item goes through the same array decoder without rewriting
+		// the request before the final input is ready.
+		source = io.MultiReader(strings.NewReader("["), source, strings.NewReader("]"))
 	}
 
 	var items []any
-	decoder := json.NewDecoder(bytes.NewReader([]byte(input.Raw)))
+	decoder := json.NewDecoder(source)
 	decoder.UseNumber()
 	if err := decoder.Decode(&items); err != nil {
 		return nil, fmt.Errorf("parse Grok Responses model input: %w", err)
+	}
+	for _, raw := range items {
+		item, ok := raw.(map[string]any)
+		if ok && item["type"] == "function_call_output" && item["namespace"] == "agent" &&
+			firstNonEmptyGrokString(item["call_id"], item["tool_call_id"]) == "" {
+			return nil, fmt.Errorf("standalone agent context requires native Responses and cannot be represented by Grok")
+		}
 	}
 	callIDs, outputIDs := pairGrokReplayCallIDs(items)
 	filtered := make([]any, 0, len(items))
@@ -69,6 +72,18 @@ func sanitizeGrokResponsesModelInput(body []byte) ([]byte, error) {
 		pendingOutputImages = pendingOutputImages[:0]
 
 		switch itemType {
+		case "agent_message":
+			content, err := json.Marshal(item["content"])
+			if err != nil {
+				return nil, fmt.Errorf("serialize Grok agent message content: %w", err)
+			}
+			text := apicompat.AgentMessageText(content)
+			if text == "" {
+				continue
+			}
+			role = "user"
+			item = map[string]any{"type": "message", "role": role, "content": text}
+			itemType = "message"
 		case "text", "input_text", "output_text":
 			text := strings.TrimSpace(grokStringValue(item["text"]))
 			if text == "" {
@@ -383,7 +398,9 @@ func pairGrokReplayCallIDs(items []any) (map[int]string, map[int]string) {
 
 	consumedCalls := make(map[string]struct{})
 	consumeNextCall := func() string {
-		for _, callID := range pendingCalls {
+		for len(pendingCalls) > 0 {
+			callID := pendingCalls[0]
+			pendingCalls = pendingCalls[1:]
 			if _, consumed := consumedCalls[callID]; consumed {
 				continue
 			}

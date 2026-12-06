@@ -1,7 +1,12 @@
 <template>
   <div class="card p-4">
-    <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
+    <h3 class="mb-4 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
       {{ t('admin.dashboard.tokenUsageTrend') }}
+      <NewFeatureBadge
+        v-if="showRate && noticeUserId != null"
+        :notice-id="NEW_FEATURE_NOTICES.usageTrendRate"
+        :user-id="noticeUserId"
+      />
     </h3>
     <div v-if="loading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
@@ -19,6 +24,7 @@
 </template>
 
 <script setup lang="ts">
+import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -34,7 +40,10 @@ import {
 } from 'chart.js'
 import { Line } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { TrendDataPoint } from '@/types'
+import { formatUsageRate, usageTrendRates, type UsageTrendRateContext } from '@/utils/usageRate'
 
 ChartJS.register(
   CategoryScale,
@@ -49,23 +58,33 @@ ChartJS.register(
 
 const { t } = useI18n()
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   trendData: TrendDataPoint[]
   loading?: boolean
-}>()
-
-const isDarkMode = computed(() => {
-  return document.documentElement.classList.contains('dark')
+  animationDuration?: number
+  /** Add each bucket's average RPM/TPM to the tooltip, using rateContext. */
+  showRate?: boolean
+  /** The range and granularity trendData was loaded for. */
+  rateContext?: UsageTrendRateContext | null
+  /** Admin who owns the new-feature badge dismissal; omit to hide the badge. */
+  noticeUserId?: number | null
+}>(), {
+  loading: false,
+  animationDuration: 1000,
+  showRate: false,
+  rateContext: null,
+  noticeUserId: null,
 })
 
+const themeColors = useThemeChartColors()
 const chartColors = computed(() => ({
-  text: isDarkMode.value ? '#e5e7eb' : '#374151',
-  grid: isDarkMode.value ? '#374151' : '#e5e7eb',
-  input: '#3b82f6',
-  output: '#10b981',
-  cacheCreation: '#f59e0b',
-  cacheRead: '#06b6d4',
-  cacheHitRate: '#8b5cf6'
+  text: themeColors.value.text,
+  grid: themeColors.value.grid,
+  input: themeColors.value.series[0],
+  output: themeColors.value.series[1],
+  cacheCreation: themeColors.value.series[2],
+  cacheRead: themeColors.value.series[3],
+  cacheHitRate: themeColors.value.series[4]
 }))
 
 const chartData = computed(() => {
@@ -76,6 +95,7 @@ const chartData = computed(() => {
     datasets: [
       {
         label: 'Input',
+        pointStyle: 'circle' as const,
         data: props.trendData.map((d) => d.input_tokens),
         borderColor: chartColors.value.input,
         backgroundColor: `${chartColors.value.input}20`,
@@ -84,6 +104,8 @@ const chartData = computed(() => {
       },
       {
         label: 'Output',
+        pointStyle: 'rect' as const,
+        borderDash: [8, 3],
         data: props.trendData.map((d) => d.output_tokens),
         borderColor: chartColors.value.output,
         backgroundColor: `${chartColors.value.output}20`,
@@ -92,6 +114,8 @@ const chartData = computed(() => {
       },
       {
         label: 'Cache Creation',
+        pointStyle: 'triangle' as const,
+        borderDash: [2, 3],
         data: props.trendData.map((d) => d.cache_creation_tokens),
         borderColor: chartColors.value.cacheCreation,
         backgroundColor: `${chartColors.value.cacheCreation}20`,
@@ -100,6 +124,8 @@ const chartData = computed(() => {
       },
       {
         label: 'Cache Read',
+        pointStyle: 'rectRot' as const,
+        borderDash: [10, 3, 2, 3],
         data: props.trendData.map((d) => d.cache_read_tokens),
         borderColor: chartColors.value.cacheRead,
         backgroundColor: `${chartColors.value.cacheRead}20`,
@@ -124,6 +150,7 @@ const chartData = computed(() => {
 })
 
 const lineOptions = computed(() => ({
+  animation: { duration: props.animationDuration },
   responsive: true,
   maintainAspectRatio: false,
   interaction: {
@@ -136,7 +163,6 @@ const lineOptions = computed(() => ({
       labels: {
         color: chartColors.value.text,
         usePointStyle: true,
-        pointStyle: 'circle',
         padding: 15,
         font: {
           size: 11
@@ -155,7 +181,10 @@ const lineOptions = computed(() => ({
           const dataIndex = tooltipItems[0]?.dataIndex
           if (dataIndex !== undefined && props.trendData[dataIndex]) {
             const data = props.trendData[dataIndex]
-            return `Actual: $${formatCost(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
+            const cost = `Actual: $${formatCost(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
+            if (!props.showRate) return cost
+            const { rpm, tpm } = usageTrendRates(data, props.rateContext)
+            return [cost, `RPM: ${formatUsageRate(rpm)} | TPM: ${formatUsageRate(tpm)}`]
           }
           return ''
         }

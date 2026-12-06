@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func TestGeminiResponseToChatCompletionsPreservesInlineData(t *testing.T) {
@@ -160,4 +161,95 @@ func TestGeminiResponseToChatCompletionsRetainsTextAndToolBehavior(t *testing.T)
 	require.Len(t, choice.Message.ToolCalls, 1)
 	require.Equal(t, "get_weather", choice.Message.ToolCalls[0].Function.Name)
 	require.JSONEq(t, `{"city":"Paris"}`, choice.Message.ToolCalls[0].Function.Arguments)
+}
+
+func TestGeminiResponseToChatCompletionsOmitsThoughtParts(t *testing.T) {
+	rawData := []byte(`{"candidates":[{"content":{"role":"model","parts":[` +
+		`{"text":"**Solving the puzzle**\n\nThe ball costs 0.05.\n\n\n","thought":true},` +
+		`{"text":"0.05","thoughtSignature":"sig_1"}]},"finishReason":"STOP","index":0}],` +
+		`"usageMetadata":{"promptTokenCount":36,"candidatesTokenCount":4,"thoughtsTokenCount":217,"totalTokenCount":257}}`)
+	var geminiResp map[string]any
+	require.NoError(t, json.Unmarshal(rawData, &geminiResp))
+
+	got, usage, err := geminiResponseToChatCompletions(geminiResp, "gemini-test", rawData, nil)
+	require.NoError(t, err)
+	require.Len(t, got.Choices, 1)
+
+	var content string
+	require.NoError(t, json.Unmarshal(got.Choices[0].Message.Content, &content))
+	require.Equal(t, "0.05", content)
+	require.Empty(t, got.Choices[0].Message.ReasoningContent)
+	require.Equal(t, "stop", got.Choices[0].FinishReason)
+	require.Equal(t, 221, usage.OutputTokens)
+}
+
+func TestGeminiResponseToChatCompletionsThoughtOnlyResponse(t *testing.T) {
+	rawData := []byte(`{"candidates":[{"content":{"role":"model","parts":[` +
+		`{"text":"Still reasoning about","thought":true}]},"finishReason":"MAX_TOKENS","index":0}],` +
+		`"usageMetadata":{"promptTokenCount":36,"candidatesTokenCount":0,"thoughtsTokenCount":64,"totalTokenCount":100}}`)
+	var geminiResp map[string]any
+	require.NoError(t, json.Unmarshal(rawData, &geminiResp))
+
+	got, usage, err := geminiResponseToChatCompletions(geminiResp, "gemini-test", rawData, nil)
+	require.NoError(t, err)
+	require.Len(t, got.Choices, 1)
+	require.Empty(t, got.Choices[0].Message.Content)
+	require.Empty(t, got.Choices[0].Message.ReasoningContent)
+	require.Equal(t, "length", got.Choices[0].FinishReason)
+	require.Equal(t, 64, usage.OutputTokens)
+}
+
+func TestConvertGeminiToClaudeMessageOmitsThoughtParts(t *testing.T) {
+	geminiResp := map[string]any{
+		"candidates": []any{map[string]any{
+			"content": map[string]any{"parts": []any{
+				map[string]any{"text": "planning the call", "thought": true},
+				map[string]any{"text": "checking", "thought": false},
+				map[string]any{"functionCall": map[string]any{"name": "get_weather", "args": map[string]any{"city": "Paris"}}, "thoughtSignature": "sig_1"},
+			}},
+			"finishReason": "STOP",
+		}},
+	}
+	rawData, err := json.Marshal(geminiResp)
+	require.NoError(t, err)
+
+	got, _ := convertGeminiToClaudeMessage(geminiResp, "gemini-test", rawData, false)
+	content, ok := got["content"].([]any)
+	require.True(t, ok)
+	require.Len(t, content, 2)
+	require.Equal(t, map[string]any{"type": "text", "text": "checking"}, content[0])
+	toolUse, ok := content[1].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "tool_use", toolUse["type"])
+	require.Equal(t, "get_weather", toolUse["name"])
+	require.Equal(t, "tool_use", got["stop_reason"])
+}
+
+// Gemini promptTokenCount includes cached input; both JSON wires must expose
+// the total while the internal billing buckets remain mutually exclusive.
+func TestGeminiResponseToChatCompletionsCacheUsage(t *testing.T) {
+	raw := []byte(`{"candidates":[{"content":{"parts":[{"text":"OK"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":12,"cachedContentTokenCount":3,"candidatesTokenCount":5,"thoughtsTokenCount":2}}`)
+	for _, override := range []bool{false, true} {
+		t.Run(map[bool]string{false: "native_json", true: "collected_usage"}[override], func(t *testing.T) {
+			var upstream map[string]any
+			require.NoError(t, json.Unmarshal(raw, &upstream))
+			var observed *ClaudeUsage
+			if override {
+				observed = &ClaudeUsage{InputTokens: 17, CacheReadInputTokens: 4, OutputTokens: 8}
+			}
+			response, usage, err := geminiResponseToChatCompletions(upstream, "gemini-test", raw, observed)
+			require.NoError(t, err)
+			data, err := json.Marshal(response)
+			require.NoError(t, err)
+			prompt, cached, output := 12, 3, 7
+			if override {
+				prompt, cached, output = 21, 4, 8
+			}
+			require.EqualValues(t, prompt, gjson.GetBytes(data, "usage.prompt_tokens").Int())
+			require.EqualValues(t, cached, gjson.GetBytes(data, "usage.prompt_tokens_details.cached_tokens").Int())
+			require.EqualValues(t, output, gjson.GetBytes(data, "usage.completion_tokens").Int())
+			require.Equal(t, prompt-cached, usage.InputTokens)
+			require.Equal(t, cached, usage.CacheReadInputTokens)
+		})
+	}
 }

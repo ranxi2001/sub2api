@@ -21,16 +21,17 @@ func NewChannelMonitorV2Repository(db *sql.DB) service.ChannelMonitorV2Repositor
 
 func (r *channelMonitorV2Repository) GetConfig(ctx context.Context) (*service.ChannelMonitorV2Config, error) {
 	var cfg service.ChannelMonitorV2Config
-	var platforms, thresholds []byte
+	var platforms, thresholds, probes []byte
 	err := r.db.QueryRowContext(ctx, `
-		SELECT version, enabled, refresh_interval_seconds, platforms, group_ids,
+		SELECT version, enabled, refresh_interval_seconds, card_timeline_mode, platforms, group_ids,
+		       COALESCE(group_order, '{}'),
 		       COALESCE(ignored_error_categories, '{}'),
-		       COALESCE(health_thresholds, '{}'::jsonb),
-		       updated_at, updated_by
+		       COALESCE(health_thresholds, '{}'::jsonb), candy_probes,
+		       candy_history_limit, updated_at, updated_by
 		FROM channel_monitor_v2_config WHERE id = 1`).Scan(
-		&cfg.Version, &cfg.Enabled, &cfg.RefreshIntervalSeconds, &platforms,
-		pq.Array(&cfg.GroupIDs), pq.Array(&cfg.IgnoredErrorCategories),
-		&thresholds,
+		&cfg.Version, &cfg.Enabled, &cfg.RefreshIntervalSeconds, &cfg.CardTimelineMode, &platforms,
+		pq.Array(&cfg.GroupIDs), pq.Array(&cfg.GroupOrder), pq.Array(&cfg.IgnoredErrorCategories),
+		&thresholds, &probes, &cfg.CandyHistoryLimit,
 		&cfg.UpdatedAt, &cfg.UpdatedBy,
 	)
 	if err != nil {
@@ -39,14 +40,25 @@ func (r *channelMonitorV2Repository) GetConfig(ctx context.Context) (*service.Ch
 	if err := json.Unmarshal(platforms, &cfg.Platforms); err != nil {
 		return nil, fmt.Errorf("decode channel monitor v2 platforms: %w", err)
 	}
+	if cfg.GroupIDs == nil {
+		cfg.GroupIDs = []int64{}
+	}
+	if cfg.GroupOrder == nil {
+		cfg.GroupOrder = []int64{}
+	}
 	if cfg.IgnoredErrorCategories == nil {
 		cfg.IgnoredErrorCategories = []string{}
 	}
+	if err := json.Unmarshal(probes, &cfg.CandyProbes); err != nil {
+		return nil, err
+	}
+	cfg.CandyHistoryLimit = service.EffectiveChannelMonitorV2CandyHistoryLimit(cfg.CandyHistoryLimit)
 	cfg.HealthThresholds = service.DefaultChannelMonitorV2HealthThresholds()
 	if len(thresholds) > 0 {
 		_ = json.Unmarshal(thresholds, &cfg.HealthThresholds)
 	}
 	cfg.HealthThresholds = service.NormalizeChannelMonitorV2HealthThresholds(cfg.HealthThresholds)
+	cfg.CardTimelineMode = service.NormalizeChannelMonitorV2CardTimelineMode(cfg.CardTimelineMode)
 	return &cfg, nil
 }
 
@@ -58,28 +70,40 @@ func (r *channelMonitorV2Repository) UpdateConfig(ctx context.Context, cfg servi
 	if cfg.IgnoredErrorCategories == nil {
 		cfg.IgnoredErrorCategories = []string{}
 	}
+	if cfg.GroupOrder == nil {
+		cfg.GroupOrder = []int64{}
+	}
 	cfg.HealthThresholds = service.NormalizeChannelMonitorV2HealthThresholds(cfg.HealthThresholds)
 	thresholds, err := json.Marshal(cfg.HealthThresholds)
 	if err != nil {
 		return nil, err
 	}
+	probes, err := json.Marshal(cfg.CandyProbes)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.CandyHistoryLimit == 0 {
+		cfg.CandyHistoryLimit = service.ChannelMonitorV2CandyHistoryDefault
+	}
 	var updated service.ChannelMonitorV2Config
-	var raw, rawThresholds []byte
+	var raw, rawThresholds, rawProbes []byte
 	err = r.db.QueryRowContext(ctx, `
 		UPDATE channel_monitor_v2_config
 		SET version = version + 1, enabled = $1, refresh_interval_seconds = $2,
 		    platforms = $3, group_ids = $4, ignored_error_categories = $5,
-		    health_thresholds = $6, updated_by = $7, updated_at = NOW()
+		    health_thresholds = $6, updated_by = $7, updated_at = NOW(), candy_probes = $9,
+		    candy_history_limit = $10, card_timeline_mode = $11, group_order = $12
 		WHERE id = 1 AND version = $8
-		RETURNING version, enabled, refresh_interval_seconds, platforms, group_ids,
+		RETURNING version, enabled, refresh_interval_seconds, card_timeline_mode, platforms, group_ids,
+		          COALESCE(group_order, '{}'),
 		          COALESCE(ignored_error_categories, '{}'),
-		          COALESCE(health_thresholds, '{}'::jsonb),
-		          updated_at, updated_by`,
+		          COALESCE(health_thresholds, '{}'::jsonb), candy_probes,
+		          candy_history_limit, updated_at, updated_by`,
 		cfg.Enabled, cfg.RefreshIntervalSeconds, platforms, pq.Array(cfg.GroupIDs),
-		pq.Array(cfg.IgnoredErrorCategories), thresholds, cfg.UpdatedBy, expectedVersion,
-	).Scan(&updated.Version, &updated.Enabled, &updated.RefreshIntervalSeconds, &raw,
-		pq.Array(&updated.GroupIDs), pq.Array(&updated.IgnoredErrorCategories),
-		&rawThresholds,
+		pq.Array(cfg.IgnoredErrorCategories), thresholds, cfg.UpdatedBy, expectedVersion, probes, cfg.CandyHistoryLimit, cfg.CardTimelineMode, pq.Array(cfg.GroupOrder),
+	).Scan(&updated.Version, &updated.Enabled, &updated.RefreshIntervalSeconds, &updated.CardTimelineMode, &raw,
+		pq.Array(&updated.GroupIDs), pq.Array(&updated.GroupOrder), pq.Array(&updated.IgnoredErrorCategories),
+		&rawThresholds, &rawProbes, &updated.CandyHistoryLimit,
 		&updated.UpdatedAt, &updated.UpdatedBy)
 	if err == sql.ErrNoRows {
 		return nil, service.ErrChannelMonitorV2ConfigConflict
@@ -90,12 +114,23 @@ func (r *channelMonitorV2Repository) UpdateConfig(ctx context.Context, cfg servi
 	if err := json.Unmarshal(raw, &updated.Platforms); err != nil {
 		return nil, err
 	}
+	if updated.GroupIDs == nil {
+		updated.GroupIDs = []int64{}
+	}
+	if updated.GroupOrder == nil {
+		updated.GroupOrder = []int64{}
+	}
 	if updated.IgnoredErrorCategories == nil {
 		updated.IgnoredErrorCategories = []string{}
 	}
+	if err := json.Unmarshal(rawProbes, &updated.CandyProbes); err != nil {
+		return nil, err
+	}
+	updated.CandyHistoryLimit = service.EffectiveChannelMonitorV2CandyHistoryLimit(updated.CandyHistoryLimit)
 	updated.HealthThresholds = service.DefaultChannelMonitorV2HealthThresholds()
 	_ = json.Unmarshal(rawThresholds, &updated.HealthThresholds)
 	updated.HealthThresholds = service.NormalizeChannelMonitorV2HealthThresholds(updated.HealthThresholds)
+	updated.CardTimelineMode = service.NormalizeChannelMonitorV2CardTimelineMode(updated.CardTimelineMode)
 	return &updated, nil
 }
 
@@ -203,7 +238,7 @@ func (r *channelMonitorV2Repository) GetDimensions(ctx context.Context, filter s
 		Models:    []service.ChannelMonitorV2Dimension{},
 	}
 	for value, count := range platformCounts {
-		result.Platforms = append(result.Platforms, service.ChannelMonitorV2Dimension{Value: value, Label: value, RequestCount: count})
+		result.Platforms = append(result.Platforms, service.ChannelMonitorV2Dimension{Value: value, Label: service.ChannelMonitorV2PlatformLabel(value), RequestCount: count})
 	}
 	for value, meta := range modelCounts {
 		result.Models = append(result.Models, service.ChannelMonitorV2Dimension{Value: value, Label: channelMonitorV2ModelLabel(value), Platform: meta.platform, RequestCount: meta.count})
@@ -211,7 +246,9 @@ func (r *channelMonitorV2Repository) GetDimensions(ctx context.Context, filter s
 	for id, value := range groupCounts {
 		result.Groups = append(result.Groups, service.ChannelMonitorV2GroupDimension{ID: id, Name: value.name, Platform: value.platform, RequestCount: value.count})
 	}
-	sort.Slice(result.Platforms, func(i, j int) bool { return result.Platforms[i].RequestCount > result.Platforms[j].RequestCount })
+	sort.Slice(result.Platforms, func(i, j int) bool {
+		return channelMonitorV2PlatformLess(cfg, result.Platforms[i].Value, result.Platforms[j].Value)
+	})
 	sort.Slice(result.Models, func(i, j int) bool { return result.Models[i].RequestCount > result.Models[j].RequestCount })
 	sort.Slice(result.Groups, func(i, j int) bool { return result.Groups[i].RequestCount > result.Groups[j].RequestCount })
 	return result, rows.Err()
@@ -350,6 +387,8 @@ func (r *channelMonitorV2Repository) GetModels(ctx context.Context, filter servi
 		applyIgnoredErrors(&metrics, ignoredByPM[key])
 		items = append(items, service.ChannelMonitorV2ModelRow{Platform: parts[0], Model: parts[1], Metrics: metrics, Health: service.ChannelMonitorV2HealthForWithThresholds(metrics, cfg.HealthThresholds)})
 	}
+	// Model ranking stays by request volume. Platform display order applies to
+	// filters, cards, and the matrix, not this table.
 	sort.Slice(items, func(i, j int) bool { return items[i].Metrics.RequestCount > items[j].Metrics.RequestCount })
 	return &service.ChannelMonitorV2List[service.ChannelMonitorV2ModelRow]{Coverage: *coverage, Items: items}, nil
 }
@@ -462,6 +501,10 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 		if key.groupID > 0 {
 			groupID := key.groupID
 			row.GroupID = &groupID
+			if info, ok := groupInfo[groupID]; ok {
+				rate := info.rate
+				row.GroupRateMultiplier = &rate
+			}
 		}
 		bucketKeys := make([]string, 0, len(acc.buckets))
 		for bucket := range acc.buckets {
@@ -479,19 +522,15 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 		}
 		result.Items = append(result.Items, row)
 	}
+	groupOrder := channelMonitorV2GroupOrderIndex(cfg.GroupOrder)
 	sort.Slice(result.Items, func(i, j int) bool {
-		a, b := result.Items[i], result.Items[j]
-		if a.Platform != b.Platform {
-			return a.Platform < b.Platform
-		}
-		if a.GroupName != b.GroupName {
-			return a.GroupName < b.GroupName
-		}
-		if a.GroupID != nil && b.GroupID != nil && *a.GroupID != *b.GroupID {
-			return *a.GroupID < *b.GroupID
-		}
-		return a.Model < b.Model
+		return channelMonitorV2MatrixLess(cfg, groupOrder, result.Items[i], result.Items[j])
 	})
+	if filter.IncludeRecentSamples && groupBy == service.ChannelMonitorV2GroupByPlatformGroup {
+		if err := r.attachRecentSampleBuckets(ctx, result, filter, cfg, admin); err != nil {
+			return nil, err
+		}
+	}
 	return result, nil
 }
 
@@ -638,6 +677,7 @@ func channelMonitorV2RestrictedGroupScopeEmpty(filter service.ChannelMonitorV2Fi
 }
 
 type channelMonitorV2GroupInfo struct {
+	rate     float64
 	name     string
 	platform string
 }
@@ -664,7 +704,7 @@ func (r *channelMonitorV2Repository) loadChannelMonitorV2GroupInfo(ctx context.C
 	if len(groupIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT id, COALESCE(name, ''), lower(COALESCE(NULLIF(TRIM(platform), ''), 'unknown')) FROM groups WHERE id = ANY($1) AND deleted_at IS NULL AND status = 'active'`, pq.Array(groupIDs))
+	rows, err := r.db.QueryContext(ctx, `SELECT id, COALESCE(name, ''), lower(COALESCE(NULLIF(TRIM(platform), ''), 'unknown')), rate_multiplier FROM groups WHERE id = ANY($1) AND deleted_at IS NULL AND status = 'active'`, pq.Array(groupIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -672,10 +712,11 @@ func (r *channelMonitorV2Repository) loadChannelMonitorV2GroupInfo(ctx context.C
 	for rows.Next() {
 		var id int64
 		var name, platform string
-		if err := rows.Scan(&id, &name, &platform); err != nil {
+		var rate float64
+		if err := rows.Scan(&id, &name, &platform, &rate); err != nil {
 			return nil, err
 		}
-		out[id] = channelMonitorV2GroupInfo{name: name, platform: platform}
+		out[id] = channelMonitorV2GroupInfo{name: name, platform: platform, rate: rate}
 	}
 	return out, rows.Err()
 }
@@ -745,15 +786,16 @@ func (r *channelMonitorV2Repository) GetErrors(ctx context.Context, filter servi
 
 func (r *channelMonitorV2Repository) loadErrorDetails(ctx context.Context, filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) (map[string][]service.ChannelMonitorV2ErrorDetail, error) {
 	conditions := []string{
+		"NOT " + channelMonitorClientRejectionSQL,
 		"current_error.created_at >= $1",
 		"current_error.created_at < $2",
 		"NOT current_error.is_count_tokens",
-		"(COALESCE(current_error.status_code, 0) >= 400 OR current_error.error_type = 'cyber_policy')",
+		"(COALESCE(current_error.status_code, 0) >= 400 OR current_error.error_type = 'cyber_policy' OR current_error.error_type = 'transport_error')",
 		`(NULLIF(current_error.request_id, '') IS NULL OR NOT EXISTS (
 				SELECT 1 FROM ops_error_logs newer
 				WHERE newer.request_id = current_error.request_id
 				  AND NOT newer.is_count_tokens
-				  AND (COALESCE(newer.status_code, 0) >= 400 OR newer.error_type = 'cyber_policy')
+				  AND (COALESCE(newer.status_code, 0) >= 400 OR newer.error_type = 'cyber_policy' OR newer.error_type = 'transport_error')
 				  AND (newer.created_at, newer.id) > (current_error.created_at, current_error.id)
 		))`,
 	}
@@ -1179,7 +1221,62 @@ func channelMonitorV2Where(filter service.ChannelMonitorV2Filter, cfg service.Ch
 		args = append(args, pq.Array(groups))
 		conditions = append(conditions, fmt.Sprintf("%s.group_id = ANY($%d)", alias, len(args)))
 	}
+	// Historical rollups keep a deleted group's id and name. The settings page
+	// only lists live groups, so status queries must drop soft-deleted ones too.
+	// group_id 0 is a platform-level row and has no groups record.
+	conditions = append(conditions, fmt.Sprintf("(%s.group_id <= 0 OR %s.group_id IN (SELECT id FROM groups WHERE deleted_at IS NULL))", alias, alias))
 	return "WHERE " + strings.Join(conditions, " AND "), args
+}
+
+func channelMonitorV2GroupOrderIndex(order []int64) map[int64]int {
+	index := make(map[int64]int, len(order))
+	for i, id := range order {
+		if _, ok := index[id]; ok {
+			continue
+		}
+		index[id] = i
+	}
+	return index
+}
+
+// channelMonitorV2MatrixLess orders rows by the configured platform list, then
+// by the operator group order inside that platform. Groups missing from the
+// order keep the old name, then id sequence, after every ordered group.
+func channelMonitorV2MatrixLess(cfg service.ChannelMonitorV2Config, order map[int64]int, a, b service.ChannelMonitorV2MatrixRow) bool {
+	if a.Platform != b.Platform {
+		return channelMonitorV2PlatformLess(cfg, a.Platform, b.Platform)
+	}
+	missing := len(order)
+	ia, ib := missing, missing
+	if a.GroupID != nil {
+		if index, ok := order[*a.GroupID]; ok {
+			ia = index
+		}
+	}
+	if b.GroupID != nil {
+		if index, ok := order[*b.GroupID]; ok {
+			ib = index
+		}
+	}
+	if ia != ib {
+		return ia < ib
+	}
+	if a.GroupName != b.GroupName {
+		return a.GroupName < b.GroupName
+	}
+	if a.GroupID != nil && b.GroupID != nil && *a.GroupID != *b.GroupID {
+		return *a.GroupID < *b.GroupID
+	}
+	return a.Model < b.Model
+}
+
+func channelMonitorV2PlatformLess(cfg service.ChannelMonitorV2Config, a, b string) bool {
+	ia := service.ChannelMonitorV2PlatformIndex(cfg, a)
+	ib := service.ChannelMonitorV2PlatformIndex(cfg, b)
+	if ia != ib {
+		return ia < ib
+	}
+	return a < b
 }
 
 func channelMonitorV2EnabledPlatforms(cfg service.ChannelMonitorV2Config) []string {

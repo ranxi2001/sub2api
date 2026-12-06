@@ -22,30 +22,77 @@ func RegisterAuthRoutes(
 	settingService *service.SettingService,
 	panelRateLimiter *servermiddleware.PanelRateLimiter,
 ) {
+	// Keep the callback boundary available and bounded even if bot startup is
+	// unavailable. The nil handler fails closed after enforcing the body limit.
+	bot := h.QQBot
+	if bot == nil {
+		bot = handler.NewQQBotHandler(nil)
+	}
+	v1.POST("/qqbot/webhook", bot.Webhook)
+	if h.QQBot != nil {
+		limits := middleware.NewRateLimiter(redisClient)
+		binding := v1.Group("/qqbot/email-binding")
+		binding.Use(limits.LimitWithOptions("qqbot-email-binding", 20, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose}))
+		binding.POST("/preview", h.QQBot.PreviewEmailBinding)
+		binding.POST("/confirm", h.QQBot.ConfirmEmailBinding)
+		transfer := v1.Group("/qqbot/transfer")
+		transfer.Use(limits.LimitWithOptions("qqbot-transfer", 10, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose}))
+		transfer.POST("/preview", h.QQBot.PreviewTransfer)
+		transfer.POST("/confirm", h.QQBot.ConfirmTransfer)
+	}
 	// 创建速率限制器
 	rateLimiter := middleware.NewRateLimiter(redisClient)
+	// Read once per login request so both layers use the same live DB setting,
+	// including when Redis is unavailable. No process cache delays a toggle.
+	loginRateLimitEnabled := func(c *gin.Context) bool {
+		const contextKey = "auth.login_rate_limit_enabled"
+		if cached, exists := c.Get(contextKey); exists {
+			if enabled, ok := cached.(bool); ok {
+				return enabled
+			}
+		}
+		enabled := settingService.IsLoginRateLimitEnabled(c.Request.Context())
+		c.Set(contextKey, enabled)
+		return enabled
+	}
 
 	// 公开接口
 	auth := v1.Group("/auth")
+	auth.Use(handler.LotteryVisitorContext)
 	auth.Use(servermiddleware.BackendModeAuthGuard(settingService))
 	// 认证事件（登录/注册/2FA/token 刷新失败）入审计
 	auth.Use(gin.HandlerFunc(auditLog))
+	auth.Use(middleware.AuthAbuseGuardWithOptions(redisClient, middleware.AuthAbuseGuardOptions{
+		LoginRateLimitEnabled: loginRateLimitEnabled,
+		RegistrationIPLimitEnabled: func(c *gin.Context) bool {
+			return settingService.IsRegistrationIPLimitEnabled(c.Request.Context())
+		},
+	}))
 	{
+		if h.Lottery != nil {
+			auth.POST("/lottery/visit", rateLimiter.LimitWithOptions("lottery-visit", 20, time.Minute, middleware.RateLimitOptions{
+				FailureMode: middleware.RateLimitFailClose,
+			}), h.Lottery.InviteVisit)
+		}
 		// 注册/登录/2FA/验证码发送均属于高风险入口，增加服务端兜底限流（Redis 故障时 fail-close）
 		auth.POST("/register", rateLimiter.LimitWithOptions("auth-register", 5, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,
 		}), h.Auth.Register)
 		auth.POST("/login", rateLimiter.LimitWithOptions("auth-login", 20, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,
+			Enabled:     loginRateLimitEnabled,
 		}), h.Auth.Login)
 		auth.POST("/login/2fa", rateLimiter.LimitWithOptions("auth-login-2fa", 20, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,
+			Enabled:     loginRateLimitEnabled,
 		}), h.Auth.Login2FA)
 		auth.POST("/passkey/login/begin", rateLimiter.LimitWithOptions("passkey-login-begin", 20, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,
+			Enabled:     loginRateLimitEnabled,
 		}), h.Passkey.BeginLogin)
 		auth.POST("/passkey/login/finish", rateLimiter.LimitWithOptions("passkey-login-finish", 20, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,
+			Enabled:     loginRateLimitEnabled,
 		}), h.Passkey.FinishLogin)
 		auth.POST("/send-verify-code", rateLimiter.LimitWithOptions("auth-send-verify-code", 5, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,
@@ -139,6 +186,7 @@ func RegisterAuthRoutes(
 		auth.POST("/oauth/pending/bind-login",
 			rateLimiter.LimitWithOptions("oauth-pending-bind-login", 10, time.Minute, middleware.RateLimitOptions{
 				FailureMode: middleware.RateLimitFailClose,
+				Enabled:     loginRateLimitEnabled,
 			}),
 			h.Auth.BindPendingOAuthLogin,
 		)
@@ -151,6 +199,7 @@ func RegisterAuthRoutes(
 		auth.POST("/oauth/linuxdo/bind-login",
 			rateLimiter.LimitWithOptions("oauth-linuxdo-bind-login", 20, time.Minute, middleware.RateLimitOptions{
 				FailureMode: middleware.RateLimitFailClose,
+				Enabled:     loginRateLimitEnabled,
 			}),
 			h.Auth.BindLinuxDoOAuthLogin,
 		)
@@ -169,6 +218,7 @@ func RegisterAuthRoutes(
 		auth.POST("/oauth/wechat/bind-login",
 			rateLimiter.LimitWithOptions("oauth-wechat-bind-login", 20, time.Minute, middleware.RateLimitOptions{
 				FailureMode: middleware.RateLimitFailClose,
+				Enabled:     loginRateLimitEnabled,
 			}),
 			h.Auth.BindWeChatOAuthLogin,
 		)
@@ -198,6 +248,7 @@ func RegisterAuthRoutes(
 		auth.POST("/oauth/oidc/bind-login",
 			rateLimiter.LimitWithOptions("oauth-oidc-bind-login", 20, time.Minute, middleware.RateLimitOptions{
 				FailureMode: middleware.RateLimitFailClose,
+				Enabled:     loginRateLimitEnabled,
 			}),
 			h.Auth.BindOIDCOAuthLogin,
 		)
@@ -239,6 +290,7 @@ func RegisterAuthRoutes(
 		auth.POST("/oauth/dingtalk/bind-login",
 			rateLimiter.LimitWithOptions("oauth-dingtalk-bind-login", 20, time.Minute, middleware.RateLimitOptions{
 				FailureMode: middleware.RateLimitFailClose,
+				Enabled:     loginRateLimitEnabled,
 			}),
 			h.Auth.BindDingTalkOAuthLogin,
 		)

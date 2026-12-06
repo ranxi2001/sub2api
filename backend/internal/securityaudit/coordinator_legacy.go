@@ -15,11 +15,12 @@ func NewLegacyModerationAdapter(svc *service.ContentModerationService) LegacyEng
 }
 
 func (a *LegacyModerationAdapter) Check(ctx context.Context, req Request) (*LegacyDecision, error) {
-	if a == nil || a.service == nil {
+	if a == nil || a.service == nil || req.SkipLegacy {
 		return nil, nil
 	}
 	decision, err := a.service.Check(ctx, service.ContentModerationCheckInput{
-		RequestID: req.RequestID, UserID: req.UserID, UserEmail: req.UserEmail,
+		UpstreamAccount: req.UpstreamAccount, UpstreamConfig: req.UpstreamConfig,
+		RequestID: req.RequestID, AccountID: req.AccountID, UserID: req.UserID, UserEmail: req.UserEmail,
 		APIKeyID: req.APIKeyID, APIKeyName: req.APIKeyName, GroupID: cloneInt64Ptr(req.GroupID),
 		GroupName: req.GroupName, Endpoint: req.Endpoint, Provider: req.Provider,
 		Model: req.Model, Protocol: req.Protocol, Body: req.Body,
@@ -30,6 +31,6 @@ func (a *LegacyModerationAdapter) Check(ctx context.Context, req Request) (*Lega
 	return &LegacyDecision{
 		Allowed: decision.Allowed, Blocked: decision.Blocked, Flagged: decision.Flagged,
 		Message: decision.Message, StatusCode: decision.StatusCode,
-		ErrorCode: "content_policy_violation", Action: decision.Action,
+		ErrorCode: "content_policy_violation", Action: decision.Action, Category: decision.HighestCategory,
 	}, nil
 }

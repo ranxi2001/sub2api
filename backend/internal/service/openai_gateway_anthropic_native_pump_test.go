@@ -130,6 +130,87 @@ func TestAnthropicNativeLinePump_DataResetsTimer(t *testing.T) {
 	}
 }
 
+func TestAnthropicNativeLinePump_SlowConsumerGetsBufferedLineInsteadOfIdle(t *testing.T) {
+	// 计时器与缓冲行同时就绪时 select 随机选择，多轮重复以覆盖两种选择。
+	for round := 0; round < 64; round++ {
+		pump := &anthropicNativeLinePump{
+			events:   make(chan anthropicNativeLineEvent, 1),
+			done:     make(chan struct{}),
+			timer:    time.NewTimer(0),
+			interval: time.Hour,
+		}
+		pump.events <- anthropicNativeLineEvent{line: "data: {}"}
+		time.Sleep(time.Millisecond)
+
+		line, err := pump.next()
+		pump.stop()
+		if err != nil || line != "data: {}" {
+			t.Fatalf("round %d: expected buffered line, got %q err=%v", round, line, err)
+		}
+	}
+}
+
+func TestAnthropicNativeLinePump_ClientGoneKeepsPumpReadable(t *testing.T) {
+	pr, pw := io.Pipe()
+	scanner := bufio.NewScanner(pr)
+	pump := newAnthropicNativeLinePump(scanner, 0)
+	defer pump.stop()
+	defer func() { _ = pr.Close() }()
+
+	clientGone := make(chan struct{})
+	close(clientGone)
+	if _, err := pump.nextOrClientGone(clientGone); err != errAnthropicNativeClientGone {
+		t.Fatalf("expected client gone, got %v", err)
+	}
+
+	go func() {
+		_, _ = pw.Write([]byte("event: ping\n"))
+		_ = pw.Close()
+	}()
+	line, err := pump.nextOrClientGone(nil)
+	if err != nil || line != "event: ping" {
+		t.Fatalf("expected the pending line after client gone, got %q err=%v", line, err)
+	}
+	if _, err := pump.next(); err != io.EOF {
+		t.Fatalf("expected EOF, got %v", err)
+	}
+}
+
+func TestAnthropicNativeLinePump_EnableIntervalBoundsDisabledPump(t *testing.T) {
+	pr, _ := io.Pipe()
+	scanner := bufio.NewScanner(pr)
+	defer func() { _ = pr.Close() }()
+
+	pump := newAnthropicNativeLinePump(scanner, 0)
+	defer pump.stop()
+	pump.enableInterval(50 * time.Millisecond)
+
+	start := time.Now()
+	if _, err := pump.next(); err != errAnthropicNativeStreamIdle {
+		t.Fatalf("expected interval timeout after enableInterval, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("timeout not respected: %v", elapsed)
+	}
+}
+
+func TestAnthropicNativeLinePump_EnableIntervalKeepsConfiguredInterval(t *testing.T) {
+	pr, _ := io.Pipe()
+	scanner := bufio.NewScanner(pr)
+	defer func() { _ = pr.Close() }()
+
+	pump := newAnthropicNativeLinePump(scanner, 50*time.Millisecond)
+	defer pump.stop()
+	pump.enableInterval(time.Hour)
+
+	if pump.interval != 50*time.Millisecond {
+		t.Fatalf("configured interval must not change, got %v", pump.interval)
+	}
+	if _, err := pump.next(); err != errAnthropicNativeStreamIdle {
+		t.Fatalf("expected interval timeout, got %v", err)
+	}
+}
+
 func TestCCStreamingFromNativeAnthropic_HangTimesOut(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc := newNativeAnthropicHangTestService(1)
@@ -140,7 +221,7 @@ func TestCCStreamingFromNativeAnthropic_HangTimesOut(t *testing.T) {
 
 	resp, pr, pw := newHangingUpstreamResponse()
 	start := time.Now()
-	res, err := svc.handleCCStreamingFromNativeAnthropic(resp, c, "glm-4.7", "glm-4.7", "glm-4.7", nil, start, true)
+	res, err := svc.handleCCStreamingFromNativeAnthropic(resp, c, "glm-4.7", "glm-4.7", "glm-4.7", nil, start)
 	_ = pw.Close()
 	_ = pr.Close()
 
@@ -175,7 +256,7 @@ func TestCCBufferedFromNativeAnthropic_HangTimesOut(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("handler did not respect interval bound: %v", elapsed)
 	}
-	if !strings.Contains(rec.Body.String(), "Upstream stream data interval timeout") {
+	if !strings.Contains(rec.Body.String(), "stream_timeout") {
 		t.Fatalf("expected 502 error body, got %q", rec.Body.String())
 	}
 }
@@ -220,7 +301,7 @@ func TestCCStreamingFromNativeAnthropic_HappyPathStillConverts(t *testing.T) {
 	}()
 	defer func() { _ = pr.Close() }()
 
-	res, err := svc.handleCCStreamingFromNativeAnthropic(resp, c, "glm-4.7", "glm-4.7", "glm-4.7", nil, time.Now(), true)
+	res, err := svc.handleCCStreamingFromNativeAnthropic(resp, c, "glm-4.7", "glm-4.7", "glm-4.7", nil, time.Now())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -264,6 +345,43 @@ func TestCCBufferedFromNativeAnthropic_HappyPathStillConverts(t *testing.T) {
 	}
 	if res.Usage.InputTokens != 10 || res.Usage.OutputTokens != 5 {
 		t.Fatalf("expected usage 10/5, got %+v", res.Usage)
+	}
+}
+
+func substitutedAnthropicSSEStream() string {
+	return strings.Replace(miniAnthropicSSEStream(), `"model":"glm-4.7"`, `"model":"gemini-3.8-flash-exp-a"`, 1)
+}
+
+func TestResponsesStreamingFromNativeAnthropic_RecordsSubstitutedResponseModel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := newNativeAnthropicHangTestService(5)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+
+	resp, pr, pw := newHangingUpstreamResponse()
+	go func() {
+		_, _ = pw.Write([]byte(substitutedAnthropicSSEStream()))
+		_ = pw.Close()
+	}()
+	defer func() { _ = pr.Close() }()
+
+	res, err := svc.handleResponsesStreamingFromNativeAnthropic(resp, c, "gemini-3.8-flash-high", "gemini-3.8-flash-high", "gemini-3.8-flash-high", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res == nil {
+		t.Fatalf("expected result")
+	}
+	if res.Model != "gemini-3.8-flash-high" {
+		t.Fatalf("client model = %q", res.Model)
+	}
+	if res.UpstreamResponseModel != "gemini-3.8-flash-exp-a" {
+		t.Fatalf("upstream response model = %q", res.UpstreamResponseModel)
+	}
+	if !strings.Contains(rec.Body.String(), "gemini-3.8-flash-high") {
+		t.Fatalf("client stream should keep the requested model, got %q", rec.Body.String())
 	}
 }
 

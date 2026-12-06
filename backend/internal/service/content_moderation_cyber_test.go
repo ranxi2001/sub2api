@@ -37,6 +37,14 @@ func (r *cyberOrderingTestRepo) UpdateLogEmailSent(ctx context.Context, id int64
 	return nil
 }
 
+func (r *cyberOrderingTestRepo) SearchModerationAccounts(context.Context, ContentModerationAccountSearchFilter) ([]ContentModerationExcludedAccount, error) {
+	return []ContentModerationExcludedAccount{}, nil
+}
+
+func (r *cyberOrderingTestRepo) ListModerationAccountsByIDs(context.Context, []int64) ([]ContentModerationExcludedAccount, error) {
+	return []ContentModerationExcludedAccount{}, nil
+}
+
 func (r *cyberOrderingTestRepo) ListLogs(ctx context.Context, filter ContentModerationLogFilter) ([]ContentModerationLog, *pagination.PaginationResult, error) {
 	return nil, nil, nil
 }
@@ -79,6 +87,7 @@ func TestRecordCyberPolicyEvent_DisabledWhenRiskControlOff(t *testing.T) {
 		nil,
 		nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          1,
@@ -107,6 +116,7 @@ func TestRecordCyberPolicyEvent_WritesLogWhenEnabled(t *testing.T) {
 		nil,
 		nil, // emailService=nil: email path safely skipped
 	)
+	t.Cleanup(svc.Stop)
 
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          1,
@@ -200,10 +210,16 @@ func TestRecordCyberPolicyEvent_RespectsContentModerationScope(t *testing.T) {
 		},
 	}
 
+	version := int64(1)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &banCountArgsTestRepo{}
+			baseRepo := &banCountArgsTestRepo{}
 			userRepo := &contentModerationTestUserRepo{user: &User{ID: 1, Role: RoleUser, Status: StatusActive}}
+			var repo ContentModerationRepository = baseRepo
+			if tt.wantBanned {
+				// Bans require the source-scoped transactional repository and a captured version.
+				repo = &cyberScopeTxRepo{banCountArgsTestRepo: baseRepo, user: userRepo.user}
+			}
 			svc := NewContentModerationService(
 				&contentModerationTestSettingRepo{values: map[string]string{
 					SettingKeyRiskControlEnabled:      "true",
@@ -211,25 +227,25 @@ func TestRecordCyberPolicyEvent_RespectsContentModerationScope(t *testing.T) {
 				}},
 				repo, nil, nil, userRepo, nil, nil, nil,
 			)
+			t.Cleanup(svc.Stop)
 
 			svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
-				UserID:  1,
-				GroupID: tt.groupID,
-				Model:   tt.model,
+				ModerationVersion: &version,
+				UserID:            1,
+				GroupID:           tt.groupID,
+				Model:             tt.model,
 			})
 
 			if tt.wantCalls == nil {
-				require.Empty(t, repo.snapshotCountCalls())
+				require.Empty(t, baseRepo.snapshotCountCalls())
 			} else {
-				require.Equal(t, tt.wantCalls, repo.snapshotCountCalls())
+				require.Equal(t, tt.wantCalls, baseRepo.snapshotCountCalls())
 			}
-			require.Len(t, repo.snapshotLogs(), tt.wantLogs)
+			require.Len(t, baseRepo.snapshotLogs(), tt.wantLogs)
 			require.Equal(t, tt.wantBanned, userRepo.user.Status == StatusDisabled)
-			if tt.wantBanned {
-				require.Len(t, userRepo.updated, 1)
-			} else {
-				require.Empty(t, userRepo.updated)
-			}
+			// The source-scoped transactional repository owns the disable write;
+			// the legacy userRepo.Update path must not run for a cyber hit.
+			require.Empty(t, userRepo.updated)
 		})
 	}
 }
@@ -241,6 +257,7 @@ func TestRecordCyberPolicyEvent_InitialRuntimeSnapshotLoadFailureSkipsEvent(t *t
 		SettingKeyContentModerationConfig: `{invalid`,
 	}}
 	svc := NewContentModerationService(settingRepo, repo, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
 
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID: 1,
@@ -261,6 +278,10 @@ func TestRecordCyberPolicyEvent_RuntimeSnapshotRefreshFailureKeepsStaleScope(t *
 		SettingKeyContentModerationConfig: `{"all_groups":true,"model_filter":{"type":"include","models":["gpt-5"]}}`,
 	}}
 	svc := NewContentModerationService(settingRepo, repo, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
+	// This test drives the snapshot itself; stop the workers before changing
+	// the TTL they read.
+	svc.Stop()
 	svc.runtimeCacheTTL = time.Minute
 
 	_, err := svc.loadRuntimeSnapshot(context.Background())
@@ -315,6 +336,7 @@ func TestRecordCyberPolicyEvent_CreateLogBeforeEmail(t *testing.T) {
 		nil,
 		nil, // emailService=nil: email path safely skipped; see doc comment above
 	)
+	t.Cleanup(svc.Stop)
 
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		RequestID:       "req-1",
@@ -363,12 +385,42 @@ func (r *banCountArgsTestRepo) snapshotCountCalls() []bool {
 	return out
 }
 
+// cyberScopeTxRepo models the production transactional moderation repository so
+// cyber events with a captured version can still ban within the configured scope.
+type cyberScopeTxRepo struct {
+	*banCountArgsTestRepo
+	user *User
+}
+
+func (r *cyberScopeTxRepo) GetModerationUser(_ context.Context, id int64, _ time.Time, _ bool) (*ModerationUserState, error) {
+	return &ModerationUserState{UserID: id}, nil
+}
+func (r *cyberScopeTxRepo) ListModerationUsers(context.Context, int, int, string, int64, time.Time, bool) ([]ModerationUserState, int64, error) {
+	return nil, 0, nil
+}
+func (r *cyberScopeTxRepo) ManageModerationUser(context.Context, int64, ModerationUserAction) error {
+	return nil
+}
+func (r *cyberScopeTxRepo) ApplyModerationHit(ctx context.Context, in ModerationHit) (ModerationHitResult, error) {
+	count, err := r.CountFlaggedByUserSince(ctx, in.UserID, in.Since, in.ExcludeCyber)
+	if err != nil {
+		return ModerationHitResult{}, err
+	}
+	count++
+	ban := in.AutoBan && count >= in.Threshold && r.user != nil && r.user.Status == StatusActive && !r.user.IsAdmin()
+	if ban {
+		r.user.Status = StatusDisabled
+	}
+	return ModerationHitResult{Accepted: true, Count: count, BanApplied: ban, OwnedDisable: ban}, nil
+}
+
 func TestApplyFlaggedAccountSideEffects_PassesExcludeCyberFlag(t *testing.T) {
 	repo := &banCountArgsTestRepo{}
 	svc := NewContentModerationService(
 		&contentModerationTestSettingRepo{values: map[string]string{}},
 		repo, nil, nil, nil, nil, nil, nil,
 	)
+	t.Cleanup(svc.Stop)
 	userID := int64(42)
 
 	cfgExclude := defaultContentModerationConfig()
@@ -391,6 +443,7 @@ func TestRecordCyberPolicyEvent_ExcludeFromBanCount_SkipsBanJudgment(t *testing.
 		}},
 		repo, nil, nil, nil, nil, nil, nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          1,
@@ -418,6 +471,7 @@ func TestRecordCyberPolicyEvent_DefaultCountsTowardBan(t *testing.T) {
 		}},
 		repo, nil, nil, nil, nil, nil, nil,
 	)
+	t.Cleanup(svc.Stop)
 
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          1,

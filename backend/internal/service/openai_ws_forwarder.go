@@ -149,6 +149,15 @@ func (e *openAIWSIngressTurnError) Unwrap() error {
 	return e.cause
 }
 
+// OpenAIWSIngressStage identifies the failed relay boundary without exposing
+// the wrapper type or discarding the original transport cause.
+func (e *openAIWSIngressTurnError) OpenAIWSIngressStage() string {
+	if e == nil {
+		return ""
+	}
+	return e.stage
+}
+
 func wrapOpenAIWSIngressTurnError(stage string, cause error, wroteDownstream bool) error {
 	if cause == nil {
 		return nil
@@ -202,7 +211,7 @@ func isOpenAIWSIngressPreviousResponseNotFound(err error) bool {
 }
 
 // NewOpenAIWSClientCloseError 创建一个客户端 WS 关闭错误。
-func NewOpenAIWSClientCloseError(statusCode coderws.StatusCode, reason string, err error) error {
+func NewOpenAIWSClientCloseError(statusCode coderws.StatusCode, reason string, err error) *OpenAIWSClientCloseError {
 	return &OpenAIWSClientCloseError{
 		statusCode: statusCode,
 		reason:     strings.TrimSpace(reason),
@@ -243,6 +252,7 @@ func (e *OpenAIWSClientCloseError) Reason() string {
 
 // OpenAIWSIngressHooks 定义入站 WS 每个 turn 的生命周期回调。
 type OpenAIWSIngressHooks struct {
+	BridgeHistory *ResponsesWSBridgeHistory
 	// ClientLifecycleContext is the request context before an ingress lease
 	// adds its independent cancellation signal. Downstream writes bind to it
 	// so shutdown and disconnect cancellation remain direct during lease loss.
@@ -253,6 +263,8 @@ type OpenAIWSIngressHooks struct {
 	InitialRequestModel string
 	// InitialTurnStartedAt freezes when the first response.create was accepted.
 	InitialTurnStartedAt time.Time
+	// InitialFrameArrivedAt precedes capture/preflight; separate from the legacy baseline.
+	InitialFrameArrivedAt time.Time
 	// MaxReasoningEffort limits explicit reasoning effort values for this WS session.
 	MaxReasoningEffort string
 	// MaxReasoningEffortOverLimit is the access control when an explicit effort
@@ -260,13 +272,55 @@ type OpenAIWSIngressHooks struct {
 	MaxReasoningEffortOverLimit string
 	// ReasoningEffortMappings rewrites explicit effort values for this WS session.
 	ReasoningEffortMappings []ReasoningEffortMapping
-	TurnStarted             func(turn int, startedAt time.Time)
-	BeforeTurn              func(turn int) error
-	BeforeRequest           func(turn int, payload []byte, originalModel string) error
+	// ForcedReasoningEffort is the administrator's per-key preference. The
+	// group ceiling remains authoritative after applying it to every turn.
+	ForcedReasoningEffort string
+	// APIKeyModelMapping canonicalizes model keys after a per-key mapping so
+	// duplicate/case-variant client fields cannot survive into an upstream parser.
+	APIKeyModelMapping bool
+	TurnStarted        func(turn int, startedAt time.Time)
+	BeforeTurn         func(turn int) error
+	BeforeRequest      func(turn int, payload []byte, originalModel string) error
+	// BeforeRequestWithClientPayload runs at the same admission boundary as
+	// BeforeRequest. clientPayload is the original client frame, before outbound
+	// normalization; use it only for local client identity validation. payload
+	// retains the processed request used by all other admission checks.
+	BeforeRequestWithClientPayload func(turn int, payload, clientPayload []byte, originalModel string) error
+	// BeforePayloadParse runs synchronously before parsing a follow-up client
+	// frame on the native/bridge path. Handlers run one bounded fresh
+	// authorization here and install the current frame's immutable permissions,
+	// so permission-dependent parser decisions (image permission rejection,
+	// Codex image bridge injection) read the latest revalidation instead of the
+	// previous turn's holder value. Optional; nil keeps the previous behavior.
+	BeforePayloadParse func(turn int, raw []byte, effectiveModel string) error
 	// MapRequestModel resolves the current turn's client model to the model
 	// that must be written into the upstream response.create frame.
 	MapRequestModel func(turn int, originalModel string) (string, error)
 	AfterTurn       func(turn int, result *OpenAIForwardResult, turnErr error)
+}
+
+func (h *OpenAIWSIngressHooks) forcedReasoningEffort() string {
+	if h == nil {
+		return ""
+	}
+	return h.ForcedReasoningEffort
+}
+
+// beforeRequest preserves both admission callbacks when an embedding installs
+// the original hook alongside the handler's client-aware admission hook.
+func (h *OpenAIWSIngressHooks) beforeRequest(turn int, payload, clientPayload []byte, originalModel string) error {
+	if h == nil {
+		return nil
+	}
+	if h.BeforeRequestWithClientPayload != nil {
+		if err := h.BeforeRequestWithClientPayload(turn, payload, clientPayload, originalModel); err != nil {
+			return err
+		}
+	}
+	if h.BeforeRequest != nil {
+		return h.BeforeRequest(turn, payload, originalModel)
+	}
+	return nil
 }
 
 func (s *OpenAIGatewayService) getOpenAIWSConnPool() *openAIWSConnPool {
@@ -287,7 +341,7 @@ func (s *OpenAIGatewayService) getOpenAIWSPassthroughDialer() openAIWSClientDial
 	}
 	s.openaiWSPassthroughDialerOnce.Do(func() {
 		if s.openaiWSPassthroughDialer == nil {
-			s.openaiWSPassthroughDialer = newDefaultOpenAIWSClientDialer()
+			s.openaiWSPassthroughDialer = newConfiguredOpenAIWSClientDialer(s.cfg)
 		}
 	})
 	return s.openaiWSPassthroughDialer

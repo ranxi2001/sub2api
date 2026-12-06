@@ -1,22 +1,29 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"log/slog"
 	"math/big"
 	"net"
+	"net/http"
+	"net/mail"
 	"net/smtp"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -37,16 +44,23 @@ type EmailCache interface {
 	GetVerificationCode(ctx context.Context, email string) (*VerificationCodeData, error)
 	SetVerificationCode(ctx context.Context, email string, data *VerificationCodeData, ttl time.Duration) error
 	DeleteVerificationCode(ctx context.Context, email string) error
+	// IncrVerificationCodeAttempts atomically increments the attempt counter of an
+	// existing code and returns the new count. Returns an error if the code is missing.
+	IncrVerificationCodeAttempts(ctx context.Context, email string) (int, error)
 
 	// Notify email verification code methods
 	GetNotifyVerifyCode(ctx context.Context, email string) (*VerificationCodeData, error)
 	SetNotifyVerifyCode(ctx context.Context, email string, data *VerificationCodeData, ttl time.Duration) error
 	DeleteNotifyVerifyCode(ctx context.Context, email string) error
+	IncrNotifyVerifyCodeAttempts(ctx context.Context, email string) (int, error)
 
 	// Password reset token methods
 	GetPasswordResetToken(ctx context.Context, email string) (*PasswordResetTokenData, error)
 	SetPasswordResetToken(ctx context.Context, email string, data *PasswordResetTokenData, ttl time.Duration) error
 	DeletePasswordResetToken(ctx context.Context, email string) error
+	// ConsumePasswordResetToken atomically compares the stored token hash with
+	// tokenHash and deletes it on match. Only one concurrent caller can succeed.
+	ConsumePasswordResetToken(ctx context.Context, email, tokenHash string) (bool, error)
 
 	// Password reset email cooldown methods
 	// Returns true if in cooldown period (email was sent recently)
@@ -68,6 +82,7 @@ type VerificationCodeData struct {
 
 // PasswordResetTokenData represents password reset token data
 type PasswordResetTokenData struct {
+	// Token holds the hex-encoded SHA-256 hash of the reset token (never the plaintext).
 	Token     string
 	CreatedAt time.Time
 }
@@ -100,6 +115,9 @@ type EmailService struct {
 	settingRepo              SettingRepository
 	cache                    EmailCache
 	notificationEmailService *NotificationEmailService
+	secretEncryptor          SecretEncryptor
+	resendHTTPMu             sync.RWMutex
+	resendHTTPTransport      http.RoundTripper
 }
 
 // NewEmailService 创建邮件服务实例
@@ -108,6 +126,28 @@ func NewEmailService(settingRepo SettingRepository, cache EmailCache) *EmailServ
 		settingRepo: settingRepo,
 		cache:       cache,
 	}
+}
+
+func (s *EmailService) SetSecretEncryptor(encryptor SecretEncryptor) {
+	if s != nil {
+		s.secretEncryptor = encryptor
+	}
+}
+
+// SetResendHTTPTransport replaces the HTTP transport for isolated tests.
+func (s *EmailService) SetResendHTTPTransport(transport http.RoundTripper) {
+	if s == nil || transport == nil {
+		return
+	}
+	s.resendHTTPMu.Lock()
+	s.resendHTTPTransport = transport
+	s.resendHTTPMu.Unlock()
+}
+
+func ProvideEmailService(settingRepo SettingRepository, cache EmailCache, encryptor SecretEncryptor) *EmailService {
+	s := NewEmailService(settingRepo, cache)
+	s.SetSecretEncryptor(encryptor)
+	return s
 }
 
 func (s *EmailService) SetNotificationEmailService(notificationEmailService *NotificationEmailService) {
@@ -174,13 +214,178 @@ func (s *EmailService) GetSMTPConfig(ctx context.Context) (*SMTPConfig, error) {
 	}, nil
 }
 
-// SendEmail 发送邮件（使用数据库中保存的配置）
-func (s *EmailService) SendEmail(ctx context.Context, to, subject, body string) error {
+type ResendConfig struct {
+	APIKey   string
+	From     string
+	FromName string
+}
+
+func (s *EmailService) EncryptResendAPIKey(apiKey string) (string, error) {
+	if s == nil || s.secretEncryptor == nil {
+		return "", errors.New("resend API key encryption is unavailable")
+	}
+	return s.secretEncryptor.Encrypt(strings.TrimSpace(apiKey))
+}
+
+func (s *EmailService) GetResendConfig(ctx context.Context) (*ResendConfig, error) {
+	if s == nil || s.settingRepo == nil {
+		return nil, ErrEmailNotConfigured
+	}
+	settings, err := s.settingRepo.GetMultiple(ctx, []string{SettingKeyResendAPIKey, SettingKeySMTPFrom, SettingKeySMTPFromName})
+	if err != nil {
+		return nil, fmt.Errorf("get Resend settings: %w", err)
+	}
+	if settings[SettingKeyResendAPIKey] == "" || s.secretEncryptor == nil {
+		return nil, ErrEmailNotConfigured
+	}
+	apiKey, err := s.secretEncryptor.Decrypt(settings[SettingKeyResendAPIKey])
+	if err != nil || strings.TrimSpace(apiKey) == "" {
+		return nil, errors.New("resend API key could not be read")
+	}
+	return &ResendConfig{APIKey: apiKey, From: strings.TrimSpace(settings[SettingKeySMTPFrom]), FromName: strings.TrimSpace(settings[SettingKeySMTPFromName])}, nil
+}
+
+// CheckConfigured checks the selected provider without sending a message.
+// Callers must not require SMTP settings when Resend is selected.
+func (s *EmailService) CheckConfigured(ctx context.Context) error {
+	if s == nil || s.settingRepo == nil {
+		return ErrEmailNotConfigured
+	}
+	settings, err := s.settingRepo.GetMultiple(ctx, []string{SettingKeyEmailProvider})
+	if err != nil {
+		return fmt.Errorf("get email provider: %w", err)
+	}
+	if normalizeEmailProvider(settings[SettingKeyEmailProvider]) == EmailProviderResend {
+		config, err := s.GetResendConfig(ctx)
+		if err != nil {
+			return err
+		}
+		if config.From == "" {
+			return ErrEmailNotConfigured
+		}
+		return nil
+	}
 	config, err := s.GetSMTPConfig(ctx)
 	if err != nil {
 		return err
 	}
-	return s.SendEmailWithConfig(config, to, subject, body)
+	if config.From == "" {
+		return ErrEmailNotConfigured
+	}
+	return nil
+}
+
+// SendEmail 发送邮件（使用数据库中保存的配置）
+func (s *EmailService) SendEmail(ctx context.Context, to, subject, body string) error {
+	return s.SendEmailAlternative(ctx, to, subject, body, "")
+}
+
+// SendEmailAlternative preserves both bodies through the selected real provider.
+func (s *EmailService) SendEmailAlternative(ctx context.Context, to, subject, body, plain string) error {
+	if s == nil || s.settingRepo == nil {
+		return ErrEmailNotConfigured
+	}
+	providerSettings, err := s.settingRepo.GetMultiple(ctx, []string{SettingKeyEmailProvider})
+	if err != nil {
+		return fmt.Errorf("get email provider: %w", err)
+	}
+	if normalizeEmailProvider(providerSettings[SettingKeyEmailProvider]) == EmailProviderResend {
+		config, err := s.GetResendConfig(ctx)
+		if err != nil {
+			return err
+		}
+		return s.sendEmailWithResendAlternative(ctx, config, to, subject, body, plain)
+	}
+	config, err := s.GetSMTPConfig(ctx)
+	if err != nil {
+		return err
+	}
+	return s.sendEmailWithSMTPAlternative(config, to, subject, body, plain)
+}
+
+const (
+	resendSendEmailEndpoint = "https://api.resend.com/emails"
+	resendRequestTimeout    = 15 * time.Second
+)
+
+type resendSendEmailRequest struct {
+	From    string   `json:"from"`
+	To      []string `json:"to"`
+	Subject string   `json:"subject"`
+	HTML    string   `json:"html"`
+	Text    string   `json:"text,omitempty"`
+}
+
+func (s *EmailService) SendEmailWithResendConfig(ctx context.Context, config *ResendConfig, to, subject, body string) error {
+	return s.sendEmailWithResendAlternative(ctx, config, to, subject, body, "")
+}
+
+func (s *EmailService) sendEmailWithResendAlternative(ctx context.Context, config *ResendConfig, to, subject, body, plain string) error {
+	if config == nil || strings.TrimSpace(config.APIKey) == "" {
+		return ErrEmailNotConfigured
+	}
+	from, err := parseSMTPAddress(config.From, "from")
+	if err != nil {
+		return errors.New("invalid Resend sender address")
+	}
+	recipient, err := parseSMTPAddress(to, "recipient")
+	if err != nil {
+		return errors.New("invalid email recipient")
+	}
+	fromName := sanitizeEmailHeader(config.FromName)
+	if fromName == "" {
+		fromName = from.Name
+	}
+	fromHeader := (&mail.Address{Name: fromName, Address: from.Address}).String()
+	payload, err := json.Marshal(resendSendEmailRequest{From: fromHeader, To: []string{recipient.Address}, Subject: sanitizeEmailHeader(subject), HTML: body, Text: plain})
+	if err != nil {
+		return errors.New("could not prepare Resend email")
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, resendRequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, resendSendEmailEndpoint, bytes.NewReader(payload))
+	if err != nil {
+		return errors.New("could not prepare Resend request")
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(config.APIKey))
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{
+		Timeout: resendRequestTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	if s != nil {
+		s.resendHTTPMu.RLock()
+		if s.resendHTTPTransport != nil {
+			client.Transport = s.resendHTTPTransport
+		}
+		s.resendHTTPMu.RUnlock()
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
+			return errors.New("resend request timed out")
+		}
+		return errors.New("resend request failed")
+	}
+	defer func() { _ = response.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64*1024))
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		return nil
+	}
+	switch {
+	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
+		return errors.New("resend authentication or permission failed")
+	case response.StatusCode == http.StatusTooManyRequests:
+		return errors.New("resend rate limit exceeded")
+	case response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity:
+		return errors.New("resend rejected the email request")
+	case response.StatusCode >= http.StatusInternalServerError:
+		return errors.New("resend service is unavailable")
+	default:
+		return errors.New("resend request failed")
+	}
 }
 
 const smtpDialTimeout = 10 * time.Second
@@ -188,7 +393,17 @@ const smtpIOTimeout = 20 * time.Second
 
 // SendEmailWithConfig 使用指定配置发送邮件
 func (s *EmailService) SendEmailWithConfig(config *SMTPConfig, to, subject, body string) error {
-	message, err := buildSMTPMessage(config, to, subject, body)
+	return s.sendEmailWithSMTPAlternative(config, to, subject, body, "")
+}
+
+func (s *EmailService) sendEmailWithSMTPAlternative(config *SMTPConfig, to, subject, body, plain string) error {
+	var message smtpMessage
+	var err error
+	if plain == "" {
+		message, err = buildSMTPMessage(config, to, subject, body)
+	} else {
+		message, err = buildSMTPMessageAlternative(config, to, subject, body, plain)
+	}
 	if err != nil {
 		return err
 	}
@@ -376,35 +591,49 @@ func (s *EmailService) SendVerifyCode(ctx context.Context, email, siteName strin
 
 // VerifyCode 验证验证码
 func (s *EmailService) VerifyCode(ctx context.Context, email, code string) error {
-	data, err := s.cache.GetVerificationCode(ctx, email)
+	return verifyCodeWithAttempts(ctx, email, code,
+		s.cache.GetVerificationCode, s.cache.IncrVerificationCodeAttempts,
+		func() {
+			if err := s.cache.DeleteVerificationCode(ctx, email); err != nil {
+				slog.Error("failed to delete verification code after success", "email", email, "error", err)
+			}
+		})
+}
+
+// verifyCodeWithAttempts checks a verification code while enforcing the attempt cap
+// atomically: each check first reserves an attempt via an atomic increment, so
+// concurrent guesses can never evaluate more than maxVerifyCodeAttempts codes.
+func verifyCodeWithAttempts(
+	ctx context.Context, email, code string,
+	get func(context.Context, string) (*VerificationCodeData, error),
+	incr func(context.Context, string) (int, error),
+	onSuccess func(),
+) error {
+	data, err := get(ctx, email)
 	if err != nil || data == nil {
 		return ErrInvalidVerifyCode
 	}
-
-	// 检查是否已达到最大尝试次数
 	if data.Attempts >= maxVerifyCodeAttempts {
 		return ErrVerifyCodeMaxAttempts
 	}
+	attempts, err := incr(ctx, email)
+	if err != nil {
+		return ErrInvalidVerifyCode
+	}
+	if attempts > maxVerifyCodeAttempts {
+		return ErrVerifyCodeMaxAttempts
+	}
 
-	// 验证码不匹配 (constant-time comparison to prevent timing attacks)
+	// constant-time comparison to prevent timing attacks
 	if subtle.ConstantTimeCompare([]byte(data.Code), []byte(code)) != 1 {
-		data.Attempts++
-		remaining := time.Until(data.ExpiresAt)
-		if remaining <= 0 {
-			return ErrInvalidVerifyCode
-		}
-		if err := s.cache.SetVerificationCode(ctx, email, data, remaining); err != nil {
-			slog.Error("failed to update verification attempt count", "email", email, "error", err)
-		}
-		if data.Attempts >= maxVerifyCodeAttempts {
+		if attempts >= maxVerifyCodeAttempts {
 			return ErrVerifyCodeMaxAttempts
 		}
 		return ErrInvalidVerifyCode
 	}
 
-	// 验证成功，删除验证码
-	if err := s.cache.DeleteVerificationCode(ctx, email); err != nil {
-		slog.Error("failed to delete verification code after success", "email", email, "error", err)
+	if onSuccess != nil {
+		onSuccess()
 	}
 	return nil
 }
@@ -480,33 +709,18 @@ func (s *EmailService) GeneratePasswordResetToken() (string, error) {
 
 // SendPasswordResetEmail sends a password reset email with a reset link
 func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteName, resetURL string, locale ...string) error {
-	var token string
-	var needSaveToken bool
-
-	// Check if token already exists
-	existing, err := s.cache.GetPasswordResetToken(ctx, email)
-	if err == nil && existing != nil {
-		// Token exists, reuse it (allows resending email without generating new token)
-		token = existing.Token
-		needSaveToken = false
-	} else {
-		// Generate new token
-		token, err = s.GeneratePasswordResetToken()
-		if err != nil {
-			return fmt.Errorf("generate token: %w", err)
-		}
-		needSaveToken = true
+	// Only the SHA-256 hash of the token is stored, so an existing token cannot be
+	// re-sent; always issue a fresh token (the email cooldown bounds resend frequency).
+	token, err := s.GeneratePasswordResetToken()
+	if err != nil {
+		return fmt.Errorf("generate token: %w", err)
 	}
-
-	// Save token to Redis (only if new token generated)
-	if needSaveToken {
-		data := &PasswordResetTokenData{
-			Token:     token,
-			CreatedAt: time.Now(),
-		}
-		if err := s.cache.SetPasswordResetToken(ctx, email, data, passwordResetTokenTTL); err != nil {
-			return fmt.Errorf("save reset token: %w", err)
-		}
+	data := &PasswordResetTokenData{
+		Token:     hashPasswordResetToken(token),
+		CreatedAt: time.Now(),
+	}
+	if err := s.cache.SetPasswordResetToken(ctx, email, data, passwordResetTokenTTL); err != nil {
+		return fmt.Errorf("save reset token: %w", err)
 	}
 
 	// Build full reset URL with URL-encoded token and email
@@ -566,31 +780,40 @@ func (s *EmailService) SendPasswordResetEmailWithCooldown(ctx context.Context, e
 	return nil
 }
 
+// hashPasswordResetToken returns the hex-encoded SHA-256 of a reset token.
+func hashPasswordResetToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
 // VerifyPasswordResetToken verifies the password reset token without consuming it
 func (s *EmailService) VerifyPasswordResetToken(ctx context.Context, email, token string) error {
 	data, err := s.cache.GetPasswordResetToken(ctx, email)
-	if err != nil || data == nil {
+	if err != nil || data == nil || token == "" {
 		return ErrInvalidResetToken
 	}
 
 	// Use constant-time comparison to prevent timing attacks
-	if subtle.ConstantTimeCompare([]byte(data.Token), []byte(token)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(data.Token), []byte(hashPasswordResetToken(token))) != 1 {
 		return ErrInvalidResetToken
 	}
 
 	return nil
 }
 
-// ConsumePasswordResetToken verifies and deletes the token (one-time use)
+// ConsumePasswordResetToken verifies and deletes the token atomically (one-time use).
 func (s *EmailService) ConsumePasswordResetToken(ctx context.Context, email, token string) error {
-	// Verify first
+	// Constant-time pre-check in Go; the atomic compare-and-delete below is authoritative.
 	if err := s.VerifyPasswordResetToken(ctx, email, token); err != nil {
 		return err
 	}
-
-	// Delete after verification (one-time use)
-	if err := s.cache.DeletePasswordResetToken(ctx, email); err != nil {
-		slog.Error("failed to delete password reset token after consumption", "email", email, "error", err)
+	ok, err := s.cache.ConsumePasswordResetToken(ctx, email, hashPasswordResetToken(token))
+	if err != nil {
+		slog.Error("failed to consume password reset token", "email", email, "error", err)
+		return ErrInvalidResetToken
+	}
+	if !ok {
+		return ErrInvalidResetToken
 	}
 	return nil
 }

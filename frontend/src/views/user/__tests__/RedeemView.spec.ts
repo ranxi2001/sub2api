@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import RedeemView from '../RedeemView.vue'
+const { refreshLottery } = vi.hoisted(() => ({ refreshLottery: vi.fn() }))
+vi.mock('@/components/user/UserAutoCredit.vue', () => ({ default: { template: '<div data-testid="auto-credit-stub" />' } }))
+
+vi.mock('@/stores/lottery', () => ({ useLotteryStore: () => ({ enabled: true, pools: [], refresh: refreshLottery }) }))
 
 const { redeem, getHistory, refreshUser, fetchActiveSubscriptions, showError, showWarning, showSuccess } = vi.hoisted(() => ({
   redeem: vi.fn(),
@@ -80,6 +84,8 @@ describe('RedeemView refresh after redemption', () => {
       } else {
         expect(fetchActiveSubscriptions).not.toHaveBeenCalled()
       }
+      expect(refreshLottery).toHaveBeenCalledTimes(type === 'balance' ? 2 : 1)
+      if (type === 'balance') expect(refreshLottery).toHaveBeenLastCalledWith(true)
       wrapper.unmount()
     }
   )
@@ -142,6 +148,10 @@ describe('RedeemView refresh after redemption', () => {
     expect(button('pagination.previous').attributes('disabled')).toBeUndefined()
     expect(button('pagination.next').attributes('disabled')).toBeUndefined()
     expect(showError).toHaveBeenCalledWith('redeem.historyLoadFailed')
+    expect(wrapper.get('[role="alert"]').text()).toContain('redeem.historyLoadFailed')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     await button('pagination.next').trigger('click')
     await flushPromises()
     expect(getHistory).toHaveBeenLastCalledWith(3, 20)

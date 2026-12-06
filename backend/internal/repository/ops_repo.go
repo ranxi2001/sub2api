@@ -55,9 +55,11 @@ INSERT INTO ops_error_logs (
   response_latency_ms,
   time_to_first_token_ms,
   created_at,
-  api_key_prefix
+  api_key_prefix,
+  duration_ms,
+  report_metadata
 ) VALUES (
-  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38
+  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40
 )`
 
 func NewOpsRepository(db *sql.DB) service.OpsRepository {
@@ -167,7 +169,24 @@ func opsInsertErrorLogArgs(input *service.OpsInsertErrorLogInput) []any {
 		opsNullInt64(input.TimeToFirstTokenMs),
 		input.CreatedAt,
 		opsNullString(input.APIKeyPrefix),
+		opsNullableDurationMs(input.DurationMs),
+		opsReportMetadataJSON(input),
 	}
+}
+
+func opsReportMetadataJSON(input *service.OpsInsertErrorLogInput) any {
+	if input.ClientStatusCode == nil && !input.StreamError && input.ErrorCode == "" {
+		return nil
+	}
+	metadata := map[string]any{"stream_error": input.StreamError}
+	if input.ClientStatusCode != nil && *input.ClientStatusCode >= 100 && *input.ClientStatusCode <= 599 {
+		metadata["wire_status"] = *input.ClientStatusCode
+	}
+	if code := service.OpsReportMachineCode(input.ErrorCode); code != "" {
+		metadata["code"] = code
+	}
+	encoded, _ := json.Marshal(metadata) // scalar allowlist cannot fail
+	return string(encoded)
 }
 
 // opsErrorLogsOrderBy builds the ORDER BY clause from a whitelist, mirroring
@@ -222,7 +241,19 @@ func (r *opsRepository) ListErrorLogs(ctx context.Context, filter *service.OpsEr
 	}
 
 	where, args := buildOpsErrorLogsWhere(filter)
-	countSQL := "SELECT COUNT(*) FROM ops_error_logs e " + where
+	prefix, source, listWhere, countColumn := opsErrorListSource(filter, where)
+	countSQL := prefix + "SELECT COUNT(*) FROM " + source + " " + listWhere
+	var insights *service.OpsErrorInsights
+	if filter.UsageInsights {
+		var err error
+		insights, err = r.queryErrorInsights(ctx, filter, where, args)
+		if err != nil {
+			return nil, err
+		}
+		if filter.InsightsOnly {
+			return &service.OpsErrorLogList{Insights: insights, Errors: []*service.OpsErrorLog{}, Page: page, PageSize: pageSize}, nil
+		}
+	}
 
 	var total int
 	if err := r.db.QueryRowContext(ctx, countSQL, args...).Scan(&total); err != nil {
@@ -231,13 +262,14 @@ func (r *opsRepository) ListErrorLogs(ctx context.Context, filter *service.OpsEr
 
 	offset := (page - 1) * pageSize
 	argsWithLimit := append(args, pageSize, offset)
-	selectSQL := `
+	selectSQL := prefix + `
 SELECT
+  ` + countColumn + `,
   e.id,
   e.created_at,
-  e.error_phase,
-  e.error_type,
-  COALESCE(e.error_owner, ''),
+  ` + opsEffectivePhaseSQL("e") + `,
+  ` + opsEffectiveTypeSQL("e") + `,
+  ` + opsEffectiveOwnerSQL("e") + `,
   COALESCE(e.error_source, ''),
   e.severity,
   COALESCE(e.upstream_status_code, e.status_code, 0),
@@ -268,13 +300,13 @@ SELECT
   e.request_type,
   COALESCE(ak.name, ''),
   ak.deleted_at
-FROM ops_error_logs e
+FROM ` + source + `
 LEFT JOIN accounts a ON e.account_id = a.id
 LEFT JOIN groups g ON e.group_id = g.id
 LEFT JOIN users u ON e.user_id = u.id
 LEFT JOIN users u2 ON e.resolved_by_user_id = u2.id
 LEFT JOIN api_keys ak ON ak.id = e.api_key_id
-` + where + `
+` + listWhere + `
 ORDER BY ` + opsErrorLogsOrderBy(filter) + `
 LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 
@@ -303,6 +335,7 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 		var apiKeyName string
 		var apiKeyDeletedAt sql.NullTime
 		if err := rows.Scan(
+			&item.CollapsedCount,
 			&item.ID,
 			&item.CreatedAt,
 			&item.Phase,
@@ -387,6 +420,7 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 	}
 
 	return &service.OpsErrorLogList{
+		Insights: insights,
 		Errors:   out,
 		Total:    total,
 		Page:     page,
@@ -406,9 +440,9 @@ func (r *opsRepository) GetErrorLogByID(ctx context.Context, id int64) (*service
 SELECT
   e.id,
   e.created_at,
-  e.error_phase,
-  e.error_type,
-  COALESCE(e.error_owner, ''),
+  ` + opsEffectivePhaseSQL("e") + `,
+  ` + opsEffectiveTypeSQL("e") + `,
+  ` + opsEffectiveOwnerSQL("e") + `,
   COALESCE(e.error_source, ''),
   e.severity,
   COALESCE(e.upstream_status_code, e.status_code, 0),
@@ -425,7 +459,7 @@ SELECT
   COALESCE(e.upstream_error_message, ''),
   COALESCE(e.upstream_error_detail, ''),
   COALESCE(e.upstream_errors::text, ''),
-  e.is_business_limited,
+  ` + opsBusinessLimitedSQL("e") + `,
   e.user_id,
   COALESCE(u.email, ''),
   e.api_key_id,
@@ -895,6 +929,9 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	clauses := make([]string, 0, 12)
 	args := make([]any, 0, 12)
 	clauses = append(clauses, "1=1")
+	if filter != nil && filter.BalanceMode == "hide" {
+		clauses = append(clauses, "NOT "+opsLocalUserBalanceSQL)
+	}
 
 	phaseFilter := ""
 	if filter != nil {
@@ -907,15 +944,42 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	if filter != nil {
 		resolvedFilter = filter.Resolved
 	}
-	// Keep list endpoints scoped to client errors unless the caller explicitly opts
-	// into recovered provider-health rows (upstream/account_auth). Request-error
-	// endpoints never set the opt-in and retain this guard.
+	// Customer lists retain the client-error guard. The admin report includes
+	// explicitly labeled unknown/recovered observations; provider-health lists
+	// have their existing separate opt-in (upstream/account_auth).
 	// cyber_policy is exempt from the status >= 400 guard: streaming cyber hits arrive with
 	// status 200 (the SSE stream opened successfully before upstream returned response.failed),
 	// but they are always client-visible blocked requests that belong in admin + user error
 	// lists.  Without the exemption the entire streaming-path cyber sink would be invisible.
-	if !opsFilterIncludesRecoveredProviderRows(filter, phaseFilter) {
-		clauses = append(clauses, "(COALESCE(e.status_code, 0) >= 400 OR e.error_type = 'cyber_policy')")
+	if !filter.UsageInsights && !opsFilterIncludesRecoveredProviderRows(filter, phaseFilter) {
+		clauses = append(clauses, "(COALESCE(e.status_code, 0) >= 400 OR e.error_type = 'cyber_policy' OR e.error_type = 'transport_error')")
+	}
+	// The admin report also retains recovered/unknown observations, explicitly
+	// classified as such. Customer lists never enable UsageInsights.
+	if filter.ReportKey != "" {
+		args = append(args, filter.ReportKey)
+		clauses = append(clauses, opsReportKeySQL("e")+" = $"+itoa(len(args)))
+	}
+	if filter.ReasonKey != "" {
+		args = append(args, filter.ReasonKey)
+		clauses = append(clauses, "md5("+opsReportReasonSQL("e")+") = $"+itoa(len(args)))
+	}
+	if filter.ErrorCode != "" {
+		args = append(args, filter.ErrorCode)
+		clauses = append(clauses, opsReportCodeSQL("e")+" = $"+itoa(len(args)))
+	}
+	for _, status := range []struct {
+		column string
+		value  *int
+	}{{"status_code", filter.ClientStatus}, {"upstream_status_code", filter.UpstreamStatus}} {
+		if status.value != nil {
+			args = append(args, *status.value)
+			expr := "e." + status.column
+			if status.column == "status_code" {
+				expr = opsReportClientStatusSQL("e")
+			}
+			clauses = append(clauses, "COALESCE("+expr+",0) = $"+itoa(len(args)))
+		}
 	}
 
 	if filter.StartTime != nil && !filter.StartTime.IsZero() {
@@ -929,7 +993,11 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	}
 	if p := strings.TrimSpace(filter.Platform); p != "" {
 		args = append(args, p)
-		clauses = append(clauses, "e.platform = $"+itoa(len(args)))
+		match := "e.platform = $" + itoa(len(args))
+		if p == "unknown" {
+			match = "(" + match + " OR e.platform IS NULL OR e.platform = '')"
+		}
+		clauses = append(clauses, match)
 	}
 	if filter.GroupID != nil && *filter.GroupID > 0 {
 		args = append(args, *filter.GroupID)
@@ -941,12 +1009,12 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	}
 	if phase := phaseFilter; phase != "" {
 		args = append(args, phase)
-		clauses = append(clauses, "e.error_phase = $"+itoa(len(args)))
+		clauses = append(clauses, opsEffectivePhaseSQL("e")+" = $"+itoa(len(args)))
 	}
 	if filter != nil {
 		if owner := strings.TrimSpace(strings.ToLower(filter.Owner)); owner != "" {
 			args = append(args, owner)
-			clauses = append(clauses, "LOWER(COALESCE(e.error_owner,'')) = $"+itoa(len(args)))
+			clauses = append(clauses, "LOWER("+opsEffectiveOwnerSQL("e")+") = $"+itoa(len(args)))
 		}
 		if source := strings.TrimSpace(strings.ToLower(filter.Source)); source != "" {
 			args = append(args, source)
@@ -967,14 +1035,14 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	}
 	switch view {
 	case "", "errors":
-		clauses = append(clauses, "COALESCE(e.is_business_limited,false) = false")
+		clauses = append(clauses, "NOT "+opsBusinessLimitedSQL("e"))
 	case "excluded":
-		clauses = append(clauses, "COALESCE(e.is_business_limited,false) = true")
+		clauses = append(clauses, opsBusinessLimitedSQL("e"))
 	case "all":
 		// no-op
 	default:
 		// treat unknown as default 'errors'
-		clauses = append(clauses, "COALESCE(e.is_business_limited,false) = false")
+		clauses = append(clauses, "NOT "+opsBusinessLimitedSQL("e"))
 	}
 	if len(filter.StatusCodes) > 0 {
 		args = append(args, pq.Array(filter.StatusCodes))
@@ -1024,7 +1092,7 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 			clauses = append(clauses, "COALESCE(e.requested_model, e.model, '') ILIKE $"+itoa(len(args)))
 		} else {
 			args = append(args, m)
-			clauses = append(clauses, "COALESCE(e.requested_model, e.model, '') = $"+itoa(len(args)))
+			clauses = append(clauses, "COALESCE(NULLIF(e.requested_model,''), NULLIF(e.model,''), '') = $"+itoa(len(args)))
 		}
 	}
 	if filter.ExcludeCountTokens {
@@ -1032,11 +1100,11 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	}
 	if len(filter.ErrorPhasesAny) > 0 {
 		args = append(args, pq.Array(filter.ErrorPhasesAny))
-		clauses = append(clauses, "e.error_phase = ANY($"+itoa(len(args))+")")
+		clauses = append(clauses, opsEffectivePhaseSQL("e")+" = ANY($"+itoa(len(args))+")")
 	}
 	if len(filter.ErrorTypesAny) > 0 {
 		args = append(args, pq.Array(filter.ErrorTypesAny))
-		clauses = append(clauses, "e.error_type = ANY($"+itoa(len(args))+")")
+		clauses = append(clauses, opsEffectiveTypeSQL("e")+" = ANY($"+itoa(len(args))+")")
 	}
 
 	return "WHERE " + strings.Join(clauses, " AND "), args
@@ -1183,6 +1251,14 @@ func opsNullString(v any) any {
 	default:
 		return sql.NullString{}
 	}
+}
+
+// Zero milliseconds is a measured duration, not an absent value.
+func opsNullableDurationMs(v *int64) any {
+	if v == nil || *v < 0 {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *v, Valid: true}
 }
 
 func opsNullInt64(v *int64) any {

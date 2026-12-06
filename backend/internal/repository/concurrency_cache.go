@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -29,10 +30,19 @@ const (
 	// 格式: concurrency:user:{userID}
 	userSlotKeyPrefix = "concurrency:user:"
 	// 格式: concurrency:api_key:{apiKeyID}
-	apiKeySlotKeyPrefix      = "concurrency:api_key:"
-	liveAccountSlotKeyPrefix = "concurrency:live:account:"
-	liveUserSlotKeyPrefix    = "concurrency:live:user:"
-	liveAPIKeySlotKeyPrefix  = "concurrency:live:api_key:"
+	apiKeySlotKeyPrefix = "concurrency:api_key:"
+	// Key 级等待 ZSET：member=attemptID，score=Redis 毫秒截止时间。
+	apiKeyWaitKeyPrefix = "concurrency:wait:api_key:"
+	// Key 级等待阶段结束标记：member=attemptID，score=固定截止毫秒。
+	// 用于阻止取消/成功后迟到的 ENTER/POLL 重建状态。
+	apiKeyWaitClosedKeyPrefix = "concurrency:wait_closed:api_key:"
+	// 等待/结束标记的清理余量（秒）。
+	apiKeyQueueCleanupGraceSeconds = 5
+	// Live 精确交接的中止栅栏：member=leaseID，score=拒绝迟到交接的毫秒期限。
+	liveTransferFenceKeyPrefix = "concurrency:live_transfer_closed:api_key:"
+	liveAccountSlotKeyPrefix   = "concurrency:live:account:"
+	liveUserSlotKeyPrefix      = "concurrency:live:user:"
+	liveAPIKeySlotKeyPrefix    = "concurrency:live:api_key:"
 	// API-key-scoped client WebSocket ingress leases use a shorter TTL than
 	// ordinary request slots, because idle ingress sessions do not hold a turn slot.
 	openAIWSIngressLeaseKeyPrefix  = "concurrency:openai_ws_ingress:api_key:"
@@ -54,10 +64,6 @@ const (
 	// 后台清理只按批处理索引候选，避免单次任务占用 Redis 太久。
 	activeIndexCleanupBatchSize  = 1000
 	activeIndexPipelineChunkSize = 500
-
-	// 一次性迁移 marker：活跃索引机制上线前遗留的等待计数键无法被索引发现，
-	// 且有流量时 TTL 会被不断刷新，必须清扫一次。marker 存在即代表已完成。
-	legacyWaitSweepMarkerKey = "concurrency:startup:legacy_wait_sweep:v1"
 )
 
 var (
@@ -128,6 +134,18 @@ var (
 		return redis.call('ZCARD', key) + redis.call('ZCARD', liveKey)
 	`)
 
+	// Regional SQL handoffs own these statistics sources. Count/exclude them
+	// atomically on one key, preserving the batch reader's Cluster compatibility.
+	countUserSlotsExcludingScript = redis.NewScript(`
+		local count = redis.call('ZCARD', KEYS[1])
+		local seen = {}
+		for i = 1, #ARGV do
+			if not seen[ARGV[i]] and redis.call('ZSCORE', KEYS[1], ARGV[i]) ~= false then count = count - 1 end
+			seen[ARGV[i]] = true
+		end
+		return count
+	`)
+
 	acquireLiveLeaseScript = redis.NewScript(`
 		redis.replicate_commands()
 		local accountRegular = KEYS[1]
@@ -135,16 +153,20 @@ var (
 		local userRegular = KEYS[3]
 		local userLive = KEYS[4]
 		local apiLive = KEYS[5]
+		local apiRegular = KEYS[6]
 		local accountMax = tonumber(ARGV[1])
 		local userMax = tonumber(ARGV[2])
 		local ttl = tonumber(ARGV[3])
 		local leaseID = ARGV[4]
 		local replacing = tonumber(ARGV[5])
+		local apiMax = tonumber(ARGV[6])
+		local sourceKeyMember = ARGV[8]
 		local now = tonumber(redis.call('TIME')[1])
 		local liveExpireBefore = now - ttl
 		redis.call('ZREMRANGEBYSCORE', accountLive, '-inf', liveExpireBefore)
 		redis.call('ZREMRANGEBYSCORE', userLive, '-inf', liveExpireBefore)
 		redis.call('ZREMRANGEBYSCORE', apiLive, '-inf', liveExpireBefore)
+		redis.call('ZREMRANGEBYSCORE', apiRegular, '-inf', now - tonumber(ARGV[7]))
 		if redis.call('ZSCORE', accountLive, leaseID) ~= false then
 			return 1
 		end
@@ -154,12 +176,213 @@ var (
 		if replacing == 1 then allowance = 1 end
 		if accountMax > 0 and accountCount >= accountMax + allowance then return 0 end
 		if userMax > 0 and userCount >= userMax + allowance then return 0 end
+		local apiCount = redis.call('ZCARD', apiRegular) + redis.call('ZCARD', apiLive)
+		if apiMax > 0 then
+			if sourceKeyMember ~= '' then
+				if redis.call('ZSCORE', apiLive, leaseID) == false and redis.call('ZSCORE', apiRegular, sourceKeyMember) == false then
+					-- The reserved key member was lost before handoff; fail closed
+					-- instead of double-counting or continuing without ownership.
+					return 3
+				end
+				if redis.call('ZSCORE', apiRegular, sourceKeyMember) ~= false then
+					-- Atomic capacity transfer: the regular reservation becomes the
+					-- Live member without a second allowance for the same dimension.
+					redis.call('ZREM', apiRegular, sourceKeyMember)
+					apiCount = apiCount - 1
+				end
+			end
+			if apiCount >= apiMax then return 2 end
+		end
 		redis.call('ZADD', accountLive, now, leaseID)
 		redis.call('ZADD', userLive, now, leaseID)
 		redis.call('ZADD', apiLive, now, leaseID)
 		redis.call('EXPIRE', accountLive, ttl)
 		redis.call('EXPIRE', userLive, ttl)
 		redis.call('EXPIRE', apiLive, ttl)
+		return 1
+	`)
+
+	// transferLiveLeaseScript 是一次原子的精确三维交接：把本次句柄持有的普通
+	// account/user/key member 移入同一个 Live lease，不依赖 allowance，也不会对
+	// 同一维度重复计数。任一必需来源缺失即失败关闭；同一 leaseID 的三维成员
+	// 已齐备时视为幂等重放。
+	//
+	// KEYS: 1=accountRegular, 2=accountLive, 3=userRegular, 4=userLive,
+	//       5=apiRegular, 6=apiLive, 7=fence
+	// ARGV: 1=accountMax, 2=userMax, 3=apiMax, 4=accountSource, 5=userSource,
+	//       6=keySource, 7=leaseID, 8=liveTTL, 9=slotTTL
+	// 返回: 1=LIVE, 2=Key 满, 3=Key 来源丢失, 4=账号满, 5=账号来源丢失,
+	//       6=用户满, 7=用户来源丢失, 8=已中止, 9=部分 Live 状态冲突
+	transferLiveLeaseScript = redis.NewScript(`
+		redis.replicate_commands()
+		local accountRegular = KEYS[1]
+		local accountLive = KEYS[2]
+		local userRegular = KEYS[3]
+		local userLive = KEYS[4]
+		local apiRegular = KEYS[5]
+		local apiLive = KEYS[6]
+		local fence = KEYS[7]
+		local accountMax = tonumber(ARGV[1])
+		local userMax = tonumber(ARGV[2])
+		local apiMax = tonumber(ARGV[3])
+		local accountSource = ARGV[4]
+		local userSource = ARGV[5]
+		local keySource = ARGV[6]
+		local leaseID = ARGV[7]
+		local ttl = tonumber(ARGV[8])
+		local slotTTL = tonumber(ARGV[9])
+		local t = redis.call('TIME')
+		local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+		local now = math.floor(nowMs / 1000)
+		redis.call('ZREMRANGEBYSCORE', accountLive, '-inf', now - ttl)
+		redis.call('ZREMRANGEBYSCORE', userLive, '-inf', now - ttl)
+		redis.call('ZREMRANGEBYSCORE', apiLive, '-inf', now - ttl)
+		redis.call('ZREMRANGEBYSCORE', apiRegular, '-inf', now - slotTTL)
+		redis.call('ZREMRANGEBYSCORE', fence, '-inf', nowMs)
+
+		if redis.call('ZSCORE', fence, leaseID) ~= false then
+			return 8
+		end
+		local accountLiveExists = redis.call('ZSCORE', accountLive, leaseID) ~= false
+		local userLiveExists = redis.call('ZSCORE', userLive, leaseID) ~= false
+		local apiLiveExists = redis.call('ZSCORE', apiLive, leaseID) ~= false
+		if accountLiveExists and userLiveExists and apiLiveExists then
+			return 1
+		end
+		if accountLiveExists or userLiveExists or apiLiveExists then
+			return 9
+		end
+
+		if accountMax > 0 then
+			if accountSource == '' or redis.call('ZSCORE', accountRegular, accountSource) == false then
+				return 5
+			end
+		end
+		if userMax > 0 then
+			if userSource == '' or redis.call('ZSCORE', userRegular, userSource) == false then
+				return 7
+			end
+		end
+		if apiMax > 0 then
+			if keySource == '' or redis.call('ZSCORE', apiRegular, keySource) == false then
+				return 3
+			end
+		end
+
+		local accountCount = redis.call('ZCARD', accountRegular) + redis.call('ZCARD', accountLive)
+		local userCount = redis.call('ZCARD', userRegular) + redis.call('ZCARD', userLive)
+		local apiCount = redis.call('ZCARD', apiRegular) + redis.call('ZCARD', apiLive)
+		if accountMax > 0 then
+			accountCount = accountCount - 1
+			if accountCount >= accountMax then
+				return 4
+			end
+		end
+		if userMax > 0 then
+			userCount = userCount - 1
+			if userCount >= userMax then
+				return 6
+			end
+		end
+		if apiMax > 0 then
+			apiCount = apiCount - 1
+			if apiCount >= apiMax then
+				return 2
+			end
+		end
+
+		if accountMax > 0 then
+			redis.call('ZREM', accountRegular, accountSource)
+		end
+		-- Move an unlimited user's stats-only member as well.
+		if userSource ~= '' then
+			redis.call('ZREM', userRegular, userSource)
+		end
+		-- A stats-only key member is moved as well, so the unlimited tracking
+		-- worker is not left behind as an orphan alongside the Live member.
+		if keySource ~= '' then
+			redis.call('ZREM', apiRegular, keySource)
+		end
+		redis.call('ZADD', accountLive, now, leaseID)
+		redis.call('ZADD', userLive, now, leaseID)
+		redis.call('ZADD', apiLive, now, leaseID)
+		redis.call('EXPIRE', accountLive, ttl)
+		redis.call('EXPIRE', userLive, ttl)
+		redis.call('EXPIRE', apiLive, ttl)
+		return 1
+	`)
+
+	// migrateLiveLeaseAccountScript 保留同一 Live 租约的 Key/user 成员，只把失败
+	// 账号的 Live 成员原子替换为新账号的普通预留。任一既有联合成员缺失或新账号
+	// 来源缺失都失败关闭；不重新入队 Key，也不释放 user 所有权。
+	//
+	// KEYS: 1=newAccountRegular, 2=newAccountLive, 3=oldAccountLive, 4=userLive,
+	//       5=apiLive
+	// ARGV: 1=accountMax, 2=accountSource, 3=leaseID, 4=liveTTL, 5=slotTTL
+	// 返回: 1=LIVE, 2=联合租约丢失, 3=新账号来源丢失, 4=账号满
+	migrateLiveLeaseAccountScript = redis.NewScript(`
+		redis.replicate_commands()
+		local t = redis.call('TIME')
+		local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+		local now = math.floor(nowMs / 1000)
+		local accountMax = tonumber(ARGV[1])
+		local accountSource = ARGV[2]
+		local leaseID = ARGV[3]
+		local ttl = tonumber(ARGV[4])
+		local slotTTL = tonumber(ARGV[5])
+		redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now - ttl)
+		redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', now - ttl)
+		redis.call('ZREMRANGEBYSCORE', KEYS[5], '-inf', now - ttl)
+		redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - slotTTL)
+
+		if redis.call('ZSCORE', KEYS[4], leaseID) == false or redis.call('ZSCORE', KEYS[5], leaseID) == false then
+			return 2
+		end
+		if accountMax > 0 then
+			if accountSource == '' or redis.call('ZSCORE', KEYS[1], accountSource) == false then
+				return 3
+			end
+			local accountCount = redis.call('ZCARD', KEYS[1]) + redis.call('ZCARD', KEYS[2])
+			accountCount = accountCount - 1
+			if accountCount >= accountMax then
+				return 4
+			end
+		end
+		if accountMax > 0 then
+			redis.call('ZREM', KEYS[1], accountSource)
+		end
+		redis.call('ZREM', KEYS[3], leaseID)
+		redis.call('ZADD', KEYS[2], now, leaseID)
+		redis.call('ZADD', KEYS[4], now, leaseID)
+		redis.call('ZADD', KEYS[5], now, leaseID)
+		redis.call('EXPIRE', KEYS[2], ttl)
+		redis.call('EXPIRE', KEYS[4], ttl)
+		redis.call('EXPIRE', KEYS[5], ttl)
+		return 1
+	`)
+
+	// abortLiveLeaseTransferScript 用独立的栅栏期限封住本 leaseID 的迟到交接，
+	// 再精确删除本次三维来源与 Live 成员；它不会触碰其他 lease 或 attempt。
+	// 栅栏先于删除写入，Redis 原子执行的同时保证：若清除先到，迟到交接被拒；
+	// 若交接先到，本脚本会把它删除。
+	//
+	// KEYS: 1=accountRegular, 2=userRegular, 3=apiRegular, 4=accountLive,
+	//       5=userLive, 6=apiLive, 7=fence
+	// ARGV: 1=accountSource, 2=userSource, 3=keySource, 4=leaseID, 5=fenceTTL
+	abortLiveLeaseTransferScript = redis.NewScript(`
+		redis.replicate_commands()
+		local t = redis.call('TIME')
+		local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+		local fenceTTL = tonumber(ARGV[5])
+		local fenceUntil = nowMs + fenceTTL * 1000
+		redis.call('ZADD', KEYS[7], fenceUntil, ARGV[4])
+		redis.call('EXPIRE', KEYS[7], fenceTTL)
+		if ARGV[1] ~= '' then redis.call('ZREM', KEYS[1], ARGV[1]) end
+		if ARGV[2] ~= '' then redis.call('ZREM', KEYS[2], ARGV[2]) end
+		if ARGV[3] ~= '' then redis.call('ZREM', KEYS[3], ARGV[3]) end
+		redis.call('ZREM', KEYS[4], ARGV[4])
+		redis.call('ZREM', KEYS[5], ARGV[4])
+		redis.call('ZREM', KEYS[6], ARGV[4])
 		return 1
 	`)
 
@@ -199,7 +422,7 @@ var (
 		redis.call('ZREMRANGEBYSCORE', key, '-inf', expireBefore)
 		redis.call('ZADD', key, now, requestID)
 		redis.call('EXPIRE', key, ttl)
-		return 1
+		return now
 	`)
 
 	// acquireOpenAIWSIngressLeaseScript atomically reaps crashed members and
@@ -329,41 +552,26 @@ var (
 		end
 		return 1
 	`)
-
-	// startupCleanupSlotScript 清理单个槽位 key 中非当前进程前缀的成员，避免 Redis Cluster CROSSSLOT。
-	// KEYS[1] 是有序集合键，ARGV[1] 是当前进程前缀，ARGV[2] 是槽位 TTL。
-	// 返回 {清除数量, 剩余成员数}，Go 侧据剩余数决定索引 member 去留，无需再回读槽位。
-	startupCleanupSlotScript = redis.NewScript(`
-		local key = KEYS[1]
-		local activePrefix = ARGV[1]
-		local slotTTL = tonumber(ARGV[2])
-		local removed = 0
-		local members = redis.call('ZRANGE', key, 0, -1)
-		for _, member in ipairs(members) do
-			if string.sub(member, 1, string.len(activePrefix)) ~= activePrefix then
-				removed = removed + redis.call('ZREM', key, member)
-			end
-		end
-		local remaining = redis.call('ZCARD', key)
-		if remaining == 0 then
-			redis.call('DEL', key)
-		else
-			redis.call('EXPIRE', key, slotTTL)
-		end
-		return {removed, remaining}
-	`)
 )
 
 type concurrencyCache struct {
-	rdb                 *redis.Client
-	slotTTLSeconds      int // 槽位过期时间（秒）
-	waitQueueTTLSeconds int // 等待队列过期时间（秒）
+	rdb                  *redis.Client
+	slotTTLSeconds       int // 槽位过期时间（秒）
+	waitQueueTTLSeconds  int // 等待队列过期时间（秒）
+	apiKeySlotTTLSeconds int // 普通 API Key 槽位独立过期时间（秒）；<=0 继承 slotTTLSeconds
 }
 
 // NewConcurrencyCache 创建并发控制缓存
 // slotTTLMinutes: 槽位过期时间（分钟），0 或负数使用默认值 15 分钟
 // waitQueueTTLSeconds: 等待队列过期时间（秒），0 或负数使用 slot TTL
 func NewConcurrencyCache(rdb *redis.Client, slotTTLMinutes int, waitQueueTTLSeconds int) service.ConcurrencyCache {
+	return NewConcurrencyCacheWithAPIKeyTTL(rdb, slotTTLMinutes, waitQueueTTLSeconds, 0)
+}
+
+// NewConcurrencyCacheWithAPIKeyTTL 在 NewConcurrencyCache 的基础上，为普通
+// API Key 槽位指定独立过期时间（秒）。apiKeySlotTTLSeconds <= 0 表示继承共享
+// slot TTL，保持既有调用方（含 regional authority 的 base 缓存）行为不变。
+func NewConcurrencyCacheWithAPIKeyTTL(rdb *redis.Client, slotTTLMinutes int, waitQueueTTLSeconds int, apiKeySlotTTLSeconds int) service.ConcurrencyCache {
 	if slotTTLMinutes <= 0 {
 		slotTTLMinutes = defaultSlotTTLMinutes
 	}
@@ -371,10 +579,21 @@ func NewConcurrencyCache(rdb *redis.Client, slotTTLMinutes int, waitQueueTTLSeco
 		waitQueueTTLSeconds = slotTTLMinutes * 60
 	}
 	return &concurrencyCache{
-		rdb:                 rdb,
-		slotTTLSeconds:      slotTTLMinutes * 60,
-		waitQueueTTLSeconds: waitQueueTTLSeconds,
+		rdb:                  rdb,
+		slotTTLSeconds:       slotTTLMinutes * 60,
+		waitQueueTTLSeconds:  waitQueueTTLSeconds,
+		apiKeySlotTTLSeconds: apiKeySlotTTLSeconds,
 	}
+}
+
+// effectiveAPIKeySlotTTLSeconds 返回普通 API Key 槽位使用的有效过期时间。
+// 未配置专用值（<=0）时回退共享 slot TTL，避免把 0 传给 Redis EXPIRE。
+// 仅适用于普通 API Key 成员；account/user 与 Live 租约继续使用各自期限。
+func (c *concurrencyCache) effectiveAPIKeySlotTTLSeconds() int {
+	if c.apiKeySlotTTLSeconds > 0 {
+		return c.apiKeySlotTTLSeconds
+	}
+	return c.slotTTLSeconds
 }
 
 // Helper functions for key generation
@@ -404,6 +623,20 @@ func liveAPIKeySlotKey(apiKeyID int64) string {
 
 func openAIWSIngressLeaseKey(apiKeyID int64) string {
 	return fmt.Sprintf("%s%d", openAIWSIngressLeaseKeyPrefix, apiKeyID)
+}
+
+func apiKeyWaitKey(apiKeyID int64) string {
+	return fmt.Sprintf("%s%d", apiKeyWaitKeyPrefix, apiKeyID)
+}
+
+func apiKeyWaitClosedKey(apiKeyID int64) string {
+	return fmt.Sprintf("%s%d", apiKeyWaitClosedKeyPrefix, apiKeyID)
+}
+
+// liveTransferFenceKey fences aborted Live handoffs: member=leaseID,
+// score=milliseconds until which a late transfer command must be refused.
+func liveTransferFenceKey(apiKeyID int64) string {
+	return fmt.Sprintf("%s%d", liveTransferFenceKeyPrefix, apiKeyID)
 }
 
 func waitQueueKey(userID int64) string {
@@ -705,6 +938,19 @@ func (c *concurrencyCache) GetAccountConcurrencyBatch(ctx context.Context, accou
 
 // User slot operations
 
+// TrackUserSlot reuses the regular user set and its existing stale-slot TTL.
+func (c *concurrencyCache) TrackUserSlot(ctx context.Context, userID int64, requestID string) error {
+	now, err := trackSlotScript.Run(ctx, c.rdb, []string{userSlotKey(userID)}, c.slotTTLSeconds, requestID).Int64()
+	if err == nil {
+		c.touchActiveIndexAt(ctx, userActiveIndexKey, userID, now+int64(c.slotTTLSeconds))
+	}
+	return err
+}
+
+func (c *concurrencyCache) ReleaseTrackedUserSlot(ctx context.Context, userID int64, requestID string) error {
+	return c.ReleaseUserSlot(ctx, userID, requestID)
+}
+
 func (c *concurrencyCache) AcquireUserSlot(ctx context.Context, userID int64, maxConcurrency int, requestID string) (bool, error) {
 	key := userSlotKey(userID)
 	// 时间戳在 Lua 脚本内使用 Redis TIME 命令获取，确保多实例时钟一致
@@ -739,15 +985,326 @@ func (c *concurrencyCache) GetUserConcurrency(ctx context.Context, userID int64)
 	return result, nil
 }
 
+// Admission and statistics share the same members. Redis TIME keeps pruning
+// consistent across gateway instances; retrying the same member is idempotent.
+// KEYS: 1=regular, 2=live, 3=waiting, 4=closed
+// ARGV: 1=ttlSeconds, 2=liveTTLSeconds, 3=member, 4=limit
+// Returns {code, nowMs}: code 1=ACQUIRED, 0=BUSY, 4=already closed.
+var acquireAPIKeySlotScript = redis.NewScript(`
+	redis.replicate_commands()
+	local t = redis.call('TIME')
+	local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+	local now = math.floor(nowMs / 1000)
+	local ttl = tonumber(ARGV[1])
+	local member = ARGV[3]
+	local limit = tonumber(ARGV[4])
+	redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
+	redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now - tonumber(ARGV[2]))
+	if redis.call('ZSCORE', KEYS[1], member) ~= false then
+		return {1, nowMs}
+	end
+	if redis.call('ZSCORE', KEYS[4], member) ~= false then
+		return {4, nowMs}
+	end
+	-- A late fast attempt must not bypass the queue state machine.
+	if redis.call('ZSCORE', KEYS[3], member) ~= false then
+		return {0, nowMs}
+	end
+	local count = redis.call('ZCARD', KEYS[1]) + redis.call('ZCARD', KEYS[2])
+	if limit > 0 and count >= limit then
+		return {0, nowMs}
+	end
+	redis.call('ZADD', KEYS[1], now, member)
+	redis.call('EXPIRE', KEYS[1], ttl)
+	return {1, nowMs}
+`)
+
+func (c *concurrencyCache) AcquireAPIKeySlot(ctx context.Context, apiKeyID int64, maxConcurrency int, requestID string) (bool, error) {
+	acquired, _, err := c.AcquireAPIKeySlotWithTime(ctx, apiKeyID, maxConcurrency, requestID)
+	return acquired, err
+}
+
+func (c *concurrencyCache) AcquireAPIKeySlotWithTime(ctx context.Context, apiKeyID int64, maxConcurrency int, requestID string) (bool, int64, error) {
+	code, nowMs, err := runScriptInt64Pair(
+		ctx,
+		c.rdb,
+		acquireAPIKeySlotScript,
+		[]string{apiKeySlotKey(apiKeyID), liveAPIKeySlotKey(apiKeyID), apiKeyWaitKey(apiKeyID), apiKeyWaitClosedKey(apiKeyID)},
+		c.effectiveAPIKeySlotTTLSeconds(),
+		liveLeaseTTLSeconds,
+		requestID,
+		maxConcurrency,
+	)
+	if err != nil {
+		return false, 0, err
+	}
+	return code == int64(service.APIKeyQueueOutcomeAcquired), nowMs, nil
+}
+
+// advanceAPIKeyQueueScript is the atomic ENTER/POLL state machine. All time
+// checks use Redis TIME; the attempt's deadline is fixed by the caller and
+// never extended here.
+//
+// KEYS: 1=regular, 2=live, 3=waiting, 4=closed
+// ARGV: 1=mode(1=ENTER,2=POLL), 2=attemptID, 3=fixedDeadlineMs, 4=keyLimit,
+//
+//	5=maxWaiting, 6=slotTTLSeconds, 7=liveTTLSeconds, 8=cleanupGraceSeconds
+var advanceAPIKeyQueueScript = redis.NewScript(`
+	redis.replicate_commands()
+	local t = redis.call('TIME')
+	local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+	local now = math.floor(nowMs / 1000)
+	local mode = tonumber(ARGV[1])
+	local attemptID = ARGV[2]
+	local deadlineMs = tonumber(ARGV[3])
+	local limit = tonumber(ARGV[4])
+	local maxWaiting = tonumber(ARGV[5])
+	local ttl = tonumber(ARGV[6])
+	local grace = tonumber(ARGV[8])
+
+	redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
+	redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now - tonumber(ARGV[7]))
+	redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', nowMs)
+	redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', nowMs)
+
+	if nowMs >= deadlineMs then
+		redis.call('ZREM', KEYS[3], attemptID)
+		return 3
+	end
+	if limit <= 0 then
+		return 6
+	end
+	if redis.call('ZSCORE', KEYS[1], attemptID) ~= false then
+		redis.call('ZREM', KEYS[3], attemptID)
+		return 1
+	end
+	if redis.call('ZSCORE', KEYS[4], attemptID) ~= false then
+		return 4
+	end
+	local queued = redis.call('ZSCORE', KEYS[3], attemptID)
+	if queued ~= false and tonumber(queued) ~= deadlineMs then
+		return 5
+	end
+	if mode == 2 and queued == false then
+		return 5
+	end
+	local active = redis.call('ZCARD', KEYS[1]) + redis.call('ZCARD', KEYS[2])
+	if active < limit then
+		redis.call('ZADD', KEYS[1], now, attemptID)
+		redis.call('EXPIRE', KEYS[1], ttl)
+		redis.call('ZREM', KEYS[3], attemptID)
+		redis.call('ZADD', KEYS[4], deadlineMs, attemptID)
+		-- Keep every still-valid fence alive: the key TTL must cover the
+		-- furthest member deadline, not just this attempt's.
+		local maxClosed = redis.call('ZREVRANGE', KEYS[4], 0, 0, 'WITHSCORES')
+		local closedUntil = deadlineMs
+		if maxClosed[2] ~= nil then closedUntil = tonumber(maxClosed[2]) end
+		local closedTTL = math.ceil((closedUntil - nowMs) / 1000) + grace
+		if closedTTL < 1 then closedTTL = 1 end
+		redis.call('EXPIRE', KEYS[4], closedTTL)
+		return 1
+	end
+	if maxWaiting == 0 then
+		return 8
+	end
+	if queued == false then
+		if redis.call('ZCARD', KEYS[3]) >= maxWaiting then
+			return 7
+		end
+		redis.call('ZADD', KEYS[3], deadlineMs, attemptID)
+	end
+	local maxMember = redis.call('ZREVRANGE', KEYS[3], 0, 0, 'WITHSCORES')
+	if maxMember[2] ~= nil then
+		local waitTTL = math.ceil((tonumber(maxMember[2]) - nowMs) / 1000) + grace
+		if waitTTL < 1 then waitTTL = 1 end
+		redis.call('EXPIRE', KEYS[3], waitTTL)
+	end
+	return 2
+`)
+
+// abortAPIKeyQueueScript fences late ENTER/POLL commands and removes this exact
+// attempt from waiting and regular members. It never touches other attempts.
+// removeRegular=0 is used after a confirmed ACQUIRED: the waiting stage is
+// closed, but the regular member belongs to the new reservation.
+//
+// KEYS: 1=regular, 2=waiting, 3=closed
+// ARGV: 1=attemptID, 2=fixedDeadlineMs, 3=cleanupGraceSeconds, 4=removeRegular(0/1)
+var abortAPIKeyQueueScript = redis.NewScript(`
+	redis.replicate_commands()
+	local t = redis.call('TIME')
+	local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+	local attemptID = ARGV[1]
+	local deadlineMs = tonumber(ARGV[2])
+	if nowMs < deadlineMs then
+		redis.call('ZADD', KEYS[3], deadlineMs, attemptID)
+		local maxClosed = redis.call('ZREVRANGE', KEYS[3], 0, 0, 'WITHSCORES')
+		local closedUntil = deadlineMs
+		if maxClosed[2] ~= nil then closedUntil = tonumber(maxClosed[2]) end
+		local closedTTL = math.ceil((closedUntil - nowMs) / 1000) + tonumber(ARGV[3])
+		if closedTTL < 1 then closedTTL = 1 end
+		redis.call('EXPIRE', KEYS[3], closedTTL)
+	end
+	redis.call('ZREM', KEYS[2], attemptID)
+	if tonumber(ARGV[4]) == 1 then
+		redis.call('ZREM', KEYS[1], attemptID)
+	end
+	return 1
+`)
+
+// apiKeyQueueStatsScript reads active and waiting counts after pruning expired
+// members with Redis TIME, so a transfer cannot be shown as both waiting and
+// active.
+//
+// KEYS: 1=regular, 2=live, 3=waiting, 4=closed
+// ARGV: 1=slotTTLSeconds, 2=liveTTLSeconds
+var apiKeyQueueStatsScript = redis.NewScript(`
+	redis.replicate_commands()
+	local t = redis.call('TIME')
+	local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+	local now = math.floor(nowMs / 1000)
+	redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - tonumber(ARGV[1]))
+	redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now - tonumber(ARGV[2]))
+	redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', nowMs)
+	redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', nowMs)
+	return {redis.call('ZCARD', KEYS[1]) + redis.call('ZCARD', KEYS[2]), redis.call('ZCARD', KEYS[3])}
+`)
+
+func (c *concurrencyCache) AdvanceAPIKeyQueue(ctx context.Context, apiKeyID int64, requestID string, mode service.APIKeyQueueMode, deadlineMs int64, keyLimit int, maxWaiting int) (service.APIKeyQueueOutcome, error) {
+	code, err := advanceAPIKeyQueueScript.Run(
+		ctx,
+		c.rdb,
+		[]string{apiKeySlotKey(apiKeyID), liveAPIKeySlotKey(apiKeyID), apiKeyWaitKey(apiKeyID), apiKeyWaitClosedKey(apiKeyID)},
+		int(mode),
+		requestID,
+		deadlineMs,
+		keyLimit,
+		maxWaiting,
+		c.effectiveAPIKeySlotTTLSeconds(),
+		liveLeaseTTLSeconds,
+		apiKeyQueueCleanupGraceSeconds,
+	).Int()
+	if err != nil {
+		return 0, err
+	}
+	return service.APIKeyQueueOutcome(code), nil
+}
+
+func (c *concurrencyCache) AbortAPIKeyQueueAttempt(ctx context.Context, apiKeyID int64, requestID string, deadlineMs int64, removeRegular bool) error {
+	remove := 0
+	if removeRegular {
+		remove = 1
+	}
+	return abortAPIKeyQueueScript.Run(
+		ctx,
+		c.rdb,
+		[]string{apiKeySlotKey(apiKeyID), apiKeyWaitKey(apiKeyID), apiKeyWaitClosedKey(apiKeyID)},
+		requestID,
+		deadlineMs,
+		apiKeyQueueCleanupGraceSeconds,
+		remove,
+	).Err()
+}
+
+func (c *concurrencyCache) GetAPIKeyQueueStats(ctx context.Context, apiKeyID int64) (int, int, error) {
+	active, waiting, err := runScriptInt64Pair(
+		ctx,
+		c.rdb,
+		apiKeyQueueStatsScript,
+		[]string{apiKeySlotKey(apiKeyID), liveAPIKeySlotKey(apiKeyID), apiKeyWaitKey(apiKeyID), apiKeyWaitClosedKey(apiKeyID)},
+		c.effectiveAPIKeySlotTTLSeconds(),
+		liveLeaseTTLSeconds,
+	)
+	if err != nil {
+		return 0, 0, err
+	}
+	return int(active), int(waiting), nil
+}
+
+// Each script retains an atomic per-key snapshot; pipelining only removes the
+// round trip between keys. Retry NOSCRIPT commands alone after a cache flush.
+func (c *concurrencyCache) GetAPIKeyQueueStatsBatch(ctx context.Context, apiKeyIDs []int64) (map[int64]service.APIKeyQueueCounts, error) {
+	result := make(map[int64]service.APIKeyQueueCounts, len(apiKeyIDs))
+	if len(apiKeyIDs) == 0 {
+		return result, nil
+	}
+	pipe := c.rdb.Pipeline()
+	cmds := make([]*redis.Cmd, len(apiKeyIDs))
+	for i, id := range apiKeyIDs {
+		cmds[i] = apiKeyQueueStatsScript.EvalSha(ctx, pipe,
+			[]string{apiKeySlotKey(id), liveAPIKeySlotKey(id), apiKeyWaitKey(id), apiKeyWaitClosedKey(id)},
+			c.effectiveAPIKeySlotTTLSeconds(), liveLeaseTTLSeconds)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !redis.HasErrorPrefix(err, "NOSCRIPT") {
+		return nil, fmt.Errorf("read API key queue statistics: %w", err)
+	}
+	for i, cmd := range cmds {
+		if redis.HasErrorPrefix(cmd.Err(), "NOSCRIPT") {
+			id := apiKeyIDs[i]
+			cmds[i] = apiKeyQueueStatsScript.Eval(ctx, pipe,
+				[]string{apiKeySlotKey(id), liveAPIKeySlotKey(id), apiKeyWaitKey(id), apiKeyWaitClosedKey(id)},
+				c.effectiveAPIKeySlotTTLSeconds(), liveLeaseTTLSeconds)
+		} else if err := cmd.Err(); err != nil {
+			return nil, fmt.Errorf("read API key %d queue statistics: %w", apiKeyIDs[i], err)
+		}
+	}
+	if pipe.Len() > 0 {
+		if _, err := pipe.Exec(ctx); err != nil {
+			return nil, fmt.Errorf("reload API key queue statistics script: %w", err)
+		}
+	}
+	for i, cmd := range cmds {
+		raw, err := cmd.Result()
+		if err != nil {
+			return nil, fmt.Errorf("read API key %d queue statistics: %w", apiKeyIDs[i], err)
+		}
+		active, err := redisScriptInt64At(raw, 0)
+		if err != nil {
+			return nil, fmt.Errorf("parse API key %d active count: %w", apiKeyIDs[i], err)
+		}
+		waiting, err := redisScriptInt64At(raw, 1)
+		if err != nil {
+			return nil, fmt.Errorf("parse API key %d waiting count: %w", apiKeyIDs[i], err)
+		}
+		result[apiKeyIDs[i]] = service.APIKeyQueueCounts{Active: int(active), Waiting: int(waiting)}
+	}
+	return result, nil
+}
+
 func (c *concurrencyCache) TrackAPIKeySlot(ctx context.Context, apiKeyID int64, requestID string) error {
 	key := apiKeySlotKey(apiKeyID)
-	_, err := trackSlotScript.Run(ctx, c.rdb, []string{key}, c.slotTTLSeconds, requestID).Result()
+	_, err := trackSlotScript.Run(ctx, c.rdb, []string{key}, c.effectiveAPIKeySlotTTLSeconds(), requestID).Result()
 	return err
 }
 
 func (c *concurrencyCache) ReleaseAPIKeySlot(ctx context.Context, apiKeyID int64, requestID string) error {
 	key := apiKeySlotKey(apiKeyID)
 	return c.rdb.ZRem(ctx, key, requestID).Err()
+}
+
+func (c *concurrencyCache) APIKeySlotRefreshInterval() time.Duration {
+	return time.Duration(c.effectiveAPIKeySlotTTLSeconds()) * time.Second / 3
+}
+
+func (c *concurrencyCache) APIKeySlotTTL() time.Duration {
+	return time.Duration(c.effectiveAPIKeySlotTTLSeconds()) * time.Second
+}
+
+// Refresh only an existing member, atomically with its key TTL. In particular,
+// admin deletion must not be undone by a late heartbeat.
+var refreshAPIKeySlotScript = redis.NewScript(`
+	redis.replicate_commands()
+	if redis.call('ZSCORE', KEYS[1], ARGV[2]) == false then
+		return 0
+	end
+	local now = redis.call('TIME')
+	redis.call('ZADD', KEYS[1], 'XX', tonumber(now[1]), ARGV[2])
+	redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+	return 1
+`)
+
+func (c *concurrencyCache) RefreshAPIKeySlot(ctx context.Context, apiKeyID int64, requestID string) (bool, error) {
+	n, err := refreshAPIKeySlotScript.Run(ctx, c.rdb, []string{apiKeySlotKey(apiKeyID)}, c.effectiveAPIKeySlotTTLSeconds(), requestID).Int()
+	return n == 1, err
 }
 
 func (c *concurrencyCache) AcquireOpenAIWSIngressLease(ctx context.Context, apiKeyID int64, maxConnections int, leaseID string) (bool, error) {
@@ -799,12 +1356,152 @@ func (c *concurrencyCache) AcquireLiveLease(
 	userID int64,
 	userMax int,
 	apiKeyID int64,
+	apiKeyMax int,
 	leaseID string,
 	replacingRegularSlots bool,
 ) (bool, error) {
 	if c == nil || c.rdb == nil || accountID <= 0 || userID <= 0 || apiKeyID <= 0 || leaseID == "" {
 		return false, nil
 	}
+	return c.acquireLiveLease(ctx, accountID, accountMax, userID, userMax, apiKeyID, apiKeyMax, "", leaseID, replacingRegularSlots)
+}
+
+// AcquireLiveLeaseTransferring atomically moves the exact regular account,
+// user and key reservations into the joint Live lease, so no dimension is
+// counted twice. A missing required source or an aborted handoff fails closed
+// instead of inventing capacity.
+func (c *concurrencyCache) AcquireLiveLeaseTransferring(ctx context.Context, request service.LiveLeaseTransferRequest) (bool, error) {
+	if c == nil || c.rdb == nil || request.AccountID <= 0 || request.UserID <= 0 || request.APIKeyID <= 0 || request.LeaseID == "" {
+		return false, nil
+	}
+	result, err := transferLiveLeaseScript.Run(ctx, c.rdb, []string{
+		accountSlotKey(request.AccountID),
+		liveAccountSlotKey(request.AccountID),
+		userSlotKey(request.UserID),
+		liveUserSlotKey(request.UserID),
+		apiKeySlotKey(request.APIKeyID),
+		liveAPIKeySlotKey(request.APIKeyID),
+		liveTransferFenceKey(request.APIKeyID),
+	},
+		request.AccountMax,
+		request.UserMax,
+		request.APIKeyMax,
+		request.AccountRequestID,
+		request.UserRequestID,
+		request.KeyRequestID,
+		request.LeaseID,
+		liveLeaseTTLSeconds,
+		// 该脚本的 slotTTL 参数只用于裁剪普通 API Key 成员；account/user
+		// 普通/成员期限不受它影响。
+		c.effectiveAPIKeySlotTTLSeconds(),
+	).Int()
+	if err != nil {
+		// The script may have executed even if the reply was lost; the caller
+		// must abort with the exact identities instead of assuming failure.
+		return false, fmt.Errorf("%w: %v", service.ErrLiveLeaseTransferUncertain, err)
+	}
+	switch result {
+	case 1:
+		return true, nil
+	case 2:
+		return false, service.ErrAPIKeyConcurrencyLimit
+	case 3:
+		return false, service.ErrAPIKeyReservationLost
+	case 4, 6:
+		return false, service.ErrLiveConcurrencyFull
+	case 5, 7:
+		return false, service.ErrLiveLeaseSourceLost
+	case 8:
+		return false, service.ErrLiveLeaseTransferFenced
+	case 9:
+		return false, fmt.Errorf("%w: partial Live lease state for %s", service.ErrLiveUnavailable, request.LeaseID)
+	default:
+		return false, fmt.Errorf("%w: unexpected Live transfer result %d", service.ErrLiveUnavailable, result)
+	}
+}
+
+// MigrateLiveLeaseAccount keeps the joint Key/user Live members and atomically
+// replaces the failed account member with a new ordinary account reservation.
+// A missing joint member or account source fails closed; the new ordinary
+// member is removed only on success, so the caller's release path stays exact.
+func (c *concurrencyCache) MigrateLiveLeaseAccount(ctx context.Context, request service.LiveLeaseTransferRequest) (bool, error) {
+	if c == nil || c.rdb == nil || request.AccountID <= 0 || request.UserID <= 0 || request.APIKeyID <= 0 || request.LeaseID == "" {
+		return false, nil
+	}
+	result, err := migrateLiveLeaseAccountScript.Run(ctx, c.rdb, []string{
+		accountSlotKey(request.AccountID),
+		liveAccountSlotKey(request.AccountID),
+		liveAccountSlotKey(request.ReplacedAccountID),
+		liveUserSlotKey(request.UserID),
+		liveAPIKeySlotKey(request.APIKeyID),
+	},
+		request.AccountMax,
+		request.AccountRequestID,
+		request.LeaseID,
+		liveLeaseTTLSeconds,
+		c.slotTTLSeconds,
+	).Int()
+	if err != nil {
+		return false, fmt.Errorf("%w: %v", service.ErrLiveLeaseTransferUncertain, err)
+	}
+	switch result {
+	case 1:
+		return true, nil
+	case 2, 3:
+		return false, service.ErrLiveLeaseSourceLost
+	case 4:
+		return false, service.ErrLiveConcurrencyFull
+	default:
+		return false, fmt.Errorf("%w: unexpected Live migration result %d", service.ErrLiveUnavailable, result)
+	}
+}
+
+// ReleaseLiveLeaseAccount removes only this account's Live member so the joint
+// Key/user members survive across SDP retry attempts.
+func (c *concurrencyCache) ReleaseLiveLeaseAccount(ctx context.Context, accountID int64, leaseID string) error {
+	if c == nil || c.rdb == nil || accountID <= 0 || leaseID == "" {
+		return nil
+	}
+	return c.rdb.ZRem(ctx, liveAccountSlotKey(accountID), leaseID).Err()
+}
+
+// AbortLiveLeaseTransfer fences a handoff whose acknowledgement was lost and
+// removes exactly this transfer's members. The fence deadline is independent
+// of the Key wait deadline: it only has to outlive the in-flight transfer
+// command, after which the deleted sources fail closed on any late replay.
+func (c *concurrencyCache) AbortLiveLeaseTransfer(ctx context.Context, request service.LiveLeaseTransferRequest) error {
+	if c == nil || c.rdb == nil || request.LeaseID == "" {
+		return nil
+	}
+	return abortLiveLeaseTransferScript.Run(ctx, c.rdb, []string{
+		accountSlotKey(request.AccountID),
+		userSlotKey(request.UserID),
+		apiKeySlotKey(request.APIKeyID),
+		liveAccountSlotKey(request.AccountID),
+		liveUserSlotKey(request.UserID),
+		liveAPIKeySlotKey(request.APIKeyID),
+		liveTransferFenceKey(request.APIKeyID),
+	},
+		request.AccountRequestID,
+		request.UserRequestID,
+		request.KeyRequestID,
+		request.LeaseID,
+		liveLeaseTTLSeconds,
+	).Err()
+}
+
+func (c *concurrencyCache) acquireLiveLease(
+	ctx context.Context,
+	accountID int64,
+	accountMax int,
+	userID int64,
+	userMax int,
+	apiKeyID int64,
+	apiKeyMax int,
+	keyRequestID string,
+	leaseID string,
+	replacingRegularSlots bool,
+) (bool, error) {
 	replacing := 0
 	if replacingRegularSlots {
 		replacing = 1
@@ -815,7 +1512,14 @@ func (c *concurrencyCache) AcquireLiveLease(
 		userSlotKey(userID),
 		liveUserSlotKey(userID),
 		liveAPIKeySlotKey(apiKeyID),
-	}, accountMax, userMax, liveLeaseTTLSeconds, leaseID, replacing).Int()
+		apiKeySlotKey(apiKeyID),
+	}, accountMax, userMax, liveLeaseTTLSeconds, leaseID, replacing, apiKeyMax, c.effectiveAPIKeySlotTTLSeconds(), keyRequestID).Int()
+	if err == nil && result == 2 {
+		return false, service.ErrAPIKeyConcurrencyLimit
+	}
+	if err == nil && result == 3 {
+		return false, service.ErrAPIKeyReservationLost
+	}
 	return result == 1, err
 }
 
@@ -852,7 +1556,7 @@ func (c *concurrencyCache) GetAPIKeyConcurrencyBatch(ctx context.Context, apiKey
 	if err != nil {
 		return nil, fmt.Errorf("redis TIME: %w", err)
 	}
-	cutoffTime := now.Unix() - int64(c.slotTTLSeconds)
+	cutoffTime := now.Unix() - int64(c.effectiveAPIKeySlotTTLSeconds())
 
 	pipe := c.rdb.Pipeline()
 	type apiKeyCmd struct {
@@ -1012,6 +1716,10 @@ func (c *concurrencyCache) GetAccountsLoadBatch(ctx context.Context, accounts []
 }
 
 func (c *concurrencyCache) GetUsersLoadBatch(ctx context.Context, users []service.UserWithConcurrency) (map[int64]*service.UserLoadInfo, error) {
+	return c.getUsersLoadBatchExcluding(ctx, users, nil)
+}
+
+func (c *concurrencyCache) getUsersLoadBatchExcluding(ctx context.Context, users []service.UserWithConcurrency, excluded map[int64][]string) (map[int64]*service.UserLoadInfo, error) {
 	if len(users) == 0 {
 		return map[int64]*service.UserLoadInfo{}, nil
 	}
@@ -1028,8 +1736,11 @@ func (c *concurrencyCache) GetUsersLoadBatch(ctx context.Context, users []servic
 	type userCmds struct {
 		id             int64
 		maxConcurrency int
+		pruneCmd       *redis.IntCmd
+		pruneLiveCmd   *redis.IntCmd
 		zcardCmd       *redis.IntCmd
 		liveCmd        *redis.IntCmd
+		countCmd       *redis.Cmd
 		getCmd         *redis.StringCmd
 	}
 	cmds := make([]userCmds, 0, len(users))
@@ -1037,14 +1748,23 @@ func (c *concurrencyCache) GetUsersLoadBatch(ctx context.Context, users []servic
 		slotKey := userSlotKeyPrefix + strconv.FormatInt(u.ID, 10)
 		liveKey := liveUserSlotKeyPrefix + strconv.FormatInt(u.ID, 10)
 		waitKey := waitQueueKeyPrefix + strconv.FormatInt(u.ID, 10)
-		pipe.ZRemRangeByScore(ctx, slotKey, "-inf", strconv.FormatInt(cutoffTime, 10))
-		pipe.ZRemRangeByScore(ctx, liveKey, "-inf", strconv.FormatInt(now.Unix()-liveLeaseTTLSeconds, 10))
 		uc := userCmds{
 			id:             u.ID,
 			maxConcurrency: u.MaxConcurrency,
-			zcardCmd:       pipe.ZCard(ctx, slotKey),
+			pruneCmd:       pipe.ZRemRangeByScore(ctx, slotKey, "-inf", strconv.FormatInt(cutoffTime, 10)),
+			pruneLiveCmd:   pipe.ZRemRangeByScore(ctx, liveKey, "-inf", strconv.FormatInt(now.Unix()-liveLeaseTTLSeconds, 10)),
 			liveCmd:        pipe.ZCard(ctx, liveKey),
 			getCmd:         pipe.Get(ctx, waitKey),
+		}
+		if sources := excluded[u.ID]; len(sources) > 0 {
+			args := make([]any, 0, len(sources))
+			for _, source := range sources {
+				args = append(args, source)
+			}
+			// EVAL works on a cold script cache when queued in a pipeline.
+			uc.countCmd = countUserSlotsExcludingScript.Eval(ctx, pipe, []string{slotKey}, args...)
+		} else {
+			uc.zcardCmd = pipe.ZCard(ctx, slotKey)
 		}
 		cmds = append(cmds, uc)
 	}
@@ -1055,10 +1775,26 @@ func (c *concurrencyCache) GetUsersLoadBatch(ctx context.Context, users []servic
 
 	loadMap := make(map[int64]*service.UserLoadInfo, len(users))
 	for _, uc := range cmds {
-		currentConcurrency := int(uc.zcardCmd.Val() + uc.liveCmd.Val())
-		waitingCount := 0
-		if v, err := uc.getCmd.Int(); err == nil {
-			waitingCount = v
+		// Exec reports only the first command error. An earlier missing wait
+		// GET can mask a later WRONGTYPE/ACL error, including pruning failures.
+		for _, cmd := range []*redis.IntCmd{uc.pruneCmd, uc.pruneLiveCmd, uc.zcardCmd, uc.liveCmd} {
+			if cmd != nil && cmd.Err() != nil {
+				return nil, fmt.Errorf("user %d load command: %w", uc.id, cmd.Err())
+			}
+		}
+		var currentConcurrency int
+		if uc.countCmd != nil {
+			currentConcurrency, err = uc.countCmd.Int()
+			if err != nil {
+				return nil, err
+			}
+			currentConcurrency += int(uc.liveCmd.Val())
+		} else {
+			currentConcurrency = int(uc.zcardCmd.Val() + uc.liveCmd.Val())
+		}
+		waitingCount, waitErr := uc.getCmd.Int()
+		if waitErr != nil && !errors.Is(waitErr, redis.Nil) {
+			return nil, fmt.Errorf("user %d waiting count: %w", uc.id, waitErr)
 		}
 		loadRate := 0
 		if uc.maxConcurrency > 0 {
@@ -1102,12 +1838,8 @@ func (c *concurrencyCache) reconcileExpiredIndexCandidates(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	members, err := c.rdb.ZRangeArgs(ctx, redis.ZRangeArgs{
-		Key:     spec.indexKey,
-		Start:   "-inf",
-		Stop:    strconv.FormatInt(now, 10),
-		ByScore: true,
-		Count:   activeIndexCleanupBatchSize,
+	members, err := c.rdb.ZRangeByScore(ctx, spec.indexKey, &redis.ZRangeBy{ //nolint:staticcheck // Redis 6.0 compatibility; replacement options require Redis 6.2.
+		Min: "-inf", Max: strconv.FormatInt(now, 10), Count: activeIndexCleanupBatchSize,
 	}).Result()
 	if err != nil {
 		return fmt.Errorf("read expired index %s: %w", spec.indexKey, err)
@@ -1138,125 +1870,11 @@ func (c *concurrencyCache) reconcileExpiredIndexCandidates(ctx context.Context, 
 	return nil
 }
 
-// CleanupStaleProcessSlots 启动时清理非当前进程前缀的槽位。
-// 清理范围来自活跃索引（含 score 已过期的成员——它们往往正是崩溃进程留下的残留），
-// 避免在 Redis 上 SCAN 全部 concurrency:* 键；另有一次性迁移清扫兜底索引机制上线前的遗留等待计数。
-// API Key 槽位（concurrency:api_key:*）是 stats-only 数据：每次 Track/读取都会按分数
-// 裁剪过期成员，key 自带 TTL，可在一个 slot TTL 内自愈，因此不参与启动清理。
-func (c *concurrencyCache) CleanupStaleProcessSlots(ctx context.Context, activeRequestPrefix string) error {
-	if activeRequestPrefix == "" {
-		return nil
-	}
-	if err := c.sweepLegacyWaitKeysOnce(ctx); err != nil {
-		return err
-	}
-	now, err := c.redisUnixSeconds(ctx)
-	if err != nil {
-		return err
-	}
-
-	accountMembers, err := c.allIndexMembers(ctx, accountActiveIndexKey)
-	if err != nil {
-		return err
-	}
-	if err := c.cleanupStaleProcessSlotsForIndex(ctx, accountSlotIndex, accountMembers, activeRequestPrefix, now); err != nil {
-		return err
-	}
-
-	userMembers, err := c.allIndexMembers(ctx, userActiveIndexKey)
-	if err != nil {
-		return err
-	}
-	return c.cleanupStaleProcessSlotsForIndex(ctx, userSlotIndex, userMembers, activeRequestPrefix, now)
-}
-
-// sweepLegacyWaitKeysOnce 一次性清扫活跃索引机制上线前遗留的等待计数键。
-// 等待计数在有流量时会不断刷新 TTL、无法自然过期，而索引不认识旧键，
-// 因此这里例外地做一次 SCAN，用 marker 键保证整个 Redis 数据生命周期内只执行一次。
-// 先清扫后写 marker：清扫失败时下次启动会重试；并发实例重复清扫是幂等的。
-func (c *concurrencyCache) sweepLegacyWaitKeysOnce(ctx context.Context) error {
-	exists, err := c.rdb.Exists(ctx, legacyWaitSweepMarkerKey).Result()
-	if err != nil {
-		return fmt.Errorf("check legacy wait sweep marker: %w", err)
-	}
-	if exists > 0 {
-		return nil
-	}
-	for _, pattern := range []string{accountWaitKeyPrefix + "*", waitQueueKeyPrefix + "*"} {
-		var cursor uint64
-		for {
-			keys, next, err := c.rdb.Scan(ctx, cursor, pattern, 200).Result()
-			if err != nil {
-				return fmt.Errorf("scan legacy wait keys %s: %w", pattern, err)
-			}
-			if len(keys) > 0 {
-				if err := c.rdb.Del(ctx, keys...).Err(); err != nil {
-					return fmt.Errorf("delete legacy wait keys: %w", err)
-				}
-			}
-			cursor = next
-			if cursor == 0 {
-				break
-			}
-		}
-	}
-	if err := c.rdb.Set(ctx, legacyWaitSweepMarkerKey, "1", 0).Err(); err != nil {
-		return fmt.Errorf("set legacy wait sweep marker: %w", err)
-	}
-	return nil
-}
-
-// allIndexMembers 返回索引中全部 member（含 score 已过期的）。
-// 启动清理必须覆盖过期成员：长时间停机后 score 过期的候选恰恰最可能持有死进程残留。
-func (c *concurrencyCache) allIndexMembers(ctx context.Context, indexKey string) ([]string, error) {
-	members, err := c.rdb.ZRange(ctx, indexKey, 0, -1).Result()
-	if err != nil {
-		return nil, fmt.Errorf("read active index %s: %w", indexKey, err)
-	}
-	return members, nil
-}
-
-// cleanupStaleProcessSlotsForIndex 逐个处理索引中的账号/用户。
-// Lua 脚本一次只碰一个槽位 key，兼容 Redis Cluster，随后删除重启后已失效的等待计数；
-// 索引 member 的去留由脚本返回的剩余槽位数决定，最后批量写回。
-func (c *concurrencyCache) cleanupStaleProcessSlotsForIndex(
-	ctx context.Context,
-	spec slotIndexSpec,
-	members []string,
-	activeRequestPrefix string,
-	now int64,
-) error {
-	staleMembers := make([]string, 0)
-	refreshed := make([]redis.Z, 0)
-	for _, member := range members {
-		id, err := strconv.ParseInt(member, 10, 64)
-		if err != nil || id <= 0 {
-			staleMembers = append(staleMembers, member)
-			continue
-		}
-
-		_, remaining, err := runScriptInt64Pair(ctx, c.rdb, startupCleanupSlotScript, []string{spec.slotKey(id)}, activeRequestPrefix, c.slotTTLSeconds)
-		if err != nil {
-			return fmt.Errorf("cleanup stale process slots %s: %w", spec.slotKey(id), err)
-		}
-		// 等待计数属于已死进程，直接删除；剩余槽位（当前进程前缀）决定索引 member 去留。
-		if err := c.rdb.Del(ctx, spec.waitKey(id)).Err(); err != nil {
-			return fmt.Errorf("delete stale wait key %s: %w", spec.waitKey(id), err)
-		}
-		if remaining > 0 {
-			refreshed = append(refreshed, redis.Z{
-				Score:  float64(now + int64(c.slotTTLSeconds)),
-				Member: member,
-			})
-		} else {
-			staleMembers = append(staleMembers, member)
-		}
-	}
-	if len(refreshed) > 0 {
-		if err := c.rdb.ZAdd(ctx, spec.indexKey, refreshed...).Err(); err != nil {
-			logger.LegacyPrintf("repository.concurrency", "Warning: refresh %d active index members in %s failed: %v", len(refreshed), spec.indexKey, err)
-		}
-	}
-	c.removeActiveIndexMembers(ctx, spec.indexKey, staleMembers)
-	return nil
+// CleanupStaleProcessSlots keeps the historical interface but only reclaims
+// expired entries. A different process prefix is not evidence that its Pod
+// has died. In particular, never delete shared waiting counters on startup.
+// Crashed ordinary slots retain the existing TTL; each pass remains bounded
+// by activeIndexCleanupBatchSize and the periodic worker finishes the backlog.
+func (c *concurrencyCache) CleanupStaleProcessSlots(ctx context.Context, _ string) error {
+	return c.CleanupExpiredAccountSlotKeys(ctx)
 }

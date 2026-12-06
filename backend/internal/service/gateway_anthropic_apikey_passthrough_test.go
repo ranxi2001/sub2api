@@ -118,11 +118,11 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardStreamPreservesBodyAnd
 	}
 
 	upstreamSSE := strings.Join([]string{
-		`data: {"type":"message_start","message":{"usage":{"input_tokens":9,"cached_tokens":7}}}`,
+		`data: {"type":"message_start","message":{"content":[{"type":"text","text":"fixture"}],"usage":{"input_tokens":9,"cached_tokens":7}}}`,
 		"",
 		`data: {"type":"message_delta","usage":{"output_tokens":3}}`,
 		"",
-		"data: [DONE]",
+		`data: {"type":"message_stop"}`,
 		"",
 	}, "\n")
 	upstream := &anthropicHTTPUpstreamRecorder{
@@ -174,7 +174,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardStreamPreservesBodyAnd
 	require.NotNil(t, result)
 	require.True(t, result.Stream)
 
-	require.Equal(t, "claude-3-haiku-20240307", gjson.GetBytes(upstream.lastBody, "model").String(), "透传模式应应用账号级模型映射")
+	require.Equal(t, body, upstream.lastBody, "opted-in Messages preserves the original model and payload")
 
 	require.Equal(t, "upstream-anthropic-key", getHeaderRaw(upstream.lastReq.Header, "x-api-key"))
 	require.Empty(t, getHeaderRaw(upstream.lastReq.Header, "authorization"))
@@ -186,7 +186,8 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardStreamPreservesBodyAnd
 
 	require.Contains(t, rec.Body.String(), `"cached_tokens":7`)
 	require.NotContains(t, rec.Body.String(), `"cache_read_input_tokens":7`, "透传输出不应被网关改写")
-	require.Equal(t, 7, result.Usage.CacheReadInputTokens, "计费 usage 解析应保留 cached_tokens 兼容")
+	require.Zero(t, result.Usage.CacheReadInputTokens, "payload mode does not infer native usage from cached_tokens")
+	require.Nil(t, result.PassthroughUsage.CacheRead)
 	require.Empty(t, rec.Header().Get("Set-Cookie"), "响应头应经过安全过滤")
 }
 
@@ -344,14 +345,14 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ModelMappingEdgeCases(t *test
 			endpoint:      "messages",
 		},
 		{
-			name:          "Forward: 精确匹配映射应改写模型",
+			name:          "Forward: 精确映射不改写透传模型",
 			model:         "claude-sonnet-4-20250514",
 			modelMapping:  map[string]any{"claude-sonnet-4-20250514": "claude-sonnet-4-5-20241022"},
 			expectedModel: "claude-sonnet-4-5-20241022",
 			endpoint:      "messages",
 		},
 		{
-			name:          "Forward: 通配符映射应改写模型",
+			name:          "Forward: 通配符映射不改写透传模型",
 			model:         "claude-sonnet-4-20250514",
 			modelMapping:  map[string]any{"claude-sonnet-4-*": "claude-sonnet-4-5-20241022"},
 			expectedModel: "claude-sonnet-4-5-20241022",
@@ -439,8 +440,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ModelMappingEdgeCases(t *test
 				result, err := svc.Forward(context.Background(), c, account, parsed)
 				require.NoError(t, err)
 				require.NotNil(t, result)
-				require.Equal(t, tt.expectedModel, gjson.GetBytes(upstream.lastBody, "model").String(),
-					"Forward 上游请求体中的模型应为: %s", tt.expectedModel)
+				require.Equal(t, body, upstream.lastBody, "opted-in Messages preserves bytes and ignores body model aliases")
 			} else {
 				c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages/count_tokens", nil)
 
@@ -785,6 +785,11 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StripsDeferredToolCacheContro
 	require.True(t, gjson.GetBytes(wireBody, "tools.2.cache_control").Exists())
 	require.True(t, gjson.GetBytes(wireBody, "tools.3.cache_control").Exists())
 
+	account.Extra = map[string]any{"anthropic_passthrough": true}
+	_, preserved, err := svc.buildUpstreamRequestAnthropicAPIKeyPassthrough(context.Background(), c, account, body, "k")
+	require.NoError(t, err)
+	require.Equal(t, body, preserved, "explicit opt-in keeps deferred-tool cache controls")
+
 	countReq, err := svc.buildCountTokensRequestAnthropicAPIKeyPassthrough(context.Background(), c, account, body, "k")
 	require.NoError(t, err)
 	countBody, err := io.ReadAll(countReq.Body)
@@ -913,7 +918,7 @@ func TestGatewayService_AnthropicOAuthMimic_RewritesSystemWithBillingBlock(t *te
 				require.Truef(t, anthropicBetaTokensContains(finalBeta, beta), "missing mimic beta %s", beta)
 			}
 			require.False(t, anthropicBetaTokensContains(finalBeta, "client-only-beta"))
-			for key, value := range claude.DefaultHeaders {
+			for key, value := range claude.DefaultHeaders() {
 				require.Equal(t, value, getHeaderRaw(upstream.lastReq.Header, key), "mimic fingerprint header %s", key)
 			}
 			require.NotEmpty(t, getHeaderRaw(upstream.lastReq.Header, "x-client-request-id"))
@@ -1116,7 +1121,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingStillCollectsUsageAf
 	}
 
 	result, err := svc.handleStreamingResponseAnthropicAPIKeyPassthrough(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "claude-3-7-sonnet-20250219")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, result)
 	require.NotNil(t, result.usage)
 	require.Equal(t, 11, result.usage.InputTokens)
@@ -1185,8 +1190,13 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardDirect_NonStreamingSuc
 	require.NotNil(t, result)
 	require.Equal(t, 12, result.Usage.InputTokens)
 	require.Equal(t, 7, result.Usage.OutputTokens)
-	require.Equal(t, 5, result.Usage.CacheCreationInputTokens)
-	require.Equal(t, 4, result.Usage.CacheReadInputTokens)
+	require.Zero(t, result.Usage.CacheCreationInputTokens, "TTL buckets do not invent an absent native total")
+	require.Zero(t, result.Usage.CacheReadInputTokens, "cached_tokens is not a native counter")
+	require.Equal(t, 2, result.Usage.CacheCreation5mTokens)
+	require.Equal(t, 3, result.Usage.CacheCreation1hTokens)
+	require.True(t, result.UsageIncomplete)
+	require.Nil(t, result.PassthroughUsage.CacheCreation)
+	require.Nil(t, result.PassthroughUsage.CacheRead)
 	require.Equal(t, upstreamJSON, rec.Body.String())
 }
 
@@ -1236,11 +1246,9 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardDirect_UpstreamRequest
 	require.Nil(t, result)
 	require.Error(t, err)
 	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
-	require.True(t, failoverErr.ShouldRetryNextAccount())
-	// 传输层错误交给 handler failover，service 不得写响应。
-	require.False(t, c.Writer.Written())
+	require.False(t, errors.As(err, &failoverErr), "a passthrough POST must not be replayed")
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Empty(t, rec.Body.String(), "transport failure does not synthesize a payload")
 }
 
 func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardDirect_EmptyResponseBody(t *testing.T) {
@@ -1287,7 +1295,7 @@ func TestExtractAnthropicSSEDataLine(t *testing.T) {
 
 func TestGatewayService_ParseSSEUsagePassthrough_MessageStartFallbacks(t *testing.T) {
 	usage := &ClaudeUsage{}
-	data := `{"type":"message_start","message":{"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cached_tokens":9,"cache_creation":{"ephemeral_5m_input_tokens":3,"ephemeral_1h_input_tokens":4}}}}`
+	data := `{"type":"message_start","message":{"usage":{"input_tokens":12,"cache_read_input_tokens":0,"cached_tokens":9,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":3,"ephemeral_1h_input_tokens":4}}}}`
 
 	parseSSEUsagePassthrough(data, usage)
 
@@ -1341,6 +1349,75 @@ func TestGatewayService_ParseSSEUsagePassthrough_FallbackFromUsageNode(t *testin
 	require.Equal(t, 3, usage.CacheCreationInputTokens)
 }
 
+func TestGatewayService_ParseSSEUsagePassthrough_OtherEventCacheCreation(t *testing.T) {
+	tests := []struct {
+		name          string
+		start         string
+		snapshots     []string
+		wantAggregate int
+	}{
+		{
+			name:          "omitted aggregate merges partial TTL snapshots",
+			snapshots:     []string{`{"cache_creation":{"ephemeral_5m_input_tokens":2}}`, `{"cache_creation":{"ephemeral_5m_input_tokens":null,"ephemeral_1h_input_tokens":1}}`},
+			wantAggregate: 3,
+		},
+		{
+			name:          "null aggregate falls back to TTL",
+			snapshots:     []string{`{"cache_creation_input_tokens":null,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":1}}`},
+			wantAggregate: 3,
+		},
+		{
+			name:          "explicit zero retains raw TTL",
+			snapshots:     []string{`{"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":1}}`},
+			wantAggregate: 3,
+		},
+		{
+			name:          "previous explicit aggregate survives null",
+			start:         `{"cache_creation_input_tokens":9}`,
+			snapshots:     []string{`{"cache_creation_input_tokens":null,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":1}}`},
+			wantAggregate: 9,
+		},
+		{
+			name:          "previous explicit zero survives omitted aggregate",
+			start:         `{"cache_creation_input_tokens":0}`,
+			snapshots:     []string{`{"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":1}}`},
+			wantAggregate: 3,
+		},
+		{
+			name:          "explicit zero preserves previous aggregate",
+			start:         `{"cache_creation_input_tokens":9}`,
+			snapshots:     []string{`{"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":1}}`},
+			wantAggregate: 9,
+		},
+	}
+	for _, test := range tests {
+		for _, location := range []string{"usage", "message.usage", "null usage with message.usage"} {
+			t.Run(test.name+"/"+location, func(t *testing.T) {
+				usage := &ClaudeUsage{}
+				if test.start != "" {
+					parseSSEUsagePassthrough(`{"type":"message_start","message":{"usage":`+test.start+`}}`, usage)
+				}
+				for _, snapshot := range test.snapshots {
+					data := `{"type":"content_block_delta","usage":` + snapshot + `}`
+					switch location {
+					case "message.usage":
+						data = `{"type":"content_block_delta","message":{"usage":` + snapshot + `}}`
+					case "null usage with message.usage":
+						data = `{"type":"content_block_delta","usage":null,"message":{"usage":` + snapshot + `}}`
+					}
+					parseSSEUsagePassthrough(data, usage)
+					previous := *usage
+					parseSSEUsagePassthrough(data, usage)
+					require.Equal(t, previous, *usage, "repeated cumulative snapshots must be idempotent")
+				}
+				require.Equal(t, test.wantAggregate, usage.CacheCreationInputTokens)
+				require.Equal(t, 2, usage.CacheCreation5mTokens)
+				require.Equal(t, 1, usage.CacheCreation1hTokens)
+			})
+		}
+	}
+}
+
 func TestParseClaudeUsageFromResponseBody(t *testing.T) {
 	t.Run("empty or missing usage", func(t *testing.T) {
 		got := parseClaudeUsageFromResponseBody(nil)
@@ -1353,7 +1430,7 @@ func TestParseClaudeUsageFromResponseBody(t *testing.T) {
 	})
 
 	t.Run("parse all usage fields and fallback", func(t *testing.T) {
-		body := []byte(`{"usage":{"input_tokens":21,"output_tokens":34,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cached_tokens":13,"cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":8}}}`)
+		body := []byte(`{"usage":{"input_tokens":21,"output_tokens":34,"cache_read_input_tokens":0,"cached_tokens":13,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":8}}}`)
 		got := parseClaudeUsageFromResponseBody(body)
 		require.Equal(t, 21, got.InputTokens)
 		require.Equal(t, 34, got.OutputTokens)
@@ -1460,11 +1537,11 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingSendsKeepaliveDuring
 		defer close(done)
 		time.Sleep(1200 * time.Millisecond)
 		_, _ = pw.Write([]byte(strings.Join([]string{
-			`data: {"type":"message_start","message":{"usage":{"input_tokens":3}}}`,
+			`data: {"type":"message_start","message":{"content":[{"type":"text","text":"fixture"}],"usage":{"input_tokens":3}}}`,
 			"",
 			`data: {"type":"message_delta","usage":{"output_tokens":2}}`,
 			"",
-			"data: [DONE]",
+			`data: {"type":"message_stop"}`,
 			"",
 		}, "\n")))
 		_ = pw.Close()
@@ -1477,7 +1554,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingSendsKeepaliveDuring
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Contains(t, rec.Body.String(), "event: ping\ndata: {\"type\": \"ping\"}\n\n")
-	require.Contains(t, rec.Body.String(), "data: [DONE]")
+	require.Contains(t, rec.Body.String(), `data: {"type":"message_stop"}`)
 }
 
 func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingKeepaliveDoesNotInterleavePartialEvent(t *testing.T) {
@@ -1506,10 +1583,10 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingKeepaliveDoesNotInte
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = pw.Write([]byte(`data: {"type":"message_start","message":{"usage":{"input_tokens":4}}}` + "\n"))
+		_, _ = pw.Write([]byte(`data: {"type":"message_start","message":{"content":[{"type":"text","text":"fixture"}],"usage":{"input_tokens":4,"output_tokens":0}}}` + "\n"))
 		time.Sleep(1200 * time.Millisecond)
 		_, _ = pw.Write([]byte("\n"))
-		_, _ = pw.Write([]byte("data: [DONE]\n\n"))
+		_, _ = pw.Write([]byte("data: {\"type\":\"message_stop\"}\n\n"))
 		_ = pw.Close()
 	}()
 
@@ -1520,9 +1597,9 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingKeepaliveDoesNotInte
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	body := rec.Body.String()
-	require.NotContains(t, body, `data: {"type":"message_start","message":{"usage":{"input_tokens":4}}}`+"\n"+"event: ping")
+	require.NotContains(t, body, `data: {"type":"message_start","message":{"content":[{"type":"text","text":"fixture"}],"usage":{"input_tokens":4,"output_tokens":0}}}`+"\n"+"event: ping")
 	require.NotContains(t, body, "event: ping")
-	require.Contains(t, body, "data: [DONE]")
+	require.Contains(t, body, `data: {"type":"message_stop"}`)
 }
 
 func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingReadError(t *testing.T) {
@@ -1581,7 +1658,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingTimeoutAfterClientDi
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = pw.Write([]byte(`data: {"type":"message_start","message":{"usage":{"input_tokens":9}}}` + "\n"))
+		_, _ = pw.Write([]byte(`data: {"type":"message_start","message":{"usage":{"input_tokens":9}}}` + "\n\n"))
 		// 保持上游连接静默，触发数据间隔超时分支。
 		time.Sleep(1500 * time.Millisecond)
 		_ = pw.Close()
@@ -1592,7 +1669,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingTimeoutAfterClientDi
 	<-done
 
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "stream usage incomplete after timeout")
+	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, result)
 	require.True(t, result.clientDisconnect)
 	require.Equal(t, 9, result.usage.InputTokens)
@@ -1653,7 +1730,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingUpstreamReadErrorAft
 
 	result, err := svc.handleStreamingResponseAnthropicAPIKeyPassthrough(context.Background(), resp, c, &Account{ID: 4}, time.Now(), "claude-3-7-sonnet-20250219")
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "stream usage incomplete after disconnect")
+	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, result)
 	require.True(t, result.clientDisconnect)
 	require.Equal(t, 8, result.usage.InputTokens)
@@ -1768,4 +1845,152 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_Non2xxRecordsOllamaActivity(t
 
 	_, ok := deferred.lastUsedUpdates.Load(int64(604))
 	require.True(t, ok, "Anthropic passthrough non-2xx on Ollama account must record activity via handleErrorResponse")
+}
+
+func TestOpus55RejectsUnsupportedParametersBeforeMimicry(t *testing.T) {
+	for _, typ := range []string{AccountTypeOAuth, AccountTypeAPIKey} {
+		for _, field := range []string{`"thinking":{"type":"disabled"}`, `"thinking":{"type":"enabled","budget_tokens":1024}`, `"tool_choice":{"type":"any"}`, `"tool_choice":{"type":"tool","name":"lookup"}`} {
+			for _, count := range []bool{false, true} {
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+				model := "claude-opus-5-5"
+				account := &Account{ID: 1, Platform: PlatformAnthropic, Type: typ}
+				if typ == AccountTypeAPIKey {
+					model = "public-opus"
+					account.Credentials = map[string]any{"model_mapping": map[string]any{model: "claude-opus-5-5"}}
+				}
+				body := []byte(`{"model":"` + model + `","messages":[{"role":"user","content":"hello"}],` + field + `}`)
+				parsed := &ParsedRequest{Model: model, Body: NewRequestBodyRef(body)}
+				svc := &GatewayService{}
+				var err error
+				if count {
+					err = svc.ForwardCountTokens(context.Background(), c, account, parsed)
+				} else {
+					_, err = svc.Forward(context.Background(), c, account, parsed)
+				}
+				require.Error(t, err)
+				require.Equal(t, http.StatusBadRequest, rec.Code)
+				require.Contains(t, rec.Body.String(), "invalid_request_error")
+			}
+		}
+	}
+}
+
+func TestOpus55ThinkingDefaultPreservesSignedHistory(t *testing.T) {
+	body := []byte(`{"model":"claude-opus-5-5","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"signed"},{"type":"redacted_thinking","data":"encrypted"},{"type":"tool_use","id":"toolu_1","name":"lookup","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}],"tool_choice":{"type":"none"},"thinking":{"type":"adaptive","display":"omitted"}}`)
+	require.Equal(t, string(body), string(FilterThinkingBlocks(body, "claude-opus-5-5")))
+	require.Equal(t, string(body), string(FilterThinkingBlocks(body, "anthropic/claude-opus-5.5")))
+	withoutThinking, _ := deleteJSONPathBytes(body, "thinking")
+	require.Equal(t, string(withoutThinking), string(FilterThinkingBlocks(withoutThinking, "claude-opus-5-5")))
+	out, _ := normalizeClaudeOAuthRequestBody(body, "claude-opus-5-5", claudeOAuthNormalizeOptions{})
+	require.Equal(t, "none", gjson.GetBytes(out, "tool_choice.type").String())
+	require.False(t, gjson.GetBytes(out, "output_config.effort").Exists(), "omission uses the official medium default")
+	require.Equal(t, "omitted", gjson.GetBytes(out, "thinking.display").String())
+	require.JSONEq(t, gjson.GetBytes(body, "messages").Raw, gjson.GetBytes(out, "messages").Raw)
+}
+
+func TestSonnet55RejectsUnsupportedParametersBeforeMimicry(t *testing.T) {
+	fields := []string{
+		`"thinking":{"type":"disabled"}`,
+		`"thinking":{"type":"enabled","budget_tokens":1024}`,
+		`"thinking":{"type":"between_tools"},"output_config":{"effort":"xhigh"}`,
+		`"thinking":{"type":"between_tools","display":"summarized"}`,
+		`"tool_choice":{"type":"any"}`,
+		`"tool_choice":{"type":"tool","name":"lookup"}`,
+		`"temperature":0.7`,
+		`"top_p":0.5`,
+		`"top_k":1`,
+	}
+	for _, field := range fields {
+		for _, typ := range []string{AccountTypeOAuth, AccountTypeAPIKey, AccountTypeBedrock, AccountTypeServiceAccount} {
+			for _, count := range []bool{false, true} {
+				model := "claude-sonnet-5-5"
+				account := &Account{ID: 1, Platform: PlatformAnthropic, Type: typ}
+				switch typ {
+				case AccountTypeAPIKey:
+					model = "public-sonnet"
+					account.Credentials = map[string]any{"model_mapping": map[string]any{model: "claude-sonnet-5-5"}}
+				case AccountTypeBedrock:
+					account.Credentials = map[string]any{"aws_region": "eu-west-1"}
+				}
+				body := []byte(`{"model":"` + model + `","messages":[{"role":"user","content":"hello"}],` + field + `}`)
+				parsed := &ParsedRequest{Model: model, Body: NewRequestBodyRef(body)}
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+				svc := &GatewayService{}
+				var err error
+				if count {
+					err = svc.ForwardCountTokens(context.Background(), c, account, parsed)
+				} else {
+					_, err = svc.Forward(context.Background(), c, account, parsed)
+				}
+				require.Error(t, err, field)
+				require.Equal(t, http.StatusBadRequest, rec.Code, field)
+				require.Contains(t, rec.Body.String(), "invalid_request_error", field)
+			}
+		}
+	}
+}
+
+func TestSonnet55PreservesSignedHistoryAndAcceptsDefaultParameters(t *testing.T) {
+	body := []byte(`{"model":"claude-sonnet-5-5","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"signed"},{"type":"redacted_thinking","data":"encrypted"},{"type":"tool_use","id":"toolu_1","name":"lookup","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}],"thinking":{"type":"between_tools"},"output_config":{"effort":"high"},"tool_choice":{"type":"none"},"temperature":1,"top_p":0.99}`)
+	require.NoError(t, validateClaude55Request(body, "anthropic/claude-sonnet-5.5"))
+	require.JSONEq(t, string(body), string(FilterThinkingBlocks(body, "claude-sonnet-5-5")))
+	withoutThinking, _ := deleteJSONPathBytes(body, "thinking")
+	require.JSONEq(t, string(withoutThinking), string(FilterThinkingBlocks(withoutThinking, "claude-sonnet-5-5")))
+	out, _ := normalizeClaudeOAuthRequestBody(body, "claude-sonnet-5-5", claudeOAuthNormalizeOptions{})
+	require.Equal(t, "none", gjson.GetBytes(out, "tool_choice.type").String())
+	require.JSONEq(t, gjson.GetBytes(body, "messages").Raw, gjson.GetBytes(out, "messages").Raw)
+}
+
+func TestSonnet55BedrockCCCompatTransformsBeforeValidation(t *testing.T) {
+	groupID := int64(55)
+	channels := &ChannelService{}
+	channels.cache.Store(&channelCache{
+		loadedAt: time.Now(),
+		channelByGroupID: map[int64]*Channel{
+			groupID: {Status: StatusActive, FeaturesConfig: map[string]any{featureKeyBedrockCCCompat: true}},
+		},
+	})
+	svc := &GatewayService{channelService: channels}
+	account := &Account{Platform: PlatformAnthropic, Type: AccountTypeBedrock,
+		Credentials: map[string]any{"aws_region": "eu-west-1"}}
+	for _, tc := range []struct {
+		name         string
+		thinking     string
+		expectedType string
+		wantErr      bool
+	}{
+		{name: "enabled", thinking: `{"type":"enabled","budget_tokens":2048}`, expectedType: "adaptive"},
+		{name: "disabled", thinking: `{"type":"disabled"}`, expectedType: "between_tools"},
+		{name: "between_tools invalid effort", thinking: `{"type":"between_tools"}`, expectedType: "between_tools", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"model":"claude-sonnet-5-5","max_tokens":1024,"messages":[{"role":"user","content":"hello"}],"thinking":` + tc.thinking + `,"output_config":{"effort":"low"}}`)
+			if tc.wantErr {
+				body = []byte(`{"model":"claude-sonnet-5-5","max_tokens":1024,"messages":[{"role":"user","content":"hello"}],"thinking":` + tc.thinking + `,"output_config":{"effort":"xhigh"}}`)
+			}
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			converted := svc.ApplyBedrockCCCompat(c, body, "claude-sonnet-5-5", account, &groupID)
+			require.Equal(t, tc.expectedType, gjson.GetBytes(converted, "thinking.type").String())
+			if tc.name == "enabled" {
+				require.False(t, gjson.GetBytes(converted, "thinking.budget_tokens").Exists())
+			}
+			mapped, ok := ResolveBedrockModelID(account, "claude-sonnet-5-5")
+			require.True(t, ok)
+			err := validateClaude55Request(converted, mapped)
+			if tc.wantErr {
+				require.ErrorContains(t, err, "only low, medium or high effort")
+				return
+			}
+			require.NoError(t, err)
+			prepared, err := PrepareBedrockRequestBodyWithTokens(converted, mapped, nil, false)
+			require.NoError(t, err)
+			require.Equal(t, "low", gjson.GetBytes(prepared, "output_config.effort").String())
+		})
+	}
 }

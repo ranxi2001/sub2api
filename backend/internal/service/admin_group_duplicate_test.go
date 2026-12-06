@@ -121,6 +121,7 @@ func groupDuplicateTestPointer[T any](value T) *T { return &value }
 func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing.T) {
 	createdAt := time.Date(2026, time.July, 1, 2, 3, 4, 0, time.UTC)
 	source := &Group{
+		ForceOpenAIFastOAuthOnly: true, ForceOpenAIUltrafastOAuthOnly: true,
 		ID:                           41,
 		Name:                         "高级订阅",
 		Description:                  "configuration",
@@ -159,6 +160,9 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 		ClaudeCodeOnly:                  true,
 		FallbackGroupID:                 groupDuplicateTestPointer(int64(7)),
 		FallbackGroupIDOnInvalidRequest: groupDuplicateTestPointer(int64(8)),
+		StreamOnly:                      true,
+		CodexCLIOnly:                    true,
+		BlockSubagents:                  true,
 		ModelRouting:                    map[string][]int64{"gpt-*": {13, 17}},
 		ModelRoutingEnabled:             true,
 		MCPXMLInject:                    true,
@@ -168,6 +172,7 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 		AllowLive:                       true,
 		ForceOpenAIFast:                 true,
 		FreeOpenAIFast:                  true,
+		FreeOpenAIUltrafast:             true,
 		RequireOAuthOnly:                true,
 		RequirePrivacySet:               true,
 		DefaultMappedModel:              "gpt-5.4",
@@ -216,7 +221,14 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	require.Equal(t, source.ModelRouting, duplicate.ModelRouting)
 	require.Equal(t, source.MessagesDispatchModelConfig, duplicate.MessagesDispatchModelConfig)
 	require.Equal(t, source.ForceOpenAIFast, duplicate.ForceOpenAIFast)
+	require.True(t, duplicate.StreamOnly)
+	require.True(t, duplicate.CodexCLIOnly, "duplicating a group must preserve its client restriction")
+	require.True(t, duplicate.BlockSubagents)
+	require.Equal(t, source.ForceOpenAIUltrafast, duplicate.ForceOpenAIUltrafast)
+	require.True(t, duplicate.ForceOpenAIUltrafastOAuthOnly)
+	require.True(t, duplicate.ForceOpenAIFastOAuthOnly)
 	require.Equal(t, source.FreeOpenAIFast, duplicate.FreeOpenAIFast)
+	require.Equal(t, source.FreeOpenAIUltrafast, duplicate.FreeOpenAIUltrafast)
 	require.Equal(t, source.ModelAllowlist, duplicate.ModelAllowlist)
 	require.Equal(t, source.RPMLimit, duplicate.RPMLimit)
 	require.Equal(t, source.MaxReasoningEffort, duplicate.MaxReasoningEffort)

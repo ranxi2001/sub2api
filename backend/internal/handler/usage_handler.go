@@ -50,6 +50,7 @@ type UsageHandler struct {
 	apiKeyService  *service.APIKeyService
 	opsService     *service.OpsService
 	settingService *service.SettingService
+	channelService *service.ChannelService
 }
 
 // NewUsageHandler creates a new UsageHandler
@@ -58,13 +59,72 @@ func NewUsageHandler(
 	apiKeyService *service.APIKeyService,
 	opsService *service.OpsService,
 	settingService *service.SettingService,
+	channelService *service.ChannelService,
 ) *UsageHandler {
 	return &UsageHandler{
 		usageService:   usageService,
 		apiKeyService:  apiKeyService,
 		opsService:     opsService,
 		settingService: settingService,
+		channelService: channelService,
 	}
+}
+
+// SettledDebits is a bounded, read-only lookup. It never initiates billing.
+func (h *UsageHandler) SettledDebits(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	var input struct {
+		IDs []int64 `json:"usage_ids"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, "Invalid usage IDs")
+		return
+	}
+	items, err := h.usageService.SettledDebits(c.Request.Context(), subject.UserID, input.IDs)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"items": items})
+}
+
+// userUsageLogs 将使用记录转换为普通用户 DTO。对于所属渠道开启了
+// "向用户显示实际响应模型"的记录，额外填充 response_model。
+// 渠道开关一次性从渠道内存缓存中批量读取，不产生额外数据库查询。
+func (h *UsageHandler) userUsageLogs(c *gin.Context, records []service.UsageLog) []dto.UsageLog {
+	var exposed map[int64]bool
+	if h.channelService != nil && len(records) > 0 {
+		seen := make(map[int64]struct{}, 2)
+		ids := make([]int64, 0, 2)
+		for i := range records {
+			if records[i].ChannelID == nil {
+				continue
+			}
+			id := *records[i].ChannelID
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+		exposed = h.channelService.ResponseModelExposedChannels(c.Request.Context(), ids)
+	}
+
+	out := make([]dto.UsageLog, 0, len(records))
+	for i := range records {
+		item := h.userUsageLogDTO(c, &records[i], h.userMaySeeUpstreamResponseModel(c))
+		if records[i].ChannelID != nil && exposed[*records[i].ChannelID] {
+			item.ApplyResponseModel(&records[i])
+		}
+		out = append(out, *item)
+	}
+	return out
 }
 
 func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) (*userUsageFilters, bool) {
@@ -77,24 +137,30 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 	var apiKeyID int64
 	if apiKeyIDStr := strings.TrimSpace(c.Query("api_key_id")); apiKeyIDStr != "" {
 		id, err := strconv.ParseInt(apiKeyIDStr, 10, 64)
-		if err != nil {
+		if err != nil || id <= 0 {
 			response.BadRequest(c, "Invalid api_key_id")
 			return nil, false
 		}
-		if h.apiKeyService == nil {
-			response.InternalError(c, "API key service not available")
-			return nil, false
+		if isObserverUsageRequest(c) {
+			// The final query always includes authenticated UserID. This also
+			// permits filtering historical records whose key was soft-deleted.
+			apiKeyID = id
+		} else {
+			if h.apiKeyService == nil {
+				response.InternalError(c, "API key service not available")
+				return nil, false
+			}
+			apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return nil, false
+			}
+			if apiKey.UserID != subject.UserID {
+				response.Forbidden(c, "Not authorized to access this API key's usage records")
+				return nil, false
+			}
+			apiKeyID = id
 		}
-		apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return nil, false
-		}
-		if apiKey.UserID != subject.UserID {
-			response.Forbidden(c, "Not authorized to access this API key's usage records")
-			return nil, false
-		}
-		apiKeyID = id
 	}
 
 	var groupID int64
@@ -203,7 +269,7 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 		}
 	}
 
-	return &userUsageFilters{
+	parsed := &userUsageFilters{
 		Filters: usagestats.UsageLogFilters{
 			UserID:             subject.UserID,
 			APIKeyID:           apiKeyID,
@@ -220,7 +286,11 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 		},
 		StartTime: derefTime(startPtr),
 		EndTime:   derefTime(endPtr),
-	}, true
+	}
+	if !applyObserverUsageFilters(c, &parsed.Filters) {
+		return nil, false
+	}
+	return parsed, true
 }
 
 func derefTime(value *time.Time) time.Time {
@@ -252,11 +322,15 @@ func (h *UsageHandler) List(c *gin.Context) {
 		return
 	}
 
-	out := make([]dto.UsageLog, 0, len(records))
-	for i := range records {
-		out = append(out, *dto.UsageLogFromService(&records[i]))
+	if isObserverUsageRequest(c) {
+		out := make([]dto.AdminUsageLog, 0, len(records))
+		for i := range records {
+			out = append(out, *dto.UsageLogFromServiceAdmin(&records[i]))
+		}
+		response.Paginated(c, out, result.Total, page, pageSize)
+		return
 	}
-	response.Paginated(c, out, result.Total, page, pageSize)
+	response.Paginated(c, h.userUsageLogs(c, records), result.Total, page, pageSize)
 }
 
 // ListErrors handles listing the current user's failed requests (redacted).
@@ -336,6 +410,27 @@ func (h *UsageHandler) ListErrors(c *gin.Context) {
 	// 排序对齐用量明细:列白名单与方向归一在 repo 层,非法值回退 created_at DESC。
 	filter.SetSort(c.Query("sort_by"), c.Query("sort_order"))
 
+	if isObserverUsageRequest(c) {
+		for name, dest := range map[string]**int64{"account_id": &filter.AccountID, "group_id": &filter.GroupID} {
+			if value := strings.TrimSpace(c.Query(name)); value != "" {
+				id, err := strconv.ParseInt(value, 10, 64)
+				if err != nil || id <= 0 {
+					response.BadRequest(c, "Invalid "+name)
+					return
+				}
+				*dest = &id
+			}
+		}
+		filter.Phase = strings.TrimSpace(c.Query("phase"))
+		result, err := h.opsService.ListObserverErrorRequests(c.Request.Context(), subject.UserID, filter)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Paginated(c, result.Items, int64(result.Total), result.Page, result.PageSize)
+		return
+	}
+
 	result, err := h.opsService.ListUserErrorRequests(c.Request.Context(), subject.UserID, filter)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -363,6 +458,15 @@ func (h *UsageHandler) GetErrorDetail(c *gin.Context) {
 	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
 	if err != nil || id <= 0 {
 		response.BadRequest(c, "Invalid id")
+		return
+	}
+	if isObserverUsageRequest(c) {
+		detail, err := h.opsService.GetObserverErrorRequestDetail(c.Request.Context(), subject.UserID, id)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, detail)
 		return
 	}
 	detail, err := h.opsService.GetUserErrorRequestDetail(c.Request.Context(), subject.UserID, id)
@@ -400,7 +504,19 @@ func (h *UsageHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, dto.UsageLogFromService(record))
+	if isObserverUsageRequest(c) {
+		response.Success(c, dto.UsageLogFromServiceAdmin(record))
+		return
+	}
+	response.Success(c, &h.userUsageLogs(c, []service.UsageLog{*record})[0])
+}
+
+func (h *UsageHandler) userMaySeeUpstreamResponseModel(c *gin.Context) bool {
+	return h.settingService != nil && h.settingService.IsUserUpstreamResponseModelVisible(c.Request.Context())
+}
+
+func (h *UsageHandler) userUsageLogDTO(c *gin.Context, record *service.UsageLog, showResponseModel bool) *dto.UsageLog {
+	return dto.UsageLogFromServiceForUser(record, showResponseModel).Localized(c.GetHeader("Accept-Language"))
 }
 
 // Stats handles getting usage statistics
@@ -416,9 +532,14 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	stats.TotalAccountCost = nil
-	stats.UpstreamEndpoints = nil
-	stats.EndpointPaths = nil
+	if !isObserverUsageRequest(c) {
+		stats.TotalAccountCost = nil
+		for i := range stats.Endpoints {
+			stats.Endpoints[i].AccountCost = 0
+		}
+		stats.UpstreamEndpoints = nil
+		stats.EndpointPaths = nil
+	}
 
 	response.Success(c, stats)
 }
@@ -496,19 +617,26 @@ func (h *UsageHandler) DashboardModels(c *gin.Context) {
 	}
 
 	modelSource := strings.TrimSpace(c.Query("model_source"))
-	if modelSource != "" && modelSource != usagestats.ModelSourceRequested {
+	if modelSource == "" {
+		modelSource = usagestats.ModelSourceRequested
+	}
+	if modelSource != usagestats.ModelSourceRequested && (!isObserverUsageRequest(c) || (modelSource != usagestats.ModelSourceUpstream && modelSource != usagestats.ModelSourceMapping)) {
 		response.BadRequest(c, "Invalid model_source, user usage only supports requested")
 		return
 	}
 
-	stats, err := h.usageService.GetModelStatsWithFiltersBySource(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters, usagestats.ModelSourceRequested)
+	stats, err := h.usageService.GetModelStatsWithFiltersBySource(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters, modelSource)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
+	var models any = userModelStatsFromUsageStats(stats)
+	if isObserverUsageRequest(c) {
+		models = stats
+	}
 	response.Success(c, gin.H{
-		"models":     userModelStatsFromUsageStats(stats),
+		"models":     models,
 		"start_date": parsed.StartTime.Format("2006-01-02"),
 		"end_date":   parsed.EndTime.Add(-24 * time.Hour).Format("2006-01-02"),
 	})
@@ -560,7 +688,11 @@ func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {
 			response.ErrorFrom(c, err)
 			return
 		}
-		resp["models"] = userModelStatsFromUsageStats(models)
+		if isObserverUsageRequest(c) {
+			resp["models"] = models
+		} else {
+			resp["models"] = userModelStatsFromUsageStats(models)
+		}
 	}
 	if includeGroups {
 		groups, err := h.usageService.GetGroupStatsWithFilters(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters)
@@ -568,7 +700,11 @@ func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {
 			response.ErrorFrom(c, err)
 			return
 		}
-		resp["groups"] = userGroupStatsFromUsageStats(groups)
+		if isObserverUsageRequest(c) {
+			resp["groups"] = groups
+		} else {
+			resp["groups"] = userGroupStatsFromUsageStats(groups)
+		}
 	}
 
 	response.Success(c, resp)
@@ -623,6 +759,9 @@ func parseBoolQueryWithDefault(c *gin.Context, key string, fallback bool) (bool,
 // BatchAPIKeysUsageRequest represents the request for batch API keys usage
 type BatchAPIKeysUsageRequest struct {
 	APIKeyIDs []int64 `json:"api_key_ids" binding:"required"`
+	StartDate string  `json:"start_date"`
+	EndDate   string  `json:"end_date"`
+	Timezone  string  `json:"timezone"`
 }
 
 // DashboardAPIKeysUsage handles getting usage stats for user's own API keys
@@ -637,6 +776,14 @@ func (h *UsageHandler) DashboardAPIKeysUsage(c *gin.Context) {
 	var req BatchAPIKeysUsageRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+
+	// Omitted dates preserve the existing rolling 30-day total. Explicit dates
+	// include both calendar days in the caller's timezone, including DST changes.
+	startTime, endTime, err := parseAPIKeyUsageRange(req.StartDate, req.EndDate, req.Timezone)
+	if err != nil {
+		response.BadRequest(c, err.Error())
 		return
 	}
 
@@ -662,7 +809,7 @@ func (h *UsageHandler) DashboardAPIKeysUsage(c *gin.Context) {
 		return
 	}
 
-	stats, err := h.usageService.GetBatchAPIKeyUsageStats(c.Request.Context(), validAPIKeyIDs, time.Time{}, time.Time{})
+	stats, err := h.usageService.GetBatchAPIKeyUsageStats(c.Request.Context(), validAPIKeyIDs, startTime, endTime)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

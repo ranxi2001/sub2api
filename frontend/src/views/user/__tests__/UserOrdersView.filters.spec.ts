@@ -52,3 +52,38 @@ describe('order status filtering', () => {
     expect(api.getMyOrders).toHaveBeenLastCalledWith({ page: 4, page_size: 20, status: undefined })
   })
 })
+
+
+describe('embedded billing orders', () => {
+  it('does not nest application layouts or duplicate checkout actions', async () => {
+    const wrapper = mount(UserOrdersView, { props: { embedded: true }, global: { stubs: { AppLayout: true, OrderTable: true, BaseDialog: true, Icon: true, Pagination: true } } })
+    await flushPromises()
+    expect(wrapper.find('app-layout-stub').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('payment.result.backToRecharge')
+  })
+
+  it('keeps the latest page when an older request resolves last', async () => {
+    const wrapper = await openOrders()
+    let finishOld!: (value: unknown) => void
+    api.getMyOrders.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    api.getMyOrders.mockResolvedValueOnce({ data: { items: [{ id: 30 }], total: 100 } })
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 3)
+    await flushPromises()
+    finishOld({ data: { items: [{ id: 20 }], total: 100 } })
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'OrderTable' }).props('orders')).toEqual([{ id: 30 }])
+  })
+
+  it('exposes a failed refresh without clearing the loaded records', async () => {
+    const wrapper = await openOrders()
+    api.getMyOrders.mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('[title="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+})

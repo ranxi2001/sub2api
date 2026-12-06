@@ -36,8 +36,12 @@
         </span>
       </div>
 
+      <div v-if="error" role="alert" class="text-sm text-red-600">
+        {{ error }}
+        <button type="button" :disabled="loading" class="ml-2 underline" @click="loadStats">{{ t('admin.accounts.statsRead.retry') }}</button>
+      </div>
       <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
+      <div v-if="loading && !stats" class="flex items-center justify-center py-12">
         <LoadingSpinner />
       </div>
 
@@ -195,6 +199,24 @@
                   formatTokens(stats.summary.today?.tokens || 0)
                 }}</span>
               </div>
+              <div
+                v-if="stats.summary.today_upstream_errors != null"
+                class="flex items-center justify-between"
+                data-testid="today-upstream-errors"
+              >
+                <span class="text-xs text-gray-500 dark:text-gray-400">{{
+                  t('admin.accounts.stats.upstreamErrors')
+                }}</span>
+                <span
+                  :class="[
+                    'text-sm font-semibold',
+                    stats.summary.today_upstream_errors > 0
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-gray-900 dark:text-white'
+                  ]"
+                  >{{ formatNumber(stats.summary.today_upstream_errors) }}</span
+                >
+              </div>
             </div>
           </div>
 
@@ -346,6 +368,18 @@
                   >{{ stats.summary.actual_days_used }} / {{ stats.summary.days }}</span
                 >
               </div>
+              <div
+                v-if="stats.summary.total_upstream_errors != null"
+                class="flex items-center justify-between"
+                data-testid="total-upstream-errors"
+              >
+                <span class="text-xs text-gray-500 dark:text-gray-400">{{
+                  t('admin.accounts.stats.totalUpstreamErrors')
+                }}</span>
+                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
+                  formatNumber(stats.summary.total_upstream_errors)
+                }}</span>
+              </div>
             </div>
           </div>
 
@@ -426,7 +460,7 @@
 
       <!-- No Data State -->
       <div
-        v-else-if="!loading"
+        v-else-if="!loading && !error"
         class="flex flex-col items-center justify-center py-12 text-gray-500 dark:text-gray-400"
       >
         <Icon name="chartBar" size="xl" class="mb-4 h-12 w-12" />
@@ -448,7 +482,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -493,6 +527,9 @@ const emit = defineEmits<{
 }>()
 
 const loading = ref(false)
+const error = ref<string | null>(null)
+let requestSeq = 0
+let statsAbort: AbortController | null = null
 const stats = ref<AccountUsageStatsResponse | null>(null)
 
 // Dark mode detection
@@ -509,6 +546,22 @@ const chartColors = computed(() => ({
 // Line chart data
 const trendChartData = computed(() => {
   if (!stats.value?.history?.length) return null
+
+  // 运维监控关闭时后端不下发 upstream_errors，此时不画这条线。
+  const hasUpstreamErrors = stats.value.summary.total_upstream_errors != null
+  const upstreamErrorDatasets = hasUpstreamErrors
+    ? [
+        {
+          label: t('admin.accounts.stats.upstreamErrors'),
+          data: stats.value.history.map((h) => h.upstream_errors ?? 0),
+          borderColor: '#ef4444',
+          backgroundColor: 'rgba(239, 68, 68, 0.1)',
+          fill: false,
+          tension: 0.3,
+          yAxisID: 'y1'
+        }
+      ]
+    : []
 
   return {
     labels: stats.value.history.map((h) => h.label),
@@ -540,7 +593,8 @@ const trendChartData = computed(() => {
         fill: false,
         tension: 0.3,
         yAxisID: 'y1'
-      }
+      },
+      ...upstreamErrorDatasets
     ]
   }
 })
@@ -642,31 +696,36 @@ const lineChartOptions = computed(() => ({
   }
 }))
 
-// Load stats when modal opens
-watch(
-  () => props.show,
-  async (newVal) => {
-    if (newVal && props.account) {
-      await loadStats()
-    } else {
-      stats.value = null
-    }
-  }
-)
-
 const loadStats = async () => {
-  if (!props.account) return
-
+  if (!props.account || !props.show) return
+  const seq = ++requestSeq
+  statsAbort?.abort()
+  const controller = new AbortController()
+  statsAbort = controller
   loading.value = true
+  error.value = null
   try {
-    stats.value = await adminAPI.accounts.getStats(props.account.id, 30)
-  } catch (error) {
-    console.error('Failed to load account stats:', error)
-    stats.value = null
+    const result = await adminAPI.accounts.getStats(props.account.id, 30, { signal: controller.signal })
+    if (!result?.summary) throw new Error('Incomplete account statistics response')
+    if (seq === requestSeq && !controller.signal.aborted) stats.value = result
+  } catch (cause) {
+    if (seq === requestSeq && !controller.signal.aborted) {
+      error.value = t('admin.accounts.statsRead.failed')
+      console.error('Failed to load account stats:', cause)
+    }
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
+watch(() => [props.show, props.account?.id], () => {
+  requestSeq++
+  statsAbort?.abort()
+  stats.value = null
+  error.value = null
+  loading.value = false
+  if (props.show && props.account) void loadStats()
+}, { immediate: true })
+onUnmounted(() => { requestSeq++; statsAbort?.abort() })
 
 const handleClose = () => {
   emit('close')
