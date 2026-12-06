@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-6xl space-y-6">
+      <div><h1 class="text-2xl font-bold">{{ t('admin.settings.title') }}</h1><p class="mt-1 text-gray-500">{{ t('admin.settings.description') }}</p></div>
       <!-- Loading State -->
       <div v-if="loading" class="flex items-center justify-center py-12">
         <div
@@ -19,6 +20,7 @@
           >
             <div class="settings-tabs">
               <template v-for="tab in settingsTabs" :key="tab.key">
+                <NewFeatureBadge v-if="tab.key === 'appearance'" :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" class="settings-tab-badge" />
                 <button
                   :id="`settings-tab-${tab.key}`"
                   type="button"
@@ -7495,6 +7497,7 @@
         <div v-show="activeTab === 'features'" class="space-y-6">
           <ErrorRequestSettings v-model="form.error_requests_balance_mode" :user-id="authStore.user?.id" />
         <SmartOpsSidebarSettings v-model="form.smart_ops_hidden_menu_items" />
+        <GroupQualityRoutingSettings v-model="form.api_key_group_quality_routing_enabled" :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id" />
         <div class="card" data-testid="api-key-multi-group-settings">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <h2 id="settings-section-api-key-multi-group" tabindex="-1" class="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
@@ -9611,8 +9614,14 @@
           <BackupSettings />
         </div>
 
+        <!-- Tab: Appearance (site theme; the panel loads and saves on its own) -->
+        <div v-if="activeTab === 'appearance'" id="settings-section-site-theme-title" data-testid="settings-appearance">
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" />
+          <ThemeCustomizer />
+        </div>
+
         <!-- Save dock — sticky so long tabs never require scrolling to the end -->
-        <div v-show="activeTab !== 'backup'" class="settings-save-dock">
+        <div v-show="activeTab !== 'backup' && activeTab !== 'appearance'" class="settings-save-dock">
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.settingsSaveDock" :user-id="authStore.user?.id" />
           <button
             type="submit"
@@ -9761,6 +9770,7 @@ import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import ServerlessSettings from "@/components/settings/ServerlessSettings.vue";
+import ThemeCustomizer from "@/components/admin/theme/ThemeCustomizer.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import {
@@ -9785,6 +9795,7 @@ import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiErro
 import { useAppStore, useAuthStore } from "@/stores";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
 import { useAdminSettingsStore } from "@/stores/adminSettings";
+import GroupQualityRoutingSettings from "@/components/admin/GroupQualityRoutingSettings.vue";
 import SmartOpsSidebarSettings from "@/components/settings/SmartOpsSidebarSettings.vue";
 import ErrorRequestSettings from '@/components/settings/ErrorRequestSettings.vue';
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
@@ -9834,6 +9845,7 @@ const loadFailed = ref(false);
 const { activeTab, selectSettingsTab } = useSettingsNavigation(loading, loadFailed);
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
+  { key: "appearance" as SettingsTab, icon: "sun" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
   { key: "features" as SettingsTab, icon: "bolt" as const },
   { key: "security" as SettingsTab, icon: "shield" as const },
@@ -10456,6 +10468,7 @@ type SettingsForm = Omit<
 > & {
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   api_key_multi_group_enabled: boolean;
+  api_key_group_quality_routing_enabled: boolean;
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
   channel_monitor_hide_user_ranking: boolean;
@@ -10823,6 +10836,7 @@ const form = reactive<SettingsForm>({
   // Subscription feature switch (user sidebar "My Subscriptions" entry)
   subscription_enabled: true,
   api_key_multi_group_enabled: true,
+  api_key_group_quality_routing_enabled: false,
   // Model Plaza feature switches + description
   model_plaza_enabled: false,
   model_plaza_require_auth: false,
@@ -11892,6 +11906,7 @@ async function loadSettings() {
     form.channel_monitor_hide_user_ranking = Boolean(
       settings.channel_monitor_hide_user_ranking
     );
+    form.api_key_group_quality_routing_enabled = settings.api_key_group_quality_routing_enabled === true;
     form.api_key_multi_group_enabled = settings.api_key_multi_group_enabled !== false;
     form.excel_bps_enabled = settings.excel_bps_enabled !== false;
     form.prism_browser_enabled = Boolean(settings.prism_browser_enabled);
@@ -12663,6 +12678,7 @@ async function saveSettings() {
       // Subscription feature switch
       subscription_enabled: form.subscription_enabled,
       api_key_multi_group_enabled: form.api_key_multi_group_enabled,
+      api_key_group_quality_routing_enabled: form.api_key_group_quality_routing_enabled,
       // Model Plaza feature switches + description
       model_plaza_enabled: form.model_plaza_enabled,
       model_plaza_require_auth: form.model_plaza_require_auth,

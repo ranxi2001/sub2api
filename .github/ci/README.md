@@ -8,6 +8,8 @@
 
 手动 `workflow_dispatch`、`v*` tag 以及安全扫描的每周 schedule 强制执行对应工作流的全部检查，不复用旧结果。安全数据库随时间变化，因此每周安全扫描始终保留。选择器仅使用 `contents: read`、`actions: read`，不创建虚假的成功 check。
 
+2026-12-06 删除 14 份独立 UI 验收工作流、15 个 job，活跃工作流从 151 份减少到 137 份。它们用于组件截图、固定旧版本前后对比或重复前端验收；显式 Vitest 用例已与根 Makefile 的 `FRONTEND_CRITICAL_VITEST` 逐项核对，继续由主前端 CI 执行。浏览器中的布局、交互和旧基线对照改为按需取证，不再随普通 PR 自动运行；取证脚本和测试源码保留。原工作流可从清理前的 production 提交 `acc68be3e3aa885a09dcf200836ed88f04bf9c01` 找回，恢复前核对基线与工具链。主 CI、安全扫描、Release 构建、多机验收和混合后端检查保持原状。
+
 专用回归保留功能路径；共享提示 ID、类型登记和通用翻译由主前端检查覆盖，避免一处文案变更触发多个功能的后端/截图验收。历史 feature 分支 push 入口移除，有 PR 时自动按路径运行；需要独立验收可手动触发。
 
 验证选择器只需：
@@ -39,3 +41,7 @@ python3 -m unittest discover -s .github/ci -p 'test_*.py' -v
 - `shards.json`：四片完整包列表，便于核对漏测或重新平衡。
 
 [Go JSON 事件](https://pkg.go.dev/cmd/test2json)中的 Elapsed 不包含编译和 Runner 排队；命中测试缓存时可能回放之前的耗时，嵌套/并行用例也不能直接累加。评估加速应同时比较 Actions 的排队时间、job/step 墙钟时间及新报告，不能把四分片等同于四倍加速。首阶段保留完整回归，不引入基于依赖图的用例裁剪；慢测试时钟改造、进一步集成分片、Runner 扩容与发布缓存按采集结果另行评估。
+
+## Issue #1177 临时 UI 验收归档
+
+九个临时 UI/固定基线入口及多分组路由的一次性 UI job 收入 [历史归档](../workflow-archive/README.md#issue-1177-客户体验专属验收收尾)，成功候选和 run 在索引中逐项列出。原专属命令的 37 个缺失 spec 去重纳入根 Makefile 的主前端关键集；脚本和测试源码保留。`group-quality-routing.yml` 继续运行原 race 与 benchmark，只移走 UI job 和它的路径触发。主 CI、安全扫描与发布流程不变，#1191 已删除的旧入口不恢复。
