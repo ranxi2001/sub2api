@@ -3593,7 +3593,7 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("billing.minimum_balance_reserve must be non-negative")
 	}
 	if epoch := c.Billing.InflightReservation.AggregationEpoch; len(epoch) > 64 || strings.IndexFunc(epoch, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+		return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", r)
 	}) >= 0 {
 		return fmt.Errorf("billing.inflight_reservation.aggregation_epoch must be empty or at most 64 ASCII letters, digits, hyphens or underscores")
 	}
