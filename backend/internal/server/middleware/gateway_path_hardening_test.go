@@ -102,13 +102,13 @@ func TestStripGatewayVersionPathIsLinear(t *testing.T) {
 	}
 }
 
-// ginChainProbe 记录请求有没有走进 gin 的全局中间件链，以及 Honeypot 有没有出手。
+// ginChainProbe records entry into the global Gin middleware chain.
 type ginChainProbe struct {
 	ran int
 }
 
 // newGatewayPathAliasChainRouter 模拟 SetupRouter 的全局中间件：先记一笔“走进了 gin 链”，
-// 再让带 X-Test-Banned 的请求像被 ipRisk 封禁的 IP 一样直接 403，最后是真实的 Honeypot。
+// X-Test-Banned exercises an earlier global rejection without source-fork-only dependencies.
 func newGatewayPathAliasChainRouter(probe *ginChainProbe) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -154,7 +154,6 @@ func TestGatewayPathAliasUnmatchedPathRunsThroughGinMiddlewareChain(t *testing.T
 		handler.ServeHTTP(w, req)
 
 		require.Equal(t, 1, probe.ran, "诊断是 gin 404 链末端输出的，必须先走完全局中间件")
-		require.False(t, probe.rejected)
 		require.Equal(t, http.StatusNotFound, w.Code)
 		require.Contains(t, w.Header().Get("Content-Type"), "application/json")
 		require.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))

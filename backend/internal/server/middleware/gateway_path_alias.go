@@ -12,39 +12,11 @@ import (
 	"go.uber.org/zap"
 )
 
-// 本文件在 gin 路由匹配之前规范化网关协议路径，容忍客户端把 Base URL 填错。
-// 路由表推导（受支持前缀、版本段位置、模板集合）与匹配逻辑在 gateway_path_index.go，
-// “手写版本片段”的折叠/剥离在 gateway_path_strip.go。
-//
-//  1. 重复版本段折叠：任意受支持前缀（根、/antigravity、/backend-api/codex …）之后
-//     连续重复的同一族版本段折叠成一个：
-//     /v1/v1/messages、/v1/v1/v1/messages、/antigravity/v1/v1/messages、
-//     /antigravity/v1beta/v1beta/models …；不同族（/v1/v1beta）绝不折叠，
-//     /v1beta 永远不会变成 /v1。
-//  2. 无版本段前缀族剥离任意个版本段：/backend-api/codex 的真实路由本身不带版本段
-//     （/backend-api/codex/responses），所以该族里客户端手写的版本段（一个或多个、
-//     v1 或 v1beta）全部剥掉：/backend-api/codex/v1/responses、
-//     /backend-api/codex/v1/v1/responses、/backend-api/codex/v1beta/responses、
-//     /backend-api/codex/v1/v1/v1/responses → /backend-api/codex/responses。
-//  3. 缺版本段补齐：根前缀与各前缀之后漏写版本段的路径补上，且必须真实命中路由：
-//     /messages → /v1/messages、/chat/completions → /v1/chat/completions、
-//     /antigravity/messages → /antigravity/v1/messages。带版本段前缀族（/antigravity）
-//     的补版本段是保守的：只有**原路径完全未命中任何路由**、且补一个版本段后
-//     **唯一命中一条模板**时才补（/antigravity/models/xxx → 唯一命中
-//     /antigravity/v1beta/models/:model）；命中多条或零条一律保持原样 404。
-//
-// 规范写法（/v1/messages、/v1beta/models、/antigravity/v1beta/models、
-// /backend-api/codex/responses）一个字节都不改；真实路由（/antigravity/models）也
-// 一个字节都不改；/api/v1/*、/admin/*、静态资源、/health、SPA 页面（/usage、
-// /dashboard …）同样不会被改写。
-//
-// 规范化只修改 URL.Path，query string、header、body、HTTP method 全部保持原样；
-// 重写之后仍然交给同一个 gin 路由 + 同一套中间件链处理，因此鉴权、限流、计费、
-// 访问日志与直接请求规范路径完全一致，不需要第二套路由或第二套中间件。
-//
-// 只有规范化结果确实命中已注册的网关路由（method 也要一致）时才会重写，
-// 所以 /api/v1/*、/admin/*、/assets/* 等静态资源、/health 探针和 SPA 页面路由
-// 不会被误伤。
+// Normalize registered gateway aliases before Gin routing. The imported index/strip
+// implementation supports several version families, but this fork's HTTP boundary
+// only enables unambiguous v1 aliases; beta/encoded paths retain their old handling.
+// Method, query, headers, body and ResponseWriter are preserved. Rewritten requests
+// enter the original Gin middleware chain once, with no redirect or redispatch.
 
 // gatewayVersionSegmentPrefix 是协议版本段的公共前缀（匹配 v1 / v1beta …，不含 v2）。
 const gatewayVersionSegmentPrefix = "v1"
@@ -204,9 +176,7 @@ func (h *gatewayPathAliasHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		// 破坏浏览器行为。带前缀的拼写错误同样不诊断，不扩散诊断面。
 		//
 		// 诊断不在 gin 之外直接响应：这里只在 context 里留下信息，请求原样进 gin，404 JSON 由
-		// gin 404 链末端的 gatewayPathNotFoundDiagnostic 输出。这样 Recovery、ipRisk、
-		// Honeypot、访问日志对这类请求照常生效（/v1/v1/../../.env 这类扫描器路径会被 Honeypot
-		// 拦下并封禁，被封 IP 也拿不到诊断）。
+		// gin 404 链末端的 gatewayPathNotFoundDiagnostic 输出，保留全局安全与日志中间件。
 		if gatewayUnmatchedDiagnostic(info) && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
 			r = r.WithContext(withGatewayPathDiagnostic(r.Context(), info))
 		}
