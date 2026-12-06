@@ -28,9 +28,9 @@ func IsInitialStaticProxy(p *Proxy, now time.Time) bool {
 
 func validateInitialProxyPool(c OAuthAutoConfig) error {
 	bad := func() error {
-		return infraerrors.BadRequest("OAUTH_INITIAL_PROXY_POOL_INVALID", "Select 1–200 unique static proxy IDs; direct fallback is disabled")
+		return infraerrors.BadRequest("OAUTH_INITIAL_PROXY_POOL_INVALID", "Add unique static proxy IDs to the OAuth account proxy pool; direct fallback is disabled")
 	}
-	if c.AutoProxyEnabled && len(c.StaticProxyIDs) == 0 || len(c.StaticProxyIDs) > 200 {
+	if c.AutoProxyEnabled && len(c.StaticProxyIDs) == 0 {
 		return bad()
 	}
 	seen := map[int64]bool{}

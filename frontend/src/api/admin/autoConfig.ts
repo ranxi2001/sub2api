@@ -49,6 +49,12 @@ export interface AutoConfig {
 export async function getAutoConfig(): Promise<AutoConfig> { return (await apiClient.get('/admin/account-ops/auto-config')).data }
 export async function saveAutoConfig(config: AutoConfig): Promise<AutoConfig> { return (await apiClient.put('/admin/account-ops/auto-config', config)).data }
 
+// The handler merges omitted fields; revision CAS protects changes from other tabs.
+export async function saveOAuthProxyPool(ids: number[], revision: string): Promise<AutoConfig> {
+ return (await apiClient.put('/admin/account-ops/auto-config', { static_proxy_ids: ids, revision })).data
+}
+
+
 export type AutoConfigEventKind = 'config_saved' | 'initial_applied' | 'concurrency_upgraded' | 'failure_cooldown' | 'degradation_applied' | 'oauth429_review_completed'
 export interface AutoConfigEvent {
   id: number

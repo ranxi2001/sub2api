@@ -18,7 +18,7 @@ import TwoFA from '/src/components/account/OpenAITwoFAImport.vue';
 import Toast from '/src/components/common/Toast.vue';import apiClient from '/src/api/client.ts';
 import {i18n,loadLocaleMessages} from '/src/i18n/index.ts';import '/src/style.css';
 await loadLocaleMessages('zh');i18n.global.locale.value='zh';
-createApp({setup(){const enabled=ref(false),ids=ref([]);return ()=>new URLSearchParams(location.search).has('twofa')?h('main',{class:'mx-auto max-w-3xl p-8'},[h('h1',{class:'mb-6 text-2xl font-semibold'},'2FA 登录导入'),h(TwoFA,{importCredential:async()=> 'created'})]):h('main',{class:'mx-auto max-w-3xl p-8'},[h('h1',{class:'mb-6 text-2xl font-semibold'},'OAuth 账户首次配置'),h(Pool,{enabled:enabled.value,modelValue:ids.value,userId:41,'onUpdate:enabled':v=>enabled.value=v,'onUpdate:modelValue':v=>ids.value=v}),h('button',{'data-testid':'exhaust-pool',class:'btn btn-secondary mt-4',onClick:()=>apiClient.post('/admin/openai/refresh-token',{}).catch(()=>{})},'模拟 IP 池耗尽'),h(Toast)])}}).use(i18n).use(createPinia()).mount('#app');</script>`
+createApp({setup(){const enabled=ref(false),ids=ref([11,12]);return ()=>new URLSearchParams(location.search).has('twofa')?h('main',{class:'mx-auto max-w-3xl p-8'},[h('h1',{class:'mb-6 text-2xl font-semibold'},'2FA 登录导入'),h(TwoFA,{importCredential:async()=> 'created'})]):h('main',{class:'mx-auto max-w-3xl p-8'},[h('h1',{class:'mb-6 text-2xl font-semibold'},'OAuth 账户首次配置'),h(Pool,{enabled:enabled.value,modelValue:ids.value,userId:41,'onUpdate:enabled':v=>enabled.value=v,'onUpdate:modelValue':v=>ids.value=v}),h('button',{'data-testid':'exhaust-pool',class:'btn btn-secondary mt-4',onClick:()=>apiClient.post('/admin/openai/refresh-token',{}).catch(()=>{})},'模拟 IP 池耗尽'),h(Toast)])}}).use(i18n).use(createPinia()).mount('#app');</script>`
 process.chdir(frontend)
 const server = await createServer({ root: frontend, configFile: false, envFile: false,
  define: { __INTLIFY_JIT_COMPILATION__: true, 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('/api/v1') },
@@ -49,9 +49,8 @@ try {
  await page.getByTestId('auto-proxy-enabled').waitFor()
  await page.screenshot({ path: path.join(output, 'disabled.png') })
  await page.getByTestId('auto-proxy-enabled').check()
- await page.getByTestId('static-proxy-11').check(); await page.getByTestId('static-proxy-12').check()
- assert.equal(await page.getByTestId('oauth-usage-11').innerText(), '0')
- assert.equal(await page.getByTestId('oauth-usage-12').innerText(), '3')
+ await page.getByTestId('manage-oauth-pool').waitFor()
+ assert.equal(await page.locator('input[type=checkbox]').count(), 1)
  await page.screenshot({ path: path.join(output, 'selected.png') })
  await page.setViewportSize({ width: 390, height: 844 })
  await page.screenshot({ path: path.join(output, 'mobile.png') })
