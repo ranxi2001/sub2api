@@ -10,6 +10,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	servermiddleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,7 +19,9 @@ import (
 // /api/admin/usage 这类路径折叠/补齐到真实的管理路由上。这些路由的路径里都带 usage、models
 // 之类的网关端点词，修复前全部会被改写后命中管理 handler。
 func TestGatewayPathAliasDoesNotRewriteRealAdminRoutes(t *testing.T) {
-	router := buildFullAdminRouteTree(t, stepUpProbe())
+	router := gin.New()
+	deny := func(c *gin.Context) { c.AbortWithStatus(http.StatusUnauthorized) }
+	RegisterAdminRoutes(router.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{}}, servermiddleware.AdminAuthMiddleware(deny), servermiddleware.AuditLogMiddleware(deny), servermiddleware.StepUpAuthMiddleware(deny), nil, nil)
 	probe := &gatewayPathAliasAuthProbe{}
 	RegisterGatewayRoutes(
 		router,

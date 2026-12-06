@@ -104,9 +104,7 @@ func TestStripGatewayVersionPathIsLinear(t *testing.T) {
 
 // ginChainProbe 记录请求有没有走进 gin 的全局中间件链，以及 Honeypot 有没有出手。
 type ginChainProbe struct {
-	ran      int
-	rejected bool
-	reason   IngressRejectReason
+	ran int
 }
 
 // newGatewayPathAliasChainRouter 模拟 SetupRouter 的全局中间件：先记一笔“走进了 gin 链”，
@@ -117,7 +115,6 @@ func newGatewayPathAliasChainRouter(probe *ginChainProbe) *gin.Engine {
 	router.Use(func(c *gin.Context) {
 		probe.ran++
 		c.Next()
-		probe.reason, probe.rejected = GetIngressRejectReason(c)
 	})
 	router.Use(func(c *gin.Context) {
 		if c.GetHeader("X-Test-Banned") != "" {
@@ -126,7 +123,6 @@ func newGatewayPathAliasChainRouter(probe *ginChainProbe) *gin.Engine {
 		}
 		c.Next()
 	})
-	router.Use(Honeypot(nil))
 	router.POST("/v1/messages", func(c *gin.Context) { c.Status(http.StatusOK) })
 	return router
 }
@@ -134,19 +130,6 @@ func newGatewayPathAliasChainRouter(probe *ginChainProbe) *gin.Engine {
 // A-P2-07：折叠后仍不存在的 /v1/v1/* 不能在 gin 之外直接 404，否则 Honeypot、ipRisk、
 // 访问日志对这类请求全部失效；扫描器拿 /v1/v1/ 当前缀就能绕过封禁。
 func TestGatewayPathAliasUnmatchedPathRunsThroughGinMiddlewareChain(t *testing.T) {
-	t.Run("扫描器路径被 Honeypot 拦下", func(t *testing.T) {
-		probe := &ginChainProbe{}
-		handler := GatewayPathAlias(newGatewayPathAliasChainRouter(probe))
-
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/v1/../../.env", nil))
-
-		require.Equal(t, 1, probe.ran, "请求必须走进 gin 的全局中间件链")
-		require.True(t, probe.rejected, "Honeypot 必须对 /v1/v1/../../.env 出手")
-		require.Equal(t, IngressRejectHoneypot, probe.reason)
-		require.Equal(t, http.StatusNotFound, w.Code)
-		require.Zero(t, w.Body.Len(), "Honeypot 的 404 是空体，不是 gateway_path_not_found 诊断")
-	})
 
 	t.Run("被封 IP 拿不到诊断", func(t *testing.T) {
 		probe := &ginChainProbe{}

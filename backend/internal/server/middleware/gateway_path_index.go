@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/ipnotice"
 	"github.com/gin-gonic/gin"
 )
 
@@ -37,7 +36,7 @@ const maxGatewayVersionSegments = 16
 // 协议端点段（messages、responses、chat、models、videos …）。
 //
 // 只看端点词不够：面板 API 里同样有 usage、models 这类词（/api/v1/admin/usage），
-// 所以 newGatewayRouteIndex 还要求路径属于网关族（ipnotice.IsGatewayBusinessPath）。
+// 所以 newGatewayRouteIndex 还要求路径属于网关族（isGatewayAliasRoute）。
 var gatewayEndpointSegments = map[string]bool{
 	"messages":       true,
 	"count_tokens":   true,
@@ -145,7 +144,7 @@ func newGatewayRouteIndex(router *gin.Engine) gatewayRouteIndex {
 		// 但它们不是网关协议路径，不能成为别名的改写目标（改写后鉴权虽然照常生效，
 		// 别名索引也不该吃面板前缀）。网关族的判定与 IP 共享检测共用同一份清单
 		// （网关前缀 + 根别名），不在这里另维护一套字符串。
-		if !ipnotice.IsGatewayBusinessPath(route.Path) {
+		if !isGatewayAliasRoute(route.Path) {
 			continue
 		}
 		segments := splitGatewayPathSegments(route.Path)
@@ -780,4 +779,21 @@ func gatewayIndexDebugString(index gatewayRouteIndex) string {
 	sort.Strings(versionRoots)
 	fmt.Fprintf(&builder, "version roots=%v", versionRoots)
 	return builder.String()
+}
+
+// isGatewayAliasRoute limits the registry to protocol namespaces and explicit root
+// aliases. Adapted from ipnotice.IsGatewayBusinessPath in the source fork; this
+// fork has no ipnotice package. The actual method/path must also be registered.
+func isGatewayAliasRoute(path string) bool {
+	for _, prefix := range []string{"/v1/", "/v1beta/", "/antigravity/", "/backend-api/codex/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	for _, root := range []string{"/responses", "/alpha/search", "/models", "/messages", "/chat/completions", "/embeddings", "/images/generations", "/images/edits", "/images/tasks", "/videos", "/tts", "/stt", "/custom-voices", "/realtime", "/web_search", "/x_search"} {
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return true
+		}
+	}
+	return false
 }

@@ -1,100 +1,24 @@
-# 各客户端 Base URL 填法与 /v1 前缀兼容规则
+# 网关 Base URL 容错
 
-> 适用范围：本仓库（sub2api）自带的 API 网关。目标读者是配置客户端的中转用户与排障人员。
-> 结论先行：Base URL 填 `https://kedaya.ai` 或 `https://kedaya.ai/v1` **都能用**；多写几个 `/v1`、
-> 或者一个 `/v1` 都不写，服务端也会自动纠正到规范路径。
+推荐 Anthropic SDK / Claude Code 使用 `https://your-gateway.example`，OpenAI SDK 使用 `https://your-gateway.example/v1`。Gemini 保持明确的 `/v1beta` 路径。反向代理须把原始请求交给应用；代理自行拒绝或重定向的请求无法在应用层修复。
 
-## 1. 为什么会有这个坑
+应用在 Gin 匹配路由前默认启用以下兼容，无新增设置：
 
-不同协议的客户端对 Base URL 的约定不一样：
+| 客户端路径 | 已注册且方法一致时的目标 |
+| --- | --- |
+| `/messages` | `/v1/messages` |
+| `/chat/completions` | `/v1/chat/completions` |
+| `/v1/v1/responses` | `/v1/responses` |
+| `/v1/v1//messages/` | `/v1/messages` |
+| `/antigravity/v1/v1/messages` | `/antigravity/v1/messages` |
+| `/backend-api/codex/v1/responses` | `/backend-api/codex/responses` |
 
-- **Anthropic SDK / Claude Code**：Base URL 应该是**裸域名**，客户端自己拼 `/v1/messages`；
-- **OpenAI SDK / 多数 OpenAI 兼容客户端**：Base URL 通常要**带 `/v1`**，客户端再拼 `/chat/completions`。
+只对白名单协议路径进行别名处理，目标路径必须存在于实际路由表。HTTP 方法、query、headers、body 保持不变，请求只进入一次原路由的鉴权、限制、调度和计费链；不重定向 POST，不重试，不增加一次上游请求。SSE 的 Flush 与 WebSocket 的 Hijack 接口保持原样。
 
-用户在同一个网关里混用两种填法，就会出现 Base URL 已经带了 `/v1`、客户端又拼一次，请求变成
-`POST /v1/v1/messages`；或者按 OpenAI 习惯填了带 `/v1` 的地址去跑 Anthropic 协议，少拼/多拼都会 404。
+不会更改 `/api/v1`、管理接口、内部接口、静态资源、SPA 页面（包括 `/usage`）、任何含 `/v1beta` 的路径，也不会将缺版本路径推断为 Gemini 路径。未知路径保持原来的路由处理；重复 `/v1` 的未知端点可在 Gin 404 链内返回 `gateway_path_not_found` 提示。原始路径保存在请求 context 和访问日志的 `gateway_original_path` 中，别名诊断不记录 query 或 body。
 
-服务端现在对这两种错法都做了容错：**网关协议路径的 `/v1` 前缀个数不再敏感**。
+拒绝将百分号编码、非空 RawPath、`.` / `..`、反斜杠、控制字符或混合版本解释为别名，交给现有路由和安全链处理。不会修复路径穿越，也不会折叠模型 ID 或 Responses 子路径里的版本段。超过 2048 字节或超过 16 个版本段不规范化。非网关路径保留原有尾斜杠、404、CORS 与 SPA 行为。
 
-## 2. 服务端兼容规则
+此改动无数据库迁移；回滚代码后，依赖这些别名的客户端会恢复原来的 404 或尾斜杠重定向行为。测试覆盖真实路由和鉴权失败契约，以及离线 SSE/WS 接口保留；不代表已完成真实供应商、付费请求或生产验证。
 
-网关会在路由匹配之前规范化请求路径（只改路径，不改 query string、header、body、HTTP method），
-然后仍走同一套 `/v1` 路由和同一套中间件（鉴权、限流、计费、日志与直接请求规范路径完全一致）。
-
-| 请求路径 | 规范化结果 | 说明 |
-| --- | --- | --- |
-| `/v1/messages` | `/v1/messages` | 规范写法 |
-| `/v1/v1/messages` | `/v1/messages` | Base URL 带了 `/v1`，客户端又拼一次（最常见） |
-| `/v1/v1/v1/messages` | `/v1/messages` | 多写两次 |
-| `/v1/v1/v1/v1/v1/v1/messages` | `/v1/messages` | 连续 6 个 `/v1` 也照样折叠，前缀个数不设上限 |
-| `/messages` | `/v1/messages` | 完全没写 `/v1`（Anthropic 习惯填裸域名） |
-
-覆盖的网关协议根路径（含子路径）以网关实际注册的路由为准，主要包括：
-
-`messages`、`messages/count_tokens`、`responses`（含 `/responses/*` 子路径）、`chat/completions`、
-`models`、`models/:model`、`embeddings`、`images/*`、`videos/*`、`tools/*`、`alpha/search`、
-`tts`、`stt`、`custom-voices/*`、`realtime`、`web_search`、`x_search`、`live`、`usage`、`systemone`。
-
-**不会被误伤的路径**：
-
-- `/api/v1/*`（后台管理 API，与网关 `/v1` 无关）；
-- `/v1beta/*`（Gemini 原生 API，前缀是 `/v1beta` 而不是 `/v1`）；
-- `/admin/*`、静态资源（`/assets/*` 等）、`/health`、`/readyz` 探针；
-- SPA 页面路由，包括与网关同名的 `/usage` 页面（只有显式 `/v1/usage` 或 `/v1/v1/usage` 才走网关）。
-
-**诊断友好**：折叠后仍然不存在的 `/v1/v1/*` 子路径会返回 JSON 404（不是空 404），例如：
-
-```json
-{
-  "error": {
-    "type": "invalid_request_error",
-    "code": "gateway_path_not_found",
-    "message": "Gateway path \"/v1/v1/messages/typo\" does not exist after collapsing duplicated /v1 prefixes to \"/v1/messages/typo\".",
-    "hint": "Base URL 请填写 https://kedaya.ai（Anthropic SDK / Claude Code 推荐）或 https://kedaya.ai/v1（OpenAI SDK 推荐）；重复的 /v1 前缀会被自动折叠为单个 /v1，但 /v1/messages/typo 不在网关支持的协议路径内，请检查路径是否拼错。",
-    "original_path": "/v1/v1/messages/typo",
-    "normalized_path": "/v1/messages/typo"
-  }
-}
-```
-
-## 3. 各客户端推荐填法
-
-| 客户端 / SDK | 推荐 Base URL | 说明 |
-| --- | --- | --- |
-| Anthropic SDK（Python / TypeScript） | `https://kedaya.ai` | SDK 自己拼 `/v1/messages`；填 `https://kedaya.ai/v1` 也能用（服务端折叠重复前缀） |
-| Claude Code（`ANTHROPIC_BASE_URL`） | `https://kedaya.ai` | 同上；`ANTHROPIC_BASE_URL` 填裸域名最稳 |
-| OpenAI SDK（Python / Node，`base_url`） | `https://kedaya.ai/v1` | SDK 拼 `/chat/completions`；填裸域名也能用（服务端补 `/v1`） |
-| OpenAI SDK 使用 Responses API | `https://kedaya.ai/v1` | 请求落到 `/v1/responses`；裸域名同样可用 |
-| Cursor（OpenAI 兼容自定义 API） | `https://kedaya.ai/v1` | 需要填写完整 `/v1` 的客户端，按 OpenAI 习惯 |
-| Codex CLI / Codex app | `https://kedaya.ai/v1` | 模型发现与 Responses 请求都走 `/v1/*`；`/backend-api/codex/*` 是 Codex 专用直达入口，不是 Base URL |
-| Gemini SDK / CLI | `https://kedaya.ai` | 走 `/v1beta/*`，不能写成 `.../v1`（`/v1beta` 不是 `/v1`，服务端不会改写） |
-| 其他 OpenAI 兼容客户端 | 先按 `https://kedaya.ai/v1` 填 | 填错成裸域名或多写 `/v1` 也会被自动纠正，不需要改配置 |
-
-> 一句话记法：**Anthropic 系填裸域名，OpenAI 系填 `/v1`；填反了或多写了也能用，但推荐按上表填。**
-
-## 4. 排障与统计
-
-服务端为每一次路径规范化记一条 **Info** 级结构化日志（不刷 WARN/ERROR）：
-
-字段：`component=gateway.path_alias`、`rule`（`duplicate_version_prefix` / `missing_version_prefix`）、
-`original_path`、`normalized_path`、`duplicate_v1_prefixes`、`method`、`user_agent`。
-
-同时访问日志（`component=http.access`）会带上 `gateway_original_path`、`gateway_path_alias_rule`
-（必要时含 `duplicate_v1_prefixes`），可以直接按 `user_agent` / `gateway_original_path` 统计：
-
-- 哪些客户端把 Base URL 填成了带 `/v1` 的形式（`duplicate_version_prefix`）；
-- 哪些客户端完全没带 `/v1`（`missing_version_prefix`）。
-
-排查步骤：
-
-1. 用 `curl -i -X POST https://kedaya.ai/v1/v1/messages` 看是否返回 `401`（说明路由已命中、只是缺 Key）；
-   返回 `404` + `gateway_path_not_found` 说明子路径写错，按 `hint` 修正。
-2. 服务端日志按 `component=gateway.path_alias` 过滤，看 `original_path` 与 `normalized_path`。
-3. 折叠规则是 Go 层实现的，本地运行、IP 直连端口与经过反向代理的行为完全一致，不依赖 nginx 改写。
-
-## 5. 实现位置
-
-- `backend/internal/server/middleware/gateway_path_alias.go`：路径规范化 handler（纯函数折叠 + 路由命中校验 + 诊断 JSON + 日志）。
-- `backend/internal/server/http.go`：在 `ProvideHTTPServer` 里把 gin 引擎包进规范化 handler，确保所有入口（含直连端口）生效。
-- `backend/internal/server/middleware/logger.go`：访问日志补充 `gateway_original_path` 等字段。
-- 单测：`gateway_path_alias_test.go`（middleware / routes / server 三层，覆盖 0/1/2/3/6 个 `/v1` 前缀、query/header/body 保留、反证不误伤）。
+实现复用自 [kiss-kedaya/sub2api](https://github.com/kiss-kedaya/sub2api) 的 #569、#578、#579、#587、#612 和 #876；来源 commit 与本 fork 的范围调整记录在 PR 中。

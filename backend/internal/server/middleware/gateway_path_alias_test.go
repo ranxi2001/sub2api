@@ -208,14 +208,12 @@ func TestGatewayPathAliasFoldsRepeatedVersionSegmentsAfterPrefix(t *testing.T) {
 		{"/antigravity/v1/messages", "", "", 0, `{"model":"gemini-3-pro"}`},
 		{"/antigravity/v1/v1/messages", "/antigravity/v1/messages", "/antigravity/v1", 2, `{"model":"gemini-3-pro"}`},
 		{"/antigravity/v1/v1/v1/messages", "/antigravity/v1/messages", "/antigravity/v1", 3, `{"model":"gemini-3-pro"}`},
-		{"/antigravity/v1beta/v1beta/models", "/antigravity/v1beta/models", "/antigravity/v1beta", 2, ``},
 		{"/antigravity/v1beta/models", "", "", 0, ``},
 		// /backend-api/codex 前缀：真实路由不带版本段，多写的任意个版本段都剥掉。
 		{"/backend-api/codex/v1/v1/responses", "/backend-api/codex/responses", "/backend-api/codex/v1", 2, `{"model":"gpt-5"}`},
 		{"/backend-api/codex/v1/v1/v1/responses", "/backend-api/codex/responses", "/backend-api/codex/v1", 3, `{"model":"gpt-5"}`},
 		// 只写一遍版本段（真实路由不带版本段）：
 		{"/backend-api/codex/v1/responses", "/backend-api/codex/responses", "/backend-api/codex/v1", 1, `{"model":"gpt-5"}`},
-		{"/backend-api/codex/v1beta/responses", "/backend-api/codex/responses", "/backend-api/codex/v1beta", 1, `{"model":"gpt-5"}`},
 
 		{"/backend-api/codex/responses", "", "", 0, `{"model":"gpt-5"}`},
 	}
@@ -592,8 +590,6 @@ func TestGatewayPathAliasCodexPrefixStripsAnyVersionCount(t *testing.T) {
 		{"/backend-api/codex/v1/responses", "/backend-api/codex/responses", "/backend-api/codex/v1", 1},
 		{"/backend-api/codex/v1/v1/responses", "/backend-api/codex/responses", "/backend-api/codex/v1", 2},
 		{"/backend-api/codex/v1/v1/v1/responses", "/backend-api/codex/responses", "/backend-api/codex/v1", 3},
-		{"/backend-api/codex/v1beta/responses", "/backend-api/codex/responses", "/backend-api/codex/v1beta", 1},
-		{"/backend-api/codex/v1beta/v1beta/responses", "/backend-api/codex/responses", "/backend-api/codex/v1beta", 2},
 	}
 	for _, tc := range cases {
 		t.Run(strings.ReplaceAll(tc.path, "/", "_"), func(t *testing.T) {

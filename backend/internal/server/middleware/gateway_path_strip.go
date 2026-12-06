@@ -176,6 +176,13 @@ func (idx gatewayRouteIndex) stripGatewayVersionPath(method string, segments []s
 // applyStripCandidate 按候选改写路径并校验是否命中路由。直接在段数组上匹配，
 // 不把整条路径 Join 成字符串再 Split 回来（每个候选各一次，路径越长越贵）。
 func (idx gatewayRouteIndex) applyStripCandidate(method string, segments []string, candidate gatewayStripCandidate) bool {
+	// A version-like model ID or Responses suffix is data, not a Base URL prefix.
+	prefix := strings.Join(segments[:candidate.start], "/")
+	family := strings.TrimPrefix(prefix+"/"+candidate.spec.family, "/")
+	if _, ok := idx.versionedPrefix[family]; !ok && !idx.isVersionlessPrefixFamily(prefix) {
+		return false
+	}
+
 	normalizedSegments := make([]string, 0, len(segments))
 	normalizedSegments = append(normalizedSegments, segments[:candidate.start]...)
 	normalizedSegments = append(normalizedSegments, candidate.replace...)

@@ -22,7 +22,7 @@ func TestProvideHTTPServerAppliesGatewayPathAlias(t *testing.T) {
 		c.String(http.StatusOK, "canonical")
 	})
 
-	srv := ProvideHTTPServer(&config.Config{}, router)
+	srv := ProvideHTTPServer(&config.Config{}, router, NewLifecycle())
 	require.NotNil(t, srv.Handler)
 
 	for _, requestPath := range []string{

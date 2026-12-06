@@ -180,6 +180,12 @@ func (h *gatewayPathAliasHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	path := r.URL.Path
+	// Do not reinterpret percent-encoded paths, traversal, other API versions,
+	// oversized paths or administrative namespaces. Leave their existing handling intact.
+	if !safeGatewayAliasPath(path) || r.URL.RawPath != "" || strings.Contains(r.URL.EscapedPath(), "%") {
+		h.next.ServeHTTP(w, r)
+		return
+	}
 	if h.index.isFastPassthrough(r.Method, path) {
 		h.next.ServeHTTP(w, r)
 		return
@@ -211,6 +217,11 @@ func (h *gatewayPathAliasHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *gatewayPathAliasHandler) rewriteAndServe(w http.ResponseWriter, r *http.Request, info gatewayPathAliasInfo) {
+	if !safeGatewayAliasPath(info.Normalized) {
+		h.next.ServeHTTP(w, r)
+		return
+	}
+	info.Original = r.URL.Path
 	ctx := withGatewayPathAliasInfo(r.Context(), info)
 	logGatewayPathNormalized(ctx, r, info)
 
@@ -330,4 +341,29 @@ func sanitizeGatewayHost(r *http.Request) string {
 		}
 	}
 	return host
+}
+
+// safeGatewayAliasPath rejects ambiguous inputs from the alias layer. In particular
+// model IDs and catch-all suffixes must never be cleaned as traversal paths.
+func safeGatewayAliasPath(path string) bool {
+	if len(path) == 0 || len(path) > maxGatewayCleanPathBytes || strings.ContainsAny(path, "%\\?#") {
+		return false
+	}
+	cleaned := collapseGatewaySlashes(path)
+	for _, prefix := range []string{"/api", "/admin", "/assets", "/internal"} {
+		if cleaned == prefix || strings.HasPrefix(cleaned, prefix+"/") {
+			return false
+		}
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "." || segment == ".." || segment == "v1beta" || segment == "v1alpha" || segment == "beta" {
+			return false
+		}
+		for _, b := range []byte(segment) {
+			if b < 0x20 || b == 0x7f {
+				return false
+			}
+		}
+	}
+	return true
 }
