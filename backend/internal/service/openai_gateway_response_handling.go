@@ -2285,7 +2285,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	// WriteFilteredHeaders copied from the upstream.
 	if isEventStreamResponse(resp.Header) {
 		contentType = "application/json"
-		c.Header("Content-Type", contentType)
+		c.Writer.Header().Set("Content-Type", contentType)
 	}
 
 	body = cleanOpenAIRecoveryDisplayPayload(body)
