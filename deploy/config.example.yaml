@@ -1066,6 +1066,9 @@ concurrency:
 # 数据库配置 (PostgreSQL)
 # =============================================================================
 database:
+  # apply 保持启动自动迁移；validate 只读检查迁移历史后再启动业务。
+  # 独立迁移/多节点示例：docs/DATABASE_MIGRATIONS.md
+  migration_mode: "apply"
   # Database host address
   # 数据库主机地址
   host: "localhost"

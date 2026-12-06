@@ -688,6 +688,21 @@ describe('ModelWhitelistSelector', () => {
     wrapper.unmount()
   })
 
+  it('does not overwrite a whitelist edited while discovery is pending', async () => {
+    const pending = deferred<any>()
+    syncUpstreamModels.mockReturnValue(pending.promise)
+    const wrapper = mountSelector({ platform: 'openai', accountId: 1, modelValue: ['old'] })
+    const sync = wrapper.vm.syncUpstreamModels()
+    await wrapper.setProps({ modelValue: ['manual-choice'], modelMappings: [{ from: 'alias', to: 'manual-choice' }] })
+    pending.resolve({ models: ['upstream-new'], discovery_source: 'upstream' })
+    await sync
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('update:modelMappings')).toBeUndefined()
+    expect(wrapper.vm.isSyncingUpstream).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps the public busy flag on the newer sync when an older account sync settles', async () => {
     const first = deferred<any>()
     const second = deferred<any>()

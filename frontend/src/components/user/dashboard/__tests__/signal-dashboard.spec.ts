@@ -4,7 +4,6 @@ import { defineComponent, ref } from 'vue'
 import type { UserDashboardStats } from '@/api/usage'
 import type { PlatformQuotaItem, UsageLog } from '@/types'
 import { applySiteTheme, DEFAULT_SITE_THEME, setColorModePreference, setThemePreset } from '@/composables/useSiteTheme'
-import { paletteHex } from '@/theme/palettes'
 
 const preferredMotion = ref('no-preference')
 const canUseBatchImage = ref(false)
@@ -188,10 +187,10 @@ describe('SIGNAL dashboard accounting and access contracts', () => {
     setThemePreset('orange')
     setColorModePreference('light')
     await flushPromises()
-    expect(doughnut.props('data').datasets[0].backgroundColor[0]).toBe(paletteHex('orange', 700))
+    expect(doughnut.props('data').datasets[0].backgroundColor[0]).toBe('#f97316')
     setColorModePreference('dark')
     await flushPromises()
-    expect(doughnut.props('data').datasets[0].backgroundColor[0]).toBe(paletteHex('orange', 400))
+    expect(doughnut.props('data').datasets[0].backgroundColor[0]).toBe('#fb923c')
     expect(doughnut.props('data').datasets[0].data).toEqual([42])
     expect(wrapper.props('startDate')).toBe('2026-12-01')
     expect(wrapper.emitted('refresh')).toBeUndefined()

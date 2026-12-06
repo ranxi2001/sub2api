@@ -965,6 +965,8 @@ type GatewayService struct {
 	userGroupRateCache    *gocache.Cache
 	userGroupRateSF       singleflight.Group
 	modelsListCache       *gocache.Cache
+	modelCatalogMu        sync.RWMutex
+	modelsListGeneration  uint64
 	modelsListCacheTTL    time.Duration
 	settingService        *SettingService
 	responseHeaderFilter  *responseheaders.CompiledHeaderFilter
@@ -1049,6 +1051,11 @@ func NewGatewayService(
 	}
 	if compositeResolver != nil {
 		compositeResolver.SetModelOwnershipResolver(svc.resolveCompositeModelOwnership)
+	}
+	if schedulerSnapshot != nil {
+		schedulerSnapshot.RegisterBucketInvalidationListener(func(groupID *int64) {
+			svc.InvalidateAvailableModelsCache(groupID, "")
+		})
 	}
 	svc.userGroupRateResolver = newUserGroupRateResolver(
 		userGroupRateRepo,
@@ -1603,6 +1610,9 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 
 func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
 	cacheKey := modelsListCacheKey(groupID, platform)
+	s.modelCatalogMu.RLock()
+	generation := s.modelsListGeneration
+	s.modelCatalogMu.RUnlock()
 	if s.modelsListCache != nil {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
 			if models, ok := cached.([]string); ok {
@@ -1627,7 +1637,9 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	}
 
 	models := availableModelsFromAccounts(accounts, groupID, platform)
-	if s.modelsListCache != nil {
+	s.modelCatalogMu.RLock()
+	defer s.modelCatalogMu.RUnlock()
+	if s.modelsListCache != nil && generation == s.modelsListGeneration {
 		s.modelsListCache.Set(cacheKey, cloneModelCatalogSlice(models), s.modelsListCacheTTL)
 		modelsListCacheStoreTotal.Add(1)
 	}
@@ -1835,6 +1847,9 @@ func (s *GatewayService) InvalidateAvailableModelsCache(groupID *int64, platform
 	if s == nil || s.modelsListCache == nil {
 		return
 	}
+	s.modelCatalogMu.Lock()
+	defer s.modelCatalogMu.Unlock()
+	s.modelsListGeneration++
 	s.invalidateCompositeModelOwnershipCache(groupID)
 
 	normalizedPlatform := strings.TrimSpace(platform)

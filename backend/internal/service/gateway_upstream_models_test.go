@@ -118,7 +118,16 @@ func TestGatewayUpstreamModelsFailureKeepsMapping(t *testing.T) {
 		repo.account.Credentials["upstream_kind"] = "new_api"
 		upstream.resp.Body = io.NopCloser(strings.NewReader(body))
 		catalog, err := svc.SyncUpstreamModelCatalogWithOptions(context.Background(), repo.account, UpstreamModelSyncOptions{Apply: true})
-		require.True(t, err != nil || catalog.Skipped == "unverified_catalog")
+		if body == `{"data":[]}` {
+			require.NoError(t, err)
+			require.Equal(t, "empty", catalog.Skipped)
+		} else if body == `not-json` {
+			require.Error(t, err)
+		} else {
+			require.NoError(t, err)
+			require.Equal(t, "unverified_catalog", catalog.Skipped)
+		}
+		require.Nil(t, repo.mapping, "failed or empty discovery must preserve the manual mapping")
 		require.Zero(t, repo.applyCalls)
 	}
 }

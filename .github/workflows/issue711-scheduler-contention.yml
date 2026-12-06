@@ -91,6 +91,12 @@ jobs:
           git fetch --no-tags --depth=1 origin "$baseline"
           git show "$baseline:$target" > "$target"
           test "$(git hash-object "$target")" = "$expected"
+          if [ "$MODE" = red-retirement ]; then
+            # Only restore the compile surface added after the fixed RED blob;
+            # do not transplant candidate scheduler behavior into the baseline.
+            cp .github/fixtures/issue711/model_catalog_compat.go.txt backend/internal/service/issue711_model_catalog_compat_test.go
+            sha256sum backend/internal/service/issue711_model_catalog_compat_test.go > evidence/catalog-compat.sha256
+          fi
           printf '%s %s %s\n' "$baseline" "$target" "$expected" | tee evidence/baseline.txt
           git diff --stat
       - name: Exact head unit safety and race checks
