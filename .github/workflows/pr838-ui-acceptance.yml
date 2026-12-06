@@ -65,10 +65,12 @@ jobs:
           mkdir -p "$EVIDENCE_DIR"
           git rev-parse HEAD > "$EVIDENCE_DIR/candidate.txt"
           git -C .pr838-baseline rev-parse HEAD > "$EVIDENCE_DIR/baseline.txt"
-          cmp frontend/package.json .pr838-baseline/frontend/package.json
-          cmp frontend/pnpm-lock.yaml .pr838-baseline/frontend/pnpm-lock.yaml
           pnpm --dir frontend install --frozen-lockfile
-          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" .pr838-baseline/frontend/node_modules
+          if cmp -s frontend/package.json .pr838-baseline/frontend/package.json && cmp -s frontend/pnpm-lock.yaml .pr838-baseline/frontend/pnpm-lock.yaml; then
+            ln -s "$GITHUB_WORKSPACE/frontend/node_modules" .pr838-baseline/frontend/node_modules
+          else
+            pnpm --dir .pr838-baseline/frontend install --frozen-lockfile
+          fi
           bash .github/scripts/ci-ubuntu-mirrors.sh
           # The mirror transport stalled for the whole job while installing
           # Chromium dependencies. Use the signed Ubuntu archive directly for
@@ -175,8 +177,6 @@ jobs:
           printf 'SUB2API_PLAYWRIGHT_MODULE=%s/gateway-models-browser/node_modules/playwright/index.mjs\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
           test "$(git -C .gateway-models-baseline rev-parse HEAD)" = "$BASELINE"
-          cmp frontend/package.json .gateway-models-baseline/frontend/package.json
-          cmp frontend/pnpm-lock.yaml .gateway-models-baseline/frontend/pnpm-lock.yaml
       - name: Prepare locked frontend and isolated browser on remote runner only
         run: |
           set -euo pipefail
@@ -223,7 +223,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" .gateway-models-baseline/frontend/node_modules
+          if cmp -s frontend/package.json .gateway-models-baseline/frontend/package.json && cmp -s frontend/pnpm-lock.yaml .gateway-models-baseline/frontend/pnpm-lock.yaml; then
+            ln -s "$GITHUB_WORKSPACE/frontend/node_modules" .gateway-models-baseline/frontend/node_modules
+          else
+            pnpm --dir .gateway-models-baseline/frontend install --frozen-lockfile
+          fi
           node .github/scripts/pr838-ui-build.mjs 2>&1 | tee "$EVIDENCE_DIR/build.log"
       - name: Real dialog transitions with canonical synthetic API fixtures
         if: ${{ !cancelled() && steps.gateway-build.outcome == 'success' }}
