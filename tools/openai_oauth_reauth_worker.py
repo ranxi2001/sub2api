@@ -1159,8 +1159,8 @@ def _session_studio_result(response: Any) -> dict[str, Any]:
 
 
 def process_session_studio_claim(api: WorkerAPI, claim: dict[str, Any]) -> None:
-    if claim.get("proxy_required") is True:
-        raise WorkerError("remote_2fa_proxy_unsupported")
+    # Remote authorization does not inherit local-egress requirements. The
+    # backend binds the account before accepting the returned credentials.
     task_id = int(claim.get("task_id") or 0)
     account_id = int(claim.get("account_id") or 0)
     email = str(claim.get("login_email") or "").strip()
