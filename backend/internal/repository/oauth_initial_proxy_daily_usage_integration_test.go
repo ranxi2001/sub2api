@@ -98,9 +98,9 @@ func TestInitialProxyUnusedRandomChoiceIgnoresExistingBindings(t *testing.T) {
 		seen[*a.ProxyID] = true
 	}
 	require.Len(t, seen, 2, "all unused IPs participate even when historical bindings differ")
-	// Domain entries cannot cause inet casts to fail in the IP management list.
+	// Domains and interface-scoped IPv6 cannot break the IP management list.
 	repo := newProxyRepositoryWithSQL(integrationEntClient, integrationDB)
-	counts, err := repo.initialOAuthDailyCounts(ctx, []*dbent.Proxy{{ID: 999, Host: "proxy.example.test"}})
+	counts, err := repo.initialOAuthDailyCounts(ctx, []*dbent.Proxy{{ID: 999, Host: "proxy.example.test"}, {ID: 1000, Host: "fe80::1%eth0"}})
 	require.NoError(t, err)
 	require.Empty(t, counts)
 }

@@ -76,7 +76,9 @@ func (r *proxyRepository) initialOAuthDailyCounts(ctx context.Context, proxies [
 	var ips []string
 	for _, p := range proxies {
 		ip, err := netip.ParseAddr(strings.TrimSpace(p.Host))
-		if err != nil {
+		// Interface-scoped addresses are valid netip values but PostgreSQL inet
+		// cannot represent their zone. They are not eligible static pool IPs.
+		if err != nil || ip.Zone() != "" {
 			continue
 		}
 		key := ip.Unmap().String()
