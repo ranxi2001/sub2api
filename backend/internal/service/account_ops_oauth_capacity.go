@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -138,7 +139,7 @@ func (s *AccountOpsService) oauthCapacityAccount(ctx context.Context, a *Account
 		}
 	}
 	if weekly.Status == "ok" && weekly.UsedPercent != nil {
-		remaining := max(0, 100-*weekly.UsedPercent)
+		remaining := math.Max(0, 100-*weekly.UsedPercent)
 		item.Remaining, item.Observed, item.Reset = &remaining, weekly.ObservedAt, weekly.ResetsAt
 	}
 	// A just-observed failure must not leave the triggering account counted as
