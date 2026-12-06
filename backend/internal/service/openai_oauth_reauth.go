@@ -667,7 +667,6 @@ func (s *OpenAIOAuthReauthService) createTaskForProfile(ctx context.Context, acc
 		return nil, infraerrors.New(http.StatusInternalServerError, "OPENAI_REAUTH_CREDENTIAL_SNAPSHOT_FAILED", "failed to snapshot account credentials")
 	}
 	var record *OpenAIOAuthReauthTaskRecord
-	var err error
 	switch profile {
 	case "siwc":
 		siwcRepo, repoErr := s.siwcRepository()
@@ -747,6 +746,7 @@ func (s *OpenAIOAuthReauthService) ClaimTaskWithEngines(ctx context.Context, wor
 	}
 	s.workerLastSeen.Store(time.Now().UnixNano())
 	var record *OpenAIOAuthReauthTaskRecord
+	var err error
 	if runtimeSettings.Engine != "" {
 		claimer, ok := s.repo.(interface {
 			ClaimNextTaskForRuntime(context.Context, string, time.Duration, string, []string, string) (*OpenAIOAuthReauthTaskRecord, error)
