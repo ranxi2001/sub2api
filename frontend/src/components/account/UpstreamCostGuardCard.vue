@@ -8,13 +8,13 @@
     <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
     <template v-if="view && config">
       <fieldset :disabled="busy" class="space-y-3">
-        <label class="flex items-center gap-2 text-sm"><input v-model="config.enabled" type="checkbox" data-testid="cost-guard-enable" />{{ t('admin.accounts.costGuard.enabled') }}</label>
+        <label class="flex items-center gap-2 text-sm"><input :form="controlForm" v-model="config.enabled" type="checkbox" data-testid="cost-guard-enable" />{{ t('admin.accounts.costGuard.enabled') }}</label>
         <div v-if="config.enabled" class="grid gap-3 sm:grid-cols-3">
-          <label class="text-xs">{{ t('admin.accounts.costGuard.threshold') }}<input v-model.number="config.max_rate_multiplier" class="input mt-1" type="number" min="0.0001" max="1000" step="0.01" data-testid="cost-guard-threshold" /></label>
-          <label class="text-xs">{{ t('admin.accounts.costGuard.age') }}<input v-model.number="config.max_age_seconds" class="input mt-1" type="number" min="60" max="3600" /></label>
-          <label class="text-xs">{{ t('admin.accounts.costGuard.hysteresis') }}<input v-model.number="config.hysteresis_percent" class="input mt-1" type="number" min="0.1" max="50" step="0.1" /></label>
+          <label class="text-xs">{{ t('admin.accounts.costGuard.threshold') }}<input :form="controlForm" v-model.number="config.max_rate_multiplier" class="input mt-1" type="number" min="0.0001" max="1000" step="any" data-testid="cost-guard-threshold" /></label>
+          <label class="text-xs">{{ t('admin.accounts.costGuard.age') }}<input :form="controlForm" v-model.number="config.max_age_seconds" class="input mt-1" type="number" min="60" max="3600" /></label>
+          <label class="text-xs">{{ t('admin.accounts.costGuard.hysteresis') }}<input :form="controlForm" v-model.number="config.hysteresis_percent" class="input mt-1" type="number" min="0.1" max="50" step="0.1" /></label>
         </div>
-        <label v-if="config.enabled" class="flex items-center gap-2 text-xs"><input v-model="config.auto_resume" type="checkbox" />{{ t('admin.accounts.costGuard.resume') }}</label>
+        <label v-if="config.enabled" class="flex items-center gap-2 text-xs"><input :form="controlForm" v-model="config.auto_resume" type="checkbox" />{{ t('admin.accounts.costGuard.resume') }}</label>
       </fieldset>
       <div class="rounded-lg bg-gray-50 p-3 text-xs dark:bg-dark-800" role="status">
         <p class="font-medium">{{ t(`admin.accounts.costGuard.states.${view.evaluation.status}`) }} · {{ t(`admin.accounts.costGuard.reasons.${view.evaluation.reason}`) }}</p>
@@ -40,6 +40,9 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { getCostGuard, saveCostGuard, type CostGuardConfig, type CostGuardView } from '@/api/admin/costGuard'
 const props = defineProps<{ accountId: number; userId?: number }>()
 const { t } = useI18n()
+// This card saves independently inside the account editor's outer form.
+// An explicit non-existent form owner keeps draft constraints off that form.
+const controlForm = computed(() => `cost-guard-independent-${props.accountId}`)
 const view = ref<CostGuardView | null>(null)
 const config = ref<CostGuardConfig | null>(null)
 const busy = ref(false)

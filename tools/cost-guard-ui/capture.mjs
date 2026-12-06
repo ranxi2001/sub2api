@@ -20,7 +20,7 @@ const { default: vue } = await import(require.resolve('@vitejs/plugin-vue'))
 const { chromium } = await import(playwrightPath)
 const main = `import {createApp} from 'vue';import {createPinia} from 'pinia';import {createI18n} from 'vue-i18n';import zh from './src/i18n/locales/zh/admin/accounts';import en from './src/i18n/locales/en/admin/accounts';import zhCommon from './src/i18n/locales/zh/common';import enCommon from './src/i18n/locales/en/common';import './src/style.css';import App from './Evidence.vue';const locale=new URLSearchParams(location.search).get('locale')||'zh';createApp(App).use(createPinia()).use(createI18n({legacy:false,locale,messages:{zh:{...zhCommon,admin:zh},en:{...enCommon,admin:en}}})).mount('#app');`
 fs.writeFileSync(path.join(front, 'evidence.ts'), main)
-fs.writeFileSync(path.join(front, 'Evidence.vue'), `<script setup lang="ts">import Card from './src/components/account/UpstreamCostGuardCard.vue';import Status from './src/components/account/UpstreamCostGuardStatus.vue';const enabled=new URLSearchParams(location.search).get('state')!=='disabled';const extra={upstream_cost_guard:{enabled},upstream_cost_guard_state:{held:enabled}};</script><template><main class="mx-auto max-w-3xl space-y-6 p-5 text-gray-800 dark:text-gray-100"><p class="text-xs">MOCK · Example account · #15</p><Status :extra="extra" :user-id="41"/><Card :account-id="7" :user-id="41"/></main></template>`)
+fs.writeFileSync(path.join(front, 'Evidence.vue'), `<script setup lang="ts">import Card from './src/components/account/UpstreamCostGuardCard.vue';import Status from './src/components/account/UpstreamCostGuardStatus.vue';const enabled=new URLSearchParams(location.search).get('state')!=='disabled';const extra={upstream_cost_guard:{enabled},upstream_cost_guard_state:{held:enabled}};</script><template><main class="mx-auto max-w-3xl space-y-6 p-5 text-gray-800 dark:text-gray-100"><p class="text-xs">MOCK · Example account · #15</p><Status :extra="extra" :user-id="41"/><form id="outer-account-edit"><Card :account-id="7" :user-id="41"/></form></main></template>`)
 fs.writeFileSync(path.join(front, 'index.html'), '<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module" src="/evidence.ts"></script></body></html>')
 const tailwind = (await import(path.join(front, 'tailwind.config.js'))).default
 const server = await createServer({ configFile: false, root: front, cacheDir: path.join(output, 'vite-cache'), plugins: [vue()], resolve: { alias: { '@': path.join(front, 'src'), 'vue-i18n': require.resolve('vue-i18n/dist/vue-i18n.runtime.esm-bundler.js') } }, define: { __INTLIFY_JIT_COMPILATION__: true }, css: { postcss: { plugins: [require('tailwindcss')({ ...tailwind, content: [path.join(front, 'src/**/*.{vue,ts}'), path.join(front, 'Evidence.vue')] }), require('autoprefixer')()] } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [front, path.join(repo, 'frontend'), fs.realpathSync('/tmp/sub2api-1177-integration/frontend')] } } })
@@ -48,6 +48,12 @@ try {
     assert.equal(await page.locator('[data-testid="new-feature-badge"]').count(), state === 'disabled' ? 1 : 2)
     assert(await page.locator('body').evaluate(el => el.scrollWidth <= window.innerWidth))
     await page.screenshot({ path: path.join(output, name + '.png'), fullPage: true })
+    if (state !== 'disabled') {
+      await page.getByTestId('cost-guard-threshold').fill('0')
+      assert(await page.locator('#outer-account-edit').evaluate(el => el.checkValidity()))
+      assert(await page.getByTestId('cost-guard-save').isDisabled())
+      await page.getByTestId('cost-guard-threshold').fill('2')
+    }
     manifest.files.push(name + '.png')
     await page.locator('[data-testid="new-feature-badge"]').first().click()
     assert.equal(await page.locator('[data-testid="new-feature-badge"]').count(), 0)
