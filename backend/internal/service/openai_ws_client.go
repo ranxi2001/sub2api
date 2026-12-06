@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -31,6 +32,22 @@ const (
 	openAIWSProxyTransportIdleConnTimeout     = 90 * time.Second
 	openAIWSProxyClientCacheMaxEntries        = 256
 	openAIWSProxyClientCacheIdleTTL           = 15 * time.Minute
+)
+
+var (
+	openAIWSTLSSessionCache = tls.NewLRUClientSessionCache(1024)
+	openAIWSDirectHTTPClient = &http.Client{
+		Transport: &http.Transport{
+			DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+			TLSClientConfig:     &tls.Config{ClientSessionCache: openAIWSTLSSessionCache},
+			ReadBufferSize:      32 * 1024,
+			WriteBufferSize:     32 * 1024,
+			MaxIdleConns:        openAIWSProxyTransportMaxIdleConns,
+			MaxIdleConnsPerHost: openAIWSProxyTransportMaxIdleConnsPerHost,
+			IdleConnTimeout:     openAIWSProxyTransportIdleConnTimeout,
+			TLSHandshakeTimeout: 10 * time.Second,
+		},
+	}
 )
 
 type OpenAIWSTransportMetricsSnapshot struct {
@@ -182,11 +199,13 @@ func (d *coderOpenAIWSClientDialer) Dial(
 			return nil, 0, nil, err
 		}
 		opts.HTTPClient = proxyClient
+	} else {
+		opts.HTTPClient = openAIWSDirectHTTPClient
 	}
 	if regionalEligible && d.upstreamRoutes != nil {
 		base := opts.HTTPClient
 		if base == nil {
-			base = http.DefaultClient
+			base = openAIWSDirectHTTPClient
 		}
 		clone := *base
 		clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -267,12 +286,14 @@ func (d *coderOpenAIWSClientDialer) proxyHTTPClient(proxy string) (*http.Client,
 	}
 	d.cleanupProxyClientsLocked(now)
 	transport := &http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+		TLSClientConfig:     &tls.Config{ClientSessionCache: openAIWSTLSSessionCache},
+		ReadBufferSize:      32 * 1024,
+		WriteBufferSize:     32 * 1024,
 		MaxIdleConns:        openAIWSProxyTransportMaxIdleConns,
 		MaxIdleConnsPerHost: openAIWSProxyTransportMaxIdleConnsPerHost,
 		IdleConnTimeout:     openAIWSProxyTransportIdleConnTimeout,
 		TLSHandshakeTimeout: 10 * time.Second,
-		ForceAttemptHTTP2:   true,
 	}
 	if err := proxyutil.ConfigureTransportProxy(transport, parsedProxyURL); err != nil {
 		return nil, errors.New("invalid websocket proxy transport")

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -13,7 +14,7 @@ import (
 //
 // 设计说明：
 //   - key 形式：rpm:ug:{uid}:{gid}:{minute}、rpm:u:{uid}:{minute}
-//   - 时间来源：rdb.Time()（Redis 服务端时间），避免多实例时钟漂移。
+//   - 时间来源：定期同步 Redis 服务端时钟偏移（60s TTL），兼顾多实例时钟一致性与零额外 RTT。
 //   - 原子操作：TxPipeline (MULTI/EXEC) 执行 INCR+EXPIRE，兼容 Redis Cluster。
 //   - TTL：120s，覆盖当前分钟窗口 + 少量冗余。
 //   - 返回值语义：超限判断由调用方（billing_cache_service.checkRPM）与 RPMLimit 比较完成。
@@ -21,11 +22,14 @@ const (
 	userGroupRPMKeyPrefix = "rpm:ug:"
 	userRPMKeyPrefix      = "rpm:u:"
 
-	userRPMKeyTTL = 120 * time.Second
+	userRPMKeyTTL       = 120 * time.Second
+	userRPMClockSyncTTL = 60 * time.Second
 )
 
 type userRPMCacheImpl struct {
-	rdb *redis.Client
+	rdb               *redis.Client
+	clockOffsetSec    atomic.Int64
+	clockSyncedAtNano atomic.Int64
 }
 
 // NewUserRPMCache 创建用户/分组级 RPM 计数器。
@@ -33,12 +37,24 @@ func NewUserRPMCache(rdb *redis.Client) service.UserRPMCache {
 	return &userRPMCacheImpl{rdb: rdb}
 }
 
-// minuteTS 获取当前 Redis 服务端分钟时间戳。
+// minuteTS 获取当前 Redis 服务端分钟时间戳（缓存时钟偏移 30s，避免每次请求多一次 rdb.Time() RTT）。
 func (c *userRPMCacheImpl) minuteTS(ctx context.Context) (int64, error) {
+	now := time.Now()
+	syncedAt := c.clockSyncedAtNano.Load()
+	if syncedAt > 0 && now.UnixNano()-syncedAt < int64(userRPMClockSyncTTL) {
+		return (now.Unix() + c.clockOffsetSec.Load()) / 60, nil
+	}
+	return c.liveMinuteTS(ctx)
+}
+
+func (c *userRPMCacheImpl) liveMinuteTS(ctx context.Context) (int64, error) {
 	t, err := c.rdb.Time(ctx).Result()
 	if err != nil {
 		return 0, fmt.Errorf("redis TIME: %w", err)
 	}
+	now := time.Now()
+	c.clockOffsetSec.Store(t.Unix() - now.Unix())
+	c.clockSyncedAtNano.Store(now.UnixNano())
 	return t.Unix() / 60, nil
 }
 
@@ -114,7 +130,7 @@ func (c *userRPMCacheImpl) GetUserRPMBatch(ctx context.Context, userIDs []int64)
 	if len(userIDs) == 0 {
 		return out, nil
 	}
-	minute, err := c.minuteTS(ctx)
+	minute, err := c.liveMinuteTS(ctx)
 	if err != nil {
 		return nil, err
 	}

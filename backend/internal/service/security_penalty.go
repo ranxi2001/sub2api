@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"golang.org/x/sync/singleflight"
 )
 
 const SettingKeySecurityPenalty = "security_penalty_config"
@@ -93,12 +94,18 @@ type SecurityPenaltyAdmission struct {
 	TargetGroupID *int64
 }
 
+type securityPenaltyCacheEntry struct {
+	cfg     SecurityPenaltyConfig
+	expires time.Time
+}
+
 type SecurityPenaltyService struct {
-	db       *sql.DB
-	settings SettingRepository
-	mu       sync.Mutex
-	cached   SecurityPenaltyConfig
-	expires  time.Time
+	db        *sql.DB
+	settings  SettingRepository
+	cached    SecurityPenaltyConfig
+	expires   time.Time
+	cachedPtr atomic.Pointer[securityPenaltyCacheEntry]
+	refreshSF singleflight.Group
 }
 
 func NewSecurityPenaltyService(db *sql.DB, settings SettingRepository, keys *APIKeyService) *SecurityPenaltyService {
@@ -113,36 +120,48 @@ func (s *SecurityPenaltyService) GetConfig(ctx context.Context) (SecurityPenalty
 	if s == nil {
 		return DefaultSecurityPenaltyConfig(), nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if time.Now().Before(s.expires) {
+	if entry := s.cachedPtr.Load(); entry != nil && time.Now().Before(entry.expires) {
+		return entry.cfg, nil
+	}
+	if s.cachedPtr.Load() == nil && time.Now().Before(s.expires) {
 		return s.cached, nil
 	}
-	values, err := s.settings.GetMultiple(ctx, []string{SettingKeySecurityPenalty, SettingKeyRiskControlEnabled, SettingKeyCyberPolicyUserAllowlist})
-	if err != nil {
-		return SecurityPenaltyConfig{}, err
-	}
-	cfg := DefaultSecurityPenaltyConfig()
-	if raw := values[SettingKeySecurityPenalty]; raw != "" {
-		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-			return SecurityPenaltyConfig{}, errors.New("invalid security penalty config")
+	res, err, _ := s.refreshSF.Do("config", func() (any, error) {
+		if entry := s.cachedPtr.Load(); entry != nil && time.Now().Before(entry.expires) {
+			return entry.cfg, nil
 		}
-	}
-	if err := validateSecurityPenaltyConfig(cfg); err != nil {
-		return SecurityPenaltyConfig{}, err
-	}
-	cfg.RiskControlEnabled = values[SettingKeyRiskControlEnabled] == "true"
-	globalExempt, err := ParseCyberPolicyUserAllowlist(values[SettingKeyCyberPolicyUserAllowlist])
+		values, err := s.settings.GetMultiple(ctx, []string{SettingKeySecurityPenalty, SettingKeyRiskControlEnabled, SettingKeyCyberPolicyUserAllowlist})
+		if err != nil {
+			return SecurityPenaltyConfig{}, err
+		}
+		cfg := DefaultSecurityPenaltyConfig()
+		if raw := values[SettingKeySecurityPenalty]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+				return SecurityPenaltyConfig{}, errors.New("invalid security penalty config")
+			}
+		}
+		if err := validateSecurityPenaltyConfig(cfg); err != nil {
+			return SecurityPenaltyConfig{}, err
+		}
+		cfg.RiskControlEnabled = values[SettingKeyRiskControlEnabled] == "true"
+		globalExempt, err := ParseCyberPolicyUserAllowlist(values[SettingKeyCyberPolicyUserAllowlist])
+		if err != nil {
+			return SecurityPenaltyConfig{}, err
+		}
+		// Global trusted-user exemptions apply to both legacy and new penalties.
+		for id := range globalExempt {
+			cfg.trustedUserIDs = append(cfg.trustedUserIDs, id)
+		}
+		s.cachedPtr.Store(&securityPenaltyCacheEntry{
+			cfg:     cfg,
+			expires: time.Now().Add(time.Second),
+		})
+		return cfg, nil
+	})
 	if err != nil {
 		return SecurityPenaltyConfig{}, err
 	}
-	// Global trusted-user exemptions apply to both legacy and new penalties.
-	for id := range globalExempt {
-		cfg.trustedUserIDs = append(cfg.trustedUserIDs, id)
-	}
-	s.cached = cfg
-	s.expires = time.Now().Add(time.Second)
-	return cfg, nil
+	return res.(SecurityPenaltyConfig), nil
 }
 
 func (s *SecurityPenaltyService) SaveConfig(ctx context.Context, cfg SecurityPenaltyConfig) (SecurityPenaltyConfig, error) {
@@ -183,9 +202,7 @@ func (s *SecurityPenaltyService) SaveConfig(ctx context.Context, cfg SecurityPen
 	if err = tx.Commit(); err != nil {
 		return SecurityPenaltyConfig{}, err
 	}
-	s.mu.Lock()
-	s.expires = time.Time{}
-	s.mu.Unlock()
+	s.cachedPtr.Store(nil)
 	return s.GetConfig(ctx)
 }
 

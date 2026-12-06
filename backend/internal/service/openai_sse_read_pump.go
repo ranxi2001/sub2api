@@ -25,8 +25,9 @@ type openAISSEReadPump struct {
 	lastRead  atomic.Int64
 	text      string
 	err       error
-	// Consumer-owned semantic deadline; upstream heartbeats do not clear it.
+	// Consumer-owned semantic deadline and reusable timer; upstream heartbeats do not clear it.
 	firstOutputDeadline time.Time
+	timer               *time.Timer
 }
 
 type openAISSEReadEvent struct {
@@ -49,7 +50,7 @@ func (r openAISSEActivityReader) Read(b []byte) (int, error) {
 
 func newOpenAISSEReadPump(body io.ReadCloser, maxLineSize int) *openAISSEReadPump {
 	p := &openAISSEReadPump{
-		body: body, events: make(chan openAISSEReadEvent, 1),
+		body: body, events: make(chan openAISSEReadEvent, 16),
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	p.lastRead.Store(time.Now().UnixNano())
@@ -80,10 +81,38 @@ func newOpenAISSEReadPump(body io.ReadCloser, maxLineSize int) *openAISSEReadPum
 
 func (p *openAISSEReadPump) Close() {
 	p.closeOnce.Do(func() {
+		if p.timer != nil {
+			p.timer.Stop()
+		}
 		close(p.stop)
 		_ = p.body.Close()
 		<-p.done
 	})
+}
+
+func (p *openAISSEReadPump) stopTimer() {
+	if p.timer == nil {
+		return
+	}
+	if !p.timer.Stop() {
+		select {
+		case <-p.timer.C:
+		default:
+		}
+	}
+}
+
+func (p *openAISSEReadPump) resetTimer(d time.Duration) <-chan time.Time {
+	if d <= 0 {
+		d = time.Nanosecond
+	}
+	if p.timer == nil {
+		p.timer = time.NewTimer(d)
+	} else {
+		p.stopTimer()
+		p.timer.Reset(d)
+	}
+	return p.timer.C
 }
 
 // Next invokes heartbeat on the consumer goroutine. Downstream heartbeat bytes
@@ -97,7 +126,15 @@ func (p *openAISSEReadPump) Next(ctx context.Context, idle time.Duration, heartb
 		p.err = errOpenAISSEFirstOutput
 		return false
 	}
-	var timer *time.Timer
+	// Fast path: if an upstream line is already buffered in p.events, deliver it
+	// immediately without touching the runtime timer heap.
+	select {
+	case e := <-p.events:
+		p.text, p.err = e.line, e.err
+		return !e.eof
+	default:
+	}
+
 	var timeoutCh <-chan time.Time
 	nextDeadline := func() time.Time {
 		deadline := p.firstOutputDeadline
@@ -110,13 +147,8 @@ func (p *openAISSEReadPump) Next(ctx context.Context, idle time.Duration, heartb
 		return deadline
 	}
 	if deadline := nextDeadline(); !deadline.IsZero() {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			remaining = time.Nanosecond
-		}
-		timer = time.NewTimer(remaining)
-		timeoutCh = timer.C
-		defer timer.Stop()
+		timeoutCh = p.resetTimer(time.Until(deadline))
+		defer p.stopTimer()
 	}
 	for {
 		select {
@@ -140,7 +172,7 @@ func (p *openAISSEReadPump) Next(ctx context.Context, idle time.Duration, heartb
 			}
 			remaining := time.Until(nextDeadline())
 			if remaining > 0 {
-				timer.Reset(remaining)
+				timeoutCh = p.resetTimer(remaining)
 				continue
 			}
 			p.err = errOpenAISSEIdle

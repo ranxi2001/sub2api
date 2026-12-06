@@ -2,6 +2,7 @@ package service
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
 )
+
+var malformedFunctionCallBytes = []byte("MALFORMED_FUNCTION_CALL")
 
 type antigravityStreamResult struct {
 	usage            *ClaudeUsage
@@ -269,16 +272,18 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 				if u := extractGeminiUsage(inner); u != nil {
 					usage = u
 				}
-				var parsed map[string]any
-				if json.Unmarshal(inner, &parsed) == nil {
-					// Check for MALFORMED_FUNCTION_CALL
-					if candidates, ok := parsed["candidates"].([]any); ok && len(candidates) > 0 {
-						if cand, ok := candidates[0].(map[string]any); ok {
-							if fr, ok := cand["finishReason"].(string); ok && fr == "MALFORMED_FUNCTION_CALL" {
-								logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] MALFORMED_FUNCTION_CALL detected in forward stream")
-								if content, ok := cand["content"]; ok {
-									if b, err := json.Marshal(content); err == nil {
-										logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] Malformed content: %s", string(b))
+				if bytes.Contains(inner, malformedFunctionCallBytes) {
+					var parsed map[string]any
+					if json.Unmarshal(inner, &parsed) == nil {
+						// Check for MALFORMED_FUNCTION_CALL
+						if candidates, ok := parsed["candidates"].([]any); ok && len(candidates) > 0 {
+							if cand, ok := candidates[0].(map[string]any); ok {
+								if fr, ok := cand["finishReason"].(string); ok && fr == "MALFORMED_FUNCTION_CALL" {
+									logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] MALFORMED_FUNCTION_CALL detected in forward stream")
+									if content, ok := cand["content"]; ok {
+										if b, err := json.Marshal(content); err == nil {
+											logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] Malformed content: %s", string(b))
+										}
 									}
 								}
 							}

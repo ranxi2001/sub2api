@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 
@@ -74,7 +75,17 @@ func grokSearchCountFromUsage(usage gjson.Result) (int, bool) {
 // grokSearchCountWithTerminalUsage returns xAI's usage-reported count when data
 // is a terminal stream event carrying server_side_tool_usage_details (the
 // request total per the xAI X Search docs), else keeps the running total.
+var (
+	grokServerSideToolUsageBytes = []byte("server_side_tool_usage_details")
+	grokSearchMarkerBytes        = []byte("search")
+	grokCustomToolCallBytes      = []byte("custom_tool_call")
+	grokFunctionCallBytes        = []byte("function_call")
+)
+
 func grokSearchCountWithTerminalUsage(total int, data []byte) int {
+	if len(data) == 0 || !bytes.Contains(data, grokServerSideToolUsageBytes) {
+		return total
+	}
 	switch strings.TrimSpace(gjson.GetBytes(data, "type").String()) {
 	case "response.completed", "response.incomplete", "response.done":
 		if n, ok := grokSearchCountFromUsage(gjson.GetBytes(data, "response.usage")); ok {
@@ -204,7 +215,10 @@ func collectGrokNativeSearchCallKeys(data []byte) []string {
 }
 
 func countGrokNativeSearchCallsInSSEDataWithKeys(data []byte) (int, []string) {
-	if len(data) == 0 || !gjson.ValidBytes(data) {
+	if len(data) == 0 ||
+		(!bytes.Contains(data, []byte("_call")) && !bytes.Contains(data, []byte("_CALL")) &&
+			!bytes.Contains(data, []byte("Call"))) ||
+		!gjson.ValidBytes(data) {
 		return 0, nil
 	}
 	// Count once on item completion / completed response, not on every delta.

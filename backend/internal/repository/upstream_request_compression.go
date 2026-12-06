@@ -199,6 +199,27 @@ func canCompressUpstreamRequest(req *http.Request) bool {
 	return err == nil && (mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"))
 }
 
+var (
+	upstreamZstdWriterPool = sync.Pool{
+		New: func() any {
+			enc, err := zstd.NewWriter(io.Discard, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(1<<20))
+			if err != nil {
+				return nil
+			}
+			return enc
+		},
+	}
+	upstreamGzipWriterPool = sync.Pool{
+		New: func() any {
+			w, err := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+			if err != nil {
+				return nil
+			}
+			return w
+		},
+	}
+)
+
 func compressUpstreamRequestBody(req *http.Request, coding string, dst io.Writer) bool {
 	if req.Context().Err() != nil {
 		return false
@@ -208,21 +229,40 @@ func compressUpstreamRequestBody(req *http.Request, coding string, dst io.Writer
 		return false
 	}
 	defer func() { _ = src.Close() }()
-	var encoder io.WriteCloser
 	switch coding {
 	case "gzip":
-		encoder, err = gzip.NewWriterLevel(dst, gzip.BestSpeed)
+		gw, _ := upstreamGzipWriterPool.Get().(*gzip.Writer)
+		if gw == nil {
+			gw, err = gzip.NewWriterLevel(dst, gzip.BestSpeed)
+			if err != nil {
+				return false
+			}
+		} else {
+			gw.Reset(dst)
+		}
+		n, copyErr := io.Copy(gw, io.LimitReader(upstreamCompressionReader{req.Context(), src}, req.ContentLength+1))
+		closeErr := gw.Close()
+		gw.Reset(io.Discard)
+		upstreamGzipWriterPool.Put(gw)
+		return copyErr == nil && closeErr == nil && n == req.ContentLength && req.Context().Err() == nil
 	case "zstd":
-		encoder, err = zstd.NewWriter(dst, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(1<<20))
+		zw, _ := upstreamZstdWriterPool.Get().(*zstd.Encoder)
+		if zw == nil {
+			zw, err = zstd.NewWriter(dst, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(1<<20))
+			if err != nil {
+				return false
+			}
+		} else {
+			zw.Reset(dst)
+		}
+		n, copyErr := io.Copy(zw, io.LimitReader(upstreamCompressionReader{req.Context(), src}, req.ContentLength+1))
+		closeErr := zw.Close()
+		zw.Reset(io.Discard)
+		upstreamZstdWriterPool.Put(zw)
+		return copyErr == nil && closeErr == nil && n == req.ContentLength && req.Context().Err() == nil
 	default:
 		return false
 	}
-	if err != nil {
-		return false
-	}
-	n, copyErr := io.Copy(encoder, io.LimitReader(upstreamCompressionReader{req.Context(), src}, req.ContentLength+1))
-	closeErr := encoder.Close()
-	return copyErr == nil && closeErr == nil && n == req.ContentLength && req.Context().Err() == nil
 }
 
 type upstreamCompressionReader struct {
