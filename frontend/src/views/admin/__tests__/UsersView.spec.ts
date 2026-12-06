@@ -398,12 +398,26 @@ describe('admin UsersView', () => {
     expect(getLiveUsage).toHaveBeenCalledTimes(2)
     wrapper.unmount()
     hiddenSpy.mockReturnValue(false)
-    localStorage.setItem('user-hidden-columns', JSON.stringify(['live_usage']))
+    localStorage.setItem('user-hidden-columns', JSON.stringify(['live_usage', 'concurrency']))
     const hidden = mountBulkDeleteView()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(getLiveUsage).toHaveBeenCalledTimes(2)
     hidden.unmount()
+  })
+
+  it.each(['live_usage', 'concurrency'])('keeps polling when only %s is hidden', async (column) => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('user-column-settings-version', '3')
+    localStorage.setItem('user-hidden-columns', JSON.stringify([column]))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(getLiveUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getLiveUsage).toHaveBeenCalledTimes(2)
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
   })
 
   it('keeps the real table visible while metrics hang and avoids overlapping polls', async () => {
