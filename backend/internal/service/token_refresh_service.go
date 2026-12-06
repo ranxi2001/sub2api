@@ -1514,8 +1514,13 @@ func (s *TokenRefreshService) ensureOpenAIPrivacy(ctx context.Context, account *
 		return
 	}
 
-	var proxyURL string
-	if account.RequireInitialProxy() {
+	proxyURL, requiredProxy, proxyErr := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo)
+	if proxyErr != nil {
+		return
+	}
+	if requiredProxy {
+		// Keep the verified saved binding.
+	} else if account.RequireInitialProxy() {
 		var proxyErr error
 		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
 		if proxyErr != nil {
