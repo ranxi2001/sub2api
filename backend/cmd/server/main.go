@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/mihomo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/setup"
@@ -64,7 +65,17 @@ func main() {
 	showVersion := flag.Bool("version", false, "Show version information")
 	migrateMihomo := flag.String("migrate-mihomo", "", "Stage legacy Mihomo into the specified Sub2API data directory (root deployment only)")
 	checkMihomo := flag.String("check-managed-mihomo", "", "Check managed Mihomo in the specified data directory")
+	migrateOnly := flag.Bool("migrate-only", false, "Apply database migrations and exit")
+	checkMigrations := flag.Bool("check-migrations", false, "Validate database migrations without writing and exit")
 	flag.Parse()
+	if err := validateMigrationFlags(*migrateOnly, *checkMigrations, *setupMode, *showVersion, *migrateMihomo, *checkMihomo, flag.Args()); err != nil {
+		log.Print(err)
+		os.Exit(2)
+	}
+	if *migrateOnly || *checkMigrations {
+		runMigrationCommand(*checkMigrations)
+		return
+	}
 	if *checkMihomo != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -91,8 +102,18 @@ func main() {
 		return
 	}
 
+	// A validate follower must never enter auto-setup (which applies migrations).
+	migrationCfg, err := config.LoadForMigrations()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// CLI setup mode
 	if *setupMode {
+		if migrationCfg.Database.MigrationMode == config.DatabaseMigrationModeValidate {
+			log.Print("-setup cannot run with database.migration_mode=validate; run -migrate-only or select apply explicitly")
+			os.Exit(2)
+		}
 		if err := setup.RunCLI(); err != nil {
 			log.Fatalf("Setup failed: %v", err)
 		}
@@ -100,7 +121,7 @@ func main() {
 	}
 
 	// Check if setup is needed
-	if setup.NeedsSetup() {
+	if migrationCfg.Database.MigrationMode != config.DatabaseMigrationModeValidate && setup.NeedsSetup() {
 		// Check if auto-setup is enabled (for Docker deployment)
 		if setup.AutoSetupEnabled() {
 			log.Println("Auto setup mode enabled...")
@@ -117,6 +138,26 @@ func main() {
 
 	// Normal server mode
 	runMainServer()
+}
+
+func runMigrationCommand(validateOnly bool) {
+	cfg, err := config.LoadForMigrations()
+	if err != nil {
+		log.Fatalf("Failed to load config: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if err := repository.RunConfiguredMigrations(ctx, cfg, validateOnly); err != nil {
+		if validateOnly {
+			log.Fatalf("Migration validation failed: %v", err)
+		}
+		log.Fatalf("Database migration failed: %v", err)
+	}
+	if validateOnly {
+		log.Println("Database migrations are current")
+		return
+	}
+	log.Println("Database migrations applied successfully")
 }
 
 func runSetupServer() {
