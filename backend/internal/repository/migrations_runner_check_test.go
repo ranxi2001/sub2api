@@ -5,8 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/Wei-Shaw/sub2api/migrations"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
@@ -126,4 +129,52 @@ func TestCheckMigrationsFSBusyLock(t *testing.T) {
 	mock.ExpectRollback()
 	require.ErrorContains(t, checkMigrationsFS(context.Background(), db, fstest.MapFS{}), "migration is in progress")
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// Every historical exception must stay bound to actual embedded bytes. Changed
+// SQL needs the current row as well; a verified old name alone is insufficient.
+func TestCheckMigrationsFSAllForkRenames(t *testing.T) {
+	for name, rename := range renamedMigrations {
+		t.Run(name, func(t *testing.T) {
+			data, err := migrations.FS.ReadFile(name)
+			require.NoError(t, err)
+			for _, canonical := range []bool{false, true} {
+				db, mock, err := sqlmock.New()
+				require.NoError(t, err)
+				expectReadOnlyMigrationCheck(mock)
+				rows := sqlmock.NewRows([]string{"filename", "checksum"}).AddRow(rename.previousName, rename.checksum)
+				if canonical {
+					rows.AddRow(name, migrationTestChecksum(strings.TrimSpace(string(data))))
+				}
+				mock.ExpectQuery("SELECT filename, checksum FROM schema_migrations").WillReturnRows(rows)
+				mock.ExpectRollback()
+				err = checkMigrationsFS(context.Background(), db, fstest.MapFS{name: &fstest.MapFile{Data: data}})
+				if rename.equivalent || canonical {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, "pending migration")
+				}
+				require.NoError(t, mock.ExpectationsWereMet())
+				require.NoError(t, db.Close())
+			}
+		})
+	}
+}
+
+func TestCheckMigrationsFSHistoricalChecksumAllowlist(t *testing.T) {
+	const name = "061_add_usage_log_request_type.sql"
+	data, err := migrations.FS.ReadFile(name)
+	require.NoError(t, err)
+	for checksum := range migrationChecksumCompatibilityRules[name].acceptedChecksums {
+		t.Run(checksum, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer func() { _ = db.Close() }()
+			expectReadOnlyMigrationCheck(mock)
+			mock.ExpectQuery("SELECT filename, checksum FROM schema_migrations").WillReturnRows(sqlmock.NewRows([]string{"filename", "checksum"}).AddRow(name, checksum))
+			mock.ExpectRollback()
+			require.NoError(t, checkMigrationsFS(context.Background(), db, fstest.MapFS{name: &fstest.MapFile{Data: data}}))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
