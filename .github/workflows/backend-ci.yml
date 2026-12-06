@@ -129,7 +129,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs['integration-test'] == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Full suite plus QQ Bot/Anthropic evidence needs time for cache finalization.
+    timeout-minutes: 60
     env:
       QQBOT_TEST_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/qqbot_fixture?sslmode=disable'
     services:
