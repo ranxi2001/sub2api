@@ -65,17 +65,17 @@ func (s *AccountOpsService) loadOAuthCapacity(ctx context.Context, e *AccountOps
 		return result // Partial data is never a complete pool.
 	}
 	result.At = time.Now()
-	result.Scope = "本站 · " + trigger.Platform + " OAuth · " + trigger.QuotaDimensionOrDefault() + " 周额度"
 	parents := make(map[int64]*Account, len(accounts))
 	for i := range accounts {
 		parents[accounts[i].ID] = &accounts[i]
 	}
 	// Use one list snapshot for both the trigger and the rest of the pool.
-	if current := parents[e.AccountID]; current != nil {
+	if current := parents[e.AccountID]; current != nil && current.Type == AccountTypeOAuth && current.Platform == trigger.Platform {
 		trigger = current
 	} else {
 		return result
 	}
+	result.Scope = "本站 · " + trigger.Platform + " OAuth · " + trigger.QuotaDimensionOrDefault() + " 周额度"
 	seen := make(map[int64]bool, len(accounts))
 	pool := make([]opsOAuthCapacityAccount, 0, len(accounts))
 	for i := range accounts {

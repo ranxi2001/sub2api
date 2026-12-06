@@ -176,6 +176,41 @@ func TestOAuthCapacityUnknownAndRecoveryCounts(t *testing.T) {
 	require.Equal(t, 1, s.Low)
 	require.Contains(t, opsCapacityPercentiles(opsOAuthCapacityStats{Total: 2, Unknown: 2}), "未知")
 	require.Contains(t, opsCapacityCoverage(opsOAuthCapacityStats{}), "不适用")
+	odd := summarizeOAuthCapacity([]opsOAuthCapacityAccount{{Remaining: &full}, {Remaining: &zero}, {Remaining: &twenty}}, now)
+	require.Equal(t, 20.0, odd.Median)
+	require.Equal(t, 40.0, odd.Mean)
+}
+
+func TestOAuthCapacityAnthropicAndShadowState(t *testing.T) {
+	now := time.Now()
+	svc := NewAccountOpsService(nil, nil, nil)
+	a := opsCapacityFixture(1, 20, now)
+	a.Platform = PlatformAnthropic
+	a.Extra = map[string]any{
+		"passive_usage_sampled_at":     now.Add(-time.Minute).Format(time.RFC3339Nano),
+		"passive_usage_7d_utilization": 0.75,
+		"passive_usage_7d_reset":       now.Add(time.Hour).Format(time.RFC3339Nano),
+		"session_window_utilization":   1.0,
+	}
+	end := now.Add(time.Hour)
+	a.SessionWindowEnd = &end
+	item := svc.oauthCapacityAccount(context.Background(), &a, &AccountOpsEvent{}, now)
+	require.Equal(t, 25.0, *item.Remaining)
+	require.False(t, item.Available, "short window exhaustion must block weekly reserve")
+
+	parent, shadow := opsCapacityFixture(1, 100, now), opsCapacityFixture(2, 20, now)
+	shadow.ParentAccountID = &parent.ID
+	shadow.QuotaDimension = QuotaDimensionSpark
+	svc.accounts = &opsCapacityRepo{accounts: []Account{parent, shadow}}
+	event := &AccountOpsEvent{AccountID: shadow.ID, Kind: "weekly_quota"}
+	pool := svc.loadOAuthCapacity(context.Background(), event)
+	require.Equal(t, 1, pool.Stats.Total, "parent/global quota is not Spark capacity")
+	require.Equal(t, 1, pool.Stats.Available, "parent weekly exhaustion alone does not block Spark")
+	parent.Status = "error"
+	svc.accounts = &opsCapacityRepo{accounts: []Account{parent, shadow}}
+	pool = svc.loadOAuthCapacity(context.Background(), event)
+	require.Equal(t, 0, pool.Stats.Available)
+	require.Equal(t, 1, pool.Stats.Blocked)
 }
 
 func TestOAuthCapacityLookupFailureDoesNotDropEmail(t *testing.T) {
