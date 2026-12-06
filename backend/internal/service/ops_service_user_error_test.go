@@ -87,6 +87,7 @@ func TestGetUserErrorRequestDetail_OwnershipEnforced(t *testing.T) {
 	detail := &OpsErrorLogDetail{
 		OpsErrorLog: OpsErrorLog{
 			ID:              42,
+			RequestID:       "req-owned-error",
 			Phase:           "upstream",
 			Type:            "api_error",
 			Model:           "gpt-4",
@@ -124,6 +125,9 @@ func TestGetUserErrorRequestDetail_OwnershipEnforced(t *testing.T) {
 	}
 	if got2 == nil {
 		t.Fatal("expected non-nil detail for legitimate access")
+	}
+	if got2.RequestID != "req-owned-error" {
+		t.Fatalf("owned request ID missing: %q", got2.RequestID)
 	}
 	if got2.ID != 42 {
 		t.Errorf("want ID=42, got %d", got2.ID)

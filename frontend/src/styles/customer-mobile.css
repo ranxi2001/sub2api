@@ -1,0 +1,91 @@
+/* Mobile adaptations from kiss-kedaya/sub2api c927789bc and 52b1468e7.
+ * Keep selectors scoped to customer layouts or shared dialog/table components. */
+.customer-layout.min-h-screen,
+.customer-layout .app-content {
+  min-width: 0;
+  min-height: 100svh;
+}
+
+.customer-layout main {
+  min-width: 0;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.mobile-cell-value {
+  overflow-wrap: anywhere;
+}
+
+.modal-overlay .modal-content {
+  min-width: 0;
+  max-height: 95dvh;
+}
+
+.modal-overlay .modal-header { gap: 0.75rem; }
+.modal-overlay .modal-title { min-width: 0; overflow-wrap: anywhere; }
+.modal-overlay .modal-close { flex-shrink: 0; }
+.modal-overlay .modal-body { min-height: 0; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.modal-overlay .modal-footer { flex-wrap: wrap; }
+.modal-overlay .modal-fullscreen { height: 100dvh !important; }
+
+@media (min-width: 640px) {
+  .modal-overlay .modal-content { max-height: 90dvh; }
+}
+
+@media (max-width: 639px) {
+  .modal-overlay:not(.drawer-overlay) {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    padding-left: max(0.5rem, env(safe-area-inset-left));
+    padding-right: max(0.5rem, env(safe-area-inset-right));
+  }
+  .modal-overlay .modal-content {
+    max-height: calc(100dvh - max(0.5rem, env(safe-area-inset-top)) - max(0.5rem, env(safe-area-inset-bottom)));
+  }
+  .modal-overlay .modal-footer { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .customer-layout button,
+  .customer-layout .btn,
+  .customer-layout nav a,
+  .modal-content button,
+  .mobile-data-table select {
+    min-height: 44px;
+    min-width: 44px;
+    touch-action: manipulation;
+  }
+  .customer-layout input:not([type='checkbox']):not([type='radio']),
+  .customer-layout select,
+  .customer-layout textarea,
+  .modal-content input:not([type='checkbox']):not([type='radio']),
+  .modal-content select,
+  .modal-content textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+.customer-layout :is(button, a, input, select, textarea):focus-visible,
+.modal-content :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid rgb(var(--c-primary-700, 15 118 110));
+  outline-offset: 2px;
+}
+
+.dark .customer-layout :is(button, a, input, select, textarea):focus-visible,
+.dark .modal-content :is(button, a, input, select, textarea):focus-visible {
+  outline-color: rgb(var(--c-primary-400, 45 212 191));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .customer-layout *,
+  .customer-layout *::before,
+  .customer-layout *::after,
+  .modal-overlay,
+  .modal-content,
+  .modal-content * {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

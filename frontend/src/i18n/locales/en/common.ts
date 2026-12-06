@@ -1,5 +1,6 @@
 export default {
   common: {
+    retry: 'Retry',
     qwenPlatformHint: 'Qwen uses OpenAI-compatible APIs with separate platform statistics. Existing OpenAI accounts and groups are not migrated automatically.',
     qwenCache: {
       title: 'Qwen cache and sessions',
@@ -188,6 +189,24 @@ export default {
 
   // Navigation
   nav: {
+    customerSummary: {
+      knownDayBoundary: 'Calendar day · {timezone} {offset}',
+      title: 'Account summary',
+      balance: 'Balance',
+      today: 'Today’s actual cost',
+      dayBoundary: 'Calendar day in server statistics timezone (zone not returned)',
+      updated: 'Summary updated {time}',
+      notLoaded: 'Summary not loaded',
+      refresh: 'Refresh spending summary',
+      stale: 'Showing the last successful snapshot; refresh pending.',
+    },
+    customerWorkspace: 'Workspace & keys',
+    customerTools: 'Connect & tools',
+    customerAccount: 'Billing & account',
+    customerSupport: 'Status, news & support',
+    customerConnect: 'Connect hub',
+    customerBilling: 'Billing overview',
+
     dashboard: 'Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',

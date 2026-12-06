@@ -14,7 +14,7 @@
         @click.self="handleClose"
       >
         <!-- Modal panel -->
-        <div ref="dialogRef" :class="['modal-content', widthClasses, contentClass, { 'drawer-content': placement === 'right', 'modal-fullscreen': fullscreen }]" @click.stop>
+        <div ref="dialogRef" tabindex="-1" :class="['modal-content', widthClasses, contentClass, { 'drawer-content': placement === 'right', 'modal-fullscreen': fullscreen }]" @click.stop>
           <!-- Header -->
           <div class="modal-header">
             <h3 :id="dialogId" class="modal-title">
@@ -23,7 +23,8 @@
             <button
               v-if="showCloseButton"
               @click="emit('close')"
-              class="-mr-2 rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-2 dark:text-dark-500 dark:hover:bg-dark-700 dark:hover:text-dark-300 dark:focus-visible:ring-offset-dark-900"
+              type="button"
+              class="modal-close -mr-2 rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-2 dark:text-dark-500 dark:hover:bg-dark-700 dark:hover:text-dark-300 dark:focus-visible:ring-offset-dark-900"
               aria-label="Close modal"
             >
               <Icon name="x" size="md" />
@@ -47,12 +48,21 @@
 
 <script lang="ts">
 let dialogIdCounter = 0
-const openDialogs = new Set<string>()
+const openDialogs = new Map<string, number>()
+const topDialogId = () => {
+  let top: string | undefined
+  let highest = -Infinity
+  for (const [id, zIndex] of openDialogs) {
+    if (zIndex >= highest) { top = id; highest = zIndex }
+  }
+  return top
+}
 </script>
 
 <script setup lang="ts">
 import { computed, watch, onMounted, onUnmounted, ref, nextTick } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
+import '@/styles/customer-mobile.css'
 
 // 生成唯一ID以避免多个对话框时ID冲突
 const dialogId = `modal-title-${++dialogIdCounter}`
@@ -136,17 +146,67 @@ const handleClose = () => {
   }
 }
 
-const handleEscape = (event: KeyboardEvent) => {
-  if (props.show && props.closeOnEscape && event.key === 'Escape' && [...openDialogs].pop() === dialogId) {
+const focusableElements = () => Array.from(dialogRef.value?.querySelectorAll<HTMLElement>(
+  'button, [href], input, select, textarea, [tabindex]'
+) ?? []).filter(element => {
+  if (element.tabIndex < 0 || element.matches(':disabled, input[type="hidden"]') || element.closest('[hidden], [inert]')) return false
+  // A v-show container may hide an otherwise focusable child.
+  for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+    const style = getComputedStyle(ancestor)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+    if (ancestor === dialogRef.value) break
+  }
+  return true
+})
+
+const handleKeydown = (event: KeyboardEvent) => {
+  if (!props.show || topDialogId() !== dialogId || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Escape' && props.closeOnEscape) {
+    event.preventDefault()
     emit('close')
+  }
+  if (event.key !== 'Tab') return
+  const elements = focusableElements()
+  const first = elements[0]
+  const last = elements[elements.length - 1]
+  if (!first) {
+    event.preventDefault()
+    dialogRef.value?.focus()
+  } else if (event.shiftKey && (document.activeElement === first || !elements.includes(document.activeElement as HTMLElement))) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (document.activeElement === last || !elements.includes(document.activeElement as HTMLElement))) {
+    event.preventDefault()
+    first.focus()
   }
 }
 
 const updateScrollLock = (isOpen: boolean) => {
-  if (isOpen) openDialogs.add(dialogId)
+  if (isOpen) openDialogs.set(dialogId, props.zIndex)
   else openDialogs.delete(dialogId)
   document.body.classList.toggle('modal-open', openDialogs.size > 0)
 }
+
+const releaseDialog = () => {
+  const wasTopmost = topDialogId() === dialogId
+  updateScrollLock(false)
+  if (wasTopmost) {
+    const remainingId = topDialogId()
+    const remainingPanel = remainingId
+      ? document.getElementById(remainingId)?.closest<HTMLElement>('.modal-content')
+      : null
+    if (previousActiveElement?.isConnected && (!remainingId || remainingPanel?.contains(previousActiveElement))) {
+      previousActiveElement.focus()
+    } else {
+      remainingPanel?.focus()
+    }
+  }
+  previousActiveElement = null
+}
+
+watch(() => props.zIndex, () => {
+  if (props.show) openDialogs.set(dialogId, props.zIndex)
+})
 
 // Prevent body scroll when modal is open and manage focus
 watch(
@@ -163,32 +223,24 @@ watch(
       if (modalBodyRef.value) {
         modalBodyRef.value.scrollTop = 0
       }
-      if (dialogRef.value) {
-        const firstFocusable = dialogRef.value.querySelector<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        )
-        firstFocusable?.focus()
+      if (props.show && topDialogId() === dialogId) {
+        (focusableElements()[0] ?? dialogRef.value)?.focus()
       }
     } else {
-      updateScrollLock(false)
-      // 恢复之前的焦点
-      if (previousActiveElement && typeof previousActiveElement.focus === 'function') {
-        previousActiveElement.focus()
-      }
-      previousActiveElement = null
+      releaseDialog()
     }
   },
   { immediate: true }
 )
 
 onMounted(() => {
-  document.addEventListener('keydown', handleEscape)
+  document.addEventListener('keydown', handleKeydown)
 })
 
 onUnmounted(() => {
-  document.removeEventListener('keydown', handleEscape)
-  // 确保组件卸载时移除滚动锁定
-  updateScrollLock(false)
+  document.removeEventListener('keydown', handleKeydown)
+  // Release focus and body lock even when the parent removes an open dialog.
+  releaseDialog()
 })
 </script>
 

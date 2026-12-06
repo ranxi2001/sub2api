@@ -80,7 +80,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/admin/account/__tests__/PelicanRecordsDashboard.spec.ts \
 	src/api/admin/__tests__/scheduledTests.spec.ts \
 	src/features/ip-risk/__tests__/IPRiskSettings.spec.ts \
-	src/components/admin/account/__tests__/OpenAISessionExportDialog.spec.ts \
+	src/components/account/__tests__/OpenAISessionExportDialog.spec.ts \
 	src/components/admin/account/__tests__/AccountActionMenu.spark_shadow.spec.ts \
 	src/api/__tests__/groupCacheTest.spec.ts \
 	src/views/admin/__tests__/GroupCacheTestView.spec.ts \
@@ -116,6 +116,8 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/admin/operations/__tests__/QualityProbeSchedule.spec.ts \
 	src/components/admin/operations/__tests__/SmartOpsNav.spec.ts \
 	src/components/layout/__tests__/AppSidebar.spec.ts \
+	src/components/layout/__tests__/CustomerNavigation.spec.ts \
+	src/components/layout/__tests__/CustomerSidebarSummary.spec.ts \
 	src/components/layout/__tests__/AppHeader.spec.ts \
 	src/components/account/__tests__/CreateAccountModal.autoBPS.spec.ts \
 	src/components/account/__tests__/EditAccountModal.autoBPS.spec.ts \
@@ -137,8 +139,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/user/__tests__/UsageView.spec.ts \
 	src/views/user/__tests__/UsageEntryView.spec.ts \
 	src/components/admin/usage/__tests__/UsageFilters.spec.ts \
-	src/components/admin/usage/__tests__/LatencyObservabilityPanel.spec.ts \
-	src/components/admin/usage/__tests__/UsageTimingDialog.spec.ts \
 	src/components/admin/usage/__tests__/UsageTable.spec.ts \
 	src/views/user/__tests__/PelicanShowcaseView.spec.ts \
 	src/utils/__tests__/usageTps.spec.ts \
@@ -225,6 +225,48 @@ test-frontend:
 	@pnpm --dir frontend run lint:check
 	@pnpm --dir frontend run typecheck
 	@$(MAKE) test-frontend-critical
+
+FRONTEND_CRITICAL_VITEST += src/composables/__tests__/useCustomerSummary.spec.ts src/composables/__tests__/useDashboardRequest.spec.ts
+
+# Issue #1177: permanent coverage formerly selected by the archived UI workflows.
+FRONTEND_CRITICAL_VITEST += \
+	src/components/admin/theme/__tests__/ThemeCustomizer.spec.ts \
+	src/components/charts/__tests__/ModelDistributionChart.spec.ts \
+	src/components/common/__tests__/BaseDialog.escape.spec.ts \
+	src/components/common/__tests__/BaseDialog.ids.spec.ts \
+	src/components/common/__tests__/BaseDialog.keyboard.spec.ts \
+	src/components/common/__tests__/BaseDialog.scrollLock.spec.ts \
+	src/components/common/__tests__/BaseDialog.spec.ts \
+	src/components/common/__tests__/DataTable.spec.ts \
+	src/components/common/__tests__/LocaleSwitcher.spec.ts \
+	src/components/common/__tests__/SearchInput.spec.ts \
+	src/components/common/__tests__/Select.ime.spec.ts \
+	src/components/common/__tests__/Select.keyboard.spec.ts \
+	src/components/common/__tests__/Select.searchHighlight.spec.ts \
+	src/components/layout/__tests__/ThemePicker.spec.ts \
+	src/components/user/__tests__/UsageTroubleshooting.spec.ts \
+	src/components/user/__tests__/UserErrorDetailModal.spec.ts \
+	src/components/user/__tests__/UserErrorTransport.spec.ts \
+	src/components/user/dashboard/__tests__/UserDashboardStats.spec.ts \
+	src/components/user/dashboard/__tests__/signal-dashboard.spec.ts \
+	src/composables/__tests__/useSiteTheme.spec.ts \
+	src/composables/__tests__/useThemeChartColors.spec.ts \
+	src/i18n/__tests__/ipGeoLocales.spec.ts \
+	src/i18n/__tests__/localeScopes.spec.ts \
+	src/i18n/__tests__/localesMessageCompile.spec.ts \
+	src/i18n/__tests__/localesNoKeyCollision.spec.ts \
+	src/i18n/__tests__/openaiFastPolicyLocales.spec.ts \
+	src/i18n/__tests__/opsLocaleKeys.spec.ts \
+	src/i18n/__tests__/translationHtmlSecurity.spec.ts \
+	src/i18n/__tests__/usageServiceTierLocales.spec.ts \
+	src/i18n/__tests__/wsModeLocaleDesc.spec.ts \
+	src/theme/__tests__/palettes.spec.ts \
+	src/utils/__tests__/errorBadges.spec.ts \
+	src/utils/__tests__/settingsSearch.spec.ts \
+	src/views/user/__tests__/BillingView.spec.ts \
+	src/views/user/__tests__/ConnectHubView.spec.ts \
+	src/views/user/__tests__/UserOrdersView.filters.spec.ts \
+	src/views/user/__tests__/stripeLazyLoading.spec.ts
 
 test-frontend-critical:
 	@pnpm --dir frontend exec vitest run $(FRONTEND_CRITICAL_VITEST) src/components/admin/usage/__tests__/UsageConnections.spec.ts

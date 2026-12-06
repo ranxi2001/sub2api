@@ -1,0 +1,72 @@
+name: Usage troubleshooting evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'frontend/src/components/user/UsageTroubleshooting.vue'
+      - 'frontend/src/components/user/UserError*.vue'
+      - 'frontend/src/components/user/__tests__/*Error*.spec.ts'
+      - 'frontend/src/components/user/__tests__/UsageTroubleshooting.spec.ts'
+      - 'frontend/src/utils/usageTroubleshooting.ts'
+      - 'frontend/src/utils/errorBadges.ts'
+      - 'frontend/src/views/user/UsageView.vue'
+      - 'frontend/src/features/support-tickets/CreateTicketDialog.vue'
+      - 'backend/internal/service/ops_user_error*'
+      - '.github/scripts/usage-troubleshooting-ui.mjs'
+      - '.github/workflows/usage-troubleshooting.yml'
+permissions:
+  contents: read
+concurrency:
+  group: usage-troubleshooting-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Focused regressions
+        run: pnpm --dir frontend exec vitest run src/components/user/__tests__/UsageTroubleshooting.spec.ts src/components/user/__tests__/UserErrorDetailModal.spec.ts src/components/user/__tests__/UserErrorTransport.spec.ts src/utils/__tests__/errorBadges.spec.ts src/views/user/__tests__/UsageView.spec.ts src/features/support-tickets/__tests__/TicketComponents.spec.ts
+      - name: Production build
+        run: pnpm --dir frontend run build
+      - name: Install browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/usage-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/usage-browser/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Render real user components with synthetic data
+        env:
+          USAGE_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          USAGE_SCREENSHOT_DIR: ${{ runner.temp }}/usage-screenshots
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/usage-browser/node_modules/playwright
+        run: node .github/scripts/usage-troubleshooting-ui.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: usage-troubleshooting-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/usage-screenshots
+  ownership:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - working-directory: backend
+        run: go test -tags=unit ./internal/service -run 'Test(ToUserErrorRequest|UserErrorDetailRequestID|GetUserErrorRequestDetail|ListUserErrorRequests)' -count=1
