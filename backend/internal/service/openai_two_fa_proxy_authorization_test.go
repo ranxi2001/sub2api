@@ -204,7 +204,11 @@ func TestTwoFAPermanentProxyCannotBeReplacedByReauthOverride(t *testing.T) {
 			svc.settings = nil // Template disabled; permanent account guard still applies.
 			reader.account.Extra = map[string]any{OAuthInitialProxyRequiredExtraKey: true}
 			repo.config.ProxySource = source
-			repo.config.ProxyID = reader.account.ProxyID
+			if source == OpenAIOAuthReauthProxySourceManagedProxy {
+				repo.config.ProxyID = reader.account.ProxyID
+			} else {
+				repo.config.ProxyID = nil
+			}
 			_, err := svc.CreateTask(t.Context(), 42)
 			require.NoError(t, err)
 			claim, err := svc.ClaimTask(t.Context(), "worker")
