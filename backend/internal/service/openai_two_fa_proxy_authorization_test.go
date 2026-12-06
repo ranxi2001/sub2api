@@ -166,7 +166,11 @@ func TestTwoFAProxyRequirementFollowsTemplateAndPermanentAccount(t *testing.T) {
 					return
 				}
 				require.NotNil(t, claim)
-				require.Equal(t, required, claim.ProxyRequired)
+				wire, err := json.Marshal(claim)
+				require.NoError(t, err)
+				var payload map[string]any
+				require.NoError(t, json.Unmarshal(wire, &payload))
+				require.Equal(t, required, payload["proxy_required"], "the authenticated worker receives the server decision")
 				if required {
 					require.NotEmpty(t, claim.ProxyURL)
 				} else {
