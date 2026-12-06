@@ -23,10 +23,10 @@ func recoveryDisplayErrorPayload(t *testing.T, event string, sequence int, outpu
 	t.Helper()
 	response := map[string]any{
 		"id": "resp-display-error", "status": strings.TrimPrefix(event, "response."),
-		"error": map[string]any{"type": "invalid_request_error", "code": "content_policy", "message": "fixture error " + openAIRecoveryDisplayNotices[0]},
+		"error":              map[string]any{"type": "invalid_request_error", "code": "content_policy", "message": "fixture error " + openAIRecoveryDisplayNotices[0]},
 		"incomplete_details": map[string]any{"reason": "max_output_tokens"},
-		"usage": map[string]any{"input_tokens": 11, "output_tokens": 7, "total_tokens": 18},
-		"output": []any{},
+		"usage":              map[string]any{"input_tokens": 11, "output_tokens": 7, "total_tokens": 18},
+		"output":             []any{},
 	}
 	if output {
 		response["output"] = []any{
