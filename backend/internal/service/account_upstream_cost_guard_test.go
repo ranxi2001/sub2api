@@ -14,7 +14,7 @@ func costGuardAccount(t *testing.T, now time.Time, rate float64, held bool) *Acc
 	c.MaxRateMultiplier = 2
 	received, fresh := now.Add(-time.Minute), now.Add(5*time.Minute)
 	s := UpstreamBillingProbeSnapshot{Status: UpstreamBillingProbeStatusOK, ReceivedAt: &received, FreshUntil: &fresh, Data: map[string]any{
-		"object": "sub2api.key_billing", "schema_version": 1, "billing_scope": "token", "resolved_rate_multiplier": rate, "peak_rate_enabled": false}}
+		"observed_at": received.Format(time.RFC3339Nano), "object": "sub2api.key_billing", "schema_version": 1, "billing_scope": "token", "resolved_rate_multiplier": rate, "peak_rate_enabled": false}}
 	raw, err := json.Marshal(map[string]any{UpstreamCostGuardExtraKey: c, UpstreamCostGuardStateExtraKey: UpstreamCostGuardVerdict{Held: held}, UpstreamBillingProbeEnabledExtraKey: true, UpstreamBillingProbeExtraKey: s})
 	require.NoError(t, err)
 	var extra map[string]any
@@ -69,6 +69,7 @@ func TestUpstreamCostGuardUnknownCannotPauseOrRecover(t *testing.T) {
 			}},
 			{"no expiry", func(a *Account) { delete(a.Extra[UpstreamBillingProbeExtraKey].(map[string]any), "fresh_until") }},
 			{"failed cached quote", func(a *Account) { a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)["status"] = "failed" }},
+			{"old upstream observation", func(a *Account) { costGuardData(a)["observed_at"] = now.Add(-time.Hour).Format(time.RFC3339Nano) }},
 			{"zero", func(a *Account) { costGuardData(a)["resolved_rate_multiplier"] = 0 }},
 			{"missing rate", func(a *Account) { delete(costGuardData(a), "resolved_rate_multiplier") }},
 			{"multi group", func(a *Account) { costGuardData(a)["billing_mode"] = "multi_group" }},

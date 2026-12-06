@@ -154,6 +154,13 @@ func EvaluateUpstreamCostGuard(a *Account, now time.Time) UpstreamCostGuardVerdi
 		v.Reason = "stale_quote"
 		return v
 	}
+	// A recently received cached response is not a fresh upstream observation.
+	observedText, _ := s.Data["observed_at"].(string)
+	observed, observedErr := time.Parse(time.RFC3339Nano, observedText)
+	if observedErr != nil || observed.IsZero() || now.Before(observed) || now.Sub(observed) >= time.Duration(c.MaxAgeSeconds)*time.Second {
+		v.Reason = "stale_quote"
+		return v
+	}
 	version, ok := resolveAccountExtraNumber(s.Data, "schema_version")
 	if !ok || version != 1 || s.Data["object"] != "sub2api.key_billing" || s.Data["billing_scope"] != "token" || s.Data["billing_mode"] == "multi_group" {
 		v.Reason = "scope_unknown"
