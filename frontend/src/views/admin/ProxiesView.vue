@@ -14,11 +14,12 @@
         <section class="mb-3 space-y-2 rounded-xl border border-gray-200 p-3 dark:border-dark-700" data-testid="oauth-pool-management">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-medium">{{ t('autoConfig.oauthPool.summary', { count: oauthPoolIds.length }) }}</h2>
+              <h2 class="font-medium">{{ oauthPoolLoading ? t('common.loading') : t('autoConfig.oauthPool.summary', { count: oauthPoolIds.length }) }}</h2>
               <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthProxyPoolManagement" :user-id="authStore.user?.id" />
             </div>
             <div class="flex flex-wrap gap-2">
               <button v-if="activeManagementTab === 'proxies'" type="button" data-testid="oauth-pool-add" class="btn btn-secondary" :disabled="oauthPoolLoading || oauthPoolSaving || oauthPoolFailed || loading" @click="changePool('add')">{{ t(selectedCount ? 'autoConfig.oauthPool.addSelected' : 'autoConfig.oauthPool.addFiltered') }}</button>
+              <button v-if="missingPoolIds.length" type="button" data-testid="oauth-pool-cleanup" class="btn btn-secondary" :disabled="oauthPoolSaving || oauthPoolLoading || loading" @click="removeMissingPoolMembers">{{ t('autoConfig.oauthPool.removeMissing', { count: missingPoolIds.length }) }}</button>
               <button type="button" data-testid="oauth-pool-remove" class="btn btn-secondary" :disabled="oauthPoolLoading || oauthPoolSaving || oauthPoolFailed || loading" @click="changePool('remove')">{{ t(selectedCount ? 'autoConfig.oauthPool.removeSelected' : 'autoConfig.oauthPool.removeFiltered') }}</button>
             </div>
           </div>
@@ -1064,6 +1065,7 @@ const oauthPoolLoading = ref(true)
 const oauthPoolFailed = ref(false)
 const oauthPoolSaving = ref(false)
 const oauthPoolNotice = ref('')
+const missingPoolIds = ref<number[]>([])
 let oauthPoolLoadGeneration = 0
 async function loadOAuthPool() {
   const generation = ++oauthPoolLoadGeneration
@@ -1098,6 +1100,27 @@ async function collectPoolScope(query: ReturnType<typeof buildProxyQueryFilters>
       return [...result.values()]
     }
     if (!batch.items.length) throw new Error('Incomplete proxy list')
+  }
+}
+
+async function removeMissingPoolMembers() {
+  if (oauthPoolSaving.value) return
+  oauthPoolSaving.value = true
+  oauthPoolNotice.value = ''
+  try {
+    const config = await loadOAuthPool()
+    const rows = await collectPoolScope({ ...buildProxyQueryFilters(), search: undefined, protocol: undefined, status: undefined })
+    const existing = new Set(rows.map(proxy => proxy.id))
+    const ids = (config.static_proxy_ids ?? []).filter(id => existing.has(id))
+    if (config.auto_proxy_enabled && !ids.length) {
+      appStore.showError(t('autoConfig.oauthPool.emptyEnabled')); return
+    }
+    await saveOAuthProxyPool(ids, config.revision)
+    await loadProxies()
+  } catch {
+    appStore.showError(t('autoConfig.oauthPool.saveFailed'))
+  } finally {
+    oauthPoolSaving.value = false
   }
 }
 
@@ -1294,12 +1317,18 @@ const loadProxies = async () => {
   try {
     const response = await (async () => {
       if (activeManagementTab.value !== 'oauth') {
+        missingPoolIds.value = []
         void loadOAuthPool().catch(() => {})
         return adminAPI.proxies.list(pagination.page, pagination.page_size, buildProxyQueryFilters(), { signal: currentAbortController.signal })
       }
       const config = await loadOAuthPool()
       const members = new Set(config.static_proxy_ids ?? [])
-      const rows = (await collectPoolScope(buildProxyQueryFilters(), currentAbortController.signal)).filter(proxy => members.has(proxy.id))
+      const query = buildProxyQueryFilters()
+      const matches = await collectPoolScope(query, currentAbortController.signal)
+      if (currentAbortController.signal.aborted || abortController !== currentAbortController) throw new DOMException('Aborted', 'AbortError')
+      const existing = new Set(matches.map(proxy => proxy.id))
+      missingPoolIds.value = !query.search && !query.protocol && !query.status ? [...members].filter(id => !existing.has(id)) : []
+      const rows = matches.filter(proxy => members.has(proxy.id))
       const pages = Math.ceil(rows.length / pagination.page_size)
       pagination.page = Math.min(pagination.page, Math.max(1, pages))
       const offset = (pagination.page - 1) * pagination.page_size

@@ -1,5 +1,6 @@
 export default {
   oauthPool: {
+    removeMissing: 'Remove {count} deleted proxy references',
     title: 'OAuth account proxy pool', manage: 'Manage in IP management', summary: 'OAuth account proxy pool · {count} proxies',
     assignmentHint: 'New OAuth accounts use the pool in IP management. Each IP is allocated once per Asia/Shanghai day. Allocation stops when no IP is available; direct connections and fallback are prohibited.',
     empty: 'The pool is empty. Add static public IP proxies in IP management first.',

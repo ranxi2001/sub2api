@@ -1,5 +1,6 @@
 export default {
   oauthPool: {
+    removeMissing: '清理 {count} 条已删除代理引用',
     title: 'OAuth 账号代理池', manage: '在 IP 管理中维护', summary: 'OAuth 账号代理池 · {count} 条',
     assignmentHint: '新 OAuth 账号使用 IP 管理中的代理池。北京时间每天每个 IP 只分配一次，无可用 IP 时停止分配，禁止直连和回退。',
     empty: '代理池为空，请先在 IP 管理中加入静态公网代理。',

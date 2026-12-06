@@ -56,6 +56,12 @@ describe('OAuth pool in IP management', () => {
   await wrapper.get('[data-testid="oauth-pool-remove"]').trigger('click'); await flushPromises()
   expect(savePool).toHaveBeenCalledWith([999], 'fresh')
  })
+ it('cleans deleted member references only after loading the entire list', async () => {
+  route.hash = '#oauth'; getConfig.mockResolvedValue({ static_proxy_ids: [1, 999], revision: 'fresh', auto_proxy_enabled: true })
+  wrapper = mountView(); await flushPromises()
+  await wrapper.get('[data-testid="oauth-pool-cleanup"]').trigger('click'); await flushPromises()
+  expect(savePool).toHaveBeenCalledWith([1], 'fresh')
+ })
  it('keeps the last member while allocation remains enabled', async () => {
   getConfig.mockResolvedValue({ static_proxy_ids: [1], revision: 'fresh', auto_proxy_enabled: true })
   wrapper = mountView(); await flushPromises()
