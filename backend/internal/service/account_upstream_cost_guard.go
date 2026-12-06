@@ -162,7 +162,7 @@ func EvaluateUpstreamCostGuard(a *Account, now time.Time) UpstreamCostGuardVerdi
 		return v
 	}
 	version, ok := resolveAccountExtraNumber(s.Data, "schema_version")
-	if !ok || version != 1 || s.Data["object"] != "sub2api.key_billing" || s.Data["billing_scope"] != "token" || s.Data["billing_mode"] == "multi_group" {
+	if !ok || version != 1 || s.Data["cost_guard_scope_verified"] != true || s.Data["object"] != "sub2api.key_billing" || s.Data["billing_scope"] != "token" || s.Data["billing_mode"] == "multi_group" {
 		v.Reason = "scope_unknown"
 		return v
 	}

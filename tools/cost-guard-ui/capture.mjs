@@ -6,11 +6,12 @@ import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 const repo = process.cwd()
-const [output, playwrightPath] = process.argv.slice(2)
+const [outputArg, playwrightPath] = process.argv.slice(2)
+const output = path.resolve(outputArg)
 assert(output && playwrightPath)
 fs.mkdirSync(output, { recursive: true })
-const front = path.join(output, 'frontend')
-fs.mkdirSync(front, { recursive: true })
+fs.mkdirSync(path.join(output, 'frontend'), { recursive: true })
+const front = fs.realpathSync(path.join(output, 'frontend'))
 execFileSync('tar', ['-x', '-C', output], { input: execFileSync('git', ['archive', 'HEAD', 'frontend'], { maxBuffer: 128 * 1024 * 1024 }) })
 fs.symlinkSync(path.join(repo, 'frontend/node_modules'), path.join(front, 'node_modules'))
 const require = createRequire(path.join(repo, 'frontend/package.json'))
@@ -19,10 +20,10 @@ const { default: vue } = await import(require.resolve('@vitejs/plugin-vue'))
 const { chromium } = await import(playwrightPath)
 const main = `import {createApp} from 'vue';import {createPinia} from 'pinia';import {createI18n} from 'vue-i18n';import zh from './src/i18n/locales/zh/admin/accounts';import en from './src/i18n/locales/en/admin/accounts';import zhCommon from './src/i18n/locales/zh/common';import enCommon from './src/i18n/locales/en/common';import './src/style.css';import App from './Evidence.vue';const locale=new URLSearchParams(location.search).get('locale')||'zh';createApp(App).use(createPinia()).use(createI18n({legacy:false,locale,messages:{zh:{...zhCommon,admin:zh},en:{...enCommon,admin:en}}})).mount('#app');`
 fs.writeFileSync(path.join(front, 'evidence.ts'), main)
-fs.writeFileSync(path.join(front, 'Evidence.vue'), `<script setup lang="ts">import Card from './src/components/account/UpstreamCostGuardCard.vue';import Status from './src/components/account/UpstreamCostGuardStatus.vue';const extra={upstream_cost_guard:{enabled:true},upstream_cost_guard_state:{held:true}};</script><template><main class="mx-auto max-w-3xl space-y-6 p-5 text-gray-800 dark:text-gray-100"><p class="text-xs">MOCK · Example account · #15</p><Status :extra="extra" :user-id="41"/><Card :account-id="7" :user-id="41"/></main></template>`)
+fs.writeFileSync(path.join(front, 'Evidence.vue'), `<script setup lang="ts">import Card from './src/components/account/UpstreamCostGuardCard.vue';import Status from './src/components/account/UpstreamCostGuardStatus.vue';const enabled=new URLSearchParams(location.search).get('state')!=='disabled';const extra={upstream_cost_guard:{enabled},upstream_cost_guard_state:{held:enabled}};</script><template><main class="mx-auto max-w-3xl space-y-6 p-5 text-gray-800 dark:text-gray-100"><p class="text-xs">MOCK · Example account · #15</p><Status :extra="extra" :user-id="41"/><Card :account-id="7" :user-id="41"/></main></template>`)
 fs.writeFileSync(path.join(front, 'index.html'), '<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module" src="/evidence.ts"></script></body></html>')
 const tailwind = (await import(path.join(front, 'tailwind.config.js'))).default
-const server = await createServer({ configFile: false, root: front, cacheDir: path.join(output, 'vite-cache'), plugins: [vue()], resolve: { alias: { '@': path.join(front, 'src'), 'vue-i18n': require.resolve('vue-i18n/dist/vue-i18n.runtime.esm-bundler.js') } }, define: { __INTLIFY_JIT_COMPILATION__: true }, css: { postcss: { plugins: [require('tailwindcss')({ ...tailwind, content: [path.join(front, 'src/**/*.{vue,ts}'), path.join(front, 'Evidence.vue')] }), require('autoprefixer')()] } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [front, path.join(repo, 'frontend'), '/tmp/sub2api-1177-integration/frontend'] } } })
+const server = await createServer({ configFile: false, root: front, cacheDir: path.join(output, 'vite-cache'), plugins: [vue()], resolve: { alias: { '@': path.join(front, 'src'), 'vue-i18n': require.resolve('vue-i18n/dist/vue-i18n.runtime.esm-bundler.js') } }, define: { __INTLIFY_JIT_COMPILATION__: true }, css: { postcss: { plugins: [require('tailwindcss')({ ...tailwind, content: [path.join(front, 'src/**/*.{vue,ts}'), path.join(front, 'Evidence.vue')] }), require('autoprefixer')()] } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [front, path.join(repo, 'frontend'), fs.realpathSync('/tmp/sub2api-1177-integration/frontend')] } } })
 await server.listen()
 const browser = await chromium.launch({ headless: true })
 const manifest = { head: execFileSync('git', ['rev-parse', 'HEAD']).toString().trim(), mock: true, files: [], errors: [], assertions: [] }
@@ -41,10 +42,10 @@ try {
       }
       return route.continue()
     })
-    await page.goto(server.resolvedUrls.local[0] + '?locale=' + locale, { waitUntil: 'networkidle' })
+    await page.goto(server.resolvedUrls.local[0] + '?locale=' + locale + '&state=' + state, { waitUntil: 'networkidle' })
     if (dark) await page.evaluate(() => { document.documentElement.classList.add('dark'); document.body.style.backgroundColor = '#111827' })
     await page.getByTestId('cost-guard-save').waitFor()
-    assert.equal(await page.locator('[data-testid="new-feature-badge"]').count(), 2)
+    assert.equal(await page.locator('[data-testid="new-feature-badge"]').count(), state === 'disabled' ? 1 : 2)
     assert(await page.locator('body').evaluate(el => el.scrollWidth <= window.innerWidth))
     await page.screenshot({ path: path.join(output, name + '.png'), fullPage: true })
     manifest.files.push(name + '.png')

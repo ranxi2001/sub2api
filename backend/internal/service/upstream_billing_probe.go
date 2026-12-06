@@ -1085,6 +1085,7 @@ func parseUpstreamBillingProbeResponse(body []byte) (map[string]any, error) {
 		"object":                    response.Object,
 		"schema_version":            response.SchemaVersion,
 		"billing_scope":             response.BillingScope,
+		"cost_guard_scope_verified": true,
 		"group_rate_multiplier":     *response.GroupRateMultiplier,
 		"resolved_rate_multiplier":  *response.ResolvedRateMultiplier,
 		"peak_rate_enabled":         *response.PeakRateEnabled,

@@ -2118,7 +2118,7 @@
         :type="editingAccount.type"
       />
 
-      <UpstreamCostGuardCard v-if="show" :account-id="editingAccount.id" :user-id="authStore.user?.id" />
+      <UpstreamCostGuardCard v-if="show && (editingAccount.type === 'apikey' || editingAccount.type === 'gateway')" :account-id="editingAccount.id" :user-id="authStore.user?.id" />
 
       <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div>

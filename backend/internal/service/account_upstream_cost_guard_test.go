@@ -16,7 +16,7 @@ func costGuardAccount(t *testing.T, now time.Time, rate float64, held bool) *Acc
 	c.MaxRateMultiplier = 2
 	received, fresh := now.Add(-time.Minute), now.Add(5*time.Minute)
 	s := UpstreamBillingProbeSnapshot{Status: UpstreamBillingProbeStatusOK, ReceivedAt: &received, FreshUntil: &fresh, Data: map[string]any{
-		"observed_at": received.Format(time.RFC3339Nano), "object": "sub2api.key_billing", "schema_version": 1, "billing_scope": "token", "resolved_rate_multiplier": rate, "peak_rate_enabled": false}}
+		"cost_guard_scope_verified": true, "observed_at": received.Format(time.RFC3339Nano), "object": "sub2api.key_billing", "schema_version": 1, "billing_scope": "token", "resolved_rate_multiplier": rate, "peak_rate_enabled": false}}
 	raw, err := json.Marshal(map[string]any{UpstreamCostGuardExtraKey: c, UpstreamCostGuardStateExtraKey: UpstreamCostGuardVerdict{Held: held}, UpstreamBillingProbeEnabledExtraKey: true, UpstreamBillingProbeExtraKey: s})
 	require.NoError(t, err)
 	var extra map[string]any
@@ -72,6 +72,7 @@ func TestUpstreamCostGuardUnknownCannotPauseOrRecover(t *testing.T) {
 			{"no expiry", func(a *Account) { delete(a.Extra[UpstreamBillingProbeExtraKey].(map[string]any), "fresh_until") }},
 			{"failed cached quote", func(a *Account) { a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)["status"] = "failed" }},
 			{"old upstream observation", func(a *Account) { costGuardData(a)["observed_at"] = now.Add(-time.Hour).Format(time.RFC3339Nano) }},
+			{"legacy unverified scope", func(a *Account) { delete(costGuardData(a), "cost_guard_scope_verified") }},
 			{"zero", func(a *Account) { costGuardData(a)["resolved_rate_multiplier"] = 0 }},
 			{"missing rate", func(a *Account) { delete(costGuardData(a), "resolved_rate_multiplier") }},
 			{"multi group", func(a *Account) { costGuardData(a)["billing_mode"] = "multi_group" }},
@@ -168,8 +169,14 @@ func TestUpstreamCostGuardSharesLeaderAndErrorsDoNotBlockProbe(t *testing.T) {
 	}
 }
 func TestUpstreamCostGuardV1CannotDiscardMultiGroupIdentity(t *testing.T) {
-	for _, field := range []string{`,"billing_mode":"multi_group"`, `,"groups":[{"group_id":1}]`} {
+	for _, field := range []string{`,"billing_mode":"multi_group","cost_guard_scope_verified":true`, `,"groups":[{"group_id":1}]`} {
 		_, err := parseUpstreamBillingProbeResponse([]byte(`{"object":"sub2api.key_billing","schema_version":1,"billing_scope":"token","group_rate_multiplier":2,"resolved_rate_multiplier":2,"effective_rate_multiplier":2,"peak_rate_enabled":false,"observed_at":"2026-12-06T12:00:00Z"` + field + `}`))
 		require.Error(t, err, "v1 must reject ambiguous identity before sanitization")
 	}
+}
+
+func TestUpstreamCostGuardScopeMarkerIsServerOwned(t *testing.T) {
+	data, err := parseUpstreamBillingProbeResponse([]byte(`{"object":"sub2api.key_billing","schema_version":1,"billing_scope":"token","group_rate_multiplier":2,"resolved_rate_multiplier":2,"effective_rate_multiplier":2,"peak_rate_enabled":false,"observed_at":"2026-12-06T12:00:00Z","cost_guard_scope_verified":false}`))
+	require.NoError(t, err)
+	require.Equal(t, true, data["cost_guard_scope_verified"], "marker is derived from validated schema, never copied from upstream")
 }

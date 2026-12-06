@@ -26,10 +26,10 @@
       <p class="text-xs text-amber-700 dark:text-amber-300">{{ t('admin.accounts.costGuard.boundary') }}</p>
       <div class="flex gap-2">
         <button type="button" class="btn btn-primary" :disabled="busy || !valid" data-testid="cost-guard-save" @click="save">{{ t('admin.accounts.costGuard.save') }}</button>
-        <button type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('admin.accounts.costGuard.reload') }}</button>
+        <button type="button" class="btn btn-secondary dark:bg-dark-700 dark:text-gray-200" :disabled="busy" @click="load">{{ t('admin.accounts.costGuard.reload') }}</button>
       </div>
     </template>
-    <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('admin.accounts.costGuard.reload') }}</button>
+    <button v-else type="button" class="btn btn-secondary dark:bg-dark-700 dark:text-gray-200" :disabled="busy" @click="load">{{ t('admin.accounts.costGuard.reload') }}</button>
   </section>
 </template>
 <script setup lang="ts">
