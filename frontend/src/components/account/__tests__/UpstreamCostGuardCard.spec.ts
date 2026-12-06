@@ -19,6 +19,13 @@ describe('upstream declared rate guard', () => {
     expect(saveCostGuard).toHaveBeenCalledWith(7, { ...result().config, enabled: true }, result().revision, expect.any(AbortSignal))
     w.unmount()
   })
+  it('reports incomplete responses without rendering partial state or throwing', async () => {
+    vi.mocked(getCostGuard).mockResolvedValue({} as Awaited<ReturnType<typeof getCostGuard>>)
+    const w = render(); await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('重新读取')
+    expect(w.find('[data-testid="cost-guard-save"]').exists()).toBe(false)
+    w.unmount()
+  })
   it('rejects zero ceiling and leaves failed saves visible for explicit reload', async () => {
     const w = render(); await flushPromises()
     await w.get('[data-testid="cost-guard-enable"]').setValue(true)

@@ -65,6 +65,10 @@ async function run(save: boolean) {
       ? await saveCostGuard(props.accountId, { ...config.value }, view.value.revision, controller.signal)
       : await getCostGuard(props.accountId, controller.signal)
     if (request !== controller) return
+    if (!result?.config || !result.evaluation || typeof result.revision !== 'string' ||
+      typeof result.config.enabled !== 'boolean' || typeof result.evaluation.status !== 'string') {
+      throw new Error('Incomplete cost guard response')
+    }
     view.value = result
     config.value = { ...result.config }
   } catch {
