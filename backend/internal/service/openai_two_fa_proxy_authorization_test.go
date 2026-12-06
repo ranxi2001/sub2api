@@ -41,14 +41,18 @@ func TestTwoFAClaimRequiresProxyBeforePublishingSecrets(t *testing.T) {
 			_, err := svc.CreateTask(ctx, 42)
 			require.NoError(t, err)
 			claim, err := svc.ClaimTaskWithEngines(ctx, "worker", []string{OpenAIOAuthReauthEngineLocal, OpenAIOAuthReauthEngineSessionStudio})
-			require.NoError(t, err)
-			if scenario == "missing_account_proxy" || scenario == "empty_mihomo" || scenario == "invalid_mihomo" {
+			if scenario == "missing_account_proxy" {
+				require.ErrorIs(t, err, ErrOAuthInitialProxyUnavailable)
+			} else {
+				require.NoError(t, err)
+			}
+			if scenario == "missing_account_proxy" || scenario == "empty_mihomo" || scenario == "invalid_mihomo" || scenario == "valid_managed_proxy" || scenario == "valid_mihomo" {
 				require.Nil(t, claim, "no password/TOTP claim may escape without proxy enforcement")
 				require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
 				require.Contains(t, repo.task.Error, "proxy")
 				require.NotContains(t, repo.task.Error, "password-secret")
 				if scenario == "empty_mihomo" || scenario == "invalid_mihomo" {
-					require.True(t, released)
+					require.False(t, released, "override is rejected before acquiring a lease")
 				}
 			} else {
 				require.NotNil(t, claim)
@@ -195,7 +199,7 @@ func TestTwoFAProxyPolicyReadFailureDoesNotClaimOrPublish(t *testing.T) {
 	claim, err := svc.ClaimTask(t.Context(), "worker")
 	require.Error(t, err)
 	require.Nil(t, claim)
-	require.Equal(t, OpenAIOAuthReauthStatusQueued, repo.task.Status)
+	require.Equal(t, OpenAIOAuthReauthStatusFailed, repo.task.Status)
 }
 
 func TestTwoFAPermanentProxyCannotBeReplacedByReauthOverride(t *testing.T) {

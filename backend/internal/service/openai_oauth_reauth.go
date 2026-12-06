@@ -667,6 +667,7 @@ func (s *OpenAIOAuthReauthService) createTaskForProfile(ctx context.Context, acc
 		return nil, infraerrors.New(http.StatusInternalServerError, "OPENAI_REAUTH_CREDENTIAL_SNAPSHOT_FAILED", "failed to snapshot account credentials")
 	}
 	var record *OpenAIOAuthReauthTaskRecord
+	var err error
 	switch profile {
 	case "siwc":
 		siwcRepo, repoErr := s.siwcRepository()
@@ -744,11 +745,6 @@ func (s *OpenAIOAuthReauthService) ClaimTaskWithEngines(ctx context.Context, wor
 	if settingsErr != nil {
 		return nil, settingsErr
 	}
-	initialProxyConfig, err := s.twoFAInitialProxyConfig(ctx)
-	if err != nil {
-		return nil, infraerrors.ServiceUnavailable("OPENAI_REAUTH_PROXY_POLICY_UNAVAILABLE", "Unable to read OAuth proxy policy")
-	}
-	templateProxyRequired := initialProxyConfig.Enabled && initialProxyConfig.Platform == PlatformOpenAI && initialProxyConfig.AutoProxyEnabled
 	s.workerLastSeen.Store(time.Now().UnixNano())
 	var record *OpenAIOAuthReauthTaskRecord
 	if runtimeSettings.Engine != "" {
@@ -823,22 +819,31 @@ func (s *OpenAIOAuthReauthService) ClaimTaskWithEngines(ctx context.Context, wor
 		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "selected re-login engine is unsupported by this worker")
 		return nil, nil
 	}
+	initialProxyConfig := DefaultOAuthAutoConfig()
+	if engine == OpenAIOAuthReauthEngineLocal {
+		initialProxyConfig, err = s.twoFAInitialProxyConfig(ctx)
+		if err != nil {
+			_ = s.repo.MarkFailed(ctx, record.ID, workerID, "OAuth proxy policy unavailable")
+			return nil, infraerrors.ServiceUnavailable("OPENAI_REAUTH_PROXY_POLICY_UNAVAILABLE", "Unable to read OAuth proxy policy")
+		}
+	}
+	templateProxyRequired := initialProxyConfig.Enabled && initialProxyConfig.Platform == PlatformOpenAI && initialProxyConfig.AutoProxyEnabled
 	proxyRequired := engine == OpenAIOAuthReauthEngineLocal && ((templateProxyRequired && mode == OpenAIOAuthReauthModePasswordTOTP) || account.RequireInitialProxy())
+	proxySource, proxyErr := normalizeReauthProxySource(stored.ProxySource, stored.ProxyID)
+	if proxyErr != nil {
+		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "configured re-login proxy source is invalid")
+		return nil, nil
+	}
+	if proxyRequired && proxySource != OpenAIOAuthReauthProxySourceAccount {
+		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "password_totp_proxy_required")
+		return nil, nil
+	}
 	if proxyRequired && account.ProxyID == nil {
 		account, err = s.ensureReauthAccountProxy(ctx, account, initialProxyConfig)
 		if err != nil {
 			_ = s.repo.MarkFailed(ctx, record.ID, workerID, "password_totp_proxy_required")
 			return nil, err
 		}
-	}
-	proxySource, proxyErr := normalizeReauthProxySource(stored.ProxySource, stored.ProxyID)
-	if proxyErr != nil {
-		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "configured re-login proxy source is invalid")
-		return nil, nil
-	}
-	if engine == OpenAIOAuthReauthEngineLocal && account.RequireInitialProxy() && proxySource != OpenAIOAuthReauthProxySourceAccount {
-		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "password_totp_proxy_required")
-		return nil, nil
 	}
 	requestProxyEnabled := account.OpenAIRequestProxyEnabled()
 	if engine == OpenAIOAuthReauthEngineLocal && requestProxyEnabled && proxySource != OpenAIOAuthReauthProxySourceAccount {
