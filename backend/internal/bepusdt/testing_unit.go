@@ -12,6 +12,7 @@ import (
 func InitializeForTest(dir string) (func(), error) {
 	runtime.Lock()
 	defer runtime.Unlock()
+	runtime.stopped = false
 	if err := initialize(dir, false); err != nil {
 		return nil, err
 	}
@@ -21,6 +22,6 @@ func InitializeForTest(dir string) (func(), error) {
 		model.Close()
 		belog.Close()
 		_ = runtime.lock.Unlock()
-		runtime.lock, runtime.cancel, runtime.ready = nil, nil, false
+		runtime.lock, runtime.cancel, runtime.ready, runtime.stopped = nil, nil, false, false
 	}, nil
 }

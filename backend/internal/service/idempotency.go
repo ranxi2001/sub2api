@@ -58,6 +58,16 @@ type IdempotencyRepository interface {
 	DeleteExpired(ctx context.Context, now time.Time, limit int) (int64, error)
 }
 
+// IdempotencyOwnedLockRepository is an optional extension implemented by
+// production repositories to atomically update request_fingerprint on reclaim,
+// enforce expires_at <= now when reclaiming expired succeeded records, and fence
+// MarkSucceeded/MarkFailedRetryable to the current processing owner.
+type IdempotencyOwnedLockRepository interface {
+	TryReclaimWithFingerprint(ctx context.Context, id int64, fromStatus, newFingerprint string, requireExpired bool, now, newLockedUntil, newExpiresAt time.Time) (bool, error)
+	MarkSucceededForOwner(ctx context.Context, id int64, ownerFingerprint string, responseStatus int, responseBody string, expiresAt time.Time) error
+	MarkFailedRetryableForOwner(ctx context.Context, id int64, ownerFingerprint, errorReason string, lockedUntil, expiresAt time.Time) error
+}
+
 type IdempotencyConfig struct {
 	DefaultTTL           time.Duration
 	SystemOperationTTL   time.Duration
@@ -297,7 +307,13 @@ func (c *IdempotencyCoordinator) Execute(
 		}
 		reclaimedByExpired := false
 		if !existing.ExpiresAt.After(now) {
-			taken, reclaimErr := c.repo.TryReclaim(ctx, existing.ID, existing.Status, now, lockedUntil, expiresAt)
+			var taken bool
+			var reclaimErr error
+			if ownedRepo, ok := c.repo.(IdempotencyOwnedLockRepository); ok {
+				taken, reclaimErr = ownedRepo.TryReclaimWithFingerprint(ctx, existing.ID, existing.Status, fingerprint, true, now, lockedUntil, expiresAt)
+			} else {
+				taken, reclaimErr = c.repo.TryReclaim(ctx, existing.ID, existing.Status, now, lockedUntil, expiresAt)
+			}
 			if reclaimErr != nil {
 				RecordIdempotencyStoreUnavailable(opts.Route, opts.Scope, "try_reclaim_expired_error")
 				logIdempotencyAudit(opts.Route, opts.Scope, keyHash, existing.Status+"->store_unavailable", false, map[string]string{
@@ -352,6 +368,30 @@ func (c *IdempotencyCoordinator) Execute(
 				logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "succeeded->replayed", true, nil)
 				return &IdempotencyExecuteResult{Data: data, Replayed: true}, nil
 			case IdempotencyStatusProcessing:
+				if existing.LockedUntil != nil && !existing.LockedUntil.After(now) {
+					var taken bool
+					var reclaimErr error
+					if ownedRepo, ok := c.repo.(IdempotencyOwnedLockRepository); ok {
+						taken, reclaimErr = ownedRepo.TryReclaimWithFingerprint(ctx, existing.ID, IdempotencyStatusProcessing, fingerprint, false, now, lockedUntil, expiresAt)
+					} else {
+						taken, reclaimErr = c.repo.TryReclaim(ctx, existing.ID, IdempotencyStatusProcessing, now, lockedUntil, expiresAt)
+					}
+					if reclaimErr != nil {
+						RecordIdempotencyStoreUnavailable(opts.Route, opts.Scope, "try_reclaim_stale_processing_error")
+						logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->store_unavailable", false, map[string]string{
+							"operation": "try_reclaim_stale_processing",
+						})
+						return nil, ErrIdempotencyStoreUnavail.WithCause(reclaimErr)
+					}
+					if taken {
+						recordIdempotencyClaim(opts.Route, opts.Scope, map[string]string{"mode": "stale_processing_reclaim"})
+						logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->processing", false, map[string]string{
+							"claim_mode": "stale_processing_reclaim",
+						})
+						record.ID = existing.ID
+						break
+					}
+				}
 				recordIdempotencyConflict(opts.Route, opts.Scope, map[string]string{"reason": "in_progress"})
 				logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->conflict", false, nil)
 				return nil, c.conflictWithRetryAfter(ErrIdempotencyInProgress, existing.LockedUntil, now)
@@ -362,7 +402,13 @@ func (c *IdempotencyCoordinator) Execute(
 					logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "failed_retryable->retry_backoff_conflict", false, nil)
 					return nil, c.conflictWithRetryAfter(ErrIdempotencyRetryBackoff, existing.LockedUntil, now)
 				}
-				taken, reclaimErr := c.repo.TryReclaim(ctx, existing.ID, IdempotencyStatusFailedRetryable, now, lockedUntil, expiresAt)
+				var taken bool
+				var reclaimErr error
+				if ownedRepo, ok := c.repo.(IdempotencyOwnedLockRepository); ok {
+					taken, reclaimErr = ownedRepo.TryReclaimWithFingerprint(ctx, existing.ID, IdempotencyStatusFailedRetryable, fingerprint, false, now, lockedUntil, expiresAt)
+				} else {
+					taken, reclaimErr = c.repo.TryReclaim(ctx, existing.ID, IdempotencyStatusFailedRetryable, now, lockedUntil, expiresAt)
+				}
 				if reclaimErr != nil {
 					RecordIdempotencyStoreUnavailable(opts.Route, opts.Scope, "try_reclaim_error")
 					logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "failed_retryable->store_unavailable", false, map[string]string{
@@ -430,7 +476,13 @@ func (c *IdempotencyCoordinator) Execute(
 		logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->failed_retryable", false, map[string]string{
 			"reason": reason,
 		})
-		if markErr := c.repo.MarkFailedRetryable(persistCtx, record.ID, reason, backoffUntil, expiresAt); markErr != nil {
+		var markErr error
+		if ownedRepo, ok := c.repo.(IdempotencyOwnedLockRepository); ok {
+			markErr = ownedRepo.MarkFailedRetryableForOwner(persistCtx, record.ID, fingerprint, reason, backoffUntil, expiresAt)
+		} else {
+			markErr = c.repo.MarkFailedRetryable(persistCtx, record.ID, reason, backoffUntil, expiresAt)
+		}
+		if markErr != nil {
 			RecordIdempotencyStoreUnavailable(opts.Route, opts.Scope, "mark_failed_retryable_error")
 			logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->store_unavailable", false, map[string]string{
 				"operation": "mark_failed_retryable",
@@ -447,7 +499,13 @@ func (c *IdempotencyCoordinator) Execute(
 		})
 		return nil, ErrIdempotencyStoreUnavail.WithCause(marshalErr)
 	}
-	if markErr := c.repo.MarkSucceeded(persistCtx, record.ID, 200, storedBody, expiresAt); markErr != nil {
+	var markErr error
+	if ownedRepo, ok := c.repo.(IdempotencyOwnedLockRepository); ok {
+		markErr = ownedRepo.MarkSucceededForOwner(persistCtx, record.ID, fingerprint, 200, storedBody, expiresAt)
+	} else {
+		markErr = c.repo.MarkSucceeded(persistCtx, record.ID, 200, storedBody, expiresAt)
+	}
+	if markErr != nil {
 		RecordIdempotencyStoreUnavailable(opts.Route, opts.Scope, "mark_succeeded_error")
 		logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->store_unavailable", false, map[string]string{
 			"operation": "mark_succeeded",

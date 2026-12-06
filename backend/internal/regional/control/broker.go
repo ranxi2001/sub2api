@@ -112,7 +112,8 @@ func (b *Broker) Replay(ctx context.Context, id string) error {
 		} else {
 			err = b.Remote.RenewSlots(ctx, g)
 		}
-		if errors.Is(err, slots.ErrExpiredUnissued) && op == "slots/issue" {
+		if (errors.Is(err, slots.ErrExpiredUnissued) && op == "slots/issue") ||
+			(op == "slots/renew" && (errors.Is(err, slots.ErrConflict) || errors.Is(err, slots.ErrUnavailable))) {
 			if _, err = tx.ExecContext(ctx, "UPDATE regional_broker_operations SET state='rejected' WHERE operation_id=$1", id); err != nil {
 				return err
 			}

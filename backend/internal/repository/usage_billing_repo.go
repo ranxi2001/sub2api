@@ -418,6 +418,22 @@ func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 	if cmd.ActualAmount-cmd.HoldAmount > 0.00000001 {
 		return nil, service.ErrBatchImageSettlementCostExceedsHold
 	}
+	if cmd.BatchID != "" {
+		held, heldErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageHoldRequestID(cmd.BatchID), cmd.APIKeyID)
+		if heldErr != nil {
+			return nil, heldErr
+		}
+		if !held {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
+		released, relErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageReleaseRequestID(cmd.BatchID), cmd.APIKeyID)
+		if relErr != nil {
+			return nil, relErr
+		}
+		if released {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
+	}
 	var balance, frozen float64
 	err := tx.QueryRowContext(ctx, `
 		UPDATE users
@@ -456,6 +472,15 @@ func releaseUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 	if !held {
 		logger.LegacyPrintf("repository.usage_billing", "[BatchImage] release skipped, hold was never reserved: batch=%s", cmd.BatchID)
 		return &service.BatchImageBalanceHoldResult{}, nil
+	}
+	if cmd.BatchID != "" {
+		captured, capErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageCaptureRequestID(cmd.BatchID), cmd.APIKeyID)
+		if capErr != nil {
+			return nil, capErr
+		}
+		if captured {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
 	}
 	var balance, frozen float64
 	err := tx.QueryRowContext(ctx, `

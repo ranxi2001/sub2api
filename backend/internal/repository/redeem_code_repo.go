@@ -290,6 +290,9 @@ func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Cl
 	}
 
 	up := client.RedeemCode.Update().Where(redeemcode.IDIn(ids...))
+	if fields.TouchesUsedSensitiveFields() {
+		up.Where(redeemcode.StatusNEQ(service.StatusUsed))
+	}
 	if fields.Status != nil {
 		up.SetStatus(*fields.Status)
 	}
@@ -316,6 +319,9 @@ func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Cl
 		return 0, err
 	}
 	if affected != len(ids) {
+		if fields.TouchesUsedSensitiveFields() {
+			return 0, service.ErrRedeemCodeUsed
+		}
 		return 0, service.ErrRedeemCodeNotFound
 	}
 	return int64(affected), nil
@@ -325,7 +331,14 @@ func (r *redeemCodeRepository) Use(ctx context.Context, id, userID int64) error 
 	now := time.Now()
 	client := clientFromContext(ctx, r.client)
 	affected, err := client.RedeemCode.Update().
-		Where(redeemcode.IDEQ(id), redeemcode.StatusEQ(service.StatusUnused)).
+		Where(
+			redeemcode.IDEQ(id),
+			redeemcode.StatusEQ(service.StatusUnused),
+			redeemcode.Or(
+				redeemcode.ExpiresAtIsNil(),
+				redeemcode.ExpiresAtGT(now),
+			),
+		).
 		SetStatus(service.StatusUsed).
 		SetUsedBy(userID).
 		SetUsedAt(now).

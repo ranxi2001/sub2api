@@ -15,6 +15,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
 	"github.com/Wei-Shaw/sub2api/ent/authidentitychannel"
 	"github.com/Wei-Shaw/sub2api/ent/identityadoptiondecision"
+	"github.com/Wei-Shaw/sub2api/ent/pendingauthsession"
 	"github.com/Wei-Shaw/sub2api/ent/predicate"
 	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -943,6 +944,9 @@ func ensurePendingWeChatOAuthIdentityForUser(ctx context.Context, tx *dbent.Tx, 
 			SetProviderKey(providerKey).
 			SetProviderSubject(providerSubject).
 			SetMetadata(mergeOAuthMetadata(legacyOpenIDIdentity.Metadata, metadata))
+		if legacyOpenIDIdentity.UserID != userID {
+			update = update.SetUserID(userID)
+		}
 		if issuer := oauthIdentityIssuer(session); issuer != nil {
 			update = update.SetIssuer(strings.TrimSpace(*issuer))
 		}
@@ -1296,17 +1300,42 @@ func consumePendingOAuthBrowserSessionTx(
 	if !storedSession.ExpiresAt.IsZero() && now.After(storedSession.ExpiresAt) {
 		return service.ErrPendingAuthSessionExpired
 	}
-	if strings.TrimSpace(storedSession.BrowserSessionKey) != "" &&
-		strings.TrimSpace(storedSession.BrowserSessionKey) != strings.TrimSpace(session.BrowserSessionKey) {
+	expectedBrowserKey := strings.TrimSpace(storedSession.BrowserSessionKey)
+	if expectedBrowserKey != "" && expectedBrowserKey != strings.TrimSpace(session.BrowserSessionKey) {
 		return service.ErrPendingAuthBrowserMismatch
 	}
 
-	if _, err := tx.Client().PendingAuthSession.UpdateOneID(storedSession.ID).
+	update := tx.Client().PendingAuthSession.Update().
+		Where(
+			pendingauthsession.IDEQ(storedSession.ID),
+			pendingauthsession.ConsumedAtIsNil(),
+			pendingauthsession.ExpiresAtGTE(now),
+		).
 		SetConsumedAt(now).
 		SetCompletionCodeHash("").
-		ClearCompletionCodeExpiresAt().
-		Save(ctx); err != nil {
+		ClearCompletionCodeExpiresAt()
+	if expectedBrowserKey != "" {
+		update = update.Where(pendingauthsession.BrowserSessionKeyEQ(expectedBrowserKey))
+	}
+	affected, err := update.Save(ctx)
+	if err != nil {
 		return err
+	}
+	if affected == 0 {
+		current, getErr := tx.Client().PendingAuthSession.Get(ctx, storedSession.ID)
+		if getErr == nil && current != nil {
+			if current.ConsumedAt != nil {
+				return service.ErrPendingAuthSessionConsumed
+			}
+			if !current.ExpiresAt.IsZero() && now.After(current.ExpiresAt) {
+				return service.ErrPendingAuthSessionExpired
+			}
+			if strings.TrimSpace(current.BrowserSessionKey) != "" &&
+				strings.TrimSpace(current.BrowserSessionKey) != strings.TrimSpace(session.BrowserSessionKey) {
+				return service.ErrPendingAuthBrowserMismatch
+			}
+		}
+		return service.ErrPendingAuthSessionConsumed
 	}
 
 	return nil
@@ -1965,6 +1994,18 @@ func (h *AuthHandler) ExchangePendingOAuthCompletion(c *gin.Context) {
 			return
 		}
 		if err := h.ensureBackendModeAllowsUser(c.Request.Context(), loginUser); err != nil {
+			clearCookies()
+			response.ErrorFrom(c, err)
+			return
+		}
+	} else if strings.EqualFold(strings.TrimSpace(session.Intent), oauthIntentBindCurrentUser) && session.TargetUserID != nil && *session.TargetUserID > 0 {
+		targetUser, getErr := h.userService.GetByID(c.Request.Context(), *session.TargetUserID)
+		if getErr != nil {
+			clearCookies()
+			response.ErrorFrom(c, getErr)
+			return
+		}
+		if err := ensureLoginUserActive(targetUser); err != nil {
 			clearCookies()
 			response.ErrorFrom(c, err)
 			return

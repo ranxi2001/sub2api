@@ -40,7 +40,12 @@ func applyOwnedBatchImageMoney(ctx context.Context, tx *sql.Tx, cmd *service.Bat
 				return nil, err
 			}
 			if !claimed {
-				return &service.BatchImageBalanceHoldResult{}, nil
+				// Record a terminal released tombstone so a racing Submit that
+				// arrives at ReserveBatchImageBalance later is rejected instead
+				// of freezing funds whose release dedup key was already claimed.
+				_, err = tx.ExecContext(ctx, `INSERT INTO batch_image_money_holds(batch_id,api_key_id,user_id,hold_amount,actual_amount,state)
+					VALUES($1,$2,$3,0,0,'released')`, cmd.BatchID, cmd.APIKeyID, cmd.UserID)
+				return &service.BatchImageBalanceHoldResult{}, err
 			}
 		}
 		if operation != "hold" {

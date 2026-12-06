@@ -173,9 +173,16 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			}
 			return nil, err
 		}
-		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+		failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, _ = s.entClient.PaymentOrder.Update().
+			Where(
+				paymentorder.IDEQ(order.ID),
+				paymentorder.StatusEQ(OrderStatusPending),
+				paymentorder.PaidAtIsNil(),
+			).
 			SetStatus(OrderStatusFailed).
-			Save(ctx)
+			Save(failCtx)
 		return nil, err
 	}
 	return resp, nil

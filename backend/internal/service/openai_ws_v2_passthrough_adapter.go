@@ -1211,9 +1211,14 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					err := errors.New("overlapping response.create is not supported")
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
 				}
+				// Settle any previous turn whose terminal frame lacked a response_id
+				// (and therefore skipped OnTurnComplete) before advancing activeTurn,
+				// preventing concurrency slot leaks across turns.
+				if prevTurn := activeTurn.Swap(0); prevTurn > 0 && hooks != nil && hooks.AfterTurn != nil {
+					hooks.AfterTurn(int(prevTurn), nil, nil)
+				}
 				// A serialized request owns finalization even when admission rejects
-				// it: AfterTurn also clears per-request audit state. The previous
-				// turn has already settled, so this cannot release its slots.
+				// it: AfterTurn also clears per-request audit state.
 				activeTurn.Store(completedTurns.Load() + 1)
 				pendingUpstreamTurn.Store(true)
 				defer func() {

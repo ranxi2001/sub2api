@@ -372,7 +372,7 @@ func (p *Primary) Close(ctx context.Context, region string, receipt DrainReceipt
 	if err != nil {
 		return err
 	}
-	if region != g.Region || receipt.Region != region || receipt.Revision != g.Revision {
+	if region != g.Region || receipt.Region != region || receipt.Revision < 1 || receipt.Revision > g.Revision {
 		return ErrConflict
 	}
 	if state == "closed" {

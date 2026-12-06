@@ -1238,18 +1238,41 @@ func (s *TokenRefreshService) grokRefreshClearsTempUnschedulable(ctx context.Con
 	if account == nil || account.TempUnschedulableUntil == nil || !time.Now().Before(*account.TempUnschedulableUntil) {
 		return false
 	}
-	if account.Platform != PlatformGrok {
-		return true
-	}
 	current := account
 	if s != nil && s.accountRepo != nil {
 		latest, err := s.accountRepo.GetByID(ctx, account.ID)
-		if err != nil || latest == nil {
+		if err == nil && latest != nil {
+			current = latest
+		} else if account.Platform == PlatformGrok {
 			return false
 		}
-		current = latest
 	}
-	return isGrokCredentialUnauthorizedTempReason(current.TempUnschedulableReason)
+	if current.TempUnschedulableUntil == nil || !time.Now().Before(*current.TempUnschedulableUntil) {
+		return false
+	}
+	if current.Platform == PlatformGrok {
+		return isGrokCredentialUnauthorizedTempReason(current.TempUnschedulableReason)
+	}
+	return isOAuthRefreshClearableTempReason(current.TempUnschedulableReason)
+}
+
+func isOAuthRefreshClearableTempReason(reason string) bool {
+	trimmed := strings.TrimSpace(reason)
+	if trimmed == "" {
+		return true
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "token") && strings.Contains(lower, "refresh") {
+		return true
+	}
+	if strings.Contains(lower, "unauthorized") || strings.Contains(lower, "oauth") {
+		return true
+	}
+	var state TempUnschedState
+	if err := json.Unmarshal([]byte(trimmed), &state); err == nil {
+		return state.StatusCode == http.StatusUnauthorized
+	}
+	return false
 }
 
 func isGrokCredentialUnauthorizedTempReason(reason string) bool {
