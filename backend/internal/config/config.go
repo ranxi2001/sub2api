@@ -2620,20 +2620,7 @@ func setDefaults() {
 	viper.SetDefault("dingtalk_connect.username_overwrite_policy", "if_empty")
 
 	// Database
-	viper.SetDefault("database.migration_mode", DatabaseMigrationModeApply)
-	viper.SetDefault("database.host", "localhost")
-	viper.SetDefault("database.port", 5432)
-	viper.SetDefault("database.user", "postgres")
-	viper.SetDefault("database.password", "postgres")
-	viper.SetDefault("database.dbname", "sub2api")
-	viper.SetDefault("database.sslmode", "prefer")
-	viper.SetDefault("database.max_open_conns", 256)
-	viper.SetDefault("database.max_idle_conns", 128)
-	viper.SetDefault("database.conn_max_lifetime_minutes", 30)
-	viper.SetDefault("database.conn_max_idle_time_minutes", 5)
-	viper.SetDefault("database.user_platform_quota_flusher_enabled", false)
-	viper.SetDefault("database.user_platform_quota_flush_interval_ms", 2000)
-	viper.SetDefault("database.user_platform_quota_flush_batch_size", 1000)
+	setDatabaseDefaults(viper.SetDefault)
 
 	// Redis
 	viper.SetDefault("redis.host", "localhost")
@@ -4520,4 +4507,21 @@ func (d *DatabaseConfig) ValidateMigrationMode() error {
 	default:
 		return fmt.Errorf("database.migration_mode must be %q or %q", DatabaseMigrationModeApply, DatabaseMigrationModeValidate)
 	}
+}
+
+func setDatabaseDefaults(set func(string, any)) {
+	set("database.migration_mode", DatabaseMigrationModeApply)
+	set("database.host", "localhost")
+	set("database.port", 5432)
+	set("database.user", "postgres")
+	set("database.password", "postgres")
+	set("database.dbname", "sub2api")
+	set("database.sslmode", "prefer")
+	set("database.max_open_conns", 256)
+	set("database.max_idle_conns", 128)
+	set("database.conn_max_lifetime_minutes", 30)
+	set("database.conn_max_idle_time_minutes", 5)
+	set("database.user_platform_quota_flusher_enabled", false)
+	set("database.user_platform_quota_flush_interval_ms", 2000)
+	set("database.user_platform_quota_flush_batch_size", 1000)
 }

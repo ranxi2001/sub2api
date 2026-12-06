@@ -738,3 +738,7 @@ gateway:
 **Cipher Suites (TLS 1.2):** `49195`, `49196`, `49199`, `49200` (ECDHE variants)
 
 **Curves:** `29` (X25519), `23` (P-256), `24` (P-384), `25` (P-521)
+
+## 独立数据库迁移
+
+多节点可由单个部署 job 执行 `-migrate-only`，业务节点以 `database.migration_mode=validate` 启动。默认 `apply` 保持兼容。只读检查、退出码和 Compose 示例见 [数据库迁移说明](../docs/DATABASE_MIGRATIONS.md)。

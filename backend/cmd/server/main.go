@@ -68,8 +68,9 @@ func main() {
 	migrateOnly := flag.Bool("migrate-only", false, "Apply database migrations and exit")
 	checkMigrations := flag.Bool("check-migrations", false, "Validate database migrations without writing and exit")
 	flag.Parse()
-	if *migrateOnly && *checkMigrations {
-		log.Fatal("-migrate-only and -check-migrations are mutually exclusive")
+	if err := validateMigrationFlags(*migrateOnly, *checkMigrations, *setupMode, *showVersion, *migrateMihomo, *checkMihomo, flag.Args()); err != nil {
+		log.Print(err)
+		os.Exit(2)
 	}
 	if *migrateOnly || *checkMigrations {
 		runMigrationCommand(*checkMigrations)
@@ -101,8 +102,18 @@ func main() {
 		return
 	}
 
+	// A validate follower must never enter auto-setup (which applies migrations).
+	migrationCfg, err := config.LoadForMigrations()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// CLI setup mode
 	if *setupMode {
+		if migrationCfg.Database.MigrationMode == config.DatabaseMigrationModeValidate {
+			log.Print("-setup cannot run with database.migration_mode=validate; run -migrate-only or select apply explicitly")
+			os.Exit(2)
+		}
 		if err := setup.RunCLI(); err != nil {
 			log.Fatalf("Setup failed: %v", err)
 		}
@@ -110,7 +121,7 @@ func main() {
 	}
 
 	// Check if setup is needed
-	if setup.NeedsSetup() {
+	if migrationCfg.Database.MigrationMode != config.DatabaseMigrationModeValidate && setup.NeedsSetup() {
 		// Check if auto-setup is enabled (for Docker deployment)
 		if setup.AutoSetupEnabled() {
 			log.Println("Auto setup mode enabled...")
@@ -130,7 +141,7 @@ func main() {
 }
 
 func runMigrationCommand(validateOnly bool) {
-	cfg, err := config.LoadForBootstrap()
+	cfg, err := config.LoadForMigrations()
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
 	}
