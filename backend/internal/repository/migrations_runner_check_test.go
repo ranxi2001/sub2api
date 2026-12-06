@@ -154,8 +154,9 @@ func TestCheckMigrationsFSAllForkRenames(t *testing.T) {
 				} else {
 					require.ErrorContains(t, err, "pending migration")
 				}
-				require.NoError(t, mock.ExpectationsWereMet())
+				mock.ExpectClose()
 				require.NoError(t, db.Close())
+				require.NoError(t, mock.ExpectationsWereMet())
 			}
 		})
 	}
