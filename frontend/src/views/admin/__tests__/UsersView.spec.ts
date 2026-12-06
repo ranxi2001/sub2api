@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-import type { AdminUser } from '@/types'
+import type { AdminUser, UserAttributeDefinition } from '@/types'
 import UsersView from '../UsersView.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
@@ -14,6 +14,7 @@ enableAutoUnmount(afterEach)
 const {
   listUsers,
   getLiveUsage,
+  updateBalance,
   toggleStatus,
   deleteUser,
   showError,
@@ -25,6 +26,7 @@ const {
 } = vi.hoisted(() => ({
   listUsers: vi.fn(),
   getLiveUsage: vi.fn(),
+  updateBalance: vi.fn(),
   toggleStatus: vi.fn(),
   deleteUser: vi.fn(),
   showError: vi.fn(),
@@ -40,6 +42,7 @@ vi.mock('@/api/admin', () => ({
     users: {
       list: listUsers,
       getLiveUsage,
+      updateBalance,
       toggleStatus,
       delete: deleteUser
     },
@@ -146,7 +149,7 @@ const BulkEditUserModalStub = {
   `
 }
 
-const mountBulkDeleteView = (realLiveTable = false) => mount(UsersView, {
+const mountBulkDeleteView = (realLiveTable = false, realBalanceModal = false) => mount(UsersView, {
   global: {
     stubs: {
       AppLayout: { template: '<div><slot /></div>' },
@@ -164,7 +167,7 @@ const mountBulkDeleteView = (realLiveTable = false) => mount(UsersView, {
           <button data-test="cancel-delete" @click="$emit('cancel')">cancel</button>
         </div>`
       },
-      EmptyState: true,
+      EmptyState: { props: ['title'], template: '<div data-test="empty-state">{{ title }}</div>' },
       GroupBadge: true,
       Select: true,
       UserAttributesConfigModal: true,
@@ -177,7 +180,8 @@ const mountBulkDeleteView = (realLiveTable = false) => mount(UsersView, {
       UserAllowedGroupsModal: true,
       UserAutoCreditModal: { props: ['show', 'user'], template: '<div v-if="show" data-test="credit-dialog">{{ user.id }}</div>' },
       NewFeatureBadge: realLiveTable ? false : { props: ['noticeId'], template: '<span :data-notice="noticeId" />' },
-      UserBalanceModal: true,
+      UserBalanceModal: !realBalanceModal,
+      BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
       UserBalanceHistoryModal: true,
       GroupReplaceModal: true,
       Icon: true,
@@ -203,6 +207,7 @@ describe('admin UsersView', () => {
 
     listUsers.mockReset()
     getLiveUsage.mockReset().mockResolvedValue({ snapshots: {} })
+    updateBalance.mockReset()
     toggleStatus.mockReset()
     deleteUser.mockReset()
     showError.mockReset()
@@ -222,7 +227,7 @@ describe('admin UsersView', () => {
     getAllGroups.mockResolvedValue([])
     getBatchUsersUsage.mockResolvedValue({ stats: {} })
     listEnabledDefinitions.mockResolvedValue([])
-    getBatchUserAttributes.mockResolvedValue({ values: {} })
+    getBatchUserAttributes.mockResolvedValue({ attributes: {} })
   })
 
   afterEach(() => {
@@ -333,6 +338,107 @@ describe('admin UsersView', () => {
     await flushPromises()
     expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
     expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
+  })
+
+  it('loads users and preserves saved filters while attribute definitions are pending', async () => {
+    listEnabledDefinitions.mockReturnValue(new Promise(() => {}))
+    getLiveUsage.mockReturnValue(new Promise(() => {}))
+    localStorage.setItem('user-filter-values', JSON.stringify({ role: 'user', attributes: { 7: 'finance' } }))
+    const wrapper = mountBulkDeleteView(true, true)
+    await flushPromises()
+    expect(listUsers).toHaveBeenCalledWith(1, expect.any(Number), expect.objectContaining({
+      role: 'user', attributes: { 7: 'finance' }
+    }), expect.any(Object))
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(false)
+    await wrapper.get('button[title="admin.users.deposit"]').trigger('click')
+    expect(wrapper.find('form#balance-form').exists()).toBe(true)
+  })
+
+  it('loads late attribute values for the current page without reloading users', async () => {
+    let finish!: (definitions: UserAttributeDefinition[]) => void
+    listEnabledDefinitions.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 99 })], total: 1, pages: 1 })
+    await wrapper.get('[data-test="next-page"]').trigger('click')
+    await flushPromises()
+    finish([{ id: 7, name: 'Department', type: 'text', enabled: true } as UserAttributeDefinition])
+    await flushPromises()
+    expect(getBatchUserAttributes).toHaveBeenCalledTimes(1)
+    expect(getBatchUserAttributes).toHaveBeenCalledWith([99])
+    expect(listUsers).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-test="columns"]').text()).toContain('attr_7')
+  })
+
+  it('does not restart work when attribute definitions finish after unmount', async () => {
+    let finish!: (definitions: UserAttributeDefinition[]) => void
+    listEnabledDefinitions.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    wrapper.unmount()
+    finish([{ id: 7, name: 'Department', type: 'text', enabled: true } as UserAttributeDefinition])
+    await flushPromises()
+    expect(getBatchUserAttributes).not.toHaveBeenCalled()
+    expect(listUsers).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a persistent retry state instead of claiming there are no users', async () => {
+    listUsers.mockRejectedValueOnce(new Error('list unavailable'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = mountBulkDeleteView(true)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('list unavailable')
+    expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('empty.noData')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('scoped@example.com')
+  })
+
+  it('keeps real rows and deposit actions available during a slow or failed refresh', async () => {
+    const wrapper = mountBulkDeleteView(true, true)
+    await flushPromises()
+    let reject!: (error: Error) => void
+    listUsers.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    await wrapper.get('button[title="common.refresh"]').trigger('click')
+    expect(wrapper.get('[role="status"]').text()).toContain('admin.users.refreshingList')
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
+    await wrapper.get('button[title="admin.users.deposit"]').trigger('click')
+    expect(wrapper.find('form#balance-form').exists()).toBe(true)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    reject(new Error('refresh unavailable'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('scoped@example.com')
+    expect(wrapper.get('[role="alert"]').text()).toContain('refresh unavailable')
+  })
+
+  it('applies the committed balance while metrics hang and discards a pre-deposit list response', async () => {
+    getLiveUsage.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountBulkDeleteView(true, true)
+    await flushPromises()
+    let finishOld!: (response: unknown) => void
+    listUsers.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve }))
+    await wrapper.get('button[title="common.refresh"]').trigger('click')
+    const oldSignal = listUsers.mock.calls[1][3].signal as AbortSignal
+    await wrapper.get('button[title="admin.users.deposit"]').trigger('click')
+    await wrapper.get('input[type="number"]').setValue('10')
+    // Authoritative balance may include another in-flight charge; do not add locally.
+    updateBalance.mockResolvedValueOnce(createAdminUser({ balance: 9.75 }))
+    listUsers.mockReturnValueOnce(new Promise(() => {}))
+    await wrapper.get('form#balance-form').trigger('submit')
+    await flushPromises()
+    expect(updateBalance).toHaveBeenCalledOnce()
+    expect(updateBalance).toHaveBeenCalledWith(42, 10, 'add', '')
+    expect(oldSignal.aborted).toBe(true)
+    expect(wrapper.findAll('button').some(button => button.text() === '$9.75')).toBe(true)
+    finishOld({ items: [createAdminUser({ balance: 0 })], total: 1, pages: 1 })
+    await flushPromises()
+    expect(wrapper.findAll('button').some(button => button.text() === '$9.75')).toBe(true)
+    expect(wrapper.find('form#balance-form').exists()).toBe(false)
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
   })
 
   it('renders the base list while secondary usage data is still pending', async () => {

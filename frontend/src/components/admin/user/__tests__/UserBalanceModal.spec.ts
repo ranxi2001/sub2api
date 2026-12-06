@@ -10,6 +10,21 @@ enableAutoUnmount(afterEach)
 beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 afterEach(() => vi.restoreAllMocks())
 describe('balance operation error feedback', () => {
+  it('emits the server balance and prevents duplicate submissions while a deposit is pending', async () => {
+    const committed = { id: 1, email: 'a@example.com', balance: 5.75 } as AdminUser
+    let finish!: (user: AdminUser) => void
+    mocks.updateBalance.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const w = mount(UserBalanceModal, { props: { show: true, operation: 'add', user: { ...committed, balance: 5 } },
+      global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } } } })
+    await w.get('input[type="number"]').setValue('1')
+    await w.get('form').trigger('submit')
+    await w.get('form').trigger('submit')
+    expect(mocks.updateBalance).toHaveBeenCalledOnce()
+    finish(committed)
+    await flushPromises()
+    expect(w.emitted('success')).toEqual([[committed]])
+    expect(w.emitted('close')).toHaveLength(1)
+  })
   it.each([
     [{ message: 'User balance changed; retry' }, 'User balance changed; retry'],
     [{ response: { data: { detail: 'Legacy detail' } } }, 'Legacy detail'],

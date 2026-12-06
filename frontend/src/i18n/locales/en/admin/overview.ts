@@ -651,6 +651,7 @@ export default {
       userEnabled: 'User enabled successfully',
       userDisabled: 'User disabled successfully',
       failedToLoad: 'Failed to load users',
+      refreshingList: 'Refreshing. Previously loaded users remain visible; balances and results will update when the refresh completes.',
       failedToCreate: 'Failed to create user',
       failedToUpdate: 'Failed to update user',
       failedToDelete: 'Failed to delete user',
