@@ -38,7 +38,7 @@ func TestAdminRoutePolicyFullRouterParity(t *testing.T) {
 	fill(reflect.ValueOf(h.Admin).Elem())
 	f, err := os.Open("routes/testdata/admin-route-policy.tsv")
 	require.NoError(t, err)
-	defer f.Close()
+	t.Cleanup(func() { require.NoError(t, f.Close()) })
 	reader := csv.NewReader(f)
 	reader.Comma = '\t'
 	reader.Comment = '#'

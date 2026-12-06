@@ -80,7 +80,7 @@ func readRoutePolicies(t *testing.T) map[string]routePolicy {
 	t.Helper()
 	f, err := os.Open("testdata/admin-route-policy.tsv")
 	require.NoError(t, err)
-	defer f.Close()
+	t.Cleanup(func() { require.NoError(t, f.Close()) })
 	reader := csv.NewReader(f)
 	reader.Comma = '\t'
 	reader.Comment = '#'
