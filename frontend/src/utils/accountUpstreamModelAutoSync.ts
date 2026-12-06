@@ -4,10 +4,11 @@ import type { Account } from '@/types'
 
 export const UPSTREAM_MODEL_SYNC_INTERVAL_MS = 5 * 60 * 1000
 
-type SyncCandidate = Pick<Account, 'id' | 'platform' | 'type' | 'status' | 'schedulable' | 'parent_account_id' | 'credentials'>
+type SyncCandidate = Pick<Account, 'id' | 'platform' | 'type' | 'status' | 'schedulable' | 'parent_account_id' | 'credentials' | 'extra'>
 
 /** Keep automatic discovery aligned with upstream_models.go's supported types. */
 export function supportsAutomaticUpstreamModelSync(account: SyncCandidate): boolean {
+  if (account.extra?.model_whitelist_auto_sync != null && account.extra.model_whitelist_auto_sync.enabled !== true) return false
   if (account.status !== 'active' || !account.schedulable || account.parent_account_id != null) return false
   if (!supportsUpstreamModelSync(account.platform)) return false
   if (account.platform === 'openai' && account.type === 'oauth' && account.credentials?.model_mapping_mode === 'aliases') return false
