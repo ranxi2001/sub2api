@@ -25,6 +25,10 @@ func TestOAuthReauthBindingIsDurableUniqueAndIdempotent(t *testing.T) {
 		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM oauth_initial_proxy_daily_usage WHERE ip=$1::inet`, p.Host)
 		_, _ = integrationDB.ExecContext(ctx, `DELETE FROM proxies WHERE id=$1`, p.ID)
 	})
+	// The shared fixture defaults accounts to schedulable=true. Explicitly
+	// establish a paused account before checking that binding preserves it.
+	_, err := integrationDB.ExecContext(ctx, `UPDATE accounts SET schedulable=false WHERE id=$1`, a.ID)
+	require.NoError(t, err)
 	var wg sync.WaitGroup
 	errors := make(chan error, 8)
 	for range 8 {

@@ -28,6 +28,11 @@ func TestOAuth429ExistingSolTasksCannotApplyDegradation(t *testing.T) {
 			}
 			raw, err := json.Marshal(task)
 			require.NoError(t, err)
+			// Priming creates request-dedup rows referencing the original model.
+			// This historical-task fixture replaces that model, so remove only
+			// its synthetic observations before changing the referenced key.
+			_, err = integrationDB.ExecContext(t.Context(), `DELETE FROM oauth_429_request_dedup WHERE account_id=$1 AND model='gpt-6.1-sol'`, a.ID)
+			require.NoError(t, err)
 			_, err = integrationDB.ExecContext(t.Context(), `UPDATE oauth_429_tasks SET model=$2,state=$3,data=$4 WHERE account_id=$1 AND model='gpt-6.1-sol'`, a.ID, task.Model, state, string(raw))
 			require.NoError(t, err)
 			current, err := repo.OAuth429Current(t.Context(), task)
