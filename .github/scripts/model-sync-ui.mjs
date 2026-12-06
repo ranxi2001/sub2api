@@ -1,4 +1,4 @@
-// Actual Vue components, synthetic inputs and a failed local API; no production.
+// Actual Vue component with synthetic API fixtures; no production or build.
 import {createHash} from 'node:crypto'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
@@ -33,7 +33,7 @@ await server.listen();browser=await chromium.launch({headless:true});const page=
 const errors=[];page.on('pageerror',e=>errors.push(e.message))
 await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin!=='http://127.0.0.1:4214')return route.abort();if(u.pathname.startsWith('/api/')){let data=[];if(u.pathname.includes('auto-config'))data={};if(u.pathname.includes('settings'))data={};if(u.pathname.includes('platform'))data=[];return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({code:0,data})})}return route.continue()})
 await page.goto('http://127.0.0.1:4214');const setting=page.getByTestId('model-auto-sync-setting');await setting.waitFor({timeout:30000}).catch(async e=>{console.log('errors',errors,'body',await page.locator('body').innerText());throw e});await setting.scrollIntoViewIfNeeded();await page.screenshot({path:join(out,'disabled.png')});
-await page.getByTestId('model-auto-sync-toggle').click();await page.screenshot({path:join(out,'enabled.png')});
+await page.getByTestId('model-auto-sync-toggle').click();await page.waitForTimeout(250);if(await page.getByTestId('model-auto-sync-toggle').getAttribute('aria-checked')!=='true')throw Error('toggle did not enable');await page.screenshot({path:join(out,'enabled.png')});
 await page.getByTestId('model-auto-sync-setting').getByRole('button',{name:/新功能/}).click();await page.reload();await setting.waitFor();await setting.scrollIntoViewIfNeeded();if(await setting.getByRole('button',{name:/新功能/}).count())throw Error('notice dismissal did not persist');await page.screenshot({path:join(out,'dismissed.png')});
 if(errors.length)throw Error(errors.join('\n'))
 writeFileSync(join(out,'manifest.json'),JSON.stringify({source,source_files:Object.fromEntries(['src/components/account/EditAccountModal.vue','src/constants/newFeatureNotices.ts','src/style.css'].map(p=>[p,createHash('sha256').update(readFileSync(join(root,p))).digest('hex')])),mode:'actual components with synthetic data, not full-page or production acceptance',components:['EditAccountModal'],dirty,errors},null,2)+'\n')

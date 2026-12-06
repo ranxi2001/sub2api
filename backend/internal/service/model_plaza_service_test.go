@@ -785,7 +785,7 @@ func TestListPlazaGroups_DefaultCatalogHonorsAccountGroupLimits(t *testing.T) {
 	}
 }
 
-func TestListPlazaGroups_AccountGroupLimitsPreserveOtherAccountsAndChannels(t *testing.T) {
+func TestListPlazaGroups_AccountGroupLimitsPreserveOtherAccountsAndFilterUnroutableChannels(t *testing.T) {
 	g := Group{ID: 10, Platform: PlatformAnthropic, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"claude-*", "channel-only"}}}
 	ch := plazaPricedChannel(1, "channel", []int64{10}, PlatformAnthropic, "channel-only")
 	svc := newPlazaService([]Channel{ch}, []Group{g}, nil)
@@ -808,10 +808,10 @@ func TestListPlazaGroups_AccountGroupLimitsPreserveOtherAccountsAndChannels(t *t
 	require.NoError(t, err)
 	require.Len(t, out, 1)
 	models := plazaModelsByName(out[0].Models)
-	require.Len(t, models, 3)
+	require.Len(t, models, 2)
 	require.Contains(t, models, "claude-haiku-4-5-20251001")
 	require.Contains(t, models, "claude-sonnet-4-6")
-	require.Contains(t, models, "channel-only")
+	require.NotContains(t, models, "channel-only", "a price card does not bypass every account whitelist")
 	require.NotContains(t, models, "claude-opus-4-8")
 }
 
