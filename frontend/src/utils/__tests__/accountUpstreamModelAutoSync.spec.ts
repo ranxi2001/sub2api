@@ -18,6 +18,7 @@ describe('automatic upstream model discovery', () => {
   it('only queues account types that can discover and safely apply an upstream catalog', () => {
     expect(supportsAutomaticUpstreamModelSync(account(1))).toBe(true)
     for (const patch of [
+      { extra: { model_whitelist_auto_sync: { enabled: false } } },
       { status: 'inactive' }, { schedulable: false }, { parent_account_id: 9 },
       { platform: 'unknown' }, { type: 'bedrock' },
       { type: 'oauth', credentials: { model_mapping_mode: 'aliases' } },

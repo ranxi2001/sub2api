@@ -158,3 +158,40 @@ func TestOAuthDegradationNativeModelSyncFencesAccountAvailabilityChanges(t *test
 		})
 	}
 }
+
+func TestModelSyncFencesDisabledConfigAndOldMetadata(t *testing.T) {
+	ctx := t.Context()
+	tx := testEntTx(t)
+	repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+	account := mustCreateAccount(t, tx.Client(), &service.Account{
+		Name: "sync-fence", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+		Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "fixture"},
+	})
+	stale, err := repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	config := map[string]any{service.ModelWhitelistAutoSyncExtraKey: map[string]any{"enabled": false}}
+	_, err = tx.Client().Account.UpdateOneID(account.ID).SetExtra(config).Save(ctx)
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	claimed, err := repo.ClaimAutomaticUpstreamModelSync(ctx, account.ID, now, now.Add(time.Minute))
+	require.NoError(t, err)
+	require.False(t, claimed)
+	applied, err := repo.UpdateUpstreamModelMappingIfUnchanged(ctx, stale, map[string]string{"new": "new"})
+	require.NoError(t, err)
+	require.False(t, applied)
+	metadata := service.UpstreamModelMetadataSnapshot{Source: "upstream", SyncedAt: now.Format(time.RFC3339Nano)}
+	applied, err = repo.UpdateUpstreamModelMetadataIfUnchanged(ctx, stale, metadata)
+	require.NoError(t, err)
+	require.False(t, applied)
+	current, err := repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	previous := *current
+	applied, err = repo.UpdateUpstreamModelMetadataIfUnchanged(ctx, current, metadata)
+	require.NoError(t, err)
+	require.True(t, applied)
+	older := metadata
+	older.SyncedAt = now.Add(-time.Minute).Format(time.RFC3339Nano)
+	applied, err = repo.UpdateUpstreamModelMetadataIfUnchanged(ctx, &previous, older)
+	require.NoError(t, err)
+	require.False(t, applied, "older discovery cannot clobber a new metadata snapshot")
+}

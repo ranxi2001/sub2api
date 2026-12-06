@@ -814,3 +814,33 @@ func TestListPlazaGroups_AccountGroupLimitsPreserveOtherAccountsAndChannels(t *t
 	require.Contains(t, models, "channel-only")
 	require.NotContains(t, models, "claude-opus-4-8")
 }
+
+func TestPlazaChannelModelsRespectAccountWhitelistAndAliases(t *testing.T) {
+	group := Group{ID: 10, Platform: PlatformOpenAI}
+	channel := plazaPricedChannel(1, "channel", []int64{10}, PlatformOpenAI, "kept", "removed", "public-special", "public-alias")
+	channel.ModelMapping = map[string]map[string]string{PlatformOpenAI: {"public-*": "kept", "public-special": "removed"}}
+	svc := newPlazaService([]Channel{channel}, []Group{group}, nil)
+	repo := &modelsListAccountRepoStub{byGroup: map[int64][]Account{10: {{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"model_mapping": map[string]any{"kept": "kept"}}}}}}
+	svc.gatewayService = &GatewayService{accountRepo: repo}
+	out, err := svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	var names []string
+	for _, model := range out[0].Models {
+		names = append(names, model.Name)
+	}
+	require.ElementsMatch(t, []string{"kept", "public-alias"}, names)
+	// A newer account policy must be visible even if a previous listing was cached.
+	repo.byGroup[10] = nil
+	out, err = svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, out)
+}
+
+func TestPlazaRetainsDeepSeekStandalonePrices(t *testing.T) {
+	group := &Group{ID: 10, Platform: PlatformDeepseek}
+	for _, name := range []string{"deepseek-tools-search", "deepseek-files-storage"} {
+		require.True(t, plazaChannelModelAllowed(nil, group, nil, SupportedModel{Platform: PlatformDeepseek, Name: name}))
+	}
+	require.False(t, plazaChannelModelAllowed(nil, group, nil, SupportedModel{Platform: PlatformDeepseek, Name: "deepseek-chat"}))
+}

@@ -373,10 +373,24 @@ func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, accou
 		}
 		snapshot := UpstreamModelMetadataSnapshot{
 			Source:   source,
-			SyncedAt: time.Now().UTC().Format(time.RFC3339),
+			SyncedAt: time.Now().UTC().Format(time.RFC3339Nano),
 			Models:   completeMetadata,
 		}
-		if err := s.accountRepo.UpdateExtra(ctx, account.ID, map[string]any{UpstreamModelMetadataExtraKey: snapshot}); err != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if writer, ok := s.accountRepo.(interface {
+			UpdateUpstreamModelMetadataIfUnchanged(context.Context, *Account, UpstreamModelMetadataSnapshot) (bool, error)
+		}); ok {
+			applied, err := writer.UpdateUpstreamModelMetadataIfUnchanged(ctx, account, snapshot)
+			if err != nil {
+				return nil, newUpstreamModelSyncInternalError("Failed to save upstream model metadata", err)
+			}
+			if !applied {
+				catalog.Skipped = "account_changed"
+				return catalog, nil
+			}
+		} else if err := s.accountRepo.UpdateExtra(ctx, account.ID, map[string]any{UpstreamModelMetadataExtraKey: snapshot}); err != nil {
 			return nil, newUpstreamModelSyncInternalError("Failed to save upstream model metadata", err)
 		}
 		account.SetUpstreamModelMetadataSnapshot(snapshot)
@@ -900,7 +914,7 @@ func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, 
 		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream model list response was not valid JSON", err)
 	}
 	if len(models) == 0 {
-		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
+		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", errUpstreamModelCatalogEmpty)
 	}
 
 	return models, body, req, nil
@@ -1039,7 +1053,7 @@ func listVertexGeminiPublisherModels(location string, fetchPage func(page int, l
 		pageToken = strings.TrimSpace(response.NextPageToken)
 		if pageToken == "" {
 			if len(models) == 0 {
-				return nil, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
+				return nil, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", errUpstreamModelCatalogEmpty)
 			}
 			return dedupeAndSortModelIDs(models), nil
 		}
@@ -1466,7 +1480,7 @@ func (s *AccountTestService) fetchAntigravityOAuthUpstreamModels(ctx context.Con
 		return nil, nil, newUpstreamModelSyncUpstreamError("Failed to fetch Antigravity available models", err)
 	}
 	if modelsResp == nil || len(modelsResp.Models) == 0 {
-		return nil, nil, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
+		return nil, nil, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", errUpstreamModelCatalogEmpty)
 	}
 
 	models := make([]string, 0, len(modelsResp.Models))

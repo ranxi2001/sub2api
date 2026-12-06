@@ -27,7 +27,7 @@ type accountExtraUpdateFieldsKey struct{}
 // Each request replaces inherited intent, including requests with nil extra.
 func withAccountExtraUpdateFields(ctx context.Context, extra map[string]any) context.Context {
 	provided := make(map[string]bool, 5)
-	for _, key := range []string{AccountCostMultiplierExtraKey, AccountCostAutoSyncExtraKey, TokenProcurementBasisKey, ImagePurchasePricesKey, AccountProbePenaltyExtraKey} {
+	for _, key := range []string{AccountCostMultiplierExtraKey, AccountCostAutoSyncExtraKey, ModelWhitelistAutoSyncExtraKey, TokenProcurementBasisKey, ImagePurchasePricesKey, AccountProbePenaltyExtraKey} {
 		_, provided[key] = extra[key]
 	}
 	return context.WithValue(ctx, accountExtraUpdateFieldsKey{}, provided)

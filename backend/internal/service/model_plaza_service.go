@@ -153,6 +153,19 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	}
 	// modelIdx[groupID][platform+modelName] = index into byGroup[groupID].Models
 	modelIdx := make(map[int64]map[modelKey]int, len(groups))
+	// One fresh account snapshot also filters priced channel entries. Do not
+	// reinterpret a failed read or a closed empty account set as an open catalog.
+	accountPolicies := make(map[int64][]Account)
+	if s.gatewayService != nil && s.gatewayService.accountRepo != nil {
+		for _, gid := range order {
+			accounts, err := s.gatewayService.accountRepo.ListSchedulableByGroupID(ctx, gid)
+			if err != nil {
+				return nil, fmt.Errorf("list account models for group %d: %w", gid, err)
+			}
+			accountPolicies[gid] = accounts
+		}
+	}
+
 	for i := range channels {
 		ch := &channels[i]
 		if ch.Status != StatusActive {
@@ -179,6 +192,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 						continue
 					}
 				} else if m.Platform != pg.Platform {
+					continue
+				}
+				if accounts, checked := accountPolicies[gid]; checked && !plazaChannelModelAllowed(accounts, groupEnt[gid], ch, m) {
 					continue
 				}
 				key := modelKey{platform: m.Platform, name: m.Name}

@@ -127,6 +127,8 @@ type schedulerActiveGroupIDLister interface {
 }
 
 type SchedulerSnapshotService struct {
+	catalogInvalidationMu        sync.RWMutex
+	catalogInvalidationListeners []func(*int64)
 	regionalRuntime              *regionalSchedulerRuntime
 	regionalExportMu             sync.Mutex
 	cache                        SchedulerCache
@@ -656,7 +658,19 @@ func (s *SchedulerSnapshotService) cleanupConsumedOutbox(watermark int64) {
 	}
 }
 
-func (s *SchedulerSnapshotService) handleOutboxEvent(ctx context.Context, event SchedulerOutboxEvent, seen map[batchSeenKey]struct{}) error {
+func (s *SchedulerSnapshotService) handleOutboxEvent(ctx context.Context, event SchedulerOutboxEvent, seen map[batchSeenKey]struct{}) (resultErr error) {
+	defer func() {
+		if resultErr == nil && event.EventType != SchedulerOutboxEventAccountLastUsed {
+			s.catalogInvalidationMu.RLock()
+			listeners := append([]func(*int64){}, s.catalogInvalidationListeners...)
+			s.catalogInvalidationMu.RUnlock()
+			// Account membership may move between groups; invalidate both old and new.
+			for _, listener := range listeners {
+				listener(nil)
+			}
+		}
+	}()
+
 	switch event.EventType {
 	case SchedulerOutboxEventAccountLastUsed:
 		return s.handleLastUsedEvent(ctx, event.Payload)
@@ -2016,4 +2030,13 @@ func compactSchedulableAccounts(accounts []Account) []Account {
 	}
 	clear(accounts[len(out):])
 	return out
+}
+
+func (s *SchedulerSnapshotService) RegisterBucketInvalidationListener(listener func(*int64)) {
+	if listener == nil {
+		return
+	}
+	s.catalogInvalidationMu.Lock()
+	defer s.catalogInvalidationMu.Unlock()
+	s.catalogInvalidationListeners = append(s.catalogInvalidationListeners, listener)
 }
