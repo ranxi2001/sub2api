@@ -28,6 +28,8 @@ apiClient.defaults.adapter=async config=>{
  }else if(url==='/admin/upstream-channel-bindings'){
   if(method==='put'){for(const b of body.bindings){let current=bindings.find(v=>v.account_id===b.account_id);if(!current){current={account_id:b.account_id,account_name:'合成新账号',revision:0};bindings.push(current)}Object.assign(current,{channel_id:body.channel_id,revision:current.revision+1,channel:body.channel_id?{...channel}:undefined});}data={items:bindings.filter(b=>body.bindings.some(v=>v.account_id===b.account_id)).map(b=>({...b}))};}
   else{const ids=String(config.params.account_ids).split(',').map(Number);data={items:bindings.filter(b=>ids.includes(b.account_id)).map(b=>({...b}))};}
+ }else if(method==='get'&&accounts.some(a=>url==='/admin/accounts/'+a.id+'/cost-guard')){
+  data={ config: { enabled: false, auto_resume: true, max_rate_multiplier: 0, max_age_seconds: 900, hysteresis_percent: 5 }, revision: '2026-12-06T12:00:00Z', evaluation: { status: 'disabled', reason: 'disabled', source: 'sub2api.effective_rate_multiplier', checked_at: '2026-12-06T12:00:00Z', held: false } };
  }else if(url==='/admin/accounts'){
   if(method==='post'){const a=account(99);a.name=body.name;accounts.push(a);bindings.push({account_id:99,account_name:a.name,channel_id:body.upstream_channel_id||0,revision:1,channel:body.upstream_channel_id?{...channel}:undefined});data=a;}
   else data={items:accounts,total:accounts.length,page:1,page_size:20,pages:1};

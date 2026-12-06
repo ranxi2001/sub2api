@@ -36,6 +36,7 @@ try {
     try{
      let data;
      if(scenario==='account'&&method==='GET'&&url==='/admin/accounts/management-capabilities')data={web_search_enabled:false,account_quota_notify_enabled:false,concurrency_upgrade_enabled:false};
+     else if(scenario==='account'&&method==='GET'&&url==='/admin/accounts/7/cost-guard')data={ config: { enabled: false, auto_resume: true, max_rate_multiplier: 0, max_age_seconds: 900, hysteresis_percent: 5 }, revision: '2026-12-06T12:00:00Z', evaluation: { status: 'disabled', reason: 'disabled', source: 'sub2api.effective_rate_multiplier', checked_at: '2026-12-06T12:00:00Z', held: false } };
      else if(scenario==='account'&&method==='GET'&&url==='/admin/tls-fingerprint-profiles')data=[];
      else if(scenario==='excluded'&&method==='GET'&&url==='/admin/risk-control/accounts/search'&&config.params?.all_groups===true)data=[{id:77,name:'Example OAuth account',platform:'openai',type:'oauth'}];
      else throw new Error('Unexpected fixture API: '+method+' '+url);

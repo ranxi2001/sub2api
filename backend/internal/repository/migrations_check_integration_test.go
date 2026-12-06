@@ -35,6 +35,20 @@ func newMigrationCheckDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
+// The shared integration harness applies the complete embedded set, including
+// indexes introduced by the other PRs. Validate that real history unchanged.
+func TestMigrationCheckCompleteCombinedSchema(t *testing.T) {
+	var before, after string
+	const journal = "SELECT json_agg(s ORDER BY filename)::text FROM schema_migrations s"
+	require.NoError(t, integrationDB.QueryRow(journal).Scan(&before))
+	require.NoError(t, CheckMigrations(t.Context(), integrationDB))
+	require.NoError(t, integrationDB.QueryRow(journal).Scan(&after))
+	require.Equal(t, before, after)
+	var indexExists bool
+	require.NoError(t, integrationDB.QueryRow("SELECT to_regclass('idx_accounts_upstream_cost_guard_scan') IS NOT NULL").Scan(&indexExists))
+	require.True(t, indexExists)
+}
+
 func TestMigrationCheckPostgresReadOnlyAndRecovery(t *testing.T) {
 	db := newMigrationCheckDatabase(t)
 	ctx := context.Background()

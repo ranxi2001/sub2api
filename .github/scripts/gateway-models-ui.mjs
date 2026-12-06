@@ -149,6 +149,10 @@ async function routeAPI(route, state) {
     const rows = [...state.rows.values()].map(redacted)
     return ok({ items: rows, total: rows.length, page: 1, pages: 1, page_size: 20 })
   }
+  const costGuardPath = path.match(/^\/admin\/accounts\/(\d+)\/cost-guard$/)
+  if (costGuardPath && method === 'GET' && state.rows.has(Number(costGuardPath[1]))) {
+    return ok({ config: { enabled: false, auto_resume: true, max_rate_multiplier: 0, max_age_seconds: 900, hysteresis_percent: 5 }, revision: '2026-12-06T12:00:00Z', evaluation: { status: 'disabled', reason: 'disabled', source: 'sub2api.effective_rate_multiplier', checked_at: '2026-12-06T12:00:00Z', held: false } })
+  }
   const accountPath = path.match(/^\/admin\/accounts\/(\d+)$/)
   if (accountPath && method === 'GET') {
     const row = state.rows.get(Number(accountPath[1])); assert(row)

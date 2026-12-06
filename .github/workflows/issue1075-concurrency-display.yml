@@ -62,8 +62,11 @@ jobs:
           SOURCE_BASE: d8f00260f44bf6a6d0385eaa92c74841ab5476d5
         run: |
           git worktree add --detach "$RUNNER_TEMP/issue1075-before" "$SOURCE_BASE"
-          cmp frontend/pnpm-lock.yaml "$RUNNER_TEMP/issue1075-before/frontend/pnpm-lock.yaml"
-          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/issue1075-before/frontend/node_modules"
+          if cmp -s frontend/package.json "$RUNNER_TEMP/issue1075-before/frontend/package.json" && cmp -s frontend/pnpm-lock.yaml "$RUNNER_TEMP/issue1075-before/frontend/pnpm-lock.yaml"; then
+            ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/issue1075-before/frontend/node_modules"
+          else
+            pnpm --dir "$RUNNER_TEMP/issue1075-before/frontend" install --frozen-lockfile
+          fi
       - name: Install isolated screenshot browser
         run: |
           npm install --prefix "$RUNNER_TEMP/issue1075-browser" --no-save --ignore-scripts playwright@1.56.1

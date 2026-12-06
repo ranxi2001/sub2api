@@ -42,6 +42,14 @@ apiClient.defaults.adapter = async request => {
     data = { concurrency_upgrade_enabled: false }
   } else if (method === 'get' && path === '/admin/tls-fingerprint-profiles') {
     data = []
+  } else if (method === 'get' && path === '/admin/accounts/1050/cost-guard') {
+    // Exact read-only response for the real child card added after this baseline.
+    // All other endpoints remain rejected and recorded in fixture.unexpected.
+    data = {
+      config: { enabled: false, auto_resume: true, max_rate_multiplier: 0, max_age_seconds: 900, hysteresis_percent: 5 },
+      revision: '2026-12-06T12:00:00Z',
+      evaluation: { status: 'disabled', reason: 'disabled', source: 'sub2api.effective_rate_multiplier', checked_at: '2026-12-06T12:00:00Z', held: false }
+    }
   } else if (method === 'get' && path === '/admin/accounts/openai-request-timezones') {
     data = { default: 'Asia/Singapore', timezones: ['Asia/Singapore', 'UTC'] }
   } else if (method === 'get' && path === '/admin/accounts/antigravity/default-model-mapping') {
