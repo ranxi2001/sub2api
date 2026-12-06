@@ -104,6 +104,12 @@ func isGatewayRouteSegments(segments []string) bool {
 //
 // 两个模板集合都只收绝对固定段（不含 :param / *catchall），路径参数与 catch-all
 // 参与匹配时按 gin 语义放宽，但仍要求方法一致。
+// gatewayMethodPath 是 passthroughExact 直通表的零分配值键。
+type gatewayMethodPath struct {
+	method string
+	path   string
+}
+
 type gatewayRouteIndex struct {
 	routes            []gatewayRoutePattern
 	versionPrefix     map[string]int
@@ -114,6 +120,10 @@ type gatewayRouteIndex struct {
 	// gatewayVersionlessPrefixes）：有直接挂着的无版本段模板、且没有以它为前缀的
 	// 带版本段模板。建索引后算一次。
 	versionlessFamily map[string]bool
+	// passthroughExact 记录启动时已验证与 canonicalGatewayPath /
+	// canonicalCleanedGatewayPath 完全等价且无需改写、无诊断的静态路由
+	// (method, path) 集合，热路径 O(1) 零分配直通。
+	passthroughExact map[gatewayMethodPath]struct{}
 }
 
 func newGatewayRouteIndex(router *gin.Engine) gatewayRouteIndex {
@@ -150,7 +160,85 @@ func newGatewayRouteIndex(router *gin.Engine) gatewayRouteIndex {
 		}
 	}
 	index.versionlessFamily = index.gatewayVersionlessPrefixes()
+	index.passthroughExact = index.buildPassthroughExact(router)
 	return index
+}
+
+// buildPassthroughExact 对已注册的静态路由逐条自检，只把确认不需要规范化、
+// 不需要清理斜杠、也不触发诊断的 (method, path) 收入 O(1) 直通表。
+// 裸别名（/messages、/responses 等）在自检时会命中 canonicalGatewayPath，
+// 因此自动排除，与慢路径保持 100% 数学等价。
+func (idx gatewayRouteIndex) buildPassthroughExact(router *gin.Engine) map[gatewayMethodPath]struct{} {
+	if router == nil {
+		return nil
+	}
+	routes := router.Routes()
+	passthrough := make(map[gatewayMethodPath]struct{}, len(routes))
+	for _, route := range routes {
+		if route.Path == "" || strings.ContainsAny(route.Path, ":*") {
+			continue
+		}
+		if collapseGatewaySlashes(route.Path) != route.Path {
+			continue
+		}
+		if info, ok := idx.canonicalGatewayPath(route.Method, route.Path); ok || gatewayUnmatchedDiagnostic(info) {
+			continue
+		}
+		passthrough[gatewayMethodPath{method: route.Method, path: route.Path}] = struct{}{}
+	}
+	return passthrough
+}
+
+// isFastPassthrough 判断 (method, path) 能否在不分配任何切片/字符串的前提下
+// 直接透传给 gin。仅当结果与 canonicalGatewayPath + canonicalCleanedGatewayPath +
+// gatewayUnmatchedDiagnostic 严格数学等价时才返回 true。
+func (idx gatewayRouteIndex) isFastPassthrough(method, path string) bool {
+	if len(idx.passthroughExact) > 0 {
+		if _, ok := idx.passthroughExact[gatewayMethodPath{method: method, path: path}]; ok {
+			return true
+		}
+	}
+	// 动态路由（如 /v1beta/models/gemini-2.5-pro:generateContent、/api/v1/users/42）
+	// 的零分配快检：路径规范（以 / 开头、无连续 //、无尾部 /）、恰好含 1 个版本段、
+	// 不含拆开的 v1/beta、且版本段之前的前缀不属于无版本段前缀族时，
+	// 折叠/剥离/补齐/斜杠清理/重复诊断全部不可能触发。
+	if idx.versionlessFamily == nil || len(path) < 2 || path[0] != '/' || path[len(path)-1] == '/' {
+		return false
+	}
+	versionCount := 0
+	verStart := -1
+	prevSeg := ""
+	segStart := 1
+	for i := 1; i <= len(path); i++ {
+		if i < len(path) && path[i] != '/' {
+			continue
+		}
+		if i == segStart {
+			// 存在 "//" 空段，需要进入斜杠清理路径。
+			return false
+		}
+		seg := path[segStart:i]
+		if seg == "beta" && prevSeg == gatewayVersionSegmentPrefix {
+			// /v1/beta/... 可能触发拆写版本段折叠，走慢路径。
+			return false
+		}
+		if isGatewayVersionSegment(seg) {
+			versionCount++
+			if versionCount > 1 {
+				return false
+			}
+			verStart = segStart
+		}
+		prevSeg = seg
+		segStart = i + 1
+	}
+	if versionCount != 1 {
+		return false
+	}
+	if verStart <= 1 {
+		return true
+	}
+	return !idx.versionlessFamily[path[1:verStart-1]]
 }
 
 // collectVersionTemplates 把一条路由登记进“无版本段前缀族 / 带版本段前缀族”：
