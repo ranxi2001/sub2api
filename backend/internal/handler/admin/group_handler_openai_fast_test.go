@@ -47,3 +47,37 @@ func TestGroupRequestsDecodeForceOpenAIUltrafast(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{}`), &omitted))
 	require.Nil(t, omitted.ForceOpenAIUltrafast)
 }
+
+func TestGroupRequestsDecodeUltrafastOAuthOnly(t *testing.T) {
+	var create CreateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"force_openai_ultrafast_oauth_only":true}`), &create))
+	require.True(t, create.ForceOpenAIUltrafastOAuthOnly)
+	for _, enabled := range []bool{false, true} {
+		payload, err := json.Marshal(map[string]bool{"force_openai_ultrafast_oauth_only": enabled})
+		require.NoError(t, err)
+		var update UpdateGroupRequest
+		require.NoError(t, json.Unmarshal(payload, &update))
+		require.NotNil(t, update.ForceOpenAIUltrafastOAuthOnly)
+		require.Equal(t, enabled, *update.ForceOpenAIUltrafastOAuthOnly)
+	}
+	var omitted UpdateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{}`), &omitted))
+	require.Nil(t, omitted.ForceOpenAIUltrafastOAuthOnly)
+}
+
+func TestGroupRequestsDecodeFastOAuthOnly(t *testing.T) {
+	var create CreateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"force_openai_fast_oauth_only":true}`), &create))
+	require.True(t, create.ForceOpenAIFastOAuthOnly)
+	for _, enabled := range []bool{false, true} {
+		payload, err := json.Marshal(map[string]bool{"force_openai_fast_oauth_only": enabled})
+		require.NoError(t, err)
+		var update UpdateGroupRequest
+		require.NoError(t, json.Unmarshal(payload, &update))
+		require.NotNil(t, update.ForceOpenAIFastOAuthOnly)
+		require.Equal(t, enabled, *update.ForceOpenAIFastOAuthOnly)
+	}
+	var omitted UpdateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{}`), &omitted))
+	require.Nil(t, omitted.ForceOpenAIFastOAuthOnly)
+}

@@ -15,7 +15,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 36 // v36: group force_openai_ultrafast
+const apiKeyAuthSnapshotVersion = 37 // v37: OAuth-only scopes for group forced Fast / UltraFast
 
 // Local-only generation wrapper. Old entries remain bounded by existing TTL
 // and capacity, but cannot authorize after a subscription recovery checkpoint.
@@ -467,6 +467,8 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			AllowLive:                       apiKey.Group.AllowLive,
 			ForceOpenAIFast:                 apiKey.Group.ForceOpenAIFast,
 			ForceOpenAIUltrafast:            apiKey.Group.ForceOpenAIUltrafast,
+			ForceOpenAIUltrafastOAuthOnly:   apiKey.Group.ForceOpenAIUltrafastOAuthOnly,
+			ForceOpenAIFastOAuthOnly:        apiKey.Group.ForceOpenAIFastOAuthOnly,
 			FreeOpenAIFast:                  apiKey.Group.FreeOpenAIFast,
 			FreeOpenAIUltrafast:             apiKey.Group.FreeOpenAIUltrafast,
 			DefaultMappedModel:              apiKey.Group.DefaultMappedModel,
@@ -583,6 +585,8 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			AllowLive:                       snapshot.Group.AllowLive,
 			ForceOpenAIFast:                 snapshot.Group.ForceOpenAIFast,
 			ForceOpenAIUltrafast:            snapshot.Group.ForceOpenAIUltrafast,
+			ForceOpenAIUltrafastOAuthOnly:   snapshot.Group.ForceOpenAIUltrafastOAuthOnly,
+			ForceOpenAIFastOAuthOnly:        snapshot.Group.ForceOpenAIFastOAuthOnly,
 			FreeOpenAIFast:                  snapshot.Group.FreeOpenAIFast,
 			FreeOpenAIUltrafast:             snapshot.Group.FreeOpenAIUltrafast,
 			DefaultMappedModel:              snapshot.Group.DefaultMappedModel,

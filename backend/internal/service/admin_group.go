@@ -370,6 +370,8 @@ func sanitizeGroupOpenAIFast(group *Group) {
 		if group != nil {
 			group.ForceOpenAIFast = false
 			group.ForceOpenAIUltrafast = false
+			group.ForceOpenAIUltrafastOAuthOnly = false
+			group.ForceOpenAIFastOAuthOnly = false
 			group.FreeOpenAIFast = false
 			group.FreeOpenAIUltrafast = false
 		}
@@ -635,6 +637,8 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		AllowLive:                       input.AllowLive,
 		ForceOpenAIFast:                 input.ForceOpenAIFast,
 		ForceOpenAIUltrafast:            input.ForceOpenAIUltrafast,
+		ForceOpenAIUltrafastOAuthOnly:   input.ForceOpenAIUltrafastOAuthOnly,
+		ForceOpenAIFastOAuthOnly:        input.ForceOpenAIFastOAuthOnly,
 		FreeOpenAIFast:                  input.FreeOpenAIFast,
 		FreeOpenAIUltrafast:             input.FreeOpenAIUltrafast,
 		RequireOAuthOnly:                input.RequireOAuthOnly,
@@ -1040,6 +1044,12 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.ForceOpenAIUltrafast != nil {
 		group.ForceOpenAIUltrafast = *input.ForceOpenAIUltrafast
+	}
+	if input.ForceOpenAIUltrafastOAuthOnly != nil {
+		group.ForceOpenAIUltrafastOAuthOnly = *input.ForceOpenAIUltrafastOAuthOnly
+	}
+	if input.ForceOpenAIFastOAuthOnly != nil {
+		group.ForceOpenAIFastOAuthOnly = *input.ForceOpenAIFastOAuthOnly
 	}
 	if input.FreeOpenAIFast != nil {
 		group.FreeOpenAIFast = *input.FreeOpenAIFast

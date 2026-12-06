@@ -73,7 +73,7 @@ func TestGetByKeyForAuthCarriesGroupForceOpenAIUltrafast(t *testing.T) {
 	suffix := time.Now().UnixNano()
 	group := mustCreateGroup(t, integrationEntClient, &service.Group{
 		Name: fmt.Sprintf("ultrafast-proj-group-%d", suffix), Platform: service.PlatformOpenAI,
-		RateMultiplier: 1, ForceOpenAIUltrafast: true,
+		RateMultiplier: 1, ForceOpenAIUltrafast: true, ForceOpenAIFastOAuthOnly: true, ForceOpenAIUltrafastOAuthOnly: true,
 	})
 	user := mustCreateUser(t, integrationEntClient, &service.User{
 		Email: fmt.Sprintf("ultrafast-proj-%d@example.com", suffix), Concurrency: 5,
@@ -98,5 +98,32 @@ func TestGetByKeyForAuthCarriesGroupForceOpenAIUltrafast(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got.Group)
 	require.True(t, got.Group.ForceOpenAIUltrafast)
+	require.True(t, got.Group.ForceOpenAIUltrafastOAuthOnly)
+	require.True(t, got.Group.ForceOpenAIFastOAuthOnly)
 	require.False(t, got.Group.ForceOpenAIFast)
+}
+
+func TestGroupUltrafastOAuthOnlyPersistence(t *testing.T) {
+	ctx := context.Background()
+	repo := NewGroupRepository(integrationEntClient, integrationDB)
+	group := &service.Group{Name: fmt.Sprintf("ultra-oauth-%d", time.Now().UnixNano()), Platform: service.PlatformOpenAI,
+		Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, MaxReasoningEffortOverLimit: "downgrade",
+		RateMultiplier: 1, ForceOpenAIUltrafast: true, ForceOpenAIFastOAuthOnly: true, ForceOpenAIUltrafastOAuthOnly: true}
+	require.NoError(t, repo.Create(ctx, group))
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(ctx, "DELETE FROM groups WHERE id=$1", group.ID)
+		require.NoError(t, err)
+	})
+	saved, err := repo.GetByID(ctx, group.ID)
+	require.NoError(t, err)
+	require.True(t, saved.ForceOpenAIUltrafastOAuthOnly)
+	require.True(t, saved.ForceOpenAIFastOAuthOnly)
+	saved.ForceOpenAIUltrafastOAuthOnly = false
+	saved.ForceOpenAIFastOAuthOnly = false
+	require.NoError(t, repo.Update(ctx, saved))
+	reloaded, err := repo.GetByID(ctx, group.ID)
+	require.NoError(t, err)
+	require.False(t, reloaded.ForceOpenAIUltrafastOAuthOnly)
+	require.False(t, reloaded.ForceOpenAIFastOAuthOnly)
+	require.True(t, reloaded.ForceOpenAIUltrafast)
 }

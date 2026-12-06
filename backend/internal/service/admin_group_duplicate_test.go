@@ -121,6 +121,7 @@ func groupDuplicateTestPointer[T any](value T) *T { return &value }
 func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing.T) {
 	createdAt := time.Date(2026, time.July, 1, 2, 3, 4, 0, time.UTC)
 	source := &Group{
+		ForceOpenAIFastOAuthOnly: true, ForceOpenAIUltrafastOAuthOnly: true,
 		ID:                           41,
 		Name:                         "高级订阅",
 		Description:                  "configuration",
@@ -224,6 +225,8 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	require.True(t, duplicate.CodexCLIOnly, "duplicating a group must preserve its client restriction")
 	require.True(t, duplicate.BlockSubagents)
 	require.Equal(t, source.ForceOpenAIUltrafast, duplicate.ForceOpenAIUltrafast)
+	require.True(t, duplicate.ForceOpenAIUltrafastOAuthOnly)
+	require.True(t, duplicate.ForceOpenAIFastOAuthOnly)
 	require.Equal(t, source.FreeOpenAIFast, duplicate.FreeOpenAIFast)
 	require.Equal(t, source.FreeOpenAIUltrafast, duplicate.FreeOpenAIUltrafast)
 	require.Equal(t, source.ModelAllowlist, duplicate.ModelAllowlist)

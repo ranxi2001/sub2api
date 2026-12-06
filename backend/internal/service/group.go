@@ -109,17 +109,19 @@ type Group struct {
 	SortOrder int
 
 	// OpenAI Messages 调度配置（仅 openai 平台使用）
-	AllowMessagesDispatch       bool
-	AllowLive                   bool
-	ForceOpenAIFast             bool // 强制 OpenAI 网关请求使用 service_tier=priority
-	ForceOpenAIUltrafast        bool // 对支持 Ultrafast 的模型强制 service_tier=ultrafast，优先于 ForceOpenAIFast
-	FreeOpenAIFast              bool // OpenAI Fast 请求按 Standard 价格向用户计费
-	FreeOpenAIUltrafast         bool // OpenAI UltraFast 请求按 Standard 价格向用户计费
-	RequireOAuthOnly            bool // 仅允许非 apikey 类型账号关联（OpenAI/Antigravity/Anthropic/Gemini）
-	RequirePrivacySet           bool // 调度时仅允许 privacy 已成功设置的账号（OpenAI/Antigravity/Anthropic/Gemini）
-	DefaultMappedModel          string
-	MessagesDispatchModelConfig OpenAIMessagesDispatchModelConfig
-	ModelAllowlist              GroupModelAllowlist
+	AllowMessagesDispatch         bool
+	AllowLive                     bool
+	ForceOpenAIFast               bool // 强制 OpenAI 网关请求使用 service_tier=priority
+	ForceOpenAIUltrafast          bool // 对支持 Ultrafast 的模型强制 service_tier=ultrafast，优先于 ForceOpenAIFast
+	ForceOpenAIUltrafastOAuthOnly bool // 仅对 OAuth 账号强制 UltraFast
+	ForceOpenAIFastOAuthOnly      bool // 仅对 OAuth 账号强制 Fast
+	FreeOpenAIFast                bool // OpenAI Fast 请求按 Standard 价格向用户计费
+	FreeOpenAIUltrafast           bool // OpenAI UltraFast 请求按 Standard 价格向用户计费
+	RequireOAuthOnly              bool // 仅允许非 apikey 类型账号关联（OpenAI/Antigravity/Anthropic/Gemini）
+	RequirePrivacySet             bool // 调度时仅允许 privacy 已成功设置的账号（OpenAI/Antigravity/Anthropic/Gemini）
+	DefaultMappedModel            string
+	MessagesDispatchModelConfig   OpenAIMessagesDispatchModelConfig
+	ModelAllowlist                GroupModelAllowlist
 	// CodexModelsManifestConfig 开启后，普通模型列表与 Codex manifest 优先使用
 	// 固定账号列表拉取并合并，不经过调度器（仅 openai 平台）。
 	CodexModelsManifestConfig GroupCodexModelsManifestConfig
