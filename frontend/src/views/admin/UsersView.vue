@@ -595,8 +595,8 @@
 
           <template #cell-concurrency="{ row }">
             <UserConcurrencyCell
-              v-if="row.concurrency_available !== false && row.current_concurrency != null"
-              :current="row.current_concurrency"
+              v-if="displayConcurrency(row) != null"
+              :current="displayConcurrency(row)!"
               :max="row.concurrency"
             />
             <span v-else :title="t('admin.users.liveUsageUnavailable')">—</span>
@@ -1622,9 +1622,15 @@ const liveUsageNow = ref(Date.now())
 let liveUsageController: AbortController | null = null
 let usersLoadSeq = 0
 
+const displayConcurrency = (user: AdminUser): number | null => {
+  if (!user.live_usage) return user.concurrency_available === false ? null : user.current_concurrency ?? null
+  const sample = user.live_usage.concurrency
+  return sample.sampled_at && liveUsageNow.value - Date.parse(sample.sampled_at) < 60_000 ? sample.value : null
+}
+
 const refreshLiveUsage = async () => {
   liveUsageNow.value = Date.now()
-  if (!usersViewActive || document.hidden || hiddenColumns.has('live_usage') || loading.value || liveUsageController) return
+  if (!usersViewActive || document.hidden || (hiddenColumns.has('live_usage') && hiddenColumns.has('concurrency')) || loading.value || liveUsageController) return
   const ids = users.value.map(user => user.id)
   if (!ids.length) return
   const seq = usersLoadSeq

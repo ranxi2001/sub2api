@@ -38,6 +38,7 @@ const sampleState = computed(() => {
   if (!sample) return ''
   if (concurrency.value == null && rpm.value == null) return t(sample.refreshing ? 'admin.users.liveUsagePending' : 'admin.users.liveUsageUnavailable')
   const metrics = [sample.concurrency, sample.rpm]
+  if (sample.rpm.sampled_at && Math.floor(Date.parse(sample.rpm.sampled_at) / 60_000) !== Math.floor((props.now ?? Date.now()) / 60_000)) return t('admin.users.liveUsageStale')
   if (metrics.some(metric => !valid(metric) || metric.stale || sampleAge(metric) >= 15_000)) return t('admin.users.liveUsageStale')
   return t('admin.users.liveUsageCached')
 })

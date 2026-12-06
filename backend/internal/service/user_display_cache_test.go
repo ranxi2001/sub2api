@@ -123,3 +123,15 @@ func TestUserDisplayMetricMinuteRollover(t *testing.T) {
 	require.True(t, displayMetricAt(sample, at.Add(time.Second), true).Stale)
 	require.False(t, displayMetricAt(sample, at.Add(time.Second), false).Stale)
 }
+
+func TestUserDisplayCacheRejectsLateSuccess(t *testing.T) {
+	reader := func(ctx context.Context, _ []int64) (map[int64]int, error) {
+		<-ctx.Done()
+		return map[int64]int{42: 99}, nil
+	}
+	c := NewUserDisplayCache(reader, nil)
+	c.timeout = 10 * time.Millisecond
+	c.Read([]int64{42}, true)
+	waitUserDisplay(t, c)
+	require.Nil(t, c.Read([]int64{42}, false)[42].Concurrency.Value)
+}
