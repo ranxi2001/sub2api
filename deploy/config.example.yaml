@@ -1381,6 +1381,12 @@ billing:
   # 用户无在途请求时始终放行（与旧行为一致）；估算失败/Redis 不可用时 fail-open。
   inflight_reservation:
     enabled: true
+    # Opt-in incremental totals. Drain ALL legacy writers sharing Redis first.
+    # Every new writer must use the same epoch. Empty keeps legacy summation.
+    # After any legacy rollback, use a NEW epoch before enabling again.
+    # 原子切换全部共享 Redis 写入节点后启用；同集群使用相同标记。
+    # 回滚旧版后再次启用必须换新标记，禁止新旧求和模式混跑。
+    aggregation_epoch: ""
     # Reservation TTL. Renewed every ttl/3 while the request is running; after the
     # handler returns it is held (not renewed) until the async billing task has
     # deducted the cached balance, so a stuck billing task frees it after at most one TTL.
