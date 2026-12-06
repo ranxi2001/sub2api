@@ -227,6 +227,14 @@ func (s *Service) Enqueue(ctx context.Context, c Config, p Payload) (err error) 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	enabled, err := lockBotEnabled(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		outcome, reason = "ignored", "bot_disabled"
+		return nil
+	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(71427102)`); err != nil {
 		return err
 	}
@@ -307,6 +315,13 @@ func (s *Service) claimJob(ctx context.Context) (Job, error) {
 		return Job{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	enabled, err := lockBotEnabled(ctx, tx)
+	if err != nil {
+		return Job{}, err
+	}
+	if !enabled {
+		return Job{}, sql.ErrNoRows
+	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(71427102)`); err != nil {
 		return Job{}, err
 	}
@@ -336,6 +351,27 @@ func (s *Service) claimJob(ctx context.Context) (Job, error) {
 		return j, err
 	}
 	return j, tx.Commit()
+}
+
+func failDisabledJobs(ctx context.Context, tx *sql.Tx) ([]Job, error) {
+	rows, err := tx.QueryContext(ctx, `WITH finished AS (
+ UPDATE qq_bot_jobs SET status='failed',error=$1,finished_at=NOW(),payload='{}' WHERE status='queued'
+ RETURNING id,app_id,event_type,group_id,member_id
+) SELECT id,app_id,event_type,group_id,member_id FROM finished
+ WHERE event_type IN ('GROUP_JOIN_REQUEST','GROUP_MEMBER_ADD','GROUP_MEMBER_REMOVE')`, ErrDisabled.Error())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var jobs []Job
+	for rows.Next() {
+		var j Job
+		if err := rows.Scan(&j.ID, &j.AppID, &j.EventType, &j.GroupID, &j.MemberID); err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, j)
+	}
+	return jobs, rows.Err()
 }
 
 var (

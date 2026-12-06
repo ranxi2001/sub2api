@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -41,6 +42,8 @@ type Service struct {
 	groupInfo             groupInfoCache
 	spamSourceDiagnostics spamSourceReceptionDiagnostics
 	imageDownload         func(context.Context, string) ([]byte, error)
+	workersEnabled        atomic.Bool
+	workerConfigWake      chan struct{}
 	cancel                context.CancelFunc
 	wg                    sync.WaitGroup
 }
@@ -49,33 +52,33 @@ func New(db *sql.DB, encryptor Encryptor, ready bool, invalidate func(context.Co
 	if invalidate == nil {
 		invalidate = func(context.Context, int64) {}
 	}
-	s := &Service{db: db, encryptor: encryptor, encryptionReady: ready, invalidate: invalidate, priceWake: make(chan struct{}, 1), tokenGate: make(chan struct{}, 1), imageDownload: downloadImage, tokenURL: "https://bots.qq.com/app/getAppAccessToken", qqURL: "https://api.sgroup.qq.com"}
+	s := &Service{
+		db:               db,
+		encryptor:        encryptor,
+		encryptionReady:  ready,
+		invalidate:       invalidate,
+		priceWake:        make(chan struct{}, 1),
+		tokenGate:        make(chan struct{}, 1),
+		imageDownload:    downloadImage,
+		tokenURL:         "https://bots.qq.com/app/getAppAccessToken",
+		qqURL:            "https://api.sgroup.qq.com",
+		workerConfigWake: make(chan struct{}, 1),
+	}
 	s.http = newBotHTTPClient(s)
 	return s
 }
 func (s *Service) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	s.startModeration(ctx)
+	s.workersEnabled.Store(false)
+	s.wg.Go(func() { s.watchWorkerConfig(ctx) })
+	s.startQueueWorker(ctx, 200*time.Millisecond, s.runModeration)
 	s.startPriceMonitor(ctx)
 	s.startHealthMonitor(ctx)
 	s.startRankingMonitor(ctx)
 	s.startGrowthMonitor(ctx)
-	for i := 0; i < 2; i++ {
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					s.runOne(ctx)
-				}
-			}
-		}()
+	for range 2 {
+		s.startQueueWorker(ctx, time.Second, s.runOne)
 	}
 	s.wg.Add(1)
 	go func() {
@@ -92,6 +95,43 @@ func (s *Service) Start() {
 		}
 	}()
 }
+
+// Share one settings refresh across the workers. The database checks in the
+// queue transactions remain authoritative while another instance's edit propagates.
+func (s *Service) watchWorkerConfig(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		config, err := s.Config(readCtx)
+		cancel()
+		s.workersEnabled.Store(err == nil && config.Enabled)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-s.workerConfigWake:
+		}
+	}
+}
+
+func (s *Service) startQueueWorker(ctx context.Context, interval time.Duration, run func(context.Context)) {
+	s.wg.Go(func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if s.workersEnabled.Load() {
+					run(ctx)
+				}
+			}
+		}
+	})
+}
+
 func (s *Service) Stop() {
 	if s.cancel != nil {
 		s.cancel()
