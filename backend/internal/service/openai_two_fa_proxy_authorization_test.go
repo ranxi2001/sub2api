@@ -80,7 +80,7 @@ func TestTwoFAProxyResolutionNeverUsesDirectOrBackupFallback(t *testing.T) {
 				reader.proxy.BackupProxyID = &backup
 				switch state {
 				case "inactive":
-					reader.proxy.Status = StatusInactive
+					reader.proxy.Status = "inactive"
 				case "expired":
 					expiry := time.Now().Add(-time.Minute)
 					reader.proxy.ExpiresAt = &expiry
