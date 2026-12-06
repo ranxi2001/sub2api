@@ -320,6 +320,11 @@ func ForceOpenaiUltrafast(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldForceOpenaiUltrafast, v))
 }
 
+// ForceOpenaiUltrafastOauthOnly applies equality check predicate on the "force_openai_ultrafast_oauth_only" field. It's identical to ForceOpenaiUltrafastOauthOnlyEQ.
+func ForceOpenaiUltrafastOauthOnly(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldForceOpenaiUltrafastOauthOnly, v))
+}
+
 // FreeOpenaiFast applies equality check predicate on the "free_openai_fast" field. It's identical to FreeOpenaiFastEQ.
 func FreeOpenaiFast(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldFreeOpenaiFast, v))
@@ -2373,6 +2378,16 @@ func ForceOpenaiUltrafastEQ(v bool) predicate.Group {
 // ForceOpenaiUltrafastNEQ applies the NEQ predicate on the "force_openai_ultrafast" field.
 func ForceOpenaiUltrafastNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldForceOpenaiUltrafast, v))
+}
+
+// ForceOpenaiUltrafastOauthOnlyEQ applies the EQ predicate on the "force_openai_ultrafast_oauth_only" field.
+func ForceOpenaiUltrafastOauthOnlyEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldForceOpenaiUltrafastOauthOnly, v))
+}
+
+// ForceOpenaiUltrafastOauthOnlyNEQ applies the NEQ predicate on the "force_openai_ultrafast_oauth_only" field.
+func ForceOpenaiUltrafastOauthOnlyNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldForceOpenaiUltrafastOauthOnly, v))
 }
 
 // FreeOpenaiFastEQ applies the EQ predicate on the "free_openai_fast" field.

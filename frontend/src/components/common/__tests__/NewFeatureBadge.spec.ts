@@ -46,6 +46,7 @@ describe('NewFeatureBadge', () => {
     ['user live load', NEW_FEATURE_NOTICES.userLiveLoad],
     ['usage records API', NEW_FEATURE_NOTICES.usageRecordsApi],
     ['Free UltraFast', NEW_FEATURE_NOTICES.groupFreeUltrafast],
+    ['OAuth-only UltraFast', NEW_FEATURE_NOTICES.groupUltrafastOAuthOnly],
     ['force UltraFast', NEW_FEATURE_NOTICES.groupForceUltrafast],
     ['passthrough model filter', NEW_FEATURE_NOTICES.passthroughModelFilter],
     ['Vertex multi-region', NEW_FEATURE_NOTICES.vertexMultiRegion],

@@ -1079,6 +1079,20 @@ func (_u *GroupUpdate) SetNillableForceOpenaiUltrafast(v *bool) *GroupUpdate {
 	return _u
 }
 
+// SetForceOpenaiUltrafastOauthOnly sets the "force_openai_ultrafast_oauth_only" field.
+func (_u *GroupUpdate) SetForceOpenaiUltrafastOauthOnly(v bool) *GroupUpdate {
+	_u.mutation.SetForceOpenaiUltrafastOauthOnly(v)
+	return _u
+}
+
+// SetNillableForceOpenaiUltrafastOauthOnly sets the "force_openai_ultrafast_oauth_only" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableForceOpenaiUltrafastOauthOnly(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetForceOpenaiUltrafastOauthOnly(*v)
+	}
+	return _u
+}
+
 // SetFreeOpenaiFast sets the "free_openai_fast" field.
 func (_u *GroupUpdate) SetFreeOpenaiFast(v bool) *GroupUpdate {
 	_u.mutation.SetFreeOpenaiFast(v)
@@ -1968,6 +1982,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.ForceOpenaiUltrafast(); ok {
 		_spec.SetField(group.FieldForceOpenaiUltrafast, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ForceOpenaiUltrafastOauthOnly(); ok {
+		_spec.SetField(group.FieldForceOpenaiUltrafastOauthOnly, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.FreeOpenaiFast(); ok {
 		_spec.SetField(group.FieldFreeOpenaiFast, field.TypeBool, value)
@@ -3384,6 +3401,20 @@ func (_u *GroupUpdateOne) SetNillableForceOpenaiUltrafast(v *bool) *GroupUpdateO
 	return _u
 }
 
+// SetForceOpenaiUltrafastOauthOnly sets the "force_openai_ultrafast_oauth_only" field.
+func (_u *GroupUpdateOne) SetForceOpenaiUltrafastOauthOnly(v bool) *GroupUpdateOne {
+	_u.mutation.SetForceOpenaiUltrafastOauthOnly(v)
+	return _u
+}
+
+// SetNillableForceOpenaiUltrafastOauthOnly sets the "force_openai_ultrafast_oauth_only" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableForceOpenaiUltrafastOauthOnly(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetForceOpenaiUltrafastOauthOnly(*v)
+	}
+	return _u
+}
+
 // SetFreeOpenaiFast sets the "free_openai_fast" field.
 func (_u *GroupUpdateOne) SetFreeOpenaiFast(v bool) *GroupUpdateOne {
 	_u.mutation.SetFreeOpenaiFast(v)
@@ -4303,6 +4334,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.ForceOpenaiUltrafast(); ok {
 		_spec.SetField(group.FieldForceOpenaiUltrafast, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ForceOpenaiUltrafastOauthOnly(); ok {
+		_spec.SetField(group.FieldForceOpenaiUltrafastOauthOnly, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.FreeOpenaiFast(); ok {
 		_spec.SetField(group.FieldFreeOpenaiFast, field.TypeBool, value)
