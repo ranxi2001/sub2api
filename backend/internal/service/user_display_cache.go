@@ -138,7 +138,7 @@ func (s *UserDisplayCache) refresh(ids []int64) {
 		}
 		s.mu.Unlock()
 	}()
-	// Independent deadlines let RPM succeed even if concurrency is unavailable.
+	// Independent readers let RPM succeed even if concurrency is unavailable.
 	var wg sync.WaitGroup
 	for index, reader := range s.readers {
 		if reader == nil {

@@ -71,33 +71,16 @@ func decodeUserListBudget(t *testing.T, rec *httptest.ResponseRecorder) userList
 	return payload
 }
 
-// The cache really blocks until the handler's child deadline. A timeout added
-// only to the test request would let the old unbounded handler pass this test.
-func TestUserListLoadBudgetDeadlineAndRecovery(t *testing.T) {
+// The list preserves financial data and filters while all metric I/O is deferred.
+func TestUserListLoadBudgetCachedRecovery(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	admin := newStubAdminService()
-	rpm := 7
-	admin.users = []service.User{
-		{ID: 42, Concurrency: 5, CurrentRPM: &rpm, Balance: 12,
-			GroupRates: map[int64]float64{9: 0.85}, Subscriptions: []service.UserSubscription{{ID: 8, DailyUsageUSD: 10}}},
-		{ID: 43, Concurrency: 0},
-	}
+	admin.users = []service.User{{ID: 42, Concurrency: 5, Balance: 12, GroupRates: map[int64]float64{9: 0.85}, Subscriptions: []service.UserSubscription{{ID: 8, DailyUsageUSD: 10}}}, {ID: 43}}
 	var calls atomic.Int32
-	var dependencyExited atomic.Bool
 	cache := &userListBudgetCache{read: func(ctx context.Context, users []service.UserWithConcurrency) (map[int64]*service.UserLoadInfo, error) {
-		require.Equal(t, []service.UserWithConcurrency{{ID: 42, MaxConcurrency: 5}, {ID: 43}}, users)
-		if calls.Add(1) == 1 {
-			deadline, ok := ctx.Deadline()
-			require.True(t, ok, "the handler must bound supplemental reads")
-			require.InDelta(t, 2, time.Until(deadline).Seconds(), 0.5)
-			// Keep old code from hanging the CI test if the deadline regresses.
-			if !ok {
-				return nil, errors.New("missing deadline")
-			}
-			<-ctx.Done()
-			dependencyExited.Store(true)
-			// A dependency returning a late success must still be unknown.
-			return map[int64]*service.UserLoadInfo{42: {CurrentConcurrency: 99}}, nil
+		calls.Add(1)
+		if _, ok := ctx.Deadline(); !ok {
+			return nil, errors.New("missing sampler deadline")
 		}
 		return map[int64]*service.UserLoadInfo{42: {CurrentConcurrency: 3}, 43: {}}, nil
 	}}
@@ -115,12 +98,12 @@ func TestUserListLoadBudgetDeadlineAndRecovery(t *testing.T) {
 	start := time.Now()
 	first := decodeUserListBudget(t, requestUserListBudget(h, ctx, "?page=2&page_size=2&sort_by=concurrency&sort_order=asc&status=active&role=user&search=fixture&group_name=team&api_key_group_id=9&attr[8]=company&include_subscriptions=true"))
 	require.Less(t, time.Since(start), 4*time.Second)
-	require.True(t, dependencyExited.Load(), "no detached metric worker may survive the response")
+	require.Zero(t, calls.Load(), "list never calls metric dependencies")
 	require.NoError(t, ctx.Err())
 	require.Len(t, first.Data.Items, 2)
 	require.False(t, first.Data.Items[0].ConcurrencyAvailable)
 	require.Zero(t, first.Data.Items[0].CurrentConcurrency) // legacy field, availability is authoritative
-	require.Equal(t, 7, *first.Data.Items[0].CurrentRPM)
+	require.Nil(t, first.Data.Items[0].CurrentRPM)
 	require.Equal(t, "4.25", first.Data.Items[0].AutoCreditOutstanding)
 	require.Equal(t, float64(12), first.Data.Items[0].Balance)
 	require.Equal(t, 0.85, first.Data.Items[0].GroupRates[9])
@@ -142,69 +125,47 @@ func TestUserListLoadBudgetDeadlineAndRecovery(t *testing.T) {
 	require.NotNil(t, admin.lastListUsers.filters.IncludeSubscriptions)
 	require.True(t, *admin.lastListUsers.filters.IncludeSubscriptions)
 
+	require.True(t, admin.lastListUsers.filters.SkipLiveUsage)
+	h.displayCache.Read([]int64{42, 43}, true)
+	require.Eventually(t, func() bool { return !h.displayCache.Read([]int64{42}, false)[42].Refreshing }, time.Second, time.Millisecond)
 	recovered := decodeUserListBudget(t, requestUserListBudget(h, ctx, ""))
 	require.True(t, recovered.Data.Items[0].ConcurrencyAvailable)
 	require.Equal(t, 3, recovered.Data.Items[0].CurrentConcurrency)
 	require.True(t, recovered.Data.Items[1].ConcurrencyAvailable)
 	require.Zero(t, recovered.Data.Items[1].CurrentConcurrency)
-	require.Equal(t, int32(2), calls.Load(), "one batch read per list, no retries or per-user reads")
+	require.EqualValues(t, 1, calls.Load())
 	require.Equal(t, 2, debtCalls)
 }
 
-func TestUserListLoadBudgetCancellationAndConcurrentRecovery(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+func TestUserListLoadBudgetPendingSampleDoesNotBlockList(t *testing.T) {
 	entered := make(chan struct{})
-	exited := make(chan struct{})
-	var calls atomic.Int32
+	release := make(chan struct{})
+	defer close(release)
 	cache := &userListBudgetCache{read: func(ctx context.Context, _ []service.UserWithConcurrency) (map[int64]*service.UserLoadInfo, error) {
-		if calls.Add(1) == 1 {
-			close(entered)
-			<-ctx.Done()
-			close(exited)
-			return nil, ctx.Err()
+		close(entered)
+		select {
+		case <-release:
+		case <-ctx.Done():
 		}
-		return map[int64]*service.UserLoadInfo{42: {CurrentConcurrency: 2}}, nil
+		return nil, ctx.Err()
 	}}
-	// Separate request services keep the fixture's capture fields out of the
-	// concurrency assertion; both requests share the real ConcurrencyService.
-	concurrency := service.NewConcurrencyService(cache)
-	makeHandler := func() *UserHandler {
-		admin := newStubAdminService()
-		admin.users = []service.User{{ID: 42}}
-		return NewUserHandler(admin, concurrency, nil, nil, nil, nil, nil)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan *httptest.ResponseRecorder, 1)
-	first := makeHandler()
-	go func() { done <- requestUserListBudget(first, ctx, "") }()
+	admin := newStubAdminService()
+	admin.users = []service.User{{ID: 42}}
+	h := NewUserHandler(admin, service.NewConcurrencyService(cache), nil, nil, nil, nil, nil)
+	h.displayCache.Read([]int64{42}, true)
 	select {
 	case <-entered:
 	case <-time.After(time.Second):
-		t.Fatal("first request did not reach the cache")
+		t.Fatal("sampler did not start")
 	}
-	second := decodeUserListBudget(t, requestUserListBudget(makeHandler(), context.Background(), ""))
-	require.True(t, second.Data.Items[0].ConcurrencyAvailable, "a slow request must not block other lists")
-	require.Equal(t, 2, second.Data.Items[0].CurrentConcurrency)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- requestUserListBudget(h, context.Background(), "") }()
 	select {
-	case <-exited:
-		t.Fatal("the second request waited for the first metric read to finish")
-	default:
-	}
-	cancel()
-	select {
-	case rec := <-done:
-		payload := decodeUserListBudget(t, rec)
-		require.False(t, payload.Data.Items[0].ConcurrencyAvailable)
+	case response := <-done:
+		require.False(t, decodeUserListBudget(t, response).Data.Items[0].ConcurrencyAvailable)
 	case <-time.After(time.Second):
-		t.Fatal("request cancellation did not stop the metric read")
+		t.Fatal("list waited on background metrics")
 	}
-	select {
-	case <-exited:
-	default:
-		t.Fatal("metric read survived its request")
-	}
-	require.Equal(t, int32(2), calls.Load())
 }
 
 func TestUserListLoadBudgetErrorsAndRestrictedPermissions(t *testing.T) {
@@ -240,7 +201,7 @@ func TestUserListLoadBudgetErrorsAndRestrictedPermissions(t *testing.T) {
 				require.Equal(t, http.StatusInternalServerError, rec.Code)
 			}
 			if failure == "debt" {
-				require.Equal(t, 1, metricCalls)
+				require.Zero(t, metricCalls)
 				require.Equal(t, 1, debtCalls)
 			} else {
 				require.Zero(t, metricCalls)
