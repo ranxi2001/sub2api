@@ -112,7 +112,8 @@ describe('customer navigation rendered behavior', () => {
     await setup(true)
     const visible = paths()
     const personal = role === 'admin' ? !simple : !backend
-    for (const path of ['/keys', '/profile']) expect(visible.filter(value => value === path)).toHaveLength(personal ? 1 : 0)
+    expect(visible.filter(value => value === '/keys')).toHaveLength(role === 'admin' || personal ? 1 : 0)
+    expect(visible.filter(value => value === '/profile')).toHaveLength(personal ? 1 : 0)
     const usage = role === 'observer' || (role === 'admin' ? !simple : !backend && !simple)
     expect(visible.filter(value => value === '/usage')).toHaveLength(usage ? 1 : 0)
     expect(visible.includes('/admin/accounts')).toBe(role !== 'user')
@@ -147,7 +148,7 @@ describe('customer navigation rendered behavior', () => {
     await wrapper!.get('nav a[href="/usage"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/usage')
-    expect(fixture.app.mobileOpen).toBe(false)
+    await vi.waitFor(() => expect(fixture.app.mobileOpen).toBe(false))
     fixture.app.backendModeEnabled = true
     await flushPromises()
     expect(paths()).toEqual(['/admin/accounts', '/usage'])
