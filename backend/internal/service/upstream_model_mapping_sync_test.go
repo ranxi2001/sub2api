@@ -37,7 +37,10 @@ func (r *upstreamModelMappingRepoStub) ClaimAutomaticUpstreamModelSync(_ context
 		return false, nil
 	}
 	r.next = next
-	r.account.Extra = map[string]any{UpstreamModelSyncExtraKey: map[string]any{"next_attempt_unix": next.Unix()}}
+	if r.account.Extra == nil {
+		r.account.Extra = make(map[string]any)
+	}
+	r.account.Extra[UpstreamModelSyncExtraKey] = map[string]any{"next_attempt_unix": next.Unix()}
 	return true, nil
 }
 
@@ -258,4 +261,92 @@ func TestAutomaticModelSyncDistinguishesEmptyFromInvalidCatalog(t *testing.T) {
 		}
 		require.Zero(t, repo.applyCalls)
 	}
+}
+
+type modelSyncMaintenanceRepo struct {
+	*upstreamModelMappingRepoStub
+	required  bool
+	proxy     string
+	err       error
+	calls     int
+	onResolve func(int)
+}
+
+func (r *modelSyncMaintenanceRepo) ResolveOAuthMaintenanceProxy(context.Context, *Account) (string, bool, error) {
+	r.calls++
+	if r.onResolve != nil {
+		r.onResolve(r.calls)
+	}
+	return r.proxy, r.required, r.err
+}
+func TestModelSyncHonorsPersistedMaintenanceProxy(t *testing.T) {
+	for _, entry := range []struct {
+		name    string
+		options UpstreamModelSyncOptions
+	}{
+		{"automatic", UpstreamModelSyncOptions{Apply: true, Automatic: true}},
+		{"manual", UpstreamModelSyncOptions{Apply: true}},
+		{"whitelist_only", UpstreamModelSyncOptions{Apply: true, WhitelistOnly: true}},
+		{"discovery", UpstreamModelSyncOptions{}},
+	} {
+		for _, mode := range []string{"required", "missing", "resolver_failure", "bps_conflict", "marked_during_fetch", "cancelled", "ordinary"} {
+			t.Run(entry.name+"/"+mode, func(t *testing.T) {
+				svc, repo, upstream := modelMappingSyncFixture(http.StatusOK, `{"data":[{"id":"new"}]}`)
+				account := repo.account
+				account.Type = AccountTypeOAuth
+				account.Credentials["access_token"] = "fixture-token"
+				protected := &modelSyncMaintenanceRepo{upstreamModelMappingRepoStub: repo, required: true, proxy: "http://proxy.example:8080"}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if mode == "missing" {
+					protected.proxy = ""
+				}
+				if mode == "resolver_failure" {
+					protected.err = fmt.Errorf("policy unavailable")
+				}
+				if mode == "bps_conflict" {
+					account.Extra = map[string]any{"openai_excel_bps": true}
+				}
+				if mode == "ordinary" {
+					protected.required = false
+					protected.proxy = ""
+				}
+				if mode == "marked_during_fetch" {
+					protected.required = false
+					protected.onResolve = func(calls int) {
+						if calls >= 3 {
+							protected.required = true
+							protected.err = ErrOAuthInitialProxyUnavailable
+						}
+					}
+				}
+				if mode == "cancelled" {
+					cancel()
+				}
+				svc.accountRepo = protected
+				_, err := svc.SyncUpstreamModelCatalogWithOptions(ctx, account, entry.options)
+				if mode != "required" && mode != "ordinary" {
+					require.Error(t, err)
+					require.Empty(t, upstream.requests)
+					require.Zero(t, repo.applyCalls)
+					return
+				}
+				require.NoError(t, err)
+				if mode == "required" {
+					require.Equal(t, "http://proxy.example:8080", upstream.lastProxyURL)
+				} else {
+					require.Empty(t, upstream.lastProxyURL)
+				}
+				require.GreaterOrEqual(t, protected.calls, 3, "entry policy must be rechecked at final transport")
+			})
+		}
+	}
+}
+func TestModelSyncMissingMaintenanceCapabilityFailsClosedWhenRequired(t *testing.T) {
+	svc, repo, upstream := modelMappingSyncFixture(http.StatusOK, `{"data":[{"id":"new"}]}`)
+	repo.account.Type = AccountTypeOAuth
+	repo.account.Extra = map[string]any{OAuthInitialProxyRequiredExtraKey: true}
+	_, _, err := svc.modelCatalogMaintenanceProxy(t.Context(), repo.account)
+	require.ErrorIs(t, err, ErrOAuthInitialProxyUnavailable)
+	require.Empty(t, upstream.requests)
 }
