@@ -107,7 +107,9 @@ func (s *AccountTestService) SyncUpstreamModelCatalogWithOptions(ctx context.Con
 	defer cancel()
 	var catalog *UpstreamModelCatalog
 	var err error
-	if options.WhitelistOnly || options.Automatic {
+	if options.Automatic {
+		catalog, err = s.fetchMappingCatalog(ctx, account, true)
+	} else if options.WhitelistOnly {
 		catalog, err = s.fetchWhitelistCatalog(ctx, account)
 	} else {
 		catalog, err = s.SyncUpstreamModelCatalog(ctx, account)
@@ -156,6 +158,13 @@ func (s *AccountTestService) SyncUpstreamModelCatalogWithOptions(ctx context.Con
 // Mapping-only edits never refresh capability snapshots, observations, quality
 // state or the automatic cooldown. Use only the authenticated live listing.
 func (s *AccountTestService) fetchWhitelistCatalog(ctx context.Context, account *Account) (*UpstreamModelCatalog, error) {
+	return s.fetchMappingCatalog(ctx, account, false)
+}
+
+// Automatic refresh retains the existing Gemini/Antigravity OAuth token
+// lifecycle. Only explicit whitelist-only edits prohibit credential writes.
+// Neither path persists capability metadata or quality observations here.
+func (s *AccountTestService) fetchMappingCatalog(ctx context.Context, account *Account, allowOAuthRefresh bool) (*UpstreamModelCatalog, error) {
 	if _, _, err := s.modelCatalogMaintenanceProxy(ctx, account); err != nil {
 		return nil, err
 	}
@@ -164,7 +173,7 @@ func (s *AccountTestService) fetchWhitelistCatalog(ctx context.Context, account 
 		// Whitelist-only edits never own that credential lifecycle.
 		return nil, newUpstreamModelSyncUnsupportedError("Read-only model discovery does not support agent identity accounts", nil)
 	}
-	if account.Type == AccountTypeOAuth && (account.Platform == PlatformAntigravity || account.Platform == PlatformGemini) {
+	if !allowOAuthRefresh && account.Type == AccountTypeOAuth && (account.Platform == PlatformAntigravity || account.Platform == PlatformGemini) {
 		// These providers can refresh credentials, backfill project IDs and
 		// update cooldowns while obtaining a token. They have no read-only
 		// catalog policy, so reject before entering their credential lifecycle.
