@@ -6011,12 +6011,13 @@ const syncAntigravityUpstreamModels = async () => {
   const account = editingAccount.value
   if (!account?.id || isSyncingAntigravityUpstream.value) return
   const syncVersion = antigravityUpstreamSyncVersion
+  const draftSnapshot = JSON.stringify([account.platform, account.type, account.credentials, antigravityModelMappings.value])
   const isCurrentSync = () => syncVersion === antigravityUpstreamSyncVersion && props.show && editingAccount.value === account
 
   isSyncingAntigravityUpstream.value = true
   try {
     const result = await adminAPI.accounts.syncUpstreamModels(account.id)
-    if (!isCurrentSync()) return
+    if (!isCurrentSync() || draftSnapshot !== JSON.stringify([account.platform, account.type, account.credentials, antigravityModelMappings.value])) return
     if (result.discovery_source !== 'upstream') {
       appStore.showWarning(t('admin.accounts.syncUpstreamModelsUnverified'))
       return
