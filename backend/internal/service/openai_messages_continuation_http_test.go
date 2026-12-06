@@ -113,14 +113,16 @@ func (f *continuationHTTPFixture) post(body []byte) continuationHTTPReply {
 	if err != nil {
 		return continuationHTTPReply{err: err}
 	}
-	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
+	if closeErr := resp.Body.Close(); err == nil {
+		err = closeErr
+	}
 	return continuationHTTPReply{status: resp.StatusCode, body: data, err: err}
 }
 
 func continuationHTTPCompleted(w http.ResponseWriter, id string) {
 	resp := openAICompatSSECompletedResponse(id, "gpt-5.3-codex")
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // Fixture body is an io.NopCloser.
 	w.Header().Set("Content-Type", "text/event-stream")
 	_, _ = io.Copy(w, resp.Body)
 }
