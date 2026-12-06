@@ -27,6 +27,11 @@ const (
 	RunModeSimple   = "simple"
 )
 
+const (
+	DatabaseMigrationModeApply    = "apply"
+	DatabaseMigrationModeValidate = "validate"
+)
+
 // 使用量记录队列溢出策略
 const (
 	UsageRecordOverflowPolicyDrop   = "drop"
@@ -1902,12 +1907,13 @@ func (s *ServerConfig) Address() string {
 // DatabaseConfig 数据库连接配置
 // 性能优化：新增连接池参数，避免频繁创建/销毁连接
 type DatabaseConfig struct {
-	Host     string `mapstructure:"host"`
-	Port     int    `mapstructure:"port"`
-	User     string `mapstructure:"user"`
-	Password string `mapstructure:"password"`
-	DBName   string `mapstructure:"dbname"`
-	SSLMode  string `mapstructure:"sslmode"`
+	MigrationMode string `mapstructure:"migration_mode"`
+	Host          string `mapstructure:"host"`
+	Port          int    `mapstructure:"port"`
+	User          string `mapstructure:"user"`
+	Password      string `mapstructure:"password"`
+	DBName        string `mapstructure:"dbname"`
+	SSLMode       string `mapstructure:"sslmode"`
 	// 连接池配置（性能优化：可配置化连接池参数）
 	// MaxOpenConns: 最大打开连接数，控制数据库连接上限，防止资源耗尽
 	MaxOpenConns int `mapstructure:"max_open_conns"`
@@ -2257,6 +2263,7 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	cfg.Gateway.APIKeyQueue = apiKeyQueueConfig
 
 	cfg.RunMode = NormalizeRunMode(cfg.RunMode)
+	cfg.Database.MigrationMode = strings.ToLower(strings.TrimSpace(cfg.Database.MigrationMode))
 	cfg.Server.Mode = strings.ToLower(strings.TrimSpace(cfg.Server.Mode))
 	if cfg.Server.Mode == "" {
 		cfg.Server.Mode = "debug"
@@ -2613,6 +2620,7 @@ func setDefaults() {
 	viper.SetDefault("dingtalk_connect.username_overwrite_policy", "if_empty")
 
 	// Database
+	viper.SetDefault("database.migration_mode", DatabaseMigrationModeApply)
 	viper.SetDefault("database.host", "localhost")
 	viper.SetDefault("database.port", 5432)
 	viper.SetDefault("database.user", "postgres")
@@ -3602,6 +3610,9 @@ func (c *Config) Validate() error {
 		c.Billing.InflightReservation.MaxReservationUSD < 0 {
 		return fmt.Errorf("billing.inflight_reservation values must be non-negative")
 	}
+	if err := c.Database.ValidateMigrationMode(); err != nil {
+		return err
+	}
 	if c.Database.MaxOpenConns <= 0 {
 		return fmt.Errorf("database.max_open_conns must be positive")
 	}
@@ -4496,4 +4507,17 @@ func (c *Config) OpenAILossyHistoryRestartEnabled() bool {
 // OpenAILegacyCompatibilityEnabled exposes the startup policy to gateway adapters.
 func (c *Config) OpenAILegacyCompatibilityEnabled() bool {
 	return c != nil && c.Gateway.OpenAILegacyCompatibilityMode
+}
+
+func (d *DatabaseConfig) ValidateMigrationMode() error {
+	d.MigrationMode = strings.ToLower(strings.TrimSpace(d.MigrationMode))
+	if d.MigrationMode == "" {
+		d.MigrationMode = DatabaseMigrationModeApply
+	}
+	switch d.MigrationMode {
+	case DatabaseMigrationModeApply, DatabaseMigrationModeValidate:
+		return nil
+	default:
+		return fmt.Errorf("database.migration_mode must be %q or %q", DatabaseMigrationModeApply, DatabaseMigrationModeValidate)
+	}
 }
