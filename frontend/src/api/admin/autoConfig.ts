@@ -10,6 +10,8 @@ import type { OpenAIWSMode } from '@/utils/openaiWsMode'
 import type { OpenAIAPIKeyFallbackConfig, OpenAIAPIKeyFallbackStatus } from '@/utils/openaiAPIKeyFallback'
 export type OAuthInitialQualityRule = Pick<ScheduledTestPlan, 'model_id' | 'cron_expression' | 'enabled' | 'max_results' | 'pelican_config'>
 export interface AutoConfig {
+ auto_proxy_enabled?: boolean
+ static_proxy_ids?: number[]
  json_import_auto_schedule?: Record<string, boolean>
  two_fa_login_auto_schedule?: Record<string, boolean>
  apikey_disposition?: import('@/utils/oauthAPIKeyDisposition').OAuthAPIKeyDispositionConfig

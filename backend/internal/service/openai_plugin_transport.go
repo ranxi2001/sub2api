@@ -15,6 +15,14 @@ func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
 // doOpenAIUpstream 只在 OpenAI OAuth 能力绑定已启用时把真实请求交给插件。
 // 插件返回标准 http.Response，响应解析、错误映射、SSE 和计费仍由现有核心链处理。
 func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL string, account *Account) (result *http.Response, resultErr error) {
+	if account.RequireInitialProxy() {
+		if err := account.ValidateInitialProxy(); err != nil {
+			return nil, err
+		}
+		if request.Header.Get(openAICodexTurnStateHeader) != "" || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
+			return nil, ErrOAuthInitialProxyRouteConflict
+		}
+	}
 	if err := verifyDeepseekFileDestination(request.Context(), s.cache, account, request.URL); err != nil {
 		return nil, &deepseekDestinationError{err}
 	}

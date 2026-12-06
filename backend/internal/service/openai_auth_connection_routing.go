@@ -94,6 +94,9 @@ func (s *OpenAIGatewayService) prepareAuthConnection(ctx context.Context, c *gin
 	if !managed {
 		return account, nil
 	}
+	if account.RequireInitialProxy() {
+		return nil, ErrOAuthInitialProxyRouteConflict
+	}
 
 	if account.IsCredentialShadow() {
 		return nil, infraerrors.BadRequest("OPENAI_CONNECTION_SHADOW_UNSUPPORTED", "Managed connections require the parent account route")
@@ -273,6 +276,9 @@ func (s *OpenAIOAuthReauthService) recordConnectionUsage(ctx context.Context, ac
 }
 
 func (s *OpenAIOAuthReauthService) ValidateAuthConnectionSend(ctx context.Context, a *Account) error {
+	if a.RequireInitialProxy() && (a.AuthConnectionID != "" || a.HasManagedOpenAIConnections()) {
+		return ErrOAuthInitialProxyRouteConflict
+	}
 	if a == nil || a.AuthConnectionID == "" {
 		return nil
 	}
@@ -299,6 +305,9 @@ func (s *OpenAIOAuthReauthService) validateAuthConnectionPolicy(ctx context.Cont
 	managed, err := repo.AuthConnectionsManaged(ctx, a.ID)
 	if err != nil {
 		return err
+	}
+	if a.RequireInitialProxy() && (managed || a.AuthConnectionID != "") {
+		return ErrOAuthInitialProxyRouteConflict
 	}
 	if managed && a.AuthConnectionID == "" {
 		return infraerrors.Conflict("OPENAI_CONNECTION_SELECTION_CHANGED", "Account authorization selection changed; retry with the current connection")

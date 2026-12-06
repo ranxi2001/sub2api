@@ -52,13 +52,13 @@ func TestIssue1126HandlerFullHistorySamePOST(t *testing.T) {
 	}{{"off", false}, {"on", true}} {
 		acceleration := transport.acceleration
 		cases = append(cases, issue1077HTTPCase{
-			name: "combined_credential_acceleration_" + transport.name,
+			name:  "combined_credential_acceleration_" + transport.name,
 			input: issue1126Combined, wantInput: issue1126CombinedWire,
 			legacyCompatibility: &legacy, disableOwnerBinding: true, acceleration: &acceleration,
 			switches: 1, wantB: true, status: 401,
 			refusal: `{"error":{"type":"authentication_error","code":"token_invalidated","message":"Synthetic revoked token"}}`,
 		}, issue1077HTTPCase{
-			name: "combined_quota_acceleration_" + transport.name,
+			name:  "combined_quota_acceleration_" + transport.name,
 			input: issue1126Combined, wantInput: issue1126CombinedWire,
 			legacyCompatibility: &legacy, disableOwnerBinding: true, acceleration: &acceleration,
 			switches: 1, wantB: true, status: 429,
@@ -105,7 +105,7 @@ func TestIssue1126HandlerHTTPStreamTerminalMatrix(t *testing.T) {
 					prefix, before = "buffered", []string{issue1099RateLimits}
 				}
 				cases = append(cases, issue1077HTTPCase{
-					name: "combined_" + rejection.name + "_" + prefix + "_" + envelope + "_acceleration_off",
+					name:  "combined_" + rejection.name + "_" + prefix + "_" + envelope + "_acceleration_off",
 					input: issue1126Combined, wantInput: issue1126CombinedWire,
 					legacyCompatibility: &legacy, disableOwnerBinding: true, acceleration: &acceleration,
 					status: rejection.status, before: before, streamFailure: failure, switches: 1, wantB: true,
