@@ -24,6 +24,7 @@ func newInflightTestEnv(t *testing.T, enabled bool, ttlSeconds int) (*miniredis.
 	cfg := &config.Config{}
 	cfg.Billing.InflightReservation = config.InflightReservationConfig{
 		Enabled:          enabled,
+		AggregationEpoch: "test",
 		TTLSeconds:       ttlSeconds,
 		DefaultMaxTokens: 8192,
 	}
