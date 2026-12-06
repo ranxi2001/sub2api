@@ -38,7 +38,9 @@ func TestUpstreamCostGuardThresholdHysteresisOwnership(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := costGuardAccount(t, now, tc.rate, tc.held)
-			a.Extra[UpstreamCostGuardExtraKey].(map[string]any)["auto_resume"] = tc.resume
+			guard, ok := a.Extra[UpstreamCostGuardExtraKey].(map[string]any)
+			require.True(t, ok)
+			guard["auto_resume"] = tc.resume
 			v := EvaluateUpstreamCostGuard(a, now)
 			require.Equal(t, tc.expected, v.Held)
 			require.Equal(t, tc.reason, v.Reason)
@@ -65,10 +67,14 @@ func TestUpstreamCostGuardUnknownCannotPauseOrRecover(t *testing.T) {
 			{"provider", func(a *Account) { a.Extra[UpstreamBillingProviderExtraKey] = "new_api" }},
 			{"disabled probe", func(a *Account) { a.Extra[UpstreamBillingProbeEnabledExtraKey] = false }},
 			{"expired", func(a *Account) {
-				a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)["fresh_until"] = now.Format(time.RFC3339Nano)
+				probe, ok := a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)
+				require.True(t, ok)
+				probe["fresh_until"] = now.Format(time.RFC3339Nano)
 			}},
 			{"future", func(a *Account) {
-				a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)["received_at"] = now.Add(time.Hour).Format(time.RFC3339Nano)
+				probe, ok := a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)
+				require.True(t, ok)
+				probe["received_at"] = now.Add(time.Hour).Format(time.RFC3339Nano)
 			}},
 			{"no expiry", func(a *Account) { delete(a.Extra[UpstreamBillingProbeExtraKey].(map[string]any), "fresh_until") }},
 			{"failed cached quote", func(a *Account) { a.Extra[UpstreamBillingProbeExtraKey].(map[string]any)["status"] = "failed" }},
