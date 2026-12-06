@@ -30,7 +30,14 @@ func (s *adminServiceImpl) ListUsers(ctx context.Context, page, pageSize int, fi
 		for i := range users {
 			userIDs = append(userIDs, users[i].ID)
 		}
-		lastUsedByUserID, latestErr := s.userRepo.GetLatestUsedAtByUserIDs(ctx, userIDs)
+		// Display metadata must not consume the request's entire lifetime and
+		// cancel the remaining balance/group queries under heavy history load.
+		lastUsedCtx, cancelLastUsed := context.WithTimeout(ctx, 2*time.Second)
+		lastUsedByUserID, latestErr := s.userRepo.GetLatestUsedAtByUserIDs(lastUsedCtx, userIDs)
+		if latestErr == nil {
+			latestErr = lastUsedCtx.Err()
+		}
+		cancelLastUsed()
 		if latestErr != nil {
 			logger.LegacyPrintf("service.admin", "failed to load user last_used_at in batch: err=%v", latestErr)
 		} else {
