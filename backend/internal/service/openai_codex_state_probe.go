@@ -117,6 +117,11 @@ func (s *OpenAIGatewayService) probeOpenAICodexState(ctx context.Context, accoun
 	if account != nil {
 		result.AccountID = account.ID
 	}
+	if _, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo); required || err != nil {
+		result.Failure = OpenAICodexStateFailureUnsupported
+		result.Reason = "需要绑定代理的账号不运行独立门票探针"
+		return result
+	}
 	requested := strings.TrimSpace(model)
 	if requested == "" {
 		requested = OpenAICodexStateProbeDefaultModel
