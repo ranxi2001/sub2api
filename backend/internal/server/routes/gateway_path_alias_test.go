@@ -16,11 +16,13 @@ import (
 )
 
 type gatewayPathAliasAuthSeen struct {
-	Method   string
-	Path     string
-	RawQuery string
-	Header   string
-	Body     string
+	Method     string
+	Path       string
+	RawQuery   string
+	RawPath    string
+	RequestURI string
+	Header     string
+	Body       string
 }
 
 // gatewayPathAliasAuthProbe 用 401 证明请求确实命中了网关路由并进入了鉴权流程，
@@ -33,11 +35,13 @@ func (p *gatewayPathAliasAuthProbe) middleware() servermiddleware.APIKeyAuthMidd
 	return servermiddleware.APIKeyAuthMiddleware(func(c *gin.Context) {
 		body, _ := io.ReadAll(c.Request.Body)
 		p.seen = append(p.seen, gatewayPathAliasAuthSeen{
-			Method:   c.Request.Method,
-			Path:     c.Request.URL.Path,
-			RawQuery: c.Request.URL.RawQuery,
-			Header:   c.GetHeader("X-Client-Base-Url"),
-			Body:     string(body),
+			Method:     c.Request.Method,
+			Path:       c.Request.URL.Path,
+			RawQuery:   c.Request.URL.RawQuery,
+			RawPath:    c.Request.URL.RawPath,
+			RequestURI: c.Request.RequestURI,
+			Header:     c.GetHeader("X-Client-Base-Url"),
+			Body:       string(body),
 		})
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 			"error": gin.H{"type": "invalid_request_error", "message": "Invalid API key"},

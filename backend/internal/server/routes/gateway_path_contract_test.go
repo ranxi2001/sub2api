@@ -105,3 +105,35 @@ func TestGatewayPathContractBoundaries(t *testing.T) {
 	require.Equal(t, `{"stream":true}`, probe.last(t).Body)
 	require.Equal(t, "//v1/v1//responses/", req.URL.Path)
 }
+
+func TestGatewayPathContractPreservesEncodedCanonical(t *testing.T) {
+	r, probe := newGatewayPathAliasRoutesRouter(t)
+	h := middleware.GatewayPathAlias(r)
+	for _, path := range []string{"/v1/responses%2fcompact", "/v1/%72esponses", "/v1/models/model%2Dname"} {
+		method := "POST"
+		if strings.Contains(path, "models") {
+			method = "GET"
+		}
+		req := httptest.NewRequest(method, path+"?trace=%2F", strings.NewReader(`{}`))
+		originalURL := *req.URL
+		probe.reset()
+		before := httptest.NewRecorder()
+		r.ServeHTTP(before, req)
+		require.Equal(t, http.StatusUnauthorized, before.Code)
+		expected := probe.last(t)
+		probe.reset()
+		after := httptest.NewRecorder()
+		h.ServeHTTP(after, req)
+		require.Equal(t, before.Code, after.Code)
+		require.Equal(t, before.Body.String(), after.Body.String())
+		require.Len(t, probe.seen, 1)
+		require.Equal(t, expected, probe.last(t))
+		require.Equal(t, originalURL, *req.URL)
+	}
+	// Rewritten auth uses canonical URL.Path while the request target remains original.
+	probe.reset()
+	req := httptest.NewRequest("POST", "/v1/v1/responses?trace=%2F", strings.NewReader(`{}`))
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	require.Equal(t, "/v1/responses", probe.last(t).Path)
+	require.Equal(t, "/v1/v1/responses?trace=%2F", probe.last(t).RequestURI)
+}

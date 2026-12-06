@@ -127,8 +127,8 @@ func newGatewayPathAliasChainRouter(probe *ginChainProbe) *gin.Engine {
 	return router
 }
 
-// A-P2-07：折叠后仍不存在的 /v1/v1/* 不能在 gin 之外直接 404，否则 Honeypot、ipRisk、
-// 访问日志对这类请求全部失效；扫描器拿 /v1/v1/ 当前缀就能绕过封禁。
+// Unmatched aliases must still run the global Gin chain, including early rejection
+// and logging middleware; diagnostics must not bypass an earlier response.
 func TestGatewayPathAliasUnmatchedPathRunsThroughGinMiddlewareChain(t *testing.T) {
 
 	t.Run("被封 IP 拿不到诊断", func(t *testing.T) {
