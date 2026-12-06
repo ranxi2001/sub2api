@@ -2183,7 +2183,7 @@
             />
           </div>
         </div>
-        <div class="rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="model-auto-sync-setting">
+        <div class="col-span-full rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="model-auto-sync-setting">
           <div class="flex items-center justify-between gap-2">
             <span>{{ t('admin.accounts.modelWhitelistAutoSync') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.modelWhitelistAutoSync" :user-id="authStore.user?.id" /></span>
             <Toggle v-model="modelWhitelistAutoSync" data-testid="model-auto-sync-toggle" :aria-label="t('admin.accounts.modelWhitelistAutoSync')" />

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	dbaccount "github.com/Wei-Shaw/sub2api/ent/account"
+	dbaccountgroup "github.com/Wei-Shaw/sub2api/ent/accountgroup"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -133,4 +135,41 @@ func (r *accountRepository) UpdateUpstreamModelMetadataIfUnchanged(ctx context.C
 	}
 	r.syncSchedulerAccountSnapshotDetached(ctx, expected.ID)
 	return true, nil
+}
+
+// ListSchedulableModelCatalogByGroupIDs bounds SQL parameters and hydrates
+// shared accounts once per batch, rather than issuing a full query per group.
+func (r *accountRepository) ListSchedulableModelCatalogByGroupIDs(ctx context.Context, ids []int64) (map[int64][]service.Account, error) {
+	result := make(map[int64][]service.Account, len(ids))
+	ids = uniquePositiveInt64s(ids)
+	for _, id := range ids {
+		result[id] = nil
+	}
+	for start := 0; start < len(ids); start += 200 {
+		end := min(start+200, len(ids))
+		batch := ids[start:end]
+		rows, err := r.schedulableAccountsQuery(time.Now()).Where(dbaccount.HasAccountGroupsWith(dbaccountgroup.GroupIDIn(batch...))).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		accounts, err := r.accountsToService(ctx, rows)
+		if err != nil {
+			return nil, err
+		}
+		selected := make(map[int64]bool, len(batch))
+		for _, id := range batch {
+			selected[id] = true
+		}
+		for _, account := range accounts {
+			if !account.IsSchedulable() {
+				continue
+			}
+			for _, id := range account.GroupIDs {
+				if selected[id] {
+					result[id] = append(result[id], account)
+				}
+			}
+		}
+	}
+	return result, nil
 }

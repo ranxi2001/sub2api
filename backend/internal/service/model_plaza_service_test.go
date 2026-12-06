@@ -844,3 +844,20 @@ func TestPlazaRetainsDeepSeekStandalonePrices(t *testing.T) {
 	}
 	require.False(t, plazaChannelModelAllowed(nil, group, nil, SupportedModel{Platform: PlatformDeepseek, Name: "deepseek-chat"}))
 }
+
+func TestPlazaLoadsOneBatchAndExcludesHeldAccounts(t *testing.T) {
+	groups := []Group{{ID: 10, Platform: PlatformOpenAI}, {ID: 20, Platform: PlatformOpenAI}}
+	channels := []Channel{plazaPricedChannel(1, "channels", []int64{10, 20}, PlatformOpenAI, "kept")}
+	repo := &modelsListAccountRepoStub{byGroup: map[int64][]Account{
+		10: {{ID: 1, Status: StatusActive, Schedulable: true, PerformancePaused: true, Platform: PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{"kept": "kept"}}}},
+		20: {{ID: 2, Status: StatusActive, Schedulable: true, Platform: PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{"kept": "kept"}}}},
+	}}
+	svc := newPlazaService(channels, groups, nil)
+	svc.gatewayService = &GatewayService{accountRepo: repo}
+	out, err := svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Equal(t, int64(20), out[0].ID)
+	require.Equal(t, int64(1), repo.listAllCalls.Load())
+	require.Zero(t, repo.listByGroupCalls.Load(), "channel and account discovery must reuse the batch")
+}

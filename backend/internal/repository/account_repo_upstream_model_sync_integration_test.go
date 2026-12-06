@@ -195,3 +195,20 @@ func TestModelSyncFencesDisabledConfigAndOldMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, applied, "older discovery cannot clobber a new metadata snapshot")
 }
+
+func TestModelCatalogBatchHydratesSharedMembership(t *testing.T) {
+	ctx := t.Context()
+	tx := testEntTx(t)
+	repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+	first := mustCreateGroup(t, tx.Client(), &service.Group{Name: "catalog-batch-first", Platform: service.PlatformOpenAI})
+	second := mustCreateGroup(t, tx.Client(), &service.Group{Name: "catalog-batch-second", Platform: service.PlatformOpenAI})
+	account := mustCreateAccount(t, tx.Client(), &service.Account{Name: "catalog-batch", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"model_mapping": map[string]any{"kept": "kept"}}})
+	require.NoError(t, repo.BindGroups(ctx, account.ID, []int64{first.ID, second.ID}))
+	catalogs, err := repo.ListSchedulableModelCatalogByGroupIDs(ctx, []int64{first.ID, second.ID})
+	require.NoError(t, err)
+	for _, id := range []int64{first.ID, second.ID} {
+		require.Len(t, catalogs[id], 1)
+		require.Equal(t, account.ID, catalogs[id][0].ID)
+		require.ElementsMatch(t, []int64{first.ID, second.ID}, catalogs[id][0].GroupIDs)
+	}
+}

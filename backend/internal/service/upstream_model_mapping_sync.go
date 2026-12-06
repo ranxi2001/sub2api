@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 var errUpstreamModelCatalogEmpty = errors.New("upstream model catalog is empty")
@@ -285,10 +287,10 @@ func ValidateModelWhitelistAutoSyncExtra(extra map[string]any) error {
 	}
 	config, ok := raw.(map[string]any)
 	if !ok {
-		return newUpstreamModelSyncConfigError("model_whitelist_auto_sync must contain enabled: boolean", nil)
+		return infraerrors.BadRequest("MODEL_WHITELIST_AUTO_SYNC_INVALID", "model_whitelist_auto_sync must contain enabled: boolean")
 	}
 	if _, ok := config["enabled"].(bool); !ok {
-		return newUpstreamModelSyncConfigError("model_whitelist_auto_sync.enabled must be a boolean", nil)
+		return infraerrors.BadRequest("MODEL_WHITELIST_AUTO_SYNC_INVALID", "model_whitelist_auto_sync.enabled must be a boolean")
 	}
 	return nil
 }

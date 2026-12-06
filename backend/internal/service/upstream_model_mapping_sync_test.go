@@ -245,3 +245,17 @@ func TestAutomaticModelSyncRejectsPartialCatalog(t *testing.T) {
 	require.Equal(t, "unverified_catalog", catalog.Skipped)
 	require.Zero(t, repo.applyCalls)
 }
+
+func TestAutomaticModelSyncDistinguishesEmptyFromInvalidCatalog(t *testing.T) {
+	for _, body := range []string{`{"data":[]}`, `{}`, `{"data":[{"unknown":"value"}]}`} {
+		svc, repo, _ := modelMappingSyncFixture(http.StatusOK, body)
+		catalog, err := svc.SyncUpstreamModelCatalogWithOptions(t.Context(), repo.account, UpstreamModelSyncOptions{Apply: true, Automatic: true})
+		if body == `{"data":[]}` {
+			require.NoError(t, err)
+			require.Equal(t, "empty", catalog.Skipped)
+		} else {
+			require.Error(t, err)
+		}
+		require.Zero(t, repo.applyCalls)
+	}
+}

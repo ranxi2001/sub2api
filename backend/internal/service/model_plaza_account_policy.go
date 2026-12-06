@@ -14,6 +14,9 @@ func plazaChannelModelAllowed(accounts []Account, group *Group, channel *Channel
 	}
 	for i := range accounts {
 		account := &accounts[i]
+		if !account.IsSchedulable() {
+			continue
+		}
 		if account.Platform != model.Platform && (!mixedListingAccountAllowed(model.Platform, account) || !mixedListingModelAllowed(model.Platform, target)) {
 			continue
 		}
