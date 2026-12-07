@@ -91,7 +91,7 @@ jobs:
           # this policy. Restore their hash-checked pre-feature closure only.
           bash .github/scripts/oauth429-weekly-only-notification-compat.sh "$RUNNER_TEMP/oauth429-red" | tee evidence/notification-compat.txt
           # The pinned billing source predates retirement of the request diagnostic hook.
-          printf '%s\n' 'package service' 'import "context"' 'func recordDurableUsageTiming(context.Context, UsageLogRepository, *UsageLog) {}' > "$RUNNER_TEMP/oauth429-red/backend/internal/service/retired_timing_compat.go"
+          printf '%s\n' 'package service' 'import "context"' 'const openAI429WeeklyEvidenceKey = "codex_7d_permanent_disable_evidence"' 'func recordDurableUsageTiming(context.Context, UsageLogRepository, *UsageLog) {}' > "$RUNNER_TEMP/oauth429-red/backend/internal/service/retired_timing_compat.go"
           # This later, unrelated regression requires the candidate-only WS
           # stream-phase helper. Exclude it only from this disposable old-source
           # checkout; GREEN explicitly runs all six tests with candidate sources.
