@@ -27,12 +27,6 @@ func (r *snapshotSubmitAccounts) ListSchedulableUngroupedByPlatform(context.Cont
 func (r *snapshotSubmitAccounts) ListSchedulableByPlatform(context.Context, string) ([]service.Account, error) {
 	return []service.Account{*r.account}, nil
 }
-func (r *snapshotSubmitAccounts) ListSchedulableUngroupedByPlatform(_ context.Context, platform string) ([]service.Account, error) {
-	if r.account == nil || r.account.Platform != platform || len(r.account.GroupIDs) > 0 || len(r.account.AccountGroups) > 0 {
-		return nil, nil
-	}
-	return []service.Account{*r.account}, nil
-}
 func (r *snapshotSubmitAccounts) ListSchedulableByGroupIDAndPlatform(context.Context, int64, string) ([]service.Account, error) {
 	return []service.Account{*r.account}, nil
 }
