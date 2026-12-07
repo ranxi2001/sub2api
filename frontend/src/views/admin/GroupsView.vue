@@ -4061,6 +4061,7 @@
       width="wide"
       @close="closeCompositeRoutesModal"
     >
+      <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.compositeAccountPool" :user-id="authStore.user?.id" />
       <div class="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
         <section class="min-w-0">
           <div class="mb-3 flex items-center justify-between gap-3">

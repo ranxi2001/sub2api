@@ -141,7 +141,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	// 独立 Ollama Cloud token 钩子；chatReq.Model 已是模型映射后的 upstreamModel。
 	// reasoning 归一化与 raw 路径同序：先归一化 request（历史 assistant 消息的
 	// reasoning_content → reasoning）再 clamp max_tokens。
-	chatBody = applyOllamaCloudRawChatCompletionsRequest(account, upstreamModel, chatBody)
+	chatBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamModel, chatBody)
 	chatBody = clampOllamaCloudUpstreamMaxTokens(account, chatBody)
 	// DeepSeek 的 /chat/completions 不接受 response_format=json_schema（400
 	// "This response_format type is unavailable now"）。Responses 的 text.format

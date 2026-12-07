@@ -450,12 +450,12 @@ func (s *defaultOpenAIAccountScheduler) attemptPreviousResponseLayer(
 	if selection != nil && selection.Account != nil {
 		compatible, _ := s.isAccountRequestCompatibleReason(ctx, selection.Account, req)
 		hasGroupMetadata := len(selection.Account.GroupIDs) > 0 || len(selection.Account.AccountGroups) > 0
-		groupCompatible := !hasGroupMetadata || openAIStickyAccountMatchesGroup(selection.Account, req.GroupID)
+		groupCompatible := !hasGroupMetadata || selection.Account.matchesSchedulingGroup(req.GroupID)
 		if hasGroupMetadata && s.service != nil {
-			groupCompatible = s.service.openAIAccountMatchesSchedulingGroup(selection.Account, req.GroupID)
+			groupCompatible = s.service.openAIAccountMatchesRequestGroup(ctx, selection.Account, req.GroupID)
 		}
 		if !groupCompatible ||
-			!compatible || !s.isAccountTransportCompatible(selection.Account, req.RequiredTransport) {
+			!compatible || !s.isAccountTransportCompatible(selection.Account, req.RequiredTransport, req.RequestedModel) {
 			if selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
 			}

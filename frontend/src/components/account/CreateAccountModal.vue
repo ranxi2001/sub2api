@@ -677,7 +677,7 @@
 
       <!-- Ollama Cloud Account Mode (legacy window vs monthly credits) -->
       <div v-if="form.platform === 'ollama_cloud'">
-        <label class="input-label">{{ t('admin.accounts.ollamaCloud.accountMode.title') }}</label>
+        <label class="input-label">{{ t('admin.accounts.ollamaCloud.accountMode.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.ollamaCloudPlatform" :user-id="authStore.user?.id" /></label>
         <div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <button
             type="button"
@@ -3948,7 +3948,7 @@
       >
         <div class="flex items-center justify-between">
           <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.openai.codexRequestCompression') }}</label>
+            <label class="input-label mb-0">{{ t('admin.accounts.openai.codexRequestCompression') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.codexRequestCompression" :user-id="authStore.user?.id" /></label>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.openai.codexRequestCompressionDesc') }}
             </p>

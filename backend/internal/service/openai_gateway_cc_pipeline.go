@@ -370,7 +370,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 	scanner := s.newUpstreamSSEScanner(resp.Body)
 	for scanner.Scan() {
 		line := scanner.Text()
-		line = applyOllamaCloudRawChatCompletionsSSELine(account, upstreamModel, line)
+		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
 		if eventType, ok := extractOpenAISSEEventLine(line); ok && eventType == "error" {
 			stagingEvent = true
 		}
@@ -512,7 +512,7 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	// Ollama Cloud DeepSeek 出站：在解析成结构体之前把 message/delta 里的
 	// reasoning/thinking 归一化成 reasoning_content，让协议转换器看到与官方
 	// DeepSeek 完全一致的形态。
-	respBody = applyOllamaCloudRawChatCompletionsResponse(account, upstreamModel, respBody)
+	respBody = applyRawChatCompletionsReasoningCompatResponse(account, upstreamModel, respBody)
 
 	var ccResp apicompat.ChatCompletionsResponse
 	if err := json.Unmarshal(respBody, &ccResp); err != nil {

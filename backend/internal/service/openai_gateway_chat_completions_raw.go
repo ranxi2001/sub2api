@@ -190,10 +190,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 			return nil, fmt.Errorf("sanitize Grok unsupported fields: %w", err)
 		}
 	}
-	upstreamBody = applyOllamaCloudRawChatCompletionsRequest(account, upstreamModel, upstreamBody)
-	if account.Platform == PlatformOpenAI && account.getExtraBool(OpenAIChatReasoningContentExtraKey) {
-		upstreamBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamBody)
-	}
+	upstreamBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamModel, upstreamBody)
 	upstreamBody = clampOllamaCloudUpstreamMaxTokens(account, upstreamBody)
 
 	logger.L().Debug("openai chat_completions raw: forwarding without protocol conversion",
@@ -473,10 +470,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 				}
 			}
 		}
-		line = applyOllamaCloudRawChatCompletionsSSELine(account, upstreamModel, line)
-		if account.Platform == PlatformOpenAI && account.getExtraBool(OpenAIChatReasoningContentExtraKey) {
-			line = applyRawChatCompletionsReasoningCompatSSELine(account, line)
-		}
+		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
 		line = stripEmptyChatToolCallIdentityFromSSELine(line)
 
 		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
@@ -675,10 +669,7 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		writeChatCompletionsError(c, http.StatusBadGateway, "api_error", "Failed to parse upstream response")
 		return nil, err
 	}
-	respBody = applyOllamaCloudRawChatCompletionsResponse(account, upstreamModel, respBody)
-	if account.Platform == PlatformOpenAI && account.getExtraBool(OpenAIChatReasoningContentExtraKey) {
-		respBody = applyRawChatCompletionsReasoningCompatResponse(account, respBody)
-	}
+	respBody = applyRawChatCompletionsReasoningCompatResponse(account, upstreamModel, respBody)
 	respBody = s.replaceModelInResponseBody(respBody, upstreamModel, originalModel)
 
 	if s.responseHeaderFilter != nil {
