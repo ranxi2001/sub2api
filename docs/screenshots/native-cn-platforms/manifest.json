@@ -1,0 +1,16 @@
+{
+  "commit": "2245fc052b3a0e7504464f30292d7508f364d32f",
+  "base": "c41cd77a2baff98cf0cf4a4037e55e8e6e756266",
+  "scope": "Real CreateAccountModal and NativeCNPlatformsNotice; fixture admin/local mock API. No backend or production acceptance.",
+  "screenshots": [
+    "before.png",
+    "mimo.png",
+    "doubao.png",
+    "hunyuan.png",
+    "mimo-credentials.png",
+    "doubao-credentials.png",
+    "hunyuan-credentials.png"
+  ],
+  "noticeSyncAndReload": true,
+  "errors": []
+}
