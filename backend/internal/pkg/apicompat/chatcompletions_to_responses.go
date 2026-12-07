@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
@@ -21,14 +22,14 @@ type chatMessageContent struct {
 // true. store is always false and reasoning.encrypted_content is always
 // included so that the response translator has full context.
 func ChatCompletionsToResponses(req *ChatCompletionsRequest) (*ResponsesRequest, error) {
-	return ChatCompletionsToResponsesWithMinOutputTokens(req, DefaultMinMaxOutputTokens)
+	return ChatCompletionsToResponsesWithOptions(req, ChatCompletionsToResponsesOptions{MinOutputTokens: DefaultMinMaxOutputTokens})
 }
 
 // ChatCompletionsToResponsesWithMinOutputTokens converts a Chat Completions
 // request using the supplied max_output_tokens floor. Pass zero for a bridge
 // with no minimum output limit.
 func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
-	return chatCompletionsToResponses(req, minOutputTokens, false, false)
+	return chatCompletionsToResponses(req, minOutputTokens, false, false, false)
 }
 
 // ChatCompletionsToResponsesForAnthropic preserves Anthropic cache extensions,
@@ -37,7 +38,15 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 // the Responses max_output_tokens floor and carries stop, which the Responses
 // API does not accept.
 func ChatCompletionsToResponsesForAnthropic(req *ChatCompletionsRequest) (*ResponsesRequest, error) {
-	return chatCompletionsToResponses(req, 0, true, false)
+	return chatCompletionsToResponses(req, 0, true, false, false)
+}
+
+// ChatCompletionsToResponsesForAnthropicWithReplay is
+// ChatCompletionsToResponsesForAnthropic with Anthropic thinking replay:
+// signed anthropic-claude-v1 reasoning_details are carried as reasoning
+// items when replayAnthropicThinking is set.
+func ChatCompletionsToResponsesForAnthropicWithReplay(req *ChatCompletionsRequest, replayAnthropicThinking bool) (*ResponsesRequest, error) {
+	return chatCompletionsToResponses(req, 0, true, false, replayAnthropicThinking)
 }
 
 var ErrUnsupportedInputAudio = errors.New("input_audio is not supported on this conversion route")
@@ -47,10 +56,10 @@ func ChatCompletionsToResponsesForGemini(req *ChatCompletionsRequest) (*Response
 }
 
 func ChatCompletionsToResponsesForGeminiWithMinOutputTokens(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
-	return chatCompletionsToResponses(req, minOutputTokens, false, true)
+	return chatCompletionsToResponses(req, minOutputTokens, false, true, false)
 }
 
-func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicBridge bool, allowAudio bool) (*ResponsesRequest, error) {
+func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicBridge bool, allowAudio bool, replayAnthropicThinking bool) (*ResponsesRequest, error) {
 	if req.ambiguousInputAudio {
 		if !allowAudio {
 			return nil, newInputAudioValidationError("duplicate input_audio message or content fields: %w", ErrUnsupportedInputAudio)
@@ -136,7 +145,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 	if err := openai.ValidateGPT61SolReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
 		return nil, err
 	}
-	input, err := convertChatMessagesToResponsesInput(req.Messages, anthropicBridge)
+	input, err := convertChatMessagesToResponsesInput(req.Messages, anthropicBridge, replayAnthropicThinking)
 	if err != nil {
 		return nil, err
 	}
@@ -178,8 +187,8 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 	}
 	if maxTokens > 0 {
 		v := maxTokens
-		if v < minOutputTokens {
-			v = minOutputTokens
+		if v < opts.MinOutputTokens {
+			v = opts.MinOutputTokens
 		}
 		out.MaxOutputTokens = &v
 	}
@@ -231,7 +240,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 
 // convertChatMessagesToResponsesInput converts the Chat Completions messages
 // array into a Responses API input items array.
-func convertChatMessagesToResponsesInput(msgs []ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
+func convertChatMessagesToResponsesInput(msgs []ChatMessage, anthropicCache bool, replayAnthropicThinking bool) ([]ResponsesInputItem, error) {
 	var out []ResponsesInputItem
 	messageInputIndexes := make([]int, len(msgs))
 	legacyIDs := legacyFunctionCallIDs{msgs: msgs}
@@ -247,7 +256,7 @@ func convertChatMessagesToResponsesInput(msgs []ChatMessage, anthropicCache bool
 		case m.Role == "function" && m.ToolCallID == "":
 			m.ToolCallID = legacyIDs.claim(m.Name)
 		}
-		items, err := chatMessageToResponsesItems(m, anthropicCache)
+		items, err := chatMessageToResponsesItems(m, anthropicCache, replayAnthropicThinking)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -349,14 +358,14 @@ func (ids *legacyFunctionCallIDs) claim(name string) string {
 
 // chatMessageToResponsesItems converts a single ChatMessage into one or more
 // ResponsesInputItem values.
-func chatMessageToResponsesItems(m ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
+func chatMessageToResponsesItems(m ChatMessage, anthropicCache bool, replayAnthropicThinking bool) ([]ResponsesInputItem, error) {
 	switch m.Role {
 	case "system", "developer":
 		return chatSystemToResponses(m, anthropicCache)
 	case "user":
 		return chatUserToResponses(m, anthropicCache)
 	case "assistant":
-		return chatAssistantToResponses(m, anthropicCache)
+		return chatAssistantToResponses(m, anthropicCache, replayAnthropicThinking)
 	case "tool":
 		return chatToolToResponses(m, anthropicCache)
 	case "function":
@@ -399,11 +408,15 @@ func chatUserToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesInputIt
 // text content and tool_calls, the text is emitted as an assistant message
 // first, then each tool_call becomes a function_call item. If the content is
 // empty/nil and there are tool_calls, only function_call items are emitted.
-func chatAssistantToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
+func chatAssistantToResponses(m ChatMessage, anthropicCache bool, replayAnthropicThinking bool) ([]ResponsesInputItem, error) {
 	var items []ResponsesInputItem
+	if replayAnthropicThinking {
+		items = anthropicReasoningDetailsToResponsesItems(m.ReasoningDetails)
+	}
 	content := ""
 
-	if m.ReasoningContent != "" {
+	// Replayed signed thinking supersedes the plain-text reasoning copy.
+	if m.ReasoningContent != "" && len(items) == 0 {
 		content = "<thinking>" + m.ReasoningContent + "</thinking>"
 	}
 
@@ -480,6 +493,38 @@ func chatAssistantToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesIn
 	}
 
 	return items, nil
+}
+
+// anthropicReasoningDetailsToResponsesItems turns the anthropic-claude-v1
+// reasoning.encrypted entries this bridge wrote back into the reasoning items
+// that ResponsesToAnthropicRequest decodes into thinking blocks. The field is
+// decoded entry by entry: a value or entry that does not decode is ignored.
+func anthropicReasoningDetailsToResponsesItems(raw json.RawMessage) []ResponsesInputItem {
+	var entries []json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &entries) != nil {
+		return nil
+	}
+	var kept []ChatReasoningDetail
+	for _, entry := range entries {
+		var d ChatReasoningDetail
+		if json.Unmarshal(entry, &d) != nil || d.Format != anthropicReasoningDetailFormat || d.Type != "reasoning.encrypted" {
+			continue
+		}
+		if !strings.HasPrefix(d.Data, anthropicThinkingEnvelopePrefix) {
+			continue
+		}
+		if _, err := decodeAnthropicThinking(d.Data); err != nil {
+			continue
+		}
+		kept = append(kept, d)
+	}
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Index < kept[j].Index })
+
+	var items []ResponsesInputItem
+	for _, d := range kept {
+		items = append(items, ResponsesInputItem{Type: "reasoning", EncryptedContent: d.Data})
+	}
+	return items
 }
 
 // parseAssistantContent returns assistant content as plain text.
