@@ -431,7 +431,12 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		if gateway == nil {
 			gateway = &OpenAIGatewayService{}
 		}
-		probeCtx := &gin.Context{Request: c.Request.Clone(ctx)}
+		probeRequest := c.Request.Clone(ctx)
+		if probeRequest.URL == nil {
+			// Background quality jobs carry headers/context without an HTTP URL.
+			probeRequest.URL = &url.URL{}
+		}
+		probeCtx := &gin.Context{Request: probeRequest}
 		probeCtx.Request.URL.Path = "/v1/responses"
 		model := firstNonEmptyString(modelID, openai.DefaultTestModel)
 		if isOpenAIImageModel(account.GetMappedModel(model)) || account.AllowsExtraImageModel(model) {
