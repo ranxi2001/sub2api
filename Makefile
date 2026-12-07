@@ -26,6 +26,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/user/__tests__/MCPView.spec.ts \
 	src/components/settings/ModelPlazaCurrencySettings.spec.ts \
 	src/utils/__tests__/plazaCurrency.spec.ts \
+	src/utils/__tests__/plazaPriceMultipliers.spec.ts \
 	src/components/modelPlaza/__tests__/ModelPlazaContent.currency.spec.ts \
 	src/components/modelPlaza/__tests__/PlazaModelPricingTable.spec.ts \
 	src/components/modelPlaza/__tests__/PlazaModelPricingTable.video.spec.ts \

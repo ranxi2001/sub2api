@@ -9,9 +9,8 @@
       <button v-if="!draft && !loading" class="btn btn-secondary" @click="load">{{ t('autoConfig.retry') }}</button>
       <form v-if="draft" class="space-y-5" @submit.prevent="save">
         <p v-if="draft.runtime_blocked" role="alert" class="rounded-xl bg-amber-50 p-4 text-amber-800">{{ t('autoConfig.blocked') }}</p>
-        <div class="grid min-w-0 gap-5 lg:grid-cols-2" data-testid="oauth-handling-panels">
+        <div class="grid min-w-0 gap-5" data-testid="oauth-handling-panels">
           <fieldset :disabled="saving" class="min-w-0"><OAuthDegradationCard v-model="draft.degradation_action" :groups="groups" :user-id="auth.user?.id" /></fieldset>
-          <fieldset :disabled="saving" class="min-w-0"><OpenAIAPIKeyFallbackCard ref="fallbackCard" v-model="draft.openai_apikey_fallback" :groups="groups" :user-id="auth.user?.id" :status="fallbackStatus" :status-loading="fallbackStatusLoading" :status-failed="fallbackStatusFailed" @refresh-status="refreshFallbackStatus" /></fieldset>
         </div>
         <fieldset :disabled="saving" class="min-w-0"><BPSDefaultsCard v-model="draft.excel_bps" :groups="groups" /></fieldset>
         <fieldset :disabled="saving" class="min-w-0">
@@ -139,7 +138,16 @@
             <p class="rounded-xl bg-emerald-50 p-3 text-sm leading-6 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">{{ t('autoConfig.rule', { count: draft.successes_per_step, step: draft.upgrade_step, max: draft.max_concurrency }) }}</p>
             <fieldset><legend class="field-label">{{ t('autoConfig.upgradeGroups') }}</legend><div class="group-list"><label v-for="g in groups" :key="g.id" class="group-option"><input v-model="draft.upgrade_group_ids" :value="g.id" type="checkbox" :data-testid="'upgrade-group-' + g.id" /><span>{{ g.name }} <small class="text-gray-400">{{ g.platform }} · #{{ g.id }}</small></span></label></div></fieldset>
           </section>
-          <OAuthAPIKeyDispositionCard ref="dispositionCard" v-model="draft.apikey_disposition" :groups="groups" :platform="draft.platform" :initial-enabled="draft.enabled" :user-id="auth.user?.id" />
+          <section class="card space-y-6" data-testid="oauth-channel-scheduling">
+            <header class="flex flex-wrap items-center gap-2"><h2 class="text-lg font-semibold">{{ t('autoConfig.pool.title') }}</h2><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthChannelScheduling" :user-id="auth.user?.id" /></header>
+            <p class="text-sm leading-6 text-gray-500">{{ t('autoConfig.pool.description') }}</p>
+            <div class="flex flex-wrap gap-2"><span class="badge">{{ t('autoConfig.pool.channelCount', { count: draft.openai_apikey_fallback.account_ids.length }) }}</span><button type="button" class="text-sm text-primary-600 underline" data-testid="pool-pause-all" @click="draft.apikey_disposition.enabled = false; draft.openai_apikey_fallback.enabled = false">{{ t('autoConfig.pool.pauseAll') }}</button></div>
+            <OpenAIAPIKeyFallbackCard ref="fallbackCard" v-model="draft.openai_apikey_fallback" embedded :groups="groups" :user-id="auth.user?.id" :status="fallbackStatus" :status-loading="fallbackStatusLoading" :status-failed="fallbackStatusFailed" @refresh-status="refreshFallbackStatus" />
+            <div class="space-y-4 border-t pt-5 dark:border-dark-700">
+              <button v-if="draft.platform === 'openai'" type="button" data-testid="pool-copy-accounts" class="text-sm text-primary-600 underline" @click="draft.apikey_disposition.scope = 'accounts'; draft.apikey_disposition.account_ids = [...draft.openai_apikey_fallback.account_ids]">{{ t('autoConfig.pool.copyTargets') }}</button>
+              <OAuthAPIKeyDispositionCard ref="dispositionCard" v-model="draft.apikey_disposition" embedded :groups="groups" :platform="draft.platform" :initial-enabled="draft.enabled" :user-id="auth.user?.id" />
+            </div>
+          </section>
           </div>
         </fieldset>
         <div class="flex flex-wrap items-center gap-4"><button type="submit" class="btn btn-primary" :disabled="saving">{{ t(saving ? 'autoConfig.saving' : 'common.save') }}</button><span class="text-xs text-gray-500">{{ t('autoConfig.saveHint') }}</span></div>

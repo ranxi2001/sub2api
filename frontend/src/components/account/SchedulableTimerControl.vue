@@ -157,6 +157,8 @@ watch(form, () => { preview.value = null; dailyPreview.value = null; confirmed.v
 watch(action, () => { preview.value = null; confirmed.value = false }, { flush: 'sync' })
 watch(() => props.refreshKey, () => { expanded.value = false; void load() })
 function reasonText(reason: string) {
+  if (reason.startsWith('oauth_pool:')) return t('autoConfig.pool.timerSource')
+  if (reason === 'pool_policy_changed') return t('autoConfig.pool.cancelled')
   if (reason.startsWith('oauth_initial:')) return t('autoConfig.apikeyDisposition.timerSource')
   if (reason === 'oauth_disposition_superseded') return t('autoConfig.apikeyDisposition.superseded')
   return t(`admin.accounts.timer.errors.${reason}`)

@@ -245,3 +245,24 @@ func TestOpsErrorReportDeliveryLazyOnceAndFailurePreservesAlert(t *testing.T) {
 		}
 	}
 }
+
+func TestOpsErrorReportDigestKeepsFullWindowDenominatorAndLimitsRows(t *testing.T) {
+	data, filter := syntheticOpsErrorReport()
+	extra := data.Details[0]
+	extra.Key = strings.Repeat("9", 32)
+	extra.Count = 6
+	extra.Reason = "Fourth group with more records than the unknown observation"
+	data.Details = append(data.Details, extra)
+	decorateOpsErrorInsights(data, &filter)
+	body := opsErrorReportDetailsHTML(data, "en")
+	require.Contains(t, body, "70.0%")
+	require.Contains(t, body, "6.0%")
+	require.NotContains(t, body, "No account selected")
+	require.Contains(t, body, "Unknown/recovered observations are neither successes nor failures")
+	require.Contains(t, body, html.EscapeString(data.ReportURL))
+	require.Equal(t, int64(3), data.Details[len(data.Details)-1].Count, "digest ranking must not reorder the structured report")
+	require.Len(t, data.Details, 4)
+	require.Contains(t, body, "Top 3 only")
+	data.Total = 0
+	require.NotContains(t, opsErrorReportDetailsHTML(data, "en"), "NaN")
+}
