@@ -886,6 +886,17 @@ export default {
         '; prices in this row exclude the peak-hour rate — where this period overlaps the peak hours {window}, the overlapping portion is additionally multiplied by ×{multiplier}',
       timePricingWeekdays: 'Weekdays',
       timePricingRateHint: 'Effective rate {rate} × period multiplier {multiplier}',
+      separatePricing: 'Custom pricing',
+      basePriceMultiplierBasis: 'Versus default base · included in discounted price',
+      basePriceMultiplierHint: 'Site model base price divided by the default model billing base, before currency conversion. This is not the group rate or a ratio to the CNY official price. Input, output and cache are compared separately; ranges cover context tiers. Your reference price already includes this base and group/personal and time rates; do not multiply it again. Service tier and reasoning effort rules apply separately.',
+      basePriceFields: {
+        input_price: 'Input',
+        output_price: 'Output',
+        cache_read_price: 'Cache read',
+        cache_write_price: 'Cache write',
+        cache_write_1h_price: 'Cache write 1h',
+        cache_write_12h_price: 'Cache write 12h'
+      },
       paidPrice: 'Your Reference Price (Discounted)',
       officialPrice: 'Official Reference',
       rate: 'Rate',
