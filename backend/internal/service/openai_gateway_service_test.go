@@ -358,6 +358,7 @@ func TestOpenAIGatewayService_GenerateSessionHash_Priority(t *testing.T) {
 	c.Request.Header.Set("session_id", "sess-123")
 	c.Request.Header.Set("conversation_id", "conv-456")
 	h1 := svc.GenerateSessionHash(c, bodyWithKey)
+	require.Equal(t, h1, c.GetString("openai_auth_connection_session_hash"), "header sessions must pin managed authorization connections")
 	if h1 == "" {
 		t.Fatalf("expected non-empty hash")
 	}
@@ -365,6 +366,7 @@ func TestOpenAIGatewayService_GenerateSessionHash_Priority(t *testing.T) {
 	// 2) conversation_id used when session_id absent
 	c.Request.Header.Del("session_id")
 	h2 := svc.GenerateSessionHash(c, bodyWithKey)
+	require.Equal(t, h2, c.GetString("openai_auth_connection_session_hash"))
 	if h2 == "" {
 		t.Fatalf("expected non-empty hash")
 	}
