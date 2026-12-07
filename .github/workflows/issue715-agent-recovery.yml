@@ -221,7 +221,11 @@ jobs:
           python3 .github/scripts/prepare-openai-usage-red-compat.py . "$original"
           # The historical billing leaf calls a retired diagnostic hook.
           compatibility=backend/internal/service/issue715_retired_timing_compat.go
-          printf '%s\n' 'package service' 'import "context"' 'func recordDurableUsageTiming(context.Context, UsageLogRepository, *UsageLog) {}' > "$compatibility"
+          # Current capacity reporting reads the quota evidence key, while the
+          # pinned pre-provenance quota leaf does not declare it. Preserve this
+          # unrelated metadata name without changing the historical gateway or
+          # any RED assertion.
+          printf '%s\n' 'package service' 'import "context"' 'const openAI429WeeklyEvidenceKey = "codex_7d_permanent_disable_evidence"' 'func recordDurableUsageTiming(context.Context, UsageLogRepository, *UsageLog) {}' > "$compatibility"
           set +e
           (cd backend && go test -tags=unit ./internal/handler -run '^TestIssue715HTTPResumesSameTaskAcrossTwoTurns$' -count=1 -v -timeout=10m) > "$RUNNER_TEMP/issue715-recovery-red.log" 2>&1
           result=$?

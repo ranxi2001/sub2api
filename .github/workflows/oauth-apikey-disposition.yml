@@ -4,6 +4,10 @@ on:
     paths:
       - 'backend/internal/accounttimer/**'
       - 'backend/internal/service/oauth*'
+      - 'backend/internal/repository/oauth_pool*'
+      - 'frontend/src/**/OAuthPool*'
+      - 'frontend/src/**/oauthPool*'
+      - '.github/scripts/oauth-pool-preview.mjs'
       - 'backend/internal/service/admin_account.go'
       - 'backend/internal/repository/account_repo.go'
       - 'frontend/src/**/OAuthAPIKeyDisposition*'
@@ -43,9 +47,9 @@ jobs:
         env:
           ACCOUNT_TIMER_TEST_DSN: postgres://timer_fixture:timer_fixture@127.0.0.1:5432/schedulable_timer_fixture?sslmode=disable
         run: |
-          go test -tags=unit ./internal/service -run '^(TestOAuth(APIKeyDisposition|AutoConfig)|TestAccountReadableSnapshot_DenylistTripwire)' -count=1
+          go test -tags=unit ./internal/service -run '^(TestOAuth(APIKeyDisposition|AutoConfig|Pool)|TestAccountReadableSnapshot_DenylistTripwire)' -count=1
           go test -race -tags=integration ./internal/accounttimer -count=1 -v
-          go test -tags=integration ./internal/repository -run '^TestOAuth(APIKeyDisposition|InitialQuality)' -count=1 -v
+          go test -tags=integration ./internal/repository -run '^TestOAuth(APIKeyDisposition|InitialQuality|Pool)|^TestOpenAIOAuthFallbackAttribution$' -count=1 -v
   disposition-ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -74,6 +78,11 @@ jobs:
         env:
           SUB2API_PLAYWRIGHT_MODULE: ${{ runner.temp }}/disposition-browser/node_modules/playwright/index.mjs
         run: node .github/scripts/oauth-apikey-disposition-preview.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/disposition-evidence"
+      - name: Pool policy desktop mobile and dark previews
+        env:
+          SUB2API_PLAYWRIGHT_MODULE: ${{ runner.temp }}/disposition-browser/node_modules/playwright/index.mjs
+          EVIDENCE_DIR: ${{ runner.temp }}/disposition-evidence/pool
+        run: node .github/scripts/oauth-pool-preview.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
