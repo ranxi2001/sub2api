@@ -266,24 +266,6 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		return nil, wrapOpenAIWSFallback("codex_ticket_unavailable", pinErr)
 	}
 	defer releaseHarvest()
-	// A bound ticket already supplied the complete Cookie pair and pinned exit.
-	// Do not acquire a second lease or overlay a gateway cookie on that bundle.
-	if anchor != nil && anchor.connID == "" && (!s.UnifiedAstraTicketsEnabled(ctx) || s.boundCodexTicketFromHeader(ctx, wsHeaders, account) == nil) {
-		if pool, ok := s.httpUpstream.(interface {
-			CodexGatewayPinWSRequest(context.Context, http.Header, string, int64, int) (string, string, func(), error)
-		}); ok {
-			route, effectiveProxy, releaseRoute, err := pool.CodexGatewayPinWSRequest(ctx, wsHeaders, proxyURL, account.ID, account.Concurrency)
-			if err != nil {
-				return nil, s.astraRouteFailover(ctx, account, err)
-			}
-			defer releaseRoute()
-			proxyURL = effectiveProxy
-			anchor.cookie = route
-			if route != "" {
-				replaceCodexWSAnchorCookie(wsHeaders, route)
-			}
-		}
-	}
 
 	if anchor != nil {
 		if anchor.connID != "" {

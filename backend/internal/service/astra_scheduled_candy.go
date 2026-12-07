@@ -95,7 +95,7 @@ func (s *OpenAIGatewayService) runScheduledAstraCandy(ctx context.Context, heade
 	}
 	routeChanged := false
 	shot, err := fireOpenAICodexPromptShotRequest(ctx, headers, ticket.Model, ticket.State, strings.Join(ticket.HarvestCookies, "; "), "只输出最终答案数字，不要解释。", CandyPrompt, func(req *http.Request) (*http.Response, error) {
-		req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(context.WithValue(req.Context(), boundAstraTicketContextKey{}, true)))
+		req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(req.Context()))
 		restoreBoundCodexTicketHarvestIdentity(req.Header, ticket)
 		pinBoundCodexTicketHarvestIdentityRequestBody(req, ticket)
 		resp, err := s.httpUpstream.Do(req, proxy, account.ID, account.Concurrency)

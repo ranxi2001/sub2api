@@ -19,7 +19,7 @@ func (s *SettingService) GetAstraRouting(ctx context.Context) (config.AstraRouti
 		if s.cfg == nil {
 			return config.AstraRoutingSettings{}, nil
 		}
-		return config.AstraRoutingSettings{CookiePool: s.cfg.Gateway.CodexGatewayPin, WSSession: s.cfg.Gateway.CodexWSAnchor}, nil
+		return config.AstraRoutingSettings{WSSession: s.cfg.Gateway.CodexWSAnchor}, nil
 	}
 	if err != nil {
 		return config.AstraRoutingSettings{}, err
@@ -28,7 +28,7 @@ func (s *SettingService) GetAstraRouting(ctx context.Context) (config.AstraRouti
 	if err = json.Unmarshal([]byte(value), &result); err != nil {
 		return result, fmt.Errorf("invalid Astra routing settings")
 	}
-	return result, result.Validate()
+	return config.ResolveAstraDependencies(result)
 }
 
 // SetAstraRouting prepares account dependencies atomically before publishing
@@ -73,17 +73,8 @@ func (s *SettingService) SetAstraRouting(ctx context.Context, value config.Astra
 	}
 	s.astraRoutingCache = &value
 	s.astraRoutingExpires = time.Now().Add(5 * time.Second)
-	callback := s.astraRoutingOnSaved
 	s.astraRoutingMu.Unlock()
-	if callback != nil && !schedulingOnly {
-		callback(value)
-	}
 	return value, nil
-}
-func (s *SettingService) SetAstraRoutingOnSaved(callback func(config.AstraRoutingSettings)) {
-	s.astraRoutingMu.Lock()
-	defer s.astraRoutingMu.Unlock()
-	s.astraRoutingOnSaved = callback
 }
 func (s *SettingService) astraRoutingRuntime(ctx context.Context) config.AstraRoutingSettings {
 	s.astraRoutingMu.Lock()

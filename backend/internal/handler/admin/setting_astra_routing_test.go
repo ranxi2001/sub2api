@@ -45,12 +45,11 @@ func TestAstraGatewayHandlerRoundTrip(t *testing.T) {
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	require.Equal(t, 200, w.Code)
-	require.True(t, cfg.AstraRouting(t.Context()).CookiePool.Enabled)
-	before := repo.value
+	require.Empty(t, cfg.AstraRouting(t.Context()).CookiePool)
 	req = httptest.NewRequest(http.MethodPut, "/settings", strings.NewReader(`{"cookie_pool":{"enabled":true,"source_account_ids":[299],"target_account_ids":[299]}}`))
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, req)
-	require.Equal(t, 400, w.Code)
-	require.Equal(t, before, repo.value)
+	require.Equal(t, 200, w.Code)
+	require.Empty(t, cfg.AstraRouting(t.Context()).CookiePool)
 }

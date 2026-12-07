@@ -22,7 +22,7 @@ func candyStream(answer string) string {
 
 func candyFixture(t *testing.T) (*OpenAIGatewayService, *astraTicketRepo, *Account, *openAICodexTicket, http.Header) {
 	t.Helper()
-	s, repo, seed := unifiedAstraFixture(t)
+	s, repo, seed := ownAstraTicketFixture(t)
 	s.settingService = NewSettingService(&codexTicketSettingRepo{codexPolicyMigrationRepoStub: &codexPolicyMigrationRepoStub{values: map[string]string{SettingKeyOpenAICodexTicketCandyObservation: "true", SettingKeyOpenAICodexTicketEnabled: "true"}}}, s.cfg)
 	a, _ := repo.GetByID(t.Context(), 2)
 	ticket := *seed
@@ -55,7 +55,6 @@ func TestScheduledAstraCandyIsObservationOnly(t *testing.T) {
 				require.Equal(t, ticket.State, req.Header.Get(openAICodexTurnStateHeader))
 				require.Equal(t, strings.Join(ticket.HarvestCookies, "; "), req.Header.Get("Cookie"))
 				require.True(t, IsOpenAICodexStateProbeRequest(req.Context()))
-				require.True(t, IsBoundAstraTicketRequest(req.Context()))
 				body, _ := io.ReadAll(req.Body)
 				require.Contains(t, string(body), CandyPrompt[:24])
 				require.NotContains(t, string(body), "private business prompt")
