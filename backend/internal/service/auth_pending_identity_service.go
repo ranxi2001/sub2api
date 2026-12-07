@@ -251,6 +251,14 @@ func (s *AuthPendingIdentityService) IssueCompletionCode(ctx context.Context, in
 		return nil, err
 	}
 
+	now := time.Now().UTC()
+	if session.ConsumedAt != nil {
+		return nil, ErrPendingAuthSessionConsumed
+	}
+	if !session.ExpiresAt.IsZero() && now.After(session.ExpiresAt) {
+		return nil, ErrPendingAuthSessionExpired
+	}
+
 	code, err := randomOpaqueToken(24)
 	if err != nil {
 		return nil, err
@@ -259,15 +267,31 @@ func (s *AuthPendingIdentityService) IssueCompletionCode(ctx context.Context, in
 	if ttl <= 0 {
 		ttl = defaultPendingAuthCompletionTTL
 	}
-	expiresAt := time.Now().UTC().Add(ttl)
+	expiresAt := now.Add(ttl)
 
 	update := s.entClient.PendingAuthSession.UpdateOneID(session.ID).
+		Where(
+			pendingauthsession.ConsumedAtIsNil(),
+			pendingauthsession.ExpiresAtGTE(now),
+		).
 		SetCompletionCodeHash(hashPendingAuthCode(code)).
 		SetCompletionCodeExpiresAt(expiresAt)
 	if strings.TrimSpace(input.BrowserSessionKey) != "" {
 		update = update.SetBrowserSessionKey(strings.TrimSpace(input.BrowserSessionKey))
 	}
 	if _, err := update.Save(ctx); err != nil {
+		if dbent.IsNotFound(err) {
+			current, getErr := s.entClient.PendingAuthSession.Get(ctx, session.ID)
+			if getErr == nil && current != nil {
+				if current.ConsumedAt != nil {
+					return nil, ErrPendingAuthSessionConsumed
+				}
+				if !current.ExpiresAt.IsZero() && now.After(current.ExpiresAt) {
+					return nil, ErrPendingAuthSessionExpired
+				}
+			}
+			return nil, ErrPendingAuthSessionConsumed
+		}
 		return nil, err
 	}
 

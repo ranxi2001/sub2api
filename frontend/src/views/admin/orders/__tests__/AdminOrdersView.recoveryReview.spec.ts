@@ -45,4 +45,24 @@ describe('coupon recovery manual review', () => {
     expect(api.retryRecharge).toHaveBeenCalledWith(11, true)
     w.unmount()
   })
+
+  it('requires payment reconciliation confirmation for a noncoupon failed hold', async () => {
+    api.getOrders.mockResolvedValue({ data: { items: [{ id: 42, status: 'FAILED', paid_at: '2026-12-07T00:00:00Z', payment_review_required: true }], total: 1 } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const w = mount(AdminOrdersView, { global: { stubs: {
+      AppLayout: { template: '<main><slot /></main>' },
+      OrderTable: { props: ['orders'], template: '<div><div v-for="row in orders" :key="row.id" :data-order="row.id"><slot name="actions" :row="row" /></div></div>' },
+      Select: true, Icon: true, Pagination: true, BaseDialog: true, AdminRefundDialog: true,
+    } } })
+    await flushPromises()
+    const retry = w.get('[data-order="42"]').findAll('button').find(b => b.text() === 'payment.admin.retry')!
+    await retry.trigger('click'); await flushPromises()
+    expect(confirm).toHaveBeenCalledWith('payment.admin.paymentReviewConfirm')
+    expect(api.retryRecharge).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    await retry.trigger('click'); await flushPromises()
+    expect(api.retryRecharge).toHaveBeenCalledTimes(1)
+    expect(api.retryRecharge).toHaveBeenCalledWith(42, true)
+    w.unmount()
+  })
 })

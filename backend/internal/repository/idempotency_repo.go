@@ -137,6 +137,46 @@ func (r *idempotencyRepository) TryReclaim(
 	return affected > 0, nil
 }
 
+func (r *idempotencyRepository) TryReclaimWithFingerprint(
+	ctx context.Context,
+	id int64,
+	fromStatus, newFingerprint string,
+	requireExpired bool,
+	now, newLockedUntil, newExpiresAt time.Time,
+) (bool, error) {
+	query := `
+		UPDATE idempotency_records
+		SET status = $2,
+			request_fingerprint = $3,
+			locked_until = $4,
+			error_reason = NULL,
+			updated_at = NOW(),
+			expires_at = $5
+		WHERE id = $1
+			AND status = $6
+			AND (locked_until IS NULL OR locked_until <= $7)
+			AND (NOT $8 OR expires_at <= $7)
+	`
+	res, err := r.sql.ExecContext(ctx, query,
+		id,
+		service.IdempotencyStatusProcessing,
+		newFingerprint,
+		newLockedUntil,
+		newExpiresAt,
+		fromStatus,
+		now,
+		requireExpired,
+	)
+	if err != nil {
+		return false, err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
 func (r *idempotencyRepository) ExtendProcessingLock(
 	ctx context.Context,
 	id int64,
@@ -183,6 +223,7 @@ func (r *idempotencyRepository) MarkSucceeded(ctx context.Context, id int64, res
 			expires_at = $5,
 			updated_at = NOW()
 		WHERE id = $1
+			AND status = $6
 	`
 	_, err := r.sql.ExecContext(ctx, query,
 		id,
@@ -190,6 +231,33 @@ func (r *idempotencyRepository) MarkSucceeded(ctx context.Context, id int64, res
 		responseStatus,
 		responseBody,
 		expiresAt,
+		service.IdempotencyStatusProcessing,
+	)
+	return err
+}
+
+func (r *idempotencyRepository) MarkSucceededForOwner(ctx context.Context, id int64, ownerFingerprint string, responseStatus int, responseBody string, expiresAt time.Time) error {
+	query := `
+		UPDATE idempotency_records
+		SET status = $2,
+			response_status = $3,
+			response_body = $4,
+			error_reason = NULL,
+			locked_until = NULL,
+			expires_at = $5,
+			updated_at = NOW()
+		WHERE id = $1
+			AND status = $6
+			AND request_fingerprint = $7
+	`
+	_, err := r.sql.ExecContext(ctx, query,
+		id,
+		service.IdempotencyStatusSucceeded,
+		responseStatus,
+		responseBody,
+		expiresAt,
+		service.IdempotencyStatusProcessing,
+		ownerFingerprint,
 	)
 	return err
 }
@@ -203,6 +271,7 @@ func (r *idempotencyRepository) MarkFailedRetryable(ctx context.Context, id int6
 			expires_at = $5,
 			updated_at = NOW()
 		WHERE id = $1
+			AND status = $6
 	`
 	_, err := r.sql.ExecContext(ctx, query,
 		id,
@@ -210,6 +279,31 @@ func (r *idempotencyRepository) MarkFailedRetryable(ctx context.Context, id int6
 		errorReason,
 		lockedUntil,
 		expiresAt,
+		service.IdempotencyStatusProcessing,
+	)
+	return err
+}
+
+func (r *idempotencyRepository) MarkFailedRetryableForOwner(ctx context.Context, id int64, ownerFingerprint, errorReason string, lockedUntil, expiresAt time.Time) error {
+	query := `
+		UPDATE idempotency_records
+		SET status = $2,
+			error_reason = $3,
+			locked_until = $4,
+			expires_at = $5,
+			updated_at = NOW()
+		WHERE id = $1
+			AND status = $6
+			AND request_fingerprint = $7
+	`
+	_, err := r.sql.ExecContext(ctx, query,
+		id,
+		service.IdempotencyStatusFailedRetryable,
+		errorReason,
+		lockedUntil,
+		expiresAt,
+		service.IdempotencyStatusProcessing,
+		ownerFingerprint,
 	)
 	return err
 }
@@ -218,16 +312,22 @@ func (r *idempotencyRepository) DeleteExpired(ctx context.Context, now time.Time
 	if limit <= 0 {
 		limit = 500
 	}
+	// A processing callback may outlive both its lease and TTL. Deleting its
+	// key would admit another callback; uncertain outcomes require reconciliation.
+	// Recheck the terminal state and expiry after any concurrent row-lock wait.
 	query := `
 		WITH victims AS (
 			SELECT id
 			FROM idempotency_records
 			WHERE expires_at <= $1
+				AND status <> 'processing'
 			ORDER BY expires_at ASC
 			LIMIT $2
 		)
 		DELETE FROM idempotency_records
 		WHERE id IN (SELECT id FROM victims)
+			AND expires_at <= $1
+			AND status <> 'processing'
 	`
 	res, err := r.sql.ExecContext(ctx, query, now, limit)
 	if err != nil {

@@ -154,9 +154,10 @@ func (o *Order) SetSuccess() error {
 }
 
 func (o *Order) SetFailed() {
-	o.Status = OrderStatusFailed
-
-	Db.Save(o)
+	result := Db.Model(&Order{}).Where("id = ? AND status = ?", o.ID, OrderStatusConfirming).Update("status", OrderStatusFailed)
+	if result.Error == nil && result.RowsAffected == 1 {
+		o.Status = OrderStatusFailed
+	}
 }
 
 func (o *Order) MarkConfirming(blockNum int, from, hash string, at time.Time, amount decimal.Decimal) error {

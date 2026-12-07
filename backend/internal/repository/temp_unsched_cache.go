@@ -114,6 +114,22 @@ func (c *tempUnschedCache) DeleteTempUnsched(ctx context.Context, accountID int6
 	return c.rdb.Del(ctx, key).Err()
 }
 
+var deleteTempUnschedIfMatchScript = redis.NewScript(`
+ if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+ return 0
+`)
+
+func (c *tempUnschedCache) DeleteTempUnschedIfMatch(ctx context.Context, accountID int64, expected *service.TempUnschedState) error {
+	if expected == nil {
+		return nil
+	}
+	payload, err := json.Marshal(expected)
+	if err != nil {
+		return err
+	}
+	return deleteTempUnschedIfMatchScript.Run(ctx, c.rdb, []string{fmt.Sprintf("%s%d", tempUnschedPrefix, accountID)}, string(payload)).Err()
+}
+
 func (c *tempUnschedCache) openAIAPIKeyHealthKey(accountID int64) string {
 	// The hash tag keeps the rolling window and sequence key in one Redis
 	// Cluster slot even though the Lua script derives the latter dynamically.

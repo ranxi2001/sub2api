@@ -76,6 +76,12 @@ type RedeemCodeRepository interface {
 	SumPositiveBalanceByUser(ctx context.Context, userID int64) (float64, error)
 }
 
+// RedeemInvitationRestorer releases an exact registration claim without
+// permitting generic updates to erase a committed redemption's history.
+type RedeemInvitationRestorer interface {
+	RestoreInvitation(ctx context.Context, id, userID int64, usedAt *time.Time) error
+}
+
 // GenerateCodesRequest 生成兑换码请求
 type GenerateCodesRequest struct {
 	Count int     `json:"count"`

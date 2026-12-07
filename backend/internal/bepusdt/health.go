@@ -140,10 +140,11 @@ func PaymentNetworkStatus(tradeType string) string {
 	nodeChecks.Lock()
 	entry, exists := nodeChecks.values[network]
 	nodeChecks.Unlock()
-	if exists && entry.result.Status == "error" && entry.result.CheckedAt >= stat.Time {
+	now := time.Now()
+	if exists && entry.result.Status == "error" && now.Before(entry.expires) && entry.result.CheckedAt >= stat.Time {
 		return "delayed"
 	}
-	if stat.LastAttempt > time.Now().Add(-2*time.Minute).Unix() || (exists && entry.result.Status == "healthy" && time.Now().Before(entry.expires)) {
+	if stat.LastAttempt > now.Add(-2*time.Minute).Unix() || (exists && entry.result.Status == "healthy" && now.Before(entry.expires)) {
 		return "healthy"
 	}
 	return "checking"

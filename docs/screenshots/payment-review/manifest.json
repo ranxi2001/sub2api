@@ -1,0 +1,11 @@
+{
+  "commit": "c4f1f25634a8ee1a0b7178fbc7f498e77c600463",
+  "base": "7d6f913be62bd56106ef6f1e4461788de5f7ce8d",
+  "scope": "Actual AdminOrdersView, OrderTable and BaseDialog, real repository CSS; shell and HTTP use fixtures; no production or payment network",
+  "images": [
+    "before.png",
+    "after.png"
+  ],
+  "errors": [],
+  "cancelAndConfirm": true
+}

@@ -2,7 +2,7 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"strconv"
 	"sync"
 	"time"
@@ -102,14 +102,29 @@ func (s *SystemOperationLockService) Acquire(ctx context.Context, operationID st
 		if existing.Status == IdempotencyStatusProcessing && existing.LockedUntil != nil && existing.LockedUntil.After(now) {
 			return nil, s.busyError(existing.RequestFingerprint, existing.LockedUntil, now)
 		}
-		reclaimed, reclaimErr := s.repo.TryReclaim(
-			ctx,
-			existing.ID,
-			existing.Status,
-			now,
-			lockedUntil,
-			expiresAt,
-		)
+		var reclaimed bool
+		var reclaimErr error
+		if ownedRepo, ok := s.repo.(IdempotencyOwnedLockRepository); ok {
+			reclaimed, reclaimErr = ownedRepo.TryReclaimWithFingerprint(
+				ctx,
+				existing.ID,
+				existing.Status,
+				operationID,
+				false,
+				now,
+				lockedUntil,
+				expiresAt,
+			)
+		} else {
+			reclaimed, reclaimErr = s.repo.TryReclaim(
+				ctx,
+				existing.ID,
+				existing.Status,
+				now,
+				lockedUntil,
+				expiresAt,
+			)
+		}
 		if reclaimErr != nil {
 			return nil, ErrIdempotencyStoreUnavail.WithCause(reclaimErr)
 		}
@@ -152,13 +167,23 @@ func (s *SystemOperationLockService) Release(ctx context.Context, lock *SystemOp
 
 	expiresAt := time.Now().Add(s.ttl)
 	if succeeded {
-		responseBody := fmt.Sprintf(`{"operation_id":"%s","released":true}`, lock.operationID)
+		rawBody, _ := json.Marshal(map[string]any{
+			"operation_id": lock.operationID,
+			"released":     true,
+		})
+		responseBody := string(rawBody)
+		if ownedRepo, ok := s.repo.(IdempotencyOwnedLockRepository); ok {
+			return ownedRepo.MarkSucceededForOwner(ctx, lock.recordID, lock.operationID, 200, responseBody, expiresAt)
+		}
 		return s.repo.MarkSucceeded(ctx, lock.recordID, 200, responseBody, expiresAt)
 	}
 
 	reason := failureReason
 	if reason == "" {
 		reason = "SYSTEM_OPERATION_FAILED"
+	}
+	if ownedRepo, ok := s.repo.(IdempotencyOwnedLockRepository); ok {
+		return ownedRepo.MarkFailedRetryableForOwner(ctx, lock.recordID, lock.operationID, reason, time.Now(), expiresAt)
 	}
 	return s.repo.MarkFailedRetryable(ctx, lock.recordID, reason, time.Now(), expiresAt)
 }

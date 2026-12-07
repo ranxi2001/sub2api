@@ -397,7 +397,7 @@ func (s *tempUnschedCacheStub) SetTempUnsched(ctx context.Context, accountID int
 }
 
 func (s *tempUnschedCacheStub) GetTempUnsched(ctx context.Context, accountID int64) (*TempUnschedState, error) {
-	return nil, nil
+	return s.lastState, nil
 }
 
 func (s *tempUnschedCacheStub) DeleteTempUnsched(ctx context.Context, accountID int64) error {
@@ -869,6 +869,7 @@ func TestTokenRefreshService_RefreshWithRetry_ClearsTempUnschedulable(t *testing
 	}
 	service := NewTokenRefreshService(repo, nil, nil, nil, nil, invalidator, nil, cfg, tempCache)
 	until := time.Now().Add(10 * time.Minute)
+	tempCache.lastState = &TempUnschedState{UntilUnix: until.Unix(), StatusCode: 401}
 	account := &Account{
 		ID:                     15,
 		Platform:               PlatformGemini,
@@ -1778,4 +1779,21 @@ func TestPathA_DBUpdateFailed(t *testing.T) {
 	require.ErrorIs(t, err, errOAuthRefreshCredentialPersist)
 	require.Equal(t, 1, repo.updateCalls)  // DB 更新被尝试
 	require.Equal(t, 0, invalidator.calls) // DB 失败时不应触发缓存失效
+}
+
+func (r *tokenRefreshAccountRepo) ClearTempUnschedulableIfMatch(ctx context.Context, id int64, until time.Time, reason string) (bool, error) {
+	if r.accountsByID != nil {
+		current := r.accountsByID[id]
+		if current == nil || current.TempUnschedulableUntil == nil || !current.TempUnschedulableUntil.Equal(until) || current.TempUnschedulableReason != reason {
+			return false, nil
+		}
+	}
+	return true, r.ClearTempUnschedulable(ctx, id)
+}
+
+func (s *tempUnschedCacheStub) DeleteTempUnschedIfMatch(ctx context.Context, id int64, expected *TempUnschedState) error {
+	if s.lastState != nil && *s.lastState == *expected {
+		return s.DeleteTempUnsched(ctx, id)
+	}
+	return nil
 }

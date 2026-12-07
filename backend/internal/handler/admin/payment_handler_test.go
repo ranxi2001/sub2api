@@ -48,6 +48,23 @@ func TestSanitizeAdminPaymentOrderForResponseAddsCurrency(t *testing.T) {
 	}
 }
 
+func TestSanitizeAdminPaymentOrderExposesPaymentReviewWithoutProviderSecrets(t *testing.T) {
+	order := &dbent.PaymentOrder{Status: "FAILED", ProviderSnapshot: map[string]any{
+		"payment_review_required": true, "private_config": "secret",
+	}}
+	got := sanitizeAdminPaymentOrderForResponse(order)
+	if !got.PaymentReview {
+		t.Fatal("verified payment hold must be visible to the approval UI")
+	}
+	body, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"payment_review_required":true`) || strings.Contains(string(body), "private_config") {
+		t.Fatalf("review projection must expose the flag without the raw snapshot: %s", body)
+	}
+}
+
 func TestAdminSubscriptionPlansForResponseIncludesCompositeGroupInfo(t *testing.T) {
 	weekly := 25.0
 	now := time.Now()
