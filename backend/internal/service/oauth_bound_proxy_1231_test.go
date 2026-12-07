@@ -99,7 +99,8 @@ func TestIssue1231RetiredBorrowedTicketIsNotReused(t *testing.T) {
 	for _, persisted := range []bool{false, true} {
 		a := ticketTestAccount(5)
 		attachReadyCodexTicket(a, "gpt-6-astra")
-		ticket := a.Extra[openAICodexTicketExtraKey("gpt-6-astra")].(openAICodexTicket)
+		ticket, ok := a.Extra[openAICodexTicketExtraKey("gpt-6-astra")].(openAICodexTicket)
+		require.True(t, ok)
 		ticket.Acquisition = "reuse"
 		ticket.SourceAccountID = 9
 		if persisted {
