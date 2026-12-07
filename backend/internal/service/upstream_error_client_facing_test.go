@@ -36,6 +36,9 @@ func TestClientFacingUpstreamError_KeepsOrdinaryErrors(t *testing.T) {
 		{"rate_limit_error", "This request would exceed the rate limit. Please try again later."},
 		{"overloaded_error", "Our servers are currently overloaded. Please try again later."},
 		{"invalid_request_error", "max_tokens: must be greater than 0"},
+		// 合法文档地址只遮敏感参数后仍然要透传，不能见到 "://" 就整段替换
+		{"invalid_request_error", "invalid endpoint https://example.test/?key=***&access_token=***"},
+		{"invalid_request_error", "see https://docs.example.com/api/errors"},
 	}
 	for _, tc := range cases {
 		kind, got := clientFacingUpstreamError(PlatformAnthropic, tc.kind, tc.message)

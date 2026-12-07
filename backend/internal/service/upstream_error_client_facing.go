@@ -3,12 +3,18 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 )
 
 // clientFacingUpstreamUnavailableMessage 是替换掉上游内部文案后回显给客户的那句话。
 // 与 handleErrorResponse 里 5xx 使用的兜底文案保持一致，客户端已经有对应处理。
 const clientFacingUpstreamUnavailableMessage = "Upstream service temporarily unavailable"
+
+// upstreamAddressPattern 只匹配 IP 字面量、IPv6 和 localhost 形式的 URL。
+// 不能见到 "://" 就替换：上游在 400 里也可能带合法文档地址，那类消息会先经过
+// sanitizeUpstreamErrorMessage 只遮敏感 query 参数，仍然是客户需要看到的。
+var upstreamAddressPattern = regexp.MustCompile(`://(?:localhost|\[[0-9a-f:]+\]|[0-9]{1,3}(?:\.[0-9]{1,3}){3})(?:[:/?#]|$)`)
 
 // clientFacingLeakPhrases 收集了不该让客户看到的上游内部状态。
 //
@@ -44,7 +50,7 @@ func clientFacingUpstreamErrorMessage(message string) (string, bool) {
 		}
 	}
 	// 上游地址/内网 endpoint 出现在错误文案里时同样不能外泄。
-	if strings.Contains(lower, "://") {
+	if upstreamAddressPattern.MatchString(lower) {
 		return clientFacingUpstreamUnavailableMessage, true
 	}
 	return message, false
