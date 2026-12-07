@@ -94,13 +94,13 @@ AdminDisableAccount ==
                    lockExpiresAt, wLockState, thresholdWiped>>
 
 \* Runtime recovery / Admin ClearError.
-\* Buggy: UPDATE accounts SET status='active' WHERE id=$1 (no AND status='error'!)
+\* Buggy: UPDATE accounts SET status='active' WHERE id=$1 (no status guard!)
 ClearAccountError ==
     /\ IF Mode = "buggy" THEN
            /\ accStatus \in {"error", "disabled"}
            /\ accStatus' = "active"
        ELSE
-           /\ accStatus = "error"
+           /\ accStatus \in {"error", "active"}
            /\ accStatus' = "active"
     /\ UNCHANGED <<clock, adminDisabled, rateLimitUntil, maxRateLimitSet,
                    tempUnschedUntil, tempUnschedReason, lockHeld, lockOwner,

@@ -2410,7 +2410,7 @@ func (r *accountRepository) ClearError(ctx context.Context, id int64) error {
 		return scoped.ClearError(ctx, id)
 	}
 	affected, err := r.client.Account.Update().
-		Where(dbaccount.IDEQ(id), dbaccount.StatusEQ(service.StatusError)).
+		Where(dbaccount.IDEQ(id), dbaccount.StatusIn(service.StatusError, service.StatusActive)).
 		SetStatus(service.StatusActive).
 		SetErrorMessage("").
 		Save(ctx)
