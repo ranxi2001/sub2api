@@ -1,0 +1,58 @@
+name: Customer workspace UI
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'frontend/src/components/layout/**'
+      - 'frontend/src/components/user/dashboard/**'
+      - 'frontend/src/views/user/BillingView.vue'
+      - 'frontend/src/views/user/DashboardView.vue'
+      - 'frontend/src/styles/customer-workspace.css'
+      - '.github/scripts/customer-workspace-evidence.mjs'
+      - '.github/workflows/customer-workspace-ui.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: customer-workspace-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      SOURCE_BASE: ${{ github.event.pull_request.base.sha || 'production' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Prepare baseline and browser
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/workspace-before" "$SOURCE_BASE"
+          cmp frontend/pnpm-lock.yaml "$RUNNER_TEMP/workspace-before/frontend/pnpm-lock.yaml"
+          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/workspace-before/frontend/node_modules"
+          npm install --prefix "$RUNNER_TEMP/workspace-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/workspace-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Capture customer workspace
+        env:
+          BASELINE_ROOT: ${{ runner.temp }}/workspace-before
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/workspace-browser
+          EVIDENCE_DIR: ${{ runner.temp }}/workspace-evidence
+        run: node .github/scripts/customer-workspace-evidence.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: customer-workspace-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/workspace-evidence
+          if-no-files-found: error

@@ -1,0 +1,7 @@
+{
+  "source_commit": "c0166087d8c84f430fda46e34815b8fe9e6dc7bf",
+  "base_commit": "c41cd77a2baff98cf0cf4a4037e55e8e6e756266",
+  "mode": "Actual pricing table Vue components; synthetic data, mocked clipboard; no live API or production deployment",
+  "browser_errors": [],
+  "created_at": "2026-12-07T08:59:49.387Z"
+}
