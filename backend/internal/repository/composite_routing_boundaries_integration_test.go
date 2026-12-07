@@ -128,7 +128,7 @@ func (s *AccountRepoSuite) TestCompositeMultiGroupProbeMatchesSchedulerEligibili
 
 			user := mustCreateUser(t, s.client, &service.User{Email: scenario + "@example.invalid", Balance: 10})
 			keys := newAPIKeyRepositoryWithSQL(s.client, s.repo.sql)
-			key := &service.APIKey{UserID: user.ID, Key: "sk-composite-" + scenario, Status: service.StatusActive,
+			key := &service.APIKey{Name: "composite route fixture", UserID: user.ID, Key: "sk-composite-" + scenario, Status: service.StatusActive,
 				GroupID: &cheap.ID, GroupIDs: []int64{cheap.ID, healthy.ID}}
 			require.NoError(t, keys.Create(s.ctx, key))
 			keyService := service.NewAPIKeyService(keys, newUserRepositoryWithSQL(s.client, s.repo.sql), groups, nil, nil, nil, &config.Config{})
