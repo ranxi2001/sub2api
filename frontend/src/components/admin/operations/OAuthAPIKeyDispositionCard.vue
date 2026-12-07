@@ -1,5 +1,5 @@
 <template>
-  <section class="min-w-0 space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-900" data-testid="apikey-disposition">
+  <section class="min-w-0 space-y-5" :class="embedded ? '' : 'rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-900'" data-testid="apikey-disposition">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2"><h2 class="text-lg font-semibold">{{ t('autoConfig.apikeyDisposition.title') }}</h2><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthAPIKeyDisposition" :user-id="userId" /></div>
       <label class="flex items-center gap-2 text-sm"><input v-model="model.enabled" data-testid="apikey-disposition-enabled" type="checkbox" role="switch" />{{ t('autoConfig.enable') }}</label>
@@ -52,7 +52,7 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { OAuthAPIKeyDispositionConfig } from '@/utils/oauthAPIKeyDisposition'
 
 const model = defineModel<OAuthAPIKeyDispositionConfig>({ required: true })
-const props = defineProps<{ userId: number | null | undefined; groups: Group[]; platform: string; initialEnabled: boolean }>()
+const props = defineProps<{ embedded?: boolean; userId: number | null | undefined; groups: Group[]; platform: string; initialEnabled: boolean }>()
 const { t } = useI18n()
 const accounts = ref<AccountListItem[]>([])
 const loading = ref(false), failed = ref(false)

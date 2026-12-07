@@ -41,12 +41,12 @@ beforeEach(() => {
  vi.mocked(getAll).mockResolvedValue([{ id: 5, name: 'OpenAI test', platform: 'openai', status: 'active' }, { id: 6, name: 'Anthropic test', platform: 'anthropic', status: 'active' }] as Group[])
 })
 describe('AutoConfigView', () => {
- it('places fallback handling beside degradation handling and saves its controls independently of initial configuration', async () => {
+ it('unifies fallback and new-account disposition while preserving independent settings', async () => {
   vi.mocked(listAccounts).mockResolvedValueOnce({ items: [{ id: 71, name: 'Fallback fixture', platform: 'openai', type: 'apikey', status: 'active', schedulable: false, parent_account_id: null }] as any, page: 1, page_size: 100, pages: 1, total: 1 })
   const w = mount(AutoConfigView); await flushPromises()
-  const panels = w.get('[data-testid="oauth-handling-panels"]')
-  expect(panels.classes()).toContain('lg:grid-cols-2')
-  expect(panels.find('[data-testid="degradation-action"]').exists()).toBe(true)
+  const panels = w.get('[data-testid="oauth-channel-scheduling"]')
+  expect(panels.find('[data-testid="apikey-disposition"]').exists()).toBe(true)
+  expect(w.get('[data-testid="oauth-handling-panels"]').find('[data-testid="apikey-fallback"]').exists()).toBe(false)
   expect(panels.find('[data-testid="apikey-fallback"]').exists()).toBe(true)
   expect(w.get<HTMLInputElement>('[data-testid="apikey-fallback-enabled"]').element.checked).toBe(false)
   expect(w.get<HTMLInputElement>('[data-testid="apikey-fallback-threshold"]').element.value).toBe('95')
@@ -1055,5 +1055,39 @@ describe('OAuth initial RPM configuration', () => {
   const future = mount(NewFeatureBadge, { props: { noticeId: 'rpm-next-fixture', userId: 1 } })
   expect(future.find('button').exists()).toBe(true)
   reloaded.unmount(); future.unmount()
+ })
+})
+
+
+describe('OAuth channel scheduling policy', () => {
+ it('persists selectable conditions and recovery without modifying legacy disposition targets', async () => {
+  const w = mount(AutoConfigView); await flushPromises()
+  await w.get('[data-testid="pool-customize"]').trigger('click')
+  expect(w.get<HTMLSelectElement>('[data-testid="pool-recovery"]').element.value).toBe('keep')
+  await w.get('[data-testid="pool-metric"]').setValue(false)
+  await w.get('[data-testid="pool-recovery"]').setValue('pause')
+  await w.get('[data-testid="pool-mode"]').setValue(true)
+  await w.get('form').trigger('submit'); await flushPromises()
+  const saved = vi.mocked(saveAutoConfig).mock.calls[0]![0]
+  expect(saved.openai_apikey_fallback?.pool_policy).toMatchObject({ capacity_enabled: true, metric_enabled: false, recovery_action: 'pause', observe_only: true })
+  expect(saved.apikey_disposition).toEqual(config.apikey_disposition)
+  w.unmount()
+ })
+ it('announces the unified panel separately from prior features and persists dismissal', async () => {
+  const notices = useNewFeatureNoticeStore()
+  notices.dismiss(1, NEW_FEATURE_NOTICES.openaiAPIKeyFallback)
+  const w = mount(AutoConfigView); await flushPromises()
+  const badge = w.findAllComponents(NewFeatureBadge).find(c => c.props('noticeId') === NEW_FEATURE_NOTICES.oauthChannelScheduling)!
+  expect(badge.exists()).toBe(true)
+  await badge.find('button').trigger('click')
+  expect(badge.find('button').exists()).toBe(false)
+  expect(notices.isDismissed(1, NEW_FEATURE_NOTICES.oauthChannelScheduling)).toBe(true)
+  w.unmount(); setActivePinia(createPinia())
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(useNewFeatureNoticeStore().isDismissed(1, NEW_FEATURE_NOTICES.oauthChannelScheduling)).toBe(true)
+  expect(useNewFeatureNoticeStore().isDismissed(1, NEW_FEATURE_NOTICES.openaiAPIKeyFallback)).toBe(true)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'future-pool-policy-test', userId: 1 } })
+  expect(future.find('button').exists()).toBe(true)
+  future.unmount(); reloaded.unmount()
  })
 })

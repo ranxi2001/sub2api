@@ -62,6 +62,14 @@ type dispositionExecutor interface {
 // Lock order is stable, so simultaneous imports cannot replace a pending pause.
 // Existing manual/daily timers and already disabled accounts are preserved.
 func ScheduleOAuthDisposition(ctx context.Context, q dispositionExecutor, sourceID int64, platform string, p OAuthDispositionConfig, now time.Time) error {
+	return scheduleDispositionWithReason(ctx, q, platform, p, now, fmt.Sprintf("oauth_initial:%d:%s", sourceID, platform))
+}
+
+// Recovery shares the native timer pairing and account-list display contract.
+func SchedulePoolRecovery(ctx context.Context, q dispositionExecutor, p OAuthDispositionConfig, revision string, now time.Time) error {
+	return scheduleDispositionWithReason(ctx, q, "openai", p, now, "oauth_pool:"+revision+":openai")
+}
+func scheduleDispositionWithReason(ctx context.Context, q dispositionExecutor, platform string, p OAuthDispositionConfig, now time.Time, reason string) error {
 	if !p.Enabled {
 		return nil
 	}
@@ -92,7 +100,6 @@ func ScheduleOAuthDisposition(ctx context.Context, q dispositionExecutor, source
 	if err != nil {
 		return err
 	}
-	reason := fmt.Sprintf("oauth_initial:%d:%s", sourceID, platform)
 	for _, id := range ids {
 		pending, e := q.QueryContext(ctx, `SELECT 1 FROM account_schedulable_timers WHERE account_id=$1 AND status='pending' LIMIT 1`, id)
 		if e != nil {
@@ -138,6 +145,40 @@ func oauthDispositionDecision(ctx context.Context, tx *sql.Tx, t Task, now time.
 	parts := strings.Split(t.Reason, ":")
 	if len(parts) != 3 {
 		return "oauth_disposition_superseded", nil
+	}
+	if t.Action == "close" {
+		var held bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM settings runtime JOIN settings config ON config.key='smart_ops_oauth_auto_config'
+   WHERE runtime.key='smart_ops_oauth_pool_runtime'
+   AND config.value::jsonb->'openai_apikey_fallback'->>'enabled'='true'
+   AND runtime.value::jsonb->>'active'='true'
+   AND runtime.value::jsonb->>'revision'=config.value::jsonb->>'revision'
+   AND (runtime.value::jsonb->'observation'->>'at')::timestamptz>$2::timestamptz-interval '45 seconds'
+   AND config.value::jsonb->'openai_apikey_fallback'->'account_ids' @> jsonb_build_array($1::bigint))`, t.AccountID, now).Scan(&held)
+		if err != nil {
+			return "", err
+		}
+		if held {
+			return "pool_fallback_active", nil
+		}
+		if strings.HasPrefix(t.Reason, "oauth_pool:") {
+			// Revalidate a queued recovery close against the current saved pool. A
+			// stale/unknown snapshot must not turn off backup capacity.
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM settings config
+    WHERE config.key='smart_ops_oauth_auto_config'
+    AND config.value::jsonb->'openai_apikey_fallback'->>'enabled'='true'
+    AND NOT EXISTS(SELECT 1 FROM settings runtime WHERE runtime.key='smart_ops_oauth_pool_runtime'
+     AND runtime.value::jsonb->>'revision'=config.value::jsonb->>'revision'
+     AND runtime.value::jsonb->>'active'='false'
+     AND runtime.value::jsonb->>'phase' IN ('watching','waiting_recovery')
+     AND (runtime.value::jsonb->'observation'->>'at')::timestamptz>$1::timestamptz-interval '45 seconds'))`, now).Scan(&held)
+			if err != nil {
+				return "", err
+			}
+			if held {
+				return "pool_fallback_active", nil
+			}
+		}
 	}
 	var eligible bool
 	err := tx.QueryRowContext(ctx, `SELECT type='apikey' AND platform=$4 AND parent_account_id IS NULL AND status='active' AND (expires_at IS NULL OR expires_at>$5)

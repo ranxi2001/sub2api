@@ -12,11 +12,12 @@ import (
 )
 
 type OpenAIAPIKeyFallbackConfig struct {
-	Enabled       bool    `json:"enabled"`
-	AccountIDs    []int64 `json:"account_ids"`
-	Metric        string  `json:"metric"`
-	Threshold     float64 `json:"threshold"`
-	WindowMinutes int     `json:"window_minutes"`
+	PoolPolicy    *OAuthPoolPolicy `json:"pool_policy,omitempty"`
+	Enabled       bool             `json:"enabled"`
+	AccountIDs    []int64          `json:"account_ids"`
+	Metric        string           `json:"metric"`
+	Threshold     float64          `json:"threshold"`
+	WindowMinutes int              `json:"window_minutes"`
 }
 
 func (c *OpenAIAPIKeyFallbackConfig) UnmarshalJSON(data []byte) error {
@@ -25,7 +26,7 @@ func (c *OpenAIAPIKeyFallbackConfig) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	for _, key := range []string{"metric", "threshold", "window_minutes"} {
+	for _, key := range []string{"metric", "threshold", "window_minutes", "pool_policy"} {
 		if raw, ok := fields[key]; ok && string(raw) == "null" {
 			return errors.New("fallback metric, threshold and window cannot be null")
 		}
@@ -38,6 +39,11 @@ func DefaultOpenAIAPIKeyFallbackConfig() OpenAIAPIKeyFallbackConfig {
 }
 
 func (c OpenAIAPIKeyFallbackConfig) Validate() error {
+	if c.PoolPolicy != nil {
+		if err := c.PoolPolicy.Validate(); err != nil {
+			return infraerrors.BadRequest("OAUTH_POOL_POLICY_INVALID", err.Error())
+		}
+	}
 	bad := func(message string) error { return infraerrors.BadRequest("OPENAI_APIKEY_FALLBACK_INVALID", message) }
 	if c.Metric != "sla" && c.Metric != "health_score" {
 		return bad("select sla or health_score")
@@ -62,17 +68,18 @@ func (c OpenAIAPIKeyFallbackConfig) Validate() error {
 }
 
 type OpenAIAPIKeyFallbackStatus struct {
-	LastCheckedAt       *time.Time `json:"last_checked_at,omitempty"`
-	OAuthAccountCount   int        `json:"oauth_account_count"`
-	OAuthAvailableCount int        `json:"oauth_available_count"`
-	Metric              string     `json:"metric"`
-	MetricValue         *float64   `json:"metric_value,omitempty"`
-	Samples             int64      `json:"samples"`
-	WindowMinutes       int        `json:"window_minutes"`
-	LastMetricCheckedAt *time.Time `json:"last_metric_checked_at,omitempty"`
-	LastTriggerReason   string     `json:"last_trigger_reason,omitempty"`
-	LastEnabledAt       *time.Time `json:"last_enabled_at,omitempty"`
-	LastErrorCategory   string     `json:"last_error_category,omitempty"`
+	Pool                *OAuthPoolState `json:"pool,omitempty"`
+	LastCheckedAt       *time.Time      `json:"last_checked_at,omitempty"`
+	OAuthAccountCount   int             `json:"oauth_account_count"`
+	OAuthAvailableCount int             `json:"oauth_available_count"`
+	Metric              string          `json:"metric"`
+	MetricValue         *float64        `json:"metric_value,omitempty"`
+	Samples             int64           `json:"samples"`
+	WindowMinutes       int             `json:"window_minutes"`
+	LastMetricCheckedAt *time.Time      `json:"last_metric_checked_at,omitempty"`
+	LastTriggerReason   string          `json:"last_trigger_reason,omitempty"`
+	LastEnabledAt       *time.Time      `json:"last_enabled_at,omitempty"`
+	LastErrorCategory   string          `json:"last_error_category,omitempty"`
 }
 
 type openAIAPIKeyFallbackSLAReader interface {
@@ -129,6 +136,39 @@ func (s *AccountOpsService) validateOpenAIAPIKeyFallbackAccounts(ctx context.Con
 	if s.accounts == nil {
 		return infraerrors.ServiceUnavailable("OPENAI_APIKEY_FALLBACK_UNAVAILABLE", "account repository unavailable")
 	}
+	if p := c.PoolPolicy; p != nil {
+		if p.Scope == "accounts" {
+			selected, err := s.accounts.GetByIDs(ctx, p.OAuthIDs)
+			if err != nil {
+				return err
+			}
+			valid := map[int64]bool{}
+			for _, a := range selected {
+				if p.Includes(a) {
+					valid[a.ID] = true
+				}
+			}
+			for _, id := range p.OAuthIDs {
+				if !valid[id] {
+					return infraerrors.BadRequest("OAUTH_POOL_ACCOUNT_INVALID", "select existing OpenAI OAuth parent accounts")
+				}
+			}
+		}
+		if p.Scope == "groups" {
+			if s.autoGroups == nil {
+				return infraerrors.BadRequest("OAUTH_POOL_GROUP_INVALID", "group repository unavailable")
+			}
+			for _, id := range p.GroupIDs {
+				g, err := s.autoGroups.GetByID(ctx, id)
+				if err != nil {
+					return err
+				}
+				if g == nil || g.Platform != PlatformOpenAI || g.Status != StatusActive {
+					return infraerrors.BadRequest("OAUTH_POOL_GROUP_INVALID", "select active OpenAI groups")
+				}
+			}
+		}
+	}
 	accounts, err := s.accounts.GetByIDs(ctx, c.AccountIDs)
 	if err != nil {
 		return err
@@ -157,7 +197,14 @@ func (s *AccountOpsService) evaluateOpenAIAPIKeyFallback(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cfg, err := s.GetOAuthAutoConfig(ctx)
-	if err != nil || !cfg.OpenAIAPIKeyFallback.Enabled {
+	if err != nil {
+		return
+	}
+	if cfg.OpenAIAPIKeyFallback.PoolPolicy != nil {
+		s.evaluateOAuthPool(ctx, cfg)
+		return
+	}
+	if !cfg.OpenAIAPIKeyFallback.Enabled {
 		return
 	}
 	c := cfg.OpenAIAPIKeyFallback
@@ -247,13 +294,17 @@ func (s *AccountOpsService) evaluateOpenAIAPIKeyFallback(ctx context.Context) {
 }
 
 func (s *OpsService) GetOpenAIAPIKeyFallbackMetric(ctx context.Context, metric string, start, end time.Time) (*OpenAIAPIKeyFallbackObservation, error) {
+	return s.GetOAuthPoolMetric(ctx, metric, start, end, nil)
+}
+
+func (s *OpsService) GetOAuthPoolMetric(ctx context.Context, metric string, start, end time.Time, ids []int64) (*OpenAIAPIKeyFallbackObservation, error) {
 	if err := s.RequireMonitoringEnabled(ctx); err != nil {
 		return nil, err
 	}
 	if s.opsRepo == nil {
 		return nil, infraerrors.ServiceUnavailable("OPS_REPO_UNAVAILABLE", "Ops repository not available")
 	}
-	filter := &OpsDashboardFilter{StartTime: start, EndTime: end, Platform: PlatformOpenAI, OpenAIOAuthOnly: true, QueryMode: OpsQueryModeRaw}
+	filter := &OpsDashboardFilter{StartTime: start, EndTime: end, Platform: PlatformOpenAI, OpenAIOAuthOnly: true, OAuthAccountIDs: ids, QueryMode: OpsQueryModeRaw}
 	if metric == "health_score" {
 		// Only request health of the OAuth pool can open fallback accounts.
 		// Global infrastructure and background jobs are not OAuth failures.
