@@ -88,6 +88,28 @@ func (p *ProviderProfile) SupportsProtocol(mode, protocol string) bool {
 // 上游协议分流方式、Responses 路径约定与 IsMultiProtocolAPIKeyProvider 归属。
 // 默认端点需与前端 credentialsBuilder.ts 的预设保持一致。
 var providerProfiles = map[string]*ProviderProfile{
+	PlatformMiMo: {
+		Platform: PlatformMiMo, DefaultMode: AccountModePayG,
+		// Chat Completions only; other inbound formats use the existing adapter.
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {BaseURLs: map[string]string{APIProtocolChatCompletions: "https://api.xiaomimimo.com/v1"}},
+		},
+	},
+	PlatformDoubao: {
+		Platform: PlatformDoubao, DefaultMode: AccountModePayG,
+		// Chat Completions only; other inbound formats use the existing adapter.
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {BaseURLs: map[string]string{APIProtocolChatCompletions: "https://ark.cn-beijing.volces.com/api/v3"}},
+		},
+	},
+	PlatformHunyuan: {
+		Platform: PlatformHunyuan, DefaultMode: AccountModePayG,
+		// Chat Completions only; other inbound formats use the existing adapter.
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {BaseURLs: map[string]string{APIProtocolChatCompletions: "https://api.hunyuan.cloud.tencent.com/v1"}},
+		},
+	},
+
 	PlatformQwen: {
 		Platform:         PlatformQwen,
 		DefaultMode:      AccountModePayG,

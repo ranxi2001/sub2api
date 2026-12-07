@@ -32,7 +32,7 @@ func TestUpdateAccountPlatformRetainsKeyAndCompatibleGroups(t *testing.T) {
 	require.Len(t, repo.updatedAccounts, 1)
 	updated := repo.updatedAccounts[0]
 	require.Equal(t, PlatformAnthropic, updated.Platform)
-	require.Equal(t, map[string]any{"api_key": "fixture-key", "base_url": "https://fixture.invalid"}, updated.Credentials)
+	require.Equal(t, map[string]any{"api_key": "fixture-key", "base_url": "https://fixture.invalid", "model_mapping": map[string]any{"old-model": "old-target"}}, updated.Credentials)
 	require.Equal(t, map[string]any{"quota_used": 12.0, "quota_daily": 25.0, "cost_multiplier": 0.5}, updated.Extra)
 	require.Equal(t, []int64{2, 3}, repo.bindGroupsByAccount[7])
 	require.Equal(t, PlatformOpenAI, source.Platform, "draft changes must not mutate the source snapshot")
@@ -119,4 +119,25 @@ func TestUpdateAccountPlatformRejectsParentWithDependentShadows(t *testing.T) {
 	_, err := svc.UpdateAccount(context.Background(), 7, &UpdateAccountInput{Platform: PlatformAnthropic})
 	require.Error(t, err)
 	require.Empty(t, repo.updatedAccounts)
+}
+
+func TestNativeCNPlatformChangePreservesExplicitModelPolicy(t *testing.T) {
+	for _, target := range []string{PlatformMiMo, PlatformDoubao, PlatformHunyuan} {
+		svc, repo := newPlatformEditService()
+		source := repo.getByIDAccounts[7]
+		source.Credentials["model_mapping"] = map[string]any{"Hy4": "Hy4", "public-alias": "Hy4"}
+		source.Credentials["model_mapping_mode"] = "whitelist"
+		source.Extra["model_whitelist_auto_sync"] = map[string]any{"enabled": false, "last_models": []any{"other"}}
+		_, err := svc.UpdateAccount(context.Background(), 7, &UpdateAccountInput{Platform: target})
+		require.NoError(t, err)
+		got := repo.updatedAccounts[0]
+		require.Equal(t, target, got.Platform)
+		require.Equal(t, source.Credentials["model_mapping"], got.Credentials["model_mapping"])
+		require.Equal(t, "whitelist", got.Credentials["model_mapping_mode"])
+		require.Equal(t, "fixture-key", got.Credentials["api_key"])
+		require.Equal(t, "https://fixture.invalid", got.Credentials["base_url"])
+		require.Equal(t, map[string]any{"enabled": false}, got.Extra["model_whitelist_auto_sync"])
+		require.NotContains(t, got.Credentials, "refresh_token")
+		require.NotContains(t, got.Extra, "grok_observed_models")
+	}
 }

@@ -55,7 +55,11 @@ const (
 	PlatformCline       = domain.PlatformCline
 	PlatformMistral     = domain.PlatformMistral
 	PlatformQwen        = domain.PlatformQwen
-	PlatformComposite   = domain.PlatformComposite
+	PlatformMiMo        = domain.PlatformMiMo
+	PlatformDoubao      = domain.PlatformDoubao
+	PlatformHunyuan     = domain.PlatformHunyuan
+
+	PlatformComposite = domain.PlatformComposite
 	// PlatformKiro is retained for unsupported-platform threshold tests and legacy
 	// account rows. Scheduling-threshold evaluation never pauses kiro accounts.
 	PlatformKiro = "kiro"
