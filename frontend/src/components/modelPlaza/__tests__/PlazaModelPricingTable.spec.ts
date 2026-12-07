@@ -837,3 +837,32 @@ describe('PlazaModelPricingTable 分时计价', () => {
     expect(wrapper.find('[title*="modelPlaza.table.timePricingRowHint"]').exists()).toBe(false)
   })
 })
+
+
+describe('per-model base price tags', () => {
+  it('shows separate multiples while leaving CNY discounted cells and personal rates intact', async () => {
+    const model = tokenModel({ name: 'example-low-price', platform: 'openai' })
+    model.pricing!.input_price = 0.5e-6
+    model.pricing!.output_price = 3e-6
+    model.pricing!.cache_read_price = 0.06e-6
+    model.pricing!.cache_write_price = null
+    model.official_pricing = { input_price: 0.1e-6, output_price: 0.5e-6,
+      cache_read_price: 0.01e-6, cache_write_price: null }
+    const wrapper = mountTable([model], 0.15, null, { priceDisplay: { usdToCny: 7,
+      settings: { ...defaultPlazaCurrencySettings(), wallet_currency: 'CNY', customer_currency: 'CNY' } } })
+    const tags = wrapper.get('[data-base-price-multipliers]')
+    expect(tags.get('[data-price-field="input_price"]').text()).toContain('5×')
+    expect(tags.get('[data-price-field="output_price"]').text()).toContain('6×')
+    expect(wrapper.findAll('tbody td')[2].text()).toContain('¥0.45')
+    await wrapper.setProps({ userRateMultiplier: 0.1 })
+    expect(wrapper.findAll('tbody td')[2].text()).toContain('¥0.30')
+    expect(tags.get('[data-price-field="input_price"]').text()).toContain('5×')
+    wrapper.unmount()
+  })
+
+  it('does not add a tag for unchanged default model pricing', () => {
+    const wrapper = mountTable([tokenModel()], 0.15)
+    expect(wrapper.find('[data-base-price-multipliers]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

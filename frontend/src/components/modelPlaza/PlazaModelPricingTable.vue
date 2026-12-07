@@ -125,6 +125,23 @@
                 {{ t('modelPlaza.table.reasoningMultiplierBadge', { effort, multiplier }) }}
               </span>
             </div>
+            <div
+              v-if="basePriceMultipliers.get(m)?.length"
+              class="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] leading-4"
+              data-base-price-multipliers
+              :title="t('modelPlaza.table.basePriceMultiplierHint')"
+            >
+              <span class="font-medium text-amber-700 dark:text-amber-300">{{ t('modelPlaza.table.separatePricing') }}</span>
+              <span
+                v-for="adjustment in basePriceMultipliers.get(m)"
+                :key="adjustment.field"
+                class="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"
+                :data-price-field="adjustment.field"
+              >
+                {{ t(`modelPlaza.table.basePriceFields.${adjustment.field}`) }} {{ multiplierText(adjustment) }}×
+              </span>
+              <span class="basis-full text-gray-500 dark:text-dark-400">{{ t('modelPlaza.table.basePriceMultiplierBasis') }}</span>
+            </div>
           </td>
 
           <!-- token 计费:输入 / 输出 / 缓存(写/读),有阶梯时每档一行;档位标签只放输入列,其余列按行对齐 -->
@@ -339,6 +356,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { resolveIntervalPrices } from '@/utils/pricing'
+import { plazaPriceMultipliers, type PlazaPriceMultiplier } from '@/utils/plazaPriceMultipliers'
 import { formatPlazaPrice, plazaOfficialCurrency, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { platformAccentColor, platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import {
@@ -414,6 +432,16 @@ const sortedModels = computed(() => {
     return b.name.localeCompare(a.name)
   })
 })
+
+// Rates/currency do not enter this comparison; the existing paid cells already
+// apply them. Key by model object to keep equal names on different platforms apart.
+const basePriceMultipliers = computed(() => new Map(props.models.map(m => [m, plazaPriceMultipliers(m)])))
+function multiplierText(value: PlazaPriceMultiplier): string {
+  const format = (n: number) => Number(n.toFixed(4)).toString()
+  return Math.abs(value.max - value.min) < 0.0001
+    ? format(value.min)
+    : `${format(value.min)}–${format(value.max)}`
+}
 
 const effectiveRate = computed(() => props.userRateMultiplier ?? props.rateMultiplier)
 const hasCustomRate = computed(
