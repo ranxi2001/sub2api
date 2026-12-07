@@ -78,8 +78,9 @@ RedeemCode ==
     /\ UNCHANGED <<batchUpdateSnap, userBalance, negCodeUsed, balanceBeforeNeg,
                    subStatus, adminSuspended, subUsage, subLimit, admittedOverLimit>>
 
-\* Admin calls ExpireRedeemCode
-\* Buggy: does not check code.IsUsed(), transitions 'used' -> 'expired'!
+\* Abstract repository expiry write. Fixed assumes status != used is checked
+\* atomically by the UPDATE, not by an earlier service read. The real SQL
+\* read/commit/write interleaving is covered by a PostgreSQL regression, not TLC.
 AdminExpireCode ==
     /\ IF Mode = "buggy" THEN
            /\ codeStatus \in {"unused", "used", "disabled"}
@@ -116,8 +117,8 @@ BatchUpdateWrite ==
     /\ UNCHANGED <<redeemCount, userBalance, negCodeUsed, balanceBeforeNeg,
                    subStatus, adminSuspended, subUsage, subLimit, admittedOverLimit>>
 
-\* Admin calls DeleteRedeemCode
-\* Buggy: adminServiceImpl.DeleteRedeemCode calls repo.Delete with no status check!
+\* Abstract repository DELETE: fixed checks the current row under its write lock.
+\* A separate service pre-read does not establish this atomic guard.
 AdminDeleteCode ==
     /\ codeStatus /= "deleted"
     /\ IF Mode = "buggy" THEN

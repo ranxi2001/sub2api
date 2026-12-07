@@ -238,6 +238,37 @@ func (s *RedeemCodeRepoSuite) TestUpdate() {
 	s.Require().Equal(float64(50), got.Value)
 }
 
+func (s *RedeemCodeRepoSuite) TestRestoreInvitationRequiresExactOwnClaim() {
+	owner := s.createUser(uniqueTestValue(s.T(), "invitation-owner") + "@example.test")
+	other := s.createUser(uniqueTestValue(s.T(), "invitation-other") + "@example.test")
+	code := &service.RedeemCode{Code: "RESTORE-INVITATION", Type: service.RedeemTypeInvitation, Status: service.StatusUnused, Notes: "preserve metadata", ValidityDays: 7}
+	s.Require().NoError(s.repo.Create(s.ctx, code))
+	s.Require().NoError(s.repo.Use(s.ctx, code.ID, owner.ID))
+	claimed, err := s.repo.GetByID(s.ctx, code.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(claimed.UsedAt)
+	s.Require().ErrorIs(s.repo.RestoreInvitation(s.ctx, code.ID, other.ID, claimed.UsedAt), service.ErrRedeemCodeUsed)
+	old := claimed.UsedAt.Add(-time.Second)
+	s.Require().ErrorIs(s.repo.RestoreInvitation(s.ctx, code.ID, owner.ID, &old), service.ErrRedeemCodeUsed)
+	// Generic Update cannot release even the owner's used invitation.
+	code.Status = service.StatusUnused
+	s.Require().ErrorIs(s.repo.Update(s.ctx, code), service.ErrRedeemCodeUsed)
+	s.Require().NoError(s.repo.RestoreInvitation(s.ctx, code.ID, owner.ID, claimed.UsedAt))
+	restored, err := s.repo.GetByID(s.ctx, code.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(service.StatusUnused, restored.Status)
+	s.Require().Nil(restored.UsedBy)
+	s.Require().Nil(restored.UsedAt)
+	s.Require().Equal(code.Notes, restored.Notes)
+	s.Require().Equal(code.ValidityDays, restored.ValidityDays)
+	s.Require().NoError(s.repo.Use(s.ctx, code.ID, other.ID))
+	s.Require().ErrorIs(s.repo.RestoreInvitation(s.ctx, code.ID, owner.ID, claimed.UsedAt), service.ErrRedeemCodeUsed)
+}
+
+func (s *RedeemCodeRepoSuite) TestDeleteMissingKeepsNoOpSemantics() {
+	s.Require().NoError(s.repo.Delete(s.ctx, 999999))
+}
+
 func (s *RedeemCodeRepoSuite) TestBatchUpdate_PartialFieldsAndClear() {
 	group := s.createGroup(uniqueTestValue(s.T(), "batch-update-group"))
 	groupID := group.ID

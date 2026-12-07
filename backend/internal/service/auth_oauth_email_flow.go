@@ -358,10 +358,17 @@ func (s *AuthService) restoreOAuthRegistrationInvitation(ctx context.Context, in
 		return nil
 	}
 
+	if restorer, ok := s.redeemRepo.(RedeemInvitationRestorer); ok {
+		if err := restorer.RestoreInvitation(ctx, redeemCode.ID, userID, redeemCode.UsedAt); err != nil {
+			return fmt.Errorf("restore invitation code: %w", err)
+		}
+		return nil
+	}
+	usedAt := redeemCode.UsedAt
 	redeemCode.Status = StatusUnused
 	redeemCode.UsedBy = nil
 	redeemCode.UsedAt = nil
-	if err := s.updateOAuthRegistrationInvitation(ctx, redeemCode); err != nil {
+	if err := s.updateOAuthRegistrationInvitation(ctx, redeemCode, userID, usedAt); err != nil {
 		return fmt.Errorf("restore invitation code: %w", err)
 	}
 	return nil
@@ -427,37 +434,19 @@ func (s *AuthService) useOAuthRegistrationInvitation(ctx context.Context, invita
 	return s.redeemRepo.Use(ctx, invitationID, userID)
 }
 
-func (s *AuthService) updateOAuthRegistrationInvitation(ctx context.Context, code *RedeemCode) error {
+func (s *AuthService) updateOAuthRegistrationInvitation(ctx context.Context, code *RedeemCode, userID int64, usedAt *time.Time) error {
 	if code == nil {
 		return nil
 	}
 	if client := s.oauthEmailFlowClient(ctx); client != nil {
-		update := client.RedeemCode.UpdateOneID(code.ID).
-			SetCode(code.Code).
-			SetType(code.Type).
-			SetValue(code.Value).
-			SetStatus(code.Status).
-			SetNotes(code.Notes).
-			SetValidityDays(code.ValidityDays)
-		if code.ExpiresAt != nil {
-			update = update.SetExpiresAt(*code.ExpiresAt)
+		update := client.RedeemCode.UpdateOneID(code.ID).Where(
+			redeemcode.TypeEQ(RedeemTypeInvitation), redeemcode.StatusEQ(StatusUsed), redeemcode.UsedByEQ(userID),
+		).
+			SetStatus(StatusUnused).ClearUsedBy().ClearUsedAt()
+		if usedAt == nil {
+			update.Where(redeemcode.UsedAtIsNil())
 		} else {
-			update = update.ClearExpiresAt()
-		}
-		if code.UsedBy != nil {
-			update = update.SetUsedBy(*code.UsedBy)
-		} else {
-			update = update.ClearUsedBy()
-		}
-		if code.UsedAt != nil {
-			update = update.SetUsedAt(*code.UsedAt)
-		} else {
-			update = update.ClearUsedAt()
-		}
-		if code.GroupID != nil {
-			update = update.SetGroupID(*code.GroupID)
-		} else {
-			update = update.ClearGroupID()
+			update.Where(redeemcode.UsedAtEQ(*usedAt))
 		}
 		_, err := update.Save(ctx)
 		return err
