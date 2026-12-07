@@ -75,7 +75,7 @@ func (c *openAIImageOutputCounter) AddSSEData(data []byte) {
 	}
 	if !bytes.Contains(data, imageOutputResultBytes) &&
 		!bytes.Contains(data, imageOutputB64JSONBytes) &&
-		!bytes.Contains(data, imageOutputURLBytes) {
+		!bytes.Contains(data, imageOutputURLBytes) && bytes.IndexByte(data, '\\') < 0 {
 		return
 	}
 	if bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]")) || !gjson.ValidBytes(data) {

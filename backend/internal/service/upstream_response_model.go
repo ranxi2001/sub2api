@@ -82,7 +82,7 @@ func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType 
 		o.astraCompleted = false
 	}
 	terminal := isUpstreamResponseModelTerminalEvent(eventType)
-	if bytes.Contains(payload, sseModelFieldBytes) {
+	if jsonMayContain(payload, sseModelFieldBytes) {
 		model := firstValidTrimmedGJSONString(payload, "response.model", "model")
 		o.Observe(model, terminal)
 	}

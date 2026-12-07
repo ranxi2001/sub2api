@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"strconv"
 	"strings"
 
@@ -78,7 +77,7 @@ func grokSearchCountFromUsage(usage gjson.Result) (int, bool) {
 var grokServerSideToolUsageBytes = []byte("server_side_tool_usage_details")
 
 func grokSearchCountWithTerminalUsage(total int, data []byte) int {
-	if len(data) == 0 || !bytes.Contains(data, grokServerSideToolUsageBytes) {
+	if len(data) == 0 || !jsonMayContain(data, grokServerSideToolUsageBytes) {
 		return total
 	}
 	switch strings.TrimSpace(gjson.GetBytes(data, "type").String()) {
@@ -210,10 +209,9 @@ func collectGrokNativeSearchCallKeys(data []byte) []string {
 }
 
 func countGrokNativeSearchCallsInSSEDataWithKeys(data []byte) (int, []string) {
-	if len(data) == 0 ||
-		(!bytes.Contains(data, []byte("_call")) && !bytes.Contains(data, []byte("_CALL")) &&
-			!bytes.Contains(data, []byte("Call"))) ||
-		!gjson.ValidBytes(data) {
+	// Every recognized call type contains an underscore, regardless of case.
+	// Escaped input must still reach the parser, including an escaped underscore.
+	if len(data) == 0 || !jsonMayContain(data, []byte("_")) || !gjson.ValidBytes(data) {
 		return 0, nil
 	}
 	// Count once on item completion / completed response, not on every delta.

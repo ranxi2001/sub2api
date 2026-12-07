@@ -1575,7 +1575,7 @@ func (s *OpenAIGatewayService) parseSSEUsageBytesWithType(data []byte, eventType
 	// Usage is absent from nearly every delta event. Avoid full JSON validation
 	// and four gjson path scans on that hot path while retaining progressive
 	// usage from compatible upstreams on any event type.
-	if !bytes.Contains(data, []byte(`"usage"`)) {
+	if !jsonMayContain(data, []byte(`"usage"`)) {
 		return
 	}
 	parsedUsage, ok := extractOpenAIUsageFromJSONBytes(data)
@@ -2536,7 +2536,7 @@ var (
 )
 
 func normalizeCompletedImageGenerationStatus(data []byte) ([]byte, bool) {
-	if len(data) == 0 || !bytes.Contains(data, sseImageGenCallBytes) || !gjson.ValidBytes(data) {
+	if len(data) == 0 || !jsonMayContain(data, sseImageGenCallBytes) || !gjson.ValidBytes(data) {
 		return data, false
 	}
 
@@ -2609,7 +2609,7 @@ func newResponsesStreamOutputItems() *responsesStreamOutputItems {
 // raw JSON is kept byte for byte so vendor extensions and future fields survive
 // the rebuild.
 func (r *responsesStreamOutputItems) Observe(data []byte) {
-	if r == nil || len(data) == 0 || !bytes.Contains(data, sseOutputItemDoneBytes) || !gjson.ValidBytes(data) {
+	if r == nil || len(data) == 0 || !jsonMayContain(data, sseOutputItemDoneBytes) || !gjson.ValidBytes(data) {
 		return
 	}
 	if strings.TrimSpace(gjson.GetBytes(data, "type").String()) != "response.output_item.done" {
@@ -2661,7 +2661,7 @@ func normalizeResponsesStreamingTerminalOutput(data []byte, acc *apicompat.Buffe
 		(!bytes.Contains(data, sseResponseCompletedBytes) &&
 			!bytes.Contains(data, sseResponseDoneBytes) &&
 			!bytes.Contains(data, sseResponseIncompleteBytes) &&
-			!bytes.Contains(data, sseResponseCancelBytes)) {
+			!bytes.Contains(data, sseResponseCancelBytes) && bytes.IndexByte(data, '\\') < 0) {
 		return data, false
 	}
 	eventType := strings.TrimSpace(gjson.GetBytes(data, "type").String())
@@ -2908,7 +2908,7 @@ func buildResponsesOutputJSON(acc *apicompat.BufferedResponseAccumulator, imageO
 }
 
 func extractImageGenerationOutputFromSSEData(data []byte, seen map[string]struct{}) (json.RawMessage, bool) {
-	if len(data) == 0 || !bytes.Contains(data, sseImageGenCallBytes) || !gjson.ValidBytes(data) {
+	if len(data) == 0 || !jsonMayContain(data, sseImageGenCallBytes) || !gjson.ValidBytes(data) {
 		return nil, false
 	}
 	if gjson.GetBytes(data, "type").String() != "response.output_item.done" {

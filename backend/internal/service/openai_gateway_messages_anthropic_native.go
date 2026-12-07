@@ -523,7 +523,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				return false
 			}
 			if known {
-				if strings.Contains(payload, `"model"`) {
+				if jsonStringMayContain(payload, `"model"`) {
 					observer.ObserveAnthropic([]byte(payload))
 				}
 				status.observe(&event, payload)

@@ -106,7 +106,7 @@ func countGeminiImageOutputs(payload []byte) int {
 	if !bytes.Contains(payload, geminiInlineDataCamelBytes) &&
 		!bytes.Contains(payload, geminiInlineDataSnakeBytes) &&
 		!bytes.Contains(payload, geminiFileDataCamelBytes) &&
-		!bytes.Contains(payload, geminiFileDataSnakeBytes) {
+		!bytes.Contains(payload, geminiFileDataSnakeBytes) && bytes.IndexByte(payload, '\\') < 0 {
 		return 0
 	}
 	if !gjson.ValidBytes(payload) {

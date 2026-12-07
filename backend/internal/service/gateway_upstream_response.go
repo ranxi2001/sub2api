@@ -870,6 +870,9 @@ func sseEventNeedsJSONParse(eventName string, data []byte, useNoopDeltaKeepalive
 	if eventName == "" || eventName == "message_start" || eventName == "message_delta" {
 		return true
 	}
+	if bytes.IndexByte(data, '\\') >= 0 {
+		return true
+	}
 	if useNoopDeltaKeepalive {
 		switch eventName {
 		case "content_block_start", "content_block_delta", "content_block_stop", "message_stop":
@@ -1126,7 +1129,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			!toolMarkupGuard.needsInspection(decoded.Type) {
 			// Fast path: the event is forwarded verbatim. Skip the map decode and
 			// only do the cheap observations that still need the raw payload.
-			if bytes.Contains(dataLineBytes, sseModelFieldBytes) {
+			if jsonMayContain(dataLineBytes, sseModelFieldBytes) {
 				observer.ObserveAnthropic(dataLineBytes)
 			}
 			if decoded.Type == "message_stop" || strings.EqualFold(eventName, "message_stop") || bytes.Contains(dataLineBytes, sseMessageStopValueBytes) {
@@ -1154,7 +1157,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 
 		eventType, _ := event["type"].(string)
-		if bytes.Contains(dataLineBytes, sseModelFieldBytes) {
+		if jsonMayContain(dataLineBytes, sseModelFieldBytes) {
 			observer.ObserveAnthropic(dataLineBytes)
 		}
 		if eventName == "" {
