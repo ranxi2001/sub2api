@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -164,6 +165,100 @@ func TestProbeOpenAICodexStateHealthyWhenContinuationEchoesTicket(t *testing.T) 
 	)
 	require.Equal(t, OpenAICodexStateHealthy, result.Verdict)
 	require.False(t, result.NewTicket)
+}
+
+func TestProbeOpenAICodexStateUsesLiveBoundProxyForBothShots(t *testing.T) {
+	for _, permanent := range []bool{false, true} {
+		for _, newTicket := range []bool{false, true} {
+			t.Run(fmt.Sprintf("permanent=%t/new_ticket=%t", permanent, newTicket), func(t *testing.T) {
+				account := initialProxyAccountFixture()
+				account.Credentials = stateProbeAccount().Credentials
+				if !permanent {
+					delete(account.Extra, OAuthInitialProxyRequiredExtraKey)
+				}
+				// The persisted binding wins over the stale account proxy snapshot.
+				repo := &liveMaintenanceProxyStub{required: true, url: "http://192.0.2.99:8080"}
+				cont := stateProbeReply{status: http.StatusOK, body: stateProbeCompletedStream}
+				want := OpenAICodexStateHealthy
+				if newTicket {
+					cont.state = "replacement-ticket"
+					want = OpenAICodexStateDegraded
+				}
+				upstream := &stateProbeUpstream{replies: []stateProbeReply{stateProbeMint("first-ticket"), cont}}
+				svc := &OpenAIGatewayService{httpUpstream: upstream, proxyRepo: repo}
+
+				result := svc.ProbeOpenAICodexState(t.Context(), account, "")
+
+				require.Equal(t, want, result.Verdict)
+				require.Empty(t, result.Failure)
+				require.Equal(t, 1, repo.calls)
+				require.Len(t, upstream.calls, 2)
+				for _, call := range upstream.calls {
+					require.Equal(t, repo.url, call.proxy)
+					require.NotEqual(t, account.Proxy.URL(), call.proxy)
+				}
+				require.Empty(t, upstream.calls[0].header.Get(openAICodexTurnStateHeader))
+				require.Equal(t, "first-ticket", upstream.calls[1].header.Get(openAICodexTurnStateHeader))
+				require.Equal(t, "__cflb=cf-route; __oailb=oai-route", upstream.calls[1].header.Get("Cookie"))
+			})
+		}
+	}
+}
+
+func TestProbeOpenAICodexStateRejectsUnavailableBoundProxy(t *testing.T) {
+	for name, repo := range map[string]*liveMaintenanceProxyStub{
+		"lookup failure": {required: true, err: errors.New("private proxy credential")},
+		"policy failure": {err: errors.New("private policy detail")},
+		"empty binding":  {required: true},
+		"blank binding":  {required: true, url: " "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			account := stateProbeAccount()
+			// No token: proxy validation must fail before credential retrieval.
+			account.Credentials = nil
+			upstream := &stateProbeUpstream{}
+			svc := &OpenAIGatewayService{httpUpstream: upstream, proxyRepo: repo}
+
+			result := svc.ProbeOpenAICodexState(t.Context(), account, "gpt-6-astra")
+
+			require.Equal(t, OpenAICodexStateInconclusive, result.Verdict)
+			require.Equal(t, OpenAICodexStateFailureAccountError, result.Failure)
+			require.Equal(t, "账号绑定代理不可用，无法发起探针", result.Reason)
+			require.Equal(t, "gpt-6-astra", result.Model)
+			require.Empty(t, result.Detail, "do not expose raw proxy lookup errors")
+			require.Empty(t, upstream.calls, "never fall back to direct requests")
+		})
+	}
+}
+
+func TestProbeOpenAICodexStateValidatesPermanentBindingWithoutLiveResolver(t *testing.T) {
+	for _, available := range []bool{false, true} {
+		t.Run(fmt.Sprintf("available=%t", available), func(t *testing.T) {
+			account := initialProxyAccountFixture()
+			account.Credentials = stateProbeAccount().Credentials
+			repo := &oauthRequestProxyRepo{proxies: map[int64]*Proxy{}}
+			if available {
+				repo.proxies[*account.ProxyID] = account.Proxy
+			}
+			upstream := &stateProbeUpstream{replies: []stateProbeReply{
+				stateProbeMint("first-ticket"), {status: http.StatusOK, body: stateProbeCompletedStream},
+			}}
+			svc := &OpenAIGatewayService{httpUpstream: upstream, proxyRepo: repo}
+
+			result := svc.ProbeOpenAICodexState(t.Context(), account, "")
+
+			if !available {
+				require.Equal(t, OpenAICodexStateFailureAccountError, result.Failure)
+				require.Empty(t, upstream.calls)
+				return
+			}
+			require.Equal(t, OpenAICodexStateHealthy, result.Verdict)
+			require.Len(t, upstream.calls, 2)
+			for _, call := range upstream.calls {
+				require.Equal(t, account.Proxy.URL(), call.proxy)
+			}
+		})
+	}
 }
 
 func TestProbeOpenAICodexStateDegradedWhenContinuationIssuesNewTicket(t *testing.T) {

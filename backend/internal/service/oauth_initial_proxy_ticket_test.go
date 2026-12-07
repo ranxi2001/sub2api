@@ -51,7 +51,6 @@ func TestInitialProxyRejectsHarvestBeforeLeasesAndReservations(t *testing.T) {
 	s.huntCodexHarvestTicket(ctx, a, "gpt-6-astra")
 	s.probeOnceOpenAICodexTicket(ctx, a, "gpt-6-astra")
 	require.False(t, astraTicketAccountEligible(ctx, a))
-	require.NotEmpty(t, openAICodexStateProbeUnsupportedReason(a, "gpt-6-astra", true))
 }
 
 func TestInitialProxyKeepsBoundExitWithNativeTurnState(t *testing.T) {
