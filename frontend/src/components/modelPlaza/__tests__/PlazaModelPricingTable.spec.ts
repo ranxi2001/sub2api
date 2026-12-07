@@ -265,7 +265,7 @@ describe('PlazaModelPricingTable', () => {
     const noOfficial = tokenModel({ name: 'model-no-official', official_pricing: null })
 
     const wrapper = mountTable([cheap, noOfficial, expensive], 1)
-    const names = wrapper.findAll('tbody tr').map((tr) => tr.find('td').text())
+    const names = wrapper.findAll('tbody tr').map((tr) => tr.get('[data-model-name]').text())
     expect(names).toEqual(['model-expensive', 'model-cheap', 'model-no-official'])
   })
 
@@ -274,7 +274,7 @@ describe('PlazaModelPricingTable', () => {
     const newer = tokenModel({ name: 'gpt-5.6-sol' })
 
     const wrapper = mountTable([older, newer], 1)
-    const names = wrapper.findAll('tbody tr').map((tr) => tr.find('td').text())
+    const names = wrapper.findAll('tbody tr').map((tr) => tr.get('[data-model-name]').text())
     expect(names).toEqual(['gpt-5.6-sol', 'gpt-5.5'])
   })
 
@@ -323,10 +323,10 @@ describe('PlazaModelPricingTable', () => {
     })
 
     const wrapper = mountTable([pricier, image, cheaper], 1)
-    const names = wrapper.findAll('tbody tr').map((tr) => tr.find('td').text())
+    const names = wrapper.findAll('tbody tr').map((tr) => tr.get('[data-model-name]').text())
     expect(names[0]).toBe('gpt-5.6-terra')
     expect(names[1]).toBe('gpt-5.6-luna')
-    // 首列含「按图片计费」徽章文本,只断言模型名
+    // 从模型名称节点读取，价格和计费模式标签不影响排序断言
     expect(names[2]).toContain('gpt-image-2')
   })
 
