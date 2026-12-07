@@ -42,7 +42,10 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 			if !ok {
 				return APIKeyGroupAvailability{}, nil
 			}
-			model = decision.UpstreamModel
+			// Pools retain the public model; each candidate applies its own mapping.
+			if !isCompositePoolDecision(decision) {
+				model = decision.UpstreamModel
+			}
 			ctx = WithCompositeRouteDecision(ctx, decision)
 		}
 	}
@@ -68,7 +71,7 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		}
 		if !s.isAccountSchedulableForSelection(account) || !s.isGatewayAccountProfitEligible(ctx, account) ||
 			(group.RequirePrivacySet && !account.IsPrivacySet()) ||
-			(model != "" && !s.isModelSupportedByAccountInGroup(ctx, account, &group.ID, model)) ||
+			(model != "" && !s.gatewaySchedulingModelSupported(ctx, account, model, &group.ID)) ||
 			!s.isAccountSchedulableForModelSelection(ctx, account, model) ||
 			!s.isAccountSchedulableForQuota(account) ||
 			!s.isAccountSchedulableForWindowCost(ctx, account, false) ||
