@@ -860,6 +860,14 @@ describe('per-model base price tags', () => {
     wrapper.unmount()
   })
 
+  it('does not round a positive small multiple into a free-price tag', () => {
+    const model = tokenModel()
+    model.pricing!.input_price = 3e-11
+    const wrapper = mountTable([model], 0.15)
+    expect(wrapper.get('[data-price-field="input_price"]').text()).toContain('0.00001×')
+    wrapper.unmount()
+  })
+
   it('does not add a tag for unchanged default model pricing', () => {
     const wrapper = mountTable([tokenModel()], 0.15)
     expect(wrapper.find('[data-base-price-multipliers]').exists()).toBe(false)

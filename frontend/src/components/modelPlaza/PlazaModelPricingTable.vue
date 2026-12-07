@@ -437,7 +437,7 @@ const sortedModels = computed(() => {
 // apply them. Key by model object to keep equal names on different platforms apart.
 const basePriceMultipliers = computed(() => new Map(props.models.map(m => [m, plazaPriceMultipliers(m)])))
 function multiplierText(value: PlazaPriceMultiplier): string {
-  const format = (n: number) => Number(n.toFixed(4)).toString()
+  const format = (n: number) => Number(n.toPrecision(6)).toString()
   return Math.abs(value.max - value.min) < 0.0001
     ? format(value.min)
     : `${format(value.min)}–${format(value.max)}`
