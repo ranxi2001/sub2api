@@ -16,8 +16,19 @@ import (
 const oauthPoolStateKey = "smart_ops_oauth_pool_runtime"
 
 func (r *accountRepository) LoadOAuthPoolState(ctx context.Context) (*service.OAuthPoolState, error) {
+	rows, err := r.sql.QueryContext(ctx, "SELECT value FROM settings WHERE key=$1", oauthPoolStateKey)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, sql.ErrNoRows
+	}
 	var raw string
-	if err := r.sql.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=$1", oauthPoolStateKey).Scan(&raw); err != nil {
+	if err := rows.Scan(&raw); err != nil {
 		return nil, err
 	}
 	var state service.OAuthPoolState
