@@ -545,6 +545,7 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformHint") }}</p>
           <QwenPlatformNotice :user-id="authStore.user?.id" />
+          <NativeCNPlatformsNotice :user-id="authStore.user?.id" />
         </div>
         <!-- 从分组复制账号 -->
         <div v-if="!authStore.isSimpleMode && copyAccountsGroupOptions.length > 0">
@@ -2250,6 +2251,7 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformNotEditable") }}</p>
           <QwenPlatformNotice v-if="editForm.platform === 'qwen'" :user-id="authStore.user?.id" />
+          <NativeCNPlatformsNotice :user-id="authStore.user?.id" />
         </div>
         <template v-if="!authStore.isSimpleMode">
         <!-- 从分组复制账号（编辑时） -->
@@ -4428,6 +4430,7 @@
 </template>
 
 <script setup lang="ts">
+import NativeCNPlatformsNotice from '@/components/common/NativeCNPlatformsNotice.vue'
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";

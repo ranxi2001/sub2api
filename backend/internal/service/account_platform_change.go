@@ -33,11 +33,14 @@ func AccountPlatformPortableExtra(extra map[string]any) map[string]any {
 			out[key] = value
 		}
 	}
+	if policy, ok := extra["model_whitelist_auto_sync"].(map[string]any); ok && policy["enabled"] == false {
+		out["model_whitelist_auto_sync"] = map[string]any{"enabled": false}
+	}
 	return out
 }
 
 func portablePlatformCredentials(account *Account) map[string]any {
-	keys := []string{"api_key", "base_url"}
+	keys := []string{"api_key", "base_url", "model_mapping", "model_mapping_mode"}
 	if account.Type == AccountTypeServiceAccount {
 		keys = []string{"auth_mode", "api_key", "service_account_json", "service_account", "private_key", "project_id", "client_email", "location", "vertex_location", "tier_id"}
 	}
