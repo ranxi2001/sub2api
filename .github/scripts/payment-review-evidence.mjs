@@ -44,6 +44,7 @@ try{
   await page.getByRole('button',{name:'查看',exact:true}).first().click()
   await page.getByRole('dialog').waitFor()
   await page.getByRole('dialog').getByText('FIXTURE-PAYMENT-0042',{exact:true}).waitFor()
+  await page.waitForFunction(()=>{const overlay=document.querySelector('[role=dialog]');const panel=overlay?.querySelector('.modal-content');return panel && !overlay.classList.contains('modal-enter-active') && getComputedStyle(overlay).opacity==='1' && getComputedStyle(panel).opacity==='1' && panel.getBoundingClientRect().height>100})
   await page.screenshot({path:join(output,mode+'.png'),animations:'disabled'});manifest.images.push(mode+'.png')
  }
  await page.goto(url+'?mode=after',{waitUntil:'networkidle'})
