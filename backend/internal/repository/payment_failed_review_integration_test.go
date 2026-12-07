@@ -66,7 +66,7 @@ func TestVipCreditPaymentFailedCreateRetainsVerifiedPaymentForReview(t *testing.
 			instance, err := configSvc.CreateProviderInstance(ctx, service.CreateProviderInstanceRequest{
 				ProviderKey: payment.TypeBEpusdt, Name: "failed-create-synthetic", Enabled: true, SupportedTypes: []string{"usdc.base"},
 				Config: map[string]string{"apiBase": peer.URL, "apiToken": f.token, "currency": "CNY",
-					"notifyUrl": "https://synthetic.example/notify", "returnUrl": "https://synthetic.example/return"},
+					"notifyUrl": "https://synthetic.example/notify", "returnUrl": "https://synthetic.example/payment/result"},
 			})
 			require.NoError(t, err)
 			// The dedicated DB is shared by sequential scenarios; do not leave
@@ -91,15 +91,20 @@ func TestVipCreditPaymentFailedCreateRetainsVerifiedPaymentForReview(t *testing.
 			payments := service.NewPaymentService(f.client, registry, payment.NewDefaultLoadBalancer(f.client, nil), redeems, nil, configSvc, users, nil, nil)
 			response, err := payments.CreateOrder(ctx, service.CreateOrderRequest{
 				UserID: f.userID, Amount: 28.88, PaymentType: "usdc.base", OrderType: payment.OrderTypeBalance,
-				ReturnURL: "https://synthetic.example/return", SrcHost: "synthetic.example", ClientIP: "127.0.0.1",
+				ReturnURL: "https://synthetic.example/payment/result", SrcHost: "synthetic.example", ClientIP: "127.0.0.1",
 			})
 			require.Error(t, err)
 			require.Nil(t, response)
 			var outTradeNo string
 			select {
 			case outTradeNo = <-accepted:
-			case <-ctx.Done():
-				t.Fatal("provider never accepted the created order")
+			default:
+				t.Fatalf("provider never accepted the created order; CreateOrder error: %v", err)
+			}
+			if failure == "response_lost" {
+				require.ErrorContains(t, err, "bepusdt invalid response JSON")
+			} else {
+				require.ErrorContains(t, err, "update order with payment details: synthetic payment details save failure")
 			}
 			order, err := f.client.PaymentOrder.Query().Where(paymentorder.OutTradeNoEQ(outTradeNo)).Only(ctx)
 			require.NoError(t, err)
