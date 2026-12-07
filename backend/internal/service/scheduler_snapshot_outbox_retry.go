@@ -91,7 +91,7 @@ func (s *SchedulerSnapshotService) pollOutboxRetry(retries SchedulerOutboxRetryR
 	}
 	eventCtx, eventCancel := context.WithTimeout(context.Background(), outboxEventTimeout)
 	eventCtx = context.WithValue(eventCtx, schedulerOutboxRetryPublicationKey{}, true)
-	eventCtx = context.WithValue(eventCtx, schedulerOutboxRetrySimpleKey{}, s.isRunModeSimple())
+	eventCtx = context.WithValue(eventCtx, schedulerOutboxRetrySimpleKey{}, s.cfg.UsesSharedSimpleModePool())
 	var handleErr error
 	if retry.Event.EventType == SchedulerOutboxEventFullRebuild {
 		// Keep the authoritative-publication context and run after any earlier

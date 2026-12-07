@@ -101,7 +101,13 @@ func (p *anthropicNativeLinePump) nextOrClientGone(clientGone <-chan struct{}) (
 			return "", errAnthropicNativeStreamIdle
 		}
 	case <-clientGone:
-		return "", errAnthropicNativeClientGone
+		// Consume already-read terminal data before reporting a simultaneous disconnect.
+		select {
+		case ev, ok := <-p.events:
+			return p.deliver(ev, ok)
+		default:
+			return "", errAnthropicNativeClientGone
+		}
 	}
 }
 

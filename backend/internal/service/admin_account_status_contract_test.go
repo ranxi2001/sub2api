@@ -54,7 +54,7 @@ func TestAccountServiceEditRetainsStatusOwnership(t *testing.T) {
 			if explicit {
 				input.Status = &status
 			}
-			_, err := NewAccountService(r, nil).Update(WithPreservedAccountStatus(context.Background()), 7, input)
+			_, err := NewAccountService(r, nil, nil).Update(WithPreservedAccountStatus(context.Background()), 7, input)
 			require.NoError(t, err)
 			require.Equal(t, !explicit, PreserveAccountStatus(r.updateContext))
 		})
