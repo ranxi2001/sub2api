@@ -27,8 +27,8 @@ func securityPenaltyConfigValues(t *testing.T, cfg SecurityPenaltyConfig) map[st
 	raw, err := json.Marshal(cfg)
 	require.NoError(t, err)
 	return map[string]string{
-		SettingKeySecurityPenalty:         string(raw),
-		SettingKeyRiskControlEnabled:      "true",
+		SettingKeySecurityPenalty:          string(raw),
+		SettingKeyRiskControlEnabled:       "true",
 		SettingKeyCyberPolicyUserAllowlist: "8",
 	}
 }

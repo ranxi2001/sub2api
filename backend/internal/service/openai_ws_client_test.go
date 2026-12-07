@@ -176,8 +176,18 @@ func TestCoderOpenAIWSClientDialer_ProxyTransportTLSHandshakeTimeout(t *testing.
 	require.NotNil(t, transport)
 	require.Equal(t, 10*time.Second, transport.TLSHandshakeTimeout)
 	require.NotNil(t, transport.TLSClientConfig)
-	require.Same(t, openAIWSTLSSessionCache, transport.TLSClientConfig.ClientSessionCache)
+	require.NotNil(t, transport.TLSClientConfig.ClientSessionCache)
 	require.False(t, transport.TLSClientConfig.InsecureSkipVerify)
+
+	secondClient, err := impl.proxyHTTPClient("http://127.0.0.1:38081")
+	require.NoError(t, err)
+	require.NotNil(t, secondClient)
+
+	secondTransport, ok := secondClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	require.NotNil(t, secondTransport)
+	require.NotNil(t, secondTransport.TLSClientConfig)
+	require.Same(t, transport.TLSClientConfig.ClientSessionCache, secondTransport.TLSClientConfig.ClientSessionCache)
 }
 
 func TestCoderOpenAIWSClientConn_DoesNotSupportIdlePingWithoutReader(t *testing.T) {
