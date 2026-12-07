@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,44 +24,56 @@ func TestNativeCNCompatibleForwarding(t *testing.T) {
 	} {
 		for _, endpoint := range []string{"/v1/chat/completions", "/v1/responses"} {
 			for _, stream := range []bool{false, true} {
-				t.Run(tc.platform+endpoint+map[bool]string{false: "/buffered", true: "/stream"}[stream], func(t *testing.T) {
-					account := &Account{ID: 91, Platform: tc.platform, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
-						Credentials: map[string]any{"api_key": "fixture-key", "base_url": tc.base, "model_mapping": map[string]any{"public-qwen": tc.model}}}
-					response := `{"id":"chatcmpl-qwen","object":"chat.completion","model":"qwen3.8-max","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`
-					contentType := "application/json"
-					if stream {
-						contentType = "text/event-stream"
-						response = "data: " + `{"id":"chatcmpl-qwen","object":"chat.completion.chunk","model":"qwen3.8-max","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}` + "\n\ndata: " + `{"id":"chatcmpl-qwen","object":"chat.completion.chunk","model":"qwen3.8-max","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}` + "\n\ndata: [DONE]\n\n"
-					}
-					upstream := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{contentType}}, Body: io.NopCloser(strings.NewReader(response))}}
-					svc := &OpenAIGatewayService{cfg: deepSeekChatFallbackTestConfig(), httpUpstream: upstream}
-					body := `{"model":"public-qwen","messages":[{"role":"user","content":"hi"}],"stream":` + map[bool]string{false: "false", true: "true"}[stream] + `}`
-					if endpoint == "/v1/responses" {
-						body = `{"model":"public-qwen","input":"hi","stream":` + map[bool]string{false: "false", true: "true"}[stream] + `}`
-					}
-					recorder := httptest.NewRecorder()
-					c, _ := gin.CreateTestContext(recorder)
-					c.Request = httptest.NewRequest(http.MethodPost, endpoint, bytes.NewBufferString(body))
-					c.Request.Header.Set("Content-Type", "application/json")
-					var result *OpenAIForwardResult
-					var err error
-					if endpoint == "/v1/responses" {
-						result, err = svc.Forward(context.Background(), c, account, []byte(body))
-					} else {
-						result, err = svc.ForwardAsChatCompletions(context.Background(), c, account, []byte(body), "", "")
-					}
-					require.NoError(t, err)
-					require.NotNil(t, result)
-					require.Equal(t, tc.target, upstream.lastReq.URL.String())
-					require.Equal(t, "Bearer fixture-key", upstream.lastReq.Header.Get("Authorization"))
-					require.Equal(t, tc.model, gjson.GetBytes(upstream.lastBody, "model").String())
-					require.Equal(t, tc.platform, account.Platform)
-					require.Contains(t, recorder.Body.String(), "ok")
-				})
+				for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+					t.Run(fmt.Sprint(status)+tc.platform+endpoint+map[bool]string{false: "/buffered", true: "/stream"}[stream], func(t *testing.T) {
+						account := &Account{ID: 91, Platform: tc.platform, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+							Credentials: map[string]any{"api_key": "fixture-key", "base_url": tc.base, "model_mapping": map[string]any{"public-alias": tc.model}}}
+						response := `{"id":"chatcmpl-fixture","object":"chat.completion","model":"qwen3.8-max","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`
+						contentType := "application/json"
+						if stream {
+							contentType = "text/event-stream"
+							response = "data: " + `{"id":"chatcmpl-fixture","object":"chat.completion.chunk","model":"qwen3.8-max","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}` + "\n\ndata: " + `{"id":"chatcmpl-fixture","object":"chat.completion.chunk","model":"qwen3.8-max","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}` + "\n\ndata: [DONE]\n\n"
+						}
+						response = strings.ReplaceAll(response, "qwen3.8-max", tc.model)
+						if status != http.StatusOK {
+							response = `{"error":{"type":"invalid_request_error","message":"fixture rejection"}}`
+							contentType = "application/json"
+						}
+						upstream := &httpUpstreamRecorder{resp: &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{contentType}}, Body: io.NopCloser(strings.NewReader(response))}}
+						svc := &OpenAIGatewayService{cfg: deepSeekChatFallbackTestConfig(), httpUpstream: upstream}
+						body := `{"model":"public-alias","messages":[{"role":"user","content":"hi"}],"stream":` + map[bool]string{false: "false", true: "true"}[stream] + `}`
+						if endpoint == "/v1/responses" {
+							body = `{"model":"public-alias","input":"hi","stream":` + map[bool]string{false: "false", true: "true"}[stream] + `}`
+						}
+						recorder := httptest.NewRecorder()
+						c, _ := gin.CreateTestContext(recorder)
+						c.Request = httptest.NewRequest(http.MethodPost, endpoint, bytes.NewBufferString(body))
+						c.Request.Header.Set("Content-Type", "application/json")
+						var result *OpenAIForwardResult
+						var err error
+						if endpoint == "/v1/responses" {
+							result, err = svc.Forward(context.Background(), c, account, []byte(body))
+						} else {
+							result, err = svc.ForwardAsChatCompletions(context.Background(), c, account, []byte(body), "", "")
+						}
+						if status != http.StatusOK {
+							require.Error(t, err)
+							require.NotContains(t, recorder.Body.String(), "fixture-key")
+							require.Equal(t, tc.target, upstream.lastReq.URL.String())
+							return
+						}
+						require.NoError(t, err)
+						require.NotNil(t, result)
+						require.Equal(t, tc.target, upstream.lastReq.URL.String())
+						require.Equal(t, "Bearer fixture-key", upstream.lastReq.Header.Get("Authorization"))
+						require.Equal(t, tc.model, gjson.GetBytes(upstream.lastBody, "model").String())
+						require.Equal(t, tc.platform, account.Platform)
+						require.Contains(t, recorder.Body.String(), "ok")
+					})
+				}
 			}
 		}
 	}
-
 }
 
 func TestNativeCNPlatformsAPIKeyContract(t *testing.T) {
