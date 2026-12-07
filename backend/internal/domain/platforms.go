@@ -54,6 +54,7 @@ var platformList = []PlatformSpec{
 	{ID: PlatformMiMo, DisplayName: "MiMo", Gateway: PlatformGatewayOpenAI},
 	{ID: PlatformDoubao, DisplayName: "Doubao", Gateway: PlatformGatewayOpenAI},
 	{ID: PlatformHunyuan, DisplayName: "Hunyuan", Gateway: PlatformGatewayOpenAI},
+	{ID: PlatformOllamaCloud, DisplayName: "Ollama Cloud", Gateway: PlatformGatewayOpenAI},
 }
 
 var platformIndex = func() map[string]int {

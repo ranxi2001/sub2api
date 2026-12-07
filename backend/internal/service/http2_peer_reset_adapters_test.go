@@ -156,7 +156,7 @@ func TestHTTP2PeerResetBufferedBoundaries(t *testing.T) {
 				c.Request.URL.Path = "/v1/chat/completions"
 				_, err = svc.bufferRawChatCompletions(c, resp, account, "model", "model", "model", nil, nil, time.Now())
 			case "shared_chat_json":
-				_, _, err = svc.readCCUpstreamJSONResponse(c, resp, account, writeOpenAIResponsesFallbackError)
+				_, _, err = svc.readCCUpstreamJSONResponse(c, resp, account, "", writeOpenAIResponsesFallbackError)
 			}
 			require.Error(t, err)
 			_, marked := GetOpsStreamError(c)

@@ -113,7 +113,7 @@ func newCreditAdminFixture(t *testing.T, db *sql.DB, rdb *redis.Client, mode str
 	// Use the same provider as wire_gen: its transaction persists the admin
 	// adjustment and operation identity with AdjustBalance/SetBalance.
 	admin := service.ProvideAdminService(cfg, users, nil, nil, nil, keyRepo, repository.NewRedeemCodeRepository(client), nil,
-		nil, billing, nil, nil, keys, client, settings, nil, nil, nil, nil, nil, nil, nil, nil, lottery, nil)
+		nil, billing, nil, nil, keys, client, settings, nil, nil, nil, nil, nil, nil, nil, nil, lottery, nil, nil)
 	h := adminhandler.NewUserHandler(admin, nil, nil, cache, nil, nil, settings)
 	router := gin.New()
 	router.Use(gin.HandlerFunc(middleware.NewAdminAuthMiddleware(auth, service.NewUserService(users, nil, keys, cache), settings, nil)))

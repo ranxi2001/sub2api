@@ -124,7 +124,7 @@ func TestAccountExtraIntentServiceReadBeforeConcurrentCommit(t *testing.T) {
 						if extra != nil {
 							input.Extra = &extra
 						}
-						saved, err = service.NewAccountService(gate, nil).Update(ctx, account.ID, input)
+						saved, err = service.NewAccountService(gate, nil, nil).Update(ctx, account.ID, input)
 					}
 					require.NoError(t, err)
 					require.True(t, read)
@@ -177,7 +177,7 @@ func TestAccountExtraIntentExplicitServiceUpdates(t *testing.T) {
 					require.Equal(t, 1, result.Success)
 					require.Zero(t, result.Failed)
 				} else {
-					_, err = service.NewAccountService(repo, nil).Update(ctx, account.ID, service.UpdateAccountRequest{Extra: &extra})
+					_, err = service.NewAccountService(repo, nil, nil).Update(ctx, account.ID, service.UpdateAccountRequest{Extra: &extra})
 				}
 				require.NoError(t, err)
 				got, err := repo.GetByID(ctx, account.ID)

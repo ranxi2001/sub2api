@@ -50,6 +50,9 @@ func TestGeminiTextDeltaMatchesLegacy(t *testing.T) {
 }
 
 func TestGeminiTextDeltaIncrementalAllocationsStayLinear(t *testing.T) {
+	if runAllocationTestInSubprocess(t) {
+		return
+	}
 	// Distinct prefixes keep every chunk on the incremental path. Repeating
 	// one chunk would be deduplicated and would never grow the stored text.
 	chunks := make([]string, 2000)

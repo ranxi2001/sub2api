@@ -95,7 +95,7 @@ func gatewayAtomicWrite(ctx context.Context, route string, repo service.AdminAcc
 	credentials := map[string]any{"api_key": "replacement-synthetic-key"}
 	name := "gateway-atomic-edited"
 	if route == "account-service" {
-		_, err := service.NewAccountService(repo, groups).Update(ctx, id, service.UpdateAccountRequest{Name: &name, Credentials: &credentials, GroupIDs: &ids})
+		_, err := service.NewAccountService(repo, groups, nil).Update(ctx, id, service.UpdateAccountRequest{Name: &name, Credentials: &credentials, GroupIDs: &ids})
 		return gatewayAtomicResult{err: err}
 	}
 	admin := service.NewAdminService(nil, nil, groups, repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, integrationEntClient, nil, nil, nil, nil, nil, nil, nil, nil, nil)

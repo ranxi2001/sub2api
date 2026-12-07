@@ -1,0 +1,68 @@
+name: OAuth pool evidence recovery
+on:
+  pull_request:
+    paths:
+      - 'backend/internal/service/oauth_pool*'
+      - 'backend/internal/accounttimer/**'
+      - 'backend/internal/repository/oauth_pool*'
+      - '.github/scripts/oauth-pool-evidence.py'
+      - '.github/workflows/oauth-pool-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: oauth-pool-evidence-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  pool-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [red, green]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pool_fixture
+          POSTGRES_PASSWORD: pool_fixture
+          POSTGRES_DB: pool_evidence
+        ports: ['15432:5432']
+        options: >-
+          --health-cmd "pg_isready -U pool_fixture -d pool_evidence"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:8.4-alpine
+        ports: ['16379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      SUB2API_TEST_POSTGRES_DSN: 'postgres://pool_fixture:pool_fixture@127.0.0.1:15432/pool_evidence?sslmode=disable&TimeZone=UTC'
+      SUB2API_TEST_REDIS_URL: 'redis://127.0.0.1:16379/0'
+      CI: 'true'
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.EXPECTED_HEAD_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Historical RED or independent clean GREEN with identical PostgreSQL oracle
+        env:
+          EVIDENCE_DIR: ${{ runner.temp }}/oauth-pool-${{ matrix.phase }}-evidence
+        run: python3 .github/scripts/oauth-pool-evidence.py '${{ matrix.phase }}'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: oauth-pool-${{ matrix.phase }}-${{ env.EXPECTED_HEAD_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/oauth-pool-${{ matrix.phase }}-evidence
+          if-no-files-found: error
+          retention-days: 14
