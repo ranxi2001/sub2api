@@ -14,13 +14,13 @@
       </div>
     </div>
     <div class="signal-chart-grid">
-      <div class="signal-trend">
+      <div class="signal-trend" :class="{ 'signal-trend--empty': !loading && !trend.length }">
         <TokenUsageTrend :trend-data="trend" :loading="loading" :animation-duration="reducedMotion ? 0 : 180" />
       </div>
       <section class="signal-distribution" :aria-label="t('dashboard.modelDistribution')">
         <h2>{{ t('dashboard.modelDistribution') }}</h2>
         <div v-if="loading" class="signal-chart-overlay"><LoadingSpinner size="md" /></div>
-        <div class="signal-distribution-body">
+        <div v-if="models.length" class="signal-distribution-body">
           <div class="signal-doughnut">
             <Doughnut v-if="modelData" :data="modelData" :options="doughnutOptions" />
             <div v-else class="signal-chart-empty">{{ t('dashboard.noDataAvailable') }}</div>
@@ -48,6 +48,7 @@
             </table>
           </div>
         </div>
+        <div v-else class="signal-chart-empty signal-distribution-empty">{{ t('dashboard.noDataAvailable') }}</div>
       </section>
     </div>
   </section>
@@ -104,8 +105,8 @@ const doughnutOptions = computed(() => ({
 </script>
 
 <style scoped>
-.signal-charts { margin-top: 12px; border-top: 1px solid var(--signal-line, var(--dashboard-line)); }
-.signal-chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 0; }
+.signal-charts { min-width: 0; }
+.signal-chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; border: 1px solid var(--signal-line, var(--dashboard-line)); border-radius: 10px; background: var(--signal-surface, var(--dashboard-surface)); }
 .signal-date-control, .signal-chart-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .signal-date-control > span, .signal-chart-actions label { font-size: 12px; color: var(--signal-muted, var(--dashboard-muted)); flex-shrink: 0; }
 .signal-granularity { width: 108px; }
@@ -113,8 +114,8 @@ const doughnutOptions = computed(() => ({
 .signal-refresh:hover { color: var(--signal-accent, var(--dashboard-accent)); }
 .signal-refresh:focus-visible { outline: 2px solid var(--signal-accent, var(--dashboard-accent)); outline-offset: 3px; }
 .signal-refresh:disabled { opacity: .45; cursor: wait; }
-.signal-chart-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--signal-line, var(--dashboard-line)); }
-.signal-trend, .signal-distribution { min-width: 0; background: var(--signal-surface, var(--dashboard-surface)); }
+.signal-chart-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; }
+.signal-trend, .signal-distribution { border: 1px solid var(--signal-line, var(--dashboard-line)); border-radius: 10px; overflow: hidden; min-width: 0; background: var(--signal-surface, var(--dashboard-surface)); }
 .signal-trend :deep(.card) { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 16px; }
 .signal-trend :deep(h3), .signal-distribution h2 { margin: 0 0 18px; font-size: 14px; font-weight: 600; color: var(--signal-text, var(--dashboard-text)); }
 .signal-trend :deep(.h-48) { height: 240px; }
@@ -130,7 +131,7 @@ const doughnutOptions = computed(() => ({
 .signal-model-table th:first-child { text-align: left; padding-left: 0; }
 .signal-model-table td { border-top: 1px solid var(--signal-line, var(--dashboard-line)); padding: 7px 8px; text-align: right; white-space: nowrap; }
 .signal-model-table td.signal-model-name { max-width: 160px; text-align: left; padding-left: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
-.signal-model-cost { color: var(--signal-amber, var(--dashboard-amber)); }
+.signal-model-cost { color: var(--signal-text, var(--dashboard-text)); }
 .signal-model-standard { color: var(--signal-muted, var(--dashboard-muted)); }
 @media (max-width: 1200px) {
   .signal-chart-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -146,4 +147,6 @@ const doughnutOptions = computed(() => ({
   .signal-trend :deep(.card), .signal-distribution { padding: 14px 10px; }
   .signal-trend :deep(.h-48) { height: 250px; }
 }
+.signal-trend--empty :deep(.h-48) { height: 140px; }
+.signal-distribution-empty { min-height: 140px; }
 </style>
