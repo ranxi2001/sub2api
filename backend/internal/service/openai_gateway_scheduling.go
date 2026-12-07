@@ -183,6 +183,7 @@ func (s *OpenAIGatewayService) GenerateSessionHash(c *gin.Context, body []byte) 
 		}
 		currentHash, legacyHash := deriveOpenAISessionHashes(sessionID)
 		attachOpenAILegacySessionHashToGin(c, legacyHash)
+		c.Set("openai_auth_connection_session_hash", currentHash)
 		return currentHash
 	}
 	if len(body) == 0 {

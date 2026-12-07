@@ -60,7 +60,7 @@ app.use(createRouter({history:createMemoryHistory(),routes:[{path:'/:pathMatch(.
  await page.getByRole('button').filter({hasText:'月度信用'}).first().click()
  await credit.scrollIntoViewIfNeeded(); await page.screenshot({path:join(output,'ollama-credits.png')})
  await page.locator('html').evaluate(el=>el.classList.add('dark')); await page.screenshot({path:join(output,'ollama-credits-dark.png')})
- await page.setViewportSize({width:430,height:950}); await page.screenshot({path:join(output,'ollama-credits-mobile.png')})
+ await page.setViewportSize({width:430,height:950}); await credit.scrollIntoViewIfNeeded(); await page.screenshot({path:join(output,'ollama-credits-mobile.png')})
  await page.goto(url); await page.setViewportSize({width:1440,height:1100})
  await page.getByRole('button',{name:'OpenAI',exact:true}).click()
  await page.locator('[data-testid="create-codex-request-compression-toggle"]').scrollIntoViewIfNeeded()
