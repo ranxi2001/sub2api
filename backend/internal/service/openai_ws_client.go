@@ -34,21 +34,7 @@ const (
 	openAIWSProxyClientCacheIdleTTL           = 15 * time.Minute
 )
 
-var (
-	openAIWSTLSSessionCache = tls.NewLRUClientSessionCache(1024)
-	openAIWSDirectHTTPClient = &http.Client{
-		Transport: &http.Transport{
-			DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
-			TLSClientConfig:     &tls.Config{ClientSessionCache: openAIWSTLSSessionCache},
-			ReadBufferSize:      32 * 1024,
-			WriteBufferSize:     32 * 1024,
-			MaxIdleConns:        openAIWSProxyTransportMaxIdleConns,
-			MaxIdleConnsPerHost: openAIWSProxyTransportMaxIdleConnsPerHost,
-			IdleConnTimeout:     openAIWSProxyTransportIdleConnTimeout,
-			TLSHandshakeTimeout: 10 * time.Second,
-		},
-	}
-)
+var openAIWSTLSSessionCache = tls.NewLRUClientSessionCache(1024)
 
 type OpenAIWSTransportMetricsSnapshot struct {
 	ProxyClientCacheHits   int64   `json:"proxy_client_cache_hits"`
@@ -199,13 +185,13 @@ func (d *coderOpenAIWSClientDialer) Dial(
 			return nil, 0, nil, err
 		}
 		opts.HTTPClient = proxyClient
-	} else {
-		opts.HTTPClient = openAIWSDirectHTTPClient
 	}
+	// With no selected proxy, let coder/websocket use the current DefaultClient
+	// so custom clients, DefaultTransport, and environment proxies keep working.
 	if regionalEligible && d.upstreamRoutes != nil {
 		base := opts.HTTPClient
 		if base == nil {
-			base = openAIWSDirectHTTPClient
+			base = http.DefaultClient
 		}
 		clone := *base
 		clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {

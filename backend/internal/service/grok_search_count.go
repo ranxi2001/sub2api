@@ -75,12 +75,7 @@ func grokSearchCountFromUsage(usage gjson.Result) (int, bool) {
 // grokSearchCountWithTerminalUsage returns xAI's usage-reported count when data
 // is a terminal stream event carrying server_side_tool_usage_details (the
 // request total per the xAI X Search docs), else keeps the running total.
-var (
-	grokServerSideToolUsageBytes = []byte("server_side_tool_usage_details")
-	grokSearchMarkerBytes        = []byte("search")
-	grokCustomToolCallBytes      = []byte("custom_tool_call")
-	grokFunctionCallBytes        = []byte("function_call")
-)
+var grokServerSideToolUsageBytes = []byte("server_side_tool_usage_details")
 
 func grokSearchCountWithTerminalUsage(total int, data []byte) int {
 	if len(data) == 0 || !bytes.Contains(data, grokServerSideToolUsageBytes) {

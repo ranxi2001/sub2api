@@ -161,7 +161,11 @@ func (s *SecurityPenaltyService) GetConfig(ctx context.Context) (SecurityPenalty
 	if err != nil {
 		return SecurityPenaltyConfig{}, err
 	}
-	return res.(SecurityPenaltyConfig), nil
+	cfg, ok := res.(SecurityPenaltyConfig)
+	if !ok {
+		return SecurityPenaltyConfig{}, errors.New("unexpected security penalty config type")
+	}
+	return cfg, nil
 }
 
 func (s *SecurityPenaltyService) SaveConfig(ctx context.Context, cfg SecurityPenaltyConfig) (SecurityPenaltyConfig, error) {

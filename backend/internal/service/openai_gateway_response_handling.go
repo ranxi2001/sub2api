@@ -2527,12 +2527,12 @@ func extractCodexFinalResponse(body string) ([]byte, bool) {
 }
 
 var (
-	sseImageGenCallBytes          = []byte("image_generation_call")
-	sseOutputItemDoneBytes        = []byte("response.output_item.done")
-	sseResponseCompletedBytes     = []byte("response.completed")
-	sseResponseDoneBytes          = []byte("response.done")
-	sseResponseIncompleteBytes    = []byte("response.incomplete")
-	sseResponseCancelBytes        = []byte("response.cancel")
+	sseImageGenCallBytes       = []byte("image_generation_call")
+	sseOutputItemDoneBytes     = []byte("response.output_item.done")
+	sseResponseCompletedBytes  = []byte("response.completed")
+	sseResponseDoneBytes       = []byte("response.done")
+	sseResponseIncompleteBytes = []byte("response.incomplete")
+	sseResponseCancelBytes     = []byte("response.cancel")
 )
 
 func normalizeCompletedImageGenerationStatus(data []byte) ([]byte, bool) {

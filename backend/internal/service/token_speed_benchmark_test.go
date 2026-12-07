@@ -96,10 +96,10 @@ func BenchmarkClaudeCodeValidatorBestSimilarity(b *testing.B) {
 func BenchmarkOpenAISSEReadPump1000Tokens(b *testing.B) {
 	var streamBuf bytes.Buffer
 	for i := 0; i < 1000; i++ {
-		streamBuf.WriteString("event: response.output_text.delta\n")
-		streamBuf.WriteString("data: ")
-		streamBuf.Write(benchOpenAIDeltaPayload)
-		streamBuf.WriteString("\n\n")
+		_, _ = streamBuf.WriteString("event: response.output_text.delta\n")
+		_, _ = streamBuf.WriteString("data: ")
+		_, _ = streamBuf.Write(benchOpenAIDeltaPayload)
+		_, _ = streamBuf.WriteString("\n\n")
 	}
 	raw := streamBuf.Bytes()
 	ctx := context.Background()

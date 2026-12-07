@@ -339,6 +339,8 @@ func normalizePrompt(text string) string {
 // diceCoefficient 计算两个字符串的 Dice 系数（Sørensen–Dice coefficient）
 // 这是 string-similarity 库使用的算法
 // 公式: 2 * |intersection| / (|bigrams(a)| + |bigrams(b)|)
+//
+//nolint:unused // Retained for the unit-tagged Dice compatibility tests.
 func diceCoefficient(a, b string) float64 {
 	if a == b {
 		return 1.0
@@ -400,6 +402,8 @@ func getPackedBigrams(s string) (map[uint64]int, int) {
 }
 
 // getBigrams 获取字符串的所有 bigrams（相邻字符对）
+//
+//nolint:unused // Retain the legacy string-key helper alongside the Dice compatibility path.
 func getBigrams(s string) map[string]int {
 	bigrams := make(map[string]int)
 	runes := []rune(strings.ToLower(s))
