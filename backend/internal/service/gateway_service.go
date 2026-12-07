@@ -1780,11 +1780,7 @@ func availableModelsFromAccounts(accounts []Account, groupID *int64, platform st
 // 这里传入全部可承接请求的具体平台，与旧 ListSchedulableByGroupID 的扫描范围
 // 保持一致，组隔离由该查询的 groupID 维度保证。
 func compositeOwnershipQueryPlatforms() []string {
-	return []string{
-		PlatformAnthropic, PlatformOpenAI, PlatformGemini, PlatformAntigravity, PlatformGrok,
-		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo,
-		PlatformTypeSafe, PlatformOllamaCloud,
-	}
+	return domain.ConcretePlatformIDs()
 }
 
 // resolveCompositeModelOwnership 基于持久化配置判断一个公开模型由组内哪些平台
