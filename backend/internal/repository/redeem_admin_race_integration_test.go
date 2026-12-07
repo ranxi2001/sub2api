@@ -51,6 +51,10 @@ func TestRedeemAdminMutationAfterCommittedRedemptionPreservesHistory(t *testing.
 			for _, code := range []*service.RedeemCode{target, removable, neighbor} {
 				require.NoError(t, base.Create(ctx, code))
 			}
+			// Compare persisted DTOs so PostgreSQL timestamp precision and the
+			// loss of Go's monotonic clock do not look like a neighbor mutation.
+			neighbor, err = base.GetByID(ctx, neighbor.ID)
+			require.NoError(t, err)
 			barrier := &redeemAdminReadBarrier{RedeemCodeRepository: base, targetID: target.ID, entered: make(chan struct{}), release: make(chan struct{})}
 			admin := service.NewAdminService(nil, nil, nil, nil, nil, nil, barrier, nil, nil, nil, nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			deleteService := service.NewRedeemService(barrier, nil, nil, nil, nil, client, nil, nil)
