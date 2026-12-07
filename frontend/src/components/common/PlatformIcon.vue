@@ -49,7 +49,7 @@
     <path d="M0 5H1V1H2V2H3V3H4V2H5V1H6V5H7V6H4V5H3V4H2V5H3V6H0Z M4 4V5H5V4Z" />
   </svg>
   <!-- Letter marks distinguish platforms without implying an official logo. -->
-  <svg v-else-if="['mimo', 'doubao', 'hunyuan'].includes(platform)" :class="sizeClass" viewBox="0 0 24 24" fill="currentColor" :aria-label="platform">
+  <svg v-else-if="['mimo', 'doubao', 'hunyuan'].includes(platform || '')" :class="sizeClass" viewBox="0 0 24 24" fill="currentColor" :aria-label="platform">
     <rect x="1" y="1" width="22" height="22" rx="6" fill="currentColor" opacity="0.15" />
     <text x="12" y="16.5" text-anchor="middle" font-size="14" font-weight="700">{{ platform === 'mimo' ? 'M' : platform === 'doubao' ? 'D' : 'H' }}</text>
   </svg>
