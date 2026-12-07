@@ -1293,12 +1293,14 @@ func (c *concurrencyCache) APIKeySlotTTL() time.Duration {
 // admin deletion must not be undone by a late heartbeat.
 var refreshAPIKeySlotScript = redis.NewScript(`
 	redis.replicate_commands()
+	local ttl = tonumber(ARGV[1])
+	local now = tonumber(redis.call('TIME')[1])
+	redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
 	if redis.call('ZSCORE', KEYS[1], ARGV[2]) == false then
 		return 0
 	end
-	local now = redis.call('TIME')
-	redis.call('ZADD', KEYS[1], 'XX', tonumber(now[1]), ARGV[2])
-	redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+	redis.call('ZADD', KEYS[1], 'XX', now, ARGV[2])
+	redis.call('EXPIRE', KEYS[1], ttl)
 	return 1
 `)
 

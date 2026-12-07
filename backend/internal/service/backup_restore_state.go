@@ -17,25 +17,28 @@ func (s *BackupService) beginBackupRestore(ctx context.Context, id string) (*Bac
 	if err != nil {
 		return nil, err
 	}
+	var targetIdx = -1
 	for i := range records {
-		if records[i].ID != id {
-			continue
-		}
-		if records[i].Status != "completed" {
-			return nil, infraerrors.BadRequest("BACKUP_NOT_COMPLETED", "can only restore from a completed backup")
-		}
 		if records[i].RestoreStatus == "running" {
 			return nil, ErrRestoreInProgress
 		}
-		records[i].RestoreStatus = "running"
-		records[i].RestoreStartedAt = time.Now().Format(time.RFC3339)
-		records[i].RestoreError = ""
-		if err := s.saveRecordsLocked(ctx, records); err != nil {
-			return nil, err
+		if records[i].ID == id {
+			targetIdx = i
 		}
-		return &records[i], nil
 	}
-	return nil, ErrBackupNotFound
+	if targetIdx < 0 {
+		return nil, ErrBackupNotFound
+	}
+	if records[targetIdx].Status != "completed" {
+		return nil, infraerrors.BadRequest("BACKUP_NOT_COMPLETED", "can only restore from a completed backup")
+	}
+	records[targetIdx].RestoreStatus = "running"
+	records[targetIdx].RestoreStartedAt = time.Now().Format(time.RFC3339)
+	records[targetIdx].RestoreError = ""
+	if err := s.saveRecordsLocked(ctx, records); err != nil {
+		return nil, err
+	}
+	return &records[targetIdx], nil
 }
 
 // Failed/panicked restores must not resurrect a removed record. A successful
@@ -56,7 +59,7 @@ func (s *BackupService) saveRestoreRecord(ctx context.Context, record *BackupRec
 			continue
 		}
 		if records[i].RestoreStartedAt != record.RestoreStartedAt &&
-			(record.RestoreStatus != "completed" || (records[i].RestoreStatus == "running" && records[i].RestoreStartedAt != "")) {
+			(record.RestoreStatus != "completed" || records[i].RestoreStartedAt != "") {
 			return infraerrors.Conflict("BACKUP_RESTORE_STATE_CHANGED", "a newer restore operation owns this backup")
 		}
 		if record.RestoreStatus == "completed" {

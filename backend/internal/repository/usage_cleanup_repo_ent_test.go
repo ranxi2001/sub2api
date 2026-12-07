@@ -90,9 +90,32 @@ func TestUsageCleanupRepositoryEntGetStatusAndProgress(t *testing.T) {
 	_, err = repo.GetTaskStatus(context.Background(), task.ID+99)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 
-	require.NoError(t, repo.UpdateTaskProgress(context.Background(), task.ID, 42))
+	// Non-running tasks must ignore progress updates.
+	require.NoError(t, repo.UpdateTaskProgress(context.Background(), task.ID, 10))
 	loaded, err := client.UsageCleanupTask.Get(context.Background(), task.ID)
 	require.NoError(t, err)
+	require.Equal(t, int64(0), loaded.DeletedRows)
+
+	_, err = client.UsageCleanupTask.Update().
+		Where(dbusagecleanuptask.IDEQ(task.ID)).
+		SetStatus(service.UsageCleanupStatusRunning).
+		Save(context.Background())
+	require.NoError(t, err)
+
+	require.NoError(t, repo.UpdateTaskProgress(context.Background(), task.ID, 42))
+	loaded, err = client.UsageCleanupTask.Get(context.Background(), task.ID)
+	require.NoError(t, err)
+	require.Equal(t, int64(42), loaded.DeletedRows)
+
+	// Once canceled, late worker MarkTaskSucceeded/MarkTaskFailed must not overwrite terminal status.
+	ok, err := repo.CancelTask(context.Background(), task.ID, 7)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, repo.MarkTaskSucceeded(context.Background(), task.ID, 99))
+	require.NoError(t, repo.MarkTaskFailed(context.Background(), task.ID, 99, "late error"))
+	loaded, err = client.UsageCleanupTask.Get(context.Background(), task.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.UsageCleanupStatusCanceled, loaded.Status)
 	require.Equal(t, int64(42), loaded.DeletedRows)
 }
 

@@ -258,3 +258,8 @@ tools/local-worker/
 
 !docs/smart-ops-retirement.md
 !docs/upstream-rejection-matcher.md
+
+# TLA+ formal verification models and documentation
+!docs/formal-verification/
+!docs/formal-verification/**
+/docs/formal-verification/states/

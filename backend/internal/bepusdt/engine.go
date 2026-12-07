@@ -32,14 +32,16 @@ import (
 
 var runtime struct {
 	sync.Mutex
-	ready  bool
-	cancel context.CancelFunc
-	lock   *flock.Flock
+	ready   bool
+	stopped bool
+	cancel  context.CancelFunc
+	lock    *flock.Flock
 }
 
 var dataRoot atomic.Value
 var probeOnCreate atomic.Bool
 var errEngineInUse = errors.New("built-in BEpusdt data is already in use by another Sub2API process")
+var errEngineStopped = errors.New("built-in BEpusdt engine has been stopped")
 
 func SetDataDir(dir string) { dataRoot.Store(dir) }
 
@@ -57,12 +59,15 @@ func DataDir() string {
 // Resume restarts persisted scanning after a server restart. Fresh deployments
 // remain idle until an administrator opens the built-in payment configuration.
 func Resume() error {
-	if _, err := os.Stat(filepath.Join(DataDir(), "sqlite.db")); os.IsNotExist(err) {
-		return nil
-	}
 	// A standby can serve other APIs while the active process owns collection.
 	runtime.Lock()
 	defer runtime.Unlock()
+	if runtime.stopped {
+		return errEngineStopped
+	}
+	if _, err := os.Stat(filepath.Join(DataDir(), "sqlite.db")); os.IsNotExist(err) {
+		return nil
+	}
 	if runtime.ready {
 		return nil
 	}
@@ -72,6 +77,9 @@ func Resume() error {
 func Ensure() error {
 	runtime.Lock()
 	defer runtime.Unlock()
+	if runtime.stopped {
+		return errEngineStopped
+	}
 	if runtime.ready {
 		return nil
 	}
@@ -177,6 +185,8 @@ func initialize(dir string, scan bool) error {
 func Stop() {
 	runtime.Lock()
 	defer runtime.Unlock()
+	runtime.stopped = true
+	runtime.ready = false
 	if runtime.cancel != nil {
 		runtime.cancel()
 	}

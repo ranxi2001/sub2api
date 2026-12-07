@@ -312,12 +312,14 @@ func releaseOrderCoupon(ctx context.Context, db coupon.DB, oid int64) error {
 	return err
 }
 func (s *PaymentService) releaseFailedOrderCoupon(ctx context.Context, oid int64) error {
-	tx, err := s.entClient.Tx(ctx)
+	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	tx, err := s.entClient.Tx(releaseCtx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `SELECT status,paid_at FROM payment_orders WHERE id=$1 FOR UPDATE`, oid)
+	rows, err := tx.QueryContext(releaseCtx, `SELECT status,paid_at FROM payment_orders WHERE id=$1 FOR UPDATE`, oid)
 	if err != nil {
 		return err
 	}
@@ -338,10 +340,10 @@ func (s *PaymentService) releaseFailedOrderCoupon(ctx context.Context, oid int64
 		return err
 	}
 	if paid == nil && (status == OrderStatusFailed || status == OrderStatusPending) {
-		if _, err = tx.PaymentOrder.UpdateOneID(oid).SetStatus(OrderStatusFailed).Save(ctx); err != nil {
+		if _, err = tx.PaymentOrder.UpdateOneID(oid).SetStatus(OrderStatusFailed).Save(releaseCtx); err != nil {
 			return err
 		}
-		if err = releaseOrderCoupon(ctx, tx.Client(), oid); err != nil {
+		if err = releaseOrderCoupon(releaseCtx, tx.Client(), oid); err != nil {
 			return err
 		}
 	}
@@ -385,7 +387,7 @@ func consumeOrderCoupon(ctx context.Context, db coupon.DB, o *dbent.PaymentOrder
 	if err != nil {
 		return err
 	}
-	if c.Status == "available" || ((c.Status == "reserved" || c.Status == "used") && c.OrderID != nil && *c.OrderID == o.ID) {
+	if (c.Status == "available" && c.ExpiresAt.After(time.Now())) || ((c.Status == "reserved" || c.Status == "used") && c.OrderID != nil && *c.OrderID == o.ID) {
 		if _, err = db.ExecContext(ctx, `UPDATE user_recharge_coupons SET status='used',order_id=$2,used_at=NOW() WHERE id=$1`, cid, o.ID); err != nil {
 			return err
 		}

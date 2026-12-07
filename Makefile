@@ -189,6 +189,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/auth/__tests__/WechatCallbackView.spec.ts \
 	src/views/user/__tests__/PaymentView.spec.ts \
 	src/views/user/__tests__/PaymentResultView.spec.ts \
+	src/views/admin/orders/__tests__/AdminOrdersView.recoveryReview.spec.ts \
 	src/views/user/__tests__/ChannelStatusView.mode.spec.ts \
 	src/components/user/UserAutoCredit.spec.ts \
 	src/views/user/__tests__/RedeemView.spec.ts \

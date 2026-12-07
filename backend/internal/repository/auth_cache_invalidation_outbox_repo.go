@@ -92,7 +92,7 @@ func (r *authCacheInvalidationOutboxRepository) ScheduleSecondPass(ctx context.C
 func (r *authCacheInvalidationOutboxRepository) DeleteClaimed(ctx context.Context, id int64, workerID string) error {
 	result, err := r.db.ExecContext(ctx, `
 		DELETE FROM auth_cache_invalidation_outbox
-		WHERE id = $1 AND claimed_by = $2
+		WHERE id = $1 AND claimed_by = $2 AND delivery_stage = 1
 	`, id, workerID)
 	if err != nil {
 		return err

@@ -1202,27 +1202,7 @@ func (s *TokenRefreshService) postRefreshActions(ctx context.Context, account *A
 	}
 	// 刷新成功后只清除凭据型 401 临时不可调度状态。Grok 推理 403 等非凭据
 	// 冷却不能被一次 token refresh 意外解除。
-	if s.grokRefreshClearsTempUnschedulable(ctx, account) {
-		if clearErr := s.accountRepo.ClearTempUnschedulable(ctx, account.ID); clearErr != nil {
-			slog.Warn("token_refresh.clear_temp_unschedulable_failed",
-				"account_id", account.ID,
-				"error", clearErr,
-			)
-		} else {
-			slog.Info("token_refresh.cleared_temp_unschedulable", "account_id", account.ID)
-			s.notifyAccountSchedulingBlockCleared(account.ID)
-			// 缓存清理发生在持久状态清理成功之后。现有仓库没有按原因比较的
-			// 条件清理接口，因此这里不能防止清理与并发新 403 写入之间的竞态。
-			if s.tempUnschedCache != nil {
-				if clearErr := s.tempUnschedCache.DeleteTempUnsched(ctx, account.ID); clearErr != nil {
-					slog.Warn("token_refresh.clear_temp_unsched_cache_failed",
-						"account_id", account.ID,
-						"error", clearErr,
-					)
-				}
-			}
-		}
-	}
+	s.clearRefreshedCredentialCooldown(ctx, account)
 	s.postRefreshStateSync(ctx, account)
 	// OpenAI OAuth: 刷新成功后，检查是否已设置 privacy_mode，未设置则尝试关闭训练数据共享
 	s.ensureOpenAIPrivacy(ctx, account)
@@ -1234,22 +1214,68 @@ func (s *TokenRefreshService) postRefreshActions(ctx context.Context, account *A
 	}
 }
 
-func (s *TokenRefreshService) grokRefreshClearsTempUnschedulable(ctx context.Context, account *Account) bool {
+// Optional capabilities fail closed for implementations without atomic deletion.
+type refreshCooldownRepository interface {
+	ClearTempUnschedulableIfMatch(context.Context, int64, time.Time, string) (bool, error)
+}
+type refreshCooldownCache interface {
+	DeleteTempUnschedIfMatch(context.Context, int64, *TempUnschedState) error
+}
+
+func (s *TokenRefreshService) clearRefreshedCredentialCooldown(ctx context.Context, account *Account) {
 	if account == nil || account.TempUnschedulableUntil == nil || !time.Now().Before(*account.TempUnschedulableUntil) {
-		return false
+		return
 	}
-	if account.Platform != PlatformGrok {
+	clearable := isOAuthRefreshClearableTempReason(account.TempUnschedulableReason)
+	if account.Platform == PlatformGrok {
+		clearable = isGrokCredentialUnauthorizedTempReason(account.TempUnschedulableReason)
+	}
+	if !clearable {
+		return
+	}
+	repo, ok := s.accountRepo.(refreshCooldownRepository)
+	if !ok {
+		return
+	}
+	// Snapshot the cache before the database CAS; never delete a newer entry.
+	var cached *TempUnschedState
+	if s.tempUnschedCache != nil {
+		cached, _ = s.tempUnschedCache.GetTempUnsched(ctx, account.ID)
+	}
+	cleared, err := repo.ClearTempUnschedulableIfMatch(ctx, account.ID, *account.TempUnschedulableUntil, account.TempUnschedulableReason)
+	if err != nil {
+		slog.Warn("token_refresh.clear_temp_unschedulable_failed", "account_id", account.ID, "error", err)
+		return
+	}
+	if !cleared {
+		return
+	}
+	if cache, ok := s.tempUnschedCache.(refreshCooldownCache); ok && cached != nil && cached.StatusCode == http.StatusUnauthorized && cached.UntilUnix == account.TempUnschedulableUntil.Unix() {
+		if err := cache.DeleteTempUnschedIfMatch(ctx, account.ID, cached); err != nil {
+			slog.Warn("token_refresh.clear_temp_unsched_cache_failed", "account_id", account.ID, "error", err)
+		}
+	}
+	slog.Info("token_refresh.cleared_temp_unschedulable", "account_id", account.ID)
+	s.notifyAccountSchedulingBlockCleared(account.ID)
+}
+
+func isOAuthRefreshClearableTempReason(reason string) bool {
+	trimmed := strings.TrimSpace(reason)
+	if trimmed == "" {
 		return true
 	}
-	current := account
-	if s != nil && s.accountRepo != nil {
-		latest, err := s.accountRepo.GetByID(ctx, account.ID)
-		if err != nil || latest == nil {
-			return false
-		}
-		current = latest
+	var state TempUnschedState
+	if err := json.Unmarshal([]byte(trimmed), &state); err == nil {
+		return state.StatusCode == http.StatusUnauthorized
 	}
-	return isGrokCredentialUnauthorizedTempReason(current.TempUnschedulableReason)
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "token") && strings.Contains(lower, "refresh") {
+		return true
+	}
+	if strings.Contains(lower, "unauthorized") || strings.Contains(lower, "oauth") {
+		return true
+	}
+	return false
 }
 
 func isGrokCredentialUnauthorizedTempReason(reason string) bool {
