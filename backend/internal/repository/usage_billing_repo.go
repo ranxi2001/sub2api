@@ -246,6 +246,23 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 	if cmd.MonetaryVersion >= 2 {
 		result, err = applyOwnedBatchImageMoney(ctx, tx, cmd, operation, apply)
 	} else {
+		// Serialize legacy finalization before reading the opposite dedup claim.
+		// The same user lock is used by owned holds, including legacy/v2 races.
+		var userID int64
+		if err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE", cmd.UserID).Scan(&userID); err != nil {
+			return nil, err
+		}
+		if operation == "hold" && cmd.BatchID != "" {
+			for _, terminalID := range []string{service.BatchImageReleaseRequestID(cmd.BatchID), service.BatchImageCaptureRequestID(cmd.BatchID)} {
+				terminal, terminalErr := batchImageHoldClaimExists(ctx, tx, terminalID, cmd.APIKeyID)
+				if terminalErr != nil {
+					return nil, terminalErr
+				}
+				if terminal {
+					return nil, service.ErrUsageBillingRequestConflict
+				}
+			}
+		}
 		var owned bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM batch_image_money_holds WHERE batch_id=$1 AND api_key_id=$2)`, cmd.BatchID, cmd.APIKeyID).Scan(&owned); err != nil {
 			return nil, err
@@ -418,6 +435,22 @@ func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 	if cmd.ActualAmount-cmd.HoldAmount > 0.00000001 {
 		return nil, service.ErrBatchImageSettlementCostExceedsHold
 	}
+	if cmd.BatchID != "" {
+		held, heldErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageHoldRequestID(cmd.BatchID), cmd.APIKeyID)
+		if heldErr != nil {
+			return nil, heldErr
+		}
+		if !held {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
+		released, relErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageReleaseRequestID(cmd.BatchID), cmd.APIKeyID)
+		if relErr != nil {
+			return nil, relErr
+		}
+		if released {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
+	}
 	var balance, frozen float64
 	err := tx.QueryRowContext(ctx, `
 		UPDATE users
@@ -456,6 +489,15 @@ func releaseUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 	if !held {
 		logger.LegacyPrintf("repository.usage_billing", "[BatchImage] release skipped, hold was never reserved: batch=%s", cmd.BatchID)
 		return &service.BatchImageBalanceHoldResult{}, nil
+	}
+	if cmd.BatchID != "" {
+		captured, capErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageCaptureRequestID(cmd.BatchID), cmd.APIKeyID)
+		if capErr != nil {
+			return nil, capErr
+		}
+		if captured {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
 	}
 	var balance, frozen float64
 	err := tx.QueryRowContext(ctx, `

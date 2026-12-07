@@ -61,6 +61,7 @@
 
     <!-- Order Detail Dialog -->
     <BaseDialog :show="showDetailDialog" :title="t('payment.admin.orderDetail')" width="wide" @close="showDetailDialog = false">
+      <p v-if="selectedOrder?.payment_review_required" class="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-700 dark:bg-dark-800 dark:text-amber-400">{{ t('payment.admin.paymentReviewConfirm') }}</p>
       <div v-if="selectedOrder?.coupon" class="mb-4 rounded-lg bg-primary-50 p-3 text-sm dark:bg-dark-800">
         {{ selectedOrder.coupon.name }} · {{ t('coupon.discount') }} {{ selectedOrder.currency }} {{ selectedOrder.coupon.discount_amount }} · {{ t('coupon.couponBonus') }} USD {{ selectedOrder.coupon.bonus_amount }}
         <p v-if="selectedOrder.coupon.review_required" class="mt-2 text-amber-600">{{ t('coupon.honorConfirm') }}</p>
@@ -239,8 +240,9 @@ async function handleCancelOrder(order: PaymentOrder) {
 }
 
 async function handleRetryOrder(order: PaymentOrder) {
-  const confirmedReview = Boolean(order.coupon?.review_required)
-  if (confirmedReview && !window.confirm(t('coupon.honorConfirm'))) return
+  const confirmedReview = Boolean(order.payment_review_required || order.coupon?.review_required)
+  const confirmationKey = order.payment_review_required ? 'payment.admin.paymentReviewConfirm' : 'coupon.honorConfirm'
+  if (confirmedReview && !window.confirm(t(confirmationKey))) return
   try { await adminPaymentAPI.retryRecharge(order.id, confirmedReview); appStore.showSuccess(t('payment.admin.retrySuccess')); loadOrders() }
   catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
 }

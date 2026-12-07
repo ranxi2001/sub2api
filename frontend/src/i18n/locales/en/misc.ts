@@ -587,6 +587,7 @@ export default {
       orderCancelled: 'Order Cancelled',
       retry: 'Retry',
       retrySuccess: 'Retry successful',
+      paymentReviewConfirm: 'Payment was received after order creation or processing failed. Reconcile the provider payment record before approving fulfillment. Proceed? This decision is audited.',
       approveRefund: 'Approve Refund',
       retryRefund: 'Retry Refund',
       refundRequestInfo: 'Refund Request Info',
