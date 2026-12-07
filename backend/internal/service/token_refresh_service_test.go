@@ -1781,7 +1781,13 @@ func TestPathA_DBUpdateFailed(t *testing.T) {
 	require.Equal(t, 0, invalidator.calls) // DB 失败时不应触发缓存失效
 }
 
-func (r *tokenRefreshAccountRepo) ClearTempUnschedulableIfMatch(ctx context.Context, id int64, _ time.Time, _ string) (bool, error) {
+func (r *tokenRefreshAccountRepo) ClearTempUnschedulableIfMatch(ctx context.Context, id int64, until time.Time, reason string) (bool, error) {
+	if r.accountsByID != nil {
+		current := r.accountsByID[id]
+		if current == nil || current.TempUnschedulableUntil == nil || !current.TempUnschedulableUntil.Equal(until) || current.TempUnschedulableReason != reason {
+			return false, nil
+		}
+	}
 	return true, r.ClearTempUnschedulable(ctx, id)
 }
 
