@@ -166,7 +166,7 @@ func TestSystemOperationLock_SecondAcquireUpdatesFingerprintAndFencesStaleReleas
 	require.Equal(t, "op-3", rec.RequestFingerprint)
 }
 
-func TestIdempotencyCoordinator_ReclaimsStaleProcessingAndFencesExpiredReclaim(t *testing.T) {
+func TestIdempotencyCoordinator_RejectsStaleProcessingAndFencesExpiredReclaim(t *testing.T) {
 	repo := newTLAOwnedIdempotencyRepo()
 	cfg := DefaultIdempotencyConfig()
 	cfg.ProcessingTimeout = 5 * time.Second
@@ -203,13 +203,15 @@ func TestIdempotencyCoordinator_ReclaimsStaleProcessingAndFencesExpiredReclaim(t
 		execCount.Add(1)
 		return map[string]string{"ok": "yes"}, nil
 	})
-	require.NoError(t, err)
-	require.Equal(t, int32(1), execCount.Load(), "expired processing lease must be reclaimed instead of returning permanent 409")
-	require.False(t, res.Replayed)
+	require.ErrorIs(t, err, ErrIdempotencyInProgress)
+	require.Nil(t, res)
+	require.Zero(t, execCount.Load(), "lease expiry does not prove the original callback has stopped")
 
-	// Mark the succeeded record expired and race 2 concurrent callers to reclaim it.
+	// Seed an expired terminal record and retain the terminal-reclaim CAS check.
 	repo.mu.Lock()
 	for _, stored := range repo.data {
+		stored.Status = IdempotencyStatusSucceeded
+		stored.LockedUntil = nil
 		stored.ExpiresAt = time.Now().Add(-time.Second)
 	}
 	repo.mu.Unlock()
@@ -242,7 +244,7 @@ type tlaRedeemCodeRepo struct {
 	deleted []int64
 }
 
-func (r *tlaRedeemCodeRepo) Create(_ context.Context, _ *RedeemCode) error        { return nil }
+func (r *tlaRedeemCodeRepo) Create(_ context.Context, _ *RedeemCode) error      { return nil }
 func (r *tlaRedeemCodeRepo) CreateBatch(_ context.Context, _ []RedeemCode) error { return nil }
 func (r *tlaRedeemCodeRepo) GetByID(_ context.Context, id int64) (*RedeemCode, error) {
 	r.mu.Lock()

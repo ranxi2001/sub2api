@@ -1,10 +1,14 @@
 # Sub2API Implicit State Machine Audit & TLA+ Formal Verification Suite
 
-This directory contains an executable **TLA+** (Temporal Logic of Actions, invented by Turing Award laureate Leslie Lamport) mathematical verification suite covering the hidden and implicit state machines across `sub2api`.
+This directory contains finite TLA+ abstractions of selected state transitions in `sub2api`. The models do not prove Go callbacks, SQL transactions, Redis ownership, or their interleavings safe. Production acceptance requires regression evidence at the exact candidate commit.
 
 Every model supports two configurations:
-- `*_Buggy.cfg` (`Mode = "buggy"`): Faithful model of the pre-fix implementation — **TLC automatically produces a concrete counterexample trace** violating `Safety`.
-- `*_Fixed.cfg` (`Mode = "fixed"`): Model of the post-fix implementation — **TLC exhaustively explores the entire reachable state space with 0 errors and 0 invariant violations**.
+- `*_Buggy.cfg` (`Mode = "buggy"`): An abstract transition system intended to expose a modeled counterexample.
+- `*_Fixed.cfg` (`Mode = "fixed"`): An alternative abstract transition system; passing its finite invariants does not establish correspondence to production atomic boundaries.
+
+The B1 checkpoint keeps generic `IdempotencyCoordinator` callbacks fail-closed while their record is `processing`, even after lease or TTL expiry. Cleanup retains those records, and any renewal is joined before publishing a terminal state. The deterministic request fingerprint establishes payload equality; it is not an execution owner. Automatic takeover of an uncertain generic callback is unsupported: lease expiry cannot prove that its financial side effects have stopped. An abandoned record needs outcome reconciliation before any operator permits another execution. Existing terminal `failed_retryable` retries remain supported; callback errors must retain their existing business idempotency guarantees. No exactly-once recovery after partial failure is claimed.
+
+`SystemOperationLockService` continues to use distinct operation IDs and its existing acquisition/renewal/release contract. The lease model below represents that owner assumption, not generic payload fingerprints or callback side-effect fencing. Independent source findings B2–B4 and A1–A3 remain unresolved by this checkpoint. No local tests or TLC were run for it.
 
 ## Running the TLC Model Checker
 
@@ -14,21 +18,23 @@ Requires Java 17+ and [`tla2tools.jar`](https://github.com/tlaplus/tlaplus/relea
 TLA2TOOLS_JAR=/path/to/tla2tools.jar ./docs/formal-verification/verify_all.sh
 ```
 
-## Exhaustive TLC 2.19 Verification Summary
+## Historical TLC 2.19 Model Results
 
-| # | TLA+ Specification | Implicit State Machines Covered | Pre-Fix (`Buggy`) | Post-Fix (`Fixed`) Exhaustive Proof |
+The counts below are inherited from the original PR report. They have not been rerun for this checkpoint and are not current production acceptance evidence.
+
+| # | TLA+ Specification | Intended Model Scope | Reported `Buggy` Result | Reported `Fixed` Model Result |
 |---|---|---|---|---|
 | 1 | [`PaymentOrderRefundCoupon.tla`](./PaymentOrderRefundCoupon.tla) | `PaymentOrder` (13 statuses × `paid_at` × `updated_at` × `provider_snapshot`), `user_recharge_coupons`, `recharge_coupon_orders`, Subscription Refund Revocation | Invariant `Safety` violated | **38** states generated, **24** distinct, **0 errors** |
 | 2 | [`BatchImageHoldLifecycle.tla`](./BatchImageHoldLifecycle.tla) | `batch_image_jobs`, `batch_image_money_holds`, `usage_billing_dedup`, `users.frozen_balance` | Invariant `Safety` violated | **16** states generated, **15** distinct, **0 errors** |
-| 3 | [`IdempotencyAndSystemLock.tla`](./IdempotencyAndSystemLock.tla) | `IdempotencyCoordinator`, `SystemOperationLockService`, shared `idempotency_records` lease & owner fencing | Invariant `Safety` violated | **3,663** states generated, **1,307** distinct, **0 errors** |
+| 3 | [`IdempotencyAndSystemLock.tla`](./IdempotencyAndSystemLock.tla) | Distinct-owner lease abstraction; excludes generic callback recovery | Invariant `Safety` violated | **3,663** states generated, **1,307** distinct, **0 errors** |
 | 4 | [`RedeemSubscriptionLifecycle.tla`](./RedeemSubscriptionLifecycle.tla) | `redeem_codes` lifecycle, negative balance adjustment, `user_subscriptions` quota boundaries | Invariant `Safety` violated | **317** states generated, **80** distinct, **0 errors** |
 | 5 | [`AccountHealthAndOAuthRefresh.tla`](./AccountHealthAndOAuthRefresh.tla) | `Account` (`status`, `rate_limit_reset_at`, `overload_until`, `temp_unschedulable_*`), Redis OAuth refresh distributed lock | Invariant `Safety` violated | **430,564** states generated, **74,277** distinct, **0 errors** |
 | 6 | [`AuthPendingSessionAndCleanup.tla`](./AuthPendingSessionAndCleanup.tla) | `PendingAuthSession`, `UsageCleanupTask`, `AuthCacheInvalidationOutbox` 2-stage delivery | Invariant `Safety` violated | **1,617** states generated, **552** distinct, **0 errors** |
 | 7 | [`RegionalSlotsAndBroker.tla`](./RegionalSlotsAndBroker.tla) | Regional `Primary`/`Local` slot grants (`open`/`draining`/`closed`, revision), `regional_broker_operations` | Invariant `Safety` violated | **69** states generated, **44** distinct, **0 errors** |
 | 8 | [`WSv2TurnAndBackupLifecycle.tla`](./WSv2TurnAndBackupLifecycle.tla) | OpenAI WS v2 passthrough turn slots, `BackupService` backup/restore exclusion & fencing, embedded BEpusdt runtime & order state | Invariant `Safety` violated | **993** states generated, **192** distinct, **0 errors** |
-| **Total** | **8 Modules (16 Configs)** | **All Core Financial, Auth, Scheduling, Concurrency, Regional & Runtime State Machines** | **8/8 Bugs Reproduced** | **437,277 states generated / 76,491 distinct / 0 errors** |
+| **Total** | **8 Modules (16 Configs)** | Selected finite abstractions | Reported counterexamples in 8 models | **437,277 states generated / 76,491 distinct / 0 errors** |
 
-## Catalog of Logic Vulnerabilities Verified & Fixed
+## Candidate Changes Under Source and Regression Review
 
 ### 1. Payment Order, Fulfillment, Coupon & Refund (`PaymentOrderRefundCoupon.tla`)
 - **Unpaid `CreateOrder`-FAILED fulfillment & concurrent webhook overwrite** (`payment_order.go`, `payment_fulfillment.go`): Guarded non-coupon provider-failure `FAILED` transition with `context.WithoutCancel`, `status = PENDING`, and `paid_at IS NULL`; blocked `alreadyProcessed`, `ExecuteBalanceFulfillment`, and `ExecuteSubscriptionFulfillment` from fulfilling `FAILED` orders when `paid_at == nil`; added explicit `OrderTypeSubscription` guard to `ExecuteSubscriptionFulfillment`.
@@ -44,7 +50,7 @@ TLA2TOOLS_JAR=/path/to/tla2tools.jar ./docs/formal-verification/verify_all.sh
 
 ### 3. Idempotency Coordinator & System Operation Lock (`IdempotencyAndSystemLock.tla`)
 - **SystemOperationLock renewal failure on 2nd+ acquisition & stale-owner unlock** (`idempotency.go`, `system_operation_lock_service.go`, `idempotency_repo.go`): Added `IdempotencyOwnedLockRepository` (`TryReclaimWithFingerprint`, `MarkSucceededForOwner`, `MarkFailedRetryableForOwner`) to atomically update `request_fingerprint` on reclaim, require `expires_at <= now` on expired-record reclaim (preventing concurrent double-execution of freshly succeeded records), fence `MarkSucceeded`/`MarkFailedRetryable` to `status = 'processing'` and current owner fingerprint, and JSON-marshal the release body.
-- **24-hour key wedge on crashed `processing` records** (`idempotency.go`): Reclaim stale `processing` records in `IdempotencyCoordinator.Execute` once `locked_until <= now`.
+- **B1: live callback takeover after expiry** (`idempotency.go`, `idempotency_repo.go`): Reject another generic execution while the row is `processing`, including expired leases/TTLs, and retain processing rows during cleanup. The PostgreSQL barrier regression `TestIdempotencyCoordinator_LiveCallbackSurvivesExpiryAndCleanup` covers two coordinators, a committed mutation, delayed success/failure, and cleanup. It is pending remote execution. This replaces the original unsafe stale-processing reclaim claim.
 
 ### 4. Redeem Code, Promo Code & Subscription (`RedeemSubscriptionLifecycle.tla`)
 - **`used -> expired -> unused` double-redeem cycle & admin hard-delete of used codes** (`admin_user.go`): Blocked `ExpireRedeemCode`, `DeleteRedeemCode`, and `BatchDeleteRedeemCodes` from mutating or deleting `used` codes.

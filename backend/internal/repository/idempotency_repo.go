@@ -312,16 +312,22 @@ func (r *idempotencyRepository) DeleteExpired(ctx context.Context, now time.Time
 	if limit <= 0 {
 		limit = 500
 	}
+	// A processing callback may outlive both its lease and TTL. Deleting its
+	// key would admit another callback; uncertain outcomes require reconciliation.
+	// Recheck the terminal state and expiry after any concurrent row-lock wait.
 	query := `
 		WITH victims AS (
 			SELECT id
 			FROM idempotency_records
 			WHERE expires_at <= $1
+				AND status <> 'processing'
 			ORDER BY expires_at ASC
 			LIMIT $2
 		)
 		DELETE FROM idempotency_records
 		WHERE id IN (SELECT id FROM victims)
+			AND expires_at <= $1
+			AND status <> 'processing'
 	`
 	res, err := r.sql.ExecContext(ctx, query, now, limit)
 	if err != nil {

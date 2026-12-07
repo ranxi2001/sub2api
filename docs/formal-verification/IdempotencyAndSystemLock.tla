@@ -1,7 +1,12 @@
 ----------------------- MODULE IdempotencyAndSystemLock -----------------------
 (***************************************************************************
- * Formal TLA+ Verification Model for sub2api IdempotencyCoordinator and
- * SystemOperationLockService sharing idempotency_records.
+ * Finite distinct-owner lease abstraction for SystemOperationLockService.
+ * Generic IdempotencyCoordinator callbacks are NOT modeled by worker identity:
+ * their request_fingerprint is payload equality, not an execution owner.
+ * Production generic processing records now remain fail-closed after lease/TTL
+ * expiry and survive cleanup. This model omits callback side effects, cleanup,
+ * SQL statement interleavings, and partial-failure recovery; it proves none of
+ * those production properties. See the real PostgreSQL barrier regression.
  *
  * Covers:
  *   - backend/internal/service/idempotency.go
@@ -17,8 +22,8 @@
  *      (where locked_until IS NULL) and double-executes!
  *   3. MarkSucceeded / MarkFailedRetryable / Release lack ownership & status
  *      fencing -> stale worker overwrites/releases active worker's lock!
- *   4. Stale 'processing' records (crashed worker) are never reclaimed in
- *      IdempotencyCoordinator until full 24h TTL.
+ * Stale-processing takeover below is a system-lock operation only, not a
+ * supported generic callback recovery policy.
  ***************************************************************************)
 EXTENDS Naturals
 
@@ -30,7 +35,7 @@ MaxClock == 6
 VARIABLES
     clock,              \* 0..MaxClock
     recStatus,          \* "none","processing","succeeded","failed_retryable"
-    recOwner,           \* "none","w1","w2" (stored in request_fingerprint)
+    recOwner,           \* Distinct operation ID, NOT a generic payload fingerprint
     recLockedUntil,     \* 0..MaxClock+4 (0 represents NULL)
     recExpiresAt,       \* 0..MaxClock+4
     wState,             \* [Workers -> {"idle","saw_expired_succ","holding","crashed","done"}]

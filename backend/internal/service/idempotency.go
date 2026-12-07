@@ -58,10 +58,9 @@ type IdempotencyRepository interface {
 	DeleteExpired(ctx context.Context, now time.Time, limit int) (int64, error)
 }
 
-// IdempotencyOwnedLockRepository is an optional extension implemented by
-// production repositories to atomically update request_fingerprint on reclaim,
-// enforce expires_at <= now when reclaiming expired succeeded records, and fence
-// MarkSucceeded/MarkFailedRetryable to the current processing owner.
+// IdempotencyOwnedLockRepository supports distinct SystemOperationLock owners
+// and atomic terminal-record reclaim. A generic request fingerprint identifies
+// the payload, not an execution owner: it cannot fence callback side effects.
 type IdempotencyOwnedLockRepository interface {
 	TryReclaimWithFingerprint(ctx context.Context, id int64, fromStatus, newFingerprint string, requireExpired bool, now, newLockedUntil, newExpiresAt time.Time) (bool, error)
 	MarkSucceededForOwner(ctx context.Context, id int64, ownerFingerprint string, responseStatus int, responseBody string, expiresAt time.Time) error
@@ -305,6 +304,14 @@ func (c *IdempotencyCoordinator) Execute(
 			logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "existing->fingerprint_mismatch", false, nil)
 			return nil, ErrIdempotencyKeyConflict
 		}
+		// Lease or TTL expiry cannot prove that a generic callback has stopped.
+		// It may still commit a financial mutation, even after cancellation. Keep
+		// uncertain executions fail-closed; only completed records may be retried.
+		if existing.Status == IdempotencyStatusProcessing {
+			recordIdempotencyConflict(opts.Route, opts.Scope, map[string]string{"reason": "in_progress"})
+			logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->conflict", false, nil)
+			return nil, c.conflictWithRetryAfter(ErrIdempotencyInProgress, existing.LockedUntil, now)
+		}
 		reclaimedByExpired := false
 		if !existing.ExpiresAt.After(now) {
 			var taken bool
@@ -368,30 +375,8 @@ func (c *IdempotencyCoordinator) Execute(
 				logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "succeeded->replayed", true, nil)
 				return &IdempotencyExecuteResult{Data: data, Replayed: true}, nil
 			case IdempotencyStatusProcessing:
-				if existing.LockedUntil != nil && !existing.LockedUntil.After(now) {
-					var taken bool
-					var reclaimErr error
-					if ownedRepo, ok := c.repo.(IdempotencyOwnedLockRepository); ok {
-						taken, reclaimErr = ownedRepo.TryReclaimWithFingerprint(ctx, existing.ID, IdempotencyStatusProcessing, fingerprint, false, now, lockedUntil, expiresAt)
-					} else {
-						taken, reclaimErr = c.repo.TryReclaim(ctx, existing.ID, IdempotencyStatusProcessing, now, lockedUntil, expiresAt)
-					}
-					if reclaimErr != nil {
-						RecordIdempotencyStoreUnavailable(opts.Route, opts.Scope, "try_reclaim_stale_processing_error")
-						logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->store_unavailable", false, map[string]string{
-							"operation": "try_reclaim_stale_processing",
-						})
-						return nil, ErrIdempotencyStoreUnavail.WithCause(reclaimErr)
-					}
-					if taken {
-						recordIdempotencyClaim(opts.Route, opts.Scope, map[string]string{"mode": "stale_processing_reclaim"})
-						logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->processing", false, map[string]string{
-							"claim_mode": "stale_processing_reclaim",
-						})
-						record.ID = existing.ID
-						break
-					}
-				}
+				// An expired terminal-record reclaim may have lost to another
+				// execution; the reloaded processing record is also fail-closed.
 				recordIdempotencyConflict(opts.Route, opts.Scope, map[string]string{"reason": "in_progress"})
 				logIdempotencyAudit(opts.Route, opts.Scope, keyHash, "processing->conflict", false, nil)
 				return nil, c.conflictWithRetryAfter(ErrIdempotencyInProgress, existing.LockedUntil, now)
@@ -446,8 +431,9 @@ func (c *IdempotencyCoordinator) Execute(
 		return nil, ErrIdempotencyStoreUnavail
 	}
 
+	stopRenewal := func() {}
 	if opts.ExecutionTimeout > 0 {
-		stopRenewal := c.renewProcessingLease(ctx, record, ttl)
+		stopRenewal = c.renewProcessingLease(ctx, record, ttl)
 		defer stopRenewal()
 	}
 
@@ -457,6 +443,10 @@ func (c *IdempotencyCoordinator) Execute(
 	}()
 
 	data, execErr := execute(ctx)
+	// Join this execution's renewal before publishing a retryable/terminal
+	// state. A later retry must never inherit an old in-flight renewal using
+	// the same payload fingerprint.
+	stopRenewal()
 	persistCtx := ctx
 	if opts.ExecutionTimeout > 0 {
 		// The execution deadline can expire after some items have completed.
