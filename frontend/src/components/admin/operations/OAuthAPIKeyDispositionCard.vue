@@ -6,6 +6,8 @@
     </header>
     <p class="text-sm leading-6 text-gray-500">{{ t('autoConfig.apikeyDisposition.hint') }}</p>
     <p v-if="!initialEnabled" class="text-sm text-amber-700 dark:text-amber-300">{{ t('autoConfig.apikeyDisposition.initialDisabled') }}</p>
+    <details :open="!embedded || model.enabled" class="space-y-4">
+      <summary v-if="embedded" class="cursor-pointer text-sm text-primary-600">{{ t('autoConfig.pool.dispositionSettings') }}</summary><summary v-else class="hidden"></summary>
     <div class="grid gap-4 sm:grid-cols-2">
       <label><span class="mb-2 block text-sm font-medium">{{ t('autoConfig.apikeyDisposition.action') }}</span><select v-model="model.action" data-testid="apikey-disposition-action" class="input w-full"><option value="pause">{{ t('autoConfig.apikeyDisposition.pause') }}</option><option value="disable">{{ t('autoConfig.apikeyDisposition.disable') }}</option></select></label>
       <label><span class="mb-2 block text-sm font-medium">{{ t('autoConfig.apikeyDisposition.delay') }}</span><input v-model.number="model.delay_minutes" data-testid="apikey-disposition-delay" type="number" min="0" max="43200" step="1" required class="input w-full" /></label>
@@ -38,6 +40,7 @@
       </div>
     </template>
     <p class="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ t('autoConfig.apikeyDisposition.executionHint') }}</p>
+    </details>
   </section>
 </template>
 

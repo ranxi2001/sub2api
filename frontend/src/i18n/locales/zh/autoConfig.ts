@@ -1,5 +1,6 @@
 export default {
   pool: {
+ settings: '触发与恢复设置', dispositionSettings: '新号加入后的处置设置',
   "title": "OAuth 与渠道 Key 账号自动调度",
   "description": "统一管理自建 OAuth 号池与渠道 API Key 号池。自动开启与新号加入后的处置分别启停，目标名单分别保留；修改后保存生效。",
   "customize": "配置触发与恢复选项",
@@ -49,13 +50,15 @@ export default {
   "invalid": "请检查监测范围、触发条件和整数时间；恢复账号数须大于触发阈值。",
   "timerSource": "号池恢复自动处置",
   "cancelled": "号池规则变更后取消",
-  "stats": {
+  "channelStats": {"open":"已开调度","standby":"待命","invalid":"失效选择"},
+ "stats": {
     "total": "自建账号",
     "available": "可调度",
     "exhausted": "额度耗尽",
     "unknown": "额度未知"
   },
   "phases": {
+ "fallback_active": "兜底已启用",
     "disabled": "已关闭",
     "watching": "观察中",
     "waiting_trigger": "故障条件满足 / 等待开启",

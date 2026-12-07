@@ -197,6 +197,16 @@ func planOAuthPoolCycle(state *OAuthPoolState, cfg OAuthAutoConfig, o OAuthPoolO
 	if state.Handled == nil {
 		state.Handled = map[int64]bool{}
 	}
+	for id := range state.Owned {
+		if !slices.Contains(cfg.OpenAIAPIKeyFallback.AccountIDs, id) {
+			delete(state.Owned, id)
+		}
+	}
+	for id := range state.Handled {
+		if !slices.Contains(cfg.OpenAIAPIKeyFallback.AccountIDs, id) {
+			delete(state.Handled, id)
+		}
+	}
 	state.Observation = o
 	if !cfg.OpenAIAPIKeyFallback.Enabled {
 		state.Phase = "disabled"
@@ -208,13 +218,17 @@ func planOAuthPoolCycle(state *OAuthPoolState, cfg OAuthAutoConfig, o OAuthPoolO
 	delay := p.TriggerSeconds
 	if trigger {
 		phase = "waiting_trigger"
+		if state.Active {
+			phase = "fallback_active"
+			delay = 0
+		}
 	} else if recovered && state.Active {
 		phase = "waiting_recovery"
 		delay = p.RecoverySeconds
 	} else if !known || !o.InventoryOK || o.Total == 0 {
 		phase = "unknown"
 	}
-	if phase != "waiting_trigger" && phase != "waiting_recovery" {
+	if phase != "waiting_trigger" && phase != "waiting_recovery" && phase != "fallback_active" {
 		state.Since = nil
 		state.Phase = phase
 		return nil
@@ -235,6 +249,7 @@ func planOAuthPoolCycle(state *OAuthPoolState, cfg OAuthAutoConfig, o OAuthPoolO
 	}
 	actions := []OAuthPoolAction{}
 	if trigger {
+		state.Phase = "fallback_active"
 		if !state.Active {
 			state.Active = true
 			state.Handled = map[int64]bool{}
@@ -278,6 +293,20 @@ func (s *AccountOpsService) evaluateOAuthPool(ctx context.Context, cfg OAuthAuto
 		return
 	}
 	p := cfg.OpenAIAPIKeyFallback.PoolPolicy
+	if !cfg.OpenAIAPIKeyFallback.Enabled {
+		state, err := repo.RunOAuthPoolCycle(ctx, cfg, func(state *OAuthPoolState) []OAuthPoolAction {
+			state.Phase = "disabled"
+			state.Active = false
+			state.Since = nil
+			state.Revision = cfg.Revision
+			state.PolicyKey = ""
+			return nil
+		})
+		if err == nil {
+			s.fallbackStatus.Store(OpenAIAPIKeyFallbackStatus{Pool: state})
+		}
+		return
+	}
 	o := OAuthPoolObservation{At: time.Now().UTC()}
 	accounts, err := s.accounts.ListAllWithFilters(ctx, PlatformOpenAI, AccountTypeOAuth, "", "", 0, "")
 	o.InventoryOK = err == nil

@@ -1,5 +1,6 @@
 export default {
   pool: {
+ settings: 'Trigger and recovery settings', dispositionSettings: 'New-account disposition settings',
   "title": "OAuth and channel account scheduling",
   "description": "Manage self-hosted OAuth and channel API Key pools together. Opening and new-account disposition have independent switches and target lists. Save to apply changes.",
   "customize": "Configure trigger and recovery options",
@@ -49,13 +50,15 @@ export default {
   "invalid": "Check scope, conditions and integer durations. Recovery count must exceed the trigger threshold.",
   "timerSource": "Pool recovery disposition",
   "cancelled": "Cancelled after pool policy change",
-  "stats": {
+  "channelStats": {"open":"Scheduling on","standby":"Standby","invalid":"Unavailable selections"},
+ "stats": {
     "total": "OAuth accounts",
     "available": "Schedulable",
     "exhausted": "Quota exhausted",
     "unknown": "Unknown quota"
   },
   "phases": {
+ "fallback_active": "Fallback active",
     "disabled": "Disabled",
     "watching": "Watching",
     "waiting_trigger": "Trigger matched / waiting to open",
