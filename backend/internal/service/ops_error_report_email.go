@@ -27,7 +27,7 @@ func opsErrorReportDetailsHTML(data *OpsErrorInsights, locale string) string {
 		return 100 * float64(count) / float64(data.Total)
 	}
 	var out strings.Builder
-	out.WriteString(`<div style="max-width:720px;margin:16px auto;font-family:Arial,sans-serif;color:#1e293b;line-height:1.6">`)
+	_, _ = out.WriteString(`<div style="max-width:720px;margin:16px auto;font-family:Arial,sans-serif;color:#1e293b;line-height:1.6">`)
 	fmt.Fprintf(&out, `<div style="padding:20px 24px;background:#f0fdfa;border:1px solid #ccfbf1;border-radius:12px"><p style="margin:0;font-size:12px;color:#0f766e">%s</p><p style="margin:4px 0 8px;font-size:28px;font-weight:700">%s <span style="font-size:13px;font-weight:400;color:#64748b">%s</span></p>`, tr("ERROR RECORD DIGEST", "错误记录摘要"), opsErrorReportCount(data.Total), tr("records in this window", "条 · 当前时间窗"))
 	for _, item := range []struct {
 		label   string
@@ -54,7 +54,7 @@ func opsErrorReportDetailsHTML(data *OpsErrorInsights, locale string) string {
 		}
 		fmt.Fprintf(&out, `<p style="margin:4px 0;font-size:13px;overflow-wrap:anywhere"><span style="color:#64748b">%s</span> · <strong>%s</strong> · %s / %.1f%%</p>`, item.label, esc(label), opsErrorReportCount(top.Count), share(top.Count))
 	}
-	out.WriteString(`</div>`)
+	_, _ = out.WriteString(`</div>`)
 	fmt.Fprintf(&out, `<p style="margin:10px 0 18px;font-size:12px;color:#64748b">%s</p>`, tr("Shares describe error records, not request failure rates. Unknown/recovered observations are neither successes nor failures.", "占比为错误记录分布，不是请求失败率。未知 / 已恢复观察既非成功也非失败。"))
 	rows := append([]OpsErrorInsightDetail(nil), data.Details...)
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Count > rows[j].Count })
@@ -94,7 +94,7 @@ func opsErrorReportDetailsHTML(data *OpsErrorInsights, locale string) string {
 		if row.URL != "" {
 			fmt.Fprintf(&out, `<a href="%s" style="font-size:12px;color:#0f766e;text-decoration:none">%s →</a>`, esc(row.URL), tr("View matching records", "查看对应记录"))
 		}
-		out.WriteString(`</div>`)
+		_, _ = out.WriteString(`</div>`)
 	}
 	if data.ReportURL != "" {
 		fmt.Fprintf(&out, `<p style="margin:20px 0"><a href="%s" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#0f766e;color:#fff;font-size:13px;text-decoration:none">%s →</a></p>`, esc(data.ReportURL), tr("Open full report", "查看完整报表"))
@@ -109,7 +109,7 @@ func opsErrorReportDetailsHTML(data *OpsErrorInsights, locale string) string {
 	if data.StartTime != nil && data.EndTime != nil {
 		fmt.Fprintf(&out, `<p style="font-size:11px;color:#94a3b8;margin:4px 0;overflow-wrap:anywhere">[%s, %s) UTC</p>`, data.StartTime.UTC().Format(time.RFC3339Nano), data.EndTime.UTC().Format(time.RFC3339Nano))
 	}
-	out.WriteString(`</div>`)
+	_, _ = out.WriteString(`</div>`)
 	return out.String()
 }
 
