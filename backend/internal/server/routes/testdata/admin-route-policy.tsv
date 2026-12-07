@@ -131,9 +131,6 @@ PUT	/api/v1/admin/accounts/:id/upstream-billing-probe/config	write	admin	none	fa
 POST	/api/v1/admin/accounts/:id/upstream-billing-probe/config/preview	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/:id/usage	read	admin	none	true	true	-
 GET	/api/v1/admin/accounts/antigravity/default-model-mapping	read	admin	none	true	true	models.defaults.read
-GET	/api/v1/admin/accounts/astra-gateway/history	read	admin	none	false	true	-
-GET	/api/v1/admin/accounts/astra-gateway/status	read	admin	none	false	true	-
-POST	/api/v1/admin/accounts/astra-gateway/test	write	admin	none	false	true	-
 POST	/api/v1/admin/accounts/batch	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/batch-clear-error	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/batch-delete	write	admin	none	true	true	-

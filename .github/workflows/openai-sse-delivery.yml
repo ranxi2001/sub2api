@@ -64,6 +64,7 @@ jobs:
           test "$(git -C "$baseline_checkout" hash-object "$test_path")" = "$(git rev-parse "HEAD:$test_path")"
           printf 'candidate=%s\nbaseline_production=%s\nrestored_path=%s\n' "$CANDIDATE_SHA" "$baseline_sha" "$production_path" > "$evidence/identity.txt"
           git -C "$baseline_checkout" diff -- "$production_path" > "$evidence/baseline-production.diff"
+          python3 .github/scripts/prepare-openai-usage-red-compat.py "$baseline_checkout" --retired-borrow-only > "$evidence/retired-borrow-compat.json"
           cd "$baseline_checkout/backend"
           set +e
           go test -race -v -tags=unit ./internal/handler -run "^${test_name}$" -count=1 -timeout=3m 2>&1 | tee "$evidence/baseline.log"
@@ -106,6 +107,7 @@ jobs:
           test "$(git -C "$baseline_checkout" hash-object "$test_path")" = "$(git rev-parse "HEAD:$test_path")"
           printf 'candidate=%s\nbaseline_production=%s\nrestored_path=%s\n' "$CANDIDATE_SHA" "$baseline_sha" "$production_path" > "$evidence/prepared-identity.txt"
           git -C "$baseline_checkout" diff -- "$production_path" > "$evidence/prepared-baseline-production.diff"
+          python3 .github/scripts/prepare-openai-usage-red-compat.py "$baseline_checkout" --retired-borrow-only > "$evidence/retired-borrow-compat.json"
           cd "$baseline_checkout/backend"
           set +e
           go test -race -v -tags=unit ./internal/handler -run "^${test_name}$" -count=1 -timeout=3m 2>&1 | tee "$evidence/prepared-baseline.log"

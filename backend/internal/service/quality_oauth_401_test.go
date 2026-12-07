@@ -54,15 +54,12 @@ func (s *quality401PluginStream) Recv() (*pluginv1.ForwardResponse, error) {
 }
 
 func TestQualityOAuth401DirectSourceExcludesTicketsAndPlugins(t *testing.T) {
-	for _, scenario := range []string{"native", "borrowed-ticket", "ticket-fail-open", "handled-plugin"} {
+	for _, scenario := range []string{"native", "own-ticket", "ticket-fail-open", "handled-plugin"} {
 		t.Run(scenario, func(t *testing.T) {
-			svc, account, ticket := accountTestTicketFixture(t)
+			svc, account, _ := accountTestTicketFixture(t)
 			gateway := svc.openaiGatewayService
-			if scenario != "borrowed-ticket" && scenario != "ticket-fail-open" {
+			if scenario != "own-ticket" && scenario != "ticket-fail-open" {
 				svc.openaiGatewayService = nil
-			} else if scenario == "borrowed-ticket" {
-				ticket.Acquisition, ticket.SourceAccountID = "reuse", account.ID+1
-				require.NoError(t, gateway.storeOpenAICodexTicket(t.Context(), account, ticket))
 			}
 			if scenario == "ticket-fail-open" {
 				gateway.openaiCodexTickets.Delete(openAICodexTicketKey(account.ID, "gpt-6-astra"))

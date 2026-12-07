@@ -386,7 +386,7 @@ func TestRegionalRoutingSurvivesAstraWrapper(t *testing.T) {
 	cfg := regionalHTTPConfig(t, proxy.URL, "api.vendor.test")
 	cfg.SetAstraRoutingLoader(func(context.Context) config.AstraRoutingSettings { return config.AstraRoutingSettings{} })
 	up := NewHTTPUpstream(cfg)
-	require.IsType(t, &astraRoutingUpstream{}, up)
+	require.IsType(t, &httpUpstreamService{}, up)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://api.vendor.test/check", nil)
 	require.NoError(t, err)
 	resp, err := up.Do(req, "", 11, 1)

@@ -1,7 +1,6 @@
 import moderationUsers from './moderationUsers'
 import groupCacheTest from './groupCacheTest'
 import requestCapture from './requestCapture'
-import astraGateway from './astraGateway'
 import overview from './overview'
 import channels from './channels'
 import accounts from './accounts'
@@ -17,7 +16,6 @@ const messages = {
   ...moderationUsers,
   ...groupCacheTest,
   ...requestCapture,
-  ...astraGateway,
   ...overview,
   ...channels,
   ...accounts,

@@ -59,6 +59,7 @@ jobs:
           test "$(git hash-object "$target")" = "$expected"
           printf '%s %s\n' "$expected" "$target" > evidence/retained-tests.txt
           printf 'No tests excluded; only the two listed production files restored in RED.\n' > evidence/compilation-boundary.txt
+          if [ "$BEHAVIOR" = red ]; then python3 .github/scripts/prepare-openai-usage-red-compat.py . --retired-borrow-only > evidence/retired-borrow-compat.json; fi
           git diff --stat > evidence/source-diff.txt
       - name: Real forwarding entries with race and unchanged safety controls
         shell: bash

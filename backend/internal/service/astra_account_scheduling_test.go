@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"go.uber.org/zap/zapcore"
 	"testing"
 	"time"
 
@@ -37,10 +36,8 @@ func TestAstraAccountSchedulingIgnoresProbeState(t *testing.T) {
 			cfg.SetAstraRoutingLoader(func(context.Context) config.AstraRoutingSettings { return settings })
 			target := &Account{ID: 300, Schedulable: true, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive}
 			repo := &astraModeRepo{astraSchedulingRepo: astraSchedulingRepo{accounts: map[int64]*Account{300: target}}}
-			upstream := &astraSetupUpstream{}
-			svc := &AccountTestService{cfg: cfg, accountRepo: repo, httpUpstream: upstream}
-			for _, reason := range []string{"target_not_verified", "source_probe_cooldown", "target_probe_failed", "target_probe_degraded", "route_expired", "target_probe_passed"} {
-				upstream.snapshot = AstraGatewayRuntime{Revision: "one", Targets: []AstraRouteStatus{{AccountID: 300, Reason: reason}}}
+			svc := &AccountTestService{cfg: cfg, accountRepo: repo}
+			for range 2 {
 				svc.syncAstraAccountScheduling(t.Context())
 				require.True(t, target.Schedulable)
 				target.Schedulable = false
@@ -60,7 +57,6 @@ func TestAstraSchedulingTogglePreservesRevisionAndSkipsPreparation(t *testing.T)
 	svc := NewSettingService(repo, cfg)
 	settings, err := svc.SetAstraRouting(t.Context(), config.AstraRoutingSettings{CookiePool: config.CodexGatewayPinConfig{Enabled: true, SourceAccountIDs: []int64{299}, TargetAccountIDs: []int64{300}}})
 	require.NoError(t, err)
-	svc.SetAstraRoutingOnSaved(func(config.AstraRoutingSettings) { t.Fatal("toggle must not trigger model preparation") })
 	revision := settings.Revision
 	for _, enabled := range []bool{true, false} {
 		settings.AccountScheduling = enabled
@@ -87,32 +83,6 @@ func TestAstraSchedulingStaleSaveAndShutdown(t *testing.T) {
 	require.Empty(t, repo.writes)
 }
 
-func TestAstraSchedulingLogReasonsAndRedaction(t *testing.T) {
-	now := time.Now()
-	expiry := now.Add(time.Minute)
-	settings := config.AstraRoutingSettings{Revision: "current", CookiePool: config.CodexGatewayPinConfig{Enabled: true}}
-	account := &Account{ID: 300, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"access_token": "secret"}}
-	snapshot := AstraGatewayRuntime{Revision: "current", Targets: []AstraRouteStatus{{AccountID: 300, State: "ready", Reason: "target_probe_passed", Gateway: "chat.gateway.unified-95.api.openai.com", ExpiresAt: &expiry}}}
-	fields := func(ready bool) map[string]any {
-		enc := zapcore.NewMapObjectEncoder()
-		for _, field := range astraSchedulingLogFields(settings, snapshot, account, ready, now) {
-			field.AddTo(enc)
-		}
-		require.NotContains(t, enc.Fields, "credentials")
-		require.NotContains(t, enc.Fields, "cookie")
-		return enc.Fields
-	}
-	require.Equal(t, "target_probe_passed", fields(true)["reason"])
-	require.Equal(t, int64(60), fields(true)["route_remaining_seconds"])
-	expiry = now.Add(-time.Second)
-	require.Equal(t, "route_expired", fields(false)["reason"])
-	require.Equal(t, int64(0), fields(false)["route_remaining_seconds"])
-	snapshot.Revision = "old"
-	require.Equal(t, "configuration_changed", fields(false)["reason"])
-	settings.CookiePool.Enabled = false
-	require.Equal(t, "cookie_pool_disabled", fields(false)["reason"])
-}
-
 func (r *astraSchedulingRepo) ListByPlatform(_ context.Context, _ string) ([]Account, error) {
 	var accounts []Account
 	for _, a := range r.accounts {
@@ -120,11 +90,11 @@ func (r *astraSchedulingRepo) ListByPlatform(_ context.Context, _ string) ([]Acc
 	}
 	return accounts, nil
 }
-func TestTicketPoolSchedulingSelfAndReuseWithoutCookiePool(t *testing.T) {
+func TestTicketPoolSchedulingSelfWithoutCookiePool(t *testing.T) {
 	for _, mode := range []string{"account", "model", "groups"} {
-		for _, acquisition := range []string{"self", "reuse"} {
+		for _, acquisition := range []string{"self"} {
 			t.Run(mode+"/"+acquisition, func(t *testing.T) {
-				gateway, _, seed := unifiedAstraFixture(t)
+				gateway, _, seed := ownAstraTicketFixture(t)
 				settings := config.AstraRoutingSettings{TicketPoolScheduling: true, SchedulingMode: mode, SchedulingGroupIDs: []int64{9}, Revision: "pool"}
 				gateway.cfg.SetAstraRoutingLoader(func(context.Context) config.AstraRoutingSettings { return settings })
 				a := ticketTestAccount(1)
