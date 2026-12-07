@@ -1395,3 +1395,9 @@ func resolveGrokWSUpstreamModel(account *Account, body []byte, originalModel str
 	}
 	return upstreamModel
 }
+
+// Retain the pre-adaptive accessor for frozen-source regression harnesses.
+func (s *OpenAIGatewayService) openAIWSHTTPBridgeThresholdBytes() int64 {
+	threshold, _ := s.openAIWSHTTPBridgeThreshold(nil)
+	return threshold
+}

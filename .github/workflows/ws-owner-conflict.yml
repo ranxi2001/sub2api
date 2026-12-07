@@ -58,6 +58,7 @@ jobs:
                 fi ;;
             esac
           done
+          python3 .github/scripts/prepare-v028-red-fixtures.py "$RUNNER_TEMP/ws-owner-red" "$BASELINE" "$CANDIDATE" "^TestOpenAIWSMixedOwner" > "$RUNNER_TEMP/ws-owner-evidence/upstream-fixtures.json"
           bash .github/scripts/prepare-free-fast-red-fixtures.sh "$BASELINE" "$RUNNER_TEMP/ws-owner-red" "$CANDIDATE"
           bash .github/scripts/prepare-usage-sort-red-fixture.sh "$BASELINE" "$RUNNER_TEMP/ws-owner-red" "$CANDIDATE"
           set +e

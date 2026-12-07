@@ -77,7 +77,12 @@ func TestMistralReviewCompositeResolver(t *testing.T) {
 				require.NoError(t, err)
 				require.True(t, decision.Matched)
 				require.Equal(t, PlatformMistral, decision.TargetPlatform)
-				require.Equal(t, CompositeRouteSourceDetector, decision.Source)
+				require.Equal(t, CompositeRouteSourceAccount, decision.Source)
+				if len(mapping) == 0 {
+					require.Equal(t, CompositeClaimExplicit, decision.RequiredClaimStrength)
+				} else {
+					require.Equal(t, CompositeClaimWildcard, decision.RequiredClaimStrength)
+				}
 			})
 		}
 	}

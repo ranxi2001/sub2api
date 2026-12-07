@@ -1122,25 +1122,8 @@ func (s *OpenAIGatewayService) filterCNProviderBillingModelCandidates(ctx contex
 // accountServesHostedModels 报告账号上游是否只服务自家托管模型（CN 供应商 /
 // OpenCode Go / Ollama Cloud）：请求里的 claude-* 等名字只是入站别名，计费须按
 // 实际转发的模型，不能按请求名。
-func accountServesHostedModels(account *Account) bool {
-	return account != nil && (account.IsCNProvider() || account.IsOpenCodeGo() || account.IsOllamaCloud())
-}
 
 // dropUnpricedClaudeBillingCandidates 剔除未显式配置分组/渠道定价的 claude-* 候选。
-func dropUnpricedClaudeBillingCandidates(candidates []string, channelPriced func(model string) bool) []string {
-	out := make([]string, 0, len(candidates))
-	for _, candidate := range candidates {
-		trimmed := strings.TrimSpace(candidate)
-		if trimmed == "" {
-			continue
-		}
-		if strings.Contains(strings.ToLower(trimmed), "claude") && !channelPriced(trimmed) {
-			continue
-		}
-		out = append(out, candidate)
-	}
-	return out
-}
 
 func (s *OpenAIGatewayService) resolveOpenAIChannelPricing(ctx context.Context, billingModel string, apiKey *APIKey) *ResolvedPricing {
 	if s.resolver == nil || apiKey == nil || apiKey.Group == nil {

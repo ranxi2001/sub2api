@@ -57,7 +57,14 @@ jobs:
           old="$RUNNER_TEMP/issue603-red"
           git worktree add --detach "$old" "$BASELINE"
           trap 'git worktree remove --force "$old"' EXIT
-          cp backend/internal/service/openai_account_scheduler_test.go "$old/backend/internal/service/"
+          python3 - "$old" <<'PYEXTRACT'
+          import pathlib, re, sys
+          source = pathlib.Path('backend/internal/service/openai_account_scheduler_test.go').read_text()
+          match = re.search(r'func TestBuildOpenAIAccountLoadRequestUsesRealConcurrency\(t \*testing.T\) \{.*?\n\}', source, re.S)
+          assert match, 'behavior oracle missing'
+          target = pathlib.Path(sys.argv[1]) / 'backend/internal/service/issue603_capacity_oracle_test.go'
+          target.write_text('//go:build unit\n\npackage service\nimport ("testing"; "github.com/stretchr/testify/require")\n' + match.group() + '\n')
+          PYEXTRACT
           test "$(git -C "$old" hash-object backend/internal/service/openai_account_scheduler.go)" = "$(git rev-parse "$BASELINE:backend/internal/service/openai_account_scheduler.go")"
           set +e
           (cd "$old/backend" && go test -tags=unit ./internal/service -run '^TestBuildOpenAIAccountLoadRequestUsesRealConcurrency$' -count=1 -v -timeout=5m) > "$RUNNER_TEMP/issue603-red.log" 2>&1
