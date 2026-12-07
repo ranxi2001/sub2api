@@ -4812,6 +4812,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					)
 				}
 				if waitForWSSameAccountRetry(account, failoverErr) {
+					wsAttemptCtx = service.WithOpenAISameAccountRetry(wsAttemptCtx, account.ID, failoverErr)
 					if failoverErr.ShouldReportAccountScheduleFailure() {
 						h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, wsForwardModel, false, nil), false, nil, err)
 					}
