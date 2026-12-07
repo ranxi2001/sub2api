@@ -49,4 +49,17 @@ describe('new feature notice preferences', () => {
     expect(reloaded.isDismissed(41, 'future-key-risk-feature')).toBe(false)
     expect(reloaded.isDismissed(42, NEW_FEATURE_NOTICES.keyRiskSources)).toBe(false)
   })
+  it('announces native CN platforms independently and preserves A/B dismissals for future C', () => {
+    const store = useNewFeatureNoticeStore()
+    store.dismiss(41, NEW_FEATURE_NOTICES.qwenPlatform)
+    expect(store.isDismissed(41, NEW_FEATURE_NOTICES.nativeCNPlatforms)).toBe(false)
+    store.dismiss(41, NEW_FEATURE_NOTICES.nativeCNPlatforms)
+    setActivePinia(createPinia())
+    const reloaded = useNewFeatureNoticeStore()
+    expect(reloaded.isDismissed(41, NEW_FEATURE_NOTICES.qwenPlatform)).toBe(true)
+    expect(reloaded.isDismissed(41, NEW_FEATURE_NOTICES.nativeCNPlatforms)).toBe(true)
+    expect(reloaded.isDismissed(41, 'future-native-platform-C')).toBe(false)
+    expect(reloaded.isDismissed(42, NEW_FEATURE_NOTICES.nativeCNPlatforms)).toBe(false)
+  })
+
 })

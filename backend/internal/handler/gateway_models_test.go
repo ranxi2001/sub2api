@@ -1826,3 +1826,32 @@ func TestOAuthInitialSelectionMultiGroupCatalogUnion(t *testing.T) {
 	require.Len(t, models.Data, 1)
 	require.Equal(t, "gpt-6.1-sol", models.Data[0].ID)
 }
+
+func TestNativeCNModelsListDoesNotInventFallbackModels(t *testing.T) {
+	for _, platform := range []string{service.PlatformMiMo, service.PlatformDoubao, service.PlatformHunyuan} {
+		require.Empty(t, service.DefaultModelIDsForPlatform(platform))
+		for _, mapping := range []map[string]any{nil, {"Hy4": "Hy4"}} {
+			h := newGatewayModelsHandlerForTest(&gatewayModelsAccountRepoStub{byGroup: map[int64][]service.Account{
+				991: {{ID: 1, Platform: platform, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"model_mapping": mapping}}},
+			}})
+			rec := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(rec)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+			ctx.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{Group: &service.Group{ID: 991, Platform: platform}})
+			h.Models(ctx)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var got struct {
+				Data []struct {
+					ID string `json:"id"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			if mapping == nil {
+				require.Empty(t, got.Data)
+			} else {
+				require.Len(t, got.Data, 1)
+				require.Equal(t, "Hy4", got.Data[0].ID)
+			}
+		}
+	}
+}

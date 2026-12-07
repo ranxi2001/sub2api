@@ -1396,6 +1396,10 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	}
 
 	// Fallback to default models
+	if platform == service.PlatformMiMo || platform == service.PlatformDoubao || platform == service.PlatformHunyuan {
+		writeModelsList(c, platform, service.DefaultModelIDsForPlatform(platform))
+		return
+	}
 	if platform == service.PlatformOpenAI {
 		writeModelsListResponse(c, openai.DefaultModels)
 		return

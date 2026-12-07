@@ -280,14 +280,48 @@ func hasAllClaudeCodeSecurityMonitorMarkers(text string) bool {
 	return true
 }
 
+type precomputedPromptTemplate struct {
+	normalized string
+	bigrams    map[uint64]int
+	total      int
+}
+
+var precomputedClaudeCodeTemplates = func() []precomputedPromptTemplate {
+	out := make([]precomputedPromptTemplate, len(claudeCodeSystemPrompts))
+	for i, tpl := range claudeCodeSystemPrompts {
+		norm := normalizePrompt(tpl)
+		bg, total := getPackedBigrams(norm)
+		out[i] = precomputedPromptTemplate{
+			normalized: norm,
+			bigrams:    bg,
+			total:      total,
+		}
+	}
+	return out
+}()
+
 // bestSimilarityScore 计算文本与所有 Claude Code 模板的最佳相似度
 func (v *ClaudeCodeValidator) bestSimilarityScore(text string) float64 {
 	normalizedText := normalizePrompt(text)
-	bestScore := 0.0
+	for _, tpl := range precomputedClaudeCodeTemplates {
+		if normalizedText == tpl.normalized {
+			return 1.0
+		}
+	}
+	if len(normalizedText) < 2 {
+		return 0.0
+	}
+	bigramsA, totalA := getPackedBigrams(normalizedText)
+	if totalA == 0 {
+		return 0.0
+	}
 
-	for _, template := range claudeCodeSystemPrompts {
-		normalizedTemplate := normalizePrompt(template)
-		score := diceCoefficient(normalizedText, normalizedTemplate)
+	bestScore := 0.0
+	for _, tpl := range precomputedClaudeCodeTemplates {
+		if tpl.total == 0 {
+			continue
+		}
+		score := diceFromPackedBigrams(bigramsA, totalA, tpl.bigrams, tpl.total)
 		if score > bestScore {
 			bestScore = score
 		}
@@ -305,6 +339,8 @@ func normalizePrompt(text string) string {
 // diceCoefficient 计算两个字符串的 Dice 系数（Sørensen–Dice coefficient）
 // 这是 string-similarity 库使用的算法
 // 公式: 2 * |intersection| / (|bigrams(a)| + |bigrams(b)|)
+//
+//nolint:unused // Retained for the unit-tagged Dice compatibility tests.
 func diceCoefficient(a, b string) float64 {
 	if a == b {
 		return 1.0
@@ -314,18 +350,27 @@ func diceCoefficient(a, b string) float64 {
 		return 0.0
 	}
 
-	// 生成 bigrams
-	bigramsA := getBigrams(a)
-	bigramsB := getBigrams(b)
-
-	if len(bigramsA) == 0 || len(bigramsB) == 0 {
+	bigramsA, totalA := getPackedBigrams(a)
+	if totalA == 0 {
+		return 0.0
+	}
+	bigramsB, totalB := getPackedBigrams(b)
+	if totalB == 0 {
 		return 0.0
 	}
 
-	// 计算交集大小
+	return diceFromPackedBigrams(bigramsA, totalA, bigramsB, totalB)
+}
+
+func diceFromPackedBigrams(bigramsA map[uint64]int, totalA int, bigramsB map[uint64]int, totalB int) float64 {
+	// Iterate the smaller map to minimize hash lookups.
+	small, large := bigramsA, bigramsB
+	if len(small) > len(large) {
+		small, large = large, small
+	}
 	intersection := 0
-	for bigram, countA := range bigramsA {
-		if countB, exists := bigramsB[bigram]; exists {
+	for bigram, countA := range small {
+		if countB, exists := large[bigram]; exists {
 			if countA < countB {
 				intersection += countA
 			} else {
@@ -333,21 +378,32 @@ func diceCoefficient(a, b string) float64 {
 			}
 		}
 	}
-
-	// 计算总 bigram 数量
-	totalA := 0
-	for _, count := range bigramsA {
-		totalA += count
-	}
-	totalB := 0
-	for _, count := range bigramsB {
-		totalB += count
-	}
-
 	return float64(2*intersection) / float64(totalA+totalB)
 }
 
+// getPackedBigrams encodes adjacent lowercased rune pairs into uint64 keys
+// without allocating a heap string per bigram.
+func getPackedBigrams(s string) (map[uint64]int, int) {
+	lower := strings.ToLower(s)
+	bigrams := make(map[uint64]int, min(len(lower), 512))
+	var prev rune
+	hasPrev := false
+	total := 0
+	for _, r := range lower {
+		if hasPrev {
+			key := (uint64(uint32(prev)) << 32) | uint64(uint32(r))
+			bigrams[key]++
+			total++
+		}
+		prev = r
+		hasPrev = true
+	}
+	return bigrams, total
+}
+
 // getBigrams 获取字符串的所有 bigrams（相邻字符对）
+//
+//nolint:unused // Retain the legacy string-key helper alongside the Dice compatibility path.
 func getBigrams(s string) map[string]int {
 	bigrams := make(map[string]int)
 	runes := []rune(strings.ToLower(s))

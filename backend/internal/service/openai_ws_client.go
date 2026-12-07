@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -32,6 +33,8 @@ const (
 	openAIWSProxyClientCacheMaxEntries        = 256
 	openAIWSProxyClientCacheIdleTTL           = 15 * time.Minute
 )
+
+var openAIWSTLSSessionCache = tls.NewLRUClientSessionCache(1024)
 
 type OpenAIWSTransportMetricsSnapshot struct {
 	ProxyClientCacheHits   int64   `json:"proxy_client_cache_hits"`
@@ -183,6 +186,8 @@ func (d *coderOpenAIWSClientDialer) Dial(
 		}
 		opts.HTTPClient = proxyClient
 	}
+	// With no selected proxy, let coder/websocket use the current DefaultClient
+	// so custom clients, DefaultTransport, and environment proxies keep working.
 	if regionalEligible && d.upstreamRoutes != nil {
 		base := opts.HTTPClient
 		if base == nil {
@@ -267,12 +272,14 @@ func (d *coderOpenAIWSClientDialer) proxyHTTPClient(proxy string) (*http.Client,
 	}
 	d.cleanupProxyClientsLocked(now)
 	transport := &http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+		TLSClientConfig:     &tls.Config{ClientSessionCache: openAIWSTLSSessionCache},
+		ReadBufferSize:      32 * 1024,
+		WriteBufferSize:     32 * 1024,
 		MaxIdleConns:        openAIWSProxyTransportMaxIdleConns,
 		MaxIdleConnsPerHost: openAIWSProxyTransportMaxIdleConnsPerHost,
 		IdleConnTimeout:     openAIWSProxyTransportIdleConnTimeout,
 		TLSHandshakeTimeout: 10 * time.Second,
-		ForceAttemptHTTP2:   true,
 	}
 	if err := proxyutil.ConfigureTransportProxy(transport, parsedProxyURL); err != nil {
 		return nil, errors.New("invalid websocket proxy transport")

@@ -350,3 +350,24 @@ func TestModelSyncMissingMaintenanceCapabilityFailsClosedWhenRequired(t *testing
 	require.ErrorIs(t, err, ErrOAuthInitialProxyUnavailable)
 	require.Empty(t, upstream.requests)
 }
+
+func TestNativeCNSharedKeyCatalogKeepsPlatformMappingsIsolated(t *testing.T) {
+	for _, tc := range []struct{ platform, model string }{
+		{PlatformMiMo, "mimo-v2.6-pro"}, {PlatformDoubao, "doubao-seed-2.1-pro"}, {PlatformHunyuan, "Hy4"},
+	} {
+		for _, apply := range []bool{false, true} {
+			svc, repo, upstream := modelMappingSyncFixture(http.StatusOK, `{"data":[{"id":"mimo-v2.6-pro"},{"id":"doubao-seed-2.1-pro"},{"id":"Hy4"},{"id":"gpt-unrelated"}]}`)
+			repo.account.Platform = tc.platform
+			repo.account.Credentials["model_mapping"] = map[string]any{tc.model: tc.model, "publicAlias": tc.model}
+			catalog, err := svc.SyncUpstreamModelCatalogWithOptions(context.Background(), repo.account, UpstreamModelSyncOptions{Apply: apply, WhitelistOnly: apply})
+			require.NoError(t, err)
+			require.Equal(t, []string{tc.model}, catalog.Models)
+			if apply {
+				require.Equal(t, map[string]string{tc.model: tc.model, "publicAlias": tc.model}, repo.mapping)
+			}
+			require.Len(t, upstream.requests, 1)
+			require.Equal(t, http.MethodGet, upstream.requests[0].Method)
+			require.Equal(t, "/v1/models", upstream.requests[0].URL.Path)
+		}
+	}
+}

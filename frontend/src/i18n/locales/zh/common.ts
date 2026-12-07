@@ -1,6 +1,7 @@
 export default {
   common: {
     retry: '重试',
+    nativeCNPlatformsHint: 'MiMo、Doubao、Hunyuan 支持 API Key 和自定义 Chat Completions 地址。旧账号可在编辑中切换平台，保留模型映射；请核对目标分组。',
     qwenPlatformHint: 'Qwen 使用 OpenAI 兼容接口，按独立平台统计。已有 OpenAI 账号和分组不会自动迁移。',
     qwenCache: {
       title: 'Qwen 缓存与会话',

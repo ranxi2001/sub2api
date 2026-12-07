@@ -380,7 +380,7 @@ describe('EditAccountModal', () => {
     expect(notices.isDismissed(41, NEW_FEATURE_NOTICES.usageRateCard)).toBe(false)
   })
 
-  it('switches API key platform and saves the target form without stale mappings or groups', async () => {
+  it('switches API key platform retaining explicit mappings and removing incompatible groups', async () => {
     const account = { ...buildAccount(), group_ids: [10], extra: { openai_passthrough: true } }
     updateAccountMock.mockReset().mockResolvedValue({ ...account, platform: 'anthropic' })
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
@@ -395,7 +395,7 @@ describe('EditAccountModal', () => {
       platform: 'anthropic', group_ids: [], credentials: expect.objectContaining({ base_url: 'https://api.openai.com' })
     }))
     const payload = updateAccountMock.mock.calls[0][1]
-    expect(payload.credentials.model_mapping).toBeUndefined()
+    expect(payload.credentials.model_mapping).toEqual(account.credentials.model_mapping)
     expect(payload.extra.openai_passthrough).toBeUndefined()
     expect(account.platform).toBe('openai')
     expect(account.credentials.model_mapping).toEqual({ 'gpt-5.2': 'gpt-5.2' })
@@ -3805,5 +3805,30 @@ describe('PR899 independent acceptance', () => {
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(updateAccountMock).toHaveBeenCalledWith(1,expect.objectContaining({credentials:expect.objectContaining({api_key:'fixture-replacement-key'})}))
+  })
+})
+
+
+describe('native CN platform migration', () => {
+  it.each(['mimo', 'doubao', 'hunyuan'])('retains exact model policy when switching to %s', async (platform) => {
+    const account = buildAccount()
+    account.credentials = { base_url: 'https://relay.example.com/v1', model_mapping: { Hy4: 'Hy4', publicAlias: 'Hy4' }, model_mapping_mode: 'whitelist' }
+    account.credentials_status = { has_api_key: true }
+    account.extra = { model_whitelist_auto_sync: { enabled: false } }
+    updateAccountMock.mockReset().mockResolvedValue({ ...account, platform })
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    await flushPromises()
+    await wrapper.get('[data-testid="edit-account-platform"]').setValue(platform)
+    await flushPromises()
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledWith(1, expect.objectContaining({
+      platform,
+      credentials: expect.objectContaining({ base_url: 'https://relay.example.com/v1', model_mapping: { Hy4: 'Hy4', publicAlias: 'Hy4' } }),
+      extra: expect.objectContaining({ model_whitelist_auto_sync: expect.objectContaining({ enabled: false }) })
+    }))
+    expect(account.platform).toBe('openai')
+    wrapper.unmount()
   })
 })

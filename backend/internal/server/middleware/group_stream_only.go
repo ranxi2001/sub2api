@@ -86,6 +86,10 @@ func jsonBodyRequestsStream(body []byte) bool {
 	if !gjson.ValidBytes(body) {
 		return false
 	}
+	return jsonBodyRequestsStreamValidated(body)
+}
+
+func jsonBodyRequestsStreamValidated(body []byte) bool {
 	root := gjson.ParseBytes(body)
 	if !root.IsObject() {
 		return false
