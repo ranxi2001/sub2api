@@ -591,6 +591,10 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 				message = "Upstream rejected the request"
 			}
 			writeGatewayErrorResponse(c, http.StatusBadRequest, errType, message)
+		} else if redacted, leaked := redactClientVisibleErrorBody(body); leaked {
+			// 400 是唯一原样透传 body 的状态码，上游把余额或内部地址挂在 400 上
+			// 时会直接泄露给客户；命中时整段改写成不含内部信息的错误体。
+			c.Data(http.StatusBadRequest, "application/json", redacted)
 		} else {
 			c.Data(http.StatusBadRequest, "application/json", body)
 		}
@@ -1289,8 +1293,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					MarkOpsStreamFailure(c, kind, kind, message, http.StatusBadGateway)
 				}
 				if sseErr != nil {
-					kind = status.upstreamErrType
-					message = status.upstreamErrMessage
+					// 上游习惯把余额、号池状态甚至内部地址写进 event:error 的 message，
+					// 这条路径是原样转发的，必须在这里换成客户可读的通用文案。
+					kind, message = clientFacingUpstreamError(account.Platform, status.upstreamErrType, status.upstreamErrMessage)
 				}
 				MarkOpsStreamError(c, kind, message, http.StatusBadGateway)
 				MarkResponseCommitted(c)
