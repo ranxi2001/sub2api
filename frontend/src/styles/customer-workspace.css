@@ -1,0 +1,11 @@
+/* Customer workspace surfaces; admin layouts keep their existing appearance. */
+.customer-layout .sidebar { background: var(--signal-bg, #f9fafb); box-shadow: none; }
+.customer-layout .sidebar-nav { padding-top: 4px; }
+.customer-layout .sidebar-section { margin-bottom: 16px; }
+.customer-layout .sidebar-link { border-radius: 6px; padding-top: 8px; padding-bottom: 8px; }
+.customer-layout .sidebar-link-active { background: rgb(var(--c-primary-50, 240 253 250)); box-shadow: none; }
+.customer-layout .sidebar-logo { box-shadow: none; border-radius: 8px; }
+.customer-layout .btn-primary { background-image: none; box-shadow: none; }
+.customer-layout .card { box-shadow: 0 1px 2px rgb(0 0 0 / .03); }
+.dark .customer-layout .sidebar { background: var(--signal-surface, #111827); }
+.dark .customer-layout .sidebar-link-active { background: rgb(var(--c-primary-900, 19 78 74) / .25); }

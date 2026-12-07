@@ -395,3 +395,43 @@ func TestCacheTTLOverrideForwardPreservesAbsentDetails(t *testing.T) {
 		}
 	}
 }
+
+// 账号级 TTL 覆盖对 API Key 账号也要在请求侧生效：上游按真实 TTL 计费，
+// 改完请求后 usage 自然跟随，不能再退回成"只改账面"。
+func TestRequestCacheTTLOverrideTargetAppliesToAPIKeyAccounts(t *testing.T) {
+	account := &Account{Platform: PlatformAnthropic, Type: AccountTypeAPIKey}
+	if _, ok := account.GetRequestCacheTTLOverrideTarget(); ok {
+		t.Fatal("override must be off by default")
+	}
+
+	account.Extra = map[string]any{"cache_ttl_override_enabled": true, "cache_ttl_override_target": "5m"}
+	target, ok := account.GetRequestCacheTTLOverrideTarget()
+	require.True(t, ok)
+	require.Equal(t, cacheTTLTarget5m, target)
+
+	account.Extra["cache_ttl_override_target"] = "1h"
+	target, ok = account.GetRequestCacheTTLOverrideTarget()
+	require.True(t, ok)
+	require.Equal(t, cacheTTLTarget1h, target)
+
+	// 只接管 Anthropic 平台；其它平台的同名 extra 不能误伤
+	account.Platform = PlatformOpenAI
+	if _, ok := account.GetRequestCacheTTLOverrideTarget(); ok {
+		t.Fatal("non-Anthropic account must not take over cache TTL")
+	}
+}
+
+func TestForceEphemeralCacheControlTTLDowngrades1hTo5m(t *testing.T) {
+	body := []byte(`{
+		"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"}}],
+		"messages":[{"role":"user","content":[
+			{"type":"text","text":"a","cache_control":{"type":"ephemeral","ttl":"1h"}},
+			{"type":"image","source":{"type":"base64","data":"x"}}
+		]}]
+	}`)
+	out := forceEphemeralCacheControlTTL(body, cacheTTLTarget5m)
+	require.Equal(t, "1h", gjson.GetBytes(body, "system.0.cache_control.ttl").String())
+	require.Equal(t, "5m", gjson.GetBytes(out, "system.0.cache_control.ttl").String())
+	require.Equal(t, "5m", gjson.GetBytes(out, "messages.0.content.0.cache_control.ttl").String())
+	require.False(t, gjson.GetBytes(out, "messages.0.content.1.cache_control").Exists())
+}

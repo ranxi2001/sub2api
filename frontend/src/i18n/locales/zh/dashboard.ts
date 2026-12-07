@@ -890,6 +890,17 @@ export default {
       timePricingRowHintPeak: '；本行价格未含高峰倍率，与高峰时段 {window} 重叠的部分实付再乘 ×{multiplier}',
       timePricingWeekdays: '工作日',
       timePricingRateHint: '生效倍率 {rate} × 时段倍率 {multiplier}',
+      separatePricing: '单独定价',
+      basePriceMultiplierBasis: '相对默认基价 · 已计入折后价',
+      basePriceMultiplierHint: '标签为本站模型基价 ÷ 模型默认计费基价（币种换算前），不是分组倍率或相对人民币官方价的倍数。输入、输出和缓存分别计算；范围表示不同上下文档位。客户参考价已包含对应基价及分组/专属、分时倍率，无需再次相乘。服务档位与推理强度另按对应规则计费。',
+      basePriceFields: {
+        input_price: '输入',
+        output_price: '输出',
+        cache_read_price: '缓存读',
+        cache_write_price: '缓存写',
+        cache_write_1h_price: '缓存写 1h',
+        cache_write_12h_price: '缓存写 12h'
+      },
       paidPrice: '客户参考价（折后）',
       officialPrice: '官方参考价',
       rate: '折扣倍率',
