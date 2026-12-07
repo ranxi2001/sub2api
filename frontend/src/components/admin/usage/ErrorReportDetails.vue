@@ -53,7 +53,7 @@ const reportLink = (value?: string) => {
       </button>
     </div>
 
-    <div class="report-columns hidden bg-gray-50/50 px-6 py-3 text-xs font-medium text-gray-500 dark:bg-dark-900/20 dark:text-gray-400 lg:grid" aria-hidden="true">
+    <div class="report-columns hidden gap-x-5 bg-gray-50/50 px-6 py-3 text-xs font-medium text-gray-500 dark:bg-dark-900/20 dark:text-gray-400 lg:grid" aria-hidden="true">
       <span>{{ t('errorInsights.accountGroup') }}</span><span>{{ t('errorInsights.model') }}</span><span>{{ t('errorInsights.errorSummary') }}</span><span>{{ t('errorInsights.http') }}</span><span class="text-right">{{ t('errorInsights.countShare') }}</span><span />
     </div>
     <div class="divide-y divide-gray-100 dark:divide-dark-700">
