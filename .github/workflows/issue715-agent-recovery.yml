@@ -410,6 +410,7 @@ jobs:
             test "$expected" = "$actual"
           done
           bash .github/scripts/historical-ws-projection-types.sh "$original" "$ws_original"
+          python3 .github/scripts/prepare-openai-usage-red-compat.py . --retired-borrow-only > "$RUNNER_TEMP/issue715-first-delivery-retired-borrow.json"
           set +e
           (cd backend && go test -race -tags=unit ./internal/handler -run '^TestIssue715HTTPFirstDeliveryCrossNodeBarrier$/(generated-json|generated-stream|generated-stream-items)$' -count=1 -v -timeout=5m) > "$RUNNER_TEMP/issue715-first-delivery-red.log" 2>&1
           result=$?

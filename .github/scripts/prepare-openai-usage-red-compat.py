@@ -26,19 +26,30 @@ def prepare_retired_borrow(tree):
     service = Path(tree) / 'backend/internal/service'
     if (service / 'astra_ticket_lifecycle.go').exists():
         return {'created': False, 'reason': 'historical implementation present'}
-    paths = ('openai_gateway_service.go', 'openai_plugin_transport.go', 'openai_ws_forwarder_v2.go')
+    paths = ('openai_gateway_service.go', 'openai_plugin_transport.go', 'openai_ws_forwarder_v2.go', 'account_test_service.go')
     source = '\n'.join((service / p).read_text() for p in paths if (service / p).exists())
-    if 'AstraTicketLifecycle' not in source and 'UnifiedAstraTicketsEnabled' not in source:
+    declarations = []
+    if 'AstraTicketLifecycle' in source:
+        declarations.append('type AstraTicketLifecycle interface{}\n')
+    if 'UnifiedAstraTicketsEnabled' in source:
+        declarations.append('func (*OpenAIGatewayService) UnifiedAstraTicketsEnabled(context.Context) bool { return false }\n')
+    for name in ('AstraSetupStatus', 'AstraGatewayTestResult'):
+        if name in source:
+            declarations.append('type ' + name + ' struct{}\n')
+    if not declarations:
         return {'created': False, 'reason': 'candidate has no borrowed route references'}
     target = service / 'retired_astra_red_compat.go'
-    text = ('package service\nimport "context"\n'
-            '// Disposable historical RED only. No runtime borrower is installed.\n'
-            'type AstraTicketLifecycle interface{}\n'
-            'func (*OpenAIGatewayService) UnifiedAstraTicketsEnabled(context.Context) bool { return false }\n')
+    text = ('package service\n' + ('import "context"\n' if 'UnifiedAstraTicketsEnabled' in source else '') +
+            '// Disposable historical RED only. No runtime borrower is installed.\n' + ''.join(declarations))
+    if target.exists():
+        if target.read_text() != text:
+            raise ValueError('unexpected existing retired borrow compatibility declarations')
+        return {'created': False, 'reason': 'identical compatibility already prepared'}
     with target.open('x') as output:
         output.write(text)
     return {'created': True, 'path': str(target), 'sha1': blob(text.encode()),
             'behavior': 'borrowing disabled; target policy and assertions unchanged'}
+
 
 
 def prepare(tree, baseline):
