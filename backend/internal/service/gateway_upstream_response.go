@@ -875,6 +875,9 @@ func sseEventNeedsJSONParse(eventName string, data []byte, useNoopDeltaKeepalive
 	if eventName == "" || eventName == "message_start" || eventName == "message_delta" {
 		return true
 	}
+	if bytes.IndexByte(data, '\\') >= 0 {
+		return true
+	}
 	if useNoopDeltaKeepalive {
 		switch eventName {
 		case "content_block_start", "content_block_delta", "content_block_stop", "message_stop":
@@ -1049,55 +1052,92 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	pendingEventLines := make([]string, 0, 4)
 	sawUpstreamLine := false
 
-	processSSEEvent := func(lines []string) ([]string, string, *sseUsagePatch, error) {
+	var sseAssembler anthropicSSEFrameAssembler
+	processSSEEvent := func(lines []string) ([]string, string, bool, *sseUsagePatch, error) {
 		if len(lines) == 0 {
-			return nil, "", nil, nil
+			return nil, "", false, nil, nil
 		}
 
-		var assembler anthropicSSEFrameAssembler
+		sseAssembler = anthropicSSEFrameAssembler{}
 		for _, line := range lines {
-			if _, _, _, err := assembler.line(line, maxLineSize); err != nil {
-				return nil, "", nil, err
+			if _, _, _, err := sseAssembler.line(line, maxLineSize); err != nil {
+				return nil, "", false, nil, err
 			}
 		}
-		eventName, dataLine, ready, _ := assembler.line("", maxLineSize)
+		eventName, dataLine, ready, _ := sseAssembler.line("", maxLineSize)
 		if !ready {
 			if knownAnthropicStreamEvent(eventName) {
-				return nil, "", nil, nil
+				return nil, "", false, nil, nil
 			}
-			return []string{strings.Join(lines, "\n") + "\n\n"}, "", nil, nil
+			return []string{strings.Join(lines, "\n") + "\n\n"}, "", false, nil, nil
 		}
 		if strings.TrimSpace(dataLine) == "[DONE]" {
-			return nil, "", nil, nil
+			return nil, "", false, nil, nil
 		}
 		decoded, known := status.decodeFrame(eventName, dataLine)
 		if status.protocolFailure != "" {
-			return nil, "", nil, errors.New("stream usage incomplete: " + status.protocolFailure)
+			return nil, "", false, nil, errors.New("stream usage incomplete: " + status.protocolFailure)
 		}
 		if !known {
-			return []string{strings.Join(lines, "\n") + "\n\n"}, "", nil, nil
+			return []string{strings.Join(lines, "\n") + "\n\n"}, "", false, nil, nil
 		}
-		if known {
-			status.observe(&decoded, dataLine)
-			if decoded.Type == "error" {
-				return nil, dataLine, nil, &sseStreamErrorEventError{RawData: dataLine}
+		status.observe(&decoded, dataLine)
+		if decoded.Type == "error" {
+			return nil, dataLine, false, nil, &sseStreamErrorEventError{RawData: dataLine}
+		}
+		holdTerminal := decoded.Type == "message_stop" || (decoded.Type == "message_delta" && decoded.Delta != nil && decoded.Delta.StopReason != "")
+
+		// Update noop-delta keepalive tracking directly from the already-decoded
+		// frame so content_block_delta/start/stop/message_stop can take the
+		// zero-map-decode fast path below.
+		if useNoopDeltaKeepalive {
+			switch decoded.Type {
+			case "content_block_start":
+				if decoded.Index != nil && *decoded.Index >= 0 {
+					noopDeltaKeepaliveBlockIndex = -1
+					noopDeltaKeepaliveDeltaType = ""
+					if decoded.ContentBlock != nil {
+						if deltaType := claudeCodeKeepaliveDeltaTypeForContentBlock(decoded.ContentBlock.Type); deltaType != "" {
+							noopDeltaKeepaliveBlockIndex = *decoded.Index
+							noopDeltaKeepaliveDeltaType = deltaType
+						}
+					}
+				}
+			case "content_block_delta":
+				if decoded.Index != nil && *decoded.Index >= 0 && decoded.Delta != nil {
+					if claudeCodeKeepaliveFieldForDeltaType(decoded.Delta.Type) != "" {
+						noopDeltaKeepaliveBlockIndex = *decoded.Index
+						noopDeltaKeepaliveDeltaType = decoded.Delta.Type
+					}
+				}
+			case "content_block_stop":
+				if decoded.Index != nil && *decoded.Index == noopDeltaKeepaliveBlockIndex {
+					noopDeltaKeepaliveBlockIndex = -1
+					noopDeltaKeepaliveDeltaType = ""
+				}
+			case "message_stop":
+				noopDeltaKeepaliveBlockIndex = -1
+				noopDeltaKeepaliveDeltaType = ""
 			}
 		}
+
 		// Canonical single data line preserves valid SSE after multi-data input.
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, []byte(dataLine)); err == nil && strings.ContainsAny(dataLine, "\n\r") {
-			dataLine = compact.String()
+		if strings.ContainsAny(dataLine, "\n\r") {
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, []byte(dataLine)); err == nil {
+				dataLine = compact.String()
+			}
 		}
 
 		dataLineBytes := []byte(dataLine)
-		if !sseEventNeedsJSONParse(eventName, dataLineBytes, useNoopDeltaKeepalive, needModelReplace) &&
+		if !sseEventNeedsJSONParse(eventName, dataLineBytes, false, needModelReplace) &&
 			!toolMarkupGuard.needsInspection(decoded.Type) {
 			// Fast path: the event is forwarded verbatim. Skip the map decode and
 			// only do the cheap observations that still need the raw payload.
-			if bytes.Contains(dataLineBytes, sseModelFieldBytes) {
+			if jsonMayContain(dataLineBytes, sseModelFieldBytes) {
 				observer.ObserveAnthropic(dataLineBytes)
 			}
-			if strings.EqualFold(eventName, "message_stop") || bytes.Contains(dataLineBytes, sseMessageStopValueBytes) {
+			if decoded.Type == "message_stop" || strings.EqualFold(eventName, "message_stop") || bytes.Contains(dataLineBytes, sseMessageStopValueBytes) {
 				if anthropicStreamEventIsTerminal(eventName, dataLine) {
 					status.sawTerminal = true
 				}
@@ -1107,7 +1147,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				block = "event: " + eventName + "\n"
 			}
 			block += "data: " + dataLine + "\n\n"
-			return []string{block}, dataLine, nil, nil
+			return []string{block}, dataLine, holdTerminal, nil, nil
 		}
 
 		var event map[string]any
@@ -1118,50 +1158,17 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				block = "event: " + eventName + "\n"
 			}
 			block += "data: " + dataLine + "\n\n"
-			return []string{block}, dataLine, nil, nil
+			return []string{block}, dataLine, holdTerminal, nil, nil
 		}
 
 		eventType, _ := event["type"].(string)
-		observer.ObserveAnthropic([]byte(dataLine))
+		if jsonMayContain(dataLineBytes, sseModelFieldBytes) {
+			observer.ObserveAnthropic(dataLineBytes)
+		}
 		if eventName == "" {
 			eventName = eventType
 		}
 		eventChanged := false
-
-		if useNoopDeltaKeepalive {
-			switch eventType {
-			case "content_block_start":
-				if idx, ok := sseEventIndex(event); ok {
-					noopDeltaKeepaliveBlockIndex = -1
-					noopDeltaKeepaliveDeltaType = ""
-					if contentBlock, ok := event["content_block"].(map[string]any); ok {
-						blockType, _ := contentBlock["type"].(string)
-						if deltaType := claudeCodeKeepaliveDeltaTypeForContentBlock(blockType); deltaType != "" {
-							noopDeltaKeepaliveBlockIndex = idx
-							noopDeltaKeepaliveDeltaType = deltaType
-						}
-					}
-				}
-			case "content_block_delta":
-				if idx, ok := sseEventIndex(event); ok {
-					if delta, ok := event["delta"].(map[string]any); ok {
-						deltaType, _ := delta["type"].(string)
-						if claudeCodeKeepaliveFieldForDeltaType(deltaType) != "" {
-							noopDeltaKeepaliveBlockIndex = idx
-							noopDeltaKeepaliveDeltaType = deltaType
-						}
-					}
-				}
-			case "content_block_stop":
-				if idx, ok := sseEventIndex(event); ok && idx == noopDeltaKeepaliveBlockIndex {
-					noopDeltaKeepaliveBlockIndex = -1
-					noopDeltaKeepaliveDeltaType = ""
-				}
-			case "message_stop":
-				noopDeltaKeepaliveBlockIndex = -1
-				noopDeltaKeepaliveDeltaType = ""
-			}
-		}
 
 		// 兼容 Kimi cached_tokens → cache_read_input_tokens
 		if eventType == "message_start" {
@@ -1222,7 +1229,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 			block += "data: " + dataLine + "\n\n"
 			output, guardErr := toolMarkupGuard.filter(event, []string{block})
-			return output, dataLine, usagePatch, guardErr
+			return output, dataLine, holdTerminal, usagePatch, guardErr
 		}
 
 		newData, err := json.Marshal(event)
@@ -1234,7 +1241,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 			block += "data: " + dataLine + "\n\n"
 			output, guardErr := toolMarkupGuard.filter(event, []string{block})
-			return output, dataLine, usagePatch, guardErr
+			return output, dataLine, holdTerminal, usagePatch, guardErr
 		}
 
 		block := ""
@@ -1243,7 +1250,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 		block += "data: " + string(newData) + "\n\n"
 		output, guardErr := toolMarkupGuard.filter(event, []string{block})
-		return output, string(newData), usagePatch, guardErr
+		return output, string(newData), holdTerminal, usagePatch, guardErr
 	}
 
 	clientGone := func(cause error) (*streamingResult, error) {
@@ -1272,7 +1279,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		if len(pendingEventLines) == 0 {
 			return nil
 		}
-		outputBlocks, data, usagePatch, err := processSSEEvent(pendingEventLines)
+		outputBlocks, data, hold, usagePatch, err := processSSEEvent(pendingEventLines)
 		pendingEventLines = pendingEventLines[:0]
 		pendingBytes = 0
 		if usagePatch != nil {
@@ -1316,8 +1323,6 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				firstTokenMs = &ms
 			}
 		}
-		kind := gjson.Get(data, "type").String()
-		hold := kind == "message_stop" || (kind == "message_delta" && gjson.Get(data, "delta.stop_reason").String() != "")
 		for _, block := range restoreToolNameSSEBlocks(toolNameRestorer, outputBlocks) {
 			if hold {
 				if len(block) > 2*maxLineSize-terminalFrames.Len() {

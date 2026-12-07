@@ -15,7 +15,9 @@ func penaltyTestService(t *testing.T, cfg SecurityPenaltyConfig) (*SecurityPenal
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
-	return &SecurityPenaltyService{db: db, cached: cfg, expires: time.Now().Add(time.Hour)}, mock
+	s := &SecurityPenaltyService{db: db}
+	s.cachedPtr.Store(&securityPenaltyCacheEntry{cfg: cfg, expires: time.Now().Add(time.Hour)})
+	return s, mock
 }
 
 func penaltyTestConfig() SecurityPenaltyConfig {

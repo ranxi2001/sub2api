@@ -9,8 +9,39 @@ import (
 // Content records typed protocol observations without retaining generated text.
 // The legacy first_semantic/first_visible meanings remain unchanged.
 func Content(ctx context.Context, data []byte, eventTypes ...string) {
-	if From(ctx) == nil {
+	if len(data) == 0 || From(ctx) == nil {
 		return
+	}
+	t, _ := ctx.Value(attemptKey{}).(*Trace)
+	if t == nil {
+		return
+	}
+	reasoningDone := t.firstReasoningRecorded.Load()
+	visibleDone := t.firstVisibleTextRecorded.Load()
+	if reasoningDone && visibleDone {
+		return
+	}
+	hintType := ""
+	if len(eventTypes) > 0 {
+		hintType = strings.TrimSpace(eventTypes[0])
+	}
+	if hintType != "" {
+		switch hintType {
+		case "response.output_text.delta", "response.output_text.done":
+			if visibleDone {
+				return
+			}
+		case "response.reasoning_text.delta", "response.reasoning_summary_text.delta",
+			"response.reasoning_text.done", "response.reasoning_summary_text.done",
+			"response.reasoning_summary_part.added", "response.reasoning_summary_part.done":
+			if reasoningDone {
+				return
+			}
+		case "response.output_item.added", "response.output_item.done":
+			// May contribute to either reasoning or visible text.
+		default:
+			return
+		}
 	}
 	var event struct {
 		Type  string `json:"type"`
@@ -27,8 +58,8 @@ func Content(ctx context.Context, data []byte, eventTypes ...string) {
 	if json.Unmarshal(data, &event) != nil {
 		return
 	}
-	if event.Type == "" && len(eventTypes) > 0 {
-		event.Type = strings.TrimSpace(eventTypes[0])
+	if event.Type == "" {
+		event.Type = hintType
 	}
 	reasoning := false
 	switch event.Type {
@@ -49,11 +80,13 @@ func Content(ctx context.Context, data []byte, eventTypes ...string) {
 			}
 		}
 	}
-	if reasoning {
+	if reasoning && !reasoningDone {
 		Stage(ctx, "first_reasoning")
+		t.firstReasoningRecorded.Store(true)
 	}
-	if visibleText {
+	if visibleText && !visibleDone {
 		Stage(ctx, "first_visible_text")
+		t.firstVisibleTextRecorded.Store(true)
 	}
 }
 

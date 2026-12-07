@@ -81,9 +81,11 @@ func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType 
 	case "response.failed", "response.incomplete", "error":
 		o.astraCompleted = false
 	}
-	model := firstValidTrimmedGJSONString(payload, "response.model", "model")
 	terminal := isUpstreamResponseModelTerminalEvent(eventType)
-	o.Observe(model, terminal)
+	if jsonMayContain(payload, sseModelFieldBytes) {
+		model := firstValidTrimmedGJSONString(payload, "response.model", "model")
+		o.Observe(model, terminal)
+	}
 	// Compatible upstreams may declare the actual tier without repeating model
 	// on the terminal event. Tier observation is independent of model presence.
 	// Non-terminal Responses API events echo the requested tier rather than the

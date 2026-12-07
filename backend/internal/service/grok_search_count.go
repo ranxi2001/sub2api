@@ -74,7 +74,12 @@ func grokSearchCountFromUsage(usage gjson.Result) (int, bool) {
 // grokSearchCountWithTerminalUsage returns xAI's usage-reported count when data
 // is a terminal stream event carrying server_side_tool_usage_details (the
 // request total per the xAI X Search docs), else keeps the running total.
+var grokServerSideToolUsageBytes = []byte("server_side_tool_usage_details")
+
 func grokSearchCountWithTerminalUsage(total int, data []byte) int {
+	if len(data) == 0 || !jsonMayContain(data, grokServerSideToolUsageBytes) {
+		return total
+	}
 	switch strings.TrimSpace(gjson.GetBytes(data, "type").String()) {
 	case "response.completed", "response.incomplete", "response.done":
 		if n, ok := grokSearchCountFromUsage(gjson.GetBytes(data, "response.usage")); ok {
@@ -204,7 +209,9 @@ func collectGrokNativeSearchCallKeys(data []byte) []string {
 }
 
 func countGrokNativeSearchCallsInSSEDataWithKeys(data []byte) (int, []string) {
-	if len(data) == 0 || !gjson.ValidBytes(data) {
+	// Every recognized call type contains an underscore, regardless of case.
+	// Escaped input must still reach the parser, including an escaped underscore.
+	if len(data) == 0 || !jsonMayContain(data, []byte("_")) || !gjson.ValidBytes(data) {
 		return 0, nil
 	}
 	// Count once on item completion / completed response, not on every delta.
