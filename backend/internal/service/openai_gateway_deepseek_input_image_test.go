@@ -104,10 +104,13 @@ func TestNormalizeDeepSeekResponsesRequestBodyAliasesInputImageURL(t *testing.T)
 
 	t.Run("dual_field_input_drops_duplicate_url", func(t *testing.T) {
 		body := deepSeekUserImageBody(`{"type":"input_image","image_url":"` + deepSeekInputImageDataURI + `","url":"` + deepSeekInputImageDataURI + `"}`)
-		got := normalizeDeepSeekResponsesRequestBody(native, body)
+		got, err := normalizeDeepSeekResponsesRequestBody(native, body)
+		require.NoError(t, err)
 		require.Equal(t, deepSeekInputImageDataURI, gjson.GetBytes(got, "input.0.content.1.image_url").String())
 		require.False(t, gjson.GetBytes(got, "input.0.content.1.url").Exists())
-		require.Equal(t, string(got), string(normalizeDeepSeekResponsesRequestBody(native, got)))
+		again, err := normalizeDeepSeekResponsesRequestBody(native, got)
+		require.NoError(t, err)
+		require.Equal(t, string(got), string(again))
 	})
 
 	t.Run("file_id_only_does_not_gain_empty_url", func(t *testing.T) {
@@ -208,8 +211,11 @@ func TestForwardResponsesDeepSeekExplicitImageSchema(t *testing.T) {
 					other = "image_url"
 				}
 				require.False(t, image.Get(other).Exists(), "only the configured image payload may be sent")
-				normalized := normalizeDeepSeekResponsesRequestBody(account, body)
-				require.Equal(t, string(normalized), string(normalizeDeepSeekResponsesRequestBody(account, normalized)))
+				normalized, err := normalizeDeepSeekResponsesRequestBody(account, body)
+				require.NoError(t, err)
+				again, err := normalizeDeepSeekResponsesRequestBody(account, normalized)
+				require.NoError(t, err)
+				require.Equal(t, string(normalized), string(again))
 			})
 		}
 	}

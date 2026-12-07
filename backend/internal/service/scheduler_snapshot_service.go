@@ -1154,7 +1154,7 @@ func (s *SchedulerSnapshotService) prepareBucketWriteTasks(ctx context.Context, 
 	for _, bucket := range buckets {
 		token, err := s.cache.CaptureBucketWriteToken(ctx, bucket)
 		if err != nil {
-			if isStrictOutboxPublication(ctx) && errors.Is(err, ErrSchedulerBucketRetired) && bucket.GroupID > 0 && !s.isRunModeSimple() {
+			if isStrictOutboxPublication(ctx) && errors.Is(err, ErrSchedulerBucketRetired) && bucket.GroupID > 0 && !s.cfg.UsesSharedSimpleModePool() {
 				// A delayed account event can refer to a now-deleted group. Recheck
 				// authority under the existing lifecycle lease; do not reopen it
 				// from the event payload or retain an already-retired group forever.

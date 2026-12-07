@@ -3997,12 +3997,6 @@ func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[str
 							}
 						}
 					}
-				case "document":
-					if part := claudeDocumentToGeminiPart(bm); part != nil {
-						parts = append(parts, part)
-					} else if b, err := json.Marshal(bm); err == nil {
-						parts = append(parts, map[string]any{"text": string(b)})
-					}
 				default:
 					// best-effort: preserve unknown blocks as text
 					if b, err := json.Marshal(bm); err == nil {

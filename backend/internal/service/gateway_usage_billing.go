@@ -567,7 +567,7 @@ func notifyBalanceLow(p *postUsageBillingParams, deps *billingDeps, result *Usag
 		"threshold", p.User.BalanceNotifyThreshold,
 		"result_has_new_balance", result != nil && result.NewBalance != nil,
 	)
-	deps.balanceNotifyService.CheckBalanceAfterDeductionWithKey(ctx, p.User, oldBalance, p.Cost.ActualCost, p.DeductionKey)
+	deps.balanceNotifyService.CheckBalanceAfterDeductionWithKey(context.Background(), p.User, oldBalance, p.Cost.ActualCost, p.DeductionKey)
 }
 
 // resolveOldBalance returns the pre-deduction balance.

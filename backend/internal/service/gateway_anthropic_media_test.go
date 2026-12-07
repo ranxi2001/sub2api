@@ -217,5 +217,5 @@ func TestGeminiDocumentsSurviveAnthropicMIMEBridge(t *testing.T) {
 	}
 	textSource := map[string]any{"type": "document", "source": map[string]any{"type": "text", "media_type": "text/plain", "data": "synthetic"}}
 	require.Equal(t, "synthetic", extractClaudeContentText([]any{textSource}))
-	require.Empty(t, extractClaudeToolResultImageParts([]any{textSource}))
+	require.Empty(t, extractClaudeToolResultMediaParts([]any{textSource}))
 }

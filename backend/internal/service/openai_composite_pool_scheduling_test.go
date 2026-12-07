@@ -103,7 +103,7 @@ func accountInGroup(account *Account, groupID int64) bool {
 	if account == nil {
 		return false
 	}
-	return openAIStickyAccountMatchesGroup(account, &groupID)
+	return account.matchesSchedulingGroup(&groupID)
 }
 
 func (r *compositePoolTestRepo) listByPlatform(platform string) []Account {
@@ -137,7 +137,7 @@ func (r *compositePoolTestRepo) ListSchedulableByGroupIDAndPlatform(_ context.Co
 func (r *compositePoolTestRepo) ListSchedulableUngroupedByPlatform(_ context.Context, platform string) ([]Account, error) {
 	var out []Account
 	for i := range r.accounts {
-		if r.accounts[i].Platform == platform && openAIStickyAccountMatchesGroup(&r.accounts[i], nil) {
+		if r.accounts[i].Platform == platform && r.accounts[i].matchesSchedulingGroup(nil) {
 			out = append(out, r.accounts[i])
 		}
 	}
@@ -437,7 +437,7 @@ func TestOpenAICompositePool_ClaimsPredicateGatesPoolMembership(t *testing.T) {
 	require.True(t, openAISchedulingModelSupported(context.Background(), &kimiAccount, "deepseek-chat"))
 
 	// 资格检查命名否决点。
-	reason := openAICompatibleAccountEligibilityFailureReason(poolCtx, &kimiAccount, PlatformOpenAI, "deepseek-chat", false, "")
+	reason := openAICompatibleAccountEligibilityFailureReason(poolCtx, &kimiAccount, nil, PlatformOpenAI, "deepseek-chat", false, "")
 	require.Equal(t, "model_not_supported", reason)
 
 	// 选号层：kimi 被过滤，deepseek 入选。

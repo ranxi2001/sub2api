@@ -1766,7 +1766,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const labels = (testid: string) =>
       wrapper.get(`[data-testid="${testid}"]`).findAll('button').map(button => button.text().trim())
     expect(labels('platform-row-cn')).toEqual(['Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax'])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Sub2API / New API', 'Command Code', 'Cline', 'Mistral', 'Qwen', 'MiMo', 'Doubao', 'Hunyuan'])
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Sub2API / New API', 'Command Code', 'Cline', 'Mistral', 'Qwen', 'MiMo', 'Doubao', 'Hunyuan', 'Ollama'])
   })
 
   it('creates a Cline account without an account type and with only the Chat Completions endpoint', async () => {

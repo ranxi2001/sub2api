@@ -69,7 +69,7 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyMissFailsLoudlyWithPreviousRes
 	billingCacheSvc := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billingCacheSvc.Stop)
 	gatewaySvc := service.NewOpenAIGatewayService(
-		accountRepo,
+		accountRepo, nil,
 		nil, nil, nil, nil, nil, nil,
 		cfg,
 		nil, nil,
@@ -232,7 +232,7 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyHitContinuesWithPreviousRespon
 	billingCacheSvc := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billingCacheSvc.Stop)
 	gatewaySvc := service.NewOpenAIGatewayService(
-		accountRepo,
+		accountRepo, nil,
 		nil, nil, nil, nil, nil, nil,
 		cfg,
 		nil, nil,

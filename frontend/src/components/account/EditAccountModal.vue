@@ -6841,7 +6841,7 @@ const handleSubmit = async () => {
       // 国产供应商：模式与协议写入凭据（决定额度/余额探测与转发端点/格式）。
       if (isCNApiKeyAccount.value) {
         newCredentials.account_mode = currentOpenCodeOrCNMode()
-        if (props.account.platform === 'ollama_cloud') {
+        if (editingAccount.value.platform === 'ollama_cloud') {
           if (ollamaMonthlyCreditUsd !== null) newCredentials.monthly_credit_usd = ollamaMonthlyCreditUsd
           else delete newCredentials.monthly_credit_usd
         }
@@ -7662,7 +7662,7 @@ const handleSubmit = async () => {
         delete newExtra.upstream_billing_probe_enabled
         delete newExtra.upstream_billing_rate_sync_enabled
         delete newExtra.upstream_billing_group_sync_enabled
-        if (props.account.platform === 'ollama_cloud' && !isOpenAIModelRestrictionDisabled.value) {
+        if (editingAccount.value.platform === 'ollama_cloud' && !isOpenAIModelRestrictionDisabled.value) {
           // 编辑弹窗统一通过 credentials.model_mapping 维护模型限制；清理历史 extra.allowed_models，
           // 防止清空模型保存后被旧 extra.allowed_models 静默复活或绕过空清单拒绝。
           delete newExtra.allowed_models

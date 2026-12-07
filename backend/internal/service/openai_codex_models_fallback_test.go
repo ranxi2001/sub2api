@@ -28,7 +28,7 @@ func newCodexFallbackTestService(accounts []Account) *OpenAIGatewayService {
 		nil, // cfg
 		nil, nil, nil, nil, nil,
 		nil, // httpUpstream
-		nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 }
 

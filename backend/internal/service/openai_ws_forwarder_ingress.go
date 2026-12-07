@@ -1491,6 +1491,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			boundaryPayload, contextWindowBoundary, boundaryErr := normalizeOpenAIWSContextWindowBoundary(
 				currentBridgePayload.payloadRaw,
 				lastBridgeWindowID,
+				currentBridgePayload.clientWindowID,
 			)
 			if boundaryErr != nil {
 				return fmt.Errorf("normalize Codex websocket http bridge context-window boundary: %w", boundaryErr)

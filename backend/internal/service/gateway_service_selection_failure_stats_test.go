@@ -200,7 +200,7 @@ func TestCollectSelectionFailureStats_ModelRateLimitReasons(t *testing.T) {
 		},
 	}
 
-	stats := svc.collectSelectionFailureStats(context.Background(), accounts, model, PlatformOpenAI, map[int64]struct{}{}, false)
+	stats := svc.collectSelectionFailureStats(context.Background(), nil, accounts, model, PlatformOpenAI, map[int64]struct{}{}, false)
 
 	if stats.ModelRateLimited != 5 {
 		t.Fatalf("model_rate_limited=%d want=5", stats.ModelRateLimited)

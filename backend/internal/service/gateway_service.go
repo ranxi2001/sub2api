@@ -1873,7 +1873,7 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 
 // cloneCompositeModelOwnership 复制候选平台切片：缓存值与调用方互不共享底层数组。
 func cloneCompositeModelOwnership(ownership CompositeModelOwnership) CompositeModelOwnership {
-	ownership.CandidatePlatforms = cloneStringSlice(ownership.CandidatePlatforms)
+	ownership.CandidatePlatforms = append([]string(nil), ownership.CandidatePlatforms...)
 	return ownership
 }
 

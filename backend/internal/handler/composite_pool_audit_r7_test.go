@@ -75,7 +75,7 @@ func buildClaudeCodeFallbackCompositeHandler(
 		return ownership, nil
 	})
 	oaSvc := service.NewOpenAIGatewayService(
-		nil, usageRepo, nil, nil, nil, nil, nil, cfg, nil, nil, bs, nil, nil,
+		&compositePoolAdmissionRepo{snapshot: schedCache}, nil, usageRepo, nil, nil, nil, nil, nil, cfg, nil, nil, bs, nil, nil,
 		openAIUpstream, service.NewDeferredService(nil, nil, 0), nil, nil, nil, nil, nil, nil, nil,
 	)
 	billingCache := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)

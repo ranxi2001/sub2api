@@ -57,10 +57,10 @@ func TestOllamaCloudWhitelist_ProbeUnpricedModelNotSupported(t *testing.T) {
 	// 调度候选过滤同样拒绝：不被选中。
 	ctx := context.Background()
 	reason := openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-		ctx, account, PlatformOllamaCloud, "totally-unpriced-model", false, OpenAIEndpointCapabilityChatCompletions)
+		ctx, account, nil, PlatformOllamaCloud, "totally-unpriced-model", false, OpenAIEndpointCapabilityChatCompletions)
 	require.Equal(t, "model_not_supported", reason)
 	reason = openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-		ctx, account, PlatformOllamaCloud, "gpt-oss:120b", false, OpenAIEndpointCapabilityChatCompletions)
+		ctx, account, nil, PlatformOllamaCloud, "gpt-oss:120b", false, OpenAIEndpointCapabilityChatCompletions)
 	require.Empty(t, reason, "清单内模型必须保持可选中")
 }
 

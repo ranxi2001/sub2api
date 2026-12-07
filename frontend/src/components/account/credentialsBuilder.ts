@@ -407,6 +407,10 @@ export function providerHasModelCatalog(platform: string): boolean {
 /** 接入模式的展示名；未知模式原样显示。 */
 export function providerModeLabel(mode: string, t: (key: string) => string): string {
   switch (mode) {
+    case 'ollama_legacy':
+      return t('admin.accounts.ollamaCloud.accountMode.legacy')
+    case 'ollama_credits':
+      return t('admin.accounts.ollamaCloud.accountMode.credits')
     case 'payg':
       return t('admin.accounts.cnProviders.accountMode.payg')
     case 'coding':

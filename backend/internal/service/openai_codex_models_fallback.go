@@ -80,20 +80,24 @@ func (s *OpenAIGatewayService) BuildLocalCodexModelsFallbackManifest(
 // when an account is unrestricted).
 func localCodexFallbackModelIDs(group *Group, accounts []Account) []string {
 	var modelIDs []string
+	var groupID *int64
+	if group != nil {
+		groupID = &group.ID
+	}
 	if group != nil && group.ModelAllowlistEnabled() {
 		modelIDs = concreteCodexModelIDs(group.ModelAllowlist.Models)
 		if len(modelIDs) == 0 && groupModelAllowlistHasWildcard(group.ModelAllowlist.Models) {
 			// Same candidate set as the configured manifest: mapping keys,
 			// plus the default catalog only when an account can serve
 			// unmapped models.
-			modelIDs = supplementUnmappedOpenAIModels(accounts, openAIConfiguredCodexModelIDs(accounts))
+			modelIDs = supplementUnmappedOpenAIModels(accounts, groupID, openAIConfiguredCodexModelIDs(accounts, groupID))
 			if len(modelIDs) == 0 {
 				modelIDs = openai.DefaultModelIDs()
 			}
 		}
 	}
 	if len(modelIDs) == 0 {
-		modelIDs = openAIConfiguredCodexModelIDs(accounts)
+		modelIDs = openAIConfiguredCodexModelIDs(accounts, groupID)
 	}
 	if len(modelIDs) == 0 {
 		modelIDs = openai.DefaultModelIDs()

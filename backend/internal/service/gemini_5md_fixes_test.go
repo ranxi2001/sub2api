@@ -720,7 +720,7 @@ func TestCollectGeminiSSE_PreservesGroundingMetadataOnFinalMetadataOnlyChunk(t *
 		"",
 	}, "\n\n")
 
-	collected, usage, err := collectGeminiSSE(nil, strings.NewReader(sse), false)
+	collected, usage, err := collectGeminiSSE(strings.NewReader(sse), false)
 	require.NoError(t, err)
 	require.Equal(t, 10, usage.InputTokens)
 	require.Equal(t, 3, usage.OutputTokens)

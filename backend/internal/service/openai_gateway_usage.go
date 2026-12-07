@@ -331,7 +331,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		(s.billingService == nil || !s.billingService.HasIdentifiedPositiveTokenPricing(billingModel)) &&
 		!compositeAliasHasExplicitChannelPrice(s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey), billingModel) {
 		billingModel = strings.TrimSpace(result.UpstreamModel)
-		billingModels = usageBillingModelCandidates(append([]string{billingModel}, billingModels...)...)
+		billingModels = usageBillingModelCandidates(billingModel, billingModels...)
 	}
 	billingModels = s.filterCNProviderBillingModelCandidates(ctx, account, apiKey, billingModels)
 	serviceTier := ""

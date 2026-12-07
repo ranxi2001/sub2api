@@ -261,7 +261,7 @@ func TestEvaluateCompositePoolAttemptPolicy_ChannelRestrictionDeniesSelectedPlat
 		platforms: map[int64]string{4311: service.PlatformComposite},
 	}, nil, nil, nil, nil)
 	gateway := service.NewOpenAIGatewayService(
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		nil, nil, nil, nil, nil, channelSvc, nil, nil, nil,
 	)
 	groupID := int64(4311)
@@ -303,7 +303,7 @@ func TestCompositePoolAttemptChannelPolicyIsPureAndLazy(t *testing.T) {
 	}
 	channelSvc := service.NewChannelService(repo, nil, nil, nil, nil)
 	gateway := service.NewOpenAIGatewayService(
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		nil, nil, nil, nil, nil, channelSvc, nil, nil, nil,
 	)
 	groupID := int64(4312)

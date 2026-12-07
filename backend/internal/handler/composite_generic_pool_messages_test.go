@@ -153,6 +153,20 @@ func (f *platformScopedSchedulerCache) GetSnapshot(_ context.Context, bucket ser
 	return out, true, nil
 }
 
+// Match the production constructor's final account-admission read without a database.
+type compositePoolAdmissionRepo struct {
+	service.AccountRepository
+	snapshot *platformScopedSchedulerCache
+}
+
+func (r *compositePoolAdmissionRepo) GetByID(ctx context.Context, id int64) (*service.Account, error) {
+	return r.snapshot.GetAccount(ctx, id)
+}
+func (r *compositePoolAdmissionRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	account, err := r.GetByID(ctx, id)
+	return account, nil, err
+}
+
 func newCompositePoolMessagesHarness(t *testing.T, accounts []*service.Account) *compositePoolMessagesHarness {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -187,7 +201,7 @@ func newCompositePoolMessagesHarness(t *testing.T, accounts []*service.Account) 
 	)
 
 	openAIGatewayService := service.NewOpenAIGatewayService(
-		nil,
+		&compositePoolAdmissionRepo{snapshot: schedulerCache}, nil,
 		usageRepo, // usageLogRepo：委派链结果按 OpenAI 计费链入账
 		nil, nil, nil, nil, nil,
 		cfg,

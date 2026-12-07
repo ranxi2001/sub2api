@@ -157,9 +157,9 @@ func TestQuarantineFallbackTTLAllowsPrimaryRecovery(t *testing.T) {
 	s, account := quarantineFallbackFixture()
 	circuit := s.getOpenAIProxyStreamCircuit()
 	circuit.mu.Lock()
-	e := circuit.entries[91]
+	e := circuit.entries[circuitTestKey(account.ID, 91)]
 	e.blockedUntil = time.Now().Add(-time.Second)
-	circuit.entries[91] = e
+	circuit.entries[circuitTestKey(account.ID, 91)] = e
 	circuit.mu.Unlock()
 	var calls int
 	s.httpUpstream = &runtimeFallbackUpstream{do: func(req *http.Request, proxy string, _ int64, _ int) (*http.Response, error) {

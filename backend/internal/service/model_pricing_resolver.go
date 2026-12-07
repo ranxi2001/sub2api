@@ -176,19 +176,19 @@ func matchGroupModelPricingModeForPlatform(group *Group, model string, mode Bill
 	if group == nil {
 		return nil
 	}
-	if cp := matchGroupModelPricingOnce(group, model); cp != nil {
+	if cp := matchGroupModelPricingOnce(group, model, mode, platform); cp != nil {
 		return cp
 	}
 	// 字面名（含 ":tag"）未命中时按剥 tag 名再跑一轮。通配 "prefix*" 本就能
 	// 前缀命中带 tag 名，仅 exact 需要补；字面优先，配置名本身带 tag（如
 	// bedrock 的 "-v1:0"）时字面即命中，不会走到这里。
 	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		return matchGroupModelPricingOnce(group, stripped)
+		return matchGroupModelPricingOnce(group, stripped, mode, platform)
 	}
 	return nil
 }
 
-func matchGroupModelPricingOnce(group *Group, model string) *ChannelModelPricing {
+func matchGroupModelPricingOnce(group *Group, model string, mode BillingMode, platform string) *ChannelModelPricing {
 	model = normalizeChannelPricingModelName(model)
 	var wildcard, genericExact, genericWildcard *ChannelModelPricing
 	for i := range group.ModelPricing {
