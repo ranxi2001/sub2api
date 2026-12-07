@@ -96,7 +96,7 @@ func prismBrowserResponsesURL(baseURL string) string {
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (result *OpenAIForwardResult, resultErr error) {
 	if err := account.ValidateInitialProxy(); err != nil {
-		return nil, err
+		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
