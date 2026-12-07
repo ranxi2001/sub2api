@@ -30,7 +30,7 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		}
 	} else {
 		var err error
-		platform, forced, err = s.resolvePlatform(ctx, &group.ID, group, model)
+		ctx, platform, forced, err = s.resolvePlatform(ctx, &group.ID, group, model)
 		if err != nil {
 			return APIKeyGroupAvailability{}, nil
 		}
@@ -42,7 +42,10 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 			if !ok {
 				return APIKeyGroupAvailability{}, nil
 			}
-			model = decision.UpstreamModel
+			// Pools retain the public model; each candidate applies its own mapping.
+			if !isCompositePoolDecision(decision) {
+				model = decision.UpstreamModel
+			}
 			ctx = WithCompositeRouteDecision(ctx, decision)
 		}
 	}
@@ -63,12 +66,12 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	for i := range accounts {
 		account := &accounts[i]
 		if kind == DeepseekToolsGroupKind && (!account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityDeepseekTools) ||
-			!openAIStickyAccountMatchesGroup(account, &group.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
+			!account.matchesSchedulingGroup(&group.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
 			continue
 		}
 		if !s.isAccountSchedulableForSelection(account) || !s.isGatewayAccountProfitEligible(ctx, account) ||
 			(group.RequirePrivacySet && !account.IsPrivacySet()) ||
-			(model != "" && !s.isModelSupportedByAccountInGroup(ctx, account, &group.ID, model)) ||
+			(model != "" && !s.gatewaySchedulingModelSupported(ctx, account, model, &group.ID)) ||
 			!s.isAccountSchedulableForModelSelection(ctx, account, model) ||
 			!s.isAccountSchedulableForQuota(account) ||
 			!s.isAccountSchedulableForWindowCost(ctx, account, false) ||

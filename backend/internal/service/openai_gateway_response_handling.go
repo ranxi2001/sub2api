@@ -11,6 +11,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,10 @@ import (
 	"github.com/tidwall/sjson"
 	"go.uber.org/zap"
 )
+
+// errOpenAISSEPanic is delivered through the existing scan-error path when the
+// async SSE reader goroutine panics. It is a plain error: it must not book an
+// upstream account failure or fail over to another account.
 
 // openaiStreamingResult streaming response result
 type openaiStreamingResult struct {
@@ -299,6 +304,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	suppressCurrentEvent := false
 	var bareErrorPayload []byte
 	bareErrorAccountSideEffectsPending := false
+	afterOutputFailureRecorded := false
 	pendingSSEEventType := ""
 	var metricEvent openAISSEMetricEvent
 	eventInProgress := false
@@ -476,6 +482,13 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		if codexFailureTerminal && sawBareError && !sawResponseFailed && bareErrorAccountSideEffectsPending {
 			s.handleOpenAIStreamTerminalAccountSideEffects(c, account, bareErrorPayload, failedMessage, resp.Header, mappedModel)
 			bareErrorAccountSideEffectsPending = false
+			if !afterOutputFailureRecorded {
+				// The bare error is the only failure signal when the upstream ends
+				// the stream without an authoritative response.failed. Record the
+				// original payload so the post-output failure stays queryable.
+				s.recordOpenAIStreamUpstreamError(c, account, false, upstreamRequestID, openAIStreamFailedAfterOutputKind, bareErrorPayload, failedMessage)
+				afterOutputFailureRecorded = true
+			}
 		}
 		if codexFailureTerminal && sawBareError && !sawResponseFailed && !clientDisconnected {
 			applyAttemptResponseHeaders()
@@ -552,6 +565,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 			result, err := finalizeStream()
 			return result, err, true
+		}
+		if errors.Is(scanErr, errOpenAISSEPanic) {
+			return resultWithUsage(), errOpenAISSEPanic, true
 		}
 		// 客户端断开/取消请求时，上游读取往往会返回 context canceled。
 		// /v1/responses 的 SSE 事件必须符合 OpenAI 协议；这里不注入自定义 error event，避免下游 SDK 解析失败。
@@ -758,10 +774,13 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 						bareErrorAccountSideEffectsPending = false
 					}
 					if eventType == "response.failed" || (eventType == "error" && !codexFailureTerminal) {
-						// API-key bare errors are terminal too. Once output is committed, failover replay is unsafe. Keep
-						// the terminal event on the existing stream, but retain the upstream
-						// request ID and payload for operations diagnostics.
-						s.recordOpenAIStreamUpstreamError(c, account, false, upstreamRequestID, "stream_failed", dataBytes, failedMessage)
+						if !afterOutputFailureRecorded {
+							// Once semantic output is committed, failover replay is unsafe. Keep
+							// the terminal event on the existing stream, but retain the upstream
+							// request ID and payload for operations diagnostics.
+							s.recordOpenAIStreamUpstreamError(c, account, false, upstreamRequestID, openAIStreamFailedAfterOutputKind, dataBytes, failedMessage)
+							afterOutputFailureRecorded = true
+						}
 					}
 				}
 				if !outputStarted {
@@ -941,10 +960,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					responsesSemanticOutputSeen = true
 				}
 			}
-			// OpenAI Responses streams that terminate with an empty
-			// response.completed (no output, no usage, no error, nothing sent
-			// to the client) are silent upstream refusals: fail over instead of
-			// recording a successful 0/0 usage turn (issue #5009). Grok
+			// OpenAI Responses streams that terminate with a
+			// response.completed carrying no visible output (no message text,
+			// no tool call, possibly reasoning items only) are silent upstream
+			// refusals: fail over instead of recording a successful empty
+			// turn (issues #5009, #8966). Grok
 			// subscriptions behind vendor gateways show the same silent-refusal
 			// shape on /v1/responses (forwardGrokResponses reaches this same
 			// handler), so cover PlatformGrok too — the passthrough-path guard
@@ -1191,6 +1211,15 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	go func(scanBuf *sseScannerBuf64K) {
 		defer putSSEScannerBuf64K(scanBuf)
 		defer close(events)
+		// Must run before close(events): LIFO; a send on a closed channel would panic.
+		defer func() {
+			recovered := recover()
+			if recovered == nil {
+				return
+			}
+			logger.LegacyPrintf("service.openai_gateway", "OpenAI SSE reader panic: account=%d model=%s error=%v\n%s", account.ID, originalModel, recovered, debug.Stack())
+			_ = sendEvent(scanEvent{err: errOpenAISSEPanic})
+		}()
 		for documentScanner.Scan() {
 			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
 			if !sendEvent(scanEvent{line: documentScanner.Text()}) {
@@ -1759,13 +1788,23 @@ func extractOpenAIUsageFromJSONBytes(body []byte) (OpenAIUsage, bool) {
 }
 
 // openAIResponsesCompletedEventIsEmpty reports whether a response.completed /
-// response.done SSE payload carries no usage, no error and no output items.
-// The accumulated usage is consulted too, because OpenAI may deliver usage on
-// an earlier event. An empty terminal event after a stream with no semantic
-// output is treated as a silent upstream refusal (issue #5009).
+// response.done SSE payload carries no visible output and no error. Emptiness is
+// classified by the terminal output items, not by usage: reasoning tokens are
+// billing-only, so a completion whose output holds nothing but reasoning items
+// is a silent empty turn (issue #8966). Usage is only a fallback for payloads
+// that carry no output items (missing, null or empty array), because OpenAI may
+// deliver usage on an earlier event and such partial terminal events must not
+// be failed over as empty. An empty terminal event after a stream with no
+// semantic output is treated as a silent upstream refusal (issues #5009, #7774).
 func openAIResponsesCompletedEventIsEmpty(data []byte, usage *OpenAIUsage) bool {
 	if len(data) == 0 || !gjson.ValidBytes(data) {
 		return false
+	}
+	if openAIResponsesCompletedHasError(data) {
+		return false
+	}
+	if output, ok := openAIResponsesCompletedOutput(data); ok && len(output.Array()) > 0 {
+		return !openAIResponsesOutputHasVisibleProduct(output)
 	}
 	if usage != nil && (usage.InputTokens > 0 || usage.OutputTokens > 0 ||
 		usage.ImageInputTokens > 0 || usage.ImageOutputTokens > 0 ||
@@ -1775,13 +1814,105 @@ func openAIResponsesCompletedEventIsEmpty(data []byte, usage *OpenAIUsage) bool 
 	if gjson.GetBytes(data, "usage").Exists() || gjson.GetBytes(data, "response.usage").Exists() {
 		return false
 	}
-	if gjson.GetBytes(data, "error").Exists() || gjson.GetBytes(data, "response.error").Exists() {
-		return false
-	}
-	if output := gjson.GetBytes(data, "response.output"); output.Exists() && output.IsArray() && len(output.Array()) > 0 {
-		return false
-	}
 	return true
+}
+
+// openAIResponsesCompletedHasError reports whether the terminal event carries a
+// real error. The documented completed event can include "error": null; a JSON
+// null (or an empty object/string) is not an error and must not hide an empty
+// turn from the caller.
+func openAIResponsesCompletedHasError(data []byte) bool {
+	for _, path := range []string{"error", "response.error"} {
+		errValue := gjson.GetBytes(data, path)
+		if !errValue.Exists() {
+			continue
+		}
+		switch errValue.Type {
+		case gjson.Null:
+			continue
+		case gjson.JSON:
+			if errValue.IsObject() && len(errValue.Map()) == 0 {
+				continue
+			}
+			return true
+		case gjson.String:
+			if strings.TrimSpace(errValue.String()) == "" {
+				continue
+			}
+			return true
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// openAIResponsesCompletedOutput locates the terminal output array. OpenAI
+// nests it under response.output; some compatible upstreams emit it at the top
+// level, mirroring the usage lookup in openAIResponsesCompletedEventIsEmpty.
+func openAIResponsesCompletedOutput(data []byte) (gjson.Result, bool) {
+	for _, path := range []string{"response.output", "output"} {
+		if output := gjson.GetBytes(data, path); output.IsArray() {
+			return output, true
+		}
+	}
+	return gjson.Result{}, false
+}
+
+// openAIResponsesOutputHasVisibleProduct reports whether the terminal output
+// contains an item the downstream client can consume. Reasoning items never
+// count, even with encrypted content or a non-empty summary: only a message
+// body, a tool call, an image and similar products make a response complete.
+// Unknown item types count as visible so payloads this gateway does not model
+// are never failed over as empty.
+func openAIResponsesOutputHasVisibleProduct(output gjson.Result) bool {
+	for _, item := range output.Array() {
+		if !item.IsObject() {
+			return true
+		}
+		switch strings.TrimSpace(item.Get("type").String()) {
+		case "reasoning":
+			continue
+		case "message":
+			if openAIResponsesMessageItemHasVisibleText(item) {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// openAIResponsesMessageItemHasVisibleText reports whether an assistant message
+// item carries text or a refusal the client can render. A message with empty
+// content is still an empty turn.
+func openAIResponsesMessageItemHasVisibleText(item gjson.Result) bool {
+	if text := item.Get("text"); text.Exists() && strings.TrimSpace(text.String()) != "" {
+		return true
+	}
+	content := item.Get("content")
+	if !content.Exists() || content.Type == gjson.Null {
+		return false
+	}
+	if content.Type == gjson.String {
+		return strings.TrimSpace(content.String()) != ""
+	}
+	for _, part := range content.Array() {
+		switch strings.TrimSpace(part.Get("type").String()) {
+		case "output_text", "text":
+			if strings.TrimSpace(part.Get("text").String()) != "" {
+				return true
+			}
+		case "refusal":
+			if strings.TrimSpace(part.Get("refusal").String()) != "" {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 func mergeHostedImageGenToolUsage(imageGen gjson.Result, usage *OpenAIUsage) {
@@ -2067,12 +2198,6 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 		observer.ObserveOpenAI(body, strings.TrimSpace(gjson.GetBytes(body, "type").String()))
 	}
 
-	// Detect SSE responses for ALL account types via Content-Type header.
-	// Some OpenAI-compatible upstreams (including other sub2api instances)
-	// may return SSE even when stream=false was requested.
-	if isEventStreamResponse(resp.Header) {
-		return s.handleSSEToJSON(resp, c, account, body, originalModel, mappedModel)
-	}
 	// bodyLooksLikeSSE is a line-level heuristic: real SSE framing requires
 	// "data:"/"event:" field names at the very start of a physical line. A
 	// plain bytes.Contains scan would also match ordinary JSON responses
@@ -2081,7 +2206,23 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	// misrouted into handleSSEToJSON and lose their usage accounting.
 	bodyLooksLikeSSE := bodyHasSSEFraming(body)
 
-	// For Codex credentials, also fall back to a body-content heuristic because
+	// Detect SSE responses for ALL account types via Content-Type header.
+	// Some OpenAI-compatible upstreams (including other sub2api instances)
+	// may return SSE even when stream=false was requested.
+	if isEventStreamResponse(resp.Header) {
+		// The header can also be wrong the other way: a complete JSON document
+		// may arrive with text/event-stream. Prefer the body when it carries
+		// usage; otherwise the SSE bridge records the request with zero usage
+		// (#9267).
+		if bodyLooksLikeSSE {
+			return s.handleSSEToJSON(resp, c, account, body, originalModel, mappedModel)
+		}
+		if _, usageOK := extractOpenAIUsageFromJSONBytes(body); !usageOK {
+			return s.handleSSEToJSON(resp, c, account, body, originalModel, mappedModel)
+		}
+	}
+
+	// For OAuth accounts, also fall back to a body-content heuristic because
 	// the upstream may omit the Content-Type header while still sending SSE.
 	// Include OpenAI SetupToken and preserve legacy implicit-platform OAuth.
 	// This heuristic is NOT applied to API-key accounts to avoid false
@@ -2136,6 +2277,14 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 		if upstreamType := resp.Header.Get("Content-Type"); upstreamType != "" {
 			contentType = upstreamType
 		}
+	}
+	// The body was accepted as JSON above, so a text/event-stream declaration
+	// on the upstream response would make clients parse the JSON as SSE.
+	// Set the header explicitly: c.Data keeps an existing Content-Type that
+	// WriteFilteredHeaders copied from the upstream.
+	if isEventStreamResponse(resp.Header) {
+		contentType = "application/json"
+		c.Writer.Header().Set("Content-Type", contentType)
 	}
 
 	body = cleanOpenAIRecoveryDisplayPayload(body)

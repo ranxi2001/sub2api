@@ -118,7 +118,7 @@ func TestOpenAIAPIKeyBareErrorRetainsUpstreamProvenance(t *testing.T) {
 			upstream, typed := events.([]*OpsUpstreamErrorEvent)
 			require.True(t, typed)
 			require.Len(t, upstream, 1)
-			require.Equal(t, "stream_failed", upstream[0].Kind)
+			require.Equal(t, "stream_failed_after_output", upstream[0].Kind)
 			require.Equal(t, account.ID, upstream[0].AccountID)
 			require.Equal(t, "upstream_test", upstream[0].UpstreamRequestID)
 			require.GreaterOrEqual(t, upstream[0].UpstreamStatusCode, 500)

@@ -142,7 +142,7 @@ func TestRepairF2ProviderRecoveryWindowsApplyToCoupons(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/outside_%t/coupon_%t", provider, outside, withCoupon), func(t *testing.T) {
 					f := newRepairF2Fixture(t, withCoupon, provider)
 					ctx, now := context.Background(), time.Now()
-					window := paymentGraceMinutes * time.Minute
+					window := 15 * time.Minute // Historical fiat grace boundary; verified fiat payments now recover beyond it.
 					if provider == payment.TypeBEpusdt {
 						window = bepusdtOrderRecoveryWindow
 					}
@@ -173,7 +173,7 @@ func TestRepairF2ProviderRecoveryWindowsApplyToCoupons(t *testing.T) {
 					require.NoError(t, tx.Commit())
 					require.NoError(t, f.s.confirmPayment(ctx, f.o.ID, "repair-f2-late-trade", f.o.PayAmount, provider, nil))
 					current := f.s.entClient.PaymentOrder.GetX(ctx, f.o.ID)
-					if outside {
+					if outside && provider != payment.TypeAlipay {
 						require.Equal(t, OrderStatusExpired, current.Status, "F2 coupon must preserve the canonical provider recovery deadline")
 						require.Zero(t, f.s.entClient.User.GetX(ctx, f.o.UserID).Balance)
 						if withCoupon {
