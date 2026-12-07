@@ -1,63 +1,67 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-6xl space-y-6" data-testid="billing-page">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-xl font-semibold text-gray-900 dark:text-white">{{ t('billing.title') }}</h1>
-            <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" />
-          </div>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('billing.description') }}</p>
-        </div>
-        <RouterLink class="btn btn-secondary" to="/usage">{{ t('billing.usage') }}</RouterLink>
+    <div class="mx-auto max-w-5xl space-y-8 py-2 sm:py-5" data-testid="billing-page">
+      <div class="flex items-center gap-2">
+        <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ t('billing.title') }}</h1>
+        <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" />
       </div>
-
       <p v-if="authStore.isSimpleMode" class="card p-5" role="status">{{ t('billing.simpleMode') }}</p>
       <template v-else>
-        <section class="card p-5 sm:p-6" :aria-label="t('billing.balance')">
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('billing.balance') }}</p>
-              <p class="mt-2 break-all text-3xl font-semibold tabular-nums text-gray-900 dark:text-white" data-testid="billing-balance">{{ balance }}</p>
+        <section :aria-label="t('billing.management')">
+          <header class="mb-4 flex items-center justify-between gap-3">
+            <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('billing.management') }}</h2>
+            <RouterLink class="text-sm text-gray-500 hover:text-primary-600 dark:text-dark-300" to="/usage">{{ t('billing.usage') }}</RouterLink>
+          </header>
+          <div class="card overflow-hidden">
+            <div class="p-5 sm:p-6">
+              <div class="flex flex-wrap items-start justify-between gap-5">
+                <div>
+                  <h3 class="font-semibold text-gray-900 dark:text-white">{{ t('billing.balance') }}</h3>
+                  <p class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('billing.description') }}</p>
+                </div>
+                <div class="min-w-0 sm:text-right">
+                  <p class="break-words font-mono text-3xl font-semibold tracking-tight text-gray-900 dark:text-white sm:text-4xl" data-testid="billing-balance">{{ balance }}</p>
+                  <p class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('billing.todayCost') }} <span class="font-mono tabular-nums" data-testid="billing-today">{{ stats ? formatCost(stats.today_actual_cost) : '—' }}</span></p>
+                </div>
+              </div>
+              <dl v-if="authStore.user?.frozen_balance" class="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-500 dark:text-dark-300">
+                <div class="flex gap-2"><dt>{{ t('billing.frozen') }}</dt><dd class="font-mono" data-testid="billing-frozen">{{ frozenBalance }}</dd></div>
+                <div class="flex gap-2"><dt>{{ t('billing.total') }}</dt><dd class="font-mono" data-testid="billing-total">{{ totalBalance }}</dd></div>
+              </dl>
+              <div class="mt-6 border-t border-gray-100 pt-5 dark:border-dark-700">
+                <h3 class="mb-3 text-sm text-gray-500 dark:text-dark-300">{{ t('billing.actions') }}</h3>
+                <nav class="grid gap-3 sm:grid-cols-2" :aria-label="t('billing.actions')">
+                  <RouterLink v-if="canRecharge" class="billing-option" to="/purchase?tab=recharge" data-testid="billing-recharge">
+                    <span class="billing-option-icon bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"><Icon name="creditCard" size="lg" /></span>
+                    <span class="min-w-0 flex-1"><span class="billing-option-title">{{ t('billing.recharge') }}</span><span class="billing-option-description">{{ t('billing.rechargeHint') }}</span></span>
+                    <Icon name="arrowRight" size="md" class="shrink-0 text-gray-400" />
+                  </RouterLink>
+                  <RouterLink class="billing-option" to="/billing?tab=redeem" data-testid="billing-redeem">
+                    <span class="billing-option-icon bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400"><Icon name="gift" size="lg" /></span>
+                    <span class="min-w-0 flex-1"><span class="billing-option-title">{{ t('billing.redeemAction') }}</span><span class="billing-option-description">{{ t('billing.redeemHint') }}</span></span>
+                    <Icon name="arrowRight" size="md" class="shrink-0 text-gray-400" />
+                  </RouterLink>
+                </nav>
+              </div>
+              <div v-if="subscriptionsEnabled" class="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                <RouterLink class="text-gray-600 hover:text-primary-600 dark:text-dark-300" to="/subscriptions" data-testid="billing-subscriptions">{{ t('billing.subscriptions') }}</RouterLink>
+                <RouterLink v-if="paymentEnabled" class="text-gray-600 hover:text-primary-600 dark:text-dark-300" to="/purchase?tab=subscription" data-testid="billing-buy-subscription">{{ t('billing.buySubscription') }}</RouterLink>
+              </div>
+              <div v-if="summaryError" role="alert" class="mt-4 flex items-center justify-between gap-3 text-sm text-red-600 dark:text-red-400">
+                <span>{{ t(summaryError) }}</span>
+                <button class="underline" :disabled="summaryLoading" @click="refreshSummary(true)">{{ t('common.tryAgain') }}</button>
+              </div>
+              <div v-if="balanceError" class="mt-4 flex items-center justify-between gap-3 text-sm text-red-600 dark:text-red-400">
+                <p role="alert">{{ t('billing.balanceError') }}</p>
+                <button class="underline" :disabled="refreshing" @click="refreshBalance(true)">{{ t('common.refresh') }}</button>
+              </div>
             </div>
-            <button class="btn btn-secondary" :disabled="refreshing" @click="refreshBalance(true)">{{ t(refreshing ? 'common.loading' : 'common.refresh') }}</button>
           </div>
-          <dl class="mt-5 grid grid-cols-1 gap-4 border-t border-gray-100 pt-4 text-sm dark:border-dark-700 sm:grid-cols-3">
-            <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.frozen') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-frozen">{{ frozenBalance }}</dd></div>
-            <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.total') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-total">{{ totalBalance }}</dd></div>
-            <div><dt class="text-gray-500 dark:text-gray-400">{{ t('billing.todayCost') }}</dt><dd class="mt-1 font-medium tabular-nums" data-testid="billing-today">{{ summaryLoading && !stats ? t('common.loading') : stats ? formatCost(stats.today_actual_cost) : '—' }}</dd></div>
-          </dl>
-          <p class="mt-4 text-xs text-gray-500 dark:text-gray-400">{{ t('billing.period', { timezone: summaryTimezone }) }}</p>
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" data-testid="billing-summary-updated" role="status">{{ summaryLoading ? t('common.loading') : updatedAt ? t('dashboard.snapshotUpdated', { time: snapshotTime }) : t('dashboard.snapshotPending') }}</p>
-          <div v-if="summaryError" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">
-            {{ t(summaryError) }} <span v-if="stats">{{ t('dashboard.retainedSnapshot') }}</span>
-            <button class="btn btn-secondary mt-2" :disabled="summaryLoading" @click="refreshSummary(true)">{{ t('common.tryAgain') }}</button>
-          </div>
-          <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ t('billing.balanceHint') }}</p>
-          <p v-if="balanceError" class="mt-3 text-sm text-red-600 dark:text-red-400" role="alert">{{ t('billing.balanceError') }}</p>
         </section>
-
-        <nav class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" :aria-label="t('billing.actions')">
-          <RouterLink v-if="canRecharge" class="card p-5 transition-colors hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500" to="/purchase?tab=recharge" data-testid="billing-recharge">
-            <span class="font-medium text-primary-600 dark:text-primary-400">{{ t('billing.recharge') }}</span>
-            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ t('billing.rechargeHint') }}</p>
-          </RouterLink>
-          <RouterLink v-if="subscriptionsEnabled" class="card p-5 transition-colors hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500" to="/subscriptions" data-testid="billing-subscriptions">
-            <span class="font-medium text-gray-900 dark:text-white">{{ t('billing.subscriptions') }}</span>
-            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ t('billing.subscriptionsHint') }}</p>
-          </RouterLink>
-          <RouterLink v-if="paymentEnabled && subscriptionsEnabled" class="card p-5 transition-colors hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500" to="/purchase?tab=subscription" data-testid="billing-buy-subscription">
-            <span class="font-medium text-gray-900 dark:text-white">{{ t('billing.buySubscription') }}</span>
-            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ t('billing.buySubscriptionHint') }}</p>
-          </RouterLink>
-        </nav>
-        <p v-if="!paymentEnabled" class="text-sm text-gray-500 dark:text-gray-400" role="status">{{ t('billing.paymentUnavailable') }}</p>
-
-        <nav class="flex flex-wrap gap-2 border-b border-gray-200 pb-3 dark:border-dark-600" :aria-label="t('billing.records')">
-          <RouterLink v-for="tab in tabs" :key="tab.key" class="btn" :class="activeTab === tab.key ? 'btn-primary' : 'btn-secondary'" :to="{ path: '/billing', query: { tab: tab.key } }" :aria-current="activeTab === tab.key ? 'page' : undefined" :data-testid="`billing-tab-${tab.key}`">{{ tab.label }}</RouterLink>
-        </nav>
-        <section :aria-label="t(activeTab === 'orders' ? 'billing.orders' : 'billing.redeem')" class="min-w-0">
-          <p v-if="activeTab === 'orders'" class="mb-4 text-sm text-gray-500 dark:text-gray-400">{{ t('billing.ordersHint') }}</p>
+        <section class="min-w-0" :aria-label="t('billing.records')">
+          <nav class="mb-5 flex flex-wrap gap-6 border-b border-gray-200 dark:border-dark-700" :aria-label="t('billing.records')">
+            <RouterLink v-for="tab in tabs" :key="tab.key" class="border-b-2 pb-3 text-sm font-medium transition-colors" :class="activeTab === tab.key ? 'border-primary-600 text-gray-900 dark:border-primary-400 dark:text-white' : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'" :to="{ path: '/billing', query: { tab: tab.key } }" :aria-current="activeTab === tab.key ? 'page' : undefined" :data-testid="`billing-tab-${tab.key}`">{{ tab.label }}</RouterLink>
+          </nav>
           <UserOrdersView v-if="activeTab === 'orders' && paymentEnabled" :key="`orders-${authStore.user?.id}`" embedded />
           <RedeemView v-else :key="`redeem-${authStore.user?.id}`" embedded />
         </section>
@@ -73,6 +77,7 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
@@ -84,7 +89,7 @@ const { t } = useI18n()
 const route = useRoute()
 const authStore = useAuthStore()
 const appStore = useAppStore()
-const { stats, loading: summaryLoading, error: summaryError, updatedAt, refresh: refreshSummary } = useCustomerSummary()
+const { stats, loading: summaryLoading, error: summaryError, refresh: refreshSummary } = useCustomerSummary()
 const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled === true)
 const subscriptionsEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 const canRecharge = computed(() => paymentEnabled.value && appStore.cachedPublicSettings?.payment_balance_disabled !== true)
@@ -93,12 +98,6 @@ const formatCost = (value: number | undefined) => typeof value === 'number' && N
 const balance = computed(() => formatMoney(authStore.user?.balance))
 const frozenBalance = computed(() => formatMoney(authStore.user ? authStore.user.frozen_balance ?? 0 : undefined))
 const totalBalance = computed(() => formatMoney(authStore.user ? authStore.user.balance + (authStore.user.frozen_balance ?? 0) : undefined))
-const summaryTimezone = computed(() => {
-  const settings = appStore.cachedPublicSettings
-  if (!settings?.server_timezone || !settings.server_utc_offset) return t('billing.unknownTimezone')
-  return `${settings.server_timezone} (UTC${settings.server_utc_offset})`
-})
-const snapshotTime = computed(() => updatedAt.value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'long' }).format(updatedAt.value) : '')
 const tabs = computed(() => [
   ...(paymentEnabled.value ? [{ key: 'orders', label: t('billing.orders') }] : []),
   { key: 'redeem', label: t('billing.redeem') },
@@ -117,3 +116,10 @@ async function refreshBalance(force = false) {
 }
 onMounted(() => refreshBalance())
 </script>
+
+<style scoped>
+.billing-option { @apply flex min-w-0 items-center gap-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4 transition-colors hover:border-primary-300 hover:bg-white dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-700 dark:hover:bg-dark-800; }
+.billing-option-icon { @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-lg; }
+.billing-option-title { @apply block font-semibold text-gray-900 dark:text-white; }
+.billing-option-description { @apply mt-1 block text-sm text-gray-500 dark:text-dark-300; }
+</style>
