@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -99,13 +102,15 @@ type securityPenaltyCacheEntry struct {
 	expires time.Time
 }
 
+var errSecurityPenaltyConfigSuperseded = errors.New("security penalty config refresh superseded")
+
 type SecurityPenaltyService struct {
-	db        *sql.DB
-	settings  SettingRepository
-	cached    SecurityPenaltyConfig
-	expires   time.Time
-	cachedPtr atomic.Pointer[securityPenaltyCacheEntry]
-	refreshSF singleflight.Group
+	db              *sql.DB
+	settings        SettingRepository
+	cacheMu         sync.Mutex // Orders refresh publication against save invalidation.
+	cacheGeneration uint64
+	cachedPtr       atomic.Pointer[securityPenaltyCacheEntry]
+	refreshSF       singleflight.Group
 }
 
 func NewSecurityPenaltyService(db *sql.DB, settings SettingRepository, keys *APIKeyService) *SecurityPenaltyService {
@@ -120,52 +125,90 @@ func (s *SecurityPenaltyService) GetConfig(ctx context.Context) (SecurityPenalty
 	if s == nil {
 		return DefaultSecurityPenaltyConfig(), nil
 	}
-	if entry := s.cachedPtr.Load(); entry != nil && time.Now().Before(entry.expires) {
-		return entry.cfg, nil
-	}
-	if s.cachedPtr.Load() == nil && time.Now().Before(s.expires) {
-		return s.cached, nil
-	}
-	res, err, _ := s.refreshSF.Do("config", func() (any, error) {
+	for {
 		if entry := s.cachedPtr.Load(); entry != nil && time.Now().Before(entry.expires) {
-			return entry.cfg, nil
+			return cloneSecurityPenaltyConfig(entry.cfg), nil
 		}
-		values, err := s.settings.GetMultiple(ctx, []string{SettingKeySecurityPenalty, SettingKeyRiskControlEnabled, SettingKeyCyberPolicyUserAllowlist})
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return SecurityPenaltyConfig{}, err
 		}
-		cfg := DefaultSecurityPenaltyConfig()
-		if raw := values[SettingKeySecurityPenalty]; raw != "" {
-			if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-				return SecurityPenaltyConfig{}, errors.New("invalid security penalty config")
+		s.cacheMu.Lock()
+		generation := s.cacheGeneration
+		s.cacheMu.Unlock()
+		// A successful save must not join a read started before its invalidation.
+		res, err, _ := s.refreshSF.Do(strconv.FormatUint(generation, 10), func() (any, error) {
+			s.cacheMu.Lock()
+			if generation != s.cacheGeneration {
+				s.cacheMu.Unlock()
+				return nil, errSecurityPenaltyConfigSuperseded
 			}
+			if entry := s.cachedPtr.Load(); entry != nil && time.Now().Before(entry.expires) {
+				s.cacheMu.Unlock()
+				return entry.cfg, nil
+			}
+			s.cacheMu.Unlock()
+			values, err := s.settings.GetMultiple(ctx, []string{SettingKeySecurityPenalty, SettingKeyRiskControlEnabled, SettingKeyCyberPolicyUserAllowlist})
+			if err != nil {
+				return nil, err
+			}
+			cfg := DefaultSecurityPenaltyConfig()
+			if raw := values[SettingKeySecurityPenalty]; raw != "" {
+				if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+					return nil, errors.New("invalid security penalty config")
+				}
+			}
+			if err := validateSecurityPenaltyConfig(cfg); err != nil {
+				return nil, err
+			}
+			cfg.RiskControlEnabled = values[SettingKeyRiskControlEnabled] == "true"
+			globalExempt, err := ParseCyberPolicyUserAllowlist(values[SettingKeyCyberPolicyUserAllowlist])
+			if err != nil {
+				return nil, err
+			}
+			// Global trusted-user exemptions apply to both legacy and new penalties.
+			for id := range globalExempt {
+				cfg.trustedUserIDs = append(cfg.trustedUserIDs, id)
+			}
+			s.cacheMu.Lock()
+			defer s.cacheMu.Unlock()
+			if generation != s.cacheGeneration {
+				return nil, errSecurityPenaltyConfigSuperseded
+			}
+			s.cachedPtr.Store(&securityPenaltyCacheEntry{
+				cfg:     cfg,
+				expires: time.Now().Add(time.Second),
+			})
+			return cfg, nil
+		})
+		if errors.Is(err, errSecurityPenaltyConfigSuperseded) {
+			continue
 		}
-		if err := validateSecurityPenaltyConfig(cfg); err != nil {
-			return SecurityPenaltyConfig{}, err
-		}
-		cfg.RiskControlEnabled = values[SettingKeyRiskControlEnabled] == "true"
-		globalExempt, err := ParseCyberPolicyUserAllowlist(values[SettingKeyCyberPolicyUserAllowlist])
 		if err != nil {
 			return SecurityPenaltyConfig{}, err
 		}
-		// Global trusted-user exemptions apply to both legacy and new penalties.
-		for id := range globalExempt {
-			cfg.trustedUserIDs = append(cfg.trustedUserIDs, id)
+		cfg, ok := res.(SecurityPenaltyConfig)
+		if !ok {
+			return SecurityPenaltyConfig{}, errors.New("unexpected security penalty config type")
 		}
-		s.cachedPtr.Store(&securityPenaltyCacheEntry{
-			cfg:     cfg,
-			expires: time.Now().Add(time.Second),
-		})
-		return cfg, nil
-	})
-	if err != nil {
-		return SecurityPenaltyConfig{}, err
+		s.cacheMu.Lock()
+		current := generation == s.cacheGeneration
+		s.cacheMu.Unlock()
+		if current {
+			return cloneSecurityPenaltyConfig(cfg), nil
+		}
+		// Save may have invalidated a result after publication but before Do returned.
 	}
-	cfg, ok := res.(SecurityPenaltyConfig)
-	if !ok {
-		return SecurityPenaltyConfig{}, errors.New("unexpected security penalty config type")
+}
+
+func cloneSecurityPenaltyConfig(cfg SecurityPenaltyConfig) SecurityPenaltyConfig {
+	cfg.GroupIDs = slices.Clone(cfg.GroupIDs)
+	cfg.ExemptUserIDs = slices.Clone(cfg.ExemptUserIDs)
+	cfg.trustedUserIDs = slices.Clone(cfg.trustedUserIDs)
+	if cfg.TargetGroupID != nil {
+		target := *cfg.TargetGroupID
+		cfg.TargetGroupID = &target
 	}
-	return cfg, nil
+	return cfg
 }
 
 func (s *SecurityPenaltyService) SaveConfig(ctx context.Context, cfg SecurityPenaltyConfig) (SecurityPenaltyConfig, error) {
@@ -206,7 +249,10 @@ func (s *SecurityPenaltyService) SaveConfig(ctx context.Context, cfg SecurityPen
 	if err = tx.Commit(); err != nil {
 		return SecurityPenaltyConfig{}, err
 	}
+	s.cacheMu.Lock()
+	s.cacheGeneration++
 	s.cachedPtr.Store(nil)
+	s.cacheMu.Unlock()
 	return s.GetConfig(ctx)
 }
 
