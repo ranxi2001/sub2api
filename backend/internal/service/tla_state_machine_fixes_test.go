@@ -353,6 +353,11 @@ func TestTokenRefresh_IsOAuthRefreshClearableTempReason(t *testing.T) {
 	// Non-auth cooldown reasons MUST NOT be wiped out by background OAuth token refresh.
 	require.False(t, isOAuthRefreshClearableTempReason(`{"status_code":403,"message":"forbidden"}`))
 	require.False(t, isOAuthRefreshClearableTempReason(`{"status_code":429,"message":"quota exceeded"}`))
+	for _, status := range []int{403, 429, 503} {
+		payload, err := json.Marshal(TempUnschedState{StatusCode: status, ErrorMessage: "oauth token refresh unauthorized"})
+		require.NoError(t, err)
+		require.False(t, isOAuthRefreshClearableTempReason(string(payload)))
+	}
 	require.False(t, isOAuthRefreshClearableTempReason("daily threshold exceeded"))
 	require.False(t, isOAuthRefreshClearableTempReason("manual ops hold"))
 }

@@ -246,6 +246,23 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 	if cmd.MonetaryVersion >= 2 {
 		result, err = applyOwnedBatchImageMoney(ctx, tx, cmd, operation, apply)
 	} else {
+		// Serialize legacy finalization before reading the opposite dedup claim.
+		// The same user lock is used by owned holds, including legacy/v2 races.
+		var userID int64
+		if err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE", cmd.UserID).Scan(&userID); err != nil {
+			return nil, err
+		}
+		if operation == "hold" && cmd.BatchID != "" {
+			for _, terminalID := range []string{service.BatchImageReleaseRequestID(cmd.BatchID), service.BatchImageCaptureRequestID(cmd.BatchID)} {
+				terminal, terminalErr := batchImageHoldClaimExists(ctx, tx, terminalID, cmd.APIKeyID)
+				if terminalErr != nil {
+					return nil, terminalErr
+				}
+				if terminal {
+					return nil, service.ErrUsageBillingRequestConflict
+				}
+			}
+		}
 		var owned bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM batch_image_money_holds WHERE batch_id=$1 AND api_key_id=$2)`, cmd.BatchID, cmd.APIKeyID).Scan(&owned); err != nil {
 			return nil, err

@@ -50,22 +50,26 @@ func (c *geminiTokenCache) DeleteAccessToken(ctx context.Context, cacheKey strin
 func (c *geminiTokenCache) AcquireRefreshLock(ctx context.Context, cacheKey string, ttl time.Duration) (bool, error) {
 	key := fmt.Sprintf("%s%s", oauthRefreshLockKeyPrefix, cacheKey)
 	ownerToken := uuid.NewString()
+	// Do not let another acquisition on this cache replace an outstanding
+	// caller's owner, even after its Redis TTL expires. Other instances may
+	// acquire the expired lease; the Lua comparison still protects them.
+	if _, loaded := c.lockTokens.LoadOrStore(key, ownerToken); loaded {
+		return false, nil
+	}
 	ok, err := c.rdb.SetNX(ctx, key, ownerToken, ttl).Result()
-	if err != nil {
-		return false, err
+	if err != nil || !ok {
+		c.lockTokens.CompareAndDelete(key, ownerToken)
 	}
-	if ok {
-		c.lockTokens.Store(key, ownerToken)
-	}
-	return ok, nil
+	return ok, err
 }
 
 func (c *geminiTokenCache) ReleaseRefreshLock(ctx context.Context, cacheKey string) error {
 	key := fmt.Sprintf("%s%s", oauthRefreshLockKeyPrefix, cacheKey)
-	ownerToken, ok := c.lockTokens.LoadAndDelete(key)
+	ownerToken, ok := c.lockTokens.Load(key)
 	if !ok {
 		return nil
 	}
+	defer c.lockTokens.CompareAndDelete(key, ownerToken)
 	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	return releaseOAuthRefreshLockScript.Run(releaseCtx, c.rdb, []string{key}, ownerToken).Err()

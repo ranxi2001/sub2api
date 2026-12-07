@@ -283,3 +283,7 @@ func TestTokenRefreshService_RefreshFailureDoesNotCallPrivacy(t *testing.T) {
 		})
 	}
 }
+
+func (r *tokenRefreshCandidateRepo) ClearTempUnschedulableIfMatch(ctx context.Context, id int64, _ time.Time, _ string) (bool, error) {
+	return true, r.ClearTempUnschedulable(ctx, id)
+}
