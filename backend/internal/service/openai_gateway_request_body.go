@@ -3231,6 +3231,8 @@ func validateGPT61RawEffort(body []byte, model string) error {
 
 // normalizeDeepSeekResponsesRequestBody preserves the byte-only historical
 // contract. Active forwarding must use Checked to reject unsupported state.
+//
+//nolint:unused // Retained for build-tagged regression and historical source compatibility.
 func normalizeDeepSeekResponsesRequestBody(account *Account, body []byte) []byte {
 	normalized, err := normalizeDeepSeekResponsesRequestBodyChecked(account, body)
 	if err != nil {

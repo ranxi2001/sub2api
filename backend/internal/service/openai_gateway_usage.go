@@ -272,9 +272,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		quotaPlatform = usagePlatformForRequest(ctx, account, apiKey, input.QuotaPlatform)
 	}
 	ctx = usagePricingContext(ctx, apiKey, quotaPlatform)
-	if s.rateLimitService != nil && account != nil && account.Platform == PlatformOpenAI {
-		s.rateLimitService.ResetOpenAI403Counter(ctx, account.ID)
-	}
 	billingAccount, err := resolveCredentialAccount(ctx, s.accountRepo, account)
 	if err != nil {
 		return err
@@ -328,7 +325,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	requestedBillingModel, billingModel, billingModels := openAIUsageBillingModels(result, input.ChannelUsageFields)
 	if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite &&
 		strings.TrimSpace(result.UpstreamModel) != "" &&
-		(s.billingService == nil || !s.billingService.HasIdentifiedPositiveTokenPricing(billingModel)) &&
+		(accountServesHostedModels(account) || s.billingService == nil || !s.billingService.HasIdentifiedPositiveTokenPricing(billingModel)) &&
 		!compositeAliasHasExplicitChannelPrice(s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey), billingModel) {
 		billingModel = strings.TrimSpace(result.UpstreamModel)
 		billingModels = usageBillingModelCandidates(billingModel, billingModels...)

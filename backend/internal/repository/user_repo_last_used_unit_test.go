@@ -15,12 +15,12 @@ import (
 // whole history. The replacement must probe only the newest row per user so
 // that idx_usage_logs_user_created(user_id, created_at) can serve each lookup
 // as a single backward index scan.
-const latestUsedAtLateralQueryPattern = `(?s)SELECT u\.user_id, latest\.created_at\s+` +
-	`FROM unnest\(\$1::bigint\[\]\) AS u\(user_id\)\s+` +
+const latestUsedAtLateralQueryPattern = `(?s)SELECT requested\.user_id, latest\.created_at AS last_used_at\s+` +
+	`FROM \(SELECT DISTINCT unnest\(\$1::bigint\[\]\) AS user_id\) AS requested\s+` +
 	`CROSS JOIN LATERAL \(\s+` +
 	`SELECT created_at\s+` +
 	`FROM usage_logs\s+` +
-	`WHERE user_id = u\.user_id\s+` +
+	`WHERE user_id = requested\.user_id\s+` +
 	`ORDER BY created_at DESC\s+` +
 	`LIMIT 1\s+` +
 	`\) AS latest`

@@ -940,6 +940,10 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 		}
 		if err != nil {
 			if opts.protocol == geminiOpenAIProtocolResponses {
+				if finishReason != "" && c.Request.Context().Err() != nil {
+					clientDisconnect = true
+					break
+				}
 				code := "stream_read_error"
 				if errors.Is(err, errAnthropicNativeStreamIdle) {
 					code = "stream_timeout"
@@ -956,7 +960,7 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 	}
 
 	if opts.protocol == geminiOpenAIProtocolResponses {
-		if c.Request.Context().Err() != nil {
+		if c.Request.Context().Err() != nil && finishReason == "" {
 			clientDisconnect = true
 			return streamResult(), c.Request.Context().Err()
 		}

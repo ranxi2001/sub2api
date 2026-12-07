@@ -365,11 +365,15 @@ func TestStripOpenAIResponsesInputNamespacesKeepsCodexExternalMessages(t *testin
 		require.False(t, gjson.GetBytes(gotBoth, "input."+strconv.Itoa(index)+".namespace").Exists(), "input.%d", index)
 	}
 
-	// 关闭保留（compact / flatten 模式）：所有项包括 ExternalMessage 均清理。
+	// 关闭普通 namespace 保留时，独立 agent 上下文仍不得被静默改写。
 	gotNone, err := stripOpenAIResponsesInputNamespacesWithOptions(body, openAIResponsesInputNamespaceStripOptions{})
 	require.NoError(t, err)
 	for index := 0; index <= 10; index++ {
-		require.False(t, gjson.GetBytes(gotNone, "input."+strconv.Itoa(index)+".namespace").Exists(), "input.%d", index)
+		if index == 1 || index == 2 {
+			require.Equal(t, "agent", gjson.GetBytes(gotNone, "input."+strconv.Itoa(index)+".namespace").String())
+		} else {
+			require.False(t, gjson.GetBytes(gotNone, "input."+strconv.Itoa(index)+".namespace").Exists(), "input.%d", index)
+		}
 	}
 
 	// 重复键走私防护：任意关键字段（type/call_id/name/namespace）重复时不得豁免清理。

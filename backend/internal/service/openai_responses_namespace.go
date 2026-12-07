@@ -325,7 +325,7 @@ func stripOpenAIResponsesInputNamespacesWithOptions(body []byte, opts openAIResp
 	var stripErr error
 	input.ForEach(func(_, item gjson.Result) bool {
 		if !item.IsObject() || !item.Get("namespace").Exists() ||
-			(!opts.compactPath && isStandaloneResponseInput(item)) ||
+			(!opts.compactPath && isStandaloneResponseInput(item) && isCodexExternalMessageOutputItem(item)) ||
 			(opts.keepToolCallNamespaces && isOpenAIResponsesToolCallItemType(item.Get("type").String())) ||
 			(opts.keepExternalMessageNamespaces && isCodexExternalMessageOutputItem(item)) {
 			return true

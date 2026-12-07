@@ -1140,5 +1140,8 @@ func (s *GatewayService) anthropicUpstreamTargetURL(account *Account, path strin
 	if err != nil {
 		return "", err
 	}
+	if path == "/v1/messages" {
+		return buildAnthropicMessagesURL(validatedURL), nil
+	}
 	return validatedURL + path + "?beta=true", nil
 }

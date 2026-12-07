@@ -281,8 +281,8 @@ func TestOpenAIGatewayService_OAuthPreservesCodexExternalMessageNamespace(t *tes
 	require.False(t, gjson.GetBytes(forwarded, "input.1.namespace").Exists())
 }
 
-// compact 与 flatten 模式下仍全量剥离 ExternalMessage 的 namespace，同时保留该项本身（不伪造 call_id、不静默丢弃）。
-func TestOpenAIGatewayService_CompactAndFlattenStillStripExternalMessageNamespace(t *testing.T) {
+// 独立 agent 上下文不能静默扁平化：compact 拒绝，普通转发保留 namespace。
+func TestOpenAIGatewayService_CompactRejectsAndFlattenPreservesAgentNamespace(t *testing.T) {
 	body := []byte(`{
 		"model":"gpt-5.6-terra",
 		"stream":false,
@@ -302,15 +302,9 @@ func TestOpenAIGatewayService_CompactAndFlattenStillStripExternalMessageNamespac
 		result, err := newOpenAIRejectedFieldTestService(upstream).Forward(
 			context.Background(), c, newOpenAIOAuthNamespaceTestAccount(), body,
 		)
-		require.NoError(t, err)
-		require.NotNil(t, result)
-		require.Len(t, upstream.bodies, 1)
-		forwarded := upstream.bodies[0]
-		require.Len(t, gjson.GetBytes(forwarded, "input").Array(), 1)
-		require.Equal(t, "function_call_output", gjson.GetBytes(forwarded, "input.0.type").String())
-		require.Equal(t, "browser_tabs", gjson.GetBytes(forwarded, "input.0.name").String())
-		require.False(t, gjson.GetBytes(forwarded, "input.0.call_id").Exists())
-		require.False(t, gjson.GetBytes(forwarded, "input.0.namespace").Exists())
+		require.ErrorContains(t, err, "standalone agent context")
+		require.Nil(t, result)
+		require.Empty(t, upstream.bodies)
 	})
 
 	t.Run("oauth_flatten", func(t *testing.T) {
@@ -332,6 +326,6 @@ func TestOpenAIGatewayService_CompactAndFlattenStillStripExternalMessageNamespac
 		require.Equal(t, "function_call_output", gjson.GetBytes(forwarded, "input.0.type").String())
 		require.Equal(t, "browser_tabs", gjson.GetBytes(forwarded, "input.0.name").String())
 		require.False(t, gjson.GetBytes(forwarded, "input.0.call_id").Exists())
-		require.False(t, gjson.GetBytes(forwarded, "input.0.namespace").Exists())
+		require.Equal(t, "agent", gjson.GetBytes(forwarded, "input.0.namespace").String())
 	})
 }

@@ -129,7 +129,7 @@ func TestOpenAIResponsesWebSocket_CurrentTurnReplayAfterContinuationIsNotRejecte
 		concurrencyHelper:   NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, time.Second),
 		maxAccountSwitches:  2,
 	}
-	apiKey := &service.APIKey{
+	apiKey := &service.APIKey{AllowLongContext: true,
 		ID: 1891, GroupID: &groupID,
 		User:  &service.User{ID: 1791, Status: service.StatusActive},
 		Group: &service.Group{ID: groupID, Platform: service.PlatformOpenAI, Status: service.StatusActive},

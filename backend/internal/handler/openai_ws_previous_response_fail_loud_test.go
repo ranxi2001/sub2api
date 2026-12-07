@@ -97,7 +97,7 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyMissFailsLoudlyWithPreviousRes
 		maxAccountSwitches:  2,
 	}
 
-	apiKey := &service.APIKey{
+	apiKey := &service.APIKey{AllowLongContext: true,
 		ID:      1811,
 		GroupID: &groupID,
 		User:    &service.User{ID: 1711, Status: service.StatusActive},
@@ -260,7 +260,7 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyHitContinuesWithPreviousRespon
 		maxAccountSwitches:  2,
 	}
 
-	apiKey := &service.APIKey{
+	apiKey := &service.APIKey{AllowLongContext: true,
 		ID:      1812,
 		GroupID: &groupID,
 		User:    &service.User{ID: 1712, Status: service.StatusActive},

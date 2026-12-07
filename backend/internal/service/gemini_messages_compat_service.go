@@ -4081,13 +4081,6 @@ func extractClaudeContentText(v any) string {
 					}
 				}
 			}
-			if pm["type"] == "document" {
-				if source, ok := pm["source"].(map[string]any); ok && source["type"] == "text" && source["media_type"] == "text/plain" {
-					if text, ok := source["data"].(string); ok {
-						_, _ = sb.WriteString(text)
-					}
-				}
-			}
 		}
 		return sb.String()
 	default:

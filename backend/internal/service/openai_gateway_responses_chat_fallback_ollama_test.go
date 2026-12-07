@@ -62,7 +62,7 @@ func TestResponsesChatFallback_OllamaDeepSeek_ClampMaxOutputTokens(t *testing.T)
 	})
 
 	t.Run("1000 stays 1000", func(t *testing.T) {
-		body := []byte(`{"model":"deepseek-v4-flash","input":"hello","max_output_tokens":1000,"stream":false}`)
+		body := []byte(`{"model":"deepseek-v4-flash","input":"hello","reasoning":{"summary":"auto"},"max_output_tokens":1000,"stream":false}`)
 		upstreamJSON := `{"id":"chatcmpl_ollama","object":"chat.completion","model":"deepseek-v4-flash","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}`
 		_, upstream := runOllamaResponsesChatFallback(t, account, body, upstreamJSON, false)
 		require.Equal(t, int64(1000), gjson.GetBytes(upstream.lastBody, "max_completion_tokens").Int())
@@ -78,7 +78,7 @@ var normalizeStreamIDs = regexp.MustCompile(`("item_[0-9a-f]+"|"created_at":[0-9
 
 func TestResponsesChatFallback_OllamaDeepSeek_ReasoningAliasStreaming(t *testing.T) {
 	account := ollamaUpstreamTestAccount(PlatformDeepseek, 602)
-	body := []byte(`{"model":"deepseek-v4-flash","input":"hello","max_output_tokens":1000,"stream":true}`)
+	body := []byte(`{"model":"deepseek-v4-flash","input":"hello","reasoning":{"summary":"auto"},"max_output_tokens":1000,"stream":true}`)
 
 	run := func(reasoningField string) string {
 		upstreamBody := strings.Join([]string{
@@ -116,7 +116,7 @@ func TestResponsesChatFallback_OllamaDeepSeek_ReasoningAliasStreaming(t *testing
 
 func TestResponsesChatFallback_OllamaDeepSeek_ThinkingAliasNonStreaming(t *testing.T) {
 	account := ollamaUpstreamTestAccount(PlatformDeepseek, 603)
-	body := []byte(`{"model":"deepseek-v4-flash","input":"hello","max_output_tokens":1000,"stream":false}`)
+	body := []byte(`{"model":"deepseek-v4-flash","input":"hello","reasoning":{"summary":"auto"},"max_output_tokens":1000,"stream":false}`)
 	upstreamJSON := `{"id":"chatcmpl_ollama","object":"chat.completion","model":"deepseek-v4-flash","choices":[{"index":0,"message":{"role":"assistant","thinking":"abc","content":"final answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}`
 	rec, _ := runOllamaResponsesChatFallback(t, account, body, upstreamJSON, false)
 	require.Equal(t, "reasoning", gjson.Get(rec.Body.String(), "output.0.type").String())

@@ -99,6 +99,7 @@ func parseOpenAIResponsesIngressFields(body []byte) openAIResponsesIngressFields
 
 var openAIWSUserSlotWait = 60 * time.Second
 
+//nolint:unused // Retained for build-tagged regression and historical source compatibility.
 func (h *OpenAIGatewayHandler) acquireOpenAIWSUserSlot(ctx context.Context, subject middleware2.AuthSubject, apiKeyID int64) (func(), bool, error) {
 	releaseFunc, err := h.concurrencyHelper.AcquireUserSlotForAPIKeyWithWait(ctx, subject.UserID, subject.Concurrency, apiKeyID, openAIWSUserSlotWait)
 	if err == nil {

@@ -398,6 +398,8 @@ func (s *SchedulerSnapshotService) loadAndPublishFallback(ctx context.Context, b
 }
 
 // hydrateSelectedAccount checks the full account before handing it to the forwarder.
+//
+//nolint:unused // Retained for build-tagged regression and historical source compatibility.
 func (s *SchedulerSnapshotService) hydrateSelectedAccount(ctx context.Context, groupID *int64, account *Account) (*Account, error) {
 	if s == nil || account == nil {
 		return account, nil

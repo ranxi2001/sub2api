@@ -1,5 +1,9 @@
 package service
-import ("context"; "strings")
+
+import (
+	"context"
+	"strings"
+)
 
 func (s *OpenAIGatewayService) HasPreviousResponseBinding(ctx context.Context, groupID *int64, previousResponseID string) bool {
 	responseID := strings.TrimSpace(previousResponseID)

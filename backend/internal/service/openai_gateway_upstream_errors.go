@@ -519,6 +519,10 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 		// Exhausted quota cannot recover within a pool-mode retry budget either.
 		failoverErr.RetryableOnSameAccount = false
 	}
+	if failoverErr.RequestScopedTransient && !openAICapacityShedAllowsSameAccountRetry(failoverErr.UpstreamRetryAfter) &&
+		(account == nil || !account.IsPoolMode()) {
+		failoverErr.RetryableOnSameAccount = false
+	}
 	if shouldDisable && account != nil && account.Platform == PlatformOpenAI && failoverErr.RequestScopedTransient {
 		// A configured model cooldown takes precedence over capacity-shed replay.
 		failoverErr.RetryableOnSameAccount = false

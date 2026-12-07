@@ -259,7 +259,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// 落到同一个键，也会与 WS 接入路径按原始报文算出的键对不上。
 	// 仅在真正走 WSv2 上游时解析作用域，避免 HTTP 路径反复扫描大请求体。
 	var wsExecutionScope string
-	if wsDecision.Transport == OpenAIUpstreamTransportResponsesWebsocketV2 {
+	if wsDecision.Transport == OpenAIUpstreamTransportResponsesWebsocketV2 ||
+		s.resolveOpenAIHTTPWSSSEDecision(c, account, body, s.getOpenAIWSProtocolResolver().Resolve(account)).Transport == OpenAIUpstreamTransportResponsesWebsocketV2 {
 		wsExecutionScope, _ = resolveOpenAIWSExecutionScope(c, body, apiKeyID)
 	}
 	logCodexCLIOnlyDetection(ctx, c, account, apiKeyID, restrictionResult, body)

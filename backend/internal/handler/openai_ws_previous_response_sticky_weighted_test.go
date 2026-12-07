@@ -152,7 +152,7 @@ func TestOpenAIResponsesWebSocket_FirstFrameContinuationPinsBoundAccountInSticky
 		maxAccountSwitches:  2,
 	}
 
-	apiKey := &service.APIKey{
+	apiKey := &service.APIKey{AllowLongContext: true,
 		ID:      1813,
 		GroupID: &groupID,
 		User:    &service.User{ID: 1713, Status: service.StatusActive},

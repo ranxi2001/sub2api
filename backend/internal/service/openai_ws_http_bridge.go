@@ -1397,6 +1397,8 @@ func resolveGrokWSUpstreamModel(account *Account, body []byte, originalModel str
 }
 
 // Retain the pre-adaptive accessor for frozen-source regression harnesses.
+//
+//nolint:unused // Retained for build-tagged regression and historical source compatibility.
 func (s *OpenAIGatewayService) openAIWSHTTPBridgeThresholdBytes() int64 {
 	threshold, _ := s.openAIWSHTTPBridgeThreshold(nil)
 	return threshold

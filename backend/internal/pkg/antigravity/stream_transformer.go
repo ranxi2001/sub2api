@@ -109,11 +109,12 @@ func (p *StreamingProcessor) ProcessLine(line string) []byte {
 
 	// 解包 v1internal / 直出 Gemini 响应（单次 JSON 解码，避免每块二次反序列化）
 	var combined struct {
-		Response      *GeminiResponse      `json:"response"`
-		Candidates    []GeminiCandidate    `json:"candidates,omitempty"`
-		UsageMetadata *GeminiUsageMetadata `json:"usageMetadata,omitempty"`
-		ResponseID    string               `json:"responseId,omitempty"`
-		ModelVersion  string               `json:"modelVersion,omitempty"`
+		Response       *GeminiResponse       `json:"response"`
+		PromptFeedback *GeminiPromptFeedback `json:"promptFeedback,omitempty"`
+		Candidates     []GeminiCandidate     `json:"candidates,omitempty"`
+		UsageMetadata  *GeminiUsageMetadata  `json:"usageMetadata,omitempty"`
+		ResponseID     string                `json:"responseId,omitempty"`
+		ModelVersion   string                `json:"modelVersion,omitempty"`
 	}
 	if err := json.Unmarshal([]byte(data), &combined); err != nil {
 		return nil
@@ -125,10 +126,11 @@ func (p *StreamingProcessor) ProcessLine(line string) []byte {
 		v1Resp.ModelVersion = combined.ModelVersion
 	} else {
 		v1Resp.Response = GeminiResponse{
-			Candidates:    combined.Candidates,
-			UsageMetadata: combined.UsageMetadata,
-			ResponseID:    combined.ResponseID,
-			ModelVersion:  combined.ModelVersion,
+			PromptFeedback: combined.PromptFeedback,
+			Candidates:     combined.Candidates,
+			UsageMetadata:  combined.UsageMetadata,
+			ResponseID:     combined.ResponseID,
+			ModelVersion:   combined.ModelVersion,
 		}
 		v1Resp.ResponseID = combined.ResponseID
 		v1Resp.ModelVersion = combined.ModelVersion

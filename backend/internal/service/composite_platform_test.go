@@ -137,15 +137,15 @@ func TestResolveCompositeModelOwnershipFlagsOpenAIGatewayOAuthClaimants(t *testi
 
 	withOAuth, err := svc.resolveCompositeModelOwnership(context.Background(), groupID, "gpt-6-astra")
 	require.NoError(t, err)
-	require.Equal(t, CompositeModelOwnership{Ambiguous: true, OpenAIGatewayOAuthClaimed: true}, withOAuth)
+	require.Equal(t, CompositeModelOwnership{Matched: true, OpenAIGatewayOAuthClaimed: true, CandidatePlatforms: []string{PlatformDeepseek, PlatformOpenAI}, RequiredClaimStrength: CompositeClaimExplicit}, withOAuth)
 
 	apiKeyOnly, err := svc.resolveCompositeModelOwnership(context.Background(), groupID, "apikey-only")
 	require.NoError(t, err)
-	require.Equal(t, CompositeModelOwnership{Ambiguous: true}, apiKeyOnly)
+	require.Equal(t, CompositeModelOwnership{Matched: true, CandidatePlatforms: []string{PlatformDeepseek, PlatformOpenAI}, RequiredClaimStrength: CompositeClaimExplicit}, apiKeyOnly)
 
 	anthropicFamily, err := svc.resolveCompositeModelOwnership(context.Background(), groupID, "claude-opus-4-8")
 	require.NoError(t, err)
-	require.Equal(t, CompositeModelOwnership{Ambiguous: true}, anthropicFamily)
+	require.Equal(t, CompositeModelOwnership{Matched: true, CandidatePlatforms: []string{PlatformAnthropic, PlatformAntigravity}, RequiredClaimStrength: CompositeClaimExplicit}, anthropicFamily)
 }
 
 func TestNewGatewayServiceWiresCompositeModelOwnershipResolver(t *testing.T) {
@@ -265,9 +265,10 @@ func TestDetectModelPlatform(t *testing.T) {
 			ok:       true,
 		},
 		{
-			name:  "ollama-cloud qwen stays unmatched (intentional: fail closed)",
-			model: "qwen3.5:397b",
-			ok:    false,
+			name:     "qwen model resolves to registered Qwen platform",
+			model:    "qwen3.5:397b",
+			platform: PlatformQwen,
+			ok:       true,
 		},
 	}
 
