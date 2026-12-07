@@ -31,7 +31,7 @@
 
     <FeatureSearch v-if="isAdmin || showCustomerNavigation" :items="searchNavItems" :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
 
-    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false" :purchase-label="purchaseNavLabel" @navigate="handleMenuItemClick" />
+    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false" :purchase-label="summaryPurchaseLabel" @navigate="handleMenuItemClick" />
 
     <!-- Navigation -->
     <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
@@ -820,6 +820,7 @@ const purchaseNavLabel = computed(() => {
       return t('nav.buySubscription')
   }
 })
+const summaryPurchaseLabel = computed(() => resolveSiteBillingMode(appStore.cachedPublicSettings) === 'subscription_only' ? t('nav.subscribe') : t('nav.recharge'))
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)

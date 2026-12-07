@@ -14,8 +14,8 @@
       </dl>
     </router-link>
     <div class="flex gap-1.5">
-      <router-link v-if="showPurchase" to="/purchase" class="flex min-h-11 sm:min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-primary-600 px-2 text-sm font-medium text-white hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2" @click="$emit('navigate', '/purchase')"><Icon name="dollar" size="sm" />{{ purchaseLabel }}</router-link>
-      <router-link to="/usage" class="flex min-h-11 sm:min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-dark-700 dark:bg-dark-800 dark:text-dark-200" @click="$emit('navigate', '/usage')"><Icon name="chart" size="sm" />{{ t('nav.customerSummary.usage') }}</router-link>
+      <router-link v-if="showPurchase" to="/purchase" class="flex min-h-11 sm:min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-primary-600 px-2 text-xs font-medium text-white hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2" @click="$emit('navigate', '/purchase')"><Icon name="dollar" size="sm" class="shrink-0" />{{ purchaseLabel }}</router-link>
+      <router-link to="/usage" class="flex min-h-11 sm:min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-2 text-xs font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-dark-700 dark:bg-dark-800 dark:text-dark-200" @click="$emit('navigate', '/usage')"><Icon name="chart" size="sm" class="shrink-0" />{{ t('nav.customerSummary.usage') }}</router-link>
     </div>
     <div v-if="error" role="status" class="flex items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-300">
       <span>{{ stats ? t('nav.customerSummary.stale') : t(error) }}</span>

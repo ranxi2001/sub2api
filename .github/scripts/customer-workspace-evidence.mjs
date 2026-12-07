@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, realpathSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { customerFlowFixture } from './customer-flow-fixture.mjs'
@@ -14,7 +14,7 @@ const browser = await chromium.launch()
 const manifest = { scope: 'Actual SPA in Vite dev server; synthetic auth and HTTP, no live backend or payment verification', images: [], errors: [] }
 try {
   for (const [phase, source] of [['before', process.env.BASELINE_ROOT], ['after', process.cwd()]]) {
-    const root = resolve(source, 'frontend'), req = createRequire(join(root, 'package.json'))
+    const root = realpathSync(resolve(source, 'frontend')), req = createRequire(join(root, 'package.json'))
     const { createServer } = req('vite'), vue = req('@vitejs/plugin-vue').default
     const theme = (await import(pathToFileURL(join(root, 'tailwind.config.js')).href)).default
     const sha = execFileSync('git', ['-C', source, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
@@ -23,7 +23,7 @@ try {
       resolve: { alias: { '@': join(root, 'src'), 'vue-i18n': 'vue-i18n/dist/vue-i18n.runtime.esm-bundler.js' } },
       define: { __INTLIFY_JIT_COMPILATION__: true },
       css: { postcss: { plugins: [req('tailwindcss')({ ...theme, content: [join(root, 'src/**/*.{vue,ts,js}'), join(root, 'index.html')] }), req('autoprefixer')()] } },
-      server: { host: '127.0.0.1', port: 4196, strictPort: true, fs: { allow: [root, resolve('frontend/node_modules')] } },
+      server: { host: '127.0.0.1', port: 4196, strictPort: true, fs: { allow: [root, realpathSync('frontend/node_modules')] } },
     })
     await server.listen()
     try {
