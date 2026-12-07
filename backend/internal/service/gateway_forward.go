@@ -428,6 +428,13 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			return nil, err
 		}
 	}
+	// 账号级强制 TTL 优先于全局注入；对 API Key 账号也生效，改完请求上游按真实
+	// TTL 计费/回报 usage（见 GetRequestCacheTTLOverrideTarget）。
+	if target, ok := account.GetRequestCacheTTLOverrideTarget(); ok {
+		if err := replaceBody(forceEphemeralCacheControlTTL(body, target)); err != nil {
+			return nil, err
+		}
+	}
 
 	// 获取凭证
 	token, tokenType, err := s.GetAccessToken(ctx, account)
