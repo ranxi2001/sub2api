@@ -2,10 +2,10 @@ name: Protocol regressions
 
 on:
   pull_request:
-    paths: ['backend/**', '.github/ci/protocol_tests.py', '.github/workflows/protocol-regressions.yml']
+    paths: ['backend/**', '.github/ci/protocol_tests.py', '.github/ci/go_tests.py', '.github/scripts/ci-ubuntu-mirrors.sh', '.github/workflows/protocol-regressions.yml']
   push:
     branches: [production]
-    paths: ['backend/**', '.github/ci/protocol_tests.py', '.github/workflows/protocol-regressions.yml']
+    paths: ['backend/**', '.github/ci/protocol_tests.py', '.github/ci/go_tests.py', '.github/scripts/ci-ubuntu-mirrors.sh', '.github/workflows/protocol-regressions.yml']
   workflow_dispatch:
 
 permissions:
