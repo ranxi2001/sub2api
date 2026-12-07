@@ -1,5 +1,6 @@
 export default {
   pool: {
+ coverage: 'Valid weekly quota samples {count} / {total}; unknowns excluded from remaining averages', nextReset: 'Next estimated reset:',
  settings: 'Trigger and recovery settings', dispositionSettings: 'New-account disposition settings',
   "title": "OAuth and channel account scheduling",
   "description": "Manage self-hosted OAuth and channel API Key pools together. Opening and new-account disposition have independent switches and target lists. Save to apply changes.",

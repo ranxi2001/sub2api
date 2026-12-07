@@ -1,5 +1,6 @@
 export default {
   pool: {
+ coverage: '有效周额度样本 {count} / {total}；未知不计入剩余均值', nextReset: '最近预计重置：',
  settings: '触发与恢复设置', dispositionSettings: '新号加入后的处置设置',
   "title": "OAuth 与渠道 Key 账号自动调度",
   "description": "统一管理自建 OAuth 号池与渠道 API Key 号池。自动开启与新号加入后的处置分别启停，目标名单分别保留；修改后保存生效。",

@@ -92,20 +92,22 @@ func (p OAuthPoolPolicy) Includes(a *Account) bool {
 }
 
 type OAuthPoolObservation struct {
-	ScopeKey        string     `json:"scope_key"`
-	At              time.Time  `json:"at"`
-	Total           int        `json:"total"`
-	Available       int        `json:"available"`
-	Exhausted       int        `json:"exhausted"`
-	Unknown         int        `json:"unknown"`
-	Blocked         int        `json:"blocked"`
-	MeanRemaining   float64    `json:"mean_remaining"`
-	MedianRemaining float64    `json:"median_remaining"`
-	NextReset       *time.Time `json:"next_reset,omitempty"`
-	InventoryOK     bool       `json:"inventory_ok"`
-	Metric          *float64   `json:"metric,omitempty"`
-	Samples         int64      `json:"samples"`
-	MetricAt        *time.Time `json:"metric_at,omitempty"`
+	QuotaSamples      int        `json:"quota_samples"`
+	OldestObservation *time.Time `json:"oldest_observation,omitempty"`
+	ScopeKey          string     `json:"scope_key"`
+	At                time.Time  `json:"at"`
+	Total             int        `json:"total"`
+	Available         int        `json:"available"`
+	Exhausted         int        `json:"exhausted"`
+	Unknown           int        `json:"unknown"`
+	Blocked           int        `json:"blocked"`
+	MeanRemaining     float64    `json:"mean_remaining"`
+	MedianRemaining   float64    `json:"median_remaining"`
+	NextReset         *time.Time `json:"next_reset,omitempty"`
+	InventoryOK       bool       `json:"inventory_ok"`
+	Metric            *float64   `json:"metric,omitempty"`
+	Samples           int64      `json:"samples"`
+	MetricAt          *time.Time `json:"metric_at,omitempty"`
 }
 type OAuthPoolEvent struct {
 	At        time.Time `json:"at"`
@@ -290,6 +292,7 @@ func planOAuthPoolCycle(state *OAuthPoolState, cfg OAuthAutoConfig, o OAuthPoolO
 func (s *AccountOpsService) evaluateOAuthPool(ctx context.Context, cfg OAuthAutoConfig) {
 	repo, ok := s.accounts.(OAuthPoolRepository)
 	if !ok {
+		s.fallbackStatus.Store(OpenAIAPIKeyFallbackStatus{LastErrorCategory: "accounts_unavailable"})
 		return
 	}
 	p := cfg.OpenAIAPIKeyFallback.PoolPolicy
@@ -350,6 +353,8 @@ func (s *AccountOpsService) evaluateOAuthPool(ctx context.Context, cfg OAuthAuto
 		}
 	}
 	stats := summarizeOAuthCapacity(capacity, o.At)
+	o.QuotaSamples = stats.Total - stats.Unknown
+	o.OldestObservation = stats.Oldest
 	o.Blocked = stats.Blocked
 	o.MeanRemaining = stats.Mean
 	o.MedianRemaining = stats.Median
@@ -375,10 +380,12 @@ func (s *AccountOpsService) evaluateOAuthPool(ctx context.Context, cfg OAuthAuto
 	}
 	targets, err := s.accounts.GetByIDs(ctx, cfg.OpenAIAPIKeyFallback.AccountIDs)
 	if err != nil {
+		s.fallbackStatus.Store(OpenAIAPIKeyFallbackStatus{LastErrorCategory: "accounts_unavailable"})
 		return
 	}
 	state, err := repo.RunOAuthPoolCycle(ctx, cfg, func(state *OAuthPoolState) []OAuthPoolAction { return planOAuthPoolCycle(state, cfg, o, targets) })
 	if err != nil {
+		s.fallbackStatus.Store(OpenAIAPIKeyFallbackStatus{LastErrorCategory: "account_enable_failed"})
 		return
 	}
 	s.fallbackStatus.Store(OpenAIAPIKeyFallbackStatus{LastCheckedAt: &o.At, OAuthAccountCount: o.Total, OAuthAvailableCount: o.Available, Metric: cfg.OpenAIAPIKeyFallback.Metric, MetricValue: o.Metric, Samples: o.Samples, WindowMinutes: cfg.OpenAIAPIKeyFallback.WindowMinutes, LastMetricCheckedAt: o.MetricAt, Pool: state})

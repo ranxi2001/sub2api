@@ -43,12 +43,14 @@
       <h3 class="font-medium">{{ t('autoConfig.pool.status') }} · {{ t('autoConfig.pool.phases.' + status.pool.phase) }}</h3>
       <p class="text-xs text-gray-500">{{ t('autoConfig.pool.snapshot') }} {{ status.pool.observation.at }} · {{ t('autoConfig.pool.savedStatus') }}</p>
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-4"><div v-for="key in (['total', 'available', 'exhausted', 'unknown'] as const)" :key="key" class="rounded-lg border bg-white p-3 dark:border-dark-700 dark:bg-dark-900"><p class="text-xs text-gray-500">{{ t('autoConfig.pool.stats.' + key) }}</p><strong class="text-xl tabular-nums">{{ status.pool.observation[key] }}</strong></div></div>
-      <p v-if="status.pool.observation.total > status.pool.observation.unknown" class="text-xs text-gray-500">{{ t('autoConfig.pool.quotaSummary', { mean: status.pool.observation.mean_remaining.toFixed(1), median: status.pool.observation.median_remaining.toFixed(1) }) }}</p>
+      <p v-if="(status.pool.observation.quota_samples ?? 0) > 0" class="text-xs text-gray-500">{{ t('autoConfig.pool.quotaSummary', { mean: status.pool.observation.mean_remaining.toFixed(1), median: status.pool.observation.median_remaining.toFixed(1) }) }}</p>
+      <p class="text-xs text-gray-500">{{ t('autoConfig.pool.coverage', { count: status.pool.observation.quota_samples ?? 0, total: status.pool.observation.total }) }}<span v-if="status.pool.observation.next_reset"> · {{ t('autoConfig.pool.nextReset') }} {{ status.pool.observation.next_reset }}</span></p>
       <p v-if="status.pool.since" class="text-xs">{{ t('autoConfig.pool.since') }} {{ status.pool.since }}</p>
       <details v-if="status.pool.history?.length"><summary class="cursor-pointer text-sm">{{ t('autoConfig.pool.history') }}</summary><ul class="mt-2 max-h-60 space-y-2 overflow-auto text-xs"><li v-for="(event, index) in [...status.pool.history].reverse()" :key="index">{{ event.at }} · #{{ event.account_id }} · {{ t('autoConfig.pool.actions.' + event.action) }} · {{ t('autoConfig.pool.results.' + event.result) }}</li></ul></details>
     </div>
     <div class="space-y-2 border-t border-gray-100 pt-4 text-sm text-gray-500 dark:border-dark-700" data-testid="apikey-fallback-status">
       <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-medium">{{ t('autoConfig.apikeyFallback.status') }}</h3><button type="button" data-testid="apikey-fallback-refresh-status" class="text-primary-600 underline" :disabled="statusLoading" @click="$emit('refresh-status')">{{ t('autoConfig.apikeyFallback.refreshStatus') }}</button></div>
+      <p v-if="model.pool_policy && status?.last_error_category" role="alert" class="text-red-600">{{ t('autoConfig.apikeyFallback.errors.' + status.last_error_category) }}</p>
       <p v-if="statusFailed" role="alert" class="text-red-600">{{ t('autoConfig.apikeyFallback.statusFailed') }}</p>
       <template v-if="!model.pool_policy && status?.last_checked_at">
         <p>{{ t('autoConfig.apikeyFallback.lastChecked') }} {{ status.last_checked_at }}</p>

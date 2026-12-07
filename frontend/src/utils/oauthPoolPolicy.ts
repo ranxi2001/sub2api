@@ -24,7 +24,7 @@ export interface OAuthPoolState {
   active: boolean
   since?: string
   last_action?: string
-  observation: { at: string; total: number; available: number; exhausted: number; unknown: number; blocked: number; mean_remaining: number; median_remaining: number; next_reset?: string; inventory_ok: boolean; metric?: number; samples: number }
+  observation: { quota_samples?: number; oldest_observation?: string; at: string; total: number; available: number; exhausted: number; unknown: number; blocked: number; mean_remaining: number; median_remaining: number; next_reset?: string; inventory_ok: boolean; metric?: number; samples: number }
   history: { at: string; account_id: number; action: string; result: string }[]
 }
 export function defaultOAuthPoolPolicy(): OAuthPoolPolicy {
