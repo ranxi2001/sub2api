@@ -5,7 +5,7 @@
     <div v-if="model.scope === 'groups'" class="max-h-48 space-y-2 overflow-auto rounded-xl border p-3 dark:border-dark-700"><label v-for="g in groups.filter(g => g.platform === 'openai')" :key="g.id" class="flex items-center gap-2 text-sm"><input v-model="model.group_ids" type="checkbox" :value="g.id" />{{ g.name }}</label><label v-for="id in model.group_ids.filter(id => !groups.some(g => g.id === id && g.platform === 'openai'))" :key="id" class="flex gap-2 text-amber-600"><input v-model="model.group_ids" type="checkbox" :value="id" />#{{ id }} · {{ t('autoConfig.pool.missing') }}</label></div>
     <template v-if="model.scope === 'accounts'">
       <QualityAccountSelector v-model="model.oauth_ids" v-model:search="search" v-model:group="group" v-model:type="type" v-model:statuses="statuses" v-model:scope="scope"
-        search-id="oauth-pool-search" :label="t('autoConfig.pool.accounts')" :selection-hint="t('autoConfig.pool.scopeHint')" :accounts="visible" :groups="groups.filter(g => g.platform === 'openai')" :accounts-loading="loading" :accounts-error="failed ? t('autoConfig.pool.loadFailed') : ''" :selecting-accounts="false" :account-page="page" :account-pages="pages" :accounts-total="filtered.length" :bulk="false" hide-scope hide-type-filter hide-status-filter
+        search-id="oauth-pool-search" :label="t('autoConfig.pool.accounts')" :selection-hint="t('autoConfig.pool.scopeHint')" :accounts="visible" :groups="groups.filter(g => g.platform === 'openai')" :accounts-loading="loading" :accounts-error="failed ? t('autoConfig.pool.loadFailed') : ''" :selecting-accounts="false" :account-page="page" :account-pages="pages" :accounts-total="filtered.length" :bulk="false" :disabled-reason="accountDisabledReason" hide-scope hide-type-filter hide-status-filter
         @search="n => { page = n; appliedSearch = search }" @select-page="select(visible)" @select-all="select(filtered)" @clear="model.oauth_ids = []" />
       <label v-for="id in missing" :key="id" class="flex gap-2 text-sm text-amber-600"><input v-model="model.oauth_ids" type="checkbox" :value="id" />#{{ id }} · {{ t('autoConfig.pool.missing') }}</label>
       <button type="button" class="text-sm text-primary-600 underline" :disabled="loading" @click="load">{{ t('autoConfig.retry') }}</button>
@@ -51,6 +51,10 @@ const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / 20)))
 const visible = computed(() => filtered.value.slice((Math.min(page.value, pages.value) - 1) * 20, Math.min(page.value, pages.value) * 20))
 const missing = computed(() => loading.value || failed.value ? [] : model.value.oauth_ids.filter(id => !accounts.value.some(a => a.id === id)))
 let alive = true
+function accountDisabledReason(a: AccountListItem): string {
+ if (loading.value || failed.value) return t('autoConfig.pool.loadFailed')
+ return !model.value.oauth_ids.includes(a.id) && model.value.oauth_ids.length >= 1000 ? t('autoConfig.apikeyDisposition.selectionLimit') : ''
+}
 function select(items: AccountListItem[]) { if (!loading.value && !failed.value) model.value.oauth_ids = [...new Set([...model.value.oauth_ids, ...items.map(a => a.id)])].slice(0, 1000) }
 async function load() {
  if (loading.value) return
