@@ -49,6 +49,12 @@ func clientFacingUpstreamErrorMessage(message string) (string, bool) {
 			return clientFacingUpstreamUnavailableMessage, true
 		}
 	}
+	// 上游的额度文案主体不固定：Insufficient user / organization / team / workspace
+	// quota、credit、balance 都会出现，固定短语举不全，按主词组合判断。
+	if strings.Contains(lower, "insufficient") &&
+		(strings.Contains(lower, "quota") || strings.Contains(lower, "balance") || strings.Contains(lower, "credit")) {
+		return clientFacingUpstreamUnavailableMessage, true
+	}
 	// 上游地址/内网 endpoint 出现在错误文案里时同样不能外泄。
 	if upstreamAddressPattern.MatchString(lower) {
 		return clientFacingUpstreamUnavailableMessage, true

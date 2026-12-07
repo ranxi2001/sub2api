@@ -10,6 +10,9 @@ func TestClientFacingUpstreamError_HidesBalanceAndPoolState(t *testing.T) {
 		"Insufficient account balance",
 		"insufficient balance",
 		"Insufficient user quota",
+		// 主体不固定的额度文案同样要拦
+		"Insufficient organization quota",
+		"insufficient team credit",
 		"用户额度不足, 剩余额度: ＄-0.076930 (request id: 202612042150443653333068268d9d6b)",
 		"预扣费额度失败, 用户剩余额度: ＄0.006800, 需要预扣费额度: ＄0.120000",
 		"No available accounts for this request. Please retry later.",
