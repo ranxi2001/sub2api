@@ -499,7 +499,7 @@ func openAICodexTicketRemainingUntil(t *openAICodexTicket) time.Time {
 }
 
 func (t *openAICodexTicket) valid(now time.Time, targetLen int) bool {
-	if t != nil && t.Revoked {
+	if t != nil && (t.Revoked || t.Acquisition == "reuse" || t.SourceAccountID != 0) {
 		return false
 	}
 	if t == nil {
@@ -541,7 +541,7 @@ func (t *openAICodexTicket) needsRefresh(now time.Time, refreshBefore time.Durat
 }
 
 func (s *OpenAIGatewayService) lookupOpenAICodexTicket(account *Account, model string) *openAICodexTicket {
-	if s == nil {
+	if s == nil || account.RequireInitialProxy() {
 		return nil
 	}
 	s.openaiCodexTicketStateMu.Lock()
@@ -603,10 +603,10 @@ func (s *OpenAIGatewayService) lookupCodexTicketLocked(account *Account, model s
 			extra = nil
 		}
 	}
-	if mem != nil && !ticketIdentityMatches(account, mem) {
+	if mem != nil && (!ticketIdentityMatches(account, mem) || mem.Acquisition == "reuse" || mem.SourceAccountID != 0) {
 		mem = nil
 	}
-	if extra != nil && !ticketIdentityMatches(account, extra) {
+	if extra != nil && (!ticketIdentityMatches(account, extra) || extra.Acquisition == "reuse" || extra.SourceAccountID != 0) {
 		extra = nil
 	}
 	if extra != nil && !extra.valid(now, targetLen) && extra.Standby.valid(now, targetLen) {
@@ -752,11 +752,6 @@ func (s *OpenAIGatewayService) applyOpenAICodexTicket(ctx context.Context, accou
 	if model == "" || !s.openAICodexTicketGatedModel(model) {
 		return nil
 	}
-	if account.RequireInitialProxy() {
-		h.Del("Cookie")
-		h.Del(openAICodexTurnStateHeader)
-		return ErrOAuthInitialProxyRouteConflict
-	}
 	if account.AuthConnectionID != "" {
 		h.Del("Cookie")
 		h.Del(openAICodexTurnStateHeader)
@@ -840,9 +835,6 @@ func (s *OpenAIGatewayService) openAICodexTicketBlocksAccount(account *Account, 
 	}
 	if s == nil || !isOpenAICodexTicketAccount(account, outboundModel) || !s.openAICodexTicketEnabled() {
 		return false
-	}
-	if account.RequireInitialProxy() && s.openAICodexTicketGatedModel(normalizeOpenAICodexTicketModel(outboundModel)) {
-		return true
 	}
 	cfg := s.openAICodexTicketConfig()
 	if !cfg.FailClosed {
@@ -1411,10 +1403,11 @@ func IsMaskedProxyURL(raw string) bool {
 	return ok && password == "***"
 }
 
-// Credential shadows do not own tickets. Keep their existing forwarding policy
-// instead of imposing a gate for a key the harvester never populates.
+// Credential shadows and locally authorized fixed-proxy accounts use their own
+// OAuth session. They do not participate in harvest admission or inherit a
+// ticket identity/egress from another session.
 func isOpenAICodexTicketAccount(account *Account, upstreamModels ...string) bool {
-	if account.IsSIWCEnabled() {
+	if account.IsSIWCEnabled() || account.RequireInitialProxy() {
 		return false
 	}
 	if account == nil || !account.IsOpenAIOAuthLike() || account.IsShadow() || account.isExcelBPSAllModelsEnabled() {

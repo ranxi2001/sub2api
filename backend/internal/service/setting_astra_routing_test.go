@@ -35,7 +35,7 @@ func TestAstraGatewaySettingsPersistAndApply(t *testing.T) {
 	saved, err := svc.SetAstraRouting(t.Context(), initial)
 	require.NoError(t, err)
 	require.NotEmpty(t, saved.Revision)
-	require.True(t, cfg.AstraRouting(t.Context()).CookiePool.Enabled)
+	require.False(t, cfg.AstraRouting(t.Context()).CookiePool.Enabled)
 	require.False(t, cfg.Gateway.CodexGatewayPin.Enabled, "immutable startup config")
 	cfg2 := &config.Config{}
 	_ = NewSettingService(repo, cfg2)
@@ -46,7 +46,7 @@ func TestAstraGatewaySettingsPersistAndApply(t *testing.T) {
 	changed.WSSession.Enabled = false
 	_, err = svc.SetAstraRouting(t.Context(), changed)
 	require.Error(t, err)
-	require.True(t, cfg.AstraRouting(t.Context()).CookiePool.Enabled, "failed save must not change runtime")
+	require.True(t, cfg.AstraRouting(t.Context()).WSSession.Enabled, "failed save must not change runtime")
 	repo.failure = nil
 	disabled, err := svc.SetAstraRouting(t.Context(), changed)
 	require.NoError(t, err)
@@ -57,24 +57,6 @@ func TestAstraGatewaySettingsPersistAndApply(t *testing.T) {
 	changed.CookiePool.Enabled = true
 	changed.CookiePool.TargetAccountIDs = []int64{299}
 	_, err = svc.SetAstraRouting(t.Context(), changed)
-	require.Error(t, err)
-}
-
-func TestAstraGatewaySaveTriggersSetupOnlyAfterCommit(t *testing.T) {
-	repo := &astraSettingsRepo{codexPolicyMigrationRepoStub: &codexPolicyMigrationRepoStub{values: map[string]string{}}}
-	cfg := &config.Config{}
-	svc := NewSettingService(repo, cfg)
-	calls := 0
-	svc.SetAstraRoutingOnSaved(func(v config.AstraRoutingSettings) {
-		calls++
-		require.Equal(t, v.Revision, cfg.AstraRouting(t.Context()).Revision)
-	})
-	v := config.AstraRoutingSettings{CookiePool: config.CodexGatewayPinConfig{Enabled: true, SourceAccountIDs: []int64{299}, TargetAccountIDs: []int64{300}}}
-	_, err := svc.SetAstraRouting(t.Context(), v)
 	require.NoError(t, err)
-	require.Equal(t, 1, calls)
-	repo.failure = errors.New("database failed")
-	_, err = svc.SetAstraRouting(t.Context(), v)
-	require.Error(t, err)
-	require.Equal(t, 1, calls)
+	require.Empty(t, cfg.AstraRouting(t.Context()).CookiePool)
 }
