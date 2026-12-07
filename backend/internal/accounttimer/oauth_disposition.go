@@ -144,7 +144,7 @@ func scheduleDispositionWithReason(ctx context.Context, q dispositionExecutor, p
 // touched the account. Explicit manual edits also cancel both native timers.
 func oauthDispositionDecision(ctx context.Context, tx *sql.Tx, t Task, now time.Time) (string, error) {
 	parts := strings.Split(t.Reason, ":")
-	if len(parts) != 3 && !(len(parts) == 4 && parts[0] == "oauth_pool") {
+	if len(parts) != 3 && (len(parts) != 4 || parts[0] != "oauth_pool") {
 		return "oauth_disposition_superseded", nil
 	}
 	if t.Action == "close" {
