@@ -27,9 +27,12 @@ try {
     })
     await server.listen()
     try {
-      for (const [name, width, lang, dark, empty] of [['desktop', 1440, 'zh', false, false], ['empty', 1440, 'zh', false, true], ['mobile-dark', 390, 'zh', true, false], ['english', 1440, 'en', false, false]]) {
+      for (const [name, width, lang, dark, empty] of [['desktop', 1440, 'zh', false, false], ['empty', 1440, 'zh', false, true], ['mobile-dark', 390, 'zh', true, false], ['english', 1440, 'en', false, false], ['payments-disabled', 390, 'zh', false, false]]) {
         const state = customerFlowFixture()
         state.user.frozen_balance = empty ? 0 : 2
+        if (name === 'mobile-dark') state.user.balance = 1234567.89
+        if (name === 'payments-disabled') { state.publicSettings.payment_enabled = false; state.publicSettings.subscription_enabled = false }
+        let failSummary = false
         state.publicSettings.site_name = 'Tosky.io'
         state.publicSettings.theme_neutral = 'zinc'
         state.publicSettings.theme_default_mode = dark ? 'dark' : 'light'
@@ -46,6 +49,8 @@ try {
           const url = new URL(route.request().url())
           if (url.origin !== 'http://127.0.0.1:4196') return route.abort()
           if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/setup/')) {
+            if (failSummary && url.pathname === '/api/v1/usage/dashboard/stats') return route.fulfill({ status: 503, json: { code: 503, message: 'Synthetic unavailable' } })
+            if (url.pathname === '/api/v1/payment/checkout-info') return route.fulfill({ json: { code: 0, data: { methods: {}, plans: [], global_min: 1, global_max: 100, balance_disabled: false, balance_recharge_multiplier: 1, subscription_usd_to_cny_rate: 7, recharge_fee_rate: 0, help_text: '', help_image_url: '', stripe_publishable_key: '' } } })
             if (empty && ['/api/v1/usage/dashboard/trend', '/api/v1/usage/dashboard/models', '/api/v1/usage', '/api/v1/payment/orders/my'].includes(url.pathname)) {
               return route.fulfill({ json: { code: 0, data: { trend: [], models: [], items: [], total: 0, pages: 0 } } })
             }
@@ -67,6 +72,45 @@ try {
           const file = `${phase}-${name}-${route}.png`
           await page.screenshot({ path: join(output, file), fullPage: true, animations: 'disabled' })
           manifest.images.push({ file, sha })
+        }
+        if (phase === 'after') {
+          const summary = page.getByTestId('customer-sidebar-summary')
+          const openSidebar = async () => {
+            if (width < 1024) await page.getByRole('button', { name: lang === 'zh' ? '切换菜单' : 'Toggle menu', exact: true }).click()
+          }
+          await openSidebar()
+          const file = `${phase}-${name}-sidebar.png`
+          await page.screenshot({ path: join(output, file), fullPage: true, animations: 'disabled' })
+          manifest.images.push({ file, sha })
+          assert(await summary.evaluate(el => el.scrollWidth <= el.clientWidth), 'Long balance must fit summary')
+          await summary.locator('a[href="/usage"]').click()
+          await page.waitForURL('**/usage')
+          await page.waitForLoadState('networkidle')
+          await openSidebar()
+          await summary.locator('a[href="/billing"]').click()
+          await page.waitForURL('**/billing')
+          await page.getByTestId('billing-redeem').click()
+          await page.waitForURL('**/billing?tab=redeem')
+          await page.locator('#code').waitFor()
+          if (name === 'payments-disabled') {
+            assert.equal(await page.getByTestId('billing-recharge').count(), 0)
+            assert.equal(await page.getByTestId('billing-buy-subscription').count(), 0)
+          } else {
+            await page.getByTestId('billing-tab-orders').click()
+            await page.waitForURL('**/billing?tab=orders')
+            await page.getByTestId('billing-recharge').click()
+            await page.waitForURL('**/purchase?tab=recharge')
+            await page.waitForLoadState('networkidle')
+          }
+          if (name === 'desktop') {
+            await page.goto('http://127.0.0.1:4196/dashboard', { waitUntil: 'networkidle' })
+            failSummary = true
+            await page.locator('.signal-refresh').click()
+            await summary.locator('[role="status"]').waitFor()
+            failSummary = false
+            await summary.locator('button').click()
+            await summary.locator('[role="status"]').waitFor({ state: 'detached' })
+          }
         }
         await context.close()
       }

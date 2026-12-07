@@ -55,7 +55,6 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 const { stats, loading, error, refresh } = useCustomerSummary()
-const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const startDate = ref(formatDateLocalInput(new Date(Date.now() - 6 * 86400000)))
 const endDate = ref(formatDateLocalInput(new Date()))
 const granularity = ref('day')
