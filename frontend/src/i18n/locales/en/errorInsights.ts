@@ -94,5 +94,6 @@ export default {
     "service_unavailable_error": "Service unavailable",
     "permission_error": "Permission denied",
     "transport_error": "Transport error"
-  }
+  },
+  "account": "Account"
 }

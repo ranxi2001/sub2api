@@ -100,6 +100,7 @@ const reportLink = (value?: string) => {
             <span v-else class="text-xs text-gray-400">{{ t('errorInsights.linkUnavailable') }}</span>
           </div>
           <dl class="detail-metadata space-y-3 text-xs">
+            <div><dt>{{ t('errorInsights.account') }}</dt><dd class="break-words">{{ row.account_name || t('errorInsights.unassigned') }}<span v-if="row.account_id != null"> (#{{ row.account_id }})</span></dd></div>
             <div><dt>{{ t('errorInsights.firstSeen') }} · UTC</dt><dd><time :datetime="row.first_seen" :title="row.first_seen">{{ time(row.first_seen) }}</time></dd></div>
             <div><dt>{{ t('errorInsights.lastSeen') }} · UTC</dt><dd><time :datetime="row.last_seen" :title="row.last_seen">{{ time(row.last_seen) }}</time></dd></div>
             <div><dt>{{ t('errorInsights.codeSource') }}</dt><dd>{{ t(row.code_source === 'record_type' ? 'errorInsights.recordType' : row.code_source === 'reported_code' ? 'errorInsights.businessCode' : 'errorInsights.unknown') }}</dd></div>

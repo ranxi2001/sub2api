@@ -94,5 +94,6 @@ export default {
     "service_unavailable_error": "服务暂不可用",
     "permission_error": "权限不足",
     "transport_error": "传输中断"
-  }
+  },
+  "account": "账号"
 }
