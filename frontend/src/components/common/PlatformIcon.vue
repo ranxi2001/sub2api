@@ -48,6 +48,11 @@
   <svg v-else-if="platform === 'mistral'" :class="sizeClass" viewBox="-0.5 0 8 7" fill="none" stroke="currentColor" stroke-width="0.35" stroke-linejoin="round">
     <path d="M0 5H1V1H2V2H3V3H4V2H5V1H6V5H7V6H4V5H3V4H2V5H3V6H0Z M4 4V5H5V4Z" />
   </svg>
+  <!-- Letter marks distinguish platforms without implying an official logo. -->
+  <svg v-else-if="['mimo', 'doubao', 'hunyuan'].includes(platform)" :class="sizeClass" viewBox="0 0 24 24" fill="currentColor" :aria-label="platform">
+    <rect x="1" y="1" width="22" height="22" rx="6" fill="currentColor" opacity="0.15" />
+    <text x="12" y="16.5" text-anchor="middle" font-size="14" font-weight="700">{{ platform === 'mimo' ? 'M' : platform === 'doubao' ? 'D' : 'H' }}</text>
+  </svg>
   <!-- Qwen official SVG mark: https://github.com/QwenLM/qwen-code/blob/82d9ac31f8676f2bb01d50887fe99ebd8b6ce314/packages/desktop/bootstrap/qwen-code-logo.svg -->
   <svg v-else-if="platform === 'qwen'" :class="sizeClass" viewBox="17.5 27.7 135.6 135.6" fill="currentColor">
     <path d="M130.06,43.66h-33.37c0-1.42-.37-2.84-1.1-4.11l-4.47-7.74c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-13.68,23.69c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h64.19c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-4.47-7.74c-1.47-2.54-4.18-4.11-7.12-4.11Z" />

@@ -339,3 +339,28 @@ func TestExportDataExcludesCodexTicketMaterial(t *testing.T) {
 	require.Contains(t, extra, "codex_turn_ticket:gpt-6-astra")
 	require.Contains(t, extra, "codex_harvest_proxy_url")
 }
+
+func TestNativeCNPlatformDataRoundTrip(t *testing.T) {
+	for _, platform := range []string{service.PlatformMiMo, service.PlatformDoubao, service.PlatformHunyuan} {
+		router, svc := setupAccountDataRouter()
+		credentials := map[string]any{"api_key": "fixture-key", "base_url": "https://relay.example.com", "model_mapping": map[string]any{"Hy4": "Hy4"}}
+		svc.accounts = []service.Account{{ID: 21, Name: "fixture", Platform: platform, Type: service.AccountTypeAPIKey, Credentials: credentials}}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/data?include_proxies=false", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		var resp dataResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.Equal(t, platform, resp.Data.Accounts[0].Platform)
+		require.Equal(t, credentials, resp.Data.Accounts[0].Credentials)
+		body, err := json.Marshal(map[string]any{"data": resp.Data, "skip_default_group_bind": true})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/data", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Len(t, svc.createdAccounts, 1)
+		require.Equal(t, platform, svc.createdAccounts[0].Platform)
+		require.Equal(t, credentials, svc.createdAccounts[0].Credentials)
+	}
+}

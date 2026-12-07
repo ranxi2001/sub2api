@@ -557,6 +557,10 @@ export function getModelsByPlatform(platform: string): string[] {
     case 'antigravity': return antigravityModels
     case 'zhipu': return zhipuModels
     case 'qwen': return qwenModels
+    // Exact model IDs come from the account's own catalog or explicit mapping.
+    case 'mimo':
+    case 'doubao':
+    case 'hunyuan': return []
     case 'deepseek': return deepseekModels
     case 'mistral': return mistralModels
     case 'meta': return metaModels
