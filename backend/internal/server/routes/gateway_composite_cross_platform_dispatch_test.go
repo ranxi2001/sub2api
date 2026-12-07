@@ -451,7 +451,7 @@ func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream
 		compositeResolver, nil, nil,
 	)
 	openAIGateway := service.NewOpenAIGatewayService(
-		repo, nil, nil, nil, nil, nil, nil, cfg, nil, nil,
+		repo, nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil,
 		billingService, nil, billingCache, upstream, deferred,
 		nil, nil, nil, nil, nil, nil, nil,
 	)
