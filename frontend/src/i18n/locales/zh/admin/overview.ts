@@ -629,6 +629,7 @@ export default {
       userEnabled: '用户已启用',
       userDisabled: '用户已禁用',
       failedToLoad: '加载用户列表失败',
+      refreshingList: '正在刷新，当前显示上次加载的用户，余额和操作结果会在刷新后更新。',
       failedToCreate: '创建用户失败',
       failedToUpdate: '更新用户失败',
       failedToDelete: '删除用户失败',

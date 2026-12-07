@@ -14,10 +14,13 @@ on:
       - 'backend/internal/service/ops_concurrency.go'
       - 'frontend/src/components/user/UserLiveUsageCell.vue'
       - 'frontend/src/components/user/__tests__/UserLiveUsageCell.spec.ts'
+      - 'frontend/src/components/admin/user/UserBalanceModal.vue'
+      - 'frontend/src/components/admin/user/__tests__/UserBalanceModal.spec.ts'
       - 'frontend/src/views/admin/UsersView.vue'
       - 'frontend/src/views/admin/__tests__/UsersView.spec.ts'
       - 'frontend/src/types/index.ts'
       - '.github/scripts/user-live-load-review-capture.mjs'
+      - '.github/scripts/admin-users-async-review.mjs'
       - '.github/workflows/user-live-load-review.yml'
 
 permissions:
@@ -101,7 +104,7 @@ jobs:
       - name: Actual handler JSON through real UsersView and DataTable
         run: |
           set -o pipefail
-          pnpm --dir frontend exec vitest run src/views/admin/__tests__/UsersView.spec.ts src/components/user/__tests__/UserLiveUsageCell.spec.ts src/components/common/__tests__/NewFeatureBadge.spec.ts 2>&1 | tee "$USER_LIVE_LOAD_EVIDENCE/frontend.log"
+          pnpm --dir frontend exec vitest run src/views/admin/__tests__/UsersView.spec.ts src/components/admin/user/__tests__/UserBalanceModal.spec.ts src/components/user/__tests__/UserLiveUsageCell.spec.ts src/components/common/__tests__/NewFeatureBadge.spec.ts 2>&1 | tee "$USER_LIVE_LOAD_EVIDENCE/frontend.log"
       - name: Typecheck the response contract
         run: pnpm --dir frontend run typecheck
       - name: Prepare isolated capture browser on the remote runner
@@ -113,6 +116,11 @@ jobs:
           USER_LIVE_LOAD_BEFORE_DIR: ${{ runner.temp }}/user-live-before
           PLAYWRIGHT_ROOT: ${{ runner.temp }}/user-live-browser/node_modules/playwright
         run: node .github/scripts/user-live-load-review-capture.mjs
+      - name: Capture asynchronous user loading and deposit regression
+        env:
+          ADMIN_USERS_ASYNC_BASE: 3ebc480071028a60a9da9496e2ee207193518b03
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/user-live-browser/node_modules/playwright
+        run: node .github/scripts/admin-users-async-review.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -17,7 +17,7 @@ type accountOpsMessage struct {
 	account, balance, threshold, observedTime       string
 }
 
-func (s *AccountOpsService) notificationMessage(e *AccountOpsEvent) accountOpsMessage {
+func (s *AccountOpsService) notificationMessage(e *AccountOpsEvent, capacity ...*accountOpsOAuthCapacity) accountOpsMessage {
 	reason := "上游余额不足"
 	action := "请检查账号的上游余额并充值。"
 	if e.Kind == "weekly_quota" {
@@ -87,8 +87,16 @@ func (s *AccountOpsService) notificationMessage(e *AccountOpsEvent) accountOpsMe
 		body += "<tr><th style=\"text-align:left;padding:8px\">" + html.EscapeString(f[0]) + "</th><td style=\"padding:8px\">" + html.EscapeString(f[1]) + "</td></tr>"
 	}
 	body += "</table>"
-	if e.Kind != "balance_threshold" && e.Kind != "quota_threshold" {
+	if e.Kind == "weekly_quota" {
+		body += "<p>本次耗尽提醒来自上游失败响应；账号池统计来自已有用量快照，不能据此推算精确余额或可支撑时长。</p>"
+	} else if e.Kind != "balance_threshold" && e.Kind != "quota_threshold" {
 		body += "<p>此提醒基于上游失败响应，不代表已查询到准确余额。</p>"
+	}
+	if len(capacity) > 0 && capacity[0] != nil {
+		body = capacity[0].html(s.timezone) + body
+		if capacity[0].Unavailable == "" {
+			title += fmt.Sprintf("｜OAuth 可用 %d/%d", capacity[0].Stats.Available, capacity[0].Stats.Total)
+		}
 	}
 	robotReason := "上游账户余额不足"
 	switch e.Kind {
@@ -205,7 +213,11 @@ func (s *AccountOpsService) deliverNotification(ctx context.Context, e *AccountO
 				return
 			}
 		}
-		message := s.notificationMessage(e)
+		var capacity *accountOpsOAuthCapacity
+		if len(c.emailRecipients()) > 0 {
+			capacity = s.loadOAuthCapacity(ctx, e)
+		}
+		message := s.notificationMessage(e, capacity)
 		state = "sent"
 		if e.Deliveries == nil {
 			e.Deliveries = map[string]AccountOpsDelivery{}

@@ -81,8 +81,8 @@ export async function getAllWithCount(): Promise<Proxy[]> {
  * @param id - Proxy ID
  * @returns Proxy details
  */
-export async function getById(id: number): Promise<Proxy> {
-  const { data } = await apiClient.get<Proxy>(`/admin/proxies/${id}`)
+export async function getById(id: number, options?: { signal?: AbortSignal }): Promise<Proxy> {
+  const { data } = await apiClient.get<Proxy>(`/admin/proxies/${id}`, { signal: options?.signal })
   return data
 }
 

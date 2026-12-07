@@ -2,6 +2,7 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import ProxiesView from '../ProxiesView.vue'
+vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn().mockResolvedValue({ static_proxy_ids: [], revision: 'test' }), saveOAuthProxyPool: vi.fn() }))
 
 const { listProxies, getAllWithCount } = vi.hoisted(() => ({
   listProxies: vi.fn(),

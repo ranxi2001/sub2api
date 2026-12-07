@@ -126,3 +126,30 @@ func TestInitialProxyConfigSavePreservesTemplatesAndRevision(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, before, repo.raw)
 }
+
+func TestInitialProxyPoolBeyondFormerLimitPreservesAllMembers(t *testing.T) {
+	repo := &accountOpsSettingsStub{raw: `{"enabled":false,"platform":"openai","revision":"large-pool","priority":17}`}
+	svc := NewAccountOpsService(repo, nil, nil)
+	svc.autoGroups = autoConfigGroups{}
+	accounts := &initialPoolConfigAccounts{}
+	svc.accounts = accounts
+	cfg, err := GetOAuthAutoConfig(t.Context(), repo)
+	require.NoError(t, err)
+	cfg.AutoProxyEnabled = true
+	cfg.StaticProxyIDs = make([]int64, 1024)
+	for i := range cfg.StaticProxyIDs {
+		cfg.StaticProxyIDs[i] = int64(i + 1)
+	}
+	saved, err := svc.SaveOAuthAutoConfig(t.Context(), cfg)
+	require.NoError(t, err)
+	require.Equal(t, cfg.StaticProxyIDs, accounts.seen)
+	require.Equal(t, cfg.StaticProxyIDs, saved.StaticProxyIDs)
+	readback, err := GetOAuthAutoConfig(t.Context(), repo)
+	require.NoError(t, err)
+	require.Equal(t, cfg.StaticProxyIDs, readback.StaticProxyIDs)
+	require.Equal(t, 17, readback.Priority)
+	cfg.StaticProxyIDs[1023] = cfg.StaticProxyIDs[0]
+	require.Error(t, ValidateOAuthAutoConfig(cfg), "large pools still reject duplicate IDs")
+	cfg.StaticProxyIDs[1023] = -1
+	require.Error(t, ValidateOAuthAutoConfig(cfg), "large pools still reject invalid IDs")
+}
