@@ -29,7 +29,7 @@ func GroupAntiDistillation(check groupAntiDistillationChecker) gin.HandlerFunc {
 		}
 		// Invalid requests retain the normal handler error. Streams (including WS)
 		// never install a pause revalidator, so queued streaming clients stay usable.
-		if !gjson.ValidBytes(body) || jsonBodyRequestsStream(body) {
+		if !gjson.ValidBytes(body) || jsonBodyRequestsStreamValidated(body) {
 			c.Next()
 			return
 		}

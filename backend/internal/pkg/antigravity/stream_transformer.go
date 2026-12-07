@@ -85,26 +85,31 @@ func (p *StreamingProcessor) ProcessLine(line string) []byte {
 		return nil
 	}
 
-	// 解包 v1internal 响应
+	// 解包 v1internal / 直出 Gemini 响应（单次 JSON 解码，避免每块二次反序列化）
+	var combined struct {
+		Response      *GeminiResponse      `json:"response"`
+		Candidates    []GeminiCandidate    `json:"candidates,omitempty"`
+		UsageMetadata *GeminiUsageMetadata `json:"usageMetadata,omitempty"`
+		ResponseID    string               `json:"responseId,omitempty"`
+		ModelVersion  string               `json:"modelVersion,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(data), &combined); err != nil {
+		return nil
+	}
 	var v1Resp V1InternalResponse
-	var envelope struct {
-		Response json.RawMessage `json:"response"`
-	}
-	if err := json.Unmarshal([]byte(data), &envelope); err != nil {
-		return nil
-	}
-	if len(envelope.Response) == 0 {
-		// A direct response also unmarshals into V1InternalResponse without
-		// an error, but leaves Response empty. Select the shape explicitly.
-		var directResp GeminiResponse
-		if err2 := json.Unmarshal([]byte(data), &directResp); err2 != nil {
-			return nil
+	if combined.Response != nil {
+		v1Resp.Response = *combined.Response
+		v1Resp.ResponseID = combined.ResponseID
+		v1Resp.ModelVersion = combined.ModelVersion
+	} else {
+		v1Resp.Response = GeminiResponse{
+			Candidates:    combined.Candidates,
+			UsageMetadata: combined.UsageMetadata,
+			ResponseID:    combined.ResponseID,
+			ModelVersion:  combined.ModelVersion,
 		}
-		v1Resp.Response = directResp
-		v1Resp.ResponseID = directResp.ResponseID
-		v1Resp.ModelVersion = directResp.ModelVersion
-	} else if err := json.Unmarshal([]byte(data), &v1Resp); err != nil {
-		return nil
+		v1Resp.ResponseID = combined.ResponseID
+		v1Resp.ModelVersion = combined.ModelVersion
 	}
 
 	geminiResp := &v1Resp.Response

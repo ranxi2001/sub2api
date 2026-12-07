@@ -13,7 +13,7 @@ import (
 //
 // 设计说明：
 //   - key 形式：rpm:ug:{uid}:{gid}:{minute}、rpm:u:{uid}:{minute}
-//   - 时间来源：rdb.Time()（Redis 服务端时间），避免多实例时钟漂移。
+//   - 时间来源：每次操作读取 Redis TIME，避免本地时钟推算将跨秒误差扩散到后续请求。
 //   - 原子操作：TxPipeline (MULTI/EXEC) 执行 INCR+EXPIRE，兼容 Redis Cluster。
 //   - TTL：120s，覆盖当前分钟窗口 + 少量冗余。
 //   - 返回值语义：超限判断由调用方（billing_cache_service.checkRPM）与 RPMLimit 比较完成。
@@ -33,7 +33,7 @@ func NewUserRPMCache(rdb *redis.Client) service.UserRPMCache {
 	return &userRPMCacheImpl{rdb: rdb}
 }
 
-// minuteTS 获取当前 Redis 服务端分钟时间戳。
+// minuteTS 获取当前 Redis 服务端分钟时间戳；不从本地时钟推算分钟边界。
 func (c *userRPMCacheImpl) minuteTS(ctx context.Context) (int64, error) {
 	t, err := c.rdb.Time(ctx).Result()
 	if err != nil {
