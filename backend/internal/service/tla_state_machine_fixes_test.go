@@ -244,7 +244,7 @@ type tlaRedeemCodeRepo struct {
 	deleted []int64
 }
 
-func (r *tlaRedeemCodeRepo) Create(_ context.Context, _ *RedeemCode) error      { return nil }
+func (r *tlaRedeemCodeRepo) Create(_ context.Context, _ *RedeemCode) error       { return nil }
 func (r *tlaRedeemCodeRepo) CreateBatch(_ context.Context, _ []RedeemCode) error { return nil }
 func (r *tlaRedeemCodeRepo) GetByID(_ context.Context, id int64) (*RedeemCode, error) {
 	r.mu.Lock()
