@@ -78,6 +78,32 @@ class PR1220EvidenceTests(unittest.TestCase):
                 with self.subTest(suite=suite, mutation=name), self.assertRaises(ValueError):
                     check(changed, suite, status)
 
+    def test_r3_green_rejects_both_missing_escaped_terminal_leaves(self):
+        missing = {R3_OPAQUE + "/escaped_terminal", R3_OPAQUE + "/escaped_both"}
+        rows = [row for row in evidence("r3-green") if row.get("Test") not in missing]
+        with self.assertRaisesRegex(ValueError, "candidate named control/counterexample missing"):
+            check(rows, "r3-green")
+
+    def test_r3_green_rejects_each_missing_named_leaf(self):
+        for name in (R3_OPAQUE + "/ordinary", R3_OPAQUE + "/escaped_done",
+                     R3_OPAQUE + "/escaped_terminal", R3_OPAQUE + "/escaped_both",
+                     R3_USAGE + "/ordinary", R3_USAGE + "/escaped"):
+            rows = [row for row in evidence("r3-green") if row.get("Test") != name]
+            with self.subTest(test=name), self.assertRaisesRegex(
+                    ValueError, "candidate named control/counterexample missing"):
+                check(rows, "r3-green")
+
+    def test_r3_green_rejects_failed_or_skipped_leaves_roots_and_package(self):
+        for action in ("fail", "skip"):
+            rows = evidence("r3-green")
+            for index, row in enumerate(rows):
+                if row["Action"] != "pass":
+                    continue
+                changed = copy.deepcopy(rows)
+                changed[index]["Action"] = action
+                with self.subTest(test=row.get("Test"), action=action), self.assertRaises(ValueError):
+                    check(changed, "r3-green")
+
     def test_rejects_skips_incomplete_duplicate_and_unexpected_events(self):
         rows = evidence("r3-red")
         for mutation in ("skip", "unfinished", "duplicate", "unexpected package", "unexpected test"):

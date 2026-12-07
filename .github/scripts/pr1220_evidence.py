@@ -128,7 +128,8 @@ def validate(raw, stderr, status, suite):
         require(status == 0 and package_results == ["pass"] and not failed, "candidate GREEN failed")
         require(all(terminals[root] == "pass" for root in roots), "candidate root did not pass")
         if suite == "r3-green":
-            for name in (R3_OPAQUE + "/escaped_done", R3_USAGE + "/escaped",
+            for name in (R3_OPAQUE + "/escaped_done", R3_OPAQUE + "/escaped_terminal",
+                         R3_OPAQUE + "/escaped_both", R3_USAGE + "/escaped",
                          R3_OPAQUE + "/ordinary", R3_USAGE + "/ordinary"):
                 require(terminals.get(name) == "pass", "candidate named control/counterexample missing: " + name)
     return {"suite": suite, "exit_code": status, "roots": list(roots),
