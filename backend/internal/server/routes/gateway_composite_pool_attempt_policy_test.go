@@ -268,8 +268,13 @@ func (c *attemptPolicyStickyCache) RefreshSessionTTL(context.Context, int64, str
 func (c *attemptPolicyStickyCache) DeleteSessionAccountID(_ context.Context, groupID int64, sessionHash string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.deleteCnt++
-	delete(c.bindings, fmt.Sprintf("%d:%s", groupID, sessionHash))
+	// The fork removes obsolete legacy cache keys during CAS binding. Count
+	// deletion of an actual binding, so the oracle still catches delete/re-add churn.
+	key := fmt.Sprintf("%d:%s", groupID, sessionHash)
+	if _, exists := c.bindings[key]; exists {
+		c.deleteCnt++
+	}
+	delete(c.bindings, key)
 	return nil
 }
 
@@ -381,6 +386,8 @@ func newCompositePoolAttemptPolicyRouter(t *testing.T, in attemptPolicyRouterInp
 
 	cfg := &config.Config{RunMode: config.RunModeStandard}
 	cfg.Default.RateMultiplier = 1
+	// Plain pool protocol fixture; encrypted owner enforcement has separate regressions.
+	cfg.Gateway.OpenAILegacyCompatibilityMode = true
 	cfg.Gateway.MaxBodySize = 1024 * 1024
 	cfg.Gateway.TextMaxBodySize = 1024 * 1024
 	cfg.Gateway.MaxAccountSwitches = 3
@@ -408,8 +415,12 @@ func newCompositePoolAttemptPolicyRouter(t *testing.T, in attemptPolicyRouterInp
 
 	billingService := service.NewBillingService(cfg, nil)
 	pricingResolver := service.NewModelPricingResolver(nil, billingService)
+	var rpmCache service.UserRPMCache
+	if in.rpmCache != nil {
+		rpmCache = in.rpmCache
+	}
 	billingCache := service.NewBillingCacheService(
-		in.quotaCache, nil, nil, nil, in.rpmCache, nil, cfg, &attemptPolicyQuotaRepo{})
+		in.quotaCache, nil, nil, nil, rpmCache, nil, cfg, &attemptPolicyQuotaRepo{})
 	concurrencyService := service.NewConcurrencyService(&compositeDispatchConcurrencyCache{})
 	deferred := &service.DeferredService{}
 
@@ -591,8 +602,8 @@ func TestCompositePoolAttemptPolicyDenyDoesNotDoubleCountRPM(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Len(t, upstream.hosts(), 1, "failover via policy mask must end in exactly one paid attempt")
-	require.Equal(t, 1, rpmCache.total(),
-		"RPM must be counted once at admission; policy deny re-selection must not re-run CheckBillingEligibility")
+	require.Equal(t, 1, rpmCache.group, "group RPM must be counted once across policy reselection")
+	require.Equal(t, 1, rpmCache.user, "fork counts unlimited user RPM too, exactly once")
 }
 
 // ── 4) 公开模型 → 选中平台渠道映射 → 账号 mapping，按 attempt 独立 ───────────

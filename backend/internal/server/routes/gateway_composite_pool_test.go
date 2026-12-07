@@ -107,7 +107,7 @@ func TestCompositeTargetPlatformMiddlewareRejectsUnresolvedModel(t *testing.T) {
 // 非文本端点（Seedance 任务等）由 handler 按自身平台语义处理：未解析的模型照常放行，
 // 不写目标平台/候选池、body 原样保留。
 func TestCompositeTargetPlatformMiddlewarePassesUnresolvedModelOnNonTextEndpoints(t *testing.T) {
-	const body = `{"model":"doubao-seedance-2-0","content":[{"type":"text","text":"cat"}]}`
+	const body = `{"model":"unknown-video-alias","content":[{"type":"text","text":"cat"}]}`
 	seen := false
 	router := newCompositePoolTestRouter(t, func(c *gin.Context) {
 		seen = true
