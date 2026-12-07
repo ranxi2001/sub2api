@@ -32,7 +32,7 @@ try {
         state.user.frozen_balance = empty ? 0 : 2
         state.publicSettings.site_name = 'Tosky.io'
         state.publicSettings.theme_neutral = 'zinc'
-        state.publicSettings.theme_color_mode = dark ? 'dark' : 'light'
+        state.publicSettings.theme_default_mode = dark ? 'dark' : 'light'
         const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' })
         await context.addInitScript(({ user, settings, lang, dark }) => {
           localStorage.setItem('auth_token', 'synthetic-customer-flow-session')

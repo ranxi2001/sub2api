@@ -1185,6 +1185,9 @@ onBeforeUnmount(() => {
 [data-customer-section] .sidebar-link {
   @apply min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500;
 }
+@media (max-width: 639px), (pointer: coarse) {
+  .customer-section-toggle, [data-customer-section] .sidebar-link { min-height: 44px; }
+}
 @media (prefers-reduced-motion: reduce) {
   [data-customer-section] * { transition: none !important; }
 }
