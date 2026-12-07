@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Disposable historical RED only. The old weekly policy predates the OAuth
-# capacity notification leaves. Restore their immediate pre-feature caller and
-# absence together; never add the candidate evidence implementation to RED.
+# capacity notifications. Restore their pre-feature caller and exclude only
+# the later notification tests. Keep the capacity observer used by pool policy;
+# it calls the restored historical weekly parser, never a candidate replacement.
 set -euo pipefail
 tree=$(git -C "$1" rev-parse --show-toplevel)
 before=561634410c76886c208086ba7a387af907a6bafc
 caller=backend/internal/service/account_ops_notification.go
 caller_before=5dde7eb77044e152b2fff86a3cf7efb9fcf645e5
 caller_candidate=460a850a5f3040b94155c48a5bbc7007aaeb6bbb
-leaves=(backend/internal/service/account_ops_oauth_capacity.go backend/internal/service/account_ops_oauth_capacity_test.go)
-candidate_blobs=(9f749c92e8a07f1bc382be0edf98abf3a5316295 c369e2c3fd6fe9bb30db1f81b951a4f3fe4a48e7)
+leaves=(backend/internal/service/account_ops_oauth_capacity_test.go)
+candidate_blobs=(c369e2c3fd6fe9bb30db1f81b951a4f3fe4a48e7)
+observer=backend/internal/service/account_ops_oauth_capacity.go
+test "$(git hash-object "$tree/$observer")" = 9f749c92e8a07f1bc382be0edf98abf3a5316295
 # Refuse to apply this closure to candidate GREEN or an unreviewed old policy.
 test "$(git hash-object "$tree/backend/internal/service/openai_disable_scheduling_429.go")" = ab9d5251a4acec7c17b0adb0f21ae59a71f89067
 if ! git -C "$tree" cat-file -e "$before^{commit}" 2>/dev/null; then
@@ -41,4 +44,4 @@ for i in "${!leaves[@]}"; do
   test ! -e "$tree/$leaf"
   printf 'notification compatibility baseline=%s path=%s baseline_blob=absent candidate=%s red=absent\n' "$before" "$leaf" "${candidate_blobs[$i]}"
 done
-git -C "$tree" diff --exit-code -- '*_test.go' ":!${leaves[1]}"
+git -C "$tree" diff --exit-code -- '*_test.go' ":!${leaves[0]}"
