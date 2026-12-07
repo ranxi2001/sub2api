@@ -22,11 +22,12 @@ describe('plazaPriceMultipliers', () => {
   it('reports input, output and cache separately without modifying the price', () => {
     const model = fixture()
     const before = JSON.stringify(model)
-    expect(plazaPriceMultipliers(model)).toEqual([
-      { field: 'input_price', min: 5, max: 5 },
-      { field: 'output_price', min: 6, max: 6 },
-      { field: 'cache_read_price', min: 6, max: 6 }
-    ])
+    const ratios = plazaPriceMultipliers(model)
+    expect(ratios.map(row => row.field)).toEqual(['input_price', 'output_price', 'cache_read_price'])
+    for (const [index, expected] of [5, 6, 6].entries()) {
+      expect(ratios[index].min).toBeCloseTo(expected, 10)
+      expect(ratios[index].max).toBeCloseTo(expected, 10)
+    }
     expect(JSON.stringify(model)).toBe(before)
   })
 
