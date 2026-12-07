@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,8 +67,8 @@ func ScheduleOAuthDisposition(ctx context.Context, q dispositionExecutor, source
 }
 
 // Recovery shares the native timer pairing and account-list display contract.
-func SchedulePoolRecovery(ctx context.Context, q dispositionExecutor, p OAuthDispositionConfig, revision string, now time.Time) error {
-	return scheduleDispositionWithReason(ctx, q, "openai", p, now, "oauth_pool:"+revision+":openai")
+func SchedulePoolRecovery(ctx context.Context, q dispositionExecutor, p OAuthDispositionConfig, revision string, expected, now time.Time) error {
+	return scheduleDispositionWithReason(ctx, q, "openai", p, now, fmt.Sprintf("oauth_pool:%s:openai:%d", revision, expected.UnixMicro()))
 }
 func scheduleDispositionWithReason(ctx context.Context, q dispositionExecutor, platform string, p OAuthDispositionConfig, now time.Time, reason string) error {
 	if !p.Enabled {
@@ -143,7 +144,7 @@ func scheduleDispositionWithReason(ctx context.Context, q dispositionExecutor, p
 // touched the account. Explicit manual edits also cancel both native timers.
 func oauthDispositionDecision(ctx context.Context, tx *sql.Tx, t Task, now time.Time) (string, error) {
 	parts := strings.Split(t.Reason, ":")
-	if len(parts) != 3 {
+	if len(parts) != 3 && !(len(parts) == 4 && parts[0] == "oauth_pool") {
 		return "oauth_disposition_superseded", nil
 	}
 	if t.Action == "close" {
@@ -178,6 +179,23 @@ func oauthDispositionDecision(ctx context.Context, tx *sql.Tx, t Task, now time.
 			if held {
 				return "pool_fallback_active", nil
 			}
+		}
+	}
+	if t.Action == "close" && parts[0] == "oauth_pool" {
+		if len(parts) != 4 {
+			return "oauth_disposition_superseded", nil
+		}
+		expected, err := strconv.ParseInt(parts[3], 10, 64)
+		if err != nil {
+			return "oauth_disposition_superseded", nil
+		}
+		var unchanged bool
+		err = tx.QueryRowContext(ctx, "SELECT updated_at=$2 FROM accounts WHERE id=$1", t.AccountID, time.UnixMicro(expected)).Scan(&unchanged)
+		if err != nil {
+			return "", err
+		}
+		if !unchanged {
+			return "oauth_disposition_superseded", nil
 		}
 	}
 	var eligible bool

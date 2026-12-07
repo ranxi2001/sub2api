@@ -207,7 +207,9 @@ func TestPoolRecoveryDefersCloseAndKeepsPairDuration(t *testing.T) {
 	p.DelayMinutes = 0
 	tx, err := s.DB.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
-	require.NoError(t, SchedulePoolRecovery(t.Context(), tx, p, "fixture", *now))
+	var stamp time.Time
+	require.NoError(t, tx.QueryRowContext(t.Context(), "SELECT updated_at FROM accounts WHERE id=7").Scan(&stamp))
+	require.NoError(t, SchedulePoolRecovery(t.Context(), tx, p, "fixture", stamp, *now))
 	require.NoError(t, tx.Commit())
 	config := `{"revision":"fixture","openai_apikey_fallback":{"enabled":true,"account_ids":[7]}}`
 	runtime := fmt.Sprintf(`{"revision":"fixture","active":true,"observation":{"at":%q}}`, now.Format(time.RFC3339Nano))

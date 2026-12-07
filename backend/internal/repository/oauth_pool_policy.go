@@ -146,7 +146,7 @@ func (r *accountRepository) RunOAuthPoolCycle(ctx context.Context, cfg service.O
 				result = "manual_override"
 			} else {
 				disposition := accounttimer.OAuthDispositionConfig{Enabled: true, Scope: "accounts", AccountIDs: []int64{action.AccountID}, Action: action.Action, PauseMinutes: p.PauseMinutes, Timezone: p.Timezone}
-				if err = accounttimer.SchedulePoolRecovery(ctx, tx, disposition, cfg.Revision, now); err != nil {
+				if err = accounttimer.SchedulePoolRecovery(ctx, tx, disposition, cfg.Revision, action.Expected, now); err != nil {
 					return nil, err
 				}
 				result = "scheduled"
@@ -164,9 +164,9 @@ func (r *accountRepository) RunOAuthPoolCycle(ctx context.Context, cfg service.O
 	if p.CancelPending {
 		_, err = tx.ExecContext(ctx, `WITH cancelled AS (
    UPDATE account_schedulable_timers SET status='cancelled',version=version+1,actual_at=$1
-   WHERE status='pending' AND reason LIKE 'oauth_pool:%' AND (NOT $2 OR reason<>$3) RETURNING *)
+   WHERE status='pending' AND reason LIKE 'oauth_pool:%' AND (NOT $2 OR reason NOT LIKE $3) RETURNING *)
    INSERT INTO account_schedulable_timer_audit(account_id,action,version,actor_id,execute_at,timezone,actual_at,result,reason,recurrence,daily_time)
-   SELECT account_id,action,version-1,0,execute_at,timezone,$1,'cancelled','pool_policy_changed',recurrence,daily_time FROM cancelled`, now, cfg.OpenAIAPIKeyFallback.Enabled, "oauth_pool:"+cfg.Revision+":openai")
+   SELECT account_id,action,version-1,0,execute_at,timezone,$1,'cancelled','pool_policy_changed',recurrence,daily_time FROM cancelled`, now, cfg.OpenAIAPIKeyFallback.Enabled, "oauth_pool:"+cfg.Revision+":%")
 		if err != nil {
 			return nil, err
 		}
