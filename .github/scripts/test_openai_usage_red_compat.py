@@ -44,6 +44,22 @@ class UsageCompatibilityTest(unittest.TestCase):
                     COMPAT.prepare(tree, baseline)
                 self.assertEqual(original + b'\n// unexpected edit\n', target.read_bytes())
 
+    def test_retired_borrow_compat_is_scoped_to_old_callers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            service = Path(temp) / 'backend/internal/service'
+            service.mkdir(parents=True)
+            target = service / 'openai_gateway_service.go'
+            target.write_text('package service\n')
+            self.assertFalse(COMPAT.prepare_retired_borrow(temp)['created'])
+            target.write_text('package service\n// AstraTicketLifecycle historical registration\n')
+            original = target.read_bytes()
+            result = COMPAT.prepare_retired_borrow(temp)
+            self.assertTrue(result['created'])
+            self.assertEqual(target.read_bytes(), original)
+            self.assertIn('return false', Path(result['path']).read_text())
+            (service / 'astra_ticket_lifecycle.go').write_text('package service\n')
+            self.assertFalse(COMPAT.prepare_retired_borrow(temp)['created'])
+
 
 if __name__ == '__main__':
     unittest.main()
