@@ -309,7 +309,7 @@ func newCompositePoolPolicyTestRouter(t *testing.T, in poolPolicyRouterInput) (*
 		handlers,
 		servermiddleware.APIKeyAuthMiddleware(func(c *gin.Context) {
 			groupID := in.group.ID
-			c.Set(string(servermiddleware.ContextKeyAPIKey), &service.APIKey{
+			c.Set(string(servermiddleware.ContextKeyAPIKey), &service.APIKey{AllowLongContext: true,
 				ID:      apiKeyID,
 				GroupID: &groupID,
 				User:    &service.User{ID: poolPolicyUserID, Status: service.StatusActive},

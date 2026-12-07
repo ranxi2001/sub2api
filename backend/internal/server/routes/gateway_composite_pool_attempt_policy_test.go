@@ -96,11 +96,11 @@ func (u *attemptPolicyUpstream) respondFor(req *http.Request, body []byte) *http
 		// Responses JSON 对象（含 id，供响应→账号绑定与 usage 解析）。
 		if gjson.GetBytes(body, "stream").Bool() {
 			sse := "event: response.completed\n" +
-				`data: {"type":"response.completed","response":{"id":"resp_pin","object":"response","status":"completed","model":"deepseek-chat","output":[],"usage":{"input_tokens":200000,"output_tokens":100000,"total_tokens":300000}}}` + "\n\n"
+				`data: {"type":"response.completed","response":{"id":"resp_pin","object":"response","status":"completed","model":"deepseek-chat","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":200000,"output_tokens":100000,"total_tokens":300000}}}` + "\n\n"
 			return compositeDispatchResponse("text/event-stream", sse)
 		}
 		return compositeDispatchResponse("application/json",
-			`{"id":"resp_pin","object":"response","status":"completed","model":"deepseek-chat","output":[],"usage":{"input_tokens":200000,"output_tokens":100000,"total_tokens":300000}}`)
+			`{"id":"resp_pin","object":"response","status":"completed","model":"deepseek-chat","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":200000,"output_tokens":100000,"total_tokens":300000}}`)
 	}
 	return compositeDispatchResponse("application/json", `{"id":"resp_pin","object":"chat.completion","model":"deepseek-chat","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":200000,"completion_tokens":100000,"total_tokens":300000}}`)
 }
@@ -446,7 +446,7 @@ func newCompositePoolAttemptPolicyRouter(t *testing.T, in attemptPolicyRouterInp
 		handlers,
 		servermiddleware.APIKeyAuthMiddleware(func(c *gin.Context) {
 			groupID := group.ID
-			c.Set(string(servermiddleware.ContextKeyAPIKey), &service.APIKey{
+			c.Set(string(servermiddleware.ContextKeyAPIKey), &service.APIKey{AllowLongContext: true,
 				ID:      attemptPolicyAPIKey,
 				GroupID: &groupID,
 				User:    &service.User{ID: attemptPolicyUserID, Status: service.StatusActive},

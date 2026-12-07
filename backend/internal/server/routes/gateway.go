@@ -120,11 +120,6 @@ func RegisterGatewayRoutes(
 	// 合成路由改写之前，白名单的拒绝响应保持不变。
 	rejectConflictingFields := middleware.RejectConflictingRequestFields()
 
-	isOpenAIResponsesCompatibleGatewayPlatform := func(c *gin.Context) bool {
-		// openai、grok 与多协议 API Key 供应商经 OpenAI 网关转发（平台清单）。
-		return domain.UsesOpenAIGateway(getGroupPlatform(c))
-	}
-
 	// 单目标与账号池统一走 dispatcher：池候选全属 OpenAI 兼容族进 OpenAI
 	// CountTokens，其余（跨族池 / 非兼容族单目标）落通用网关。
 	countTokensHandler := func(c *gin.Context) {

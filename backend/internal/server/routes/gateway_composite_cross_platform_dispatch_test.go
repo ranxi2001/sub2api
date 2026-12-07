@@ -164,6 +164,11 @@ func (r *compositeDispatchAccountRepo) schedulable() []service.Account {
 	return out
 }
 
+func (r *compositeDispatchAccountRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	a, err := r.GetByID(ctx, id)
+	return a, nil, err
+}
+
 func (r *compositeDispatchAccountRepo) GetByID(_ context.Context, id int64) (*service.Account, error) {
 	for _, account := range r.accounts {
 		if account.ID == id {
@@ -391,7 +396,7 @@ func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream
 		Status:   service.StatusActive,
 	}
 	user := &service.User{ID: 4103, Status: service.StatusActive}
-	apiKey := &service.APIKey{
+	apiKey := &service.APIKey{AllowLongContext: true,
 		ID:      4102,
 		GroupID: &groupID,
 		User:    user,

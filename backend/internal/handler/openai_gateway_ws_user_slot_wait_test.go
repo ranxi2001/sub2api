@@ -40,7 +40,7 @@ func newOpenAIWSUserSlotTestServer(t *testing.T, userSlotFree func(attempt int32
 				return
 			}
 			turn := upstreamMessages.Add(1)
-			completed := fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_slot_wait_%d","model":"gpt-5.1","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}`, turn)
+			completed := fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_slot_wait_%d","model":"gpt-5.1","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1,"output_tokens":1}}}`, turn)
 			if err := conn.Write(r.Context(), coderws.MessageText, []byte(completed)); err != nil {
 				return
 			}
@@ -109,10 +109,11 @@ func newOpenAIWSUserSlotTestServer(t *testing.T, userSlotFree func(attempt int32
 	}
 
 	apiKey := &service.APIKey{
-		ID:      1951,
-		GroupID: &groupID,
-		User:    &service.User{ID: 1851, Status: service.StatusActive},
-		Group:   &service.Group{ID: groupID, Platform: service.PlatformOpenAI, Status: service.StatusActive},
+		ID:               1951,
+		AllowLongContext: true,
+		GroupID:          &groupID,
+		User:             &service.User{ID: 1851, Status: service.StatusActive},
+		Group:            &service.Group{ID: groupID, Platform: service.PlatformOpenAI, Status: service.StatusActive},
 	}
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
