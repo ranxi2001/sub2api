@@ -2202,7 +2202,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 
 	// DeepSeek / Kimi / Ollama Cloud 原生 Responses 端点为无状态实现：强制
 	// store=false、清除 previous_response_id；携带 conversation 时显式 400。
-	body, err := normalizeDeepSeekResponsesRequestBody(account, body)
+	body, err := normalizeDeepSeekResponsesRequestBodyChecked(account, body)
 	if err != nil {
 		var statelessErr *openAIResponsesStatelessFieldError
 		if errors.As(err, &statelessErr) {

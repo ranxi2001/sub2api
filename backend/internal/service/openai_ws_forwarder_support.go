@@ -814,18 +814,6 @@ func previousResponseOwnerPermanentlyUnusable(ctx context.Context, account *Acco
 
 // HasPreviousResponseBinding 报告 previous_response_id 是否仍绑定到某个账号（不校验
 // 账号当前是否可用）。供 composite 池守卫区分「归属账号暂时不可用」与「无归属」。
-func (s *OpenAIGatewayService) HasPreviousResponseBinding(ctx context.Context, groupID *int64, previousResponseID string) bool {
-	responseID := strings.TrimSpace(previousResponseID)
-	if s == nil || responseID == "" {
-		return false
-	}
-	store := s.getOpenAIWSStateStore()
-	if store == nil {
-		return false
-	}
-	accountID, err := store.GetResponseAccount(ctx, derefGroupID(groupID), responseID)
-	return err == nil && accountID > 0
-}
 
 func classifyOpenAIWSAcquireError(err error) string {
 	if err == nil {

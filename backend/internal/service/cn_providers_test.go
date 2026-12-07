@@ -1060,7 +1060,7 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 		Credentials: map[string]any{"api_protocol": APIProtocolResponses},
 	}
 	body := []byte(`{"model":"deepseek-v4-pro","store":true,"previous_response_id":"resp_123","input":"hi"}`)
-	normalized, err := normalizeDeepSeekResponsesRequestBody(deepseekResponses, body)
+	normalized, err := normalizeDeepSeekResponsesRequestBodyChecked(deepseekResponses, body)
 	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(normalized, "store").Bool())
 	require.False(t, gjson.GetBytes(normalized, "previous_response_id").Exists())
@@ -1070,13 +1070,13 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 		Platform: PlatformDeepseek, Type: AccountTypeAPIKey,
 		Credentials: map[string]any{"api_protocol": APIProtocolAdaptive},
 	}
-	adaptiveNormalized, err := normalizeDeepSeekResponsesRequestBody(deepseekAdaptive, body)
+	adaptiveNormalized, err := normalizeDeepSeekResponsesRequestBodyChecked(deepseekAdaptive, body)
 	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(adaptiveNormalized, "store").Bool())
 	require.False(t, gjson.GetBytes(adaptiveNormalized, "previous_response_id").Exists())
 
 	mediaBody := []byte(`{"model":"deepseek-v4.1-flash","store":true,"input":[{"type":"function_call","call_id":"call_image","name":"view_image","arguments":"{}"},{"type":"function_call_output","call_id":"call_image","output":[{"type":"input_image","image_url":"data:image/png;base64,AQID"}]}]}`)
-	mediaNormalized, err := normalizeDeepSeekResponsesRequestBody(deepseekResponses, mediaBody)
+	mediaNormalized, err := normalizeDeepSeekResponsesRequestBodyChecked(deepseekResponses, mediaBody)
 	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(mediaNormalized, "store").Bool())
 	require.Equal(t, gjson.String, gjson.GetBytes(mediaNormalized, "input.1.output").Type)
@@ -1088,7 +1088,7 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 
 	// 非 responses 协议（deepseek CC 账号）原样返回
 	deepseekCC := &Account{Platform: PlatformDeepseek, Type: AccountTypeAPIKey}
-	untouched, err := normalizeDeepSeekResponsesRequestBody(deepseekCC, body)
+	untouched, err := normalizeDeepSeekResponsesRequestBodyChecked(deepseekCC, body)
 	require.NoError(t, err)
 	require.Equal(t, string(body), string(untouched))
 
@@ -1096,7 +1096,7 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 		Platform: PlatformKimi, Type: AccountTypeAPIKey,
 		Credentials: map[string]any{"api_protocol": APIProtocolResponses},
 	}
-	kimiNormalized, err := normalizeDeepSeekResponsesRequestBody(kimiResponses, body)
+	kimiNormalized, err := normalizeDeepSeekResponsesRequestBodyChecked(kimiResponses, body)
 	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(kimiNormalized, "store").Bool())
 	require.False(t, gjson.GetBytes(kimiNormalized, "previous_response_id").Exists())
@@ -1105,14 +1105,14 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 		Platform: PlatformKimi, Type: AccountTypeAPIKey,
 		Credentials: map[string]any{"api_protocol": APIProtocolAdaptive, "account_mode": AccountModeCoding},
 	}
-	kimiCodingNormalized, err := normalizeDeepSeekResponsesRequestBody(kimiCodingAdaptive, body)
+	kimiCodingNormalized, err := normalizeDeepSeekResponsesRequestBodyChecked(kimiCodingAdaptive, body)
 	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(kimiCodingNormalized, "store").Bool())
 	require.False(t, gjson.GetBytes(kimiCodingNormalized, "previous_response_id").Exists())
 
 	// openai 账号原样返回
 	openai := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
-	untouched, err = normalizeDeepSeekResponsesRequestBody(openai, body)
+	untouched, err = normalizeDeepSeekResponsesRequestBodyChecked(openai, body)
 	require.NoError(t, err)
 	require.Equal(t, string(body), string(untouched))
 
@@ -1122,7 +1122,7 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 		Platform: PlatformOllamaCloud, Type: AccountTypeAPIKey,
 		Credentials: map[string]any{"api_protocol": APIProtocolAdaptive},
 	}
-	ollamaNormalized, err := normalizeDeepSeekResponsesRequestBody(ollamaAdaptive, body)
+	ollamaNormalized, err := normalizeDeepSeekResponsesRequestBodyChecked(ollamaAdaptive, body)
 	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(ollamaNormalized, "store").Bool())
 	require.False(t, gjson.GetBytes(ollamaNormalized, "previous_response_id").Exists())
@@ -1130,19 +1130,19 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 	// ollama cloud + conversation：显式报错（无状态端点不支持服务端状态字段），
 	// body 必须保持原样——不是静默剥离。
 	conversationBody := []byte(`{"model":"gpt-oss:120b-cloud","conversation":"conv_x","input":"hi"}`)
-	rejected, err := normalizeDeepSeekResponsesRequestBody(ollamaAdaptive, conversationBody)
+	rejected, err := normalizeDeepSeekResponsesRequestBodyChecked(ollamaAdaptive, conversationBody)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "conversation")
 	require.Equal(t, string(conversationBody), string(rejected), "conversation 字段不得被剥离")
 
 	// conversation 与 previous_response_id 并存时同样报错，不做部分清洗。
 	mixed := []byte(`{"model":"deepseek-v4-pro","store":true,"previous_response_id":"resp_1","conversation":"conv_x","input":"hi"}`)
-	rejected, err = normalizeDeepSeekResponsesRequestBody(deepseekResponses, mixed)
+	rejected, err = normalizeDeepSeekResponsesRequestBodyChecked(deepseekResponses, mixed)
 	require.Error(t, err)
 	require.Equal(t, string(mixed), string(rejected))
 
 	// 无 conversation 时 err 恒为 nil（存量剥离语义不受签名变化影响）。
-	_, err = normalizeDeepSeekResponsesRequestBody(deepseekAdaptive, body)
+	_, err = normalizeDeepSeekResponsesRequestBodyChecked(deepseekAdaptive, body)
 	require.NoError(t, err)
 
 	// 门禁只对原生 Responses 账号生效：zhipu（无 Responses 端点）带
@@ -1151,7 +1151,7 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 		Platform: PlatformZhipu, Type: AccountTypeAPIKey,
 		Credentials: map[string]any{"api_protocol": APIProtocolAdaptive},
 	}
-	untouched, err = normalizeDeepSeekResponsesRequestBody(zhipu, conversationBody)
+	untouched, err = normalizeDeepSeekResponsesRequestBodyChecked(zhipu, conversationBody)
 	require.NoError(t, err)
 	require.Equal(t, string(conversationBody), string(untouched))
 }

@@ -715,7 +715,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 
 	// DeepSeek / Kimi / Ollama Cloud 原生 Responses 端点为无状态实现
 	// （见 normalizeDeepSeekResponsesRequestBody）；conversation 显式 400。
-	body, normalizeErr := normalizeDeepSeekResponsesRequestBody(account, body)
+	body, normalizeErr := normalizeDeepSeekResponsesRequestBodyChecked(account, body)
 	if normalizeErr != nil {
 		var statelessErr *openAIResponsesStatelessFieldError
 		if errors.As(normalizeErr, &statelessErr) {

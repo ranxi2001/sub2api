@@ -32,7 +32,6 @@ import (
 // errOpenAISSEPanic is delivered through the existing scan-error path when the
 // async SSE reader goroutine panics. It is a plain error: it must not book an
 // upstream account failure or fail over to another account.
-var errOpenAISSEPanic = errors.New("openai SSE reader panicked")
 
 // openaiStreamingResult streaming response result
 type openaiStreamingResult struct {

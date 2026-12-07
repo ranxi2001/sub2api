@@ -779,3 +779,11 @@ func TestResponsesPathNotClampedForOfficialDeepseek(t *testing.T) {
 		}
 	})
 }
+
+func TestHistoricalDeepSeekNormalizerRetainsRejectedInput(t *testing.T) {
+	account := &Account{Platform: PlatformOllamaCloud, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_protocol": APIProtocolResponses}}
+	body := []byte(`{"model":"gpt-oss:120b","conversation":"stored-context","input":"hello"}`)
+	_, err := normalizeDeepSeekResponsesRequestBodyChecked(account, body)
+	require.Error(t, err)
+	require.Equal(t, body, normalizeDeepSeekResponsesRequestBody(account, body))
+}
