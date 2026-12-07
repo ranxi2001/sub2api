@@ -1312,6 +1312,9 @@ func (s *AccountTestService) testResponsesGatewayAccountConnection(c *gin.Contex
 	probe := httptest.NewRecorder()
 	probeCtx, _ := gin.CreateTestContext(probe)
 	probeCtx.Request = c.Request.Clone(s.withBPSTestEvidence(c.Request.Context(), c))
+	if probeCtx.Request.URL == nil {
+		probeCtx.Request.URL = &url.URL{}
+	}
 	probeCtx.Request.URL.Path = "/v1/responses"
 	if probeCtx.Request.Header == nil {
 		probeCtx.Request.Header = make(http.Header)
