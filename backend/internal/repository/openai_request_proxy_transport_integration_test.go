@@ -31,17 +31,15 @@ func (*requestProxyTransportRepo) UpdateExtra(context.Context, int64, map[string
 	return nil
 }
 
-type requestProxyTransportTickets struct {
-	service.AstraTicketLifecycle
-	proxy string
-	calls atomic.Int32
+type requestProxyTransportDelegate struct {
+	call func(*http.Request, string, int64, int, *tlsfingerprint.Profile) (*http.Response, error)
 }
 
-func (*requestProxyTransportTickets) UnifiedAstraTicketsEnabled(context.Context) bool { return true }
-func (p *requestProxyTransportTickets) ApplyStoredAstraTarget(_ context.Context, h http.Header, _ int64, _ string) (string, func(), error) {
-	p.calls.Add(1)
-	h.Set("Cookie", "__oailb=outside-route")
-	return p.proxy, func() {}, nil
+func (d requestProxyTransportDelegate) Do(r *http.Request, p string, a int64, n int) (*http.Response, error) {
+	return d.call(r, p, a, n, nil)
+}
+func (d requestProxyTransportDelegate) DoWithTLS(r *http.Request, p string, a int64, n int, f *tlsfingerprint.Profile) (*http.Response, error) {
+	return d.call(r, p, a, n, f)
 }
 
 func requestProxyTransportFixture(t *testing.T) (*service.Account, string, string, *atomic.Int32, *atomic.Int32) {
@@ -67,7 +65,7 @@ func requestProxyTransportFixture(t *testing.T) (*service.Account, string, strin
 	return account, selected.URL, outside.URL, selectedHits, outsideHits
 }
 
-// The HTTPS boundary is translated only after Astra routing. Actual socket
+// The HTTPS boundary is translated at the test boundary. Actual socket
 // selection still runs through the native HTTP transport and local proxies.
 func requestProxyNativeHTTPBoundary(t *testing.T, upstream service.HTTPUpstream, mutate func(string) string) (service.HTTPUpstream, *atomic.Int32) {
 	t.Helper()
@@ -76,7 +74,7 @@ func requestProxyNativeHTTPBoundary(t *testing.T, upstream service.HTTPUpstream,
 	t.Cleanup(origin.Close)
 	originURL, err := url.Parse(origin.URL)
 	require.NoError(t, err)
-	return gatewayPinDelegate{call: func(r *http.Request, proxy string, accountID int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return requestProxyTransportDelegate{call: func(r *http.Request, proxy string, accountID int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
 		local := r.Clone(r.Context())
 		u := *r.URL
 		u.Scheme = "http"
@@ -100,20 +98,17 @@ func runRequestProxyTransportAccountTest(t *testing.T, account *service.Account,
 	return recorder.Body.String(), err
 }
 
-func TestOpenAIRequestProxyLateAstraAdapterKeepsSelectedExit(t *testing.T) {
-	account, _, outside, selectedHits, outsideHits := requestProxyTransportFixture(t)
+func TestOpenAIRequestProxyRetiredBorrowSettingsKeepSelectedExit(t *testing.T) {
+	account, _, _, selectedHits, outsideHits := requestProxyTransportFixture(t)
 	cfg := &config.Config{}
-	cfg.Gateway.CodexGatewayPin = pinConfig()
-	tickets := &requestProxyTransportTickets{proxy: outside}
-	boundary, originHits := requestProxyNativeHTTPBoundary(t, NewHTTPUpstream(nil), nil)
-	upstream := &astraRoutingUpstream{cfg: cfg, tickets: tickets, delegate: boundary}
+	cfg.Gateway.CodexGatewayPin = config.CodexGatewayPinConfig{Enabled: true, SourceAccountIDs: []int64{1}, TargetAccountIDs: []int64{300}}
+	upstream, originHits := requestProxyNativeHTTPBoundary(t, NewHTTPUpstream(cfg), nil)
 	body, err := runRequestProxyTransportAccountTest(t, account, upstream)
 	require.NoError(t, err)
 	require.Contains(t, body, "test_complete")
 	require.EqualValues(t, 1, selectedHits.Load())
 	require.Zero(t, outsideHits.Load())
 	require.Zero(t, originHits.Load())
-	require.Zero(t, tickets.calls.Load(), "late adapter must not borrow a ticket or replace the selected route")
 }
 
 func TestOpenAIRequestProxyNativeTransportRejectsChangedExit(t *testing.T) {

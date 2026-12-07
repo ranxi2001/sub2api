@@ -88,8 +88,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/api/__tests__/groupCacheTest.spec.ts \
 	src/views/admin/__tests__/GroupCacheTestView.spec.ts \
 	src/components/account/__tests__/OpenAIRequestTimezoneField.spec.ts \
-	src/components/admin/__tests__/AstraGatewayRuntime.spec.ts \
-	src/components/admin/__tests__/AstraGatewayHistory.spec.ts \
 	src/views/admin/ops/__tests__/TokenGuardV2View.spec.ts \
 	src/components/admin/operations/__tests__/OpenAIReloginSettings.spec.ts \
 	src/api/admin/__tests__/openaiRelogin.spec.ts \

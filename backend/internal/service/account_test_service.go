@@ -146,12 +146,6 @@ func normalizeGrokAccountTestMode(mode string) string {
 
 // AccountTestService handles account testing operations
 type AccountTestService struct {
-	astraGatewayActionMu      sync.Mutex
-	astraSetupMu              sync.Mutex
-	astraSetupCancel          context.CancelFunc
-	astraSetupStatus          AstraSetupStatus
-	astraGatewayTestMu        sync.Mutex
-	astraGatewayLastTest      *AstraGatewayTestResult
 	accountRepo               AccountRepository
 	geminiTokenProvider       *GeminiTokenProvider
 	claudeTokenProvider       *ClaudeTokenProvider
@@ -422,9 +416,6 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	} else if required {
 		if !IsInitialStaticProxy(account.Proxy, time.Now()) || account.Proxy.URL() != boundURL {
 			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyUnavailable.Error())
-		}
-		if account.IsExcelBPSEnabled() || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
-			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyRouteConflict.Error())
 		}
 	}
 	if expected, ok := ctx.Value(oauth429ExecutionKey{}).(*oauth429Execution); ok {

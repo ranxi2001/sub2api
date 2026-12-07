@@ -45,7 +45,7 @@ func TestAstraModeSyncNeverAppliesProbeScheduling(t *testing.T) {
 	cfg.SetAstraRoutingLoader(func(context.Context) config.AstraRoutingSettings { return s })
 	a := &Account{ID: 300, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: false}
 	repo := &astraModeRepo{astraSchedulingRepo: astraSchedulingRepo{accounts: map[int64]*Account{300: a}}}
-	svc := &AccountTestService{cfg: cfg, accountRepo: repo, httpUpstream: &astraSetupUpstream{snapshot: AstraGatewayRuntime{Revision: "test"}}}
+	svc := &AccountTestService{cfg: cfg, accountRepo: repo}
 	svc.syncAstraAccountScheduling(t.Context())
 	require.Zero(t, repo.calls)
 	require.Empty(t, repo.writes)
