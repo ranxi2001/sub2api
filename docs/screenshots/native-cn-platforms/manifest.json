@@ -1,5 +1,5 @@
 {
-  "commit": "2245fc052b3a0e7504464f30292d7508f364d32f",
+  "commit": "a724d15fc125cb98f584acad935bba5c023bc774",
   "base": "c41cd77a2baff98cf0cf4a4037e55e8e6e756266",
   "scope": "Real CreateAccountModal and NativeCNPlatformsNotice; fixture admin/local mock API. No backend or production acceptance.",
   "screenshots": [
