@@ -22,21 +22,23 @@ describe('shared customer sidebar summary', () => {
     expect(wrapper.get('[data-testid="sidebar-balance"]').text()).toContain('12.50')
     expect(wrapper.get('[data-testid="sidebar-today-cost"]').text()).toBe('—')
     expect(fixture.refresh).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('Asia/Shanghai +08:00')
+    expect(wrapper.text()).not.toContain('Asia/Shanghai')
+    expect(wrapper.find('a[href="/billing"]').exists()).toBe(true)
+    expect(wrapper.find('button').exists()).toBe(false)
     fixture.summary.loading = false
     fixture.summary.stats = { today_actual_cost: 0 }
     fixture.summary.updatedAt = Date.now()
     await flushPromises()
     expect(wrapper.get('[data-testid="sidebar-today-cost"]').text()).toContain('0.00')
-    await wrapper.get('button').trigger('click')
-    expect(fixture.refresh).toHaveBeenLastCalledWith(true)
     wrapper.unmount()
   })
   it('retains a stale snapshot on failure, exposes the retry and removes disabled purchase', async () => {
     fixture.summary = reactive({ stats: { today_actual_cost: 3.125 }, loading: false, error: 'dashboard.summaryLoadError', updatedAt: Date.now() })
     const wrapper = mountCard(false)
-    expect(wrapper.get('[data-testid="sidebar-today-cost"]').text()).toContain('3.125')
+    expect(wrapper.get('[data-testid="sidebar-today-cost"]').text()).toContain('3.13')
     expect(wrapper.get('[role="status"]').text()).toContain('保留上次成功结果')
+    await wrapper.get('button').trigger('click')
+    expect(fixture.refresh).toHaveBeenLastCalledWith(true)
     expect(wrapper.find('a[href="/purchase"]').exists()).toBe(false)
     expect(wrapper.find('a[href="/usage"]').exists()).toBe(true)
     fixture.auth.user = null

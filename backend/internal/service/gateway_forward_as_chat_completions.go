@@ -376,7 +376,8 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 				}
 				return result, fmt.Errorf("upstream safety rejection: %s", failure.message)
 			}
-			writeGatewayCCError(c, http.StatusBadGateway, failure.errType, failure.message)
+			errType, message := clientFacingUpstreamErrorPayload(failure.errType, failure.message, extractCompatFailurePayload(failure.err))
+			writeGatewayCCError(c, http.StatusBadGateway, errType, message)
 		}
 		if !usage.hasObservedTokens() {
 			result = nil

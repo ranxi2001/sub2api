@@ -91,6 +91,19 @@ func TestOpenAIOAuthFallbackAttribution(t *testing.T) {
 		require.EqualValues(t, 5, overview.RequestCountSLA)
 		require.InDelta(t, 0.6, overview.SLA, 1e-9)
 	}
+	filter.OAuthAccountIDs = []int64{oauth.ID}
+	scoped, err := repo.GetWindowStats(ctx, filter)
+	require.NoError(t, err)
+	require.EqualValues(t, 5, scoped.RequestCountSLA)
+	filter.OAuthAccountIDs = []int64{}
+	empty, err := repo.GetWindowStats(ctx, filter)
+	require.NoError(t, err)
+	require.Zero(t, empty.RequestCountSLA, "empty scope must not become global")
+	filter.OAuthAccountIDs = []int64{api.ID}
+	channel, err := repo.GetWindowStats(ctx, filter)
+	require.NoError(t, err)
+	require.Zero(t, channel.RequestCountSLA, "target IDs cannot bypass OAuth attribution")
+	filter.OAuthAccountIDs = nil
 	filter.OpenAIOAuthOnly = false
 	global, err := repo.GetWindowStats(ctx, filter)
 	require.NoError(t, err)

@@ -295,18 +295,18 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--signal-line, var(--dashboard-line));
 }
-.signal-stat-strip { background: var(--signal-surface, var(--dashboard-surface)); border-top: 1px solid var(--signal-line, var(--dashboard-line)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--signal-accent, var(--dashboard-accent)) 12%, transparent); }
+.signal-stat-strip { border: 1px solid var(--signal-line, var(--dashboard-line)); border-radius: 10px; overflow: hidden; background: var(--signal-surface, var(--dashboard-surface)); border-top: 1px solid var(--signal-line, var(--dashboard-line)); box-shadow: 0 1px 2px rgb(0 0 0 / .03); }
 .signal-stat-strip--simple { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .signal-metric, .signal-reading { min-width: 0; padding: 20px; }
 .signal-metric + .signal-metric, .signal-reading + .signal-reading { border-left: 1px solid var(--signal-line, var(--dashboard-line)); }
 .signal-label { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: var(--signal-muted, var(--dashboard-muted)); }
 .signal-value { margin: 10px 0 5px; font-size: 28px; line-height: 1.25; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.signal-metric--balance .signal-value, .signal-active { color: var(--signal-accent, var(--dashboard-accent)); }
-.signal-metric--cost .signal-value, .signal-spend { color: var(--signal-amber, var(--dashboard-amber)); }
+.signal-active { color: var(--signal-accent, var(--dashboard-accent)); }
+.signal-spend { color: var(--signal-text, var(--dashboard-text)); }
 .signal-detail { margin-top: 4px; font-size: 12px; line-height: 1.6; color: var(--signal-muted, var(--dashboard-muted)); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .signal-detail--wrap { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .signal-detail.signal-active { color: var(--signal-accent, var(--dashboard-accent)); }
-.signal-reading { padding-top: 16px; padding-bottom: 16px; }
+.signal-reading { padding-top: 12px; padding-bottom: 12px; }
 .signal-reading-value { margin-top: 7px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .signal-reading-value span { font-size: 11px; color: var(--signal-muted, var(--dashboard-muted)); font-weight: 500; }
 .signal-section-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 20px 0 12px; }

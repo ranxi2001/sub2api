@@ -1,15 +1,6 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600 dark:text-gray-400">
-        <div>
-          <p>{{ t('dashboard.summaryPeriod', { timezone: summaryTimezone }) }}</p>
-          <p>{{ t('dashboard.rangePeriod', { timezone }) }}</p>
-          <p role="status" data-testid="summary-updated">{{ loading ? t('common.loading') : updatedAt ? t('dashboard.snapshotUpdated', { time: formatDateTime(new Date(updatedAt).toISOString()) }) : t('dashboard.snapshotPending') }}</p>
-        </div>
-        <button class="btn btn-secondary" :disabled="loading" @click="refreshAll">{{ t('common.refresh') }}</button>
-      </div>
-
       <div v-if="loading && !stats" data-testid="summary-skeleton" role="status" :aria-label="t('common.loading')" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div v-for="n in 4" :key="n" class="card h-36 space-y-4 p-6 motion-safe:animate-pulse" aria-hidden="true">
           <div class="h-4 w-24 rounded bg-gray-200 dark:bg-dark-700" />
@@ -49,13 +40,11 @@
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
-import { useAppStore } from '@/stores/app'
-import { serverTimezoneLabel } from '@/utils/peak-rate'
 import { usageAPI } from '@/api/usage'
 import { getMyPlatformQuotas } from '@/api/user'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { useDashboardRequest } from '@/composables/useDashboardRequest'
-import { formatDateLocalInput, formatDateTime } from '@/utils/format'
+import { formatDateLocalInput } from '@/utils/format'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
 import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue'
@@ -64,16 +53,8 @@ import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboard
 
 const { t } = useI18n()
 const authStore = useAuthStore()
-const appStore = useAppStore()
-// Public settings and stats both use backend timezone.Location(). The current offset
-// is a display label, not a fixed-offset replacement for calendar-day boundaries.
-const summaryTimezone = computed(() => {
-  const settings = appStore.cachedPublicSettings
-  return [settings?.server_timezone, serverTimezoneLabel(settings?.server_utc_offset)].filter(Boolean).join(' · ') || t('dashboard.unknownServerTimezone')
-})
 const user = computed(() => authStore.user)
-const { stats, loading, error, updatedAt, refresh } = useCustomerSummary()
-const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+const { stats, loading, error, refresh } = useCustomerSummary()
 const startDate = ref(formatDateLocalInput(new Date(Date.now() - 6 * 86400000)))
 const endDate = ref(formatDateLocalInput(new Date()))
 const granularity = ref('day')
