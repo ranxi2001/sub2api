@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   screenshots:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       NODE_OPTIONS: --max-old-space-size=6144
