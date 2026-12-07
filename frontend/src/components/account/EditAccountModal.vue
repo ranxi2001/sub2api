@@ -7673,7 +7673,7 @@ const handleSubmit = async () => {
       delete costExtra.domestic_route_auto_schedule
     }
     const originalModelSync = editingAccount.value.extra?.model_whitelist_auto_sync == null || editingAccount.value.extra.model_whitelist_auto_sync.enabled === true
-    if (modelWhitelistAutoSync.value !== originalModelSync) {
+    if (modelWhitelistAutoSync.value !== originalModelSync || (platformChanged.value && !modelWhitelistAutoSync.value)) {
       costExtra.model_whitelist_auto_sync = { enabled: modelWhitelistAutoSync.value }
     } else {
       delete costExtra.model_whitelist_auto_sync
