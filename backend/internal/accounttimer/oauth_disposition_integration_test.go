@@ -221,7 +221,17 @@ func TestPoolRecoveryDefersCloseAndKeepsPairDuration(t *testing.T) {
 	require.Len(t, snap.Tasks, 2)
 	require.Equal(t, "pending", snap.Tasks[0].Status)
 	*now = now.Add(time.Minute)
+	// Pre-upgrade runtime lacks explicit recovery qualification and must wait
+	// for a new planner observation, even if its old phase says recovery.
 	runtime = fmt.Sprintf(`{"revision":"fixture","active":false,"phase":"waiting_recovery","observation":{"at":%q}}`, now.Format(time.RFC3339Nano))
+	_, err = s.DB.Exec("UPDATE settings SET value=$1 WHERE key='smart_ops_oauth_pool_runtime'", runtime)
+	require.NoError(t, err)
+	require.NoError(t, s.RunDue(t.Context()))
+	snap, err = s.List(t.Context(), 7)
+	require.NoError(t, err)
+	require.Equal(t, "pending", snap.Tasks[0].Status)
+	*now = now.Add(PollInterval)
+	runtime = fmt.Sprintf(`{"revision":"fixture","active":false,"recovery_ready":true,"phase":"waiting_recovery","observation":{"at":%q}}`, now.Format(time.RFC3339Nano))
 	_, err = s.DB.Exec("UPDATE settings SET value=$1 WHERE key='smart_ops_oauth_pool_runtime'", runtime)
 	require.NoError(t, err)
 	require.NoError(t, s.RunDue(t.Context()))
