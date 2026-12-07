@@ -221,6 +221,9 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 		return fmt.Errorf("update to PAID: %w", err)
 	}
 	if c == 0 {
+		if held, holdErr := s.holdFailedPaymentForReview(ctx, o, tradeNo, paid, pk); held || holdErr != nil {
+			return holdErr
+		}
 		return s.alreadyProcessed(ctx, o)
 	}
 	if previousStatus == OrderStatusCancelled || previousStatus == OrderStatusExpired {
@@ -239,6 +242,63 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	}
 	s.writeAuditLog(ctx, o.ID, "ORDER_PAID", pk, map[string]any{"tradeNo": tradeNo, "paidAmount": paid})
 	return s.executeFulfillment(ctx, o.ID)
+}
+
+// Only reached after provider, merchant metadata and amount validation. A
+// failed create can still have accepted payment upstream; retain that evidence
+// without guessing whether its financial outcome is safe to retry.
+func (s *PaymentService) holdFailedPaymentForReview(ctx context.Context, validated *dbent.PaymentOrder, tradeNo string, paid float64, pk string) (bool, error) {
+	oid := validated.ID
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	query := tx.PaymentOrder.Query().Where(paymentorder.IDEQ(oid))
+	if paymentAuditDialect(s.entClient) == dialect.Postgres {
+		query = query.ForUpdate()
+	}
+	current, err := query.Only(ctx)
+	if err != nil {
+		return false, err
+	}
+	if current.Status != OrderStatusFailed || current.PaidAt != nil {
+		return false, nil
+	}
+	if !current.UpdatedAt.Equal(validated.UpdatedAt) {
+		return false, infraerrors.Conflict("PAYMENT_REVIEW_CONFLICT", "order changed after payment validation; retry notification")
+	}
+	snapshot := make(map[string]any, len(current.ProviderSnapshot)+1)
+	for key, value := range current.ProviderSnapshot {
+		snapshot[key] = value
+	}
+	snapshot["payment_review_required"] = true
+	now := time.Now()
+	count, err := tx.PaymentOrder.Update().Where(
+		paymentorder.IDEQ(oid), paymentorder.StatusEQ(OrderStatusFailed),
+		paymentorder.PaidAtIsNil(), paymentorder.UpdatedAtEQ(current.UpdatedAt),
+	).SetPayAmount(paid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).
+		SetFailedAt(now).SetFailedReason("付款已收到；订单创建或处理失败，请管理员核对支付记录后明确批准重试到账").
+		SetProviderSnapshot(snapshot).Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	if count != 1 {
+		return false, infraerrors.Conflict("PAYMENT_REVIEW_CONFLICT", "order changed while retaining verified payment")
+	}
+	detail, err := json.Marshal(map[string]any{"tradeNo": tradeNo, "paidAmount": paid, "provider": pk,
+		"previous_status": current.Status, "reason": "verified payment on failed unpaid order requires manual reconciliation"})
+	if err != nil {
+		return false, err
+	}
+	if _, err = tx.PaymentAuditLog.Create().SetOrderID(strconv.FormatInt(oid, 10)).
+		SetAction("PAYMENT_RECOVERY_REVIEW_REQUIRED").SetOperator("system").SetDetail(string(detail)).Save(ctx); err != nil {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // One policy for canonical and coupon confirmations. Coupon callers evaluate
@@ -280,9 +340,12 @@ func (s *PaymentService) alreadyProcessed(ctx context.Context, o *dbent.PaymentO
 	case OrderStatusPaid, OrderStatusRecharging:
 		return s.executeFulfillment(ctx, o.ID)
 	case OrderStatusFailed:
+		if review, _ := cur.ProviderSnapshot["payment_review_required"].(bool); review {
+			return nil // Evidence was committed; duplicate delivery cannot approve fulfillment.
+		}
 		if cur.PaidAt == nil {
 			slog.Warn("skipping fulfillment for unpaid failed order", "orderID", o.ID)
-			return nil
+			return infraerrors.Conflict("PAYMENT_EVIDENCE_REQUIRED", "verified payment evidence has not been retained; retry notification")
 		}
 		return s.executeFulfillment(ctx, o.ID)
 	case OrderStatusExpired:
@@ -371,6 +434,9 @@ func (s *PaymentService) ExecuteBalanceFulfillment(ctx context.Context, oid int6
 	}
 	if o.Status == OrderStatusFailed && o.PaidAt == nil {
 		return infraerrors.BadRequest("INVALID_STATUS", "order is not paid")
+	}
+	if review, _ := o.ProviderSnapshot["payment_review_required"].(bool); review {
+		return infraerrors.Conflict("PAYMENT_REVIEW_REQUIRED", "Verified payment requires administrator review")
 	}
 	if orderHasCoupon(o) {
 		if o.PaidAt == nil {
@@ -694,6 +760,9 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
 	}
 	if o.Status == OrderStatusFailed && o.PaidAt == nil {
 		return infraerrors.BadRequest("INVALID_STATUS", "order is not paid")
+	}
+	if review, _ := o.ProviderSnapshot["payment_review_required"].(bool); review {
+		return infraerrors.Conflict("PAYMENT_REVIEW_REQUIRED", "Verified payment requires administrator review")
 	}
 	if o.SubscriptionGroupID == nil || o.SubscriptionDays == nil {
 		return infraerrors.BadRequest("INVALID_STATUS", "missing subscription info")
@@ -1081,6 +1150,34 @@ func (s *PaymentService) RetryFulfillmentWithApproval(ctx context.Context, oid i
 	}
 	if !isSupportedPaymentOrderType(o.OrderType) {
 		return infraerrors.BadRequest("INVALID_ORDER_TYPE", "unsupported order type")
+	}
+	if review, _ := o.ProviderSnapshot["payment_review_required"].(bool); review {
+		if !confirmed {
+			return infraerrors.BadRequest("PAYMENT_REVIEW_CONFIRMATION_REQUIRED", "Explicit administrator confirmation is required for this verified payment hold")
+		}
+		tx, e := s.entClient.Tx(ctx)
+		if e != nil {
+			return e
+		}
+		defer func() { _ = tx.Rollback() }()
+		result, e := tx.ExecContext(ctx, `UPDATE payment_orders SET status='PAID',provider_snapshot=provider_snapshot-'payment_review_required' WHERE id=$1 AND status='FAILED' AND paid_at IS NOT NULL AND updated_at=$2 AND provider_snapshot->>'payment_review_required'='true'`, oid, o.UpdatedAt)
+		if e != nil {
+			return e
+		}
+		count, e := result.RowsAffected()
+		if e != nil {
+			return e
+		}
+		if count != 1 {
+			return infraerrors.Conflict("PAYMENT_REVIEW_CONFLICT", "order changed during payment review")
+		}
+		if _, e = tx.PaymentAuditLog.Create().SetOrderID(strconv.FormatInt(oid, 10)).
+			SetAction("PAYMENT_RECOVERY_APPROVED").SetOperator("admin").SetDetail(`{"reason":"manual reconciliation approved fulfillment"}`).Save(ctx); e != nil {
+			return e
+		}
+		if e = tx.Commit(); e != nil {
+			return e
+		}
 	}
 	if review, _ := o.ProviderSnapshot["coupon_review_required"].(bool); review {
 		if !confirmed {
