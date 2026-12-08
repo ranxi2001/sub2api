@@ -32,6 +32,8 @@
           <p class="mt-4 text-sm leading-6 text-amber-800 dark:text-amber-200">{{ t('payment.binancePay.amountNote') }}</p>
         </template>
         <dl class="my-5 space-y-2 text-sm">
+          <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.fiatAmount') }}</dt><dd>{{ order.binance_pay.fiat_amount }} {{ order.binance_pay.currency }}</dd></div>
+          <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.exchangeRate') }}</dt><dd>1 USDT = {{ order.binance_pay.rate }} {{ order.binance_pay.currency }}</dd></div>
           <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.credited') }}</dt><dd>USD {{ order.amount.toFixed(2) }}</dd></div>
           <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.expires') }}</dt><dd>{{ new Date(order.expires_at).toLocaleString() }}</dd></div>
         </dl>

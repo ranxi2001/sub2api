@@ -282,10 +282,6 @@ func quoteRechargeBonus(cfg *PaymentConfig, paymentAmount float64, currency stri
 		tiers = cfg.RechargeBonusTiers
 		mode, _ = NormalizeRechargeBonusMode(cfg.RechargeBonusMode)
 	}
-	if currency == "USDT" {
-		multiplier = 1 // This channel quotes USDT 1:1 against the USD balance.
-		currency = "USD"
-	}
 	base := calculateCreditedBalance(paymentAmount, multiplier)
 	quote := rechargeBonusQuote{PayBase: paymentAmount, Credited: base}
 

@@ -161,6 +161,7 @@ export const PROVIDER_CALLBACK_PATHS: Record<string, CallbackPaths> = {
 /** Per-provider config fields (excludes notifyUrl/returnUrl which are handled separately). */
 export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
   binance_pay: [
+    { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
     { key: 'apiKey', label: 'API Key', sensitive: true },
     { key: 'secretKey', label: 'API Secret', sensitive: true },
     { key: 'receiverId', label: 'Binance UID', sensitive: false },

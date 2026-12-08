@@ -9185,6 +9185,10 @@
           />
 
           <!-- Provider Management -->
+          <BinanceUIDRateSettings
+            v-if="form.payment_enabled && form.payment_enabled_types.includes('binance_pay')"
+            :user-id="authStore.user?.id"
+          />
           <BEpusdtManager
             v-if="form.payment_enabled && form.payment_enabled_types.includes('bepusdt')"
             :user-id="authStore.user?.id"
@@ -9827,6 +9831,7 @@ import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import BEpusdtManager from "@/components/payment/BEpusdtManager.vue";
+import BinanceUIDRateSettings from "@/components/payment/BinanceUIDRateSettings.vue";
 import GroupBadge from "@/components/common/GroupBadge.vue";
 import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import RequestTimezoneSettings from "@/components/settings/RequestTimezoneSettings.vue";

@@ -10,7 +10,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 const makeOrder = (status = 'PENDING') => ({
   id: 42, out_trade_no: 'sub2_binance_42', status, amount: 10, payment_type: 'binance_pay',
   expires_at: new Date(Date.now() + 60_000).toISOString(),
-  binance_pay: { receiver_id: '123456', exact_amount: '10.00012345' }
+  binance_pay: { receiver_id: '123456', exact_amount: '10.00012345', fiat_amount: '66.00', currency: 'CNY', rate: '6.6', quoted_at: new Date().toISOString() }
 })
 let wrapper: ReturnType<typeof mount> | undefined
 const open = () => { wrapper = mount(BinancePaymentView, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } }); return wrapper }

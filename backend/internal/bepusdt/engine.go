@@ -455,3 +455,25 @@ func SaveRate(ctx context.Context, fiat, crypto, value string) error {
 func Stats() any { return beconf.GetStats() }
 
 func IsNotFound(err error) bool { return errors.Is(err, gorm.ErrRecordNotFound) }
+
+// QuoteRate shares the chain checkout's configured rate source and manual lock.
+// It never fetches a substitute source when the selected policy is unavailable.
+func QuoteRate(ctx context.Context, crypto, fiat string) (decimal.Decimal, error) {
+	if err := ctx.Err(); err != nil {
+		return decimal.Zero, err
+	}
+	if err := Ensure(); err != nil {
+		return decimal.Zero, err
+	}
+	rate, err := model.GetOrderRate(model.Crypto(crypto), model.Fiat(fiat), "")
+	if err != nil {
+		return decimal.Zero, err
+	}
+	if err := ctx.Err(); err != nil {
+		return decimal.Zero, err
+	}
+	if !rate.IsPositive() {
+		return decimal.Zero, fmt.Errorf("exchange rate must be positive")
+	}
+	return rate, nil
+}

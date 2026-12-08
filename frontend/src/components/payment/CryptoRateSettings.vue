@@ -7,28 +7,28 @@
     <p class="text-xs text-gray-500">{{ t(`${prefix}.ratesHint`) }}</p>
     <form class="space-y-4" @submit.prevent="save">
       <div class="grid gap-3 sm:grid-cols-2">
-        <div><label for="crypto-rate-coin" class="input-label">{{ t(`${prefix}.coin`) }}</label><select id="crypto-rate-coin" v-model="form.crypto" class="input" :disabled="busy"><option v-for="coin in coins" :key="coin">{{ coin }}</option></select></div>
-        <div><label for="crypto-rate-fiat" class="input-label">{{ t(`${prefix}.fiat`) }}</label><select id="crypto-rate-fiat" v-model="form.fiat" class="input" :disabled="busy"><option v-for="fiat in fiats" :key="fiat">{{ fiat }}</option></select></div>
+        <div><label :for="`${idPrefix}crypto-rate-coin`" class="input-label">{{ t(`${prefix}.coin`) }}</label><select :id="`${idPrefix}crypto-rate-coin`" v-model="form.crypto" class="input" :disabled="busy"><option v-for="coin in coins" :key="coin">{{ coin }}</option></select></div>
+        <div><label :for="`${idPrefix}crypto-rate-fiat`" class="input-label">{{ t(`${prefix}.fiat`) }}</label><select :id="`${idPrefix}crypto-rate-fiat`" v-model="form.fiat" class="input" :disabled="busy"><option v-for="fiat in fiats" :key="fiat">{{ fiat }}</option></select></div>
       </div>
       <div>
-        <label for="crypto-rate-source" class="input-label">{{ t(`${prefix}.rateChannel`) }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateBinance" :user-id="userId" /></label>
-        <select id="crypto-rate-source" v-model="form.source" class="input" :disabled="busy">
+        <label :for="`${idPrefix}crypto-rate-source`" class="input-label">{{ t(`${prefix}.rateChannel`) }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateBinance" :user-id="userId" /></label>
+        <select :id="`${idPrefix}crypto-rate-source`" v-model="form.source" class="input" :disabled="busy">
           <option value="coingecko">CoinGecko</option><option value="binance_c2c">{{ t(`${prefix}.binanceC2C`) }}</option><option value="manual">{{ t(`${prefix}.lockedRate`) }}</option>
         </select>
       </div>
       <div v-if="form.source === 'binance_c2c'">
-        <label for="crypto-rate-direction" class="input-label">{{ t(`${prefix}.c2cDirection`) }}</label>
-        <select id="crypto-rate-direction" v-model="form.trade_type" class="input" :disabled="busy"><option value="SELL">{{ t(`${prefix}.c2cSell`) }}</option><option value="BUY">{{ t(`${prefix}.c2cBuy`) }}</option></select>
+        <label :for="`${idPrefix}crypto-rate-direction`" class="input-label">{{ t(`${prefix}.c2cDirection`) }}</label>
+        <select :id="`${idPrefix}crypto-rate-direction`" v-model="form.trade_type" class="input" :disabled="busy"><option value="SELL">{{ t(`${prefix}.c2cSell`) }}</option><option value="BUY">{{ t(`${prefix}.c2cBuy`) }}</option></select>
         <p class="mt-1 text-xs text-gray-500">{{ t(`${prefix}.c2cHint`) }}</p>
       </div>
       <div v-if="form.source === 'manual'">
-        <label for="crypto-rate-fixed" class="input-label">{{ t(`${prefix}.lockedRate`) }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateLock" :user-id="userId" /></label>
-        <input id="crypto-rate-fixed" v-model="form.fixed_rate" type="number" min="0.00000001" max="1000000000" step="any" class="input" :disabled="busy" />
+        <label :for="`${idPrefix}crypto-rate-fixed`" class="input-label">{{ t(`${prefix}.lockedRate`) }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateLock" :user-id="userId" /></label>
+        <input :id="`${idPrefix}crypto-rate-fixed`" v-model="form.fixed_rate" type="number" min="0.00000001" max="1000000000" step="any" class="input" :disabled="busy" />
         <p class="mt-1 text-xs text-gray-500">{{ t(`${prefix}.lockedRateHint`) }}</p>
       </div>
       <div v-else>
-        <label for="crypto-rate-adjustment" class="input-label">{{ t(`${prefix}.rateAdjustment`) }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateAdjustment" :user-id="userId" /></label>
-        <input id="crypto-rate-adjustment" v-model="form.adjustment" type="number" min="-1000000000" max="1000000000" step="any" class="input" placeholder="-0.05" :disabled="busy" />
+        <label :for="`${idPrefix}crypto-rate-adjustment`" class="input-label">{{ t(`${prefix}.rateAdjustment`) }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateAdjustment" :user-id="userId" /></label>
+        <input :id="`${idPrefix}crypto-rate-adjustment`" v-model="form.adjustment" type="number" min="-1000000000" max="1000000000" step="any" class="input" placeholder="-0.05" :disabled="busy" />
         <p class="mt-1 text-xs text-gray-500">{{ t(`${prefix}.rateAdjustmentHint`) }}</p>
       </div>
       <div v-if="selected" class="space-y-1 rounded-lg bg-gray-50 p-4 text-sm dark:bg-dark-800" data-testid="saved-rate">
@@ -51,7 +51,7 @@ import { useI18n } from 'vue-i18n'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { CryptoRatePolicy, CryptoRatePolicyView } from '@/api/admin/bepusdt'
-const props = defineProps<{ policies: CryptoRatePolicyView[]; busy: boolean; userId?: number | null }>()
+const props = withDefaults(defineProps<{ policies: CryptoRatePolicyView[]; busy: boolean; userId?: number | null; idPrefix?: string }>(), { idPrefix: '' })
 const emit = defineEmits<{ save: [policy: CryptoRatePolicy]; sync: [] }>()
 const { t } = useI18n()
 const prefix = 'admin.settings.payment'

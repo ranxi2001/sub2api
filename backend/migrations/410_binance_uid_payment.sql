@@ -1,5 +1,4 @@
 -- Personal Binance Pay needs exact token amounts and permanent replay guards.
-ALTER TABLE payment_orders ALTER COLUMN pay_amount TYPE NUMERIC(20,8);
 
 -- Deliberately no cascading FK: deleting an order must never make its payment
 -- amount or receipt available for a new order, including late transfers.

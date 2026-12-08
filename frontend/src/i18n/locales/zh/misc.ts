@@ -315,11 +315,12 @@ export default {
       title: '币安 USDT 充值', receiver: '收款人 Binance UID', amount: '请支付完整金额', credited: '到账额度',
       instructions: '打开币安 App → Pay / 支付 → 发送，使用下方 UID 向收款人支付 USDT。',
       amountNote: '尾数用于识别本订单，请原样支付全部 8 位小数。请勿使用链上提现或其他币种。',
-      quoteNotice: 'USDT 充值按 1 USDT = 1 美元站内额度计算，另计活动和手续费；下单后会增加不足 0.01 USDT 的订单识别尾数。',
+      quoteNotice: '按下单时的汇率换算应付 USDT，最终金额另含不足 0.01 USDT 的订单识别尾数。',
       waiting: '等待收款确认', success: '已到账', expired: '订单已过期，请勿继续付款。如已付款，请检查到账状态。',
       error: '暂时无法查询，请稍后重试。', invalid: '找不到可支付的币安订单。',
       check: '检查到账', copy: '复制', copied: '已复制', copyError: '无法复制，请手动选择并复制。', back: '返回充值', expires: '付款截止时间',
 
+      fiatAmount: '订单金额', exchangeRate: '下单汇率',
       openOrder: '查看付款信息',
     },
     cryptoCheckout: {

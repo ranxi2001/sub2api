@@ -225,8 +225,12 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	var resp *payment.QueryOrderResponse
 	if contextual, ok := prov.(payment.OrderQueryProvider); ok {
+		amount := payment.FormatAmountForCurrency(o.PayAmount, PaymentOrderCurrency(o))
+		if d := PaymentOrderBinanceDetails(o); d != nil {
+			amount = d.ExactAmount
+		}
 		resp, err = contextual.QueryPaymentOrder(ctx, payment.OrderQueryRequest{
-			OrderID: o.OutTradeNo, Amount: payment.FormatAmountForCurrency(o.PayAmount, PaymentOrderCurrency(o)),
+			OrderID: o.OutTradeNo, Amount: amount,
 			CreatedAt: o.CreatedAt, ExpiresAt: o.ExpiresAt,
 		})
 	} else {
@@ -238,6 +242,12 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		return checkPaidResultQueryFailed
 	}
 	if resp.Status == payment.ProviderStatusPaid {
+		if prov.ProviderKey() == payment.TypeBinancePay {
+			if err := normalizeBinanceSettlement(o, resp); err != nil {
+				slog.Warn("Binance UID receipt does not match order", "orderID", o.ID, "error", err)
+				return checkPaidResultQueryFailed
+			}
+		}
 		if !isValidProviderAmount(resp.Amount) {
 			s.writeAuditLog(ctx, o.ID, "PAYMENT_INVALID_AMOUNT", prov.ProviderKey(), map[string]any{
 				"expected": o.PayAmount,

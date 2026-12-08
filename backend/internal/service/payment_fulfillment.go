@@ -170,6 +170,9 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(o.PayAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
 	}
 	if pk == payment.TypeBinancePay {
+		if err := validateBinanceReceipt(o, metadata); err != nil {
+			return err
+		}
 		if err := s.claimBinanceReceipt(ctx, o, tradeNo); err != nil {
 			return err
 		}

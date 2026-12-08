@@ -16,31 +16,70 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/bepusdt"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
+	"github.com/v03413/bepusdt/app/model"
 )
 
 func TestBinancePricingAndSnapshot(t *testing.T) {
-	cfg := &PaymentConfig{BalanceRechargeMultiplier: 7, RechargeBonusMode: RechargeBonusModeDiscount, RechargeBonusTiers: []RechargeBonusTier{{MinAmount: 1, BonusPercent: 12.34}}}
-	quote := quoteRechargeBonus(cfg, 10, "USDT")
-	require.Equal(t, 10.0, quote.Credited)
-	require.Equal(t, 8.77, quote.PayBase)
-	amount, _, err := calculateCreateOrderPayAmountForOrderType(quote.PayBase, 2.5, "USDT", payment.OrderTypeBalance, 7.2)
+	cleanup, err := bepusdt.InitializeForTest(t.TempDir())
 	require.NoError(t, err)
-	require.Equal(t, "8.99", amount)
-	_, _, err = calculateCreateOrderPayAmount(10.0001, 0, "USDT")
-	require.Error(t, err, "fractional identifiers must not come from user input")
-	sel := &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"receiverId": "123", "apiKey": "private-api", "secretKey": "private-secret"}}
-	snapshot := buildPaymentOrderProviderSnapshot(sel, CreateOrderRequest{})
+	defer cleanup()
+	ctx := context.Background()
+	require.NoError(t, model.SaveRatePolicy(ctx, model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: "manual", FixedRate: "6.6"}))
+	cfg := &PaymentConfig{BalanceRechargeMultiplier: 7}
+	quote := quoteRechargeBonus(cfg, 66, "CNY")
+	require.Equal(t, 462.0, quote.Credited, "retain the existing CNY recharge multiplier")
+	fx, err := quoteBinancePayment(ctx, "CNY", "66.00")
+	require.NoError(t, err)
+	require.Equal(t, "10.00000000", fx.BaseAmount)
+	sel := &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"receiverId": "123", "currency": "CNY", "apiKey": "private-api", "secretKey": "private-secret"}}
+	snapshot := buildPaymentOrderProviderSnapshot(sel, CreateOrderRequest{binanceQuote: fx})
+	snapshot["crypto_amount"] = "10.00012345"
 	require.NotContains(t, fmt.Sprint(snapshot), "private-")
-	order := &dbent.PaymentOrder{ProviderSnapshot: snapshot, PayAmount: 10.00012345}
-	require.Equal(t, &BinancePaymentDetails{ReceiverID: "123", ExactAmount: "10.00012345"}, PaymentOrderBinanceDetails(order))
+	order := &dbent.PaymentOrder{ProviderSnapshot: snapshot, PayAmount: 66}
+	details := PaymentOrderBinanceDetails(order)
+	require.Equal(t, "CNY", details.Currency)
+	require.Equal(t, "66.00", details.FiatAmount)
+	require.Equal(t, "6.6", details.Rate)
+	require.Equal(t, "10.00012345", details.ExactAmount)
+	// Changing the shared chain policy only affects a new order.
+	require.NoError(t, model.SaveRatePolicy(ctx, model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: "manual", FixedRate: "6"}))
+	newer, err := quoteBinancePayment(ctx, "CNY", "66.00")
+	require.NoError(t, err)
+	require.Equal(t, "11.00000000", newer.BaseAmount)
+	require.Equal(t, "6.6", PaymentOrderBinanceDetails(order).Rate)
+	require.Equal(t, "10.00012345", PaymentOrderBinanceDetails(order).ExactAmount)
+	require.NoError(t, model.SaveRatePolicy(ctx, model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: "binance_c2c", TradeType: "SELL", Adjustment: "-0.05"}))
+	_, err = quoteBinancePayment(ctx, "CNY", "66.00")
+	require.Error(t, err, "missing selected API quote must not reuse the manual lock")
 	require.Error(t, validateProviderSnapshotMetadata(order, payment.TypeBinancePay, nil))
 	require.Error(t, validateProviderSnapshotMetadata(order, payment.TypeBinancePay, map[string]string{"currency": "USDT", "receiver_id": "456"}))
-	require.True(t, isSensitiveProviderConfigField(payment.TypeBinancePay, "apiKey"))
-	require.True(t, isSensitiveProviderConfigField(payment.TypeBinancePay, "secretKey"))
+	result := &payment.QueryOrderResponse{Amount: 10.00012345, Metadata: map[string]string{"currency": "USDT", "receiver_id": "123", "crypto_amount": "10.00012345"}}
+	require.NoError(t, normalizeBinanceSettlement(order, result))
+	require.Equal(t, 66.0, result.Amount)
+	result.Amount = 10.00012344
+	require.Error(t, normalizeBinanceSettlement(order, result))
+}
+
+func TestBinanceAmountPrefixKeepsQuoteAndSiteIsolation(t *testing.T) {
+	for _, raw := range []string{"0.00000001", "1", "10.00012345", "10.00999999", "999999.99999999"} {
+		amount := decimal.RequireFromString(raw)
+		for prefix := 1; prefix <= 99; prefix++ {
+			lo, hi, err := binanceAmountSlotBounds(amount, prefix)
+			require.NoError(t, err)
+			require.LessOrEqual(t, lo, hi)
+			require.Equal(t, int64(prefix), (lo%1000000)/10000)
+			require.Equal(t, int64(prefix), (hi%1000000)/10000)
+			min := decimal.NewFromInt(lo).Div(decimal.NewFromInt(100000000))
+			max := decimal.NewFromInt(hi).Div(decimal.NewFromInt(100000000))
+			require.True(t, min.GreaterThanOrEqual(amount))
+			require.True(t, max.Sub(amount).LessThan(decimal.RequireFromString("0.01")))
+		}
+	}
 }
 
 func binancePostgresTestService(t *testing.T) (*PaymentService, *sql.DB) {
@@ -81,7 +120,7 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	user, err := s.entClient.User.Create().SetEmail("uid-fixture@example.invalid").SetPasswordHash("fixture-only").Save(ctx)
 	require.NoError(t, err)
 	create := func(prefix string) (*dbent.PaymentOrder, error) {
-		order, err := s.createOrderInTx(ctx, CreateOrderRequest{UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance}, &User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{OrderTimeoutMin: 120, MaxPendingOrders: 64}, 10, 10, 0, 10, 0, &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"receiverId": "123", "amountPrefix": prefix}})
+		order, err := s.createOrderInTx(ctx, CreateOrderRequest{binanceQuote: &BinancePaymentQuote{BaseAmount: "10.00000000", Rate: "6.6", QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance}, &User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{OrderTimeoutMin: 120, MaxPendingOrders: 64}, 10, 66, 0, 66, 0, &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"currency": "CNY", "receiverId": "123", "amountPrefix": prefix}})
 		return order, err
 	}
 	type result struct {
@@ -109,7 +148,7 @@ func TestBinancePostgresAccounting(t *testing.T) {
 		require.LessOrEqual(t, r.o.ExpiresAt.Sub(r.o.CreatedAt), time.Hour)
 		var stored string
 		require.NoError(t, db.QueryRow("SELECT pay_amount::text FROM payment_orders WHERE id=$1", r.o.ID).Scan(&stored))
-		require.Equal(t, amount, stored)
+		require.Equal(t, "66.00", stored, "merchant ledger retains fiat amount")
 		orders = append(orders, r.o)
 	}
 	// One upstream transaction can be claimed by exactly one competing order.
@@ -149,14 +188,14 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	repo := &paymentFulfillmentRedeemRepo{}
 	s.userRepo = users
 	s.redeemService = NewRedeemService(repo, users, nil, &paymentFulfillmentRedeemCacheStub{}, nil, s.entClient, nil, nil)
-	metadata := map[string]string{"currency": "USDT", "receiver_id": "123"}
 	for i, status := range []string{OrderStatusPending, OrderStatusExpired, OrderStatusCancelled} {
 		o, err := create("1")
 		require.NoError(t, err)
 		o, err = s.entClient.PaymentOrder.UpdateOneID(o.ID).SetStatus(status).SetUpdatedAt(time.Now().Add(-2 * time.Hour)).Save(ctx)
 		require.NoError(t, err)
+		metadata := map[string]string{"currency": "USDT", "receiver_id": "123", "crypto_amount": PaymentOrderBinanceDetails(o).ExactAmount}
 		trade := fmt.Sprintf("receipt-%d", i)
-		short := decimal.NewFromFloat(o.PayAmount).Sub(decimal.NewFromFloat(0.00000001)).InexactFloat64()
+		short := decimal.NewFromFloat(o.PayAmount).Sub(decimal.NewFromFloat(0.01)).InexactFloat64()
 		require.Error(t, s.confirmPayment(ctx, o.ID, trade, short, payment.TypeBinancePay, metadata))
 		for range 2 {
 			require.NoError(t, s.confirmPayment(ctx, o.ID, trade, o.PayAmount, payment.TypeBinancePay, metadata))
@@ -171,7 +210,7 @@ func TestBinancePostgresAccounting(t *testing.T) {
 func TestBinanceProviderValidation(t *testing.T) {
 	require.NoError(t, validateProviderRequest(payment.TypeBinancePay, "UID", payment.TypeBinancePay))
 	require.Error(t, validateProviderRequest(payment.TypeBinancePay, "UID", "stripe"))
-	require.Equal(t, "USDT", paymentProviderConfigCurrency(payment.TypeBinancePay, nil))
+	require.Equal(t, "CNY", paymentProviderConfigCurrency(payment.TypeBinancePay, nil))
 	require.True(t, hasPendingOrderProtectedConfigChange(payment.TypeBinancePay,
 		map[string]string{"receiverId": "123", "amountPrefix": "1"},
 		map[string]string{"receiverId": "123", "amountPrefix": "2"}))
@@ -184,22 +223,22 @@ func TestBinanceProviderValidation(t *testing.T) {
 }
 
 func TestBinancePostgresRecoveryProtectsProvider(t *testing.T) {
-	svc, _ := binancePostgresTestService(t)
+	svc, db := binancePostgresTestService(t)
 	ctx := context.Background()
 	user, err := svc.entClient.User.Create().SetEmail("recovery@example.invalid").SetPasswordHash("fixture-only").Save(ctx)
 	require.NoError(t, err)
 	cfg := &PaymentConfigService{entClient: svc.entClient}
 	for _, status := range []string{OrderStatusExpired, OrderStatusCancelled} {
-		order, err := svc.createOrderInTx(ctx, CreateOrderRequest{UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance},
+		order, err := svc.createOrderInTx(ctx, CreateOrderRequest{binanceQuote: &BinancePaymentQuote{BaseAmount: "10.00000000", Rate: "6.6", QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance},
 			&User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{MaxPendingOrders: 64}, 10, 10, 0, 10, 0,
-			&payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"receiverId": "123", "amountPrefix": "1"}})
+			&payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"currency": "CNY", "receiverId": "123", "amountPrefix": "1"}})
 		require.NoError(t, err)
 		_, err = svc.entClient.PaymentOrder.UpdateOneID(order.ID).SetStatus(status).Save(ctx)
 		require.NoError(t, err)
 		count, err := cfg.countPendingOrders(ctx, 1)
 		require.NoError(t, err)
 		require.Equal(t, 1, count, "an interrupted receipt scan must retain its original provider")
-		_, err = svc.entClient.PaymentOrder.UpdateOneID(order.ID).SetCreatedAt(time.Now().Add(-24 * time.Hour)).Save(ctx)
+		_, err = db.ExecContext(ctx, "UPDATE payment_orders SET created_at=$1 WHERE id=$2", time.Now().Add(-24*time.Hour), order.ID)
 		require.NoError(t, err)
 		count, err = cfg.countPendingOrders(ctx, 1)
 		require.NoError(t, err)

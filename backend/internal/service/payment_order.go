@@ -74,7 +74,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return nil, err
 		}
 	}
-	if methodCurrency == "USDT" && req.CouponID != 0 {
+	if req.PaymentType == payment.TypeBinancePay && req.CouponID != 0 {
 		return nil, infraerrors.BadRequest("BINANCE_COUPON_UNSUPPORTED", "Binance UID payment does not support coupons")
 	}
 	orderAmount := req.Amount
@@ -164,13 +164,15 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if oauthResp != nil {
 		return oauthResp, nil
 	}
+	if sel.ProviderKey == payment.TypeBinancePay {
+		req.binanceQuote, err = quoteBinancePayment(ctx, selectedCurrency, payAmountStr)
+		if err != nil {
+			return nil, err
+		}
+	}
 	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
 	if err != nil {
 		return nil, err
-	}
-	if sel.ProviderKey == payment.TypeBinancePay {
-		payAmount = order.PayAmount
-		payAmountStr = payment.FormatAmountForCurrency(payAmount, "USDT")
 	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
@@ -403,7 +405,12 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 
 	if providerKey == payment.TypeBinancePay {
 		snapshot["merchant_id"] = strings.TrimSpace(sel.Config["receiverId"])
-		snapshot["currency"] = "USDT"
+		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
+		if q := req.binanceQuote; q != nil {
+			snapshot["crypto_base_amount"] = q.BaseAmount
+			snapshot["crypto_rate"] = q.Rate
+			snapshot["rate_quoted_at"] = q.QuotedAt
+		}
 	}
 	if providerKey == payment.TypeWxpay {
 		if merchantAppID := paymentOrderSnapshotWxpayAppID(sel, req); merchantAppID != "" {
