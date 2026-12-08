@@ -1681,6 +1681,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			// 已升级为 1/2（探测刚跑完，cache 尚未刷新），仍可正常命中。
 			selectionOrder = appendTier(selectionOrder, 0)
 		} else if platform == PlatformOpenAI && useUpstreamTokenCost && !rateOrder.enabled && !openAICompositePoolActive(ctx) {
+			// Apply weighted selection when no rate-based or composite scheduling is active.
+			// This promotes one account based on configured pool weights while preserving
+			// the existing priority/health/load order for subsequent fallback attempts.
 			preferWeightedOpenAIAccount(ctx, selectionOrder, feedback, rand.IntN)
 		}
 

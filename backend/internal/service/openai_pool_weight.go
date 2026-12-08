@@ -9,7 +9,7 @@ import (
 // among healthy, same-priority OpenAI accounts in the default scheduler.
 const OpenAIPoolWeightExtraKey = "openai_pool_weight"
 
-// OpenAIPoolWeight returns a bounded share. Omitted or invalid weights use one
+// OpenAIPoolWeight returns a bounded share in [1, 10]. Omitted or invalid weights use one
 // share, so accounts can opt in without configuring every peer.
 func (a *Account) OpenAIPoolWeight() int {
 	weight := parseExtraFloat64(a.Extra[OpenAIPoolWeightExtraKey])
