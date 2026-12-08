@@ -126,13 +126,6 @@ func normalizeBinanceSettlement(order *dbent.PaymentOrder, result *payment.Query
 	return nil
 }
 
-func (s *PaymentService) claimBinanceReceipt(ctx context.Context, order *dbent.PaymentOrder, tradeNo string) error {
-	d := PaymentOrderBinanceDetails(order)
-	if d == nil {
-		return fmt.Errorf("binance receipt identity is missing")
-	}
-	return s.claimBinanceReceiptWithMetadata(ctx, order, tradeNo, map[string]string{"crypto_amount": d.ExactAmount, "payment_reference": d.Reference})
-}
 func (s *PaymentService) claimBinanceReceiptWithMetadata(ctx context.Context, order *dbent.PaymentOrder, tradeNo string, metadata map[string]string) error {
 	d := PaymentOrderBinanceDetails(order)
 	if d == nil || d.ReceiverID == "" || tradeNo == "" {

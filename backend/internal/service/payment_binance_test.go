@@ -347,3 +347,11 @@ func TestBinancePostgresAdmissionReuseAndRateLimits(t *testing.T) {
 	require.Error(t, checkBinanceCreationRate(ctx, tx, 999999, "192.0.2.99"))
 	require.NoError(t, tx.Rollback())
 }
+
+func (s *PaymentService) claimBinanceReceipt(ctx context.Context, order *dbent.PaymentOrder, tradeNo string) error {
+	d := PaymentOrderBinanceDetails(order)
+	if d == nil {
+		return fmt.Errorf("binance receipt identity is missing")
+	}
+	return s.claimBinanceReceiptWithMetadata(ctx, order, tradeNo, map[string]string{"crypto_amount": d.ExactAmount, "payment_reference": d.Reference})
+}
