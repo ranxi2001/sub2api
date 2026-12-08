@@ -284,6 +284,24 @@ function expectWSAcceleration(extra: unknown, enabled: boolean) {
   }
 }
 
+describe('CreateAccountModal media entry', () => {
+  it.each(['image', 'video'] as const)('creates a %s API Key with media classification and retains its protocol platform', async mediaKind => {
+    const wrapper = mountModal()
+    await wrapper.setProps({ mediaKind })
+    await flushPromises()
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Synthetic media account')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-synthetic-media-fixture')
+    await wrapper.get('[data-testid="upstream-billing-auto-probe"]').trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const payload = createAccountMock.mock.calls[0][0]
+    expect(payload).toMatchObject({ platform: 'openai', type: 'apikey', concurrency: 1000, extra: { media_generation_kind: mediaKind } })
+    if (mediaKind === 'video') expect(payload.credentials.openai_capabilities).toEqual(['videos'])
+    expect(probeUpstreamBillingMock).not.toHaveBeenCalled()
+  })
+})
+
 describe('CreateAccountModal OpenAI long-context billing', () => {
   it('offers one unified single or multiple proxy entry for ordinary OpenAI OAuth', async () => {
     const wrapper = mountModal([], false, [{ id: 11, name: 'Proxy A', status: 'active', expires_at: null }])
