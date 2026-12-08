@@ -829,8 +829,8 @@ func prepareGrokVideoCompletionBilling(
 	merged.VideoCount = 1
 	// Pure video: do not keep legacy ImageCount (avoids image-path heuristics).
 	merged.ImageCount = 0
-	// Official default resolution is 480p when the create request omitted it.
-	merged.VideoResolution = service.NormalizeVideoBillingResolutionOrDefault(merged.VideoResolution)
+	// Preserve the create-time compatible Videos tier; legacy xAI keeps its default.
+	merged.VideoResolution = merged.VideoBillingResolution()
 	// Official default duration is 8s when neither status nor create provided it.
 	merged.VideoDurationSeconds = merged.VideoBillingDuration()
 	// E2E latency for async video: create accept → this discovery of done+url.
