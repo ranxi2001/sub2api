@@ -117,11 +117,6 @@ func (s *OpenAIGatewayService) probeOpenAICodexState(ctx context.Context, accoun
 	if account != nil {
 		result.AccountID = account.ID
 	}
-	if _, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo); required || err != nil {
-		result.Failure = OpenAICodexStateFailureUnsupported
-		result.Reason = "需要绑定代理的账号不运行独立门票探针"
-		return result
-	}
 	requested := strings.TrimSpace(model)
 	if requested == "" {
 		requested = OpenAICodexStateProbeDefaultModel
@@ -141,6 +136,23 @@ func (s *OpenAIGatewayService) probeOpenAICodexState(ctx context.Context, accoun
 		return result
 	}
 
+	proxy := openAIAccountProxyURL(account)
+	boundProxy, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo)
+	if err == nil && !required && account.RequireInitialProxy() {
+		// Repositories without the live policy resolver must still validate the
+		// permanent binding instead of trusting an optional proxy snapshot.
+		required = true
+		boundProxy, err = resolveInitialProxy(ctx, account, s.proxyRepo)
+	}
+	if err != nil || (required && strings.TrimSpace(boundProxy) == "") {
+		result.fail(OpenAICodexStateFailureAccountError, "账号绑定代理不可用，无法发起探针", "")
+		return result
+	}
+	if required {
+		// Pin both shots to the validated binding; do not borrow a harvest exit.
+		proxy = boundProxy
+	}
+
 	token, authMode, err := s.GetAccessToken(ctx, account)
 	if err != nil {
 		result.fail(OpenAICodexStateFailureAccountError, "账号认证失败，无法取得访问令牌", SanitizeUpstreamErrorMessage(truncateString(err.Error(), openAICodexStateProbeMaxDetailByte)))
@@ -154,8 +166,6 @@ func (s *OpenAIGatewayService) probeOpenAICodexState(ctx context.Context, accoun
 		result.fail(OpenAICodexStateFailureAccountError, "账号认证失败，访问令牌为空", "")
 		return result
 	}
-	proxy := openAIAccountProxyURL(account)
-
 	runOpenAICodexStateProbe(ctx, result, "", func(state, cookie string) (openAICodexStateShot, error) {
 		return s.fireOpenAICodexStateShot(ctx, account, token, upstreamModel, proxy, state, cookie)
 	})
@@ -308,8 +318,6 @@ func openAICodexStateProbeUnsupportedReason(account *Account, requestedModel str
 	switch {
 	case account == nil:
 		return "账号不存在"
-	case account.RequireInitialProxy():
-		return "自动静态代理账号禁止门票探测；当前门票工作流不能保证固定出口"
 	case !account.IsOpenAIOAuthLike():
 		return "探针只适用于 OpenAI ChatGPT 订阅（OAuth）账号"
 	case account.IsSyntheticUITest():

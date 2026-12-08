@@ -1,0 +1,16 @@
+{
+  "commit": "33f67d68910491473d37cfeb7c877db397fd7216",
+  "base": "230a906f0353fa82224a5359d9f2112d20c36a54",
+  "scope": "Actual CreateAccountModal, local mock admin/API; no backend or production validation.",
+  "errors": [],
+  "mobile_commit": "25c78ddc8bfe7be23cd985c161a74476faf44798",
+  "mobile_scope": "Credits controls scrolled into view at 430x950; actual component and mock API; no page errors.",
+  "attachments": {
+    "before.png": "https://github.com/user-attachments/assets/cd0d768d-a7a7-457a-b455-621692c77cbf",
+    "ollama-credits.png": "https://github.com/user-attachments/assets/92584ded-4b3c-42c3-8b0a-69ec87aa743f",
+    "codex-compression.png": "https://github.com/user-attachments/assets/d363969a-7ff0-4aa5-88ac-60bcb52674c3",
+    "ollama-entry.png": "https://github.com/user-attachments/assets/e09e94d6-f211-4768-a07b-68ad20f68e29",
+    "ollama-credits-dark.png": "https://github.com/user-attachments/assets/e48733cb-fc86-47dd-8181-f0caff66e7a3",
+    "ollama-credits-mobile.png": "https://github.com/user-attachments/assets/1e35f34d-e136-4860-9076-2bfc52370428"
+  }
+}

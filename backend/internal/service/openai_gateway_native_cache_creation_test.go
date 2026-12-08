@@ -195,6 +195,8 @@ func assertNativeCacheRecordUsageWithSettings(t *testing.T, result *OpenAIForwar
 	billingRepo := &openAIRecordUsageBillingRepoStub{}
 	svc := newOpenAIRecordUsageServiceWithBillingRepoForTest(usageRepo, billingRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
 	svc.settingService = settings
+	// Keep the explicit fixture prices: domestic defaults belong to initialized
+	// services and must not bypass injected fallback tables or legacy aliases.
 	svc.billingService = newTestBillingServiceWithPrices(map[string]*ModelPricing{
 		"kimi-k3": {
 			InputPricePerToken: 0.001, OutputPricePerToken: 0.002, CacheReadPricePerToken: 0.0001,

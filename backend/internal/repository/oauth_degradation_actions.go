@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -180,15 +179,11 @@ func applyOAuthDegradation(ctx context.Context, tx *sql.Tx, c service.OAuthAutoC
 	mapping := make(map[string]any)
 	nativeSchedulingPaused := false
 	if c.DegradationAction.RestrictsModels() {
+		// The configured list replaces the account's previous model scope.
+		// Use identity mappings so old aliases cannot redirect the new models.
 		for _, model := range c.DegradationAction.Models {
-			target := a.GetMappedModel(model)
-			// Preserve existing aliases and exact/wildcard targets, and keep the
-			// intersection on both sides of the mapping. Never grant a model
-			// that the account or the selected post-action scope did not allow.
-			if a.IsModelSupported(model) && slices.Contains(c.DegradationAction.Models, target) {
-				models = append(models, model)
-				mapping[model] = target
-			}
+			models = append(models, model)
+			mapping[model] = model
 		}
 		if len(mapping) == 0 {
 			// Native empty mappings mean unrestricted. Keep the original map
@@ -202,6 +197,8 @@ func applyOAuthDegradation(ctx context.Context, tx *sql.Tx, c service.OAuthAutoC
 			a.Credentials["model_mapping"] = mapping
 			a.Credentials["model_mapping_mode"] = "whitelist"
 			delete(a.Credentials, "compact_model_mapping")
+			// First-configuration selections must not veto the replacement list.
+			delete(a.Credentials, service.OAuthInitialModelSelectionKey)
 			if a.Extra == nil {
 				a.Extra = make(map[string]any)
 			}

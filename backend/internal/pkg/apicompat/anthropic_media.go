@@ -102,9 +102,11 @@ func preserveChatToolMedia(chat *ChatCompletionsRequest, responses *ResponsesReq
 		if json.Unmarshal(message.Content, &parts) != nil {
 			continue
 		}
-		converted := convertChatContentPartsToResponses(parts)
+		converted := convertChatContentPartsToResponsesWithCacheControl(parts, opts.StrictMedia)
 		hasMedia := false
+		hasCache := false
 		for _, part := range converted {
+			hasCache = hasCache || part.CacheControl != nil
 			if part.Type == "input_image" || part.Type == "input_file" {
 				if !opts.StrictMedia && part.FileID == "" {
 					continue
@@ -116,7 +118,7 @@ func preserveChatToolMedia(chat *ChatCompletionsRequest, responses *ResponsesReq
 				hasMedia = hasMedia || block != nil
 			}
 		}
-		if hasMedia {
+		if hasMedia || hasCache {
 			content, err := json.Marshal(converted)
 			if err != nil {
 				return err

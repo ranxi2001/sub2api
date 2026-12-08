@@ -431,6 +431,11 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 		}
 	}
 
+	// Ollama Cloud 原生 Responses 出站 clamp：与 /v1/responses 入站路径（Forward）同一
+	// 判据（实际 Responses 上游为 ollama.com + 映射后的出站模型为 DeepSeek 系），在此
+	// 转换路径（Anthropic Messages 入站 → Responses 出站）独立补齐，模型映射与服务层
+	// 改写全部完成后、构建上游请求前最后一次改写 body。
+	responsesBody = ollamaCloudClampResponsesMaxOutputTokensBody(account, upstreamModel, responsesBody)
 	if err := s.checkAPIKeyLongContextBeforeSend(ctx, c, responsesBody, upstreamModel); err != nil {
 		return nil, err
 	}
@@ -509,6 +514,9 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
+	// Codex transform 等可能在初始映射后再归一模型；发送前记录最终 slug
+	// （端点已在步骤 6 前按实际分流记录），失败路径的错误日志保留真实模型。
+	SetOpsUpstreamModel(c, upstreamModel)
 	// Grok may reject encrypted reasoning replayed under a different OAuth
 	// account/cache identity. Match forwardGrokResponses: one strip+retry before
 	// treating the 400 as a hard failure / failover trigger.
@@ -1572,8 +1580,8 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 // body would be unreadable to the client's SSE parser, so the error is written
 // as an SSE error event instead.
 func writeAnthropicError(c *gin.Context, statusCode int, errType, message string) {
+	MarkResponseCommitted(c)
 	if gatewayErrorStreamStarted(c) {
-		MarkResponseCommitted(c)
 		if _, err := fmt.Fprint(c.Writer, buildAnthropicStreamErrorSSE(errType, message)); err == nil {
 			c.Writer.Flush()
 		}
@@ -1617,6 +1625,17 @@ func copyOpenAIUsageFromResponsesUsage(usage *apicompat.ResponsesUsage, observed
 	}
 	if len(observed) > 0 {
 		result.cacheReadMediaObserved = observed[0].cacheReadMediaObserved
+		// The typed Responses DTO retains the write total but not its lifetime
+		// breakdown. Keep a validated breakdown from the same raw terminal usage
+		// instead of silently charging a 12h write at the legacy write rate.
+		previous := observed[0]
+		if result.CacheCreationInputTokens > 0 && previous.CacheCreationInputTokens == result.CacheCreationInputTokens &&
+			previous.CacheCreation30mInputTokens >= 0 && previous.CacheCreation12hInputTokens >= 0 &&
+			previous.CacheCreation30mInputTokens <= result.CacheCreationInputTokens &&
+			previous.CacheCreation12hInputTokens == result.CacheCreationInputTokens-previous.CacheCreation30mInputTokens {
+			result.CacheCreation30mInputTokens = previous.CacheCreation30mInputTokens
+			result.CacheCreation12hInputTokens = previous.CacheCreation12hInputTokens
+		}
 	}
 	if usage.InputTokensDetails != nil {
 		result.CacheReadInputTokens = usage.InputTokensDetails.CachedTokens

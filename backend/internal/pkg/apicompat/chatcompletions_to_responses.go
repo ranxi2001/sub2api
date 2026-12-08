@@ -24,6 +24,16 @@ func ChatCompletionsToResponses(req *ChatCompletionsRequest) (*ResponsesRequest,
 // ChatCompletionsToResponsesWithMinOutputTokens converts a Chat Completions
 // request using the supplied max_output_tokens floor.
 func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
+	return chatCompletionsToResponses(req, minOutputTokens, false)
+}
+
+// ChatCompletionsToResponsesForAnthropic preserves Anthropic cache extensions
+// in the intermediate representation. Never send its result to an OpenAI endpoint.
+func ChatCompletionsToResponsesForAnthropic(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
+	return chatCompletionsToResponses(req, minOutputTokens, true)
+}
+
+func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicCache bool) (*ResponsesRequest, error) {
 	// Use one effective effort without changing the caller's field provenance.
 	// Legacy Responses ingress still distinguishes native reasoning from the
 	// flat Chat alias when deciding which top-level fields to replace.
@@ -31,7 +41,7 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 	if err := openai.ValidateGPT61ReasoningEffort(req.Model, effort); err != nil {
 		return nil, err
 	}
-	input, err := convertChatMessagesToResponsesInput(req.Messages)
+	input, err := convertChatMessagesToResponsesInput(req.Messages, anthropicCache)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +107,12 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 	// tools[] and legacy functions[] → ResponsesTool[]
 	if len(req.Tools) > 0 || len(req.Functions) > 0 {
 		out.Tools = convertChatToolsToResponses(req.Tools, req.Functions)
+		if anthropicCache {
+			preserveChatToolCacheControls(req, out.Tools)
+		}
+	}
+	if hasChatWebSearchOptions(req.WebSearchOptions) && !hasResponsesWebSearchTool(out.Tools) {
+		out.Tools = append(out.Tools, ResponsesTool{Type: "web_search"})
 	}
 
 	// tool_choice: strings and Responses-shaped objects pass through; a named
@@ -117,7 +133,7 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 
 // convertChatMessagesToResponsesInput converts the Chat Completions messages
 // array into a Responses API input items array.
-func convertChatMessagesToResponsesInput(msgs []ChatMessage) ([]ResponsesInputItem, error) {
+func convertChatMessagesToResponsesInput(msgs []ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
 	var out []ResponsesInputItem
 	legacyIDs := legacyFunctionCallIDs{msgs: msgs}
 	for _, m := range msgs {
@@ -131,7 +147,7 @@ func convertChatMessagesToResponsesInput(msgs []ChatMessage) ([]ResponsesInputIt
 		case m.Role == "function" && m.ToolCallID == "":
 			m.ToolCallID = legacyIDs.claim(m.Name)
 		}
-		items, err := chatMessageToResponsesItems(m)
+		items, err := chatMessageToResponsesItems(m, anthropicCache)
 		if err != nil {
 			return nil, err
 		}
@@ -194,32 +210,32 @@ func (ids *legacyFunctionCallIDs) claim(name string) string {
 
 // chatMessageToResponsesItems converts a single ChatMessage into one or more
 // ResponsesInputItem values.
-func chatMessageToResponsesItems(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatMessageToResponsesItems(m ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
 	switch m.Role {
 	case "system", "developer":
-		return chatSystemToResponses(m)
+		return chatSystemToResponses(m, anthropicCache)
 	case "user":
-		return chatUserToResponses(m)
+		return chatUserToResponses(m, anthropicCache)
 	case "assistant":
-		return chatAssistantToResponses(m)
+		return chatAssistantToResponses(m, anthropicCache)
 	case "tool":
-		return chatToolToResponses(m)
+		return chatToolToResponses(m, anthropicCache)
 	case "function":
-		return chatFunctionToResponses(m)
+		return chatFunctionToResponses(m, anthropicCache)
 	default:
-		return chatUserToResponses(m)
+		return chatUserToResponses(m, anthropicCache)
 	}
 }
 
 // chatSystemToResponses converts a system or developer message, keeping its
 // role: the Responses API accepts both, and developer must not be demoted to
 // a user turn.
-func chatSystemToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatSystemToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
 	parsed, err := parseChatMessageContent(m.Content)
 	if err != nil {
 		return nil, err
 	}
-	content, err := marshalChatInputContent(parsed)
+	content, err := marshalChatInputContent(parsed, anthropicCache)
 	if err != nil {
 		return nil, err
 	}
@@ -228,12 +244,12 @@ func chatSystemToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 
 // chatUserToResponses converts a user message, handling both plain strings and
 // multi-modal content arrays.
-func chatUserToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatUserToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
 	parsed, err := parseChatMessageContent(m.Content)
 	if err != nil {
 		return nil, fmt.Errorf("parse user content: %w", err)
 	}
-	content, err := marshalChatInputContent(parsed)
+	content, err := marshalChatInputContent(parsed, anthropicCache)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +260,7 @@ func chatUserToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 // text content and tool_calls, the text is emitted as an assistant message
 // first, then each tool_call becomes a function_call item. If the content is
 // empty/nil and there are tool_calls, only function_call items are emitted.
-func chatAssistantToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatAssistantToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
 	var items []ResponsesInputItem
 	content := ""
 
@@ -268,6 +284,38 @@ func chatAssistantToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 
 	if content != "" {
 		parts := []ResponsesContentPart{{Type: "output_text", Text: content}}
+		if anthropicCache {
+			var original []json.RawMessage
+			if json.Unmarshal(m.Content, &original) == nil {
+				hasCache := false
+				for _, raw := range original {
+					var part ChatContentPart
+					if json.Unmarshal(raw, &part) == nil && part.CacheControl != nil {
+						hasCache = true
+					}
+				}
+				if hasCache {
+					parts = nil
+					if m.ReasoningContent != "" {
+						parts = append(parts, ResponsesContentPart{Type: "output_text", Text: "<thinking>" + m.ReasoningContent + "</thinking>"})
+					}
+					for _, raw := range original {
+						// Use the existing parser for reasoning and other supported
+						// assistant fragments; only their block boundary changes.
+						one, _ := json.Marshal([]json.RawMessage{raw})
+						text, err := parseAssistantContent(one)
+						if err != nil {
+							return nil, err
+						}
+						var part ChatContentPart
+						_ = json.Unmarshal(raw, &part)
+						if text != "" {
+							parts = append(parts, ResponsesContentPart{Type: "output_text", Text: text, CacheControl: part.CacheControl})
+						}
+					}
+				}
+			}
+		}
 		partsJSON, err := json.Marshal(parts)
 		if err != nil {
 			return nil, err
@@ -287,6 +335,9 @@ func chatAssistantToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 			Name:      tc.Function.Name,
 			Arguments: args,
 		})
+		if anthropicCache {
+			items[len(items)-1].CacheControl = tc.CacheControl
+		}
 	}
 
 	return items, nil
@@ -364,7 +415,7 @@ func parseAssistantContent(raw json.RawMessage) (string, error) {
 
 // chatToolToResponses converts a tool result message (role=tool) into a
 // function_call_output item.
-func chatToolToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatToolToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
 	output, err := parseChatContent(m.Content)
 	if err != nil {
 		return nil, err
@@ -372,18 +423,22 @@ func chatToolToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 	if output == "" {
 		output = "(empty)"
 	}
-	return []ResponsesInputItem{{
+	item := ResponsesInputItem{
 		Type:   "function_call_output",
 		CallID: m.ToolCallID,
 		Output: output,
-	}}, nil
+	}
+	if anthropicCache {
+		item.CacheControl = m.CacheControl
+	}
+	return []ResponsesInputItem{item}, nil
 }
 
 // chatFunctionToResponses converts a legacy function result message
 // (role=function) into a function_call_output item. ToolCallID holds the ID
 // assigned to the matching legacy call (see legacyFunctionCallIDs); without a
 // matching call the Name field is used as call_id.
-func chatFunctionToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatFunctionToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesInputItem, error) {
 	output, err := parseChatContent(m.Content)
 	if err != nil {
 		return nil, err
@@ -395,11 +450,15 @@ func chatFunctionToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 	if callID == "" {
 		callID = m.Name
 	}
-	return []ResponsesInputItem{{
+	item := ResponsesInputItem{
 		Type:   "function_call_output",
 		CallID: callID,
 		Output: output,
-	}}, nil
+	}
+	if anthropicCache {
+		item.CacheControl = m.CacheControl
+	}
+	return []ResponsesInputItem{item}, nil
 }
 
 // parseChatContent returns the string value of a ChatMessage Content field.
@@ -434,11 +493,11 @@ func parseChatMessageContent(raw json.RawMessage) (chatMessageContent, error) {
 	return chatMessageContent{}, fmt.Errorf("parse content as string or parts array")
 }
 
-func marshalChatInputContent(content chatMessageContent) (json.RawMessage, error) {
+func marshalChatInputContent(content chatMessageContent, anthropicCache bool) (json.RawMessage, error) {
 	if content.Text != nil {
 		return json.Marshal(*content.Text)
 	}
-	parts := convertChatContentPartsToResponses(content.Parts)
+	parts := convertChatContentPartsToResponsesWithCacheControl(content.Parts, anthropicCache)
 	if len(parts) == 0 {
 		// A nil slice marshals to JSON null, which the upstream Responses API
 		// rejects ("expected an array of objects or string, but got null").
@@ -448,9 +507,10 @@ func marshalChatInputContent(content chatMessageContent) (json.RawMessage, error
 	return json.Marshal(parts)
 }
 
-func convertChatContentPartsToResponses(parts []ChatContentPart) []ResponsesContentPart {
+func convertChatContentPartsToResponsesWithCacheControl(parts []ChatContentPart, anthropicCache bool) []ResponsesContentPart {
 	var responseParts []ResponsesContentPart
 	for _, p := range parts {
+		before := len(responseParts)
 		switch p.Type {
 		case "text":
 			if p.Text != "" || len(p.PromptCacheBreakpoint) > 0 {
@@ -484,6 +544,9 @@ func convertChatContentPartsToResponses(parts []ChatContentPart) []ResponsesCont
 					FileID:                p.FileID,
 				})
 			}
+		}
+		if anthropicCache && len(responseParts) > before {
+			responseParts[len(responseParts)-1].CacheControl = p.CacheControl
 		}
 	}
 	return responseParts
@@ -538,8 +601,12 @@ func convertChatToolsToResponses(tools []ChatTool, functions []ChatFunction) []R
 			})
 			continue
 		}
-		if toolType == "web_search" || toolType == "code_execution" {
-			out = append(out, ResponsesTool{Type: toolType})
+		if strings.HasPrefix(toolType, "web_search") || toolType == "google_search" || toolType == "code_execution" {
+			if strings.HasPrefix(toolType, "web_search") || toolType == "google_search" {
+				out = append(out, ResponsesTool{Type: "web_search"})
+			} else {
+				out = append(out, ResponsesTool{Type: toolType})
+			}
 			continue
 		}
 		// DeepSeek server tools keep their declaration shape in the Responses
@@ -574,6 +641,21 @@ func convertChatToolsToResponses(tools []ChatTool, functions []ChatFunction) []R
 	}
 
 	return out
+}
+
+func hasChatWebSearchOptions(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	return len(trimmed) > 0 && trimmed != "null" && strings.HasPrefix(trimmed, "{")
+}
+
+func hasResponsesWebSearchTool(tools []ResponsesTool) bool {
+	for _, t := range tools {
+		toolType := strings.ToLower(strings.TrimSpace(t.Type))
+		if strings.HasPrefix(toolType, "web_search") || toolType == "google_search" {
+			return true
+		}
+	}
+	return false
 }
 
 func defaultStrictFalse(src *bool) *bool {

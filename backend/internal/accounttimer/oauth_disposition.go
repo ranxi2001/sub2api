@@ -171,7 +171,8 @@ func oauthDispositionDecision(ctx context.Context, tx *sql.Tx, t Task, now time.
     AND NOT EXISTS(SELECT 1 FROM settings runtime WHERE runtime.key='smart_ops_oauth_pool_runtime'
      AND runtime.value::jsonb->>'revision'=config.value::jsonb->>'revision'
      AND runtime.value::jsonb->>'active'='false'
-     AND runtime.value::jsonb->>'phase' IN ('watching','waiting_recovery')
+     AND runtime.value::jsonb->>'recovery_ready'='true'
+     AND runtime.value::jsonb->>'phase'='waiting_recovery'
      AND (runtime.value::jsonb->'observation'->>'at')::timestamptz>$1::timestamptz-interval '45 seconds'))`, now).Scan(&held)
 			if err != nil {
 				return "", err

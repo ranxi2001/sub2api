@@ -157,6 +157,12 @@ func TestOAuth429WorkerIndependentPair(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, a, _ := oauth429Fixture(t, tc.history)
+			if tc.applied {
+				// Reproduce the disjoint initial whitelist seen on real OAuth imports.
+				_, err := integrationDB.ExecContext(t.Context(), `UPDATE accounts SET credentials=credentials||
+ '{"model_mapping":{"gpt-6-astra":"gpt-6-astra"},"model_mapping_mode":"whitelist","oauth_initial_selected_models":["gpt-6-astra"]}'::jsonb WHERE id=$1`, a.ID)
+				require.NoError(t, err)
+			}
 			runner, calls, upstream := oauth429Runner(t, repo, tc.answers)
 			oauth429Prime(t, repo, a.ID, "gpt-6-astra")
 			before, err := repo.GetByID(t.Context(), a.ID)
@@ -193,6 +199,8 @@ func TestOAuth429WorkerIndependentPair(t *testing.T) {
 				require.False(t, candidate.IsModelSupported("gpt-6-astra"))
 				require.True(t, candidate.IsModelSupported("gpt-6-luna"))
 				require.Equal(t, "whitelist", after.Credentials["model_mapping_mode"])
+				require.Equal(t, map[string]any{"gpt-6-luna": "gpt-6-luna"}, after.Credentials["model_mapping"])
+				require.NotContains(t, after.Credentials, service.OAuthInitialModelSelectionKey)
 			} else {
 				require.Equal(t, before.Credentials, after.Credentials)
 			}

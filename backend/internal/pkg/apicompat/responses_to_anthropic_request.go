@@ -225,8 +225,10 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 
 func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw json.RawMessage, preserveThinking bool, opts ResponsesToAnthropicOptions) (json.RawMessage, []AnthropicMessage, error) {
 	var systemParts []string
+	var systemBlocks []AnthropicContentBlock
 	if strings.TrimSpace(instructions) != "" {
 		systemParts = append(systemParts, strings.TrimSpace(instructions))
+		systemBlocks = append(systemBlocks, AnthropicContentBlock{Type: "text", Text: strings.TrimSpace(instructions)})
 	}
 
 	// Try as plain string input.
@@ -263,6 +265,7 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 			text := extractTextFromContent(item.Content)
 			if text != "" {
 				systemParts = append(systemParts, text)
+				systemBlocks = append(systemBlocks, responsesSystemCacheBlocks(item.Content)...)
 			}
 
 		case item.Type == "function_call":
@@ -272,10 +275,11 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 				input = json.RawMessage(item.Arguments)
 			}
 			block := AnthropicContentBlock{
-				Type:  "tool_use",
-				ID:    fromResponsesCallIDToAnthropic(item.CallID),
-				Name:  item.Name,
-				Input: input,
+				Type:         "tool_use",
+				ID:           fromResponsesCallIDToAnthropic(item.CallID),
+				Name:         item.Name,
+				Input:        input,
+				CacheControl: item.CacheControl,
 			}
 			blockJSON, _ := json.Marshal([]AnthropicContentBlock{block})
 			messages = append(messages, AnthropicMessage{
@@ -290,9 +294,10 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 				return nil, nil, err
 			}
 			block := AnthropicContentBlock{
-				Type:      "tool_result",
-				ToolUseID: fromResponsesCallIDToAnthropic(item.CallID),
-				Content:   contentJSON,
+				Type:         "tool_result",
+				ToolUseID:    fromResponsesCallIDToAnthropic(item.CallID),
+				Content:      contentJSON,
+				CacheControl: item.CacheControl,
 			}
 			blockJSON, _ := json.Marshal([]AnthropicContentBlock{block})
 			messages = append(messages, AnthropicMessage{
@@ -384,10 +389,7 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 	messages = normalizeAnthropicToolPairing(messages)
 	messages = mergeConsecutiveMessages(messages)
 
-	var system json.RawMessage
-	if len(systemParts) > 0 {
-		system, _ = json.Marshal(strings.Join(systemParts, "\n\n"))
-	}
+	system := marshalAnthropicSystemCache(systemParts, systemBlocks)
 
 	return system, messages, nil
 }
@@ -409,7 +411,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, opts Res
 			switch part.Type {
 			case "input_text", "output_text", "text":
 				if part.Text != "" {
-					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text})
+					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text, CacheControl: part.CacheControl})
 				}
 			case "input_image", "input_file":
 				if part.Type == "input_file" && !opts.StrictMedia && (!opts.PreserveFileIDs || part.FileID == "") {
@@ -421,6 +423,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, opts Res
 					return nil, err
 				}
 				if block != nil {
+					block.CacheControl = part.CacheControl
 					blocks = append(blocks, *block)
 				}
 			}
@@ -631,8 +634,9 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage, opts ResponsesT
 		case "input_text", "text":
 			if p.Text != "" {
 				blocks = append(blocks, AnthropicContentBlock{
-					Type: "text",
-					Text: p.Text,
+					Type:         "text",
+					Text:         p.Text,
+					CacheControl: p.CacheControl,
 				})
 			}
 		case "input_image", "input_file":
@@ -641,6 +645,7 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage, opts ResponsesT
 				return nil, err
 			}
 			if block != nil {
+				block.CacheControl = p.CacheControl
 				blocks = append(blocks, *block)
 			}
 		}
@@ -677,8 +682,9 @@ func convertResponsesAssistantToAnthropicContent(raw json.RawMessage) (json.RawM
 		case "output_text", "text":
 			if p.Text != "" {
 				blocks = append(blocks, AnthropicContentBlock{
-					Type: "text",
-					Text: p.Text,
+					Type:         "text",
+					Text:         p.Text,
+					CacheControl: p.CacheControl,
 				})
 			}
 		}
@@ -749,25 +755,25 @@ func parseContentBlocks(raw json.RawMessage) []AnthropicContentBlock {
 func convertResponsesToAnthropicTools(tools []ResponsesTool) []AnthropicTool {
 	var out []AnthropicTool
 	for _, t := range tools {
-		switch t.Type {
-		case "deepseek_web_search", "deepseek_read_url":
+		switch {
+		case t.Type == "deepseek_web_search", t.Type == "deepseek_read_url":
 			name := t.Name
 			if name == "" {
 				name = t.Type // Messages requires a name for a server tool.
 			}
 			out = append(out, AnthropicTool{Type: t.Type, Name: name, deepSeekDeclaration: t.deepSeekDeclaration})
-		case "web_search", "google_search", "web_search_20250305":
+		case strings.HasPrefix(t.Type, "web_search"), t.Type == "google_search":
 			out = append(out, AnthropicTool{
 				Type: "web_search_20250305",
 				Name: "web_search",
 			})
-		case "function":
+		case t.Type == "function":
 			out = append(out, AnthropicTool{
 				Name:        t.Name,
 				Description: t.Description,
 				InputSchema: normalizeAnthropicInputSchema(t.Parameters),
 			})
-		case "custom":
+		case t.Type == "custom":
 			out = append(out, AnthropicTool{
 				Name:        t.Name,
 				Description: t.Description,
@@ -782,6 +788,7 @@ func convertResponsesToAnthropicTools(tools []ResponsesTool) []AnthropicTool {
 				InputSchema: normalizeAnthropicInputSchema(t.Parameters),
 			})
 		}
+		out[len(out)-1].CacheControl = t.CacheControl
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -43,7 +44,7 @@ func (r *initialAdmissionRepo) GetOpenAITurnAdmission(ctx context.Context, id in
 	return a, nil, err
 }
 
-func newInitialAdmissionHandler(t *testing.T, repo *initialAdmissionRepo, upstream service.HTTPUpstream) *OpenAIGatewayHandler {
+func newInitialAdmissionHandler(t *testing.T, repo *initialAdmissionRepo, upstream service.HTTPUpstream, options ...service.OpenAIGatewayOption) *OpenAIGatewayHandler {
 	t.Helper()
 	for id := int64(1); id <= 2; id++ {
 		repo.accounts = append(repo.accounts, service.Account{
@@ -57,13 +58,89 @@ func newInitialAdmissionHandler(t *testing.T, repo *initialAdmissionRepo, upstre
 	repo.slots = &helperConcurrencyCacheStub{accountSeq: []bool{true, true, true}}
 	concurrency := service.NewConcurrencyService(repo.slots)
 	gw := service.NewOpenAIGatewayService(repo, nil, nil, nil, nil, nil, nil, nil, cfg,
-		nil, concurrency, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
+		nil, concurrency, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil, options...)
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
 	h := NewOpenAIGatewayHandler(gw, concurrency, billing,
 		service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
 	h.maxAccountSwitches = 2
 	return h
+}
+
+type issue1232ExpiryRPM struct {
+	service.RPMCache
+	expire   func()
+	acquires int
+}
+
+func (r *issue1232ExpiryRPM) GetRPM(context.Context, int64) (int, error) {
+	return 0, nil
+}
+
+func (r *issue1232ExpiryRPM) GetRPMBatch(_ context.Context, ids []int64) (map[int64]int, error) {
+	counts := make(map[int64]int, len(ids))
+	for _, id := range ids {
+		counts[id] = 0
+	}
+	return counts, nil
+}
+
+func (r *issue1232ExpiryRPM) TryAcquireRPM(context.Context, int64, int) (bool, int, time.Time, error) {
+	r.acquires++
+	r.expire()
+	return true, 1, time.Now().Add(time.Minute), nil
+}
+
+func TestIssue1232ResponsesProxyExpiresAfterSlotBeforeForward(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &initialAdmissionRepo{}
+	upstream := &excelBPSFailoverUpstream{answer: func(int) *http.Response {
+		t.Error("local proxy expiry must not reach the network")
+		return excelBPSCompleted()
+	}}
+	rpm := &issue1232ExpiryRPM{}
+	h := newInitialAdmissionHandler(t, repo, upstream, service.WithOpenAIRPMCache(rpm))
+	proxyID := int64(1232)
+	expires := time.Now().Add(time.Hour)
+	proxy := &service.Proxy{ID: proxyID, Protocol: "http", Host: "8.8.8.8", Port: 8080,
+		Status: service.StatusActive, FallbackMode: service.FallbackModeNone, ExpiresAt: &expires}
+	for i := range repo.accounts {
+		repo.accounts[i].ProxyID = &proxyID
+		repo.accounts[i].Proxy = proxy
+		repo.accounts[i].Extra = map[string]any{service.OAuthInitialProxyRequiredExtraKey: true, "base_rpm": 100}
+		require.NoError(t, repo.accounts[i].ValidateInitialProxy())
+	}
+	peerID := proxyID + 1
+	peer := *proxy
+	peer.ID = peerID
+	repo.accounts[1].ProxyID, repo.accounts[1].Proxy = &peerID, &peer
+	rpm.expire = func() {
+		// Strict RPM admission runs AFTER the selected account's slot terminal
+		// check and BEFORE Forward. Expire the same hydrated proxy snapshot.
+		repo.slots.mu.Lock()
+		acquired := repo.slots.accountAcquireCalls
+		repo.slots.mu.Unlock()
+		require.Equal(t, 1, acquired, "must acquire the account slot first")
+		require.Empty(t, repo.initialReads, "Forward must not have started")
+		past := time.Now().Add(-time.Second)
+		proxy.ExpiresAt = &past
+	}
+	c, rec := newExcelBPSFailoverTestContext(context.Background(), false)
+	h.Responses(c)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "OAUTH_PROXY_CONFIGURATION_ERROR")
+	require.NotContains(t, rec.Body.String(), "Upstream request failed")
+	require.Empty(t, upstream.calls(), "no retry or fallback may send")
+	require.Equal(t, 1, rpm.acquires, "must not retry admission or switch accounts")
+	require.Empty(t, repo.initialReads, "Forward must reject before its next admission read")
+	require.NoError(t, repo.accounts[1].ValidateInitialProxy(), "peer remains healthy but must not be selected")
+	repo.slots.mu.Lock()
+	acquired, released := repo.slots.accountAcquireCalls, repo.slots.accountReleaseCalls
+	repo.slots.mu.Unlock()
+	require.Equal(t, 1, acquired)
+	require.Equal(t, acquired, released)
+	_, upstreamEvent := c.Get(service.OpsUpstreamErrorsKey)
+	require.False(t, upstreamEvent, "local rejection must not fabricate an upstream event")
 }
 
 func TestOpenAIInitialAdmissionReselectsBeforeSending(t *testing.T) {

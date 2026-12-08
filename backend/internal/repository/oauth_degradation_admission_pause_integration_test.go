@@ -20,14 +20,19 @@ func TestOAuthDegradationNativePauseSurvivesAdmissionPass(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
-			repo, _ := degradationPolicyFixture(t)
+			repo, cfg := degradationPolicyFixture(t)
+			cfg.DegradationAction.Models = []string{}
+			policy, err := json.Marshal(cfg)
+			require.NoError(t, err)
+			_, err = integrationDB.ExecContext(ctx, "UPDATE settings SET value=$2 WHERE key=$1", service.SettingKeyOAuthAutoConfig, string(policy))
+			require.NoError(t, err)
 			f := newAdmissionFixture(t)
 			recordDegradationHTTPPressure(f.account.ID)
 			t.Cleanup(func() {
 				_, _ = integrationDB.Exec(`DELETE FROM account_auto_config_events WHERE account_id=$1`, f.account.ID)
 			})
-			// The selected Luna scope has no intersection with this existing map.
-			_, err := integrationDB.ExecContext(ctx, `UPDATE accounts SET schedulable=true,
+			// An explicitly empty replacement list still pauses scheduling.
+			_, err = integrationDB.ExecContext(ctx, `UPDATE accounts SET schedulable=true,
  credentials='{"model_mapping":{"gpt-6-astra":"gpt-6-astra"}}'::jsonb WHERE id=$1`, f.account.ID)
 			require.NoError(t, err)
 			_, err = integrationDB.ExecContext(ctx, `UPDATE scheduled_test_plans SET updated_at=NOW()-INTERVAL '2 hours' WHERE id=$1`, f.plan.ID)
