@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,6 +70,9 @@ func TestDomesticPricingOfficialBaselineAndOfflineFallback(t *testing.T) {
 	require.Nil(t, domesticDefaultPricing("minimax-m30"))
 	require.Nil(t, domesticDefaultPricing("vendor/minimax-m3"))
 	require.Nil(t, domesticDefaultPricing("kimi-k2.8"), "unverified supplier spelling is not a new official alias")
+	glm, ok := domain.LookupPlatform(PlatformZhipu)
+	require.True(t, ok)
+	require.Contains(t, s.ListModelNamesForPlatform(glm), "glm-5.3-flashx")
 }
 
 func TestDomesticPricingOperatorOverridesAndReload(t *testing.T) {
