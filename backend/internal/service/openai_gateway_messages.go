@@ -1625,6 +1625,17 @@ func copyOpenAIUsageFromResponsesUsage(usage *apicompat.ResponsesUsage, observed
 	}
 	if len(observed) > 0 {
 		result.cacheReadMediaObserved = observed[0].cacheReadMediaObserved
+		// The typed Responses DTO retains the write total but not its lifetime
+		// breakdown. Keep a validated breakdown from the same raw terminal usage
+		// instead of silently charging a 12h write at the legacy write rate.
+		previous := observed[0]
+		if result.CacheCreationInputTokens > 0 && previous.CacheCreationInputTokens == result.CacheCreationInputTokens &&
+			previous.CacheCreation30mInputTokens >= 0 && previous.CacheCreation12hInputTokens >= 0 &&
+			previous.CacheCreation30mInputTokens <= result.CacheCreationInputTokens &&
+			previous.CacheCreation12hInputTokens == result.CacheCreationInputTokens-previous.CacheCreation30mInputTokens {
+			result.CacheCreation30mInputTokens = previous.CacheCreation30mInputTokens
+			result.CacheCreation12hInputTokens = previous.CacheCreation12hInputTokens
+		}
 	}
 	if usage.InputTokensDetails != nil {
 		result.CacheReadInputTokens = usage.InputTokensDetails.CachedTokens

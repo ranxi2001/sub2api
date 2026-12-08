@@ -40,7 +40,7 @@ func TestGPT62ChatCachePrefixAndUsage(t *testing.T) {
 							}
 							wire, err := json.Marshal(body)
 							require.NoError(t, err)
-							sse := `data: {"type":"response.completed","response":{"id":"resp_cache","model":"` + model + `","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1000,"output_tokens":10,"input_tokens_details":{"cached_tokens":200,"cache_write_tokens":300}}}}` + "\n\n"
+							sse := `data: {"type":"response.completed","response":{"id":"resp_cache","model":"` + model + `","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1000,"output_tokens":10,"input_tokens_details":{"cached_tokens":200,"cache_write_tokens":300,"cache_write_tokens_details":{"ttl_30m_tokens":0,"ttl_12h_tokens":300}}}}}` + "\n\n"
 							upstream := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(sse))}}
 							svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
 							account := &Account{ID: 1, Platform: PlatformOpenAI, Type: accountType, Concurrency: 1, Credentials: map[string]any{"api_key": "fixture-key", "access_token": "fixture-token", "chatgpt_account_id": "fixture-account", "base_url": "https://api.openai.com"}}
@@ -63,6 +63,8 @@ func TestGPT62ChatCachePrefixAndUsage(t *testing.T) {
 							require.True(t, gjson.GetBytes(upstream.lastBody, "stream").Bool())
 							require.Equal(t, 200, result.Usage.CacheReadInputTokens)
 							require.Equal(t, 300, result.Usage.CacheCreationInputTokens)
+							require.Equal(t, 300, result.Usage.CacheCreation12hInputTokens)
+							require.Zero(t, result.Usage.CacheCreation30mInputTokens)
 							require.Contains(t, rec.Body.String(), `"cached_tokens":200`)
 							require.Contains(t, rec.Body.String(), `"cache_write_tokens":300`)
 							if stream {
