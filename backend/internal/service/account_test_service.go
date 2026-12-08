@@ -423,6 +423,31 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 			return s.sendErrorAndEnd(c, "Independent test target route is unavailable")
 		}
 	}
+	// The admin URL is not an inference capability. Select the same durable
+	// registration as Responses before inspecting protocol flags or credentials.
+	// Unsupported managed modes must fail closed instead of probing the parent.
+	if account.Platform == PlatformOpenAI {
+		gateway := s.openaiGatewayService
+		if gateway == nil {
+			gateway = &OpenAIGatewayService{}
+		}
+		probeRequest := c.Request.Clone(ctx)
+		if probeRequest.URL == nil {
+			// Background quality jobs carry headers/context without an HTTP URL.
+			probeRequest.URL = &url.URL{}
+		}
+		probeCtx := &gin.Context{Request: probeRequest}
+		probeCtx.Request.URL.Path = "/v1/responses"
+		model := firstNonEmptyString(modelID, openai.DefaultTestModel)
+		if isOpenAIImageModel(account.GetMappedModel(model)) || account.AllowsExtraImageModel(model) {
+			probeCtx.Request.URL.Path = "/v1/images/generations"
+		}
+		selected, err := gateway.prepareAuthConnection(ctx, probeCtx, account, account, model)
+		if err != nil {
+			return s.sendErrorAndEnd(c, err.Error())
+		}
+		account = selected
+	}
 	bindAccountTestPlatform(c, account)
 	if account.gatewayProtocolsPending() {
 		return s.testGatewayAccountConnection(c, account, modelID, prompt, mode, testOpts)
@@ -1244,7 +1269,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		}
 		// Only an actual own-credential OAuth response can count toward rule
 		// cleanup. BPS, SIWC, borrowed credentials and acquisition failures do not.
-		if resp.StatusCode == http.StatusUnauthorized && isOAuth && credentialAccount.ID == account.ID && authToken != "" && req.Header.Get("Authorization") == "Bearer "+authToken && !IsAstraSourceAcquisition(ctx) && !aiRecoveryProbe {
+		if resp.StatusCode == http.StatusUnauthorized && account.AuthConnectionID == "" && isOAuth && credentialAccount.ID == account.ID && authToken != "" && req.Header.Get("Authorization") == "Bearer "+authToken && !IsAstraSourceAcquisition(ctx) && !aiRecoveryProbe {
 			if options, ok := pelicanTestOptionsFromContext(ctx); ok && options.directOAuth401 != nil && options.nativeOAuthTransport != nil && *options.nativeOAuthTransport {
 				*options.directOAuth401 = true
 				if options.directOAuthRevoked401 != nil {
@@ -1253,7 +1278,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 			}
 		}
 		// 401 Unauthorized: 标记账号为永久错误
-		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil && !IsAstraSourceAcquisition(ctx) && !aiRecoveryProbe && !IsGatewayAccountTest(ctx) {
+		if resp.StatusCode == http.StatusUnauthorized && account.AuthConnectionID == "" && s.accountRepo != nil && !IsAstraSourceAcquisition(ctx) && !aiRecoveryProbe && !IsGatewayAccountTest(ctx) {
 			errMsg := fmt.Sprintf("Authentication failed (401): %s", string(body))
 			if !isOAuth429Execution(ctx) {
 				_ = s.accountRepo.SetError(ctx, account.ID, errMsg)
@@ -1287,6 +1312,10 @@ func (s *AccountTestService) testResponsesGatewayAccountConnection(c *gin.Contex
 	probe := httptest.NewRecorder()
 	probeCtx, _ := gin.CreateTestContext(probe)
 	probeCtx.Request = c.Request.Clone(s.withBPSTestEvidence(c.Request.Context(), c))
+	if probeCtx.Request.URL == nil {
+		probeCtx.Request.URL = &url.URL{}
+	}
+	probeCtx.Request.URL.Path = "/v1/responses"
 	if probeCtx.Request.Header == nil {
 		probeCtx.Request.Header = make(http.Header)
 	}
