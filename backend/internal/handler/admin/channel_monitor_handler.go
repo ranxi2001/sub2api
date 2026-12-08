@@ -42,6 +42,7 @@ type channelMonitorCreateRequest struct {
 	Name             string            `json:"name" binding:"required,max=100"`
 	Provider         string            `json:"provider" binding:"required,oneof=openai anthropic gemini grok antigravity kimi zhipu deepseek minimax opencode_go ollama_cloud"`
 	APIMode          string            `json:"api_mode" binding:"omitempty,oneof=chat_completions responses"`
+	Stream           *bool             `json:"stream"`
 	Endpoint         string            `json:"endpoint" binding:"omitempty,max=500"`
 	APIKey           string            `json:"api_key" binding:"omitempty,max=2000"`
 	PrimaryModel     string            `json:"primary_model" binding:"max=200"`
@@ -66,6 +67,7 @@ type channelMonitorUpdateRequest struct {
 	Name             *string            `json:"name" binding:"omitempty,max=100"`
 	Provider         *string            `json:"provider" binding:"omitempty,oneof=openai anthropic gemini grok antigravity kimi zhipu deepseek minimax opencode_go ollama_cloud"`
 	APIMode          *string            `json:"api_mode" binding:"omitempty,oneof=chat_completions responses"`
+	Stream           *bool              `json:"stream"`
 	Endpoint         *string            `json:"endpoint" binding:"omitempty,max=500"`
 	APIKey           *string            `json:"api_key" binding:"omitempty,max=2000"`
 	PrimaryModel     *string            `json:"primary_model" binding:"omitempty,max=200"`
@@ -90,6 +92,7 @@ type channelMonitorResponse struct {
 	Name                string                               `json:"name"`
 	Provider            string                               `json:"provider"`
 	APIMode             string                               `json:"api_mode"`
+	Stream              bool                                 `json:"stream"`
 	Endpoint            string                               `json:"endpoint"`
 	APIKeyMasked        string                               `json:"api_key_masked"`
 	APIKeyDecryptFailed bool                                 `json:"api_key_decrypt_failed"`
@@ -166,6 +169,7 @@ func channelMonitorToResponse(m *service.ChannelMonitor) *channelMonitorResponse
 		Name:                m.Name,
 		Provider:            m.Provider,
 		APIMode:             m.APIMode,
+		Stream:              m.Stream,
 		Endpoint:            m.Endpoint,
 		APIKeyMasked:        maskAPIKey(m.APIKey),
 		APIKeyDecryptFailed: m.APIKeyDecryptFailed,
@@ -339,6 +343,7 @@ func (h *ChannelMonitorHandler) Create(c *gin.Context) {
 		Name:             req.Name,
 		Provider:         req.Provider,
 		APIMode:          req.APIMode,
+		Stream:           req.Stream != nil && *req.Stream,
 		Endpoint:         req.Endpoint,
 		APIKey:           req.APIKey,
 		PrimaryModel:     req.PrimaryModel,
@@ -435,6 +440,7 @@ func (h *ChannelMonitorHandler) Update(c *gin.Context) {
 		Name:             req.Name,
 		Provider:         req.Provider,
 		APIMode:          req.APIMode,
+		Stream:           req.Stream,
 		Endpoint:         req.Endpoint,
 		APIKey:           req.APIKey,
 		PrimaryModel:     req.PrimaryModel,

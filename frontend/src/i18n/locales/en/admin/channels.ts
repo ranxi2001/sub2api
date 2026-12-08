@@ -730,6 +730,8 @@ export default {
         apiModeChatCompletionsHint: 'Use /v1/chat/completions with messages; works for most compatible providers.',
         apiModeResponses: 'Responses API',
         apiModeResponsesHint: 'Use /v1/responses with default instructions + input; best for self-check/Codex paths.',
+        streamProbe: 'Streaming probe',
+        streamProbeHint: 'Send the probe with stream=true and read the SSE reply. Needed by upstreams that reject non-stream requests (they answer 400 and the channel looks down). Only affects OpenAI-compatible providers; chat_completions and responses are both supported.',
         endpoint: 'Endpoint',
         endpointPlaceholder: 'https://api.example.com',
         useCurrentDomain: 'Use current service',

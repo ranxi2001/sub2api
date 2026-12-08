@@ -56,6 +56,12 @@ func (ChannelMonitor) Fields() []ent.Field {
 			Default("chat_completions").
 			MaxLen(32).
 			Comment("OpenAI request protocol: chat_completions or responses; non-OpenAI uses chat_completions"),
+		// stream: 探活请求是否以流式（SSE）发出。
+		// 部分上游只实现流式（例如只支持流的 Responses 兼容实现），非流式请求会被
+		// 直接拒绝；开启后探测体带 stream=true，回包按 SSE 解析文本。
+		field.Bool("stream").
+			Default(false).
+			Comment("probe request uses streaming (SSE); needed by upstreams that reject non-stream requests"),
 		// endpoint: 探活模式必填（service 层校验）；quota 模式存空串
 		// （列保持 NOT NULL，去掉 NotEmpty 校验器即可）。
 		field.String("endpoint").
