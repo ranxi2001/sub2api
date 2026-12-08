@@ -996,14 +996,45 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 			return cost
 		}
 	}
+	// Legacy flat and per-model video prices only support 480p/720p/1080p.
+	// Let an exact compatible 4k channel tier reach unified billing instead of
+	// being normalized to a legacy group tier. Keep the fallback unchanged when
+	// no exact channel tier is configured.
+	preferChannelTier := false
+	if resolution == "4k" && resolved != nil && resolved.Source == PricingSourceChannel &&
+		(resolved.Mode == BillingModePerRequest || resolved.Mode == BillingModeImage || resolved.Mode == BillingModeVideo) {
+		for _, tier := range resolved.RequestTiers {
+			if tier.TierLabel == resolution && tier.PerRequestPrice != nil {
+				preferChannelTier = true
+				break
+			}
+		}
+	}
 	groupConfig := videoPriceConfigFromAPIKey(apiKey)
-	if apiKeyHasConfiguredVideoPrice(apiKey, billingModel, resolution) {
+	if !preferChannelTier && apiKeyHasConfiguredVideoPrice(apiKey, billingModel, resolution) {
 		return s.billingService.calculateVideoCost(billingModel, resolution, videoCount, durationSeconds, groupConfig, multiplier)
 	}
 	if refreshed := s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey); refreshed != apiKey {
 		apiKey = refreshed
 		groupConfig = videoPriceConfigFromAPIKey(apiKey)
-		if apiKeyHasConfiguredVideoPrice(apiKey, billingModel, resolution) {
+		if preferChannelTier {
+			// A refreshed unified group video card still precedes the channel tier.
+			// Reusing the earlier channel resolution would hide this override.
+			freshPricing := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey)
+			if freshPricing != nil && freshPricing.Source == PricingSourceGroup && freshPricing.Mode == BillingModeVideo {
+				gid := apiKey.Group.ID
+				cost, err := s.billingService.CalculateCostUnified(CostInput{
+					Ctx: ctx, Model: billingModel, GroupID: &gid, Group: apiKey.Group,
+					UsageUnits: float64(videoCount * durationSeconds), SizeTier: resolution,
+					RateMultiplier: multiplier, Resolver: s.resolver, Resolved: freshPricing,
+					ReasoningEffort: optionalStringValue(result.ReasoningEffort),
+				})
+				if err == nil {
+					return cost
+				}
+			}
+		}
+		if !preferChannelTier && apiKeyHasConfiguredVideoPrice(apiKey, billingModel, resolution) {
 			return s.billingService.calculateVideoCost(billingModel, resolution, videoCount, durationSeconds, groupConfig, multiplier)
 		}
 	}
