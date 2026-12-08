@@ -507,10 +507,6 @@ func marshalChatInputContent(content chatMessageContent, anthropicCache bool) (j
 	return json.Marshal(parts)
 }
 
-func convertChatContentPartsToResponses(parts []ChatContentPart) []ResponsesContentPart {
-	return convertChatContentPartsToResponsesWithCacheControl(parts, false)
-}
-
 func convertChatContentPartsToResponsesWithCacheControl(parts []ChatContentPart, anthropicCache bool) []ResponsesContentPart {
 	var responseParts []ResponsesContentPart
 	for _, p := range parts {
