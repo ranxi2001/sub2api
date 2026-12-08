@@ -1017,6 +1017,23 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 	if refreshed := s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey); refreshed != apiKey {
 		apiKey = refreshed
 		groupConfig = videoPriceConfigFromAPIKey(apiKey)
+		if preferChannelTier {
+			// A refreshed unified group video card still precedes the channel tier.
+			// Reusing the earlier channel resolution would hide this override.
+			freshPricing := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey)
+			if freshPricing != nil && freshPricing.Source == PricingSourceGroup && freshPricing.Mode == BillingModeVideo {
+				gid := apiKey.Group.ID
+				cost, err := s.billingService.CalculateCostUnified(CostInput{
+					Ctx: ctx, Model: billingModel, GroupID: &gid, Group: apiKey.Group,
+					UsageUnits: float64(videoCount * durationSeconds), SizeTier: resolution,
+					RateMultiplier: multiplier, Resolver: s.resolver, Resolved: freshPricing,
+					ReasoningEffort: optionalStringValue(result.ReasoningEffort),
+				})
+				if err == nil {
+					return cost
+				}
+			}
+		}
 		if !preferChannelTier && apiKeyHasConfiguredVideoPrice(apiKey, billingModel, resolution) {
 			return s.billingService.calculateVideoCost(billingModel, resolution, videoCount, durationSeconds, groupConfig, multiplier)
 		}

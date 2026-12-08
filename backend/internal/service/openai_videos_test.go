@@ -459,7 +459,7 @@ func TestOpenAIVideoLegacyGroupPricePriority(t *testing.T) {
 }
 
 func TestOpenAIVideo4KPricingBoundaries(t *testing.T) {
-	for _, name := range []string{"group_4k_override", "no_channel_4k", "native_xai_4k"} {
+	for _, name := range []string{"group_4k_override", "fresh_group_4k_override", "no_channel_4k", "native_xai_4k"} {
 		t.Run(name, func(t *testing.T) {
 			legacy, fourK, groupFourK := 0.11, 6.03, 2.5
 			tiers := []PricingInterval{{TierLabel: "4k", PerRequestPrice: &fourK}}
@@ -477,23 +477,66 @@ func TestOpenAIVideo4KPricingBoundaries(t *testing.T) {
 				VideoCount: 2, VideoDurationSeconds: 30, VideoResolution: "4k",
 			}
 			wantTotal, wantActual := 6.6, 8.25
-			if name == "group_4k_override" {
+			var repo *openAIVideoPricingRefreshRepo
+			if name == "group_4k_override" || name == "fresh_group_4k_override" {
 				key.Group.ModelPricing = []ChannelModelPricing{{
 					Platform: PlatformOpenAI, Models: []string{"seedance-2.5"}, BillingMode: BillingModeVideo,
 					Intervals: []PricingInterval{{TierLabel: "4k", PerRequestPrice: &groupFourK}},
 				}}
 				wantTotal, wantActual = 150, 187.5
+				if name == "fresh_group_4k_override" {
+					repo = &openAIVideoPricingRefreshRepo{group: key.Group}
+					svc.channelService.groupRepo = repo
+					key.Group = &Group{ID: *key.GroupID, Platform: PlatformOpenAI}
+				}
 			} else if name == "native_xai_4k" {
 				result.ResponseID = "legacy-xai-task"
 				wantTotal, wantActual = 3.3, 4.125
 			}
+			originalGroup := key.Group
 
 			cost := svc.calculateOpenAIVideoCost(context.Background(), model, key, result, 1.25)
 
 			require.InDelta(t, wantTotal, cost.TotalCost, 1e-9)
 			require.InDelta(t, wantActual, cost.ActualCost, 1e-9)
+			require.Same(t, originalGroup, key.Group)
+			if repo != nil {
+				require.Equal(t, 1, repo.calls)
+				require.Empty(t, key.Group.ModelPricing)
+				require.Nil(t, key.Group.VideoPrice480P)
+			}
 		})
 	}
+}
+
+func TestOpenAIRecordUsageCostFreshGroup4KOverride(t *testing.T) {
+	legacy, fourK, groupFourK := 0.11, 6.03, 2.5
+	svc, key := newOpenAIVideoTierPricingServiceForTest("seedance-2.5", BillingModeVideo,
+		[]PricingInterval{{TierLabel: "4k", PerRequestPrice: &fourK}})
+	originalGroup := key.Group
+	repo := &openAIVideoPricingRefreshRepo{group: &Group{
+		ID: *key.GroupID, Platform: PlatformOpenAI, VideoPrice480P: &legacy,
+		ModelPricing: []ChannelModelPricing{{
+			Platform: PlatformOpenAI, Models: []string{"seedance-2.5"}, BillingMode: BillingModeVideo,
+			Intervals: []PricingInterval{{TierLabel: "4k", PerRequestPrice: &groupFourK}},
+		}},
+	}}
+	svc.channelService.groupRepo = repo
+	result := &OpenAIForwardResult{
+		ResponseID: openAIVideoTaskPrefix + "2014b840-5350-4000-8000-100f38f89d5c",
+		VideoCount: 2, VideoDurationSeconds: 30, VideoResolution: "4k",
+	}
+
+	cost, err := svc.calculateOpenAIRecordUsageCost(context.Background(), result, key, []string{"seedance-2.5"},
+		9, 7, 1.25, 5, UsageTokens{}, "", nil, false, time.Time{})
+
+	require.NoError(t, err)
+	require.InDelta(t, 150, cost.TotalCost, 1e-9)
+	require.InDelta(t, 187.5, cost.ActualCost, 1e-9)
+	require.Equal(t, string(BillingModeVideo), cost.BillingMode)
+	require.Equal(t, 1, repo.calls)
+	require.Same(t, originalGroup, key.Group)
+	require.Empty(t, key.Group.ModelPricing)
 }
 
 type openAIVideoPendingCapture struct {
