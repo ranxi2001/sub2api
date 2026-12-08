@@ -82,7 +82,7 @@ func RegisterGatewayRoutes(
 	}
 
 	endpointNorm := handler.InboundEndpointMiddleware()
-	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver)
+	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver, h.Gateway.GeminiResponsesContinuationOwner)
 	compositeGeminiTarget := compositeGeminiTargetPlatformMiddleware(compositeResolver)
 
 	// 未分组 Key 拦截中间件（按协议格式区分错误响应）
@@ -821,7 +821,7 @@ func dispatchOpenAICompatibleCountTokens(c *gin.Context, compatibleHandler, grok
 	}
 }
 
-func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver) gin.HandlerFunc {
+func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver, geminiOwner ...func(*gin.Context, string) (int64, error)) gin.HandlerFunc {
 	if resolver == nil {
 		resolver = service.NewCompositeRouteResolver(nil)
 	}
@@ -890,10 +890,33 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver)
 				return
 			}
 			if isCompositePoolResponsesContinuation(c, decision, body) {
-				// 续链绑定只由 OpenAI 网关链创建，归属账号必然属于 OpenAI 兼容族：候选池收窄到
-				// 兼容族后由 OpenAI handler 按归属账号钉住与守卫，避免跨族池选到无该响应状态的
-				// 账号（静默丢失上下文或跨租户续链）。
-				decision.CandidatePlatforms = openAICompatibleCandidatePlatforms(decision.CandidatePlatforms)
+				// 先按当前用户/API Key 查询 Gemini 状态。存在原账号归属时仅进入
+				// Gemini 池并固定账号；否则沿用 OpenAI 归属校验，不扩大未知响应的候选。
+				var geminiAccountID int64
+				if len(geminiOwner) > 0 && geminiOwner[0] != nil {
+					var stateErr error
+					geminiAccountID, stateErr = geminiOwner[0](c, strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()))
+					if stateErr != nil && !errors.Is(stateErr, service.ErrGeminiResponsesStateNotFound) {
+						writeCompositeRouteAdmissionError(c, http.StatusServiceUnavailable, "Failed to load previous_response_id state")
+						return
+					}
+				}
+				if geminiAccountID > 0 {
+					hasGemini := false
+					for _, platform := range decision.CandidatePlatforms {
+						if platform == service.PlatformGemini {
+							hasGemini = true
+						}
+					}
+					if !hasGemini {
+						writeCompositeRouteAdmissionError(c, http.StatusBadRequest, "previous_response_id owner is outside this model's candidate pool")
+						return
+					}
+					decision.CandidatePlatforms = []string{service.PlatformGemini}
+					c.Request = c.Request.WithContext(service.WithGeminiResponsesContinuation(c.Request.Context(), geminiAccountID))
+				} else {
+					decision.CandidatePlatforms = openAICompatibleCandidatePlatforms(decision.CandidatePlatforms)
+				}
 				if len(decision.CandidatePlatforms) == 0 {
 					writeCompositeRouteAdmissionError(c, http.StatusBadRequest, fmt.Sprintf("Model %q has no OpenAI-compatible account in this composite group to continue previous_response_id; resend the full conversation without previous_response_id", model))
 					return
