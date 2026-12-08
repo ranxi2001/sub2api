@@ -1,6 +1,7 @@
 export default {
   common: {
     retry: 'Retry',
+    nativeCNPlatformsHint: 'MiMo, Doubao and Hunyuan support API keys and custom Chat Completions URLs. Change an existing account platform in the editor; model mappings are retained. Review the target groups.',
     qwenPlatformHint: 'Qwen uses OpenAI-compatible APIs with separate platform statistics. Existing OpenAI accounts and groups are not migrated automatically.',
     qwenCache: {
       title: 'Qwen cache and sessions',
@@ -193,19 +194,20 @@ export default {
       knownDayBoundary: 'Calendar day · {timezone} {offset}',
       title: 'Account summary',
       balance: 'Balance',
-      today: 'Today’s actual cost',
+      today: 'Used today',
+      usage: 'Usage',
       dayBoundary: 'Calendar day in server statistics timezone (zone not returned)',
       updated: 'Summary updated {time}',
       notLoaded: 'Summary not loaded',
       refresh: 'Refresh spending summary',
       stale: 'Showing the last successful snapshot; refresh pending.',
     },
-    customerWorkspace: 'Workspace & keys',
+    customerWorkspace: 'Workspace',
     customerTools: 'Connect & tools',
-    customerAccount: 'Billing & account',
-    customerSupport: 'Status, news & support',
+    customerAccount: 'Top-up & billing',
+    customerSupport: 'Account & support',
     customerConnect: 'Connect hub',
-    customerBilling: 'Billing overview',
+    customerBilling: 'Billing',
 
     dashboard: 'Dashboard',
     announcements: 'Announcements',

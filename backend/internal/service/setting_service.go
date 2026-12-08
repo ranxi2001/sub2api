@@ -141,7 +141,6 @@ type SettingService struct {
 	prioritySchedulingConfig           priorityConfigCache
 	requestCapture                     *requestcapture.Manager
 	astraRoutingMu                     sync.Mutex
-	astraRoutingOnSaved                func(config.AstraRoutingSettings)
 	astraRoutingCache                  *config.AstraRoutingSettings
 	astraRoutingExpires                time.Time
 	settingRepo                        SettingRepository

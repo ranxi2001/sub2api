@@ -243,6 +243,12 @@ func (s *OpenAIGatewayService) observePriorityAttempt(req *http.Request, account
 
 // Used by HTTP adapters whose physical sends bypass the native proxy pipeline.
 func (s *OpenAIGatewayService) doPriorityObservedHTTP(req *http.Request, proxy string, account *Account) (result *http.Response, resultErr error) {
+	if account.RequireInitialProxy() {
+		if err := account.ValidateInitialProxy(); err != nil {
+			return nil, err
+		}
+		proxy = openAIAccountProxyURL(account)
+	}
 	if route, ok := openAIRequestProxyFromContext(req.Context(), account.ID); ok {
 		if !account.OpenAIRequestProxyEnabled() {
 			return nil, denyOpenAITurn("account_binding_changed")

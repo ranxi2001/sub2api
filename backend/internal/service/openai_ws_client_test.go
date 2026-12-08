@@ -5,15 +5,75 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	coderws "github.com/coder/websocket"
 	"github.com/stretchr/testify/require"
 )
+
+type openAIWSDefaultRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f openAIWSDefaultRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestCoderOpenAIWSClientDialer_DefaultHTTPTransportContract(t *testing.T) {
+	for _, regional := range []bool{false, true} {
+		for _, customClient := range []bool{false, true} {
+			t.Run(fmt.Sprintf("regional=%t/custom_client=%t", regional, customClient), func(t *testing.T) {
+				// These globals are part of the legacy contract; keep this test serial.
+				oldClient, oldTransport := http.DefaultClient, http.DefaultTransport
+				t.Cleanup(func() {
+					http.DefaultClient, http.DefaultTransport = oldClient, oldTransport
+				})
+				var cfg *config.Config
+				if regional {
+					cfg = regionalWSConfig(t, "http://127.0.0.1:1", "managed.example")
+				}
+				dialer := newConfiguredOpenAIWSClientDialer(cfg)
+				// Replace defaults after construction, as embedding applications can.
+				calls := 0
+				stub := openAIWSDefaultRoundTripper(func(req *http.Request) (*http.Response, error) {
+					calls++
+					require.Equal(t, "http://127.0.0.1:0/v1/responses", req.URL.String())
+					require.Equal(t, "synthetic", req.Header.Get("X-Test-Handshake"))
+					return &http.Response{
+						StatusCode: http.StatusServiceUnavailable,
+						Header:     http.Header{"X-Test-Transport": []string{"default"}},
+						Body:       io.NopCloser(strings.NewReader("synthetic handshake rejection")),
+						Request:    req,
+					}, nil
+				})
+				http.DefaultClient = &http.Client{}
+				if customClient {
+					http.DefaultClient.Transport = stub
+					http.DefaultTransport = openAIWSDefaultRoundTripper(func(*http.Request) (*http.Response, error) {
+						return nil, fmt.Errorf("custom DefaultClient transport was bypassed")
+					})
+				} else {
+					http.DefaultTransport = stub
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				// Port zero prevents external traffic even if a regression bypasses the stub.
+				conn, status, headers, err := dialer.Dial(ctx, "ws://127.0.0.1:0/v1/responses", http.Header{"X-Test-Handshake": []string{"synthetic"}}, "")
+				require.Nil(t, conn)
+				require.Equal(t, 1, calls, "the selected default transport must receive the handshake")
+				require.Equal(t, http.StatusServiceUnavailable, status)
+				require.Equal(t, "default", headers.Get("X-Test-Transport"))
+				var handshakeErr *openAIWSHandshakeError
+				require.ErrorAs(t, err, &handshakeErr)
+				require.Equal(t, "synthetic handshake rejection", string(handshakeErr.Body))
+			})
+		}
+	}
+}
 
 func TestCoderOpenAIWSClientDialer_ProxyHTTPClientReuse(t *testing.T) {
 	dialer := newDefaultOpenAIWSClientDialer()
@@ -115,6 +175,19 @@ func TestCoderOpenAIWSClientDialer_ProxyTransportTLSHandshakeTimeout(t *testing.
 	require.True(t, ok)
 	require.NotNil(t, transport)
 	require.Equal(t, 10*time.Second, transport.TLSHandshakeTimeout)
+	require.NotNil(t, transport.TLSClientConfig)
+	require.NotNil(t, transport.TLSClientConfig.ClientSessionCache)
+	require.False(t, transport.TLSClientConfig.InsecureSkipVerify)
+
+	secondClient, err := impl.proxyHTTPClient("http://127.0.0.1:38081")
+	require.NoError(t, err)
+	require.NotNil(t, secondClient)
+
+	secondTransport, ok := secondClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	require.NotNil(t, secondTransport)
+	require.NotNil(t, secondTransport.TLSClientConfig)
+	require.Same(t, transport.TLSClientConfig.ClientSessionCache, secondTransport.TLSClientConfig.ClientSessionCache)
 }
 
 func TestCoderOpenAIWSClientConn_DoesNotSupportIdlePingWithoutReader(t *testing.T) {

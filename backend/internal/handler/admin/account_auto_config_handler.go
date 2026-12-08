@@ -18,7 +18,13 @@ func (h *AccountOpsHandler) GetAutoConfig(c *gin.Context) {
 		service.OAuthAutoConfig
 		RuntimeBlocked             bool                               `json:"runtime_blocked"`
 		OpenAIAPIKeyFallbackStatus service.OpenAIAPIKeyFallbackStatus `json:"openai_apikey_fallback_status"`
-	}{cfg, h.svc.AutoConfigBlocked(), h.svc.OpenAIAPIKeyFallbackStatus()})
+	}{cfg, h.svc.AutoConfigBlocked(), func() service.OpenAIAPIKeyFallbackStatus {
+		status := h.svc.OpenAIAPIKeyFallbackStatus()
+		if cfg.OpenAIAPIKeyFallback.PoolPolicy != nil {
+			status.Pool = h.svc.OAuthPoolStatus(c.Request.Context())
+		}
+		return status
+	}()})
 }
 func (h *AccountOpsHandler) SaveAutoConfig(c *gin.Context) {
 	// Preserve fields unknown to older clients, including the BPS template.

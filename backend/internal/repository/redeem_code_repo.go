@@ -94,8 +94,22 @@ func (r *redeemCodeRepository) GetByCode(ctx context.Context, code string) (*ser
 }
 
 func (r *redeemCodeRepository) Delete(ctx context.Context, id int64) error {
-	_, err := r.client.RedeemCode.Delete().Where(redeemcode.IDEQ(id)).Exec(ctx)
-	return err
+	client := clientFromContext(ctx, r.client)
+	// The predicate is evaluated under the DELETE row lock, after any
+	// concurrent redemption commits. A service-side pre-read cannot protect it.
+	affected, err := client.RedeemCode.Delete().Where(redeemcode.IDEQ(id), redeemcode.StatusNEQ(service.StatusUsed)).Exec(ctx)
+	if err != nil || affected != 0 {
+		return err
+	}
+	used, err := client.RedeemCode.Query().Where(redeemcode.IDEQ(id), redeemcode.StatusEQ(service.StatusUsed)).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if used {
+		return service.ErrRedeemCodeUsed
+	}
+	// Preserve Delete's existing no-op success for an absent ID.
+	return nil
 }
 
 func (r *redeemCodeRepository) List(ctx context.Context, params pagination.PaginationParams) ([]service.RedeemCode, *pagination.PaginationResult, error) {
@@ -196,7 +210,10 @@ func redeemCodeListOrder(params pagination.PaginationParams) []func(*entsql.Sele
 }
 
 func (r *redeemCodeRepository) Update(ctx context.Context, code *service.RedeemCode) error {
-	up := r.client.RedeemCode.UpdateOneID(code.ID).
+	client := clientFromContext(ctx, r.client)
+	// Full DTO updates can clear redemption history. Once used, only the
+	// dedicated invitation rollback below may release its exact own claim.
+	up := client.RedeemCode.UpdateOneID(code.ID).Where(redeemcode.StatusNEQ(service.StatusUsed)).
 		SetCode(code.Code).
 		SetType(code.Type).
 		SetValue(code.Value).
@@ -228,11 +245,40 @@ func (r *redeemCodeRepository) Update(ctx context.Context, code *service.RedeemC
 	updated, err := up.Save(ctx)
 	if err != nil {
 		if dbent.IsNotFound(err) {
+			used, queryErr := client.RedeemCode.Query().Where(redeemcode.IDEQ(code.ID), redeemcode.StatusEQ(service.StatusUsed)).Exist(ctx)
+			if queryErr != nil {
+				return queryErr
+			}
+			if used {
+				return service.ErrRedeemCodeUsed
+			}
 			return service.ErrRedeemCodeNotFound
 		}
 		return err
 	}
 	code.CreatedAt = updated.CreatedAt
+	return nil
+}
+
+// RestoreInvitation releases only the registration attempt's own consumption;
+// it is deliberately separate from unrestricted full-code Update semantics.
+func (r *redeemCodeRepository) RestoreInvitation(ctx context.Context, id, userID int64, usedAt *time.Time) error {
+	up := clientFromContext(ctx, r.client).RedeemCode.Update().Where(
+		redeemcode.IDEQ(id), redeemcode.TypeEQ(service.RedeemTypeInvitation),
+		redeemcode.StatusEQ(service.StatusUsed), redeemcode.UsedByEQ(userID),
+	)
+	if usedAt == nil {
+		up.Where(redeemcode.UsedAtIsNil())
+	} else {
+		up.Where(redeemcode.UsedAtEQ(*usedAt))
+	}
+	affected, err := up.SetStatus(service.StatusUnused).ClearUsedBy().ClearUsedAt().Save(ctx)
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return service.ErrRedeemCodeUsed
+	}
 	return nil
 }
 
@@ -290,6 +336,9 @@ func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Cl
 	}
 
 	up := client.RedeemCode.Update().Where(redeemcode.IDIn(ids...))
+	if fields.TouchesUsedSensitiveFields() {
+		up.Where(redeemcode.StatusNEQ(service.StatusUsed))
+	}
 	if fields.Status != nil {
 		up.SetStatus(*fields.Status)
 	}
@@ -316,6 +365,9 @@ func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Cl
 		return 0, err
 	}
 	if affected != len(ids) {
+		if fields.TouchesUsedSensitiveFields() {
+			return 0, service.ErrRedeemCodeUsed
+		}
 		return 0, service.ErrRedeemCodeNotFound
 	}
 	return int64(affected), nil
@@ -325,7 +377,14 @@ func (r *redeemCodeRepository) Use(ctx context.Context, id, userID int64) error 
 	now := time.Now()
 	client := clientFromContext(ctx, r.client)
 	affected, err := client.RedeemCode.Update().
-		Where(redeemcode.IDEQ(id), redeemcode.StatusEQ(service.StatusUnused)).
+		Where(
+			redeemcode.IDEQ(id),
+			redeemcode.StatusEQ(service.StatusUnused),
+			redeemcode.Or(
+				redeemcode.ExpiresAtIsNil(),
+				redeemcode.ExpiresAtGT(now),
+			),
+		).
 		SetStatus(service.StatusUsed).
 		SetUsedBy(userID).
 		SetUsedAt(now).

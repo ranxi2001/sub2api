@@ -233,7 +233,8 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 	if failure := streamStatus.failure(); failure != nil {
 		_ = resp.Body.Close()
 		if !streamStatus.clientDisconnected {
-			writeResponsesError(c, http.StatusBadGateway, failure.errType, failure.message)
+			errType, message := clientFacingUpstreamErrorPayload(failure.errType, failure.message, extractCompatFailurePayload(failure.err))
+			writeResponsesError(c, http.StatusBadGateway, errType, message)
 		}
 		return resultWithUsage(), failure.err
 	}

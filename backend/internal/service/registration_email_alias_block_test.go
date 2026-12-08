@@ -93,7 +93,7 @@ func TestRegistrationEmailAliasBlockBeforeVerificationAndCreation(t *testing.T) 
 			require.ErrorIs(t, err, ErrEmailAliasNotAllowed)
 			_, _, err = svc.RegisterVerifiedOAuthEmailAccount(ctx, email, "password", "", "google")
 			require.ErrorIs(t, err, formatCheckedError)
-			_, err = svc.createEmailOAuthUser(ctx, email, "sample", "google", "", "")
+			_, _, err = svc.createEmailOAuthUser(ctx, email, "sample", "google", "", "")
 			require.ErrorIs(t, err, ErrEmailAliasNotAllowed)
 		})
 	}

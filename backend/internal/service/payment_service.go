@@ -141,6 +141,8 @@ type RefundPlan struct {
 	SubscriptionID  int64
 	// deductionHeld 表示扣减已在进入 REFUND_PENDING 前执行并保留，终态收敛时不再重复扣减。
 	deductionHeld bool
+	// subscriptionRevoked 表示退款扣减直接撤销(软删除)了订阅，回滚时需 RestoreSubscription 而非 ExtendSubscription。
+	subscriptionRevoked bool
 }
 
 type RefundResult struct {

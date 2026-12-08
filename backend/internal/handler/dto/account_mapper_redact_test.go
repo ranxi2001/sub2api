@@ -194,3 +194,16 @@ func TestAccountFromService_RedactsGrokModelDiagnostics(t *testing.T) {
 	require.NotContains(t, string(listRaw), "grok_model_diagnostics")
 	require.NotContains(t, string(listRaw), "access-secret")
 }
+
+func TestNativeCNPlatformCredentialsAreRedacted(t *testing.T) {
+	for _, platform := range []string{service.PlatformMiMo, service.PlatformDoubao, service.PlatformHunyuan} {
+		a := &service.Account{Platform: platform, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "synthetic-native-secret", "model_mapping": map[string]any{"Hy4": "Hy4"}}}
+		got := AccountFromServiceShallow(a)
+		raw, err := json.Marshal(got)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "synthetic-native-secret")
+		require.True(t, got.CredentialsStatus["has_api_key"])
+		require.Equal(t, platform, got.Platform)
+		require.Equal(t, a.Credentials["model_mapping"], got.Credentials["model_mapping"])
+	}
+}

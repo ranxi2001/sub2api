@@ -564,7 +564,8 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 				}
 				return result, fmt.Errorf("upstream safety rejection: %s", failure.message)
 			}
-			writeResponsesError(c, http.StatusBadGateway, failure.errType, failure.message)
+			errType, message := clientFacingUpstreamErrorPayload(failure.errType, failure.message, extractCompatFailurePayload(failure.err))
+			writeResponsesError(c, http.StatusBadGateway, errType, message)
 		}
 		if !usage.hasObservedTokens() {
 			result = nil

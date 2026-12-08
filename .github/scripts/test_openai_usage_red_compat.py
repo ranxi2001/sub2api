@@ -44,6 +44,37 @@ class UsageCompatibilityTest(unittest.TestCase):
                     COMPAT.prepare(tree, baseline)
                 self.assertEqual(original + b'\n// unexpected edit\n', target.read_bytes())
 
+    def test_retired_borrow_compat_is_scoped_to_old_callers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            service = Path(temp) / 'backend/internal/service'
+            service.mkdir(parents=True)
+            target = service / 'openai_gateway_service.go'
+            target.write_text('package service\n')
+            self.assertFalse(COMPAT.prepare_retired_borrow(temp)['created'])
+            target.write_text('package service\n// AstraTicketLifecycle UnifiedAstraTicketsEnabled historical registration\n')
+            original = target.read_bytes()
+            result = COMPAT.prepare_retired_borrow(temp)
+            self.assertTrue(result['created'])
+            self.assertEqual(target.read_bytes(), original)
+            self.assertIn('return false', Path(result['path']).read_text())
+            self.assertFalse(COMPAT.prepare_retired_borrow(temp)['created'])
+            (service / 'astra_ticket_lifecycle.go').write_text('package service\n')
+            self.assertFalse(COMPAT.prepare_retired_borrow(temp)['created'])
+
+    def test_retired_observer_status_fields_do_not_add_runtime_behavior(self):
+        with tempfile.TemporaryDirectory() as temp:
+            service = Path(temp) / 'backend/internal/service'
+            service.mkdir(parents=True)
+            source = service / 'account_test_service.go'
+            source.write_text('package service\n// AstraSetupStatus AstraGatewayTestResult\n')
+            original = source.read_bytes()
+            result = COMPAT.prepare_retired_borrow(temp)
+            text = Path(result['path']).read_text()
+            self.assertIn('type AstraSetupStatus struct{}', text)
+            self.assertIn('type AstraGatewayTestResult struct{}', text)
+            self.assertNotIn('import "context"', text)
+            self.assertEqual(original, source.read_bytes())
+
 
 if __name__ == '__main__':
     unittest.main()

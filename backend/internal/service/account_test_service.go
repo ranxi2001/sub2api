@@ -146,12 +146,6 @@ func normalizeGrokAccountTestMode(mode string) string {
 
 // AccountTestService handles account testing operations
 type AccountTestService struct {
-	astraGatewayActionMu      sync.Mutex
-	astraSetupMu              sync.Mutex
-	astraSetupCancel          context.CancelFunc
-	astraSetupStatus          AstraSetupStatus
-	astraGatewayTestMu        sync.Mutex
-	astraGatewayLastTest      *AstraGatewayTestResult
 	accountRepo               AccountRepository
 	geminiTokenProvider       *GeminiTokenProvider
 	claudeTokenProvider       *ClaudeTokenProvider
@@ -422,9 +416,6 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	} else if required {
 		if !IsInitialStaticProxy(account.Proxy, time.Now()) || account.Proxy.URL() != boundURL {
 			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyUnavailable.Error())
-		}
-		if account.IsExcelBPSEnabled() || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
-			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyRouteConflict.Error())
 		}
 	}
 	if expected, ok := ctx.Value(oauth429ExecutionKey{}).(*oauth429Execution); ok {
@@ -1192,6 +1183,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		}
 		body, _ := io.ReadAll(resp.Body)
 		body = redactAgentIdentitySensitiveBodyForAccount(ctx, s.accountRepo, credentialAccount, body)
+		if isOpenAIWrappedConcurrency401(credentialAccount, resp.StatusCode, body) {
+			return s.sendOpenAIProbeConcurrencyError(c)
+		}
 		if !agentIdentityTaskRecoveryWasTried(ctx) && credentialAccount.IsOpenAIAgentIdentity() && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, body) {
 			expectedTaskID := credentialAccount.GetCredential("task_id")
 			if err := ensureAgentIdentityTaskForAccount(ctx, s.accountRepo, s.agentIdentityWS, &s.agentIdentityTaskMu, credentialAccount, expectedTaskID); err != nil {
@@ -2723,6 +2717,9 @@ func (s *AccountTestService) testOpenAICompactConnection(c *gin.Context, account
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		if isOpenAIWrappedConcurrency401(credentialAccount, resp.StatusCode, body) {
+			return s.sendOpenAIProbeConcurrencyError(c)
+		}
 		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
 			errMsg := fmt.Sprintf("Authentication failed (401): %s", string(body))
 			if !isOAuth429Execution(ctx) {
@@ -3857,6 +3854,13 @@ func (s *AccountTestService) sendEvent(c *gin.Context, event TestEvent) {
 		return
 	}
 	c.Writer.Flush()
+}
+
+// Preserve the relay's HTTP status for diagnosis without treating a wrapped
+// capacity rejection as evidence of invalid credentials or a successful probe.
+func (s *AccountTestService) sendOpenAIProbeConcurrencyError(c *gin.Context) error {
+	return s.sendHTTPErrorAndEnd(c, http.StatusServiceUnavailable,
+		"API returned 503: Too many concurrent requests; retry later (upstream HTTP 401)")
 }
 
 // sendErrorAndEnd sends an error event and ends the stream

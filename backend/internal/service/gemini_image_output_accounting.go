@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -91,8 +92,24 @@ func resolveGeminiImageCount(c *gin.Context, originalModel, mappedModel string) 
 
 // countGeminiImageOutputs 统计一段 Gemini 响应 JSON 里的图片 part。
 // 同时识别 inlineData、fileData 及 SDK/中转使用的 snake_case 字段。
+var (
+	geminiInlineDataCamelBytes = []byte(`"inlineData"`)
+	geminiInlineDataSnakeBytes = []byte(`"inline_data"`)
+	geminiFileDataCamelBytes   = []byte(`"fileData"`)
+	geminiFileDataSnakeBytes   = []byte(`"file_data"`)
+)
+
 func countGeminiImageOutputs(payload []byte) int {
-	if len(payload) == 0 || !gjson.ValidBytes(payload) {
+	if len(payload) == 0 {
+		return 0
+	}
+	if !bytes.Contains(payload, geminiInlineDataCamelBytes) &&
+		!bytes.Contains(payload, geminiInlineDataSnakeBytes) &&
+		!bytes.Contains(payload, geminiFileDataCamelBytes) &&
+		!bytes.Contains(payload, geminiFileDataSnakeBytes) && bytes.IndexByte(payload, '\\') < 0 {
+		return 0
+	}
+	if !gjson.ValidBytes(payload) {
 		return 0
 	}
 	count := 0

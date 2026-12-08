@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - 'frontend/src/views/user/KeysView.vue'
+      - 'frontend/src/components/keys/KeyAdditionalGroups.vue'
+      - 'frontend/src/components/keys/__tests__/KeyAdditionalGroups.spec.ts'
       - 'frontend/src/components/common/DataTable.vue'
       - 'frontend/src/components/common/GroupBadge.vue'
       - 'frontend/src/components/layout/TablePageLayout.vue'
@@ -41,7 +43,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm --dir frontend install --frozen-lockfile
       - name: Keys page and risk notice regressions
-        run: pnpm --dir frontend exec vitest run src/views/user/__tests__/KeysView.spec.ts src/features/ip-audit/__tests__/UserKeyRiskNotices.spec.ts
+        run: pnpm --dir frontend exec vitest run src/components/keys/__tests__/KeyAdditionalGroups.spec.ts src/views/user/__tests__/KeysView.spec.ts src/features/ip-audit/__tests__/UserKeyRiskNotices.spec.ts
       - name: Build production frontend
         run: pnpm --dir frontend run build
       - name: Install isolated CI browser

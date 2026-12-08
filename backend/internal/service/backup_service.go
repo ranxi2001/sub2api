@@ -610,6 +610,10 @@ func (s *BackupService) createBackup(ctx context.Context, triggeredBy string, ex
 		s.opMu.Unlock()
 		return nil, ErrBackupInProgress
 	}
+	if s.restoring {
+		s.opMu.Unlock()
+		return nil, ErrRestoreInProgress
+	}
 	s.backingUp = true
 	s.opMu.Unlock()
 	defer func() {
@@ -657,7 +661,7 @@ func (s *BackupService) createBackup(ctx context.Context, triggeredBy string, ex
 		record.Status = "failed"
 		record.ErrorMsg = err.Error()
 		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(ctx, record)
+		_ = s.saveRecord(context.Background(), record)
 		return record, err
 	}
 	defer func() { _ = cleanupBackupFiles(archivePath) }()
@@ -669,7 +673,7 @@ func (s *BackupService) createBackup(ctx context.Context, triggeredBy string, ex
 		record.Status = "failed"
 		record.ErrorMsg = err.Error()
 		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(ctx, record)
+		_ = s.saveRecord(context.Background(), record)
 		return record, err
 	}
 
@@ -692,6 +696,10 @@ func (s *BackupService) StartBackup(ctx context.Context, triggeredBy string, exp
 	if s.backingUp {
 		s.opMu.Unlock()
 		return nil, ErrBackupInProgress
+	}
+	if s.restoring {
+		s.opMu.Unlock()
+		return nil, ErrRestoreInProgress
 	}
 	s.backingUp = true
 	s.opMu.Unlock()
@@ -924,6 +932,10 @@ func (s *BackupService) RestoreBackup(ctx context.Context, backupID string) erro
 		s.opMu.Unlock()
 		return ErrRestoreInProgress
 	}
+	if s.backingUp {
+		s.opMu.Unlock()
+		return ErrBackupInProgress
+	}
 	s.restoring = true
 	s.opMu.Unlock()
 	defer func() {
@@ -990,6 +1002,10 @@ func (s *BackupService) StartRestore(ctx context.Context, backupID string) (*Bac
 	if s.restoring {
 		s.opMu.Unlock()
 		return nil, ErrRestoreInProgress
+	}
+	if s.backingUp {
+		s.opMu.Unlock()
+		return nil, ErrBackupInProgress
 	}
 	s.restoring = true
 	s.opMu.Unlock()

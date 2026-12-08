@@ -6,6 +6,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -146,4 +148,146 @@ func TestIdempotencyRepo_StatusTransition_ToSucceeded(t *testing.T) {
 	require.NotNil(t, got.ResponseBody)
 	require.Equal(t, `{"ok":true}`, *got.ResponseBody)
 	require.Nil(t, got.LockedUntil)
+}
+
+// Two coordinators share the production repository but no process-local lock.
+// Expiry is advanced in SQL while the first callback is demonstrably alive.
+func TestIdempotencyCoordinator_LiveCallbackSurvivesExpiryAndCleanup(t *testing.T) {
+	for _, expireTTL := range []bool{false, true} {
+		for _, failCallback := range []bool{false, true} {
+			name := "lease"
+			if expireTTL {
+				name += "_and_ttl"
+			}
+			if failCallback {
+				name += "_delayed_failure"
+			} else {
+				name += "_delayed_success"
+			}
+			t.Run(name, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				scope := uniqueTestValue(t, "live-callback")
+				user, err := testEntClient(t).User.Create().SetEmail(scope + "@example.test").SetPasswordHash("test").SetBalance(0).Save(ctx)
+				require.NoError(t, err)
+				t.Cleanup(func() {
+					_, err := integrationDB.ExecContext(context.Background(), `DELETE FROM idempotency_records WHERE scope=$1`, scope)
+					require.NoError(t, err)
+					_, err = integrationDB.ExecContext(context.Background(), `DELETE FROM users WHERE id=$1`, user.ID)
+					require.NoError(t, err)
+				})
+				repoA := NewIdempotencyRepository(nil, integrationDB)
+				repoB := NewIdempotencyRepository(nil, integrationDB)
+				cfg := service.DefaultIdempotencyConfig()
+				a := service.NewIdempotencyCoordinator(repoA, cfg)
+				b := service.NewIdempotencyCoordinator(repoB, cfg)
+				opts := service.IdempotencyExecuteOptions{
+					Scope: scope, Method: "POST", Route: "/admin/extend", ActorScope: "admin:1",
+					IdempotencyKey: "same-key", Payload: map[string]int{"days": 7},
+				}
+				entered := make(chan struct{})
+				release := make(chan struct{})
+				done := make(chan struct{})
+				finished := make(chan error, 1)
+				defer func() {
+					select {
+					case <-release:
+					default:
+						close(release)
+					}
+					select {
+					case <-done:
+					case <-ctx.Done():
+					}
+				}()
+				var callbacks atomic.Int32
+				delayedFailure := errors.New("callback failed after its committed mutation")
+				go func() {
+					defer close(done)
+					_, err := a.Execute(ctx, opts, func(ctx context.Context) (any, error) {
+						callbacks.Add(1)
+						// Use a real committed mutation, independent of the lease row.
+						_, err := integrationDB.ExecContext(ctx, `UPDATE users SET balance=balance+7 WHERE id=$1`, user.ID)
+						if err != nil {
+							return nil, err
+						}
+						close(entered)
+						select {
+						case <-release:
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+						if failCallback {
+							return nil, delayedFailure
+						}
+						return map[string]int{"days": 7}, nil
+					})
+					finished <- err
+				}()
+				select {
+				case <-entered:
+				case err := <-finished:
+					t.Fatalf("first callback did not enter: %v", err)
+				case <-ctx.Done():
+					t.Fatal("first callback did not reach the barrier")
+				}
+				keyHash := service.HashIdempotencyKey(opts.IdempotencyKey)
+				past := time.Now().Add(-time.Minute)
+				expiresAt := time.Now().Add(time.Hour)
+				if expireTTL {
+					expiresAt = past
+				}
+				_, err = integrationDB.ExecContext(ctx, `UPDATE idempotency_records SET locked_until=$1, expires_at=$2 WHERE scope=$3 AND idempotency_key_hash=$4`, past, expiresAt, scope, keyHash)
+				require.NoError(t, err)
+				_, err = repoB.DeleteExpired(ctx, time.Now(), 1000)
+				require.NoError(t, err)
+				held, err := repoB.GetByScopeAndKeyHash(ctx, scope, keyHash)
+				require.NoError(t, err)
+				require.NotNil(t, held, "cleanup must retain uncertain processing records")
+				_, retryErr := b.Execute(ctx, opts, func(context.Context) (any, error) {
+					callbacks.Add(1)
+					_, err := integrationDB.ExecContext(ctx, `UPDATE users SET balance=balance+7 WHERE id=$1`, user.ID)
+					return nil, err
+				})
+				// Release before assertions so even a regression cannot strand A.
+				close(release)
+				var firstErr error
+				select {
+				case firstErr = <-finished:
+				case <-ctx.Done():
+					t.Fatal("first callback did not finish")
+				}
+				require.ErrorIs(t, retryErr, service.ErrIdempotencyInProgress)
+				if failCallback {
+					require.ErrorIs(t, firstErr, delayedFailure)
+				} else {
+					require.NoError(t, firstErr)
+				}
+				require.EqualValues(t, 1, callbacks.Load(), "expiry must not admit a second live callback")
+				var balance float64
+				require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT balance FROM users WHERE id=$1`, user.ID).Scan(&balance))
+				require.Equal(t, 7.0, balance, "exactly one mutation must commit while A is alive")
+				got, err := repoB.GetByScopeAndKeyHash(ctx, scope, keyHash)
+				require.NoError(t, err)
+				require.NotNil(t, got)
+				require.Equal(t, held.ID, got.ID)
+				if failCallback {
+					require.Equal(t, service.IdempotencyStatusFailedRetryable, got.Status)
+				} else {
+					require.Equal(t, service.IdempotencyStatusSucceeded, got.Status)
+				}
+				// Cleanup still removes expired terminal records, keeping normal
+				// TTL reuse available after the callback has actually finished.
+				_, err = integrationDB.ExecContext(ctx, `UPDATE idempotency_records SET expires_at=$1 WHERE id=$2`, past, got.ID)
+				require.NoError(t, err)
+				_, err = repoB.DeleteExpired(ctx, time.Now(), 1000)
+				require.NoError(t, err)
+				gone, err := repoB.GetByScopeAndKeyHash(ctx, scope, keyHash)
+				require.NoError(t, err)
+				require.Nil(t, gone)
+				// Error callbacks retain the existing retry contract; this test
+				// proves exclusion while live, not exactly-once recovery on error.
+			})
+		}
+	}
 }

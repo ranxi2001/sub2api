@@ -155,6 +155,9 @@ jobs:
           else
             git diff --exit-code
           fi
+      - name: Prepare retired registration types for historical observer only
+        if: matrix.behavior == 'red'
+        run: python3 .github/scripts/prepare-openai-usage-red-compat.py . --retired-borrow-only > evidence/retired-borrow-compat.json
       - uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod

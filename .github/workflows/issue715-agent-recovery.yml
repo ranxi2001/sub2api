@@ -9,6 +9,7 @@ on:
       - '.github/scripts/prepare-openai-usage-red-compat.py'
       - '.github/scripts/test_openai_usage_red_compat.py'
       - '.github/scripts/historical-upstream-payload-compat.sh'
+      - '.github/scripts/oauth429-weekly-only-notification-compat.sh'
       - '.github/workflows/issue715-agent-recovery.yml'
       - 'backend/internal/service/openai_*'
       - 'backend/internal/handler/openai_*'
@@ -163,6 +164,7 @@ jobs:
           # exact Issue715 recovery blobs and all retained handler assertions.
           weekly_compat=f895ea743f34a4c4ab6c9d01c01e13c931625a6e
           weekly_leaves=(backend/internal/service/openai_disable_scheduling_429.go backend/internal/service/openai_gateway_passthrough.go backend/internal/service/openai_plugin_transport.go backend/internal/service/openai_quota_service.go backend/internal/service/openai_quota_usage_snapshot.go backend/internal/service/openai_ws_forwarder_support.go backend/internal/service/openai_ws_forwarder_v2.go)
+          notification_leaves=(backend/internal/service/account_ops_notification.go backend/internal/service/account_ops_oauth_capacity.go backend/internal/service/account_ops_oauth_capacity_test.go)
           projection_types=backend/internal/service/openai_ws_plaintext_projection.go
           # The compression fallback calls OpenAIAgentRecoveryNoReplay, which
           # is absent from this pre-recovery assembly. Pin both callers together,
@@ -173,7 +175,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$metadata_compat"
           git fetch --no-tags --depth=1 origin "$analysis_compat"
           git fetch --no-tags --depth=1 origin "$billing_compat"
-          trap 'git restore --source=HEAD -- "${targets[@]}" "${added[@]}" "$analysis_leaf" "$billing_leaf" "${weekly_leaves[@]}" "${compression_leaves[@]}" "$handler_leaf" "$error_leaf" "$metadata_leaf" "$projection_types" backend/internal/service/openai_request_timezone_egress.go backend/internal/service/openai_ws_client.go; git diff --exit-code' EXIT
+          trap 'git restore --source=HEAD -- "${targets[@]}" "${added[@]}" "$analysis_leaf" "$billing_leaf" "${weekly_leaves[@]}" "${notification_leaves[@]}" "${compression_leaves[@]}" "$handler_leaf" "$error_leaf" "$metadata_leaf" "$projection_types" backend/internal/service/openai_request_timezone_egress.go backend/internal/service/openai_ws_client.go; git diff --exit-code' EXIT
           git fetch --no-tags --depth=1 origin "$compression_compat"
           git restore --source="$compression_compat" -- "${compression_leaves[@]}"
           for leaf in "${compression_leaves[@]}"; do
@@ -194,6 +196,7 @@ jobs:
             echo "compatibility_leaf_baseline=$weekly_compat path=$leaf expected_blob=$expected tested_blob=$actual"
             test "$expected" = "$actual"
           done
+          bash .github/scripts/oauth429-weekly-only-notification-compat.sh .
           expected=$(git rev-parse "$billing_compat:$billing_leaf")
           actual=$(git hash-object "$billing_leaf")
           echo "compatibility_leaf_baseline=$billing_compat path=$billing_leaf expected_blob=$expected tested_blob=$actual"
@@ -221,7 +224,11 @@ jobs:
           python3 .github/scripts/prepare-openai-usage-red-compat.py . "$original"
           # The historical billing leaf calls a retired diagnostic hook.
           compatibility=backend/internal/service/issue715_retired_timing_compat.go
-          printf '%s\n' 'package service' 'import "context"' 'func recordDurableUsageTiming(context.Context, UsageLogRepository, *UsageLog) {}' > "$compatibility"
+          # Current capacity reporting reads the quota evidence key, while the
+          # pinned pre-provenance quota leaf does not declare it. Preserve this
+          # unrelated metadata name without changing the historical gateway or
+          # any RED assertion.
+          printf '%s\n' 'package service' 'import "context"' 'const openAI429WeeklyEvidenceKey = "codex_7d_permanent_disable_evidence"' 'func recordDurableUsageTiming(context.Context, UsageLogRepository, *UsageLog) {}' > "$compatibility"
           set +e
           (cd backend && go test -tags=unit ./internal/handler -run '^TestIssue715HTTPResumesSameTaskAcrossTwoTurns$' -count=1 -v -timeout=10m) > "$RUNNER_TEMP/issue715-recovery-red.log" 2>&1
           result=$?
@@ -403,6 +410,7 @@ jobs:
             test "$expected" = "$actual"
           done
           bash .github/scripts/historical-ws-projection-types.sh "$original" "$ws_original"
+          python3 .github/scripts/prepare-openai-usage-red-compat.py . --retired-borrow-only > "$RUNNER_TEMP/issue715-first-delivery-retired-borrow.json"
           set +e
           (cd backend && go test -race -tags=unit ./internal/handler -run '^TestIssue715HTTPFirstDeliveryCrossNodeBarrier$/(generated-json|generated-stream|generated-stream-items)$' -count=1 -v -timeout=5m) > "$RUNNER_TEMP/issue715-first-delivery-red.log" 2>&1
           result=$?

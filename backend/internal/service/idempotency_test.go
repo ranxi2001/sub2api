@@ -163,7 +163,7 @@ func (r *inMemoryIdempotencyRepo) DeleteExpired(_ context.Context, now time.Time
 	defer r.mu.Unlock()
 	var deleted int64
 	for k, rec := range r.data {
-		if !rec.ExpiresAt.After(now) {
+		if rec.Status != IdempotencyStatusProcessing && !rec.ExpiresAt.After(now) {
 			delete(r.data, k)
 			deleted++
 		}

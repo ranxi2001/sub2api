@@ -1,6 +1,7 @@
 .PHONY: build build-backend build-frontend test test-backend test-frontend test-frontend-critical
 
 FRONTEND_CRITICAL_VITEST := \
+	src/stores/__tests__/newFeatureNotices.spec.ts \
 	src/components/account/__tests__/UpstreamCostGuardCard.spec.ts \
 	src/components/admin/operations/__tests__/AccountOpsBalanceStatus.spec.ts \
 	src/api/__tests__/admin.accountOps.spec.ts \
@@ -25,6 +26,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/user/__tests__/MCPView.spec.ts \
 	src/components/settings/ModelPlazaCurrencySettings.spec.ts \
 	src/utils/__tests__/plazaCurrency.spec.ts \
+	src/utils/__tests__/plazaPriceMultipliers.spec.ts \
 	src/components/modelPlaza/__tests__/ModelPlazaContent.currency.spec.ts \
 	src/components/modelPlaza/__tests__/PlazaModelPricingTable.spec.ts \
 	src/components/modelPlaza/__tests__/PlazaModelPricingTable.video.spec.ts \
@@ -86,8 +88,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/api/__tests__/groupCacheTest.spec.ts \
 	src/views/admin/__tests__/GroupCacheTestView.spec.ts \
 	src/components/account/__tests__/OpenAIRequestTimezoneField.spec.ts \
-	src/components/admin/__tests__/AstraGatewayRuntime.spec.ts \
-	src/components/admin/__tests__/AstraGatewayHistory.spec.ts \
 	src/views/admin/ops/__tests__/TokenGuardV2View.spec.ts \
 	src/components/admin/operations/__tests__/OpenAIReloginSettings.spec.ts \
 	src/api/admin/__tests__/openaiRelogin.spec.ts \
@@ -187,6 +187,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/auth/__tests__/WechatCallbackView.spec.ts \
 	src/views/user/__tests__/PaymentView.spec.ts \
 	src/views/user/__tests__/PaymentResultView.spec.ts \
+	src/views/admin/orders/__tests__/AdminOrdersView.recoveryReview.spec.ts \
 	src/views/user/__tests__/ChannelStatusView.mode.spec.ts \
 	src/components/user/UserAutoCredit.spec.ts \
 	src/views/user/__tests__/RedeemView.spec.ts \

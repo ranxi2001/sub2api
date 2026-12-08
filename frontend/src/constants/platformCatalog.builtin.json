@@ -316,6 +316,60 @@
           }
         ]
       }
+    },
+    {
+      "id": "mimo",
+      "display_name": "MiMo",
+      "gateway": "openai",
+      "cn_provider": false,
+      "multi_protocol": {
+        "default_mode": "payg",
+        "routing": "by_inbound",
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {
+              "chat_completions": "https://api.xiaomimimo.com/v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "doubao",
+      "display_name": "Doubao",
+      "gateway": "openai",
+      "cn_provider": false,
+      "multi_protocol": {
+        "default_mode": "payg",
+        "routing": "by_inbound",
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {
+              "chat_completions": "https://ark.cn-beijing.volces.com/api/v3"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "hunyuan",
+      "display_name": "Hunyuan",
+      "gateway": "openai",
+      "cn_provider": false,
+      "multi_protocol": {
+        "default_mode": "payg",
+        "routing": "by_inbound",
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {
+              "chat_completions": "https://api.hunyuan.cloud.tencent.com/v1"
+            }
+          }
+        ]
+      }
     }
   ],
   "composite_precedence": [
@@ -333,6 +387,9 @@
     "command_code",
     "cline",
     "mistral",
-    "qwen"
+    "qwen",
+    "mimo",
+    "doubao",
+    "hunyuan"
   ]
 }
