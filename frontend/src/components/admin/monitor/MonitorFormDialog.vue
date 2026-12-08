@@ -393,7 +393,8 @@ const form = reactive<MonitorForm>({
 const usesQuotaMode = computed(() => form.check_mode !== CHECK_MODE_PROBE)
 const usesProbePart = computed(() => form.check_mode !== CHECK_MODE_QUOTA)
 const supportsStreamProbe = computed(() =>
-  [PROVIDER_OPENAI, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_ZHIPU, PROVIDER_DEEPSEEK, PROVIDER_MINIMAX].includes(form.provider)
+  [PROVIDER_OPENAI, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_ZHIPU, PROVIDER_DEEPSEEK, PROVIDER_MINIMAX, PROVIDER_OLLAMA_CLOUD]
+    .some(provider => provider === form.provider)
 )
 
 // jitter 上限与后端校验一致：interval - jitter 不得低于最小检测间隔 15 秒。

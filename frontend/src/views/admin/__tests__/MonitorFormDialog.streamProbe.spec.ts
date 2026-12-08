@@ -44,6 +44,15 @@ beforeEach(() => { localStorage.clear(); update.mockReset().mockResolvedValue({}
 afterEach(() => { wrappers.forEach(w => w.unmount()); wrappers.length = 0 })
 
 describe('MonitorFormDialog stream probe', () => {
+  it('supports the Ollama Cloud provider inherited from production', async () => {
+    const { wrapper } = mountDialog(monitor(true, 'ollama_cloud'))
+    await flushPromises()
+    expect((wrapper.get(selector).element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith(42, expect.objectContaining({ stream: true }))
+  })
+
   it('defaults off, saves on, and resets when an enabled monitor becomes a new form', async () => {
     const { wrapper } = mountDialog()
     await flushPromises()
