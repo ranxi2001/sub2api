@@ -270,13 +270,13 @@ func openAIVideoResolution(values ...string) string {
 	return tier
 }
 
-// Seedance compatible providers default to 720p. Explicit and model-encoded
-// tiers must agree so upstream execution and the deferred bill use one tier.
+// Seedance compatible providers default to 720p. Explicit fields agree; a
+// resolution encoded in the model supplies the default when fields are absent.
 func seedanceVideoResolution(model string, values ...string) (string, error) {
-	tier := ""
+	tier, modelTier := "", ""
 	accept := func(candidate string) error {
 		if tier != "" && tier != candidate {
-			return fmt.Errorf("video resolution fields must agree with the model tier")
+			return fmt.Errorf("video resolution fields must agree")
 		}
 		tier = candidate
 		return nil
@@ -284,9 +284,7 @@ func seedanceVideoResolution(model string, values ...string) (string, error) {
 	for _, part := range strings.FieldsFunc(strings.ToLower(model), func(r rune) bool { return r == '-' || r == '_' || r == '/' }) {
 		switch part {
 		case "480p", "720p", "1080p", "4k":
-			if err := accept(part); err != nil {
-				return "", err
-			}
+			modelTier = part
 		}
 	}
 	for _, value := range values {
@@ -321,6 +319,9 @@ func seedanceVideoResolution(model string, values ...string) (string, error) {
 		if err := accept(candidate); err != nil {
 			return "", err
 		}
+	}
+	if tier == "" {
+		tier = modelTier
 	}
 	if tier == "" {
 		tier = VideoBillingResolution720P
