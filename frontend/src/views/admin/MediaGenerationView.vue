@@ -118,8 +118,8 @@ import type { Account, AccountListItem, AdminGroup, Proxy } from '@/types'
 import { useAuthStore } from '@/stores/auth'
 import { accountMediaKinds, collectMediaInventoryPages, groupMediaKinds, mediaPricePatch, mediaPriceRows, type MediaFilter, type MediaKind, type MediaPriceRow } from './mediaInventory'
 
-const CreateAccountModal = defineAsyncComponent(() => import('@/components/account/CreateAccountModal.vue'))
-const EditAccountModal = defineAsyncComponent(() => import('@/components/account/EditAccountModal.vue'))
+const CreateAccountModal = defineAsyncComponent(() => import('@/components/account/CreateAccountModal.vue').then(module => module.default))
+const EditAccountModal = defineAsyncComponent(() => import('@/components/account/EditAccountModal.vue').then(module => module.default))
 const { t } = useI18n()
 const auth = useAuthStore()
 const route = useRoute()
@@ -219,7 +219,7 @@ async function openEdit(id: number) {
 function accountSaved() { showCreate.value = false; showEdit.value = false; void loadInventory() }
 
 const editingPrice = ref<{ row: MediaPriceRow; source: AdminGroup | Channel } | null>(null)
-const priceDraft = ref('')
+const priceDraft = ref<string | number>('')
 const priceError = ref('')
 const saving = ref(false)
 const writeUncertain = ref(false)
@@ -243,7 +243,7 @@ async function savePrice() {
   const edit = editingPrice.value
   if (!edit || writeUncertain.value || saving.value) return
   const price = Number(priceDraft.value)
-  if (!priceDraft.value.trim() || !Number.isFinite(price) || price < 0) { priceError.value = t('mediaGeneration.invalidPrice'); return }
+  if (!String(priceDraft.value).trim() || !Number.isFinite(price) || price < 0) { priceError.value = t('mediaGeneration.invalidPrice'); return }
   saving.value = true
   priceError.value = ''
   let attempted = false

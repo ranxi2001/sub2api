@@ -285,6 +285,10 @@ function expectWSAcceleration(extra: unknown, enabled: boolean) {
 }
 
 describe('CreateAccountModal media entry', () => {
+  beforeEach(() => {
+    createAccountMock.mockReset().mockResolvedValue({ id: 42, platform: 'openai', type: 'apikey' })
+    probeUpstreamBillingMock.mockReset().mockResolvedValue({})
+  })
   it.each(['image', 'video'] as const)('creates a %s API Key with media classification and retains its protocol platform', async mediaKind => {
     const wrapper = mountModal()
     await wrapper.setProps({ mediaKind })
