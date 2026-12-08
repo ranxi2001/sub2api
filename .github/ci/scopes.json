@@ -45,7 +45,6 @@
       ".github/ci/go_tests.py",
       ".github/ci/go-test-weights.json",
       ".github/scripts/assert-test-log-clean.sh",
-      ".github/scripts/qqbot-postgres-evidence.sh",
       ".github/scripts/anthropic_integrity_sdk*"
     ]
   },
