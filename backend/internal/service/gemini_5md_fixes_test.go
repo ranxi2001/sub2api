@@ -976,3 +976,34 @@ func geminiTestMustJSON(t *testing.T, v any) string {
 	require.NoError(t, err)
 	return string(b)
 }
+
+func TestGeminiPoolHistoryKeepsKeyBoundaryThroughNativeContinuation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cache := &geminiResponsesStateMemoryCache{}
+	upstream := &gemini5MDFixUpstreamStub{respond: func(_ int, _ *http.Request, _ []byte) *http.Response {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"candidates":[{"content":{"role":"model","parts":[{"text":"continued"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":1}}`))}
+	}}
+	svc := newGemini5MDTestService(upstream, cache)
+	account := newGemini5MDTestAccount()
+	payload, err := json.Marshal(geminiResponsesStoredState{AccountID: account.ID, StrictAPIKey: true, UserID: 10, APIKeyID: 100, Items: []json.RawMessage{json.RawMessage(`{"type":"message","role":"user","content":"private pool context"}`)}})
+	require.NoError(t, err)
+	require.NoError(t, cache.SetGeminiResponsesState(context.Background(), "resp_pool_strict", payload, time.Hour))
+	native := func(id string, key int64) (*httptest.ResponseRecorder, error) {
+		body := `{"model":"gemini-4-hydrogen","previous_response_id":"` + id + `","input":"continue"}`
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
+		SetOpenAIHTTPResponseOwner(c, 10, key)
+		_, err := svc.ForwardAsResponses(context.Background(), c, account, []byte(body))
+		return rec, err
+	}
+	continued, err := native("resp_pool_strict", 100)
+	require.NoError(t, err)
+	nextID := gjson.Get(continued.Body.String(), "id").String()
+	require.NotEmpty(t, nextID)
+	denied, err := native(nextID, 101)
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, denied.Code)
+	require.Len(t, upstream.capturedBody, 1, "native continuation must not relax a pool history's original key boundary")
+}
