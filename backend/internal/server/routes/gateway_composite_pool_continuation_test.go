@@ -130,3 +130,44 @@ func TestCompositeCrossFamilyPoolCompactNarrowsToOpenAICompatible(t *testing.T) 
 	require.Contains(t, wNone.Body.String(), "/responses/compact")
 	require.Empty(t, upstreamNone.capturedSnapshot())
 }
+
+// Exercise real registered routing, generic selection, state persistence and the
+// Gemini adapter together; changing priority cannot move a continuation owner.
+func TestCompositeGeminiResponsesContinuationKeepsOwnerAndTenant(t *testing.T) {
+	upstream := &captureUpstream{}
+	accounts := []service.Account{
+		newPoolPolicyAccountWithMapping(4401, service.PlatformGemini, 0, map[string]any{"pool-gemini": "gemini-4-hydrogen"}),
+		newPoolPolicyAccountWithMapping(4402, service.PlatformGemini, 5, map[string]any{"pool-gemini": "gemini-4-hydrogen"}),
+		newPoolPolicyAccountWithMapping(4403, service.PlatformOpenAI, 10, map[string]any{"pool-gemini": "gpt-5.4"}),
+	}
+	keyID := int64(4202)
+	router, _ := newCompositePoolPolicyTestRouter(t, poolPolicyRouterInput{
+		group: newPoolPolicyGroup(nil), accounts: accounts, upstream: upstream, gemini: true,
+		requestAPIKeyID: func() int64 { return keyID },
+	})
+	first := postPoolPolicyRequest(t, router, "/v1/responses", `{"model":"pool-gemini","input":"Remember 777","store":true}`)
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	responseID := gjson.GetBytes(first.Body.Bytes(), "id").String()
+	require.NotEmpty(t, responseID)
+	require.Len(t, upstream.capturedSnapshot(), 1)
+	require.Equal(t, int64(4401), upstream.capturedSnapshot()[0].accountID)
+	accounts[0].Priority = 20
+	body := `{"model":"pool-gemini","previous_response_id":"` + responseID + `","input":"Continue 777"}`
+	second := postPoolPolicyRequest(t, router, "/v1/responses", body)
+	require.Equal(t, http.StatusOK, second.Code, second.Body.String())
+	sent := upstream.capturedSnapshot()
+	require.Len(t, sent, 2)
+	require.Equal(t, int64(4401), sent[1].accountID)
+	require.Len(t, gjson.GetBytes(sent[1].body, "contents").Array(), 3)
+	require.Contains(t, string(sent[1].body), "Remember 777")
+	// A different API Key owned by the same user cannot reuse this response.
+	keyID++
+	denied := postPoolPolicyRequest(t, router, "/v1/responses", body)
+	require.Equal(t, http.StatusBadRequest, denied.Code, denied.Body.String())
+	require.Len(t, upstream.capturedSnapshot(), 2)
+	keyID--
+	accounts[0].Schedulable = false
+	unavailable := postPoolPolicyRequest(t, router, "/v1/responses", body)
+	require.NotEqual(t, http.StatusOK, unavailable.Code, unavailable.Body.String())
+	require.Len(t, upstream.capturedSnapshot(), 2, "owner unavailable must not forward history to another Gemini or OpenAI account")
+}

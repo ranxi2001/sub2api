@@ -37,10 +37,43 @@ type GeminiResponsesStateCache interface {
 	GetGeminiResponsesState(ctx context.Context, responseID string) ([]byte, error)
 }
 
+type geminiResponsesContinuationKey struct{}
+type geminiResponsesServingAccountKey struct{}
+
+// WithGeminiResponsesContinuation pins an already authorized stored response to
+// its original account. A missing or unavailable owner must never spill over.
+func WithGeminiResponsesContinuation(ctx context.Context, accountID int64) context.Context {
+	return context.WithValue(ctx, geminiResponsesContinuationKey{}, accountID)
+}
+
+func GeminiResponsesContinuationAccount(ctx context.Context) int64 {
+	id, _ := ctx.Value(geminiResponsesContinuationKey{}).(int64)
+	return id
+}
+
+func geminiResponsesAccountAllowed(ctx context.Context, account *Account) bool {
+	id := GeminiResponsesContinuationAccount(ctx)
+	return id == 0 || account != nil && account.ID == id && account.Platform == PlatformGemini
+}
+
+// GeminiResponsesContinuationOwner reads tenant-scoped state without exposing
+// history to routing. Legacy state without an account cannot authorize a pool.
+func (s *GeminiMessagesCompatService) GeminiResponsesContinuationOwner(ctx context.Context, c *gin.Context, responseID string) (int64, error) {
+	if s == nil {
+		return 0, ErrGeminiResponsesStateNotFound
+	}
+	stored, err := s.loadGeminiResponsesState(ctx, c, responseID)
+	if err != nil {
+		return 0, err
+	}
+	return stored.AccountID, nil
+}
+
 type geminiResponsesStoredState struct {
-	UserID   int64             `json:"user_id,omitempty"`
-	APIKeyID int64             `json:"api_key_id,omitempty"`
-	Items    []json.RawMessage `json:"items"`
+	AccountID int64             `json:"account_id,omitempty"`
+	UserID    int64             `json:"user_id,omitempty"`
+	APIKeyID  int64             `json:"api_key_id,omitempty"`
+	Items     []json.RawMessage `json:"items"`
 }
 
 type geminiResponsesLocalStateEntry struct {
@@ -126,6 +159,9 @@ func geminiResponsesOwnerFromContext(c *gin.Context) openAIHTTPResponseOwner {
 }
 
 func geminiResponsesOwnerAuthorized(stored geminiResponsesStoredState, caller openAIHTTPResponseOwner) bool {
+	if stored.AccountID > 0 && stored.APIKeyID > 0 && caller.apiKeyID != stored.APIKeyID {
+		return false
+	}
 	if stored.UserID > 0 {
 		return caller.userID == stored.UserID
 	}
@@ -177,6 +213,10 @@ func (s *GeminiMessagesCompatService) loadGeminiResponsesState(
 	}
 
 	caller := geminiResponsesOwnerFromContext(c)
+	servingID, _ := ctx.Value(geminiResponsesServingAccountKey{}).(int64)
+	if stored.AccountID > 0 && servingID > 0 && stored.AccountID != servingID {
+		return nil, ErrGeminiResponsesStateNotFound
+	}
 	if !geminiResponsesOwnerAuthorized(stored, caller) {
 		return nil, ErrGeminiResponsesStateNotFound
 	}
@@ -204,10 +244,12 @@ func (s *GeminiMessagesCompatService) saveGeminiResponsesState(
 	}
 
 	owner := geminiResponsesOwnerFromContext(c)
+	accountID, _ := ctx.Value(geminiResponsesServingAccountKey{}).(int64)
 	payload, err := json.Marshal(geminiResponsesStoredState{
-		UserID:   owner.userID,
-		APIKeyID: owner.apiKeyID,
-		Items:    combined,
+		AccountID: accountID,
+		UserID:    owner.userID,
+		APIKeyID:  owner.apiKeyID,
+		Items:     combined,
 	})
 	if err != nil {
 		return

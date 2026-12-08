@@ -16,6 +16,24 @@ import (
 	"go.uber.org/zap"
 )
 
+// GeminiResponsesContinuationOwner is used by routing before it chooses a
+// handler family. It validates the authenticated caller before returning an ID.
+func (h *GatewayHandler) GeminiResponsesContinuationOwner(c *gin.Context, responseID string) (int64, error) {
+	if h == nil || h.geminiCompatService == nil {
+		return 0, service.ErrGeminiResponsesStateNotFound
+	}
+	key, ok := middleware2.GetAPIKeyFromContext(c)
+	if !ok || key == nil {
+		return 0, service.ErrGeminiResponsesStateNotFound
+	}
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		return 0, service.ErrGeminiResponsesStateNotFound
+	}
+	service.SetOpenAIHTTPResponseOwner(c, subject.UserID, key.ID)
+	return h.geminiCompatService.GeminiResponsesContinuationOwner(c.Request.Context(), c, responseID)
+}
+
 // Responses handles POST /v1/responses for compatible platform groups.
 func (h *GatewayHandler) Responses(c *gin.Context) {
 	streamStarted := false
@@ -216,10 +234,26 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	// generic 调度器共用同一谓词（ctx 携带候选池且无 resolved 平台）；非池请求
 	// poolDenials 恒为空、attempt 策略与委派分支不生效，整条路径零变化。
 	isPoolRequest := service.GenericCompositePoolActive(requestCtx)
+	previousID := strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String())
+	if previousID != "" && (isPoolRequest || groupPlatform == service.PlatformGemini) {
+		ownerID, stateErr := h.GeminiResponsesContinuationOwner(c, previousID)
+		if stateErr != nil || isPoolRequest && ownerID <= 0 {
+			status := http.StatusBadRequest
+			if stateErr != nil && !errors.Is(stateErr, service.ErrGeminiResponsesStateNotFound) {
+				status = http.StatusServiceUnavailable
+			}
+			h.responsesErrorResponse(c, status, "invalid_request_error", "previous_response_id is unavailable for this caller or account")
+			return
+		}
+		if ownerID > 0 {
+			requestCtx = service.WithGeminiResponsesContinuation(requestCtx, ownerID)
+			c.Request = c.Request.WithContext(requestCtx)
+		}
+	}
 	if isPoolRequest {
-		// 续链只能由 OpenAI 兼容族归属账号服务（路由层已把这类请求收窄后交 OpenAI
-		// handler）；到达这里说明候选池无法承接，明确拒绝而不是静默丢弃上下文。
-		if strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()) != "" {
+		// generic 池只承接已校验并固定原账号的 Gemini 历史。OpenAI 续链
+		// 由独立 handler 处理；未知响应不能退化为新的无状态请求。
+		if previousID != "" && service.GeminiResponsesContinuationAccount(requestCtx) <= 0 {
 			h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error",
 				"previous_response_id is not supported for this composite model; resend the full conversation without previous_response_id")
 			return
@@ -368,8 +402,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		// composite 账号池 per-attempt 平台策略：对实际选中平台补做 user×platform
 		// 配额预检与渠道映射/限制（准入 CheckBillingEligibility 时池没有 resolved
 		// 平台、这两个维度被跳过；不得只后扣不预检）。检查为纯读，不写 RPM/计数，
-		// 放在槽位获取前：deny 不占并发槽。generic Responses 循环无
-		// previous_response_id，无 pinned 分支；deny 记入 poolDenials 后按 masked
+		// 放在槽位获取前：deny 不占并发槽。Gemini 续链的原账号固定约束
+		// 在调度器和发送前保留；deny 记入 poolDenials 后按 masked
 		// 候选池整平台重选，候选全部被业务限制时按原语义终止，不误报 model
 		// unsupported。
 		attemptPolicy := compositePoolAttemptPolicy{AttemptCtx: requestCtx, Mapping: schedChannelMapping}
