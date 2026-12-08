@@ -81,7 +81,7 @@ func (*BinancePay) VerifyNotification(context.Context, string, map[string]string
 	return nil, fmt.Errorf("personal Binance Pay does not support payment webhooks")
 }
 func (*BinancePay) Refund(context.Context, payment.RefundRequest) (*payment.RefundResponse, error) {
-	return nil, fmt.Errorf("Binance Pay refunds require manual handling")
+	return nil, fmt.Errorf("binance pay refunds require manual handling")
 }
 
 type binanceReceipt struct {
@@ -117,7 +117,7 @@ func (b *BinancePay) request(ctx context.Context, path string, params url.Values
 	if err != nil {
 		return fmt.Errorf("binance pay connection failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("binance pay HTTP status %d", resp.StatusCode)
 	}
@@ -292,11 +292,11 @@ func (b *BinancePay) validateAccount(ctx context.Context) error {
 			continue
 		}
 		if enabled && (strings.HasPrefix(k, "enable") && k != "enableFixReadOnly" || k == "permitsUniversalTransfer") {
-			return fmt.Errorf("Binance Pay requires a read-only API key")
+			return fmt.Errorf("binance pay requires a read-only API key")
 		}
 	}
 	if !reading {
-		return fmt.Errorf("Binance Pay reading permission is required")
+		return fmt.Errorf("binance pay reading permission is required")
 	}
 	if err := b.request(ctx, "/api/v3/time", nil, false, &clock); err != nil {
 		return err
@@ -310,7 +310,7 @@ func (b *BinancePay) validateAccount(ctx context.Context) error {
 		return err
 	}
 	if account.UID.String() != b.receiverID {
-		return fmt.Errorf("Binance Pay recipient UID does not match the API account")
+		return fmt.Errorf("binance pay recipient UID does not match the API account")
 	}
 	return nil
 }

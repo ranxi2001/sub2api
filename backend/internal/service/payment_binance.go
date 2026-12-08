@@ -144,7 +144,7 @@ func (s *PaymentService) claimBinanceReceipt(ctx context.Context, order *dbent.P
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		return fmt.Errorf("Binance Pay order already has a different receipt")
 	}
@@ -168,13 +168,13 @@ func (s *PaymentService) ReconcileBinancePaymentOrders(ctx context.Context) (int
 	for rows.Next() {
 		var id int64
 		if err = rows.Scan(&id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return 0, err
 		}
 		ids = append(ids, id)
 	}
 	err = rows.Err()
-	rows.Close()
+	_ = rows.Close()
 	if err != nil {
 		return 0, err
 	}
