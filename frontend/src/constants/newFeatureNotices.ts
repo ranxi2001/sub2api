@@ -4,7 +4,6 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
-  binanceUIDPayment: 'binance-uid-payment-20261208',
   grokSkipServerErrorPause: 'grok-skip-server-error-pause-20261208',
   ollamaCloudPlatform: "ollama-cloud-platform-20261207",
   compositeAccountPool: "composite-cross-platform-pool-20261207",
@@ -129,6 +128,7 @@ export const NEW_FEATURE_NOTICES = {
   aiOpsCodex: 'ai-ops-codex-observe-initial-announcement',
   aiOpsProposalCancel: 'ai-ops-proposal-cancel-initial-announcement',
   bepusdtPayment: 'bepusdt-embedded-payment-initial-announcement',
+  binanceUIDPayment: 'binance-uid-payment-20261208',
   accountDailyScheduling: 'account-daily-schedulable-timers-initial-announcement',
   batchUpstreamWhitelist: 'account-batch-upstream-whitelist-v1',
   accountAutoRefreshUpstreamModels: 'account-auto-refresh-upstream-models-initial-announcement',
