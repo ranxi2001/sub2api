@@ -335,9 +335,10 @@ func isDeepSeekProModel(model string) bool {
 
 // BillingService 计费服务
 type BillingService struct {
-	cfg            *config.Config
-	pricingService *PricingService
-	fallbackPrices map[string]*ModelPricing // 硬编码回退价格
+	cfg                    *config.Config
+	pricingService         *PricingService
+	fallbackPrices         map[string]*ModelPricing // 硬编码回退价格
+	domesticFallbackPrices map[string]*ModelPricing // 精确 API ID；旧订阅别名继续使用原回退表
 
 	// fallbackWarnSeen 记录已打过 fallback 警告日志的(已小写化)模型名,
 	// 让 "[Billing] Using fallback pricing" 每个模型每进程最多打一条,
@@ -1177,12 +1178,16 @@ func (s *BillingService) initFallbackPricing() {
 		LongContextInputMultiplier:    2,
 		LongContextOutputMultiplier:   2,
 	}
+	s.domesticFallbackPrices = make(map[string]*ModelPricing, len(domesticPricingDefaults))
+	for model := range domesticPricingDefaults {
+		s.domesticFallbackPrices[model] = domesticDefaultBillingPricing(model)
+	}
 }
 
 // getFallbackPricing 根据模型系列获取回退价格
 func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	modelLower := normalizeAntigravityClaudeTierAlias(strings.ToLower(model))
-	if pricing := domesticDefaultBillingPricing(modelLower); pricing != nil {
+	if pricing := s.domesticFallbackPrices[modelLower]; pricing != nil {
 		return pricing
 	}
 	if modelLower == "jev-latest" {
