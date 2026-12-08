@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -600,6 +601,13 @@ func (s *OpenAIGatewayService) applyGrokUpstreamFailureDecision(
 		// the handler only invokes this for non-RateLimit classes.
 		return false
 	case GrokFailureServer:
+		if account.SkipGrokServerErrorPause() {
+			// Opted out: a sporadic upstream 5xx stays request-local. The caller
+			// still fails over (ShouldFailover); only the default account-wide
+			// pause is skipped so one transient error does not remove the account.
+			slog.Info("grok_server_error_pause_skipped", "account_id", account.ID, "model", decision.Model)
+			return true
+		}
 		reason = "grok upstream temporary error"
 	case GrokFailureCompatibility:
 		// Deliberately no account mutation. The caller uses ShouldFailover to
