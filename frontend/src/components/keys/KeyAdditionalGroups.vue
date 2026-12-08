@@ -44,7 +44,8 @@
           :rate-multiplier="group.rate_multiplier"
           :user-rate-multiplier="userRates[group.id]"
           :truncate="false"
-          class="min-w-0 max-w-full"
+          always-show-rate
+          class="min-w-0 max-w-full [&>span:last-child]:shrink-0 [&>span:last-child]:whitespace-nowrap"
         />
       </label>
       <p v-if="visibleGroups.length === 0" class="px-2 py-4 text-center text-sm text-gray-500 dark:text-gray-400">

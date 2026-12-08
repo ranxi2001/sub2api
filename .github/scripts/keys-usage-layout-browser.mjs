@@ -177,6 +177,7 @@ try {
       assert(await fieldset.locator('input[value="2"]').isChecked(), 'Filtering must preserve hidden selections')
       await page.locator('[data-testid="group-platform-filter"]').selectOption('')
       assert(await fieldset.locator('input[value="5"]').isChecked())
+      if (width === 320) await page.screenshot({ path: path.join(out, 'groups-after-dark-mobile-all.png'), animations: 'disabled' })
       const overflow = await fieldset.evaluate(el => el.scrollWidth > el.clientWidth + 1)
       assert.equal(overflow, false, 'Long group names must not overflow the multi-select')
     } else {
