@@ -411,7 +411,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, opts Res
 			switch part.Type {
 			case "input_text", "output_text", "text":
 				if part.Text != "" {
-					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text})
+					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text, CacheControl: part.CacheControl})
 				}
 			case "input_image", "input_file":
 				if part.Type == "input_file" && !opts.StrictMedia && (!opts.PreserveFileIDs || part.FileID == "") {
@@ -423,6 +423,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, opts Res
 					return nil, err
 				}
 				if block != nil {
+					block.CacheControl = part.CacheControl
 					blocks = append(blocks, *block)
 				}
 			}
