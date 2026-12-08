@@ -58,6 +58,36 @@ const params=new URLSearchParams(location.search);window.riskReads=0;
 if(params.get('font')==='200'){const style=document.createElement('style');style.textContent='.key-usage-cell { font-size:200% !important; line-height:1.5 !important; }';document.head.append(style);}
 createApp({render:()=>h(params.has('baseline')?Baseline:Candidate)}).use(createI18n({legacy:false,locale:params.get('locale')||'zh',messages:{zh,en}})).mount('#app');</script></html>`)
 
+// Render the old and new additional-group controls with identical synthetic data.
+const groupFilterBaseline = '166e11b2f9734d708f33b25025246da5dc009992'
+const oldKeysSource = execFileSync('git', ['show', `${groupFilterBaseline}:frontend/src/views/user/KeysView.vue`], { encoding: 'utf8' })
+const oldGroupsMarkup = oldKeysSource.slice(oldKeysSource.indexOf('          <fieldset v-if="!publicSettingsLoading && multiGroupEnabled"'), oldKeysSource.indexOf('          </fieldset>', oldKeysSource.indexOf('          <fieldset v-if="!publicSettingsLoading && multiGroupEnabled"')) + '          </fieldset>'.length)
+assert(oldGroupsMarkup.includes('key-additional-groups'))
+const filterGroups = [
+  { id: 1, name: '主分组 · GPT 标准', platform: 'openai', rate_multiplier: 0.12 },
+  { id: 2, name: 'Claude · 长名称演示分组-企业研发专用-标准费率', platform: 'anthropic', rate_multiplier: 1.3 },
+  { id: 3, name: 'GPT · 快速通道', platform: 'openai', rate_multiplier: 0.17 },
+  { id: 4, name: 'Gemini · 标准通道', platform: 'gemini', rate_multiplier: 0.8 },
+  { id: 5, name: 'GPT · 低倍率通道', platform: 'openai', rate_multiplier: 0.098 },
+  { id: 6, name: 'GPT · 专属倍率通道', platform: 'openai', rate_multiplier: 0.2 },
+].map(group => ({ ...group, subscription_type: 'standard' }))
+await fs.writeFile(path.join(fixtureDir, 'GroupFilterPreview.vue'), `<script setup>
+import {ref} from 'vue';import {useI18n} from 'vue-i18n';
+import GroupBadge from '/src/components/common/GroupBadge.vue';
+import BaseDialog from '/src/components/common/BaseDialog.vue';
+import KeyAdditionalGroups from '/src/components/keys/KeyAdditionalGroups.vue';
+const {t}=useI18n(),before=new URLSearchParams(location.search).has('before');
+const groups=${JSON.stringify(filterGroups)},rates={6:0.05},selected=ref([2]);
+const publicSettingsLoading=false,multiGroupEnabled=true,formData=ref({group_id:1,group_ids:[2]});
+const groupOptions=groups.map(g=>({value:g.id,label:g.name,platform:g.platform,rate:g.rate_multiplier,userRate:rates[g.id],subscriptionType:g.subscription_type}));
+const selectedFormGroupIDs=()=>[1,...formData.value.group_ids];
+</script><template><BaseDialog :show="true" :title="t('keys.editKey')"><template v-if="before">${oldGroupsMarkup}</template><KeyAdditionalGroups v-else v-model="selected" :groups="groups" :primary-group-id="1" :user-rates="rates" /></BaseDialog></template>`)
+await fs.writeFile(path.join(fixtureDir, 'groups.html'), `<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module">
+import {createApp} from 'vue';import {createI18n} from 'vue-i18n';import Preview from './GroupFilterPreview.vue';
+import zh from '/src/i18n/locales/zh/index.ts';import en from '/src/i18n/locales/en/index.ts';import '/src/style.css';
+const params=new URLSearchParams(location.search);document.documentElement.classList.toggle('dark',params.has('dark'));
+createApp(Preview).use(createI18n({legacy:false,locale:params.get('locale')||'zh',messages:{zh,en}})).mount('#app');</script></html>`)
+
 const requireFrontend = createRequire(path.join(frontend, 'package.json'))
 const { createServer } = requireFrontend('vite')
 const vueModule = requireFrontend('@vitejs/plugin-vue'), vue = vueModule.default || vueModule
@@ -79,7 +109,7 @@ const server = await createServer({ root: frontend, configFile: false, plugins: 
     ...['keys/BulkEditKeysModal', 'admin/user/ApiKeyModelPolicyDialog', 'common/NewFeatureBadge', 'common/BaseDialog', 'common/ConfirmDialog', 'keys/UseKeyModal', 'keys/CodexQuickConfigModal'].map(name => alias(`@/components/${name}.vue`, 'dialog')),
     { find: '@', replacement: path.join(frontend, 'src') },
   ] },
-  css: { postcss: { plugins: [tailwind({ ...theme, content: [path.join(frontend, 'src/**/*.{vue,js,ts}'), baselinePath, baselineRiskPath, path.join(fixtureDir, '*.{js,html}')] }), autoprefixer()] } },
+  css: { postcss: { plugins: [tailwind({ ...theme, content: [path.join(frontend, 'src/**/*.{vue,js,ts}'), baselinePath, baselineRiskPath, path.join(fixtureDir, '*.{vue,js,html}')] }), autoprefixer()] } },
   define: { __INTLIFY_JIT_COMPILATION__: true },
   server: { host: '127.0.0.1', port: 4184, strictPort: true, fs: { allow: [root, out] } },
   optimizeDeps: { entries: [path.join(fixtureDir, 'index.html')], include: ['vue', 'vue-i18n'] },
@@ -124,6 +154,38 @@ async function checkRiskSummary(page) {
   return { toggle, bounded }
 }
 try {
+  for (const [name, query, width] of [
+    ['groups-before', '?before=1', 900],
+    ['groups-after', '', 900],
+    ['groups-after-dark-mobile', '?dark=1', 320],
+    ['groups-after-en', '?locale=en', 900],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height: 960 } })
+    await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort())
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(`http://127.0.0.1:4184/.keys-layout-fixture/groups.html${query}`, { waitUntil: 'networkidle' })
+    const fieldset = page.locator('[data-testid="key-additional-groups"]')
+    await fieldset.waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    if (!query.includes('before')) {
+      await page.locator('[data-testid="group-platform-filter"]').selectOption('openai')
+      await page.locator('[data-testid="group-rate-sort"]').selectOption('asc')
+      assert.deepEqual(await fieldset.locator('input[type="checkbox"]').evaluateAll(inputs => inputs.map(input => Number(input.value))), [6, 5, 3])
+      await fieldset.locator('input[value="5"]').check()
+      await page.screenshot({ path: path.join(out, `${name}.png`), animations: 'disabled' })
+      await page.locator('[data-testid="group-platform-filter"]').selectOption('anthropic')
+      assert(await fieldset.locator('input[value="2"]').isChecked(), 'Filtering must preserve hidden selections')
+      await page.locator('[data-testid="group-platform-filter"]').selectOption('')
+      assert(await fieldset.locator('input[value="5"]').isChecked())
+      if (width === 320) await page.screenshot({ path: path.join(out, 'groups-after-dark-mobile-all.png'), animations: 'disabled' })
+      const overflow = await fieldset.evaluate(el => el.scrollWidth > el.clientWidth + 1)
+      assert.equal(overflow, false, 'Long group names must not overflow the multi-select')
+    } else {
+      await page.screenshot({ path: path.join(out, `${name}.png`), animations: 'disabled' })
+    }
+    shots.push({ name, scope: 'additional-group component in real BaseDialog; synthetic props', sha: query.includes('before') ? groupFilterBaseline : head, viewport: page.viewportSize() })
+    await page.close()
+  }
   const before = await open({ width: 1366, height: 768 }, '?baseline=1')
   assert.equal(await before.evaluate(() => window.riskReads), 1)
   const beforeHeight = await before.locator('.table-wrapper').evaluate(el => el.getBoundingClientRect().height)
