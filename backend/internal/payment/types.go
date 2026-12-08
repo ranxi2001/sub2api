@@ -104,6 +104,7 @@ func GetBasePaymentType(t string) string {
 
 // CreatePaymentRequest holds the parameters for creating a new payment.
 type CreatePaymentRequest struct {
+	CryptoAmount   string // Exact frozen token amount for personal receive requests.
 	LocalOrderID   int64  // Persisted order ID for the local UID payment page.
 	PaymentSubtype string // Selected Stripe sub-method, fixed before the intent amount is calculated.
 	OrderID        string // Internal order ID

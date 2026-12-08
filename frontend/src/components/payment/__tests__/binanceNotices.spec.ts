@@ -104,8 +104,8 @@ describe('Binance UID provider form', () => {
   it('offers only the UID method and marks both API credentials as sensitive', () => {
     expect(getDefaultSupportedTypes('binance_pay')).toEqual(['binance_pay'])
     const fields = getProviderConfigFields('binance_pay', {})
-    expect(fields.filter(f => f.sensitive).map(f => f.key)).toEqual(['apiKey', 'secretKey'])
-    expect(fields.map(f => f.key)).toEqual(['currency', 'apiKey', 'secretKey', 'receiverId', 'amountPrefix'])
+    expect(fields.filter(f => f.sensitive).map(f => f.key)).toEqual(['apiKey', 'secretKey', 'payApiKey', 'paySecretKey'])
+    expect(fields.map(f => f.key)).toEqual(['currency', 'apiKey', 'secretKey', 'receiverId', 'amountPrefix', 'payApiKey', 'paySecretKey'])
   })
 })
 

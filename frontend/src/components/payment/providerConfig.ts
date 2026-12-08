@@ -166,6 +166,8 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
     { key: 'secretKey', label: 'API Secret', sensitive: true },
     { key: 'receiverId', label: 'Binance UID', sensitive: false },
     { key: 'amountPrefix', label: '', sensitive: false, hintKey: 'admin.settings.payment.binancePrefixHint' },
+    { key: 'payApiKey', label: '', sensitive: true, optional: true, hintKey: 'admin.settings.payment.binanceReceiveHint' },
+    { key: 'paySecretKey', label: '', sensitive: true, optional: true },
   ],
   bepusdt: [
     { key: 'mode', label: '', sensitive: false, defaultValue: 'embedded' },

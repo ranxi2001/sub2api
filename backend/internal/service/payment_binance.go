@@ -12,6 +12,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/bepusdt"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/Wei-Shaw/sub2api/internal/payment/provider"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/shopspring/decimal"
 )
@@ -72,11 +73,11 @@ func reserveBinancePaymentAmount(ctx context.Context, tx *dbent.Tx, order *dbent
 	receiverID := strings.TrimSpace(cfg["receiverId"])
 	prefix, err := strconv.Atoi(cfg["amountPrefix"])
 	if err != nil || receiverID == "" {
-		return nil, fmt.Errorf("Binance UID and site prefix are required")
+		return nil, fmt.Errorf("binance UID and site prefix are required")
 	}
 	base, err := decimal.NewFromString(psSnapshotStringValue(order.ProviderSnapshot["crypto_base_amount"]))
 	if err != nil {
-		return nil, fmt.Errorf("Binance UID order exchange quote is missing")
+		return nil, fmt.Errorf("binance UID order exchange quote is missing")
 	}
 	low, high, err := binanceAmountSlotBounds(base, prefix)
 	if err != nil {
@@ -111,7 +112,7 @@ func reserveBinancePaymentAmount(ctx context.Context, tx *dbent.Tx, order *dbent
 func validateBinanceReceipt(order *dbent.PaymentOrder, metadata map[string]string) error {
 	d := PaymentOrderBinanceDetails(order)
 	if d == nil || d.ExactAmount == "" || metadata["crypto_amount"] != d.ExactAmount {
-		return fmt.Errorf("Binance UID crypto receipt amount does not match frozen order quote")
+		return fmt.Errorf("binance UID crypto receipt amount does not match frozen order quote")
 	}
 	return nil
 }
@@ -125,7 +126,7 @@ func normalizeBinanceSettlement(order *dbent.PaymentOrder, result *payment.Query
 	amount, err := payment.AmountToMinorUnit(strconv.FormatFloat(result.Amount, 'f', -1, 64), "USDT")
 	expected, expectedErr := payment.AmountToMinorUnit(result.Metadata["crypto_amount"], "USDT")
 	if err != nil || expectedErr != nil || amount != expected {
-		return fmt.Errorf("Binance UID query amount mismatch")
+		return fmt.Errorf("binance UID query amount mismatch")
 	}
 	result.Amount = order.PayAmount // The existing ledger settles the original fiat order amount.
 	return nil
@@ -134,7 +135,7 @@ func normalizeBinanceSettlement(order *dbent.PaymentOrder, result *payment.Query
 func (s *PaymentService) claimBinanceReceipt(ctx context.Context, order *dbent.PaymentOrder, tradeNo string) error {
 	details := PaymentOrderBinanceDetails(order)
 	if details == nil || details.ReceiverID == "" || tradeNo == "" {
-		return fmt.Errorf("Binance Pay receipt identity is missing")
+		return fmt.Errorf("binance Pay receipt identity is missing")
 	}
 	_, err := s.entClient.ExecContext(ctx, `INSERT INTO binance_payment_receipts(receiver_id,transaction_id,order_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, details.ReceiverID, tradeNo, order.ID)
 	if err != nil {
@@ -146,14 +147,14 @@ func (s *PaymentService) claimBinanceReceipt(ctx context.Context, order *dbent.P
 	}
 	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
-		return fmt.Errorf("Binance Pay order already has a different receipt")
+		return fmt.Errorf("binance Pay order already has a different receipt")
 	}
 	var owner int64
 	if err = rows.Scan(&owner); err != nil {
 		return err
 	}
 	if owner != order.ID {
-		return fmt.Errorf("Binance Pay receipt is already assigned to another order")
+		return fmt.Errorf("binance Pay receipt is already assigned to another order")
 	}
 	return rows.Err()
 }
@@ -195,4 +196,22 @@ func (s *PaymentService) ReconcileBinancePaymentOrders(ctx context.Context) (int
 		}
 	}
 	return recovered, nil
+}
+
+type BinanceCustomerPaymentDetails struct {
+	ReceiverID  string `json:"receiver_id"`
+	ExactAmount string `json:"exact_amount"`
+	ReceiveLink string `json:"receive_link,omitempty"`
+}
+
+func PaymentOrderBinanceCustomerDetails(order *dbent.PaymentOrder) *BinanceCustomerPaymentDetails {
+	d := PaymentOrderBinanceDetails(order)
+	if d == nil {
+		return nil
+	}
+	result := &BinanceCustomerPaymentDetails{ReceiverID: d.ReceiverID, ExactAmount: d.ExactAmount}
+	if order.QrCode != nil && provider.ValidBinanceReceiveLink(*order.QrCode) {
+		result.ReceiveLink = *order.QrCode
+	}
+	return result
 }

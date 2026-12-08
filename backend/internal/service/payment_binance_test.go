@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -244,4 +245,20 @@ func TestBinancePostgresRecoveryProtectsProvider(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, count)
 	}
+}
+
+func TestBinanceCustomerDetailsHideRateAndCredentials(t *testing.T) {
+	qr := "https://app.binance.com/uni-qr/fixture"
+	order := &dbent.PaymentOrder{PayAmount: 66, QrCode: &qr, ProviderSnapshot: map[string]any{
+		"provider_key": payment.TypeBinancePay, "merchant_id": "123", "currency": "CNY", "crypto_amount": "10.00012345", "crypto_rate": "6.6", "rate_quoted_at": "fixture-time",
+	}}
+	customer := PaymentOrderBinanceCustomerDetails(order)
+	raw, err := json.Marshal(customer)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "rate")
+	require.NotContains(t, string(raw), "quoted_at")
+	require.Equal(t, qr, customer.ReceiveLink)
+	require.Equal(t, "6.6", PaymentOrderBinanceDetails(order).Rate, "admin retains exchange evidence")
+	require.True(t, isSensitiveProviderConfigField(payment.TypeBinancePay, "payApiKey"))
+	require.True(t, isSensitiveProviderConfigField(payment.TypeBinancePay, "paySecretKey"))
 }

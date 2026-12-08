@@ -141,7 +141,7 @@ const bepusdtOrderRecoveryWindow = 3 * time.Hour
 // Key matching is case-insensitive. Non-listed keys (e.g. appId, notifyUrl,
 // stripe publishableKey) are returned in plaintext by the admin GET API.
 var providerSensitiveConfigFields = map[string]map[string]struct{}{
-	payment.TypeBinancePay: {"apikey": {}, "secretkey": {}},
+	payment.TypeBinancePay: {"apikey": {}, "secretkey": {}, "payapikey": {}, "paysecretkey": {}},
 	payment.TypeBEpusdt:    {"apitoken": {}},
 	payment.TypeEasyPay:    {"pkey": {}},
 	payment.TypeAlipay:     {"privatekey": {}, "publickey": {}, "alipaypublickey": {}},
@@ -155,7 +155,7 @@ var providerSensitiveConfigFields = map[string]map[string]struct{}{
 // all provider identity fields that are snapshotted into orders or used by
 // webhook/refund verification.
 var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
-	payment.TypeBinancePay: {"apikey": {}, "secretkey": {}, "receiverid": {}, "amountprefix": {}, "currency": {}},
+	payment.TypeBinancePay: {"apikey": {}, "secretkey": {}, "receiverid": {}, "amountprefix": {}, "currency": {}, "payapikey": {}, "paysecretkey": {}},
 	payment.TypeBEpusdt:    {"apitoken": {}, "apibase": {}, "currency": {}, "mode": {}},
 	payment.TypeEasyPay:    {"pkey": {}, "pid": {}},
 	payment.TypeAlipay:     {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},

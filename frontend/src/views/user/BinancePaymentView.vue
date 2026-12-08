@@ -12,6 +12,11 @@
         <p v-else-if="order.status !== 'PENDING'" role="status">{{ t(`payment.status.${order.status.toLowerCase()}`) }}</p>
         <p v-else role="status" class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.binancePay.waiting') }}</p>
         <template v-if="canPay">
+          <div v-if="qrImage" class="my-5 flex flex-col items-center gap-3" data-testid="binance-receive-qr">
+            <p class="text-sm">{{ t('payment.binancePay.scan') }}</p>
+            <img :src="qrImage" :alt="t('payment.binancePay.scan')" width="240" height="240" class="rounded-xl bg-white p-2" />
+            <a :href="order.binance_pay.receive_link" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">{{ t('payment.binancePay.openApp') }}</a>
+          </div>
           <p class="my-5 text-sm leading-6">{{ t('payment.binancePay.instructions') }}</p>
           <div class="space-y-5 rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
             <div>
@@ -32,8 +37,6 @@
           <p class="mt-4 text-sm leading-6 text-amber-800 dark:text-amber-200">{{ t('payment.binancePay.amountNote') }}</p>
         </template>
         <dl class="my-5 space-y-2 text-sm">
-          <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.fiatAmount') }}</dt><dd>{{ order.binance_pay.fiat_amount }} {{ order.binance_pay.currency }}</dd></div>
-          <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.exchangeRate') }}</dt><dd>1 USDT = {{ order.binance_pay.rate }} {{ order.binance_pay.currency }}</dd></div>
           <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.credited') }}</dt><dd>USD {{ order.amount.toFixed(2) }}</dd></div>
           <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.expires') }}</dt><dd>{{ new Date(order.expires_at).toLocaleString() }}</dd></div>
         </dl>
@@ -48,12 +51,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import QRCode from 'qrcode'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { paymentAPI } from '@/api/payment'
 import type { PaymentOrder } from '@/types/payment'
 
+const qrImage = ref('')
 const route = useRoute()
 const { t } = useI18n()
 const order = ref<PaymentOrder | null>(null)
@@ -65,6 +70,15 @@ let clock: ReturnType<typeof setInterval> | undefined
 const complete = computed(() => order.value?.status === 'COMPLETED')
 const expired = computed(() => order.value?.status === 'EXPIRED' || order.value?.status === 'PENDING' && Date.parse(order.value.expires_at) <= now.value)
 const canPay = computed(() => order.value?.status === 'PENDING' && !expired.value)
+
+watch(() => order.value?.binance_pay?.receive_link, async (link) => {
+  qrImage.value = ''
+  if (!link || !/^https:\/\/app\.binance\.com\/uni-qr\/[^\s]+$/.test(link)) return
+  try {
+    const rendered = await QRCode.toDataURL(link, { width: 240, margin: 2, errorCorrectionLevel: 'M' })
+    if (!disposed && order.value?.binance_pay?.receive_link === link) qrImage.value = rendered
+  } catch { /* UID and exact amount remain usable when local QR rendering fails. */ }
+})
 
 function acceptOrder(value: PaymentOrder) {
   if (value.payment_type !== 'binance_pay' || !value.binance_pay || !/^\d+\.\d{8}$/.test(value.binance_pay.exact_amount) || !/^\d+$/.test(value.binance_pay.receiver_id)) {

@@ -17,6 +17,22 @@
 
 用户下单后到本站付款页，复制完整 8 位小数的 USDT 金额和 UID，在币安 App 内向该 UID 转账。订单金额会增加不足 0.01 USDT 的识别尾数，尾数不额外计入站内余额。必须按最终金额付款，不能用链上提币、其他币种或拆单付款替代。订单列表可重新打开原付款页。
 
+## 按订单生成官方二维码
+
+后台实例可另填 `payApiKey` / `paySecretKey`，两项必须同时填写，且属于与收款 UID 相同的币安账户。它们用于 Pay 收款请求，和只读 SAPI 流水 Key 分开；不会给 SAPI Key 开交易/提现权限。
+
+官方协议来源：[binance/binance-skills-hub receive.py](https://github.com/binance/binance-skills-hub/blob/3e13cce63e11233006ebc6f2bbaa3a24fb5a62e3/skills/binance/payment/receive.py)、[签名 common.py](https://github.com/binance/binance-skills-hub/blob/3e13cce63e11233006ebc6f2bbaa3a24fb5a62e3/skills/binance/payment/common.py)。
+
+- `POST https://bpay.binanceapi.com/binancepay/openapi/user/c2c/createReceive`
+- JSON：`currency: USDT`、`amount: 订单完整金额字符串`、`description: 商户订单号`。
+- 签名串：毫秒时间戳、32 位随机 nonce、原始 JSON 请求体，各项以换行分隔并保留尾换行。HMAC-SHA512，十六进制大写。
+- Header：`BinancePay-Timestamp`、`BinancePay-Nonce`、`BinancePay-Certificate-SN`、`BinancePay-Signature`。
+- 响应要求 `status=SUCCESS`、`code=000000`，并核对 `data.currency`、`data.amount`、`data.shareLink`。本站按官方返回的 HTTPS `app.binance.com/uni-qr/` 链接渲染二维码，避免自行拼 UID/金额协议。当前严格要求响应返回币种与金额；账户未开放接口或响应缺少核验字段会拒绝新订单，需要按真实响应另行验收。
+
+收款链接保存到原订单，刷新/重开付款页不重新生成。配置了 Pay 凭据后，生成失败不会悄悄退回手工付款；未配置 Pay 凭据的实例仍保留 UID 手填模式。后台保护两组凭据，列表不回显。完成/过期/取消后隐藏二维码和付款按钮。
+
+该接口只创建收款请求，不发起付款、不代扣；付款仍由客户在币安 App 确认，到账依然通过 SAPI 流水核验。不能仅凭二维码创建成功给用户入账。Pay Key 与收款 UID 的账户一致性、实际扫码币种/金额和接口权限仍需真实账户验收。用户提供的收款图及其中真实短链接不写入源码、文档或截图。
+
 ## 配置与付款示例图
 
 以下为实际组件渲染，使用虚构订单和 mock API；对应功能源码 `97cabd4c0c27b2b53ca0ed3c904dde60dafd23bb`，用于配置教程，不代表真实支付或整站登录验收。
@@ -25,7 +41,7 @@
 
 ![共享汇率配置](images/binance-uid/shared-rates.png)
 
-付款页展示法币订单金额、下单汇率和最终完整 USDT 金额。用户按页面完整金额转账。
+付款页展示最终完整 USDT、收款 UID、二维码和截止时间；客户页面及订单接口不展示汇率，管理员保留订单汇率记录。用户按页面完整金额转账。
 
 ![UID 付款页](images/binance-uid/payment.png)
 
