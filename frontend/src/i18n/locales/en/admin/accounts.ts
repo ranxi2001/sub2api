@@ -1469,6 +1469,10 @@ export default {
         title: 'Keep scheduling after unclassified Grok 403',
         hint: 'Off by default. When enabled, an unclassified inference 403 skips the default 30-minute account-wide pause and health penalty, with at most one alternate account per request. Explicit revocation, suspension, entitlement denial, content, billing/quota handling and admin rules remain in effect.'
       },
+      grokSkipServerErrorPause: {
+        title: 'Keep scheduling after Grok upstream 5xx',
+        hint: 'Off by default. When enabled, a sporadic Grok upstream 5xx server error (for example "Internal error during token generation") skips the default 2-minute account-wide pause; the request still fails over to another account. Empty output, model capacity/overload, rate limits, billing/quota, credential errors and admin rules keep their existing handling.'
+      },
       grokClientToolCache: {
         title: 'Client Tool Cache (May Change Automatic Tool Selection)',
         hint: 'For detected Grok Free OAuth accounts, this is enabled by default for client function tools such as Codex and Trae. Turn it off to opt out if the automatic tool-selection behavior is not acceptable.'

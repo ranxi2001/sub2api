@@ -1647,7 +1647,9 @@ func (s *AccountTestService) observeGrokTestResponse(ctx context.Context, accoun
 	case http.StatusForbidden:
 		cooldown, reason = 30*time.Minute, "grok entitlement or subscription tier denied"
 	default:
-		if resp.StatusCode >= 500 {
+		// The opt-out mirrors the gateway path: only a bare 5xx (server class)
+		// skips the default pause; other classified 5xx bodies keep it.
+		if resp.StatusCode >= 500 && !(decision.Class == GrokFailureServer && account.SkipGrokServerErrorPause()) {
 			cooldown, reason = 2*time.Minute, "grok upstream temporary error"
 		}
 	}
