@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Group } from '@/types'
 import KeyAdditionalGroups from '../KeyAdditionalGroups.vue'
 
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (original) => ({
+  ...await original<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key }),
+}))
 
 const groups = [
   { id: 1, name: 'Primary', platform: 'openai', rate_multiplier: 1 },
