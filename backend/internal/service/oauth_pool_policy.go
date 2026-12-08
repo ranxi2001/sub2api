@@ -116,16 +116,17 @@ type OAuthPoolEvent struct {
 	Result    string    `json:"result"`
 }
 type OAuthPoolState struct {
-	PolicyKey   string               `json:"policy_key"`
-	Revision    string               `json:"revision"`
-	Phase       string               `json:"phase"`
-	Observation OAuthPoolObservation `json:"observation"`
-	Since       *time.Time           `json:"since,omitempty"`
-	LastAction  *time.Time           `json:"last_action,omitempty"`
-	Active      bool                 `json:"active"`
-	Handled     map[int64]bool       `json:"handled"`
-	Owned       map[int64]time.Time  `json:"owned"`
-	History     []OAuthPoolEvent     `json:"history"`
+	PolicyKey     string               `json:"policy_key"`
+	Revision      string               `json:"revision"`
+	Phase         string               `json:"phase"`
+	Observation   OAuthPoolObservation `json:"observation"`
+	Since         *time.Time           `json:"since,omitempty"`
+	LastAction    *time.Time           `json:"last_action,omitempty"`
+	Active        bool                 `json:"active"`
+	RecoveryReady bool                 `json:"recovery_ready"`
+	Handled       map[int64]bool       `json:"handled"`
+	Owned         map[int64]time.Time  `json:"owned"`
+	History       []OAuthPoolEvent     `json:"history"`
 }
 type OAuthPoolAction struct {
 	AccountID int64
@@ -210,6 +211,9 @@ func planOAuthPoolCycle(state *OAuthPoolState, cfg OAuthAutoConfig, o OAuthPoolO
 		}
 	}
 	state.Observation = o
+	// Queued closes need a current, continuously stable recovery observation.
+	// Never carry execution permission through unknown or hysteresis samples.
+	state.RecoveryReady = false
 	if !cfg.OpenAIAPIKeyFallback.Enabled {
 		state.Phase = "disabled"
 		state.Since = nil
@@ -224,7 +228,7 @@ func planOAuthPoolCycle(state *OAuthPoolState, cfg OAuthAutoConfig, o OAuthPoolO
 			phase = "fallback_active"
 			delay = 0
 		}
-	} else if recovered && state.Active {
+	} else if recovered && (state.Active || p.RecoveryAction != "keep" && state.LastAction != nil) {
 		phase = "waiting_recovery"
 		delay = p.RecoverySeconds
 	} else if !known || !o.InventoryOK || o.Total == 0 {
@@ -243,10 +247,16 @@ func planOAuthPoolCycle(state *OAuthPoolState, cfg OAuthAutoConfig, o OAuthPoolO
 	if o.At.Sub(*state.Since) < time.Duration(delay)*time.Second {
 		return nil
 	}
+	if p.ObserveOnly {
+		return nil
+	}
+	state.RecoveryReady = recovered
 	if state.LastAction != nil && o.At.Sub(*state.LastAction) < time.Duration(p.CooldownSeconds)*time.Second {
 		return nil
 	}
-	if p.ObserveOnly {
+	// After recovery was scheduled, only refresh its execution permission.
+	// Rebuilding stability must not schedule another disposition or take ownership.
+	if !trigger && !state.Active {
 		return nil
 	}
 	actions := []OAuthPoolAction{}
@@ -300,6 +310,7 @@ func (s *AccountOpsService) evaluateOAuthPool(ctx context.Context, cfg OAuthAuto
 		state, err := repo.RunOAuthPoolCycle(ctx, cfg, func(state *OAuthPoolState) []OAuthPoolAction {
 			state.Phase = "disabled"
 			state.Active = false
+			state.RecoveryReady = false
 			state.Since = nil
 			state.Revision = cfg.Revision
 			state.PolicyKey = ""
@@ -340,7 +351,11 @@ func (s *AccountOpsService) evaluateOAuthPool(ctx context.Context, cfg OAuthAuto
 				exhausted = true
 			}
 			if openAICodexSnapshotIdentityTrusted(a) {
-				if used, valid := resolveOpenAIQuotaUtilization(a.Extra, "5h", o.At); valid && !codexUpdatesTime(a.Extra).IsZero() && o.At.Sub(codexUpdatesTime(a.Extra)) >= 0 && o.At.Sub(codexUpdatesTime(a.Extra)) <= opsOAuthCapacityFreshness && used >= 1 {
+				// A partial 7d update must not refresh the retained 5h sample or
+				// move its relative reset. Use each field's original observation.
+				extra := qualityQuotaWindowObservation(a.Extra, "5h", o.At)
+				observed := codexUpdatesTime(extra)
+				if used, valid := resolveOpenAIQuotaUtilization(extra, "5h", o.At); valid && !observed.IsZero() && o.At.Sub(observed) >= 0 && o.At.Sub(observed) <= opsOAuthCapacityFreshness && !math.IsNaN(used) && !math.IsInf(used, 0) && used >= 1 {
 					exhausted = true
 					known = true
 				}
