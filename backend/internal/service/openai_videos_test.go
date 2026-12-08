@@ -277,3 +277,81 @@ func TestOpenAIVideoChannelPrice(t *testing.T) {
 		})
 	}
 }
+
+func TestSeedanceVideoResolutionPricingInputs(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want string
+	}{
+		{`{"model":"seedance-2.5","seconds":5}`, "720p"},
+		{`{"model":"seedance-2.5","seconds":5,"resolution":"4K"}`, "4k"},
+		{`{"model":"seedance-2.5","seconds":5,"size":"3840x2160"}`, "4k"},
+		{`{"model":"seedance-2.5","seconds":5,"size":"2160x3840"}`, "4k"},
+		{`{"model":"seedance-2.5-480p","seconds":5}`, "480p"},
+		{`{"model":"seedance-2.5-720p","seconds":5,"resolution":"480p"}`, "480p"},
+		{`{"model":"seedance-2.5-4k","seconds":5}`, "4k"},
+		{`{"model":"seedance-2.5","seconds":5,"resolution":"720p","size":"1280x720"}`, "720p"},
+		{`{"model":"other-video","seconds":5}`, "480p"},
+	} {
+		info, err := ParseOpenAIVideoRequest("application/json", []byte(tc.body))
+		require.NoError(t, err, tc.body)
+		require.Equal(t, tc.want, info.Resolution, tc.body)
+	}
+	for _, body := range []string{
+		`{"model":"seedance-2.5","seconds":5,"resolution":"unknown"}`,
+		`{"model":"seedance-2.5","seconds":5,"resolution":"480p","size":"1280x720"}`,
+		`{"model":"seedance-2.5","seconds":5,"size":"768x1024"}`,
+	} {
+		_, err := ParseOpenAIVideoRequest("application/json", []byte(body))
+		require.Error(t, err, body)
+	}
+}
+
+func TestOpenAIVideo4KTierAndPerRequestUnits(t *testing.T) {
+	for _, tc := range []struct {
+		mode BillingMode
+		want float64
+	}{{BillingModeVideo, 30.15}, {BillingModePerRequest, 6.03}} {
+		t.Run(string(tc.mode), func(t *testing.T) {
+			groupID := int64(32)
+			fallback, fourK := 1.51, 6.03
+			svc := newOpenAIRecordUsageServiceForTest(nil, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+			cache := newEmptyChannelCache()
+			cache.channelByGroupID[groupID] = &Channel{ID: groupID, Status: StatusActive}
+			cache.pricingByGroupModel[channelModelKey{groupID: groupID, model: "seedance-2.5"}] = &ChannelModelPricing{
+				BillingMode: tc.mode, PerRequestPrice: &fallback,
+				Intervals: []PricingInterval{{TierLabel: "4k", PerRequestPrice: &fourK}},
+			}
+			cache.loadedAt = time.Now()
+			channels := &ChannelService{}
+			channels.cache.Store(cache)
+			svc.resolver = NewModelPricingResolver(channels, svc.billingService)
+			key := &APIKey{GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI}}
+			result := &OpenAIForwardResult{ResponseID: openAIVideoTaskPrefix + "2014b840-5350-4000-8000-100f38f89d5c",
+				VideoCount: 1, VideoDurationSeconds: 5, VideoResolution: "4k"}
+			require.InDelta(t, tc.want, svc.calculateOpenAIVideoCost(context.Background(), "seedance-2.5", key, result, 1).ActualCost, 1e-9)
+			result.ResponseID = "legacy-xai-task"
+			require.Equal(t, VideoBillingResolution480P, result.VideoBillingResolution())
+		})
+	}
+}
+
+type openAIVideoPendingCapture struct {
+	GatewayCache
+	body []byte
+}
+
+func (c *openAIVideoPendingCapture) SetGrokVideoPendingBilling(_ context.Context, _ string, body []byte, _ time.Duration) error {
+	c.body = append([]byte(nil), body...)
+	return nil
+}
+
+func TestOpenAIVideoPendingPreserves4K(t *testing.T) {
+	cache := &openAIVideoPendingCapture{}
+	svc := &OpenAIGatewayService{cache: cache}
+	err := svc.StoreGrokVideoPendingBilling(context.Background(), openAIVideoTaskPrefix+"2014b840-5350-4000-8000-100f38f89d5c", 1, 2,
+		GrokVideoPendingBilling{Model: "seedance-2.5", VideoResolution: "4k", VideoDurationSeconds: 30})
+	require.NoError(t, err)
+	require.Equal(t, "4k", gjson.GetBytes(cache.body, "video_resolution").String())
+	require.Equal(t, int64(30), gjson.GetBytes(cache.body, "video_duration_seconds").Int())
+}

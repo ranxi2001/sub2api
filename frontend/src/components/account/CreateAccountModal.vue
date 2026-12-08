@@ -4567,7 +4567,7 @@ import { DEFAULT_ACCOUNT_COST_MULTIPLIER, isValidAccountCostMultiplier } from '@
 import OpenAITwoFAImport from './OpenAITwoFAImport.vue'
 import { createTokenGuardV2Account } from '@/api/admin/accountTokenGuardV2'
 import type { OpenAIReloginCredentials } from '@/api/admin/openaiRelogin'
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -4796,6 +4796,7 @@ const apiKeyValuePlaceholder = computed(() => {
 
 interface Props {
   show: boolean
+  mediaKind?: 'image' | 'video'
   proxies: Proxy[]
   proxiesLoading?: boolean
   proxiesLoadError?: boolean
@@ -6737,6 +6738,9 @@ const buildAnthropicExtra = (base?: Record<string, unknown>): Record<string, unk
 
 // Helper function to create account with mixed channel warning handling
 const doCreateAccount = async (payload: CreateAccountRequest) => {
+  if (props.mediaKind) {
+    payload = { ...payload, extra: { ...payload.extra, media_generation_kind: props.mediaKind } }
+  }
   const canContinue = await ensureAntigravityMixedChannelConfirmed(async () => {
     await submitCreateAccount(payload)
   })
@@ -8551,4 +8555,19 @@ const handleCookieAuth = async (sessionKey: string) => {
   }
 }
 watch(() => [form.platform, form.type], () => { providerSelection.value = null; if (form.type !== 'apikey') providerImportMode.value = false })
+
+// Media is an administrative category; retain the chosen protocol platform.
+// Wait for the existing platform/type watchers before setting video capabilities.
+watch(() => [props.show, props.mediaKind] as const, async ([show, kind]) => {
+  if (!show || !kind) return
+  form.platform = 'openai'
+  await nextTick()
+  if (!props.show) return
+  accountCategory.value = 'apikey'
+  await nextTick()
+  if (!props.show) return
+  form.type = 'apikey'
+  form.concurrency = 1000
+  if (kind === 'video') openAIEndpointCapabilities.value = ['videos']
+}, { immediate: true })
 </script>

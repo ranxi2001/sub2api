@@ -465,7 +465,7 @@ func (s *OpenAIGatewayService) StoreGrokVideoPendingBilling(
 	pending.UpstreamModel = strings.TrimSpace(pending.UpstreamModel)
 	pending.OriginalModel = strings.TrimSpace(pending.OriginalModel)
 	if pending.VideoResolution != "" && pending.MiniMaxH3BaseCost == nil {
-		pending.VideoResolution = NormalizeVideoBillingResolutionOrDefault(pending.VideoResolution)
+		pending.VideoResolution = (&OpenAIForwardResult{ResponseID: requestID, VideoResolution: pending.VideoResolution}).VideoBillingResolution()
 	}
 	if pending.VideoDurationSeconds > 0 && !IsOpenAIVideoTaskID(requestID) {
 		pending.VideoDurationSeconds = NormalizeVideoBillingDurationSecondsOrDefault(pending.VideoDurationSeconds)

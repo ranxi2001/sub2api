@@ -730,6 +730,8 @@ export default {
         apiModeChatCompletionsHint: '使用 /v1/chat/completions，发送 messages；适合大多数兼容站。',
         apiModeResponses: 'Responses API',
         apiModeResponsesHint: '使用 /v1/responses，默认带 instructions + input；适合本站自检/Codex。',
+        streamProbe: '流式探测',
+        streamProbeHint: '探测请求带 stream=true，按 SSE 解析回包。用于只支持流式的上游——它们会直接拒绝非流式请求（返回 400），导致渠道被误判为不可用。仅对 OpenAI 兼容渠道生效，chat_completions 与 responses 均支持。',
         endpoint: '上游地址',
         endpointPlaceholder: 'https://api.example.com',
         useCurrentDomain: '使用当前服务',

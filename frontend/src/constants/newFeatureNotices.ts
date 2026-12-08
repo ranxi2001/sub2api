@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  mediaGeneration: 'media-generation-workspace-20261208',
   grokSkipServerErrorPause: 'grok-skip-server-error-pause-20261208',
   ollamaCloudPlatform: "ollama-cloud-platform-20261207",
   compositeAccountPool: "composite-cross-platform-pool-20261207",
@@ -145,5 +146,6 @@ export const NEW_FEATURE_NOTICES = {
   resendEmailProvider: 'resend-transactional-email-provider-v1',
   ipRiskManagedWhitelist: 'ip-risk-managed-whitelist-v1',
   ipRiskAccessRecords: 'ip-risk-access-records-tab-v1',
+  channelMonitorStreamProbe: 'channel-monitor-stream-probe-20261208',
   nativeCNPlatforms: 'native-mimo-doubao-hunyuan-platforms-v1',
 } as const

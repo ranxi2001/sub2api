@@ -106,10 +106,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 
 	// tools[] and legacy functions[] → ResponsesTool[]
 	if len(req.Tools) > 0 || len(req.Functions) > 0 {
-		out.Tools = convertChatToolsToResponses(req.Tools, req.Functions)
-		if anthropicCache {
-			preserveChatToolCacheControls(req, out.Tools)
-		}
+		out.Tools = convertChatToolsToResponses(req.Tools, req.Functions, anthropicCache)
 	}
 	if hasChatWebSearchOptions(req.WebSearchOptions) && !hasResponsesWebSearchTool(out.Tools) {
 		out.Tools = append(out.Tools, ResponsesTool{Type: "web_search"})
@@ -584,13 +581,15 @@ func stringPtr(s string) *string {
 
 // convertChatToolsToResponses maps Chat Completions tool definitions and legacy
 // function definitions to Responses API tool definitions.
-func convertChatToolsToResponses(tools []ChatTool, functions []ChatFunction) []ResponsesTool {
+func convertChatToolsToResponses(tools []ChatTool, functions []ChatFunction, anthropicCache bool) []ResponsesTool {
 	var out []ResponsesTool
 
 	for _, t := range tools {
 		toolType := strings.ToLower(strings.TrimSpace(t.Type))
-		if toolType == "x_search" {
-			out = append(out, ResponsesTool{
+		var rt ResponsesTool
+		switch {
+		case toolType == "x_search":
+			rt = ResponsesTool{
 				Type:                     "x_search",
 				AllowedXHandles:          t.AllowedXHandles,
 				ExcludedXHandles:         t.ExcludedXHandles,
@@ -598,32 +597,34 @@ func convertChatToolsToResponses(tools []ChatTool, functions []ChatFunction) []R
 				ToDate:                   t.ToDate,
 				EnableImageUnderstanding: t.EnableImageUnderstanding,
 				EnableVideoUnderstanding: t.EnableVideoUnderstanding,
-			})
-			continue
-		}
-		if strings.HasPrefix(toolType, "web_search") || toolType == "google_search" || toolType == "code_execution" {
-			if strings.HasPrefix(toolType, "web_search") || toolType == "google_search" {
-				out = append(out, ResponsesTool{Type: "web_search"})
-			} else {
-				out = append(out, ResponsesTool{Type: toolType})
 			}
+		case strings.HasPrefix(toolType, "web_search"), toolType == "google_search", toolType == "code_execution":
+			if strings.HasPrefix(toolType, "web_search") || toolType == "google_search" {
+				rt = ResponsesTool{Type: "web_search"}
+			} else {
+				rt = ResponsesTool{Type: toolType}
+			}
+		case IsDeepSeekWebTool(t.Type):
+			// DeepSeek server tools keep their complete declaration shape.
+			rt = ResponsesTool{Type: t.Type, Name: t.Name, deepSeekDeclaration: t.deepSeekDeclaration}
+		case t.Type == "function" && t.Function != nil:
+			rt = ResponsesTool{
+				Type:        "function",
+				Name:        t.Function.Name,
+				Description: t.Function.Description,
+				Parameters:  t.Function.Parameters,
+				Strict:      defaultStrictFalse(t.Function.Strict),
+			}
+		default:
 			continue
 		}
-		// DeepSeek server tools keep their declaration shape in the Responses
-		// protocol: {"type":"deepseek_web_search","name":"deepseek_web_search"}.
-		if IsDeepSeekWebTool(t.Type) {
-			out = append(out, ResponsesTool{Type: t.Type, Name: t.Name, deepSeekDeclaration: t.deepSeekDeclaration})
-			continue
-		}
-		if t.Type != "function" || t.Function == nil {
-			continue
-		}
-		rt := ResponsesTool{
-			Type:        "function",
-			Name:        t.Function.Name,
-			Description: t.Function.Description,
-			Parameters:  t.Function.Parameters,
-			Strict:      defaultStrictFalse(t.Function.Strict),
+		// Bind the marker to this accepted tool before appending: names can be
+		// duplicated or discarded, and filtered tools change output positions.
+		if anthropicCache {
+			rt.CacheControl = t.CacheControl
+			if rt.CacheControl == nil && rt.Type == "function" {
+				rt.CacheControl = t.Function.CacheControl
+			}
 		}
 		out = append(out, rt)
 	}
@@ -636,6 +637,9 @@ func convertChatToolsToResponses(tools []ChatTool, functions []ChatFunction) []R
 			Description: f.Description,
 			Parameters:  f.Parameters,
 			Strict:      defaultStrictFalse(f.Strict),
+		}
+		if anthropicCache {
+			rt.CacheControl = f.CacheControl
 		}
 		out = append(out, rt)
 	}
