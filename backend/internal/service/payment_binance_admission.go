@@ -25,7 +25,7 @@ func findBinancePendingOrder(ctx context.Context, client *dbent.Client, req Crea
 	}
 	old := orders[0]
 	samePlan := (req.PlanID == 0 && old.PlanID == nil) || (old.PlanID != nil && *old.PlanID == req.PlanID)
-	if len(orders) != 1 || old.OrderType != req.OrderType || old.SubscriptionRenewalMode != req.RenewalMode || !samePlan || psSnapshotStringValue(old.ProviderSnapshot["requested_amount"]) != strconv.FormatFloat(req.Amount, 'f', -1, 64) {
+	if len(orders) != 1 || old.OrderType != req.OrderType || (req.OrderType == payment.OrderTypeSubscription && old.SubscriptionRenewalMode != req.RenewalMode) || !samePlan || psSnapshotStringValue(old.ProviderSnapshot["requested_amount"]) != strconv.FormatFloat(req.Amount, 'f', -1, 64) {
 		return nil, infraerrors.Conflict("BINANCE_PENDING_ORDER", "finish or cancel your current Binance order before creating a different one")
 	}
 	if old.PayURL == nil || *old.PayURL == "" {
@@ -48,19 +48,19 @@ func checkBinanceCreationRate(ctx context.Context, tx *dbent.Tx, userID int64, c
 		return err
 	}
 	scopes := []struct {
-		column string
-		value  any
-		limit  int
-	}{{"user_id", userID, 5}}
+		query string
+		value any
+		limit int
+	}{{`SELECT count(*) FROM binance_payment_allocations WHERE user_id=$1 AND created_at>=$2`, userID, 5}}
 	if strings.TrimSpace(clientIP) != "" {
 		scopes = append(scopes, struct {
-			column string
-			value  any
-			limit  int
-		}{"client_ip", clientIP, 30})
+			query string
+			value any
+			limit int
+		}{`SELECT count(*) FROM binance_payment_allocations WHERE client_ip=$1 AND created_at>=$2`, clientIP, 30})
 	}
 	for _, scope := range scopes {
-		rows, err := tx.QueryContext(ctx, `SELECT count(*) FROM binance_payment_allocations WHERE `+scope.column+`=$1 AND created_at>=$2`, scope.value, time.Now().Add(-10*time.Minute))
+		rows, err := tx.QueryContext(ctx, scope.query, scope.value, time.Now().Add(-10*time.Minute))
 		if err != nil {
 			return err
 		}
@@ -83,10 +83,10 @@ func checkBinanceCreationRate(ctx context.Context, tx *dbent.Tx, userID int64, c
 	}
 	for _, scope := range scopes {
 		dailyLimit := 20
-		if scope.column == "client_ip" {
+		if scope.limit == 30 {
 			dailyLimit = 100
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT count(*) FROM binance_payment_allocations WHERE `+scope.column+`=$1 AND created_at>=$2`, scope.value, time.Now().Add(-24*time.Hour))
+		rows, err := tx.QueryContext(ctx, scope.query, scope.value, time.Now().Add(-24*time.Hour))
 		if err != nil {
 			return err
 		}
