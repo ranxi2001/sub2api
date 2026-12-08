@@ -212,6 +212,9 @@ func (u *captureUpstream) respondFor(req *http.Request) *http.Response {
 			Body: io.NopCloser(strings.NewReader(`{"error":{"message":"rate limited"}}`)),
 		}
 	}
+	if strings.Contains(req.URL.Path, ":generateContent") {
+		return compositeDispatchResponse("application/json", `{"candidates":[{"content":{"role":"model","parts":[{"text":"Remembered 777."}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":5}}`)
+	}
 	if strings.HasSuffix(req.URL.Path, "/responses/compact") {
 		return compositeDispatchResponse("application/json", `{"id":"resp_compact","object":"response.compaction","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`)
 	}
@@ -236,11 +239,13 @@ func (u *captureUpstream) DoWithTLS(req *http.Request, _ string, accountID int64
 }
 
 type poolPolicyRouterInput struct {
-	group    *service.Group
-	accounts []service.Account
-	cache    *countingConcurrencyCache
-	upstream *captureUpstream
-	apiKeyID int64
+	group           *service.Group
+	accounts        []service.Account
+	cache           *countingConcurrencyCache
+	upstream        *captureUpstream
+	apiKeyID        int64
+	gemini          bool
+	requestAPIKeyID func() int64
 }
 
 const (
@@ -292,9 +297,13 @@ func newCompositePoolPolicyTestRouter(t *testing.T, in poolPolicyRouterInput) (*
 		nil, nil, nil, nil, nil, nil, nil,
 	)
 
+	var geminiCompat *service.GeminiMessagesCompatService
+	if in.gemini {
+		geminiCompat = service.NewGeminiMessagesCompatService(repo, groupRepo, nil, nil, nil, nil, in.upstream, nil, cfg)
+	}
 	handlers := &handler.Handlers{
 		Gateway: handler.NewGatewayHandler(
-			genericGateway, openAIGateway, nil, nil, nil,
+			genericGateway, openAIGateway, geminiCompat, nil, nil,
 			concurrencyService, billingCache, nil, nil, nil, nil, nil, nil,
 			cfg, nil,
 		),
@@ -311,6 +320,9 @@ func newCompositePoolPolicyTestRouter(t *testing.T, in poolPolicyRouterInput) (*
 		handlers,
 		servermiddleware.APIKeyAuthMiddleware(func(c *gin.Context) {
 			groupID := in.group.ID
+			if in.requestAPIKeyID != nil {
+				apiKeyID = in.requestAPIKeyID()
+			}
 			c.Set(string(servermiddleware.ContextKeyAPIKey), &service.APIKey{AllowLongContext: true,
 				ID:      apiKeyID,
 				GroupID: &groupID,

@@ -1361,7 +1361,7 @@ func (s *GatewayService) isAccountSchedulableForSelection(account *Account) bool
 }
 
 func (s *GatewayService) isAccountSchedulableForModelSelection(ctx context.Context, account *Account, requestedModel string) bool {
-	if account == nil {
+	if account == nil || !geminiResponsesAccountAllowed(ctx, account) {
 		return false
 	}
 	if account.IsGateway() {
@@ -1733,6 +1733,9 @@ func (s *GatewayService) isAccountBlockedBySchedulingThreshold(ctx context.Conte
 }
 
 func (s *GatewayService) hydrateSelectedAccount(ctx context.Context, account *Account, groups ...*int64) (*Account, error) {
+	if !geminiResponsesAccountAllowed(ctx, account) {
+		return nil, ErrNoAvailableAccounts
+	}
 	var groupID *int64
 	if len(groups) > 0 {
 		groupID = groups[0]
