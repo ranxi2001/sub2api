@@ -893,7 +893,7 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver,
 				// 先按当前用户/API Key 查询 Gemini 状态。存在原账号归属时仅进入
 				// Gemini 池并固定账号；否则沿用 OpenAI 归属校验，不扩大未知响应的候选。
 				var geminiAccountID int64
-				if len(geminiOwner) > 0 && geminiOwner[0] != nil {
+				if len(geminiOwner) > 0 && geminiOwner[0] != nil && !isCompositePoolResponsesCompact(c, decision, body) && !isCompositePoolResponsesInputTokens(c, decision) {
 					var stateErr error
 					geminiAccountID, stateErr = geminiOwner[0](c, strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()))
 					if stateErr != nil && !errors.Is(stateErr, service.ErrGeminiResponsesStateNotFound) {

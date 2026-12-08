@@ -160,14 +160,24 @@ func TestCompositeGeminiResponsesContinuationKeepsOwnerAndTenant(t *testing.T) {
 	require.Equal(t, int64(4401), sent[1].accountID)
 	require.Len(t, gjson.GetBytes(sent[1].body, "contents").Array(), 3)
 	require.Contains(t, string(sent[1].body), "Remember 777")
+	// State ownership does not grant Gemini compact or token-count capability.
+	for _, path := range []string{"/v1/responses/compact", "/v1/responses/input_tokens"} {
+		before := len(upstream.capturedSnapshot())
+		postPoolPolicyRequest(t, router, path, body)
+		for _, request := range upstream.capturedSnapshot()[before:] {
+			require.NotEqual(t, int64(4401), request.accountID, path)
+			require.NotEqual(t, int64(4402), request.accountID, path)
+		}
+	}
+	sentBeforeDenied := len(upstream.capturedSnapshot())
 	// A different API Key owned by the same user cannot reuse this response.
 	keyID++
 	denied := postPoolPolicyRequest(t, router, "/v1/responses", body)
 	require.Equal(t, http.StatusBadRequest, denied.Code, denied.Body.String())
-	require.Len(t, upstream.capturedSnapshot(), 2)
+	require.Len(t, upstream.capturedSnapshot(), sentBeforeDenied)
 	keyID--
 	accounts[0].Schedulable = false
 	unavailable := postPoolPolicyRequest(t, router, "/v1/responses", body)
 	require.NotEqual(t, http.StatusOK, unavailable.Code, unavailable.Body.String())
-	require.Len(t, upstream.capturedSnapshot(), 2, "owner unavailable must not forward history to another Gemini or OpenAI account")
+	require.Len(t, upstream.capturedSnapshot(), sentBeforeDenied, "owner unavailable must not forward history to another Gemini or OpenAI account")
 }
