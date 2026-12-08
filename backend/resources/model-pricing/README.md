@@ -2,6 +2,11 @@
 
 This directory contains a local copy of the mirrored model pricing data as a fallback mechanism.
 
+The fork also embeds a reviewed [domestic CNY ledger baseline](../../../docs/domestic-default-pricing.md)
+for exact model IDs. That baseline is applied after this file and remote data,
+before administrator `override_file` patches; group/channel prices retain precedence.
+Updating this LiteLLM mirror does not overwrite the reviewed domestic baseline.
+
 ## Source
 The original file is maintained by the LiteLLM project and mirrored into the `price-mirror` branch of this repository via GitHub Actions:
 - Mirror branch (configurable via `PRICE_MIRROR_REPO`): https://raw.githubusercontent.com/<your-repo>/price-mirror/model_prices_and_context_window.json

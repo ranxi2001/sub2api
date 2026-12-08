@@ -273,16 +273,20 @@ func TestListPlazaGroups_DeepSeekProAliasOfficialPricing(t *testing.T) {
 	for _, model := range []string{"deepseek-pro", "deepseek-v4-pro"} {
 		official := byName[model].OfficialPricing
 		require.NotNil(t, official, model)
-		require.InDelta(t, 0.66e-6, *official.InputPrice, 1e-15, model)
-		require.InDelta(t, 1.98e-6, *official.OutputPrice, 1e-15, model)
-		require.InDelta(t, 0.022e-6, *official.CacheReadPrice, 1e-15, model)
+		require.InDelta(t, 4.5e-6, *official.InputPrice, 1e-15, model)
+		require.InDelta(t, 13.5e-6, *official.OutputPrice, 1e-15, model)
+		require.InDelta(t, 0.15e-6, *official.CacheReadPrice, 1e-15, model)
 	}
 	for _, model := range []string{"deepseek-flash", "deepseek-pro-preview"} {
 		official := byName[model].OfficialPricing
 		require.NotNil(t, official, model)
-		require.InDelta(t, 0.15e-6, *official.InputPrice, 1e-15, model)
-		require.InDelta(t, 0.6e-6, *official.OutputPrice, 1e-15, model)
-		require.InDelta(t, 0.003e-6, *official.CacheReadPrice, 1e-15, model)
+		input, output, cacheRead := 0.15e-6, 0.6e-6, 0.003e-6
+		if model == "deepseek-flash" {
+			input, output, cacheRead = 1e-6, 4e-6, 0.02e-6
+		}
+		require.InDelta(t, input, *official.InputPrice, 1e-15, model)
+		require.InDelta(t, output, *official.OutputPrice, 1e-15, model)
+		require.InDelta(t, cacheRead, *official.CacheReadPrice, 1e-15, model)
 	}
 }
 

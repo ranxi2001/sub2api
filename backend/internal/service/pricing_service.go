@@ -242,6 +242,7 @@ type tokenPriceOverrides struct {
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
+	domesticLedgerModel                 string   // canonical ID of the reviewed CNY numeric baseline
 	CacheCreationInputTokenCost12h      *float64 `json:"cache_creation_input_token_cost_12h,omitempty"`
 	CacheCreationInputTokenCostExplicit bool     `json:"-"`
 	InputCostPerToken                   float64  `json:"input_cost_per_token"`
@@ -1104,7 +1105,7 @@ func (s *PricingService) mergeOverrideOnlyModels(data map[string]*LiteLLMModelPr
 	return data
 }
 
-// buildPricingData 解析目录正文并依次叠加 fallback、override 两层，返回合并结果与
+// buildPricingData 合并目录、fallback 和内置国模基准；每层应用 override，返回合并结果与
 // 叠加层文件指纹。指纹在合并读取之前采样：并发改文件只会让存下的指纹落后于实际
 // 合并的数据、不会领先，下一轮定时比对因此会再次重建。
 func (s *PricingService) buildPricingData(body []byte) (map[string]*LiteLLMModelPricing, string, error) {
@@ -1114,6 +1115,7 @@ func (s *PricingService) buildPricingData(body []byte) (map[string]*LiteLLMModel
 		return nil, "", err
 	}
 	data = s.mergeFallbackPricingData(data)
+	data = s.mergeDomesticPricingDefaults(data)
 	data = s.mergeOverrideOnlyModels(data)
 	return data, fingerprint, nil
 }
