@@ -64,8 +64,7 @@ export const BEPUSDT_TRADE_TYPES: TypeOption[] = [
 
 /** Maps provider key → available payment types. */
 export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
-  binance_pay: [
-    { key: 'orderTimeoutMinutes', label: '', sensitive: false, defaultValue: '5', hintKey: 'admin.settings.payment.binanceTimeoutHint' },'binance_pay'],
+  binance_pay: ['binance_pay'],
   bepusdt: BEPUSDT_TRADE_TYPES.map(method => method.value),
   easypay: ['alipay', 'wxpay'],
   alipay: ['alipay'],
