@@ -288,6 +288,7 @@ func TestSeedanceVideoResolutionPricingInputs(t *testing.T) {
 		{`{"model":"seedance-2.5","seconds":5,"size":"3840x2160"}`, "4k"},
 		{`{"model":"seedance-2.5","seconds":5,"size":"2160x3840"}`, "4k"},
 		{`{"model":"seedance-2.5-480p","seconds":5}`, "480p"},
+		{`{"model":"seedance-2.5-720p","seconds":5,"resolution":"480p"}`, "480p"},
 		{`{"model":"seedance-2.5-4k","seconds":5}`, "4k"},
 		{`{"model":"seedance-2.5","seconds":5,"resolution":"720p","size":"1280x720"}`, "720p"},
 		{`{"model":"other-video","seconds":5}`, "480p"},
@@ -299,7 +300,6 @@ func TestSeedanceVideoResolutionPricingInputs(t *testing.T) {
 	for _, body := range []string{
 		`{"model":"seedance-2.5","seconds":5,"resolution":"unknown"}`,
 		`{"model":"seedance-2.5","seconds":5,"resolution":"480p","size":"1280x720"}`,
-		`{"model":"seedance-2.5-720p","seconds":5,"resolution":"480p"}`,
 		`{"model":"seedance-2.5","seconds":5,"size":"768x1024"}`,
 	} {
 		_, err := ParseOpenAIVideoRequest("application/json", []byte(body))
