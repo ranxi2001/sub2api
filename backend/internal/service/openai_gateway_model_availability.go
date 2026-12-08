@@ -35,7 +35,19 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
 
-	platform = NormalizeOpenAICompatiblePlatform(platform)
+	poolActive := openAICompositePoolActive(ctx)
+	var platforms []string
+	cachePlatform := NormalizeOpenAICompatiblePlatform(platform)
+	if poolActive {
+		platforms = activeCompositePoolPlatformsForDiagnosis(ctx)
+		if len(platforms) == 0 {
+			return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
+		}
+		cachePlatform = "pool:" + strings.Join(platforms, ",")
+	} else {
+		platforms = []string{cachePlatform}
+	}
+
 	queryGroupID := groupID
 	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted {
 		if groupID != nil && *groupID != primary {
@@ -48,55 +60,70 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		queryGroupID = nil
 		includeGrouped = true
 	}
-	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(
-		ctx,
-		queryGroupID,
-		[]string{platform},
-		includeGrouped,
-	)
-	if err != nil {
-		// Conservative fallback so the caller keeps returning 503; we do not
-		// want a transient lookup failure to flip into 404 model_not_found.
-		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
+	key := modelAvailabilityDiagnosisCacheKey{
+		platform:   cachePlatform,
+		model:      requestedModel,
+		noGroup:    queryGroupID == nil,
+		grouped:    includeGrouped,
+		contextKey: modelAvailabilityDiagnosisContextKey(ctx),
 	}
+	if queryGroupID != nil {
+		key.groupID = *queryGroupID
+	}
+	if groupID != nil {
+		key.requestGroupID = *groupID
+	}
+	key.primaryOnlyGroupID, _ = primaryOnlyGroupFromContext(ctx)
+	return s.modelAvailabilityDiagCache.getOrLoad(key, func() (ModelAvailabilityDiagnosis, bool) {
+		accounts, err := s.accountRepo.ListModelAvailabilityCandidates(
+			ctx,
+			queryGroupID,
+			platforms,
+			includeGrouped,
+		)
+		if err != nil {
+			// Conservative fallback so the caller keeps returning 503; we do not
+			// want a transient lookup failure to flip into 404 model_not_found.
+			return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}, false
+		}
 
-	diag := ModelAvailabilityDiagnosis{Complete: true}
-	now := time.Now()
-	var earliestRecovery time.Duration
-	// A supporting account with no persisted cooldown is waiting on a runtime
-	// filter (quota, RPM, window cost, ...) whose recovery time is unknown, so
-	// the pool-level hint must be omitted rather than inflated by a cooling peer.
-	hasUncooledCandidate := false
-	for i := range accounts {
-		if !accountAllowedByAPIKeyGroup(ctx, &accounts[i]) {
-			continue
-		}
-		diag.HasAccountsInPool = true
-		if isRetiredOpenAISubscriptionModel(&accounts[i], resolveOpenAIAccountUpstreamModelForRequest(&accounts[i], requestedModel, false)) {
-			diag.HasRetiredSubscriptionModel = true
-		}
-		// Only configured support can justify a downstream model_not_found.
-		// Keep old negative-cache records in the scheduler, not this verdict:
-		// otherwise another relay starts a new 30-minute cache near our expiry.
-		diag.recordAccount(&accounts[i], accounts[i].IsModelSupportedInGroup(groupID, requestedModel), now)
-		// Mirrors the per-candidate filter used during account selection
-		// (openai_account_scheduler.isAccountRequestCompatible): empty
-		// model_mapping accepts everything; otherwise the explicit / wildcard
-		// mapping must match.
-		if accounts[i].IsModelSupportedInGroup(groupID, requestedModel) {
-			diag.HasModelSupport = true
-			if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
-				if earliestRecovery == 0 || remaining < earliestRecovery {
-					earliestRecovery = remaining
-				}
+		diag := ModelAvailabilityDiagnosis{Complete: true}
+		now := time.Now()
+		var earliestRecovery time.Duration
+		// A supporting account with no persisted cooldown is waiting on a runtime
+		// filter (quota, RPM, window cost, ...) whose recovery time is unknown, so
+		// the pool-level hint must be omitted rather than inflated by a cooling peer.
+		hasUncooledCandidate := false
+		for i := range accounts {
+			if !accountAllowedByAPIKeyGroup(ctx, &accounts[i]) {
+				continue
+			}
+			diag.HasAccountsInPool = true
+			if isRetiredOpenAISubscriptionModel(&accounts[i], resolveOpenAIAccountUpstreamModelForRequest(&accounts[i], requestedModel, false)) {
+				diag.HasRetiredSubscriptionModel = true
+			}
+			supported := false
+			if poolActive {
+				supported = openAISchedulingModelSupported(ctx, &accounts[i], requestedModel, false)
 			} else {
-				hasUncooledCandidate = true
+				supported = accounts[i].IsModelSupportedInGroup(groupID, requestedModel)
+			}
+			diag.recordAccount(&accounts[i], supported, now)
+			if supported {
+				diag.HasModelSupport = true
+				if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
+					if earliestRecovery == 0 || remaining < earliestRecovery {
+						earliestRecovery = remaining
+					}
+				} else {
+					hasUncooledCandidate = true
+				}
 			}
 		}
-	}
-	if hasUncooledCandidate {
-		earliestRecovery = 0
-	}
-	diag.RetryAfterSeconds = ceilRetryAfterSeconds(earliestRecovery, DownstreamRetryAfterMaxSeconds(s.cfg))
-	return diag
+		if hasUncooledCandidate {
+			earliestRecovery = 0
+		}
+		diag.RetryAfterSeconds = ceilRetryAfterSeconds(earliestRecovery, DownstreamRetryAfterMaxSeconds(s.cfg))
+		return diag, true
+	})
 }

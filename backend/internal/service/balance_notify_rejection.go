@@ -31,12 +31,16 @@ func (s *BalanceNotifyService) CheckBalanceOnRejection(user *User, balance float
 	})
 }
 
-func (s *BalanceNotifyService) sendResolvedBalanceEmail(ctx context.Context, user *User, balance, threshold float64, rechargeURL string) {
+func (s *BalanceNotifyService) sendResolvedBalanceEmail(ctx context.Context, user *User, balance, threshold float64, rechargeURL string, deductionKeys ...string) {
 	recipients := s.collectBalanceNotifyRecipients(user)
 	if len(recipients) == 0 {
 		return
 	}
-	s.sendBalanceLowEmails(recipients, user.ID, user.Username, user.Email, balance, threshold, s.getSiteName(ctx), rechargeURL)
+	deductionKey := ""
+	if len(deductionKeys) > 0 {
+		deductionKey = deductionKeys[0]
+	}
+	s.sendBalanceLowEmails(ctx, recipients, user.ID, user.Username, user.Email, balance, threshold, s.getSiteName(ctx), rechargeURL, deductionKey)
 }
 
 func (s *BalanceNotifyService) beginBalanceEmail(userID int64, now time.Time) bool {

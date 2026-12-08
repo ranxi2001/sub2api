@@ -34,9 +34,13 @@ try {
   execFileSync('git', ['archive', '--format=tar', `--output=${archive}`, process.env.SOURCE_BASE])
   execFileSync('tar', ['-xf', archive, '-C', baselineDirectory])
   const baselineRoot = join(baselineDirectory, 'frontend')
-  for (const dependency of ['package.json', 'pnpm-lock.yaml']) {
-    if (!readFileSync(join(baselineRoot, dependency)).equals(readFileSync(join(root, dependency)))) throw Error('Baseline dependency mismatch: ' + dependency)
-  }
+  // Both revisions render with the candidate dependency set; record the exact
+  // difference instead of treating security lockfile updates as a UI failure.
+  const dependencyDifferences = ['package.json', 'pnpm-lock.yaml'].filter(dependency =>
+    !readFileSync(join(baselineRoot, dependency)).equals(readFileSync(join(root, dependency))))
+  writeFileSync(join(output, 'dependency-context.json'), JSON.stringify({
+    baseline: process.env.SOURCE_BASE, dependencySource: 'candidate', dependencyDifferences
+  }, null, 2) + '\n')
   symlinkSync(join(root, 'node_modules'), join(baselineRoot, 'node_modules'), 'dir')
   for (const mode of ['before', 'after']) {
     const sourceRoot = mode === 'before' ? baselineRoot : root

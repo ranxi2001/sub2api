@@ -29,9 +29,16 @@ func openAIWSUserSlotAcquireError(err error) *service.OpenAIWSClientCloseError {
 			return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "API key wait queue is temporarily unavailable; please retry later", err)
 		}
 	}
+	var waitErr *WaitQueueFullError
+	if errors.As(err, &waitErr) && waitErr.SlotType == "user" {
+		return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "user concurrency wait queue is full; please retry later", err)
+	}
 	var limitErr *ConcurrencyError
 	if errors.As(err, &limitErr) && limitErr.SlotType == "API key" {
 		return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "API key concurrency limit reached; please retry later", err)
+	}
+	if errors.As(err, &limitErr) && limitErr.SlotType == "user" {
+		return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "too many concurrent requests; please retry later", err)
 	}
 	return service.NewOpenAIWSClientCloseError(coderws.StatusInternalError, "failed to acquire concurrency slot", err)
 }
