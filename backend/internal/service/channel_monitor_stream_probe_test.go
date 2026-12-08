@@ -145,23 +145,46 @@ func TestExtractMonitorSSEText(t *testing.T) {
 	chat := "data: {\"choices\":[{\"delta\":{\"content\":\"1\"}}]}\n\n" +
 		"data: {\"choices\":[{\"delta\":{\"content\":\"2\"}}]}\n\n" +
 		"data: [DONE]\n\n"
-	if got := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(chat)); got != "12" {
+	if got, err := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(chat)); err != nil || got != "12" {
 		t.Errorf("chat completions SSE = %q, want %q", got, "12")
 	}
 
 	deltas := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"3\"}\n\n" +
-		"data: {\"type\":\"response.output_text.delta\",\"delta\":\"4\"}\n\n"
-	if got := extractMonitorSSEText(MonitorAPIModeResponses, []byte(deltas)); got != "34" {
+		"data: {\"type\":\"response.output_text.delta\",\"delta\":\"4\"}\n\n" +
+		"data: {\"type\":\"response.completed\"}\n\n"
+	if got, err := extractMonitorSSEText(MonitorAPIModeResponses, []byte(deltas)); err != nil || got != "34" {
 		t.Errorf("responses delta SSE = %q, want %q", got, "34")
 	}
 
 	completed := "data: {\"type\":\"response.completed\",\"response\":{\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"56\"}]}]}}\n\n"
-	if got := extractMonitorSSEText(MonitorAPIModeResponses, []byte(completed)); got != "56" {
+	if got, err := extractMonitorSSEText(MonitorAPIModeResponses, []byte(completed)); err != nil || got != "56" {
 		t.Errorf("responses completed SSE = %q, want %q", got, "56")
 	}
 
 	// 上游忽略 stream=true 直接回 JSON：返回空串，调用方回退 JSON 抽取。
-	if got := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(`{"choices":[{"message":{"content":"78"}}]}`)); got != "" {
+	if got, err := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(`{"choices":[{"message":{"content":"78"}}]}`)); err != nil || got != "" {
 		t.Errorf("plain JSON must not be parsed as SSE, got %q", got)
+	}
+}
+
+func TestExtractMonitorSSETextRejectsFailedAndUnterminatedStreams(t *testing.T) {
+	for name, body := range map[string]string{
+		"chat EOF":                "data: {\"choices\":[{\"delta\":{\"content\":\"42\"}}]}\n\n",
+		"chat error after answer": "data: {\"choices\":[{\"delta\":{\"content\":\"42\"}}]}\n\ndata: {\"error\":{\"message\":\"failed\"}}\n\ndata: [DONE]\n\n",
+		"responses incomplete":    "data: {\"type\":\"response.output_text.delta\",\"delta\":\"42\"}\n\ndata: {\"type\":\"response.incomplete\"}\n\n",
+		"invalid event":           "data: {\n\ndata: [DONE]\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(body)); err == nil {
+				t.Fatal("failed or incomplete streams must not yield a successful probe")
+			}
+		})
+	}
+}
+
+func TestExtractMonitorSSETextMultilineData(t *testing.T) {
+	body := "data: {\r\ndata: \"choices\":[{\"delta\":{\"content\":\"42\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n"
+	if got, err := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(body)); err != nil || got != "42" {
+		t.Fatalf("multiline SSE = %q, %v", got, err)
 	}
 }

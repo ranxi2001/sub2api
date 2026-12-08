@@ -302,7 +302,11 @@ func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt
 	if err != nil {
 		return "", "", 0, err
 	}
-	headers := mergeHeaders(adapter.buildHeaders(apiKey), opts)
+	defaultHeaders := adapter.buildHeaders(apiKey)
+	if opts != nil && opts.Stream && providerSupportsStreamProbe(provider) {
+		defaultHeaders["Accept"] = "text/event-stream"
+	}
+	headers := mergeHeaders(defaultHeaders, opts)
 	full := joinURL(endpoint, monitorRequestPath(provider, endpoint, adapter, model))
 	respBytes, status, err := postRawJSON(ctx, full, body, headers)
 	if err != nil {
@@ -311,8 +315,9 @@ func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt
 	// 流式探测：回包是 SSE，先按事件流聚合文本；上游忽略 stream=true 直接回
 	// JSON 时（部分兼容实现如此）再退回原有的 JSON 抽取。
 	if opts != nil && opts.Stream && providerSupportsStreamProbe(provider) {
-		if text := extractMonitorSSEText(apiMode, respBytes); strings.TrimSpace(text) != "" {
-			return text, string(respBytes), status, nil
+		text, streamErr := extractMonitorSSEText(apiMode, respBytes)
+		if streamErr != nil || strings.TrimSpace(text) != "" {
+			return text, string(respBytes), status, streamErr
 		}
 	}
 	if provider == MonitorProviderOpenAI && apiMode == MonitorAPIModeResponses {
@@ -529,43 +534,72 @@ func providerSupportsStreamProbe(provider string) bool {
 	return isOpenAICompatibleChatProvider(provider)
 }
 
-// extractMonitorSSEText 从 SSE 回包中聚合 assistant 文本。
-// 支持 OpenAI Chat Completions（choices[].delta.content）与 Responses
-// （response.output_text.delta / response.completed）两种事件流。
-// 无任何文本时返回空串，调用方据此回退到 JSON 抽取。
-func extractMonitorSSEText(apiMode string, respBytes []byte) string {
+// extractMonitorSSEText aggregates complete SSE events. A partial answer must
+// never make a failed or prematurely closed stream appear operational.
+// JSON responses return empty text so the caller can use its JSON extractor.
+func extractMonitorSSEText(apiMode string, respBytes []byte) (string, error) {
+	if json.Valid(respBytes) {
+		return "", nil
+	}
 	var parts []string
-	for _, raw := range strings.Split(string(respBytes), "\n") {
-		line := strings.TrimSpace(raw)
-		if !strings.HasPrefix(line, "data:") {
+	var completedText string
+	terminal := false
+	normalized := strings.ReplaceAll(strings.ReplaceAll(string(respBytes), "\r\n", "\n"), "\r", "\n")
+	for _, event := range strings.Split(normalized, "\n\n") {
+		var dataLines []string
+		for _, line := range strings.Split(event, "\n") {
+			if data, ok := strings.CutPrefix(line, "data:"); ok {
+				dataLines = append(dataLines, strings.TrimPrefix(data, " "))
+			}
+		}
+		if len(dataLines) == 0 {
 			continue
 		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "" || data == "[DONE]" {
+		data := strings.Join(dataLines, "\n")
+		if data == "[DONE]" {
+			terminal = true
 			continue
 		}
-
-		eventType := gjson.Get(data, "type").String()
-		if strings.HasPrefix(eventType, "response.") {
+		if !gjson.Valid(data) {
+			return "", errors.New("invalid monitor SSE event")
+		}
+		payload := gjson.Parse(data)
+		eventType := payload.Get("type").String()
+		if payload.Get("error").Exists() || payload.Get("response.error").Exists() ||
+			eventType == "error" || eventType == "response.failed" || eventType == "response.incomplete" {
+			return "", errors.New("monitor SSE stream reported an upstream error or incomplete response")
+		}
+		if apiMode == MonitorAPIModeResponses {
 			switch eventType {
 			case "response.output_text.delta":
-				parts = append(parts, gjson.Get(data, "delta").String())
+				parts = append(parts, payload.Get("delta").String())
 			case "response.completed", "response.done":
-				if response := gjson.Get(data, "response"); response.Exists() {
-					if text := extractOpenAIResponsesText([]byte(response.Raw)); strings.TrimSpace(text) != "" {
-						return text
-					}
+				status := payload.Get("response.status").String()
+				if status != "" && status != "completed" {
+					return "", errors.New("monitor SSE response did not complete")
 				}
+				terminal = true
+				completedText = extractOpenAIResponsesText([]byte(payload.Get("response").Raw))
 			}
 			continue
 		}
-
-		if delta := gjson.Get(data, "choices.0.delta.content"); delta.Exists() {
+		if reason := payload.Get("choices.0.finish_reason").String(); reason != "" {
+			if reason != "stop" {
+				return "", errors.New("monitor SSE completion was truncated or interrupted")
+			}
+			terminal = true
+		}
+		if delta := payload.Get("choices.0.delta.content"); delta.Exists() {
 			parts = append(parts, delta.String())
 		}
 	}
-	_ = apiMode
-	return strings.Join(parts, "")
+	if !terminal {
+		return "", errors.New("monitor SSE stream ended without a terminal event")
+	}
+	if strings.TrimSpace(completedText) != "" {
+		return completedText, nil
+	}
+	return strings.Join(parts, ""), nil
 }
 
 func validateReplaceRequestBody(provider, apiMode string, body map[string]any) error {
