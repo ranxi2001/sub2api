@@ -321,7 +321,7 @@ func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt
 	}
 	// 流式探测：回包是 SSE，先按事件流聚合文本；上游忽略 stream=true 直接回
 	// JSON 时（部分兼容实现如此）再退回原有的 JSON 抽取。
-	if opts != nil && opts.Stream && providerSupportsStreamProbe(provider) {
+	if status >= http.StatusOK && status < http.StatusMultipleChoices && opts != nil && opts.Stream && providerSupportsStreamProbe(provider) {
 		text, streamErr := extractMonitorSSEText(apiMode, respBytes)
 		if streamErr != nil || strings.TrimSpace(text) != "" {
 			return text, string(respBytes), status, streamErr
