@@ -105,7 +105,7 @@ func TestOAuthDegradationPostgresMatrix(t *testing.T) {
 		{"low concurrency", []string{"incorrect"}, 3, nil, true, true},
 		{"strict zero min", []string{"incorrect"}, 0, nil, true, true},
 		{"strict negative min", []string{"incorrect"}, -1, nil, true, true},
-		{"empty intersection", []string{"incorrect"}, 20, map[string]any{"gpt-6.1-sol": "gpt-6.1-sol"}, true, false},
+		{"disjoint replacement", []string{"incorrect"}, 20, map[string]any{"gpt-6.1-sol": "gpt-6.1-sol"}, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := degradationAccountFixture(t, tc.current, tc.mapping, tc.rounds, time.Minute)
@@ -129,12 +129,8 @@ func TestOAuthDegradationPostgresMatrix(t *testing.T) {
 			require.Contains(t, got.Extra, "model_rate_limits", "unrelated isolation must remain")
 			if tc.applied {
 				require.Equal(t, tc.allowed, got.IsModelSupported("gpt-6-luna"))
-				if tc.allowed {
-					require.False(t, got.IsModelSupported("gpt-6.1-sol"))
-				} else {
-					require.False(t, got.Schedulable, "empty native model intersection visibly pauses scheduling")
-					require.Equal(t, tc.mapping["gpt-6.1-sol"], got.GetMappedModel("gpt-6.1-sol"), "pause retains the editable original mapping")
-				}
+				require.False(t, got.IsModelSupported("gpt-6.1-sol"))
+				require.True(t, got.Schedulable, "the replacement list must keep the account available")
 			}
 		})
 	}
