@@ -96,6 +96,24 @@
         </div>
       </div>
 
+      <div v-if="usesProbePart" class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+        <input
+          id="monitor-stream-probe"
+          v-model="form.stream"
+          data-testid="monitor-stream-probe"
+          type="checkbox"
+          class="mt-0.5 h-4 w-4"
+        />
+        <div>
+          <label for="monitor-stream-probe" class="text-sm font-medium text-gray-900 dark:text-white">
+            {{ t('admin.channelMonitor.form.streamProbe') }}
+          </label>
+          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.channelMonitor.form.streamProbeHint') }}
+          </p>
+        </div>
+      </div>
+
       <div v-if="usesProbePart">
         <label class="input-label">{{ t('admin.channelMonitor.form.endpoint') }} <span class="text-red-500">*</span></label>
         <div class="flex gap-2">
@@ -322,6 +340,7 @@ interface MonitorForm {
   name: string
   provider: Provider
   api_mode: APIMode
+  stream: boolean
   check_mode: CheckMode
   account_id: number | null
   endpoint: string
@@ -343,6 +362,7 @@ const form = reactive<MonitorForm>({
   name: '',
   provider: PROVIDER_ANTHROPIC,
   api_mode: API_MODE_CHAT_COMPLETIONS,
+  stream: false,
   check_mode: CHECK_MODE_PROBE,
   account_id: null,
   endpoint: '',
@@ -752,6 +772,7 @@ function loadFromMonitor(m: ChannelMonitor) {
   form.name = m.name
   form.provider = m.provider
   form.api_mode = normalizeAPIMode(m.api_mode)
+  form.stream = m.stream === true
   form.check_mode = m.check_mode || CHECK_MODE_PROBE
   form.account_id = m.account_id ?? null
   form.endpoint = m.endpoint
@@ -820,6 +841,7 @@ function buildPayload(): CreateParams {
     name: form.name.trim(),
     provider: form.provider,
     api_mode: form.provider === PROVIDER_OPENAI ? form.api_mode : API_MODE_CHAT_COMPLETIONS,
+    stream: usesProbePart.value && form.stream,
     check_mode: form.check_mode,
     account_id: usesQuotaMode.value ? form.account_id : null,
     endpoint: usesProbePart.value ? form.endpoint.trim() : '',

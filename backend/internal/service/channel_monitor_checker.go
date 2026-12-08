@@ -46,6 +46,9 @@ func newSSRFSafeHTTPTransport() *http.Transport {
 type CheckOptions struct {
 	// APIMode 仅对 OpenAI provider 生效；空串等同 chat_completions。
 	APIMode string
+	// Stream 为 true 时探测请求以流式（SSE）发出，回包按 SSE 解析文本。
+	// 用于只实现流式的上游：它们会直接拒绝非流式请求。
+	Stream bool
 	// ExtraHeaders 用户自定义 HTTP 头（merge 到 adapter 默认 headers，用户优先）。
 	ExtraHeaders map[string]string
 	// BodyOverrideMode: off | merge | replace
@@ -305,6 +308,13 @@ func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt
 	if err != nil {
 		return "", "", status, err
 	}
+	// 流式探测：回包是 SSE，先按事件流聚合文本；上游忽略 stream=true 直接回
+	// JSON 时（部分兼容实现如此）再退回原有的 JSON 抽取。
+	if opts != nil && opts.Stream && providerSupportsStreamProbe(provider) {
+		if text := extractMonitorSSEText(apiMode, respBytes); strings.TrimSpace(text) != "" {
+			return text, string(respBytes), status, nil
+		}
+	}
 	if provider == MonitorProviderOpenAI && apiMode == MonitorAPIModeResponses {
 		return extractOpenAIResponsesText(respBytes), string(respBytes), status, nil
 	}
@@ -429,7 +439,7 @@ func buildRequestBody(adapter providerAdapter, provider, apiMode, model, prompt 
 		return nil, fmt.Errorf("marshal default body: %w", err)
 	}
 	if mode != MonitorBodyOverrideModeMerge || opts == nil || len(opts.BodyOverride) == 0 {
-		return defaultBody, nil
+		return applyStreamProbeFlag(provider, defaultBody, opts)
 	}
 
 	var defaultMap map[string]any
@@ -447,7 +457,25 @@ func buildRequestBody(adapter providerAdapter, provider, apiMode, model, prompt 
 	if err != nil {
 		return nil, fmt.Errorf("marshal merged body: %w", err)
 	}
-	return merged, nil
+	return applyStreamProbeFlag(provider, merged, opts)
+}
+
+// applyStreamProbeFlag 在流式探测开启时把 body 的 stream 置为 true。
+// replace 模式不改用户 body（用户自己负责协议形态）；不支持的 provider 保持非流式。
+func applyStreamProbeFlag(provider string, body []byte, opts *CheckOptions) ([]byte, error) {
+	if opts == nil || !opts.Stream || !providerSupportsStreamProbe(provider) {
+		return body, nil
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, fmt.Errorf("unmarshal body for stream probe: %w", err)
+	}
+	payload["stream"] = true
+	out, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("marshal stream probe body: %w", err)
+	}
+	return out, nil
 }
 
 // bodyMergeKeyDenyList 在 merge 模式下，禁止用户覆盖这些 provider-specific 的关键字段。
@@ -492,6 +520,52 @@ func isOpenAICompatibleChatProvider(provider string) bool {
 	default:
 		return false
 	}
+}
+
+// providerSupportsStreamProbe 该 provider 是否支持流式探测。
+// 只覆盖请求体带 stream 字段、回包为 OpenAI 风格 SSE（data: {...}）的 provider；
+// Anthropic / Gemini 的流式协议不同，暂不提供该开关。
+func providerSupportsStreamProbe(provider string) bool {
+	return isOpenAICompatibleChatProvider(provider)
+}
+
+// extractMonitorSSEText 从 SSE 回包中聚合 assistant 文本。
+// 支持 OpenAI Chat Completions（choices[].delta.content）与 Responses
+// （response.output_text.delta / response.completed）两种事件流。
+// 无任何文本时返回空串，调用方据此回退到 JSON 抽取。
+func extractMonitorSSEText(apiMode string, respBytes []byte) string {
+	var parts []string
+	for _, raw := range strings.Split(string(respBytes), "\n") {
+		line := strings.TrimSpace(raw)
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "" || data == "[DONE]" {
+			continue
+		}
+
+		eventType := gjson.Get(data, "type").String()
+		if strings.HasPrefix(eventType, "response.") {
+			switch eventType {
+			case "response.output_text.delta":
+				parts = append(parts, gjson.Get(data, "delta").String())
+			case "response.completed", "response.done":
+				if response := gjson.Get(data, "response"); response.Exists() {
+					if text := extractOpenAIResponsesText([]byte(response.Raw)); strings.TrimSpace(text) != "" {
+						return text
+					}
+				}
+			}
+			continue
+		}
+
+		if delta := gjson.Get(data, "choices.0.delta.content"); delta.Exists() {
+			parts = append(parts, delta.String())
+		}
+	}
+	_ = apiMode
+	return strings.Join(parts, "")
 }
 
 func validateReplaceRequestBody(provider, apiMode string, body map[string]any) error {

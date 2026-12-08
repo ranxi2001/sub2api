@@ -36,6 +36,9 @@ type ChannelMonitor struct {
 	Name            string
 	Provider        string
 	APIMode         string
+	// Stream 探活请求是否走流式（SSE）。只对流式能力齐全的 provider 生效；
+	// 某些上游拒绝非流式请求，必须开启才能探测。
+	Stream          bool
 	Endpoint        string
 	APIKey          string // 解密后的明文 API Key（仅在 service 内部使用，handler 层不应直接序列化返回）
 	PrimaryModel    string
@@ -85,6 +88,7 @@ type ChannelMonitorCreateParams struct {
 	Name             string
 	Provider         string
 	APIMode          string
+	Stream           bool
 	Endpoint         string
 	APIKey           string
 	PrimaryModel     string
@@ -109,6 +113,7 @@ type ChannelMonitorUpdateParams struct {
 	Name            *string
 	Provider        *string
 	APIMode         *string
+	Stream          *bool
 	Endpoint        *string
 	APIKey          *string // 空字符串表示不修改；非空字符串覆盖
 	PrimaryModel    *string
