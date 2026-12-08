@@ -163,6 +163,12 @@ func ParseOpenAIVideoRequest(contentType string, body []byte) (GrokMediaRequestI
 	}
 	info.DurationSeconds = int(seconds)
 	info.Resolution = openAIVideoResolution(fields["resolution"], fields["resolution_name"], info.Size)
+	if strings.Contains(strings.ToLower(info.Model), "seedance") {
+		info.Resolution, err = seedanceVideoResolution(info.Model, fields["resolution"], fields["resolution_name"], info.Size)
+		if err != nil {
+			return info, err
+		}
+	}
 	return info, nil
 }
 
@@ -262,6 +268,73 @@ func openAIVideoResolution(values ...string) string {
 		}
 	}
 	return tier
+}
+
+// Seedance compatible providers default to 720p. Explicit and model-encoded
+// tiers must agree so upstream execution and the deferred bill use one tier.
+func seedanceVideoResolution(model string, values ...string) (string, error) {
+	tier := ""
+	accept := func(candidate string) error {
+		if tier != "" && tier != candidate {
+			return fmt.Errorf("video resolution fields must agree with the model tier")
+		}
+		tier = candidate
+		return nil
+	}
+	for _, part := range strings.FieldsFunc(strings.ToLower(model), func(r rune) bool { return r == '-' || r == '_' || r == '/' }) {
+		switch part {
+		case "480p", "720p", "1080p", "4k":
+			if err := accept(part); err != nil {
+				return "", err
+			}
+		}
+	}
+	for _, value := range values {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if value == "" {
+			continue
+		}
+		candidate, ok := LookupVideoBillingResolution(value)
+		if value == "4k" || value == "2160p" || value == "2160" {
+			candidate, ok = "4k", true
+		}
+		if !ok {
+			w, h, pixels := strings.Cut(value, "x")
+			width, ew := strconv.Atoi(w)
+			height, eh := strconv.Atoi(h)
+			if !pixels || ew != nil || eh != nil || width <= 0 || height <= 0 {
+				return "", fmt.Errorf("unsupported video resolution")
+			}
+			switch min(width, height) {
+			case 480:
+				candidate = "480p"
+			case 720:
+				candidate = "720p"
+			case 1080:
+				candidate = "1080p"
+			case 2160:
+				candidate = "4k"
+			default:
+				return "", fmt.Errorf("unsupported video resolution")
+			}
+		}
+		if err := accept(candidate); err != nil {
+			return "", err
+		}
+	}
+	if tier == "" {
+		tier = VideoBillingResolution720P
+	}
+	return tier, nil
+}
+
+// VideoBillingResolution preserves the compatible Videos 4K tier without
+// widening the legacy xAI resolution configuration or its defaults.
+func (r *OpenAIForwardResult) VideoBillingResolution() string {
+	if IsOpenAIVideoTaskID(r.ResponseID) && r.VideoResolution == "4k" {
+		return "4k"
+	}
+	return NormalizeVideoBillingResolutionOrDefault(r.VideoResolution)
 }
 
 func (r *OpenAIForwardResult) VideoBillingDuration() int {

@@ -35,3 +35,11 @@ once, using the existing video billing flow. A task that the client never
 queries or downloads is not observed for settlement. Submission timeouts should
 be checked upstream before retrying, since the upstream may have accepted the
 job.
+
+Seedance model names use 720p when no resolution is supplied. Models whose name
+contains a fixed 480p, 720p, 1080p or 4k tier use that tier. Explicit resolution,
+resolution_name and pixel size must agree with each other and any fixed model
+tier; conflicting or unknown tiers are rejected before submission. Configure a
+4k tier in the group's or channel's video price card before offering 4K. The
+compatible task snapshot, deferred bill and usage record retain that tier.
+Legacy xAI resolution defaults and supported configuration tiers are unchanged.
