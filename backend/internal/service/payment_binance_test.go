@@ -151,7 +151,7 @@ func TestBinancePostgresAccounting(t *testing.T) {
 		require.False(t, seen[details.Reference])
 		seen[details.Reference] = true
 		require.Regexp(t, `^S2[0-9a-f]{32}$`, details.Reference)
-		require.LessOrEqual(t, r.o.ExpiresAt.Sub(r.o.CreatedAt), time.Hour)
+		require.InDelta(t, 5*time.Minute, r.o.ExpiresAt.Sub(r.o.CreatedAt), float64(time.Second))
 		var stored string
 		require.NoError(t, db.QueryRow("SELECT pay_amount::text FROM payment_orders WHERE id=$1", r.o.ID).Scan(&stored))
 		require.Equal(t, "66.00", stored, "merchant ledger retains fiat amount")

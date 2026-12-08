@@ -41,6 +41,12 @@ func NewBinancePay(_ string, cfg map[string]string) (*BinancePay, error) {
 	if receiveLink != "" && !ValidBinanceReceiveLink(receiveLink) {
 		return nil, fmt.Errorf("invalid binance receive link")
 	}
+	if raw := strings.TrimSpace(cfg["orderTimeoutMinutes"]); raw != "" {
+		minutes, err := strconv.Atoi(raw)
+		if err != nil || minutes < 1 || minutes > 60 {
+			return nil, fmt.Errorf("binance order timeout must be 1–60 minutes")
+		}
+	}
 	currency, err := payment.NormalizePaymentCurrency(cfg["currency"])
 	if err != nil {
 		return nil, err

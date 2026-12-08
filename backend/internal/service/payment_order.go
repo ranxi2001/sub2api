@@ -284,8 +284,15 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	if sel != nil && sel.ProviderKey == payment.TypeBEpusdt && tm < 2 {
 		tm = 2
 	}
-	if sel != nil && sel.ProviderKey == payment.TypeBinancePay && tm > 60 {
-		tm = 60
+	if sel != nil && sel.ProviderKey == payment.TypeBinancePay {
+		tm = 5
+		if raw := strings.TrimSpace(sel.Config["orderTimeoutMinutes"]); raw != "" {
+			value, err := strconv.Atoi(raw)
+			if err != nil || value < 1 || value > 60 {
+				return nil, infraerrors.BadRequest("BINANCE_TIMEOUT_INVALID", "Binance order timeout must be 1–60 minutes")
+			}
+			tm = value
+		}
 	}
 	exp := time.Now().Add(time.Duration(tm) * time.Minute)
 	outTradeNo, err := s.allocateOutTradeNo(ctx, tx)

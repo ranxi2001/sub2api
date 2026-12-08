@@ -105,7 +105,7 @@ describe('Binance UID provider form', () => {
     expect(getDefaultSupportedTypes('binance_pay')).toEqual(['binance_pay'])
     const fields = getProviderConfigFields('binance_pay', {})
     expect(fields.filter(f => f.sensitive).map(f => f.key)).toEqual(['apiKey', 'secretKey'])
-    expect(fields.map(f => f.key)).toEqual(['currency', 'apiKey', 'secretKey', 'receiverId', 'receiveLink'])
+    expect(fields.map(f => f.key)).toEqual(['orderTimeoutMinutes', 'currency', 'apiKey', 'secretKey', 'receiverId', 'receiveLink'])
   })
 })
 

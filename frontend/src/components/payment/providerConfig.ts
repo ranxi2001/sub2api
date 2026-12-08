@@ -64,7 +64,8 @@ export const BEPUSDT_TRADE_TYPES: TypeOption[] = [
 
 /** Maps provider key → available payment types. */
 export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
-  binance_pay: ['binance_pay'],
+  binance_pay: [
+    { key: 'orderTimeoutMinutes', label: '', sensitive: false, defaultValue: '5', hintKey: 'admin.settings.payment.binanceTimeoutHint' },'binance_pay'],
   bepusdt: BEPUSDT_TRADE_TYPES.map(method => method.value),
   easypay: ['alipay', 'wxpay'],
   alipay: ['alipay'],
@@ -161,6 +162,7 @@ export const PROVIDER_CALLBACK_PATHS: Record<string, CallbackPaths> = {
 /** Per-provider config fields (excludes notifyUrl/returnUrl which are handled separately). */
 export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
   binance_pay: [
+    { key: 'orderTimeoutMinutes', label: '', sensitive: false, defaultValue: '5', hintKey: 'admin.settings.payment.binanceTimeoutHint' },
     { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
     { key: 'apiKey', label: 'API Key', sensitive: true },
     { key: 'secretKey', label: 'API Secret', sensitive: true },

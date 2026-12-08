@@ -25,7 +25,7 @@ func findBinancePendingOrder(ctx context.Context, client *dbent.Client, req Crea
 	}
 	old := orders[0]
 	samePlan := (req.PlanID == 0 && old.PlanID == nil) || (old.PlanID != nil && *old.PlanID == req.PlanID)
-	if len(orders) != 1 || old.OrderType != req.OrderType || !samePlan || psSnapshotStringValue(old.ProviderSnapshot["requested_amount"]) != strconv.FormatFloat(req.Amount, 'f', -1, 64) {
+	if len(orders) != 1 || old.OrderType != req.OrderType || old.SubscriptionRenewalMode != req.RenewalMode || !samePlan || psSnapshotStringValue(old.ProviderSnapshot["requested_amount"]) != strconv.FormatFloat(req.Amount, 'f', -1, 64) {
 		return nil, infraerrors.Conflict("BINANCE_PENDING_ORDER", "finish or cancel your current Binance order before creating a different one")
 	}
 	if old.PayURL == nil || *old.PayURL == "" {
