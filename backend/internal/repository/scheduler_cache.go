@@ -1849,6 +1849,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		// Dropping saved procurement cost silently substitutes the 0.1 default.
 		service.AccountCostMultiplierExtraKey,
 		service.AccountProbePenaltyExtraKey,
+		service.OpenAIPoolWeightExtraKey,
 		// Anthropic shared-window and Fable-only threshold checks run on this
 		// projection. UpdateExtra refreshes both payloads without a bucket rebuild.
 		"session_window_utilization",
