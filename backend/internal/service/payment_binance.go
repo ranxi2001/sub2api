@@ -72,11 +72,11 @@ func reserveBinancePaymentAmount(ctx context.Context, tx *dbent.Tx, order *dbent
 	receiverID := strings.TrimSpace(cfg["receiverId"])
 	prefix, err := strconv.Atoi(cfg["amountPrefix"])
 	if err != nil || receiverID == "" {
-		return nil, fmt.Errorf("Binance UID and site prefix are required")
+		return nil, fmt.Errorf("binance UID and site prefix are required")
 	}
 	base, err := decimal.NewFromString(psSnapshotStringValue(order.ProviderSnapshot["crypto_base_amount"]))
 	if err != nil {
-		return nil, fmt.Errorf("Binance UID order exchange quote is missing")
+		return nil, fmt.Errorf("binance UID order exchange quote is missing")
 	}
 	low, high, err := binanceAmountSlotBounds(base, prefix)
 	if err != nil {
@@ -111,7 +111,7 @@ func reserveBinancePaymentAmount(ctx context.Context, tx *dbent.Tx, order *dbent
 func validateBinanceReceipt(order *dbent.PaymentOrder, metadata map[string]string) error {
 	d := PaymentOrderBinanceDetails(order)
 	if d == nil || d.ExactAmount == "" || metadata["crypto_amount"] != d.ExactAmount {
-		return fmt.Errorf("Binance UID crypto receipt amount does not match frozen order quote")
+		return fmt.Errorf("binance UID crypto receipt amount does not match frozen order quote")
 	}
 	return nil
 }
