@@ -195,7 +195,8 @@ func TestGatewayResponsesGeminiVertexHTTP(t *testing.T) {
 			}
 			snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account}}, nil, nil, nil, nil)
 			usage := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
-			slots := &concurrencyCacheMock{acquireUserSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil }, acquireAccountSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil }}
+			var accountAcquires atomic.Int32
+			slots := &concurrencyCacheMock{acquireUserSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil }, acquireAccountSlotFn: func(context.Context, int64, int, string) (bool, error) { accountAcquires.Add(1); return true, nil }}
 			concurrency := service.NewConcurrencyService(slots)
 			gw := service.NewGatewayService(
 				nil, &fakeGroupRepo{group: group}, usage, nil, nil, nil, nil, nil, cfg,
@@ -266,7 +267,12 @@ func TestGatewayResponsesGeminiVertexHTTP(t *testing.T) {
 			choiceReject := choiceCase && strings.HasSuffix(name, "_rejected")
 			localReject := choiceReject || name == "continuation_rejected" || strings.HasPrefix(name, "missing_service")
 			require.Equal(t, int32(1), atomic.LoadInt32(&slots.releaseUserCalled))
-			require.Equal(t, int32(1), atomic.LoadInt32(&slots.releaseAccountCalled))
+			if name == "continuation_rejected" {
+				require.Zero(t, accountAcquires.Load(), "unknown response is rejected before account selection")
+				require.Zero(t, atomic.LoadInt32(&slots.releaseAccountCalled), "no account slot was acquired")
+			} else {
+				require.Equal(t, int32(1), atomic.LoadInt32(&slots.releaseAccountCalled))
+			}
 			if localReject {
 				require.Zero(t, wire.calls.Load())
 				require.Empty(t, usage.created)
