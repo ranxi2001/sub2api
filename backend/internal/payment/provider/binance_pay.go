@@ -212,11 +212,20 @@ func (b *BinancePay) readReceiptWindow(ctx context.Context, start, end int64, bu
 }
 
 func (b *BinancePay) QueryPaymentOrder(ctx context.Context, order payment.OrderQueryRequest) (*payment.QueryOrderResponse, error) {
-	if order.CreatedAt.IsZero() || !order.ExpiresAt.After(order.CreatedAt) || order.ExpiresAt.Sub(order.CreatedAt) > time.Hour {
+	if order.CreatedAt.IsZero() || !order.ExpiresAt.After(order.CreatedAt) {
 		return nil, fmt.Errorf("binance pay order time window is invalid")
 	}
 	if time.Since(order.CreatedAt) > 23*time.Hour {
-		return nil, fmt.Errorf("binance pay order requires manual reconciliation")
+		if !order.ExpiresAt.After(time.Now()) {
+			return nil, fmt.Errorf("binance pay order requires manual reconciliation")
+		}
+		// A configured checkout may outlive the shared recent-history cache.
+		budget := 16
+		rows, err := b.readReceiptWindow(ctx, order.CreatedAt.UnixMilli(), time.Now().UnixMilli(), &budget)
+		if err != nil {
+			return nil, err
+		}
+		return matchBinanceReceipt(rows, b.receiverID, order)
 	}
 	rows, err := b.recentReceipts(ctx)
 	if err != nil {

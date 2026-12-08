@@ -285,3 +285,7 @@ If you previously used [Sub2ApiPay](https://github.com/touwaeriol/sub2apipay) as
 4. Decommission the Sub2ApiPay service
 
 > **Note**: Historical order data from Sub2ApiPay will not be automatically migrated. Keep Sub2ApiPay running for a while to access historical records.
+
+## Binance UID transfers
+
+The optional `binance_pay` provider reconciles personal USDT receipts using read-only account APIs. See [configuration, pricing, recovery, and rollback notes](BINANCE_UID_PAYMENT.md).

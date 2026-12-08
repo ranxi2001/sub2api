@@ -34,6 +34,12 @@
         </span>
         <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.paymentProviderFees" :user-id="userId" class="pointer-events-auto" />
         <NewFeatureBadge
+          v-if="provider.provider_key === 'binance_pay' && userId != null"
+          :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment"
+          :user-id="userId"
+          class="pointer-events-auto"
+        />
+        <NewFeatureBadge
           v-if="provider.provider_key === 'bepusdt' && userId != null"
           :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
           :user-id="userId"

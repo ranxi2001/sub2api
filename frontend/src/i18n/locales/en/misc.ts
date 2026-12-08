@@ -287,6 +287,17 @@ export default {
 
   // Payment System
   payment: {
+    binancePay: {
+      title: 'Binance USDT top-up', receiver: 'Recipient Binance UID', amount: 'Pay this exact amount', credited: 'Account credit',
+      instructions: 'Open Binance App → Pay → Send. Use the UID below to send USDT to the recipient.',
+      amountNote: 'The fractional amount identifies this order. Pay all 8 decimal places exactly. Do not use on-chain withdrawals or another asset.',
+      quoteNotice: '1 USDT buys 1 USD of account credit before promotions and fees. A unique payment suffix of less than 0.01 USDT is added at checkout.',
+      waiting: 'Waiting for payment confirmation', success: 'Credited', expired: 'This order has expired. Do not pay now. If you already paid, check the payment status.',
+      error: 'Unable to check payment right now. Please try again.', invalid: 'No payable Binance order found.',
+      check: 'Check payment', copy: 'Copy', copied: 'Copied', copyError: 'Could not copy. Please select and copy manually.', back: 'Back to top-up', expires: 'Pay before',
+
+      openOrder: 'Payment details',
+    },
     cryptoCheckout: {
       networkDelayed: 'Payment confirmation is delayed',
       networkDelayHint: 'The payment network is unavailable. We are retrying and checking earlier transfers. Please wait before sending funds. If you have already paid, do not pay again; the order will update after confirmation.',
@@ -321,6 +332,7 @@ export default {
     actualPay: 'Actual Payment',
     createOrder: 'Confirm Payment',
     methods: {
+      binance_pay: 'Binance UID transfer',
       bepusdt: 'BEpusdt Crypto',
       usdt: {
         trc20: 'USDT (TRC20)', erc20: 'USDT (ERC20)', bep20: 'USDT (BEP20)',

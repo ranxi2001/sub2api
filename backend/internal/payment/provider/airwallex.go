@@ -71,6 +71,9 @@ func NewAirwallex(instanceID string, config map[string]string) (*Airwallex, erro
 	if err != nil {
 		return nil, fmt.Errorf("airwallex config currency: %w", err)
 	}
+	if currency == "USDT" {
+		return nil, fmt.Errorf("USDT is only supported by the Binance UID provider")
+	}
 	cfg["currency"] = currency
 	countryCode, err := normalizeAirwallexCountryCode(cfg["countryCode"])
 	if err != nil {

@@ -29,7 +29,7 @@ const THREE_FRACTION_CURRENCIES = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'O
 
 export function normalizePaymentCurrency(currency?: string | null): string {
   const normalized = String(currency || '').trim().toUpperCase()
-  return /^[A-Z]{3}$/.test(normalized) ? normalized : DEFAULT_PAYMENT_CURRENCY
+  return /^(?:[A-Z]{3}|USDT)$/.test(normalized) ? normalized : DEFAULT_PAYMENT_CURRENCY
 }
 
 export function currencySymbol(currency?: string | null): string {
@@ -39,6 +39,7 @@ export function currencySymbol(currency?: string | null): string {
 
 export function paymentCurrencyFractionDigits(currency?: string | null): number {
   const normalized = normalizePaymentCurrency(currency)
+  if (normalized === 'USDT') return 8
   if (ZERO_FRACTION_CURRENCIES.has(normalized)) return 0
   if (THREE_FRACTION_CURRENCIES.has(normalized)) return 3
   return 2

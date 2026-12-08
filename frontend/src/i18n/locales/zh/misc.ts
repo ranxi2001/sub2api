@@ -311,6 +311,17 @@ export default {
 
   // Payment System
   payment: {
+    binancePay: {
+      title: '币安 USDT 充值', receiver: '收款人 Binance UID', amount: '请支付完整金额', credited: '到账额度',
+      instructions: '打开币安 App → Pay / 支付 → 发送，使用下方 UID 向收款人支付 USDT。',
+      amountNote: '尾数用于识别本订单，请原样支付全部 8 位小数。请勿使用链上提现或其他币种。',
+      quoteNotice: 'USDT 充值按 1 USDT = 1 美元站内额度计算，另计活动和手续费；下单后会增加不足 0.01 USDT 的订单识别尾数。',
+      waiting: '等待收款确认', success: '已到账', expired: '订单已过期，请勿继续付款。如已付款，请检查到账状态。',
+      error: '暂时无法查询，请稍后重试。', invalid: '找不到可支付的币安订单。',
+      check: '检查到账', copy: '复制', copied: '已复制', copyError: '无法复制，请手动选择并复制。', back: '返回充值', expires: '付款截止时间',
+
+      openOrder: '查看付款信息',
+    },
     cryptoCheckout: {
       networkDelayed: '收款确认暂有延迟',
       networkDelayHint: '当前收款网络异常，系统正在自动重试和核对历史转账。请暂勿转账；如果已经付款，请勿重复付款，确认到账后订单会自动更新。',
@@ -345,6 +356,7 @@ export default {
     actualPay: '实付金额',
     createOrder: '确认支付',
     methods: {
+      binance_pay: '币安 UID 转账',
       bepusdt: 'BEpusdt 加密货币',
       usdt: {
         trc20: 'USDT (TRC20)', erc20: 'USDT (ERC20)', bep20: 'USDT (BEP20)',

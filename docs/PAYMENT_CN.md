@@ -313,3 +313,7 @@ Sub2API 内置支付系统，支持用户自助充值，无需部署独立的支
 4. 停用 Sub2ApiPay 服务
 
 > **注意**：Sub2ApiPay 中的历史订单数据不会自动迁移。建议保留 Sub2ApiPay 一段时间以便查询历史记录。
+
+## 币安 UID 转账
+
+新增可选的 `binance_pay` 通道，使用个人账户只读流水核验 USDT 收款。配置、计价、23 小时恢复窗口及数据回退说明见 [币安 UID 收款](BINANCE_UID_PAYMENT.md)。

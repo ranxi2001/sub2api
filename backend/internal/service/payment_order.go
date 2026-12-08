@@ -74,6 +74,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return nil, err
 		}
 	}
+	if methodCurrency == "USDT" && req.CouponID != 0 {
+		return nil, infraerrors.BadRequest("BINANCE_COUPON_UNSUPPORTED", "Binance UID payment does not support coupons")
+	}
 	orderAmount := req.Amount
 	limitAmount := req.Amount
 	bonusAmount := 0.0
@@ -165,6 +168,10 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if err != nil {
 		return nil, err
 	}
+	if sel.ProviderKey == payment.TypeBinancePay {
+		payAmount = order.PayAmount
+		payAmountStr = payment.FormatAmountForCurrency(payAmount, "USDT")
+	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
 		if req.CouponID > 0 {
@@ -248,6 +255,9 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	if sel != nil && sel.ProviderKey == payment.TypeBEpusdt && tm < 2 {
 		tm = 2
 	}
+	if sel != nil && sel.ProviderKey == payment.TypeBinancePay && tm > 60 {
+		tm = 60
+	}
 	exp := time.Now().Add(time.Duration(tm) * time.Minute)
 	outTradeNo, err := s.allocateOutTradeNo(ctx, tx)
 	if err != nil {
@@ -311,6 +321,12 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	order, err := b.Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("create order: %w", err)
+	}
+	if sel != nil && sel.ProviderKey == payment.TypeBinancePay {
+		order, err = reserveBinancePaymentAmount(ctx, tx, order, sel.Config)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := s.reserveOrderCoupon(ctx, tx, req, order, cfg); err != nil {
 		return nil, err
@@ -385,6 +401,10 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 		snapshot["payment_mode"] = paymentMode
 	}
 
+	if providerKey == payment.TypeBinancePay {
+		snapshot["merchant_id"] = strings.TrimSpace(sel.Config["receiverId"])
+		snapshot["currency"] = "USDT"
+	}
 	if providerKey == payment.TypeWxpay {
 		if merchantAppID := paymentOrderSnapshotWxpayAppID(sel, req); merchantAppID != "" {
 			snapshot["merchant_app_id"] = merchantAppID
@@ -566,6 +586,7 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 		IsMobile:       req.IsMobile,
 		ReturnURL:      providerReturnURL,
 	}, sel, outTradeNo, payAmountStr, subject)
+	providerReq.LocalOrderID = order.ID
 	providerReq.AlipayMobilePrecreate = shouldUseAlipayMobilePrecreate(req, cfg, sel)
 	providerReq.ExpiresAt = order.ExpiresAt
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
@@ -750,6 +771,9 @@ func (s *PaymentService) validateSelectedCreateOrderInstance(ctx context.Context
 }
 
 func calculateCreateOrderPayAmount(limitAmount, feeRate float64, currency string) (string, float64, error) {
+	if currency == "USDT" {
+		currency = "USD" // Prices use cents; the remaining six decimals identify the order.
+	}
 	if err := validateCreateOrderAmountCurrency(limitAmount, currency); err != nil {
 		return "", 0, err
 	}

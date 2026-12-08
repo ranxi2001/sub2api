@@ -109,6 +109,13 @@ func TestBinanceSignedReadOnlyRequestsAndCache(t *testing.T) {
 		require.Equal(t, payment.ProviderStatusPaid, got.Status)
 	}
 	require.Equal(t, int32(1), historyCalls.Load())
+	for _, age := range []time.Duration{time.Minute, 25 * time.Hour} {
+		order.CreatedAt = time.Now().Add(-age)
+		order.ExpiresAt = time.Now().Add(2 * time.Hour)
+		got, err := b.QueryPaymentOrder(context.Background(), order)
+		require.NoError(t, err)
+		require.Equal(t, payment.ProviderStatusPaid, got.Status)
+	}
 	_, err = b.VerifyNotification(context.Background(), `{"paid":true}`, nil)
 	require.Error(t, err)
 	_, err = b.Refund(context.Background(), payment.RefundRequest{})

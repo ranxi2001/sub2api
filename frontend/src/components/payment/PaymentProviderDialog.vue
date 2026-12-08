@@ -32,7 +32,7 @@
       <!-- Toggles + Payment mode + Supported types (single row) -->
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
         <ToggleSwitch :label="t('common.enabled')" :checked="form.enabled" @toggle="form.enabled = !form.enabled" />
-        <ToggleSwitch v-if="form.provider_key !== 'bepusdt'" :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
+        <ToggleSwitch v-if="!['bepusdt', 'binance_pay'].includes(form.provider_key)" :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
         <ToggleSwitch v-if="form.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="form.allow_user_refund" @toggle="form.allow_user_refund = !form.allow_user_refund" />
         <div v-if="supportsPaymentMode" class="flex items-center gap-2">
           <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.settings.payment.paymentMode') }}</span>
@@ -131,6 +131,14 @@
         </div>
       </div>
 
+
+      <div v-if="form.provider_key === 'binance_pay'" class="space-y-2 rounded-lg bg-amber-50 p-4 dark:bg-amber-950">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-medium">{{ t('admin.settings.payment.providerBinancePay') }}</span>
+          <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment" :user-id="userId" />
+        </div>
+        <p class="text-sm leading-relaxed">{{ t('admin.settings.payment.binancePayHint') }}</p>
+      </div>
 
       <!-- Config fields -->
       <div class="border-t border-gray-200 pt-4 dark:border-dark-700">
@@ -682,7 +690,7 @@ function removeEasyPayCustomMethod(index: number) {
 }
 
 function onKeyChange() {
-  if (form.provider_key === 'bepusdt') {
+  if (['bepusdt', 'binance_pay'].includes(form.provider_key)) {
     form.refund_enabled = false
     form.allow_user_refund = false
   }

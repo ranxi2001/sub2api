@@ -9107,6 +9107,11 @@
                         {{ pt.label }}
                       </button>
                       <NewFeatureBadge
+                        v-if="pt.value === 'binance_pay'"
+                        :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment"
+                        :user-id="authStore.user?.id"
+                      />
+                      <NewFeatureBadge
                         v-if="pt.value === 'bepusdt'"
                         :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
                         :user-id="authStore.user?.id"
@@ -13605,6 +13610,7 @@ async function saveBetaPolicySettings() {
 // ==================== Provider Management ====================
 
 const allPaymentTypes = computed(() => [
+  { value: "binance_pay", label: t("admin.settings.payment.providerBinancePay") },
   { value: "bepusdt", label: t("admin.settings.payment.providerBEpusdt") },
   { value: "easypay", label: t("payment.methods.easypay") },
   { value: "alipay", label: t("payment.methods.alipay") },
@@ -13665,6 +13671,7 @@ const providerDialogRef = ref<InstanceType<
 > | null>(null);
 
 const providerKeyOptions = computed(() => [
+  { value: "binance_pay", label: t("admin.settings.payment.providerBinancePay") },
   { value: "bepusdt", label: t("admin.settings.payment.providerBEpusdt") },
   { value: "easypay", label: t("admin.settings.payment.providerEasypay") },
   { value: "alipay", label: t("admin.settings.payment.providerAlipay") },

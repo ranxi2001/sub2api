@@ -65,7 +65,7 @@ func binancePostgresTestService(t *testing.T) (*PaymentService, *sql.DB) {
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	t.Cleanup(func() { _ = client.Close() })
 	require.NoError(t, client.Schema.Create(context.Background()))
-	raw, err := migrations.FS.ReadFile("371_binance_pay.sql")
+	raw, err := migrations.FS.ReadFile("410_binance_uid_payment.sql")
 	require.NoError(t, err)
 	for range 2 {
 		_, err = db.Exec(string(raw))
@@ -78,9 +78,10 @@ func binancePostgresTestService(t *testing.T) (*PaymentService, *sql.DB) {
 func TestBinancePostgresAccounting(t *testing.T) {
 	s, db := binancePostgresTestService(t)
 	ctx := context.Background()
-	user := invoiceTestUser(t, s.entClient)
+	user, err := s.entClient.User.Create().SetEmail("uid-fixture@example.invalid").SetPasswordHash("fixture-only").Save(ctx)
+	require.NoError(t, err)
 	create := func(prefix string) (*dbent.PaymentOrder, error) {
-		order, _, err := s.createOrderInTx(ctx, CreateOrderRequest{UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance}, &User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{OrderTimeoutMin: 120, MaxPendingOrders: 64}, 10, 10, 0, 10, 0, &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"receiverId": "123", "amountPrefix": prefix}})
+		order, err := s.createOrderInTx(ctx, CreateOrderRequest{UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance}, &User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{OrderTimeoutMin: 120, MaxPendingOrders: 64}, 10, 10, 0, 10, 0, &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"receiverId": "123", "amountPrefix": prefix}})
 		return order, err
 	}
 	type result struct {
@@ -164,5 +165,44 @@ func TestBinancePostgresAccounting(t *testing.T) {
 		reloaded, err := s.entClient.PaymentOrder.Get(ctx, o.ID)
 		require.NoError(t, err)
 		require.Equal(t, OrderStatusCompleted, reloaded.Status)
+	}
+}
+
+func TestBinanceProviderValidation(t *testing.T) {
+	require.NoError(t, validateProviderRequest(payment.TypeBinancePay, "UID", payment.TypeBinancePay))
+	require.Error(t, validateProviderRequest(payment.TypeBinancePay, "UID", "stripe"))
+	require.Equal(t, "USDT", paymentProviderConfigCurrency(payment.TypeBinancePay, nil))
+	require.True(t, hasPendingOrderProtectedConfigChange(payment.TypeBinancePay,
+		map[string]string{"receiverId": "123", "amountPrefix": "1"},
+		map[string]string{"receiverId": "123", "amountPrefix": "2"}))
+	amount, err := payment.AmountToMinorUnit("10.00012345", "USDT")
+	require.NoError(t, err)
+	require.Equal(t, int64(1000012345), amount)
+	price, _, err := calculateCreateOrderPayAmountForOrderType(10, 0, "USDT", payment.OrderTypeSubscription, 7.2)
+	require.NoError(t, err)
+	require.Equal(t, "10.00", price, "USD subscriptions must not receive CNY conversion")
+}
+
+func TestBinancePostgresRecoveryProtectsProvider(t *testing.T) {
+	svc, _ := binancePostgresTestService(t)
+	ctx := context.Background()
+	user, err := svc.entClient.User.Create().SetEmail("recovery@example.invalid").SetPasswordHash("fixture-only").Save(ctx)
+	require.NoError(t, err)
+	cfg := &PaymentConfigService{entClient: svc.entClient}
+	for _, status := range []string{OrderStatusExpired, OrderStatusCancelled} {
+		order, err := svc.createOrderInTx(ctx, CreateOrderRequest{UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance},
+			&User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{MaxPendingOrders: 64}, 10, 10, 0, 10, 0,
+			&payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"receiverId": "123", "amountPrefix": "1"}})
+		require.NoError(t, err)
+		_, err = svc.entClient.PaymentOrder.UpdateOneID(order.ID).SetStatus(status).Save(ctx)
+		require.NoError(t, err)
+		count, err := cfg.countPendingOrders(ctx, 1)
+		require.NoError(t, err)
+		require.Equal(t, 1, count, "an interrupted receipt scan must retain its original provider")
+		_, err = svc.entClient.PaymentOrder.UpdateOneID(order.ID).SetCreatedAt(time.Now().Add(-24 * time.Hour)).Save(ctx)
+		require.NoError(t, err)
+		count, err = cfg.countPendingOrders(ctx, 1)
+		require.NoError(t, err)
+		require.Zero(t, count)
 	}
 }
