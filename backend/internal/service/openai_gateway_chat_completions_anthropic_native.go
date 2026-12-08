@@ -58,7 +58,7 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	}
 
 	// 2. Convert CC → Responses → Anthropic (chained conversion)
-	responsesReq, err := chatCompletionsToResponses(s.cfg, &ccReq)
+	responsesReq, err := chatCompletionsToAnthropicResponses(s.cfg, &ccReq)
 	if err != nil {
 		return nil, rejectGatewayRequest(c, writeChatCompletionsError, "Failed to convert request", fmt.Errorf("convert chat completions to responses: %w", err))
 	}
@@ -85,6 +85,7 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 
 	// 4. Force upstream streaming（客户端原始终决定响应格式；
 	// 上游恒为流式，非流式由缓冲路径组装）。
+	anthropicReq.CacheControl = ccReq.CacheControl
 	anthropicReq.Stream = true
 	reqStream := true
 
