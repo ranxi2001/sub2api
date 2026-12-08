@@ -106,6 +106,10 @@ func runCheckForModel(ctx context.Context, provider, endpoint, apiKey, model str
 
 	if !validateChallenge(respText, challenge.Expected) {
 		res.Status = MonitorStatusFailed
+		if opts != nil && opts.Stream && providerSupportsStreamProbe(provider) {
+			res.Message = truncateMessage("stream probe: challenge_mismatch")
+			return res
+		}
 		res.Message = truncateMessage(sanitizeErrorMessage(fmt.Sprintf("challenge mismatch (expected %s, got %q)", challenge.Expected, respText)))
 		return res
 	}
@@ -311,15 +315,19 @@ func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt
 	}
 	headers := mergeHeaders(adapter.buildHeaders(apiKey), opts)
 	full := joinURL(endpoint, monitorRequestPath(provider, endpoint, adapter, model))
-	respBytes, status, err := postRawJSON(ctx, full, body, headers)
+	streamProbe := opts != nil && opts.Stream && providerSupportsStreamProbe(provider)
+	respBytes, status, err := postRawJSON(ctx, full, body, headers, streamProbe)
 	if err != nil {
 		return "", "", status, err
 	}
-	// 流式探测：回包是 SSE，先按事件流聚合文本；上游忽略 stream=true 直接回
-	// JSON 时（部分兼容实现如此）再退回原有的 JSON 抽取。
-	if opts != nil && opts.Stream && providerSupportsStreamProbe(provider) {
-		if text := extractMonitorSSEText(apiMode, respBytes); strings.TrimSpace(text) != "" {
-			return text, string(respBytes), status, nil
+	// 只有实际 JSON 才走旧抽取路径；SSE 必须完整成功终止，不能凭先到的文本判健康。
+	if streamProbe && status >= 200 && status < 300 {
+		if !json.Valid(respBytes) {
+			text, err := extractMonitorSSEText(apiMode, respBytes)
+			return text, "", status, err
+		}
+		if err := monitorStreamPayloadError(gjson.ParseBytes(respBytes)); err != nil {
+			return "", "", status, err
 		}
 	}
 	if provider == MonitorProviderOpenAI && apiMode == MonitorAPIModeResponses {
@@ -539,43 +547,154 @@ func providerSupportsStreamProbe(provider string) bool {
 	return isOpenAICompatibleChatProvider(provider)
 }
 
-// extractMonitorSSEText 从 SSE 回包中聚合 assistant 文本。
-// 支持 OpenAI Chat Completions（choices[].delta.content）与 Responses
-// （response.output_text.delta / response.completed）两种事件流。
-// 无任何文本时返回空串，调用方据此回退到 JSON 抽取。
-func extractMonitorSSEText(apiMode string, respBytes []byte) string {
-	var parts []string
-	for _, raw := range strings.Split(string(respBytes), "\n") {
-		line := strings.TrimSpace(raw)
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "" || data == "[DONE]" {
-			continue
-		}
-
-		eventType := gjson.Get(data, "type").String()
-		if strings.HasPrefix(eventType, "response.") {
-			switch eventType {
-			case "response.output_text.delta":
-				parts = append(parts, gjson.Get(data, "delta").String())
-			case "response.completed", "response.done":
-				if response := gjson.Get(data, "response"); response.Exists() {
-					if text := extractOpenAIResponsesText([]byte(response.Raw)); strings.TrimSpace(text) != "" {
-						return text
-					}
-				}
-			}
-			continue
-		}
-
-		if delta := gjson.Get(data, "choices.0.delta.content"); delta.Exists() {
-			parts = append(parts, delta.String())
+// monitorStreamPayloadError 仅返回固定错误枚举，不把上游 body/message 放进监控错误。
+func monitorStreamPayloadError(payload gjson.Result) error {
+	for _, path := range []string{"error", "response.error"} {
+		if value := payload.Get(path); value.Exists() && value.Type != gjson.Null {
+			return errors.New("stream probe: upstream_error")
 		}
 	}
-	_ = apiMode
-	return strings.Join(parts, "")
+	for _, path := range []string{"status", "response.status"} {
+		switch payload.Get(path).String() {
+		case "failed", "incomplete", "cancelled":
+			return errors.New("stream probe: unsuccessful_terminal")
+		}
+	}
+	return nil
+}
+
+// extractMonitorSSEText 校验完整 SSE 帧及协议终态后才返回文本。
+// Chat 要求 stop + [DONE]；Responses 要求 response.completed 的最终文本。
+// EOF、错误、无终态和格式错误均不能回退 JSON 或保留早先收到的成功文本。
+func extractMonitorSSEText(apiMode string, respBytes []byte) (string, error) {
+	state := monitorSSEState{apiMode: defaultAPIMode(apiMode)}
+	var eventType string
+	var data []string
+	normalized := strings.ReplaceAll(strings.ReplaceAll(string(respBytes), "\r\n", "\n"), "\r", "\n")
+	lines := strings.Split(normalized, "\n")
+	for _, line := range lines[:len(lines)-1] {
+		if line == "" {
+			if len(data) > 0 || eventType != "" {
+				if err := state.consume(eventType, strings.Join(data, "\n")); err != nil {
+					return "", err
+				}
+			}
+			eventType, data = "", nil
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		field, value, _ := strings.Cut(line, ":")
+		value = strings.TrimPrefix(value, " ")
+		switch field {
+		case "event":
+			eventType = value
+		case "data":
+			data = append(data, value)
+		case "id", "retry":
+			// SSE 元数据不参与健康判定。
+		default:
+			return "", errors.New("stream probe: malformed_event")
+		}
+	}
+	if lines[len(lines)-1] != "" || len(data) > 0 || eventType != "" || !state.finished ||
+		(state.apiMode == MonitorAPIModeChatCompletions && !state.done) {
+		return "", errors.New("stream probe: incomplete_stream")
+	}
+	return state.text.String(), nil
+}
+
+type monitorSSEState struct {
+	apiMode  string
+	text     strings.Builder
+	finished bool
+	done     bool
+}
+
+func (s *monitorSSEState) consume(eventType, data string) error {
+	if eventType == "error" || eventType == "response.failed" || eventType == "response.incomplete" {
+		return errors.New("stream probe: unsuccessful_terminal")
+	}
+	if data == "[DONE]" {
+		if !s.finished || s.done {
+			return errors.New("stream probe: incomplete_stream")
+		}
+		s.done = true
+		return nil
+	}
+	if s.done {
+		return errors.New("stream probe: malformed_event")
+	}
+	if !gjson.Valid(data) || !gjson.Parse(data).IsObject() {
+		return errors.New("stream probe: malformed_event")
+	}
+	payload := gjson.Parse(data)
+	if err := monitorStreamPayloadError(payload); err != nil {
+		return err
+	}
+	kind := payload.Get("type").String()
+	if kind == "error" || kind == "response.failed" || kind == "response.incomplete" {
+		return errors.New("stream probe: unsuccessful_terminal")
+	}
+	if eventType != "" && kind != "" && eventType != kind {
+		return errors.New("stream probe: malformed_event")
+	}
+	if s.done || (s.apiMode == MonitorAPIModeResponses && s.finished) {
+		return errors.New("stream probe: malformed_event")
+	}
+	if s.apiMode == MonitorAPIModeResponses {
+		if kind == "" {
+			kind = eventType
+		}
+		if kind == "" {
+			return errors.New("stream probe: malformed_event")
+		}
+		switch kind {
+		case "response.output_text.delta":
+			if payload.Get("delta").Type != gjson.String {
+				return errors.New("stream probe: malformed_event")
+			}
+		case "response.completed":
+			response := payload.Get("response")
+			if !response.IsObject() || (response.Get("status").Exists() && response.Get("status").String() != "completed") {
+				return errors.New("stream probe: unsuccessful_terminal")
+			}
+			s.text.WriteString(extractOpenAIResponsesText([]byte(response.Raw)))
+			s.finished = true
+		}
+		return nil
+	}
+	choices := payload.Get("choices")
+	if !choices.IsArray() {
+		return errors.New("stream probe: malformed_event")
+	}
+	if len(choices.Array()) == 0 {
+		return nil // 允许 finish 后、[DONE] 前的 usage-only chunk。
+	}
+	if len(choices.Array()) != 1 {
+		return errors.New("stream probe: malformed_event")
+	}
+	choice := choices.Get("0")
+	if !choice.IsObject() {
+		return errors.New("stream probe: malformed_event")
+	}
+	if index := choice.Get("index"); index.Exists() && (index.Type != gjson.Number || index.Int() != 0) {
+		return errors.New("stream probe: malformed_event")
+	}
+	if delta := choice.Get("delta.content"); delta.Exists() && delta.Type != gjson.Null {
+		if delta.Type != gjson.String || s.finished {
+			return errors.New("stream probe: malformed_event")
+		}
+		s.text.WriteString(delta.String())
+	}
+	if reason := choice.Get("finish_reason"); reason.Exists() && reason.Type != gjson.Null {
+		if reason.Type != gjson.String || reason.String() != "stop" || s.finished {
+			return errors.New("stream probe: unsuccessful_terminal")
+		}
+		s.finished = true
+	}
+	return nil
 }
 
 func validateReplaceRequestBody(provider, apiMode string, body map[string]any) error {
@@ -619,7 +738,7 @@ func hasNonEmptyBodyValue(v any) bool {
 
 // postRawJSON 发送 POST + 已序列化好的 JSON 字节，限制响应体大小，返回响应字节、HTTP status、错误。
 // adapter 自行 marshal 是为了精确控制字段顺序与类型，所以这里直接收 []byte 而不是 any。
-func postRawJSON(ctx context.Context, fullURL string, payload []byte, headers map[string]string) ([]byte, int, error) {
+func postRawJSON(ctx context.Context, fullURL string, payload []byte, headers map[string]string, streamProbe bool) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fullURL, bytes.NewReader(payload))
 	if err != nil {
 		return nil, 0, fmt.Errorf("build request: %w", err)
@@ -636,9 +755,16 @@ func postRawJSON(ctx context.Context, fullURL string, payload []byte, headers ma
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, monitorResponseMaxBytes))
+	readLimit := int64(monitorResponseMaxBytes)
+	if streamProbe {
+		readLimit++ // 额外一字节区分真实 EOF 和本地截断；非流式路径保持原上限。
+	}
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, readLimit))
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("read body: %w", err)
+	}
+	if streamProbe && len(respBody) > monitorResponseMaxBytes {
+		return nil, resp.StatusCode, errors.New("stream probe: response_too_large")
 	}
 	return respBody, resp.StatusCode, nil
 }

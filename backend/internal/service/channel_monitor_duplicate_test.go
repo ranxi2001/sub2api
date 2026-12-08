@@ -116,6 +116,7 @@ func TestDuplicateChannelMonitorCopiesConfigurationAndResetsRuntimeState(t *test
 		Name:             "primary",
 		Provider:         MonitorProviderOpenAI,
 		APIMode:          MonitorAPIModeResponses,
+		Stream:           true,
 		Endpoint:         "https://api.example.com",
 		APIKey:           "OLD:top-secret",
 		PrimaryModel:     "gpt-5.4-mini",
@@ -147,6 +148,8 @@ func TestDuplicateChannelMonitorCopiesConfigurationAndResetsRuntimeState(t *test
 	require.Equal(t, "primary (Copy)", duplicate.Name)
 	require.Equal(t, source.Provider, duplicate.Provider)
 	require.Equal(t, source.APIMode, duplicate.APIMode)
+	require.True(t, duplicate.Stream)
+	require.True(t, stored.Stream)
 	require.Equal(t, source.Endpoint, duplicate.Endpoint)
 	require.Equal(t, "top-secret", duplicate.APIKey)
 	require.Equal(t, "NEW:top-secret", stored.APIKey)

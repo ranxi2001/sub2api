@@ -235,6 +235,7 @@ func (s *ChannelMonitorService) Duplicate(
 		Name:                 duplicateChannelMonitorName(source.Name),
 		Provider:             source.Provider,
 		APIMode:              source.APIMode,
+		Stream:               source.Stream,
 		Endpoint:             source.Endpoint,
 		APIKey:               encryptedAPIKey,
 		PrimaryModel:         source.PrimaryModel,

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -16,6 +17,7 @@ type sseCaptureHandler struct {
 	lastBody   map[string]any
 	lastPath   string
 	rejectBody string
+	response   string
 }
 
 func (h *sseCaptureHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -36,14 +38,21 @@ func (h *sseCaptureHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	answer := answerFromOpenAIRequest(parsed)
+	if h.response != "" {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(strings.ReplaceAll(h.response, "{{ANSWER}}", answer)))
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	if h.lastPath == providerOpenAIResponsesPath {
 		writeProbeSSE(w, `{"type":"response.output_text.delta","delta":"`+answer+`"}`)
-		writeProbeSSE(w, `{"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"`+answer+`"}]}]}}`)
+		writeProbeSSE(w, `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"`+answer+`"}]}]}}`)
 		return
 	}
 	writeProbeSSE(w, `{"choices":[{"delta":{"content":"`+answer+`"}}]}`)
+	writeProbeSSE(w, `{"choices":[{"delta":{},"finish_reason":"stop"}]}`)
 	writeProbeSSE(w, `[DONE]`)
 }
 
@@ -100,6 +109,95 @@ func TestRunCheckForModel_StreamProbe_Responses(t *testing.T) {
 	}
 }
 
+func TestRunCheckForModel_StreamProbe_RejectsUnsuccessfulStreams(t *testing.T) {
+	cases := []struct {
+		name    string
+		apiMode string
+		stream  string
+	}{
+		{
+			name: "chat error after correct text",
+			stream: "data: {\"choices\":[{\"delta\":{\"content\":\"{{ANSWER}}\"}}]}\n\n" +
+				"event: error\ndata: {\"error\":{\"message\":\"private upstream detail\"}}\n\n",
+		},
+		{
+			name: "chat EOF after finish without done",
+			stream: "data: {\"choices\":[{\"delta\":{\"content\":\"{{ANSWER}}\"}}]}\n\n" +
+				"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+		},
+		{
+			name: "malformed event after correct text",
+			stream: "data: {\"choices\":[{\"delta\":{\"content\":\"{{ANSWER}}\"}}]}\n\n" +
+				"data: {malformed}\n\n",
+		},
+		{
+			name: "responses failed after correct text",
+			apiMode: MonitorAPIModeResponses,
+			stream: "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"{{ANSWER}}\"}\n\n" +
+				"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\"},\"error\":{\"message\":\"private upstream detail\"}}\n\n",
+		},
+		{
+			name: "responses incomplete after correct text",
+			apiMode: MonitorAPIModeResponses,
+			stream: "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"{{ANSWER}}\"}\n\n" +
+				"event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\"}}\n\n",
+		},
+		{
+			name: "oversized stream",
+			stream: "data: {\"choices\":[{\"delta\":{\"content\":\"{{ANSWER}}\"}}]}\n\n" + strings.Repeat(": padding\n", monitorResponseMaxBytes/8),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &sseCaptureHandler{response: tc.stream}
+			endpoint := setupFakeSSEUpstream(t, h)
+			res := runCheckForModel(context.Background(), MonitorProviderOpenAI, endpoint, "sk-x", "gpt-test",
+				&CheckOptions{APIMode: tc.apiMode, Stream: true})
+			if res.Status == MonitorStatusOperational || res.Status == MonitorStatusDegraded {
+				t.Fatalf("unsuccessful stream must not be healthy, got status=%s", res.Status)
+			}
+			if strings.Contains(res.Message, "private upstream detail") {
+				t.Fatalf("upstream error body leaked into message: %q", res.Message)
+			}
+		})
+	}
+}
+
+func TestRunCheckForModel_StreamProbe_JSONFallback(t *testing.T) {
+	h := &sseCaptureHandler{response: `{"choices":[{"message":{"content":"{{ANSWER}}"}}]}`}
+	endpoint := setupFakeSSEUpstream(t, h)
+	res := runCheckForModel(context.Background(), MonitorProviderOpenAI, endpoint, "sk-x", "gpt-test",
+		&CheckOptions{Stream: true})
+	if res.Status != MonitorStatusOperational {
+		t.Fatalf("valid JSON fallback should pass, got status=%s msg=%q", res.Status, res.Message)
+	}
+}
+
+func TestRunCheckForModel_StreamProbe_ReplaceRequiresSuccessfulTerminal(t *testing.T) {
+	good := &sseCaptureHandler{response: "data: {\"choices\":[{\"delta\":{\"content\":\"fixed\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" + "data: [DONE]\n\n"}
+	endpoint := setupFakeSSEUpstream(t, good)
+	body := map[string]any{"messages": []map[string]any{{"role": "user", "content": "fixed"}}, "stream": true}
+	res := runCheckForModel(context.Background(), MonitorProviderOpenAI, endpoint, "sk-x", "gpt-test", &CheckOptions{
+		Stream: true, BodyOverrideMode: MonitorBodyOverrideModeReplace, BodyOverride: body,
+	})
+	if res.Status != MonitorStatusOperational {
+		t.Fatalf("replace stream with successful terminal should pass, got status=%s msg=%q", res.Status, res.Message)
+	}
+	if good.lastBody["stream"] != true || good.lastBody["messages"] == nil {
+		t.Fatalf("replace body was changed: %#v", good.lastBody)
+	}
+
+	bad := &sseCaptureHandler{response: "data: {\"choices\":[{\"delta\":{\"content\":\"fixed\"}}]}\n\n"}
+	endpoint = setupFakeSSEUpstream(t, bad)
+	res = runCheckForModel(context.Background(), MonitorProviderOpenAI, endpoint, "sk-x", "gpt-test", &CheckOptions{
+		Stream: true, BodyOverrideMode: MonitorBodyOverrideModeReplace, BodyOverride: body,
+	})
+	if res.Status == MonitorStatusOperational || res.Status == MonitorStatusDegraded {
+		t.Fatalf("replace stream without terminal must fail, got status=%s", res.Status)
+	}
+}
+
 func TestRunCheckForModel_StreamProbe_MergeModeKeepsDenyList(t *testing.T) {
 	h := &sseCaptureHandler{}
 	endpoint := setupFakeSSEUpstream(t, h)
@@ -144,24 +242,19 @@ func TestApplyStreamProbeFlag_UnsupportedProviderUntouched(t *testing.T) {
 func TestExtractMonitorSSEText(t *testing.T) {
 	chat := "data: {\"choices\":[{\"delta\":{\"content\":\"1\"}}]}\n\n" +
 		"data: {\"choices\":[{\"delta\":{\"content\":\"2\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
 		"data: [DONE]\n\n"
-	if got := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(chat)); got != "12" {
+	if got, err := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(chat)); err != nil || got != "12" {
 		t.Errorf("chat completions SSE = %q, want %q", got, "12")
 	}
 
-	deltas := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"3\"}\n\n" +
-		"data: {\"type\":\"response.output_text.delta\",\"delta\":\"4\"}\n\n"
-	if got := extractMonitorSSEText(MonitorAPIModeResponses, []byte(deltas)); got != "34" {
-		t.Errorf("responses delta SSE = %q, want %q", got, "34")
-	}
-
-	completed := "data: {\"type\":\"response.completed\",\"response\":{\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"56\"}]}]}}\n\n"
-	if got := extractMonitorSSEText(MonitorAPIModeResponses, []byte(completed)); got != "56" {
+	completed := "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"56\"}]}]}}\n\n"
+	if got, err := extractMonitorSSEText(MonitorAPIModeResponses, []byte(completed)); err != nil || got != "56" {
 		t.Errorf("responses completed SSE = %q, want %q", got, "56")
 	}
 
-	// 上游忽略 stream=true 直接回 JSON：返回空串，调用方回退 JSON 抽取。
-	if got := extractMonitorSSEText(MonitorAPIModeChatCompletions, []byte(`{"choices":[{"message":{"content":"78"}}]}`)); got != "" {
-		t.Errorf("plain JSON must not be parsed as SSE, got %q", got)
+	// Deltas without a successful terminal state must never be treated as text.
+	if got, err := extractMonitorSSEText(MonitorAPIModeResponses, []byte("data: {\"type\":\"response.output_text.delta\",\"delta\":\"34\"}\n\n")); err == nil || got != "" {
+		t.Errorf("unfinished Responses stream should fail, got text=%q err=%v", got, err)
 	}
 }

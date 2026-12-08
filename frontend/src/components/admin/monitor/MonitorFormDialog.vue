@@ -760,6 +760,7 @@ function resetForm() {
   form.name = ''
   form.provider = PROVIDER_ANTHROPIC
   form.api_mode = API_MODE_CHAT_COMPLETIONS
+  form.stream = false
   form.check_mode = CHECK_MODE_PROBE
   form.account_id = null
   pinnedAccount.value = null
