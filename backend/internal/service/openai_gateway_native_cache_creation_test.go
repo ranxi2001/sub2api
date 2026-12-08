@@ -195,13 +195,16 @@ func assertNativeCacheRecordUsageWithSettings(t *testing.T, result *OpenAIForwar
 	billingRepo := &openAIRecordUsageBillingRepoStub{}
 	svc := newOpenAIRecordUsageServiceWithBillingRepoForTest(usageRepo, billingRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
 	svc.settingService = settings
-	svc.billingService = newTestBillingServiceWithPrices(map[string]*ModelPricing{
+	// This fixture exercises native cache accounting with deliberately distinct
+	// prices. Put them in the explicit catalog so the embedded Kimi defaults do
+	// not replace the test's rates through the fallback path.
+	svc.billingService = NewBillingService(&config.Config{}, &PricingService{pricingData: map[string]*LiteLLMModelPricing{
 		"kimi-k3": {
-			InputPricePerToken: 0.001, OutputPricePerToken: 0.002, CacheReadPricePerToken: 0.0001,
-			CacheCreationPricePerToken: 0.002, SupportsCacheBreakdown: true,
-			CacheCreation5mPrice: 0.002, CacheCreation1hPrice: 0.004,
+			InputCostPerToken: 0.001, OutputCostPerToken: 0.002, CacheReadInputTokenCost: 0.0001,
+			CacheCreationInputTokenCost: 0.002, CacheCreationInputTokenCostAbove1hr: 0.004,
+			CacheCreationInputTokenCostExplicit: true, SupportsPromptCaching: true,
 		},
-	})
+	}})
 	channel := &Channel{ID: 1, Status: StatusActive, AccountStatsPricingRules: []AccountStatsPricingRule{{
 		AccountIDs: []int64{account.ID},
 		Pricing: []ChannelModelPricing{{
