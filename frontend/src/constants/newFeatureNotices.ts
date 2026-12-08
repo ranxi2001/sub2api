@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  grokSkipServerErrorPause: 'grok-skip-server-error-pause-20261208',
   ollamaCloudPlatform: "ollama-cloud-platform-20261207",
   compositeAccountPool: "composite-cross-platform-pool-20261207",
   codexRequestCompression: "codex-request-zstd-20261207",
