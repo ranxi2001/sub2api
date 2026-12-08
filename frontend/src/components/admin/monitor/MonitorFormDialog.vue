@@ -105,8 +105,12 @@
           class="mt-0.5 h-4 w-4"
         />
         <div>
-          <label for="monitor-stream-probe" class="text-sm font-medium text-gray-900 dark:text-white">
+          <label for="monitor-stream-probe" class="inline-flex items-center gap-1.5 text-sm font-medium text-gray-900 dark:text-white">
             {{ t('admin.channelMonitor.form.streamProbe') }}
+            <NewFeatureBadge
+              :notice-id="NEW_FEATURE_NOTICES.channelMonitorStreamProbe"
+              :user-id="auth.user?.id"
+            />
           </label>
           <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.channelMonitor.form.streamProbeHint') }}
@@ -271,6 +275,9 @@ import type { ChannelMonitorTemplate } from '@/api/admin/channelMonitorTemplate'
 import type { ApiKey } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Toggle from '@/components/common/Toggle.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import Select from '@/components/common/Select.vue'
 import ModelTagInput from '@/components/admin/channel/ModelTagInput.vue'
 import { getPlatformTextClass } from '@/components/admin/channel/types'
@@ -316,6 +323,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const auth = useAuthStore()
 const { providerPickerClass } = useChannelMonitorFormat()
 
 // System-configured default interval for new monitors. Falls back to the static

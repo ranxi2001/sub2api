@@ -139,4 +139,5 @@ export const NEW_FEATURE_NOTICES = {
   resendEmailProvider: 'resend-transactional-email-provider-v1',
   ipRiskManagedWhitelist: 'ip-risk-managed-whitelist-v1',
   ipRiskAccessRecords: 'ip-risk-access-records-tab-v1',
+  channelMonitorStreamProbe: 'channel-monitor-stream-probe-20261208',
 } as const
