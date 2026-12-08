@@ -733,3 +733,28 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
 func isWeChatBrowser(c *gin.Context) bool {
 	return strings.Contains(strings.ToLower(c.GetHeader("User-Agent")), "micromessenger")
 }
+
+func (h *PaymentHandler) ClaimBinanceOrder(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid order ID")
+		return
+	}
+	var request struct {
+		OrderID string `json:"binance_order_id" binding:"required,min=6,max=32"`
+	}
+	if err = c.ShouldBindJSON(&request); err != nil {
+		response.BadRequest(c, "Invalid Binance order ID")
+		return
+	}
+	order, err := h.paymentService.ClaimBinanceOrder(c.Request.Context(), id, subject.UserID, request.OrderID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, sanitizePaymentOrderForResponse(order))
+}

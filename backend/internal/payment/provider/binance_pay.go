@@ -86,6 +86,7 @@ func (*BinancePay) Refund(context.Context, payment.RefundRequest) (*payment.Refu
 }
 
 type binanceReceipt struct {
+	OrderID         string `json:"orderId"`
 	Note            string `json:"note"`
 	OrderType       string `json:"orderType"`
 	TransactionID   string `json:"transactionId"`
@@ -254,7 +255,7 @@ func matchBinanceReceipt(rows []binanceReceipt, receiverID string, order payment
 	var found *binanceReceipt
 	for i := range rows {
 		r := &rows[i]
-		if r.Note != order.Reference || r.OrderType != "C2C" || r.Currency != "USDT" || r.TransactionID == "" || r.ReceiverInfo.BinanceID != receiverID || r.TransactionTime < order.CreatedAt.UnixMilli() || r.TransactionTime > order.ExpiresAt.UnixMilli() {
+		if (order.BinanceOrderID != "" && r.OrderID != order.BinanceOrderID) || (r.Note != "" && r.Note != order.Reference) || r.OrderType != "C2C" || r.Currency != "USDT" || r.TransactionID == "" || r.ReceiverInfo.BinanceID != receiverID || r.TransactionTime < order.CreatedAt.UnixMilli() || r.TransactionTime > order.ExpiresAt.UnixMilli() {
 			continue
 		}
 		amount, err := decimal.NewFromString(r.Amount)
@@ -269,7 +270,11 @@ func matchBinanceReceipt(rows []binanceReceipt, receiverID string, order payment
 	if found == nil {
 		return &payment.QueryOrderResponse{Status: payment.ProviderStatusPending}, nil
 	}
-	return &payment.QueryOrderResponse{Status: payment.ProviderStatusPaid, TradeNo: found.TransactionID, Amount: expected.InexactFloat64(), PaidAt: time.UnixMilli(found.TransactionTime).UTC().Format(time.RFC3339), Metadata: map[string]string{"currency": "USDT", "receiver_id": receiverID, "crypto_amount": expected.StringFixed(2), "payment_reference": order.Reference}}, nil
+	metadata := map[string]string{"currency": "USDT", "receiver_id": receiverID, "crypto_amount": expected.StringFixed(2), "payment_reference": found.Note, "transaction_time_ms": strconv.FormatInt(found.TransactionTime, 10)}
+	if order.BinanceOrderID != "" {
+		metadata["verified_binance_order_id"] = found.OrderID
+	}
+	return &payment.QueryOrderResponse{Status: payment.ProviderStatusPaid, TradeNo: found.TransactionID, Amount: expected.InexactFloat64(), PaidAt: time.UnixMilli(found.TransactionTime).UTC().Format(time.RFC3339), Metadata: metadata}, nil
 }
 
 // Check identity before displaying payment instructions, not after money is sent.

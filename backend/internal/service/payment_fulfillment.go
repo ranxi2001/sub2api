@@ -173,7 +173,7 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		if err := validateBinanceReceipt(o, metadata); err != nil {
 			return err
 		}
-		if err := s.claimBinanceReceipt(ctx, o, tradeNo); err != nil {
+		if err := s.claimBinanceReceiptWithMetadata(ctx, o, tradeNo, metadata); err != nil {
 			return err
 		}
 	}

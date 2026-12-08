@@ -47,6 +47,12 @@
           <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.credited') }}</dt><dd>USD {{ order.amount.toFixed(2) }}</dd></div>
           <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.expires') }}</dt><dd>{{ new Date(order.expires_at).toLocaleString() }}</dd></div>
         </dl>
+        <details v-if="!complete" class="my-4 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
+          <summary class="cursor-pointer text-sm">{{ t('payment.binancePay.paidHelp') }}</summary>
+          <p class="my-3 text-sm text-gray-500">{{ t('payment.binancePay.claimHint') }}</p>
+          <input v-model="receiptId" class="input" inputmode="numeric" maxlength="32" :aria-label="t('payment.binancePay.receiptId')" :placeholder="t('payment.binancePay.receiptId')" />
+          <button class="btn btn-secondary mt-3 w-full" :disabled="checking || !/^[0-9]{6,32}$/.test(receiptId)" @click="claimReceipt">{{ t('payment.binancePay.claim') }}</button>
+        </details>
         <button v-if="!complete" class="btn btn-primary w-full" :disabled="checking" @click="checkPayment">{{ t('payment.binancePay.check') }}</button>
       </template>
       <p v-else-if="!loading" role="alert" class="text-red-600 dark:text-red-400">{{ t('payment.binancePay.invalid') }}</p>
@@ -65,7 +71,7 @@ import { useI18n } from 'vue-i18n'
 import { paymentAPI } from '@/api/payment'
 import type { PaymentOrder } from '@/types/payment'
 
-const qrImage = ref('')
+const qrImage = ref(''), receiptId = ref('')
 const route = useRoute()
 const { t } = useI18n()
 const order = ref<PaymentOrder | null>(null)
@@ -114,6 +120,16 @@ async function checkPayment() {
   } finally {
     if (!disposed) { checking.value = false; schedulePoll() }
   }
+}
+
+async function claimReceipt() {
+  if (!order.value || checking.value) return
+  checking.value = true; error.value = ''
+  try {
+    const { data } = await paymentAPI.claimBinanceOrder(order.value.id, receiptId.value)
+    if (!disposed) acceptOrder(data)
+  } catch (cause) { if (!disposed) error.value = (cause as { message?: string }).message || t('payment.binancePay.error') }
+  finally { if (!disposed) { checking.value = false; schedulePoll() } }
 }
 
 async function copy(value: string) {

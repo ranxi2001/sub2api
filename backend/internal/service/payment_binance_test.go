@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,7 +118,12 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	ctx := context.Background()
 	user, err := s.entClient.User.Create().SetEmail("uid-fixture@example.invalid").SetPasswordHash("fixture-only").Save(ctx)
 	require.NoError(t, err)
+	var sequence atomic.Int64
 	create := func() (*dbent.PaymentOrder, error) {
+		user, err := s.entClient.User.Create().SetEmail(fmt.Sprintf("payer-%d@example.invalid", sequence.Add(1))).SetPasswordHash("fixture-only").Save(ctx)
+		if err != nil {
+			return nil, err
+		}
 		order, err := s.createOrderInTx(ctx, CreateOrderRequest{binanceQuote: &BinancePaymentQuote{BaseAmount: "10.00", Rate: "6.6", QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance}, &User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{OrderTimeoutMin: 120, MaxPendingOrders: 64}, 10, 66, 0, 66, 0, &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"currency": "CNY", "receiverId": "123"}})
 		return order, err
 	}
@@ -134,10 +141,13 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	close(results)
 	var orders []*dbent.PaymentOrder
 	seen := map[string]bool{}
+	amountSeen := map[string]bool{}
 	for r := range results {
 		require.NoError(t, r.err)
 		details := PaymentOrderBinanceDetails(r.o)
-		require.Equal(t, "10.00", details.ExactAmount, "concurrent equal-priced orders keep the same payable amount")
+		require.Regexp(t, `^10\.[0-9]{2}$`, details.ExactAmount)
+		require.False(t, amountSeen[details.ExactAmount])
+		amountSeen[details.ExactAmount] = true
 		require.False(t, seen[details.Reference])
 		seen[details.Reference] = true
 		require.Regexp(t, `^S2[0-9a-f]{32}$`, details.Reference)
@@ -254,4 +264,86 @@ func TestBinanceCustomerDetailsHideRateAndCredentials(t *testing.T) {
 	require.NotContains(t, string(raw), "quoted_at")
 	require.Equal(t, qr, customer.ReceiveLink)
 	require.Equal(t, "6.6", PaymentOrderBinanceDetails(order).Rate, "admin retains exchange evidence")
+}
+
+func binanceFixtureOrder(t *testing.T, s *PaymentService, userID int64, amount, ip string) *dbent.PaymentOrder {
+	t.Helper()
+	ctx := context.Background()
+	fiat := decimal.RequireFromString(amount).Mul(decimal.RequireFromString("6.6")).InexactFloat64()
+	req := CreateOrderRequest{UserID: userID, Amount: fiat, ClientIP: ip, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance, binanceQuote: &BinancePaymentQuote{BaseAmount: amount, Rate: "6.6", QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}}
+	order, err := s.createOrderInTx(ctx, req, &User{ID: userID, Email: "fixture@example.invalid"}, nil, &PaymentConfig{MaxPendingOrders: 64}, 10, fiat, 0, fiat, 0, &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"currency": "CNY", "receiverId": "123"}})
+	require.NoError(t, err)
+	return order
+}
+func TestBinancePostgresNoNoteUniquenessAndClaim(t *testing.T) {
+	svc, db := binancePostgresTestService(t)
+	ctx := context.Background()
+	user := func(name string) int64 {
+		u, err := svc.entClient.User.Create().SetEmail(name + "@example.invalid").SetPasswordHash("fixture-only").Save(ctx)
+		require.NoError(t, err)
+		return u.ID
+	}
+	single := binanceFixtureOrder(t, svc, user("single"), "10.00", "192.0.2.1")
+	metadata := func(o *dbent.PaymentOrder) map[string]string {
+		return map[string]string{"currency": "USDT", "receiver_id": "123", "crypto_amount": PaymentOrderBinanceDetails(o).ExactAmount, "payment_reference": "", "transaction_time_ms": strconv.FormatInt(time.Now().UnixMilli(), 10)}
+	}
+	proof := metadata(single)
+	require.NoError(t, svc.claimBinanceReceiptWithMetadata(ctx, single, "one-no-note", proof))
+	require.NoError(t, svc.claimBinanceReceiptWithMetadata(ctx, single, "one-no-note", proof))
+	a := binanceFixtureOrder(t, svc, user("overlap-a"), "20.00", "192.0.2.2")
+	b := binanceFixtureOrder(t, svc, user("overlap-b"), "20.00", "192.0.2.3")
+	require.Equal(t, "20.00", PaymentOrderBinanceDetails(a).ExactAmount)
+	require.Equal(t, "20.01", PaymentOrderBinanceDetails(b).ExactAmount)
+	// Simulate an imported historical collision. Ambiguous receipts cannot claim
+	// either order, including after the competing order is deleted.
+	_, err := db.ExecContext(ctx, "UPDATE binance_payment_allocations SET amount_cents=2000 WHERE order_id=$1", b.ID)
+	require.NoError(t, err)
+	proof = metadata(a)
+	require.Error(t, svc.claimBinanceReceiptWithMetadata(ctx, a, "ambiguous", proof))
+	require.NoError(t, svc.entClient.PaymentOrder.DeleteOneID(b.ID).Exec(ctx))
+	require.Error(t, svc.claimBinanceReceiptWithMetadata(ctx, a, "ambiguous", proof))
+	proof["verified_binance_order_id"] = "123456789012345678"
+	require.NoError(t, svc.claimBinanceReceiptWithMetadata(ctx, a, "ambiguous", proof), "server-verified exact Binance order ID resolves overlap")
+	// Cancelled amounts stay reserved; a new order cannot inherit a late receipt.
+	_, err = svc.entClient.PaymentOrder.UpdateOneID(a.ID).SetStatus(OrderStatusCancelled).Save(ctx)
+	require.NoError(t, err)
+	next := binanceFixtureOrder(t, svc, user("next"), "20.00", "192.0.2.4")
+	require.Equal(t, "20.01", PaymentOrderBinanceDetails(next).ExactAmount)
+	bad := metadata(next)
+	bad["verified_binance_order_id"] = "123456789012345678"
+	require.Error(t, svc.claimBinanceReceiptWithMetadata(ctx, next, "ambiguous", bad), "one receipt can never credit another order")
+}
+func TestBinancePostgresAdmissionReuseAndRateLimits(t *testing.T) {
+	svc, db := binancePostgresTestService(t)
+	ctx := context.Background()
+	u, err := svc.entClient.User.Create().SetEmail("admission@example.invalid").SetPasswordHash("fixture-only").Save(ctx)
+	require.NoError(t, err)
+	first := binanceFixtureOrder(t, svc, u.ID, "10.00", "192.0.2.10")
+	first, err = svc.entClient.PaymentOrder.UpdateOneID(first.ID).SetPayURL("/payment/binance?order_id=" + strconv.FormatInt(first.ID, 10)).Save(ctx)
+	require.NoError(t, err)
+	req := CreateOrderRequest{UserID: u.ID, Amount: 66, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance}
+	reused, err := findBinancePendingOrder(ctx, svc.entClient, req)
+	require.NoError(t, err)
+	require.Equal(t, first.ID, reused.ID)
+	require.Equal(t, first.ExpiresAt, reused.ExpiresAt)
+	req.Amount = 67
+	_, err = findBinancePendingOrder(ctx, svc.entClient, req)
+	require.Error(t, err)
+	// Cancellation does not reset per-user creation allowance.
+	for i := 0; i < 4; i++ {
+		_, err = svc.entClient.PaymentOrder.UpdateOneID(first.ID).SetStatus(OrderStatusCancelled).Save(ctx)
+		require.NoError(t, err)
+		first = binanceFixtureOrder(t, svc, u.ID, "10.00", "192.0.2.10")
+	}
+	tx, err := svc.entClient.Tx(ctx)
+	require.NoError(t, err)
+	require.Error(t, checkBinanceCreationRate(ctx, tx, u.ID, "192.0.2.10"))
+	require.NoError(t, tx.Rollback())
+	// Other users are limited by a shared source IP even across deleted orders.
+	_, err = db.ExecContext(ctx, `INSERT INTO binance_payment_allocations(receiver_id,reference,order_id,amount_cents,starts_at,expires_at,user_id,client_ip) SELECT '123','flood-'||n,100000+n,3000+n,NOW(),NOW()+interval '30 minutes',200000+n,'192.0.2.99' FROM generate_series(1,30) n`)
+	require.NoError(t, err)
+	tx, err = svc.entClient.Tx(ctx)
+	require.NoError(t, err)
+	require.Error(t, checkBinanceCreationRate(ctx, tx, 999999, "192.0.2.99"))
+	require.NoError(t, tx.Rollback())
 }

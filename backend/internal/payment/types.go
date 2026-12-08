@@ -270,11 +270,12 @@ type MerchantIdentityProvider interface {
 
 // OrderQueryProvider reconciles personal transfers using the original order identity.
 type OrderQueryRequest struct {
-	Reference string
-	OrderID   string
-	Amount    string
-	CreatedAt time.Time
-	ExpiresAt time.Time
+	BinanceOrderID string // Optional payer-supplied identifier, verified against the upstream receipt.
+	Reference      string
+	OrderID        string
+	Amount         string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
 }
 type OrderQueryProvider interface {
 	QueryPaymentOrder(context.Context, OrderQueryRequest) (*QueryOrderResponse, error)

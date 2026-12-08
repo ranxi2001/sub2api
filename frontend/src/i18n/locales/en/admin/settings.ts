@@ -974,7 +974,7 @@ export default {
         binanceRateTitle: 'Binance UID exchange rates',
         binanceRateHint: 'Shared with on-chain USDT: API URL, sync interval, source, adjustment and manual lock. Changes affect new orders on both channels; existing orders retain their quoted rate and amount.',
         field_receiveLink: 'Binance personal receive link',
-        binanceReceiveHint: 'Use the official https://app.binance.com/uni-qr/ link from your Binance receive QR. Local orders show this QR; the payer enters the displayed amount and reference. Use a code without a fixed amount, owned by this instance UID.',
+        binanceReceiveHint: 'Use the official https://app.binance.com/uni-qr/ link from your Binance receive QR. Local orders show this QR; the payer enters the amount; references are optional unless same-amount orders overlap. Use a code without a fixed amount, owned by this instance UID.',
         binancePayHint: 'Receive USDT converted from the instance pricing currency using the shared exchange-rate settings. Existing recharge multipliers, promotions and fees apply. Use a read-only API key; refunds are manual in Binance.',
         providerBEpusdt: 'BEpusdt Crypto',
         field_mode: 'Collection mode',

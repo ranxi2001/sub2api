@@ -66,6 +66,15 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if s.notificationEmailService != nil {
 		s.notificationEmailService.RememberRecipientLocale(ctx, req.UserID, user.Email, req.Locale)
 	}
+	if req.PaymentType == payment.TypeBinancePay {
+		existing, err := findBinancePendingOrder(ctx, s.entClient, req)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return resumedBinanceOrder(existing), nil
+		}
+	}
 	feeRate := cfg.RechargeFeeRate
 	methodCurrency := payment.DefaultPaymentCurrency
 	if s.configService != nil {
@@ -174,6 +183,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if err != nil {
 		return nil, err
 	}
+	if req.PaymentType == payment.TypeBinancePay && order.PayURL != nil && *order.PayURL != "" {
+		return resumedBinanceOrder(order), nil
+	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
 		if req.CouponID > 0 {
@@ -243,6 +255,21 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if req.PaymentType == payment.TypeBinancePay {
+		if err := lockBinanceOrderUser(ctx, tx, req.UserID); err != nil {
+			return nil, err
+		}
+		existing, err := findBinancePendingOrder(ctx, tx.Client(), req)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return existing, nil
+		}
+		if err := checkBinanceCreationRate(ctx, tx, req.UserID, req.ClientIP); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.checkPendingLimit(ctx, tx, req.UserID, cfg.MaxPendingOrders); err != nil {
 		return nil, err
 	}
@@ -404,6 +431,7 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 	}
 
 	if providerKey == payment.TypeBinancePay {
+		snapshot["requested_amount"] = strconv.FormatFloat(req.Amount, 'f', -1, 64)
 		snapshot["merchant_id"] = strings.TrimSpace(sel.Config["receiverId"])
 		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
 		if q := req.binanceQuote; q != nil {

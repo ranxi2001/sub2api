@@ -30,13 +30,12 @@ func binanceTestProvider(t *testing.T) *BinancePay {
 func TestBinanceReceiptMatching(t *testing.T) {
 	now := time.Now().Truncate(time.Millisecond)
 	order := payment.OrderQueryRequest{Reference: "S2fixture", Amount: "10.00", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}
-	valid := binanceReceipt{Note: "S2fixture", OrderType: "C2C", TransactionID: "receipt-1", TransactionTime: now.UnixMilli(), Amount: "10.00", Currency: "USDT"}
+	valid := binanceReceipt{OrderID: "123456789012345678", Note: "S2fixture", OrderType: "C2C", TransactionID: "receipt-1", TransactionTime: now.UnixMilli(), Amount: "10.00", Currency: "USDT"}
 	valid.ReceiverInfo.BinanceID = "123"
 	for _, test := range []struct {
 		name   string
 		mutate func(*binanceReceipt)
 	}{
-		{"missing reference", func(r *binanceReceipt) { r.Note = "" }},
 		{"other same-amount order", func(r *binanceReceipt) { r.Note = "S2another" }},
 		{"sent", func(r *binanceReceipt) { r.Amount = "-10.00" }},
 		{"wrong token", func(r *binanceReceipt) { r.Currency = "USDC" }},
@@ -63,6 +62,22 @@ func TestBinanceReceiptMatching(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, payment.ProviderStatusPaid, got.Status)
 	require.Equal(t, "receipt-1", got.TradeNo)
+	noNote := valid
+	noNote.Note = ""
+	unreferenced, err := matchBinanceReceipt([]binanceReceipt{noNote}, "123", order)
+	require.NoError(t, err)
+	require.Equal(t, payment.ProviderStatusPaid, unreferenced.Status)
+	require.Empty(t, unreferenced.Metadata["payment_reference"])
+	require.NotEmpty(t, unreferenced.Metadata["transaction_time_ms"])
+	claimQuery := order
+	claimQuery.BinanceOrderID = "123456789012345678"
+	claimed, err := matchBinanceReceipt([]binanceReceipt{noNote}, "123", claimQuery)
+	require.NoError(t, err)
+	require.Equal(t, claimQuery.BinanceOrderID, claimed.Metadata["verified_binance_order_id"])
+	claimQuery.BinanceOrderID = "999999999999999999"
+	rejected, err := matchBinanceReceipt([]binanceReceipt{noNote}, "123", claimQuery)
+	require.NoError(t, err)
+	require.Equal(t, payment.ProviderStatusPending, rejected.Status)
 	second := valid
 	second.TransactionID = "receipt-2"
 	_, err = matchBinanceReceipt([]binanceReceipt{valid, second}, "123", order)

@@ -5,7 +5,7 @@ import QRCode from 'qrcode'
 
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,fixture') } }))
 
-const mocks = vi.hoisted(() => ({ getOrder: vi.fn(), verifyOrder: vi.fn() }))
+const mocks = vi.hoisted(() => ({ getOrder: vi.fn(), verifyOrder: vi.fn(), claimBinanceOrder: vi.fn() }))
 vi.mock('@/api/payment', () => ({ paymentAPI: mocks }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: { order_id: '42' } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -37,6 +37,14 @@ describe('Binance payment', () => {
     expect(view.find('[data-testid="binance-receive-qr"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(mocks.verifyOrder).toHaveBeenCalledTimes(1)
+  })
+  it('verifies a pasted Binance order ID for the current order', async () => {
+    mocks.claimBinanceOrder.mockResolvedValue({ data: makeOrder('COMPLETED') })
+    const view = open(); await flushPromises()
+    await view.get('input[inputmode="numeric"]').setValue('123456789012345678')
+    await view.get('details button').trigger('click'); await flushPromises()
+    expect(mocks.claimBinanceOrder).toHaveBeenCalledWith(42, '123456789012345678')
+    expect(view.text()).toContain('payment.binancePay.success')
   })
   it('hides payment instructions at expiry but still checks delayed receipts', async () => {
     const order = makeOrder(); order.expires_at = new Date(Date.now() + 5000).toISOString()
