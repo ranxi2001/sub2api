@@ -5,27 +5,6 @@ import (
 	"strings"
 )
 
-func preserveChatToolCacheControls(req *ChatCompletionsRequest, tools []ResponsesTool) {
-	controls := make(map[string]*AnthropicCacheControl)
-	for _, tool := range req.Tools {
-		if tool.Function != nil {
-			control := tool.CacheControl
-			if control == nil {
-				control = tool.Function.CacheControl
-			}
-			controls[tool.Function.Name] = control
-		} else {
-			controls[tool.Name] = tool.CacheControl
-		}
-	}
-	for _, function := range req.Functions {
-		controls[function.Name] = function.CacheControl
-	}
-	for i := range tools {
-		tools[i].CacheControl = controls[tools[i].Name]
-	}
-}
-
 func responsesSystemCacheBlocks(raw json.RawMessage) []AnthropicContentBlock {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
