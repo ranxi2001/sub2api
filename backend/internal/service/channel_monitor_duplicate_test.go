@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -186,6 +187,43 @@ func TestDuplicateChannelMonitorNamePreservesSuffixWithinSchemaLimit(t *testing.
 
 	require.Equal(t, 100, utf8.RuneCountInString(name))
 	require.True(t, strings.HasSuffix(name, " (Copy)"))
+}
+
+func TestDuplicateChannelMonitorPreservesStoredStreamProbeConfiguration(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
+			h := &sseCaptureHandler{}
+			endpoint := setupFakeSSEUpstream(t, h)
+			source := &ChannelMonitor{
+				ID: 42, Name: "stream-only", Provider: MonitorProviderOpenAI,
+				APIMode: MonitorAPIModeResponses, Stream: stream, Endpoint: endpoint,
+				APIKey: "OLD:fixture-key", PrimaryModel: "gpt-test", IntervalSeconds: 60,
+			}
+			repo := &duplicateChannelMonitorRepoStub{source: source}
+			service := NewChannelMonitorService(repo, &duplicateChannelMonitorEncryptor{})
+			duplicate, err := service.Duplicate(context.Background(), source.ID, 77, "admin:77", "copy-stream")
+			require.NoError(t, err)
+			require.Equal(t, stream, duplicate.Stream)
+			require.Len(t, repo.created, 1)
+			require.Equal(t, stream, repo.created[0].Stream)
+
+			// RecoverDuplicate reads the independently stored configuration from the mock repository.
+			duplicate.Stream = !stream
+			recovered, err := service.RecoverDuplicate(context.Background(), source.ID, "admin:77", "copy-stream")
+			require.NoError(t, err)
+			require.NotNil(t, recovered)
+			require.Equal(t, stream, recovered.Stream)
+			res := runCheckForModel(context.Background(), recovered.Provider, recovered.Endpoint, recovered.APIKey, recovered.PrimaryModel, &CheckOptions{
+				Stream: recovered.Stream, APIMode: recovered.APIMode,
+			})
+			require.Equal(t, stream, h.lastBody["stream"])
+			if stream {
+				require.Equal(t, MonitorStatusOperational, res.Status)
+			} else {
+				require.Equal(t, MonitorStatusError, res.Status)
+			}
+		})
+	}
 }
 
 func TestDuplicateChannelMonitorRejectsUndecryptableAPIKey(t *testing.T) {

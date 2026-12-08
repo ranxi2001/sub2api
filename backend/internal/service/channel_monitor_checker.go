@@ -313,7 +313,11 @@ func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt
 	if err != nil {
 		return "", "", 0, err
 	}
-	headers := mergeHeaders(adapter.buildHeaders(apiKey), opts)
+	defaultHeaders := adapter.buildHeaders(apiKey)
+	if opts != nil && opts.Stream && providerSupportsStreamProbe(provider) {
+		defaultHeaders["Accept"] = "text/event-stream"
+	}
+	headers := mergeHeaders(defaultHeaders, opts)
 	full := joinURL(endpoint, monitorRequestPath(provider, endpoint, adapter, model))
 	streamProbe := opts != nil && opts.Stream && providerSupportsStreamProbe(provider)
 	respBytes, status, err := postRawJSON(ctx, full, body, headers, streamProbe)
@@ -326,7 +330,7 @@ func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt
 			text, err := extractMonitorSSEText(apiMode, respBytes)
 			return text, "", status, err
 		}
-		if err := monitorStreamPayloadError(gjson.ParseBytes(respBytes)); err != nil {
+		if err := validateMonitorStreamJSON(apiMode, respBytes); err != nil {
 			return "", "", status, err
 		}
 	}
@@ -549,6 +553,10 @@ func providerSupportsStreamProbe(provider string) bool {
 
 // monitorStreamPayloadError 仅返回固定错误枚举，不把上游 body/message 放进监控错误。
 func monitorStreamPayloadError(payload gjson.Result) error {
+	switch payload.Get("type").String() {
+	case "error", "response.failed", "response.incomplete":
+		return errors.New("stream probe: unsuccessful_terminal")
+	}
 	for _, path := range []string{"error", "response.error"} {
 		if value := payload.Get(path); value.Exists() && value.Type != gjson.Null {
 			return errors.New("stream probe: upstream_error")
@@ -563,10 +571,38 @@ func monitorStreamPayloadError(payload gjson.Result) error {
 	return nil
 }
 
+// validateMonitorStreamJSON 保留真实 JSON 回退，但明确失败或截断不能被文本掩盖。
+// 仅用于 Stream 开启时；未开启时沿用原有非流式兼容行为。
+func validateMonitorStreamJSON(apiMode string, respBytes []byte) error {
+	payload := gjson.ParseBytes(respBytes)
+	if !payload.IsObject() {
+		return errors.New("stream probe: malformed_response")
+	}
+	if err := monitorStreamPayloadError(payload); err != nil {
+		return err
+	}
+	if apiMode == MonitorAPIModeResponses {
+		if status := payload.Get("status"); status.Exists() && status.String() != "completed" {
+			return errors.New("stream probe: unsuccessful_terminal")
+		}
+		return nil
+	}
+	for _, choice := range payload.Get("choices").Array() {
+		if reason := choice.Get("finish_reason"); reason.Exists() && reason.Type != gjson.Null && reason.String() != "stop" {
+			return errors.New("stream probe: unsuccessful_terminal")
+		}
+	}
+	return nil
+}
+
 // extractMonitorSSEText 校验完整 SSE 帧及协议终态后才返回文本。
-// Chat 要求 stop + [DONE]；Responses 要求 response.completed 的最终文本。
+// Chat 要求 stop + [DONE]；Responses 要求 response.completed/response.done 的最终文本。
 // EOF、错误、无终态和格式错误均不能回退 JSON 或保留早先收到的成功文本。
+// 每个事件必须以空行完整分隔；EOF 时残留的行/事件一律拒绝，不补造分隔符。
 func extractMonitorSSEText(apiMode string, respBytes []byte) (string, error) {
+	if json.Valid(respBytes) {
+		return "", validateMonitorStreamJSON(apiMode, respBytes)
+	}
 	state := monitorSSEState{apiMode: defaultAPIMode(apiMode)}
 	var eventType string
 	var data []string
@@ -617,7 +653,7 @@ func (s *monitorSSEState) consume(eventType, data string) error {
 		return errors.New("stream probe: unsuccessful_terminal")
 	}
 	if data == "[DONE]" {
-		if !s.finished || s.done {
+		if s.apiMode == MonitorAPIModeResponses || !s.finished || s.done {
 			return errors.New("stream probe: incomplete_stream")
 		}
 		s.done = true
@@ -634,13 +670,10 @@ func (s *monitorSSEState) consume(eventType, data string) error {
 		return err
 	}
 	kind := payload.Get("type").String()
-	if kind == "error" || kind == "response.failed" || kind == "response.incomplete" {
-		return errors.New("stream probe: unsuccessful_terminal")
-	}
 	if eventType != "" && kind != "" && eventType != kind {
 		return errors.New("stream probe: malformed_event")
 	}
-	if s.done || (s.apiMode == MonitorAPIModeResponses && s.finished) {
+	if s.apiMode == MonitorAPIModeResponses && s.finished {
 		return errors.New("stream probe: malformed_event")
 	}
 	if s.apiMode == MonitorAPIModeResponses {
@@ -655,7 +688,7 @@ func (s *monitorSSEState) consume(eventType, data string) error {
 			if payload.Get("delta").Type != gjson.String {
 				return errors.New("stream probe: malformed_event")
 			}
-		case "response.completed":
+		case "response.completed", "response.done":
 			response := payload.Get("response")
 			if !response.IsObject() || (response.Get("status").Exists() && response.Get("status").String() != "completed") {
 				return errors.New("stream probe: unsuccessful_terminal")

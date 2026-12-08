@@ -96,7 +96,7 @@
         </div>
       </div>
 
-      <div v-if="usesProbePart" class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+      <div v-if="supportsStreamProbe && usesProbePart" class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
         <input
           id="monitor-stream-probe"
           v-model="form.stream"
@@ -392,6 +392,10 @@ const form = reactive<MonitorForm>({
 // quota / quota_probe 需要关联账号；probe / quota_probe 需要探活字段。
 const usesQuotaMode = computed(() => form.check_mode !== CHECK_MODE_PROBE)
 const usesProbePart = computed(() => form.check_mode !== CHECK_MODE_QUOTA)
+const supportsStreamProbe = computed(() =>
+  [PROVIDER_OPENAI, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_ZHIPU, PROVIDER_DEEPSEEK, PROVIDER_MINIMAX, PROVIDER_OLLAMA_CLOUD]
+    .some(provider => provider === form.provider)
+)
 
 // jitter 上限与后端校验一致：interval - jitter 不得低于最小检测间隔 15 秒。
 const maxJitterSeconds = computed<number>(() => Math.max(0, (form.interval_seconds || 0) - 15))
@@ -854,7 +858,7 @@ function buildPayload(): CreateParams {
     name: form.name.trim(),
     provider: form.provider,
     api_mode: form.provider === PROVIDER_OPENAI ? form.api_mode : API_MODE_CHAT_COMPLETIONS,
-    stream: usesProbePart.value && form.stream,
+    stream: usesProbePart.value && supportsStreamProbe.value && form.stream,
     check_mode: form.check_mode,
     account_id: usesQuotaMode.value ? form.account_id : null,
     endpoint: usesProbePart.value ? form.endpoint.trim() : '',

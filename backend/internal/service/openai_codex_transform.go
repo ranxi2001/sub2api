@@ -1408,6 +1408,13 @@ func extractLosslessTextFromContent(content any) (string, bool) {
 			if !ok {
 				return "", false
 			}
+			// Cache breakpoints and other block metadata cannot be represented
+			// by an instructions string. Keep the original developer block.
+			for key := range m {
+				if key != "type" && key != "text" {
+					return "", false
+				}
+			}
 			_, _ = b.WriteString(text)
 		}
 		return b.String(), true

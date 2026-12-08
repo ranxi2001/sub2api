@@ -422,6 +422,20 @@ func (a *Account) SkipGrokForbiddenPause() bool {
 	return a.getExtraBool(grokSkipForbiddenPauseExtraKey)
 }
 
+const grokSkipServerErrorPauseExtraKey = "grok_skip_server_error_pause"
+
+// SkipGrokServerErrorPause reports the per-account opt-out for the default
+// account-wide pause after a bare Grok upstream 5xx (GrokFailureServer). A
+// missing or non-boolean value preserves the legacy pause. Empty model output,
+// model capacity, rate limits, billing, credential errors and administrator
+// temp-unschedulable rules are classified separately and keep their handling.
+func (a *Account) SkipGrokServerErrorPause() bool {
+	if a == nil || !a.IsGrok() {
+		return false
+	}
+	return a.getExtraBool(grokSkipServerErrorPauseExtraKey)
+}
+
 // IsKimi / IsZhipu / IsDeepseek 标识国产 OpenAI 兼容供应商账号。
 func (a *Account) IsKimi() bool {
 	return a.Platform == PlatformKimi
