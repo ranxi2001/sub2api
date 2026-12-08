@@ -269,6 +269,9 @@ func loadCodexGroupCatalogAccounts(ctx context.Context, repo AccountRepository, 
 			PlatformZhipu,
 			PlatformDeepseek,
 			PlatformMiniMax,
+			PlatformOllamaCloud,
+			// PlatformOpenCodeGo 是方案标注的同类历史漏点：同为转售型平台，
+			// 不进目录则 Codex 客户端同样看不到其映射模型，随本行一并补上。
 			PlatformOpenCodeGo,
 			PlatformMistral, PlatformQwen,
 			PlatformCommandCode,
@@ -1234,7 +1237,7 @@ func groupCodexModelSupportsImageInput(
 		}
 	}
 	switch platform {
-	case PlatformOpenAI, PlatformGrok, PlatformDeepseek, PlatformOpenCodeGo, PlatformCommandCode, PlatformMistral, PlatformQwen:
+	case PlatformOpenAI, PlatformGrok, PlatformDeepseek, PlatformOpenCodeGo, PlatformCommandCode, PlatformMistral, PlatformQwen, PlatformOllamaCloud:
 	default:
 		return false
 	}
@@ -1397,7 +1400,7 @@ func accountCodexModelSupportsImageInput(account *Account, upstreamModel string)
 		return false
 	}
 	switch account.Platform {
-	case PlatformOpenAI, PlatformDeepseek, PlatformOpenCodeGo, PlatformMistral, PlatformQwen, PlatformCommandCode:
+	case PlatformOpenAI, PlatformDeepseek, PlatformOpenCodeGo, PlatformMistral, PlatformQwen, PlatformCommandCode, PlatformOllamaCloud:
 		if accountDeclaresImageInputModel(account, upstreamModel) {
 			return true
 		}

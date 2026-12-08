@@ -17,6 +17,13 @@ type snapshotSubmitAccounts struct{ account *service.Account }
 func (r *snapshotSubmitAccounts) GetByID(context.Context, int64) (*service.Account, error) {
 	return r.account, nil
 }
+func (r *snapshotSubmitAccounts) ListSchedulableUngroupedByPlatform(context.Context, string) ([]service.Account, error) {
+	if len(r.account.GroupIDs) != 0 {
+		return nil, nil
+	}
+	return []service.Account{*r.account}, nil
+}
+
 func (r *snapshotSubmitAccounts) ListSchedulableByPlatform(context.Context, string) ([]service.Account, error) {
 	return []service.Account{*r.account}, nil
 }

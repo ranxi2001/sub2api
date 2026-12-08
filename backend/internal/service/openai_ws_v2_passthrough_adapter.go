@@ -717,6 +717,9 @@ func (c *openAIWSClientFrameConn) WriteFrame(ctx context.Context, msgType coderw
 		if c.rewriteModelsETag != nil {
 			payload = c.rewriteModelsETag(payload)
 		}
+		if rewritten, changed := sanitizeOpenAICapacityShedErrorCodeForClient(payload); changed {
+			payload = rewritten
+		}
 	}
 	if c.controlCtx != nil {
 		ctx = requestcapture.WithSession(ctx, requestcapture.FromContext(c.controlCtx))
@@ -1008,6 +1011,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		finishCapture(statusCode, handshakeHeaders, err)
 		cancelDial()
 		if err == nil {
+			recordOpenAIWSUpstreamMessageLimit(account.ID, handshakeHeaders)
 			break
 		}
 		var handshakeErr *openAIWSHandshakeError

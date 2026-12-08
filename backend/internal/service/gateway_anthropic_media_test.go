@@ -168,17 +168,12 @@ func TestGeminiCompatibilityMediaPolicyOAuthControls(t *testing.T) {
 				account := &Account{ID: 9813, Platform: PlatformGemini, Type: AccountTypeOAuth, Concurrency: 1,
 					Credentials: map[string]any{"access_token": "synthetic-token", "project_id": "synthetic-project"}}
 				c, recorder := newAntigravityCompatContext(http.MethodPost, "/v1/"+endpoint, body)
+				var result *ForwardResult
 				if endpoint == "responses" {
-					result, err := svc.ForwardAsResponses(context.Background(), c, account, body)
-					require.Error(t, err)
-					require.Nil(t, result)
-					require.Equal(t, http.StatusBadRequest, recorder.Code)
-					require.Contains(t, recorder.Body.String(), "Gemini OAuth accounts do not support Responses compatibility")
-					require.Zero(t, upstream.callCount)
-					require.Empty(t, upstream.requestBodies)
-					return
+					result, err = svc.ForwardAsResponses(context.Background(), c, account, body)
+				} else {
+					result, err = svc.ForwardAsChatCompletions(context.Background(), c, account, body)
 				}
-				result, err := svc.ForwardAsChatCompletions(context.Background(), c, account, body)
 				require.NoError(t, err)
 				require.NotNil(t, result)
 				require.Equal(t, http.StatusOK, recorder.Code)
@@ -217,5 +212,5 @@ func TestGeminiDocumentsSurviveAnthropicMIMEBridge(t *testing.T) {
 	}
 	textSource := map[string]any{"type": "document", "source": map[string]any{"type": "text", "media_type": "text/plain", "data": "synthetic"}}
 	require.Equal(t, "synthetic", extractClaudeContentText([]any{textSource}))
-	require.Empty(t, extractClaudeToolResultImageParts([]any{textSource}))
+	require.Empty(t, extractClaudeToolResultMediaParts([]any{textSource}))
 }

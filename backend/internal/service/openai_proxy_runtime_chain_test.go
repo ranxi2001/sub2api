@@ -26,7 +26,7 @@ import (
 func runtimeChainFixture(quarantined bool) (*OpenAIGatewayService, *Account, *Proxy) {
 	s, account := quarantineFallbackFixture()
 	if !quarantined {
-		s.getOpenAIProxyStreamCircuit().recordSuccess(account.Proxy.ID)
+		s.getOpenAIProxyStreamCircuit().recordSuccess(circuitTestKey(account.ID, account.Proxy.ID))
 	}
 	account.Proxy.FallbackMode, account.Proxy.BackupProxyID = FallbackModeProxy, i64(92)
 	backup := proxyForTest(92, "backup.invalid", 8080)
@@ -84,7 +84,7 @@ func TestRuntimeProxyChainBackupRefusalContinuesToDirect(t *testing.T) {
 			require.Zero(t, id)
 			require.False(t, proxied)
 			s.clearOpenAIProxyStreamDisconnect(account, resp)
-			require.Equal(t, quarantine, s.getOpenAIProxyStreamCircuit().isBlocked(account.Proxy.ID, time.Now()))
+			require.Equal(t, quarantine, s.getOpenAIProxyStreamCircuit().isBlocked(circuitTestKey(account.ID, account.Proxy.ID), time.Now()))
 			require.Equal(t, int64(91), *account.ProxyID)
 			require.Nil(t, account.TempUnschedulableUntil)
 		})

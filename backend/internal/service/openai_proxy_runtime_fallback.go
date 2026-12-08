@@ -45,7 +45,7 @@ func newRuntimeProxyFallbackChain(primary *Proxy) *runtimeProxyFallbackChain {
 	return chain
 }
 
-func (chain *runtimeProxyFallbackChain) next(ctx context.Context, s *OpenAIGatewayService) (runtimeProxyEgress, bool) {
+func (chain *runtimeProxyFallbackChain) next(ctx context.Context, s *OpenAIGatewayService, account *Account) (runtimeProxyEgress, bool) {
 	for chain.current != nil && ctx.Err() == nil {
 		current := chain.current
 		chain.current = nil
@@ -70,7 +70,7 @@ func (chain *runtimeProxyFallbackChain) next(ctx context.Context, s *OpenAIGatew
 			chain.urls[url] = true
 			now := time.Now()
 			if !duplicate && p.IsActive() && !p.IsExpired(now) &&
-				!s.getOpenAIProxyStreamCircuit().isBlocked(p.ID, now) {
+				!s.getOpenAIProxyStreamCircuit().isBlocked(openAIProxyStreamCircuitKey{accountID: account.ID, proxyID: p.ID}, now) {
 				return runtimeProxyEgress{url: url,
 					proxyID: p.ID, proxyName: p.Name}, true
 			}
@@ -100,7 +100,7 @@ func (s *OpenAIGatewayService) resolveRuntimeProxyFallback(ctx context.Context, 
 	if account == nil || account.RequireInitialProxy() || account.Proxy == nil {
 		return runtimeProxyEgress{}, false
 	}
-	return newRuntimeProxyFallbackChain(account.Proxy).next(ctx, s)
+	return newRuntimeProxyFallbackChain(account.Proxy).next(ctx, s, account)
 }
 
 // Preserve errors.Is/As and the original message, while attributing failures
@@ -172,6 +172,9 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 			return markOpenAIResponseEgress(resp, req, target.proxyID), err
 		}
 	}
+	if err := applyCodexRequestCompression(req, account); err != nil {
+		return nil, err
+	}
 	resp, err = s.httpUpstream.Do(req, target.url, account.ID, account.Concurrency)
 	if options, ok := pelicanTestOptionsFromContext(req.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(req.Context()) {
 		// Fail-open ticket admission may still send natively. Check the final
@@ -213,8 +216,8 @@ func (s *OpenAIGatewayService) doUpstreamWithProxyFallback(ctx context.Context, 
 	// A new request can select an authorized alternative before sending any
 	// bytes. This is not a replay and also works for non-rewindable bodies.
 	if account.Platform == PlatformOpenAI && primary.proxyID > 0 &&
-		s.getOpenAIProxyStreamCircuit().isBlocked(primary.proxyID, time.Now()) {
-		if fallback, ok := chain.next(ctx, s); ok {
+		s.getOpenAIProxyStreamCircuit().isBlocked(openAIProxyStreamCircuitKey{accountID: account.ID, proxyID: primary.proxyID}, time.Now()) {
+		if fallback, ok := chain.next(ctx, s, account); ok {
 			target = fallback
 			logger.L().With(zap.String("component", "service.openai_gateway")).Warn(
 				"openai.proxy_quarantine_fallback",
@@ -239,7 +242,7 @@ func (s *OpenAIGatewayService) doUpstreamWithProxyFallback(ctx context.Context, 
 		if errors.As(err, &pluginErr) && pluginErr.RequestSent {
 			return resp, err
 		}
-		next, ok := chain.next(ctx, s)
+		next, ok := chain.next(ctx, s, account)
 		if !ok {
 			return resp, err
 		}
