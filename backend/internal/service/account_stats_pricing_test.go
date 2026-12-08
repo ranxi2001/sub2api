@@ -777,7 +777,7 @@ func TestResolveAccountStatsCost_DeepSeekPricingPriority(t *testing.T) {
 		noChannel    bool
 		want         float64
 	}{
-		{name: "catalog", want: 1000 * 1.5e-7 * 2},
+		{name: "catalog", want: 1000 * 1e-6 * 2},
 		{name: "custom_rule", customRule: true, want: 1},
 		{name: "custom_rule_before_customer_price", customRule: true, applyPricing: true, want: 1},
 		{name: "customer_price", applyPricing: true, want: 0.75},

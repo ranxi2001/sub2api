@@ -284,9 +284,14 @@ func TestGetModelPricing_DeepseekForcesOfficialRatesOverJSON(t *testing.T) {
 		t.Run(model+"/after-september-14", func(t *testing.T) {
 			pricing, err := bs.getModelPricingAt(model, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
 			require.NoError(t, err)
-			require.InDelta(t, 6.6e-7, pricing.InputPricePerToken, 1e-15)
-			require.InDelta(t, 1.98e-6, pricing.OutputPricePerToken, 1e-15)
-			require.InDelta(t, 2.2e-8, pricing.CacheReadPricePerToken, 1e-15)
+			input, output, cacheRead := 6.6e-7, 1.98e-6, 2.2e-8
+			if model == "deepseek-v4-pro-0813" {
+				// 此 fixture 没有该精确目录条目，使用新内置国内回退。
+				input, output, cacheRead = 4.5e-6, 13.5e-6, 0.15e-6
+			}
+			require.InDelta(t, input, pricing.InputPricePerToken, 1e-15)
+			require.InDelta(t, output, pricing.OutputPricePerToken, 1e-15)
+			require.InDelta(t, cacheRead, pricing.CacheReadPricePerToken, 1e-15)
 		})
 	}
 

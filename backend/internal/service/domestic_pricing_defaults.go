@@ -19,8 +19,8 @@ var domesticPricingDefaults = func() map[string]*LiteLLMModelPricing {
 	if err != nil {
 		panic("invalid embedded domestic pricing: " + err.Error())
 	}
-	for _, pricing := range data {
-		pricing.domesticLedgerPricing = true
+	for model, pricing := range data {
+		pricing.domesticLedgerModel = model
 	}
 	return data
 }()
@@ -43,8 +43,8 @@ func (s *PricingService) mergeDomesticPricingDefaults(data map[string]*LiteLLMMo
 	if data == nil {
 		data = make(map[string]*LiteLLMModelPricing)
 	}
-	for _, pricing := range defaults {
-		pricing.domesticLedgerPricing = true
+	for model, pricing := range defaults {
+		pricing.domesticLedgerModel = model
 	}
 	maps.Copy(data, defaults)
 	return data
@@ -56,7 +56,7 @@ func domesticDefaultBillingPricing(model string) *ModelPricing {
 		return nil
 	}
 	return &ModelPricing{
-		domesticLedgerPricing:              true,
+		domesticLedgerModel:                strings.ToLower(strings.TrimSpace(model)),
 		InputPricePerToken:                 p.InputCostPerToken,
 		InputPricePerTokenPriority:         p.InputCostPerTokenPriority,
 		OutputPricePerToken:                p.OutputCostPerToken,

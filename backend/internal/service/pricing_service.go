@@ -242,7 +242,7 @@ type tokenPriceOverrides struct {
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
-	domesticLedgerPricing               bool     // reviewed CNY numeric baseline; not international USD
+	domesticLedgerModel                 string   // canonical ID of the reviewed CNY numeric baseline
 	CacheCreationInputTokenCost12h      *float64 `json:"cache_creation_input_token_cost_12h,omitempty"`
 	CacheCreationInputTokenCostExplicit bool     `json:"-"`
 	InputCostPerToken                   float64  `json:"input_cost_per_token"`

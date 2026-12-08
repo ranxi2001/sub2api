@@ -65,6 +65,12 @@ func TestDomesticPricingOfficialBaselineAndOfflineFallback(t *testing.T) {
 			}
 		})
 	}
+	// Existing date normalization may resolve a vendor snapshot to a reviewed
+	// canonical entry. DeepSeek policy must retain that entry's currency.
+	b := NewBillingService(&config.Config{}, s)
+	dated, err := b.GetModelPricing("deepseek-flash-20261208")
+	require.NoError(t, err)
+	require.InDelta(t, 1e-6, dated.InputPricePerToken, 1e-15)
 	require.Equal(t, 9e-6, s.GetIdentifiedModelPricing("vendor/minimax-m3").InputCostPerToken)
 	require.Equal(t, 7e-6, s.GetIdentifiedModelPricing("other-model").InputCostPerToken)
 	require.Nil(t, domesticDefaultPricing("minimax-m30"))
