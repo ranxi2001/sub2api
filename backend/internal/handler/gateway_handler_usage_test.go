@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -26,18 +25,12 @@ func TestUsageUnrestrictedIncludesWeeklyWindowStart(t *testing.T) {
 	})
 
 	handler := &GatewayHandler{}
-	handler.usageUnrestricted(
-		c,
-		context.Background(),
-		&service.APIKey{Group: &service.Group{
-			Name:             "Weekly plan",
-			SubscriptionType: service.SubscriptionTypeSubscription,
-		}},
-		middleware.AuthSubject{},
-		nil,
-		nil,
-		nil,
-	)
+	c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{Group: &service.Group{
+		Name:             "Weekly plan",
+		SubscriptionType: service.SubscriptionTypeSubscription,
+	}})
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{})
+	handler.Usage(c)
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	var response struct {
