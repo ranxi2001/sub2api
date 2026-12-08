@@ -39,6 +39,7 @@ type GeminiResponsesStateCache interface {
 
 type geminiResponsesContinuationKey struct{}
 type geminiResponsesServingAccountKey struct{}
+type geminiResponsesStrictAPIKeyContextKey struct{}
 
 // WithGeminiResponsesContinuation pins an already authorized stored response to
 // its original account. A missing or unavailable owner must never spill over.
@@ -70,10 +71,11 @@ func (s *GeminiMessagesCompatService) GeminiResponsesContinuationOwner(ctx conte
 }
 
 type geminiResponsesStoredState struct {
-	AccountID int64             `json:"account_id,omitempty"`
-	UserID    int64             `json:"user_id,omitempty"`
-	APIKeyID  int64             `json:"api_key_id,omitempty"`
-	Items     []json.RawMessage `json:"items"`
+	AccountID    int64             `json:"account_id,omitempty"`
+	StrictAPIKey bool              `json:"strict_api_key,omitempty"`
+	UserID       int64             `json:"user_id,omitempty"`
+	APIKeyID     int64             `json:"api_key_id,omitempty"`
+	Items        []json.RawMessage `json:"items"`
 }
 
 type geminiResponsesLocalStateEntry struct {
@@ -159,7 +161,7 @@ func geminiResponsesOwnerFromContext(c *gin.Context) openAIHTTPResponseOwner {
 }
 
 func geminiResponsesOwnerAuthorized(stored geminiResponsesStoredState, caller openAIHTTPResponseOwner) bool {
-	if stored.AccountID > 0 && stored.APIKeyID > 0 && caller.apiKeyID != stored.APIKeyID {
+	if stored.StrictAPIKey && stored.APIKeyID > 0 && caller.apiKeyID != stored.APIKeyID {
 		return false
 	}
 	if stored.UserID > 0 {
@@ -245,11 +247,16 @@ func (s *GeminiMessagesCompatService) saveGeminiResponsesState(
 
 	owner := geminiResponsesOwnerFromContext(c)
 	accountID, _ := ctx.Value(geminiResponsesServingAccountKey{}).(int64)
+	// Native Gemini history has always been scoped to the user. Only pool
+	// responses require the original key because its group grants the pool.
+	strictAPIKey, _ := ctx.Value(geminiResponsesStrictAPIKeyContextKey{}).(bool)
+	strictAPIKey = strictAPIKey || c != nil && c.Request != nil && GenericCompositePoolActive(c.Request.Context())
 	payload, err := json.Marshal(geminiResponsesStoredState{
-		AccountID: accountID,
-		UserID:    owner.userID,
-		APIKeyID:  owner.apiKeyID,
-		Items:     combined,
+		AccountID:    accountID,
+		StrictAPIKey: strictAPIKey,
+		UserID:       owner.userID,
+		APIKeyID:     owner.apiKeyID,
+		Items:        combined,
 	})
 	if err != nil {
 		return
