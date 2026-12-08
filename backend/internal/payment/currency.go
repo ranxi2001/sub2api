@@ -22,7 +22,7 @@ var (
 )
 
 var paymentCurrencyAmountUnits = map[string]paymentCurrencyAmountUnit{
-	"USDT": {apiMinorUnit: 8, maxFractionDigits: 8},
+	"USDT": twoDecimalAmountUnit,
 	"BIF":  zeroDecimalAmountUnit,
 	"CLP":  zeroDecimalAmountUnit,
 	"DJF":  zeroDecimalAmountUnit,

@@ -225,12 +225,14 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	var resp *payment.QueryOrderResponse
 	if contextual, ok := prov.(payment.OrderQueryProvider); ok {
+		reference := ""
 		amount := payment.FormatAmountForCurrency(o.PayAmount, PaymentOrderCurrency(o))
 		if d := PaymentOrderBinanceDetails(o); d != nil {
 			amount = d.ExactAmount
+			reference = d.Reference
 		}
 		resp, err = contextual.QueryPaymentOrder(ctx, payment.OrderQueryRequest{
-			OrderID: o.OutTradeNo, Amount: amount,
+			OrderID: o.OutTradeNo, Amount: amount, Reference: reference,
 			CreatedAt: o.CreatedAt, ExpiresAt: o.ExpiresAt,
 		})
 	} else {

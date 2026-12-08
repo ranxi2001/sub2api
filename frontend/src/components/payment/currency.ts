@@ -39,7 +39,6 @@ export function currencySymbol(currency?: string | null): string {
 
 export function paymentCurrencyFractionDigits(currency?: string | null): number {
   const normalized = normalizePaymentCurrency(currency)
-  if (normalized === 'USDT') return 8
   if (ZERO_FRACTION_CURRENCIES.has(normalized)) return 0
   if (THREE_FRACTION_CURRENCIES.has(normalized)) return 3
   return 2

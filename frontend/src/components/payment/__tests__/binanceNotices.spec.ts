@@ -38,7 +38,7 @@ describe('Binance UID announcement at provider entries', () => {
         userId: 41,
         provider: {
           id: 1, provider_key: 'binance_pay', name: 'Binance UID',
-          config: { receiverId: '123456', amountPrefix: '1' }, supported_types: ['binance_pay'],
+          config: { receiverId: '123456' }, supported_types: ['binance_pay'],
           enabled: true, payment_mode: '', refund_enabled: false, allow_user_refund: false,
           limits: '', sort_order: 0,
         },
@@ -105,7 +105,7 @@ describe('Binance UID provider form', () => {
     expect(getDefaultSupportedTypes('binance_pay')).toEqual(['binance_pay'])
     const fields = getProviderConfigFields('binance_pay', {})
     expect(fields.filter(f => f.sensitive).map(f => f.key)).toEqual(['apiKey', 'secretKey', 'payApiKey', 'paySecretKey'])
-    expect(fields.map(f => f.key)).toEqual(['currency', 'apiKey', 'secretKey', 'receiverId', 'amountPrefix', 'payApiKey', 'paySecretKey'])
+    expect(fields.map(f => f.key)).toEqual(['currency', 'apiKey', 'secretKey', 'receiverId', 'payApiKey', 'paySecretKey'])
   })
 })
 

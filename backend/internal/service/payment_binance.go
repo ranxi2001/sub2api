@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"fmt"
-	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +23,7 @@ type BinancePaymentQuote struct {
 	QuotedAt   string
 }
 type BinancePaymentDetails struct {
+	Reference   string `json:"reference"`
 	ReceiverID  string `json:"receiver_id"`
 	ExactAmount string `json:"exact_amount"`
 	FiatAmount  string `json:"fiat_amount"`
@@ -40,78 +41,44 @@ func quoteBinancePayment(ctx context.Context, currency, fiatAmount string) (*Bin
 	if err != nil || !amount.IsPositive() {
 		return nil, fmt.Errorf("invalid Binance UID fiat amount")
 	}
-	return &BinancePaymentQuote{BaseAmount: amount.Div(rate).RoundCeil(8).StringFixed(8), Rate: rate.String(), QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
+	return &BinancePaymentQuote{BaseAmount: amount.Div(rate).RoundCeil(2).StringFixed(2), Rate: rate.String(), QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
 }
 func PaymentOrderBinanceDetails(order *dbent.PaymentOrder) *BinancePaymentDetails {
 	snapshot := psOrderProviderSnapshot(order)
 	if snapshot == nil || snapshot.ProviderKey != payment.TypeBinancePay {
 		return nil
 	}
-	return &BinancePaymentDetails{ReceiverID: snapshot.MerchantID, ExactAmount: psSnapshotStringValue(order.ProviderSnapshot["crypto_amount"]),
+	return &BinancePaymentDetails{Reference: psSnapshotStringValue(order.ProviderSnapshot["payment_reference"]), ReceiverID: snapshot.MerchantID, ExactAmount: psSnapshotStringValue(order.ProviderSnapshot["crypto_amount"]),
 		FiatAmount: payment.FormatAmountForCurrency(order.PayAmount, snapshot.Currency), Currency: snapshot.Currency,
 		Rate: psSnapshotStringValue(order.ProviderSnapshot["crypto_rate"]), QuotedAt: psSnapshotStringValue(order.ProviderSnapshot["rate_quoted_at"])}
 }
 
-// Each prefix owns its own 0.0001-USDT band in every 0.01-USDT cycle. Choose a
-// value at or above the exchange quote, with less than 0.01 USDT of identifier overhead.
-func binanceAmountSlotBounds(amount decimal.Decimal, prefix int) (int64, int64, error) {
-	if prefix < 1 || prefix > 99 || !amount.IsPositive() || amount.GreaterThan(decimal.NewFromInt(1000000)) {
-		return 0, 0, fmt.Errorf("invalid Binance UID amount or site prefix")
-	}
-	target := amount.Mul(decimal.NewFromInt(100000000)).Ceil().IntPart()
-	base := target / 1000000 * 1000000
-	low, high := base+int64(prefix)*10000+1, base+int64(prefix)*10000+9999
-	if target > high {
-		low += 1000000
-		high += 1000000
-	} else if target > low {
-		low = target
-	}
-	return low, high, nil
-}
+// The payable amount uses cents. The independently random reference, sent as
+// createReceive.description, identifies the order even when amounts coincide.
 func reserveBinancePaymentAmount(ctx context.Context, tx *dbent.Tx, order *dbent.PaymentOrder, cfg map[string]string) (*dbent.PaymentOrder, error) {
 	receiverID := strings.TrimSpace(cfg["receiverId"])
-	prefix, err := strconv.Atoi(cfg["amountPrefix"])
-	if err != nil || receiverID == "" {
-		return nil, fmt.Errorf("binance UID and site prefix are required")
+	amount, err := decimal.NewFromString(psSnapshotStringValue(order.ProviderSnapshot["crypto_base_amount"]))
+	if receiverID == "" || err != nil || !amount.IsPositive() || !amount.Equal(amount.Truncate(2)) || amount.GreaterThan(decimal.NewFromInt(1000000)) {
+		return nil, fmt.Errorf("invalid binance UID amount or receiving account")
 	}
-	base, err := decimal.NewFromString(psSnapshotStringValue(order.ProviderSnapshot["crypto_base_amount"]))
-	if err != nil {
-		return nil, fmt.Errorf("binance UID order exchange quote is missing")
-	}
-	low, high, err := binanceAmountSlotBounds(base, prefix)
-	if err != nil {
+	var random [16]byte
+	if _, err = rand.Read(random[:]); err != nil {
 		return nil, err
 	}
-	for attempt := 0; attempt < 32; attempt++ {
-		random, err := rand.Int(rand.Reader, big.NewInt(high-low+1))
-		if err != nil {
-			return nil, err
-		}
-		units := low + random.Int64()
-		result, err := tx.ExecContext(ctx, `INSERT INTO binance_payment_allocations(receiver_id,amount_units,order_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, receiverID, units, order.ID)
-		if err != nil {
-			return nil, fmt.Errorf("reserve Binance UID amount: %w", err)
-		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return nil, err
-		}
-		if n == 0 {
-			continue
-		}
-		snapshot := make(map[string]any, len(order.ProviderSnapshot)+1)
-		for k, v := range order.ProviderSnapshot {
-			snapshot[k] = v
-		}
-		snapshot["crypto_amount"] = decimal.NewFromInt(units).Div(decimal.NewFromInt(100000000)).StringFixed(8)
-		return tx.PaymentOrder.UpdateOneID(order.ID).SetProviderSnapshot(snapshot).Save(ctx)
+	reference := "S2" + hex.EncodeToString(random[:])
+	if _, err = tx.ExecContext(ctx, `INSERT INTO binance_payment_allocations(receiver_id,reference,order_id) VALUES($1,$2,$3)`, receiverID, reference, order.ID); err != nil {
+		return nil, fmt.Errorf("reserve binance UID reference: %w", err)
 	}
-	return nil, fmt.Errorf("no unique Binance UID amount available; choose a different amount or site prefix")
+	snapshot := make(map[string]any, len(order.ProviderSnapshot)+2)
+	for k, v := range order.ProviderSnapshot {
+		snapshot[k] = v
+	}
+	snapshot["crypto_amount"], snapshot["payment_reference"] = amount.StringFixed(2), reference
+	return tx.PaymentOrder.UpdateOneID(order.ID).SetProviderSnapshot(snapshot).Save(ctx)
 }
 func validateBinanceReceipt(order *dbent.PaymentOrder, metadata map[string]string) error {
 	d := PaymentOrderBinanceDetails(order)
-	if d == nil || d.ExactAmount == "" || metadata["crypto_amount"] != d.ExactAmount {
+	if d == nil || d.ExactAmount == "" || metadata["crypto_amount"] != d.ExactAmount || d.Reference == "" || metadata["payment_reference"] != d.Reference {
 		return fmt.Errorf("binance UID crypto receipt amount does not match frozen order quote")
 	}
 	return nil
@@ -199,6 +166,7 @@ func (s *PaymentService) ReconcileBinancePaymentOrders(ctx context.Context) (int
 }
 
 type BinanceCustomerPaymentDetails struct {
+	Reference   string `json:"reference"`
 	ReceiverID  string `json:"receiver_id"`
 	ExactAmount string `json:"exact_amount"`
 	ReceiveLink string `json:"receive_link,omitempty"`
@@ -209,7 +177,7 @@ func PaymentOrderBinanceCustomerDetails(order *dbent.PaymentOrder) *BinanceCusto
 	if d == nil {
 		return nil
 	}
-	result := &BinanceCustomerPaymentDetails{ReceiverID: d.ReceiverID, ExactAmount: d.ExactAmount}
+	result := &BinanceCustomerPaymentDetails{Reference: d.Reference, ReceiverID: d.ReceiverID, ExactAmount: d.ExactAmount}
 	if order.QrCode != nil && provider.ValidBinanceReceiveLink(*order.QrCode) {
 		result.ReceiveLink = *order.QrCode
 	}

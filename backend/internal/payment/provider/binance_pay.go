@@ -40,10 +40,6 @@ func NewBinancePay(_ string, cfg map[string]string) (*BinancePay, error) {
 	if (strings.TrimSpace(cfg["payApiKey"]) == "") != (strings.TrimSpace(cfg["paySecretKey"]) == "") {
 		return nil, fmt.Errorf("binance receive API key and secret must be configured together")
 	}
-	prefix, err := strconv.Atoi(cfg["amountPrefix"])
-	if err != nil || prefix < 1 || prefix > 99 {
-		return nil, fmt.Errorf("binance pay amountPrefix must be 1-99 and unique across environments")
-	}
 	currency, err := payment.NormalizePaymentCurrency(cfg["currency"])
 	if err != nil {
 		return nil, err
@@ -78,7 +74,7 @@ func (b *BinancePay) CreatePayment(ctx context.Context, req payment.CreatePaymen
 	}
 	var receiveLink string
 	if b.payKey != "" {
-		link, err := b.createReceive(ctx, req.CryptoAmount, req.OrderID)
+		link, err := b.createReceive(ctx, req.CryptoAmount, req.PaymentReference)
 		if err != nil {
 			return nil, err
 		}
@@ -97,6 +93,7 @@ func (*BinancePay) Refund(context.Context, payment.RefundRequest) (*payment.Refu
 }
 
 type binanceReceipt struct {
+	Note            string `json:"note"`
 	OrderType       string `json:"orderType"`
 	TransactionID   string `json:"transactionId"`
 	TransactionTime int64  `json:"transactionTime"`
@@ -258,13 +255,13 @@ func (b *BinancePay) QueryPaymentOrder(ctx context.Context, order payment.OrderQ
 
 func matchBinanceReceipt(rows []binanceReceipt, receiverID string, order payment.OrderQueryRequest) (*payment.QueryOrderResponse, error) {
 	expected, err := decimal.NewFromString(order.Amount)
-	if err != nil || !expected.IsPositive() {
+	if err != nil || !expected.IsPositive() || !expected.Equal(expected.Truncate(2)) || order.Reference == "" {
 		return nil, fmt.Errorf("invalid Binance Pay order amount")
 	}
 	var found *binanceReceipt
 	for i := range rows {
 		r := &rows[i]
-		if r.OrderType != "C2C" || r.Currency != "USDT" || r.TransactionID == "" || r.ReceiverInfo.BinanceID != receiverID || r.TransactionTime < order.CreatedAt.UnixMilli() || r.TransactionTime > order.ExpiresAt.UnixMilli() {
+		if r.Note != order.Reference || r.OrderType != "C2C" || r.Currency != "USDT" || r.TransactionID == "" || r.ReceiverInfo.BinanceID != receiverID || r.TransactionTime < order.CreatedAt.UnixMilli() || r.TransactionTime > order.ExpiresAt.UnixMilli() {
 			continue
 		}
 		amount, err := decimal.NewFromString(r.Amount)
@@ -279,7 +276,7 @@ func matchBinanceReceipt(rows []binanceReceipt, receiverID string, order payment
 	if found == nil {
 		return &payment.QueryOrderResponse{Status: payment.ProviderStatusPending}, nil
 	}
-	return &payment.QueryOrderResponse{Status: payment.ProviderStatusPaid, TradeNo: found.TransactionID, Amount: expected.InexactFloat64(), PaidAt: time.UnixMilli(found.TransactionTime).UTC().Format(time.RFC3339), Metadata: map[string]string{"currency": "USDT", "receiver_id": receiverID, "crypto_amount": expected.StringFixed(8)}}, nil
+	return &payment.QueryOrderResponse{Status: payment.ProviderStatusPaid, TradeNo: found.TransactionID, Amount: expected.InexactFloat64(), PaidAt: time.UnixMilli(found.TransactionTime).UTC().Format(time.RFC3339), Metadata: map[string]string{"currency": "USDT", "receiver_id": receiverID, "crypto_amount": expected.StringFixed(2), "payment_reference": order.Reference}}, nil
 }
 
 // Check identity before displaying payment instructions, not after money is sent.

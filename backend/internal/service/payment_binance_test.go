@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -36,50 +35,47 @@ func TestBinancePricingAndSnapshot(t *testing.T) {
 	require.Equal(t, 462.0, quote.Credited, "retain the existing CNY recharge multiplier")
 	fx, err := quoteBinancePayment(ctx, "CNY", "66.00")
 	require.NoError(t, err)
-	require.Equal(t, "10.00000000", fx.BaseAmount)
+	require.Equal(t, "10.00", fx.BaseAmount)
 	sel := &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"receiverId": "123", "currency": "CNY", "apiKey": "private-api", "secretKey": "private-secret"}}
 	snapshot := buildPaymentOrderProviderSnapshot(sel, CreateOrderRequest{binanceQuote: fx})
-	snapshot["crypto_amount"] = "10.00012345"
+	snapshot["crypto_amount"] = "10.00"
+	snapshot["payment_reference"] = "S2fixture"
 	require.NotContains(t, fmt.Sprint(snapshot), "private-")
 	order := &dbent.PaymentOrder{ProviderSnapshot: snapshot, PayAmount: 66}
 	details := PaymentOrderBinanceDetails(order)
 	require.Equal(t, "CNY", details.Currency)
 	require.Equal(t, "66.00", details.FiatAmount)
 	require.Equal(t, "6.6", details.Rate)
-	require.Equal(t, "10.00012345", details.ExactAmount)
+	require.Equal(t, "10.00", details.ExactAmount)
 	// Changing the shared chain policy only affects a new order.
 	require.NoError(t, model.SaveRatePolicy(ctx, model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: "manual", FixedRate: "6"}))
 	newer, err := quoteBinancePayment(ctx, "CNY", "66.00")
 	require.NoError(t, err)
-	require.Equal(t, "11.00000000", newer.BaseAmount)
+	require.Equal(t, "11.00", newer.BaseAmount)
 	require.Equal(t, "6.6", PaymentOrderBinanceDetails(order).Rate)
-	require.Equal(t, "10.00012345", PaymentOrderBinanceDetails(order).ExactAmount)
+	require.Equal(t, "10.00", PaymentOrderBinanceDetails(order).ExactAmount)
 	require.NoError(t, model.SaveRatePolicy(ctx, model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: "binance_c2c", TradeType: "SELL", Adjustment: "-0.05"}))
 	_, err = quoteBinancePayment(ctx, "CNY", "66.00")
 	require.Error(t, err, "missing selected API quote must not reuse the manual lock")
 	require.Error(t, validateProviderSnapshotMetadata(order, payment.TypeBinancePay, nil))
 	require.Error(t, validateProviderSnapshotMetadata(order, payment.TypeBinancePay, map[string]string{"currency": "USDT", "receiver_id": "456"}))
-	result := &payment.QueryOrderResponse{Amount: 10.00012345, Metadata: map[string]string{"currency": "USDT", "receiver_id": "123", "crypto_amount": "10.00012345"}}
+	result := &payment.QueryOrderResponse{Amount: 10.00, Metadata: map[string]string{"currency": "USDT", "receiver_id": "123", "crypto_amount": "10.00", "payment_reference": "S2fixture"}}
 	require.NoError(t, normalizeBinanceSettlement(order, result))
 	require.Equal(t, 66.0, result.Amount)
-	result.Amount = 10.00012344
+	result.Amount = 9.99
 	require.Error(t, normalizeBinanceSettlement(order, result))
 }
 
-func TestBinanceAmountPrefixKeepsQuoteAndSiteIsolation(t *testing.T) {
-	for _, raw := range []string{"0.00000001", "1", "10.00012345", "10.00999999", "999999.99999999"} {
-		amount := decimal.RequireFromString(raw)
-		for prefix := 1; prefix <= 99; prefix++ {
-			lo, hi, err := binanceAmountSlotBounds(amount, prefix)
-			require.NoError(t, err)
-			require.LessOrEqual(t, lo, hi)
-			require.Equal(t, int64(prefix), (lo%1000000)/10000)
-			require.Equal(t, int64(prefix), (hi%1000000)/10000)
-			min := decimal.NewFromInt(lo).Div(decimal.NewFromInt(100000000))
-			max := decimal.NewFromInt(hi).Div(decimal.NewFromInt(100000000))
-			require.True(t, min.GreaterThanOrEqual(amount))
-			require.True(t, max.Sub(amount).LessThan(decimal.RequireFromString("0.01")))
-		}
+func TestBinanceQuoteRoundsToTwoDecimals(t *testing.T) {
+	cleanup, err := bepusdt.InitializeForTest(t.TempDir())
+	require.NoError(t, err)
+	defer cleanup()
+	ctx := context.Background()
+	require.NoError(t, model.SaveRatePolicy(ctx, model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: "manual", FixedRate: "6.6"}))
+	for _, test := range []struct{ fiat, expected string }{{"66.00", "10.00"}, {"66.01", "10.01"}, {"0.01", "0.01"}} {
+		quote, err := quoteBinancePayment(ctx, "CNY", test.fiat)
+		require.NoError(t, err)
+		require.Equal(t, test.expected, quote.BaseAmount)
 	}
 }
 
@@ -120,8 +116,8 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	ctx := context.Background()
 	user, err := s.entClient.User.Create().SetEmail("uid-fixture@example.invalid").SetPasswordHash("fixture-only").Save(ctx)
 	require.NoError(t, err)
-	create := func(prefix string) (*dbent.PaymentOrder, error) {
-		order, err := s.createOrderInTx(ctx, CreateOrderRequest{binanceQuote: &BinancePaymentQuote{BaseAmount: "10.00000000", Rate: "6.6", QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance}, &User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{OrderTimeoutMin: 120, MaxPendingOrders: 64}, 10, 66, 0, 66, 0, &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"currency": "CNY", "receiverId": "123", "amountPrefix": prefix}})
+	create := func() (*dbent.PaymentOrder, error) {
+		order, err := s.createOrderInTx(ctx, CreateOrderRequest{binanceQuote: &BinancePaymentQuote{BaseAmount: "10.00", Rate: "6.6", QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance}, &User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{OrderTimeoutMin: 120, MaxPendingOrders: 64}, 10, 66, 0, 66, 0, &payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"currency": "CNY", "receiverId": "123"}})
 		return order, err
 	}
 	type result struct {
@@ -130,9 +126,9 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	}
 	results := make(chan result, 16)
 	var wg sync.WaitGroup
-	for i := range 16 {
+	for range 16 {
 		wg.Add(1)
-		go func(prefix string) { defer wg.Done(); o, err := create(prefix); results <- result{o, err} }(strconv.Itoa(i%2 + 1))
+		go func() { defer wg.Done(); o, err := create(); results <- result{o, err} }()
 	}
 	wg.Wait()
 	close(results)
@@ -140,12 +136,11 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	seen := map[string]bool{}
 	for r := range results {
 		require.NoError(t, r.err)
-		amount := PaymentOrderBinanceDetails(r.o).ExactAmount
-		require.False(t, seen[amount])
-		seen[amount] = true
-		units, err := payment.AmountToMinorUnit(amount, "USDT")
-		require.NoError(t, err)
-		require.Contains(t, []int64{1, 2}, (units%1000000)/10000)
+		details := PaymentOrderBinanceDetails(r.o)
+		require.Equal(t, "10.00", details.ExactAmount, "concurrent equal-priced orders keep the same payable amount")
+		require.False(t, seen[details.Reference])
+		seen[details.Reference] = true
+		require.Regexp(t, `^S2[0-9a-f]{32}$`, details.Reference)
 		require.LessOrEqual(t, r.o.ExpiresAt.Sub(r.o.CreatedAt), time.Hour)
 		var stored string
 		require.NoError(t, db.QueryRow("SELECT pay_amount::text FROM payment_orders WHERE id=$1", r.o.ID).Scan(&stored))
@@ -174,9 +169,9 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	require.Equal(t, 1, successes)
 	require.NoError(t, s.claimBinanceReceipt(ctx, winner, "shared-receipt"))
 	require.Error(t, s.claimBinanceReceipt(ctx, winner, "different-receipt"))
-	// Deleting an order does not release its receipt or its amount.
+	// Deleting an order does not release its receipt or its reference.
 	require.NoError(t, s.entClient.PaymentOrder.DeleteOneID(winner.ID).Exec(ctx))
-	next, err := create("1")
+	next, err := create()
 	require.NoError(t, err)
 	require.Error(t, s.claimBinanceReceipt(ctx, next, "shared-receipt"))
 	var count int
@@ -190,11 +185,11 @@ func TestBinancePostgresAccounting(t *testing.T) {
 	s.userRepo = users
 	s.redeemService = NewRedeemService(repo, users, nil, &paymentFulfillmentRedeemCacheStub{}, nil, s.entClient, nil, nil)
 	for i, status := range []string{OrderStatusPending, OrderStatusExpired, OrderStatusCancelled} {
-		o, err := create("1")
+		o, err := create()
 		require.NoError(t, err)
 		o, err = s.entClient.PaymentOrder.UpdateOneID(o.ID).SetStatus(status).SetUpdatedAt(time.Now().Add(-2 * time.Hour)).Save(ctx)
 		require.NoError(t, err)
-		metadata := map[string]string{"currency": "USDT", "receiver_id": "123", "crypto_amount": PaymentOrderBinanceDetails(o).ExactAmount}
+		metadata := map[string]string{"currency": "USDT", "receiver_id": "123", "crypto_amount": PaymentOrderBinanceDetails(o).ExactAmount, "payment_reference": PaymentOrderBinanceDetails(o).Reference}
 		trade := fmt.Sprintf("receipt-%d", i)
 		short := decimal.NewFromFloat(o.PayAmount).Sub(decimal.NewFromFloat(0.01)).InexactFloat64()
 		require.Error(t, s.confirmPayment(ctx, o.ID, trade, short, payment.TypeBinancePay, metadata))
@@ -213,11 +208,11 @@ func TestBinanceProviderValidation(t *testing.T) {
 	require.Error(t, validateProviderRequest(payment.TypeBinancePay, "UID", "stripe"))
 	require.Equal(t, "CNY", paymentProviderConfigCurrency(payment.TypeBinancePay, nil))
 	require.True(t, hasPendingOrderProtectedConfigChange(payment.TypeBinancePay,
-		map[string]string{"receiverId": "123", "amountPrefix": "1"},
-		map[string]string{"receiverId": "123", "amountPrefix": "2"}))
-	amount, err := payment.AmountToMinorUnit("10.00012345", "USDT")
+		map[string]string{"receiverId": "123"},
+		map[string]string{"receiverId": "456"}))
+	amount, err := payment.AmountToMinorUnit("10.00", "USDT")
 	require.NoError(t, err)
-	require.Equal(t, int64(1000012345), amount)
+	require.Equal(t, int64(1000), amount)
 	price, _, err := calculateCreateOrderPayAmountForOrderType(10, 0, "USDT", payment.OrderTypeSubscription, 7.2)
 	require.NoError(t, err)
 	require.Equal(t, "10.00", price, "USD subscriptions must not receive CNY conversion")
@@ -230,9 +225,9 @@ func TestBinancePostgresRecoveryProtectsProvider(t *testing.T) {
 	require.NoError(t, err)
 	cfg := &PaymentConfigService{entClient: svc.entClient}
 	for _, status := range []string{OrderStatusExpired, OrderStatusCancelled} {
-		order, err := svc.createOrderInTx(ctx, CreateOrderRequest{binanceQuote: &BinancePaymentQuote{BaseAmount: "10.00000000", Rate: "6.6", QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance},
+		order, err := svc.createOrderInTx(ctx, CreateOrderRequest{binanceQuote: &BinancePaymentQuote{BaseAmount: "10.00", Rate: "6.6", QuotedAt: time.Now().UTC().Format(time.RFC3339Nano)}, UserID: user.ID, PaymentType: payment.TypeBinancePay, OrderType: payment.OrderTypeBalance},
 			&User{ID: user.ID, Email: user.Email}, nil, &PaymentConfig{MaxPendingOrders: 64}, 10, 10, 0, 10, 0,
-			&payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"currency": "CNY", "receiverId": "123", "amountPrefix": "1"}})
+			&payment.InstanceSelection{ProviderKey: payment.TypeBinancePay, InstanceID: "1", Config: map[string]string{"currency": "CNY", "receiverId": "123"}})
 		require.NoError(t, err)
 		_, err = svc.entClient.PaymentOrder.UpdateOneID(order.ID).SetStatus(status).Save(ctx)
 		require.NoError(t, err)
@@ -250,7 +245,7 @@ func TestBinancePostgresRecoveryProtectsProvider(t *testing.T) {
 func TestBinanceCustomerDetailsHideRateAndCredentials(t *testing.T) {
 	qr := "https://app.binance.com/uni-qr/fixture"
 	order := &dbent.PaymentOrder{PayAmount: 66, QrCode: &qr, ProviderSnapshot: map[string]any{
-		"provider_key": payment.TypeBinancePay, "merchant_id": "123", "currency": "CNY", "crypto_amount": "10.00012345", "crypto_rate": "6.6", "rate_quoted_at": "fixture-time",
+		"provider_key": payment.TypeBinancePay, "merchant_id": "123", "currency": "CNY", "crypto_amount": "10.00", "crypto_rate": "6.6", "rate_quoted_at": "fixture-time",
 	}}
 	customer := PaymentOrderBinanceCustomerDetails(order)
 	raw, err := json.Marshal(customer)

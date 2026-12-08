@@ -288,10 +288,11 @@ export default {
   // Payment System
   payment: {
     binancePay: {
+      reference: 'Transfer reference (required)',
       title: 'Binance USDT top-up', receiver: 'Recipient Binance UID', amount: 'Pay this exact amount', credited: 'Account credit',
       instructions: 'Open Binance App → Pay → Send. Use the UID below to send USDT to the recipient.',
-      amountNote: 'The fractional amount identifies this order. Pay all 8 decimal places exactly. Do not use on-chain withdrawals or another asset.',
-      quoteNotice: 'Pay the exact USDT amount shown after checkout, including the identifying suffix.',
+      amountNote: 'Check the USDT amount and recipient, and keep the order reference. Do not use an on-chain withdrawal or another currency.',
+      quoteNotice: 'Pay the USDT amount shown after checkout.',
       waiting: 'Waiting for payment confirmation', success: 'Credited', expired: 'This order has expired. Do not pay now. If you already paid, check the payment status.',
       error: 'Unable to check payment right now. Please try again.', invalid: 'No payable Binance order found.',
       check: 'Check payment', copy: 'Copy', copied: 'Copied', copyError: 'Could not copy. Please select and copy manually.', back: 'Back to top-up', expires: 'Pay before',

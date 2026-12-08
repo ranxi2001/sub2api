@@ -596,6 +596,7 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 	providerReq.LocalOrderID = order.ID
 	if d := PaymentOrderBinanceDetails(order); d != nil {
 		providerReq.CryptoAmount = d.ExactAmount
+		providerReq.PaymentReference = d.Reference
 	}
 	providerReq.AlipayMobilePrecreate = shouldUseAlipayMobilePrecreate(req, cfg, sel)
 	providerReq.ExpiresAt = order.ExpiresAt

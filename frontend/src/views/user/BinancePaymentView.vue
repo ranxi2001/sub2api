@@ -34,6 +34,13 @@
               </div>
             </div>
           </div>
+          <div v-if="!order.binance_pay.receive_link" class="mt-4 text-sm">
+            <p>{{ t('payment.binancePay.reference') }}</p>
+            <div class="mt-1 flex items-center justify-between gap-2">
+              <span class="break-all font-mono">{{ order.binance_pay.reference }}</span>
+              <button class="btn btn-secondary btn-sm" @click="copy(order.binance_pay.reference)">{{ t('payment.binancePay.copy') }}</button>
+            </div>
+          </div>
           <p class="mt-4 text-sm leading-6 text-amber-800 dark:text-amber-200">{{ t('payment.binancePay.amountNote') }}</p>
         </template>
         <dl class="my-5 space-y-2 text-sm">
@@ -81,7 +88,7 @@ watch(() => order.value?.binance_pay?.receive_link, async (link) => {
 })
 
 function acceptOrder(value: PaymentOrder) {
-  if (value.payment_type !== 'binance_pay' || !value.binance_pay || !/^\d+\.\d{8}$/.test(value.binance_pay.exact_amount) || !/^\d+$/.test(value.binance_pay.receiver_id)) {
+  if (value.payment_type !== 'binance_pay' || !value.binance_pay || !/^\d+\.\d{2}$/.test(value.binance_pay.exact_amount) || !/^\d+$/.test(value.binance_pay.receiver_id)) {
     throw new Error('invalid order')
   }
   order.value = value

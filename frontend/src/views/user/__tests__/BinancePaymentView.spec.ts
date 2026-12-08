@@ -12,7 +12,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 const makeOrder = (status = 'PENDING') => ({
   id: 42, out_trade_no: 'sub2_binance_42', status, amount: 10, payment_type: 'binance_pay',
   expires_at: new Date(Date.now() + 60_000).toISOString(),
-  binance_pay: { receiver_id: '123456', exact_amount: '10.00012345', receive_link: 'https://app.binance.com/uni-qr/fixture' }
+  binance_pay: { receiver_id: '123456', exact_amount: '10.00', reference:'S2fixture', receive_link: 'https://app.binance.com/uni-qr/fixture' }
 })
 let wrapper: ReturnType<typeof mount> | undefined
 const open = () => { wrapper = mount(BinancePaymentView, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } }); return wrapper }
@@ -20,9 +20,9 @@ beforeEach(() => { vi.useFakeTimers(); vi.resetAllMocks(); mocks.getOrder.mockRe
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers() })
 
 describe('Binance payment', () => {
-  it('displays the exact eight decimals and stops polling after crediting', async () => {
+  it('displays two decimals and stops polling after crediting', async () => {
     const view = open(); await flushPromises()
-    expect(view.get('[data-testid="binance-exact-amount"]').text()).toContain('10.00012345')
+    expect(view.get('[data-testid="binance-exact-amount"]').text()).toContain('10.00')
     expect(view.text()).toContain('123456')
     expect(view.find('[data-testid="binance-receive-qr"]').exists()).toBe(true)
     expect(view.find('a[target="_blank"]').attributes('href')).toBe('https://app.binance.com/uni-qr/fixture')
@@ -54,8 +54,8 @@ describe('Binance payment', () => {
     expect(view.find('[data-testid="binance-receive-qr"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(30_000); expect(mocks.verifyOrder).not.toHaveBeenCalled()
   })
-  it('rejects an amount that lost its identifying decimals', async () => {
-    const order = makeOrder(); order.binance_pay.exact_amount = '10.00'; mocks.getOrder.mockResolvedValue({ data: order })
+  it('rejects an amount exceeding two decimals', async () => {
+    const order = makeOrder(); order.binance_pay.exact_amount = '10.001'; mocks.getOrder.mockResolvedValue({ data: order })
     const view = open(); await flushPromises()
     expect(view.find('[data-testid="binance-exact-amount"]').exists()).toBe(false)
     expect(view.find('[data-testid="binance-receive-qr"]').exists()).toBe(false)

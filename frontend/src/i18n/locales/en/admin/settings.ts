@@ -971,8 +971,6 @@ export default {
         providerStripe: 'Stripe',
         providerAirwallex: 'Airwallex',
         providerBinancePay: 'Binance UID transfer',
-        field_amountPrefix: 'Site amount prefix (1–99)',
-        binancePrefixHint: 'Use a different prefix for each independent site sharing this Binance UID. Changes are blocked while orders remain recoverable.',
         binanceRateTitle: 'Binance UID exchange rates',
         binanceRateHint: 'Shared with on-chain USDT: API URL, sync interval, source, adjustment and manual lock. Changes affect new orders on both channels; existing orders retain their quoted rate and amount.',
         field_payApiKey: 'Pay receive API key',

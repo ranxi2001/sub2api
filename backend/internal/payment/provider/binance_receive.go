@@ -25,10 +25,10 @@ const binanceReceiveAPI = "https://bpay.binanceapi.com/binancepay/openapi/user/c
 // This creates a receive request only; no transfer or debit endpoint is used.
 func (b *BinancePay) createReceive(ctx context.Context, amount, orderID string) (string, error) {
 	value, err := decimal.NewFromString(amount)
-	if err != nil || !value.IsPositive() || !value.Equal(value.Truncate(8)) {
+	if orderID == "" || err != nil || !value.IsPositive() || !value.Equal(value.Truncate(2)) {
 		return "", fmt.Errorf("invalid binance receive amount")
 	}
-	body, err := json.Marshal(map[string]string{"currency": "USDT", "amount": value.StringFixed(8), "description": orderID})
+	body, err := json.Marshal(map[string]string{"currency": "USDT", "amount": value.StringFixed(2), "description": orderID})
 	if err != nil {
 		return "", err
 	}

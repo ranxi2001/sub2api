@@ -312,10 +312,11 @@ export default {
   // Payment System
   payment: {
     binancePay: {
+      reference: '转账备注（必须保留）',
       title: '币安 USDT 充值', receiver: '收款人 Binance UID', amount: '请支付完整金额', credited: '到账额度',
       instructions: '打开币安 App → Pay / 支付 → 发送，使用下方 UID 向收款人支付 USDT。',
-      amountNote: '尾数用于识别本订单，请原样支付全部 8 位小数。请勿使用链上提现或其他币种。',
-      quoteNotice: '请以下单后页面显示的完整 USDT 金额付款，尾数用于识别本订单。',
+      amountNote: '请核对 USDT 金额和收款人，并保留订单备注。请勿使用链上提现或其他币种。',
+      quoteNotice: '请以下单后页面显示的 USDT 金额付款。',
       waiting: '等待收款确认', success: '已到账', expired: '订单已过期，请勿继续付款。如已付款，请检查到账状态。',
       error: '暂时无法查询，请稍后重试。', invalid: '找不到可支付的币安订单。',
       check: '检查到账', copy: '复制', copied: '已复制', copyError: '无法复制，请手动选择并复制。', back: '返回充值', expires: '付款截止时间',

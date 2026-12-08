@@ -966,8 +966,6 @@ export default {
         providerStripe: 'Stripe',
         providerAirwallex: 'Airwallex',
         providerBinancePay: '币安 UID 转账',
-        field_amountPrefix: '站点金额前缀（1–99）',
-        binancePrefixHint: '同一币安 UID 接入多个独立站点时，各站必须使用不同前缀。保存后有订单处于核验窗口时不可修改。',
         binanceRateTitle: '币安 UID 收款汇率',
         binanceRateHint: '与链上 USDT 共用汇率接口地址、同步周期、来源、调整值和手动锁定配置。修改会影响两类通道的新订单；已创建订单保持原汇率和付款金额。',
         field_payApiKey: 'Pay 收款码 API Key',

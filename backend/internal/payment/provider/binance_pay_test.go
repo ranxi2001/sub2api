@@ -22,21 +22,23 @@ import (
 
 func binanceTestProvider(t *testing.T) *BinancePay {
 	t.Helper()
-	b, err := NewBinancePay("1", map[string]string{"apiKey": "test-key", "secretKey": "test-secret", "receiverId": "123", "amountPrefix": "1"})
+	b, err := NewBinancePay("1", map[string]string{"apiKey": "test-key", "secretKey": "test-secret", "receiverId": "123"})
 	require.NoError(t, err)
 	return b
 }
 
 func TestBinanceReceiptMatching(t *testing.T) {
 	now := time.Now().Truncate(time.Millisecond)
-	order := payment.OrderQueryRequest{Amount: "10.00012345", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}
-	valid := binanceReceipt{OrderType: "C2C", TransactionID: "receipt-1", TransactionTime: now.UnixMilli(), Amount: "10.00012345", Currency: "USDT"}
+	order := payment.OrderQueryRequest{Reference: "S2fixture", Amount: "10.00", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}
+	valid := binanceReceipt{Note: "S2fixture", OrderType: "C2C", TransactionID: "receipt-1", TransactionTime: now.UnixMilli(), Amount: "10.00", Currency: "USDT"}
 	valid.ReceiverInfo.BinanceID = "123"
 	for _, test := range []struct {
 		name   string
 		mutate func(*binanceReceipt)
 	}{
-		{"sent", func(r *binanceReceipt) { r.Amount = "-10.00012345" }},
+		{"missing reference", func(r *binanceReceipt) { r.Note = "" }},
+		{"other same-amount order", func(r *binanceReceipt) { r.Note = "S2another" }},
+		{"sent", func(r *binanceReceipt) { r.Amount = "-10.00" }},
 		{"wrong token", func(r *binanceReceipt) { r.Currency = "USDC" }},
 		{"holding", func(r *binanceReceipt) { r.OrderType = "C2C_HOLDING" }},
 		{"refund", func(r *binanceReceipt) { r.OrderType = "PAY_REFUND" }},
@@ -45,8 +47,8 @@ func TestBinanceReceiptMatching(t *testing.T) {
 		{"missing id", func(r *binanceReceipt) { r.TransactionID = "" }},
 		{"old", func(r *binanceReceipt) { r.TransactionTime = order.CreatedAt.Add(-time.Millisecond).UnixMilli() }},
 		{"late", func(r *binanceReceipt) { r.TransactionTime = order.ExpiresAt.Add(time.Millisecond).UnixMilli() }},
-		{"one unit short", func(r *binanceReceipt) { r.Amount = "10.00012344" }},
-		{"one unit extra", func(r *binanceReceipt) { r.Amount = "10.00012346" }},
+		{"one unit short", func(r *binanceReceipt) { r.Amount = "9.99" }},
+		{"one unit extra", func(r *binanceReceipt) { r.Amount = "10.01" }},
 		{"invalid amount", func(r *binanceReceipt) { r.Amount = "NaN" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -91,7 +93,7 @@ func TestBinanceSignedReadOnlyRequestsAndCache(t *testing.T) {
 			fmt.Fprint(w, `{"uid":123}`)
 		case "/sapi/v1/pay/transactions":
 			historyCalls.Add(1)
-			fmt.Fprintf(w, `{"code":"000000","success":true,"data":[{"orderType":"C2C","transactionId":"tx","transactionTime":%d,"amount":"10.00012345","currency":"USDT","receiverInfo":{"binanceId":"123"}}]}`, now)
+			fmt.Fprintf(w, `{"code":"000000","success":true,"data":[{"orderType":"C2C","note":"S2fixture","transactionId":"tx","transactionTime":%d,"amount":"10.00","currency":"USDT","receiverInfo":{"binanceId":"123"}}]}`, now)
 		default:
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -102,7 +104,7 @@ func TestBinanceSignedReadOnlyRequestsAndCache(t *testing.T) {
 	checkout, err := b.CreatePayment(context.Background(), payment.CreatePaymentRequest{LocalOrderID: 42})
 	require.NoError(t, err)
 	require.Equal(t, "/payment/binance?order_id=42", checkout.PayURL)
-	order := payment.OrderQueryRequest{Amount: "10.00012345", CreatedAt: time.UnixMilli(now - 10000), ExpiresAt: time.UnixMilli(now + 10000)}
+	order := payment.OrderQueryRequest{Reference: "S2fixture", Amount: "10.00", CreatedAt: time.UnixMilli(now - 10000), ExpiresAt: time.UnixMilli(now + 10000)}
 	for range 2 {
 		got, err := b.QueryPaymentOrder(context.Background(), order)
 		require.NoError(t, err)
