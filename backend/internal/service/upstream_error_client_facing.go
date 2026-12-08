@@ -41,6 +41,7 @@ var clientFacingLeakPhrases = []string{
 // 命中内部状态时返回通用文案与 true，调用方据此外置错误类型。
 func clientFacingUpstreamErrorMessage(message string) (string, bool) {
 	lower := strings.ToLower(strings.TrimSpace(message))
+	lower = strings.ReplaceAll(lower, "_", " ")
 	if lower == "" {
 		return message, false
 	}
@@ -69,6 +70,9 @@ func clientFacingUpstreamError(_ string, errType, message string) (string, strin
 	if replacement, leaked := clientFacingUpstreamErrorMessage(message); leaked {
 		return "upstream_error", replacement
 	}
+	if _, leaked := clientFacingUpstreamErrorMessage(errType); leaked {
+		return "upstream_error", clientFacingUpstreamUnavailableMessage
+	}
 	return errType, message
 }
 
@@ -89,34 +93,40 @@ func redactClientVisibleErrorBody(body []byte) ([]byte, bool) {
 		return body, false
 	}
 
-	candidate, ok := errorMessageFromEnvelope(envelope)
-	if !ok {
-		return body, false
+	if clientVisibleErrorContainsLeak(envelope) {
+		return marshalClientFacingErrorBody(clientFacingUpstreamUnavailableMessage), true
 	}
-	replacement, leaked := clientFacingUpstreamErrorMessage(candidate)
-	if !leaked {
-		return body, false
-	}
-	// 整段重写而不是只改 message：上游 body 里的 code/param 也可能带内部字段。
-	return marshalClientFacingErrorBody(replacement), true
+	return body, false
 }
 
-func errorMessageFromEnvelope(envelope map[string]any) (string, bool) {
-	if detail, ok := envelope["error"].(map[string]any); ok {
-		if message, ok := detail["message"].(string); ok && strings.TrimSpace(message) != "" {
-			return message, true
+// Inspect all error fields: a benign message must not mask a sensitive code,
+// param, nested detail or sibling field. Ordinary bodies remain byte-identical.
+func clientVisibleErrorContainsLeak(value any) bool {
+	switch v := value.(type) {
+	case string:
+		_, leaked := clientFacingUpstreamErrorMessage(v)
+		return leaked
+	case map[string]any:
+		for key, item := range v {
+			if clientVisibleErrorContainsLeak(key) || clientVisibleErrorContainsLeak(item) {
+				return true
+			}
 		}
-		if code, ok := detail["code"].(string); ok {
-			return code, true
+	case []any:
+		for _, item := range v {
+			if clientVisibleErrorContainsLeak(item) {
+				return true
+			}
 		}
 	}
-	if message, ok := envelope["error"].(string); ok && strings.TrimSpace(message) != "" {
-		return message, true
+	return false
+}
+
+func clientFacingUpstreamErrorPayload(errType, message, raw string) (string, string) {
+	if _, leaked := redactClientVisibleErrorBody([]byte(raw)); leaked {
+		return "upstream_error", clientFacingUpstreamUnavailableMessage
 	}
-	if message, ok := envelope["message"].(string); ok && strings.TrimSpace(message) != "" {
-		return message, true
-	}
-	return "", false
+	return clientFacingUpstreamError("", errType, message)
 }
 
 func marshalClientFacingErrorBody(message string) []byte {

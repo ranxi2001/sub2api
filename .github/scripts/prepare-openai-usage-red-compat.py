@@ -21,6 +21,37 @@ def blob(data):
     return hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
 
 
+def prepare_retired_borrow(tree):
+    """Only old-source RED trees need the removed, disabled registration seam."""
+    service = Path(tree) / 'backend/internal/service'
+    if (service / 'astra_ticket_lifecycle.go').exists():
+        return {'created': False, 'reason': 'historical implementation present'}
+    paths = ('openai_gateway_service.go', 'openai_plugin_transport.go', 'openai_ws_forwarder_v2.go', 'account_test_service.go')
+    source = '\n'.join((service / p).read_text() for p in paths if (service / p).exists())
+    declarations = []
+    if 'AstraTicketLifecycle' in source:
+        declarations.append('type AstraTicketLifecycle interface{}\n')
+    if 'UnifiedAstraTicketsEnabled' in source:
+        declarations.append('func (*OpenAIGatewayService) UnifiedAstraTicketsEnabled(context.Context) bool { return false }\n')
+    for name in ('AstraSetupStatus', 'AstraGatewayTestResult'):
+        if name in source:
+            declarations.append('type ' + name + ' struct{}\n')
+    if not declarations:
+        return {'created': False, 'reason': 'candidate has no borrowed route references'}
+    target = service / 'retired_astra_red_compat.go'
+    text = ('package service\n' + ('import "context"\n' if 'UnifiedAstraTicketsEnabled' in source else '') +
+            '// Disposable historical RED only. No runtime borrower is installed.\n' + ''.join(declarations))
+    if target.exists():
+        if target.read_text() != text:
+            raise ValueError('unexpected existing retired borrow compatibility declarations')
+        return {'created': False, 'reason': 'identical compatibility already prepared'}
+    with target.open('x') as output:
+        output.write(text)
+    return {'created': True, 'path': str(target), 'sha1': blob(text.encode()),
+            'behavior': 'borrowing disabled; target policy and assertions unchanged'}
+
+
+
 def prepare(tree, baseline):
     tree = Path(tree)
     original = subprocess.check_output(['git', '-C', str(tree), 'show', baseline + ':' + TARGET])
@@ -30,7 +61,9 @@ def prepare(tree, baseline):
     result = original
     layers = []
     for struct, fields in [('OpenAIUsage', FIELDS), ('OpenAIForwardResult', (
-            ('WanBilledSeconds', 'float64'), ('WanBaseCost', '*float64'), ('SLAExcluded', 'bool')))]:
+            ('WanBilledSeconds', 'float64'), ('WanBaseCost', '*float64'), ('SLAExcluded', 'bool'),
+            ('wsReplayOutputsComplete', 'bool'))), ('OpenAIGatewayService', (
+            ('modelAvailabilityDiagCache', 'modelAvailabilityDiagnosisCache'),))]:
         match = re.search(rb'^type ' + struct.encode() + rb' struct \{\n(.*?)^\}', result, re.M | re.S)
         if not match:
             raise ValueError('historical layout not found: ' + struct)
@@ -48,12 +81,16 @@ def prepare(tree, baseline):
     path.write_bytes(result)
     return {'baseline': baseline, 'path': TARGET, 'baseline_blob': blob(original),
             'overlay_blob': blob(result), 'added_storage': layers,
-            'historical_bytes_preserved': True}
+            'historical_bytes_preserved': True, 'retired_borrow': prepare_retired_borrow(tree)}
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('tree')
-    parser.add_argument('baseline')
+    parser.add_argument('baseline', nargs='?')
+    parser.add_argument('--retired-borrow-only', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(prepare(args.tree, args.baseline), indent=2))
+    if not args.retired_borrow_only and not args.baseline:
+        parser.error("baseline required for usage compatibility")
+    result = prepare_retired_borrow(args.tree) if args.retired_borrow_only else prepare(args.tree, args.baseline)
+    print(json.dumps(result, indent=2))

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -116,4 +117,44 @@ func TestIdempotencyCoordinator_DetachedExecutionRenewsLongBatchLease(t *testing
 	require.NoError(t, err)
 	require.True(t, replay.Replayed)
 	require.Equal(t, int32(1), executions.Load())
+}
+
+type renewalBeforeTerminalRepo struct {
+	*inMemoryIdempotencyRepo
+	started                chan struct{}
+	once                   sync.Once
+	renewing               atomic.Bool
+	persistedDuringRenewal atomic.Bool
+}
+
+func (r *renewalBeforeTerminalRepo) ExtendProcessingLock(ctx context.Context, _ int64, _ string, _, _ time.Time) (bool, error) {
+	r.renewing.Store(true)
+	defer r.renewing.Store(false)
+	r.once.Do(func() { close(r.started) })
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+func (r *renewalBeforeTerminalRepo) MarkSucceeded(ctx context.Context, id int64, status int, body string, expiresAt time.Time) error {
+	r.persistedDuringRenewal.Store(r.renewing.Load())
+	return r.inMemoryIdempotencyRepo.MarkSucceeded(ctx, id, status, body, expiresAt)
+}
+
+func TestIdempotencyCoordinator_JoinsRenewalBeforeTerminalPublication(t *testing.T) {
+	repo := &renewalBeforeTerminalRepo{inMemoryIdempotencyRepo: newInMemoryIdempotencyRepo(), started: make(chan struct{})}
+	cfg := DefaultIdempotencyConfig()
+	cfg.ProcessingTimeout = 30 * time.Millisecond
+	coordinator := NewIdempotencyCoordinator(repo, cfg)
+	_, err := coordinator.Execute(context.Background(), IdempotencyExecuteOptions{
+		Scope: "renewal-order", IdempotencyKey: "same-payload", ExecutionTimeout: time.Second,
+	}, func(ctx context.Context) (any, error) {
+		select {
+		case <-repo.started:
+			return "done", nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	require.NoError(t, err)
+	require.False(t, repo.persistedDuringRenewal.Load(), "a terminal state must not expose a new retry to the old renewal")
 }

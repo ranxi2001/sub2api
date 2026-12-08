@@ -101,6 +101,14 @@ func TestGroupQuotaSerializesAndChatCanBeDisabled(t *testing.T) {
 func TestOperationsFilterBeforePaginationAndOverview(t *testing.T) {
 	ctx := context.Background()
 	s := savedBot(t, testDB(t))
+	// Keep the pagination fixture on the overview's business date even when
+	// this test runs just after Shanghai midnight. Subtracting 70 seconds
+	// from wall time puts the only failed row on yesterday at that boundary.
+	location, err := time.LoadLocation("Asia/Shanghai")
+	require.NoError(t, err)
+	fixtureDay, err := time.ParseInLocation("2006-01-02", day(time.Now()), location)
+	require.NoError(t, err)
+	fixtureTime := fixtureDay.Add(12 * time.Hour)
 	for i := 0; i < 70; i++ {
 		kind := "chat"
 		status := "completed"
@@ -110,7 +118,7 @@ func TestOperationsFilterBeforePaginationAndOverview(t *testing.T) {
 			status = "delivery_failed"
 			group = "group"
 		}
-		_, err := s.db.Exec(`INSERT INTO qq_bot_jobs(id,app_id,event_key,event_type,group_id,member_id,kind,status,created_at,payload) VALUES($1,'app',$1,'GROUP_AT_MESSAGE_CREATE',$2,'member',$3,$4,$5,'{}')`, fmt.Sprintf("job-%03d", i), group, kind, status, time.Now().Add(time.Duration(i-70)*time.Second))
+		_, err := s.db.Exec(`INSERT INTO qq_bot_jobs(id,app_id,event_key,event_type,group_id,member_id,kind,status,created_at,payload) VALUES($1,'app',$1,'GROUP_AT_MESSAGE_CREATE',$2,'member',$3,$4,$5,'{}')`, fmt.Sprintf("job-%03d", i), group, kind, status, fixtureTime.Add(time.Duration(i)*time.Microsecond))
 		require.NoError(t, err)
 	}
 	p, err := s.ListJobs(ctx, JobFilter{Kind: "notifications", GroupID: "group", Page: 1, PageSize: 20})

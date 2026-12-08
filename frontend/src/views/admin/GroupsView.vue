@@ -171,6 +171,8 @@
                                 ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
                               : value === 'opencode_go'
                                 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+                              : value === 'ollama_cloud'
+                                ? 'bg-stone-100 text-stone-800 dark:bg-stone-900/30 dark:text-stone-300'
                                 : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
               ]"
             >
@@ -545,6 +547,7 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformHint") }}</p>
           <QwenPlatformNotice :user-id="authStore.user?.id" />
+          <NativeCNPlatformsNotice :user-id="authStore.user?.id" />
         </div>
         <!-- 从分组复制账号 -->
         <div v-if="!authStore.isSimpleMode && copyAccountsGroupOptions.length > 0">
@@ -2250,6 +2253,7 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformNotEditable") }}</p>
           <QwenPlatformNotice v-if="editForm.platform === 'qwen'" :user-id="authStore.user?.id" />
+          <NativeCNPlatformsNotice :user-id="authStore.user?.id" />
         </div>
         <template v-if="!authStore.isSimpleMode">
         <!-- 从分组复制账号（编辑时） -->
@@ -3990,6 +3994,8 @@
                                     ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
                                   : group.platform === 'opencode_go'
                                     ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+                                  : group.platform === 'ollama_cloud'
+                                    ? 'bg-stone-100 text-stone-800 dark:bg-stone-900/30 dark:text-stone-300'
                                     : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
                   ]"
                 >
@@ -4055,6 +4061,7 @@
       width="wide"
       @close="closeCompositeRoutesModal"
     >
+      <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.compositeAccountPool" :user-id="authStore.user?.id" />
       <div class="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
         <section class="min-w-0">
           <div class="mb-3 flex items-center justify-between gap-3">
@@ -4363,7 +4370,15 @@
                   v-if="compositePreviewDecision.matched"
                   class="space-y-1 text-gray-700 dark:text-gray-300"
                 >
-                  <div>
+                  <div v-if="compositePreviewDecision.candidate_platforms?.length">
+                    {{ t("admin.groups.compositeRoutes.candidatePlatforms") }}:
+                    {{
+                      compositePreviewDecision.candidate_platforms
+                        .map((p) => formatCompositePlatform(p))
+                        .join(", ")
+                    }}
+                  </div>
+                  <div v-else>
                     {{ t("admin.groups.compositeRoutes.targetPlatform") }}:
                     {{
                       formatCompositePlatform(
@@ -4373,7 +4388,10 @@
                   </div>
                   <div class="break-all">
                     {{ t("admin.groups.compositeRoutes.upstreamModel") }}:
-                    {{ compositePreviewDecision.upstream_model }}
+                    {{
+                      compositePreviewDecision.upstream_model ||
+                      compositePreviewDecision.public_model
+                    }}
                   </div>
                 </div>
                 <div
@@ -4428,6 +4446,7 @@
 </template>
 
 <script setup lang="ts">
+import NativeCNPlatformsNotice from '@/components/common/NativeCNPlatformsNotice.vue'
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -6802,6 +6821,12 @@ const formatCompositePlatform = (platform: string) => {
 
 const compositeRouteSourceLabel = (source: string) => {
   if (source === "route") return t("admin.groups.compositeRoutes.sources.route");
+  if (source === "account_model") {
+    return t("admin.groups.compositeRoutes.sources.accountModel");
+  }
+  if (source === "account_pool") {
+    return t("admin.groups.compositeRoutes.sources.accountPool");
+  }
   if (source === "detector") {
     return t("admin.groups.compositeRoutes.sources.detector");
   }

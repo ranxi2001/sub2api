@@ -16,6 +16,7 @@ import (
 func dispositionFixture(t *testing.T) (*Store, *time.Time) {
 	s, now, _ := integrationStore(t)
 	_, err := s.DB.Exec(`ALTER TABLE accounts ADD COLUMN type text DEFAULT 'apikey', ADD COLUMN platform text DEFAULT 'openai', ADD COLUMN parent_account_id bigint;
+ CREATE TABLE settings(key text PRIMARY KEY,value text NOT NULL);
  CREATE TABLE groups(id bigint PRIMARY KEY,platform text DEFAULT 'openai',status text DEFAULT 'active',deleted_at timestamptz);
  CREATE TABLE account_groups(account_id bigint,group_id bigint);
  INSERT INTO groups(id) VALUES(5),(6);
@@ -196,4 +197,49 @@ func TestOAuthDispositionRetryPreservesOwnership(t *testing.T) {
 	var enabled bool
 	require.NoError(t, s.DB.QueryRow("SELECT schedulable FROM accounts WHERE id=7").Scan(&enabled))
 	require.True(t, enabled)
+}
+
+func TestPoolRecoveryDefersCloseAndKeepsPairDuration(t *testing.T) {
+	s, now := dispositionFixture(t)
+	p := dispositionPolicy()
+	p.Scope = "accounts"
+	p.AccountIDs = []int64{7}
+	p.DelayMinutes = 0
+	tx, err := s.DB.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	var stamp time.Time
+	require.NoError(t, tx.QueryRowContext(t.Context(), "SELECT updated_at FROM accounts WHERE id=7").Scan(&stamp))
+	require.NoError(t, SchedulePoolRecovery(t.Context(), tx, p, "fixture", stamp, *now))
+	require.NoError(t, tx.Commit())
+	config := `{"revision":"fixture","openai_apikey_fallback":{"enabled":true,"account_ids":[7]}}`
+	runtime := fmt.Sprintf(`{"revision":"fixture","active":true,"observation":{"at":%q}}`, now.Format(time.RFC3339Nano))
+	_, err = s.DB.Exec("INSERT INTO settings(key,value) VALUES('smart_ops_oauth_auto_config',$1),('smart_ops_oauth_pool_runtime',$2)", config, runtime)
+	require.NoError(t, err)
+	require.NoError(t, s.RunDue(t.Context()))
+	snap, err := s.List(t.Context(), 7)
+	require.NoError(t, err)
+	require.Len(t, snap.Tasks, 2)
+	require.Equal(t, "pending", snap.Tasks[0].Status)
+	*now = now.Add(time.Minute)
+	// Pre-upgrade runtime lacks explicit recovery qualification and must wait
+	// for a new planner observation, even if its old phase says recovery.
+	runtime = fmt.Sprintf(`{"revision":"fixture","active":false,"phase":"waiting_recovery","observation":{"at":%q}}`, now.Format(time.RFC3339Nano))
+	_, err = s.DB.Exec("UPDATE settings SET value=$1 WHERE key='smart_ops_oauth_pool_runtime'", runtime)
+	require.NoError(t, err)
+	require.NoError(t, s.RunDue(t.Context()))
+	snap, err = s.List(t.Context(), 7)
+	require.NoError(t, err)
+	require.Equal(t, "pending", snap.Tasks[0].Status)
+	*now = now.Add(PollInterval)
+	runtime = fmt.Sprintf(`{"revision":"fixture","active":false,"recovery_ready":true,"phase":"waiting_recovery","observation":{"at":%q}}`, now.Format(time.RFC3339Nano))
+	_, err = s.DB.Exec("UPDATE settings SET value=$1 WHERE key='smart_ops_oauth_pool_runtime'", runtime)
+	require.NoError(t, err)
+	require.NoError(t, s.RunDue(t.Context()))
+	snap, err = s.List(t.Context(), 7)
+	require.NoError(t, err)
+	for _, task := range snap.Tasks {
+		if task.Action == "open" {
+			require.Equal(t, now.Add(time.Duration(p.PauseMinutes)*time.Minute), task.ExecuteAt)
+		}
+	}
 }

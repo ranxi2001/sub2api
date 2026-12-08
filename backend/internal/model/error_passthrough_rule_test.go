@@ -23,5 +23,9 @@ func TestAllPlatformsIncludesEveryConcretePlatform(t *testing.T) {
 		"cline",
 		"mistral",
 		"qwen",
+		"mimo",
+		"doubao",
+		"hunyuan",
+		"ollama_cloud",
 	}, AllPlatforms())
 }

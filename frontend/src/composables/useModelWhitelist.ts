@@ -557,6 +557,10 @@ export function getModelsByPlatform(platform: string): string[] {
     case 'antigravity': return antigravityModels
     case 'zhipu': return zhipuModels
     case 'qwen': return qwenModels
+    // Exact model IDs come from the account's own catalog or explicit mapping.
+    case 'mimo':
+    case 'doubao':
+    case 'hunyuan': return []
     case 'deepseek': return deepseekModels
     case 'mistral': return mistralModels
     case 'meta': return metaModels
@@ -579,11 +583,34 @@ export function getModelsByPlatform(platform: string): string[] {
       'hy4-preview', 'hy3', 'omen-alpha'
     ]
     case 'typesafe': return ['jev-latest']
-    case 'doubao': return doubaoModels
+    // 与后端同源静态表：backend/internal/service/ollama_cloud_models.go 的
+    // DefaultOllamaCloudModelIDs()（/v1/models 实测目录）——两侧集合必须一致，
+    // 各有测试钉住（对侧：ollama_cloud_models_test.go），改任一侧须同步另一侧。
+    case 'ollama_cloud': return [
+      'nemotron-3-super',
+      'glm-5.3',
+      'gpt-oss:120b',
+      'glm-5.3-flash',
+      'kimi-k2.6',
+      'kimi-k3',
+      'deepseek-v4.1-flash',
+      'minimax-m2.7',
+      'mistral-large-3:675b',
+      'glm-5.1',
+      'glm-5.2',
+      'gpt-oss:20b',
+      'qwen3.5:397b',
+      'kimi-k2.7-code',
+      'nemotron-3-nano:30b',
+      'minimax-m3',
+      'gemma4:31b',
+      'nemotron-3-ultra',
+      'deepseek-v4-flash:0731',
+      'deepseek-v4-pro:0813'
+    ]
     case 'minimax': return minimaxModels
     case 'baidu': return baiduModels
     case 'spark': return sparkModels
-    case 'hunyuan': return hunyuanModels
     case 'perplexity': return perplexityModels
     default:
       // 平台清单中没有内置模型列表的多协议供应商（多为多模型聚合平台，模型多且常变）

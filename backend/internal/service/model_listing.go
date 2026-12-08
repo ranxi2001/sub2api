@@ -33,6 +33,9 @@ func ModelListingSource(platform string, availableModels, fallbackModels []strin
 // DefaultModelIDsForPlatform returns the existing gateway model catalog for a platform.
 func DefaultModelIDsForPlatform(platform string) []string {
 	switch platform {
+	case PlatformMiMo, PlatformDoubao, PlatformHunyuan:
+		// A native platform must not advertise another provider's fallback models.
+		return []string{}
 	case PlatformOpenAI:
 		return openai.DefaultModelIDs()
 	case PlatformGemini:
@@ -52,6 +55,8 @@ func DefaultModelIDsForPlatform(platform string) []string {
 		return claude.DefaultModelIDs()
 	case PlatformGrok:
 		return xai.DefaultModelIDs()
+	case PlatformOllamaCloud:
+		return DefaultOllamaCloudModelIDs()
 	case PlatformOpenCodeGo:
 		return DefaultOpenCodeGoModelIDs()
 	case PlatformTypeSafe:

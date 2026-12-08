@@ -48,16 +48,29 @@ func anthropicSSELineSplit() bufio.SplitFunc {
 // Metadata is not interpreted as JSON. Data fields retain whitespace other than
 // the single optional space after ':', as required by SSE.
 type anthropicSSEFrameAssembler struct {
-	name    string
-	data    strings.Builder
-	bytes   int
-	hasData bool
+	name      string
+	firstData string
+	data      strings.Builder
+	bytes     int
+	dataLines int
 }
 
 func (a *anthropicSSEFrameAssembler) line(line string, limit int) (name, payload string, ready bool, err error) {
 	if line == "" {
-		name, payload, ready = a.name, a.data.String(), a.hasData
-		*a = anthropicSSEFrameAssembler{}
+		name = a.name
+		ready = a.dataLines > 0
+		if a.dataLines == 1 {
+			payload = a.firstData
+		} else if a.dataLines > 1 {
+			payload = a.data.String()
+		}
+		a.name = ""
+		a.firstData = ""
+		if a.dataLines > 1 {
+			a.data.Reset()
+		}
+		a.bytes = 0
+		a.dataLines = 0
 		return
 	}
 	if limit <= 0 {
@@ -73,11 +86,20 @@ func (a *anthropicSSEFrameAssembler) line(line string, limit int) (name, payload
 	case "event":
 		a.name = value
 	case "data":
-		if a.hasData {
+		switch a.dataLines {
+		case 0:
+			a.firstData = value
+		case 1:
+			a.data.Grow(len(a.firstData) + 1 + len(value))
+			_, _ = a.data.WriteString(a.firstData)
 			_ = a.data.WriteByte('\n')
+			_, _ = a.data.WriteString(value)
+			a.firstData = ""
+		default:
+			_ = a.data.WriteByte('\n')
+			_, _ = a.data.WriteString(value)
 		}
-		_, _ = a.data.WriteString(value)
-		a.hasData = true
+		a.dataLines++
 	}
 	return
 }

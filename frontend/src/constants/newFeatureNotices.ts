@@ -4,6 +4,10 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  ollamaCloudPlatform: "ollama-cloud-platform-20261207",
+  compositeAccountPool: "composite-cross-platform-pool-20261207",
+  codexRequestCompression: "codex-request-zstd-20261207",
+  oauthChannelScheduling: 'oauth-channel-pool-scheduling-20261207',
   qqConnectLogin: 'qq-connect-login-initial-announcement',
   modelWhitelistAutoSync: 'model-whitelist-auto-sync-20261206',
   upstreamCostGuard: 'upstream-declared-rate-guard-20261206',
@@ -140,4 +144,5 @@ export const NEW_FEATURE_NOTICES = {
   ipRiskManagedWhitelist: 'ip-risk-managed-whitelist-v1',
   ipRiskAccessRecords: 'ip-risk-access-records-tab-v1',
   channelMonitorStreamProbe: 'channel-monitor-stream-probe-20261208',
+  nativeCNPlatforms: 'native-mimo-doubao-hunyuan-platforms-v1',
 } as const

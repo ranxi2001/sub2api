@@ -3,27 +3,53 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
-	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
-type geminiResponsesOptions struct {
-	clientTools apicompat.ResponsesClientToolMapping
-	toolChoice  json.RawMessage
+type geminiOpenAIProtocol int
+
+const (
+	geminiOpenAIProtocolChatCompletions geminiOpenAIProtocol = iota
+	geminiOpenAIProtocolResponses
+)
+
+type geminiOpenAIForwardOptions struct {
+	toolChoice         json.RawMessage
+	protocol           geminiOpenAIProtocol
+	responseFormat     json.RawMessage
+	includeUsage       bool
+	clientToolMapping  apicompat.ResponsesClientToolMapping
+	storeResponseState bool
+	resolvedInputItems []json.RawMessage
 }
 
-// ForwardAsResponses uses Gemini's native request builder and token provider,
-// including Vertex service-account auth. Anthropic is only an intermediate
-// message representation; no Anthropic upstream or credential provider is used.
-func (s *GeminiMessagesCompatService) ForwardAsResponses(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
+// ForwardAsResponses serves OpenAI Responses API clients through Gemini native
+// accounts (/v1beta generateContent / streamGenerateContent, Code Assist OAuth,
+// or Vertex AI). When store is enabled (default true), it caches conversation
+// state by response ID so subsequent turns with previous_response_id replay
+// history against stateless Gemini upstreams.
+func (s *GeminiMessagesCompatService) ForwardAsResponses(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	body []byte,
+) (*ForwardResult, error) {
+	if !geminiResponsesAccountAllowed(ctx, account) {
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "previous_response_not_found", "previous_response_id", "Previous response owner is unavailable")
+	}
+	ctx = context.WithValue(ctx, geminiResponsesServingAccountKey{}, account.ID)
+	if err := account.ValidateInitialProxy(); err != nil {
+		return nil, err
+	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
@@ -32,63 +58,206 @@ func (s *GeminiMessagesCompatService) ForwardAsResponses(ctx context.Context, c 
 	}
 	body = filterDeepSeekRequest(body, account)
 	startTime := time.Now()
-	if account == nil || account.Platform != PlatformGemini {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "Gemini account required for Responses compatibility")
-	}
-	switch account.Type {
-	case AccountTypeAPIKey, AccountTypeServiceAccount:
-	case AccountTypeOAuth:
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "Gemini OAuth accounts do not support Responses compatibility; use a Vertex service account or API key")
-	default:
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "Unsupported Gemini account type for Responses compatibility")
-	}
-	normalized, _, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
+
+	normalizedBody, normalized, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
 	if err != nil {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", err.Error())
 	}
-	adapted, mapping, err := adaptResponsesClientToolsForAnthropic(normalized)
+	if normalized {
+		body = normalizedBody
+	}
+
+	resolvedBody, resolvedInputItems, shouldStore, prevID, err := s.resolveGeminiResponsesPreviousHistory(ctx, c, body)
 	if err != nil {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
-	}
-	var request apicompat.ResponsesRequest
-	if err := json.Unmarshal(adapted, &request); err != nil {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
-	}
-	if strings.TrimSpace(request.Model) == "" {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "model is required")
-	}
-	// Gemini compatibility is stateless. Do not silently drop a continuation ID.
-	if gjson.GetBytes(adapted, "previous_response_id").String() != "" {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "Gemini Responses requires full input history; previous_response_id is not supported")
-	}
-	claudeRequest, err := apicompat.ResponsesToAnthropicRequest(&request)
-	if err != nil {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
-	}
-	claudeBody, err := json.Marshal(claudeRequest)
-	if err != nil {
-		return nil, fmt.Errorf("marshal Gemini Responses request: %w", err)
-	}
-	// Reuse Chat's JSON schema validation and Gemini generationConfig mapping.
-	var responseFormat json.RawMessage
-	format := gjson.GetBytes(adapted, "text.format")
-	if format.Exists() && format.Type != gjson.Null {
-		if !format.IsObject() {
-			return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "text.format must be an object")
+		if errors.Is(err, ErrGeminiResponsesStateNotFound) {
+			return nil, s.writeGeminiResponsesError(
+				c,
+				http.StatusBadRequest,
+				"invalid_request_error",
+				"previous_response_not_found",
+				"previous_response_id",
+				fmt.Sprintf("Previous response with id %q not found.", prevID),
+			)
 		}
-		responseFormat = json.RawMessage(format.Raw)
-		if format.Get("type").String() == "json_schema" {
-			responseFormat, err = sjson.SetRawBytes([]byte(`{"type":"json_schema"}`), "json_schema", responseFormat)
-			if err != nil {
-				return nil, err
+		if prevID != "" {
+			return nil, s.writeGeminiResponsesError(c, http.StatusServiceUnavailable, "api_error", "server_error", "", "Failed to load previous response state")
+		}
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", err.Error())
+	}
+
+	// Keep a pool history's key restriction when its continuation is served
+	// through a native Gemini group; changing entry points cannot loosen it.
+	if prevID != "" {
+		stored, stateErr := s.loadGeminiResponsesState(ctx, c, prevID)
+		if stateErr != nil {
+			return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "previous_response_not_found", "previous_response_id", "Previous response state is unavailable")
+		}
+		ctx = context.WithValue(ctx, geminiResponsesStrictAPIKeyContextKey{}, stored.StrictAPIKey)
+	}
+	adaptedBody, clientToolMapping, err := adaptResponsesClientToolsForAnthropic(resolvedBody)
+	if err != nil {
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", err.Error())
+	}
+
+	var responsesReq apicompat.ResponsesRequest
+	if err := json.Unmarshal(adaptedBody, &responsesReq); err != nil {
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", "Failed to parse request body")
+	}
+	if strings.TrimSpace(responsesReq.Model) == "" {
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "model", "model is required")
+	}
+
+	originalModel := responsesReq.Model
+	clientStream := responsesReq.Stream
+
+	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(&responsesReq)
+	if err != nil {
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", err.Error())
+	}
+	anthropicReq.Stream = clientStream
+
+	claudeBody, err := json.Marshal(anthropicReq)
+	if err != nil {
+		return nil, fmt.Errorf("marshal responses compat request: %w", err)
+	}
+
+	var responseFormat json.RawMessage
+	if responsesReq.Text != nil && len(responsesReq.Text.Format) > 0 {
+		responseFormat = responsesReq.Text.Format
+	}
+
+	return s.forwardClaudeBodyAsOpenAI(ctx, c, account, claudeBody, originalModel, clientStream, startTime, geminiOpenAIForwardOptions{
+		protocol:           geminiOpenAIProtocolResponses,
+		responseFormat:     responseFormat,
+		clientToolMapping:  clientToolMapping,
+		toolChoice:         responsesReq.ToolChoice,
+		storeResponseState: shouldStore,
+		resolvedInputItems: resolvedInputItems,
+	})
+}
+
+func geminiResponseToResponses(
+	geminiResp map[string]any,
+	originalModel string,
+	rawData []byte,
+	usageOverride *ClaudeUsage,
+) (*apicompat.ResponsesResponse, *ClaudeUsage, error) {
+	if err := validateGeminiResponsesResult(geminiResp); err != nil {
+		return nil, nil, err
+	}
+	claudeRespMap, usage := convertGeminiToClaudeMessage(geminiResp, originalModel, rawData, true)
+	if usageOverride != nil && (usageOverride.InputTokens > 0 || usageOverride.OutputTokens > 0 || usageOverride.CacheReadInputTokens > 0) {
+		usage = usageOverride
+		if usageMap, ok := claudeRespMap["usage"].(map[string]any); ok {
+			usageMap["input_tokens"] = usage.InputTokens
+			usageMap["output_tokens"] = usage.OutputTokens
+			if usage.CacheReadInputTokens > 0 {
+				usageMap["cache_read_input_tokens"] = usage.CacheReadInputTokens
 			}
 		}
 	}
-	return s.forwardGeminiOpenAICompat(ctx, c, account, claudeBody, responseFormat, request.Model, request.Stream, false, startTime, &geminiResponsesOptions{clientTools: mapping, toolChoice: request.ToolChoice})
+
+	claudeBytes, err := json.Marshal(claudeRespMap)
+	if err != nil {
+		return nil, nil, err
+	}
+	var anthropicResp apicompat.AnthropicResponse
+	if err := json.Unmarshal(claudeBytes, &anthropicResp); err != nil {
+		return nil, nil, err
+	}
+	responsesResp := apicompat.AnthropicToResponsesResponse(&anthropicResp)
+
+	if groundingInfo := extractGeminiGroundingMetadata(geminiResp); groundingInfo != nil {
+		var fullText strings.Builder
+		for _, item := range responsesResp.Output {
+			if item.Type != "message" {
+				continue
+			}
+			for _, part := range item.Content {
+				if part.Type == "output_text" && !strings.HasPrefix(part.Text, "![image](data:") {
+					_, _ = fullText.WriteString(part.Text)
+				}
+			}
+		}
+		if annotations := geminiGroundingToResponsesAnnotations(groundingInfo, fullText.String()); len(annotations) > 0 {
+			attached := false
+			for i := range responsesResp.Output {
+				if responsesResp.Output[i].Type != "message" {
+					continue
+				}
+				for j := range responsesResp.Output[i].Content {
+					part := &responsesResp.Output[i].Content[j]
+					if part.Type == "output_text" && !strings.HasPrefix(part.Text, "![image](data:") {
+						part.Annotations = annotations
+						attached = true
+						break
+					}
+				}
+				if attached {
+					break
+				}
+			}
+		}
+		if wsItems := geminiGroundingToResponsesWebSearchItems(groundingInfo); len(wsItems) > 0 {
+			responsesResp.Output = append(wsItems, responsesResp.Output...)
+		}
+	}
+
+	return responsesResp, usage, nil
 }
 
-// Apply the adapted client tool choice after conversion, whose Messages path
-// does not carry tool_choice. Validate against the actual native declarations.
+func (s *GeminiMessagesCompatService) writeGeminiResponsesJSON(
+	ctx context.Context,
+	c *gin.Context,
+	responsesResp *apicompat.ResponsesResponse,
+	opts geminiOpenAIForwardOptions,
+) error {
+	respBytes, err := json.Marshal(responsesResp)
+	if err != nil {
+		return s.writeGeminiResponsesError(c, http.StatusBadGateway, "upstream_error", "upstream_error", "", "Failed to marshal response")
+	}
+	if restored, changed, restoreErr := apicompat.RestoreResponsesClientToolPayload(respBytes, opts.clientToolMapping); restoreErr == nil && changed {
+		respBytes = restored
+		if opts.storeResponseState {
+			var restoredResp apicompat.ResponsesResponse
+			if json.Unmarshal(respBytes, &restoredResp) == nil {
+				responsesResp = &restoredResp
+			}
+		}
+	}
+	if opts.storeResponseState && responsesResp != nil {
+		s.saveGeminiResponsesState(ctx, c, responsesResp.ID, opts.resolvedInputItems, responsesResp.Output)
+	}
+	c.Data(http.StatusOK, "application/json", respBytes)
+	return nil
+}
+
+func (s *GeminiMessagesCompatService) writeGeminiResponsesError(c *gin.Context, status int, errType, code, param, message string) error {
+	if c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
+		err := fmt.Errorf("%s", message)
+		state := apicompat.NewAnthropicEventToResponsesState()
+		writeAnthropicCompatResponsesStreamFailure(c, state, apicompat.NewResponsesClientToolStreamRestorer(apicompat.ResponsesClientToolMapping{}), &anthropicCompatStreamFailure{err: err, errType: errType, message: message})
+		return err
+	}
+	MarkResponseCommitted(c)
+	errBody := gin.H{
+		"type":    errType,
+		"message": message,
+	}
+	if code != "" {
+		errBody["code"] = code
+	} else if errType != "" {
+		errBody["code"] = errType
+	}
+	if param != "" {
+		errBody["param"] = param
+	}
+	c.JSON(status, gin.H{
+		"error": errBody,
+	})
+	return fmt.Errorf("%s", message)
+}
+
 func applyGeminiResponsesToolChoice(body []byte, raw json.RawMessage) ([]byte, error) {
 	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "null" {
 		return body, nil
@@ -133,59 +302,9 @@ func applyGeminiResponsesToolChoice(body []byte, raw json.RawMessage) ([]byte, e
 	return sjson.SetBytes(body, "toolConfig.functionCallingConfig", config)
 }
 
-func (s *GeminiMessagesCompatService) handleResponsesNonStreamingResponseFromGemini(c *gin.Context, resp *http.Response, model string, isOAuth bool, options *geminiResponsesOptions) (*ClaudeUsage, error) {
-	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
-	if err != nil {
-		return nil, err
-	}
-	body = unwrapIfNeeded(isOAuth, body)
-	var upstream map[string]any
-	if err := json.Unmarshal(body, &upstream); err != nil {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
-	}
-	if err := validateGeminiResponsesResult(upstream); err != nil {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadGateway, "upstream_error", err.Error())
-	}
-	response, usage, err := geminiResponseToResponses(upstream, model, body, nil)
-	if err != nil {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadGateway, "upstream_error", "Failed to convert upstream response")
-	}
-	responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
-	if err := writeGeminiResponsesJSON(c, response, options); err != nil {
-		return nil, err
-	}
-	return usage, nil
-}
-
 func validateGeminiResponsesResult(upstream map[string]any) error {
 	if upstream["error"] != nil || extractGeminiFinishReason(upstream) == "" {
 		return fmt.Errorf("gemini response has no valid completion result")
 	}
 	return nil
-}
-
-func writeGeminiResponsesJSON(c *gin.Context, response *apicompat.ResponsesResponse, options *geminiResponsesOptions) error {
-	body, err := json.Marshal(response)
-	if err != nil {
-		return err
-	}
-	body, _, err = apicompat.RestoreResponsesClientToolPayload(body, options.clientTools)
-	if err != nil {
-		return err
-	}
-	c.Data(http.StatusOK, "application/json", body)
-	return nil
-}
-
-// Queue heartbeats may already have committed SSE headers before validation or
-// upstream rejection. Keep the error on the same Responses wire in that case.
-func (s *GeminiMessagesCompatService) writeGeminiResponsesError(c *gin.Context, status int, code, message string) error {
-	err := fmt.Errorf("%s", message)
-	if c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
-		state := apicompat.NewAnthropicEventToResponsesState()
-		writeAnthropicCompatResponsesStreamFailure(c, state, apicompat.NewResponsesClientToolStreamRestorer(apicompat.ResponsesClientToolMapping{}), &anthropicCompatStreamFailure{err: err, errType: code, message: message})
-		return err
-	}
-	c.JSON(status, gin.H{"error": gin.H{"code": code, "type": code, "message": message}})
-	return err
 }

@@ -221,9 +221,7 @@ func newHTTPUpstream(cfg *config.Config, provider OpenAIResponseHeaderTimeoutPro
 	if cfg != nil {
 		s.upstreamRoutes, s.upstreamRoutesErr = upstreamroute.New(cfg.Gateway.UpstreamRouting)
 	}
-	if cfg != nil && (cfg.HasAstraRoutingLoader() || cfg.Gateway.CodexGatewayPin.Enabled) {
-		return &astraRoutingUpstream{delegate: s, cfg: cfg}
-	}
+
 	return s
 }
 
@@ -286,8 +284,9 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		return nil, err
 	}
 
-	// 执行请求
+	// 执行请求（按配置对上游 JSON 请求体做 gzip 压缩）
 	client := s.httpClientForUpstreamRequest(entry.client, req)
+	client = s.httpClientWithGzip(client)
 	client = httpClientWithUpstreamPolicies(client, s.wrapUpstreamRequestCompression)
 	var bpsTrace *transportdiag.Trace
 	if profile == service.HTTPUpstreamProfileExcelBPS {
@@ -390,6 +389,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	}
 
 	client := s.httpClientForUpstreamRequest(entry.client, req)
+	client = s.httpClientWithGzip(client)
 	client = httpClientWithUpstreamPolicies(client, s.wrapUpstreamRequestCompression)
 	resp, err := doWithOpenAIPreRequestRetry(client, req, proxyURL, upstreamProfile)
 	if err != nil {
@@ -1561,10 +1561,24 @@ func newUpstreamDialer() *net.Dialer {
 //   - MaxConnsPerHost: 每主机最大连接数（达到后新请求等待）
 //   - IdleConnTimeout: 空闲连接超时（超时后关闭）
 //   - ResponseHeaderTimeout: 等待响应头超时（不影响流式传输）
+var (
+	upstreamTLSSessionCache = tls.NewLRUClientSessionCache(4096)
+	upstreamGzipReaderPool  = sync.Pool{}
+)
+
+const (
+	upstreamTransportReadBufferSize  = 32 * 1024
+	upstreamTransportWriteBufferSize = 32 * 1024
+)
+
 func buildUpstreamTransport(settings poolSettings, proxyURL *url.URL, protocolMode string) (*http.Transport, error) {
 	transport := &http.Transport{
 		DialContext:           newUpstreamDialer().DialContext,
+		TLSClientConfig:       &tls.Config{ClientSessionCache: upstreamTLSSessionCache},
 		TLSHandshakeTimeout:   defaultUpstreamTLSHandshakeTimeout,
+		ExpectContinueTimeout: 1 * time.Second,
+		ReadBufferSize:        upstreamTransportReadBufferSize,
+		WriteBufferSize:       upstreamTransportWriteBufferSize,
 		MaxIdleConns:          settings.maxIdleConns,
 		MaxIdleConnsPerHost:   settings.maxIdleConnsPerHost,
 		MaxConnsPerHost:       settings.maxConnsPerHost,
@@ -1732,11 +1746,20 @@ func decompressResponseBody(resp *http.Response) {
 	var reader io.Reader
 	switch ce {
 	case "gzip":
-		gr, err := gzip.NewReader(resp.Body)
-		if err != nil {
-			return // 解压失败，保持原样
+		var gr *gzip.Reader
+		if pooled, ok := upstreamGzipReaderPool.Get().(*gzip.Reader); ok && pooled != nil {
+			if err := pooled.Reset(resp.Body); err == nil {
+				gr = pooled
+			}
 		}
-		reader = gr
+		if gr == nil {
+			var err error
+			gr, err = gzip.NewReader(resp.Body)
+			if err != nil {
+				return // 解压失败，保持原样
+			}
+		}
+		reader = &pooledGzipResponseReader{Reader: gr}
 	case "br":
 		reader = brotli.NewReader(resp.Body)
 	case "deflate":
@@ -1766,6 +1789,23 @@ func decompressResponseBody(resp *http.Response) {
 	resp.Header.Del("Content-Encoding")
 	resp.Header.Del("Content-Length") // 解压后长度不确定
 	resp.ContentLength = -1
+}
+
+type pooledGzipResponseReader struct {
+	*gzip.Reader
+	closeOnce sync.Once
+}
+
+func (r *pooledGzipResponseReader) Close() error {
+	var err error
+	r.closeOnce.Do(func() {
+		if r.Reader != nil {
+			err = r.Reader.Close()
+			upstreamGzipReaderPool.Put(r.Reader)
+			r.Reader = nil
+		}
+	})
+	return err
 }
 
 type zstdResponseReader struct {

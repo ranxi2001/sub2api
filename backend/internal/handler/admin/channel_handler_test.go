@@ -606,6 +606,35 @@ func TestSyncPricingModels_ValidPlatform_EmptyService(t *testing.T) {
 	}
 }
 
+// C24：ollama_cloud 故意不进 platformToLiteLLMProvider（LiteLLM 目录无 ollama
+// 条目，加映射只会返回空列表 = 静默空池），必须保持 400 UNSUPPORTED_PLATFORM；
+// 其余平台不受影响。
+func TestSyncPricingModels_OllamaCloudUnsupported(t *testing.T) {
+	svc := service.NewPricingService(nil, nil)
+	router := setupSyncPricingModelsRouter(svc)
+
+	req := httptest.NewRequest(http.MethodGet, "/channels/pricing/sync-models?platform="+service.PlatformOllamaCloud, nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	var body struct {
+		Code   int    `json:"code"`
+		Reason string `json:"reason"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Equal(t, http.StatusBadRequest, body.Code)
+	require.Equal(t, "UNSUPPORTED_PLATFORM", body.Reason)
+
+	// 非回归：其它平台照常 200。
+	for _, platform := range []string{"anthropic", "openai", service.PlatformOpenCodeGo} {
+		req := httptest.NewRequest(http.MethodGet, "/channels/pricing/sync-models?platform="+platform, nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, "platform=%s", platform)
+	}
+}
+
 func setupModelDefaultPricingRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -653,4 +682,44 @@ func TestGetModelDefaultPricing_OmitsUnsupportedCache1hPrice(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	require.True(t, body.Data.Found)
 	require.Nil(t, body.Data.CacheWrite1hPrice)
+}
+
+func TestGetModelDefaultPricing_DomesticOfficialBaseline(t *testing.T) {
+	router := setupModelDefaultPricingRouter()
+	for _, tc := range []struct {
+		model                string
+		input, output, cache float64
+		write1h              float64
+	}{
+		{"minimax-m3", 2.1e-6, 8.4e-6, 0.42e-6, 0},
+		{"glm-5.3-flashx", 2e-6, 7e-6, 0.57e-6, 0},
+		{"kimi-k3.1-pro", 13e-6, 68e-6, 1.3e-6, 26e-6},
+		{"hy4", 6e-6, 18e-6, 0.3e-6, 0},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/channels/model-pricing?model="+tc.model, nil))
+			require.Equal(t, http.StatusOK, w.Code)
+			var body struct {
+				Data struct {
+					Found     bool     `json:"found"`
+					Input     float64  `json:"input_price"`
+					Output    float64  `json:"output_price"`
+					CacheRead float64  `json:"cache_read_price"`
+					Write1h   *float64 `json:"cache_write_1h_price"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			require.True(t, body.Data.Found)
+			require.InDelta(t, tc.input, body.Data.Input, 1e-12)
+			require.InDelta(t, tc.output, body.Data.Output, 1e-12)
+			require.InDelta(t, tc.cache, body.Data.CacheRead, 1e-12)
+			if tc.write1h == 0 {
+				require.Nil(t, body.Data.Write1h)
+			} else {
+				require.NotNil(t, body.Data.Write1h)
+				require.InDelta(t, tc.write1h, *body.Data.Write1h, 1e-12)
+			}
+		})
+	}
 }

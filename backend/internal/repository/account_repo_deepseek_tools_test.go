@@ -60,7 +60,7 @@ func TestDeepseekToolsBulkEditInvalidatesBaseInSameWrite(t *testing.T) {
 				require.NotContains(t, query, "deepseek_tools_supported")
 				return
 			}
-			require.Contains(t, query, "credentials = COALESCE(credentials, '{}'::jsonb) || $1::jsonb")
+			require.Contains(t, query, "COALESCE(credentials, '{}'::jsonb) || $1::jsonb")
 			require.Contains(t, query, "CASE WHEN platform = 'deepseek'")
 			require.Contains(t, query, "credentials -> '"+key+"' IS DISTINCT FROM (COALESCE(credentials, '{}'::jsonb) || $1::jsonb) -> '"+key+"'")
 			require.Contains(t, query, "THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END")

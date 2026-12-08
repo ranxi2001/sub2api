@@ -1,6 +1,7 @@
 export default {
   common: {
     retry: '重试',
+    nativeCNPlatformsHint: 'MiMo、Doubao、Hunyuan 支持 API Key 和自定义 Chat Completions 地址。旧账号可在编辑中切换平台，保留模型映射；请核对目标分组。',
     qwenPlatformHint: 'Qwen 使用 OpenAI 兼容接口，按独立平台统计。已有 OpenAI 账号和分组不会自动迁移。',
     qwenCache: {
       title: 'Qwen 缓存与会话',
@@ -192,20 +193,21 @@ export default {
     customerSummary: {
       knownDayBoundary: '自然日 · {timezone} {offset}',
       title: '账户摘要',
-      balance: '账户余额',
-      today: '今日实际消费',
+      balance: '余额',
+      today: '今日已用',
+      usage: '用量',
       dayBoundary: '服务端统计时区自然日（具体时区未返回）',
       updated: '摘要更新于 {time}',
       notLoaded: '摘要尚未加载',
       refresh: '刷新消费摘要',
       stale: '保留上次成功结果，待刷新。',
     },
-    customerWorkspace: '工作台与密钥',
+    customerWorkspace: '工作台',
     customerTools: '接入与工具',
-    customerAccount: '费用与账户',
-    customerSupport: '状态、公告与支持',
+    customerAccount: '充值与账单',
+    customerSupport: '账户与支持',
     customerConnect: '接入中心',
-    customerBilling: '账单概览',
+    customerBilling: '账单',
 
     dashboard: '仪表盘',
     announcements: '公告',

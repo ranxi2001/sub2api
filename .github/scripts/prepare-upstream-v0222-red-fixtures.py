@@ -112,3 +112,11 @@ for name in manifest.read_text().splitlines():
         candidate_blob = git('rev-parse', f'{candidate}:{name}').decode().strip()
         print(f'ops fixture baseline={baseline} candidate={candidate} path={name} candidate_blob={candidate_blob} baseline_blob={expected} actual_blob={actual}')
     print(f'upstream independent fixture baseline={baseline} candidate={candidate} path={name} restored={"baseline" if old else "absent"}')
+
+# v0.2.28 adds independent pool/platform cases to this package. They are not
+# historical recovery oracles and remain fully covered by candidate GREEN.
+subprocess.run([
+    sys.executable, str(pathlib.Path(__file__).with_name('prepare-v028-red-fixtures.py')),
+    str(root), baseline, candidate,
+    r'^(TestIssue|TestOpenAIWSMixedOwner|TestOpenAI409|TestOpenAI400|TestOpenAIWSPlaintext|TestOpenAIWSFollowup|TestOAuth429WeeklyOnly)'
+], check=True)

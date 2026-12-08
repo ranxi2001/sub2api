@@ -39,6 +39,9 @@ function resolveEndpoints(row: ImportKey, root: string): Endpoints | undefined {
     case 'cline':
     case 'mistral':
     case 'qwen':
+    case 'mimo':
+    case 'doubao':
+    case 'hunyuan':
       return { ...openai, anthropic: root }
   }
 }

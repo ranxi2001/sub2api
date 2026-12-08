@@ -510,14 +510,28 @@ func (p *ParsedRequest) SystemValue() (any, bool) {
 	return system, true
 }
 
+func sameByteSlice(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	return &a[0] == &b[0]
+}
+
 // CloneForBody 为单次账号尝试创建独立 body 视图，避免 failover 复用已改写的 ParsedRequest。
 func (p *ParsedRequest) CloneForBody(body []byte) (*ParsedRequest, error) {
 	if p == nil {
 		return nil, fmt.Errorf("parse request: empty request")
 	}
 	clone := *p
-	clone.Body = NewRequestBodyRef(body)
 	clone.OnUpstreamAccepted = nil
+	if p.Body != nil && sameByteSlice(p.Body.Bytes(), body) {
+		clone.Body = NewRequestBodyRef(body)
+		return &clone, nil
+	}
+	clone.Body = NewRequestBodyRef(body)
 	if err := refreshGatewayRequestRanges(&clone, clone.protocol); err != nil {
 		return nil, err
 	}
@@ -528,6 +542,9 @@ func (p *ParsedRequest) CloneForBody(body []byte) (*ParsedRequest, error) {
 func (p *ParsedRequest) ReplaceBody(data []byte) error {
 	if p == nil {
 		return fmt.Errorf("parse request: empty request")
+	}
+	if p.Body != nil && sameByteSlice(p.Body.Bytes(), data) {
+		return nil
 	}
 	if p.Body == nil {
 		p.Body = NewRequestBodyRef(data)
@@ -1862,7 +1879,8 @@ func ApplyThinkingEnabledFallback(effort *string, body []byte, mappedModel strin
 }
 
 // NormalizeGLMOpenAIReasoningEffort rewrites OpenAI Chat Completions
-// reasoning_effort values to the GLM native scale used by z.ai: high/max.
+// reasoning_effort values to the GLM native scale used by z.ai: high/max
+// (plus native low on forced-thinking 3-tier models like glm-5.3/5.3-flash/5.4).
 // It only applies to glm-* mapped models and leaves all other providers untouched.
 func NormalizeGLMOpenAIReasoningEffort(body []byte, mappedModel string) ([]byte, bool) {
 	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(mappedModel)), "glm-") {
@@ -1880,7 +1898,7 @@ func NormalizeGLMOpenAIReasoningEffort(body []byte, mappedModel string) ([]byte,
 	}
 
 	mapped := normalizeGLMOpenAIReasoningEffort(raw)
-	if isGLM53Model(mappedModel) && mapped == "high" && normalizeEffortToken(raw) == "low" {
+	if isGLMThreeTierForcedThinkingModel(mappedModel) && mapped == "high" && normalizeEffortToken(raw) == "low" {
 		mapped = "low"
 	}
 	if mapped == "" || mapped == raw {
@@ -1899,8 +1917,14 @@ func normalizeEffortToken(raw string) string {
 	return strings.NewReplacer("-", "", "_", "", " ", "").Replace(value)
 }
 
-func isGLM53Model(model string) bool {
-	return strings.EqualFold(strings.TrimSpace(model), "glm-5.3")
+func isGLMThreeTierForcedThinkingModel(model string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(model))
+	switch normalized {
+	case "glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.4":
+		return true
+	default:
+		return strings.HasPrefix(normalized, "glm-5.3-") || strings.HasPrefix(normalized, "glm-5.4-")
+	}
 }
 
 func normalizeGLMOpenAIReasoningEffort(raw string) string {
@@ -1920,10 +1944,11 @@ func normalizeGLMOpenAIReasoningEffort(raw string) string {
 }
 
 // NormalizeGLM53AnthropicThinking maps explicit client thinking effort onto the
-// GLM-5.3 Anthropic-compatible scale. Requests without an effort or thinking
-// preference are left unchanged so the upstream default remains in effect.
+// GLM-5.3 / GLM-5.4 Anthropic-compatible scale (low / high / max). Requests
+// without an effort or thinking preference are left unchanged so the upstream
+// default remains in effect.
 func NormalizeGLM53AnthropicThinking(body []byte, mappedModel string) ([]byte, bool) {
-	if !isGLM53Model(mappedModel) {
+	if !isGLMThreeTierForcedThinkingModel(mappedModel) {
 		return body, false
 	}
 

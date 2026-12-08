@@ -265,11 +265,7 @@ func (s *OpenAIGatewayService) stickBoundCodexTicketRequest(req *http.Request, a
 	if ticket == nil {
 		return req
 	}
-	boundAstra := ticket.Length == 780 && s.UnifiedAstraTicketsEnabled(req.Context())
 	ctx := req.Context()
-	if boundAstra {
-		ctx = context.WithValue(ctx, boundAstraTicketContextKey{}, true)
-	}
 	req = req.WithContext(WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileOpenAIHarvest))
 	req.Close = true
 	restoreBoundCodexTicketHarvestIdentity(req.Header, ticket)
@@ -331,15 +327,12 @@ func (s *OpenAIGatewayService) pinCodexTicketWSAcquire(ctx context.Context, head
 
 func (s *OpenAIGatewayService) pinCodexTicketEgressFromHeader(ctx context.Context, h http.Header, account *Account, proxyURL string) (string, func(), error) {
 	noop := func() {}
-	if account.RequireInitialProxy() && h.Get(openAICodexTurnStateHeader) != "" {
-		return "", noop, ErrOAuthInitialProxyRouteConflict
+	if account.RequireInitialProxy() {
+		return openAIAccountProxyURL(account), noop, account.ValidateInitialProxy()
 	}
 	ticket := s.boundCodexTicketFromHeader(ctx, h, account)
 	if ticket == nil {
 		return proxyURL, noop, nil
-	}
-	if account.RequireInitialProxy() {
-		return "", noop, ErrOAuthInitialProxyRouteConflict
 	}
 	return s.pinStoredCodexTicketEgress(ctx, account, ticket, proxyURL)
 }
@@ -348,7 +341,7 @@ func (s *OpenAIGatewayService) pinCodexTicketEgressFromHeader(ctx context.Contex
 func (s *OpenAIGatewayService) pinStoredCodexTicketEgress(ctx context.Context, account *Account, ticket *openAICodexTicket, proxyURL string) (string, func(), error) {
 	noop := func() {}
 	if account.RequireInitialProxy() {
-		return "", noop, ErrOAuthInitialProxyRouteConflict
+		return openAIAccountProxyURL(account), noop, account.ValidateInitialProxy()
 	}
 	pinned := strings.TrimSpace(ticket.HarvestProxyURL)
 	if pinned == "" {

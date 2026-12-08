@@ -98,6 +98,13 @@ func isClientCanceledTransportError(ctx context.Context, err error) bool {
 //
 // passthrough tags the Ops error event for the OpenAI passthrough forward path.
 func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Context, c *gin.Context, account *Account, err error, passthrough bool) error {
+	if errors.Is(err, ErrOAuthInitialProxyUnavailable) || errors.Is(err, ErrOAuthInitialProxyRouteConflict) {
+		if c != nil {
+			SetOpsLocalErrorType(c, "api_error", "OAUTH_PROXY_CONFIGURATION_ERROR")
+			writeResponsesError(c, http.StatusServiceUnavailable, "OAUTH_PROXY_CONFIGURATION_ERROR", err.Error())
+		}
+		return err
+	}
 	var fileErr *deepseekDestinationError
 	if errors.As(err, &fileErr) {
 		return writeDeepseekReferenceError(c, fileErr.error)
@@ -165,7 +172,13 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 	}
 	switch classifyUpstreamTransportError(err) {
 	case upstreamTransportReachability:
-		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportReachabilityCooldown)
+		// A pool-mode upstream (e.g. a self-hosted cluster restarting) is expected
+		// to come back on its own, so reachability failures only fail the attempt
+		// over instead of cooling the whole pool account down. Rejected proxy
+		// credentials are a local configuration fault and still cool down below.
+		if !account.IsPoolMode() {
+			s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportReachabilityCooldown)
+		}
 	case upstreamTransportProxyAuth:
 		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportProxyAuthCooldown)
 	default:

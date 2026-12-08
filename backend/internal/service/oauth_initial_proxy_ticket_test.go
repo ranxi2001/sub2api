@@ -10,19 +10,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInitialProxyTicketGateRemainsClosed(t *testing.T) {
+func TestInitialProxyNativeSessionSkipsHarvestGate(t *testing.T) {
 	a := initialProxyAccountFixture()
 	model := openAICodexTicketDefaultModel
-	s := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{OpenAICodexTicket: config.OpenAICodexTicketConfig{Enabled: true, FailClosed: false, Models: []string{model}}}}}
-	require.True(t, isOpenAICodexTicketAccount(a, model), "do not disable classification and accidentally bypass ticket gate")
+	s := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{OpenAICodexTicket: config.OpenAICodexTicketConfig{Enabled: true, FailClosed: true, Models: []string{model}}}}}
 	h := make(http.Header)
-	h.Set(openAICodexTurnStateHeader, "synthetic")
-	require.ErrorIs(t, s.applyOpenAICodexTicket(context.Background(), a, model, h), ErrOAuthInitialProxyRouteConflict)
-	require.Empty(t, h.Get(openAICodexTurnStateHeader))
-	require.True(t, s.openAICodexTicketBlocksAccount(a, model))
+	h.Set(openAICodexTurnStateHeader, "native-session")
+	require.False(t, isOpenAICodexTicketAccount(a, model))
+	require.NoError(t, s.applyOpenAICodexTicket(context.Background(), a, model, h))
+	require.Equal(t, "native-session", h.Get(openAICodexTurnStateHeader))
+	require.False(t, s.openAICodexTicketBlocksAccount(a, model))
 	require.False(t, s.openAICodexTicketReadyForRequest(a, model, false))
+	attachReadyCodexTicket(a, model)
+	require.Nil(t, s.lookupOpenAICodexTicket(a, model), "old stored material must not replace the account session")
 	delete(a.Extra, OAuthInitialProxyRequiredExtraKey)
-	require.NoError(t, s.applyOpenAICodexTicket(context.Background(), a, model, h), "legacy fail-open setting is unchanged")
+	require.True(t, isOpenAICodexTicketAccount(a, model))
 }
 
 func TestInitialProxyRejectsHarvestBeforeLeasesAndReservations(t *testing.T) {
@@ -48,27 +50,23 @@ func TestInitialProxyRejectsHarvestBeforeLeasesAndReservations(t *testing.T) {
 	require.False(t, ok)
 	s.huntCodexHarvestTicket(ctx, a, "gpt-6-astra")
 	s.probeOnceOpenAICodexTicket(ctx, a, "gpt-6-astra")
-	attempted, result := s.tryBorrowStoredAstraTicket(ctx, a, "gpt-6-astra", time.Second, reserve)
-	require.True(t, attempted)
-	require.ErrorIs(t, result.Err, ErrOAuthInitialProxyRouteConflict)
 	require.False(t, astraTicketAccountEligible(ctx, a))
-	require.NotEmpty(t, openAICodexStateProbeUnsupportedReason(a, "gpt-6-astra", true))
 }
 
-func TestInitialProxyRejectsStoredAndHeaderTicketExit(t *testing.T) {
+func TestInitialProxyKeepsBoundExitWithNativeTurnState(t *testing.T) {
 	a := initialProxyAccountFixture()
 	s := &OpenAIGatewayService{}
 	ctx := context.Background()
 	ticket := &openAICodexTicket{HarvestProxyURL: "http://192.0.2.80:8080", HarvestNodeProvider: "managed", HarvestNodeID: "synthetic"}
 	proxy, release, err := s.pinStoredCodexTicketEgress(ctx, a, ticket, a.Proxy.URL())
-	require.ErrorIs(t, err, ErrOAuthInitialProxyRouteConflict)
-	require.Empty(t, proxy)
+	require.NoError(t, err)
+	require.Equal(t, a.Proxy.URL(), proxy)
 	release()
 	h := http.Header{}
 	h.Set(openAICodexTurnStateHeader, "synthetic")
 	proxy, release, err = s.pinCodexTicketEgressFromHeader(ctx, h, a, a.Proxy.URL())
-	require.ErrorIs(t, err, ErrOAuthInitialProxyRouteConflict)
-	require.Empty(t, proxy)
+	require.NoError(t, err)
+	require.Equal(t, a.Proxy.URL(), proxy)
 	release()
 	s.observeScheduledAstraCandy(ctx, h, a, ticket)
 	require.Zero(t, s.astraCandyRunning)
@@ -80,14 +78,4 @@ func TestInitialProxyRejectsStoredAndHeaderTicketExit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ticket.HarvestProxyURL, proxy)
 	release()
-}
-
-func TestInitialProxyRejectsManagedAuthorizationExit(t *testing.T) {
-	a := initialProxyAccountFixture()
-	a.AuthConnectionID = "synthetic"
-	require.ErrorIs(t, (&OpenAIOAuthReauthService{}).ValidateAuthConnectionSend(context.Background(), a), ErrOAuthInitialProxyRouteConflict)
-	require.ErrorIs(t, (&OpenAIGatewayService{}).fenceAuthConnectionEgress(context.Background(), nil, a), ErrOAuthInitialProxyRouteConflict)
-	a.Extra["openai_connections_managed"] = true
-	_, err := (&OpenAIGatewayService{}).prepareAuthConnection(context.Background(), nil, a, a, "gpt-6-astra")
-	require.ErrorIs(t, err, ErrOAuthInitialProxyRouteConflict)
 }

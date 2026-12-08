@@ -67,7 +67,7 @@ const responsesVertexUsage = `"usageMetadata":{"promptTokenCount":12,"cachedCont
 // provider endpoint is a local HTTP server and the token cache is synthetic.
 func TestGatewayResponsesGeminiVertexHTTP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, name := range []string{"json", "sse", "function_json", "function_sse", "schema_json", "invalid_200_json", "empty_200_json", "early_eof_usage", "read_error_usage", "empty_eof", "idle_usage", "cancel_usage", "cancel_no_usage", "upstream_400", "continuation_rejected", "missing_service", "missing_service_heartbeat", "oauth_rejected", "choice_none_json", "choice_none_sse", "choice_auto_json", "choice_auto_sse", "choice_required_json", "choice_required_sse", "choice_function_json", "choice_function_sse", "choice_undeclared_rejected", "choice_invalid_rejected", "choice_empty_required_rejected"} {
+	for _, name := range []string{"json", "sse", "function_json", "function_sse", "schema_json", "invalid_200_json", "empty_200_json", "early_eof_usage", "read_error_usage", "empty_eof", "idle_usage", "cancel_usage", "cancel_no_usage", "upstream_400", "continuation_rejected", "missing_service", "missing_service_heartbeat", "oauth_supported", "choice_none_json", "choice_none_sse", "choice_auto_json", "choice_auto_sse", "choice_required_json", "choice_required_sse", "choice_function_json", "choice_function_sse", "choice_undeclared_rejected", "choice_invalid_rejected", "choice_empty_required_rejected"} {
 		t.Run(name, func(t *testing.T) {
 			stream := !strings.HasSuffix(name, "json")
 			tool := strings.HasPrefix(name, "function_") || strings.HasPrefix(name, "choice_required_") || strings.HasPrefix(name, "choice_function_")
@@ -82,7 +82,11 @@ func TestGatewayResponsesGeminiVertexHTTP(t *testing.T) {
 				if r.Header.Get("Authorization") != "Bearer ya29.vertex-token" || r.Header.Get("X-Api-Key") != "" || r.Header.Get("Anthropic-Version") != "" {
 					t.Errorf("wrong Vertex credential headers")
 				}
-				if !strings.Contains(string(body), "synthetic-926") || gjson.GetBytes(body, "contents.0.role").String() != "user" {
+				rolePath := "contents.0.role"
+				if name == "oauth_supported" {
+					rolePath = "request.contents.0.role"
+				}
+				if !strings.Contains(string(body), "synthetic-926") || gjson.GetBytes(body, rolePath).String() != "user" {
 					t.Errorf("wrong Gemini request: %s", body)
 				}
 				if tool && !strings.Contains(string(body), "functionDeclarations") {
@@ -184,12 +188,15 @@ func TestGatewayResponsesGeminiVertexHTTP(t *testing.T) {
 				},
 				AccountGroups: []service.AccountGroup{{AccountID: 9261, GroupID: group.ID}},
 			}
-			if name == "oauth_rejected" {
+			if name == "oauth_supported" {
 				account.Type = service.AccountTypeOAuth
+				account.Credentials["access_token"] = "synthetic-token"
+				account.Credentials["project_id"] = "fixture-926"
 			}
 			snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account}}, nil, nil, nil, nil)
 			usage := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
-			slots := &concurrencyCacheMock{acquireUserSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil }, acquireAccountSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil }}
+			var accountAcquires atomic.Int32
+			slots := &concurrencyCacheMock{acquireUserSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil }, acquireAccountSlotFn: func(context.Context, int64, int, string) (bool, error) { accountAcquires.Add(1); return true, nil }}
 			concurrency := service.NewConcurrencyService(slots)
 			gw := service.NewGatewayService(
 				nil, &fakeGroupRepo{group: group}, usage, nil, nil, nil, nil, nil, cfg,
@@ -258,9 +265,14 @@ func TestGatewayResponsesGeminiVertexHTTP(t *testing.T) {
 			router.ServeHTTP(responseWriter, req)
 			out := recorder.Body.String()
 			choiceReject := choiceCase && strings.HasSuffix(name, "_rejected")
-			localReject := choiceReject || name == "continuation_rejected" || strings.HasPrefix(name, "missing_service") || name == "oauth_rejected"
+			localReject := choiceReject || name == "continuation_rejected" || strings.HasPrefix(name, "missing_service")
 			require.Equal(t, int32(1), atomic.LoadInt32(&slots.releaseUserCalled))
-			require.Equal(t, int32(1), atomic.LoadInt32(&slots.releaseAccountCalled))
+			if name == "continuation_rejected" {
+				require.Zero(t, accountAcquires.Load(), "unknown response is rejected before account selection")
+				require.Zero(t, atomic.LoadInt32(&slots.releaseAccountCalled), "no account slot was acquired")
+			} else {
+				require.Equal(t, int32(1), atomic.LoadInt32(&slots.releaseAccountCalled))
+			}
 			if localReject {
 				require.Zero(t, wire.calls.Load())
 				require.Empty(t, usage.created)
@@ -270,9 +282,6 @@ func TestGatewayResponsesGeminiVertexHTTP(t *testing.T) {
 				} else if name == "continuation_rejected" {
 					require.Equal(t, 400, recorder.Code)
 					require.Contains(t, out, "previous_response_id")
-				} else if name == "oauth_rejected" {
-					require.Equal(t, 400, recorder.Code)
-					require.Contains(t, out, "Gemini OAuth accounts do not support Responses")
 				} else if name == "missing_service_heartbeat" {
 					require.Equal(t, 200, recorder.Code)
 					require.Contains(t, out, ": ping\n\n")
@@ -286,11 +295,15 @@ func TestGatewayResponsesGeminiVertexHTTP(t *testing.T) {
 			}
 			require.Equal(t, int32(1), wire.calls.Load(), "gemini_vertex_926_wire: selected Gemini SA must reach Vertex once")
 			upstreamURL := <-wire.urls
-			require.Contains(t, upstreamURL, "https://aiplatform.googleapis.com/v1/projects/fixture-926/locations/global/publishers/google/models/gemini-2.5-flash:")
-			if stream {
-				require.Contains(t, upstreamURL, "streamGenerateContent?alt=sse")
+			if name == "oauth_supported" {
+				require.Contains(t, upstreamURL, ":streamGenerateContent")
 			} else {
-				require.True(t, strings.HasSuffix(upstreamURL, ":generateContent"))
+				require.Contains(t, upstreamURL, "https://aiplatform.googleapis.com/v1/projects/fixture-926/locations/global/publishers/google/models/gemini-2.5-flash:")
+				if stream {
+					require.Contains(t, upstreamURL, "streamGenerateContent?alt=sse")
+				} else {
+					require.True(t, strings.HasSuffix(upstreamURL, ":generateContent"))
+				}
 			}
 			if name == "invalid_200_json" || name == "empty_200_json" {
 				require.Equal(t, 502, recorder.Code)
