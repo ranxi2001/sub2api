@@ -23,6 +23,7 @@
       <OrderTable v-if="orders.length || !loadError" :orders="orders" :loading="loading">
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
+            <RouterLink v-if="row.payment_type === 'binance_pay'" :to="{ path: '/payment/binance', query: { order_id: String(row.id) } }" class="text-xs text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.openOrder') }}</RouterLink>
             <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
               <Icon name="x" size="sm" />
               <span>{{ t('payment.orders.cancel') }}</span>

@@ -311,6 +311,21 @@ export default {
 
   // Payment System
   payment: {
+    binancePay: {
+      paidHelp: '已付款但未到账', claimHint: '如果付款未自动确认，可填写币安转账详情中的订单号。无需重复付款。', receiptId: '币安订单号', claim: '核验这笔付款',
+
+      reference: '转账备注（可选，推荐填写）',
+      title: '币安 USDT 充值', receiver: '收款人 Binance UID', amount: '请支付完整金额', credited: '到账额度',
+      instructions: '打开币安 App → Pay / 支付 → 发送，使用下方 UID 向收款人支付 USDT。',
+      amountNote: '请核对 USDT 金额和收款人。同金额订单重叠时，填写备注可帮助自动确认。请勿使用链上提现。',
+      quoteNotice: '请以下单后页面显示的完整 USDT 金额付款；同金额订单可能调整少量分币用于区分。',
+      waiting: '等待收款确认', success: '已到账', expired: '订单已过期，请勿继续付款。如已付款，请检查到账状态。',
+      error: '暂时无法查询，请稍后重试。', invalid: '找不到可支付的币安订单。',
+      check: '检查到账', copy: '复制', copied: '已复制', copyError: '无法复制，请手动选择并复制。', back: '返回充值', expires: '付款截止时间',
+
+      scan: '使用币安 App 扫码付款', openApp: '打开币安付款',
+      openOrder: '查看付款信息',
+    },
     cryptoCheckout: {
       networkDelayed: '收款确认暂有延迟',
       networkDelayHint: '当前收款网络异常，系统正在自动重试和核对历史转账。请暂勿转账；如果已经付款，请勿重复付款，确认到账后订单会自动更新。',
@@ -345,6 +360,7 @@ export default {
     actualPay: '实付金额',
     createOrder: '确认支付',
     methods: {
+      binance_pay: '币安 UID 转账',
       bepusdt: 'BEpusdt 加密货币',
       usdt: {
         trc20: 'USDT (TRC20)', erc20: 'USDT (ERC20)', bep20: 'USDT (BEP20)',

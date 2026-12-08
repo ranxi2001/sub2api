@@ -141,12 +141,13 @@ const bepusdtOrderRecoveryWindow = 3 * time.Hour
 // Key matching is case-insensitive. Non-listed keys (e.g. appId, notifyUrl,
 // stripe publishableKey) are returned in plaintext by the admin GET API.
 var providerSensitiveConfigFields = map[string]map[string]struct{}{
-	payment.TypeBEpusdt:   {"apitoken": {}},
-	payment.TypeEasyPay:   {"pkey": {}},
-	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}},
-	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}},
-	payment.TypeStripe:    {"secretkey": {}, "webhooksecret": {}},
-	payment.TypeAirwallex: {"apikey": {}, "webhooksecret": {}},
+	payment.TypeBinancePay: {"apikey": {}, "secretkey": {}},
+	payment.TypeBEpusdt:    {"apitoken": {}},
+	payment.TypeEasyPay:    {"pkey": {}},
+	payment.TypeAlipay:     {"privatekey": {}, "publickey": {}, "alipaypublickey": {}},
+	payment.TypeWxpay:      {"privatekey": {}, "apiv3key": {}, "publickey": {}},
+	payment.TypeStripe:     {"secretkey": {}, "webhooksecret": {}},
+	payment.TypeAirwallex:  {"apikey": {}, "webhooksecret": {}},
 }
 
 // providerPendingOrderProtectedConfigFields lists config keys that cannot be
@@ -154,12 +155,13 @@ var providerSensitiveConfigFields = map[string]map[string]struct{}{
 // all provider identity fields that are snapshotted into orders or used by
 // webhook/refund verification.
 var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
-	payment.TypeBEpusdt:   {"apitoken": {}, "apibase": {}, "currency": {}, "mode": {}},
-	payment.TypeEasyPay:   {"pkey": {}, "pid": {}},
-	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},
-	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
-	payment.TypeStripe:    {"secretkey": {}, "webhooksecret": {}, "currency": {}},
-	payment.TypeAirwallex: {"clientid": {}, "apikey": {}, "webhooksecret": {}, "apibase": {}, "accountid": {}, "currency": {}},
+	payment.TypeBinancePay: {"apikey": {}, "secretkey": {}, "receiverid": {}, "currency": {}, "receivelink": {}},
+	payment.TypeBEpusdt:    {"apitoken": {}, "apibase": {}, "currency": {}, "mode": {}},
+	payment.TypeEasyPay:    {"pkey": {}, "pid": {}},
+	payment.TypeAlipay:     {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},
+	payment.TypeWxpay:      {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
+	payment.TypeStripe:     {"secretkey": {}, "webhooksecret": {}, "currency": {}},
+	payment.TypeAirwallex:  {"clientid": {}, "apikey": {}, "webhooksecret": {}, "apibase": {}, "accountid": {}, "currency": {}},
 }
 
 func isSensitiveProviderConfigField(providerKey, fieldName string) bool {
@@ -199,6 +201,11 @@ func (s *PaymentConfigService) countPendingOrders(ctx context.Context, providerI
 			paymentorder.ProviderInstanceIDEQ(strconv.FormatInt(providerInstanceID, 10)),
 			paymentorder.Or(
 				paymentorder.StatusIn(pendingOrderStatuses...),
+				paymentorder.And(
+					paymentorder.ProviderKeyEQ(payment.TypeBinancePay),
+					paymentorder.StatusIn(OrderStatusExpired, OrderStatusCancelled),
+					paymentorder.CreatedAtGTE(time.Now().Add(-23*time.Hour)),
+				),
 				// Keep the original EasyPay instance while confirmation is
 				// recoverable; deleting it would strand a paid expired order.
 				paymentorder.And(
@@ -230,11 +237,15 @@ func (s *PaymentConfigService) countPendingOrdersByPlan(ctx context.Context, pla
 }
 
 var validProviderKeys = map[string]bool{
-	payment.TypeBEpusdt: true,
-	payment.TypeEasyPay: true, payment.TypeAlipay: true, payment.TypeWxpay: true, payment.TypeStripe: true, payment.TypeAirwallex: true,
+	payment.TypeBinancePay: true,
+	payment.TypeBEpusdt:    true,
+	payment.TypeEasyPay:    true, payment.TypeAlipay: true, payment.TypeWxpay: true, payment.TypeStripe: true, payment.TypeAirwallex: true,
 }
 
 func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req CreateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
+	if req.ProviderKey == payment.TypeBinancePay {
+		req.RefundEnabled, req.AllowUserRefund = false, false
+	}
 	if req.ProviderKey == payment.TypeBEpusdt && (req.RefundEnabled || req.AllowUserRefund) {
 		return nil, infraerrors.BadRequest("VALIDATION_ERROR", "bepusdt refunds are not supported")
 	}
@@ -295,6 +306,13 @@ func validateProviderRequest(providerKey, name, supportedTypes string) error {
 		for _, method := range splitTypes(supportedTypes) {
 			if !payment.IsBEpusdtTradeType(method) {
 				return infraerrors.BadRequest("VALIDATION_ERROR", fmt.Sprintf("unsupported bepusdt payment network: %s", method))
+			}
+		}
+	}
+	if providerKey == payment.TypeBinancePay {
+		for _, method := range splitTypes(supportedTypes) {
+			if method != payment.TypeBinancePay {
+				return infraerrors.BadRequest("VALIDATION_ERROR", "Binance UID only supports binance_pay")
 			}
 		}
 	}
@@ -399,6 +417,13 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	}
 	if req.MethodFeeRates != nil {
 		if err := validateProviderMethodFeeRatesUpdate(current.ProviderKey, nextSupportedTypes, req.MethodFeeRates, current.MethodFeeRates); err != nil {
+			return nil, err
+		}
+	}
+	if current.ProviderKey == payment.TypeBinancePay {
+		disabled := false
+		req.RefundEnabled, req.AllowUserRefund = &disabled, &disabled
+		if err := validateProviderRequest(current.ProviderKey, current.Name, nextSupportedTypes); err != nil {
 			return nil, err
 		}
 	}

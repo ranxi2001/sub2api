@@ -658,31 +658,32 @@ func isMobile(c *gin.Context) bool {
 }
 
 type PaymentOrderResult struct {
-	Coupon              *service.PaymentCouponSummary `json:"coupon,omitempty"`
-	PaymentSubtype      string                        `json:"payment_subtype,omitempty"`
-	ID                  int64                         `json:"id"`
-	UserID              int64                         `json:"user_id"`
-	Amount              float64                       `json:"amount"`
-	PayAmount           float64                       `json:"pay_amount"`
-	FeeRate             float64                       `json:"fee_rate"`
-	BonusAmount         float64                       `json:"bonus_amount"`
-	Currency            string                        `json:"currency"`
-	PaymentType         string                        `json:"payment_type"`
-	OutTradeNo          string                        `json:"out_trade_no"`
-	Status              string                        `json:"status"`
-	OrderType           string                        `json:"order_type"`
-	CreatedAt           time.Time                     `json:"created_at"`
-	ExpiresAt           time.Time                     `json:"expires_at"`
-	PaidAt              *time.Time                    `json:"paid_at,omitempty"`
-	CompletedAt         *time.Time                    `json:"completed_at,omitempty"`
-	RefundAmount        float64                       `json:"refund_amount"`
-	RefundReason        *string                       `json:"refund_reason,omitempty"`
-	RefundRequestedAt   *time.Time                    `json:"refund_requested_at,omitempty"`
-	RefundRequestedBy   *string                       `json:"refund_requested_by,omitempty"`
-	RefundRequestReason *string                       `json:"refund_request_reason,omitempty"`
-	PlanID              *int64                        `json:"plan_id,omitempty"`
-	RenewalMode         string                        `json:"renewal_mode,omitempty"`
-	ProviderInstanceID  *string                       `json:"provider_instance_id,omitempty"`
+	BinancePay          *service.BinanceCustomerPaymentDetails `json:"binance_pay,omitempty"`
+	Coupon              *service.PaymentCouponSummary          `json:"coupon,omitempty"`
+	PaymentSubtype      string                                 `json:"payment_subtype,omitempty"`
+	ID                  int64                                  `json:"id"`
+	UserID              int64                                  `json:"user_id"`
+	Amount              float64                                `json:"amount"`
+	PayAmount           float64                                `json:"pay_amount"`
+	FeeRate             float64                                `json:"fee_rate"`
+	BonusAmount         float64                                `json:"bonus_amount"`
+	Currency            string                                 `json:"currency"`
+	PaymentType         string                                 `json:"payment_type"`
+	OutTradeNo          string                                 `json:"out_trade_no"`
+	Status              string                                 `json:"status"`
+	OrderType           string                                 `json:"order_type"`
+	CreatedAt           time.Time                              `json:"created_at"`
+	ExpiresAt           time.Time                              `json:"expires_at"`
+	PaidAt              *time.Time                             `json:"paid_at,omitempty"`
+	CompletedAt         *time.Time                             `json:"completed_at,omitempty"`
+	RefundAmount        float64                                `json:"refund_amount"`
+	RefundReason        *string                                `json:"refund_reason,omitempty"`
+	RefundRequestedAt   *time.Time                             `json:"refund_requested_at,omitempty"`
+	RefundRequestedBy   *string                                `json:"refund_requested_by,omitempty"`
+	RefundRequestReason *string                                `json:"refund_request_reason,omitempty"`
+	PlanID              *int64                                 `json:"plan_id,omitempty"`
+	RenewalMode         string                                 `json:"renewal_mode,omitempty"`
+	ProviderInstanceID  *string                                `json:"provider_instance_id,omitempty"`
 }
 
 func sanitizePaymentOrdersForResponse(orders []*dbent.PaymentOrder) []PaymentOrderResult {
@@ -700,6 +701,7 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
 		return nil
 	}
 	return &PaymentOrderResult{
+		BinancePay:          service.PaymentOrderBinanceCustomerDetails(order),
 		Coupon:              service.PaymentOrderCoupon(order),
 		PaymentSubtype:      service.PaymentOrderSubtype(order),
 		ID:                  order.ID,
@@ -730,4 +732,29 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
 
 func isWeChatBrowser(c *gin.Context) bool {
 	return strings.Contains(strings.ToLower(c.GetHeader("User-Agent")), "micromessenger")
+}
+
+func (h *PaymentHandler) ClaimBinanceOrder(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid order ID")
+		return
+	}
+	var request struct {
+		OrderID string `json:"binance_order_id" binding:"required,min=6,max=32"`
+	}
+	if err = c.ShouldBindJSON(&request); err != nil {
+		response.BadRequest(c, "Invalid Binance order ID")
+		return
+	}
+	order, err := h.paymentService.ClaimBinanceOrder(c.Request.Context(), id, subject.UserID, request.OrderID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, sanitizePaymentOrderForResponse(order))
 }

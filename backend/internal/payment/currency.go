@@ -22,36 +22,40 @@ var (
 )
 
 var paymentCurrencyAmountUnits = map[string]paymentCurrencyAmountUnit{
-	"BIF": zeroDecimalAmountUnit,
-	"CLP": zeroDecimalAmountUnit,
-	"DJF": zeroDecimalAmountUnit,
-	"GNF": zeroDecimalAmountUnit,
-	"JPY": zeroDecimalAmountUnit,
-	"KMF": zeroDecimalAmountUnit,
-	"KRW": zeroDecimalAmountUnit,
-	"MGA": zeroDecimalAmountUnit,
-	"PYG": zeroDecimalAmountUnit,
-	"RWF": zeroDecimalAmountUnit,
-	"VND": zeroDecimalAmountUnit,
-	"VUV": zeroDecimalAmountUnit,
-	"XAF": zeroDecimalAmountUnit,
-	"XOF": zeroDecimalAmountUnit,
-	"XPF": zeroDecimalAmountUnit,
-	"ISK": stripeLegacyZeroAmount,
-	"UGX": stripeLegacyZeroAmount,
-	"BHD": threeDecimalAmountUnit,
-	"IQD": threeDecimalAmountUnit,
-	"JOD": threeDecimalAmountUnit,
-	"KWD": threeDecimalAmountUnit,
-	"LYD": threeDecimalAmountUnit,
-	"OMR": threeDecimalAmountUnit,
-	"TND": threeDecimalAmountUnit,
+	"USDT": twoDecimalAmountUnit,
+	"BIF":  zeroDecimalAmountUnit,
+	"CLP":  zeroDecimalAmountUnit,
+	"DJF":  zeroDecimalAmountUnit,
+	"GNF":  zeroDecimalAmountUnit,
+	"JPY":  zeroDecimalAmountUnit,
+	"KMF":  zeroDecimalAmountUnit,
+	"KRW":  zeroDecimalAmountUnit,
+	"MGA":  zeroDecimalAmountUnit,
+	"PYG":  zeroDecimalAmountUnit,
+	"RWF":  zeroDecimalAmountUnit,
+	"VND":  zeroDecimalAmountUnit,
+	"VUV":  zeroDecimalAmountUnit,
+	"XAF":  zeroDecimalAmountUnit,
+	"XOF":  zeroDecimalAmountUnit,
+	"XPF":  zeroDecimalAmountUnit,
+	"ISK":  stripeLegacyZeroAmount,
+	"UGX":  stripeLegacyZeroAmount,
+	"BHD":  threeDecimalAmountUnit,
+	"IQD":  threeDecimalAmountUnit,
+	"JOD":  threeDecimalAmountUnit,
+	"KWD":  threeDecimalAmountUnit,
+	"LYD":  threeDecimalAmountUnit,
+	"OMR":  threeDecimalAmountUnit,
+	"TND":  threeDecimalAmountUnit,
 }
 
 func NormalizePaymentCurrency(raw string) (string, error) {
 	currency := strings.ToUpper(strings.TrimSpace(raw))
 	if currency == "" {
 		return DefaultPaymentCurrency, nil
+	}
+	if currency == "USDT" {
+		return currency, nil
 	}
 	if len(currency) != 3 {
 		return "", fmt.Errorf("payment currency must be a 3-letter ISO currency code")

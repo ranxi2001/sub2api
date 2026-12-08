@@ -40,6 +40,9 @@ export interface CryptoCheckout {
 }
 
 export const paymentAPI = {
+  claimBinanceOrder(id: number, binanceOrderId: string) {
+    return apiClient.post<PaymentOrder>(`/payment/orders/${id}/binance-claim`, { binance_order_id: binanceOrderId })
+  },
   getCryptoCheckout(outTradeNo: string) {
     return apiClient.get<CryptoCheckout>(`/payment/crypto/${encodeURIComponent(outTradeNo)}`)
   },

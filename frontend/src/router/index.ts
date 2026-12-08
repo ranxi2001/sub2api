@@ -412,6 +412,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/payment/binance',
+    name: 'BinancePayment',
+    component: () => import('@/views/user/BinancePaymentView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, requiresPayment: true, title: 'Binance UID', titleKey: 'payment.binancePay.title' }
+  },
+  {
     path: '/payment/qrcode',
     name: 'PaymentQRCode',
     component: () => import('@/views/user/PaymentQRCodeView.vue'),

@@ -799,6 +799,7 @@ GET	/api/v1/payment/crypto/:out_trade_no	user	user	none	false	false	-
 GET	/api/v1/payment/limits	user	user	none	false	false	-
 POST	/api/v1/payment/orders	user	user	none	false	false	-
 GET	/api/v1/payment/orders/:id	user	user	none	false	false	-
+POST	/api/v1/payment/orders/:id/binance-claim	user	user	none	false	false	-
 POST	/api/v1/payment/orders/:id/cancel	user	user	none	false	false	-
 POST	/api/v1/payment/orders/:id/refund-request	user	user	none	false	false	-
 GET	/api/v1/payment/orders/my	user	user	none	false	false	-

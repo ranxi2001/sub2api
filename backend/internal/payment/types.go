@@ -22,6 +22,7 @@ const (
 	TypeEasyPay      PaymentType = "easypay"
 	TypeAirwallex    PaymentType = "airwallex"
 	TypeBEpusdt      PaymentType = "bepusdt"
+	TypeBinancePay   PaymentType = "binance_pay"
 )
 
 // Order status constants shared across payment and service layers.
@@ -103,6 +104,7 @@ func GetBasePaymentType(t string) string {
 
 // CreatePaymentRequest holds the parameters for creating a new payment.
 type CreatePaymentRequest struct {
+	LocalOrderID   int64  // Persisted order ID for the local UID payment page.
 	PaymentSubtype string // Selected Stripe sub-method, fixed before the intent amount is calculated.
 	OrderID        string // Internal order ID
 	Amount         string // 支付金额，按服务商实例配置的币种解释
@@ -264,4 +266,17 @@ type CancelableProvider interface {
 // derived from provider configuration for snapshot consistency checks.
 type MerchantIdentityProvider interface {
 	MerchantIdentityMetadata() map[string]string
+}
+
+// OrderQueryProvider reconciles personal transfers using the original order identity.
+type OrderQueryRequest struct {
+	BinanceOrderID string // Optional payer-supplied identifier, verified against the upstream receipt.
+	Reference      string
+	OrderID        string
+	Amount         string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+}
+type OrderQueryProvider interface {
+	QueryPaymentOrder(context.Context, OrderQueryRequest) (*QueryOrderResponse, error)
 }

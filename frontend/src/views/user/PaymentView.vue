@@ -78,7 +78,8 @@
               />
               <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
             </div>
-            <RechargeCouponPicker :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
+            <p v-if="selectedMethod === 'binance_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.binancePay.quoteNotice') }}</p>
+            <RechargeCouponPicker v-if="selectedMethod !== 'binance_pay'" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
             <div v-if="validAmount > 0 && (!selectedCouponId || couponQuote)" class="card p-6">
               <div class="space-y-2 text-sm">
                 <div class="flex justify-between">
@@ -742,7 +743,7 @@ const localeCode = computed(() => {
 })
 
 function currencyFractionDigits(currency: string): number {
-  return paymentCurrencyFractionDigits(currency)
+  return currency === 'USDT' ? 2 : paymentCurrencyFractionDigits(currency)
 }
 
 function roundPaymentAmount(value: number, currency: string): number {
@@ -770,9 +771,10 @@ function formatSelectedSubscriptionPaymentAmount(value: number): string {
 const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, validAmount.value, {
   multiplier: balanceRechargeMultiplier.value,
   mode: rechargeBonusMode.value,
-  currencyDigits: currencyFractionDigits(selectedCurrency.value),
+  currencyDigits: selectedCurrency.value === 'USDT' ? 2 : currencyFractionDigits(selectedCurrency.value),
 }))
 const selectedCouponId = ref(0), couponPending = ref(false), couponQuote = ref<CouponQuote | null>(null)
+watch([selectedCurrency, selectedMethod], () => { selectedCouponId.value = 0; couponPending.value = false; couponQuote.value = null })
 function onCouponChange(id: number, quote: CouponQuote | null, pending: boolean) { selectedCouponId.value=id;couponQuote.value=quote;couponPending.value=pending }
 const payBaseAmount = computed(() => couponQuote.value?.pay_base ?? bonusQuote.value.payBase)
 const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
@@ -811,7 +813,7 @@ function formatQuoteRange(quote: ReturnType<typeof methodQuote>, field: 'fee' | 
 
 const amountError = computed(() => {
   if (validAmount.value <= 0) return ''
-	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value)) {
+	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)) {
 		return t('payment.amountPrecision', {
 			currency: selectedCurrency.value,
 			digits: currencyFractionDigits(selectedCurrency.value),
@@ -836,7 +838,7 @@ const stripeSubtypeReady = computed(() => selectedMethod.value !== 'stripe'
 
 const canSubmit = computed(() =>
   (!selectedCouponId.value || (!couponPending.value && couponQuote.value !== null)) && validAmount.value > 0
-		&& hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value)
+		&& hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)
     && stripeSubtypeReady.value
     && amountFitsMethod(payBaseAmount.value, selectedMethod.value)
     && selectedLimit.value?.available !== false
@@ -976,6 +978,10 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
 
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
+    if (requestType === 'binance_pay') {
+      await router.push({ path: '/payment/binance', query: { order_id: String(result.order_id) } })
+      return
+    }
     const openWindow = (url: string) => {
       const win = window.open(url, 'paymentPopup', getPaymentPopupFeatures())
       if (!win || win.closed) {

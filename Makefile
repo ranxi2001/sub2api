@@ -228,6 +228,8 @@ test-frontend:
 	@pnpm --dir frontend run typecheck
 	@pnpm --dir frontend exec vitest run --maxWorkers=2 --minWorkers=1
 
+FRONTEND_CRITICAL_VITEST += src/views/user/__tests__/BinancePaymentView.spec.ts src/components/payment/__tests__/binanceNotices.spec.ts
+
 FRONTEND_CRITICAL_VITEST += src/composables/__tests__/useCustomerSummary.spec.ts src/composables/__tests__/useDashboardRequest.spec.ts
 
 # Issue #1177: permanent coverage formerly selected by the archived UI workflows.

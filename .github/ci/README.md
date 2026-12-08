@@ -59,3 +59,5 @@ python3 -m unittest discover -s .github/ci -p 'test_*.py' -v
 - Security Scan 与 Release 构建入口保留。正式发布仍需绑定发布候选 SHA 验证；此次清理不发布版本。
 
 新协议工作流使用 PR 并发取消旧 head，避免过时任务继续占用队列。删除入口不等于测试通过，当前候选必须通过保留的检查后才可合并。
+
+2026-12-09：按维护者要求，主 integration job 移除独立的 `QQ Bot PostgreSQL polling and race evidence` 步骤及对应脚本的触发依赖。QQ Bot 仍随完整 integration suite 执行，因此保留 `QQBOT_TEST_DSN` 与隔离数据库准备；取证脚本留作按需手动使用。

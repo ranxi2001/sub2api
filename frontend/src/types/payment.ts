@@ -24,7 +24,7 @@ export type BEpusdtPaymentType =
   | `usdc.${'trc20' | 'erc20' | 'bep20' | 'polygon' | 'aptos' | 'solana' | 'xlayer' | 'arbitrum' | 'base'}`
   | 'tron.trx' | 'ethereum.eth' | 'bsc.bnb' | 'ton.gram'
 
-export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'bepusdt' | BEpusdtPaymentType
+export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'bepusdt' | 'binance_pay' | BEpusdtPaymentType
 
 export type OrderType = 'balance' | 'subscription'
 export type SubscriptionRenewalMode = 'restart' | 'extend'
@@ -108,6 +108,7 @@ export interface CheckoutInfoResponse {
 // ==================== Orders ====================
 
 export interface PaymentOrder {
+  binance_pay?: { receiver_id: string; exact_amount: string; reference: string; receive_link?: string }
   coupon?: { id: number; name: string; discount_amount: number; bonus_amount: number; review_required: boolean }
   payment_review_required?: boolean
   id: number

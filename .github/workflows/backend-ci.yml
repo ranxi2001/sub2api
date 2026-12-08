@@ -129,7 +129,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs['integration-test'] == 'true'
     runs-on: ubuntu-latest
-    # Full suite plus QQ Bot/Anthropic evidence needs time for cache finalization.
+    # Full suite plus Anthropic evidence needs time for cache finalization.
     timeout-minutes: 60
     env:
       QQBOT_TEST_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/qqbot_fixture?sslmode=disable'
@@ -202,6 +202,13 @@ jobs:
         run: |
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture -d shadow_audit \
             -c 'CREATE DATABASE qqbot_fixture'
+      - name: Binance UID PostgreSQL allocation and accounting regression
+        env:
+          BINANCE_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/shadow_audit?sslmode=disable'
+          GOFLAGS: '-p=1'
+        run: |
+          cd backend
+          go test -tags=unit ./internal/service -run '^TestBinance' -count=1 -timeout=5m
       - name: Integration tests with timings
         env:
           PROMPT_AUDIT_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/shadow_audit?sslmode=disable'
@@ -210,9 +217,6 @@ jobs:
           # Every integration package and its existing assertions still run.
           GOFLAGS: '-p=1'
         run: python3 .github/ci/go_tests.py integration --output "$RUNNER_TEMP/go-test-results"
-      - name: QQ Bot PostgreSQL polling and race evidence
-        if: ${{ !cancelled() && steps.qqbot-fixture.outcome == 'success' }}
-        run: bash .github/scripts/qqbot-postgres-evidence.sh "$RUNNER_TEMP/go-test-results/qqbot"
       - name: Anthropic handler and PostgreSQL integrity regression
         env:
           ISSUE985_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/issue985_fixture?sslmode=disable'

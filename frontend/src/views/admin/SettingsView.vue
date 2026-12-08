@@ -9107,6 +9107,11 @@
                         {{ pt.label }}
                       </button>
                       <NewFeatureBadge
+                        v-if="pt.value === 'binance_pay'"
+                        :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment"
+                        :user-id="authStore.user?.id"
+                      />
+                      <NewFeatureBadge
                         v-if="pt.value === 'bepusdt'"
                         :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
                         :user-id="authStore.user?.id"
@@ -9180,6 +9185,10 @@
           />
 
           <!-- Provider Management -->
+          <BinanceUIDRateSettings
+            v-if="form.payment_enabled && form.payment_enabled_types.includes('binance_pay')"
+            :user-id="authStore.user?.id"
+          />
           <BEpusdtManager
             v-if="form.payment_enabled && form.payment_enabled_types.includes('bepusdt')"
             :user-id="authStore.user?.id"
@@ -9822,6 +9831,7 @@ import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import BEpusdtManager from "@/components/payment/BEpusdtManager.vue";
+import BinanceUIDRateSettings from "@/components/payment/BinanceUIDRateSettings.vue";
 import GroupBadge from "@/components/common/GroupBadge.vue";
 import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import RequestTimezoneSettings from "@/components/settings/RequestTimezoneSettings.vue";
@@ -13605,6 +13615,7 @@ async function saveBetaPolicySettings() {
 // ==================== Provider Management ====================
 
 const allPaymentTypes = computed(() => [
+  { value: "binance_pay", label: t("admin.settings.payment.providerBinancePay") },
   { value: "bepusdt", label: t("admin.settings.payment.providerBEpusdt") },
   { value: "easypay", label: t("payment.methods.easypay") },
   { value: "alipay", label: t("payment.methods.alipay") },
@@ -13665,6 +13676,7 @@ const providerDialogRef = ref<InstanceType<
 > | null>(null);
 
 const providerKeyOptions = computed(() => [
+  { value: "binance_pay", label: t("admin.settings.payment.providerBinancePay") },
   { value: "bepusdt", label: t("admin.settings.payment.providerBEpusdt") },
   { value: "easypay", label: t("admin.settings.payment.providerEasypay") },
   { value: "alipay", label: t("admin.settings.payment.providerAlipay") },

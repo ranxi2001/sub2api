@@ -9,6 +9,8 @@ import (
 // CreateProvider creates a Provider from a provider key, instance ID and decrypted config.
 func CreateProvider(providerKey string, instanceID string, config map[string]string) (payment.Provider, error) {
 	switch providerKey {
+	case payment.TypeBinancePay:
+		return NewBinancePay(instanceID, config)
 	case payment.TypeBEpusdt:
 		if config["mode"] == "embedded" {
 			return NewEmbeddedBEpusdt(instanceID, config)
