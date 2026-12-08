@@ -43,6 +43,10 @@ func (s *GeminiMessagesCompatService) ForwardAsResponses(
 	account *Account,
 	body []byte,
 ) (*ForwardResult, error) {
+	if !geminiResponsesAccountAllowed(ctx, account) {
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "previous_response_not_found", "previous_response_id", "Previous response owner is unavailable")
+	}
+	ctx = context.WithValue(ctx, geminiResponsesServingAccountKey{}, account.ID)
 	if err := account.ValidateInitialProxy(); err != nil {
 		return nil, err
 	}
@@ -81,6 +85,15 @@ func (s *GeminiMessagesCompatService) ForwardAsResponses(
 		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", err.Error())
 	}
 
+	// Keep a pool history's key restriction when its continuation is served
+	// through a native Gemini group; changing entry points cannot loosen it.
+	if prevID != "" {
+		stored, stateErr := s.loadGeminiResponsesState(ctx, c, prevID)
+		if stateErr != nil {
+			return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "previous_response_not_found", "previous_response_id", "Previous response state is unavailable")
+		}
+		ctx = context.WithValue(ctx, geminiResponsesStrictAPIKeyContextKey{}, stored.StrictAPIKey)
+	}
 	adaptedBody, clientToolMapping, err := adaptResponsesClientToolsForAnthropic(resolvedBody)
 	if err != nil {
 		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", err.Error())
