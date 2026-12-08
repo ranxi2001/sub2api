@@ -157,6 +157,13 @@ export default {
     groupLabel: '分组',
     singleGroupHint: '站点已关闭多分组，只使用主分组。已有额外绑定会保留，重新开启后恢复。',
     additionalGroups: '同时使用其他分组',
+    groupPlatformFilter: '平台筛选',
+    allGroupPlatforms: '全部平台',
+    groupRateSort: '倍率排序',
+    groupDefaultOrder: '默认排序',
+    groupRateAscending: '倍率从低到高',
+    groupRateDescending: '倍率从高到低',
+    groupSelectionSummary: '显示 {visible} 个分组 · 已选 {selected}/{max}（含主分组）',
     multiGroupHint: '每次请求按站点策略选择可用分组，并按实际使用分组的当前价格计费；各组倍率可能不同。最多选择 20 个分组。',
     multiGroupCount: '自动分配 · {count} 个分组',
     providerLabel: '厂商',
@@ -355,6 +362,11 @@ export default {
     ccsClientSelect: {
       title: '选择客户端',
       description: '请选择您要导入到 CC-Switch 的客户端类型：',
+      transportTitle: '选择 Codex 传输方式',
+      codexHttp: 'Codex CLI (HTTP)',
+      codexHttpDesc: '使用 HTTP 流式传输',
+      codexWebSocket: 'Codex CLI (WebSocket)',
+      codexWebSocketDesc: '需要网关及所用反向代理支持 WebSocket',
       claudeCode: 'Claude Code',
       claudeCodeDesc: '导入为 Claude Code 配置',
       geminiCli: 'Gemini CLI',
@@ -632,7 +644,8 @@ export default {
       zhipu: '智谱 GLM',
       deepseek: 'DeepSeek',
       minimax: 'MiniMax',
-      opencode_go: 'OpenCode'
+      opencode_go: 'OpenCode',
+      ollama_cloud: 'Ollama Cloud'
     },
     // 检查模式（监控条目的工作方式）
     checkMode: {

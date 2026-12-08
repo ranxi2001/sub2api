@@ -271,7 +271,7 @@ func TestMistralBridgeAndRawReaders(t *testing.T) {
 	body := `{"id":"fake","model":"fake","choices":[{"index":0,"message":{"role":"assistant","content":` + mistralMixed + `},"finish_reason":"stop"}],"usage":{"prompt_tokens":8,"completion_tokens":4}}`
 	for _, writer := range []compatErrorWriter{writeOpenAIResponsesFallbackError, writeAnthropicError} {
 		c, _ := mistralTestContext()
-		resp, usage, err := s.readCCUpstreamJSONResponse(c, mistralTestResponse(body), account, writer)
+		resp, usage, err := s.readCCUpstreamJSONResponse(c, mistralTestResponse(body), account, "mistral-small-latest", writer)
 		require.NoError(t, err)
 		require.Equal(t, 8, usage.InputTokens)
 		data, err := json.Marshal(resp)
@@ -307,7 +307,7 @@ func TestMistralBridgeAndRawReaders(t *testing.T) {
 	require.Contains(t, w.Body.String(), "Hello world")
 	c, _ = mistralTestContext()
 	var chunks []*apicompat.ChatCompletionsChunk
-	state := s.scanCCStream(c, mistralTestResponse(stream), account, "test", "fake", time.Now(), func(ch *apicompat.ChatCompletionsChunk) { chunks = append(chunks, ch) })
+	state := s.scanCCStream(c, mistralTestResponse(stream), account, "mistral-small-latest", "test", "fake", time.Now(), func(ch *apicompat.ChatCompletionsChunk) { chunks = append(chunks, ch) })
 	require.NoError(t, state.Err)
 	require.True(t, state.SawDone)
 	require.Len(t, chunks, 3)
@@ -322,7 +322,7 @@ func TestMistralBridgeAndRawReaders(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"mistral_content"`)
 	bad := "data: " + `{"choices":[{"delta":{"content":[{"type":"secret-unknown"}]}}]}` + "\n\ndata: [DONE]\n\n"
 	c, _ = mistralTestContext()
-	state = s.scanCCStream(c, mistralTestResponse(bad), account, "test", "fake", time.Now(), func(*apicompat.ChatCompletionsChunk) { t.Fatal("unexpected emission") })
+	state = s.scanCCStream(c, mistralTestResponse(bad), account, "mistral-small-latest", "test", "fake", time.Now(), func(*apicompat.ChatCompletionsChunk) { t.Fatal("unexpected emission") })
 	require.Error(t, state.Err)
 	require.False(t, state.SawDone)
 	c, w = mistralTestContext()

@@ -143,7 +143,7 @@ func TestHTTP2CCOrdinaryChunksEmitBeforeDelimiter(t *testing.T) {
 	emitted := make(chan string, 2)
 	finished := make(chan ccStreamScanState, 1)
 	go func() {
-		finished <- (&OpenAIGatewayService{cfg: rawChatCompletionsTestConfig()}).scanCCStream(c, resp, rawChatCompletionsTestAccount(), "test", "synthetic", time.Now(), func(chunk *apicompat.ChatCompletionsChunk) {
+		finished <- (&OpenAIGatewayService{cfg: rawChatCompletionsTestConfig()}).scanCCStream(c, resp, rawChatCompletionsTestAccount(), "gpt-5", "test", "synthetic", time.Now(), func(chunk *apicompat.ChatCompletionsChunk) {
 			emitted <- chunk.ID
 		})
 	}()
@@ -183,7 +183,7 @@ func TestHTTP2CCMultilineEventBufferBounded(t *testing.T) {
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 	state := (&OpenAIGatewayService{cfg: rawChatCompletionsTestConfig()}).scanCCStream(c,
-		&http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(source)}, rawChatCompletionsTestAccount(), "test", "synthetic", time.Now(), func(*apicompat.ChatCompletionsChunk) { t.Error("fragments must not emit chunks") })
+		&http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(source)}, rawChatCompletionsTestAccount(), "gpt-5", "test", "synthetic", time.Now(), func(*apicompat.ChatCompletionsChunk) { t.Error("fragments must not emit chunks") })
 	require.EqualError(t, state.Err, "upstream error event exceeds size limit")
 	_, marked := GetOpsStreamError(c)
 	require.False(t, marked)

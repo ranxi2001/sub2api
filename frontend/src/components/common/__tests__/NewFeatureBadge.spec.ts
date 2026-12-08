@@ -23,6 +23,9 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ["Ollama Cloud", NEW_FEATURE_NOTICES.ollamaCloudPlatform],
+    ["Composite account pool", NEW_FEATURE_NOTICES.compositeAccountPool],
+    ["Codex compression", NEW_FEATURE_NOTICES.codexRequestCompression],
     ['QQ Connect login', NEW_FEATURE_NOTICES.qqConnectLogin],
     ['upstream declared rate guard', NEW_FEATURE_NOTICES.upstreamCostGuard],
     ['customer theme presets', NEW_FEATURE_NOTICES.customerThemes],

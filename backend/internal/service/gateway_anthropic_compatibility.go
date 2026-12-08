@@ -317,7 +317,11 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyCompatibility(
 		if err != nil {
 			return nil, nil, err
 		}
-		targetURL = buildAnthropicMessagesURL(validatedURL)
+		if account.GetAnthropicProtocolBaseURL() != "" {
+			targetURL = anthropicProtocolEndpointURL(account, validatedURL, "/v1/messages")
+		} else {
+			targetURL = buildAnthropicMessagesURL(validatedURL)
+		}
 	}
 
 	stripClaudeCodeIdentity := account != nil && account.IsAnthropicStripClaudeCodeIdentityEnabled()

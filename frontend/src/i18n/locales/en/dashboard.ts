@@ -157,6 +157,13 @@ export default {
     groupLabel: 'Group',
     singleGroupHint: 'This site uses the primary group only. Existing additional bindings are preserved and resume when multi-group is enabled again.',
     additionalGroups: 'Use additional groups',
+    groupPlatformFilter: 'Platform filter',
+    allGroupPlatforms: 'All platforms',
+    groupRateSort: 'Sort by multiplier',
+    groupDefaultOrder: 'Default order',
+    groupRateAscending: 'Multiplier: low to high',
+    groupRateDescending: 'Multiplier: high to low',
+    groupSelectionSummary: 'Showing {visible} groups · {selected}/{max} selected (including primary)',
     multiGroupHint: 'Each request selects an available group according to site policy and uses that group’s current prices. Multipliers may differ between groups. Select up to 20 groups.',
     multiGroupCount: 'Auto · {count} groups',
     providerLabel: 'Provider',
@@ -350,6 +357,11 @@ export default {
     ccsClientSelect: {
       title: 'Select Client',
       description: 'Please select the client type to import to CC-Switch:',
+      transportTitle: 'Select Codex Transport',
+      codexHttp: 'Codex CLI (HTTP)',
+      codexHttpDesc: 'Use HTTP streaming',
+      codexWebSocket: 'Codex CLI (WebSocket)',
+      codexWebSocketDesc: 'Requires WebSocket support on the gateway and any reverse proxy',
       claudeCode: 'Claude Code',
       claudeCodeDesc: 'Import as Claude Code configuration',
       geminiCli: 'Gemini CLI',
@@ -627,7 +639,8 @@ export default {
       zhipu: 'Zhipu GLM',
       deepseek: 'DeepSeek',
       minimax: 'MiniMax',
-      opencode_go: 'OpenCode'
+      opencode_go: 'OpenCode',
+      ollama_cloud: 'Ollama Cloud'
     },
     // Check modes (how a monitor performs its checks)
     checkMode: {

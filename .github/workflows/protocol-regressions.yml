@@ -1,0 +1,72 @@
+name: Protocol regressions
+
+on:
+  pull_request:
+    paths: ['backend/**', '.github/ci/protocol_tests.py', '.github/ci/go_tests.py', '.github/scripts/ci-ubuntu-mirrors.sh', '.github/workflows/protocol-regressions.yml']
+  push:
+    branches: [production]
+    paths: ['backend/**', '.github/ci/protocol_tests.py', '.github/ci/go_tests.py', '.github/scripts/ci-ubuntu-mirrors.sh', '.github/workflows/protocol-regressions.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: protocol-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  protocols:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [ownership, transport, request-proxy]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: issue917_fixture
+        ports: ['15432:5432']
+        options: >-
+          --health-cmd "pg_isready -U fixture -d issue917_fixture"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['16389:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ISSUE917_TEST_POSTGRES_DSN: postgres://fixture:fixture@127.0.0.1:15432/issue917_fixture?sslmode=disable
+      BPS_REQUEST_PROXY_REDIS_ADDR: 127.0.0.1:16389
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Assert candidate head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Install native Redis for isolated process fixtures
+        run: |
+          bash .github/scripts/ci-ubuntu-mirrors.sh
+          if ! command -v redis-server >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends redis-server
+          fi
+          redis-server --version
+      - name: Run tagged protocol tests with race detection
+        run: python3 .github/ci/protocol_tests.py '${{ matrix.suite }}' --output "$RUNNER_TEMP/protocol-tests"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: protocol-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/protocol-tests
+          retention-days: 14

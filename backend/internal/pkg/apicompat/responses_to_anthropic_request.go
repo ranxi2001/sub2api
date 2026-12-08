@@ -749,25 +749,25 @@ func parseContentBlocks(raw json.RawMessage) []AnthropicContentBlock {
 func convertResponsesToAnthropicTools(tools []ResponsesTool) []AnthropicTool {
 	var out []AnthropicTool
 	for _, t := range tools {
-		switch t.Type {
-		case "deepseek_web_search", "deepseek_read_url":
+		switch {
+		case t.Type == "deepseek_web_search", t.Type == "deepseek_read_url":
 			name := t.Name
 			if name == "" {
 				name = t.Type // Messages requires a name for a server tool.
 			}
 			out = append(out, AnthropicTool{Type: t.Type, Name: name, deepSeekDeclaration: t.deepSeekDeclaration})
-		case "web_search", "google_search", "web_search_20250305":
+		case strings.HasPrefix(t.Type, "web_search"), t.Type == "google_search":
 			out = append(out, AnthropicTool{
 				Type: "web_search_20250305",
 				Name: "web_search",
 			})
-		case "function":
+		case t.Type == "function":
 			out = append(out, AnthropicTool{
 				Name:        t.Name,
 				Description: t.Description,
 				InputSchema: normalizeAnthropicInputSchema(t.Parameters),
 			})
-		case "custom":
+		case t.Type == "custom":
 			out = append(out, AnthropicTool{
 				Name:        t.Name,
 				Description: t.Description,

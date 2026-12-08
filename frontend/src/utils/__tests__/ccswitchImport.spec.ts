@@ -58,6 +58,24 @@ describe('ccswitchImport utils', () => {
     expect(embedded.config).toMatch(/^requires_openai_auth = false$/m)
     expect(embedded.config).toContain(`experimental_bearer_token = "${baseInput.apiKey}"`)
     expect(atob(params.get('usageScript') || '')).toBe(baseInput.usageScript)
+    expect(embedded.config).not.toContain("supports_websockets")
+    expect(embedded.config).not.toContain("[features]")
+  })
+
+  it('encodes embedded Codex configuration as UTF-8 and escapes TOML strings', () => {
+    const apiKey = 'sk-"test\\key'
+    const params = paramsFromDeeplink(buildCcSwitchImportDeeplink({
+      ...baseInput,
+      apiKey,
+      baseUrl: 'https://example.com/网关',
+      platform: 'openai',
+      clientType: 'claude'
+    }))
+    const bytes = Uint8Array.from(atob(params.get('config') || ''), (char) => char.charCodeAt(0))
+    const payload = JSON.parse(new TextDecoder().decode(bytes)) as { config: string }
+    expect(payload.config).toContain('base_url = "https://example.com/网关"')
+    expect(payload.config).toContain(`experimental_bearer_token = ${JSON.stringify(apiKey)}`)
+    expect(params.get('apiKey')).toBe(apiKey)
   })
 
   it.each([

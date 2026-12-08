@@ -151,7 +151,7 @@ func TestGatewayManagementUpdateRequiresAtomicCapability(t *testing.T) {
 				_, err := admin.UpdateAccount(context.Background(), a.ID, &UpdateAccountInput{GroupIDs: &ids, Name: "must not save"})
 				require.ErrorIs(t, err, ErrGatewayAtomicUpdateRequired)
 			case "account-service":
-				_, err := NewAccountService(repo, groups).Update(context.Background(), a.ID, UpdateAccountRequest{GroupIDs: &ids})
+				_, err := NewAccountService(repo, groups, nil).Update(context.Background(), a.ID, UpdateAccountRequest{GroupIDs: &ids})
 				require.ErrorIs(t, err, ErrGatewayAtomicUpdateRequired)
 			case "bulk":
 				result, err := admin.BulkUpdateAccounts(context.Background(), &BulkUpdateAccountsInput{AccountIDs: []int64{a.ID}, GroupIDs: &ids, Name: "must not save", SkipMixedChannelCheck: true})
@@ -185,7 +185,7 @@ func TestGatewayManagementAccountServiceRejectsOAuthGroupsBeforeCreate(t *testin
 	repo := &accountRepoStubForBulkUpdate{createID: 959}
 	groups := &groupRepoStubForAdmin{getByIDByID: map[int64]*Group{1: {ID: 1, Platform: PlatformComposite, RequireOAuthOnly: true}}}
 	a := gatewayManagementFixture()
-	_, err := NewAccountService(repo, groups).Create(context.Background(), CreateAccountRequest{
+	_, err := NewAccountService(repo, groups, nil).Create(context.Background(), CreateAccountRequest{
 		Name: a.Name, Platform: a.Platform, Type: a.Type, Credentials: a.Credentials, GroupIDs: []int64{1}})
 	require.Error(t, err)
 	require.Nil(t, repo.createAccount)
@@ -230,7 +230,7 @@ func TestGatewayManagementUpdateAndBulkRejectOAuthBindingsBeforeWrites(t *testin
 			case "admin":
 				_, err = (&adminServiceImpl{accountRepo: repo, groupRepo: groups}).UpdateAccount(context.Background(), a.ID, &UpdateAccountInput{GroupIDs: &ids, Name: "must not save"})
 			case "account-service":
-				_, err = NewAccountService(repo, groups).Update(context.Background(), a.ID, UpdateAccountRequest{GroupIDs: &ids})
+				_, err = NewAccountService(repo, groups, nil).Update(context.Background(), a.ID, UpdateAccountRequest{GroupIDs: &ids})
 			case "bulk":
 				_, err = (&adminServiceImpl{accountRepo: repo, groupRepo: groups}).BulkUpdateAccounts(context.Background(), &BulkUpdateAccountsInput{
 					AccountIDs: []int64{a.ID}, GroupIDs: &ids, SkipMixedChannelCheck: true, Name: "must not save"})
