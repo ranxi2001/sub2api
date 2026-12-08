@@ -873,7 +873,6 @@ type ResponsesStreamEvent struct {
 
 // ChatCompletionsRequest is the request body for POST /v1/chat/completions.
 type ChatCompletionsRequest struct {
-	CacheControl *AnthropicCacheControl `json:"cache_control,omitempty"`
 	DeepSeekRequestFields
 	PromptCacheOptions  json.RawMessage    `json:"prompt_cache_options,omitempty"`
 	Model               string             `json:"model"`

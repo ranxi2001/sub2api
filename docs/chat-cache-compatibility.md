@@ -4,7 +4,7 @@
 
 ## Claude 上游
 
-Chat 转 Anthropic Messages 时保留内容块上的 `cache_control`、TTL 和断点边界；system/developer、user、assistant、工具定义及工具结果的缓存标记参与转换。请求顶层 `cache_control` 可显式启用上游支持的自动缓存，不会默认替调用方开启。
+Chat 转 Anthropic Messages 时保留内容块上的 `cache_control`、TTL 和断点边界；system/developer、user、assistant、工具定义及工具结果的缓存标记参与转换。沿用既有的 Claude API Key 顶层自动缓存策略，可用请求顶层 `cache_control:false` 或 `cache_control:null` 退出自动注入；合法的显式 ephemeral 对象及其 TTL 继续保留。OAuth/SetupToken 沿用 Claude Code 缓存断点处理，不新增顶层自动注入。
 
 ```json
 {

@@ -98,7 +98,6 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	}
 
 	// 3. Force upstream streaming
-	anthropicReq.CacheControl = ccReq.CacheControl
 	anthropicReq.Stream = true
 	reqStream := true
 

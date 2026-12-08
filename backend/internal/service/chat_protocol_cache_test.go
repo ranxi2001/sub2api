@@ -122,7 +122,11 @@ func TestAnthropicChatCacheControlsReachBothUpstreamAdapters(t *testing.T) {
 					require.Equal(t, 8004, result.Usage.CacheReadInputTokens)
 					require.Equal(t, 128, result.Usage.CacheCreationInputTokens)
 				}
-				require.Equal(t, "/v1/messages", upstream.lastReq.URL.Path)
+				wantPath := "/v1/messages"
+				if adapter == "native" {
+					wantPath = "/anthropic/v1/messages"
+				}
+				require.Equal(t, wantPath, upstream.lastReq.URL.Path)
 				require.Equal(t, "ephemeral", gjson.GetBytes(upstream.lastBody, "cache_control.type").String())
 				require.Equal(t, "fixed prefix", gjson.GetBytes(upstream.lastBody, "system.0.text").String())
 				require.Equal(t, "1h", gjson.GetBytes(upstream.lastBody, "system.0.cache_control.ttl").String())
