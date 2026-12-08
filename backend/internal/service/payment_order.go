@@ -266,6 +266,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		if existing != nil {
 			return existing, nil
 		}
+		if sel != nil && sel.ProviderKey == payment.TypeBinancePay {
+			if err := s.validateBinanceSelectionInTx(ctx, tx, req, sel); err != nil {
+				return nil, err
+			}
+		}
 		if err := checkBinanceCreationRate(ctx, tx, req.UserID, req.ClientIP); err != nil {
 			return nil, err
 		}
