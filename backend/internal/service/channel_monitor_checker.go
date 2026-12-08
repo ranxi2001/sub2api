@@ -693,7 +693,7 @@ func (s *monitorSSEState) consume(eventType, data string) error {
 			if !response.IsObject() || (response.Get("status").Exists() && response.Get("status").String() != "completed") {
 				return errors.New("stream probe: unsuccessful_terminal")
 			}
-			s.text.WriteString(extractOpenAIResponsesText([]byte(response.Raw)))
+			_, _ = s.text.WriteString(extractOpenAIResponsesText([]byte(response.Raw)))
 			s.finished = true
 		}
 		return nil
@@ -719,7 +719,7 @@ func (s *monitorSSEState) consume(eventType, data string) error {
 		if delta.Type != gjson.String || s.finished {
 			return errors.New("stream probe: malformed_event")
 		}
-		s.text.WriteString(delta.String())
+		_, _ = s.text.WriteString(delta.String())
 	}
 	if reason := choice.Get("finish_reason"); reason.Exists() && reason.Type != gjson.Null {
 		if reason.Type != gjson.String || reason.String() != "stop" || s.finished {
