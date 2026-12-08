@@ -34,7 +34,7 @@
               </div>
             </div>
           </div>
-          <div v-if="!order.binance_pay.receive_link" class="mt-4 text-sm">
+          <div class="mt-4 text-sm">
             <p>{{ t('payment.binancePay.reference') }}</p>
             <div class="mt-1 flex items-center justify-between gap-2">
               <span class="break-all font-mono">{{ order.binance_pay.reference }}</span>

@@ -254,6 +254,4 @@ func TestBinanceCustomerDetailsHideRateAndCredentials(t *testing.T) {
 	require.NotContains(t, string(raw), "quoted_at")
 	require.Equal(t, qr, customer.ReceiveLink)
 	require.Equal(t, "6.6", PaymentOrderBinanceDetails(order).Rate, "admin retains exchange evidence")
-	require.True(t, isSensitiveProviderConfigField(payment.TypeBinancePay, "payApiKey"))
-	require.True(t, isSensitiveProviderConfigField(payment.TypeBinancePay, "paySecretKey"))
 }

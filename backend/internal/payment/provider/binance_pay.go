@@ -24,7 +24,7 @@ const binanceAPIBase = "https://api.binance.com"
 // BinancePay reconciles personal C2C receipts. It never sends money or trades,
 // and does not accept merchant webhooks or payer-supplied transaction claims.
 type BinancePay struct {
-	payKey, paySecret, receiveAPI string
+	receiveLink                   string
 	apiKey, secretKey, receiverID string
 	currency                      string
 	httpClient                    *http.Client
@@ -37,8 +37,9 @@ func NewBinancePay(_ string, cfg map[string]string) (*BinancePay, error) {
 			return nil, fmt.Errorf("binance pay config missing %s", k)
 		}
 	}
-	if (strings.TrimSpace(cfg["payApiKey"]) == "") != (strings.TrimSpace(cfg["paySecretKey"]) == "") {
-		return nil, fmt.Errorf("binance receive API key and secret must be configured together")
+	receiveLink := strings.TrimSpace(cfg["receiveLink"])
+	if receiveLink != "" && !ValidBinanceReceiveLink(receiveLink) {
+		return nil, fmt.Errorf("invalid binance receive link")
 	}
 	currency, err := payment.NormalizePaymentCurrency(cfg["currency"])
 	if err != nil {
@@ -53,7 +54,7 @@ func NewBinancePay(_ string, cfg map[string]string) (*BinancePay, error) {
 	if uid, err := strconv.ParseUint(receiverID, 10, 64); err != nil || uid == 0 || strconv.FormatUint(uid, 10) != receiverID {
 		return nil, fmt.Errorf("binance pay receiverId must be a Binance UID")
 	}
-	return &BinancePay{payKey: strings.TrimSpace(cfg["payApiKey"]), paySecret: strings.TrimSpace(cfg["paySecretKey"]), apiKey: strings.TrimSpace(cfg["apiKey"]), secretKey: strings.TrimSpace(cfg["secretKey"]), receiverID: receiverID, currency: currency, apiBase: binanceAPIBase,
+	return &BinancePay{receiveLink: receiveLink, apiKey: strings.TrimSpace(cfg["apiKey"]), secretKey: strings.TrimSpace(cfg["secretKey"]), receiverID: receiverID, currency: currency, apiBase: binanceAPIBase,
 		httpClient: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
@@ -72,15 +73,7 @@ func (b *BinancePay) CreatePayment(ctx context.Context, req payment.CreatePaymen
 	if err := b.validateAccount(ctx); err != nil {
 		return nil, err
 	}
-	var receiveLink string
-	if b.payKey != "" {
-		link, err := b.createReceive(ctx, req.CryptoAmount, req.PaymentReference)
-		if err != nil {
-			return nil, err
-		}
-		receiveLink = link
-	}
-	return &payment.CreatePaymentResponse{Currency: b.currency, QRCode: receiveLink, PayURL: "/payment/binance?order_id=" + strconv.FormatInt(req.LocalOrderID, 10)}, nil
+	return &payment.CreatePaymentResponse{Currency: b.currency, QRCode: b.receiveLink, PayURL: "/payment/binance?order_id=" + strconv.FormatInt(req.LocalOrderID, 10)}, nil
 }
 func (*BinancePay) QueryOrder(context.Context, string) (*payment.QueryOrderResponse, error) {
 	return nil, fmt.Errorf("binance pay requires the original order amount and time window")

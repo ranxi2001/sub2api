@@ -12,26 +12,20 @@
 
 系统设置中的「币安 UID 收款汇率」与链上 USDT 使用同一套配置：CoinGecko 汇率 API 地址/API Key、同步周期、CoinGecko 或币安 C2C 来源、买卖方向、固定调整值和手动锁定。可通过现有 `/admin/payment/bepusdt` 管理接口保存配置和同步。两种入口修改的是同一份配置，影响新订单，旧订单不重算。
 
-最终法币实付金额除以共享汇率，向上取到两位小数作为应付 USDT；例如 66.00 / 6.6 = 10.00 USDT，66.01 / 6.6 = 10.01 USDT。法币订单金额、汇率、取价时间、基础 USDT 和最终完整 USDT 均保存到订单；API 不可用、选定来源缺失或按现有策略判断报价过期时拒绝新建单。恢复、查单和入账使用原快照，永不按当前汇率修改旧订单。
+最终法币实付金额除以共享汇率，向上取到两位小数作为应付 USDT；例如 66.00 / 6.6 = 10.00 USDT，66.01 / 6.6 = 10.01 USDT。法币订单金额、汇率、取价时间、基础 USDT 和最终完整 USDT 均保存到订单；选定来源缺失或按现有策略判断报价过期时拒绝新建单。恢复、查单和入账使用原快照，永不按当前汇率修改旧订单。
 
 
-用户下单后在本站扫描币安官方接口生成的订单二维码，或点击打开币安付款。应付 USDT 最多两位小数，不附加尾数。手动 UID 转账时必须复制订单备注；二维码付款也要保留备注。同金额订单按随机订单备注区分。不能用链上提币、其他币种或拆单付款替代。订单列表可重新打开原付款页。
+用户下单后在本站扫描管理员配置的币安个人收款二维码，或点击打开币安付款。应付 USDT 最多两位小数，不附加尾数。手动 UID 转账时必须复制订单备注；二维码付款也要保留备注。同金额订单按随机订单备注区分。不能用链上提币、其他币种或拆单付款替代。订单列表可重新打开原付款页。
 
-## 按订单生成官方二维码
+## 本站创建收款请求与二维码
 
-后台实例可另填 `payApiKey` / `paySecretKey`，两项必须同时填写，且属于与收款 UID 相同的币安账户。它们用于 Pay 收款请求，和只读 SAPI 流水 Key 分开；不会给 SAPI Key 开交易/提现权限。
+个人账户使用只读 API。本站创建待付款订单，保存两位 USDT 金额和随机唯一备注；二维码使用管理员配置的官方个人收款链接 `receiveLink`。管理员可从币安 App 收款码解析出 `https://app.binance.com/uni-qr/...` 链接，建议采用未固定金额的收款码，并确认链接与本实例收款 UID 属于同一账户。
 
-官方协议来源：[binance/binance-skills-hub receive.py](https://github.com/binance/binance-skills-hub/blob/3e13cce63e11233006ebc6f2bbaa3a24fb5a62e3/skills/binance/payment/receive.py)、[签名 common.py](https://github.com/binance/binance-skills-hub/blob/3e13cce63e11233006ebc6f2bbaa3a24fb5a62e3/skills/binance/payment/common.py)。
+二维码只是打开官方个人收款页，不会自动携带本站每单金额和备注。客户扫码或点击打开币安后，填写本站显示的两位金额并保留订单备注。付款页提供金额、UID、备注复制。订单的原收款链接存入既有 `qr_code` 字段，刷新或重开不受后续实例改动影响。过期、完成或取消后不再展示付款二维码。
 
-- `POST https://bpay.binanceapi.com/binancepay/openapi/user/c2c/createReceive`
-- JSON：`currency: USDT`、`amount: 订单完整金额字符串`、`description: 每单随机唯一备注`。
-- 签名串：毫秒时间戳、32 位随机 nonce、原始 JSON 请求体，各项以换行分隔并保留尾换行。HMAC-SHA512，十六进制大写。
-- Header：`BinancePay-Timestamp`、`BinancePay-Nonce`、`BinancePay-Certificate-SN`、`BinancePay-Signature`。
-- 响应要求 `status=SUCCESS`、`code=000000`，并核对 `data.currency`、`data.amount`、`data.shareLink`。本站按官方返回的 HTTPS `app.binance.com/uni-qr/` 链接渲染二维码，避免自行拼 UID/金额协议。当前严格要求响应返回币种与金额；账户未开放接口或响应缺少核验字段会拒绝新订单，需要按真实响应另行验收。
+查账使用 `GET /sapi/v1/pay/transactions`，HMAC-SHA256 签名。必须同时匹配 C2C、USDT、收款 UID、两位金额、原始时间窗和完整 `note`。同金额订单依靠随机唯一备注隔离；备注缺失或不一致时保持未确认，需要人工核对，绝不按金额猜测归属。
 
-收款链接保存到原订单，刷新/重开付款页不重新生成。配置了 Pay 凭据后，生成失败不会悄悄退回手工付款；未配置 Pay 凭据的实例仍保留 UID 手填模式。后台保护两组凭据，列表不回显。完成/过期/取消后隐藏二维码和付款按钮。
-
-该接口只创建收款请求，不发起付款、不代扣；付款仍由客户在币安 App 确认，到账依然通过 SAPI 流水核验。不能仅凭二维码创建成功给用户入账。Pay Key 与收款 UID 的账户一致性、实际扫码币种/金额和接口权限仍需真实账户验收。官方示例确认 createReceive 支持 description，第三方项目报告流水可返回 note，但 description → note 的精确回传尚未在目标账户验证。代码要求 note 完全匹配；若未回传，订单保留待核对，绝不仅按金额入账。用户提供的收款图及其中真实短链接不写入源码、文档或截图。
+协议调研：币安官方 [receive.py](https://github.com/binance/binance-skills-hub/blob/3e13cce63e11233006ebc6f2bbaa3a24fb5a62e3/skills/binance/payment/receive.py) 存在 `createReceive`，但它使用独立 Pay 权限，不能把普通只读 SAPI Key 当作有权调用。当前个人账户方案不调用此接口，也不配置 Pay 凭据。2026-12-08 从服务器对目标账户只读验证：权限只有 enableReading，账号及 Pay 流水均 HTTP 200，流水结构包含 note/orderId/transactionId；带备注转账的自动匹配仍待真实验证。真实凭据与收款码不写入 Git。
 
 ## 配置与付款示例图
 
@@ -51,7 +45,7 @@
 
 订单最长 60 分钟。后台沿用单实例周期任务，另有公平轮询的 UID 恢复批次；多节点共享原领导锁。每组凭据缓存流水 10 秒，满 100 条递归拆分时间窗，单轮最多 16 次查询；数据不完整时不入账。发现超过原订单时限的转账不自动匹配。
 
-在原有效期内付款、取消/过期后才被读取的订单可在创建后 23 小时内恢复。断网超出窗口或收到无法匹配的款项需人工核对。恢复窗口内保护原实例、UID、两组凭据和计价币种。
+在原有效期内付款、取消/过期后才被读取的订单可在创建后 23 小时内恢复。断网超出窗口或收到无法匹配的款项需人工核对。恢复窗口内保护原实例、UID、只读凭据和计价币种。
 
 数据库订单备注和流水核销具有永久唯一约束；删除订单也不会释放备注或流水。相同金额可以并发下单；无备注、备注被改动或与订单不一致时不自动入账，不按金额猜测归属。
 

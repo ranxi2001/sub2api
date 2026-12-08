@@ -53,8 +53,8 @@ func PaymentOrderBinanceDetails(order *dbent.PaymentOrder) *BinancePaymentDetail
 		Rate: psSnapshotStringValue(order.ProviderSnapshot["crypto_rate"]), QuotedAt: psSnapshotStringValue(order.ProviderSnapshot["rate_quoted_at"])}
 }
 
-// The payable amount uses cents. The independently random reference, sent as
-// createReceive.description, identifies the order even when amounts coincide.
+// The payable amount uses cents. A random reference in the transfer note
+// identifies the local order even when amounts coincide.
 func reserveBinancePaymentAmount(ctx context.Context, tx *dbent.Tx, order *dbent.PaymentOrder, cfg map[string]string) (*dbent.PaymentOrder, error) {
 	receiverID := strings.TrimSpace(cfg["receiverId"])
 	amount, err := decimal.NewFromString(psSnapshotStringValue(order.ProviderSnapshot["crypto_base_amount"]))

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import BinancePaymentView from '../BinancePaymentView.vue'
+import QRCode from 'qrcode'
 
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,fixture') } }))
 
@@ -16,7 +17,7 @@ const makeOrder = (status = 'PENDING') => ({
 })
 let wrapper: ReturnType<typeof mount> | undefined
 const open = () => { wrapper = mount(BinancePaymentView, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } }); return wrapper }
-beforeEach(() => { vi.useFakeTimers(); vi.resetAllMocks(); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
+beforeEach(() => { vi.useFakeTimers(); vi.resetAllMocks(); vi.mocked(QRCode.toDataURL).mockResolvedValue('data:image/png;base64,fixture'); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers() })
 
 describe('Binance payment', () => {
