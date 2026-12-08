@@ -107,10 +107,10 @@ func TestQQBotPriceQuoteDeepSeekAndLongContext(t *testing.T) {
 	peak := time.Date(2026, 10, 21, 2, 0, 0, 0, time.UTC)
 	lines, err := p.quotePriceLines(context.Background(), &g, "deepseek-v4-flash", r, 1, peak)
 	require.NoError(t, err)
-	require.Contains(t, strings.Join(lines, "\n"), "输入：0.300000")
+	require.Contains(t, strings.Join(lines, "\n"), "输入：2.000000")
 	lines, err = p.quotePriceLines(context.Background(), &g, "deepseek-v4-flash", r, 1, peak.Add(12*time.Hour))
 	require.NoError(t, err)
-	require.Contains(t, strings.Join(lines, "\n"), "输入：0.150000")
+	require.Contains(t, strings.Join(lines, "\n"), "输入：1.000000")
 	r = &ResolvedPricing{Mode: BillingModeToken, Source: PricingSourceChannel, BasePricing: &ModelPricing{InputPricePerToken: 1e-6, OutputPricePerToken: 2e-6, LongContextInputThreshold: 100, LongContextInputMultiplier: 2, LongContextOutputMultiplier: 3}, longContextPricingEnabled: true}
 	lines, err = p.quotePriceLines(context.Background(), &g, "custom", r, 1, peak)
 	require.NoError(t, err)
