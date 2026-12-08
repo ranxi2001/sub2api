@@ -554,6 +554,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/media-generation',
+    name: 'AdminMediaGeneration',
+    component: () => import('@/views/admin/MediaGenerationView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'mediaGeneration.title', descriptionKey: 'mediaGeneration.description' }
+  },
+  {
     path: '/admin/groups',
     name: 'AdminGroups',
     component: () => import('@/views/admin/GroupsView.vue'),
