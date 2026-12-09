@@ -102,6 +102,7 @@ describe('OKX UID provider form', () => {
     expect(getDefaultSupportedTypes('okx_pay')).toEqual(['okx_pay'])
     const fields = getProviderConfigFields('okx_pay', {})
     expect(fields.filter(f => f.sensitive).map(f => f.key)).toEqual(['apiKey', 'secretKey', 'passphrase', 'proxyUrl'])
+    expect(fields.find(f => f.key === 'proxyUrl')).toMatchObject({ optional: true, clearable: true })
     expect(fields.map(f => f.key)).toEqual(['orderTimeoutMinutes', 'currency', 'apiKey', 'secretKey', 'passphrase', 'receiverId', 'proxyUrl'])
   })
 })

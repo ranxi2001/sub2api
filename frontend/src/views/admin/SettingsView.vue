@@ -9192,7 +9192,7 @@
           <!-- Provider Management -->
           <BinanceUIDRateSettings
             v-if="form.payment_enabled && (form.payment_enabled_types.includes('binance_pay') || form.payment_enabled_types.includes('okx_pay'))"
-              :user-id="authStore.user?.id"
+            :user-id="authStore.user?.id"
             :notice-id="form.payment_enabled_types.includes('okx_pay') ? NEW_FEATURE_NOTICES.okxUIDPayment : NEW_FEATURE_NOTICES.binanceUIDPayment"
           />
           <BEpusdtManager
