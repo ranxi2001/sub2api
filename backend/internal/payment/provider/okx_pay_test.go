@@ -95,6 +95,8 @@ func TestOKXAuthenticatedCheckoutAndPolling(t *testing.T) {
 			require.Equal(t, "3", r.URL.Query().Get("type"))
 			require.Equal(t, "2", r.URL.Query().Get("state"))
 			require.Equal(t, "USDT", r.URL.Query().Get("ccy"))
+			require.NotEmpty(t, r.URL.Query().Get("after"))
+			require.NotEmpty(t, r.URL.Query().Get("before"))
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "0", "data": []okxReceipt{receipt}})
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)

@@ -231,7 +231,7 @@ func (b *OKXPay) readReceiptWindow(ctx context.Context, start, end int64, budget
 	*budget--
 	// before/after are exclusive timestamp bounds. Split full windows instead of
 	// advancing over a timestamp shared by multiple receipts.
-	params := url.Values{"ccy": {"USDT"}, "type": {"3"}, "state": {"2"}, "before": {strconv.FormatInt(start-1, 10)}, "after": {strconv.FormatInt(end+1, 10)}, "limit": {"100"}}
+	params := url.Values{"ccy": {"USDT"}, "type": {"3"}, "state": {"2"}, "after": {strconv.FormatInt(start-1, 10)}, "before": {strconv.FormatInt(end+1, 10)}, "limit": {"100"}}
 	var rows []okxReceipt
 	if err := b.request(ctx, "/api/v5/asset/deposit-history", params, true, &rows); err != nil {
 		return nil, err

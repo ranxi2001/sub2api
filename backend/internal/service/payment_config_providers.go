@@ -416,6 +416,9 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	if err != nil {
 		return nil, fmt.Errorf("load provider instance: %w", err)
 	}
+	if current.ProviderKey == payment.TypeOKXPay {
+		return s.updateOKXProviderInstance(ctx, id, req)
+	}
 	if current.ProviderKey != payment.TypeBinancePay {
 		return s.updateProviderInstance(ctx, id, req, current)
 	}
@@ -727,6 +730,9 @@ func (s *PaymentConfigService) DeleteProviderInstance(ctx context.Context, id in
 	current, err := s.entClient.PaymentProviderInstance.Get(ctx, id)
 	if err != nil {
 		return err
+	}
+	if current.ProviderKey == payment.TypeOKXPay {
+		return s.deleteOKXProviderInstance(ctx, id)
 	}
 	if current.ProviderKey != payment.TypeBinancePay {
 		return s.deleteProviderInstance(ctx, id)

@@ -297,6 +297,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		}
 	}
 	if req.PaymentType == payment.TypeOKXPay {
+		if sel != nil && sel.ProviderKey == payment.TypeOKXPay {
+			if err := s.validateOKXSelectionInTx(ctx, tx, req, sel); err != nil {
+				return nil, err
+			}
+		}
 		if err := lockOKXOrderUser(ctx, tx, req.UserID); err != nil {
 			return nil, err
 		}
