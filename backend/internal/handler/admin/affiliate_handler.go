@@ -414,15 +414,8 @@ func (h *AffiliateHandler) WithdrawQuota(c *gin.Context) {
 		return
 	}
 
-	result, err := h.affiliateService.AdminWithdrawQuota(c.Request.Context(), userID, req.Amount, c.GetHeader("Idempotency-Key"))
-	if err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
-	if result != nil && result.Replayed {
-		c.Header("X-Idempotency-Replayed", "true")
-	}
-	response.Success(c, result)
+	_, err = h.affiliateService.AdminWithdrawQuota(c.Request.Context(), userID, req.Amount, c.GetHeader("Idempotency-Key"))
+	response.ErrorFrom(c, err)
 }
 
 // ListInviteRecords returns all inviter-invitee relationships.

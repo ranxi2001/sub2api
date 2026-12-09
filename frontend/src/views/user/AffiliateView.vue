@@ -44,7 +44,7 @@
           </div>
         </div>
 
-        <div class="card p-6">
+        <div v-if="showRechargeRebate || showAgentPanel" class="card p-6">
           <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t(showAgentPanel ? 'agentReseller.title' : 'affiliate.title') }}</h3>
           <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t(showAgentPanel ? 'agentReseller.description' : 'affiliate.description') }}</p>
 

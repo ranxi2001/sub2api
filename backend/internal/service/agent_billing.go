@@ -61,6 +61,17 @@ func prepareAgentUsageBilling(ctx context.Context, requestID string, usage *Usag
 		details.Multiplier *= snapshot.SellMultiplier
 		details.ImageMinimumCharge *= snapshot.SellMultiplier
 		details.ImageMinimumChargeAdjustment *= snapshot.SellMultiplier
+		if details.ProbePenalty != nil {
+			penalty := *details.ProbePenalty
+			penalty.ActualCost = snapshot.CustomerCost
+			penalty.MinimumCharge = snapshot.CustomerCost
+			penalty.Adjustment = QuantizeUsageBillingAmount(snapshot.CustomerCost - QuantizeUsageBillingAmount(details.TotalCost*details.Multiplier))
+			penalty.OutputTokenPrice *= snapshot.SellMultiplier
+			if snapshot.SellMultiplier == 0 {
+				penalty.BillingOutputTokens = penalty.OriginalOutputTokens
+			}
+			details.ProbePenalty = &penalty
+		}
 		usage.CustomerCostDetails = &details
 	}
 	return nil
@@ -86,7 +97,7 @@ func (s *APIKeyService) CaptureAgentBillingTerms(ctx context.Context, userID, gr
 }
 
 func agentQuotedCost(key *APIKey, base float64) float64 {
-	if key != nil && key.AgentPricing != nil {
+	if key != nil && key.AgentPricing != nil && key.GroupID != nil && *key.GroupID == key.AgentPricing.GroupID {
 		return QuantizeUsageBillingAmount(QuantizeUsageBillingAmount(base) * key.AgentPricing.SellMultiplier)
 	}
 	return base

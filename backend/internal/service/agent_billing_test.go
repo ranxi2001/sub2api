@@ -89,3 +89,15 @@ func TestAgentFinalPricingHandlesZeroAndMediaMinimum(t *testing.T) {
 		require.InDelta(t, cost.ActualCost, usage.AgentPricing.PurchaseAmount+usage.AgentPricing.CommissionAmount, 1e-12)
 	}
 }
+
+func TestAgentPriceKeepsPenaltyReceiptConsistent(t *testing.T) {
+	gid := int64(7)
+	original := &ProbePenaltyReceipt{ActualCost: 10, MinimumCharge: 10, Adjustment: 4, OriginalOutputTokens: 2, BillingOutputTokens: 6, OutputTokenPrice: 1}
+	details := &CustomerCostDetails{Version: 4, TotalCost: 6, Multiplier: 1, ActualCost: 10, ProbePenalty: original}
+	usage := &UsageLog{GroupID: &gid, RateMultiplier: 1, CustomerCostDetails: details, AgentPricing: &AgentBillingSnapshot{AgentUserID: 9, GroupID: gid, PurchaseMultiplier: .7, SellMultiplier: .9}}
+	params := &postUsageBillingParams{Cost: &CostBreakdown{ActualCost: 10}, User: &User{ID: 11}, APIKey: &APIKey{ID: 13}}
+	require.NoError(t, prepareAgentUsageBilling(context.Background(), "penalty", usage, params, &billingDeps{}))
+	require.Equal(t, 9.0, usage.CustomerCostDetails.ProbePenalty.ActualCost)
+	require.Equal(t, 3.6, usage.CustomerCostDetails.ProbePenalty.Adjustment)
+	require.Equal(t, 10.0, original.ActualCost, "do not mutate the original receipt")
+}
