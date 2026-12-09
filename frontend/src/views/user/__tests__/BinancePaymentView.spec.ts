@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import BinancePaymentView from '../BinancePaymentView.vue'
 import QRCode from 'qrcode'
+import { RouterLinkStub } from '@vue/test-utils'
 
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,fixture') } }))
 
@@ -16,11 +17,19 @@ const makeOrder = (status = 'PENDING') => ({
   binance_pay: { receiver_id: '123456', exact_amount: '10.00', reference:'S2fixture', receive_link: 'https://app.binance.com/uni-qr/fixture' }
 })
 let wrapper: ReturnType<typeof mount> | undefined
-const open = () => { wrapper = mount(BinancePaymentView, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } }); return wrapper }
+const open = () => { wrapper = mount(BinancePaymentView, { global: { stubs: { RouterLink: RouterLinkStub } } }); return wrapper }
 beforeEach(() => { vi.useFakeTimers(); vi.resetAllMocks(); vi.mocked(QRCode.toDataURL).mockResolvedValue('data:image/png;base64,fixture'); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers() })
 
 describe('Binance payment', () => {
+  it.each(['PENDING', 'COMPLETED', 'EXPIRED'])('returns to recharge without the missing /payment route for %s', async (status) => {
+    mocks.getOrder.mockResolvedValue({ data: makeOrder(status) })
+    const view = open(); await flushPromises()
+    const links = view.findAllComponents(RouterLinkStub)
+    expect(links[0].props('to')).toEqual({ name: 'PurchaseSubscription' })
+    expect(view.find('[data-testid="binance-back-to-dashboard"]').exists()).toBe(status === 'COMPLETED')
+    if (status === 'COMPLETED') expect(links[1].props('to')).toEqual({ name: 'Dashboard' })
+  })
   it('displays two decimals and stops polling after crediting', async () => {
     const view = open(); await flushPromises()
     expect(view.get('[data-testid="binance-exact-amount"]').text()).toContain('10.00')

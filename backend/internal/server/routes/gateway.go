@@ -710,15 +710,8 @@ func getGroupPlatform(c *gin.Context) string {
 // isOpenAICompatibleGatewayFamilyPlatform 报告单个平台是否经 OpenAI 网关转发
 // （openai/grok/国产 OpenAI 兼容供应商/OpenCode Go/Ollama Cloud）。
 func isOpenAICompatibleGatewayFamilyPlatform(platform string) bool {
-	switch platform {
-	case service.PlatformOpenAI, service.PlatformGrok,
-		service.PlatformKimi, service.PlatformZhipu, service.PlatformDeepseek,
-		service.PlatformMiniMax, service.PlatformOpenCodeGo, service.PlatformOllamaCloud:
-		// 国产 OpenAI 兼容供应商与 openai/grok 一样经 OpenAI 网关转发。
-		return true
-	default:
-		return false
-	}
+	return platform == service.PlatformOpenAI || platform == service.PlatformGrok ||
+		service.IsMultiProtocolAPIKeyProvider(platform)
 }
 
 // compositePoolCandidatePlatforms 返回 composite 账号池请求的候选平台集合；
@@ -811,14 +804,16 @@ func dispatchOpenAICompatibleCountTokens(c *gin.Context, compatibleHandler, grok
 		genericHandler(c)
 		return
 	}
-	switch getGroupPlatform(c) {
-	case service.PlatformOpenAI, service.PlatformKimi, service.PlatformZhipu, service.PlatformDeepseek, service.PlatformMiniMax, service.PlatformOpenCodeGo, service.PlatformOllamaCloud:
-		compatibleHandler(c)
-	case service.PlatformGrok:
+	platform := getGroupPlatform(c)
+	if platform == service.PlatformGrok {
 		grokHandler(c)
-	default:
-		genericHandler(c)
+		return
 	}
+	if isOpenAICompatibleGatewayFamilyPlatform(platform) {
+		compatibleHandler(c)
+		return
+	}
+	genericHandler(c)
 }
 
 func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver, geminiOwner ...func(*gin.Context, string) (int64, error)) gin.HandlerFunc {

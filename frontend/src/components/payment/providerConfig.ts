@@ -65,6 +65,7 @@ export const BEPUSDT_TRADE_TYPES: TypeOption[] = [
 /** Maps provider key → available payment types. */
 export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
   binance_pay: ['binance_pay'],
+  okx_pay: ['okx_pay'],
   bepusdt: BEPUSDT_TRADE_TYPES.map(method => method.value),
   easypay: ['alipay', 'wxpay'],
   alipay: ['alipay'],
@@ -77,7 +78,7 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
 export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
 
 /** Fixed display order for user-facing payment methods */
-export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex', 'binance_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
+export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex', 'binance_pay', 'okx_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
 
 export function getDefaultSupportedTypes(providerKey: string): string[] {
   return providerKey === 'bepusdt' ? ['usdt.bep20'] : [...(PROVIDER_SUPPORTED_TYPES[providerKey] || [])]
@@ -160,11 +161,21 @@ export const PROVIDER_CALLBACK_PATHS: Record<string, CallbackPaths> = {
 
 /** Per-provider config fields (excludes notifyUrl/returnUrl which are handled separately). */
 export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
+  okx_pay: [
+    { key: 'orderTimeoutMinutes', label: '', sensitive: false, defaultValue: '5', hintKey: 'admin.settings.payment.okxTimeoutHint' },
+    { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
+    { key: 'apiKey', label: 'API Key', sensitive: true },
+    { key: 'secretKey', label: 'API Secret', sensitive: true },
+    { key: 'passphrase', label: 'API Passphrase', sensitive: true },
+    { key: 'receiverId', label: 'OKX UID', sensitive: false },
+    { key: 'proxyUrl', label: '', sensitive: true, optional: true, clearable: true, hintKey: 'admin.settings.payment.okxProxyHint' },
+  ],
   binance_pay: [
     { key: 'orderTimeoutMinutes', label: '', sensitive: false, defaultValue: '5', hintKey: 'admin.settings.payment.binanceTimeoutHint' },
     { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
     { key: 'apiKey', label: 'API Key', sensitive: true },
     { key: 'secretKey', label: 'API Secret', sensitive: true },
+    { key: 'proxyUrl', label: '', sensitive: true, optional: true, clearable: true, hintKey: 'admin.settings.payment.binanceProxyHint' },
     { key: 'receiverId', label: 'Binance UID', sensitive: false },
     { key: 'receiveLink', label: '', sensitive: false, optional: true, hintKey: 'admin.settings.payment.binanceReceiveHint' },
   ],

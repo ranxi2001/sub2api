@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"sort"
 	"strconv"
 	"strings"
@@ -1663,8 +1664,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			})
 		}
 
-		selectionOrder := make([]accountWithLoad, 0, len(available))
+		selectionOrder := available
 		if requireCompact {
+			selectionOrder = make([]accountWithLoad, 0, len(available))
 			appendTier := func(out []accountWithLoad, tier int) []accountWithLoad {
 				for _, item := range available {
 					if openAICompactSupportTier(item.account) == tier {
@@ -1678,8 +1680,15 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			// tier 0 候选作为兜底追加：DB recheck 时若发现 cache tier 0 实际
 			// 已升级为 1/2（探测刚跑完，cache 尚未刷新），仍可正常命中。
 			selectionOrder = appendTier(selectionOrder, 0)
-		} else {
-			selectionOrder = append(selectionOrder, available...)
+		} else if platform == PlatformOpenAI && useUpstreamTokenCost && !rateOrder.enabled && !openAICompositePoolActive(ctx) {
+			// Apply weighted selection when no rate-based or composite scheduling is active.
+			// This promotes one account based on configured pool weights while preserving
+			// the existing priority/health/load order for subsequent fallback attempts.
+			draw := rand.IntN
+			if override, ok := ctx.Value(openAIPoolWeightDrawKey{}).(func(int) int); ok && override != nil {
+				draw = override
+			}
+			preferWeightedOpenAIAccount(ctx, selectionOrder, feedback, draw)
 		}
 
 		for _, item := range selectionOrder {

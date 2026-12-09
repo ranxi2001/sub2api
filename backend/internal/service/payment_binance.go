@@ -248,6 +248,13 @@ type BinanceCustomerPaymentDetails struct {
 }
 
 func PaymentOrderBinanceCustomerDetails(order *dbent.PaymentOrder) *BinanceCustomerPaymentDetails {
+	// Binance returns PayURL only after account/permission validation, and the
+	// create path persists it after that call succeeds. The snapshot alone is
+	// written before validation. Keep verified history visible for recovery,
+	// regardless of the order's current status.
+	if order == nil || strings.TrimSpace(psStringValue(order.PayURL)) == "" {
+		return nil
+	}
 	d := PaymentOrderBinanceDetails(order)
 	if d == nil {
 		return nil

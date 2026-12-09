@@ -9120,6 +9120,11 @@
                         :user-id="authStore.user?.id"
                       />
                       <NewFeatureBadge
+                        v-if="pt.value === 'okx_pay'"
+                        :notice-id="NEW_FEATURE_NOTICES.okxUIDPayment"
+                        :user-id="authStore.user?.id"
+                      />
+                      <NewFeatureBadge
                         v-if="pt.value === 'bepusdt'"
                         :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
                         :user-id="authStore.user?.id"
@@ -9194,8 +9199,9 @@
 
           <!-- Provider Management -->
           <BinanceUIDRateSettings
-            v-if="form.payment_enabled && form.payment_enabled_types.includes('binance_pay')"
+            v-if="form.payment_enabled && (form.payment_enabled_types.includes('binance_pay') || form.payment_enabled_types.includes('okx_pay'))"
             :user-id="authStore.user?.id"
+            :notice-id="form.payment_enabled_types.includes('okx_pay') ? NEW_FEATURE_NOTICES.okxUIDPayment : NEW_FEATURE_NOTICES.binanceUIDPayment"
           />
           <BEpusdtManager
             v-if="form.payment_enabled && form.payment_enabled_types.includes('bepusdt')"
@@ -13626,6 +13632,7 @@ async function saveBetaPolicySettings() {
 
 const allPaymentTypes = computed(() => [
   { value: "binance_pay", label: t("admin.settings.payment.providerBinancePay") },
+  { value: "okx_pay", label: t("admin.settings.payment.providerOKXPay") },
   { value: "bepusdt", label: t("admin.settings.payment.providerBEpusdt") },
   { value: "easypay", label: t("payment.methods.easypay") },
   { value: "alipay", label: t("payment.methods.alipay") },
@@ -13687,6 +13694,7 @@ const providerDialogRef = ref<InstanceType<
 
 const providerKeyOptions = computed(() => [
   { value: "binance_pay", label: t("admin.settings.payment.providerBinancePay") },
+  { value: "okx_pay", label: t("admin.settings.payment.providerOKXPay") },
   { value: "bepusdt", label: t("admin.settings.payment.providerBEpusdt") },
   { value: "easypay", label: t("admin.settings.payment.providerEasypay") },
   { value: "alipay", label: t("admin.settings.payment.providerAlipay") },
