@@ -116,6 +116,10 @@ jobs:
           redis-server --version
       - name: Unit tests with timings
         run: python3 .github/ci/go_tests.py unit --shard ${{ matrix.shard }} --total ${{ strategy.job-total }} --output "$RUNNER_TEMP/go-test-results"
+      - name: Binance receipt cache regressions with race detection
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go test -race -tags=unit ./internal/payment/provider -run '^TestBinanceReceiptCache' -count=1 -v -timeout=2m
       - name: Upload unit test timings
         if: always()
         uses: actions/upload-artifact@v4

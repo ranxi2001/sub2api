@@ -167,33 +167,76 @@ func (b *BinancePay) request(ctx context.Context, path string, params url.Values
 // A bounded, per-credential cache combines polling from the worker and open
 // checkouts. Failed requests are cached briefly as well to respect rate limits.
 type binanceReceiptCache struct {
+	// refs includes callers waiting for mu and is protected by the store mutex.
+	refs  int
 	mu    sync.Mutex
 	until time.Time
 	rows  []binanceReceipt
 	err   error
 }
 
-var binanceReceiptCaches = struct {
+type binanceReceiptCacheStore struct {
 	sync.Mutex
 	entries map[[32]byte]*binanceReceiptCache
-}{entries: make(map[[32]byte]*binanceReceiptCache)}
+	now     func() time.Time
+}
 
-func (b *BinancePay) recentReceipts(ctx context.Context) ([]binanceReceipt, error) {
+var binanceReceiptCaches = binanceReceiptCacheStore{
+	entries: make(map[[32]byte]*binanceReceiptCache),
+	now:     time.Now,
+}
+
+func (c *binanceReceiptCacheStore) acquire(b *BinancePay) (*binanceReceiptCache, error) {
 	key := sha256.Sum256([]byte(b.apiBase + "\x00" + b.proxyURL + "\x00" + b.apiKey + "\x00" + b.secretKey))
-	binanceReceiptCaches.Lock()
-	cache := binanceReceiptCaches.entries[key]
+	c.Lock()
+	defer c.Unlock()
+	cache := c.entries[key]
 	if cache == nil {
-		if len(binanceReceiptCaches.entries) >= 128 {
-			binanceReceiptCaches.Unlock()
-			return nil, fmt.Errorf("too many Binance Pay credentials loaded; restart after credential cleanup")
+		if len(c.entries) >= 128 {
+			now := c.now()
+			for key, entry := range c.entries {
+				// With no references, no caller can read or update until.
+				// Release publishes the last update under this same mutex.
+				if entry.refs == 0 && !now.Before(entry.until) {
+					delete(c.entries, key)
+				}
+			}
+			if len(c.entries) >= 128 {
+				return nil, fmt.Errorf("binance pay receipt cache is full; retry after cached requests expire")
+			}
 		}
 		cache = &binanceReceiptCache{}
-		binanceReceiptCaches.entries[key] = cache
+		c.entries[key] = cache
 	}
-	binanceReceiptCaches.Unlock()
+	// Pin before dropping the store lock, including the gap before cache.mu.Lock.
+	cache.refs++
+	return cache, nil
+}
+
+func (c *binanceReceiptCacheStore) release(cache *binanceReceiptCache) {
+	c.Lock()
+	cache.refs--
+	c.Unlock()
+}
+
+func (b *BinancePay) recentReceipts(ctx context.Context) ([]binanceReceipt, error) {
+	return binanceReceiptCaches.recentReceipts(ctx, b)
+}
+
+func (c *binanceReceiptCacheStore) recentReceipts(ctx context.Context, b *BinancePay) ([]binanceReceipt, error) {
+	cache, err := c.acquire(b)
+	if err != nil {
+		return nil, err
+	}
+	defer c.release(cache)
+	return cache.recentReceipts(ctx, b, c.now)
+}
+
+// The caller must retain a store reference until this method returns.
+func (cache *binanceReceiptCache) recentReceipts(ctx context.Context, b *BinancePay, now func() time.Time) ([]binanceReceipt, error) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if time.Now().Before(cache.until) {
+	if now().Before(cache.until) {
 		return cache.rows, cache.err
 	}
 	var clock struct {
@@ -208,7 +251,7 @@ func (b *BinancePay) recentReceipts(ctx context.Context) ([]binanceReceipt, erro
 		budget := 16
 		rows, err = b.readReceiptWindow(ctx, clock.ServerTime-24*60*60*1000, clock.ServerTime, &budget)
 	}
-	cache.rows, cache.err, cache.until = rows, err, time.Now().Add(10*time.Second)
+	cache.rows, cache.err, cache.until = rows, err, now().Add(10*time.Second)
 	return rows, err
 }
 
