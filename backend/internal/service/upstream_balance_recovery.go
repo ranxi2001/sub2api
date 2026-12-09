@@ -22,7 +22,10 @@ func upstreamBillingProbeCollectible(a *Account) bool {
 }
 
 type upstreamBalanceFailureWriter interface {
-	SetUpstreamBalanceError(context.Context, *Account) error
+	// SetUpstreamBalanceError reports whether this observation changed the
+	// current account. Stale identity/state is a successful no-op (false, nil);
+	// only an applied, committed write may publish a runtime scheduling block.
+	SetUpstreamBalanceError(context.Context, *Account) (bool, error)
 }
 
 func (s *RateLimitService) handleUpstreamBalance403(ctx context.Context, a *Account, body []byte) bool {
@@ -37,9 +40,9 @@ func (s *RateLimitService) handleUpstreamBalance403(ctx context.Context, a *Acco
 	if !ok {
 		return false
 	}
-	if err := writer.SetUpstreamBalanceError(ctx, a); err != nil {
+	if applied, err := writer.SetUpstreamBalanceError(ctx, a); err != nil {
 		slog.Warn("upstream_balance_block_failed", "account_id", a.ID, "error", err)
-	} else {
+	} else if applied {
 		s.notifyAccountSchedulingBlocked(a, time.Time{}, "upstream_balance_exhausted")
 	}
 	return true

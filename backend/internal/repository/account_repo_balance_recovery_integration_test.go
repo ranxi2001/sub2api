@@ -22,6 +22,98 @@ func recoveryBalanceSnapshot() *service.UpstreamBillingProbeSnapshot {
 	}}
 }
 
+func TestSetUpstreamBalanceErrorRejectsStaleRequestIdentity(t *testing.T) {
+	for _, scenario := range []string{
+		"fresh direct 403", "fresh proxied 403", "proxy ID changed",
+		"proxy protocol changed", "proxy host changed", "proxy port changed",
+		"proxy username changed", "proxy password changed", "proxy status changed",
+		"proxy added", "proxy removed", "manual pause", "credentials changed",
+		"platform changed", "type changed", "new auth error",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			tx := testEntTx(t)
+			ctx := dbent.NewTxContext(context.Background(), tx)
+			repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+			proxy := mustCreateProxy(t, tx.Client(), &service.Proxy{
+				Name: "balance-proxy", Protocol: "http", Host: "old.example", Port: 8080,
+				Username: "old-user", Password: "old-pass",
+			})
+			a := &service.Account{
+				Name: "balance-request", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Credentials: map[string]any{"api_key": "fixture-key", "base_url": "https://relay.example"},
+				Extra:       map[string]any{service.UpstreamBillingProbeEnabledExtraKey: false},
+			}
+			if scenario != "fresh direct 403" && scenario != "proxy added" {
+				a.ProxyID = &proxy.ID
+			}
+			a = mustCreateAccount(t, tx.Client(), a)
+			inFlight, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+
+			switch scenario {
+			case "proxy ID changed":
+				next := mustCreateProxy(t, tx.Client(), &service.Proxy{Name: "replacement-proxy"})
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetProxyID(next.ID).Exec(ctx))
+			case "proxy protocol changed":
+				require.NoError(t, tx.Client().Proxy.UpdateOneID(proxy.ID).SetProtocol("socks5").Exec(ctx))
+			case "proxy host changed":
+				require.NoError(t, tx.Client().Proxy.UpdateOneID(proxy.ID).SetHost("new.example").Exec(ctx))
+			case "proxy port changed":
+				require.NoError(t, tx.Client().Proxy.UpdateOneID(proxy.ID).SetPort(9090).Exec(ctx))
+			case "proxy username changed":
+				require.NoError(t, tx.Client().Proxy.UpdateOneID(proxy.ID).SetUsername("new-user").Exec(ctx))
+			case "proxy password changed":
+				require.NoError(t, tx.Client().Proxy.UpdateOneID(proxy.ID).SetPassword("new-pass").Exec(ctx))
+			case "proxy status changed":
+				require.NoError(t, tx.Client().Proxy.UpdateOneID(proxy.ID).SetStatus(service.StatusDisabled).Exec(ctx))
+			case "proxy added":
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetProxyID(proxy.ID).Exec(ctx))
+			case "proxy removed":
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).ClearProxyID().Exec(ctx))
+			case "manual pause":
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetSchedulable(false).Exec(ctx))
+			case "credentials changed":
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetCredentials(map[string]any{
+					"api_key": "rotated-key", "base_url": "https://relay.example",
+				}).Exec(ctx))
+			case "platform changed":
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetPlatform(service.PlatformAnthropic).Exec(ctx))
+			case "type changed":
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetType(service.AccountTypeOAuth).Exec(ctx))
+			case "new auth error":
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetStatus(service.StatusError).
+					SetErrorMessage("Authentication failed (401)").Exec(ctx))
+			}
+			before, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+			var beforeEvents int
+			require.NoError(t, scanSingleRow(ctx, tx, "SELECT COUNT(*) FROM scheduler_outbox WHERE account_id = $1", []any{a.ID}, &beforeEvents))
+
+			applied, err := repo.SetUpstreamBalanceError(ctx, inFlight)
+
+			require.NoError(t, err)
+			wantApplied := scenario == "fresh direct 403" || scenario == "fresh proxied 403"
+			require.Equal(t, wantApplied, applied)
+			got, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+			var afterEvents int
+			require.NoError(t, scanSingleRow(ctx, tx, "SELECT COUNT(*) FROM scheduler_outbox WHERE account_id = $1", []any{a.ID}, &afterEvents))
+			if wantApplied {
+				require.Equal(t, service.StatusError, got.Status)
+				require.Equal(t, service.UpstreamBalanceExhaustedError, got.ErrorMessage)
+				require.True(t, got.Schedulable)
+				require.False(t, got.IsSchedulable())
+				require.Equal(t, before.Credentials, got.Credentials)
+				require.Equal(t, before.ProxyID, got.ProxyID)
+				require.Equal(t, beforeEvents+1, afterEvents)
+			} else {
+				require.Equal(t, before, got, "stale 403 must preserve the current account and proxy")
+				require.Equal(t, beforeEvents, afterEvents, "a skipped observation must not publish an outbox event")
+			}
+		})
+	}
+}
+
 func TestUpstreamBalanceRecoveryPreservesAdministrativeAndNewerState(t *testing.T) {
 	for _, scenario := range []string{"recover", "manual pause before error", "manual pause during probe", "new auth error", "new balance error", "disabled", "expired", "credentials changed", "stale positive", "other cooldown"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -35,7 +127,9 @@ func TestUpstreamBalanceRecoveryPreservesAdministrativeAndNewerState(t *testing.
 			if scenario == "manual pause before error" {
 				require.NoError(t, repo.SetSchedulable(ctx, a.ID, false))
 			}
-			require.NoError(t, repo.SetUpstreamBalanceError(ctx, a))
+			applied, err := repo.SetUpstreamBalanceError(ctx, a)
+			require.NoError(t, err)
+			require.Equal(t, scenario != "manual pause before error", applied)
 			observed, err := repo.GetByID(ctx, a.ID)
 			require.NoError(t, err)
 			if scenario == "manual pause before error" {
@@ -52,7 +146,9 @@ func TestUpstreamBalanceRecoveryPreservesAdministrativeAndNewerState(t *testing.
 			case "new auth error":
 				require.NoError(t, repo.SetError(ctx, a.ID, "Authentication failed (401)"))
 			case "new balance error":
-				require.NoError(t, repo.SetUpstreamBalanceError(ctx, observed))
+				applied, err = repo.SetUpstreamBalanceError(ctx, observed)
+				require.NoError(t, err)
+				require.True(t, applied)
 			case "disabled":
 				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetStatus(service.StatusDisabled).Exec(ctx))
 			case "expired":
@@ -105,7 +201,9 @@ func TestUpstreamBalanceRecoveryOrdinaryEditPreservesCurrentIntent(t *testing.T)
 		require.NoError(t, repo.SetSchedulable(ctx, a.ID, true))
 		stale, err := repo.GetByID(ctx, a.ID)
 		require.NoError(t, err)
-		require.NoError(t, repo.SetUpstreamBalanceError(ctx, stale))
+		applied, err := repo.SetUpstreamBalanceError(ctx, stale)
+		require.NoError(t, err)
+		require.True(t, applied)
 		if pause {
 			require.NoError(t, repo.SetSchedulable(ctx, a.ID, false))
 		}
@@ -164,7 +262,9 @@ func TestNewAPIUpstreamBalanceRecoveryAndManualPause(t *testing.T) {
 		auth := NewNewAPIAuthorizationRepository(integrationDB)
 		require.NoError(t, auth.Save(ctx, &service.NewAPISiteAuthorization{SiteURL: site, UserID: 7, Ciphertext: "fixture-encrypted"}, []service.NewAPIBindingSave{{Account: a, TokenID: 3, Group: "default"}}))
 		repo := newAccountRepositoryWithSQL(testEntClient(t), integrationDB, nil)
-		require.NoError(t, repo.SetUpstreamBalanceError(ctx, a))
+		applied, err := repo.SetUpstreamBalanceError(ctx, a)
+		require.NoError(t, err)
+		require.True(t, applied)
 		observed, err := repo.GetByID(ctx, a.ID)
 		require.NoError(t, err)
 		binding, err := auth.GetBinding(ctx, a.ID)

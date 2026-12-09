@@ -15,13 +15,47 @@ import (
 
 type balanceFailureRepo struct {
 	rateLimitAccountRepoStub
-	balanceCalls int
-	balanceErr   error
+	balanceCalls   int
+	balanceApplied bool
+	balanceErr     error
 }
 
-func (r *balanceFailureRepo) SetUpstreamBalanceError(context.Context, *Account) error {
+func (r *balanceFailureRepo) SetUpstreamBalanceError(context.Context, *Account) (bool, error) {
 	r.balanceCalls++
-	return r.balanceErr
+	return r.balanceApplied, r.balanceErr
+}
+
+func TestUpstreamBalance403NotifiesOnlyAppliedWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		applied bool
+		err     error
+		blocks  int
+	}{
+		{name: "fresh 403 committed", applied: true, blocks: 1},
+		{name: "stale identity or ineligible state"},
+		{name: "write or commit failed", err: errors.New("write failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &balanceFailureRepo{balanceApplied: tc.applied, balanceErr: tc.err}
+			blocker := &runtimeBlockRecorder{}
+			s := &RateLimitService{accountRepo: repo, runtimeBlocker: blocker}
+			a := &Account{ID: 1, Type: AccountTypeAPIKey, Platform: PlatformAnthropic,
+				Credentials: map[string]any{"base_url": "https://relay.example"}}
+
+			require.True(t, s.HandleUpstreamError(context.Background(), a, http.StatusForbidden, nil,
+				[]byte(`{"error":{"code":"insufficient_balance"}}`)))
+			require.Equal(t, 1, repo.balanceCalls)
+			require.Zero(t, repo.setErrorCalls, "a skipped observation must not fall through to a permanent error")
+			require.Len(t, blocker.accounts, tc.blocks)
+			require.Empty(t, blocker.clearedIDs)
+			if tc.blocks > 0 {
+				require.Same(t, a, blocker.accounts[0])
+				require.True(t, blocker.until[0].IsZero())
+				require.Equal(t, "upstream_balance_exhausted", blocker.reasons[0])
+			}
+		})
+	}
 }
 
 func TestUpstreamBalance403Classification(t *testing.T) {
