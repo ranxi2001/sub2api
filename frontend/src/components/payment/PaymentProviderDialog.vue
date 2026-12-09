@@ -183,6 +183,7 @@
             <label class="input-label">
               {{ field.label }}
               <NewFeatureBadge v-if="field.key === 'refundSuccessCode' && userId != null" :notice-id="NEW_FEATURE_NOTICES.easyPayRefundSuccessCode" :user-id="userId" />
+              <NewFeatureBadge v-if="field.key === 'proxyUrl' && userId != null" :notice-id="NEW_FEATURE_NOTICES.binanceUIDPaymentProxy" :user-id="userId" />
               <span v-if="field.optional" class="text-xs text-gray-400">({{ t('common.optional') }})</span>
               <span v-else class="text-red-500"> *</span>
             </label>
@@ -204,11 +205,13 @@
                 v-model="config[field.key]"
                 class="input pr-10"
                 autocomplete="new-password"
+                :aria-label="field.label"
                 data-1p-ignore
                 data-lpignore="true"
                 data-bwignore="true"
                 spellcheck="false"
                 :placeholder="editing ? t('admin.accounts.leaveEmptyToKeep') : (field.defaultValue || '')"
+                @input="clearedConfigFields[field.key] = false"
               />
               <button
                 type="button"
@@ -235,6 +238,10 @@
             <p v-if="field.hintKey" class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
               {{ t(field.hintKey) }}
             </p>
+            <label v-if="field.clearable && field.sensitive && editing" class="mt-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <input v-model="clearedConfigFields[field.key]" type="checkbox" :data-testid="`clear-${field.key}`" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+              {{ t('admin.settings.payment.clearSavedProxy') }}
+            </label>
           </div>
         </div>
 
@@ -469,6 +476,7 @@ const form = reactive({
   allow_user_refund: false,
 })
 const config = reactive<Record<string, string>>({})
+const clearedConfigFields = reactive<Record<string, boolean>>({})
 const limits = reactive<Record<string, Record<string, number>>>({})
 const notifyBaseUrl = ref('')
 const returnBaseUrl = ref('')
@@ -702,6 +710,7 @@ function onKeyChange() {
 
 function clearConfig() {
   Object.keys(config).forEach(k => delete config[k])
+  Object.keys(clearedConfigFields).forEach(k => delete clearedConfigFields[k])
   Object.keys(limits).forEach(k => delete limits[k])
   Object.keys(visibleFields).forEach(k => delete visibleFields[k])
   notifyBaseUrl.value = ''
@@ -827,12 +836,15 @@ function handleSave() {
   for (const [k, v] of Object.entries(config)) {
     if (form.provider_key === 'bepusdt' && config.mode === 'embedded' && ['apiBase', 'apiToken'].includes(k)) continue
     if (!v || !v.trim()) {
-      if (clearableConfigKeys.has(k)) {
+      if (clearableConfigKeys.has(k) && !(PROVIDER_CONFIG_FIELDS[form.provider_key] || []).some(field => field.key === k && field.sensitive)) {
         filteredConfig[k] = ''
       }
       continue
     }
     filteredConfig[k] = v
+  }
+  for (const field of PROVIDER_CONFIG_FIELDS[form.provider_key] || []) {
+    if (field.clearable && clearedConfigFields[field.key]) filteredConfig[field.key] = ''
   }
   if (form.provider_key === 'easypay') {
     filteredConfig.customMethods = serializeEasyPayCustomMethods(normalizedEasyPayCustomMethods())

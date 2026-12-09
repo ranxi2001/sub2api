@@ -150,7 +150,7 @@ const bepusdtOrderRecoveryWindow = 3 * time.Hour
 // Key matching is case-insensitive. Non-listed keys (e.g. appId, notifyUrl,
 // stripe publishableKey) are returned in plaintext by the admin GET API.
 var providerSensitiveConfigFields = map[string]map[string]struct{}{
-	payment.TypeBinancePay: {"apikey": {}, "secretkey": {}},
+	payment.TypeBinancePay: {"apikey": {}, "secretkey": {}, "proxyurl": {}},
 	payment.TypeBEpusdt:    {"apitoken": {}},
 	payment.TypeEasyPay:    {"pkey": {}},
 	payment.TypeAlipay:     {"privatekey": {}, "publickey": {}, "alipaypublickey": {}},
@@ -171,6 +171,12 @@ var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypeWxpay:      {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
 	payment.TypeStripe:     {"secretkey": {}, "webhooksecret": {}, "currency": {}},
 	payment.TypeAirwallex:  {"clientid": {}, "apikey": {}, "webhooksecret": {}, "apibase": {}, "accountid": {}, "currency": {}},
+}
+
+// providerClearableSensitiveConfigFields lists secrets that administrators can
+// explicitly remove. Empty sensitive values otherwise mean "keep existing".
+var providerClearableSensitiveConfigFields = map[string]map[string]struct{}{
+	payment.TypeBinancePay: {"proxyurl": {}},
 }
 
 func isSensitiveProviderConfigField(providerKey, fieldName string) bool {
@@ -658,12 +664,21 @@ func (s *PaymentConfigService) mergeConfig(ctx context.Context, id int64, newCon
 	for k, v := range newConfig {
 		// Preserve existing secrets when the client submits an empty value
 		// (admin UI omits the value to indicate "leave unchanged").
-		if v == "" && isSensitiveProviderConfigField(inst.ProviderKey, k) {
+		if v == "" && isSensitiveProviderConfigField(inst.ProviderKey, k) && !isClearableSensitiveProviderConfigField(inst.ProviderKey, k) {
 			continue
 		}
 		existing[k] = v
 	}
 	return existing, nil
+}
+
+func isClearableSensitiveProviderConfigField(providerKey, fieldName string) bool {
+	fields, ok := providerClearableSensitiveConfigFields[providerKey]
+	if !ok {
+		return false
+	}
+	_, found := fields[strings.ToLower(fieldName)]
+	return found
 }
 
 // decryptConfig parses a stored provider config.

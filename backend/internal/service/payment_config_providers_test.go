@@ -263,6 +263,9 @@ func TestIsSensitiveProviderConfigField(t *testing.T) {
 
 		// Unknown provider: never sensitive
 		{"unknown", "secretKey", false},
+
+		// Binance proxy URLs may include authentication credentials
+		{payment.TypeBinancePay, "proxyUrl", true},
 	}
 
 	for _, tc := range tests {
@@ -821,4 +824,44 @@ func validWxpayProviderConfigWithJSAPIAppID(t *testing.T) map[string]string {
 	cfg := validWxpayProviderConfig(t)
 	cfg["mpAppId"] = "wx-mp-app-test"
 	return cfg
+}
+
+func TestBinancePostgresProxyConfigCanBePreservedReplacedAndCleared(t *testing.T) {
+	ctx := context.Background()
+	paymentSvc, _ := binancePostgresTestService(t)
+	client := paymentSvc.entClient
+	svc := NewPaymentConfigService(client, nil, nil)
+	instance, err := svc.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
+		ProviderKey: payment.TypeBinancePay, Name: "Proxy fixture", Enabled: true,
+		SupportedTypes: []string{payment.TypeBinancePay},
+		Config:         map[string]string{"apiKey": "test-key", "secretKey": "test-secret", "receiverId": "123", "proxyUrl": "http://user:password@proxy.example:8080"},
+	})
+	require.NoError(t, err)
+	listed, err := svc.ListProviderInstancesWithConfig(ctx)
+	require.NoError(t, err)
+	require.Len(t, listed, 2)
+	for _, item := range listed {
+		require.NotContains(t, item.Config, "proxyUrl")
+		require.NotContains(t, item.Config, "apiKey")
+	}
+	createPendingProviderConfigOrder(t, ctx, client, instance)
+	for _, step := range []struct {
+		config map[string]string
+		want   string
+	}{
+		{map[string]string{"apiKey": ""}, "http://user:password@proxy.example:8080"},
+		{map[string]string{"proxyUrl": "socks5://proxy.example:1080"}, "socks5://proxy.example:1080"},
+		{map[string]string{"proxyUrl": ""}, ""},
+	} {
+		_, err = svc.UpdateProviderInstance(ctx, instance.ID, UpdateProviderInstanceRequest{Config: step.config})
+		require.NoError(t, err, "network settings can be repaired while orders are pending")
+		saved, err := client.PaymentProviderInstance.Get(ctx, instance.ID)
+		require.NoError(t, err)
+		cfg, err := svc.decryptConfig(saved.Config)
+		require.NoError(t, err)
+		require.Equal(t, step.want, cfg["proxyUrl"])
+		require.Equal(t, "test-key", cfg["apiKey"])
+	}
+	_, err = svc.UpdateProviderInstance(ctx, instance.ID, UpdateProviderInstanceRequest{Config: map[string]string{"proxyUrl": "invalid"}})
+	require.ErrorContains(t, err, "proxy URL")
 }

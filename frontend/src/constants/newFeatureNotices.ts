@@ -130,6 +130,7 @@ export const NEW_FEATURE_NOTICES = {
   aiOpsProposalCancel: 'ai-ops-proposal-cancel-initial-announcement',
   bepusdtPayment: 'bepusdt-embedded-payment-initial-announcement',
   binanceUIDPayment: 'binance-uid-payment-20261208',
+  binanceUIDPaymentProxy: 'binance-uid-payment-proxy-initial-announcement',
   accountDailyScheduling: 'account-daily-schedulable-timers-initial-announcement',
   batchUpstreamWhitelist: 'account-batch-upstream-whitelist-v1',
   accountAutoRefreshUpstreamModels: 'account-auto-refresh-upstream-models-initial-announcement',

@@ -312,6 +312,7 @@ export default {
   // Payment System
   payment: {
     binancePay: {
+      backToDashboard: '返回主页',
       paidHelp: '已付款但未到账', claimHint: '如果付款未自动确认，可填写币安转账详情中的订单号。无需重复付款。', receiptId: '币安订单号', claim: '核验这笔付款',
 
       reference: '转账备注（可选，推荐填写）',

@@ -1,0 +1,10 @@
+{
+  "source": "1e1b5d12273b45a8fb51f594bf3eb3c3570b51ea",
+  "baseline": "f14bb7358f121971eb3fa6acca343bf8feeee8c1",
+  "environment": "actual Vue components with mock payment API and synthetic provider; local preview only",
+  "navigation": [
+    "/purchase",
+    "/dashboard"
+  ],
+  "errors": []
+}

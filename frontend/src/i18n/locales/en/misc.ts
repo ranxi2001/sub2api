@@ -288,6 +288,7 @@ export default {
   // Payment System
   payment: {
     binancePay: {
+      backToDashboard: 'Back to dashboard',
       paidHelp: 'Paid but not credited', claimHint: 'Enter the order ID from your Binance transfer details if payment was not confirmed automatically. Do not pay again.', receiptId: 'Binance order ID', claim: 'Verify this payment',
 
       reference: 'Transfer reference (optional, recommended)',
