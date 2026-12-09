@@ -83,6 +83,12 @@ func (s *FrontendServer) InvalidateCache() {
 	}
 }
 
+func (s *FrontendServer) SetCacheTTL(ttl time.Duration) {
+	if s != nil && s.cache != nil {
+		s.cache.SetTTL(ttl)
+	}
+}
+
 // Middleware returns the Gin middleware handler
 func (s *FrontendServer) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {

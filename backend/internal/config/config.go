@@ -2475,6 +2475,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.openai_legacy_compatibility_mode", false)
 	viper.SetDefault("gateway.upstream_routing.enabled", false)
 	viper.SetDefault("runtime.role", RuntimeRoleFull)
+	viper.SetDefault("runtime.serve_web", false)
 	viper.SetDefault("runtime.node_id", "")
 	viper.SetDefault("runtime.image_relay_owner_origin", "")
 	viper.SetDefault("runtime.ws_node_owner.enabled", false)

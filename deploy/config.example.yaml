@@ -3,6 +3,11 @@
 # Keep exactly one full instance until every enabled global job has a shared lease.
 runtime:
   role: "full"
+  # Opt-in shared-database web/API replica. Keeps gateway background jobs off.
+  # Enable on all web-serving peers for bounded HTML settings refresh.
+  # Pin node-local admin, payment engines, and files to their owner; see
+  # docs/web-replicas.md. Not for regional/serverless workers.
+  serve_web: false
   # Optional opaque node label for structured logs. No hostname/IP/secret.
   # If WS node owner is enabled, use the same node_id there.
   node_id: ""

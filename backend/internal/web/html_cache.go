@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"sync"
+	"time"
 )
 
 // HTMLCache manages the cached index.html with injected settings
@@ -15,6 +16,8 @@ type HTMLCache struct {
 	etag            string
 	baseHTMLHash    string // Hash of the original index.html (immutable after build)
 	settingsVersion uint64 // Incremented when settings change
+	ttl             time.Duration
+	storedAt        time.Time
 }
 
 // CachedHTML represents the cache state
@@ -26,6 +29,15 @@ type CachedHTML struct {
 // NewHTMLCache creates a new HTML cache instance
 func NewHTMLCache() *HTMLCache {
 	return &HTMLCache{}
+}
+
+// SetTTL bounds staleness when another process changes public settings.
+// Zero preserves the callback-only behavior of existing deployments.
+func (c *HTMLCache) SetTTL(ttl time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ttl = ttl
+	c.cachedHTML = nil
 }
 
 // SetBaseHTML initializes the cache with the base HTML template
@@ -52,7 +64,7 @@ func (c *HTMLCache) Get() *CachedHTML {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	if c.cachedHTML == nil {
+	if c.cachedHTML == nil || (c.ttl > 0 && time.Since(c.storedAt) >= c.ttl) {
 		return nil
 	}
 	return &CachedHTML{
@@ -67,6 +79,7 @@ func (c *HTMLCache) Set(html []byte, settingsJSON []byte) {
 	defer c.mu.Unlock()
 
 	c.cachedHTML = html
+	c.storedAt = time.Now()
 	c.etag = c.generateETag(settingsJSON)
 }
 

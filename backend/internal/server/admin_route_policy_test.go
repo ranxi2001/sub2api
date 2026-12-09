@@ -24,6 +24,17 @@ func adminPolicyMarker(c *gin.Context) { c.Next() }
 // future RegisterFooRoutes containing admin APIs cannot escape the focused
 // routes-package contract tests just because it uses a new registrar.
 func TestAdminRoutePolicyFullRouterParity(t *testing.T) {
+	assertAdminRoutePolicy(t, &config.Config{})
+}
+
+func TestAdminRoutePolicyWebReplicaParity(t *testing.T) {
+	assertAdminRoutePolicy(t, &config.Config{Runtime: config.RuntimeConfig{
+		Role: config.RuntimeRoleGateway, ServeWeb: true,
+	}})
+}
+
+func assertAdminRoutePolicy(t *testing.T, cfg *config.Config) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	h := &handler.Handlers{}
 	fill := func(v reflect.Value) {
@@ -67,7 +78,6 @@ func TestAdminRoutePolicyFullRouterParity(t *testing.T) {
 		c.AbortWithStatus(204)
 	})
 	pass := func(c *gin.Context) { c.Next() }
-	cfg := &config.Config{}
 	cfg.Pricing.DataDir = t.TempDir()
 	registerRoutes(r, h, pass, pass, adminPolicyMarker, pass, pass, pass, nil, nil, nil, nil, nil, cfg, nil)
 	for _, route := range r.Routes() {

@@ -54,6 +54,19 @@ func SetupRouter(
 		cachedFrameOrigins.Store(&origins)
 	}
 	refreshFrameOrigins() // 启动时初始化
+	if cfg.Runtime.ServeWeb {
+		// Refresh peer-written CSP settings on requests, without a global task.
+		var nextRefresh atomic.Int64
+		nextRefresh.Store(time.Now().Add(5 * time.Second).UnixNano())
+		r.Use(func(c *gin.Context) {
+			now := time.Now().UnixNano()
+			next := nextRefresh.Load()
+			if now >= next && nextRefresh.CompareAndSwap(next, now+int64(5*time.Second)) {
+				refreshFrameOrigins()
+			}
+			c.Next()
+		})
+	}
 
 	// 应用中间件
 	r.Use(middleware2.RequestLogger())
@@ -76,13 +89,17 @@ func SetupRouter(
 	}
 
 	// Serve embedded frontend with settings injection if available
-	if cfg.RunsBackgroundJobs() && web.HasEmbeddedFrontend() {
+	if cfg.ServesWeb() && web.HasEmbeddedFrontend() {
 		frontendServer, err := web.NewFrontendServer(settingService) //nolint:staticcheck // SA4023: the !embed stub always errors; embed builds can return nil
 		if err != nil {                                              //nolint:staticcheck // SA4023: see above
 			log.Printf("Warning: Failed to create frontend server with settings injection: %v, using legacy mode", err)
 			r.Use(web.ServeEmbeddedFrontend())
 			settingService.SetOnUpdateCallback(refreshFrameOrigins)
 		} else {
+			if cfg.Runtime.ServeWeb {
+				// A peer's settings update cannot call this process's callback.
+				frontendServer.SetCacheTTL(5 * time.Second)
+			}
 			// Register combined callback: invalidate HTML cache + refresh frame origins
 			settingService.SetOnUpdateCallback(func() {
 				frontendServer.InvalidateCache()
@@ -120,7 +137,7 @@ func registerRoutes(
 ) {
 	// 通用路由（健康检查、状态等）
 	routes.RegisterCommonRoutes(r)
-	if cfg.Runtime.Role == config.RuntimeRoleGateway {
+	if !cfg.ServesWeb() {
 		if cfg.Runtime.RegionalSchedulerFile != "" || cfg.Runtime.RegionalAuthFile != "" {
 			if cfg.Runtime.RegionalAuthFile != "" {
 				r.Use(middleware2.RegionalAPIKeyAuth(apiKeyService, cfg))

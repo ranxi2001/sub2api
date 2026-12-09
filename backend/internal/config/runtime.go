@@ -24,10 +24,12 @@ type RuntimeConfig struct {
 	RegionalAuthFile        string                   `mapstructure:"regional_auth_file"`
 	RegionalSchedulerFile   string                   `mapstructure:"regional_scheduler_file"`
 	Role                    string                   `mapstructure:"role"`
-	ServerlessID            string                   `mapstructure:"serverless_id"`
-	ServerlessEndpoint      string                   `mapstructure:"serverless_endpoint"`
-	ServerlessRegion        string                   `mapstructure:"serverless_region"`
-	ServerlessSecret        string                   `mapstructure:"serverless_secret"`
+	// ServeWeb exposes the frontend and panel APIs without enabling global jobs.
+	ServeWeb           bool   `mapstructure:"serve_web"`
+	ServerlessID       string `mapstructure:"serverless_id"`
+	ServerlessEndpoint string `mapstructure:"serverless_endpoint"`
+	ServerlessRegion   string `mapstructure:"serverless_region"`
+	ServerlessSecret   string `mapstructure:"serverless_secret"`
 	// Zero leaves the response-header budget to the request context and Pod.
 	ServerlessResponseHeaderTimeout int `mapstructure:"serverless_response_header_timeout"`
 }
@@ -36,7 +38,16 @@ func (c *Config) RunsBackgroundJobs() bool {
 	return c == nil || c.Runtime.Role != RuntimeRoleGateway
 }
 
+func (c *Config) ServesWeb() bool {
+	return c == nil || c.Runtime.Role != RuntimeRoleGateway || c.Runtime.ServeWeb
+}
+
 func (c *Config) validateRuntime() error {
+	if c.Runtime.ServeWeb && (c.Runtime.RegionalAuthFile != "" ||
+		c.Runtime.RegionalSchedulerFile != "" || c.Runtime.RegionalFundsFile != "" ||
+		c.Runtime.RegionalConcurrencyFile != "" || c.Runtime.ServerlessID != "") {
+		return fmt.Errorf("runtime.serve_web requires the shared database runtime, not a regional or serverless worker")
+	}
 	if c.Runtime.NodeID != "" {
 		if err := (WSNodeOwnerConfig{Enabled: true, NodeID: c.Runtime.NodeID}).Validate(); err != nil {
 			return fmt.Errorf("runtime.node_id requires 1 to 64 lowercase identifier characters")
