@@ -568,6 +568,7 @@ export default {
         accountSchedulingThresholdsRangeHint: 'Integer 1–100 (percent). OpenAI/Anthropic/Grok only.'
       },
       upstreamBillingProbe: {
+        balanceRecoveryHint: 'API key channels blocked by a balance-related 403 recover after the next successful check confirms usable funds. Scheduled checks require both global and account detection switches; manual checks can also recover the account. Manual scheduling pauses, other errors and legacy disabled accounts are preserved.',
         title: 'Upstream Declaration Auto Detection',
         description: 'Periodically retrieve the rates and balances declared by upstream Sub2API sites. Account rates change only when the separate sync switch is enabled.',
         enabled: 'Enable global auto detection',
