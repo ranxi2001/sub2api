@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -212,6 +213,87 @@ func (h *UserHandler) GetAffiliate(c *gin.Context) {
 		return
 	}
 	response.Success(c, detail)
+}
+
+// GetMyAgentGroupRates returns current agent pricing for existing groups.
+// GET /api/v1/user/aff/agent/groups
+func (h *UserHandler) GetMyAgentGroupRates(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	rates, err := h.affiliateService.GetMyAgentGroupRates(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, rates)
+}
+
+type updateAgentSellMultiplierRequest struct {
+	SellMultiplier *float64 `json:"sell_multiplier" binding:"required"`
+}
+
+// UpdateMyAgentSellMultiplier updates the selling price for one existing group.
+// PUT /api/v1/user/aff/agent/groups/:group_id/rate
+func (h *UserHandler) UpdateMyAgentSellMultiplier(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	groupID, err := strconv.ParseInt(c.Param("group_id"), 10, 64)
+	if err != nil || groupID <= 0 {
+		response.BadRequest(c, "invalid group id")
+		return
+	}
+	var req updateAgentSellMultiplierRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid request")
+		return
+	}
+	if err := h.affiliateService.SetMyAgentSellMultiplier(c.Request.Context(), subject.UserID, groupID, *req.SellMultiplier); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"group_id": groupID, "sell_multiplier": req.SellMultiplier})
+}
+
+// GetMyAgentSettlements returns the current agent's usage settlement ledger.
+// GET /api/v1/user/aff/agent/settlements
+func (h *UserHandler) GetMyAgentSettlements(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
+	filter, err := service.ParseAgentLedgerFilter(c.Query("before_id"), c.Query("user_id"), c.Query("group_id"), c.Query("start_at"), c.Query("end_at"))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	rows, err := h.affiliateService.GetMyAgentSettlements(c.Request.Context(), subject.UserID, limit, filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, rows)
+}
+
+func (h *UserHandler) GetMyAgentTotals(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	totals, err := h.affiliateService.AgentTotals(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, totals)
 }
 
 // TransferAffiliateQuota transfers all available affiliate quota into current balance.

@@ -168,6 +168,15 @@ GET	/api/v1/admin/accounts/upstream-billing-probe/settings	read	admin	none	true	
 PUT	/api/v1/admin/accounts/upstream-billing-probe/settings	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/upstream-billing-rates	read	admin	none	true	true	-
 POST	/api/v1/admin/accounts/usage/batch	write	admin	none	true	true	-
+GET	/api/v1/admin/affiliates/agents	read	admin	none	false	true	-
+PUT	/api/v1/admin/affiliates/agents/:user_id	dangerous	admin	none	false	true	-
+GET	/api/v1/admin/affiliates/agents/:user_id/groups	read	admin	none	false	true	-
+PUT	/api/v1/admin/affiliates/agents/:user_id/groups/:group_id	write	admin	none	false	true	-
+PUT	/api/v1/admin/affiliates/agents/:user_id/groups/:group_id/enabled	write	admin	none	false	true	-
+GET	/api/v1/admin/affiliates/agents/:user_id/ledger	read	admin	none	false	true	-
+POST	/api/v1/admin/affiliates/agents/:user_id/ledger/:entry_id/reversals	write	admin	none	false	true	-
+POST	/api/v1/admin/affiliates/agents/:user_id/settlements	write	admin	none	false	true	-
+GET	/api/v1/admin/affiliates/agents/:user_id/totals	read	admin	none	false	true	-
 GET	/api/v1/admin/affiliates/invites	read	admin	none	false	true	-
 GET	/api/v1/admin/affiliates/rebates	read	admin	none	false	true	-
 GET	/api/v1/admin/affiliates/transfers	read	admin	none	false	true	-

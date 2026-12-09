@@ -180,6 +180,17 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			nextWithAPIKeyAdmissionOwner(c, apiKeyService, apiKeyString, ip.GetSecurityClientIP(c, cfg.TrustForwardedIPForAPIKeyACL()), apiKey, true)
 			return
 		}
+		if apiKey.GroupID != nil && apiKey.Group != nil && !apiKey.Group.IsSubscriptionType() {
+			terms, termsErr := apiKeyService.CaptureAgentBillingTerms(c.Request.Context(), apiKey.User.ID, *apiKey.GroupID)
+			if termsErr != nil {
+				abortWithGoogleError(c, 503, "Could not confirm the request price")
+				return
+			}
+			requestKey := *apiKey
+			requestKey.AgentPricing = terms
+			apiKey = &requestKey
+			c.Request = c.Request.WithContext(service.WithAgentBillingTerms(c.Request.Context(), terms))
+		}
 
 		// Key 状态检查（状态字段可能因后台异步刷新而滞后，故显式拦截）。
 		switch apiKey.Status {

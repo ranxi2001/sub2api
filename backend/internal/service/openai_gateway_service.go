@@ -249,8 +249,11 @@ type OpenAIUsage struct {
 
 // OpenAIForwardResult represents the result of forwarding
 type OpenAIForwardResult struct {
-	SLAExcluded      bool // A metered rejection must not become a successful SLA request.
-	AuthConnectionID string
+	// Populated only by server-side asynchronous task settlement.
+	AgentPricing         *AgentBillingSnapshot `json:"-"`
+	AgentPricingCaptured bool                  `json:"-"`
+	SLAExcluded          bool                  // A metered rejection must not become a successful SLA request.
+	AuthConnectionID     string
 	// RegionalMetered prevents the legacy asynchronous path from double charging.
 	RegionalMetered bool
 	RequestID       string
@@ -893,6 +896,7 @@ func (s *OpenAIGatewayService) getCodexSnapshotThrottle() *accountWriteThrottle 
 
 func (s *OpenAIGatewayService) billingDeps() *billingDeps {
 	return &billingDeps{
+		cfg:                   s.cfg,
 		accountRepo:           s.accountRepo,
 		userRepo:              s.userRepo,
 		userSubRepo:           s.userSubRepo,

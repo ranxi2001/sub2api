@@ -59,62 +59,12 @@ func performWithdrawQuota(t *testing.T, repo *withdrawQuotaRepoStub, userID, ide
 	return rec, resp
 }
 
-// TestAffiliateHandlerWithdrawQuota_Success 验证登记线下提现把路径中的用户、
-// 舍入后的金额与幂等键派生的 operation_id 交给仓储，并返回登记结果。
-func TestAffiliateHandlerWithdrawQuota_Success(t *testing.T) {
-	repo := &withdrawQuotaRepoStub{result: &service.AffiliateWithdrawResult{LedgerID: 9, UserID: 42, Amount: 12.34567891}}
-	rec, resp := performWithdrawQuota(t, repo, "42", testWithdrawIdempotencyKey, `{"amount":12.3456789149}`)
-
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, 0, resp.Code)
-	var data service.AffiliateWithdrawResult
-	require.NoError(t, json.Unmarshal(resp.Data, &data))
-	require.Equal(t, int64(9), data.LedgerID)
-	require.Empty(t, rec.Header().Get("X-Idempotency-Replayed"))
-
-	require.Len(t, repo.calls, 1)
-	require.Equal(t, int64(42), repo.calls[0].userID)
-	require.Equal(t, 12.34567891, repo.calls[0].amount)
-	require.Regexp(t, `^[0-9a-f]{64}$`, repo.calls[0].operationID)
-}
-
-// TestAffiliateHandlerWithdrawQuota_SameKeyMapsToSameOperation 验证重试时带同一个
-// Idempotency-Key 的请求落到同一个 operation_id，换一个键则是另一笔登记。
-func TestAffiliateHandlerWithdrawQuota_SameKeyMapsToSameOperation(t *testing.T) {
-	repo := &withdrawQuotaRepoStub{result: &service.AffiliateWithdrawResult{LedgerID: 9, UserID: 42, Amount: 10}}
-	for _, key := range []string{testWithdrawIdempotencyKey, testWithdrawIdempotencyKey, testWithdrawIdempotencyKey + "-next"} {
-		rec, _ := performWithdrawQuota(t, repo, "42", key, `{"amount":10}`)
-		require.Equal(t, http.StatusOK, rec.Code)
-	}
-
-	require.Len(t, repo.calls, 3)
-	require.Equal(t, repo.calls[0].operationID, repo.calls[1].operationID)
-	require.NotEqual(t, repo.calls[0].operationID, repo.calls[2].operationID)
-}
-
-// TestAffiliateHandlerWithdrawQuota_ReplayReturnsFirstResult 验证命中已有登记时
-// 原样返回首次登记的结果，并以 X-Idempotency-Replayed 标明是重放。
-func TestAffiliateHandlerWithdrawQuota_ReplayReturnsFirstResult(t *testing.T) {
-	repo := &withdrawQuotaRepoStub{result: &service.AffiliateWithdrawResult{
-		LedgerID:            9,
-		UserID:              42,
-		Amount:              10,
-		AvailableQuotaAfter: 90,
-		HistoryQuotaAfter:   100,
-		Replayed:            true,
-	}}
-	rec, resp := performWithdrawQuota(t, repo, "42", testWithdrawIdempotencyKey, `{"amount":10}`)
-
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, "true", rec.Header().Get("X-Idempotency-Replayed"))
-	require.JSONEq(t, `{
-		"ledger_id": 9,
-		"user_id": 42,
-		"amount": 10,
-		"available_quota_after": 90,
-		"frozen_quota_after": 0,
-		"history_quota_after": 100
-	}`, string(resp.Data))
+func TestAffiliateHandlerRechargeRebateOfflineWithdrawalDisabled(t *testing.T) {
+	repo := &withdrawQuotaRepoStub{}
+	rec, resp := performWithdrawQuota(t, repo, "42", testWithdrawIdempotencyKey, `{"amount":5}`)
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Equal(t, "AFFILIATE_BALANCE_TRANSFER_ONLY", resp.Reason)
+	require.Empty(t, repo.calls)
 }
 
 // TestAffiliateHandlerWithdrawQuota_RejectsBadRequests 验证非法用户 ID、非法 JSON、
@@ -143,30 +93,6 @@ func TestAffiliateHandlerWithdrawQuota_RejectsBadRequests(t *testing.T) {
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 			require.Equal(t, tc.wantReason, resp.Reason)
 			require.Empty(t, repo.calls)
-		})
-	}
-}
-
-// TestAffiliateHandlerWithdrawQuota_RepositoryRejections 验证额度不足以 400、
-// 同一幂等键换了用户或金额以 409 返回，前端据错误码提示。
-func TestAffiliateHandlerWithdrawQuota_RepositoryRejections(t *testing.T) {
-	cases := []struct {
-		err        error
-		wantStatus int
-		wantReason string
-	}{
-		{err: service.ErrAffiliateQuotaInsufficient, wantStatus: http.StatusBadRequest, wantReason: "AFFILIATE_QUOTA_INSUFFICIENT"},
-		{err: service.ErrIdempotencyKeyConflict, wantStatus: http.StatusConflict, wantReason: "IDEMPOTENCY_KEY_CONFLICT"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.wantReason, func(t *testing.T) {
-			repo := &withdrawQuotaRepoStub{err: tc.err}
-			rec, resp := performWithdrawQuota(t, repo, "42", testWithdrawIdempotencyKey, `{"amount":5}`)
-
-			require.Equal(t, tc.wantStatus, rec.Code)
-			require.Equal(t, tc.wantReason, resp.Reason)
-			require.Empty(t, rec.Header().Get("X-Idempotency-Replayed"))
-			require.Len(t, repo.calls, 1)
 		})
 	}
 }

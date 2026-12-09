@@ -7,6 +7,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,197 @@ import (
 type AffiliateHandler struct {
 	affiliateService *service.AffiliateService
 	adminService     service.AdminService
+}
+
+type setAgentEnabledRequest struct {
+	Enabled *bool `json:"enabled" binding:"required"`
+}
+
+type setAgentPurchaseMultiplierRequest struct {
+	PurchaseMultiplier *float64 `json:"purchase_multiplier" binding:"required"`
+}
+
+type settleAgentLedgerRequest struct {
+	OperationID string    `json:"operation_id" binding:"required"`
+	PeriodStart time.Time `json:"period_start" binding:"required"`
+	PeriodEnd   time.Time `json:"period_end" binding:"required"`
+}
+
+type reverseAgentUsageRequest struct {
+	OperationID string `json:"operation_id" binding:"required"`
+}
+
+type setAgentGroupEnabledRequest struct {
+	Enabled *bool `json:"enabled" binding:"required"`
+}
+
+func (h *AffiliateHandler) ListAgents(c *gin.Context) {
+	items, err := h.affiliateService.AdminAgentProfiles(c.Request.Context(), strings.TrimSpace(c.Query("search")))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, items)
+}
+
+func (h *AffiliateHandler) AgentLedger(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "invalid user id")
+		return
+	}
+	filter, err := service.ParseAgentLedgerFilter(c.Query("before_id"), c.Query("user_id"), c.Query("group_id"), c.Query("start_at"), c.Query("end_at"))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	items, err := h.affiliateService.AdminAgentLedger(c.Request.Context(), id, filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, items)
+}
+
+func (h *AffiliateHandler) AgentTotals(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "invalid user id")
+		return
+	}
+	totals, err := h.affiliateService.AgentTotals(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, totals)
+}
+
+func (h *AffiliateHandler) SettleAgent(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "invalid user id")
+		return
+	}
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "Admin session required")
+		return
+	}
+	var req settleAgentLedgerRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid settlement request")
+		return
+	}
+	result, err := h.affiliateService.AdminSettleAgent(c.Request.Context(), id, subject.UserID, req.OperationID, req.PeriodStart, req.PeriodEnd)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+func (h *AffiliateHandler) ReverseAgentUsage(c *gin.Context) {
+	agentID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || agentID <= 0 {
+		response.BadRequest(c, "invalid agent id")
+		return
+	}
+	entryID, err := strconv.ParseInt(c.Param("entry_id"), 10, 64)
+	if err != nil || entryID <= 0 {
+		response.BadRequest(c, "invalid entry id")
+		return
+	}
+	var req reverseAgentUsageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid refund request")
+		return
+	}
+	if _, err := h.affiliateService.AdminRefundAgent(c.Request.Context(), agentID, entryID, req.OperationID); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"agent_user_id": agentID, "entry_id": entryID, "reversed": true})
+}
+
+func (h *AffiliateHandler) SetAgentGroupEnabled(c *gin.Context) {
+	agentID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || agentID <= 0 {
+		response.BadRequest(c, "invalid agent id")
+		return
+	}
+	groupID, err := strconv.ParseInt(c.Param("group_id"), 10, 64)
+	if err != nil || groupID <= 0 {
+		response.BadRequest(c, "invalid group id")
+		return
+	}
+	var req setAgentGroupEnabledRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid request")
+		return
+	}
+	if err := h.affiliateService.AdminSetAgentGroupEnabled(c.Request.Context(), agentID, groupID, *req.Enabled); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"agent_user_id": agentID, "group_id": groupID, "enabled": *req.Enabled})
+}
+
+// SetAgentEnabled grants or revokes the agent capability for a user.
+// PUT /api/v1/admin/affiliates/agents/:user_id
+func (h *AffiliateHandler) SetAgentEnabled(c *gin.Context) {
+	userID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || userID <= 0 {
+		response.BadRequest(c, "invalid user id")
+		return
+	}
+	var req setAgentEnabledRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid request")
+		return
+	}
+	if err := h.affiliateService.AdminSetAgentEnabled(c.Request.Context(), userID, *req.Enabled); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"user_id": userID, "is_agent": req.Enabled})
+}
+
+// ListAgentGroupRates lists the existing group prices assigned to an agent.
+// GET /api/v1/admin/affiliates/agents/:user_id/groups
+func (h *AffiliateHandler) ListAgentGroupRates(c *gin.Context) {
+	userID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || userID <= 0 {
+		response.BadRequest(c, "invalid user id")
+		return
+	}
+	rates, err := h.affiliateService.AdminListAgentGroupRates(c.Request.Context(), userID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, rates)
+}
+
+// SetAgentPurchaseMultiplier sets the platform's purchase price for one existing group.
+// PUT /api/v1/admin/affiliates/agents/:user_id/groups/:group_id
+func (h *AffiliateHandler) SetAgentPurchaseMultiplier(c *gin.Context) {
+	userID, userErr := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	groupID, groupErr := strconv.ParseInt(c.Param("group_id"), 10, 64)
+	if userErr != nil || groupErr != nil || userID <= 0 || groupID <= 0 {
+		response.BadRequest(c, "invalid user or group id")
+		return
+	}
+	var req setAgentPurchaseMultiplierRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid request")
+		return
+	}
+	if err := h.affiliateService.AdminSetAgentPurchaseMultiplier(c.Request.Context(), userID, groupID, *req.PurchaseMultiplier); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"agent_user_id": userID, "group_id": groupID, "purchase_multiplier": req.PurchaseMultiplier})
 }
 
 // NewAffiliateHandler creates a new admin affiliate handler.
@@ -207,11 +399,7 @@ type WithdrawQuotaRequest struct {
 	Amount float64 `json:"amount"`
 }
 
-// WithdrawQuota records an offline withdrawal paid outside the site and
-// deducts it from the user's available affiliate quota. The required
-// Idempotency-Key header identifies one registration: a repeated request with
-// the same key deducts nothing and returns the first result with
-// X-Idempotency-Replayed: true.
+// WithdrawQuota rejects the retired recharge-rebate offline withdrawal action.
 // POST /api/v1/admin/affiliates/users/:user_id/withdraw
 func (h *AffiliateHandler) WithdrawQuota(c *gin.Context) {
 	userID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
@@ -226,15 +414,8 @@ func (h *AffiliateHandler) WithdrawQuota(c *gin.Context) {
 		return
 	}
 
-	result, err := h.affiliateService.AdminWithdrawQuota(c.Request.Context(), userID, req.Amount, c.GetHeader("Idempotency-Key"))
-	if err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
-	if result != nil && result.Replayed {
-		c.Header("X-Idempotency-Replayed", "true")
-	}
-	response.Success(c, result)
+	_, err = h.affiliateService.AdminWithdrawQuota(c.Request.Context(), userID, req.Amount, c.GetHeader("Idempotency-Key"))
+	response.ErrorFrom(c, err)
 }
 
 // ListInviteRecords returns all inviter-invitee relationships.

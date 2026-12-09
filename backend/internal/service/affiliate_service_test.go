@@ -197,51 +197,13 @@ func TestAdminWithdrawQuota_RequiresValidIdempotencyKey(t *testing.T) {
 	}
 }
 
-// TestAdminWithdrawQuota_DerivesStableOperationID 验证仓储收到的 operation_id
-// 由幂等键确定性派生：同一个键（含首尾空白）得到同一个值，不同的键得到不同的值，
-// 且不是原始键本身。
-func TestAdminWithdrawQuota_DerivesStableOperationID(t *testing.T) {
-	t.Parallel()
-	repo := &affiliateWithdrawRepoStub{result: &AffiliateWithdrawResult{LedgerID: 1}}
+// Recharge rebates keep their original balance-transfer entry point only.
+func TestAdminWithdrawQuotaRejectsOfflineSettlement(t *testing.T) {
+	repo := &affiliateWithdrawRepoStub{}
 	svc := &AffiliateService{repo: repo}
-
-	for _, key := range []string{testAffiliateWithdrawKey, "  " + testAffiliateWithdrawKey + " ", testAffiliateWithdrawKey + "-2"} {
-		_, err := svc.AdminWithdrawQuota(context.Background(), 42, 10, key)
-		require.NoError(t, err)
+	for _, amount := range []float64{1, 12.34567891} {
+		_, err := svc.AdminWithdrawQuota(context.Background(), 42, amount, testAffiliateWithdrawKey)
+		require.ErrorContains(t, err, "AFFILIATE_BALANCE_TRANSFER_ONLY")
 	}
-
-	require.Len(t, repo.calls, 3)
-	first := repo.calls[0].operationID
-	require.Regexp(t, `^[0-9a-f]{64}$`, first)
-	require.NotEqual(t, testAffiliateWithdrawKey, first)
-	require.Equal(t, first, repo.calls[1].operationID)
-	require.NotEqual(t, first, repo.calls[2].operationID)
-}
-
-// TestAdminWithdrawQuota_RoundsAmountToLedgerPrecision 验证金额按 8 位小数舍入后
-// 交给仓储，仓储结果原样返回。
-func TestAdminWithdrawQuota_RoundsAmountToLedgerPrecision(t *testing.T) {
-	t.Parallel()
-	want := &AffiliateWithdrawResult{LedgerID: 9, UserID: 42, Amount: 12.34567891}
-	repo := &affiliateWithdrawRepoStub{result: want}
-	svc := &AffiliateService{repo: repo}
-
-	got, err := svc.AdminWithdrawQuota(context.Background(), 42, 12.3456789149, testAffiliateWithdrawKey)
-	require.NoError(t, err)
-	require.Same(t, want, got)
-	require.Len(t, repo.calls, 1)
-	require.Equal(t, int64(42), repo.calls[0].userID)
-	require.Equal(t, 12.34567891, repo.calls[0].amount)
-}
-
-// TestAdminWithdrawQuota_PropagatesRepositoryErrors 验证额度不足与同键不同参数
-// 由仓储判定，服务层原样返回，前端据错误码提示。
-func TestAdminWithdrawQuota_PropagatesRepositoryErrors(t *testing.T) {
-	t.Parallel()
-	for _, want := range []error{ErrAffiliateQuotaInsufficient, ErrIdempotencyKeyConflict} {
-		repo := &affiliateWithdrawRepoStub{err: want}
-		svc := &AffiliateService{repo: repo}
-		_, err := svc.AdminWithdrawQuota(context.Background(), 1, 1, testAffiliateWithdrawKey)
-		require.ErrorIs(t, err, want)
-	}
+	require.Empty(t, repo.calls)
 }

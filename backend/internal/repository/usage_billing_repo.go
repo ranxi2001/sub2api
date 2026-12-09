@@ -115,6 +115,9 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 }
 
 func insertUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) error {
+	if err := insertAgentSettlement(ctx, tx, cmd); err != nil {
+		return err
+	}
 	if cmd.QuotedActualCost == nil {
 		return nil
 	}
