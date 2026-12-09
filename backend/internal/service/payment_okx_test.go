@@ -97,6 +97,7 @@ func okxPostgresTestService(t *testing.T) (*PaymentService, *sql.DB) {
 	require.NoError(t, err)
 	q := u.Query()
 	q.Set("search_path", schema)
+	q.Set("application_name", schema)
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("postgres", u.String())
 	require.NoError(t, err)
@@ -110,6 +111,8 @@ func okxPostgresTestService(t *testing.T) (*PaymentService, *sql.DB) {
 		require.NoError(t, err)
 	}
 	ensurePaymentAuditOrderActionUniqueIndex(t, context.Background(), client)
+	_, err = client.PaymentProviderInstance.Create().SetProviderKey(payment.TypeOKXPay).SetName("fixture").SetConfig(`{"currency":"CNY","receiverId":"123"}`).SetSupportedTypes(payment.TypeOKXPay).SetEnabled(true).Save(context.Background())
+	require.NoError(t, err)
 	return &PaymentService{entClient: client}, db
 }
 
@@ -254,9 +257,14 @@ func TestOKXPostgresRecoveryProtectsProvider(t *testing.T) {
 
 func TestOKXCustomerDetailsHideRateAndCredentials(t *testing.T) {
 	qr := "https://example.invalid/untrusted-qr"
-	order := &dbent.PaymentOrder{PayAmount: 66, QrCode: &qr, ProviderSnapshot: map[string]any{
+	readyURL := "/payment/okx?order_id=42"
+	order := &dbent.PaymentOrder{PayAmount: 66, PayURL: &readyURL, QrCode: &qr, ProviderSnapshot: map[string]any{
 		"provider_key": payment.TypeOKXPay, "merchant_id": "123", "currency": "CNY", "crypto_amount": "10.00", "crypto_rate": "6.6", "rate_quoted_at": "fixture-time",
 	}}
+	require.Nil(t, PaymentOrderOKXCustomerDetails(nil))
+	hidden := *order
+	hidden.PayURL = nil
+	require.Nil(t, PaymentOrderOKXCustomerDetails(&hidden))
 	customer := PaymentOrderOKXCustomerDetails(order)
 	raw, err := json.Marshal(customer)
 	require.NoError(t, err)

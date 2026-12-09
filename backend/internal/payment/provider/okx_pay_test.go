@@ -195,3 +195,23 @@ func TestOKXHistorySaturationAndMalformedResponseFailClosed(t *testing.T) {
 	cancel()
 	require.Error(t, p.validateAccount(ctx))
 }
+
+func TestOKXHistoryUsesDocumentedTimeBounds(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v5/public/time" {
+			_, _ = fmt.Fprintf(w, `{"code":"0","data":[{"ts":"%d"}]}`, time.Now().UnixMilli())
+			return
+		}
+		// OKX after means older than; before means newer than the supplied timestamp.
+		require.Equal(t, "999", r.URL.Query().Get("before"))
+		require.Equal(t, "2001", r.URL.Query().Get("after"))
+		_, _ = w.Write([]byte(`{"code":"0","data":[]}`))
+	}))
+	defer server.Close()
+	p, err := NewOKXPay("1", okxFixtureConfig())
+	require.NoError(t, err)
+	p.apiBase = server.URL
+	budget := 16
+	_, err = p.readReceiptWindow(context.Background(), 1000, 2000, &budget)
+	require.NoError(t, err)
+}

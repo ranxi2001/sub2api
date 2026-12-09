@@ -246,6 +246,12 @@ type OKXCustomerPaymentDetails struct {
 }
 
 func PaymentOrderOKXCustomerDetails(order *dbent.PaymentOrder) *OKXCustomerPaymentDetails {
+	// PayURL is persisted only after the upstream UID and read-only permission
+	// checks succeed. A reserved amount alone is not ready to invite payment.
+	if order == nil || strings.TrimSpace(psStringValue(order.PayURL)) == "" {
+		return nil
+	}
+
 	d := PaymentOrderOKXDetails(order)
 	if d == nil {
 		return nil
