@@ -197,7 +197,14 @@ func (s *AffiliateService) GetMyAgentSettlements(ctx context.Context, userID int
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	return repo.ListAgentSettlements(ctx, userID, limit, filters...)
+	rows, err := repo.ListAgentSettlements(ctx, userID, limit, filters...)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		rows[i].UserEmail = maskEmail(rows[i].UserEmail)
+	}
+	return rows, nil
 }
 
 type agentAccountingRepository interface {

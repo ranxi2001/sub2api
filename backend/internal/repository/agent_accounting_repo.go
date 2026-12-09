@@ -82,7 +82,7 @@ func (r *affiliateRepository) SettleAgentLedger(ctx context.Context, agentID, ac
 	v.AgentUserID, v.PeriodStart, v.PeriodEnd = agentID, start, end
 	// Materialize the exact locked set; concurrent new consumption belongs to the next batch.
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM agent_usage_settlements WHERE agent_user_id=$1 AND
- settlement_status='pending' AND created_at >= $2 AND created_at < $3 ORDER BY id FOR UPDATE`, agentID, start, end)
+ settlement_status='pending' AND created_at >= $2 AND created_at < $3 ORDER BY id LIMIT 50001 FOR UPDATE`, agentID, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +102,9 @@ func (r *affiliateRepository) SettleAgentLedger(ctx context.Context, agentID, ac
 	}
 	if closeErr != nil {
 		return nil, closeErr
+	}
+	if len(ids) > 50000 {
+		return nil, infraerrors.BadRequest("AGENT_SETTLEMENT_TOO_LARGE", "narrow the settlement period to at most 50000 entries")
 	}
 	if len(ids) == 0 {
 		return nil, infraerrors.BadRequest("AGENT_NO_PENDING_ENTRIES", "no pending entries in the selected period")

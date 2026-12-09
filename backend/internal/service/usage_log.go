@@ -103,8 +103,8 @@ func ApplyLegacyRequestFields(requestType RequestType, fallbackStream bool, fall
 
 type UsageLog struct {
 	// Internal billing evidence; public DTOs exclude agent purchase terms.
-	AgentPricing            *AgentBillingSnapshot
-	SLAExcluded             bool `json:"-"`
+	AgentPricing            *AgentBillingSnapshot `json:"AgentPricing,omitempty"`
+	SLAExcluded             bool                  `json:"-"`
 	ProcurementCostSnapshot *ProcurementCostSnapshot
 	CustomerCostDetails     *CustomerCostDetails
 	// Platform snapshots the concrete upstream provider at request time. Gateway
