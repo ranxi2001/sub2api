@@ -157,23 +157,11 @@ describe('AdminAffiliateRecordsTable', () => {
     expect(transferRow.get('[data-test="cell-action"]').text()).toBe('admin.affiliates.outflowTypes.transfer')
   })
 
-  it('opens the offline withdrawal dialog and reloads the first page after recording', async () => {
+  it('keeps historical withdrawals readable without allowing new ones', async () => {
     listTransferRecords.mockResolvedValue(page([]))
-
-    const wrapper = mountTable('transfers')
+    const wrapper=mountTable('transfers')
     await flushPromises()
-    expect(listTransferRecords).toHaveBeenCalledTimes(1)
-
-    const button = wrapper.get('[data-test="affiliate-withdraw-open"]')
-    expect(button.text()).toBe('admin.affiliates.withdraw.button')
-    await button.trigger('click')
-    expect(wrapper.get('[data-test="withdraw-dialog"]').attributes('data-show')).toBe('true')
-
-    wrapper.findComponent(WithdrawDialogStub).vm.$emit('success', { ledger_id: 12 })
-    await flushPromises()
-
-    expect(wrapper.get('[data-test="withdraw-dialog"]').attributes('data-show')).toBe('false')
-    expect(listTransferRecords).toHaveBeenCalledTimes(2)
-    expect(listTransferRecords.mock.calls[1][0]).toMatchObject({ page: 1 })
+    expect(wrapper.find('[data-test="affiliate-withdraw-open"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="withdraw-dialog"]').exists()).toBe(false)
   })
 })

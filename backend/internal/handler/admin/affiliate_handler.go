@@ -399,11 +399,7 @@ type WithdrawQuotaRequest struct {
 	Amount float64 `json:"amount"`
 }
 
-// WithdrawQuota records an offline withdrawal paid outside the site and
-// deducts it from the user's available affiliate quota. The required
-// Idempotency-Key header identifies one registration: a repeated request with
-// the same key deducts nothing and returns the first result with
-// X-Idempotency-Replayed: true.
+// WithdrawQuota rejects the retired recharge-rebate offline withdrawal action.
 // POST /api/v1/admin/affiliates/users/:user_id/withdraw
 func (h *AffiliateHandler) WithdrawQuota(c *gin.Context) {
 	userID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)

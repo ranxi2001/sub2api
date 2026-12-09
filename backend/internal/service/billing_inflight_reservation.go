@@ -661,6 +661,14 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 
 // estimate 返回保守的单请求费用（USD，已乘倍率）；无法定价返回 (0,false)。
 func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req InflightEstimateRequest) (float64, bool) {
+	cost, known := d.estimateBase(ctx, apiKey, req)
+	if known {
+		cost = agentQuotedCost(apiKey, cost)
+	}
+	return cost, known
+}
+
+func (d inflightEstimateDeps) estimateBase(ctx context.Context, apiKey *APIKey, req InflightEstimateRequest) (float64, bool) {
 	if req.MiniMaxH3BaseCost != nil && apiKey != nil && apiKey.Group != nil {
 		cost := *req.MiniMaxH3BaseCost * math.Max(0, apiKey.Group.RateMultiplier)
 		return cost, validCost(cost)
