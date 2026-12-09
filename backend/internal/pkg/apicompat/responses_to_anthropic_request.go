@@ -312,8 +312,16 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 	}
 
 	var messages []AnthropicMessage
+	// System/developer items after the first model output item are kept in
+	// place as user <system-reminder> messages instead of being joined into the
+	// top-level system, so system stays stable across turns and the previous
+	// turn's messages remain a prefix of the next one (prompt caching).
+	seenModelOutput := false
 
 	for _, item := range items {
+		if item.Role == "assistant" || item.Type == "function_call" || item.Type == "reasoning" {
+			seenModelOutput = true
+		}
 		if item.Type == "function_call_output" && strings.TrimSpace(item.CallID) == "" {
 			return nil, nil, fmt.Errorf("standalone function_call_output requires native Responses and cannot be represented by Anthropic Messages")
 		}
@@ -327,10 +335,19 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 			messages = append(messages, AnthropicMessage{Role: "user", Content: content})
 		case item.Role == "system" || item.Role == "developer":
 			text := extractTextFromContent(item.Content)
-			if text != "" {
+			if text == "" {
+				continue
+			}
+			if !seenModelOutput {
 				systemParts = append(systemParts, text)
 				systemBlocks = append(systemBlocks, responsesSystemCacheBlocks(item.Content)...)
+				continue
 			}
+			content, _ := json.Marshal("<system-reminder>\n" + text + "\n</system-reminder>")
+			messages = append(messages, AnthropicMessage{
+				Role:    "user",
+				Content: content,
+			})
 
 		case item.Type == "function_call":
 			// function_call → assistant message with tool_use block
