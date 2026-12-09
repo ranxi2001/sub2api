@@ -23,6 +23,7 @@ const (
 	TypeAirwallex    PaymentType = "airwallex"
 	TypeBEpusdt      PaymentType = "bepusdt"
 	TypeBinancePay   PaymentType = "binance_pay"
+	TypeOKXPay       PaymentType = "okx_pay"
 )
 
 // Order status constants shared across payment and service layers.

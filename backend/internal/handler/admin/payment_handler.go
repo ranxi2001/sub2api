@@ -132,6 +132,7 @@ func (h *PaymentHandler) RetryFulfillment(c *gin.Context) {
 
 type AdminPaymentOrderResult struct {
 	BinancePay          *service.BinancePaymentDetails `json:"binance_pay,omitempty"`
+	OKXPay              *service.OKXPaymentDetails     `json:"okx_pay,omitempty"`
 	Coupon              *service.PaymentCouponSummary  `json:"coupon,omitempty"`
 	PaymentReview       bool                           `json:"payment_review_required,omitempty"`
 	ID                  int64                          `json:"id"`
@@ -195,6 +196,7 @@ func sanitizeAdminPaymentOrderForResponse(order *dbent.PaymentOrder) *AdminPayme
 	paidReview, _ := order.ProviderSnapshot["payment_review_required"].(bool)
 	return &AdminPaymentOrderResult{
 		BinancePay:          service.PaymentOrderBinanceDetails(order),
+		OKXPay:              service.PaymentOrderOKXDetails(order),
 		Coupon:              service.PaymentOrderCoupon(order),
 		PaymentReview:       paidReview,
 		ID:                  order.ID,
