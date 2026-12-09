@@ -9,6 +9,10 @@ import (
 // among healthy, same-priority OpenAI accounts in the default scheduler.
 const OpenAIPoolWeightExtraKey = "openai_pool_weight"
 
+// openAIPoolWeightDrawKey scopes deterministic draws to an in-process test request.
+// Requests without this private context value keep the production random source.
+type openAIPoolWeightDrawKey struct{}
+
 // OpenAIPoolWeight returns a bounded share in [1, 10]. Omitted or invalid weights use one
 // share, so accounts can opt in without configuring every peer.
 func (a *Account) OpenAIPoolWeight() int {

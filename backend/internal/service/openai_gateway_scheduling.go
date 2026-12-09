@@ -1684,7 +1684,11 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			// Apply weighted selection when no rate-based or composite scheduling is active.
 			// This promotes one account based on configured pool weights while preserving
 			// the existing priority/health/load order for subsequent fallback attempts.
-			preferWeightedOpenAIAccount(ctx, selectionOrder, feedback, rand.IntN)
+			draw := rand.IntN
+			if override, ok := ctx.Value(openAIPoolWeightDrawKey{}).(func(int) int); ok && override != nil {
+				draw = override
+			}
+			preferWeightedOpenAIAccount(ctx, selectionOrder, feedback, draw)
 		}
 
 		for _, item := range selectionOrder {
