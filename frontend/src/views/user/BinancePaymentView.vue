@@ -58,7 +58,10 @@
       <p v-else-if="!loading" role="alert" class="text-red-600 dark:text-red-400">{{ t('payment.binancePay.invalid') }}</p>
       <p v-if="error" class="mt-4 text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
       <p v-if="copyNotice" class="mt-3 text-sm" role="status">{{ copyNotice }}</p>
-      <RouterLink to="/payment" class="mt-6 inline-block text-sm text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.back') }}</RouterLink>
+      <div class="mt-6 flex flex-wrap gap-4">
+        <RouterLink :to="{ name: 'PurchaseSubscription' }" data-testid="binance-back-to-recharge" class="text-sm text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.back') }}</RouterLink>
+        <RouterLink v-if="complete" :to="{ name: 'Dashboard' }" data-testid="binance-back-to-dashboard" class="text-sm text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.backToDashboard') }}</RouterLink>
+      </div>
     </section>
   </main>
 </template>

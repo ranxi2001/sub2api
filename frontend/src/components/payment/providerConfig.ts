@@ -165,6 +165,7 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
     { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
     { key: 'apiKey', label: 'API Key', sensitive: true },
     { key: 'secretKey', label: 'API Secret', sensitive: true },
+    { key: 'proxyUrl', label: '', sensitive: true, optional: true, clearable: true, hintKey: 'admin.settings.payment.binanceProxyHint' },
     { key: 'receiverId', label: 'Binance UID', sensitive: false },
     { key: 'receiveLink', label: '', sensitive: false, optional: true, hintKey: 'admin.settings.payment.binanceReceiveHint' },
   ],

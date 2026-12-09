@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyurl"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyutil"
 	"github.com/shopspring/decimal"
 )
 
@@ -26,6 +28,7 @@ const binanceAPIBase = "https://api.binance.com"
 type BinancePay struct {
 	receiveLink                   string
 	apiKey, secretKey, receiverID string
+	proxyURL                      string
 	currency                      string
 	httpClient                    *http.Client
 	apiBase                       string // Fixed in production; injectable only by package tests.
@@ -60,8 +63,23 @@ func NewBinancePay(_ string, cfg map[string]string) (*BinancePay, error) {
 	if uid, err := strconv.ParseUint(receiverID, 10, 64); err != nil || uid == 0 || strconv.FormatUint(uid, 10) != receiverID {
 		return nil, fmt.Errorf("binance pay receiverId must be a Binance UID")
 	}
-	return &BinancePay{receiveLink: receiveLink, apiKey: strings.TrimSpace(cfg["apiKey"]), secretKey: strings.TrimSpace(cfg["secretKey"]), receiverID: receiverID, currency: currency, apiBase: binanceAPIBase,
-		httpClient: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	proxyURL, parsedProxyURL, err := proxyurl.Parse(cfg["proxyUrl"])
+	if err != nil {
+		return nil, fmt.Errorf("invalid Binance Pay proxy URL")
+	}
+	client := &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if parsedProxyURL != nil {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		// An explicitly configured proxy replaces any process-level proxy.
+		transport.Proxy = nil
+		// Providers can be constructed per order; do not leave an idle pool per lookup.
+		transport.DisableKeepAlives = true
+		if err := proxyutil.ConfigureTransportProxy(transport, parsedProxyURL); err != nil {
+			return nil, fmt.Errorf("invalid Binance Pay proxy configuration")
+		}
+		client.Transport = transport
+	}
+	return &BinancePay{receiveLink: receiveLink, apiKey: strings.TrimSpace(cfg["apiKey"]), secretKey: strings.TrimSpace(cfg["secretKey"]), receiverID: receiverID, proxyURL: proxyURL, currency: currency, apiBase: binanceAPIBase, httpClient: client}, nil
 }
 
 func (*BinancePay) Name() string        { return "Binance Pay (USDT)" }
@@ -155,7 +173,7 @@ var binanceReceiptCaches = struct {
 }{entries: make(map[[32]byte]*binanceReceiptCache)}
 
 func (b *BinancePay) recentReceipts(ctx context.Context) ([]binanceReceipt, error) {
-	key := sha256.Sum256([]byte(b.apiBase + "\x00" + b.apiKey + "\x00" + b.secretKey))
+	key := sha256.Sum256([]byte(b.apiBase + "\x00" + b.proxyURL + "\x00" + b.apiKey + "\x00" + b.secretKey))
 	binanceReceiptCaches.Lock()
 	cache := binanceReceiptCaches.entries[key]
 	if cache == nil {
