@@ -7,44 +7,72 @@
       data-testid="payment-method-grid"
       class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
     >
-      <button
+      <div
         v-for="method in sortedMethods"
         :key="method.type"
-        type="button"
-        :title="methodLabel(method)"
-        :disabled="!method.available"
-        :class="[
-          'relative flex h-[60px] min-w-0 flex-col items-center justify-center rounded-lg border px-3 transition-all',
-          !method.available
-            ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
-            : selected === method.type
-              ? methodSelectedClass(method.type)
-              : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
-        ]"
-        @click="method.available && emit('select', method.type)"
+        class="relative min-w-0"
       >
-        <span class="flex w-full min-w-0 items-center justify-center gap-2">
-          <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-7 w-7 shrink-0 object-contain" />
-          <span class="flex min-w-0 flex-col items-start leading-none">
-            <span data-testid="payment-method-label" class="block w-full truncate text-base font-semibold">
-              {{ methodLabel(method) }}
-            </span>
-            <span
-              v-if="(method.fee_rate_max ?? method.fee_rate) > 0"
-              class="text-[10px] tracking-wide text-gray-500 dark:text-dark-400"
-            >
-              {{ t('payment.fee') }} {{ methodFeeLabel(method) }}%
+        <button
+          type="button"
+          :title="methodLabel(method)"
+          :disabled="!method.available"
+          :class="[
+            'relative flex h-[60px] w-full min-w-0 flex-col items-center justify-center rounded-lg border px-3 transition-all',
+            isUidMethod(method.type) ? 'pr-10' : '',
+            !method.available
+              ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
+              : selected === method.type
+                ? methodSelectedClass(method.type)
+                : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
+          ]"
+          @click="method.available && emit('select', method.type)"
+        >
+          <span class="flex w-full min-w-0 items-center justify-center gap-2">
+            <img
+              :src="methodIcon(method.type)"
+              :alt="methodLabel(method)"
+              class="shrink-0 object-contain"
+              :class="isUidMethod(method.type) ? 'h-5 w-5 sm:h-7 sm:w-7' : 'h-7 w-7'"
+            />
+            <span class="flex min-w-0 flex-col items-start leading-none">
+              <span
+                data-testid="payment-method-label"
+                class="block w-full font-semibold"
+                :class="isUidMethod(method.type) ? 'break-words text-sm leading-4 sm:text-base sm:leading-5' : 'truncate text-base'"
+              >
+                {{ methodLabel(method) }}
+              </span>
+              <span
+                v-if="(method.fee_rate_max ?? method.fee_rate) > 0"
+                class="text-[10px] tracking-wide text-gray-500 dark:text-dark-400"
+              >
+                {{ t('payment.fee') }} {{ methodFeeLabel(method) }}%
+              </span>
             </span>
           </span>
-        </span>
-      </button>
+        </button>
+        <button
+          v-if="isUidMethod(method.type)"
+          type="button"
+          class="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary-100 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-gray-400 dark:hover:bg-primary-900 dark:hover:text-primary-300"
+          :aria-label="t('payment.uidTransferHelp.open', { method: methodLabel(method) })"
+          :title="t('payment.uidTransferHelp.open', { method: methodLabel(method) })"
+          aria-haspopup="dialog"
+          @click="openHelp(method.type)"
+        >
+          <Icon name="questionCircle" size="md" aria-hidden="true" />
+        </button>
+      </div>
     </div>
+    <UIDTransferHelpDialog :method="helpMethod" @close="helpMethod = null" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
+import UIDTransferHelpDialog from './UIDTransferHelpDialog.vue'
 import { METHOD_ORDER, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from './providerConfig'
 import alipayIcon from '@/assets/icons/alipay.svg'
 import wxpayIcon from '@/assets/icons/wxpay.svg'
@@ -72,6 +100,15 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const helpMethod = ref<'binance_pay' | 'okx_pay' | null>(null)
+
+function isUidMethod(type: string): type is 'binance_pay' | 'okx_pay' {
+  return type === 'binance_pay' || type === 'okx_pay'
+}
+
+function openHelp(type: string) {
+  if (isUidMethod(type)) helpMethod.value = type
+}
 
 const METHOD_ICONS: Record<string, string> = {
   alipay: alipayIcon,

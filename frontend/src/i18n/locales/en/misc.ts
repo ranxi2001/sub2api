@@ -287,6 +287,24 @@ export default {
 
   // Payment System
   payment: {
+    uidTransferHelp: {
+      open: 'View {method} top-up instructions',
+      prepare: 'Register or sign in to the corresponding exchange app, complete any required account verification, and make sure you have enough available USDT.',
+      order: 'Choose a top-up amount and the matching UID transfer method on this site. Create an order, then check the recipient UID, full USDT amount, and payment deadline on the payment page.',
+      confirm: 'Pay the exact amount, including decimals, before the order expires. Do not use the USD credit amount as the transfer amount. Return to the payment page for automatic confirmation or select “Check payment”. Do not pay again while waiting.',
+      download: 'Exchange app downloads / sign up',
+      close: 'Got it',
+      binance: {
+        title: 'How to top up with Binance UID transfer',
+        transfer: 'Open the Binance app → Pay → Send, enter the Binance UID shown on the payment page, and select USDT. If a payment QR code is available, you can scan it with the Binance app. Adding the provided transfer reference is recommended.',
+        download: 'Binance download / sign up',
+      },
+      okx: {
+        title: 'How to top up with OKX UID transfer',
+        transfer: 'Open the OKX app → Withdraw → Internal transfer, select UID, enter the OKX UID shown on the payment page, and choose USDT. Use an OKX internal transfer.',
+        download: 'OKX download / sign up',
+      },
+    },
     binancePay: {
       backToDashboard: 'Back to dashboard',
       paidHelp: 'Paid but not credited', claimHint: 'Enter the order ID from your Binance transfer details if payment was not confirmed automatically. Do not pay again.', receiptId: 'Binance order ID', claim: 'Verify this payment',
