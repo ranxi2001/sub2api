@@ -208,7 +208,7 @@ jobs:
           GOFLAGS: '-p=1'
         run: |
           cd backend
-          go test -tags=unit ./internal/service -run '^TestBinance' -count=1 -timeout=5m
+          go test -tags=unit ./internal/service ./internal/handler ./internal/handler/admin -run '^TestBinance' -count=1 -timeout=5m
       - name: Integration tests with timings
         env:
           PROMPT_AUDIT_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/shadow_audit?sslmode=disable'

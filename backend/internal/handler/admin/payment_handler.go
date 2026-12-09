@@ -8,7 +8,6 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
-	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -449,11 +448,13 @@ func (h *PaymentHandler) CreateProvider(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	h.paymentService.RefreshProviders(c.Request.Context())
-	if inst.ProviderKey == payment.TypeBinancePay {
-		inst.Config = "" // Do not echo proxy credentials or API keys after saving.
+	result, err := h.configService.ProviderInstanceForResponse(inst)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
 	}
-	response.Created(c, inst)
+	h.paymentService.RefreshProviders(c.Request.Context())
+	response.Created(c, result)
 }
 
 // UpdateProvider updates an existing payment provider instance.
@@ -473,11 +474,13 @@ func (h *PaymentHandler) UpdateProvider(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	h.paymentService.RefreshProviders(c.Request.Context())
-	if inst.ProviderKey == payment.TypeBinancePay {
-		inst.Config = ""
+	result, err := h.configService.ProviderInstanceForResponse(inst)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
 	}
-	response.Success(c, inst)
+	h.paymentService.RefreshProviders(c.Request.Context())
+	response.Success(c, result)
 }
 
 // DeleteProvider deletes a payment provider instance.

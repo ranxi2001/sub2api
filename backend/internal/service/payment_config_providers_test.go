@@ -826,9 +826,10 @@ func validWxpayProviderConfigWithJSAPIAppID(t *testing.T) map[string]string {
 	return cfg
 }
 
-func TestBinanceProxyConfigCanBePreservedReplacedAndCleared(t *testing.T) {
+func TestBinancePostgresProxyConfigCanBePreservedReplacedAndCleared(t *testing.T) {
 	ctx := context.Background()
-	client := newPaymentConfigServiceTestClient(t)
+	paymentSvc, _ := binancePostgresTestService(t)
+	client := paymentSvc.entClient
 	svc := NewPaymentConfigService(client, nil, nil)
 	instance, err := svc.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
 		ProviderKey: payment.TypeBinancePay, Name: "Proxy fixture", Enabled: true,
@@ -838,9 +839,11 @@ func TestBinanceProxyConfigCanBePreservedReplacedAndCleared(t *testing.T) {
 	require.NoError(t, err)
 	listed, err := svc.ListProviderInstancesWithConfig(ctx)
 	require.NoError(t, err)
-	require.Len(t, listed, 1)
-	require.NotContains(t, listed[0].Config, "proxyUrl")
-	require.NotContains(t, listed[0].Config, "apiKey")
+	require.Len(t, listed, 2)
+	for _, item := range listed {
+		require.NotContains(t, item.Config, "proxyUrl")
+		require.NotContains(t, item.Config, "apiKey")
+	}
 	createPendingProviderConfigOrder(t, ctx, client, instance)
 	for _, step := range []struct {
 		config map[string]string
