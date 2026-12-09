@@ -15,7 +15,7 @@ const makeOrder = (status = 'PENDING') => ({
 })
 let wrapper: ReturnType<typeof mount> | undefined
 const open = () => { wrapper = mount(OKXPaymentView, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-route="to.name"><slot /></a>' } } } }); return wrapper }
-beforeEach(() => { vi.useFakeTimers(); vi.resetAllMocks(); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
+beforeEach(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } }); vi.useFakeTimers(); vi.resetAllMocks(); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers() })
 
 describe('OKX payment', () => {
@@ -70,5 +70,62 @@ describe('OKX payment', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     expect(view.text()).toContain('payment.okxPay.success')
     expect(view.get('[data-route="Dashboard"]').exists()).toBe(true)
+  })
+})
+
+
+describe('OKX copy and checkout states', () => {
+  it('copies exact values and gives independent feedback for UID and amount', async () => {
+    vi.mocked(navigator.clipboard.writeText).mockResolvedValue(undefined)
+    const view = open(); await flushPromises()
+    await view.get('[data-testid="copy-uid"]').trigger('click'); await flushPromises()
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('123456')
+    expect(view.get('[data-testid="copy-uid"]').text()).toContain('payment.okxPay.copied')
+    await view.get('[data-testid="copy-amount"]').trigger('click'); await flushPromises()
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('10.00')
+    expect(view.get('[data-testid="copy-uid"]').text()).toContain('payment.okxPay.copyUid')
+    expect(view.get('[data-testid="copy-amount"]').text()).toContain('payment.okxPay.copied')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(view.get('[data-testid="copy-amount"]').text()).toContain('payment.okxPay.copyAmount')
+  })
+  it('keeps the UID selectable and reports a clipboard failure', async () => {
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValue(new Error('clipboard denied'))
+    const view = open(); await flushPromises()
+    await view.get('[data-testid="copy-uid"]').trigger('click'); await flushPromises()
+    expect(view.get('[role="alert"]').text()).toBe('payment.okxPay.copyError')
+    expect(view.get('[data-testid="okx-uid"]').text()).toBe('123456')
+    expect(view.get('[data-testid="copy-uid"]').text()).not.toContain('payment.okxPay.copied')
+    vi.mocked(navigator.clipboard.writeText).mockResolvedValue(undefined)
+    await view.get('[data-testid="copy-uid"]').trigger('click'); await flushPromises()
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+  })
+  it('counts down from the original deadline and removes copy actions at expiry', async () => {
+    const view = open(); await flushPromises()
+    expect(view.get('[data-testid="okx-countdown"]').text()).toBe('01:00')
+    mocks.verifyOrder.mockResolvedValue({ data: makeOrder() })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.get('[data-testid="okx-countdown"]').text()).toBe('00:59')
+    await vi.advanceTimersByTimeAsync(59_000); await flushPromises()
+    expect(view.find('[data-testid="copy-uid"]').exists()).toBe(false)
+    expect(view.find('[data-testid="copy-amount"]').exists()).toBe(false)
+  })
+  it.each(['PAID', 'RECHARGING'])('does not invite payment while %s', async status => {
+    mocks.getOrder.mockResolvedValue({ data: makeOrder(status) })
+    const view = open(); await flushPromises()
+    expect(view.text()).toContain('payment.okxPay.processingHint')
+    expect(view.find('[data-testid="copy-uid"]').exists()).toBe(false)
+    expect(view.find('[data-testid="copy-amount"]').exists()).toBe(false)
+  })
+  it('does not label a subscription price as wallet credit', async () => {
+    mocks.getOrder.mockResolvedValue({ data: { ...makeOrder(), order_type: 'subscription' } })
+    const view = open(); await flushPromises()
+    expect(view.text()).toContain('payment.okxPay.subscription')
+    expect(view.text()).not.toContain('payment.okxPay.credited')
+  })
+  it('rejects a malformed deadline instead of showing payment instructions', async () => {
+    mocks.getOrder.mockResolvedValue({ data: { ...makeOrder(), expires_at: 'invalid' } })
+    const view = open(); await flushPromises()
+    expect(view.text()).toContain('payment.okxPay.invalid')
+    expect(view.find('[data-testid="copy-uid"]').exists()).toBe(false)
   })
 })
