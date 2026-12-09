@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminAgentResellerView from '../AdminAgentResellerView.vue'
 
 const mocks=vi.hoisted(()=>({listAgents:vi.fn(),listRates:vi.fn(),listLedger:vi.fn(),totals:vi.fn(),purchase:vi.fn(),enabled:vi.fn(),error:vi.fn()}))
-vi.mock('vue-i18n',()=>({useI18n:()=>({t:(key:string)=>key})}))
+vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/stores/app',()=>({useAppStore:()=>({showError:mocks.error,showSuccess:vi.fn()})}))
 vi.mock('@/stores/auth',()=>({useAuthStore:()=>({user:{id:1}})}))
 vi.mock('@/api/admin',()=>({default:{groups:{getAll:vi.fn().mockResolvedValue([{id:7,name:'Group 7',subscription_type:'standard'}])},affiliates:{

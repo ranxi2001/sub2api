@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   rates: vi.fn(), ledger: vi.fn(), totals: vi.fn(), save: vi.fn(),
   copy: vi.fn(), error: vi.fn(), success: vi.fn(),
 }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: mocks.settings, showError: mocks.error, showSuccess: mocks.success }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ refreshUser: vi.fn() }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: mocks.copy }) }))
