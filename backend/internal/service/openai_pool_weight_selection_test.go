@@ -110,15 +110,23 @@ func TestOpenAIPoolWeightSelection_RefusedSlotPreservesFallbackOrderAndBinding(t
 	})
 	groupID := int64(1255)
 	selection, err := svc.SelectAccountWithLoadAwareness(ctx, &groupID, "slot-race", "gpt-5.1", nil)
-	requirePoolWeightSelection(t, selection, err, 125502)
+	t.Cleanup(func() {
+		if selection != nil && selection.ReleaseFunc != nil {
+			selection.ReleaseFunc()
+		}
+		require.Equal(t, []int64{125502}, released, "the successful slot is released once at test cleanup")
+	})
+	require.NoError(t, err)
+	require.NotNil(t, selection)
+	require.NotNil(t, selection.Account)
+	require.True(t, selection.Acquired)
+	require.Nil(t, selection.WaitPlan)
+	require.Equal(t, int64(125502), selection.Account.ID)
 	require.Equal(t, 1, draws)
 	require.Equal(t, []int64{125503, 125501, 125502}, attempted)
 	require.Equal(t, []int64{125502}, cache.boundIDs, "only the acquired candidate may publish sticky ownership")
 	require.Equal(t, int64(125502), cache.sessionBindings[svc.openAISessionCacheKey("slot-race")])
 	require.Empty(t, released, "refused slots were never owned")
-	selection.ReleaseFunc()
-	selection.ReleaseFunc()
-	require.Equal(t, []int64{125502}, released, "the successful slot is released exactly once")
 }
 
 func TestOpenAIPoolWeightSelection_ProtectsEligibilityPriorityLoadAndHealth(t *testing.T) {
