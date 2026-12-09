@@ -69,7 +69,11 @@ func NewBinancePay(_ string, cfg map[string]string) (*BinancePay, error) {
 	}
 	client := &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if parsedProxyURL != nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
+		baseTransport, ok := http.DefaultTransport.(*http.Transport)
+		if !ok {
+			return nil, fmt.Errorf("binance pay default transport is unavailable")
+		}
+		transport := baseTransport.Clone()
 		// An explicitly configured proxy replaces any process-level proxy.
 		transport.Proxy = nil
 		// Providers can be constructed per order; do not leave an idle pool per lookup.
