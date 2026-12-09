@@ -714,8 +714,8 @@ func (r *accountRepository) updateLockedAccount(
 
 	schedulable := account.Schedulable
 	// Recoverable authentication/balance failures are blocked by status, not by
-	// the persistent scheduling switch. An ordinary edit of an errored account must preserve the
-	// current switch rather than overwrite it with the caller's stale snapshot.
+	// the persistent scheduling switch. Ordinary edits preserve the current
+	// switch instead of overwriting it with the caller's stale snapshot.
 	preserveErrorScheduling := account.Status == service.StatusError &&
 		((account.Platform == service.PlatformOpenAI && account.Type == service.AccountTypeOAuth) ||
 			(account.Type == service.AccountTypeAPIKey && account.ErrorMessage == service.UpstreamBalanceExhaustedError))

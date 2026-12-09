@@ -80,6 +80,15 @@ func TestUpstreamBalanceRecoveryEvidence(t *testing.T) {
 		{"expired", func(s *UpstreamBillingProbeSnapshot) { s.Balance.FreshUntil = probeTimePtr(now) }, false},
 		{"invalid key", func(s *UpstreamBillingProbeSnapshot) { s.Balance.Data["is_valid"] = false }, false},
 		{"disabled key", func(s *UpstreamBillingProbeSnapshot) { s.Balance.Data["key_status"] = "disabled" }, false},
+		{"expired upstream key", func(s *UpstreamBillingProbeSnapshot) {
+			s.Balance.Data["expires_at"] = now.Add(-time.Minute).Format(time.RFC3339)
+		}, false},
+		{"depleted quota window", func(s *UpstreamBillingProbeSnapshot) {
+			s.Balance.Data["windows"] = []map[string]any{{"limit": 10.0, "used": 10.0}}
+		}, false},
+		{"available quota window", func(s *UpstreamBillingProbeSnapshot) {
+			s.Balance.Data["windows"] = []map[string]any{{"limit": 10.0, "used": 3.0}}
+		}, true},
 		{"zero wallet", func(s *UpstreamBillingProbeSnapshot) { s.Balance.Data["wallet_balance"] = 0.0 }, false},
 		{"negative wallet", func(s *UpstreamBillingProbeSnapshot) { s.Balance.Data["wallet_balance"] = -1.0 }, false},
 		{"depleted key", func(s *UpstreamBillingProbeSnapshot) { s.Balance.Data["remaining"] = 0.0 }, false},

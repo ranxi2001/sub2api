@@ -49,7 +49,7 @@ func (s *RateLimitService) handleUpstreamBalance403(ctx context.Context, a *Acco
 // this collection attempt. Rate-card success and retained historical data are
 // insufficient. Positive wallet funds cannot override a depleted key quota.
 func UpstreamBalanceAllowsRecovery(s *UpstreamBillingProbeSnapshot, now time.Time) bool {
-	if s == nil || s.Balance == nil {
+	if s == nil || s.Balance == nil || s.LastAttemptAt.IsZero() {
 		return false
 	}
 	b := s.Balance
@@ -63,6 +63,23 @@ func UpstreamBalanceAllowsRecovery(s *UpstreamBillingProbeSnapshot, now time.Tim
 	}
 	if status, _ := b.Data["key_status"].(string); status != "" && status != "active" {
 		return false
+	}
+	if expires, _ := b.Data["expires_at"].(string); expires != "" {
+		until, err := time.Parse(time.RFC3339, expires)
+		if err != nil || !now.Before(until) {
+			return false
+		}
+	}
+	// The parser has already normalized these windows. A wallet top-up must
+	// not override a separate quota window that is still exhausted.
+	if windows, ok := b.Data["windows"].([]map[string]any); ok {
+		for _, window := range windows {
+			limit, hasLimit := window["limit"].(float64)
+			used, hasUsed := window["used"].(float64)
+			if !hasLimit || !hasUsed || used >= limit {
+				return false
+			}
+		}
 	}
 	if source, _ := b.Data["source"].(string); source == "new_api" {
 		if ready, _ := b.Data["recovery_ready"].(bool); !ready {
