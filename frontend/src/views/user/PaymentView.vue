@@ -79,7 +79,8 @@
               <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
             </div>
             <p v-if="selectedMethod === 'binance_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.binancePay.quoteNotice') }}</p>
-            <RechargeCouponPicker v-if="selectedMethod !== 'binance_pay'" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
+            <p v-if="selectedMethod === 'okx_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.okxPay.quoteNotice') }}</p>
+            <RechargeCouponPicker v-if="!['binance_pay', 'okx_pay'].includes(selectedMethod)" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
             <div v-if="validAmount > 0 && (!selectedCouponId || couponQuote)" class="card p-6">
               <div class="space-y-2 text-sm">
                 <div class="flex justify-between">
@@ -980,6 +981,10 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
     if (requestType === 'binance_pay') {
       await router.push({ path: '/payment/binance', query: { order_id: String(result.order_id) } })
+      return
+    }
+    if (requestType === 'okx_pay') {
+      await router.push({ path: '/payment/okx', query: { order_id: String(result.order_id) } })
       return
     }
     const openWindow = (url: string) => {

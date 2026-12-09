@@ -303,6 +303,20 @@ export default {
       scan: 'Scan with the Binance app to pay', openApp: 'Open Binance to pay',
       openOrder: 'Payment details',
     },
+    okxPay: {
+
+      title: 'OKX USDT top-up', receiver: 'Recipient OKX UID', amount: 'Pay this exact amount', credited: 'Account credit',
+      instructions: 'Open OKX → Withdraw → Internal transfer, select UID and send the exact USDT amount shown below.',
+      amountNote: 'Check the UID and full amount including decimals. Use OKX internal transfers only, never on-chain withdrawal or OKX Pay. Do not pay twice.',
+      quoteNotice: 'Pay the exact USDT amount shown after checkout; a small cent adjustment may distinguish concurrent orders.',
+      waiting: 'Waiting for payment confirmation', success: 'Credited', expired: 'This order has expired. Do not pay now. If you already paid, check the payment status.',
+      error: 'Unable to check payment right now. Please try again.', invalid: 'No payable OKX order found.',
+      check: 'Check payment', copy: 'Copy', copied: 'Copied', copyError: 'Could not copy. Please select and copy manually.', back: 'Back to top-up', expires: 'Pay before',
+
+      home: 'Back to dashboard',
+      openOrder: 'Payment details',
+    },
+
     cryptoCheckout: {
       networkDelayed: 'Payment confirmation is delayed',
       networkDelayHint: 'The payment network is unavailable. We are retrying and checking earlier transfers. Please wait before sending funds. If you have already paid, do not pay again; the order will update after confirmation.',
@@ -338,6 +352,7 @@ export default {
     createOrder: 'Confirm Payment',
     methods: {
       binance_pay: 'Binance UID transfer',
+      okx_pay: 'OKX UID transfer',
       bepusdt: 'BEpusdt Crypto',
       usdt: {
         trc20: 'USDT (TRC20)', erc20: 'USDT (ERC20)', bep20: 'USDT (BEP20)',

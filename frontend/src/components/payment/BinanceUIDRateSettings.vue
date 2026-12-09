@@ -2,7 +2,7 @@
   <details class="card" @toggle="onToggle">
     <summary class="cursor-pointer px-6 py-4 font-medium text-gray-900 dark:text-white">
       {{ t(`${prefix}.binanceRateTitle`) }}
-      <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment" :user-id="userId" class="ml-2" />
+      <NewFeatureBadge v-if="userId != null" :notice-id="noticeId || NEW_FEATURE_NOTICES.binanceUIDPayment" :user-id="userId" class="ml-2" />
     </summary>
     <div class="space-y-4 border-t border-gray-100 p-6 dark:border-dark-700">
       <p class="text-sm text-gray-500 dark:text-gray-400">{{ t(`${prefix}.binanceRateHint`) }}</p>
@@ -25,7 +25,7 @@ import { bepusdtAPI, type CryptoRatePolicy, type CryptoRatePolicyView } from '@/
 import CryptoRateSettings from './CryptoRateSettings.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-defineProps<{ userId?: number | null }>()
+defineProps<{ userId?: number | null; noticeId?: string }>()
 const { t } = useI18n(), prefix = 'admin.settings.payment'
 const settings = reactive<Record<string, string>>({ rate_sync_coingecko_api_url: '', rate_sync_coingecko_api_key: '', rate_sync_interval: '3600' })
 const loaded = ref(false), busy = ref(false), error = ref(''), secretConfigured = ref(false)

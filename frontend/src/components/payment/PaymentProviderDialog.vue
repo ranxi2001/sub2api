@@ -32,7 +32,7 @@
       <!-- Toggles + Payment mode + Supported types (single row) -->
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
         <ToggleSwitch :label="t('common.enabled')" :checked="form.enabled" @toggle="form.enabled = !form.enabled" />
-        <ToggleSwitch v-if="!['bepusdt', 'binance_pay'].includes(form.provider_key)" :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
+        <ToggleSwitch v-if="!['bepusdt', 'binance_pay', 'okx_pay'].includes(form.provider_key)" :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
         <ToggleSwitch v-if="form.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="form.allow_user_refund" @toggle="form.allow_user_refund = !form.allow_user_refund" />
         <div v-if="supportsPaymentMode" class="flex items-center gap-2">
           <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.settings.payment.paymentMode') }}</span>
@@ -138,6 +138,13 @@
           <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment" :user-id="userId" />
         </div>
         <p class="text-sm leading-relaxed">{{ t('admin.settings.payment.binancePayHint') }}</p>
+      </div>
+      <div v-if="form.provider_key === 'okx_pay'" class="space-y-2 rounded-lg bg-amber-50 p-4 dark:bg-amber-950">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-medium">{{ t('admin.settings.payment.providerOKXPay') }}</span>
+          <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.okxUIDPayment" :user-id="userId" />
+        </div>
+        <p class="text-sm leading-relaxed">{{ t('admin.settings.payment.okxPayHint') }}</p>
       </div>
 
       <!-- Config fields -->
@@ -698,7 +705,7 @@ function removeEasyPayCustomMethod(index: number) {
 }
 
 function onKeyChange() {
-  if (['bepusdt', 'binance_pay'].includes(form.provider_key)) {
+  if (['bepusdt', 'binance_pay', 'okx_pay'].includes(form.provider_key)) {
     form.refund_enabled = false
     form.allow_user_refund = false
   }

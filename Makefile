@@ -274,3 +274,5 @@ FRONTEND_CRITICAL_VITEST += \
 
 test-frontend-critical:
 	@pnpm --dir frontend exec vitest run $(FRONTEND_CRITICAL_VITEST) src/components/admin/usage/__tests__/UsageConnections.spec.ts
+
+FRONTEND_CRITICAL_VITEST += src/views/user/__tests__/OKXPaymentView.spec.ts src/components/payment/__tests__/okxNotices.spec.ts

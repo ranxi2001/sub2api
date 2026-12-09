@@ -1,0 +1,114 @@
+<template>
+  <main class="min-h-screen bg-gray-50 px-4 py-10 text-gray-900 dark:bg-dark-950 dark:text-gray-100">
+    <section class="mx-auto max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-dark-700 dark:bg-dark-900">
+      <div class="mb-6 flex items-center gap-3">
+        <span class="rounded-xl bg-amber-400 px-3 py-2 font-bold text-gray-950">U</span>
+        <h1 class="text-xl font-semibold">{{ t('payment.okxPay.title') }}</h1>
+      </div>
+      <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+      <template v-else-if="order?.okx_pay">
+        <p v-if="complete" class="rounded-lg bg-green-50 p-4 font-medium text-green-800 dark:bg-green-950 dark:text-green-200" role="status">{{ t('payment.okxPay.success') }}</p>
+        <p v-else-if="expired" class="rounded-lg bg-amber-50 p-4 text-amber-900 dark:bg-amber-950 dark:text-amber-200" role="status">{{ t('payment.okxPay.expired') }}</p>
+        <p v-else-if="order.status !== 'PENDING'" role="status">{{ t(`payment.status.${order.status.toLowerCase()}`) }}</p>
+        <p v-else role="status" class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.okxPay.waiting') }}</p>
+        <template v-if="canPay">
+          <p class="my-5 text-sm leading-6">{{ t('payment.okxPay.instructions') }}</p>
+          <div class="space-y-5 rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
+            <div>
+              <p class="mb-1 text-sm text-gray-500 dark:text-gray-400">{{ t('payment.okxPay.amount') }}</p>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p data-testid="okx-exact-amount" class="break-all font-mono text-2xl font-bold">{{ order.okx_pay.exact_amount }} <span class="text-base">USDT</span></p>
+                <button class="btn btn-secondary btn-sm" @click="copy(order.okx_pay.exact_amount)">{{ t('payment.okxPay.copy') }}</button>
+              </div>
+            </div>
+            <div>
+              <p class="mb-1 text-sm text-gray-500 dark:text-gray-400">{{ t('payment.okxPay.receiver') }}</p>
+              <div class="flex items-center justify-between gap-2">
+                <p class="break-all font-mono text-xl font-semibold">{{ order.okx_pay.receiver_id }}</p>
+                <button class="btn btn-secondary btn-sm" @click="copy(order.okx_pay.receiver_id)">{{ t('payment.okxPay.copy') }}</button>
+              </div>
+            </div>
+          </div>
+          <p class="mt-4 text-sm leading-6 text-amber-800 dark:text-amber-200">{{ t('payment.okxPay.amountNote') }}</p>
+        </template>
+        <dl class="my-5 space-y-2 text-sm">
+          <div class="flex justify-between gap-3"><dt>{{ t('payment.okxPay.credited') }}</dt><dd>USD {{ order.amount.toFixed(2) }}</dd></div>
+          <div class="flex justify-between gap-3"><dt>{{ t('payment.okxPay.expires') }}</dt><dd>{{ new Date(order.expires_at).toLocaleString() }}</dd></div>
+        </dl>
+        <button v-if="!complete" class="btn btn-primary w-full" :disabled="checking" @click="checkPayment">{{ t('payment.okxPay.check') }}</button>
+      </template>
+      <p v-else-if="!loading" role="alert" class="text-red-600 dark:text-red-400">{{ t('payment.okxPay.invalid') }}</p>
+      <p v-if="error" class="mt-4 text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
+      <p v-if="copyNotice" class="mt-3 text-sm" role="status">{{ copyNotice }}</p>
+      <RouterLink :to="{ name: 'PurchaseSubscription' }" class="mt-6 inline-block text-sm text-primary-600 dark:text-primary-400">{{ t('payment.okxPay.back') }}</RouterLink>
+      <RouterLink v-if="complete" :to="{ name: 'Dashboard' }" class="ml-4 text-sm text-primary-600 dark:text-primary-400">{{ t('payment.okxPay.home') }}</RouterLink>
+    </section>
+  </main>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { paymentAPI } from '@/api/payment'
+import type { PaymentOrder } from '@/types/payment'
+
+const route = useRoute()
+const { t } = useI18n()
+const order = ref<PaymentOrder | null>(null)
+const loading = ref(true), checking = ref(false), error = ref(''), copyNotice = ref('')
+const now = ref(Date.now())
+let disposed = false
+let poll: ReturnType<typeof setTimeout> | undefined
+let clock: ReturnType<typeof setInterval> | undefined
+const complete = computed(() => order.value?.status === 'COMPLETED')
+const expired = computed(() => order.value?.status === 'EXPIRED' || order.value?.status === 'PENDING' && Date.parse(order.value.expires_at) <= now.value)
+const canPay = computed(() => order.value?.status === 'PENDING' && !expired.value)
+
+function acceptOrder(value: PaymentOrder) {
+  if (value.payment_type !== 'okx_pay' || !value.okx_pay || !/^\d+\.\d{2}$/.test(value.okx_pay.exact_amount) || !/^\d+$/.test(value.okx_pay.receiver_id)) {
+    throw new Error('invalid order')
+  }
+  order.value = value
+}
+
+function schedulePoll() {
+  if (poll) clearTimeout(poll)
+  if (disposed || !order.value || complete.value || ['FAILED', 'CANCELLED', 'REFUNDED'].includes(order.value.status)) return
+  // Keep checking recently expired orders for payments made before the deadline.
+  if (now.value > Date.parse(order.value.expires_at) + 5 * 60_000) return
+  poll = setTimeout(checkPayment, 10_000)
+}
+
+async function checkPayment() {
+  if (!order.value || checking.value || disposed) return
+  checking.value = true
+  error.value = ''
+  try {
+    const { data } = await paymentAPI.verifyOrder(order.value.out_trade_no)
+    if (!disposed) acceptOrder(data)
+  } catch {
+    if (!disposed) error.value = t('payment.okxPay.error')
+  } finally {
+    if (!disposed) { checking.value = false; schedulePoll() }
+  }
+}
+
+async function copy(value: string) {
+  try { await navigator.clipboard.writeText(value); copyNotice.value = t('payment.okxPay.copied') }
+  catch { copyNotice.value = t('payment.okxPay.copyError') }
+}
+
+onMounted(async () => {
+  clock = setInterval(() => { now.value = Date.now() }, 1000)
+  try {
+    const id = Number(route.query.order_id)
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('invalid order id')
+    const { data } = await paymentAPI.getOrder(id)
+    if (!disposed) { acceptOrder(data); schedulePoll() }
+  } catch {
+    if (!disposed) error.value = t('payment.okxPay.error')
+  } finally { if (!disposed) loading.value = false }
+})
+onUnmounted(() => { disposed = true; clearTimeout(poll); clearInterval(clock) })
+</script>
