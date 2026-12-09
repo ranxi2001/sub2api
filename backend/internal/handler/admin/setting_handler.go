@@ -442,7 +442,8 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		SupportTicketEnabled: settings.SupportTicketEnabled,
 		SupportTicket:        settings.SupportTicket,
 
-		AffiliateEnabled: settings.AffiliateEnabled,
+		AffiliateEnabled:     settings.AffiliateEnabled,
+		AgentResellerEnabled: settings.AgentResellerEnabled,
 
 		AccountSchedulingThresholds:           settings.AccountSchedulingThresholds,
 		ErrorRequestsBalanceMode:              settings.ErrorRequestsBalanceMode,

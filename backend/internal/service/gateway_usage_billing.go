@@ -14,6 +14,9 @@ import (
 )
 
 func (s *GatewayService) getUserGroupRateMultiplier(ctx context.Context, userID, groupID int64, groupDefaultMultiplier float64) float64 {
+	if terms := AgentBillingTermsFromContext(ctx); terms != nil && terms.GroupID == groupID {
+		return terms.CustomerRateMultiplier
+	}
 	if s == nil {
 		return groupDefaultMultiplier
 	}
@@ -35,6 +38,9 @@ func (s *GatewayService) getUserGroupRateMultiplier(ctx context.Context, userID,
 
 // ResolveUserGroupRateMultiplier resolves the same cached multiplier used by usage billing.
 func (s *GatewayService) ResolveUserGroupRateMultiplier(ctx context.Context, userID, groupID int64, groupDefaultMultiplier float64) float64 {
+	if terms := AgentBillingTermsFromContext(ctx); terms != nil && terms.GroupID == groupID {
+		return terms.CustomerRateMultiplier
+	}
 	return s.getUserGroupRateMultiplier(ctx, userID, groupID, groupDefaultMultiplier)
 }
 
@@ -311,6 +317,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	quoted := p.Cost.ActualCost
 	cmd.QuotedActualCost = &quoted
 	if usageLog != nil {
+		cmd.AgentPricing = usageLog.AgentPricing
 		cmd.Model = usageLog.Model
 		cmd.BillingType = usageLog.BillingType
 		cmd.InputTokens = usageLog.InputTokens
@@ -377,6 +384,15 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, nil
 	}
 
+	if usageLog != nil && p.APIKey != nil && p.APIKey.AgentPricing != nil {
+		terms := *p.APIKey.AgentPricing
+		if usageLog.GroupID != nil && *usageLog.GroupID == terms.GroupID {
+			usageLog.AgentPricing = &terms
+		}
+	}
+	if err := prepareAgentUsageBilling(ctx, requestID, usageLog, p, deps); err != nil {
+		return false, err
+	}
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
 	if cmd != nil {
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
@@ -837,6 +853,9 @@ func usagePricingContext(ctx context.Context, apiKey *APIKey, quotaPlatform stri
 }
 
 func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsageCoreInput) error {
+	if input.APIKey != nil && input.APIKey.AgentPricing != nil {
+		ctx = WithAgentBillingTerms(ctx, input.APIKey.AgentPricing)
+	}
 	result := input.Result
 	if result == nil || result.UsageUnavailable || result.UsageIncomplete || (result.PassthroughUsage != nil && !result.PassthroughUsage.complete()) || (result.UpstreamHTTPStatus != 0 && (result.UpstreamHTTPStatus < 200 || result.UpstreamHTTPStatus >= 300)) {
 		InflightReservationFromContext(ctx).HoldUntilExpiry()
@@ -1159,6 +1178,9 @@ func (s *GatewayService) CacheStoragePriced(ctx context.Context, input *RecordUs
 
 // QuoteUsageCost 按与 RecordUsage 相同的倍率、计费模型与定价计算 input.Result 的应付金额（倍率后 USD），不记录也不扣费。
 func (s *GatewayService) QuoteUsageCost(ctx context.Context, input *RecordUsageInput) float64 {
+	if input.APIKey != nil && input.APIKey.AgentPricing != nil {
+		ctx = WithAgentBillingTerms(ctx, input.APIKey.AgentPricing)
+	}
 	ctx = withModelBillingConfig(ctx, s.settingService)
 	user := input.User
 	if user == nil {
@@ -1170,7 +1192,7 @@ func (s *GatewayService) QuoteUsageCost(ctx context.Context, input *RecordUsageI
 	if cost == nil {
 		return 0
 	}
-	return cost.ActualCost
+	return agentQuotedCost(input.APIKey, cost.ActualCost)
 }
 
 // addCacheStorageToAccountStatsCost 把显式缓存存储费按官方价叠加到账号统计成本。

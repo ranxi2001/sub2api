@@ -16,6 +16,7 @@ export const NEW_FEATURE_NOTICES = {
   customerThemes: 'customer-theme-presets-initial-announcement',
   connectHub: 'customer-connect-hub-20261206',
   customerBilling: 'customer-billing-20261206',
+  agentReseller: 'agent-group-reseller-20261209',
   groupQualityRouting: 'api-key-group-quality-routing-v1',
   opsErrorReportDetails: 'ops-error-report-details-20261204',
   moderationExcludedAccounts: 'moderation-excluded-accounts-20261202',

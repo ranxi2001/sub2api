@@ -978,6 +978,26 @@ export default {
     }
   },
 
+  agentReseller: {
+    loadMore: '加载更早流水',
+    admin: {
+      confirmSettle: '请先完成站外结算，再登记本周期的待结算流水；同周期重试只回读原登记。此操作不会自动打款。',
+      title: '代理商与消费分润', description: '管理代理商、每组进货倍率、余额消费分润和线下结算。', search: '搜索用户邮箱或名称', agent: '代理商', customer: '普通用户', empty: '没有匹配用户', selectAgent: '选择用户以管理代理设置', agentEnabled: '代理商身份',
+      groupsTitle: '授权分组价格', groupsHint: '只授权标准余额分组。进货倍率由平台设定，卖出倍率由代理商编辑。', chooseGroup: '选择标准分组', purchaseMultiplier: '进货倍率', sellMultiplier: '卖出倍率', assignGroup: '授权分组', group: '分组', status: '状态', enabled: '启用', disabled: '停用', enable: '启用', disable: '停用', noGroups: '尚未授权分组',
+      ledgerTitle: '消费分润流水', totals: '累计 {commission} · 待结算 {pending} · 已结算 {settled}', from: '开始时间', to: '结束时间', settle: '登记线下结算', settledResult: '已登记结算 {amount}，共 {count} 条', time: '时间', customerCharge: '客户扣费', purchaseAmount: '进货额', commission: '分润', pending: '待结算', settled: '已结算', reversal: '冲销', reverse: '登记冲销', reversed: '已冲销', confirmReverse: '确认登记这笔消费分润冲销？这不会自动退款给客户。', noLedger: '尚无消费流水'
+    },
+    title: '代理商消费分润',
+    description: '为邀请客户设置已有分组的卖出倍率，查看余额消费分润。',
+    total: '累计分润',
+    pending: '待结算',
+    settled: '已结算',
+    group: '分组', purchase: '进货倍率', sell: '卖出倍率', customerCharge: '客户扣费', profit: '分润',
+    time: '时间', customer: '客户', status: '状态', reversal: '冲销',
+    noGroups: '暂无可调价分组', noLedger: '暂无消费流水',
+    formula: '客户扣费 = 原分组费用 × 卖出倍率；代理商分润 = 客户扣费 − 原分组费用 × 进货倍率。',
+    saved: '卖出倍率已保存', loadFailed: '加载代理商数据失败', saveFailed: '保存卖出倍率失败'
+  },
+
   // Redeem
   redeem: {
     title: '兑换码',

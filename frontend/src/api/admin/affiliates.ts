@@ -139,6 +139,22 @@ export interface SimpleUser {
   username: string
 }
 
+export interface AgentProfile { user_id:number; email:string; username:string; is_agent:boolean; aff_code:string }
+export interface AgentGroupRate { group_id:number; group_name:string; purchase_multiplier:number; sell_multiplier:number; enabled:boolean }
+export interface AgentLedgerEntry { id:number; kind:'accrual'|'refund'; original_id?:number|null; request_id:string; user_id:number; user_email:string; group_id:number; group_name:string; actual_cost:number; purchase_multiplier:number; sell_multiplier:number; purchase_amount:number; commission_amount:number; settlement_status:'pending'|'settled'; created_at:string; settled_at?:string|null; settlement_batch_id?:number|null }
+export interface AgentLedgerTotals { commission:number; pending:number; settled:number }
+export interface AgentSettlementBatch { id:number; agent_user_id:number; amount:number; entry_count:number; period_start:string; period_end:string; replayed:boolean }
+
+export const listAgents = async (search=''): Promise<AgentProfile[]> => (await apiClient.get<AgentProfile[]>('/admin/affiliates/agents',{params:{search}})).data
+export const setAgentEnabled = async (userId:number,enabled:boolean): Promise<void> => { await apiClient.put(`/admin/affiliates/agents/${userId}`,{enabled}) }
+export const listAgentRates = async (userId:number): Promise<AgentGroupRate[]> => (await apiClient.get<AgentGroupRate[]>(`/admin/affiliates/agents/${userId}/groups`)).data
+export const setAgentPurchaseRate = async (userId:number,groupId:number,purchaseMultiplier:number): Promise<void> => { await apiClient.put(`/admin/affiliates/agents/${userId}/groups/${groupId}`,{purchase_multiplier:purchaseMultiplier}) }
+export const setAgentGroupEnabled = async (userId:number,groupId:number,enabled:boolean): Promise<void> => { await apiClient.put(`/admin/affiliates/agents/${userId}/groups/${groupId}/enabled`,{enabled}) }
+export const listAgentLedger = async (userId:number, params:Record<string,string|number> = {}): Promise<AgentLedgerEntry[]> => (await apiClient.get<AgentLedgerEntry[]>(`/admin/affiliates/agents/${userId}/ledger`, { params })).data
+export const getAgentTotals = async (userId:number): Promise<AgentLedgerTotals> => (await apiClient.get<AgentLedgerTotals>(`/admin/affiliates/agents/${userId}/totals`)).data
+export const settleAgent = async (userId:number,payload:{operation_id:string;period_start:string;period_end:string}): Promise<AgentSettlementBatch> => (await apiClient.post<AgentSettlementBatch>(`/admin/affiliates/agents/${userId}/settlements`,payload)).data
+export const reverseAgentUsage = async (userId:number,entryId:number,operationId:string): Promise<void> => { await apiClient.post(`/admin/affiliates/agents/${userId}/ledger/${entryId}/reversals`,{operation_id:operationId}) }
+
 export async function listUsers(
   params: ListAffiliateUsersParams = {},
 ): Promise<PaginatedResponse<AffiliateAdminEntry>> {
@@ -267,6 +283,8 @@ export async function withdrawUserQuota(
 }
 
 export const affiliatesAPI = {
+  listAgents, setAgentEnabled, listAgentRates, setAgentPurchaseRate, setAgentGroupEnabled,
+  listAgentLedger, getAgentTotals, settleAgent, reverseAgentUsage,
   listUsers,
   lookupUsers,
   updateUserSettings,

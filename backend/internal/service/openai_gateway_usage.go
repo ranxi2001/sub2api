@@ -128,6 +128,9 @@ func (s *OpenAIGatewayService) RecordCyberPolicyUsageLog(ctx context.Context, in
 
 // ResolveUserGroupRateMultiplier resolves the same cached multiplier used by OpenAI usage billing.
 func (s *OpenAIGatewayService) ResolveUserGroupRateMultiplier(ctx context.Context, userID, groupID int64, groupDefaultMultiplier float64) float64 {
+	if terms := AgentBillingTermsFromContext(ctx); terms != nil && terms.GroupID == groupID {
+		return terms.CustomerRateMultiplier
+	}
 	if s == nil {
 		return groupDefaultMultiplier
 	}
@@ -256,6 +259,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 
 	apiKey := input.APIKey
+	if apiKey != nil && apiKey.AgentPricing != nil {
+		ctx = WithAgentBillingTerms(ctx, apiKey.AgentPricing)
+	}
 	user := input.User
 	account := input.Account
 	subscription := input.Subscription

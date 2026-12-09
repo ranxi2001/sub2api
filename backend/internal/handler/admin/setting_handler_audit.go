@@ -692,6 +692,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if supportTicketConfigChanged(before.SupportTicket, after.SupportTicket) {
 		changed = append(changed, "support_ticket_config")
 	}
+	if before.AgentResellerEnabled != after.AgentResellerEnabled {
+		changed = append(changed, "agent_reseller_enabled")
+	}
 	if before.AffiliateEnabled != after.AffiliateEnabled {
 		changed = append(changed, "affiliate_enabled")
 	}

@@ -974,6 +974,24 @@ export default {
     }
   },
 
+  agentReseller: {
+    loadMore: 'Load earlier entries',
+    admin: {
+      confirmSettle: 'Complete the off-site settlement first. This records pending entries in this period; a retry returns the original batch. No money is sent automatically.',
+      title: 'Agent consumption commission', description: 'Manage agents, group purchase multipliers, usage commission, and offline settlements.', search: 'Search users by name or email', agent: 'Agent', customer: 'Regular user', empty: 'No matching users', selectAgent: 'Select a user to manage agent pricing', agentEnabled: 'Agent role',
+      groupsTitle: 'Assigned group prices', groupsHint: 'Only standard balance groups can be assigned. The platform sets purchase rates; agents edit sale rates.', chooseGroup: 'Choose a standard group', purchaseMultiplier: 'Purchase multiplier', sellMultiplier: 'Selling multiplier', assignGroup: 'Assign group', group: 'Group', status: 'Status', enabled: 'Enabled', disabled: 'Disabled', enable: 'Enable', disable: 'Disable', noGroups: 'No groups assigned',
+      ledgerTitle: 'Consumption commission ledger', totals: 'Total {commission} · Pending {pending} · Settled {settled}', from: 'From', to: 'To', settle: 'Record offline settlement', settledResult: 'Recorded {amount} settlement for {count} entries', time: 'Time', customerCharge: 'Customer charge', purchaseAmount: 'Purchase amount', commission: 'Commission', pending: 'Pending', settled: 'Settled', reversal: 'Reversal', reverse: 'Record reversal', reversed: 'Reversed', confirmReverse: 'Record a commission reversal? This does not refund the customer balance.', noLedger: 'No usage ledger entries'
+    },
+    title: 'Agent consumption commission',
+    description: 'Set selling multipliers for assigned groups and review balance usage commission.',
+    total: 'Total commission', pending: 'Pending', settled: 'Settled',
+    group: 'Group', purchase: 'Purchase', sell: 'Sell', customerCharge: 'Customer charge', profit: 'Commission',
+    time: 'Time', customer: 'Customer', status: 'Status', reversal: 'Reversal',
+    noGroups: 'No assigned groups', noLedger: 'No usage ledger entries',
+    formula: 'Customer charge = base group cost × selling multiplier; commission = customer charge − base group cost × purchase multiplier.',
+    saved: 'Selling multiplier saved', loadFailed: 'Failed to load agent data', saveFailed: 'Failed to save selling multiplier'
+  },
+
   // Redeem
   redeem: {
     title: 'Redeem Code',

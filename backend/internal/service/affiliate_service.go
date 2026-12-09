@@ -96,6 +96,7 @@ type AffiliateDetail struct {
 	// 优先用户自己的专属比例（aff_rebate_rate_percent），否则回退到全局比例。
 	// 用于在用户的 /affiliate 页面直观展示「分享后能拿到多少」。
 	EffectiveRebateRatePercent float64            `json:"effective_rebate_rate_percent"`
+	IsAgent                    bool               `json:"is_agent"`
 	Invitees                   []AffiliateInvitee `json:"invitees"`
 }
 
@@ -277,6 +278,10 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 	if err != nil {
 		return nil, err
 	}
+	isAgent, err := s.IsAgent(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	return &AffiliateDetail{
 		UserID:                     summary.UserID,
 		AffCode:                    summary.AffCode,
@@ -286,6 +291,7 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 		AffFrozenQuota:             summary.AffFrozenQuota,
 		AffHistoryQuota:            summary.AffHistoryQuota,
 		EffectiveRebateRatePercent: s.resolveRebateRatePercent(ctx, summary),
+		IsAgent:                    isAgent,
 		Invitees:                   invitees,
 	}, nil
 }
@@ -298,8 +304,10 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 	if s == nil || s.repo == nil {
 		return infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
 	}
-	// 总开关关闭时，注册阶段静默忽略 aff 参数（不报错，避免阻断注册流程）
-	if !s.IsEnabled(ctx) {
+	// Recharge rebates and agent consumption commissions are independent.
+	rechargeEnabled := s.IsEnabled(ctx)
+	agentEnabled := s.settingService != nil && s.settingService.IsAgentResellerEnabled(ctx)
+	if !rechargeEnabled && !agentEnabled {
 		return nil
 	}
 	if !isValidAffiliateCodeFormat(code) {
@@ -323,6 +331,16 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 	}
 	if inviterSummary == nil || inviterSummary.UserID <= 0 || inviterSummary.UserID == userID {
 		return ErrAffiliateCodeInvalid
+	}
+
+	if !rechargeEnabled {
+		isAgent, err := s.IsAgent(ctx, inviterSummary.UserID)
+		if err != nil {
+			return err
+		}
+		if !isAgent {
+			return nil
+		}
 	}
 
 	bound, err := s.repo.BindInviter(ctx, userID, inviterSummary.UserID)

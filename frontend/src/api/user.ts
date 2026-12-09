@@ -19,6 +19,34 @@ import type {
   PlatformQuotasResponse,
 } from '@/types'
 
+export interface AgentGroupRate {
+  group_id: number
+  group_name: string
+  purchase_multiplier: number
+  sell_multiplier: number
+  enabled: boolean
+}
+
+export interface AgentUsageSettlement {
+  kind: 'accrual' | 'refund'
+  original_id?: number | null
+  id: number
+  request_id: string
+  user_id: number
+  user_email: string
+  group_id: number
+  group_name: string
+  actual_cost: number
+  purchase_multiplier: number
+  sell_multiplier: number
+  purchase_amount: number
+  commission_amount: number
+  settlement_status: string
+  settlement_batch_id?: number | null
+  created_at: string
+  settled_at?: string | null
+}
+
 /**
  * Get current user profile
  * @returns User profile data
@@ -186,6 +214,25 @@ export async function transferAffiliateQuota(): Promise<AffiliateTransferRespons
   return data
 }
 
+export async function getMyAgentGroupRates(): Promise<AgentGroupRate[]> {
+  const { data } = await apiClient.get<AgentGroupRate[]>('/user/aff/agent/groups')
+  return data
+}
+
+export async function updateMyAgentSellMultiplier(groupId: number, sellMultiplier: number): Promise<void> {
+  await apiClient.put(`/user/aff/agent/groups/${groupId}/rate`, { sell_multiplier: sellMultiplier })
+}
+
+export async function getMyAgentSettlements(limit = 100, beforeId = 0): Promise<AgentUsageSettlement[]> {
+  const { data } = await apiClient.get<AgentUsageSettlement[]>('/user/aff/agent/settlements', { params: { limit, before_id: beforeId } })
+  return data
+}
+
+export async function getMyAgentTotals(): Promise<{commission:number;pending:number;settled:number}> {
+  const { data } = await apiClient.get<{commission:number;pending:number;settled:number}>('/user/aff/agent/totals')
+  return data
+}
+
 /**
  * 获取当前用户的平台限额 + 用量。
  */
@@ -209,6 +256,10 @@ export const userAPI = {
   startOAuthBinding,
   getAffiliateDetail,
   transferAffiliateQuota,
+  getMyAgentGroupRates,
+  updateMyAgentSellMultiplier,
+  getMyAgentSettlements,
+  getMyAgentTotals,
   getMyPlatformQuotas,
 }
 

@@ -102,6 +102,8 @@ func ApplyLegacyRequestFields(requestType RequestType, fallbackStream bool, fall
 }
 
 type UsageLog struct {
+	// Internal billing evidence; public DTOs exclude agent purchase terms.
+	AgentPricing            *AgentBillingSnapshot
 	SLAExcluded             bool `json:"-"`
 	ProcurementCostSnapshot *ProcurementCostSnapshot
 	CustomerCostDetails     *CustomerCostDetails

@@ -8223,6 +8223,14 @@
             </p>
           </div>
           <div class="space-y-5 p-6">
+            <div class="flex items-center justify-between gap-4 rounded-lg border border-primary-200 bg-primary-50/60 p-4 dark:border-primary-900/40 dark:bg-primary-900/10">
+              <div>
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.settings.features.affiliate.agentReseller') }}</label>
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.agentReseller" :user-id="authStore.user?.id" class="ml-2 align-middle" />
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.settings.features.affiliate.agentResellerHint') }}</p>
+              </div>
+              <Toggle v-model="form.agent_reseller_enabled" />
+            </div>
             <div class="flex items-center justify-between">
               <div>
                 <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -10928,6 +10936,7 @@ const form = reactive<SettingsForm>({
   support_ticket_config: { categories: [] as string[], max_open_per_user: 5, notice: '' },
   // Affiliate (邀请返利) feature switch
   affiliate_enabled: false,
+  agent_reseller_enabled: false,
   // Allow user view error requests
   error_requests_balance_mode: 'hide' as 'hide' | 'collapse',
   allow_user_view_error_requests: false,
@@ -12780,6 +12789,7 @@ async function saveSettings() {
       },
       // Affiliate (邀请返利) feature switch
       affiliate_enabled: form.affiliate_enabled,
+      agent_reseller_enabled: form.agent_reseller_enabled,
       error_requests_balance_mode: form.error_requests_balance_mode,
       allow_user_view_error_requests: form.allow_user_view_error_requests,
       usage_show_long_context_badge: form.usage_show_long_context_badge,
