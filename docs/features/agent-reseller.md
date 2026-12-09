@@ -37,7 +37,7 @@ B 为该次请求按既有分组/个人价格、峰谷时间、模型价格和�
 
 当前面向标准余额分组。订阅套餐消耗、simple 模式、免费 Live 会话以及批量生图独立冻结账务不产生消费分润；它们没有由本功能新增的现金收益。消费分润不等同于站点的上游采购毛利。
 
-迁移 `411_agent_group_reseller.sql` 新增 `is_agent` 能力标记、`agent_group_rates`、`agent_usage_settlements`、`agent_settlement_batches`。原 `users.role` 与管理权限不变，代理商是业务身份，不获得管理员权限。旧站默认关闭，旧邀请/充值数据不回填消费收益。回滚旧二进制前先关闭消费分润并排空已接受请求，保留新账务表供对账。
+迁移 `412_agent_group_reseller.sql` 新增 `is_agent` 能力标记、`agent_group_rates`、`agent_usage_settlements`、`agent_settlement_batches`。原 `users.role` 与管理权限不变，代理商是业务身份，不获得管理员权限。旧站默认关闭，旧邀请/充值数据不回填消费收益。回滚旧二进制前先关闭消费分润并排空已接受请求，保留新账务表供对账。
 
 接口：管理端 `/api/v1/admin/affiliates/agents`，代理端 `/api/v1/user/aff/agent/*`。流水支持 `before_id`、`user_id`、`group_id`、`start_at`、`end_at`，时间为 RFC3339。代理端始终以登录用户作为代理商范围，不能通过查询参数选择其他代理商。
 
