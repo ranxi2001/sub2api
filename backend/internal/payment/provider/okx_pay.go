@@ -64,7 +64,11 @@ func NewOKXPay(_ string, cfg map[string]string) (*OKXPay, error) {
 	}
 	client := &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if parsedProxyURL != nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
+		baseTransport, ok := http.DefaultTransport.(*http.Transport)
+		if !ok || baseTransport == nil {
+			return nil, fmt.Errorf("OKX default transport is unavailable")
+		}
+		transport := baseTransport.Clone()
 		transport.Proxy = nil
 		transport.DisableKeepAlives = true
 		if err := proxyutil.ConfigureTransportProxy(transport, parsedProxyURL); err != nil {
