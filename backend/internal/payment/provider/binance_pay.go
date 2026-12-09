@@ -100,7 +100,9 @@ type binanceReceipt struct {
 	Amount          string `json:"amount"`
 	Currency        string `json:"currency"`
 	ReceiverInfo    struct {
-		BinanceID string `json:"binanceId"`
+		// Binance returns numeric UIDs; retain quoted-number compatibility and
+		// exact digits without a float64 conversion before recipient matching.
+		BinanceID json.Number `json:"binanceId"`
 	} `json:"receiverInfo"`
 }
 
@@ -261,7 +263,7 @@ func matchBinanceReceipt(rows []binanceReceipt, receiverID string, order payment
 	var found *binanceReceipt
 	for i := range rows {
 		r := &rows[i]
-		if (order.BinanceOrderID != "" && r.OrderID != order.BinanceOrderID) || (r.Note != "" && r.Note != order.Reference) || r.OrderType != "C2C" || r.Currency != "USDT" || r.TransactionID == "" || r.ReceiverInfo.BinanceID != receiverID || r.TransactionTime < order.CreatedAt.UnixMilli() || r.TransactionTime > order.ExpiresAt.UnixMilli() {
+		if (order.BinanceOrderID != "" && r.OrderID != order.BinanceOrderID) || (r.Note != "" && r.Note != order.Reference) || r.OrderType != "C2C" || r.Currency != "USDT" || r.TransactionID == "" || r.ReceiverInfo.BinanceID.String() != receiverID || r.TransactionTime < order.CreatedAt.UnixMilli() || r.TransactionTime > order.ExpiresAt.UnixMilli() {
 			continue
 		}
 		amount, err := decimal.NewFromString(r.Amount)

@@ -108,7 +108,7 @@ func TestBinanceSignedReadOnlyRequestsAndCache(t *testing.T) {
 			fmt.Fprint(w, `{"uid":123}`)
 		case "/sapi/v1/pay/transactions":
 			historyCalls.Add(1)
-			fmt.Fprintf(w, `{"code":"000000","success":true,"data":[{"orderType":"C2C","note":"S2fixture","transactionId":"tx","transactionTime":%d,"amount":"10.00","currency":"USDT","receiverInfo":{"binanceId":"123"}}]}`, now)
+			fmt.Fprintf(w, `{"code":"000000","success":true,"data":[{"orderType":"C2C","note":"S2fixture","transactionId":"tx","transactionTime":%d,"amount":"10.00","currency":"USDT","receiverInfo":{"binanceId":123}}]}`, now)
 		default:
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 			http.NotFound(w, r)
