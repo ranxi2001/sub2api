@@ -1,3 +1,4 @@
+import loadBalancer from './loadBalancer'
 import videoTasks from './videoTasks'
 import connectHub from './connectHub'
 import billing from './billing'
@@ -56,6 +57,7 @@ import autoConfig from './autoConfig'
 import errorInsights from './errorInsights'
 
 export default {
+  loadBalancer,
   videoTasks,
   connectHub,
   billing,

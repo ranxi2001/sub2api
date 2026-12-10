@@ -1,0 +1,66 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import LoadBalancerView from '../LoadBalancerView.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { getClusterState, getClusterReleases, createClusterTask } from '@/api/admin/loadBalancer'
+import type { ClusterState } from '@/api/admin/loadBalancer'
+vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, te: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
+vi.mock('@/api/admin/loadBalancer', () => ({ getClusterState: vi.fn(), getClusterReleases: vi.fn(), createClusterTask: vi.fn(), refreshCluster: vi.fn(), cancelClusterTask: vi.fn(), reconcileClusterTask: vi.fn() }))
+const mounted: ReturnType<typeof mount>[] = []
+const data = (): ClusterState => ({ configured: true, routing_enabled: true, site_id: 'demo', tasks: [], nodes: [
+  { id: 'a', name: 'Primary A', role: 'full', stale: false, telemetry: { sampled_at: Date.now()/1000, ready: true, health: true, maintenance: false, traffic_control: true, active_requests: 3, version: '2.0.0', database: { ok: true }, redis: { ok: true } } },
+  { id: 'b', name: 'Gateway B', role: 'gateway', stale: false, telemetry: { sampled_at: Date.now()/1000, ready: true, health: true, maintenance: false, traffic_control: true, active_requests: 0, version: '2.0.0' } },
+] })
+async function render(pinia = createPinia()) {
+  const page = mount(LoadBalancerView, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        AppLayout: { template: '<div><slot /></div>' },
+        BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
+      },
+    },
+  })
+  mounted.push(page); await flushPromises(); return page
+}
+function button(page: ReturnType<typeof mount>, text: string) { return page.findAll('button').find(b => b.text() === text)! }
+beforeEach(() => { vi.resetAllMocks(); vi.useFakeTimers(); localStorage.clear(); vi.mocked(getClusterState).mockResolvedValue(data()); vi.mocked(getClusterReleases).mockResolvedValue([{ version: '2.1.0', published_at: '' }]) })
+afterEach(() => { while (mounted.length) mounted.pop()!.unmount(); vi.useRealTimers() })
+describe('site load balancer', () => {
+  it('shows unavailable setup instead of invented nodes', async () => {
+    vi.mocked(getClusterState).mockResolvedValue({ configured: false, nodes: [], tasks: [] })
+    const page = await render(); expect(page.find('[data-testid="controller-unconfigured"]').exists()).toBe(true)
+    expect(page.findAll('[role="tab"]')).toHaveLength(0)
+  })
+  it('prevents draining the last ready node and disables actions on lost observations', async () => {
+    const state = data(); state.nodes[1].telemetry.ready = false
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.routing').trigger('click')
+    expect(button(page, 'loadBalancer.drain').attributes('disabled')).toBeDefined()
+    vi.mocked(getClusterState).mockRejectedValue(new Error('offline'))
+    await vi.advanceTimersByTimeAsync(5000); await flushPromises()
+    expect(page.get('[role="alert"]').text()).toContain('loadBalancer.loadFailed')
+    expect(button(page, 'loadBalancer.resume').attributes('disabled')).toBeDefined()
+  })
+  it('reuses the operation ID after an uncertain submission', async () => {
+    vi.mocked(createClusterTask).mockRejectedValue(new Error('timeout'))
+    const page = await render(); await button(page, 'loadBalancer.tabs.routing').trigger('click')
+    await button(page, 'loadBalancer.drain').trigger('click'); await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(createClusterTask).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(createClusterTask).mock.calls[0][0].id).toBe(vi.mocked(createClusterTask).mock.calls[1][0].id)
+  })
+  it('registers an independent notice with shared dismissal and persistence', async () => {
+    localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.serverlessIPRouting]))
+    const pinia=createPinia(); const a=await render(pinia); const b=await render(pinia)
+    expect(a.findComponent(NewFeatureBadge).props('noticeId')).toBe(NEW_FEATURE_NOTICES.loadBalancer)
+    await a.get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(b.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    const reloaded=await render(createPinia()); expect(reloaded.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    const next=mount(NewFeatureBadge,{props:{noticeId:'next-independent-fixture',userId:41},global:{plugins:[createPinia()]}});mounted.push(next)
+    expect(next.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  })
+})

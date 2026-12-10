@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"log"
@@ -63,11 +64,16 @@ func main() {
 	// Parse command line flags
 	setupMode := flag.Bool("setup", false, "Run setup wizard in CLI mode")
 	showVersion := flag.Bool("version", false, "Show version information")
+	showLBCapabilities := flag.Bool("lb-capabilities", false, "Show supported traffic maintenance protocol without starting services")
 	migrateMihomo := flag.String("migrate-mihomo", "", "Stage legacy Mihomo into the specified Sub2API data directory (root deployment only)")
 	checkMihomo := flag.String("check-managed-mihomo", "", "Check managed Mihomo in the specified data directory")
 	migrateOnly := flag.Bool("migrate-only", false, "Apply database migrations and exit")
 	checkMigrations := flag.Bool("check-migrations", false, "Validate database migrations without writing and exit")
 	flag.Parse()
+	if *showLBCapabilities {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"maintenance_protocol": 1, "version": Version, "commit": Commit})
+		return
+	}
 	if err := validateMigrationFlags(*migrateOnly, *checkMigrations, *setupMode, *showVersion, *migrateMihomo, *checkMihomo, flag.Args()); err != nil {
 		log.Print(err)
 		os.Exit(2)
@@ -238,6 +244,10 @@ func runMainServer() {
 			log.Printf("Prompt Audit started in degraded state: %v", err)
 		}
 	}
+
+	trafficCtx, stopTrafficControl := context.WithCancel(context.Background())
+	defer stopTrafficControl()
+	app.Lifecycle.WatchTrafficControl(trafficCtx, setup.GetDataDir())
 
 	// 启动服务器
 	go func() {

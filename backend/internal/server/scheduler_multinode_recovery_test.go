@@ -89,7 +89,7 @@ func TestGatewaySnapshotNodeProcess(t *testing.T) {
 		// DB is only a Ping mock. The account repositories are deliberately nil:
 		// a reader fallback cannot accidentally contact any SQL service.
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/readyz" && !lifecycle.isDraining() {
+			if r.URL.Path == "/readyz" && !lifecycle.isUnavailable() {
 				mock.ExpectPing()
 			}
 			handler.ServeHTTP(w, r)
