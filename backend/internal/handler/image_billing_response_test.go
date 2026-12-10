@@ -100,10 +100,12 @@ type imageSettlementHTTPRepo struct {
 	service.UsageBillingRepository
 	service.DurableUsageBillingRepository
 	event      service.UsageBillingEvent
+	staged     int
 	settlement int
 }
 
 func (r *imageSettlementHTTPRepo) StageUsageBillingForReceipt(_ context.Context, cmd *service.UsageBillingCommand, usage *service.UsageLog) (bool, error) {
+	r.staged++
 	r.event = service.UsageBillingEvent{Command: *cmd, Usage: *usage}
 	return true, nil
 }
@@ -182,7 +184,12 @@ func runImageSettlementHTTPWithCount(t *testing.T, contentType, body string, cou
 	h.Images(c)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, 1, upstream.calls)
-	require.Equal(t, 1, billing.settlement)
+	wantSettlements := 1
+	if count == 0 {
+		wantSettlements = 0
+	}
+	require.Equal(t, wantSettlements, billing.settlement, "no completed image must not create a successful zero-amount settlement")
+	require.Equal(t, wantSettlements, billing.staged, "failed images must not stage a successful billing event")
 	require.Equal(t, .01*float64(count), billing.event.Command.BalanceCost)
 	require.Equal(t, .01*float64(count), billing.event.Command.APIKeyQuotaCost)
 	require.Equal(t, count, billing.event.Usage.ImageCount)
@@ -273,6 +280,30 @@ func TestImageBillingResponsesWithoutCompletedImage(t *testing.T) {
 			require.NotContains(t, rec.Body.String(), "unfinished")
 		})
 	}
+}
+
+func TestImageBillingStreamRejectedWithoutSettlement(t *testing.T) {
+	body := "data: {\"type\":\"error\",\"error\":{\"type\":\"image_generation_user_error\",\"code\":\"content_policy_violation\",\"message\":\"Rejected by the safety system\"}}\n\n"
+	rec := runImageSettlementHTTPWithCount(t, "text/event-stream", body, 0)
+	payloads := imageBillingSSEPayloads(t, rec.Body.String())
+	require.Len(t, payloads, 1)
+	require.Equal(t, "content_policy_violation", payloads[0].Get("error.code").String())
+	require.Equal(t, "image_generation_user_error", payloads[0].Get("error.type").String())
+	require.Equal(t, "Rejected by the safety system", payloads[0].Get("error.message").String())
+	require.NotContains(t, rec.Body.String(), "image_billing_unavailable")
+	require.False(t, payloads[0].Get("usage").Exists())
+	require.False(t, payloads[0].Get("billing").Exists())
+}
+
+func TestImageBillingStreamPartialImageThenRejection(t *testing.T) {
+	body := "data: {\"type\":\"image_generation.completed\",\"b64_json\":\"ZmluYWw=\"}\n\n" +
+		"data: {\"type\":\"error\",\"error\":{\"type\":\"image_generation_user_error\",\"code\":\"content_policy_violation\",\"message\":\"Rejected\"}}\n\n"
+	rec := runImageSettlementHTTP(t, "text/event-stream", body)
+	payloads := imageBillingSSEPayloads(t, rec.Body.String())
+	require.Len(t, payloads, 2)
+	require.Equal(t, .01, payloads[0].Get("billing.actual_cost").Float())
+	require.Equal(t, "content_policy_violation", payloads[1].Get("error.code").String())
+	require.False(t, payloads[1].Get("usage").Exists())
 }
 
 func TestImageBillingStreamJSONFallback(t *testing.T) {
