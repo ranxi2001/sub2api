@@ -125,6 +125,10 @@ jobs:
         if: matrix.shard == 0
         working-directory: backend
         run: go test -race -tags=unit ./internal/payment/provider -run '^TestBinanceReceiptCache' -count=1 -v -timeout=2m
+      - name: Pool guard observer and ledger regressions with race detection
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go test -race -tags=unit ./internal/pkg/poolguard -count=1 -timeout=5m
       - name: System update recovery regressions with race detection
         if: matrix.shard == 0
         working-directory: backend
