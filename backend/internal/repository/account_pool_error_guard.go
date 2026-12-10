@@ -39,14 +39,16 @@ type accountPoolErrorGuard struct {
 	accounts    service.AccountRepository
 	mu          sync.Mutex
 	cache       map[int64]poolGuardAccount
-	gaps        map[int64]bool
+	gaps        map[poolguard.Gap]bool
+	gapOverflow bool
+	publishing  bool
 	slots       chan struct{}
 	collectOnly bool
 	cursor      int64
 }
 
 func newAccountPoolErrorGuard(db *sql.DB, rdb *redis.Client, database string, accounts service.AccountRepository) *accountPoolErrorGuard {
-	return &accountPoolErrorGuard{db: db, store: poolguard.NewStore(rdb, database), accounts: accounts, cache: map[int64]poolGuardAccount{}, gaps: map[int64]bool{}, slots: make(chan struct{}, 32)}
+	return &accountPoolErrorGuard{db: db, store: poolguard.NewStore(rdb, database), accounts: accounts, cache: map[int64]poolGuardAccount{}, gaps: map[poolguard.Gap]bool{}, slots: make(chan struct{}, 32)}
 }
 func (g *accountPoolErrorGuard) load(ctx context.Context, id int64) (poolGuardAccount, error) {
 	g.mu.Lock()
@@ -88,7 +90,7 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 	select {
 	case g.slots <- struct{}{}:
 	default:
-		g.gap(id)
+		g.gap(id, "")
 		return nil
 	}
 	loadCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
@@ -96,7 +98,7 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 	cancel()
 	<-g.slots
 	if err != nil {
-		g.gap(id)
+		g.gap(id, "")
 		return nil
 	}
 	if !a.policy.Enabled {
@@ -110,23 +112,27 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 		select {
 		case g.slots <- struct{}{}:
 		default:
-			g.gap(id)
+			g.gap(id, a.version)
 			return
 		}
 		defer func() { <-g.slots }()
 		writeCtx, stop := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer stop()
-		g.mu.Lock()
-		gap := g.gaps[id]
-		delete(g.gaps, id)
-		g.mu.Unlock()
-		if err := g.store.Record(writeCtx, id, a.version, event, out.Failed, gap, a.policy.WindowMinutes); err != nil {
-			g.gap(id)
+		if !g.flushGaps(writeCtx) {
+			g.gap(id, a.version)
+			return
+		}
+		if err := g.store.PrepareRecord(writeCtx, id, a.version, event); err != nil {
+			g.gap(id, a.version)
+			return
+		}
+		if err := g.store.Record(writeCtx, id, a.version, event, out.Failed, false, a.policy.WindowMinutes); err != nil {
+			g.gap(id, a.version)
 			return
 		}
 		e, err := g.store.Snapshot(writeCtx, id, a.version, a.policy.WindowMinutes)
 		if err != nil {
-			g.gap(id)
+			g.gap(id, a.version)
 			return
 		}
 		if g.collectOnly || !a.policy.Breached(e) {
@@ -137,12 +143,79 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 		}
 	}
 }
-func (g *accountPoolErrorGuard) gap(id int64) {
+func (g *accountPoolErrorGuard) gap(id int64, version string) {
 	g.mu.Lock()
-	if len(g.gaps) < 4096 {
-		g.gaps[id] = true
-	}
+	g.rememberGap(poolguard.Gap{Account: id, Version: version})
 	g.mu.Unlock()
+	// This path has its own bounded publisher: a saturated collector cannot
+	// hide a gateway's gap until that account happens to receive another request.
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	g.flushGaps(ctx)
+}
+
+// Caller holds mu. Never discard uncertainty when the bounded map fills.
+func (g *accountPoolErrorGuard) rememberGap(gap poolguard.Gap) {
+	if g.gaps == nil {
+		g.gaps = map[poolguard.Gap]bool{}
+	}
+	if g.gaps[gap] || len(g.gaps) < 4096 {
+		g.gaps[gap] = true
+	} else {
+		g.gapOverflow = true
+	}
+}
+
+func (g *accountPoolErrorGuard) flushGaps(ctx context.Context) bool {
+	g.mu.Lock()
+	if g.publishing {
+		g.mu.Unlock()
+		return false
+	}
+	if len(g.gaps) == 0 && !g.gapOverflow {
+		g.mu.Unlock()
+		return true
+	}
+	g.publishing = true
+	g.mu.Unlock()
+	publication := uuid.NewString()
+	err := g.store.BeginGapPublication(ctx, publication)
+	g.mu.Lock()
+	if err != nil {
+		g.publishing = false
+		g.mu.Unlock()
+		return false
+	}
+	for {
+		if len(g.gaps) == 0 && !g.gapOverflow {
+			// Keep mu until the fence is released: a new gap must either
+			// join this publication or start a new fenced publication.
+			err := g.store.EndGapPublication(ctx, publication)
+			g.publishing = false
+			g.mu.Unlock()
+			return err == nil
+		}
+		pending, overflow := g.gaps, g.gapOverflow
+		g.gaps, g.gapOverflow = map[poolguard.Gap]bool{}, false
+		g.mu.Unlock()
+		gaps := make([]poolguard.Gap, 0, len(pending))
+		for gap := range pending {
+			gaps = append(gaps, gap)
+		}
+		err := g.store.MarkGaps(ctx, gaps, overflow)
+		g.mu.Lock()
+		if err != nil {
+			g.gapOverflow = g.gapOverflow || overflow
+			for gap := range pending {
+				g.rememberGap(gap)
+			}
+			g.publishing = false
+			g.mu.Unlock()
+			return false
+		}
+		// Drain gaps that arrived during publication too; gateways need no
+		// subsequent response or background evaluator to publish that tail.
+	}
 }
 func (g *accountPoolErrorGuard) pause(ctx context.Context, id int64, a poolGuardAccount, e poolguard.Evidence) error {
 	state, _ := json.Marshal(map[string]any{"generation": uuid.NewString(), "triggered_at": time.Now().UTC(), "policy": a.policy, "evidence": e})
@@ -243,6 +316,9 @@ func (r *accountPerformanceRepository) RunPoolErrorGuards(ctx context.Context) {
 func (g *accountPoolErrorGuard) evaluate(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
+	if !g.flushGaps(ctx) {
+		return
+	}
 	rows, err := g.db.QueryContext(ctx, `SELECT id FROM accounts WHERE id>$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type='apikey' AND credentials->'pool_mode'='true'::jsonb AND credentials->'pool_error_guard'->'enabled'='true'::jsonb ORDER BY id LIMIT 200`, g.cursor)
 	if err != nil {
 		slog.Warn("pool error-rate policy scan unavailable")

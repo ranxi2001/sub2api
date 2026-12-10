@@ -139,6 +139,36 @@ func excludedError(data []byte) bool {
 	}
 	return false
 }
+
+func authenticationError(status int, data []byte) bool {
+	// A 401 is an authentication failure. For other statuses, only the
+	// established credential/account labels override a generic request type.
+	if status == 401 {
+		return true
+	}
+	if status != 403 || !gjson.ValidBytes(data) {
+		return false
+	}
+	v := gjson.ParseBytes(data)
+	// A specific request rejection wins over broad permission/authentication
+	// types. Only credential/account codes override invalid_request_error.
+	for _, path := range []string{"error.code", "response.error.code"} {
+		switch strings.ToLower(v.Get(path).String()) {
+		case "invalid_argument", "context_length_exceeded", "content_policy_violation", "content_filter", "moderation_blocked", "safety_violation", "model_not_found", "unsupported_parameter":
+			return false
+		}
+	}
+	switch v.Get("error.type").String() {
+	case "authentication_error", "permission_error":
+		return true
+	}
+	switch v.Get("error.code").String() {
+	case "invalid_api_key", "insufficient_quota", "insufficient_balance":
+		return true
+	}
+	return false
+}
+
 func (b *Body) finish() {
 	b.once.Do(func() {
 		b.mu.Lock()
@@ -151,22 +181,15 @@ func (b *Body) finish() {
 		out := Outcome{}
 		if b.ctx.Err() == nil {
 			if b.status >= 400 {
-				requestRejected := b.eof && !b.oversized && (excludedError(b.prefix) || (b.exclude != nil && b.exclude(b.status, b.prefix)))
-				if !requestRejected {
+				contextRejected := b.eof && !b.oversized && b.exclude != nil && b.exclude(b.status, b.prefix)
+				auth := b.status == 401 || (b.eof && !b.oversized && !contextRejected && authenticationError(b.status, b.prefix))
+				requestRejected := b.eof && !b.oversized && (excludedError(b.prefix) || contextRejected)
+				if auth {
+					out = Outcome{true, true}
+				} else if !requestRejected {
 					// Ambiguous request-shaped 4xx errors do not disable a whole pool.
-					if b.status == 401 || b.status == 429 || b.status >= 500 {
+					if b.status == 429 || b.status >= 500 {
 						out = Outcome{true, true}
-					}
-					if b.status == 403 && b.eof && !b.oversized {
-						v := gjson.ParseBytes(b.prefix)
-						switch v.Get("error.type").String() {
-						case "authentication_error", "permission_error":
-							out = Outcome{true, true}
-						}
-						switch v.Get("error.code").String() {
-						case "invalid_api_key", "insufficient_quota", "insufficient_balance":
-							out = Outcome{true, true}
-						}
 					}
 				}
 			} else if b.status >= 200 && b.status < 300 {
