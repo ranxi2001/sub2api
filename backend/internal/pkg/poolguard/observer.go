@@ -151,7 +151,8 @@ func (b *Body) finish() {
 		out := Outcome{}
 		if b.ctx.Err() == nil {
 			if b.status >= 400 {
-				if !(b.eof && !b.oversized && (excludedError(b.prefix) || (b.exclude != nil && b.exclude(b.status, b.prefix)))) {
+				requestRejected := b.eof && !b.oversized && (excludedError(b.prefix) || (b.exclude != nil && b.exclude(b.status, b.prefix)))
+				if !requestRejected {
 					// Ambiguous request-shaped 4xx errors do not disable a whole pool.
 					if b.status == 401 || b.status == 429 || b.status >= 500 {
 						out = Outcome{true, true}

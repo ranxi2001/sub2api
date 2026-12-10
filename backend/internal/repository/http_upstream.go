@@ -216,7 +216,11 @@ func ProvideHTTPUpstream(cfg *config.Config, settings *service.SettingService) s
 }
 
 func ProvideHTTPUpstreamWithPoolGuard(cfg *config.Config, settings *service.SettingService, db *sql.DB, rdb *redis.Client, accounts service.AccountRepository) service.HTTPUpstream {
-	up := ProvideHTTPUpstream(cfg, settings).(*httpUpstreamService)
+	upstream := ProvideHTTPUpstream(cfg, settings)
+	up, ok := upstream.(*httpUpstreamService)
+	if !ok {
+		return upstream
+	}
 	up.poolGuard = newAccountPoolErrorGuard(db, rdb, cfg.Database.DBName, accounts)
 	return up
 }

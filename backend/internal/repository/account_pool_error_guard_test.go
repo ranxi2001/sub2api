@@ -17,7 +17,7 @@ import (
 func TestPoolGuardPauseRejectsStaleConfigurationOrRecovery(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	g := &accountPoolErrorGuard{db: db, cache: map[int64]poolGuardAccount{}}
 	a := poolGuardAccount{policy: poolguard.Policy{Enabled: true, Threshold: 90, WindowMinutes: 5, MinSamples: 20}, raw: `{"enabled":true}`, state: `{"generation":"old"}`}
 	mock.ExpectBegin()
@@ -32,7 +32,7 @@ func TestPoolGuardPauseRejectsStaleConfigurationOrRecovery(t *testing.T) {
 func TestPoolGuardAuditFailureRollsBackState(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	g := &accountPoolErrorGuard{db: db, cache: map[int64]poolGuardAccount{}}
 	a := poolGuardAccount{policy: poolguard.Policy{Enabled: true, Threshold: 90, WindowMinutes: 5, MinSamples: 20}, raw: `{"enabled":true}`, state: `{}`}
 	mock.ExpectBegin()

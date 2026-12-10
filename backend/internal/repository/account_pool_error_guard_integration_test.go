@@ -25,7 +25,7 @@ func TestPoolGuardPostgresSharedPauseAndExplicitRecovery(t *testing.T) {
 	})
 	srv := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: srv.Addr()})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	repo := newAccountRepositoryWithSQL(testEntClient(t), integrationDB, nil)
 	first := newAccountPoolErrorGuard(integrationDB, rdb, "fixture", repo)
 	second := newAccountPoolErrorGuard(integrationDB, rdb, "fixture", repo)
