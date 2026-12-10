@@ -2125,6 +2125,8 @@ export interface CustomerCostDetails {
 }
 
 export interface UsageLog {
+  /** Verified matching terminal error; absent means unknown, not success. */
+  image_failure_reason?: 'safety_rejected' | 'request_failed'
   customer_cost_details?: CustomerCostDetails | null
   id: number
   user_id: number
