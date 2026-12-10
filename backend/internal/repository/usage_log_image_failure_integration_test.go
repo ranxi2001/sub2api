@@ -32,7 +32,9 @@ func (s *UsageLogRepoSuite) TestImageFailureReasonsRequireMatchingTerminalEviden
 				RequestID: "client:" + clientID, Model: "gpt-image-2", CreatedAt: at,
 				InboundEndpoint: &endpoint, BillingMode: &mode}
 			if tc.name == "free_image" {
+				size := "2K"
 				usage.ImageCount = 1
+				usage.ImageSize = &size
 			}
 			_, err := s.repo.Create(s.ctx, usage)
 			s.Require().NoError(err)
