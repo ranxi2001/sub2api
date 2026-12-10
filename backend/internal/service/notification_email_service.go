@@ -373,7 +373,7 @@ func (s *NotificationEmailService) PreviewTemplate(ctx context.Context, input No
 	variables := s.sampleVariables(ctx, normalizedEvent, normalizedLocale)
 	var rawHTML map[string]string
 	if normalizedEvent == NotificationEmailEventOpsAlert {
-		headline, table := previewOpsAlertPlatforms(normalizedLocale)
+		headline, table := previewOpsAlertDigest()
 		variables["platform_headline"] = headline
 		variables["triggered_at"] = "2026-07-18T01:00:00Z"
 		rawHTML = map[string]string{"platform_summary": table}
@@ -407,6 +407,9 @@ func (s *NotificationEmailService) Send(ctx context.Context, input NotificationE
 	locale := normalizeNotificationLocale(input.Locale)
 	if strings.TrimSpace(input.Locale) == "" {
 		locale = s.ResolveRecipientLocale(ctx, input.UserID, recipient)
+	}
+	if normalizedEvent == NotificationEmailEventOpsAlert {
+		locale = notificationEmailLocaleChinese
 	}
 	tmpl, err := s.GetTemplate(ctx, normalizedEvent, locale)
 	if err != nil {
@@ -1468,28 +1471,12 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	},
 	NotificationEmailEventOpsAlert: {
 		notificationEmailDefaultLocale: {
-			Subject: "{{platform_headline}} [Ops Alert][{{severity}}] {{rule_name}}",
-			HTML: notificationEmailCard("#9a3412", "Operations alert", `
-{{platform_summary}}
-<h3>Trigger details</h3>
-<p><strong>{{rule_name}}</strong> · {{severity}} · {{alert_status}}</p>
-<table cellpadding="5" style="width:100%;text-align:left">
-<tr><th scope="row">Observed {{metric_type}}</th><td>{{metric_value}}</td></tr>
-<tr><th scope="row">Rule threshold</th><td>{{operator}} {{threshold_value}}</td></tr>
-<tr><th scope="row">Triggered at</th><td>{{triggered_at}}</td></tr>
-</table><p>{{alert_description}}</p>`),
+			Subject: "[运维告警][{{severity}}] {{site_name}} · {{platform_headline}}",
+			HTML:    notificationEmailCard("#9a3412", "运维告警", `{{platform_summary}}`),
 		},
 		notificationEmailLocaleChinese: {
-			Subject: "{{platform_headline}} [运维告警][{{severity}}] {{rule_name}}",
-			HTML: notificationEmailCard("#9a3412", "运维告警", `
-{{platform_summary}}
-<h3>触发详情</h3>
-<p><strong>{{rule_name}}</strong> · {{severity}} · {{alert_status}}</p>
-<table cellpadding="5" style="width:100%;text-align:left">
-<tr><th scope="row">触发值（{{metric_type}}）</th><td>{{metric_value}}</td></tr>
-<tr><th scope="row">规则阈值</th><td>{{operator}} {{threshold_value}}</td></tr>
-<tr><th scope="row">触发时间</th><td>{{triggered_at}}</td></tr>
-</table><p>{{alert_description}}</p>`),
+			Subject: "[运维告警][{{severity}}] {{site_name}} · {{platform_headline}}",
+			HTML:    notificationEmailCard("#9a3412", "运维告警", `{{platform_summary}}`),
 		},
 	},
 	NotificationEmailEventOpsScheduledReport: {
