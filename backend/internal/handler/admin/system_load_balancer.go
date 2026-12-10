@@ -70,7 +70,7 @@ func proxyLoadBalancer(c *gin.Context, path string) {
 		response.Error(c, http.StatusServiceUnavailable, "load balancer controller unavailable")
 		return
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 2*1024*1024+1))
 	if err != nil || len(data) > 2*1024*1024 {
 		response.Error(c, http.StatusBadGateway, "invalid controller response")

@@ -299,6 +299,11 @@ class Controller:
                     info = self.remote(n, 'snapshot')
                     if not info.get('traffic_control') or not info.get('ready') or info.get('maintenance'):
                         raise RuntimeError('node_not_ready_for_upgrade')
+                    try:
+                        if tuple(map(int, target['version'].split('.'))) < tuple(map(int, info['version'].split('.'))):
+                            raise RuntimeError('downgrade_not_supported')
+                    except (KeyError, ValueError):
+                        raise RuntimeError('running_build_not_official_release') from None
                     if info.get('version')==target['version'] and info.get('commit')==target['commit']:
                         continue
                     arch = self.nodes[n].get('arch', 'amd64')

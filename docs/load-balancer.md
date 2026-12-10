@@ -76,6 +76,10 @@ The node's current binary must also match an available official release so the
 worker can prefetch and verify a recovery artifact. Existing production binaries
 are not copied as backups.
 
+The target binary must advertise the maintenance protocol with
+`-lb-capabilities`. Downgrades and targets without this capability are rejected.
+At least 1.2 GiB free staging space is required per node.
+
 Before traffic changes the target binary runs `-check-migrations`, the existing
 read-only application validator. Pending or incompatible migrations block the
 rollout. Apply and assess such migrations in a separate reviewed deployment;

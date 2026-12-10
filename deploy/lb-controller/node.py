@@ -273,6 +273,9 @@ def stage(node, release, task_id, recovery):
         raise RuntimeError('unsafe_staging_directory')
     asset = release['asset']
     archive, binary = folder/'archive.tar.gz', folder/'sub2api'
+    fs = os.statvfs(folder)
+    if fs.f_bavail*fs.f_frsize < 1200*1024*1024:
+        raise RuntimeError('insufficient_stage_disk_space')
     download(asset['url'], archive, asset['sha256'])
     with tarfile.open(archive) as t:
         entries = [m for m in t.getmembers() if m.isfile() and m.name == 'sub2api']
@@ -290,6 +293,13 @@ def stage(node, release, task_id, recovery):
     check = run([str(binary), '-check-migrations'], timeout=120, env=environment(node), check=False)
     if check.returncode:
         raise RuntimeError('schema_not_ready_for_rolling_upgrade')
+    capability = run([str(binary), '-lb-capabilities'], timeout=10, check=False)
+    try:
+        supported = json.loads(capability.stdout)
+    except ValueError:
+        raise RuntimeError('target_missing_traffic_control') from None
+    if capability.returncode or supported.get('maintenance_protocol') != 1 or supported.get('commit') != release['commit']:
+        raise RuntimeError('target_missing_traffic_control')
     old = identity(target)
     old['binary_sha256'] = digest(target)
     if recovery['version'] != old['version'] or recovery['commit'] != old['commit']:

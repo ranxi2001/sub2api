@@ -6,7 +6,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { getClusterState, getClusterReleases, createClusterTask } from '@/api/admin/loadBalancer'
 import type { ClusterState } from '@/api/admin/loadBalancer'
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, te: () => true }) }))
+vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, te: () => true }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
 vi.mock('@/api/admin/loadBalancer', () => ({ getClusterState: vi.fn(), getClusterReleases: vi.fn(), createClusterTask: vi.fn(), refreshCluster: vi.fn(), cancelClusterTask: vi.fn(), reconcileClusterTask: vi.fn() }))
 const mounted: ReturnType<typeof mount>[] = []
@@ -15,7 +15,15 @@ const data = (): ClusterState => ({ configured: true, routing_enabled: true, sit
   { id: 'b', name: 'Gateway B', role: 'gateway', stale: false, telemetry: { sampled_at: Date.now()/1000, ready: true, health: true, maintenance: false, traffic_control: true, active_requests: 0, version: '2.0.0' } },
 ] })
 async function render(pinia = createPinia()) {
-  const page = mount(LoadBalancerView, { global: { plugins: [pinia], stubs: { AppLayout: { template: '<div><slot /></div>' }, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } } })
+  const page = mount(LoadBalancerView, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        AppLayout: { template: '<div><slot /></div>' },
+        BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
+      },
+    },
+  })
   mounted.push(page); await flushPromises(); return page
 }
 function button(page: ReturnType<typeof mount>, text: string) { return page.findAll('button').find(b => b.text() === text)! }
