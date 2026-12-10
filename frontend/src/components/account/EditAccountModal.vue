@@ -671,6 +671,7 @@
               }}
             </p>
           </div>
+          <PoolErrorGuardFields v-if="poolModeEnabled" v-model="poolErrorGuard" :user-id="authStore.user?.id" />
           <div v-if="poolModeEnabled" class="mt-3">
             <label class="input-label">{{ t('admin.accounts.poolModeRetryStatusCodes') }}</label>
             <input
@@ -1687,6 +1688,7 @@
               }}
             </p>
           </div>
+
           <div v-if="poolModeEnabled" class="mt-3">
             <label class="input-label">{{ t('admin.accounts.poolModeRetryStatusCodes') }}</label>
             <input
@@ -4028,6 +4030,8 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import Toggle from '@/components/common/Toggle.vue'
+import PoolErrorGuardFields from './PoolErrorGuardFields.vue'
+import { readPoolErrorGuard, validPoolErrorGuard, applyPoolErrorGuard } from '@/utils/poolErrorGuard'
 import AccountRpmSettings from '@/components/account/AccountRpmSettings.vue'
 import { applyAccountRPMSettings } from '@/components/account/accountRpm'
 import Icon from '@/components/icons/Icon.vue'
@@ -4559,6 +4563,7 @@ const GROK_SKIP_FORBIDDEN_PAUSE_EXTRA_KEY = 'grok_skip_forbidden_pause'
 const GROK_SKIP_SERVER_ERROR_PAUSE_EXTRA_KEY = 'grok_skip_server_error_pause'
 const GROK_CLIENT_TOOL_CACHE_EXTRA_KEY = 'grok_client_tool_cache_enabled'
 const poolModeEnabled = ref(false)
+const poolErrorGuard = ref(readPoolErrorGuard())
 const explicitCacheUpstreamEnabled = ref(false)
 const explicitCacheUpstreamMaxTTL = ref<string | number>('')
 const poolModeRetryCount = ref(DEFAULT_POOL_MODE_RETRY_COUNT)
@@ -5497,6 +5502,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 
   // Load intercept warmup requests setting (applies to all account types)
   const credentials = newAccount.credentials as Record<string, unknown> | undefined
+  poolErrorGuard.value = readPoolErrorGuard(credentials)
   interceptWarmupRequests.value = credentials?.intercept_warmup_requests === true
   autoPauseOnExpired.value = newAccount.auto_pause_on_expired === true
   editVertexProjectId.value = ''
@@ -5683,6 +5689,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         : 'off')
     }
     const credentials = newAccount.credentials as Record<string, unknown> | undefined
+  poolErrorGuard.value = readPoolErrorGuard(credentials)
     const compactMappings = credentials?.compact_model_mapping as Record<string, string> | undefined
     if (compactMappings && typeof compactMappings === 'object') {
       openAICompactModelMappings.value = Object.entries(compactMappings).map(([from, to]) => ({ from, to }))
@@ -5745,6 +5752,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   // Load antigravity model mapping (Antigravity 只支持映射模式)
   if (newAccount.platform === 'antigravity') {
     const credentials = newAccount.credentials as Record<string, unknown> | undefined
+  poolErrorGuard.value = readPoolErrorGuard(credentials)
 
     // Antigravity 始终使用映射模式
     antigravityModelRestrictionMode.value = 'mapping'
@@ -6762,6 +6770,10 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
 }
 
 const handleSubmit = async () => {
+  if (poolModeEnabled.value && !validPoolErrorGuard(poolErrorGuard.value)) {
+    appStore.showError(t('admin.accounts.poolErrorGuard.invalid'))
+    return
+  }
   if (bpsDefaults.loading.value) return
   if (!editingAccount.value) return
   if (openaiProxySupported.value &&
@@ -6943,6 +6955,7 @@ const handleSubmit = async () => {
 
       // Add pool mode if enabled
       if (poolModeEnabled.value) {
+        applyPoolErrorGuard(newCredentials, true, poolErrorGuard.value)
         newCredentials.pool_mode = true
         newCredentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
         const parsedRetryStatusCodes = parsePoolModeRetryStatusCodes(poolModeRetryStatusCodesInput.value)
@@ -6952,6 +6965,7 @@ const handleSubmit = async () => {
           delete newCredentials.pool_mode_retry_status_codes
         }
       } else {
+        applyPoolErrorGuard(newCredentials, false, poolErrorGuard.value)
         delete newCredentials.pool_mode
         delete newCredentials.pool_mode_retry_count
         delete newCredentials.pool_mode_retry_status_codes
@@ -7125,6 +7139,7 @@ const handleSubmit = async () => {
 
       // Pool mode
       if (poolModeEnabled.value) {
+        applyPoolErrorGuard(newCredentials, true, poolErrorGuard.value)
         newCredentials.pool_mode = true
         newCredentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
         const parsedRetryStatusCodes = parsePoolModeRetryStatusCodes(poolModeRetryStatusCodesInput.value)
@@ -7134,6 +7149,7 @@ const handleSubmit = async () => {
           delete newCredentials.pool_mode_retry_status_codes
         }
       } else {
+        applyPoolErrorGuard(newCredentials, false, poolErrorGuard.value)
         delete newCredentials.pool_mode
         delete newCredentials.pool_mode_retry_count
         delete newCredentials.pool_mode_retry_status_codes

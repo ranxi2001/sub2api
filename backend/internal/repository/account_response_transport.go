@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/poolguard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamstats"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -19,6 +20,12 @@ type accountResponseTransport struct{ base http.RoundTripper }
 
 func (t *accountResponseTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	started := time.Now().UTC()
+	var guardDone func(poolguard.Outcome)
+	if isAccountInferenceRequest(req) && poolGuardProtocol(req) != "" {
+		if scope, ok := req.Context().Value(poolGuardContextKey{}).(poolGuardRequest); ok {
+			guardDone = scope.guard.begin(scope.caller, requestcapture.AccountFromContext(req.Context()))
+		}
+	}
 	resp, err := t.base.RoundTrip(req)
 	if err == nil && resp != nil && req.Context().Err() == nil && isAccountInferenceRequest(req) {
 		account, received := requestcapture.AccountFromContext(req.Context()), time.Now()
@@ -34,6 +41,7 @@ func (t *accountResponseTransport) RoundTrip(req *http.Request) (*http.Response,
 		}
 		service.ObserveOAuth429HTTP(req, requestcapture.AccountFromContext(req.Context()), resp.StatusCode, started)
 	}
+	observePoolGuard(req, resp, err, guardDone)
 	return resp, err
 }
 

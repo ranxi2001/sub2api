@@ -34,7 +34,9 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/poolguard"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -111,12 +113,13 @@ func stripCodexFingerprintSeedFromExtraUpdate(extra map[string]any) map[string]a
 	_, degradationExists := extra[service.OAuthDegradationActionExtraKey]
 	_, costGuardExists := extra[service.UpstreamCostGuardExtraKey]
 	_, costGuardStateExists := extra[service.UpstreamCostGuardStateExtraKey]
-	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists {
+	_, poolGuardStateExists := extra[poolguard.StateKey]
+	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists && !poolGuardStateExists {
 		return extra
 	}
 	stripped := make(map[string]any, len(extra)-1)
 	for key, value := range extra {
-		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey {
+		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey || key == poolguard.StateKey {
 			continue
 		}
 		stripped[key] = value
@@ -718,7 +721,8 @@ func (r *accountRepository) updateLockedAccount(
 	// switch instead of overwriting it with the caller's stale snapshot.
 	preserveErrorScheduling := account.Status == service.StatusError &&
 		((account.Platform == service.PlatformOpenAI && account.Type == service.AccountTypeOAuth) ||
-			(account.Type == service.AccountTypeAPIKey && account.ErrorMessage == service.UpstreamBalanceExhaustedError))
+			(account.Type == service.AccountTypeAPIKey && account.ErrorMessage == service.UpstreamBalanceExhaustedError) ||
+			strings.HasPrefix(account.ErrorMessage, "Pool error-rate threshold reached:"))
 	if account.Status == service.StatusError && !preserveErrorScheduling {
 		schedulable = false
 	}
@@ -985,6 +989,46 @@ func lockAndMergeAccountProbeExtra(
 		extra = preserveCommittedCodexUsage(extra, currentExtra)
 	}
 	extra = service.MergeExcelBPS403Marker(extra, currentExtra)
+	// A stale account edit must not reset the guard recovery generation.
+	delete(extra, poolguard.StateKey)
+	if state, ok := currentExtra[poolguard.StateKey]; ok {
+		if extra == nil {
+			extra = make(map[string]any)
+		}
+		extra[poolguard.StateKey] = state
+	}
+
+	if currentExtra[poolguard.StateKey] != nil {
+		// Generic edits cannot accidentally clear a concurrent guard failure.
+		// Recovery has an existing, explicit ClearError endpoint.
+		statusRows, err := client.QueryContext(ctx, "SELECT status,error_message FROM accounts WHERE id=$1", account.ID)
+		if err != nil {
+			return nil, err
+		}
+		var status string
+		var message sql.NullString
+		if statusRows.Next() {
+			err = statusRows.Scan(&status, &message)
+		}
+		if err == nil {
+			err = statusRows.Err()
+		}
+		_ = statusRows.Close()
+		if err != nil {
+			return nil, err
+		}
+		if status == service.StatusError && strings.HasPrefix(message.String, "Pool error-rate threshold reached:") {
+			account.Status, account.ErrorMessage = status, message.String
+		}
+	}
+	// Replacing an upstream identity or editing its policy starts a new epoch.
+	// Changing A -> B -> A cannot revive A's previous failure window.
+	if !identityUnchanged && (account.Credentials[poolguard.CredentialKey] != nil || currentExtra[poolguard.StateKey] != nil) {
+		if extra == nil {
+			extra = make(map[string]any)
+		}
+		extra[poolguard.StateKey] = map[string]any{"generation": uuid.NewString(), "reset_at": time.Now().UTC()}
+	}
 	// Isolation is server-owned. A normal save must use the latest value read
 	// under this row lock, including absence after a legitimate restoration.
 	// Never revive, erase or replace it from a client/service snapshot.
