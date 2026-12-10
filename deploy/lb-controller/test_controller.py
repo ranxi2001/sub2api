@@ -154,7 +154,7 @@ class WorkerTests(unittest.TestCase):
             folder = root/'.lb-release-task'
             folder.mkdir()
             (folder/'metadata.json').write_text(json.dumps({'old':{'binary_sha256':'a'*64},'binary_sha256':'b'*64}))
-            with patch('node.digest', return_value='c'*64), patch('node.run') as run:
+            with patch('node.artifact_folder', return_value=folder), patch('node.digest', return_value='c'*64), patch('node.run') as run:
                 with self.assertRaisesRegex(RuntimeError,'binary_changed_after_preflight'):
                     node.install({'binary_path':str(root/'sub2api')},'task')
                 run.assert_not_called()
@@ -164,7 +164,7 @@ class WorkerTests(unittest.TestCase):
             root = Path(tmp)
             folder = root/'.lb-release-task';folder.mkdir()
             (folder/'metadata.json').write_text(json.dumps({'old':{'binary_sha256':'a'*64},'binary_sha256':'b'*64}))
-            with patch('node.digest', return_value='a'*64), patch('node.environment',return_value={}), patch('node.run') as run:
+            with patch('node.artifact_folder', return_value=folder), patch('node.digest', return_value='a'*64), patch('node.environment',return_value={}), patch('node.run') as run:
                 run.return_value.returncode = 1
                 with self.assertRaisesRegex(RuntimeError,'schema_not_compatible_with_recovery'):
                     node.recover({'binary_path':str(root/'sub2api')},'task')

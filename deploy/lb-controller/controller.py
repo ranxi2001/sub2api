@@ -46,6 +46,8 @@ def inventory(path):
             raise ValueError('invalid role or service')
         if not re.fullmatch('[a-zA-Z0-9_@.:-]+', n['ssh']) or n['ssh'].startswith('-'):
             raise ValueError('invalid SSH destination')
+        if n.get('artifact_dir') and not Path(n['artifact_dir']).is_absolute():
+            raise ValueError('artifact directory must be absolute')
         for field in ('binary_path', 'config_path', 'data_dir'):
             if not Path(n[field]).is_absolute():
                 raise ValueError('node paths must be absolute')

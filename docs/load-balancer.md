@@ -28,6 +28,10 @@ normal SSH deployment procedure.
 2. Install the sample inventory at `/etc/sub2api-lb/config.json`, owned by root,
    mode 0600. Replace every placeholder. Specify the actual service, binary,
    data directory, config path, literal local health address and architecture.
+   Staging uses `/var/lib/sub2api-lb-artifacts` by default. If the binary is on
+   another filesystem, set `artifact_dir` to a root-owned private directory on
+   that filesystem; all ancestors must be root-owned and non-writable by other
+   users. Current application version probes run as the service user.
    Include all effective systemd environment files in `env_files`, in precedence
    order. For a pinned HA gateway set `migration_manifest` to its JSON pin file.
 3. Install a root-owned SSH config and key under `/etc/sub2api-lb/`; explicitly

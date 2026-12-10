@@ -40,8 +40,14 @@ def digest(path):
     return h.hexdigest()
 
 
-def identity(path):
-    p = run([str(path), '-version'], check=False)
+def identity(path, node=None):
+    if node is None:
+        p = run([str(path), '-version'], check=False)
+    else:
+        username = unit(node).get('User') or 'root'
+        account = pwd.getpwnam(username)
+        p = subprocess.run([str(path), '-version'], capture_output=True, text=True, timeout=15,
+                           user=account.pw_uid, group=account.pw_gid, extra_groups=[])
     match = re.search(r'Sub2API (\S+) \(commit: ([a-f0-9]{40})', p.stdout + p.stderr)
     if p.returncode or not match:
         raise RuntimeError('version_unavailable')
@@ -120,7 +126,7 @@ def snapshot(node):
     pid = info.get('MainPID', '0')
     result = {'sampled_at': time.time(), 'service_state': info.get('ActiveState'), 'pid': int(pid), **probe(node)}
     if pid != '0':
-        result.update(identity('/proc/' + pid + '/exe'))
+        result.update(identity('/proc/' + pid + '/exe', node))
         result['binary_sha256'] = digest('/proc/' + pid + '/exe')
         stats = Path('/proc/' + pid + '/status').read_text()
         rss = re.search(r'^VmRSS:\s+(\d+)', stats, re.M)
@@ -265,9 +271,26 @@ def environment(node):
     return env
 
 
+def artifact_folder(node, task_id):
+    root = Path(node.get('artifact_dir', '/var/lib/sub2api-lb-artifacts'))
+    # Check each ancestor so an application user cannot rename our private root.
+    for parent in reversed([root, *root.parents]):
+        if parent.is_symlink():
+            raise RuntimeError('unsafe_artifact_directory')
+        if parent.exists():
+            st = parent.stat()
+            if st.st_uid != os.geteuid() or st.st_mode & 0o022:
+                raise RuntimeError('unsafe_artifact_directory')
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if root.stat().st_dev != Path(node['binary_path']).parent.stat().st_dev:
+        raise RuntimeError('artifact_directory_requires_same_filesystem')
+    # Service-qualified directories avoid collisions for sites on one host.
+    return root / (node['service'] + '-' + task_id)
+
+
 def stage(node, release, task_id, recovery):
     target = Path(node['binary_path'])
-    folder = target.parent / ('.lb-release-' + task_id)
+    folder = artifact_folder(node, task_id)
     folder.mkdir(mode=0o700, exist_ok=True)
     if folder.is_symlink() or folder.stat().st_uid != os.geteuid() or folder.stat().st_mode & 0o077:
         raise RuntimeError('unsafe_staging_directory')
@@ -300,7 +323,7 @@ def stage(node, release, task_id, recovery):
         raise RuntimeError('target_missing_traffic_control') from None
     if capability.returncode or supported.get('maintenance_protocol') != 1 or supported.get('commit') != release['commit']:
         raise RuntimeError('target_missing_traffic_control')
-    old = identity(target)
+    old = identity(target, node)
     old['binary_sha256'] = digest(target)
     if recovery['version'] != old['version'] or recovery['commit'] != old['commit']:
         raise RuntimeError('recovery_release_identity_mismatch')
@@ -336,7 +359,7 @@ def change_pin(node, before, after):
 
 
 def install(node, task_id):
-    folder = Path(node['binary_path']).parent / ('.lb-release-' + task_id)
+    folder = artifact_folder(node, task_id)
     meta = json.loads((folder/'metadata.json').read_text())
     target, staged = Path(node['binary_path']), folder/'sub2api'
     if digest(target) != meta['old']['binary_sha256'] or digest(staged) != meta['binary_sha256']:
@@ -364,7 +387,7 @@ def install(node, task_id):
 
 
 def recover(node, task_id):
-    folder = Path(node['binary_path']).parent / ('.lb-release-' + task_id)
+    folder = artifact_folder(node, task_id)
     meta = json.loads((folder/'metadata.json').read_text())
     target, recovery = Path(node['binary_path']), folder/'recovery'
     if digest(target) not in (meta['old']['binary_sha256'], meta['binary_sha256']):
@@ -399,7 +422,7 @@ def recover(node, task_id):
 
 
 def cleanup(node, task_id):
-    folder = Path(node['binary_path']).parent / ('.lb-release-' + task_id)
+    folder = artifact_folder(node, task_id)
     if folder.exists():
         if folder.is_symlink() or folder.stat().st_uid != os.geteuid():
             raise RuntimeError('unsafe_staging_directory')
