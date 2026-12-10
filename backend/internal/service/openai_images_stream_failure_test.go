@@ -69,6 +69,47 @@ func TestAPIKeyImagesStreamTerminalFailure(t *testing.T) {
 	}
 }
 
+func TestAPIKeyImagesStreamErrorRequestID(t *testing.T) {
+	const refusal = `{"type":"error","error":{"code":"moderation_blocked","message":"Rejected"}}`
+	for _, tc := range []struct {
+		name, event, headerID, wantID string
+	}{
+		{"header_fallback", refusal, " req_header ", "req_header"},
+		{"event_precedence", `{"type":"response.failed","response":{"id":"resp_event","error":{"code":"moderation_blocked","message":"Rejected"}}}`, "req_header", "resp_event"},
+		{"no_id", refusal, "", ""},
+	} {
+		for _, count := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s/images_%d", tc.name, count), func(t *testing.T) {
+				body := []byte(`{"model":"gpt-image-2","prompt":"mock image","stream":true}`)
+				c, rec := newOpenAIImagesTestContext(t, body)
+				wire := ""
+				if count > 0 {
+					wire = "data: {\"type\":\"image_generation.completed\",\"b64_json\":\"ZmluYWw=\"}\n\n"
+				}
+				wire += "data: " + tc.event + "\n\n"
+				svc := newOpenAIImagesTestService(&httpUpstreamRecorder{resp: &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {tc.headerID}},
+					Body:       io.NopCloser(strings.NewReader(wire)),
+				}})
+				parsed, err := svc.ParseOpenAIImagesRequest(c, body)
+				require.NoError(t, err)
+				result, err := svc.ForwardImages(context.Background(), c, newOpenAIImagesAPIKeyAccount(), body, parsed, "")
+				var upstreamErr *OpenAIImagesUpstreamError
+				require.ErrorAs(t, err, &upstreamErr)
+				require.Equal(t, tc.wantID, upstreamErr.UpstreamRequestID)
+				if count == 0 {
+					require.Nil(t, result)
+				} else {
+					require.NotNil(t, result)
+					require.Equal(t, count, result.ImageCount)
+				}
+				require.Equal(t, wire, rec.Body.String(), "request ID fallback must not rewrite the stream")
+			})
+		}
+	}
+}
+
 func TestAPIKeyImagesStreamCompletedWithNullErrorRemainsSuccessful(t *testing.T) {
 	body := []byte(`{"model":"gpt-image-2","prompt":"mock image","stream":true}`)
 	c, rec := newOpenAIImagesTestContext(t, body)

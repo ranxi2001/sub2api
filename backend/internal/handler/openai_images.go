@@ -341,12 +341,20 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 		if result != nil && result.FirstTokenMs != nil {
 			service.SetOpsLatencyMs(c, service.OpsTimeToFirstTokenMsKey, int64(*result.FirstTokenMs))
 		}
+		imageSafetyRefusal := false
 		if err != nil {
 			var modelErr *service.OpenAIImagesModelError
 			if errors.As(err, &modelErr) {
 				stopJSONKeepalive()
 				h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", modelErr.Error(), streamStarted)
 				return
+			}
+			var imageUpstreamErr *service.OpenAIImagesUpstreamError
+			if errors.As(err, &imageUpstreamErr) {
+				imageSafetyRefusal = service.IsOpenAIImagesSafetyRefusal(imageUpstreamErr)
+				if imageSafetyRefusal {
+					h.recordOpenAIImagesSafetyRefusal(c, apiKey, account, clientRequestModel, parsed.Prompt, imageUpstreamErr)
+				}
 			}
 			if result != nil && result.ImageCount > 0 {
 				reqLog.Warn("openai.images.forward_partial_error_with_image_result",
@@ -355,8 +363,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 					zap.Error(err),
 				)
 			} else {
-				var imageUpstreamErr *service.OpenAIImagesUpstreamError
-				if errors.As(err, &imageUpstreamErr) {
+				if imageUpstreamErr != nil {
 					if billingResponse != nil {
 						billingResponse.writeErrorResponse(imageUpstreamErr.StatusCode, imageUpstreamErr.ErrorType, imageUpstreamErr.Code, imageUpstreamErr.Message)
 					}
@@ -365,7 +372,6 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 						h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestModel, false, result), false, nil, err)
 					} else {
 						h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestModel, false, result), true, nil)
-						h.recordOpenAIImagesSafetyRefusal(c, apiKey, account, clientRequestModel, parsed.Prompt, imageUpstreamErr)
 					}
 					logEvent := "openai.images.upstream_user_error"
 					if retryableServerError {
@@ -466,14 +472,20 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 				return
 			}
 		}
+		// A request-scoped safety refusal does not indicate an unhealthy account,
+		// including when completed images still need to be billed below.
+		accountScheduleErr := err
+		if imageSafetyRefusal {
+			accountScheduleErr = nil
+		}
 		if result != nil {
 			// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。
 			if account.Type == service.AccountTypeOAuth && !account.IsShadow() {
 				h.gatewayService.UpdateCodexUsageSnapshotFromHeaders(c.Request.Context(), account.ID, result.ResponseHeaders)
 			}
-			h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestModel, false, result), err == nil, result.FirstTokenMs, err)
+			h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestModel, false, result), accountScheduleErr == nil, result.FirstTokenMs, accountScheduleErr)
 		} else {
-			h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestModel, false, result), err == nil, nil, err)
+			h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestModel, false, result), accountScheduleErr == nil, nil, accountScheduleErr)
 		}
 
 		userAgent := c.GetHeader("User-Agent")
