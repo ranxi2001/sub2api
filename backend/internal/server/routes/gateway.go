@@ -157,7 +157,9 @@ func RegisterGatewayRoutes(
 	}
 	videoGenerationHandler := func(c *gin.Context) {
 		platform := getGroupPlatform(c)
-		if (platform == service.PlatformOpenAI || platform == service.PlatformQwen) && strings.HasSuffix(c.FullPath(), "/videos") &&
+		openAICreatePath := strings.HasSuffix(c.FullPath(), "/videos") ||
+			(platform == service.PlatformOpenAI && strings.HasSuffix(c.FullPath(), "/videos/generations"))
+		if (platform == service.PlatformOpenAI || platform == service.PlatformQwen) && openAICreatePath &&
 			h.OpenAIGateway.TryOpenAIVideoGeneration(c) {
 			return
 		}

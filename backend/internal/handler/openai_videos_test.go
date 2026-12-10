@@ -46,6 +46,16 @@ func (b *openAIVideoBindings) SetGrokVideoPendingBilling(ctx context.Context, ke
 }
 
 func TestOpenAIVideoLifecycle(t *testing.T) {
+	for _, createPath := range []string{"/v1/videos", "/v1/videos/generations", "/videos", "/videos/generations"} {
+		for _, upstreamPath := range []string{"", "/v1/videos/generations"} {
+			t.Run(createPath+"/upstream="+upstreamPath, func(t *testing.T) {
+				testOpenAIVideoLifecycle(t, createPath, upstreamPath)
+			})
+		}
+	}
+}
+
+func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 	gin.SetMode(gin.TestMode)
 	groupID := int64(24)
 	unitPrice := 0.25
@@ -67,6 +77,17 @@ func TestOpenAIVideoLifecycle(t *testing.T) {
 			},
 		})
 	}
+	if upstreamPath != "" {
+		for i := range accounts {
+			accounts[i].Credentials["openai_video_create_path"] = upstreamPath
+		}
+	}
+	expectedCreatePath := upstreamPath
+	if expectedCreatePath == "" {
+		expectedCreatePath = "/v1/videos"
+	}
+	var createErr error
+	createStatus := 0
 	bindings := &openAIVideoBindings{tasks: map[string]int64{}}
 	upstream := &grokMediaSlotUpstream{call: func(req *http.Request, accountID int64) (*http.Response, error) {
 		require.LessOrEqual(t, accountID, int64(2))
@@ -80,7 +101,13 @@ func TestOpenAIVideoLifecycle(t *testing.T) {
 		}
 		switch {
 		case req.Method == http.MethodPost:
-			require.Equal(t, "/v1/videos", req.URL.Path)
+			require.Equal(t, expectedCreatePath, req.URL.Path)
+			if createErr != nil {
+				return nil, createErr
+			}
+			if createStatus != 0 {
+				return response(createStatus, "application/json", `{"error":{"message":"create rejected"}}`), nil
+			}
 			if accountID == 1 {
 				body, err := io.ReadAll(req.Body)
 				require.NoError(t, err)
@@ -118,14 +145,16 @@ func TestOpenAIVideoLifecycle(t *testing.T) {
 	h := NewOpenAIGatewayHandler(gateway, concurrency, billingCache,
 		service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
 	router := gin.New()
+	var actualUpstreamEndpoint string
 	router.Use(func(c *gin.Context) {
 		id, err := strconv.ParseInt(c.GetHeader("X-Test-Key"), 10, 64)
 		require.NoError(t, err)
 		c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{ID: id, UserID: 10, GroupID: &groupID, Group: group, User: &service.User{ID: 10}})
 		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 10, Concurrency: 5})
 		c.Next()
+		actualUpstreamEndpoint = GetUpstreamEndpoint(c, service.PlatformOpenAI)
 	})
-	router.POST("/v1/videos", func(c *gin.Context) { require.True(t, h.TryOpenAIVideoGeneration(c)) })
+	router.POST(createPath, func(c *gin.Context) { require.True(t, h.TryOpenAIVideoGeneration(c)) })
 	router.GET("/v1/videos/:request_id", h.OpenAIVideoLookup)
 	router.GET("/v1/videos/:request_id/content", h.OpenAIVideoLookup)
 	request := func(method, path, contentType string, body io.Reader, key string) *httptest.ResponseRecorder {
@@ -144,7 +173,7 @@ func TestOpenAIVideoLifecycle(t *testing.T) {
 		`{"model":"video-a","seconds":5,"input_reference":{"image_url":"a","image_url":"b"}}`,
 		`{"model":"video-a","seconds":5,"metadata":{"content":[],"content":[{"image_url":"b"}]}}`,
 	} {
-		rejected := request(http.MethodPost, "/v1/videos", "application/json", strings.NewReader(body), "20")
+		rejected := request(http.MethodPost, createPath, "application/json", strings.NewReader(body), "20")
 		require.Equal(t, http.StatusBadRequest, rejected.Code, rejected.Body.String())
 		require.Equal(t, "invalid_request_error", gjson.GetBytes(rejected.Body.Bytes(), "error.type").String())
 		require.Zero(t, upstream.calls, "ambiguous moderation input must not reach the upstream")
@@ -156,12 +185,13 @@ func TestOpenAIVideoLifecycle(t *testing.T) {
 	require.NoError(t, ambiguousMP.WriteField("prompt", "waves"))
 	require.NoError(t, ambiguousMP.WriteField("prompt", "other"))
 	require.NoError(t, ambiguousMP.Close())
-	rejected := request(http.MethodPost, "/v1/videos", ambiguousMP.FormDataContentType(), &ambiguousForm, "20")
+	rejected := request(http.MethodPost, createPath, ambiguousMP.FormDataContentType(), &ambiguousForm, "20")
 	require.Equal(t, http.StatusBadRequest, rejected.Code, rejected.Body.String())
 	require.Zero(t, upstream.calls, "ambiguous multipart input must not reach the upstream")
 
-	createdA := request(http.MethodPost, "/v1/videos", "application/json", strings.NewReader(`{"model":"video-a","prompt":"test","seconds":30,"size":"1280x720","metadata":{"passthrough":"keep"}}`), "20")
+	createdA := request(http.MethodPost, createPath, "application/json", strings.NewReader(`{"model":"video-a","prompt":"test","seconds":30,"size":"1280x720","metadata":{"passthrough":"keep"}}`), "20")
 	require.Equal(t, http.StatusAccepted, createdA.Code, createdA.Body.String())
+	require.Equal(t, expectedCreatePath, actualUpstreamEndpoint)
 	idA := gjson.GetBytes(createdA.Body.Bytes(), "id").String()
 	require.True(t, service.IsOpenAIVideoTaskID(idA))
 
@@ -176,7 +206,7 @@ func TestOpenAIVideoLifecycle(t *testing.T) {
 	_, err = io.WriteString(file, "reference")
 	require.NoError(t, err)
 	require.NoError(t, mp.Close())
-	createdB := request(http.MethodPost, "/v1/videos", mp.FormDataContentType(), &form, "20")
+	createdB := request(http.MethodPost, createPath, mp.FormDataContentType(), &form, "20")
 	require.Equal(t, http.StatusOK, createdB.Code, createdB.Body.String())
 	idB := gjson.GetBytes(createdB.Body.Bytes(), "id").String()
 	require.True(t, service.IsOpenAIVideoTaskID(idB))
@@ -184,6 +214,10 @@ func TestOpenAIVideoLifecycle(t *testing.T) {
 	require.Empty(t, usage.logs, "accepting a task must not bill")
 	require.Equal(t, http.StatusNotFound, request(http.MethodGet, "/v1/videos/"+idA, "", nil, "21").Code)
 	require.Equal(t, 2, upstream.calls, "a different API key must not reach the upstream")
+
+	// A changed creation setting must not affect previously accepted tasks.
+	accounts[0].Credentials["openai_video_create_path"] = "invalid-after-create"
+	accounts[1].Credentials["openai_video_create_path"] = "invalid-after-create"
 
 	// Downloads and completed status are both evidence of completion. Either may arrive first.
 	downloadB := request(http.MethodGet, "/v1/videos/"+idB+"/content", "", nil, "20")
@@ -201,8 +235,32 @@ func TestOpenAIVideoLifecycle(t *testing.T) {
 	require.Equal(t, []float64{1.5, 7.5}, usage.totals())
 	require.Equal(t, 30, *usage.logs[1].VideoDurationSeconds)
 
+	for i := range accounts {
+		accounts[i].Credentials["openai_video_create_path"] = upstreamPath
+	}
+	for _, failure := range []struct {
+		name       string
+		status     int
+		err        error
+		wantStatus int
+	}{
+		{"transport", 0, context.DeadlineExceeded, http.StatusBadGateway},
+		{"not-found", http.StatusNotFound, nil, http.StatusNotFound},
+		{"server-error", http.StatusInternalServerError, nil, http.StatusInternalServerError},
+	} {
+		t.Run(failure.name, func(t *testing.T) {
+			createErr, createStatus = failure.err, failure.status
+			before := upstream.calls
+			failed := request(http.MethodPost, createPath, "application/json", strings.NewReader(`{"model":"video-a","seconds":5}`), "20")
+			require.Equal(t, failure.wantStatus, failed.Code, failed.Body.String())
+			require.Equal(t, before+1, upstream.calls, "failed creation must not retry or switch paths/accounts")
+			require.Equal(t, expectedCreatePath, actualUpstreamEndpoint)
+			require.Len(t, usage.logs, 2)
+		})
+	}
+	createErr, createStatus = nil, 0
 	bindings.failPending = true
-	failed := request(http.MethodPost, "/v1/videos", "application/json", strings.NewReader(`{"model":"video-a","prompt":"test","seconds":30,"metadata":{"passthrough":"keep"}}`), "20")
+	failed := request(http.MethodPost, createPath, "application/json", strings.NewReader(`{"model":"video-a","prompt":"test","seconds":30,"metadata":{"passthrough":"keep"}}`), "20")
 	require.Equal(t, http.StatusBadGateway, failed.Code)
 	require.Empty(t, gjson.GetBytes(failed.Body.Bytes(), "id").String(), "a task ID must not be returned without its saved context")
 	require.Len(t, usage.logs, 2)
