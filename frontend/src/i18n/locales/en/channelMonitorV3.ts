@@ -28,6 +28,9 @@ export default {
     },
     page: {
       refresh: 'Refresh',
+      sortLabel: 'Sort groups',
+      sortDefault: 'Default order',
+      sortAvailability: 'Availability: high to low',
       availabilityValue: '{value} available',
       availabilityRange: {
         r24h: '24-hour availability',
