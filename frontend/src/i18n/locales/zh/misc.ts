@@ -19,6 +19,16 @@ export default {
 
   // Version Badge
   version: {
+    checkingStatus: '正在核对安装状态…',
+    checkStatus: '核对状态',
+    pendingRestart: '服务待重启',
+    outcomeUnknown: '安装结果未知',
+    unknownHint: '请求可能仍在执行，请先核对状态。若服务端无法确认结果，请管理员核查服务后再操作。',
+    restartAccepted: '重启请求已受理，尚未确认服务重启成功。请刷新页面核对。',
+    restartUnknown: '重启结果未知，请先核查服务，勿重复发送重启请求。',
+    restartFailed: '重启请求失败：',
+    reloadPage: '刷新页面',
+
     currentVersion: '当前版本',
     latestVersion: '最新版本',
     upToDate: '已是最新版本',

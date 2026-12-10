@@ -58,7 +58,7 @@
 
           <div class="p-4">
             <!-- Loading state -->
-            <div v-if="loading" class="flex items-center justify-center py-6">
+            <div v-if="loading && !currentVersion && !updateStore.ready" class="flex items-center justify-center py-6">
               <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
                 <circle
                   class="opacity-25"
@@ -114,8 +114,16 @@
                 </p>
               </div>
 
-              <!-- Priority 1: Update error (must check before hasUpdate) -->
-              <div v-if="updateError" class="space-y-2">
+              <!-- Read-only recovery takes precedence over all mutation controls. -->
+              <div v-if="!updateStore.ready || updateStore.running" class="space-y-2" role="status">
+                <p class="text-sm text-gray-600 dark:text-dark-300">
+                  {{ !updateStore.ready ? t('version.checkingStatus') : rollingBack ? t('version.rollingBack') : t('version.updating') }}
+                </p>
+                <button @click="updateStore.reconcile()" :disabled="updateStore.checking" class="btn btn-secondary w-full">
+                  {{ t('version.checkStatus') }}
+                </button>
+              </div>
+              <div v-else-if="updateStore.phase === 'unknown' || updateStore.phase === 'failed'" class="space-y-2" role="alert">
                 <div
                   class="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800/50 dark:bg-red-900/20"
                 >
@@ -131,26 +139,26 @@
                   </div>
                   <div class="min-w-0 flex-1">
                     <p class="text-sm font-medium text-red-700 dark:text-red-300">
-                      {{ t('version.updateFailed') }}
+                      {{ updateStore.phase === 'unknown' ? t('version.outcomeUnknown') : updateStore.operation === 'rollback' ? t('version.rollbackFailed') : t('version.updateFailed') }}
                     </p>
-                    <p class="truncate text-xs text-red-600/70 dark:text-red-400/70">
-                      {{ updateError }}
+                    <p class="break-words text-xs text-red-600/70 dark:text-red-400/70">
+                      {{ updateStore.phase === 'unknown' ? t('version.unknownHint') : updateStore.error }}
                     </p>
                   </div>
                 </div>
 
-                <!-- Retry button -->
+                <!-- A failed or disconnected request is never blindly repeated. -->
                 <button
-                  @click="handleUpdate"
-                  :disabled="updating"
+                  @click="updateStore.reconcile()"
+                  :disabled="updateStore.checking"
                   class="flex w-full items-center justify-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {{ t('version.retry') }}
+                  {{ t('version.checkStatus') }}
                 </button>
               </div>
 
-              <!-- Priority 2: Update success - need restart -->
-              <div v-else-if="updateSuccess && needRestart" class="space-y-2">
+              <!-- Confirmed pending restart, including recovery and structured 409. -->
+              <div v-else-if="needRestart" class="space-y-2">
                 <div
                   class="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-800/50 dark:bg-green-900/20"
                 >
@@ -169,11 +177,7 @@
                   </div>
                   <div class="min-w-0 flex-1">
                     <p class="text-sm font-medium text-green-700 dark:text-green-300">
-                      {{
-                        successKind === 'rollback'
-                          ? t('version.rollbackComplete')
-                          : t('version.updateComplete')
-                      }}
+                      {{ t('version.pendingRestart') }}
                     </p>
                     <p class="text-xs text-green-600/70 dark:text-green-400/70">
                       {{ t('version.restartRequired') }}
@@ -181,10 +185,10 @@
                   </div>
                 </div>
 
-                <!-- Restart button with countdown -->
+                <!-- Restart is an explicit administrator action. -->
                 <button
                   @click="handleRestart"
-                  :disabled="restarting"
+                  :disabled="restartDisabled"
                   class="flex w-full items-center justify-center gap-2 rounded-lg bg-green-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-green-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <svg
@@ -223,11 +227,18 @@
                   </svg>
                   <template v-if="restarting">
                     <span>{{ t('version.restarting') }}</span>
-                    <span v-if="restartCountdown > 0" class="tabular-nums"
-                      >({{ restartCountdown }}s)</span
-                    >
                   </template>
                   <span v-else>{{ t('version.restartNow') }}</span>
+                </button>
+                <p v-if="restartState === 'accepted'" role="status" class="text-xs text-gray-600 dark:text-dark-300">
+                  {{ t('version.restartAccepted') }}
+                </p>
+                <p v-else-if="restartState === 'failed' || restartState === 'unknown'" role="alert" class="text-xs text-red-600 dark:text-red-400">
+                  {{ restartState === 'unknown' ? t('version.restartUnknown') : t('version.restartFailed') }}
+                  {{ restartError }}
+                </p>
+                <button v-if="restartState === 'accepted' || restartState === 'unknown'" @click="reloadPage" class="btn btn-secondary w-full">
+                  {{ t('version.reloadPage') }}
                 </button>
               </div>
 
@@ -320,7 +331,7 @@
                 <!-- Update button -->
                 <button
                   @click="handleUpdate"
-                  :disabled="updating"
+                  :disabled="!updateStore.canMutate"
                   class="flex w-full items-center justify-center gap-2 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <svg v-if="updating" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
@@ -477,7 +488,7 @@
                           v-for="item in rollbackVersions"
                           :key="item.version"
                           @click="selectRollbackVersion(item.version)"
-                          :disabled="rollingBack"
+                          :disabled="!updateStore.canMutate"
                           class="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60"
                           :class="
                             selectedRollbackVersion === item.version
@@ -576,16 +587,9 @@
                               {{ t('version.rollbackWarning') }}
                             </p>
 
-                            <p
-                              v-if="rollbackError"
-                              class="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-600 dark:border-red-800/50 dark:bg-red-900/20 dark:text-red-400"
-                            >
-                              {{ rollbackError }}
-                            </p>
-
                             <button
                               @click="handleRollback"
-                              :disabled="rollingBack"
+                              :disabled="!updateStore.canMutate"
                               class="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <svg
@@ -639,13 +643,12 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useSystemUpdateStore } from '@/stores/systemUpdate'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
-  performUpdate,
-  restartService,
   getRollbackVersions,
-  rollback as rollbackAPI,
   type RollbackVersionInfo
 } from '@/api/admin/system'
 import { useClipboard } from '@/composables/useClipboard'
@@ -677,15 +680,14 @@ const hasUpdate = computed(() => appStore.hasUpdate)
 const releaseInfo = computed(() => appStore.releaseInfo)
 const buildType = computed(() => appStore.buildType)
 
-// Update process states (local to this component)
-const updating = ref(false)
-const restarting = ref(false)
-const needRestart = ref(false)
-const updateError = ref('')
-const updateSuccess = ref(false)
-const restartCountdown = ref(0)
-// Distinguishes the success + restart panel between update and rollback flows
-const successKind = ref<'update' | 'rollback'>('update')
+// Installation state outlives each routed VersionBadge instance.
+const updateStore = useSystemUpdateStore()
+const { needRestart, restartState, restartError } = storeToRefs(updateStore)
+const updating = computed(() => updateStore.running && updateStore.operation !== 'rollback')
+const rollingBack = computed(() => updateStore.running && updateStore.operation === 'rollback')
+const restarting = computed(() => restartState.value === 'requesting')
+const restartDisabled = computed(() => ['requesting', 'accepted', 'unknown'].includes(restartState.value))
+let statusTimer: ReturnType<typeof setInterval> | undefined
 
 // Rollback states
 const rollbackPanelOpen = ref(false)
@@ -693,8 +695,6 @@ const rollbackVersions = ref<RollbackVersionInfo[]>([])
 const rollbackVersionsLoading = ref(false)
 const rollbackVersionsError = ref('')
 const selectedRollbackVersion = ref('')
-const rollingBack = ref(false)
-const rollbackError = ref('')
 
 const { copied, copyToClipboard } = useClipboard()
 
@@ -742,44 +742,12 @@ function closeDropdown() {
 async function refreshVersion(force = true) {
   if (!isAdmin.value) return
 
-  // Reset update states when refreshing
-  updateError.value = ''
-  updateSuccess.value = false
-  needRestart.value = false
-  resetRollbackState()
-
-  await appStore.fetchVersion(force)
+  await Promise.all([appStore.fetchVersion(force), updateStore.reconcile()])
 }
 
 async function handleUpdate() {
-  if (updating.value) return
-
-  updating.value = true
-  updateError.value = ''
-  updateSuccess.value = false
-
-  try {
-    const result = await performUpdate()
-    successKind.value = 'update'
-    updateSuccess.value = true
-    needRestart.value = result.need_restart
-    // Clear version cache to reflect update completed
-    appStore.clearVersionCache()
-  } catch (error: unknown) {
-    const err = error as { response?: { data?: { message?: string } }; message?: string }
-    updateError.value = err.response?.data?.message || err.message || t('version.updateFailed')
-  } finally {
-    updating.value = false
-  }
-}
-
-function resetRollbackState() {
-  rollbackPanelOpen.value = false
-  rollbackVersions.value = []
-  rollbackVersionsError.value = ''
-  selectedRollbackVersion.value = ''
-  rollbackError.value = ''
-  manualTab.value = 'script'
+  if (!isAdmin.value) return
+  await updateStore.run('update')
 }
 
 async function toggleRollbackPanel() {
@@ -814,7 +782,6 @@ async function loadRollbackVersions() {
 
 function selectRollbackVersion(version: string) {
   if (rollingBack.value) return
-  rollbackError.value = ''
   selectedRollbackVersion.value = selectedRollbackVersion.value === version ? '' : version
 }
 
@@ -826,78 +793,16 @@ function formatPublishedAt(publishedAt: string): string {
 }
 
 async function handleRollback() {
-  if (!isAdmin.value) return
-  if (rollingBack.value || !selectedRollbackVersion.value) return
-
-  rollingBack.value = true
-  rollbackError.value = ''
-
-  try {
-    const result = await rollbackAPI(selectedRollbackVersion.value)
-    successKind.value = 'rollback'
-    updateSuccess.value = true
-    needRestart.value = result.need_restart
-    rollbackPanelOpen.value = false
-    // Clear version cache so the next check reflects the rolled-back version
-    appStore.clearVersionCache()
-  } catch (error: unknown) {
-    const err = error as { response?: { data?: { message?: string } }; message?: string }
-    rollbackError.value = err.response?.data?.message || err.message || t('version.rollbackFailed')
-  } finally {
-    rollingBack.value = false
-  }
+  if (!isAdmin.value || !selectedRollbackVersion.value) return
+  await updateStore.run('rollback', selectedRollbackVersion.value)
 }
 
 async function handleRestart() {
-  if (restarting.value) return
-
-  restarting.value = true
-  restartCountdown.value = 8
-
-  try {
-    await restartService()
-    // Service will restart, page will reload automatically or show disconnected
-  } catch (error) {
-    // Expected - connection will be lost during restart
-    console.log('Service restarting...')
-  }
-
-  // Start countdown
-  const countdownInterval = setInterval(() => {
-    restartCountdown.value--
-    if (restartCountdown.value <= 0) {
-      clearInterval(countdownInterval)
-      // Try to check if service is back before reload
-      checkServiceAndReload()
-    }
-  }, 1000)
+  if (!isAdmin.value) return
+  await updateStore.restart()
 }
 
-async function checkServiceAndReload() {
-  const maxRetries = 5
-  const retryDelay = 1000
-
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      const response = await fetch('/health', {
-        method: 'GET',
-        cache: 'no-cache'
-      })
-      if (response.ok) {
-        // Service is back, reload page
-        window.location.reload()
-        return
-      }
-    } catch {
-      // Service not ready yet
-    }
-
-    if (i < maxRetries - 1) {
-      await new Promise((resolve) => setTimeout(resolve, retryDelay))
-    }
-  }
-
-  // After retries, reload anyway
+function reloadPage() {
   window.location.reload()
 }
 
@@ -912,12 +817,19 @@ function handleClickOutside(event: MouseEvent) {
 onMounted(() => {
   if (isAdmin.value) {
     // Use cached version if available, otherwise fetch
-    appStore.fetchVersion(false)
+    void appStore.fetchVersion(false)
+    void updateStore.reconcile()
+    statusTimer = setInterval(() => {
+      if (isAdmin.value && updateStore.running && !updateStore.localPending) {
+        void updateStore.reconcile()
+      }
+    }, 3000)
   }
   document.addEventListener('click', handleClickOutside)
 })
 
 onBeforeUnmount(() => {
+  if (statusTimer) clearInterval(statusTimer)
   document.removeEventListener('click', handleClickOutside)
 })
 </script>

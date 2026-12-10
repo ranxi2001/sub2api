@@ -82,6 +82,9 @@ class GoTestRunnerTests(unittest.TestCase):
         # container alone cannot satisfy their exec.LookPath("redis-server").
         workflow = yaml.safe_load((runner.ROOT / '.github/workflows/backend-ci.yml').read_text())
         for job in ('unit-test', 'integration-test'):
+            # The mirror helper fixtures cover noble. A floating image can lose
+            # native Redis before any Go test runs (ubuntu-26.04 / resolute).
+            self.assertEqual(workflow['jobs'][job]['runs-on'], 'ubuntu-24.04', job)
             commands = [step.get('run', '') for step in workflow['jobs'][job]['steps']]
             install = next(i for i, command in enumerate(commands) if 'redis-server --version' in command)
             execute = next(i for i, command in enumerate(commands) if 'python3 .github/ci/go_tests.py' in command)
