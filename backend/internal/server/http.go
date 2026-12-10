@@ -125,7 +125,7 @@ func ProvideRouter(
 	}
 	lifecycle.onDrain = append(lifecycle.onDrain, settingService.IPRisk.Stop)
 	manager.Start(func(ctx context.Context) error {
-		if lifecycle.isDraining() {
+		if lifecycle.isUnavailable() {
 			return fmt.Errorf("draining")
 		}
 		return lifecycle.checkWithinBudget(ctx)

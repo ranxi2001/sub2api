@@ -1,0 +1,26 @@
+[Unit]
+Description=Sub2API current-site load balancer controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=sub2api-lb
+UMask=0027
+RuntimeDirectory=sub2api-lb
+RuntimeDirectoryMode=0750
+StateDirectory=sub2api-lb
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /opt/sub2api-lb/controller.py --config /etc/sub2api-lb/config.json --state-dir /var/lib/sub2api-lb --socket /run/sub2api-lb/controller.sock
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/sub2api-lb
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
