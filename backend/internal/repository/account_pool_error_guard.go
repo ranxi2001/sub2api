@@ -19,6 +19,12 @@ import (
 )
 
 type poolGuardContextKey struct{}
+
+// Keep caller cancellation distinct from the transport-owned Close cancellation.
+type poolGuardRequest struct {
+	guard  *accountPoolErrorGuard
+	caller context.Context
+}
 type poolGuardAccount struct {
 	policy              poolguard.Policy
 	raw, state, version string
@@ -177,13 +183,29 @@ func observePoolGuard(req *http.Request, resp *http.Response, err error, done fu
 	if done == nil {
 		return
 	}
+	caller := req.Context()
+	if scope, ok := caller.Value(poolGuardContextKey{}).(poolGuardRequest); ok {
+		caller = scope.caller
+	}
 	if err != nil {
-		done(poolguard.Outcome{Known: req.Context().Err() == nil, Failed: true})
+		done(poolguard.Outcome{Known: caller.Err() == nil, Failed: true})
 		return
 	}
 	if resp == nil || resp.Body == nil {
 		return
 	}
+	protocol := poolGuardProtocol(req)
+	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
+		return
+	}
+	streaming := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
+	resp.Body = poolguard.ObserveBody(resp.Body, caller, resp.StatusCode, streaming, protocol, service.IsUpstreamContextRejection, done)
+}
+
+// Compile-time check documents that wrapping does not change response ownership.
+var _ io.ReadCloser = (*poolguard.Body)(nil)
+
+func poolGuardProtocol(req *http.Request) string {
 	protocol := ""
 	path := strings.TrimRight(req.URL.Path, "/")
 	switch {
@@ -196,12 +218,5 @@ func observePoolGuard(req *http.Request, resp *http.Response, err error, done fu
 	case strings.Contains(path, ":generateContent") || strings.Contains(path, ":streamGenerateContent"):
 		protocol = "gemini"
 	}
-	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
-		return
-	}
-	streaming := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
-	resp.Body = poolguard.ObserveBody(resp.Body, req.Context(), resp.StatusCode, streaming, protocol, service.IsUpstreamContextRejection, done)
+	return protocol
 }
-
-// Compile-time check documents that wrapping does not change response ownership.
-var _ io.ReadCloser = (*poolguard.Body)(nil)

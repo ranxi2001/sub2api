@@ -21,9 +21,9 @@ type accountResponseTransport struct{ base http.RoundTripper }
 func (t *accountResponseTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	started := time.Now().UTC()
 	var guardDone func(poolguard.Outcome)
-	if isAccountInferenceRequest(req) {
-		if guard, ok := req.Context().Value(poolGuardContextKey{}).(*accountPoolErrorGuard); ok {
-			guardDone = guard.begin(req.Context(), requestcapture.AccountFromContext(req.Context()))
+	if isAccountInferenceRequest(req) && poolGuardProtocol(req) != "" {
+		if scope, ok := req.Context().Value(poolGuardContextKey{}).(poolGuardRequest); ok {
+			guardDone = scope.guard.begin(scope.caller, requestcapture.AccountFromContext(req.Context()))
 		}
 	}
 	resp, err := t.base.RoundTrip(req)

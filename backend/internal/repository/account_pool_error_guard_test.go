@@ -2,7 +2,11 @@ package repository
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -38,4 +42,18 @@ func TestPoolGuardAuditFailureRollsBackState(t *testing.T) {
 	mock.ExpectRollback()
 	require.Error(t, g.pause(context.Background(), 7, a, poolguard.Evidence{Ready: true, Total: 20, Failures: 18}))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestPoolGuardTransportCloseDoesNotBecomeCallerCancellation(t *testing.T) {
+	caller, cancelCaller := context.WithCancel(context.Background())
+	defer cancelCaller()
+	inner, cancelInner := context.WithCancel(context.WithValue(caller, poolGuardContextKey{}, poolGuardRequest{caller: caller}))
+	req, _ := http.NewRequestWithContext(inner, http.MethodPost, "https://upstream.invalid/v1/messages", nil)
+	resp := &http.Response{StatusCode: 503, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{}}`))}
+	var got poolguard.Outcome
+	observePoolGuard(req, resp, nil, func(o poolguard.Outcome) { got = o })
+	cancelInner() // transport closes its own attempt context before closing Body
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, poolguard.Outcome{Known: true, Failed: true}, got)
+	require.Empty(t, poolGuardProtocol(&http.Request{URL: &url.URL{Path: "/v1/responses/compact"}}))
 }

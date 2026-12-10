@@ -1262,6 +1262,7 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 	// Dedicated quality restore/runtime paths use their own transaction/UpdateExtra.
 	updates = maps.Clone(updates)
 	delete(updates, QualityModelIsolationKey)
+	delete(updates, "pool_error_guard_state")
 	delete(updates, OAuthDegradationActionExtraKey)
 	if err := ValidateModelWhitelistAutoSyncExtra(updates); err != nil {
 		return err

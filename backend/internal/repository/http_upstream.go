@@ -267,7 +267,7 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		requestcapture.FromContext(req.Context()).BindAccount(accountID)
 		req = req.WithContext(requestcapture.WithAccount(req.Context(), accountID))
 		if s.poolGuard != nil {
-			req = req.WithContext(context.WithValue(req.Context(), poolGuardContextKey{}, s.poolGuard))
+			req = req.WithContext(context.WithValue(req.Context(), poolGuardContextKey{}, poolGuardRequest{guard: s.poolGuard, caller: req.Context()}))
 		}
 	}
 	applyGrokCLIProxyHeaders(req)
@@ -363,7 +363,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 		requestcapture.FromContext(req.Context()).BindAccount(accountID)
 		req = req.WithContext(requestcapture.WithAccount(req.Context(), accountID))
 		if s.poolGuard != nil {
-			req = req.WithContext(context.WithValue(req.Context(), poolGuardContextKey{}, s.poolGuard))
+			req = req.WithContext(context.WithValue(req.Context(), poolGuardContextKey{}, poolGuardRequest{guard: s.poolGuard, caller: req.Context()}))
 		}
 	}
 	applyGrokCLIProxyHeaders(req)
