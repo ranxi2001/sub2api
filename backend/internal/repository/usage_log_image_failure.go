@@ -65,15 +65,20 @@ func (r *usageLogRepository) loadImageFailureReasons(ctx context.Context, logs [
 	// Exact, indexed request identities + tenant/account/group + a bounded
 	// completion window prevent cross-user/client-ID collisions. Only the final
 	// matching failure is considered; recovered attempts (2xx) are excluded.
+	// Ops stores stream machine codes in report_metadata.code and types in
+	// error_type. Exact safety codes take precedence over message heuristics.
 	query := `WITH targets(usage_id,user_id,api_key_id,account_id,group_id,request_id,client_request_id,created_at) AS (VALUES ` + strings.Join(values, ",") + `)
 SELECT t.usage_id, CASE WHEN
-  concat_ws(' ',e.provider_error_code,e.error_message,e.upstream_error_message)
-    ~* 'safety system|safety policy|content.policy|content.filter|moderation_blocked'
-  AND concat_ws(' ',e.error_message,e.upstream_error_message)
-    !~* 'unrecognized request argument|unknown parameter|unsupported parameter|unexpected parameter|invalid parameter|invalid value|unrecognized parameter'
+  lower(trim(e.report_metadata->>'code')) IN ('moderation_blocked','content_filter','content_policy_violation')
+  OR lower(trim(e.error_type)) IN ('moderation_blocked','content_filter','content_policy_violation')
+  OR lower(trim(e.provider_error_code)) IN ('moderation_blocked','content_filter','content_policy_violation')
+  OR (concat_ws(' ',e.provider_error_code,e.error_message,e.upstream_error_message)
+      ~* 'safety system|safety policy|content.policy|content.filter|moderation_blocked'
+    AND concat_ws(' ',e.error_message,e.upstream_error_message)
+      !~* 'unrecognized request argument|unknown parameter|unsupported parameter|unexpected parameter|invalid parameter|invalid value|unrecognized parameter')
   THEN 'safety_rejected' ELSE 'request_failed' END
 FROM targets t JOIN LATERAL (
-  SELECT e.status_code,e.provider_error_code,e.error_message,e.upstream_error_message
+  SELECT e.status_code,e.provider_error_code,e.error_type,e.report_metadata,e.error_message,e.upstream_error_message
   FROM ops_error_logs e
   WHERE e.user_id=t.user_id AND e.api_key_id=t.api_key_id AND e.account_id=t.account_id
     AND e.group_id IS NOT DISTINCT FROM t.group_id

@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   protocols:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -56,8 +56,8 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Install native Redis for isolated process fixtures
         run: |
-          bash .github/scripts/ci-ubuntu-mirrors.sh
           if ! command -v redis-server >/dev/null; then
+            bash .github/scripts/ci-ubuntu-mirrors.sh
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends redis-server
           fi
