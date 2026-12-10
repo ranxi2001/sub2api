@@ -755,6 +755,9 @@ func geminiCandidatesFromChoices(choices []ChatChoice) []any {
 	out := make([]any, 0, len(choices))
 	for _, choice := range choices {
 		parts := make([]any, 0, 2)
+		if thought := choice.Message.reasoningText(); thought != "" {
+			parts = append(parts, map[string]any{"text": thought, "thought": true})
+		}
 		if text := chatMessageText(choice.Message); text != "" {
 			parts = append(parts, map[string]any{"text": text})
 		}
@@ -825,11 +828,18 @@ func geminiUsageFromChat(usage *ChatUsage) map[string]any {
 	if usage == nil {
 		return nil
 	}
-	return map[string]any{
-		"promptTokenCount":     usage.PromptTokens,
-		"candidatesTokenCount": usage.CompletionTokens,
-		"totalTokenCount":      usage.TotalTokens,
+	reasoning := 0
+	if usage.CompletionTokensDetails != nil {
+		reasoning = usage.CompletionTokensDetails.ReasoningTokens
 	}
+	out := map[string]any{"promptTokenCount": usage.PromptTokens, "candidatesTokenCount": max(0, usage.CompletionTokens-reasoning), "totalTokenCount": usage.TotalTokens}
+	if usage.PromptTokensDetails != nil {
+		out["cachedContentTokenCount"] = usage.PromptTokensDetails.CachedTokens
+	}
+	if usage.CompletionTokensDetails != nil {
+		out["thoughtsTokenCount"] = reasoning
+	}
+	return out
 }
 
 func (t *GeminiSSETranslator) translateLine(line string) []byte {
@@ -871,6 +881,9 @@ func (t *GeminiSSETranslator) translateLine(line string) []byte {
 	}
 	var events []any
 	for _, choice := range chunk.Choices {
+		if thought := choice.Delta.reasoningText(); thought != nil && *thought != "" {
+			events = append(events, map[string]any{"candidates": []any{geminiStreamCandidate(choice.Index, []any{map[string]any{"text": *thought, "thought": true}}, "")}})
+		}
 		if text := choice.Delta.Content; text != nil && *text != "" {
 			events = append(events, map[string]any{
 				"candidates": []any{geminiStreamCandidate(choice.Index, []any{map[string]any{"text": *text}}, "")},
