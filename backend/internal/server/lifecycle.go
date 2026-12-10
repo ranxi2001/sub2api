@@ -98,12 +98,6 @@ func (l *Lifecycle) Wait(ctx context.Context) error {
 	}
 }
 
-func (l *Lifecycle) isDraining() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.draining
-}
-
 func (l *Lifecycle) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
