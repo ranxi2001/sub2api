@@ -133,7 +133,7 @@ func excludedError(data []byte) bool {
 	v := gjson.ParseBytes(data)
 	for _, path := range []string{"error.type", "error.code", "response.error.type", "response.error.code"} {
 		switch strings.ToLower(v.Get(path).String()) {
-		case "invalid_request_error", "invalid_argument", "context_length_exceeded", "content_policy_violation", "safety_violation", "model_not_found", "unsupported_parameter":
+		case "invalid_request_error", "invalid_argument", "context_length_exceeded", "content_policy_violation", "content_filter", "moderation_blocked", "safety_violation", "model_not_found", "unsupported_parameter":
 			return true
 		}
 	}
@@ -141,22 +141,24 @@ func excludedError(data []byte) bool {
 }
 
 func authenticationError(status int, data []byte) bool {
-	// A 401 is an authentication failure. For other statuses, only the
-	// established credential/account labels override a generic request type.
-	if status == 401 {
-		return true
-	}
-	if status != 403 || !gjson.ValidBytes(data) {
+	if status != 401 && status != 403 {
 		return false
+	}
+	if !gjson.ValidBytes(data) {
+		return status == 401
 	}
 	v := gjson.ParseBytes(data)
 	// A specific request rejection wins over broad permission/authentication
 	// types. Only credential/account codes override invalid_request_error.
-	for _, path := range []string{"error.code", "response.error.code"} {
+	for _, path := range []string{"error.code", "response.error.code", "error.type", "response.error.type"} {
 		switch strings.ToLower(v.Get(path).String()) {
 		case "invalid_argument", "context_length_exceeded", "content_policy_violation", "content_filter", "moderation_blocked", "safety_violation", "model_not_found", "unsupported_parameter":
 			return false
 		}
+	}
+	// Ordinary 401s remain authentication failures after the specific code veto.
+	if status == 401 {
+		return true
 	}
 	switch v.Get("error.type").String() {
 	case "authentication_error", "permission_error":
@@ -181,9 +183,11 @@ func (b *Body) finish() {
 		out := Outcome{}
 		if b.ctx.Err() == nil {
 			if b.status >= 400 {
-				contextRejected := b.eof && !b.oversized && b.exclude != nil && b.exclude(b.status, b.prefix)
-				auth := b.status == 401 || (b.eof && !b.oversized && !contextRejected && authenticationError(b.status, b.prefix))
-				requestRejected := b.eof && !b.oversized && (excludedError(b.prefix) || contextRejected)
+				complete := b.eof && !b.oversized
+				valid := complete && gjson.ValidBytes(b.prefix)
+				contextRejected := complete && (b.status != 401 || valid) && b.exclude != nil && b.exclude(b.status, b.prefix)
+				auth := !contextRejected && ((b.status == 401 && !valid) || (complete && authenticationError(b.status, b.prefix)))
+				requestRejected := complete && (excludedError(b.prefix) || contextRejected)
 				if auth {
 					out = Outcome{true, true}
 				} else if !requestRejected {
