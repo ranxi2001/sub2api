@@ -26,6 +26,7 @@ import uuid
 import node as worker
 
 TERMINAL = {'complete', 'failed', 'cancelled', 'interrupted'}
+UNKNOWN_RESULTS = {'node_command_result_unknown', 'node_transport_failed', 'invalid_node_response', 'TimeoutExpired'}
 
 
 def inventory(path):
@@ -139,7 +140,7 @@ class Controller:
 
     def remote(self, node_id, action, args=None):
         n = self.nodes[node_id]
-        spec = {'node': n, 'action': action, 'args': args or {}}
+        spec = {'node': {**n, 'drain_timeout_seconds': self.cfg.get('drain_timeout_seconds', 300)}, 'action': action, 'args': args or {}}
         script = 'SPEC = '+repr(spec)+'\n'+Path(__file__).with_name('node.py').read_text()
         cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=8']
         if self.cfg.get('ssh_config'):
@@ -147,6 +148,8 @@ class Controller:
         cmd += ['--', n['ssh'], 'sudo -n python3 -' if n.get('sudo', True) else 'python3 -']
         start = time.monotonic()
         timeout = 650 if action in ('stage', 'install', 'recover') else 35
+        if action == 'recover':
+            timeout += self.cfg.get('drain_timeout_seconds', 300)
         try:
             p = subprocess.run(cmd, input=script, text=True, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -162,6 +165,25 @@ class Controller:
         out = data['result']
         out['round_trip_ms'] = round((time.monotonic()-start)*1000, 2)
         return out
+
+    def mutate(self, task, node_id, action, args=None):
+        # Persist intent before SSH: a controller crash or lost reply must never
+        # silently permit a second mutation or remove recovery artifacts.
+        task['pending_mutation'] = {'node_id': node_id, 'action': action}
+        self.save(task)
+        try:
+            result = self.remote(node_id, action, args)
+        except Exception as exc:
+            if str(exc) in UNKNOWN_RESULTS or not isinstance(exc, (RuntimeError, ValueError)):
+                task['recovery'] = 'manual_recovery_required'
+                self.save(task)
+            else:
+                task.pop('pending_mutation', None)
+                self.save(task)
+            raise
+        task.pop('pending_mutation', None)
+        self.save(task)
+        return result
 
     def refresh(self):
         if not self.refresh_lock.acquire(blocking=False):
@@ -252,11 +274,13 @@ class Controller:
         observations = {}
         for n in task['node_ids']:
             info = self.remote(n, 'snapshot')
-            if info.get('mutation_in_progress') or not info.get('health') or not info.get('ready') or info.get('maintenance'):
+            if info.get('mutation_in_progress') is not False or not info.get('health') or not info.get('ready') or info.get('maintenance') is not False:
                 raise ValueError('node_requires_manual_recovery_before_reconciliation')
             observations[n] = {k: info.get(k) for k in ('version', 'commit', 'binary_sha256')}
         task['reconciled_at'] = time.time()
         task['observed_after_interruption'] = observations
+        if 'pending_mutation' in task:
+            task['reconciled_mutation'] = task.pop('pending_mutation')
         self.save(task)
         return task
 
@@ -317,14 +341,14 @@ class Controller:
                         raise RuntimeError('running_build_not_official_release')
                     selected = {**target, 'asset': target['assets'][arch]}
                     old = {**recovery, 'asset': recovery['assets'][arch]}
-                    prepared[n] = self.remote(n, 'stage', {'task_id': task['id'], 'release': selected, 'recovery': old})
+                    prepared[n] = self.mutate(task, n, 'stage', {'task_id': task['id'], 'release': selected, 'recovery': old})
                 ids = [n for n in ids if n in prepared]
             for n in ids:
                 if self.cancelled(task):
                     task['state']='cancelled'; self.save(task); return
                 if task['kind']=='resume':
                     self.step(task, n, 'restoring')
-                    self.remote(n, 'resume')
+                    self.mutate(task, n, 'resume')
                     continue
                 before = self.remote(n, 'snapshot')
                 if task['kind']=='drain' and before.get('health') and before.get('maintenance'):
@@ -333,7 +357,7 @@ class Controller:
                 self.keep_capacity([n])
                 self.step(task, n, 'draining')
                 active = n
-                self.remote(n, 'drain')
+                self.mutate(task, n, 'drain')
                 deadline = time.monotonic()+self.cfg.get('drain_timeout_seconds', 300)
                 while True:
                     info = self.remote(n, 'snapshot')
@@ -342,19 +366,19 @@ class Controller:
                     if time.monotonic() >= deadline:
                         raise RuntimeError('drain_timeout_no_force_kill')
                     if self.cancelled(task):
-                        self.remote(n, 'resume'); active=None
+                        self.mutate(task, n, 'resume'); active=None
                         task['state']='cancelled'; self.save(task); return
                     time.sleep(2)
                 if task['kind']=='upgrade':
                     self.keep_capacity([n])
                     self.step(task, n, 'installing')
                     install_started = True
-                    self.remote(n, 'install', {'task_id': task['id']})
+                    self.mutate(task, n, 'install', {'task_id': task['id']})
                     self.step(task, n, 'verifying')
                     info = self.remote(n, 'snapshot')
                     if not info.get('database', {}).get('ok') or not info.get('redis', {}).get('ok') or info.get('commit')!=task['target_commit']:
                         raise RuntimeError('post_upgrade_dependencies_unhealthy')
-                    self.remote(n, 'resume')
+                    self.mutate(task, n, 'resume')
                     info = self.remote(n, 'snapshot')
                     if not info.get('ready'):
                         raise RuntimeError('post_upgrade_readiness_unhealthy')
@@ -364,12 +388,12 @@ class Controller:
             task['state']='complete'
         except Exception as e:
             task['error'] = str(e)[:160] if isinstance(e, (ValueError, RuntimeError)) else type(e).__name__
-            if active:
+            if active and task.get('recovery') != 'manual_recovery_required':
                 try:
                     if install_started:
                         self.step(task, active, 'recovering')
-                        self.remote(active, 'recover', {'task_id': task['id']})
-                    self.remote(active, 'resume')
+                        self.mutate(task, active, 'recover', {'task_id': task['id']})
+                    self.mutate(task, active, 'resume')
                     task['recovery'] = 'restored'
                 except Exception:
                     task['recovery'] = 'manual_recovery_required'
@@ -379,9 +403,13 @@ class Controller:
             if task['kind'] == 'upgrade' and task.get('recovery') != 'manual_recovery_required':
                 for node_id in task['node_ids']:
                     try:
-                        self.remote(node_id, 'cleanup', {'task_id': task['id']})
+                        self.mutate(task, node_id, 'cleanup', {'task_id': task['id']})
                     except Exception:
                         task.setdefault('cleanup_pending', []).append(node_id)
+                        if task.get('recovery') == 'manual_recovery_required':
+                            task['state'] = 'failed'
+                            task['error'] = 'node_command_result_unknown'
+                            break
                 self.save(task)
             self.refresh()
 

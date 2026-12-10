@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -124,6 +125,118 @@ class ControllerTests(unittest.TestCase):
     def test_foreign_nodes_and_arbitrary_task_arguments_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'invalid_target_nodes'): self.submit(node_ids=['foreign'])
         with self.assertRaisesRegex(ValueError, 'unexpected_task_fields'): self.submit(command='reboot')
+
+    def test_unknown_resume_blocks_mutations_until_successful_reconciliation(self):
+        task = self.submit(kind='resume', node_ids=['b', 'c'])
+        self.c.refresh = lambda: None
+        events = []
+        def remote(n, action, args=None):
+            events.append((n, action))
+            self.c.cancel(task['id'])
+            raise RuntimeError('node_command_result_unknown')
+        self.c.remote = remote
+        self.c.perform(task)
+        saved = self.c.tasks()[0]
+        self.assertEqual(saved['state'], 'failed')
+        self.assertEqual(saved['recovery'], 'manual_recovery_required')
+        self.assertEqual(saved['pending_mutation'], {'node_id': 'b', 'action': 'resume'})
+        self.assertTrue(saved['cancel_requested'])
+        self.assertEqual(events, [('b', 'resume')])
+        # An idempotent receipt is still readable while new mutations are blocked.
+        self.assertEqual(self.submit(id=task['id'], kind='resume', node_ids=['b', 'c'])['id'], task['id'])
+        with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
+            self.submit()
+        for info in ({'health': True, 'ready': True, 'maintenance': False},
+                     {'health': True, 'ready': True, 'maintenance': False, 'mutation_in_progress': True}):
+            self.c.remote = lambda *args: info
+            with self.assertRaisesRegex(ValueError, 'manual_recovery'):
+                self.c.reconcile(task['id'])
+            with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
+                self.submit()
+        self.c.remote = lambda *args: {'health': True, 'ready': True, 'maintenance': False, 'mutation_in_progress': False}
+        self.c.reconcile(task['id'])
+        self.assertTrue(self.submit()['id'])
+
+    def test_standalone_resume_ssh_timeout_persists_manual_reconciliation_gate(self):
+        task = self.submit(kind='resume')
+        self.c.nodes['b']['ssh'] = 'fixture-only'
+        self.c.refresh = lambda: None
+        with patch('controller.subprocess.run', side_effect=subprocess.TimeoutExpired('ssh', 35)) as ssh:
+            self.c.perform(task)
+        self.assertEqual(ssh.call_count, 1)
+        saved = self.c.tasks()[0]
+        self.assertEqual(saved['error'], 'node_command_result_unknown')
+        self.assertEqual(saved['recovery'], 'manual_recovery_required')
+        self.assertEqual(saved['pending_mutation']['action'], 'resume')
+        with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
+            self.submit()
+
+    def upgrade_fixture(self):
+        task = self.submit(kind='upgrade', node_ids=['b', 'c'], version='2.3.4')
+        self.c.refresh = lambda: None
+        events = []
+        state = {n: {'ready': True, 'health': True, 'traffic_control': True, 'maintenance': False, 'active_requests': 0,
+                     'version': '2.3.3', 'commit': 'a'*40, 'database': {'ok': True}, 'redis': {'ok': True}} for n in ('a', 'b', 'c')}
+        def remote(n, action, args=None):
+            events.append((n, action))
+            if action == 'snapshot': return dict(state[n])
+            if action == 'drain': state[n].update(maintenance=True, ready=False)
+            if action == 'install': state[n].update(version='2.3.4', commit='b'*40)
+            if action == 'resume': state[n].update(maintenance=False, ready=True)
+            return {}
+        def catalog(v):
+            return {'version': v, 'commit': 'b'*40 if v == '2.3.4' else 'a'*40, 'assets': {'amd64': {}}}
+        return task, events, state, remote, catalog
+
+    def test_unknown_upgrade_phases_preserve_artifacts_and_stop_mutations(self):
+        for phase in ('stage', 'drain', 'install', 'resume', 'recover', 'cleanup'):
+            with self.subTest(phase=phase):
+                # Each subcase has its own SQLite history and reconciliation gate.
+                with tempfile.TemporaryDirectory() as tmp:
+                    original = self.c
+                    self.c = Controller(self.cfg, Path(tmp))
+                    try:
+                        task, events, state, base, catalog = self.upgrade_fixture()
+                        def remote(n, action, args=None):
+                            if n == 'b' and action == phase:
+                                events.append((n, action))
+                                raise RuntimeError('node_command_result_unknown')
+                            if phase == 'recover' and n == 'b' and action == 'install':
+                                events.append((n, action))
+                                raise RuntimeError('upgrade_startup_unhealthy')
+                            return base(n, action, args)
+                        self.c.remote = remote
+                        with patch('controller.release', side_effect=catalog):
+                            self.c.perform(task)
+                        self.assertEqual(task['recovery'], 'manual_recovery_required')
+                        self.assertEqual(task['pending_mutation']['action'], phase)
+                        unknown = events.index(('b', phase))
+                        self.assertFalse(any(action != 'snapshot' for _, action in events[unknown+1:]), events)
+                        with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
+                            self.submit()
+                    finally:
+                        self.c.db.close()
+                        self.c = original
+
+    def test_resumed_snapshot_failure_requires_recovery_drain_and_stops_next_node(self):
+        task, events, state, base, catalog = self.upgrade_fixture()
+        def remote(n, action, args=None):
+            if n == 'b' and action == 'snapshot' and ('b', 'resume') in events:
+                events.append((n, action))
+                state[n]['active_requests'] = 1  # A new SSE entered after resume.
+                raise RuntimeError('node_transport_failed')
+            if action == 'recover':
+                events.append((n, action))
+                raise RuntimeError('recovery_drain_timeout_no_force_kill')
+            return base(n, action, args)
+        self.c.remote = remote
+        with patch('controller.release', side_effect=catalog):
+            self.c.perform(task)
+        self.assertEqual(task['recovery'], 'manual_recovery_required')
+        self.assertIn(('b', 'recover'), events)
+        self.assertNotIn(('c', 'drain'), events)
+        self.assertFalse(any(action == 'cleanup' for _, action in events))
+        self.assertEqual(events.count(('b', 'resume')), 1)
 
 
 class WorkerTests(unittest.TestCase):

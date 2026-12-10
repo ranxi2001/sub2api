@@ -80,8 +80,14 @@ def probe(node):
 
 def dependencies(node):
     import yaml
-    cfg = yaml.safe_load(Path(node['config_path']).read_text())
-    env = environment(node)
+    try:
+        cfg = yaml.safe_load(Path(node['config_path']).read_text())
+        env = environment(node)
+    except Exception:
+        # Preserve health/lock observations for manual recovery/reconciliation
+        # even when the unit cannot satisfy the stricter upgrade preflight.
+        return {'database': {'ok': False, 'error': 'service_configuration_unverified'},
+                'redis': {'ok': False, 'error': 'service_configuration_unverified'}}
     for section, fields in {'database': ('host', 'port', 'dbname', 'user', 'password', 'sslmode'), 'redis': ('host', 'port', 'password', 'username', 'db')}.items():
         for field in fields:
             key = section.upper()+'_'+field.upper()
@@ -255,20 +261,87 @@ def download(url, path, expected):
 
 
 def environment(node):
-    # Existing, administrator-selected environment files supply migration checks.
-    # Values stay in process memory; neither diagnostics nor errors contain them.
-    env = dict(os.environ)
-    for filename in node.get('env_files', []):
+    # Deliberately support a narrow, inspectable systemd configuration. Do not
+    # substitute the SSH worker's environment for the application's environment.
+    forbidden = ('ExecStartPre', 'ExecStartPost', 'ExecStop', 'ExecStopPost', 'ExecCondition', 'PassEnvironment',
+                 'UnsetEnvironment', 'PAMName', 'RootDirectory', 'RootImage',
+                 'BindPaths', 'BindReadOnlyPaths', 'TemporaryFileSystem',
+                 'InaccessiblePaths', 'ExtensionImages', 'ExtensionDirectories', 'MountImages')
+    required = ('MainPID', 'Environment', 'EnvironmentFiles', 'ExecStart',
+                'ExecStartEx', 'NeedDaemonReload', *forbidden)
+    command = ['systemctl', 'show', '--all', node['service']]
+    for name in required:
+        command += ['-p', name]
+    output = run(command).stdout
+    props = dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
+    if any(name not in props for name in required) or props['NeedDaemonReload'] != 'no' or any(props[name] for name in forbidden):
+        raise RuntimeError('unsupported_service_configuration')
+    binary = node['binary_path']
+    if not re.fullmatch(r'/[A-Za-z0-9_./-]+', binary):
+        raise RuntimeError('unsupported_service_exec_start')
+    # No shell, wrapper, flags, extra commands or arguments that can select a
+    # different config. ExecStartEx also exposes command-prefix execution flags.
+    for name, flags in (('ExecStart', 'ignore_errors=no'), ('ExecStartEx', 'flags=')):
+        pattern = r'\{ path=' + re.escape(binary) + r' ; argv\[\]=' + re.escape(binary) + r' ; ' + flags + r' ; [^{}]*\}'
+        if not re.fullmatch(pattern, props[name]):
+            raise RuntimeError('unsupported_service_exec_start')
+    files = props['EnvironmentFiles']
+    paths = re.findall(r'(/[A-Za-z0-9_./-]+) \(ignore_errors=no\)', files)
+    if ' '.join(p + ' (ignore_errors=no)' for p in paths) != files or paths != node.get('env_files', []):
+        raise RuntimeError('service_environment_files_mismatch')
+    try:
+        assignments = shlex.split(props['Environment'])
+    except ValueError:
+        raise RuntimeError('unsupported_service_environment') from None
+    # Escapes/specifiers and multiline shell-style files require systemd parsing;
+    # refuse them rather than approximating their effective values.
+    if any(c in props['Environment'] for c in ('\\', '%', '\n', '\r')):
+        raise RuntimeError('unsupported_service_environment')
+    for filename in paths:
         for line in Path(filename).read_text().splitlines():
-            if not line.strip() or line.lstrip().startswith('#'):
-                continue
-            key, sep, value = line.partition('=')
-            if sep and re.fullmatch('[A-Z_][A-Z0-9_]*', key):
-                parts = shlex.split(value)
-                env[key] = parts[0] if len(parts) == 1 else value
-    env['DATA_DIR'] = node['data_dir']
-    env['CONFIG_FILE'] = node['config_path']
+            line = line.strip()
+            if line and not line.startswith('#'):
+                if not re.fullmatch(r'[A-Z_][A-Z0-9_]*=[A-Za-z0-9_./:@,+%=?-]*', line):
+                    raise RuntimeError('unsupported_service_environment_file')
+                assignments.append(line)
+    declared = {}
+    for assignment in assignments:
+        key, sep, value = assignment.partition('=')
+        if not sep or not re.fullmatch(r'[A-Z_][A-Z0-9_]*', key):
+            raise RuntimeError('unsupported_service_environment')
+        declared[key] = value
+    # Defaults changed in the manager since the process started must not add an
+    # undeclared database/config override on the next service start.
+    manager = run(['systemctl', 'show-environment']).stdout
+    for line in manager.splitlines():
+        key = line.partition('=')[0]
+        if (key.startswith('DATABASE_') or key in ('CONFIG_FILE', 'DATA_DIR')) and key not in declared:
+            raise RuntimeError('service_environment_mismatch')
+    pid = props['MainPID']
+    if not pid.isdigit() or pid == '0':
+        raise RuntimeError('service_environment_unavailable')
+    try:
+        env = dict(entry.split('=', 1) for entry in Path('/proc/'+pid+'/environ').read_bytes().decode().split('\0') if entry)
+        argv = Path('/proc/'+pid+'/cmdline').read_bytes().split(b'\0')
+    except (OSError, ValueError, UnicodeError):
+        raise RuntimeError('service_environment_unavailable') from None
+    if argv != [os.fsencode(binary), b'']:
+        raise RuntimeError('unsupported_running_command')
+    # Only explicitly declared database configuration is supported. This rejects
+    # manager-inherited DATABASE_* overrides as well as files edited since start.
+    relevant = {k for k in env.keys() | declared.keys() if k.startswith('DATABASE_') or k in ('CONFIG_FILE', 'DATA_DIR')}
+    if any(env.get(k) != declared.get(k) for k in relevant):
+        raise RuntimeError('service_environment_mismatch')
+    if env.get('DATA_DIR') != node['data_dir'] or env.get('CONFIG_FILE') != node['config_path']:
+        raise RuntimeError('service_config_paths_mismatch')
     return env
+
+
+def configuration_guard(node, env):
+    # Persist only a digest on the node, never the environment or credentials.
+    h = hashlib.sha256(json.dumps(env, sort_keys=True).encode())
+    h.update(Path(node['config_path']).read_bytes())
+    return h.hexdigest()
 
 
 def artifact_folder(node, task_id):
@@ -313,7 +386,9 @@ def stage(node, release, task_id, recovery):
         raise RuntimeError('release_identity_mismatch')
     # Do not initiate schema changes while old nodes still serve traffic.
     # This reuses the application's read-only migration validator.
-    check = run([str(binary), '-check-migrations'], timeout=120, env=environment(node), check=False)
+    env = environment(node)
+    guard = configuration_guard(node, env)
+    check = run([str(binary), '-check-migrations'], timeout=120, env=env, check=False)
     if check.returncode:
         raise RuntimeError('schema_not_ready_for_rolling_upgrade')
     capability = run([str(binary), '-lb-capabilities'], timeout=10, check=False)
@@ -340,6 +415,7 @@ def stage(node, release, task_id, recovery):
         raise RuntimeError('recovery_binary_checksum_mismatch')
     meta = {'old': old, 'release': release, 'binary_sha256': digest(binary)}
     atomic_write(folder/'metadata.json', json.dumps(meta).encode())
+    atomic_write(folder/'config-guard', guard.encode())
     archive.unlink()
     return meta
 
@@ -364,7 +440,17 @@ def install(node, task_id):
     target, staged = Path(node['binary_path']), folder/'sub2api'
     if digest(target) != meta['old']['binary_sha256'] or digest(staged) != meta['binary_sha256']:
         raise RuntimeError('binary_changed_after_preflight')
-    if probe(node).get('active_requests') != 0 or not probe(node).get('maintenance'):
+    env = environment(node)
+    guard = (folder/'config-guard').read_text()
+    if configuration_guard(node, env) != guard:
+        raise RuntimeError('service_configuration_changed_after_preflight')
+    check = run([str(staged), '-check-migrations'], timeout=120, env=env, check=False)
+    if check.returncode:
+        raise RuntimeError('schema_not_ready_for_rolling_upgrade')
+    if configuration_guard(node, environment(node)) != guard:
+        raise RuntimeError('service_configuration_changed_after_preflight')
+    status = probe(node)
+    if not status.get('health') or not status.get('traffic_control') or status.get('active_requests') != 0 or status.get('maintenance') is not True:
         raise RuntimeError('node_not_drained')
     stat = target.stat()
     # Preserve service ownership. The controller survives the application stop.
@@ -397,6 +483,17 @@ def recover(node, task_id):
     check = run([str(recovery), '-check-migrations'], timeout=120, env=environment(node), check=False)
     if check.returncode:
         raise RuntimeError('schema_not_compatible_with_recovery')
+    # Resume may already have admitted new streams. Every recovery establishes
+    # maintenance again; an unconfirmed probe or timeout leaves artifacts intact.
+    maintenance(node, True)
+    deadline = time.monotonic() + node.get('drain_timeout_seconds', 300)
+    while True:
+        status = probe(node)
+        if status.get('health') and status.get('traffic_control') and status.get('maintenance') is True and status.get('active_requests') == 0:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError('recovery_drain_timeout_no_force_kill')
+        time.sleep(2)
     run(['systemctl', 'stop', node['service']], timeout=360)
     if unit(node).get('MainPID') != '0':
         raise RuntimeError('old_process_still_running')

@@ -120,11 +120,16 @@ func isExcludedBareGatewayPath(path string) bool {
 // 在注册路由那一刻就定型，所以路由注册完之后再 Use 的中间件只会进入 404/405 链：命中路由的请求
 // 完全不受影响，未命中的请求先走完前面的全局中间件再到它。
 func GatewayPathAlias(router *gin.Engine) http.Handler {
-	var next http.Handler
+	return GatewayPathAliasWithHandler(router, router)
+}
+
+// GatewayPathAliasWithHandler normalizes against the registered routes before
+// next performs admission and accounting for the canonical request path.
+func GatewayPathAliasWithHandler(router *gin.Engine, next http.Handler) http.Handler {
 	if router != nil {
-		next = router
 		router.Use(gatewayPathNotFoundDiagnostic)
-	} else {
+	}
+	if next == nil || router == nil {
 		next = http.NotFoundHandler()
 	}
 	return &gatewayPathAliasHandler{

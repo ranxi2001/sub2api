@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,6 +72,15 @@ func TestAsyncImageHandlerSubmitAndPoll(t *testing.T) {
 	router.GET("/v1/images/tasks/:task_id", h.Get)
 
 	requestCtx, cancelRequest := context.WithCancel(context.Background())
+	var activeTasks atomic.Int32
+	releasedTask := make(chan struct{})
+	requestCtx = middleware2.WithBusinessTaskRetainer(requestCtx, func() func() {
+		activeTasks.Add(1)
+		return func() {
+			activeTasks.Add(-1)
+			close(releasedTask)
+		}
+	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/images/generations/async", strings.NewReader(`{"model":"gpt-image-1","prompt":"cat"}`)).WithContext(requestCtx)
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -88,11 +98,21 @@ func TestAsyncImageHandlerSubmitAndPoll(t *testing.T) {
 	require.Equal(t, service.ImageTaskStatusProcessing, accepted.Status)
 	require.Equal(t, "/v1/images/tasks/"+accepted.TaskID, accepted.PollURL)
 	require.Equal(t, accepted.PollURL, w.Header().Get("Location"))
+	require.Equal(t, int32(1), activeTasks.Load(), "202 must retain background work")
 
 	// The detached background request must survive completion of/cancellation
 	// from the short submission request.
 	cancelRequest()
 	close(release)
+	select {
+	case <-releasedTask:
+	case <-time.After(time.Second):
+		t.Fatal("completed image task did not release lifecycle")
+	}
+	require.Zero(t, activeTasks.Load())
+	stored, err := tasks.Get(context.Background(), service.ImageTaskOwner{UserID: 7, APIKeyID: 9}, accepted.TaskID)
+	require.NoError(t, err)
+	require.Equal(t, service.ImageTaskStatusCompleted, stored.Status, "release must follow result persistence")
 	require.Eventually(t, func() bool {
 		got, err := tasks.Get(context.Background(), service.ImageTaskOwner{UserID: 7, APIKeyID: 9}, accepted.TaskID)
 		return err == nil && got.Status == service.ImageTaskStatusCompleted
