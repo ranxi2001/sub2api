@@ -2,6 +2,17 @@
   <div class="space-y-5 sm:space-y-6" data-testid="monitor-v3-page">
     <div class="flex flex-wrap items-center justify-end gap-2">
       <slot name="actions" />
+      <label class="sr-only" for="monitor-v3-sort">{{ t('channelMonitorV3.page.sortLabel') }}</label>
+      <select
+        id="monitor-v3-sort"
+        v-model="sortMode"
+        class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200"
+        :aria-label="t('channelMonitorV3.page.sortLabel')"
+        data-testid="monitor-v3-sort"
+      >
+        <option value="default">{{ t('channelMonitorV3.page.sortDefault') }}</option>
+        <option value="availability">{{ t('channelMonitorV3.page.sortAvailability') }}</option>
+      </select>
       <button
         type="button"
         class="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-gray-700 disabled:opacity-60 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
@@ -256,6 +267,7 @@ import {
   formatMonitorV3Seconds,
   formatMonitorV3Slot,
   monitorV3CategoryLayout,
+  sortMonitorV3ComponentsByAvailability,
   monitorV3TimezoneOffsetHours,
   monitorV3WindowRange,
 } from './monitorV3'
@@ -271,7 +283,13 @@ const appStore = useAppStore()
 
 const legend = ['operational', 'degraded', 'down', 'empty'] as const
 const siteName = computed(() => appStore.siteName || 'Sub2API')
-const layout = computed(() => monitorV3CategoryLayout(props.status?.categories || []))
+const sortMode = ref<'default' | 'availability'>('default')
+const layout = computed(() => monitorV3CategoryLayout((props.status?.categories || []).map((category) => ({
+  ...category,
+  components: sortMode.value === 'availability'
+    ? sortMonitorV3ComponentsByAvailability(category.components)
+    : category.components,
+}))))
 const windowRange = computed(() => (props.status
   ? monitorV3WindowRange(props.status.window.start, props.status.window.end, props.status.generated_at)
   : { from: '—', to: '—' }))
