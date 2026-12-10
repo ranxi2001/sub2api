@@ -43,11 +43,11 @@ func (s *GeminiMessagesCompatService) ForwardAsResponses(
 	account *Account,
 	body []byte,
 ) (*ForwardResult, error) {
-	if account.UsesGeminiUpstreamBridge() {
-		return s.forwardGeminiCompatible(ctx, c, account, body, APIProtocolResponses)
-	}
 	if !geminiResponsesAccountAllowed(ctx, account) {
 		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "previous_response_not_found", "previous_response_id", "Previous response owner is unavailable")
+	}
+	if account.UsesGeminiUpstreamBridge() {
+		return s.forwardGeminiCompatible(ctx, c, account, body, APIProtocolResponses)
 	}
 	ctx = context.WithValue(ctx, geminiResponsesServingAccountKey{}, account.ID)
 	if err := account.ValidateInitialProxy(); err != nil {

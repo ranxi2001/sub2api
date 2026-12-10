@@ -241,3 +241,22 @@ func TestGeminiUpstreamResponseWriterInvalidSuccess(t *testing.T) {
 	require.Equal(t, 502, rec.Code)
 	require.Equal(t, "INTERNAL", gjson.Get(rec.Body.String(), "error.status").String())
 }
+
+func TestGeminiUpstreamResponsesContinuationCannotChangeOwner(t *testing.T) {
+	upstream := &httpUpstreamRecorder{err: errors.New("must not send")}
+	svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, rawChatCompletionsTestConfig())
+	for _, owner := range []int64{416, 417} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+		_, err := svc.ForwardAsResponses(WithGeminiResponsesContinuation(context.Background(), owner), c, geminiBridgeAccount(APIProtocolResponses), []byte(`{"model":"gemini-public","previous_response_id":"resp_fixture","input":"continue"}`))
+		require.Error(t, err)
+		require.Empty(t, upstream.requests)
+		require.Equal(t, 400, rec.Code)
+		if owner == 416 {
+			require.Equal(t, "previous_response_not_found", gjson.Get(rec.Body.String(), "error.code").String())
+		} else {
+			require.Equal(t, "unsupported_parameter", gjson.Get(rec.Body.String(), "error.code").String())
+		}
+	}
+}

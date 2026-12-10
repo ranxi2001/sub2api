@@ -149,6 +149,10 @@ func (s *GeminiMessagesCompatService) forwardGeminiCompatible(ctx context.Contex
 			return s.Forward(ctx, c, native, body)
 		}
 	}
+
+	if inbound == APIProtocolResponses && (gjson.GetBytes(body, "previous_response_id").String() != "" || gjson.GetBytes(body, "conversation").Exists()) {
+		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "unsupported_parameter", "previous_response_id", "Gemini compatible upstreams require full conversation history; previous_response_id and conversation are not supported")
+	}
 	if s.upstreamBridge == nil {
 		return nil, fmt.Errorf("gemini upstream protocol bridge is not configured")
 	}
