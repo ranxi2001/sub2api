@@ -103,6 +103,24 @@ class ControllerTests(unittest.TestCase):
         self.assertLess(events.index(('a','stage')),events.index(('b','drain')))
         self.assertLess(events.index(('b','resume')),events.index(('a','drain')))
 
+    def test_interrupted_task_blocks_new_mutations_until_live_reconciliation(self):
+        task = self.submit()
+        task['state'] = 'interrupted'
+        self.c.save(task)
+        with self.assertRaisesRegex(ValueError, 'interrupted_task_requires_reconciliation'):
+            self.submit(node_ids=['c'])
+        self.c.remote = lambda *args: {'health': True, 'ready': True, 'maintenance': False, 'mutation_in_progress': True}
+        with self.assertRaisesRegex(ValueError, 'node_requires_manual_recovery'):
+            self.c.reconcile(task['id'])
+        self.c.remote = lambda *args: {'health': True, 'ready': True, 'maintenance': False, 'mutation_in_progress': False, 'commit': 'a'*40}
+        self.c.reconcile(task['id'])
+        self.assertTrue(self.submit(node_ids=['c'])['id'])
+
+    def test_capacity_control_requires_explicit_external_lb_configuration(self):
+        self.cfg['readiness_lb_confirmed'] = False
+        with self.assertRaisesRegex(ValueError, 'external_readiness_check_not_confirmed'):
+            self.submit()
+
     def test_foreign_nodes_and_arbitrary_task_arguments_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'invalid_target_nodes'): self.submit(node_ids=['foreign'])
         with self.assertRaisesRegex(ValueError, 'unexpected_task_fields'): self.submit(command='reboot')
@@ -129,6 +147,30 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(json.loads(p.read_text()), {**before,'binary_sha256':'c'*64})
             with self.assertRaisesRegex(RuntimeError,'migration_pin_changed'):
                 node.change_pin({'migration_manifest':str(p)},'a'*64,'d'*64)
+
+    def test_install_rejects_changed_binary_before_stopping_service(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root/'.lb-release-task'
+            folder.mkdir()
+            (folder/'metadata.json').write_text(json.dumps({'old':{'binary_sha256':'a'*64},'binary_sha256':'b'*64}))
+            with patch('node.digest', return_value='c'*64), patch('node.run') as run:
+                with self.assertRaisesRegex(RuntimeError,'binary_changed_after_preflight'):
+                    node.install({'binary_path':str(root/'sub2api')},'task')
+                run.assert_not_called()
+
+    def test_recovery_rejects_incompatible_schema_before_stopping_service(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root/'.lb-release-task';folder.mkdir()
+            (folder/'metadata.json').write_text(json.dumps({'old':{'binary_sha256':'a'*64},'binary_sha256':'b'*64}))
+            with patch('node.digest', return_value='a'*64), patch('node.environment',return_value={}), patch('node.run') as run:
+                run.return_value.returncode = 1
+                with self.assertRaisesRegex(RuntimeError,'schema_not_compatible_with_recovery'):
+                    node.recover({'binary_path':str(root/'sub2api')},'task')
+                self.assertEqual(run.call_count,1)
+                self.assertEqual(run.call_args.args[0][1],'-check-migrations')
+
 
 
 if __name__ == '__main__':
