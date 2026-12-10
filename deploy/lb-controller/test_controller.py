@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 import uuid
@@ -171,6 +172,98 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
             self.submit()
 
+    def test_real_worker_unconfirmed_resume_blocks_without_automatic_remutation(self):
+        task = self.submit(kind='resume', node_ids=['b', 'c'])
+        self.c.nodes['b'].update(ssh='fixture-only', data_dir=self.tmp.name, service='fixture.service')
+        marker = Path(self.tmp.name)/'lb-maintenance'
+        marker.write_text('maintenance\n')
+        self.c.refresh = lambda: None
+        def ssh(argv, **kwargs):
+            try:
+                node.maintenance(self.c.nodes['b'], False)
+            except RuntimeError as exc:
+                # The worker's real error travels through the SSH JSON protocol
+                # and Controller.remote, rather than mocking the error at mutate.
+                return subprocess.CompletedProcess(argv, 0, json.dumps({'ok': False, 'error': str(exc)}), '')
+            self.fail('fixture should leave resume unconfirmed')
+        with patch('controller.subprocess.run', side_effect=ssh) as transport, patch('node.run') as signal, \
+             patch('node.probe', return_value={'traffic_control': True}), \
+             patch('node.time.monotonic', side_effect=[0, 0, 11]):
+            self.c.perform(task)
+        self.assertFalse(marker.exists(), 'the marker mutation really happened')
+        signal.assert_called_once()
+        self.assertIn('--signal=SIGUSR2', signal.call_args.args[0])
+        self.assertEqual(transport.call_count, 1, 'no retry, resume, recovery or cleanup mutation')
+        saved = self.c.task(task['id'])
+        self.assertEqual(saved['error'], 'traffic_state_unconfirmed')
+        self.assertEqual(saved['recovery'], 'manual_recovery_required')
+        self.assertEqual(saved['pending_mutation'], {'node_id': 'b', 'action': 'resume'})
+        with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
+            self.submit()
+
+    def test_terminal_pending_cleanup_blocks_concurrent_submit_and_live_reconcile(self):
+        task = self.submit(kind='upgrade', version='2.3.4')
+        task['state'] = 'complete'  # Also cover legacy terminal cleanup receipts.
+        self.c.save(task)
+        entered, finish = threading.Event(), threading.Event()
+        errors = []
+        def remote(*args):
+            entered.set()
+            if not finish.wait(5):
+                raise RuntimeError('fixture_cleanup_timeout')
+            return {}
+        self.c.remote = remote
+        def cleanup():
+            try:
+                self.c.mutate(task, 'b', 'cleanup', {'task_id': task['id']})
+            except Exception as exc:
+                errors.append(exc)
+        thread = threading.Thread(target=cleanup)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
+                self.submit()
+            self.c.remote = lambda *args: {'health': True, 'ready': True, 'maintenance': False, 'mutation_in_progress': True}
+            with self.assertRaisesRegex(ValueError, 'manual_recovery'):
+                self.c.reconcile(task['id'])
+        finally:
+            finish.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(errors)
+        self.assertNotIn('pending_mutation', self.c.task(task['id']))
+        self.assertTrue(self.submit()['id'])
+
+    def test_terminal_pending_cleanup_survives_restart_and_history_retention(self):
+        task = self.submit(kind='upgrade', version='2.3.4')
+        task.update(state='complete', pending_mutation={'node_id': 'b', 'action': 'cleanup'}, reconciled_at=1)
+        self.c.save(task)
+        # UI history stays bounded, but safety admission/startup and ID lookups
+        # must not lose an older outstanding intent behind 100 terminal receipts.
+        for _ in range(100):
+            receipt = {**task, 'id': str(uuid.uuid4()), 'state': 'complete'}
+            receipt.pop('pending_mutation')
+            self.c.db.execute('INSERT INTO tasks VALUES(?,?,?)', (receipt['id'], 'fixture', json.dumps(receipt)))
+        self.c.db.commit()
+        self.assertNotIn(task['id'], [t['id'] for t in self.c.tasks()])
+        with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
+            self.submit()
+        self.c.db.close()
+        self._cleanups.pop()
+        self.c = Controller(self.cfg, Path(self.tmp.name))
+        self.addCleanup(self.c.db.close)
+        saved = self.c.task(task['id'])
+        self.assertEqual(saved['state'], 'interrupted')
+        self.assertEqual(saved['pending_mutation']['action'], 'cleanup')
+        with self.assertRaisesRegex(ValueError, 'requires_reconciliation'):
+            self.submit()
+        self.assertEqual(self.submit(id=task['id'], kind='upgrade', version='2.3.4')['id'], task['id'])
+        self.c.remote = lambda *args: {'health': True, 'ready': True, 'maintenance': False, 'mutation_in_progress': False}
+        self.c.reconcile(task['id'])
+        self.assertNotIn('pending_mutation', self.c.task(task['id']))
+        self.assertTrue(self.submit()['id'])
+
     def upgrade_fixture(self):
         task = self.submit(kind='upgrade', node_ids=['b', 'c'], version='2.3.4')
         self.c.refresh = lambda: None
@@ -187,6 +280,26 @@ class ControllerTests(unittest.TestCase):
         def catalog(v):
             return {'version': v, 'commit': 'b'*40 if v == '2.3.4' else 'a'*40, 'assets': {'amd64': {}}}
         return task, events, state, remote, catalog
+
+    def test_upgrade_cleanup_stays_nonterminal_between_pending_intents(self):
+        task, events, state, remote, catalog = self.upgrade_fixture()
+        self.c.remote = remote
+        save = self.c.save
+        gaps = []
+        def observe_save(current):
+            save(current)
+            if current['state'] == 'cleaning' and not current.get('pending_mutation'):
+                gaps.append(current['id'])
+                with self.assertRaisesRegex(ValueError, 'site_task_already_running'):
+                    self.submit()
+                with self.assertRaisesRegex(ValueError, 'only_interrupted_tasks'):
+                    self.c.reconcile(current['id'])
+        self.c.save = observe_save
+        with patch('controller.release', side_effect=catalog):
+            self.c.perform(task)
+        self.assertTrue(gaps)
+        self.assertEqual(task['state'], 'complete')
+        self.assertTrue(self.submit()['id'])
 
     def test_unknown_upgrade_phases_preserve_artifacts_and_stop_mutations(self):
         for phase in ('stage', 'drain', 'install', 'resume', 'recover', 'cleanup'):

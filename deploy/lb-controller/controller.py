@@ -26,7 +26,7 @@ import uuid
 import node as worker
 
 TERMINAL = {'complete', 'failed', 'cancelled', 'interrupted'}
-UNKNOWN_RESULTS = {'node_command_result_unknown', 'node_transport_failed', 'invalid_node_response', 'TimeoutExpired'}
+UNKNOWN_RESULTS = {'node_command_result_unknown', 'node_transport_failed', 'invalid_node_response', 'TimeoutExpired', 'traffic_state_unconfirmed'}
 
 
 def inventory(path):
@@ -119,15 +119,24 @@ class Controller:
         self.cache = {}
         self.history = []
         self.release_cache = {}
-        for t in self.tasks():
-            if t['state'] not in TERMINAL:
+        for t in self.tasks(limit=None):
+            if t['state'] not in TERMINAL or 'pending_mutation' in t:
                 t['state'] = 'interrupted'
                 t['error'] = 'controller_restarted_inspect_nodes_before_retry'
+                if 'pending_mutation' in t:
+                    t['recovery'] = 'manual_recovery_required'
                 self.save(t)
 
-    def tasks(self):
+    def tasks(self, limit=100):
         with self.lock:
-            return [json.loads(r[0]) for r in self.db.execute('SELECT payload FROM tasks ORDER BY rowid DESC LIMIT 100')]
+            query = 'SELECT payload FROM tasks ORDER BY rowid DESC'
+            rows = self.db.execute(query if limit is None else query+' LIMIT ?', () if limit is None else (limit,))
+            return [json.loads(r[0]) for r in rows]
+
+    def task(self, task_id):
+        with self.lock:
+            row = self.db.execute('SELECT payload FROM tasks WHERE id=?', (task_id,)).fetchone()
+            return json.loads(row[0]) if row else None
 
     def save(self, task):
         task['updated_at'] = time.time()
@@ -245,9 +254,10 @@ class Controller:
                 if row[0] != fingerprint:
                     raise ValueError('task_id_conflict')
                 return json.loads(row[1])
-            if any((t['state'] == 'interrupted' or t.get('recovery') == 'manual_recovery_required') and not t.get('reconciled_at') for t in self.tasks()):
+            tasks = self.tasks(limit=None)
+            if any('pending_mutation' in t or ((t['state'] == 'interrupted' or t.get('recovery') == 'manual_recovery_required') and not t.get('reconciled_at')) for t in tasks):
                 raise ValueError('interrupted_task_requires_reconciliation')
-            if any(t['state'] not in TERMINAL for t in self.tasks()):
+            if any(t['state'] not in TERMINAL for t in tasks):
                 raise ValueError('site_task_already_running')
             # Do not let retention hide an unfinished task: submit only one job.
             task = dict(payload, state='queued', steps=[], created_at=time.time(), updated_at=time.time(), cancel_requested=False)
@@ -258,7 +268,7 @@ class Controller:
 
     def cancel(self, task_id):
         with self.lock:
-            task = next((t for t in self.tasks() if t['id']==task_id), None)
+            task = self.task(task_id)
             if task is None:
                 raise ValueError('task_not_found')
             if task['state'] not in TERMINAL:
@@ -268,8 +278,8 @@ class Controller:
 
     def reconcile(self, task_id):
         with self.lock:
-            task = next((t for t in self.tasks() if t['id']==task_id), None)
-            if task is None or (task['state'] != 'interrupted' and task.get('recovery') != 'manual_recovery_required'):
+            task = self.task(task_id)
+            if task is None or task['state'] not in TERMINAL or (task['state'] != 'interrupted' and task.get('recovery') != 'manual_recovery_required' and 'pending_mutation' not in task):
                 raise ValueError('only_interrupted_tasks_can_be_reconciled')
         observations = {}
         for n in task['node_ids']:
@@ -320,7 +330,7 @@ class Controller:
                 self.save(task)
                 for n in ids:
                     if self.cancelled(task):
-                        task['state']='cancelled'; self.save(task); return
+                        task['state']='cancelled'; return
                     self.step(task, n, 'preparing')
                     info = self.remote(n, 'snapshot')
                     if not info.get('traffic_control') or not info.get('ready') or info.get('maintenance'):
@@ -345,7 +355,7 @@ class Controller:
                 ids = [n for n in ids if n in prepared]
             for n in ids:
                 if self.cancelled(task):
-                    task['state']='cancelled'; self.save(task); return
+                    task['state']='cancelled'; return
                 if task['kind']=='resume':
                     self.step(task, n, 'restoring')
                     self.mutate(task, n, 'resume')
@@ -367,7 +377,7 @@ class Controller:
                         raise RuntimeError('drain_timeout_no_force_kill')
                     if self.cancelled(task):
                         self.mutate(task, n, 'resume'); active=None
-                        task['state']='cancelled'; self.save(task); return
+                        task['state']='cancelled'; return
                     time.sleep(2)
                 if task['kind']=='upgrade':
                     self.keep_capacity([n])
@@ -399,18 +409,23 @@ class Controller:
                     task['recovery'] = 'manual_recovery_required'
             task['state']='failed'
         finally:
-            self.save(task)
             if task['kind'] == 'upgrade' and task.get('recovery') != 'manual_recovery_required':
+                # Keep the whole cleanup sequence nonterminal, including gaps
+                # before/between individual persisted SSH intents.
+                final_state = task['state']
+                task['state'] = 'cleaning'
+                self.save(task)
                 for node_id in task['node_ids']:
                     try:
                         self.mutate(task, node_id, 'cleanup', {'task_id': task['id']})
                     except Exception:
                         task.setdefault('cleanup_pending', []).append(node_id)
                         if task.get('recovery') == 'manual_recovery_required':
-                            task['state'] = 'failed'
+                            final_state = 'failed'
                             task['error'] = 'node_command_result_unknown'
                             break
-                self.save(task)
+                task['state'] = final_state
+            self.save(task)
             self.refresh()
 
 

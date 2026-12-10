@@ -44,6 +44,10 @@ normal SSH deployment procedure.
    environment sources are rejected with fixed diagnostic codes. This strict
    subset can reject otherwise valid systemd configurations. Environment values
    remain on the node. Schema preflight never uses the SSH login environment.
+   `PrivateNetwork`, `NetworkNamespacePath` and `JoinsNamespaceOf` launches are
+   unsupported. The worker also compares the live service, worker and PID 1
+   network namespace identities; mismatch or inability to inspect them blocks
+   upgrade even when the binary, argv, environment and config are identical.
 3. Install a root-owned SSH config and key under `/etc/sub2api-lb/`; explicitly
    enroll host keys. `StrictHostKeyChecking=yes` and `BatchMode=yes` are enforced.
    SSH destinations come only from this inventory. If using the sample unit's
@@ -81,6 +85,20 @@ The controller verifies that another node is ready before draining. It waits for
 active business handlers and accepted asynchronous image tasks to reach zero.
 Image tasks retain their independent context through execution and terminal result
 persistence, including submissions admitted just before maintenance begins.
+Terminal persistence has three attempts, separated by one second, each with the
+configured image execution timeout as its context budget (default 30 minutes).
+Only result offload/storage is retried; generation and settlement are not replayed.
+A terminal record observed after a lost write reply is accepted without rewriting
+it. Object-storage offload can be repeated under its existing task/index keys.
+If all attempts fail, the worker releases its body reservation but **keeps its
+drain count for the lifetime of that process** and logs the task ID with
+`image_task.persistence_unresolved_drain_retained`. There is no durable result
+handoff or automatic restart recovery for this exhausted case; transient Redis
+recovery after the retry budget does not clear the retained count. Operators must
+reconcile the task/result and billing state manually. A forced restart can lose
+the unpersisted result and must not be treated as safe drain or trigger automatic
+generation/settlement replay. A storage implementation that ignores cancellation
+can outlast the context budget; its drain count remains held while it runs.
 At timeout it resumes the node and stops
 the task; it does not force-kill long requests. Administrative drain survives an
 application restart until explicitly resumed. Resume does not cancel a real
@@ -130,6 +148,14 @@ mutation persists its intent before SSH. A lost, timed-out or invalid reply duri
 stage, drain, resume, install, recovery or cleanup blocks further mutations and
 automatic artifact cleanup until successful live reconciliation. This applies to
 standalone resume as well as upgrades, and survives controller restart.
+`traffic_state_unconfirmed` is an unknown result even when SSH returned normally:
+the marker/signal mutation may already have happened. No automatic retry or
+compensating mutation is issued before reconciliation. Pending mutation intent
+blocks new tasks independently of receipt state and any older reconciliation
+timestamp. Admission and restart checks inspect all receipts, while the UI still
+shows only the latest 100. Cleanup remains nonterminal between SSH commands, and
+reconciliation refuses live nonterminal tasks or an observed active/unknown
+remote mutation lock. ID-based receipt lookup still finds older pending work.
 
 ## Measurement boundaries
 

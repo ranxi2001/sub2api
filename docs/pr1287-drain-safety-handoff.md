@@ -1,11 +1,17 @@
-# PR1287 local source repair handoff
+# Traffic drain safety handoff: successor PR1289
 
 Status: **BLOCKED pending independent source review and remote regression execution.**
 This follow-up does not change the existing PR body or claim SOURCE_CLEAR.
+Topology correction: PR1287 is closed/merged at its original head; merge/CI does
+not close the blockers. Its writer tree remains preserved. The parent published
+the reviewed local checkpoint via `cherry-pick -x` onto production as draft
+PR1289, head `a2d371f6a67824d86f752807e597377082c9d202`. Further work belongs only
+to `fix/lb-drain-safety-successor-20261211` in the successor sparse worktree.
+The parent owns any ordinary push to the same PR1289; no original PR/branch push
+is authorized. This writer makes only an ordinary local follow-up commit.
 Frozen parent: `766e07fca5fe3bad379a958f14bc258025cc03d0`.
-Writer: Codex, sole source writer, no subagents. Model ID and reasoning effort:
-unknown; actual session identifiers are not exposed to this writer, so none are
-inferred from product names or output style.
+Writer: Codex, sole source writer, no subagents. The parent verified actual model
+`gpt-6.1-sol`, effort `ultra`. Fast was requested; actual fast delivery is unproven.
 
 All five findings in the repair brief are accepted. The source changes and
 regression sources are listed below; none of these tests were executed locally.
@@ -52,7 +58,37 @@ used. Source additions stay below the 100 MB budget; root free space remained
 
 First unpassed gate remains independent confirmation that every real business
 entry and accepted task drains safely. The parent reviewer owns the independent
-source review and any subsequent ordinary push to the original PR head. Remote
+source review and any subsequent ordinary push to successor PR1289. Remote
 CI then owns test/build/lint/race execution; the parent owns review of those
 results and any isolated systemd/SSH integration evidence. This writer performs
 only the local commit and reports its SHA and final dirty state separately.
+
+## Successor independent review follow-up
+
+All four blockers against `a2d371f6a67824d86f752807e597377082c9d202` are accepted.
+The original path-normalization and recovery re-drain conclusions remain scoped
+static findings; their production paths were not rewritten in this follow-up.
+
+| Successor blocker | Focused production repair | Added regressions (unexecuted) |
+| --- | --- | --- |
+| Terminal storage error releases image responsibility | `image_task_handler.go` releases only on confirmed terminal persistence. Three bounded storage/offload attempts observe an existing terminal record before rewriting; exhausted attempts retain the process drain count. Gateway execution and settlement stay outside the retry path. | `TestAsyncImageTerminalStoreFailureRetainsDrainUntilRecovery`, `TestAsyncImageTerminalStoreOutageKeepsDrainBlocked`, `TestAsyncImageHandlerTerminalStorageRecoveryDoesNotReplayGeneration` (including lost write reply). |
+| Namespace can select another localhost database | `node.environment` rejects private/path/joined network namespace launches and requires matching live worker/service/PID 1 namespace identities, refusing unknown identity. | `test_network_namespace_launch_settings_are_rejected`, `test_equal_argv_environment_and_config_cannot_hide_network_namespace_mismatch`, `test_manager_namespace_mismatch_and_unknown_identity_fail_closed`. |
+| Worker state-unconfirmed result escapes the unknown gate | `traffic_state_unconfirmed` joins `UNKNOWN_RESULTS`; persisted intent/manual reconciliation survives standalone resume without automatic re-mutation. | `test_real_worker_unconfirmed_resume_blocks_without_automatic_remutation` drives real worker marker removal/signaling/error through `Controller.remote`'s JSON response handling. |
+| Terminal cleanup intent loses admission/restart protection | Startup/admission inspect every receipt's independent pending-intent barrier; older receipts remain addressable by ID. Cleanup stays nonterminal across command gaps; live work cannot be reconciled. | `test_terminal_pending_cleanup_blocks_concurrent_submit_and_live_reconcile`, `test_terminal_pending_cleanup_survives_restart_and_history_retention`, `test_upgrade_cleanup_stays_nonterminal_between_pending_intents`. |
+
+Exhausted image persistence is explicitly fail-closed, not a durable recovery
+handoff: the in-memory payload/body reservation is released, the retained drain
+count cannot automatically clear, and operators must inspect result/billing state
+before any separately authorized recovery. See `load-balancer.md` for the retry
+budgets, repeated offload boundary and forced-restart limitations. Nothing claims
+terminal success or permits generation/settlement replay after storage failure.
+
+The existing narrow remote Go race command now explicitly includes all three new
+image regressions; Python discovery still runs all controller/worker test sources.
+Local validation for this follow-up is static source review and
+`git diff --check` only. No tests, installs, builds, lint, typecheck, formatter,
+application, remote writes, subagents, production, paid calls, release or deployment
+were run. The sparse checkout is unchanged and the source/log budget remains below
+100 MB. First unmet gate: parent independent source re-review of these four
+repairs, followed by remote CI and isolated runtime evidence. The existing PR's
+merge/CI state is not evidence that those gates passed.

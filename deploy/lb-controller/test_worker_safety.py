@@ -19,11 +19,13 @@ class EnvironmentTests(unittest.TestCase):
                      'data_dir': '/opt/sub2api/data', 'config_path': '/opt/sub2api/data/config.yaml', 'env_files': []}
         self.env = {'DATA_DIR': self.spec['data_dir'], 'CONFIG_FILE': self.spec['config_path'], 'DATABASE_HOST': 'database-b'}
         self.manager_env = ''
+        self.network_namespaces = {'/proc/self/ns/net': 101, '/proc/1/ns/net': 101, '/proc/42/ns/net': 101}
         self.props = dict.fromkeys(('ExecStartPre', 'ExecStartPost', 'ExecStop', 'ExecStopPost', 'ExecCondition',
                                   'PassEnvironment', 'UnsetEnvironment', 'PAMName', 'RootDirectory', 'RootImage',
                                   'BindPaths', 'BindReadOnlyPaths', 'TemporaryFileSystem', 'InaccessiblePaths',
                                   'ExtensionImages', 'ExtensionDirectories', 'MountImages'), '')
         self.props.update(MainPID='42', NeedDaemonReload='no', EnvironmentFiles='',
+                          PrivateNetwork='no', NetworkNamespacePath='', JoinsNamespaceOf='',
                           Environment=' '.join(k+'='+v for k, v in self.env.items()),
                           ExecStart='{ path=/opt/sub2api/sub2api ; argv[]=/opt/sub2api/sub2api ; ignore_errors=no ; pid=42 ; code=(null) ; status=0/0 }',
                           ExecStartEx='{ path=/opt/sub2api/sub2api ; argv[]=/opt/sub2api/sub2api ; flags= ; pid=42 ; code=(null) ; status=0/0 }')
@@ -37,8 +39,43 @@ class EnvironmentTests(unittest.TestCase):
             raise AssertionError('unexpected process read')
         def run(argv):
             return SimpleNamespace(stdout=self.manager_env if argv[1] == 'show-environment' else '\n'.join(k+'='+v for k, v in self.props.items()))
-        with patch('node.run', side_effect=run), patch.object(Path, 'read_bytes', autospec=True, side_effect=read_bytes):
+        def namespace_stat(path):
+            identity = self.network_namespaces[path]
+            if identity is None:
+                raise PermissionError('fixture namespace inaccessible')
+            return SimpleNamespace(st_dev=1, st_ino=identity)
+        with patch('node.run', side_effect=run), patch.object(Path, 'read_bytes', autospec=True, side_effect=read_bytes), \
+             patch('node.os.stat', side_effect=namespace_stat):
             return node.environment(self.spec)
+
+    def test_network_namespace_launch_settings_are_rejected(self):
+        for name, value in (('PrivateNetwork', 'yes'), ('NetworkNamespacePath', '/run/netns/database-b'),
+                            ('JoinsNamespaceOf', 'database-b.service')):
+            with self.subTest(property=name):
+                previous = self.props[name]
+                self.props[name] = value
+                with self.assertRaisesRegex(RuntimeError, '^unsupported_service_network_namespace$'):
+                    self.inspect()
+                self.props[name] = previous
+
+    def test_equal_argv_environment_and_config_cannot_hide_network_namespace_mismatch(self):
+        # Everything used by the previous parser is unchanged; localhost points
+        # at a different database solely because the live process has another netns.
+        self.env['DATABASE_HOST'] = '127.0.0.1'
+        self.props['Environment'] = ' '.join(k+'='+v for k, v in self.env.items())
+        self.assertEqual(self.inspect()['DATABASE_HOST'], '127.0.0.1')
+        self.network_namespaces['/proc/42/ns/net'] = 202
+        with self.assertRaisesRegex(RuntimeError, '^service_network_namespace_mismatch$'):
+            self.inspect()
+
+    def test_manager_namespace_mismatch_and_unknown_identity_fail_closed(self):
+        self.network_namespaces['/proc/1/ns/net'] = 202
+        with self.assertRaisesRegex(RuntimeError, '^service_network_namespace_mismatch$'):
+            self.inspect()
+        self.network_namespaces['/proc/1/ns/net'] = 101
+        self.network_namespaces['/proc/42/ns/net'] = None
+        with self.assertRaisesRegex(RuntimeError, '^service_network_namespace_unverified$'):
+            self.inspect()
 
     def test_systemd_database_override_is_used_instead_of_ssh_environment(self):
         with patch.dict(os.environ, {'DATABASE_HOST': 'database-a', 'DATABASE_PASSWORD': 'ssh-only'}):

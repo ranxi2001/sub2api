@@ -268,7 +268,8 @@ def environment(node):
                  'BindPaths', 'BindReadOnlyPaths', 'TemporaryFileSystem',
                  'InaccessiblePaths', 'ExtensionImages', 'ExtensionDirectories', 'MountImages')
     required = ('MainPID', 'Environment', 'EnvironmentFiles', 'ExecStart',
-                'ExecStartEx', 'NeedDaemonReload', *forbidden)
+                'ExecStartEx', 'NeedDaemonReload', 'PrivateNetwork',
+                'NetworkNamespacePath', 'JoinsNamespaceOf', *forbidden)
     command = ['systemctl', 'show', '--all', node['service']]
     for name in required:
         command += ['-p', name]
@@ -276,6 +277,8 @@ def environment(node):
     props = dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
     if any(name not in props for name in required) or props['NeedDaemonReload'] != 'no' or any(props[name] for name in forbidden):
         raise RuntimeError('unsupported_service_configuration')
+    if props['PrivateNetwork'] != 'no' or props['NetworkNamespacePath'] or props['JoinsNamespaceOf']:
+        raise RuntimeError('unsupported_service_network_namespace')
     binary = node['binary_path']
     if not re.fullmatch(r'/[A-Za-z0-9_./-]+', binary):
         raise RuntimeError('unsupported_service_exec_start')
@@ -320,6 +323,7 @@ def environment(node):
     pid = props['MainPID']
     if not pid.isdigit() or pid == '0':
         raise RuntimeError('service_environment_unavailable')
+    verify_network_namespace(pid)
     try:
         env = dict(entry.split('=', 1) for entry in Path('/proc/'+pid+'/environ').read_bytes().decode().split('\0') if entry)
         argv = Path('/proc/'+pid+'/cmdline').read_bytes().split(b'\0')
@@ -335,6 +339,20 @@ def environment(node):
     if env.get('DATA_DIR') != node['data_dir'] or env.get('CONFIG_FILE') != node['config_path']:
         raise RuntimeError('service_config_paths_mismatch')
     return env
+
+
+def verify_network_namespace(pid):
+    # Checking env/argv cannot distinguish localhost databases in different netns.
+    # Require the worker, system manager and live service to share one namespace;
+    # unknown or inaccessible namespace identity is an upgrade refusal.
+    try:
+        worker = os.stat('/proc/self/ns/net')
+        for path in ('/proc/1/ns/net', '/proc/'+pid+'/ns/net'):
+            service = os.stat(path)
+            if (service.st_dev, service.st_ino) != (worker.st_dev, worker.st_ino):
+                raise RuntimeError('service_network_namespace_mismatch')
+    except OSError:
+        raise RuntimeError('service_network_namespace_unverified') from None
 
 
 def configuration_guard(node, env):
