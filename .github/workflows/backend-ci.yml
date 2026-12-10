@@ -116,6 +116,10 @@ jobs:
           redis-server --version
       - name: Unit tests with timings
         run: python3 .github/ci/go_tests.py unit --shard ${{ matrix.shard }} --total ${{ strategy.job-total }} --output "$RUNNER_TEMP/go-test-results"
+      - name: Compile production server without test tags
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go build -o "$RUNNER_TEMP/sub2api-server" ./cmd/server
       - name: Binance receipt cache regressions with race detection
         if: matrix.shard == 0
         working-directory: backend
@@ -228,6 +232,11 @@ jobs:
           # Every integration package and its existing assertions still run.
           GOFLAGS: '-p=1'
         run: python3 .github/ci/go_tests.py integration --output "$RUNNER_TEMP/go-test-results"
+      - name: Pool guard concurrency regressions
+        working-directory: backend
+        env:
+          GOFLAGS: '-p=1'
+        run: go test -race -tags=integration ./internal/repository -run '^TestPoolGuard' -count=1 -timeout=10m
       - name: Anthropic handler and PostgreSQL integrity regression
         env:
           ISSUE985_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/issue985_fixture?sslmode=disable'

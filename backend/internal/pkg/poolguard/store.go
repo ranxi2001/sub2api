@@ -26,6 +26,73 @@ func (s *Store) key(account int64, version string) string {
 	return fmt.Sprintf("pool-error-guard:v1:{%s:%d:%s}", s.scope, account, version)
 }
 
+func (s *Store) gapKey() string {
+	return fmt.Sprintf("pool-error-guard:v1:{%s}:gaps", s.scope)
+}
+
+type Gap struct {
+	Account int64
+	Version string // Empty only when the account/policy could not be loaded.
+}
+
+func (g Gap) member() string {
+	return fmt.Sprintf("%d:%s", g.Account, g.Version)
+}
+
+// Known gaps retain policy/recovery scope; a failed load fences the account
+// without a version. Overflow fences the ledger conservatively. Every fence
+// ages out with the evaluated policy's window.
+const gapsLua = `
+local now=redis.call('TIME')
+local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
+redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf','('..(ms-3600000))
+for i=2,#ARGV do redis.call('ZADD',KEYS[1],ms,ARGV[i]) end
+if ARGV[1]=='1' or redis.call('ZCARD',KEYS[1])>4096 then
+ redis.call('SET',KEYS[2],ms,'PX',3660000)
+ redis.call('ZREMRANGEBYRANK',KEYS[1],0,-4097)
+end
+redis.call('PEXPIRE',KEYS[1],3660000)
+return 1`
+
+func (s *Store) MarkGaps(ctx context.Context, gaps []Gap, overflow bool) error {
+	if s == nil || s.Redis == nil {
+		return fmt.Errorf("pool error evidence unavailable")
+	}
+	flag := "0"
+	if overflow {
+		flag = "1"
+	}
+	args := []any{flag}
+	for _, gap := range gaps {
+		args = append(args, gap.member())
+	}
+	k := s.gapKey()
+	return s.Redis.Eval(ctx, gapsLua, []string{k, k + ":overflow"}, args...).Err()
+}
+
+// Arm a bounded shared fence before writing an outcome. If the outcome write
+// fails (including on just one gateway), other evaluators still see uncertainty.
+// Record removes only its own fence atomically with the successful write.
+const prepareLua = `
+local now=redis.call('TIME')
+local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
+redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf','('..(ms-3600000))
+redis.call('ZADD',KEYS[1],ms,ARGV[1])
+if redis.call('ZCARD',KEYS[1])>10000 then
+ redis.call('SET',KEYS[2],ms,'PX',3660000)
+ redis.call('ZREMRANGEBYRANK',KEYS[1],0,-10001)
+end
+redis.call('PEXPIRE',KEYS[1],3660000)
+return 1`
+
+func (s *Store) PrepareRecord(ctx context.Context, account int64, version, id string) error {
+	if s == nil || s.Redis == nil {
+		return fmt.Errorf("pool error evidence unavailable")
+	}
+	k := s.key(account, version)
+	return s.Redis.Eval(ctx, prepareLua, []string{k + ":pending", k + ":gap"}, id).Err()
+}
+
 const recordLua = `
 local now=redis.call('TIME')
 local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
@@ -43,6 +110,7 @@ if ARGV[1]~='' then
  end
  redis.call('PEXPIRE',KEYS[1],3660000)
  redis.call('PEXPIRE',KEYS[2],3660000)
+ redis.call('ZREM',KEYS[4],ARGV[1])
 end
 return 1`
 
@@ -65,7 +133,7 @@ func (s *Store) Record(ctx context.Context, account int64, version, id string, f
 	if minutes < 1 || minutes > 60 {
 		return fmt.Errorf("invalid pool error window")
 	}
-	return s.Redis.Eval(ctx, recordLua, []string{k, k + ":failed", k + ":gap"}, id, f, g, minutes*60000).Err()
+	return s.Redis.Eval(ctx, recordLua, []string{k, k + ":failed", k + ":gap", k + ":pending"}, id, f, g, minutes*60000).Err()
 }
 
 const snapshotLua = `
@@ -73,9 +141,19 @@ local now=redis.call('TIME')
 local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
 local lo=ms-tonumber(ARGV[1])
 local gap=tonumber(redis.call('GET',KEYS[3]) or '0')
+local pending=redis.call('ZCOUNT',KEYS[4],lo,ms)
 local total=redis.call('ZCOUNT',KEYS[1],lo,ms)
 local failed=redis.call('ZCOUNT',KEYS[2],lo,ms)
-return {total,failed,gap>=lo and 0 or 1,lo,ms}`
+return {total,failed,(gap>=lo or pending>0) and 0 or 1,lo,ms}`
+
+const gapSnapshotLua = `
+local now=redis.call('TIME')
+local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
+local lo=ms-tonumber(ARGV[3])
+local gap=tonumber(redis.call('ZSCORE',KEYS[1],ARGV[1]) or '0')
+local unknown=tonumber(redis.call('ZSCORE',KEYS[1],ARGV[2]) or '0')
+local overflow=tonumber(redis.call('GET',KEYS[2]) or '0')
+return (gap>=lo or unknown>=lo or overflow>=lo) and 0 or 1`
 
 func (s *Store) Snapshot(ctx context.Context, account int64, version string, minutes int) (Evidence, error) {
 	var e Evidence
@@ -83,7 +161,8 @@ func (s *Store) Snapshot(ctx context.Context, account int64, version string, min
 		return e, fmt.Errorf("pool error evidence unavailable")
 	}
 	k := s.key(account, version)
-	v, err := s.Redis.Eval(ctx, snapshotLua, []string{k, k + ":failed", k + ":gap"}, int64(time.Duration(minutes)*time.Minute/time.Millisecond)).Slice()
+	window := int64(time.Duration(minutes) * time.Minute / time.Millisecond)
+	v, err := s.Redis.Eval(ctx, snapshotLua, []string{k, k + ":failed", k + ":gap", k + ":pending"}, window).Slice()
 	if err != nil {
 		return e, err
 	}
@@ -97,5 +176,10 @@ func (s *Store) Snapshot(ctx context.Context, account int64, version string, min
 			return e, err
 		}
 	}
-	return Evidence{Total: n[0], Failures: n[1], Ready: n[2] == 1, StartMS: n[3], EndMS: n[4]}, nil
+	g := s.gapKey()
+	ready, err := s.Redis.Eval(ctx, gapSnapshotLua, []string{g, g + ":overflow"}, (Gap{Account: account, Version: version}).member(), (Gap{Account: account}).member(), window).Int64()
+	if err != nil {
+		return e, err
+	}
+	return Evidence{Total: n[0], Failures: n[1], Ready: n[2] == 1 && ready == 1, StartMS: n[3], EndMS: n[4]}, nil
 }
