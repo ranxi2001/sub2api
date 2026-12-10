@@ -93,6 +93,20 @@ func (s *Store) PrepareRecord(ctx context.Context, account int64, version, id st
 	return s.Redis.Eval(ctx, prepareLua, []string{k + ":pending", k + ":gap"}, id).Err()
 }
 
+// Fence every account while a publisher drains its bounded local queue. New
+// gaps can arrive for any account while an earlier batch is in flight.
+func (s *Store) BeginGapPublication(ctx context.Context, id string) error {
+	if s == nil || s.Redis == nil {
+		return fmt.Errorf("pool error evidence unavailable")
+	}
+	k := s.gapKey()
+	return s.Redis.Eval(ctx, prepareLua, []string{k + ":publishing", k + ":overflow"}, id).Err()
+}
+
+func (s *Store) EndGapPublication(ctx context.Context, id string) error {
+	return s.Redis.ZRem(ctx, s.gapKey()+":publishing", id).Err()
+}
+
 const recordLua = `
 local now=redis.call('TIME')
 local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
@@ -147,13 +161,12 @@ local failed=redis.call('ZCOUNT',KEYS[2],lo,ms)
 return {total,failed,(gap>=lo or pending>0) and 0 or 1,lo,ms}`
 
 const gapSnapshotLua = `
-local now=redis.call('TIME')
-local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
-local lo=ms-tonumber(ARGV[3])
+local lo=tonumber(ARGV[3])
 local gap=tonumber(redis.call('ZSCORE',KEYS[1],ARGV[1]) or '0')
 local unknown=tonumber(redis.call('ZSCORE',KEYS[1],ARGV[2]) or '0')
 local overflow=tonumber(redis.call('GET',KEYS[2]) or '0')
-return (gap>=lo or unknown>=lo or overflow>=lo) and 0 or 1`
+local publishing=redis.call('ZCOUNT',KEYS[3],lo,'+inf')
+return (gap>=lo or unknown>=lo or overflow>=lo or publishing>0) and 0 or 1`
 
 func (s *Store) Snapshot(ctx context.Context, account int64, version string, minutes int) (Evidence, error) {
 	var e Evidence
@@ -177,7 +190,9 @@ func (s *Store) Snapshot(ctx context.Context, account int64, version string, min
 		}
 	}
 	g := s.gapKey()
-	ready, err := s.Redis.Eval(ctx, gapSnapshotLua, []string{g, g + ":overflow"}, (Gap{Account: account, Version: version}).member(), (Gap{Account: account}).member(), window).Int64()
+	// Use the count snapshot's lower bound. A later TIME could expire a gap
+	// while retaining the older denominator that the gap invalidates.
+	ready, err := s.Redis.Eval(ctx, gapSnapshotLua, []string{g, g + ":overflow", g + ":publishing"}, (Gap{Account: account, Version: version}).member(), (Gap{Account: account}).member(), n[3]).Int64()
 	if err != nil {
 		return e, err
 	}

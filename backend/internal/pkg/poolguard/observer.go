@@ -150,6 +150,14 @@ func authenticationError(status int, data []byte) bool {
 		return false
 	}
 	v := gjson.ParseBytes(data)
+	// A specific request rejection wins over broad permission/authentication
+	// types. Only credential/account codes override invalid_request_error.
+	for _, path := range []string{"error.code", "response.error.code"} {
+		switch strings.ToLower(v.Get(path).String()) {
+		case "invalid_argument", "context_length_exceeded", "content_policy_violation", "content_filter", "moderation_blocked", "safety_violation", "model_not_found", "unsupported_parameter":
+			return false
+		}
+	}
 	switch v.Get("error.type").String() {
 	case "authentication_error", "permission_error":
 		return true
@@ -173,8 +181,9 @@ func (b *Body) finish() {
 		out := Outcome{}
 		if b.ctx.Err() == nil {
 			if b.status >= 400 {
-				auth := b.status == 401 || (b.eof && !b.oversized && authenticationError(b.status, b.prefix))
-				requestRejected := b.eof && !b.oversized && (excludedError(b.prefix) || (b.exclude != nil && b.exclude(b.status, b.prefix)))
+				contextRejected := b.eof && !b.oversized && b.exclude != nil && b.exclude(b.status, b.prefix)
+				auth := b.status == 401 || (b.eof && !b.oversized && !contextRejected && authenticationError(b.status, b.prefix))
+				requestRejected := b.eof && !b.oversized && (excludedError(b.prefix) || contextRejected)
 				if auth {
 					out = Outcome{true, true}
 				} else if !requestRejected {

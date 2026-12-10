@@ -131,6 +131,10 @@ func TestObserverAuthenticationPrecedesGenericRequestType(t *testing.T) {
 				{"generic_type_401", `{"error":{"type":"invalid_request_error"}}`, 401, Outcome{true, true}},
 				{"auth_type_403", `{"error":{"type":"authentication_error"}}`, 403, Outcome{true, true}},
 				{"permission_type_403", `{"error":{"type":"permission_error"}}`, 403, Outcome{true, true}},
+				{"permission_safety_403", `{"error":{"type":"permission_error","code":"content_policy_violation"}}`, 403, Outcome{}},
+				{"permission_context_403", `{"error":{"type":"permission_error","code":"context_length_exceeded"}}`, 403, Outcome{}},
+				{"permission_parameter_403", `{"error":{"type":"permission_error","code":"unsupported_parameter"}}`, 403, Outcome{}},
+				{"auth_moderation_403", `{"error":{"type":"authentication_error","code":"moderation_blocked"}}`, 403, Outcome{}},
 				{"quota_403", `{"error":{"type":"invalid_request_error","code":"insufficient_quota"}}`, 403, Outcome{true, true}},
 				{"balance_403", `{"error":{"type":"invalid_request_error","code":"insufficient_balance"}}`, 403, Outcome{true, true}},
 				{"generic_type_403", `{"error":{"type":"invalid_request_error"}}`, 403, Outcome{}},
@@ -278,4 +282,73 @@ func TestSharedPreparedWriteCannotEraseAnotherUncertainOutcome(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, e.Ready)
 	require.Zero(t, e.Total)
+}
+
+type advancingSnapshotRedis struct {
+	redis.UniversalClient
+	advance func()
+}
+
+func (r *advancingSnapshotRedis) Eval(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd {
+	result := r.UniversalClient.Eval(ctx, script, keys, args...)
+	if r.advance != nil {
+		r.advance()
+		r.advance = nil
+	}
+	return result
+}
+
+func TestSnapshotGapUsesCountWindowAcrossClockBoundary(t *testing.T) {
+	srv := miniredis.RunT(t)
+	now := time.Now().Truncate(time.Millisecond)
+	srv.SetTime(now)
+	client := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	writer := NewStore(client, "boundary")
+	require.NoError(t, writer.Record(ctx, 7, "v", "failed", true, false, 5))
+	require.NoError(t, writer.MarkGaps(ctx, []Gap{{Account: 7, Version: "v"}}, false))
+	srv.SetTime(now.Add(5 * time.Minute))
+	reader := NewStore(&advancingSnapshotRedis{UniversalClient: client, advance: func() {
+		srv.SetTime(now.Add(5*time.Minute + time.Millisecond))
+	}}, "boundary")
+	e, err := reader.Snapshot(ctx, 7, "v", 5)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), e.Total)
+	require.Equal(t, now.UnixMilli(), e.StartMS)
+	require.False(t, e.Ready, "the retained sample still shares its window with the gap")
+	e, err = reader.Snapshot(ctx, 7, "v", 5)
+	require.NoError(t, err)
+	require.Zero(t, e.Total)
+	require.True(t, e.Ready, "both the sample and gap age out on the next snapshot")
+}
+
+func TestGapPublicationFencesAllAccountsAndKeepsOtherPublisher(t *testing.T) {
+	srv := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	writer, reader := NewStore(client, "ledger"), NewStore(client, "ledger")
+	require.NoError(t, writer.BeginGapPublication(ctx, "first"))
+	require.NoError(t, writer.BeginGapPublication(ctx, "second"))
+	require.NoError(t, writer.EndGapPublication(ctx, "first"))
+	e, err := reader.Snapshot(ctx, 99, "v", 5)
+	require.NoError(t, err)
+	require.False(t, e.Ready)
+	require.NoError(t, writer.EndGapPublication(ctx, "second"))
+	e, err = reader.Snapshot(ctx, 99, "v", 5)
+	require.NoError(t, err)
+	require.True(t, e.Ready)
+}
+
+func TestAuthenticationTypeDoesNotOverrideContextMatcher(t *testing.T) {
+	payload := `{"error":{"type":"permission_error","message":"request too large"}}`
+	var got Outcome
+	body := ObserveBody(io.NopCloser(strings.NewReader(payload)), context.Background(), 403, false, "messages", func(status int, data []byte) bool {
+		return status == 403 && strings.Contains(string(data), "request too large")
+	}, func(out Outcome) { got = out })
+	_, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.NoError(t, body.Close())
+	require.False(t, got.Known)
 }

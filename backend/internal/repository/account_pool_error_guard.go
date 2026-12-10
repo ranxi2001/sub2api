@@ -172,12 +172,28 @@ func (g *accountPoolErrorGuard) flushGaps(ctx context.Context) bool {
 		g.mu.Unlock()
 		return false
 	}
+	if len(g.gaps) == 0 && !g.gapOverflow {
+		g.mu.Unlock()
+		return true
+	}
 	g.publishing = true
+	g.mu.Unlock()
+	publication := uuid.NewString()
+	err := g.store.BeginGapPublication(ctx, publication)
+	g.mu.Lock()
+	if err != nil {
+		g.publishing = false
+		g.mu.Unlock()
+		return false
+	}
 	for {
 		if len(g.gaps) == 0 && !g.gapOverflow {
+			// Keep mu until the fence is released: a new gap must either
+			// join this publication or start a new fenced publication.
+			err := g.store.EndGapPublication(ctx, publication)
 			g.publishing = false
 			g.mu.Unlock()
-			return true
+			return err == nil
 		}
 		pending, overflow := g.gaps, g.gapOverflow
 		g.gaps, g.gapOverflow = map[poolguard.Gap]bool{}, false

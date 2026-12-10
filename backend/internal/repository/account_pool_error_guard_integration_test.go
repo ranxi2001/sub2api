@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -126,10 +127,13 @@ type poolGuardBlockedRedis struct {
 }
 
 func (r *poolGuardBlockedRedis) Eval(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd {
-	r.once.Do(func() {
-		close(r.entered)
-		<-r.release
-	})
+	// Block the batch after the shared publication fence has been acknowledged.
+	if len(keys) > 0 && strings.HasSuffix(keys[0], ":gaps") {
+		r.once.Do(func() {
+			close(r.entered)
+			<-r.release
+		})
+	}
 	return r.UniversalClient.Eval(ctx, script, keys, args...)
 }
 
@@ -210,10 +214,17 @@ func TestPoolGuardGatewayGapsFenceBackgroundEvaluationAndRecover(t *testing.T) {
 			case "gap_overflow":
 				blocked := &poolGuardBlockedRedis{UniversalClient: writer, entered: make(chan struct{}), release: make(chan struct{})}
 				release := sync.OnceFunc(func() { close(blocked.release) })
-				t.Cleanup(release)
 				gateway.store.Redis = blocked
 				fill()
 				finished := make(chan struct{})
+				t.Cleanup(func() {
+					release()
+					select {
+					case <-finished:
+					case <-time.After(5 * time.Second):
+						t.Error("gap publisher cleanup did not finish")
+					}
+				})
 				go func() {
 					gateway.begin(ctx, id)
 					close(finished)
@@ -228,6 +239,19 @@ func TestPoolGuardGatewayGapsFenceBackgroundEvaluationAndRecover(t *testing.T) {
 				for i := int64(1); i <= 4097; i++ {
 					require.Nil(t, gateway.begin(ctx, id+i))
 				}
+				// Evaluate before releasing the publisher, while the new gaps
+				// and overflow are still only in its local queue.
+				e, err := main.store.Snapshot(ctx, id+4097, a.version, 5)
+				require.NoError(t, err)
+				require.False(t, e.Ready)
+				main.cursor = id - 1
+				main.evaluate(ctx)
+				var currentStatus string
+				var auditCount int
+				require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT status FROM accounts WHERE id=$1`, id).Scan(&currentStatus))
+				require.Equal(t, service.StatusActive, currentStatus)
+				require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT count(*) FROM account_auto_config_events WHERE account_id=$1`, id).Scan(&auditCount))
+				require.Zero(t, auditCount)
 				release()
 				select {
 				case <-finished:
