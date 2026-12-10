@@ -116,6 +116,8 @@ jobs:
           fi
           redis-server --version
       - name: Unit tests with timings
+        env:
+          OPS_ALERT_EVIDENCE_DIR: ${{ runner.temp }}/go-test-results/ops-alert
         run: python3 .github/ci/go_tests.py unit --shard ${{ matrix.shard }} --total ${{ strategy.job-total }} --output "$RUNNER_TEMP/go-test-results"
       - name: Compile production server without test tags
         if: matrix.shard == 0
