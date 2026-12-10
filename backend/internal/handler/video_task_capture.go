@@ -54,8 +54,9 @@ func (h *OpenAIGatewayHandler) rememberVideoTask(c *gin.Context, endpoint servic
 		seconds := info.DurationSeconds
 		task.RequestedDurationSeconds = &seconds
 	}
-	// The upstream has accepted the job; persist a bounded observation even if
-	// the client disconnects before receiving the acknowledgement.
+	// Critical binding and the success reply have already completed. Persist
+	// history synchronously with its own deadline, even if the caller disconnects;
+	// this cannot delay or cancel those earlier critical writes. No goroutine.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 2*time.Second)
 	defer cancel()
 	if err := h.videoTasks.Create(ctx, &task); err != nil {

@@ -590,8 +590,6 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			result.MiniMaxH3BaseCost = miniMaxH3BaseCost
 		}
 		if isGrokVideoCreateEndpoint(endpoint) && strings.TrimSpace(result.ResponseID) != "" {
-			h.rememberVideoTask(c, endpoint, apiKey, account, result.ResponseID,
-				clientRequestedModel(c, requestModel), videoCreateStartedAt, requestInfo)
 			if err := h.gatewayService.BindGrokMediaVideoRequestAccount(
 				requestCtx, apiKey.GroupID, result.ResponseID, subject.UserID, apiKey.ID, account.ID,
 			); err != nil {
@@ -646,6 +644,14 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			}
 			if videoCreation != nil {
 				videoCreation.WriteResponse()
+			}
+			// History is non-critical. Finish binding, pricing snapshot and the
+			// successful acknowledgement before spending its independent budget.
+			// Flush exposes the reply even while the bounded history write runs.
+			if h.videoTasks != nil {
+				c.Writer.Flush()
+				h.rememberVideoTask(c, endpoint, apiKey, account, result.ResponseID,
+					clientRequestedModel(c, requestModel), videoCreateStartedAt, requestInfo)
 			}
 		}
 		// Status poll OR content download can observe official done+video.url.

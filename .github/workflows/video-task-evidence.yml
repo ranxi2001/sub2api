@@ -19,10 +19,13 @@ on:
       - 'backend/internal/service/video_task.go'
       - 'backend/internal/service/video_task_*'
       - 'backend/internal/service/gateway_usage_billing.go'
+      - 'backend/internal/service/openai_videos.go'
+      - 'backend/internal/service/qwen_video.go'
       - 'backend/migrations/413_video_task_history.sql'
       - 'backend/migrations/414_video_task_observations.sql'
       - 'backend/cmd/server/wire_gen.go'
       - '.github/scripts/video-task-regression.py'
+      - '.github/scripts/video-task-acceptance-evidence.py'
       - '.github/scripts/video-task-screenshot*'
       - 'frontend/src/api/videoTasks.ts'
       - 'frontend/src/api/__tests__/videoTasks.spec.ts'
@@ -45,6 +48,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  history-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: fdfad345441185f079834b9c2e81c8a507ef1a0d
+          path: history-baseline
+          persist-credentials: false
+      - name: Assert candidate head
+        working-directory: candidate
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: candidate/backend/go.mod
+          cache-dependency-path: candidate/backend/go.sum
+      - name: Acceptance business RED and complete handler GREEN with race detector
+        run: >-
+          python3 candidate/.github/scripts/video-task-acceptance-evidence.py
+          --candidate candidate --baseline history-baseline --output "$RUNNER_TEMP/video-task-acceptance"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video-task-acceptance-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/video-task-acceptance/*.log
+            ${{ runner.temp }}/video-task-acceptance/*.json
+          if-no-files-found: error
+          retention-days: 14
+
   red-green:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
