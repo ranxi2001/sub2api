@@ -22,7 +22,7 @@ func opsAlertDigest(rule *OpsAlertRule, event *OpsAlertEvent, window OpsDashboar
 	}
 	fmt.Fprintf(&out, `<p style="margin:0 0 5px;font-weight:700;color:#0f172a">%s</p><p style="margin:0 0 18px;font-size:12px;color:#64748b">%s</p>`, esc(site), esc(windowLabel))
 	if event != nil && event.Status == "resolved" {
-		out.WriteString(`<p style="color:#15803d;font-weight:700">告警已恢复</p>`)
+		_, _ = out.WriteString(`<p style="color:#15803d;font-weight:700">告警已恢复</p>`)
 	}
 	metric, value, condition := opsAlertDigestMetric(rule, event)
 	fmt.Fprintf(&out, `<table role="presentation" style="width:100%%;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px"><tr><td style="padding:16px 20px"><div style="font-size:12px;color:#9a3412">%s</div><div style="font-size:28px;font-weight:700;color:#9a3412;margin:4px 0">%s</div><div style="font-size:12px;color:#64748b">%s</div></td></tr></table>`, esc(metric), esc(value), esc(condition))
@@ -32,9 +32,9 @@ func opsAlertDigest(rule *OpsAlertRule, event *OpsAlertEvent, window OpsDashboar
 	}
 	if data == nil {
 		if rule == nil || rule.MetricType == "success_rate" || rule.MetricType == "error_rate" {
-			out.WriteString(`<p style="margin:20px 0">账号与分组明细暂时不可用，请打开运维错误报表核对。</p>`)
+			_, _ = out.WriteString(`<p style="margin:20px 0">账号与分组明细暂时不可用，请打开运维错误报表核对。</p>`)
 		} else {
-			out.WriteString(`<p style="margin:20px 0">请在运维监控中查看该指标的变化与相关实例。</p>`)
+			_, _ = out.WriteString(`<p style="margin:20px 0">请在运维监控中查看该指标的变化与相关实例。</p>`)
 		}
 		return headline, out.String()
 	}
@@ -67,7 +67,7 @@ func opsAlertDigest(rule *OpsAlertRule, event *OpsAlertEvent, window OpsDashboar
 	}
 	fmt.Fprintf(&out, `<h3 style="font-size:16px;margin:22px 0 6px;color:#0f172a">需要关注的账号与分组</h3><p style="margin:0 0 14px;font-size:12px;color:#64748b">与运维错误报表同源；当前窗口共 %s 条错误记录。</p>`, opsErrorReportCount(data.Total))
 	if len(rows) == 0 {
-		out.WriteString(`<p>当前没有可列出的账号／分组错误明细；请查看完整报表。</p>`)
+		_, _ = out.WriteString(`<p>当前没有可列出的账号／分组错误明细；请查看完整报表。</p>`)
 	}
 	for i, row := range rows {
 		account := opsAlertDigestEntity(row.AccountName, row.AccountID, "未记录账号")
@@ -83,7 +83,7 @@ func opsAlertDigest(rule *OpsAlertRule, event *OpsAlertEvent, window OpsDashboar
 		if row.URL != "" {
 			fmt.Fprintf(&out, `<div style="margin-top:8px"><a style="font-size:12px;color:#0369a1" href="%s">查看这组错误 →</a></div>`, esc(row.URL))
 		}
-		out.WriteString(`</td></tr></table>`)
+		_, _ = out.WriteString(`</td></tr></table>`)
 	}
 	if observations > 0 {
 		fmt.Fprintf(&out, `<p style="font-size:12px;color:#64748b">另有 %s 条终态未知／已恢复观察，未列入上面的处理清单。</p>`, opsErrorReportCount(observations))
@@ -91,7 +91,7 @@ func opsAlertDigest(rule *OpsAlertRule, event *OpsAlertEvent, window OpsDashboar
 	if data.ReportURL != "" {
 		fmt.Fprintf(&out, `<p style="margin:20px 0"><a href="%s" style="display:inline-block;padding:11px 18px;background:#0f172a;border-radius:7px;color:#fff;text-decoration:none;font-size:13px">打开完整运维报表 →</a></p>`, esc(data.ReportURL))
 	}
-	out.WriteString(`<p style="font-size:11px;line-height:1.7;color:#64748b">最多展示 6 项，数量是错误记录数，不是请求失败率。原因与建议依据已记录的错误；账号和分组名称为当前名称。</p>`)
+	_, _ = out.WriteString(`<p style="font-size:11px;line-height:1.7;color:#64748b">最多展示 6 项，数量是错误记录数，不是请求失败率。原因与建议依据已记录的错误；账号和分组名称为当前名称。</p>`)
 	return headline, out.String()
 }
 
