@@ -19,6 +19,13 @@ import (
 func TestOpsAlertDigestUsesTriggerRateAndCurrentReport(t *testing.T) {
 	data, filter := syntheticOpsErrorReport()
 	filter.ReportLocale = "zh"
+	filter.ReportSiteName = "示例 RPM 站"
+	for i := range data.Details {
+		if data.Details[i].AccountID != nil {
+			data.Details[i].AccountName = "示例 GPT 账号"
+			data.Details[i].GroupName = "GPT 标准组"
+		}
+	}
 	decorateOpsErrorInsights(data, &filter)
 	value := 90.34
 	rule := &OpsAlertRule{Name: "成功率过低", Severity: "P0", MetricType: "success_rate", Operator: "<", Threshold: 95}
@@ -27,8 +34,8 @@ func TestOpsAlertDigestUsesTriggerRateAndCurrentReport(t *testing.T) {
 	headline, body := opsAlertDigest(rule, event, window, data)
 	require.Contains(t, body, "9.66%")
 	require.Contains(t, body, "本次成功率 90.34%")
-	require.Contains(t, body, "North pool（#42）")
-	require.Contains(t, body, "分组：Primary group（#7）")
+	require.Contains(t, body, "示例 GPT 账号（#42）")
+	require.Contains(t, body, "分组：GPT 标准组（#7）")
 	require.Contains(t, body, "上游并发达到限制")
 	require.Contains(t, body, "使用额度已达限制")
 	require.Contains(t, body, "70 条记录")
@@ -41,7 +48,7 @@ func TestOpsAlertDigestUsesTriggerRateAndCurrentReport(t *testing.T) {
 	require.Contains(t, body, "北京时间")
 	require.Contains(t, body, html.EscapeString(data.Details[0].URL))
 	require.Contains(t, body, html.EscapeString(data.ReportURL))
-	require.Contains(t, headline, "Primary group")
+	require.Contains(t, headline, "GPT 标准组")
 	require.Equal(t, int64(100), data.Total)
 	require.Len(t, data.Details, 3)
 	tmpl := notificationEmailOfficialTemplates[NotificationEmailEventOpsAlert]["zh"]
@@ -52,6 +59,7 @@ func TestOpsAlertDigestUsesTriggerRateAndCurrentReport(t *testing.T) {
 	require.Contains(t, preview.Subject, "运维告警")
 	require.Contains(t, preview.Text, "9.66%")
 	require.NotContains(t, preview.Text, "Trigger details")
+	require.NotContains(t, preview.Text, "This email was sent")
 	if dir := os.Getenv("OPS_ALERT_EVIDENCE_DIR"); dir != "" {
 		require.NoError(t, os.MkdirAll(dir, 0700))
 		for suffix, value := range map[string]string{".html": preview.HTML, ".txt": preview.Text, ".subject.txt": preview.Subject} {
