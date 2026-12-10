@@ -301,7 +301,14 @@ func (s *OpenAIGatewayService) forwardWanVideo(ctx context.Context, c *gin.Conte
 		view.Status = "queued"
 		view.URL = ""
 		view.BilledSeconds = 0
-		return result, &OpenAIVideoCreation{UpstreamTaskID: view.upstreamID, WriteResponse: func() { c.JSON(http.StatusOK, view) }}, nil
+		acknowledgement, err := json.Marshal(view)
+		if err != nil {
+			return nil, nil, errors.New("invalid Wan acknowledgement")
+		}
+		return result, &OpenAIVideoCreation{UpstreamTaskID: view.upstreamID, WriteResponse: func() {
+			c.Header("Content-Length", strconv.Itoa(len(acknowledgement)))
+			c.Data(http.StatusOK, "application/json; charset=utf-8", acknowledgement)
+		}}, nil
 	}
 	if view.upstreamID != upstreamID {
 		return nil, nil, errors.New("wan returned a different task")

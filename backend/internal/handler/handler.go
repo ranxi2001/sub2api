@@ -62,6 +62,7 @@ type Handlers struct {
 	APIKey           *APIKeyHandler
 	Usage            *UsageHandler
 	UsageRecords     *UsageRecordsHandler
+	VideoTask        *VideoTaskHandler
 	Redeem           *RedeemHandler
 	Subscription     *SubscriptionHandler
 	Announcement     *AnnouncementHandler

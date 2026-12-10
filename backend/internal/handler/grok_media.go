@@ -79,6 +79,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		platform = service.PlatformQwen
 		noAccountCode, noAccountMessage = "qwen_video_unavailable", "No eligible Qwen video account"
 	}
+	if _, taskPlatform, panel := service.VideoTaskOwnerRoute(c.Request.Context(), apiKey); panel && endpoint.IsOpenAIVideo() && taskPlatform == service.PlatformQwen {
+		platform = service.PlatformQwen
+		noAccountCode, noAccountMessage = "qwen_video_unavailable", "No eligible Qwen video account"
+	}
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
 	if !ok {
 		h.errorResponse(c, http.StatusInternalServerError, "api_error", "User context not found")
@@ -640,6 +644,14 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			}
 			if videoCreation != nil {
 				videoCreation.WriteResponse()
+			}
+			// History is non-critical. Finish binding, pricing snapshot and the
+			// successful acknowledgement before spending its independent budget.
+			// Flush exposes the reply even while the bounded history write runs.
+			if h.videoTasks != nil {
+				c.Writer.Flush()
+				h.rememberVideoTask(c, endpoint, apiKey, account, result.ResponseID,
+					clientRequestedModel(c, requestModel), videoCreateStartedAt, requestInfo)
 			}
 		}
 		// Status poll OR content download can observe official done+video.url.
