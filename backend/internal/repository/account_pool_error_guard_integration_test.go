@@ -42,6 +42,7 @@ func TestPoolGuardPostgresSharedPauseAndExplicitRecovery(t *testing.T) {
 	a, err := repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.True(t, a.IsSchedulable(), "19 samples are insufficient")
+	staleEditor := *a
 	stale, err := first.load(ctx, id)
 	require.NoError(t, err)
 	done := second.begin(ctx, id)
@@ -54,6 +55,12 @@ func TestPoolGuardPostgresSharedPauseAndExplicitRecovery(t *testing.T) {
 	require.False(t, a.IsSchedulable())
 	require.True(t, a.Schedulable, "preserve manual scheduling switch")
 	require.Contains(t, a.ErrorMessage, "90.00% (18/20)")
+	staleEditor.Name = "pool-guard-edited"
+	require.NoError(t, repo.Update(ctx, &staleEditor))
+	a, err = repo.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, service.StatusError, a.Status)
+	require.True(t, a.Schedulable)
 	var events int
 	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT count(*) FROM account_auto_config_events WHERE account_id=$1 AND kind='pool_error_rate_paused'`, id).Scan(&events))
 	require.Equal(t, 1, events)

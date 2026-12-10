@@ -113,12 +113,13 @@ func stripCodexFingerprintSeedFromExtraUpdate(extra map[string]any) map[string]a
 	_, degradationExists := extra[service.OAuthDegradationActionExtraKey]
 	_, costGuardExists := extra[service.UpstreamCostGuardExtraKey]
 	_, costGuardStateExists := extra[service.UpstreamCostGuardStateExtraKey]
-	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists {
+	_, poolGuardStateExists := extra[poolguard.StateKey]
+	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists && !poolGuardStateExists {
 		return extra
 	}
 	stripped := make(map[string]any, len(extra)-1)
 	for key, value := range extra {
-		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey {
+		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey || key == poolguard.StateKey {
 			continue
 		}
 		stripped[key] = value
@@ -995,6 +996,30 @@ func lockAndMergeAccountProbeExtra(
 			extra = make(map[string]any)
 		}
 		extra[poolguard.StateKey] = state
+	}
+
+	if currentExtra[poolguard.StateKey] != nil {
+		// Generic edits cannot accidentally clear a concurrent guard failure.
+		// Recovery has an existing, explicit ClearError endpoint.
+		statusRows, err := client.QueryContext(ctx, "SELECT status,error_message FROM accounts WHERE id=$1", account.ID)
+		if err != nil {
+			return nil, err
+		}
+		var status string
+		var message sql.NullString
+		if statusRows.Next() {
+			err = statusRows.Scan(&status, &message)
+		}
+		if err == nil {
+			err = statusRows.Err()
+		}
+		_ = statusRows.Close()
+		if err != nil {
+			return nil, err
+		}
+		if status == service.StatusError && strings.HasPrefix(message.String, "Pool error-rate threshold reached:") {
+			account.Status, account.ErrorMessage = status, message.String
+		}
 	}
 	// Replacing an upstream identity or editing its policy starts a new epoch.
 	// Changing A -> B -> A cannot revive A's previous failure window.
