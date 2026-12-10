@@ -586,6 +586,8 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			result.MiniMaxH3BaseCost = miniMaxH3BaseCost
 		}
 		if isGrokVideoCreateEndpoint(endpoint) && strings.TrimSpace(result.ResponseID) != "" {
+			h.rememberVideoTask(c, endpoint, apiKey, account, result.ResponseID,
+				clientRequestedModel(c, requestModel), videoCreateStartedAt, requestInfo)
 			if err := h.gatewayService.BindGrokMediaVideoRequestAccount(
 				requestCtx, apiKey.GroupID, result.ResponseID, subject.UserID, apiKey.ID, account.ID,
 			); err != nil {

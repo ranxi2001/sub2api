@@ -1,0 +1,77 @@
+name: Video task checkpoint evidence
+
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'backend/internal/handler/video_task*'
+      - 'backend/internal/handler/grok_media.go'
+      - 'backend/internal/handler/openai_videos_test.go'
+      - 'backend/internal/handler/openai_gateway_handler.go'
+      - 'backend/internal/handler/handler.go'
+      - 'backend/internal/handler/wire.go'
+      - 'backend/internal/repository/video_task*'
+      - 'backend/internal/repository/wire.go'
+      - 'backend/internal/server/routes/user.go'
+      - 'backend/internal/server/routes/video_tasks_test.go'
+      - 'backend/internal/service/video_task.go'
+      - 'backend/migrations/413_video_task_history.sql'
+      - 'backend/cmd/server/wire_gen.go'
+      - '.github/scripts/video-task-regression.py'
+      - '.github/workflows/video-task-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-task-evidence-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  red-green:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 50f9fcd884f6b0f899e28fa849ab7c3cf11eb363
+          path: baseline
+          persist-credentials: false
+      - name: Assert candidate head
+        working-directory: candidate
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: candidate/backend/go.mod
+          cache-dependency-path: candidate/backend/go.sum
+      - name: Install isolated fixture prerequisites
+        run: |
+          go version | grep -q 'go1.27.4'
+          bash candidate/.github/scripts/ci-ubuntu-mirrors.sh
+          if ! command -v redis-server >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends redis-server
+          fi
+          redis-server --version
+          docker info > /dev/null
+      - name: Business RED, GREEN, PostgreSQL isolation, production compilation
+        run: >-
+          python3 candidate/.github/scripts/video-task-regression.py
+          --candidate candidate --baseline baseline --output "$RUNNER_TEMP/video-task-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video-task-evidence-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/video-task-evidence/*.log
+            ${{ runner.temp }}/video-task-evidence/*.json
+          if-no-files-found: error
+          retention-days: 14
