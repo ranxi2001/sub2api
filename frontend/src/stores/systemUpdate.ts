@@ -68,8 +68,10 @@ export const useSystemUpdateStore = defineStore('systemUpdate', () => {
     const startedAt = revision
     checking.value = true
     statusRequest = (async () => {
+      let receivedStatus = false
       try {
         const status = await getVersion()
+        receivedStatus = true
         // A read begun before a POST or its completion cannot erase newer state.
         if (startedAt !== revision || localPending.value) return
         const known = typeof status.in_progress === 'boolean' && typeof status.restart_required === 'boolean'
@@ -91,9 +93,10 @@ export const useSystemUpdateStore = defineStore('systemUpdate', () => {
         error.value = ''
         remember()
       } catch {
-        if (startedAt === revision && phase.value === 'idle') phase.value = 'unknown'
+        // A failed read is not evidence that an installation was submitted.
+        // Preserve real mutation/recovery uncertainty without inventing it.
       } finally {
-        ready.value = true
+        if (startedAt === revision) ready.value = receivedStatus || phase.value !== 'idle'
         checking.value = false
         statusRequest = null
       }

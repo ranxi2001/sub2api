@@ -121,6 +121,35 @@ async function startRollback(wrapper: VueWrapper) {
 }
 
 describe('VersionBadge routed installation lifecycle', () => {
+  it('recovers from an initial read failure without inventing an unknown installation', async () => {
+    const normalGet = http.get.getMockImplementation()!
+    let failStatus = true
+    http.get.mockImplementation((url: string) => {
+      if (url.endsWith('/version') && failStatus) {
+        failStatus = false
+        return Promise.reject({ status: 0, code: 'ERR_NETWORK' })
+      }
+      return normalGet(url)
+    })
+    const { wrapper, router } = await mountedPage()
+    expect(wrapper.text()).not.toContain('Installation outcome unknown')
+    expect(wrapper.text()).not.toContain('Update Now')
+    expect(sessionStorage.getItem('system-update-recovery')).toBeNull()
+    expect(http.post).not.toHaveBeenCalled()
+    await click(wrapper, 'Check status')
+    expect(button(wrapper, 'Update Now').attributes('disabled')).toBeUndefined()
+    await navigate(wrapper, router, '/b')
+    expect(button(wrapper, 'Update Now').attributes('disabled')).toBeUndefined()
+    dispose(wrapper)
+    const reloaded = await mountedPage()
+    expect(button(reloaded.wrapper, 'Update Now').attributes('disabled')).toBeUndefined()
+    expect(sessionStorage.getItem('system-update-recovery')).toBeNull()
+    expect(http.post).not.toHaveBeenCalled()
+    await click(reloaded.wrapper, 'Update Now')
+    expect(posts('update')).toHaveLength(1)
+    expect(reloaded.wrapper.text()).toContain('Service restart required')
+  })
+
   it('delivers a deferred update to the new page, sends exactly one POST, and retains pending restart through navigation and refresh', async () => {
     const update = deferred<{ data: UpdateResult }>()
     http.post.mockReturnValueOnce(update.promise)
