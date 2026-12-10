@@ -352,6 +352,25 @@ type OpenAIVideoCreation struct {
 	WriteResponse  func()
 }
 
+// The creation dialect belongs to the account, not the caller's route alias.
+// Restrict it to fixed paths and keep legacy accounts on the original endpoint.
+func openAIVideoCreatePath(account *Account) (string, error) {
+	raw := account.Credentials["openai_video_create_path"]
+	if raw == nil {
+		return "/v1/videos", nil
+	}
+	path, ok := raw.(string)
+	if ok {
+		switch strings.TrimSpace(path) {
+		case "", "/v1/videos":
+			return "/v1/videos", nil
+		case "/v1/videos/generations":
+			return "/v1/videos/generations", nil
+		}
+	}
+	return "", fmt.Errorf("invalid openai_video_create_path: expected /v1/videos or /v1/videos/generations")
+}
+
 func (s *OpenAIGatewayService) ForwardOpenAIVideo(
 	ctx context.Context, c *gin.Context, account *Account, endpoint GrokMediaEndpoint,
 	taskID, upstreamTaskID string, body []byte, contentType string, info GrokMediaRequestInfo,
@@ -372,7 +391,14 @@ func (s *OpenAIGatewayService) ForwardOpenAIVideo(
 	if err != nil {
 		return nil, nil, err
 	}
-	target, err := url.Parse(buildOpenAIEndpointURL(base, "/v1/videos"))
+	upstreamEndpoint := "/v1/videos"
+	if endpoint == OpenAIVideoEndpointCreate {
+		upstreamEndpoint, err = openAIVideoCreatePath(account)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	target, err := url.Parse(buildOpenAIEndpointURL(base, upstreamEndpoint))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -427,6 +453,7 @@ func (s *OpenAIGatewayService) ForwardOpenAIVideo(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxy = account.Proxy.URL()
 	}
+	SetActualOpenAIUpstreamEndpoint(c, upstreamEndpoint)
 	resp, err := s.httpUpstream.Do(req, proxy, account.ID, account.Concurrency)
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(start).Milliseconds())
 	if err != nil {
