@@ -81,6 +81,7 @@ def main():
         "TestVideoTaskOctetStreamRequiresVideoContainer",
         "TestVideoTaskContentRequiresOwnerAndNeverRedirects", "TestVideoTaskBoundedCaptureDoesNotForwardOversizedBodies",
         "TestVideoTaskGatewayReaderUsesOnlyGETAndSameOutput",
+        "TestVideoTaskBufferedResponseFraming",
     ])
     integration = ["go", "test", "-p=2", "-tags=integration", "./internal/repository", "-run",
                    "^TestVideoTask(HistoryOwnerFiltersAndIdempotence|DelayedObservationDoesNotInventDuration)$", "-count=1", "-json", "-timeout=10m"]

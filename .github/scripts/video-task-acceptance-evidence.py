@@ -44,10 +44,12 @@ def main():
         marker in messages for marker in ("expected: 202", "actual  : 502", "history must not change accepted video acknowledgement")
     ) or any(marker in messages for marker in ("[build failed]", "panic:")):
         raise SystemExit("Expected business RED: accepted POST becomes 502 after history-induced cancellation; compilation/skips are not RED")
-    code, events = run(base_command + ["-race", "-run", "^TestVideoTaskHistory(PreservesAcceptance|DoesNotDelayReceiptBody)$"], candidate, output, "history-green")
+    code, events = run(base_command + ["-race", "-run", "^TestVideoTask(History(PreservesAcceptance|DoesNotDelayReceiptBody)|BufferedAcknowledgements)$"], candidate, output, "history-green")
     expected = {"TestVideoTaskHistoryPreservesAcceptance", "TestVideoTaskHistoryDoesNotDelayReceiptBody"}
     expected.update("TestVideoTaskHistoryPreservesAcceptance/" + case for case in
                     ("none", "none_cancelled", "healthy", "failure", "blocked", "timeout", "cancelled", "blocked_cancelled"))
+    expected.add("TestVideoTaskBufferedAcknowledgements")
+    expected.update("TestVideoTaskBufferedAcknowledgements/" + protocol for protocol in ("grok", "seedance", "minimax", "wan"))
     passed = {e.get("Test") for e in events if e.get("Action") == "pass"}
     if code or expected - passed:
         raise SystemExit(f"Candidate acceptance regressions did not all pass: {sorted(expected - passed)}")
