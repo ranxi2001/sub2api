@@ -11,6 +11,7 @@ from pathlib import Path
 import pwd
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import tarfile
@@ -268,6 +269,8 @@ def stage(node, release, task_id, recovery):
     target = Path(node['binary_path'])
     folder = target.parent / ('.lb-release-' + task_id)
     folder.mkdir(mode=0o700, exist_ok=True)
+    if folder.is_symlink() or folder.stat().st_uid != os.geteuid() or folder.stat().st_mode & 0o077:
+        raise RuntimeError('unsafe_staging_directory')
     asset = release['asset']
     archive, binary = folder/'archive.tar.gz', folder/'sub2api'
     download(asset['url'], archive, asset['sha256'])
@@ -385,11 +388,22 @@ def recover(node, task_id):
     raise RuntimeError('recovery_startup_unhealthy')
 
 
+def cleanup(node, task_id):
+    folder = Path(node['binary_path']).parent / ('.lb-release-' + task_id)
+    if folder.exists():
+        if folder.is_symlink() or folder.stat().st_uid != os.geteuid():
+            raise RuntimeError('unsafe_staging_directory')
+        shutil.rmtree(folder)
+    return {'cleaned': True}
+
+
 def execute(node, action, args):
     lock = None
     if action != 'snapshot':
         lock = open('/run/lock/sub2api-lb-'+node['service']+'.lock', 'w')
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if action == 'cleanup':
+        return cleanup(node, args['task_id'])
     if action == 'snapshot':
         return snapshot(node)
     if action in ('drain', 'resume'):

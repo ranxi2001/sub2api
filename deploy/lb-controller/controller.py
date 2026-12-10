@@ -115,6 +115,7 @@ class Controller:
         self.shutdown = threading.Event()
         self.cache = {}
         self.history = []
+        self.release_cache = {}
         for t in self.tasks():
             if t['state'] not in TERMINAL:
                 t['state'] = 'interrupted'
@@ -207,7 +208,7 @@ class Controller:
         if payload['kind'] not in ('drain', 'resume', 'upgrade'):
             raise ValueError('invalid_task_kind')
         ids = payload['node_ids']
-        if not isinstance(ids, list) or not ids or len(ids)>32 or len(set(ids))!=len(ids) or any(n not in self.nodes for n in ids):
+        if not isinstance(ids, list) or not ids or len(ids)>32 or any(not isinstance(n, str) for n in ids) or len(set(ids))!=len(ids) or any(n not in self.nodes for n in ids):
             raise ValueError('invalid_target_nodes')
         if payload['kind'] in ('drain', 'upgrade') and self.cfg.get('readiness_lb_confirmed') is not True:
             raise ValueError('external_readiness_check_not_confirmed')
@@ -301,7 +302,10 @@ class Controller:
                     if info.get('version')==target['version'] and info.get('commit')==target['commit']:
                         continue
                     arch = self.nodes[n].get('arch', 'amd64')
-                    recovery = release(info['version'])
+                    recovery = self.release_cache.get(info['version'])
+                    if recovery is None:
+                        recovery = release(info['version'])
+                        self.release_cache[info['version']] = recovery
                     if recovery['commit'] != info['commit']:
                         raise RuntimeError('running_build_not_official_release')
                     selected = {**target, 'asset': target['assets'][arch]}
@@ -365,6 +369,13 @@ class Controller:
             task['state']='failed'
         finally:
             self.save(task)
+            if task['kind'] == 'upgrade' and task.get('recovery') != 'manual_recovery_required':
+                for node_id in task['node_ids']:
+                    try:
+                        self.remote(node_id, 'cleanup', {'task_id': task['id']})
+                    except Exception:
+                        task.setdefault('cleanup_pending', []).append(node_id)
+                self.save(task)
             self.refresh()
 
 
