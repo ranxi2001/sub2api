@@ -86,6 +86,10 @@ type NewAPIToken struct {
 	Group           string   `json:"group"`
 	CrossGroupRetry bool     `json:"cross_group_retry"`
 	RouteGroups     []string `json:"route_groups"`
+	Status          *int     `json:"status"`
+	ExpiredTime     *int64   `json:"expired_time"`
+	UnlimitedQuota  *bool    `json:"unlimited_quota"`
+	RemainQuota     *float64 `json:"remain_quota"`
 }
 type newAPIData struct {
 	wallet     float64
@@ -291,6 +295,13 @@ func newAPISnapshot(a *Account, t NewAPIToken, d *newAPIData, interval int, now 
 		unit = "USD"
 	}
 	balance := map[string]any{"is_valid": true, "mode": "unrestricted", "wallet_balance": d.wallet, "remaining": d.wallet, "unit": unit, "source": "new_api"}
+	// Wallet collection and key eligibility are independent. Missing token fields
+	// keep the balance visible but cannot automatically reopen a blocked account.
+	if t.Status != nil && *t.Status == 1 &&
+		t.ExpiredTime != nil && (*t.ExpiredTime == -1 || *t.ExpiredTime > now.Unix()) &&
+		t.UnlimitedQuota != nil && (*t.UnlimitedQuota || (t.RemainQuota != nil && newAPIFinite(*t.RemainQuota) && *t.RemainQuota > 0)) {
+		balance["recovery_ready"] = true
+	}
 	if d.walletRate > 0 {
 		balance["raw_wallet_balance"] = d.rawWallet
 		balance["raw_unit"] = "USD"

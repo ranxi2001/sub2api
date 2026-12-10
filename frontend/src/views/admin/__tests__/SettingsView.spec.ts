@@ -266,6 +266,7 @@ vi.mock("vue-i18n", async () => {
     "admin.settings.openaiExperimentalScheduler.previousResponseWeight": "previous_response 粘性",
     "admin.settings.openaiExperimentalScheduler.sessionStickyWeight": "session_hash 粘性",
     "admin.settings.upstreamBillingProbe.title": "上游倍率自动探测",
+    "admin.settings.upstreamBillingProbe.balanceRecoveryHint": "余额不足 403 充值后自动恢复；人工关闭调度保持关闭。",
     "admin.settings.upstreamBillingProbe.description": "定期获取 OpenAI API Key 所连接上游 Sub2API 站点声明的计费倍率。",
     "admin.settings.upstreamBillingProbe.enabled": "启用全局自动探测",
     "admin.settings.upstreamBillingProbe.enabledHint": "开启后，仅对账号自身已启用自动检测的账号执行定时探测。",
@@ -2529,6 +2530,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const card = wrapper.get('[data-testid="upstream-billing-probe-settings"]');
     expect(card.isVisible()).toBe(true);
     expect(card.text()).toContain("上游倍率自动探测");
+    expect(card.get('[data-testid="upstream-balance-recovery-hint"]').text()).toContain("人工关闭调度保持关闭");
     expect(
       (card.get('[data-testid="upstream-billing-probe-enabled"]').element as HTMLInputElement)
         .checked,

@@ -219,6 +219,9 @@ func (r *newAPIAuthorizationRepository) WriteSnapshot(ctx context.Context, a *se
 	if e != nil {
 		return e
 	}
+	if e = recoverUpstreamBalanceInTx(ctx, tx, a, snap); e != nil {
+		return e
+	}
 	result, e := tx.ExecContext(ctx, `UPDATE accounts a SET extra=COALESCE(extra,'{}'::jsonb)||(CASE WHEN extra @> '{"cost_multiplier_auto_sync":false}'::jsonb THEN $1::jsonb-'cost_multiplier' ELSE $1::jsonb END),updated_at=NOW() WHERE a.id=$2 AND COALESCE(extra->'upstream_billing_probe','null'::jsonb)=$3::jsonb AND COALESCE(extra->'upstream_billing_probe_enabled','null'::jsonb)=$4::jsonb AND COALESCE(extra->'new_api_apply_usd_rate','null'::jsonb)=$8::jsonb AND EXISTS(SELECT 1 FROM new_api_account_bindings b WHERE b.account_id=a.id AND b.authorization_id=$5 AND b.upstream_token_id=$6 AND b.account_fingerprint=$7)`, string(payload), a.ID, string(old), string(enabled), b.Profile.ID, b.TokenID, b.Fingerprint, string(expectedUSDRate))
 	if e != nil {
 		return e

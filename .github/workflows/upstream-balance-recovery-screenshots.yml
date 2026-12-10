@@ -1,0 +1,84 @@
+name: Upstream balance recovery screenshots
+
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      # These files stay in PR1269's cumulative diff, so every later head runs.
+      - '.github/workflows/upstream-balance-recovery-screenshots.yml'
+      - '.github/scripts/upstream-balance-recovery-screenshot.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-balance-recovery-screenshots-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    # Temporary PR acceptance gate; archive the workflow after acceptance.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 1269
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record source identity
+        shell: bash
+        run: |
+          export EVIDENCE_DIR="$RUNNER_TEMP/upstream-balance-recovery-evidence"
+          export PLAYWRIGHT_ROOT="$RUNNER_TEMP/upstream-balance-recovery-browser/node_modules/playwright"
+          printf 'EVIDENCE_DIR=%s\nPLAYWRIGHT_ROOT=%s\n' "$EVIDENCE_DIR" "$PLAYWRIGHT_ROOT" >> "$GITHUB_ENV"
+          mkdir -p "$EVIDENCE_DIR"
+          git rev-parse HEAD > "$EVIDENCE_DIR/source-sha.txt"
+          test "$(cat "$EVIDENCE_DIR/source-sha.txt")" = "$CANDIDATE_SHA"
+          git diff --exit-code
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+      - name: Existing real badge and store dismissal regressions
+        shell: bash
+        run: |
+          pnpm --dir frontend exec vitest run \
+            src/components/common/__tests__/NewFeatureBadge.spec.ts \
+            src/stores/__tests__/newFeatureNotices.spec.ts \
+            --reporter=default --reporter=json --outputFile="$EVIDENCE_DIR/badge-tests.json" \
+            2>&1 | tee "$EVIDENCE_DIR/badge-tests.log"
+      - name: Existing settings interface regression
+        shell: bash
+        run: |
+          pnpm --dir frontend exec vitest run src/views/admin/__tests__/SettingsView.spec.ts \
+            -t 'loads and saves upstream billing probe settings from the gateway tab' \
+            --reporter=default --reporter=json --outputFile="$EVIDENCE_DIR/settings-tests.json" \
+            2>&1 | tee "$EVIDENCE_DIR/settings-tests.log"
+      - name: Install isolated browser and Chinese fonts
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/upstream-balance-recovery-browser" --no-save --ignore-scripts playwright@1.56.1
+          node "$PLAYWRIGHT_ROOT/cli.js" install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Render pinned baseline and candidate real settings section
+        run: node .github/scripts/upstream-balance-recovery-screenshot.mjs
+      - name: Upload native screenshots and raw acceptance evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upstream-balance-recovery-${{ env.CANDIDATE_SHA }}-${{ github.run_attempt }}
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: error
+          retention-days: 14

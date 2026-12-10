@@ -561,6 +561,7 @@ export default {
         accountSchedulingThresholdsRangeHint: '整数 1–100（百分比）。仅 OpenAI / Anthropic / Grok。'
       },
       upstreamBillingProbe: {
+        balanceRecoveryHint: '渠道 API Key 因余额不足 403 停用后，下一次成功检测到可用余额会自动恢复。自动检测需同时开启全局和账号开关；手动检测也可恢复。人工关闭调度、其他错误或旧版已停用账号不会自动开启。',
         title: '上游渠道声明自动探测',
         description: '定期获取 API Key 账号所连接上游 Sub2API 站点声明的计费倍率与余额；只有另行开启“同步上游声明倍率”的账号才会更新账号倍率。',
         enabled: '启用全局自动探测',

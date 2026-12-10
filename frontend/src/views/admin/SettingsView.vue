@@ -4984,9 +4984,13 @@
             >
               <h2 id="settings-section-upstream-billing-probe" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.upstreamBillingProbe.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.upstreamBalanceRecovery" :user-id="authStore.user?.id" class="ml-2 align-middle" />
               </h2>
               <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 {{ t("admin.settings.upstreamBillingProbe.description") }}
+              </p>
+              <p class="mt-2 text-sm text-gray-500 dark:text-gray-400" data-testid="upstream-balance-recovery-hint">
+                {{ t("admin.settings.upstreamBillingProbe.balanceRecoveryHint") }}
               </p>
             </div>
             <div class="space-y-5 p-6">
