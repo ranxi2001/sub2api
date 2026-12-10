@@ -353,6 +353,9 @@ func (s *NotificationEmailService) PreviewTemplate(ctx context.Context, input No
 		return NotificationEmailPreview{}, err
 	}
 	normalizedLocale := normalizeNotificationLocale(input.Locale)
+	if normalizedEvent == NotificationEmailEventOpsAlert {
+		normalizedLocale = notificationEmailLocaleChinese
+	}
 	subject := input.Subject
 	htmlBody := input.HTML
 	if strings.TrimSpace(subject) == "" || strings.TrimSpace(htmlBody) == "" {

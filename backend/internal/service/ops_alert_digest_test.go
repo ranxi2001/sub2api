@@ -126,13 +126,16 @@ func TestOpsAlertDeliveryIgnoresEnglishRecipientLocale(t *testing.T) {
 }
 
 func TestOpsAlertPreviewUsesChineseDigest(t *testing.T) {
-	notification := NewNotificationEmailService(newNotificationEmailMemorySettingRepo(), nil)
+	settings := newNotificationEmailMemorySettingRepo()
+	require.NoError(t, settings.Set(t.Context(), notificationEmailTemplateKey(NotificationEmailEventOpsAlert, "en"), `{"subject":"OLD ENGLISH","html":"<p>OLD ENGLISH</p>"}`))
+	notification := NewNotificationEmailService(settings, nil)
 	for _, locale := range []string{"en", "zh"} {
 		preview, err := notification.PreviewTemplate(t.Context(), NotificationEmailPreviewInput{Event: NotificationEmailEventOpsAlert, Locale: locale})
 		require.NoError(t, err)
 		require.Contains(t, preview.HTML, "需要关注的账号与分组")
 		require.Contains(t, preview.HTML, "9.66%")
 		require.NotContains(t, preview.HTML, "Unknown")
+		require.NotContains(t, preview.HTML, "OLD ENGLISH")
 	}
 	_, body := opsAlertDigest(&OpsAlertRule{MetricType: "cpu_usage_percent", Operator: ">", Threshold: 80}, &OpsAlertEvent{}, OpsDashboardFilter{StartTime: time.Unix(1, 0), EndTime: time.Unix(61, 0)}, nil)
 	require.Contains(t, body, "CPU 使用率")
