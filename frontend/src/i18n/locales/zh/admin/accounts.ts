@@ -1989,7 +1989,6 @@ export default {
         },
         // Gemini specific
         gemini: {
-    upstreamProtocol: { title: '上游协议', hint: '保留 Gemini 平台归属，按上游实际接口转换请求和响应。非原生协议不支持显式缓存、Google 托管工具和生成音视频。', adaptiveHint: '仅填写上游实际支持的协议地址。优先匹配入站协议，否则依次使用 Chat Completions、Responses、Messages、Gemini。留空表示不支持；countTokens 在转换路径上为本地估算。' },
           title: 'Gemini 账户授权',
           followSteps: '请按照以下步骤完成 Gemini 账户的授权：',
           step1GenerateUrl: '生成授权链接',
@@ -2065,6 +2064,7 @@ export default {
       },
       // Gemini specific (platform-wide)
       gemini: {
+    upstreamProtocol: { title: '上游协议', hint: '保留 Gemini 平台归属，按上游实际接口转换请求和响应。非原生协议不支持显式缓存、Google 托管工具和生成音视频。', adaptiveHint: '仅填写上游实际支持的协议地址。优先匹配入站协议，否则依次使用 Chat Completions、Responses、Messages、Gemini。留空表示不支持；countTokens 在转换路径上为本地估算。' },
         helpButton: '使用帮助',
         helpDialog: {
           title: 'Gemini 使用指南',

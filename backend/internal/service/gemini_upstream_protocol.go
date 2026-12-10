@@ -56,7 +56,7 @@ func ValidateGeminiUpstreamProtocol(platform, accountType string, credentials ma
 	switch protocol {
 	case APIProtocolChatCompletions, APIProtocolResponses, APIProtocolAnthropic, APIProtocolAdaptive:
 	default:
-		return infraerrors.BadRequest("INVALID_GEMINI_UPSTREAM_PROTOCOL", "Gemini upstream protocol must be gemini, chat_completions, responses or anthropic")
+		return infraerrors.BadRequest("INVALID_GEMINI_UPSTREAM_PROTOCOL", "Gemini upstream protocol must be gemini, chat_completions, responses, anthropic or adaptive")
 	}
 	bases := []string{}
 	if protocol == APIProtocolAdaptive {

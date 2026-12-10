@@ -1452,7 +1452,14 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	}
 	for _, account := range cachedTargets {
 		if account != nil && input.Credentials != nil {
-			if err := ValidateGeminiUpstreamProtocol(account.Platform, account.Type, MergePreservingSensitiveCreds(account.Credentials, input.Credentials)); err != nil {
+			merged := maps.Clone(account.Credentials)
+			if merged == nil {
+				merged = map[string]any{}
+			}
+			for key, value := range input.Credentials {
+				merged[key] = value
+			}
+			if err := ValidateGeminiUpstreamProtocol(account.Platform, account.Type, merged); err != nil {
 				return nil, err
 			}
 		}
