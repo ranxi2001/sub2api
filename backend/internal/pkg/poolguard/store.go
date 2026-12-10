@@ -70,6 +70,59 @@ func (s *Store) MarkGaps(ctx context.Context, gaps []Gap, overflow bool) error {
 	return s.Redis.Eval(ctx, gapsLua, []string{k, k + ":overflow"}, args...).Err()
 }
 
+// Admission is independent of collector slots, account loads, and the batched
+// gap publisher. Its lease covers an hour, then remains an incomplete event for
+// the selected policy window. No caller/body data enters the ledger.
+const admitLua = `
+local now=redis.call('TIME')
+local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
+local deadline=ms+3600000
+redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf','('..(ms-3600000))
+redis.call('ZADD',KEYS[1],deadline,ARGV[1])
+if redis.call('ZCARD',KEYS[1])>10000 then
+ local gap=tonumber(redis.call('GET',KEYS[2]) or '0')
+ redis.call('SET',KEYS[2],math.max(gap,deadline),'PX',7260000)
+ redis.call('ZREMRANGEBYRANK',KEYS[1],0,-10001)
+end
+redis.call('PEXPIRE',KEYS[1],7260000)
+redis.call('INCR',KEYS[3])
+redis.call('PEXPIRE',KEYS[3],7260000)
+return 1`
+
+func (s *Store) Admit(ctx context.Context, account int64, id string) error {
+	if s == nil || s.Redis == nil {
+		return fmt.Errorf("pool error evidence unavailable")
+	}
+	k := s.key(account, "admission")
+	return s.Redis.Eval(ctx, admitLua, []string{k + ":pending", k + ":gap", k + ":revision"}, id).Err()
+}
+
+const settleAdmissionLua = `
+if ARGV[2]=='1' then
+ local now=redis.call('TIME')
+ local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
+ local gap=tonumber(redis.call('GET',KEYS[2]) or '0')
+ redis.call('SET',KEYS[2],math.max(gap,ms),'PX',7260000)
+end
+redis.call('ZREM',KEYS[1],ARGV[1])
+redis.call('INCR',KEYS[3])
+redis.call('PEXPIRE',KEYS[3],7260000)
+return 1`
+
+// SettleAdmission removes only this attempt. A lost observation becomes a gap
+// in the same atomic operation, so a busy/failed publisher cannot expose it.
+func (s *Store) SettleAdmission(ctx context.Context, account int64, id string, lost bool) error {
+	if s == nil || s.Redis == nil {
+		return fmt.Errorf("pool error evidence unavailable")
+	}
+	flag := "0"
+	if lost {
+		flag = "1"
+	}
+	k := s.key(account, "admission")
+	return s.Redis.Eval(ctx, settleAdmissionLua, []string{k + ":pending", k + ":gap", k + ":revision"}, id, flag).Err()
+}
+
 // Arm a bounded shared fence before writing an outcome. If the outcome write
 // fails (including on just one gateway), other evaluators still see uncertainty.
 // Record removes only its own fence atomically with the successful write.
@@ -168,12 +221,29 @@ local overflow=tonumber(redis.call('GET',KEYS[2]) or '0')
 local publishing=redis.call('ZCOUNT',KEYS[3],lo,'+inf')
 return (gap>=lo or unknown>=lo or overflow>=lo or publishing>0) and 0 or 1`
 
+const admissionSnapshotLua = `
+local lo=tonumber(ARGV[1])
+local pending=redis.call('ZCOUNT',KEYS[1],lo,'+inf')
+local gap=tonumber(redis.call('GET',KEYS[2]) or '0')
+return {(pending>0 or gap>=lo) and 0 or 1,redis.call('GET',KEYS[3]) or '0'}`
+
 func (s *Store) Snapshot(ctx context.Context, account int64, version string, minutes int) (Evidence, error) {
 	var e Evidence
 	if s == nil || s.Redis == nil {
 		return e, fmt.Errorf("pool error evidence unavailable")
 	}
 	k := s.key(account, version)
+	admission := s.key(account, "admission")
+	// Bracket the counts with the account admission revision. A completion
+	// between counting and checking pending intents must not expose old counts
+	// after removing its intent (including a success missing from those counts).
+	revision, err := s.Redis.Get(ctx, admission+":revision").Result()
+	if err != nil && err != redis.Nil {
+		return e, err
+	}
+	if err == redis.Nil {
+		revision = "0"
+	}
 	window := int64(time.Duration(minutes) * time.Minute / time.Millisecond)
 	v, err := s.Redis.Eval(ctx, snapshotLua, []string{k, k + ":failed", k + ":gap", k + ":pending"}, window).Slice()
 	if err != nil {
@@ -196,5 +266,12 @@ func (s *Store) Snapshot(ctx context.Context, account int64, version string, min
 	if err != nil {
 		return e, err
 	}
-	return Evidence{Total: n[0], Failures: n[1], Ready: n[2] == 1 && ready == 1, StartMS: n[3], EndMS: n[4]}, nil
+	admitted, err := s.Redis.Eval(ctx, admissionSnapshotLua, []string{admission + ":pending", admission + ":gap", admission + ":revision"}, n[3]).Slice()
+	if err != nil {
+		return e, err
+	}
+	if len(admitted) != 2 {
+		return e, fmt.Errorf("invalid pool admission evidence")
+	}
+	return Evidence{Total: n[0], Failures: n[1], Ready: n[2] == 1 && ready == 1 && fmt.Sprint(admitted[0]) == "1" && fmt.Sprint(admitted[1]) == revision, StartMS: n[3], EndMS: n[4]}, nil
 }

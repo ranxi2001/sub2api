@@ -31,6 +31,12 @@ type poolGuardAccount struct {
 	loaded              time.Time
 }
 
+type poolGuardSettlement struct {
+	account int64
+	event   string
+	lost    bool
+}
+
 // Collector reuses the native HTTP transport and account scheduler outbox.
 // Work is bounded; incomplete evidence cannot produce a new automatic shutdown.
 type accountPoolErrorGuard struct {
@@ -42,6 +48,7 @@ type accountPoolErrorGuard struct {
 	gaps        map[poolguard.Gap]bool
 	gapOverflow bool
 	publishing  bool
+	settlements map[string]poolGuardSettlement
 	slots       chan struct{}
 	collectOnly bool
 	cursor      int64
@@ -87,11 +94,28 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 	if g == nil || id <= 0 {
 		return nil
 	}
+	// This acknowledgement must precede either collector rejection. It does
+	// not share slots or serialization with the potentially blocked publisher.
+	event := uuid.NewString()
+	admitCtx, stopAdmission := context.WithTimeout(ctx, 150*time.Millisecond)
+	err := g.store.Admit(admitCtx, id, event)
+	stopAdmission()
+	if err != nil {
+		// Requests still proceed. Before any shared acknowledgement, a broken
+		// Redis connection can only retain uncertainty locally for later flush.
+		g.gap(id, "")
+		return nil
+	}
+	dropped := func() func(poolguard.Outcome) {
+		return g.observation(ctx, id, event, func(poolguard.Outcome) {
+			g.settleAdmission(id, event, true)
+		})
+	}
 	select {
 	case g.slots <- struct{}{}:
 	default:
 		g.gap(id, "")
-		return nil
+		return dropped()
 	}
 	loadCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
 	a, err := g.load(loadCtx, id)
@@ -99,19 +123,17 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 	<-g.slots
 	if err != nil {
 		g.gap(id, "")
-		return nil
+		return dropped()
 	}
 	if !a.policy.Enabled {
+		g.settleAdmission(id, event, false)
 		return nil
 	}
-	event := uuid.NewString()
-	return func(out poolguard.Outcome) {
-		if !out.Known {
-			return
-		}
+	return g.observation(ctx, id, event, func(out poolguard.Outcome) {
 		select {
 		case g.slots <- struct{}{}:
 		default:
+			g.settleAdmission(id, event, true)
 			g.gap(id, a.version)
 			return
 		}
@@ -119,15 +141,21 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 		writeCtx, stop := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer stop()
 		if !g.flushGaps(writeCtx) {
+			g.settleAdmission(id, event, true)
 			g.gap(id, a.version)
 			return
 		}
 		if err := g.store.PrepareRecord(writeCtx, id, a.version, event); err != nil {
+			g.settleAdmission(id, event, true)
 			g.gap(id, a.version)
 			return
 		}
 		if err := g.store.Record(writeCtx, id, a.version, event, out.Failed, false, a.policy.WindowMinutes); err != nil {
+			g.settleAdmission(id, event, true)
 			g.gap(id, a.version)
+			return
+		}
+		if !g.settleAdmission(id, event, false) {
 			return
 		}
 		e, err := g.store.Snapshot(writeCtx, id, a.version, a.policy.WindowMinutes)
@@ -141,7 +169,75 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 		if err = g.pause(writeCtx, id, a, e); err != nil {
 			slog.Warn("pool error-rate pause failed", "account_id", id)
 		}
+	})
+}
+
+// Exclusions and caller cancellation settle without adding denominator events.
+// A close, EOF and cancellation racing each other can complete only once.
+func (g *accountPoolErrorGuard) observation(ctx context.Context, id int64, event string, known func(poolguard.Outcome)) func(poolguard.Outcome) {
+	var once sync.Once
+	var leaseMu sync.Mutex
+	active := true
+	var timer *time.Timer
+	var renew func()
+	renew = func() {
+		leaseMu.Lock()
+		defer leaseMu.Unlock()
+		if !active {
+			return
+		}
+		// Long-lived bodies renew before their one-hour lease ends. The
+		// timer stops on EOF/Close/caller cancellation; crashes still expire.
+		renewCtx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		err := g.store.Admit(renewCtx, id, event)
+		cancel()
+		if err != nil {
+			g.gap(id, "")
+		}
+		timer = time.AfterFunc(30*time.Minute, renew)
 	}
+	timer = time.AfterFunc(30*time.Minute, renew)
+	complete := func(out poolguard.Outcome) {
+		once.Do(func() {
+			leaseMu.Lock()
+			active = false
+			timer.Stop()
+			leaseMu.Unlock()
+			if !out.Known {
+				g.settleAdmission(id, event, false)
+				return
+			}
+			known(out)
+		})
+	}
+	stop := context.AfterFunc(ctx, func() { complete(poolguard.Outcome{}) })
+	return func(out poolguard.Outcome) {
+		stop()
+		complete(out)
+	}
+}
+
+func (g *accountPoolErrorGuard) settleAdmission(id int64, event string, lost bool) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if err := g.store.SettleAdmission(ctx, id, event, lost); err != nil {
+		// A failed release leaves the shared lease in place, and its local gap
+		// is retried through the existing bounded publisher/recovery path.
+		g.mu.Lock()
+		if g.settlements == nil {
+			g.settlements = map[string]poolGuardSettlement{}
+		}
+		if len(g.settlements) < 4096 {
+			g.settlements[event] = poolGuardSettlement{account: id, event: event, lost: lost}
+		} else {
+			// Unretained releases stay fenced by their shared bounded leases.
+			g.gapOverflow = true
+		}
+		g.mu.Unlock()
+		g.gap(id, "")
+		return false
+	}
+	return true
 }
 func (g *accountPoolErrorGuard) gap(id int64, version string) {
 	g.mu.Lock()
@@ -172,7 +268,7 @@ func (g *accountPoolErrorGuard) flushGaps(ctx context.Context) bool {
 		g.mu.Unlock()
 		return false
 	}
-	if len(g.gaps) == 0 && !g.gapOverflow {
+	if len(g.gaps) == 0 && !g.gapOverflow && len(g.settlements) == 0 {
 		g.mu.Unlock()
 		return true
 	}
@@ -187,6 +283,22 @@ func (g *accountPoolErrorGuard) flushGaps(ctx context.Context) bool {
 		return false
 	}
 	for {
+		if len(g.settlements) > 0 {
+			var pending poolGuardSettlement
+			for _, pending = range g.settlements {
+				break
+			}
+			g.mu.Unlock()
+			err := g.store.SettleAdmission(ctx, pending.account, pending.event, pending.lost)
+			g.mu.Lock()
+			if err != nil {
+				g.publishing = false
+				g.mu.Unlock()
+				return false
+			}
+			delete(g.settlements, pending.event)
+			continue
+		}
 		if len(g.gaps) == 0 && !g.gapOverflow {
 			// Keep mu until the fence is released: a new gap must either
 			// join this publication or start a new fenced publication.
@@ -267,10 +379,12 @@ func observePoolGuard(req *http.Request, resp *http.Response, err error, done fu
 		return
 	}
 	if resp == nil || resp.Body == nil {
+		done(poolguard.Outcome{})
 		return
 	}
 	protocol := poolGuardProtocol(req)
 	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
+		done(poolguard.Outcome{})
 		return
 	}
 	streaming := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")

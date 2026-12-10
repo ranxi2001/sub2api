@@ -521,7 +521,12 @@ func (s *OpenAIGatewayService) ForwardOpenAIVideo(
 	if endpoint == OpenAIVideoEndpointCreate {
 		return result, &OpenAIVideoCreation{
 			UpstreamTaskID: upstreamTaskID,
-			WriteResponse:  func() { writeGrokMediaResponse(c, resp, responseBody, s.responseHeaderFilter) },
+			WriteResponse: func() {
+				// The handler may do bounded bookkeeping after flushing this reply.
+				// Frame the complete JSON so clients need not await handler return.
+				c.Header("Content-Length", strconv.Itoa(len(responseBody)))
+				writeGrokMediaResponse(c, resp, responseBody, s.responseHeaderFilter)
+			},
 		}, nil
 	}
 	if gjson.GetBytes(responseBody, "status").String() == "completed" {

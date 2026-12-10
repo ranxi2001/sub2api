@@ -144,6 +144,8 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 		nil, nil, nil, bindings, cfg, nil, concurrency, service.NewBillingService(cfg, nil), nil, billingCache, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
 	h := NewOpenAIGatewayHandler(gateway, concurrency, billingCache,
 		service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
+	history := &videoTaskRepoStub{}
+	h.videoTasks = history
 	router := gin.New()
 	var actualUpstreamEndpoint string
 	router.Use(func(c *gin.Context) {
@@ -211,6 +213,17 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 	idB := gjson.GetBytes(createdB.Body.Bytes(), "id").String()
 	require.True(t, service.IsOpenAIVideoTaskID(idB))
 	require.NotEqual(t, idA, idB)
+	require.Len(t, history.created, 2, "each accepted task must enter the panel history")
+	require.Equal(t, idA, history.created[0].TaskID)
+	require.Equal(t, idB, history.created[1].TaskID)
+	require.Equal(t, int64(10), history.created[0].UserID)
+	require.Equal(t, int64(20), history.created[0].APIKeyID)
+	require.Equal(t, groupID, *history.created[0].GroupID)
+	require.Equal(t, service.PlatformOpenAI, history.created[0].Platform)
+	require.Equal(t, "video-a", history.created[0].Model)
+	require.Equal(t, 30, *history.created[0].RequestedDurationSeconds)
+	require.Nil(t, history.created[0].VideoDurationSeconds, "requested duration is not an observed output duration")
+	require.Nil(t, history.created[0].ActualCost, "acceptance is not proof of debit")
 	require.Empty(t, usage.logs, "accepting a task must not bill")
 	require.Equal(t, http.StatusNotFound, request(http.MethodGet, "/v1/videos/"+idA, "", nil, "21").Code)
 	require.Equal(t, 2, upstream.calls, "a different API key must not reach the upstream")
@@ -234,6 +247,7 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 	require.Len(t, usage.logs, 2, "polling and downloading must not charge twice")
 	require.Equal(t, []float64{1.5, 7.5}, usage.totals())
 	require.Equal(t, 30, *usage.logs[1].VideoDurationSeconds)
+	require.Len(t, history.created, 2, "status and content reads cannot create history entries")
 
 	for i := range accounts {
 		accounts[i].Credentials["openai_video_create_path"] = upstreamPath
@@ -259,6 +273,14 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 		})
 	}
 	createErr, createStatus = nil, 0
+	require.Len(t, history.created, 2, "rejected or ambiguous creates cannot fabricate accepted tasks")
+	history.err = fmt.Errorf("fixture history store unavailable")
+	beforeHistoryFailure := upstream.calls
+	acceptedWithoutHistory := request(http.MethodPost, createPath, "application/json", strings.NewReader(`{"model":"video-a","prompt":"test","seconds":30,"metadata":{"passthrough":"keep"}}`), "20")
+	require.Equal(t, http.StatusAccepted, acceptedWithoutHistory.Code, acceptedWithoutHistory.Body.String())
+	require.Equal(t, beforeHistoryFailure+1, upstream.calls, "a history outage must not replay a paid POST")
+	require.Len(t, usage.logs, 2)
+	history.err = nil
 	bindings.failPending = true
 	failed := request(http.MethodPost, createPath, "application/json", strings.NewReader(`{"model":"video-a","prompt":"test","seconds":30,"metadata":{"passthrough":"keep"}}`), "20")
 	require.Equal(t, http.StatusBadGateway, failed.Code)
