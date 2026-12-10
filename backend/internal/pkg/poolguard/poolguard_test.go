@@ -352,3 +352,175 @@ func TestAuthenticationTypeDoesNotOverrideContextMatcher(t *testing.T) {
 	require.NoError(t, body.Close())
 	require.False(t, got.Known)
 }
+
+func TestSharedAdmissionReleaseLostOutcomeAndBoundedExpiry(t *testing.T) {
+	srv := miniredis.RunT(t)
+	now := time.Now().Truncate(time.Millisecond)
+	srv.SetTime(now)
+	client := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	writer, reader := NewStore(client, "ledger"), NewStore(client, "ledger")
+	ctx := context.Background()
+	require.NoError(t, writer.Admit(ctx, 7, "one"))
+	require.NoError(t, writer.Admit(ctx, 7, "two"))
+	require.NoError(t, writer.SettleAdmission(ctx, 7, "one", false))
+	e, err := reader.Snapshot(ctx, 7, "generation", 5)
+	require.NoError(t, err)
+	require.False(t, e.Ready, "releasing one caller cannot erase another caller's admission")
+	require.Zero(t, e.Total)
+	require.NoError(t, writer.SettleAdmission(ctx, 7, "two", true))
+	e, err = reader.Snapshot(ctx, 7, "generation", 5)
+	require.NoError(t, err)
+	require.False(t, e.Ready, "a lost observation atomically replaces its intent with a gap")
+	srv.SetTime(now.Add(6 * time.Minute))
+	e, err = reader.Snapshot(ctx, 7, "generation", 5)
+	require.NoError(t, err)
+	require.True(t, e.Ready)
+	require.NoError(t, writer.Admit(ctx, 7, "abandoned"))
+	srv.SetTime(now.Add(66 * time.Minute))
+	e, err = reader.Snapshot(ctx, 7, "generation", 5)
+	require.NoError(t, err)
+	require.False(t, e.Ready, "an expired lease remains uncertainty for the selected window")
+	srv.SetTime(now.Add(72 * time.Minute))
+	e, err = reader.Snapshot(ctx, 7, "generation", 5)
+	require.NoError(t, err)
+	require.True(t, e.Ready)
+	e, err = reader.Snapshot(ctx, 7, "generation", 60)
+	require.NoError(t, err)
+	require.False(t, e.Ready)
+	srv.SetTime(now.Add(127 * time.Minute))
+	e, err = reader.Snapshot(ctx, 7, "generation", 60)
+	require.NoError(t, err)
+	require.True(t, e.Ready)
+	srv.FastForward(122 * time.Minute)
+	require.Empty(t, srv.Keys())
+}
+
+func TestSharedAdmissionCapacityOverflowRetainsAccountFence(t *testing.T) {
+	srv := miniredis.RunT(t)
+	now := time.Now().Truncate(time.Millisecond)
+	srv.SetTime(now)
+	client := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	store := NewStore(client, "ledger")
+	ctx := context.Background()
+	seed := make([]redis.Z, 10000)
+	for i := range seed {
+		seed[i] = redis.Z{Score: float64(now.Add(time.Hour).UnixMilli()), Member: fmt.Sprintf("pending-%d", i)}
+	}
+	key := store.key(7, "admission")
+	require.NoError(t, client.ZAdd(ctx, key+":pending", seed...).Err())
+	require.NoError(t, store.Admit(ctx, 7, "overflow"))
+	require.Equal(t, int64(10000), client.ZCard(ctx, key+":pending").Val())
+	// Even complete loss of retained members must not erase the overflow fence.
+	require.NoError(t, client.Del(ctx, key+":pending").Err())
+	e, err := store.Snapshot(ctx, 7, "generation", 5)
+	require.NoError(t, err)
+	require.False(t, e.Ready)
+	e, err = store.Snapshot(ctx, 8, "generation", 5)
+	require.NoError(t, err)
+	require.True(t, e.Ready, "admission overflow fences only its account")
+	srv.SetTime(now.Add(66 * time.Minute))
+	e, err = store.Snapshot(ctx, 7, "generation", 5)
+	require.NoError(t, err)
+	require.True(t, e.Ready)
+}
+
+func TestObserver401And403RequestExclusionMatrix(t *testing.T) {
+	for _, status := range []int{401, 403} {
+		for _, protocol := range []string{"messages", "responses", "chat", "gemini"} {
+			for _, stream := range []bool{false, true} {
+				for _, code := range []string{"invalid_argument", "context_length_exceeded", "content_policy_violation", "content_filter", "moderation_blocked", "safety_violation", "model_not_found", "unsupported_parameter", "SAFETY_VIOLATION"} {
+					for _, path := range []string{"error", "response.error"} {
+						for _, kind := range []string{"authentication_error", "permission_error"} {
+							t.Run(fmt.Sprintf("%d/%s/stream=%t/%s/%s/%s", status, protocol, stream, path, kind, code), func(t *testing.T) {
+								payload := fmt.Sprintf(`{"error":{"type":%q,"code":%q}}`, kind, code)
+								if path == "response.error" {
+									payload = `{"error":{"type":"authentication_error"},"response":` + payload + `}`
+								}
+								var got []Outcome
+								body := ObserveBody(io.NopCloser(strings.NewReader(payload)), context.Background(), status, stream, protocol, nil, func(out Outcome) { got = append(got, out) })
+								forwarded, err := io.ReadAll(body)
+								require.NoError(t, err)
+								require.NoError(t, body.Close())
+								require.Equal(t, payload, string(forwarded))
+								require.Equal(t, []Outcome{{}}, got)
+							})
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestObserverAuthenticationContextCredentialAndTruncationMatrix(t *testing.T) {
+	for _, status := range []int{401, 403} {
+		for _, tc := range []struct {
+			name, payload       string
+			partial, match      bool
+			credential, request bool
+		}{
+			{name: "ordinary", payload: `{"error":{"type":"forbidden"}}`},
+			{name: "generic_request", payload: `{"error":{"type":"invalid_request_error"}}`},
+			{name: "invalid_key", payload: `{"error":{"type":"invalid_request_error","code":"invalid_api_key"}}`, credential: true},
+			{name: "quota", payload: `{"error":{"type":"invalid_request_error","code":"insufficient_quota"}}`, credential: true},
+			{name: "balance", payload: `{"error":{"type":"invalid_request_error","code":"insufficient_balance"}}`, credential: true},
+			{name: "auth_type", payload: `{"error":{"type":"authentication_error"}}`, credential: true},
+			{name: "context_vetoes_key", payload: `{"error":{"type":"authentication_error","code":"invalid_api_key"}}`, match: true},
+			{name: "specific_request_type", payload: `{"error":{"type":"safety_violation"}}`, request: true},
+			{name: "truncated_request", payload: `{"error":{"type":"permission_error","code":"safety_violation"}}`, partial: true, match: true},
+			{name: "malformed_request", payload: `{"error":{"type":"permission_error","code":"safety_violation"}`, match: true},
+		} {
+			t.Run(fmt.Sprintf("%d/%s", status, tc.name), func(t *testing.T) {
+				var got []Outcome
+				matcherCalls := 0
+				body := ObserveBody(io.NopCloser(strings.NewReader(tc.payload)), context.Background(), status, false, "messages", func(int, []byte) bool {
+					matcherCalls++
+					return tc.match
+				}, func(out Outcome) { got = append(got, out) })
+				if tc.partial {
+					_, err := body.Read(make([]byte, len(tc.payload)))
+					require.NoError(t, err)
+				} else {
+					_, err := io.ReadAll(body)
+					require.NoError(t, err)
+				}
+				require.NoError(t, body.Close())
+				want := Outcome{}
+				invalid := tc.partial || tc.name == "malformed_request"
+				if !tc.request && ((status == 401 && (invalid || !tc.match)) || (status == 403 && tc.credential && !tc.match)) {
+					want = Outcome{true, true}
+				}
+				require.Equal(t, []Outcome{want}, got)
+				if status == 401 && invalid {
+					require.Zero(t, matcherCalls, "incomplete 401 evidence cannot override authentication")
+				}
+			})
+		}
+	}
+}
+
+func TestSnapshotAdmissionCompletionCannotExposeOldDenominator(t *testing.T) {
+	srv := miniredis.RunT(t)
+	srv.SetTime(time.Now())
+	client := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	writer := NewStore(client, "completion-race")
+	require.NoError(t, writer.Record(ctx, 7, "v", "failure", true, false, 5))
+	require.NoError(t, writer.Admit(ctx, 7, "success"))
+	reader := NewStore(&advancingSnapshotRedis{UniversalClient: client, advance: func() {
+		require.NoError(t, writer.Record(ctx, 7, "v", "success", false, false, 5))
+		require.NoError(t, writer.SettleAdmission(ctx, 7, "success", false))
+	}}, "completion-race")
+	e, err := reader.Snapshot(ctx, 7, "v", 5)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), e.Total)
+	require.False(t, e.Ready, "completion after count snapshot cannot reveal its stale denominator")
+	e, err = reader.Snapshot(ctx, 7, "v", 5)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), e.Total)
+	require.Equal(t, int64(1), e.Failures)
+	require.True(t, e.Ready)
+}

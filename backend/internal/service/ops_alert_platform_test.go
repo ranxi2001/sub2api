@@ -3,7 +3,6 @@
 package service
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -17,13 +16,11 @@ func TestOpsAlertPlatformTemplatePreview(t *testing.T) {
 		for _, custom := range []string{"", "<p>{{rule_name}}</p>"} {
 			preview, err := svc.PreviewTemplate(t.Context(), NotificationEmailPreviewInput{Event: NotificationEmailEventOpsAlert, Locale: locale, HTML: custom})
 			require.NoError(t, err)
-			require.Contains(t, preview.Subject, "DeepSeek")
-			require.NotContains(t, preview.Subject, "GPT")
-			require.Contains(t, preview.HTML, `<th scope="row" align="left">DeepSeek</th>`)
-			require.Contains(t, preview.HTML, "57.14%")
-			require.Contains(t, preview.HTML, "GPT/OpenAI")
-			require.Contains(t, preview.HTML, "Claude/Anthropic")
-			require.Less(t, strings.Index(preview.HTML, "57.14%"), strings.Index(preview.HTML, "GPT/OpenAI"))
+			require.Contains(t, preview.Subject, "GPT 标准组")
+			require.Contains(t, preview.HTML, "需要关注的账号与分组")
+			require.Contains(t, preview.HTML, "9.66%")
+			require.NotContains(t, preview.HTML, "57.14%")
+			require.NotContains(t, preview.HTML, "Error rate")
 		}
 	}
 }
