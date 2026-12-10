@@ -1325,6 +1325,11 @@ export default {
       modelCount: '{count} models',
       poolMode: 'Pool Mode',
       poolModeHint: 'Enable when upstream is an account pool; errors won\'t mark local account status',
+      poolErrorGuard: {
+        title: 'Error-rate threshold', threshold_percent: 'Pause at (%)', window_minutes: 'Window (minutes)', min_samples: 'Minimum samples',
+        hint: 'Once enough samples reach the threshold, mark this account as error and stop new scheduling in every group. HTTP outcomes are shared across nodes on this site, including recognized stream errors; client cancellations and explicit request errors are excluded. In-flight requests continue and passthrough requests are never replayed. Clear the error to start a fresh window. Native WebSocket is excluded.',
+        invalid: 'Use 0.01–100 percent (up to two decimal places), 1–60 whole minutes, and 2–10000 minimum samples.'
+      },
       poolModeInfo:
         'When enabled, upstream 429/403/401 errors will auto-retry without marking the account as rate-limited or errored. Suitable for upstream pointing to another sub2api instance.',
       poolModeRetryCount: 'Same-Account Retries',

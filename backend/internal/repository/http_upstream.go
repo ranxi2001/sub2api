@@ -8,11 +8,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
+	"github.com/redis/go-redis/v9"
 	"io"
 	"log/slog"
 	"net"
@@ -174,6 +176,7 @@ type OpenAIResponseHeaderTimeoutProvider interface {
 
 // 8. 账号并发数与连接池上限对应（账号隔离策略下）
 type httpUpstreamService struct {
+	poolGuard                           *accountPoolErrorGuard
 	upstreamRoutes                      *upstreamroute.Router
 	upstreamRoutesErr                   error
 	cfg                                 *config.Config                      // 全局配置
@@ -210,6 +213,12 @@ func ProvideHTTPUpstream(cfg *config.Config, settings *service.SettingService) s
 	// synchronously when it builds a client pool.
 	go settings.GetOpenAIResponseHeaderTimeoutCached(context.Background())
 	return newHTTPUpstream(cfg, settings)
+}
+
+func ProvideHTTPUpstreamWithPoolGuard(cfg *config.Config, settings *service.SettingService, db *sql.DB, rdb *redis.Client, accounts service.AccountRepository) service.HTTPUpstream {
+	up := ProvideHTTPUpstream(cfg, settings).(*httpUpstreamService)
+	up.poolGuard = newAccountPoolErrorGuard(db, rdb, cfg.Database.DBName, accounts)
+	return up
 }
 
 func newHTTPUpstream(cfg *config.Config, provider OpenAIResponseHeaderTimeoutProvider) service.HTTPUpstream {
@@ -257,6 +266,9 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 	if req != nil {
 		requestcapture.FromContext(req.Context()).BindAccount(accountID)
 		req = req.WithContext(requestcapture.WithAccount(req.Context(), accountID))
+		if s.poolGuard != nil {
+			req = req.WithContext(context.WithValue(req.Context(), poolGuardContextKey{}, s.poolGuard))
+		}
 	}
 	applyGrokCLIProxyHeaders(req)
 	if err := s.validateRequestHost(req); err != nil {
@@ -350,6 +362,9 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	if req != nil {
 		requestcapture.FromContext(req.Context()).BindAccount(accountID)
 		req = req.WithContext(requestcapture.WithAccount(req.Context(), accountID))
+		if s.poolGuard != nil {
+			req = req.WithContext(context.WithValue(req.Context(), poolGuardContextKey{}, s.poolGuard))
+		}
 	}
 	applyGrokCLIProxyHeaders(req)
 	upstreamProfile := service.HTTPUpstreamProfileDefault

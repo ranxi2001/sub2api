@@ -34,6 +34,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/poolguard"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
 
@@ -718,7 +719,8 @@ func (r *accountRepository) updateLockedAccount(
 	// switch instead of overwriting it with the caller's stale snapshot.
 	preserveErrorScheduling := account.Status == service.StatusError &&
 		((account.Platform == service.PlatformOpenAI && account.Type == service.AccountTypeOAuth) ||
-			(account.Type == service.AccountTypeAPIKey && account.ErrorMessage == service.UpstreamBalanceExhaustedError))
+			(account.Type == service.AccountTypeAPIKey && account.ErrorMessage == service.UpstreamBalanceExhaustedError) ||
+			strings.HasPrefix(account.ErrorMessage, "Pool error-rate threshold reached:"))
 	if account.Status == service.StatusError && !preserveErrorScheduling {
 		schedulable = false
 	}
@@ -985,6 +987,11 @@ func lockAndMergeAccountProbeExtra(
 		extra = preserveCommittedCodexUsage(extra, currentExtra)
 	}
 	extra = service.MergeExcelBPS403Marker(extra, currentExtra)
+	// A stale account edit must not reset the guard recovery generation.
+	delete(extra, poolguard.StateKey)
+	if state, ok := currentExtra[poolguard.StateKey]; ok {
+		extra[poolguard.StateKey] = state
+	}
 	// Isolation is server-owned. A normal save must use the latest value read
 	// under this row lock, including absence after a legitimate restoration.
 	// Never revive, erase or replace it from a client/service snapshot.
