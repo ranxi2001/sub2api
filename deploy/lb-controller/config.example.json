@@ -1,0 +1,10 @@
+{
+  "site_id": "demo-site",
+  "readiness_lb_confirmed": false,
+  "ssh_config": "/etc/sub2api-lb/ssh_config",
+  "drain_timeout_seconds": 300,
+  "nodes": [
+    {"id":"primary","name":"Primary","role":"full","region":"Region A","ssh":"site-primary","service":"sub2api.service","binary_path":"/opt/sub2api/sub2api","data_dir":"/opt/sub2api/data","config_path":"/opt/sub2api/data/config.yaml","health_url":"http://127.0.0.1:8080","arch":"amd64","env_files":[],"peers":[{"id":"gateway","ip":"10.0.0.2","port":8080}]},
+    {"id":"gateway","name":"Gateway","role":"gateway","region":"Region B","ssh":"site-gateway","service":"sub2api.service","binary_path":"/opt/sub2api/sub2api","data_dir":"/opt/sub2api/data","config_path":"/opt/sub2api/data/config.yaml","health_url":"http://127.0.0.1:8080","arch":"amd64","env_files":[],"peers":[{"id":"primary","ip":"10.0.0.1","port":8080}]}
+  ]
+}

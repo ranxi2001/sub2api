@@ -507,6 +507,7 @@ const routes: RouteRecordRaw[] = [
   },
 
   // ==================== Admin Routes ====================
+  { path: '/admin/load-balancer', name: 'AdminLoadBalancer', component: () => import('@/views/admin/LoadBalancerView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'loadBalancer.title', descriptionKey: 'loadBalancer.description' } },
   {
     path: '/admin',
     redirect: '/admin/dashboard'

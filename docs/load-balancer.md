@@ -1,0 +1,116 @@
+# Current-site load balancer control panel
+
+`/admin/load-balancer` provides node status, traffic drain/resume, rolling release
+upgrades, network connectivity, PostgreSQL/Redis health and durable task history.
+It manages the **current site's fixed inventory**. It does not manage another
+site's database or edit external DNS/LB weights.
+
+The application proxies authenticated, audited admin requests to a local Unix
+socket. A separate systemd controller performs bounded SSH operations using a
+root-owned inventory. Application or browser restarts do not stop a controller
+task. Controller restarts mark unfinished tasks **interrupted**; operators must
+reconcile the nodes then use the read-only task reconciliation action after all targets are healthy, ready, and no remote mutation lock is held. Until that succeeds, new mutations are blocked. No uncertain command is replayed.
+
+## Installation
+
+Install the files in `deploy/lb-controller/` to `/opt/sub2api-lb/`. The controller
+requires Python 3.10+, OpenSSH and a private state directory. Each managed node
+requires systemd, Python 3.10+, PyYAML, psycopg2 and `redis-cli`. Nodes must already
+run a release that advertises `X-Sub2API-Traffic-Control: 1` on `/health` before
+traffic or rolling upgrade actions are enabled. Bootstrap that release with the
+normal SSH deployment procedure.
+
+1. Create a dedicated `sub2api-lb` group and add the application's systemd service
+   user. Use a separate controller and inventory for each site.
+2. Install the sample inventory at `/etc/sub2api-lb/config.json`, owned by root,
+   mode 0600. Replace every placeholder. Specify the actual service, binary,
+   data directory, config path, literal local health address and architecture.
+   Include all effective systemd environment files in `env_files`, in precedence
+   order. For a pinned HA gateway set `migration_manifest` to its JSON pin file.
+3. Install a root-owned SSH config and key under `/etc/sub2api-lb/`; explicitly
+   enroll host keys. `StrictHostKeyChecking=yes` and `BatchMode=yes` are enforced.
+   SSH destinations come only from this inventory. If using the sample unit's
+   `ProtectHome=true`, keep SSH keys, known_hosts and config under `/etc/sub2api-lb`.
+   The SSH account must have permission to run the fixed worker as root. The
+   browser never receives these credentials or chooses a host/command.
+4. Install `sub2api-lb-controller.service`, then enable/start that service.
+   Give the application `SUB2API_LB_SOCKET=/run/sub2api-lb/controller.sock` in a
+   systemd drop-in and restart it to pick up the group and environment.
+5. Configure **every external load balancer** to check `/readyz`, including the
+   actual private bind address. `/health` remains liveness. A controller cannot
+   guarantee removal from an external LB that ignores readiness. Set
+   `readiness_lb_confirmed=true` in the root-owned inventory only after this
+   integration is verified; the default disables drain and upgrade.
+6. Open the panel and verify node names, roles, versions and dependency probes.
+   Peer TCP targets must be declared in the root inventory; they are not arbitrary
+   browser-provided probe destinations. Do not expose the controller socket as a
+   public HTTP service.
+
+The sample unit runs independently with 256 MiB MemoryMax. It never compiles code.
+It uses one site-wide task at a time plus a per-node service lock. Metrics refresh
+approximately every 15 seconds, with four bounded SSH workers. An unreachable
+node becomes stale/unavailable rather than retaining an actionable green status.
+
+## Drain and resume
+
+Maintenance is distinct from shutdown. A persistent `lb-maintenance` marker in
+the application's data directory withdraws `/readyz` and rejects new inference
+requests. Management endpoints remain available; existing SSE/WS handlers keep
+their contexts. The worker writes/removes the marker atomically and signals only
+the configured systemd main process. Nodes without the capability header never
+receive these signals.
+
+The controller verifies that another node is ready before draining. It waits for
+active business handlers to reach zero. At timeout it resumes the node and stops
+the task; it does not force-kill long requests. Administrative drain survives an
+application restart until explicitly resumed. Resume does not cancel a real
+process shutdown. Network partition and LB propagation can still interrupt users;
+this is not a zero-downtime guarantee.
+
+## Upgrades and recovery
+
+Only stable releases from `ranxi2001/sub2api` are accepted. A task pins the release
+commit and GitHub asset SHA-256 once; each node's architecture chooses a matching
+archive. All selected nodes prepare and validate the new binary before any drain.
+The node's current binary must also match an available official release so the
+worker can prefetch and verify a recovery artifact. Existing production binaries
+are not copied as backups.
+
+Before traffic changes the target binary runs `-check-migrations`, the existing
+read-only application validator. Pending or incompatible migrations block the
+rollout. Apply and assess such migrations in a separate reviewed deployment;
+this panel never performs automatic database promotion, cache flushes, schema
+rollback or unsafe downgrade.
+
+Gateways are upgraded before full nodes, one node at a time. Installation holds
+a node lock, rechecks the original binary digest, drains, stops the exact service,
+updates a configured migration-manifest binary pin, atomically swaps the binary,
+and starts the service. Health, database, Redis, running commit/hash and readiness
+must pass before traffic is restored and the next node proceeds. The maintenance
+marker stays present across the restart so a newly started process is not admitted
+before verification.
+
+On failure, the controller stops the rollout and tries the prefetched official
+old artifact, checks schema compatibility, restores the binary pin, verifies
+health and resumes traffic. If recovery cannot be verified, the task clearly
+requires manual recovery and leaves subsequent nodes untouched. Cancellation is
+honored at safe boundaries; an in-progress install/recovery is allowed to finish.
+Task IDs are idempotent; a duplicate ID with a different payload is rejected.
+
+## Measurement boundaries
+
+- Active requests are currently running inference handlers, including streaming
+  and WebSocket handlers. QPS/errors are bounded recent completion log counts;
+  truncated samples are labeled. They are not billing/SLA measurements.
+- HTTP probe duration, node-to-database/Redis round trips and configured peer TCP
+  handshake times are separate. None is advertised as model TTFT or bandwidth.
+- PostgreSQL shows current database connections, lock waits, role and age of the
+  last replay. Replay age alone does not measure replication byte lag on an idle
+  replica. No query text, passwords or customer data are returned.
+- Redis counters belong to the whole connected instance; shared instances may
+  appear on multiple node cards. Hit rate and evictions are cumulative counters.
+- Initial host metrics need two observations for CPU/network rate calculations.
+
+Deployment inventory is trusted root configuration. Verify it when changing site
+roles, database failover, bind addresses, service environment or storage mounts.
+A healthy page is not evidence that a node has received real inference traffic.

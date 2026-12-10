@@ -871,6 +871,12 @@ func registerSystemRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	system := admin.Group("/system")
 	{
 		system.GET("/version", h.Admin.System.GetVersion)
+		system.GET("/load-balancer", h.Admin.System.LoadBalancerState)
+		system.GET("/load-balancer/releases", h.Admin.System.LoadBalancerReleases)
+		system.POST("/load-balancer/refresh", h.Admin.System.LoadBalancerRefresh)
+		system.POST("/load-balancer/tasks", h.Admin.System.LoadBalancerAction)
+		system.POST("/load-balancer/tasks/:id/cancel", h.Admin.System.LoadBalancerCancel)
+		system.POST("/load-balancer/tasks/:id/reconcile", h.Admin.System.LoadBalancerReconcile)
 		system.GET("/mihomo", h.Admin.System.GetMihomo)
 		system.POST("/mihomo", h.Admin.System.ManageMihomo)
 		system.PUT("/mihomo/download-mode", h.Admin.System.SetMihomoDownloadMode)

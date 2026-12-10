@@ -1,3 +1,4 @@
+import loadBalancer from './loadBalancer'
 import connectHub from './connectHub'
 import billing from './billing'
 import imageUsage from './imageUsage'
@@ -55,6 +56,7 @@ import autoConfig from './autoConfig'
 import errorInsights from './errorInsights'
 
 export default {
+  loadBalancer,
   connectHub,
   billing,
   errorInsights,
