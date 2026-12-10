@@ -120,6 +120,10 @@ jobs:
         if: matrix.shard == 0
         working-directory: backend
         run: go test -race -tags=unit ./internal/payment/provider -run '^TestBinanceReceiptCache' -count=1 -v -timeout=2m
+      - name: System update recovery regressions with race detection
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go test -race -tags=unit ./internal/service ./internal/handler/admin -run '^Test(UpdateService(StatusDuringOperation|RequiresRestartBeforeNextMutation|PendingRestartPrecedesReleaseLookup)|SystemHandler(GetVersionIncludesLiveUpdateStatus|.*SurvivesClientDisconnect))$' -count=1 -v -timeout=5m
       - name: Upload unit test timings
         if: always()
         uses: actions/upload-artifact@v4
