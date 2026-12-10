@@ -144,7 +144,7 @@ func (w *GeminiChatResponseWriter) Finish() {
 	header.Del("Content-Length")
 	out, status := geminiBodyFromChatResponse(status, body, w.model)
 	if status >= 400 && w.Status() < 400 {
-		w.conversionErr = errors.New("Gemini upstream response conversion failed")
+		w.conversionErr = errors.New("gemini upstream response conversion failed")
 	}
 	header.Set("Content-Type", "application/json; charset=utf-8")
 	w.ResponseWriter.WriteHeader(status)

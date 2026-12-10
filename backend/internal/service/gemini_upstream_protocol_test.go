@@ -202,3 +202,42 @@ func TestGeminiUpstreamModelsUseConfiguredProtocol(t *testing.T) {
 		require.Equal(t, APIProtocolAdaptive, a.GeminiUpstreamProtocol())
 	}
 }
+
+func TestGeminiUpstreamAdaptiveOnlyEndpoint(t *testing.T) {
+	for _, protocol := range []string{APIProtocolGemini, APIProtocolChatCompletions, APIProtocolResponses, APIProtocolAnthropic} {
+		t.Run(protocol, func(t *testing.T) {
+			upstream := &geminiBridgeUpstream{}
+			cfg := rawChatCompletionsTestConfig()
+			svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+			svc.upstreamBridge = &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+			account := geminiBridgeAccount(APIProtocolAdaptive)
+			account.Credentials["api_base_urls"] = map[string]any{protocol: "https://selected.example/prefix"}
+			// A stale legacy base must not win over the only enabled protocol URL.
+			account.Credentials["base_url"] = "https://stale.example"
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", "/v1beta/models/gemini-public:generateContent", nil)
+			result, err := svc.ForwardNative(context.Background(), c, account, "gemini-public", "generateContent", false, []byte(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`))
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			require.Len(t, upstream.requests, 1)
+			require.Equal(t, "selected.example", upstream.lastReq.URL.Host)
+			require.Equal(t, APIProtocolAdaptive, account.GeminiUpstreamProtocol())
+			require.Equal(t, PlatformGemini, account.Platform)
+			require.Equal(t, 16, result.Usage.InputTokens)
+			require.Equal(t, 4, result.Usage.CacheReadInputTokens)
+		})
+	}
+}
+
+func TestGeminiUpstreamResponseWriterInvalidSuccess(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	writer := NewGeminiChatResponseWriter(c.Writer, "gemini-fixture")
+	writer.Header().Set("Content-Type", "application/json")
+	_, err := writer.Write([]byte(`{"unexpected":"not a completion"}`))
+	require.NoError(t, err)
+	writer.Finish()
+	require.Error(t, writer.Err())
+	require.Equal(t, 502, rec.Code)
+	require.Equal(t, "INTERNAL", gjson.Get(rec.Body.String(), "error.status").String())
+}

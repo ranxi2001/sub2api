@@ -150,7 +150,7 @@ func (s *GeminiMessagesCompatService) forwardGeminiCompatible(ctx context.Contex
 		}
 	}
 	if s.upstreamBridge == nil {
-		return nil, fmt.Errorf("Gemini upstream protocol bridge is not configured")
+		return nil, fmt.Errorf("gemini upstream protocol bridge is not configured")
 	}
 	var result *OpenAIForwardResult
 	var err error
