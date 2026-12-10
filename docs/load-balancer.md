@@ -5,6 +5,9 @@ upgrades, network connectivity, PostgreSQL/Redis health and durable task history
 It manages the **current site's fixed inventory**. It does not manage another
 site's database or edit external DNS/LB weights.
 
+When `SUB2API_LB_SOCKET` is configured, legacy single-node update, rollback and
+restart actions are rejected to prevent racing the cluster controller.
+
 The application proxies authenticated, audited admin requests to a local Unix
 socket. A separate systemd controller performs bounded SSH operations using a
 root-owned inventory. Application or browser restarts do not stop a controller

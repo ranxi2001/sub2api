@@ -78,3 +78,12 @@ func proxyLoadBalancer(c *gin.Context, path string) {
 	}
 	c.Data(res.StatusCode, "application/json", data)
 }
+
+// Prevent the legacy single-process installer from racing the site controller.
+func requireStandaloneUpdater(c *gin.Context) bool {
+	if os.Getenv("SUB2API_LB_SOCKET") != "" {
+		response.Error(c, http.StatusConflict, "Use the load balancer panel for this managed site")
+		return false
+	}
+	return true
+}

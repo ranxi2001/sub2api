@@ -51,3 +51,18 @@ func TestLoadBalancerForwardsOnlyFixedPathsOverUnixSocket(t *testing.T) {
 	require.Equal(t, 202, out.Code)
 	require.Contains(t, out.Body.String(), "fixture")
 }
+
+func TestManagedSiteRejectsRacingSingleNodeUpdater(t *testing.T) {
+	t.Setenv("SUB2API_LB_SOCKET", "/run/sub2api-lb/controller.sock")
+	r := gin.New()
+	h := &SystemHandler{}
+	r.POST("/update", h.PerformUpdate)
+	r.POST("/rollback", h.Rollback)
+	r.POST("/restart", h.RestartService)
+	for _, path := range []string{"/update", "/rollback", "/restart"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(`{}`)))
+		require.Equal(t, 409, w.Code)
+		require.Contains(t, w.Body.String(), "load balancer panel")
+	}
+}
