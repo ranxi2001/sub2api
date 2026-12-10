@@ -54,7 +54,7 @@ func (g *accountPoolErrorGuard) load(ctx context.Context, id int64) (poolGuardAc
 		return a, nil
 	}
 	var raw, state []byte
-	err := g.db.QueryRowContext(ctx, `SELECT COALESCE(credentials->'pool_error_guard','{}'), COALESCE(extra->'pool_error_guard_state','{}') FROM accounts WHERE id=$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type IN ('apikey','bedrock') AND credentials->'pool_mode'='true'::jsonb`, id).Scan(&raw, &state)
+	err := g.db.QueryRowContext(ctx, `SELECT COALESCE(credentials->'pool_error_guard','{}'), COALESCE(extra->'pool_error_guard_state','{}') FROM accounts WHERE id=$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type='apikey' AND credentials->'pool_mode'='true'::jsonb`, id).Scan(&raw, &state)
 	if err != nil && err != sql.ErrNoRows {
 		return a, err
 	}
@@ -118,7 +118,7 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 		gap := g.gaps[id]
 		delete(g.gaps, id)
 		g.mu.Unlock()
-		if err := g.store.Record(writeCtx, id, a.version, event, out.Failed, gap); err != nil {
+		if err := g.store.Record(writeCtx, id, a.version, event, out.Failed, gap, a.policy.WindowMinutes); err != nil {
 			g.gap(id)
 			return
 		}
@@ -150,7 +150,7 @@ func (g *accountPoolErrorGuard) pause(ctx context.Context, id int64, a poolGuard
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE accounts SET status='error',error_message=$2,extra=jsonb_set(COALESCE(extra,'{}'),'{pool_error_guard_state}',$3::jsonb),updated_at=NOW() WHERE id=$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type IN ('apikey','bedrock') AND credentials->'pool_mode'='true'::jsonb AND credentials->'pool_error_guard'=$4::jsonb AND COALESCE(extra->'pool_error_guard_state','{}')=$5::jsonb`, id, message, string(state), a.raw, a.state)
+	res, err := tx.ExecContext(ctx, `UPDATE accounts SET status='error',error_message=$2,extra=jsonb_set(COALESCE(extra,'{}'),'{pool_error_guard_state}',$3::jsonb),updated_at=NOW() WHERE id=$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type='apikey' AND credentials->'pool_mode'='true'::jsonb AND credentials->'pool_error_guard'=$4::jsonb AND COALESCE(extra->'pool_error_guard_state','{}')=$5::jsonb`, id, message, string(state), a.raw, a.state)
 	if err != nil {
 		return err
 	}

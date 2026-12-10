@@ -33,7 +33,7 @@ if ARGV[3]=='1' then redis.call('SET',KEYS[3],ms,'PX',3660000) end
 if ARGV[1]~='' then
  local added=redis.call('ZADD',KEYS[1],'NX',ms,ARGV[1])
  if added==1 and ARGV[2]=='1' then redis.call('ZADD',KEYS[2],ms,ARGV[1]) end
- for i=1,2 do redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',ms-3600000) end
+ for i=1,2 do redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf','('..(ms-tonumber(ARGV[4]))) end
  local count=redis.call('ZCARD',KEYS[1])
  if count>10000 then
   local dropped=redis.call('ZRANGE',KEYS[1],0,count-10001)
@@ -46,7 +46,7 @@ if ARGV[1]~='' then
 end
 return 1`
 
-func (s *Store) Record(ctx context.Context, account int64, version, id string, failed, gap bool) error {
+func (s *Store) Record(ctx context.Context, account int64, version, id string, failed, gap bool, windowMinutes ...int) error {
 	if s == nil || s.Redis == nil {
 		return fmt.Errorf("pool error evidence unavailable")
 	}
@@ -58,7 +58,14 @@ func (s *Store) Record(ctx context.Context, account int64, version, id string, f
 	if gap {
 		g = "1"
 	}
-	return s.Redis.Eval(ctx, recordLua, []string{k, k + ":failed", k + ":gap"}, id, f, g).Err()
+	minutes := 60
+	if len(windowMinutes) > 0 {
+		minutes = windowMinutes[0]
+	}
+	if minutes < 1 || minutes > 60 {
+		return fmt.Errorf("invalid pool error window")
+	}
+	return s.Redis.Eval(ctx, recordLua, []string{k, k + ":failed", k + ":gap"}, id, f, g, minutes*60000).Err()
 }
 
 const snapshotLua = `

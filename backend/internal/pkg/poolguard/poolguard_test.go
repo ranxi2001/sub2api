@@ -97,3 +97,22 @@ func TestObserverPreservesPayloadAndFinalOutcome(t *testing.T) {
 	require.NoError(t, b.Close())
 	require.False(t, result.Known)
 }
+
+func TestSharedStorePrunesSelectedWindowBeforeCapacity(t *testing.T) {
+	srv := miniredis.RunT(t)
+	now := time.Now()
+	srv.SetTime(now)
+	client := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	defer func() { _ = client.Close() }()
+	s := NewStore(client, "fixture")
+	ctx := context.Background()
+	require.NoError(t, s.Record(ctx, 1, "v", "expired", true, false, 5))
+	srv.SetTime(now.Add(6 * time.Minute))
+	require.NoError(t, s.Record(ctx, 1, "v", "fresh", false, false, 5))
+	require.Equal(t, int64(1), client.ZCard(ctx, s.key(1, "v")).Val())
+	e, err := s.Snapshot(ctx, 1, "v", 5)
+	require.NoError(t, err)
+	require.True(t, e.Ready)
+	require.Equal(t, int64(1), e.Total)
+	require.Zero(t, e.Failures)
+}
