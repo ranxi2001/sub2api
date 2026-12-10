@@ -68,7 +68,8 @@ jobs:
   unit-test:
     needs: changes
     if: needs.changes.outputs['unit-test'] == 'true'
-    runs-on: ubuntu-latest
+    # Keep native Redis provisioning on the noble apt layout covered by CI fixtures.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -120,6 +121,10 @@ jobs:
         if: matrix.shard == 0
         working-directory: backend
         run: go test -race -tags=unit ./internal/payment/provider -run '^TestBinanceReceiptCache' -count=1 -v -timeout=2m
+      - name: System update recovery regressions with race detection
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go test -race -tags=unit ./internal/service ./internal/handler/admin -run '^Test(UpdateService(StatusDuringOperation|RequiresRestartBeforeNextMutation|PendingRestartPrecedesReleaseLookup)|SystemHandler(GetVersionIncludesLiveUpdateStatus|.*SurvivesClientDisconnect))$' -count=1 -v -timeout=5m
       - name: Upload unit test timings
         if: always()
         uses: actions/upload-artifact@v4
@@ -132,7 +137,8 @@ jobs:
   integration-test:
     needs: changes
     if: needs.changes.outputs['integration-test'] == 'true'
-    runs-on: ubuntu-latest
+    # Match unit-test: ubuntu-latest may move to an incompatible apt source layout.
+    runs-on: ubuntu-24.04
     # Full suite plus Anthropic evidence needs time for cache finalization.
     timeout-minutes: 60
     env:
