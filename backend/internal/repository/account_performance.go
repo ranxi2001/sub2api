@@ -16,8 +16,9 @@ import (
 )
 
 type accountPerformanceRepository struct {
-	db      *sql.DB
-	display *accountPerformanceDisplayCache
+	poolGuard *accountPoolErrorGuard
+	db        *sql.DB
+	display   *accountPerformanceDisplayCache
 }
 
 func NewAccountPerformanceRepository(db *sql.DB, rdb *redis.Client, cfg *config.Config) service.AccountPerformanceRepository {
@@ -371,4 +372,12 @@ func (r *accountPerformanceRepository) Events(ctx context.Context, id int64) ([]
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+func ProvideAccountPerformanceRepository(db *sql.DB, rdb *redis.Client, cfg *config.Config, accounts service.AccountRepository) service.AccountPerformanceRepository {
+	repository := NewAccountPerformanceRepository(db, rdb, cfg)
+	if r, ok := repository.(*accountPerformanceRepository); ok {
+		r.poolGuard = newAccountPoolErrorGuard(db, rdb, cfg.Database.DBName, accounts)
+	}
+	return repository
 }

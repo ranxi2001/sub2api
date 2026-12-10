@@ -88,7 +88,7 @@ var ProviderSet = wire.NewSet(
 	NewAdminGroupRepository,
 	NewCompositeModelRouteRepository,
 	NewAccountRepository,
-	NewAccountPerformanceRepository,
+	ProvideAccountPerformanceRepository,
 	NewAdminAccountRepository,
 	NewAccountOpsRepository,
 	NewOpenAIOAuthReauthRepository,

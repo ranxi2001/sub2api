@@ -34,13 +34,15 @@ type poolGuardAccount struct {
 // Collector reuses the native HTTP transport and account scheduler outbox.
 // Work is bounded; incomplete evidence cannot produce a new automatic shutdown.
 type accountPoolErrorGuard struct {
-	db       *sql.DB
-	store    *poolguard.Store
-	accounts service.AccountRepository
-	mu       sync.Mutex
-	cache    map[int64]poolGuardAccount
-	gaps     map[int64]bool
-	slots    chan struct{}
+	db          *sql.DB
+	store       *poolguard.Store
+	accounts    service.AccountRepository
+	mu          sync.Mutex
+	cache       map[int64]poolGuardAccount
+	gaps        map[int64]bool
+	slots       chan struct{}
+	collectOnly bool
+	cursor      int64
 }
 
 func newAccountPoolErrorGuard(db *sql.DB, rdb *redis.Client, database string, accounts service.AccountRepository) *accountPoolErrorGuard {
@@ -127,7 +129,7 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 			g.gap(id)
 			return
 		}
-		if !a.policy.Breached(e) {
+		if g.collectOnly || !a.policy.Breached(e) {
 			return
 		}
 		if err = g.pause(writeCtx, id, a, e); err != nil {
@@ -219,4 +221,69 @@ func poolGuardProtocol(req *http.Request) string {
 		protocol = "gemini"
 	}
 	return protocol
+}
+
+// Reuse the existing background-job lifecycle, but keep account pool settings,
+// states and audit independent from performance-monitor configuration.
+func (r *accountPerformanceRepository) RunPoolErrorGuards(ctx context.Context) {
+	if r.poolGuard == nil {
+		return
+	}
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		r.poolGuard.evaluate(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+func (g *accountPoolErrorGuard) evaluate(parent context.Context) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	rows, err := g.db.QueryContext(ctx, `SELECT id FROM accounts WHERE id>$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type='apikey' AND credentials->'pool_mode'='true'::jsonb AND credentials->'pool_error_guard'->'enabled'='true'::jsonb ORDER BY id LIMIT 200`, g.cursor)
+	if err != nil {
+		slog.Warn("pool error-rate policy scan unavailable")
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			break
+		}
+		ids = append(ids, id)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	_ = rows.Close()
+	if err != nil {
+		return
+	}
+	if len(ids) == 0 {
+		g.cursor = 0
+		return
+	}
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
+		g.cursor = id
+		a, err := g.load(ctx, id)
+		if err != nil || !a.policy.Enabled {
+			continue
+		}
+		evidence, err := g.store.Snapshot(ctx, id, a.version, a.policy.WindowMinutes)
+		if err == nil && a.policy.Breached(evidence) {
+			if err = g.pause(ctx, id, a, evidence); err != nil {
+				slog.Warn("pool error-rate periodic pause failed", "account_id", id)
+			}
+		}
+	}
+	if len(ids) < 200 {
+		g.cursor = 0
+	}
 }

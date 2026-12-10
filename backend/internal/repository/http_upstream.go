@@ -222,6 +222,7 @@ func ProvideHTTPUpstreamWithPoolGuard(cfg *config.Config, settings *service.Sett
 		return upstream
 	}
 	up.poolGuard = newAccountPoolErrorGuard(db, rdb, cfg.Database.DBName, accounts)
+	up.poolGuard.collectOnly = !cfg.RunsBackgroundJobs()
 	return up
 }
 

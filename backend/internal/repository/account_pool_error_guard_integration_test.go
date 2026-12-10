@@ -29,6 +29,7 @@ func TestPoolGuardPostgresSharedPauseAndExplicitRecovery(t *testing.T) {
 	repo := newAccountRepositoryWithSQL(testEntClient(t), integrationDB, nil)
 	first := newAccountPoolErrorGuard(integrationDB, rdb, "fixture", repo)
 	second := newAccountPoolErrorGuard(integrationDB, rdb, "fixture", repo)
+	second.collectOnly = true
 	for i := 0; i < 19; i++ {
 		g := first
 		if i%2 == 0 {
@@ -46,6 +47,7 @@ func TestPoolGuardPostgresSharedPauseAndExplicitRecovery(t *testing.T) {
 	done := second.begin(ctx, id)
 	require.NotNil(t, done)
 	done(poolguard.Outcome{Known: true, Failed: false})
+	first.evaluate(ctx) // only the gateway received the threshold-crossing response
 	a, err = repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, service.StatusError, a.Status)
