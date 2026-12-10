@@ -324,7 +324,6 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		atomic.StoreInt64(&entry.lastUsed, time.Now().UnixNano())
 		return nil, err
 	}
-	s.recordOpenAIHTTP2Success(profile, entry.protocolMode, entry.proxyKey)
 	if bpsTrace != nil && bpsTrace.NegotiatedHTTP2() {
 		resp.Body = &bpsFeedbackBody{ReadCloser: resp.Body, trace: bpsTrace, failed: func(err error) {
 			s.recordBPSHTTP2Failure(req.Context(), entry.proxyKey, bpsTrace, err)
@@ -425,7 +424,6 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 		return nil, err
 	}
 
-	s.recordOpenAIHTTP2Success(upstreamProfile, entry.protocolMode, entry.proxyKey)
 	s.trackOpenAIHTTP2ReadFailures(resp, req, upstreamProfile, entry)
 	resp.Body = wrapTrackedBody(resp.Body, func() {
 		atomic.AddInt64(&entry.inFlight, -1)
@@ -436,16 +434,43 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 }
 
 func (s *httpUpstreamService) trackOpenAIHTTP2ReadFailures(resp *http.Response, req *http.Request, profile service.HTTPUpstreamProfile, entry *upstreamClientEntry) {
-	if s == nil || resp == nil || resp.Body == nil || req == nil || entry == nil ||
+	if s == nil || resp == nil || req == nil || entry == nil ||
 		profile != service.HTTPUpstreamProfileOpenAI || entry.protocolMode != upstreamProtocolModeOpenAIH2 {
 		return
 	}
+	if openAIHTTP2ResponseBodyIsEmpty(resp) {
+		if req.Context().Err() == nil {
+			s.recordOpenAIHTTP2Success(profile, entry.protocolMode, entry.proxyKey)
+		}
+		return
+	}
+	if resp.Body == nil {
+		return
+	}
 	ctx := req.Context()
-	resp.Body = &openAIHTTP2FeedbackBody{ReadCloser: resp.Body, onReadError: func(err error) {
-		if ctx.Err() == nil {
+	resp.Body = &openAIHTTP2FeedbackBody{ReadCloser: resp.Body, onReadDone: func(err error) {
+		if ctx.Err() != nil {
+			return
+		}
+		if errors.Is(err, io.EOF) {
+			s.recordOpenAIHTTP2Success(profile, entry.protocolMode, entry.proxyKey)
+		} else {
 			s.recordOpenAIHTTP2Failure(profile, entry.protocolMode, entry.proxyKey, err)
 		}
 	}}
+}
+
+func openAIHTTP2ResponseBodyIsEmpty(resp *http.Response) bool {
+	if resp == nil {
+		return false
+	}
+	if resp.Body == nil || resp.Body == http.NoBody {
+		return true
+	}
+	if body, ok := resp.Body.(*cancelOnCloseBody); ok {
+		return body.ReadCloser == nil || body.ReadCloser == http.NoBody
+	}
+	return false
 }
 
 // doUpstreamRequest owns cancellation for one attempt, without cancelling the
@@ -1755,16 +1780,29 @@ type trackedBody struct {
 
 type openAIHTTP2FeedbackBody struct {
 	io.ReadCloser
-	once        sync.Once
-	onReadError func(error)
+	once       sync.Once
+	onReadDone func(error)
 }
 
 func (b *openAIHTTP2FeedbackBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if err != nil && !errors.Is(err, io.EOF) && b.onReadError != nil {
-		b.once.Do(func() { b.onReadError(err) })
+	if err != nil {
+		// Only a complete body is success. Headers, partial reads and errors
+		// must preserve the window for subsequent H2 compatibility failures.
+		b.once.Do(func() {
+			if b.onReadDone != nil {
+				b.onReadDone(err)
+			}
+		})
 	}
 	return n, err
+}
+
+func (b *openAIHTTP2FeedbackBody) Close() error {
+	// Close can unblock an active Read. An abandoned body is neither success
+	// nor a proxy failure, regardless of the error that Read then returns.
+	b.once.Do(func() {})
+	return b.ReadCloser.Close()
 }
 
 // Close 关闭响应体并执行回调

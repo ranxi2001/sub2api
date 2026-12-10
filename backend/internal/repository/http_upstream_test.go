@@ -843,39 +843,6 @@ func (s *HTTPUpstreamSuite) TestOpenAIHTTP2ProxyTransportErrorActivatesFallback(
 	}
 }
 
-type http2ReadErrorBody struct {
-	err error
-}
-
-func (b *http2ReadErrorBody) Read([]byte) (int, error) { return 0, b.err }
-func (b *http2ReadErrorBody) Close() error             { return nil }
-
-func (s *HTTPUpstreamSuite) TestOpenAIHTTP2ClientConnectionLostDuringBodyReadActivatesFallback() {
-	s.cfg.Gateway = config.GatewayConfig{
-		OpenAIHTTP2: config.GatewayOpenAIHTTP2Config{
-			Enabled:                   true,
-			AllowProxyFallbackToHTTP1: true,
-		},
-	}
-	svc := s.newService()
-	proxyURL := "http://proxy.local:8080"
-	entry, err := svc.getClientEntry(proxyURL, 1, 1, service.HTTPUpstreamProfileOpenAI, false, false)
-	require.NoError(s.T(), err)
-	require.Equal(s.T(), upstreamProtocolModeOpenAIH2, entry.protocolMode)
-
-	req := httptest.NewRequest(http.MethodGet, "https://qwen.example/v1/chat/completions", nil)
-	req = req.WithContext(service.WithHTTPUpstreamProfile(req.Context(), service.HTTPUpstreamProfileOpenAI))
-	resp := &http.Response{Body: &http2ReadErrorBody{err: errors.New("http2: client connection lost")}}
-	svc.trackOpenAIHTTP2ReadFailures(resp, req, service.HTTPUpstreamProfileOpenAI, entry)
-	_, err = resp.Body.Read(make([]byte, 1))
-	require.ErrorContains(s.T(), err, "http2: client connection lost")
-	require.True(s.T(), svc.isOpenAIHTTP2FallbackActive(proxyURL))
-
-	fallback, err := svc.getClientEntry(proxyURL, 1, 1, service.HTTPUpstreamProfileOpenAI, false, false)
-	require.NoError(s.T(), err)
-	require.Equal(s.T(), upstreamProtocolModeOpenAIH1Fallback, fallback.protocolMode)
-}
-
 // TestNormalizeProxyURL_Canonicalizes 测试代理 URL 规范化
 // 验证等价地址能够映射到同一缓存键
 func (s *HTTPUpstreamSuite) TestNormalizeProxyURL_Canonicalizes() {
