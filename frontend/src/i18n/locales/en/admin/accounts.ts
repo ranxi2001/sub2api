@@ -1969,6 +1969,7 @@ export default {
                   }
                 },      // Gemini specific (platform-wide)
       gemini: {
+    upstreamProtocol: { title: 'Upstream protocol', hint: 'Keep the Gemini platform while translating requests and responses for your upstream. Bridged protocols do not support explicit caching, Google-hosted tools or generated media.', adaptiveHint: 'Enter only supported protocol URLs. Prefer the inbound protocol, then Chat Completions, Responses, Messages and Gemini. A blank URL disables that protocol. Bridged countTokens is a local estimate.' },
         helpButton: 'Help',
         helpDialog: {
           title: 'Gemini Usage Guide',

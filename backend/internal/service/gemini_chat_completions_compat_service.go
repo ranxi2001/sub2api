@@ -30,6 +30,9 @@ func (s *GeminiMessagesCompatService) ForwardAsChatCompletions(
 	account *Account,
 	body []byte,
 ) (*ForwardResult, error) {
+	if account.UsesGeminiUpstreamBridge() {
+		return s.forwardGeminiCompatible(ctx, c, account, body, APIProtocolChatCompletions)
+	}
 	if err := account.ValidateInitialProxy(); err != nil {
 		return nil, err
 	}

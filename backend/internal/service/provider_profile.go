@@ -303,6 +303,9 @@ func (a *Account) defaultProviderBaseURL(protocol string) string {
 
 // providerSupportsProtocol 报告账号所在供应商在其 account_mode 下是否提供该协议的原生端点。
 func (a *Account) providerSupportsProtocol(protocol string) bool {
+	if a.UsesGeminiUpstreamBridge() {
+		return a.GeminiUpstreamProtocol() == APIProtocolAdaptive && a.geminiProtocolBaseURL(protocol) != "" || protocol == a.GeminiUpstreamProtocol()
+	}
 	if protocol == APIProtocolResponses && a.QwenSessionCacheEnabled() {
 		return true
 	}
@@ -321,6 +324,9 @@ func (a *Account) routesByModel() bool {
 // 原生端点"的转发、Responses 能力标记与本地 token 估算逻辑；按模型分流的聚合
 // 平台由 protocol_rules 决定协议，走 routesByModel 分支。
 func (a *Account) RoutesProtocolByInbound() bool {
+	if a.UsesGeminiUpstreamBridge() {
+		return true
+	}
 	profile := a.providerProfile()
 	return profile != nil && profile.Routing != ProviderRoutingByModel
 }
