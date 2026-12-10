@@ -62,6 +62,12 @@ func TestOpsAlertDigestUsesTriggerRateAndCurrentReport(t *testing.T) {
 	require.NotContains(t, preview.Text, "This email was sent")
 	if dir := os.Getenv("OPS_ALERT_EVIDENCE_DIR"); dir != "" {
 		require.NoError(t, os.MkdirAll(dir, 0700))
+		// Capture the actual previous renderers with synthetic data for comparison.
+		legacy := opsAlertPlatformResult{available: true, rows: []OpsAlertPlatformStats{{Platform: "openai", Succeeded: 1, Failed: 22, Unknown: 406}}}
+		_, legacyTable := legacy.summary(rule, window, "en")
+		legacyHTML := notificationEmailCard("#9a3412", "Operations alert", legacyTable+opsAlertErrorInsightsHTML(data, window, "en")+buildOpsAlertEmailBody(rule, event))
+		legacyHTML = strings.ReplaceAll(legacyHTML, "{{site_name}}", "Synthetic site")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "ops-alert-before.html"), []byte(legacyHTML), 0600))
 		for suffix, value := range map[string]string{".html": preview.HTML, ".txt": preview.Text, ".subject.txt": preview.Subject} {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "ops-alert-digest"+suffix), []byte(value), 0600))
 		}
