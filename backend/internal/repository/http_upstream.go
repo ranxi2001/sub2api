@@ -315,7 +315,9 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 	}
 	resp, err := doWithOpenAIPreRequestRetry(client, req, proxyURL, profile)
 	if err != nil {
-		s.recordOpenAIHTTP2Failure(profile, entry.protocolMode, entry.proxyKey, err)
+		if req != nil && req.Context().Err() == nil {
+			s.recordOpenAIHTTP2Failure(profile, entry.protocolMode, entry.proxyKey, err)
+		}
 		s.recordBPSHTTP2Failure(req.Context(), entry.proxyKey, bpsTrace, err)
 		// 请求失败，立即减少计数
 		atomic.AddInt64(&entry.inFlight, -1)
@@ -328,6 +330,7 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 			s.recordBPSHTTP2Failure(req.Context(), entry.proxyKey, bpsTrace, err)
 		}}
 	}
+	s.trackOpenAIHTTP2ReadFailures(resp, req, profile, entry)
 
 	// 包装响应体，在关闭时自动减少计数并更新时间戳
 	// 这确保了流式响应（如 SSE）在完全读取前不会被淘汰
@@ -413,18 +416,36 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	client = httpClientWithUpstreamPolicies(client, s.wrapUpstreamRequestCompression)
 	resp, err := doWithOpenAIPreRequestRetry(client, req, proxyURL, upstreamProfile)
 	if err != nil {
+		if req != nil && req.Context().Err() == nil {
+			s.recordOpenAIHTTP2Failure(upstreamProfile, entry.protocolMode, entry.proxyKey, err)
+		}
 		atomic.AddInt64(&entry.inFlight, -1)
 		atomic.StoreInt64(&entry.lastUsed, time.Now().UnixNano())
 		slog.Debug("tls_fingerprint_request_failed", "account_id", accountID, "error", err)
 		return nil, err
 	}
 
+	s.recordOpenAIHTTP2Success(upstreamProfile, entry.protocolMode, entry.proxyKey)
+	s.trackOpenAIHTTP2ReadFailures(resp, req, upstreamProfile, entry)
 	resp.Body = wrapTrackedBody(resp.Body, func() {
 		atomic.AddInt64(&entry.inFlight, -1)
 		atomic.StoreInt64(&entry.lastUsed, time.Now().UnixNano())
 	})
 
 	return resp, nil
+}
+
+func (s *httpUpstreamService) trackOpenAIHTTP2ReadFailures(resp *http.Response, req *http.Request, profile service.HTTPUpstreamProfile, entry *upstreamClientEntry) {
+	if s == nil || resp == nil || resp.Body == nil || req == nil || entry == nil ||
+		profile != service.HTTPUpstreamProfileOpenAI || entry.protocolMode != upstreamProtocolModeOpenAIH2 {
+		return
+	}
+	ctx := req.Context()
+	resp.Body = &openAIHTTP2FeedbackBody{ReadCloser: resp.Body, onReadError: func(err error) {
+		if ctx.Err() == nil {
+			s.recordOpenAIHTTP2Failure(profile, entry.protocolMode, entry.proxyKey, err)
+		}
+	}}
 }
 
 // doUpstreamRequest owns cancellation for one attempt, without cancelling the
@@ -1324,6 +1345,7 @@ func isOpenAIHTTP2CompatibilityError(err error) bool {
 	markers := []string{
 		"alpn",
 		"no application protocol",
+		"client connection lost",
 		"protocol error",
 		"stream error",
 		"goaway",
@@ -1380,7 +1402,14 @@ func (s *httpUpstreamService) recordOpenAIHTTP2Failure(profile service.HTTPUpstr
 		return
 	}
 	state := s.getOrCreateOpenAIHTTP2FallbackState(proxyKey)
-	activated, until := state.recordFailure(time.Now(), settings.fallbackErrorThreshold, settings.fallbackWindow, settings.fallbackTTL)
+	threshold := settings.fallbackErrorThreshold
+	if strings.Contains(strings.ToLower(err.Error()), "http2: client connection lost") {
+		// A lost HTTP/2 connection is a concrete transport failure, not a
+		// protocol negotiation error. One occurrence is enough to stop sending
+		// subsequent requests over the affected proxy's shared H2 connection.
+		threshold = 1
+	}
+	activated, until := state.recordFailure(time.Now(), threshold, settings.fallbackWindow, settings.fallbackTTL)
 	if activated {
 		slog.Warn("openai_http2_proxy_fallback_activated",
 			"proxy", safeUpstreamPoolID(proxyKey),
@@ -1722,6 +1751,20 @@ type trackedBody struct {
 	io.ReadCloser // 原始响应体
 	once          sync.Once
 	onClose       func() // 关闭时的回调函数
+}
+
+type openAIHTTP2FeedbackBody struct {
+	io.ReadCloser
+	once        sync.Once
+	onReadError func(error)
+}
+
+func (b *openAIHTTP2FeedbackBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && b.onReadError != nil {
+		b.once.Do(func() { b.onReadError(err) })
+	}
+	return n, err
 }
 
 // Close 关闭响应体并执行回调
