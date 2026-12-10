@@ -217,8 +217,10 @@ type geminiPendingCall struct {
 }
 
 type geminiToolAccum struct {
-	name string
-	args string
+	id        string
+	signature string
+	name      string
+	args      string
 }
 
 func geminiContentToChatMessages(role string, parts gjson.Result, pending *[]geminiPendingCall) []any {
@@ -238,24 +240,45 @@ func geminiContentToChatMessages(role string, parts gjson.Result, pending *[]gem
 		}
 		if call := geminiObject(part, "functionCall", "function_call"); call.Exists() {
 			name := strings.TrimSpace(call.Get("name").String())
-			id := fmt.Sprintf("call_%s_%d", sanitizeToolID(name), len(*pending))
+			id := strings.TrimSpace(call.Get("id").String())
+			if id == "" {
+				id = fmt.Sprintf("call_%s_%d", sanitizeToolID(name), len(*pending))
+			}
 			*pending = append(*pending, geminiPendingCall{name: name, id: id})
 			args := "{}"
 			if raw := strings.TrimSpace(call.Get("args").Raw); raw != "" && raw != "null" {
 				args = raw
 			}
-			toolCalls = append(toolCalls, map[string]any{
+			toolCall := map[string]any{
 				"id":   id,
 				"type": "function",
 				"function": map[string]any{
 					"name":      name,
 					"arguments": args,
 				},
-			})
+			}
+			signature := part.Get("thoughtSignature").String()
+			if signature == "" {
+				signature = part.Get("thought_signature").String()
+			}
+			if signature != "" {
+				toolCall["extra_content"] = map[string]any{"google": map[string]any{"thought_signature": signature}}
+			}
+			toolCalls = append(toolCalls, toolCall)
 		}
 		if resp := geminiObject(part, "functionResponse", "function_response"); resp.Exists() {
 			name := strings.TrimSpace(resp.Get("name").String())
-			id := takeGeminiCallID(pending, name)
+			id := strings.TrimSpace(resp.Get("id").String())
+			if id == "" {
+				id = takeGeminiCallID(pending, name)
+			} else {
+				for i := range *pending {
+					if (*pending)[i].id == id {
+						(*pending)[i].used = true
+						break
+					}
+				}
+			}
 			content := geminiFunctionResponseContent(resp.Get("response"))
 			toolMessages = append(toolMessages, map[string]any{
 				"role":         "tool",
@@ -769,9 +792,7 @@ func geminiCandidatesFromChoices(choices []ChatChoice) []any {
 					args = map[string]any{"raw": raw}
 				}
 			}
-			parts = append(parts, map[string]any{
-				"functionCall": map[string]any{"name": name, "args": args},
-			})
+			parts = append(parts, geminiToolPart(call.ID, name, args, geminiChatToolSignature(call.ExtraContent)))
 		}
 		if len(parts) == 0 {
 			parts = append(parts, map[string]any{"text": ""})
@@ -903,6 +924,12 @@ func (t *GeminiSSETranslator) translateLine(line string) []byte {
 			if name := strings.TrimSpace(call.Function.Name); name != "" {
 				acc.name = name
 			}
+			if call.ID != "" {
+				acc.id = call.ID
+			}
+			if signature := geminiChatToolSignature(call.ExtraContent); signature != "" {
+				acc.signature = signature
+			}
 			acc.args += call.Function.Arguments
 		}
 		if choice.FinishReason != nil && *choice.FinishReason != "" {
@@ -927,7 +954,7 @@ func (t *GeminiSSETranslator) translateLine(line string) []byte {
 						args = map[string]any{"raw": raw}
 					}
 				}
-				parts = append(parts, map[string]any{"functionCall": map[string]any{"name": acc.name, "args": args}})
+				parts = append(parts, geminiToolPart(acc.id, acc.name, args, acc.signature))
 			}
 			if len(parts) == 0 {
 				parts = append(parts, map[string]any{"text": ""})
@@ -1087,4 +1114,20 @@ func firstJSONString(body []byte, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func geminiChatToolSignature(extra json.RawMessage) string {
+	return gjson.GetBytes(extra, "google.thought_signature").String()
+}
+
+func geminiToolPart(id, name string, args map[string]any, signature string) map[string]any {
+	call := map[string]any{"name": name, "args": args}
+	if id != "" {
+		call["id"] = id
+	}
+	part := map[string]any{"functionCall": call}
+	if signature != "" {
+		part["thoughtSignature"] = signature
+	}
+	return part
 }

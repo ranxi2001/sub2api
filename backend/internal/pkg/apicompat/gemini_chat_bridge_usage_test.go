@@ -3,6 +3,7 @@ package apicompat
 import (
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"strings"
 	"testing"
 )
 
@@ -24,4 +25,32 @@ func TestGeminiChatBridgeReasoningAndCacheUsage(t *testing.T) {
 	require.Contains(t, string(output), `"thought":true`)
 	require.Contains(t, string(output), `"thoughtsTokenCount":5`)
 	require.NotContains(t, string(output), `"finishReason":"STOP"`)
+}
+
+func TestGeminiChatBridgeToolIdentityAndSignature(t *testing.T) {
+	request := []byte(`{"contents":[{"role":"model","parts":[{"functionCall":{"id":"call-a","name":"lookup","args":{"id":1}},"thoughtSignature":"fixture-signature-a"},{"functionCall":{"id":"call-b","name":"lookup","args":{"id":2}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call-b","name":"lookup","response":{"result":2}}},{"functionResponse":{"id":"call-a","name":"lookup","response":{"result":1}}}]}]}`)
+	chat, err := GeminiGenerateContentToChatCompletions("gemini-fixture", request, false)
+	require.NoError(t, err)
+	require.Equal(t, "call-a", gjson.GetBytes(chat, "messages.0.tool_calls.0.id").String())
+	require.Equal(t, "fixture-signature-a", gjson.GetBytes(chat, "messages.0.tool_calls.0.extra_content.google.thought_signature").String())
+	require.Equal(t, "call-b", gjson.GetBytes(chat, "messages.1.tool_call_id").String())
+	require.Equal(t, "call-a", gjson.GetBytes(chat, "messages.2.tool_call_id").String())
+	response := []byte(`{"choices":[{"index":0,"message":{"tool_calls":[{"id":"call-a","type":"function","function":{"name":"lookup","arguments":"{}"},"extra_content":{"google":{"thought_signature":"fixture-signature-a"}}}]},"finish_reason":"tool_calls"}]}`)
+	gemini, err := ChatCompletionsJSONToGemini(response, "gemini-fixture")
+	require.NoError(t, err)
+	require.Equal(t, "call-a", gjson.GetBytes(gemini, "candidates.0.content.parts.0.functionCall.id").String())
+	require.Equal(t, "fixture-signature-a", gjson.GetBytes(gemini, "candidates.0.content.parts.0.thoughtSignature").String())
+}
+
+func TestGeminiChatBridgeStreamToolSignaturesStayWithCandidates(t *testing.T) {
+	translator := NewGeminiSSETranslator("gemini-fixture")
+	wire := "data: " + `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call-a","function":{"name":"lookup","arguments":"{"},"extra_content":{"google":{"thought_signature":"sig-a"}}}]}},{"index":1,"delta":{"tool_calls":[{"index":0,"id":"call-b","function":{"name":"lookup","arguments":"{}"}}]}}]}` + "\n\ndata: " + `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]},"finish_reason":"tool_calls"},{"index":1,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n"
+	var out []byte
+	for _, b := range []byte(wire) {
+		out = append(out, translator.Push([]byte{b})...)
+	}
+	require.Contains(t, string(out), `"id":"call-a"`)
+	require.Contains(t, string(out), `"id":"call-b"`)
+	require.Equal(t, 1, strings.Count(string(out), `"thoughtSignature":"sig-a"`))
+	require.NotContains(t, string(out), "skip_thought_signature_validator")
 }

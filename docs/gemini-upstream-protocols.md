@@ -22,7 +22,7 @@ Gemini 平台 API Key 账号可选择 `gemini`（默认）、`chat_completions`�
 
 ## 能力与限制
 
-- 支持文本、内联图片输入、函数调用及结果、结构化输出，以及流式/非流式响应。缓存命中和思考 Token 字段按上游实际返回映射；不伪造思考签名或不存在的用量。
+- 支持文本、内联图片输入、函数调用及结果、结构化输出，以及流式/非流式响应。缓存命中和思考 Token 字段按上游实际返回映射；Chat Completions 的工具 ID 与 `extra_content.google.thought_signature` 会与 Gemini 的 `functionCall.id` / `thoughtSignature` 双向透传；未提供签名时不伪造，Responses / Messages 不保证承载这些供应商扩展。
 - 转换路径上的 `countTokens` 使用已有本地文本估算，不是供应商 Tokenizer 结果，不用于推理扣费；模型同步使用选定协议的模型列表。管理后台连接测试检查一个解析后的端点，不遍历所有已填协议。
 - Gemini 原生显式缓存仅对固定原生协议账号开放。转换路径拒绝 `cachedContent`、显式 `safetySettings`、Google 托管工具、Files 引用、代码执行内容以及生成图片/音视频；内联媒体仅支持图片。自动模式选中原生端点时保留原生能力，显式缓存的账号绑定仍要求固定原生协议。
 - 协议转换不能恢复供应商没有返回的原生元数据。普通函数工具不等于 Google Search、代码执行等托管工具。兼容分支的 Responses 请求要求客户端提供完整历史，不支持 `previous_response_id` / `conversation` 续链；自动模式选中原生 Gemini 时仍使用原有续链。切换协议后应开始新会话。
