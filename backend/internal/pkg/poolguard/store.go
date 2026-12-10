@@ -29,16 +29,20 @@ func (s *Store) key(account int64, version string) string {
 const recordLua = `
 local now=redis.call('TIME')
 local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
-if ARGV[3]=='1' then redis.call('SET',KEYS[2],ms,'PX',3660000) end
+if ARGV[3]=='1' then redis.call('SET',KEYS[3],ms,'PX',3660000) end
 if ARGV[1]~='' then
- redis.call('ZADD',KEYS[1],'NX',ms,ARGV[1]..':'..ARGV[2])
- redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ms-3600000)
+ local added=redis.call('ZADD',KEYS[1],'NX',ms,ARGV[1])
+ if added==1 and ARGV[2]=='1' then redis.call('ZADD',KEYS[2],ms,ARGV[1]) end
+ for i=1,2 do redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',ms-3600000) end
  local count=redis.call('ZCARD',KEYS[1])
  if count>10000 then
+  local dropped=redis.call('ZRANGE',KEYS[1],0,count-10001)
+  for _,id in ipairs(dropped) do redis.call('ZREM',KEYS[2],id) end
   redis.call('ZREMRANGEBYRANK',KEYS[1],0,count-10001)
-  redis.call('SET',KEYS[2],ms,'PX',3660000)
+  redis.call('SET',KEYS[3],ms,'PX',3660000)
  end
  redis.call('PEXPIRE',KEYS[1],3660000)
+ redis.call('PEXPIRE',KEYS[2],3660000)
 end
 return 1`
 
@@ -54,18 +58,17 @@ func (s *Store) Record(ctx context.Context, account int64, version, id string, f
 	if gap {
 		g = "1"
 	}
-	return s.Redis.Eval(ctx, recordLua, []string{k, k + ":gap"}, id, f, g).Err()
+	return s.Redis.Eval(ctx, recordLua, []string{k, k + ":failed", k + ":gap"}, id, f, g).Err()
 }
 
 const snapshotLua = `
 local now=redis.call('TIME')
 local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
 local lo=ms-tonumber(ARGV[1])
-local gap=tonumber(redis.call('GET',KEYS[2]) or '0')
-local rows=redis.call('ZRANGEBYSCORE',KEYS[1],lo,ms)
-local failed=0
-for _,v in ipairs(rows) do if string.sub(v,-2)==':1' then failed=failed+1 end end
-return {#rows,failed,gap>=lo and 0 or 1,lo,ms}`
+local gap=tonumber(redis.call('GET',KEYS[3]) or '0')
+local total=redis.call('ZCOUNT',KEYS[1],lo,ms)
+local failed=redis.call('ZCOUNT',KEYS[2],lo,ms)
+return {total,failed,gap>=lo and 0 or 1,lo,ms}`
 
 func (s *Store) Snapshot(ctx context.Context, account int64, version string, minutes int) (Evidence, error) {
 	var e Evidence
@@ -73,7 +76,7 @@ func (s *Store) Snapshot(ctx context.Context, account int64, version string, min
 		return e, fmt.Errorf("pool error evidence unavailable")
 	}
 	k := s.key(account, version)
-	v, err := s.Redis.Eval(ctx, snapshotLua, []string{k, k + ":gap"}, int64(time.Duration(minutes)*time.Minute/time.Millisecond)).Slice()
+	v, err := s.Redis.Eval(ctx, snapshotLua, []string{k, k + ":failed", k + ":gap"}, int64(time.Duration(minutes)*time.Minute/time.Millisecond)).Slice()
 	if err != nil {
 		return e, err
 	}

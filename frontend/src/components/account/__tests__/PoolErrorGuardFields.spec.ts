@@ -1,3 +1,7 @@
+import { createPinia } from 'pinia'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { describe, it, expect } from 'vitest'
@@ -35,10 +39,6 @@ describe('Pool error-rate account controls', () => {
   })
 })
 
-import { createPinia } from 'pinia'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 it('keeps new pool notices independent and shares dismissal across entry points and reloads', async () => {
   localStorage.clear()
   const pinia = createPinia()

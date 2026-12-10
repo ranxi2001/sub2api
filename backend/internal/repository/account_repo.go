@@ -36,6 +36,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/poolguard"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -990,7 +991,18 @@ func lockAndMergeAccountProbeExtra(
 	// A stale account edit must not reset the guard recovery generation.
 	delete(extra, poolguard.StateKey)
 	if state, ok := currentExtra[poolguard.StateKey]; ok {
+		if extra == nil {
+			extra = make(map[string]any)
+		}
 		extra[poolguard.StateKey] = state
+	}
+	// Replacing an upstream identity or editing its policy starts a new epoch.
+	// Changing A -> B -> A cannot revive A's previous failure window.
+	if !identityUnchanged && (account.Credentials[poolguard.CredentialKey] != nil || currentExtra[poolguard.StateKey] != nil) {
+		if extra == nil {
+			extra = make(map[string]any)
+		}
+		extra[poolguard.StateKey] = map[string]any{"generation": uuid.NewString(), "reset_at": time.Now().UTC()}
 	}
 	// Isolation is server-owned. A normal save must use the latest value read
 	// under this row lock, including absence after a legitimate restoration.
