@@ -34,3 +34,29 @@ describe('Pool error-rate account controls', () => {
     w.unmount()
   })
 })
+
+import { createPinia } from 'pinia'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
+it('keeps new pool notices independent and shares dismissal across entry points and reloads', async () => {
+  localStorage.clear()
+  const pinia = createPinia()
+  const store = useNewFeatureNoticeStore(pinia)
+  store.dismiss(71, NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorThreshold)
+  const make = (p = pinia) => mount(Fields, { props: { modelValue: readPoolErrorGuard(), userId: 71 }, global: {
+    plugins: [p, createI18n({ legacy: false, locale: 'en', messages: { en } })]
+  } })
+  const a = make(), b = make()
+  expect(a.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  await a.get('[data-testid="new-feature-badge"]').trigger('click')
+  expect(b.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  a.unmount(); b.unmount()
+  const c = make(createPinia())
+  expect(c.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'pool-followup-fixture', userId: 71 }, global: {
+    plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en } })]
+  } })
+  expect(future.find('button').exists()).toBe(true)
+  c.unmount(); future.unmount()
+})

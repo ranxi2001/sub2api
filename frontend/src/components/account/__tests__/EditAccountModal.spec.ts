@@ -4474,3 +4474,25 @@ describe('EditAccountModal ollama_cloud regressions', () => {
     wrapper.unmount()
   })
 })
+
+describe('EditAccountModal pool error-rate policy', () => {
+  beforeEach(() => {
+    resetPlatformCatalog()
+    authIsSimpleMode.value = true
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+  })
+  it('loads, validates and saves the policy through the existing account form', async () => {
+    const account = buildAccount()
+    account.credentials.pool_mode = true
+    account.credentials.pool_error_guard = { enabled: true, threshold_percent: 90, window_minutes: 5, min_samples: 20 }
+    updateAccountMock.mockResolvedValue(account)
+    const w = mountModal(account)
+    await flushPromises()
+    expect(w.find('[data-testid="pool-error-guard"]').exists()).toBe(true)
+    await w.get('[data-testid="pool-guard-threshold_percent"]').setValue('95')
+    await w.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledWith(1, expect.objectContaining({ credentials: expect.objectContaining({ pool_mode: true, pool_error_guard: { enabled: true, threshold_percent: 95, window_minutes: 5, min_samples: 20 } }) }))
+  })
+})
