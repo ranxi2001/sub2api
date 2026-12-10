@@ -124,6 +124,7 @@ func openAIImagesSSEErrorStatus(errType, code string) int {
 	case strings.Contains(errType, "invalid_request"),
 		errType == "image_generation_user_error",
 		code == "moderation_blocked",
+		code == "contentfilter", strings.Contains(code, "content_filter"),
 		strings.Contains(code, "content_policy"),
 		strings.Contains(code, "policy_violation"),
 		strings.Contains(code, "safety_violation"):
@@ -638,7 +639,10 @@ func openAIImagesUpstreamErrorFromSSEPayload(payload []byte) *OpenAIImagesUpstre
 	}
 	switch gjson.GetBytes(payload, "type").String() {
 	case "error":
-		return openAIImagesUpstreamErrorFromGJSON(gjson.GetBytes(payload, "error"), "")
+		if nested := gjson.GetBytes(payload, "error"); nested.IsObject() {
+			return openAIImagesUpstreamErrorFromGJSON(nested, "")
+		}
+		return openAIImagesUpstreamErrorFromGJSON(gjson.ParseBytes(payload), "")
 	case "response.failed":
 		response := gjson.GetBytes(payload, "response")
 		return openAIImagesUpstreamErrorFromGJSON(response.Get("error"), response.Get("id").String())
@@ -648,6 +652,11 @@ func openAIImagesUpstreamErrorFromSSEPayload(payload []byte) *OpenAIImagesUpstre
 		// 且不触发 failover。这里把它显式建模为可重试的上游错误，使其能换账号重试。
 		return openAIImagesIncompleteUpstreamError(gjson.GetBytes(payload, "response"))
 	default:
+		// Compatible Images providers also emit {"error":{...}} without a
+		// top-level type, or with an image_generation.error event type.
+		if nested := gjson.GetBytes(payload, "error"); nested.IsObject() {
+			return openAIImagesUpstreamErrorFromGJSON(nested, "")
+		}
 		return nil
 	}
 }

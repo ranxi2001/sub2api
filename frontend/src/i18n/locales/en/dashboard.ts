@@ -438,6 +438,8 @@ export default {
     title: 'Usage Records',
     description: 'View and analyze your API usage history',
     costDetails: 'Cost Breakdown',
+    imageSafetyRejected: 'Generation failed · Safety rejection',
+    imageGenerationFailed: 'Generation failed',
     tokenDetails: 'Token Breakdown',
     cacheTtlOverriddenHint: 'Cache TTL Override enabled',
     cacheTtlOverriddenLabel: 'TTL Override',

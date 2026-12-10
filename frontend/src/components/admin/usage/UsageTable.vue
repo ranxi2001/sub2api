@@ -226,6 +226,10 @@
         </template>
 
         <template #cell-cost="{ row }">
+          <span v-if="row.image_failure_reason" data-testid="image-failure-status"
+            class="mb-1 block text-xs font-medium text-red-600 dark:text-red-400">
+            {{ t(row.image_failure_reason === 'safety_rejected' ? 'usage.imageSafetyRejected' : 'usage.imageGenerationFailed') }}
+          </span>
           <button type="button" class="group relative text-left text-sm focus-visible:outline focus-visible:outline-primary-500"
             :aria-label="t('usage.costDetails')" :aria-expanded="tooltipVisible && tooltipData === row"
             @mouseenter="!isMobile && showTooltip($event, row)"

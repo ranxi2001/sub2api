@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -970,6 +971,17 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 	if parsed.Stream && isEventStreamResponse(resp.Header) {
 		streamUsage, streamCount, streamSizes, ttft, err := s.handleOpenAIImagesStreamingResponse(resp, c, startTime, nil)
 		if err != nil {
+			var imageErr *OpenAIImagesUpstreamError
+			if errors.As(err, &imageErr) {
+				// HTTP 200 only started the stream; retain the terminal outcome for
+				// Ops and the handler without rewriting or replaying the response.
+				setOpsUpstreamError(c, resp.StatusCode, imageErr.Message, "")
+				MarkOpsStreamErrorValue(c, OpsStreamError{
+					ErrType: imageErr.clientErrorType(), Code: imageErr.Code, Message: imageErr.Message,
+					IntendedStatus: imageErr.clientStatusCode(), CountTowardsSLA: true,
+					RequestScoped: IsOpenAIImagesSafetyRefusal(imageErr),
+				})
+			}
 			if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, resp.Header.Get("x-request-id"), err); handled {
 				err = resetErr
 			}
@@ -1249,13 +1261,10 @@ func (s *OpenAIGatewayService) handleOpenAIImagesStreamingResponse(
 	var sseData openAISSEDataAccumulator
 	var streamErr error
 	finish := func() error {
-		if direct == nil {
-			return nil
-		}
 		if streamErr != nil {
 			return streamErr
 		}
-		if !seenSSEData || imageCounter.Count() == 0 {
+		if imageCounter.Count() == 0 {
 			return newOpenAIUpstreamStreamReadError(ErrOpenAIUpstreamStreamTruncated)
 		}
 		return nil
@@ -1275,7 +1284,15 @@ func (s *OpenAIGatewayService) handleOpenAIImagesStreamingResponse(
 		}
 		mergeOpenAIUsage(&usage, dataBytes)
 		imageCounter.AddSSEData(dataBytes)
-		if direct == nil || string(dataBytes) == "[DONE]" {
+		if string(dataBytes) == "[DONE]" {
+			return
+		}
+		// API-key passthrough already forwarded these bytes, but must still
+		// propagate a terminal upstream rejection instead of recording success.
+		if direct == nil {
+			if upstreamErr := openAIImagesUpstreamErrorFromSSEPayload(dataBytes); upstreamErr != nil {
+				streamErr = upstreamErr
+			}
 			return
 		}
 		if directUsage, ok := codexDirectImagesUsage(dataBytes); ok {
@@ -1388,6 +1405,10 @@ func (s *OpenAIGatewayService) handleOpenAIImagesStreamingResponse(
 				}
 				processSSEData(buildOpenAIImagesStreamCompletedPayload(openAIImagesStreamPrefix(direct)+".completed", result, direct.ResponseFormat, createdAt, eventUsage))
 			}
+			return
+		}
+		if upstreamErr := openAIImagesUpstreamErrorFromSSEPayload(body); upstreamErr != nil {
+			streamErr = upstreamErr
 			return
 		}
 		mergeOpenAIUsage(&usage, body)

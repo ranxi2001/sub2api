@@ -31,6 +31,8 @@ import zhLatencyObservability from '@/i18n/locales/zh/latencyObservability'
 let locale: 'en' | 'zh' = 'en'
 const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
   en: {
+    'usage.imageSafetyRejected': enDashboard.usage.imageSafetyRejected,
+    'usage.imageGenerationFailed': enDashboard.usage.imageGenerationFailed,
     'requestTiming.eventShort': enTiming.eventShort,
     'requestTiming.semanticShort': enTiming.semanticShort,
     'requestTiming.textShort': enTiming.textShort,
@@ -51,6 +53,8 @@ const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
     'admin.usage.longContextPricingTooltip': en.usage.longContextPricingTooltip,
   },
   zh: {
+    'usage.imageSafetyRejected': zhDashboard.usage.imageSafetyRejected,
+    'usage.imageGenerationFailed': zhDashboard.usage.imageGenerationFailed,
     'requestTiming.eventShort': zhTiming.eventShort,
     'requestTiming.semanticShort': zhTiming.semanticShort,
     'requestTiming.textShort': zhTiming.textShort,
@@ -190,6 +194,31 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it.each(['en', 'zh'] as const)('shows verified image failure without treating every zero charge as failure (%s)', (language) => {
+    locale = language
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [
+          { ...baseImageRow, request_id: 'refused', image_count: 0, actual_cost: 0, total_cost: 0, image_failure_reason: 'safety_rejected' },
+          { ...baseImageRow, request_id: 'failed', image_count: 0, actual_cost: 0, total_cost: 0, image_failure_reason: 'request_failed' },
+          { ...baseImageRow, request_id: 'unknown', image_count: 0, actual_cost: 0, total_cost: 0 },
+        ], loading: false, columns: [],
+      },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      expect(wrapper.findAll('[data-testid="image-failure-status"]')).toHaveLength(2)
+      const messages = language === 'zh' ? zhDashboard.usage : enDashboard.usage
+      expect(wrapper.find('[data-request-id="refused"]').text()).toContain(messages.imageSafetyRejected)
+      expect(wrapper.find('[data-request-id="failed"]').text()).toContain(messages.imageGenerationFailed)
+      expect(wrapper.find('[data-request-id="unknown"] [data-testid="image-failure-status"]').exists()).toBe(false)
+      expect(wrapper.find('[data-request-id="refused"]').text()).toContain('$0.000000')
+    } finally {
+      wrapper.unmount()
+      locale = 'en'
+    }
+  })
+
   it('shows the two OpenAI cache-write buckets without Anthropic lifetime labels', async () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', cache_creation_tokens: 2399, cache_creation_30m_tokens: 9, cache_creation_12h_tokens: 2390 }
     const wrapper = mount(UsageTable, {
