@@ -218,6 +218,8 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 	require.Equal(t, idB, history.created[1].TaskID)
 	require.Equal(t, int64(10), history.created[0].UserID)
 	require.Equal(t, int64(20), history.created[0].APIKeyID)
+	require.Equal(t, groupID, *history.created[0].GroupID)
+	require.Equal(t, service.PlatformOpenAI, history.created[0].Platform)
 	require.Equal(t, "video-a", history.created[0].Model)
 	require.Equal(t, 30, *history.created[0].RequestedDurationSeconds)
 	require.Nil(t, history.created[0].VideoDurationSeconds, "requested duration is not an observed output duration")

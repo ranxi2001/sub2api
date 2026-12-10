@@ -28,8 +28,14 @@ func (h *OpenAIGatewayHandler) rememberVideoTask(c *gin.Context, endpoint servic
 	if err != nil {
 		created = time.Now()
 	}
+	for _, secret := range []string{key.Key, account.GetCredential("api_key"), account.GetCredential("access_token")} {
+		if secret != "" {
+			model = strings.ReplaceAll(model, secret, "[redacted]")
+		}
+	}
+	model = service.VideoTaskPublicText(model)
 	task := service.VideoTask{ID: uuid.NewString(), TaskID: taskID, UserID: key.UserID, APIKeyID: key.ID,
-		AccountID: account.ID, Model: model, Protocol: string(endpoint), Endpoint: GetInboundEndpoint(c),
+		AccountID: account.ID, GroupID: key.GroupID, Platform: account.Platform, Model: model, Protocol: string(endpoint), Endpoint: GetInboundEndpoint(c),
 		Status: "submitted", CreatedAt: created.UTC()}
 	prompt := info.Prompt
 	for _, secret := range []string{key.Key, account.GetCredential("api_key"), account.GetCredential("access_token")} {

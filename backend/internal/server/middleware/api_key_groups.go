@@ -97,6 +97,17 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if target, ok := c.Get("security_penalty.original_group_id"); ok && target != nil {
 		return key, nil
 	}
+	// This capability comes only from the owner-authenticated panel's stored
+	// task, never from an HTTP header. Keep async lookups on their original
+	// authorized group instead of selecting a new cheapest group without a model.
+	if groupID, _, ok := service.VideoTaskOwnerRoute(c.Request.Context(), key); ok && groupID != nil {
+		pinned, pinErr := keys.PinAPIKeyGroup(c.Request.Context(), key, *groupID)
+		if pinErr != nil {
+			AbortWithError(c, http.StatusForbidden, "VIDEO_TASK_GROUP_UNAVAILABLE", "Video task group is unavailable")
+			return nil, pinErr
+		}
+		return pinned, nil
+	}
 	if len(key.ConfiguredGroupIDs()) < 2 || isMultiGroupBillingInfoRequest(c, key) || IsGatewayUsagePath(c.Request.URL.Path) || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) {
 		return key, nil
 	}

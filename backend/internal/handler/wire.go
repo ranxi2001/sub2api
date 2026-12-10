@@ -300,7 +300,7 @@ var ProviderSet = wire.NewSet(
 	NewMCPOAuthHandler,
 	NewAPIKeyHandler,
 	NewUsageHandler,
-	NewVideoTaskHandler,
+	ProvideVideoTaskHandler,
 	ratelimit.NewRateLimiter,
 	NewUsageRecordsHandler,
 	NewRedeemHandler,

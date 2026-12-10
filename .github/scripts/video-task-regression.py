@@ -63,7 +63,7 @@ def main():
         marker in text for marker in ("expected: 401", "actual  : 404", "video task metadata must be behind the session boundary")
     ) or any(marker in text for marker in ("[build failed]", "panic:")):
         raise SystemExit("RED requires the missing session-protected HTTP route assertion; compilation/infrastructure failure is not RED")
-    green = ["go", "test", "-p=2", "-tags=unit", "./internal/server/routes", "./internal/handler",
+    green = ["go", "test", "-race", "-p=2", "-tags=unit", "./internal/server/routes", "./internal/server/middleware", "./internal/handler", "./internal/service",
              "-run", "^(TestVideoTask|TestOpenAIVideoLifecycle)", "-count=1", "-json", "-timeout=10m"]
     if run(green, candidate / "backend", output, "green"):
         raise SystemExit("candidate business regressions failed; inspect green.log")
@@ -72,6 +72,15 @@ def main():
         "TestVideoTaskInvalidFiltersDoNotQueryRepository", "TestVideoTaskDetailHidesMissingAndForeignRecords",
         "TestVideoTaskHandlersRequireSubject", "TestVideoTaskCaptureRedactsBeforeTruncatingAndSurvivesDisconnect",
         "TestOpenAIVideoLifecycle",
+        "TestVideoTaskReceiptsNormalizeProtocolsWithoutExposingSources", "TestVideoTaskCompletionIsNotMediaAvailability",
+        "TestVideoTaskOutputIdentitySurvivesSignatureRotation", "TestVideoTaskOutputQuerySelectorsCannotSwapFiles",
+        "TestVideoTaskDTOHidesNativeIdentityAndRedactsLabels",
+        "TestVideoTaskMediaBlocksPrivateAddressesAndUnsafeURLs", "TestVideoTaskMediaRejectsRedirectsTypesAndSizeWithoutCredentials",
+        "TestVideoTaskMediaPinsPublicDNSAndRejectsMixedAnswers", "TestVideoTaskPanelReadKeepsCallerCancellation",
+        "TestVideoTaskReadPinsOriginalGroupAndRejectsRevocation", "TestVideoTaskOwnerRouteCannotCrossUserOrKey",
+        "TestVideoTaskOctetStreamRequiresVideoContainer",
+        "TestVideoTaskContentRequiresOwnerAndNeverRedirects", "TestVideoTaskBoundedCaptureDoesNotForwardOversizedBodies",
+        "TestVideoTaskGatewayReaderUsesOnlyGETAndSameOutput",
     ])
     integration = ["go", "test", "-p=2", "-tags=integration", "./internal/repository", "-run",
                    "^TestVideoTaskHistoryOwnerFiltersAndIdempotence$", "-count=1", "-json", "-timeout=10m"]

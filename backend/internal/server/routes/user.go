@@ -146,7 +146,9 @@ func RegisterUserRoutes(
 		videos := authenticated.Group("/video-tasks")
 		videos.Use(panelRateLimiter.Heavy())
 		videos.GET("", h.VideoTask.List)
+		videos.GET("/keys", h.VideoTask.Keys)
 		videos.GET("/:id", h.VideoTask.Get)
+		videos.GET("/:id/outputs/:output/content", h.VideoTask.Content)
 
 		// 使用记录（聚合统计属重查询，叠加更严格的按用户限流）
 		usage := authenticated.Group("/usage")

@@ -49,7 +49,7 @@ func TestVideoTaskHistoryOwnerFiltersAndIdempotence(t *testing.T) {
 	require.Equal(t, first.ID, rows[0].ID)
 	require.Equal(t, "fixture-model", rows[0].Model)
 	filter.Page, filter.PageSize = 1, 20
-	filter.TaskID, filter.Model, filter.Status, filter.APIKeyID = first.TaskID, first.Model, "submitted", key.ID
+	filter.TaskID, filter.Model, filter.Status, filter.APIKeyID = "video_"+first.ID, first.Model, "submitted", key.ID
 	filter.CreatedAfter, filter.CreatedBefore = &created, &second.CreatedAt
 	rows, total, err = repo.List(ctx, filter)
 	require.NoError(t, err)
@@ -84,4 +84,37 @@ func TestVideoTaskHistoryOwnerFiltersAndIdempotence(t *testing.T) {
 	var debits int
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM usage_billing_quotes").Scan(&debits))
 	require.Zero(t, debits, "task metadata operations must not settle billing")
+	claimed, err := repo.BeginRefresh(ctx, owner.ID, first.ID)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	claimed, err = repo.BeginRefresh(ctx, owner.ID, first.ID)
+	require.NoError(t, err)
+	require.False(t, claimed, "repeated refreshes must not amplify upstream reads")
+	receipt := &service.VideoTaskReceipt{Status: "completed", Outputs: []service.VideoTaskOutput{{ID: "opaque-output", Availability: "unverified", SourceURL: "https://media.example/private?signature=secret"}}}
+	require.NoError(t, repo.SaveReceipt(ctx, owner.ID, first.ID, receipt, ""))
+	require.NoError(t, repo.SaveReceipt(ctx, owner.ID, first.ID, &service.VideoTaskReceipt{Status: "queued", Outputs: []service.VideoTaskOutput{}}, ""))
+	got, err = repo.Get(ctx, owner.ID, first.ID)
+	require.NoError(t, err)
+	require.Equal(t, "completed", got.Status, "late running response must not undo terminal observation")
+	require.Equal(t, "video_"+first.ID, got.DisplayTaskID)
+	require.Empty(t, got.Outputs[0].SourceURL, "signed locations must not persist")
+	// A historical quote alone is not a debit; only the executed owner-bound
+	// wallet evidence is displayed, without recalculating prices.
+	_, err = db.ExecContext(ctx, `INSERT INTO usage_billing_quotes(request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost)
+	 VALUES($1,$2,'fixture',1.234,1.234)`, service.StableGrokVideoBillingRequestID(first.TaskID), key.ID)
+	require.NoError(t, err)
+	got, err = repo.Get(ctx, owner.ID, first.ID)
+	require.NoError(t, err)
+	require.Nil(t, got.ActualCost)
+	_, err = db.ExecContext(ctx, `UPDATE usage_billing_quotes SET debited_user_id=$1,wallet_debit=1.23456789 WHERE api_key_id=$2`, owner.ID, key.ID)
+	require.NoError(t, err)
+	got, err = repo.Get(ctx, owner.ID, first.ID)
+	require.NoError(t, err)
+	require.Equal(t, "1.23456789", *got.ActualCost)
+	require.Equal(t, "settled", got.SettlementStatus)
+	_, err = db.ExecContext(ctx, `UPDATE usage_billing_quotes SET debited_user_id=$1 WHERE api_key_id=$2`, other.ID, key.ID)
+	require.NoError(t, err)
+	got, err = repo.Get(ctx, owner.ID, first.ID)
+	require.NoError(t, err)
+	require.Nil(t, got.ActualCost, "foreign ledger facts must not be attributed to this task")
 }

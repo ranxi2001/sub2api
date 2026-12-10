@@ -27,8 +27,9 @@ beforeEach(() => {
   fixture.admin = reactive({ customMenuItems: [], smartOpsHiddenMenuItems: [], fetch: vi.fn() })
 })
 afterEach(() => { wrapper?.unmount(); document.body.innerHTML = ''; vi.restoreAllMocks() })
-async function setup(hubs = false) {
+async function setup(hubs = false, video = false) {
   const paths = ['/dashboard', '/keys', '/usage', '/purchase', '/orders', '/redeem', '/subscriptions', '/profile', '/monitor', '/support-tickets', '/support-tickets/:id', '/security-records', ...(hubs ? ['/connect', '/billing'] : [])]
+  if (video) paths.push('/video-tasks')
   const router = createRouter({ history: createMemoryHistory(), routes: [...paths.map(path => ({ path, component: { template: '<div />' } })), { path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
   await router.push('/dashboard')
   await router.isReady()
@@ -39,6 +40,14 @@ async function setup(hubs = false) {
 const paths = () => wrapper!.findAll('nav a').map(link => link.attributes('href'))
 
 describe('customer navigation rendered behavior', () => {
+  it('exposes video history in the user tools section and mobile search only', async () => {
+    await setup(false, true)
+    expect(paths()).toContain('/video-tasks')
+    expect(wrapper!.get('a[href="/video-tasks"]').text()).toContain('视频任务')
+    fixture.auth.isAdmin = true
+    await flushPromises()
+    expect(paths()).not.toContain('/video-tasks')
+  })
   it('uses the configured documentation URL and rejects unsafe schemes', async () => {
     await setup()
     expect(wrapper!.get('a[href="https://example.com/docs"]').attributes('rel')).toBe('noopener noreferrer')

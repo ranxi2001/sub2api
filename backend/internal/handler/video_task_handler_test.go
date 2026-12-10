@@ -26,6 +26,7 @@ type videoTaskRepoStub struct {
 	calls            int
 	err              error
 	createContextErr error
+	task             *service.VideoTask
 }
 
 func (r *videoTaskRepoStub) Create(ctx context.Context, task *service.VideoTask) error {
@@ -40,7 +41,17 @@ func (r *videoTaskRepoStub) List(_ context.Context, filter service.VideoTaskFilt
 }
 func (r *videoTaskRepoStub) Get(_ context.Context, owner int64, id string) (*service.VideoTask, error) {
 	r.owner, r.id, r.calls = owner, id, r.calls+1
-	return nil, r.err
+	return r.task, r.err
+}
+
+func (r *videoTaskRepoStub) BeginRefresh(context.Context, int64, string) (bool, error) {
+	return true, nil
+}
+func (r *videoTaskRepoStub) SaveReceipt(context.Context, int64, string, *service.VideoTaskReceipt, string) error {
+	return nil
+}
+func (r *videoTaskRepoStub) KeyOptions(context.Context, int64) ([]service.VideoTaskKeyOption, error) {
+	return []service.VideoTaskKeyOption{}, nil
 }
 
 func videoTaskRouter(repo *videoTaskRepoStub, authenticated bool) *gin.Engine {

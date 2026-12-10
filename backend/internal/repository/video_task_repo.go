@@ -3,11 +3,13 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
 )
 
 type videoTaskRepository struct{ db *sql.DB }
@@ -24,23 +26,50 @@ func (r *videoTaskRepository) Create(ctx context.Context, task *service.VideoTas
 	// or request metadata. This does not initiate or retry upstream generation.
 	_, err := r.db.ExecContext(ctx, `INSERT INTO video_tasks
 		(id,user_id,api_key_id,account_id,task_id,model,protocol,endpoint,status,prompt_summary,
-		 requested_resolution,requested_duration_seconds,created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'submitted',$9,$10,$11,$12)
+		 requested_resolution,requested_duration_seconds,created_at,group_id,platform)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'submitted',$9,$10,$11,$12,$13,$14)
 		ON CONFLICT (user_id,api_key_id,task_id) DO NOTHING`, task.ID, task.UserID, task.APIKeyID, task.AccountID,
 		task.TaskID, task.Model, task.Protocol, task.Endpoint, task.PromptSummary,
-		task.RequestedResolution, task.RequestedDurationSeconds, task.CreatedAt)
+		task.RequestedResolution, task.RequestedDurationSeconds, task.CreatedAt, task.GroupID, task.Platform)
 	return err
 }
 
+const videoTaskSafeKeyName = `COALESCE(CASE WHEN k.key<>'' THEN replace(k.name,k.key,'[redacted]') ELSE k.name END,'')`
 const videoTaskColumns = `t.id,t.user_id,t.api_key_id,t.account_id,t.task_id,t.model,t.protocol,t.endpoint,
-	t.status,t.prompt_summary,t.requested_resolution,t.requested_duration_seconds,t.created_at,COALESCE(k.name,'')`
-const videoTaskFrom = ` FROM video_tasks t LEFT JOIN api_keys k ON k.id=t.api_key_id AND k.user_id=t.user_id`
+	t.status,t.prompt_summary,t.requested_resolution,t.requested_duration_seconds,t.created_at,` + videoTaskSafeKeyName + `,
+	t.refreshed_at,t.completed_at,t.refresh_error,t.outputs,t.output_count,t.observed_resolution,t.video_duration_seconds,
+	q.wallet_debit::text,t.group_id,t.platform`
+const videoTaskFrom = ` FROM video_tasks t LEFT JOIN api_keys k ON k.id=t.api_key_id AND k.user_id=t.user_id
+	LEFT JOIN usage_billing_quotes q ON q.api_key_id=t.api_key_id AND q.debited_user_id=t.user_id AND q.wallet_debit>0
+	AND q.request_id=CASE WHEN t.task_id LIKE 'grok-video:%' THEN t.task_id ELSE 'grok-video:'||t.task_id END`
 
 func scanVideoTask(row interface{ Scan(...any) error }) (*service.VideoTask, error) {
 	task := service.VideoTask{SettlementStatus: "unknown", RefundStatus: "unknown"}
+	var outputs []byte
 	err := row.Scan(&task.ID, &task.UserID, &task.APIKeyID, &task.AccountID, &task.TaskID, &task.Model,
 		&task.Protocol, &task.Endpoint, &task.Status, &task.PromptSummary, &task.RequestedResolution,
-		&task.RequestedDurationSeconds, &task.CreatedAt, &task.APIKeyName)
+		&task.RequestedDurationSeconds, &task.CreatedAt, &task.APIKeyName, &task.RefreshedAt, &task.CompletedAt,
+		&task.RefreshError, &outputs, &task.OutputCount, &task.Resolution, &task.VideoDurationSeconds, &task.ActualCost, &task.GroupID, &task.Platform)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(outputs, &task.Outputs); err != nil {
+		return nil, err
+	}
+	task.DisplayTaskID = "video_" + task.ID
+	task.Model = service.VideoTaskPublicText(task.Model)
+	task.APIKeyName = service.VideoTaskPublicText(task.APIKeyName)
+	if task.PromptSummary != nil {
+		summary := service.VideoTaskPublicText(*task.PromptSummary)
+		task.PromptSummary = &summary
+	}
+	if task.ActualCost != nil {
+		task.SettlementStatus = "settled"
+	}
+	if task.CompletedAt != nil && !task.CompletedAt.Before(task.CreatedAt) {
+		ms := task.CompletedAt.Sub(task.CreatedAt).Milliseconds()
+		task.GenerationDurationMS = &ms
+	}
 	task.CreatedAt = task.CreatedAt.UTC()
 	return &task, err
 }
@@ -71,7 +100,12 @@ func (r *videoTaskRepository) List(ctx context.Context, f service.VideoTaskFilte
 		add("t.api_key_id=$%d", f.APIKeyID)
 	}
 	if f.TaskID != "" {
-		add("t.task_id=$%d", f.TaskID)
+		raw, ok := strings.CutPrefix(f.TaskID, "video_")
+		id, err := uuid.Parse(raw)
+		if !ok || err != nil || id.String() != raw {
+			return []service.VideoTask{}, 0, nil
+		}
+		add("t.id=$%d", id.String())
 	}
 	if f.Model != "" {
 		add("t.model=$%d", f.Model)
@@ -106,4 +140,52 @@ func (r *videoTaskRepository) List(ctx context.Context, f service.VideoTaskFilte
 		items = append(items, *task)
 	}
 	return items, total, rows.Err()
+}
+
+func (r *videoTaskRepository) BeginRefresh(ctx context.Context, owner int64, id string) (bool, error) {
+	result, err := r.db.ExecContext(ctx, `UPDATE video_tasks SET refresh_requested_at=NOW()
+		WHERE user_id=$1 AND id=$2 AND (refresh_requested_at IS NULL OR refresh_requested_at<NOW()-INTERVAL '10 seconds')`, owner, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}
+
+func (r *videoTaskRepository) SaveReceipt(ctx context.Context, owner int64, id string, receipt *service.VideoTaskReceipt, code string) error {
+	if receipt == nil {
+		_, err := r.db.ExecContext(ctx, `UPDATE video_tasks SET refreshed_at=NOW(),refresh_error=$3 WHERE user_id=$1 AND id=$2`, owner, id, code)
+		return err
+	}
+	// JSON tags exclude transient media sources. Terminal state cannot regress.
+	outputs, err := json.Marshal(receipt.Outputs)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, `UPDATE video_tasks SET status=$3,outputs=$4::jsonb,output_count=$5,
+		observed_resolution=$6,video_duration_seconds=$7,refreshed_at=NOW(),refresh_error='',
+		completed_at=CASE WHEN $3 IN ('completed','failed','cancelled') THEN COALESCE(completed_at,NOW()) ELSE completed_at END
+		WHERE user_id=$1 AND id=$2 AND (status NOT IN ('completed','failed','cancelled') OR status=$3)`,
+		owner, id, receipt.Status, string(outputs), receipt.OutputCount, receipt.Resolution, receipt.DurationSeconds)
+	return err
+}
+
+func (r *videoTaskRepository) KeyOptions(ctx context.Context, owner int64) ([]service.VideoTaskKeyOption, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT DISTINCT t.api_key_id,`+videoTaskSafeKeyName+`
+		FROM video_tasks t LEFT JOIN api_keys k ON k.id=t.api_key_id AND k.user_id=t.user_id
+		WHERE t.user_id=$1 ORDER BY t.api_key_id LIMIT 200`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	items := []service.VideoTaskKeyOption{}
+	for rows.Next() {
+		var v service.VideoTaskKeyOption
+		if err := rows.Scan(&v.ID, &v.Name); err != nil {
+			return nil, err
+		}
+		v.Name = service.VideoTaskPublicText(v.Name)
+		items = append(items, v)
+	}
+	return items, rows.Err()
 }
