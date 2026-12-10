@@ -7,6 +7,8 @@ import (
 
 // VideoTask is an allowlisted panel read model, never an upstream response or
 // APIKey object. Nullable facts remain unknown until supported by evidence.
+// GenerationDurationMS requires trusted protocol generation-time evidence;
+// neither FirstObservedTerminalAt nor video duration supplies that evidence.
 type VideoTask struct {
 	ID                       string            `json:"id"`
 	TaskID                   string            `json:"-"`
@@ -33,7 +35,7 @@ type VideoTask struct {
 	RefundStatus             string            `json:"refund_status"`
 	Resolution               *string           `json:"resolution"`
 	RefreshedAt              *time.Time        `json:"refreshed_at"`
-	CompletedAt              *time.Time        `json:"-"`
+	FirstObservedTerminalAt  *time.Time        `json:"-"`
 	RefreshError             string            `json:"refresh_error"`
 	Outputs                  []VideoTaskOutput `json:"outputs"`
 }

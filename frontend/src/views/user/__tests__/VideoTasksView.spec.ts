@@ -13,7 +13,7 @@ const task: VideoTask = {
   id: '1489f9a5-08cb-408e-9549-5ca9a0842ee0', task_id: 'video_1489f9a5-08cb-408e-9549-5ca9a0842ee0',
   api_key_id: 17, api_key_name: 'Studio', model: 'fixture-video', protocol: 'openai_video_create', endpoint: '/v1/videos',
   status: 'completed', prompt_summary: 'Ocean ***', requested_resolution: '1280x720', requested_duration_seconds: 8,
-  resolution: null, created_at: '2026-12-01T10:00:00Z', refreshed_at: null, output_count: 2, generation_duration_ms: 22000,
+  resolution: null, created_at: '2026-12-01T10:00:00Z', refreshed_at: '2026-12-03T10:00:00Z', output_count: 2, generation_duration_ms: null,
   video_duration_seconds: 8, actual_cost: null, settlement_status: 'unknown', refund_status: 'unknown', refresh_error: '',
   outputs: [{ id: 'a', availability: 'unverified' }, { id: 'b', availability: 'unverified' }]
 }
@@ -42,8 +42,11 @@ describe('video task page', () => {
       expect(document.querySelectorAll('[data-testid="real-output-slot"]')).toHaveLength(2)
       const detail = document.querySelector('[data-testid="video-task-detail"]')!.textContent!
       expect(detail).toContain('/v1/videos')
-      expect(detail).toContain('22.0 s')
-      expect(detail).toContain('8 s')
+      const fields = [...document.querySelectorAll('[data-testid="video-task-detail"] dl > div')]
+      const generation = fields.find(field => field.querySelector('dt')?.textContent === (locale === 'en' ? 'Total generation time' : '总生成耗时'))!
+      const video = fields.find(field => field.querySelector('dt')?.textContent === (locale === 'en' ? 'Video duration' : '视频时长'))!
+      expect(generation.querySelector('dd')!.textContent).toBe(locale === 'en' ? 'Unknown' : '未知')
+      expect(video.querySelector('dd')!.textContent).toBe('8 s')
       expect(detail).not.toContain('https://')
       expect(wrapper.text()).not.toContain('videoTasks.')
     })

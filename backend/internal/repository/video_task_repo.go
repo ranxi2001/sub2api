@@ -48,7 +48,7 @@ func scanVideoTask(row interface{ Scan(...any) error }) (*service.VideoTask, err
 	var outputs []byte
 	err := row.Scan(&task.ID, &task.UserID, &task.APIKeyID, &task.AccountID, &task.TaskID, &task.Model,
 		&task.Protocol, &task.Endpoint, &task.Status, &task.PromptSummary, &task.RequestedResolution,
-		&task.RequestedDurationSeconds, &task.CreatedAt, &task.APIKeyName, &task.RefreshedAt, &task.CompletedAt,
+		&task.RequestedDurationSeconds, &task.CreatedAt, &task.APIKeyName, &task.RefreshedAt, &task.FirstObservedTerminalAt,
 		&task.RefreshError, &outputs, &task.OutputCount, &task.Resolution, &task.VideoDurationSeconds, &task.ActualCost, &task.GroupID, &task.Platform)
 	if err != nil {
 		return nil, err
@@ -66,10 +66,9 @@ func scanVideoTask(row interface{ Scan(...any) error }) (*service.VideoTask, err
 	if task.ActualCost != nil {
 		task.SettlementStatus = "settled"
 	}
-	if task.CompletedAt != nil && !task.CompletedAt.Before(task.CreatedAt) {
-		ms := task.CompletedAt.Sub(task.CreatedAt).Milliseconds()
-		task.GenerationDurationMS = &ms
-	}
+	// The legacy completed_at column records our first terminal observation,
+	// not provider completion. No supported receipt currently supplies verified
+	// generation timing, so GenerationDurationMS stays nil, including old rows.
 	task.CreatedAt = task.CreatedAt.UTC()
 	return &task, err
 }
@@ -158,6 +157,7 @@ func (r *videoTaskRepository) SaveReceipt(ctx context.Context, owner int64, id s
 		return err
 	}
 	// JSON tags exclude transient media sources. Terminal state cannot regress.
+	// completed_at is only the first-observed timestamp, never duration evidence.
 	outputs, err := json.Marshal(receipt.Outputs)
 	if err != nil {
 		return err

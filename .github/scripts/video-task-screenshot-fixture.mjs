@@ -27,7 +27,7 @@ if (!before) {
     id: '1489f9a5-08cb-408e-9549-5ca9a0842ee0', task_id: 'video_1489f9a5-08cb-408e-9549-5ca9a0842ee0', api_key_id: 17, api_key_name: 'Studio',
     model: 'fixture-video', protocol: 'openai_video_create', endpoint: '/v1/videos', status: 'completed', prompt_summary: 'Ocean waves ***…',
     requested_resolution: '1280x720', requested_duration_seconds: 8, resolution: '1280x720', created_at: '2026-12-01T10:00:00Z', refreshed_at: '2026-12-01T10:00:22Z',
-    output_count: 2, generation_duration_ms: 22000, video_duration_seconds: 8, actual_cost: '0.12345678', settlement_status: 'settled', refund_status: 'unknown', refresh_error: '',
+    output_count: 2, generation_duration_ms: null, video_duration_seconds: 8, actual_cost: '0.12345678', settlement_status: 'settled', refund_status: 'unknown', refresh_error: '',
     outputs: [{ id: 'fixture-output-one', availability: 'unverified' }, { id: 'fixture-output-two', availability: 'unverified' }]
   }
   const two = { ...one, id: '2789f9a5-08cb-408e-9549-5ca9a0842ee0', task_id: 'video_2789f9a5-08cb-408e-9549-5ca9a0842ee0', model: 'fixture-wan', status: 'in_progress', actual_cost: null, output_count: null, generation_duration_ms: null, video_duration_seconds: null, settlement_status: 'unknown', outputs: [] }

@@ -83,10 +83,10 @@ def main():
         "TestVideoTaskGatewayReaderUsesOnlyGETAndSameOutput",
     ])
     integration = ["go", "test", "-p=2", "-tags=integration", "./internal/repository", "-run",
-                   "^TestVideoTaskHistoryOwnerFiltersAndIdempotence$", "-count=1", "-json", "-timeout=10m"]
+                   "^TestVideoTask(HistoryOwnerFiltersAndIdempotence|DelayedObservationDoesNotInventDuration)$", "-count=1", "-json", "-timeout=10m"]
     if run(integration, candidate / "backend", output, "postgres"):
         raise SystemExit("candidate database regression failed; inspect postgres.log")
-    require_passed(output, "postgres", ["TestVideoTaskHistoryOwnerFiltersAndIdempotence"])
+    require_passed(output, "postgres", ["TestVideoTaskHistoryOwnerFiltersAndIdempotence", "TestVideoTaskDelayedObservationDoesNotInventDuration"])
     if run(["go", "build", "-p=2", "-o", str(output / "sub2api-server"), "./cmd/server"],
            candidate / "backend", output, "production-build"):
         raise SystemExit("ordinary production compilation failed; inspect production-build.log")

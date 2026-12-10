@@ -12,7 +12,7 @@ export default {
   pollingPaused: 'Automatic refresh is paused. Choose Refresh to continue reading task status.',
   endpoint: 'Request endpoint', resolution: 'Output resolution', requestedResolution: 'Requested resolution',
   videoDuration: 'Video duration', requestedDuration: 'Requested duration', generationDuration: 'Total generation time', createdAt: 'Created at',
-  durationHint: 'Total generation time runs from submission start to the first observed terminal state, including the delay before that observation; it is separate from the video duration.',
+  durationHint: 'Total generation time is unknown without verified provider timing. The time a status is first observed and the video duration do not establish generation time.',
   actualCost: 'Actual wallet charge', settlement: 'Settlement', settled: 'Settled', refund: 'Refund status', prompt: 'Redacted prompt summary',
   costHint: 'Only verified wallet charges are shown. Subscription or quota usage and missing payment evidence remain unknown. A failed task does not prove a refund.',
   refreshStatus: 'Read latest status', noMedia: 'No video output is available yet. A completed status alone does not confirm a playable file.',
