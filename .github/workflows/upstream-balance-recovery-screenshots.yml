@@ -24,8 +24,6 @@ jobs:
     timeout-minutes: 20
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      EVIDENCE_DIR: ${{ runner.temp }}/upstream-balance-recovery-evidence
-      PLAYWRIGHT_ROOT: ${{ runner.temp }}/upstream-balance-recovery-browser/node_modules/playwright
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v6
@@ -36,6 +34,9 @@ jobs:
       - name: Record source identity
         shell: bash
         run: |
+          export EVIDENCE_DIR="$RUNNER_TEMP/upstream-balance-recovery-evidence"
+          export PLAYWRIGHT_ROOT="$RUNNER_TEMP/upstream-balance-recovery-browser/node_modules/playwright"
+          printf 'EVIDENCE_DIR=%s\nPLAYWRIGHT_ROOT=%s\n' "$EVIDENCE_DIR" "$PLAYWRIGHT_ROOT" >> "$GITHUB_ENV"
           mkdir -p "$EVIDENCE_DIR"
           git rev-parse HEAD > "$EVIDENCE_DIR/source-sha.txt"
           test "$(cat "$EVIDENCE_DIR/source-sha.txt")" = "$CANDIDATE_SHA"
