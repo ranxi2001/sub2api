@@ -412,6 +412,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	if cmd != nil && p.APIKey != nil {
 		cmd.FundingLeaseID = p.APIKey.FundingLeaseID
 	}
+	if cmd != nil && cmd.FundingLeaseID == "" {
+		cmd.FundingLeaseID = TeamRequestFromContext(ctx).LeaseID()
+	}
 	if cmd != nil {
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
 	}
