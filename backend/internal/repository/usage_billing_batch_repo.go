@@ -101,7 +101,7 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 
 	}
 	for i, cmd := range cmds {
-		if applied[i] && cmd.AgentPricing != nil {
+		if applied[i] && (cmd.AgentPricing != nil || cmd.TeamID != nil) {
 			if err := insertUsageBillingQuote(ctx, tx, cmd); err != nil {
 				return nil, err
 			}

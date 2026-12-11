@@ -19,12 +19,11 @@ func teamBillingFixture(t *testing.T) (*sql.DB, int64, int64, int64) {
 	ctx := context.Background()
 	db, client := newBillingAuditDatabase(t)
 	user := mustCreateUser(t, client, &service.User{Email: uuid.NewString() + "@example.com", PasswordHash: "hash", Balance: 100})
-	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: "tkh_" + uuid.NewString(), Name: "synthetic team"})
 	var team int64
 	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO teams(name,owner_user_id,balance,daily_limit_usd) VALUES('Synthetic company',$1,20,10) RETURNING id", user.ID).Scan(&team))
 	_, err := db.ExecContext(ctx, "INSERT INTO team_members(team_id,user_id,role,quota_limit) VALUES($1,$2,'owner',10)", team, user.ID)
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, "UPDATE api_keys SET team_id=$1 WHERE id=$2", team, key.ID)
+	key, err := client.APIKey.Create().SetUserID(user.ID).SetTeamID(team).SetKey("tkh_" + uuid.NewString()).SetName("synthetic team").Save(ctx)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, "UPDATE settings SET value='true' WHERE key='teams_enabled'")
 	require.NoError(t, err)

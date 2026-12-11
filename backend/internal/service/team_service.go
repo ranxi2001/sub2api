@@ -557,9 +557,6 @@ func (s *TeamService) DepositToTeam(
 		if res.UserBalanceDelta != 0 {
 			s.invalidatePersonalBalance(ctx, actorUserID)
 		}
-		if res.Ledger != nil && res.Ledger.Amount != 0 {
-
-		}
 		s.invalidateUserAuthCache(ctx, actorUserID)
 		if s.hooks != nil {
 			s.hooks.OnTeamBalanceOrStatusChanged(ctx, teamID)
@@ -613,9 +610,6 @@ func (s *TeamService) WithdrawFromTeam(
 	if !res.IdempotentReplay {
 		if res.UserBalanceDelta != 0 {
 			s.invalidatePersonalBalance(ctx, ownerUserID)
-		}
-		if res.Ledger != nil && res.Ledger.Amount != 0 {
-
 		}
 		s.invalidateUserAuthCache(ctx, ownerUserID)
 		if s.hooks != nil {
