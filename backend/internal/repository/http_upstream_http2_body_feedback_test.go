@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
@@ -62,13 +64,23 @@ func newHTTP2FeedbackService(t *testing.T, proxy string, regional bool) (*httpUp
 }
 
 func installHTTP2FeedbackBodies(entry *upstreamClientEntry, bodies ...io.ReadCloser) {
+	responses := make([]*http.Response, len(bodies))
+	for i, body := range bodies {
+		responses[i] = &http.Response{
+			StatusCode: http.StatusOK, Header: make(http.Header), Body: body, ContentLength: -1,
+		}
+	}
+	installHTTP2FeedbackResponses(entry, responses...)
+}
+
+func installHTTP2FeedbackResponses(entry *upstreamClientEntry, responses ...*http.Response) {
 	index := 0
-	entry.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := bodies[index]
+	entry.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		resp := responses[index]
 		index++
-		return &http.Response{
-			StatusCode: http.StatusOK, Header: make(http.Header), Body: body, ContentLength: -1, Request: req,
-		}, nil
+		// Custom transports may omit Request. Feedback must use the caller's
+		// request state, and inspect the body and length as returned here.
+		return resp, nil
 	})}
 }
 
@@ -77,6 +89,15 @@ func http2FeedbackRequest(t *testing.T, ctx context.Context) *http.Request {
 	ctx = service.WithHTTPUpstreamProfile(ctx, service.HTTPUpstreamProfileOpenAI)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.test/v1/responses", strings.NewReader(`{"stream":true}`))
 	require.NoError(t, err)
+	return req
+}
+
+func http2FeedbackTimingRequest(t *testing.T, ctx context.Context) *http.Request {
+	t.Helper()
+	collector := requesttiming.New(time.Now(), -1)
+	req := http2FeedbackRequest(t, requesttiming.With(ctx, collector))
+	req, trace := requesttiming.StartAttempt(req, 41, 0)
+	require.NotNil(t, trace, "activate both stage and transport response timing wrappers")
 	return req
 }
 
@@ -92,17 +113,21 @@ func TestOpenAIHTTP2BodyErrorsReachConfiguredThresholdAcrossDoResponses(t *testi
 	const proxy = "http://proxy.local:8080"
 	svc, entry := newHTTP2FeedbackService(t, proxy, false)
 	protocolErr := errors.New("http2: protocol error")
-	installHTTP2FeedbackBodies(entry,
-		&http2FeedbackBody{reads: []http2FeedbackRead{{data: "partial"}, {err: protocolErr}}},
-		&http2FeedbackBody{reads: []http2FeedbackRead{{err: protocolErr}}},
-		&http2FeedbackBody{reads: []http2FeedbackRead{{err: protocolErr}}},
+	installHTTP2FeedbackResponses(entry,
+		&http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 0,
+			Body: &http2FeedbackBody{reads: []http2FeedbackRead{{data: "partial"}, {err: protocolErr}}}},
+		&http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 0,
+			Body: &http2FeedbackBody{reads: []http2FeedbackRead{{err: protocolErr}}}},
+		&http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 0,
+			Body: &http2FeedbackBody{reads: []http2FeedbackRead{{err: protocolErr}}}},
 	)
 	first := openHTTP2FeedbackResponse(t, func() (*http.Response, error) {
 		return svc.Do(http2FeedbackRequest(t, t.Context()), proxy, 41, 2)
 	})
 	require.NotSame(t, http.NoBody, first.Body)
-	first.ContentLength = 0
-	_, firstErr := io.ReadAll(first.Body)
+	require.Zero(t, first.ContentLength)
+	firstBody, firstErr := io.ReadAll(first.Body)
+	require.Equal(t, "partial", string(firstBody))
 	require.ErrorIs(t, firstErr, protocolErr)
 	_, repeatedErr := first.Body.Read(make([]byte, 1))
 	require.ErrorIs(t, repeatedErr, protocolErr)
@@ -328,38 +353,80 @@ func TestOpenAIHTTP2FeedbackRequiresEnabledOpenAIProxyH2(t *testing.T) {
 
 func TestOpenAIHTTP2EmptyBodyResponsesResetOnlyWhenComplete(t *testing.T) {
 	const proxy = "http://proxy.local:8080"
-	svc, entry := newHTTP2FeedbackService(t, proxy, false)
-	installHTTP2FeedbackBodies(entry,
-		&http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}},
-		http.NoBody,
-		&http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}},
-		&http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}},
-		&http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}},
-	)
-	send := func() *http.Response {
-		return openHTTP2FeedbackResponse(t, func() (*http.Response, error) {
-			return svc.Do(http2FeedbackRequest(t, t.Context()), proxy, 41, 2)
-		})
+	for _, path := range []struct {
+		name     string
+		regional bool
+		timing   bool
+	}{
+		{name: "ordinary"},
+		{name: "ordinary with timing", timing: true},
+		{name: "regional", regional: true},
+		{name: "regional with timing", regional: true, timing: true},
+	} {
+		for _, body := range []struct {
+			name string
+			body io.ReadCloser
+		}{
+			{name: "NoBody", body: http.NoBody},
+			{name: "nil"},
+		} {
+			t.Run(path.name+"/"+body.name, func(t *testing.T) {
+				svc, entry := newHTTP2FeedbackService(t, proxy, path.regional)
+				installHTTP2FeedbackResponses(entry,
+					&http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 0,
+						Body: &http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}}},
+					&http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 0, Body: body.body},
+					&http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 0,
+						Body: &http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}}},
+					&http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 0,
+						Body: &http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}}},
+					&http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 0,
+						Body: &http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}}},
+				)
+				requestProxy := proxy
+				if path.regional {
+					requestProxy = ""
+				}
+				send := func() *http.Response {
+					return openHTTP2FeedbackResponse(t, func() (*http.Response, error) {
+						var req *http.Request
+						if path.timing {
+							req = http2FeedbackTimingRequest(t, t.Context())
+						} else {
+							req = http2FeedbackRequest(t, t.Context())
+						}
+						return svc.Do(req, requestProxy, 41, 2)
+					})
+				}
+				seed := send()
+				_, err := io.ReadAll(seed.Body)
+				require.ErrorContains(t, err, "http2: protocol error")
+				require.NoError(t, seed.Body.Close())
+				require.False(t, svc.isOpenAIHTTP2FallbackActive(proxy))
+				resp := send()
+				require.NotNil(t, resp.Body)
+				// A real empty body is already complete; Close alone must reset
+				// the window even when timing hides its original identity.
+				require.NoError(t, resp.Body.Close())
+				require.NoError(t, resp.Body.Close())
+				require.Zero(t, entry.inFlight, "an empty response must release its entry exactly once on Close")
+				first := send()
+				_, err = io.ReadAll(first.Body)
+				require.ErrorContains(t, err, "http2: protocol error")
+				require.NoError(t, first.Body.Close())
+				require.False(t, svc.isOpenAIHTTP2FallbackActive(proxy), "an actual no-body response resets prior failures, but later body errors still count")
+				second := send()
+				_, err = io.ReadAll(second.Body)
+				require.ErrorContains(t, err, "http2: protocol error")
+				require.NoError(t, second.Body.Close())
+				require.False(t, svc.isOpenAIHTTP2FallbackActive(proxy))
+				third := send()
+				_, err = io.ReadAll(third.Body)
+				require.ErrorContains(t, err, "http2: protocol error")
+				require.NoError(t, third.Body.Close())
+				require.True(t, svc.isOpenAIHTTP2FallbackActive(proxy))
+				require.Zero(t, entry.inFlight)
+			})
+		}
 	}
-	seed := send()
-	_, err := io.ReadAll(seed.Body)
-	require.ErrorContains(t, err, "http2: protocol error")
-	require.NoError(t, seed.Body.Close())
-	resp := send()
-	require.NoError(t, resp.Body.Close())
-	first := send()
-	_, err := io.ReadAll(first.Body)
-	require.ErrorContains(t, err, "http2: protocol error")
-	require.NoError(t, first.Body.Close())
-	require.False(t, svc.isOpenAIHTTP2FallbackActive(proxy), "an actual no-body response resets prior failures, but later body errors still count")
-	second := send()
-	_, err = io.ReadAll(second.Body)
-	require.ErrorContains(t, err, "http2: protocol error")
-	require.NoError(t, second.Body.Close())
-	require.False(t, svc.isOpenAIHTTP2FallbackActive(proxy))
-	third := send()
-	_, err = io.ReadAll(third.Body)
-	require.ErrorContains(t, err, "http2: protocol error")
-	require.NoError(t, third.Body.Close())
-	require.True(t, svc.isOpenAIHTTP2FallbackActive(proxy))
 }

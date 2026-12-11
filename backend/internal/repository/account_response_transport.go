@@ -27,6 +27,9 @@ func (t *accountResponseTransport) RoundTrip(req *http.Request) (*http.Response,
 		}
 	}
 	resp, err := t.base.RoundTrip(req)
+	if err == nil {
+		observeUpstreamResponseBody(req, resp)
+	}
 	if err == nil && resp != nil && req.Context().Err() == nil && isAccountInferenceRequest(req) {
 		account, received := requestcapture.AccountFromContext(req.Context()), time.Now()
 		// These statuses need the semantic error before they can be counted.

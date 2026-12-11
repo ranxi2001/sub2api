@@ -301,6 +301,7 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		return nil, err
 	}
 
+	req = ensureUpstreamResponseBodyState(req)
 	// 执行请求（按配置对上游 JSON 请求体做 gzip 压缩）
 	client := s.httpClientForUpstreamRequest(entry.client, req)
 	client = s.httpClientWithGzip(client)
@@ -410,6 +411,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 		return nil, err
 	}
 
+	req = ensureUpstreamResponseBodyState(req)
 	client := s.httpClientForUpstreamRequest(entry.client, req)
 	client = s.httpClientWithGzip(client)
 	client = httpClientWithUpstreamPolicies(client, s.wrapUpstreamRequestCompression)
@@ -438,7 +440,7 @@ func (s *httpUpstreamService) trackOpenAIHTTP2ReadFailures(resp *http.Response, 
 		profile != service.HTTPUpstreamProfileOpenAI || entry.protocolMode != upstreamProtocolModeOpenAIH2 {
 		return
 	}
-	if openAIHTTP2ResponseBodyIsEmpty(resp) {
+	if openAIHTTP2ResponseBodyIsEmpty(resp, req) {
 		if req.Context().Err() == nil {
 			s.recordOpenAIHTTP2Success(profile, entry.protocolMode, entry.proxyKey)
 		}
@@ -460,22 +462,58 @@ func (s *httpUpstreamService) trackOpenAIHTTP2ReadFailures(resp *http.Response, 
 	}}
 }
 
-func openAIHTTP2ResponseBodyIsEmpty(resp *http.Response) bool {
+type upstreamResponseBodyStateKey struct{}
+
+type upstreamResponseBodyState struct {
+	response *http.Response
+	empty    bool
+}
+
+func ensureUpstreamResponseBodyState(req *http.Request) *http.Request {
+	if req == nil {
+		return nil
+	}
+	if _, ok := req.Context().Value(upstreamResponseBodyStateKey{}).(*upstreamResponseBodyState); ok {
+		return req
+	}
+	state := &upstreamResponseBodyState{}
+	return req.WithContext(context.WithValue(req.Context(), upstreamResponseBodyStateKey{}, state))
+}
+
+// Observe before body wrappers and net/http's nil-body normalization. The same
+// response can cross both regional and outer transports; retain its raw state,
+// while allowing a redirect's next response to replace the previous observation.
+func observeUpstreamResponseBody(req *http.Request, resp *http.Response) {
+	if req == nil || resp == nil {
+		return
+	}
+	state, _ := req.Context().Value(upstreamResponseBodyStateKey{}).(*upstreamResponseBodyState)
+	if state == nil || state.response == resp {
+		return
+	}
+	state.empty = resp.Body == nil || resp.Body == http.NoBody
+	state.response = resp
+}
+
+func openAIHTTP2ResponseBodyIsEmpty(resp *http.Response, req *http.Request) bool {
 	if resp == nil {
 		return false
 	}
-	if resp.Body == nil || resp.Body == http.NoBody {
-		return true
+	if req != nil {
+		if state, _ := req.Context().Value(upstreamResponseBodyStateKey{}).(*upstreamResponseBodyState); state != nil && state.response == resp {
+			return state.empty
+		}
 	}
 	if body, ok := resp.Body.(*cancelOnCloseBody); ok {
 		return body.ReadCloser == nil || body.ReadCloser == http.NoBody
 	}
-	return false
+	return resp.Body == nil || resp.Body == http.NoBody
 }
 
 // doUpstreamRequest owns cancellation for one attempt, without cancelling the
 // caller's context (which may be detached for billing or reused for retries).
 func doUpstreamRequest(client *http.Client, req *http.Request) (result *http.Response, resultErr error) {
+	req = ensureUpstreamResponseBodyState(req)
 	req, timingTrace := requesttiming.StartTransport(req)
 	defer func() { timingTrace.Response(result, resultErr) }()
 	_, observeCapture := requestcapture.FromContext(req.Context()).ObserveHTTPRequest(req, requestcapture.AccountFromContext(req.Context()))
@@ -487,6 +525,7 @@ func doUpstreamRequest(client *http.Client, req *http.Request) (result *http.Res
 		cancel()
 		return resp, err
 	}
+	observeUpstreamResponseBody(req, resp)
 	timingTrace.Headers(resp)
 	requesttiming.Encoding(req.Context(), resp)
 	if !resp.Uncompressed {
