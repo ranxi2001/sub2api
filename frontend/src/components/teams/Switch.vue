@@ -1,0 +1,3 @@
+<template><label class="inline-flex items-center gap-2"><input type="checkbox" :checked="modelValue" :disabled="disabled" @change="emit('update:modelValue',($event.target as HTMLInputElement).checked)" /><span v-if="label">{{ label }}</span><slot /></label></template><script setup lang="ts">
+defineProps<{modelValue?:boolean;disabled?:boolean;label?:string;size?:string;ui?:unknown}>();const emit=defineEmits<{'update:modelValue':[boolean]}>();
+</script>

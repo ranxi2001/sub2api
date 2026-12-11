@@ -154,8 +154,10 @@ func (s *SettingService) GetFrontendURL(ctx context.Context) string {
 }
 
 // GetPublicSettings 获取公开设置（无需登录）
-func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings, error) {
+func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSettings, error) {
 	keys := []string{
+		SettingKeyTeamsEnabled,
+		"subsites_enabled",
 		SettingKeyRegistrationEnabled,
 		SettingKeyEmailVerifyEnabled,
 		SettingKeyForceEmailOnThirdPartySignup,
@@ -314,6 +316,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 	}
 
 	return &PublicSettings{
+		TeamsEnabled:                        settings[SettingKeyTeamsEnabled] == "true",
+		SubsitesEnabled:                     settings["subsites_enabled"] == "true",
 		RegistrationEnabled:                 settings[SettingKeyRegistrationEnabled] == "true",
 		EmailVerifyEnabled:                  emailVerifyEnabled,
 		ForceEmailOnThirdPartySignup:        settings[SettingKeyForceEmailOnThirdPartySignup] == "true",
@@ -651,6 +655,9 @@ func (s *SettingService) IsUserUsageCacheRateVisible(ctx context.Context) bool {
 // A unit test diffs this struct's JSON keys against dto.PublicSettings to catch
 // drift automatically (see setting_service_injection_test.go).
 type PublicSettingsInjectionPayload struct {
+	TeamsEnabled                        bool                     `json:"teams_enabled"`
+	SubsitesEnabled                     bool                     `json:"subsites_enabled"`
+	SubsiteID                           *int64                   `json:"subsite_id,omitempty"`
 	RegistrationEnabled                 bool                     `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                     `json:"email_verify_enabled"`
 	RegistrationEmailSuffixWhitelist    []string                 `json:"registration_email_suffix_whitelist"`
@@ -764,6 +771,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 	}
 
 	return &PublicSettingsInjectionPayload{
+		TeamsEnabled: settings.TeamsEnabled, SubsitesEnabled: settings.SubsitesEnabled, SubsiteID: settings.SubsiteID,
 		RegistrationEnabled:                 settings.RegistrationEnabled,
 		EmailVerifyEnabled:                  settings.EmailVerifyEnabled,
 		RegistrationEmailSuffixWhitelist:    settings.RegistrationEmailSuffixWhitelist,

@@ -77,21 +77,31 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 		}
 	}
 
-	if err := applyUsageBillingBatchSubscriptions(ctx, tx, cmds, applied); err != nil {
-		return nil, err
-	}
-	if err := applyUsageBillingBatchBalance(ctx, tx, userID, cmds, applied, outcomes); err != nil {
-		return nil, err
-	}
-	if err := applyUsageBillingBatchAPIKeys(ctx, tx, cmds, applied, outcomes); err != nil {
-		return nil, err
-	}
-	if err := applyUsageBillingBatchAccountQuotas(ctx, tx, cmds, applied, outcomes); err != nil {
-		return nil, err
-	}
+	if hasTeamBilling(cmds) {
+		for i, cmd := range cmds {
+			if applied[i] {
+				if err := r.applyUsageBillingEffects(ctx, tx, cmd, outcomes[i].Result); err != nil {
+					return nil, err
+				}
+			}
+		}
+	} else {
+		if err := applyUsageBillingBatchSubscriptions(ctx, tx, cmds, applied); err != nil {
+			return nil, err
+		}
+		if err := applyUsageBillingBatchBalance(ctx, tx, userID, cmds, applied, outcomes); err != nil {
+			return nil, err
+		}
+		if err := applyUsageBillingBatchAPIKeys(ctx, tx, cmds, applied, outcomes); err != nil {
+			return nil, err
+		}
+		if err := applyUsageBillingBatchAccountQuotas(ctx, tx, cmds, applied, outcomes); err != nil {
+			return nil, err
+		}
 
+	}
 	for i, cmd := range cmds {
-		if applied[i] && cmd.AgentPricing != nil {
+		if applied[i] && (cmd.AgentPricing != nil || cmd.TeamID != nil) {
 			if err := insertUsageBillingQuote(ctx, tx, cmd); err != nil {
 				return nil, err
 			}

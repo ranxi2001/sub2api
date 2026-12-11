@@ -34,6 +34,7 @@ func (APIKey) Mixin() []ent.Mixin {
 func (APIKey) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("user_id"),
+		field.Int64("team_id").Optional().Nillable(),
 		field.Int("concurrency_limit").
 			Default(0).
 			NonNegative().

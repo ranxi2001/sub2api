@@ -7,6 +7,8 @@ import (
 )
 
 type User struct {
+	SubsiteID        *int64
+	Team             *Team // Request-local funding scope, never persisted to personal auth caches.
 	ID               int64
 	Email            string
 	Username         string

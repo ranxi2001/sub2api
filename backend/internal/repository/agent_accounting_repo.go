@@ -55,6 +55,9 @@ func (r *affiliateRepository) SetAgentGroupEnabled(ctx context.Context, agentID,
 	return nil
 }
 func (r *affiliateRepository) SettleAgentLedger(ctx context.Context, agentID, actorID int64, operation string, start, end time.Time) (*service.AgentSettlementBatch, error) {
+	return r.settleAgentLedgerScope(ctx, agentID, actorID, operation, start, end, nil)
+}
+func (r *affiliateRepository) settleAgentLedgerScope(ctx context.Context, agentID, actorID int64, operation string, start, end time.Time, subsiteID *int64) (*service.AgentSettlementBatch, error) {
 	start, end = start.Truncate(time.Microsecond), end.Truncate(time.Microsecond)
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -67,10 +70,11 @@ func (r *affiliateRepository) SettleAgentLedger(ctx context.Context, agentID, ac
 		return nil, err
 	}
 	var v service.AgentSettlementBatch
-	err = tx.QueryRowContext(ctx, `SELECT id,agent_user_id,amount,entry_count,period_start,period_end
- FROM agent_settlement_batches WHERE operation_id=$1`, operation).Scan(&v.ID, &v.AgentUserID, &v.Amount, &v.EntryCount, &v.PeriodStart, &v.PeriodEnd)
+	var savedSite *int64
+	err = tx.QueryRowContext(ctx, `SELECT id,agent_user_id,amount,entry_count,period_start,period_end,subsite_id
+ FROM agent_settlement_batches WHERE operation_id=$1`, operation).Scan(&v.ID, &v.AgentUserID, &v.Amount, &v.EntryCount, &v.PeriodStart, &v.PeriodEnd, &savedSite)
 	if err == nil {
-		if v.AgentUserID != agentID || !v.PeriodStart.Equal(start) || !v.PeriodEnd.Equal(end) {
+		if !int64PtrEqual(savedSite, subsiteID) || v.AgentUserID != agentID || !v.PeriodStart.Equal(start) || !v.PeriodEnd.Equal(end) {
 			return nil, service.ErrUsageBillingRequestConflict
 		}
 		v.Replayed = true
@@ -82,7 +86,7 @@ func (r *affiliateRepository) SettleAgentLedger(ctx context.Context, agentID, ac
 	v.AgentUserID, v.PeriodStart, v.PeriodEnd = agentID, start, end
 	// Materialize the exact locked set; concurrent new consumption belongs to the next batch.
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM agent_usage_settlements WHERE agent_user_id=$1 AND
- settlement_status='pending' AND created_at >= $2 AND created_at < $3 ORDER BY id LIMIT 50001 FOR UPDATE`, agentID, start, end)
+ settlement_status='pending' AND created_at >= $2 AND created_at < $3 AND subsite_id IS NOT DISTINCT FROM $4 ORDER BY id LIMIT 50001 FOR UPDATE`, agentID, start, end, subsiteID)
 	if err != nil {
 		return nil, err
 	}
@@ -110,10 +114,10 @@ func (r *affiliateRepository) SettleAgentLedger(ctx context.Context, agentID, ac
 		return nil, infraerrors.BadRequest("AGENT_NO_PENDING_ENTRIES", "no pending entries in the selected period")
 	}
 	// Use locked row IDs so inserts arriving during this transaction cannot be marked paid.
-	if err = tx.QueryRowContext(ctx, `INSERT INTO agent_settlement_batches(agent_user_id,operation_id,amount,entry_count,actor_user_id,period_start,period_end)
- SELECT $1,$2,COALESCE(sum(commission_amount),0),count(*),$3,$4,$5
+	if err = tx.QueryRowContext(ctx, `INSERT INTO agent_settlement_batches(agent_user_id,operation_id,amount,entry_count,actor_user_id,period_start,period_end,subsite_id)
+ SELECT $1,$2,COALESCE(sum(commission_amount),0),count(*),$3,$4,$5,$7
  FROM agent_usage_settlements WHERE id=ANY($6)
- RETURNING id,amount,entry_count`, agentID, operation, actorID, start, end, pq.Array(ids)).Scan(&v.ID, &v.Amount, &v.EntryCount); err != nil {
+ RETURNING id,amount,entry_count`, agentID, operation, actorID, start, end, pq.Array(ids), subsiteID).Scan(&v.ID, &v.Amount, &v.EntryCount); err != nil {
 		return nil, err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE agent_usage_settlements SET settlement_status='settled',settled_at=NOW(),settlement_batch_id=$1
@@ -156,9 +160,9 @@ func (r *affiliateRepository) RefundAgentUsage(ctx context.Context, agentID, ent
 		return 0, 0, err
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO agent_usage_settlements(request_id,api_key_id,user_id,agent_user_id,group_id,
- actual_cost,purchase_multiplier,sell_multiplier,base_cost,purchase_amount,commission_amount,kind,original_id,operation_id)
+ actual_cost,purchase_multiplier,sell_multiplier,base_cost,purchase_amount,commission_amount,kind,original_id,operation_id,subsite_id)
  SELECT request_id,api_key_id,user_id,agent_user_id,group_id,-actual_cost,purchase_multiplier,sell_multiplier,
- -base_cost,-purchase_amount,-commission_amount,'refund',id,$3
+ -base_cost,-purchase_amount,-commission_amount,'refund',id,$3,subsite_id
  FROM agent_usage_settlements WHERE id=$1 AND agent_user_id=$2 AND kind='accrual'
  ON CONFLICT DO NOTHING RETURNING user_id,commission_amount`, entryID, agentID, operation).Scan(&userID, &amount)
 	if errors.Is(err, sql.ErrNoRows) {

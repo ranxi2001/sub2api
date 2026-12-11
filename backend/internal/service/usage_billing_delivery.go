@@ -79,7 +79,7 @@ func invalidateDurableUsageBilling(ctx context.Context, recovered *UsageBillingR
 	e := &recovered.Event
 	var err error
 	if cache != nil {
-		if e.Command.BalanceCost > 0 {
+		if e.Command.TeamID == nil && e.Command.BalanceCost > 0 {
 			err = errors.Join(err, cache.InvalidateUserBalance(ctx, e.Command.UserID))
 		}
 		if e.Command.SubscriptionCost > 0 && e.Usage.GroupID != nil {

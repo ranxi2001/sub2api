@@ -21,6 +21,7 @@ type AgentGroupRate struct {
 }
 
 type AgentBillingSnapshot struct {
+	SubsiteID              *int64  `json:"subsite_id,omitempty"`
 	AgentUserID            int64   `json:"agent_user_id"`
 	GroupID                int64   `json:"group_id"`
 	PurchaseMultiplier     float64 `json:"purchase_multiplier"`

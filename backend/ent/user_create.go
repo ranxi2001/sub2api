@@ -164,6 +164,20 @@ func (_c *UserCreate) SetNillableStatus(v *string) *UserCreate {
 	return _c
 }
 
+// SetSubsiteID sets the "subsite_id" field.
+func (_c *UserCreate) SetSubsiteID(v int64) *UserCreate {
+	_c.mutation.SetSubsiteID(v)
+	return _c
+}
+
+// SetNillableSubsiteID sets the "subsite_id" field if the given value is not nil.
+func (_c *UserCreate) SetNillableSubsiteID(v *int64) *UserCreate {
+	if v != nil {
+		_c.SetSubsiteID(*v)
+	}
+	return _c
+}
+
 // SetUsername sets the "username" field.
 func (_c *UserCreate) SetUsername(v string) *UserCreate {
 	_c.mutation.SetUsername(v)
@@ -850,6 +864,10 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 		_spec.SetField(user.FieldStatus, field.TypeString, value)
 		_node.Status = value
 	}
+	if value, ok := _c.mutation.SubsiteID(); ok {
+		_spec.SetField(user.FieldSubsiteID, field.TypeInt64, value)
+		_node.SubsiteID = &value
+	}
 	if value, ok := _c.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)
 		_node.Username = value
@@ -1318,6 +1336,30 @@ func (u *UserUpsert) UpdateStatus() *UserUpsert {
 	return u
 }
 
+// SetSubsiteID sets the "subsite_id" field.
+func (u *UserUpsert) SetSubsiteID(v int64) *UserUpsert {
+	u.Set(user.FieldSubsiteID, v)
+	return u
+}
+
+// UpdateSubsiteID sets the "subsite_id" field to the value that was provided on create.
+func (u *UserUpsert) UpdateSubsiteID() *UserUpsert {
+	u.SetExcluded(user.FieldSubsiteID)
+	return u
+}
+
+// AddSubsiteID adds v to the "subsite_id" field.
+func (u *UserUpsert) AddSubsiteID(v int64) *UserUpsert {
+	u.Add(user.FieldSubsiteID, v)
+	return u
+}
+
+// ClearSubsiteID clears the value of the "subsite_id" field.
+func (u *UserUpsert) ClearSubsiteID() *UserUpsert {
+	u.SetNull(user.FieldSubsiteID)
+	return u
+}
+
 // SetUsername sets the "username" field.
 func (u *UserUpsert) SetUsername(v string) *UserUpsert {
 	u.Set(user.FieldUsername, v)
@@ -1756,6 +1798,34 @@ func (u *UserUpsertOne) SetStatus(v string) *UserUpsertOne {
 func (u *UserUpsertOne) UpdateStatus() *UserUpsertOne {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateStatus()
+	})
+}
+
+// SetSubsiteID sets the "subsite_id" field.
+func (u *UserUpsertOne) SetSubsiteID(v int64) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSubsiteID(v)
+	})
+}
+
+// AddSubsiteID adds v to the "subsite_id" field.
+func (u *UserUpsertOne) AddSubsiteID(v int64) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.AddSubsiteID(v)
+	})
+}
+
+// UpdateSubsiteID sets the "subsite_id" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateSubsiteID() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSubsiteID()
+	})
+}
+
+// ClearSubsiteID clears the value of the "subsite_id" field.
+func (u *UserUpsertOne) ClearSubsiteID() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearSubsiteID()
 	})
 }
 
@@ -2401,6 +2471,34 @@ func (u *UserUpsertBulk) SetStatus(v string) *UserUpsertBulk {
 func (u *UserUpsertBulk) UpdateStatus() *UserUpsertBulk {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateStatus()
+	})
+}
+
+// SetSubsiteID sets the "subsite_id" field.
+func (u *UserUpsertBulk) SetSubsiteID(v int64) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSubsiteID(v)
+	})
+}
+
+// AddSubsiteID adds v to the "subsite_id" field.
+func (u *UserUpsertBulk) AddSubsiteID(v int64) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.AddSubsiteID(v)
+	})
+}
+
+// UpdateSubsiteID sets the "subsite_id" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateSubsiteID() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSubsiteID()
+	})
+}
+
+// ClearSubsiteID clears the value of the "subsite_id" field.
+func (u *UserUpsertBulk) ClearSubsiteID() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearSubsiteID()
 	})
 }
 

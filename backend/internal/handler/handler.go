@@ -83,6 +83,8 @@ type Handlers struct {
 	ModelPlaza       *ModelPlazaHandler
 	AsyncImage       *AsyncImageHandler
 	BatchImage       *BatchImageHandler
+	Team             *TeamHandler
+	Subsite          *SubsiteHandler
 }
 
 // BuildInfo contains build-time information

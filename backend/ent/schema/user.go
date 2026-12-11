@@ -59,6 +59,8 @@ func (User) Fields() []ent.Field {
 			MaxLen(20).
 			Default(domain.StatusActive),
 
+		field.Int64("subsite_id").Optional().Nillable(),
+
 		// Optional profile fields (added later; default '' in DB migration)
 		field.String("username").
 			MaxLen(100).

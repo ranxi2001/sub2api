@@ -79,6 +79,23 @@ func prepareAgentUsageBilling(ctx context.Context, requestID string, usage *Usag
 
 // GetAgentSellingMultipliers exposes only customer prices, never purchase terms.
 func (s *APIKeyService) GetAgentSellingMultipliers(ctx context.Context, userID int64) (map[int64]float64, error) {
+	if s.subsites != nil && s.userRepo != nil {
+		user, err := s.userRepo.GetByID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		groups, err := s.subsiteGroupsForUser(ctx, user)
+		if err != nil {
+			return nil, err
+		}
+		if groups != nil {
+			rates := make(map[int64]float64, len(groups))
+			for id, group := range groups {
+				rates[id] = group.SellMultiplier
+			}
+			return rates, nil
+		}
+	}
 	if reader, ok := s.userGroupRateRepo.(agentBillingReader); ok {
 		return reader.GetAgentSellingMultipliers(ctx, userID)
 	}

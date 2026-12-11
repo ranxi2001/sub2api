@@ -4,7 +4,9 @@
  */
 
 import { defineStore } from 'pinia'
-import { ref, computed, readonly } from 'vue'
+import { ref, computed, readonly, watch } from 'vue'
+import {setViewCacheScope} from '@/utils/viewCache'
+import {useTeamsStore} from '@/stores/teams'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
 import type {
   User,
@@ -78,6 +80,7 @@ export const useAuthStore = defineStore('auth', () => {
   // ==================== State ====================
 
   const user = ref<User | null>(null)
+ watch(()=>user.value?.id,id=>{useTeamsStore().clear();setViewCacheScope(`${id??'anonymous'}:${typeof location==='undefined'?'':location.origin}`)},{flush:'sync'})
   const token = ref<string | null>(null)
   const refreshTokenValue = ref<string | null>(null)
   const tokenExpiresAt = ref<number | null>(null) // 过期时间戳（毫秒）
