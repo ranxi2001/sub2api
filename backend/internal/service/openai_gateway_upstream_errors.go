@@ -133,6 +133,13 @@ func isOpenAITransientProcessingError(upstreamStatusCode int, upstreamMsg string
 		return false
 	}
 
+	// 中转型上游自身后端不可用时回裸 400（code=upstream_error，
+	// message="Upstream request failed"），不带任何诊断字段。这属于账号级
+	// 失败，换一个账号通常能成功，必须允许切换而不是直接回给客户端。
+	if isBareUpstreamRequestFailedBody(upstreamBody) {
+		return true
+	}
+
 	match := func(text string) bool {
 		lower := strings.ToLower(strings.TrimSpace(text))
 		if lower == "" {
