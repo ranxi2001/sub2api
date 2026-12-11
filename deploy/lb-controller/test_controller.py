@@ -123,6 +123,31 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'external_readiness_check_not_confirmed'):
             self.submit()
 
+    def test_force_upgrade_bypasses_readiness_and_active_request_wait(self):
+        self.cfg['readiness_lb_confirmed'] = False
+        task = self.submit(kind='force_upgrade', node_ids=['b'], version='2.3.4')
+        self.c.refresh = lambda: None
+        events = []
+        state = {n: {'ready': True, 'health': True, 'traffic_control': True, 'maintenance': False, 'active_requests': 0, 'version': '2.3.3', 'commit': 'a'*40, 'database': {'ok': True}, 'redis': {'ok': True}} for n in ('a', 'b', 'c')}
+        state['a']['ready'] = False
+        state['c']['ready'] = False
+        state['b']['active_requests'] = 5
+        def remote(n, action, args=None):
+            events.append((n, action, args or {}))
+            if action == 'snapshot': return state[n]
+            if action == 'drain': state[n].update(maintenance=True, ready=False)
+            if action == 'install': state[n].update(version='2.3.4', commit='b'*40, active_requests=0)
+            if action == 'resume': state[n].update(maintenance=False, ready=True)
+            return {}
+        self.c.remote = remote
+        def catalog(v): return {'version': v, 'commit': 'b'*40 if v == '2.3.4' else 'a'*40, 'assets': {'amd64': {'url': 'fixture', 'sha256': 'c'*64}}}
+        with patch('controller.release', side_effect=catalog): self.c.perform(task)
+        self.assertEqual(task['state'], 'complete')
+        install = next(item for item in events if item[1] == 'install')
+        self.assertTrue(install[2]['force'])
+        self.assertLess(next(i for i, item in enumerate(events) if item[1] == 'drain'), next(i for i, item in enumerate(events) if item[1] == 'install'))
+        self.assertTrue(state['b']['ready'])
+
     def test_foreign_nodes_and_arbitrary_task_arguments_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'invalid_target_nodes'): self.submit(node_ids=['foreign'])
         with self.assertRaisesRegex(ValueError, 'unexpected_task_fields'): self.submit(command='reboot')
@@ -384,6 +409,28 @@ class WorkerTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,'binary_changed_after_preflight'):
                     node.install({'binary_path':str(root/'sub2api')},'task')
                 run.assert_not_called()
+
+    def test_force_install_allows_active_requests_after_maintenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root/'.lb-release-task'; folder.mkdir()
+            target, staged = root/'sub2api', folder/'sub2api'
+            target.write_bytes(b'old'); staged.write_bytes(b'new')
+            (folder/'metadata.json').write_text(json.dumps({'old':{'binary_sha256':'a'*64},'binary_sha256':'b'*64,'release':{'version':'2.3.4','commit':'b'*40}}))
+            (folder/'config-guard').write_text('guard')
+            def artifact_digest(path):
+                if str(path) == str(target): return 'a'*64
+                if str(path) == str(staged) or str(path) == '/proc/123/exe': return 'b'*64
+                raise AssertionError(f'unexpected digest path: {path}')
+            node_cfg = {'binary_path':str(target), 'service':'sub2api.service'}
+            with patch('node.artifact_folder', return_value=folder), patch('node.digest', side_effect=artifact_digest), patch('node.probe', return_value={'health':True,'traffic_control':True,'maintenance':True,'active_requests':5}), patch('node.unit', side_effect=[{'MainPID':'0'},{'MainPID':'123'}]), patch('node.environment', return_value={}), patch('node.configuration_guard', return_value='guard'), patch('node.run') as run, patch('node.change_pin'), patch('node.os.replace'), patch('node.os.chown'), patch('node.os.chmod'):
+                run.return_value.returncode = 0
+                with self.assertRaisesRegex(RuntimeError, 'node_not_drained'):
+                    node.install(node_cfg, 'task', force=False)
+                self.assertFalse(any(call.args[0][:2] == ['systemctl', 'stop'] for call in run.call_args_list))
+                result = node.install(node_cfg, 'task', force=True)
+            self.assertEqual(result['version'], '2.3.4')
+            self.assertTrue(any(call.args[0][:2] == ['systemctl', 'stop'] for call in run.call_args_list))
 
     def test_recovery_rejects_incompatible_schema_before_stopping_service(self):
         with tempfile.TemporaryDirectory() as tmp:

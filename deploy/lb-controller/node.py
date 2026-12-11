@@ -452,7 +452,7 @@ def change_pin(node, before, after):
     os.chown(path, st.st_uid, st.st_gid)
 
 
-def install(node, task_id):
+def install(node, task_id, force=False):
     folder = artifact_folder(node, task_id)
     meta = json.loads((folder/'metadata.json').read_text())
     target, staged = Path(node['binary_path']), folder/'sub2api'
@@ -468,7 +468,7 @@ def install(node, task_id):
     if configuration_guard(node, environment(node)) != guard:
         raise RuntimeError('service_configuration_changed_after_preflight')
     status = probe(node)
-    if not status.get('health') or not status.get('traffic_control') or status.get('active_requests') != 0 or status.get('maintenance') is not True:
+    if not status.get('health') or not status.get('traffic_control') or (status.get('active_requests') != 0 and not force) or status.get('maintenance') is not True:
         raise RuntimeError('node_not_drained')
     stat = target.stat()
     # Preserve service ownership. The controller survives the application stop.
@@ -561,7 +561,7 @@ def execute(node, action, args):
     if action == 'recover':
         return recover(node, args['task_id'])
     if action == 'install':
-        return install(node, args['task_id'])
+        return install(node, args['task_id'], force=args.get('force') is True)
     raise RuntimeError('unknown_action')
 
 

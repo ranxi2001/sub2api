@@ -1,5 +1,5 @@
 export default {
-  "lbNotConfigured": "执行器尚未确认外部负载均衡使用 /readyz 检查，排空与升级暂不可用。",
+  "lbNotConfigured": "执行器尚未确认外部负载均衡使用 /readyz 检查；普通排空与升级不可用，可使用强制升级。",
   "reconcile": "核对中断任务的节点状态",
   "networkRates": "主机接收 / 发送速率",
 
@@ -35,7 +35,11 @@ export default {
   "selectVersion": "选择正式版本",
   "releaseRefresh": "刷新版本目录",
   "targetNodes": "升级节点",
-  "startUpgrade": "创建滚动升级任务",
+  "selectEligibleNodes": "全选可升级节点",
+  "clearSelection": "清空选择",
+  "startUpgrade": "开始滚动升级",
+  "forceUpgrade": "强制升级",
+  "forceUpgradeWarning": "强制升级不等待在途请求结束，会立即重启目标节点；打到该节点的请求可能失败。若目标节点是唯一可用后端，站点会在重启期间不可用。正式产物、迁移兼容和失败恢复检查仍会执行。",
   "migrationHint": "预检要求当前数据库已兼容目标版本；发现待执行迁移时会阻止滚动升级。任务独立于网页与应用进程，刷新页面不影响执行。",
   "networkHint": "显示节点本机 HTTP、数据库/Redis 往返延迟与配置的节点间 TCP 握手延迟。它们不等于模型首字延迟或可用带宽。",
   "healthLatency": "本机健康探测",
@@ -82,12 +86,14 @@ export default {
   "actions": {
     "drain": "排空节点",
     "resume": "恢复接流量",
-    "upgrade": "滚动升级"
+    "upgrade": "滚动升级",
+    "force_upgrade": "强制升级"
   },
   "phases": {
     "queued": "排队",
     "preparing": "准备产物",
     "draining": "等待请求排空",
+    "forcing": "强制切换节点",
     "installing": "安装与重启",
     "verifying": "健康验证",
     "restoring": "恢复流量",

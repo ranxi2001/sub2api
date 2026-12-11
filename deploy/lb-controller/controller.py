@@ -238,14 +238,14 @@ class Controller:
         task_id = str(uuid.UUID(payload['id']))
         if payload['id'] != task_id:
             raise ValueError('canonical_task_id_required')
-        if payload['kind'] not in ('drain', 'resume', 'upgrade'):
+        if payload['kind'] not in ('drain', 'resume', 'upgrade', 'force_upgrade'):
             raise ValueError('invalid_task_kind')
         ids = payload['node_ids']
         if not isinstance(ids, list) or not ids or len(ids)>32 or any(not isinstance(n, str) for n in ids) or len(set(ids))!=len(ids) or any(n not in self.nodes for n in ids):
             raise ValueError('invalid_target_nodes')
         if payload['kind'] in ('drain', 'upgrade') and self.cfg.get('readiness_lb_confirmed') is not True:
             raise ValueError('external_readiness_check_not_confirmed')
-        if payload['kind']=='upgrade' and not re.fullmatch('[0-9]+\.[0-9]+\.[0-9]+', payload.get('version', '')):
+        if payload['kind'] in ('upgrade', 'force_upgrade') and not re.fullmatch('[0-9]+\.[0-9]+\.[0-9]+', payload.get('version', '')):
             raise ValueError('stable_release_required')
         fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
         with self.lock:
@@ -321,10 +321,12 @@ class Controller:
     def perform(self, task):
         active = None
         install_started = False
+        is_upgrade = task['kind'] in ('upgrade', 'force_upgrade')
+        force_upgrade = task['kind'] == 'force_upgrade'
         try:
             ids = sorted(task['node_ids'], key=lambda n: self.nodes[n]['role']=='full')
             prepared = {}
-            if task['kind'] == 'upgrade':
+            if is_upgrade:
                 target = release(task['version'])
                 task['target_commit'] = target['commit']
                 self.save(task)
@@ -364,26 +366,36 @@ class Controller:
                 if task['kind']=='drain' and before.get('health') and before.get('maintenance'):
                     self.step(task, n, 'node_complete')
                     continue
-                self.keep_capacity([n])
-                self.step(task, n, 'draining')
+                if not force_upgrade:
+                    self.keep_capacity([n])
+                self.step(task, n, 'forcing' if force_upgrade else 'draining')
                 active = n
                 self.mutate(task, n, 'drain')
-                deadline = time.monotonic()+self.cfg.get('drain_timeout_seconds', 300)
-                while True:
+                if force_upgrade:
                     info = self.remote(n, 'snapshot')
-                    if info.get('health') and info.get('maintenance') and info.get('active_requests') == 0:
-                        break
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError('drain_timeout_no_force_kill')
+                    if not info.get('health') or not info.get('maintenance'):
+                        raise RuntimeError('force_maintenance_failed')
                     if self.cancelled(task):
                         self.mutate(task, n, 'resume'); active=None
-                        task['state']='cancelled'; return
-                    time.sleep(2)
-                if task['kind']=='upgrade':
-                    self.keep_capacity([n])
+                        task['state']='cancelled'; self.save(task); return
+                else:
+                    deadline = time.monotonic()+self.cfg.get('drain_timeout_seconds', 300)
+                    while True:
+                        info = self.remote(n, 'snapshot')
+                        if info.get('health') and info.get('maintenance') and info.get('active_requests') == 0:
+                            break
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError('drain_timeout_no_force_kill')
+                        if self.cancelled(task):
+                            self.mutate(task, n, 'resume'); active=None
+                            task['state']='cancelled'; self.save(task); return
+                        time.sleep(2)
+                if is_upgrade:
+                    if not force_upgrade:
+                        self.keep_capacity([n])
                     self.step(task, n, 'installing')
                     install_started = True
-                    self.mutate(task, n, 'install', {'task_id': task['id']})
+                    self.mutate(task, n, 'install', {'task_id': task['id'], 'force': force_upgrade})
                     self.step(task, n, 'verifying')
                     info = self.remote(n, 'snapshot')
                     if not info.get('database', {}).get('ok') or not info.get('redis', {}).get('ok') or info.get('commit')!=task['target_commit']:
@@ -409,7 +421,7 @@ class Controller:
                     task['recovery'] = 'manual_recovery_required'
             task['state']='failed'
         finally:
-            if task['kind'] == 'upgrade' and task.get('recovery') != 'manual_recovery_required':
+            if is_upgrade and task.get('recovery') != 'manual_recovery_required':
                 # Keep the whole cleanup sequence nonterminal, including gaps
                 # before/between individual persisted SSH intents.
                 final_state = task['state']
