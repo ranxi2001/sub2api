@@ -3,10 +3,13 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,8 +21,13 @@ import (
 )
 
 type asyncImageMemoryStore struct {
-	mu    sync.RWMutex
-	tasks map[string]*service.ImageTaskRecord
+	mu                sync.RWMutex
+	tasks             map[string]*service.ImageTaskRecord
+	terminalFailures  int
+	terminalAttempts  int
+	commitBeforeError bool
+	failed            chan struct{}
+	retryAllowed      <-chan struct{}
 }
 
 func (s *asyncImageMemoryStore) Save(_ context.Context, task *service.ImageTaskRecord, _ time.Duration) error {
@@ -28,11 +36,38 @@ func (s *asyncImageMemoryStore) Save(_ context.Context, task *service.ImageTaskR
 	copy := *task
 	copy.Result = append(json.RawMessage(nil), task.Result...)
 	copy.Error = append(json.RawMessage(nil), task.Error...)
-	s.tasks[task.ID] = &copy
+	fail := false
+	if task.Status != service.ImageTaskStatusProcessing {
+		s.terminalAttempts++
+		if s.terminalFailures > 0 {
+			s.terminalFailures--
+			fail = true
+		}
+	}
+	if !fail || s.commitBeforeError {
+		s.tasks[task.ID] = &copy
+	}
+	if fail {
+		if s.failed != nil {
+			s.failed <- struct{}{}
+		}
+		return errors.New("fixture terminal store failed")
+	}
 	return nil
 }
 
-func (s *asyncImageMemoryStore) Get(_ context.Context, id string) (*service.ImageTaskRecord, error) {
+func (s *asyncImageMemoryStore) Get(ctx context.Context, id string) (*service.ImageTaskRecord, error) {
+	s.mu.RLock()
+	wait := s.terminalAttempts > 0 && s.retryAllowed != nil
+	gate := s.retryAllowed
+	s.mu.RUnlock()
+	if wait {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	task := s.tasks[id]
@@ -71,6 +106,15 @@ func TestAsyncImageHandlerSubmitAndPoll(t *testing.T) {
 	router.GET("/v1/images/tasks/:task_id", h.Get)
 
 	requestCtx, cancelRequest := context.WithCancel(context.Background())
+	var activeTasks atomic.Int32
+	releasedTask := make(chan struct{})
+	requestCtx = middleware2.WithBusinessTaskRetainer(requestCtx, func() func() {
+		activeTasks.Add(1)
+		return func() {
+			activeTasks.Add(-1)
+			close(releasedTask)
+		}
+	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/images/generations/async", strings.NewReader(`{"model":"gpt-image-1","prompt":"cat"}`)).WithContext(requestCtx)
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -88,11 +132,21 @@ func TestAsyncImageHandlerSubmitAndPoll(t *testing.T) {
 	require.Equal(t, service.ImageTaskStatusProcessing, accepted.Status)
 	require.Equal(t, "/v1/images/tasks/"+accepted.TaskID, accepted.PollURL)
 	require.Equal(t, accepted.PollURL, w.Header().Get("Location"))
+	require.Equal(t, int32(1), activeTasks.Load(), "202 must retain background work")
 
 	// The detached background request must survive completion of/cancellation
 	// from the short submission request.
 	cancelRequest()
 	close(release)
+	select {
+	case <-releasedTask:
+	case <-time.After(time.Second):
+		t.Fatal("completed image task did not release lifecycle")
+	}
+	require.Zero(t, activeTasks.Load())
+	stored, err := tasks.Get(context.Background(), service.ImageTaskOwner{UserID: 7, APIKeyID: 9}, accepted.TaskID)
+	require.NoError(t, err)
+	require.Equal(t, service.ImageTaskStatusCompleted, stored.Status, "release must follow result persistence")
 	require.Eventually(t, func() bool {
 		got, err := tasks.Get(context.Background(), service.ImageTaskOwner{UserID: 7, APIKeyID: 9}, accepted.TaskID)
 		return err == nil && got.Status == service.ImageTaskStatusCompleted
@@ -105,6 +159,67 @@ func TestAsyncImageHandlerSubmitAndPoll(t *testing.T) {
 	require.Equal(t, "no-store", pollWriter.Header().Get("Cache-Control"))
 	require.Empty(t, pollWriter.Header().Get("Retry-After"))
 	require.Contains(t, pollWriter.Body.String(), "https://example.test/image.png")
+}
+
+func TestAsyncImageHandlerTerminalStorageRecoveryDoesNotReplayGeneration(t *testing.T) {
+	for _, lostReply := range []bool{false, true} {
+		t.Run(fmt.Sprint(lostReply), func(t *testing.T) {
+			retryAllowed := make(chan struct{})
+			var once sync.Once
+			allowRetry := func() { once.Do(func() { close(retryAllowed) }) }
+			defer allowRetry()
+			store := &asyncImageMemoryStore{tasks: make(map[string]*service.ImageTaskRecord), terminalFailures: 1, commitBeforeError: lostReply, failed: make(chan struct{}, 1), retryAllowed: retryAllowed}
+			tasks := service.NewImageTaskServiceWithUploader(store, nil, time.Hour, time.Minute)
+			h := &AsyncImageHandler{tasks: tasks}
+			var executions atomic.Int32
+			h.execute = func(_ string, c *gin.Context) {
+				executions.Add(1)
+				c.JSON(http.StatusOK, gin.H{"data": []gin.H{{"url": "https://example.test/result.png"}}})
+			}
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{ID: 9, UserID: 7, Group: &service.Group{ID: 3, Platform: service.PlatformOpenAI, AllowImageGeneration: true}})
+				c.Next()
+			})
+			router.POST("/v1/images/generations/async", h.Submit)
+			var leases atomic.Int32
+			released := make(chan struct{})
+			ctx := middleware2.WithBusinessTaskRetainer(context.Background(), func() func() {
+				leases.Add(1)
+				return func() { leases.Add(-1); close(released) }
+			})
+			req := httptest.NewRequest(http.MethodPost, "/v1/images/generations/async", strings.NewReader(`{"model":"gpt-image-1","prompt":"cat"}`)).WithContext(ctx)
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, http.StatusAccepted, w.Code)
+			select {
+			case <-store.failed:
+			case <-time.After(5 * time.Second):
+				t.Fatal("terminal store failure was not exercised")
+			}
+			require.Equal(t, int32(1), leases.Load())
+			allowRetry()
+			select {
+			case <-released:
+			case <-time.After(5 * time.Second):
+				t.Fatal("recovered terminal store did not release lease")
+			}
+			require.Equal(t, int32(1), executions.Load())
+			require.Zero(t, leases.Load())
+			store.mu.RLock()
+			defer store.mu.RUnlock()
+			if lostReply {
+				require.Equal(t, 1, store.terminalAttempts, "confirmed terminal result must not be rewritten")
+			} else {
+				require.Equal(t, 2, store.terminalAttempts)
+			}
+			for _, task := range store.tasks {
+				require.Equal(t, service.ImageTaskStatusCompleted, task.Status)
+				require.Contains(t, string(task.Result), "https://example.test/result.png")
+			}
+		})
+	}
 }
 
 // The background task runs after Submit has released the ingress reservation;

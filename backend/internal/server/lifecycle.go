@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/redis/go-redis/v9"
 )
@@ -125,6 +126,7 @@ func (l *Lifecycle) Wrap(next http.Handler) http.Handler {
 		l.active++
 		if business {
 			l.businessActive++
+			r = r.WithContext(middleware.WithBusinessTaskRetainer(r.Context(), l.retainBusinessTask))
 		}
 		l.mu.Unlock()
 		defer func() {
@@ -140,6 +142,27 @@ func (l *Lifecycle) Wrap(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// The parent request is still counted when this lease is acquired. Maintenance
+// must not reject or cancel work that this request has already accepted.
+func (l *Lifecycle) retainBusinessTask() func() {
+	l.mu.Lock()
+	l.active++
+	l.businessActive++
+	l.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.active--
+			l.businessActive--
+			if l.draining && l.active == 0 {
+				close(l.idle)
+			}
+		})
+	}
 }
 
 func (l *Lifecycle) serveReadiness(w http.ResponseWriter, r *http.Request) {
