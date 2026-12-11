@@ -7,7 +7,7 @@ export default {
   todayCost: 'Used today',
   period: 'Today is the calendar day in server timezone {timezone}.',
   unknownTimezone: 'unknown (awaiting server timezone)',
-  title: 'Billing',
+  title: 'Billing & redemption',
   description: 'Prepaid balance for API requests.',
   balance: 'Balance',
   balanceHint: 'Balance is account credit. Orders retain their payment currency; usage details show consumption charges.',

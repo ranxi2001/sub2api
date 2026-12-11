@@ -53,6 +53,12 @@ describe('billing hub', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$42.00')
   })
+  it('opens the redemption form from the billing redemption tab URL', async () => {
+    const { wrapper } = await open('/billing?tab=redeem')
+    expect(wrapper.get('[data-testid="billing-tab-redeem"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('[data-testid="redeem"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="orders"]').exists()).toBe(false)
+  })
   it('hides unavailable checkout and order surfaces and honors direct redemption URLs', async () => {
     app.cachedPublicSettings.payment_enabled = false
     app.cachedPublicSettings.subscription_enabled = false

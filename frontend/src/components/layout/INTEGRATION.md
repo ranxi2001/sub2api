@@ -56,10 +56,10 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, title: 'Usage Statistics' }
   },
   {
-    path: '/redeem',
-    name: 'Redeem',
-    component: () => import('@/views/RedeemView.vue'),
-    meta: { requiresAuth: true, title: 'Redeem Code' }
+    path: '/billing',
+    name: 'Billing',
+    component: () => import('@/views/user/BillingView.vue'),
+    meta: { requiresAuth: true, title: 'Billing & redemption' }
   },
   {
     path: '/profile',

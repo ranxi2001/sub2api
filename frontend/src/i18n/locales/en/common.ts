@@ -207,7 +207,7 @@ export default {
     customerAccount: 'Top-up & billing',
     customerSupport: 'Account & support',
     customerConnect: 'Connect hub',
-    customerBilling: 'Billing',
+    customerBilling: 'Billing & redemption',
 
     dashboard: 'Dashboard',
     announcements: 'Announcements',

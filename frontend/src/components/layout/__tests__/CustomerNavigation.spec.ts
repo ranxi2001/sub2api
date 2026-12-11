@@ -63,6 +63,12 @@ describe('customer navigation rendered behavior', () => {
     expect(paths()).not.toContain('/billing')
     expect(wrapper!.get('[data-customer-section="support"]').text()).toContain('99+')
   })
+  it('uses one billing entry for balance, orders and redemption', async () => {
+    await setup(true)
+    expect(paths()).toContain('/billing')
+    expect(paths()).not.toContain('/redeem')
+    expect(wrapper!.get('a[href="/billing"]').text()).toContain('账单与兑换')
+  })
   it('filters payment, subscription, tickets and batch images before grouping and searching', async () => {
     Object.assign(fixture.app.cachedPublicSettings, { payment_enabled: false, subscription_enabled: false, support_ticket_enabled: false })
     await setup(true)
