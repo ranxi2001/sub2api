@@ -124,7 +124,7 @@ func TestOpenAIHTTP2BodyErrorsReachConfiguredThresholdAcrossDoResponses(t *testi
 	first := openHTTP2FeedbackResponse(t, func() (*http.Response, error) {
 		return svc.Do(http2FeedbackRequest(t, t.Context()), proxy, 41, 2)
 	})
-	require.NotSame(t, http.NoBody, first.Body)
+	require.IsType(t, &openAIHTTP2FeedbackBody{}, first.Body)
 	require.Zero(t, first.ContentLength)
 	firstBody, firstErr := io.ReadAll(first.Body)
 	require.Equal(t, "partial", string(firstBody))
