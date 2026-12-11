@@ -207,7 +207,7 @@ export default {
     customerAccount: '充值与账单',
     customerSupport: '账户与支持',
     customerConnect: '接入中心',
-    customerBilling: '账单',
+    customerBilling: '账单与兑换',
 
     dashboard: '仪表盘',
     announcements: '公告',

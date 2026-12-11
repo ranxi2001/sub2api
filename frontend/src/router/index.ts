@@ -16,6 +16,7 @@ import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
+import { isLegacyRedeemNavigation, redirectLegacyRedeem } from './legacyRedeemRedirect'
 
 /**
  * Route definitions with lazy loading
@@ -277,15 +278,8 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/redeem',
-    name: 'Redeem',
-    component: () => import('@/views/user/RedeemView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'Redeem Code',
-      titleKey: 'redeem.title',
-      descriptionKey: 'redeem.description'
-    }
+    name: 'LegacyRedeemRedirect',
+    redirect: redirectLegacyRedeem,
   },
   {
     path: '/lottery',
@@ -1232,11 +1226,10 @@ router.beforeEach(async (to, _from, next) => {
     const restrictedPaths = [
       '/admin/subscriptions',
       '/admin/redeem',
-      '/subscriptions',
-      '/redeem'
+      '/subscriptions'
     ]
 
-    if (restrictedPaths.some((path) => to.path.startsWith(path))) {
+    if (restrictedPaths.some((path) => to.path.startsWith(path)) || isLegacyRedeemNavigation(to)) {
       // 简易模式下访问受限页面,重定向到仪表板
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
       return
