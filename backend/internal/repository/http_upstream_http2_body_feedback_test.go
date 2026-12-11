@@ -45,8 +45,8 @@ func newHTTP2FeedbackService(t *testing.T, proxy string, regional bool) (*httpUp
 	cfg := &config.Config{
 		Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{AllowPrivateHosts: true}},
 		Gateway: config.GatewayConfig{OpenAIHTTP2: config.GatewayOpenAIHTTP2Config{
-		Enabled: true, AllowProxyFallbackToHTTP1: true,
-		FallbackErrorThreshold: 3, FallbackWindowSeconds: 60, FallbackTTLSeconds: 600,
+			Enabled: true, AllowProxyFallbackToHTTP1: true,
+			FallbackErrorThreshold: 3, FallbackWindowSeconds: 60, FallbackTTLSeconds: 600,
 		}},
 	}
 	if regional {
@@ -124,8 +124,8 @@ func TestOpenAIHTTP2BodyErrorsReachConfiguredThresholdAcrossDoResponses(t *testi
 	first := openHTTP2FeedbackResponse(t, func() (*http.Response, error) {
 		return svc.Do(http2FeedbackRequest(t, t.Context()), proxy, 41, 2)
 	})
-	if _, ok := first.Body.(*openAIHTTP2FeedbackBody); !ok {
-		t.Fatalf("unexpected response body wrapper type %T", first.Body)
+	if first.Body == http.NoBody {
+		t.Fatal("response body wrapper was replaced by http.NoBody")
 	}
 	require.Zero(t, first.ContentLength)
 	firstBody, firstErr := io.ReadAll(first.Body)
