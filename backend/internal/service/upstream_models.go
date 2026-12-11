@@ -1098,6 +1098,27 @@ func listVertexGeminiPublisherModels(location string, fetchPage func(page int, l
 }
 
 func (s *AccountTestService) buildUpstreamModelsRequest(ctx context.Context, account *Account) (*http.Request, error) {
+	if account.UsesGeminiUpstreamBridge() {
+		if err := ValidateGeminiUpstreamProtocol(account.Platform, account.Type, account.Credentials); err != nil {
+			return nil, err
+		}
+		protocol := account.resolveGeminiUpstreamProtocol(APIProtocolGemini)
+		view := *account
+		view.Credentials = make(map[string]any, len(account.Credentials))
+		for key, value := range account.Credentials {
+			view.Credentials[key] = value
+		}
+		view.Credentials["api_protocol"] = protocol
+		view.Credentials["base_url"] = account.geminiProtocolBaseURL(protocol)
+		if protocol == APIProtocolGemini {
+			return s.buildGeminiUpstreamModelsRequest(ctx, &view)
+		}
+		if protocol == APIProtocolAnthropic {
+			return s.buildAnthropicUpstreamModelsRequest(ctx, &view)
+		}
+		return s.buildOpenAIUpstreamModelsRequest(ctx, &view)
+	}
+
 	switch {
 	case account.IsGateway() || account.Platform == PlatformGateway:
 		return s.buildGatewayUpstreamModelsRequest(ctx, account)
