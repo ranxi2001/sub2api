@@ -544,6 +544,8 @@ export default {
           applyToPeers: "Apply to other accounts at the same site",
           currentAccount: "Current account",
           boundUser: "Configured user {id}",
+          savedAuthorization: "Reuse saved authorization for this site",
+          chooseAuthorization: "Select a configured user, or enter new credentials below",
           preview: "Preview",
           save: "Verify and save",
           wallet: "Wallet balance: {amount}",
