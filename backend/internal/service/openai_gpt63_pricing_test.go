@@ -96,14 +96,17 @@ func TestGPT63PricingPreservesOverrides(t *testing.T) {
 	require.InDelta(t, 7e-6, exact.InputPricePerToken, 1e-12)
 
 	zero, inputPrice, fast := 0.0, 1e-6, 3.0
-	card := ChannelModelPricing{Models: []string{"gpt-6.3-astra"}, BillingMode: BillingModeToken,
+	card := ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{"gpt-6.3-astra"}, BillingMode: BillingModeToken,
 		InputPrice: &inputPrice, OutputPrice: &zero, CacheReadPrice: &zero,
 		CacheWritePrice: &zero, CacheWrite12hPrice: &zero, FastMultiplier: &fast}
-	channel := &Channel{ID: 1, Status: StatusActive, ModelPricing: []ChannelModelPricing{card}}
-	channels := newTestChannelServiceForStats(t, channel, 1, PlatformOpenAI)
+	channel := Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{1}, ModelPricing: []ChannelModelPricing{card}}
+	channels := &ChannelService{}
+	channels.cache.Store(populateChannelCache([]Channel{channel}, map[int64]string{1: PlatformOpenAI}))
 	resolver := NewModelPricingResolver(channels, svc)
 	groupID := int64(1)
 	for _, model := range []string{"gpt-6.3-astra", "openai/gpt-6.3-astra-max"} {
+		resolved := resolver.Resolve(context.Background(), PricingInput{Model: model, GroupID: &groupID})
+		require.Equal(t, PricingSourceChannel, resolved.Source, model)
 		cost, err := svc.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: model, GroupID: &groupID,
 			Tokens: UsageTokens{InputTokens: 1000, OutputTokens: 2000, CacheReadTokens: 3000,
 				CacheCreationTokens: 5000, CacheCreation30mTokens: 2000, CacheCreation12hTokens: 3000},
