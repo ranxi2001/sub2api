@@ -1,5 +1,5 @@
 export default {
-  "lbNotConfigured": "The controller has not confirmed external /readyz health checks. Drain and upgrade are disabled.",
+  "lbNotConfigured": "The controller has not confirmed external /readyz health checks. Normal drain and upgrade are disabled; force upgrade remains available.",
   "reconcile": "Reconcile interrupted task",
   "networkRates": "Host receive / send rate",
 
@@ -35,7 +35,11 @@ export default {
   "selectVersion": "Select a stable release",
   "releaseRefresh": "Refresh release list",
   "targetNodes": "Target nodes",
-  "startUpgrade": "Create upgrade task",
+  "selectEligibleNodes": "Select all eligible nodes",
+  "clearSelection": "Clear selection",
+  "startUpgrade": "Start rolling upgrade",
+  "forceUpgrade": "Force upgrade",
+  "forceUpgradeWarning": "Force upgrade does not wait for active requests to finish and restarts each target immediately; requests routed to that node may fail. If a target is the only working backend, the site will be unavailable while it restarts. Official artifact, migration compatibility and recovery checks still run.",
   "migrationHint": "The database must already be compatible with the target. Pending migrations block a rolling upgrade. Tasks survive page navigation and application restarts.",
   "networkHint": "Local HTTP, database/Redis round trips and configured peer TCP handshake times. These do not measure model TTFT or bandwidth.",
   "healthLatency": "Local health probe",
@@ -82,12 +86,14 @@ export default {
   "actions": {
     "drain": "Drain nodes",
     "resume": "Resume traffic",
-    "upgrade": "Rolling upgrade"
+    "upgrade": "Rolling upgrade",
+    "force_upgrade": "Force upgrade"
   },
   "phases": {
     "queued": "Queued",
     "preparing": "Preparing artifacts",
     "draining": "Waiting for requests",
+    "forcing": "Forcing node transition",
     "installing": "Installing and restarting",
     "verifying": "Verifying health",
     "restoring": "Restoring traffic",

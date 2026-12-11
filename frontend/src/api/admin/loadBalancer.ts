@@ -49,7 +49,7 @@ export interface NodeTelemetry {
   traffic?: { requests: number; errors: number; qps: number; available: boolean; truncated: boolean }
 }
 export interface GatewayNode { id: string; name: string; role: 'full' | 'gateway'; region?: string; stale: boolean; telemetry: NodeTelemetry }
-export type TaskKind = 'drain' | 'resume' | 'upgrade'
+export type TaskKind = 'drain' | 'resume' | 'upgrade' | 'force_upgrade'
 export interface ClusterTask {
   id: string
   kind: TaskKind

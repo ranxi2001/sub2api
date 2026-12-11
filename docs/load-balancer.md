@@ -135,6 +135,13 @@ must pass before traffic is restored and the next node proceeds. The maintenance
 marker stays present across the restart so a newly started process is not admitted
 before verification.
 
+The force-upgrade action skips the external `/readyz` confirmation and the
+last-ready-node check, and does not wait for active requests to finish. It still
+marks the node for maintenance and restarts targets one at a time; requests
+routed to a target during restart may fail, and the site may be unavailable if
+no other backend can serve traffic. Official artifacts, migration compatibility,
+node locks, post-upgrade verification and failure recovery remain required.
+
 On failure, the controller stops the rollout and tries the prefetched official
 old artifact, checks schema compatibility, re-enters maintenance and confirms zero
 active work before any recovery stop, restores the binary pin, verifies
