@@ -135,6 +135,10 @@ jobs:
         if: matrix.shard == 0
         working-directory: backend
         run: go test -race -tags=unit ./internal/service ./internal/handler/admin -run '^Test(UpdateService(StatusDuringOperation|RequiresRestartBeforeNextMutation|PendingRestartPrecedesReleaseLookup)|SystemHandler(GetVersionIncludesLiveUpdateStatus|.*SurvivesClientDisconnect))$' -count=1 -v -timeout=5m
+      - name: Traffic drain and async image lifecycle regressions with race detection
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go test -race -tags=unit ./internal/server ./internal/handler -run '^Test(ProvideHTTPServerCountsAndRejectsNormalizedBusinessPaths|GatewayRoutesMaintenanceAccountsNormalizedRequests|AcceptedBusinessTaskSurvivesMaintenanceAndReleasesDrain|AsyncImageSubmissionRetainsLifecycleThroughMaintenanceAndPersistence|AsyncImageHandlerSubmitAndPoll|AsyncImageTerminalStoreFailureRetainsDrainUntilRecovery|AsyncImageTerminalStoreOutageKeepsDrainBlocked|AsyncImageHandlerTerminalStorageRecoveryDoesNotReplayGeneration)$' -count=1 -v -timeout=5m
       - name: Upload unit test timings
         if: always()
         uses: actions/upload-artifact@v4

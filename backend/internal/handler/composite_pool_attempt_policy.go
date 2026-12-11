@@ -382,43 +382,7 @@ func compositePoolAccountDelegatesChatCompletionsToOpenAI(account *service.Accou
 // ForwardResult 不携带 BillingModel 等 OpenAI 计费字段：委派结果必须经
 // submitDelegatedOpenAIUsage 走 OpenAI 计费链，不得用本函数的结果入账。
 func adaptOpenAIForwardResultToForwardResult(src *service.OpenAIForwardResult) *service.ForwardResult {
-	if src == nil {
-		return nil
-	}
-	return &service.ForwardResult{
-		RequestID:       src.RequestID,
-		UpstreamHeaders: src.UpstreamHeaders,
-		Usage: service.ClaudeUsage{
-			InputTokens:              src.Usage.InputTokens,
-			OutputTokens:             src.Usage.OutputTokens,
-			CacheCreationInputTokens: src.Usage.CacheCreationInputTokens,
-			CacheReadInputTokens:     src.Usage.CacheReadInputTokens,
-			ImageOutputTokens:        src.Usage.ImageOutputTokens,
-		},
-		Model:                         src.Model,
-		UpstreamModel:                 src.UpstreamModel,
-		UpstreamResponseModel:         src.UpstreamResponseModel,
-		UpstreamResponseModelConflict: src.UpstreamResponseModelConflict,
-		UpstreamResponseServiceTier:   src.UpstreamResponseServiceTier,
-		Stream:                        src.Stream,
-		Duration:                      src.Duration,
-		FirstTokenMs:                  src.FirstTokenMs,
-		ClientDisconnect:              src.ClientDisconnect,
-		ReasoningEffort:               src.ReasoningEffort,
-		RequestedReasoningEffort:      src.RequestedReasoningEffort,
-		ServiceTier:                   src.ServiceTier,
-		SearchCount:                   src.SearchCount,
-		AudioUsage:                    src.AudioUsage,
-		// 生图计费字段：/v1/responses 是 token+图片混合计费端点，委派链产出的
-		// 图片尺寸/数量必须随 usage 进入 generic 计费链（B2 扩展）。
-		ImageCount:         src.ImageCount,
-		ImageSize:          src.ImageSize,
-		ImageInputSize:     src.ImageInputSize,
-		ImageOutputSize:    src.ImageOutputSize,
-		ImageOutputSizes:   src.ImageOutputSizes,
-		ImageSizeSource:    src.ImageSizeSource,
-		ImageSizeBreakdown: src.ImageSizeBreakdown,
-	}
+	return service.AdaptOpenAIForwardResult(src)
 }
 
 // delegatedOpenAIUsage 是池委派结果入账所需的请求级信息（handler 在请求 ctx 内算定）。

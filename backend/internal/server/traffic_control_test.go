@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,4 +63,40 @@ func TestBusinessTrafficAliasesAreCovered(t *testing.T) {
 	for _, path := range []string{"/health", "/readyz", "/admin/load-balancer", "/api/v1/admin/system/load-balancer", "/assets/main.js"} {
 		require.False(t, isBusinessRequest(path), path)
 	}
+}
+
+func TestAcceptedBusinessTaskSurvivesMaintenanceAndReleasesDrain(t *testing.T) {
+	l := NewLifecycle()
+	var release func()
+	h := l.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/images/generations/async" {
+			// Maintenance can begin after admission but before task acceptance.
+			l.SetMaintenance(true)
+			release = middleware.RetainBusinessTask(r.Context())
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/images/generations/async", nil))
+	require.Equal(t, http.StatusAccepted, w.Code)
+	health := httptest.NewRecorder()
+	h.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/health", nil))
+	require.Equal(t, "1", health.Header().Get("X-Sub2API-Active-Requests"))
+	l.BeginDrain()
+	select {
+	case <-l.idle:
+		t.Fatal("accepted task was excluded from drain")
+	default:
+	}
+	release()
+	release() // A defensive duplicate release must not underflow or close twice.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	require.NoError(t, l.Wait(ctx))
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	require.Zero(t, l.businessActive)
+	require.Zero(t, l.active)
 }

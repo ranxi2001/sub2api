@@ -7,6 +7,13 @@
         <div class="break-all text-sm text-gray-500 dark:text-gray-400">{{ config.site_url }}</div>
         <form id="new-api-upstream-form" class="space-y-4" @submit.prevent="verify(true)">
           <fieldset :disabled="busy" class="space-y-4 disabled:opacity-70">
+            <label v-if="savedAuthorizations.length" class="block text-sm font-medium text-gray-700 dark:text-gray-200">
+              {{ t('admin.accounts.upstreamBilling.newAPI.savedAuthorization') }}
+              <select :value="canRetainCredential ? Number(userId) : ''" class="input mt-1 w-full" data-testid="new-api-saved-authorization" @change="selectAuthorization">
+                <option value="">{{ t('admin.accounts.upstreamBilling.newAPI.chooseAuthorization') }}</option>
+                <option v-for="authorization in savedAuthorizations" :key="authorization.userId" :value="authorization.userId">{{ t('admin.accounts.upstreamBilling.newAPI.boundUser', { id: authorization.userId }) }} · {{ authorization.name }}</option>
+              </select>
+            </label>
             <div class="grid gap-4 sm:grid-cols-[10rem_1fr]">
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">
                 {{ t('admin.accounts.upstreamBilling.newAPI.userId') }}
@@ -121,6 +128,19 @@ const confirmRemove = ref(false)
 let session = 0
 
 const canVerify = computed(() => !!config.value?.encryption_key_configured && !loading.value && !busy.value)
+const savedAuthorizations = computed(() => {
+  const users = new Map<number, { userId: number; name: string }>()
+  for (const account of config.value?.accounts ?? []) {
+    const id = account.configured_user_id
+    if (id != null && Number.isSafeInteger(id) && id > 0 && !users.has(id)) {
+      users.set(id, { userId: id, name: account.name })
+    }
+  }
+  return [...users.values()]
+})
+const selectAuthorization = (event: Event) => {
+  userId.value = (event.target as HTMLSelectElement).value
+}
 const canRetainCredential = computed(() => {
   const id = Number(userId.value)
   return !!config.value && (config.value.configured && config.value.user_id === id || config.value.accounts.some(account => account.configured_user_id === id))
@@ -163,7 +183,8 @@ watch(() => [props.show, props.account?.id] as const, async ([show, id]) => {
     if (session !== currentSession) return
     config.value = loaded
     applyUSDRate.value = Object.fromEntries(loaded.accounts.map(row => [row.account_id, row.apply_usd_rate !== false]))
-    userId.value = loaded.user_id ?? ''
+    // Only infer an identity when the same-site bindings are unambiguous.
+    userId.value = loaded.user_id ?? (savedAuthorizations.value.length === 1 ? savedAuthorizations.value[0]!.userId : '')
     accountIds.value = defaults()
     if (!loaded.encryption_key_configured) error.value = t('admin.accounts.upstreamBilling.newAPI.encryptionRequired')
   } catch (cause) {
