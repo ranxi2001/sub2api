@@ -21,13 +21,25 @@ import (
 
 type alphaSearchAccountStateRepo struct {
 	AccountRepository
-	setErrorCalls int
-	lastError     string
+	setErrorCalls       int
+	tempUnschedCalls    int
+	modelRateLimitCalls int
+	lastError           string
 }
 
 func (r *alphaSearchAccountStateRepo) SetError(_ context.Context, _ int64, errorMsg string) error {
 	r.setErrorCalls++
 	r.lastError = errorMsg
+	return nil
+}
+
+func (r *alphaSearchAccountStateRepo) SetTempUnschedulable(context.Context, int64, time.Time, string) error {
+	r.tempUnschedCalls++
+	return nil
+}
+
+func (r *alphaSearchAccountStateRepo) SetModelRateLimit(context.Context, int64, string, time.Time, ...string) error {
+	r.modelRateLimitCalls++
 	return nil
 }
 
@@ -588,10 +600,85 @@ func TestForwardAlphaSearchAPIKeyEndpointNotFoundFailsOver(t *testing.T) {
 	var failoverErr *UpstreamFailoverError
 	require.ErrorAs(t, err, &failoverErr)
 	require.Equal(t, http.StatusNotFound, failoverErr.StatusCode)
+	require.Equal(t, OpenAIAlphaSearchRejectedReason, failoverErr.Reason)
 	require.Zero(t, repo.setErrorCalls)
 	require.Empty(t, repo.lastError)
 	require.False(t, c.Writer.Written())
 	require.Empty(t, recorder.Body.String())
+}
+
+func TestForwardAlphaSearchAPIKeyEndpointFailure(t *testing.T) {
+	const model = "gpt-6.1-sol"
+	const unsupported = `{"error":{"message":"channel does not support /v1/alpha/search (request id: x)"}}`
+	body := []byte(`{"model":"gpt-6.1-sol","commands":{"search_query":[{"q":"channel does not support /v1/alpha/search"}]}}`)
+	for _, tc := range []struct {
+		name        string
+		status      int
+		response    string
+		pool        bool
+		wantBlocked bool
+	}{
+		{"unsupported endpoint", 500, unsupported, false, false},
+		{"unsupported endpoint in retryable pool", 500, unsupported, true, false},
+		{"internal server error", 500, `{"error":{"message":"Internal server error"}}`, false, true},
+		{"echoed search query", 502, `{"error":{"message":"upstream overloaded"},"commands":{"search_query":[{"q":"channel does not support /v1/alpha/search"}]}}`, false, true},
+		{"echoed query inside detail object", 503, `{"detail":{"query":"channel does not support /v1/alpha/search"}}`, false, true},
+		{"HTML error page", 524, "<html>channel does not support /v1/alpha/search</html>", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &alphaSearchAccountStateRepo{}
+			cfg := &config.Config{}
+			upstream := &httpUpstreamRecorder{}
+			svc := &OpenAIGatewayService{
+				cfg: cfg, httpUpstream: upstream, accountRepo: repo,
+				rateLimitService: NewRateLimitService(repo, nil, cfg, nil, nil),
+			}
+			account := &Account{ID: 7, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{
+				"api_key": "sk-test", "pool_mode": tc.pool, "pool_mode_retry_status_codes": []any{tc.status},
+			}}
+			var failoverErr *UpstreamFailoverError
+			for range 3 {
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/alpha/search", bytes.NewReader(body))
+				upstream.resp = &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.response))}
+				result, err := svc.ForwardAlphaSearch(c.Request.Context(), c, account, body)
+				require.ErrorAs(t, err, &failoverErr)
+				require.Nil(t, result)
+				require.False(t, c.Writer.Written())
+			}
+
+			require.Equal(t, tc.wantBlocked, svc.isOpenAIAccountRequestRuntimeBlocked(account, model, false))
+			require.Equal(t, tc.status, failoverErr.StatusCode)
+			require.False(t, failoverErr.RetryableOnSameAccount)
+			if tc.wantBlocked {
+				require.NotEqual(t, OpenAIAlphaSearchRejectedReason, failoverErr.Reason)
+			} else {
+				require.Equal(t, OpenAIAlphaSearchRejectedReason, failoverErr.Reason)
+				require.Zero(t, svc.getOpenAIAccountModelTransientState().size())
+				require.Equal(t, &alphaSearchAccountStateRepo{}, repo)
+			}
+		})
+	}
+}
+
+func TestForwardAlphaSearchUnsupportedSkipsTempUnschedulableRules(t *testing.T) {
+	for _, scope := range []string{TempUnschedScopeAccount, TempUnschedScopeModel} {
+		t.Run(scope, func(t *testing.T) {
+			const rejected = `{"error":{"message":"channel does not support /v1/alpha/search"}}`
+			svc, repo, account, c, _, body := newAlphaSearchAPIKeyErrorFixture(t, 500, rejected)
+			account.Credentials["temp_unschedulable_enabled"] = true
+			account.Credentials["temp_unschedulable_rules"] = []any{map[string]any{
+				"error_code": float64(500), "keywords": []any{"does not support"}, "scope": scope,
+				"duration_minutes": float64(30),
+			}}
+			result, err := svc.ForwardAlphaSearch(c.Request.Context(), c, account, body)
+			var failoverErr *UpstreamFailoverError
+			require.ErrorAs(t, err, &failoverErr)
+			require.Nil(t, result)
+			require.Equal(t, OpenAIAlphaSearchRejectedReason, failoverErr.Reason)
+			require.Equal(t, &alphaSearchAccountStateRepo{}, repo)
+		})
+	}
 }
 
 // OAuth 账号的 chatgpt.com 端点固定存在，404 保持原有透传行为不变。
@@ -752,15 +839,41 @@ func TestSanitizeOpenAIAlphaSearchBody_RemovesResponsesOnlyFields(t *testing.T) 
 func TestIsOpenAIAlphaSearchEndpointUnsupported(t *testing.T) {
 	apiKey := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
 	oauth := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
-
-	require.True(t, isOpenAIAlphaSearchEndpointUnsupported(apiKey, http.StatusNotFound))
-	require.True(t, isOpenAIAlphaSearchEndpointUnsupported(apiKey, http.StatusMethodNotAllowed))
-	require.False(t, isOpenAIAlphaSearchEndpointUnsupported(apiKey, http.StatusBadRequest))
-	require.False(t, isOpenAIAlphaSearchEndpointUnsupported(oauth, http.StatusNotFound))
-	require.False(t, isOpenAIAlphaSearchEndpointUnsupported(nil, http.StatusNotFound))
+	setupToken := &Account{Platform: PlatformOpenAI, Type: AccountTypeSetupToken}
+	const denied = "channel does not support /v1/alpha/search (request id: x)"
+	for _, tc := range []struct {
+		name    string
+		account *Account
+		status  int
+		message string
+		want    bool
+	}{
+		{"channel rejection", apiKey, 500, denied, true},
+		{"short path", apiKey, 502, "alpha/search is NOT SUPPORTED by this channel", true},
+		{"unsupported route", apiKey, 503, "Unsupported endpoint: /v1/alpha/search", true},
+		{"quoted path", apiKey, 524, "Route '/v1/alpha/search' is unsupported.", true},
+		{"not implemented", apiKey, 501, "The requested endpoint /v1/alpha/search is not implemented", true},
+		{"only endpoint", apiKey, 504, "timeout calling /v1/alpha/search", false},
+		{"only unsupported", apiKey, 500, "channel does not support /v1/responses", false},
+		{"unsupported parameter", apiKey, 500, "unsupported parameter for /v1/alpha/search", false},
+		{"echoed phrase in error message", apiKey, 502, "timeout for search query: " + denied, false},
+		{"different path", apiKey, 500, "channel does not support /v1/alpha/search/results", false},
+		{"not found", apiKey, 404, "", true},
+		{"method not allowed", apiKey, 405, "", true},
+		{"bad request", apiKey, 400, denied, false},
+		{"outside 5xx", apiKey, 600, denied, false},
+		{"oauth not found", oauth, 404, "", false},
+		{"oauth relay", oauth, 500, denied, false},
+		{"setup token", setupToken, 500, denied, false},
+		{"missing account", nil, 404, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, isOpenAIAlphaSearchEndpointUnsupported(tc.account, tc.status, tc.message))
+		})
+	}
 }
 
-func newAlphaSearchAPIKeyBadRequestFixture(t *testing.T, upstreamBody string) (*OpenAIGatewayService, *alphaSearchAccountStateRepo, *Account, *gin.Context, *httptest.ResponseRecorder, []byte) {
+func newAlphaSearchAPIKeyErrorFixture(t *testing.T, status int, upstreamBody string) (*OpenAIGatewayService, *alphaSearchAccountStateRepo, *Account, *gin.Context, *httptest.ResponseRecorder, []byte) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	body := []byte(`{"id":"search-session","model":"gpt-5.6-sol","commands":{"search_query":[{"q":"news"}]}}`)
@@ -769,7 +882,7 @@ func newAlphaSearchAPIKeyBadRequestFixture(t *testing.T, upstreamBody string) (*
 	c.Request = httptest.NewRequest(http.MethodPost, "/alpha/search", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
-		StatusCode: http.StatusBadRequest,
+		StatusCode: status,
 		Header:     http.Header{"Content-Type": []string{"application/json"}},
 		Body:       io.NopCloser(strings.NewReader(upstreamBody)),
 	}}
@@ -791,46 +904,76 @@ func newAlphaSearchAPIKeyBadRequestFixture(t *testing.T, upstreamBody string) (*
 	return svc, repo, account, c, recorder, body
 }
 
-func TestForwardAlphaSearchAPIKeyBadRequestAccessStateKeepsMainSideEffects(t *testing.T) {
-	upstreamBody := `{"error":{"code":"organization_disabled","message":"Organization has been disabled"}}`
-	svc, repo, account, c, _, body := newAlphaSearchAPIKeyBadRequestFixture(t, upstreamBody)
-
-	result, err := svc.ForwardAlphaSearch(context.Background(), c, account, body)
-
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Nil(t, result)
-	require.NotEqual(t, OpenAIAlphaSearchRejectedReason, failoverErr.Reason, "access-state 400 must stay on the existing classification")
-	require.Equal(t, 1, repo.setErrorCalls, "access-state 400 must still mark the account as in main")
-	require.False(t, c.Writer.Written())
+func TestForwardAlphaSearchAPIKeyAccessStateKeepsMainSideEffects(t *testing.T) {
+	upstreamBody := `{"error":{"code":"organization_disabled","message":"channel does not support /v1/alpha/search"}}`
+	for _, status := range []int{400, 404, 405, 500} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			svc, repo, account, c, _, body := newAlphaSearchAPIKeyErrorFixture(t, status, upstreamBody)
+			result, err := svc.ForwardAlphaSearch(context.Background(), c, account, body)
+			var failoverErr *UpstreamFailoverError
+			require.ErrorAs(t, err, &failoverErr)
+			require.Nil(t, result)
+			require.Equal(t, OpenAIUpstreamAccessStateReason, failoverErr.Reason)
+			if status == 404 || status == 405 {
+				require.Zero(t, repo.setErrorCalls)
+			} else {
+				require.Equal(t, 1, repo.setErrorCalls)
+			}
+			require.False(t, c.Writer.Written())
+		})
+	}
 }
 
-func TestForwardAlphaSearchAPIKeyBadRequestRequestScopedPassesThrough(t *testing.T) {
+func TestForwardAlphaSearchAPIKeyRequestScopedPassesThrough(t *testing.T) {
 	tests := []struct {
-		name string
-		body string
+		name   string
+		status int
+		body   string
 	}{
-		{"cyber_policy", `{"error":{"code":"cyber_policy","message":"blocked by cyber policy"}}`},
-		{"context window exceeded", `{"error":{"code":"context_length_exceeded","message":"Your input exceeds the context window of this model"}}`},
+		{"cyber_policy", 400, `{"error":{"code":"cyber_policy","message":"blocked by cyber policy"}}`},
+		{"context window exceeded", 400, `{"error":{"code":"context_length_exceeded","message":"Your input exceeds the context window of this model"}}`},
+		{"cyber_policy in 500", 500, `{"error":{"code":"cyber_policy","message":"channel does not support /v1/alpha/search"}}`},
+		{"context window exceeded in 500", 500, `{"error":{"code":"context_length_exceeded","message":"channel does not support /v1/alpha/search"}}`},
+		{"blocked session in 500", 500, `{"error":{"code":"session_blocked_by_cyber_policy","message":"channel does not support /v1/alpha/search"}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc, repo, account, c, recorder, body := newAlphaSearchAPIKeyBadRequestFixture(t, tt.body)
+			svc, repo, account, c, recorder, body := newAlphaSearchAPIKeyErrorFixture(t, tt.status, tt.body)
 
 			result, err := svc.ForwardAlphaSearch(context.Background(), c, account, body)
 
-			require.NoError(t, err, "request-scoped 400 must not rotate accounts")
+			require.NoError(t, err)
 			require.Nil(t, result)
-			require.Equal(t, http.StatusBadRequest, recorder.Code)
+			require.Equal(t, tt.status, recorder.Code)
 			require.JSONEq(t, tt.body, recorder.Body.String())
 			require.Zero(t, repo.setErrorCalls)
 		})
 	}
 }
 
+func TestForwardAlphaSearchAPIKeyRequestScoped404And405KeepOriginalFailover(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{
+		{404, `{"error":{"code":"cyber_policy","message":"channel does not support /v1/alpha/search"}}`},
+		{405, `{"error":{"code":"context_length_exceeded","message":"alpha/search is unsupported"}}`},
+	} {
+		t.Run(strconv.Itoa(tc.status), func(t *testing.T) {
+			svc, repo, account, c, _, body := newAlphaSearchAPIKeyErrorFixture(t, tc.status, tc.body)
+			_, err := svc.ForwardAlphaSearch(c.Request.Context(), c, account, body)
+			var failoverErr *UpstreamFailoverError
+			require.ErrorAs(t, err, &failoverErr)
+			require.Equal(t, tc.status, failoverErr.StatusCode)
+			require.Empty(t, failoverErr.Reason)
+			require.Equal(t, &alphaSearchAccountStateRepo{}, repo)
+		})
+	}
+}
+
 func TestForwardAlphaSearchAPIKeyBadRequestUnrecognizedFailsOverWithoutAccountState(t *testing.T) {
 	upstreamBody := `{"error":{"code":"unsupported_endpoint","message":"alpha search is not available"}}`
-	svc, repo, account, c, _, body := newAlphaSearchAPIKeyBadRequestFixture(t, upstreamBody)
+	svc, repo, account, c, _, body := newAlphaSearchAPIKeyErrorFixture(t, http.StatusBadRequest, upstreamBody)
 
 	result, err := svc.ForwardAlphaSearch(context.Background(), c, account, body)
 
