@@ -873,4 +873,11 @@ describe('per-model base price tags', () => {
     expect(wrapper.find('[data-base-price-multipliers]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('uses pool-rate header label instead of discounted label when effective rate > 1', () => {
+    const wrapper = mountTable([tokenModel()], 3)
+    expect(wrapper.text()).toContain('modelPlaza.table.paidPriceByRate')
+    expect(wrapper.text()).not.toContain('modelPlaza.table.paidPrice ·')
+    wrapper.unmount()
+  })
 })
