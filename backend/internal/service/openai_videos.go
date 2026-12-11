@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -176,6 +177,18 @@ func openAIVideoFieldName(name string, fields ...string) string {
 	for _, field := range fields {
 		if strings.EqualFold(name, field) {
 			return field
+		}
+	}
+	// Compatibility characters such as the long s can visually/canonically
+	// shadow moderation fields without matching EqualFold. Return the protected
+	// field name so callers reject the non-canonical spelling instead of
+	// silently treating it as an unrelated extension field.
+	compatibility := norm.NFKC.String(name)
+	if compatibility != name {
+		for _, field := range fields {
+			if strings.EqualFold(compatibility, field) {
+				return field
+			}
 		}
 	}
 	return ""
