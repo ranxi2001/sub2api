@@ -124,7 +124,9 @@ func TestOpenAIHTTP2BodyErrorsReachConfiguredThresholdAcrossDoResponses(t *testi
 	first := openHTTP2FeedbackResponse(t, func() (*http.Response, error) {
 		return svc.Do(http2FeedbackRequest(t, t.Context()), proxy, 41, 2)
 	})
-	require.IsType(t, &openAIHTTP2FeedbackBody{}, first.Body)
+	if _, ok := first.Body.(*openAIHTTP2FeedbackBody); !ok {
+		t.Fatalf("unexpected response body wrapper type %T", first.Body)
+	}
 	require.Zero(t, first.ContentLength)
 	firstBody, firstErr := io.ReadAll(first.Body)
 	require.Equal(t, "partial", string(firstBody))
