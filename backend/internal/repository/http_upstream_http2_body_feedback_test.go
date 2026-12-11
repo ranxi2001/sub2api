@@ -336,7 +336,8 @@ func TestOpenAIHTTP2FeedbackRequiresEnabledOpenAIProxyH2(t *testing.T) {
 					Enabled: tc.enabled, AllowProxyFallbackToHTTP1: true, FallbackErrorThreshold: 2,
 				}},
 			}
-			svc := NewHTTPUpstream(cfg).(*httpUpstreamService)
+			svc, ok := NewHTTPUpstream(cfg).(*httpUpstreamService)
+			require.True(t, ok)
 			entry, err := svc.getClientEntry(tc.proxy, 41, 2, tc.profile, false, true)
 			require.NoError(t, err)
 			installHTTP2FeedbackBodies(entry, &http2FeedbackBody{reads: []http2FeedbackRead{{err: errors.New("http2: protocol error")}}})
