@@ -1029,9 +1029,11 @@ func ProvideAPIKeyServiceWithGroupProtection(
 	cache APIKeyCache, cfg *config.Config, billingCacheService *BillingCacheService,
 	concurrencyService *ConcurrencyService, authority RegionalAuthAuthority,
 	autoCredit AutoCreditRepository, protection *GroupAntiDistillationService, settings SettingRepository,
+	teams *TeamService, sites *SubsiteService,
 ) (*APIKeyService, error) {
 	svc, err := ProvideAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg, billingCacheService, concurrencyService, authority, autoCredit)
 	if err == nil {
+		svc.SetCollaboration(teams, sites)
 		svc.groupAntiDistillation = protection
 		svc.SetGroupPolicy(NewSettingService(settings, nil))
 	}
@@ -1040,6 +1042,8 @@ func ProvideAPIKeyServiceWithGroupProtection(
 
 // ProviderSet is the Wire provider set for all services
 var ProviderSet = wire.NewSet(
+	ProvideTeamService,
+	NewSubsiteService,
 	ProvideQQBotService,
 	ProvideAutoCreditEmailWorker,
 	ProvideAccountPerformanceService,
@@ -1094,7 +1098,7 @@ var ProviderSet = wire.NewSet(
 	NewAntigravityOAuthService,
 	ProvideOAuthRefreshAPI,
 	ProvideGeminiTokenProvider,
-	NewGeminiMessagesCompatService,
+	ProvideGeminiMessagesCompatService,
 	ProvideAntigravityTokenProvider,
 	ProvideGrokTokenProvider,
 	ProvideOpenAITokenProvider,
@@ -1399,5 +1403,13 @@ func ProvideAccountPerformanceService(repo AccountPerformanceRepository, cfg *co
 	if cfg.RunsBackgroundJobs() {
 		s.Start()
 	}
+	return s
+}
+
+func ProvideGeminiMessagesCompatService(accountRepo AccountRepository, groupRepo GroupRepository, cache GatewayCache,
+	snapshot *SchedulerSnapshotService, tokens *GeminiTokenProvider, limits *RateLimitService,
+	upstream HTTPUpstream, antigravity *AntigravityGatewayService, cfg *config.Config, openAI *OpenAIGatewayService) *GeminiMessagesCompatService {
+	s := NewGeminiMessagesCompatService(accountRepo, groupRepo, cache, snapshot, tokens, limits, upstream, antigravity, cfg)
+	s.upstreamBridge = openAI
 	return s
 }

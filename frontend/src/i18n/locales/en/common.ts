@@ -492,6 +492,7 @@ export default {
     newPasswordPlaceholder: 'Enter your new password',
     confirmPassword: 'Confirm Password',
     confirmPasswordPlaceholder: 'Confirm your new password',
+    confirmRegisterPasswordPlaceholder: 'Confirm your password',
     confirmPasswordRequired: 'Please confirm your password',
     passwordsDoNotMatch: 'Passwords do not match',
     resetPassword: 'Reset Password',

@@ -264,6 +264,17 @@ func readStagedBillingRows(ctx context.Context, tx *sql.Tx, owner string, keys [
 }
 
 func (r *usageBillingRepository) applyStagedBatchEffects(ctx context.Context, tx *sql.Tx, user int64, cmds []*service.UsageBillingCommand, applied []bool, outcomes []service.UsageBillingBatchOutcome) error {
+	if hasTeamBilling(cmds) {
+		for i, cmd := range cmds {
+			if applied[i] {
+				if err := r.applyUsageBillingEffects(ctx, tx, cmd, outcomes[i].Result); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+
 	if err := applyUsageBillingBatchSubscriptions(ctx, tx, cmds, applied); err != nil {
 		return err
 	}

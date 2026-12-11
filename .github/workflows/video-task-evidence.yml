@@ -1,0 +1,196 @@
+name: Video task checkpoint evidence
+
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'backend/internal/handler/video_task*'
+      - 'backend/internal/handler/grok_media.go'
+      - 'backend/internal/handler/openai_videos_test.go'
+      - 'backend/internal/handler/openai_gateway_handler.go'
+      - 'backend/internal/handler/handler.go'
+      - 'backend/internal/handler/wire.go'
+      - 'backend/internal/repository/video_task*'
+      - 'backend/internal/repository/wire.go'
+      - 'backend/internal/server/routes/user.go'
+      - 'backend/internal/server/routes/video_tasks_test.go'
+      - 'backend/internal/server/middleware/api_key_groups.go'
+      - 'backend/internal/server/middleware/video_task_groups_test.go'
+      - 'backend/internal/service/video_task.go'
+      - 'backend/internal/service/video_task_*'
+      - 'backend/internal/service/gateway_usage_billing.go'
+      - 'backend/internal/service/openai_videos.go'
+      - 'backend/internal/service/qwen_video.go'
+      - 'backend/migrations/413_video_task_history.sql'
+      - 'backend/migrations/414_video_task_observations.sql'
+      - 'backend/cmd/server/wire_gen.go'
+      - '.github/scripts/video-task-regression.py'
+      - '.github/scripts/video-task-acceptance-evidence.py'
+      - '.github/scripts/video-task-screenshot*'
+      - 'frontend/src/api/videoTasks.ts'
+      - 'frontend/src/api/__tests__/videoTasks.spec.ts'
+      - 'frontend/src/views/user/VideoTasksView.vue'
+      - 'frontend/src/views/user/__tests__/VideoTasksView.spec.ts'
+      - 'frontend/src/components/videoTasks/**'
+      - 'frontend/src/composables/useVideoTasks.ts'
+      - 'frontend/src/composables/__tests__/useVideoTasks.spec.ts'
+      - 'frontend/src/i18n/locales/*/videoTasks.ts'
+      - 'frontend/src/components/layout/AppSidebar.vue'
+      - 'frontend/src/router/index.ts'
+      - '.github/workflows/video-task-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-task-evidence-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  history-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: fdfad345441185f079834b9c2e81c8a507ef1a0d
+          path: history-baseline
+          persist-credentials: false
+      - name: Assert candidate head
+        working-directory: candidate
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: candidate/backend/go.mod
+          cache-dependency-path: candidate/backend/go.sum
+      - name: Acceptance business RED and complete handler GREEN with race detector
+        run: >-
+          python3 candidate/.github/scripts/video-task-acceptance-evidence.py
+          --candidate candidate --baseline history-baseline --output "$RUNNER_TEMP/video-task-acceptance"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video-task-acceptance-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/video-task-acceptance/*.log
+            ${{ runner.temp }}/video-task-acceptance/*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  red-green:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 50f9fcd884f6b0f899e28fa849ab7c3cf11eb363
+          path: baseline
+          persist-credentials: false
+      - name: Assert candidate head
+        working-directory: candidate
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: candidate/backend/go.mod
+          cache-dependency-path: candidate/backend/go.sum
+      - name: Install isolated fixture prerequisites
+        run: |
+          go version | grep -q 'go1.27.5'
+          bash candidate/.github/scripts/ci-ubuntu-mirrors.sh
+          if ! command -v redis-server >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends redis-server
+          fi
+          redis-server --version
+          docker info > /dev/null
+      - name: Business RED, GREEN, PostgreSQL isolation, production compilation
+        run: >-
+          python3 candidate/.github/scripts/video-task-regression.py
+          --candidate candidate --baseline baseline --output "$RUNNER_TEMP/video-task-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video-task-evidence-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/video-task-evidence/*.log
+            ${{ runner.temp }}/video-task-evidence/*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  frontend-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 50f9fcd884f6b0f899e28fa849ab7c3cf11eb363
+          path: baseline
+          persist-credentials: false
+      - name: Assert candidate head
+        working-directory: candidate
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD_SHA"
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: candidate/frontend/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: candidate/frontend
+        run: pnpm install --frozen-lockfile
+      - name: Complete frontend checks and production bundle
+        working-directory: candidate
+        run: |
+          mkdir -p "$RUNNER_TEMP/video-task-ui"
+          set -o pipefail
+          make test-frontend 2>&1 | tee "$RUNNER_TEMP/video-task-ui/full-frontend.log"
+          pnpm --dir frontend run build 2>&1 | tee "$RUNNER_TEMP/video-task-ui/production-build.log"
+      - name: Install remote screenshot browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/video-task-browser" --no-save --ignore-scripts playwright@1.56.1
+          node "$RUNNER_TEMP/video-task-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          ln -s "$GITHUB_WORKSPACE/candidate/frontend/node_modules" "$GITHUB_WORKSPACE/baseline/frontend/node_modules"
+      - name: Actual components in both languages, themes and viewport sizes
+        working-directory: candidate
+        env:
+          SCREENSHOT_DIR: ${{ runner.temp }}/video-task-ui/screenshots
+          BASELINE_ROOT: ${{ github.workspace }}/baseline/frontend
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/video-task-browser/node_modules/playwright
+        run: |
+          set -o pipefail
+          node .github/scripts/video-task-screenshots.mjs 2>&1 | tee "$RUNNER_TEMP/video-task-ui/screenshots.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video-task-ui-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/video-task-ui/*.log
+            ${{ runner.temp }}/video-task-ui/screenshots/*.png
+            ${{ runner.temp }}/video-task-ui/screenshots/*.json
+          if-no-files-found: error
+          retention-days: 14

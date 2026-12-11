@@ -86,6 +86,26 @@ describe('V3 status page', () => {
     expect(wrapper.get('[data-testid="monitor-v3-rules"]').attributes('title')).toContain('"down":"20%"')
   })
 
+  it('can sort channel groups by availability while keeping ties stable and missing values last', async () => {
+    const status = page()
+    status.categories[0].components = [
+      component(2, 'Lower', { availability: 83.4 }),
+      component(3, 'Unknown', { availability: null }),
+      component(6, 'Highest', { availability: 99.2 }),
+      component(7, 'Tied', { availability: 99.2 }),
+    ]
+    const wrapper = render(status)
+    const labels = () => wrapper.findAll('[data-testid="monitor-v3-category"]')[0]
+      .findAll('[data-testid="monitor-v3-component"]')
+      .map((row) => row.text())
+
+    expect(labels().map((text) => ['Lower', 'Unknown', 'Highest', 'Tied'].find((name) => text.includes(name)))).toEqual(['Lower', 'Unknown', 'Highest', 'Tied'])
+    await wrapper.get('[data-testid="monitor-v3-sort"]').setValue('availability')
+    expect(labels().map((text) => ['Lower', 'Unknown', 'Highest', 'Tied'].find((name) => text.includes(name)))).toEqual(['Highest', 'Tied', 'Lower', 'Unknown'])
+    await wrapper.get('[data-testid="monitor-v3-sort"]').setValue('default')
+    expect(labels().map((text) => ['Lower', 'Unknown', 'Highest', 'Tied'].find((name) => text.includes(name)))).toEqual(['Lower', 'Unknown', 'Highest', 'Tied'])
+  })
+
   it('explains a slot from its traffic and shows volumes only when the server sent them', async () => {
     const status = page()
     status.categories[0].components[0].cells[3] = cell('down', { top_error: 'upstream_5xx', requests: 40, errors: 12, ignored_errors: 3 })

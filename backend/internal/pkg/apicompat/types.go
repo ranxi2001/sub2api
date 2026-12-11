@@ -1013,6 +1013,7 @@ type ChatFunction struct {
 // ChatToolCall represents a tool call made by the assistant.
 // Index is only populated in streaming chunks (omitted in non-streaming responses).
 type ChatToolCall struct {
+	ExtraContent json.RawMessage        `json:"extra_content,omitempty"`
 	CacheControl *AnthropicCacheControl `json:"cache_control,omitempty"`
 	Index        *int                   `json:"index,omitempty"`
 	ID           string                 `json:"id,omitempty"`

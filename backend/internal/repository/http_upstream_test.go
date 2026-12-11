@@ -808,28 +808,39 @@ func (s *HTTPUpstreamSuite) TestOpenAIHTTP2TimeoutDoesNotActivateProxyFallback()
 	require.False(s.T(), svc.isOpenAIHTTP2FallbackActive(proxyURL), "header timeout should not be treated as H2 compatibility failure")
 }
 
-func (s *HTTPUpstreamSuite) TestOpenAIHTTP2ProxyCompatibilityErrorActivatesFallback() {
-	s.cfg.Gateway = config.GatewayConfig{
-		OpenAIHTTP2: config.GatewayOpenAIHTTP2Config{
-			Enabled:                   true,
-			AllowProxyFallbackToHTTP1: true,
-			FallbackErrorThreshold:    1,
-			FallbackWindowSeconds:     60,
-			FallbackTTLSeconds:        600,
-		},
-	}
-	svc := s.newService()
-	proxyURL := "http://proxy.local:8080"
-	svc.recordOpenAIHTTP2Failure(service.HTTPUpstreamProfileOpenAI, upstreamProtocolModeOpenAIH2, proxyURL, errors.New("http2: protocol error"))
-	require.True(s.T(), svc.isOpenAIHTTP2FallbackActive(proxyURL))
+func (s *HTTPUpstreamSuite) TestOpenAIHTTP2ProxyTransportErrorActivatesFallback() {
+	for _, tc := range []struct {
+		name      string
+		err       string
+		threshold int
+	}{
+		{name: "protocol error", err: "http2: protocol error", threshold: 1},
+		{name: "client connection lost", err: "http2: client connection lost"},
+	} {
+		s.Run(tc.name, func() {
+			s.cfg.Gateway = config.GatewayConfig{
+				OpenAIHTTP2: config.GatewayOpenAIHTTP2Config{
+					Enabled:                   true,
+					AllowProxyFallbackToHTTP1: true,
+					FallbackErrorThreshold:    tc.threshold,
+					FallbackWindowSeconds:     60,
+					FallbackTTLSeconds:        600,
+				},
+			}
+			svc := s.newService()
+			proxyURL := "http://proxy.local:8080"
+			svc.recordOpenAIHTTP2Failure(service.HTTPUpstreamProfileOpenAI, upstreamProtocolModeOpenAIH2, proxyURL, errors.New(tc.err))
+			require.True(s.T(), svc.isOpenAIHTTP2FallbackActive(proxyURL))
 
-	entry, err := svc.getClientEntry(proxyURL, 1, 1, service.HTTPUpstreamProfileOpenAI, false, false)
-	require.NoError(s.T(), err)
-	transport, ok := entry.client.Transport.(*http.Transport)
-	require.True(s.T(), ok, "expected *http.Transport")
-	require.False(s.T(), transport.ForceAttemptHTTP2)
-	require.NotNil(s.T(), transport.TLSNextProto)
-	require.Equal(s.T(), upstreamProtocolModeOpenAIH1Fallback, entry.protocolMode)
+			entry, err := svc.getClientEntry(proxyURL, 1, 1, service.HTTPUpstreamProfileOpenAI, false, false)
+			require.NoError(s.T(), err)
+			transport, ok := entry.client.Transport.(*http.Transport)
+			require.True(s.T(), ok, "expected *http.Transport")
+			require.False(s.T(), transport.ForceAttemptHTTP2)
+			require.NotNil(s.T(), transport.TLSNextProto)
+			require.Equal(s.T(), upstreamProtocolModeOpenAIH1Fallback, entry.protocolMode)
+		})
+	}
 }
 
 // TestNormalizeProxyURL_Canonicalizes 测试代理 URL 规范化

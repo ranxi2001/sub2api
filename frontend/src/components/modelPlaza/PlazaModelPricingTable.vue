@@ -23,7 +23,7 @@
           </th>
           <th colspan="3" class="pz-bg pt-2 text-center">
             <div class="pz-title border-b pb-2 font-semibold">
-              {{ t('modelPlaza.table.paidPrice') }} · {{ paidCurrencyLabel }}
+              {{ t(effectiveRate > 1 ? 'modelPlaza.table.paidPriceByRate' : 'modelPlaza.table.paidPrice') }} · {{ paidCurrencyLabel }}
               <span v-if="hasTokenPricing" class="pz-unit ml-1 normal-case font-normal">{{ t('modelPlaza.table.unitPerMillion') }}</span>
             </div>
           </th>
@@ -140,7 +140,7 @@
               >
                 {{ t(`modelPlaza.table.basePriceFields.${adjustment.field}`) }} {{ multiplierText(adjustment) }}×
               </span>
-              <span class="basis-full text-gray-500 dark:text-dark-400">{{ t('modelPlaza.table.basePriceMultiplierBasis') }}</span>
+              <span class="basis-full text-gray-500 dark:text-dark-400">{{ t(effectiveRate > 1 ? 'modelPlaza.table.basePriceMultiplierBasisByRate' : 'modelPlaza.table.basePriceMultiplierBasis') }}</span>
             </div>
           </td>
 

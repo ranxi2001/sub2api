@@ -97,6 +97,80 @@ describe('New API shared authorization dialog', () => {
     expect(api.save).toHaveBeenCalledWith(7, { user_id: 42, account_ids: [7, 8] })
   })
 
+  it('reuses the unique same-site identity for an unbound account and saves conversion without a token', async () => {
+    api.get.mockResolvedValue({
+      ...config, configured: false, user_id: undefined,
+      accounts: config.accounts.map(row => ({
+        ...row, configured_user_id: [8, 9].includes(row.account_id) ? 42 : undefined,
+        apply_usd_rate: false
+      }))
+    })
+    api.save.mockResolvedValue({ ...preview, accounts: [7, 8, 9].map(account_id => ({ account_id, matched: true })) })
+    const wrapper = await open()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="new-api-user-id"]').element.value).toBe('42')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="new-api-access-token"]').element.value).toBe('')
+    expect(wrapper.get('[data-testid="new-api-saved-authorization"]').findAll('option')).toHaveLength(2)
+    expect(checkbox(wrapper, 7).element.checked).toBe(true)
+    expect(checkbox(wrapper, 8).element.checked).toBe(true)
+    expect(checkbox(wrapper, 9).element.checked).toBe(true)
+    expect(checkbox(wrapper, 10).element.checked).toBe(false)
+    await wrapper.get('[data-testid="new-api-apply-usd-rate-7"]').setValue(true)
+    await wrapper.get('[data-testid="new-api-preview"]').trigger('click')
+    await flushPromises()
+    expect(api.preview).toHaveBeenCalledWith(7, { user_id: 42, account_ids: [7, 8, 9], apply_usd_rate: { '7': true } })
+    await wrapper.get('[data-testid="new-api-save"]').trigger('click')
+    await flushPromises()
+    expect(api.save).toHaveBeenCalledWith(7, { user_id: 42, account_ids: [7, 8, 9], apply_usd_rate: { '7': true } })
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+  })
+
+  it('requires a choice for multiple saved users and reuses the selected identity without a token', async () => {
+    api.get.mockResolvedValue({
+      ...config, configured: false, user_id: undefined,
+      accounts: config.accounts.map(row => row.account_id === 7 ? { ...row, configured_user_id: undefined } : row)
+    })
+    const wrapper = await open()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="new-api-user-id"]').element.value).toBe('')
+    expect(checkbox(wrapper, 8).element.checked).toBe(false)
+    expect(checkbox(wrapper, 9).element.checked).toBe(false)
+    await wrapper.get('[data-testid="new-api-save"]').trigger('click')
+    expect(api.save).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="new-api-saved-authorization"]').setValue('55')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(checkbox(wrapper, 8).element.checked).toBe(false)
+    expect(checkbox(wrapper, 9).element.checked).toBe(true)
+    await wrapper.get('[data-testid="new-api-preview"]').trigger('click')
+    expect(api.preview).toHaveBeenCalledWith(7, { user_id: 55, account_ids: [7, 9] })
+  })
+
+  it('keeps manual setup when no same-site authorization exists', async () => {
+    api.get.mockResolvedValue({
+      ...config, configured: false, user_id: undefined,
+      accounts: config.accounts.map(row => ({ ...row, configured_user_id: undefined }))
+    })
+    const wrapper = await open()
+    expect(wrapper.find('[data-testid="new-api-saved-authorization"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="new-api-save"]').trigger('click')
+    expect(wrapper.get('[role="alert"]').text()).toContain('admin.accounts.upstreamBilling.newAPI.userIdRequired')
+    await wrapper.get('[data-testid="new-api-user-id"]').setValue('99')
+    await wrapper.get('[data-testid="new-api-save"]').trigger('click')
+    expect(wrapper.get('[role="alert"]').text()).toContain('admin.accounts.upstreamBilling.newAPI.tokenRequired')
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('clears credentials and preview selections when choosing a different saved authorization', async () => {
+    const wrapper = await open()
+    await wrapper.get('[data-testid="new-api-access-token"]').setValue('replacement-for-42')
+    await wrapper.get('[data-testid="new-api-preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="new-api-token-8"]').setValue('103')
+    await wrapper.get('[data-testid="new-api-saved-authorization"]').setValue('55')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="new-api-access-token"]').element.value).toBe('')
+    expect(wrapper.find('[data-testid="new-api-wallet"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="new-api-preview"]').trigger('click')
+    expect(api.preview).toHaveBeenLastCalledWith(7, { user_id: 55, account_ids: [7, 9] })
+  })
+
   it('keeps cost sync at x1 when USD conversion is unchecked', async () => {
     api.preview.mockResolvedValue({ ...preview, accounts: [{ ...preview.accounts[0], group: 'foreign', rate: 0.1 }] })
     const wrapper = await open()

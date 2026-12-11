@@ -105,6 +105,11 @@ func Status(v string) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldStatus, v))
 }
 
+// SubsiteID applies equality check predicate on the "subsite_id" field. It's identical to SubsiteIDEQ.
+func SubsiteID(v int64) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSubsiteID, v))
+}
+
 // Username applies equality check predicate on the "username" field. It's identical to UsernameEQ.
 func Username(v string) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldUsername, v))
@@ -688,6 +693,56 @@ func StatusEqualFold(v string) predicate.User {
 // StatusContainsFold applies the ContainsFold predicate on the "status" field.
 func StatusContainsFold(v string) predicate.User {
 	return predicate.User(sql.FieldContainsFold(FieldStatus, v))
+}
+
+// SubsiteIDEQ applies the EQ predicate on the "subsite_id" field.
+func SubsiteIDEQ(v int64) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSubsiteID, v))
+}
+
+// SubsiteIDNEQ applies the NEQ predicate on the "subsite_id" field.
+func SubsiteIDNEQ(v int64) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldSubsiteID, v))
+}
+
+// SubsiteIDIn applies the In predicate on the "subsite_id" field.
+func SubsiteIDIn(vs ...int64) predicate.User {
+	return predicate.User(sql.FieldIn(FieldSubsiteID, vs...))
+}
+
+// SubsiteIDNotIn applies the NotIn predicate on the "subsite_id" field.
+func SubsiteIDNotIn(vs ...int64) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldSubsiteID, vs...))
+}
+
+// SubsiteIDGT applies the GT predicate on the "subsite_id" field.
+func SubsiteIDGT(v int64) predicate.User {
+	return predicate.User(sql.FieldGT(FieldSubsiteID, v))
+}
+
+// SubsiteIDGTE applies the GTE predicate on the "subsite_id" field.
+func SubsiteIDGTE(v int64) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldSubsiteID, v))
+}
+
+// SubsiteIDLT applies the LT predicate on the "subsite_id" field.
+func SubsiteIDLT(v int64) predicate.User {
+	return predicate.User(sql.FieldLT(FieldSubsiteID, v))
+}
+
+// SubsiteIDLTE applies the LTE predicate on the "subsite_id" field.
+func SubsiteIDLTE(v int64) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldSubsiteID, v))
+}
+
+// SubsiteIDIsNil applies the IsNil predicate on the "subsite_id" field.
+func SubsiteIDIsNil() predicate.User {
+	return predicate.User(sql.FieldIsNull(FieldSubsiteID))
+}
+
+// SubsiteIDNotNil applies the NotNil predicate on the "subsite_id" field.
+func SubsiteIDNotNil() predicate.User {
+	return predicate.User(sql.FieldNotNull(FieldSubsiteID))
 }
 
 // UsernameEQ applies the EQ predicate on the "username" field.

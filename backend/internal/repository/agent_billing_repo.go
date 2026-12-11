@@ -13,6 +13,9 @@ import (
 // this immutable snapshot through forwarding and settlement, so later edits do
 // not change an in-flight request.
 func (r *userGroupRateRepository) GetAgentBillingTerms(ctx context.Context, userID, groupID int64) (*service.AgentBillingSnapshot, error) {
+	if terms, owned, err := r.getSubsiteBillingTerms(ctx, userID, groupID); owned || err != nil {
+		return terms, err
+	}
 	var terms service.AgentBillingSnapshot
 	err := r.db.QueryRowContext(ctx, `
    SELECT a.user_id, agr.group_id, agr.purchase_multiplier::double precision, agr.sell_multiplier::double precision,
@@ -71,8 +74,8 @@ func insertAgentSettlement(ctx context.Context, tx *sql.Tx, cmd *service.UsageBi
 		return service.ErrUsageBillingRequestConflict
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO agent_usage_settlements(request_id,api_key_id,user_id,agent_user_id,group_id,
- actual_cost,purchase_multiplier,sell_multiplier,base_cost,purchase_amount,commission_amount)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, cmd.RequestID, cmd.APIKeyID, cmd.UserID, s.AgentUserID, s.GroupID,
-		s.CustomerCost, s.PurchaseMultiplier, s.SellMultiplier, s.BaseCost, s.PurchaseAmount, s.CommissionAmount)
+ actual_cost,purchase_multiplier,sell_multiplier,base_cost,purchase_amount,commission_amount,subsite_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, cmd.RequestID, cmd.APIKeyID, cmd.UserID, s.AgentUserID, s.GroupID,
+		s.CustomerCost, s.PurchaseMultiplier, s.SellMultiplier, s.BaseCost, s.PurchaseAmount, s.CommissionAmount, s.SubsiteID)
 	return err
 }

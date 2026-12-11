@@ -903,6 +903,7 @@ export default {
       timePricingRateHint: 'Effective rate {rate} × period multiplier {multiplier}',
       separatePricing: 'Custom pricing',
       basePriceMultiplierBasis: 'Versus default base · included in discounted price',
+      basePriceMultiplierBasisByRate: 'Versus default base · included in pool rate',
       basePriceMultiplierHint: 'Site model base price divided by the default model billing base, before currency conversion. This is not the group rate or a ratio to the CNY official price. Input, output and cache are compared separately; ranges cover context tiers. Your reference price already includes this base and group/personal and time rates; do not multiply it again. Service tier and reasoning effort rules apply separately.',
       basePriceFields: {
         input_price: 'Input',
@@ -913,6 +914,7 @@ export default {
         cache_write_12h_price: 'Cache write 12h'
       },
       paidPrice: 'Your Reference Price (Discounted)',
+      paidPriceByRate: 'Effective Price (Pool Rate)',
       officialPrice: 'Official Reference',
       rate: 'Rate',
       unitPerMillion: '/ 1M tokens',

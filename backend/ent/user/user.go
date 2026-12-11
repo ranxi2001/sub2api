@@ -37,6 +37,8 @@ const (
 	FieldConcurrency = "concurrency"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
+	// FieldSubsiteID holds the string denoting the subsite_id field in the database.
+	FieldSubsiteID = "subsite_id"
 	// FieldUsername holds the string denoting the username field in the database.
 	FieldUsername = "username"
 	// FieldNotes holds the string denoting the notes field in the database.
@@ -209,6 +211,7 @@ var Columns = []string{
 	FieldFrozenBalance,
 	FieldConcurrency,
 	FieldStatus,
+	FieldSubsiteID,
 	FieldUsername,
 	FieldNotes,
 	FieldTotpSecretEncrypted,
@@ -358,6 +361,11 @@ func ByConcurrency(opts ...sql.OrderTermOption) OrderOption {
 // ByStatus orders the results by the status field.
 func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldStatus, opts...).ToFunc()
+}
+
+// BySubsiteID orders the results by the subsite_id field.
+func BySubsiteID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSubsiteID, opts...).ToFunc()
 }
 
 // ByUsername orders the results by the username field.

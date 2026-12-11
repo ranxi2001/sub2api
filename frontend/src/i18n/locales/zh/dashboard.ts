@@ -907,6 +907,7 @@ export default {
       timePricingRateHint: '生效倍率 {rate} × 时段倍率 {multiplier}',
       separatePricing: '单独定价',
       basePriceMultiplierBasis: '相对默认基价 · 已计入折后价',
+      basePriceMultiplierBasisByRate: '相对默认基价 · 已计入分组倍率价',
       basePriceMultiplierHint: '标签为本站模型基价 ÷ 模型默认计费基价（币种换算前），不是分组倍率或相对人民币官方价的倍数。输入、输出和缓存分别计算；范围表示不同上下文档位。客户参考价已包含对应基价及分组/专属、分时倍率，无需再次相乘。服务档位与推理强度另按对应规则计费。',
       basePriceFields: {
         input_price: '输入',
@@ -917,6 +918,7 @@ export default {
         cache_write_12h_price: '缓存写 12h'
       },
       paidPrice: '客户参考价（折后）',
+      paidPriceByRate: '客户参考价（含分组倍率）',
       officialPrice: '官方参考价',
       rate: '折扣倍率',
       unitPerMillion: '/ 1M token',

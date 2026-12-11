@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/redis/go-redis/v9"
 )
@@ -17,15 +20,17 @@ import (
 // Lifecycle counts handlers, including hijacked WebSocket handlers, without
 // wrapping ResponseWriter and losing its streaming or hijacking interfaces.
 type Lifecycle struct {
-	onDrain      []func()
-	mu           sync.Mutex
-	draining     bool
-	active       int
-	idle         chan struct{}
-	checks       []func(context.Context) error
-	probeMu      sync.Mutex
-	probe        *readinessProbe
-	probeTimeout time.Duration
+	onDrain        []func()
+	mu             sync.Mutex
+	draining       bool
+	maintenance    bool
+	businessActive int
+	active         int
+	idle           chan struct{}
+	checks         []func(context.Context) error
+	probeMu        sync.Mutex
+	probe          *readinessProbe
+	probeTimeout   time.Duration
 }
 
 func NewLifecycle(checks ...func(context.Context) error) *Lifecycle {
@@ -94,12 +99,6 @@ func (l *Lifecycle) Wait(ctx context.Context) error {
 	}
 }
 
-func (l *Lifecycle) isDraining() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.draining
-}
-
 func (l *Lifecycle) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
@@ -108,22 +107,35 @@ func (l *Lifecycle) Wrap(next http.Handler) http.Handler {
 		}
 		// Liveness must not depend on Redis/PostgreSQL or change during draining.
 		if r.URL.Path == "/health" {
+			l.mu.Lock()
+			w.Header().Set("X-Sub2API-Traffic-Control", "1")
+			w.Header().Set("X-Sub2API-Maintenance", strconv.FormatBool(l.maintenance))
+			w.Header().Set("X-Sub2API-Active-Requests", strconv.Itoa(l.businessActive))
+			l.mu.Unlock()
 			next.ServeHTTP(w, r)
 			return
 		}
 		l.mu.Lock()
-		if l.draining {
+		business := isBusinessRequest(r.URL.Path)
+		if l.draining || (l.maintenance && business) {
 			l.mu.Unlock()
 			w.Header().Set("Retry-After", "1")
 			writeLifecycleStatus(w, http.StatusServiceUnavailable, "draining")
 			return
 		}
 		l.active++
+		if business {
+			l.businessActive++
+			r = r.WithContext(middleware.WithBusinessTaskRetainer(r.Context(), l.retainBusinessTask))
+		}
 		l.mu.Unlock()
 		defer func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			l.active--
+			if business {
+				l.businessActive--
+			}
 			if l.draining && l.active == 0 {
 				close(l.idle)
 			}
@@ -132,13 +144,34 @@ func (l *Lifecycle) Wrap(next http.Handler) http.Handler {
 	})
 }
 
+// The parent request is still counted when this lease is acquired. Maintenance
+// must not reject or cancel work that this request has already accepted.
+func (l *Lifecycle) retainBusinessTask() func() {
+	l.mu.Lock()
+	l.active++
+	l.businessActive++
+	l.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.active--
+			l.businessActive--
+			if l.draining && l.active == 0 {
+				close(l.idle)
+			}
+		})
+	}
+}
+
 func (l *Lifecycle) serveReadiness(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		writeLifecycleStatus(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
-	if l.isDraining() {
+	if l.isUnavailable() {
 		writeLifecycleStatus(w, http.StatusServiceUnavailable, "draining")
 		return
 	}
@@ -146,11 +179,34 @@ func (l *Lifecycle) serveReadiness(w http.ResponseWriter, r *http.Request) {
 		writeLifecycleStatus(w, http.StatusServiceUnavailable, "not_ready")
 		return
 	}
-	if l.isDraining() {
+	if l.isUnavailable() {
 		writeLifecycleStatus(w, http.StatusServiceUnavailable, "draining")
 		return
 	}
 	writeLifecycleStatus(w, http.StatusOK, "ready")
+}
+
+// Maintenance is reversible and does not run shutdown callbacks or close idle.
+// The admin UI remains available while business requests are drained.
+func (l *Lifecycle) SetMaintenance(enabled bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.maintenance = enabled
+}
+
+func (l *Lifecycle) isUnavailable() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.draining || l.maintenance
+}
+
+func isBusinessRequest(path string) bool {
+	for _, prefix := range []string{"/api/v3/", "/v3/", "/contents/", "/api/bps-images/", "/v1/", "/v1beta/", "/v1beta1/", "/antigravity/", "/grok/", "/minimax/", "/qwen/", "/kimi/", "/zhipu/", "/deepseek/", "/tts", "/stt", "/live", "/realtime", "/audio/", "/custom-voices", "/web_search", "/x_search", "/systemone", "/alpha/", "/responses", "/chat/", "/messages", "/images", "/videos", "/embeddings", "/models", "/backend-api/", "/openai/", "/anthropic/", "/gemini/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func writeLifecycleStatus(w http.ResponseWriter, code int, status string) {

@@ -45,6 +45,7 @@ type OpenAIGatewayHandler struct {
 	gatewayService             *service.OpenAIGatewayService
 	billingCacheService        *service.BillingCacheService
 	apiKeyService              *service.APIKeyService
+	videoTasks                 service.VideoTaskRepository
 	usageRecordWorkerPool      *service.UsageRecordWorkerPool
 	errorPassthroughService    *service.ErrorPassthroughService
 	contentModerationService   *service.ContentModerationService
@@ -557,7 +558,7 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	if requestID, _ := parent.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
 		base = context.WithValue(base, ctxkey.RequestID, strings.TrimSpace(requestID))
 	}
-	return requesttiming.With(base, requesttiming.From(parent))
+	return service.CopyTeamRequestContext(parent, requesttiming.With(base, requesttiming.From(parent)))
 }
 
 // wrapUsageRecordTaskContext 包装计费任务：复制请求级 context 值，并接管请求的在途余额预留引用。
@@ -569,12 +570,14 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 	}
 	done := func() {}
 	if parent != nil {
-		done = service.InflightReservationFromContext(parent).Acquire()
+		inflightDone := service.InflightReservationFromContext(parent).Acquire()
+		teamDone := service.TeamRequestFromContext(parent).Acquire()
+		done = func() { inflightDone(); teamDone() }
 	}
 	return func(ctx context.Context) {
 		defer done()
 		task(usageRecordContext(parent, ctx))
-	}, done
+	}, func() { service.TeamRequestFromContext(parent).Hold(); done() }
 }
 
 func openAICompatibleRequestPlatform(ctx context.Context, apiKey *service.APIKey) string {

@@ -973,6 +973,9 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		if err != nil {
 			var imageErr *OpenAIImagesUpstreamError
 			if errors.As(err, &imageErr) {
+				if imageErr.UpstreamRequestID == "" {
+					imageErr.UpstreamRequestID = strings.TrimSpace(resp.Header.Get("x-request-id"))
+				}
 				// HTTP 200 only started the stream; retain the terminal outcome for
 				// Ops and the handler without rewriting or replaying the response.
 				setOpsUpstreamError(c, resp.StatusCode, imageErr.Message, "")

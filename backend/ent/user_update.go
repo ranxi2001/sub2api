@@ -198,6 +198,33 @@ func (_u *UserUpdate) SetNillableStatus(v *string) *UserUpdate {
 	return _u
 }
 
+// SetSubsiteID sets the "subsite_id" field.
+func (_u *UserUpdate) SetSubsiteID(v int64) *UserUpdate {
+	_u.mutation.ResetSubsiteID()
+	_u.mutation.SetSubsiteID(v)
+	return _u
+}
+
+// SetNillableSubsiteID sets the "subsite_id" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableSubsiteID(v *int64) *UserUpdate {
+	if v != nil {
+		_u.SetSubsiteID(*v)
+	}
+	return _u
+}
+
+// AddSubsiteID adds value to the "subsite_id" field.
+func (_u *UserUpdate) AddSubsiteID(v int64) *UserUpdate {
+	_u.mutation.AddSubsiteID(v)
+	return _u
+}
+
+// ClearSubsiteID clears the value of the "subsite_id" field.
+func (_u *UserUpdate) ClearSubsiteID() *UserUpdate {
+	_u.mutation.ClearSubsiteID()
+	return _u
+}
+
 // SetUsername sets the "username" field.
 func (_u *UserUpdate) SetUsername(v string) *UserUpdate {
 	_u.mutation.SetUsername(v)
@@ -1068,6 +1095,15 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(user.FieldStatus, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.SubsiteID(); ok {
+		_spec.SetField(user.FieldSubsiteID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedSubsiteID(); ok {
+		_spec.AddField(user.FieldSubsiteID, field.TypeInt64, value)
+	}
+	if _u.mutation.SubsiteIDCleared() {
+		_spec.ClearField(user.FieldSubsiteID, field.TypeInt64)
+	}
 	if value, ok := _u.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)
 	}
@@ -1908,6 +1944,33 @@ func (_u *UserUpdateOne) SetNillableStatus(v *string) *UserUpdateOne {
 	if v != nil {
 		_u.SetStatus(*v)
 	}
+	return _u
+}
+
+// SetSubsiteID sets the "subsite_id" field.
+func (_u *UserUpdateOne) SetSubsiteID(v int64) *UserUpdateOne {
+	_u.mutation.ResetSubsiteID()
+	_u.mutation.SetSubsiteID(v)
+	return _u
+}
+
+// SetNillableSubsiteID sets the "subsite_id" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableSubsiteID(v *int64) *UserUpdateOne {
+	if v != nil {
+		_u.SetSubsiteID(*v)
+	}
+	return _u
+}
+
+// AddSubsiteID adds value to the "subsite_id" field.
+func (_u *UserUpdateOne) AddSubsiteID(v int64) *UserUpdateOne {
+	_u.mutation.AddSubsiteID(v)
+	return _u
+}
+
+// ClearSubsiteID clears the value of the "subsite_id" field.
+func (_u *UserUpdateOne) ClearSubsiteID() *UserUpdateOne {
+	_u.mutation.ClearSubsiteID()
 	return _u
 }
 
@@ -2810,6 +2873,15 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(user.FieldStatus, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SubsiteID(); ok {
+		_spec.SetField(user.FieldSubsiteID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedSubsiteID(); ok {
+		_spec.AddField(user.FieldSubsiteID, field.TypeInt64, value)
+	}
+	if _u.mutation.SubsiteIDCleared() {
+		_spec.ClearField(user.FieldSubsiteID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)

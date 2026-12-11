@@ -730,6 +730,12 @@ POST	/api/v1/admin/system/restart	dangerous	admin	none	false	true	-
 POST	/api/v1/admin/system/rollback	dangerous	admin	none	false	true	-
 GET	/api/v1/admin/system/rollback-versions	read	admin	none	false	true	system.read
 POST	/api/v1/admin/system/update	dangerous	admin	none	false	true	-
+GET	/api/v1/admin/system/load-balancer	read	admin	none	false	true	-
+GET	/api/v1/admin/system/load-balancer/releases	read	admin	none	false	true	-
+POST	/api/v1/admin/system/load-balancer/refresh	write	admin	none	false	true	-
+POST	/api/v1/admin/system/load-balancer/tasks	dangerous	admin	none	false	true	-
+POST	/api/v1/admin/system/load-balancer/tasks/:id/cancel	write	admin	none	false	true	-
+POST	/api/v1/admin/system/load-balancer/tasks/:id/reconcile	write	admin	none	false	true	-
 GET	/api/v1/admin/system/version	read	admin	none	false	true	system.read
 GET	/api/v1/admin/tls-fingerprint-profiles	read	admin	none	true	true	-
 POST	/api/v1/admin/tls-fingerprint-profiles	write	admin	none	false	true	-
@@ -825,3 +831,10 @@ POST	/api/v1/payment/webhook/easypay	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/stripe	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/wxpay	public	handler	none	false	false	-
 GET	/api/v1/plugin-ui/:token/*path	capability	handler	none	false	false	-
+GET	/api/v1/admin/collaboration/settings	read	admin	none	false	true	-
+PUT	/api/v1/admin/collaboration/settings	write	admin	route	false	true	-
+GET	/api/v1/admin/subsites	read	admin	none	false	true	-
+PUT	/api/v1/admin/subsites/:id/status	write	admin	route	false	true	-
+GET	/api/v1/admin/subsites/:id/groups	read	admin	none	false	true	-
+PUT	/api/v1/admin/subsites/:id/groups	write	admin	route	false	true	-
+POST	/api/v1/admin/subsites/:id/settle	write	admin	route	false	true	-

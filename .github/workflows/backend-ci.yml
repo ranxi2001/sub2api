@@ -68,7 +68,8 @@ jobs:
   unit-test:
     needs: changes
     if: needs.changes.outputs['unit-test'] == 'true'
-    runs-on: ubuntu-latest
+    # Keep native Redis provisioning on the noble apt layout covered by CI fixtures.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -86,7 +87,7 @@ jobs:
           check-latest: false
           cache: false
       - name: Verify Go version
-        run: go version | grep -q 'go1.27.4'
+        run: go version | grep -q 'go1.27.5'
       - name: Resolve Go cache paths and bootstrap key
         id: go-cache
         run: |
@@ -115,11 +116,29 @@ jobs:
           fi
           redis-server --version
       - name: Unit tests with timings
+        env:
+          OPS_ALERT_EVIDENCE_DIR: ${{ runner.temp }}/go-test-results/ops-alert
         run: python3 .github/ci/go_tests.py unit --shard ${{ matrix.shard }} --total ${{ strategy.job-total }} --output "$RUNNER_TEMP/go-test-results"
+      - name: Compile production server without test tags
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go build -o "$RUNNER_TEMP/sub2api-server" ./cmd/server
       - name: Binance receipt cache regressions with race detection
         if: matrix.shard == 0
         working-directory: backend
         run: go test -race -tags=unit ./internal/payment/provider -run '^TestBinanceReceiptCache' -count=1 -v -timeout=2m
+      - name: Pool guard observer and ledger regressions with race detection
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go test -race -tags=unit ./internal/pkg/poolguard -count=1 -timeout=5m
+      - name: System update recovery regressions with race detection
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go test -race -tags=unit ./internal/service ./internal/handler/admin -run '^Test(UpdateService(StatusDuringOperation|RequiresRestartBeforeNextMutation|PendingRestartPrecedesReleaseLookup)|SystemHandler(GetVersionIncludesLiveUpdateStatus|.*SurvivesClientDisconnect))$' -count=1 -v -timeout=5m
+      - name: Traffic drain and async image lifecycle regressions with race detection
+        if: matrix.shard == 0
+        working-directory: backend
+        run: go test -race -tags=unit ./internal/server ./internal/handler -run '^Test(ProvideHTTPServerCountsAndRejectsNormalizedBusinessPaths|GatewayRoutesMaintenanceAccountsNormalizedRequests|AcceptedBusinessTaskSurvivesMaintenanceAndReleasesDrain|AsyncImageSubmissionRetainsLifecycleThroughMaintenanceAndPersistence|AsyncImageHandlerSubmitAndPoll|AsyncImageTerminalStoreFailureRetainsDrainUntilRecovery|AsyncImageTerminalStoreOutageKeepsDrainBlocked|AsyncImageHandlerTerminalStorageRecoveryDoesNotReplayGeneration)$' -count=1 -v -timeout=5m
       - name: Upload unit test timings
         if: always()
         uses: actions/upload-artifact@v4
@@ -132,7 +151,8 @@ jobs:
   integration-test:
     needs: changes
     if: needs.changes.outputs['integration-test'] == 'true'
-    runs-on: ubuntu-latest
+    # Match unit-test: ubuntu-latest may move to an incompatible apt source layout.
+    runs-on: ubuntu-24.04
     # Full suite plus Anthropic evidence needs time for cache finalization.
     timeout-minutes: 60
     env:
@@ -171,7 +191,7 @@ jobs:
           check-latest: false
           cache: false
       - name: Verify Go version
-        run: go version | grep -q 'go1.27.4'
+        run: go version | grep -q 'go1.27.5'
       - name: Resolve Go cache paths and bootstrap key
         id: go-cache
         run: |
@@ -228,6 +248,11 @@ jobs:
           # Every integration package and its existing assertions still run.
           GOFLAGS: '-p=1'
         run: python3 .github/ci/go_tests.py integration --output "$RUNNER_TEMP/go-test-results"
+      - name: Pool guard concurrency regressions
+        working-directory: backend
+        env:
+          GOFLAGS: '-p=1'
+        run: go test -race -tags=integration ./internal/repository -run '^TestPoolGuard' -count=1 -timeout=10m
       - name: Anthropic handler and PostgreSQL integrity regression
         env:
           ISSUE985_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/issue985_fixture?sslmode=disable'
@@ -322,7 +347,7 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
         run: |
-          go version | grep -q 'go1.27.4'
+          go version | grep -q 'go1.27.5'
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
@@ -359,6 +384,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/sub2api-kustomize/kustomize.tar.gz" -C "$RUNNER_TEMP/sub2api-kustomize" kustomize
           echo "$RUNNER_TEMP/sub2api-kustomize" >> "$GITHUB_PATH"
       - run: python -m unittest discover -s deploy/tests -p 'test_gateway_render*.py'
+      - name: Load balancer controller offline tests
+        run: python3 -m unittest discover -s deploy/lb-controller -p 'test_*.py'
       - name: Offline multi-host contract checks
         run: python -m unittest discover -s deploy/tests -p 'test_multihost_preflight.py'
       - run: python -m unittest discover -s deploy/tests -p 'test_migrate_reauth_managed.py'

@@ -353,6 +353,9 @@ func (s *NotificationEmailService) PreviewTemplate(ctx context.Context, input No
 		return NotificationEmailPreview{}, err
 	}
 	normalizedLocale := normalizeNotificationLocale(input.Locale)
+	if normalizedEvent == NotificationEmailEventOpsAlert {
+		normalizedLocale = notificationEmailLocaleChinese
+	}
 	subject := input.Subject
 	htmlBody := input.HTML
 	if strings.TrimSpace(subject) == "" || strings.TrimSpace(htmlBody) == "" {
@@ -373,7 +376,7 @@ func (s *NotificationEmailService) PreviewTemplate(ctx context.Context, input No
 	variables := s.sampleVariables(ctx, normalizedEvent, normalizedLocale)
 	var rawHTML map[string]string
 	if normalizedEvent == NotificationEmailEventOpsAlert {
-		headline, table := previewOpsAlertPlatforms(normalizedLocale)
+		headline, table := previewOpsAlertDigest()
 		variables["platform_headline"] = headline
 		variables["triggered_at"] = "2026-07-18T01:00:00Z"
 		rawHTML = map[string]string{"platform_summary": table}
@@ -407,6 +410,9 @@ func (s *NotificationEmailService) Send(ctx context.Context, input NotificationE
 	locale := normalizeNotificationLocale(input.Locale)
 	if strings.TrimSpace(input.Locale) == "" {
 		locale = s.ResolveRecipientLocale(ctx, input.UserID, recipient)
+	}
+	if normalizedEvent == NotificationEmailEventOpsAlert {
+		locale = notificationEmailLocaleChinese
 	}
 	tmpl, err := s.GetTemplate(ctx, normalizedEvent, locale)
 	if err != nil {
@@ -1468,28 +1474,12 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	},
 	NotificationEmailEventOpsAlert: {
 		notificationEmailDefaultLocale: {
-			Subject: "{{platform_headline}} [Ops Alert][{{severity}}] {{rule_name}}",
-			HTML: notificationEmailCard("#9a3412", "Operations alert", `
-{{platform_summary}}
-<h3>Trigger details</h3>
-<p><strong>{{rule_name}}</strong> · {{severity}} · {{alert_status}}</p>
-<table cellpadding="5" style="width:100%;text-align:left">
-<tr><th scope="row">Observed {{metric_type}}</th><td>{{metric_value}}</td></tr>
-<tr><th scope="row">Rule threshold</th><td>{{operator}} {{threshold_value}}</td></tr>
-<tr><th scope="row">Triggered at</th><td>{{triggered_at}}</td></tr>
-</table><p>{{alert_description}}</p>`),
+			Subject: "[运维告警][{{severity}}] {{site_name}} · {{platform_headline}}",
+			HTML:    notificationEmailCardWithFooter("#9a3412", "运维告警", `{{platform_summary}}`, "本邮件由 {{site_name}} 自动发送，请勿直接回复。"),
 		},
 		notificationEmailLocaleChinese: {
-			Subject: "{{platform_headline}} [运维告警][{{severity}}] {{rule_name}}",
-			HTML: notificationEmailCard("#9a3412", "运维告警", `
-{{platform_summary}}
-<h3>触发详情</h3>
-<p><strong>{{rule_name}}</strong> · {{severity}} · {{alert_status}}</p>
-<table cellpadding="5" style="width:100%;text-align:left">
-<tr><th scope="row">触发值（{{metric_type}}）</th><td>{{metric_value}}</td></tr>
-<tr><th scope="row">规则阈值</th><td>{{operator}} {{threshold_value}}</td></tr>
-<tr><th scope="row">触发时间</th><td>{{triggered_at}}</td></tr>
-</table><p>{{alert_description}}</p>`),
+			Subject: "[运维告警][{{severity}}] {{site_name}} · {{platform_headline}}",
+			HTML:    notificationEmailCardWithFooter("#9a3412", "运维告警", `{{platform_summary}}`, "本邮件由 {{site_name}} 自动发送，请勿直接回复。"),
 		},
 	},
 	NotificationEmailEventOpsScheduledReport: {
@@ -1697,6 +1687,10 @@ func notificationEmailOpsScheduledReportTemplate(locale string) string {
 }
 
 func notificationEmailCard(accent, title, content string) string {
+	return notificationEmailCardWithFooter(accent, title, content, "This email was sent by {{site_name}}. Please do not reply directly.")
+}
+
+func notificationEmailCardWithFooter(accent, title, content, footer string) string {
 	return `<!DOCTYPE html>
 <html>
 <head>
@@ -1717,7 +1711,7 @@ func notificationEmailCard(accent, title, content string) string {
   <div class="container">
     <div class="header"><h1>` + title + `</h1></div>
     <div class="content">` + content + `</div>
-    <div class="footer">This email was sent by {{site_name}}. Please do not reply directly.</div>
+    <div class="footer">` + footer + `</div>
   </div>
 </body>
 </html>`

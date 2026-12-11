@@ -166,12 +166,14 @@ WHERE registration_ip_quotas.account_count < 2`, key)
 		}
 	}
 
+	userIn.SubsiteID = service.SubsiteIDFromContext(ctx)
 	created, err := txClient.User.Create().
 		SetEmail(userIn.Email).
 		SetUsername(userIn.Username).
 		SetNotes(userIn.Notes).
 		SetPasswordHash(userIn.PasswordHash).
 		SetRole(userIn.Role).
+		SetNillableSubsiteID(service.SubsiteIDFromContext(ctx)).
 		SetBalance(userIn.Balance).
 		SetConcurrency(userIn.Concurrency).
 		SetStatus(userIn.Status).

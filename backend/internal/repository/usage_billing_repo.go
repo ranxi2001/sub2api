@@ -134,11 +134,20 @@ func insertUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.Usage
 	// Quota-only, subscription and legacy quotes carry no wallet-debit evidence.
 	var payer, debit any
 	if cmd.BalanceCost > 0 {
-		payer, debit = cmd.UserID, cmd.BalanceCost
+		debit = cmd.BalanceCost
+		if cmd.TeamID == nil {
+			payer = cmd.UserID
+		}
+	}
+	if cmd.TeamID != nil && cmd.BalanceCost > 0 {
+		_, err := tx.ExecContext(ctx, `INSERT INTO usage_billing_quotes
+ (request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,quote_encoding_version,debited_team_id,wallet_debit)
+ VALUES($1,$2,$3,$4::numeric,$5,1,$6,$7)`, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint, quoted, canonical, *cmd.TeamID, debit)
+		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO usage_billing_quotes
-		(request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,quote_encoding_version,debited_user_id,wallet_debit)
-		VALUES($1,$2,$3,$4::numeric,$5,1,$6,$7)`, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint, quoted, canonical, payer, debit)
+ (request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,quote_encoding_version,debited_user_id,wallet_debit)
+ VALUES($1,$2,$3,$4::numeric,$5,1,$6,$7)`, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint, quoted, canonical, payer, debit)
 	return err
 }
 
@@ -228,6 +237,15 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 		}
 	}()
 
+	if cmd.TeamID != nil {
+		var id int64
+		if err := tx.QueryRowContext(ctx, "SELECT team_id FROM api_keys WHERE id=$1 AND user_id=$2", cmd.APIKeyID, cmd.UserID).Scan(&id); err != nil {
+			return nil, err
+		}
+		if id != *cmd.TeamID {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
+	}
 	applied, err := r.claimUsageBillingRequest(ctx, tx, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint)
 	if err != nil {
 		return nil, err
@@ -246,7 +264,9 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 	// both values before constructing this command.
 
 	var result *service.BatchImageBalanceHoldResult
-	if cmd.MonetaryVersion >= 2 {
+	if cmd.TeamID != nil {
+		result, err = applyTeamBatchImageMoney(ctx, tx, cmd, operation)
+	} else if cmd.MonetaryVersion >= 2 {
 		result, err = applyOwnedBatchImageMoney(ctx, tx, cmd, operation, apply)
 	} else {
 		// Serialize legacy finalization before reading the opposite dedup claim.
@@ -282,6 +302,15 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 		result = &service.BatchImageBalanceHoldResult{}
 	}
 	result.Applied = true
+	if operation == "capture" && cmd.AgentPricing != nil {
+		settlement, err := batchImageAgentSettlementCommand(cmd)
+		if err != nil {
+			return nil, err
+		}
+		if err := insertUsageBillingQuote(ctx, tx, settlement); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -297,7 +326,11 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 
-	if cmd.BalanceCost > 0 {
+	if cmd.TeamID != nil {
+		if err := applyTeamBilling(ctx, tx, cmd, result); err != nil {
+			return err
+		}
+	} else if cmd.BalanceCost > 0 {
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err
@@ -335,7 +368,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 		result.PlatformQuotaApplied = true
 	}
-	if cmd.BalanceCost > 0 {
+	if cmd.TeamID == nil && cmd.BalanceCost > 0 {
 		if err := advanceAutoCreditAfterDebit(ctx, tx, cmd, result); err != nil {
 			return err
 		}

@@ -133,12 +133,44 @@ func excludedError(data []byte) bool {
 	v := gjson.ParseBytes(data)
 	for _, path := range []string{"error.type", "error.code", "response.error.type", "response.error.code"} {
 		switch strings.ToLower(v.Get(path).String()) {
-		case "invalid_request_error", "invalid_argument", "context_length_exceeded", "content_policy_violation", "safety_violation", "model_not_found", "unsupported_parameter":
+		case "invalid_request_error", "invalid_argument", "context_length_exceeded", "content_policy_violation", "content_filter", "moderation_blocked", "safety_violation", "model_not_found", "unsupported_parameter":
 			return true
 		}
 	}
 	return false
 }
+
+func authenticationError(status int, data []byte) bool {
+	if status != 401 && status != 403 {
+		return false
+	}
+	if !gjson.ValidBytes(data) {
+		return status == 401
+	}
+	v := gjson.ParseBytes(data)
+	// A specific request rejection wins over broad permission/authentication
+	// types. Only credential/account codes override invalid_request_error.
+	for _, path := range []string{"error.code", "response.error.code", "error.type", "response.error.type"} {
+		switch strings.ToLower(v.Get(path).String()) {
+		case "invalid_argument", "context_length_exceeded", "content_policy_violation", "content_filter", "moderation_blocked", "safety_violation", "model_not_found", "unsupported_parameter":
+			return false
+		}
+	}
+	// Ordinary 401s remain authentication failures after the specific code veto.
+	if status == 401 {
+		return true
+	}
+	switch v.Get("error.type").String() {
+	case "authentication_error", "permission_error":
+		return true
+	}
+	switch v.Get("error.code").String() {
+	case "invalid_api_key", "insufficient_quota", "insufficient_balance":
+		return true
+	}
+	return false
+}
+
 func (b *Body) finish() {
 	b.once.Do(func() {
 		b.mu.Lock()
@@ -151,22 +183,17 @@ func (b *Body) finish() {
 		out := Outcome{}
 		if b.ctx.Err() == nil {
 			if b.status >= 400 {
-				requestRejected := b.eof && !b.oversized && (excludedError(b.prefix) || (b.exclude != nil && b.exclude(b.status, b.prefix)))
-				if !requestRejected {
+				complete := b.eof && !b.oversized
+				valid := complete && gjson.ValidBytes(b.prefix)
+				contextRejected := complete && (b.status != 401 || valid) && b.exclude != nil && b.exclude(b.status, b.prefix)
+				auth := !contextRejected && ((b.status == 401 && !valid) || (complete && authenticationError(b.status, b.prefix)))
+				requestRejected := complete && (excludedError(b.prefix) || contextRejected)
+				if auth {
+					out = Outcome{true, true}
+				} else if !requestRejected {
 					// Ambiguous request-shaped 4xx errors do not disable a whole pool.
-					if b.status == 401 || b.status == 429 || b.status >= 500 {
+					if b.status == 429 || b.status >= 500 {
 						out = Outcome{true, true}
-					}
-					if b.status == 403 && b.eof && !b.oversized {
-						v := gjson.ParseBytes(b.prefix)
-						switch v.Get("error.type").String() {
-						case "authentication_error", "permission_error":
-							out = Outcome{true, true}
-						}
-						switch v.Get("error.code").String() {
-						case "invalid_api_key", "insufficient_quota", "insufficient_balance":
-							out = Outcome{true, true}
-						}
 					}
 				}
 			} else if b.status >= 200 && b.status < 300 {

@@ -491,6 +491,7 @@ export default {
     newPasswordPlaceholder: '输入新密码',
     confirmPassword: '确认密码',
     confirmPasswordPlaceholder: '再次输入新密码',
+    confirmRegisterPasswordPlaceholder: '再次输入密码',
     confirmPasswordRequired: '请确认您的密码',
     passwordsDoNotMatch: '两次输入的密码不一致',
     resetPassword: '重置密码',
