@@ -19,7 +19,11 @@ func nextWithAPIKeyAdmissionOwner(c *gin.Context, apiKeyService *service.APIKeyS
 	if apiKeyService != nil && key != nil && (c.Request.Method != "GET" && c.Request.Method != "HEAD" || isResponsesWebSocketRoute(c)) {
 		ctx, done, err := apiKeyService.BeginTeamRequest(c.Request.Context(), key)
 		if err != nil {
-			AbortWithError(c, http.StatusForbidden, "TEAM_ADMISSION_DENIED", err.Error())
+			status, reason, message := infraerrors.Code(err), infraerrors.Reason(err), infraerrors.Message(err)
+			if status >= 500 || status == 0 {
+				status, reason, message = http.StatusServiceUnavailable, "TEAM_ADMISSION_UNAVAILABLE", "Could not confirm request funding"
+			}
+			AbortWithError(c, status, reason, message)
 			return
 		}
 		defer done()

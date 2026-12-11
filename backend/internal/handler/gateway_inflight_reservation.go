@@ -138,6 +138,9 @@ func reserveInflightBalanceCtx(
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
 	if apiKey != nil && apiKey.TeamID != nil {
+		if req.Model == "" {
+			return ctx, inflightNoop, nil
+		}
 		if billing == nil || estimator == nil {
 			return ctx, inflightNoop, service.ErrServiceUnavailable
 		}

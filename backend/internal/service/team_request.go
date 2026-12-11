@@ -111,3 +111,10 @@ func (t *TeamRequest) Reserve(ctx context.Context, amount float64) error {
 	}
 	return t.repo.ReserveRequest(ctx, t.id, amount)
 }
+
+func (t *TeamRequest) LeaseID() string {
+	if t == nil {
+		return ""
+	}
+	return t.id
+}
