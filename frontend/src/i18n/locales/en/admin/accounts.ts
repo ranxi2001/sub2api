@@ -1073,6 +1073,11 @@ export default {
         ultrafastBilling: 'UltraFast tier billing',
         ultrafastBillingDesc:
           'Disabled by default. When enabled, read service_tier from upstream responses and apply the model’s UltraFast multiplier to Standard prices, including cache reads and writes. GPT-6.2 Sol/Astra cost 3× before March 1, 2027 00:00 Pacific, then 6×; other models default to 6×. Channel overrides and Free UltraFast still apply. Missing response tiers fall back to the request. Disabling this switch does not waive the premium on explicit UltraFast requests or force upstream acceleration.',
+        ignoreDefaultServiceTierDowngrade: 'Ignore upstream default service tier downgrade',
+        ignoreDefaultServiceTierDowngradeDesc:
+          'Disabled by default. Enable for API-key accounts backed by a self-hosted or third-party Codex relay whose terminal response always echoes service_tier=default: preserves outbound Fast / Ultrafast billing instead of downgrading to default, while keeping explicit flex downgrades and no-promotion rules intact. Keep disabled for the official OpenAI API.',
+        ignoreDefaultServiceTierDowngradeCustomBaseUrlHint:
+          'Custom Base URL detected: if this upstream is backed by a self-hosted or third-party Codex pool, enable this option to prevent Fast / Ultrafast requests from being billed as Standard.',
         responsesWebsocketsV2: 'Responses WebSocket v2',
         responsesWebsocketsV2Desc:
           'Disabled by default. Enable to allow responses_websockets_v2 capability (still gated by global and account-type switches).',
