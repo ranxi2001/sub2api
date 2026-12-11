@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['company teams and white label subsites', NEW_FEATURE_NOTICES.companyCollaboration],
     ["Ollama Cloud", NEW_FEATURE_NOTICES.ollamaCloudPlatform],
     ["Composite account pool", NEW_FEATURE_NOTICES.compositeAccountPool],
     ["Codex compression", NEW_FEATURE_NOTICES.codexRequestCompression],

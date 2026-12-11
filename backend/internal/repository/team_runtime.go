@@ -187,22 +187,23 @@ func (r *teamRepository) ReserveRequest(ctx context.Context, lease string, amoun
 	if err = tx.QueryRowContext(ctx, "SELECT team_id,user_id FROM team_request_leases WHERE id=$1", lease).Scan(&team, &user); err != nil {
 		return err
 	}
-	var balance, quota, used, daily, dailyLimit, monthly, monthlyLimit float64
-	err = tx.QueryRowContext(ctx, `SELECT t.balance,m.quota_limit,m.quota_used,
+	var balance, frozen, quota, used, daily, dailyLimit, monthly, monthlyLimit float64
+	err = tx.QueryRowContext(ctx, `SELECT t.balance,t.frozen_balance,m.quota_limit,m.quota_used,
  CASE WHEN t.daily_window_start>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.daily_usage_usd ELSE 0 END,COALESCE(t.daily_limit_usd,0),
  CASE WHEN t.monthly_window_start>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.monthly_usage_usd ELSE 0 END,COALESCE(t.monthly_limit_usd,0)
- FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL FOR UPDATE OF t,m`, team, user).Scan(&balance, &quota, &used, &daily, &dailyLimit, &monthly, &monthlyLimit)
+ FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL FOR UPDATE OF t,m`, team, user).Scan(&balance, &frozen, &quota, &used, &daily, &dailyLimit, &monthly, &monthlyLimit)
 	if err != nil {
 		return err
 	}
-	var pending, memberPending float64
-	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(reserved_amount),0),COALESCE(sum(reserved_amount) FILTER(WHERE user_id=$2),0) FROM team_request_leases WHERE team_id=$1 AND id<>$3`, team, user, lease).Scan(&pending, &memberPending); err != nil {
+	var pending, memberPending, memberFrozen float64
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(reserved_amount),0),COALESCE(sum(reserved_amount) FILTER(WHERE user_id=$2),0),
+ (SELECT COALESCE(sum(hold_amount),0) FROM batch_image_money_holds WHERE team_id=$1 AND user_id=$2 AND state='held') FROM team_request_leases WHERE team_id=$1 AND id<>$3`, team, user, lease).Scan(&pending, &memberPending, &memberFrozen); err != nil {
 		return err
 	}
 	if balance < pending+amount {
 		return service.ErrTeamInsufficientBalance
 	}
-	if quota > 0 && used+memberPending+amount > quota || dailyLimit > 0 && daily+pending+amount > dailyLimit || monthlyLimit > 0 && monthly+pending+amount > monthlyLimit {
+	if quota > 0 && used+memberPending+memberFrozen+amount > quota || dailyLimit > 0 && daily+pending+frozen+amount > dailyLimit || monthlyLimit > 0 && monthly+pending+frozen+amount > monthlyLimit {
 		return service.ErrAPIKeyQuotaExhausted
 	}
 	result, err := tx.ExecContext(ctx, "UPDATE team_request_leases SET reserved_amount=$2 WHERE id=$1", lease, amount)
@@ -227,9 +228,6 @@ func (r *teamRepository) BeginPersonalTransferLease(ctx context.Context, user in
 	}
 	if err != nil {
 		return false, err
-	}
-	if balance <= 0 {
-		return false, service.ErrInsufficientBalance
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO personal_transfer_leases(id,user_id) VALUES($1,$2)", id, user); err != nil {
 		return false, err

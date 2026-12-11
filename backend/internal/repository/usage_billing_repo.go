@@ -302,6 +302,15 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 		result = &service.BatchImageBalanceHoldResult{}
 	}
 	result.Applied = true
+	if operation == "capture" && cmd.AgentPricing != nil {
+		settlement, err := batchImageAgentSettlementCommand(cmd)
+		if err != nil {
+			return nil, err
+		}
+		if err := insertUsageBillingQuote(ctx, tx, settlement); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err

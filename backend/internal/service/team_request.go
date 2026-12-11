@@ -36,6 +36,9 @@ func (s *APIKeyService) BeginTeamRequest(ctx context.Context, k *APIKey) (contex
 	lease := &TeamRequest{repo: r, id: uuid.NewString()}
 	lease.refs.Store(1)
 	if k.TeamID == nil {
+		if s.teams.settingService == nil {
+			return ctx, func() {}, nil
+		}
 		enabled, err := s.teams.settingService.IsTeamsEnabled(ctx)
 		if err != nil {
 			return ctx, func() {}, err

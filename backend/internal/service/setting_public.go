@@ -156,6 +156,8 @@ func (s *SettingService) GetFrontendURL(ctx context.Context) string {
 // GetPublicSettings 获取公开设置（无需登录）
 func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSettings, error) {
 	keys := []string{
+		SettingKeyTeamsEnabled,
+		"subsites_enabled",
 		SettingKeyRegistrationEnabled,
 		SettingKeyEmailVerifyEnabled,
 		SettingKeyForceEmailOnThirdPartySignup,
@@ -314,6 +316,8 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 	}
 
 	return &PublicSettings{
+		TeamsEnabled:                        settings[SettingKeyTeamsEnabled] == "true",
+		SubsitesEnabled:                     settings["subsites_enabled"] == "true",
 		RegistrationEnabled:                 settings[SettingKeyRegistrationEnabled] == "true",
 		EmailVerifyEnabled:                  emailVerifyEnabled,
 		ForceEmailOnThirdPartySignup:        settings[SettingKeyForceEmailOnThirdPartySignup] == "true",

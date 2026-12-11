@@ -9,14 +9,6 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		return nil, err
 	}
 	v := *base
-	v.TeamsEnabled, err = s.IsTeamsEnabled(ctx)
-	if err != nil {
-		return nil, err
-	}
-	v.SubsitesEnabled, err = s.IsSubsitesEnabled(ctx)
-	if err != nil {
-		return nil, err
-	}
 	if tenant, ok := SubsiteTenantFromContext(ctx); ok {
 		if !v.SubsitesEnabled || !tenant.IsActive() {
 			return nil, ErrSubsiteUnavailable
@@ -34,6 +26,13 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		v.LinuxDoOAuthEnabled = false
 		v.GitHubOAuthEnabled = false
 		v.GoogleOAuthEnabled = false
+		v.QQOAuthEnabled = false
+		v.DingTalkOAuthEnabled = false
+		v.WeChatOAuthEnabled = false
+		v.WeChatOAuthOpenEnabled = false
+		v.WeChatOAuthMPEnabled = false
+		v.WeChatOAuthMobileEnabled = false
+		v.OIDCOAuthEnabled = false
 	}
 	return &v, nil
 }
