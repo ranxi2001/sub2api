@@ -732,7 +732,7 @@ func (h *TeamHandler) Keys(c *gin.Context) {
 	}
 	items := make([]*dto.APIKey, 0, len(v))
 	for i := range v {
-		items = append(items, dto.APIKeyFromService(&v[i]))
+		items = append(items, dto.APIKeyFromService(&v[i]).Localized(c.GetHeader("Accept-Language")))
 	}
 	response.Success(c, gin.H{"items": items, "total": len(items), "page": 1, "page_size": len(items), "pages": 1})
 }
@@ -762,7 +762,7 @@ func (h *TeamHandler) CreateKey(c *gin.Context) {
 		response.ErrorFrom(c, e)
 		return
 	}
-	response.Created(c, dto.APIKeyFromService(v))
+	response.Created(c, dto.APIKeyFromService(v).Localized(c.GetHeader("Accept-Language")))
 }
 
 func (h *TeamHandler) DeleteKey(c *gin.Context) {
@@ -821,5 +821,5 @@ func (h *TeamHandler) UpdateKey(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, dto.APIKeyFromService(key))
+	response.Success(c, dto.APIKeyFromService(key).Localized(c.GetHeader("Accept-Language")))
 }
