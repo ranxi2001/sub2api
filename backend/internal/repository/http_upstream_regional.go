@@ -86,8 +86,13 @@ func (t *regionalUpstreamTransport) RoundTrip(req *http.Request) (*http.Response
 		}
 		return nil, err
 	}
-	t.service.recordOpenAIHTTP2Success(t.profile, entry.protocolMode, entry.proxyKey)
+	observeUpstreamResponseBody(req, resp)
 	t.service.trackOpenAIHTTP2ReadFailures(resp, req, t.profile, entry)
+	if resp.Body == nil {
+		// Keep ownership of an empty response until the caller closes it, before
+		// the outer http.Client can supply an untracked empty reader.
+		resp.Body = http.NoBody
+	}
 	resp.Body = wrapTrackedBody(resp.Body, finished)
 	return resp, nil
 }

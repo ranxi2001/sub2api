@@ -34,6 +34,20 @@ normal SSH deployment procedure.
    users. Current application version probes run as the service user.
    Include all effective systemd environment files in `env_files`, in precedence
    order. For a pinned HA gateway set `migration_manifest` to its JSON pin file.
+   Rolling upgrades require an inspectable direct `ExecStart` of `binary_path`
+   without arguments, wrappers, execution flags or start/stop hooks. Set both
+   `CONFIG_FILE` and `DATA_DIR` explicitly in the service environment to the
+   inventory paths. The worker checks loaded systemd properties, environment-file
+   order and `/proc` command/environment agreement. Environment files support
+   single-line unquoted `KEY=value` assignments with simple literal values;
+   optional files, escapes, multiline values and unsupported namespaces or
+   environment sources are rejected with fixed diagnostic codes. This strict
+   subset can reject otherwise valid systemd configurations. Environment values
+   remain on the node. Schema preflight never uses the SSH login environment.
+   `PrivateNetwork`, `NetworkNamespacePath` and `JoinsNamespaceOf` launches are
+   unsupported. The worker also compares the live service, worker and PID 1
+   network namespace identities; mismatch or inability to inspect them blocks
+   upgrade even when the binary, argv, environment and config are identical.
 3. Install a root-owned SSH config and key under `/etc/sub2api-lb/`; explicitly
    enroll host keys. `StrictHostKeyChecking=yes` and `BatchMode=yes` are enforced.
    SSH destinations come only from this inventory. If using the sample unit's
@@ -68,7 +82,24 @@ the configured systemd main process. Nodes without the capability header never
 receive these signals.
 
 The controller verifies that another node is ready before draining. It waits for
-active business handlers to reach zero. At timeout it resumes the node and stops
+active business handlers and accepted asynchronous image tasks to reach zero.
+Image tasks retain their independent context through execution and terminal result
+persistence, including submissions admitted just before maintenance begins.
+Terminal persistence has three attempts, separated by one second, each with the
+configured image execution timeout as its context budget (default 30 minutes).
+Only result offload/storage is retried; generation and settlement are not replayed.
+A terminal record observed after a lost write reply is accepted without rewriting
+it. Object-storage offload can be repeated under its existing task/index keys.
+If all attempts fail, the worker releases its body reservation but **keeps its
+drain count for the lifetime of that process** and logs the task ID with
+`image_task.persistence_unresolved_drain_retained`. There is no durable result
+handoff or automatic restart recovery for this exhausted case; transient Redis
+recovery after the retry budget does not clear the retained count. Operators must
+reconcile the task/result and billing state manually. A forced restart can lose
+the unpersisted result and must not be treated as safe drain or trigger automatic
+generation/settlement replay. A storage implementation that ignores cancellation
+can outlast the context budget; its drain count remains held while it runs.
+At timeout it resumes the node and stops
 the task; it does not force-kill long requests. Administrative drain survives an
 application restart until explicitly resumed. Resume does not cancel a real
 process shutdown. Network partition and LB propagation can still interrupt users;
@@ -92,6 +123,9 @@ read-only application validator. Pending or incompatible migrations block the
 rollout. Apply and assess such migrations in a separate reviewed deployment;
 this panel never performs automatic database promotion, cache flushes, schema
 rollback or unsafe downgrade.
+The worker stores a local configuration digest and rechecks the effective service
+environment, config contents and read-only migration validator before stopping
+the service. A changed or unprovable configuration blocks installation.
 
 Gateways are upgraded before full nodes, one node at a time. Installation holds
 a node lock, rechecks the original binary digest, drains, stops the exact service,
@@ -102,16 +136,35 @@ marker stays present across the restart so a newly started process is not admitt
 before verification.
 
 On failure, the controller stops the rollout and tries the prefetched official
-old artifact, checks schema compatibility, restores the binary pin, verifies
+old artifact, checks schema compatibility, re-enters maintenance and confirms zero
+active work before any recovery stop, restores the binary pin, verifies
 health and resumes traffic. If recovery cannot be verified, the task clearly
 requires manual recovery and leaves subsequent nodes untouched. Cancellation is
 honored at safe boundaries; an in-progress install/recovery is allowed to finish.
 Task IDs are idempotent; a duplicate ID with a different payload is rejected.
+Recovery drain timeout, unavailable runtime configuration or an unconfirmed
+maintenance state leaves the node and recovery files for manual recovery. Every
+mutation persists its intent before SSH. A lost, timed-out or invalid reply during
+stage, drain, resume, install, recovery or cleanup blocks further mutations and
+automatic artifact cleanup until successful live reconciliation. This applies to
+standalone resume as well as upgrades, and survives controller restart.
+`traffic_state_unconfirmed` is an unknown result even when SSH returned normally:
+the marker/signal mutation may already have happened. No automatic retry or
+compensating mutation is issued before reconciliation. Pending mutation intent
+blocks new tasks independently of receipt state and any older reconciliation
+timestamp. Admission and restart checks inspect all receipts, while the UI still
+shows only the latest 100. Cleanup remains nonterminal between SSH commands, and
+reconciliation refuses live nonterminal tasks or an observed active/unknown
+remote mutation lock. ID-based receipt lookup still finds older pending work.
 
 ## Measurement boundaries
 
-- Active requests are currently running inference handlers, including streaming
-  and WebSocket handlers. QPS/errors are bounded recent completion log counts;
+- Active requests include running inference handlers, streaming and WebSocket
+  handlers, and accepted asynchronous image work until terminal result storage.
+  Persistent batch-image queues retain their existing lease/stale-work recovery;
+  video generation receipts retain their existing upstream polling path. Those
+  mechanisms are separate from the in-process asynchronous image lease.
+  QPS/errors are bounded recent completion log counts;
   truncated samples are labeled. They are not billing/SLA measurements.
 - HTTP probe duration, node-to-database/Redis round trips and configured peer TCP
   handshake times are separate. None is advertised as model TTFT or bandwidth.

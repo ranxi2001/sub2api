@@ -36,6 +36,35 @@ func TestGatewayRoleExposesAuthenticatedModelRoutesWithoutAdminOrPayments(t *tes
 	}
 }
 
+func TestGatewayRoutesMaintenanceAccountsNormalizedRequests(t *testing.T) {
+	l := NewLifecycle()
+	router := gin.New()
+	cfg := &config.Config{Runtime: config.RuntimeConfig{Role: config.RuntimeRoleGateway}, Gateway: config.GatewayConfig{MaxBodySize: 1024, TextMaxBodySize: 1024}}
+	h := &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: &handler.OpenAIGatewayHandler{}, AsyncImage: handler.NewAsyncImageHandler(nil, nil)}
+	authCalls := 0
+	registerRoutes(router, h, nil, nil, nil, func(c *gin.Context) {
+		authCalls++
+		require.Equal(t, "/v1/chat/completions", c.Request.URL.Path)
+		l.mu.Lock()
+		count := l.businessActive
+		l.mu.Unlock()
+		require.Equal(t, 1, count)
+		c.AbortWithStatus(http.StatusUnauthorized)
+	}, nil, nil, nil, nil, nil, nil, nil, cfg, nil)
+	srv := ProvideHTTPServer(cfg, router, l)
+	for _, maintenance := range []bool{false, true} {
+		l.SetMaintenance(maintenance)
+		w := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "//v1/chat/completions", nil))
+		if maintenance {
+			require.Equal(t, http.StatusServiceUnavailable, w.Code)
+		} else {
+			require.Equal(t, http.StatusUnauthorized, w.Code)
+		}
+	}
+	require.Equal(t, 1, authCalls)
+}
+
 func TestRegionalSchedulerPreviewBlocksBeforeAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
