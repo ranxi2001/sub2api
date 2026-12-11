@@ -1693,11 +1693,17 @@ func (s *PricingService) matchByModelFamily(model string) *LiteLLMModelPricing {
 // 5. gpt-5.4* -> 业务静态兜底价
 // 6. 最终回退到原有 gpt-5.4 计费价，与账号测试模型独立
 func (s *PricingService) matchOpenAIModel(model string) *LiteLLMModelPricing {
+	if base := normalizeGPT63PricingModel(model); base != "" {
+		if pricing, ok := s.pricingData[base]; ok {
+			return pricing
+		}
+		return gpt6DefaultPricing(base)
+	}
 	if base := normalizeOpenAIGPT62Model(model); base != "" {
 		if pricing, ok := s.pricingData[base]; ok {
 			return pricing
 		}
-		return gpt62DefaultPricing(base)
+		return gpt6DefaultPricing(base)
 	}
 	if strings.HasPrefix(model, "gpt-5.3-codex-spark") {
 		if pricing, ok := s.pricingData["gpt-5.1-codex"]; ok {

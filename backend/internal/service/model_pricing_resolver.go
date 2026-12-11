@@ -265,6 +265,9 @@ func (r *ModelPricingResolver) lookupChannelPricingNormalized(ctx context.Contex
 	}
 	// 第二级：OpenAI/Codex 归一重试（issue #5256，行为不变）。
 	normalized := normalizeKnownOpenAICodexModel(model)
+	if normalized == "" {
+		normalized = normalizeGPT63PricingModel(model)
+	}
 	if normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
 		if pricing := r.channelService.GetChannelModelPricing(ctx, groupID, normalized); pricing != nil {
 			return pricing
