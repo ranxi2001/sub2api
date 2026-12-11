@@ -45,7 +45,8 @@ func buildBatchImageHoldCommand(job *BatchImageJob, requestID string, actualAmou
 		actualAmount = 0
 	}
 	return &BatchImageBalanceHoldCommand{
-		RequestID:          requestID,
+		RequestID: requestID,
+		TeamID:    job.TeamID, AgentPricing: job.AgentPricing,
 		APIKeyID:           *job.APIKeyID,
 		UserID:             job.UserID,
 		BatchID:            job.BatchID,

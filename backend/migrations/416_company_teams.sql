@@ -176,8 +176,25 @@ CREATE TABLE team_request_leases (
  team_id BIGINT NOT NULL REFERENCES teams(id),
  user_id BIGINT NOT NULL REFERENCES users(id),
  api_key_id BIGINT NOT NULL REFERENCES api_keys(id),
+ reserved_amount NUMERIC(20,8) NOT NULL DEFAULT 0 CHECK(reserved_amount>=0),
  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_team_request_leases_team ON team_request_leases(team_id);
 ALTER TABLE usage_billing_quotes ADD COLUMN debited_team_id BIGINT REFERENCES teams(id);
 INSERT INTO settings(key,value) VALUES ('teams_enabled','false') ON CONFLICT(key) DO NOTHING;
+
+ALTER TABLE usage_billing_quotes DROP CONSTRAINT usage_quote_wallet_debit_valid;
+ALTER TABLE usage_billing_quotes ADD CONSTRAINT usage_quote_wallet_debit_valid CHECK (
+ (debited_user_id IS NULL AND debited_team_id IS NULL AND wallet_debit IS NULL) OR
+ ((debited_user_id IS NULL) <> (debited_team_id IS NULL)) AND wallet_debit IS NOT NULL AND wallet_debit>0 AND wallet_debit<'Infinity'::numeric
+);
+
+CREATE TABLE personal_transfer_leases (
+ id TEXT PRIMARY KEY,
+ user_id BIGINT NOT NULL REFERENCES users(id),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_personal_transfer_leases_user ON personal_transfer_leases(user_id);
+
+ALTER TABLE batch_image_jobs ADD COLUMN team_id BIGINT REFERENCES teams(id),ADD COLUMN agent_pricing JSONB;
+ALTER TABLE batch_image_money_holds ADD COLUMN team_id BIGINT REFERENCES teams(id);

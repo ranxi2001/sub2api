@@ -197,6 +197,8 @@ type UsageBillingApplyResult struct {
 
 // BatchImageBalanceHoldCommand describes an idempotent balance hold operation.
 type BatchImageBalanceHoldCommand struct {
+	TeamID             *int64
+	AgentPricing       *AgentBillingSnapshot
 	RequestID          string
 	APIKeyID           int64
 	RequestFingerprint string
@@ -233,6 +235,12 @@ func buildBatchImageBalanceHoldFingerprint(c *BatchImageBalanceHoldCommand) stri
 	)
 	if payloadHash := strings.TrimSpace(c.RequestPayloadHash); payloadHash != "" {
 		raw += "|" + payloadHash
+	}
+	if c.TeamID != nil {
+		raw += fmt.Sprintf("|team:%d", *c.TeamID)
+	}
+	if c.AgentPricing != nil {
+		raw += fmt.Sprintf("|site:%d:%d:%.6f:%.6f", valueOrZero(c.AgentPricing.SubsiteID), c.AgentPricing.AgentUserID, c.AgentPricing.PurchaseMultiplier, c.AgentPricing.SellMultiplier)
 	}
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])

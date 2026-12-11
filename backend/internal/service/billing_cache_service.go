@@ -834,6 +834,12 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 		return nil, nil
 	}
 	subscriptionBill := group != nil && group.IsSubscriptionType() && subscription != nil
+	if apiKey != nil && apiKey.TeamID != nil {
+		if err := TeamRequestFromContext(ctx).Reserve(ctx, amount); err != nil {
+			return nil, err
+		}
+		return nil, s.checkFixedChargeAPIKey(ctx, apiKey, amount)
+	}
 	if !subscriptionBill {
 		balance, err := s.GetUserBalance(ctx, user.ID)
 		if err != nil {

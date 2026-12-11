@@ -2968,10 +2968,10 @@ async function handleDeposit(): Promise<void> {
       await Promise.allSettled([
         loadTeamDetailOnly(targetTeamId, visit),
         loadWalletLedger(),
-        authStore.refreshUser({ force: true }),
+        authStore.refreshUser(),
       ])
     } else {
-      await authStore.refreshUser({ force: true }).catch(() => {})
+      await authStore.refreshUser().catch(() => {})
     }
   } catch (err) {
     appStore.showError(extractTeamErrorMessage(err, t('teams.billing.depositFailed')))
@@ -3027,10 +3027,10 @@ async function handleWithdraw(): Promise<void> {
       await Promise.allSettled([
         loadTeamDetailOnly(targetTeamId, visit),
         loadWalletLedger(),
-        authStore.refreshUser({ force: true }),
+        authStore.refreshUser(),
       ])
     } else {
-      await authStore.refreshUser({ force: true }).catch(() => {})
+      await authStore.refreshUser().catch(() => {})
     }
   } catch (err) {
     appStore.showError(extractTeamErrorMessage(err, t('teams.billing.withdrawFailed')))
@@ -3301,7 +3301,7 @@ async function handleDissolveTeam(): Promise<void> {
     appStore.showSuccess(t('teams.settings.dissolvedSuccess'))
     await Promise.allSettled([
       teamsStore.fetchMyTeams(true),
-      authStore.refreshUser({ force: true }),
+      authStore.refreshUser(),
     ])
     if (!isUnmounted && visit === workspaceVisitSeq) {
       await router.push('/teams')

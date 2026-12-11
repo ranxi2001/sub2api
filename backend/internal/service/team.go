@@ -385,4 +385,7 @@ type TeamRuntimeRepository interface {
 	TeamBalance(context.Context, int64) (float64, error)
 	BeginRequest(context.Context, int64, int64, int64, string) error
 	EndRequest(context.Context, string) error
+	ReserveRequest(context.Context, string, float64) error
+	BeginPersonalTransferLease(context.Context, int64, string) (bool, error)
+	EndPersonalTransferLease(context.Context, string) error
 }

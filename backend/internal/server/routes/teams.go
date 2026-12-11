@@ -48,9 +48,6 @@ func RegisterTeamRoutes(
 	if panelRateLimiter != nil {
 		teams.Use(panelRateLimiter.Global())
 	}
-	if settingService != nil {
-		teams.Use(middleware.TablePagination(settingService))
-	}
 	if auditLog != nil {
 		teams.Use(gin.HandlerFunc(auditLog))
 	}

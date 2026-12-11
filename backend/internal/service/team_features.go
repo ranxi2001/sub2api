@@ -5,6 +5,8 @@ import (
 	"errors"
 )
 
+const SettingKeyTeamsEnabled = "teams_enabled"
+
 func (s *SettingService) collaborationEnabled(ctx context.Context, key string) (bool, error) {
 	if s == nil || s.settingRepo == nil {
 		return false, ErrServiceUnavailable
@@ -14,7 +16,7 @@ func (s *SettingService) collaborationEnabled(ctx context.Context, key string) (
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, ErrServiceUnavailable.WithCause(err)
 	}
 	return value == "true", nil
 }

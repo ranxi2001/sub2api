@@ -1,0 +1,16 @@
+package dto
+
+import (
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/stretchr/testify/require"
+	"testing"
+)
+
+func TestTeamKeyMapperRedactsStoredCredential(t *testing.T) {
+	team := int64(1)
+	for _, key := range []string{"tkh_stored_digest", "legacy-secret", ""} {
+		require.Empty(t, APIKeyFromService(&service.APIKey{TeamID: &team, Key: key}).Key)
+	}
+	require.Equal(t, "tk_new_secret", APIKeyFromService(&service.APIKey{TeamID: &team, Key: "tk_new_secret"}).Key)
+	require.Equal(t, "personal-key", APIKeyFromService(&service.APIKey{Key: "personal-key"}).Key)
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -171,4 +172,71 @@ func hasTeamBilling(cmds []*service.UsageBillingCommand) bool {
 func (r *apiKeyRepository) RotateTeamCredential(ctx context.Context, teamID, actor, keyID int64, stored string) error {
 	result, err := r.sql.ExecContext(ctx, `UPDATE api_keys k SET key=$4,updated_at=now() FROM team_members m,teams t WHERE k.id=$3 AND k.team_id=$1 AND k.deleted_at IS NULL AND t.id=k.team_id AND t.status='active' AND t.deleted_at IS NULL AND m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL AND (m.role IN ('owner','admin') OR (k.user_id=$2 AND t.allow_member_key_creation))`, teamID, actor, keyID, stored)
 	return subsiteAffected(result, err)
+}
+
+func (r *teamRepository) ReserveRequest(ctx context.Context, lease string, amount float64) error {
+	if amount < 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return service.ErrTeamInvalidAmount
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var team, user int64
+	if err = tx.QueryRowContext(ctx, "SELECT team_id,user_id FROM team_request_leases WHERE id=$1", lease).Scan(&team, &user); err != nil {
+		return err
+	}
+	var balance, quota, used, daily, dailyLimit, monthly, monthlyLimit float64
+	err = tx.QueryRowContext(ctx, `SELECT t.balance,m.quota_limit,m.quota_used,
+ CASE WHEN t.daily_window_start>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.daily_usage_usd ELSE 0 END,COALESCE(t.daily_limit_usd,0),
+ CASE WHEN t.monthly_window_start>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.monthly_usage_usd ELSE 0 END,COALESCE(t.monthly_limit_usd,0)
+ FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL FOR UPDATE OF t,m`, team, user).Scan(&balance, &quota, &used, &daily, &dailyLimit, &monthly, &monthlyLimit)
+	if err != nil {
+		return err
+	}
+	var pending, memberPending float64
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(reserved_amount),0),COALESCE(sum(reserved_amount) FILTER(WHERE user_id=$2),0) FROM team_request_leases WHERE team_id=$1 AND id<>$3`, team, user, lease).Scan(&pending, &memberPending); err != nil {
+		return err
+	}
+	if balance < pending+amount {
+		return service.ErrTeamInsufficientBalance
+	}
+	if quota > 0 && used+memberPending+amount > quota || dailyLimit > 0 && daily+pending+amount > dailyLimit || monthlyLimit > 0 && monthly+pending+amount > monthlyLimit {
+		return service.ErrAPIKeyQuotaExhausted
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE team_request_leases SET reserved_amount=$2 WHERE id=$1", lease, amount)
+	if err = subsiteAffected(result, err); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *teamRepository) BeginPersonalTransferLease(ctx context.Context, user int64, id string) (bool, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var balance float64
+	err = tx.QueryRowContext(ctx, `SELECT balance FROM users u WHERE u.id=$1 AND u.deleted_at IS NULL AND u.status='active'
+ AND EXISTS(SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.status='active' AND m.deleted_at IS NULL)
+ AND EXISTS(SELECT 1 FROM settings WHERE key='teams_enabled' AND value='true') FOR NO KEY UPDATE`, user).Scan(&balance)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if balance <= 0 {
+		return false, service.ErrInsufficientBalance
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO personal_transfer_leases(id,user_id) VALUES($1,$2)", id, user); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+func (r *teamRepository) EndPersonalTransferLease(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, "DELETE FROM personal_transfer_leases WHERE id=$1", id)
+	return err
 }

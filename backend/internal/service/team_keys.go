@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"strings"
 )
 
@@ -25,6 +26,9 @@ func teamStoredKey(raw string) string {
 	return teamStoredPrefix + hex.EncodeToString(sum[:])
 }
 func (s *APIKeyService) teamKeyAccess(ctx context.Context, teamID, userID int64, manage bool) (*Team, *TeamMember, error) {
+	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+		return nil, nil, ErrTeamsDisabled
+	}
 	if s.teams == nil {
 		return nil, nil, ErrServiceUnavailable
 	}
@@ -162,6 +166,9 @@ func (s *APIKeyService) lookupTeamCredential(ctx context.Context, raw string) (*
 	if err := CheckSubsiteUser(ctx, k.User); err != nil {
 		return nil, err
 	}
+	if k, err = s.validateSiteKey(ctx, k); err != nil {
+		return nil, err
+	}
 	k.Key = raw
 	k.Team = t
 	k.TeamMember = m
@@ -202,11 +209,11 @@ func (s *APIKeyService) validateSiteKey(ctx context.Context, k *APIKey) (*APIKey
 	if k == nil || s.subsites == nil {
 		return k, nil
 	}
-	u, err := s.userRepo.GetByID(ctx, k.UserID)
-	if err != nil {
-		return nil, err
+	u := k.User
+	if u == nil {
+		return nil, ErrUserNotFound
 	}
-	if err = CheckSubsiteUser(ctx, u); err != nil {
+	if err := CheckSubsiteUser(ctx, u); err != nil {
 		return nil, err
 	}
 	if u.SubsiteID == nil {

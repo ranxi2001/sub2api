@@ -517,7 +517,7 @@ func ensureNoUnsettledTeamBillingTx(ctx context.Context, tx *sql.Tx, teamID int6
  OR EXISTS(SELECT 1 FROM batch_image_jobs j JOIN api_keys k ON k.id=j.api_key_id
  WHERE k.team_id=$1 AND j.status NOT IN ('completed','failed','cancelled','expired'))
  OR EXISTS(SELECT 1 FROM usage_billing_events e JOIN api_keys k ON k.id=e.api_key_id
- WHERE k.team_id=$1 AND e.state <> 'complete')`, teamID).Scan(&pending)
+ WHERE k.team_id=$1 AND e.state='pending')`, teamID).Scan(&pending)
 	if err != nil {
 		return err
 	}
@@ -536,8 +536,8 @@ func sumUnsettledTeamSettlementsTx(ctx context.Context, tx *sql.Tx, teamID int64
 
 func sumUnsettledPersonalSettlementsTx(ctx context.Context, tx *sql.Tx, userID int64) (decimal.Decimal, error) {
 	var pending decimal.Decimal
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM((e.payload->'command'->>'BalanceCost')::numeric),0)
- FROM usage_billing_events e WHERE (e.payload->'command'->>'UserID')::bigint=$1 AND e.state <> 'complete'
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM((e.payload->'command'->>'BalanceCost')::numeric),0)+(SELECT COALESCE(sum(amount),0) FROM auto_credit_ledger WHERE user_id=$1 AND status='pending')
+ FROM usage_billing_events e WHERE (e.payload->'command'->>'UserID')::bigint=$1 AND e.state='pending'
  AND NOT EXISTS(SELECT 1 FROM api_keys k WHERE k.id=e.api_key_id AND k.team_id IS NOT NULL)`, userID).Scan(&pending)
 	return pending, err
 }
@@ -545,11 +545,12 @@ func sumUnsettledPersonalSettlementsTx(ctx context.Context, tx *sql.Tx, userID i
 func ensureNoUnsettledPersonalBillingForTeamDepositTx(ctx context.Context, tx *sql.Tx, userID int64) error {
 	// Transferring confirmed wallet credit never consumes frozen funds or auto-credit debt.
 	var frozen float64
-	err := tx.QueryRowContext(ctx, "SELECT frozen_balance FROM users WHERE id=$1", userID).Scan(&frozen)
+	var inFlight bool
+	err := tx.QueryRowContext(ctx, "SELECT frozen_balance,EXISTS(SELECT 1 FROM personal_transfer_leases WHERE user_id=$1) FROM users WHERE id=$1", userID).Scan(&frozen, &inFlight)
 	if err != nil {
 		return err
 	}
-	if frozen > 0 {
+	if frozen > 0 || inFlight {
 		return service.ErrTeamUnsettledPersonalBilling
 	}
 	return nil
