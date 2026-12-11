@@ -1,0 +1,281 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+)
+
+type subsiteRepository struct{ db *sql.DB }
+
+func NewSubsiteRepository(db *sql.DB) service.SubsiteRepository { return &subsiteRepository{db: db} }
+
+const subsiteColumns = "s.id,s.owner_user_id,s.status,s.site_name,s.site_subtitle,s.logo_url,s.contact_url,s.footer_text,s.created_at"
+
+func scanSubsite(row interface{ Scan(...any) error }) (*service.Subsite, error) {
+	s := &service.Subsite{}
+	err := row.Scan(&s.ID, &s.OwnerUserID, &s.Status, &s.SiteName, &s.SiteSubtitle, &s.LogoURL, &s.ContactURL, &s.FooterText, &s.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrSubsiteForbidden
+	}
+	return s, err
+}
+func (r *subsiteRepository) Resolve(ctx context.Context, host string) (*service.Subsite, bool, error) {
+	s, err := scanSubsite(r.db.QueryRowContext(ctx, "SELECT "+subsiteColumns+" FROM subsite_domains d JOIN subsites s ON s.id=d.subsite_id WHERE d.domain=$1", host))
+	if errors.Is(err, service.ErrSubsiteForbidden) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	var status string
+	if err = r.db.QueryRowContext(ctx, "SELECT status FROM subsite_domains WHERE domain=$1", host).Scan(&status); err != nil {
+		return nil, true, err
+	}
+	if status != "active" {
+		return nil, true, service.ErrSubsiteUnavailable
+	}
+	return s, true, nil
+}
+func (r *subsiteRepository) Get(ctx context.Context, id int64) (*service.Subsite, error) {
+	return scanSubsite(r.db.QueryRowContext(ctx, "SELECT "+subsiteColumns+" FROM subsites s WHERE s.id=$1", id))
+}
+func (r *subsiteRepository) List(ctx context.Context, user int64, admin bool) ([]service.Subsite, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT "+subsiteColumns+" FROM subsites s WHERE $2 OR s.owner_user_id=$1 ORDER BY s.id DESC LIMIT 200", user, admin)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []service.Subsite{}
+	for rows.Next() {
+		s, e := scanSubsite(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, *s)
+	}
+	return out, rows.Err()
+}
+func (r *subsiteRepository) Create(ctx context.Context, user int64, name string) (*service.Subsite, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 100 {
+		return nil, service.ErrTeamInvalidInput
+	}
+	var id int64
+	err := r.db.QueryRowContext(ctx, `INSERT INTO subsites(owner_user_id,site_name) SELECT id,$2 FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL AND subsite_id IS NULL RETURNING id`, user, name).Scan(&id)
+	if teamUniqueViolation(err) {
+		return nil, service.ErrTeamInvalidInput
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.Get(ctx, id)
+}
+func (r *subsiteRepository) UpdateBrand(ctx context.Context, id, user int64, s service.Subsite) error {
+	if err := service.ValidateSubsiteBrand(s); err != nil {
+		return err
+	}
+	res, err := r.db.ExecContext(ctx, `UPDATE subsites SET site_name=$3,site_subtitle=$4,logo_url=$5,contact_url=$6,footer_text=$7,updated_at=now() WHERE id=$1 AND owner_user_id=$2 AND status<>'closed'`, id, user, s.SiteName, s.SiteSubtitle, s.LogoURL, s.ContactURL, s.FooterText)
+	return subsiteAffected(res, err)
+}
+func subsiteAffected(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return service.ErrSubsiteForbidden
+	}
+	return nil
+}
+func (r *subsiteRepository) SetStatus(ctx context.Context, id int64, status string) error {
+	switch status {
+	case "active", "suspended", "closed":
+	default:
+		return service.ErrTeamInvalidInput
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, "UPDATE subsites SET status=$2,updated_at=now() WHERE id=$1 AND status<>'closed'", id, status)
+	if err = subsiteAffected(res, err); err != nil {
+		return err
+	}
+	if status == "active" {
+		_, err = tx.ExecContext(ctx, "UPDATE subsite_domains SET status='active' WHERE subsite_id=$1 AND status='verified'", id)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func (r *subsiteRepository) Domains(ctx context.Context, id int64) ([]service.SubsiteDomain, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT id,subsite_id,domain,verification_token,status FROM subsite_domains WHERE subsite_id=$1 ORDER BY id LIMIT 20", id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []service.SubsiteDomain{}
+	for rows.Next() {
+		var d service.SubsiteDomain
+		if err = rows.Scan(&d.ID, &d.SubsiteID, &d.Domain, &d.VerificationToken, &d.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+func (r *subsiteRepository) AddDomain(ctx context.Context, id, user int64, domain, token string) (*service.SubsiteDomain, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var locked int64
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM subsites WHERE id=$1 AND owner_user_id=$2 AND status<>'closed' FOR UPDATE", id, user).Scan(&locked); err != nil {
+		return nil, service.ErrSubsiteForbidden
+	}
+	var count int
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM subsite_domains WHERE subsite_id=$1", id).Scan(&count); err != nil {
+		return nil, err
+	}
+	if count >= 10 {
+		return nil, service.ErrTeamInvalidInput
+	}
+	d := &service.SubsiteDomain{SubsiteID: id, Domain: domain, VerificationToken: token, Status: "pending"}
+	err = tx.QueryRowContext(ctx, "INSERT INTO subsite_domains(subsite_id,domain,verification_token) VALUES($1,$2,$3) RETURNING id", id, domain, token).Scan(&d.ID)
+	if teamUniqueViolation(err) {
+		return nil, service.ErrTeamInvalidInput
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+func (r *subsiteRepository) VerifyDomain(ctx context.Context, id, user, domain int64, token string) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE subsite_domains d SET status=CASE WHEN s.status='active' THEN 'active' ELSE 'verified' END,verified_at=now() FROM subsites s WHERE d.subsite_id=s.id AND s.id=$1 AND s.owner_user_id=$2 AND s.status<>'closed' AND d.id=$3 AND d.verification_token=$4 AND d.status<>'revoked'`, id, user, domain, token)
+	return subsiteAffected(res, err)
+}
+func (r *subsiteRepository) RevokeDomain(ctx context.Context, id, user, domain int64) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE subsite_domains d SET status='revoked' FROM subsites s WHERE d.subsite_id=s.id AND s.id=$1 AND s.owner_user_id=$2 AND d.id=$3`, id, user, domain)
+	return subsiteAffected(res, err)
+}
+func (r *subsiteRepository) Groups(ctx context.Context, id int64) ([]service.SubsiteGroup, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT g.id,g.name,sg.enabled,sg.display_name,sg.purchase_multiplier,sg.sell_multiplier FROM subsite_groups sg JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL WHERE sg.subsite_id=$1 ORDER BY g.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []service.SubsiteGroup{}
+	for rows.Next() {
+		var g service.SubsiteGroup
+		if err = rows.Scan(&g.GroupID, &g.GroupName, &g.Enabled, &g.DisplayName, &g.PurchaseMultiplier, &g.SellMultiplier); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+func (r *subsiteRepository) SetGroup(ctx context.Context, id, user int64, admin bool, g service.SubsiteGroup) error {
+	if g.GroupID <= 0 || g.PurchaseMultiplier < 0 || g.SellMultiplier < g.PurchaseMultiplier || g.SellMultiplier > 100 || len([]rune(g.DisplayName)) > 100 {
+		return service.ErrTeamInvalidInput
+	}
+	if admin {
+		res, err := r.db.ExecContext(ctx, `INSERT INTO subsite_groups(subsite_id,group_id,enabled,display_name,purchase_multiplier,sell_multiplier) SELECT s.id,g.id,$3,$4,$5,$6 FROM subsites s,groups g WHERE s.id=$1 AND s.status<>'closed' AND g.id=$2 AND g.deleted_at IS NULL AND g.subscription_type='standard' ON CONFLICT(subsite_id,group_id) DO UPDATE SET enabled=excluded.enabled,display_name=excluded.display_name,purchase_multiplier=excluded.purchase_multiplier,sell_multiplier=excluded.sell_multiplier,updated_at=now()`, id, g.GroupID, g.Enabled, g.DisplayName, g.PurchaseMultiplier, g.SellMultiplier)
+		return subsiteAffected(res, err)
+	}
+	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,updated_at=now() FROM subsites s WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active' AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier)
+	return subsiteAffected(res, err)
+}
+func (r *subsiteRepository) Customers(ctx context.Context, id int64, limit, offset int) ([]service.SubsiteCustomer, error) {
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := r.db.QueryContext(ctx, "SELECT id,username,email,status,balance,created_at FROM users WHERE subsite_id=$1 AND deleted_at IS NULL ORDER BY id DESC LIMIT $2 OFFSET $3", id, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []service.SubsiteCustomer{}
+	for rows.Next() {
+		var u service.SubsiteCustomer
+		if err = rows.Scan(&u.ID, &u.Username, &u.Email, &u.Status, &u.Balance, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+func (r *subsiteRepository) SetCustomerStatus(ctx context.Context, id, owner, user int64, status string) error {
+	if status != "active" && status != "disabled" {
+		return service.ErrTeamInvalidInput
+	}
+	res, err := r.db.ExecContext(ctx, `UPDATE users u SET status=$4,updated_at=now() FROM subsites s WHERE u.subsite_id=s.id AND s.id=$1 AND s.owner_user_id=$2 AND s.status='active' AND u.id=$3 AND u.role='user' AND u.deleted_at IS NULL`, id, owner, user, status)
+	return subsiteAffected(res, err)
+}
+
+func (r *userGroupRateRepository) getSubsiteBillingTerms(ctx context.Context, user, group int64) (*service.AgentBillingSnapshot, bool, error) {
+	var site sql.NullInt64
+	if err := r.db.QueryRowContext(ctx, "SELECT subsite_id FROM users WHERE id=$1 AND deleted_at IS NULL", user).Scan(&site); err != nil {
+		return nil, false, err
+	}
+	if !site.Valid {
+		return nil, false, nil
+	}
+	var s service.AgentBillingSnapshot
+	s.SubsiteID = &site.Int64
+	err := r.db.QueryRowContext(ctx, `SELECT s.owner_user_id,g.id,sg.purchase_multiplier,sg.sell_multiplier,g.rate_multiplier FROM subsites s JOIN subsite_groups sg ON sg.subsite_id=s.id AND sg.group_id=$2 AND sg.enabled JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL AND g.status='active' JOIN users owner ON owner.id=s.owner_user_id AND owner.status='active' AND owner.deleted_at IS NULL WHERE s.id=$1 AND s.status='active' AND EXISTS(SELECT 1 FROM settings WHERE key='subsites_enabled' AND value='true')`, site.Int64, group).Scan(&s.AgentUserID, &s.GroupID, &s.PurchaseMultiplier, &s.SellMultiplier, &s.CustomerRateMultiplier)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, true, service.ErrSubsiteForbidden
+	}
+	if err != nil {
+		return nil, true, fmt.Errorf("subsite pricing: %w", err)
+	}
+	return &s, true, nil
+}
+
+func (r *subsiteRepository) Ledger(ctx context.Context, id int64) (*service.SubsiteLedger, error) {
+	out := &service.SubsiteLedger{Entries: []service.AgentUsageSettlement{}}
+	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(sum(commission_amount),0),COALESCE(sum(commission_amount) FILTER(WHERE settlement_status='pending'),0),COALESCE(sum(commission_amount) FILTER(WHERE settlement_status='settled'),0) FROM agent_usage_settlements WHERE subsite_id=$1`, id).Scan(&out.Totals.Commission, &out.Totals.Pending, &out.Totals.Settled)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT id,request_id,user_id,group_id,actual_cost,purchase_multiplier,sell_multiplier,purchase_amount,commission_amount,kind,settlement_status,created_at,settled_at FROM agent_usage_settlements WHERE subsite_id=$1 ORDER BY id DESC LIMIT 200`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var v service.AgentUsageSettlement
+		if err = rows.Scan(&v.ID, &v.RequestID, &v.UserID, &v.GroupID, &v.ActualCost, &v.PurchaseMultiplier, &v.SellMultiplier, &v.PurchaseAmount, &v.CommissionAmount, &v.Kind, &v.Status, &v.CreatedAt, &v.SettledAt); err != nil {
+			return nil, err
+		}
+		out.Entries = append(out.Entries, v)
+	}
+	return out, rows.Err()
+}
+func (r *subsiteRepository) Settle(ctx context.Context, id, actor int64, operation string, start, end time.Time) (*service.AgentSettlementBatch, error) {
+	site, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	// Reuse the existing serialized accounting transaction; selected tenant ID is
+	// carried explicitly so an owner's unrelated affiliate income stays separate.
+	return (&affiliateRepository{db: r.db}).settleAgentLedgerScope(ctx, site.OwnerUserID, actor, operation, start, end, &id)
+}

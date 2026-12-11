@@ -1,0 +1,1 @@
+<template><span aria-hidden="true" class="inline-block h-4 w-4" :title="name">•</span></template><script setup lang="ts">defineProps<{name?:string;size?:string}>()</script>

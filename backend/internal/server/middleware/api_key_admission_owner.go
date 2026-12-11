@@ -16,6 +16,15 @@ import (
 )
 
 func nextWithAPIKeyAdmissionOwner(c *gin.Context, apiKeyService *service.APIKeyService, credential string, trustedClientIP string, key *service.APIKey, googleStyle bool) {
+	if apiKeyService != nil && key != nil && key.TeamID != nil && (c.Request.Method != "GET" && c.Request.Method != "HEAD" || isResponsesWebSocketRoute(c)) {
+		ctx, done, err := apiKeyService.BeginTeamRequest(c.Request.Context(), key)
+		if err != nil {
+			AbortWithError(c, http.StatusForbidden, "TEAM_ADMISSION_DENIED", err.Error())
+			return
+		}
+		defer done()
+		c.Request = c.Request.WithContext(ctx)
+	}
 	var lookup func(context.Context, string) (*service.APIKey, error)
 	if apiKeyService != nil {
 		lookup = apiKeyService.GetByKey

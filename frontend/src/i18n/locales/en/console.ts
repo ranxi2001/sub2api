@@ -1,3 +1,6 @@
+import subsiteAdmin from './subsiteAdmin'
+import companySites from './companySites'
+import teams from './teams'
 import loadBalancer from './loadBalancer'
 import videoTasks from './videoTasks'
 import connectHub from './connectHub'
@@ -57,6 +60,8 @@ import autoConfig from './autoConfig'
 import errorInsights from './errorInsights'
 
 export default {
+ subsiteAdmin,companySites,
+ teams,
   loadBalancer,
   videoTasks,
   connectHub,

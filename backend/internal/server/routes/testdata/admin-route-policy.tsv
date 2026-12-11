@@ -831,3 +831,10 @@ POST	/api/v1/payment/webhook/easypay	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/stripe	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/wxpay	public	handler	none	false	false	-
 GET	/api/v1/plugin-ui/:token/*path	capability	handler	none	false	false	-
+GET	/api/v1/admin/collaboration/settings	read	admin	none	false	true	-
+PUT	/api/v1/admin/collaboration/settings	write	admin	route	false	false	-
+GET	/api/v1/admin/subsites	read	admin	none	false	true	-
+PUT	/api/v1/admin/subsites/:id/status	write	admin	route	false	false	-
+GET	/api/v1/admin/subsites/:id/groups	read	admin	none	false	true	-
+PUT	/api/v1/admin/subsites/:id/groups	write	admin	route	false	false	-
+POST	/api/v1/admin/subsites/:id/settle	write	admin	route	false	false	-
