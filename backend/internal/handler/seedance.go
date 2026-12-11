@@ -54,6 +54,7 @@ func prepareSeedanceCompletionBilling(ctx context.Context, h *OpenAIGatewayHandl
 	}
 	merged := *result
 	merged.AgentPricing, merged.AgentPricingCaptured = pending.AgentPricing, true
+	merged.FundingLeaseID = pending.FundingLeaseID
 	merged.Model = pending.Model
 	merged.BillingModel = firstNonEmptyString(pending.BillingModel, pending.Model)
 	merged.UpstreamModel = firstNonEmptyString(pending.UpstreamModel, result.UpstreamModel)

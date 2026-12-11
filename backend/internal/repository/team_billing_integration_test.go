@@ -34,8 +34,11 @@ func TestCompanyTeamBillingFundsAndQuoteRemainIdempotent(t *testing.T) {
 	db, team, user, key := teamBillingFixture(t)
 	ctx := context.Background()
 	repo := NewUsageBillingRepository(nil, db)
+	runtime := &teamRepository{db: db}
+	require.NoError(t, runtime.BeginRequest(ctx, team, user, key, "settlement-handoff"))
+	require.NoError(t, runtime.ReserveRequest(ctx, "settlement-handoff", 2))
 	amount := 2.0
-	cmd := &service.UsageBillingCommand{RequestID: uuid.NewString(), APIKeyID: key, UserID: user, TeamID: &team, BalanceCost: amount, QuotedActualCost: &amount}
+	cmd := &service.UsageBillingCommand{RequestID: uuid.NewString(), APIKeyID: key, UserID: user, TeamID: &team, BalanceCost: amount, QuotedActualCost: &amount, FundingLeaseID: "settlement-handoff"}
 	for n := 0; n < 2; n++ {
 		got, err := repo.Apply(ctx, cmd)
 		require.NoError(t, err)
@@ -51,6 +54,9 @@ func TestCompanyTeamBillingFundsAndQuoteRemainIdempotent(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT debited_user_id,debited_team_id FROM usage_billing_quotes WHERE request_id=$1 AND api_key_id=$2", cmd.RequestID, key).Scan(&payer, &payerTeam))
 	require.False(t, payer.Valid)
 	require.Equal(t, team, payerTeam)
+	var remaining int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM team_request_leases WHERE id='settlement-handoff'").Scan(&remaining))
+	require.Zero(t, remaining, "settlement and funding fence release must commit together")
 }
 
 func TestCompanyTeamBatchFundsConservedAndCannotRefundCapturedJob(t *testing.T) {

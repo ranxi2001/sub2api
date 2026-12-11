@@ -49,6 +49,7 @@ func prepareMiniMaxH3CompletionBilling(ctx context.Context, h *OpenAIGatewayHand
 	}
 	merged := *result
 	merged.AgentPricing, merged.AgentPricingCaptured = pending.AgentPricing, true
+	merged.FundingLeaseID = pending.FundingLeaseID
 	merged.Model, merged.BillingModel, merged.UpstreamModel = pending.Model, pending.BillingModel, pending.UpstreamModel
 	merged.RequestID, merged.ResponseID = service.StableGrokVideoBillingRequestID(taskID), taskID
 	merged.VideoResolution, merged.VideoDurationSeconds = pending.VideoResolution, pending.VideoDurationSeconds

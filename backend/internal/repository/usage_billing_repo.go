@@ -373,6 +373,17 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 			return err
 		}
 	}
+	if cmd.FundingLeaseID != "" {
+		if cmd.TeamID != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM team_request_leases WHERE id=$1 AND team_id=$2 AND user_id=$3 AND api_key_id=$4", cmd.FundingLeaseID, *cmd.TeamID, cmd.UserID, cmd.APIKeyID); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM personal_transfer_leases WHERE id=$1 AND user_id=$2", cmd.FundingLeaseID, cmd.UserID); err != nil {
+				return err
+			}
+		}
+	}
 
 	return nil
 }

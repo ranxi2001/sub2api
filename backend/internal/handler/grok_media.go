@@ -607,6 +607,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			// model/duration/resolution so status can still price if upstream omits them.
 			// Retry once: missing pending causes silent underpricing (status omits resolution).
 			pending := service.GrokVideoPendingBilling{
+				FundingLeaseID:       service.TeamRequestFromContext(requestCtx).LeaseID(),
 				AgentPricing:         apiKey.AgentPricing,
 				WanUnitPrice:         wanUnitPrice,
 				MiniMaxH3BaseCost:    result.MiniMaxH3BaseCost,
@@ -813,6 +814,7 @@ func prepareGrokVideoCompletionBilling(
 	merged := *statusResult
 	if pending != nil {
 		merged.AgentPricing, merged.AgentPricingCaptured = pending.AgentPricing, true
+		merged.FundingLeaseID = pending.FundingLeaseID
 		merged.Model = firstNonEmptyString(pending.Model, pending.BillingModel, pending.OriginalModel, merged.Model)
 		merged.BillingModel = firstNonEmptyString(pending.BillingModel, pending.Model, pending.OriginalModel, merged.BillingModel)
 		if strings.TrimSpace(merged.UpstreamModel) == "" {
@@ -883,6 +885,7 @@ func recordGrokMediaUsage(
 	if result != nil && result.AgentPricingCaptured {
 		copyKey := *apiKey
 		copyKey.AgentPricing = result.AgentPricing
+		copyKey.FundingLeaseID = result.FundingLeaseID
 		apiKey = &copyKey
 	}
 	userAgent := c.GetHeader("User-Agent")

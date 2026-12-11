@@ -100,6 +100,33 @@ func TestApplyUsageBillingSetsBalanceNotifyDeductionKey(t *testing.T) {
 	require.Equal(t, "13:req-42", p.DeductionKey)
 }
 
+func TestApplyUsageBillingCarriesFundingLeaseIntoSettlement(t *testing.T) {
+	for _, apiKeyLeaseID := range []string{"", "async-pending-lease"} {
+		t.Run("api_key_lease="+apiKeyLeaseID, func(t *testing.T) {
+			repo := &simpleModeUsageBillingRepoStub{}
+			teamLease := &TeamRequest{id: "request-lease"}
+			ctx := context.WithValue(context.Background(), teamRequestContextKey{}, teamLease)
+			p := &postUsageBillingParams{
+				Cost:                       &CostBreakdown{ActualCost: 1},
+				User:                       &User{ID: 7},
+				APIKey:                     &APIKey{ID: 13, RateLimit5h: 10, FundingLeaseID: apiKeyLeaseID},
+				Account:                    &Account{ID: 9, Type: AccountTypeAPIKey},
+				APIKeyService:              &apiKeyQuotaUpdaterStub{},
+				SimpleModeKeyRateLimitOnly: true,
+			}
+
+			_, err := applyUsageBilling(ctx, "lease-req", nil, p, &billingDeps{deferredService: &DeferredService{}}, repo)
+			require.NoError(t, err)
+			require.Len(t, repo.cmds, 1)
+			want := apiKeyLeaseID
+			if want == "" {
+				want = "request-lease"
+			}
+			require.Equal(t, want, repo.cmds[0].FundingLeaseID)
+		})
+	}
+}
+
 func TestApplyUsageBillingSimpleModeRejectsLegacyFallback(t *testing.T) {
 	for _, missing := range []string{"repository", "request_id", "api_key"} {
 		t.Run(missing, func(t *testing.T) {

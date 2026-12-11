@@ -125,6 +125,7 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 	// Retain before returning 202, while the submission is still counted. The
 	// task keeps its independent context and existing billing/result path.
 	releaseTask := middleware2.RetainBusinessTask(c.Request.Context())
+	releaseTeam := service.TeamRequestFromContext(c.Request.Context()).Acquire()
 
 	pollURL := imageTaskPollURL(c.Request.URL.Path, task.ID)
 	c.Header("Cache-Control", "no-store")
@@ -141,6 +142,7 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 	})
 
 	go func() {
+		defer releaseTeam()
 		if h.run(task.ID, owner, platform, taskCtx, recorder, cancel) {
 			releaseTask()
 		}

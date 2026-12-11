@@ -378,6 +378,7 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 // first observes a completed video URL. Status may omit model/duration; we fall
 // back to this snapshot, then defaults.
 type GrokVideoPendingBilling struct {
+	FundingLeaseID string                `json:"funding_lease_id,omitempty"`
 	AgentPricing   *AgentBillingSnapshot `json:"agent_pricing,omitempty"`
 	WanUnitPrice   *float64              `json:"wan_unit_price,omitempty"`
 	UpstreamTaskID string                `json:"upstream_task_id,omitempty"`
@@ -481,7 +482,11 @@ func (s *OpenAIGatewayService) StoreGrokVideoPendingBilling(
 	if err != nil {
 		return err
 	}
-	return s.cache.SetGrokVideoPendingBilling(ctx, key, payload, grokVideoPendingBillingTTL(s.cfg))
+	if pending.FundingLeaseID != "" {
+		TeamRequestFromContext(ctx).Hold()
+	}
+	err = s.cache.SetGrokVideoPendingBilling(ctx, key, payload, grokVideoPendingBillingTTL(s.cfg))
+	return err
 }
 
 // LoadGrokVideoPendingBilling returns the create-time snapshot (may be nil on miss).
