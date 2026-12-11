@@ -24,6 +24,8 @@ func TestShouldFailoverOn400_GenericUnprocessableRequest(t *testing.T) {
 		"lowercase": []byte(`{"error":{"message":"the request could not be processed. please check the request parameters."}}`),
 		// message 里塞了整个 JSON 字符串
 		"nested json string": []byte(`{"error":{"message":"{\"error\":{\"message\":\"The request could not be processed. Please check the request parameters.\"}}"}}`),
+		// 中转型上游自身后端不可用时回的裸 400，无任何诊断字段
+		"bare upstream request failed": []byte(`{"error":{"code":"upstream_error","message":"Upstream request failed","type":"invalid_request_error"}}`),
 	}
 
 	for name, body := range bodies {
@@ -41,6 +43,9 @@ func TestShouldFailoverOn400_RealParameterErrorsStay(t *testing.T) {
 		"invalid model":        []byte(`{"type":"error","error":{"type":"invalid_request_error","message":"model: unknown model id"}}`),
 		"empty body":           []byte(``),
 		"no message field":     []byte(`{"type":"error","error":{"type":"invalid_request_error"}}`),
+		// 同样的文案但 code 不是 upstream_error：说明是请求本身的错误，
+		// 不能当成账号级失败去别的号上重试。
+		"same message wrong code": []byte(`{"error":{"code":"invalid_request_error","message":"Upstream request failed","type":"invalid_request_error"}}`),
 	}
 
 	for name, body := range bodies {
