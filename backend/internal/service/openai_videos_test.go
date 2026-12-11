@@ -5,9 +5,11 @@ package service
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"mime"
 	"mime/multipart"
 	"net/textproto"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,8 +132,15 @@ func openAIVideoTestMultipart(t *testing.T, parts []openAIVideoTestPart) (string
 			require.NoError(t, writer.WriteField(part.name, part.value))
 			continue
 		}
+		disposition := mime.FormatMediaType("form-data", map[string]string{"name": part.name, "filename": part.fileName})
+		if strings.IndexFunc(part.name, func(r rune) bool { return r > 0x7f }) >= 0 {
+			// FormatMediaType encodes non-ASCII names as name*, which FormName
+			// does not accept in Go 1.27.5. Preserve the hostile raw
+			// field name so this fixture reaches the multipart parser unchanged.
+			disposition = fmt.Sprintf(`form-data; name="%s"; filename="%s"`, part.name, part.fileName)
+		}
 		file, err := writer.CreatePart(textproto.MIMEHeader{
-			"Content-Disposition": {mime.FormatMediaType("form-data", map[string]string{"name": part.name, "filename": part.fileName})},
+			"Content-Disposition": {disposition},
 			"Content-Type":        {"image/png"},
 		})
 		require.NoError(t, err)
