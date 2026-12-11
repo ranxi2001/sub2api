@@ -113,6 +113,7 @@ func FilterHeaders(src http.Header, filter *CompiledHeaderFilter) http.Header {
 func WriteFilteredHeaders(dst http.Header, src http.Header, filter *CompiledHeaderFilter) {
 	filtered := FilterHeaders(src, filter)
 	for key, values := range filtered {
+		dst.Del(key)
 		for _, value := range values {
 			dst.Add(key, value)
 		}
