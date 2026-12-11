@@ -521,6 +521,14 @@ func (s *APIKeyService) incrementAPIKeyErrorCount(ctx context.Context, userID in
 // 对于订阅类型分组：检查用户是否有有效订阅
 // 对于标准类型分组：使用原有的 AllowedGroups 和 IsExclusive 逻辑
 func (s *APIKeyService) canUserBindGroup(ctx context.Context, user *User, group *Group) bool {
+	if user.SubsiteID != nil {
+		groups, err := s.subsiteGroupsForUser(ctx, user)
+		if err != nil {
+			return false
+		}
+		_, ok := groups[group.ID]
+		return ok && !group.IsSubscriptionType() && user.CanBindGroup(group.ID, group.IsExclusive)
+	}
 	// 订阅类型分组：需要有效订阅
 	if group.IsSubscriptionType() {
 		if s.userSubRepo == nil {
@@ -1275,6 +1283,10 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
+	siteGroups, err := s.subsiteGroupsForUser(ctx, user)
+	if err != nil {
+		return nil, err
+	}
 
 	// 获取所有活跃分组
 	allGroups, err := s.groupRepo.ListActive(ctx)
@@ -1297,6 +1309,11 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	// 过滤出用户有权限的分组
 	availableGroups := make([]Group, 0)
 	for _, group := range allGroups {
+		if siteGroups != nil {
+			if _, ok := siteGroups[group.ID]; !ok || group.IsSubscriptionType() {
+				continue
+			}
+		}
 		if s.canUserBindGroupInternal(user, &group, subscribedGroupIDs) {
 			availableGroups = append(availableGroups, group)
 		}
@@ -1332,6 +1349,23 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
 		return nil, false, fmt.Errorf("get user: %w", err)
+	}
+	siteGroups, err := s.subsiteGroupsForUser(ctx, user)
+	if err != nil {
+		return nil, false, err
+	}
+	if siteGroups != nil {
+		allowed := make(map[int64]struct{}, len(siteGroups))
+		for id := range siteGroups {
+			group, err := s.groupRepo.GetByID(ctx, id)
+			if err != nil {
+				return nil, false, err
+			}
+			if !group.IsSubscriptionType() && user.CanBindGroup(id, group.IsExclusive) {
+				allowed[id] = struct{}{}
+			}
+		}
+		return allowed, true, nil
 	}
 	allowed := make(map[int64]struct{}, len(user.AllowedGroups))
 	for _, id := range user.AllowedGroups {
