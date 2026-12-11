@@ -88,3 +88,35 @@ func TestFilterHeadersEnabledUsesAllowlist(t *testing.T) {
 		t.Fatalf("expected X-Blocked removed, got %q", filtered.Get("X-Blocked"))
 	}
 }
+
+func TestWriteFilteredHeadersReplacesExistingValuesOnRetry(t *testing.T) {
+	filter := CompileHeaderFilter(config.ResponseHeaderConfig{})
+	dst := http.Header{}
+	dst.Set("X-Gateway-Custom", "keep")
+
+	first := http.Header{}
+	first.Set("Date", "Fri, 11 Dec 2026 08:03:14 GMT")
+	first.Set("X-Request-Id", "req-1")
+	first.Add("Vary", "Accept-Encoding")
+	WriteFilteredHeaders(dst, first, filter)
+
+	second := http.Header{}
+	second.Set("Date", "Fri, 11 Dec 2026 08:03:20 GMT")
+	second.Set("X-Request-Id", "req-2")
+	second.Add("Vary", "Origin")
+	second.Add("Vary", "Accept-Encoding")
+	WriteFilteredHeaders(dst, second, filter)
+
+	if got := dst.Values("Date"); len(got) != 1 || got[0] != "Fri, 11 Dec 2026 08:03:20 GMT" {
+		t.Fatalf("expected single latest Date header, got %v", got)
+	}
+	if got := dst.Values("X-Request-Id"); len(got) != 1 || got[0] != "req-2" {
+		t.Fatalf("expected single latest X-Request-Id header, got %v", got)
+	}
+	if got := dst.Values("Vary"); len(got) != 2 || got[0] != "Origin" || got[1] != "Accept-Encoding" {
+		t.Fatalf("expected second response Vary values, got %v", got)
+	}
+	if got := dst.Get("X-Gateway-Custom"); got != "keep" {
+		t.Fatalf("expected unrelated header preserved, got %q", got)
+	}
+}
