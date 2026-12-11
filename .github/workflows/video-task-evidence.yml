@@ -110,7 +110,7 @@ jobs:
           cache-dependency-path: candidate/backend/go.sum
       - name: Install isolated fixture prerequisites
         run: |
-          go version | grep -q 'go1.27.4'
+          go version | grep -q 'go1.27.5'
           bash candidate/.github/scripts/ci-ubuntu-mirrors.sh
           if ! command -v redis-server >/dev/null; then
             sudo apt-get update
