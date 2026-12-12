@@ -25,6 +25,9 @@ func TestMiniMaxH3RoutesAreScopedToMiniMax(t *testing.T) {
 				router.ServeHTTP(w, req)
 				if platform == service.PlatformMiniMax || platform == service.PlatformGrok || platform == service.PlatformComposite {
 					require.NotContains(t, w.Body.String(), "not supported for this platform", path)
+				} else if platform == service.PlatformOpenAI && method == http.MethodGet {
+					require.Equal(t, http.StatusNotFound, w.Code, path)
+					require.Contains(t, w.Body.String(), "Video request not found", path)
 				} else {
 					require.Equal(t, http.StatusNotFound, w.Code, path)
 					require.Contains(t, w.Body.String(), "Videos API is not supported for this platform", path)

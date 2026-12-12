@@ -55,8 +55,13 @@ Example JSON body:
 
     {"model":"video-model","prompt":"Slow waves at sunset","seconds":5,"size":"1280x720"}
 
-The gateway returns its own task ID. Use that ID and the original gateway key
-for both subsequent requests. The gateway contacts the account that created the
+The gateway returns its own `video_proxy_...` task ID. If the upstream repeats
+the same ID in `task_id`, `request_id`, or the corresponding fields under
+`data`, those fields carry the gateway ID on both creation and status replies.
+A separate `request_id` used for tracing is not a task ID. Use the top-level
+`id` and the original gateway key for status and content. An upstream-native
+ID is not a lookup alias: for older responses use the top-level gateway ID
+rather than retrying creation. The gateway contacts the account that created the
 task. A completed status or a successful video download triggers settlement
 once, using the existing video billing flow. A task that the client never
 queries or downloads is not observed for settlement. Submission timeouts should

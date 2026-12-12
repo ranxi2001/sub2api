@@ -182,11 +182,23 @@ func RegisterGatewayRoutes(
 			},
 		})
 	}
+	dispatchOpenAIVideoLookup := func(c *gin.Context, platform, suffix string) bool {
+		if !strings.HasSuffix(c.FullPath(), suffix) || (platform != service.PlatformOpenAI && platform != service.PlatformQwen && platform != service.PlatformComposite) {
+			return false
+		}
+		if service.IsOpenAIVideoTaskID(c.Param("request_id")) {
+			h.OpenAIGateway.OpenAIVideoLookup(c)
+			return true
+		}
+		if platform == service.PlatformComposite {
+			return false // A non-proxy ID may belong to a Grok task.
+		}
+		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "Video request not found"}})
+		return true
+	}
 	videoStatusHandler := func(c *gin.Context) {
 		platform := getGroupPlatform(c)
-		if (platform == service.PlatformOpenAI || platform == service.PlatformComposite || platform == service.PlatformQwen) &&
-			strings.HasSuffix(c.FullPath(), "/videos/:request_id") && service.IsOpenAIVideoTaskID(c.Param("request_id")) {
-			h.OpenAIGateway.OpenAIVideoLookup(c)
+		if dispatchOpenAIVideoLookup(c, platform, "/videos/:request_id") {
 			return
 		}
 		if platform == service.PlatformMiniMax {
@@ -210,9 +222,7 @@ func RegisterGatewayRoutes(
 	}
 	videoContentHandler := func(c *gin.Context) {
 		platform := getGroupPlatform(c)
-		if (platform == service.PlatformOpenAI || platform == service.PlatformComposite || platform == service.PlatformQwen) &&
-			strings.HasSuffix(c.FullPath(), "/videos/:request_id/content") && service.IsOpenAIVideoTaskID(c.Param("request_id")) {
-			h.OpenAIGateway.OpenAIVideoLookup(c)
+		if dispatchOpenAIVideoLookup(c, platform, "/videos/:request_id/content") {
 			return
 		}
 		if platform == service.PlatformMiniMax {
