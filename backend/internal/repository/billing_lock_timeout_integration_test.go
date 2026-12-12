@@ -61,7 +61,9 @@ func TestBillingLockTimeoutLeakRegression(t *testing.T) {
 		_, err = holder.ExecContext(ctx, "SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE", cmd.UserID)
 		require.NoError(t, err)
 
+		started := time.Now()
 		errs := runConcurrent(t, repo, cmd, usage, 2*time.Second)
+		require.GreaterOrEqual(t, time.Since(started), 2*time.Second, "an immediate error must not stand in for lock contention")
 		failed := 0
 		for _, e := range errs {
 			if e != nil {
@@ -103,16 +105,19 @@ func TestBillingLockTimeoutLeakRegression(t *testing.T) {
 		require.Equal(t, requests, pending)
 
 		require.NoError(t, holder.Rollback())
-		for {
-			batch, err := repo.FlushBalanceSettlements(ctx)
-			require.NoError(t, err)
-			if batch.Selected == 0 {
-				break
-			}
-		}
+		batch, err := repo.FlushBalanceSettlements(ctx)
+		require.NoError(t, err)
+		require.Equal(t, requests, batch.Selected)
+		require.Zero(t, batch.Deferred)
+		var receipts int
+		require.NoError(t, db.QueryRowContext(ctx,
+			`SELECT (SELECT count(*) FROM usage_billing_quotes WHERE debited_user_id=$1 AND wallet_debit=0.01),
+			        (SELECT count(*) FROM billing_balance_settlements WHERE user_id=$1)`,
+			cmd.UserID).Scan(&receipts, &pending))
+		require.Equal(t, requests, receipts)
+		require.Zero(t, pending)
 		var balance string
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", cmd.UserID).Scan(&balance))
 		require.Equal(t, "99.36000000", balance, "64 x 0.01 must be deducted exactly once")
 	})
 }
-
