@@ -2162,7 +2162,7 @@ func TestFetchCodexModelsManifestAPIKeyCustomUpstream(t *testing.T) {
 	if gotRequest.Method != http.MethodGet {
 		t.Errorf("method: got %q", gotRequest.Method)
 	}
-	if gotRequest.URL.String() != "https://upstream.example/v1/models?client_version=0.144.0" {
+	if gotRequest.URL.String() != "https://upstream.example/v1/models?client_version=0.144.0&format=codex" {
 		t.Errorf("request URL: got %q", gotRequest.URL.String())
 	}
 	if gotRequest.Header.Get("Authorization") != "Bearer sk-upstream" {
@@ -3353,7 +3353,7 @@ func TestFetchCodexModelsManifestAPIKeyPreservesBaseURLQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchCodexModelsManifest returned error: %v", err)
 	}
-	if gotURL != "https://upstream.example/v1/models?client_version=0.144.0&tenant=acme" {
+	if gotURL != "https://upstream.example/v1/models?client_version=0.144.0&format=codex&tenant=acme" {
 		t.Errorf("request URL: got %q", gotURL)
 	}
 }

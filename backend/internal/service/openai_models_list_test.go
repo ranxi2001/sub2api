@@ -383,3 +383,25 @@ func TestApplyCodexModelsMappingPreservesUnchangedBodyAndETag(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyCodexModelsMappingProjectsGPT63AstraAliasToUpstreamTarget(t *testing.T) {
+	account := newCodexModelsAPIKeyTestAccount("https://models.example/v1")
+	account.Credentials["model_mapping"] = map[string]any{"gpt-6.3-astra": "gpt-5.6-sol"}
+	body := []byte(`{"models":[{"slug":"gpt-5.6-sol","display_name":"GPT-5.6 Sol","context_window":872000,"model_messages":{"instructions_template":"upstream"},"future_capability":{"enabled":true}}]}`)
+	response := &OpenAIModelsResponse{Body: body, ETag: `W/"upstream-validator"`}
+	group := &Group{Platform: PlatformOpenAI}
+
+	require.NoError(t, ApplyPinnedCodexModelsMapping(response, account, group))
+	var envelope struct {
+		Models []map[string]any `json:"models"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body, &envelope))
+	require.Len(t, envelope.Models, 1)
+	model := envelope.Models[0]
+	require.Equal(t, "gpt-6.3-astra", model["slug"])
+	require.Equal(t, "gpt-6.3-astra", model["display_name"])
+	require.EqualValues(t, 872000, model["context_window"])
+	require.Equal(t, map[string]any{"instructions_template": "upstream"}, model["model_messages"])
+	require.Equal(t, map[string]any{"enabled": true}, model["future_capability"])
+	require.NotEqual(t, body, response.Body)
+}
