@@ -1,0 +1,67 @@
+name: Load balancer web maintenance
+on:
+  pull_request:
+    paths:
+      - 'deploy/lb-controller/**'
+      - 'frontend/src/views/admin/LoadBalancerView.vue'
+      - 'frontend/src/api/admin/loadBalancer.ts'
+      - 'frontend/src/i18n/locales/*/loadBalancer.ts'
+      - '.github/scripts/lb-*'
+      - '.github/workflows/lb-maintenance.yml'
+permissions:
+  contents: read
+concurrency:
+  group: lb-maintenance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  real-nginx-and-panel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exercise a held request and real Nginx routing
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends nginx fonts-noto-cjk
+          sudo env GITHUB_ACTIONS=true python3 .github/scripts/lb-ingress-acceptance.py
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install the fixture browser and frontend dependencies
+        run: |
+          pnpm -C frontend install --frozen-lockfile
+          npm install --prefix "$RUNNER_TEMP/lb-browser" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/lb-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_ROOT=$RUNNER_TEMP/lb-browser/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Capture baseline and candidate panels with synthetic node data
+        run: |
+          set -eu
+          git worktree add --detach "$RUNNER_TEMP/lb-before" "$BASE_SHA"
+          if cmp -s frontend/pnpm-lock.yaml "$RUNNER_TEMP/lb-before/frontend/pnpm-lock.yaml"; then
+            ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$RUNNER_TEMP/lb-before/frontend/node_modules"
+          else
+            pnpm -C "$RUNNER_TEMP/lb-before/frontend" install --frozen-lockfile
+          fi
+          cd "$RUNNER_TEMP/lb-before/frontend"
+          node "$GITHUB_WORKSPACE/.github/scripts/lb-maintenance-capture.mjs" before "$RUNNER_TEMP/lb-evidence" "$BASE_SHA"
+          cd "$GITHUB_WORKSPACE/frontend"
+          node ../.github/scripts/lb-maintenance-capture.mjs after "$RUNNER_TEMP/lb-evidence" "$HEAD_SHA"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-maintenance-${{ env.HEAD_SHA }}
+          path: |
+            ${{ runner.temp }}/lb-evidence/*.png
+            ${{ runner.temp }}/lb-evidence/*-sha.txt
+          if-no-files-found: error

@@ -58,13 +58,34 @@ describe('site load balancer', () => {
     const state = data(); state.routing_enabled = false
     vi.mocked(getClusterState).mockResolvedValue(state)
     const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
-    expect(page.get('[role="alert"]').text()).toContain('loadBalancer.lbNotConfigured')
+    expect(page.get('[data-testid="maintenance-setup"]').text()).toContain('loadBalancer.legacyRouting')
     expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeDefined()
     expect(button(page, 'loadBalancer.forceUpgrade').attributes('disabled')).toBeUndefined()
     await button(page, 'loadBalancer.forceUpgrade').trigger('click')
     expect(page.text()).toContain('loadBalancer.forceUpgradeWarning')
     await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
     expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({ kind: 'force_upgrade', version: '2.1.0', node_ids: ['a', 'b'] }))
+  })
+  it('checks all enrolled entries and syncs the worker release without changing the app selection', async () => {
+    const state = data(); state.worker_management = true; state.routing_enabled = false
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    expect(page.text()).toContain('loadBalancer.checkRoutingFirst')
+    await button(page, 'loadBalancer.clearSelection').trigger('click')
+    await button(page, 'loadBalancer.checkIngress').trigger('click')
+    await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({ kind: 'check_ingress', node_ids: ['a','b'] }))
+    await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    await button(page, 'loadBalancer.syncWorkers').trigger('click')
+    await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({ kind: 'sync_workers', version: '2.1.0', node_ids: ['a','b'] }))
+  })
+  it('distinguishes a failed health probe from an unsupported application', async () => {
+    const state = data(); state.nodes[1].telemetry.health = false; state.nodes[1].telemetry.traffic_control = false
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    expect(page.text()).toContain('loadBalancer.nodeOffline')
+    expect(page.text()).not.toContain('loadBalancer.unsupportedDrain')
   })
   it('reuses the operation ID after an uncertain submission', async () => {
     vi.mocked(createClusterTask).mockRejectedValue(new Error('timeout'))

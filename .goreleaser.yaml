@@ -45,6 +45,9 @@ archives:
       - THIRD_PARTY_NOTICES.md
       - README*
       - deploy/*
+      - deploy/lb-controller/*.py
+      - deploy/lb-controller/config.example.json
+      - deploy/lb-controller/sub2api-lb-controller.service
 
 checksum:
   name_template: 'checksums.txt'

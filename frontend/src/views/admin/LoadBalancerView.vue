@@ -20,17 +20,42 @@
           <div class="card p-5"><h2 class="font-semibold">{{ t('loadBalancer.topology') }} · {{ state.site_id }}</h2><p class="mt-2 text-xs text-gray-500">{{ t('loadBalancer.topologyHint') }}</p><div class="mt-5 grid gap-4 lg:grid-cols-3"><article v-for="node in state.nodes" :key="node.id" class="rounded-xl border border-gray-200 p-4 dark:border-dark-600"><div class="flex items-center justify-between gap-3"><strong>{{ node.name }}</strong><span :class="healthClass(node)">{{ healthLabel(node) }}</span></div><p class="mt-2 text-xs text-gray-500">{{ node.region || '—' }} · {{ node.role }}</p><p class="mt-3 text-sm">v{{ node.telemetry.version || '—' }} <code class="ml-1 text-xs text-gray-500">{{ node.telemetry.commit?.slice(0, 8) }}</code></p><div class="mt-4 flex gap-3 text-xs"><span>{{ t('loadBalancer.database') }} {{ dependencyLabel(node.telemetry.database?.ok) }}</span><span>{{ t('loadBalancer.cache') }} {{ dependencyLabel(node.telemetry.redis?.ok) }}</span></div><svg v-if="sparkline(node.id)" class="mt-4 h-10 w-full text-primary-500" viewBox="0 0 240 40" role="img" :aria-label="t('loadBalancer.latencyTrend')"><polyline :points="sparkline(node.id)" fill="none" stroke="currentColor" stroke-width="2" /></svg></article></div></div>
           <div class="card overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-800"><tr><th class="p-4">{{ t('loadBalancer.node') }}</th><th class="p-4">{{ t('loadBalancer.cpu') }}</th><th class="p-4">{{ t('loadBalancer.memory') }}</th><th class="p-4">{{ t('loadBalancer.disk') }}</th><th class="p-4">{{ t('loadBalancer.requests') }}</th><th class="p-4">{{ t('loadBalancer.sampleTime') }}</th></tr></thead><tbody><tr v-for="n in state.nodes" :key="n.id" class="border-t border-gray-100 dark:border-dark-700"><td class="p-4">{{ n.name }}</td><td class="p-4">{{ number(n.telemetry.process_cpu_percent) }}%</td><td class="p-4">{{ bytes(n.telemetry.process_memory_bytes) }}</td><td class="p-4">{{ bytes(n.telemetry.disk_free_bytes) }} / {{ bytes(n.telemetry.disk_total_bytes) }}</td><td class="p-4">{{ n.telemetry.traffic?.available ? n.telemetry.traffic.requests : '—' }} <span v-if="n.telemetry.traffic?.truncated">{{ t('loadBalancer.truncated') }}</span></td><td class="p-4">{{ time(n.telemetry.sampled_at) }}</td></tr></tbody></table></div>
         </section>
+        <section v-if="tab === 'routing' || tab === 'upgrades'" class="card space-y-3 p-5" data-testid="maintenance-setup">
+          <h2 class="flex items-center gap-2 font-semibold">{{ t('loadBalancer.maintenanceSetup') }}<NewFeatureBadge v-if="state.worker_management" :notice-id="NEW_FEATURE_NOTICES.loadBalancerWorkerManagement" :user-id="auth.user?.id" /></h2>
+          <p class="text-sm" role="status">{{ t('loadBalancer.' + setupMessage) }}</p>
+          <template v-if="state.worker_management">
+            <p v-if="state.controller_version" class="text-sm">{{ t('loadBalancer.controllerVersion', { version: state.controller_version }) }}</p>
+            <ul class="text-sm">
+              <li v-for="n in state.nodes" :key="n.id">{{ n.name }} · {{ n.telemetry.worker_version ? t('loadBalancer.workerVersion', { version: n.telemetry.worker_version }) : t('loadBalancer.workerMissing') }}</li>
+            </ul>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="text-sm">{{ t('loadBalancer.workerRelease') }}
+                <select v-model="workerVersion" class="input min-w-36" :disabled="busy"><option v-for="r in releases" :key="r.version" :value="r.version">v{{ r.version }}</option></select>
+              </label>
+              <button class="btn btn-secondary" :disabled="busy || !workerVersion" @click="ask('sync_workers', allNodeIds)">{{ t('loadBalancer.syncWorkers') }}</button>
+              <button class="btn btn-secondary" :disabled="busy || readyCount < 2" @click="ask('check_ingress', allNodeIds)">{{ t('loadBalancer.checkIngress') }}</button>
+            </div>
+          </template>
+          <a v-else-if="!state.routing_enabled" class="text-sm text-primary-600 underline" href="https://github.com/ranxi2001/sub2api/blob/production/docs/load-balancer.md#package-enrollment" target="_blank" rel="noopener noreferrer">{{ t('loadBalancer.enrollmentHelp') }}</a>
+        </section>
         <section v-if="tab === 'routing'" id="lb-panel-routing" role="tabpanel" aria-labelledby="lb-tab-routing" class="space-y-4">
-          <p v-if="!state.routing_enabled" role="alert" class="text-sm text-amber-600">{{ t('loadBalancer.lbNotConfigured') }}</p><p class="rounded-xl bg-blue-50 p-4 text-sm text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">{{ t('loadBalancer.drainHint') }}</p>
-          <article v-for="n in state.nodes" :key="n.id" class="card flex flex-wrap items-center justify-between gap-4 p-5"><div><h2 class="font-semibold">{{ n.name }} <span class="ml-2 text-xs" :class="healthClass(n)">{{ healthLabel(n) }}</span></h2><p class="mt-2 text-sm text-gray-500">{{ t('loadBalancer.active') }}: {{ n.telemetry.active_requests ?? '—' }} · {{ t('loadBalancer.qps') }}: {{ number(n.telemetry.traffic?.available ? n.telemetry.traffic.qps : undefined) }}</p><p v-if="!n.telemetry.traffic_control" class="mt-2 text-xs text-amber-600">{{ t('loadBalancer.unsupportedDrain') }}</p></div><div class="flex gap-2"><button class="btn btn-secondary" :disabled="busy || !state.routing_enabled || n.stale || !n.telemetry.traffic_control || !!n.telemetry.maintenance || readyCount < 2" @click="ask('drain', [n.id])">{{ t('loadBalancer.drain') }}</button><button class="btn btn-primary" :disabled="busy || n.stale || !n.telemetry.maintenance" @click="ask('resume', [n.id])">{{ t('loadBalancer.resume') }}</button></div></article>
+          <p class="rounded-xl bg-blue-50 p-4 text-sm text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">{{ t('loadBalancer.drainHint') }}</p>
+          <article v-for="n in state.nodes" :key="n.id" class="card flex flex-wrap items-center justify-between gap-4 p-5"><div><h2 class="font-semibold">{{ n.name }} <span class="ml-2 text-xs" :class="healthClass(n)">{{ healthLabel(n) }}</span></h2><p class="mt-2 text-sm text-gray-500">{{ t('loadBalancer.active') }}: {{ n.telemetry.active_requests ?? '—' }} · {{ t('loadBalancer.qps') }}: {{ number(n.telemetry.traffic?.available ? n.telemetry.traffic.qps : undefined) }}</p><p v-if="nodeProblem(n)" class="mt-2 text-xs text-amber-600">{{ t('loadBalancer.' + nodeProblem(n)) }}</p></div><div class="flex gap-2"><button class="btn btn-secondary" :disabled="busy || !state.routing_enabled || !isEligibleNode(n) || !!n.telemetry.maintenance || readyCount < 2" @click="ask('drain', [n.id])">{{ t('loadBalancer.drain') }}</button><button class="btn btn-primary" :disabled="busy || n.stale || (!n.telemetry.maintenance && !withdrawn(n.id))" @click="ask('resume', [n.id])">{{ t('loadBalancer.resume') }}</button></div></article>
         </section>
         <section v-if="tab === 'upgrades'" id="lb-panel-upgrades" role="tabpanel" aria-labelledby="lb-tab-upgrades" class="card space-y-5 p-5">
           <h2 class="text-lg font-semibold">{{ t('loadBalancer.rollingUpgrade') }}</h2>
           <p class="text-sm text-gray-500">{{ t('loadBalancer.upgradeHint') }}</p>
-          <p v-if="!state.routing_enabled" role="alert" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ t('loadBalancer.lbNotConfigured') }}</p>
           <div class="flex flex-wrap items-end gap-3">
             <label class="space-y-1 text-sm"><span class="block">{{ t('loadBalancer.targetVersion') }}</span><select v-model="version" class="input min-w-52" :disabled="busy"><option value="">{{ t('loadBalancer.selectVersion') }}</option><option v-for="r in releases" :key="r.version" :value="r.version">v{{ r.version }}</option></select></label>
             <button class="btn btn-secondary" :disabled="catalogLoading" @click="loadReleases">{{ t('loadBalancer.releaseRefresh') }}</button>
+          </div>
+          <div v-if="state.worker_management && version" class="space-y-2">
+            <button class="btn btn-secondary" :disabled="busy" @click="ask('schema_preview', allNodeIds)">{{ t('loadBalancer.checkDatabase') }}</button>
+            <div v-if="schemaPreview?.schema_plan" class="text-sm">
+              <p>{{ t(schemaPreview.schema_plan.pending.length ? 'loadBalancer.pendingSchema' : 'loadBalancer.databaseReady', { count: schemaPreview.schema_plan.pending.length }) }}</p>
+              <ul v-if="schemaPreview.schema_plan.pending.length" class="my-2 list-inside list-disc"><li v-for="file in schemaPreview.schema_plan.pending" :key="file">{{ file }}</li></ul>
+              <button v-if="schemaPreview.schema_plan.pending.length" class="btn btn-secondary" :disabled="busy" @click="ask('schema_apply', allNodeIds)">{{ t('loadBalancer.prepareDatabase') }}</button>
+            </div>
           </div>
           <p v-if="catalogError" role="alert" class="text-sm text-red-600">{{ catalogError }}</p>
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -41,7 +66,7 @@
             </div>
           </div>
           <fieldset :disabled="busy" :aria-label="t('loadBalancer.targetNodes')" class="space-y-3">
-            <label v-for="n in state.nodes" :key="n.id" class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 p-3 dark:border-dark-700"><input v-model="selection" type="checkbox" :value="n.id" :disabled="!isEligibleNode(n)" /><span>{{ n.name }}</span><span class="text-xs text-gray-500">v{{ n.telemetry.version || '—' }} · {{ n.role }}</span><span v-if="!n.telemetry.traffic_control" class="text-xs text-amber-600">{{ t('loadBalancer.unsupportedDrain') }}</span></label>
+            <label v-for="n in state.nodes" :key="n.id" class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 p-3 dark:border-dark-700"><input v-model="selection" type="checkbox" :value="n.id" :disabled="!isEligibleNode(n)" /><span>{{ n.name }}</span><span class="text-xs text-gray-500">v{{ n.telemetry.version || '—' }} · {{ n.role }}</span><span v-if="nodeProblem(n)" class="text-xs text-amber-600">{{ t('loadBalancer.' + nodeProblem(n)) }}</span></label>
           </fieldset>
           <button class="btn btn-primary" :disabled="busy || !state.routing_enabled || !version || !selection.length || readyCount < 2" @click="ask('upgrade', selection)">{{ t('loadBalancer.startUpgrade') }}</button>
           <div class="flex flex-wrap items-center gap-2">
@@ -52,10 +77,10 @@
         </section>
         <section v-if="tab === 'network'" id="lb-panel-network" role="tabpanel" aria-labelledby="lb-tab-network" class="space-y-4"><p class="text-sm text-gray-500">{{ t('loadBalancer.networkHint') }}</p><div class="card overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-gray-50 dark:bg-dark-800"><tr><th class="p-4">{{ t('loadBalancer.node') }}</th><th class="p-4">{{ t('loadBalancer.healthLatency') }}</th><th class="p-4">{{ t('loadBalancer.databaseLatency') }}</th><th class="p-4">{{ t('loadBalancer.redisLatency') }}</th><th class="p-4">{{ t('loadBalancer.networkRates') }}</th><th class="p-4">{{ t('loadBalancer.peers') }}</th></tr></thead><tbody><tr v-for="n in state.nodes" :key="n.id" class="border-t border-gray-100 dark:border-dark-700"><td class="p-4">{{ n.name }} <span v-if="n.stale" class="text-amber-600">{{ t('loadBalancer.stale') }}</span></td><td class="p-4">{{ ms(n.telemetry.http_ms) }}</td><td class="p-4">{{ ms(n.telemetry.database?.ms) }}</td><td class="p-4">{{ ms(n.telemetry.redis?.ms) }}</td><td class="p-4">{{ bytes(n.telemetry.receive_bytes_per_second) }}/s ↓ · {{ bytes(n.telemetry.send_bytes_per_second) }}/s ↑</td><td class="p-4"><div v-for="p in n.telemetry.peers" :key="p.id">{{ p.id }} · {{ p.ok ? ms(p.tcp_ms) : t('loadBalancer.unreachable') }}</div><span v-if="!n.telemetry.peers?.length">{{ t('loadBalancer.noPeers') }}</span></td></tr></tbody></table></div></section>
         <section v-if="tab === 'dependencies'" id="lb-panel-dependencies" role="tabpanel" aria-labelledby="lb-tab-dependencies" class="space-y-4"><p class="text-sm text-gray-500">{{ t('loadBalancer.dependenciesHint') }}</p><div v-for="n in state.nodes" :key="n.id" class="card p-5"><h2 class="font-semibold">{{ n.name }}</h2><div class="mt-4 grid gap-5 md:grid-cols-2"><div><h3 class="mb-2 text-sm font-medium">PostgreSQL · {{ dependencyLabel(n.telemetry.database?.ok) }}</h3><dl class="grid grid-cols-2 gap-2 text-sm"><dt class="text-gray-500">{{ t('loadBalancer.role') }}</dt><dd>{{ n.telemetry.database?.role || '—' }}</dd><dt class="text-gray-500">{{ t('loadBalancer.dbConnections') }}</dt><dd>{{ n.telemetry.database?.connections ?? '—' }} / {{ n.telemetry.database?.active ?? '—' }} / {{ n.telemetry.database?.lock_waiting ?? '—' }}</dd><dt class="text-gray-500">{{ t('loadBalancer.replayAge') }}</dt><dd>{{ number(n.telemetry.database?.replay_age_seconds ?? undefined) }} s</dd><dt class="text-gray-500">{{ t('loadBalancer.appPoolLimit') }}</dt><dd>{{ n.telemetry.database?.pool_limit ?? '—' }}</dd></dl></div><div><h3 class="mb-2 text-sm font-medium">Redis · {{ dependencyLabel(n.telemetry.redis?.ok) }}</h3><dl class="grid grid-cols-2 gap-2 text-sm"><dt class="text-gray-500">{{ t('loadBalancer.role') }}</dt><dd>{{ n.telemetry.redis?.role || '—' }} {{ n.telemetry.redis?.replication_link || '' }}</dd><dt class="text-gray-500">{{ t('loadBalancer.memory') }}</dt><dd>{{ bytes(n.telemetry.redis?.used_memory) }} / {{ bytes(n.telemetry.redis?.maxmemory) }}</dd><dt class="text-gray-500">{{ t('loadBalancer.redisClients') }}</dt><dd>{{ n.telemetry.redis?.connected_clients ?? '—' }} / {{ n.telemetry.redis?.blocked_clients ?? '—' }}</dd><dt class="text-gray-500">{{ t('loadBalancer.evictions') }}</dt><dd>{{ n.telemetry.redis?.evicted_keys ?? '—' }}</dd><dt class="text-gray-500">{{ t('loadBalancer.hitRate') }}</dt><dd>{{ hitRate(n) }}</dd></dl></div></div></div></section>
-        <section v-if="tab === 'tasks'" id="lb-panel-tasks" role="tabpanel" aria-labelledby="lb-tab-tasks" class="space-y-4"><p v-if="!state.tasks.length" class="text-gray-500">{{ t('loadBalancer.noTasks') }}</p><article v-for="task in state.tasks" :key="task.id" class="card p-5"><div class="flex flex-wrap justify-between gap-3"><h2 class="font-semibold">{{ t('loadBalancer.actions.'+task.kind) }} {{ task.version ? 'v'+task.version : '' }}</h2><span class="text-sm">{{ phase(task.state) }}</span></div><p class="mt-2 break-all text-xs text-gray-500">{{ time(task.created_at) }} · {{ task.node_ids.join(', ') }} <code v-if="task.target_commit">· {{ task.target_commit }}</code></p><p v-if="task.error" role="alert" class="mt-3 text-sm text-red-600">{{ task.error }}</p><button v-if="(task.state === 'interrupted' || task.recovery === 'manual_recovery_required') && !task.reconciled_at" class="btn btn-secondary mt-3" :disabled="sending" @click="reconcile(task)">{{ t('loadBalancer.reconcile') }}</button><p v-if="task.recovery" class="mt-2 text-sm">{{ t('loadBalancer.recovery') }}: {{ task.recovery }}</p><ol class="mt-4 space-y-2 border-l-2 border-primary-200 pl-4 text-sm"><li v-for="(step, i) in task.steps" :key="i"><span class="text-gray-500">{{ time(step.at) }}</span> · {{ step.node_id }} · {{ phase(step.phase) }}</li></ol><button v-if="!terminal.has(task.state)" class="btn btn-secondary mt-4" :disabled="task.cancel_requested || sending" @click="cancel(task)">{{ task.cancel_requested ? t('loadBalancer.cancelling') : t('loadBalancer.cancel') }}</button></article></section>
+        <section v-if="tab === 'tasks'" id="lb-panel-tasks" role="tabpanel" aria-labelledby="lb-tab-tasks" class="space-y-4"><p v-if="!state.tasks.length" class="text-gray-500">{{ t('loadBalancer.noTasks') }}</p><article v-for="task in state.tasks" :key="task.id" class="card p-5"><div class="flex flex-wrap justify-between gap-3"><h2 class="font-semibold">{{ t('loadBalancer.actions.'+task.kind) }} {{ task.version ? 'v'+task.version : '' }}</h2><span class="text-sm">{{ phase(task.state) }}</span></div><p class="mt-2 break-all text-xs text-gray-500">{{ time(task.created_at) }} · {{ task.node_ids.join(', ') }} <code v-if="task.target_commit">· {{ task.target_commit }}</code></p><div v-if="task.error" role="alert" class="mt-3 text-sm text-red-600"><p>{{ taskError(task.error) }}</p><details class="mt-1"><summary>{{ t('loadBalancer.errorDetails') }}</summary><code>{{ task.error }}</code></details><button class="btn btn-secondary mt-2" @click="tab = 'upgrades'">{{ t('loadBalancer.backToSetup') }}</button></div><button v-if="(task.state === 'interrupted' || task.recovery === 'manual_recovery_required') && !task.reconciled_at" class="btn btn-secondary mt-3" :disabled="sending" @click="reconcile(task)">{{ t('loadBalancer.reconcile') }}</button><button v-if="task.state === 'complete' && ['sync_workers', 'check_ingress', 'schema_preview', 'schema_apply'].includes(task.kind)" class="btn btn-secondary mt-2" @click="continueSetup(task)">{{ t('loadBalancer.continueSetup') }}</button><p v-if="task.recovery" class="mt-2 text-sm">{{ t('loadBalancer.recovery') }}: {{ task.recovery }}</p><ol class="mt-4 space-y-2 border-l-2 border-primary-200 pl-4 text-sm"><li v-for="(step, i) in task.steps" :key="i"><span class="text-gray-500">{{ time(step.at) }}</span> · {{ step.node_id }} · {{ phase(step.phase) }}</li></ol><button v-if="!terminal.has(task.state)" class="btn btn-secondary mt-4" :disabled="task.cancel_requested || sending" @click="cancel(task)">{{ task.cancel_requested ? t('loadBalancer.cancelling') : t('loadBalancer.cancel') }}</button></article></section>
       </template>
       <BaseDialog :show="!!confirmation" :title="t('loadBalancer.confirmTitle')" @close="confirmation = null">
-        <p class="text-sm">{{ confirmation ? t('loadBalancer.confirmAction', { action: t('loadBalancer.actions.'+confirmation.kind), nodes: confirmation.node_ids.join(', '), version: confirmation.version || '' }) : '' }}</p><p v-if="confirmation?.kind === 'force_upgrade'" role="alert" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ t('loadBalancer.forceUpgradeWarning') }}</p><p class="mt-3 text-sm text-gray-500">{{ t('loadBalancer.confirmHint') }}</p><template #footer><button class="btn btn-secondary" :disabled="sending" @click="confirmation = null">{{ t('loadBalancer.close') }}</button><button class="btn btn-primary" :disabled="sending" @click="submit">{{ t('loadBalancer.confirm') }}</button></template>
+        <p class="text-sm">{{ confirmation ? t('loadBalancer.confirmAction', { action: t('loadBalancer.actions.'+confirmation.kind), nodes: confirmation.node_ids.map(id => state?.nodes.find(n => n.id === id)?.name || id).join(', '), version: confirmation.version || '' }) : '' }}</p><p v-if="confirmation?.kind === 'schema_apply'" role="alert" class="mt-3 text-sm text-amber-700">{{ t('loadBalancer.schemaWarning') }}</p><p v-if="confirmation?.kind === 'sync_workers'" class="mt-3 text-sm">{{ t('loadBalancer.syncHint') }}</p><p v-if="confirmation?.kind === 'force_upgrade'" role="alert" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ t('loadBalancer.forceUpgradeWarning') }}</p><p class="mt-3 text-sm text-gray-500">{{ t('loadBalancer.confirmHint') }}</p><template #footer><button class="btn btn-secondary" :disabled="sending" @click="confirmation = null">{{ t('loadBalancer.close') }}</button><button class="btn btn-primary" :disabled="sending" @click="submit">{{ t('loadBalancer.confirm') }}</button></template>
       </BaseDialog>
     </div>
   </AppLayout>
@@ -79,7 +104,13 @@ const loading = ref(false), refreshing = ref(false), catalogLoading = ref(false)
 const tabs = ['overview', 'routing', 'upgrades', 'network', 'dependencies', 'tasks'] as const
 const tab = ref<typeof tabs[number]>('overview')
 const releases = ref<ClusterRelease[]>([]), version = ref(''), selection = ref<string[]>([])
-const confirmation = ref<{ id: string; kind: TaskKind; node_ids: string[]; version?: string } | null>(null)
+const schemaPreview = computed(() => {
+  const latest = state.value?.tasks.find(task => task.version === version.value && (task.kind === 'schema_preview' || task.kind === 'schema_apply'))
+  return latest?.kind === 'schema_preview' && latest.state === 'complete' ? latest : undefined
+})
+const workerVersion = ref('')
+const allNodeIds = computed(() => state.value?.nodes.map(n => n.id) || [])
+const confirmation = ref<{ id: string; kind: TaskKind; node_ids: string[]; version?: string; preview_id?: string } | null>(null)
 const terminal = new Set(['complete', 'failed', 'cancelled', 'interrupted'])
 const selectionInitialized = ref(false)
 const busy = computed(() => sending.value || !!error.value || !!state.value?.tasks.some(task => !terminal.has(task.state) || ((task.state === 'interrupted' || task.recovery === 'manual_recovery_required') && !task.reconciled_at)))
@@ -97,7 +128,26 @@ const ms = (value?: number) => value != null ? `${number(value)} ms` : '—'
 function bytes(value?: number) { return value == null ? '—' : value >= 1024**3 ? `${(value/1024**3).toFixed(1)} GiB` : `${(value/1024**2).toFixed(1)} MiB` }
 function healthLabel(n: GatewayNode) { return t('loadBalancer.'+(n.stale ? 'stale' : n.telemetry.maintenance ? 'drained' : n.telemetry.ready ? 'ready' : 'unhealthy')) }
 function healthClass(n: GatewayNode) { return !n.stale && n.telemetry.ready ? 'text-emerald-600' : 'text-amber-600' }
-function isEligibleNode(n: GatewayNode) { return !n.stale && n.telemetry.ready && !n.telemetry.maintenance && n.telemetry.traffic_control }
+function withdrawn(id: string) { return !!state.value?.nodes.some(n => n.telemetry.ingress?.excluded?.includes(id)) }
+function nodeProblem(n: GatewayNode) {
+  if (n.stale) return 'nodeStale'
+  if (!n.telemetry.health || !n.telemetry.ready && !n.telemetry.maintenance) return 'nodeOffline'
+  if (!n.telemetry.traffic_control) return 'unsupportedDrain'
+  if (n.telemetry.management_mode === 'snapshot_only') return 'nodeReadOnly'
+  return ''
+}
+function isEligibleNode(n: GatewayNode) { return !nodeProblem(n) && n.telemetry.ready && !n.telemetry.maintenance && !withdrawn(n.id) }
+const setupMessage = computed(() => {
+  if (readyCount.value < 2) return 'needSecondNode'
+  if (state.value?.routing_enabled) return 'routingAvailable'
+  if (state.value?.worker_management) return 'checkRoutingFirst'
+  if (state.value?.nodes.some(n => n.telemetry.management_mode === 'snapshot_only')) return 'legacyReadOnly'
+  return 'legacyRouting'
+})
+function taskError(code: string) {
+  const key = 'loadBalancer.errors.' + code
+  return te(key) ? t(key) : t('loadBalancer.taskNeedsAttention')
+}
 function dependencyLabel(ok?: boolean) { return ok == null ? '—' : t('loadBalancer.'+(ok ? 'ready' : 'unhealthy')) }
 function phase(value: string) { const key = 'loadBalancer.phases.'+value; return te(key) ? t(key) : value }
 function hitRate(n: GatewayNode) { const r = n.telemetry.redis; const hits = r?.keyspace_hits, misses = r?.keyspace_misses; return hits != null && misses != null && hits + misses > 0 ? `${(hits*100/(hits+misses)).toFixed(1)}%` : '—' }
@@ -111,15 +161,27 @@ async function load() {
     if (!selectionInitialized.value) {
       selection.value = eligibleNodes.value.map(n => n.id)
       selectionInitialized.value = true
+    } else {
+      selection.value = selection.value.filter(id => eligibleNodes.value.some(n => n.id === id))
     }
     error.value = ''
   } catch { error.value = t('loadBalancer.loadFailed') } finally { loading.value = false }
 }
 async function poll() { await load(); if (!stopped) timer = setTimeout(poll, 5000) }
 async function refresh() { refreshing.value = true; try { await refreshCluster(); await load() } catch { error.value = t('loadBalancer.loadFailed') } finally { refreshing.value = false } }
-async function loadReleases() { catalogLoading.value = true; try { releases.value = await getClusterReleases(); if (!version.value && releases.value.length) version.value = releases.value[0].version; catalogError.value = '' } catch { catalogError.value = t('loadBalancer.catalogFailed') } finally { catalogLoading.value = false } }
+async function loadReleases() { catalogLoading.value = true; try { releases.value = await getClusterReleases(); if (!version.value && releases.value.length) version.value = releases.value[0].version; if (!workerVersion.value && releases.value.length) workerVersion.value = releases.value[0].version; catalogError.value = '' } catch { catalogError.value = t('loadBalancer.catalogFailed') } finally { catalogLoading.value = false } }
 function selectEligibleNodes() { selection.value = eligibleNodes.value.map(n => n.id) }
-function ask(kind: TaskKind, ids: string[]) { confirmation.value = { id: crypto.randomUUID(), kind, node_ids: [...ids], ...(kind === 'upgrade' || kind === 'force_upgrade' ? { version: version.value } : {}) } }
+function ask(kind: TaskKind, ids: string[]) {
+  const request: NonNullable<typeof confirmation.value> = { id: crypto.randomUUID(), kind, node_ids: [...ids] }
+  if (kind === 'sync_workers') request.version = workerVersion.value
+  if (['upgrade', 'force_upgrade', 'schema_preview', 'schema_apply'].includes(kind)) request.version = version.value
+  if (kind === 'schema_apply') request.preview_id = schemaPreview.value?.id
+  confirmation.value = request
+}
+function continueSetup(task: ClusterTask) {
+  if (task.version && task.kind !== 'sync_workers') version.value = task.version
+  tab.value = 'upgrades'
+}
 async function submit() {
   if (!confirmation.value || sending.value) return
   sending.value = true

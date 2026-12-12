@@ -185,3 +185,70 @@ remote mutation lock. ID-based receipt lookup still finds older pending work.
 Deployment inventory is trusted root configuration. Verify it when changing site
 roles, database failover, bind addresses, service environment or storage mounts.
 A healthy page is not evidence that a node has received real inference traffic.
+
+## Package enrollment
+
+Linux release archives include the controller, SSH worker launcher and Nginx
+traffic driver under `deploy/lb-controller/`. On each enrolled host, the normal
+installer accepts `SUB2API_LB_SITE=<site-id>`. It checks the selected official
+archive against GitHub's asset digest and installs the launcher separately from
+the service-user-owned application directory. The initial host enrollment
+requires root-owned `/etc/sub2api-lb/<site>/node.json`, a dedicated restricted
+SSH key labeled `sub2api-lb-<site>`, and, on the controller, the matching
+`config.json` and trusted SSH configuration. Existing release-pinned site
+adapters retain their service/environment and migration checks. An unknown key
+restriction or a mismatched inventory stops adoption. Enrollment happens once
+per host; subsequent worker releases are installed from the web panel.
+
+Under **Traffic** or **Upgrades**, select a stable component version and choose
+**Install or update workers**. The controller updates gateways first, reads
+back their running worker commit, then switches its own version. Updating the
+management runtime does not install or restart the application. The independent
+systemd service and task database survive browser and application restarts.
+An archive predating the bundled runtime produces a specific task error.
+Controller and node version pointers are separate and site-scoped.
+
+Choose **Check and enable traffic switching** to discover enrolled Nginx model
+pools and compare each backend's local health instance ID with the registered
+application processes. All listed entries must verify before ordinary draining
+is enabled. The controller's `ingress_nodes` defaults to all enrolled nodes;
+declare the complete set of ingress owners when other hosts only run applications.
+The node inventory can specify `nginx_pool_file` (a basename under
+`/etc/nginx/conf.d/`) and `ingress_domain`. Otherwise the driver looks for a
+site-named pool and virtual host. Pools must use literal IPv4 endpoints and
+supported server directives. Applications must expose the per-process
+`X-Sub2API-Instance` health header. Unknown members, a single-backend pool or
+an ambiguous configuration do not unlock routing. DNS failover and any other
+external traffic paths require independent enrollment or verification.
+
+For planned maintenance the controller withdraws a node from the enrolled
+pools, checks that another identified backend is ready, reloads Nginx and
+verifies a new worker generation. It then stops new application work and waits
+for existing requests to finish. After the application is ready, the original
+pool weights are restored. Concurrent config edits stop the operation. Force
+upgrade remains a separate, explicitly confirmed operation and may interrupt
+requests. Database schema compatibility is checked before application
+installation. Physical connectivity failures and credentials external to the
+site still require the responsible infrastructure owner.
+
+**Check release database requirements** produces a read-only task listing
+the exact pending SQL files and a fingerprint of the target commit, live
+database identity and applied checksums. All registered nodes must identify
+the same database; its application roles need read access to
+`pg_control_system()`. **Apply listed migrations** requires a completed
+preview, one authoritative full node and a separate confirmation. Each worker
+checks the plan again. Only the verified target binary executes
+`-migrate-only`, and enrolled startup guards are refreshed after the journal
+matches the catalog. Approved retired names require a root-owned
+`legacy-migrations.json` with their exact SHA-256 values. Binary rollback
+cannot undo a database migration. Debian-family enrolled nodes can install
+missing PyYAML, psycopg2 and redis-cli distribution packages during worker sync.
+
+The normal installer automatically adopts matching sites that already have the
+release-pinned write worker or bundled launcher registered for the installed
+binary. Explicit root enrollment is required for previously read-only sites.
+For a single-origin traffic policy, the enrolled edge may specify
+`nginx_backup_addresses` mapping registered peer node IDs to approved, reachable
+IPv4 service endpoints. The web check verifies each peer's live instance ID.
+Standby entries are added as Nginx backup servers only during planned withdrawal
+and disappear when restoring the original configuration.

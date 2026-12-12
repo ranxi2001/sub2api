@@ -112,3 +112,19 @@ func TestLifecycleInternalReadinessWaitIsBounded(t *testing.T) {
 	require.ErrorIs(t, lifecycle.checkWithinBudget(context.Background()), context.DeadlineExceeded)
 	require.Equal(t, int32(1), calls.Load(), "overlapping callers must share the stalled check")
 }
+
+func TestHealthReportsInstanceForIngressMatching(t *testing.T) {
+	getID := func(l *Lifecycle) string {
+		res := httptest.NewRecorder()
+		l.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/health", nil))
+		require.Equal(t, http.StatusOK, res.Code)
+		return res.Header().Get("X-Sub2API-Instance")
+	}
+	a := NewLifecycle()
+	id := getID(a)
+	require.Regexp(t, "^[a-f0-9]{32}$", id)
+	require.Equal(t, id, getID(a))
+	require.NotEqual(t, id, getID(NewLifecycle()))
+}

@@ -72,6 +72,14 @@ def inventory(path):
         raise ValueError('invalid drain timeout')
     if cfg.get('ssh_config') and not Path(cfg['ssh_config']).is_absolute():
         raise ValueError('SSH config must be absolute')
+    if cfg.get('worker_transport', 'legacy') not in ('legacy', 'bundled'):
+        raise ValueError('invalid_worker_transport')
+    edges = cfg.get('ingress_nodes', list(seen))
+    if not isinstance(edges,list) or not edges or len(set(edges)) != len(edges) or not set(edges) <= seen:
+        raise ValueError('invalid_ingress_nodes')
+    for n in cfg['nodes']:
+        if 'nginx_pool_file' in n and not re.fullmatch(r'[A-Za-z0-9_-]+\.conf', n['nginx_pool_file']):
+            raise ValueError('invalid_ingress_file')
     return cfg
 
 
@@ -115,17 +123,145 @@ class Controller:
         self.db.commit()
         self.lock = threading.RLock()
         self.refresh_lock = threading.Lock()
+        self.reconcile_lock = threading.Lock()
         self.shutdown = threading.Event()
         self.cache = {}
         self.history = []
         self.release_cache = {}
+        self.edges = list(cfg.get('ingress_nodes', self.nodes))
+        self.bundle = self.bundle_info()
         for t in self.tasks(limit=None):
+            if t['state'] == 'restarting_controller':
+                t['state'] = 'complete' if self.bundle.get('commit') == t.get('target_commit') else 'failed'
+                if t['state'] == 'failed':
+                    t['error'] = 'worker_restart_unconfirmed'
+                self.save(t)
+                continue
             if t['state'] not in TERMINAL or 'pending_mutation' in t:
                 t['state'] = 'interrupted'
                 t['error'] = 'controller_restarted_inspect_nodes_before_retry'
                 if 'pending_mutation' in t:
                     t['recovery'] = 'manual_recovery_required'
                 self.save(t)
+
+    @staticmethod
+    def bundle_info():
+        manifest = Path(__file__).with_name('bundle.json')
+        return json.loads(manifest.read_text()) if manifest.is_file() else {}
+
+    def routing_plan(self):
+        path = self.state_dir/'ingress.json'
+        return json.loads(path.read_text()) if path.is_file() else {}
+
+    def routing_available(self):
+        plan = self.routing_plan()
+        if not plan:
+            return self.cfg.get('readiness_lb_confirmed') is True
+        return (set(plan) == set(self.edges) and all(
+            self.cache.get(e, {}).get('ingress', {}).get('fingerprint') == plan[e]
+            and time.time()-self.cache[e].get('sampled_at', 0) <= 60 for e in self.edges))
+
+    def instances(self):
+        ids = {}
+        for n in self.nodes:
+            info = self.remote(n, 'snapshot')
+            token = info.get('instance')
+            if info.get('health') and isinstance(token,str) and re.fullmatch('[a-f0-9]{32}', token):
+                ids[n] = token
+        return ids
+
+    def change_routes(self, task, target, withdraw):
+        plan = self.routing_plan()
+        if not plan:
+            return
+        if set(plan) != set(self.edges):
+            raise RuntimeError('ingress_configuration_changed')
+        ids = self.instances()
+        for edge, fingerprint in plan.items():
+            self.mutate(task, edge, 'route_off' if withdraw else 'route_on',
+                        {'target':target, 'instances':ids, 'fingerprint':fingerprint})
+
+    def resume_node(self, task, node):
+        self.mutate(task, node, 'resume')
+        if task['kind'] != 'force_upgrade':
+            self.change_routes(task, node, False)
+
+    def schema_task(self, task):
+        args={'version':task['version']}
+        observations=[]
+        full=[n for n in self.nodes if self.nodes[n]['role']=='full']
+        if len(full)!=1:
+            raise RuntimeError('one_full_node_required')
+        for n in self.nodes:
+            self.step(task,n,'checking_schema')
+            observations.append(self.remote(n,'schema_preview',args))
+        plan=observations[0]
+        if any(v['fingerprint']!=plan['fingerprint'] for v in observations):
+            raise RuntimeError('nodes_do_not_share_schema')
+        task['schema_plan']={k:plan[k] for k in ('fingerprint','commit','database','pending')}
+        if task['kind']=='schema_apply':
+            prior=self.task(task['preview_id'])
+            if prior['schema_plan']!=task['schema_plan']:
+                raise RuntimeError('schema_preview_changed')
+            if self.cancelled(task):
+                task['state']='cancelled';return
+            self.step(task,full[0],'applying_schema')
+            applied=self.mutate(task,full[0],'schema_apply',{**args,'fingerprint':plan['fingerprint']})
+            if applied['pending']:
+                raise RuntimeError('migration_apply_failed_check_history')
+            for n in self.nodes:
+                self.step(task,n,'checking_schema')
+                self.mutate(task,n,'schema_verify',{**args,'database':plan['database']})
+        task['state']='complete'
+
+    def setup_task(self, task):
+        if set(task['node_ids']) != set(self.nodes):
+            raise RuntimeError('all_enrolled_nodes_required')
+        if task['kind'] in ('schema_preview','schema_apply'):
+            self.schema_task(task)
+            return
+        if task['kind'] == 'check_ingress':
+            ids = self.instances()
+            if len(ids) < 2 or len(set(ids.values())) != len(ids):
+                raise RuntimeError('ingress_node_identity_unavailable')
+            plan = {}
+            for edge in self.edges:
+                if self.cancelled(task):
+                    task['state'] = 'cancelled'; return
+                self.step(task, edge, 'checking_ingress')
+                result = self.mutate(task, edge, 'check_ingress', {'instances':ids})
+                if not result.get('configured') or len(result.get('members', [])) < 2 or not set(result['members']) <= set(ids):
+                    raise RuntimeError('ingress_pool_not_identified')
+                plan[edge] = result['fingerprint']
+            worker.atomic_write(self.state_dir/'ingress.json', json.dumps(plan).encode())
+            task['state'] = 'complete'
+            return
+
+        from bootstrap import select, site_root
+        target = release(task['version'])
+        task['target_commit'] = target['commit']
+        for n in sorted(self.nodes,key=lambda n:self.nodes[n]['role']=='full'):
+            if self.cancelled(task):
+                task['state'] = 'cancelled'; return
+            self.step(task,n,'syncing_worker')
+            result = self.mutate(task,n,'sync_workers',{'version':task['version']})
+            observed = self.remote(n,'snapshot')
+            if result.get('commit') != target['commit'] or observed.get('worker_commit') != target['commit']:
+                raise RuntimeError('worker_sync_unconfirmed')
+        if self.bundle.get('commit') == target['commit']:
+            task['state'] = 'complete'
+            return
+        import platform
+        arch = {'x86_64':'amd64','aarch64':'arm64'}.get(platform.machine())
+        if not arch:
+            raise RuntimeError('unsupported_controller_arch')
+        result = select(site_root(self.cfg['site_id']), 'controller', task['version'], arch)
+        if result['commit'] != target['commit']:
+            raise RuntimeError('worker_sync_unconfirmed')
+        task['state']='restarting_controller'
+        self.save(task)
+        # systemd restarts the fixed launcher. Its new process validates this exact receipt.
+        os._exit(75)
 
     def tasks(self, limit=100):
         with self.lock:
@@ -150,13 +286,18 @@ class Controller:
     def remote(self, node_id, action, args=None):
         n = self.nodes[node_id]
         spec = {'node': {**n, 'drain_timeout_seconds': self.cfg.get('drain_timeout_seconds', 300)}, 'action': action, 'args': args or {}}
-        script = 'SPEC = '+repr(spec)+'\n'+Path(__file__).with_name('node.py').read_text()
+        if self.cfg.get('worker_transport') == 'bundled':
+            script = json.dumps(spec)+'\n'
+            remote_command = f"/usr/bin/python3 /usr/local/lib/sub2api-lb/{self.cfg['site_id']}/bootstrap.py node {self.cfg['site_id']}"
+        else:
+            script = 'SPEC = '+repr(spec)+'\n'+Path(__file__).with_name('node.py').read_text()
+            remote_command = 'sudo -n python3 -' if n.get('sudo', True) else 'python3 -'
         cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=8']
         if self.cfg.get('ssh_config'):
             cmd += ['-F', self.cfg['ssh_config']]
-        cmd += ['--', n['ssh'], 'sudo -n python3 -' if n.get('sudo', True) else 'python3 -']
+        cmd += ['--', n['ssh'], remote_command]
         start = time.monotonic()
-        timeout = 650 if action in ('stage', 'install', 'recover') else 35
+        timeout = 650 if action in ('stage', 'install', 'recover', 'sync_workers', 'check_ingress', 'route_off', 'route_on','schema_preview','schema_apply','schema_verify') else 35
         if action == 'recover':
             timeout += self.cfg.get('drain_timeout_seconds', 300)
         try:
@@ -225,7 +366,7 @@ class Controller:
             for n in self.cfg['nodes']:
                 sample = self.cache.get(n['id'], {})
                 rows.append({k: n[k] for k in ('id', 'name', 'role', 'region') if k in n} | {'telemetry': sample, 'stale': time.time()-sample.get('sampled_at', 0)>60})
-            return {'configured': True, 'routing_enabled': self.cfg.get('readiness_lb_confirmed') is True, 'site_id': self.cfg['site_id'], 'nodes': rows, 'tasks': self.tasks(), 'history': self.history, 'sample_interval_seconds': 15}
+            return {'configured': True, 'routing_enabled': self.routing_available(), 'worker_management': self.cfg.get('worker_transport')=='bundled' and bool(self.bundle), 'controller_version': self.bundle.get('version'), 'managed_ingress': bool(self.routing_plan()), 'site_id': self.cfg['site_id'], 'nodes': rows, 'tasks': self.tasks(), 'history': self.history, 'sample_interval_seconds': 15}
 
     def monitor(self):
         while not self.shutdown.is_set():
@@ -233,19 +374,17 @@ class Controller:
             self.shutdown.wait(15)
 
     def submit(self, payload):
-        if set(payload) - {'id', 'kind', 'node_ids', 'version'}:
+        if set(payload) - {'id', 'kind', 'node_ids', 'version', 'preview_id'}:
             raise ValueError('unexpected_task_fields')
         task_id = str(uuid.UUID(payload['id']))
         if payload['id'] != task_id:
             raise ValueError('canonical_task_id_required')
-        if payload['kind'] not in ('drain', 'resume', 'upgrade', 'force_upgrade'):
+        if payload['kind'] not in ('drain', 'resume', 'upgrade', 'force_upgrade', 'check_ingress', 'sync_workers', 'schema_preview', 'schema_apply'):
             raise ValueError('invalid_task_kind')
         ids = payload['node_ids']
         if not isinstance(ids, list) or not ids or len(ids)>32 or any(not isinstance(n, str) for n in ids) or len(set(ids))!=len(ids) or any(n not in self.nodes for n in ids):
             raise ValueError('invalid_target_nodes')
-        if payload['kind'] in ('drain', 'upgrade') and self.cfg.get('readiness_lb_confirmed') is not True:
-            raise ValueError('external_readiness_check_not_confirmed')
-        if payload['kind'] in ('upgrade', 'force_upgrade') and not re.fullmatch('[0-9]+\.[0-9]+\.[0-9]+', payload.get('version', '')):
+        if payload['kind'] in ('upgrade', 'force_upgrade', 'sync_workers', 'schema_preview', 'schema_apply') and not re.fullmatch('[0-9]+\.[0-9]+\.[0-9]+', payload.get('version', '')):
             raise ValueError('stable_release_required')
         fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
         with self.lock:
@@ -254,6 +393,19 @@ class Controller:
                 if row[0] != fingerprint:
                     raise ValueError('task_id_conflict')
                 return json.loads(row[1])
+            if payload['kind'] in ('drain','upgrade') and not self.routing_available():
+                raise ValueError('external_readiness_check_not_confirmed')
+            if payload['kind'] in ('check_ingress','sync_workers','schema_preview','schema_apply'):
+                if self.cfg.get('worker_transport') != 'bundled' or not self.bundle:
+                    raise ValueError('worker_enrollment_required')
+                if set(ids) != set(self.nodes):
+                    raise ValueError('all_enrolled_nodes_required')
+            if payload['kind']=='schema_apply':
+                preview=self.task(payload.get('preview_id',''))
+                if not preview or preview['kind']!='schema_preview' or preview['state']!='complete' or preview.get('version')!=payload['version'] or set(preview['node_ids']) != set(ids):
+                    raise ValueError('schema_preview_required')
+            elif 'preview_id' in payload:
+                raise ValueError('unexpected_task_fields')
             tasks = self.tasks(limit=None)
             if any('pending_mutation' in t or ((t['state'] == 'interrupted' or t.get('recovery') == 'manual_recovery_required') and not t.get('reconciled_at')) for t in tasks):
                 raise ValueError('interrupted_task_requires_reconciliation')
@@ -277,20 +429,47 @@ class Controller:
             return task
 
     def reconcile(self, task_id):
+        if not self.reconcile_lock.acquire(blocking=False):
+            raise ValueError('reconciliation_in_progress')
+        try:
+            return self._reconcile(task_id)
+        finally:
+            self.reconcile_lock.release()
+
+    def _reconcile(self, task_id):
         with self.lock:
             task = self.task(task_id)
             if task is None or task['state'] not in TERMINAL or (task['state'] != 'interrupted' and task.get('recovery') != 'manual_recovery_required' and 'pending_mutation' not in task):
                 raise ValueError('only_interrupted_tasks_can_be_reconciled')
         observations = {}
+        uncertain = task.get('pending_mutation')
         for n in task['node_ids']:
             info = self.remote(n, 'snapshot')
+            if (self.routing_plan() and task['kind'] in ('drain','upgrade','resume') and
+                info.get('mutation_in_progress') is False and info.get('health') and info.get('maintenance') and
+                info.get('database',{}).get('ok') and info.get('redis',{}).get('ok')):
+                if task['kind']=='upgrade' and info.get('commit') not in {task.get('target_commit'),task.get('original_commits',{}).get(n)}:
+                    raise ValueError('node_requires_manual_recovery_before_reconciliation')
+                self.mutate(task,n,'resume')
+                info=self.remote(n,'snapshot')
             if info.get('mutation_in_progress') is not False or not info.get('health') or not info.get('ready') or info.get('maintenance') is not False:
                 raise ValueError('node_requires_manual_recovery_before_reconciliation')
             observations[n] = {k: info.get(k) for k in ('version', 'commit', 'binary_sha256')}
+        if task['kind'] in ('upgrade','drain','resume') and self.routing_plan():
+            for n in task['node_ids']:
+                self.change_routes(task,n,False)
+        if task['kind']=='schema_apply':
+            for n in task['node_ids']:
+                observation=self.remote(n,'schema_preview',{'version':task['version']})
+                if observation['database']!=task['schema_plan']['database']:
+                    raise ValueError('schema_preview_changed')
+                if not observation['pending']:
+                    self.mutate(task,n,'schema_verify',{'version':task['version'],'database':observation['database']})
         task['reconciled_at'] = time.time()
         task['observed_after_interruption'] = observations
-        if 'pending_mutation' in task:
-            task['reconciled_mutation'] = task.pop('pending_mutation')
+        if uncertain:
+            task['reconciled_mutation'] = uncertain
+        task.pop('pending_mutation', None)
         self.save(task)
         return task
 
@@ -324,8 +503,12 @@ class Controller:
         is_upgrade = task['kind'] in ('upgrade', 'force_upgrade')
         force_upgrade = task['kind'] == 'force_upgrade'
         try:
+            if task['kind'] in ('check_ingress','sync_workers','schema_preview','schema_apply'):
+                self.setup_task(task)
+                return
             ids = sorted(task['node_ids'], key=lambda n: self.nodes[n]['role']=='full')
             prepared = {}
+            task.setdefault('original_commits', {})
             if is_upgrade:
                 target = release(task['version'])
                 task['target_commit'] = target['commit']
@@ -335,6 +518,8 @@ class Controller:
                         task['state']='cancelled'; return
                     self.step(task, n, 'preparing')
                     info = self.remote(n, 'snapshot')
+                    task['original_commits'][n] = info.get('commit')
+                    self.save(task)
                     if not info.get('traffic_control') or not info.get('ready') or info.get('maintenance'):
                         raise RuntimeError('node_not_ready_for_upgrade')
                     try:
@@ -360,7 +545,7 @@ class Controller:
                     task['state']='cancelled'; return
                 if task['kind']=='resume':
                     self.step(task, n, 'restoring')
-                    self.mutate(task, n, 'resume')
+                    self.resume_node(task, n)
                     continue
                 before = self.remote(n, 'snapshot')
                 if task['kind']=='drain' and before.get('health') and before.get('maintenance'):
@@ -370,13 +555,15 @@ class Controller:
                     self.keep_capacity([n])
                 self.step(task, n, 'forcing' if force_upgrade else 'draining')
                 active = n
+                if not force_upgrade:
+                    self.change_routes(task, n, True)
                 self.mutate(task, n, 'drain')
                 if force_upgrade:
                     info = self.remote(n, 'snapshot')
                     if not info.get('health') or not info.get('maintenance'):
                         raise RuntimeError('force_maintenance_failed')
                     if self.cancelled(task):
-                        self.mutate(task, n, 'resume'); active=None
+                        self.resume_node(task, n); active=None
                         task['state']='cancelled'; self.save(task); return
                 else:
                     deadline = time.monotonic()+self.cfg.get('drain_timeout_seconds', 300)
@@ -387,7 +574,7 @@ class Controller:
                         if time.monotonic() >= deadline:
                             raise RuntimeError('drain_timeout_no_force_kill')
                         if self.cancelled(task):
-                            self.mutate(task, n, 'resume'); active=None
+                            self.resume_node(task, n); active=None
                             task['state']='cancelled'; self.save(task); return
                         time.sleep(2)
                 if is_upgrade:
@@ -400,7 +587,7 @@ class Controller:
                     info = self.remote(n, 'snapshot')
                     if not info.get('database', {}).get('ok') or not info.get('redis', {}).get('ok') or info.get('commit')!=task['target_commit']:
                         raise RuntimeError('post_upgrade_dependencies_unhealthy')
-                    self.mutate(task, n, 'resume')
+                    self.resume_node(task, n)
                     info = self.remote(n, 'snapshot')
                     if not info.get('ready'):
                         raise RuntimeError('post_upgrade_readiness_unhealthy')
@@ -415,7 +602,7 @@ class Controller:
                     if install_started:
                         self.step(task, active, 'recovering')
                         self.mutate(task, active, 'recover', {'task_id': task['id']})
-                    self.mutate(task, active, 'resume')
+                    self.resume_node(task, active)
                     task['recovery'] = 'restored'
                 except Exception:
                     task['recovery'] = 'manual_recovery_required'
