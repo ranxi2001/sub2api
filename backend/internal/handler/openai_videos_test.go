@@ -113,7 +113,10 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 				require.NoError(t, err)
 				require.Equal(t, model+"-upstream", gjson.GetBytes(body, "model").String())
 				require.Equal(t, "keep", gjson.GetBytes(body, "metadata.passthrough").String())
-				return response(http.StatusAccepted, "application/json", `{"id":"same-task","status":"queued"}`), nil
+				return response(http.StatusAccepted, "application/json", `{
+					"id":"same-task","task_id":"same-task","request_id":"same-task","status":"queued",
+					"data":{"id":"same-task","task_id":"same-task","request_id":"same-task","status_url":"https://relay.example/v1/videos/same-task?private=fixture"},
+					"metadata":{"id":"same-task"}}`), nil
 			}
 			require.NoError(t, req.ParseMultipartForm(1<<16))
 			require.Equal(t, model+"-upstream", req.FormValue("model"))
@@ -130,7 +133,10 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 			return response(http.StatusPartialContent, "video/mp4", "video-from-"+model), nil
 		default:
 			require.Equal(t, "/v1/videos/same-task", req.URL.Path)
-			return response(http.StatusOK, "application/json", `{"id":"same-task","status":"completed","video_url":"/v1/videos/same-task/content"}`), nil
+			return response(http.StatusOK, "application/json", `{
+				"id":"same-task","task_id":"same-task","request_id":"trace-only","status":"completed",
+				"video_url":"/v1/videos/same-task/content","data":{"id":"same-task","task_id":"same-task","request_id":"same-task",
+				"status_url":"/v1/videos/other-task","content_url":"/v1/videos/same-task/content"}}`), nil
 		}
 	}}
 
@@ -196,6 +202,12 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 	require.Equal(t, expectedCreatePath, actualUpstreamEndpoint)
 	idA := gjson.GetBytes(createdA.Body.Bytes(), "id").String()
 	require.True(t, service.IsOpenAIVideoTaskID(idA))
+	for _, alias := range []string{"task_id", "request_id", "data.id", "data.task_id", "data.request_id"} {
+		require.Equal(t, idA, gjson.GetBytes(createdA.Body.Bytes(), alias).String(), alias)
+	}
+	require.Equal(t, "same-task", gjson.GetBytes(createdA.Body.Bytes(), "metadata.id").String())
+	statusPath := strings.TrimSuffix(createPath, "/generations") + "/" + idA
+	require.Equal(t, statusPath, gjson.GetBytes(createdA.Body.Bytes(), "data.status_url").String())
 
 	var form bytes.Buffer
 	mp := multipart.NewWriter(&form)
@@ -211,6 +223,7 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 	createdB := request(http.MethodPost, createPath, mp.FormDataContentType(), &form, "20")
 	require.Equal(t, http.StatusOK, createdB.Code, createdB.Body.String())
 	idB := gjson.GetBytes(createdB.Body.Bytes(), "id").String()
+	require.False(t, gjson.GetBytes(createdB.Body.Bytes(), "data").Exists())
 	require.True(t, service.IsOpenAIVideoTaskID(idB))
 	require.NotEqual(t, idA, idB)
 	require.Len(t, history.created, 2, "each accepted task must enter the panel history")
@@ -236,11 +249,16 @@ func testOpenAIVideoLifecycle(t *testing.T, createPath, upstreamPath string) {
 	downloadB := request(http.MethodGet, "/v1/videos/"+idB+"/content", "", nil, "20")
 	require.Equal(t, http.StatusPartialContent, downloadB.Code)
 	require.Equal(t, "video-from-video-b", downloadB.Body.String())
-	pollA := request(http.MethodGet, "/v1/videos/"+idA, "", nil, "20")
+	pollA := request(http.MethodGet, "/v1/videos/"+gjson.GetBytes(createdA.Body.Bytes(), "data.request_id").String(), "", nil, "20")
 	require.Equal(t, http.StatusOK, pollA.Code)
 	require.Equal(t, idA, gjson.GetBytes(pollA.Body.Bytes(), "id").String())
+	for _, alias := range []string{"task_id", "data.id", "data.task_id", "data.request_id"} {
+		require.Equal(t, idA, gjson.GetBytes(pollA.Body.Bytes(), alias).String(), alias)
+	}
+	require.Equal(t, "trace-only", gjson.GetBytes(pollA.Body.Bytes(), "request_id").String())
+	require.Equal(t, "/v1/videos/other-task", gjson.GetBytes(pollA.Body.Bytes(), "data.status_url").String())
 	require.Equal(t, "/v1/videos/"+idA+"/content", gjson.GetBytes(pollA.Body.Bytes(), "video_url").String())
-	downloadA := request(http.MethodGet, "/v1/videos/"+idA+"/content", "", nil, "20")
+	downloadA := request(http.MethodGet, gjson.GetBytes(pollA.Body.Bytes(), "data.content_url").String(), "", nil, "20")
 	require.Equal(t, http.StatusPartialContent, downloadA.Code)
 	require.Equal(t, "video-from-video-a", downloadA.Body.String())
 	require.Equal(t, http.StatusOK, request(http.MethodGet, "/v1/videos/"+idB, "", nil, "20").Code)
