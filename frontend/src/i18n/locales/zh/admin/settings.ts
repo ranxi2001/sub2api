@@ -541,14 +541,13 @@ export default {
       },
       balanceMergeSettlement: {
         title: '余额合并结算',
-        description: '名单内用户的个人钱包按批次扣款。各节点约每 5 秒读取一次后台设置，首次修改前使用 config.yaml。',
+        description: '个人钱包的普通按 Token 用量可按批次扣款。各节点约每 5 秒读取一次后台设置，首次修改前使用 config.yaml。',
         enabled: '启用合并结算',
-        enabledHint: '仅对下方名单内的个人钱包普通按 Token 用量生效。建议先灰度单个用户，确认积压能回落后再扩名单。',
-        userIds: '用户名单（用户 ID）',
-        userIdsPlaceholder: '例如 123456，多个用逗号分隔',
-        userIdsHint: '请输入正整数，用逗号或空格分隔。关闭开关后，新请求逐笔扣费，后台继续清算已有账单。确认队列清空后再移除名单。',
-        invalidUserIds: '余额合并结算用户名单必须是正整数 ID，多个用逗号分隔',
-        emptyUserIds: '启用余额合并结算前请先填写至少一个用户 ID'
+        enabledHint: '关闭后，新请求逐笔扣费，后台继续清算已有账单。',
+        userIds: '用户 ID（可选）',
+        userIdsPlaceholder: '留空表示所有用户',
+        userIdsHint: '开启时，留空对所有用户生效；填写 ID 则仅对名单内用户生效。多个 ID 用逗号或空格分隔。',
+        invalidUserIds: '请输入正整数 ID，用逗号或空格分隔；如需对所有用户生效，请留空。'
       },
       claudeCode: {
         title: 'Claude Code 设置',

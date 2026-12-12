@@ -16,7 +16,7 @@ import (
 
 type usageBillingRepository struct {
 	db           *sql.DB
-	mergeUsers   atomic.Pointer[map[int64]bool] // hot-reloaded by the settlement consumer
+	mergeScope   atomic.Pointer[service.BalanceMergeScope] // hot-reloaded by the settlement consumer
 	admission    billingAdmission
 	stagedLanes  stagedBillingLanes
 	recoveryScan usageBillingRecoveryScan

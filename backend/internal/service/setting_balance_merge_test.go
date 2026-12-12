@@ -31,18 +31,21 @@ func TestNormalizeBalanceMergeSettlementUserIDs(t *testing.T) {
 	}
 }
 
-func TestParseBalanceMergeSettlementUserIDs(t *testing.T) {
-	if got := ParseBalanceMergeSettlementUserIDs(`[7,7,8]`); len(got) != 2 || got[0] != 7 || got[1] != 8 {
-		t.Fatalf("got %v", got)
-	}
-	if got := ParseBalanceMergeSettlementUserIDs(`not-json`); len(got) != 0 {
-		t.Fatalf("invalid JSON must fail closed, got %v", got)
-	}
-	if got := ParseBalanceMergeSettlementUserIDs(`[0]`); len(got) != 0 {
-		t.Fatalf("non-positive IDs must fail closed, got %v", got)
-	}
-	if got := ParseBalanceMergeSettlementUserIDs(""); len(got) != 0 {
-		t.Fatalf("empty must parse to empty, got %v", got)
+func TestBalanceMergeStoredScope(t *testing.T) {
+	s := &SettingService{}
+	values := map[string]string{SettingKeyBalanceMergeSettlementEnabled: "true"}
+	values[SettingKeyBalanceMergeSettlementUserIDs] = `[7,7,8]`
+	enabled, ids := s.balanceMergeFromValues(values)
+	require.True(t, enabled)
+	require.Equal(t, []int64{7, 8}, ids)
+	values[SettingKeyBalanceMergeSettlementUserIDs] = `[]`
+	enabled, ids = s.balanceMergeFromValues(values)
+	require.True(t, enabled)
+	require.Empty(t, ids)
+	for _, raw := range []string{"", `null`, `not-json`, `[0]`, `[3,null]`} {
+		values[SettingKeyBalanceMergeSettlementUserIDs] = raw
+		enabled, _ := s.balanceMergeFromValues(values)
+		require.False(t, enabled, "invalid list %q must not enable writes", raw)
 	}
 }
 
@@ -59,12 +62,12 @@ func TestGetBalanceMergeSettlementFallsBackToConfig(t *testing.T) {
 
 type mergeSettingsStore struct {
 	balanceSettlementStore
-	enabled map[int64]bool
+	writes  BalanceMergeScope
 	pending []int64
 	scanErr error
 }
 
-func (s *mergeSettingsStore) EnableBalanceMerge(ids map[int64]bool) { s.enabled = ids }
+func (s *mergeSettingsStore) EnableBalanceMerge(scope BalanceMergeScope) { s.writes = scope }
 func (s *mergeSettingsStore) PendingBalanceUsers(context.Context) ([]int64, error) {
 	return s.pending, s.scanErr
 }
@@ -84,7 +87,7 @@ func TestBalanceMergeRefreshKeepsPendingWalletsAcrossSettingsChanges(t *testing.
 	active, retry := worker.refresh(ctx, cfg, settings)
 	require.True(t, active)
 	require.False(t, retry)
-	require.Equal(t, map[int64]bool{41: true, 42: true}, store.enabled)
+	require.Equal(t, BalanceMergeScope{Users: map[int64]bool{41: true, 42: true}}, store.writes)
 	require.True(t, worker.tracks(7))
 
 	source.values[SettingKeyBalanceMergeSettlementEnabled] = "false"
@@ -93,12 +96,12 @@ func TestBalanceMergeRefreshKeepsPendingWalletsAcrossSettingsChanges(t *testing.
 	active, retry = worker.refresh(ctx, cfg, settings)
 	require.True(t, active)
 	require.False(t, retry)
-	require.Empty(t, store.enabled)
+	require.Equal(t, BalanceMergeScope{}, store.writes)
 	require.True(t, worker.tracks(42), "an earlier writer may still be committing")
 	source.getErr = context.DeadlineExceeded
 	_, retry = worker.refresh(ctx, cfg, settings)
 	require.True(t, retry)
-	require.Empty(t, store.enabled, "an outage must not reactivate the file allowlist")
+	require.Equal(t, BalanceMergeScope{}, store.writes, "an outage must not reactivate the file allowlist")
 	source.getErr = nil
 	store.scanErr = context.DeadlineExceeded
 	_, retry = worker.refresh(ctx, cfg, settings)
@@ -109,4 +112,36 @@ func TestBalanceMergeRefreshKeepsPendingWalletsAcrossSettingsChanges(t *testing.
 	active, retry = worker.refresh(ctx, cfg, settings)
 	require.False(t, active)
 	require.False(t, retry)
+}
+
+func TestBalanceMergeRefreshAllThenNarrowOrDisable(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Billing.BalanceMergeSettlementEnabled = true
+	cfg.Billing.BalanceMergeSettlementUserIDs = []int64{26}
+	source := &siteThemeRepoStub{values: map[string]string{SettingKeyBalanceMergeSettlementUserIDs: "[]"}}
+	settings := &SettingService{cfg: cfg, settingRepo: source}
+	store := &mergeSettingsStore{}
+	worker := &balanceSettlements{store: store}
+	refresh := func() bool {
+		active, retry := worker.refresh(context.Background(), cfg, settings)
+		require.False(t, retry)
+		return active
+	}
+	require.True(t, refresh(), "all-user consumer must poll even before the first pending debit")
+	require.True(t, store.writes.Includes(99))
+	require.True(t, worker.tracks(99))
+	require.False(t, store.writes.Includes(0))
+	require.False(t, worker.tracks(-1))
+	source.values[SettingKeyBalanceMergeSettlementUserIDs] = "[26]"
+	require.True(t, refresh())
+	require.True(t, store.writes.Includes(26))
+	require.False(t, store.writes.Includes(99))
+	require.True(t, worker.tracks(99), "a previous all-user writer may still commit")
+	source.values[SettingKeyBalanceMergeSettlementEnabled] = "false"
+	source.values[SettingKeyBalanceMergeSettlementUserIDs] = "[]"
+	store.pending = []int64{99}
+	require.True(t, refresh(), "disabled consumer still drains pending debits")
+	require.False(t, store.writes.Includes(26))
+	store.pending = nil
+	require.False(t, refresh())
 }

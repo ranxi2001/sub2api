@@ -18,7 +18,7 @@ func TestBalanceSettlementHotWallet(t *testing.T) {
 	repo, cmd, usage, _ := durableBillingFixture(t)
 	db := repo.db
 	ctx := context.Background()
-	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 	cost := 0.10000001
 	cmd.BalanceCost, cmd.APIKeyQuotaCost, cmd.QuotedActualCost, usage.ActualCost = cost, 0, &cost, cost
 	_, err := db.ExecContext(ctx, `CREATE TABLE wallet_writes (uid bigint);
@@ -104,7 +104,7 @@ func TestBalanceSettlementRollbackAndPoisonIsolation(t *testing.T) {
 	ctx := context.Background()
 	repo, cmd, usage, _ := durableBillingFixture(t)
 	db := repo.db
-	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 	cmd.QuotedActualCost = &cmd.BalanceCost
 	cmd.PlatformQuotaCost, cmd.PlatformQuotaPlatform = 1, "openai"
 	// Missing event timestamp fails after the intent and API key increment.
@@ -172,7 +172,6 @@ func TestBalanceSettlementWorkerWiringAndCredit(t *testing.T) {
 	require.NoError(t, err)
 	cfg := &config.Config{}
 	cfg.Billing.BalanceMergeSettlementEnabled = true
-	cfg.Billing.BalanceMergeSettlementUserIDs = []int64{cmd.UserID}
 	lanes := service.NewUsageBillingLaneCombiner(repo)
 	defer lanes.Stop()
 	billing := service.ProvideUsageBillingRepository(lanes)
@@ -202,7 +201,7 @@ func TestBalanceSettlementDrainAndAdmissionCredit(t *testing.T) {
 	ctx := context.Background()
 	repo, cmd, usage, client := durableBillingFixture(t)
 	db := repo.db
-	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 	_, err := db.ExecContext(ctx, `INSERT INTO auto_credit_config(user_id,enabled,threshold,amount,cap) VALUES($1,true,1,5,5)`, cmd.UserID)
 	require.NoError(t, err)
 	cmd.BalanceCost, cmd.APIKeyQuotaCost, usage.ActualCost = 101, 0, 101
@@ -249,7 +248,7 @@ func TestBalanceSettlementBoundedAdmission(t *testing.T) {
 	ctx := context.Background()
 	repo, cmd, usage, _ := durableBillingFixture(t)
 	db := repo.db
-	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 	cmd.BalanceCost, cmd.APIKeyQuotaCost, usage.ActualCost = 0.01, 0, 0.01
 	cmd.QuotedActualCost = &cmd.BalanceCost
 	for i := range service.BalanceSettlementBatchSize + 1 {

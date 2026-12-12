@@ -546,14 +546,13 @@ export default {
       },
       balanceMergeSettlement: {
         title: 'Balance Merge Settlement',
-        description: 'Batch personal wallet debits for the listed users. Nodes check these settings about every 5 seconds. File settings apply until the first change here.',
+        description: 'Batch personal wallet debits for regular token usage. Nodes check these settings about every 5 seconds. File settings apply until the first change here.',
         enabled: 'Enable merge settlement',
-        enabledHint: 'Applies only to regular token usage on personal wallets of listed users. Gray-roll out to a single user first, then expand once the backlog drains reliably.',
-        userIds: 'User allowlist (user IDs)',
-        userIdsPlaceholder: 'e.g. 123456, comma-separated for multiple',
-        userIdsHint: 'Enter positive integers separated by commas or spaces. After disabling, new requests use per-request billing while the worker settles existing debits. Remove the list once the queue is empty.',
-        invalidUserIds: 'Balance merge settlement user IDs must be positive integers, comma-separated',
-        emptyUserIds: 'Add at least one user ID before enabling balance merge settlement'
+        enabledHint: 'When disabled, new requests are billed individually and pending debits continue to settle.',
+        userIds: 'User IDs (optional)',
+        userIdsPlaceholder: 'Leave blank for all users',
+        userIdsHint: 'When enabled, leave blank to include all users, or enter IDs to limit settlement to those users. Separate IDs with commas or spaces.',
+        invalidUserIds: 'Enter positive integer IDs separated by commas or spaces, or leave blank for all users.'
       },
       claudeCode: {
         title: 'Claude Code Settings',

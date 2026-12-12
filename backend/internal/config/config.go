@@ -3656,9 +3656,6 @@ func (c *Config) Validate() error {
 	if c.Billing.MinimumBalanceReserve < 0 {
 		return fmt.Errorf("billing.minimum_balance_reserve must be non-negative")
 	}
-	if c.Billing.BalanceMergeSettlementEnabled && len(c.Billing.BalanceMergeSettlementUserIDs) == 0 {
-		return fmt.Errorf("billing.balance_merge_settlement_enabled requires explicit user IDs")
-	}
 	for _, id := range c.Billing.BalanceMergeSettlementUserIDs {
 		if id <= 0 {
 			return fmt.Errorf("billing.balance_merge_settlement_user_ids must be positive")
