@@ -25,7 +25,9 @@ type PelicanQuestionBank struct {
 }
 
 type PelicanQuestionBankRepository interface {
-	// Zero time selects the latest revision. A missing revision means the built-in bank.
+	// Zero time selects the latest revision for manual rounds/edits. A nonzero
+	// original due time durably pins one revision shared by all scheduled plans;
+	// later publications cannot change it. A missing revision pins the built-in bank.
 	BankAt(ctx context.Context, at time.Time) (*PelicanQuestionBank, error)
 	Publish(ctx context.Context, bank *PelicanQuestionBank) error
 }
