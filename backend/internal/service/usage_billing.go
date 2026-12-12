@@ -187,6 +187,7 @@ type AccountQuotaState struct {
 }
 
 type UsageBillingApplyResult struct {
+	BalanceQueued        bool // pending wallet debit. Quota and usage have already committed.
 	Applied              bool
 	AutoCreditIssued     bool // balance delta includes a receivable; invalidate rather than replay a debit
 	APIKeyQuotaExhausted bool

@@ -15,6 +15,7 @@ import (
 
 type usageBillingRepository struct {
 	db           *sql.DB
+	mergeUsers   map[int64]bool // initialized by the settlement consumer before serving
 	admission    billingAdmission
 	stagedLanes  stagedBillingLanes
 	recoveryScan usageBillingRecoveryScan
@@ -42,7 +43,7 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 }
 
 // ApplyUsage settles a gateway request through the upstream deduplication tables.
-// The canonical usage row is committed with the debit so synchronous receipts
+// The canonical usage row is committed with the debit or its durable intent so receipts
 // and retries observe the same amount, including after a lost response.
 func (r *usageBillingRepository) ApplyUsage(ctx context.Context, cmd *service.UsageBillingCommand, usage *service.UsageLog) (*service.UsageBillingRecovery, error) {
 	if cmd == nil || usage == nil || r == nil || r.db == nil {
@@ -90,10 +91,16 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 		}
 		return result, canonical, err
 	}
+	if r.mergeUsers[cmd.UserID] && canQueueBalance(cmd, usage) {
+		result.BalanceQueued, err = enqueueBalanceSettlement(ctx, tx, cmd)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := r.applyUsageBillingEffects(ctx, tx, cmd, result); err != nil {
 		return nil, nil, err
 	}
-	if err := insertUsageBillingQuote(ctx, tx, cmd); err != nil {
+	if err := writeUsageBillingQuote(ctx, tx, cmd, result.BalanceQueued); err != nil {
 		return nil, nil, err
 	}
 	if usage != nil {
@@ -115,6 +122,10 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 }
 
 func insertUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) error {
+	return writeUsageBillingQuote(ctx, tx, cmd, false)
+}
+
+func writeUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, queued bool) error {
 	if err := insertAgentSettlement(ctx, tx, cmd); err != nil {
 		return err
 	}
@@ -133,7 +144,7 @@ func insertUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.Usage
 	// Both callers have already applied the normalized command's effects in tx.
 	// Quota-only, subscription and legacy quotes carry no wallet-debit evidence.
 	var payer, debit any
-	if cmd.BalanceCost > 0 {
+	if cmd.BalanceCost > 0 && !queued {
 		debit = cmd.BalanceCost
 		if cmd.TeamID == nil {
 			payer = cmd.UserID
@@ -330,7 +341,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		if err := applyTeamBilling(ctx, tx, cmd, result); err != nil {
 			return err
 		}
-	} else if cmd.BalanceCost > 0 {
+	} else if cmd.BalanceCost > 0 && !result.BalanceQueued {
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err
@@ -368,7 +379,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 		result.PlatformQuotaApplied = true
 	}
-	if cmd.TeamID == nil && cmd.BalanceCost > 0 {
+	if cmd.TeamID == nil && cmd.BalanceCost > 0 && !result.BalanceQueued {
 		if err := advanceAutoCreditAfterDebit(ctx, tx, cmd, result); err != nil {
 			return err
 		}

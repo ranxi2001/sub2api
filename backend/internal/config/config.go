@@ -1026,7 +1026,9 @@ func normalizeProxyProbeURLs(targets []ProbeURLConfig) ([]ProbeURLConfig, error)
 }
 
 type BillingConfig struct {
-	CircuitBreaker CircuitBreakerConfig `mapstructure:"circuit_breaker"`
+	BalanceMergeSettlementEnabled bool                 `mapstructure:"balance_merge_settlement_enabled"`
+	BalanceMergeSettlementUserIDs []int64              `mapstructure:"balance_merge_settlement_user_ids"`
+	CircuitBreaker                CircuitBreakerConfig `mapstructure:"circuit_breaker"`
 	// MinimumBalanceReserve is the conservative preflight floor for balance billing.
 	// Requests in balance mode are rejected when the cached balance is below this
 	// amount, even if it is still positive. Set to 0 to keep the legacy balance > 0 gate.
@@ -2593,6 +2595,8 @@ func setDefaults() {
 	viper.SetDefault("billing.circuit_breaker.reset_timeout_seconds", 30)
 	viper.SetDefault("billing.circuit_breaker.half_open_requests", 3)
 	viper.SetDefault("billing.minimum_balance_reserve", 0.000001)
+	viper.SetDefault("billing.balance_merge_settlement_enabled", false)
+	viper.SetDefault("billing.balance_merge_settlement_user_ids", []int64{})
 	viper.SetDefault("billing.user_platform_quota_cache_ttl_seconds", 86400)
 	viper.SetDefault("billing.user_platform_quota_sentinel_ttl_seconds", 3600)
 	viper.SetDefault("billing.inflight_reservation.enabled", true)
@@ -3651,6 +3655,14 @@ func (c *Config) Validate() error {
 	}
 	if c.Billing.MinimumBalanceReserve < 0 {
 		return fmt.Errorf("billing.minimum_balance_reserve must be non-negative")
+	}
+	if c.Billing.BalanceMergeSettlementEnabled && len(c.Billing.BalanceMergeSettlementUserIDs) == 0 {
+		return fmt.Errorf("billing.balance_merge_settlement_enabled requires explicit user IDs")
+	}
+	for _, id := range c.Billing.BalanceMergeSettlementUserIDs {
+		if id <= 0 {
+			return fmt.Errorf("billing.balance_merge_settlement_user_ids must be positive")
+		}
 	}
 	if epoch := c.Billing.InflightReservation.AggregationEpoch; len(epoch) > 64 || strings.IndexFunc(epoch, func(r rune) bool {
 		return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", r)

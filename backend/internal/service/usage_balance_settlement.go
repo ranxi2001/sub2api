@@ -1,0 +1,115 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+)
+
+const BalanceSettlementBatchSize = 256
+const balanceSettlementPoll = 250 * time.Millisecond
+
+type BalanceSettlementBatch struct {
+	Results            []BalanceSettlementResult
+	Selected, Deferred int
+	OldestAgeSeconds   float64
+}
+
+type BalanceSettlementResult struct {
+	UserID             int64
+	Amount, NewBalance float64
+	Notify             bool
+	LastKey            UsageBillingEventKey
+}
+
+type balanceSettlementStore interface {
+	EnableBalanceMerge(map[int64]bool)
+	EffectiveBillingBalance(context.Context, int64) (float64, error)
+	FlushBalanceSettlements(context.Context) (BalanceSettlementBatch, error)
+}
+
+type balanceSettlements struct {
+	users map[int64]bool
+	store balanceSettlementStore
+}
+
+// Only the pool that owns a consumer enables the write path. A configured list
+// with the switch off is drain-only, including on a restart.
+func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg *config.Config, billing UsageBillingRepository, cache *BillingCacheService) {
+	if cfg == nil || len(cfg.Billing.BalanceMergeSettlementUserIDs) == 0 {
+		return
+	}
+	if lanes, ok := billing.(*upstreamUsageBillingLanes); ok {
+		billing = lanes.repo
+	}
+	store, ok := billing.(balanceSettlementStore)
+	if !ok || cache == nil {
+		slog.Error("billing balance merge unavailable, keeping synchronous settlement")
+		return
+	}
+	users := make(map[int64]bool)
+	for _, id := range cfg.Billing.BalanceMergeSettlementUserIDs {
+		users[id] = true
+	}
+	cache.settlements = &balanceSettlements{users: users, store: store}
+	if cfg.Billing.BalanceMergeSettlementEnabled {
+		store.EnableBalanceMerge(users)
+	}
+	p.lifecycleWg.Add(1)
+	go func() {
+		defer p.lifecycleWg.Done()
+		timer := time.NewTimer(0)
+		defer timer.Stop()
+		var lastWarning time.Time
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				cycle, cancel := context.WithTimeout(ctx, 4*time.Second)
+				batch, err := store.FlushBalanceSettlements(cycle)
+				// Align polling across gateways. The transaction lock elects one
+				// writer per overlapping poll, without a long-lived SQL connection.
+				next := time.Now().Truncate(balanceSettlementPoll).Add(balanceSettlementPoll)
+				if err == nil && batch.Selected == BalanceSettlementBatchSize {
+					// Drain immediately. Never switch every hot request to a synchronous debit.
+					next = time.Now()
+				}
+				if ctx.Err() == nil && time.Since(lastWarning) >= 10*time.Second {
+					if err != nil {
+						// Driver messages can contain row values. Keep payloads out of logs.
+						slog.Error("billing balance settlement transaction failed", "error_type", fmt.Sprintf("%T", err))
+						lastWarning = time.Now()
+					} else if batch.Deferred > 0 || batch.OldestAgeSeconds >= 5 {
+						slog.Warn("billing balance settlement lag", "retried", batch.Deferred, "age_seconds", batch.OldestAgeSeconds)
+						lastWarning = time.Now()
+					}
+				}
+				for _, result := range batch.Results {
+					cache.afterBalanceSettlement(cycle, result)
+				}
+				cancel()
+				timer.Reset(time.Until(next))
+			}
+		}
+	}()
+}
+
+// These post-commit actions are best effort. A cache or notification failure
+// cannot re-enqueue a monetary event.
+func (s *BillingCacheService) afterBalanceSettlement(ctx context.Context, result BalanceSettlementResult) {
+	_ = s.InvalidateUserBalance(ctx, result.UserID)
+	notifier, ok := s.balanceRejectionNotifier.(*BalanceNotifyService)
+	if !result.Notify || !ok || notifier == nil || s.userRepo == nil {
+		return
+	}
+	user, err := s.userRepo.GetByID(ctx, result.UserID)
+	if err != nil {
+		return
+	}
+	key := balanceNotifyDeductionKey(result.LastKey.APIKeyID, result.LastKey.RequestID)
+	notifier.CheckBalanceAfterDeductionWithKey(ctx, user, result.NewBalance+result.Amount, result.Amount, key)
+}

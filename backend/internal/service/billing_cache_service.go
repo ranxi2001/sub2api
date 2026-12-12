@@ -106,6 +106,7 @@ type subscriptionCacheInvalidationPubSub interface {
 // BillingCacheService 计费缓存服务
 // 负责余额和订阅数据的缓存管理，提供高性能的计费资格检查
 type BillingCacheService struct {
+	settlements              *balanceSettlements
 	teamRepo                 TeamRuntimeRepository
 	autoCredit               AutoCreditRepository
 	autoCreditStop           chan struct{}
@@ -328,6 +329,9 @@ func (s *BillingCacheService) GetUserBalance(ctx context.Context, userID int64) 
 			return 0, ErrServiceUnavailable
 		}
 		return s.teamRepo.TeamBalance(ctx, -userID)
+	}
+	if s.settlements != nil && s.settlements.users[userID] {
+		return s.settlements.store.EffectiveBillingBalance(ctx, userID)
 	}
 	if s.autoCredit != nil {
 		balance, err := s.autoCredit.CreditUserBalance(ctx, userID)
@@ -1092,7 +1096,14 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, user 
 			if recoveryErr != nil {
 				return ErrBillingServiceUnavailable.WithCause(recoveryErr)
 			}
-			if fresh.IsActive() && !s.balanceBelowEligibilityThreshold(fresh.Balance) {
+			available := fresh.Balance
+			if s.settlements != nil && s.settlements.users[userID] {
+				available, recoveryErr = s.GetUserBalance(ctx, userID)
+				if recoveryErr != nil {
+					return ErrBillingServiceUnavailable.WithCause(recoveryErr)
+				}
+			}
+			if fresh.IsActive() && !s.balanceBelowEligibilityThreshold(available) {
 				return nil
 			}
 		}
