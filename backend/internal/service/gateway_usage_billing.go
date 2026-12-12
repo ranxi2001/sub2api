@@ -447,6 +447,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return true, nil
 	}
 
+	recordWalletDebitAttempt(cmd, usageLog)
 	billingCtx, cancel := detachedBillingContext(ctx)
 	defer cancel()
 

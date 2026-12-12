@@ -1,0 +1,50 @@
+name: RPM debit observation build
+on:
+  push:
+    branches: ['hotfix/rpm-debit-evidence-20261213']
+permissions:
+  contents: read
+jobs:
+  binary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build the embedded frontend
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend run build
+      - name: Build and verify the RPM binary
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          mkdir -p ../artifact
+          CGO_ENABLED=0 go build -trimpath -tags embed -ldflags "-s -w -X main.Commit=$GITHUB_SHA -X main.Date=$(date -u +%FT%TZ) -X main.BuildType=trial" -o ../artifact/sub2api ./cmd/server
+          cd ../artifact
+          ./sub2api --version 2>&1 | grep -F "(commit: $GITHUB_SHA,"
+          sha256sum sub2api > SHA256SUMS
+          git rev-parse HEAD > SOURCE_COMMIT
+          git rev-parse 'HEAD^{tree}' > SOURCE_TREE
+      - name: Check wallet billing paths
+        working-directory: backend
+        run: go test -tags unit ./internal/service -run 'Test(ApplyUsageBilling|UsageBillingCommand|WalletDebitObservation)' -count=1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm-debit-observation-linux-amd64
+          path: artifact/
+          retention-days: 3
+          if-no-files-found: error
