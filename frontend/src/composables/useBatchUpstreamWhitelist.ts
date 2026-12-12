@@ -8,10 +8,18 @@ export interface WhitelistRow {
   detail?: 'empty' | 'account_policy' | 'account_changed' | 'unverified_catalog' | 'unknown'
 }
 
-export function useBatchUpstreamWhitelist(scope: () => number | null, selection: () => number[], onSaved: () => void) {
+type Summary = Record<'saved' | 'unchanged' | 'failed' | 'stopped', number>
+
+export function useBatchUpstreamWhitelist(
+  scope: () => number | null,
+  dialogOpen: () => boolean,
+  selection: () => number[],
+  onComplete: (summary: Summary, changed: boolean) => void
+) {
   const ids = ref<number[]>([])
   const rows = ref<WhitelistRow[]>([])
   const busy = ref(false)
+  const startedInDialog = ref(false)
   let session = 0
   let stopped = false
 
@@ -22,27 +30,42 @@ export function useBatchUpstreamWhitelist(scope: () => number | null, selection:
     }
   }
 
-  function leave() {
+  function retire() {
     stop()
     session++
     rows.value = []
     ids.value = []
   }
 
-  // Watch only the dialog/identity. A table reload must not replace this selection.
-  watch(scope, user => {
-    leave()
-    if (user != null) ids.value = [...selection()]
+  // Closing the dialog leaves submitted and queued work with the current accounts page.
+  watch(scope, retire, { flush: 'sync' })
+  onBeforeUnmount(retire)
+
+  // A table reload must not replace the dialog's selection.
+  watch([scope, dialogOpen], ([user, open]) => {
+    ids.value = user != null && open ? [...selection()] : []
+    startedInDialog.value = false
   }, { immediate: true })
-  onBeforeUnmount(leave)
+
+  const visibleRows = computed(() => {
+    const selected = new Set(ids.value)
+    return rows.value.length === ids.value.length && rows.value.every(row => selected.has(row.id))
+      ? rows.value
+      : []
+  })
 
   const valid = computed(() => ids.value.length > 0 &&
     ids.value.every(id => Number.isSafeInteger(id) && id > 0) && new Set(ids.value).size === ids.value.length)
 
+  const canStart = computed(() => valid.value && !startedInDialog.value)
+
   async function run(retry: boolean) {
-    if (scope() == null || !valid.value || busy.value) return
-    if (!retry && rows.value.length) return
-    if (!retry) rows.value = ids.value.map(id => ({ id, state: 'pending' }))
+    if (scope() == null || !dialogOpen() || !valid.value || busy.value) return
+    if (retry ? !visibleRows.value.length : !canStart.value) return
+    if (!retry) {
+      startedInDialog.value = true
+      rows.value = ids.value.map(id => ({ id, state: 'pending' }))
+    }
     const queue = rows.value.filter(row => row.state === (retry ? 'failed' : 'pending'))
     if (!queue.length) return
     for (const row of queue) {
@@ -52,7 +75,6 @@ export function useBatchUpstreamWhitelist(scope: () => number | null, selection:
     const current = session
     const adminId = scope()
     let next = 0
-    let changed = false
     stopped = false
     busy.value = true
     async function worker() {
@@ -64,7 +86,6 @@ export function useBatchUpstreamWhitelist(scope: () => number | null, selection:
           if (current !== session) continue
           if (result.applied && !result.skipped) {
             row.state = result.changed ? 'saved' : 'unchanged'
-            changed ||= !!result.changed
           } else {
             row.state = 'failed'
             const reason = result.skipped
@@ -81,10 +102,15 @@ export function useBatchUpstreamWhitelist(scope: () => number | null, selection:
     try {
       await Promise.all([worker(), worker()])
     } finally {
-      // Closing retires the rows but keeps the lock until submitted writes settle.
       busy.value = false
-      if (current === session && changed) onSaved()
+      if (current === session && scope() === adminId) {
+        const summary: Summary = { saved: 0, unchanged: 0, failed: 0, stopped: 0 }
+        for (const row of rows.value) {
+          if (row.state !== 'pending' && row.state !== 'submitted') summary[row.state]++
+        }
+        onComplete(summary, queue.some(row => row.state === 'saved'))
+      }
     }
   }
-  return { rows, busy, valid, stop, run, leave }
+  return { rows: visibleRows, busy, canStart, stop, run }
 }

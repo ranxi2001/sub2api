@@ -63,7 +63,7 @@ func (u *whitelistTransport) DoWithTLS(req *http.Request, proxy string, id int64
 	body, status := "{}", http.StatusOK
 	if req.URL.Host != "models.dev" {
 		require.Equal(u.t, http.MethodGet, req.Method)
-		require.Equal(u.t, fmt.Sprintf("https://up-%d.example/v1/models", id), req.URL.String())
+		require.Equal(u.t, fmt.Sprintf("https://up-%d.example/v1/models?client_version=%s&format=codex", id, service.CodexCanonicalClientVersion()), req.URL.String())
 		require.Equal(u.t, fmt.Sprintf("Bearer fixture-%d", id), req.Header.Get("Authorization"))
 		require.Equal(u.t, fmt.Sprintf("http://proxy-%d.example:80", id), proxy)
 		u.lookups = append(u.lookups, id)

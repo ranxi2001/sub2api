@@ -1357,7 +1357,37 @@ func (s *AccountTestService) buildOpenAIUpstreamModelsRequest(ctx context.Contex
 	if account.IsOpenAIOAuth() {
 		return s.buildOpenAIOAuthUpstreamModelsRequest(ctx, account)
 	}
-	return buildOpenAIAPIKeyModelsRequest(ctx, account, s.validateUpstreamBaseURL)
+	// Codex content negotiation is specific to OpenAI API-key providers. Other
+	// OpenAI-compatible platforms reuse this builder for ordinary /v1/models
+	// discovery and must not receive Codex-only query parameters or headers.
+	if account.Platform != PlatformOpenAI || isOpenCodeZenBaseURL(account.GetOpenAIFormatBaseURL()) {
+		return buildOpenAIAPIKeyModelsRequest(ctx, account, s.validateUpstreamBaseURL)
+	}
+	return buildOpenAIAPIKeyCodexModelsRequest(ctx, account, s.validateUpstreamBaseURL)
+}
+
+func isOpenCodeZenBaseURL(raw string) bool {
+	return modelRegistryHostname(raw) == "opencode.ai"
+}
+
+// buildOpenAIAPIKeyCodexModelsRequest is used by administrator model sync.
+// OpenAI-compatible providers may expose a richer Codex manifest when the
+// caller negotiates the Codex representation; keep this separate from the
+// ordinary /v1/models request used by OpenAI list compatibility endpoints.
+func buildOpenAIAPIKeyCodexModelsRequest(ctx context.Context, account *Account, validateBaseURL func(string) (string, error)) (*http.Request, error) {
+	req, err := buildOpenAIAPIKeyModelsRequest(ctx, account, validateBaseURL)
+	if err != nil {
+		return nil, err
+	}
+	query := req.URL.Query()
+	query.Set("client_version", CodexCanonicalClientVersion())
+	query.Set("format", "codex")
+	req.URL.RawQuery = query.Encode()
+	identity := resolveCodexOutboundIdentity("")
+	req.Header.Set("Originator", identity.originator)
+	req.Header.Set("User-Agent", identity.userAgent)
+	req.Header.Set("Version", identity.version)
+	return req, nil
 }
 
 // buildOpenAIAPIKeyModelsRequest is shared by admin discovery and public model

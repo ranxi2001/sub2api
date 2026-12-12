@@ -43,7 +43,7 @@ type batchWhitelistHTTP struct {
 
 func (u *batchWhitelistHTTP) Do(req *http.Request, _ string, id int64, _ int) (*http.Response, error) {
 	require.Equal(u.t, http.MethodGet, req.Method)
-	require.Equal(u.t, fmt.Sprintf("https://up-%d.example/v1/models", id), req.URL.String())
+	require.Equal(u.t, fmt.Sprintf("https://up-%d.example/v1/models?client_version=%s&format=codex", id, service.CodexCanonicalClientVersion()), req.URL.String())
 	body := fmt.Sprintf(`{"data":[{"id":"live-%d"}]}`, id)
 	code := 200
 	if id == u.failID {

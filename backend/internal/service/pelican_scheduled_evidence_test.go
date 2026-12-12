@@ -14,7 +14,7 @@ import (
 )
 
 func TestPelicanScheduledActualPromptMatchesSentPayload(t *testing.T) {
-	for _, mode := range []string{"custom", "", PelicanPromptModeRandom} {
+	for _, mode := range []string{"custom", "", PelicanPromptModeRandom, "configured"} {
 		for _, refused := range []bool{false, true} {
 			name := mode
 			if mode == "" {
@@ -30,12 +30,18 @@ func TestPelicanScheduledActualPromptMatchesSentPayload(t *testing.T) {
 					upstream.refusal = "fixture-refusal"
 				}
 				answers := pelicanClaudeTestService(account, upstream)
+				store := &testPelicanBank{}
+				answers.pelicanBank = store
 				plans, results := &pelicanPlanRepo{}, &pelicanResults{}
-				runner := &ScheduledTestRunnerService{planRepo: plans, scheduledSvc: NewScheduledTestService(plans, results), runPelican: answers.RunPelicanBackground}
+				runner := &ScheduledTestRunnerService{planRepo: plans, scheduledSvc: NewScheduledTestService(plans, results), accountTestSvc: answers, runPelican: answers.RunPelicanBackground}
 				plan := pelicanPlan()
 				plan.AccountID, plan.ModelID = account.ID, "claude-opus-5-5"
 				plan.PelicanConfig.ParallelCount = 1
 				plan.PelicanConfig.PromptMode = mode
+				if mode == "configured" {
+					plan.PelicanConfig.PromptMode = PelicanPromptModeRandom
+					store.bank = &PelicanQuestionBank{Revision: 7, Questions: []PelicanQuestionEntry{{ID: "fish", Prompt: "draw a fish"}}}
+				}
 				plan.PelicanConfig.ActualPrompt = "untrusted client evidence"
 				original := plan.PelicanConfig
 				require.True(t, runner.runPelicanPlan(context.Background(), plan))
@@ -54,7 +60,10 @@ func TestPelicanScheduledActualPromptMatchesSentPayload(t *testing.T) {
 					require.Equal(t, "success", saved.Status)
 					require.Equal(t, pelicanClaudeTestHTML, saved.ResponseText)
 				}
-				if mode == PelicanPromptModeRandom {
+				if mode == "configured" {
+					require.Equal(t, "draw a fish\n\n"+PelicanDeliveryContract, sent)
+					require.Equal(t, "svg-motion-admin-v7", saved.PelicanConfig.PelicanQuestion.Version)
+				} else if mode == PelicanPromptModeRandom {
 					require.NotNil(t, saved.PelicanConfig.PelicanQuestion)
 					require.Equal(t, PelicanQuestionBankVersion, saved.PelicanConfig.PelicanQuestion.Version)
 					require.Len(t, saved.PelicanConfig.PelicanQuestion.Criteria, 4)

@@ -7,6 +7,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import BulkEditAccountModal from '../BulkEditAccountModal.vue'
 import { apiClient } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 import { i18n, loadLocaleMessages } from '@/i18n'
 
 const adapter = apiClient.defaults.adapter
@@ -61,13 +62,17 @@ afterEach(() => {
 describe('batch upstream whitelist', () => {
   it('submits each selected ID separately and reports each committed result', async () => {
     const w = fixture([41, 42], async id => applied(id))
-    await w.get('#bulk-edit-model-restriction-enabled').setValue(true)
-    expect(w.find(start).exists(), 'selected accounts need a per-account upstream action').toBe(true)
-    await w.get(start).trigger('click')
+    const checkbox = w.get<HTMLInputElement>('#bulk-edit-model-restriction-enabled')
+    const action = w.get(start)
+    expect(action.element.compareDocumentPosition(checkbox.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(action.element.closest('section')?.contains(checkbox.element)).toBe(false)
+    expect(checkbox.element.checked).toBe(false)
+    await action.trigger('click')
     await flushPromises()
     expect(calls).toEqual([41, 42])
     for (const id of calls) expect(w.get(row(id)).text()).toContain('Saved')
-    expect(w.get<HTMLInputElement>('#bulk-edit-model-restriction-enabled').element.checked).toBe(false)
+    expect(checkbox.element.checked).toBe(false)
+    expect(bulkWrites).toEqual([])
   })
 
   it('bounds work to two, rejects reentry and stops only queued accounts', async () => {
@@ -145,25 +150,61 @@ describe('batch upstream whitelist', () => {
     expect(w.get(row(74)).text()).toContain('Saved')
   })
 
-  it('closing stops launches and drains submitted writes before reopening for different IDs', async () => {
+  it('keeps syncing the original accounts after closing and reports the result without a form update', async () => {
+    const releases = new Map<number, () => void>()
+    const w = fixture([41, 42, 43], async id => {
+      if (id < 50) await new Promise<void>(done => releases.set(id, done))
+      return id === 43 ? { models: [], skipped: 'empty' } : applied(id)
+    })
+    await w.get(start).trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([41, 42])
+    await w.get('button[aria-label="Close modal"]').trigger('click')
+    expect(w.emitted('close')).toHaveLength(1)
+    await w.setProps({ show: false, accountIds: [82] })
+    releases.get(41)!()
+    await flushPromises()
+    expect(calls).toEqual([41, 42, 43])
+
+    await w.setProps({ show: true })
+    expect(w.get(start).attributes('disabled')).toBeDefined()
+    expect(w.find(row(41)).exists()).toBe(false)
+    await w.setProps({ show: false })
+    releases.get(42)!()
+    releases.get(43)!()
+    await flushPromises()
+    expect(w.emitted('whitelistsSaved')).toHaveLength(1)
+    expect(useAppStore().toasts.at(-1)).toMatchObject({ type: 'warning', message: expect.stringContaining('Failed: 1') })
+    expect(bulkWrites).toEqual([])
+
+    await w.setProps({ accountIds: [41, 42, 43], show: true })
+    expect(w.get(row(41)).text()).toContain('Saved')
+    expect(w.get(row(43)).text()).toContain('Failed')
+    expect(w.find('[data-testid="batch-upstream-retry"]').exists()).toBe(true)
+    await w.setProps({ show: false })
+    await w.setProps({ accountIds: [82], show: true })
+    await w.get(start).trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([41, 42, 43, 82])
+    expect(w.get(row(82)).text()).toContain('Saved')
+  })
+
+  it('does not launch queued accounts or publish results after the admin changes', async () => {
     const releases: (() => void)[] = []
-    const w = fixture([41,42,43], async id => {
-      if (id < 50) await new Promise<void>(done => releases.push(done))
+    const w = fixture([41, 42, 43], async id => {
+      await new Promise<void>(done => releases.push(done))
       return applied(id)
     })
     await w.get(start).trigger('click')
     await flushPromises()
-    await w.setProps({show:false})
-    await w.setProps({accountIds:[82],show:true})
-    expect(w.get(start).attributes('disabled')).toBeDefined()
+    await w.setProps({ show: false })
+    const auth = useAuthStore()
+    auth.user = { id: 18, role: 'admin' } as typeof auth.user
     releases.forEach(done => done())
     await flushPromises()
-    expect(calls).toEqual([41,42])
-    expect(w.find(row(41)).exists()).toBe(false)
-    await w.get(start).trigger('click')
-    await flushPromises()
-    expect(calls).toEqual([41,42,82])
-    expect(w.get(row(82)).text()).toContain('Saved')
+    expect(calls).toEqual([41, 42])
+    expect(w.emitted('whitelistsSaved')).toBeUndefined()
+    expect(useAppStore().toasts).toEqual([])
   })
 
   it.each([[0],[-1],[1.5],[41,41],[]])('rejects invalid selected IDs (%j)', async (...ids) => {

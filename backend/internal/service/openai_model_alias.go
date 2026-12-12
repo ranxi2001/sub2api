@@ -27,7 +27,7 @@ func normalizeKnownOpenAICodexModel(model string) string {
 	if normalized == "" {
 		return ""
 	}
-	if base := openai.GPT63ModelID(normalized); base != "" {
+	if base := normalizeOpenAIGPT63Model(normalized); base != "" {
 		return base
 	}
 	if base := normalizeOpenAIGPT62Model(normalized); base != "" {
@@ -101,6 +101,12 @@ func normalizeKnownOpenAICodexModel(model string) string {
 	default:
 		return ""
 	}
+}
+
+// normalizeOpenAIGPT63Model keeps the published GPT-6.3 Astra model distinct
+// while allowing the effort, compact, and dated suffixes used by Codex clients.
+func normalizeOpenAIGPT63Model(model string) string {
+	return openai.GPT63ModelID(model)
 }
 
 // normalizeOpenAIGPT62Model keeps the three 6.2 models distinct, including Pro.

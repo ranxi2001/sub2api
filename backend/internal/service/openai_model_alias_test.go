@@ -12,6 +12,15 @@ func TestNormalizeKnownOpenAICodexModelGPT6Astra(t *testing.T) {
 	}
 }
 
+func TestNormalizeKnownOpenAICodexModelGPT63Astra(t *testing.T) {
+	for _, model := range []string{
+		"gpt-6.3-astra", "openai/gpt-6.3-astra", "GPT_6.3_ASTRA",
+		"gpt-6.3-astra-max", "gpt-6.3-astra-openai-compact", "gpt-6.3-astra-2026-12-11",
+	} {
+		require.Equal(t, "gpt-6.3-astra", normalizeKnownOpenAICodexModel(model), model)
+	}
+}
+
 func TestNormalizeKnownOpenAICodexModel_BareGPT56RoutesToSol(t *testing.T) {
 	tests := map[string]string{
 		"gpt-5.6":            "gpt-5.6-sol",

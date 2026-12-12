@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/stretchr/testify/require"
 )
 
@@ -385,8 +386,11 @@ func TestBuildUpstreamModelsRequestsForAPIKeyAccounts(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "https://openai.example.com/v1/models", openAIReq.URL.String())
+	require.Equal(t, "https://openai.example.com/v1/models?client_version="+CodexCanonicalClientVersion()+"&format=codex", openAIReq.URL.String())
 	require.Equal(t, "Bearer openai-key", openAIReq.Header.Get("Authorization"))
+	require.Equal(t, openai.CodexDefaultOriginator, openAIReq.Header.Get("Originator"))
+	require.Equal(t, CodexCanonicalUserAgent(), openAIReq.Header.Get("User-Agent"))
+	require.Equal(t, CodexCanonicalClientVersion(), openAIReq.Header.Get("Version"))
 
 	grokReq, err := svc.buildUpstreamModelsRequest(ctx, &Account{
 		Platform: PlatformGrok,
@@ -516,8 +520,64 @@ func TestFetchUpstreamSupportedModelsParsesOpenAIResponse(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"gpt-5", "o3"}, models)
-	require.Equal(t, "https://openai.example.com/v1/models", upstream.lastReq.URL.String())
+	require.Equal(t, "https://openai.example.com/v1/models?client_version="+CodexCanonicalClientVersion()+"&format=codex", upstream.lastReq.URL.String())
 	require.Equal(t, "Bearer openai-key", upstream.lastReq.Header.Get("Authorization"))
+}
+
+func TestSyncUpstreamModelCatalogUsesCodexManifestAndPreservesAliasTargetMetadata(t *testing.T) {
+	upstream := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body: io.NopCloser(strings.NewReader(`{"models":[{
+			"slug":"gpt-6.2-astra",
+			"display_name":"GPT-6.2 Astra",
+			"description":"Codex Astra target fixture",
+			"reasoning":true,
+			"default_reasoning_level":"medium",
+			"supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}],
+			"input_modalities":["text","image"],
+			"context_window":1200000,
+			"max_context_window":1200000,
+			"model_messages":{"instructions_template":"fixture"},
+			"multi_agent_version":"v2",
+			"multi_agent_reasoning_effort":"xhigh"
+		}]}`)),
+	}}
+	repo := &upstreamModelMetadataRepoStub{}
+	svc := &AccountTestService{accountRepo: repo, httpUpstream: upstream, cfg: upstreamModelSyncTestConfig()}
+	account := &Account{
+		ID:       111,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key":       "sk-fixture",
+			"base_url":      "https://provider.example/v1",
+			"model_mapping": map[string]any{"gpt-6.3-astra": "gpt-6.2-astra"},
+		},
+	}
+
+	catalog, err := svc.SyncUpstreamModelCatalog(context.Background(), account)
+	require.NoError(t, err)
+	require.Equal(t, []string{"gpt-6.2-astra"}, catalog.Models)
+	require.Equal(t, "https://provider.example/v1/models?client_version="+CodexCanonicalClientVersion()+"&format=codex", upstream.lastReq.URL.String())
+
+	metadata := catalog.Metadata["gpt-6.2-astra"]
+	require.Equal(t, "GPT-6.2 Astra", metadata.DisplayName)
+	require.Equal(t, "Codex Astra target fixture", metadata.Description)
+	require.NotNil(t, metadata.Reasoning)
+	require.True(t, *metadata.Reasoning)
+	require.Equal(t, []string{"low", "medium", "high"}, metadata.SupportedReasoningLevels)
+	require.Equal(t, []string{"text", "image"}, metadata.InputModalities)
+	require.Equal(t, int64(1_200_000), metadata.ContextWindow)
+	require.Equal(t, int64(1_200_000), metadata.MaxContextWindow)
+	require.Contains(t, metadata.CodexToolCapabilities, "multi_agent_version")
+	require.Contains(t, metadata.CodexToolCapabilities, "multi_agent_reasoning_effort")
+
+	var snapshot UpstreamModelMetadataSnapshot
+	encoded, err := json.Marshal(repo.updates[UpstreamModelMetadataExtraKey])
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(encoded, &snapshot))
+	require.Equal(t, metadata, snapshot.Models["gpt-6.2-astra"])
 }
 
 // Scenario: ID-only 模型列表从 Models.dev 补齐能力。
@@ -657,7 +717,7 @@ func TestSyncUpstreamModelCatalogUsesConfiguredModelsWhenListEndpointUnsupported
 	require.Equal(t, []string{"glm-5.3"}, catalog.Models)
 	require.Empty(t, catalog.Warnings)
 	require.Len(t, upstream.requests, 2)
-	require.Equal(t, "https://provider.example/v1/models", upstream.requests[0].URL.String())
+	require.Equal(t, "https://provider.example/v1/models?client_version="+CodexCanonicalClientVersion()+"&format=codex", upstream.requests[0].URL.String())
 	require.Equal(t, modelsDevRegistryURL, upstream.requests[1].URL.String())
 	metadata := catalog.Metadata["glm-5.3"]
 	require.Equal(t, []string{"low", "medium", "high"}, metadata.SupportedReasoningLevels)
