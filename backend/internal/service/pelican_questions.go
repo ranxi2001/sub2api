@@ -1,12 +1,16 @@
 package service
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"strings"
+	"time"
+
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 const PelicanQuestionBankVersion = "svg-motion-v1"
@@ -38,31 +42,54 @@ var pelicanQuestionBank = []pelicanQuestionTask{
 	{"otter-scooter", "水獭骑双轮滑板车：画出圆耳和长尾、踏板和车把，一脚站立、另一脚蹬地后收回，背景石块向后移动。", []string{"圆耳与长尾清晰可辨", "两轮、踏板及车把结构完整", "车轮转动与单腿蹬地收回连续协调", "石块向后移动，角色保持在画面内"}},
 }
 
-// A scheduled round is the nominal due time, not the worker start time or
-// account ID. Replicas and delayed workers therefore select the same task.
-func pelicanQuestionIndex(roundID string, size int) int {
-	digest := sha256.Sum256([]byte(PelicanQuestionBankVersion + ":" + roundID))
+func builtinPelicanQuestionBank() *PelicanQuestionBank {
+	entries := make([]PelicanQuestionEntry, len(pelicanQuestionBank))
+	for i, task := range pelicanQuestionBank {
+		entries[i] = PelicanQuestionEntry{
+			ID:       task.id,
+			Prompt:   "创建一个独立 HTML，使用内联 SVG 绘制循环的 2D 动画。" + task.task + "不得使用外部资源。",
+			Criteria: append([]string(nil), task.criteria...),
+		}
+	}
+	return &PelicanQuestionBank{Questions: entries}
+}
+
+// Read before acquiring a lease so a storage failure can be retried next tick.
+// Custom prompts and non-SVG probes never need a bank.
+func (s *AccountTestService) pelicanBankForPlan(ctx context.Context, cfg *PelicanTestConfig, due time.Time) (*PelicanQuestionBank, error) {
+	if cfg == nil || cfg.PromptMode != PelicanPromptModeRandom {
+		return nil, nil
+	}
+	return s.PelicanQuestionBank(ctx, due)
+}
+
+func pelicanQuestionIndex(version, roundID string, size int) int {
+	digest := sha256.Sum256([]byte(version + ":" + roundID))
 	return int(binary.BigEndian.Uint64(digest[:8]) % uint64(size))
 }
 
 // selectIndex is injectable for deterministic multi-round tests.
-func freezePelicanQuestion(cfg *PelicanTestConfig, roundID string, selectIndex func(int) int) *PelicanTestConfig {
+func (bank *PelicanQuestionBank) freeze(cfg *PelicanTestConfig, roundID string, selectIndex func(int) int) *PelicanTestConfig {
 	if cfg == nil {
 		return nil
 	}
 	snapshot := *cfg
 	snapshot.PelicanQuestion = nil
 	if cfg.PromptMode == PelicanPromptModeRandom {
-		index := pelicanQuestionIndex(roundID, len(pelicanQuestionBank))
-		if selectIndex != nil {
-			index = selectIndex(len(pelicanQuestionBank))
+		version, source := PelicanQuestionBankVersion, "builtin:svg-motion"
+		if bank.Revision > 0 {
+			version, source = fmt.Sprintf("svg-motion-admin-v%d", bank.Revision), "admin:svg-motion"
 		}
-		task := pelicanQuestionBank[index]
-		snapshot.Prompt = "创建一个独立 HTML，使用内联 SVG 绘制循环的 2D 动画。" + task.task + "不得使用外部资源。"
+		index := pelicanQuestionIndex(version, roundID, len(bank.Questions))
+		if selectIndex != nil {
+			index = selectIndex(len(bank.Questions))
+		}
+		task := bank.Questions[index]
+		snapshot.Prompt = task.Prompt
 		snapshot.PelicanQuestion = &PelicanQuestion{
-			ID: task.id, Version: PelicanQuestionBankVersion, RoundID: roundID,
-			Source: "builtin:svg-motion", Prompt: snapshot.Prompt,
-			Criteria: append([]string(nil), task.criteria...),
+			ID: task.ID, Version: version, RoundID: roundID,
+			Source: source, Prompt: snapshot.Prompt,
+			Criteria: append([]string{}, task.Criteria...),
 		}
 	}
 	snapshot.ActualPrompt = intelligenceTestPrompt(&snapshot)
@@ -71,26 +98,34 @@ func freezePelicanQuestion(cfg *PelicanTestConfig, roundID string, selectIndex f
 
 // NewPelicanQuestion prepares a manual round without making an upstream call.
 // Clients reuse this snapshot for every account/sample in the comparison.
-func NewPelicanQuestion() (*PelicanTestConfig, error) {
+func (s *AccountTestService) NewPelicanQuestion(ctx context.Context) (*PelicanTestConfig, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
 	}
-	return freezePelicanQuestion(&PelicanTestConfig{QuestionKind: "pelican", PromptMode: PelicanPromptModeRandom}, "manual:"+hex.EncodeToString(nonce[:]), nil), nil
+	bank, err := s.PelicanQuestionBank(ctx, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	return bank.freeze(&PelicanTestConfig{QuestionKind: "pelican", PromptMode: PelicanPromptModeRandom}, "manual:"+hex.EncodeToString(nonce[:]), nil), nil
 }
 
 // ResolveManualPelicanQuestion validates the server-issued identity and rebuilds
-// its rubric; client-supplied prompt/rubric cannot relabel a built-in question.
-func ResolveManualPelicanQuestion(question *PelicanQuestion) (*PelicanTestConfig, error) {
+// its rubric; client-supplied prompt/rubric cannot relabel a question.
+func (s *AccountTestService) ResolveManualPelicanQuestion(ctx context.Context, question *PelicanQuestion) (*PelicanTestConfig, error) {
 	if question == nil || !strings.HasPrefix(question.RoundID, "manual:") || len(question.RoundID) != len("manual:")+32 {
-		return nil, fmt.Errorf("invalid pelican question round")
+		return nil, infraerrors.BadRequest("INVALID_PELICAN_ROUND", "invalid pelican question round")
 	}
 	if _, err := hex.DecodeString(strings.TrimPrefix(question.RoundID, "manual:")); err != nil {
-		return nil, fmt.Errorf("invalid pelican question round")
+		return nil, infraerrors.BadRequest("INVALID_PELICAN_ROUND", "invalid pelican question round")
 	}
-	cfg := freezePelicanQuestion(&PelicanTestConfig{QuestionKind: "pelican", PromptMode: PelicanPromptModeRandom}, question.RoundID, nil)
+	bank, err := s.PelicanQuestionBank(ctx, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	cfg := bank.freeze(&PelicanTestConfig{QuestionKind: "pelican", PromptMode: PelicanPromptModeRandom}, question.RoundID, nil)
 	if question.ID != cfg.PelicanQuestion.ID || question.Version != cfg.PelicanQuestion.Version {
-		return nil, fmt.Errorf("pelican question version or identity changed; start a new round")
+		return nil, infraerrors.BadRequest("PELICAN_QUESTION_STALE", "pelican question version or identity changed; start a new round")
 	}
 	return cfg, nil
 }

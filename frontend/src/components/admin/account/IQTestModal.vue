@@ -632,7 +632,13 @@ async function consumeRun(run: TestRun, signal: AbortSignal, round: ManualRound)
     }),
     signal
   })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  if (!response.ok) {
+    if (round.question && response.status === 400) {
+      const error = await response.json().catch(() => null)
+      if (error?.reason === 'PELICAN_QUESTION_STALE') throw new Error(t('pelicanTests.bank.staleRound'))
+    }
+    throw new Error(`HTTP ${response.status}`)
+  }
   const reader = response.body?.getReader()
   if (!reader) throw new Error(t('admin.accounts.pelicanTest.noResponseBody'))
   const decoder = new TextDecoder()

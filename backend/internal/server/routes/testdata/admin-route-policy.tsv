@@ -481,6 +481,8 @@ POST	/api/v1/admin/pelican-group-tests	write	admin	none	false	true	-
 DELETE	/api/v1/admin/pelican-group-tests/:id	dangerous	admin	none	false	true	-
 PUT	/api/v1/admin/pelican-group-tests/:id	write	admin	none	false	true	-
 POST	/api/v1/admin/pelican-group-tests/:id/run	write	admin	none	false	true	-
+GET	/api/v1/admin/pelican-question-bank	read	admin	none	false	true	-
+PUT	/api/v1/admin/pelican-question-bank	write	admin	none	false	true	-
 DELETE	/api/v1/admin/pelican-showcase/items/:id	dangerous	admin	none	false	true	-
 GET	/api/v1/admin/pelican-showcase/settings	read	admin	none	false	true	-
 PUT	/api/v1/admin/pelican-showcase/settings	write	admin	none	false	true	-

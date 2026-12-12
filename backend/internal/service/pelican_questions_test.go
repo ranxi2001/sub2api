@@ -15,7 +15,7 @@ func TestPelicanQuestionFrozenRounds(t *testing.T) {
 	plan := &PelicanTestConfig{QuestionKind: "pelican", PromptMode: PelicanPromptModeRandom, ParallelCount: 3}
 	for index := range pelicanQuestionBank {
 		calls := 0
-		round := freezePelicanQuestion(plan, "round", func(size int) int {
+		round := builtinPelicanQuestionBank().freeze(plan, "round", func(size int) int {
 			calls++
 			require.Equal(t, len(pelicanQuestionBank), size)
 			return index
@@ -36,23 +36,24 @@ func TestPelicanQuestionFrozenRounds(t *testing.T) {
 	}
 	require.Empty(t, plan.Prompt)
 	require.Nil(t, plan.PelicanQuestion)
-	first := freezePelicanQuestion(plan, "one", func(int) int { return 0 })
-	next := freezePelicanQuestion(plan, "two", func(int) int { return 1 })
+	first := builtinPelicanQuestionBank().freeze(plan, "one", func(int) int { return 0 })
+	next := builtinPelicanQuestionBank().freeze(plan, "two", func(int) int { return 1 })
 	require.NotEqual(t, first.PelicanQuestion.ID, next.PelicanQuestion.ID)
 }
 
 func TestPelicanQuestionLegacyCustomAndManualIdentity(t *testing.T) {
 	for _, mode := range []string{"", "custom"} {
-		cfg := freezePelicanQuestion(&PelicanTestConfig{Prompt: "my custom SVG", PromptMode: mode}, "round", func(int) int { t.Fatal("custom must not select"); return 0 })
+		cfg := builtinPelicanQuestionBank().freeze(&PelicanTestConfig{Prompt: "my custom SVG", PromptMode: mode}, "round", func(int) int { t.Fatal("custom must not select"); return 0 })
 		require.Equal(t, "my custom SVG", cfg.Prompt)
 		require.Nil(t, cfg.PelicanQuestion)
 	}
-	manual := freezePelicanQuestion(&PelicanTestConfig{PromptMode: PelicanPromptModeRandom}, "manual:00000000000000000000000000000000", nil)
-	resolved, err := ResolveManualPelicanQuestion(manual.PelicanQuestion)
+	manual := builtinPelicanQuestionBank().freeze(&PelicanTestConfig{PromptMode: PelicanPromptModeRandom}, "manual:00000000000000000000000000000000", nil)
+	svc := &AccountTestService{pelicanBank: &testPelicanBank{}}
+	resolved, err := svc.ResolveManualPelicanQuestion(t.Context(), manual.PelicanQuestion)
 	require.NoError(t, err)
 	require.Equal(t, manual.PelicanQuestion, resolved.PelicanQuestion)
 	manual.PelicanQuestion.Version = "future"
-	_, err = ResolveManualPelicanQuestion(manual.PelicanQuestion)
+	_, err = svc.ResolveManualPelicanQuestion(t.Context(), manual.PelicanQuestion)
 	require.Error(t, err)
 }
 
@@ -83,7 +84,8 @@ func TestPelicanRandomScheduledAccountsShareDueRound(t *testing.T) {
 	var expected *PelicanQuestion
 	for _, id := range []int64{41, 42} {
 		plans, results := &pelicanPlanRepo{}, &pelicanResults{}
-		runner := &ScheduledTestRunnerService{planRepo: plans, scheduledSvc: NewScheduledTestService(plans, results)}
+		store := &testPelicanBank{}
+		runner := &ScheduledTestRunnerService{planRepo: plans, scheduledSvc: NewScheduledTestService(plans, results), accountTestSvc: &AccountTestService{pelicanBank: store}}
 		plan := pelicanPlan()
 		plan.AccountID, plan.NextRunAt = id, &due
 		plan.PelicanConfig.PromptMode = PelicanPromptModeRandom
@@ -94,6 +96,7 @@ func TestPelicanRandomScheduledAccountsShareDueRound(t *testing.T) {
 		}
 		require.True(t, runner.runPelicanPlan(context.Background(), plan))
 		require.Len(t, results.results, 2)
+		require.Equal(t, []time.Time{due}, store.reads)
 		for _, result := range results.results {
 			require.NotNil(t, result.PelicanConfig.PelicanQuestion)
 			if expected == nil {
@@ -117,11 +120,120 @@ func TestPelicanRandomGroupSamplesShareQuestion(t *testing.T) {
 	svc, _ := newGroupTestService(repo, router, func(_ context.Context, _ int64, _ string, cfg *PelicanTestConfig) (*ScheduledTestResult, error) {
 		return &ScheduledTestResult{Status: "success", ResponseText: "<svg></svg>"}, nil
 	})
+	store := &testPelicanBank{}
+	svc.testSvc = &AccountTestService{pelicanBank: store}
 	svc.runScheduled(context.Background(), plan, groupTestNow)
+	require.Equal(t, []time.Time{due}, store.reads)
 	require.Len(t, repo.results, 2)
-	expected := freezePelicanQuestion(&PelicanTestConfig{PromptMode: PelicanPromptModeRandom}, "scheduled:"+due.UTC().Format(time.RFC3339Nano), nil)
+	expected := builtinPelicanQuestionBank().freeze(&PelicanTestConfig{PromptMode: PelicanPromptModeRandom}, "scheduled:"+due.UTC().Format(time.RFC3339Nano), nil)
 	for _, result := range repo.results {
 		require.Equal(t, expected.PelicanQuestion, result.PelicanConfig.PelicanQuestion)
 		require.Equal(t, expected.ActualPrompt, result.PelicanConfig.ActualPrompt)
 	}
+}
+
+type testPelicanBank struct {
+	bank  *PelicanQuestionBank
+	reads []time.Time
+	err   error
+}
+
+func (r *testPelicanBank) BankAt(_ context.Context, at time.Time) (*PelicanQuestionBank, error) {
+	r.reads = append(r.reads, at)
+	return r.bank, r.err
+}
+
+func (r *testPelicanBank) Publish(_ context.Context, bank *PelicanQuestionBank) error {
+	r.bank = bank
+	return nil
+}
+
+func TestPelicanBankEditAndManualSnapshot(t *testing.T) {
+	ctx := t.Context()
+	store := &testPelicanBank{}
+	svc := &AccountTestService{pelicanBank: store}
+	defaults, err := svc.PelicanQuestionBank(ctx, time.Time{})
+	require.NoError(t, err)
+	require.Len(t, defaults.Questions, 4)
+	require.Zero(t, defaults.Revision)
+	unchanged, err := svc.UpdatePelicanQuestionBank(ctx, *defaults)
+	require.NoError(t, err)
+	require.Zero(t, unchanged.Revision)
+	require.Nil(t, store.bank)
+	old, err := svc.NewPelicanQuestion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "builtin:svg-motion", old.PelicanQuestion.Source)
+	require.Equal(t, "svg-motion-v1", old.PelicanQuestion.Version)
+
+	// Replace the defaults with one new entry, then edit it in place.
+	created, err := svc.UpdatePelicanQuestionBank(ctx, PelicanQuestionBank{Questions: []PelicanQuestionEntry{
+		{Prompt: "  画一条游动的鱼  ", Criteria: []string{" 鱼尾摆动 ", "", "鱼尾摆动"}},
+	}})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), created.Revision)
+	id := created.Questions[0].ID
+	require.NotEmpty(t, id)
+	_, err = svc.ResolveManualPelicanQuestion(ctx, old.PelicanQuestion)
+	require.Error(t, err)
+	manual, err := svc.NewPelicanQuestion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "画一条游动的鱼\n\n"+PelicanDeliveryContract, manual.ActualPrompt)
+	require.Equal(t, []string{"鱼尾摆动"}, manual.PelicanQuestion.Criteria)
+	require.Equal(t, "admin:svg-motion", manual.PelicanQuestion.Source)
+	forged := *manual.PelicanQuestion
+	forged.Prompt, forged.Criteria = "other", nil
+	rebuilt, err := svc.ResolveManualPelicanQuestion(ctx, &forged)
+	require.NoError(t, err)
+	require.Equal(t, manual, rebuilt)
+	updated, err := svc.UpdatePelicanQuestionBank(ctx, PelicanQuestionBank{Revision: 1,
+		Questions: []PelicanQuestionEntry{{ID: id, Prompt: "画一只蝴蝶"}}})
+	require.NoError(t, err)
+	require.Equal(t, id, updated.Questions[0].ID)
+	require.Equal(t, "画一条游动的鱼", manual.PelicanQuestion.Prompt)
+	_, err = svc.ResolveManualPelicanQuestion(ctx, manual.PelicanQuestion)
+	require.Error(t, err)
+	_, err = svc.UpdatePelicanQuestionBank(ctx, *created)
+	require.ErrorIs(t, err, ErrPelicanBankConflict)
+	next, err := svc.NewPelicanQuestion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "画一只蝴蝶", next.Prompt)
+	require.NotEqual(t, manual.PelicanQuestion.Version, next.PelicanQuestion.Version)
+	require.NotNil(t, next.PelicanQuestion.Criteria)
+}
+
+func TestPelicanBankRejectsInvalidEdits(t *testing.T) {
+	store := &testPelicanBank{}
+	svc := &AccountTestService{pelicanBank: store}
+	for _, questions := range [][]PelicanQuestionEntry{
+		nil, make([]PelicanQuestionEntry, 101), {{Prompt: "  "}}, {{Prompt: CandyPrompt}},
+		{{Prompt: "duplicate"}, {Prompt: " duplicate "}},
+		{{ID: "unknown", Prompt: "new"}},
+		{{ID: "otter-scooter", Prompt: "one"}, {ID: "otter-scooter", Prompt: "two"}},
+		{{Prompt: "hello", Criteria: []string{"one\ntwo"}}},
+	} {
+		_, err := svc.UpdatePelicanQuestionBank(t.Context(), PelicanQuestionBank{Questions: questions})
+		require.Error(t, err)
+		require.Nil(t, store.bank)
+	}
+}
+
+func TestPelicanBankStorageFailureNeverIssuesOtherQuestions(t *testing.T) {
+	store := &testPelicanBank{err: context.DeadlineExceeded}
+	svc := &AccountTestService{pelicanBank: store}
+	plan := groupTestPlan(2)
+	plan.PelicanConfig.PromptMode = PelicanPromptModeRandom
+	repo := newGroupTestRepoFake(plan)
+	groups, _ := newGroupTestService(repo, nil, nil)
+	groups.testSvc = svc
+	require.ErrorIs(t, groups.RunNow(t.Context(), plan.ID), store.err)
+	groups.runScheduled(t.Context(), plan, groupTestNow)
+	require.Empty(t, repo.claims)
+	require.Empty(t, repo.results)
+	_, err := svc.NewPelicanQuestion(t.Context())
+	require.ErrorIs(t, err, store.err)
+	store.reads = nil
+	bank, err := svc.pelicanBankForPlan(t.Context(), &PelicanTestConfig{Prompt: "custom"}, groupTestNow)
+	require.NoError(t, err)
+	require.Empty(t, store.reads)
+	require.Nil(t, bank)
 }

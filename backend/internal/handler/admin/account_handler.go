@@ -1515,9 +1515,34 @@ func (h *AccountHandler) Test(c *gin.Context) {
 	}
 }
 
+// GetPelicanQuestionBank returns the editable bank, including the defaults on first use.
+func (h *AccountHandler) GetPelicanQuestionBank(c *gin.Context) {
+	bank, err := h.accountTestService.PelicanQuestionBank(c.Request.Context(), time.Time{})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, bank)
+}
+
+func (h *AccountHandler) UpdatePelicanQuestionBank(c *gin.Context) {
+	var input service.PelicanQuestionBank
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 5<<20)
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, "Invalid question bank")
+		return
+	}
+	bank, err := h.accountTestService.UpdatePelicanQuestionBank(c.Request.Context(), input)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, bank)
+}
+
 // PreparePelicanQuestion allocates a comparison round without contacting an upstream.
 func (h *AccountHandler) PreparePelicanQuestion(c *gin.Context) {
-	cfg, err := service.NewPelicanQuestion()
+	cfg, err := h.accountTestService.NewPelicanQuestion(c.Request.Context())
 	if err != nil {
 		response.InternalError(c, "Unable to prepare pelican question")
 		return
@@ -1560,9 +1585,9 @@ func (h *AccountHandler) PelicanTest(c *gin.Context) {
 		return
 	}
 	if req.PromptMode == service.PelicanPromptModeRandom {
-		cfg, err := service.ResolveManualPelicanQuestion(req.PelicanQuestion)
+		cfg, err := h.accountTestService.ResolveManualPelicanQuestion(c.Request.Context(), req.PelicanQuestion)
 		if err != nil {
-			response.BadRequest(c, err.Error())
+			response.ErrorFrom(c, err)
 			return
 		}
 		req.Prompt = cfg.ActualPrompt
