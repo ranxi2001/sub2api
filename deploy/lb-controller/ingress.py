@@ -216,10 +216,41 @@ def worker_pids(master):
     result = set()
     for pid in children:
         try:
-            if Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\x00', 1)[0].rstrip() == b'nginx: worker process':
+            title = Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\x00', 1)[0].rstrip()
+            if title.startswith(b'nginx: worker process'):
                 result.add(pid)
         except FileNotFoundError:
             pass
+    return result
+
+
+def socket_inodes(pid):
+    result = set()
+    for fd in Path(f'/proc/{pid}/fd').glob('*'):
+        try:
+            link = os.readlink(fd)
+        except FileNotFoundError:
+            continue
+        match = re.fullmatch(r'socket:\[(\d+)\]', link)
+        if match:
+            result.add(match[1])
+    return result
+
+
+def listening_sockets(master):
+    result = set()
+    tables = Path(f'/proc/{master}/net')
+    for name in ('tcp', 'tcp6', 'unix'):
+        file = tables / name
+        if not file.exists():
+            continue
+        for row in file.read_text().splitlines()[1:]:
+            fields = row.split()
+            if name == 'unix':
+                if len(fields) >= 7 and int(fields[3], 16) & 0x10000:
+                    result.add(fields[6])
+            elif len(fields) > 9 and fields[3] == '0A':
+                result.add(fields[9])
     return result
 
 
@@ -229,10 +260,20 @@ def reload_pool():
     if not master.isdigit() or master == '0':
         raise RuntimeError('ingress_service_unavailable')
     before = worker_pids(master)
+    listeners = listening_sockets(master)
+    old = {pid: socket_inodes(pid) & listeners for pid in before}
+    if not any(old.values()):
+        raise RuntimeError('ingress_listener_unverified')
     subprocess.run(['systemctl', 'reload', 'nginx.service'], check=True, capture_output=True, timeout=15)
-    for _ in range(50):
-        if worker_pids(master) - before:
-            return
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        new = worker_pids(master) - before
+        # During a graceful reload both generations can briefly accept connections.
+        # Waiting for listener FDs (never established stream FDs) closes that gap.
+        if new and all(not (socket_inodes(pid) & fds) for pid, fds in old.items()):
+            live_listeners = listening_sockets(master)
+            if any(socket_inodes(pid) & live_listeners for pid in new):
+                return
         time.sleep(.1)
     raise RuntimeError('ingress_reload_unconfirmed')
 
