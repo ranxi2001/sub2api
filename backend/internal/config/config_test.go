@@ -1983,6 +1983,16 @@ func TestValidateConfigErrors(t *testing.T) {
 			wantErr: "billing.circuit_breaker.half_open_requests",
 		},
 		{
+			name:    "balance merge requires explicit users",
+			mutate:  func(c *Config) { c.Billing.BalanceMergeSettlementEnabled = true },
+			wantErr: "billing.balance_merge_settlement_enabled",
+		},
+		{
+			name:    "invalid balance merge user",
+			mutate:  func(c *Config) { c.Billing.BalanceMergeSettlementUserIDs = []int64{0} },
+			wantErr: "billing.balance_merge_settlement_user_ids",
+		},
+		{
 			name:    "billing minimum balance reserve",
 			mutate:  func(c *Config) { c.Billing.MinimumBalanceReserve = -0.01 },
 			wantErr: "billing.minimum_balance_reserve",

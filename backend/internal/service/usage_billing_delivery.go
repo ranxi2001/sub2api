@@ -201,6 +201,7 @@ func ProvideUsageRecordWorkerPool(cfg *config.Config, billing UsageBillingReposi
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.billingRecoveryCancel = cancel
+	p.startBalanceSettlements(ctx, cfg, billing, cache)
 	p.lifecycleWg.Add(1)
 	go func() {
 		defer p.lifecycleWg.Done()
