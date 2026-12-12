@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -20,6 +22,7 @@ import (
 // Lifecycle counts handlers, including hijacked WebSocket handlers, without
 // wrapping ResponseWriter and losing its streaming or hijacking interfaces.
 type Lifecycle struct {
+	instance       string
 	onDrain        []func()
 	mu             sync.Mutex
 	draining       bool
@@ -43,7 +46,9 @@ func newLifecycleWithTimeout(timeout time.Duration, checks ...func(context.Conte
 	if timeout <= 0 {
 		timeout = time.Second
 	}
-	return &Lifecycle{idle: make(chan struct{}), checks: checks, probeTimeout: timeout}
+	var id [16]byte
+	_, _ = rand.Read(id[:])
+	return &Lifecycle{instance: hex.EncodeToString(id[:]), idle: make(chan struct{}), checks: checks, probeTimeout: timeout}
 }
 
 func ProvideLifecycle(cfg *config.Config, db *sql.DB, cache *redis.Client, scheduler *service.SchedulerSnapshotService) *Lifecycle {
@@ -109,6 +114,7 @@ func (l *Lifecycle) Wrap(next http.Handler) http.Handler {
 		if r.URL.Path == "/health" {
 			l.mu.Lock()
 			w.Header().Set("X-Sub2API-Traffic-Control", "1")
+			w.Header().Set("X-Sub2API-Instance", l.instance)
 			w.Header().Set("X-Sub2API-Maintenance", strconv.FormatBool(l.maintenance))
 			w.Header().Set("X-Sub2API-Active-Requests", strconv.Itoa(l.businessActive))
 			l.mu.Unlock()

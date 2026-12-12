@@ -673,6 +673,17 @@ download_and_extract() {
         cp -r "$TEMP_DIR/deploy/"* "$INSTALL_DIR/" 2>/dev/null || true
     fi
 
+    # Root enrollment is explicit and scoped to one pre-authorized site. Subsequent
+    # component updates and planned maintenance use the authenticated web panel.
+    if [ -n "${SUB2API_LB_SITE:-}" ]; then
+        if [ -z "${expected_checksum:-}" ] || [ ! -f "$TEMP_DIR/deploy/lb-controller/enroll.py" ]; then
+            print_error "This release does not contain a verified load-balancer worker package"
+            exit 1
+        fi
+        python3 "$TEMP_DIR/deploy/lb-controller/enroll.py" --site "$SUB2API_LB_SITE" \
+            --version "$version_num" --archive "$TEMP_DIR/$archive_name" --binary "$INSTALL_DIR/sub2api" || exit 1
+    fi
+
     print_success "$(msg 'binary_installed') $INSTALL_DIR/sub2api"
 }
 

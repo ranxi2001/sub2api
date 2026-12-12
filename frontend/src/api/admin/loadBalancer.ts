@@ -21,6 +21,10 @@ export interface Dependency {
   replication_link?: string
 }
 export interface NodeTelemetry {
+  worker_version?: string
+  bundled_worker?: boolean
+  management_mode?: string
+  ingress?: { configured: boolean; pool?: string; excluded?: string[]; error?: string }
   sampled_at?: number
   error?: string
   pid?: number
@@ -49,12 +53,14 @@ export interface NodeTelemetry {
   traffic?: { requests: number; errors: number; qps: number; available: boolean; truncated: boolean }
 }
 export interface GatewayNode { id: string; name: string; role: 'full' | 'gateway'; region?: string; stale: boolean; telemetry: NodeTelemetry }
-export type TaskKind = 'drain' | 'resume' | 'upgrade' | 'force_upgrade'
+export type TaskKind = 'drain' | 'resume' | 'upgrade' | 'force_upgrade' | 'sync_workers' | 'check_ingress' | 'schema_preview' | 'schema_apply'
 export interface ClusterTask {
   id: string
   kind: TaskKind
   node_ids: string[]
   version?: string
+  preview_id?: string
+  schema_plan?: { pending: string[] }
   target_commit?: string
   state: string
   cancel_requested: boolean
@@ -65,13 +71,13 @@ export interface ClusterTask {
   updated_at: number
   steps: Array<{ node_id: string; phase: string; at: number }>
 }
-export interface ClusterState { configured: boolean; routing_enabled?: boolean; site_id?: string; nodes: GatewayNode[]; tasks: ClusterTask[]; history?: Array<{ at: number; nodes: Record<string, { http_ms?: number; active_requests?: number }> }> }
+export interface ClusterState { configured: boolean; routing_enabled?: boolean; worker_management?: boolean; controller_version?: string; managed_ingress?: boolean; site_id?: string; nodes: GatewayNode[]; tasks: ClusterTask[]; history?: Array<{ at: number; nodes: Record<string, { http_ms?: number; active_requests?: number }> }> }
 export interface ClusterRelease { version: string; published_at: string }
 const base = '/admin/system/load-balancer'
 export async function getClusterState() { return (await apiClient.get<ClusterState>(base)).data }
 export async function getClusterReleases() { const data = (await apiClient.get<ClusterRelease[]>(base + '/releases')).data; return Array.isArray(data) ? data : [] }
 export async function refreshCluster() { return (await apiClient.post(base + '/refresh', {})).data }
-export async function createClusterTask(input: { id: string; kind: TaskKind; node_ids: string[]; version?: string }) { return (await apiClient.post<ClusterTask>(base + '/tasks', input)).data }
+export async function createClusterTask(input: { id: string; kind: TaskKind; node_ids: string[]; version?: string; preview_id?: string }) { return (await apiClient.post<ClusterTask>(base + '/tasks', input)).data }
 export async function cancelClusterTask(id: string) { return (await apiClient.post<ClusterTask>(base + '/tasks/' + encodeURIComponent(id) + '/cancel', {})).data }
 
 export async function reconcileClusterTask(id: string) { return (await apiClient.post<ClusterTask>(base + "/tasks/" + encodeURIComponent(id) + "/reconcile", {})).data }

@@ -122,6 +122,12 @@ def collect(args):
     digest = sha256(source)
     if checksums.get(name) != digest:
         raise ValueError('archive does not match the build checksum')
+    if args.goos == 'linux':
+        worker_files = ('bootstrap.py','controller.py','enroll.py','ingress.py','node.py','schema.py')
+        with tarfile.open(source, 'r:gz') as archive:
+            names = [m.name for m in archive.getmembers() if m.isfile()]
+            if any(names.count('deploy/lb-controller/'+file) != 1 for file in worker_files):
+                raise ValueError('Linux archive is missing its enrolled worker runtime')
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, output / name)

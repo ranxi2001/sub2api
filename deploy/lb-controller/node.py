@@ -68,6 +68,7 @@ def probe(node):
             with urllib.request.urlopen(node['health_url'] + '/' + endpoint, timeout=3) as r:
                 result['health' if endpoint == 'health' else 'ready'] = r.status == 200
                 if endpoint == 'health':
+                    result['instance'] = r.headers.get('X-Sub2API-Instance', '')
                     result['traffic_control'] = r.headers.get('X-Sub2API-Traffic-Control') == '1'
                     result['maintenance'] = r.headers.get('X-Sub2API-Maintenance') == 'true'
                     value = r.headers.get('X-Sub2API-Active-Requests')
@@ -336,7 +337,7 @@ def environment(node):
     relevant = {k for k in env.keys() | declared.keys() if k.startswith('DATABASE_') or k in ('CONFIG_FILE', 'DATA_DIR')}
     if any(env.get(k) != declared.get(k) for k in relevant):
         raise RuntimeError('service_environment_mismatch')
-    if env.get('DATA_DIR') != node['data_dir'] or env.get('CONFIG_FILE') != node['config_path']:
+    if env.get('DATA_DIR') != node['data_dir'] or (env.get('CONFIG_FILE') or str(Path(node['data_dir'])/'config.yaml')) != node['config_path']:
         raise RuntimeError('service_config_paths_mismatch')
     return env
 
