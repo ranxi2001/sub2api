@@ -48,9 +48,9 @@ func TestAccountHandlerGatewayModelsDraftAndSavedConnection(t *testing.T) {
 				router.ServeHTTP(rec, req)
 				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 				require.Len(t, upstream.requests, 1)
-				wantURL := "https://saved.example/v1/models"
+				wantURL := "https://saved.example/v1/models?client_version=" + service.CodexCanonicalClientVersion() + "&format=codex"
 				if draft {
-					wantURL = "https://draft.example/tenant/v1/models"
+					wantURL = "https://draft.example/tenant/v1/models?client_version=" + service.CodexCanonicalClientVersion() + "&format=codex"
 				}
 				require.Equal(t, wantURL, upstream.requests[0].URL.String())
 				require.Equal(t, "Bearer saved-synthetic-key", upstream.requests[0].Header.Get("Authorization"))
