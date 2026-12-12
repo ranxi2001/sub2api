@@ -18,16 +18,16 @@ function setup(locale = 'zh') {
 }
 beforeEach(() => localStorage.clear())
 describe('smart operations sidebar settings', () => {
-  it('edits the six-entry default draft and restores entries with bulk actions', async () => {
+  it('edits the eight-entry default draft and restores entries with bulk actions', async () => {
     const Harness = defineComponent({
       components: { Panel },
       setup: () => ({ hidden: ref<string[]>([...DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS, '/admin/future-entry']) }),
       template: '<form><Panel v-model="hidden"/></form>',
     })
     const wrapper = mount(Harness, { global: setup().global })
-    expect(wrapper.findAll('[role="switch"]')).toHaveLength(11)
-    expect(wrapper.findAll('[role="switch"][aria-checked="true"]')).toHaveLength(6)
-    expect(wrapper.text()).toContain('已选择 6 / 11 个入口')
+    expect(wrapper.findAll('[role="switch"]')).toHaveLength(13)
+    expect(wrapper.findAll('[role="switch"][aria-checked="true"]')).toHaveLength(8)
+    expect(wrapper.text()).toContain('已选择 8 / 13 个入口')
     expect(wrapper.findAll('button').every(button => button.attributes('type') === 'button')).toBe(true)
     expect(wrapper.get('#smart-ops-sidebar-overview').attributes('aria-checked')).toBe('false')
     await wrapper.get('#smart-ops-sidebar-overview').trigger('click')
@@ -53,7 +53,7 @@ describe('smart operations sidebar settings', () => {
   it.each(['zh', 'en'])('renders translated labels and scope explanation in %s', locale => {
     const wrapper = mount(Panel, { props: { modelValue: [] }, global: setup(locale).global })
     expect(wrapper.text()).not.toMatch(/admin\.settings\.|\.title\b/)
-    expect(wrapper.text()).toContain('11')
+    expect(wrapper.text()).toContain('13')
   })
   it('shares its new notice ID and keeps dismissals across refresh without hiding future notices', async () => {
     const { pinia, global } = setup()

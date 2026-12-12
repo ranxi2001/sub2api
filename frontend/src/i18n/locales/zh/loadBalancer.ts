@@ -3,7 +3,7 @@ export default {
   "reconcile": "核对中断任务的节点状态",
   "networkRates": "主机接收 / 发送速率",
 
-  "title": "负载均衡控制面板",
+  "title": "负载均衡",
   "description": "管理当前站点的网关节点、流量接入和滚动升级。",
   "refresh": "刷新状态",
   "retry": "重试",

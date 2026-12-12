@@ -20,6 +20,7 @@ async function render(pinia = createPinia()) {
       plugins: [pinia],
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
+        SmartOpsNav: true,
         BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
       },
     },
