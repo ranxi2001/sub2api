@@ -110,6 +110,7 @@ func TestGPT63IdentityEffortSamplingAndNoUltrafast(t *testing.T) {
 	for _, alias := range []string{"ultra", "persistent"} {
 		require.Empty(t, openai.GPT63ModelID(base+"-"+alias))
 		require.Empty(t, normalizeOpenAIReasoningEffortForModel(alias, base))
+		require.Error(t, validateGPT61CompatRequest([]byte(`{"reasoning":{"effort":"`+alias+`"}}`), base))
 	}
 	capped, changed, err := ApplyOpenAIReasoningEffortPolicy(
 		[]byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"max"}}`),

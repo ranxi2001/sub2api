@@ -354,10 +354,10 @@ func ValidateGPT61ReasoningEffort(model, effort string) error {
 	return ValidateGPT61TerraReasoningEffort(model, effort)
 }
 
-// ValidateGPT63ReasoningEffort rejects disabled and minimal reasoning on GPT-6.3.
+// ValidateGPT63ReasoningEffort rejects unsupported raw efforts on GPT-6.3.
 func ValidateGPT63ReasoningEffort(model, effort string) error {
 	switch strings.ToLower(strings.TrimSpace(effort)) {
-	case "none", "minimal":
+	case "none", "minimal", "ultra", "persistent":
 		if base := GPT63ModelID(model); base != "" {
 			return fmt.Errorf("%s does not support reasoning effort %q; use low, medium, high, xhigh or max", base, effort)
 		}

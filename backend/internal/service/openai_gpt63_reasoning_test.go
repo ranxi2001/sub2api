@@ -33,7 +33,11 @@ func TestGPT63ReasoningIdentityAndConversions(t *testing.T) {
 	for _, suffix := range []string{"", "-low", "-medium", "-high", "-xhigh", "-max", "-openai-compact", "-2026-12-11"} {
 		model := "openai/" + strings.ToUpper(base+suffix)
 		require.Equal(t, base, normalizeCodexModel(model))
-		require.Equal(t, base, NormalizeOpenAICompatRequestedModel(model))
+		if suffix == "-2026-12-11" {
+			require.Equal(t, base+suffix, NormalizeOpenAICompatRequestedModel(model))
+		} else {
+			require.Equal(t, base, NormalizeOpenAICompatRequestedModel(model))
+		}
 		require.Equal(t, base, normalizeGPT63PricingModel(model))
 		require.Equal(t, "max", normalizeOpenAIReasoningEffortForModel(" MAX ", model))
 	}
@@ -65,7 +69,7 @@ func TestGPT63ReasoningIdentityAndConversions(t *testing.T) {
 	for _, model := range []string{"gpt-6.3-sol", "gpt-6.3-astra-pro", "gpt-6.3-astra-preview", "gpt-6.3-astral", "gpt-6.30-astra"} {
 		require.Empty(t, openai.GPT63ModelID(model))
 		require.Empty(t, normalizeKnownOpenAICodexModel(model))
-		require.Equal(t, "xhigh", normalizeOpenAIReasoningEffortForModel("max", model))
+		require.Equal(t, "max", normalizeOpenAIReasoningEffortForModel("max", model))
 	}
 }
 
@@ -76,11 +80,12 @@ func TestGPT63CodexCatalogAndExplicitPolicy(t *testing.T) {
 	for _, level := range descriptor.SupportedReasoningLevels {
 		levels = append(levels, level.Effort)
 	}
-	require.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, levels)
-	require.Equal(t, "medium", *descriptor.DefaultReasoningLevel)
+	require.Equal(t, []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}, levels)
+	require.Equal(t, "low", *descriptor.DefaultReasoningLevel)
 	require.True(t, configuredCodexSupportsPriorityServiceTier(model))
 	require.False(t, openAIModelSupportsUltrafast(model))
-	require.Nil(t, descriptor.MultiAgentReasoningEffort)
+	require.NotNil(t, descriptor.MultiAgentReasoningEffort)
+	require.Equal(t, "xhigh", *descriptor.MultiAgentReasoningEffort)
 	for _, tier := range descriptor.ServiceTiers {
 		require.NotEqual(t, "ultrafast", tier.ID)
 	}

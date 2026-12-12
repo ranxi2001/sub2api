@@ -3182,6 +3182,9 @@ func CanonicalRequestedReasoningEffortFromReqBody(reqBody map[string]any, modelC
 
 func normalizeOpenAIReasoningEffortForModel(raw, model string) string {
 	effort := normalizeReasoningEffortMappingSource(raw)
+	if effort == "ultra" && openai.GPT63ModelID(model) != "" {
+		return ""
+	}
 	if effort == "max" && usesLegacyOpenAIMaxEffort(model) {
 		return "xhigh"
 	}
