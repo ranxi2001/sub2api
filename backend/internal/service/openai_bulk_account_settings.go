@@ -10,14 +10,14 @@ import (
 )
 
 type bulkOpenAISettings struct {
-	requestTimezone         bool
-	excelBPS                bool
-	longContextBilling      bool
+	requestTimezone                   bool
+	excelBPS                          bool
+	longContextBilling                bool
 	ignoreDefaultServiceTierDowngrade bool
-	endpointCapabilities    bool
-	responsesMode           bool
-	capabilitiesIncludeChat bool
-	forcedResponsesMode     bool
+	endpointCapabilities              bool
+	responsesMode                     bool
+	capabilitiesIncludeChat           bool
+	forcedResponsesMode               bool
 }
 
 func (s bulkOpenAISettings) any() bool {

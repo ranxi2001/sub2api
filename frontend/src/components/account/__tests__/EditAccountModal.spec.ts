@@ -3613,7 +3613,7 @@ describe('EditAccountModal OpenAI 自动使用重置卡', () => {
     }
     updateAccountMock.mockResolvedValue(account)
     const wrapper = mountModal(account)
-    await wrapper.get('[data-testid="auto-reset-credit-5h-threshold"]').setValue('0')
+    await wrapper.get('[data-testid="auto-reset-credit-5h-threshold"]').setValue('-1')
     await wrapper.get('[data-testid="auto-reset-credit-5h-condition"]').setValue(false)
     await wrapper.get('[data-testid="auto-reset-credit-7d-threshold"]').setValue('100')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
@@ -3634,7 +3634,7 @@ describe('EditAccountModal OpenAI 自动使用重置卡', () => {
     updateAccountMock.mockResolvedValue(account)
     const wrapper = mountModal(account)
     await wrapper.get('[data-testid="auto-reset-credit-enabled"]').trigger('click')
-    await wrapper.get('[data-testid="auto-reset-credit-5h-threshold"]').setValue('0')
+    await wrapper.get('[data-testid="auto-reset-credit-5h-threshold"]').setValue('-1')
     await wrapper.get('[data-testid="auto-reset-credit-5h-condition"]').setValue(false)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
 

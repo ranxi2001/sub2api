@@ -3156,6 +3156,7 @@
               class="input-label mb-0"
             >
               {{ t('admin.accounts.openai.ignoreDefaultServiceTierDowngrade') }}
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.openaiRelayIgnoreDefaultTier" :user-id="authStore.user?.id" />
             </label>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.openai.ignoreDefaultServiceTierDowngradeDesc') }}
@@ -3548,6 +3549,7 @@
         <div class="flex items-center justify-between gap-4">
           <div class="min-w-0">
             <label class="input-label mb-0">{{ t('admin.accounts.autoResetCredit.title') }}</label>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.openaiAutoResetWindows" :user-id="authStore.user?.id" />
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.autoResetCredit.hint') }}
             </p>

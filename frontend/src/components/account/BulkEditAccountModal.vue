@@ -389,6 +389,7 @@
             >
               {{ t('admin.accounts.openai.ignoreDefaultServiceTierDowngrade') }}
             </label>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.openaiRelayIgnoreDefaultTier" :user-id="authStore.user?.id" />
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.openai.ignoreDefaultServiceTierDowngradeDesc') }}
             </p>
