@@ -1,6 +1,13 @@
 export default {
-  title: 'Key model and context settings',
+  title: 'Key account, model and context settings',
   scopeHint: 'Administrator settings for this API key only. Saved separately from other key details.',
+  allowedAccounts: 'Upstream accounts',
+  accountsHint: 'Leave empty to keep normal scheduling. Only selected accounts that meet group, model and other requirements can be used. If none are available, the request fails without switching to other accounts.',
+  chooseAccounts: 'Select accounts',
+  accountSearch: 'Search account names',
+  accountsSelected: '{count} / {max} selected',
+  removeAccount: 'Remove account #{id}',
+  accountsLoadFailed: 'Could not load accounts. Your selection is unchanged.',
   modelMapping: 'Model mapping',
   mappingHint: 'For text requests, match the exact model ID and use the target model for routing and billing. Both model IDs must be allowed by the group. Other model IDs remain unchanged. Up to 100 mappings.',
   noMappings: 'No mappings. Requests use their original model IDs.',
@@ -21,6 +28,6 @@ export default {
   invalidModel: 'Enter model IDs of 1–200 UTF-8 bytes without whitespace or control characters.',
   duplicateModel: 'The requested model “{model}” has more than one mapping.',
   tooManyMappings: 'Use at most 100 model mappings.',
-  saved: 'Key model and context settings saved',
-  saveFailed: 'Failed to save key model and context settings'
+  saved: 'Key policy saved',
+  saveFailed: 'Failed to save key policy'
 }

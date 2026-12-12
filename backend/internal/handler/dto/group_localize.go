@@ -22,6 +22,15 @@ func (k *APIKey) Localized(acceptLanguage string) *APIKey {
 	return k
 }
 
+// Localized preserves administrator-only API Key fields while localizing the
+// embedded group.
+func (k *AdminAPIKey) Localized(acceptLanguage string) *AdminAPIKey {
+	if k != nil {
+		k.APIKey.Localized(acceptLanguage)
+	}
+	return k
+}
+
 // Localized 本地化兑换码关联分组并返回自身。
 func (r *RedeemCode) Localized(acceptLanguage string) *RedeemCode {
 	if r != nil {

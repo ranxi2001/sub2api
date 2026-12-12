@@ -16,7 +16,7 @@
               <div class="mb-1 flex items-center gap-2"><span class="font-medium text-gray-900 dark:text-white">{{ key.name }}</span><span :class="['badge text-xs', key.status === 'active' ? 'badge-success' : 'badge-danger']">{{ key.status }}</span></div>
               <p class="truncate font-mono text-sm text-gray-500">{{ key.key.substring(0, 20) }}...{{ key.key.substring(key.key.length - 8) }}</p>
             </div>
-            <div class="ml-3 flex items-center gap-2">
+            <div class="ml-3 flex max-w-[65%] flex-wrap items-center justify-end gap-2">
               <button type="button" class="btn btn-secondary text-xs" :disabled="updatingKeyIds.has(key.id)" data-test="edit-key-model-policy" @click="openModelPolicy(key)">
                 {{ t('apiKeyModelPolicy.title') }}
               </button>
@@ -34,6 +34,12 @@
               <NewFeatureBadge
                 v-if="authStore.isAdmin"
                 :notice-id="NEW_FEATURE_NOTICES.apiKeyContextTokenLimit"
+                :user-id="authStore.user?.id"
+                compact
+              />
+              <NewFeatureBadge
+                v-if="authStore.isAdmin"
+                :notice-id="NEW_FEATURE_NOTICES.apiKeyAccountAllowlist"
                 :user-id="authStore.user?.id"
                 compact
               />

@@ -316,6 +316,7 @@ func TestGetLiveCallForIdentityRejectsMismatchedCaller(t *testing.T) {
 	groupID := int64(44)
 	record := &LiveCallRecord{
 		CallID:     "call_identity",
+		AccountID:  17,
 		CallHash:   hashLiveCallID("call_identity"),
 		APIKeyID:   22,
 		UserID:     33,
@@ -328,6 +329,14 @@ func TestGetLiveCallForIdentityRejectsMismatchedCaller(t *testing.T) {
 
 	_, err := service.GetLiveCallForIdentity(context.Background(), record.CallID, LiveCallIdentity{
 		APIKeyID: 99,
+		UserID:   record.UserID,
+		GroupID:  &groupID,
+	})
+	require.ErrorIs(t, err, ErrLiveIdentityMismatch)
+
+	ctx := WithAPIKeyGroupConstraint(context.Background(), &APIKey{AllowedAccountIDs: []int64{18}})
+	_, err = service.GetLiveCallForIdentity(ctx, record.CallID, LiveCallIdentity{
+		APIKeyID: record.APIKeyID,
 		UserID:   record.UserID,
 		GroupID:  &groupID,
 	})

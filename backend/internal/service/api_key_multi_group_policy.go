@@ -74,6 +74,21 @@ func (s *APIKeyService) applyGroupPolicy(ctx context.Context, key *APIKey) (*API
 }
 
 type apiKeyGroupConstraintKey struct{}
+type apiKeyAccountConstraintKey struct{}
+
+func apiKeyAllowsAccountID(ctx context.Context, id int64) bool {
+	ids := apiKeyAccountIDs(ctx)
+	if len(ids) == 0 {
+		return true
+	}
+	_, found := slices.BinarySearch(ids, id)
+	return found
+}
+
+func apiKeyAccountIDs(ctx context.Context) []int64 {
+	ids, _ := ctx.Value(apiKeyAccountConstraintKey{}).([]int64)
+	return ids
+}
 
 // PrimaryOnlyGroupID is an authentication identity component for queued and WS
 // revalidation. A change requires a new request rather than a stale route.
@@ -87,7 +102,15 @@ func (k *APIKey) PrimaryOnlyGroupID() int64 {
 // WithAPIKeyGroupConstraint carries only server-derived authorization state.
 // An existing restriction cannot be relaxed by a later request-local key view.
 func WithAPIKeyGroupConstraint(ctx context.Context, key *APIKey) context.Context {
-	if key == nil || key.primaryOnlyGroupID <= 0 {
+	if key == nil {
+		return ctx
+	}
+	if len(key.AllowedAccountIDs) != 0 && len(apiKeyAccountIDs(ctx)) == 0 {
+		ids := slices.Clone(key.AllowedAccountIDs)
+		slices.Sort(ids)
+		ctx = context.WithValue(ctx, apiKeyAccountConstraintKey{}, ids)
+	}
+	if key.primaryOnlyGroupID <= 0 {
 		return ctx
 	}
 	if _, restricted := primaryOnlyGroupFromContext(ctx); restricted {
@@ -101,9 +124,17 @@ func primaryOnlyGroupFromContext(ctx context.Context) (int64, bool) {
 	return id, id > 0
 }
 
+func apiKeyAccountScopeRestricted(ctx context.Context) bool {
+	_, primaryOnly := primaryOnlyGroupFromContext(ctx)
+	return primaryOnly || len(apiKeyAccountIDs(ctx)) != 0
+}
+
 func accountAllowedByAPIKeyGroup(ctx context.Context, account *Account) bool {
+	if account == nil {
+		return !apiKeyAccountScopeRestricted(ctx)
+	}
 	id, restricted := primaryOnlyGroupFromContext(ctx)
-	return !restricted || (account != nil && slices.Contains(account.GroupIDs, id))
+	return (!restricted || slices.Contains(account.GroupIDs, id)) && apiKeyAllowsAccountID(ctx, account.ID)
 }
 
 // simpleModeAccountScope preserves platform-wide legacy simple scheduling only
@@ -115,7 +146,7 @@ func simpleModeAccountScope(ctx context.Context, cfg *config.Config) bool {
 
 // Copy before filtering: scheduler/auth cache slices are shared with other keys.
 func filterAPIKeyGroupAccounts(ctx context.Context, accounts []Account) []Account {
-	if _, restricted := primaryOnlyGroupFromContext(ctx); !restricted {
+	if !apiKeyAccountScopeRestricted(ctx) {
 		return accounts
 	}
 	filtered := make([]Account, 0, len(accounts))

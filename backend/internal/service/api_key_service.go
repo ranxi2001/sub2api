@@ -75,6 +75,7 @@ const (
 // 因此调用方必须显式声明要改的列。
 type APIKeyUpdateFields struct {
 	// Administrator-only policy fields have independent masks to preserve concurrent edits.
+	AllowedAccountIDs bool
 	ModelMapping      bool
 	ReasoningEffort   bool
 	ContextTokenLimit bool

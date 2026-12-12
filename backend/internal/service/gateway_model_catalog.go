@@ -61,7 +61,7 @@ func (s *GatewayService) readGatewayModelCatalog(ctx context.Context, groupID *i
 	}
 	ctx = context.WithValue(ctx, ctxkey.Group, group)
 	ctx = WithResolvedTargetPlatform(ctx, target)
-	return gatewayModelCatalog{ctx: ctx, family: family, group: group, accounts: candidates}, nil
+	return gatewayModelCatalog{ctx: ctx, family: family, group: group, accounts: filterAPIKeyGroupAccounts(ctx, candidates)}, nil
 }
 
 func (catalog gatewayModelCatalog) directModels(target string) []string {
@@ -113,6 +113,7 @@ func (s *GatewayService) GetGroupModelCatalog(ctx context.Context, groupID int64
 	if err != nil {
 		return nil, err
 	}
+	accounts = filterAPIKeyGroupAccounts(ctx, accounts)
 	platforms := []string{platform}
 	if platform == PlatformComposite {
 		platforms = domain.CompositePrecedencePlatformIDs()

@@ -124,60 +124,62 @@ const (
 // APIKeyMutation represents an operation that mutates the APIKey nodes in the graph.
 type APIKeyMutation struct {
 	config
-	op                     Op
-	typ                    string
-	id                     *int64
-	created_at             *time.Time
-	updated_at             *time.Time
-	deleted_at             *time.Time
-	team_id                *int64
-	addteam_id             *int64
-	concurrency_limit      *int
-	addconcurrency_limit   *int
-	key                    *string
-	name                   *string
-	status                 *string
-	model_mapping          *map[string]string
-	reasoning_effort       *string
-	allow_long_context     *bool
-	context_token_limit    *int
-	addcontext_token_limit *int
-	last_used_at           *time.Time
-	ip_whitelist           *[]string
-	appendip_whitelist     []string
-	ip_blacklist           *[]string
-	appendip_blacklist     []string
-	quota                  *float64
-	addquota               *float64
-	quota_used             *float64
-	addquota_used          *float64
-	expires_at             *time.Time
-	rate_limit_5h          *float64
-	addrate_limit_5h       *float64
-	rate_limit_1d          *float64
-	addrate_limit_1d       *float64
-	rate_limit_7d          *float64
-	addrate_limit_7d       *float64
-	usage_5h               *float64
-	addusage_5h            *float64
-	usage_1d               *float64
-	addusage_1d            *float64
-	usage_7d               *float64
-	addusage_7d            *float64
-	window_5h_start        *time.Time
-	window_1d_start        *time.Time
-	window_7d_start        *time.Time
-	clearedFields          map[string]struct{}
-	user                   *int64
-	cleareduser            bool
-	group                  *int64
-	clearedgroup           bool
-	usage_logs             map[int64]struct{}
-	removedusage_logs      map[int64]struct{}
-	clearedusage_logs      bool
-	done                   bool
-	oldValue               func(context.Context) (*APIKey, error)
-	predicates             []predicate.APIKey
+	op                        Op
+	typ                       string
+	id                        *int64
+	created_at                *time.Time
+	updated_at                *time.Time
+	deleted_at                *time.Time
+	team_id                   *int64
+	addteam_id                *int64
+	concurrency_limit         *int
+	addconcurrency_limit      *int
+	key                       *string
+	name                      *string
+	status                    *string
+	model_mapping             *map[string]string
+	reasoning_effort          *string
+	allow_long_context        *bool
+	context_token_limit       *int
+	addcontext_token_limit    *int
+	allowed_account_ids       *[]int64
+	appendallowed_account_ids []int64
+	last_used_at              *time.Time
+	ip_whitelist              *[]string
+	appendip_whitelist        []string
+	ip_blacklist              *[]string
+	appendip_blacklist        []string
+	quota                     *float64
+	addquota                  *float64
+	quota_used                *float64
+	addquota_used             *float64
+	expires_at                *time.Time
+	rate_limit_5h             *float64
+	addrate_limit_5h          *float64
+	rate_limit_1d             *float64
+	addrate_limit_1d          *float64
+	rate_limit_7d             *float64
+	addrate_limit_7d          *float64
+	usage_5h                  *float64
+	addusage_5h               *float64
+	usage_1d                  *float64
+	addusage_1d               *float64
+	usage_7d                  *float64
+	addusage_7d               *float64
+	window_5h_start           *time.Time
+	window_1d_start           *time.Time
+	window_7d_start           *time.Time
+	clearedFields             map[string]struct{}
+	user                      *int64
+	cleareduser               bool
+	group                     *int64
+	clearedgroup              bool
+	usage_logs                map[int64]struct{}
+	removedusage_logs         map[int64]struct{}
+	clearedusage_logs         bool
+	done                      bool
+	oldValue                  func(context.Context) (*APIKey, error)
+	predicates                []predicate.APIKey
 }
 
 var _ ent.Mutation = (*APIKeyMutation)(nil)
@@ -880,6 +882,57 @@ func (m *APIKeyMutation) AddedContextTokenLimit() (r int, exists bool) {
 func (m *APIKeyMutation) ResetContextTokenLimit() {
 	m.context_token_limit = nil
 	m.addcontext_token_limit = nil
+}
+
+// SetAllowedAccountIds sets the "allowed_account_ids" field.
+func (m *APIKeyMutation) SetAllowedAccountIds(i []int64) {
+	m.allowed_account_ids = &i
+	m.appendallowed_account_ids = nil
+}
+
+// AllowedAccountIds returns the value of the "allowed_account_ids" field in the mutation.
+func (m *APIKeyMutation) AllowedAccountIds() (r []int64, exists bool) {
+	v := m.allowed_account_ids
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAllowedAccountIds returns the old "allowed_account_ids" field's value of the APIKey entity.
+// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APIKeyMutation) OldAllowedAccountIds(ctx context.Context) (v []int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAllowedAccountIds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAllowedAccountIds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAllowedAccountIds: %w", err)
+	}
+	return oldValue.AllowedAccountIds, nil
+}
+
+// AppendAllowedAccountIds adds i to the "allowed_account_ids" field.
+func (m *APIKeyMutation) AppendAllowedAccountIds(i []int64) {
+	m.appendallowed_account_ids = append(m.appendallowed_account_ids, i...)
+}
+
+// AppendedAllowedAccountIds returns the list of values that were appended to the "allowed_account_ids" field in this mutation.
+func (m *APIKeyMutation) AppendedAllowedAccountIds() ([]int64, bool) {
+	if len(m.appendallowed_account_ids) == 0 {
+		return nil, false
+	}
+	return m.appendallowed_account_ids, true
+}
+
+// ResetAllowedAccountIds resets all changes to the "allowed_account_ids" field.
+func (m *APIKeyMutation) ResetAllowedAccountIds() {
+	m.allowed_account_ids = nil
+	m.appendallowed_account_ids = nil
 }
 
 // SetLastUsedAt sets the "last_used_at" field.
@@ -1847,7 +1900,7 @@ func (m *APIKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *APIKeyMutation) Fields() []string {
-	fields := make([]string, 0, 29)
+	fields := make([]string, 0, 30)
 	if m.created_at != nil {
 		fields = append(fields, apikey.FieldCreatedAt)
 	}
@@ -1889,6 +1942,9 @@ func (m *APIKeyMutation) Fields() []string {
 	}
 	if m.context_token_limit != nil {
 		fields = append(fields, apikey.FieldContextTokenLimit)
+	}
+	if m.allowed_account_ids != nil {
+		fields = append(fields, apikey.FieldAllowedAccountIds)
 	}
 	if m.last_used_at != nil {
 		fields = append(fields, apikey.FieldLastUsedAt)
@@ -1971,6 +2027,8 @@ func (m *APIKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.AllowLongContext()
 	case apikey.FieldContextTokenLimit:
 		return m.ContextTokenLimit()
+	case apikey.FieldAllowedAccountIds:
+		return m.AllowedAccountIds()
 	case apikey.FieldLastUsedAt:
 		return m.LastUsedAt()
 	case apikey.FieldIPWhitelist:
@@ -2038,6 +2096,8 @@ func (m *APIKeyMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldAllowLongContext(ctx)
 	case apikey.FieldContextTokenLimit:
 		return m.OldContextTokenLimit(ctx)
+	case apikey.FieldAllowedAccountIds:
+		return m.OldAllowedAccountIds(ctx)
 	case apikey.FieldLastUsedAt:
 		return m.OldLastUsedAt(ctx)
 	case apikey.FieldIPWhitelist:
@@ -2174,6 +2234,13 @@ func (m *APIKeyMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetContextTokenLimit(v)
+		return nil
+	case apikey.FieldAllowedAccountIds:
+		v, ok := value.([]int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAllowedAccountIds(v)
 		return nil
 	case apikey.FieldLastUsedAt:
 		v, ok := value.(time.Time)
@@ -2568,6 +2635,9 @@ func (m *APIKeyMutation) ResetField(name string) error {
 		return nil
 	case apikey.FieldContextTokenLimit:
 		m.ResetContextTokenLimit()
+		return nil
+	case apikey.FieldAllowedAccountIds:
+		m.ResetAllowedAccountIds()
 		return nil
 	case apikey.FieldLastUsedAt:
 		m.ResetLastUsedAt()

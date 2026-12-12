@@ -19,9 +19,11 @@ func TestAPIKeyModelPolicyPersistenceAndUserUpdateIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, stale.ModelMapping)
 	require.Empty(t, stale.ReasoningEffort)
+	require.Empty(t, stale.AllowedAccountIDs)
+	key.AllowedAccountIDs = []int64{11, 12}
 	key.ModelMapping = map[string]string{"gpt-6.1-sol": "gpt-5.6-sol"}
 	key.ReasoningEffort = "high"
-	require.NoError(t, repo.Update(ctx, key, service.APIKeyUpdateFields{ModelMapping: true, ReasoningEffort: true}))
+	require.NoError(t, repo.Update(ctx, key, service.APIKeyUpdateFields{ModelMapping: true, ReasoningEffort: true, AllowedAccountIDs: true}))
 
 	// A user rename using a stale snapshot must preserve the administrator policy.
 	stale.Name = "renamed"
@@ -35,11 +37,13 @@ func TestAPIKeyModelPolicyPersistenceAndUserUpdateIsolation(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, key.ModelMapping, got.ModelMapping)
 		require.Equal(t, "high", got.ReasoningEffort)
+		require.Equal(t, key.AllowedAccountIDs, got.AllowedAccountIDs)
 	}
 	listed, _, err := repo.ListByUserID(ctx, u.ID, pagination.PaginationParams{Page: 1, PageSize: 10}, service.APIKeyListFilters{})
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	require.Equal(t, key.ModelMapping, listed[0].ModelMapping)
+	require.Equal(t, key.AllowedAccountIDs, listed[0].AllowedAccountIDs)
 
 	// Updating only effort also preserves mappings written since the caller read.
 	stale.ReasoningEffort = "low"
@@ -55,6 +59,12 @@ func TestAPIKeyModelPolicyPersistenceAndUserUpdateIsolation(t *testing.T) {
 	require.Empty(t, got.ModelMapping)
 	require.Empty(t, got.ReasoningEffort)
 	require.Equal(t, "renamed", got.Name)
+	require.Equal(t, key.AllowedAccountIDs, got.AllowedAccountIDs)
+	key.AllowedAccountIDs = []int64{}
+	require.NoError(t, repo.Update(ctx, key, service.APIKeyUpdateFields{AllowedAccountIDs: true}))
+	got, err = repo.GetByKeyForAuth(ctx, key.Key)
+	require.NoError(t, err)
+	require.Equal(t, []int64{}, got.AllowedAccountIDs)
 }
 
 func TestAPIKeyModelPolicyCombinedGroupFailureRollsBack(t *testing.T) {

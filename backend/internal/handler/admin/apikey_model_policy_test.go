@@ -13,6 +13,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestAdminAPIKeyAllowedAccounts(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`{"allowed_account_ids":[2,3]}`, `[2,3]`},
+		{`{"reasoning_effort":"high"}`, `[1]`},
+		{`{"allowed_account_ids":[]}`, `[]`},
+	} {
+		svc := newStubAdminService()
+		svc.apiKeys = []service.APIKey{{ID: 10, AllowedAccountIDs: []int64{1}}}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/api-keys/10", bytes.NewBufferString(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		setupAPIKeyHandler(svc).ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), `"allowed_account_ids":`+tc.want)
+	}
+}
+
 func TestAdminAPIKeyModelPolicyUpdate(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -74,6 +91,9 @@ func TestAdminAPIKeyInvalidPolicyDoesNotResetUsage(t *testing.T) {
 		`{"reasoning_effort":"invalid","reset_rate_limit_usage":true}`,
 		`{"model_mapping":{"source":""},"reset_rate_limit_usage":true}`,
 		`{"model_mapping":{"source":42},"reset_rate_limit_usage":true}`,
+		`{"allowed_account_ids":[1,-2],"reset_rate_limit_usage":true}`,
+		`{"allowed_account_ids":[1,1],"reset_rate_limit_usage":true}`,
+		`{"allowed_account_ids":["1"],"reset_rate_limit_usage":true}`,
 	} {
 		svc := newStubAdminService()
 		svc.apiKeys = []service.APIKey{{ID: 10, Usage5h: 8}}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -1465,9 +1466,23 @@ func (s *adminServiceImpl) AdminUpdateAPIKeySettings(ctx context.Context, keyID 
 	}
 
 	groupID := input.GroupID
-	fields := APIKeyUpdateFields{GroupID: groupID != nil, ModelMapping: input.ModelMapping != nil, ReasoningEffort: input.ReasoningEffort != nil, AllowLongContext: input.AllowLongContext != nil, ContextTokenLimit: input.ContextTokenLimit != nil, RateLimitUsage: input.ResetRateLimitUsage}
+	fields := APIKeyUpdateFields{
+		GroupID:           groupID != nil,
+		AllowedAccountIDs: input.AllowedAccountIDs != nil,
+		ModelMapping:      input.ModelMapping != nil,
+		ReasoningEffort:   input.ReasoningEffort != nil,
+		AllowLongContext:  input.AllowLongContext != nil,
+		ContextTokenLimit: input.ContextTokenLimit != nil,
+		RateLimitUsage:    input.ResetRateLimitUsage,
+	}
 	if fields.IsEmpty() {
 		return &AdminUpdateAPIKeyGroupIDResult{APIKey: apiKey}, nil
+	}
+	if input.AllowedAccountIDs != nil {
+		if err := s.validateNewAPIKeyAccounts(ctx, apiKey.AllowedAccountIDs, *input.AllowedAccountIDs); err != nil {
+			return nil, err
+		}
+		apiKey.AllowedAccountIDs = slices.Clone(*input.AllowedAccountIDs)
 	}
 	if input.ModelMapping != nil {
 		apiKey.ModelMapping = make(map[string]string, len(*input.ModelMapping))

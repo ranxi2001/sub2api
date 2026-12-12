@@ -506,12 +506,11 @@ func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context
 func (s *GeminiMessagesCompatService) listSchedulableAccountsOnce(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) (accountsResult []Account, resultErr error) {
 	if primaryID, constrained := primaryOnlyGroupFromContext(ctx); constrained {
 		groupID = &primaryID
-		// Snapshot slices can be shared with other requests. Filter into a new
-		// slice before any model usage precheck or forced-platform fallback.
-		defer func() {
-			accountsResult = filterAPIKeyGroupAccounts(ctx, accountsResult)
-		}()
 	}
+	// Filter before any model usage precheck or forced-platform fallback.
+	defer func() {
+		accountsResult = filterAPIKeyGroupAccounts(ctx, accountsResult)
+	}()
 	if s.schedulerSnapshot != nil {
 		accounts, _, err := s.schedulerSnapshot.ListSchedulableAccounts(ctx, groupID, platform, hasForcePlatform)
 		return accounts, err

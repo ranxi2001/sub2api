@@ -101,6 +101,7 @@ func TestNewAPIKeyQueueAuthRevalidatorRejectsCoreBindingChanges(t *testing.T) {
 		{name: "platform", mutate: func(key *service.APIKey) { key.Group.Platform = service.PlatformGrok }},
 		{name: "subscription type", mutate: func(key *service.APIKey) { key.Group.SubscriptionType = "subscription" }},
 		{name: "key owner", mutate: func(key *service.APIKey) { key.UserID = 8 }},
+		{name: "account allowlist", mutate: func(key *service.APIKey) { key.AllowedAccountIDs = []int64{21, 22} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			current := queueAuthTestKey(service.StatusActive, 1)

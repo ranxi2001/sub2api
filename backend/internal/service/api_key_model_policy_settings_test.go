@@ -18,6 +18,38 @@ type modelPolicyAPIKeyRepoStub struct {
 	fields APIKeyUpdateFields
 }
 
+func TestAdminAPIKeyAllowedAccounts(t *testing.T) {
+	ctx := context.Background()
+	key := &APIKey{ID: 1, Key: "sk-allowed-fixture", AllowedAccountIDs: []int64{5}, Usage5h: 8}
+	repo := &modelPolicyAPIKeyRepoStub{apiKeyRepoStubForGroupUpdate: apiKeyRepoStubForGroupUpdate{key: key}}
+	cache := &authCacheInvalidatorStub{}
+	svc := &adminServiceImpl{
+		apiKeyRepo: repo, authCacheInvalidator: cache,
+		accountRepo: stubOpenAIAccountRepo{accounts: []Account{{ID: 3}, {ID: 4}}},
+	}
+	ids := []int64{3, 99}
+	_, err := svc.AdminUpdateAPIKeySettings(ctx, 1, AdminUpdateAPIKeySettingsInput{AllowedAccountIDs: &ids, ResetRateLimitUsage: true})
+	require.Error(t, err)
+	require.True(t, repo.fields.IsEmpty())
+	require.Empty(t, cache.keys)
+	require.Equal(t, 8.0, key.Usage5h)
+
+	// A previously selected but now deleted ID can stay; only additions are checked.
+	ids = []int64{5, 3, 4}
+	result, err := svc.AdminUpdateAPIKeySettings(ctx, 1, AdminUpdateAPIKeySettingsInput{AllowedAccountIDs: &ids})
+	require.NoError(t, err)
+	require.Equal(t, APIKeyUpdateFields{AllowedAccountIDs: true}, repo.fields)
+	require.Equal(t, []string{key.Key}, cache.keys)
+	ids[1] = 100
+	require.Equal(t, []int64{5, 3, 4}, result.APIKey.AllowedAccountIDs)
+
+	ids = []int64{}
+	result, err = svc.AdminUpdateAPIKeySettings(ctx, 1, AdminUpdateAPIKeySettingsInput{AllowedAccountIDs: &ids})
+	require.NoError(t, err)
+	require.Empty(t, result.APIKey.AllowedAccountIDs)
+	require.Len(t, cache.keys, 2)
+}
+
 func TestAdminAPIKeyModelPolicyAndUsageResetShareWriteMask(t *testing.T) {
 	now := time.Now()
 	repo := &modelPolicyAPIKeyRepoStub{apiKeyRepoStubForGroupUpdate: apiKeyRepoStubForGroupUpdate{

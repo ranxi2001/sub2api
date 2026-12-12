@@ -79,6 +79,16 @@ func UserFromServiceAdmin(u *service.User) *AdminUser {
 	}
 }
 
+func APIKeyFromServiceAdmin(k *service.APIKey) *AdminAPIKey {
+	if k == nil {
+		return nil
+	}
+	return &AdminAPIKey{
+		APIKey:            *APIKeyFromService(k),
+		AllowedAccountIDs: append([]int64{}, k.AllowedAccountIDs...),
+	}
+}
+
 func APIKeyFromService(k *service.APIKey) *APIKey {
 	if k == nil {
 		return nil

@@ -251,6 +251,8 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 	if s.groupRouter == nil || s.localAuth != nil {
 		return nil, infraerrors.ServiceUnavailable("MULTI_GROUP_ROUTING_UNAVAILABLE", "Multi-group routing is unavailable on this gateway")
 	}
+	// Capacity probes run before admission installs the request constraints.
+	ctx = WithAPIKeyGroupConstraint(ctx, key)
 	var candidates []apiKeyGroupCandidate
 	now := time.Now()
 	var lastErr error
