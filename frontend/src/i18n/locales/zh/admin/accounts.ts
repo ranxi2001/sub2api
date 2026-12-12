@@ -1197,7 +1197,7 @@ export default {
         ultrafastBillingDesc: '默认关闭。开启后识别上游响应中的 service_tier；ultrafast 按模型标准价及 UltraFast 倍率计费，包含缓存读写。GPT-6.2 Sol/Astra 在 2027-03-01 00:00（太平洋时间）前为 3 倍，之后为 6 倍；其他模型默认 6 倍，渠道覆盖和免费 UltraFast 设置仍生效。未返回档位时按请求档位结算；关闭本开关不免除显式 UltraFast 请求的溢价，也不强制上游加速。',
         ignoreDefaultServiceTierDowngrade: '忽略上游 default 档位降级',
         ignoreDefaultServiceTierDowngradeDesc:
-          '默认关闭。适用于接入自建或第三方 Codex 中转上游（响应体恒回显 service_tier=default）：开启后保留出站的 Fast / Ultrafast 计费档位，不再按 default 降级；显式 flex 降级与“不升档”规则保持不变。直连 OpenAI 官方 API 请保持关闭。',
+          '默认关闭。仅对自定义地址生效。若 Codex 中转始终回显 service_tier=default，开启后按出站 Fast / Ultrafast 档位计费。仍接受显式 flex 降级，不会升档。直连 OpenAI 官方 API 时始终按实际档位结算。',
         ignoreDefaultServiceTierDowngradeCustomBaseUrlHint:
           '检测到自定义 Base URL：如果该上游后端为第三方或自建 Codex 账号池，建议开启此开关，避免 Fast / Ultrafast 请求被降级按 Standard 计费。',
         responsesWebsocketsV2: 'Responses WebSocket v2',
