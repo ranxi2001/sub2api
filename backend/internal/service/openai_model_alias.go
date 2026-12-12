@@ -106,16 +106,7 @@ func normalizeKnownOpenAICodexModel(model string) string {
 // normalizeOpenAIGPT63Model keeps the published GPT-6.3 Astra model distinct
 // while allowing the effort, compact, and dated suffixes used by Codex clients.
 func normalizeOpenAIGPT63Model(model string) string {
-	const base = "gpt-6.3-astra"
-	canonical := canonicalizeOpenAIModelAliasSpelling(model)
-	if canonical == base {
-		return base
-	}
-	if suffix, ok := strings.CutPrefix(canonical, base+"-"); ok &&
-		(suffix == "max" || suffix == "openai-compact" || isKnownCodexModelSuffix(suffix)) {
-		return base
-	}
-	return ""
+	return openai.GPT63ModelID(model)
 }
 
 // normalizeOpenAIGPT62Model keeps the three 6.2 models distinct, including Pro.
@@ -156,8 +147,7 @@ func isOpenAIGPT56Model(model string) bool {
 // The public "gpt-6" alias routes to Astra; unrelated GPT-6 families stay excluded.
 func isOpenAIGPT6AstraModel(model string) bool {
 	normalized := canonicalizeOpenAIModelAliasSpelling(model)
-	return normalized == "gpt-6" || normalized == "gpt-6-astra" || strings.HasPrefix(normalized, "gpt-6-astra-") ||
-		normalized == "gpt-6.3-astra" || strings.HasPrefix(normalized, "gpt-6.3-astra-")
+	return normalized == "gpt-6" || normalized == "gpt-6-astra" || strings.HasPrefix(normalized, "gpt-6-astra-")
 }
 
 func appendUsageBillingModelCandidate(candidates []string, seen map[string]struct{}, model string) []string {
@@ -207,5 +197,5 @@ func firstUsageBillingModel(candidates []string) string {
 }
 
 func isOpenAIGPT6Model(model string) bool {
-	return openai.GPT62ModelID(model) != "" || openai.IsGPT61TerraModelSpelling(model) || isOpenAIGPT6AstraModel(model) || openai.IsGPT6SolOrLunaModelSpelling(model) || openai.IsGPT61SolModelSpelling(model)
+	return openai.GPT63ModelID(model) != "" || openai.GPT62ModelID(model) != "" || openai.IsGPT61TerraModelSpelling(model) || isOpenAIGPT6AstraModel(model) || openai.IsGPT6SolOrLunaModelSpelling(model) || openai.IsGPT61SolModelSpelling(model)
 }

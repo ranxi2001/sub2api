@@ -20,6 +20,8 @@ func TestAstraForwardPreservesMaxInPayloadAndUsage(t *testing.T) {
 	for _, model := range []struct{ requested, upstream string }{
 		{requested: "gpt-6-astra", upstream: "gpt-6-astra"},
 		{requested: "astra-public", upstream: "gpt-6-astra"},
+		{requested: "gpt-6.3-astra", upstream: "gpt-6.3-astra"},
+		{requested: "astra63-public", upstream: "gpt-6.3-astra"},
 		{requested: "gpt-6.2-astra", upstream: "gpt-6.2-astra"},
 		{requested: "astra62-public", upstream: "gpt-6.2-astra"},
 		{requested: "gpt-6.2-astra-pro", upstream: "gpt-6.2-astra-pro"},

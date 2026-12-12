@@ -1,6 +1,6 @@
 package service
 
-import "strings"
+import "github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 
 // gpt6DefaultPricing covers GPT-6.2 and GPT-6.3 Standard rates checked on
 // 2026-12-11: https://developers.openai.com/api/docs/pricing
@@ -40,14 +40,5 @@ func gpt6DefaultPricing(model string) *LiteLLMModelPricing {
 // normalizeGPT63PricingModel only recognizes the published Astra price card and
 // known billing aliases. It does not change routing, reasoning or tier support.
 func normalizeGPT63PricingModel(model string) string {
-	const base = "gpt-6.3-astra"
-	canonical := canonicalizeOpenAIModelAliasSpelling(model)
-	if canonical == base {
-		return base
-	}
-	if suffix, ok := strings.CutPrefix(canonical, base+"-"); ok &&
-		(suffix == "max" || suffix == "openai-compact" || isKnownCodexModelSuffix(suffix)) {
-		return base
-	}
-	return ""
+	return openai.GPT63ModelID(model)
 }

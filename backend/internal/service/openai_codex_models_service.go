@@ -582,6 +582,12 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		}
 	}
 
+	if openai.GPT63ModelID(modelID) != "" {
+		descriptor.DisplayName = "GPT-6.3 Astra"
+		descriptor.ContextWindow = 1_050_000
+		descriptor.MaxContextWindow = 1_050_000
+	}
+
 	if openai.IsGPT61SolModelSpelling(modelID) {
 		if err := json.Unmarshal(openai.CodexGPT61SolMetadata, &descriptor); err != nil {
 			panic(err)

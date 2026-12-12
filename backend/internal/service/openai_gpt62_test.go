@@ -68,7 +68,7 @@ func TestGPT62IdentityEffortAndSampling(t *testing.T) {
 }
 
 func TestGPT62CompatHTTPRejectsDisabledReasoning(t *testing.T) {
-	for _, model := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+	for _, model := range []string{"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"} {
 		for _, protocol := range []string{"chat", "responses", "messages"} {
 			for _, effort := range []string{"none", "minimal"} {
 				t.Run(model+protocol+effort, func(t *testing.T) {
