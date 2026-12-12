@@ -1357,6 +1357,12 @@ func (s *AccountTestService) buildOpenAIUpstreamModelsRequest(ctx context.Contex
 	if account.IsOpenAIOAuth() {
 		return s.buildOpenAIOAuthUpstreamModelsRequest(ctx, account)
 	}
+	// Codex content negotiation is specific to OpenAI API-key providers. Other
+	// OpenAI-compatible platforms reuse this builder for ordinary /v1/models
+	// discovery and must not receive Codex-only query parameters or headers.
+	if account.Platform != PlatformOpenAI {
+		return buildOpenAIAPIKeyModelsRequest(ctx, account, s.validateUpstreamBaseURL)
+	}
 	return buildOpenAIAPIKeyCodexModelsRequest(ctx, account, s.validateUpstreamBaseURL)
 }
 
