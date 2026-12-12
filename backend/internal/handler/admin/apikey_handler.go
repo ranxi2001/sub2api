@@ -33,6 +33,7 @@ type AdminUpdateAPIKeyGroupRequest struct {
 	ReasoningEffort     *string            `json:"reasoning_effort"`
 	ContextTokenLimit   *int               `json:"context_token_limit"`
 	AllowLongContext    *bool              `json:"allow_long_context"`
+	AllowedAccountIDs   *[]int64           `json:"allowed_account_ids"`
 }
 
 // UpdateGroup handles updating an API key's admin-managed fields.
@@ -73,16 +74,23 @@ func (h *AdminAPIKeyHandler) UpdateGroup(c *gin.Context) {
 			req.GroupID = &unbind
 		}
 	}
-	input := service.AdminUpdateAPIKeySettingsInput{GroupID: req.GroupID, ModelMapping: req.ModelMapping, ReasoningEffort: req.ReasoningEffort, AllowLongContext: req.AllowLongContext, ContextTokenLimit: req.ContextTokenLimit}
-	hasModelPolicy := req.ContextTokenLimit != nil || req.ModelMapping != nil || req.ReasoningEffort != nil || req.AllowLongContext != nil
-	input.ResetRateLimitUsage = req.ResetRateLimitUsage != nil && *req.ResetRateLimitUsage
+	input := service.AdminUpdateAPIKeySettingsInput{
+		GroupID:             req.GroupID,
+		AllowedAccountIDs:   req.AllowedAccountIDs,
+		ModelMapping:        req.ModelMapping,
+		ReasoningEffort:     req.ReasoningEffort,
+		AllowLongContext:    req.AllowLongContext,
+		ContextTokenLimit:   req.ContextTokenLimit,
+		ResetRateLimitUsage: req.ResetRateLimitUsage != nil && *req.ResetRateLimitUsage,
+	}
+	hasPolicy := req.AllowedAccountIDs != nil || req.ContextTokenLimit != nil || req.ModelMapping != nil || req.ReasoningEffort != nil || req.AllowLongContext != nil
 	if err := input.Validate(); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
 	var resetKey *service.APIKey
-	if input.ResetRateLimitUsage && !hasModelPolicy {
+	if input.ResetRateLimitUsage && !hasPolicy {
 		resetKey, err = h.adminService.AdminResetAPIKeyRateLimitUsage(c.Request.Context(), keyID)
 		if err != nil {
 			response.ErrorFrom(c, err)
@@ -91,7 +99,7 @@ func (h *AdminAPIKeyHandler) UpdateGroup(c *gin.Context) {
 	}
 
 	var result *service.AdminUpdateAPIKeyGroupIDResult
-	if hasModelPolicy {
+	if hasPolicy {
 		result, err = h.adminService.AdminUpdateAPIKeySettings(c.Request.Context(), keyID, input)
 	} else {
 		result, err = h.adminService.AdminUpdateAPIKeyGroupID(c.Request.Context(), keyID, req.GroupID)
@@ -100,17 +108,17 @@ func (h *AdminAPIKeyHandler) UpdateGroup(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	if resetKey != nil && req.GroupID == nil && !hasModelPolicy {
+	if resetKey != nil && req.GroupID == nil && !hasPolicy {
 		result.APIKey = resetKey
 	}
 
 	resp := struct {
-		APIKey                 *dto.APIKey `json:"api_key"`
-		AutoGrantedGroupAccess bool        `json:"auto_granted_group_access"`
-		GrantedGroupID         *int64      `json:"granted_group_id,omitempty"`
-		GrantedGroupName       string      `json:"granted_group_name,omitempty"`
+		APIKey                 *dto.AdminAPIKey `json:"api_key"`
+		AutoGrantedGroupAccess bool             `json:"auto_granted_group_access"`
+		GrantedGroupID         *int64           `json:"granted_group_id,omitempty"`
+		GrantedGroupName       string           `json:"granted_group_name,omitempty"`
 	}{
-		APIKey:                 dto.APIKeyFromService(result.APIKey),
+		APIKey:                 dto.APIKeyFromServiceAdmin(result.APIKey),
 		AutoGrantedGroupAccess: result.AutoGrantedGroupAccess,
 		GrantedGroupID:         result.GrantedGroupID,
 		GrantedGroupName:       result.GrantedGroupName,

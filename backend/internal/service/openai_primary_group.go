@@ -9,13 +9,13 @@ func (s *OpenAIGatewayService) openAIAccountMatchesRequestGroup(ctx context.Cont
 	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted {
 		return (groupID == nil || *groupID == primary) && accountAllowedByAPIKeyGroup(ctx, account)
 	}
-	return s.openAIAccountMatchesSchedulingGroup(account, groupID)
+	return accountAllowedByAPIKeyGroup(ctx, account) && s.openAIAccountMatchesSchedulingGroup(account, groupID)
 }
 
-// A primary-only request cannot move an existing response to another account.
-func (s *OpenAIGatewayService) checkPrimaryOnlyPreviousResponseOwner(ctx context.Context, groupID *int64, responseID string) error {
+// Restricted keys must verify the previous response owner before any fallback.
+func (s *OpenAIGatewayService) checkRestrictedPreviousResponseOwner(ctx context.Context, groupID *int64, responseID string) error {
 	responseID = strings.TrimSpace(responseID)
-	if _, restricted := primaryOnlyGroupFromContext(ctx); !restricted || responseID == "" {
+	if responseID == "" || !apiKeyAccountScopeRestricted(ctx) {
 		return nil
 	}
 	store := s.getOpenAIWSStateStore()

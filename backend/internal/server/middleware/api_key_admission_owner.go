@@ -193,6 +193,7 @@ type apiKeyQueueInitialIdentity struct {
 	contextTokenLimit  int
 	allowLongContext   bool
 	primaryOnlyGroupID int64
+	allowedAccountIDs  []int64
 }
 
 func captureAPIKeyQueueIdentity(initial *service.APIKey) apiKeyQueueInitialIdentity {
@@ -202,6 +203,7 @@ func captureAPIKeyQueueIdentity(initial *service.APIKey) apiKeyQueueInitialIdent
 	}
 	identity.keyID = initial.ID
 	identity.primaryOnlyGroupID = initial.PrimaryOnlyGroupID()
+	identity.allowedAccountIDs = slices.Clone(initial.AllowedAccountIDs)
 	identity.userID = initial.UserID
 	identity.modelMapping = maps.Clone(initial.ModelMapping)
 	identity.forcedReasoning = initial.ReasoningEffort
@@ -231,7 +233,7 @@ func apiKeyQueueCoreIdentityChanged(initial apiKeyQueueInitialIdentity, latest *
 	if latest == nil {
 		return true
 	}
-	if initial.primaryOnlyGroupID != latest.PrimaryOnlyGroupID() {
+	if initial.primaryOnlyGroupID != latest.PrimaryOnlyGroupID() || !slices.Equal(initial.allowedAccountIDs, latest.AllowedAccountIDs) {
 		return true
 	}
 	// A queued request or persistent socket has already resolved its route

@@ -560,12 +560,12 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 	if s == nil {
 		return nil, nil
 	}
-	if err := s.checkPrimaryOnlyPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
+	if err := s.checkRestrictedPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
 		return nil, err
 	}
 	accountID, account, responseID, store := s.resolveAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
 	if accountID <= 0 || account == nil || store == nil {
-		if _, restricted := primaryOnlyGroupFromContext(ctx); restricted && strings.TrimSpace(previousResponseID) != "" {
+		if strings.TrimSpace(previousResponseID) != "" && apiKeyAccountScopeRestricted(ctx) {
 			return nil, denyOpenAITurn("group_membership_changed")
 		}
 		return nil, nil
@@ -666,7 +666,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	// 只跳过本次复用、保留绑定。非池请求保持原语义：瞬态即删除，会话改锚到新账号。
 	keepOnTransient := openAICompositePoolActive(ctx)
 	dropTransient := func() {
-		if _, restricted := primaryOnlyGroupFromContext(ctx); !keepOnTransient && !restricted {
+		if !keepOnTransient && !apiKeyAccountScopeRestricted(ctx) {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
 		}
 	}
@@ -679,12 +679,12 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		return 0, nil, "", nil
 	}
 	if account == nil {
-		if _, restricted := primaryOnlyGroupFromContext(ctx); !restricted {
+		if !apiKeyAccountScopeRestricted(ctx) {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
 		}
 		return 0, nil, "", nil
 	}
-	if _, restricted := primaryOnlyGroupFromContext(ctx); restricted && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
+	if apiKeyAccountScopeRestricted(ctx) && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
 		return 0, nil, "", nil
 	}
 	if s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID) {
@@ -701,7 +701,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		return 0, nil, "", nil
 	}
 	if previousResponseOwnerPermanentlyUnusable(ctx, account) {
-		if _, restricted := primaryOnlyGroupFromContext(ctx); !restricted {
+		if !apiKeyAccountScopeRestricted(ctx) {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
 		}
 		return 0, nil, "", nil

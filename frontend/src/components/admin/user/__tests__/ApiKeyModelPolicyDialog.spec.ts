@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiKey } from '@/types'
 import ApiKeyModelPolicyDialog from '../ApiKeyModelPolicyDialog.vue'
 
-const { updatePolicy, showSuccess } = vi.hoisted(() => ({ updatePolicy: vi.fn(), showSuccess: vi.fn() }))
-vi.mock('@/api/admin', () => ({ adminAPI: { apiKeys: { updateApiKeyModelPolicy: updatePolicy } } }))
+const { updatePolicy, showSuccess, listAccounts } = vi.hoisted(() => ({ updatePolicy: vi.fn(), showSuccess: vi.fn(), listAccounts: vi.fn() }))
+vi.mock('@/api/admin', () => ({ adminAPI: { apiKeys: { updateApiKeyModelPolicy: updatePolicy }, accounts: { list: listAccounts } } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: true, user: { id: 41 } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 enableAutoUnmount(afterEach)
-beforeEach(() => { updatePolicy.mockReset(); showSuccess.mockReset() })
+beforeEach(() => { updatePolicy.mockReset(); showSuccess.mockReset(); listAccounts.mockReset() })
 
 const key = (id = 17, overrides: Partial<ApiKey> = {}): ApiKey => ({
   id, name: `key-${id}`, model_mapping: { 'gpt-6.1-sol': 'gpt-5.6-sol' }, reasoning_effort: 'high', ...overrides
@@ -168,6 +168,88 @@ describe('API key model policy', () => {
     expect(wrapper.emitted('updated')).toBeUndefined()
     expect(wrapper.emitted('close')).toBeUndefined()
     expect(showSuccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('API key upstream accounts', () => {
+  const choose = '[data-test="choose-accounts"]'
+  const page = (id: number) => ({ items: [{ id, name: 'Account ' + id, platform: 'openai' }], pages: 2 })
+
+  it('persists a multi-page selection including IDs not visible in search results', async () => {
+    const original = key(17, { allowed_account_ids: [99] })
+    const wrapper = open(original)
+    expect(wrapper.get('[data-selected-id="99"]').text()).toContain('#99')
+    expect(listAccounts).not.toHaveBeenCalled()
+    listAccounts.mockResolvedValueOnce(page(5)).mockResolvedValueOnce(page(6))
+    await wrapper.get(choose).trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-account-id="5"]').setValue(true)
+    await wrapper.get('[aria-label="qualityOps.nextAccountPage"]').trigger('click')
+    await flushPromises()
+    expect(listAccounts).toHaveBeenLastCalledWith(2, 20, { search: '', lite: 'true' }, expect.anything())
+    await wrapper.get('[data-account-id="6"]').setValue(true)
+    expect(wrapper.get('[data-selected-id="5"]').text()).toContain('Account 5')
+    updatePolicy.mockResolvedValue({ api_key: key(17, { allowed_account_ids: [99, 5, 6] }) })
+    await wrapper.get('form').trigger('submit')
+    expect(updatePolicy).toHaveBeenCalledWith(17, expect.objectContaining({ allowed_account_ids: [99, 5, 6] }))
+    expect(original.allowed_account_ids).toEqual([99])
+  })
+
+  it('allows removing missing IDs and explicitly clearing the last selection even if lookup fails', async () => {
+    const wrapper = open(key(17, { allowed_account_ids: [91, 92] }))
+    listAccounts.mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get(choose).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('apiKeyModelPolicy.accountsLoadFailed')
+    await wrapper.get('[data-selected-id="91"]').trigger('click')
+    expect(wrapper.findAll('[data-selected-id]')).toHaveLength(1)
+    await wrapper.get('[data-test="clear-accounts"]').trigger('click')
+    updatePolicy.mockResolvedValue({ api_key: key(17, { allowed_account_ids: [] }) })
+    await wrapper.get('form').trigger('submit')
+    expect(updatePolicy).toHaveBeenCalledWith(17, expect.objectContaining({ allowed_account_ids: [] }))
+  })
+
+  it('isolates keys, cancelling pending search and omitting unchanged accounts when editing other settings', async () => {
+    const wrapper = open(key(17, { allowed_account_ids: [42] }))
+    let finish!: (value: unknown) => void
+    listAccounts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await wrapper.get(choose).trigger('click')
+    const next = key(18, { allowed_account_ids: [43] })
+    await wrapper.setProps({ apiKey: next })
+    expect(listAccounts.mock.calls[0][3].signal.aborted).toBe(true)
+    finish(page(42))
+    await flushPromises()
+    expect(wrapper.find('[data-selected-id="42"]').exists()).toBe(false)
+    expect(wrapper.find('[data-selected-id="43"]').exists()).toBe(true)
+    expect(wrapper.get(choose).attributes('aria-expanded')).toBe('false')
+    updatePolicy.mockResolvedValue({ api_key: next })
+    await wrapper.get('[data-test="reasoning-effort"]').setValue('medium')
+    await wrapper.get('form').trigger('submit')
+    expect(updatePolicy.mock.calls[0][0]).toBe(18)
+    expect(updatePolicy.mock.calls[0][1]).not.toHaveProperty('allowed_account_ids')
+  })
+
+  it('debounces search, discards stale results and limits selection to 200 accounts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const wrapper = open(key(17, { allowed_account_ids: Array.from({ length: 200 }, (_, i) => i + 1) }))
+      let finish!: (value: unknown) => void
+      listAccounts.mockReturnValueOnce(new Promise(resolve => { finish = resolve })).mockResolvedValueOnce(page(201))
+      await wrapper.get(choose).trigger('click')
+      await wrapper.get('input[type="search"]').setValue('A')
+      await wrapper.get('input[type="search"]').setValue(' AB ')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(listAccounts).toHaveBeenCalledTimes(2)
+      expect(listAccounts).toHaveBeenLastCalledWith(1, 20, { search: 'AB', lite: 'true' }, expect.anything())
+      finish(page(202))
+      await flushPromises()
+      expect(wrapper.find('[data-account-id="202"]').exists()).toBe(false)
+      expect(wrapper.get('[data-account-id="201"]').attributes()).toHaveProperty('disabled')
+      await wrapper.get('[data-selected-id="1"]').trigger('click')
+      expect(wrapper.get('[data-account-id="201"]').attributes()).not.toHaveProperty('disabled')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

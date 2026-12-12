@@ -66,6 +66,9 @@ func (APIKey) Fields() []ent.Field {
 			Default(0).
 			NonNegative().
 			Comment("Administrator-managed input token ceiling; zero inherits the long context policy"),
+		field.JSON("allowed_account_ids", []int64{}).
+			Default([]int64{}).
+			Comment("Administrator-managed account allowlist; empty uses normal scheduling"),
 		field.Time("last_used_at").
 			Optional().
 			Nillable().

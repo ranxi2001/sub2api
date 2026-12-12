@@ -19,6 +19,7 @@ func TestAPIKeyRegionalModelPolicyExportRoundtrip(t *testing.T) {
 	configured.APIKey.ReasoningEffort = "high"
 	configured.APIKey.AllowLongContext = false
 	configured.APIKey.ContextTokenLimit = 1234
+	configured.APIKey.AllowedAccountIDs = []int64{12, 37}
 	plain := authTestRecord()
 	plain.APIKey.ID = 11
 	plain.APIKey.Key = "sk-regional-plain-fixture"
@@ -49,6 +50,9 @@ func TestAPIKeyRegionalModelPolicyExportRoundtrip(t *testing.T) {
 	require.Equal(t, "high", key.ReasoningEffort)
 	require.False(t, key.AllowLongContext)
 	require.Equal(t, 1234, key.ContextTokenLimit)
+	require.Equal(t, configured.APIKey.AllowedAccountIDs, key.AllowedAccountIDs)
+	key.AllowedAccountIDs[0] = 99
+	require.Equal(t, []int64{12, 37}, doc.Entries[0].Snapshot.AllowedAccountIDs)
 	key.ModelMapping["gpt-6.1-sol"] = "changed"
 	require.Equal(t, "gpt-5.6-sol", doc.Entries[0].Snapshot.ModelMapping["gpt-6.1-sol"])
 	plainKey := mapper.snapshotToAPIKey(plain.APIKey.Key, doc.Entries[1].Snapshot)
@@ -56,9 +60,10 @@ func TestAPIKeyRegionalModelPolicyExportRoundtrip(t *testing.T) {
 	require.Empty(t, plainKey.ReasoningEffort)
 	require.True(t, plainKey.AllowLongContext)
 	require.Zero(t, plainKey.ContextTokenLimit)
+	require.Empty(t, plainKey.AllowedAccountIDs)
 
-	doc.Entries[0].Snapshot.Version = 33
+	doc.Entries[0].Snapshot.Version = 38
 	stale, err := json.Marshal(doc)
 	require.NoError(t, err)
-	require.Error(t, RegionalAuthValidator([]int64{2})(stale), "regional snapshots predating context ceilings must be refreshed")
+	require.Error(t, RegionalAuthValidator([]int64{2})(stale), "regional snapshots predating account allowlists must be refreshed")
 }

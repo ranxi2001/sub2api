@@ -1,6 +1,13 @@
 export default {
-  title: '密钥模型与上下文设置',
+  title: '密钥账号、模型与上下文设置',
   scopeHint: '仅管理员可设置，只对当前 API Key 生效；与密钥的其他信息分别保存。',
+  allowedAccounts: '指定上游账号',
+  accountsHint: '不指定时沿用原调度策略。指定后仅使用所选账号中符合分组、模型等条件的账号；全部不可用时请求失败，不切换到其他账号。',
+  chooseAccounts: '选择账号',
+  accountSearch: '搜索账号名称',
+  accountsSelected: '已选 {count} / {max}',
+  removeAccount: '移除账号 #{id}',
+  accountsLoadFailed: '账号列表加载失败，已选账号保持不变。',
   modelMapping: '模型映射',
   mappingHint: '对文本请求精确匹配模型 ID，使用目标模型路由和计费；请求模型和目标模型都需在分组允许范围内。未匹配的模型保持原样，最多添加 100 条。',
   noMappings: '尚未设置映射，请求使用原模型 ID。',
@@ -21,6 +28,6 @@ export default {
   invalidModel: '模型 ID 长度需为 1–200 个 UTF-8 字节，且不含空白或控制字符。',
   duplicateModel: '请求模型“{model}”存在重复映射。',
   tooManyMappings: '最多设置 100 条模型映射。',
-  saved: '密钥模型与上下文设置已保存',
-  saveFailed: '密钥模型与上下文设置保存失败'
+  saved: '密钥策略已保存',
+  saveFailed: '密钥策略保存失败'
 }

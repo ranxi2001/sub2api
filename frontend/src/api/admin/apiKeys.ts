@@ -18,6 +18,7 @@ export interface ApiKeyModelPolicy {
   reasoning_effort: string
   allow_long_context?: boolean
   context_token_limit?: number
+  allowed_account_ids?: number[]
 }
 
 /** Update only this key's administrator-managed model policy. */

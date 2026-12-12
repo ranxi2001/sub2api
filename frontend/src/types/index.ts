@@ -840,6 +840,7 @@ export interface ApiKey {
   reasoning_effort?: string
   allow_long_context?: boolean
   context_token_limit?: number
+  allowed_account_ids?: number[]
 }
 
 export interface ApiKeyConcurrencySnapshot {

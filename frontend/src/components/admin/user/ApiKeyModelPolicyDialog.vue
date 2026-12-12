@@ -14,6 +14,18 @@
         <p class="mt-1 text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.scopeHint') }}</p>
       </div>
 
+      <ApiKeyAccountPicker
+        v-if="show && authStore.isAdmin"
+        :key="apiKey.id"
+        v-model="allowedAccountIDs"
+        :disabled="saving"
+      >
+        <NewFeatureBadge
+          :notice-id="NEW_FEATURE_NOTICES.apiKeyAccountAllowlist"
+          :user-id="authStore.user?.id"
+        />
+      </ApiKeyAccountPicker>
+
       <fieldset :disabled="saving" class="space-y-3">
         <legend class="input-label">{{ t('apiKeyModelPolicy.modelMapping') }}</legend>
         <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.mappingHint') }}</p>
@@ -115,6 +127,7 @@ import type { ApiKey } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import ApiKeyAccountPicker from './ApiKeyAccountPicker.vue'
 
 const props = defineProps<{ show: boolean; apiKey: ApiKey | null }>()
 const emit = defineEmits<{ close: []; updated: [key: ApiKey] }>()
@@ -124,6 +137,7 @@ const authStore = useAuthStore()
 const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
 const rows = ref<Array<{ id: number; source: string; target: string }>>([])
 const reasoningEffort = ref('')
+const allowedAccountIDs = ref<number[]>([])
 const allowLongContext = ref(true)
 const contextTokenLimit = ref<number | string>('')
 const saving = ref(false)
@@ -137,6 +151,7 @@ watch(() => [props.show, props.apiKey?.id] as const, () => {
   error.value = ''
   rows.value = Object.entries(props.apiKey?.model_mapping ?? {}).map(([source, target]) => ({ id: nextRowID++, source, target }))
   reasoningEffort.value = props.apiKey?.reasoning_effort ?? ''
+  allowedAccountIDs.value = [...(props.apiKey?.allowed_account_ids ?? [])]
   allowLongContext.value = props.apiKey?.allow_long_context ?? true
   contextTokenLimit.value = props.apiKey?.context_token_limit || ''
 }, { immediate: true })
@@ -194,10 +209,14 @@ async function save() {
     return
   }
   const keyID = props.apiKey.id
+  const initialAccounts = props.apiKey.allowed_account_ids ?? []
+  const accountsChanged = initialAccounts.length !== allowedAccountIDs.value.length ||
+    initialAccounts.some(id => !allowedAccountIDs.value.includes(id))
   const currentGeneration = generation
   saving.value = true
   try {
     const result = await adminAPI.apiKeys.updateApiKeyModelPolicy(keyID, {
+      ...(accountsChanged && { allowed_account_ids: allowedAccountIDs.value }),
       model_mapping: Object.fromEntries(mappings),
       reasoning_effort: reasoningEffort.value,
       allow_long_context: allowLongContext.value,

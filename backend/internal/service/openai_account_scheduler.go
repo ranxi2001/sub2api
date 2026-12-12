@@ -480,11 +480,11 @@ func (s *defaultOpenAIAccountScheduler) Select(
 	req OpenAIAccountScheduleRequest,
 ) (selection *AccountSelectionResult, decision OpenAIAccountScheduleDecision, err error) {
 	if s.service != nil {
-		if err := s.service.checkPrimaryOnlyPreviousResponseOwner(ctx, req.GroupID, req.PreviousResponseID); err != nil {
+		if err := s.service.checkRestrictedPreviousResponseOwner(ctx, req.GroupID, req.PreviousResponseID); err != nil {
 			return nil, decision, err
 		}
 	}
-	if _, restricted := primaryOnlyGroupFromContext(ctx); restricted && strings.TrimSpace(req.PreviousResponseID) != "" {
+	if strings.TrimSpace(req.PreviousResponseID) != "" && apiKeyAccountScopeRestricted(ctx) {
 		req.PreviousResponseCanMove = false
 		req.StickyWeighted = false
 	}
@@ -844,7 +844,7 @@ func (s *defaultOpenAIAccountScheduler) Select(
 	if previousResponseID != "" && req.priorityLatencyPool != nil {
 		return nil, decision, priorityLatencyAdmissionError(false)
 	}
-	if _, restricted := primaryOnlyGroupFromContext(ctx); restricted && previousResponseID != "" {
+	if previousResponseID != "" && apiKeyAccountScopeRestricted(ctx) {
 		return nil, decision, denyOpenAITurn("group_membership_changed")
 	}
 
@@ -3072,7 +3072,7 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 		if selection.ReleaseFunc != nil {
 			selection.ReleaseFunc()
 		}
-		if _, restricted := primaryOnlyGroupFromContext(ctx); restricted {
+		if apiKeyAccountScopeRestricted(ctx) {
 			return nil, false, denyOpenAITurn("group_membership_changed")
 		}
 		return nil, false, nil
@@ -3098,10 +3098,10 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
-	if err := s.checkPrimaryOnlyPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
+	if err := s.checkRestrictedPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
 		return nil, OpenAIAccountScheduleDecision{}, err
 	}
-	if _, restricted := primaryOnlyGroupFromContext(ctx); restricted && strings.TrimSpace(previousResponseID) != "" {
+	if strings.TrimSpace(previousResponseID) != "" && apiKeyAccountScopeRestricted(ctx) {
 		previousResponseCanMove = false
 	}
 	ctx = withOpenAIProxyQuarantineTransport(ctx, requiredTransport)

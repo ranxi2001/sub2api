@@ -231,11 +231,13 @@ describe('API key long-context announcement', () => {
   })
 })
 
-describe('API key context token ceiling announcement', () => {
-  const longContextNotice = NEW_FEATURE_NOTICES.apiKeyContextTokenLimit
+describe.each([
+  ['context token ceiling', NEW_FEATURE_NOTICES.apiKeyContextTokenLimit, 'api-key-context-token-limit-initial-announcement'],
+  ['account allowlist', NEW_FEATURE_NOTICES.apiKeyAccountAllowlist, 'api-key-account-allowlist-v1'],
+] as const)('API key %s announcement', (_, longContextNotice, expectedID) => {
 
   it('registers a stable unique ID independent of the model-policy announcement', () => {
-    expect(longContextNotice).toBe('api-key-context-token-limit-initial-announcement')
+    expect(longContextNotice).toBe(expectedID)
     expect(longContextNotice).not.toBe(NEW_FEATURE_NOTICES.apiKeyModelPolicy)
     expect(new Set(Object.values(NEW_FEATURE_NOTICES)).size).toBe(Object.values(NEW_FEATURE_NOTICES).length)
   })

@@ -189,6 +189,12 @@ func (_c *APIKeyCreate) SetNillableContextTokenLimit(v *int) *APIKeyCreate {
 	return _c
 }
 
+// SetAllowedAccountIds sets the "allowed_account_ids" field.
+func (_c *APIKeyCreate) SetAllowedAccountIds(v []int64) *APIKeyCreate {
+	_c.mutation.SetAllowedAccountIds(v)
+	return _c
+}
+
 // SetLastUsedAt sets the "last_used_at" field.
 func (_c *APIKeyCreate) SetLastUsedAt(v time.Time) *APIKeyCreate {
 	_c.mutation.SetLastUsedAt(v)
@@ -483,6 +489,10 @@ func (_c *APIKeyCreate) defaults() error {
 		v := apikey.DefaultContextTokenLimit
 		_c.mutation.SetContextTokenLimit(v)
 	}
+	if _, ok := _c.mutation.AllowedAccountIds(); !ok {
+		v := apikey.DefaultAllowedAccountIds
+		_c.mutation.SetAllowedAccountIds(v)
+	}
 	if _, ok := _c.mutation.Quota(); !ok {
 		v := apikey.DefaultQuota
 		_c.mutation.SetQuota(v)
@@ -582,6 +592,9 @@ func (_c *APIKeyCreate) check() error {
 		if err := apikey.ContextTokenLimitValidator(v); err != nil {
 			return &ValidationError{Name: "context_token_limit", err: fmt.Errorf(`ent: validator failed for field "APIKey.context_token_limit": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.AllowedAccountIds(); !ok {
+		return &ValidationError{Name: "allowed_account_ids", err: errors.New(`ent: missing required field "APIKey.allowed_account_ids"`)}
 	}
 	if _, ok := _c.mutation.Quota(); !ok {
 		return &ValidationError{Name: "quota", err: errors.New(`ent: missing required field "APIKey.quota"`)}
@@ -684,6 +697,10 @@ func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ContextTokenLimit(); ok {
 		_spec.SetField(apikey.FieldContextTokenLimit, field.TypeInt, value)
 		_node.ContextTokenLimit = value
+	}
+	if value, ok := _c.mutation.AllowedAccountIds(); ok {
+		_spec.SetField(apikey.FieldAllowedAccountIds, field.TypeJSON, value)
+		_node.AllowedAccountIds = value
 	}
 	if value, ok := _c.mutation.LastUsedAt(); ok {
 		_spec.SetField(apikey.FieldLastUsedAt, field.TypeTime, value)
@@ -1036,6 +1053,18 @@ func (u *APIKeyUpsert) UpdateContextTokenLimit() *APIKeyUpsert {
 // AddContextTokenLimit adds v to the "context_token_limit" field.
 func (u *APIKeyUpsert) AddContextTokenLimit(v int) *APIKeyUpsert {
 	u.Add(apikey.FieldContextTokenLimit, v)
+	return u
+}
+
+// SetAllowedAccountIds sets the "allowed_account_ids" field.
+func (u *APIKeyUpsert) SetAllowedAccountIds(v []int64) *APIKeyUpsert {
+	u.Set(apikey.FieldAllowedAccountIds, v)
+	return u
+}
+
+// UpdateAllowedAccountIds sets the "allowed_account_ids" field to the value that was provided on create.
+func (u *APIKeyUpsert) UpdateAllowedAccountIds() *APIKeyUpsert {
+	u.SetExcluded(apikey.FieldAllowedAccountIds)
 	return u
 }
 
@@ -1575,6 +1604,20 @@ func (u *APIKeyUpsertOne) AddContextTokenLimit(v int) *APIKeyUpsertOne {
 func (u *APIKeyUpsertOne) UpdateContextTokenLimit() *APIKeyUpsertOne {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.UpdateContextTokenLimit()
+	})
+}
+
+// SetAllowedAccountIds sets the "allowed_account_ids" field.
+func (u *APIKeyUpsertOne) SetAllowedAccountIds(v []int64) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetAllowedAccountIds(v)
+	})
+}
+
+// UpdateAllowedAccountIds sets the "allowed_account_ids" field to the value that was provided on create.
+func (u *APIKeyUpsertOne) UpdateAllowedAccountIds() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateAllowedAccountIds()
 	})
 }
 
@@ -2325,6 +2368,20 @@ func (u *APIKeyUpsertBulk) AddContextTokenLimit(v int) *APIKeyUpsertBulk {
 func (u *APIKeyUpsertBulk) UpdateContextTokenLimit() *APIKeyUpsertBulk {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.UpdateContextTokenLimit()
+	})
+}
+
+// SetAllowedAccountIds sets the "allowed_account_ids" field.
+func (u *APIKeyUpsertBulk) SetAllowedAccountIds(v []int64) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetAllowedAccountIds(v)
+	})
+}
+
+// UpdateAllowedAccountIds sets the "allowed_account_ids" field to the value that was provided on create.
+func (u *APIKeyUpsertBulk) UpdateAllowedAccountIds() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateAllowedAccountIds()
 	})
 }
 
