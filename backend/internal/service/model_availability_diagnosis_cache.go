@@ -164,9 +164,9 @@ func modelAvailabilityDiagnosisContextKey(ctx context.Context) string {
 	}
 	var b strings.Builder
 	for _, id := range apiKeyAccountIDs(ctx) {
-		b.WriteString("account=")
-		b.WriteString(strconv.FormatInt(id, 10))
-		b.WriteByte(';')
+		_, _ = b.WriteString("account=")
+		_, _ = b.WriteString(strconv.FormatInt(id, 10))
+		_ = b.WriteByte(';')
 	}
 	if source, ok := CompositeRouteSourceFromContext(ctx); ok {
 		_, _ = b.WriteString("source=")
