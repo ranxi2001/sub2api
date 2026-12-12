@@ -59,9 +59,15 @@ export function useBatchUpstreamWhitelist(
 
   const canStart = computed(() => valid.value && !startedInDialog.value)
 
-  async function run(retry: boolean) {
-    if (scope() == null || !dialogOpen() || !valid.value || busy.value) return
-    if (retry ? !visibleRows.value.length : !canStart.value) return
+  async function run(retry: boolean, frozenBatch = false) {
+    if (scope() == null || busy.value) return
+    // The page's results entry retries the original batch, independent of table selection.
+    if (frozenBatch) {
+      if (!retry || !rows.value.length) return
+    } else {
+      if (!dialogOpen() || !valid.value) return
+      if (retry ? !visibleRows.value.length : !canStart.value) return
+    }
     if (!retry) {
       startedInDialog.value = true
       rows.value = ids.value.map(id => ({ id, state: 'pending' }))
@@ -112,5 +118,5 @@ export function useBatchUpstreamWhitelist(
       }
     }
   }
-  return { rows: visibleRows, busy, canStart, stop, run }
+  return { rows: visibleRows, batchRows: rows, busy, canStart, stop, run, retryBatch: () => run(true, true) }
 }
