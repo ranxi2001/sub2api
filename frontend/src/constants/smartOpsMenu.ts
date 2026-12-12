@@ -10,6 +10,8 @@ export const SMART_OPS_MENU_ITEMS = [
   { path: '/admin/pelican-tests', label: 'pelicanTests.title' },
   { path: '/admin/group-cache-tests', label: 'admin.groupCacheTest.title' },
   { path: '/admin/request-captures', label: 'admin.requestCapture.title' },
+  { path: '/admin/load-balancer', label: 'loadBalancer.title' },
+  { path: '/admin/collaboration', label: 'companySites.adminTitle' },
 ] as const
 
 // Used only when no visibility preferences are saved; an explicit [] shows all entries.

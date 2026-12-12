@@ -67,7 +67,7 @@ describe('request capture setting', () => {
 })
 
 describe('smart operations menu preferences', () => {
-  it('uses the six-entry default for missing preferences and preserves saved choices on refresh', async () => {
+  it('uses defaults for missing preferences and preserves saved choices on refresh', async () => {
     const store = useAdminSettingsStore()
     expect(store.smartOpsHiddenMenuItems).toEqual(DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)
     await store.fetch()

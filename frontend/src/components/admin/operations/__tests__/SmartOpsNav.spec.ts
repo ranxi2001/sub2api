@@ -13,11 +13,12 @@ import type { User } from '@/types'
 
 const smartOpsPaths = ['/admin/lottery', '/admin/auto-config', '/admin/priority-scheduling',
   '/admin/qqbot/overview', '/admin/channel-config', '/admin/account-quality', '/admin/controlled-experiments', '/admin/token-guard-v2', '/admin/pelican-tests', '/admin/group-cache-tests']
+const adminTabs = ['/admin/ai-ops', '/admin/load-balancer', '/admin/collaboration']
 
 async function mountAt(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [...smartOpsPaths, '/admin/request-captures', '/admin/ai-ops'].map(route => ({ path: route, component: { template: '<div />' } }))
+    routes: [...smartOpsPaths, '/admin/request-captures', ...adminTabs].map(route => ({ path: route, component: { template: '<div />' } }))
   })
   await router.push(path)
   await router.isReady()
@@ -42,14 +43,14 @@ describe('SmartOpsNav', () => {
 
   it('keeps credential operations and hides request capture while the feature is off', async () => {
     const wrapper = await mountAt('/admin/token-guard-v2')
-    expect(hrefs(wrapper)).toEqual([...smartOpsPaths, '/admin/ai-ops'])
+    expect(hrefs(wrapper)).toEqual([...smartOpsPaths, ...adminTabs])
     expect(wrapper.find('[aria-current="page"]').text()).toBe('tokenGuardV2.title')
   })
 
-  it('lists request capture before the ticket harvest flow when the feature is on', async () => {
+  it('lists request capture before the admin tabs when the feature is on', async () => {
     useAdminSettingsStore().setRequestCaptureEnabledLocal(true)
     const wrapper = await mountAt('/admin/request-captures')
-    expect(hrefs(wrapper)).toEqual([...smartOpsPaths, '/admin/request-captures', '/admin/ai-ops'])
+    expect(hrefs(wrapper)).toEqual([...smartOpsPaths, '/admin/request-captures', ...adminTabs])
     expect(wrapper.find('[aria-current="page"]').text()).toBe('admin.requestCapture.title')
   })
 
@@ -61,10 +62,19 @@ describe('SmartOpsNav', () => {
     expect(hrefs(wrapper)).toContain('/admin/request-captures')
   })
 
-  it('hides the AI operations entry from observers', async () => {
+  it.each([
+    ['/admin/load-balancer', 'loadBalancer.title'],
+    ['/admin/collaboration', 'companySites.adminTitle'],
+  ])('marks the current tab at %s', async (path, label) => {
+    const wrapper = await mountAt(path)
+    expect(wrapper.get('a[aria-current="page"]').attributes('href')).toBe(path)
+    expect(wrapper.get('a[aria-current="page"]').text()).toBe(label)
+  })
+
+  it('hides administrator-only entries from observers', async () => {
     useAuthStore().user = { id: 42, role: 'observer' } as User
     const wrapper = await mountAt('/admin/pelican-tests')
-    expect(hrefs(wrapper)).not.toContain('/admin/ai-ops')
+    for (const path of adminTabs) expect(hrefs(wrapper)).not.toContain(path)
     expect(hrefs(wrapper)).not.toContain('/admin/qqbot/overview')
   })
 

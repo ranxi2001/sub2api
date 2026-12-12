@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
     <div class="space-y-6" data-testid="load-balancer">
+      <SmartOpsNav />
       <header class="flex flex-wrap items-start justify-between gap-4">
         <div><h1 class="flex items-center gap-2 text-2xl font-semibold">{{ t('loadBalancer.title') }}<NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.loadBalancer" :user-id="auth.user?.id" /></h1><p class="mt-2 text-sm text-gray-500">{{ t('loadBalancer.description') }}</p></div>
         <button class="btn btn-secondary" :disabled="loading || refreshing" @click="refresh">{{ t('loadBalancer.refresh') }}</button>
@@ -64,6 +65,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'

@@ -34,7 +34,7 @@ export default {
     "suspended": "已暂停",
     "closed": "已关闭"
   },
-  "adminTitle": "团队与分站管理",
+  "adminTitle": "团队分站",
   "teamsEnabled": "启用团队账号",
   "subsitesEnabled": "启用白标分站",
   "approve": "批准启用",
