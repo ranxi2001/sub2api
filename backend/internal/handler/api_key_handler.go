@@ -109,8 +109,7 @@ func validateAPIKeyUpdateRequest(req UpdateAPIKeyRequest) error {
 // Administrators can also open the policy editor from their own keys page.
 func userAPIKeyResponse(c *gin.Context, key *service.APIKey) any {
 	if role, ok := middleware2.GetUserRoleFromContext(c); ok && role == service.RoleAdmin {
-		out := dto.APIKeyFromServiceAdmin(key)
-		out.Localized(c.GetHeader("Accept-Language"))
+		out := dto.APIKeyFromServiceAdmin(key).Localized(c.GetHeader("Accept-Language"))
 		return out
 	}
 	return dto.APIKeyFromService(key).Localized(c.GetHeader("Accept-Language"))
