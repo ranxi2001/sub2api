@@ -539,6 +539,17 @@ export default {
         monthly:     '月限额 (USD, 30天滚动)',
         placeholder: '不限',
       },
+      balanceMergeSettlement: {
+        title: '余额合并结算',
+        description: '高并发用户逐笔扣费会争抢钱包行锁，导致扣费事务超时漏账。开启后名单内用户的扣费先入队，再由后台合并批量扣款。保存后约 5 秒内热生效，无需重启；此处设置优先于 config.yaml。',
+        enabled: '启用合并结算',
+        enabledHint: '仅对下方名单内的个人钱包普通按 Token 用量生效。建议先灰度单个用户，确认积压能回落后再扩名单。',
+        userIds: '用户名单（用户 ID）',
+        userIdsPlaceholder: '例如 123456，多个用逗号分隔',
+        userIdsHint: '正整数，逗号或空格分隔，重复会自动去重。名单为空时不能开启。回滚：保留名单、关闭开关，后台会排空 pending 后再切回逐笔扣费；确认队列为空前不要清空名单。',
+        invalidUserIds: '余额合并结算用户名单必须是正整数 ID，多个用逗号分隔',
+        emptyUserIds: '启用余额合并结算前请先填写至少一个用户 ID'
+      },
       claudeCode: {
         title: 'Claude Code 设置',
         description: '控制 Claude Code 客户端访问要求',

@@ -698,6 +698,10 @@ const (
 
 	// SettingKeyMinClaudeCodeVersion 最低 Claude Code 版本号要求 (semver, 如 "2.1.0"，空值=不检查)
 	SettingKeyMinClaudeCodeVersion = "min_claude_code_version"
+	// SettingKeyBalanceMergeSettlementEnabled 个人余额合并结算开关（DB 设置优先于 config.yaml）
+	SettingKeyBalanceMergeSettlementEnabled = "balance_merge_settlement_enabled"
+	// SettingKeyBalanceMergeSettlementUserIDs 合并结算用户名单（JSON 数组，DB 设置优先于 config.yaml）
+	SettingKeyBalanceMergeSettlementUserIDs = "balance_merge_settlement_user_ids"
 	// SettingKeyMinCodexVersion 最低 Codex 引擎版本要求 (semver, 如 "0.141.0"，空值=不检查)
 	SettingKeyMinCodexVersion = "min_codex_version"
 	// SettingKeyMaxCodexVersion 最高 Codex 引擎版本限制 (semver, 如 "0.200.0"，空值=不检查)

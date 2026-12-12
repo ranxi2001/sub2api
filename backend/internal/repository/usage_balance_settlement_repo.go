@@ -15,9 +15,13 @@ import (
 )
 
 // Adapted from kiss-kedaya/sub2api@8ec681680d6f22711ac1cd796ad69ccd833c427d.
-// Configuration is shared read-only with admission after pool construction.
+// The allowlist is hot-reloaded from admin settings; each stored map is
+// treated as immutable after publication.
 func (r *usageBillingRepository) EnableBalanceMerge(users map[int64]bool) {
-	r.mergeUsers = users
+	if users == nil {
+		users = map[int64]bool{}
+	}
+	r.mergeUsers.Store(&users)
 }
 
 // Limit the canary to quoted personal token usage. Team transfers, agent

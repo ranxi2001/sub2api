@@ -257,6 +257,9 @@ type UpdateSettingsRequest struct {
 	OpsQueryModeDefault          *string `json:"ops_query_mode_default"`
 	OpsMetricsIntervalSeconds    *int    `json:"ops_metrics_interval_seconds"`
 
+	BalanceMergeSettlementEnabled *bool    `json:"balance_merge_settlement_enabled"`
+	BalanceMergeSettlementUserIDs *[]int64 `json:"balance_merge_settlement_user_ids"`
+
 	MinClaudeCodeVersion string `json:"min_claude_code_version"`
 	MaxClaudeCodeVersion string `json:"max_claude_code_version"`
 
@@ -1922,6 +1925,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		FallbackModelAntigravity:               req.FallbackModelAntigravity,
 		EnableIdentityPatch:                    req.EnableIdentityPatch,
 		IdentityPatchPrompt:                    req.IdentityPatchPrompt,
+		BalanceMergeSettlementEnabled: func() bool {
+			if req.BalanceMergeSettlementEnabled != nil {
+				return *req.BalanceMergeSettlementEnabled
+			}
+			return previousSettings.BalanceMergeSettlementEnabled
+		}(),
+		BalanceMergeSettlementUserIDs: func() []int64 {
+			if req.BalanceMergeSettlementUserIDs != nil {
+				return *req.BalanceMergeSettlementUserIDs
+			}
+			return previousSettings.BalanceMergeSettlementUserIDs
+		}(),
 		MinClaudeCodeVersion:                   req.MinClaudeCodeVersion,
 		MaxClaudeCodeVersion:                   req.MaxClaudeCodeVersion,
 		AllowUngroupedKeyScheduling:            req.AllowUngroupedKeyScheduling,
@@ -2900,6 +2915,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		OpsRealtimeMonitoringEnabled:                           updatedSettings.OpsRealtimeMonitoringEnabled,
 		OpsQueryModeDefault:                                    updatedSettings.OpsQueryModeDefault,
 		OpsMetricsIntervalSeconds:                              updatedSettings.OpsMetricsIntervalSeconds,
+		BalanceMergeSettlementEnabled:                          updatedSettings.BalanceMergeSettlementEnabled,
+		BalanceMergeSettlementUserIDs:                          updatedSettings.BalanceMergeSettlementUserIDs,
 		MinClaudeCodeVersion:                                   updatedSettings.MinClaudeCodeVersion,
 		MaxClaudeCodeVersion:                                   updatedSettings.MaxClaudeCodeVersion,
 		AllowUngroupedKeyScheduling:                            updatedSettings.AllowUngroupedKeyScheduling,

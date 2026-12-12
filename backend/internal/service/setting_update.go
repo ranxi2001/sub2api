@@ -590,6 +590,22 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyCyberSessionIdentityStrictEnabled] = strconv.FormatBool(settings.CyberSessionIdentityStrictEnabled)
 
 	// Claude Code version check
+	// 个人余额合并结算
+	mergeUserIDs, err := NormalizeBalanceMergeSettlementUserIDs(settings.BalanceMergeSettlementUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	if settings.BalanceMergeSettlementEnabled && len(mergeUserIDs) == 0 {
+		return nil, fmt.Errorf("balance_merge_settlement_enabled requires explicit user IDs")
+	}
+	settings.BalanceMergeSettlementUserIDs = mergeUserIDs
+	updates[SettingKeyBalanceMergeSettlementEnabled] = strconv.FormatBool(settings.BalanceMergeSettlementEnabled)
+	mergeUserIDsJSON, err := json.Marshal(mergeUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	updates[SettingKeyBalanceMergeSettlementUserIDs] = string(mergeUserIDsJSON)
+
 	updates[SettingKeyMinClaudeCodeVersion] = settings.MinClaudeCodeVersion
 	updates[SettingKeyMaxClaudeCodeVersion] = settings.MaxClaudeCodeVersion
 

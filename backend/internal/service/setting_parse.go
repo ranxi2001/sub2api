@@ -959,6 +959,21 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.CyberSessionIdentityStrictEnabled = settings[SettingKeyCyberSessionIdentityStrictEnabled] == "true"
 
 	// Claude Code version check
+	// 个人余额合并结算：DB 设置优先，缺失时回退 config.yaml
+	if s != nil && s.cfg != nil {
+		result.BalanceMergeSettlementEnabled = s.cfg.Billing.BalanceMergeSettlementEnabled
+		result.BalanceMergeSettlementUserIDs = append([]int64{}, s.cfg.Billing.BalanceMergeSettlementUserIDs...)
+	}
+	if value, ok := settings[SettingKeyBalanceMergeSettlementEnabled]; ok {
+		result.BalanceMergeSettlementEnabled = value == "true"
+	}
+	if value, ok := settings[SettingKeyBalanceMergeSettlementUserIDs]; ok {
+		result.BalanceMergeSettlementUserIDs = ParseBalanceMergeSettlementUserIDs(value)
+	}
+	if result.BalanceMergeSettlementUserIDs == nil {
+		result.BalanceMergeSettlementUserIDs = []int64{}
+	}
+
 	result.MinClaudeCodeVersion = settings[SettingKeyMinClaudeCodeVersion]
 	result.MaxClaudeCodeVersion = settings[SettingKeyMaxClaudeCodeVersion]
 

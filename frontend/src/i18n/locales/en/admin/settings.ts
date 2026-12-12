@@ -544,6 +544,17 @@ export default {
         monthly:     'Monthly (USD, 30d rolling)',
         placeholder: 'Unlimited',
       },
+      balanceMergeSettlement: {
+        title: 'Balance Merge Settlement',
+        description: 'Per-request debits for high-concurrency users contend on the wallet row lock and can time out, losing billing records. When enabled, listed users queue debits that a background worker settles in batches. Changes apply within ~5 seconds without restart; these settings override config.yaml.',
+        enabled: 'Enable merge settlement',
+        enabledHint: 'Applies only to regular token usage on personal wallets of listed users. Gray-roll out to a single user first, then expand once the backlog drains reliably.',
+        userIds: 'User allowlist (user IDs)',
+        userIdsPlaceholder: 'e.g. 123456, comma-separated for multiple',
+        userIdsHint: 'Positive integers separated by commas or spaces; duplicates are removed. The switch cannot be enabled with an empty list. Rollback: keep the list and turn the switch off; pending debits drain before returning to per-request billing. Do not clear the list until the queue is empty.',
+        invalidUserIds: 'Balance merge settlement user IDs must be positive integers, comma-separated',
+        emptyUserIds: 'Add at least one user ID before enabling balance merge settlement'
+      },
       claudeCode: {
         title: 'Claude Code Settings',
         description: 'Control Claude Code client access requirements',
