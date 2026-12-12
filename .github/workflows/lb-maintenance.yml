@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   real-nginx-and-panel:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}

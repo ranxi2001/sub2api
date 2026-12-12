@@ -37,6 +37,8 @@ def detect(binary):
                      for line in keys)
         if approved:
             matched.append(site)
+    if len(matched)>1:
+        raise ValueError('more than one matching site; specify SUB2API_LB_SITE')
     return matched
 
 
@@ -65,6 +67,11 @@ def install(site, version, archive, binary):
         raise ValueError('controller and local node inventories disagree')
     root = bootstrap.site_root(site)
     arch = {'x86_64':'amd64', 'aarch64':'arm64'}[platform.machine()]
+    for role in ('controller','node'):
+        if (root/(role+'-current')).exists():
+            installed = json.loads((bootstrap.active(root,role)/'bundle.json').read_text())['version']
+            if tuple(map(int,installed.split('.'))) > tuple(map(int,version.split('.'))):
+                return
     release = controller.release(version)
     bundle = bootstrap.install_bundle(root, release, arch, archive)
     # This seed is a root-only control surface, separate from the service user's install tree.

@@ -442,8 +442,16 @@ class Controller:
             if task is None or task['state'] not in TERMINAL or (task['state'] != 'interrupted' and task.get('recovery') != 'manual_recovery_required' and 'pending_mutation' not in task):
                 raise ValueError('only_interrupted_tasks_can_be_reconciled')
         observations = {}
+        uncertain = task.get('pending_mutation')
         for n in task['node_ids']:
             info = self.remote(n, 'snapshot')
+            if (self.routing_plan() and task['kind'] in ('drain','upgrade','resume') and
+                info.get('mutation_in_progress') is False and info.get('health') and info.get('maintenance') and
+                info.get('database',{}).get('ok') and info.get('redis',{}).get('ok')):
+                if task['kind']=='upgrade' and info.get('commit') not in {task.get('target_commit'),task.get('original_commits',{}).get(n)}:
+                    raise ValueError('node_requires_manual_recovery_before_reconciliation')
+                self.mutate(task,n,'resume')
+                info=self.remote(n,'snapshot')
             if info.get('mutation_in_progress') is not False or not info.get('health') or not info.get('ready') or info.get('maintenance') is not False:
                 raise ValueError('node_requires_manual_recovery_before_reconciliation')
             observations[n] = {k: info.get(k) for k in ('version', 'commit', 'binary_sha256')}
@@ -459,8 +467,9 @@ class Controller:
                     self.mutate(task,n,'schema_verify',{'version':task['version'],'database':observation['database']})
         task['reconciled_at'] = time.time()
         task['observed_after_interruption'] = observations
-        if 'pending_mutation' in task:
-            task['reconciled_mutation'] = task.pop('pending_mutation')
+        if uncertain:
+            task['reconciled_mutation'] = uncertain
+        task.pop('pending_mutation', None)
         self.save(task)
         return task
 
@@ -499,6 +508,7 @@ class Controller:
                 return
             ids = sorted(task['node_ids'], key=lambda n: self.nodes[n]['role']=='full')
             prepared = {}
+            task.setdefault('original_commits', {})
             if is_upgrade:
                 target = release(task['version'])
                 task['target_commit'] = target['commit']
@@ -508,6 +518,8 @@ class Controller:
                         task['state']='cancelled'; return
                     self.step(task, n, 'preparing')
                     info = self.remote(n, 'snapshot')
+                    task['original_commits'][n] = info.get('commit')
+                    self.save(task)
                     if not info.get('traffic_control') or not info.get('ready') or info.get('maintenance'):
                         raise RuntimeError('node_not_ready_for_upgrade')
                     try:

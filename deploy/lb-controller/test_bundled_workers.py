@@ -67,6 +67,16 @@ class ManagedIngressTests(unittest.TestCase):
         self.assertEqual(ingress.switch(self.root,'a',False,self.ids,fingerprint)['excluded'],[])
         self.assertEqual(self.conf.read_text(),self.prefix+self.original+self.suffix)
 
+    def test_single_origin_temporarily_adds_verified_standby(self):
+        single=self.original.replace(' server 127.0.0.2:8001 weight=1;\n','')
+        self.conf.write_text(self.prefix+single+self.suffix)
+        plan=ingress.prepare('demo',self.root,self.ids,standbys={'b':'127.0.0.2:8001'})
+        self.assertNotIn('backup;',self.conf.read_text())
+        ingress.switch(self.root,'a',True,self.ids,plan['fingerprint'])
+        self.assertIn('127.0.0.2:8001 backup;',self.conf.read_text())
+        ingress.switch(self.root,'a',False,self.ids,plan['fingerprint'])
+        self.assertEqual(self.conf.read_text(),self.prefix+single+self.suffix)
+
     def test_dead_peer_and_operator_edit_block_changes(self):
         self.probe.side_effect=lambda *args:(False,'')
         with self.assertRaisesRegex(RuntimeError,'no_ready_replacement'):

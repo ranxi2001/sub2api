@@ -114,6 +114,10 @@ export default {
   "prepareDatabase": "Apply listed migrations",
   "schemaWarning": "The primary will apply the listed migrations. Reverting the application cannot undo database changes.",
   "syncHint": "Installs verified release components and required distribution packages on supported Linux nodes. Applications keep running.",
+  "errorDetails": "Technical details",
+  "backToSetup": "Return to maintenance setup",
+  "taskNeedsAttention": "This step did not complete. Review the node status and task steps before retrying.",
+  "continueSetup": "Continue upgrade setup",
   "tabs": {
     "overview": "Node status",
     "routing": "Traffic",

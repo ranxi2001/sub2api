@@ -158,8 +158,8 @@ def prepare(site, state, ids, filename=None, domain=None, standbys=None):
     if len(ids) < 2 or len(set(ids.values())) != len(ids) or any(not re.fullmatch('[a-f0-9]{32}', v) for v in ids.values()):
         raise RuntimeError('ingress_node_identity_unavailable')
     if plan_file(state).exists():
-        old = load_plan(state)
-        if old['excluded']:
+        old = json.loads(plan_file(state).read_text())
+        if old['excluded'] or 'pending' in old:
             raise RuntimeError('ingress_restore_first')
     matches = []
     for path in ([CONF / filename] if filename else sorted(CONF.glob('*.conf'))):
@@ -196,6 +196,8 @@ def prepare(site, state, ids, filename=None, domain=None, standbys=None):
                 additions[key]=address
             if len(members)+len(additions)<2:
                 raise RuntimeError('ingress_no_alternate_backend')
+            if sum(probe(address,'readyz')[0] for address in [*members.values(),*additions.values()]) < 2:
+                raise RuntimeError('ingress_no_ready_replacement')
             if not loaded(path,name,site,domain):
                 raise RuntimeError('ingress_pool_not_in_use')
             before, block, after = file_parts(text,name)
@@ -249,11 +251,10 @@ def switch(state, target, withdraw, ids, fingerprint):
         atomic_write(plan_file(state),json.dumps(plan).encode())
     if plan['fingerprint'] != fingerprint:
         raise RuntimeError('ingress_configuration_changed')
-    if target not in plan['members']:
-        return status(state)
     old = set(plan['excluded'])
-    new = old | {target} if withdraw else old - {target}
-    candidates = set(plan['members']) - new if withdraw else {target}
+    member = target in plan['members']
+    new = old | {target} if withdraw and member else old - {target}
+    candidates = set(plan['members']) - new if withdraw else ({target} if member else set(plan['members']) - new)
     def serving(key):
         address = plan['members'][key]
         ok, instance = probe(address, 'health')

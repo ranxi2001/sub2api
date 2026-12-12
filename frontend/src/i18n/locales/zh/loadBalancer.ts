@@ -114,6 +114,10 @@ export default {
   "prepareDatabase": "应用已列出的迁移",
   "schemaWarning": "将在当前主节点执行已列出的迁移。数据库更改无法通过回退程序版本撤销。",
   "syncHint": "将安装已验证的正式组件，并在适用的 Linux 节点补齐所需系统软件包。应用保持运行。",
+  "errorDetails": "技术信息",
+  "backToSetup": "返回升级准备",
+  "taskNeedsAttention": "这一步未完成。请核对节点状态和任务步骤，再处理失败项。",
+  "continueSetup": "继续准备升级",
   "tabs": {
     "overview": "节点状态",
     "routing": "分流管理",
