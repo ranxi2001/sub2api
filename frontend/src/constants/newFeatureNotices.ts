@@ -158,4 +158,6 @@ export const NEW_FEATURE_NOTICES = {
   ipRiskAccessRecords: 'ip-risk-access-records-tab-v1',
   channelMonitorStreamProbe: 'channel-monitor-stream-probe-20261208',
   nativeCNPlatforms: 'native-mimo-doubao-hunyuan-platforms-v1',
+  openaiRelayIgnoreDefaultTier: 'openai-relay-ignore-default-tier-v1',
+  openaiAutoResetWindows: 'openai-auto-reset-windows-v1',
 } as const

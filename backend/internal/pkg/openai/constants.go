@@ -26,7 +26,7 @@ var DefaultModels = []Model{
 	{ID: "gpt-5.6", Object: "model", Created: 1780876800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.6 (Sol)"},
 	{ID: "gpt-5.6-terra", Object: "model", Created: 1780876800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.6 Terra"},
 	{ID: "gpt-5.6-luna", Object: "model", Created: 1780876800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.6 Luna"},
-	{ID: "gpt-6.1-terra", Object: "model", Created: 1704067200, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.1 Terra"},
+	{ID: "gpt-6.1-terra", Object: "model", Created: 1792972800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.1 Terra"},
 	{ID: "gpt-6.1-sol", Object: "model", Created: 1790640000, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.1 Sol"},
 	{ID: "gpt-6-sol", Object: "model", Created: 1790035200, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6 Sol"},
 	{ID: "gpt-6-luna", Object: "model", Created: 1790035200, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6 Luna"},
@@ -90,6 +90,12 @@ var instructionsGPT6Sol string
 
 //go:embed instructions_gpt6_luna.txt
 var instructionsGPT6Luna string
+
+// CodexGPT63AstraMetadata is the official descriptor synced from openai/codex
+// rust-v0.177.3, codex-rs/models-manager/models.json.
+//
+//go:embed codex_gpt63_astra.json
+var CodexGPT63AstraMetadata []byte
 
 // GPT-6.2 descriptors preserve catalog metadata from the 2026-11-17 Codex models
 // response while syncing instructions_template to openai/codex rust-v0.172.0.
@@ -174,7 +180,8 @@ func CanonicalizeOpenAIModelAliasSpelling(model string) string {
 }
 
 // CodexBaseInstructionsForModel returns the bundled official Codex base prompt
-// matching the model family (synced from openai/codex rust-v0.172.0):
+// matching the model family (synced from openai/codex rust-v0.177.3 / rust-v0.172.0):
+//   - gpt-6.3-astra -> GPT-6.3 instructions_template
 //   - gpt-6.2-sol / gpt-6.2-astra -> GPT-6.2 instructions_template
 //   - gpt-6.1-sol / gpt-6.1-terra -> GPT-6.1 instructions_template
 //   - gpt-6-sol / gpt-6-luna -> GPT-6 Sol / Luna prompt
@@ -187,6 +194,8 @@ func CanonicalizeOpenAIModelAliasSpelling(model string) string {
 func CodexBaseInstructionsForModel(model string) string {
 	canonical := CanonicalizeOpenAIModelAliasSpelling(model)
 	switch {
+	case GPT63ModelID(canonical) == "gpt-6.3-astra":
+		return codexInstructionsTemplate(CodexGPT63AstraMetadata)
 	case GPT62ModelID(canonical) == "gpt-6.2-sol":
 		return codexInstructionsTemplate(CodexGPT62SolMetadata)
 	case GPT62ModelID(canonical) == "gpt-6.2-astra":
@@ -306,7 +315,7 @@ func IsGPT61TerraModelSpelling(model string) bool {
 }
 
 func RequiresResponsesForToolCalls(model string) bool {
-	return GPT62ModelID(model) != "" || IsGPT61SolModelSpelling(model) || IsGPT61TerraModelSpelling(model)
+	return GPT63ModelID(model) != "" || GPT62ModelID(model) != "" || IsGPT61SolModelSpelling(model) || IsGPT61TerraModelSpelling(model)
 }
 
 // ValidateGPT61SolReasoningEffort rejects disabled reasoning instead of silently
@@ -331,13 +340,10 @@ func ValidateGPT61TerraReasoningEffort(model, effort string) error {
 }
 
 // ValidateGPT61ReasoningEffort applies the published effort scale of each
-// GPT-6.1, GPT-6.2 and GPT-6.3 model.
+// GPT-6.1, GPT-6.2, and GPT-6.3 model.
 func ValidateGPT61ReasoningEffort(model, effort string) error {
-	if base := GPT63ModelID(model); base != "" {
-		switch strings.ToLower(strings.TrimSpace(effort)) {
-		case "none", "minimal":
-			return fmt.Errorf("%s does not support reasoning effort %q; use low, medium, high, xhigh or max", base, effort)
-		}
+	if err := ValidateGPT63ReasoningEffort(model, effort); err != nil {
+		return err
 	}
 	if err := ValidateGPT62ReasoningEffort(model, effort); err != nil {
 		return err
@@ -346,6 +352,17 @@ func ValidateGPT61ReasoningEffort(model, effort string) error {
 		return err
 	}
 	return ValidateGPT61TerraReasoningEffort(model, effort)
+}
+
+// ValidateGPT63ReasoningEffort rejects unsupported raw efforts on GPT-6.3.
+func ValidateGPT63ReasoningEffort(model, effort string) error {
+	switch strings.ToLower(strings.TrimSpace(effort)) {
+	case "none", "minimal", "ultra", "persistent":
+		if base := GPT63ModelID(model); base != "" {
+			return fmt.Errorf("%s does not support reasoning effort %q; use low, medium, high, xhigh or max", base, effort)
+		}
+	}
+	return nil
 }
 
 // ValidateGPT62ReasoningEffort rejects disabled and minimal reasoning on GPT-6.2.

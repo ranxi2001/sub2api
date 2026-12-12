@@ -54,13 +54,13 @@ func TestGPT61TerraIdentityAndEffort(t *testing.T) {
 		require.False(t, openai.IsGPT61TerraModelSpelling(model))
 	}
 	descriptor := newConfiguredCodexModelDescriptor("gpt-6.1-terra")
-	require.Equal(t, "medium", *descriptor.DefaultReasoningLevel)
+	require.Equal(t, "low", *descriptor.DefaultReasoningLevel)
 	var efforts []string
 	for _, level := range descriptor.SupportedReasoningLevels {
 		efforts = append(efforts, level.Effort)
 	}
-	require.Equal(t, []string{"none", "low", "medium", "high", "xhigh", "max"}, efforts)
-	require.Empty(t, descriptor.officialMetadata)
+	require.Equal(t, []string{"low", "medium", "high", "xhigh", "max", "ultra"}, efforts)
+	require.NotEmpty(t, descriptor.officialMetadata)
 	converted, err := apicompat.AnthropicToResponses(&apicompat.AnthropicRequest{Model: "gpt-6.1-terra"})
 	require.NoError(t, err)
 	require.Equal(t, "medium", converted.Reasoning.Effort)
