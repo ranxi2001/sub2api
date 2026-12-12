@@ -4690,7 +4690,7 @@
               </p>
             </div>
             <div class="space-y-4 p-6">
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-4">
                 <div>
                   <label
                     class="text-sm font-medium text-gray-700 dark:text-gray-300"

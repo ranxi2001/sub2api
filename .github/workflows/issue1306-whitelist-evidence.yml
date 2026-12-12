@@ -76,7 +76,7 @@ jobs:
           git worktree add --detach "$BASELINE_DIR" "$BASELINE_SHA"
           cmp frontend/package.json "$BASELINE_DIR/frontend/package.json"
           cmp frontend/pnpm-lock.yaml "$BASELINE_DIR/frontend/pnpm-lock.yaml"
-          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$BASELINE_DIR/frontend/node_modules"
+          pnpm --dir "$BASELINE_DIR/frontend" install --offline --frozen-lockfile --ignore-scripts
           npm install --prefix "$RUNNER_TEMP/issue1306-browser" --no-save --ignore-scripts playwright@1.56.1
           node "$PLAYWRIGHT_ROOT/cli.js" install --with-deps chromium
           sudo apt-get update
