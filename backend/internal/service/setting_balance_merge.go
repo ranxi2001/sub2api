@@ -24,21 +24,14 @@ func NormalizeBalanceMergeSettlementUserIDs(raw []int64) ([]int64, error) {
 	return out, nil
 }
 
-// ParseBalanceMergeSettlementUserIDs parses the persisted JSON array.
-// Invalid persisted values fail closed to an empty allowlist.
-func ParseBalanceMergeSettlementUserIDs(raw string) []int64 {
-	if raw == "" {
-		return []int64{}
-	}
+// Only an actual empty JSON array selects every user. Never widen the
+// write policy because the stored list is null, malformed or invalid.
+func parseBalanceMergeSettlementUserIDs(raw string) ([]int64, error) {
 	var ids []int64
-	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return []int64{}
+	if err := json.Unmarshal([]byte(raw), &ids); err != nil || ids == nil {
+		return nil, fmt.Errorf("balance_merge_settlement_user_ids must be a JSON array")
 	}
-	normalized, err := NormalizeBalanceMergeSettlementUserIDs(ids)
-	if err != nil {
-		return []int64{}
-	}
-	return normalized
+	return NormalizeBalanceMergeSettlementUserIDs(ids)
 }
 
 // GetBalanceMergeSettlement returns the effective merge-settlement switch and
@@ -68,7 +61,11 @@ func (s *SettingService) balanceMergeFromValues(values map[string]string) (bool,
 		enabled = raw == "true"
 	}
 	if raw, ok := values[SettingKeyBalanceMergeSettlementUserIDs]; ok {
-		ids = ParseBalanceMergeSettlementUserIDs(raw)
+		var err error
+		ids, err = parseBalanceMergeSettlementUserIDs(raw)
+		if err != nil {
+			return false, []int64{}
+		}
 	}
-	return enabled && len(ids) > 0, ids
+	return enabled, ids
 }

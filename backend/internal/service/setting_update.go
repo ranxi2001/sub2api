@@ -594,9 +594,6 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	if err != nil {
 		return nil, infraerrors.BadRequest("INVALID_BALANCE_MERGE_SETTLEMENT", err.Error())
 	}
-	if settings.BalanceMergeSettlementEnabled && len(mergeUserIDs) == 0 {
-		return nil, infraerrors.BadRequest("INVALID_BALANCE_MERGE_SETTLEMENT", "balance_merge_settlement_enabled requires explicit user IDs")
-	}
 	settings.BalanceMergeSettlementUserIDs = mergeUserIDs
 	updates[SettingKeyBalanceMergeSettlementEnabled] = strconv.FormatBool(settings.BalanceMergeSettlementEnabled)
 	mergeUserIDsJSON, err := json.Marshal(mergeUserIDs)

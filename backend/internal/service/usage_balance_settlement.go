@@ -28,8 +28,18 @@ type BalanceSettlementResult struct {
 	LastKey            UsageBillingEventKey
 }
 
+// BalanceMergeScope is immutable once published. Its zero value matches no wallets.
+type BalanceMergeScope struct {
+	All   bool
+	Users map[int64]bool
+}
+
+func (s BalanceMergeScope) Includes(id int64) bool {
+	return id > 0 && (s.All || s.Users[id])
+}
+
 type balanceSettlementStore interface {
-	EnableBalanceMerge(map[int64]bool)
+	EnableBalanceMerge(BalanceMergeScope)
 	PendingBalanceUsers(context.Context) ([]int64, error)
 	FlushBalanceForCredit(context.Context, int64) (BalanceSettlementBatch, error)
 	EffectiveBillingBalance(context.Context, int64) (float64, error)
@@ -37,7 +47,7 @@ type balanceSettlementStore interface {
 }
 
 type balanceSettlements struct {
-	users   atomic.Pointer[map[int64]bool]
+	users   atomic.Pointer[BalanceMergeScope]
 	unknown atomic.Bool
 	store   balanceSettlementStore
 	credit  singleflight.Group
@@ -50,7 +60,7 @@ func (b *balanceSettlements) tracks(id int64) bool {
 		return false
 	}
 	users := b.users.Load()
-	return b.unknown.Load() || users == nil || (*users)[id]
+	return b.unknown.Load() || users == nil || users.Includes(id)
 }
 
 // Refresh is called by a single worker. Keep previously observed wallets on
@@ -74,24 +84,31 @@ func (b *balanceSettlements) refresh(ctx context.Context, cfg *config.Config, se
 		b.unknown.Store(true)
 		slog.Warn("billing pending wallet scan failed, retrying", "error_type", fmt.Sprintf("%T", scanErr))
 	}
-	tracked := make(map[int64]bool)
-	if old := b.users.Load(); old != nil {
-		maps.Copy(tracked, *old)
+	writes := BalanceMergeScope{All: enabled && len(ids) == 0}
+	if enabled && len(ids) > 0 {
+		writes.Users = make(map[int64]bool, len(ids))
+		for _, id := range ids {
+			writes.Users[id] = true
+		}
 	}
-	for _, id := range pending {
-		tracked[id] = true
-	}
-	writes := make(map[int64]bool)
-	for _, id := range ids {
-		tracked[id] = true
-		if enabled {
-			writes[id] = true
+	old := b.users.Load()
+	tracked := BalanceMergeScope{All: writes.All || (old != nil && old.All)}
+	if !tracked.All {
+		tracked.Users = make(map[int64]bool)
+		if old != nil {
+			maps.Copy(tracked.Users, old.Users)
+		}
+		for _, id := range pending {
+			tracked.Users[id] = true
+		}
+		for _, id := range ids {
+			tracked.Users[id] = true
 		}
 	}
 	b.users.Store(&tracked)
 	b.unknown.Store(scanErr != nil)
 	b.store.EnableBalanceMerge(writes)
-	return scanErr != nil || len(pending) > 0 || len(writes) > 0, scanErr != nil
+	return scanErr != nil || len(pending) > 0 || enabled, scanErr != nil
 }
 
 // Only the pool that owns a consumer enables the write path. A configured list

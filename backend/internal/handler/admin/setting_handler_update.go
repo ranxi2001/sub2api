@@ -657,6 +657,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
+	if _, sent := sentFields[service.SettingKeyBalanceMergeSettlementUserIDs]; sent && req.BalanceMergeSettlementUserIDs == nil {
+		response.BadRequest(c, "balance_merge_settlement_user_ids must be a JSON array")
+		return
+	}
 	// An unrelated save must not turn file defaults into database overrides.
 	if req.BalanceMergeSettlementEnabled == nil && req.BalanceMergeSettlementUserIDs == nil {
 		omitted[service.SettingKeyBalanceMergeSettlementEnabled] = struct{}{}

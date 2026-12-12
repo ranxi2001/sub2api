@@ -74,7 +74,7 @@ type pendingGroupWallet struct {
 func (*pendingGroupWallet) PendingUsageBilling(context.Context, int) ([]service.UsageBillingEventKey, error) {
 	return nil, service.ErrUsageBillingJournalRetired
 }
-func (*pendingGroupWallet) EnableBalanceMerge(map[int64]bool) {}
+func (*pendingGroupWallet) EnableBalanceMerge(service.BalanceMergeScope) {}
 func (*pendingGroupWallet) PendingBalanceUsers(context.Context) ([]int64, error) {
 	return []int64{8}, nil
 }

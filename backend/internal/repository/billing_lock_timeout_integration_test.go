@@ -82,7 +82,7 @@ func TestBillingLockTimeoutLeakRegression(t *testing.T) {
 
 	t.Run("merge settlement loses nothing under hot-row lock", func(t *testing.T) {
 		repo, cmd, usage, _ := durableBillingFixture(t)
-		repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+		repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 		cmd.BalanceCost, cmd.APIKeyQuotaCost, cmd.QuotedActualCost, usage.ActualCost = cost, 0, &cost, cost
 		db := repo.db
 		ctx := context.Background()

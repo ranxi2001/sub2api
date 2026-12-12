@@ -1070,6 +1070,12 @@ describe("admin SettingsView payment visible method controls", () => {
     updateSettings.mockClear();
     await toggle.setValue(true);
     await save();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      balance_merge_settlement_enabled: true, balance_merge_settlement_user_ids: [],
+    }));
+    updateSettings.mockClear();
+    await input.setValue(",，");
+    await save();
     expect(updateSettings).not.toHaveBeenCalled();
     await input.setValue("41 -7");
     await save();
@@ -1083,11 +1089,17 @@ describe("admin SettingsView payment visible method controls", () => {
     const reloaded = mountView();
     await flushPromises();
     expect(reloaded.get<HTMLInputElement>('[data-testid="balance-merge-settlement-user-ids"]').element.value).toBe("41, 42");
+    await reloaded.get('[data-testid="balance-merge-settlement-user-ids"]').setValue("");
+    await reloaded.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      balance_merge_settlement_enabled: true, balance_merge_settlement_user_ids: [],
+    }));
     await reloaded.get('[data-testid="balance-merge-settlement-toggle"]').setValue(false);
     await reloaded.get("form").trigger("submit");
     await flushPromises();
     expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-      balance_merge_settlement_enabled: false, balance_merge_settlement_user_ids: [41, 42],
+      balance_merge_settlement_enabled: false, balance_merge_settlement_user_ids: [],
     }));
     reloaded.unmount();
   });

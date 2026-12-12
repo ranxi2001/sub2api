@@ -18,7 +18,7 @@ func TestPendingWalletSpendingAndDeletion(t *testing.T) {
 	ctx := context.Background()
 	repo, cmd, usage, client := durableBillingFixture(t)
 	users := newUserRepositoryWithSQL(client, repo.db)
-	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 	cmd.BalanceCost, cmd.APIKeyQuotaCost, usage.ActualCost = 90, 0, 90
 	cmd.QuotedActualCost = &cmd.BalanceCost
 	got, err := repo.ApplyUsage(ctx, &cmd, &usage)
@@ -80,7 +80,7 @@ func TestPendingWalletEmptyListScanRecovers(t *testing.T) {
 	ctx := context.Background()
 	repo, cmd, usage, _ := durableBillingFixture(t)
 	cmd.QuotedActualCost = &cmd.BalanceCost
-	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 	_, err := repo.ApplyUsage(ctx, &cmd, &usage)
 	require.NoError(t, err)
 	fresh := &scanTimeoutWallet{usageBillingRepository: &usageBillingRepository{db: repo.db}}
@@ -102,7 +102,7 @@ func TestPendingWalletEmptyListScanRecovers(t *testing.T) {
 func TestPendingWalletCreditCrossingsAndCap(t *testing.T) {
 	ctx := context.Background()
 	repo, cmd, usage, _ := durableBillingFixture(t)
-	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 	_, err := repo.db.ExecContext(ctx, "UPDATE users SET balance=2 WHERE id=$1", cmd.UserID)
 	require.NoError(t, err)
 	_, err = repo.db.ExecContext(ctx, "INSERT INTO auto_credit_config(user_id,enabled,threshold,amount,cap) VALUES($1,true,1,5,20)", cmd.UserID)
