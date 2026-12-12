@@ -84,9 +84,9 @@ func TestNormalizeOpenAIReasoningEffortForMaxCapableModels(t *testing.T) {
 		{name: "Astra 6.2 强度后缀", raw: "max", model: "gpt-6.2-astra-max", want: "max"},
 		{name: "Astra 6.2 保留 xhigh", raw: "xhigh", model: "gpt-6.2-astra", want: "xhigh"},
 		{name: "Astra 6.2 保留 low", raw: "low", model: "gpt-6.2-astra", want: "low"},
-		{name: "不匹配 Astra 名称前缀碰撞", raw: "max", model: "gpt-6.2-astral", want: "xhigh"},
-		{name: "不扩展未知版本", raw: "max", model: "gpt-6.20-astra", want: "xhigh"},
-		{name: "不扩展未知 6.2 家族", raw: "max", model: "gpt-6.2-unknown", want: "xhigh"},
+		{name: "不匹配 Astra 名称前缀碰撞", raw: "max", model: "gpt-6.2-astral", want: "max"},
+		{name: "不扩展未知版本", raw: "max", model: "gpt-6.20-astra", want: "max"},
+		{name: "不扩展未知 6.2 家族", raw: "max", model: "gpt-6.2-unknown", want: "max"},
 		{name: "Sol 保留 max", raw: "max", model: "gpt-5.6-sol", want: "max"},
 		{name: "Terra 保留 max", raw: "max", model: "openai/gpt-5.6-terra", want: "max"},
 		{name: "Luna 后缀保留 max", raw: "max", model: "gpt-5.6-luna-2026-07-09", want: "max"},
@@ -104,6 +104,10 @@ func TestNormalizeOpenAIReasoningEffortForMaxCapableModels(t *testing.T) {
 		{name: "旧版日期快照", raw: "max", model: "openai/gpt-5.4-2026-03-05", want: "xhigh"},
 		{name: "旧版变体", raw: "max", model: "openai/GPT-5.3-CODEX-max", want: "xhigh"},
 		{name: "旧 GPT 模型沿用 xhigh", raw: "max", model: "gpt-5.5", want: "xhigh"},
+	}
+
+	for _, unknown := range []string{"gpt-6.2-astral", "gpt-6.20-astra", "gpt-6.2-unknown"} {
+		require.Empty(t, normalizeOpenAIGPT62Model(unknown))
 	}
 
 	for _, tt := range tests {

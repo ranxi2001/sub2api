@@ -6912,8 +6912,8 @@ const handleSubmit = async () => {
     return
   }
   if (
-    props.account.platform === 'openai' &&
-    props.account.type === 'oauth' &&
+    editingAccount.value.platform === 'openai' &&
+    editingAccount.value.type === 'oauth' &&
     !isSparkShadow.value &&
     autoResetCreditEnabled.value
   ) {
@@ -7692,7 +7692,7 @@ const handleSubmit = async () => {
       } else {
         delete newExtra.openai_response_tier_billing_enabled
       }
-      if (props.account.type === 'apikey' && ignoreDefaultTierDowngrade.value) {
+      if (editingAccount.value.type === 'apikey' && ignoreDefaultTierDowngrade.value) {
         newExtra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY] = true
       } else {
         delete newExtra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY]
@@ -7756,7 +7756,7 @@ const handleSubmit = async () => {
 				key: 'auto_reset_credit_5h_threshold' | 'auto_reset_credit_7d_threshold',
 				draft: number
 			) => {
-				const saved = props.account?.extra?.[key]
+				const saved = editingAccount.value?.extra?.[key]
 				if (isValidAutoResetThreshold(draft)) {
 					newExtra[key] = draft / 100
 				} else if (typeof saved === 'number' && isValidAutoResetThreshold(saved * 100)) {
@@ -7972,7 +7972,7 @@ const handleSubmit = async () => {
     if (
       updatePayload.extra &&
       typeof updatePayload.extra === 'object' &&
-      !(props.account.platform === 'openai' && props.account.type === 'oauth' && !isSparkShadow.value)
+      !(editingAccount.value.platform === 'openai' && editingAccount.value.type === 'oauth' && !isSparkShadow.value)
     ) {
       const sanitizedExtra = updatePayload.extra as Record<string, unknown>
       delete sanitizedExtra.auto_reset_credit_enabled
