@@ -152,7 +152,7 @@ def dispatch(site, inventory, root, spec):
         with (root/'ingress.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if action == 'check_ingress':
-                return ingress.prepare(site, root, args['instances'], n.get('nginx_pool_file'), n.get('ingress_domain'))
+                return ingress.prepare(site, root, args['instances'], n.get('nginx_pool_file'), n.get('ingress_domain'), n.get('nginx_backup_addresses'))
             return ingress.switch(root, args['target'], action=='route_off', args['instances'], args['fingerprint'])
     if action != 'snapshot' and not (root/'node-current').exists():
         raise RuntimeError('worker_sync_required')

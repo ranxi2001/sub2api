@@ -18,6 +18,40 @@ def run(*args):
     subprocess.run(args, check=True, capture_output=True, timeout=45)
 
 
+def detect(binary):
+    """Automatic adoption only for already write-enabled site keys on this binary."""
+    matched=[]
+    authorized=Path('/root/.ssh/authorized_keys')
+    if not authorized.is_file():
+        return []
+    ingress.safe_file(authorized)
+    keys=authorized.read_text().splitlines()
+    for path in Path('/etc/sub2api-lb').glob('*/node.json'):
+        ingress.safe_file(path)
+        site=path.parent.name
+        if not bootstrap.SITE.fullmatch(site) or Path(json.loads(path.read_text())['binary_path'])!=binary:
+            continue
+        approved=any(line.endswith(' sub2api-lb-'+site) and
+                     (line.startswith('restrict,command="/usr/bin/python3 /opt/sub2api-lb/'+site+'/roll-v')
+                      or line.startswith('restrict,command="/usr/bin/python3 /usr/local/lib/sub2api-lb/'+site+'/bootstrap.py node '+site+'" '))
+                     for line in keys)
+        if approved:
+            matched.append(site)
+    return matched
+
+
+def require_idle(root):
+    import sqlite3
+    db=root.parent/'tasks.sqlite'
+    if db.is_file():
+        with sqlite3.connect('file:'+str(db)+'?mode=ro',uri=True) as conn:
+            for row in conn.execute('SELECT payload FROM tasks'):
+                task=json.loads(row[0])
+                unresolved=(task['state']=='interrupted' or task.get('recovery')=='manual_recovery_required') and not task.get('reconciled_at')
+                if task['state'] not in controller.TERMINAL or 'pending_mutation' in task or unresolved:
+                    raise ValueError('resolve the active site task before enrollment')
+
+
 def install(site, version, archive, binary):
     directory = Path('/etc/sub2api-lb') / site
     path = directory/'node.json'
@@ -73,20 +107,14 @@ def install(site, version, archive, binary):
         node.atomic_write(directory/'adapter.json', json.dumps({'script':adapter[1]}).encode())
     unit = 'sub2api-lb-'+site+'.service'
     running = cfg and subprocess.run(['systemctl','is-active','--quiet',unit]).returncode == 0
+    if cfg:
+        require_idle(root)
     if running:
         # The controller holds this lock for its lifetime. Recheck durable tasks after stopping it.
         run('systemctl','stop',unit)
     try:
         if cfg:
-            import sqlite3
-            db = root.parent/'tasks.sqlite'
-            if db.is_file():
-                with sqlite3.connect('file:'+str(db)+'?mode=ro', uri=True) as conn:
-                    for row in conn.execute('SELECT payload FROM tasks'):
-                        task = json.loads(row[0])
-                        if (task['state'] not in controller.TERMINAL or 'pending_mutation' in task or
-                            ((task['state']=='interrupted' or task.get('recovery')=='manual_recovery_required') and not task.get('reconciled_at'))):
-                            raise ValueError('resolve the active site task before enrollment')
+            require_idle(root)
         node.atomic_write(root/'node-current', release['commit'].encode())
         lines[i] = 'restrict,command="'+forced+'" '+match[2]+'\n'
         node.atomic_write(authorized, ''.join(lines).encode())
@@ -135,11 +163,12 @@ WantedBy=multi-user.target
 
 if __name__ == '__main__':
     p=argparse.ArgumentParser()
-    p.add_argument('--site', required=True)
+    p.add_argument('--site')
     p.add_argument('--version', required=True)
     p.add_argument('--archive', required=True, type=Path)
     p.add_argument('--binary', required=True, type=Path)
     a=p.parse_args()
-    if not bootstrap.SITE.fullmatch(a.site):
+    if a.site and not bootstrap.SITE.fullmatch(a.site):
         p.error('invalid site')
-    install(a.site,a.version,a.archive,a.binary)
+    for site in ([a.site] if a.site else detect(a.binary)):
+        install(site,a.version,a.archive,a.binary)

@@ -55,7 +55,7 @@ def parse(text):
         if address in servers or not 0 < int(port) < 65536:
             raise RuntimeError('ingress_invalid_backend')
         servers[address] = line
-    if len(servers) < 2:
+    if not servers:
         raise RuntimeError('ingress_no_alternate_backend')
     return pool[1], servers
 
@@ -68,7 +68,13 @@ def render(plan, excluded):
         if match and match[2] in addresses:
             pos = line.index(';')
             lines[i] = line[:pos] + ' down' + line[pos:]
-    return ''.join(lines)
+    text = ''.join(lines)
+    if excluded:
+        extra = ''.join('    server '+address+' backup;\n' for key,address in plan.get('standbys', {}).items() if key not in excluded)
+        if extra:
+            pos=text.rfind('}')
+            text=text[:pos]+extra+text[pos:]
+    return text
 
 
 def blocks(text, pattern):
@@ -122,12 +128,17 @@ def context_hash(before, after):
     return hashlib.sha256((before+'\0'+after).encode()).hexdigest()
 
 
-def load_plan(state):
+def load_plan(state, allow_pending=False):
     plan = json.loads(plan_file(state).read_text())
     path = Path(plan['path'])
     safe_file(path)
     before, block, after = file_parts(path.read_text(), plan['pool'])
-    if context_hash(before,after) != plan['context'] or block != render(plan, plan['excluded']):
+    alternatives=[render(plan,plan['excluded'])]
+    if 'pending' in plan:
+        if not allow_pending:
+            raise RuntimeError('ingress_change_unconfirmed')
+        alternatives.append(render(plan,plan['pending']))
+    if context_hash(before,after) != plan['context'] or block not in alternatives:
         raise RuntimeError('ingress_configuration_changed')
     return plan
 
@@ -143,7 +154,7 @@ def status(state):
         return {'configured': False, 'error': 'ingress_configuration_changed'}
 
 
-def prepare(site, state, ids, filename=None, domain=None):
+def prepare(site, state, ids, filename=None, domain=None, standbys=None):
     if len(ids) < 2 or len(set(ids.values())) != len(ids) or any(not re.fullmatch('[a-f0-9]{32}', v) for v in ids.values()):
         raise RuntimeError('ingress_node_identity_unavailable')
     if plan_file(state).exists():
@@ -169,11 +180,27 @@ def prepare(site, state, ids, filename=None, domain=None):
                 if not matched or matched in members:
                     raise RuntimeError('ingress_backend_identity_mismatch')
                 members[matched] = address
+            additions={}
+            for key,address in (standbys or {}).items():
+                if key in members:
+                    continue
+                if not re.fullmatch(r'[0-9.]+:[0-9]+',address):
+                    raise RuntimeError('invalid_ingress_file')
+                host,port=address.split(':')
+                ipaddress.IPv4Address(host)
+                if not 0<int(port)<65536:
+                    raise RuntimeError('invalid_ingress_file')
+                ok,identity=probe(address,'health')
+                if not ok or not identity or identity != ids.get(key) or not probe(address,'readyz')[0]:
+                    raise RuntimeError('ingress_backend_identity_mismatch')
+                additions[key]=address
+            if len(members)+len(additions)<2:
+                raise RuntimeError('ingress_no_alternate_backend')
             if not loaded(path,name,site,domain):
                 raise RuntimeError('ingress_pool_not_in_use')
             before, block, after = file_parts(text,name)
             matches.append({'path':str(path), 'original':block, 'context':context_hash(before,after),
-                            'pool':name,'members':members,'excluded':[]})
+                            'pool':name,'members':{**members,**additions},'standbys':additions,'excluded':[]})
     if len(matches) != 1:
         raise RuntimeError('ingress_pool_not_identified')
     plan = matches[0]
@@ -209,7 +236,17 @@ def reload_pool():
 
 
 def switch(state, target, withdraw, ids, fingerprint):
-    plan = load_plan(state)
+    plan = load_plan(state,allow_pending=not withdraw)
+    if 'pending' in plan:
+        # Confirm the on-disk generation before computing a new change. Only a
+        # deliberate restore may reconcile an interrupted reload.
+        path=Path(plan['path'])
+        _,block,_=file_parts(path.read_text(),plan['pool'])
+        reload_pool()
+        if block == render(plan,plan['pending']):
+            plan['excluded']=plan['pending']
+        plan.pop('pending')
+        atomic_write(plan_file(state),json.dumps(plan).encode())
     if plan['fingerprint'] != fingerprint:
         raise RuntimeError('ingress_configuration_changed')
     if target not in plan['members']:
@@ -232,10 +269,13 @@ def switch(state, target, withdraw, ids, fingerprint):
         raise RuntimeError('ingress_configuration_changed')
     previous = (before + current + after).encode()
     updated = (before + render(plan,new) + after).encode()
+    plan['pending']=sorted(new)
+    atomic_write(plan_file(state),json.dumps(plan).encode())
     try:
         atomic_write(path, updated, mode)
         reload_pool()
         plan['excluded'] = sorted(new)
+        plan.pop('pending',None)
         atomic_write(plan_file(state), json.dumps(plan).encode())
     except Exception as exc:
         # A concurrent operator edit must never be overwritten during recovery.
@@ -246,5 +286,8 @@ def switch(state, target, withdraw, ids, fingerprint):
             reload_pool()
         except Exception:
             raise RuntimeError('node_command_result_unknown') from None
+        plan.pop('pending',None)
+        plan['excluded']=sorted(old)
+        atomic_write(plan_file(state),json.dumps(plan).encode())
         raise RuntimeError('ingress_reload_failed') from None
     return status(state)

@@ -105,6 +105,8 @@ class SchemaPlanTests(unittest.TestCase):
             c=Controller({'site_id':'demo','nodes':[{'id':'p','role':'full'},{'id':'g','role':'gateway'}]},Path(tmp))
             self.addCleanup(c.db.close)
             task={'id':'t','kind':'schema_apply','preview_id':'old','version':'3.0.0','steps':[]}
+            c.db.execute('INSERT INTO tasks VALUES(?,?,?)',(task['id'],'fixture',json.dumps(task)))
+            c.db.commit()
             sample={'fingerprint':'abc','database':'db','commit':'f'*40,'pending':['sample.sql']}
             c.remote=lambda n,*args: dict(sample,fingerprint=n)
             with self.assertRaisesRegex(RuntimeError,'nodes_do_not_share_schema'):

@@ -123,6 +123,7 @@ class Controller:
         self.db.commit()
         self.lock = threading.RLock()
         self.refresh_lock = threading.Lock()
+        self.reconcile_lock = threading.Lock()
         self.shutdown = threading.Event()
         self.cache = {}
         self.history = []
@@ -428,6 +429,14 @@ class Controller:
             return task
 
     def reconcile(self, task_id):
+        if not self.reconcile_lock.acquire(blocking=False):
+            raise ValueError('reconciliation_in_progress')
+        try:
+            return self._reconcile(task_id)
+        finally:
+            self.reconcile_lock.release()
+
+    def _reconcile(self, task_id):
         with self.lock:
             task = self.task(task_id)
             if task is None or task['state'] not in TERMINAL or (task['state'] != 'interrupted' and task.get('recovery') != 'manual_recovery_required' and 'pending_mutation' not in task):
@@ -438,6 +447,16 @@ class Controller:
             if info.get('mutation_in_progress') is not False or not info.get('health') or not info.get('ready') or info.get('maintenance') is not False:
                 raise ValueError('node_requires_manual_recovery_before_reconciliation')
             observations[n] = {k: info.get(k) for k in ('version', 'commit', 'binary_sha256')}
+        if task['kind'] in ('upgrade','drain','resume') and self.routing_plan():
+            for n in task['node_ids']:
+                self.change_routes(task,n,False)
+        if task['kind']=='schema_apply':
+            for n in task['node_ids']:
+                observation=self.remote(n,'schema_preview',{'version':task['version']})
+                if observation['database']!=task['schema_plan']['database']:
+                    raise ValueError('schema_preview_changed')
+                if not observation['pending']:
+                    self.mutate(task,n,'schema_verify',{'version':task['version'],'database':observation['database']})
         task['reconciled_at'] = time.time()
         task['observed_after_interruption'] = observations
         if 'pending_mutation' in task:

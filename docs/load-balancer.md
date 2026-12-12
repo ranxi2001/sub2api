@@ -243,3 +243,12 @@ matches the catalog. Approved retired names require a root-owned
 `legacy-migrations.json` with their exact SHA-256 values. Binary rollback
 cannot undo a database migration. Debian-family enrolled nodes can install
 missing PyYAML, psycopg2 and redis-cli distribution packages during worker sync.
+
+The normal installer automatically adopts matching sites that already have the
+release-pinned write worker or bundled launcher registered for the installed
+binary. Explicit root enrollment is required for previously read-only sites.
+For a single-origin traffic policy, the enrolled edge may specify
+`nginx_backup_addresses` mapping registered peer node IDs to approved, reachable
+IPv4 service endpoints. The web check verifies each peer's live instance ID.
+Standby entries are added as Nginx backup servers only during planned withdrawal
+and disappear when restoring the original configuration.

@@ -673,15 +673,18 @@ download_and_extract() {
         cp -r "$TEMP_DIR/deploy/"* "$INSTALL_DIR/" 2>/dev/null || true
     fi
 
-    # Root enrollment is explicit and scoped to one pre-authorized site. Subsequent
-    # component updates and planned maintenance use the authenticated web panel.
-    if [ -n "${SUB2API_LB_SITE:-}" ]; then
+    # Already write-enabled site inventories are adopted automatically. A read-only
+    # or new inventory needs one initial root authorization via SUB2API_LB_SITE.
+    if [ -n "${SUB2API_LB_SITE:-}" ] || { [ -d /etc/sub2api-lb ] && [ -f "$TEMP_DIR/deploy/lb-controller/enroll.py" ]; }; then
         if [ -z "${expected_checksum:-}" ] || [ ! -f "$TEMP_DIR/deploy/lb-controller/enroll.py" ]; then
             print_error "This release does not contain a verified load-balancer worker package"
             exit 1
         fi
-        python3 "$TEMP_DIR/deploy/lb-controller/enroll.py" --site "$SUB2API_LB_SITE" \
-            --version "$version_num" --archive "$TEMP_DIR/$archive_name" --binary "$INSTALL_DIR/sub2api" || exit 1
+        local -a enrollment_args=(--version "$version_num" --archive "$TEMP_DIR/$archive_name" --binary "$INSTALL_DIR/sub2api")
+        if [ -n "${SUB2API_LB_SITE:-}" ]; then
+            enrollment_args+=(--site "$SUB2API_LB_SITE")
+        fi
+        python3 "$TEMP_DIR/deploy/lb-controller/enroll.py" "${enrollment_args[@]}" || return 1
     fi
 
     print_success "$(msg 'binary_installed') $INSTALL_DIR/sub2api"
