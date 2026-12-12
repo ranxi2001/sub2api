@@ -193,7 +193,7 @@ func applyDurableUsageBilling(ctx context.Context, repo DurableUsageBillingRepos
 
 // This provider deliberately shares the pool's shutdown/join boundary. It does
 // not start financial work merely by constructing a repository in a test/tool.
-func ProvideUsageRecordWorkerPool(cfg *config.Config, billing UsageBillingRepository, cache *BillingCacheService, auth APIKeyAuthCacheInvalidator, settings ...*SettingService) *UsageRecordWorkerPool {
+func ProvideUsageRecordWorkerPool(cfg *config.Config, billing UsageBillingRepository, cache *BillingCacheService, auth APIKeyAuthCacheInvalidator, settings *SettingService) *UsageRecordWorkerPool {
 	p := NewUsageRecordWorkerPool(cfg)
 	repo, ok := billing.(DurableUsageBillingRepository)
 	if !ok {
@@ -201,11 +201,7 @@ func ProvideUsageRecordWorkerPool(cfg *config.Config, billing UsageBillingReposi
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.billingRecoveryCancel = cancel
-	var settingService *SettingService
-	if len(settings) > 0 {
-		settingService = settings[0]
-	}
-	p.startBalanceSettlements(ctx, cfg, billing, cache, settingService)
+	p.startBalanceSettlements(ctx, cfg, billing, cache, settings)
 	p.lifecycleWg.Add(1)
 	go func() {
 		defer p.lifecycleWg.Done()

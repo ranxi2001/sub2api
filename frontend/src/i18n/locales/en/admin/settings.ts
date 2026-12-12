@@ -546,12 +546,12 @@ export default {
       },
       balanceMergeSettlement: {
         title: 'Balance Merge Settlement',
-        description: 'Per-request debits for high-concurrency users contend on the wallet row lock and can time out, losing billing records. When enabled, listed users queue debits that a background worker settles in batches. Changes apply within ~5 seconds without restart; these settings override config.yaml.',
+        description: 'Batch personal wallet debits for the listed users. Nodes check these settings about every 5 seconds. File settings apply until the first change here.',
         enabled: 'Enable merge settlement',
         enabledHint: 'Applies only to regular token usage on personal wallets of listed users. Gray-roll out to a single user first, then expand once the backlog drains reliably.',
         userIds: 'User allowlist (user IDs)',
         userIdsPlaceholder: 'e.g. 123456, comma-separated for multiple',
-        userIdsHint: 'Positive integers separated by commas or spaces; duplicates are removed. The switch cannot be enabled with an empty list. Rollback: keep the list and turn the switch off; pending debits drain before returning to per-request billing. Do not clear the list until the queue is empty.',
+        userIdsHint: 'Enter positive integers separated by commas or spaces. After disabling, new requests use per-request billing while the worker settles existing debits. Remove the list once the queue is empty.',
         invalidUserIds: 'Balance merge settlement user IDs must be positive integers, comma-separated',
         emptyUserIds: 'Add at least one user ID before enabling balance merge settlement'
       },

@@ -1,0 +1,109 @@
+name: Issue1306 whitelist evidence
+
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - '.github/workflows/issue1306-whitelist-evidence.yml'
+      - '.github/scripts/batch-whitelist-ui.mjs'
+      - 'frontend/src/components/account/BulkEditAccountModal.vue'
+      - 'frontend/src/components/account/BatchUpstreamWhitelist*.vue'
+      - 'frontend/src/components/account/__tests__/*Whitelist.spec.ts'
+      - 'frontend/src/components/account/__tests__/BulkEditAccountModal.spec.ts'
+      - 'frontend/src/composables/useBatchUpstreamWhitelist.ts'
+      - 'frontend/src/views/admin/AccountsView.vue'
+      - 'frontend/src/views/admin/__tests__/AccountsView.batchWhitelist.spec.ts'
+      - 'frontend/src/i18n/locales/*/admin/accounts.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue1306-whitelist-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BASELINE_SHA: f4ce2546904acecbc0c948738cc3bca070cf17b7
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      EVIDENCE_DIR: ${{ runner.temp }}/issue1306-evidence
+      BASELINE_DIR: ${{ runner.temp }}/issue1306-baseline
+      PLAYWRIGHT_ROOT: ${{ runner.temp }}/issue1306-browser/node_modules/playwright
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin source and evidence paths
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          git diff --exit-code
+          git merge-base --is-ancestor "$BASELINE_SHA" "$CANDIDATE_SHA"
+          mkdir -p "$EVIDENCE_DIR"
+          printf 'baseline=%s\ncandidate=%s\nrun=%s\nattempt=%s\n' "$BASELINE_SHA" "$CANDIDATE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$EVIDENCE_DIR/source.txt"
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - id: dependencies
+        run: pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+      - name: Run real component regressions
+        shell: bash
+        run: |
+          mkdir -p "$EVIDENCE_DIR"
+          pnpm --dir frontend exec vitest run \
+            src/components/account/__tests__/BatchUpstreamWhitelist.spec.ts \
+            src/components/account/__tests__/BulkEditAccountModal.spec.ts \
+            src/views/admin/__tests__/AccountsView.batchWhitelist.spec.ts \
+            --reporter=default --reporter=json --outputFile="$EVIDENCE_DIR/component-tests.json" 2>&1 | tee "$EVIDENCE_DIR/component-tests.log"
+      - name: Prepare pinned baseline and isolated browser
+        id: browser
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          git worktree add --detach "$BASELINE_DIR" "$BASELINE_SHA"
+          cmp frontend/package.json "$BASELINE_DIR/frontend/package.json"
+          cmp frontend/pnpm-lock.yaml "$BASELINE_DIR/frontend/pnpm-lock.yaml"
+          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$BASELINE_DIR/frontend/node_modules"
+          npm install --prefix "$RUNNER_TEMP/issue1306-browser" --no-save --ignore-scripts playwright@1.56.1
+          node "$PLAYWRIGHT_ROOT/cli.js" install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Capture baseline with real CSS
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        shell: bash
+        run: |
+          HARNESS="$GITHUB_WORKSPACE/.github/scripts/batch-whitelist-ui.mjs"
+          cd "$BASELINE_DIR/frontend"
+          node "$HARNESS" before "$EVIDENCE_DIR" "$BASELINE_SHA" 2>&1 | tee "$EVIDENCE_DIR/before-browser.log"
+      - name: Capture candidate with real CSS
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        shell: bash
+        run: |
+          HARNESS="$GITHUB_WORKSPACE/.github/scripts/batch-whitelist-ui.mjs"
+          cd "$GITHUB_WORKSPACE/frontend"
+          node "$HARNESS" after "$EVIDENCE_DIR" "$CANDIDATE_SHA" 2>&1 | tee "$EVIDENCE_DIR/after-browser.log"
+      - name: Upload native screenshots and evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: issue1306-whitelist-${{ env.CANDIDATE_SHA }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.EVIDENCE_DIR }}/*.png
+            ${{ env.EVIDENCE_DIR }}/*.json
+            ${{ env.EVIDENCE_DIR }}/*.log
+            ${{ env.EVIDENCE_DIR }}/*.txt
+            ${{ env.EVIDENCE_DIR }}/*-trace.zip
+          if-no-files-found: error
+          retention-days: 14

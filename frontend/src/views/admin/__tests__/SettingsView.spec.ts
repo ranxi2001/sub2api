@@ -1049,6 +1049,67 @@ describe("admin SettingsView payment visible method controls", () => {
     }
   });
 
+  it("edits the balance merge allowlist, validates and reloads normalized IDs", async () => {
+    let saved = { ...baseSettingsResponse };
+    getSettings.mockImplementation(async () => structuredClone(saved));
+    updateSettings.mockImplementation(async payload => {
+      saved = { ...saved, ...JSON.parse(JSON.stringify(payload)) };
+      return structuredClone(saved);
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+    const input = wrapper.get('[data-testid="balance-merge-settlement-user-ids"]');
+    const toggle = wrapper.get('[data-testid="balance-merge-settlement-toggle"]');
+    const save = async () => {
+      await wrapper.get("form").trigger("submit");
+      await flushPromises();
+    };
+    await save();
+    expect(updateSettings.mock.calls[0]?.[0]).not.toHaveProperty("balance_merge_settlement_enabled");
+    updateSettings.mockClear();
+    await toggle.setValue(true);
+    await save();
+    expect(updateSettings).not.toHaveBeenCalled();
+    await input.setValue("41 -7");
+    await save();
+    expect(updateSettings).not.toHaveBeenCalled();
+    await input.setValue("41，42 41");
+    await save();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      balance_merge_settlement_enabled: true, balance_merge_settlement_user_ids: [41, 42],
+    }));
+    wrapper.unmount();
+    const reloaded = mountView();
+    await flushPromises();
+    expect(reloaded.get<HTMLInputElement>('[data-testid="balance-merge-settlement-user-ids"]').element.value).toBe("41, 42");
+    await reloaded.get('[data-testid="balance-merge-settlement-toggle"]').setValue(false);
+    await reloaded.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      balance_merge_settlement_enabled: false, balance_merge_settlement_user_ids: [41, 42],
+    }));
+    reloaded.unmount();
+  });
+
+  it("shares the balance merge notice across gateway entries and reloads", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const badges = wrapper.findAllComponents(NewFeatureBadge)
+      .filter(badge => badge.props("noticeId") === NEW_FEATURE_NOTICES.balanceMergeSettlement);
+    expect(badges).toHaveLength(2);
+    await badges[1]!.trigger("click");
+    await flushPromises();
+    expect(badges.flatMap(badge => badge.findAll('[data-testid="new-feature-badge"]'))).toHaveLength(0);
+    wrapper.unmount();
+    const reloaded = mountView();
+    await flushPromises();
+    expect(reloaded.findAllComponents(NewFeatureBadge)
+      .filter(badge => badge.props("noticeId") === NEW_FEATURE_NOTICES.balanceMergeSettlement)
+      .flatMap(badge => badge.findAll('[data-testid="new-feature-badge"]'))).toHaveLength(0);
+    reloaded.unmount();
+  });
+
   it("shares one dismissible notice between the feature tab and its settings section", async () => {
     const wrapper = mountView();
     await flushPromises();
@@ -1082,8 +1143,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await tabBadge("gateway").trigger("click");
     await flushPromises();
 
-    // The four gateway notices each occupy their own place in tab flow.
-    for (let remaining = 3; remaining > 0; remaining--) {
+    // The five gateway notices each occupy their own place in tab flow.
+    for (let remaining = 4; remaining > 0; remaining--) {
       expect(tabBadge("gateway").exists()).toBe(true);
       await tabBadge("gateway").trigger("click");
       await flushPromises();

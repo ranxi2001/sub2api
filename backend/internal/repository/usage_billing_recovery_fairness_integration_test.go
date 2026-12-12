@@ -51,7 +51,7 @@ func startFairnessRecovery(t *testing.T, repo *usageBillingRepository, cache *se
 		selected:               make(chan []service.UsageBillingEventKey, 4),
 		acked:                  make(chan service.UsageBillingEventKey, 256),
 	}
-	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, observer, cache, nil)
+	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, observer, cache, nil, nil)
 	t.Cleanup(worker.Stop)
 	return worker, observer
 }

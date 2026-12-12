@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/Wei-Shaw/sub2api/internal/config"
 )
 
@@ -49,8 +51,62 @@ func TestGetBalanceMergeSettlementFallsBackToConfig(t *testing.T) {
 	cfg.Billing.BalanceMergeSettlementEnabled = true
 	cfg.Billing.BalanceMergeSettlementUserIDs = []int64{42}
 	s := &SettingService{cfg: cfg}
-	enabled, ids := s.GetBalanceMergeSettlement(context.Background())
-	if !enabled || len(ids) != 1 || ids[0] != 42 {
+	enabled, ids, err := s.GetBalanceMergeSettlement(context.Background())
+	if err != nil || !enabled || len(ids) != 1 || ids[0] != 42 {
 		t.Fatalf("got enabled=%v ids=%v", enabled, ids)
 	}
+}
+
+type mergeSettingsStore struct {
+	balanceSettlementStore
+	enabled map[int64]bool
+	pending []int64
+	scanErr error
+}
+
+func (s *mergeSettingsStore) EnableBalanceMerge(ids map[int64]bool) { s.enabled = ids }
+func (s *mergeSettingsStore) PendingBalanceUsers(context.Context) ([]int64, error) {
+	return s.pending, s.scanErr
+}
+
+func TestBalanceMergeRefreshKeepsPendingWalletsAcrossSettingsChanges(t *testing.T) {
+	ctx := context.Background()
+	cfg := &config.Config{}
+	cfg.Billing.BalanceMergeSettlementEnabled = true
+	cfg.Billing.BalanceMergeSettlementUserIDs = []int64{9}
+	source := &siteThemeRepoStub{values: map[string]string{
+		SettingKeyBalanceMergeSettlementEnabled: "true",
+		SettingKeyBalanceMergeSettlementUserIDs: "[41,42]",
+	}}
+	settings := &SettingService{cfg: cfg, settingRepo: source}
+	store := &mergeSettingsStore{pending: []int64{7}}
+	worker := &balanceSettlements{store: store}
+	active, retry := worker.refresh(ctx, cfg, settings)
+	require.True(t, active)
+	require.False(t, retry)
+	require.Equal(t, map[int64]bool{41: true, 42: true}, store.enabled)
+	require.True(t, worker.tracks(7))
+
+	source.values[SettingKeyBalanceMergeSettlementEnabled] = "false"
+	source.values[SettingKeyBalanceMergeSettlementUserIDs] = "[]"
+	store.pending = []int64{41}
+	active, retry = worker.refresh(ctx, cfg, settings)
+	require.True(t, active)
+	require.False(t, retry)
+	require.Empty(t, store.enabled)
+	require.True(t, worker.tracks(42), "an earlier writer may still be committing")
+	source.getErr = context.DeadlineExceeded
+	_, retry = worker.refresh(ctx, cfg, settings)
+	require.True(t, retry)
+	require.Empty(t, store.enabled, "an outage must not reactivate the file allowlist")
+	source.getErr = nil
+	store.scanErr = context.DeadlineExceeded
+	_, retry = worker.refresh(ctx, cfg, settings)
+	require.True(t, retry)
+	require.True(t, worker.tracks(99), "failed discovery must use pending-aware admission")
+	store.scanErr = nil
+	store.pending = nil
+	active, retry = worker.refresh(ctx, cfg, settings)
+	require.False(t, active)
+	require.False(t, retry)
 }

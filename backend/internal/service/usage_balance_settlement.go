@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync/atomic"
 	"time"
 
@@ -36,27 +37,66 @@ type balanceSettlementStore interface {
 }
 
 type balanceSettlements struct {
-	users  atomic.Pointer[map[int64]bool]
-	store  balanceSettlementStore
-	credit singleflight.Group
+	users   atomic.Pointer[map[int64]bool]
+	unknown atomic.Bool
+	store   balanceSettlementStore
+	credit  singleflight.Group
 }
 
-func (b *balanceSettlements) hasUser(userID int64) bool {
-	users := b.users.Load()
-	return users != nil && (*users)[userID]
-}
-
-func (b *balanceSettlements) setUsers(users map[int64]bool) {
-	if users == nil {
-		users = map[int64]bool{}
+// Until discovery succeeds, every personal wallet reads the authoritative
+// balance less pending debits. A failed scan is never an empty queue.
+func (b *balanceSettlements) tracks(id int64) bool {
+	if b == nil || id <= 0 {
+		return false
 	}
-	b.users.Store(&users)
+	users := b.users.Load()
+	return b.unknown.Load() || users == nil || (*users)[id]
+}
+
+// Refresh is called by a single worker. Keep previously observed wallets on
+// authoritative reads for the process lifetime: a request that sampled an old
+// write allowlist may still commit after a successful empty pending scan.
+func (b *balanceSettlements) refresh(ctx context.Context, cfg *config.Config, settings *SettingService) (active bool, retry bool) {
+	read, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	enabled, ids := cfg.Billing.BalanceMergeSettlementEnabled, cfg.Billing.BalanceMergeSettlementUserIDs
+	var err error
+	if settings != nil {
+		enabled, ids, err = settings.GetBalanceMergeSettlement(read)
+		if err != nil {
+			slog.Warn("billing balance settings read failed; retaining current write policy", "error_type", fmt.Sprintf("%T", err))
+			// A consumer must keep draining even if settings are unreadable.
+			return true, true
+		}
+	}
+	pending, err := b.store.PendingBalanceUsers(read)
+	if err != nil {
+		b.unknown.Store(true)
+		slog.Warn("billing pending wallet scan failed, retrying", "error_type", fmt.Sprintf("%T", err))
+		return true, true
+	}
+	tracked := make(map[int64]bool)
+	if old := b.users.Load(); old != nil {
+		maps.Copy(tracked, *old)
+	}
+	for _, id := range pending {
+		tracked[id] = true
+	}
+	writes := make(map[int64]bool)
+	for _, id := range ids {
+		tracked[id] = true
+		if enabled {
+			writes[id] = true
+		}
+	}
+	b.users.Store(&tracked)
+	b.unknown.Store(false)
+	b.store.EnableBalanceMerge(writes)
+	return len(pending) > 0 || len(writes) > 0, false
 }
 
 // Only the pool that owns a consumer enables the write path. A configured list
-// with the switch off is drain-only, including on a restart. The switch and
-// allowlist hot-reload from admin settings (DB overrides config.yaml), so the
-// consumer always starts when the store is available.
+// with the switch off is drain-only, including on a restart.
 func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg *config.Config, billing UsageBillingRepository, cache *BillingCacheService, settings *SettingService) {
 	if cfg == nil {
 		return
@@ -71,62 +111,36 @@ func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg
 		}
 		return
 	}
-	settlements := &balanceSettlements{store: store}
-	cache.settlements = settlements
-
-	refresh := func() {
-		enabledFlag := cfg.Billing.BalanceMergeSettlementEnabled
-		ids := cfg.Billing.BalanceMergeSettlementUserIDs
-		if settings != nil {
-			readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			enabledFlag, ids = settings.GetBalanceMergeSettlement(readCtx)
-			cancel()
-		}
-		users := make(map[int64]bool)
-		for _, id := range ids {
-			users[id] = true
-		}
-		enabled := make(map[int64]bool)
-		if enabledFlag {
-			for id := range users {
-				enabled[id] = true
-			}
-		}
-		scan, cancel := context.WithTimeout(ctx, 3*time.Second)
-		pending, err := store.PendingBalanceUsers(scan)
-		cancel()
-		if err != nil {
-			slog.Warn("billing pending wallet scan failed", "error_type", fmt.Sprintf("%T", err))
-		}
-		for _, id := range pending {
-			if !users[id] {
-				// Drain-only: pending users stay in admission/drain scope but
-				// never opt back into new queue writes.
-				users[id] = true
-			}
-		}
-		settlements.setUsers(users)
-		store.EnableBalanceMerge(enabled)
-	}
-	refresh()
+	b := &balanceSettlements{store: store}
+	cache.settlements = b
+	active, retry := b.refresh(ctx, cfg, settings)
 	p.lifecycleWg.Add(1)
 	go func() {
 		defer p.lifecycleWg.Done()
+		delay := 5 * time.Second
+		if retry {
+			delay = time.Second
+		}
+		nextRefresh := time.Now().Add(delay)
 		timer := time.NewTimer(0)
 		defer timer.Stop()
 		var lastWarning time.Time
-		var lastRefresh time.Time
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-timer.C:
-				if time.Since(lastRefresh) >= 5*time.Second {
-					lastRefresh = time.Now()
-					refresh()
+				if !time.Now().Before(nextRefresh) {
+					active, retry = b.refresh(ctx, cfg, settings)
+					if retry {
+						delay = min(5*time.Second, delay*2)
+					} else {
+						delay = 5 * time.Second
+					}
+					nextRefresh = time.Now().Add(delay)
 				}
-				if users := settlements.users.Load(); users == nil || len(*users) == 0 {
-					timer.Reset(time.Second)
+				if !active {
+					timer.Reset(time.Until(nextRefresh))
 					continue
 				}
 				cycle, cancel := context.WithTimeout(ctx, 4*time.Second)

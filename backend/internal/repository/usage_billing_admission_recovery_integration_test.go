@@ -50,7 +50,7 @@ func startAdmissionRecoveryCycle(t *testing.T, repo *usageBillingRepository) (*s
 	observer := &admissionRecoveryObserver{usageBillingRepository: repo}
 	observer.selected = make(chan []service.UsageBillingEventKey, 1)
 	observer.acked = make(chan service.UsageBillingEventKey, 2)
-	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, observer, nil, nil)
+	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, observer, nil, nil, nil)
 	t.Cleanup(worker.Stop)
 	return worker, observer
 }

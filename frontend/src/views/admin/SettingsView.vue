@@ -91,6 +91,12 @@
                   class="settings-tab-badge"
                 />
                 <NewFeatureBadge
+                  v-if="tab.key === 'gateway'"
+                  :notice-id="NEW_FEATURE_NOTICES.balanceMergeSettlement"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
                   v-if="tab.key === 'payment'"
                   :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
                   :user-id="authStore.user?.id"
@@ -4677,6 +4683,7 @@
             >
               <h2 id="settings-section-balance-merge-settlement" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.balanceMergeSettlement.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.balanceMergeSettlement" :user-id="authStore.user?.id" class="ml-2 align-middle" />
               </h2>
               <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 {{ t("admin.settings.balanceMergeSettlement.description") }}
@@ -4697,6 +4704,7 @@
                 <Toggle
                   v-model="form.balance_merge_settlement_enabled"
                   data-testid="balance-merge-settlement-toggle"
+                  :aria-label="t('admin.settings.balanceMergeSettlement.enabled')"
                 />
               </div>
               <div>
@@ -10050,16 +10058,17 @@ const saving = ref(false);
 
 // Balance merge settlement allowlist is edited as comma-separated text.
 const balanceMergeUserIDsText = ref("");
+let savedBalanceMergeEnabled = false;
 function parseBalanceMergeUserIDs(text: string): number[] | null {
   const parts = text.split(/[\s,，]+/).filter(Boolean);
-  const ids: number[] = [];
+  const ids = new Set<number>();
   for (const part of parts) {
     if (!/^\d+$/.test(part)) return null;
     const id = Number(part);
     if (!Number.isSafeInteger(id) || id <= 0) return null;
-    if (!ids.includes(id)) ids.push(id);
+    ids.add(id);
   }
-  return ids;
+  return [...ids];
 }
 const testingSmtp = ref(false);
 const sendingTestEmail = ref(false);
@@ -12035,6 +12044,7 @@ async function loadSettings() {
       }
     }
     form.smart_ops_hidden_menu_items = [...(settings.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
+    savedBalanceMergeEnabled = !!settings.balance_merge_settlement_enabled;
     balanceMergeUserIDsText.value = (settings.balance_merge_settlement_user_ids ?? []).join(", ");
     // For this optional override, null explicitly selects per-account rates.
     if (settings.openai_oauth_scheduling_rate_multiplier === null) {
@@ -12715,8 +12725,11 @@ async function saveSettings() {
       openai_400_omit_encrypted_history_enabled: form.openai_400_omit_encrypted_history_enabled,
       enable_identity_patch: form.enable_identity_patch,
       identity_patch_prompt: form.identity_patch_prompt,
-      balance_merge_settlement_enabled: form.balance_merge_settlement_enabled,
-      balance_merge_settlement_user_ids: balanceMergeUserIDs,
+      ...(savedBalanceMergeEnabled !== form.balance_merge_settlement_enabled ||
+        JSON.stringify(form.balance_merge_settlement_user_ids) !== JSON.stringify(balanceMergeUserIDs)
+        ? { balance_merge_settlement_enabled: form.balance_merge_settlement_enabled,
+            balance_merge_settlement_user_ids: balanceMergeUserIDs }
+        : {}),
       min_claude_code_version: form.min_claude_code_version,
       max_claude_code_version: form.max_claude_code_version,
       allow_ungrouped_key_scheduling: form.allow_ungrouped_key_scheduling,
@@ -12950,6 +12963,8 @@ async function saveSettings() {
     const updated = await settingsStepUp.run(() =>
       adminAPI.settings.updateSettings(payload),
     );
+    savedBalanceMergeEnabled = !!updated.balance_merge_settlement_enabled;
+    balanceMergeUserIDsText.value = (updated.balance_merge_settlement_user_ids ?? []).join(", ");
     savedPaymentFeeRate.value = updated.payment_recharge_fee_rate ?? savedPaymentFeeRate.value;
     adminSettingsStore.smartOpsHiddenMenuItems = [...(updated.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
     for (const [key, value] of Object.entries(updated)) {
