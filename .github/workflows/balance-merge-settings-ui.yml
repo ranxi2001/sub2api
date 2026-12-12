@@ -1,0 +1,45 @@
+name: Balance merge settings UI
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - '.github/workflows/balance-merge-settings-ui.yml'
+      - '.github/scripts/balance-merge-settings-ui.mjs'
+      - 'backend/internal/service/setting_balance_merge.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+      - name: Render the settings card in Chromium
+        working-directory: frontend
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --ignore-scripts playwright@1.56.1
+          node "$RUNNER_TEMP/browser/node_modules/playwright/cli.js" install --with-deps chromium
+          fc-match -f '%{family}' 'sans:lang=zh-cn' | grep -qiE 'CJK|Chinese|WenQuanYi' || (sudo apt-get update && sudo apt-get install -y fonts-noto-cjk)
+          node ../.github/scripts/balance-merge-settings-ui.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: balance-merge-settings-${{ env.CANDIDATE_SHA }}
+          path: ${{ runner.temp }}/balance-merge-settings/
+          if-no-files-found: error
+          retention-days: 30

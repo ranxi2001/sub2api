@@ -69,11 +69,10 @@ func (b *balanceSettlements) refresh(ctx context.Context, cfg *config.Config, se
 			return true, true
 		}
 	}
-	pending, err := b.store.PendingBalanceUsers(read)
-	if err != nil {
+	pending, scanErr := b.store.PendingBalanceUsers(read)
+	if scanErr != nil {
 		b.unknown.Store(true)
-		slog.Warn("billing pending wallet scan failed, retrying", "error_type", fmt.Sprintf("%T", err))
-		return true, true
+		slog.Warn("billing pending wallet scan failed, retrying", "error_type", fmt.Sprintf("%T", scanErr))
 	}
 	tracked := make(map[int64]bool)
 	if old := b.users.Load(); old != nil {
@@ -90,9 +89,9 @@ func (b *balanceSettlements) refresh(ctx context.Context, cfg *config.Config, se
 		}
 	}
 	b.users.Store(&tracked)
-	b.unknown.Store(false)
+	b.unknown.Store(scanErr != nil)
 	b.store.EnableBalanceMerge(writes)
-	return len(pending) > 0 || len(writes) > 0, false
+	return scanErr != nil || len(pending) > 0 || len(writes) > 0, scanErr != nil
 }
 
 // Only the pool that owns a consumer enables the write path. A configured list
