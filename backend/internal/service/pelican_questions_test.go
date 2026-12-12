@@ -133,9 +133,10 @@ func TestPelicanRandomGroupSamplesShareQuestion(t *testing.T) {
 }
 
 type testPelicanBank struct {
-	bank  *PelicanQuestionBank
-	reads []time.Time
-	err   error
+	bank       *PelicanQuestionBank
+	reads      []time.Time
+	err        error
+	publishErr error
 }
 
 func (r *testPelicanBank) BankAt(_ context.Context, at time.Time) (*PelicanQuestionBank, error) {
@@ -144,8 +145,49 @@ func (r *testPelicanBank) BankAt(_ context.Context, at time.Time) (*PelicanQuest
 }
 
 func (r *testPelicanBank) Publish(_ context.Context, bank *PelicanQuestionBank) error {
+	if r.publishErr != nil {
+		return r.publishErr
+	}
 	r.bank = bank
 	return nil
+}
+
+func TestPelicanManualAndBankEditsAlwaysReadLatest(t *testing.T) {
+	ctx := t.Context()
+	store := &testPelicanBank{bank: &PelicanQuestionBank{Revision: 7, Questions: []PelicanQuestionEntry{
+		{ID: "fish", Prompt: "old drawing", Criteria: []string{"PRIVATE_OLD_RUBRIC"}},
+	}}}
+	svc := &AccountTestService{pelicanBank: store}
+	old, err := svc.NewPelicanQuestion(ctx)
+	require.NoError(t, err)
+	due := groupTestNow.Add(-time.Minute)
+	_, err = svc.pelicanBankForPlan(ctx, &PelicanTestConfig{PromptMode: PelicanPromptModeRandom}, due)
+	require.NoError(t, err)
+	store.bank = &PelicanQuestionBank{Revision: 8, Questions: []PelicanQuestionEntry{
+		{ID: "fish", Prompt: "latest drawing", Criteria: []string{"PRIVATE_LATEST_RUBRIC"}},
+	}}
+	latest, err := svc.NewPelicanQuestion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "svg-motion-admin-v8", latest.PelicanQuestion.Version)
+	require.Equal(t, "latest drawing\n\n"+PelicanDeliveryContract, latest.ActualPrompt)
+	require.NotContains(t, latest.ActualPrompt, "PRIVATE_")
+	_, err = svc.ResolveManualPelicanQuestion(ctx, old.PelicanQuestion)
+	require.Error(t, err)
+	forged := *latest.PelicanQuestion
+	forged.Prompt, forged.Criteria = "client text", []string{"CLIENT_RUBRIC"}
+	rebuilt, err := svc.ResolveManualPelicanQuestion(ctx, &forged)
+	require.NoError(t, err)
+	require.Equal(t, latest, rebuilt)
+	_, err = svc.UpdatePelicanQuestionBank(ctx, PelicanQuestionBank{Revision: 7, Questions: []PelicanQuestionEntry{{ID: "fish", Prompt: "stale editor"}}})
+	require.ErrorIs(t, err, ErrPelicanBankConflict)
+	// A competing publication after the service's revision check must still
+	// propagate the repository CAS conflict and preserve the stored revision.
+	store.publishErr = ErrPelicanBankConflict
+	_, err = svc.UpdatePelicanQuestionBank(ctx, PelicanQuestionBank{Revision: 8, Questions: []PelicanQuestionEntry{{ID: "fish", Prompt: "racing editor"}}})
+	require.ErrorIs(t, err, ErrPelicanBankConflict)
+	require.EqualValues(t, 8, store.bank.Revision)
+	require.Equal(t, "latest drawing", store.bank.Questions[0].Prompt)
+	require.Equal(t, []time.Time{{}, due, {}, {}, {}, {}, {}}, store.reads)
 }
 
 func TestPelicanBankEditAndManualSnapshot(t *testing.T) {
