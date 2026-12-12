@@ -537,7 +537,7 @@ func sumUnsettledTeamSettlementsTx(ctx context.Context, tx *sql.Tx, teamID int64
 func sumUnsettledPersonalSettlementsTx(ctx context.Context, tx *sql.Tx, userID int64) (decimal.Decimal, error) {
 	var pending decimal.Decimal
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM((e.payload->'command'->>'BalanceCost')::numeric),0)+(SELECT COALESCE(sum(amount),0) FROM auto_credit_ledger WHERE user_id=$1 AND status='pending')
- +(SELECT COALESCE(sum(amount_usd),0) FROM billing_balance_settlements WHERE user_id=$1)
+ +(SELECT COALESCE(sum(amount_usd),0) FROM billing_balance_pending WHERE user_id=$1)
  FROM usage_billing_events e WHERE (e.payload->'command'->>'UserID')::bigint=$1 AND e.state='pending'
  AND NOT EXISTS(SELECT 1 FROM api_keys k WHERE k.id=e.api_key_id AND k.team_id IS NOT NULL)`, userID).Scan(&pending)
 	return pending, err

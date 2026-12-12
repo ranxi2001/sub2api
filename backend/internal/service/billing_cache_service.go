@@ -1075,6 +1075,9 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, user 
 
 	if s.balanceBelowEligibilityThreshold(balance) {
 		if user.Team == nil && s.autoCredit != nil && user.IsActive() {
+			if s.settlements != nil && s.settlements.users[userID] {
+				s.settleBeforeCredit(ctx, userID)
+			}
 			var result *AutoCreditResult
 			var recoveryErr error
 			if len(keys) > 0 && keys[0] != nil {

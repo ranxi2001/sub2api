@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"golang.org/x/sync/singleflight"
 )
 
 const BalanceSettlementBatchSize = 256
@@ -27,19 +28,22 @@ type BalanceSettlementResult struct {
 
 type balanceSettlementStore interface {
 	EnableBalanceMerge(map[int64]bool)
+	PendingBalanceUsers(context.Context) ([]int64, error)
+	FlushBalanceForCredit(context.Context, int64) (BalanceSettlementBatch, error)
 	EffectiveBillingBalance(context.Context, int64) (float64, error)
 	FlushBalanceSettlements(context.Context) (BalanceSettlementBatch, error)
 }
 
 type balanceSettlements struct {
-	users map[int64]bool
-	store balanceSettlementStore
+	users  map[int64]bool
+	store  balanceSettlementStore
+	credit singleflight.Group
 }
 
 // Only the pool that owns a consumer enables the write path. A configured list
 // with the switch off is drain-only, including on a restart.
 func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg *config.Config, billing UsageBillingRepository, cache *BillingCacheService) {
-	if cfg == nil || len(cfg.Billing.BalanceMergeSettlementUserIDs) == 0 {
+	if cfg == nil {
 		return
 	}
 	if lanes, ok := billing.(*upstreamUsageBillingLanes); ok {
@@ -47,17 +51,38 @@ func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg
 	}
 	store, ok := billing.(balanceSettlementStore)
 	if !ok || cache == nil {
-		slog.Error("billing balance merge unavailable, keeping synchronous settlement")
+		if cfg.Billing.BalanceMergeSettlementEnabled {
+			slog.Error("billing balance merge unavailable, keeping synchronous settlement")
+		}
 		return
 	}
 	users := make(map[int64]bool)
 	for _, id := range cfg.Billing.BalanceMergeSettlementUserIDs {
 		users[id] = true
 	}
-	cache.settlements = &balanceSettlements{users: users, store: store}
+	enabled := make(map[int64]bool)
 	if cfg.Billing.BalanceMergeSettlementEnabled {
-		store.EnableBalanceMerge(users)
+		for id := range users {
+			enabled[id] = true
+		}
 	}
+	scan, cancel := context.WithTimeout(ctx, 3*time.Second)
+	pending, err := store.PendingBalanceUsers(scan)
+	cancel()
+	if err != nil {
+		slog.Warn("billing pending wallet scan failed", "error_type", fmt.Sprintf("%T", err))
+	}
+	for _, id := range pending {
+		if !users[id] {
+			slog.Warn("billing pending wallet missing from allowlist, draining", "user_id", id)
+			users[id] = true
+		}
+	}
+	if len(users) == 0 {
+		return
+	}
+	cache.settlements = &balanceSettlements{users: users, store: store}
+	store.EnableBalanceMerge(enabled)
 	p.lifecycleWg.Add(1)
 	go func() {
 		defer p.lifecycleWg.Done()
@@ -70,7 +95,9 @@ func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg
 				return
 			case <-timer.C:
 				cycle, cancel := context.WithTimeout(ctx, 4*time.Second)
+				started := time.Now()
 				batch, err := store.FlushBalanceSettlements(cycle)
+				duration := time.Since(started)
 				// Align polling across gateways. The transaction lock elects one
 				// writer per overlapping poll, without a long-lived SQL connection.
 				next := time.Now().Truncate(balanceSettlementPoll).Add(balanceSettlementPoll)
@@ -83,8 +110,8 @@ func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg
 						// Driver messages can contain row values. Keep payloads out of logs.
 						slog.Error("billing balance settlement transaction failed", "error_type", fmt.Sprintf("%T", err))
 						lastWarning = time.Now()
-					} else if batch.Deferred > 0 || batch.OldestAgeSeconds >= 5 {
-						slog.Warn("billing balance settlement lag", "retried", batch.Deferred, "age_seconds", batch.OldestAgeSeconds)
+					} else if batch.Deferred > 0 || batch.OldestAgeSeconds >= 5 || duration >= balanceSettlementPoll {
+						slog.Warn("billing balance settlement lag", "deferred", batch.Deferred, "age_seconds", batch.OldestAgeSeconds, "selected", batch.Selected, "duration_ms", duration.Milliseconds())
 						lastWarning = time.Now()
 					}
 				}
@@ -112,4 +139,23 @@ func (s *BillingCacheService) afterBalanceSettlement(ctx context.Context, result
 	}
 	key := balanceNotifyDeductionKey(result.LastKey.APIKeyID, result.LastKey.RequestID)
 	notifier.CheckBalanceAfterDeductionWithKey(ctx, user, result.NewBalance+result.Amount, result.Amount, key)
+}
+
+// On low effective balance only, give an enabled wallet a chance to settle
+// and issue real credit before the ordinary key/epoch/cap admission check.
+// Coalesce concurrent checks and leave a busy worker or poison row alone.
+func (s *BillingCacheService) settleBeforeCredit(ctx context.Context, userID int64) {
+	_, _, _ = s.settlements.credit.Do(fmt.Sprint(userID), func() (any, error) {
+		cycle, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		batch, err := s.settlements.store.FlushBalanceForCredit(cycle, userID)
+		if err != nil {
+			slog.Warn("billing credit settlement deferred to worker", "error_type", fmt.Sprintf("%T", err))
+			return nil, nil
+		}
+		for _, result := range batch.Results {
+			s.afterBalanceSettlement(cycle, result)
+		}
+		return nil, nil
+	})
 }

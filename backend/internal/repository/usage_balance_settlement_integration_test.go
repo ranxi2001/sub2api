@@ -138,6 +138,9 @@ func TestBalanceSettlementRollbackAndPoisonIsolation(t *testing.T) {
         FROM users WHERE id=$1`, cmd.UserID, cmd.APIKeyID).Scan(&balance, &quota, &platform, &n))
 	require.Equal(t, []float64{98, 3, 3}, []float64{balance, quota, platform})
 	require.Equal(t, 1, n)
+	available, err := repo.EffectiveBillingBalance(ctx, cmd.UserID)
+	require.NoError(t, err)
+	require.Equal(t, 97.0, available, "a deferred debit still counts against the wallet")
 	_, err = db.ExecContext(ctx, `DROP TRIGGER fail_proof ON usage_billing_quotes;
         UPDATE billing_balance_settlements SET available_at=now()`)
 	require.NoError(t, err)
@@ -193,4 +196,80 @@ func TestBalanceSettlementWorkerWiringAndCredit(t *testing.T) {
             AND NOT EXISTS(SELECT 1 FROM billing_balance_settlements) FROM users WHERE id=$1`, cmd.UserID).Scan(&done)
 		return e == nil && done
 	}, 5*time.Second, 50*time.Millisecond)
+}
+
+func TestBalanceSettlementDrainAndAdmissionCredit(t *testing.T) {
+	ctx := context.Background()
+	repo, cmd, usage, client := durableBillingFixture(t)
+	db := repo.db
+	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	_, err := db.ExecContext(ctx, `INSERT INTO auto_credit_config(user_id,enabled,threshold,amount,cap) VALUES($1,true,1,5,5)`, cmd.UserID)
+	require.NoError(t, err)
+	cmd.BalanceCost, cmd.APIKeyQuotaCost, usage.ActualCost = 101, 0, 101
+	cmd.QuotedActualCost = &cmd.BalanceCost
+	got, err := repo.ApplyUsage(ctx, &cmd, &usage)
+	require.NoError(t, err)
+	require.True(t, got.Result.BalanceQueued)
+	fence, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = fence.Rollback() }()
+	_, err = fence.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", settlementLock)
+	require.NoError(t, err)
+
+	// Simulate a restart that inadvertently removed this wallet from the list.
+	fresh := &usageBillingRepository{db: db}
+	cfg := &config.Config{}
+	users := NewUserRepository(client, db)
+	cache := service.NewBillingCacheService(nil, users, nil, nil, nil, nil, cfg, nil)
+	defer cache.Stop()
+	keys := &service.APIKeyService{}
+	keys.SetAutoCredit(NewAutoCreditRepository(db), cache)
+	worker := service.ProvideUsageRecordWorkerPool(cfg, fresh, cache, nil)
+	worker.Stop() // deterministic: admission must perform the urgent batch
+	require.False(t, fresh.mergeUsers[cmd.UserID])
+	available, err := cache.GetUserBalance(ctx, cmd.UserID)
+	require.NoError(t, err)
+	require.Equal(t, -1.0, available)
+	require.NoError(t, fence.Rollback())
+	user, err := users.GetByID(ctx, cmd.UserID)
+	require.NoError(t, err)
+	key := &service.APIKey{ID: cmd.APIKeyID, UserID: cmd.UserID}
+	for range 2 {
+		require.NoError(t, cache.CheckBillingEligibility(ctx, user, key, nil, nil, ""))
+		available, err = cache.GetUserBalance(ctx, cmd.UserID)
+		require.NoError(t, err)
+		require.Equal(t, 4.0, available, "the pending receivable is already part of the credited wallet")
+	}
+	var count int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM auto_credit_ledger WHERE status='pending'").Scan(&count))
+	require.Equal(t, 1, count)
+}
+
+func TestBalanceSettlementBoundedAdmission(t *testing.T) {
+	ctx := context.Background()
+	repo, cmd, usage, _ := durableBillingFixture(t)
+	db := repo.db
+	repo.EnableBalanceMerge(map[int64]bool{cmd.UserID: true})
+	cmd.BalanceCost, cmd.APIKeyQuotaCost, usage.ActualCost = 0.01, 0, 0.01
+	cmd.QuotedActualCost = &cmd.BalanceCost
+	for i := range service.BalanceSettlementBatchSize + 1 {
+		cmd.RequestID = fmt.Sprintf("pending-%d", i)
+		usage.RequestID = cmd.RequestID
+		got, err := repo.ApplyUsage(ctx, &cmd, &usage)
+		require.NoError(t, err)
+		require.True(t, got.Result.BalanceQueued)
+	}
+	for _, want := range []int{257, 1, 0} {
+		var rows, total int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*),sum(event_count) FROM billing_balance_pending WHERE user_id=$1`, cmd.UserID).Scan(&rows, &total))
+		require.LessOrEqual(t, rows, 128)
+		require.Equal(t, want, total)
+		available, err := repo.EffectiveBillingBalance(ctx, cmd.UserID)
+		require.NoError(t, err)
+		require.InDelta(t, 97.43, available, 1e-9)
+		batch, err := repo.FlushBalanceSettlements(ctx)
+		require.NoError(t, err)
+		require.Equal(t, min(want, service.BalanceSettlementBatchSize), batch.Selected)
+		require.Zero(t, batch.Deferred)
+	}
 }

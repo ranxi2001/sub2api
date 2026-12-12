@@ -91,8 +91,10 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 		}
 		return result, canonical, err
 	}
+	var queuedID int64
 	if r.mergeUsers[cmd.UserID] && canQueueBalance(cmd, usage) {
-		result.BalanceQueued, err = enqueueBalanceSettlement(ctx, tx, cmd)
+		queuedID, err = enqueueBalanceSettlement(ctx, tx, cmd)
+		result.BalanceQueued = queuedID != 0
 		if err != nil {
 			return nil, nil, err
 		}
@@ -114,6 +116,15 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 			return nil, nil, service.ErrUsageBillingRequestConflict
 		}
 		usage = &canonical
+	}
+	if result.BalanceQueued {
+		// Last statement: keep stripe contention outside the usage/index writes.
+		if _, err = tx.ExecContext(ctx, `INSERT INTO billing_balance_pending AS p(user_id,stripe,amount_usd,event_count)
+            SELECT user_id,id%128,amount_usd,1 FROM billing_balance_settlements WHERE id=$1
+            ON CONFLICT(user_id,stripe) DO UPDATE SET
+            amount_usd=p.amount_usd+EXCLUDED.amount_usd,event_count=p.event_count+1`, queuedID); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err

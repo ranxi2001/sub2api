@@ -17,3 +17,14 @@ CREATE INDEX IF NOT EXISTS idx_billing_balance_settlements_ready
     ON billing_balance_settlements (available_at, id);
 CREATE INDEX IF NOT EXISTS idx_billing_balance_settlements_user
     ON billing_balance_settlements (user_id, created_at) INCLUDE (amount_usd);
+
+-- Bound admission reads independently of queue length. A producer only takes
+-- one stripe, immediately before commit. Never hold it across the usage INSERT.
+CREATE TABLE IF NOT EXISTS billing_balance_pending (
+    user_id BIGINT NOT NULL,
+    stripe SMALLINT NOT NULL CHECK (stripe BETWEEN 0 AND 127),
+    amount_usd NUMERIC NOT NULL CHECK (amount_usd >= 0 AND amount_usd < 'Infinity'::numeric),
+    event_count BIGINT NOT NULL CHECK (event_count >= 0),
+    PRIMARY KEY (user_id, stripe),
+    CHECK ((event_count = 0) = (amount_usd = 0))
+) WITH (fillfactor=70);
