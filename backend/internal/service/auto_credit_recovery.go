@@ -99,3 +99,14 @@ func (s *APIKeyService) CanRecoverAutoCreditAdmission(ctx context.Context, key *
 	}
 	return s.autoCredit.CanRecover(ctx, key.UserID, strconv.FormatFloat(minimum, 'f', -1, 64))
 }
+
+// GroupSelectionBalance reads the same pending-aware balance as admission
+// without changing the shared authorization snapshot or issuing credit.
+func (s *APIKeyService) GroupSelectionBalance(ctx context.Context, key *APIKey) (float64, error) {
+	if key.TeamID == nil && key.User.Team == nil && s.localAuth == nil &&
+		(s.cfg == nil || s.cfg.Runtime.Role != config.RuntimeRoleGateway || s.cfg.Runtime.RegionalAuthFile == "") &&
+		s.autoCreditBilling != nil && s.autoCreditBilling.settlements.tracks(key.UserID) {
+		return s.autoCreditBilling.GetUserBalance(ctx, key.UserID)
+	}
+	return key.User.Balance, nil
+}

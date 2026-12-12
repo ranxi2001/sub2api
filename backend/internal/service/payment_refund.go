@@ -154,16 +154,29 @@ func psLegacyOrderMatchesInstance(orderPaymentType string, inst *dbent.PaymentPr
 	return payment.InstanceSupportsType(inst.SupportedTypes, baseType)
 }
 
+func (s *PaymentService) refundableBalance(ctx context.Context, userID int64) (float64, error) {
+	if repo, ok := s.userRepo.(interface {
+		RefundableBalance(context.Context, int64) (float64, error)
+	}); ok {
+		return repo.RefundableBalance(ctx, userID)
+	}
+	u, err := s.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	return u.Balance, nil
+}
+
 func (s *PaymentService) RequestRefund(ctx context.Context, oid, uid int64, reason string) error {
 	o, err := s.validateRefundRequest(ctx, oid, uid)
 	if err != nil {
 		return err
 	}
-	u, err := s.userRepo.GetByID(ctx, o.UserID)
+	available, err := s.refundableBalance(ctx, o.UserID)
 	if err != nil {
 		return fmt.Errorf("get user: %w", err)
 	}
-	if u.Balance < o.Amount {
+	if available < o.Amount {
 		return infraerrors.BadRequest("BALANCE_NOT_ENOUGH", "refund amount exceeds balance")
 	}
 	nr := strings.TrimSpace(reason)
@@ -269,7 +282,7 @@ func (s *PaymentService) prepDeduct(ctx context.Context, o *dbent.PaymentOrder, 
 		}
 		return nil
 	}
-	u, err := s.userRepo.GetByID(ctx, o.UserID)
+	available, err := s.refundableBalance(ctx, o.UserID)
 	if err != nil {
 		if !force {
 			return &RefundResult{Success: false, Warning: "cannot fetch user balance, use force", RequireForce: true}
@@ -277,10 +290,10 @@ func (s *PaymentService) prepDeduct(ctx context.Context, o *dbent.PaymentOrder, 
 		return nil
 	}
 	p.DeductionType = payment.DeductionTypeBalance
-	if u.Balance < p.RefundAmount && !force {
+	if available < p.RefundAmount && !force {
 		return &RefundResult{Success: false, Warning: "user balance is insufficient for deduction, use force", RequireForce: true}
 	}
-	p.BalanceToDeduct = math.Max(0, math.Min(p.RefundAmount, u.Balance))
+	p.BalanceToDeduct = math.Max(0, math.Min(p.RefundAmount, available))
 	return nil
 }
 
@@ -316,10 +329,29 @@ func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*Ref
 		// Skip balance deduction on retry if previous attempt already deducted
 		// but failed to roll back (REFUND_ROLLBACK_FAILED in audit log).
 		if !s.hasAuditLog(ctx, p.OrderID, "REFUND_ROLLBACK_FAILED") {
-			deducted, err := s.deductAvailableBalance(ctx, p.Order.UserID, p.BalanceToDeduct)
+			var deducted float64
+			if repo, ok := s.userRepo.(interface {
+				DeductRefundBalance(context.Context, int64, float64, bool) (float64, error)
+			}); ok {
+				deducted, err = repo.DeductRefundBalance(ctx, p.Order.UserID, p.BalanceToDeduct, p.Force)
+			} else {
+				deducted, err = s.deductAvailableBalance(ctx, p.Order.UserID, p.BalanceToDeduct)
+			}
 			if err != nil {
 				s.restoreStatus(ctx, p)
 				return nil, fmt.Errorf("deduction: %w", err)
+			}
+			if !p.Force && deducted < p.BalanceToDeduct {
+				// The production repository returns zero without changing money.
+				// Restore partial holds from legacy implementations before aborting.
+				if deducted > 0 {
+					p.BalanceToDeduct = deducted
+					if !s.RollbackRefund(ctx, p, ErrInsufficientBalance) {
+						return nil, errors.New("partial refund deduction rollback failed")
+					}
+				}
+				s.restoreStatus(ctx, p)
+				return &RefundResult{Warning: "user balance is insufficient for deduction, use force", RequireForce: true}, nil
 			}
 			p.BalanceToDeduct = deducted
 			s.invalidateRefundBalanceCache(ctx, p.Order.UserID)
