@@ -419,6 +419,14 @@
         <p class="input-hint">{{ t('priorityScheduling.bulkModelAliasesHint') }}</p>
       </div>
 
+      <BatchUpstreamWhitelist
+        v-if="syncDialogOpen && syncAdminId != null"
+        v-show="syncBusy || syncRows.length > 0 || !isOpenAIModelRestrictionDisabled"
+        :rows="syncRows" :busy="syncBusy" :can-start="syncCanStart" :user-id="syncAdminId"
+        :disabled="submitting || checkingSubmit || showMixedChannelWarning"
+        @run="startWhitelistSync" @stop="stopSync"
+      />
+
       <!-- Model restriction -->
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -439,13 +447,6 @@
           />
         </div>
 
-        <BatchUpstreamWhitelist
-          v-if="syncAdminId != null"
-          v-show="syncBusy || syncRows.length > 0 || (modelRestrictionMode === 'whitelist' && !isOpenAIModelRestrictionDisabled)"
-          :rows="syncRows" :busy="syncBusy" :valid="syncValid" :user-id="syncAdminId"
-          :disabled="submitting || checkingSubmit || showMixedChannelWarning"
-          @run="startWhitelistSync" @stop="stopSync"
-        />
         <div
           id="bulk-edit-model-restriction-body"
           :class="!enableModelRestriction && 'pointer-events-none opacity-50'"
@@ -1718,15 +1719,21 @@ const targetMode = computed(() => props.target?.mode ?? 'selected')
 const targetAccountIds = computed(() => props.target?.mode === 'selected'
   ? props.target.accountIds ?? props.accountIds
   : props.accountIds)
-const syncAdminId = computed(() => props.show && authStore.isAdmin && targetMode.value === 'selected' && !props.filteredPreview
-  ? authStore.user?.id ?? null : null)
-const { rows: syncRows, busy: syncBusy, valid: syncValid, run: runSync, stop: stopSync, leave: leaveSync } = useBatchUpstreamWhitelist(
+const syncAdminId = computed(() => authStore.isAdmin ? authStore.user?.id ?? null : null)
+const syncDialogOpen = computed(() => props.show && targetMode.value === 'selected' && !props.filteredPreview)
+const { rows: syncRows, busy: syncBusy, canStart: syncCanStart, run: runSync, stop: stopSync } = useBatchUpstreamWhitelist(
   () => syncAdminId.value,
+  () => syncDialogOpen.value,
   () => props.target ? props.target.accountIds ?? [] : props.accountIds,
-  () => emit('whitelistsSaved')
+  (result, changed) => {
+    const message = t('admin.accounts.batchUpstream.summary', result)
+    if (result.failed || result.stopped) appStore.showWarning(message)
+    else appStore.showSuccess(message)
+    if (changed) emit('whitelistsSaved')
+  }
 )
 function startWhitelistSync(retry: boolean) {
-  if (submitting.value || checkingSubmit.value || showMixedChannelWarning.value || syncBusy.value || !syncValid.value || syncAdminId.value == null) return
+  if (submitting.value || checkingSubmit.value || showMixedChannelWarning.value || syncBusy.value || !syncDialogOpen.value || syncAdminId.value == null) return
   // A subsequent form submit must not overwrite individual results with the shared draft.
   enableModelRestriction.value = false
   void runSync(retry)
@@ -2463,7 +2470,6 @@ const canPreCheck = () =>
 
 const handleClose = () => {
   dialogGeneration++
-  leaveSync()
   showMixedChannelWarning.value = false
   mixedChannelWarningMessage.value = ''
   pendingUpdatesForConfirm.value = null
