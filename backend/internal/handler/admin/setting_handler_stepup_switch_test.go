@@ -208,3 +208,20 @@ func TestUpdateSettingsRejectsInvalidForwardedClientIPHeader(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.JSONEq(t, `["X-Existing-IP"]`, repo.values[service.SettingKeyForwardedClientIPHeaders])
 }
+
+func TestUpdateBalanceMergeSettings(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	rec := doUpdateSettings(t, h, map[string]any{"registration_enabled": true}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotContains(t, repo.values, service.SettingKeyBalanceMergeSettlementEnabled)
+	require.NotContains(t, repo.values, service.SettingKeyBalanceMergeSettlementUserIDs)
+	for _, ids := range [][]int64{{}, {-1}} {
+		rec = doUpdateSettings(t, h, map[string]any{"balance_merge_settlement_enabled": true, "balance_merge_settlement_user_ids": ids}, nil)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.NotContains(t, repo.values, service.SettingKeyBalanceMergeSettlementEnabled)
+	}
+	rec = doUpdateSettings(t, h, map[string]any{"balance_merge_settlement_enabled": true, "balance_merge_settlement_user_ids": []int64{42, 42}}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "true", repo.values[service.SettingKeyBalanceMergeSettlementEnabled])
+	require.Equal(t, "[42]", repo.values[service.SettingKeyBalanceMergeSettlementUserIDs])
+}

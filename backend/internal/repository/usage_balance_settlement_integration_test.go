@@ -177,7 +177,7 @@ func TestBalanceSettlementWorkerWiringAndCredit(t *testing.T) {
 	defer lanes.Stop()
 	billing := service.ProvideUsageBillingRepository(lanes)
 	cache := &service.BillingCacheService{}
-	worker := service.ProvideUsageRecordWorkerPool(cfg, billing, cache, nil)
+	worker := service.ProvideUsageRecordWorkerPool(cfg, billing, cache, nil, nil)
 	defer worker.Stop()
 	for _, id := range []string{"one", "two"} {
 		cmd.RequestID, usage.RequestID = id, id
@@ -224,9 +224,9 @@ func TestBalanceSettlementDrainAndAdmissionCredit(t *testing.T) {
 	defer cache.Stop()
 	keys := &service.APIKeyService{}
 	keys.SetAutoCredit(NewAutoCreditRepository(db), cache)
-	worker := service.ProvideUsageRecordWorkerPool(cfg, fresh, cache, nil)
+	worker := service.ProvideUsageRecordWorkerPool(cfg, fresh, cache, nil, nil)
 	worker.Stop() // deterministic: admission must perform the urgent batch
-	require.False(t, fresh.mergeUsers[cmd.UserID])
+	require.False(t, fresh.balanceMergeEnabled(cmd.UserID))
 	available, err := cache.GetUserBalance(ctx, cmd.UserID)
 	require.NoError(t, err)
 	require.Equal(t, -1.0, available)

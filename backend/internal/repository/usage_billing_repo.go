@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -15,7 +16,7 @@ import (
 
 type usageBillingRepository struct {
 	db           *sql.DB
-	mergeUsers   map[int64]bool // initialized by the settlement consumer before serving
+	mergeUsers   atomic.Pointer[map[int64]bool] // hot-reloaded by the settlement consumer
 	admission    billingAdmission
 	stagedLanes  stagedBillingLanes
 	recoveryScan usageBillingRecoveryScan
@@ -92,7 +93,7 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 		return result, canonical, err
 	}
 	var queuedID int64
-	if r.mergeUsers[cmd.UserID] && canQueueBalance(cmd, usage) {
+	if r.balanceMergeEnabled(cmd.UserID) && canQueueBalance(cmd, usage) {
 		queuedID, err = enqueueBalanceSettlement(ctx, tx, cmd)
 		result.BalanceQueued = queuedID != 0
 		if err != nil {

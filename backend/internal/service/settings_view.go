@@ -269,6 +269,10 @@ type SystemSettings struct {
 	MinClaudeCodeVersion string
 	MaxClaudeCodeVersion string
 
+	// 个人余额合并结算（DB 设置优先，缺失时回退 config.yaml）
+	BalanceMergeSettlementEnabled bool
+	BalanceMergeSettlementUserIDs []int64
+
 	// 分组隔离：允许未分组 Key 调度（默认 false → 403）
 	AllowUngroupedKeyScheduling bool
 

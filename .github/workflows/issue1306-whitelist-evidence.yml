@@ -48,6 +48,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           git diff --exit-code
           git merge-base --is-ancestor "$BASELINE_SHA" "$CANDIDATE_SHA"
+          EVIDENCE_DIR="$RUNNER_TEMP/issue1306-evidence"
+          echo "EVIDENCE_DIR=$EVIDENCE_DIR" >> "$GITHUB_ENV"
+          echo "BASELINE_DIR=$RUNNER_TEMP/issue1306-baseline" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_ROOT=$RUNNER_TEMP/issue1306-browser/node_modules/playwright" >> "$GITHUB_ENV"
           mkdir -p "$EVIDENCE_DIR"
           printf 'baseline=%s\ncandidate=%s\nrun=%s\nattempt=%s\n' "$BASELINE_SHA" "$CANDIDATE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$EVIDENCE_DIR/source.txt"
       - uses: pnpm/action-setup@v6

@@ -85,7 +85,7 @@ func TestPendingWalletEmptyListScanRecovers(t *testing.T) {
 	require.NoError(t, err)
 	fresh := &scanTimeoutWallet{usageBillingRepository: &usageBillingRepository{db: repo.db}}
 	cache := &service.BillingCacheService{}
-	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, fresh, cache, nil)
+	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, fresh, cache, nil, nil)
 	defer worker.Stop()
 	available, err := cache.GetUserBalance(ctx, cmd.UserID)
 	require.NoError(t, err)
@@ -96,7 +96,7 @@ func TestPendingWalletEmptyListScanRecovers(t *testing.T) {
             FROM users WHERE id=$1`, cmd.UserID).Scan(&done)
 		return err == nil && done && fresh.scans.Load() >= 2
 	}, 6*time.Second, 50*time.Millisecond)
-	require.False(t, fresh.mergeUsers[cmd.UserID])
+	require.False(t, fresh.balanceMergeEnabled(cmd.UserID))
 }
 
 func TestPendingWalletCreditCrossingsAndCap(t *testing.T) {

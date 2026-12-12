@@ -44,7 +44,7 @@ func TestUsageBillingQuotaExhaustionAuthFailureRetriesWithoutSecondDebit(t *test
 	require.True(t, result.Result.APIKeyQuotaExhausted)
 	auth := &failingCheckedBillingAuth{}
 	auth.fail.Store(true)
-	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, repo, nil, auth)
+	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, repo, nil, auth, nil)
 	t.Cleanup(worker.Stop)
 	var state, failure string
 	require.Eventually(t, func() bool {

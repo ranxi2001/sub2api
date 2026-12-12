@@ -257,6 +257,9 @@ type UpdateSettingsRequest struct {
 	OpsQueryModeDefault          *string `json:"ops_query_mode_default"`
 	OpsMetricsIntervalSeconds    *int    `json:"ops_metrics_interval_seconds"`
 
+	BalanceMergeSettlementEnabled *bool    `json:"balance_merge_settlement_enabled"`
+	BalanceMergeSettlementUserIDs *[]int64 `json:"balance_merge_settlement_user_ids"`
+
 	MinClaudeCodeVersion string `json:"min_claude_code_version"`
 	MaxClaudeCodeVersion string `json:"max_claude_code_version"`
 
@@ -654,6 +657,11 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
+	// An unrelated save must not turn file defaults into database overrides.
+	if req.BalanceMergeSettlementEnabled == nil && req.BalanceMergeSettlementUserIDs == nil {
+		omitted[service.SettingKeyBalanceMergeSettlementEnabled] = struct{}{}
+		omitted[service.SettingKeyBalanceMergeSettlementUserIDs] = struct{}{}
+	}
 
 	previousSettings, err := h.settingService.GetAllSettings(c.Request.Context())
 	if err != nil {
@@ -1922,10 +1930,22 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		FallbackModelAntigravity:               req.FallbackModelAntigravity,
 		EnableIdentityPatch:                    req.EnableIdentityPatch,
 		IdentityPatchPrompt:                    req.IdentityPatchPrompt,
-		MinClaudeCodeVersion:                   req.MinClaudeCodeVersion,
-		MaxClaudeCodeVersion:                   req.MaxClaudeCodeVersion,
-		AllowUngroupedKeyScheduling:            req.AllowUngroupedKeyScheduling,
-		BackendModeEnabled:                     req.BackendModeEnabled,
+		BalanceMergeSettlementEnabled: func() bool {
+			if req.BalanceMergeSettlementEnabled != nil {
+				return *req.BalanceMergeSettlementEnabled
+			}
+			return previousSettings.BalanceMergeSettlementEnabled
+		}(),
+		BalanceMergeSettlementUserIDs: func() []int64 {
+			if req.BalanceMergeSettlementUserIDs != nil {
+				return *req.BalanceMergeSettlementUserIDs
+			}
+			return previousSettings.BalanceMergeSettlementUserIDs
+		}(),
+		MinClaudeCodeVersion:        req.MinClaudeCodeVersion,
+		MaxClaudeCodeVersion:        req.MaxClaudeCodeVersion,
+		AllowUngroupedKeyScheduling: req.AllowUngroupedKeyScheduling,
+		BackendModeEnabled:          req.BackendModeEnabled,
 		SmartOpsHiddenMenuItems: func() []string {
 			if _, sent := sentFields["smart_ops_hidden_menu_items"]; sent {
 				return req.SmartOpsHiddenMenuItems
@@ -2900,6 +2920,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		OpsRealtimeMonitoringEnabled:                           updatedSettings.OpsRealtimeMonitoringEnabled,
 		OpsQueryModeDefault:                                    updatedSettings.OpsQueryModeDefault,
 		OpsMetricsIntervalSeconds:                              updatedSettings.OpsMetricsIntervalSeconds,
+		BalanceMergeSettlementEnabled:                          updatedSettings.BalanceMergeSettlementEnabled,
+		BalanceMergeSettlementUserIDs:                          updatedSettings.BalanceMergeSettlementUserIDs,
 		MinClaudeCodeVersion:                                   updatedSettings.MinClaudeCodeVersion,
 		MaxClaudeCodeVersion:                                   updatedSettings.MaxClaudeCodeVersion,
 		AllowUngroupedKeyScheduling:                            updatedSettings.AllowUngroupedKeyScheduling,

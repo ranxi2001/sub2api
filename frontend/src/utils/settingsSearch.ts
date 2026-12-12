@@ -36,6 +36,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'security', id: 'oidc', titleKey: 'admin.settings.oidc.title' },
   { tab: 'users', id: 'defaults', titleKey: 'admin.settings.defaults.title' },
   { tab: 'users', id: 'auth-source-defaults', titleKey: 'admin.settings.authSourceDefaults.title' },
+  { tab: 'gateway', id: 'balance-merge-settlement', titleKey: 'admin.settings.balanceMergeSettlement.title', keywordKeys: ['admin.settings.balanceMergeSettlement.userIds'] },
   { tab: 'gateway', id: 'claude-code', titleKey: 'admin.settings.claudeCode.title' },
   { tab: 'gateway', id: 'gateway-forwarding-codex-hardening-title', titleKey: 'admin.settings.gatewayForwarding.codexHardeningTitle' },
   { tab: 'gateway', id: 'upstream-billing-probe', titleKey: 'admin.settings.upstreamBillingProbe.title' },

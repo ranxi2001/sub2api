@@ -539,6 +539,17 @@ export default {
         monthly:     '月限额 (USD, 30天滚动)',
         placeholder: '不限',
       },
+      balanceMergeSettlement: {
+        title: '余额合并结算',
+        description: '名单内用户的个人钱包按批次扣款。各节点约每 5 秒读取一次后台设置，首次修改前使用 config.yaml。',
+        enabled: '启用合并结算',
+        enabledHint: '仅对下方名单内的个人钱包普通按 Token 用量生效。建议先灰度单个用户，确认积压能回落后再扩名单。',
+        userIds: '用户名单（用户 ID）',
+        userIdsPlaceholder: '例如 123456，多个用逗号分隔',
+        userIdsHint: '请输入正整数，用逗号或空格分隔。关闭开关后，新请求逐笔扣费，后台继续清算已有账单。确认队列清空后再移除名单。',
+        invalidUserIds: '余额合并结算用户名单必须是正整数 ID，多个用逗号分隔',
+        emptyUserIds: '启用余额合并结算前请先填写至少一个用户 ID'
+      },
       claudeCode: {
         title: 'Claude Code 设置',
         description: '控制 Claude Code 客户端访问要求',

@@ -100,7 +100,7 @@ func TestPendingWalletChoosesFundedSubscription(t *testing.T) {
 	svc.SetGroupRouter(creditFallbackRouter{})
 	cache := &service.BillingCacheService{}
 	svc.SetAutoCredit(nil, cache)
-	worker := service.ProvideUsageRecordWorkerPool(cfg, &pendingGroupWallet{}, cache, nil)
+	worker := service.ProvideUsageRecordWorkerPool(cfg, &pendingGroupWallet{}, cache, nil, nil)
 	defer worker.Stop()
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
