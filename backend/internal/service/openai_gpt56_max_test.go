@@ -16,7 +16,7 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-func TestAstraForwardPreservesMaxInPayloadAndUsage(t *testing.T) {
+func TestForwardPreservesMaxInPayloadAndUsage(t *testing.T) {
 	for _, model := range []struct{ requested, upstream string }{
 		{requested: "gpt-6-astra", upstream: "gpt-6-astra"},
 		{requested: "astra-public", upstream: "gpt-6-astra"},
@@ -28,6 +28,7 @@ func TestAstraForwardPreservesMaxInPayloadAndUsage(t *testing.T) {
 		{requested: "astra62-pro-public", upstream: "gpt-6.2-astra-pro"},
 		{requested: "gpt-6.2-sol", upstream: "gpt-6.2-sol"},
 		{requested: "sol62-public", upstream: "gpt-6.2-sol"},
+		{requested: "public", upstream: "future-model"},
 	} {
 		for _, stream := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/stream=%t", model.requested, stream), func(t *testing.T) {
@@ -93,8 +94,15 @@ func TestNormalizeOpenAIReasoningEffortForMaxCapableModels(t *testing.T) {
 		{name: "DeepSeek Flash 保留 max", raw: "max", model: "deepseek-flash", want: "max"},
 		{name: "Kimi K31 Pro 保留 max", raw: "max", model: "k3.1-pro", want: "max"},
 		{name: "Kimi K31 Highspeed 保留 max", raw: "max", model: "kimi/k3.1-pro-highspeed", want: "max"},
-		{name: "未知 K31 别名不扩展", raw: "max", model: "k3.1", want: "xhigh"},
-		{name: "未知 K31 后缀不扩展", raw: "max", model: "k3.1-pro-preview", want: "xhigh"},
+		{name: "未知别名保留 max", raw: "max", model: "k3.1", want: "max"},
+		{name: "未知后缀保留 max", raw: "max", model: "k3.1-pro-preview", want: "max"},
+		{name: "未来模型保留 max", raw: " MAX ", model: "provider/gpt-7-next", want: "max"},
+		{name: "缺少模型信息保留 max", raw: "max", model: "", want: "max"},
+		{name: "相似版本不降档", raw: "max", model: "gpt-5.50", want: "max"},
+		{name: "第三方名称不降档", raw: "max", model: "custom-gpt-5.4", want: "max"},
+		{name: "未知变体不降档", raw: "max", model: "gpt-5.4-custom", want: "max"},
+		{name: "旧版日期快照", raw: "max", model: "openai/gpt-5.4-2026-03-05", want: "xhigh"},
+		{name: "旧版变体", raw: "max", model: "openai/GPT-5.3-CODEX-max", want: "xhigh"},
 		{name: "旧 GPT 模型沿用 xhigh", raw: "max", model: "gpt-5.5", want: "xhigh"},
 	}
 
