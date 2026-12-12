@@ -310,3 +310,26 @@ func createCompletedRefundableOrderForTest(t *testing.T, ctx context.Context, cl
 	require.NoError(t, err)
 	return order
 }
+
+func TestPendingWalletRefundStopsBeforeProviderOnShortfall(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	order := createCompletedRefundableOrderForTest(t, ctx, client, "pending-wallet")
+	wallet := &refundHoldWallet{balance: 100}
+	provider := &pendingRefundProviderTestDouble{}
+	restore := replacePaymentProviderFactoryForTest(t, provider)
+	defer restore()
+	svc := &PaymentService{entClient: client, loadBalancer: &captureLoadBalancer{}, userRepo: wallet.repo(order.UserID)}
+	plan, early, err := svc.PrepareRefund(ctx, order.ID, 0, "refund", false, true)
+	require.NoError(t, err)
+	require.Nil(t, early)
+	wallet.balance = 10
+	result, err := svc.ExecuteRefund(ctx, plan)
+	require.NoError(t, err)
+	require.True(t, result.RequireForce)
+	require.Zero(t, provider.refundCalls)
+	require.Equal(t, 10.0, wallet.balance)
+	fresh, err := client.PaymentOrder.Get(ctx, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusCompleted, fresh.Status)
+}

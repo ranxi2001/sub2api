@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -35,9 +36,41 @@ type balanceSettlementStore interface {
 }
 
 type balanceSettlements struct {
-	users  map[int64]bool
+	users  atomic.Pointer[map[int64]bool]
 	store  balanceSettlementStore
 	credit singleflight.Group
+}
+
+// Until discovery succeeds, every personal wallet reads the authoritative
+// balance less pending debits. A failed scan is never an empty queue.
+func (b *balanceSettlements) tracks(id int64) bool {
+	if b == nil || id <= 0 {
+		return false
+	}
+	users := b.users.Load()
+	return users == nil || (*users)[id]
+}
+
+func (b *balanceSettlements) discover(ctx context.Context, configured []int64) bool {
+	scan, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	pending, err := b.store.PendingBalanceUsers(scan)
+	if err != nil {
+		slog.Warn("billing pending wallet scan failed, retrying", "error_type", fmt.Sprintf("%T", err))
+		return false
+	}
+	users := make(map[int64]bool, len(configured)+len(pending))
+	for _, id := range configured {
+		users[id] = true
+	}
+	for _, id := range pending {
+		if !users[id] {
+			slog.Warn("billing pending wallet missing from allowlist, draining", "user_id", id)
+			users[id] = true
+		}
+	}
+	b.users.Store(&users)
+	return true
 }
 
 // Only the pool that owns a consumer enables the write path. A configured list
@@ -56,36 +89,34 @@ func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg
 		}
 		return
 	}
-	users := make(map[int64]bool)
-	for _, id := range cfg.Billing.BalanceMergeSettlementUserIDs {
-		users[id] = true
+	configured := cfg.Billing.BalanceMergeSettlementUserIDs
+	b := &balanceSettlements{store: store}
+	discovered := b.discover(ctx, configured)
+	if discovered && len(*b.users.Load()) == 0 {
+		return
 	}
+	cache.settlements = b
 	enabled := make(map[int64]bool)
 	if cfg.Billing.BalanceMergeSettlementEnabled {
-		for id := range users {
+		for _, id := range configured {
 			enabled[id] = true
 		}
 	}
-	scan, cancel := context.WithTimeout(ctx, 3*time.Second)
-	pending, err := store.PendingBalanceUsers(scan)
-	cancel()
-	if err != nil {
-		slog.Warn("billing pending wallet scan failed", "error_type", fmt.Sprintf("%T", err))
-	}
-	for _, id := range pending {
-		if !users[id] {
-			slog.Warn("billing pending wallet missing from allowlist, draining", "user_id", id)
-			users[id] = true
-		}
-	}
-	if len(users) == 0 {
-		return
-	}
-	cache.settlements = &balanceSettlements{users: users, store: store}
 	store.EnableBalanceMerge(enabled)
 	p.lifecycleWg.Add(1)
 	go func() {
 		defer p.lifecycleWg.Done()
+		for delay := time.Second; !discovered; delay = min(30*time.Second, 2*delay) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+				discovered = b.discover(ctx, configured)
+			}
+		}
+		if len(*b.users.Load()) == 0 {
+			return
+		}
 		timer := time.NewTimer(0)
 		defer timer.Stop()
 		var lastWarning time.Time

@@ -330,7 +330,7 @@ func (s *BillingCacheService) GetUserBalance(ctx context.Context, userID int64) 
 		}
 		return s.teamRepo.TeamBalance(ctx, -userID)
 	}
-	if s.settlements != nil && s.settlements.users[userID] {
+	if s.settlements.tracks(userID) {
 		return s.settlements.store.EffectiveBillingBalance(ctx, userID)
 	}
 	if s.autoCredit != nil {
@@ -1075,7 +1075,7 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, user 
 
 	if s.balanceBelowEligibilityThreshold(balance) {
 		if user.Team == nil && s.autoCredit != nil && user.IsActive() {
-			if s.settlements != nil && s.settlements.users[userID] {
+			if s.settlements.tracks(userID) {
 				s.settleBeforeCredit(ctx, userID)
 			}
 			var result *AutoCreditResult
@@ -1100,7 +1100,7 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, user 
 				return ErrBillingServiceUnavailable.WithCause(recoveryErr)
 			}
 			available := fresh.Balance
-			if s.settlements != nil && s.settlements.users[userID] {
+			if s.settlements.tracks(userID) {
 				available, recoveryErr = s.GetUserBalance(ctx, userID)
 				if recoveryErr != nil {
 					return ErrBillingServiceUnavailable.WithCause(recoveryErr)

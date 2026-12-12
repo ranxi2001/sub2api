@@ -12,6 +12,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
+	"github.com/shopspring/decimal"
 )
 
 // Adapted from kiss-kedaya/sub2api@8ec681680d6f22711ac1cd796ad69ccd833c427d.
@@ -38,7 +39,7 @@ func enqueueBalanceSettlement(ctx context.Context, tx *sql.Tx, cmd *service.Usag
 	err := tx.QueryRowContext(ctx, `INSERT INTO billing_balance_settlements
         (request_id,api_key_id,request_fingerprint,user_id,amount_usd)
         SELECT $1,$2,$3,u.id,$5 FROM users u
-        WHERE u.id=$4 AND u.deleted_at IS NULL AND u.subsite_id IS NULL RETURNING id`,
+        WHERE u.id=$4 AND u.deleted_at IS NULL AND u.subsite_id IS NULL FOR KEY SHARE OF u RETURNING id`,
 		cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint, cmd.UserID, cmd.BalanceCost).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
@@ -232,19 +233,27 @@ func applyBalanceGroup(ctx context.Context, tx *sql.Tx, ids []int64) ([]service.
 		return nil, service.ErrUsageBillingRequestConflict
 	}
 
-	// As in staged billing, evaluate auto-credit once at the closing balance.
+	// Recover eligible debit identities without reapplying wallet deductions.
 	// Reuse its epoch, ledger, audit and outboxes while the wallet is locked.
 	for i := range results {
 		item := &results[i]
 		if !slices.Contains(configured, item.UserID) {
 			continue
 		}
-		cmd := service.UsageBillingCommand{UserID: item.UserID, RequestID: item.LastKey.RequestID, APIKeyID: item.LastKey.APIKeyID}
-		var result service.UsageBillingApplyResult
-		if err = advanceAutoCreditAfterDebit(ctx, tx, &cmd, &result); err != nil {
+		triggers, err := settlementCreditTriggers(ctx, tx, ids, item)
+		if err != nil {
 			return nil, err
 		}
-		if result.AutoCreditIssued {
+		for _, key := range triggers {
+			cmd := service.UsageBillingCommand{UserID: item.UserID, RequestID: key.RequestID, APIKeyID: key.APIKeyID}
+			var result service.UsageBillingApplyResult
+			if err = advanceAutoCreditAfterDebit(ctx, tx, &cmd, &result); err != nil {
+				return nil, err
+			}
+			if !result.AutoCreditIssued {
+				// Disabled/inactive or capped. Further debits cannot create cap room.
+				break
+			}
 			item.NewBalance = *result.NewBalance
 		}
 	}
@@ -266,4 +275,43 @@ func applyBalanceGroup(ctx context.Context, tx *sql.Tx, ids []int64) ([]service.
 		return nil, service.ErrUsageBillingRequestConflict
 	}
 	return results, nil
+}
+
+// Reconstruct each post-debit balance from the locked closing balance plus
+// later charges. Only a real debit can trigger one grant. Prior grants shift
+// the next threshold comparison. The actual issuance still checks the cap,
+// writes the ledger and outboxes and advances the epoch in this transaction.
+func settlementCreditTriggers(ctx context.Context, tx *sql.Tx, ids []int64, item *service.BalanceSettlementResult) ([]service.UsageBillingEventKey, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT s.api_key_id,s.request_id,c.amount,
+        c.threshold-u.balance-COALESCE(sum(s.amount_usd) OVER (
+            ORDER BY s.id ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING),0)
+        FROM billing_balance_settlements s JOIN users u ON u.id=s.user_id
+        JOIN auto_credit_config c ON c.user_id=u.id AND c.enabled
+        WHERE s.user_id=$1 AND s.id=ANY($2::bigint[]) AND u.balance<c.threshold
+        ORDER BY s.id`, item.UserID, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var keys []service.UsageBillingEventKey
+	credited := decimal.Zero
+	for rows.Next() {
+		var key service.UsageBillingEventKey
+		var amount, shortfall decimal.Decimal
+		if err = rows.Scan(&key.APIKeyID, &key.RequestID, &amount, &shortfall); err != nil {
+			return nil, err
+		}
+		if shortfall.GreaterThan(credited) {
+			keys = append(keys, key)
+			credited = credited.Add(amount)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		// Preserve the normal debit epoch even above threshold or while disabled.
+		keys = append(keys, item.LastKey)
+	}
+	return keys, nil
 }
