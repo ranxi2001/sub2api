@@ -14,6 +14,10 @@ import (
 // multiplier, so a model can never be forced onto Ultrafast yet billed below it.
 func openAIModelSupportsUltrafast(model string) bool {
 	normalized := normalizeKnownOpenAICodexModel(model)
+	// GPT-6.3 Astra has a published price card but no Ultrafast entitlement.
+	if normalizeOpenAIGPT63Model(normalized) != "" {
+		return false
+	}
 	return isOpenAIGPT6AstraModel(normalized) || normalized == "gpt-6.1-sol" || normalized == "gpt-6.2-sol" || normalized == "gpt-6.2-astra"
 }
 
