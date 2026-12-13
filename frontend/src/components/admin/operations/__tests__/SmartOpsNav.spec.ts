@@ -13,7 +13,7 @@ import type { User } from '@/types'
 
 const smartOpsPaths = ['/admin/lottery', '/admin/auto-config', '/admin/priority-scheduling',
   '/admin/qqbot/overview', '/admin/channel-config', '/admin/account-quality', '/admin/controlled-experiments', '/admin/token-guard-v2', '/admin/pelican-tests', '/admin/group-cache-tests']
-const adminTabs = ['/admin/ai-ops', '/admin/load-balancer', '/admin/collaboration']
+const adminTabs = ['/admin/ai-ops', '/admin/usage-discount', '/admin/load-balancer', '/admin/collaboration']
 
 async function mountAt(path: string) {
   const router = createRouter({
@@ -65,6 +65,7 @@ describe('SmartOpsNav', () => {
   it.each([
     ['/admin/load-balancer', 'loadBalancer.title'],
     ['/admin/collaboration', 'companySites.adminTitle'],
+    ['/admin/usage-discount', 'usageDiscount.title'],
   ])('marks the current tab at %s', async (path, label) => {
     const wrapper = await mountAt(path)
     expect(wrapper.get('a[aria-current="page"]').attributes('href')).toBe(path)
@@ -88,6 +89,23 @@ describe('SmartOpsNav', () => {
     await nextTick()
     expect(wrapper.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(false)
     expect(entry.classes()).not.toContain('pr-16')
+  })
+
+  it('keeps the discount preview announcement independent and persistent', async () => {
+    const store = useNewFeatureNoticeStore()
+    store.dismiss(41, NEW_FEATURE_NOTICES.aiOpsCodex)
+    const first = await mountAt('/admin/usage-discount')
+    const second = await mountAt('/admin/load-balancer')
+    const selector = 'a[href="/admin/usage-discount"] + [data-testid="new-feature-badge"]'
+    await first.get(selector).trigger('click')
+    expect(second.find(selector).exists()).toBe(false)
+    first.unmount(); second.unmount()
+    setActivePinia(createPinia())
+    useAuthStore().user = { id: 41, role: 'admin' } as User
+    const reloaded = await mountAt('/admin/usage-discount')
+    expect(reloaded.find(selector).exists()).toBe(false)
+    expect(reloaded.find('a[href="/admin/load-balancer"] + [data-testid="new-feature-badge"]').exists()).toBe(true)
+    reloaded.unmount()
   })
 
   it('shares the AI notice dismissal across entries and retains it after reloading preferences', async () => {

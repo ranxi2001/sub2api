@@ -1,0 +1,51 @@
+-- One group, one closed Beijing calendar day. This query never issues a grant.
+WITH target AS (
+ SELECT id, rate_multiplier AS g, is_exclusive FROM groups
+ WHERE id=$3 AND status='active' AND deleted_at IS NULL AND subscription_type='standard'
+), eligible AS (
+ SELECT l.user_id, q.wallet_debit AS amount,
+        q.debited_user_id=l.user_id AND q.wallet_debit>0 AS proven,
+        p.id IS NOT NULL AS pending, l.actual_cost>0 AS positive_quote
+ FROM target g JOIN usage_logs l ON l.group_id=g.id AND l.created_at >= $1 AND l.created_at < $2
+ JOIN users u ON u.id=l.user_id AND u.role='user' AND u.status='active' AND u.deleted_at IS NULL AND u.subsite_id IS NULL
+ JOIN api_keys k ON k.id=l.api_key_id AND k.team_id IS NULL
+ LEFT JOIN usage_billing_quotes q ON q.request_id=l.request_id AND q.api_key_id=l.api_key_id
+ LEFT JOIN billing_balance_settlements p ON p.request_id=l.request_id AND p.api_key_id=l.api_key_id
+ WHERE l.billing_type=0 AND l.subscription_id IS NULL AND q.debited_team_id IS NULL
+ AND ((NOT g.is_exclusive AND NOT u.restrict_public_groups) OR EXISTS (
+   SELECT 1 FROM user_allowed_groups a WHERE a.user_id=u.id AND a.group_id=g.id))
+ AND NOT EXISTS (SELECT 1 FROM agent_usage_settlements s WHERE s.request_id=l.request_id AND s.api_key_id=l.api_key_id AND s.kind='accrual')
+), spend AS (
+ SELECT user_id, sum(amount) FILTER (WHERE proven) AS spent, count(*) AS samples,
+   count(*) FILTER (WHERE proven) AS paid, count(*) FILTER (WHERE pending) AS pending,
+   count(*) FILTER (WHERE positive_quote AND NOT coalesce(proven,false) AND NOT pending) AS unproven
+ FROM eligible GROUP BY user_id
+), ranked AS (
+ SELECT user_id, spent, row_number() OVER (ORDER BY spent DESC,user_id) AS r
+ FROM spend WHERE spent>0 AND spent >= $4::numeric ORDER BY spent DESC,user_id LIMIT $5
+), fractions AS (
+ SELECT ranked.*, CASE WHEN r<=5 THEN 4 ELSE $5-5 END AS num,
+ CASE WHEN r<=5 THEN r+3 ELSE 2*(($5-5)+4*(r-5)) END AS den FROM ranked
+), costs AS (
+ -- Include temporarily paused accounts; never infer procurement cost from the profit fallback.
+ SELECT count(*) AS accounts, count(c) AS known, max(c) AS estimate FROM (
+  SELECT CASE WHEN jsonb_typeof(a.extra->'cost_multiplier')='number' THEN
+    CASE WHEN (a.extra->>'cost_multiplier')::numeric BETWEEN 0 AND 1000000 THEN (a.extra->>'cost_multiplier')::numeric END END AS c
+  FROM account_groups ag JOIN accounts a ON a.id=ag.account_id AND a.deleted_at IS NULL WHERE ag.group_id=$3
+ ) bindings
+), prices AS (
+ SELECT f.*, g.g, m.rate_multiplier AS manual,
+ CASE WHEN costs.known=costs.accounts AND costs.estimate<g.g THEN
+   g.g-div(least(g.g*$6::numeric/10000,g.g-costs.estimate)*10000*num,den)/10000 END AS candidate
+ FROM fractions f CROSS JOIN target g CROSS JOIN costs
+ LEFT JOIN user_group_rate_multipliers m ON m.group_id=g.id AND m.user_id=f.user_id
+)
+SELECT jsonb_build_object('as_of',statement_timestamp(),'day',($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date,
+ 'group_id',g.id,'group_rate',g.g,'min_spend',$4::numeric,'top_n',$5::int,'max_bps',$6::int,
+ 'can_publish',false,'basis','gross_personal_wallet_debits','accounts',c.accounts,'known_costs',c.known,'configured_floor',c.estimate,
+ 'samples',coalesce(sum(s.samples),0),'paid',coalesce(sum(s.paid),0),'pending',coalesce(sum(s.pending),0),
+ 'unproven',coalesce(sum(s.unproven),0),'payers',count(s.spent),'spent',coalesce(sum(s.spent),0),
+ 'rows',coalesce((SELECT jsonb_agg(jsonb_build_object('rank',r,'user_id',user_id,'spent',spent,
+ 'target_percent',round($6::numeric*num/(100*den),4),'manual_rate',manual,'estimated_rate',
+ CASE WHEN candidate<g AND candidate<coalesce(manual,g) THEN candidate END) ORDER BY r) FROM prices),'[]'::jsonb))
+FROM target g CROSS JOIN costs c LEFT JOIN spend s ON true GROUP BY g.id,g.g,c.accounts,c.known,c.estimate
