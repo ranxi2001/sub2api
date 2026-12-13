@@ -25,7 +25,7 @@ func (r *usageLogRepository) ReadDiscountPreview(ctx context.Context, start, end
 		return nil, err
 	}
 	var data json.RawMessage
-	err = tx.QueryRowContext(ctx, usageDiscountPreviewSQL, start, end, in.GroupID, in.MinSpend, in.TopN, in.MarginReductionBPS, in.Algorithm).Scan(&data)
+	err = tx.QueryRowContext(ctx, usageDiscountPreviewSQL, start, end, in.MinSpend, in.TopN, in.MarginReductionBPS, in.Algorithm).Scan(&data)
 	if err != nil {
 		return nil, err
 	}

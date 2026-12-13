@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"database/sql"
 	"errors"
 	"strconv"
 
@@ -24,7 +23,6 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 			return
 		}
 	}
-	id, _ := strconv.ParseInt(c.Query("group_id"), 10, 64)
 	n, _ := strconv.Atoi(c.DefaultQuery("top_n", "40"))
 	if _, old := c.Request.URL.Query()["max_bps"]; old {
 		response.BadRequest(c, "Use margin_reduction_bps, not price discount basis points")
@@ -35,16 +33,12 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 		return
 	}
 	bps, _ := strconv.Atoi(c.DefaultQuery("margin_reduction_bps", strconv.Itoa(service.DefaultDiscountMarginReductionBPS)))
-	in := service.UsageDiscountPreviewInput{Algorithm: c.DefaultQuery("algorithm", service.DiscountCurveReciprocal), GroupID: id, MinSpend: c.Query("min_spend"), TopN: n, MarginReductionBPS: bps}
+	in := service.UsageDiscountPreviewInput{Algorithm: c.DefaultQuery("algorithm", service.DiscountCurveReciprocal), MinSpend: c.Query("min_spend"), TopN: n, MarginReductionBPS: bps}
 	if !in.Valid() {
-		response.BadRequest(c, "Invalid group, minimum spend, top N or maximum discount")
+		response.BadRequest(c, "Invalid minimum spend, top N or maximum discount")
 		return
 	}
 	data, err := h.usageService.PreviewUsageDiscount(c.Request.Context(), in)
-	if errors.Is(err, sql.ErrNoRows) {
-		response.NotFound(c, "Active standard group not found")
-		return
-	}
 	if err != nil {
 		response.InternalError(c, "Usage discount preview unavailable")
 		return
@@ -62,21 +56,17 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 	response.Success(c, data)
 }
 
-// DiscountDraft persists preview preferences only. There is no enable or publish operation.
+// DiscountDraft persists the single site-wide preview preferences only.
+// There is no enable or publish operation.
 func (h *UsageHandler) DiscountDraft(c *gin.Context) {
 	ctx := c.Request.Context()
 	if _, scoped := service.ObserverGroupIDs(ctx); scoped {
 		response.Forbidden(c, "Administrator access required")
 		return
 	}
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil || id <= 0 {
-		response.BadRequest(c, "Invalid group")
-		return
-	}
 	var draft service.DiscountDraft
 	if c.Request.Method == "PUT" {
-		if err = c.ShouldBindJSON(&draft); err != nil || draft.GroupID != id || !draft.Valid() || draft.Revision < 0 || draft.Revision >= 1<<53-1 {
+		if err := c.ShouldBindJSON(&draft); err != nil || !draft.Valid() || draft.Revision < 0 || draft.Revision >= 1<<53-1 {
 			response.BadRequest(c, "Invalid draft")
 			return
 		}
@@ -86,14 +76,12 @@ func (h *UsageHandler) DiscountDraft(c *gin.Context) {
 		if c.Request.Method == "PUT" {
 			draft, err = store.SaveDiscountDraft(ctx, draft)
 		} else {
-			draft, err = store.LoadDiscountDraft(ctx, id)
+			draft, err = store.LoadDiscountDraft(ctx)
 		}
 	}
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		response.NotFound(c, "Active standard group not found")
 	case errors.Is(err, service.ErrDiscountRevision):
-		response.Error(c, 409, "Draft changed or group unavailable; reload before saving")
+		response.Error(c, 409, "Draft changed; reload before saving")
 	case err != nil:
 		response.InternalError(c, "Discount draft unavailable")
 	default:
