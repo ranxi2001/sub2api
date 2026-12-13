@@ -73,6 +73,9 @@ func normalizeObservedUpstreamResponseModel(model string) string {
 }
 
 func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType string) {
+	if o == nil {
+		return
+	}
 	o.search.observeOpenAI(payload, eventType)
 	switch eventType {
 	case "response.output_text.delta":
@@ -101,6 +104,9 @@ func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType 
 }
 
 func (o *upstreamResponseModelObserver) ObserveAnthropic(payload []byte) {
+	if o == nil {
+		return
+	}
 	o.search.observeQwen(payload)
 	model := firstValidTrimmedGJSONString(payload, "message.model", "model")
 	o.Observe(model, false)
@@ -174,6 +180,9 @@ func normalizeObservedAnthropicSpeed(raw string) string {
 }
 
 func (o *upstreamResponseModelObserver) ObserveGemini(payload []byte) {
+	if o == nil {
+		return
+	}
 	model := firstValidTrimmedGJSONString(
 		payload,
 		"modelVersion",

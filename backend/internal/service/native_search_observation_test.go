@@ -71,3 +71,12 @@ func TestNativeSearchObservationBoundAndIsolation(t *testing.T) {
 	require.Nil(t, newNativeSearchObservation(&Account{Platform: PlatformGrok}))
 	require.Nil(t, newNativeSearchObservation(&Account{Platform: PlatformOpenAI, gatewayProtocolSource: a}))
 }
+
+func TestNativeSearchObservationOptionalOnUninstrumentedRoutes(t *testing.T) {
+	var o *upstreamResponseModelObserver
+	require.NotPanics(t, func() {
+		o.ObserveAnthropic([]byte(`{"usage":{"server_tool_use":{"web_search_requests":1}}}`))
+		o.ObserveGemini([]byte(`{"modelVersion":"gemini-3"}`))
+		o.ObserveOpenAI([]byte(`{"item_id":"a"}`), "response.web_search_call.completed")
+	})
+}
