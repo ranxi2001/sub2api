@@ -93,6 +93,7 @@ export default {
   profitOps,
   controlledExperiments,
   usageDiscount: {
+    simpleMode: "This personal wallet discount preview is unavailable in simple mode.",
     algorithm: "Discount curve",
     reciprocal: "Piecewise reciprocal (default)",
     linear: "Piecewise linear",

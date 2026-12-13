@@ -1,6 +1,8 @@
 <template>
   <AppLayout>
     <SmartOpsNav />
+    <p v-if="authStore.isSimpleMode" class="card p-5" role="status">{{ t('usageDiscount.simpleMode') }}</p>
+    <template v-else>
     <section class="card space-y-4 p-5">
       <header><p class="text-xs font-semibold text-amber-700 dark:text-amber-300">{{ t('usageDiscount.off') }}</p><h1 class="mt-2 text-2xl font-semibold">{{ t('usageDiscount.title') }}</h1></header>
       <p class="text-sm text-gray-500">{{ t('usageDiscount.scope') }}</p>
@@ -33,11 +35,13 @@
       <PrivateUsageRankStrip :snapshot="privateRank" />
     </section>
     <p v-if="privateError" role="alert">{{ t('usageDiscount.error') }}</p>
+    </template>
   </AppLayout>
 </template>
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
 import { apiClient } from '@/api/client'
@@ -68,6 +72,7 @@ interface Report {
   rows: PreviewRow[]
 }
 const { t } = useI18n()
+const authStore = useAuthStore()
 const groupId = ref<number | ''>('')
 const minSpend = ref('')
 const topN = ref(40)
@@ -77,11 +82,13 @@ const algorithm = ref<'reciprocal' | 'linear'>('reciprocal')
 interface Draft { group_id:number; revision:number; top_n:number; min_spend:string; margin_reduction_bps:number; algorithm:'reciprocal'|'linear' }
 const saving = ref(false)
 const saveState = ref<''|'draftSaved'|'draftFailed'>('')
-const { data: draft, loading: draftBusy, error: draftError, load: loadDraft, reset: resetDraft } = useDashboardRequest(async signal =>
-  (await apiClient.get<Draft>(`/admin/usage/discount-drafts/${groupId.value}`, {signal})).data)
+const { data: draft, loading: draftBusy, error: draftError, load: loadDraft, reset: resetDraft } = useDashboardRequest(async signal => {
+  if (authStore.isSimpleMode) return null
+  return (await apiClient.get<Draft>(`/admin/usage/discount-drafts/${groupId.value}`, {signal})).data
+})
 watch(groupId, id => {
   resetDraft(); saveState.value = ''; minSpend.value = ''; topN.value = 40; cap.value = defaultMarginReductionPercent; algorithm.value = 'reciprocal'
-  if (id) void loadDraft(true)
+  if (id && !authStore.isSimpleMode) void loadDraft(true)
 })
 watch(draft, loaded => {
   if (!loaded || groupId.value !== loaded.group_id) return
@@ -89,7 +96,7 @@ watch(draft, loaded => {
   algorithm.value = loaded.algorithm
 })
 async function saveDraft(event: MouseEvent) {
-  if (!draft.value || saving.value || !(event.currentTarget as HTMLButtonElement).form?.reportValidity()) return
+  if (authStore.isSimpleMode || !draft.value || saving.value || !(event.currentTarget as HTMLButtonElement).form?.reportValidity()) return
   saving.value = true; saveState.value = ''
   try {
     const { data } = await apiClient.put<Draft>(`/admin/usage/discount-drafts/${groupId.value}`, { ...previewParams(), revision: draft.value.revision })
@@ -107,12 +114,15 @@ const columns = computed<Column[]>(() => [
   { key: 'view', label: t('usageDiscount.privateTitle') },
 ])
 
-const { data: groups, error: groupError, load: loadGroups } = useDashboardRequest(async (signal) =>
-  (await getAll(undefined, signal)).filter(group => group.subscription_type === 'standard'))
-onMounted(() => loadGroups())
+const { data: groups, error: groupError, load: loadGroups } = useDashboardRequest(async (signal) => {
+  if (authStore.isSimpleMode) return []
+  return (await getAll(undefined, signal)).filter(group => group.subscription_type === 'standard')
+})
+onMounted(() => { if (!authStore.isSimpleMode) void loadGroups() })
 
 const previewParams = () => ({ group_id: groupId.value, min_spend: minSpend.value, top_n: topN.value, margin_reduction_bps: Math.round(cap.value * 100), algorithm: algorithm.value })
-async function fetchPreview<T>(signal: AbortSignal, viewer?: number) {
+async function fetchPreview<T>(signal: AbortSignal, viewer?: number): Promise<T | null> {
+  if (authStore.isSimpleMode) return null
   const { data } = await apiClient.get<T>('/admin/usage/discount-preview', {
     params: { ...previewParams(), viewer_id: viewer }, signal, timeout: 30000,
   })
@@ -122,7 +132,7 @@ const { data: report, error, loading: busy, load, reset } = useDashboardRequest(
 
 const viewer = ref(0)
 const { data: privateRank, load: loadPrivate, reset: resetPrivate, error: privateError } = useDashboardRequest(signal => fetchPreview<PrivateUsageRank | null>(signal, viewer.value))
-function showPrivate(id: number) { viewer.value = id; return loadPrivate(true) }
-function preview() { resetPrivate(); return load(true) }
+function showPrivate(id: number) { if (authStore.isSimpleMode) return; viewer.value = id; return loadPrivate(true) }
+function preview() { if (authStore.isSimpleMode) return; resetPrivate(); return load(true) }
 watch([groupId, minSpend, topN, cap, algorithm], () => { reset(); resetPrivate() })
 </script>

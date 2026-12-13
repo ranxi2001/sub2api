@@ -1,15 +1,17 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick } from 'vue'
+import { nextTick, reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SmartOpsNav from '../SmartOpsNav.vue'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
-import { useAuthStore } from '@/stores/auth'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { User } from '@/types'
+
+const authFixture = vi.hoisted(() => ({ store: null as any }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => authFixture.store }))
 
 const smartOpsPaths = ['/admin/lottery', '/admin/auto-config', '/admin/priority-scheduling',
   '/admin/qqbot/overview', '/admin/channel-config', '/admin/account-quality', '/admin/controlled-experiments', '/admin/token-guard-v2', '/admin/pelican-tests', '/admin/group-cache-tests']
@@ -32,7 +34,7 @@ describe('SmartOpsNav', () => {
   beforeEach(() => {
     localStorage.clear()
     setActivePinia(createPinia())
-    useAuthStore().user = { id: 41, role: 'admin' } as User
+    authFixture.store = reactive({ user: { id: 41, role: 'admin' } as User, isAdmin: true, isSimpleMode: false })
   })
 
   it('keeps lottery administration reachable and marks the selected pool management page', async () => {
@@ -73,10 +75,20 @@ describe('SmartOpsNav', () => {
   })
 
   it('hides administrator-only entries from observers', async () => {
-    useAuthStore().user = { id: 42, role: 'observer' } as User
+    authFixture.store.user = { id: 42, role: 'observer' } as User
+    authFixture.store.isAdmin = false
     const wrapper = await mountAt('/admin/pelican-tests')
     for (const path of adminTabs) expect(hrefs(wrapper)).not.toContain(path)
     expect(hrefs(wrapper)).not.toContain('/admin/qqbot/overview')
+  })
+
+  it('hides only the discount preview tab in simple mode', async () => {
+    authFixture.store.isSimpleMode = true
+    const wrapper = await mountAt('/admin/load-balancer')
+    expect(hrefs(wrapper)).not.toContain('/admin/usage-discount')
+    expect(hrefs(wrapper)).toContain('/admin/ai-ops')
+    expect(hrefs(wrapper)).toContain('/admin/load-balancer')
+    wrapper.unmount()
   })
 
   it('keeps the AI notice in the normal nav flow so dismissing it reserves no space', async () => {

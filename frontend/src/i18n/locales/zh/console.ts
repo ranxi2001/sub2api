@@ -93,6 +93,7 @@ export default {
   profitOps,
   controlledExperiments,
   usageDiscount: {
+    simpleMode: "简易模式不提供此个人钱包优惠预览",
     algorithm: "优惠曲线",
     reciprocal: "分段倒数（默认）",
     linear: "分段线性",

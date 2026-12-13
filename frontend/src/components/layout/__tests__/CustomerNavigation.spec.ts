@@ -134,6 +134,16 @@ describe('customer navigation rendered behavior', () => {
     expect(paths()).toContain('/admin/load-balancer')
     expect(paths()).not.toContain('/admin/collaboration')
   })
+  it('hides the usage discount entry in the admin sidebar in simple mode', async () => {
+    Object.assign(fixture.auth, { isAdmin: true, isSimpleMode: true })
+    await setup()
+    const smartOps = wrapper!.findAll('button.sidebar-link').find(button => button.text().includes('智能运维'))
+    expect(smartOps).toBeDefined()
+    await smartOps!.trigger('click')
+    await flushPromises()
+    expect(paths()).not.toContain('/admin/usage-discount')
+    expect(paths()).toContain('/admin/ai-ops')
+  })
   it.each(['admin', 'user', 'observer'].flatMap(role => [false, true].flatMap(backend =>
     [false, true].map(simple => ({ role, backend, simple }))
   )))('keeps permitted personal links for $role (backend=$backend, simple=$simple)', async ({ role, backend, simple }) => {
