@@ -15,6 +15,7 @@ describe('smart operations sidebar visibility', () => {
       '/admin/account-quality',
       '/admin/token-guard-v2',
       '/admin/pelican-tests',
+      '/admin/usage-discount',
       '/admin/load-balancer',
       '/admin/collaboration',
     ])
