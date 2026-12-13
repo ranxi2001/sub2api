@@ -31,8 +31,12 @@ WITH target AS (
  SELECT user_id, spent, bucket, tie_end, row_number() OVER (ORDER BY spent DESC,user_id) AS r
  FROM binned WHERE spent >= $4::numeric ORDER BY spent DESC,user_id LIMIT $5
 ), fractions AS (
- SELECT ranked.*, CASE WHEN r<=5 THEN 4 ELSE $5-5 END AS num,
- CASE WHEN r<=5 THEN r+3 ELSE 2*(($5-5)+4*(r-5)) END AS den FROM ranked
+ -- Both curves share rank 1/5/N weights of 1, 1/2 and 1/10 (N>5).
+ SELECT ranked.*,
+ CASE WHEN $7::text='linear' THEN (CASE WHEN r<=5 THEN 9-r ELSE 5*($5-5)-4*(r-5) END)
+      WHEN r<=5 THEN 4 ELSE $5-5 END AS num,
+ CASE WHEN $7::text='linear' THEN (CASE WHEN r<=5 THEN 8 ELSE 10*($5-5) END)
+      WHEN r<=5 THEN r+3 ELSE 2*(($5-5)+4*(r-5)) END AS den FROM ranked
 ), distribution AS (
  -- The curve is illustrative: aggregate nominal rank weights, never grant or procurement data.
  SELECT b.bucket, count(*) AS members, sum(coalesce(round(100.0*f.num/f.den),0)) AS weight
@@ -44,16 +48,17 @@ WITH target AS (
     CASE WHEN (a.extra->>'cost_multiplier')::numeric BETWEEN 0 AND 1000000 THEN (a.extra->>'cost_multiplier')::numeric END END AS c
   FROM account_groups ag JOIN accounts a ON a.id=ag.account_id AND a.deleted_at IS NULL WHERE ag.group_id=$3
  ) bindings
+), budget AS (
+ SELECT g.id, g.g, CASE WHEN c.accounts>0 AND c.known=c.accounts AND c.estimate<g.g THEN
+ least((g.g-c.estimate)*$8::numeric/10000,g.g*$6::numeric/10000) END AS room
+ FROM target g CROSS JOIN costs c
 ), prices AS (
- SELECT f.*, g.g, m.rate_multiplier AS manual,
- -- Cost is a group admission gate, never an input to the customer quote.
- CASE WHEN costs.known=costs.accounts AND costs.estimate<=g.g-div(g.g*$6::numeric,1)/10000 THEN
-   g.g-div(g.g*$6::numeric*num,den)/10000 END AS candidate
- FROM fractions f CROSS JOIN target g CROSS JOIN costs
+ SELECT f.*, g.g, m.rate_multiplier AS manual, g.g-div(g.room*10000*num,den)/10000 AS candidate
+ FROM fractions f CROSS JOIN budget g
  LEFT JOIN user_group_rate_multipliers m ON m.group_id=g.id AND m.user_id=f.user_id
 )
 SELECT jsonb_build_object('as_of',statement_timestamp(),'day',($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date,
- 'group_id',g.id,'group_rate',g.g,'min_spend',$4::numeric,'top_n',$5::int,'max_bps',$6::int,
+ 'group_id',g.id,'group_rate',g.g,'min_spend',$4::numeric,'top_n',$5::int,'max_bps',$6::int,'algorithm',$7::text,'margin_bps',$8::int,'headroom',b.room,
  'can_publish',false,'basis','gross_personal_wallet_debits','accounts',c.accounts,'known_costs',c.known,'configured_floor',c.estimate,
  'samples',coalesce(sum(s.samples),0),'paid',coalesce(sum(s.paid),0),'pending',coalesce(sum(s.pending),0),
  'unproven',coalesce(sum(s.unproven),0),'payers',count(s.spent),'spent',coalesce(sum(s.spent),0),
@@ -61,4 +66,4 @@ SELECT jsonb_build_object('as_of',statement_timestamp(),'day',($1::timestamptz A
  'rows',coalesce((SELECT jsonb_agg(jsonb_build_object('rank',r,'user_id',user_id,'spent',spent,'bucket',bucket,'tie_end',tie_end,
  'target_percent',round($6::numeric*num/(100*den),4),'manual_rate',manual,'estimated_rate',
  CASE WHEN candidate<g AND candidate<coalesce(manual,g) THEN candidate END) ORDER BY r) FROM prices),'[]'::jsonb))
-FROM target g CROSS JOIN costs c LEFT JOIN spend s ON true GROUP BY g.id,g.g,c.accounts,c.known,c.estimate
+FROM target g CROSS JOIN costs c CROSS JOIN budget b LEFT JOIN spend s ON true GROUP BY g.id,g.g,c.accounts,c.known,c.estimate,b.room

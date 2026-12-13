@@ -27,7 +27,8 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 	id, _ := strconv.ParseInt(c.Query("group_id"), 10, 64)
 	n, _ := strconv.Atoi(c.DefaultQuery("top_n", "40"))
 	bps, _ := strconv.Atoi(c.DefaultQuery("max_bps", "1000"))
-	in := service.UsageDiscountPreviewInput{GroupID: id, MinSpend: c.Query("min_spend"), TopN: n, MaxBPS: bps}
+	margin, _ := strconv.Atoi(c.DefaultQuery("margin_bps", "10000"))
+	in := service.UsageDiscountPreviewInput{Algorithm: c.DefaultQuery("algorithm", service.DiscountCurveReciprocal), MarginBPS: margin, GroupID: id, MinSpend: c.Query("min_spend"), TopN: n, MaxBPS: bps}
 	if !in.Valid() {
 		response.BadRequest(c, "Invalid group, minimum spend, top N or maximum discount")
 		return
@@ -52,4 +53,44 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 		return
 	}
 	response.Success(c, data)
+}
+
+// DiscountDraft persists preview preferences only. There is no enable or publish operation.
+func (h *UsageHandler) DiscountDraft(c *gin.Context) {
+	ctx := c.Request.Context()
+	if _, scoped := service.ObserverGroupIDs(ctx); scoped {
+		response.Forbidden(c, "Administrator access required")
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid group")
+		return
+	}
+	var draft service.DiscountDraft
+	if c.Request.Method == "PUT" {
+		if err = c.ShouldBindJSON(&draft); err != nil || draft.GroupID != id || !draft.Valid() || draft.Revision < 0 || draft.Revision >= 1<<53-1 {
+			response.BadRequest(c, "Invalid draft")
+			return
+		}
+	}
+	store, err := h.usageService.DiscountDraftStore()
+	if err == nil {
+		if c.Request.Method == "PUT" {
+			draft, err = store.SaveDiscountDraft(ctx, draft)
+		} else {
+			draft, err = store.LoadDiscountDraft(ctx, id)
+		}
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		response.NotFound(c, "Active standard group not found")
+	case errors.Is(err, service.ErrDiscountRevision):
+		response.Error(c, 409, "Draft changed or group unavailable; reload before saving")
+	case err != nil:
+		response.InternalError(c, "Discount draft unavailable")
+	default:
+		c.Header("Cache-Control", "no-store")
+		response.Success(c, draft)
+	}
 }
