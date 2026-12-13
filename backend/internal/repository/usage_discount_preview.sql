@@ -35,8 +35,9 @@ WITH target AS (
  ) bindings
 ), prices AS (
  SELECT f.*, g.g, m.rate_multiplier AS manual,
- CASE WHEN costs.known=costs.accounts AND costs.estimate<g.g THEN
-   g.g-div(least(g.g*$6::numeric/10000,g.g-costs.estimate)*10000*num,den)/10000 END AS candidate
+ -- Cost is a group admission gate, never an input to the customer quote.
+ CASE WHEN costs.known=costs.accounts AND costs.estimate<=g.g-div(g.g*$6::numeric,1)/10000 THEN
+   g.g-div(g.g*$6::numeric*num,den)/10000 END AS candidate
  FROM fractions f CROSS JOIN target g CROSS JOIN costs
  LEFT JOIN user_group_rate_multipliers m ON m.group_id=g.id AND m.user_id=f.user_id
 )

@@ -39,6 +39,7 @@ export interface PrivateUsageRank {
 
 export interface UserDashboardStats {
   usage_discount_ranks?: PrivateUsageRank[]
+  yesterday_site_rank?: { day: string; rank: number }
   total_api_keys: number
   active_api_keys: number
   total_requests: number

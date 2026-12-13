@@ -224,6 +224,7 @@ type APIKeyDailyUsagePoint struct {
 type UserDashboardStats struct {
 	// Only populated from a published snapshot, never from an admin simulation.
 	UsageDiscountRanks []PrivateUsageRank `json:"usage_discount_ranks,omitempty"`
+	YesterdaySiteRank  *PersonalSiteRank  `json:"yesterday_site_rank,omitempty"`
 	// API Key 统计
 	TotalAPIKeys  int64 `json:"total_api_keys"`
 	ActiveAPIKeys int64 `json:"active_api_keys"`
@@ -406,4 +407,10 @@ type PrivateUsageRankRow struct {
 	Rank int    `json:"rank"`
 	Self bool   `json:"self"`
 	Band string `json:"band,omitempty"`
+}
+
+// PersonalSiteRank is a published site-wide spend position, not a group entitlement.
+type PersonalSiteRank struct {
+	Day  string `json:"day"`
+	Rank int    `json:"rank"`
 }

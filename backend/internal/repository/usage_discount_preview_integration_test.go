@@ -65,7 +65,12 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	require.Less(t, rows[3].UserID, rows[4].UserID)
 	_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',0.115) WHERE id=$1`, account.ID)
 	require.NoError(t, err)
-	require.Equal(t, .1175, *read()[4].Rate)
+	for _, row := range read() {
+		require.Nil(t, row.Rate)
+	}
+	_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',0.1079) WHERE id=$1`, account.ID)
+	require.NoError(t, err)
+	require.Equal(t, .114, *read()[4].Rate, "admitted costs must not change the price")
 	_, err = db.Exec(`INSERT INTO user_group_rate_multipliers(user_id,group_id,rate_multiplier) VALUES($1,$2,.1)`, rows[4].UserID, group.ID)
 	require.NoError(t, err)
 	require.Nil(t, read()[4].Rate)

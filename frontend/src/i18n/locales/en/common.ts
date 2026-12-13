@@ -76,6 +76,7 @@ export default {
     more: 'More',
     close: 'Close',
     toggleMenu: 'Toggle menu',
+    yesterdaySiteRank: 'Yesterday’s spend: site rank #{rank}',
     userMenu: 'User menu',
     userId: 'User ID',
     copyUserId: 'Copy user ID: {id}',
