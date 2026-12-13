@@ -144,7 +144,7 @@ func classifyAstraPersistent(status int, data []byte) AstraPersistentProbeResult
 			}
 			switch ev.Type {
 			case "error":
-				if !ev.Error.matches() && !ev.astraPersistentError.matches() {
+				if !ev.Error.matches() && !ev.matches() {
 					return inconclusivePersistent("stream", status)
 				}
 				found = true
