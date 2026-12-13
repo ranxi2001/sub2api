@@ -85,7 +85,8 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	ctx, responseTrace := requesttiming.StartResponseAttempt(ctx, account.ID, timingProxyID, route)
 	responseTerminal := ""
 	defer func() { responseTrace.FinishResponseAttempt(resultErr, responseTerminal) }()
-	responseModelObserver := &upstreamResponseModelObserver{}
+	responseModelObserver := &upstreamResponseModelObserver{search: newNativeSearchObservation(account)}
+	defer responseModelObserver.search.emit(ctx)
 
 	wsURL, err := s.buildOpenAIResponsesWSURL(account)
 	if err != nil {
