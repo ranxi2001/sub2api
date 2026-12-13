@@ -113,7 +113,7 @@ describe('SmartOpsNav', () => {
     expect(second.find(selector).exists()).toBe(false)
     first.unmount(); second.unmount()
     setActivePinia(createPinia())
-    useAuthStore().user = { id: 41, role: 'admin' } as User
+    authFixture.store.user = { id: 41, role: 'admin' } as User
     const reloaded = await mountAt('/admin/usage-discount')
     expect(reloaded.find(selector).exists()).toBe(false)
     expect(reloaded.find('a[href="/admin/load-balancer"] + [data-testid="new-feature-badge"]').exists()).toBe(true)
@@ -131,7 +131,7 @@ describe('SmartOpsNav', () => {
     expect(second.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(false)
     first.unmount(); second.unmount()
     setActivePinia(createPinia())
-    useAuthStore().user = { id: 41, role: 'admin' } as User
+    authFixture.store.user = { id: 41, role: 'admin' } as User
     const reloaded = await mountAt('/admin/ai-ops')
     expect(reloaded.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(false)
     expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.protocolFeatureSwitches)).toBe(true)

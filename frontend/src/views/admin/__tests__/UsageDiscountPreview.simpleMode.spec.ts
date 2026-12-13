@@ -14,8 +14,14 @@ const fixture = vi.hoisted(() => ({
 }))
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => fixture.auth }))
-vi.mock('@/api/admin/groups', () => ({ getAll: fixture.getAll }))
-vi.mock('@/api/client', () => ({ apiClient: { get: fixture.get, put: fixture.put } }))
+vi.mock('@/api/admin/groups', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/admin/groups')>()
+  return { ...actual, getAll: fixture.getAll, default: { ...actual.default, getAll: fixture.getAll } }
+})
+vi.mock('@/api/client', () => {
+  const client = { get: fixture.get, put: fixture.put }
+  return { apiClient: client, default: client }
+})
 
 const stubs = {
   AppLayout: { template: '<main><slot /></main>' },
