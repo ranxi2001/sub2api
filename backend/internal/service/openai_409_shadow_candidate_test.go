@@ -520,3 +520,27 @@ func (s *OpenAIGatewayService) issue1160RestoreShadowBaseline(ctx context.Contex
 	state.lookup = "hit"
 	return context.WithValue(WithRecoveredContextPrivacy(ctx), openAIReadableShadowContextKey{}, observation), clean
 }
+
+func TestOpenAIRecoveryShadowLargeImageInput(t *testing.T) {
+	data := strings.Repeat("A", OpenAIReadableShadowMaxBytes+1)
+	body := []byte(`{"input":[{"role":"user","content":[{"type":"input_text","text":"describe"},{"type":"input_image","image_url":"data:image/png;base64,` + data + `"}]}]}`)
+	original := bytes.Clone(body)
+	require.Nil(t, openAIReadableShadowCandidate(body))
+	require.Equal(t, original, body)
+
+	// 大块密文在快照中会被省略。普通文本里的同名词不能当成图片。
+	body = []byte(`{"input":[{"type":"agent_message","encrypted_content":"` + data + `"},{"role":"user","content":"input_image"}]}`)
+	snapshot := openAIReadableShadowCandidate(body)
+	require.NotNil(t, snapshot)
+	require.Equal(t, "input_image", gjson.GetBytes(snapshot.Input, "0.content").String())
+}
+
+func BenchmarkOpenAIRecoveryShadowLargeImage(b *testing.B) {
+	body := []byte(`{"input":[{"role":"user","content":[{"type":"input_text","text":"describe"},{"type":"input_image","image_url":"data:image/png;base64,` + strings.Repeat("A", 8<<20) + `"}]}]}`)
+	b.ReportAllocs()
+	for b.Loop() {
+		if openAIReadableShadowCandidate(body) != nil {
+			b.Fatal("unexpected media snapshot")
+		}
+	}
+}
