@@ -13,6 +13,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const APIProtocolGemini = "gemini"
@@ -193,9 +194,17 @@ func (s *GeminiMessagesCompatService) forwardGeminiNativeViaCompatible(ctx conte
 	if account.resolveGeminiUpstreamProtocol(APIProtocolGemini) == APIProtocolGemini {
 		return s.ForwardNative(ctx, c, account.geminiNativeTransportView(), model, action, stream, body)
 	}
+	// safetySettings has no equivalent on compatible upstreams; drop it
+	// instead of rejecting, since clients that mimic the official API send
+	// it by default and the upstream applies its own safety policy.
+	for _, key := range []string{"safetySettings", "safety_settings"} {
+		if stripped, err := sjson.DeleteBytes(body, key); err == nil {
+			body = stripped
+		}
+	}
 	// Native hosted tools and cache resources have no equivalent contract on
 	// these upstreams. Reject them before a request can be sent or billed.
-	for _, key := range []string{"cachedContent", "cached_content", "safetySettings", "safety_settings"} {
+	for _, key := range []string{"cachedContent", "cached_content"} {
 		if value := gjson.GetBytes(body, key); value.Exists() && value.Raw != "[]" && value.Raw != "null" && value.String() != "" {
 			return nil, s.writeGoogleError(c, http.StatusBadRequest, key+" requires a Gemini native upstream")
 		}
