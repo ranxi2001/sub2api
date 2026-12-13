@@ -191,7 +191,16 @@ func TestUsageDiscountPreviewUsageCostAndCurve(t *testing.T) {
 	top := read()[0]
 	require.Equal(t, whale.ID, top.UserID)
 	require.Equal(t, 5., top.Spent)
-	require.Len(t, top.Groups, 2)
+	// Fresh installs also include an accessible default group with no usage or costs.
+	var defaultGroupID int64
+	require.NoError(t, db.QueryRow(`SELECT id FROM groups WHERE name='default' AND deleted_at IS NULL`).Scan(&defaultGroupID))
+	require.Len(t, top.Groups, 3)
+	unused := top.Groups[2]
+	require.Equal(t, defaultGroupID, unused.GroupID)
+	require.Nil(t, unused.Minimum)
+	require.Nil(t, unused.Maximum)
+	require.Nil(t, unused.Floor)
+	require.Nil(t, unused.Rate)
 	require.Equal(t, group.ID, top.Groups[0].GroupID)
 	require.Equal(t, .1143, *top.Groups[0].Rate)
 	require.Equal(t, group2.ID, top.Groups[1].GroupID)
@@ -220,6 +229,7 @@ func TestUsageDiscountPreviewUsageCostAndCurve(t *testing.T) {
 	live, err := repo.PublishDiscount(ctx, action)
 	require.NoError(t, err)
 	require.True(t, live.Enabled)
+	require.Equal(t, 1, live.Count, "only the second group qualifies for a grant")
 	require.NotNil(t, live.StartsAt)
 	require.NotNil(t, live.EndsAt)
 	_, err = repo.PublishDiscount(ctx, action)
