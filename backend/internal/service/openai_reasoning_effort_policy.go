@@ -493,11 +493,17 @@ func ApplyOpenAIReasoningEffortPolicyFromContext(ctx context.Context, body []byt
 
 type apiKeyForcedReasoningEffortContextKey struct{}
 
+// WithAPIKeyForcedReasoningEffort identifies an effort supplied by key policy
+// so later request normalization can distinguish it from a client placeholder.
+func WithAPIKeyForcedReasoningEffort(ctx context.Context, forced string) context.Context {
+	return context.WithValue(ctx, apiKeyForcedReasoningEffortContextKey{}, forced)
+}
+
 // WithAPIKeyOpenAIReasoningEffortPolicy keeps a fixed key effort through the
 // Messages-to-OpenAI conversion, including requests that omit an effort.
 func WithAPIKeyOpenAIReasoningEffortPolicy(ctx context.Context, forced, maxEffort string, mappings []ReasoningEffortMapping, overLimit string, requestModels ...string) context.Context {
 	ctx = WithOpenAIReasoningEffortPolicy(ctx, maxEffort, mappings, overLimit, requestModels...)
-	return context.WithValue(ctx, apiKeyForcedReasoningEffortContextKey{}, forced)
+	return WithAPIKeyForcedReasoningEffort(ctx, forced)
 }
 
 // The caller normalizes native GLM effort before applying the configured policy.

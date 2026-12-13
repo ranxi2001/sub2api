@@ -204,15 +204,7 @@ func stampForwardRequestedReasoningEffort(result *service.ForwardResult, request
 func applyOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte) ([]byte, bool, error) {
 	requestModel := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
 	bindRequestedReasoningEffort(c, body, requestModel)
-	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
-	if !ok {
-		return body, false, nil
-	}
-	forced := ""
-	if apiKey != nil && effectiveAPIKeyPlatform(c, apiKey) == service.PlatformOpenAI {
-		forced = apiKey.ReasoningEffort
-	}
-	return service.ApplyAPIKeyOpenAIReasoningEffortPolicy(body, forced, maxEffort, mappings, overLimit, requestModel)
+	return applyOpenAIReasoningEffortPolicyForModel(c, apiKey, body, requestModel)
 }
 
 func applyOpenAIReasoningEffortPolicyForRequestWithFields(
@@ -223,13 +215,18 @@ func applyOpenAIReasoningEffortPolicyForRequestWithFields(
 ) ([]byte, bool, error) {
 	requestModel := clientRequestedModel(c, strings.TrimSpace(model))
 	bindRequestedReasoningEffortWithFields(c, body, requestModel, reasoningEffort, reasoningEffortTop, outputConfigEffort)
+	return applyOpenAIReasoningEffortPolicyForModel(c, apiKey, body, requestModel)
+}
+
+func applyOpenAIReasoningEffortPolicyForModel(c *gin.Context, apiKey *service.APIKey, body []byte, requestModel string) ([]byte, bool, error) {
 	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
 	if !ok {
 		return body, false, nil
 	}
 	forced := ""
-	if apiKey != nil && effectiveAPIKeyPlatform(c, apiKey) == service.PlatformOpenAI {
+	if apiKey.ReasoningEffort != "" && effectiveAPIKeyPlatform(c, apiKey) == service.PlatformOpenAI {
 		forced = apiKey.ReasoningEffort
+		c.Request = c.Request.WithContext(service.WithAPIKeyForcedReasoningEffort(c.Request.Context(), forced))
 	}
 	return service.ApplyAPIKeyOpenAIReasoningEffortPolicy(body, forced, maxEffort, mappings, overLimit, requestModel)
 }
