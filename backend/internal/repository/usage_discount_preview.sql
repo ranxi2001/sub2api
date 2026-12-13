@@ -43,7 +43,9 @@ WITH target AS (
  FROM binned b LEFT JOIN fractions f USING(user_id) GROUP BY b.bucket
 ), costs AS (
  -- Include temporarily paused accounts; never infer procurement cost from the profit fallback.
- SELECT count(*) AS accounts, count(c) AS known, max(c) AS estimate FROM (
+ -- Accounts whose configured cost is at or above the group rate (e.g. luna/terra
+ -- price-card accounts) do not set the floor and are excluded from the estimate.
+ SELECT count(*) AS accounts, count(c) AS known, max(c) FILTER (WHERE c < (SELECT g FROM target)) AS estimate FROM (
   SELECT CASE WHEN jsonb_typeof(a.extra->'cost_multiplier')='number' THEN
     CASE WHEN (a.extra->>'cost_multiplier')::numeric BETWEEN 0 AND 1000000 THEN (a.extra->>'cost_multiplier')::numeric END END AS c
   FROM account_groups ag JOIN accounts a ON a.id=ag.account_id AND a.deleted_at IS NULL WHERE ag.group_id=$3
