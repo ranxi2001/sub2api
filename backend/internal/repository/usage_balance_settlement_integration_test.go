@@ -272,3 +272,76 @@ func TestBalanceSettlementBoundedAdmission(t *testing.T) {
 		require.Zero(t, batch.Deferred)
 	}
 }
+
+func TestBalanceSettlementDisabledWorkerColdStartRecovery(t *testing.T) {
+	repo, cmd, usage, _ := durableBillingFixture(t)
+	db := repo.db
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Simulate the previous process committing a debit while the canary was on.
+	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
+	cmd.APIKeyQuotaCost = 0
+	cmd.QuotedActualCost = &cmd.BalanceCost
+	usage.ActualCost = cmd.BalanceCost
+	queued, err := repo.ApplyUsage(ctx, &cmd, &usage)
+	require.NoError(t, err)
+	require.True(t, queued.Result.Applied)
+	require.True(t, queued.Result.BalanceQueued)
+
+	var initialEvents, initialPending int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT
+	    (SELECT count(*) FROM billing_balance_settlements WHERE request_id=$2 AND api_key_id=$3),
+	    (SELECT COALESCE(sum(event_count),0) FROM billing_balance_pending WHERE user_id=$1)`,
+		cmd.UserID, cmd.RequestID, cmd.APIKeyID).Scan(&initialEvents, &initialPending))
+	require.Equal(t, 1, initialEvents)
+	require.Equal(t, 1, initialPending)
+
+	// A fresh process has the global switch off and no allowlist. Exercise the
+	// production billing wrapper and worker pool; no direct flush or admission
+	// assist participates in recovery.
+	cfg := &config.Config{}
+	fresh := &usageBillingRepository{db: db}
+	lanes := service.NewUsageBillingLaneCombiner(fresh)
+	defer lanes.Stop()
+	billing := service.ProvideUsageBillingRepository(lanes)
+	worker := service.ProvideUsageRecordWorkerPool(cfg, billing, &service.BillingCacheService{}, nil, nil)
+	defer worker.Stop()
+	require.False(t, fresh.balanceMergeEnabled(cmd.UserID), "disabled cold start must not enqueue new events")
+
+	var balance string
+	var events, pending, receipts, claims int
+	require.Eventually(t, func() bool {
+		err = db.QueryRowContext(ctx, `SELECT
+	        (SELECT balance::text FROM users WHERE id=$1),
+	        (SELECT count(*) FROM billing_balance_settlements WHERE request_id=$2 AND api_key_id=$3),
+	        (SELECT COALESCE(sum(event_count),0) FROM billing_balance_pending WHERE user_id=$1),
+	        (SELECT count(*) FROM usage_billing_quotes WHERE request_id=$2 AND api_key_id=$3
+	            AND debited_user_id=$1 AND wallet_debit=$4::numeric),
+	        (SELECT count(*) FROM usage_billing_dedup WHERE request_id=$2 AND api_key_id=$3)`,
+			cmd.UserID, cmd.RequestID, cmd.APIKeyID, cmd.BalanceCost).Scan(&balance, &events, &pending, &receipts, &claims)
+		return err == nil && balance == "99.00000000" && events == 0 && pending == 0 && receipts == 1 && claims == 1
+	}, 8*time.Second, 25*time.Millisecond)
+	require.NoError(t, err)
+	require.Equal(t, "99.00000000", balance)
+	require.Zero(t, events)
+	require.Zero(t, pending)
+	require.Equal(t, 1, receipts)
+	require.Equal(t, 1, claims)
+
+	// Replaying the original request after collection must not enqueue or debit it again.
+	replay, err := fresh.ApplyUsage(ctx, &cmd, &usage)
+	require.NoError(t, err)
+	require.False(t, replay.Result.Applied)
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT
+	    (SELECT balance::text FROM users WHERE id=$1),
+	    (SELECT count(*) FROM billing_balance_settlements WHERE request_id=$2 AND api_key_id=$3),
+	    (SELECT COALESCE(sum(event_count),0) FROM billing_balance_pending WHERE user_id=$1),
+	    (SELECT count(*) FROM usage_billing_quotes WHERE request_id=$2 AND api_key_id=$3
+	        AND debited_user_id=$1 AND wallet_debit=$4::numeric)`,
+		cmd.UserID, cmd.RequestID, cmd.APIKeyID, cmd.BalanceCost).Scan(&balance, &events, &pending, &receipts))
+	require.Equal(t, "99.00000000", balance)
+	require.Zero(t, events)
+	require.Zero(t, pending)
+	require.Equal(t, 1, receipts)
+}
