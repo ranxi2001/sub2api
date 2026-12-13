@@ -247,28 +247,40 @@ func (s *OpenAIGatewayService) checkOpenAIReadableShadowFences(ctx context.Conte
 // calls/results. Unknown items or unpaired calls/results lose shadow
 // availability without rejecting the original request or resubmitting a tool.
 func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
-	if !utf8.Valid(body) || !openAIEncryptedJSONUnambiguous(body) || !openAI409HasReadableIntent(body) {
+	if !utf8.Valid(body) || !openAIEncryptedJSONUnambiguous(body) {
+		return nil
+	}
+	input := gjson.GetBytes(body, "input")
+	items := input.Array()
+	if !openAI409InputHasReadableIntent(body, input, items) {
 		return nil
 	}
 	clean := body
-	if input := gjson.GetBytes(clean, "input"); input.Type == gjson.String {
+	if input.Type == gjson.String {
 		value, _ := json.Marshal([]any{map[string]any{"type": "message", "role": "user", "content": input.String()}})
 		clean, _ = sjson.SetRawBytes(clean, "input", value)
+		items = gjson.GetBytes(clean, "input").Array()
 	}
 	// Inspect the original typed envelopes before omission turns them into
 	// ordinary user messages. An envelope with no supplied readable content
 	// contributes only gateway attribution/omission notices, not a newer task.
 	// Its identity still belongs to the original request's owner/epoch fences.
 	// Never identify generated messages by text: clients can supply that text.
-	items := gjson.GetBytes(clean, "input").Array()
+	// An image in an ordinary message survives omission and cannot pass
+	// the final text-only check. Large ciphertext alone may still shrink.
+	checkImages := input.IsArray() && len(input.Raw) > OpenAIReadableShadowMaxBytes && strings.Contains(input.Raw, `"input_image"`)
 	portable := make([]json.RawMessage, 0, len(items))
 	independent := make([]json.RawMessage, 0, len(items))
 	removed := false
 	for _, item := range items {
-		if item.Get("type").String() != "agent_message" {
+		kind := item.Get("type").String()
+		if checkImages && (kind == "" || kind == "message") && item.Get(`content.#(type=="input_image")`).Exists() {
+			return nil
+		}
+		if kind != "agent_message" {
 			independent = append(independent, json.RawMessage(item.Raw))
 		}
-		if item.Get("type").String() == "agent_message" &&
+		if kind == "agent_message" &&
 			openAIReadableShadowAgentTextEmpty(item.Get("content")) &&
 			openAIReadableShadowAgentTextEmpty(item.Get("summary")) {
 			removed = true
@@ -299,7 +311,10 @@ func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
 		return nil
 	}
 	hasIndependentIntent := openAI409HasReadableIntent(independentBody)
-	originalItems := gjson.GetBytes(clean, "input").Array()
+	originalItems := items
+	if removed {
+		originalItems = gjson.GetBytes(clean, "input").Array()
+	}
 	if omitted, changed := omitOpenAIHistoricalCiphertext(clean); changed {
 		clean = omitted
 	}
@@ -352,7 +367,7 @@ func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
 	if err != nil {
 		return nil
 	}
-	input := gjson.GetBytes(clean, "input")
+	input = gjson.GetBytes(clean, "input")
 	if !input.IsArray() || len(input.Raw) > OpenAIReadableShadowMaxBytes {
 		return nil
 	}

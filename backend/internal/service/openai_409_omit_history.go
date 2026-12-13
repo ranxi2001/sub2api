@@ -236,20 +236,21 @@ func openAI409ReadableText(value gjson.Result) bool {
 }
 
 func openAI409HasReadableIntent(body []byte) bool {
-	return openAI409InputHasReadableIntent(body, gjson.GetBytes(body, "input"))
+	input := gjson.GetBytes(body, "input")
+	return openAI409InputHasReadableIntent(body, input, input.Array())
 }
 
 // The input must belong to this exact, unchanged body. Keep instructions lazy:
 // a string input still returns before considering an instructions-only task.
-func openAI409InputHasReadableIntent(body []byte, input gjson.Result) bool {
+func openAI409InputHasReadableIntent(body []byte, input gjson.Result, items []gjson.Result) bool {
 	if input.Type == gjson.String {
 		return openAI409ReadableText(input)
 	}
 	var latestUser gjson.Result
 	summaryIntent := false
-	for _, item := range input.Array() {
-		kind, role := item.Get("type").String(), item.Get("role").String()
-		if (kind == "message" || kind == "") && role == "user" {
+	for _, item := range items {
+		kind := item.Get("type").String()
+		if (kind == "message" || kind == "") && item.Get("role").String() == "user" {
 			content := item.Get("content")
 			empty := openAI409EmptyTextPlaceholder(content)
 			if !empty || openAI409ReadableText(item.Get("summary")) {

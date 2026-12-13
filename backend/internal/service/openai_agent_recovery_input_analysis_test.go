@@ -86,8 +86,9 @@ func issue1160RecoveryInputBaseline(body []byte) issue1160RecoveryInputObservati
 
 func issue1160RecoveryInputCurrent(body []byte) issue1160RecoveryInputObservation {
 	input := gjson.GetBytes(body, "input")
-	observation := issue1160RecoveryInputObservation{readable: openAI409InputHasReadableIntent(body, input)}
-	observation.tools, observation.reason = inspectOpenAIWSCompletedToolInput(input)
+	items := input.Array()
+	observation := issue1160RecoveryInputObservation{readable: openAI409InputHasReadableIntent(body, input, items)}
+	observation.tools, observation.reason = inspectOpenAIWSCompletedToolInput(items)
 	input.ForEach(func(_, item gjson.Result) bool {
 		observation.toolResult = observation.toolResult || isCodexToolCallOutputItemType(item.Get("type").String())
 		return !observation.toolResult
