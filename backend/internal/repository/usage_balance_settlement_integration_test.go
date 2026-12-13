@@ -274,10 +274,10 @@ func TestBalanceSettlementBoundedAdmission(t *testing.T) {
 }
 
 func TestBalanceSettlementDisabledWorkerColdStartRecovery(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	repo, cmd, usage, _ := durableBillingFixture(t)
 	db := repo.db
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 
 	// Simulate the previous process committing a debit while the canary was on.
 	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
@@ -317,9 +317,9 @@ func TestBalanceSettlementDisabledWorkerColdStartRecovery(t *testing.T) {
 	        (SELECT count(*) FROM billing_balance_settlements WHERE request_id=$2 AND api_key_id=$3),
 	        (SELECT COALESCE(sum(event_count),0) FROM billing_balance_pending WHERE user_id=$1),
 	        (SELECT count(*) FROM usage_billing_quotes WHERE request_id=$2 AND api_key_id=$3
-            AND debited_user_id=$1 AND wallet_debit IS NOT NULL),
+	            AND debited_user_id=$1 AND wallet_debit=$4::numeric),
 	        (SELECT count(*) FROM usage_billing_dedup WHERE request_id=$2 AND api_key_id=$3)`,
-			cmd.UserID, cmd.RequestID, cmd.APIKeyID).Scan(&balance, &events, &pending, &receipts, &claims)
+			cmd.UserID, cmd.RequestID, cmd.APIKeyID, cmd.BalanceCost).Scan(&balance, &events, &pending, &receipts, &claims)
 		return err == nil && balance == "99.00000000" && events == 0 && pending == 0 && receipts == 1 && claims == 1
 	}, 8*time.Second, 25*time.Millisecond)
 	require.NoError(t, err)
@@ -338,8 +338,8 @@ func TestBalanceSettlementDisabledWorkerColdStartRecovery(t *testing.T) {
 	    (SELECT count(*) FROM billing_balance_settlements WHERE request_id=$2 AND api_key_id=$3),
 	    (SELECT COALESCE(sum(event_count),0) FROM billing_balance_pending WHERE user_id=$1),
 	    (SELECT count(*) FROM usage_billing_quotes WHERE request_id=$2 AND api_key_id=$3
-	        AND debited_user_id=$1 AND wallet_debit IS NOT NULL)`,
-		cmd.UserID, cmd.RequestID, cmd.APIKeyID).Scan(&balance, &events, &pending, &receipts))
+	        AND debited_user_id=$1 AND wallet_debit=$4::numeric)`,
+		cmd.UserID, cmd.RequestID, cmd.APIKeyID, cmd.BalanceCost).Scan(&balance, &events, &pending, &receipts))
 	require.Equal(t, "99.00000000", balance)
 	require.Zero(t, events)
 	require.Zero(t, pending)
