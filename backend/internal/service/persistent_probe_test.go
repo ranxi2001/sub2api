@@ -99,19 +99,24 @@ func TestPersistentProbeSharesAccountProbeGuard(t *testing.T) {
 }
 
 func TestPersistentProbeUsesEffectiveModelForWireAndRejection(t *testing.T) {
-	for _, model := range []string{"gpt-6.2-sol", "gpt-6.3-astra", "future-codex-model"} {
-		t.Run(model, func(t *testing.T) {
+	for _, tc := range []struct{ mapped, wire string }{
+		{"gpt-6.2-sol", "gpt-6.2-sol"}, {"gpt-6.3-astra", "gpt-6.3-astra"},
+		{"future-reasoner", "future-reasoner"},
+		// The normal gateway canonicalizes unrecognized Codex aliases to this ID.
+		{"future-codex-model", "gpt-5.3-codex"},
+	} {
+		t.Run(tc.mapped, func(t *testing.T) {
 			a := stateProbeAccount()
-			a.Credentials["model_mapping"] = map[string]any{"test-alias": model}
-			up := &stateProbeUpstream{replies: []stateProbeReply{{status: 400, body: `{"error":{"message":"Unsupported value: 'disabled' is not supported with the '` + model + `' model."}}`}}}
+			a.Credentials["model_mapping"] = map[string]any{"test-alias": tc.mapped}
+			up := &stateProbeUpstream{replies: []stateProbeReply{{status: 400, body: `{"error":{"message":"Unsupported value: 'disabled' is not supported with the '` + tc.wire + `' model."}}`}}}
 			svc := OpenAIGatewayService{httpUpstream: up}
 			res := svc.probePersistent(t.Context(), a, "test-alias")
 			require.Equal(t, "rejected", res.Verdict)
-			require.Equal(t, model, res.Model)
+			require.Equal(t, tc.wire, res.Model)
 			require.Len(t, up.calls, 1)
 			var wire struct{ Model string }
 			require.NoError(t, json.Unmarshal([]byte(up.calls[0].body), &wire))
-			require.Equal(t, model, wire.Model)
+			require.Equal(t, tc.wire, wire.Model)
 		})
 	}
 }
