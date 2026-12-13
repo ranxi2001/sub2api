@@ -51,7 +51,7 @@
             v-else
             :key="item.user_id"
             class="cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-dark-700/40"
-            :title="t('admin.usage.tokenRanking.rowHint')"
+            :title="rowHint || t('admin.usage.tokenRanking.rowHint')"
             @click="$emit('select-user', item.user_id, item.email)"
           >
             <td class="px-4 py-3 sm:px-6">
@@ -93,6 +93,8 @@ const props = defineProps<{
   endDate: string
   filters: Record<string, unknown>
   model?: string
+  initialSort?: NonNullable<UserBreakdownParams['sort_by']>
+  rowHint?: string
 }>()
 
 defineEmits<{ (e: 'select-user', userId: number, email: string): void }>()
@@ -125,7 +127,7 @@ const RANK_BADGE_CLASSES = [
 
 const items = ref<UserBreakdownItem[]>([])
 const loading = ref(false)
-const sortBy = ref<SortKey>('total_tokens')
+const sortBy = ref<SortKey>(props.initialSort ?? 'total_tokens')
 const limit = ref(50)
 let reqSeq = 0
 

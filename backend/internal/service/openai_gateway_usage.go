@@ -444,6 +444,17 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		}
 	}
 
+	if subscription == nil && result.ImageCount == 0 && result.VideoCount == 0 && result.WebSearchCalls == 0 && result.AudioUsage == nil && result.SearchCount == 0 && deepseekSettlementUsage(ctx) == nil && result.WanBaseCost == nil && result.MiniMaxH3BaseCost == nil && customerCostDetails == nil && s.resolver != nil {
+		multiplier = applyUsageDiscount(ctx, s.usageLogRepo, s.cfg, apiKey, user, account, pricingAt, cost, multiplier, func() bool {
+			for _, model := range billingModels {
+				if s.resolveOpenAIChannelPricing(ctx, model, apiKey) != nil {
+					return true
+				}
+			}
+			return len(billingModels) == 0
+		})
+	}
+
 	// Determine billing type
 	isSubscriptionBilling := subscription != nil && apiKey.Group != nil && apiKey.Group.IsSubscriptionType()
 	billingType := BillingTypeBalance

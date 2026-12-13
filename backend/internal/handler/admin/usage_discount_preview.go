@@ -34,6 +34,14 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 	}
 	bps, _ := strconv.Atoi(c.DefaultQuery("margin_reduction_bps", strconv.Itoa(service.DefaultDiscountMarginReductionBPS)))
 	in := service.UsageDiscountPreviewInput{Algorithm: c.DefaultQuery("algorithm", service.DiscountCurveReciprocal), MinSpend: c.Query("min_spend"), TopN: n, MarginReductionBPS: bps}
+	// Send large batches as JSON so they never depend on URL length limits.
+	if c.Request.Method == "POST" {
+		in = service.UsageDiscountPreviewInput{}
+		if err := c.ShouldBindJSON(&in); err != nil {
+			response.BadRequest(c, "Invalid preview settings")
+			return
+		}
+	}
 	if !in.Valid() {
 		response.BadRequest(c, "Invalid minimum spend, top N or maximum discount")
 		return
@@ -57,7 +65,7 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 }
 
 // DiscountDraft persists the single site-wide preview preferences only.
-// There is no enable or publish operation.
+// Only the separate status endpoint can change billing.
 func (h *UsageHandler) DiscountDraft(c *gin.Context) {
 	ctx := c.Request.Context()
 	if _, scoped := service.ObserverGroupIDs(ctx); scoped {
@@ -87,5 +95,31 @@ func (h *UsageHandler) DiscountDraft(c *gin.Context) {
 	default:
 		c.Header("Cache-Control", "no-store")
 		response.Success(c, draft)
+	}
+}
+
+func (h *UsageHandler) DiscountStatus(c *gin.Context) {
+	ctx := c.Request.Context()
+	if _, scoped := service.ObserverGroupIDs(ctx); scoped {
+		response.Forbidden(c, "Administrator access required")
+		return
+	}
+	var action *service.DiscountAction
+	if c.Request.Method == "PUT" {
+		action = &service.DiscountAction{}
+		if err := c.ShouldBindJSON(action); err != nil || action.Enabled == nil || action.Revision < 0 || (*action.Enabled && action.DraftRevision < 1) {
+			response.BadRequest(c, "Invalid discount publication")
+			return
+		}
+	}
+	c.Header("Cache-Control", "no-store")
+	status, err := h.usageService.DiscountStatus(ctx, action)
+	switch {
+	case errors.Is(err, service.ErrDiscountRevision):
+		response.Error(c, 409, "Rules changed; reload before publishing")
+	case err != nil:
+		response.InternalError(c, "Discount publication unavailable")
+	default:
+		response.Success(c, status)
 	}
 }

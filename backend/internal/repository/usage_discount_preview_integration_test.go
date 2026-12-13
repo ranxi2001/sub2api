@@ -14,9 +14,12 @@ import (
 )
 
 type previewGroup struct {
-	GroupID int64    `json:"group_id"`
-	Floor   *float64 `json:"floor"`
-	Rate    *float64 `json:"estimated_rate"`
+	GroupID   int64    `json:"group_id"`
+	Reduction float64  `json:"margin_reduction_percent"`
+	Minimum   *float64 `json:"min_rate"`
+	Maximum   *float64 `json:"max_rate"`
+	Floor     *float64 `json:"floor"`
+	Rate      *float64 `json:"estimated_rate"`
 }
 
 type previewRank struct {
@@ -34,7 +37,7 @@ func (r previewRank) rate() *float64 {
 	return r.Groups[0].Rate
 }
 
-func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
+func TestUsageDiscountPreviewUsageCostAndCurve(t *testing.T) {
 	db, client := newBillingAuditDatabase(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -48,11 +51,11 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 		user := mustCreateUser(t, client, &service.User{Email: uuid.NewString() + "@example.com"})
 		key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: uuid.NewString(), Name: "fixture"})
 		request := uuid.NewString()
-		_, err = db.Exec(`INSERT INTO usage_logs(user_id,api_key_id,account_id,group_id,request_id,model,actual_cost) VALUES($1,$2,$3,$4,$5,'fixture',9)`, user.ID, key.ID, account.ID, group.ID, request)
+		_, err = db.Exec(`INSERT INTO usage_logs(user_id,api_key_id,account_id,group_id,request_id,model,actual_cost) VALUES($1,$2,$3,$4,$5,'fixture',1)`, user.ID, key.ID, account.ID, group.ID, request)
 		require.NoError(t, err)
-		if i == 40 {
+		if i == 0 {
 			continue
-		} // A positive quote alone must not displace a proven payer.
+		} // Usage counts even before any settlement.
 		_, err = db.Exec(`INSERT INTO usage_billing_quotes(request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,debited_user_id,wallet_debit) VALUES($1,$2,'fixture',9,9,$3,1)`, request, key.ID, user.ID)
 		require.NoError(t, err)
 	}
@@ -61,15 +64,18 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 		data, e := (&usageLogRepository{db: db}).ReadDiscountPreview(ctx, now.Add(-time.Hour), now.Add(time.Hour), in)
 		require.NoError(t, e)
 		var result struct {
-			Publish  bool `json:"can_publish"`
-			Unproven int
-			Rows     []previewRank
+			Publish bool `json:"can_publish"`
+			Basis   string
+			Rows    []previewRank
 		}
 		require.NoError(t, json.Unmarshal(data, &result))
 		require.False(t, result.Publish)
-		require.Equal(t, 1, result.Unproven)
+		require.Equal(t, "usage_actual_cost", result.Basis)
 		return result.Rows
 	}
+	in.MinSpend = "1.00000001"
+	require.Empty(t, read(), "quoted and settled amounts do not count a second time")
+	in.MinSpend = "1"
 	rows := read()
 	require.Len(t, rows, 40)
 	require.Equal(t, 10., rows[0].Target)
@@ -102,6 +108,7 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	require.Zero(t, draft.Revision)
 	require.Equal(t, 1000, draft.MarginReductionBPS)
 	draft.MinSpend = "1"
+	draft.GroupMarginBPS = map[int64]int{group.ID: 500}
 	draft.MarginReductionBPS = 2000
 	draft.Algorithm = service.DiscountCurveLinear
 	saved, err := repo.SaveDiscountDraft(ctx, draft)
@@ -112,6 +119,12 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	loaded, err := repo.LoadDiscountDraft(ctx)
 	require.NoError(t, err)
 	require.Equal(t, saved, loaded)
+	saved.GroupMarginBPS = nil
+	updated, err := repo.SaveDiscountDraft(ctx, saved)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, updated.Revision)
+	_, err = repo.SaveDiscountDraft(ctx, saved)
+	require.ErrorIs(t, err, service.ErrDiscountRevision)
 	in.Algorithm = service.DiscountCurveLinear
 	_, err = db.Exec(`UPDATE groups SET rate_multiplier=.90 WHERE id=$1`, group.ID)
 	require.NoError(t, err)
@@ -133,6 +146,13 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, .80, *read()[0].rate(), "luna account above group rate is excluded from the floor")
 	require.Equal(t, .80, *read()[0].Groups[0].Floor)
+	_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',.90) WHERE id=$1`, luna.ID)
+	require.NoError(t, err)
+	equal := read()[0].Groups[0]
+	require.Equal(t, .90, *equal.Floor, "equal cost remains in a mixed pool")
+	require.Nil(t, equal.Rate)
+	_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',1.5) WHERE id=$1`, luna.ID)
+	require.NoError(t, err)
 	for _, cost := range []float64{0, .9, 1.2} {
 		_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',$1::numeric) WHERE id=$2`, cost, account.ID)
 		require.NoError(t, err)
@@ -142,7 +162,7 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	require.Len(t, read(), 1)
 	in.MinSpend = "1.00000001"
 	require.Empty(t, read())
-	// Ranking aggregates proven debits across groups; rates land per spent group.
+	// Rank by total recorded cost, independently of settlement.
 	in.TopN = 40
 	in.MinSpend = "1"
 	in.MarginReductionBPS = 1000
@@ -177,5 +197,53 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	require.Equal(t, group2.ID, top.Groups[1].GroupID)
 	require.Equal(t, .12, *top.Groups[1].Floor)
 	require.NotNil(t, top.Groups[1].Rate)
-	require.Less(t, *top.Groups[1].Rate, .17)
+	require.Equal(t, .1632, *top.Groups[1].Rate)
+	in.GroupMarginBPS = map[int64]int{group.ID: 0, group2.ID: 10000}
+	custom := read()[0]
+	require.Equal(t, top.UserID, custom.UserID)
+	require.Nil(t, custom.Groups[0].Rate)
+	require.Equal(t, 100., custom.Groups[1].Reduction)
+	require.Equal(t, .12, *custom.Groups[1].Rate)
+	require.Equal(t, 1., *custom.Groups[1].Minimum)
+	require.Equal(t, 1., *custom.Groups[1].Maximum)
+	delete(in.GroupMarginBPS, group2.ID)
+	require.Equal(t, .1632, *read()[0].Groups[1].Rate)
+
+	// Only a published revision changes billing. The scheduled refresh must be idempotent.
+	_, err = db.Exec(`UPDATE usage_logs SET created_at=now()-interval '24 hours' WHERE user_id=$1`, whale.ID)
+	require.NoError(t, err)
+	updated.UsageDiscountPreviewInput = in
+	approved, err := repo.SaveDiscountDraft(ctx, updated)
+	require.NoError(t, err)
+	enabled := true
+	action := &service.DiscountAction{Enabled: &enabled, DraftRevision: approved.Revision}
+	live, err := repo.PublishDiscount(ctx, action)
+	require.NoError(t, err)
+	require.True(t, live.Enabled)
+	require.NotNil(t, live.StartsAt)
+	require.NotNil(t, live.EndsAt)
+	_, err = repo.PublishDiscount(ctx, action)
+	require.ErrorIs(t, err, service.ErrDiscountRevision)
+	lookup := func(at time.Time) float64 {
+		rate, e := repo.UsageDiscountRate(ctx, whale.ID, group2.ID, at, .17)
+		require.NoError(t, e)
+		return rate
+	}
+	require.Zero(t, lookup(live.StartsAt.Add(-time.Second)))
+	require.Equal(t, .1632, lookup(*live.StartsAt))
+	require.Zero(t, lookup(*live.EndsAt))
+	approved.MinSpend = "1000"
+	_, err = repo.SaveDiscountDraft(ctx, approved)
+	require.NoError(t, err)
+	stillLive, err := repo.PublishDiscount(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, live, stillLive)
+	require.Equal(t, .1632, lookup(*live.StartsAt))
+	enabled = false
+	action.Revision = live.Revision
+	stopped, err := repo.PublishDiscount(ctx, action)
+	require.NoError(t, err)
+	require.False(t, stopped.Enabled)
+	require.Zero(t, lookup(time.Now().Add(time.Second)))
+	require.Equal(t, .1632, lookup(*live.StartsAt))
 }

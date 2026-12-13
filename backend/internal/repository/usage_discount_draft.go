@@ -39,8 +39,12 @@ func (r *usageLogRepository) SaveDiscountDraft(ctx context.Context, draft servic
 		return draft, err
 	}
 	// Create only at revision zero; an update must CAS an existing, matching revision.
-	res, err := r.db.ExecContext(ctx, `INSERT INTO settings(key,value) SELECT $1,$2 WHERE ($3::bigint=0 OR EXISTS(SELECT 1 FROM settings WHERE key=$1))
- ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now() WHERE (settings.value::jsonb->>'revision')::bigint=$3`, discountDraftKey, string(data), expected)
+	var res sql.Result
+	if expected == 0 {
+		res, err = r.db.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at) VALUES($1,$2,now()) ON CONFLICT(key) DO NOTHING`, discountDraftKey, string(data))
+	} else {
+		res, err = r.db.ExecContext(ctx, `UPDATE settings SET value=$2,updated_at=now() WHERE key=$1 AND (value::jsonb->>'revision')::bigint=$3`, discountDraftKey, string(data), expected)
+	}
 	if err != nil {
 		return draft, err
 	}
