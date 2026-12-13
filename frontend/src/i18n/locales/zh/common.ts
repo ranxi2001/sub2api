@@ -76,6 +76,7 @@ export default {
     more: '更多',
     close: '关闭',
     toggleMenu: '切换菜单',
+    yesterdaySiteRank: '昨日消费：全站第 {rank} 名',
     userMenu: '用户菜单',
     userId: '用户 ID',
     copyUserId: '复制用户 ID：{id}',

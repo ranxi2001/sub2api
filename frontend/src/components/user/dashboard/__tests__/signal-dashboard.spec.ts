@@ -78,6 +78,19 @@ beforeEach(() => {
 })
 
 describe('SIGNAL dashboard accounting and access contracts', () => {
+  it('offers yesterday’s rank inline only when a personal snapshot exists', async () => {
+    const wrapper = mount(Actions)
+    const selector = 'button[aria-controls="dashboard-yesterday-rank"]'
+    expect(wrapper.find(selector).exists()).toBe(false)
+    await wrapper.setProps({ hasYesterdayRank: true, rankExpanded: false })
+    expect(wrapper.get(selector).text()).toBe('usageDiscount.viewYesterday')
+    await wrapper.get(selector).trigger('click')
+    expect(wrapper.emitted('toggle-yesterday-rank')).toHaveLength(1)
+    expect(push).not.toHaveBeenCalled()
+    await wrapper.setProps({ rankExpanded: true })
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('true')
+  })
+
   it('keeps balance rounding, actual/standard costs and both cache sums', () => {
     const wrapper = mount(Stats, { props: { stats, balance: 1234.567, isSimple: false } })
     expect(wrapper.find('.signal-metric--balance').text()).toContain('$1,234.57')

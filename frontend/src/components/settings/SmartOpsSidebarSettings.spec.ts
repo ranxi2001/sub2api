@@ -25,9 +25,11 @@ describe('smart operations sidebar settings', () => {
       template: '<form><Panel v-model="hidden"/></form>',
     })
     const wrapper = mount(Harness, { global: setup().global })
-    expect(wrapper.findAll('[role="switch"]')).toHaveLength(13)
-    expect(wrapper.findAll('[role="switch"][aria-checked="true"]')).toHaveLength(8)
-    expect(wrapper.text()).toContain('已选择 8 / 13 个入口')
+    const total = SMART_OPS_MENU_ITEMS.length
+    const visible = SMART_OPS_MENU_ITEMS.filter(item => !wrapper.vm.hidden.includes(item.path)).length
+    expect(wrapper.findAll('[role="switch"]')).toHaveLength(total)
+    expect(wrapper.findAll('[role="switch"][aria-checked="true"]')).toHaveLength(visible)
+    expect(wrapper.text()).toContain(`已选择 ${visible} / ${total} 个入口`)
     expect(wrapper.findAll('button').every(button => button.attributes('type') === 'button')).toBe(true)
     expect(wrapper.get('#smart-ops-sidebar-overview').attributes('aria-checked')).toBe('false')
     await wrapper.get('#smart-ops-sidebar-overview').trigger('click')
@@ -53,7 +55,7 @@ describe('smart operations sidebar settings', () => {
   it.each(['zh', 'en'])('renders translated labels and scope explanation in %s', locale => {
     const wrapper = mount(Panel, { props: { modelValue: [] }, global: setup(locale).global })
     expect(wrapper.text()).not.toMatch(/admin\.settings\.|\.title\b/)
-    expect(wrapper.text()).toContain('13')
+    expect(wrapper.text()).toContain(String(SMART_OPS_MENU_ITEMS.length))
   })
   it('shares its new notice ID and keeps dismissals across refresh without hiding future notices', async () => {
     const { pinia, global } = setup()

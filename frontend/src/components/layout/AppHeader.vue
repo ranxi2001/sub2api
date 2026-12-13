@@ -184,6 +184,11 @@
                   {{ t('nav.apiKeys') }}
                 </router-link>
 
+                <div v-if="yesterdaySiteRank" class="dropdown-item" data-testid="yesterday-site-rank">
+                  <Icon name="trophy" size="sm" aria-hidden="true" />
+                  <span>{{ t('common.yesterdaySiteRank', { rank: yesterdaySiteRank.rank }) }}</span>
+                </div>
+
                 <a
                   v-if="authStore.isAdmin"
                   href="https://github.com/Wei-Shaw/sub2api"
@@ -282,6 +287,7 @@ import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMi
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { useClipboard } from '@/composables/useClipboard'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { sanitizeUrl } from '@/utils/url'
@@ -299,8 +305,18 @@ const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard } = useClipboard()
 
-const user = computed(() => authStore.user)
 const dropdownOpen = ref(false)
+// Read the same per-user summary as the sidebar. Opening this menu must never run a ranking query.
+const { stats: customerSummary } = useCustomerSummary()
+const beijingCalendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+const yesterdaySiteRank = computed(() => {
+  const entry = customerSummary.value?.yesterday_site_rank
+  if (!dropdownOpen.value || !entry || !Number.isSafeInteger(entry.rank) || entry.rank <= 0) return null
+  const parts = beijingCalendar.formatToParts(Date.now() - 86_400_000)
+  const part = (type: string) => parts.find(p => p.type === type)?.value
+  return entry.day === `${part('year')}-${part('month')}-${part('day')}` ? entry : null
+})
+const user = computed(() => authStore.user)
 const dropdownRef = ref<HTMLElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)
 const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
