@@ -92,6 +92,7 @@ GET	/api/v1/admin/accounts/:id/opencode-go-usage	read	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/:id/opencode-go-usage/auto-refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/:id/opencode-go-usage/refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/:id/pelican-test	write	admin	none	true	true	-
+POST	/api/v1/admin/accounts/:id/persistent-probe	write	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/:id/performance	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/:id/performance/events	read	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/performance/release	write	admin	none	false	true	-

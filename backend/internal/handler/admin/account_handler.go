@@ -1632,6 +1632,28 @@ func (h *AccountHandler) StateProbe(c *gin.Context) {
 	response.Success(c, result)
 }
 
+// PersistentProbe tests the selected model's reasoning capability; no scheduling action follows.
+func (h *AccountHandler) PersistentProbe(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid account ID")
+		return
+	}
+	var req struct {
+		ModelID string `json:"model_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.ModelID) == "" || len(req.ModelID) > 256 {
+		response.BadRequest(c, "A non-empty model_id (up to 256 bytes) is required")
+		return
+	}
+	result, err := h.accountTestService.ProbePersistent(c.Request.Context(), id, req.ModelID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // RecoverState handles unified recovery of recoverable account runtime state.
 // POST /api/v1/admin/accounts/:id/recover-state
 func (h *AccountHandler) RecoverState(c *gin.Context) {
