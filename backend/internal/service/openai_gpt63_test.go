@@ -402,6 +402,68 @@ func TestGPT63NativeResponsesOutbound(t *testing.T) {
 	}
 }
 
+func TestGPT63CodexResponsesNonePlaceholder(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		fields string
+		reject bool
+	}{
+		{"nested", `"reasoning":{"effort":"none","summary":"auto"}`, false},
+		{"flat", `"reasoning_effort":"none","reasoning":{"summary":"auto"}`, false},
+		{"other invalid effort", `"reasoning":{"effort":"none"},"reasoning_effort":"minimal"`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"model":"gpt-6.3-astra","stream":true,"input":"hi","temperature":0.4,` + tc.fields + `}`)
+			request := adaptiveProtocolTestContext("/v1/responses", body)
+			request.Request.Header.Set("User-Agent", "Codex Desktop/1.0")
+			capture := &httpUpstreamRecorder{err: errors.New("capture outbound request")}
+			gateway := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: capture}
+			_, err := gateway.Forward(context.Background(), request, rawChatCompletionsTestAccount(), body)
+			if tc.reject {
+				require.Empty(t, capture.requests)
+				require.ErrorContains(t, err, `reasoning effort "minimal"`)
+				require.Equal(t, http.StatusBadRequest, request.Writer.Status())
+				return
+			}
+			require.NotNil(t, capture.lastReq, "forward error: %v", err)
+			var outbound map[string]any
+			require.NoError(t, json.Unmarshal(capture.lastBody, &outbound))
+			require.Equal(t, map[string]any{"summary": "auto"}, outbound["reasoning"])
+			require.NotContains(t, outbound, "reasoning_effort")
+			require.NotContains(t, outbound, "temperature")
+		})
+	}
+}
+
+func TestGPT63ResponsesExplicitNoneStillRejected(t *testing.T) {
+	for _, route := range []string{"non-Codex relay", "official", "passthrough", "OAuth", "WebSocket"} {
+		t.Run(route, func(t *testing.T) {
+			account := rawChatCompletionsTestAccount()
+			body := []byte(`{"model":"gpt-6.3-astra","input":"hi","reasoning":{"effort":"none"}}`)
+			request := adaptiveProtocolTestContext("/v1/responses", body)
+			request.Request.Header.Set("originator", "codex_app")
+			switch route {
+			case "non-Codex relay":
+				request.Request.Header.Del("originator")
+			case "official":
+				account.Credentials["base_url"] = "https://api.openai.com"
+			case "passthrough":
+				account.Extra = map[string]any{"openai_passthrough": true}
+			case "OAuth":
+				account.Type = AccountTypeOAuth
+			case "WebSocket":
+				SetOpenAIClientTransport(request, OpenAIClientTransportWS)
+			}
+			capture := &httpUpstreamRecorder{err: errors.New("unexpected outbound request")}
+			gateway := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: capture}
+			_, err := gateway.Forward(context.Background(), request, account, body)
+			require.Empty(t, capture.requests)
+			require.ErrorContains(t, err, `reasoning effort "none"`)
+			require.Equal(t, http.StatusBadRequest, request.Writer.Status())
+		})
+	}
+}
+
 func TestGPT63PinnedUpstreamModel(t *testing.T) {
 	const dated = "gpt-6.3-astra-2026-12-11"
 	for _, accountType := range []string{AccountTypeOAuth, AccountTypeAPIKey} {
