@@ -127,7 +127,10 @@ func (s *nativeSearchObservation) observeOpenAI(data []byte, event string) {
 // These are cumulative provider observations, not additive SSE deltas. A
 // positive legacy count can survive an upstream rate limit without a search.
 func (s *nativeSearchObservation) observeQwen(data []byte) {
-	if s == nil || s.platform != PlatformQwen || !(bytes.Contains(data, []byte(`"web_search"`)) || bytes.Contains(data, []byte(`"web_search_requests"`)) || bytes.Contains(data, []byte(`"search"`))) {
+	if s == nil || s.platform != PlatformQwen {
+		return
+	}
+	if !bytes.Contains(data, []byte(`"web_search"`)) && !bytes.Contains(data, []byte(`"web_search_requests"`)) && !bytes.Contains(data, []byte(`"search"`)) {
 		return
 	}
 	root := gjson.ParseBytes(data)
