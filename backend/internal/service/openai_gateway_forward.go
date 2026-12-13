@@ -203,7 +203,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	ctx = withOpenAITransportRoute(ctx, "http", "native", "", "")
 	body = filterDeepSeekRequest(body, account)
-	beginUpstreamResponseModelObservation(c)
+	defer beginNativeSearchObservation(ctx, c, account)()
 	ClearActualOpenAIUpstreamEndpoint(c)
 	// A failed account attempt must not leave a bypass reason on a later BPS response.
 	c.Writer.Header().Del("X-Codex2API-Basispoints-Bypass")
@@ -1520,7 +1520,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			Kind: "retry", Reason: "invalid_encrypted_content",
 			Message: "Upstream rejected encrypted reasoning; retrying once on the same account",
 		})
-		beginUpstreamResponseModelObservation(c)
+		resetNativeSearchAttempt(c, account)
 		logger.LegacyPrintf("service.openai_gateway", "invalid_encrypted_content_same_account_retry account_id=%d", account.ID)
 		return true, nil
 	}
@@ -1683,7 +1683,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 						Kind: "retry", Reason: "encrypted_history_400_omitted",
 						Message: "Eligible historical ciphertext omitted; one same-account recovery scheduled with context loss",
 					})
-					beginUpstreamResponseModelObservation(c)
+					resetNativeSearchAttempt(c, account)
 					continue
 				}
 				// The explicit error code takes precedence over arbitrary message
