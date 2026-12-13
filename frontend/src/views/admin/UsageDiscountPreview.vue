@@ -10,7 +10,6 @@
         <label>{{ t('usageDiscount.top') }}<input v-model.number="topN" :disabled="draftBusy || saving" type="number" min="1" max="100" required class="input mt-1" /></label>
         <label>{{ t('usageDiscount.cap') }}<input v-model.number="cap" :disabled="draftBusy || saving" type="number" min="0.01" max="10" step="0.01" required class="input mt-1" /></label>
         <label>{{ t('usageDiscount.algorithm') }}<select v-model="algorithm" class="input mt-1" :disabled="draftBusy || saving"><option value="reciprocal">{{ t('usageDiscount.reciprocal') }}</option><option value="linear">{{ t('usageDiscount.linear') }}</option></select></label>
-        <label>{{ t('usageDiscount.margin') }}<input v-model.number="margin" :disabled="draftBusy || saving" type="number" min="0.01" max="100" step="0.01" required class="input mt-1" /></label>
         <button class="btn btn-secondary" type="button" :disabled="!draft || draftBusy || saving || !minSpend || !groupId" @click="saveDraft">{{ t('usageDiscount.saveDraft') }}</button>
         <button class="btn btn-primary" :disabled="busy || draftBusy || saving || !groupId">{{ t(busy ? 'usageDiscount.loading' : 'usageDiscount.preview') }}</button>
       </form>
@@ -21,7 +20,6 @@
     <section v-if="report" class="card mt-5 space-y-3 p-5" aria-live="polite">
       <h2 class="text-lg font-semibold">{{ report.day }} · {{ t('usageDiscount.receipts') }}</h2>
       <p class="text-sm">{{ t('usageDiscount.metrics', {group: report.group_id, paid: report.paid, pending: report.pending, missing: report.unproven, known: report.known_costs, total: report.accounts}) }}</p>
-      <p class="text-sm">{{ t('usageDiscount.roomSummary', { room: displayRate(report.headroom) }) }}</p>
       <p class="text-sm">{{ t('usageDiscount.costSummary', { floor: displayRate(report.known_costs === report.accounts ? report.configured_floor : null), first: displayRate(report.rows.find(row => row.rank === 1)?.estimated_rate ?? null) }) }}</p>
       <p class="text-sm text-gray-500">{{ t('usageDiscount.caveat') }}</p>
       <DataTable :columns="columns" :data="report.rows" row-key="user_id">
@@ -54,7 +52,7 @@ interface PreviewRow {
   rank: number
   user_id: number
   spent: number
-  target_percent: number
+  margin_reduction_percent: number
   manual_rate: number | null
   estimated_rate: number | null
 }
@@ -64,7 +62,6 @@ interface Report {
   paid: number
   pending: number
   unproven: number
-  headroom: number | null
   configured_floor: number | null
   known_costs: number
   accounts: number
@@ -76,20 +73,19 @@ const minSpend = ref('')
 const topN = ref(40)
 const cap = ref(10)
 const algorithm = ref<'reciprocal' | 'linear'>('reciprocal')
-const margin = ref(100)
-interface Draft { group_id:number; revision:number; top_n:number; min_spend:string; max_bps:number; margin_bps:number; algorithm:'reciprocal'|'linear' }
+interface Draft { group_id:number; revision:number; top_n:number; min_spend:string; margin_reduction_bps:number; algorithm:'reciprocal'|'linear' }
 const saving = ref(false)
 const saveState = ref<''|'draftSaved'|'draftFailed'>('')
 const { data: draft, loading: draftBusy, error: draftError, load: loadDraft, reset: resetDraft } = useDashboardRequest(async signal =>
   (await apiClient.get<Draft>(`/admin/usage/discount-drafts/${groupId.value}`, {signal})).data)
 watch(groupId, id => {
-  resetDraft(); saveState.value = ''; minSpend.value = ''; topN.value = 40; cap.value = 10; margin.value = 100; algorithm.value = 'reciprocal'
+  resetDraft(); saveState.value = ''; minSpend.value = ''; topN.value = 40; cap.value = 10; algorithm.value = 'reciprocal'
   if (id) void loadDraft(true)
 })
 watch(draft, loaded => {
   if (!loaded || groupId.value !== loaded.group_id) return
-  minSpend.value = loaded.min_spend; topN.value = loaded.top_n; cap.value = loaded.max_bps / 100
-  margin.value = loaded.margin_bps / 100; algorithm.value = loaded.algorithm
+  minSpend.value = loaded.min_spend; topN.value = loaded.top_n; cap.value = loaded.margin_reduction_bps / 100
+  algorithm.value = loaded.algorithm
 })
 async function saveDraft(event: MouseEvent) {
   if (!draft.value || saving.value || !(event.currentTarget as HTMLButtonElement).form?.reportValidity()) return
@@ -104,7 +100,7 @@ const columns = computed<Column[]>(() => [
   { key: 'rank', label: t('usageDiscount.rank') },
   { key: 'user_id', label: t('usageDiscount.user'), formatter: (id) => `#${id}` },
   { key: 'spent', label: t('usageDiscount.spend') },
-  { key: 'target_percent', label: t('usageDiscount.discount'), formatter: (percent) => `${percent}%` },
+  { key: 'margin_reduction_percent', label: t('usageDiscount.discount'), formatter: (percent) => `${percent}%` },
   { key: 'manual_rate', label: t('usageDiscount.manual'), formatter: displayRate },
   { key: 'estimated_rate', label: t('usageDiscount.estimate'), formatter: displayRate },
   { key: 'view', label: t('usageDiscount.privateTitle') },
@@ -114,7 +110,7 @@ const { data: groups, error: groupError, load: loadGroups } = useDashboardReques
   (await getAll(undefined, signal)).filter(group => group.subscription_type === 'standard'))
 onMounted(() => loadGroups())
 
-const previewParams = () => ({ group_id: groupId.value, min_spend: minSpend.value, top_n: topN.value, max_bps: Math.round(cap.value * 100), algorithm: algorithm.value, margin_bps: Math.round(margin.value * 100) })
+const previewParams = () => ({ group_id: groupId.value, min_spend: minSpend.value, top_n: topN.value, margin_reduction_bps: Math.round(cap.value * 100), algorithm: algorithm.value })
 async function fetchPreview<T>(signal: AbortSignal, viewer?: number) {
   const { data } = await apiClient.get<T>('/admin/usage/discount-preview', {
     params: { ...previewParams(), viewer_id: viewer }, signal, timeout: 30000,
@@ -127,5 +123,5 @@ const viewer = ref(0)
 const { data: privateRank, load: loadPrivate, reset: resetPrivate, error: privateError } = useDashboardRequest(signal => fetchPreview<PrivateUsageRank | null>(signal, viewer.value))
 function showPrivate(id: number) { viewer.value = id; return loadPrivate(true) }
 function preview() { resetPrivate(); return load(true) }
-watch([groupId, minSpend, topN, cap, algorithm, margin], () => { reset(); resetPrivate() })
+watch([groupId, minSpend, topN, cap, algorithm], () => { reset(); resetPrivate() })
 </script>

@@ -16,19 +16,18 @@ const DiscountCurveReciprocal = "reciprocal"
 const DiscountCurveLinear = "linear"
 
 type UsageDiscountPreviewInput struct {
-	GroupID   int64  `json:"group_id"`
-	MinSpend  string `json:"min_spend"`
-	TopN      int    `json:"top_n"`
-	MaxBPS    int    `json:"max_bps"`
-	Algorithm string `json:"algorithm"`
-	MarginBPS int    `json:"margin_bps"`
+	GroupID            int64  `json:"group_id"`
+	MinSpend           string `json:"min_spend"`
+	TopN               int    `json:"top_n"`
+	MarginReductionBPS int    `json:"margin_reduction_bps"`
+	Algorithm          string `json:"algorithm"`
 }
 
 func DefaultDiscountDraft(id int64) DiscountDraft {
-	return DiscountDraft{UsageDiscountPreviewInput: UsageDiscountPreviewInput{GroupID: id, TopN: 40, MaxBPS: 1000, MarginBPS: 10000, Algorithm: DiscountCurveReciprocal}}
+	return DiscountDraft{UsageDiscountPreviewInput: UsageDiscountPreviewInput{GroupID: id, TopN: 40, MarginReductionBPS: 1000, Algorithm: DiscountCurveReciprocal}}
 }
 func (in UsageDiscountPreviewInput) Valid() bool {
-	return in.GroupID > 0 && in.TopN >= 1 && in.TopN <= 100 && in.MaxBPS >= 1 && in.MaxBPS <= 1000 && discountThreshold.MatchString(in.MinSpend) && in.MarginBPS >= 1 && in.MarginBPS <= 10000 && (in.Algorithm == DiscountCurveReciprocal || in.Algorithm == DiscountCurveLinear)
+	return in.GroupID > 0 && in.TopN >= 1 && in.TopN <= 100 && in.MarginReductionBPS >= 1 && in.MarginReductionBPS <= 1000 && discountThreshold.MatchString(in.MinSpend) && (in.Algorithm == DiscountCurveReciprocal || in.Algorithm == DiscountCurveLinear)
 }
 
 type DiscountDraft struct {

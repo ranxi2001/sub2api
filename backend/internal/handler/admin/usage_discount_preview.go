@@ -26,9 +26,16 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 	}
 	id, _ := strconv.ParseInt(c.Query("group_id"), 10, 64)
 	n, _ := strconv.Atoi(c.DefaultQuery("top_n", "40"))
-	bps, _ := strconv.Atoi(c.DefaultQuery("max_bps", "1000"))
-	margin, _ := strconv.Atoi(c.DefaultQuery("margin_bps", "10000"))
-	in := service.UsageDiscountPreviewInput{Algorithm: c.DefaultQuery("algorithm", service.DiscountCurveReciprocal), MarginBPS: margin, GroupID: id, MinSpend: c.Query("min_spend"), TopN: n, MaxBPS: bps}
+	if _, old := c.Request.URL.Query()["max_bps"]; old {
+		response.BadRequest(c, "Use margin_reduction_bps, not price discount basis points")
+		return
+	}
+	if _, old := c.Request.URL.Query()["margin_bps"]; old {
+		response.BadRequest(c, "Margin allocation is not a gross-margin reduction")
+		return
+	}
+	bps, _ := strconv.Atoi(c.DefaultQuery("margin_reduction_bps", "1000"))
+	in := service.UsageDiscountPreviewInput{Algorithm: c.DefaultQuery("algorithm", service.DiscountCurveReciprocal), GroupID: id, MinSpend: c.Query("min_spend"), TopN: n, MarginReductionBPS: bps}
 	if !in.Valid() {
 		response.BadRequest(c, "Invalid group, minimum spend, top N or maximum discount")
 		return

@@ -9,7 +9,9 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-func discountDraftKey(id int64) string { return fmt.Sprintf("usage_discount_draft_v1:%d", id) }
+func discountDraftKey(id int64) string {
+	return fmt.Sprintf("usage_discount_gross_margin_draft_v2:%d", id)
+}
 func (r *usageLogRepository) LoadDiscountDraft(ctx context.Context, id int64) (service.DiscountDraft, error) {
 	draft := service.DefaultDiscountDraft(id)
 	var data sql.NullString

@@ -48,22 +48,27 @@ WITH target AS (
     CASE WHEN (a.extra->>'cost_multiplier')::numeric BETWEEN 0 AND 1000000 THEN (a.extra->>'cost_multiplier')::numeric END END AS c
   FROM account_groups ag JOIN accounts a ON a.id=ag.account_id AND a.deleted_at IS NULL WHERE ag.group_id=$3
  ) bindings
-), budget AS (
- SELECT g.id, g.g, CASE WHEN c.accounts>0 AND c.known=c.accounts AND c.estimate<g.g THEN
- least((g.g-c.estimate)*$8::numeric/10000,g.g*$6::numeric/10000) END AS room
+), pricing_basis AS (
+ SELECT g.id,g.g, CASE WHEN c.accounts>0 AND c.known=c.accounts AND c.estimate>0 AND c.estimate<g.g THEN c.estimate END AS cost
  FROM target g CROSS JOIN costs c
+), price_inputs AS (
+ -- With d = ($6 / 10000) * num/den, the unrounded price is G*F / (F+(G-F)*d).
+ SELECT f.*, b.g, m.rate_multiplier AS manual, b.g*b.cost*10000*den AS numerator,
+   b.cost*10000*den+(b.g-b.cost)*$6::numeric*num AS denominator
+ FROM fractions f CROSS JOIN pricing_basis b
+ LEFT JOIN user_group_rate_multipliers m ON m.group_id=b.id AND m.user_id=f.user_id
 ), prices AS (
- SELECT f.*, g.g, m.rate_multiplier AS manual, g.g-div(g.room*10000*num,den)/10000 AS candidate
- FROM fractions f CROSS JOIN budget g
- LEFT JOIN user_group_rate_multipliers m ON m.group_id=g.id AND m.user_id=f.user_id
+ -- Exact ceiling of the rational quote; do not round the margin or intermediate division.
+ SELECT p.*, (div(numerator*10000,denominator)+CASE WHEN mod(numerator*10000,denominator)>0 THEN 1 ELSE 0 END)/10000 AS candidate
+ FROM price_inputs p
 )
 SELECT jsonb_build_object('as_of',statement_timestamp(),'day',($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date,
- 'group_id',g.id,'group_rate',g.g,'min_spend',$4::numeric,'top_n',$5::int,'max_bps',$6::int,'algorithm',$7::text,'margin_bps',$8::int,'headroom',b.room,
+ 'group_id',g.id,'group_rate',g.g,'min_spend',$4::numeric,'top_n',$5::int,'margin_reduction_bps',$6::int,'algorithm',$7::text,'pricing_basis','sales_gross_margin_rate_v2',
  'can_publish',false,'basis','gross_personal_wallet_debits','accounts',c.accounts,'known_costs',c.known,'configured_floor',c.estimate,
  'samples',coalesce(sum(s.samples),0),'paid',coalesce(sum(s.paid),0),'pending',coalesce(sum(s.pending),0),
  'unproven',coalesce(sum(s.unproven),0),'payers',count(s.spent),'spent',coalesce(sum(s.spent),0),
  'distribution',coalesce((SELECT jsonb_agg(jsonb_build_object('bucket',bucket,'members',members,'weight',weight) ORDER BY bucket) FROM distribution),'[]'::jsonb),
  'rows',coalesce((SELECT jsonb_agg(jsonb_build_object('rank',r,'user_id',user_id,'spent',spent,'bucket',bucket,'tie_end',tie_end,
- 'target_percent',round($6::numeric*num/(100*den),4),'manual_rate',manual,'estimated_rate',
+ 'margin_reduction_percent',round($6::numeric*num/(100*den),4),'manual_rate',manual,'estimated_rate',
  CASE WHEN candidate<g AND candidate<coalesce(manual,g) THEN candidate END) ORDER BY r) FROM prices),'[]'::jsonb))
-FROM target g CROSS JOIN costs c CROSS JOIN budget b LEFT JOIN spend s ON true GROUP BY g.id,g.g,c.accounts,c.known,c.estimate,b.room
+FROM target g CROSS JOIN costs c LEFT JOIN spend s ON true GROUP BY g.id,g.g,c.accounts,c.known,c.estimate

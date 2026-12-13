@@ -17,7 +17,7 @@ type previewRank struct {
 	Rank   int
 	UserID int64    `json:"user_id"`
 	Rate   *float64 `json:"estimated_rate"`
-	Target float64  `json:"target_percent"`
+	Target float64  `json:"margin_reduction_percent"`
 }
 
 func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
@@ -42,7 +42,7 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 		_, err = db.Exec(`INSERT INTO usage_billing_quotes(request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,debited_user_id,wallet_debit) VALUES($1,$2,'fixture',9,9,$3,1)`, request, key.ID, user.ID)
 		require.NoError(t, err)
 	}
-	in := service.UsageDiscountPreviewInput{GroupID: group.ID, MinSpend: "1", TopN: 40, MaxBPS: 1000, MarginBPS: 10000, Algorithm: service.DiscountCurveReciprocal}
+	in := service.UsageDiscountPreviewInput{GroupID: group.ID, MinSpend: "1", TopN: 40, MarginReductionBPS: 1000, Algorithm: service.DiscountCurveReciprocal}
 	read := func() []previewRank {
 		data, e := (&usageLogRepository{db: db}).ReadDiscountPreview(ctx, now.Add(-time.Hour), now.Add(time.Hour), in)
 		require.NoError(t, e)
@@ -61,14 +61,15 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	require.Equal(t, 10., rows[0].Target)
 	require.Equal(t, 5., rows[4].Target)
 	require.Equal(t, 1., rows[39].Target)
-	require.Equal(t, 0.114, *rows[4].Rate)
+	require.Equal(t, .1143, *rows[0].Rate)
+	require.Equal(t, .1171, *rows[4].Rate)
 	require.Less(t, rows[3].UserID, rows[4].UserID)
 	_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',0.115) WHERE id=$1`, account.ID)
 	require.NoError(t, err)
-	require.Equal(t, .1175, *read()[4].Rate)
-	in.MarginBPS = 5000
-	require.Equal(t, .1188, *read()[4].Rate)
-	in.MarginBPS = 10000
+	require.Equal(t, .1198, *read()[4].Rate)
+	in.MarginReductionBPS = 500
+	require.Equal(t, .1199, *read()[4].Rate)
+	in.MarginReductionBPS = 1000
 	in.Algorithm = service.DiscountCurveLinear
 	require.Equal(t, 8.75, read()[1].Target)
 	require.Equal(t, 5., read()[4].Target)
@@ -76,7 +77,7 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	in.Algorithm = service.DiscountCurveReciprocal
 	_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',0.1079) WHERE id=$1`, account.ID)
 	require.NoError(t, err)
-	require.Equal(t, .114, *read()[4].Rate, "admitted costs must not change the price")
+	require.Equal(t, .1194, *read()[4].Rate)
 	_, err = db.Exec(`INSERT INTO user_group_rate_multipliers(user_id,group_id,rate_multiplier) VALUES($1,$2,.1)`, rows[4].UserID, group.ID)
 	require.NoError(t, err)
 	require.Nil(t, read()[4].Rate)
@@ -96,6 +97,19 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, saved, loaded)
 	in.Algorithm = service.DiscountCurveLinear
+	_, err = db.Exec(`UPDATE groups SET rate_multiplier=.90 WHERE id=$1`, group.ID)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',.80) WHERE id=$1`, account.ID)
+	require.NoError(t, err)
+	for _, curve := range []string{service.DiscountCurveLinear, service.DiscountCurveReciprocal} {
+		in.Algorithm = curve
+		require.Equal(t, .8889, *read()[0].Rate)
+	}
+	for _, cost := range []float64{0, .9, 1.2} {
+		_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',$1::numeric) WHERE id=$2`, cost, account.ID)
+		require.NoError(t, err)
+		require.Nil(t, read()[0].Rate)
+	}
 	in.TopN = 1
 	require.Len(t, read(), 1)
 	in.MinSpend = "1.00000001"
