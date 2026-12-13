@@ -142,6 +142,7 @@ func (s *nativeSearchObservation) observeQwen(data []byte) {
 		}
 	}
 }
+
 func (s *nativeSearchObservation) readCounter(v gjson.Result, request bool) {
 	if v.Type != gjson.Number {
 		return
@@ -151,10 +152,14 @@ func (s *nativeSearchObservation) readCounter(v gjson.Result, request bool) {
 		return
 	}
 	if request {
-		s.requests = max(s.requests, n)
+		if n > s.requests {
+			s.requests = n
+		}
 		s.hasRequests = true
 	} else {
-		s.intent = max(s.intent, n)
+		if n > s.intent {
+			s.intent = n
+		}
 		s.hasIntent = true
 	}
 }
@@ -179,11 +184,13 @@ func setNativeGeminiSearchModel(c *gin.Context, model string) {
 		o.search.family = geminiSearchFamily(model)
 	}
 }
+
 func observeNativeGeminiSearch(c *gin.Context, data []byte) {
 	if o := upstreamResponseModelObserverFromContext(c); o != nil {
 		o.search.observeGemini(data)
 	}
 }
+
 func (s *nativeSearchObservation) observeGemini(data []byte) {
 	if s == nil || s.platform != PlatformGemini || !bytes.Contains(data, []byte(`"groundingMetadata"`)) {
 		return
@@ -263,6 +270,7 @@ func (s *nativeSearchObservation) measures() []nativeSearchMeasure {
 	}
 	return nil
 }
+
 func (s *nativeSearchObservation) emit(ctx context.Context) {
 	for _, m := range s.measures() {
 		logger.FromContext(ctx).Info("native search observation", zap.String("component", "gateway.native_search_observation"), zap.String("platform", s.platform), zap.Int64("account_id", s.accountID), zap.String("tool", "web_search"), zap.String("unit", m.unit), zap.String("evidence", m.evidence), zap.Int64("quantity", m.quantity), zap.Bool("capped", s.capped))
