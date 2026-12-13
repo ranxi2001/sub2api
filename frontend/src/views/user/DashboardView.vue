@@ -12,6 +12,7 @@
         <button class="btn btn-secondary" :disabled="loading" @click="refresh(true)">{{ t('dashboard.retryLoad') }}</button>
       </div>
       <UserDashboardStats v-if="stats" :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="quotas" />
+      <PrivateUsageRankStrip v-for="rank in stats?.usage_discount_ranks ?? []" :key="`${rank.group_id}:${rank.day}`" :snapshot="rank" />
       <div v-if="quotaError" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="quota-error">
         <p>{{ t('dashboard.quotaLoadError') }}</p>
         <button class="btn btn-secondary" :disabled="loadingQuotas" @click="loadQuotas()">{{ t('dashboard.retryLoad') }}</button>
@@ -46,6 +47,7 @@ import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { useDashboardRequest } from '@/composables/useDashboardRequest'
 import { formatDateLocalInput } from '@/utils/format'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import PrivateUsageRankStrip from '@/components/user/dashboard/PrivateUsageRankStrip.vue'
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
 import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'

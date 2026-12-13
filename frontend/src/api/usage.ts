@@ -30,7 +30,15 @@ export interface PlatformDashboardStats {
   today_actual_cost: number
 }
 
+export interface PrivateUsageRank {
+  group_id: number
+  day: string
+  own_spend?: string
+  rows: { rank: number; self: boolean; band?: 'lt_half' | 'half_to_one' | 'one_to_two' | 'two_to_five' | 'five_plus' }[]
+}
+
 export interface UserDashboardStats {
+  usage_discount_ranks?: PrivateUsageRank[]
   total_api_keys: number
   active_api_keys: number
   total_requests: number

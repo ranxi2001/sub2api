@@ -93,6 +93,7 @@ export default {
   profitOps,
   controlledExperiments,
   usageDiscount: {
+    rankSummary: 'Group #{group} · My rank #{rank} · My spend N = {amount} ledger USD', relativeHint: 'Peers are anonymous. Bands are relative to my spend, N.',
     privateTitle: 'Simulated private view', view: 'Preview as viewer', baseline: 'My spend yesterday: N = {n} ledger USD',
     privateNote: 'Only your own amount is shown. Peers have no identifiers, only bands relative to N. Fewer than five ranked payers or no baseline: no peer rows. Not a published benefit.',
     relative: 'Relative spend', mine: 'Me · N',

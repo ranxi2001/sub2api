@@ -93,6 +93,7 @@ export default {
   profitOps,
   controlledExperiments,
   usageDiscount: {
+    rankSummary: '分组 #{group} · 我的排名 #{rank} · 我的消费 N = {amount} 账面 USD', relativeHint: '展开仅展示匿名消费区间，N 是我的消费。',
     privateTitle: '用户隐私视图（模拟）', view: '查看此人视角', baseline: '我的昨日消费：N = {n} 账面 USD',
     privateNote: '仅展示本人金额。其他人不显示身份，只显示相对 N 的区间；不足 5 名或本人没有可用基准时不展示他人。此预览不是已发放权益。',
     relative: '相对消费', mine: '我 · N',

@@ -24,9 +24,8 @@
     </section>
     <section v-if="privateRank" class="card mt-5 space-y-2 p-5" aria-live="polite">
       <h2 class="text-lg font-semibold">{{ t('usageDiscount.privateTitle') }}</h2>
-      <p v-if="privateRank.own_spend != null">{{ t('usageDiscount.baseline', { n: privateRank.own_spend }) }}</p>
       <p class="text-sm text-gray-500">{{ t('usageDiscount.privateNote') }}</p>
-      <DataTable :data="privateRank.rows" :columns="privateColumns" row-key="rank" />
+      <PrivateUsageRankStrip :snapshot="privateRank" />
     </section>
     <p v-if="privateError" role="alert">{{ t('usageDiscount.error') }}</p>
   </AppLayout>
@@ -38,6 +37,8 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
 import { apiClient } from '@/api/client'
 import { getAll } from '@/api/admin/groups'
+import type { PrivateUsageRank } from '@/api/usage'
+import PrivateUsageRankStrip from '@/components/user/dashboard/PrivateUsageRankStrip.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import type { Column } from '@/components/common/types'
 import { useDashboardRequest } from '@/composables/useDashboardRequest'
@@ -88,13 +89,9 @@ async function fetchPreview<T>(signal: AbortSignal, viewer?: number) {
   return data
 }
 const { data: report, error, loading: busy, load, reset } = useDashboardRequest(signal => fetchPreview<Report>(signal))
-interface PrivateRank { own_spend?: string; rows: { rank: number; self: boolean; band?: string }[] }
+
 const viewer = ref(0)
-const { data: privateRank, load: loadPrivate, reset: resetPrivate, error: privateError } = useDashboardRequest(signal => fetchPreview<PrivateRank>(signal, viewer.value))
-const privateColumns = computed<Column[]>(() => [
-  { key: 'rank', label: t('usageDiscount.rank') },
-  { key: 'band', label: t('usageDiscount.relative'), formatter: (_, row) => row.self ? t('usageDiscount.mine') : t(`usageDiscount.bands.${row.band}`) },
-])
+const { data: privateRank, load: loadPrivate, reset: resetPrivate, error: privateError } = useDashboardRequest(signal => fetchPreview<PrivateUsageRank>(signal, viewer.value))
 function showPrivate(id: number) { viewer.value = id; return loadPrivate(true) }
 function preview() { resetPrivate(); return load(true) }
 watch([groupId, minSpend, topN, cap], () => { reset(); resetPrivate() })

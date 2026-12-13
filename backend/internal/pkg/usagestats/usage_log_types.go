@@ -222,6 +222,8 @@ type APIKeyDailyUsagePoint struct {
 
 // UserDashboardStats 用户仪表盘统计
 type UserDashboardStats struct {
+	// Only populated from a published snapshot, never from an admin simulation.
+	UsageDiscountRanks []PrivateUsageRank `json:"usage_discount_ranks,omitempty"`
 	// API Key 统计
 	TotalAPIKeys  int64 `json:"total_api_keys"`
 	ActiveAPIKeys int64 `json:"active_api_keys"`
@@ -392,4 +394,16 @@ type AccountUsageStatsResponse struct {
 	Models            []ModelStat           `json:"models"`
 	Endpoints         []EndpointStat        `json:"endpoints"`
 	UpstreamEndpoints []EndpointStat        `json:"upstream_endpoints"`
+}
+
+type PrivateUsageRank struct {
+	GroupID  int64                 `json:"group_id"`
+	Day      string                `json:"day"`
+	OwnSpend string                `json:"own_spend,omitempty"`
+	Rows     []PrivateUsageRankRow `json:"rows"`
+}
+type PrivateUsageRankRow struct {
+	Rank int    `json:"rank"`
+	Self bool   `json:"self"`
+	Band string `json:"band,omitempty"`
 }
