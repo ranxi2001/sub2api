@@ -61,6 +61,52 @@ func TestOpenAIResponsesUsageReportsConfigurationUpdateEffort(t *testing.T) {
 	require.Equal(t, "high", *log.ReasoningEffort)
 }
 
+func TestGPT63CodexResponsesKeyEffortPolicy(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	for _, tc := range []struct {
+		name, fixed, fields string
+		wantStatus          int
+	}{
+		{"fixed none with omitted client effort", "none", "", http.StatusBadRequest},
+		{"fixed none overrides client high", "none", `,"reasoning":{"effort":"high"}`, http.StatusBadRequest},
+		{"follow client omits placeholder", "", `,"reasoning":{"effort":"none"}`, http.StatusOK},
+		{"fixed high overrides placeholder", "high", `,"reasoning":{"effort":"none"}`, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := newAstraProCapturedUpstream(&http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"id":"resp_key_effort","object":"response","model":"gpt-6.3-astra","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1}}`)),
+			})
+			account := service.Account{
+				ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Status: service.StatusActive, Schedulable: true, GroupIDs: []int64{3132},
+				Credentials: map[string]any{"api_key": "test-key", "base_url": "https://upstream.example"},
+			}
+			h, _ := newSolToolsFailoverHandler(t, []service.Account{account}, upstream)
+			c, rec := newAstraProFailoverContext(t, `{"model":"`+model+`","input":"hello"`+tc.fields+`}`)
+			c.Request.Header.Set("User-Agent", "Codex Desktop/1.0")
+			key, ok := middleware.GetAPIKeyFromContext(c)
+			require.True(t, ok)
+			key.ReasoningEffort = tc.fixed
+
+			h.Responses(c)
+
+			_, _, bodies := upstream.snapshot()
+			require.Equal(t, tc.wantStatus, rec.Code, rec.Body.String())
+			if tc.wantStatus == http.StatusBadRequest {
+				require.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), `reasoning effort "none"`)
+				require.Empty(t, bodies)
+				return
+			}
+			require.Len(t, bodies, 1)
+			effort := gjson.GetBytes(bodies[0], "reasoning.effort")
+			require.Equal(t, tc.fixed != "", effort.Exists())
+			require.Equal(t, tc.fixed, effort.String())
+		})
+	}
+}
+
 type compatEffortPolicyUpstream struct {
 	service.HTTPUpstream
 	bodies [][]byte

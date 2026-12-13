@@ -214,7 +214,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// Codex can send a catalog placeholder of "none". Apply the account's
 	// existing omission policy before GPT-6.3 validates the outbound effort.
 	codexClient := openai.IsCodexOfficialClientByHeaders(c.GetHeader("User-Agent"), c.GetHeader("originator"))
-	filterBeforeValidation := account.IsOpenAIApiKey() && codexClient && GetOpenAIClientTransport(c) != OpenAIClientTransportWS
+	forcedEffort, _ := ctx.Value(apiKeyForcedReasoningEffortContextKey{}).(string)
+	filterBeforeValidation := account.IsOpenAIApiKey() && codexClient && forcedEffort == "" && GetOpenAIClientTransport(c) != OpenAIClientTransportWS
 	if filterBeforeValidation {
 		filtered, err := filterOpenAIResponsesNoneReasoningEffortForAccount(account, body)
 		if err != nil {
