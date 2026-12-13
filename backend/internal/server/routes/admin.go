@@ -536,6 +536,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("/pelican-question", h.Admin.Account.PreparePelicanQuestion)
 		accounts.POST("/:id/pelican-test", h.Admin.Account.PelicanTest)
 		accounts.POST("/:id/modeltrace-test", h.Admin.Account.ModelTraceTest)
+		accounts.POST("/:id/astra-persistent-probe", h.Admin.Account.AstraPersistentProbe)
 		accounts.POST("/:id/state-probe", h.Admin.Account.StateProbe)
 		accounts.POST("/:id/recover-state", h.Admin.Account.RecoverState)
 		accounts.POST("/:id/refresh", h.Admin.Account.Refresh)

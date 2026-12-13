@@ -136,21 +136,10 @@ func (s *OpenAIGatewayService) probeOpenAICodexState(ctx context.Context, accoun
 		return result
 	}
 
-	proxy := openAIAccountProxyURL(account)
-	boundProxy, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo)
-	if err == nil && !required && account.RequireInitialProxy() {
-		// Repositories without the live policy resolver must still validate the
-		// permanent binding instead of trusting an optional proxy snapshot.
-		required = true
-		boundProxy, err = resolveInitialProxy(ctx, account, s.proxyRepo)
-	}
-	if err != nil || (required && strings.TrimSpace(boundProxy) == "") {
+	proxy, err := s.codexProbeProxy(ctx, account)
+	if err != nil {
 		result.fail(OpenAICodexStateFailureAccountError, "账号绑定代理不可用，无法发起探针", "")
 		return result
-	}
-	if required {
-		// Pin both shots to the validated binding; do not borrow a harvest exit.
-		proxy = boundProxy
 	}
 
 	token, authMode, err := s.GetAccessToken(ctx, account)
@@ -170,6 +159,23 @@ func (s *OpenAIGatewayService) probeOpenAICodexState(ctx context.Context, accoun
 		return s.fireOpenAICodexStateShot(ctx, account, token, upstreamModel, proxy, state, cookie)
 	})
 	return result
+}
+
+func (s *OpenAIGatewayService) codexProbeProxy(ctx context.Context, account *Account) (string, error) {
+	bound, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo)
+	if err != nil {
+		return "", err
+	}
+	if required {
+		if strings.TrimSpace(bound) == "" {
+			return "", ErrOAuthInitialProxyUnavailable
+		}
+		return bound, nil
+	}
+	if account.RequireInitialProxy() {
+		return resolveInitialProxy(ctx, account, s.proxyRepo)
+	}
+	return openAIAccountProxyURL(account), nil
 }
 
 // The account probe and gateway borrowing share the same two-shot verdict.

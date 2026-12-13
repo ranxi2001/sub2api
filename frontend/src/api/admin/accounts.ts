@@ -1184,6 +1184,17 @@ export async function probeOpenAICodexState(
   return data
 }
 
+export interface AstraPersistentProbeResult {
+  verdict: 'accepted' | 'rejected' | 'inconclusive'
+  reason?: 'unsupported_account' | 'model_scope' | 'unavailable' | 'proxy' | 'auth' | 'transport' | 'upstream' | 'stream'
+  http_status?: number
+}
+
+export async function probeAstraPersistent(id: number, signal: AbortSignal): Promise<AstraPersistentProbeResult> {
+  const { data } = await apiClient.post<AstraPersistentProbeResult>(`/admin/accounts/${id}/astra-persistent-probe`, undefined, { timeout: 60_000, signal })
+  return data
+}
+
 export async function getOllamaCloudUsageSettings(): Promise<OllamaCloudUsageSettings> {
   const { data } = await apiClient.get<OllamaCloudUsageSettings>('/admin/accounts/ollama-cloud-usage/settings')
   return data

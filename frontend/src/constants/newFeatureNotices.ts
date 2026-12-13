@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
  companyCollaboration: 'company-teams-subsites-20261211',
+  astraPersistentProbe: 'iq-astra-persistent-probe-v1',
   geminiUpstreamProtocols: 'gemini-multiple-upstream-protocols-20261211',
   loadBalancer: 'current-site-load-balancer-controller-v1',
   loadBalancerWorkerManagement: 'load-balancer-web-maintenance-v1',

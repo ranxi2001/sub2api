@@ -1632,6 +1632,21 @@ func (h *AccountHandler) StateProbe(c *gin.Context) {
 	response.Success(c, result)
 }
 
+// AstraPersistentProbe tests only the fixed Astra reasoning capability; no scheduling action follows.
+func (h *AccountHandler) AstraPersistentProbe(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid account ID")
+		return
+	}
+	result, err := h.accountTestService.ProbeAstraPersistent(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // RecoverState handles unified recovery of recoverable account runtime state.
 // POST /api/v1/admin/accounts/:id/recover-state
 func (h *AccountHandler) RecoverState(c *gin.Context) {
