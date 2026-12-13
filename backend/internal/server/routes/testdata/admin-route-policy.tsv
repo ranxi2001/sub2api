@@ -57,7 +57,6 @@ DELETE	/api/v1/admin/accounts/:id	dangerous	admin	none	true	true	accounts.delete
 GET	/api/v1/admin/accounts/:id	read	admin	none	true	true	accounts.read
 PUT	/api/v1/admin/accounts/:id	write	admin	none	true	true	accounts.credentials,accounts.groups,accounts.models.write,accounts.network,accounts.schedule,accounts.status,accounts.update
 POST	/api/v1/admin/accounts/:id/apply-oauth-credentials	secret	admin	none	true	true	-
-POST	/api/v1/admin/accounts/:id/astra-persistent-probe	write	admin	none	true	true	-
 GET	/api/v1/admin/accounts/:id/auth-connections	secret	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/auth-connections	secret	admin	none	false	true	-
 PATCH	/api/v1/admin/accounts/:id/auth-connections/:connection_id	secret	admin	none	false	true	-
@@ -93,6 +92,7 @@ GET	/api/v1/admin/accounts/:id/opencode-go-usage	read	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/:id/opencode-go-usage/auto-refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/:id/opencode-go-usage/refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/:id/pelican-test	write	admin	none	true	true	-
+POST	/api/v1/admin/accounts/:id/persistent-probe	write	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/:id/performance	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/:id/performance/events	read	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/performance/release	write	admin	none	false	true	-

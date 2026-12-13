@@ -1184,14 +1184,15 @@ export async function probeOpenAICodexState(
   return data
 }
 
-export interface AstraPersistentProbeResult {
+export interface PersistentProbeResult {
+  model?: string
   verdict: 'accepted' | 'rejected' | 'inconclusive'
   reason?: 'unsupported_account' | 'model_scope' | 'unavailable' | 'proxy' | 'auth' | 'transport' | 'upstream' | 'stream'
   http_status?: number
 }
 
-export async function probeAstraPersistent(id: number, signal: AbortSignal): Promise<AstraPersistentProbeResult> {
-  const { data } = await apiClient.post<AstraPersistentProbeResult>(`/admin/accounts/${id}/astra-persistent-probe`, undefined, { timeout: 60_000, signal })
+export async function probePersistent(id: number, modelId: string, signal: AbortSignal): Promise<PersistentProbeResult> {
+  const { data } = await apiClient.post<PersistentProbeResult>(`/admin/accounts/${id}/persistent-probe`, { model_id: modelId }, { timeout: 60_000, signal })
   return data
 }
 

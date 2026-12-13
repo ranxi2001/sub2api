@@ -1632,14 +1632,21 @@ func (h *AccountHandler) StateProbe(c *gin.Context) {
 	response.Success(c, result)
 }
 
-// AstraPersistentProbe tests only the fixed Astra reasoning capability; no scheduling action follows.
-func (h *AccountHandler) AstraPersistentProbe(c *gin.Context) {
+// PersistentProbe tests the selected model's reasoning capability; no scheduling action follows.
+func (h *AccountHandler) PersistentProbe(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
 		response.BadRequest(c, "Invalid account ID")
 		return
 	}
-	result, err := h.accountTestService.ProbeAstraPersistent(c.Request.Context(), id)
+	var req struct {
+		ModelID string `json:"model_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.ModelID) == "" || len(req.ModelID) > 256 {
+		response.BadRequest(c, "A non-empty model_id (up to 256 bytes) is required")
+		return
+	}
+	result, err := h.accountTestService.ProbePersistent(c.Request.Context(), id, req.ModelID)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

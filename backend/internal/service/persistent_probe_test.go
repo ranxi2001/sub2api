@@ -10,20 +10,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const persistentRejection = `Unsupported value: 'disabled' is not supported with the 'gpt-6.3-astra' model. Supported values are: 'none', 'low', 'medium', 'high', 'xhigh', and 'max'.`
+const probeFixtureModel = "gpt-6.2-sol"
+const persistentRejection = `Unsupported value: 'disabled' is not supported with the 'gpt-6.2-sol' model. Supported values are: 'none', 'low', 'medium', 'high', 'xhigh', and 'max'.`
 
-func TestAstraPersistentWireAndVerdicts(t *testing.T) {
+func TestPersistentProbeWireAndVerdicts(t *testing.T) {
 	apiError := `{"error":{"param":"reasoning.effort","message":"` + persistentRejection + `"}}`
 	failEvent := `data: {"type":"response.failed","response":` + apiError + `}` + "\n\n"
-	completed := strings.ReplaceAll(stateProbeCompletedStream, "gpt-6-astra", astraPersistentModel)
+	completed := strings.ReplaceAll(stateProbeCompletedStream, "gpt-6-astra", probeFixtureModel)
 	for _, tc := range []struct {
 		name       string
 		status     int
 		body, want string
 	}{
-		{"completed", 200, completed, "accepted"}, {"unsupported", 400, apiError, "rejected"}, {"curly quotes", 422, strings.NewReplacer("'disabled'", "‘disabled’", "'gpt-6.3-astra'", "‘gpt-6.3-astra’").Replace(apiError), "rejected"},
+		{"completed", 200, completed, "accepted"}, {"unsupported", 400, apiError, "rejected"}, {"curly quotes", 422, strings.NewReplacer("'disabled'", "‘disabled’", "'gpt-6.2-sol'", "‘gpt-6.2-sol’").Replace(apiError), "rejected"},
 		{"stream rejected", 200, failEvent, "rejected"}, {"flat stream error", 200, `data: {"type":"error","param":"reasoning.effort","message":"` + persistentRejection + `"}` + "\n\n", "rejected"},
-		{"other field", 400, strings.ReplaceAll(apiError, "reasoning.effort", "verbosity"), "inconclusive"}, {"other model", 400, strings.ReplaceAll(apiError, astraPersistentModel, "gpt-5.6-luna"), "inconclusive"},
+		{"this model with param", 400, strings.ReplaceAll(apiError, "the 'gpt-6.2-sol' model", "this model"), "rejected"},
+		{"this model without param", 400, strings.ReplaceAll(strings.ReplaceAll(apiError, "the 'gpt-6.2-sol' model", "this model"), "reasoning.effort", ""), "inconclusive"},
+		{"other field", 400, strings.ReplaceAll(apiError, "reasoning.effort", "verbosity"), "inconclusive"}, {"other model", 400, strings.ReplaceAll(apiError, probeFixtureModel, "gpt-5.6-luna"), "inconclusive"},
 		{"auth", 401, apiError, "inconclusive"}, {"rate limit", 429, apiError, "inconclusive"}, {"upstream outage", 503, apiError, "inconclusive"}, {"unknown model", 400, `{"error":{"message":"Model not found"}}`, "inconclusive"},
 		{"partial", 200, "data: [DONE]\n\n", "inconclusive"}, {"truncated rejection", 200, strings.TrimSpace(failEvent), "inconclusive"}, {"truncated success", 200, strings.TrimSpace(completed), "inconclusive"},
 		{"quoted in output", 200, `data: {"type":"response.output_text.delta","delta":"` + persistentRejection + `"}` + "\n\n" + completed, "accepted"}, {"other completed model", 200, stateProbeCompletedStream, "inconclusive"},
@@ -32,9 +35,10 @@ func TestAstraPersistentWireAndVerdicts(t *testing.T) {
 			up := &stateProbeUpstream{replies: []stateProbeReply{{status: tc.status, body: tc.body}}}
 			a := stateProbeAccount()
 			svc := AccountTestService{accountRepo: &stateProbeAccountRepo{account: a}, openaiGatewayService: &OpenAIGatewayService{httpUpstream: up}}
-			got, err := svc.ProbeAstraPersistent(t.Context(), a.ID)
+			got, err := svc.ProbePersistent(t.Context(), a.ID, probeFixtureModel)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got.Verdict)
+			require.Equal(t, probeFixtureModel, got.Model)
 			require.Equal(t, tc.status, got.HTTPStatus)
 			require.Len(t, up.calls, 1)
 			var wire struct {
@@ -43,7 +47,7 @@ func TestAstraPersistentWireAndVerdicts(t *testing.T) {
 				Stream, Store bool
 			}
 			require.NoError(t, json.Unmarshal([]byte(up.calls[0].body), &wire))
-			require.Equal(t, astraPersistentModel, wire.Model)
+			require.Equal(t, probeFixtureModel, wire.Model)
 			require.Equal(t, "disabled", wire.Reasoning.Effort)
 			require.True(t, wire.Stream)
 			require.False(t, wire.Store)
@@ -54,14 +58,14 @@ func TestAstraPersistentWireAndVerdicts(t *testing.T) {
 	}
 }
 
-func TestAstraPersistentSkipsIneligibleTargets(t *testing.T) {
+func TestPersistentProbeSkipsIneligibleTargets(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason string
 		edit         func(*Account)
 	}{
 		{"non OAuth", "unsupported_account", func(a *Account) { a.Type = AccountTypeAPIKey }},
-		{"remapped", "model_scope", func(a *Account) {
-			a.Credentials["model_mapping"] = map[string]any{astraPersistentModel: "gpt-5.6-luna"}
+		{"not allowed", "model_scope", func(a *Account) {
+			a.Credentials["model_mapping"] = map[string]any{"some-other-model": "gpt-5.6-luna"}
 		}},
 		{"missing proxy", "proxy", func(a *Account) { id := int64(8); a.ProxyID = &id }},
 		{"no credentials", "auth", func(a *Account) { delete(a.Credentials, "access_token") }},
@@ -71,24 +75,43 @@ func TestAstraPersistentSkipsIneligibleTargets(t *testing.T) {
 			tc.edit(a)
 			up := &stateProbeUpstream{}
 			svc := OpenAIGatewayService{httpUpstream: up}
-			res := svc.probeAstraPersistent(context.Background(), a)
-			require.Equal(t, inconclusivePersistent(tc.reason, 0), res)
+			res := svc.probePersistent(context.Background(), a, probeFixtureModel)
+			require.Equal(t, "inconclusive", res.Verdict)
+			require.Equal(t, tc.reason, res.Reason)
 			require.Empty(t, up.calls)
 		})
 	}
 }
 
-func TestAstraPersistentSharesAccountProbeGuard(t *testing.T) {
+func TestPersistentProbeSharesAccountProbeGuard(t *testing.T) {
 	a := stateProbeAccount()
 	up := &stateProbeUpstream{replies: []stateProbeReply{{status: http.StatusTooManyRequests}}}
 	svc := AccountTestService{accountRepo: &stateProbeAccountRepo{account: a}, openaiGatewayService: &OpenAIGatewayService{httpUpstream: up}}
 	release, ok := svc.beginOpenAICodexStateProbe(a.ID)
 	require.True(t, ok)
-	_, err := svc.ProbeAstraPersistent(t.Context(), a.ID)
+	_, err := svc.ProbePersistent(t.Context(), a.ID, probeFixtureModel)
 	require.ErrorIs(t, err, ErrOpenAICodexStateProbeBusy)
 	require.Empty(t, up.calls)
 	release()
-	_, err = svc.ProbeAstraPersistent(t.Context(), a.ID)
+	_, err = svc.ProbePersistent(t.Context(), a.ID, probeFixtureModel)
 	require.NoError(t, err)
 	require.Len(t, up.calls, 1)
+}
+
+func TestPersistentProbeUsesEffectiveModelForWireAndRejection(t *testing.T) {
+	for _, model := range []string{"gpt-6.2-sol", "gpt-6.3-astra", "future-codex-model"} {
+		t.Run(model, func(t *testing.T) {
+			a := stateProbeAccount()
+			a.Credentials["model_mapping"] = map[string]any{"test-alias": model}
+			up := &stateProbeUpstream{replies: []stateProbeReply{{status: 400, body: `{"error":{"message":"Unsupported value: 'disabled' is not supported with the '` + model + `' model."}}`}}}
+			svc := OpenAIGatewayService{httpUpstream: up}
+			res := svc.probePersistent(t.Context(), a, "test-alias")
+			require.Equal(t, "rejected", res.Verdict)
+			require.Equal(t, model, res.Model)
+			require.Len(t, up.calls, 1)
+			var wire struct{ Model string }
+			require.NoError(t, json.Unmarshal([]byte(up.calls[0].body), &wire))
+			require.Equal(t, model, wire.Model)
+		})
+	}
 }

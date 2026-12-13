@@ -31,7 +31,7 @@
           >
             {{ t(modeLabels[mode]) }}
           </button>
-          <NewFeatureBadge v-if="mode === 'persistent'" :notice-id="NEW_FEATURE_NOTICES.astraPersistentProbe" :user-id="auth.user?.id" />
+          <NewFeatureBadge v-if="mode === 'persistent'" :notice-id="NEW_FEATURE_NOTICES.persistentProbe" :user-id="auth.user?.id" />
         </template>
       </div>
 
@@ -120,7 +120,7 @@
       </div>
 
       <template v-else-if="testMode === 'persistent'">
-        <AstraPersistentPanel v-if="show && account" :key="account.id" :account-id="account.id" :supported="probeSupported" @running="running = $event" />
+        <PersistentProbePanel v-if="show && account" :key="account.id" v-model:model-id="modelId" :model-options="modelOptions" :account-id="account.id" :supported="probeSupported" @running="running = $event" />
       </template>
       <template v-else-if="testMode === 'modeltrace'">
         <ModelTracePanel v-if="show && account" :key="account.id" v-model:model-id="modelId" :account="account"
@@ -326,7 +326,7 @@ import TestModelSelect from './TestModelSelect.vue'
 import CialloPanel from './CialloPanel.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import AstraPersistentPanel from './AstraPersistentPanel.vue'
+import PersistentProbePanel from './PersistentProbePanel.vue'
 import ModelTracePanel from './ModelTracePanel.vue'
 
 const { t } = useI18n()
