@@ -86,7 +86,9 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, service.DiscountCurveReciprocal, draft.Algorithm)
 	require.Zero(t, draft.Revision)
+	require.Equal(t, 1000, draft.MarginReductionBPS)
 	draft.MinSpend = "1"
+	draft.MarginReductionBPS = 2000
 	draft.Algorithm = service.DiscountCurveLinear
 	saved, err := repo.SaveDiscountDraft(ctx, draft)
 	require.NoError(t, err)
@@ -105,6 +107,10 @@ func TestUsageDiscountPreviewConfirmedDebitsAndCurve(t *testing.T) {
 		in.Algorithm = curve
 		require.Equal(t, .8889, *read()[0].Rate)
 	}
+	in.MarginReductionBPS = loaded.MarginReductionBPS
+	require.Equal(t, .8781, *read()[0].Rate, "saved 20% concession lowers the margin, not the selling price")
+	in.MarginReductionBPS = 10000
+	require.Equal(t, .80, *read()[0].Rate, "full margin concession cannot price below cost")
 	for _, cost := range []float64{0, .9, 1.2} {
 		_, err = db.Exec(`UPDATE accounts SET extra=jsonb_build_object('cost_multiplier',$1::numeric) WHERE id=$2`, cost, account.ID)
 		require.NoError(t, err)

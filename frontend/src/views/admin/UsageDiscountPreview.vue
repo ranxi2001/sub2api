@@ -8,7 +8,7 @@
         <label>{{ t('usageDiscount.group') }}<select v-model="groupId" :disabled="saving" class="input mt-1" required><option value="">—</option><option v-for="g in groups ?? []" :key="g.id" :value="g.id">{{ g.name }}</option></select></label>
         <label>{{ t('usageDiscount.minimum') }}<input v-model="minSpend" :disabled="draftBusy || saving" class="input mt-1" type="text" inputmode="decimal" pattern="(0|[1-9][0-9]{0,9})(\.[0-9]{1,8})?" required /></label>
         <label>{{ t('usageDiscount.top') }}<input v-model.number="topN" :disabled="draftBusy || saving" type="number" min="1" max="100" required class="input mt-1" /></label>
-        <label>{{ t('usageDiscount.cap') }}<input v-model.number="cap" :disabled="draftBusy || saving" type="number" min="0.01" max="10" step="0.01" required class="input mt-1" /></label>
+        <label>{{ t('usageDiscount.cap') }}<input v-model.number="cap" :disabled="draftBusy || saving" type="number" min="0.01" max="100" step="0.01" required class="input mt-1" /></label>
         <label>{{ t('usageDiscount.algorithm') }}<select v-model="algorithm" class="input mt-1" :disabled="draftBusy || saving"><option value="reciprocal">{{ t('usageDiscount.reciprocal') }}</option><option value="linear">{{ t('usageDiscount.linear') }}</option></select></label>
         <button class="btn btn-secondary" type="button" :disabled="!draft || draftBusy || saving || !minSpend || !groupId" @click="saveDraft">{{ t('usageDiscount.saveDraft') }}</button>
         <button class="btn btn-primary" :disabled="busy || draftBusy || saving || !groupId">{{ t(busy ? 'usageDiscount.loading' : 'usageDiscount.preview') }}</button>
@@ -71,7 +71,8 @@ const { t } = useI18n()
 const groupId = ref<number | ''>('')
 const minSpend = ref('')
 const topN = ref(40)
-const cap = ref(10)
+const defaultMarginReductionPercent = 10
+const cap = ref(defaultMarginReductionPercent)
 const algorithm = ref<'reciprocal' | 'linear'>('reciprocal')
 interface Draft { group_id:number; revision:number; top_n:number; min_spend:string; margin_reduction_bps:number; algorithm:'reciprocal'|'linear' }
 const saving = ref(false)
@@ -79,7 +80,7 @@ const saveState = ref<''|'draftSaved'|'draftFailed'>('')
 const { data: draft, loading: draftBusy, error: draftError, load: loadDraft, reset: resetDraft } = useDashboardRequest(async signal =>
   (await apiClient.get<Draft>(`/admin/usage/discount-drafts/${groupId.value}`, {signal})).data)
 watch(groupId, id => {
-  resetDraft(); saveState.value = ''; minSpend.value = ''; topN.value = 40; cap.value = 10; algorithm.value = 'reciprocal'
+  resetDraft(); saveState.value = ''; minSpend.value = ''; topN.value = 40; cap.value = defaultMarginReductionPercent; algorithm.value = 'reciprocal'
   if (id) void loadDraft(true)
 })
 watch(draft, loaded => {

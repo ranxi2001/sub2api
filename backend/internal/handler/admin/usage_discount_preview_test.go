@@ -15,7 +15,7 @@ func TestDiscountPreviewRejectsInvalidAndObserver(t *testing.T) {
 		q        string
 		observer bool
 		status   int
-	}{{"group_id=1", false, 400}, {"group_id=1&min_spend=-1", false, 400}, {"group_id=1&min_spend=0&margin_reduction_bps=1001", false, 400}, {"group_id=1&min_spend=1&top_n=0", false, 400}, {"group_id=1&min_spend=1&algorithm=unknown", false, 400}, {"group_id=1&min_spend=1&margin_bps=10001", false, 400}, {"group_id=1&min_spend=1", true, 403}} {
+	}{{"group_id=1", false, 400}, {"group_id=1&min_spend=-1", false, 400}, {"group_id=1&min_spend=0&margin_reduction_bps=10001", false, 400}, {"group_id=1&min_spend=1&margin_reduction_bps=0", false, 400}, {"group_id=1&min_spend=1&top_n=0", false, 400}, {"group_id=1&min_spend=1&algorithm=unknown", false, 400}, {"group_id=1&min_spend=1&margin_bps=10001", false, 400}, {"group_id=1&min_spend=1", true, 403}} {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest("GET", "/preview?"+tc.q, nil)

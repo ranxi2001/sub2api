@@ -34,7 +34,7 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 		response.BadRequest(c, "Margin allocation is not a gross-margin reduction")
 		return
 	}
-	bps, _ := strconv.Atoi(c.DefaultQuery("margin_reduction_bps", "1000"))
+	bps, _ := strconv.Atoi(c.DefaultQuery("margin_reduction_bps", strconv.Itoa(service.DefaultDiscountMarginReductionBPS)))
 	in := service.UsageDiscountPreviewInput{Algorithm: c.DefaultQuery("algorithm", service.DiscountCurveReciprocal), GroupID: id, MinSpend: c.Query("min_spend"), TopN: n, MarginReductionBPS: bps}
 	if !in.Valid() {
 		response.BadRequest(c, "Invalid group, minimum spend, top N or maximum discount")
