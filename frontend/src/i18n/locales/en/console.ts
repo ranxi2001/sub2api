@@ -93,6 +93,10 @@ export default {
   profitOps,
   controlledExperiments,
   usageDiscount: {
+    privateTitle: 'Simulated private view', view: 'Preview as viewer', baseline: 'My spend yesterday: N = {n} ledger USD',
+    privateNote: 'Only your own amount is shown. Peers have no identifiers, only bands relative to N. Fewer than five ranked payers or no baseline: no peer rows. Not a published benefit.',
+    relative: 'Relative spend', mine: 'Me · N',
+    bands: { lt_half: '< 0.5 × N', half_to_one: '0.5 to <1 × N', one_to_two: '1 to <2 × N', two_to_five: '2 to <5 × N', five_plus: '≥ 5 × N' },
     title: "Usage discounts",
     off: "Disabled · read-only preview",
     scope: "For downstream API resellers, not contract-priced enterprise sites. Simulate yesterday’s personal wallet debits (Beijing time); no grants or billing changes.",

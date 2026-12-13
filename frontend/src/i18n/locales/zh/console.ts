@@ -93,6 +93,10 @@ export default {
   profitOps,
   controlledExperiments,
   usageDiscount: {
+    privateTitle: '用户隐私视图（模拟）', view: '查看此人视角', baseline: '我的昨日消费：N = {n} 账面 USD',
+    privateNote: '仅展示本人金额。其他人不显示身份，只显示相对 N 的区间；不足 5 名或本人没有可用基准时不展示他人。此预览不是已发放权益。',
+    relative: '相对消费', mine: '我 · N',
+    bands: { lt_half: '< 0.5 × N', half_to_one: '0.5 至 <1 × N', one_to_two: '1 至 <2 × N', two_to_five: '2 至 <5 × N', five_plus: '≥ 5 × N' },
     title: "用量优惠",
     off: "未启动 · 只读预览",
     scope: "适合按用量结算的下游中转站，不适合按合同定价的企业站。仅试算昨日个人钱包实扣（北京时间），不会发放优惠或更改账单。",

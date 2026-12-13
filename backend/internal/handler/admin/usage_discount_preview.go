@@ -15,6 +15,15 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 		response.Forbidden(c, "Administrator access required")
 		return
 	}
+	var viewer int64
+	if raw, present := c.GetQuery("viewer_id"); present {
+		var err error
+		viewer, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || viewer <= 0 {
+			response.BadRequest(c, "Invalid simulated viewer")
+			return
+		}
+	}
 	id, _ := strconv.ParseInt(c.Query("group_id"), 10, 64)
 	n, _ := strconv.Atoi(c.DefaultQuery("top_n", "40"))
 	bps, _ := strconv.Atoi(c.DefaultQuery("max_bps", "1000"))
@@ -33,5 +42,14 @@ func (h *UsageHandler) PreviewUsageDiscount(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	if viewer > 0 {
+		projected, err := service.ProjectUsageRank(data, viewer)
+		if err != nil {
+			response.InternalError(c, "Private rank preview unavailable")
+			return
+		}
+		response.Success(c, projected)
+		return
+	}
 	response.Success(c, data)
 }

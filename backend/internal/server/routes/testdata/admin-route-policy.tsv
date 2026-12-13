@@ -758,6 +758,7 @@ GET	/api/v1/admin/usage	read	admin	none	false	true	usage.read
 GET	/api/v1/admin/usage/cleanup-tasks	read	admin	none	false	true	-
 POST	/api/v1/admin/usage/cleanup-tasks	write	admin	none	false	true	-
 POST	/api/v1/admin/usage/cleanup-tasks/:id/cancel	write	admin	none	false	true	-
+GET	/api/v1/admin/usage/discount-preview	read	admin	none	false	true	-
 GET	/api/v1/admin/usage/search-api-keys	read	admin	none	false	true	-
 GET	/api/v1/admin/usage/search-users	read	admin	none	false	true	-
 GET	/api/v1/admin/usage/stats	read	admin	none	false	true	usage.read
