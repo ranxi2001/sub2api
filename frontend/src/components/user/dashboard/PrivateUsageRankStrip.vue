@@ -1,6 +1,6 @@
 <template>
   <section v-if="snapshot.rank > 0" class="card px-4 py-3 text-sm">
-    <p class="font-medium">{{ t('usageDiscount.rankSummary', { group: snapshot.group_id, rank: snapshot.rank }) }}</p>
+    <p class="font-medium">{{ snapshot.group_id ? t('usageDiscount.rankSummary', { group: snapshot.group_id, rank: snapshot.rank }) : t('usageDiscount.siteRankSummary', { rank: snapshot.rank }) }}</p>
     <figure v-if="plot" class="mt-3 max-w-md rounded-lg border border-gray-200 p-3 dark:border-dark-700">
       <figcaption class="flex flex-wrap items-center justify-between gap-1">
         <span>{{ t('usageDiscount.distribution') }}</span>

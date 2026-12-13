@@ -406,7 +406,7 @@ type PrivateRankChart struct {
 
 type PrivateUsageRank struct {
 	Chart   *PrivateRankChart `json:"chart,omitempty"`
-	GroupID int64             `json:"group_id"`
+	GroupID int64             `json:"group_id,omitempty"`
 	Day     string            `json:"day"`
 	Rank    int               `json:"rank"`
 }

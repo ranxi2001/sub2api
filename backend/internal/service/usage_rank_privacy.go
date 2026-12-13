@@ -62,7 +62,6 @@ func ProjectUsageRank(preview json.RawMessage, viewerID int64) (*usagestats.Priv
 	var snapshot struct {
 		Distribution []spendBin `json:"distribution"`
 		Day          string
-		GroupID      int64 `json:"group_id"`
 		Rows         []struct {
 			Rank   int
 			Bucket int   `json:"bucket"`
@@ -75,7 +74,7 @@ func ProjectUsageRank(preview json.RawMessage, viewerID int64) (*usagestats.Priv
 	}
 	for _, row := range snapshot.Rows {
 		if row.UserID == viewerID && row.Rank > 0 {
-			return &usagestats.PrivateUsageRank{Day: snapshot.Day, GroupID: snapshot.GroupID, Rank: row.Rank, Chart: privateRankChart(snapshot.Distribution, row.Bucket, row.TieEnd)}, nil
+			return &usagestats.PrivateUsageRank{Day: snapshot.Day, Rank: row.Rank, Chart: privateRankChart(snapshot.Distribution, row.Bucket, row.TieEnd)}, nil
 		}
 	}
 	return nil, nil

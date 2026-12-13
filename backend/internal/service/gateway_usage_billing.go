@@ -1007,6 +1007,10 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		}
 	}
 
+	if subscription == nil && result.ImageCount == 0 && result.AudioUsage == nil && result.SearchCount == 0 && result.CacheStorageTokenHours == 0 && !result.ProbePenaltyEligible && s.resolver != nil {
+		multiplier = applyUsageDiscount(ctx, s.usageLogRepo, s.cfg, apiKey, user, account, pricingAt, cost, multiplier, func() bool { return s.resolveChannelPricing(ctx, billingModel, apiKey) != nil })
+	}
+
 	// Freeze the penalty before building the deduplicated ledger command. Raw
 	// token components and account procurement costs remain unchanged.
 	if result.ProbePenaltyEligible && account.ProbePenaltyMinimum() > 0 {

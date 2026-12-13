@@ -18,18 +18,24 @@ const DefaultDiscountMarginReductionBPS = 1000 // 10% of the original sales marg
 const maxDiscountMarginReductionBPS = 10000    // At 100% the first-place quote reaches, but never crosses, cost.
 
 type UsageDiscountPreviewInput struct {
-	GroupID            int64  `json:"group_id"`
 	MinSpend           string `json:"min_spend"`
 	TopN               int    `json:"top_n"`
 	MarginReductionBPS int    `json:"margin_reduction_bps"`
 	Algorithm          string `json:"algorithm"`
+	// Absent groups inherit the global cap. Zero explicitly keeps the current price.
+	GroupMarginBPS map[int64]int `json:"group_margin_bps,omitempty"`
 }
 
-func DefaultDiscountDraft(id int64) DiscountDraft {
-	return DiscountDraft{UsageDiscountPreviewInput: UsageDiscountPreviewInput{GroupID: id, TopN: 40, MarginReductionBPS: DefaultDiscountMarginReductionBPS, Algorithm: DiscountCurveReciprocal}}
+func DefaultDiscountDraft() DiscountDraft {
+	return DiscountDraft{UsageDiscountPreviewInput: UsageDiscountPreviewInput{TopN: 40, MarginReductionBPS: DefaultDiscountMarginReductionBPS, Algorithm: DiscountCurveReciprocal}}
 }
 func (in UsageDiscountPreviewInput) Valid() bool {
-	return in.GroupID > 0 && in.TopN >= 1 && in.TopN <= 100 && in.MarginReductionBPS >= 1 && in.MarginReductionBPS <= maxDiscountMarginReductionBPS && discountThreshold.MatchString(in.MinSpend) && (in.Algorithm == DiscountCurveReciprocal || in.Algorithm == DiscountCurveLinear)
+	for id, bps := range in.GroupMarginBPS {
+		if id <= 0 || bps < 0 || bps > maxDiscountMarginReductionBPS {
+			return false
+		}
+	}
+	return in.TopN >= 1 && in.TopN <= 100 && in.MarginReductionBPS >= 1 && in.MarginReductionBPS <= maxDiscountMarginReductionBPS && discountThreshold.MatchString(in.MinSpend) && (in.Algorithm == DiscountCurveReciprocal || in.Algorithm == DiscountCurveLinear)
 }
 
 type DiscountDraft struct {
@@ -40,7 +46,7 @@ type DiscountDraft struct {
 var ErrDiscountRevision = errors.New("discount draft revision conflict")
 
 type discountDraftStore interface {
-	LoadDiscountDraft(context.Context, int64) (DiscountDraft, error)
+	LoadDiscountDraft(context.Context) (DiscountDraft, error)
 	SaveDiscountDraft(context.Context, DiscountDraft) (DiscountDraft, error)
 }
 

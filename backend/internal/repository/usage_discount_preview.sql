@@ -1,25 +1,13 @@
--- One group, one closed Beijing calendar day. This query never issues a grant.
-WITH target AS (
- SELECT id, rate_multiplier AS g, is_exclusive FROM groups
- WHERE id=$3 AND status='active' AND deleted_at IS NULL AND subscription_type='standard'
-), eligible AS (
- SELECT l.user_id, q.wallet_debit AS amount,
-        q.debited_user_id=l.user_id AND q.wallet_debit>0 AS proven,
-        p.id IS NOT NULL AS pending, l.actual_cost>0 AS positive_quote
- FROM target g JOIN usage_logs l ON l.group_id=g.id AND l.created_at >= $1 AND l.created_at < $2
- JOIN users u ON u.id=l.user_id AND u.role='user' AND u.status='active' AND u.deleted_at IS NULL AND u.subsite_id IS NULL
- JOIN api_keys k ON k.id=l.api_key_id AND k.team_id IS NULL
- LEFT JOIN usage_billing_quotes q ON q.request_id=l.request_id AND q.api_key_id=l.api_key_id
- LEFT JOIN billing_balance_settlements p ON p.request_id=l.request_id AND p.api_key_id=l.api_key_id
- WHERE l.billing_type=0 AND l.subscription_id IS NULL AND q.debited_team_id IS NULL
- AND ((NOT g.is_exclusive AND NOT u.restrict_public_groups) OR EXISTS (
-   SELECT 1 FROM user_allowed_groups a WHERE a.user_id=u.id AND a.group_id=g.id))
- AND NOT EXISTS (SELECT 1 FROM agent_usage_settlements s WHERE s.request_id=l.request_id AND s.api_key_id=l.api_key_id AND s.kind='accrual')
+-- Same amount and daily boundary as Usage > User ranking (sort by actual_cost).
+-- Aggregate each usage row once. Invoice timing never changes the ranking.
+WITH group_spend AS (
+ SELECT user_id, group_id, sum(actual_cost) AS spent, count(*) AS requests,
+        min(rate_multiplier) AS min_rate, max(rate_multiplier) AS max_rate
+ FROM usage_logs WHERE created_at >= $1 AND created_at < $2
+ GROUP BY user_id, group_id
 ), spend AS (
- SELECT user_id, sum(amount) FILTER (WHERE proven) AS spent, count(*) AS samples,
-   count(*) FILTER (WHERE proven) AS paid, count(*) FILTER (WHERE pending) AS pending,
-   count(*) FILTER (WHERE positive_quote AND NOT coalesce(proven,false) AND NOT pending) AS unproven
- FROM eligible GROUP BY user_id
+ SELECT user_id, sum(spent) AS spent, sum(requests) AS requests
+ FROM group_spend GROUP BY user_id
 ), population AS (
  SELECT user_id, spent, avg(spent) OVER () AS mean_spend,
         count(*) OVER (ORDER BY spent DESC RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS tie_end
@@ -29,46 +17,75 @@ WITH target AS (
    WHEN spent < 2*mean_spend THEN 2 ELSE 3 END AS bucket FROM population
 ), ranked AS (
  SELECT user_id, spent, bucket, tie_end, row_number() OVER (ORDER BY spent DESC,user_id) AS r
- FROM binned WHERE spent >= $4::numeric ORDER BY spent DESC,user_id LIMIT $5
+ FROM binned WHERE spent >= $3::numeric ORDER BY spent DESC,user_id LIMIT $4
 ), fractions AS (
  -- Both curves share rank 1/5/N weights of 1, 1/2 and 1/10 (N>5).
  SELECT ranked.*,
- CASE WHEN $7::text='linear' THEN (CASE WHEN r<=5 THEN 9-r ELSE 5*($5-5)-4*(r-5) END)
-      WHEN r<=5 THEN 4 ELSE $5-5 END AS num,
- CASE WHEN $7::text='linear' THEN (CASE WHEN r<=5 THEN 8 ELSE 10*($5-5) END)
-      WHEN r<=5 THEN r+3 ELSE 2*(($5-5)+4*(r-5)) END AS den FROM ranked
+ CASE WHEN $6::text='linear' THEN (CASE WHEN r<=5 THEN 9-r ELSE 5*($4-5)-4*(r-5) END)
+      WHEN r<=5 THEN 4 ELSE $4-5 END AS num,
+ CASE WHEN $6::text='linear' THEN (CASE WHEN r<=5 THEN 8 ELSE 10*($4-5) END)
+      WHEN r<=5 THEN r+3 ELSE 2*(($4-5)+4*(r-5)) END AS den FROM ranked
 ), distribution AS (
  -- The curve is illustrative: aggregate nominal rank weights, never grant or procurement data.
  SELECT b.bucket, count(*) AS members, sum(coalesce(round(100.0*f.num/f.den),0)) AS weight
  FROM binned b LEFT JOIN fractions f USING(user_id) GROUP BY b.bucket
 ), costs AS (
- -- Include temporarily paused accounts; never infer procurement cost from the profit fallback.
- SELECT count(*) AS accounts, count(c) AS known, max(c) AS estimate FROM (
-  SELECT CASE WHEN jsonb_typeof(a.extra->'cost_multiplier')='number' THEN
-    CASE WHEN (a.extra->>'cost_multiplier')::numeric BETWEEN 0 AND 1000000 THEN (a.extra->>'cost_multiplier')::numeric END END AS c
-  FROM account_groups ag JOIN accounts a ON a.id=ag.account_id AND a.deleted_at IS NULL WHERE ag.group_id=$3
- ) bindings
+ -- Keep equal-cost accounts. Only above-price accounts are excluded from the estimate.
+ SELECT g.id AS group_id, g.name AS group_name, g.rate_multiplier AS g, g.is_exclusive,
+   coalesce(($7::jsonb ->> g.id::text)::int, $5::int) AS cap,
+   count(b.account_id) AS accounts,
+   count(b.c) AS known,
+   max(b.c) FILTER (WHERE b.c <= g.rate_multiplier) AS estimate
+ FROM groups g
+ LEFT JOIN LATERAL (
+  SELECT a.id AS account_id,
+    CASE WHEN jsonb_typeof(a.extra->'cost_multiplier')='number' THEN
+      CASE WHEN (a.extra->>'cost_multiplier')::numeric BETWEEN 0 AND 1000000 THEN (a.extra->>'cost_multiplier')::numeric END END AS c
+  FROM account_groups ag JOIN accounts a ON a.id=ag.account_id AND a.deleted_at IS NULL WHERE ag.group_id=g.id
+ ) b ON true
+ WHERE g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
+ GROUP BY g.id, g.name, g.rate_multiplier, g.is_exclusive
 ), pricing_basis AS (
- SELECT g.id,g.g, CASE WHEN c.accounts>0 AND c.known=c.accounts AND c.estimate>0 AND c.estimate<g.g THEN c.estimate END AS cost
- FROM target g CROSS JOIN costs c
+ SELECT costs.*,
+   CASE WHEN accounts>0 AND known=accounts AND estimate>0 AND estimate<g THEN estimate END AS cost
+ FROM costs
 ), price_inputs AS (
- -- With d = ($6 / 10000) * num/den, the unrounded price is G*F / (F+(G-F)*d).
- SELECT f.*, b.g, m.rate_multiplier AS manual, b.g*b.cost*10000*den AS numerator,
-   b.cost*10000*den+(b.g-b.cost)*$6::numeric*num AS denominator
- FROM fractions f CROSS JOIN pricing_basis b
- LEFT JOIN user_group_rate_multipliers m ON m.group_id=b.id AND m.user_id=f.user_id
+ -- With d = (cap / 10000) * num/den, the unrounded price is G*F / (F+(G-F)*d).
+ SELECT f.r, f.user_id, b.group_id, coalesce(gs.spent,0) AS group_spent, gs.min_rate, gs.max_rate,
+   round(b.cap::numeric*f.num/(100*f.den),4) AS reduction,
+   b.group_name, b.g, b.accounts, b.known, b.estimate, m.rate_multiplier AS manual, d.rate AS live_rate,
+   b.g*b.cost*10000*f.den AS numerator,
+   b.cost*10000*f.den+(b.g-b.cost)*b.cap::numeric*f.num AS denominator
+ FROM fractions f
+ JOIN users u ON u.id=f.user_id AND u.role='user' AND u.status='active' AND u.deleted_at IS NULL AND u.subsite_id IS NULL
+ JOIN pricing_basis b ON ((NOT b.is_exclusive AND NOT u.restrict_public_groups) OR EXISTS (
+   SELECT 1 FROM user_allowed_groups a WHERE a.user_id=u.id AND a.group_id=b.group_id))
+ LEFT JOIN group_spend gs ON gs.user_id=f.user_id AND gs.group_id=b.group_id
+ LEFT JOIN user_group_rate_multipliers m ON m.group_id=b.group_id AND m.user_id=f.user_id
+ LEFT JOIN usage_discount_grants d ON d.user_id=f.user_id AND d.group_id=b.group_id AND d.base_rate=b.g
+   AND d.starts_at<=statement_timestamp() AND d.ends_at>statement_timestamp() AND d.rate<coalesce(m.rate_multiplier,b.g)
 ), prices AS (
  -- Exact ceiling of the rational quote; do not round the margin or intermediate division.
- SELECT p.*, (div(numerator*10000,denominator)+CASE WHEN mod(numerator*10000,denominator)>0 THEN 1 ELSE 0 END)/10000 AS candidate
+ SELECT p.*, CASE WHEN denominator>0 THEN
+   (div(numerator*10000,denominator)+CASE WHEN mod(numerator*10000,denominator)>0 THEN 1 ELSE 0 END)/10000 END AS candidate
  FROM price_inputs p
+), row_groups AS (
+ SELECT user_id, jsonb_agg(jsonb_build_object('group_id',group_id,'group_name',group_name,
+   'group_rate',g,'floor',CASE WHEN known=accounts THEN estimate END,'accounts',accounts,'known_costs',known,
+   'group_spent',group_spent,'min_rate',min_rate,'max_rate',max_rate,'margin_reduction_percent',reduction,
+   'manual_rate',manual,'live_rate',live_rate,'estimated_rate',
+   CASE WHEN candidate<g AND candidate<coalesce(manual,g) THEN candidate END)
+   ORDER BY group_spent DESC, group_id) AS groups
+ FROM prices GROUP BY user_id
 )
 SELECT jsonb_build_object('as_of',statement_timestamp(),'day',($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date,
- 'group_id',g.id,'group_rate',g.g,'min_spend',$4::numeric,'top_n',$5::int,'margin_reduction_bps',$6::int,'algorithm',$7::text,'pricing_basis','sales_gross_margin_rate_v2',
- 'can_publish',false,'basis','gross_personal_wallet_debits','accounts',c.accounts,'known_costs',c.known,'configured_floor',c.estimate,
- 'samples',coalesce(sum(s.samples),0),'paid',coalesce(sum(s.paid),0),'pending',coalesce(sum(s.pending),0),
- 'unproven',coalesce(sum(s.unproven),0),'payers',count(s.spent),'spent',coalesce(sum(s.spent),0),
+ 'start_at',$1::timestamptz,'end_at',$2::timestamptz,
+ 'min_spend',$3::numeric,'top_n',$4::int,'margin_reduction_bps',$5::int,'algorithm',$6::text,'pricing_basis','sales_gross_margin_rate_v2',
+ 'can_publish',false,'basis','usage_actual_cost',
+ 'requests',coalesce((SELECT sum(requests) FROM spend),0),
+ 'payers',(SELECT count(*) FROM spend WHERE spent>0),'spent',coalesce((SELECT sum(spent) FROM spend),0),
  'distribution',coalesce((SELECT jsonb_agg(jsonb_build_object('bucket',bucket,'members',members,'weight',weight) ORDER BY bucket) FROM distribution),'[]'::jsonb),
- 'rows',coalesce((SELECT jsonb_agg(jsonb_build_object('rank',r,'user_id',user_id,'spent',spent,'bucket',bucket,'tie_end',tie_end,
- 'margin_reduction_percent',round($6::numeric*num/(100*den),4),'manual_rate',manual,'estimated_rate',
- CASE WHEN candidate<g AND candidate<coalesce(manual,g) THEN candidate END) ORDER BY r) FROM prices),'[]'::jsonb))
-FROM target g CROSS JOIN costs c LEFT JOIN spend s ON true GROUP BY g.id,g.g,c.accounts,c.known,c.estimate
+ 'rows',coalesce((SELECT jsonb_agg(jsonb_build_object('rank',f.r,'user_id',f.user_id,'spent',f.spent,'bucket',f.bucket,'tie_end',f.tie_end,
+ 'margin_reduction_percent',round($5::numeric*f.num/(100*f.den),4),
+ 'groups',coalesce(rg.groups,'[]'::jsonb)) ORDER BY f.r)
+ FROM fractions f LEFT JOIN row_groups rg USING(user_id)),'[]'::jsonb))

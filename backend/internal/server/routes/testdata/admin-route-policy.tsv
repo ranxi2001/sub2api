@@ -758,9 +758,12 @@ GET	/api/v1/admin/usage	read	admin	none	false	true	usage.read
 GET	/api/v1/admin/usage/cleanup-tasks	read	admin	none	false	true	-
 POST	/api/v1/admin/usage/cleanup-tasks	write	admin	none	false	true	-
 POST	/api/v1/admin/usage/cleanup-tasks/:id/cancel	write	admin	none	false	true	-
-GET	/api/v1/admin/usage/discount-drafts/:id	read	admin	none	false	true	-
-PUT	/api/v1/admin/usage/discount-drafts/:id	write	admin	none	false	true	-
+GET	/api/v1/admin/usage/discount-draft	read	admin	none	false	true	-
+PUT	/api/v1/admin/usage/discount-draft	write	admin	none	false	true	-
+GET	/api/v1/admin/usage/discount-status	read	admin	none	false	true	-
+PUT	/api/v1/admin/usage/discount-status	write	admin	none	false	true	-
 GET	/api/v1/admin/usage/discount-preview	read	admin	none	false	true	-
+POST	/api/v1/admin/usage/discount-preview	write	admin	none	false	true	-
 GET	/api/v1/admin/usage/search-api-keys	read	admin	none	false	true	-
 GET	/api/v1/admin/usage/search-users	read	admin	none	false	true	-
 GET	/api/v1/admin/usage/stats	read	admin	none	false	true	usage.read

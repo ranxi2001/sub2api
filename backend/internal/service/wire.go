@@ -1067,7 +1067,7 @@ var ProviderSet = wire.NewSet(
 	NewLotteryService,
 	ProvideRedeemService,
 	NewPromoService,
-	NewUsageService,
+	ProvideUsageService,
 	NewDashboardService,
 	ProvidePricingService,
 	NewBillingService,
@@ -1413,5 +1413,28 @@ func ProvideGeminiMessagesCompatService(accountRepo AccountRepository, groupRepo
 	upstream HTTPUpstream, antigravity *AntigravityGatewayService, cfg *config.Config, openAI *OpenAIGatewayService) *GeminiMessagesCompatService {
 	s := NewGeminiMessagesCompatService(accountRepo, groupRepo, cache, snapshot, tokens, limits, upstream, antigravity, cfg)
 	s.upstreamBridge = openAI
+	return s
+}
+
+// ProvideUsageService uses the existing timing wheel so daily publication also
+// runs after a restart. Publication is serialized by the database across nodes.
+func ProvideUsageService(repo UsageLogRepository, users UserRepository, client *dbent.Client, invalidator APIKeyAuthCacheInvalidator, cfg *config.Config, wheel *TimingWheelService) *UsageService {
+	s := NewUsageService(repo, users, client, invalidator)
+	s.discountDisabled = cfg != nil && cfg.RunMode == config.RunModeSimple
+	if pub, ok := repo.(discountPublisher); ok && !s.discountDisabled && wheel != nil {
+		refresh := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+			defer cancel()
+			status, err := pub.DiscountStatus(ctx)
+			if err == nil && status.Enabled && (status.EndsAt == nil || !status.EndsAt.After(time.Now())) {
+				_, err = pub.PublishDiscount(ctx, nil)
+			}
+			if err != nil {
+				logger.LegacyPrintf("service.usage_discount", "daily publication check failed: %T", err)
+			}
+		}
+		wheel.Schedule("usage-discount-initial", time.Second, refresh)
+		wheel.ScheduleRecurring("usage-discount-daily", time.Minute, refresh)
+	}
 	return s
 }
