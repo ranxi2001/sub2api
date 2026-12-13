@@ -397,10 +397,18 @@ type AccountUsageStatsResponse struct {
 	UpstreamEndpoints []EndpointStat        `json:"upstream_endpoints"`
 }
 
+type PrivateRankChart struct {
+	TopPercent int   `json:"top_percent"`
+	OwnBin     int   `json:"own_bin"`
+	Bars       []int `json:"bars"`
+	Points     []int `json:"points"`
+}
+
 type PrivateUsageRank struct {
-	GroupID int64  `json:"group_id"`
-	Day     string `json:"day"`
-	Rank    int    `json:"rank"`
+	Chart   *PrivateRankChart `json:"chart,omitempty"`
+	GroupID int64             `json:"group_id"`
+	Day     string            `json:"day"`
+	Rank    int               `json:"rank"`
 }
 
 // PersonalSiteRank is a published site-wide spend position, not a group entitlement.

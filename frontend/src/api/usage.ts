@@ -31,6 +31,7 @@ export interface PlatformDashboardStats {
 }
 
 export interface PrivateUsageRank {
+  chart?: { top_percent: number; own_bin: number; bars: number[]; points: number[] }
   group_id: number
   day: string
   rank: number

@@ -20,12 +20,23 @@ WITH target AS (
    count(*) FILTER (WHERE proven) AS paid, count(*) FILTER (WHERE pending) AS pending,
    count(*) FILTER (WHERE positive_quote AND NOT coalesce(proven,false) AND NOT pending) AS unproven
  FROM eligible GROUP BY user_id
+), population AS (
+ SELECT user_id, spent, avg(spent) OVER () AS mean_spend,
+        count(*) OVER (ORDER BY spent DESC RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS tie_end
+ FROM spend WHERE spent>0
+), binned AS (
+ SELECT user_id, spent, tie_end, CASE WHEN spent*2 < mean_spend THEN 0 WHEN spent < mean_spend THEN 1
+   WHEN spent < 2*mean_spend THEN 2 ELSE 3 END AS bucket FROM population
 ), ranked AS (
- SELECT user_id, spent, row_number() OVER (ORDER BY spent DESC,user_id) AS r
- FROM spend WHERE spent>0 AND spent >= $4::numeric ORDER BY spent DESC,user_id LIMIT $5
+ SELECT user_id, spent, bucket, tie_end, row_number() OVER (ORDER BY spent DESC,user_id) AS r
+ FROM binned WHERE spent >= $4::numeric ORDER BY spent DESC,user_id LIMIT $5
 ), fractions AS (
  SELECT ranked.*, CASE WHEN r<=5 THEN 4 ELSE $5-5 END AS num,
  CASE WHEN r<=5 THEN r+3 ELSE 2*(($5-5)+4*(r-5)) END AS den FROM ranked
+), distribution AS (
+ -- The curve is illustrative: aggregate nominal rank weights, never grant or procurement data.
+ SELECT b.bucket, count(*) AS members, sum(coalesce(round(100.0*f.num/f.den),0)) AS weight
+ FROM binned b LEFT JOIN fractions f USING(user_id) GROUP BY b.bucket
 ), costs AS (
  -- Include temporarily paused accounts; never infer procurement cost from the profit fallback.
  SELECT count(*) AS accounts, count(c) AS known, max(c) AS estimate FROM (
@@ -46,7 +57,8 @@ SELECT jsonb_build_object('as_of',statement_timestamp(),'day',($1::timestamptz A
  'can_publish',false,'basis','gross_personal_wallet_debits','accounts',c.accounts,'known_costs',c.known,'configured_floor',c.estimate,
  'samples',coalesce(sum(s.samples),0),'paid',coalesce(sum(s.paid),0),'pending',coalesce(sum(s.pending),0),
  'unproven',coalesce(sum(s.unproven),0),'payers',count(s.spent),'spent',coalesce(sum(s.spent),0),
- 'rows',coalesce((SELECT jsonb_agg(jsonb_build_object('rank',r,'user_id',user_id,'spent',spent,
+ 'distribution',coalesce((SELECT jsonb_agg(jsonb_build_object('bucket',bucket,'members',members,'weight',weight) ORDER BY bucket) FROM distribution),'[]'::jsonb),
+ 'rows',coalesce((SELECT jsonb_agg(jsonb_build_object('rank',r,'user_id',user_id,'spent',spent,'bucket',bucket,'tie_end',tie_end,
  'target_percent',round($6::numeric*num/(100*den),4),'manual_rate',manual,'estimated_rate',
  CASE WHEN candidate<g AND candidate<coalesce(manual,g) THEN candidate END) ORDER BY r) FROM prices),'[]'::jsonb))
 FROM target g CROSS JOIN costs c LEFT JOIN spend s ON true GROUP BY g.id,g.g,c.accounts,c.known,c.estimate
