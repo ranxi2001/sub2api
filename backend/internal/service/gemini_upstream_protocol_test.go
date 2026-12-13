@@ -163,7 +163,7 @@ func TestGeminiUpstreamAdaptiveAddressesAndLegacy(t *testing.T) {
 }
 
 func TestGeminiUpstreamRejectsUnsupportedBeforeSending(t *testing.T) {
-	for _, extra := range []string{`,"cachedContent":"cachedContents/x"`, `,"tools":[{"googleSearch":{}}]`, `,"generationConfig":{"responseModalities":["IMAGE"]}`, `,"safetySettings":[{"category":"x"}]`} {
+	for _, extra := range []string{`,"cachedContent":"cachedContents/x"`, `,"tools":[{"googleSearch":{}}]`, `,"generationConfig":{"responseModalities":["IMAGE"]}`} {
 		upstream := &httpUpstreamRecorder{err: errors.New("must not send")}
 		svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, rawChatCompletionsTestConfig())
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -184,6 +184,41 @@ func TestGeminiUpstreamRejectsUnsupportedBeforeSending(t *testing.T) {
 	a = geminiBridgeAccount(APIProtocolChatCompletions)
 	a.Credentials[GeminiExplicitCacheUpstreamCredentialKey] = true
 	require.False(t, IsGeminiExplicitCacheAccount(a))
+}
+
+func TestGeminiUpstreamCompatibleDropsSafetySettings(t *testing.T) {
+	for _, key := range []string{"safetySettings", "safety_settings"} {
+		t.Run(key, func(t *testing.T) {
+			upstream := &geminiBridgeUpstream{}
+			cfg := rawChatCompletionsTestConfig()
+			svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+			svc.upstreamBridge = &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini-public:generateContent", nil)
+			body := []byte(`{"contents":[{"parts":[{"text":"hello"}]}],"` + key + `":[{"category":"x"}]}`)
+
+			_, err := svc.ForwardNative(context.Background(), c, geminiBridgeAccount(APIProtocolChatCompletions), "gemini-public", "generateContent", false, body)
+
+			require.NoError(t, err)
+			require.Len(t, upstream.requests, 1)
+			require.False(t, gjson.GetBytes(upstream.lastBody, key).Exists())
+		})
+	}
+	t.Run("native Gemini preserves safety settings", func(t *testing.T) {
+		upstream := &geminiBridgeUpstream{}
+		cfg := rawChatCompletionsTestConfig()
+		svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+		svc.upstreamBridge = &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini-public:generateContent", nil)
+		body := []byte(`{"contents":[{"parts":[{"text":"hello"}]}],"safetySettings":[{"category":"x"}]}`)
+
+		_, err := svc.ForwardNative(context.Background(), c, geminiBridgeAccount(APIProtocolGemini), "gemini-public", "generateContent", false, body)
+
+		require.NoError(t, err)
+		require.Len(t, upstream.requests, 1)
+		require.True(t, gjson.GetBytes(upstream.lastBody, "safetySettings").Exists())
+	})
 }
 
 func TestGeminiUpstreamModelsUseConfiguredProtocol(t *testing.T) {
