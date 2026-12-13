@@ -398,15 +398,9 @@ type AccountUsageStatsResponse struct {
 }
 
 type PrivateUsageRank struct {
-	GroupID  int64                 `json:"group_id"`
-	Day      string                `json:"day"`
-	OwnSpend string                `json:"own_spend,omitempty"`
-	Rows     []PrivateUsageRankRow `json:"rows"`
-}
-type PrivateUsageRankRow struct {
-	Rank int    `json:"rank"`
-	Self bool   `json:"self"`
-	Band string `json:"band,omitempty"`
+	GroupID int64  `json:"group_id"`
+	Day     string `json:"day"`
+	Rank    int    `json:"rank"`
 }
 
 // PersonalSiteRank is a published site-wide spend position, not a group entitlement.

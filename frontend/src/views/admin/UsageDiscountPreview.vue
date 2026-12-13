@@ -16,6 +16,7 @@
     <section v-if="report" class="card mt-5 space-y-3 p-5" aria-live="polite">
       <h2 class="text-lg font-semibold">{{ report.day }} · {{ t('usageDiscount.receipts') }}</h2>
       <p class="text-sm">{{ t('usageDiscount.metrics', {group: report.group_id, paid: report.paid, pending: report.pending, missing: report.unproven, known: report.known_costs, total: report.accounts}) }}</p>
+      <p class="text-sm">{{ t('usageDiscount.costSummary', { floor: displayRate(report.known_costs === report.accounts ? report.configured_floor : null), first: displayRate(report.rows.find(row => row.rank === 1)?.estimated_rate ?? null) }) }}</p>
       <p class="text-sm text-gray-500">{{ t('usageDiscount.caveat') }}</p>
       <DataTable :columns="columns" :data="report.rows" row-key="user_id">
         <template #cell-view="{ row }"><button class="btn btn-secondary btn-sm" @click="showPrivate(row.user_id)">{{ t('usageDiscount.view') }}</button></template>
@@ -57,6 +58,7 @@ interface Report {
   paid: number
   pending: number
   unproven: number
+  configured_floor: number | null
   known_costs: number
   accounts: number
   rows: PreviewRow[]
@@ -91,7 +93,7 @@ async function fetchPreview<T>(signal: AbortSignal, viewer?: number) {
 const { data: report, error, loading: busy, load, reset } = useDashboardRequest(signal => fetchPreview<Report>(signal))
 
 const viewer = ref(0)
-const { data: privateRank, load: loadPrivate, reset: resetPrivate, error: privateError } = useDashboardRequest(signal => fetchPreview<PrivateUsageRank>(signal, viewer.value))
+const { data: privateRank, load: loadPrivate, reset: resetPrivate, error: privateError } = useDashboardRequest(signal => fetchPreview<PrivateUsageRank | null>(signal, viewer.value))
 function showPrivate(id: number) { viewer.value = id; return loadPrivate(true) }
 function preview() { resetPrivate(); return load(true) }
 watch([groupId, minSpend, topN, cap], () => { reset(); resetPrivate() })

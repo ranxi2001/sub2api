@@ -33,8 +33,7 @@ export interface PlatformDashboardStats {
 export interface PrivateUsageRank {
   group_id: number
   day: string
-  own_spend?: string
-  rows: { rank: number; self: boolean; band?: 'lt_half' | 'half_to_one' | 'one_to_two' | 'two_to_five' | 'five_plus' }[]
+  rank: number
 }
 
 export interface UserDashboardStats {

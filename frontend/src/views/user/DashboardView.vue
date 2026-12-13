@@ -19,7 +19,7 @@
 
       <UserDashboardQuickActions :has-yesterday-rank="yesterdayRanks.length > 0" :rank-expanded="rankExpanded" @toggle-yesterday-rank="rankExpanded = !rankExpanded" />
       <section v-if="yesterdayRanks.length" v-show="rankExpanded" id="dashboard-yesterday-rank" :aria-label="t('usageDiscount.viewYesterday')" class="space-y-2">
-        <PrivateUsageRankStrip v-for="rank in yesterdayRanks" :key="`${rank.group_id}:${rank.day}`" :snapshot="rank" :expanded="rankExpanded" />
+        <PrivateUsageRankStrip v-for="rank in yesterdayRanks" :key="`${rank.group_id}:${rank.day}`" :snapshot="rank" />
       </section>
       <section :aria-label="t('dashboard.timeRange')" class="space-y-3">
         <div v-if="chartsError" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="charts-error">
@@ -60,7 +60,7 @@ const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 const { stats, loading, error, refresh } = useCustomerSummary()
 const rankExpanded = ref(false)
-const yesterdayRanks = computed(() => (stats.value?.usage_discount_ranks ?? []).filter(rank => rank.rows.some(row => row.self)))
+const yesterdayRanks = computed(() => (stats.value?.usage_discount_ranks ?? []).filter(rank => Number.isSafeInteger(rank.rank) && rank.rank > 0))
 watch(() => user.value?.id, () => { rankExpanded.value = false }, { flush: 'sync' })
 const startDate = ref(formatDateLocalInput(new Date(Date.now() - 6 * 86400000)))
 const endDate = ref(formatDateLocalInput(new Date()))
