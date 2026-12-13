@@ -21,10 +21,7 @@ func (r *usageLogRepository) ReadDiscountPreview(ctx context.Context, start, end
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.ExecContext(ctx, `SET LOCAL work_mem='8MB'`); err != nil {
-		return nil, err
-	}
-	if _, err = tx.ExecContext(ctx, `SET LOCAL max_parallel_workers_per_gather=0`); err != nil {
+	if _, err = tx.ExecContext(ctx, `SET LOCAL statement_timeout='25s'; SET LOCAL lock_timeout='2s'; SET LOCAL work_mem='8MB'; SET LOCAL max_parallel_workers_per_gather=0`); err != nil {
 		return nil, err
 	}
 	var data json.RawMessage

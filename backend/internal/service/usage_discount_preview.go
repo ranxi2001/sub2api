@@ -6,6 +6,8 @@ import (
 	"errors"
 	"regexp"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 )
 
 var discountThreshold = regexp.MustCompile(`^(0|[1-9][0-9]{0,9})(\.[0-9]{1,8})?$`)
@@ -32,7 +34,6 @@ func (s *UsageService) PreviewUsageDiscount(ctx context.Context, in UsageDiscoun
 	if !ok {
 		return nil, errors.New("discount preview unavailable")
 	}
-	now := time.Now().In(time.FixedZone("Asia/Shanghai", 8*60*60))
-	end := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	end := timezone.StartOfDayInUserLocation(time.Now(), "Asia/Shanghai")
 	return repo.ReadDiscountPreview(ctx, end.AddDate(0, 0, -1), end, in)
 }
