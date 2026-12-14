@@ -1,5 +1,11 @@
 # 历史 CI 归档
 
+## PR #1334 添加账号平台按钮取证
+
+[pr1334-platform-picker-ui.yml](pr1334-platform-picker-ui.yml) 原样归档已完成的临时取证入口；脚本仍在 `.github/scripts/pr1334-platform-picker-ui.mjs`。候选 `6b33972cb7dcc171059d2af084b62e726d9ee5a9` 在 [run 49296172572 / attempt 2](https://github.com/ranxi2001/sub2api/actions/runs/49296172572/attempts/2) 完成中英文、320/360/390px 和桌面 fine/coarse-pointer 共 10 个场景、200 次真实组件平台选择，候选布局与 runtime 错误均为零。固定基线 `56dd6b9bcb5826f09abe36bed1ef561bb41ca20e` 完成相同场景并记录 477 条布局断言失败，以及 10 条严格识别、完整保留的既有 SVG arc 错误。attempt 1 在 Microsoft apt 源 403 时失败，未执行布局断言；不作为 RED。
+
+[Artifact 16755278009](https://github.com/ranxi2001/sub2api/actions/runs/49296172572/artifacts/16755278009) 保留源码身份、完整 manifest 与前后截图；trace ZIP 仅在触发失败捕获路径时生成，成功场景不保存 trace。以上是绑定原始 capture SHA 的组件与真实 CSS 证据，不是生产数据、账号保存或后端持久化验收。归档不修改生产源码或取证脚本；归档提交仍需自己的主 CI 和独立审查，不把原取证 run 改称归档提交新执行的结果。历史重现须恢复此文件并重新核对 SHA、runner、工具链与依赖。
+
 2026-11-17 从 `.github/workflows/` 迁出 32 份工作流。GitHub Actions 不加载本目录；文件原样保留，便于追溯旧 PR 的验收命令、固定基线和截图步骤。测试源码及取证脚本仍在原位置。
 
 归档基线：`e3f238e3f`（production）。归档对象只包含已合并功能的专用分支验收、旧上游版本同步、历史截图和试用构建；当前开放 PR 的专用入口保留；另外归档仅允许在 `Wei-Shaw/sub2api` 执行的上游 CLA 工作流，它在本 fork 不提供检查。主 CI 继续执行后端 unit/integration、前端关键测试、lint、部署及发布辅助脚本检查。

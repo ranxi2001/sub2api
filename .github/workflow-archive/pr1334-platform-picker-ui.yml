@@ -1,0 +1,103 @@
+# Temporary PR #1334 acceptance gate. Archive this workflow after remote acceptance.
+name: PR1334 platform picker UI evidence
+
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - '.github/workflows/pr1334-platform-picker-ui.yml'
+      - '.github/scripts/pr1334-platform-picker-ui.mjs'
+      - 'frontend/src/components/account/CreateAccountModal.vue'
+      - 'frontend/src/components/common/BaseDialog.vue'
+      - 'frontend/src/components/common/PlatformIcon.vue'
+      - 'frontend/src/style.css'
+      - 'frontend/src/styles/customer-mobile.css'
+      - 'frontend/tailwind.config.js'
+permissions:
+  contents: read
+
+concurrency:
+  group: pr1334-platform-picker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.number == 1334 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BASELINE_SHA: 56dd6b9bcb5826f09abe36bed1ef561bb41ca20e
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set runner-local evidence paths
+        shell: bash
+        run: |
+          EVIDENCE_DIR="$RUNNER_TEMP/pr1334-evidence"
+          BASELINE_DIR="$RUNNER_TEMP/pr1334-baseline"
+          PLAYWRIGHT_ROOT="$RUNNER_TEMP/pr1334-browser/node_modules/playwright"
+          mkdir -p "$EVIDENCE_DIR"
+          printf 'EVIDENCE_DIR=%s\nBASELINE_DIR=%s\nPLAYWRIGHT_ROOT=%s\n' "$EVIDENCE_DIR" "$BASELINE_DIR" "$PLAYWRIGHT_ROOT" >> "$GITHUB_ENV"
+      - name: Verify exact clean source identities
+        shell: bash
+        run: |
+          EVIDENCE_DIR="$RUNNER_TEMP/pr1334-evidence"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          git merge-base --is-ancestor "$BASELINE_SHA" "$CANDIDATE_SHA"
+          mkdir -p "$EVIDENCE_DIR"
+          printf 'baseline=%s\ncandidate=%s\nrun=%s\nattempt=%s\n' "$BASELINE_SHA" "$CANDIDATE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$EVIDENCE_DIR/source.txt"
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install project frontend dependencies
+        run: pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+      - name: Prepare the complete pinned baseline tree and browser
+        shell: bash
+        run: |
+          BASELINE_DIR="$RUNNER_TEMP/pr1334-baseline"
+          PLAYWRIGHT_ROOT="$RUNNER_TEMP/pr1334-browser/node_modules/playwright"
+          git worktree add --detach "$BASELINE_DIR" "$BASELINE_SHA"
+          cmp frontend/package.json "$BASELINE_DIR/frontend/package.json"
+          cmp frontend/pnpm-lock.yaml "$BASELINE_DIR/frontend/pnpm-lock.yaml"
+          ln -s "$GITHUB_WORKSPACE/frontend/node_modules" "$BASELINE_DIR/frontend/node_modules"
+          npm install --prefix "$RUNNER_TEMP/pr1334-browser" --no-save --ignore-scripts playwright@1.56.1
+          node "$PLAYWRIGHT_ROOT/cli.js" install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Capture honest fixed production baseline
+        shell: bash
+        run: |
+          EVIDENCE_DIR="$RUNNER_TEMP/pr1334-evidence"
+          BASELINE_DIR="$RUNNER_TEMP/pr1334-baseline"
+          cd "$BASELINE_DIR/frontend"
+          node "$GITHUB_WORKSPACE/.github/scripts/pr1334-platform-picker-ui.mjs" before "$EVIDENCE_DIR" "$BASELINE_SHA" 2>&1 | tee "$EVIDENCE_DIR/before-browser.log"
+      - name: Require candidate UI acceptance
+        shell: bash
+        run: |
+          EVIDENCE_DIR="$RUNNER_TEMP/pr1334-evidence"
+          cd "$GITHUB_WORKSPACE/frontend"
+          node "$GITHUB_WORKSPACE/.github/scripts/pr1334-platform-picker-ui.mjs" after "$EVIDENCE_DIR" "$CANDIDATE_SHA" 2>&1 | tee "$EVIDENCE_DIR/after-browser.log"
+      - name: Upload UI screenshots and source evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr1334-platform-picker-${{ env.CANDIDATE_SHA }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.EVIDENCE_DIR }}/*.png
+            ${{ env.EVIDENCE_DIR }}/*.json
+            ${{ env.EVIDENCE_DIR }}/*.log
+            ${{ env.EVIDENCE_DIR }}/*.txt
+            ${{ env.EVIDENCE_DIR }}/*-trace.zip
+          if-no-files-found: warn
+          retention-days: 14
