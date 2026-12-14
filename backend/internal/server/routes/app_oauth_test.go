@@ -278,7 +278,8 @@ func TestAppOAuthPostgres(t *testing.T) {
 	require.NoError(t, conn.QueryRow(`INSERT INTO accounts(name,platform,type) VALUES('fixture','openai','apikey') RETURNING id`).Scan(&account))
 	start := time.Now().UTC().Truncate(time.Second)
 	end := start.Add(time.Minute)
-	billing := repository.NewUsageBillingRepository(client, conn).(service.UsageSettlementRepository)
+	billing, ok := repository.NewUsageBillingRepository(client, conn).(service.UsageSettlementRepository)
+	require.True(t, ok, "billing repository must support usage settlement")
 	command := &service.UsageBillingCommand{UserID: uid, APIKeyID: p.Key.ID, AccountID: account, RequestID: "stream-test", BalanceCost: 0.125, APIKeyQuotaCost: 0.125}
 	log := &service.UsageLog{UserID: uid, APIKeyID: p.Key.ID, AccountID: account, GroupID: &group, RequestID: command.RequestID, Model: "test", Stream: true, ActualCost: 0.125, TotalCost: 0.125, RateMultiplier: 1, CreatedAt: start}
 	for _, applied := range []bool{true, false} {
