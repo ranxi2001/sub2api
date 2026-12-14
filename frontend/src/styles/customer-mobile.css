@@ -54,6 +54,14 @@
     min-width: 44px;
     touch-action: manipulation;
   }
+  /* Keep platform labels readable while retaining the shared 44px touch target. */
+  .modal-content .account-platform-picker [data-tour="account-form-platform"] > button {
+    min-width: 7.5rem;
+  }
+  .modal-content .account-platform-picker [data-testid="platform-row-cn"] > button,
+  .modal-content .account-platform-picker [data-testid="platform-row-aggregators"] button:not([data-testid="new-feature-badge"]) {
+    min-width: 7rem;
+  }
   .customer-layout input:not([type='checkbox']):not([type='radio']),
   .customer-layout select,
   .customer-layout textarea,
