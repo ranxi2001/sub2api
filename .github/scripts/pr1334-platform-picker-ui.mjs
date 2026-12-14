@@ -195,7 +195,7 @@ try {
       await page.route('**/*', async route => {
         const url = new URL(route.request().url())
         if (url.origin !== baseURL.slice(0, -1)) return route.abort()
-        if (/\/api(?:\/|$)/.test(url.pathname)) {
+        if (/^\/api(?:\/|$)/.test(url.pathname)) {
           const data = /settings|config/.test(url.pathname) ? {} : []
           return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 0, data }) })
         }
