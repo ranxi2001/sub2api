@@ -93,10 +93,14 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 	if k == nil {
 		return nil
 	}
+	key := k.Key
+	if strings.HasPrefix(key, "app:") {
+		key = ""
+	}
 	out := &APIKey{
 		ID:                 k.ID,
 		UserID:             k.UserID,
-		Key:                k.Key,
+		Key:                key,
 		Name:               k.Name,
 		GroupIDs:           k.ConfiguredGroupIDs(),
 		GroupID:            k.GroupID,

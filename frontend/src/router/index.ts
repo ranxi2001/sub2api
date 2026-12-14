@@ -355,6 +355,24 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/app-oauth/authorize',
+    name: 'AppOAuthAuthorize',
+    component: () => import('@/features/appOAuth/AppOAuthView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Authorize application', titleKey: 'apps.authorize' }
+  },
+  {
+    path: '/settings/app-grants',
+    name: 'AppGrants',
+    component: () => import('@/features/appOAuth/AppOAuthView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Authorized apps', titleKey: 'apps.grants' }
+  },
+  {
+    path: '/admin/oauth-apps',
+    name: 'OAuthApps',
+    component: () => import('@/features/appOAuth/AppOAuthView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'OAuth apps', titleKey: 'apps.title' }
+  },
+  {
     path: '/oauth/mcp/authorize',
     name: 'MCPOAuthAuthorize',
     component: () => import('@/views/auth/MCPOAuthAuthorizeView.vue'),

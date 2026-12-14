@@ -51,9 +51,13 @@ func SetupRouter(
 			// 获取失败时保留已有缓存，避免 frame-src 被意外清空
 			return
 		}
+		if apiKeyService != nil && apiKeyService.AppOAuth != nil {
+			origins = append(origins, apiKeyService.AppOAuth.FrameOrigins(ctx)...)
+		}
 		cachedFrameOrigins.Store(&origins)
 	}
 	refreshFrameOrigins() // 启动时初始化
+	var nextFrameRefresh atomic.Int64
 
 	if handlers != nil && handlers.Subsite != nil {
 		r.Use(middleware2.SubsiteTenant(handlers.Subsite.Service()))
@@ -66,6 +70,9 @@ func SetupRouter(
 	r.Use(middleware2.Logger())
 	r.Use(middleware2.CORS(cfg.CORS))
 	r.Use(middleware2.SecurityHeaders(cfg.Security.CSP, func() []string {
+		if next, now := nextFrameRefresh.Load(), time.Now().Unix(); now >= next && nextFrameRefresh.CompareAndSwap(next, now+30) {
+			go refreshFrameOrigins()
+		}
 		if p := cachedFrameOrigins.Load(); p != nil {
 			return *p
 		}
@@ -158,6 +165,9 @@ func registerRoutes(
 	routes.RegisterAdminRoutes(v1, h, adminAuth, auditLog, stepUpAuth, settingService, panelRateLimiter)
 	routes.RegisterMCPRoutes(v1, h, auditLog, stepUpAuth, settingService, panelRateLimiter, cfg.CORS.AllowedOrigins, redisClient)
 	routes.RegisterMCPOAuthRoutes(r, v1, h, redisClient)
+	if apiKeyService != nil {
+		routes.RegisterAppOAuth(v1, apiKeyService.AppOAuth, h, jwtAuth, adminAuth, auditLog, stepUpAuth, settingService, panelRateLimiter, redisClient)
+	}
 	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
 	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient)
 

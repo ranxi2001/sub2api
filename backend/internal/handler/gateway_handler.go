@@ -1546,6 +1546,10 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		defer release()
 	}
 
+	if _, ok := c.Get("oauth.principal"); ok {
+		h.multiGroupModels(c, []*service.APIKey{apiKey})
+		return
+	}
 	if groups, ok := middleware2.GetModelListingGroups(c); ok {
 		if apiKey != nil && apiKey.ConcurrencyLimit > 0 {
 			var err error

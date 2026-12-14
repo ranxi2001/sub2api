@@ -32,6 +32,18 @@ func (h *GatewayHandler) multiGroupModels(c *gin.Context, groups []*service.APIK
 				writeOpenAIModelsError(c, http.StatusBadGateway, "upstream_error", "Invalid model catalogue entry")
 				return
 			}
+			if value, ok := c.Get("oauth.principal"); ok {
+				p := value.(*service.AppPrincipal)
+				if !p.Allows(entry.ID) {
+					continue
+				}
+				var item map[string]json.RawMessage
+				if json.Unmarshal(raw, &item) != nil {
+					continue
+				}
+				item["protocol"], _ = json.Marshal(p.Protocol())
+				raw, _ = json.Marshal(item)
+			}
 			if !service.UserGroupDeniesModel(key.DeniedModelsInGroup(), entry.ID) {
 				if _, exists := entries[entry.ID]; !exists {
 					entries[entry.ID] = raw

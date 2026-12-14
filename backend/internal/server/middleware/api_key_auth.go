@@ -116,7 +116,47 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		if c.GetBool("auto_credit.attempted") {
 			lookup = apiKeyService.GetByKeyUncached
 		}
-		apiKey, err := lookup(c.Request.Context(), apiKeyString)
+		var apiKey *service.APIKey
+		var err error
+		var app *service.AppPrincipal
+		if strings.HasPrefix(apiKeyString, service.AppAccessPrefix) {
+			listing := c.Request.Method == "GET" && c.FullPath() == "/v1/models" && c.Request.URL.RawQuery == ""
+			invoke := c.Request.Method == "POST" && (c.FullPath() == "/v1/responses" || c.FullPath() == "/v1/messages")
+			if !strings.HasPrefix(strings.ToLower(authHeader), "bearer ") || (!listing && !invoke) {
+				AbortWithError(c, 403, "insufficient_scope", "Unsupported application route")
+				return
+			}
+			app, err = apiKeyService.AppOAuth.Authenticate(c.Request.Context(), apiKeyString)
+			if err != nil {
+				status, reason := service.AppFailure(err)
+				AbortWithError(c, status, reason, reason)
+				return
+			}
+			if listing && !app.Has("models:read") || invoke && !app.Has("inference:invoke") {
+				AbortWithError(c, 403, "insufficient_scope", "Application permission required")
+				return
+			}
+			if invoke {
+				models, ok := groupModelAllowlistModelsFromBody(c)
+				if !ok {
+					return
+				}
+				if len(models) == 0 {
+					AbortWithError(c, 400, "model_unavailable", "Model required")
+					return
+				}
+				for _, model := range models {
+					if !app.Allows(model) {
+						AbortWithError(c, 403, "model_unavailable", "Model unavailable")
+						return
+					}
+				}
+			}
+			apiKey = app.Key
+			c.Set("oauth.principal", app)
+		} else {
+			apiKey, err = lookup(c.Request.Context(), apiKeyString)
+		}
 		if err != nil {
 			abortAPIKeyLookupError(c, err, apiKeyService)
 			return
@@ -149,6 +189,10 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		if err != nil || c.IsAborted() {
 			return
 		}
+		if app != nil && (apiKey.GroupID == nil || *apiKey.GroupID != app.App.GroupID) {
+			AbortWithError(c, 403, "group_unavailable", "Group unavailable")
+			return
+		}
 		if !isMultiGroupBillingInfoRequest(c, apiKey) && abortIfAPIKeyGroupUnavailable(c, apiKey) {
 			return
 		}
@@ -169,6 +213,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			return
 		}
 		_, modelListingRequest := GetModelListingGroups(c)
+		modelListingRequest = modelListingRequest || app != nil && c.Request.Method == "GET"
 		metadataReadRequest := isKeyGroupHealthRequest(c) || billingInfoRequest || pelicanReadRequest || modelListingRequest
 		// Discovery does not spend balance or quota, but expired keys must not
 		// regain access through the metadata path.

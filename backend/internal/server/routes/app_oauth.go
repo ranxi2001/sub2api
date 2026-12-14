@@ -1,0 +1,196 @@
+package routes
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/handler"
+	ratelimit "github.com/Wei-Shaw/sub2api/internal/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
+)
+
+func appJSON(c *gin.Context, v any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 65536))
+	d.DisallowUnknownFields()
+	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
+		response.BadRequest(c, "invalid_request")
+		return false
+	}
+	return true
+}
+func appReply(c *gin.Context, data any, err error) {
+	if err != nil {
+		status, reason := service.AppFailure(err)
+		response.ErrorWithDetails(c, status, reason, reason, nil)
+		return
+	}
+	response.Success(c, data)
+}
+func appTime(raw string) (*time.Time, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	return &t, err
+}
+
+func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handler.Handlers, jwt middleware.JWTAuthMiddleware, admin middleware.AdminAuthMiddleware, audit middleware.AuditLogMiddleware, step middleware.StepUpAuthMiddleware, settings *service.SettingService, panel *middleware.PanelRateLimiter, cache *redis.Client) {
+	if s == nil {
+		return
+	}
+	noStore := func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() }
+	api := v1.Group("/app-oauth", noStore)
+	limit := ratelimit.NewRateLimiter(cache)
+	for _, path := range []string{"token", "revoke"} {
+		api.POST("/"+path, limit.LimitWithOptions("app-oauth-"+path, 60, time.Minute, mcpRateLimitOptions), func(c *gin.Context) {
+			client, secret, ok := c.Request.BasicAuth()
+			if !ok {
+				c.Header("WWW-Authenticate", "Basic")
+				c.JSON(401, gin.H{"error": "invalid_client"})
+				return
+			}
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16384)
+			if c.Request.URL.RawQuery != "" || c.ContentType() != "application/x-www-form-urlencoded" || c.Request.ParseForm() != nil {
+				c.JSON(400, gin.H{"error": "invalid_request"})
+				return
+			}
+			for k, v := range c.Request.PostForm {
+				if len(v) != 1 || k == "user_id" || k == "key_id" || k == "group_id" || k == "client_id" || k == "client_secret" {
+					c.JSON(400, gin.H{"error": "invalid_request"})
+					return
+				}
+			}
+			if path == "revoke" && c.Request.PostForm.Get("token") == "" {
+				c.JSON(400, gin.H{"error": "invalid_request"})
+				return
+			}
+			out, err := s.Token(c.Request.Context(), client, secret, c.Request.PostForm, path == "revoke")
+			if err != nil {
+				status, reason := service.AppFailure(err)
+				if status == 401 {
+					c.Header("WWW-Authenticate", "Basic")
+				}
+				c.JSON(status, gin.H{"error": reason})
+				return
+			}
+			c.JSON(200, out)
+		})
+	}
+	for _, path := range []string{"me", "usage"} {
+		api.GET("/"+path, limit.LimitWithOptions("app-oauth-resource", 600, time.Minute, mcpRateLimitOptions), func(c *gin.Context) {
+			ctx := c.Request.Context()
+			for key, values := range c.Request.URL.Query() {
+				if path != "usage" || len(values) != 1 || (key != "start" && key != "end") {
+					response.BadRequest(c, "invalid_request")
+					return
+				}
+			}
+			auth := strings.Fields(c.GetHeader("Authorization"))
+			if len(auth) != 2 || !strings.EqualFold(auth[0], "Bearer") {
+				response.Unauthorized(c, "invalid_token")
+				return
+			}
+			p, err := s.Authenticate(ctx, auth[1])
+			if err != nil {
+				appReply(c, nil, err)
+				return
+			}
+			start, e := appTime(c.Query("start"))
+			end, e2 := appTime(c.Query("end"))
+			if e != nil || e2 != nil || start != nil && end != nil && !start.Before(*end) {
+				response.BadRequest(c, "invalid_request")
+				return
+			}
+			data, err := s.Resource(ctx, p, strings.TrimRight(settings.GetFrontendURL(ctx), "/"), path == "usage", start, end)
+			appReply(c, data, err)
+		})
+	}
+	user := v1.Group("", noStore, gin.HandlerFunc(jwt), middleware.BackendModeUserGuard(settings), panel.Global(), func(c *gin.Context) {
+		if sub, ok := middleware.GetAuthSubjectFromContext(c); !ok || sub.UserID <= 0 {
+			c.AbortWithStatus(401)
+			return
+		}
+		c.Next()
+	})
+	user.GET("/app-oauth/apps/:client", func(c *gin.Context) {
+		out, err := s.Launch(c.Request.Context(), c.Param("client"))
+		appReply(c, out, err)
+	})
+	user.POST("/app-oauth/preview", func(c *gin.Context) {
+		var req service.AppRequest
+		if !appJSON(c, &req) {
+			return
+		}
+		sub, _ := middleware.GetAuthSubjectFromContext(c)
+		out, err := s.Preview(c.Request.Context(), sub.UserID, req)
+		appReply(c, out, err)
+	})
+	user.POST("/app-oauth/decision", func(c *gin.Context) {
+		var req struct {
+			ID       string `json:"request_id"`
+			Approved *bool  `json:"approved"`
+		}
+		if !appJSON(c, &req) {
+			return
+		}
+		if req.Approved == nil {
+			response.BadRequest(c, "invalid_request")
+			return
+		}
+		sub, _ := middleware.GetAuthSubjectFromContext(c)
+		callback, err := s.Decision(c.Request.Context(), sub.UserID, req.ID, *req.Approved)
+		appReply(c, gin.H{"callback_url": callback}, err)
+	})
+	manage := v1.Group("/admin/oauth-apps", noStore, gin.HandlerFunc(admin), panel.Global(), gin.HandlerFunc(audit), h.Admin.Account.AuthorizeObserver, middleware.AdminComplianceGuard(settings), h.Admin.Account.ScopedAdminKeyAccounts, h.Admin.Account.InitialOAuthProxyGuard)
+	manage.GET("", func(c *gin.Context) { out, err := s.Apps(c.Request.Context()); appReply(c, out, err) })
+	grants := func(isAdmin bool) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			var uid int64
+			if !isAdmin {
+				sub, _ := middleware.GetAuthSubjectFromContext(c)
+				uid = sub.UserID
+			}
+			if c.Request.Method == "DELETE" {
+				id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+				if err != nil || id <= 0 {
+					response.BadRequest(c, "invalid_request")
+					return
+				}
+				appReply(c, nil, s.Revoke(c.Request.Context(), uid, c.Param("client"), id))
+				return
+			}
+			out, err := s.Grants(c.Request.Context(), uid, c.Param("client"))
+			appReply(c, out, err)
+		}
+	}
+	user.GET("/user/app-grants", grants(false))
+	user.DELETE("/user/app-grants/:id", gin.HandlerFunc(audit), grants(false))
+	manage.GET("/:client/grants", grants(true))
+	manage.DELETE("/:client/grants/:id", gin.HandlerFunc(step), grants(true))
+	save := func(action string) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			var a service.OAuthApp
+			if (action == "create" || action == "update") && !appJSON(c, &a) {
+				return
+			}
+			secret, err := s.Save(c.Request.Context(), c.Param("client"), action, a)
+			out := gin.H{}
+			if secret != "" {
+				out["client_secret"] = secret
+			}
+			appReply(c, out, err)
+		}
+	}
+	manage.POST("", gin.HandlerFunc(step), save("create"))
+	manage.PUT("/:client", gin.HandlerFunc(step), save("update"))
+	manage.DELETE("/:client", gin.HandlerFunc(step), save("delete"))
+	manage.POST("/:client/rotate", gin.HandlerFunc(step), save("rotate"))
+}

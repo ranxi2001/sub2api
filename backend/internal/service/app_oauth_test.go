@@ -1,0 +1,45 @@
+package service
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestAppOAuthCumulativeQuota(t *testing.T) {
+	p := postUsageBillingParams{Cost: &CostBreakdown{ActualCost: 0.25}, APIKey: &APIKey{Key: "personal"}, APIKeyService: &APIKeyService{}}
+	require.False(t, p.shouldDeductAPIKeyQuota())
+	p.APIKey.Key = "app:managed"
+	require.True(t, p.shouldDeductAPIKeyQuota())
+	p.Cost.ActualCost = 0
+	require.False(t, p.shouldDeductAPIKeyQuota())
+}
+
+func TestAppOAuthConfiguration(t *testing.T) {
+	a := OAuthApp{ClientID: "sample", Name: "Sample"}
+	require.NoError(t, a.validate())
+	require.Equal(t, "disabled", a.Status)
+	require.Equal(t, "confirm", a.Consent)
+	a.Status = "active"
+	a.Allowed = []string{"profile"}
+	a.Launch = "https://app.example/start"
+	for _, bad := range []string{"https://*.example/callback", "http://app.example/callback", "https://app.example/callback#fragment", "https://app.example/callback?return_url=other", "https://user@app.example/"} {
+		a.Redirects = []string{bad}
+		require.Error(t, a.validate(), bad)
+	}
+	a.Redirects = []string{"https://app.example/callback"}
+	require.NoError(t, a.validate())
+	a.Display = "iframe"
+	require.Error(t, a.validate())
+	a.Parents = []string{"https://parent.example"}
+	require.NoError(t, a.validate())
+	a.Required = []string{"email"}
+	require.ErrorIs(t, a.validate(), invalidScope)
+	a.Required = nil
+	a.Allowed = append(a.Allowed, "inference:invoke")
+	require.ErrorIs(t, a.validate(), groupUnavailable)
+	a.GroupID = 1
+	a.Model = "model"
+	a.Models = []string{"other"}
+	require.ErrorIs(t, a.validate(), modelUnavailable)
+}

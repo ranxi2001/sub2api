@@ -1542,7 +1542,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 				}
 			}
 			urlTrimmed := strings.TrimSpace(item.URL)
-			if strings.HasPrefix(urlTrimmed, "md:") {
+			if strings.HasPrefix(urlTrimmed, "oauth:") {
+				if !service.ValidAppID(strings.TrimPrefix(urlTrimmed, "oauth:")) {
+					response.BadRequest(c, "Invalid OAuth client ID")
+					return
+				}
+			} else if strings.HasPrefix(urlTrimmed, "md:") {
 				// Markdown page mode: URL = "md:<slug>"
 				slug := strings.TrimPrefix(urlTrimmed, "md:")
 				if slug == "" {

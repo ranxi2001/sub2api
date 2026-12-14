@@ -40,9 +40,10 @@ const publicSettings = {
   google_oauth_enabled: false
 }
 
+const routeQuery = vi.hoisted(() => ({} as { redirect?: string }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
-  useRoute: () => ({ query: {} })
+  useRoute: () => ({ query: routeQuery })
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -206,6 +207,22 @@ describe('RegisterView', () => {
     })
     expect(pushMock).toHaveBeenCalledWith('/email-verify')
     expect(registerMock).not.toHaveBeenCalled()
+  })
+
+  it('preserves an app authorization transaction across email verification', async () => {
+    routeQuery.redirect = '/app-oauth/authorize?state=opaque&client_id=editor'
+    try {
+      getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, email_verify_enabled: true })
+      const wrapper = mountRegister()
+      await flushPromises()
+      await wrapper.get('#email').setValue('user@example.com')
+      await wrapper.get('#password').setValue('secret-123')
+      await wrapper.get('#confirmPassword').setValue('secret-123')
+      await wrapper.get('form').trigger('submit.prevent')
+      await flushPromises()
+      expect(JSON.parse(sessionStorage.getItem('register_data')!).pending_redirect).toBe(routeQuery.redirect)
+      expect(pushMock).toHaveBeenCalledWith('/email-verify')
+    } finally { delete routeQuery.redirect }
   })
 
   it('keeps the optional affiliate invitation field before Turnstile', async () => {
