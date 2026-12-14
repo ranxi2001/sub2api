@@ -120,7 +120,7 @@ func TestResponsesVideoHistoryRequiresResponsesEvenWithoutTools(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.Empty(t, upstream.requests)
 	}
-	require.False(t, hasResponsesVideoInput(nil, []byte(`[{"role":"user","content":[{"type":"input_text","text":"input_video_reference"}]}]`)))
+	require.Empty(t, responsesNativeMedia(nil, []byte(`[{"role":"user","content":[{"type":"input_text","text":"input_video_reference"}]}]`)))
 }
 
 func TestResponsesSolToolsWithoutSelectorStillReturns400(t *testing.T) {

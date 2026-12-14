@@ -23,26 +23,45 @@ import (
 
 const OpenAIResponsesToolsUnsupportedReason GatewayFailureReason = "openai_responses_tools_unsupported"
 
-// A model mapping can hide the original model's Responses requirement. Chat
-// Completions has no equivalent for video references or their replay items.
-func hasResponsesVideoInput(tools []apicompat.ResponsesTool, input json.RawMessage) bool {
+// Check the request, not the mapped model. A chat-only account can hide the
+// original model's requirements behind an alias. Never inspect tool schemas
+// or strings containing serialized JSON as if they were media parts.
+func responsesNativeMedia(tools []apicompat.ResponsesTool, input json.RawMessage) string {
 	for _, tool := range tools {
 		if tool.Type == "video_read" {
-			return true
+			return "video input"
 		}
 	}
 	items := parseRawJSONView(input)
 	if !items.IsArray() {
-		return false
+		return ""
 	}
-	found := false
+	var feature string
+	visit := func(part gjson.Result) {
+		typ := part.Get("type").String()
+		switch {
+		case isCodexVideoCallItemType(typ), typ == "input_video_reference":
+			feature = "video input"
+		case typ == "input_audio", typ == "content_part_buffer_reference":
+			feature = "audio input"
+		}
+	}
 	items.ForEach(func(_, item gjson.Result) bool {
-		typ := item.Get("type").String()
-		found = isCodexVideoCallItemType(typ) || typ == "input_video_reference" ||
-			item.Get(`content.#(type=="input_video_reference")`).Exists()
-		return !found
+		visit(item)
+		for _, key := range []string{"content", "output"} {
+			parts := item.Get(key)
+			if parts.IsObject() {
+				visit(parts)
+			} else if parts.IsArray() {
+				parts.ForEach(func(_, part gjson.Result) bool { visit(part); return feature == "" })
+			}
+			if feature != "" {
+				return false
+			}
+		}
+		return true
 	})
-	return found
+	return feature
 }
 
 // forwardResponsesViaRawChatCompletions serves /v1/responses clients through an
@@ -111,11 +130,10 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	if err := validateGPT61CompatRequest(body, upstreamModel); err != nil {
 		return nil, rejectGatewayRequest(c, writeOpenAIResponsesFallbackError, err.Error(), err)
 	}
-	videoInput := hasResponsesVideoInput(effectiveTools, responsesReq.Input)
-	if videoInput || (openai.RequiresResponsesForToolCalls(upstreamModel) && len(effectiveTools) > 0) {
-		feature := "tool calls"
-		if videoInput {
-			feature = "video input"
+	feature := responsesNativeMedia(effectiveTools, responsesReq.Input)
+	if feature != "" || (openai.RequiresResponsesForToolCalls(upstreamModel) && len(effectiveTools) > 0) {
+		if feature == "" {
+			feature = "tool calls"
 		}
 		err := fmt.Errorf("%s requires Responses for %s; this account only supports Chat Completions", normalizeKnownOpenAICodexModel(upstreamModel), feature)
 		// A managed gateway can select another account. Do not commit an error or

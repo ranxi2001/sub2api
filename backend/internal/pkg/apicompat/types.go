@@ -475,6 +475,7 @@ type ResponsesContentPart struct {
 	Text                  string                 `json:"text,omitempty"`
 	Refusal               string                 `json:"refusal,omitempty"`   // type=refusal
 	ImageURL              string                 `json:"image_url,omitempty"` // data URI for input_image
+	AudioURL              string                 `json:"audio_url,omitempty"`
 	Annotations           []ResponsesAnnotation  `json:"annotations,omitempty"`
 
 	// input_file fields.
@@ -958,8 +959,15 @@ type ChatMessage struct {
 	FunctionCall *ChatFunctionCall `json:"function_call,omitempty"`
 }
 
+// ChatInputAudio carries a base64 recording, not a data URL.
+type ChatInputAudio struct {
+	Data   string `json:"data"`
+	Format string `json:"format"`
+}
+
 // ChatContentPart is a typed content part in a multi-modal message.
 type ChatContentPart struct {
+	InputAudio            *ChatInputAudio        `json:"input_audio,omitempty"`
 	CacheControl          *AnthropicCacheControl `json:"cache_control,omitempty"`
 	PromptCacheBreakpoint json.RawMessage        `json:"prompt_cache_breakpoint,omitempty"`
 	Type                  string                 `json:"type"` // "text" | "image_url" | "file"

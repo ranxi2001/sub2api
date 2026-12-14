@@ -314,14 +314,18 @@ func (c *openAIWSToolCallReplayCollector) videoReplayItem(item gjson.Result) gjs
 	// Video replay requires the entire output in order, including encrypted
 	// reasoning. A client read can omit execution in the response, but the
 	// replayed input must specify it. Only patch our copy of the item.
-	typ := item.Get("type").String()
-	if isCodexVideoCallItemType(typ) {
+	if isCodexVideoCallItemType(item.Get("type").String()) {
 		c.hasVideo = true
-		if typ == "video_read_call" && item.Get("execution").Type == gjson.Null &&
-			item.Get("video_id").String() != "" && item.Get("file_id").String() == "" {
-			if raw, err := sjson.Set(item.Raw, "execution", "client"); err == nil {
-				item = gjson.Parse(raw)
-			}
+		return normalizeVideoReplayItem(item)
+	}
+	return item
+}
+
+func normalizeVideoReplayItem(item gjson.Result) gjson.Result {
+	if item.Get("type").String() == "video_read_call" && item.Get("execution").Type == gjson.Null &&
+		item.Get("video_id").String() != "" && item.Get("file_id").String() == "" {
+		if raw, err := sjson.Set(item.Raw, "execution", "client"); err == nil {
+			return gjson.Parse(raw)
 		}
 	}
 	return item
