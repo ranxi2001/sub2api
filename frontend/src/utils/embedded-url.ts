@@ -35,9 +35,20 @@ export function appRequest(input: unknown) {
 }
 
 export function embeddedRequest(event: MessageEvent, frame: Window | null, app: AppLaunch) {
+  let launchOrigin: string
+  try {
+    launchOrigin = new URL(app.launch_url).origin
+  } catch {
+    return
+  }
   if (!frame || event.source !== frame || app.display_mode !== 'iframe' ||
-      !app.allowed_parent_origins.includes(window.location.origin) ||
-      event.origin !== new URL(app.launch_url).origin) return
+      !app.allowed_parent_origins.some(origin => {
+        try {
+          return new URL(origin).origin === window.location.origin
+        } catch {
+          return false
+        }
+      }) || event.origin !== launchOrigin) return
   const message = event.data
   if (!message || !['app.oauth.start', `${app.client_id}.oauth.start`].includes(message.type)) return
   const req = appRequest(message.request)

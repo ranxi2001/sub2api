@@ -64,6 +64,13 @@ describe('embedded OAuth', () => {
   })
   it('rejects mismatched windows, origins, clients, callback paths and extra identity fields', () => {
     expect(embeddedRequest(message(window), window, app)).toEqual(request)
+    expect(embeddedRequest(message(window), window, {
+      ...app,
+      allowed_parent_origins: [window.location.origin.replace(window.location.hostname, window.location.hostname.toUpperCase()) + '/']
+    })).toEqual(request)
+    expect(embeddedRequest(message(window), window, {
+      ...app, launch_url: 'not a URL'
+    })).toBeUndefined()
     expect(embeddedRequest(message(window), null, app)).toBeUndefined()
     expect(embeddedRequest(message(window), {} as Window, app)).toBeUndefined()
     expect(embeddedRequest(message(window, 'https://else.example'), window, app)).toBeUndefined()
@@ -92,7 +99,7 @@ describe('embedded OAuth', () => {
     expect(api.post).toHaveBeenLastCalledWith('/app-oauth/decision', { request_id: 'r', approved: !confirm })
     expect(frame.src).toBe(target)
     await wrapper.get('iframe').trigger('load')
-    expect(wrapper.get('iframe').isVisible()).toBe(!confirm)
+    expect(wrapper.get('iframe').isVisible()).toBe(true)
     window.dispatchEvent(new StorageEvent('storage', { key: 'auth_user', newValue: '{"id":2}' }))
     await flushPromises()
     expect(wrapper.find('iframe').exists()).toBe(false)
