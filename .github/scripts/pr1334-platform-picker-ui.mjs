@@ -366,13 +366,34 @@ try {
     }
   }
 
-  manifest.outcome = manifest.runtimeErrors.length
-    ? (mode === 'before' ? 'captured-with-runtime-errors' : 'failed')
+  // Chromium error observed in baseline run 49293927623, artifact 16754566448.
+  const knownBaselineSVGMessage = `Error: <path> attribute d: Expected arc flag ('0' or '1'), "…43-1.563A6 6 0 1721.75 8.25z".`
+  const expectedCases = new Set(['en', 'zh'].flatMap(locale => cases.map(({ width, pointer }) => `${locale}-${width}-${pointer}`)))
+  const completedCases = new Set(manifest.observations.map(({ locale, width, pointer }) => `${locale}-${width}-${pointer}`))
+  const completeBaselineCapture = manifest.observations.length === 10 && completedCases.size === 10 &&
+    [...expectedCases].every(key => completedCases.has(key)) && manifest.caseFailures.length === 0 &&
+    manifest.screenshots.length === 2 && ['before-zh-390.png', 'before-en-1440.png'].every(file => manifest.screenshots.some(screenshot => screenshot.file === file))
+  const onlyKnownBaselineSVGError = mode === 'before' && completeBaselineCapture && manifest.runtimeErrors.length > 0 &&
+    manifest.runtimeErrors.every(record => record.kind === 'console-error' && record.detail === knownBaselineSVGMessage)
+  if (onlyKnownBaselineSVGError) {
+    manifest.knownBaselineRuntimeIssue = {
+      commit: baselineSHA,
+      source: 'frontend/src/components/account/CreateAccountModal.vue',
+      symbol: 'A6 6 0 1721.75 8.25z',
+      observedRun: '49293927623',
+      observedArtifact: '16754566448',
+      matchingRecords: manifest.runtimeErrors.length
+    }
+  }
+  manifest.outcome = onlyKnownBaselineSVGError
+    ? 'captured-with-known-baseline-svg-error'
+    : manifest.runtimeErrors.length
+      ? (mode === 'before' ? 'captured-with-runtime-errors' : 'failed')
     : manifest.behavioralFailures.length === 0
       ? 'green'
       : (mode === 'before' ? 'captured-with-behavioral-failures' : 'failed')
   saveManifest()
-  if (manifest.runtimeErrors.length) throw new Error(`Fixture/runtime failures: ${JSON.stringify(manifest.runtimeErrors)}`)
+  if (manifest.runtimeErrors.length && !onlyKnownBaselineSVGError) throw new Error(`Fixture/runtime failures: ${JSON.stringify(manifest.runtimeErrors)}`)
   if (mode === 'after' && manifest.behavioralFailures.length) throw new Error(`Candidate UI acceptance failed: ${JSON.stringify(manifest.behavioralFailures)}`)
 } catch (error) {
   manifest.outcome = manifest.outcome === 'running' ? 'setup-or-runtime-failure' : manifest.outcome
