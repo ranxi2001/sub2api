@@ -1,0 +1,10 @@
+# GPT-6.3 Astra 音视频理解
+
+使用原生 `POST /v1/responses`，模型为 `gpt-6.3-astra`。模型目录的 `input_modalities` 声明音频，不用添加 `video` 模态。混用仅 Chat 的账号时，目录保守地不宣布音频能力，部分客户端会在发送前将音频换成文字占位符。需要音频的客户端应使用纯 Responses 分组，并确认上游实际支持该能力。开启强制上下文计数的 Key 仍会拒绝无法用本地文本计数器核实的多媒体。
+
+- [音频](https://developers.openai.com/api/docs/guides/audio-understanding)：消息内容使用 `{"type":"input_audio","audio_url":"data:audio/mpeg;base64,..."}`，或用 `file_id` 代替 `audio_url`。`...` 需替换为完整数据。Chat 用户消息的 `input_audio.data` + `format`（wav、mp3）可转换为 Responses。不会把含音视频的 Responses 请求降级成只有文字的 Chat 请求。
+- [客户端视频](https://developers.openai.com/api/docs/guides/tools-video-understanding)：声明 `tools:[{"type":"video_read","execution":"client"}]`，用户内容带 `{"type":"input_video_reference","execution":"client","video_id":"demo"}`。客户端负责解码视频。按返回顺序回应 `video_metadata_call` 和 `video_read_call`，用相同 `call_id` 返回对应的 `_output`，包含所需元数据、帧、音轨或无法读取的原因。无状态时从第一轮开始设置 `store:false`、`include:["reasoning.encrypted_content"]`，按序回放完整输出。
+- 托管视频：普通 OpenAI 分组中用支持 Files 和原生 Responses 的同一 API Key 账号。先 `POST /v1/files`（multipart `purpose=user_data`、一个非空 `file`），再将工具和引用的 `execution` 改为 `server`，用返回的 `file_id` 替换 `video_id`。文件列表、详情、内容、删除走同一 Files 路由；仅引用当前用户在网关上传的文件。多文件要属于同一账号及上游。请用对应分组，使用后删除。上游上传结果未知时保留配额，切勿自动重发。OAuth 订阅、Chat 回退及动态多协议账号不用作 Files 存储，优先使用客户端视频、内联音频。
+- WS 分块：在同一连接和 `stream_id` 内发 `content_part_buffer.create`（`buffer_id`、`content.type=input_audio`、`content.format`），再依次 `.append` 独立 Base64 块，逐次等待 `.created` / `.appended`。`response.create` 的 user 内容用 `{"type":"content_part_buffer_reference","buffer_id":"demo"}` 消费一次，未用缓冲可 `.delete`。网关在准入前组装成内联音频，不向池化连接转发缓冲控制帧。重连后缓冲失效。
+
+文件默认沿用网关 Files 限制（单文件 100 MiB、按用户限量，OpenAI 与 DeepSeek 的 Redis 索引和预留分开）。WS 单控制事件 512 KiB、每块解码后 256 KiB、单录音 data URL 50 MiB、连接缓冲预算 64 MiB、最多 16 个活动缓冲、空闲 5 分钟过期。实际请求还受反代、网关消息体和上游限制，编码录音时长与格式由上游校验。升级前后的节点混跑及回滚时，旧版不能访问新文件索引或完成新协议回放。

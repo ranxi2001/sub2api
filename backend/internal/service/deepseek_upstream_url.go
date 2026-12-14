@@ -111,6 +111,10 @@ func buildDeepseekToolsURL(account *Account, endpoint, fileID string, anthropic 
 		return nil, fmt.Errorf("unsupported deepseek tools endpoint: %s", endpoint)
 	}
 	base, deriveAnthropic := deepseekToolsBase(account, anthropic)
+	if account.IsOpenAI() && strings.HasPrefix(endpoint, "files_") {
+		base = strings.TrimSuffix(buildOpenAIResponsesURL(account.GetOpenAIBaseURL()), "/responses")
+		deriveAnthropic = false
+	}
 	if base == "" {
 		return nil, fmt.Errorf("no unambiguous configured DeepSeek tools origin")
 	}

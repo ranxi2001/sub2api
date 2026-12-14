@@ -846,6 +846,12 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	} else if changed {
 		body = cappedBody
 	}
+	if next, err := h.gatewayService.BindOpenAIMediaFiles(c.Request.Context(), apiKey.UserID, body); err != nil {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Referenced media file unavailable")
+		return
+	} else if next != c.Request.Context() {
+		c.Request = c.Request.WithContext(next)
+	}
 	if !h.bindDeepseekFileReferences(c, apiKey, service.APIProtocolResponses, &body, h.errorResponse) {
 		return
 	}
@@ -3518,6 +3524,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	shadowSession := h.gatewayService.GenerateSessionHashWithFallback(c, firstMessage,
 		openAIWSIngressFallbackSessionSeed(subject.UserID, apiKey.ID, apiKey.GroupID))
 	ctx, firstMessage = h.gatewayService.RestoreOpenAIReadableShadow(ctx, c, firstMessage, shadowSession)
+	ctx, err = h.gatewayService.BindOpenAIMediaFiles(ctx, apiKey.UserID, firstMessage)
+	if err != nil {
+		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "Referenced media file unavailable")
+		return
+	}
 	c.Request = c.Request.WithContext(ctx)
 	if err := h.gatewayService.CheckAPIKeyLongContext(c.Request.Context(), apiKey, firstMessage, reqModel, service.MapAPIKeyModel(apiKey, reqModel)); err != nil {
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
@@ -4266,6 +4277,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			APIKeyModelMapping:          len(apiKey.ModelMapping) > 0,
 			TurnStarted:                 recordTurnStart,
 			BeforePayloadParse: func(turn int, raw []byte, effectiveModel string) error {
+				if err := h.gatewayService.CheckOpenAIMediaFiles(c.Request.Context(), apiKey, account, raw); err != nil {
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "Referenced media file unavailable", err)
+				}
 				if middleware2.CheckGroupSubagentFrame(c, raw) {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, middleware2.GroupSubagentsBlockedMessage, nil)
 				}

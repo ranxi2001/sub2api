@@ -52,7 +52,7 @@ func (c *gatewayCache) ReserveDeepseekFileUpload(ctx context.Context, userID, si
 		return "", errors.New("invalid DeepSeek upload quota")
 	}
 	token := uuid.NewString()
-	result, err := reserveDeepseekFileUpload.Run(ctx, c.rdb, []string{deepseekUserFileIndex(userID), deepseekUploadHolds(userID)},
+	result, err := reserveDeepseekFileUpload.Run(ctx, c.rdb, []string{fileKeyPrefix(ctx) + deepseekUserFileIndex(userID), fileKeyPrefix(ctx) + deepseekUploadHolds(userID)},
 		size, maxFiles, maxBytes, token, config.DeepseekFileInventoryScanLimit).Int()
 	if err != nil {
 		return "", err
@@ -70,7 +70,7 @@ func (c *gatewayCache) ReleaseDeepseekFileUpload(ctx context.Context, userID int
 	if userID <= 0 || token == "" {
 		return errors.New("invalid DeepSeek upload reservation")
 	}
-	return c.rdb.HDel(ctx, deepseekUploadHolds(userID), token).Err()
+	return c.rdb.HDel(ctx, fileKeyPrefix(ctx)+deepseekUploadHolds(userID), token).Err()
 }
 
 func (c *gatewayCache) CommitDeepseekFileUpload(ctx context.Context, userID int64, file service.DeepseekFile, token string) error {

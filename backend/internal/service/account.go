@@ -2408,6 +2408,8 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			return false
 		}
 		capability = OpenAIEndpointCapabilityChatCompletions
+	case OpenAIEndpointCapabilityFiles:
+		return a.supportsOpenAIFiles()
 	case OpenAIEndpointCapabilityDeepseekTools:
 		// 支持状态由 accounts.extra 的探测标记 / 强制覆盖决定，未探测时按
 		// base_url host 兜底（官方支持、第三方默认不支持）。
