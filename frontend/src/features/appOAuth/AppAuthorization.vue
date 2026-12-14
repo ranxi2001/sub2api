@@ -65,7 +65,7 @@ async function decide(approved: boolean) {
     preview.value = undefined
     if (!props.client) window.location.replace(target.href)
     else if (frame.value && app.value?.redirect_uris.includes(callback)) {
-      pendingNavigation = approved ? target.href : ''
+      pendingNavigation = target.href
       frame.value.src = target.href
     }
     else throw Error()

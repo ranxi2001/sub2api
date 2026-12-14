@@ -114,7 +114,14 @@ func appOrigin(raw string) string {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "*#\\ \t\r\n") || u.RawQuery != "" || u.ForceQuery {
 		return ""
 	}
-	return "https://" + u.Host
+	if u.Opaque != "" {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	if u.Port() == "443" {
+		host = strings.TrimSuffix(host, ":443")
+	}
+	return "https://" + host
 }
 func (a *OAuthApp) validate() error {
 	if a.Status == "" {
@@ -134,10 +141,12 @@ func (a *OAuthApp) validate() error {
 	if !subset(a.Allowed, appScopes) || !subset(a.Required, a.Allowed) {
 		return invalidScope
 	}
-	for _, p := range a.Parents {
-		if p == "" || appOrigin(p) != p {
+	for i, p := range a.Parents {
+		origin := appOrigin(p)
+		if p == "" || origin == "" {
 			return invalidRequest
 		}
+		a.Parents[i] = origin
 	}
 	for _, r := range a.Redirects {
 		if appOrigin(r) == "" || a.Display == "iframe" && appOrigin(r) != appOrigin(a.Launch) {
