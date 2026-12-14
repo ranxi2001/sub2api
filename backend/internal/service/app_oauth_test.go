@@ -33,6 +33,9 @@ func TestAppOAuthConfiguration(t *testing.T) {
 	require.Error(t, a.validate())
 	a.Parents = []string{"https://parent.example"}
 	require.NoError(t, a.validate())
+	a.Parents = []string{"https://PARENT.example:443/"}
+	require.NoError(t, a.validate())
+	require.Equal(t, []string{"https://parent.example"}, a.Parents)
 	a.Required = []string{"email"}
 	require.ErrorIs(t, a.validate(), invalidScope)
 	a.Required = nil
