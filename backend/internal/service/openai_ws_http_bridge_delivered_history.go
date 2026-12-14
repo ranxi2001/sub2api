@@ -48,7 +48,7 @@ func (h *openAIWSHTTPBridgeOutputHistory) delivered(message []byte) {
 	switch gjson.GetBytes(message, "type").String() {
 	case "response.output_item.done":
 		index := gjson.GetBytes(message, "output_index")
-		item := gjson.GetBytes(message, "item")
+		item := normalizeVideoReplayItem(gjson.GetBytes(message, "item"))
 		if index.Type != gjson.Number || index.Int() < 0 || index.Float() != float64(index.Int()) || !openAIWSHTTPBridgeCompletedItem(item) {
 			return
 		}
@@ -79,6 +79,7 @@ func (h *openAIWSHTTPBridgeOutputHistory) delivered(message []byte) {
 			// The complete terminal array replaces streamed bodies, order and
 			// membership. Never append the earlier done items to it.
 			for _, item := range output {
+				item = normalizeVideoReplayItem(item)
 				if openAIWSHTTPBridgeCompletedItem(item) {
 					if !h.reserveItem(item) {
 						return

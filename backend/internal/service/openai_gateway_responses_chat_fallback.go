@@ -23,6 +23,47 @@ import (
 
 const OpenAIResponsesToolsUnsupportedReason GatewayFailureReason = "openai_responses_tools_unsupported"
 
+// Check the request, not the mapped model. A chat-only account can hide the
+// original model's requirements behind an alias. Never inspect tool schemas
+// or strings containing serialized JSON as if they were media parts.
+func responsesNativeMedia(tools []apicompat.ResponsesTool, input json.RawMessage) string {
+	for _, tool := range tools {
+		if tool.Type == "video_read" {
+			return "video input"
+		}
+	}
+	items := parseRawJSONView(input)
+	if !items.IsArray() {
+		return ""
+	}
+	var feature string
+	visit := func(part gjson.Result) {
+		typ := part.Get("type").String()
+		switch {
+		case isCodexVideoCallItemType(typ), typ == "input_video_reference":
+			feature = "video input"
+		case typ == "input_audio", typ == "content_part_buffer_reference":
+			feature = "audio input"
+		}
+	}
+	items.ForEach(func(_, item gjson.Result) bool {
+		visit(item)
+		for _, key := range []string{"content", "output"} {
+			parts := item.Get(key)
+			if parts.IsObject() {
+				visit(parts)
+			} else if parts.IsArray() {
+				parts.ForEach(func(_, part gjson.Result) bool { visit(part); return feature == "" })
+			}
+			if feature != "" {
+				return false
+			}
+		}
+		return true
+	})
+	return feature
+}
+
 // forwardResponsesViaRawChatCompletions serves /v1/responses clients through an
 // upstream that only supports /v1/chat/completions.
 func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
@@ -89,8 +130,12 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	if err := validateGPT61CompatRequest(body, upstreamModel); err != nil {
 		return nil, rejectGatewayRequest(c, writeOpenAIResponsesFallbackError, err.Error(), err)
 	}
-	if openai.RequiresResponsesForToolCalls(upstreamModel) && len(effectiveTools) > 0 {
-		err := fmt.Errorf("%s requires Responses for tool calls; this account only supports Chat Completions", normalizeKnownOpenAICodexModel(upstreamModel))
+	feature := responsesNativeMedia(effectiveTools, responsesReq.Input)
+	if feature != "" || (openai.RequiresResponsesForToolCalls(upstreamModel) && len(effectiveTools) > 0) {
+		if feature == "" {
+			feature = "tool calls"
+		}
+		err := fmt.Errorf("%s requires Responses for %s; this account only supports Chat Completions", normalizeKnownOpenAICodexModel(upstreamModel), feature)
 		// A managed gateway can select another account. Do not commit an error or
 		// attempt a lossy Chat conversion before the existing failover loop runs.
 		// Direct/single-account callers have no selector and keep their JSON 400.

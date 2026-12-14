@@ -93,6 +93,7 @@ type DeepseekToolsRequest struct {
 	userID           int64
 	owner            deepseekFileBinding
 	anthropicFiles   bool
+	openAIFiles      bool
 	upload           deepseekUploadMetadata
 	body             []byte
 	contentType      string
@@ -111,6 +112,10 @@ func (s *OpenAIGatewayService) PrepareDeepseekToolsRequest(ctx context.Context, 
 	endpoint, fileID, _ := strings.Cut(endpoint, "/")
 	r := &DeepseekToolsRequest{endpoint: endpoint, fileID: fileID, userID: userID, body: body, contentType: contentType,
 		anthropicFiles: strings.HasPrefix(endpoint, "files_") && IsDeepseekFilesAnthropicRequest(c)}
+	r.openAIFiles = IsOpenAIFileScope(ctx)
+	if r.openAIFiles && (r.anthropicFiles || !strings.HasPrefix(endpoint, "files_")) {
+		return nil, invalidFileRequest("Unsupported OpenAI Files request")
+	}
 	switch endpoint {
 	case "files_get", "files_delete", "files_content":
 		owner, err := lookupDeepseekFileBinding(ctx, s.cache, userID, []string{fileID})
@@ -132,6 +137,9 @@ func (s *OpenAIGatewayService) PrepareDeepseekToolsRequest(ctx context.Context, 
 		}
 		if _, err := s.deepseekFileStore(); err != nil || userID <= 0 {
 			return nil, errDeepseekFileStore
+		}
+		if r.openAIFiles && (meta.purpose != "user_data" || meta.bytes == 0) {
+			return nil, invalidFileRequest("OpenAI Files requires non-empty user_data")
 		}
 		r.upload = meta
 	case "ocr", "asr":
@@ -161,7 +169,11 @@ func (s *OpenAIGatewayService) RefreshDeepseekToolsAccount(ctx context.Context, 
 	if !s.openAIAccountMatchesRequestGroup(ctx, fresh, groupID) {
 		return nil, denyOpenAITurn("group_membership_changed")
 	}
-	if !fresh.IsSchedulable() || !fresh.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityDeepseekTools) ||
+	capability := OpenAIEndpointCapabilityDeepseekTools
+	if IsOpenAIFileScope(ctx) {
+		capability = OpenAIEndpointCapabilityFiles
+	}
+	if !fresh.IsSchedulable() || !fresh.SupportsOpenAIEndpointCapability(capability) ||
 		(s.openAIGroupRequiresPrivacySet(ctx, groupID) && !fresh.IsPrivacySet()) {
 		return nil, denyOpenAITurn("account_unavailable")
 	}
@@ -178,8 +190,11 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 	if s == nil || account == nil || r == nil {
 		return nil, fmt.Errorf("deepseek tools service, account and request are required")
 	}
-	if account.Platform != PlatformDeepseek {
+	if !r.openAIFiles && account.Platform != PlatformDeepseek {
 		return nil, fmt.Errorf("account platform %s is not supported for deepseek tools", account.Platform)
+	}
+	if r.openAIFiles != IsOpenAIFileScope(ctx) || (r.openAIFiles && !account.supportsOpenAIFiles()) {
+		return nil, denyOpenAITurn("unsupported_file_account")
 	}
 	if c == nil || c.Writer == nil || c.Writer.Written() || IsResponseCommitted(c) {
 		return nil, fmt.Errorf("DeepSeek tools request requires an uncommitted response writer")
@@ -311,6 +326,13 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 	if endpoint == "files_create" && resp.StatusCode >= 400 {
 		retainReservation = false // Explicit upstream rejection did not create a file.
 	}
+	if r.openAIFiles && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
+		status := resp.StatusCode
+		if status < 400 || status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden {
+			status = http.StatusBadGateway
+		}
+		return nil, infraerrors.New(status, "upstream_error", "OpenAI Files request rejected")
+	}
 	if resp.StatusCode >= 400 {
 		return nil, s.deepseekToolsUpstreamError(ctx, c, account, resp, endpoint)
 	}
@@ -356,6 +378,9 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 			file, err := deepseekUploadedFile(data, account.ID, r.anthropicFiles, r.upload)
 			if err != nil {
 				return nil, infraerrors.New(http.StatusBadGateway, "api_error", "Invalid upstream file metadata").WithCause(err)
+			}
+			if r.openAIFiles && file.Purpose != "user_data" {
+				return nil, infraerrors.New(http.StatusBadGateway, "api_error", "Unexpected file purpose")
 			}
 			file.Origin = deepseekStorageOrigin(targetURL)
 			// Charge the locally measured single file, not a provider's claim.

@@ -1,8 +1,10 @@
 package apicompat
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
@@ -494,6 +496,21 @@ func marshalChatInputContent(content chatMessageContent, anthropicCache bool) (j
 	if content.Text != nil {
 		return json.Marshal(*content.Text)
 	}
+	for _, part := range content.Parts {
+		if part.Type != "input_audio" {
+			continue
+		}
+		if anthropicCache {
+			return nil, fmt.Errorf("input_audio requires native Responses")
+		}
+		a := part.InputAudio
+		if a == nil || (a.Format != "wav" && a.Format != "mp3") || a.Data == "" {
+			return nil, fmt.Errorf("input_audio requires base64 data and wav or mp3 format")
+		}
+		if n, err := io.Copy(io.Discard, base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(a.Data))); err != nil || n == 0 {
+			return nil, fmt.Errorf("invalid input_audio base64 data")
+		}
+	}
 	parts := convertChatContentPartsToResponsesWithCacheControl(content.Parts, anthropicCache)
 	if len(parts) == 0 {
 		// A nil slice marshals to JSON null, which the upstream Responses API
@@ -516,6 +533,14 @@ func convertChatContentPartsToResponsesWithCacheControl(parts []ChatContentPart,
 					Type:                  "input_text",
 					Text:                  p.Text,
 				})
+			}
+		case "input_audio":
+			if a := p.InputAudio; a != nil {
+				mime := "audio/wav"
+				if a.Format == "mp3" {
+					mime = "audio/mpeg"
+				}
+				responseParts = append(responseParts, ResponsesContentPart{Type: "input_audio", AudioURL: "data:" + mime + ";base64," + a.Data, PromptCacheBreakpoint: p.PromptCacheBreakpoint})
 			}
 		case "image_url":
 			if p.ImageURL != nil && p.ImageURL.URL != "" && !isEmptyBase64DataURI(p.ImageURL.URL) {

@@ -193,7 +193,7 @@ func lookupDeepseekFileBinding(ctx context.Context, cache GatewayCache, userID i
 	}
 	for _, id := range ids {
 		f := files[id]
-		if f.AccountID <= 0 || f.Origin == "" {
+		if f.AccountID <= 0 || f.Origin == "" || (IsOpenAIFileScope(ctx) && f.ExpiresAt != 0 && f.ExpiresAt <= time.Now().Unix()) {
 			return deepseekFileBinding{}, errDeepseekFileNotFound
 		}
 	}

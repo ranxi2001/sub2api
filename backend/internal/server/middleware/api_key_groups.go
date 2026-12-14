@@ -224,6 +224,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return true
 	}
 	ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, key.UserID)
+	if toolsRoute && strings.HasPrefix(c.FullPath(), "/v1/files") && !service.IsDeepseekFilesAnthropicRequest(c) {
+		ctx = service.WithOpenAIFileProbe(ctx)
+	}
 	if toolsRoute && (c.FullPath() == "/v1/files/:file_id" || c.FullPath() == "/v1/files/:file_id/content") {
 		ctx = service.WithDeepseekGroupFile(ctx, c.Param("file_id"))
 	}

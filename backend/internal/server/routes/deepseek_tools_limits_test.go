@@ -95,6 +95,12 @@ func TestDeepseekFileContentRegisteredPlatformGate(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
+		if !beta {
+			// The bare fixture has no account or store. OpenAI Files should now
+			// reach its own dependency check, never the DeepSeek-only gate.
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+			continue
+		}
 		require.Equal(t, http.StatusNotFound, rec.Code)
 		require.Equal(t, "DeepSeek tools API is not supported for this platform", gjson.GetBytes(rec.Body.Bytes(), "error.message").String())
 		require.Equal(t, beta, gjson.GetBytes(rec.Body.Bytes(), "type").String() == "error")
@@ -206,7 +212,7 @@ func (deepseekRouteUpstream) Do(req *http.Request, _ string, id int64, _ int) (*
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"audio/pcm"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 	}
 	if req.Method == http.MethodDelete {
-		body = fmt.Sprintf(`{"id":"owned","deleted":true,"group":%d,"account":%d}`, group.ID, id)
+		body = fmt.Sprintf(`{"id":%q,"deleted":true,"group":%d,"account":%d}`, strings.TrimPrefix(req.URL.Path, "/v1/files/"), group.ID, id)
 	} else if req.Method == http.MethodPost && req.URL.Path == "/v1/files" {
 		body = fmt.Sprintf(`{"id":"uploaded","object":"file","group":%d,"account":%d}`, group.ID, id)
 	}
@@ -340,4 +346,121 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 			}
 		}
 	})
+}
+
+type mediaFileAccounts struct{ deepseekRouteAccounts }
+
+func (r mediaFileAccounts) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	account, err := r.GetByID(ctx, id)
+	return account, nil, err
+}
+
+type mediaFileUpstream struct {
+	deepseekRouteUpstream
+	ids    []int64
+	inputs [][]byte
+}
+
+func (u *mediaFileUpstream) Do(req *http.Request, proxy string, id int64, concurrency int) (*http.Response, error) {
+	if req.URL.Path != "/v1/responses" {
+		return u.deepseekRouteUpstream.Do(req, proxy, id, concurrency)
+	}
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	u.ids = append(u.ids, id)
+	u.inputs = append(u.inputs, body)
+	data := `{"object":"response","status":"completed","id":"resp_test","model":"gpt-6.3-astra","output":[],"usage":{"input_tokens":2,"output_tokens":1}}`
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(data))}, nil
+}
+
+func TestOpenAIMediaFilesLifecycle(t *testing.T) {
+	cfg := &config.Config{RunMode: config.RunModeSimple, Gateway: config.GatewayConfig{MaxBodySize: 1 << 20, TextMaxBodySize: 2048}}
+	cache := testutil.NewRedisGatewayCache(t)
+	group := &service.Group{ID: 2, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true}
+	account := service.Account{ID: 10, GroupIDs: []int64{2}, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 1, Credentials: map[string]any{"api_key": "fixture", "base_url": "https://upstream.example/v1"}}
+	accounts := mediaFileAccounts{deepseekRouteAccounts{accounts: []service.Account{account}}}
+	upstream := &mediaFileUpstream{}
+	counts := service.NewConcurrencyService(testutil.NewRedisConcurrencyCache(t))
+	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(billing.Stop)
+	keys := service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg)
+	svc := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, nil, nil, cache, cfg, nil, nil, nil, nil, billing, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := handler.NewOpenAIGatewayHandler(svc, counts, billing, keys, nil, nil, nil, nil, cfg)
+	r := gin.New()
+	key := &service.APIKey{ID: 1, UserID: 7, GroupID: &group.ID, Group: group, User: &service.User{ID: 7, Concurrency: 1}, AllowLongContext: true}
+	RegisterGatewayRoutes(r, &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: h, AsyncImage: handler.NewAsyncImageHandler(nil, nil)}, func(c *gin.Context) {
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkey.Group, group))
+		c.Set(string(middleware.ContextKeyAPIKey), key)
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 7, Concurrency: 1})
+		c.Next()
+	}, keys, nil, nil, nil, nil, cfg)
+	send := func(method, path string) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		if method == "POST" {
+			require.NoError(t, w.WriteField("purpose", "user_data"))
+			file, err := w.CreateFormFile("file", "demo.mp4")
+			require.NoError(t, err)
+			_, err = file.Write([]byte("demo"))
+			require.NoError(t, err)
+			require.NoError(t, w.Close())
+		}
+		req := httptest.NewRequest(method, path, &body)
+		if method == "POST" {
+			req.Header.Set("Content-Type", w.FormDataContentType())
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := send("POST", "/v1/files")
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	require.Equal(t, "uploaded", gjson.GetBytes(rec.Body.Bytes(), "id").Str)
+	rec = send("GET", "/v1/files")
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	require.Equal(t, "uploaded", gjson.GetBytes(rec.Body.Bytes(), "data.0.id").Str)
+	rec = send("GET", "/v1/files/uploaded")
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	rec = send("GET", "/v1/files/uploaded/content")
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	for _, kind := range []string{"input_audio", "input_video_reference"} {
+		fields, execution := "", ""
+		if kind == "input_video_reference" {
+			fields = `"tools":[{"type":"video_read","execution":"server"}],`
+			execution = `"execution":"server",`
+		}
+		body := []byte(`{"model":"gpt-6.3-astra",` + fields + `"input":[{"role":"user","content":[{"type":"` + kind + `",` + execution + `"file_id":"uploaded"}]}]}`)
+		req := httptest.NewRequest("POST", "/v1/responses", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		got := httptest.NewRecorder()
+		before := len(upstream.inputs)
+		r.ServeHTTP(got, req)
+		require.Equal(t, 200, got.Code, got.Body.String())
+		require.Len(t, upstream.inputs, before+1)
+		require.Equal(t, account.ID, upstream.ids[before])
+		require.JSONEq(t, gjson.GetBytes(body, "input").Raw, gjson.GetBytes(upstream.inputs[before], "input").Raw)
+		if fields != "" {
+			require.JSONEq(t, gjson.GetBytes(body, "tools").Raw, gjson.GetBytes(upstream.inputs[before], "tools").Raw)
+		}
+		bound, err := svc.BindOpenAIMediaFiles(t.Context(), 7, body)
+		require.NoError(t, err)
+		require.NoError(t, svc.CheckOpenAIMediaFiles(bound, key, &account, body))
+		_, err = svc.BindOpenAIMediaFiles(t.Context(), 8, body)
+		require.Error(t, err)
+		other := account
+		other.ID = 11
+		require.Error(t, svc.CheckOpenAIMediaFiles(bound, key, &other, body))
+		other = account
+		other.Credentials = map[string]any{"base_url": "https://other.example"}
+		require.Error(t, svc.CheckOpenAIMediaFiles(bound, key, &other, body))
+	}
+	ds, err := svc.ListDeepseekFiles(t.Context(), 7, "", false)
+	require.NoError(t, err)
+	require.Empty(t, ds["data"])
+	rec = send("DELETE", "/v1/files/uploaded")
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	rec = send("GET", "/v1/files/uploaded")
+	require.Equal(t, 404, rec.Code, rec.Body.String())
 }

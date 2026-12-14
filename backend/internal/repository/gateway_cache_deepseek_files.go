@@ -25,9 +25,16 @@ func deepseekUserFileIndex(userID int64) string {
 	return "deepseek_files:" + strconv.FormatInt(userID, 10)
 }
 
-func deepseekFileKeys(userID, accountID int64, id string) []string {
-	index := deepseekUserFileIndex(userID)
-	legacy := deepseekFileOwnerPrefix + id
+func fileKeyPrefix(ctx context.Context) string {
+	if service.IsOpenAIFileScope(ctx) {
+		return "openai:"
+	}
+	return ""
+}
+
+func deepseekFileKeys(ctx context.Context, userID, accountID int64, id string) []string {
+	index := fileKeyPrefix(ctx) + deepseekUserFileIndex(userID)
+	legacy := fileKeyPrefix(ctx) + deepseekFileOwnerPrefix + id
 	return []string{legacy + ":" + strconv.FormatInt(accountID, 10), index + ":" + id, index, legacy, index + ":order:", index + ":expiry:"}
 }
 
@@ -126,7 +133,7 @@ func (c *gatewayCache) saveDeepseekFile(ctx context.Context, userID int64, file 
 	if file.ExpiresAt != 0 {
 		deadline = strconv.FormatInt(time.Unix(file.ExpiresAt, 0).Add(24*time.Hour).Unix(), 10)
 	}
-	ok, err := saveDeepseekFile.Run(ctx, c.rdb, append(deepseekFileKeys(userID, file.AccountID, file.ID), deepseekUploadHolds(userID)),
+	ok, err := saveDeepseekFile.Run(ctx, c.rdb, append(deepseekFileKeys(ctx, userID, file.AccountID, file.ID), fileKeyPrefix(ctx)+deepseekUploadHolds(userID)),
 		deepseekFileOwner(userID, file.AccountID), file.AccountID, data, deadline, file.ID, time.Now().Unix(),
 		member, file.Purpose, file.Origin, file.ExpiresAt, reservation, file.Bytes).Int()
 	if err == nil && ok != 1 {
@@ -140,7 +147,7 @@ func (c *gatewayCache) LookupDeepseekFiles(ctx context.Context, userID int64, id
 	if userID <= 0 || len(ids) == 0 {
 		return files, nil
 	}
-	index := deepseekUserFileIndex(userID)
+	index := fileKeyPrefix(ctx) + deepseekUserFileIndex(userID)
 	keys := make([]string, len(ids))
 	for i, id := range ids {
 		keys[i] = index + ":" + id
@@ -167,7 +174,7 @@ func (c *gatewayCache) ListDeepseekFiles(ctx context.Context, userID int64, page
 	if page.Limit < 1 || page.Limit > 1000 {
 		return nil, errors.New("invalid file page size")
 	}
-	index := deepseekUserFileIndex(userID)
+	index := fileKeyPrefix(ctx) + deepseekUserFileIndex(userID)
 	order := index + ":order:" + page.Purpose
 	now := time.Now().Unix()
 	keys := []string{index + ":order:", index + ":expiry:"}
@@ -256,7 +263,7 @@ redis.call('ZREM', KEYS[3], ARGV[3])
 ` + expireDeepseekFileIndex)
 
 func (c *gatewayCache) DeleteDeepseekFile(ctx context.Context, userID, accountID int64, id string) error {
-	ok, err := deleteDeepseekFile.Run(ctx, c.rdb, deepseekFileKeys(userID, accountID, id), deepseekFileOwner(userID, accountID), accountID, id).Int()
+	ok, err := deleteDeepseekFile.Run(ctx, c.rdb, deepseekFileKeys(ctx, userID, accountID, id), deepseekFileOwner(userID, accountID), accountID, id).Int()
 	if err == nil && ok == 0 {
 		return errors.New("DeepSeek file binding changed")
 	}

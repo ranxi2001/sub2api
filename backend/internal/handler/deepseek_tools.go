@@ -122,7 +122,8 @@ func (h *OpenAIGatewayHandler) acquireDeepseekToolsUserSlot(c *gin.Context, endp
 	write, writeSlotError := h.deepseekToolsErrorWriters(c, endpoint)
 	// composite 组放行：工具请求不带 model，无法经 compositeTarget 中间件解析，
 	// 交给调度器按 platformOverride=deepseek 选号（对齐 Grok video 先例）。
-	if !ok || apiKey == nil || apiKey.Group == nil || (apiKey.Group.Platform != service.PlatformDeepseek && apiKey.Group.Platform != service.PlatformComposite) {
+	openAIFiles := ok && apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI && strings.HasPrefix(endpoint, "files_") && !service.IsDeepseekFilesAnthropicRequest(c)
+	if !openAIFiles && (!ok || apiKey == nil || apiKey.Group == nil || (apiKey.Group.Platform != service.PlatformDeepseek && apiKey.Group.Platform != service.PlatformComposite)) {
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
 		write(c, http.StatusNotFound, "not_found_error", "DeepSeek tools API is not supported for this platform")
 		return nil, false
@@ -177,8 +178,13 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 	anthropicFiles := strings.HasPrefix(endpoint, "files_") && service.IsDeepseekFilesAnthropicRequest(c)
 	var started bool
 	service.BindErrorPassthroughService(c, h.errorPassthroughService)
+	platform, capability := service.PlatformDeepseek, service.OpenAIEndpointCapabilityDeepseekTools
+	if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI && strings.HasPrefix(endpoint, "files_") {
+		platform, capability = service.PlatformOpenAI, service.OpenAIEndpointCapabilityFiles
+		c.Request = c.Request.WithContext(service.WithOpenAIFileScope(c.Request.Context()))
+	}
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
-	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, service.PlatformDeepseek); err != nil {
+	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, platform); err != nil {
 		status, code, message, retryAfter := billingErrorDetails(err)
 		if retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(retryAfter))
@@ -268,11 +274,11 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 			"",
 			failed,
 			service.OpenAIUpstreamTransportHTTPSSE,
-			service.OpenAIEndpointCapabilityDeepseekTools,
+			capability,
 			false,
 			false,
 			false,
-			service.PlatformDeepseek,
+			platform,
 		)
 		if selectErr != nil || selection == nil || selection.Account == nil {
 			break
@@ -334,6 +340,10 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 	}
 	if last == nil {
 		markOpsRoutingCapacityLimited(c)
+		if platform == service.PlatformOpenAI {
+			write(c, http.StatusServiceUnavailable, "api_error", "No available OpenAI Files account; use inline audio or client video reads")
+			return
+		}
 		write(c, http.StatusServiceUnavailable, "api_error", "No available DeepSeek accounts")
 		return
 	}

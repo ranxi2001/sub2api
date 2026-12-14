@@ -16,8 +16,14 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	ctx = s.withGroupContext(ctx, group)
 	platform, forced := PlatformDeepseek, true
 	var fileOwner int64
+	capability := OpenAIEndpointCapabilityDeepseekTools
 	if kind == DeepseekToolsGroupKind {
-		if group == nil || group.Platform != PlatformDeepseek && group.Platform != PlatformComposite {
+		probe, _ := ctx.Value(openAIFileProbe{}).(bool)
+		if probe && group != nil && group.Platform == PlatformOpenAI {
+			platform = PlatformOpenAI
+			capability = OpenAIEndpointCapabilityFiles
+			ctx = WithOpenAIFileScope(ctx)
+		} else if group == nil || group.Platform != PlatformDeepseek && group.Platform != PlatformComposite {
 			return APIKeyGroupAvailability{}, nil
 		}
 		if fileID, ok := ctx.Value(deepseekGroupFileKey{}).(string); ok {
@@ -65,7 +71,7 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	eligible := make([]AccountWithConcurrency, 0, len(accounts))
 	for i := range accounts {
 		account := &accounts[i]
-		if kind == DeepseekToolsGroupKind && (!account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityDeepseekTools) ||
+		if kind == DeepseekToolsGroupKind && (!account.SupportsOpenAIEndpointCapability(capability) ||
 			!account.matchesSchedulingGroup(&group.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
 			continue
 		}

@@ -410,7 +410,7 @@ func openAIWSGetIngressReader(c *gin.Context, conn *coderws.Conn) *openAIWSIngre
 	go func() {
 		defer close(r.done)
 		for {
-			kind, payload, err := conn.Read(context.Background())
+			kind, payload, err := readOpenAIWSMediaFrame(clockCtx, conn)
 			if err != nil {
 				r.err = err
 				return

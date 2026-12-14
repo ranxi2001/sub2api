@@ -83,6 +83,8 @@ func TestAPIKeyLongContextPolicyRejectsUnmeasurableContext(t *testing.T) {
 		"file URI":            `{"contents":[{"parts":[{"fileData":{"fileUri":"gs://fixture/file"}}]}]}`,
 		"file id":             `{"input":[{"type":"input_file","file_id":"file_fixture"}]}`,
 		"inline chat file":    `{"messages":[{"content":[{"type":"file","file":{"file_data":"data:text/plain;base64,aGk="}}]}]}`,
+		"client video":        `{"input":[{"role":"user","content":[{"type":"input_video_reference","execution":"client","video_id":"demo"}]}]}`,
+		"audio buffer":        `{"input":[{"role":"user","content":[{"type":"content_part_buffer_reference","buffer_id":"demo"}]}]}`,
 		"video attachment":    `{"messages":[{"content":[{"type":"video_url","video_url":{"url":"https://fixture/video"}}]}]}`,
 		"encrypted":           `{"input":[{"type":"reasoning","encrypted_content":"fixture"}]}`,
 		"compaction":          `{"input":[{"type":"compaction","encrypted_content":"fixture"}]}`,
