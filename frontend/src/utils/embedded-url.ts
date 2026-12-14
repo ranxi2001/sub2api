@@ -11,6 +11,39 @@ const EMBEDDED_UI_MODE_VALUE = 'embedded'
 const EMBEDDED_SRC_HOST_QUERY_KEY = 'src_host'
 const EMBEDDED_SRC_QUERY_KEY = 'src_url'
 
+export interface AppLaunch {
+  client_id: string
+  name: string
+  launch_url: string
+  display_mode: 'iframe' | 'window'
+  redirect_uris: string[]
+  allowed_parent_origins: string[]
+}
+
+export const appFields = ['client_id', 'redirect_uri', 'state', 'response_type', 'scope', 'code_challenge', 'code_challenge_method'] as const
+
+export function appAuthorizationRedirect(value: unknown) {
+  return typeof value === 'string' && value.startsWith('/app-oauth/authorize?') ? value : undefined
+}
+
+export function appRequest(input: unknown) {
+  if (!input || typeof input !== 'object') return
+  const fields = input as Record<string, unknown>
+  if (Object.keys(fields).length !== appFields.length || !appFields.every(k => typeof fields[k] === 'string' && fields[k])) return
+  if (fields.response_type !== 'code' || fields.code_challenge_method !== 'S256') return
+  return fields as Record<typeof appFields[number], string>
+}
+
+export function embeddedRequest(event: MessageEvent, frame: Window | null, app: AppLaunch) {
+  if (!frame || event.source !== frame || app.display_mode !== 'iframe' ||
+      !app.allowed_parent_origins.includes(window.location.origin) ||
+      event.origin !== new URL(app.launch_url).origin) return
+  const message = event.data
+  if (!message || !['app.oauth.start', `${app.client_id}.oauth.start`].includes(message.type)) return
+  const req = appRequest(message.request)
+  if (req?.client_id === app.client_id && app.redirect_uris.includes(req.redirect_uri)) return req
+}
+
 export function buildEmbeddedUrl(
   baseUrl: string,
   userId?: number,

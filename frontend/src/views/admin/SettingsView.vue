@@ -7187,6 +7187,7 @@
             >
               <h2 id="settings-section-custom-menu" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.customMenu.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" />
               </h2>
               <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 {{ t("admin.settings.customMenu.description") }}
@@ -7348,10 +7349,18 @@
                     <label
                       class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
                     >
-                      {{ t("admin.settings.customMenu.url") }}
+                      <select class="input" :value="item.url?.startsWith('oauth:') ? 'oauth' : 'url'"
+                        @change="item.url = ($event.target as HTMLSelectElement).value === 'oauth' ? 'oauth:' : ''">
+                        <option value="url">{{ t("admin.settings.customMenu.url") }}</option>
+                        <option value="oauth">{{ t('apps.title') }} · Client ID</option>
+                      </select>
                     </label>
                     <input
-                      v-model="item.url"
+                      v-if="item.url?.startsWith('oauth:')" class="input font-mono text-sm" placeholder="Client ID"
+                      :value="item.url.slice(6)" @input="item.url = 'oauth:' + ($event.target as HTMLInputElement).value.trim()"
+                    />
+                    <input
+                      v-else v-model="item.url"
                       type="url"
                       class="input font-mono text-sm"
                       :placeholder="

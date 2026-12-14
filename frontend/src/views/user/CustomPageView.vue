@@ -27,6 +27,8 @@
           </div>
         </div>
 
+        <AppAuthorization v-else-if="menuItem.url?.startsWith('oauth:') && authStore.user"
+          :key="`${menuItem.url}:${authStore.user.id}`" :client="menuItem.url.slice(6)" />
         <!-- Markdown mode with TOC -->
         <div v-else-if="isMarkdownMode" class="flex h-full overflow-hidden">
           <!-- TOC Sidebar -->
@@ -135,6 +137,7 @@ import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import AppAuthorization from '@/features/appOAuth/AppAuthorization.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { buildApiUrl } from '@/api/client'
 import { buildEmbeddedUrl, detectTheme } from '@/utils/embedded-url'
@@ -244,7 +247,7 @@ const markdownSlug = computed(() => {
 const isMarkdownMode = computed(() => !!markdownSlug.value)
 
 const embeddedUrl = computed(() => {
-  if (!menuItem.value || isMarkdownMode.value) return ''
+  if (!menuItem.value || isMarkdownMode.value || menuItem.value.url?.startsWith('oauth:')) return ''
   return buildEmbeddedUrl(
     menuItem.value.url,
     authStore.user?.id,

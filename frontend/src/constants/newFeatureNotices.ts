@@ -47,6 +47,7 @@ export const NEW_FEATURE_NOTICES = {
   proxyExitObservation: 'proxy-exit-observation-20261129',
   usageUsernameColumn: 'usage-username-column-20261129',
   managementMCP: 'management-mcp-20261129',
+  oauthApplications: 'oauth-applications-20261215',
   imageSafetyRecords: 'image-safety-records-20261129',
 
   apiKeyMultiGroupPolicy: 'api-key-multi-group-policy-v1',

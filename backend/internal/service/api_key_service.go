@@ -312,6 +312,7 @@ type RateLimitCacheInvalidator interface {
 }
 
 type APIKeyService struct {
+	AppOAuth                  *AppOAuthService
 	teams                     *TeamService
 	subsites                  *SubsiteService
 	groupPolicy               APIKeyGroupPolicy
@@ -485,11 +486,15 @@ func (s *APIKeyService) checkAPIKeyRateLimit(ctx context.Context, userID int64) 
 // 数量上限按未删除的 Key 计；创建次数按固定窗口累计，删除 Key 不返还次数，
 // 以阻断"删除后反复新建"的循环。Redis 出错时与自定义 Key 限流一致，不阻止用户操作。
 func (s *APIKeyService) checkAPIKeyCreateLimits(ctx context.Context, userID int64) error {
+	return s.checkAPIKeyCreateLimitsWithCount(ctx, userID, func() (int64, error) { return s.apiKeyRepo.CountByUserID(ctx, userID) })
+}
+
+func (s *APIKeyService) checkAPIKeyCreateLimitsWithCount(ctx context.Context, userID int64, countKeys func() (int64, error)) error {
 	if s.cfg == nil {
 		return nil
 	}
 	if maxActive := s.cfg.APIKeyCreate.MaxActivePerUser; maxActive > 0 {
-		count, err := s.apiKeyRepo.CountByUserID(ctx, userID)
+		count, err := countKeys()
 		if err != nil {
 			return fmt.Errorf("count api keys: %w", err)
 		}
@@ -837,6 +842,9 @@ func (s *APIKeyService) GetByID(ctx context.Context, id int64) (*APIKey, error) 
 
 // GetByKey 根据Key字符串获取API Key（用于认证）
 func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, error) {
+	if strings.HasPrefix(key, "app:") {
+		return nil, ErrAPIKeyNotFound
+	}
 	if strings.HasPrefix(key, teamStoredPrefix) {
 		return nil, ErrAPIKeyNotFound
 	}
@@ -924,6 +932,9 @@ func (s *APIKeyService) getByKey(ctx context.Context, key string) (*APIKey, erro
 // not a prerequisite for revocation. The normal auth lookup concurrency bound
 // and the caller's admission timeout still apply.
 func (s *APIKeyService) GetByKeyUncached(ctx context.Context, key string) (*APIKey, error) {
+	if strings.HasPrefix(key, "app:") {
+		return nil, ErrAPIKeyNotFound
+	}
 	if strings.HasPrefix(key, teamStoredPrefix) {
 		return nil, ErrAPIKeyNotFound
 	}
@@ -983,6 +994,9 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	}
 
 	// Team mutations require the team authorization path.
+	if strings.HasPrefix(apiKey.Key, "app:") {
+		return nil, ErrInsufficientPerms
+	}
 	if apiKey.TeamID != nil && !int64PointerEqual(apiKey.TeamID, teamIDFromKeyContext(ctx)) {
 		return nil, ErrTeamForbidden
 	}
@@ -1164,6 +1178,9 @@ func (s *APIKeyService) Delete(ctx context.Context, id int64, userID int64) erro
 		return fmt.Errorf("get api key: %w", err)
 	}
 
+	if strings.HasPrefix(key, "app:") {
+		return ErrInsufficientPerms
+	}
 	if strings.HasPrefix(key, teamStoredPrefix) && teamIDFromKeyContext(ctx) == nil {
 		return ErrTeamForbidden
 	}

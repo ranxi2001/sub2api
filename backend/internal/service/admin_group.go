@@ -1466,6 +1466,9 @@ func (s *adminServiceImpl) AdminUpdateAPIKeySettings(ctx context.Context, keyID 
 	}
 
 	groupID := input.GroupID
+	if strings.HasPrefix(apiKey.Key, "app:") && groupID != nil {
+		return nil, ErrInsufficientPerms
+	}
 	fields := APIKeyUpdateFields{
 		GroupID:           groupID != nil,
 		AllowedAccountIDs: input.AllowedAccountIDs != nil,

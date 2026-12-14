@@ -18,6 +18,15 @@ func (h *GatewayHandler) multiGroupModels(c *gin.Context, groups []*service.APIK
 	groups = append([]*service.APIKey(nil), groups...)
 	sort.Slice(groups, func(i, j int) bool { return groups[i].Group.ID < groups[j].Group.ID })
 	entries := make(map[string]json.RawMessage)
+	var app *service.AppPrincipal
+	if value, exists := c.Get("oauth.principal"); exists {
+		var ok bool
+		app, ok = value.(*service.AppPrincipal)
+		if !ok || app == nil {
+			writeOpenAIModelsError(c, http.StatusUnauthorized, "invalid_token", "Invalid application identity")
+			return
+		}
+	}
 	for _, key := range groups {
 		catalog, err := h.groupModelCatalog(c, key)
 		if err != nil {
@@ -31,6 +40,17 @@ func (h *GatewayHandler) multiGroupModels(c *gin.Context, groups []*service.APIK
 			if json.Unmarshal(raw, &entry) != nil || strings.TrimSpace(entry.ID) == "" {
 				writeOpenAIModelsError(c, http.StatusBadGateway, "upstream_error", "Invalid model catalogue entry")
 				return
+			}
+			if app != nil {
+				if !app.Allows(entry.ID) {
+					continue
+				}
+				var item map[string]json.RawMessage
+				if json.Unmarshal(raw, &item) != nil {
+					continue
+				}
+				item["protocol"], _ = json.Marshal(app.Protocol())
+				raw, _ = json.Marshal(item)
 			}
 			if !service.UserGroupDeniesModel(key.DeniedModelsInGroup(), entry.ID) {
 				if _, exists := entries[entry.ID]; !exists {
