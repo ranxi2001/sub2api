@@ -190,7 +190,10 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 	if s == nil || account == nil || r == nil {
 		return nil, fmt.Errorf("deepseek tools service, account and request are required")
 	}
-	if r.openAIFiles != IsOpenAIFileScope(ctx) || (r.openAIFiles && !account.supportsOpenAIFiles()) || (!r.openAIFiles && account.Platform != PlatformDeepseek) {
+	if !r.openAIFiles && account.Platform != PlatformDeepseek {
+		return nil, fmt.Errorf("account platform %s is not supported for deepseek tools", account.Platform)
+	}
+	if r.openAIFiles != IsOpenAIFileScope(ctx) || (r.openAIFiles && !account.supportsOpenAIFiles()) {
 		return nil, denyOpenAITurn("unsupported_file_account")
 	}
 	if c == nil || c.Writer == nil || c.Writer.Written() || IsResponseCommitted(c) {

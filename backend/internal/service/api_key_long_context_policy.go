@@ -354,7 +354,7 @@ func isAPIKeyOpaqueContextType(kind string) bool {
 		return true
 	}
 	switch kind {
-	case "item_reference", "input_file", "input_image", "input_audio", "input_video", "image", "document", "audio", "file", "video", "video_url",
+	case "item_reference", "input_file", "input_image", "input_audio", "input_video", "input_video_reference", "content_part_buffer_reference", "image", "document", "audio", "file", "video", "video_url",
 		"file_search", "web_search", "web_search_preview", "web_fetch", "code_interpreter", "mcp", "compaction", "response.append", "redacted_thinking":
 		return true
 	default:
