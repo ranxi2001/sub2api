@@ -177,7 +177,7 @@ func (s *AppOAuthService) Launch(ctx context.Context, id string) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	a, err := readApp(ctx, tx, id, false)
 	if err != nil {
 		return nil, err
@@ -193,7 +193,7 @@ func (s *AppOAuthService) FrameOrigins(ctx context.Context) []string {
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var raw string
@@ -211,7 +211,7 @@ func (s *AppOAuthService) Apps(ctx context.Context) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []map[string]any{}
 	for rows.Next() {
 		var raw json.RawMessage
@@ -235,7 +235,7 @@ func (s *AppOAuthService) Grants(ctx context.Context, uid int64, client string) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []map[string]any{}
 	for rows.Next() {
 		var id, user int64

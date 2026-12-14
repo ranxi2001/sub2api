@@ -1827,6 +1827,24 @@ func TestOAuthInitialSelectionMultiGroupCatalogUnion(t *testing.T) {
 	require.Equal(t, "gpt-6.1-sol", models.Data[0].ID)
 }
 
+func TestGatewayModelsRejectsInvalidApplicationPrincipal(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var principal *service.AppPrincipal
+	for name, value := range map[string]any{"wrong_type": "app", "nil_principal": principal} {
+		t.Run(name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(response)
+			c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+			c.Set("oauth.principal", value)
+
+			(&GatewayHandler{}).multiGroupModels(c, nil)
+
+			require.Equal(t, http.StatusUnauthorized, response.Code)
+			require.Contains(t, response.Body.String(), "invalid_token")
+		})
+	}
+}
+
 func TestNativeCNModelsListDoesNotInventFallbackModels(t *testing.T) {
 	for _, platform := range []string{service.PlatformMiMo, service.PlatformDoubao, service.PlatformHunyuan} {
 		require.Empty(t, service.DefaultModelIDsForPlatform(platform))

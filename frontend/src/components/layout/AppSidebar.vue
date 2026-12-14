@@ -865,7 +865,7 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
         ...(hasRoute('/video-tasks') && !authStore.isAdmin && !authStore.isObserver ? [{ path: '/video-tasks', label: t('videoTasks.title'), icon: BatchImageIcon }] : []),
         { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
         { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: GalleryIcon, featureFlag: flagPelicanShowcase },
-        { path: '/settings/app-grants', label: t('apps.grants'), icon: KeyIcon },
+        ...(hasRoute('/settings/app-grants') ? [{ path: '/settings/app-grants', label: t('apps.grants'), icon: KeyIcon }] : []),
         { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
         ...customMenuItemsForUser.value.map((item): NavItem => ({
           path: `/custom/${item.id}`,
@@ -1038,7 +1038,7 @@ const adminNavItems = computed((): NavItem[] => {
   if (authStore.isSimpleMode) {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
-    filtered.push({ path: '/settings/app-grants', label: t('apps.grants'), icon: KeyIcon })
+    if (router.getRoutes().some(record => record.path === '/settings/app-grants')) filtered.push({ path: '/settings/app-grants', label: t('apps.grants'), icon: KeyIcon })
     if (router.getRoutes().some(record => record.path === '/connect')) filtered.push({ path: '/connect', label: t('nav.customerConnect'), icon: ChannelIcon })
     if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
     filtered.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })

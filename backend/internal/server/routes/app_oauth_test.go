@@ -37,6 +37,14 @@ func TestAppOAuthRejectOwnershipInput(t *testing.T) {
 	require.Equal(t, "personal", dto.APIKeyFromService(&service.APIKey{Key: "personal"}).Key)
 }
 
+func appString(t *testing.T, data map[string]any, field string) string {
+	t.Helper()
+	value, ok := data[field].(string)
+	require.True(t, ok, "expected string field %s", field)
+	require.NotEmpty(t, value, "empty field %s", field)
+	return value
+}
+
 // Use only a disposable local database, never the service configuration.
 func TestAppOAuthPostgres(t *testing.T) {
 	dsn := os.Getenv("APP_OAUTH_TEST_POSTGRES")
@@ -47,14 +55,17 @@ func TestAppOAuthPostgres(t *testing.T) {
 	defer cancel()
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
-	defer db.Close()
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	schema := fmt.Sprintf("app_test_%d", time.Now().UnixNano())
 	_, err = db.Exec("CREATE DATABASE " + schema)
 	require.NoError(t, err)
-	defer db.Exec("DROP DATABASE " + schema)
+	t.Cleanup(func() {
+		_, dropErr := db.Exec("DROP DATABASE " + schema)
+		require.NoError(t, dropErr)
+	})
 	conn, err := sql.Open("postgres", dsn+" dbname="+schema)
 	require.NoError(t, err)
-	defer conn.Close()
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	err = repository.ApplyMigrations(ctx, conn)
 	// Some PostgreSQL versions check the long report literal even on empty input.
 	if err != nil && strings.Contains(err.Error(), "109_auth_identity_compat_backfill.sql: pq: value too long") {
@@ -87,7 +98,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 		preview, e := s.Preview(ctx, uid, r)
 		require.NoError(t, e)
 		require.Equal(t, confirm, preview["needs_confirmation"])
-		req := preview["request_id"].(string)
+		req := appString(t, preview, "request_id")
 		_, e = s.Decision(ctx, uid+1, req, true)
 		require.Error(t, e)
 		cb, e := s.Decision(ctx, uid, req, approve)
@@ -165,21 +176,21 @@ func TestAppOAuthPostgres(t *testing.T) {
 		return winner
 	}
 	winner := singleWinner(issue(true, false))
-	winner = singleWinner(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {winner["refresh_token"].(string)}})
+	winner = singleWinner(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {appString(t, winner, "refresh_token")}})
 	// Token exchange and refresh must also progress with one pool connection.
 	conn.SetMaxOpenConns(1)
 	_, err = s.Token(ctx, "first", secret, issue(true, false), false)
 	require.NoError(t, err)
-	_, err = s.Token(ctx, "first", secret, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {winner["refresh_token"].(string)}}, false)
+	_, err = s.Token(ctx, "first", secret, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {appString(t, winner, "refresh_token")}}, false)
 	require.NoError(t, err)
 	conn.SetMaxOpenConns(6)
 	count(1)
 	_, err = s.Token(ctx, "first", secret, form, false)
 	require.Error(t, err)
-	access := results[0]["access_token"].(string)
+	access := appString(t, results[0], "access_token")
 	t.Run("HTTP", func(t *testing.T) {
 		cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
-		defer cache.Close()
+		t.Cleanup(func() { require.NoError(t, cache.Close()) })
 		router := gin.New()
 		cfg.Server.FrontendURL = "https://site.example"
 		settings := service.NewSettingService(&mcpRouteSettingsRepo{values: map[string]string{}}, cfg)
@@ -283,24 +294,26 @@ func TestAppOAuthPostgres(t *testing.T) {
 	usage, err = s.Resource(ctx, p, "", true, nil, &start)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), usage["requests"])
-	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {results[1]["refresh_token"].(string)}}
+	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {appString(t, results[1], "refresh_token")}}
 	rotated, err := s.Token(ctx, "first", secret, refresh, false)
 	require.NoError(t, err)
 	_, err = s.Token(ctx, "first", secret, refresh, false)
 	require.Error(t, err)
-	_, err = s.Token(ctx, "first", secret, url.Values{"token": {rotated["access_token"].(string)}}, true)
+	_, err = s.Token(ctx, "first", secret, url.Values{"token": {appString(t, rotated, "access_token")}}, true)
 	require.NoError(t, err)
-	_, err = s.Authenticate(ctx, rotated["access_token"].(string))
+	_, err = s.Authenticate(ctx, appString(t, rotated, "access_token"))
 	require.Error(t, err)
 	_, err = s.Authenticate(ctx, access)
 	require.NoError(t, err)
 	grants, err := s.Grants(ctx, uid, "")
 	require.NoError(t, err)
 	require.Len(t, grants, 1)
-	require.EqualError(t, s.Revoke(ctx, uid+1, "", grants[0]["id"].(int64)), "invalid_grant")
-	require.EqualError(t, s.Revoke(ctx, 0, "second", grants[0]["id"].(int64)), "invalid_grant")
+	grantID, ok := grants[0]["id"].(int64)
+	require.True(t, ok)
+	require.EqualError(t, s.Revoke(ctx, uid+1, "", grantID), "invalid_grant")
+	require.EqualError(t, s.Revoke(ctx, 0, "second", grantID), "invalid_grant")
 	pending := issue(true, false)
-	require.NoError(t, s.Revoke(ctx, uid, "", grants[0]["id"].(int64)))
+	require.NoError(t, s.Revoke(ctx, uid, "", grantID))
 	_, err = s.Token(ctx, "first", secret, pending, false)
 	require.EqualError(t, err, "invalid_grant")
 	_, err = s.Authenticate(ctx, access)
@@ -310,7 +323,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	access = personal
 	require.Equal(t, 204, run("POST", "/v1/responses", "test"))
 	access = appToken
-	refresh.Set("refresh_token", results[0]["refresh_token"].(string))
+	refresh.Set("refresh_token", appString(t, results[0], "refresh_token"))
 	_, err = s.Token(ctx, "first", secret, refresh, false)
 	require.Error(t, err)
 	back, err := s.Token(ctx, "first", secret, issue(true, true), false)
@@ -318,7 +331,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	count(1)
 	_, err = conn.Exec(`UPDATE api_keys SET status='disabled' WHERE id=$1`, p.Key.ID)
 	require.NoError(t, err)
-	_, err = s.Authenticate(ctx, back["access_token"].(string))
+	_, err = s.Authenticate(ctx, appString(t, back, "access_token"))
 	require.EqualError(t, err, "binding_disabled")
 	status, _ := service.AppFailure(err)
 	require.Equal(t, 409, status)
@@ -330,7 +343,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, read, "refresh_token")
 	count(1)
-	ro, err := s.Authenticate(ctx, read["access_token"].(string))
+	ro, err := s.Authenticate(ctx, appString(t, read, "access_token"))
 	require.NoError(t, err)
 	_, err = s.Resource(ctx, ro, "", true, nil, nil)
 	require.Error(t, err)
@@ -343,7 +356,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	another, err := s.Token(ctx, "second", second, issue(true, true), false)
 	require.NoError(t, err)
 	count(2)
-	other, err := s.Authenticate(ctx, another["access_token"].(string))
+	other, err := s.Authenticate(ctx, appString(t, another, "access_token"))
 	require.NoError(t, err)
 	usage, err = s.Resource(ctx, other, "", true, nil, nil)
 	require.NoError(t, err)
@@ -355,7 +368,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	token, err := s.Token(ctx, "second", second, issue(true, false), false)
 	require.NoError(t, err)
 	count(3)
-	owner, err := s.Authenticate(ctx, token["access_token"].(string))
+	owner, err := s.Authenticate(ctx, appString(t, token, "access_token"))
 	require.NoError(t, err)
 	require.Equal(t, uid, owner.Key.UserID)
 	require.NotEqual(t, owner.Key.ID, other.Key.ID)
@@ -365,7 +378,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	require.EqualError(t, err, "group_unavailable")
 	var subID int64
 	require.NoError(t, conn.QueryRow(`INSERT INTO user_subscriptions(user_id,group_id,starts_at,expires_at) VALUES($1,$2,now(),now()+interval '1 day') RETURNING id`, uid, group).Scan(&subID))
-	owner, err = s.Authenticate(ctx, token["access_token"].(string))
+	owner, err = s.Authenticate(ctx, appString(t, token, "access_token"))
 	require.NoError(t, err)
 	usage, err = s.Resource(ctx, owner, "", true, nil, nil)
 	require.NoError(t, err)
@@ -374,7 +387,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	r.Scope = "balance:read usage:read"
 	readOnly, err := s.Token(ctx, "second", second, issue(true, false), false)
 	require.NoError(t, err)
-	reader, err := s.Authenticate(ctx, readOnly["access_token"].(string))
+	reader, err := s.Authenticate(ctx, appString(t, readOnly, "access_token"))
 	require.NoError(t, err)
 	require.False(t, reader.Allows("test"))
 	profile, err = s.Resource(ctx, reader, "https://site.example", false, nil, nil)
@@ -396,12 +409,12 @@ func TestAppOAuthPostgres(t *testing.T) {
 	a.Status = "disabled"
 	_, err = s.Save(ctx, "second", "update", a)
 	require.NoError(t, err)
-	_, err = s.Authenticate(ctx, token["access_token"].(string))
+	_, err = s.Authenticate(ctx, appString(t, token, "access_token"))
 	require.EqualError(t, err, "app_disabled")
 	a.Status = "active"
 	_, err = s.Save(ctx, "second", "update", a)
 	require.NoError(t, err)
-	_, err = s.Authenticate(ctx, token["access_token"].(string))
+	_, err = s.Authenticate(ctx, appString(t, token, "access_token"))
 	require.Error(t, err)
 	issue(false, true)
 	var newGroup int64
@@ -413,7 +426,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	cfg.APIKeyCreate.MaxActivePerUser = 1
 	moved, err := s.Token(ctx, "second", replacement, issue(true, true), false)
 	require.NoError(t, err)
-	movedOwner, err := s.Authenticate(ctx, moved["access_token"].(string))
+	movedOwner, err := s.Authenticate(ctx, appString(t, moved, "access_token"))
 	require.NoError(t, err)
 	require.Equal(t, newGroup, *movedOwner.Key.GroupID)
 	require.NotEqual(t, owner.Key.ID, movedOwner.Key.ID)
@@ -427,7 +440,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 		require.NoError(t, e)
 		require.Equal(t, applied, result.Result.Applied)
 	}
-	movedOwner, err = s.Authenticate(ctx, moved["access_token"].(string))
+	movedOwner, err = s.Authenticate(ctx, appString(t, moved, "access_token"))
 	require.NoError(t, err)
 	require.True(t, movedOwner.Key.IsQuotaExhausted())
 	usage, err = s.Resource(ctx, movedOwner, "", true, nil, nil)
@@ -442,7 +455,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	require.NoError(t, err)
 	_, err = conn.Exec(`UPDATE users SET status='active' WHERE id=$1`, uid)
 	require.NoError(t, err)
-	_, err = s.Authenticate(ctx, moved["access_token"].(string))
+	_, err = s.Authenticate(ctx, appString(t, moved, "access_token"))
 	require.Error(t, err)
 	_, err = s.Save(ctx, "second", "delete", a)
 	require.NoError(t, err)

@@ -97,7 +97,8 @@ func appDigest(v string) string {
 }
 func appRandom(prefix string) string {
 	var raw [32]byte
-	rand.Read(raw[:])
+	// crypto/rand.Read always fills the buffer or terminates the process.
+	_, _ = rand.Read(raw[:])
 	return prefix + base64.RawURLEncoding.EncodeToString(raw[:])
 }
 func subset(values, allowed []string) bool {
@@ -208,7 +209,7 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	secret := ""
 	if action == "create" || action == "rotate" {
 		secret = appRandom("acs_")
@@ -357,7 +358,7 @@ func (s *AppOAuthService) Preview(ctx context.Context, uid int64, r AppRequest) 
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if locked, e := readApp(ctx, tx, r.ClientID, false); e != nil || locked.id != a.id || locked.version != a.version {
 		return nil, invalidGrant
 	}
@@ -414,7 +415,7 @@ func (s *AppOAuthService) Decision(ctx context.Context, uid int64, request strin
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	r, g, version, err := consumeAppRequest(ctx, tx, request, false)
 	if err != nil || uid != g.user {
 		return "", invalidGrant
@@ -553,7 +554,7 @@ func (s *AppOAuthService) Token(ctx context.Context, client, secret string, f ur
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	locked, err := readApp(ctx, tx, client, false)
 	if err != nil || locked.id != a.id || locked.hash != a.hash {
 		return nil, invalidClient
