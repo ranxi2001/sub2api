@@ -44,24 +44,35 @@ writeFileSync(join(fixture, 'index.html'), '<!doctype html><html lang="en"><head
 writeFileSync(join(fixture, 'entry.js'), `
 import { createApp, h, ref } from 'vue'
 import { createPinia } from 'pinia'
-import { createI18n } from 'vue-i18n'
 import { createRouter, createMemoryHistory } from 'vue-router'
+import { i18n, loadLocaleMessages } from './src/i18n/index.ts'
 import CreateAccountModal from './src/components/account/CreateAccountModal.vue'
 import { useAuthStore } from './src/stores/auth'
 import { useAppStore } from './src/stores/app'
-import en from './src/i18n/locales/en/index.ts'
-import zh from './src/i18n/locales/zh/index.ts'
+import { apiClient } from './src/api/client.ts'
 import './src/style.css'
 
 const pinia = createPinia()
 const auth = useAuthStore(pinia)
 auth.user = { id: 1334, role: 'admin', email: 'pr1334@example.invalid' }
 useAppStore(pinia).cachedPublicSettings = {}
+apiClient.defaults.adapter = async config => {
+  const url = config.url || ''
+  let data
+  if (config.method === 'get' && url === '/admin/accounts/management-capabilities') data = { web_search_enabled: false, account_quota_notify_enabled: false }
+  else if (config.method === 'get' && url === '/admin/tls-fingerprint-profiles') data = []
+  else throw new Error('Unexpected PR1334 fixture API request: ' + config.method + ' ' + url)
+  return { data: { code: 0, message: 'success', data }, status: 200, statusText: 'OK', headers: {}, config }
+}
 const requestedLocale = new URLSearchParams(location.search).get('locale') || 'en'
 const locale = requestedLocale === 'zh' ? 'zh' : 'en'
+await loadLocaleMessages(locale)
+i18n.global.locale.value = locale
 document.documentElement.lang = locale
-const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, zh } })
+localStorage.setItem('sub2api_locale', locale)
 const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }] })
+await router.push('/admin/accounts')
+await router.isReady()
 createApp({ setup() {
   const show = ref(false)
   window.openCreateAccount = () => { show.value = true }
@@ -119,9 +130,15 @@ const manifest = {
   observations: [],
   behavioralFailures: [],
   runtimeErrors: [],
+  caseFailures: [],
   outcome: 'running'
 }
 const saveManifest = () => writeFileSync(join(out, `${mode}-manifest.json`), JSON.stringify(manifest, null, 2) + '\n')
+const scrub = value => String(value)
+  .replace(/(bearer\s+)[^\s"']+/gi, '$1[REDACTED]')
+  .replace(/([?&](?:token|key|code|state|secret|password)=)[^&\s"']*/gi, '$1[REDACTED]')
+  .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[EMAIL]')
+  .slice(0, 1000)
 saveManifest()
 
 const server = await createServer({
@@ -134,7 +151,7 @@ const server = await createServer({
   css: { postcss: { plugins: [requireFrontend('tailwindcss')(tailwindConfig), requireFrontend('autoprefixer')()] } },
   cacheDir: join(out, `vite-cache-${mode}`),
   server: { host: '127.0.0.1', port: 0, fs: { allow: [frontend, fixture, realpathSync(join(frontend, 'node_modules'))] } },
-  optimizeDeps: { noDiscovery: true, include: ['vue', 'vue-i18n', 'pinia', 'vue-router'] }
+  optimizeDeps: { entries: [join(fixture, 'index.html')], include: ['vue', 'vue-i18n', 'pinia', 'vue-router', 'axios'] }
 })
 let browser
 try {
@@ -152,13 +169,28 @@ try {
   for (const locale of ['en', 'zh']) {
     for (const { width, height, pointer, hasTouch } of cases) {
       const context = await browser.newContext({ viewport: { width, height }, locale: locale === 'zh' ? 'zh-CN' : 'en', isMobile: pointer === 'coarse', hasTouch, reducedMotion: 'no-preference', serviceWorkers: 'block' })
+      await context.tracing.start({ screenshots: true, snapshots: true, sources: false })
       const page = await context.newPage()
       page.setDefaultTimeout(15000)
       const runtimeErrors = []
-      page.on('pageerror', error => runtimeErrors.push(error.message))
+      const recordRuntimeError = (kind, detail) => {
+        const record = { locale, width, pointer, kind, detail: scrub(detail) }
+        runtimeErrors.push(record)
+        manifest.runtimeErrors.push(record)
+        saveManifest()
+        process.stderr.write(`PR1334 runtime ${JSON.stringify(record)}\n`)
+      }
+      page.on('pageerror', error => recordRuntimeError('pageerror', error.stack || error.message))
+      page.on('console', message => {
+        if (message.type() === 'error') recordRuntimeError('console-error', message.text())
+      })
+      page.on('requestfailed', request => {
+        const url = new URL(request.url())
+        recordRuntimeError('request-failed', `${request.method()} ${url.origin}${url.pathname}: ${request.failure()?.errorText || 'unknown'}`)
+      })
       page.on('request', request => {
         const url = new URL(request.url())
-        if (url.origin !== baseURL.slice(0, -1)) runtimeErrors.push(`Unexpected external request: ${url.origin}${url.pathname}`)
+        if (url.origin !== baseURL.slice(0, -1)) recordRuntimeError('unexpected-external-request', `${request.method()} ${url.origin}${url.pathname}`)
       })
       await page.route('**/*', async route => {
         const url = new URL(route.request().url())
@@ -169,8 +201,10 @@ try {
         }
         return route.continue()
       })
+      let dialog
+      try {
       await page.goto(`${baseURL}?locale=${encodeURIComponent(locale)}`, { waitUntil: 'networkidle' })
-      const dialog = page.getByRole('dialog')
+      dialog = page.getByRole('dialog')
       assert.equal(await dialog.count(), 0, 'The fixture must begin with the modal closed')
       await page.getByTestId('open-create-account').click()
       await dialog.waitFor({ state: 'visible' })
@@ -297,8 +331,38 @@ try {
         await page.screenshot({ path, fullPage: false, animations: 'disabled' })
         manifest.screenshots.push({ file, locale, viewport: { width, height }, pointer, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') })
       }
-      manifest.runtimeErrors.push(...runtimeErrors.map(error => ({ locale, width, pointer, error })))
+      if (runtimeErrors.length) saveManifest()
+      await context.tracing.stop()
       await context.close()
+      } catch (error) {
+        recordRuntimeError('fixture-case-failure', error.stack || error.message)
+        let domText = ''
+        try {
+          domText = scrub(await page.locator('body').innerText({ timeout: 1000 })).slice(0, 4000)
+        } catch (domError) {
+          domText = `DOM capture failed: ${scrub(domError.message)}`
+        }
+        const failure = { locale, width, height, pointer, error: scrub(error.stack || error), bodyText: domText }
+        const diagnostic = join(out, `${mode}-startup-${locale}-${width}-${pointer}.png`)
+        try {
+          await page.screenshot({ path: diagnostic, animations: 'disabled', timeout: 5000 })
+          failure.screenshot = diagnostic.split(sep).pop()
+          failure.screenshotSHA256 = createHash('sha256').update(readFileSync(diagnostic)).digest('hex')
+        } catch (screenshotError) {
+          failure.screenshotError = scrub(screenshotError.message)
+        }
+        const trace = join(out, `${mode}-startup-${locale}-${width}-${pointer}-trace.zip`)
+        try {
+          await context.tracing.stop({ path: trace })
+          failure.trace = trace.split(sep).pop()
+        } catch (traceError) {
+          failure.traceError = scrub(traceError.message)
+        }
+        manifest.caseFailures.push(failure)
+        saveManifest()
+        await context.close()
+        throw error
+      }
     }
   }
 

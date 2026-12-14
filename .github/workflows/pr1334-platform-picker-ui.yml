@@ -98,5 +98,6 @@ jobs:
             ${{ env.EVIDENCE_DIR }}/*.json
             ${{ env.EVIDENCE_DIR }}/*.log
             ${{ env.EVIDENCE_DIR }}/*.txt
+            ${{ env.EVIDENCE_DIR }}/*-trace.zip
           if-no-files-found: warn
           retention-days: 14
