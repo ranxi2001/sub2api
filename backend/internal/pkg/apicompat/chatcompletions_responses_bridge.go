@@ -1983,7 +1983,7 @@ func ChatCompletionsChunkToResponsesEvents(
 					}),
 				)
 			}
-			state.Refusal.WriteString(*refusal)
+			_, _ = state.Refusal.WriteString(*refusal)
 			events = append(events, chatToResponsesEvent(state, "response.refusal.delta", &ResponsesStreamEvent{
 				OutputIndex: state.RefusalIndex, ItemID: state.RefusalItemID, Delta: *refusal,
 			}))
