@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -15,13 +15,24 @@ if (mode === 'before') assert.equal(expectedSHA, baselineSHA, 'Baseline must rem
 else assert.equal(expectedSHA, process.env.CANDIDATE_SHA, 'Candidate must be the exact PR head')
 
 const frontend = process.cwd()
+const sourceRoot = resolve(frontend, '..')
 const out = resolve(evidenceArg)
 const runnerTemp = resolve(process.env.RUNNER_TEMP)
 assert.ok(out.startsWith(runnerTemp + sep), 'Evidence must stay under RUNNER_TEMP')
 assert.ok(frontend.endsWith(`${sep}frontend`), 'Run from the pinned tree frontend directory')
-const git = (...args) => execFileSync('git', args, { cwd: frontend, encoding: 'utf8' }).trim()
+const git = (...args) => execFileSync('git', args, { cwd: sourceRoot, encoding: 'utf8' }).trim()
 assert.equal(git('rev-parse', 'HEAD'), expectedSHA, 'Source identity mismatch')
-assert.equal(git('status', '--porcelain'), '', 'Pinned source tree must be clean')
+execFileSync('git', ['diff', '--quiet', 'HEAD', '--'], { cwd: sourceRoot })
+execFileSync('git', ['diff', '--cached', '--quiet'], { cwd: sourceRoot })
+const statusLines = git('status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean)
+if (mode === 'before' && statusLines.length === 1 && statusLines[0] === '?? frontend/node_modules') {
+  const baselineNodeModules = join(frontend, 'node_modules')
+  const candidateNodeModules = join(process.env.GITHUB_WORKSPACE, 'frontend', 'node_modules')
+  assert.ok(lstatSync(baselineNodeModules).isSymbolicLink(), 'Only the baseline dependency symlink may be untracked')
+  assert.equal(realpathSync(baselineNodeModules), realpathSync(candidateNodeModules), 'Baseline dependency symlink must resolve to the installed candidate dependencies')
+} else {
+  assert.deepEqual(statusLines, [], 'Pinned source tree must be clean except for the exact verified baseline dependency symlink')
+}
 
 mkdirSync(out, { recursive: true })
 const fixture = join(runnerTemp, `pr1334-${mode}-fixture`)
@@ -72,7 +83,14 @@ const loadedTailwind = loadConfig(join(frontend, 'tailwind.config.js'))
 const tailwindContent = Array.isArray(loadedTailwind.content) ? { files: loadedTailwind.content } : loadedTailwind.content
 const tailwindConfig = {
   ...loadedTailwind,
-  content: { ...tailwindContent, files: tailwindContent.files.map(file => typeof file === 'string' ? resolve(frontend, file) : file) }
+  content: {
+    ...tailwindContent,
+    files: [
+      ...tailwindContent.files.map(file => typeof file === 'string' ? resolve(frontend, file) : file),
+      join(fixture, 'index.html'),
+      join(fixture, 'entry.js')
+    ]
+  }
 }
 const fileHashes = Object.fromEntries([
   'frontend/src/components/account/CreateAccountModal.vue',
