@@ -116,7 +116,7 @@ const schemaPreview = computed(() => {
 })
 const workerVersion = ref('')
 const allNodeIds = computed(() => state.value?.nodes.map(n => n.id) || [])
-const confirmation = ref<{ id: string; kind: TaskKind; node_ids: string[]; version?: string; preview_id?: string } | null>(null)
+const confirmation = ref<{ id: string; kind: TaskKind; node_ids: string[]; version?: string; preview_id?: string; drain_timeout_seconds?: number } | null>(null)
 const terminal = new Set(['complete', 'failed', 'cancelled', 'interrupted'])
 const selectionInitialized = ref(false)
 const busy = computed(() => sending.value || !!error.value || !!state.value?.tasks.some(task => !terminal.has(task.state) || ((task.state === 'interrupted' || task.recovery === 'manual_recovery_required') && !task.reconciled_at)))
