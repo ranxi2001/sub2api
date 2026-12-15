@@ -44,6 +44,7 @@ describe('NewFeatureBadge', () => {
     ['usageUsernameColumn', NEW_FEATURE_NOTICES.usageUsernameColumn],
     ['managementMCP', NEW_FEATURE_NOTICES.managementMCP],
     ['OAuth applications', NEW_FEATURE_NOTICES.oauthApplications],
+    ['OAuth application icons', NEW_FEATURE_NOTICES.oauthAppIcons],
     ['imageSafetyRecords', NEW_FEATURE_NOTICES.imageSafetyRecords],
     ['API key multi-group site policy', NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy],
     ['admin key full access', NEW_FEATURE_NOTICES.adminKeyFullAccess],
@@ -104,7 +105,8 @@ describe('NewFeatureBadge', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const store = useNewFeatureNoticeStore()
-    const oldId = NEW_FEATURE_NOTICES.vipAutoCredit
+    const oldId = noticeId === NEW_FEATURE_NOTICES.oauthAppIcons
+      ? NEW_FEATURE_NOTICES.oauthApplications : NEW_FEATURE_NOTICES.vipAutoCredit
     store.dismiss(41, oldId)
     const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: zhCommon } })
     const badge = () => mount(NewFeatureBadge, {

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,9 +13,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/image/webp"
 )
 
 type AppOAuthService struct {
@@ -141,6 +145,9 @@ func (a *OAuthApp) validate() error {
 	if !subset(a.Allowed, appScopes) || !subset(a.Required, a.Allowed) {
 		return invalidScope
 	}
+	if !validAppIcon(a.Icon) {
+		return invalidRequest
+	}
 	for i, p := range a.Parents {
 		origin := appOrigin(p)
 		if p == "" || origin == "" {
@@ -178,6 +185,54 @@ func (a *OAuthApp) validate() error {
 	return nil
 }
 
+const appIconPrefix = "data:image/webp;" + "base64,"
+const appIconLimit = 100 * 1024
+
+var appIconNames = strings.Fields("sparkles brain lightbulb cpu bolt beaker mcp fire chat chatBubble mail users user bell inbox globe document book clipboard calendar calculator chart trendingUp edit terminal server database cloud key shield lock monitorPulse grid cube gift trophy home sun moon play")
+
+func validAppIcon(icon string) bool {
+	if icon == "" {
+		return true
+	}
+	if data, ok := strings.CutPrefix(icon, appIconPrefix); ok {
+		if len(data) > base64.StdEncoding.EncodedLen(appIconLimit) {
+			return false
+		}
+		raw, err := base64.StdEncoding.Strict().DecodeString(data)
+		if err != nil || len(raw) > appIconLimit {
+			return false
+		}
+		cfg, err := webp.DecodeConfig(bytes.NewReader(raw))
+		if err != nil || cfg.Width > 256 || cfg.Height > 256 {
+			return false
+		}
+		_, err = webp.Decode(bytes.NewReader(raw))
+		return err == nil
+	}
+	if len(icon) > 2048 || strings.ContainsAny(icon, "\\\r\n\t ") {
+		return false
+	}
+	if strings.HasPrefix(icon, "builtin:") {
+		parts := strings.Split(icon, ":")
+		return len(parts) == 3 && slices.Contains(appIconNames, parts[1]) && slices.Contains([]string{"#0f766e", "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#475569"}, parts[2])
+	}
+	u, err := url.Parse(icon)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.Contains(icon, "#")
+}
+
+func sameAppExceptIcon(a, b OAuthApp) bool {
+	// The editor converts null lists to empty arrays. Both mean no entries.
+	for _, app := range []*OAuthApp{&a, &b} {
+		app.Icon, app.id, app.version, app.hash = "", 0, 0, ""
+		for _, list := range []*[]string{&app.Redirects, &app.Parents, &app.Models, &app.Allowed, &app.Required} {
+			if len(*list) == 0 {
+				*list = nil
+			}
+		}
+	}
+	return reflect.DeepEqual(a, b)
+}
+
 func readApp(ctx context.Context, tx appQuery, id string, edit bool) (OAuthApp, error) {
 	var a OAuthApp
 	var raw []byte
@@ -200,6 +255,19 @@ func readApp(ctx context.Context, tx appQuery, id string, edit bool) (OAuthApp, 
 }
 
 func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthApp) (string, error) {
+	if action == "icon" {
+		if !validAppIcon(a.Icon) {
+			return "", invalidRequest
+		}
+		// A stale editor must never replace concurrent changes to consent or billing.
+		var updated int64
+		err := s.db.QueryRowContext(ctx, `UPDATE oauth_apps SET config=jsonb_set(config,'{icon}',to_jsonb($1::text)),updated_at=now()
+ WHERE site_id=$2 AND client_id=$3 AND deleted_at IS NULL RETURNING id`, a.Icon, appSite(ctx), id).Scan(&updated)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", invalidClient
+		}
+		return "", err
+	}
 	if action == "create" || action == "update" {
 		if err := a.validate(); err != nil {
 			return "", err
@@ -253,12 +321,15 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 	case "rotate":
 		_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET secret_hash=$2,updated_at=now() WHERE id=$1`, old.id, appDigest(secret))
 	case "update", "delete":
-		// Invalidate the consent snapshot before reusing a binding under new terms.
-		_, err = tx.ExecContext(ctx, `UPDATE oauth_app_grants SET version=version+1,revoked_at=now() WHERE app_id=$1`, old.id)
-		if err != nil {
-			return "", err
+		iconOnly := action == "update" && sameAppExceptIcon(old, a)
+		if !iconOnly {
+			// Invalidate consent only when authorization or billing terms change.
+			_, err = tx.ExecContext(ctx, `UPDATE oauth_app_grants SET version=version+1,revoked_at=now() WHERE app_id=$1`, old.id)
+			if err != nil {
+				return "", err
+			}
 		}
-		if old.GroupID != a.GroupID || action == "delete" {
+		if !iconOnly && (old.GroupID != a.GroupID || action == "delete") {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_app_bindings SET retired_at=now() WHERE retired_at IS NULL AND grant_id IN (SELECT id FROM oauth_app_grants WHERE app_id=$1)`, old.id)
 			if err != nil {
 				return "", err
@@ -266,6 +337,8 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 		}
 		if action == "delete" {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET deleted_at=now(),config=$2,secret_hash='',version=version+1,updated_at=now() WHERE id=$1`, old.id, string(raw))
+		} else if iconOnly {
+			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET config=$2,updated_at=now() WHERE id=$1`, old.id, string(raw))
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET config=$2,version=version+1,updated_at=now() WHERE id=$1`, old.id, string(raw))
 		}
@@ -399,7 +472,7 @@ func (s *AppOAuthService) Preview(ctx context.Context, uid int64, r AppRequest) 
 	if group != nil && group.IsSubscriptionType() {
 		mode = "subscription"
 	}
-	return map[string]any{"request_id": request, "name": a.Name, "description": a.Description, "client_id": a.ClientID, "scope": r.Scope, "quota": a.Quota, "billing_mode": mode, "group_id": a.GroupID, "default_model": a.Model, "needs_confirmation": confirm}, tx.Commit()
+	return map[string]any{"request_id": request, "name": a.Name, "icon": a.Icon, "description": a.Description, "client_id": a.ClientID, "scope": r.Scope, "quota": a.Quota, "billing_mode": mode, "group_id": a.GroupID, "default_model": a.Model, "needs_confirmation": confirm}, tx.Commit()
 }
 
 func consumeAppRequest(ctx context.Context, tx *sql.Tx, raw string, approved bool) (AppRequest, appGrant, int64, error) {

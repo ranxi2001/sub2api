@@ -5,9 +5,11 @@ import { useRoute } from 'vue-router'
 import { apiClient } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { appRequest, embeddedRequest, type AppLaunch } from '@/utils/embedded-url'
+import AppIcon from './AppIcon.vue'
 
 interface Preview {
   name: string
+  icon?: string
   description: string
   scope: string
   quota: number
@@ -131,10 +133,13 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="flex flex-col text-gray-900 dark:text-white" :class="client ? 'h-full' : 'min-h-screen bg-gray-50 dark:bg-dark-950'">
-    <a v-if="app" class="btn btn-secondary m-2 self-end" :href="app.launch_url" target="_blank" rel="noopener noreferrer">{{ t('apps.open') }} {{ app.name }}</a>
+    <a v-if="app" class="btn btn-secondary m-2 gap-2 self-end" :href="app.launch_url" target="_blank" rel="noopener noreferrer"><AppIcon :value="app.icon" size="sm" />{{ t('apps.open') }} {{ app.name }}</a>
     <p v-if="failed" role="alert" class="m-auto p-6 text-red-600">{{ t(errorKey) }}</p>
     <section v-else-if="preview?.needs_confirmation" class="m-auto w-full max-w-lg space-y-4 p-6 text-sm">
-      <h1 class="break-words text-xl font-semibold">{{ t('apps.authorize') }} {{ preview.name }}</h1>
+      <div class="flex items-center gap-3">
+        <AppIcon :value="preview.icon" size="md" />
+        <h1 class="min-w-0 break-words text-xl font-semibold">{{ t('apps.authorize') }} {{ preview.name }}</h1>
+      </div>
       <p class="break-all">{{ auth.user?.email }} · {{ callback }}</p>
       <p class="break-words">{{ preview.description }}</p>
       <ul class="divide-y dark:divide-dark-700">
