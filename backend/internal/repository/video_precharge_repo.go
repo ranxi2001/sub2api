@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -47,6 +46,14 @@ func (r *videoTaskRepository) ReserveVideo(ctx context.Context, v *service.Video
 	}
 	defer func() { _ = tx.Rollback() }()
 	t := &v.Task
+	// video_tasks has an owner FK. Take the wallet lock before acquiring
+	// its FK key-share lock, rather than upgrading it against another POST.
+	if v.Event.Command.SubscriptionID == nil && v.Event.Command.TeamID == nil {
+		var owner int64
+		if err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, t.UserID).Scan(&owner); err != nil {
+			return err
+		}
+	}
 	if err = insertVideoTask(ctx, tx, t); err != nil {
 		return err
 	}
@@ -65,7 +72,43 @@ func (r *videoTaskRepository) ReserveVideo(ctx context.Context, v *service.Video
 	if err = checkVideoKey(ctx, tx, v); err != nil {
 		return err
 	}
+	if err = reserveVideoPlatformQuota(ctx, tx, v); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// Increment the existing quota projection under its normal writer lock. If
+// this would cross a cap, rolling back the short transaction undoes the hold.
+func reserveVideoPlatformQuota(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) error {
+	c := &v.Event.Command
+	if c.PlatformQuotaCost <= 0 {
+		return nil
+	}
+	if err := incrementUsageBillingPlatformQuota(ctx, tx, c); err != nil {
+		return err
+	}
+	var daily, weekly, monthly bool
+	err := tx.QueryRowContext(ctx, `UPDATE video_precharges v SET platform_quota_id=q.id,
+ platform_windows=ARRAY[CASE WHEN q.daily_window_start<=$3 THEN q.daily_window_start END,
+ CASE WHEN q.weekly_window_start<=$3 THEN q.weekly_window_start END, CASE WHEN q.monthly_window_start<=$3 THEN q.monthly_window_start END]
+ FROM usage_platform_quota_effective q WHERE v.task_uuid=$1 AND q.user_id=v.user_id AND q.platform=$2 AND q.deleted_at IS NULL
+ AND (q.daily_limit_usd IS NOT NULL OR q.weekly_limit_usd IS NOT NULL OR q.monthly_limit_usd IS NOT NULL)
+ RETURNING coalesce(q.daily_usage_usd>q.daily_limit_usd,false),coalesce(q.weekly_usage_usd>q.weekly_limit_usd,false),coalesce(q.monthly_usage_usd>q.monthly_limit_usd,false)`, v.Task.ID, c.PlatformQuotaPlatform, c.PlatformUsageAt).Scan(&daily, &weekly, &monthly)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	case daily:
+		return service.ErrUserPlatformDailyQuotaExhausted
+	case weekly:
+		return service.ErrUserPlatformWeeklyQuotaExhausted
+	case monthly:
+		return service.ErrUserPlatformMonthlyQuotaExhausted
+	default:
+		return nil
+	}
 }
 
 func checkVideoKey(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) error {
@@ -289,6 +332,10 @@ func (r *videoTaskRepository) FinalizeVideo(ctx context.Context, id string) erro
 
 func refundVideo(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) error {
 	c := &v.Event.Command
+	// Take the same funding -> key -> platform lock order as reservation.
+	if err := releaseVideoFunds(ctx, tx, v); err != nil {
+		return err
+	}
 	if c.APIKeyQuotaCost > 0 || c.APIKeyRateLimitCost > 0 {
 		_, err := tx.ExecContext(ctx, `UPDATE api_keys k SET quota_used=greatest(0,k.quota_used-$2),
  status=CASE WHEN status='quota_exhausted' AND (quota<=0 OR k.quota_used-$2<quota) THEN 'active' ELSE status END,
@@ -300,6 +347,21 @@ func refundVideo(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) err
 			return err
 		}
 	}
+	if c.PlatformQuotaCost > 0 {
+		_, err := tx.ExecContext(ctx, `UPDATE usage_platform_quota_totals q SET
+ daily_usage_usd=CASE WHEN q.daily_window_start=p.platform_windows[1] THEN greatest(0,q.daily_usage_usd-$2) ELSE q.daily_usage_usd END,
+ weekly_usage_usd=CASE WHEN q.weekly_window_start=p.platform_windows[2] THEN greatest(0,q.weekly_usage_usd-$2) ELSE q.weekly_usage_usd END,
+ monthly_usage_usd=CASE WHEN q.monthly_window_start=p.platform_windows[3] THEN greatest(0,q.monthly_usage_usd-$2) ELSE q.monthly_usage_usd END
+ FROM video_precharges p WHERE p.task_uuid=$1 AND p.platform_quota_id=q.quota_id`, v.Task.ID, c.PlatformQuotaCost)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func releaseVideoFunds(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) error {
+	c := &v.Event.Command
 	if c.SubscriptionID == nil {
 		return videoMoney(ctx, tx, v, "release")
 	}
@@ -327,13 +389,14 @@ func captureVideo(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) er
 		}
 	}
 	// Money, team rollups and subscription windows are already accounted for.
-	// Only execute the remaining account and platform effects.
+	// Only execute the remaining account effects.
 	effects := *c
 	effects.BalanceCost = 0
 	effects.TeamID = nil
 	effects.SubscriptionCost = 0
 	effects.APIKeyQuotaCost = 0
 	effects.APIKeyRateLimitCost = 0
+	effects.PlatformQuotaCost = 0
 	result := &service.UsageBillingApplyResult{}
 	if err = repo.applyUsageBillingEffects(ctx, tx, &effects, result); err != nil {
 		return err
@@ -346,8 +409,6 @@ func captureVideo(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) er
 	if err = insertUsageBillingQuote(ctx, tx, c); err != nil {
 		return err
 	}
-	ms := int(time.Since(u.CreatedAt).Milliseconds())
-	u.DurationMs = &ms
 	logs := usageLogRepository{sql: tx}
 	inserted, err := logs.createSingle(ctx, tx, u)
 	if err != nil {

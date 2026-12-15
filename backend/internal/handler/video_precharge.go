@@ -72,8 +72,9 @@ func (h *OpenAIGatewayHandler) createPrechargedVideo(ctx context.Context, c *gin
 		h.errorResponse(c, 503, "api_error", "Could not confirm video price")
 		return
 	}
+	var reservation *service.InflightReservation
 	if key.TeamID == nil && h.billingCacheService != nil && h.billingCacheService.InflightReservationEnabled() {
-		reservation, err := h.billingCacheService.ReserveFixedCharge(ctx, key.User, key, key.Group, sub, v.Amount)
+		reservation, err = h.billingCacheService.ReserveFixedCharge(ctx, key.User, key, key.Group, sub, v.Amount)
 		if err != nil {
 			status, code, message, _ := billingErrorDetails(err)
 			h.errorResponse(c, status, code, message)
@@ -89,7 +90,7 @@ func (h *OpenAIGatewayHandler) createPrechargedVideo(ctx context.Context, c *gin
 		switch {
 		case errors.Is(err, service.ErrVideoDuplicate):
 			h.errorResponse(c, 409, "duplicate_video", "Video submission already recorded; check the existing task")
-		case errors.Is(err, service.ErrInsufficientBalance), errors.Is(err, service.ErrAPIKeyQuotaExhausted):
+		case errors.Is(err, service.ErrInsufficientBalance), errors.Is(err, service.ErrAPIKeyQuotaExhausted), errors.Is(err, service.ErrUserPlatformDailyQuotaExhausted), errors.Is(err, service.ErrUserPlatformWeeklyQuotaExhausted), errors.Is(err, service.ErrUserPlatformMonthlyQuotaExhausted):
 			status, code, msg, _ := billingErrorDetails(err)
 			h.errorResponse(c, status, code, msg)
 		default:
@@ -104,6 +105,7 @@ func (h *OpenAIGatewayHandler) createPrechargedVideo(ctx context.Context, c *gin
 		h.errorResponse(c, 503, "video_billing_sync_pending", "Video was not sent; check the refund in task history")
 		return
 	}
+	reservation.Release() // The SQL hold is now visible; do not count it twice in flight.
 	dispatch := &service.VideoDispatch{TaskID: task.TaskID, BeforeSend: func() error {
 		return repo.BeginVideoDispatch(ctx, task.ID)
 	}}

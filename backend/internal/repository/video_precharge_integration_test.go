@@ -121,3 +121,63 @@ func TestVideoAbandonedReservationRefundsWithoutSending(t *testing.T) {
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT quota_used FROM api_keys WHERE id=$1", v.Task.APIKeyID).Scan(&keyCost))
 	require.Zero(t, keyCost)
 }
+
+func TestVideoPlatformQuotaReservedWithWalletAndRefunded(t *testing.T) {
+	ctx, repo, v, user := videoPrechargeFixture(t)
+	money := &videoTaskRepository{db: repo.db}
+	c := &v.Event.Command
+	c.PlatformQuotaPlatform, c.PlatformQuotaCost, c.PlatformUsageAt = service.PlatformOpenAI, v.Amount, v.Task.CreatedAt
+	c.RequestFingerprint = ""
+	c.Normalize()
+	_, err := repo.db.ExecContext(ctx, "INSERT INTO user_platform_quotas(user_id,platform,daily_limit_usd) VALUES($1,'openai',1)", user.ID)
+	require.NoError(t, err)
+	require.ErrorIs(t, money.ReserveVideo(ctx, v, "quota"), service.ErrUserPlatformDailyQuotaExhausted)
+	var balance float64
+	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT balance FROM users WHERE id=$1", user.ID).Scan(&balance))
+	require.Equal(t, 10., balance)
+	_, err = repo.db.ExecContext(ctx, "UPDATE user_platform_quotas SET daily_limit_usd=2 WHERE user_id=$1 AND platform='openai'", user.ID)
+	require.NoError(t, err)
+	require.NoError(t, money.ReserveVideo(ctx, v, "quota"))
+	var usage float64
+	read := func() {
+		require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT daily_usage_usd FROM usage_platform_quota_effective WHERE user_id=$1 AND platform='openai'", user.ID).Scan(&usage))
+	}
+	read()
+	require.Equal(t, 2., usage)
+	require.NoError(t, money.ObserveVideo(ctx, v.Task.ID, "rejected"))
+	require.NoError(t, money.FinalizeVideo(ctx, v.Task.ID))
+	read()
+	require.Zero(t, usage)
+}
+
+func TestVideoConcurrentCreatesCannotOverdrawWallet(t *testing.T) {
+	ctx, repo, base, user := videoPrechargeFixture(t)
+	money := &videoTaskRepository{db: repo.db}
+	start := make(chan struct{})
+	results := make(chan error, 8)
+	for range 8 {
+		v := *base
+		v.Task.ID = uuid.NewString()
+		v.Task.TaskID = "video_proxy_" + uuid.NewString()
+		v.Event.Command.RequestID = service.StableGrokVideoBillingRequestID(v.Task.TaskID)
+		v.Event.Command.RequestFingerprint = ""
+		v.Event.Command.Normalize()
+		v.Event.Usage.RequestID = v.Event.Command.RequestID
+		go func() { <-start; results <- money.ReserveVideo(ctx, &v, v.Task.ID) }()
+	}
+	close(start)
+	accepted := 0
+	for range 8 {
+		err := <-results
+		if err == nil {
+			accepted++
+		} else {
+			require.ErrorIs(t, err, service.ErrInsufficientBalance)
+		}
+	}
+	require.Equal(t, 5, accepted)
+	var available, frozen float64
+	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT balance,frozen_balance FROM users WHERE id=$1", user.ID).Scan(&available, &frozen))
+	require.Zero(t, available)
+	require.Equal(t, 10., frozen)
+}

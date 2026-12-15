@@ -49,7 +49,7 @@ const videoTaskColumns = `t.id,t.user_id,t.api_key_id,t.account_id,t.task_id,t.m
 	CASE WHEN v.state='refunded' THEN v.amount END::text`
 const videoTaskFrom = ` FROM video_tasks t LEFT JOIN api_keys k ON k.id=t.api_key_id AND k.user_id=t.user_id
 	LEFT JOIN video_precharges v ON v.task_uuid=t.id AND v.user_id=t.user_id AND v.api_key_id=t.api_key_id
- LEFT JOIN usage_billing_quotes q ON q.api_key_id=t.api_key_id AND q.debited_user_id=t.user_id AND q.wallet_debit>0
+	LEFT JOIN usage_billing_quotes q ON q.api_key_id=t.api_key_id AND q.debited_user_id=t.user_id AND q.wallet_debit>0
 	AND q.request_id=CASE WHEN t.task_id LIKE 'grok-video:%' THEN t.task_id ELSE 'grok-video:'||t.task_id END`
 
 func scanVideoTask(row interface{ Scan(...any) error }) (*service.VideoTask, error) {

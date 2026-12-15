@@ -13,6 +13,8 @@ CREATE TABLE video_precharges (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     key_windows TIMESTAMPTZ[],
     subscription_windows TIMESTAMPTZ[],
+    platform_quota_id BIGINT,
+    platform_windows TIMESTAMPTZ[],
     cache_dirty BOOLEAN NOT NULL DEFAULT true,
     final_at TIMESTAMPTZ,
     UNIQUE(user_id,api_key_id,idempotency_hash)

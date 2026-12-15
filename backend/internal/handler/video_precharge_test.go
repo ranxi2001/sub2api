@@ -18,9 +18,8 @@ import (
 
 type videoPrechargeMemory struct {
 	videoTaskRepoStub
-	value  *service.VideoPrecharge
-	posts  int
-	amount float64
+	value *service.VideoPrecharge
+	posts int
 }
 
 func (m *videoPrechargeMemory) ReserveVideo(_ context.Context, v *service.VideoPrecharge, _ string) error {
@@ -28,7 +27,6 @@ func (m *videoPrechargeMemory) ReserveVideo(_ context.Context, v *service.VideoP
 		return service.ErrVideoDuplicate
 	}
 	m.value = v
-	m.amount = v.Amount
 	return nil
 }
 func (m *videoPrechargeMemory) AcceptVideo(_ context.Context, _, upstream string) error {
@@ -64,15 +62,6 @@ func (m *videoPrechargeMemory) ClaimDueVideo(context.Context) (*service.VideoPre
 func (m *videoPrechargeMemory) FinalizeVideo(_ context.Context, _ string) error     { return nil }
 func (m *videoPrechargeMemory) AckVideoCache(context.Context, string, string) error { return nil }
 
-type videoPrechargeAccount struct {
-	openAIImagesFailoverAccountRepo
-}
-
-func (r videoPrechargeAccount) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
-	a, e := r.GetByID(ctx, id)
-	return a, nil, e
-}
-
 func TestVideoPrechargePricesAndFreezesBeforeSinglePost(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	groupID := int64(24)
@@ -80,7 +69,7 @@ func TestVideoPrechargePricesAndFreezesBeforeSinglePost(t *testing.T) {
 	group := &service.Group{ID: groupID, Platform: service.PlatformOpenAI, AllowImageGeneration: true, RateMultiplier: 1, VideoPrice720P: &unit}
 	account := service.Account{ID: 7, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, GroupIDs: []int64{groupID}, Concurrency: 4, Credentials: map[string]any{"base_url": "https://video.example/v1", "api_key": "fixture", "openai_capabilities": []string{"videos"}, "model_mapping": map[string]any{"fixture-video": "fixture-video"}}}
 	memory := &videoPrechargeMemory{}
-	repo := videoPrechargeAccount{openAIImagesFailoverAccountRepo{accounts: []service.Account{account}}}
+	repo := openAIImagesFailoverAccountRepo{accounts: []service.Account{account}}
 	slots := &grokMediaSlotsCache{accounts: map[string]int64{}, users: map[string]int64{}}
 	upstream := &grokMediaSlotUpstream{}
 	upstream.call = func(req *http.Request, _ int64) (*http.Response, error) {
