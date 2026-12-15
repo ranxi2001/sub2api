@@ -370,7 +370,10 @@ func TestIssue1160DeepseekFilePrefilter(t *testing.T) {
 		require.True(t, deepseekMayHaveFileID(body), string(key))
 		require.Equal(t, []string{"owned"}, deepseekFileIDs(body, APIProtocolResponses), string(key))
 	}
-	for _, body := range []string{`{"fi\u006ce_id":"owned"}`, `{"text":"escaped\ntext"}`, `{"bad":"\q"}`, `\`} {
+	for _, body := range []string{`{"text":"escaped\ntext"}`, `{"output":"\"a\"\\b\u003c\u001b\u003e"}`} {
+		require.False(t, deepseekMayHaveFileID([]byte(body)), body)
+	}
+	for _, body := range []string{`{"fi\u006ce_id":"owned"}`, `{"file\u005Fid":"owned"}`, `{"bad":"\q"}`, `\`} {
 		require.True(t, deepseekMayHaveFileID([]byte(body)), body)
 	}
 }

@@ -30,6 +30,8 @@ func TestJSONMayEscapePlainASCII(t *testing.T) {
 		{"escape after an escaped backslash", `{"t":"\\` + U("0063") + `"}`, true},
 		{"truncated escape", `{"t":"` + U("00"), true},
 		{"invalid hex", `{"t":"` + U("ZZZZ") + `"}`, true},
+		{"short JSON escapes", `{"t":"\"\\\/\b\f\n\r\t"}`, false},
+		{"unknown escape", `{"t":"\q"}`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

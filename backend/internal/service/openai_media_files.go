@@ -31,15 +31,18 @@ func (a *Account) supportsOpenAIFiles() bool {
 		a.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityResponses)
 }
 
+// Use the same type list for the negative probe and the decoded block check.
+var openAIMediaFileTypes = []string{"input_audio", "input_video_reference", "video_read_call", "video_metadata_call"}
+
 // Unlike input_file/image, these new Responses parts can only reference
 // uploads made by this user via Files. Inspect message, tool and replay items.
 func openAIMediaFileIDs(body []byte) []string {
-	if !deepseekMayHaveFileID(body) {
+	if !deepseekMayHaveFileID(body, openAIMediaFileTypes...) {
 		return nil
 	}
 	var ids []string
 	visit := func(part gjson.Result) {
-		if deepseekFileBlockType(part, "input_audio", "input_video_reference", "video_read_call", "video_metadata_call") {
+		if deepseekFileBlockType(part, openAIMediaFileTypes...) {
 			eachFileField(part, "file_id", func(id gjson.Result) {
 				if id.Type != gjson.Null {
 					ids = append(ids, id.Str)

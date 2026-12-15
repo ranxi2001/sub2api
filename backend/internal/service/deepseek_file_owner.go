@@ -81,14 +81,23 @@ func deepseekFileBlockType(block gjson.Result, types ...string) bool {
 	return matches
 }
 
-// A negative result only rules out file_id keys; it is not JSON validation or
-// ownership evidence. Fall back on any escape (including malformed JSON) so
-// escaped keys retain the existing parser's semantics. Check every ASCII case
-// variant without allocating a lowercase copy of a potentially large body.
-func deepseekMayHaveFileID(body []byte) bool {
-	if bytes.IndexByte(body, '\\') >= 0 {
+// Only rule out references. A possible match still needs the full traversal and
+// ownership checks. Ordinary escaped tool output cannot hide file_id or the
+// optional, case-sensitive ASCII block types. Escaped letters and '_' can.
+func deepseekMayHaveFileID(body []byte, blockTypes ...string) bool {
+	if JSONMayEscapePlainASCII(body) {
 		return true
 	}
+	if !containsLiteralFileID(body) {
+		return false
+	}
+	return len(blockTypes) == 0 || slices.ContainsFunc(blockTypes, func(kind string) bool {
+		return bytes.Contains(body, []byte(kind))
+	})
+}
+
+// Match every ASCII case variant without lowercasing the whole body.
+func containsLiteralFileID(body []byte) bool {
 	for offset := 0; offset < len(body); {
 		i := bytes.IndexByte(body[offset:], '_')
 		if i < 0 {
