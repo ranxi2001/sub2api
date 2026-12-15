@@ -114,25 +114,30 @@ class ControllerTests(unittest.TestCase):
                 'pending': ['420_usage_discount.sql', '421_oauth_apps.sql']}
         preview.update(state='complete', schema_plan=plan)
         self.c.save(preview)
-        task, events, _, base, catalog = self.upgrade_fixture(apply_migrations=True, preview_id=preview['id'])
+        task, events, _, base, catalog = self.upgrade_fixture(
+            node_ids=['a', 'b', 'c'], apply_migrations=True, preview_id=preview['id'])
         task['preview_id'] = preview['id']
+        applied = {'value': False}
         def remote(n, action, args=None):
             if action.startswith('schema_'):
                 events.append((n, action))
                 if action == 'schema_preview':
-                    return plan
+                    return {**plan, 'pending': [] if applied['value'] else plan['pending'], 'replica': False}
                 if action == 'schema_apply':
                     self.assertEqual(args['fingerprint'], plan['fingerprint'])
-                return dict(plan, pending=[])
+                    applied['value'] = True
+                    return {**plan, 'pending': [], 'applied': plan['pending']}
+                return dict(plan, pending=[], replica=False)
             return base(n, action, args)
         self.c.remote = remote
         with patch('controller.release', side_effect=catalog):
             self.c.perform(task)
         self.assertEqual(task['state'], 'complete', task)
         writes = [(n, a) for n, a in events if a != 'snapshot']
-        self.assertEqual(writes[:8], [('a', 'schema_preview'), ('b', 'schema_preview'), ('c', 'schema_preview'),
-                                     ('a', 'schema_apply'), ('a', 'schema_verify'), ('b', 'schema_verify'),
-                                     ('c', 'schema_verify'), ('b', 'stage')])
+        self.assertEqual(writes[:10], [('a', 'schema_preview'), ('b', 'schema_preview'), ('c', 'schema_preview'),
+                                      ('a', 'schema_apply'), ('a', 'schema_preview'), ('a', 'schema_verify'),
+                                      ('b', 'schema_preview'), ('b', 'schema_verify'), ('c', 'schema_preview'),
+                                      ('c', 'schema_verify')])
         self.assertEqual(task['schema_plan']['pending'], [])
         self.assertEqual(task['schema_plan']['applied'], plan['pending'])
 
@@ -144,7 +149,8 @@ class ControllerTests(unittest.TestCase):
         plan = {'fingerprint':'f'*64, 'commit':'c'*40, 'database':'d'*64, 'pending':['420.sql']}
         preview.update(state='complete', schema_plan=plan)
         self.c.save(preview)
-        task, events, _, base, catalog = self.upgrade_fixture(apply_migrations=True, preview_id=preview['id'])
+        task, events, _, base, catalog = self.upgrade_fixture(
+            node_ids=['a', 'b', 'c'], apply_migrations=True, preview_id=preview['id'])
         pending = {'value':True}
         def remote(n, action, args=None):
             if action == 'schema_preview':
@@ -172,11 +178,33 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(task['error'], 'schema_preview_changed')
         self.assertFalse(any(step['phase']=='applying_schema' for step in task['steps']))
 
+    def test_manual_migration_apply_accepts_pending_preview_when_confirmed(self):
+        self.cfg.update(worker_transport='bundled', migration_write_enabled=True)
+        self.c.bundle = {'commit':'c'*40}
+        plan = {'fingerprint':'f'*64, 'commit':'c'*40, 'database':'d'*64, 'pending':['420.sql']}
+        preview = self.submit(kind='schema_preview', node_ids=['a','b','c'], version='2.3.4')
+        preview.update(state='complete', schema_plan=plan)
+        self.c.save(preview)
+        task = self.submit(kind='schema_apply', node_ids=['a','b','c'], version='2.3.4',
+                           preview_id=preview['id'], apply_migrations=True)
+        self.c.remote = lambda n, action, args=None: (
+            {**plan, 'replica':False} if action == 'schema_preview' else
+            {**plan, 'pending':[], 'applied':plan['pending']} if action == 'schema_apply' else
+            {**plan, 'pending':[], 'replica':False})
+        self.c.perform(task)
+        self.assertEqual(task['state'], 'complete', task)
+        self.assertEqual(task['schema_plan']['applied'], plan['pending'])
+
     def test_old_upgrade_client_never_authorizes_schema_writes(self):
         self.cfg['worker_transport'] = 'bundled'
         self.cfg['migration_write_enabled'] = True
         self.c.bundle = {'commit': 'c'*40}
+        preview = self.submit(kind='schema_preview', node_ids=['a','b','c'], version='2.3.4')
+        preview.update(state='complete', schema_plan={'fingerprint':'f'*64, 'commit':'b'*40,
+                      'database':'d'*64, 'pending':['new.sql']})
+        self.c.save(preview)
         task, events, _, base, catalog = self.upgrade_fixture(kind='force_upgrade')
+        task['preview_id'] = preview['id']
         def remote(n, action, args=None):
             if action == 'schema_preview':
                 return {'fingerprint': 'f'*64, 'commit': 'b'*40, 'database': 'd'*64, 'pending': ['new.sql']}
@@ -185,7 +213,7 @@ class ControllerTests(unittest.TestCase):
         with patch('controller.release', side_effect=catalog):
             self.c.perform(task)
         self.assertEqual(task['error'], 'pending_release_migrations')
-        self.assertTrue(all(action == 'snapshot' for _, action in events))
+        self.assertFalse(any(action == 'schema_apply' for _, action in events))
 
     def test_upgrade_requires_explicit_opt_in_and_all_node_preview(self):
         self.cfg['worker_transport'] = 'bundled'
@@ -198,15 +226,27 @@ class ControllerTests(unittest.TestCase):
         upgrade = self.submit(kind='upgrade', node_ids=['a','b','c'], version='2.3.4', apply_migrations=True,
                               preview_id=preview['id'])
         self.assertEqual(upgrade['preview_id'], preview['id'])
-        with self.assertRaisesRegex(ValueError, 'site_task_already_running'):
+        with self.assertRaisesRegex(ValueError, 'all_enrolled_nodes_required'):
             self.submit(kind='upgrade', node_ids=['b'], version='2.3.4', apply_migrations=True,
                         preview_id=preview['id'], id=str(uuid.uuid4()))
 
     def test_migration_write_requires_root_enrollment_authorization(self):
         self.cfg.update(worker_transport='bundled', migration_write_enabled=False)
         self.c.bundle = {'commit':'c'*40}
+        preview = self.submit(kind='schema_preview', node_ids=['a','b','c'], version='2.3.4')
+        preview.update(state='complete', schema_plan={'fingerprint':'f'*64, 'commit':'c'*40,
+                      'database':'d'*64, 'pending':['420.sql']})
+        self.c.save(preview)
         with self.assertRaisesRegex(ValueError, 'schema_write_not_authorized'):
-            self.submit(kind='upgrade', node_ids=['a','b','c'], version='2.3.4', apply_migrations=True)
+            self.submit(kind='schema_apply', node_ids=['a','b','c'], version='2.3.4',
+                        apply_migrations=True, preview_id=preview['id'])
+
+    def test_state_reports_root_migration_write_setting(self):
+        self.cfg['migration_write_enabled'] = False
+        state = self.c.state()
+        self.assertFalse(state['migration_write_enabled'])
+        self.cfg['migration_write_enabled'] = True
+        self.assertTrue(self.c.state()['migration_write_enabled'])
 
     def test_manual_migration_apply_requires_root_enrollment_authorization(self):
         self.cfg.update(worker_transport='bundled', migration_write_enabled=False)
@@ -525,11 +565,11 @@ class ControllerTests(unittest.TestCase):
         self.assertNotIn('pending_mutation', self.c.task(task['id']))
         self.assertTrue(self.submit()['id'])
 
-    def upgrade_fixture(self, kind='upgrade', **options):
+    def upgrade_fixture(self, kind='upgrade', node_ids=None, **options):
         if kind in ('upgrade','force_upgrade') and options.get('apply_migrations'):
             self.cfg.update(worker_transport='bundled', migration_write_enabled=True)
             self.c.bundle = {'commit':'b'*40}
-        task = self.submit(kind=kind, node_ids=['b', 'c'], version='2.3.4', **options)
+        task = self.submit(kind=kind, node_ids=node_ids or ['b', 'c'], version='2.3.4', **options)
         self.c.refresh = lambda: None
         events = []
         state = {n: {'ready': True, 'health': True, 'traffic_control': True, 'maintenance': False, 'active_requests': 0,

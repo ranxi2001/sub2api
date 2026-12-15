@@ -63,6 +63,7 @@ export default {
   "cancel": "完成当前步骤后停止",
   "cancelling": "已请求停止",
   "authorizeMigrationWrite": "确认应用已列出的数据库迁移。即使只升级部分节点，也会修改本站共享数据库；回退程序无法撤销这些更改。",
+  "migrationWriteDisabled": "root 控制器清单已关闭迁移写入。请先在清单中启用 migration_write_enabled，再应用迁移。",
   "upgradeSchemaWarning": "确认升级即授权主节点按需应用目标版本的迁移。迁移影响本站所有节点，即使只选了部分节点。回退程序无法撤销数据库更改。",
   "appliedSchema": "已应用并复核的迁移：",
   "decisionUnknown": "未能确认操作。请刷新后核对当前节点和等待轮次。",

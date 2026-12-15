@@ -468,7 +468,7 @@ class Controller:
             for n in self.cfg['nodes']:
                 sample = self.cache.get(n['id'], {})
                 rows.append({k: n[k] for k in ('id', 'name', 'role', 'region') if k in n} | {'telemetry': sample, 'stale': time.time()-sample.get('sampled_at', 0)>60})
-            return {'configured': True, 'routing_enabled': self.routing_available(), 'worker_management': self.cfg.get('worker_transport')=='bundled' and bool(self.bundle), 'controller_version': self.bundle.get('version'), 'managed_ingress': bool(self.routing_plan()), 'site_id': self.cfg['site_id'], 'drain_timeout_seconds': self.cfg.get('drain_timeout_seconds', 300), 'nodes': rows, 'tasks': self.tasks(), 'history': self.history, 'sample_interval_seconds': 15}
+            return {'configured': True, 'routing_enabled': self.routing_available(), 'worker_management': self.cfg.get('worker_transport')=='bundled' and bool(self.bundle), 'migration_write_enabled': self.cfg.get('migration_write_enabled') is True, 'controller_version': self.bundle.get('version'), 'managed_ingress': bool(self.routing_plan()), 'site_id': self.cfg['site_id'], 'drain_timeout_seconds': self.cfg.get('drain_timeout_seconds', 300), 'nodes': rows, 'tasks': self.tasks(), 'history': self.history, 'sample_interval_seconds': 15}
 
     def monitor(self):
         while not self.shutdown.is_set():
@@ -497,7 +497,7 @@ class Controller:
             raise ValueError('schema_preview_required')
         if payload['kind'] == 'schema_apply' and not payload.get('apply_migrations'):
             raise ValueError('schema_write_not_authorized')
-        if payload['kind'] == 'schema_apply' and self.cfg.get('migration_write_enabled') is not True:
+        if payload.get('apply_migrations') and self.cfg.get('migration_write_enabled') is not True:
             raise ValueError('schema_write_not_authorized')
         if 'drain_timeout_seconds' in payload and payload['kind'] not in ('drain', 'upgrade'):
             raise ValueError('invalid_drain_timeout')
@@ -521,10 +521,11 @@ class Controller:
                 preview=self.task(payload.get('preview_id',''))
                 if not preview or preview['kind']!='schema_preview' or preview['state']!='complete' or preview.get('version')!=payload['version'] or set(preview['node_ids']) != set(self.nodes):
                     raise ValueError('schema_preview_required')
-                if payload['kind'] == 'schema_apply' and preview.get('schema_plan', {}).get('pending'):
-                    raise ValueError('schema_apply_required')
                 if payload.get('apply_migrations') and not preview.get('schema_plan', {}).get('pending'):
                     raise ValueError('schema_preview_changed')
+                if (payload['kind'] == 'upgrade' and payload.get('apply_migrations') and
+                        set(ids) != set(self.nodes)):
+                    raise ValueError('all_enrolled_nodes_required')
                 if payload['kind'] == 'schema_apply' and preview.get('schema_plan', {}).get('pending') and not payload.get('apply_migrations'):
                     raise ValueError('schema_write_not_authorized')
             elif 'preview_id' in payload:
@@ -728,6 +729,7 @@ class Controller:
                 self.setup_task(task)
                 return
             ids = sorted(task['node_ids'], key=lambda n: self.nodes[n]['role']=='full')
+            packages = {}
             task.setdefault('original_commits', {})
             if is_upgrade:
                 target = release(task['version'])
@@ -751,7 +753,6 @@ class Controller:
                     if task.get('apply_migrations') and not task['schema_plan']['pending']:
                         raise RuntimeError('schema_preview_changed')
                 self.save(task)
-                packages = {}
                 for n in ids:
                     if self.cancelled(task):
                         task['state'] = 'cancelled'
@@ -791,15 +792,10 @@ class Controller:
                     task['schema_plan'] = plan
                     if packages and plan['pending'] and not task.get('apply_migrations'):
                         raise RuntimeError('pending_release_migrations')
-                    if packages and plan['pending'] and set(task['node_ids']) != set(self.nodes):
-                        raise RuntimeError('all_enrolled_nodes_required')
                     if task.get('apply_migrations'):
                         if not plan['pending'] or self.cfg.get('migration_write_enabled') is not True:
                             raise RuntimeError('schema_write_not_authorized')
                         if packages:
-                            current = self.preview_upgrade_schema(task, plan)
-                            if current != plan:
-                                raise RuntimeError('schema_preview_changed')
                             task['migration_upgrade_plan'] = plan
                             task['migration_upgrade_in_progress'] = True
                             task['migration_applied_primary'] = next(n for n in self.nodes if self.nodes[n]['role'] == 'full')

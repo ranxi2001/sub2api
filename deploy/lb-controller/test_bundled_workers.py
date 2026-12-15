@@ -114,7 +114,9 @@ class SchemaPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             c=Controller({'site_id':'demo','nodes':[{'id':'p','role':'full'},{'id':'g','role':'gateway'}]},Path(tmp))
             self.addCleanup(c.db.close)
-            task={'id':'t','kind':'schema_apply','preview_id':'old','version':'3.0.0','steps':[]}
+            c.cfg['migration_write_enabled'] = True
+            task={'id':'t','kind':'schema_apply','preview_id':'old','version':'3.0.0',
+                  'apply_migrations':True,'steps':[]}
             c.db.execute('INSERT INTO tasks VALUES(?,?,?)',(task['id'],'fixture',json.dumps(task)))
             c.db.commit()
             sample={'fingerprint':'abc','database':'db','commit':'f'*40,'pending':['sample.sql']}
