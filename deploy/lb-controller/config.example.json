@@ -1,6 +1,7 @@
 {
   "site_id": "demo-site",
   "readiness_lb_confirmed": false,
+  "migration_write_enabled": false,
   "ssh_config": "/etc/sub2api-lb/ssh_config",
   "drain_timeout_seconds": 300,
   "nodes": [

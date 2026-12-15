@@ -114,7 +114,9 @@ class SchemaPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             c=Controller({'site_id':'demo','nodes':[{'id':'p','role':'full'},{'id':'g','role':'gateway'}]},Path(tmp))
             self.addCleanup(c.db.close)
-            task={'id':'t','kind':'schema_apply','preview_id':'old','version':'3.0.0','steps':[]}
+            c.cfg['migration_write_enabled'] = True
+            task={'id':'t','kind':'schema_apply','preview_id':'old','version':'3.0.0',
+                  'apply_migrations':True,'steps':[]}
             c.db.execute('INSERT INTO tasks VALUES(?,?,?)',(task['id'],'fixture',json.dumps(task)))
             c.db.commit()
             sample={'fingerprint':'abc','database':'db','commit':'f'*40,'pending':['sample.sql']}
@@ -122,6 +124,7 @@ class SchemaPlanTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'nodes_do_not_share_schema'):
                 c.schema_task(task)
             c.remote=lambda *args: dict(sample)
-            c.task=lambda *_:{'schema_plan':dict(sample,pending=[])}
+            c.task=lambda *_:{'kind':'schema_preview','state':'complete','node_ids':['p','g'],
+                              'version':'3.0.0','schema_plan':dict(sample,pending=[])}
             with self.assertRaisesRegex(RuntimeError,'schema_preview_changed'):
                 c.schema_task(task)

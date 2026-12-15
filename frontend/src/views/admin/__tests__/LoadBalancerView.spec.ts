@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LoadBalancerView from '../LoadBalancerView.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { getClusterState, getClusterReleases, createClusterTask } from '@/api/admin/loadBalancer'
+import { getClusterState, getClusterReleases, createClusterTask, decideClusterDrain } from '@/api/admin/loadBalancer'
 import type { ClusterState } from '@/api/admin/loadBalancer'
 vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, te: () => true }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
-vi.mock('@/api/admin/loadBalancer', () => ({ getClusterState: vi.fn(), getClusterReleases: vi.fn(), createClusterTask: vi.fn(), refreshCluster: vi.fn(), cancelClusterTask: vi.fn(), reconcileClusterTask: vi.fn() }))
+vi.mock('@/api/admin/loadBalancer', () => ({ getClusterState: vi.fn(), getClusterReleases: vi.fn(), createClusterTask: vi.fn(), refreshCluster: vi.fn(), cancelClusterTask: vi.fn(), reconcileClusterTask: vi.fn(), decideClusterDrain: vi.fn() }))
 const mounted: ReturnType<typeof mount>[] = []
 const data = (): ClusterState => ({ configured: true, routing_enabled: true, site_id: 'demo', tasks: [], nodes: [
   { id: 'a', name: 'Primary A', role: 'full', stale: false, telemetry: { sampled_at: Date.now()/1000, ready: true, health: true, maintenance: false, traffic_control: true, active_requests: 3, version: '2.0.0', database: { ok: true }, redis: { ok: true } } },
@@ -54,6 +54,100 @@ describe('site load balancer', () => {
     expect(page.findAll('input[type="checkbox"]:checked')).toHaveLength(2)
     expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeUndefined()
   })
+  it('submits a bounded per-upgrade drain timeout', async () => {
+    const state = data(); state.worker_management = true; state.migration_write_enabled = true; state.drain_timeout_seconds = 600
+    state.tasks = [{ id:'preview', kind:'schema_preview', node_ids:['a','b'], version:'2.1.0', state:'complete', cancel_requested:false, created_at:1, updated_at:1, schema_plan:{pending:['sample.sql']}, steps:[] }]
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    const field = page.get('#lb-drain-timeout')
+    await field.setValue('9')
+    expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeDefined()
+    await field.setValue('900')
+    await vi.advanceTimersByTimeAsync(5000); await flushPromises()
+    await button(page, 'loadBalancer.startUpgrade').trigger('click')
+    const authorize = page.get('[data-testid="authorize-migration-write"]')
+    expect((authorize.element as HTMLInputElement).checked).toBe(false)
+    expect(button(page, 'loadBalancer.confirm').attributes('disabled')).toBeDefined()
+    await authorize.setValue(true)
+    expect(page.text()).toContain('loadBalancer.upgradeSchemaWarning')
+    expect(page.text()).toContain('sample.sql')
+    await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({ kind: 'upgrade', drain_timeout_seconds: 900, apply_migrations: true, preview_id:'preview' }))
+  })
+  it('requires an explicit confirmation for the standalone migration action', async () => {
+    const state = data(); state.worker_management = true; state.migration_write_enabled = true; state.drain_timeout_seconds = 300
+    state.tasks = [{ id:'preview', kind:'schema_preview', node_ids:['a','b'], version:'2.1.0', state:'complete', cancel_requested:false, created_at:1, updated_at:1, schema_plan:{pending:['sample.sql']}, steps:[] }]
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    await button(page, 'loadBalancer.prepareDatabase').trigger('click')
+    const authorize = page.get('[data-testid="authorize-migration-write"]')
+    expect((authorize.element as HTMLInputElement).checked).toBe(false)
+    expect(button(page, 'loadBalancer.confirm').attributes('disabled')).toBeDefined()
+    await authorize.setValue(true)
+    await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'schema_apply', apply_migrations: true, preview_id: 'preview', node_ids: ['a','b'],
+    }))
+  })
+  it('explains when root inventory disables migration writes', async () => {
+    const state = data(); state.worker_management = true; state.drain_timeout_seconds = 300; state.migration_write_enabled = false
+    state.tasks = [{ id:'preview', kind:'schema_preview', node_ids:['a','b'], version:'2.1.0', state:'complete', cancel_requested:false, created_at:1, updated_at:1, schema_plan:{pending:['sample.sql']}, steps:[] }]
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    expect(page.text()).toContain('loadBalancer.migrationWriteDisabled')
+    expect(button(page, 'loadBalancer.prepareDatabase').attributes('disabled')).toBeDefined()
+    expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeDefined()
+  })
+  it('blocks migration upgrades until the preview and selected nodes cover the whole site', async () => {
+    const state = data(); state.worker_management = true; state.migration_write_enabled = true; state.drain_timeout_seconds = 300
+    state.tasks = [{ id:'preview', kind:'schema_preview', node_ids:['b'], version:'2.1.0', state:'complete', cancel_requested:false, created_at:1, updated_at:1, schema_plan:{pending:['sample.sql']}, steps:[] }]
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeDefined()
+    vi.mocked(getClusterState).mockResolvedValue({
+      ...state,
+      tasks: [{ ...state.tasks[0], node_ids: ['a','b'] }],
+    })
+    await vi.advanceTimersByTimeAsync(5000); await flushPromises()
+    expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeUndefined()
+    await page.findAll('input[type="checkbox"]')[1].setValue(false)
+    expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeDefined()
+  })
+  it('shows live drain progress and lets an operator continue the timed-out task', async () => {
+    const state = data()
+    state.tasks = [{ id: 'task-1', kind: 'upgrade', node_ids: ['b'], version: '2.1.0', state: 'drain_timeout_waiting', cancel_requested: false, created_at: 1, updated_at: 2, drain_progress: { node_id: 'b', started_at: 1, round: 1, remaining_seconds: 0, waited_seconds: 300, active_requests: 7, timeout_seconds: 300 }, steps: [] }]
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.tasks').trigger('click')
+    expect(page.find('[data-testid="drain-progress"]').exists()).toBe(true)
+    await button(page, 'loadBalancer.extendDrain').trigger('click'); await flushPromises()
+    expect(decideClusterDrain).toHaveBeenCalledWith('task-1', { node_id: 'b', round: 1 }, 'continue')
+  })
+  it('does not retarget an open force dialog when the task advances', async () => {
+    const state = data()
+    const progress = { node_id: 'b', round: 1, remaining_seconds: 0, started_at: 1, waited_seconds: 300, active_requests: 7, timeout_seconds: 300 }
+    const task = { id: 't', kind: 'upgrade' as const, node_ids: ['b','a'], state: 'drain_timeout_waiting', cancel_requested: false, created_at: 1, updated_at: 2, drain_progress: progress, steps: [] }
+    vi.mocked(getClusterState).mockResolvedValue({ ...state, tasks: [task] })
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    await button(page, 'loadBalancer.forceAfterTimeout').trigger('click')
+    expect(page.text()).toContain('loadBalancer.forceDrainWarning')
+    expect(decideClusterDrain).not.toHaveBeenCalled()
+    vi.mocked(getClusterState).mockResolvedValue({ ...state, tasks: [{ ...task, drain_progress: { ...progress, node_id: 'a' } }] })
+    await vi.advanceTimersByTimeAsync(5000); await flushPromises()
+    expect(page.get('[data-testid="confirm-force-drain"]').attributes('disabled')).toBeDefined()
+  })
+  it('shares and remembers the drain notice independently from older notices', async () => {
+    localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.loadBalancer]))
+    vi.mocked(getClusterState).mockResolvedValue({ ...data(), drain_timeout_seconds: 300 })
+    const pinia = createPinia()
+    const a = await render(pinia), b = await render(pinia)
+    for (const page of [a, b]) await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    const badge = (page: ReturnType<typeof mount>) => page.findAllComponents(NewFeatureBadge).find(x => x.props('noticeId') === NEW_FEATURE_NOTICES.loadBalancerDrain)!
+    await badge(a).get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(badge(b).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    const next = await render(createPinia()); await button(next, 'loadBalancer.tabs.upgrades').trigger('click')
+    expect(badge(next).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    expect(next.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
+  })
   it('keeps normal upgrades gated but allows an explicit force task without readiness', async () => {
     const state = data(); state.routing_enabled = false
     vi.mocked(getClusterState).mockResolvedValue(state)
@@ -63,7 +157,9 @@ describe('site load balancer', () => {
     expect(button(page, 'loadBalancer.forceUpgrade').attributes('disabled')).toBeUndefined()
     await button(page, 'loadBalancer.forceUpgrade').trigger('click')
     expect(page.text()).toContain('loadBalancer.forceUpgradeWarning')
+    expect(page.find('#lb-drain-timeout').exists()).toBe(false)
     await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(vi.mocked(createClusterTask).mock.calls[0][0]).not.toHaveProperty('apply_migrations')
     expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({ kind: 'force_upgrade', version: '2.1.0', node_ids: ['a', 'b'] }))
   })
   it('checks all enrolled entries and syncs the worker release without changing the app selection', async () => {

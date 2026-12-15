@@ -23,6 +23,9 @@ func (h *SystemHandler) LoadBalancerAction(c *gin.Context)    { proxyLoadBalance
 func (h *SystemHandler) LoadBalancerRefresh(c *gin.Context)   { proxyLoadBalancer(c, "/refresh") }
 func (h *SystemHandler) LoadBalancerReconcile(c *gin.Context) { loadBalancerTaskAction(c, "reconcile") }
 func (h *SystemHandler) LoadBalancerCancel(c *gin.Context)    { loadBalancerTaskAction(c, "cancel") }
+func (h *SystemHandler) LoadBalancerDrainDecision(c *gin.Context) {
+	loadBalancerTaskAction(c, "drain-decision")
+}
 func loadBalancerTaskAction(c *gin.Context, action string) {
 	id := c.Param("id")
 	if len(id) != 36 || strings.IndexFunc(id, func(r rune) bool { return !strings.ContainsRune("0123456789abcdef-", r) }) >= 0 {

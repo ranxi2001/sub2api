@@ -68,7 +68,7 @@ def inventory(path):
                 raise ValueError('invalid peer port')
     if len({n.get('database_scope', cfg['site_id']) for n in cfg['nodes']}) != 1:
         raise ValueError('one controller must only manage one site database scope')
-    if not 10 <= cfg.get('drain_timeout_seconds', 300) <= 3600:
+    if type(cfg.get('drain_timeout_seconds', 300)) is not int or not 10 <= cfg.get('drain_timeout_seconds', 300) <= 3600:
         raise ValueError('invalid drain timeout')
     if cfg.get('ssh_config') and not Path(cfg['ssh_config']).is_absolute():
         raise ValueError('SSH config must be absolute')
@@ -187,32 +187,133 @@ class Controller:
             self.change_routes(task, node, False)
 
     def schema_task(self, task):
-        args={'version':task['version']}
-        observations=[]
-        full=[n for n in self.nodes if self.nodes[n]['role']=='full']
-        if len(full)!=1:
-            raise RuntimeError('one_full_node_required')
-        for n in self.nodes:
-            self.step(task,n,'checking_schema')
-            observations.append(self.remote(n,'schema_preview',args))
-        plan=observations[0]
-        if any(v['fingerprint']!=plan['fingerprint'] for v in observations):
-            raise RuntimeError('nodes_do_not_share_schema')
-        task['schema_plan']={k:plan[k] for k in ('fingerprint','commit','database','pending')}
-        if task['kind']=='schema_apply':
-            prior=self.task(task['preview_id'])
-            if prior['schema_plan']!=task['schema_plan']:
-                raise RuntimeError('schema_preview_changed')
+        self.prepare_schema(task)
+        if task['state'] != 'cancelled':
+            task['state'] = 'complete'
+
+    def prepare_schema(self, task):
+        upgrade = task['kind'] in ('upgrade', 'force_upgrade')
+        if upgrade and (self.cfg.get('worker_transport') != 'bundled' or not self.bundle):
+            return
+        args = {'version': task['version']}
+        full = [n for n in self.nodes if self.nodes[n]['role'] == 'full']
+        plan = None
+        for node_id in self.nodes:
             if self.cancelled(task):
-                task['state']='cancelled';return
-            self.step(task,full[0],'applying_schema')
-            applied=self.mutate(task,full[0],'schema_apply',{**args,'fingerprint':plan['fingerprint']})
-            if applied['pending']:
+                task['state'] = 'cancelled'
+                return
+            self.step(task, node_id, 'checking_schema')
+            observed = self.remote(node_id, 'schema_preview', args)
+            if upgrade and observed['commit'] != task['target_commit']:
+                raise RuntimeError('schema_preview_changed')
+            current = {k: observed[k] for k in ('fingerprint', 'commit', 'database', 'pending')}
+            if plan is not None and current != plan:
+                raise RuntimeError('nodes_do_not_share_schema')
+            plan = current
+        task['schema_plan'] = plan
+        self.save(task)
+        if task['kind'] == 'schema_preview':
+            return
+        if len(full) != 1:
+            raise RuntimeError('one_full_node_required')
+        if upgrade and not plan['pending']:
+            return
+        if task['kind'] == 'schema_apply':
+            if task.get('apply_migrations') is not True:
+                raise RuntimeError('schema_write_not_authorized')
+            if self.cfg.get('migration_write_enabled') is not True:
+                raise RuntimeError('schema_write_not_authorized')
+        if upgrade and not task.get('migration_upgrade_in_progress'):
+            raise RuntimeError('pending_release_migrations')
+        if 'preview_id' in task:
+            prior = self.task(task['preview_id'])
+            if (not prior or prior['kind'] != 'schema_preview' or prior['state'] != 'complete' or
+                    set(prior['node_ids']) != set(self.nodes) or prior.get('schema_plan') != plan):
+                raise RuntimeError('schema_preview_changed')
+        self.step(task, full[0], 'applying_schema')
+        if self.cancelled(task):
+            task['state'] = 'cancelled'
+            return
+        # A subset rollout may still change the shared schema on an unselected
+        # primary. Keep all-node reconciliation active until every guard agrees.
+        task['schema_in_progress'] = True
+        applied = self.mutate(task, full[0], 'schema_apply', {**args, 'fingerprint': plan['fingerprint']})
+        if (applied.get('pending') or applied.get('fingerprint') != plan['fingerprint'] or
+                applied.get('commit') != plan['commit'] or applied.get('database') != plan['database'] or
+                applied.get('applied') != plan['pending']):
+            raise RuntimeError('migration_apply_failed_check_history')
+        self.verify_schema_result(plan, applied)
+        for node_id in self.nodes:
+            self.step(task, node_id, 'verifying_schema')
+            result = self.mutate(task, node_id, 'schema_verify', {**args, 'database': plan['database']})
+            self.verify_schema_result(plan, result)
+        task.pop('schema_in_progress')
+        task['schema_plan'] = {**plan, 'applied': plan['pending'], 'pending': []}
+        self.save(task)
+
+    @staticmethod
+    def verify_schema_result(plan, result):
+        if (result.get('commit') != plan['commit'] or result.get('database') != plan['database'] or
+                result.get('pending') != [] or (result.get('replica') is not None and result.get('replica') is not False)):
+            raise RuntimeError('schema_preview_changed')
+
+    def preview_upgrade_schema(self, task, plan):
+        current = None
+        for node_id in self.nodes:
+            if self.cancelled(task):
+                task['state'] = 'cancelled'
+                return None
+            self.step(task, node_id, 'checking_schema')
+            observed = self.remote(node_id, 'schema_preview', {'version': task['version']})
+            value = {key: observed[key] for key in ('fingerprint', 'commit', 'database', 'pending')}
+            if observed['replica'] and observed['pending']:
+                raise RuntimeError('schema_preview_changed')
+            if current is not None and current != value:
+                raise RuntimeError('nodes_do_not_share_schema')
+            current = value
+        return current
+
+    def commit_migrations(self, task):
+        plan = task.get('migration_upgrade_plan')
+        preview = self.task(task.get('preview_id', ''))
+        if (not plan or not preview or preview['kind'] != 'schema_preview' or
+                preview['state'] != 'complete' or preview.get('schema_plan') != plan or
+                set(preview['node_ids']) != set(self.nodes)):
+            raise RuntimeError('schema_preview_changed')
+        if self.cfg.get('migration_write_enabled') is not True:
+            raise RuntimeError('schema_write_not_authorized')
+        observed_plan = self.preview_upgrade_schema(task, plan)
+        if observed_plan != plan:
+            raise RuntimeError('schema_preview_changed')
+        full = [n for n in self.nodes if self.nodes[n]['role'] == 'full']
+        if len(full) != 1:
+            raise RuntimeError('one_full_node_required')
+        self.step(task, full[0], 'applying_schema')
+        if self.cancelled(task):
+            task['state'] = 'cancelled'
+            return False
+        result = self.mutate(task, full[0], 'schema_apply',
+                             {'version': task['version'], 'fingerprint': plan['fingerprint']})
+        if (result.get('pending') or result.get('commit') != plan['commit'] or
+                result.get('database') != plan['database'] or result.get('applied') != plan['pending']):
+            raise RuntimeError('migration_apply_failed_check_history')
+        task['migration_upgrade_in_progress'] = True
+        task['migration_applied_primary'] = full[0]
+        for node_id in self.nodes:
+            observed = self.remote(node_id, 'schema_preview', {'version': task['version']})
+            if (observed['commit'] != plan['commit'] or observed['database'] != plan['database'] or
+                    observed['pending']):
                 raise RuntimeError('migration_apply_failed_check_history')
-            for n in self.nodes:
-                self.step(task,n,'checking_schema')
-                self.mutate(task,n,'schema_verify',{**args,'database':plan['database']})
-        task['state']='complete'
+            self.step(task, node_id, 'verifying_schema')
+            result = self.mutate(task, node_id, 'schema_verify',
+                                 {'version': task['version'], 'database': plan['database']})
+            self.verify_schema_result(plan, result)
+        task['schema_plan'] = {**plan, 'applied': plan['pending'], 'pending': []}
+        task.pop('migration_upgrade_in_progress', None)
+        task.pop('migration_applied_primary', None)
+        task['apply_migrations'] = False
+        self.save(task)
+        return True
 
     def setup_task(self, task):
         if set(task['node_ids']) != set(self.nodes):
@@ -279,7 +380,8 @@ class Controller:
         with self.lock:
             previous = self.db.execute('SELECT payload FROM tasks WHERE id=?', (task['id'],)).fetchone()
             if previous:
-                task['cancel_requested'] = task.get('cancel_requested', False) or json.loads(previous[0]).get('cancel_requested', False)
+                saved = json.loads(previous[0])
+                task['cancel_requested'] = task.get('cancel_requested', False) or saved.get('cancel_requested', False)
             self.db.execute('UPDATE tasks SET payload=? WHERE id=?', (json.dumps(task), task['id']))
             self.db.commit()
 
@@ -366,7 +468,7 @@ class Controller:
             for n in self.cfg['nodes']:
                 sample = self.cache.get(n['id'], {})
                 rows.append({k: n[k] for k in ('id', 'name', 'role', 'region') if k in n} | {'telemetry': sample, 'stale': time.time()-sample.get('sampled_at', 0)>60})
-            return {'configured': True, 'routing_enabled': self.routing_available(), 'worker_management': self.cfg.get('worker_transport')=='bundled' and bool(self.bundle), 'controller_version': self.bundle.get('version'), 'managed_ingress': bool(self.routing_plan()), 'site_id': self.cfg['site_id'], 'nodes': rows, 'tasks': self.tasks(), 'history': self.history, 'sample_interval_seconds': 15}
+            return {'configured': True, 'routing_enabled': self.routing_available(), 'worker_management': self.cfg.get('worker_transport')=='bundled' and bool(self.bundle), 'migration_write_enabled': self.cfg.get('migration_write_enabled') is True, 'controller_version': self.bundle.get('version'), 'managed_ingress': bool(self.routing_plan()), 'site_id': self.cfg['site_id'], 'drain_timeout_seconds': self.cfg.get('drain_timeout_seconds', 300), 'nodes': rows, 'tasks': self.tasks(), 'history': self.history, 'sample_interval_seconds': 15}
 
     def monitor(self):
         while not self.shutdown.is_set():
@@ -374,7 +476,7 @@ class Controller:
             self.shutdown.wait(15)
 
     def submit(self, payload):
-        if set(payload) - {'id', 'kind', 'node_ids', 'version', 'preview_id'}:
+        if set(payload) - {'id', 'kind', 'node_ids', 'version', 'preview_id', 'drain_timeout_seconds', 'apply_migrations'}:
             raise ValueError('unexpected_task_fields')
         task_id = str(uuid.UUID(payload['id']))
         if payload['id'] != task_id:
@@ -384,6 +486,21 @@ class Controller:
         ids = payload['node_ids']
         if not isinstance(ids, list) or not ids or len(ids)>32 or any(not isinstance(n, str) for n in ids) or len(set(ids))!=len(ids) or any(n not in self.nodes for n in ids):
             raise ValueError('invalid_target_nodes')
+        if 'apply_migrations' in payload and (type(payload['apply_migrations']) is not bool or
+                payload['kind'] not in ('upgrade', 'schema_apply')):
+            raise ValueError('unexpected_task_fields')
+        if payload.get('apply_migrations') and (self.cfg.get('worker_transport') != 'bundled' or not self.bundle):
+            raise ValueError('worker_enrollment_required')
+        if 'drain_timeout_seconds' in payload and (type(payload['drain_timeout_seconds']) is not int or not 10 <= payload['drain_timeout_seconds'] <= 3600):
+            raise ValueError('invalid_drain_timeout')
+        if (payload['kind'] == 'schema_apply' or payload.get('apply_migrations')) and not payload.get('preview_id'):
+            raise ValueError('schema_preview_required')
+        if payload['kind'] == 'schema_apply' and not payload.get('apply_migrations'):
+            raise ValueError('schema_write_not_authorized')
+        if payload.get('apply_migrations') and self.cfg.get('migration_write_enabled') is not True:
+            raise ValueError('schema_write_not_authorized')
+        if 'drain_timeout_seconds' in payload and payload['kind'] not in ('drain', 'upgrade'):
+            raise ValueError('invalid_drain_timeout')
         if payload['kind'] in ('upgrade', 'force_upgrade', 'sync_workers', 'schema_preview', 'schema_apply') and not re.fullmatch('[0-9]+\.[0-9]+\.[0-9]+', payload.get('version', '')):
             raise ValueError('stable_release_required')
         fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
@@ -400,10 +517,17 @@ class Controller:
                     raise ValueError('worker_enrollment_required')
                 if set(ids) != set(self.nodes):
                     raise ValueError('all_enrolled_nodes_required')
-            if payload['kind']=='schema_apply':
+            if payload['kind']=='schema_apply' or payload.get('apply_migrations'):
                 preview=self.task(payload.get('preview_id',''))
-                if not preview or preview['kind']!='schema_preview' or preview['state']!='complete' or preview.get('version')!=payload['version'] or set(preview['node_ids']) != set(ids):
+                if not preview or preview['kind']!='schema_preview' or preview['state']!='complete' or preview.get('version')!=payload['version'] or set(preview['node_ids']) != set(self.nodes):
                     raise ValueError('schema_preview_required')
+                if payload.get('apply_migrations') and not preview.get('schema_plan', {}).get('pending'):
+                    raise ValueError('schema_preview_changed')
+                if (payload['kind'] == 'upgrade' and payload.get('apply_migrations') and
+                        set(ids) != set(self.nodes)):
+                    raise ValueError('all_enrolled_nodes_required')
+                if payload['kind'] == 'schema_apply' and preview.get('schema_plan', {}).get('pending') and not payload.get('apply_migrations'):
+                    raise ValueError('schema_write_not_authorized')
             elif 'preview_id' in payload:
                 raise ValueError('unexpected_task_fields')
             tasks = self.tasks(limit=None)
@@ -413,6 +537,8 @@ class Controller:
                 raise ValueError('site_task_already_running')
             # Do not let retention hide an unfinished task: submit only one job.
             task = dict(payload, state='queued', steps=[], created_at=time.time(), updated_at=time.time(), cancel_requested=False)
+            if task['kind'] in ('drain', 'upgrade'):
+                task.setdefault('drain_timeout_seconds', self.cfg.get('drain_timeout_seconds', 300))
             self.db.execute('INSERT INTO tasks VALUES(?,?,?)', (task_id, fingerprint, json.dumps(task)))
             self.db.commit()
         threading.Thread(target=self.perform, args=(task,), daemon=True).start()
@@ -427,6 +553,75 @@ class Controller:
                 task['cancel_requested'] = True
                 self.save(task)
             return task
+
+    def decide_drain(self, task_id, payload):
+        if (set(payload) != {'decision', 'node_id', 'round'} or
+                payload['decision'] not in ('continue', 'force', 'abort') or
+                type(payload['round']) is not int or payload['round'] < 1):
+            raise ValueError('invalid_drain_decision')
+        with self.lock:
+            task = self.task(task_id)
+            if task is None:
+                raise ValueError('task_not_found')
+            progress = task.get('drain_progress', {})
+            if (task['state'] != 'drain_timeout_waiting' or task.get('cancel_requested') or
+                    task.get('drain_decision') or progress.get('node_id') != payload['node_id'] or
+                    progress.get('round') != payload['round']):
+                raise ValueError('drain_decision_not_available')
+            if payload['decision'] == 'force' and task['kind'] != 'upgrade':
+                raise ValueError('force_upgrade_decision_required')
+            if payload['decision'] == 'abort':
+                task['cancel_requested'] = True
+            else:
+                task['drain_decision'] = payload['decision']
+            self.save(task)
+            return task
+
+    def wait_for_drain(self, task, node_id):
+        timeout = task['drain_timeout_seconds']
+        started = time.monotonic()
+        deadline = started + timeout
+        progress = {'node_id': node_id, 'started_at': time.time(), 'round': 1,
+                    'timeout_seconds': timeout}
+        task['drain_progress'] = progress
+        while True:
+            info = self.remote(node_id, 'snapshot')
+            now = time.monotonic()
+            active = info.get('active_requests')
+            confirmed = (info.get('health') and info.get('maintenance') is True and
+                         info.get('traffic_control') and type(active) is int and active >= 0)
+            progress.update(waited_seconds=int(now - started), active_requests=active if confirmed else None,
+                            remaining_seconds=max(0, int(deadline - now)))
+            # Read operator input and publish the next state under one lock. A
+            # snapshot in flight must not overwrite a decision or carry it over.
+            with self.lock:
+                saved = self.task(task['id'])
+                decision = saved.get('drain_decision')
+                if saved['cancel_requested']:
+                    outcome = 'abort'
+                elif confirmed and active == 0:
+                    outcome = 'drained'
+                elif decision == 'force':
+                    if not confirmed:
+                        raise RuntimeError('force_maintenance_failed')
+                    outcome = 'force'
+                else:
+                    outcome = None
+                    if decision == 'continue':
+                        progress['round'] += 1
+                        deadline = now + timeout
+                        progress['remaining_seconds'] = timeout
+                        task['state'] = 'draining'
+                    elif now >= deadline:
+                        task['state'] = 'drain_timeout_waiting'
+                if outcome:
+                    task.pop('drain_progress')
+                    task['state'] = {'abort': 'restoring', 'force': 'forcing', 'drained': 'drained'}[outcome]
+                    task.setdefault('drain_results', []).append({**progress, 'outcome': outcome})
+                self.save(task)
+            if outcome:
+                return outcome
+            time.sleep(2)
 
     def reconcile(self, task_id):
         if not self.reconcile_lock.acquire(blocking=False):
@@ -443,9 +638,10 @@ class Controller:
                 raise ValueError('only_interrupted_tasks_can_be_reconciled')
         observations = {}
         uncertain = task.get('pending_mutation')
-        for n in task['node_ids']:
+        schema_only = task.get('schema_in_progress') or task['kind'] == 'schema_apply' or task.get('migration_upgrade_in_progress')
+        for n in (self.nodes if schema_only else task['node_ids']):
             info = self.remote(n, 'snapshot')
-            if (self.routing_plan() and task['kind'] in ('drain','upgrade','resume') and
+            if (not schema_only and self.routing_plan() and task['kind'] in ('drain','upgrade','resume') and
                 info.get('mutation_in_progress') is False and info.get('health') and info.get('maintenance') and
                 info.get('database',{}).get('ok') and info.get('redis',{}).get('ok')):
                 if task['kind']=='upgrade' and info.get('commit') not in {task.get('target_commit'),task.get('original_commits',{}).get(n)}:
@@ -455,16 +651,41 @@ class Controller:
             if info.get('mutation_in_progress') is not False or not info.get('health') or not info.get('ready') or info.get('maintenance') is not False:
                 raise ValueError('node_requires_manual_recovery_before_reconciliation')
             observations[n] = {k: info.get(k) for k in ('version', 'commit', 'binary_sha256')}
-        if task['kind'] in ('upgrade','drain','resume') and self.routing_plan():
+        if task.get('migration_upgrade_in_progress'):
+            primary = task.get('migration_applied_primary')
+            primary = primary or next((n for n in self.nodes if self.nodes[n]['role'] == 'full'), None)
+            if not primary or observations.get(primary, {}).get('commit') != task.get('original_commits', {}).get(primary):
+                raise ValueError('node_requires_manual_recovery_before_reconciliation')
+        if task.get('migration_upgrade_in_progress'):
+            primary = task.get('migration_applied_primary')
+            primary = primary or next((n for n in self.nodes if self.nodes[n]['role'] == 'full'), None)
+            if not primary or observations.get(primary, {}).get('commit') != task.get('original_commits', {}).get(primary):
+                raise ValueError('node_requires_manual_recovery_before_reconciliation')
+        if not schema_only and task['kind'] in ('upgrade','drain','resume') and self.routing_plan():
             for n in task['node_ids']:
                 self.change_routes(task,n,False)
-        if task['kind']=='schema_apply':
-            for n in task['node_ids']:
-                observation=self.remote(n,'schema_preview',{'version':task['version']})
-                if observation['database']!=task['schema_plan']['database']:
+        if schema_only and (task.get('schema_plan') or task.get('migration_upgrade_plan')):
+            plan = task.get('migration_upgrade_plan') or task['schema_plan']
+            args = {'version': task['version']}
+            failed = False
+            for n in self.nodes:
+                observation = self.remote(n, 'schema_preview', args)
+                if observation['commit'] != plan['commit'] or observation['database'] != plan['database']:
                     raise ValueError('schema_preview_changed')
                 if not observation['pending']:
-                    self.mutate(task,n,'schema_verify',{'version':task['version'],'database':observation['database']})
+                    result = self.mutate(task, n, 'schema_verify', {**args, 'database': plan['database']})
+                    self.verify_schema_result(plan, result)
+                else:
+                    failed = True
+            if failed:
+                raise ValueError('migration_apply_failed_check_history')
+            task.pop('schema_in_progress', None)
+            task.pop('migration_upgrade_in_progress', None)
+            task.pop('migration_applied_primary', None)
+            if task['kind'] == 'schema_apply':
+                task['schema_plan'] = {**plan, 'applied': plan['pending'], 'pending': []}
+            else:
+                task['migration_upgrade_applied'] = True
         task['reconciled_at'] = time.time()
         task['observed_after_interruption'] = observations
         if uncertain:
@@ -500,6 +721,7 @@ class Controller:
     def perform(self, task):
         active = None
         install_started = False
+        staged = []
         is_upgrade = task['kind'] in ('upgrade', 'force_upgrade')
         force_upgrade = task['kind'] == 'force_upgrade'
         try:
@@ -507,19 +729,36 @@ class Controller:
                 self.setup_task(task)
                 return
             ids = sorted(task['node_ids'], key=lambda n: self.nodes[n]['role']=='full')
-            prepared = {}
+            packages = {}
             task.setdefault('original_commits', {})
             if is_upgrade:
                 target = release(task['version'])
                 task['target_commit'] = target['commit']
                 self.save(task)
+                migration_preview = None
+                if self.cfg.get('worker_transport') == 'bundled':
+                    migration_preview = self.task(task.get('preview_id', '')) if task.get('preview_id') else None
+                    if (not migration_preview or migration_preview['kind'] != 'schema_preview' or
+                            migration_preview['state'] != 'complete' or
+                            set(migration_preview['node_ids']) != set(self.nodes) or
+                            migration_preview.get('version') != task['version']):
+                        raise RuntimeError('schema_preview_required')
+                    task['schema_plan'] = migration_preview['schema_plan']
+                    if task['schema_plan']['commit'] != target['commit']:
+                        raise RuntimeError('schema_preview_changed')
+                    if task['schema_plan']['pending'] and not task.get('apply_migrations'):
+                        raise RuntimeError('pending_release_migrations')
+                    if task['schema_plan']['pending'] and set(task['node_ids']) != set(self.nodes):
+                        raise RuntimeError('all_enrolled_nodes_required')
+                    if task.get('apply_migrations') and not task['schema_plan']['pending']:
+                        raise RuntimeError('schema_preview_changed')
+                self.save(task)
                 for n in ids:
                     if self.cancelled(task):
-                        task['state']='cancelled'; return
-                    self.step(task, n, 'preparing')
+                        task['state'] = 'cancelled'
+                        return
                     info = self.remote(n, 'snapshot')
                     task['original_commits'][n] = info.get('commit')
-                    self.save(task)
                     if not info.get('traffic_control') or not info.get('ready') or info.get('maintenance'):
                         raise RuntimeError('node_not_ready_for_upgrade')
                     try:
@@ -527,38 +766,87 @@ class Controller:
                             raise RuntimeError('downgrade_not_supported')
                     except (KeyError, ValueError):
                         raise RuntimeError('running_build_not_official_release') from None
-                    if info.get('version')==target['version'] and info.get('commit')==target['commit']:
+                    if info.get('version') == target['version'] and info.get('commit') == target['commit']:
                         continue
-                    arch = self.nodes[n].get('arch', 'amd64')
                     recovery = self.release_cache.get(info['version'])
                     if recovery is None:
                         recovery = release(info['version'])
                         self.release_cache[info['version']] = recovery
                     if recovery['commit'] != info['commit']:
                         raise RuntimeError('running_build_not_official_release')
-                    selected = {**target, 'asset': target['assets'][arch]}
-                    old = {**recovery, 'asset': recovery['assets'][arch]}
-                    prepared[n] = self.mutate(task, n, 'stage', {'task_id': task['id'], 'release': selected, 'recovery': old})
-                ids = [n for n in ids if n in prepared]
+                    arch = self.nodes[n].get('arch', 'amd64')
+                    packages[n] = {'task_id': task['id'], 'release': {**target, 'asset': target['assets'][arch]},
+                                   'recovery': {**recovery, 'asset': recovery['assets'][arch]}}
+                self.save(task)
+            if packages:
+                if task['state'] == 'cancelled':
+                    return
+                if self.cfg.get('worker_transport') == 'bundled':
+                    preview = self.task(task.get('preview_id', '')) if task.get('preview_id') else None
+                    if (not preview or preview['kind'] != 'schema_preview' or preview['state'] != 'complete' or
+                            set(preview['node_ids']) != set(self.nodes) or preview.get('version') != task['version']):
+                        raise RuntimeError('schema_preview_required')
+                    plan = preview['schema_plan']
+                    if plan.get('commit') != task['target_commit']:
+                        raise RuntimeError('schema_preview_changed')
+                    task['schema_plan'] = plan
+                    if packages and plan['pending'] and not task.get('apply_migrations'):
+                        raise RuntimeError('pending_release_migrations')
+                    if task.get('apply_migrations'):
+                        if not plan['pending'] or self.cfg.get('migration_write_enabled') is not True:
+                            raise RuntimeError('schema_write_not_authorized')
+                        if packages:
+                            task['migration_upgrade_plan'] = plan
+                            task['migration_upgrade_in_progress'] = True
+                            task['migration_applied_primary'] = next(n for n in self.nodes if self.nodes[n]['role'] == 'full')
+                            self.save(task)
+                            for node_id in staged:
+                                self.mutate(task, node_id, 'cleanup', {'task_id': task['id']})
+                            staged.clear()
+                            task['state'] = 'applying_schema'
+                            if not self.commit_migrations(task):
+                                return
+                        else:
+                            task['state'] = 'applying_schema'
+                            task['schema_in_progress'] = True
+                            self.save(task)
+                            self.prepare_schema(task)
+                            if task['state'] == 'cancelled':
+                                return
+                            task.pop('schema_in_progress', None)
+                for n, package in packages.items():
+                    if self.cancelled(task):
+                        task['state'] = 'cancelled'
+                        return
+                    self.step(task, n, 'preparing')
+                    info = self.remote(n, 'snapshot')
+                    if (not info.get('traffic_control') or not info.get('ready') or info.get('maintenance') or
+                            info.get('commit') != task['original_commits'][n]):
+                        raise RuntimeError('node_not_ready_for_upgrade')
+                    staged.append(n)
+                    self.mutate(task, n, 'stage', package)
+                ids = staged
             for n in ids:
                 if self.cancelled(task):
                     task['state']='cancelled'; return
+                force_current = force_upgrade
                 if task['kind']=='resume':
                     self.step(task, n, 'restoring')
                     self.resume_node(task, n)
                     continue
                 before = self.remote(n, 'snapshot')
-                if task['kind']=='drain' and before.get('health') and before.get('maintenance'):
+                if (task['kind']=='drain' and before.get('health') and before.get('maintenance') and
+                        before.get('traffic_control') and before.get('active_requests') == 0):
                     self.step(task, n, 'node_complete')
                     continue
-                if not force_upgrade:
+                if not force_current:
                     self.keep_capacity([n])
-                self.step(task, n, 'forcing' if force_upgrade else 'draining')
+                self.step(task, n, 'forcing' if force_current else 'draining')
                 active = n
-                if not force_upgrade:
+                if not force_current:
                     self.change_routes(task, n, True)
                 self.mutate(task, n, 'drain')
-                if force_upgrade:
+                if force_current:
                     info = self.remote(n, 'snapshot')
                     if not info.get('health') or not info.get('maintenance'):
                         raise RuntimeError('force_maintenance_failed')
@@ -566,23 +854,26 @@ class Controller:
                         self.resume_node(task, n); active=None
                         task['state']='cancelled'; self.save(task); return
                 else:
-                    deadline = time.monotonic()+self.cfg.get('drain_timeout_seconds', 300)
-                    while True:
-                        info = self.remote(n, 'snapshot')
-                        if info.get('health') and info.get('maintenance') and info.get('active_requests') == 0:
-                            break
-                        if time.monotonic() >= deadline:
-                            raise RuntimeError('drain_timeout_no_force_kill')
-                        if self.cancelled(task):
-                            self.resume_node(task, n); active=None
-                            task['state']='cancelled'; self.save(task); return
-                        time.sleep(2)
+                    outcome = self.wait_for_drain(task, n)
+                    force_current = outcome == 'force'
+                    if outcome == 'abort':
+                        self.resume_node(task, n)
+                        active = None
+                        task['state'] = 'cancelled'
+                        return
                 if is_upgrade:
                     if not force_upgrade:
                         self.keep_capacity([n])
+                    if self.cancelled(task):
+                        self.resume_node(task, n)
+                        active = None
+                        task['state'] = 'cancelled'
+                        return
+                    if force_current and not force_upgrade:
+                        self.step(task, n, 'forcing')
                     self.step(task, n, 'installing')
                     install_started = True
-                    self.mutate(task, n, 'install', {'task_id': task['id'], 'force': force_upgrade})
+                    self.mutate(task, n, 'install', {'task_id': task['id'], 'force': force_current})
                     self.step(task, n, 'verifying')
                     info = self.remote(n, 'snapshot')
                     if not info.get('database', {}).get('ok') or not info.get('redis', {}).get('ok') or info.get('commit')!=task['target_commit']:
@@ -597,6 +888,8 @@ class Controller:
             task['state']='complete'
         except Exception as e:
             task['error'] = str(e)[:160] if isinstance(e, (ValueError, RuntimeError)) else type(e).__name__
+            if task.get('schema_in_progress'):
+                task['recovery'] = 'manual_recovery_required'
             if active and task.get('recovery') != 'manual_recovery_required':
                 try:
                     if install_started:
@@ -608,13 +901,14 @@ class Controller:
                     task['recovery'] = 'manual_recovery_required'
             task['state']='failed'
         finally:
-            if is_upgrade and task.get('recovery') != 'manual_recovery_required':
+            task.pop('drain_progress', None)
+            if staged and task.get('recovery') != 'manual_recovery_required':
                 # Keep the whole cleanup sequence nonterminal, including gaps
                 # before/between individual persisted SSH intents.
                 final_state = task['state']
                 task['state'] = 'cleaning'
                 self.save(task)
-                for node_id in task['node_ids']:
+                for node_id in staged:
                     try:
                         self.mutate(task, node_id, 'cleanup', {'task_id': task['id']})
                     except Exception:
@@ -669,6 +963,8 @@ class HTTP(BaseHTTPRequestHandler):
                 self.reply(self.server.controller.reconcile(self.path.split('/')[2]))
             elif re.fullmatch('/tasks/[a-f0-9-]{36}/cancel',self.path):
                 self.reply(self.server.controller.cancel(self.path.split('/')[2]))
+            elif re.fullmatch('/tasks/[a-f0-9-]{36}/drain-decision',self.path):
+                self.reply(self.server.controller.decide_drain(self.path.split('/')[2], data))
             else:
                 self.reply('not_found',404)
         except (ValueError,KeyError,TypeError) as e:
