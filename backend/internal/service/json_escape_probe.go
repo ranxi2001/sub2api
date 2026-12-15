@@ -25,7 +25,10 @@ func JSONMayEscapePlainASCII(body []byte) bool {
 			return true
 		}
 		width := 1
-		if body[0] == 'u' {
+		switch body[0] {
+		case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+			// A short JSON escape cannot hide a plain ASCII keyword.
+		case 'u':
 			if len(body) < 5 {
 				return true
 			}
@@ -34,6 +37,8 @@ func JSONMayEscapePlainASCII(body []byte) bool {
 				return true
 			}
 			width = 5
+		default:
+			return true
 		}
 		body = body[width:]
 		gap = nextJSONBackslash(body, gap)
