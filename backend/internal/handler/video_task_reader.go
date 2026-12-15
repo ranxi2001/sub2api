@@ -42,7 +42,7 @@ func newVideoTaskGatewayReader(keys *service.APIKeyService, subscriptions *servi
 	router := gin.New() // No request logger, redirect forwarding or public listener.
 	router.RedirectTrailingSlash, router.RedirectFixedPath = false, false
 	_ = router.SetTrustedProxies(nil)
-	router.GET("/v1/videos/panel", gin.HandlerFunc(middleware.NewAPIKeyAuthMiddleware(keys, subscriptions, cfg)), func(c *gin.Context) {
+	router.GET("/v1/videos/panel", gin.HandlerFunc(middleware.ProvideVideoAwareKeyAuth(keys, subscriptions, cfg, gateway.videoTasks)), func(c *gin.Context) {
 		op, ok := c.Request.Context().Value(videoTaskOperationKey{}).(videoTaskReadOperation)
 		key, authenticated := middleware.GetAPIKeyFromContext(c)
 		if !ok || !authenticated || key.UserID != op.task.UserID || key.ID != op.task.APIKeyID {

@@ -62,11 +62,29 @@ A separate `request_id` used for tracing is not a task ID. Use the top-level
 `id` and the original gateway key for status and content. An upstream-native
 ID is not a lookup alias: for older responses use the top-level gateway ID
 rather than retrying creation. The gateway contacts the account that created the
-task. A completed status or a successful video download triggers settlement
-once, using the existing video billing flow. A task that the client never
-queries or downloads is not observed for settlement. Submission timeouts should
-be checked upstream before retrying, since the upstream may have accepted the
-job.
+task.
+
+In standard mode new OpenAI-compatible jobs reserve funds before the paid POST.
+The quoted resolution, duration and price are fixed at submission. A per-request
+card charges once; a per-second card multiplies by the requested duration. A
+missing price or insufficient funds prevents submission. A background node polls
+the original provider even if the client disconnects. Success captures the hold
+once; an explicit creation rejection, failed task, or explicitly non-billable
+cancellation returns it to its original source. Old tasks without holds keep
+their original lookup-triggered billing. Simple mode and native video adapters
+are not converted. Regional coordinated-funds mode refuses these new jobs until
+it has an equivalent durable video reservation.
+
+Use a stable `Idempotency-Key` (or `X-Client-Request-ID`) across submission
+retries: a duplicate on the same user/key returns 409 instead of starting
+another generation. On a lost acknowledgement, **do not submit a new job**.
+The video task detail shows the reserved amount and settlement/refund status.
+`review` means the gateway cannot prove whether the upstream accepted the POST;
+there is no timeout-based refund or automatic resubmission. Operators can match
+the stored public task ID against the `X-Request-ID` sent to the original
+provider. Without provider evidence the reservation must remain under review.
+During upgrades, drain old gateways before allowing prepaid submissions; keep
+a compatible background worker until all outstanding holds are reconciled.
 
 Seedance model names use 720p when no resolution is supplied. Models whose name
 contains a 480p, 720p, 1080p or 4k tier use that tier as their default. Explicit

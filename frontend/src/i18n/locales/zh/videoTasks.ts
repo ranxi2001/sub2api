@@ -13,6 +13,7 @@ export default {
   endpoint: '调用端点', resolution: '输出分辨率', requestedResolution: '请求分辨率',
   videoDuration: '视频时长', requestedDuration: '请求时长', generationDuration: '总生成耗时', createdAt: '创建时间',
   durationHint: '缺少可信的上游生成计时证据时，总生成耗时显示未知。首次查询到状态的时间和视频本身的时长都不能用于推算生成耗时。',
+  precharged: '已预扣', review: '待核对', settling: '结算中', released: '已释放', pending: '退款中', refunded: '已退款', holdAmount: '预扣金额', refundAmount: '退款金额',
   actualCost: '实际钱包扣费', settlement: '结算状态', settled: '已结算', refund: '退款状态', prompt: '提示词脱敏摘要',
   costHint: '仅显示有凭据的实际钱包扣费。订阅或配额用量、缺少扣款凭据的费用保持未知，任务失败不代表已退款。',
   refreshStatus: '读取最新状态', noMedia: '暂无可读取的视频输出。任务状态为完成并不代表文件已可播放。',

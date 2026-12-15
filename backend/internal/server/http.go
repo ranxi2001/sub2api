@@ -131,6 +131,9 @@ func ProvideRouter(
 		return lifecycle.checkWithinBudget(ctx)
 	})
 	lifecycle.onDrain = append(lifecycle.onDrain, manager.Stop)
+	if cfg.RunsBackgroundJobs() && handlers.OpenAIGateway != nil {
+		lifecycle.onDrain = append(lifecycle.onDrain, handlers.OpenAIGateway.StartVideoReconciliation())
+	}
 	r.Use(manager.Ingress())
 	// Each node owns its local spool from the retired user traffic recorder.
 	if err := removeLegacyTrafficFiles(filepath.Join(setup.GetDataDir(), "user-traffic-pending")); err != nil {

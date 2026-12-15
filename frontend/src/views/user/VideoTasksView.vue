@@ -75,7 +75,8 @@ const statusLabel = (value: string) => t(`videoTasks.statuses.${statuses.include
 const columns = computed(() => ['task_id', 'model', 'status', 'api_key_name', 'prompt_summary', 'output_count', 'created_at', 'generation_duration_ms', 'actual_cost', 'actions'].map(key => ({ key, label: t(`videoTasks.columns.${key}`) })))
 const formatDate = (value: string) => new Intl.DateTimeFormat(locale.value, { dateStyle: 'short', timeStyle: 'medium', timeZone: timezone }).format(new Date(value))
 const duration = (value: number | null) => value == null ? unknown.value : `${(value / 1000).toFixed(1)} s`
-const cost = (value: string | null) => value == null ? unknown.value : `$${value} USD`
+const moneyState = (value: string) => ['precharged', 'review', 'settling', 'settled', 'released', 'pending', 'refunded'].includes(value) ? t(`videoTasks.${value}`) : unknown.value
+const cost = (value: string | null | undefined) => value == null ? unknown.value : `$${value} USD`
 const copied = ref(false)
 async function copyID(value: string) { copied.value = false; try { await navigator.clipboard.writeText(value); copied.value = true } catch { /* The selectable task ID remains available. */ } }
 const detailFields = computed(() => {
@@ -87,8 +88,8 @@ const detailFields = computed(() => {
     ['videoDuration', task.video_duration_seconds == null ? unknown.value : `${task.video_duration_seconds} s`],
     ['requestedDuration', task.requested_duration_seconds == null ? unknown.value : `${task.requested_duration_seconds} s`],
     ['generationDuration', duration(task.generation_duration_ms)], ['createdAt', formatDate(task.created_at)],
-    ['actualCost', cost(task.actual_cost)], ['settlement', task.settlement_status === 'settled' ? t('videoTasks.settled') : unknown.value],
-    ['refund', unknown.value], ['prompt', task.prompt_summary || unknown.value]
+    ['actualCost', cost(task.actual_cost)], ['settlement', moneyState(task.settlement_status)],
+    ['holdAmount', cost(task.precharged_amount)], ['refund', moneyState(task.refund_status)], ['refundAmount', cost(task.refund_amount)], ['prompt', task.prompt_summary || unknown.value]
   ].map(([label, value]) => ({ label: t(`videoTasks.${label}`), value }))
 })
 </script>

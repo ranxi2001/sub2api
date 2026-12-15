@@ -20,7 +20,7 @@ const task: VideoTask = {
 beforeEach(() => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
   vi.mocked(videoTasksAPI.list).mockReset().mockResolvedValue({ items: [task], total: 1, page: 1, page_size: 20, pages: 1 })
-  vi.mocked(videoTasksAPI.get).mockReset().mockResolvedValue(task)
+  vi.mocked(videoTasksAPI.get).mockReset().mockResolvedValue({ ...task, precharged_amount: '2.50000000', refund_amount: '2.50000000', settlement_status: 'released', refund_status: 'refunded' })
   vi.mocked(videoTasksAPI.keys).mockReset().mockResolvedValue([{ id: 17, name: 'Studio' }])
 })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; document.body.innerHTML = ''; vi.restoreAllMocks() })
@@ -42,6 +42,8 @@ describe('video task page', () => {
       expect(document.querySelectorAll('[data-testid="real-output-slot"]')).toHaveLength(2)
       const detail = document.querySelector('[data-testid="video-task-detail"]')!.textContent!
       expect(detail).toContain('/v1/videos')
+      expect(detail).toContain('$2.50000000 USD')
+      expect(detail).toContain(locale === 'en' ? 'Refunded' : '已退款')
       const fields = [...document.querySelectorAll('[data-testid="video-task-detail"] dl > div')]
       const generation = fields.find(field => field.querySelector('dt')?.textContent === (locale === 'en' ? 'Total generation time' : '总生成耗时'))!
       const video = fields.find(field => field.querySelector('dt')?.textContent === (locale === 'en' ? 'Video duration' : '视频时长'))!

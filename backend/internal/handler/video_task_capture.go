@@ -24,6 +24,19 @@ func (h *OpenAIGatewayHandler) rememberVideoTask(c *gin.Context, endpoint servic
 	if h.videoTasks == nil {
 		return
 	}
+	task := buildVideoTask(c, endpoint, key, account, taskID, model, startedAt, info)
+	// Critical binding and the success reply have already completed. Persist
+	// history synchronously with its own deadline, even if the caller disconnects;
+	// this cannot delay or cancel those earlier critical writes. No goroutine.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 2*time.Second)
+	defer cancel()
+	if err := h.videoTasks.Create(ctx, &task); err != nil {
+		// Database errors can echo values. Do not log them or raw task metadata.
+		logger.L().Warn("video_task.history_write_failed", zap.Int64("user_id", key.UserID), zap.Int64("api_key_id", key.ID))
+	}
+}
+
+func buildVideoTask(c *gin.Context, endpoint service.GrokMediaEndpoint, key *service.APIKey, account *service.Account, taskID, model, startedAt string, info service.GrokMediaRequestInfo) service.VideoTask {
 	created, err := time.Parse(time.RFC3339Nano, startedAt)
 	if err != nil {
 		created = time.Now()
@@ -54,13 +67,5 @@ func (h *OpenAIGatewayHandler) rememberVideoTask(c *gin.Context, endpoint servic
 		seconds := info.DurationSeconds
 		task.RequestedDurationSeconds = &seconds
 	}
-	// Critical binding and the success reply have already completed. Persist
-	// history synchronously with its own deadline, even if the caller disconnects;
-	// this cannot delay or cancel those earlier critical writes. No goroutine.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 2*time.Second)
-	defer cancel()
-	if err := h.videoTasks.Create(ctx, &task); err != nil {
-		// Database errors can echo values. Do not log them or raw task metadata.
-		logger.L().Warn("video_task.history_write_failed", zap.Int64("user_id", key.UserID), zap.Int64("api_key_id", key.ID))
-	}
+	return task
 }
