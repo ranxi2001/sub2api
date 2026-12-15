@@ -39,6 +39,7 @@ export default {
   "targetNodes": "Target nodes",
   "selectEligibleNodes": "Select all eligible nodes",
   "clearSelection": "Clear selection",
+  "checkAllNodesForUpgrade": "Preview migrations on every enrolled node and select every node before upgrading a release with pending migrations.",
   "startUpgrade": "Start rolling upgrade",
   "forceUpgrade": "Force upgrade",
   "forceUpgradeWarning": "Force upgrade does not wait for active requests to finish and restarts each target immediately; requests routed to that node may fail. If a target is the only working backend, the site will be unavailable while it restarts. Official artifact, migration compatibility and recovery checks still run.",

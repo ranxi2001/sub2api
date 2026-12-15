@@ -39,6 +39,7 @@ export default {
   "targetNodes": "升级节点",
   "selectEligibleNodes": "全选可升级节点",
   "clearSelection": "清空选择",
+  "checkAllNodesForUpgrade": "目标版本有待应用迁移时，请先检查全部已接入节点并选择所有节点后再升级。",
   "startUpgrade": "开始滚动升级",
   "forceUpgrade": "强制升级",
   "forceUpgradeWarning": "强制升级不等待在途请求结束，会立即重启目标节点；打到该节点的请求可能失败。若目标节点是唯一可用后端，站点会在重启期间不可用。正式产物、迁移兼容和失败恢复检查仍会执行。",
