@@ -122,6 +122,7 @@ class SchemaPlanTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'nodes_do_not_share_schema'):
                 c.schema_task(task)
             c.remote=lambda *args: dict(sample)
-            c.task=lambda *_:{'schema_plan':dict(sample,pending=[])}
+            c.task=lambda *_:{'kind':'schema_preview','state':'complete','node_ids':['p','g'],
+                              'version':'3.0.0','schema_plan':dict(sample,pending=[])}
             with self.assertRaisesRegex(RuntimeError,'schema_preview_changed'):
                 c.schema_task(task)
