@@ -330,8 +330,11 @@ class Controller:
             if not row:
                 return None
             task = json.loads(row[0])
+            if task.get('state') != 'drain_timeout_waiting':
+                return None
             decision = task.pop('drain_decision', None)
             if decision:
+                task['state'] = 'forcing' if decision == 'force' else 'draining'
                 self.db.execute('UPDATE tasks SET payload=? WHERE id=?', (json.dumps(task), task_id))
                 self.db.commit()
             return decision
@@ -709,6 +712,7 @@ class Controller:
                                     break
                                 if decision == 'force':
                                     force_current = True
+                                    task['state'] = 'forcing'
                                     self.save(task)
                                     break
                                 time.sleep(2)

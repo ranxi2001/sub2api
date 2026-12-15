@@ -223,6 +223,7 @@ class ControllerTests(unittest.TestCase):
         task['state'] = 'drain_timeout_waiting'
         self.c.save(task)
         self.assertEqual(self.c.decide_drain(task['id'], {'decision': 'force'})['drain_decision'], 'force')
+        self.assertEqual(self.c.consume_drain_decision(task['id']), 'force')
         with self.assertRaisesRegex(ValueError, 'drain_decision_not_available'):
             self.c.decide_drain(task['id'], {'decision': 'continue'})
 
