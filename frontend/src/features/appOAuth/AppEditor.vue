@@ -5,12 +5,16 @@ import { getAll, getModelAllowlistCandidates } from '@/api/admin/groups'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppIconPicker from './AppIconPicker.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import type { OAuthApp } from './appForm'
 
 const props = defineProps<{ creating: boolean; busy: boolean; error: string; sameSettings?: boolean }>()
 const form = defineModel<OAuthApp>({ required: true })
 const emit = defineEmits<{ save: []; close: []; clear: [] }>()
 const { t } = useI18n()
+const auth = useAuthStore()
 const tabs = ['section_identity', 'permission', 'section_access'] as const
 const icons = ['link', 'shield', 'key'] as const
 const scopes = ['profile', 'email', 'models:read', 'inference:invoke', 'usage:read', 'balance:read', 'offline_access']
@@ -141,7 +145,9 @@ function submit() {
               </div>
             </div>
             <label>{{ t('apps.description') }}<input v-model.trim="form.description" class="input" :placeholder="t('apps.description_placeholder')"></label>
-            <AppIconPicker v-model="form.icon" @update:model-value="clear" />
+            <AppIconPicker v-model="form.icon" @update:model-value="clear">
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthAppIcons" :user-id="auth.user?.id" />
+            </AppIconPicker>
             <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-4 dark:border-dark-700 sm:col-span-2">
               <h3 class="font-semibold">{{ t('apps.display_mode') }}</h3>
               <div class="segments" role="group" :aria-label="t('apps.display_mode')">

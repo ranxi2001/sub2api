@@ -74,7 +74,7 @@ watch(open, (shown, _, onCleanup) => {
 
 <template>
   <div>
-    <span class="mb-1.5 block font-medium">{{ t('apps.icon') }}</span>
+    <span class="mb-1.5 flex items-center gap-2 font-medium">{{ t('apps.icon') }}<slot /></span>
     <div class="flex items-center gap-3">
       <button type="button" class="flex items-center gap-3 text-primary-600 dark:text-primary-400" @click="edit">
         <AppIcon :value="value" />{{ t('apps.chooseIcon') }}<Icon name="edit" size="sm" />
