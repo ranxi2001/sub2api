@@ -13,6 +13,7 @@ export const SMART_OPS_MENU_ITEMS = [
   { path: '/admin/usage-discount', label: 'usageDiscount.title' },
   { path: '/admin/load-balancer', label: 'loadBalancer.title' },
   { path: '/admin/collaboration', label: 'companySites.adminTitle' },
+  { path: '/admin/oauth-apps', label: 'apps.title' },
 ] as const
 
 // Used only when no visibility preferences are saved; an explicit [] shows all entries.
@@ -22,4 +23,5 @@ export const DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS: readonly string[] = [
   '/admin/controlled-experiments',
   '/admin/group-cache-tests',
   '/admin/request-captures',
+  '/admin/oauth-apps',
 ]

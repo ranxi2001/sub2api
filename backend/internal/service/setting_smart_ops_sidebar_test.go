@@ -13,6 +13,7 @@ func TestParseSmartOpsHiddenMenuItems(t *testing.T) {
 		"/admin/controlled-experiments",
 		"/admin/group-cache-tests",
 		"/admin/request-captures",
+		"/admin/oauth-apps",
 	}
 	for _, tc := range []struct {
 		name string
