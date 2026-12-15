@@ -104,8 +104,10 @@ describe('site load balancer', () => {
     vi.mocked(getClusterState).mockResolvedValue(state)
     const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
     expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeDefined()
-    state.tasks[0].node_ids = ['a','b']
-    vi.mocked(getClusterState).mockResolvedValue(state)
+    vi.mocked(getClusterState).mockResolvedValue({
+      ...state,
+      tasks: [{ ...state.tasks[0], node_ids: ['a','b'] }],
+    })
     await vi.advanceTimersByTimeAsync(5000); await flushPromises()
     expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeUndefined()
     await page.findAll('input[type="checkbox"]')[1].setValue(false)
