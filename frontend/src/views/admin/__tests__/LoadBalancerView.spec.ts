@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LoadBalancerView from '../LoadBalancerView.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { getClusterState, getClusterReleases, createClusterTask } from '@/api/admin/loadBalancer'
+import { getClusterState, getClusterReleases, createClusterTask, decideClusterDrain } from '@/api/admin/loadBalancer'
 import type { ClusterState } from '@/api/admin/loadBalancer'
 vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, te: () => true }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
-vi.mock('@/api/admin/loadBalancer', () => ({ getClusterState: vi.fn(), getClusterReleases: vi.fn(), createClusterTask: vi.fn(), refreshCluster: vi.fn(), cancelClusterTask: vi.fn(), reconcileClusterTask: vi.fn() }))
+vi.mock('@/api/admin/loadBalancer', () => ({ getClusterState: vi.fn(), getClusterReleases: vi.fn(), createClusterTask: vi.fn(), refreshCluster: vi.fn(), cancelClusterTask: vi.fn(), reconcileClusterTask: vi.fn(), decideClusterDrain: vi.fn() }))
 const mounted: ReturnType<typeof mount>[] = []
 const data = (): ClusterState => ({ configured: true, routing_enabled: true, site_id: 'demo', tasks: [], nodes: [
   { id: 'a', name: 'Primary A', role: 'full', stale: false, telemetry: { sampled_at: Date.now()/1000, ready: true, health: true, maintenance: false, traffic_control: true, active_requests: 3, version: '2.0.0', database: { ok: true }, redis: { ok: true } } },
@@ -53,6 +53,22 @@ describe('site load balancer', () => {
     await button(page, 'loadBalancer.selectEligibleNodes').trigger('click')
     expect(page.findAll('input[type="checkbox"]:checked')).toHaveLength(2)
     expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeUndefined()
+  })
+  it('submits a bounded per-upgrade drain timeout', async () => {
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    await page.get('input[type="number"]').setValue('900')
+    await button(page, 'loadBalancer.startUpgrade').trigger('click')
+    await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({ kind: 'upgrade', drain_timeout_seconds: 900 }))
+  })
+  it('shows live drain progress and lets an operator continue the timed-out task', async () => {
+    const state = data()
+    state.tasks = [{ id: 'task-1', kind: 'upgrade', node_ids: ['b'], version: '2.1.0', state: 'drain_timeout_waiting', cancel_requested: false, created_at: 1, updated_at: 2, drain_progress: { node_id: 'b', started_at: 1, waited_seconds: 300, active_requests: 7, timeout_seconds: 300 }, steps: [] }]
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.tasks').trigger('click')
+    expect(page.find('[data-testid="drain-progress"]').exists()).toBe(true)
+    await button(page, 'loadBalancer.extendDrain').trigger('click'); await flushPromises()
+    expect(decideClusterDrain).toHaveBeenCalledWith('task-1', 'continue')
   })
   it('keeps normal upgrades gated but allows an explicit force task without readiness', async () => {
     const state = data(); state.routing_enabled = false

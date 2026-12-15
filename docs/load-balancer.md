@@ -244,6 +244,21 @@ matches the catalog. Approved retired names require a root-owned
 cannot undo a database migration. Debian-family enrolled nodes can install
 missing PyYAML, psycopg2 and redis-cli distribution packages during worker sync.
 
+Rolling upgrades run the same all-node schema preview before preparing artifacts.
+When the target release has pending migrations, the controller applies the verified
+plan on the single full node and verifies the resulting journal on every enrolled
+node before staging application binaries. Unknown or altered migration history
+stops the task without applying migrations. Migration application is not undone by
+application rollback.
+
+The upgrade page accepts a per-round drain timeout from 10 to 3600 seconds
+(defaulting to the enrolled controller setting). While draining, task history
+shows the current node, elapsed time and observed active-request count. At timeout,
+the task remains paused: an operator can wait another round, force the current
+node through the existing service stop, install and recovery checks, or abort and
+restore traffic. Force can interrupt long requests and is only offered for
+upgrade tasks; standalone drain tasks can continue waiting or abort.
+
 The normal installer automatically adopts matching sites that already have the
 release-pinned write worker or bundled launcher registered for the installed
 binary. Explicit root enrollment is required for previously read-only sites.

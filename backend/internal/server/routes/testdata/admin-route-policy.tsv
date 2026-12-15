@@ -738,6 +738,7 @@ GET	/api/v1/admin/system/load-balancer/releases	read	admin	none	false	true	-
 POST	/api/v1/admin/system/load-balancer/refresh	write	admin	none	false	true	-
 POST	/api/v1/admin/system/load-balancer/tasks	dangerous	admin	none	false	true	-
 POST	/api/v1/admin/system/load-balancer/tasks/:id/cancel	write	admin	none	false	true	-
+POST	/api/v1/admin/system/load-balancer/tasks/:id/drain-decision	write	admin	none	false	true	-
 POST	/api/v1/admin/system/load-balancer/tasks/:id/reconcile	write	admin	none	false	true	-
 GET	/api/v1/admin/system/version	read	admin	none	false	true	system.read
 GET	/api/v1/admin/tls-fingerprint-profiles	read	admin	none	true	true	-

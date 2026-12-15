@@ -61,6 +61,8 @@ export interface ClusterTask {
   version?: string
   preview_id?: string
   schema_plan?: { pending: string[] }
+  drain_timeout_seconds?: number
+  drain_progress?: { node_id: string; started_at: number; waited_seconds: number; active_requests?: number | null; timeout_seconds: number }
   target_commit?: string
   state: string
   cancel_requested: boolean
@@ -71,13 +73,14 @@ export interface ClusterTask {
   updated_at: number
   steps: Array<{ node_id: string; phase: string; at: number }>
 }
-export interface ClusterState { configured: boolean; routing_enabled?: boolean; worker_management?: boolean; controller_version?: string; managed_ingress?: boolean; site_id?: string; nodes: GatewayNode[]; tasks: ClusterTask[]; history?: Array<{ at: number; nodes: Record<string, { http_ms?: number; active_requests?: number }> }> }
+export interface ClusterState { configured: boolean; routing_enabled?: boolean; worker_management?: boolean; controller_version?: string; managed_ingress?: boolean; site_id?: string; drain_timeout_seconds?: number; nodes: GatewayNode[]; tasks: ClusterTask[]; history?: Array<{ at: number; nodes: Record<string, { http_ms?: number; active_requests?: number }> }> }
 export interface ClusterRelease { version: string; published_at: string }
 const base = '/admin/system/load-balancer'
 export async function getClusterState() { return (await apiClient.get<ClusterState>(base)).data }
 export async function getClusterReleases() { const data = (await apiClient.get<ClusterRelease[]>(base + '/releases')).data; return Array.isArray(data) ? data : [] }
 export async function refreshCluster() { return (await apiClient.post(base + '/refresh', {})).data }
-export async function createClusterTask(input: { id: string; kind: TaskKind; node_ids: string[]; version?: string; preview_id?: string }) { return (await apiClient.post<ClusterTask>(base + '/tasks', input)).data }
+export async function createClusterTask(input: { id: string; kind: TaskKind; node_ids: string[]; version?: string; preview_id?: string; drain_timeout_seconds?: number }) { return (await apiClient.post<ClusterTask>(base + '/tasks', input)).data }
 export async function cancelClusterTask(id: string) { return (await apiClient.post<ClusterTask>(base + '/tasks/' + encodeURIComponent(id) + '/cancel', {})).data }
+export async function decideClusterDrain(id: string, decision: 'continue' | 'force' | 'abort') { return (await apiClient.post<ClusterTask>(base + '/tasks/' + encodeURIComponent(id) + '/drain-decision', { decision })).data }
 
 export async function reconcileClusterTask(id: string) { return (await apiClient.post<ClusterTask>(base + "/tasks/" + encodeURIComponent(id) + "/reconcile", {})).data }

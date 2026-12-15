@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      offline-controller: ${{ steps.select.outputs['offline-controller'] }}
       shell: ${{ steps.select.outputs['shell'] }}
       unit-test: ${{ steps.select.outputs['unit-test'] }}
       integration-test: ${{ steps.select.outputs['integration-test'] }}
@@ -44,6 +45,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/ci/select_jobs.py backend-ci.yml
+
+  offline-controller:
+    needs: changes
+    if: needs.changes.outputs['offline-controller'] == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Assert exact candidate head
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD_SHA"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install PyYAML==6.0.3
+      - name: Load balancer controller offline regressions
+        run: python3 -m unittest discover -s deploy/lb-controller -p 'test_*.py'
 
   shell:
     needs: changes
@@ -384,8 +403,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP/sub2api-kustomize/kustomize.tar.gz" -C "$RUNNER_TEMP/sub2api-kustomize" kustomize
           echo "$RUNNER_TEMP/sub2api-kustomize" >> "$GITHUB_PATH"
       - run: python -m unittest discover -s deploy/tests -p 'test_gateway_render*.py'
-      - name: Load balancer controller offline tests
-        run: python3 -m unittest discover -s deploy/lb-controller -p 'test_*.py'
       - name: Offline multi-host contract checks
         run: python -m unittest discover -s deploy/tests -p 'test_multihost_preflight.py'
       - run: python -m unittest discover -s deploy/tests -p 'test_migrate_reauth_managed.py'

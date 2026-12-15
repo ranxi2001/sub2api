@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 import uuid
@@ -104,6 +105,126 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(task['state'],'complete')
         self.assertLess(events.index(('a','stage')),events.index(('b','drain')))
         self.assertLess(events.index(('b','resume')),events.index(('a','drain')))
+
+    def test_upgrade_previews_and_applies_pending_schema_before_staging(self):
+        task = self.submit(kind='upgrade', node_ids=['b'], version='2.3.4')
+        task['target_commit'] = 'c'*40
+        self.cfg['worker_transport'] = 'bundled'
+        self.c.bundle = {'commit': 'c'*40}
+        events = []
+        def remote(node_id, action, args=None):
+            events.append((node_id, action))
+            if action == 'schema_preview':
+                return {'fingerprint': 'f'*64, 'commit': 'c'*40, 'database': 'd'*64,
+                        'pending': ['420_usage_discount.sql']}
+            if action == 'schema_apply':
+                return {'pending': []}
+            return {}
+        self.c.remote = remote
+        self.c.prepare_upgrade_schema(task)
+        self.assertEqual(events[:3], [('a', 'schema_preview'), ('b', 'schema_preview'), ('c', 'schema_preview')])
+        self.assertEqual(events[3], ('a', 'schema_apply'))
+        self.assertEqual(events[4:], [('a', 'schema_verify'), ('b', 'schema_verify'), ('c', 'schema_verify')])
+        self.assertEqual(task['schema_plan']['pending'], [])
+        self.assertEqual(task['schema_plan']['applied'], ['420_usage_discount.sql'])
+
+    def test_upgrade_stops_on_divergent_schema_preview_without_applying(self):
+        task = self.submit(kind='upgrade', node_ids=['b'], version='2.3.4')
+        task['target_commit'] = 'c'*40
+        self.cfg['worker_transport'] = 'bundled'
+        self.c.bundle = {'commit': 'c'*40}
+        events = []
+        def remote(node_id, action, args=None):
+            events.append((node_id, action))
+            return {'fingerprint': 'f'*64 if node_id != 'c' else 'e'*64,
+                    'commit': 'c'*40, 'database': 'd'*64, 'pending': ['420.sql']}
+        self.c.remote = remote
+        with self.assertRaisesRegex(RuntimeError, 'nodes_do_not_share_schema'):
+            self.c.prepare_upgrade_schema(task)
+        self.assertFalse(any(action == 'schema_apply' for _, action in events))
+
+    def test_upgrade_schema_preview_must_match_locked_target_commit(self):
+        task = self.submit(kind='upgrade', node_ids=['b'], version='2.3.4')
+        task['target_commit'] = 'b'*40
+        self.cfg['worker_transport'] = 'bundled'
+        self.c.bundle = {'commit': 'c'*40}
+        self.c.remote = lambda *args: {'fingerprint':'f'*64, 'commit':'c'*40,
+                                       'database':'d'*64, 'pending':['420.sql']}
+        with self.assertRaisesRegex(RuntimeError, 'schema_preview_changed'):
+            self.c.prepare_upgrade_schema(task)
+
+    def test_drain_timeout_force_decision_installs_only_after_explicit_choice(self):
+        task = self.submit(kind='upgrade', node_ids=['b'], version='2.3.4', drain_timeout_seconds=10)
+        self.c.refresh = lambda: None
+        events = []
+        state = {n: {'ready': True, 'health': True, 'traffic_control': True, 'maintenance': False,
+                     'active_requests': 5 if n == 'b' else 0, 'version': '2.3.3', 'commit': 'a'*40,
+                     'database': {'ok': True}, 'redis': {'ok': True}} for n in ('a','b','c')}
+        clock = {'value': 0, 'timed_out': False}
+        def remote(node_id, action, args=None):
+            events.append((node_id, action, args or {}))
+            if action == 'snapshot':
+                if node_id == 'b' and state[node_id]['maintenance'] and not clock['timed_out']:
+                    clock['value'] = 10
+                    clock['timed_out'] = True
+                if node_id == 'b' and task['state'] == 'drain_timeout_waiting' and not task.get('drain_decision'):
+                    self.c.decide_drain(task['id'], {'decision': 'force'})
+                return dict(state[node_id])
+            if action == 'drain': state[node_id].update(maintenance=True, ready=False)
+            if action == 'install': state[node_id].update(version='2.3.4', commit='b'*40, active_requests=0)
+            if action == 'resume': state[node_id].update(maintenance=False, ready=True)
+            return {}
+        self.c.remote = remote
+        def catalog(version):
+            return {'version': version, 'commit': 'b'*40 if version == '2.3.4' else 'a'*40,
+                    'assets': {'amd64': {}}}
+        with patch('controller.release', side_effect=catalog), patch('controller.time.monotonic', side_effect=lambda: clock['value']), patch('controller.time.sleep'):
+            self.c.perform(task)
+        install = next(item for item in events if item[1] == 'install')
+        self.assertTrue(install[2]['force'])
+        self.assertEqual(task['state'], 'complete')
+
+    def test_drain_timeout_abort_restores_traffic_without_install(self):
+        task = self.submit(kind='upgrade', node_ids=['b'], version='2.3.4', drain_timeout_seconds=10)
+        self.c.refresh = lambda: None
+        events = []
+        state = {n: {'ready': True, 'health': True, 'traffic_control': True, 'maintenance': False,
+                     'active_requests': 3 if n == 'b' else 0, 'version': '2.3.3', 'commit': 'a'*40,
+                     'database': {'ok': True}, 'redis': {'ok': True}} for n in ('a','b','c')}
+        clock = {'value': 0, 'timed_out': False}
+        def remote(node_id, action, args=None):
+            events.append((node_id, action))
+            if action == 'snapshot':
+                if node_id == 'b' and state[node_id]['maintenance'] and not clock['timed_out']:
+                    clock['value'] = 10
+                    clock['timed_out'] = True
+                if node_id == 'b' and task['state'] == 'drain_timeout_waiting' and not task['cancel_requested']:
+                    self.c.decide_drain(task['id'], {'decision': 'abort'})
+                return dict(state[node_id])
+            if action == 'drain': state[node_id].update(maintenance=True, ready=False)
+            if action == 'resume': state[node_id].update(maintenance=False, ready=True)
+            return {}
+        self.c.remote = remote
+        def catalog(version):
+            return {'version': version, 'commit': 'b'*40 if version == '2.3.4' else 'a'*40,
+                    'assets': {'amd64': {}}}
+        with patch('controller.release', side_effect=catalog), patch('controller.time.monotonic', side_effect=lambda: clock['value']), patch('controller.time.sleep'):
+            self.c.perform(task)
+        self.assertEqual(task['state'], 'cancelled', task)
+        self.assertNotIn(('b', 'install'), events)
+        self.assertTrue(state['b']['ready'])
+
+    def test_drain_decision_requires_expired_upgrade_task_and_valid_timeout(self):
+        task = self.submit(kind='upgrade', node_ids=['b'], version='2.3.4')
+        with self.assertRaisesRegex(ValueError, 'invalid_drain_timeout'):
+            self.submit(kind='upgrade', node_ids=['b'], version='2.3.4', drain_timeout_seconds=True)
+        with self.assertRaisesRegex(ValueError, 'drain_decision_not_available'):
+            self.c.decide_drain(task['id'], {'decision': 'continue'})
+        task['state'] = 'drain_timeout_waiting'
+        self.c.save(task)
+        self.assertEqual(self.c.decide_drain(task['id'], {'decision': 'force'})['drain_decision'], 'force')
+        with self.assertRaisesRegex(ValueError, 'drain_decision_not_available'):
+            self.c.decide_drain(task['id'], {'decision': 'continue'})
 
     def test_interrupted_task_blocks_new_mutations_until_live_reconciliation(self):
         task = self.submit()
