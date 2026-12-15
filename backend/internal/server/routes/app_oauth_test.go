@@ -188,12 +188,46 @@ func TestAppOAuthPostgres(t *testing.T) {
 	_, err = s.Token(ctx, "first", secret, form, false)
 	require.Error(t, err)
 	access := appString(t, results[0], "access_token")
+	t.Run("icon changes preserve consent and pending exchanges", func(t *testing.T) {
+		before, e := s.Authenticate(ctx, access)
+		require.NoError(t, e)
+		code := issue(true, false)
+		edit := a
+		edit.ClientID = "first"
+		edit.Icon = "builtin:chat:#2563eb"
+		edit.Parents = []string{}
+		_, e = s.Save(ctx, "first", "update", edit)
+		require.NoError(t, e)
+		edit.Icon = "https://cdn.example/icon.png"
+		edit.Quota = 100
+		_, e = s.Save(ctx, "first", "icon", edit)
+		require.NoError(t, e)
+		after, e := s.Authenticate(ctx, access)
+		require.NoError(t, e)
+		require.Equal(t, before.Key.ID, after.Key.ID)
+		grants, e := s.Grants(ctx, uid, "")
+		require.NoError(t, e)
+		require.Len(t, grants, 1)
+		require.Equal(t, edit.Icon, grants[0]["icon"])
+		preview, e := s.Preview(ctx, uid, r)
+		require.NoError(t, e)
+		require.Equal(t, edit.Icon, preview["icon"])
+		require.Equal(t, a.Quota, preview["quota"])
+		require.Equal(t, false, preview["needs_confirmation"])
+		exchanged, e := s.Token(ctx, "first", secret, code, false)
+		require.NoError(t, e)
+		_, e = s.Token(ctx, "first", secret, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {appString(t, exchanged, "refresh_token")}}, false)
+		require.NoError(t, e)
+		count(1)
+	})
 	t.Run("HTTP", func(t *testing.T) {
 		cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 		t.Cleanup(func() { require.NoError(t, cache.Close()) })
 		router := gin.New()
 		cfg.Server.FrontendURL = "https://site.example"
-		settings := service.NewSettingService(&mcpRouteSettingsRepo{values: map[string]string{}}, cfg)
+		settings := service.NewSettingService(&mcpRouteSettingsRepo{values: map[string]string{
+			fmt.Sprintf("admin_compliance_acknowledgement:%d", uid): fmt.Sprintf(`{"version":%q}`, service.AdminComplianceVersion),
+		}}, cfg)
 		browser := func(c *gin.Context) {
 			if c.GetHeader("Authorization") != "Bearer browser" {
 				c.AbortWithStatus(401)
@@ -202,7 +236,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: uid})
 			c.Next()
 		}
-		RegisterAppOAuth(router.Group("/api/v1"), s, mcpRouteHandlers(), browser, mcpRouteNext, mcpRouteNext, mcpRouteNext, settings, nil, cache)
+		RegisterAppOAuth(router.Group("/api/v1"), s, mcpRouteHandlers(), browser, browser, mcpRouteNext, mcpRouteNext, settings, nil, cache)
 		call := func(method, path, auth, body string, status int) *httptest.ResponseRecorder {
 			t.Helper()
 			w := httptest.NewRecorder()
@@ -224,6 +258,11 @@ func TestAppOAuthPostgres(t *testing.T) {
 		call("GET", "app-oauth/me?user_id=7", access, "", 400)
 		call("GET", "app-oauth/apps/first", "browser", "", 200)
 		call("GET", "user/app-grants", "browser", "", 200)
+		call("PUT", "admin/oauth-apps/first/icon", access, `{"icon":""}`, 401)
+		for _, body := range []string{`{}`, `{"icon":null}`, `{"icon":"","quota":3}`, `{"icon":"http://example.com"}`} {
+			call("PUT", "admin/oauth-apps/first/icon", "browser", body, 400)
+		}
+		call("PUT", "admin/oauth-apps/first/icon", "browser", `{"icon":""}`, 200)
 		call("POST", "app-oauth/token", secret, "code=a&code=b", 400)
 		httpCode := issue(true, false)
 		call("POST", "app-oauth/token", "wrong", httpCode.Encode(), 401)
@@ -408,6 +447,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	_, err = s.Token(ctx, "second", replacement, code, false)
 	require.NoError(t, err)
 	a.Status = "disabled"
+	a.Icon = "builtin:brain:#0f766e"
 	_, err = s.Save(ctx, "second", "update", a)
 	require.NoError(t, err)
 	_, err = s.Authenticate(ctx, appString(t, token, "access_token"))

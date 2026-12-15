@@ -185,7 +185,7 @@ func (s *AppOAuthService) Launch(ctx context.Context, id string) (map[string]any
 	if a.Status != "active" {
 		return nil, AppError("app_disabled")
 	}
-	return map[string]any{"client_id": id, "name": a.Name, "launch_url": a.Launch, "display_mode": a.Display, "redirect_uris": a.Redirects, "allowed_parent_origins": a.Parents}, nil
+	return map[string]any{"client_id": id, "name": a.Name, "icon": a.Icon, "launch_url": a.Launch, "display_mode": a.Display, "redirect_uris": a.Redirects, "allowed_parent_origins": a.Parents}, nil
 }
 
 func (s *AppOAuthService) FrameOrigins(ctx context.Context) []string {
@@ -226,7 +226,7 @@ func (s *AppOAuthService) Apps(ctx context.Context) ([]map[string]any, error) {
 }
 
 func (s *AppOAuthService) Grants(ctx context.Context, uid int64, client string) ([]map[string]any, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.id,g.user_id,a.client_id,a.config->>'name',g.scopes,k.name,right(k.key,4),
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id,g.user_id,a.client_id,a.config->>'name',coalesce(a.config->>'icon',''),g.scopes,k.name,right(k.key,4),
  greatest(k.last_used_at,(SELECT max(last_used_at) FROM oauth_app_sessions WHERE grant_id=g.id)),
  (SELECT coalesce(sum(l.actual_cost),0)::text FROM usage_logs l JOIN oauth_app_bindings h ON h.api_key_id=l.api_key_id WHERE h.grant_id=g.id)
  FROM oauth_app_grants g JOIN oauth_apps a ON a.id=g.app_id LEFT JOIN oauth_app_bindings b ON b.grant_id=g.id AND b.retired_at IS NULL
@@ -239,13 +239,13 @@ func (s *AppOAuthService) Grants(ctx context.Context, uid int64, client string) 
 	out := []map[string]any{}
 	for rows.Next() {
 		var id, user int64
-		var clientID, name, scope, cost string
+		var clientID, name, icon, scope, cost string
 		var key, last *string
 		var used *time.Time
-		if err = rows.Scan(&id, &user, &clientID, &name, &scope, &key, &last, &used, &cost); err != nil {
+		if err = rows.Scan(&id, &user, &clientID, &name, &icon, &scope, &key, &last, &used, &cost); err != nil {
 			return nil, err
 		}
-		out = append(out, map[string]any{"id": id, "user_id": user, "client_id": clientID, "name": name, "scope": scope, "key_name": key, "key_last4": last, "last_used_at": used, "app_actual_cost": cost})
+		out = append(out, map[string]any{"id": id, "user_id": user, "client_id": clientID, "name": name, "icon": icon, "scope": scope, "key_name": key, "key_last4": last, "last_used_at": used, "app_actual_cost": cost})
 	}
 	return out, rows.Err()
 }

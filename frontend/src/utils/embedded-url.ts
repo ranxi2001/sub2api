@@ -14,6 +14,7 @@ const EMBEDDED_SRC_QUERY_KEY = 'src_url'
 export interface AppLaunch {
   client_id: string
   name: string
+  icon?: string
   launch_url: string
   display_mode: 'iframe' | 'window'
   redirect_uris: string[]

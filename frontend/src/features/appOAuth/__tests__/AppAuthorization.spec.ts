@@ -40,7 +40,7 @@ describe('embedded OAuth', () => {
     let resolvePreview!: (value: unknown) => void
     const delayed = new Promise(resolve => { resolvePreview = resolve })
     api.post.mockReturnValueOnce(delayed).mockResolvedValueOnce({
-      data: { request_id: 'new', scope: 'profile', needs_confirmation: true, name: 'New preview' }
+      data: { request_id: 'new', scope: 'profile', needs_confirmation: true, name: 'New preview', icon: 'https://example.com/notes.png' }
     })
     const wrapper = mount(AppOAuthView, { global: { mocks: { $t: (key: string) => key } } })
     route.query = { ...request, state: 'y' }
@@ -50,6 +50,7 @@ describe('embedded OAuth', () => {
     await flushPromises()
     expect(api.post).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('New preview')
+    expect(wrapper.get('img').attributes('src')).toBe('https://example.com/notes.png')
     window.dispatchEvent(new StorageEvent('storage', { key: 'auth_user', newValue: '{"id":2}' }))
     await flushPromises()
     expect(wrapper.text()).not.toContain('New preview')

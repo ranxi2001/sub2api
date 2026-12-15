@@ -18,7 +18,11 @@ import (
 )
 
 func appJSON(c *gin.Context, v any) bool {
-	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 65536))
+	return appJSONLimit(c, v, 65536)
+}
+
+func appJSONLimit(c *gin.Context, v any, limit int64) bool {
+	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	d.DisallowUnknownFields()
 	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
 		response.BadRequest(c, "invalid_request")
@@ -178,7 +182,19 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 	save := func(action string) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			var a service.OAuthApp
-			if (action == "create" || action == "update") && !appJSON(c, &a) {
+			if action == "icon" {
+				var body struct {
+					Icon *string `json:"icon"`
+				}
+				if !appJSONLimit(c, &body, 144<<10) {
+					return
+				}
+				if body.Icon == nil {
+					response.BadRequest(c, "invalid_request")
+					return
+				}
+				a.Icon = *body.Icon
+			} else if (action == "create" || action == "update") && !appJSONLimit(c, &a, 208<<10) {
 				return
 			}
 			secret, err := s.Save(c.Request.Context(), c.Param("client"), action, a)
@@ -191,6 +207,7 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 	}
 	manage.POST("", gin.HandlerFunc(step), save("create"))
 	manage.PUT("/:client", gin.HandlerFunc(step), save("update"))
+	manage.PUT("/:client/icon", gin.HandlerFunc(step), save("icon"))
 	manage.DELETE("/:client", gin.HandlerFunc(step), save("delete"))
 	manage.POST("/:client/rotate", gin.HandlerFunc(step), save("rotate"))
 }

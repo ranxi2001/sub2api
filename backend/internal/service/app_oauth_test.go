@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -45,4 +46,27 @@ func TestAppOAuthConfiguration(t *testing.T) {
 	a.Model = "model"
 	a.Models = []string{"other"}
 	require.ErrorIs(t, a.validate(), modelUnavailable)
+}
+
+func TestAppOAuthIconValidation(t *testing.T) {
+	webpFixture := "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA"
+	for _, icon := range []string{"", "builtin:chat:#2563eb", "https://cdn.example.com/icon.png?v=2", appIconPrefix + webpFixture} {
+		require.True(t, validAppIcon(icon), icon)
+	}
+	for _, icon := range []string{"builtin:script:#000000", "builtin:chat:red", "http://cdn.example/icon.png", "https://user@cdn.example/icon.png", "javascript:alert(1)", appIconPrefix + "not-base64!", appIconPrefix + "UklGRgAAAABXRUJQ", appIconPrefix + strings.Repeat("A", 140000)} {
+		require.False(t, validAppIcon(icon))
+	}
+}
+
+func TestSameAppExceptIcon(t *testing.T) {
+	old := OAuthApp{ClientID: "sample", Name: "Sample", Icon: "builtin:chat:#2563eb", Allowed: []string{"profile"}}
+	new := old
+	new.Icon = "https://cdn.example.com/icon.png"
+	new.Parents = []string{}
+	require.True(t, sameAppExceptIcon(old, new))
+	new.Quota = 1
+	require.False(t, sameAppExceptIcon(old, new))
+	new = old
+	new.Name = "Renamed"
+	require.False(t, sameAppExceptIcon(old, new))
 }
