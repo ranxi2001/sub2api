@@ -239,11 +239,31 @@ func (h *TeamHandler) DissolveTeam(c *gin.Context) {
 }
 
 type teamWalletTransferRequest struct {
-	Amount       float64                  `json:"amount" binding:"required"`
-	RefID        string                   `json:"ref_id"`
-	Note         string                   `json:"note"`
-	Password     string                   `json:"password"`
-	Verification *teamVerificationRequest `json:"verification"`
+	WaitForSettlement bool                     `json:"wait_for_settlement"`
+	Amount            float64                  `json:"amount" binding:"required"`
+	RefID             string                   `json:"ref_id"`
+	Note              string                   `json:"note"`
+	Password          string                   `json:"password"`
+	Verification      *teamVerificationRequest `json:"verification"`
+}
+
+// DepositPreview handles GET /api/v1/teams/:id/wallet/deposit/preview.
+func (h *TeamHandler) DepositPreview(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	userID, ok := h.requireInteractiveUser(c)
+	if !ok {
+		return
+	}
+	teamID, ok := parseTeamPathID(c, "id")
+	if !ok {
+		return
+	}
+	preview, err := h.teamService.DepositPreview(c.Request.Context(), teamID, userID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, preview)
 }
 
 // DepositToTeam handles POST /api/v1/teams/:id/wallet/deposit
@@ -266,7 +286,11 @@ func (h *TeamHandler) DepositToTeam(c *gin.Context) {
 	if !h.requireSensitiveVerification(c, userID, req.Verification, req.Password) {
 		return
 	}
-	res, err := h.teamService.DepositToTeam(c.Request.Context(), teamID, userID, req.Amount, req.RefID, req.Note)
+	deposit := h.teamService.DepositToTeam
+	if req.WaitForSettlement {
+		deposit = h.teamService.DepositAfterSettlement
+	}
+	res, err := deposit(c.Request.Context(), teamID, userID, req.Amount, req.RefID, req.Note)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

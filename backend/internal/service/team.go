@@ -66,7 +66,7 @@ var (
 	ErrTeamInsufficientBalance         = infraerrors.BadRequest("TEAM_INSUFFICIENT_BALANCE", "insufficient available team balance")
 	ErrTeamNonOwnerBalanceRemaining    = infraerrors.Conflict("TEAM_NON_OWNER_BALANCE_REMAINING", "team still holds non-owner deposited balance; consume it before dissolving")
 	ErrTeamUserInsufficientFunds       = infraerrors.BadRequest("USER_INSUFFICIENT_BALANCE", "insufficient available user balance")
-	ErrTeamUnsettledPersonalBilling    = infraerrors.Conflict("TEAM_UNSETTLED_PERSONAL_BILLING", "user has unsettled personal media or batch billing jobs; please retry shortly")
+	ErrTeamUnsettledPersonalBilling    = infraerrors.Conflict("TEAM_UNSETTLED_PERSONAL_BILLING", "Personal charges or holds are unconfirmed. Check the team deposit preview.")
 	ErrTeamProvisionalDepositPending   = infraerrors.Conflict("TEAM_PROVISIONAL_DEPOSIT_PENDING", "unconfirmed provisional deposit must be confirmed before depositing into a team")
 	ErrTeamInvalidAmount               = infraerrors.BadRequest("TEAM_INVALID_AMOUNT", "invalid amount")
 	ErrTeamRefIDConflict               = infraerrors.Conflict("TEAM_REF_ID_CONFLICT", "idempotency reference id already used with different parameters")
@@ -410,4 +410,6 @@ type TeamRuntimeRepository interface {
 	ReserveRequest(context.Context, string, float64) error
 	BeginPersonalTransferLease(context.Context, int64, string) (bool, error)
 	EndPersonalTransferLease(context.Context, string) error
+	ReservePersonalTransfer(context.Context, int64, string, decimal.Decimal) error
+	MarkPersonalTransferUncertain(context.Context, string) error
 }

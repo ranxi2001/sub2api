@@ -76,6 +76,7 @@ func RegisterTeamRoutes(
 
 	// Team wallet
 	teams.GET("/:id/wallet/preview", h.Team.WalletPreview)
+	teams.GET("/:id/wallet/deposit/preview", h.Team.DepositPreview)
 	teams.POST("/:id/wallet/deposit", keyVerifyLimit, h.Team.DepositToTeam)
 	teams.POST("/:id/wallet/withdraw", keyVerifyLimit, h.Team.WithdrawFromTeam)
 	teams.GET("/:id/wallet/ledger", heavyLimit, h.Team.ListWalletLedger)

@@ -66,6 +66,13 @@ func (r *videoTaskRepository) ReserveVideo(ctx context.Context, v *service.Video
 	if err != nil {
 		return err
 	}
+	if lease := service.TeamRequestFromContext(ctx); lease.Personal() && v.Event.Command.TeamID == nil {
+		// The hold and lease handoff must commit together, even on a lost
+		// response. A rollback restores the original reservation.
+		if _, err = tx.ExecContext(ctx, "DELETE FROM personal_transfer_leases WHERE id=$1 AND user_id=$2", lease.LeaseID(), t.UserID); err != nil {
+			return err
+		}
+	}
 	if err = reserveVideoFunds(ctx, tx, v); err != nil {
 		return err
 	}

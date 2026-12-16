@@ -5,10 +5,17 @@ import TeamRequestsPanel from '@/components/teams/TeamRequestsPanel.vue'
 import { clearViewCache } from '@/utils/viewCache'
 import TeamWorkspaceView from '../TeamWorkspaceView.vue'
 
-const mocks = vi.hoisted(() => ({ claimKey: vi.fn(), showWarning: vi.fn(), setActiveTeamId: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  claimKey: vi.fn(), showWarning: vi.fn(), setActiveTeamId: vi.fn(),
+  depositToTeam: vi.fn(), depositPreview: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
+  refreshUser: vi.fn(), role: 'member',
+}))
 vi.mock('@/api/teams', () => ({
   teamsAPI: {
-    getTeamDetail: async (id: number) => ({ id, name: 'Team', status: 'active', my_role: 'member' }),
+    getTeamDetail: async (id: number) => ({ id, name: 'Team', status: 'active', my_role: mocks.role }),
+    listWalletLedger: async () => ({ items: [], total: 0 }),
+    depositToTeam: mocks.depositToTeam,
+    depositPreview: mocks.depositPreview,
     claimKey: mocks.claimKey,
   },
 }))
@@ -17,8 +24,10 @@ vi.mock('@/api/teamKeyVerification', () => ({
   teamKeyVerificationAPI: { getVerificationFactors: async () => null },
   needsKeyVerification: () => true,
 }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showWarning: mocks.showWarning }) }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 17 } }) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({
+  showWarning: mocks.showWarning, showError: mocks.showError, showSuccess: mocks.showSuccess,
+}) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 17 }, refreshUser: mocks.refreshUser }) }))
 vi.mock('@/stores/teams', () => ({
   useTeamsStore: () => ({
     myTeams: [{ id: 7, name: 'A' }, { id: 8, name: 'B' }],
@@ -35,9 +44,10 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   clearViewCache()
   vi.clearAllMocks()
+  mocks.role = 'member'
 })
 
-async function openWorkspace() {
+async function mountWorkspace(tab: 'requests' | 'billing') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -45,12 +55,19 @@ async function openWorkspace() {
       { path: '/teams', component: { template: '<div />' } },
     ],
   })
-  await router.push('/teams/7?tab=requests')
+  await router.push('/teams/7?tab=' + tab)
   const wrapper = shallowMount(RouterView, {
     global: {
       plugins: [router],
       stubs: {
         TeamWorkspaceView: false,
+        ...(tab === 'billing' ? {
+          TeamDepositCheck: false,
+          UInput: false,
+          UButton: false,
+          UFormField: { template: '<div><slot /></div>' },
+          BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
+        } : {}),
         AppLayout: { template: '<main><slot /></main>' },
         UserPageHeader: { template: '<header><slot name="actions" /></header>' },
         ApiKeySecretDialog: { props: ['secret'], template: '<output>{{ secret }}</output>' },
@@ -58,6 +75,11 @@ async function openWorkspace() {
     },
   })
   await flushPromises()
+  return { wrapper, router }
+}
+
+async function openWorkspace() {
+  const { wrapper, router } = await mountWorkspace('requests')
   const claim = wrapper.getComponent(TeamRequestsPanel).props('claim')
   return { wrapper, router, claim: () => claim(88, { method: 'password', password: 'fixture' }) }
 }
@@ -67,6 +89,60 @@ function unloadPrevented() {
   window.dispatchEvent(event)
   return event.defaultPrevented
 }
+
+describe('personal deposits', () => {
+  it('requires opt-in, checks updated availability and never resubmits credentials on refresh', async () => {
+    mocks.role = 'admin'
+    const funds = {
+      balance: 100, frozen_balance: 0, pending_debits: 0, reserved_amount: 0, available: 0,
+      waiting_requests: 1, waiting_limit: 100, review_requests: 0, active_requests: 1, frozen_mismatch: false,
+    }
+    mocks.depositPreview.mockResolvedValueOnce(funds).mockResolvedValue({
+      ...funds, balance: 40, available: 40, waiting_requests: 0, active_requests: 0,
+    })
+    const { wrapper, router } = await mountWorkspace('billing')
+    const byID = (id: string) => wrapper.get(`[data-testid="${id}"]`)
+    await byID('open-deposit-btn').trigger('click')
+    await flushPromises()
+    await byID('deposit-amount-input').setValue('50')
+    expect(wrapper.text()).toContain('teams.billing.contribution')
+    expect(byID('submit-deposit-btn').attributes('disabled')).toBeDefined()
+    await wrapper.get('#team-deposit-form').trigger('submit')
+    expect(mocks.depositToTeam).not.toHaveBeenCalled()
+    await byID('deposit-wait').setValue(true)
+    expect(byID('submit-deposit-btn').attributes('disabled')).toBeUndefined()
+    const password = () => wrapper.get('#team-deposit-form input[type=password]')
+    await password().setValue('fixture')
+    let reject!: (error: unknown) => void
+    mocks.depositToTeam.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    await wrapper.get('#team-deposit-form').trigger('submit')
+    await wrapper.get('#team-deposit-form').trigger('submit')
+    expect(mocks.depositToTeam).toHaveBeenCalledTimes(1)
+    const first = mocks.depositToTeam.mock.calls[0][1]
+    expect(first).toMatchObject({ amount: 50, wait_for_settlement: true, password: 'fixture' })
+    await router.push('/teams/8')
+    expect(router.currentRoute.value.path).toBe('/teams/7')
+    reject({ reason: 'USER_INSUFFICIENT_BALANCE' })
+    await flushPromises()
+    expect(mocks.showError).toHaveBeenCalledWith('teams.billing.depositFunds.updated')
+    expect(mocks.depositPreview).toHaveBeenCalledTimes(2)
+    expect(mocks.depositToTeam).toHaveBeenCalledTimes(1)
+    expect((password().element as HTMLInputElement).value).toBe('')
+    expect((byID('deposit-amount-input').element as HTMLInputElement).value).toBe('50')
+    expect(byID('submit-deposit-btn').attributes('disabled')).toBeDefined()
+    await byID('deposit-all').trigger('click')
+    mocks.depositToTeam.mockResolvedValueOnce({})
+    await wrapper.get('#team-deposit-form').trigger('submit')
+    await flushPromises()
+    expect(mocks.depositToTeam).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      ref_id: first.ref_id, amount: 40, wait_for_settlement: undefined, password: undefined,
+    }))
+    expect(mocks.refreshUser).toHaveBeenCalledOnce()
+    expect(wrapper.find('#team-deposit-form').exists()).toBe(false)
+    await router.push('/teams')
+    expect(router.currentRoute.value.path).toBe('/teams')
+  })
+})
 
 describe('one-time team key receipt', () => {
   it('keeps the workspace mounted until the key arrives, then releases navigation', async () => {

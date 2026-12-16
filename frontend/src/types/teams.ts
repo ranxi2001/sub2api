@@ -71,6 +71,19 @@ export interface TeamSummary {
   updated_at: string
 }
 
+export interface TeamDepositPreview {
+  balance: number
+  frozen_balance: number
+  pending_debits: number
+  reserved_amount: number
+  available: number
+  waiting_limit?: number
+  active_requests: number
+  waiting_requests: number
+  review_requests: number
+  frozen_mismatch: boolean
+}
+
 export interface TeamWalletPreview {
   balance: number
   frozen_balance: number
@@ -319,6 +332,7 @@ export interface CreateTeamInvitationRequest {
 
 export interface TeamWalletDepositRequest {
   amount: number
+  wait_for_settlement?: boolean
   ref_id?: string
   note?: string
   password?: string
