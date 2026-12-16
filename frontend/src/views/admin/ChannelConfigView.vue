@@ -1,8 +1,11 @@
 <template>
   <AppLayout>
     <div class="min-w-0 space-y-5">
-      <header><div class="flex items-center gap-2"><h1 class="text-2xl font-semibold">{{ t('channelConfig.title') }}</h1><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.channelConfig" :user-id="auth.user?.id" /></div><p class="mt-2 text-sm text-gray-500">{{ t('channelConfig.description') }}</p></header>
-      <SmartOpsNav />
+      <SmartOpsPageHeader :title="t('channelConfig.title')" :description="t('channelConfig.description')">
+        <template #badges>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.channelConfig" :user-id="auth.user?.id" />
+        </template>
+      </SmartOpsPageHeader>
       <form class="card flex flex-wrap items-end gap-3 p-4" @submit.prevent="selectChannel(channelDraft)">
         <label class="text-sm">{{ t('channelConfig.currentChannel') }}<input v-model.number="channelDraft" class="input mt-1 block" type="number" min="0" step="1" /></label>
         <button class="btn btn-secondary">{{ t('profitOps.apply') }}</button><button type="button" class="btn btn-secondary" @click="selectChannel(0)">{{ t('profitOps.overview') }}</button>
@@ -40,7 +43,7 @@ import { defineAsyncComponent, onMounted, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'

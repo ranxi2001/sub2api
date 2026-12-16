@@ -34,6 +34,7 @@ export default {
     "suspended": "Suspended",
     "closed": "Closed"
   },
+  "adminDescription": "Configure teams and subsites, manage rates and settle subsite earnings.",
   "adminTitle": "Teams and subsites",
   "teamsEnabled": "Enable teams",
   "subsitesEnabled": "Enable white-label sites",

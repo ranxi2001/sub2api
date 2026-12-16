@@ -65,6 +65,14 @@ describe('quality operations', () => {
     pelican_config: { question_kind: 'state_probe', test_channel: 'account', prompt: '', reasoning_effort: 'high', parallel_count: 1,
       quality: { action: 'observe_only', expected_answer: '', remove_group_ids: [], auto_restore: false } }, created_at: '', updated_at: '' })
 
+  it('uses the quality operations title above the shared navigation', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('qualityOps.title')
+    expect(wrapper.get('header p').text()).toBe('qualityOps.workspaceHint')
+    expect(wrapper.get('header').element.nextElementSibling).toBe(wrapper.get('nav').element)
+    wrapper.unmount()
+  })
   it('defaults new OAuth cleanup to six rounds and saves a custom limit on a new rule', async () => {
     const wrapper = mountView(); await flushPromises(); const vm = wrapper.vm as any
     vm.newPlan(); vm.accountScope = 'manual'; await flushPromises(); vm.selectedAccounts = [1]

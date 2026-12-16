@@ -51,6 +51,7 @@ export default {
   invite_visitSource: 'Invited visit',
   invite_signupSource: 'Invited signup',
   invite_rechargeSource: 'Referred recharge',
+  adminDescription: 'Configure prize pools, prizes and draw rules, then review draws and rewards.',
   adminTitle: 'Prize Draw Management',
   choosePool: 'Choose a pool',
   textPrize: 'Special gift',

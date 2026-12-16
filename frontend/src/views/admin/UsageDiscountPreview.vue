@@ -1,23 +1,18 @@
 <template>
   <AppLayout>
-    <SmartOpsNav />
+    <SmartOpsPageHeader class="signal-stats discount-board mb-5" :title="t('usageDiscount.title')" :description="t('usageDiscount.scope')">
+      <template v-if="!authStore.isSimpleMode" #badges>
+        <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="live ? 'accent bg-teal-50 dark:bg-teal-950' : 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'">{{ t(`usageDiscount.${phase}`) }}</span>
+      </template>
+      <template v-if="!authStore.isSimpleMode" #actions>
+        <button v-if="status?.enabled" type="button" class="btn btn-secondary text-red-600" :disabled="publishing || statusBusy" @click="confirmAction = 'stop'">{{ t('usageDiscount.stop') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="!draft || saving || publishing || draftBusy || !minSpend || saveState === 'conflict'" @click="saveDraft">{{ t('usageDiscount.saveDraft') }}</button>
+        <button form="usage-rules" class="btn btn-primary gap-2" :disabled="busy || draftBusy || saving || publishing"><Icon :name="busy ? 'refresh' : 'play'" size="sm" :class="{ 'animate-spin': busy }" />{{ t(busy ? 'usageDiscount.loading' : 'usageDiscount.preview') }}</button>
+        <button v-if="!status?.enabled || draft?.revision !== status.draft_revision" type="button" class="btn btn-secondary accent" :disabled="!canPublish" @click="confirmAction = status?.enabled ? 'publish' : 'enable'">{{ t(status?.enabled ? 'usageDiscount.publish' : 'usageDiscount.enable') }}</button>
+      </template>
+    </SmartOpsPageHeader>
     <p v-if="authStore.isSimpleMode" class="card p-5" role="status">{{ t('usageDiscount.simpleMode') }}</p>
     <div v-else class="signal-stats discount-board space-y-5 text-sm tabular-nums">
-      <header class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div class="flex flex-wrap items-center gap-3">
-            <h1 class="text-2xl font-semibold tracking-tight">{{ t('usageDiscount.title') }}</h1>
-            <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="live ? 'accent bg-teal-50 dark:bg-teal-950' : 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'">{{ t(`usageDiscount.${phase}`) }}</span>
-          </div>
-          <p class="muted mt-1.5 text-xs">{{ t('usageDiscount.scope') }}</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button v-if="status?.enabled" type="button" class="btn btn-secondary text-red-600" :disabled="publishing || statusBusy" @click="confirmAction = 'stop'">{{ t('usageDiscount.stop') }}</button>
-          <button type="button" class="btn btn-secondary" :disabled="!draft || saving || publishing || draftBusy || !minSpend || saveState === 'conflict'" @click="saveDraft">{{ t('usageDiscount.saveDraft') }}</button>
-          <button form="usage-rules" class="btn btn-primary gap-2" :disabled="busy || draftBusy || saving || publishing"><Icon :name="busy ? 'refresh' : 'play'" size="sm" :class="{ 'animate-spin': busy }" />{{ t(busy ? 'usageDiscount.loading' : 'usageDiscount.preview') }}</button>
-          <button v-if="!status?.enabled || draft?.revision !== status.draft_revision" type="button" class="btn btn-secondary accent" :disabled="!canPublish" @click="confirmAction = status?.enabled ? 'publish' : 'enable'">{{ t(status?.enabled ? 'usageDiscount.publish' : 'usageDiscount.enable') }}</button>
-        </div>
-      </header>
       <div class="muted flex flex-wrap items-center gap-2 text-xs" role="status">
         <span v-if="status?.enabled">{{ t('usageDiscount.running', { revision: status.draft_revision, count: live ? status.count : 0 }) }}</span>
         <span v-if="!status?.enabled || draft?.revision !== status.draft_revision || dirty">{{ t('usageDiscount.publishHint') }}</span>
@@ -95,7 +90,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import { apiClient } from '@/api/client'
 import type { PrivateUsageRank } from '@/api/usage'
 import PrivateUsageRankStrip from '@/components/user/dashboard/PrivateUsageRankStrip.vue'

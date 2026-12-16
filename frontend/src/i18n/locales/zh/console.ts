@@ -217,6 +217,7 @@ export default {
   adminAccessKeys,
   mcp,
   apps: {
+    adminDescription: '管理 OAuth 应用和用户授权，查看各应用的调用量与费用。',
     accountChanged: '登录账号已变更，请重新打开应用。',
     group_unavailable: '分组不可用，请确认分组权限或订阅状态。',
     model_unavailable: '默认模型不可用，请联系管理员。',

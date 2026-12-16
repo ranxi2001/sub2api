@@ -1,4 +1,5 @@
 <template>
+  <SmartOpsPageHeader class="mb-5" :title="t('qqbot.title')" :description="t('qqbot.adminDescription')" />
   <nav :aria-label="t('qqbot.title')" class="mb-5 flex flex-wrap items-center gap-2">
     <div v-for="item in items" :key="item.path" class="flex items-center gap-1">
       <RouterLink :to="`/admin/qqbot/${item.path}`" class="btn btn-secondary" active-class="!border-primary-500 !text-primary-600">{{ t(item.label) }}</RouterLink>
@@ -11,6 +12,7 @@
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 const { t } = useI18n(), auth = useAuthStore()
