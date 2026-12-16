@@ -65,7 +65,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: sub2api
           POSTGRES_PASSWORD: local-staging-only
@@ -76,7 +76,7 @@ jobs:
           --health-cmd "pg_isready -U sub2api"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: public.ecr.aws/docker/library/redis:7-alpine
+        image: mirror.gcr.io/library/redis:7-alpine
         ports:
           - 6379:6379
         options: >-
