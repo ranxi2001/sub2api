@@ -1,7 +1,16 @@
 <template>
   <component :is="embedded ? 'div' : AppLayout">
     <div class="min-w-0 space-y-5">
-      <header class="flex flex-wrap items-start justify-between gap-3"><div><h1 :id="headingId" class="text-2xl font-semibold">{{ t('profitOps.title') }}</h1><p class="mt-2 text-sm text-gray-500">{{ t('profitOps.description') }}</p></div><div class="flex flex-wrap gap-2"><button v-if="!accountUsage" class="btn btn-secondary" data-testid="refresh-wallet" :disabled="loading" @click="load(true)">{{ t('profitOps.refreshWallet') }}</button><button class="btn btn-secondary" data-testid="refresh-operations" :disabled="loading" @click="load(false, true)">{{ t('profitOps.refresh') }}</button></div></header>
+      <header class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <component :is="embedded ? 'h2' : 'h1'" :id="headingId" class="font-semibold" :class="embedded ? 'text-lg' : 'text-2xl'">{{ t('profitOps.title') }}</component>
+          <p class="mt-2 text-sm text-gray-500">{{ t('profitOps.description') }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button v-if="!accountUsage" class="btn btn-secondary" data-testid="refresh-wallet" :disabled="loading" @click="load(true)">{{ t('profitOps.refreshWallet') }}</button>
+          <button class="btn btn-secondary" data-testid="refresh-operations" :disabled="loading" @click="load(false, true)">{{ t('profitOps.refresh') }}</button>
+        </div>
+      </header>
       <SmartOpsNav v-if="!embedded" />
       <UpstreamChannelManager v-if="!embedded" @changed="load"><ProfitProviders v-if="auth.isAdmin" @changed="load" /></UpstreamChannelManager>
       <p class="rounded-xl bg-primary-50 p-4 text-sm leading-6 dark:bg-dark-800">{{ t(accountUsage ? 'profitOps.accountUsageAttribution' : 'profitOps.attribution') }}</p>

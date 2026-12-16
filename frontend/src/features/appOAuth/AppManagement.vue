@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppEditor from './AppEditor.vue'
@@ -99,11 +99,14 @@ function revoke(g: Grant) {
 
 <template>
   <AppLayout>
-    <SmartOpsNav v-if="admin" />
     <section class="space-y-4 text-sm text-gray-900 dark:text-gray-100" :aria-busy="busy">
-      <header class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-xl font-semibold">{{ t(admin ? 'apps.title' : 'apps.grants') }}</h1>
-        <button v-if="admin" class="btn btn-primary gap-2" :disabled="busy" @click="edit()"><Icon name="plus" size="sm" />{{ t('apps.create') }}</button>
+      <SmartOpsPageHeader v-if="admin" :title="t('apps.title')" :description="t('apps.adminDescription')">
+        <template #actions>
+          <button class="btn btn-primary gap-2" :disabled="busy" @click="edit()"><Icon name="plus" size="sm" />{{ t('apps.create') }}</button>
+        </template>
+      </SmartOpsPageHeader>
+      <header v-else class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-xl font-semibold">{{ t('apps.grants') }}</h1>
       </header>
       <p v-if="error && !editing" role="alert" class="text-red-600">{{ error }}</p>
       <div v-if="admin" class="overflow-x-auto">

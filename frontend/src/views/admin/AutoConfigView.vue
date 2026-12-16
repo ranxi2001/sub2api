@@ -1,8 +1,7 @@
 <template>
   <AppLayout>
     <div class="space-y-5">
-      <header><h1 class="text-2xl font-semibold">{{ t('autoConfig.title') }}</h1><p class="mt-2 text-sm text-gray-500">{{ t('autoConfig.description') }}</p></header>
-      <SmartOpsNav />
+      <SmartOpsPageHeader :title="t('autoConfig.title')" :description="t('autoConfig.description')" />
       <p v-if="error" role="alert" class="rounded-xl bg-red-50 p-4 text-red-700 dark:bg-red-950/30 dark:text-red-300">{{ error }}</p>
       <p v-if="notice" role="status" class="text-emerald-600">{{ notice }}</p>
       <p v-if="loading">{{ t('common.loading') }}</p>
@@ -93,7 +92,7 @@
               <select id="initial-openai-ws-mode" v-model="draft.openai_ws_mode" data-testid="initial-ws-mode-select" class="input w-full">
                 <option v-for="mode in openAIWSModeOptions" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
               </select>
-              <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.ws.modeHint') }}</p>
+              <p class="text-xs leading-5 text-gray-500 [overflow-wrap:anywhere]">{{ t('autoConfig.ws.modeHint') }}</p>
               <p v-if="openAIWSModeHintKey" class="text-xs leading-5 text-gray-500">{{ t(openAIWSModeHintKey) }}</p>
             </fieldset>
             <fieldset v-if="draft.platform === 'openai'" class="space-y-2" data-testid="initial-ws-sse-acceleration">
@@ -163,7 +162,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import OAuthDegradationCard from '@/components/admin/operations/OAuthDegradationCard.vue'
 import OAuthAPIKeyDispositionCard from '@/components/admin/operations/OAuthAPIKeyDispositionCard.vue'
 import { oauthAPIKeyDispositionPayload, oauthAPIKeyDispositionError, type OAuthAPIKeyDispositionConfig } from '@/utils/oauthAPIKeyDisposition'

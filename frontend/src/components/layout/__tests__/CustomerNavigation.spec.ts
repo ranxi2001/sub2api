@@ -144,6 +144,16 @@ describe('customer navigation rendered behavior', () => {
     await flushPromises()
     expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
   })
+  it('keeps the QQ sidebar entry active on direct subpage visits and clears it when leaving', async () => {
+    fixture.auth.isAdmin = true
+    const router = await setup()
+    await router.push('/admin/qqbot/records')
+    await flushPromises()
+    expect(wrapper!.get('nav a.sidebar-link-active[aria-current="page"]').attributes('href')).toBe('/admin/qqbot/overview')
+    await router.push('/admin/lottery')
+    await flushPromises()
+    expect(wrapper!.get('nav a.sidebar-link-active').attributes('href')).toBe('/admin/lottery')
+  })
   it('groups load balancing and collaboration under smart ops and preserves simple mode', async () => {
     fixture.auth.isAdmin = true
     const router = await setup()

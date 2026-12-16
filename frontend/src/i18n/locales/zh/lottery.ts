@@ -51,6 +51,7 @@ export default {
   invite_visitSource: '邀请访问',
   invite_signupSource: '邀请注册',
   invite_rechargeSource: '受邀充值',
+  adminDescription: '配置奖池、奖品和抽奖规则，查看抽奖与发放记录。',
   adminTitle: '抽奖管理',
   choosePool: '选择奖池',
   textPrize: '心意好礼',

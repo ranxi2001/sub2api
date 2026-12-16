@@ -956,6 +956,7 @@ export default { qqbot: {
   "invalidTransferMax": "最大转账金额不能为负数。",
   "invalidTransferRange": "最大转账金额不能小于最小转账金额。",
 
+  "adminDescription": "管理机器人连接、群聊功能、成员绑定与活动奖励，查看运行记录。",
   "title": "QQ 机器人",
   "description": "群内聊天与生图免费，调用费用由站长配置的 API Key 承担。",
   "connection": "QQ 接入",

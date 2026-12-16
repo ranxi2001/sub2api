@@ -3,6 +3,11 @@ interface SidebarEntry {
   children?: SidebarEntry[]
 }
 
+// All QQ workspaces share a single entry in both the sidebar and the tab strip.
+export function smartOpsMenuPath(path: string): string {
+  return path.startsWith('/admin/qqbot/') ? '/admin/qqbot/overview' : path.replace(/\/$/, '')
+}
+
 // Apply presentation preferences after feature gates so showing an entry never
 // overrides its feature's enablement conditions. Other menu groups are untouched.
 export function filterSmartOpsSidebar<T extends SidebarEntry>(items: T[], hiddenPaths: readonly string[]): T[] {
