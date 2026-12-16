@@ -1862,6 +1862,21 @@ func (r *teamRepository) TransferOwnershipAtomic(ctx context.Context, teamID, cu
 	return updated, nil
 }
 
+// Apply the current grant rules even to pending invitations issued before
+// administrator invitations were limited to a specific recipient.
+func validateTeamInvitationGrant(inviterRole, role, inviteType string) error {
+	if inviterRole != service.TeamRoleOwner && inviterRole != service.TeamRoleAdmin {
+		return service.ErrTeamForbidden
+	}
+	if role != service.TeamRoleAdmin && role != service.TeamRoleMember {
+		return service.ErrTeamInvalidInput
+	}
+	if role == service.TeamRoleAdmin && (inviterRole != service.TeamRoleOwner || inviteType != service.TeamInviteTypeDirect) {
+		return service.ErrTeamForbidden
+	}
+	return nil
+}
+
 func (r *teamRepository) CreateInvitationAtomic(ctx context.Context, input service.TeamCreateInvitationInput) (*service.TeamInvitation, error) {
 	if r == nil || r.db == nil {
 		return nil, errors.New("team repository unavailable")
@@ -1899,18 +1914,8 @@ func (r *teamRepository) CreateInvitationAtomic(ctx context.Context, input servi
 	if inviterStatus != service.TeamMemberStatusActive {
 		return nil, service.ErrTeamNotMember
 	}
-	if inviterRole != service.TeamRoleOwner && inviterRole != service.TeamRoleAdmin {
-		return nil, service.ErrTeamForbidden
-	}
-	if input.Role != service.TeamRoleAdmin && input.Role != service.TeamRoleMember {
-		return nil, service.ErrTeamInvalidInput
-	}
-	if input.Role == service.TeamRoleAdmin && inviterRole != service.TeamRoleOwner {
-		return nil, service.ErrTeamForbidden
-	}
-
-	if input.Role == service.TeamRoleAdmin && input.InviteType != service.TeamInviteTypeDirect {
-		return nil, service.ErrTeamForbidden
+	if err := validateTeamInvitationGrant(inviterRole, input.Role, input.InviteType); err != nil {
+		return nil, err
 	}
 	if err := validateTeamGroupList(ctx, tx, input.AllowedGroupIDs); err != nil {
 		return nil, err
@@ -2312,10 +2317,7 @@ func (r *teamRepository) GetInvitationPreviewByTokenHash(ctx context.Context, to
 	case !inviterRole.Valid || !inviterStatus.Valid || inviterStatus.String != service.TeamMemberStatusActive:
 		p.Valid = false
 		p.InvalidReason = "INVITATION_REVOKED"
-	case p.Role == service.TeamRoleAdmin && inviterRole.String != service.TeamRoleOwner:
-		p.Valid = false
-		p.InvalidReason = "INVITATION_REVOKED"
-	case p.Role == service.TeamRoleMember && inviterRole.String != service.TeamRoleOwner && inviterRole.String != service.TeamRoleAdmin:
+	case validateTeamInvitationGrant(inviterRole.String, p.Role, p.InviteType) != nil:
 		p.Valid = false
 		p.InvalidReason = "INVITATION_REVOKED"
 	}
@@ -2452,19 +2454,7 @@ func (r *teamRepository) acceptInvitationAtomic(ctx context.Context, whereClause
 		}
 		return nil, fmt.Errorf("verify inviter membership on accept: %w", err)
 	}
-	if inviterStatus != service.TeamMemberStatusActive {
-		return nil, service.ErrTeamInvitationInvalid
-	}
-	switch role {
-	case service.TeamRoleAdmin:
-		if inviterRole != service.TeamRoleOwner {
-			return nil, service.ErrTeamInvitationInvalid
-		}
-	case service.TeamRoleMember:
-		if inviterRole != service.TeamRoleOwner && inviterRole != service.TeamRoleAdmin {
-			return nil, service.ErrTeamInvitationInvalid
-		}
-	default:
+	if inviterStatus != service.TeamMemberStatusActive || validateTeamInvitationGrant(inviterRole, role, inviteType) != nil {
 		return nil, service.ErrTeamInvitationInvalid
 	}
 

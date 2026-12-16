@@ -5,9 +5,11 @@ package repository
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/csv"
 	"io/fs"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -18,8 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestTeamWorkspaceUpgradePreservesLegacyData(t *testing.T) {
-	ctx := t.Context()
+func newLegacyTeamDatabase(t *testing.T) *sql.DB {
+	t.Helper()
 	db := newMigrationCheckDatabase(t)
 	// Start with the embedded schema before team policies. Seed real rows so
 	// the backfill and the defaults get exercised on upgrade and on restart.
@@ -34,7 +36,57 @@ func TestTeamWorkspaceUpgradePreservesLegacyData(t *testing.T) {
 		require.NoError(t, err)
 		base[name] = &fstest.MapFile{Data: data}
 	}
-	require.NoError(t, applyMigrationsFS(ctx, db, base))
+	require.NoError(t, applyMigrationsFS(t.Context(), db, base))
+	return db
+}
+
+func TestTeamWorkspaceUpgradeRejectsSharedAdminInvitation(t *testing.T) {
+	ctx := t.Context()
+	db := newLegacyTeamDatabase(t)
+	var owner, guest, team int64
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO users(email,password_hash)
+		VALUES ('owner@invites.invalid','fixture') RETURNING id`).Scan(&owner))
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO users(email,password_hash)
+		VALUES ('guest@invites.invalid','fixture') RETURNING id`).Scan(&guest))
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO teams(name,owner_user_id)
+		VALUES ('Legacy invites',$1) RETURNING id`, owner).Scan(&team))
+	_, err := db.ExecContext(ctx, `INSERT INTO team_members(team_id,user_id,role) VALUES ($1,$2,'owner')`, team, owner)
+	require.NoError(t, err)
+	link, direct := strings.Repeat("b", 64), strings.Repeat("c", 64)
+	_, err = db.ExecContext(ctx, `INSERT INTO team_invitations(team_id,inviter_user_id,invite_type,role,
+		token_hash,token_prefix,expires_at,invitee_user_id) VALUES
+		($1,$2,'link','admin',$3,'old-link',now()+interval '1 day',NULL),
+		($1,$2,'direct','admin',$4,'old-direct',now()+interval '1 day',$5)`, team, owner, link, direct, guest)
+	require.NoError(t, err)
+	require.NoError(t, ApplyMigrations(ctx, db))
+
+	repo := NewTeamRepository(db)
+	for _, viewer := range []int64{0, guest} {
+		preview, err := repo.GetInvitationPreviewByTokenHash(ctx, link, viewer)
+		require.NoError(t, err)
+		require.False(t, preview.Valid, "shared admin invitation for viewer %d", viewer)
+		require.Equal(t, "INVITATION_REVOKED", preview.InvalidReason)
+	}
+	_, err = repo.AcceptInvitationByTokenHashAtomic(ctx, link, guest)
+	require.ErrorIs(t, err, service.ErrTeamInvitationInvalid)
+	var used, members int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT used_count,
+		(SELECT count(*) FROM team_members WHERE team_id=$1 AND user_id=$2)
+		FROM team_invitations WHERE token_hash=$3`, team, guest, link).Scan(&used, &members))
+	require.Zero(t, used)
+	require.Zero(t, members)
+
+	preview, err := repo.GetInvitationPreviewByTokenHash(ctx, direct, guest)
+	require.NoError(t, err)
+	require.True(t, preview.Valid)
+	member, err := repo.AcceptInvitationByTokenHashAtomic(ctx, direct, guest)
+	require.NoError(t, err)
+	require.Equal(t, service.TeamRoleAdmin, member.Role)
+}
+
+func TestTeamWorkspaceUpgradePreservesLegacyData(t *testing.T) {
+	ctx := t.Context()
+	db := newLegacyTeamDatabase(t)
 	var owner, peer, team int64
 	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO users(email,password_hash)
 		VALUES ('owner@upgrade.invalid','fixture') RETURNING id`).Scan(&owner))
@@ -42,7 +94,7 @@ func TestTeamWorkspaceUpgradePreservesLegacyData(t *testing.T) {
 		VALUES ('member@upgrade.invalid','fixture') RETURNING id`).Scan(&peer))
 	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO teams(name,owner_user_id,status,balance,frozen_balance)
 		VALUES ('Legacy',$1,'disabled',17.25,3.50) RETURNING id`, owner).Scan(&team))
-	_, err = db.ExecContext(ctx, `INSERT INTO team_members(team_id,user_id,quota_limit,quota_used)
+	_, err := db.ExecContext(ctx, `INSERT INTO team_members(team_id,user_id,quota_limit,quota_used)
 		VALUES ($1,$2,100,12.50)`, team, peer)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO team_invitations(team_id,inviter_user_id,invite_type,token_hash,
