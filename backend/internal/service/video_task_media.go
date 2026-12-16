@@ -21,12 +21,13 @@ type videoTaskReadContextKey struct{}
 type videoTaskOwnerRouteKey struct{}
 type videoTaskOwnerRoute struct {
 	userID, keyID int64
+	taskID        string
 	groupID       *int64
 	platform      string
 }
 
 func WithVideoTaskOwnerRoute(ctx context.Context, task *VideoTask) context.Context {
-	return context.WithValue(ctx, videoTaskOwnerRouteKey{}, videoTaskOwnerRoute{task.UserID, task.APIKeyID, task.GroupID, task.Platform})
+	return context.WithValue(ctx, videoTaskOwnerRouteKey{}, videoTaskOwnerRoute{task.UserID, task.APIKeyID, task.TaskID, task.GroupID, task.Platform})
 }
 
 func VideoTaskOwnerRoute(ctx context.Context, key *APIKey) (*int64, string, bool) {
@@ -170,4 +171,13 @@ func VideoTaskMediaType(header string, body []byte) string {
 		return "video/webm"
 	}
 	return ""
+}
+
+// VideoPanelTaskID comes only from the authenticated history reader.
+func VideoPanelTaskID(ctx context.Context, key *APIKey) string {
+	if _, _, ok := VideoTaskOwnerRoute(ctx, key); !ok {
+		return ""
+	}
+	route, _ := ctx.Value(videoTaskOwnerRouteKey{}).(videoTaskOwnerRoute)
+	return route.taskID
 }

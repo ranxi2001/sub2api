@@ -19,12 +19,18 @@ func NewVideoTaskRepository(db *sql.DB) service.VideoTaskRepository {
 }
 
 func (r *videoTaskRepository) Create(ctx context.Context, task *service.VideoTask) error {
+	return insertVideoTask(ctx, r.db, task)
+}
+
+func insertVideoTask(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, task *service.VideoTask) error {
 	if task == nil || task.UserID <= 0 || task.APIKeyID <= 0 || task.TaskID == "" {
 		return errors.New("invalid video task owner")
 	}
 	// Retried observation writes never replace ownership, original creation time
 	// or request metadata. This does not initiate or retry upstream generation.
-	_, err := r.db.ExecContext(ctx, `INSERT INTO video_tasks
+	_, err := db.ExecContext(ctx, `INSERT INTO video_tasks
 		(id,user_id,api_key_id,account_id,task_id,model,protocol,endpoint,status,prompt_summary,
 		 requested_resolution,requested_duration_seconds,created_at,group_id,platform)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'submitted',$9,$10,$11,$12,$13,$14)
@@ -38,18 +44,22 @@ const videoTaskSafeKeyName = `COALESCE(CASE WHEN k.key<>'' THEN replace(k.name,k
 const videoTaskColumns = `t.id,t.user_id,t.api_key_id,t.account_id,t.task_id,t.model,t.protocol,t.endpoint,
 	t.status,t.prompt_summary,t.requested_resolution,t.requested_duration_seconds,t.created_at,` + videoTaskSafeKeyName + `,
 	t.refreshed_at,t.completed_at,t.refresh_error,t.outputs,t.output_count,t.observed_resolution,t.video_duration_seconds,
-	q.wallet_debit::text,t.group_id,t.platform`
+	q.wallet_debit::text,t.group_id,t.platform,COALESCE(v.state,''),
+	v.amount::text,
+	CASE WHEN v.state='refunded' THEN v.amount END::text`
 const videoTaskFrom = ` FROM video_tasks t LEFT JOIN api_keys k ON k.id=t.api_key_id AND k.user_id=t.user_id
+	LEFT JOIN video_precharges v ON v.task_uuid=t.id AND v.user_id=t.user_id AND v.api_key_id=t.api_key_id
 	LEFT JOIN usage_billing_quotes q ON q.api_key_id=t.api_key_id AND q.debited_user_id=t.user_id AND q.wallet_debit>0
 	AND q.request_id=CASE WHEN t.task_id LIKE 'grok-video:%' THEN t.task_id ELSE 'grok-video:'||t.task_id END`
 
 func scanVideoTask(row interface{ Scan(...any) error }) (*service.VideoTask, error) {
 	task := service.VideoTask{SettlementStatus: "unknown", RefundStatus: "unknown"}
+	var state string
 	var outputs []byte
 	err := row.Scan(&task.ID, &task.UserID, &task.APIKeyID, &task.AccountID, &task.TaskID, &task.Model,
 		&task.Protocol, &task.Endpoint, &task.Status, &task.PromptSummary, &task.RequestedResolution,
 		&task.RequestedDurationSeconds, &task.CreatedAt, &task.APIKeyName, &task.RefreshedAt, &task.FirstObservedTerminalAt,
-		&task.RefreshError, &outputs, &task.OutputCount, &task.Resolution, &task.VideoDurationSeconds, &task.ActualCost, &task.GroupID, &task.Platform)
+		&task.RefreshError, &outputs, &task.OutputCount, &task.Resolution, &task.VideoDurationSeconds, &task.ActualCost, &task.GroupID, &task.Platform, &state, &task.PrechargedAmount, &task.RefundAmount)
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +74,22 @@ func scanVideoTask(row interface{ Scan(...any) error }) (*service.VideoTask, err
 		task.PromptSummary = &summary
 	}
 	if task.ActualCost != nil {
+		task.SettlementStatus = "settled"
+	}
+	switch state {
+	case "reserved", "sending", "submitted":
+		task.SettlementStatus = "precharged"
+	case "review":
+		task.SettlementStatus = "review"
+	case "capture":
+		task.SettlementStatus = "settling"
+	case "refund":
+		task.SettlementStatus = "precharged"
+		task.RefundStatus = "pending"
+	case "refunded":
+		task.SettlementStatus = "released"
+		task.RefundStatus = "refunded"
+	case "settled":
 		task.SettlementStatus = "settled"
 	}
 	// The legacy completed_at column records our first terminal observation,

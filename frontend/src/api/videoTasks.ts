@@ -21,6 +21,8 @@ export interface VideoTask {
   generation_duration_ms: number | null
   video_duration_seconds: number | null
   actual_cost: string | null
+  precharged_amount?: string
+  refund_amount?: string
   settlement_status: string
   refund_status: string
   refresh_error: string

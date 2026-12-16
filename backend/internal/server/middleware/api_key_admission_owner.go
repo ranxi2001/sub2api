@@ -134,7 +134,7 @@ func newAPIKeyAuthRevalidator(lookup func(context.Context, string) (*service.API
 		if latest.Status == service.StatusAPIKeyExpired || latest.IsExpired() {
 			return 0, service.NewAPIKeyQueueAuthRejected(service.ErrAPIKeyExpired)
 		}
-		if latest.Status == service.StatusAPIKeyQuotaExhausted || latest.IsQuotaExhausted() {
+		if _, paid := ctx.Value(prepaidVideoRead{}).(*service.VideoPrecharge); !paid && (latest.Status == service.StatusAPIKeyQuotaExhausted || latest.IsQuotaExhausted()) {
 			return 0, service.NewAPIKeyQueueAuthRejected(service.ErrAPIKeyQuotaExhausted)
 		}
 		if latest.User == nil || !latest.User.IsActive() {

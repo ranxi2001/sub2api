@@ -37,6 +37,8 @@ type VideoTask struct {
 	RefreshedAt              *time.Time        `json:"refreshed_at"`
 	FirstObservedTerminalAt  *time.Time        `json:"-"`
 	RefreshError             string            `json:"refresh_error"`
+	PrechargedAmount         *string           `json:"precharged_amount,omitempty"`
+	RefundAmount             *string           `json:"refund_amount,omitempty"`
 	Outputs                  []VideoTaskOutput `json:"outputs"`
 }
 
