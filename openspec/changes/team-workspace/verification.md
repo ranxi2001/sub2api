@@ -1,6 +1,6 @@
 # 团队工作台交付说明
 
-代码基线为 Sub2API v2.29.5，提交 `7a6600958`。本次范围对应原方案 A、B 两期，并补上调用明细和钱包流水 CSV。合入前已对齐 `production` 的 `938ce4969`，未连接生产数据库或发布版本。进度见 [实施计划](tasks.md)。
+最初以 Sub2API v2.29.5（`7a6600958`）为基线，提交前基于 `production`（`938ce4969`）复审。本次范围对应原方案 A、B 两期，并补上调用明细和钱包流水 CSV。未连接生产数据库或发布版本。进度见 [实施计划](tasks.md)。
 
 ## 页面走查
 
@@ -43,7 +43,7 @@
 
 ## 本地验证记录
 
-2026-12-16（北京时间）在 Windows 本地完成以下定向回归。测试数据全部来自隔离环境或模拟接口，未跑仓库所有套件。
+2026-12-16（北京时间）在 Windows 本地完成以下首轮定向回归。测试数据全部来自隔离环境或模拟接口。后续复测覆盖部分相同用例，各轮计数不相加。
 
 | 范围 | 实测结果 | 重点 |
 | --- | --- | --- |
@@ -61,6 +61,15 @@
 
 本轮复跑 13 个测试文件的 97 项用例，ESLint、类型检查、前端和 Go 嵌入构建通过。浏览器使用模拟接口，检查了 1360、390、360 和 320 像素宽度下的团队导航，以及个人仪表盘、使用记录、账单之间的跳转。模拟兑换后顶栏和账单余额同步，关闭支付后不显示充值入口，仪表盘消费摘要出错后可重试。本轮用例和前表部分重叠。
 
+### 对齐 production 后的复审
+
+- 将迁移编号顺延至 424–428，保留上游 422、423 的迁移内容和校验和。新请求锁定团队后再次检查成员及密钥的分组权限。普通请求、批量图片和视频预扣按数据库定点金额共同判断额度。已有冻结仍可结算或退还。
+- 调用明细和 CSV 在同一只读快照中检查当前成员权限并查询数据。离队后旧筛选条件失效。登录与注册回跳只携带邀请路径，舍弃来源参数和片段。
+- 站点管理员可见五类新功能提示。同一功能在不同入口共享关闭状态，按当前浏览器和管理员账号保存。普通团队用户不显示这些提示。
+- 22 项 Go 顶层单测及 29 个文件的 408 项前端用例通过。47 个前端源文件 ESLint、34 个 Go 文件格式检查、Wire 生成、类型检查、前端生产构建和 Go 嵌入构建通过。
+- 16 项 PostgreSQL 集成测试通过，包括 8 项团队工作台、3 项原有团队结算及 5 项视频预扣回归。升级测试在迁移 423 后写入历史数据，再执行两次完整迁移和校验，确认平台禁用、钱包余额及冻结、原额度和已接受邀请均保留。
+- 复跑 15 条浏览器流程和 4 种宽度的侧栏布局，补测带来源参数的邀请登录与注册，以及站点管理员关闭提示后刷新。浏览器使用真实前端构建和模拟 API。
+
 ### 复跑主要检查
 
 从 worktree 根目录运行以下 PowerShell 命令。前端使用 pnpm 9.15.9。数据库测试使用隔离 PostgreSQL 19 和 miniredis，复跑前仅在测试进程中设置 `CI=true`、`SUB2API_TEST_POSTGRES_DSN` 和 `SUB2API_TEST_REDIS_URL`，使用可重建的专用测试实例。禁止指向生产库。浏览器走查可按上方角色表复核，临时截图脚本未随仓库提交。
@@ -68,21 +77,21 @@
 ```powershell
 Push-Location frontend
 pnpm.cmd install --frozen-lockfile --ignore-scripts
-pnpm.cmd exec vitest run src/components/teams src/utils/__tests__/teamPolicy.spec.ts src/i18n/__tests__/localeKeyCompleteness.spec.ts --maxWorkers=3 --minWorkers=1 src/utils/__tests__/teamBudget.spec.ts src/utils/__tests__/teamWorkspace.spec.ts src/components/common/__tests__/BaseDialog src/components/keys/__tests__/UseKeyModal.spec.ts src/views/auth/__tests__/RegisterView.spec.ts src/views/auth/__tests__/LoginView.spec.ts src/views/auth/__tests__/EmailVerifyView.spec.ts src/views/user/__tests__/KeysView.spec.ts src/views/user/__tests__/UsageView.spec.ts
-pnpm.cmd exec vitest run src/components/layout/__tests__ src/composables/__tests__/useCustomerSummary.spec.ts src/components/teams src/i18n/__tests__/localeKeyCompleteness.spec.ts src/views/user/__tests__/BillingView.spec.ts --maxWorkers=3 --minWorkers=1
-$files = git ls-files -mo --exclude-standard -- 'src/*.ts' 'src/*.vue' | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+pnpm.cmd exec vitest run src/components/layout/__tests__ src/components/common/__tests__/NewFeatureBadge.spec.ts src/stores/__tests__/newFeatureNotices.spec.ts src/composables/__tests__/useCustomerSummary.spec.ts src/components/teams src/i18n/__tests__/localeKeyCompleteness.spec.ts src/views/user/__tests__/BillingView.spec.ts src/utils/__tests__/teamPolicy.spec.ts src/utils/__tests__/teamBudget.spec.ts src/utils/__tests__/teamWorkspace.spec.ts src/components/common/__tests__/BaseDialog src/components/keys/__tests__/UseKeyModal.spec.ts src/views/auth/__tests__/RegisterView.spec.ts src/views/auth/__tests__/LoginView.spec.ts src/views/auth/__tests__/EmailVerifyView.spec.ts src/views/user/__tests__/KeysView.spec.ts src/views/user/__tests__/UsageView.spec.ts --maxWorkers=2 --minWorkers=1
+$files = git diff --name-only --relative --diff-filter=ACMRT origin/production...HEAD -- 'src/*.ts' 'src/*.vue'
 if ($files) { pnpm.cmd exec eslint $files }
 pnpm.cmd run build
 Pop-Location
 
 Push-Location backend
-$goFiles = git ls-files -mo --exclude-standard -- '*.go'
+$goFiles = git diff --name-only --relative --diff-filter=ACMRT origin/production...HEAD -- '*.go'
 if ($goFiles) { gofmt -l $goFiles }
-go test -tags unit -p 2 ./internal/service ./internal/handler ./internal/repository -run '^(TestTeam|TestCompanyTeam)' -count=1 -v
-go test -tags integration -p 3 ./internal/repository -run '^(TestTeamWorkspace|TestCompanyTeam)' -count=1 -v
+go generate ./cmd/server
+go test -tags unit -p 2 ./internal/service ./internal/handler ./internal/repository ./internal/server/routes ./internal/handler/dto -run '^(TestTeam|TestCompanyTeam|TestBatchImageTeam|TestAPIKey.*Team|TestVideoPrecharge|TestEmailQueue)' -count=1 -v
+go test -tags integration -p 2 ./internal/repository -run '^(TestTeamWorkspace|TestCompanyTeam|TestVideoPrecharge|TestVideoAbandoned|TestVideoPlatformQuota|TestVideoConcurrent)' -count=1 -v
 go build -p 3 -tags embed -o "$env:TEMP\kiana-team-server.exe" ./cmd/server
 Pop-Location
-git diff --check
+git diff --check origin/production...HEAD
 ```
 
-上述文件筛选适用于本次未提交的工作区。提交后请改用相对基线的变更列表。前端构建提示浏览器兼容数据较旧、Node DEP0190 弃用及部分包超过 500 kB，均未阻断构建。团队工作台页面分包约 136 kB，gzip 后约 34 kB。
+文件筛选以本地 `origin/production` 与当前分支的共同祖先为基准。前端构建提示浏览器兼容数据较旧、Node DEP0190 弃用及部分包超过 500 kB，均未阻断构建。团队工作台页面分包约 137 kB，gzip 后约 34 kB。
