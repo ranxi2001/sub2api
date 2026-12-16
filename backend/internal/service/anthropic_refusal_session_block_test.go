@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -119,6 +120,80 @@ func TestAnthropicRefusalFingerprintFallbackExactRetryOnly(t *testing.T) {
 	other := `{"model":"claude-opus-5-5","messages":[{"role":"user","content":"new"}]}`
 	c3, _ := newRefusalTestCtx(483, nil, other)
 	require.Empty(t, svc.FindAnthropicRefusalSessionBlocked(context.Background(), 483, c3, []byte(other)))
+}
+
+func TestAnthropicRefusalFingerprintSeparatesModelsAndUsers(t *testing.T) {
+	svc, _ := newRefusalBlockService(true)
+	const body = `{"model":"claude-sonnet-4-5","metadata":{"user_id":"alice"},"messages":[{"role":"user","content":"hi"}]}`
+	ctx := context.Background()
+	request, _ := newRefusalTestCtx(483, nil, body)
+	svc.MarkAnthropicRefusalSessionBlocked(ctx, 483, request, []byte(body))
+	require.NotEmpty(t, svc.FindAnthropicRefusalSessionBlocked(ctx, 483, request, []byte(body)))
+	for _, other := range []string{
+		strings.Replace(body, "claude-sonnet-4-5", "claude-opus-4-5", 1),
+		strings.Replace(body, "alice", "bob", 1),
+	} {
+		retry, _ := newRefusalTestCtx(483, nil, other)
+		require.Empty(t, svc.FindAnthropicRefusalSessionBlocked(ctx, 483, retry, []byte(other)))
+	}
+}
+
+func TestAnthropicRefusalUsesInboundIdentityAfterOAuthRewrite(t *testing.T) {
+	svc, _ := newRefusalBlockService(true)
+	ctx := context.Background()
+	const inbound = `{"model":"claude-opus-5-5","messages":[{"role":"user","content":"hi"}]}`
+	request, _ := newRefusalTestCtx(483, nil, inbound)
+	svc.BindAnthropicRefusalSession(ctx, request, []byte(inbound))
+	svc.BindAnthropicRefusalSession(ctx, request, []byte(refusalBody))
+	account := &Account{Platform: PlatformAnthropic, Type: AccountTypeOAuth}
+	require.True(t, svc.interceptAnthropicRefusalSessionBlocked(ctx, request, account, refusal403Resp(), []byte(refusalBody)))
+	retry, _ := newRefusalTestCtx(483, nil, inbound)
+	require.NotEmpty(t, svc.FindAnthropicRefusalSessionBlocked(ctx, 483, retry, []byte(inbound)))
+	injected, _ := newRefusalTestCtx(483, nil, refusalBody)
+	require.Empty(t, svc.FindAnthropicRefusalSessionBlocked(ctx, 483, injected, []byte(refusalBody)))
+}
+
+type refusalContextCache struct {
+	*comboCacheAndStore
+	writeErr error
+	deadline time.Time
+}
+
+func (cache *refusalContextCache) SetCyberSessionBlocked(ctx context.Context, scope string, keys []string, ttl time.Duration) error {
+	cache.writeErr = ctx.Err()
+	cache.deadline, _ = ctx.Deadline()
+	return cache.comboCacheAndStore.SetCyberSessionBlocked(ctx, scope, keys, ttl)
+}
+
+func TestAnthropicRefusalWriteSurvivesClientCancellation(t *testing.T) {
+	svc, store := newRefusalBlockService(true)
+	cache := &refusalContextCache{comboCacheAndStore: store}
+	svc.cache = cache
+	request, _ := newRefusalTestCtx(483, nil, refusalBody)
+	ctx, cancel := context.WithCancel(request.Request.Context())
+	cancel()
+	start := time.Now()
+	require.True(t, svc.interceptAnthropicRefusalSessionBlocked(ctx, request, &Account{Platform: PlatformAnthropic}, refusal403Resp(), []byte(refusalBody)))
+	require.NotEmpty(t, store.store.blocked)
+	require.NoError(t, cache.writeErr)
+	require.False(t, cache.deadline.Before(start.Add(500*time.Millisecond)))
+	require.False(t, cache.deadline.After(time.Now().Add(500*time.Millisecond)))
+}
+
+func TestAnthropicRefusalCyberAllowlistSkipsReadsAndWrites(t *testing.T) {
+	svc, cache := newRefusalBlockService(true)
+	svc.settingService.settingRepo.(*fakeSettingRepo).vals[SettingKeyCyberPolicyUserAllowlist] = "42"
+	ctx := context.Background()
+	request, rec := newRefusalTestCtx(483, nil, refusalBody)
+	request.Set("api_key", &APIKey{ID: 483, UserID: 42})
+	require.True(t, svc.interceptAnthropicRefusalSessionBlocked(ctx, request, &Account{Platform: PlatformAnthropic}, refusal403Resp(), []byte(refusalBody)))
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Empty(t, cache.store.blocked)
+	other, _ := newRefusalTestCtx(483, nil, refusalBody)
+	svc.MarkAnthropicRefusalSessionBlocked(ctx, 483, other, []byte(refusalBody))
+	require.NotEmpty(t, cache.store.blocked)
+	require.Empty(t, svc.FindAnthropicRefusalSessionBlocked(ctx, 483, request, []byte(refusalBody)))
+	require.Zero(t, cache.store.findCalls)
 }
 
 func TestIsAnthropicRefusalSessionBlocked(t *testing.T) {

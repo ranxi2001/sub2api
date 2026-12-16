@@ -78,33 +78,49 @@ func anthropicRefusalBlockKey(apiKeyID int64, kind, value string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// anthropicRefusalFingerprintKey 是无会话身份时的回退键：与 cyber 指纹
-// 同一字段子集，但命名空间独立。只命中内容完全相同的重试。
 func anthropicRefusalFingerprintKey(apiKeyID int64, body []byte) string {
 	if apiKeyID <= 0 || len(body) == 0 {
 		return ""
 	}
-	var normalized strings.Builder
-	for _, field := range cyberRequestFingerprintFields {
-		value := gjson.GetBytes(body, field)
-		if !value.Exists() {
-			continue
-		}
-		_, _ = normalized.WriteString(field)
-		_ = normalized.WriteByte('=')
-		_, _ = normalized.WriteString(value.Raw)
-		_ = normalized.WriteByte('\n')
+	digest := sha256.New()
+	_, _ = io.WriteString(digest, "anthropic-refusal-fingerprint:v2|api_key="+strconv.FormatInt(apiKeyID, 10)+"|")
+	_, _ = digest.Write(body)
+	return hex.EncodeToString(digest.Sum(nil))
+}
+
+type anthropicRefusalSession struct {
+	apiKeyID int64
+	keys     []string
+}
+
+const anthropicRefusalSessionContextKey = "anthropic_refusal_session"
+
+func (s *GatewayService) BindAnthropicRefusalSession(ctx context.Context, c *gin.Context, body []byte) {
+	if c == nil {
+		return
 	}
-	if normalized.Len() == 0 {
-		return ""
+	if _, bound := c.Get(anthropicRefusalSessionContextKey); bound {
+		return
 	}
-	sum := sha256.Sum256([]byte("anthropic-refusal-fingerprint:v1|api_key=" + strconv.FormatInt(apiKeyID, 10) + "|" + normalized.String()))
-	return hex.EncodeToString(sum[:])
+	if enabled, _ := s.refusalSessionBlockRuntime(ctx); !enabled {
+		return
+	}
+	apiKeyID := getAPIKeyIDFromContext(c)
+	c.Set(anthropicRefusalSessionContextKey, anthropicRefusalSession{
+		apiKeyID: apiKeyID,
+		keys:     anthropicRefusalBlockKeys(apiKeyID, c, body),
+	})
 }
 
 func anthropicRefusalBlockKeys(apiKeyID int64, c *gin.Context, body []byte) []string {
 	if apiKeyID <= 0 {
 		return nil
+	}
+	if c != nil {
+		value, _ := c.Get(anthropicRefusalSessionContextKey)
+		if session, ok := value.(anthropicRefusalSession); ok && session.apiKeyID == apiKeyID {
+			return session.keys
+		}
 	}
 	if kind, value := anthropicSessionIdentity(c, body); value != "" {
 		return []string{anthropicRefusalBlockKey(apiKeyID, kind, value)}
@@ -133,11 +149,19 @@ func (s *GatewayService) refusalSessionBlockRuntime(ctx context.Context) (bool, 
 	return s.settingService.GetCyberSessionBlockRuntime(ctx)
 }
 
+func (s *GatewayService) anthropicRefusalLogOnly(ctx context.Context, c *gin.Context) bool {
+	if c == nil {
+		return false
+	}
+	apiKey := getAPIKeyFromContext(c)
+	return apiKey != nil && s.settingService.IsCyberPolicyUserAllowlisted(ctx, apiKey.UserID)
+}
+
 // FindAnthropicRefusalSessionBlocked 在准入阶段检查会话是否已被屏蔽。
 // 开关关闭、存储不可用或查询失败时 fail-open 返回 ""。
 func (s *GatewayService) FindAnthropicRefusalSessionBlocked(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte) string {
 	enabled, _ := s.refusalSessionBlockRuntime(ctx)
-	if !enabled {
+	if !enabled || s.anthropicRefusalLogOnly(ctx, c) {
 		return ""
 	}
 	keys := anthropicRefusalBlockKeys(apiKeyID, c, body)
@@ -159,7 +183,7 @@ func (s *GatewayService) FindAnthropicRefusalSessionBlocked(ctx context.Context,
 // MarkAnthropicRefusalSessionBlocked 记录会话屏蔽（TTL 用 cyber setting）。
 func (s *GatewayService) MarkAnthropicRefusalSessionBlocked(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte) {
 	enabled, ttl := s.refusalSessionBlockRuntime(ctx)
-	if !enabled {
+	if !enabled || s.anthropicRefusalLogOnly(ctx, c) {
 		return
 	}
 	keys := anthropicRefusalBlockKeys(apiKeyID, c, body)
@@ -170,7 +194,9 @@ func (s *GatewayService) MarkAnthropicRefusalSessionBlocked(ctx context.Context,
 	if store == nil {
 		return
 	}
-	if err := store.SetCyberSessionBlocked(ctx, "", keys, ttl); err != nil {
+	blockCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if err := store.SetCyberSessionBlocked(blockCtx, "", keys, ttl); err != nil {
 		logger.LegacyPrintf("service.gateway", "anthropic refusal session block write failed: err=%v", err)
 	}
 }
@@ -204,8 +230,6 @@ func WriteAnthropicRefusalSessionBlocked(c *gin.Context) {
 // 策略前拦截会话封禁 403：记录屏蔽、写出清晰错误、返回 true 使调用方
 // 以 ErrAnthropicRefusalSessionBlocked 终止（不重试、不换号、不计账号
 // 错误）。开关关闭时不拦截，保持原有 403 处理路径。
-// requestBody 是客户端原始请求体，用于会话身份/指纹计算——必须与准入
-// 阶段看到的 body 一致，否则指纹键对不上。
 func (s *GatewayService) interceptAnthropicRefusalSessionBlocked(ctx context.Context, c *gin.Context, account *Account, resp *http.Response, requestBody []byte) bool {
 	if account == nil || account.Platform != PlatformAnthropic || resp == nil || resp.Body == nil ||
 		resp.StatusCode != http.StatusForbidden {

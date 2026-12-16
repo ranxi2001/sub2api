@@ -169,6 +169,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if err := rejectGeminiAccountOnAnthropicChain(account); err != nil {
 		return nil, err
 	}
+	s.BindAnthropicRefusalSession(ctx, c, parsed.Body.Bytes())
 	if account.IsAnthropicPayloadPassthroughEnabled() {
 		// Authentication, group admission and moderation above still apply. Body
 		// preparation, model aliases and emulation belong only to compatibility mode.
