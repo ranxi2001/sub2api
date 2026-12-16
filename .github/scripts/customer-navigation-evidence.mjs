@@ -49,17 +49,12 @@ try {
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'No page overflow')
     if(mode==='after') {
      assert.equal(await page.locator('[data-customer-section]').count(),4)
-     await page.getByTestId('sidebar-today-cost').filter({hasText:'1.25'}).waitFor()
-     assert((await page.getByTestId('sidebar-balance').innerText()).includes('12.50'))
-     assert.equal(await page.evaluate(()=>window.__summaryRequests),1)
-     await page.evaluate(()=>window.__summaryFailure=true)
-     await page.getByTestId('customer-sidebar-summary').getByRole('button').click()
-     await page.getByTestId('customer-sidebar-summary').getByRole('status').waitFor()
-     assert((await page.getByTestId('sidebar-today-cost').innerText()).includes('1.25'))
-     await shot('summary-stale-failure')
-     await page.evaluate(()=>window.__summaryFailure=false)
-     await page.getByTestId('customer-sidebar-summary').getByRole('button').click()
-     await page.getByTestId('customer-sidebar-summary').getByRole('status').waitFor({state:'detached'})
+     assert.equal(await page.getByTestId('customer-sidebar-summary').count(),0)
+     assert.equal(await page.evaluate(()=>window.__summaryRequests ?? 0),0)
+     for(const path of ['/usage','/purchase','/billing']) {
+      assert.equal(await page.locator(`aside a[href="${path}"]`).count(),1)
+      assert.equal(await page.locator(`aside nav a[href="${path}"]`).count(),1)
+     }
      const section=page.locator('[data-customer-section="support"]'), toggle=section.locator('button').first()
      await toggle.click();assert.equal(await toggle.getAttribute('aria-expanded'),'false')
      await page.evaluate(()=>window.__nav.router.push('/support-tickets/42'))
@@ -86,7 +81,7 @@ try {
      await page.evaluate(()=>window.__nav.auth.user.role='observer')
      await page.waitForFunction(()=>!document.querySelector('[data-customer-section]'))
      assert.equal(await page.locator('[aria-haspopup="dialog"]').count(),0)
-     manifest.scenarios.push({...scenario,mode,checks:['shared-summary','unknown-and-stale-regression-in-vitest','summary-retry','sections','deep-link-reveal','nested-active','keyboard-search-enter','escape','mobile-close','feature-flags-and-search','collapsed-label','simple-mode','observer-isolation','no-overflow']})
+     manifest.scenarios.push({...scenario,mode,checks:['no-sidebar-summary','single-navigation-links','sections','deep-link-reveal','nested-active','keyboard-search-enter','escape','mobile-close','feature-flags-and-search','collapsed-label','simple-mode','observer-isolation','no-overflow']})
     } else manifest.scenarios.push({...scenario,mode,checks:['original-flat-sidebar','no-overflow']})
     await context.close()
    }

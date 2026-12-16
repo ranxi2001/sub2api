@@ -74,7 +74,7 @@ try {
           manifest.images.push({ file, sha })
         }
         if (phase === 'after') {
-          const summary = page.getByTestId('customer-sidebar-summary')
+          const nav = page.locator('aside nav')
           const openSidebar = async () => {
             if (width < 1024) await page.getByRole('button', { name: lang === 'zh' ? '切换菜单' : 'Toggle menu', exact: true }).click()
           }
@@ -82,12 +82,13 @@ try {
           const file = `${phase}-${name}-sidebar.png`
           await page.screenshot({ path: join(output, file), fullPage: true, animations: 'disabled' })
           manifest.images.push({ file, sha })
-          assert(await summary.evaluate(el => el.scrollWidth <= el.clientWidth), 'Long balance must fit summary')
-          await summary.locator('a[href="/usage"]').click()
+          assert.equal(await page.getByTestId('customer-sidebar-summary').count(), 0)
+          assert(await nav.evaluate(el => el.scrollWidth <= el.clientWidth), 'Sidebar navigation must fit')
+          await nav.locator('a[href="/usage"]').click()
           await page.waitForURL('**/usage')
           await page.waitForLoadState('networkidle')
           await openSidebar()
-          await summary.locator('a[href="/billing"]').click()
+          await nav.locator('a[href="/billing"]').click()
           await page.waitForURL('**/billing')
           await page.getByTestId('billing-redeem').click()
           await page.waitForURL('**/billing?tab=redeem')
@@ -106,10 +107,11 @@ try {
             await page.goto('http://127.0.0.1:4196/dashboard', { waitUntil: 'networkidle' })
             failSummary = true
             await page.locator('.signal-refresh').click()
-            await summary.locator('[role="status"]').waitFor()
+            const summaryError = page.getByTestId('summary-error')
+            await summaryError.waitFor()
             failSummary = false
-            await summary.locator('button').click()
-            await summary.locator('[role="status"]').waitFor({ state: 'detached' })
+            await summaryError.getByRole('button').click()
+            await summaryError.waitFor({ state: 'detached' })
           }
         }
         await context.close()

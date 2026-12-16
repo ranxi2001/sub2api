@@ -191,18 +191,6 @@ export default {
 
   // Navigation
   nav: {
-    customerSummary: {
-      knownDayBoundary: 'Calendar day · {timezone} {offset}',
-      title: 'Account summary',
-      balance: 'Balance',
-      today: 'Used today',
-      usage: 'Usage',
-      dayBoundary: 'Calendar day in server statistics timezone (zone not returned)',
-      updated: 'Summary updated {time}',
-      notLoaded: 'Summary not loaded',
-      refresh: 'Refresh spending summary',
-      stale: 'Showing the last successful snapshot; refresh pending.',
-    },
     customerWorkspace: 'Workspace',
     customerTools: 'Connect & tools',
     customerAccount: 'Top-up & billing',
