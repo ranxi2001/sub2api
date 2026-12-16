@@ -244,11 +244,17 @@ matches the catalog. Approved retired names require a root-owned
 cannot undo a database migration. Debian-family enrolled nodes can install
 missing PyYAML, psycopg2 and redis-cli distribution packages during worker sync.
 
-Rolling upgrades run an all-node schema preview before preparing artifacts. When
-pending migrations exist, the operator must confirm a completed preview whose
-node selection includes every enrolled node. The root-owned inventory also
-defaults `migration_write_enabled` to false; an administrator must explicitly
-enable it before migration writes are accepted. The controller then applies the
+Rolling upgrades run an all-node schema preview before preparing artifacts. The
+root-owned inventory defaults `migration_write_enabled` to false; an
+administrator must explicitly enable it before migration writes are accepted.
+With it enabled, that setting is the standing authorization: an upgrade (or
+force upgrade) task without a preview reference previews inline, applies any
+pending migrations automatically, and continues the rollout — no manual preview
+or per-task opt-in is needed, though a release with pending migrations still
+requires every enrolled node to be selected. With it disabled, pending
+migrations keep the explicit path: the operator must confirm a completed
+preview whose node selection includes every enrolled node and opt in per task.
+Either way the controller applies the
 preview-bound plan on the single full node and verifies the resulting journal and
 guard manifest on every enrolled node before staging application binaries. Unknown
 or altered migration history stops the task without applying migrations. Migration

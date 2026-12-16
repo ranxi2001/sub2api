@@ -141,6 +141,55 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(task['schema_plan']['pending'], [])
         self.assertEqual(task['schema_plan']['applied'], plan['pending'])
 
+    def auto_upgrade_fixture(self, pending, kind='upgrade', write_enabled=True):
+        self.cfg.update(worker_transport='bundled', migration_write_enabled=write_enabled)
+        self.c.bundle = {'commit': 'c'*40}
+        task, events, _, base, catalog = self.upgrade_fixture(kind=kind, node_ids=['a', 'b', 'c'])
+        plan = {'fingerprint': 'f'*64, 'commit': 'b'*40, 'database': 'd'*64, 'pending': pending}
+        applied = {'value': False}
+        def remote(n, action, args=None):
+            if action.startswith('schema_'):
+                events.append((n, action))
+                if action == 'schema_preview':
+                    return {**plan, 'pending': [] if applied['value'] else plan['pending'], 'replica': False}
+                if action == 'schema_apply':
+                    self.assertEqual(args['fingerprint'], plan['fingerprint'])
+                    applied['value'] = True
+                    return {**plan, 'pending': [], 'applied': plan['pending']}
+                return dict(plan, pending=[], replica=False)
+            return base(n, action, args)
+        self.c.remote = remote
+        with patch('controller.release', side_effect=catalog):
+            self.c.perform(task)
+        return task, events
+
+    def test_upgrade_auto_applies_pending_migrations_without_preview_task(self):
+        task, events = self.auto_upgrade_fixture(['422.sql', '423.sql'])
+        self.assertEqual(task['state'], 'complete', task)
+        self.assertTrue(task['auto_apply_migrations'])
+        self.assertNotIn('preview_id', task)
+        writes = [(n, a) for n, a in events if a != 'snapshot']
+        self.assertLess(writes.index(('a', 'schema_apply')), writes.index(('b', 'stage')))
+        self.assertEqual(task['schema_plan']['pending'], [])
+        self.assertEqual(task['schema_plan']['applied'], ['422.sql', '423.sql'])
+
+    def test_force_upgrade_auto_applies_pending_migrations_without_preview_task(self):
+        task, events = self.auto_upgrade_fixture(['422.sql'], kind='force_upgrade')
+        self.assertEqual(task['state'], 'complete', task)
+        self.assertIn(('a', 'schema_apply'), events)
+
+    def test_upgrade_auto_preview_without_pending_skips_schema_write(self):
+        task, events = self.auto_upgrade_fixture([])
+        self.assertEqual(task['state'], 'complete', task)
+        self.assertTrue(task['auto_apply_migrations'])
+        self.assertFalse(any(action == 'schema_apply' for _, action in events))
+
+    def test_upgrade_without_write_flag_still_requires_explicit_preview(self):
+        task, events = self.auto_upgrade_fixture(['422.sql'], write_enabled=False)
+        self.assertEqual(task['state'], 'failed')
+        self.assertEqual(task['error'], 'schema_preview_required')
+        self.assertFalse(any(action in ('schema_apply', 'stage') for _, action in events))
+
     def test_pending_schema_plan_is_revalidated_before_first_drain(self):
         self.cfg['worker_transport'] = 'bundled'
         self.cfg['migration_write_enabled'] = True

@@ -75,7 +75,7 @@
           </div>
           <div v-if="state.worker_management && version" class="space-y-2">
             <button class="btn btn-secondary" :disabled="busy" @click="ask('schema_preview', allNodeIds)">{{ t('loadBalancer.checkDatabase') }}</button>
-            <p v-if="supportsDrainOptions && state.worker_management && (!schemaPreview || (schemaPreview.schema_plan?.pending.length && new Set(schemaPreview.node_ids).size !== allNodeIds.length))" role="alert" class="text-sm text-amber-700">{{ t('loadBalancer.checkAllNodesForUpgrade') }}</p>
+            <p v-if="supportsDrainOptions && state.worker_management && !autoMigrations && (!schemaPreview || (schemaPreview.schema_plan?.pending.length && new Set(schemaPreview.node_ids).size !== allNodeIds.length))" role="alert" class="text-sm text-amber-700">{{ t('loadBalancer.checkAllNodesForUpgrade') }}</p>
             <div v-if="schemaPreview?.schema_plan" class="text-sm">
               <p>{{ t(schemaPreview.schema_plan.pending.length ? 'loadBalancer.pendingSchema' : 'loadBalancer.databaseReady', { count: schemaPreview.schema_plan.pending.length }) }}</p>
               <ul v-if="schemaPreview.schema_plan.pending.length" class="my-2 list-inside list-disc"><li v-for="file in schemaPreview.schema_plan.pending" :key="file">{{ file }}</li></ul>
@@ -132,10 +132,10 @@
         </section>
       </template>
       <BaseDialog :show="!!confirmation" :title="t('loadBalancer.confirmTitle')" @close="confirmation = null">
-        <p v-if="confirmation?.apply_migrations" role="alert" class="mb-3 text-sm text-amber-700 dark:text-amber-300">{{ t('loadBalancer.upgradeSchemaWarning') }}</p><p v-if="confirmation?.apply_migrations && confirmation.preview_id" class="mb-3 break-all text-xs">{{ t('loadBalancer.pendingSchema', { count: schemaPreview?.schema_plan?.pending.length ?? 0 }) }} <code>{{ schemaPreview?.schema_plan?.pending.join(', ') }}</code></p>
+        <p v-if="autoMigrations && ['upgrade', 'force_upgrade'].includes(confirmation?.kind || '')" role="alert" class="mb-3 text-sm text-amber-700 dark:text-amber-300">{{ t('loadBalancer.autoApplyMigrations') }}</p><p v-if="confirmation?.apply_migrations" role="alert" class="mb-3 text-sm text-amber-700 dark:text-amber-300">{{ t('loadBalancer.upgradeSchemaWarning') }}</p><p v-if="confirmation?.apply_migrations && confirmation.preview_id" class="mb-3 break-all text-xs">{{ t('loadBalancer.pendingSchema', { count: schemaPreview?.schema_plan?.pending.length ?? 0 }) }} <code>{{ schemaPreview?.schema_plan?.pending.join(', ') }}</code></p>
         <p v-if="['upgrade', 'schema_apply'].includes(confirmation?.kind || '') && supportsDrainOptions && state?.worker_management && (previewNeedsMigrations || confirmation?.kind === 'schema_apply') && state.migration_write_enabled !== true" role="alert" class="mb-3 text-sm text-amber-700">{{ t('loadBalancer.migrationWriteDisabled') }}</p>
-        <label v-if="['upgrade', 'schema_apply'].includes(confirmation?.kind || '') && supportsDrainOptions && state?.worker_management && (previewNeedsMigrations || confirmation?.kind === 'schema_apply') && state.migration_write_enabled === true" class="mb-3 flex items-start gap-2 text-sm"><input :checked="confirmation?.apply_migrations === true" @change="setMigrationAuthorization" data-testid="authorize-migration-write" type="checkbox" /><span>{{ t('loadBalancer.authorizeMigrationWrite') }}</span></label>
-        <p class="text-sm">{{ confirmation ? t('loadBalancer.confirmAction', { action: t('loadBalancer.actions.'+confirmation.kind), nodes: confirmation.node_ids.map(id => state?.nodes.find(n => n.id === id)?.name || id).join(', '), version: confirmation.version || '' }) : '' }}</p><p v-if="confirmation?.kind === 'schema_apply'" role="alert" class="mt-3 text-sm text-amber-700">{{ t('loadBalancer.schemaWarning') }}</p><p v-if="confirmation?.kind === 'sync_workers'" class="mt-3 text-sm">{{ t('loadBalancer.syncHint') }}</p><p v-if="confirmation?.kind === 'force_upgrade'" role="alert" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ t('loadBalancer.forceUpgradeWarning') }}</p><p class="mt-3 text-sm text-gray-500">{{ t('loadBalancer.confirmHint') }}</p><template #footer><button class="btn btn-secondary" :disabled="sending" @click="confirmation = null">{{ t('loadBalancer.close') }}</button><button class="btn btn-primary" :disabled="sending || (['upgrade', 'schema_apply'].includes(confirmation?.kind || '') && supportsDrainOptions && state?.worker_management && (previewNeedsMigrations || confirmation?.kind === 'schema_apply') && confirmation?.apply_migrations !== true)" @click="submit">{{ t('loadBalancer.confirm') }}</button></template>
+        <label v-if="(confirmation?.kind === 'schema_apply' || (confirmation?.kind === 'upgrade' && !autoMigrations)) && supportsDrainOptions && state?.worker_management && (previewNeedsMigrations || confirmation?.kind === 'schema_apply') && state.migration_write_enabled === true" class="mb-3 flex items-start gap-2 text-sm"><input :checked="confirmation?.apply_migrations === true" @change="setMigrationAuthorization" data-testid="authorize-migration-write" type="checkbox" /><span>{{ t('loadBalancer.authorizeMigrationWrite') }}</span></label>
+        <p class="text-sm">{{ confirmation ? t('loadBalancer.confirmAction', { action: t('loadBalancer.actions.'+confirmation.kind), nodes: confirmation.node_ids.map(id => state?.nodes.find(n => n.id === id)?.name || id).join(', '), version: confirmation.version || '' }) : '' }}</p><p v-if="confirmation?.kind === 'schema_apply'" role="alert" class="mt-3 text-sm text-amber-700">{{ t('loadBalancer.schemaWarning') }}</p><p v-if="confirmation?.kind === 'sync_workers'" class="mt-3 text-sm">{{ t('loadBalancer.syncHint') }}</p><p v-if="confirmation?.kind === 'force_upgrade'" role="alert" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ t('loadBalancer.forceUpgradeWarning') }}</p><p class="mt-3 text-sm text-gray-500">{{ t('loadBalancer.confirmHint') }}</p><template #footer><button class="btn btn-secondary" :disabled="sending" @click="confirmation = null">{{ t('loadBalancer.close') }}</button><button class="btn btn-primary" :disabled="sending || ((confirmation?.kind === 'schema_apply' || (confirmation?.kind === 'upgrade' && !autoMigrations)) && supportsDrainOptions && state?.worker_management && (previewNeedsMigrations || confirmation?.kind === 'schema_apply') && confirmation?.apply_migrations !== true)" @click="submit">{{ t('loadBalancer.confirm') }}</button></template>
       </BaseDialog>
       <BaseDialog :show="!!forceDrainTask" :title="t('loadBalancer.forceDrainTitle')" @close="forceDrainTask = null">
         <p class="text-sm" role="alert">{{ t('loadBalancer.forceDrainWarning', { node: nodeName(forceDrainTask?.node_id || '') }) }}</p>
@@ -175,12 +175,18 @@ const workerVersion = ref('')
 const allNodeIds = computed(() => state.value?.nodes.map(n => n.id) || [])
 const confirmation = ref<ClusterTaskInput | null>(null)
 const pendingMigrationsWithoutOptIn = computed(() => supportsDrainOptions.value && state.value?.worker_management &&
-  (!schemaPreview.value || (schemaPreview.value.schema_plan?.pending.length &&
+  (autoMigrations.value
+    ? (previewNeedsMigrations.value && (selection.value.length !== allNodeIds.value.length || allNodeIds.value.some(id => !selection.value.includes(id))))
+    : (!schemaPreview.value || (schemaPreview.value.schema_plan?.pending.length &&
     (schemaPreview.value.schema_plan.preview_match === false || new Set(schemaPreview.value.node_ids).size !== allNodeIds.value.length ||
      state.value.migration_write_enabled !== true ||
      allNodeIds.value.some(id => !schemaPreview.value!.node_ids.includes(id)) ||
-     selection.value.length !== allNodeIds.value.length || allNodeIds.value.some(id => !selection.value.includes(id))))))
+     selection.value.length !== allNodeIds.value.length || allNodeIds.value.some(id => !selection.value.includes(id)))))))
 const previewNeedsMigrations = computed(() => !!schemaPreview.value?.schema_plan?.pending.length)
+// migration_write_enabled is the standing site authorization: upgrades then
+// preview inline in the controller and apply pending migrations automatically,
+// so no manual preview or per-task checkbox is required.
+const autoMigrations = computed(() => !!state.value?.worker_management && state.value.migration_write_enabled === true)
 const activeDrain = computed(() => state.value?.tasks.find(task => task.drain_progress && ['draining', 'drain_timeout_waiting'].includes(task.state)))
 const terminal = new Set(['complete', 'failed', 'cancelled', 'interrupted'])
 const selectionInitialized = ref(false)
@@ -251,7 +257,7 @@ function ask(kind: TaskKind, ids: string[]) {
     if (!validTimeout.value) return
     request.drain_timeout_seconds = drainTimeout.value
   }
-  if (supportsDrainOptions.value && state.value?.worker_management && kind === 'upgrade') {
+  if (supportsDrainOptions.value && state.value?.worker_management && kind === 'upgrade' && !autoMigrations.value) {
     if (!schemaPreview.value || new Set(schemaPreview.value.node_ids).size !== allNodeIds.value.length ||
         allNodeIds.value.some(id => !schemaPreview.value!.node_ids.includes(id))) {
       error.value = t('loadBalancer.checkAllNodesForUpgrade')

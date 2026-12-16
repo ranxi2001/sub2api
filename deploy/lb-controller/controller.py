@@ -273,13 +273,24 @@ class Controller:
             current = value
         return current
 
+    def auto_migration_enabled(self):
+        # Site config is the standing authorization: with bundled workers and
+        # migration_write_enabled, an upgrade task that carries no explicit
+        # preview/apply opt-in previews inline and applies pending release
+        # migrations itself. Without the flag nothing here writes the schema.
+        return (self.cfg.get('worker_transport') == 'bundled' and bool(self.bundle) and
+                self.cfg.get('migration_write_enabled') is True)
+
     def commit_migrations(self, task):
         plan = task.get('migration_upgrade_plan')
-        preview = self.task(task.get('preview_id', ''))
-        if (not plan or not preview or preview['kind'] != 'schema_preview' or
-                preview['state'] != 'complete' or preview.get('schema_plan') != plan or
-                set(preview['node_ids']) != set(self.nodes)):
+        if not plan:
             raise RuntimeError('schema_preview_changed')
+        if not task.get('auto_apply_migrations'):
+            preview = self.task(task.get('preview_id', ''))
+            if (not preview or preview['kind'] != 'schema_preview' or
+                    preview['state'] != 'complete' or preview.get('schema_plan') != plan or
+                    set(preview['node_ids']) != set(self.nodes)):
+                raise RuntimeError('schema_preview_changed')
         if self.cfg.get('migration_write_enabled') is not True:
             raise RuntimeError('schema_write_not_authorized')
         observed_plan = self.preview_upgrade_schema(task, plan)
@@ -735,22 +746,37 @@ class Controller:
                 target = release(task['version'])
                 task['target_commit'] = target['commit']
                 self.save(task)
-                migration_preview = None
                 if self.cfg.get('worker_transport') == 'bundled':
-                    migration_preview = self.task(task.get('preview_id', '')) if task.get('preview_id') else None
-                    if (not migration_preview or migration_preview['kind'] != 'schema_preview' or
-                            migration_preview['state'] != 'complete' or
-                            set(migration_preview['node_ids']) != set(self.nodes) or
-                            migration_preview.get('version') != task['version']):
+                    if task.get('preview_id'):
+                        migration_preview = self.task(task['preview_id'])
+                        if (not migration_preview or migration_preview['kind'] != 'schema_preview' or
+                                migration_preview['state'] != 'complete' or
+                                set(migration_preview['node_ids']) != set(self.nodes) or
+                                migration_preview.get('version') != task['version']):
+                            raise RuntimeError('schema_preview_required')
+                        task['schema_plan'] = migration_preview['schema_plan']
+                    elif self.auto_migration_enabled() and not task.get('apply_migrations'):
+                        plan = self.preview_upgrade_schema(task, None)
+                        if plan is None:
+                            task['state'] = 'cancelled'
+                            return
+                        task['schema_plan'] = plan
+                        task['auto_apply_migrations'] = True
+                        if plan['pending']:
+                            # Standing site authorization replaces the per-task
+                            # opt-in; commit_migrations still re-previews and
+                            # requires fingerprint/commit/database/pending to
+                            # match this plan before writing.
+                            task['apply_migrations'] = True
+                    else:
                         raise RuntimeError('schema_preview_required')
-                    task['schema_plan'] = migration_preview['schema_plan']
                     if task['schema_plan']['commit'] != target['commit']:
                         raise RuntimeError('schema_preview_changed')
                     if task['schema_plan']['pending'] and not task.get('apply_migrations'):
                         raise RuntimeError('pending_release_migrations')
                     if task['schema_plan']['pending'] and set(task['node_ids']) != set(self.nodes):
                         raise RuntimeError('all_enrolled_nodes_required')
-                    if task.get('apply_migrations') and not task['schema_plan']['pending']:
+                    if task.get('apply_migrations') and not task['schema_plan']['pending'] and not task.get('auto_apply_migrations'):
                         raise RuntimeError('schema_preview_changed')
                 self.save(task)
                 for n in ids:
@@ -782,11 +808,16 @@ class Controller:
                 if task['state'] == 'cancelled':
                     return
                 if self.cfg.get('worker_transport') == 'bundled':
-                    preview = self.task(task.get('preview_id', '')) if task.get('preview_id') else None
-                    if (not preview or preview['kind'] != 'schema_preview' or preview['state'] != 'complete' or
-                            set(preview['node_ids']) != set(self.nodes) or preview.get('version') != task['version']):
+                    if task.get('preview_id'):
+                        preview = self.task(task['preview_id'])
+                        if (not preview or preview['kind'] != 'schema_preview' or preview['state'] != 'complete' or
+                                set(preview['node_ids']) != set(self.nodes) or preview.get('version') != task['version']):
+                            raise RuntimeError('schema_preview_required')
+                        plan = preview['schema_plan']
+                    elif task.get('auto_apply_migrations') and task.get('schema_plan'):
+                        plan = task['schema_plan']
+                    else:
                         raise RuntimeError('schema_preview_required')
-                    plan = preview['schema_plan']
                     if plan.get('commit') != task['target_commit']:
                         raise RuntimeError('schema_preview_changed')
                     task['schema_plan'] = plan
@@ -814,6 +845,15 @@ class Controller:
                             if task['state'] == 'cancelled':
                                 return
                             task.pop('schema_in_progress', None)
+            elif is_upgrade and task.get('auto_apply_migrations') and task.get('apply_migrations'):
+                task['migration_upgrade_plan'] = task['schema_plan']
+                task['migration_upgrade_in_progress'] = True
+                task['migration_applied_primary'] = next(n for n in self.nodes if self.nodes[n]['role'] == 'full')
+                self.save(task)
+                task['state'] = 'applying_schema'
+                if not self.commit_migrations(task):
+                    return
+            if packages:
                 for n, package in packages.items():
                     if self.cancelled(task):
                         task['state'] = 'cancelled'
