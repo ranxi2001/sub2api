@@ -2,6 +2,7 @@ package routes
 
 import (
 	"errors"
+	"context"
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -82,7 +84,11 @@ func RegisterGatewayRoutes(
 	}
 
 	endpointNorm := handler.InboundEndpointMiddleware()
-	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver, h.Gateway.GeminiResponsesContinuationOwner)
+	var videoReadEnabled func(context.Context, *service.APIKey) bool
+	if h != nil && h.OpenAIGateway != nil {
+		videoReadEnabled = h.OpenAIGateway.IsVideoReadBridgeEnabledForAPIKey
+	}
+	compositeTarget := compositeTargetPlatformMiddlewareWithContinuations(compositeResolver, videoReadEnabled, h.Gateway.GeminiResponsesContinuationOwner)
 	compositeGeminiTarget := compositeGeminiTargetPlatformMiddleware(compositeResolver)
 
 	// 未分组 Key 拦截中间件（按协议格式区分错误响应）
@@ -480,11 +486,29 @@ func RegisterGatewayRoutes(
 		gateway.POST("/tools/ocr", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "ocr") }))
 		gateway.POST("/tools/asr", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "asr") }))
 		gateway.POST("/tools/tts", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "tts") }))
-		gateway.POST("/files", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_create") }))
+		useVideoFiles := func(c *gin.Context) bool {
+			apiKey, _ := middleware.GetAPIKeyFromContext(c)
+			return videoReadEnabled != nil && !service.IsDeepseekFilesAnthropicRequest(c) && videoReadEnabled(c.Request.Context(), apiKey)
+		}
+		createFile := deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_create") })
+		gateway.POST("/files", func(c *gin.Context) {
+			if useVideoFiles(c) {
+				h.OpenAIGateway.UploadVideoFile(c)
+				return
+			}
+			createFile(c)
+		})
 		gateway.GET("/files", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_list") }))
 		gateway.GET("/files/:file_id", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_get/"+c.Param("file_id")) }))
 		gateway.GET("/files/:file_id/content", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_content/"+c.Param("file_id")) }))
-		gateway.DELETE("/files/:file_id", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_delete/"+c.Param("file_id")) }))
+		deleteFile := deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_delete/"+c.Param("file_id")) })
+		gateway.DELETE("/files/:file_id", func(c *gin.Context) {
+			if openaivideo.IsStagedFileID(c.Param("file_id")) && useVideoFiles(c) {
+				h.OpenAIGateway.DeleteVideoFile(c)
+				return
+			}
+			deleteFile(c)
+		})
 	}
 
 	// Gemini 原生 API 兼容层（Gemini SDK/CLI 直连）
@@ -539,6 +563,8 @@ func RegisterGatewayRoutes(
 	}
 	rootRoute(http.MethodPost, "/responses", bodyLimit, responsesHandler)
 	rootRoute(http.MethodPost, "/responses/*subpath", bodyLimit, guardResponsesSubpath(responsesHandler))
+	rootRoute(http.MethodPost, "/files", bodyLimit, h.OpenAIGateway.UploadVideoFile)
+	rootRoute(http.MethodDelete, "/files/:file_id", bodyLimit, h.OpenAIGateway.DeleteVideoFile)
 	rootRoute(http.MethodPost, "/alpha/search", textBodyLimit, h.OpenAIGateway.AlphaSearch)
 	rootRoute(http.MethodGet, "/responses", bodyLimit, func(c *gin.Context) {
 		h.OpenAIGateway.ResponsesWebSocket(c)
@@ -830,7 +856,18 @@ func dispatchOpenAICompatibleCountTokens(c *gin.Context, compatibleHandler, grok
 	genericHandler(c)
 }
 
-func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver, geminiOwner ...func(*gin.Context, string) (int64, error)) gin.HandlerFunc {
+func compositeTargetPlatformMiddleware(
+	resolver *service.CompositeRouteResolver,
+	videoReadEnabled ...func(context.Context, *service.APIKey) bool,
+) gin.HandlerFunc {
+	var isVideoReadEnabled func(context.Context, *service.APIKey) bool
+	if len(videoReadEnabled) > 0 {
+		isVideoReadEnabled = videoReadEnabled[0]
+	}
+	return compositeTargetPlatformMiddlewareWithContinuations(resolver, isVideoReadEnabled)
+}
+
+func compositeTargetPlatformMiddlewareWithContinuations(resolver *service.CompositeRouteResolver, isVideoReadEnabled func(context.Context, *service.APIKey) bool, geminiOwner ...func(*gin.Context, string) (int64, error)) gin.HandlerFunc {
 	if resolver == nil {
 		resolver = service.NewCompositeRouteResolver(nil)
 	}
@@ -843,7 +880,7 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver,
 			c.Next()
 			return
 		}
-		if c.Request == nil || c.Request.Method == http.MethodGet {
+		if c.Request == nil || c.Request.Method == http.MethodGet || c.Request.Method == http.MethodDelete || c.FullPath() == "/v1/files" || c.FullPath() == "/files" {
 			done()
 			c.Next()
 			return
@@ -945,6 +982,14 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver,
 				decision.CandidatePlatforms = openAICompatibleCandidatePlatforms(decision.CandidatePlatforms)
 				if len(decision.CandidatePlatforms) == 0 {
 					writeCompositeRouteAdmissionError(c, http.StatusBadRequest, fmt.Sprintf("Model %q has no OpenAI-compatible account in this composite group to support /responses/input_tokens", model))
+					return
+				}
+			} else if isVideoReadEnabled != nil && isCompositePoolResponsesVideoRead(c, decision, body) && isVideoReadEnabled(c.Request.Context(), apiKey) {
+				// 服务端 video_read 桥接仅支持直连 OpenAI OAuth 账号：跨族候选池收窄到 openai，
+				// 避免落入通用网关或其他不具备服务端视频抽帧能力的平台。
+				decision.CandidatePlatforms = openAIOnlyCandidatePlatforms(decision.CandidatePlatforms)
+				if len(decision.CandidatePlatforms) == 0 {
+					writeCompositeRouteAdmissionError(c, http.StatusBadRequest, fmt.Sprintf("Model %q has no OpenAI account in this composite group to support video_read", model))
 					return
 				}
 			}
@@ -1101,6 +1146,34 @@ func isCompositePoolResponsesInputTokens(c *gin.Context, decision service.Compos
 		return false
 	}
 	return service.IsOpenAIResponsesInputTokensRequestPath(c)
+}
+
+func isCompositePoolResponsesVideoRead(c *gin.Context, decision service.CompositeRouteDecision, body []byte) bool {
+	if c == nil || c.Request == nil || c.Request.URL == nil {
+		return false
+	}
+	if strings.TrimSpace(decision.TargetPlatform) != "" || len(decision.CandidatePlatforms) == 0 {
+		return false
+	}
+	path := strings.TrimRight(c.Request.URL.Path, "/")
+	if path != "/v1/responses" && path != "/responses" && path != "/backend-api/codex/responses" {
+		return false
+	}
+	if !openaivideo.MayContainVideoReference(body) {
+		return false
+	}
+	_, matched, _ := openaivideo.Reference(body)
+	return matched
+}
+
+func openAIOnlyCandidatePlatforms(candidates []string) []string {
+	out := make([]string, 0, 1)
+	for _, platform := range candidates {
+		if platform == service.PlatformOpenAI {
+			out = append(out, platform)
+		}
+	}
+	return out
 }
 
 // openAICompatibleCandidatePlatforms 返回候选平台中经 OpenAI 网关转发的平台（保持顺序）。
