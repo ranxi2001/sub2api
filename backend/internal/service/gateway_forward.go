@@ -540,6 +540,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		if s.interceptAnthropicContextRejection(c, account, resp) {
 			return nil, errGatewayContextRejection
 		}
+		if s.interceptAnthropicRefusalSessionBlocked(ctx, c, account, resp, body) {
+			return nil, ErrAnthropicRefusalSessionBlocked
+		}
 
 		if resp.StatusCode == http.StatusUnauthorized && !retriedRotatedToken &&
 			attempt < maxRetryAttempts && time.Since(retryStart) < maxRetryElapsed {
@@ -834,6 +837,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	}
 	if s.interceptAnthropicContextRejection(c, account, resp) {
 		return nil, errGatewayContextRejection
+	}
+	if s.interceptAnthropicRefusalSessionBlocked(ctx, c, account, resp, body) {
+		return nil, ErrAnthropicRefusalSessionBlocked
 	}
 	if resp == nil || resp.Body == nil {
 		return nil, errors.New("upstream request failed: empty response")

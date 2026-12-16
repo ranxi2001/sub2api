@@ -109,6 +109,9 @@ func (s *GatewayService) forwardAnthropicAPIKeyCompatibilityWithInput(
 		if isAnthropicRequestTooLarge(account, resp) {
 			return handleAnthropicRequestTooLarge(c, resp)
 		}
+		if s.interceptAnthropicRefusalSessionBlocked(ctx, c, account, resp, input.Body) {
+			return nil, ErrAnthropicRefusalSessionBlocked
+		}
 
 		if resp.StatusCode == http.StatusBadRequest && aiwanwuThinkingRoute(account, input.RequestModel) {
 			body, readErr := s.readUpstreamErrorBody(resp)

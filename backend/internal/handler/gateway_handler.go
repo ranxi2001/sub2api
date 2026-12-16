@@ -265,6 +265,14 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		return
 	}
 
+	// 会话拒答封禁屏蔽：上游已封禁该会话时本地直接拒绝，
+	// 不选号、不打上游，避免旧 session 重试反复产生上游费用。
+	if h.gatewayService.FindAnthropicRefusalSessionBlocked(c.Request.Context(), apiKey.ID, c, body) != "" {
+		reqLog.Info("gateway.anthropic_refusal_session_blocked_local_reject", zap.String("model", reqModel))
+		service.WriteAnthropicRefusalSessionBlocked(c)
+		return
+	}
+
 	// Track if we've started streaming (for error handling)
 	streamStarted := false
 
