@@ -6,9 +6,13 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -59,6 +63,64 @@ func TestTeamUsageExportHTTP(t *testing.T) {
 		require.Equal(t, code, w.Code, query)
 		require.Empty(t, w.Header().Get("Content-Disposition"))
 		require.Contains(t, w.Header().Get("Content-Type"), "application/json")
+	}
+}
+
+type interruptedTeamExportRepo struct {
+	workspaceUsageRepo
+}
+
+// A row larger than the CSV and HTTP buffers commits the response before the
+// simulated cursor failure. A recorder alone cannot detect a truncated stream.
+func (*interruptedTeamExportRepo) WalkTeamUsage(_ context.Context, team, _ int64, _ service.TeamUsageFilter, visit func(service.TeamUsageLog) error) error {
+	if err := visit(service.TeamUsageLog{TeamID: team, Model: strings.Repeat("model", 4096)}); err != nil {
+		return err
+	}
+	return errors.New("usage cursor failed")
+}
+
+func (*interruptedTeamExportRepo) WalkTeamLedger(_ context.Context, team, _ int64, visit func(service.TeamWalletLedgerEntry) error) error {
+	if err := visit(service.TeamWalletLedgerEntry{TeamID: team, Note: strings.Repeat("note", 4096)}); err != nil {
+		return err
+	}
+	return errors.New("ledger cursor failed")
+}
+
+func TestTeamCSVInterruptedDownload(t *testing.T) {
+	h := NewTeamHandler(service.NewTeamService(&interruptedTeamExportRepo{}, nil, nil, nil), nil, nil, nil)
+	router := gin.New()
+	router.Use(middleware.Recovery(), func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 11})
+	})
+	router.GET("/teams/:id/usage", h.GetTeamUsage)
+	router.GET("/teams/:id/wallet/ledger", h.ListWalletLedger)
+	for _, protocol := range []string{"HTTP/1.1", "HTTP/2.0"} {
+		t.Run(protocol, func(t *testing.T) {
+			server := httptest.NewUnstartedServer(router)
+			server.EnableHTTP2 = protocol == "HTTP/2.0"
+			server.StartTLS()
+			defer server.Close()
+			client := server.Client()
+			client.Timeout = 5 * time.Second
+			for _, path := range []string{"usage", "wallet/ledger"} {
+				t.Run(path, func(t *testing.T) {
+					resp, err := client.Get(server.URL + "/teams/7/" + path + "?format=csv")
+					require.NoError(t, err)
+					defer func() { _ = resp.Body.Close() }()
+					require.Equal(t, protocol, resp.Proto)
+					require.Equal(t, http.StatusOK, resp.StatusCode)
+					require.Contains(t, resp.Header.Get("Content-Type"), "text/csv")
+					body, err := io.ReadAll(resp.Body)
+					require.Error(t, err, "a partial CSV must never end with a successful EOF")
+					require.NotErrorIs(t, err, context.DeadlineExceeded)
+					if !server.EnableHTTP2 {
+						require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+						require.Contains(t, string(body), "time_utc")
+					}
+					require.NotContains(t, string(body), "cursor failed")
+				})
+			}
+		})
 	}
 }
 
