@@ -56,6 +56,7 @@ describe('site load balancer', () => {
   })
   it('submits a bounded per-upgrade drain timeout', async () => {
     const state = data(); state.worker_management = true; state.migration_write_enabled = true; state.drain_timeout_seconds = 600
+    state.supports_inline_migration_preview = true
     state.tasks = [{ id:'preview', kind:'schema_preview', node_ids:['a','b'], version:'2.1.0', state:'complete', cancel_requested:false, created_at:1, updated_at:1, schema_plan:{pending:['sample.sql']}, steps:[] }]
     vi.mocked(getClusterState).mockResolvedValue(state)
     const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
@@ -77,6 +78,7 @@ describe('site load balancer', () => {
   })
   it('requires an explicit confirmation for the standalone migration action', async () => {
     const state = data(); state.worker_management = true; state.migration_write_enabled = true; state.drain_timeout_seconds = 300
+    state.supports_inline_migration_preview = true
     state.tasks = [{ id:'preview', kind:'schema_preview', node_ids:['a','b'], version:'2.1.0', state:'complete', cancel_requested:false, created_at:1, updated_at:1, schema_plan:{pending:['sample.sql']}, steps:[] }]
     vi.mocked(getClusterState).mockResolvedValue(state)
     const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
@@ -101,6 +103,7 @@ describe('site load balancer', () => {
   })
   it('auto mode needs no preview, but known pending migrations still require every node', async () => {
     const state = data(); state.worker_management = true; state.migration_write_enabled = true; state.drain_timeout_seconds = 300
+    state.supports_inline_migration_preview = true
     vi.mocked(getClusterState).mockResolvedValue(state)
     const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
     expect(page.text()).not.toContain('loadBalancer.checkAllNodesForUpgrade')
@@ -120,6 +123,31 @@ describe('site load balancer', () => {
     const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
     expect(page.text()).toContain('loadBalancer.checkAllNodesForUpgrade')
     expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeDefined()
+  })
+  it('keeps per-task confirmation when a legacy controller only reports write permission', async () => {
+    const state = data(); state.worker_management = true; state.migration_write_enabled = true; state.drain_timeout_seconds = 300
+    state.tasks = [{ id:'preview', kind:'schema_preview', node_ids:['a','b'], version:'2.1.0', state:'complete', cancel_requested:false, created_at:1, updated_at:1, schema_plan:{pending:['sample.sql']}, steps:[] }]
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    await button(page, 'loadBalancer.startUpgrade').trigger('click')
+    expect(page.text()).not.toContain('loadBalancer.autoApplyMigrations')
+    expect(button(page, 'loadBalancer.confirm').attributes('disabled')).toBeDefined()
+    await page.get('[data-testid="authorize-migration-write"]').setValue(true)
+    await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({ kind:'upgrade', preview_id:'preview', apply_migrations:true }))
+  })
+  it('binds clean read-only upgrades to the preview, but never offers this request to an old controller', async () => {
+    const state = data(); state.worker_management = true; state.migration_write_enabled = false; state.drain_timeout_seconds = 300
+    state.tasks = [{ id:'clean', kind:'schema_preview', node_ids:['a','b'], version:'2.1.0', state:'complete', cancel_requested:false, created_at:1, updated_at:1, schema_plan:{pending:[]}, steps:[] }]
+    vi.mocked(getClusterState).mockResolvedValue(state)
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    expect(page.text()).toContain('loadBalancer.updateMigrationController')
+    expect(button(page, 'loadBalancer.startUpgrade').attributes('disabled')).toBeDefined()
+    vi.mocked(getClusterState).mockResolvedValue({ ...state, supports_inline_migration_preview:true })
+    await vi.advanceTimersByTimeAsync(5000); await flushPromises()
+    await button(page, 'loadBalancer.startUpgrade').trigger('click')
+    await button(page, 'loadBalancer.confirm').trigger('click'); await flushPromises()
+    expect(createClusterTask).toHaveBeenCalledWith(expect.objectContaining({ kind:'upgrade', preview_id:'clean', apply_migrations:false }))
   })
   it('shows live drain progress and lets an operator continue the timed-out task', async () => {
     const state = data()

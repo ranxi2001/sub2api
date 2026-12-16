@@ -87,7 +87,7 @@ export interface ClusterTask extends ClusterTaskInput {
   updated_at: number
   steps: Array<{ node_id: string; phase: string; at: number }>
 }
-export interface ClusterState { configured: boolean; routing_enabled?: boolean; worker_management?: boolean; migration_write_enabled?: boolean; controller_version?: string; managed_ingress?: boolean; site_id?: string; drain_timeout_seconds?: number; nodes: GatewayNode[]; tasks: ClusterTask[]; history?: Array<{ at: number; nodes: Record<string, { http_ms?: number; active_requests?: number }> }> }
+export interface ClusterState { configured: boolean; routing_enabled?: boolean; worker_management?: boolean; migration_write_enabled?: boolean; supports_inline_migration_preview?: boolean; controller_version?: string; managed_ingress?: boolean; site_id?: string; drain_timeout_seconds?: number; nodes: GatewayNode[]; tasks: ClusterTask[]; history?: Array<{ at: number; nodes: Record<string, { http_ms?: number; active_requests?: number }> }> }
 export interface ClusterRelease { version: string; published_at: string }
 const base = '/admin/system/load-balancer'
 export async function getClusterState() { return (await apiClient.get<ClusterState>(base)).data }

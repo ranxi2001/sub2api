@@ -247,14 +247,22 @@ missing PyYAML, psycopg2 and redis-cli distribution packages during worker sync.
 Rolling upgrades run an all-node schema preview before preparing artifacts. The
 root-owned inventory defaults `migration_write_enabled` to false; an
 administrator must explicitly enable it before migration writes are accepted.
-With it enabled, that setting is the standing authorization: an upgrade (or
-force upgrade) task without a preview reference previews inline, applies any
-pending migrations automatically, and continues the rollout — no manual preview
-or per-task opt-in is needed, though a release with pending migrations still
-requires every enrolled node to be selected. With it disabled, pending
-migrations keep the explicit path: the operator must confirm a completed
-preview whose node selection includes every enrolled node and opt in per task.
-Either way the controller applies the
+With it enabled, a bundled controller advertising `supports_inline_migration_preview`
+can apply pending migrations under standing site authorization: omit both
+`preview_id` and `apply_migrations` from a rolling or force upgrade. Explicit
+`apply_migrations: false` never authorizes a write. A `preview_id` binds the task
+to that completed all-node preview rather than opting into automatic writes.
+With writes disabled, inspect the target on all nodes first. A still-clean plan
+allows a read-only upgrade of any selected nodes; a pending or changed plan
+stops the task before staging or draining. To write a pending plan, enable the
+inventory setting and select every enrolled node. Standalone schema application
+always requires explicit confirmation.
+
+The panel uses controller capabilities, not the application version. With the
+v2.29.6 controller it keeps the explicit rolling-upgrade confirmation for a
+pending plan. That controller cannot accept a clean read-only preview reference;
+update the site controller first instead of granting write access as a workaround.
+Only nodes needing a new binary are drained. The controller applies the
 preview-bound plan on the single full node and verifies the resulting journal and
 guard manifest on every enrolled node before staging application binaries. Unknown
 or altered migration history stops the task without applying migrations. Migration
