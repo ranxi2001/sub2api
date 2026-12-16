@@ -161,7 +161,7 @@ func (r *teamRepository) WalkTeamLedger(ctx context.Context, team, actor int64, 
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var entry service.TeamWalletLedgerEntry
 		if err = rows.Scan(&entry.ID, &entry.TeamID, &entry.ActorUserID, &entry.ActorUsername, &entry.Action, &entry.Amount, &entry.TeamBalanceAfter, &entry.RefID, &entry.Note, &entry.CreatedAt); err != nil {
