@@ -162,17 +162,28 @@ async function shot(page, label) {
   assert(!/\b(?:connectHub|billing|dashboard|nav\.customer\w*|usage\.errors|usage\.troubleshooting)\.[A-Za-z][\w.]*/.test(text), 'No raw new locale key: ' + label)
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No document overflow: '+label)
   const name = `${activeCase}-${label}.png`
-  const png = await page.screenshot({ path:join(output,name),fullPage:!hasDialog,animations:'disabled' })
-  if (!hasDialog) {
+  // A full-page capture can briefly omit an offscreen compositor layer.
+  // Check the actual PNG on each frame, keeping the original pixel thresholds.
+  const canvasCount = hasDialog ? 0 : await page.locator('canvas').count()
+  const maxAttempts = 3
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const png = await page.screenshot({ path:join(output,name),fullPage:!hasDialog,animations:'disabled' })
+    if (hasDialog) break
     const regions = []
-    for (let index = 0; index < await page.locator('canvas').count(); index++) {
+    for (let index = 0; index < canvasCount; index++) {
       const result = await canvasObservation(page, index, 'after-screenshot', label)
       assert(result.plotPainted > 50, 'Screenshot must not clear the chart bitmap')
       regions.push({ index, ...result })
     }
     const ink = await rasterInk(page, png, regions)
-    manifest.screenshot_canvas_ink.push({ case: activeCase, label, file: name, canvases: ink })
-    assert(ink.every(region => region.colors > 4 && region.non_background_pixels > 50), 'Final PNG must contain chart plot ink, not a uniform background: ' + label)
+    const painted = ink.every(region => region.colors > 4 && region.non_background_pixels > 50)
+    if (painted || attempt === maxAttempts) {
+      manifest.screenshot_canvas_ink.push({ case: activeCase, label, file: name, canvases: ink, attempt })
+      assert(painted, 'Final PNG must contain chart plot ink, not a uniform background: ' + label)
+      break
+    }
+    manifest.diagnostics.push({ case: activeCase, label, attempt, canvas_ink: ink })
+    await settle(page)
   }
   manifest.screenshots.push({ file:name, candidate, path:new URL(page.url()).pathname, viewport:page.viewportSize(), sha256:hash(join(output,name)) })
 }
