@@ -102,6 +102,12 @@
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
                 />
+                <NewFeatureBadge
+                  v-if="tab.key === 'payment'"
+                  :notice-id="NEW_FEATURE_NOTICES.catfkRecharge"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
               </template>
             </div>
           </nav>
@@ -9266,9 +9272,12 @@
           <div class="card space-y-4 p-6">
             <div class="flex items-center justify-between gap-4">
               <div>
-                <h2 id="catfk-enabled-label" class="font-medium text-gray-900 dark:text-white">
-                  {{ t("admin.settings.payment.catfkEnabled") }}
-                </h2>
+                <div class="flex items-center gap-2">
+                  <h2 id="catfk-enabled-label" class="font-medium text-gray-900 dark:text-white">
+                    {{ t("admin.settings.payment.catfkEnabled") }}
+                  </h2>
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catfkRecharge" :user-id="authStore.user?.id" />
+                </div>
                 <p class="text-sm text-gray-500 dark:text-gray-400">
                   {{ t("admin.settings.payment.catfkHint") }}
                 </p>

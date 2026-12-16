@@ -1704,6 +1704,12 @@ describe("admin SettingsView payment visible method controls", () => {
 
     await openPaymentTab(wrapper);
     const toggle = wrapper.get('[data-testid="catfk-enabled-toggle"]');
+    const badges = () => wrapper.findAllComponents(NewFeatureBadge)
+      .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.catfkRecharge)
+      .flatMap(badge => badge.findAll('[data-testid="new-feature-badge"]'));
+    expect(badges()).toHaveLength(2);
+    await wrapper.get('#catfk-enabled-label + [data-testid="new-feature-badge"]').trigger('click');
+    expect(badges()).toHaveLength(0);
     expect(toggle.isVisible()).toBe(true);
     expect((toggle.element as HTMLInputElement).checked).toBe(false);
     expect(wrapper.find("#catfk-shop-url").exists()).toBe(false);

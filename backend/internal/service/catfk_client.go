@@ -218,6 +218,8 @@ func (service *CatfkService) shop(ctx context.Context) (*catfkShop, error) {
 		return nil, infraerrors.NotFound("CATFK_DISABLED", "Shop unavailable")
 	}
 	var visitor [12]byte
-	_, _ = rand.Read(visitor[:])
+	if _, err := rand.Read(visitor[:]); err != nil {
+		return nil, errCatfkUpstream
+	}
 	return &catfkShop{client: service.client, url: configured, token: match[1], category: match[2], visitor: hex.EncodeToString(visitor[:])}, nil
 }

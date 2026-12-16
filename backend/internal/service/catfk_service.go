@@ -153,7 +153,7 @@ func (service *CatfkService) Check(ctx context.Context, userID int64, trade stri
 	if err := shop.post(ctx, "Order/info", map[string]any{"trade_no": trade, "dump": 1}, &delivery); err != nil {
 		return nil, err
 	}
-	if delivery.Status != 1 || len(delivery.Response.Cards) != order.quantity || (delivery.Trade != "" && delivery.Trade != trade) || (delivery.Goods.Key != "" && delivery.Goods.Key != order.goodsKey) {
+	if delivery.Status != 1 || len(delivery.Response.Cards) != order.quantity || delivery.Trade != trade || delivery.Goods.Key != order.goodsKey {
 		return nil, errCatfkUpstream
 	}
 	if err := service.credit(ctx, userID, shop.url, trade, delivery.Response.Cards); err != nil {
@@ -189,7 +189,9 @@ func (service *CatfkService) reconcile(ctx context.Context) error {
 		}
 		orders = append(orders, order)
 	}
-	_ = rows.Close()
+	if err := rows.Close(); err != nil {
+		return err
+	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
