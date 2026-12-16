@@ -14,7 +14,6 @@ import (
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/util/textsanitize"
 	"github.com/shopspring/decimal"
 )
@@ -24,6 +23,7 @@ func teamInvalidInput(msg string) error {
 }
 
 type TeamService struct {
+	inviteQueue    *EmailQueueService
 	teamRepo       TeamRepository
 	billingCache   *BillingCacheService
 	authCache      APIKeyAuthCacheInvalidator
@@ -209,18 +209,24 @@ type UpdateTeamRequest struct {
 }
 
 type UpdateTeamMemberRequest struct {
-	Role       *string  `json:"role"`
-	Status     *string  `json:"status"`
-	QuotaLimit *float64 `json:"quota_limit"`
+	QuotaPeriod     *string  `json:"quota_period"`
+	AllowedGroupIDs *[]int64 `json:"allowed_group_ids"`
+	Role            *string  `json:"role"`
+	Status          *string  `json:"status"`
+	QuotaLimit      *float64 `json:"quota_limit"`
 }
 
 type CreateTeamInvitationRequest struct {
-	InviteType     string `json:"invite_type"`
-	InviteeEmail   string `json:"invitee_email"`
-	InviteeUserID  *int64 `json:"invitee_user_id"`
-	Role           string `json:"role"`
-	MaxUses        *int   `json:"max_uses"`
-	ExpiresInHours *int   `json:"expires_in_hours"`
+	QuotaLimit      float64 `json:"quota_limit"`
+	QuotaPeriod     string  `json:"quota_period"`
+	AllowedGroupIDs []int64 `json:"allowed_group_ids"`
+	SendEmail       bool    `json:"send_email"`
+	InviteType      string  `json:"invite_type"`
+	InviteeEmail    string  `json:"invitee_email"`
+	InviteeUserID   *int64  `json:"invitee_user_id"`
+	Role            string  `json:"role"`
+	MaxUses         *int    `json:"max_uses"`
+	ExpiresInHours  *int    `json:"expires_in_hours"`
 }
 
 func (s *TeamService) CreateTeam(ctx context.Context, ownerUserID int64, req CreateTeamRequest) (*TeamDetail, error) {
@@ -311,12 +317,14 @@ func buildTeamDetail(team *Team, member *TeamMember, memberCount int64) *TeamDet
 		qUsed = *member.QuotaUsed
 	}
 	detail := &TeamDetail{
+		AllowedActions:         workspaceActions(team, member),
 		ID:                     team.ID,
 		Name:                   team.Name,
 		Description:            team.Description,
 		OwnerUserID:            team.OwnerUserID,
 		SubsiteID:              team.SubsiteID,
 		Status:                 team.Status,
+		PausedByOwner:          team.PausedByOwner,
 		MaxMembers:             team.MaxMembers,
 		MaxAPIKeys:             team.MaxAPIKeys,
 		AllowMemberKeyCreation: team.AllowMemberKeyCreation,
@@ -324,6 +332,8 @@ func buildTeamDetail(team *Team, member *TeamMember, memberCount int64) *TeamDet
 		MyRole:                 member.Role,
 		MyStatus:               member.Status,
 		MyQuotaLimit:           qLimit,
+		MyQuotaPeriod:          member.QuotaPeriod,
+		MyAllowedGroupIDs:      member.AllowedGroupIDs,
 		MyQuotaUsed:            qUsed,
 		CreatedAt:              team.CreatedAt,
 		UpdatedAt:              team.UpdatedAt,
@@ -333,6 +343,13 @@ func buildTeamDetail(team *Team, member *TeamMember, memberCount int64) *TeamDet
 		frozen := team.FrozenBalance
 		dailyUsage := team.DailyUsageUSD
 		monthlyUsage := team.MonthlyUsageUSD
+		now := time.Now().UTC()
+		if team.DailyWindowStart == nil || team.DailyWindowStart.Before(now.Truncate(24*time.Hour)) {
+			dailyUsage = 0
+		}
+		if team.MonthlyWindowStart == nil || team.MonthlyWindowStart.Before(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)) {
+			monthlyUsage = 0
+		}
 		detail.Balance = &bal
 		detail.FrozenBalance = &frozen
 		detail.DailyLimitUSD = team.DailyLimitUSD
@@ -660,7 +677,8 @@ func (s *TeamService) ListMembers(ctx context.Context, teamID, callerUserID int6
 	if err := s.ensureEnabled(ctx); err != nil {
 		return nil, err
 	}
-	if _, err := s.teamRepo.GetTeamByID(ctx, teamID); err != nil {
+	team, err := s.teamRepo.GetTeamByID(ctx, teamID)
+	if err != nil {
 		return nil, err
 	}
 	caller, err := s.teamRepo.GetMember(ctx, teamID, callerUserID)
@@ -673,6 +691,9 @@ func (s *TeamService) ListMembers(ctx context.Context, teamID, callerUserID int6
 	members, err := s.teamRepo.ListMembers(ctx, teamID)
 	if err != nil {
 		return nil, err
+	}
+	for i := range members {
+		members[i].AllowedActions = teamMemberActions(team, caller, &members[i])
 	}
 	if caller.Role == TeamRoleOwner || caller.Role == TeamRoleAdmin {
 		return members, nil
@@ -687,6 +708,8 @@ func (s *TeamService) ListMembers(ctx context.Context, teamID, callerUserID int6
 		if m.UserID != callerUserID {
 			m.Email = ""
 			m.QuotaLimit = nil
+			m.QuotaPeriod = ""
+			m.AllowedGroupIDs = nil
 			m.QuotaUsed = nil
 			m.InvitedBy = nil
 		}
@@ -720,6 +743,20 @@ func (s *TeamService) UpdateMember(
 			return nil, teamInvalidInput("status must be active or suspended")
 		}
 		in.Status = &st
+		hasChange = true
+	}
+	if req.QuotaPeriod != nil {
+		if !validTeamQuotaPeriod(*req.QuotaPeriod) {
+			return nil, teamInvalidInput("invalid quota period")
+		}
+		in.QuotaPeriod = req.QuotaPeriod
+		hasChange = true
+	}
+	if req.AllowedGroupIDs != nil {
+		if !validTeamGroups(*req.AllowedGroupIDs) {
+			return nil, teamInvalidInput("invalid group restrictions")
+		}
+		in.AllowedGroupIDs = req.AllowedGroupIDs
 		hasChange = true
 	}
 	if req.QuotaLimit != nil {
@@ -862,6 +899,19 @@ func (s *TeamService) CreateInvitation(
 		return nil, teamInvalidInput("invitation role must be admin or member")
 	}
 
+	if inviteType == TeamInviteTypeLink && role == TeamRoleAdmin {
+		return nil, teamInvalidInput("admin invitations must have a recipient")
+	}
+	if req.QuotaPeriod == "" {
+		req.QuotaPeriod = TeamQuotaLifetime
+	}
+	if !validTeamQuotaPeriod(req.QuotaPeriod) || !validTeamGroups(req.AllowedGroupIDs) {
+		return nil, teamInvalidInput("invalid invitation policy")
+	}
+	limit, err := validateTeamMonetaryFloat(req.QuotaLimit, true)
+	if err != nil {
+		return nil, err
+	}
 	var inviteeUserID *int64
 	if req.InviteeUserID != nil {
 		if *req.InviteeUserID <= 0 {
@@ -918,6 +968,8 @@ func (s *TeamService) CreateInvitation(
 	}
 
 	inv, err := s.teamRepo.CreateInvitationAtomic(ctx, TeamCreateInvitationInput{
+		SendEmail:  req.SendEmail && inviteType == TeamInviteTypeDirect && inviteeEmail != "" && inviteeUserID == nil,
+		QuotaLimit: limit, QuotaPeriod: req.QuotaPeriod, AllowedGroupIDs: req.AllowedGroupIDs,
 		TeamID:        teamID,
 		InviterUserID: inviterUserID,
 		InviteType:    inviteType,
@@ -933,6 +985,9 @@ func (s *TeamService) CreateInvitation(
 		return nil, err
 	}
 
+	if inv.DeliveryStatus == "queued" {
+		s.enqueueInvitation(ctx, inv, rawToken)
+	}
 	return &TeamInvitationCreated{
 		Invitation: inv,
 		Token:      rawToken,
@@ -989,7 +1044,19 @@ func (s *TeamService) GetInvitationPreview(ctx context.Context, rawToken string,
 	if trimmed == "" {
 		return nil, ErrTeamInvitationNotFound
 	}
-	return s.teamRepo.GetInvitationPreviewByTokenHash(ctx, hashTeamInvitationToken(trimmed), viewerUserID)
+	preview, err := s.teamRepo.GetInvitationPreviewByTokenHash(ctx, hashTeamInvitationToken(trimmed), viewerUserID)
+	if err != nil || preview == nil {
+		return preview, err
+	}
+	if viewerUserID == 0 || (!preview.Valid && !preview.AlreadyMember) {
+		preview.TeamDescription = ""
+		preview.QuotaPeriod = ""
+		preview.QuotaLimit = nil
+		preview.AllowedGroupIDs = nil
+		preview.InviterName = ""
+		preview.TeamID = 0
+	}
+	return preview, nil
 }
 
 func (s *TeamService) AcceptInvitationByToken(ctx context.Context, rawToken string, userID int64) (*TeamMember, error) {
@@ -1024,7 +1091,7 @@ func (s *TeamService) DeclineInvitation(ctx context.Context, inviteID, userID in
 }
 
 func normalizeTeamUsageWindow(startDate, endDate time.Time) (time.Time, time.Time, error) {
-	now := timezone.Now()
+	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	if endDate.IsZero() {
 		endDate = today

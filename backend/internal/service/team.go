@@ -99,6 +99,7 @@ type Team struct {
 	OwnerUserID            int64      `json:"owner_user_id"`
 	SubsiteID              *int64     `json:"subsite_id,omitempty"`
 	Status                 string     `json:"status"`
+	PausedByOwner          bool       `json:"paused_by_owner"`
 	Balance                float64    `json:"balance"`
 	FrozenBalance          float64    `json:"frozen_balance"`
 	MaxMembers             int        `json:"max_members"`
@@ -116,6 +117,8 @@ type Team struct {
 }
 
 type TeamSummary struct {
+	MyQuotaPeriod          string    `json:"my_quota_period"`
+	MyAllowedGroupIDs      []int64   `json:"my_allowed_group_ids,omitempty"`
 	ID                     int64     `json:"id"`
 	Name                   string    `json:"name"`
 	Description            string    `json:"description"`
@@ -134,12 +137,16 @@ type TeamSummary struct {
 }
 
 type TeamDetail struct {
+	AllowedActions         []string   `json:"allowed_actions"`
+	MyQuotaPeriod          string     `json:"my_quota_period"`
+	MyAllowedGroupIDs      []int64    `json:"my_allowed_group_ids,omitempty"`
 	ID                     int64      `json:"id"`
 	Name                   string     `json:"name"`
 	Description            string     `json:"description"`
 	OwnerUserID            int64      `json:"owner_user_id"`
 	SubsiteID              *int64     `json:"subsite_id,omitempty"`
 	Status                 string     `json:"status"`
+	PausedByOwner          bool       `json:"paused_by_owner"`
 	MaxMembers             int        `json:"max_members"`
 	MaxAPIKeys             int        `json:"max_api_keys"`
 	AllowMemberKeyCreation bool       `json:"allow_member_key_creation"`
@@ -161,40 +168,47 @@ type TeamDetail struct {
 }
 
 type TeamMember struct {
-	ID         int64     `json:"id"`
-	TeamID     int64     `json:"team_id"`
-	UserID     int64     `json:"user_id"`
-	Email      string    `json:"email,omitempty"`
-	Username   string    `json:"username"`
-	Role       string    `json:"role"`
-	Status     string    `json:"status"`
-	QuotaLimit *float64  `json:"quota_limit,omitempty"`
-	QuotaUsed  *float64  `json:"quota_used,omitempty"`
-	InvitedBy  *int64    `json:"invited_by,omitempty"`
-	JoinedAt   time.Time `json:"joined_at"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	AllowedActions  []string  `json:"allowed_actions"`
+	QuotaPeriod     string    `json:"quota_period,omitempty"`
+	AllowedGroupIDs []int64   `json:"allowed_group_ids,omitempty"`
+	ID              int64     `json:"id"`
+	TeamID          int64     `json:"team_id"`
+	UserID          int64     `json:"user_id"`
+	Email           string    `json:"email,omitempty"`
+	Username        string    `json:"username"`
+	Role            string    `json:"role"`
+	Status          string    `json:"status"`
+	QuotaLimit      *float64  `json:"quota_limit,omitempty"`
+	QuotaUsed       *float64  `json:"quota_used,omitempty"`
+	InvitedBy       *int64    `json:"invited_by,omitempty"`
+	JoinedAt        time.Time `json:"joined_at"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type TeamInvitation struct {
-	ID            int64      `json:"id"`
-	TeamID        int64      `json:"team_id"`
-	TeamName      string     `json:"team_name,omitempty"`
-	InviterUserID int64      `json:"inviter_user_id"`
-	InviterName   string     `json:"inviter_name,omitempty"`
-	InviteeUserID *int64     `json:"invitee_user_id,omitempty"`
-	InviteeEmail  string     `json:"invitee_email,omitempty"`
-	InviteType    string     `json:"invite_type"`
-	Role          string     `json:"role"`
-	TokenPrefix   string     `json:"token_prefix"`
-	MaxUses       int        `json:"max_uses"`
-	UsedCount     int        `json:"used_count"`
-	Status        string     `json:"status"`
-	ExpiresAt     time.Time  `json:"expires_at"`
-	AcceptedBy    *int64     `json:"accepted_by,omitempty"`
-	AcceptedAt    *time.Time `json:"accepted_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	QuotaLimit      float64    `json:"quota_limit"`
+	QuotaPeriod     string     `json:"quota_period"`
+	AllowedGroupIDs []int64    `json:"allowed_group_ids,omitempty"`
+	DeliveryStatus  string     `json:"delivery_status"`
+	ID              int64      `json:"id"`
+	TeamID          int64      `json:"team_id"`
+	TeamName        string     `json:"team_name,omitempty"`
+	InviterUserID   int64      `json:"inviter_user_id"`
+	InviterName     string     `json:"inviter_name,omitempty"`
+	InviteeUserID   *int64     `json:"invitee_user_id,omitempty"`
+	InviteeEmail    string     `json:"invitee_email,omitempty"`
+	InviteType      string     `json:"invite_type"`
+	Role            string     `json:"role"`
+	TokenPrefix     string     `json:"token_prefix"`
+	MaxUses         int        `json:"max_uses"`
+	UsedCount       int        `json:"used_count"`
+	Status          string     `json:"status"`
+	ExpiresAt       time.Time  `json:"expires_at"`
+	AcceptedBy      *int64     `json:"accepted_by,omitempty"`
+	AcceptedAt      *time.Time `json:"accepted_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 type TeamInvitationCreated struct {
@@ -203,6 +217,9 @@ type TeamInvitationCreated struct {
 }
 
 type TeamInvitationPreview struct {
+	QuotaLimit      *float64  `json:"quota_limit,omitempty"`
+	QuotaPeriod     string    `json:"quota_period,omitempty"`
+	AllowedGroupIDs []int64   `json:"allowed_group_ids,omitempty"`
 	TeamID          int64     `json:"team_id"`
 	TeamName        string    `json:"team_name"`
 	TeamDescription string    `json:"team_description"`
@@ -309,22 +326,28 @@ type TeamUpdateInput struct {
 }
 
 type TeamMemberUpdateInput struct {
-	Role       *string
-	Status     *string
-	QuotaLimit *decimal.Decimal
+	QuotaPeriod     *string
+	AllowedGroupIDs *[]int64
+	Role            *string
+	Status          *string
+	QuotaLimit      *decimal.Decimal
 }
 
 type TeamCreateInvitationInput struct {
-	TeamID        int64
-	InviterUserID int64
-	InviteType    string
-	InviteeEmail  string
-	InviteeUserID *int64
-	Role          string
-	TokenHash     string
-	TokenPrefix   string
-	MaxUses       int
-	ExpiresAt     time.Time
+	SendEmail       bool
+	QuotaLimit      decimal.Decimal
+	QuotaPeriod     string
+	AllowedGroupIDs []int64
+	TeamID          int64
+	InviterUserID   int64
+	InviteType      string
+	InviteeEmail    string
+	InviteeUserID   *int64
+	Role            string
+	TokenHash       string
+	TokenPrefix     string
+	MaxUses         int
+	ExpiresAt       time.Time
 }
 
 type TeamInvitationRecord struct {
@@ -381,7 +404,6 @@ type TeamWalletReplayReader interface {
 // TeamRuntimeRepository keeps wallet authorization authoritative across gateways.
 type TeamRuntimeRepository interface {
 	TeamRepository
-	ListAPIKeys(context.Context, int64, *int64) ([]APIKey, error)
 	TeamBalance(context.Context, int64) (float64, error)
 	BeginRequest(context.Context, int64, int64, int64, string) error
 	EndRequest(context.Context, string) error
