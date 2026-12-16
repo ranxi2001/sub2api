@@ -29,7 +29,7 @@
             <Select
               :model-value="teamId"
               size="sm"
-              :disabled="claimPending"
+              :disabled="claimPending || depositSubmitting"
               :options="teamSwitcherOptions"
               :searchable="teamSwitcherOptions.length > 5"
               :aria-label="t('teams.workspace.switchTeam')"
@@ -1215,29 +1215,49 @@
       :show="depositDialogOpen"
       :title="t('teams.billing.depositTitle')"
       :description="t('teams.billing.depositDescription')"
+      :show-close-button="!transferringFunds"
+      :close-on-escape="!transferringFunds"
       width="narrow"
       @close="closeDepositDialog"
     >
       <form id="team-deposit-form" class="space-y-4" @submit.prevent="handleDeposit">
         <p v-if="team" class="break-words text-sm font-medium text-highlighted">{{ t('teams.workspace.targetTeam', { name: team.name, id: team.id }) }}</p>
         <p v-if="!isOwner" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">{{ t('teams.billing.contribution') }}</p>
-        <UFormField :label="t('teams.billing.amountLabel')" required>
-          <UInput
-            v-model.number="depositForm.amount"
-            type="number"
-            min="0.00000001"
-            step="any"
-            required
-            class="w-full"
-            data-testid="deposit-amount-input"
-          >
-            <template #leading>
-              <span class="text-xs text-muted">$</span>
-            </template>
-          </UInput>
-        </UFormField>
+        <TeamDepositCheck
+          v-if="depositDialogOpen && depositDialogTeamId"
+          v-model="depositPreview"
+          v-model:wait="waitForSettlement"
+          :team-id="depositDialogTeamId"
+          :amount="Number(depositForm.amount)"
+          :busy="transferringFunds"
+        />
+        <div class="space-y-2">
+          <label for="team-deposit-amount" class="text-sm font-medium">{{ t('teams.billing.amountLabel') }} *</label>
+          <div class="flex items-center gap-2">
+            <UInput
+              id="team-deposit-amount"
+              v-model.number="depositForm.amount"
+              type="number"
+              :disabled="transferringFunds"
+              min="0.00000001"
+              step="0.00000001"
+              required
+              class="min-w-0 flex-1"
+              data-testid="deposit-amount-input"
+            />
+            <UButton
+              v-if="depositPreview && depositPreview.available > 0 && !depositPreview.waiting_requests"
+              variant="outline"
+              class="shrink-0"
+              :label="t('teams.billing.depositFunds.all')"
+              :disabled="transferringFunds"
+              data-testid="deposit-all"
+              @click="depositForm.amount = depositPreview.available"
+            />
+          </div>
+        </div>
         <UFormField :label="t('teams.billing.noteLabel')" :hint="t('common.optional')">
-          <UInput v-model.trim="depositForm.note" class="w-full" maxlength="500" />
+          <UInput v-model.trim="depositForm.note" class="w-full" maxlength="500" :disabled="transferringFunds" />
         </UFormField>
         <div v-if="hasAnyVerificationFactor" class="rounded-xl border border-default bg-muted/25 p-3.5">
           <KeyFactorVerification
@@ -1248,18 +1268,19 @@
           />
         </div>
         <UFormField v-else :label="t('teams.security.passwordOptional')">
-          <UInput v-model="depositForm.password" type="password" class="w-full" autocomplete="current-password" />
+          <UInput v-model="depositForm.password" type="password" class="w-full" autocomplete="current-password" :disabled="transferringFunds" />
         </UFormField>
       </form>
       <template #footer>
         <div class="flex justify-end gap-2">
-          <UButton color="neutral" variant="subtle" :label="t('common.cancel')" @click="closeDepositDialog" />
+          <UButton color="neutral" variant="subtle" :label="t('common.cancel')" :disabled="transferringFunds" @click="closeDepositDialog" />
           <UButton
             type="submit"
             form="team-deposit-form"
             color="primary"
             :loading="transferringFunds"
-            :label="t('teams.billing.depositSubmit')"
+            :disabled="!canDeposit"
+            :label="waitForSettlement ? t(transferringFunds ? 'teams.billing.depositFunds.checking' : 'teams.billing.depositFunds.waitSubmit') : t('teams.billing.depositSubmit')"
             data-testid="submit-deposit-btn"
           />
         </div>
@@ -1686,6 +1707,7 @@ import TeamOverviewPanel from '@/components/teams/TeamOverviewPanel.vue'
 import TeamRequestsPanel from '@/components/teams/TeamRequestsPanel.vue'
 import TeamPolicyFields from '@/components/teams/TeamPolicyFields.vue'
 import TeamWalletCheck from '@/components/teams/TeamWalletCheck.vue'
+import TeamDepositCheck from '@/components/teams/TeamDepositCheck.vue'
 import { saveAs } from 'file-saver'
 import { ledgerCSV } from '@/utils/teamUsageCSV'
 import TeamActivityPanel from '@/components/teams/TeamActivityPanel.vue'
@@ -1752,6 +1774,7 @@ import type {
   TeamAPIKey,
   TeamDetail,
   TeamDeliveryStatus,
+  TeamDepositPreview,
   TeamInvitation,
   TeamMember,
   TeamStatus,
@@ -1912,7 +1935,7 @@ const teamSwitcherOptions = computed<SelectOption[]>(() =>
 )
 
 function handleTeamSwitch(nextId: unknown): void {
-  if (claimPending.value) return
+  if (claimPending.value || depositSubmitting.value) return
   const id = typeof nextId === 'number' ? nextId : Number.parseInt(String(nextId ?? ''), 10)
   if (!Number.isFinite(id) || id <= 0 || id === teamId.value) return
   teamsStore.setActiveTeamId(id)
@@ -2836,6 +2859,8 @@ async function loadWalletLedger(): Promise<void> {
 }
 
 const depositDialogOpen = ref(false)
+const depositPreview = ref<TeamDepositPreview | null>(null)
+const waitForSettlement = ref(false)
 const walletPreview = ref<TeamWalletPreview | null>(null)
 const withdrawDialogOpen = ref(false)
 const depositDialogTeamId = ref<number | null>(null)
@@ -2846,10 +2871,19 @@ let depositDialogSession = 0
 let withdrawDialogSession = 0
 let transferReqSeq = 0
 const transferringFunds = ref(false)
+const depositSubmitting = computed(() => depositDialogOpen.value && transferringFunds.value)
 const depositForm = reactive<{ amount: string | number; note: string; password: string }>({ amount: '', note: '', password: '' })
 const withdrawForm = reactive<{ amount: string | number; note: string; password: string }>({ amount: '', note: '', password: '' })
 const depositVerificationRef = ref<FactorRef>(null)
 const withdrawVerificationRef = ref<FactorRef>(null)
+const canDeposit = computed(() => {
+  const funds = depositPreview.value
+  const amount = Number(depositForm.amount)
+  if (!funds || funds.frozen_mismatch || funds.review_requests || transferringFunds.value) return false
+  if (!Number.isFinite(amount) || amount <= 0) return false
+  if (funds.waiting_requests) return waitForSettlement.value && amount <= (funds.waiting_limit ?? 0)
+  return amount <= funds.available
+})
 
 function createWalletTransferRefId(prefix: 'dep' | 'wd'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -2860,6 +2894,8 @@ function createWalletTransferRefId(prefix: 'dep' | 'wd'): string {
 
 function openDepositDialog(): void {
   depositDialogSession += 1
+  depositPreview.value = null
+  waitForSettlement.value = false
   depositDialogTeamId.value = teamId.value
   depositRefId.value = createWalletTransferRefId('dep')
   depositForm.amount = ''
@@ -2870,6 +2906,9 @@ function openDepositDialog(): void {
 
 function closeDepositDialog(): void {
   depositDialogSession += 1
+  depositForm.password = ''
+  depositPreview.value = null
+  waitForSettlement.value = false
   depositDialogOpen.value = false
   depositDialogTeamId.value = null
   depositRefId.value = ''
@@ -2900,7 +2939,7 @@ async function handleDeposit(): Promise<void> {
     return
   }
   const amount = Number.parseFloat(String(depositForm.amount ?? '').trim())
-  if (!Number.isFinite(amount) || amount <= 0 || transferringFunds.value) return
+  if (!canDeposit.value) return
 
   let verification: ApiKeyVerificationPayload | undefined
   if (hasAnyVerificationFactor.value) {
@@ -2920,6 +2959,7 @@ async function handleDeposit(): Promise<void> {
   try {
     await teamsAPI.depositToTeam(targetTeamId, {
       amount,
+      wait_for_settlement: waitForSettlement.value || undefined,
       note: depositForm.note.trim() || undefined,
       ref_id: refId,
       password: !verification && depositForm.password ? depositForm.password : undefined,
@@ -2929,9 +2969,7 @@ async function handleDeposit(): Promise<void> {
     invalidateViewCache('user:billing')
     invalidateViewCache('user:dashboard')
     if (session === depositDialogSession) {
-      depositDialogOpen.value = false
-      depositDialogTeamId.value = null
-      depositRefId.value = ''
+      closeDepositDialog()
     }
     appStore.showSuccess(t('teams.billing.depositSuccess'))
     if (!isUnmounted && visit === workspaceVisitSeq && teamId.value === targetTeamId) {
@@ -2944,8 +2982,18 @@ async function handleDeposit(): Promise<void> {
       await authStore.refreshUser().catch(() => {})
     }
   } catch (err) {
+    if (session !== depositDialogSession || visit !== workspaceVisitSeq || isUnmounted) return
     depositVerificationRef.value?.reset()
-    appStore.showError(extractTeamErrorMessage(err, t('teams.billing.depositFailed')))
+    depositForm.password = ''
+    waitForSettlement.value = false
+    const reason = (err as { reason?: string } | null)?.reason
+    if (reason === 'TEAM_UNSETTLED_PERSONAL_BILLING') {
+      appStore.showError(t('teams.billing.depositFunds.blocked'))
+    } else if (reason === 'USER_INSUFFICIENT_BALANCE') {
+      appStore.showError(t('teams.billing.depositFunds.updated'))
+    } else {
+      appStore.showError(extractTeamErrorMessage(err, t('teams.billing.depositFailed')))
+    }
   } finally {
     if (reqSeq === transferReqSeq) {
       transferringFunds.value = false
@@ -3059,6 +3107,10 @@ function settingChanged(key: SettingsFormKey): boolean {
 const hasSettingsChanges = computed(() => isAdminOrOwner.value && SETTINGS_FORM_KEYS.some(settingChanged))
 
 function confirmWorkspaceExit(): boolean | Promise<boolean> {
+  if (depositSubmitting.value) {
+    appStore.showWarning(t('teams.billing.depositFunds.submitting'))
+    return false
+  }
   if (claimPending.value) {
     appStore.showWarning(t('teams.access.claimInProgress'))
     return false
@@ -3487,6 +3539,9 @@ function resetWorkspaceStateForTeamSwitch(): void {
 
   depositDialogOpen.value = false
   withdrawDialogOpen.value = false
+  depositPreview.value = null
+  waitForSettlement.value = false
+  depositForm.password = ''
   depositDialogTeamId.value = null
   withdrawDialogTeamId.value = null
   depositRefId.value = ''

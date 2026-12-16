@@ -545,29 +545,6 @@ func sumUnsettledTeamSettlementsTx(ctx context.Context, tx *sql.Tx, teamID int64
 	return decimal.Zero, nil
 }
 
-func sumUnsettledPersonalSettlementsTx(ctx context.Context, tx *sql.Tx, userID int64) (decimal.Decimal, error) {
-	var pending decimal.Decimal
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM((e.payload->'command'->>'BalanceCost')::numeric),0)+(SELECT COALESCE(sum(amount),0) FROM auto_credit_ledger WHERE user_id=$1 AND status='pending')
- +(SELECT COALESCE(sum(amount_usd),0) FROM billing_balance_pending WHERE user_id=$1)
- FROM usage_billing_events e WHERE (e.payload->'command'->>'UserID')::bigint=$1 AND e.state='pending'
- AND NOT EXISTS(SELECT 1 FROM api_keys k WHERE k.id=e.api_key_id AND k.team_id IS NOT NULL)`, userID).Scan(&pending)
-	return pending, err
-}
-
-func ensureNoUnsettledPersonalBillingForTeamDepositTx(ctx context.Context, tx *sql.Tx, userID int64) error {
-	// Transferring confirmed wallet credit never consumes frozen funds or auto-credit debt.
-	var frozen float64
-	var inFlight bool
-	err := tx.QueryRowContext(ctx, "SELECT frozen_balance,EXISTS(SELECT 1 FROM personal_transfer_leases WHERE user_id=$1) FROM users WHERE id=$1", userID).Scan(&frozen, &inFlight)
-	if err != nil {
-		return err
-	}
-	if frozen > 0 || inFlight {
-		return service.ErrTeamUnsettledPersonalBilling
-	}
-	return nil
-}
-
 func sumOwnerWithdrawableTeamCapTx(ctx context.Context, tx *sql.Tx, teamID, ownerUserID int64) (decimal.Decimal, error) {
 	var raw string
 	err := tx.QueryRowContext(ctx, `
@@ -927,15 +904,12 @@ func (r *teamRepository) DepositToTeamAtomic(
 		}
 	}
 
-	var (
-		userBalRaw          string
-		userStatus          string
-		userBalanceDisabled bool
-	)
+	// Serialize with new personal leases, fixed reservations and other transfers.
+	var userStatus string
 	if err := tx.QueryRowContext(ctx,
-		`SELECT balance::text, status, FALSE FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+		`SELECT status FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`,
 		actorUserID,
-	).Scan(&userBalRaw, &userStatus, &userBalanceDisabled); err != nil {
+	).Scan(&userStatus); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, service.ErrUserNotFound
 		}
@@ -944,22 +918,23 @@ func (r *teamRepository) DepositToTeamAtomic(
 	if userStatus != service.StatusActive {
 		return nil, service.ErrTeamForbidden
 	}
-	if userBalanceDisabled {
-		return nil, service.ErrTeamForbidden
-	}
-
-	// users.balance already reflects direct-PG frozen_balance holds; only subtract
-	// unsettled personal billing_balance_settlements (excluding pg-direct-hold:%).
-	unsettledPersonal, err := sumUnsettledPersonalSettlementsTx(ctx, tx, actorUserID)
+	funds, err := readPersonalDepositFunds(ctx, tx, actorUserID)
 	if err != nil {
-		return nil, fmt.Errorf("sum unsettled personal settlements for deposit: %w", err)
+		return nil, err
 	}
-	userAvail := teamTrunc8(teamParseDecimal(userBalRaw)).Sub(unsettledPersonal)
-	if userAvail.LessThan(amtDec) {
+	if funds.blocked() {
+		return nil, service.ErrTeamUnsettledPersonalBilling
+	}
+	if funds.remaining().LessThan(amtDec) {
 		return nil, service.ErrTeamUserInsufficientFunds
 	}
-	if err := ensureNoUnsettledPersonalBillingForTeamDepositTx(ctx, tx, actorUserID); err != nil {
-		return nil, err
+	// Preview never writes. Retire only proven legacy rows on a committed
+	// deposit; all canonical receipts and money records stay intact.
+	if len(funds.confirmedLegacy) > 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM personal_transfer_leases
+			WHERE user_id=$1 AND funding_state='legacy' AND id=ANY($2::text[])`, actorUserID, pq.Array(funds.confirmedLegacy)); err != nil {
+			return nil, err
+		}
 	}
 
 	var newUserBalRaw string

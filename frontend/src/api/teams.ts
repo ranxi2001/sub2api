@@ -22,6 +22,7 @@ import type {
   TeamAccessInput,
   TeamRequestAction,
   TeamAPIKeyUpdateResult,
+  TeamDepositPreview,
   TeamDetail,
   TeamDissolveRequest,
   TeamDissolveResult,
@@ -77,6 +78,11 @@ export async function dissolveTeam(
 }
 
 // ==================== Team Wallet ====================
+
+export async function depositPreview(teamId: number, signal?: AbortSignal): Promise<TeamDepositPreview> {
+  const { data } = await apiClient.get<TeamDepositPreview>(`/teams/${teamId}/wallet/deposit/preview`, { signal })
+  return data
+}
 
 export async function depositToTeam(
   teamId: number,
@@ -329,6 +335,7 @@ export const teamsAPI = {
   updateTeam,
   dissolveTeam,
   depositToTeam,
+  depositPreview,
   withdrawFromTeam,
   walletPreview,
   listWalletLedger,

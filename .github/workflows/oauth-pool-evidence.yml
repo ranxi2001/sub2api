@@ -23,7 +23,7 @@ jobs:
         phase: [red, green]
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: pool_fixture
           POSTGRES_PASSWORD: pool_fixture
@@ -33,7 +33,7 @@ jobs:
           --health-cmd "pg_isready -U pool_fixture -d pool_evidence"
           --health-interval 5s --health-timeout 5s --health-retries 12
       redis:
-        image: redis:8.4-alpine
+        image: mirror.gcr.io/library/redis:8.4-alpine
         ports: ['16379:6379']
         options: >-
           --health-cmd "redis-cli ping"

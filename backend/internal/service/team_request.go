@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"log/slog"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 type teamRequestContextKey struct{}
@@ -14,9 +17,11 @@ type TeamRequest struct {
 	repo      TeamRuntimeRepository
 	id        string
 	personal  bool
+	userID    int64
 	refs      atomic.Int32
 	uncertain atomic.Bool
 	once      sync.Once
+	ownerOnce sync.Once
 }
 
 func (s *APIKeyService) BeginTeamRequest(ctx context.Context, k *APIKey) (context.Context, func(), error) {
@@ -54,7 +59,8 @@ func (s *APIKeyService) BeginTeamRequest(ctx context.Context, k *APIKey) (contex
 			return ctx, func() {}, nil
 		}
 		lease.personal = true
-		return context.WithValue(ctx, teamRequestContextKey{}, lease), lease.release, nil
+		lease.userID = k.UserID
+		return context.WithValue(ctx, teamRequestContextKey{}, lease), lease.releaseOwner, nil
 	}
 	if err := r.BeginRequest(ctx, *k.TeamID, k.UserID, k.ID, lease.id); err != nil {
 		return ctx, func() {}, err
@@ -87,21 +93,63 @@ func (t *TeamRequest) Hold() {
 		t.uncertain.Store(true)
 	}
 }
+
+func (t *TeamRequest) Personal() bool { return t != nil && t.personal }
+
+func (t *TeamRequest) releaseOwner() {
+	if t != nil {
+		t.ownerOnce.Do(t.release)
+	}
+}
+
+// ReservePersonalCharge records an enforceable ceiling, never an estimate.
+// A missing lease means the team feature is inactive for this user.
+func (t *TeamRequest) ReservePersonalCharge(ctx context.Context, userID int64, amount float64) error {
+	if !t.Personal() {
+		return nil
+	}
+	if userID != t.userID || amount < 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return ErrBillingServiceUnavailable
+	}
+	return t.repo.ReservePersonalTransfer(ctx, userID, t.id, decimal.NewFromFloat(amount).RoundCeil(8))
+}
+
+func (t *TeamRequest) finishPersonal() {
+	release := t.repo.EndPersonalTransferLease
+	if t.uncertain.Load() {
+		release = t.repo.MarkPersonalTransferUncertain
+	}
+	// Both operations are idempotent, including after an ambiguous commit.
+	// Do not let cancellation of the HTTP request strand an otherwise clean lease.
+	for _, delay := range []time.Duration{0, 50 * time.Millisecond, 200 * time.Millisecond} {
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		err := release(ctx, t.id)
+		cancel()
+		if err == nil {
+			return
+		}
+	}
+	slog.Error("personal transfer lease cleanup needs reconciliation", "lease_id", t.id, "uncertain", t.uncertain.Load())
+}
+
 func (t *TeamRequest) release() {
 	if t == nil || t.refs.Add(-1) > 0 {
 		return
 	}
 	t.once.Do(func() {
+		if t.personal {
+			t.finishPersonal()
+			return
+		}
 		if t.uncertain.Load() {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if t.personal {
-			_ = t.repo.EndPersonalTransferLease(ctx, t.id)
-		} else {
-			_ = t.repo.EndRequest(ctx, t.id)
-		}
+		_ = t.repo.EndRequest(ctx, t.id)
 	})
 }
 

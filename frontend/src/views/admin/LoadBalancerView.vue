@@ -1,11 +1,14 @@
 <template>
   <AppLayout>
     <div class="space-y-6" data-testid="load-balancer">
-      <SmartOpsNav />
-      <header class="flex flex-wrap items-start justify-between gap-4">
-        <div><h1 class="flex items-center gap-2 text-2xl font-semibold">{{ t('loadBalancer.title') }}<NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.loadBalancer" :user-id="auth.user?.id" /></h1><p class="mt-2 text-sm text-gray-500">{{ t('loadBalancer.description') }}</p></div>
-        <button class="btn btn-secondary" :disabled="loading || refreshing" @click="refresh">{{ t('loadBalancer.refresh') }}</button>
-      </header>
+      <SmartOpsPageHeader :title="t('loadBalancer.title')" :description="t('loadBalancer.description')">
+        <template #badges>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.loadBalancer" :user-id="auth.user?.id" />
+        </template>
+        <template #actions>
+          <button class="btn btn-secondary" :disabled="loading || refreshing" @click="refresh">{{ t('loadBalancer.refresh') }}</button>
+        </template>
+      </SmartOpsPageHeader>
       <p v-if="error" role="alert" class="rounded-xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">{{ error }} <button class="underline" @click="load">{{ t('loadBalancer.retry') }}</button></p>
       <p v-if="!state && loading" role="status">{{ t('loadBalancer.loading') }}</p>
       <section v-if="state && !state.configured" class="card space-y-3 p-6" data-testid="controller-unconfigured"><h2 class="text-lg font-semibold">{{ t('loadBalancer.setupTitle') }}</h2><p class="text-sm text-gray-500">{{ t('loadBalancer.setupHint') }}</p><a class="text-primary-600 underline" href="https://github.com/ranxi2001/sub2api/blob/production/docs/load-balancer.md" target="_blank" rel="noopener noreferrer">{{ t('loadBalancer.setupDocs') }}</a></section>
@@ -150,7 +153,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'

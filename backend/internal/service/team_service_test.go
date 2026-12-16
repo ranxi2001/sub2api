@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
@@ -1230,16 +1229,16 @@ func TestTeamService_LedgerRedactionReactivationCapUsageWindowAndTransientSettin
 	_, err = svc.UpdateMember(ctx, detail.ID, 1, 3, UpdateTeamMemberRequest{Status: &act, QuotaLimit: &q})
 	require.NoError(t, err)
 
-	// Calendar dates in team usage summary must not shift backward in negative-offset server timezones.
-	origTZ := timezone.Name()
-	require.NoError(t, timezone.Init("America/Los_Angeles"))
-	t.Cleanup(func() { _ = timezone.Init(origTZ) })
-	parsedDate, err := time.Parse("2006-01-02", "2026-11-15")
-	require.NoError(t, err)
-	summary, err := svc.GetTeamUsageSummary(ctx, detail.ID, 1, parsedDate, parsedDate)
-	require.NoError(t, err)
-	require.Equal(t, "2026-11-15", summary.StartDate)
-	require.Equal(t, "2026-11-15", summary.EndDate)
+	// Keep the caller's calendar date at either side of midnight. Replacing
+	// time.Local in this test races with timers in the same test process.
+	for _, input := range []string{"2026-11-15T00:00:00Z", "2026-11-15T23:59:59-08:00", "2026-11-15T00:00:00+14:00"} {
+		parsedDate, err := time.Parse(time.RFC3339, input)
+		require.NoError(t, err)
+		summary, err := svc.GetTeamUsageSummary(ctx, detail.ID, 1, parsedDate, parsedDate)
+		require.NoError(t, err)
+		require.Equal(t, "2026-11-15", summary.StartDate, input)
+		require.Equal(t, "2026-11-15", summary.EndDate, input)
+	}
 
 	// Transient DB error in IsTeamsEnabled must surface ErrServiceUnavailable instead of ErrTeamsDisabled.
 	dbErr := errors.New("postgres read timeout")

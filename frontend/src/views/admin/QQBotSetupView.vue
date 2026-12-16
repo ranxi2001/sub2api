@@ -2,7 +2,7 @@
   <AppLayout>
     <QQCommunityNav />
     <div class="mx-auto max-w-4xl space-y-6">
-      <header class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="text-2xl font-semibold">{{ t('qqbot.simple.setup') }}</h1><p class="mt-2 text-sm text-gray-500">{{ t('qqbot.simple.setupHelp') }}</p></div><RouterLink to="/admin/qqbot/config" class="btn btn-secondary">{{ t('qqbot.simple.advanced') }}</RouterLink></header>
+      <header class="flex flex-wrap items-start justify-between gap-3"><div><h2 class="text-xl font-semibold">{{ t('qqbot.simple.setup') }}</h2><p class="mt-2 text-sm text-gray-500">{{ t('qqbot.simple.setupHelp') }}</p></div><RouterLink to="/admin/qqbot/config" class="btn btn-secondary">{{ t('qqbot.simple.advanced') }}</RouterLink></header>
       <ol class="grid grid-cols-2 gap-3 sm:grid-cols-4"><li v-for="(label, index) in steps" :key="label" class="rounded-xl border p-3 text-sm" :class="step === index ? 'border-primary-500 bg-primary-50 text-primary-800 dark:bg-primary-900/20 dark:text-primary-200' : 'dark:border-dark-700'"><span class="font-semibold">{{ index + 1 }}.</span> {{ t('qqbot.simple.' + label) }}</li></ol>
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-red-700">{{ error }} <button type="button" :disabled="busy" class="underline" @click="reload">{{ t('qqbot.simple.reload') }}</button></p>
       <p v-if="notice" role="status" class="rounded-lg bg-green-50 p-4 text-green-800">{{ notice }}</p>

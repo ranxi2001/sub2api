@@ -84,7 +84,12 @@ func (h *OpenAIGatewayHandler) createPrechargedVideo(ctx context.Context, c *gin
 	}
 	idem := videoRequestIdempotencyKey(c)
 	reserveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	err = repo.ReserveVideo(reserveCtx, v, idem)
+	// Only the immutable precharge command has a guaranteed cost. The SQL
+	// hold takes over this exact reservation before any upstream dispatch.
+	err = service.TeamRequestFromContext(ctx).ReservePersonalCharge(reserveCtx, key.UserID, v.Event.Command.BalanceCost)
+	if err == nil {
+		err = repo.ReserveVideo(reserveCtx, v, idem)
+	}
 	cancel()
 	if err != nil {
 		switch {

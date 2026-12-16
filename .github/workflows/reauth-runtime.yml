@@ -49,6 +49,8 @@ jobs:
       - name: Assert exact head
         run: test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
       - name: Package and validate without publishing
         env:
           ARCH: ${{ matrix.arch }}
@@ -65,7 +67,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: sub2api
           POSTGRES_PASSWORD: local-staging-only
@@ -76,7 +78,7 @@ jobs:
           --health-cmd "pg_isready -U sub2api"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: mirror.gcr.io/library/redis:7-alpine
         ports:
           - 6379:6379
         options: >-

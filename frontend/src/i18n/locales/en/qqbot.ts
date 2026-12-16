@@ -956,6 +956,7 @@ export default { qqbot: {
   "invalidTransferMax": "Maximum amount cannot be negative.",
   "invalidTransferRange": "Maximum amount cannot be less than minimum amount.",
 
+  "adminDescription": "Manage connections, group features, linked accounts and rewards, and review bot activity.",
   "title": "QQ Bot",
   "description": "Free group chat and image generation, funded by the operator API key.",
   "connection": "QQ connection",

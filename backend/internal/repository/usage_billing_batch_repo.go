@@ -98,7 +98,9 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 		if err := applyUsageBillingBatchAccountQuotas(ctx, tx, cmds, applied, outcomes); err != nil {
 			return nil, err
 		}
-
+		if err := releaseAppliedPersonalLeases(ctx, tx, userID, cmds, applied); err != nil {
+			return nil, err
+		}
 	}
 	for i, cmd := range cmds {
 		if applied[i] && (cmd.AgentPricing != nil || cmd.TeamID != nil) {
@@ -112,6 +114,23 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	}
 	tx = nil
 	return outcomes, nil
+}
+
+// Personal-only batches aggregate the debit and bypass applyUsageBillingEffects.
+// Preserve that aggregation, but consume the same leases as the single writer.
+// A replay or conflict must never release a different admission.
+func releaseAppliedPersonalLeases(ctx context.Context, tx *sql.Tx, userID int64, cmds []*service.UsageBillingCommand, applied []bool) error {
+	var ids []string
+	for i, cmd := range cmds {
+		if applied[i] && cmd.TeamID == nil && cmd.UserID == userID && cmd.FundingLeaseID != "" {
+			ids = append(ids, cmd.FundingLeaseID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM personal_transfer_leases WHERE user_id=$1 AND id=ANY($2::text[])", userID, pq.Array(ids))
+	return err
 }
 
 // validateUsageBillingBatch 规范化命令并校验：非空、request_id 非空、同一用户、(request_id, api_key_id) 互不相同。

@@ -92,6 +92,8 @@ func TestTeamWorkspaceUpgradePreservesLegacyData(t *testing.T) {
 		VALUES ('owner@upgrade.invalid','fixture') RETURNING id`).Scan(&owner))
 	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO users(email,password_hash)
 		VALUES ('member@upgrade.invalid','fixture') RETURNING id`).Scan(&peer))
+	_, leaseErr := db.ExecContext(ctx, "INSERT INTO personal_transfer_leases(id,user_id) VALUES('before-deposit-upgrade',$1)", peer)
+	require.NoError(t, leaseErr)
 	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO teams(name,owner_user_id,status,balance,frozen_balance)
 		VALUES ('Legacy',$1,'disabled',17.25,3.50) RETURNING id`, owner).Scan(&team))
 	_, err := db.ExecContext(ctx, `INSERT INTO team_members(team_id,user_id,quota_limit,quota_used)
@@ -105,6 +107,9 @@ func TestTeamWorkspaceUpgradePreservesLegacyData(t *testing.T) {
 		require.NoError(t, ApplyMigrations(ctx, db))
 		require.NoError(t, CheckMigrations(ctx, db))
 		var preserved bool
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT funding_state='legacy' AND reserved_amount IS NULL
+			FROM personal_transfer_leases WHERE id='before-deposit-upgrade' AND user_id=$1`, peer).Scan(&preserved))
+		require.True(t, preserved, "unknown liabilities must survive migration and restart")
 		require.NoError(t, db.QueryRowContext(ctx, `SELECT t.status='disabled' AND NOT t.paused_by_owner
 			AND t.balance=17.25 AND t.frozen_balance=3.50 AND m.quota_limit=100 AND m.quota_used=12.50
 			AND m.quota_period='lifetime' AND cardinality(m.allowed_group_ids)=0

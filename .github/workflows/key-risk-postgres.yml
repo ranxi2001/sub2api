@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18.1
+        image: mirror.gcr.io/library/postgres:18.1
         env:
           POSTGRES_USER: keyrisk
           POSTGRES_PASSWORD: keyrisk-ci-only

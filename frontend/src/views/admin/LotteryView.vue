@@ -1,22 +1,22 @@
 <template>
   <AppLayout>
+    <SmartOpsPageHeader class="mb-5" :title="t('lottery.adminTitle')" :description="t('lottery.adminDescription')">
+      <template #actions>
+        <button
+          class="btn btn-secondary h-10 w-10 !p-2"
+          :title="t('lottery.refresh')"
+          :aria-label="t('lottery.refresh')"
+          :disabled="loading"
+          @click="load"
+        >
+          <Icon name="refresh" />
+        </button>
+        <button class="btn btn-primary gap-2" @click="editPool()">
+          <Icon name="plus" size="sm" />{{ t('lottery.addPool') }}
+        </button>
+      </template>
+    </SmartOpsPageHeader>
     <div class="mx-auto max-w-7xl space-y-5 text-gray-900 dark:text-gray-100">
-      <header class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-2xl font-semibold">{{ t('lottery.adminTitle') }}</h1>
-        <div class="flex gap-2">
-          <button
-            class="btn btn-secondary h-10 w-10 !p-2"
-            :title="t('lottery.refresh')"
-            :aria-label="t('lottery.refresh')"
-            :disabled="loading"
-            @click="load"
-          >
-            <Icon name="refresh" /></button
-          ><button class="btn btn-primary gap-2" @click="editPool()">
-            <Icon name="plus" size="sm" />{{ t('lottery.addPool') }}
-          </button>
-        </div>
-      </header>
       <section class="flex items-center justify-between gap-4 border-y border-gray-200 py-4 dark:border-dark-700">
         <div class="min-w-0">
           <h2 id="lottery-enabled-label" class="text-sm font-semibold">{{ t('lottery.siteEnabled') }}</h2>
@@ -627,6 +627,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'

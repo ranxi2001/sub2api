@@ -123,8 +123,27 @@ func reserveInflightBalance(
 	if err != nil {
 		return inflightNoop, err
 	}
+	// Only a pinned HTTP subscription with no alternate balance route can
+	// bound personal liability at zero. Estimates (including Redis caps) and
+	// multi-turn WebSockets are never proof of a personal spending ceiling.
+	if lease := service.TeamRequestFromContext(ctx); lease.Personal() && req.Kind == service.InflightEstimateToken && personalSubscriptionOnly(apiKey, subscription) {
+		if err := lease.ReservePersonalCharge(ctx, apiKey.UserID, 0); err != nil {
+			done()
+			return inflightNoop, err
+		}
+	}
 	c.Request = c.Request.WithContext(ctx)
 	return done, nil
+}
+
+func personalSubscriptionOnly(key *service.APIKey, sub *service.UserSubscription) bool {
+	if key == nil || key.TeamID != nil || key.AgentPricing != nil || sub == nil || sub.ID <= 0 ||
+		key.UserID != sub.UserID || key.Group == nil || !key.Group.IsSubscriptionType() ||
+		key.Group.ID != sub.GroupID || key.Group.FallbackGroupID != nil || key.Group.FallbackGroupIDOnInvalidRequest != nil {
+		return false
+	}
+	ids := key.ConfiguredGroupIDs()
+	return len(ids) == 1 && ids[0] == sub.GroupID
 }
 
 // reserveInflightBalanceCtx 同 reserveInflightBalance，但返回携带预留句柄的新 context
