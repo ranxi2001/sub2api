@@ -24,6 +24,13 @@ func writeTeamActivity(ctx context.Context, tx teamActivityExecutor, team, actor
 }
 
 func (r *teamRepository) managerSnapshot(ctx context.Context, team, user int64) (*sql.Tx, error) {
+	return r.teamReportSnapshot(ctx, team, user, 0)
+}
+
+// Only a strictly personal usage query may run without a management role.
+// Check it in the same snapshot as the report so role changes between the
+// service check and the first query cannot expose another member's data.
+func (r *teamRepository) teamReportSnapshot(ctx context.Context, team, user, usageUser int64) (*sql.Tx, error) {
 	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -33,7 +40,8 @@ func (r *teamRepository) managerSnapshot(ctx context.Context, team, user int64) 
 		JOIN teams t ON m.team_id=t.id AND t.deleted_at IS NULL
 		JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL AND u.status='active'
 		AND u.subsite_id IS NOT DISTINCT FROM t.subsite_id
-		WHERE m.team_id=$1 AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL AND m.role IN ('owner','admin'))`, team, user).Scan(&allowed)
+		WHERE m.team_id=$1 AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL
+		  AND (m.role IN ('owner','admin') OR ($3::bigint>0 AND m.user_id=$3)))`, team, user, usageUser).Scan(&allowed)
 	if err != nil || !allowed {
 		_ = tx.Rollback()
 		if err != nil {

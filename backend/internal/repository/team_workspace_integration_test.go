@@ -116,6 +116,15 @@ func TestTeamWorkspacePagesAndScopedHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, report.Total)
 	require.Equal(t, peer.ID, report.Items[0].UserID)
+	// A previously elevated filter must not survive a demotion, and an old
+	// personal filter must not survive a revoked membership.
+	reader := teams.(service.TeamUsageReader)
+	_, err = reader.ReadTeamUsage(ctx, team.ID, peer.ID, f, p)
+	require.ErrorIs(t, err, service.ErrTeamForbidden)
+	visited := false
+	visit := func(service.TeamUsageLog) error { visited = true; return nil }
+	require.ErrorIs(t, reader.WalkTeamUsage(ctx, team.ID, peer.ID, f, visit), service.ErrTeamForbidden)
+	require.False(t, visited)
 	f.UserID = owner.ID
 	export.Reset()
 	require.ErrorIs(t, svc.ExportTeamUsage(ctx, team.ID, peer.ID, f, &export), service.ErrTeamForbidden)
@@ -127,6 +136,10 @@ func TestTeamWorkspacePagesAndScopedHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, report.Total)
 	require.Empty(t, report.Items)
+	require.NoError(t, svc.LeaveTeam(ctx, team.ID, peer.ID))
+	f.UserID = peer.ID
+	require.ErrorIs(t, reader.WalkTeamUsage(ctx, team.ID, peer.ID, f, visit), service.ErrTeamForbidden)
+	require.False(t, visited)
 }
 
 func TestTeamWorkspacePreviewAndPause(t *testing.T) {
@@ -283,11 +296,85 @@ func TestTeamWorkspaceInvitationPolicyAndMonthBoundary(t *testing.T) {
 	require.Empty(t, changed.AllowedGroupIDs)
 	require.NoError(t, repo.BeginRequest(ctx, team.ID, peer.ID, bad.ID, "now-allowed"))
 	require.ErrorIs(t, repo.ReserveRequest(ctx, "now-allowed", 6), service.ErrAPIKeyQuotaExhausted)
+	// Recheck policy after the initial request lease but before committing funds.
+	restricted := []int64{primary.ID}
+	_, err = svc.UpdateMember(ctx, team.ID, owner.ID, peer.ID, service.UpdateTeamMemberRequest{AllowedGroupIDs: &restricted})
+	require.NoError(t, err)
+	require.ErrorIs(t, repo.ReserveRequest(ctx, "now-allowed", 1), service.ErrTeamForbidden)
+	var reserved float64
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT reserved_amount FROM team_request_leases WHERE id='now-allowed'").Scan(&reserved))
+	require.Zero(t, reserved)
 	require.NoError(t, repo.EndRequest(ctx, "now-allowed"))
 	reset, err := svc.ResetMemberQuota(ctx, team.ID, owner.ID, peer.ID)
 	require.NoError(t, err)
 	require.Zero(t, *reset.QuotaUsed)
 	require.Equal(t, period, reset.QuotaPeriod)
+}
+
+func TestTeamWorkspaceExactBudgetAcrossLeasesAndHolds(t *testing.T) {
+	ctx := context.Background()
+	db, team, user, key := teamBillingFixture(t)
+	r := &teamRepository{db: db}
+	_, err := db.ExecContext(ctx, "UPDATE team_members SET quota_limit=0.30 WHERE team_id=$1", team)
+	require.NoError(t, err)
+	for _, lease := range []string{"first", "second"} {
+		require.NoError(t, r.BeginRequest(ctx, team, user, key, lease))
+	}
+	require.NoError(t, r.ReserveRequest(ctx, "first", 0.10))
+	require.NoError(t, r.ReserveRequest(ctx, "second", 0.20))
+	require.ErrorIs(t, r.ReserveRequest(ctx, "second", 0.20000001), service.ErrAPIKeyQuotaExhausted)
+	require.NoError(t, r.EndRequest(ctx, "second"))
+	const batch = "at-limit"
+	hold := &service.BatchImageBalanceHoldCommand{
+		RequestID: service.BatchImageHoldRequestID(batch), BatchID: batch,
+		APIKeyID: key, UserID: user, TeamID: &team, HoldAmount: 0.2, MonetaryVersion: 2,
+	}
+	_, err = NewUsageBillingRepository(nil, db).ReserveBatchImageBalance(ctx, hold)
+	require.NoError(t, err)
+	require.NoError(t, r.ReserveRequest(ctx, "first", 0.10))
+	require.ErrorIs(t, r.ReserveRequest(ctx, "first", 0.10000001), service.ErrAPIKeyQuotaExhausted)
+}
+
+func TestTeamWorkspaceVideoSharesBudgetAndSettlesAfterPolicyChange(t *testing.T) {
+	ctx, repo, video, user := videoPrechargeFixture(t)
+	db := repo.db
+	var team, key int64
+	require.NoError(t, db.QueryRowContext(ctx,
+		"INSERT INTO teams(name,owner_user_id,balance) VALUES('Video team',$1,20) RETURNING id", user.ID).Scan(&team))
+	_, err := db.ExecContext(ctx, `INSERT INTO team_members(team_id,user_id,role,quota_limit,quota_used,quota_period,quota_month_start)
+		VALUES($1,$2,'owner',3,3,'monthly',team_current_month()-interval '1 month')`, team, user.ID)
+	require.NoError(t, err)
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO api_keys(user_id,team_id,name,key,quota)
+		VALUES($1,$2,'synthetic video','tkh_video_fixture',100) RETURNING id`, user.ID, team).Scan(&key))
+	video.Task.APIKeyID, video.Event.Usage.APIKeyID = key, key
+	cmd := &video.Event.Command
+	cmd.TeamID, cmd.APIKeyID, cmd.RequestFingerprint = &team, key, ""
+	cmd.Normalize()
+	money := &videoTaskRepository{db: db}
+	r := &teamRepository{db: db}
+	require.NoError(t, r.BeginRequest(ctx, team, user.ID, key, "shared"))
+	require.NoError(t, r.ReserveRequest(ctx, "shared", 1.1))
+	require.ErrorIs(t, money.ReserveVideo(ctx, video, "shared-budget"), service.ErrInsufficientBalance)
+	require.NoError(t, r.ReserveRequest(ctx, "shared", 1))
+	require.NoError(t, money.ReserveVideo(ctx, video, "shared-budget"))
+	require.ErrorIs(t, r.ReserveRequest(ctx, "shared", 1.1), service.ErrAPIKeyQuotaExhausted)
+	require.NoError(t, r.EndRequest(ctx, "shared"))
+	_, err = db.ExecContext(ctx, "UPDATE team_members SET allowed_group_ids=ARRAY[99]::bigint[] WHERE team_id=$1", team)
+	require.NoError(t, err)
+	require.ErrorIs(t, r.BeginRequest(ctx, team, user.ID, key, "blocked"), service.ErrTeamForbidden)
+	require.NoError(t, money.BeginVideoDispatch(ctx, video.Task.ID))
+	require.NoError(t, money.AcceptVideo(ctx, video.Task.ID, "synthetic"))
+	require.NoError(t, money.ObserveVideo(ctx, video.Task.ID, "completed"))
+	require.NoError(t, money.FinalizeVideo(ctx, video.Task.ID))
+	require.NoError(t, money.FinalizeVideo(ctx, video.Task.ID))
+	var balance, frozen, used, personal float64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT t.balance,t.frozen_balance,m.quota_used,u.balance FROM teams t
+		JOIN team_members m ON m.team_id=t.id JOIN users u ON u.id=m.user_id WHERE t.id=$1 AND u.id=$2`,
+		team, user.ID).Scan(&balance, &frozen, &used, &personal))
+	require.Equal(t, 18.0, balance)
+	require.Zero(t, frozen)
+	require.Equal(t, video.Amount, used)
+	require.Equal(t, user.Balance, personal)
 }
 
 func TestTeamWorkspaceInvitationDeliveryFallback(t *testing.T) {

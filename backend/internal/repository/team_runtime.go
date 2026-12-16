@@ -252,30 +252,20 @@ func (r *teamRepository) ReserveRequest(ctx context.Context, lease string, amoun
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var team, user int64
-	if err = tx.QueryRowContext(ctx, "SELECT team_id,user_id FROM team_request_leases WHERE id=$1", lease).Scan(&team, &user); err != nil {
-		return err
-	}
-	var balance, frozen, quota, used, daily, dailyLimit, monthly, monthlyLimit float64
-	err = tx.QueryRowContext(ctx, `SELECT t.balance,t.frozen_balance,m.quota_limit,team_quota_used(m.quota_period,m.quota_month_start,m.quota_used),
- CASE WHEN t.daily_window_start>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.daily_usage_usd ELSE 0 END,COALESCE(t.daily_limit_usd,0),
- CASE WHEN t.monthly_window_start>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.monthly_usage_usd ELSE 0 END,COALESCE(t.monthly_limit_usd,0)
- FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL FOR UPDATE OF t,m`, team, user).Scan(&balance, &frozen, &quota, &used, &daily, &dailyLimit, &monthly, &monthlyLimit)
+	var team, user, key int64
+	// Lock the wallet first. The following statement sees the latest policy,
+	// holds and reservations even when we waited for another writer to commit.
+	err = tx.QueryRowContext(ctx, `SELECT l.team_id,l.user_id,l.api_key_id
+		FROM team_request_leases l JOIN teams t ON t.id=l.team_id
+		WHERE l.id=$1 FOR UPDATE OF t`, lease).Scan(&team, &user, &key)
 	if err != nil {
 		return err
 	}
-	var pending, memberPending, memberFrozen float64
-	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(reserved_amount),0),COALESCE(sum(reserved_amount) FILTER(WHERE user_id=$2),0),
- (SELECT COALESCE(sum(hold_amount),0) FROM batch_image_money_holds WHERE team_id=$1 AND user_id=$2 AND state='held') FROM team_request_leases WHERE team_id=$1 AND id<>$3`, team, user, lease).Scan(&pending, &memberPending, &memberFrozen); err != nil {
+	if err = checkTeamReservation(ctx, tx, team, user, key, lease, amount); err != nil {
 		return err
 	}
-	if balance < pending+amount {
-		return service.ErrTeamInsufficientBalance
-	}
-	if quota > 0 && used+memberPending+memberFrozen+amount > quota || dailyLimit > 0 && daily+pending+frozen+amount > dailyLimit || monthlyLimit > 0 && monthly+pending+frozen+amount > monthlyLimit {
-		return service.ErrAPIKeyQuotaExhausted
-	}
-	result, err := tx.ExecContext(ctx, "UPDATE team_request_leases SET reserved_amount=$2 WHERE id=$1", lease, amount)
+	result, err := tx.ExecContext(ctx, `UPDATE team_request_leases SET reserved_amount=$2
+		WHERE id=$1 AND team_id=$3 AND user_id=$4 AND api_key_id=$5`, lease, amount, team, user, key)
 	if err = subsiteAffected(result, err); err != nil {
 		return err
 	}

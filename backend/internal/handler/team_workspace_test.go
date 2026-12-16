@@ -28,7 +28,7 @@ func (*workspaceUsageRepo) GetTeamByID(context.Context, int64) (*service.Team, e
 func (*workspaceUsageRepo) GetMember(_ context.Context, team, id int64) (*service.TeamMember, error) {
 	return &service.TeamMember{TeamID: team, UserID: id, Role: service.TeamRoleMember, Status: service.TeamMemberStatusActive}, nil
 }
-func (r *workspaceUsageRepo) WalkTeamUsage(_ context.Context, team int64, f service.TeamUsageFilter, visit func(service.TeamUsageLog) error) error {
+func (r *workspaceUsageRepo) WalkTeamUsage(_ context.Context, team, _ int64, f service.TeamUsageFilter, visit func(service.TeamUsageLog) error) error {
 	r.got = f
 	return visit(service.TeamUsageLog{TeamID: team, UserID: f.UserID, Username: "=123", GroupID: f.GroupID, KeyName: "a,name", APIKeyID: f.KeyID, Model: f.Model, CreatedAt: f.Start})
 }

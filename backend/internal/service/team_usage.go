@@ -48,8 +48,8 @@ type TeamUsagePage struct {
 }
 
 type TeamUsageReader interface {
-	WalkTeamUsage(context.Context, int64, TeamUsageFilter, func(TeamUsageLog) error) error
-	ReadTeamUsage(context.Context, int64, TeamUsageFilter, pagination.PaginationParams) (*TeamUsagePage, error)
+	WalkTeamUsage(context.Context, int64, int64, TeamUsageFilter, func(TeamUsageLog) error) error
+	ReadTeamUsage(context.Context, int64, int64, TeamUsageFilter, pagination.PaginationParams) (*TeamUsagePage, error)
 }
 
 func (s *TeamService) TeamUsage(ctx context.Context, teamID, actor int64, f TeamUsageFilter, p pagination.PaginationParams) (*TeamUsagePage, error) {
@@ -57,7 +57,7 @@ func (s *TeamService) TeamUsage(ctx context.Context, teamID, actor int64, f Team
 	if err != nil {
 		return nil, err
 	}
-	return reader.ReadTeamUsage(ctx, teamID, f, p)
+	return reader.ReadTeamUsage(ctx, teamID, actor, f, p)
 }
 
 func (s *TeamService) prepareTeamUsage(ctx context.Context, teamID, actor int64, f *TeamUsageFilter) (TeamUsageReader, error) {
@@ -104,7 +104,7 @@ func (s *TeamService) ExportTeamUsage(ctx context.Context, teamID, actor int64, 
 	}
 	header := []string{"time_utc", "team_id", "user_id", "username", "key_id", "key_name", "group_id", "model", "input_tokens", "output_tokens", "cache_tokens", "standard_usd", "actual_usd"}
 	return writeTeamCSV(dst, header, func(w *csv.Writer) error {
-		return reader.WalkTeamUsage(ctx, teamID, f, func(row TeamUsageLog) error {
+		return reader.WalkTeamUsage(ctx, teamID, actor, f, func(row TeamUsageLog) error {
 			return w.Write([]string{row.CreatedAt.UTC().Format(time.RFC3339Nano), teamCSVInt(row.TeamID), teamCSVInt(row.UserID), teamCSVText(row.Username),
 				teamCSVInt(row.APIKeyID), teamCSVText(row.KeyName), teamCSVInt(row.GroupID), teamCSVText(row.Model),
 				teamCSVInt(row.InputTokens), teamCSVInt(row.OutputTokens), teamCSVInt(row.CacheTokens), teamCSVAmount(row.TotalCost), teamCSVAmount(row.ActualCost)})

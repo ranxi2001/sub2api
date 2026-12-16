@@ -45,7 +45,7 @@ func teamUsageSource(teamID int64, f service.TeamUsageFilter) (string, []any) {
 	return query, args
 }
 
-func (r *teamRepository) ReadTeamUsage(ctx context.Context, teamID int64, f service.TeamUsageFilter, p pagination.PaginationParams) (*service.TeamUsagePage, error) {
+func (r *teamRepository) ReadTeamUsage(ctx context.Context, teamID, actor int64, f service.TeamUsageFilter, p pagination.PaginationParams) (*service.TeamUsagePage, error) {
 	page, size := normalizeTeamPagination(p)
 	out := &service.TeamUsagePage{
 		Page: page, PageSize: size, Items: []service.TeamUsageLog{},
@@ -53,7 +53,7 @@ func (r *teamRepository) ReadTeamUsage(ctx context.Context, teamID int64, f serv
 			EndDate: f.End.Format("2006-01-02"), Members: []service.TeamMemberUsageItem{}},
 	}
 	// One snapshot keeps totals and the page in sync while calls are settling.
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	tx, err := r.teamReportSnapshot(ctx, teamID, actor, f.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,14 +105,20 @@ func (r *teamRepository) ReadTeamUsage(ctx context.Context, teamID int64, f serv
 	return out, tx.Commit()
 }
 
-func (r *teamRepository) WalkTeamUsage(ctx context.Context, teamID int64, f service.TeamUsageFilter, visit func(service.TeamUsageLog) error) error {
+func (r *teamRepository) WalkTeamUsage(ctx context.Context, teamID, actor int64, f service.TeamUsageFilter, visit func(service.TeamUsageLog) error) error {
+	tx, err := r.teamReportSnapshot(ctx, teamID, actor, f.UserID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	source, args := teamUsageSource(teamID, f)
-	return walkTeamUsage(ctx, r.db, teamID, source, args, 0, 0, visit)
+	if err := walkTeamUsage(ctx, tx, teamID, source, args, 0, 0, visit); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-func walkTeamUsage(ctx context.Context, db interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, teamID int64, source string, args []any, limit, offset int, visit func(service.TeamUsageLog) error) error {
+func walkTeamUsage(ctx context.Context, db *sql.Tx, teamID int64, source string, args []any, limit, offset int, visit func(service.TeamUsageLog) error) error {
 	query := `SELECT l.id,l.user_id,COALESCE(u.username,''),k.id,k.name,COALESCE(l.group_id,0),` + teamUsageModel + `,
  l.input_tokens,l.output_tokens,` + teamUsageCache + `,l.total_cost,` + teamUsageCost + `,l.created_at` +
 		source + ` ORDER BY l.created_at DESC,l.id DESC`
