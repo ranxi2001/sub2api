@@ -94,7 +94,10 @@
       </article>
 
       <article class="surface-card min-w-0 space-y-3 p-5">
-        <h2 class="font-semibold">{{ t(manager ? 'teams.overview.actionTitle' : 'teams.overview.myActions') }}</h2>
+        <h2 class="flex items-center gap-2 font-semibold">
+          {{ t(manager ? 'teams.overview.actionTitle' : 'teams.overview.myActions') }}
+          <NewFeatureBadge v-if="active && authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamRequests" :user-id="authStore.user?.id" />
+        </h2>
         <template v-if="active">
           <button v-if="!metrics" class="team-text-link" type="button" @click="emit('navigate', 'requests')">{{ t('teams.overview.requestError') }} →</button>
           <button v-else class="flex w-full flex-col gap-1 rounded-lg bg-primary-50 p-3 text-left text-sm font-medium text-primary-800 hover:underline dark:bg-primary-900/30 dark:text-primary-200" type="button" data-testid="overview-requests" @click="emit('navigate', 'requests')">
@@ -125,6 +128,9 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import { formatTeamUsd } from '@/utils/teamFormat'
 import { teamBudget, nextQuotaMonth } from '@/utils/teamBudget'
 import { canManageTeamKeys, mayShowTeamAction } from '@/utils/teamPolicy'
@@ -147,6 +153,7 @@ const emit = defineEmits<{
   request: [kind: TeamRequestKind]
 }>()
 const { t } = useI18n()
+const authStore = useAuthStore()
 const manager = computed(() => props.team.my_role !== 'member')
 const active = computed(() => props.team.status === 'active')
 const canCreate = computed(() => canManageTeamKeys(props.team))

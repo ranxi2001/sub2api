@@ -189,6 +189,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useTeamsStore } from '@/stores/teams'
 import { teamsAPI } from '@/api/teams'
 import type { TeamInvitationPreview } from '@/types/teams'
+import { teamInvitationPath } from '@/utils/embedded-url'
 import {
   extractTeamErrorMessage,
   formatTeamDateTime,
@@ -242,10 +243,7 @@ const token = computed(() => {
   return typeof route.query.token === 'string' ? route.query.token.trim() : ''
 })
 
-const redirectTarget = computed(() => {
-  const full = route.fullPath || `/teams/invite/${encodeURIComponent(token.value)}`
-  return encodeURIComponent(full)
-})
+const redirectTarget = computed(() => encodeURIComponent(teamInvitationPath(token.value)))
 
 const loginRedirectTo = computed(() => `/login?redirect=${redirectTarget.value}`)
 const registerRedirectTo = computed(() => `/register?redirect=${redirectTarget.value}`)

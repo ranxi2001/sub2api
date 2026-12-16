@@ -101,6 +101,11 @@ describe('NewFeatureBadge', () => {
     ['400 encrypted history recovery', NEW_FEATURE_NOTICES.openai400OmitEncryptedHistory],
     ['managed IP whitelist', NEW_FEATURE_NOTICES.ipRiskManagedWhitelist],
     ['IP access records tab', NEW_FEATURE_NOTICES.ipRiskAccessRecords],
+    ['team workspace', NEW_FEATURE_NOTICES.teamWorkspace],
+    ['team member policy', NEW_FEATURE_NOTICES.teamMemberPolicy],
+    ['team access requests', NEW_FEATURE_NOTICES.teamRequests],
+    ['team activity', NEW_FEATURE_NOTICES.teamActivity],
+    ['team reporting', NEW_FEATURE_NOTICES.teamReports],
   ])('keeps %s dismissal shared and persistent across feature announcements', async (_feature, noticeId) => {
     const pinia = createPinia()
     setActivePinia(pinia)

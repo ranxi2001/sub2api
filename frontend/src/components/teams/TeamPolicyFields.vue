@@ -19,7 +19,10 @@
       {{ editing ? t('teams.members.switchPeriodHint') : '' }}
     </p>
     <fieldset class="space-y-2">
-      <legend class="text-sm font-medium">{{ t('teams.members.groupScope') }}</legend>
+      <legend class="text-sm font-medium">
+        {{ t('teams.members.groupScope') }}
+        <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamMemberPolicy" :user-id="authStore.user?.id" />
+      </legend>
       <div class="flex flex-wrap gap-2">
         <button
           v-for="group in groupList" :key="group.id" type="button"
@@ -47,7 +50,11 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TeamQuotaPeriod } from '@/types/teams'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 
+const authStore = useAuthStore()
 const props = defineProps<{ groups: { id: number; name: string }[]; editing?: boolean; wasRestricted?: boolean }>()
 const quota = defineModel<string | number>('quota', { required: true })
 const period = defineModel<TeamQuotaPeriod>('period', { required: true })

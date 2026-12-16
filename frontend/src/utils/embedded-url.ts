@@ -27,6 +27,11 @@ export function appAuthorizationRedirect(value: unknown) {
   return typeof value === 'string' && value.startsWith('/app-oauth/authorize?') ? value : undefined
 }
 
+// Use the token alone so tracking parameters and fragments never cross the auth flow.
+export function teamInvitationPath(token: string) {
+  return `/teams/invite/${encodeURIComponent(token)}`
+}
+
 // Only carry known in-app destinations through signup and email verification.
 export function registrationRedirect(value: unknown) {
   if (typeof value === 'string' && /^\/teams\/invite\/tinv_[a-f0-9]{48}$/.test(value)) return value

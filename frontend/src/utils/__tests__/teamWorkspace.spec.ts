@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { registrationRedirect } from '@/utils/embedded-url'
+import { registrationRedirect, teamInvitationPath } from '@/utils/embedded-url'
 import { ledgerCSV } from '@/utils/teamUsageCSV'
 import type { TeamWalletLedgerEntry } from '@/types/teams'
 
 describe('team workspace boundaries', () => {
+  it('keeps an invitation in one path segment across signup redirects', () => {
+    const token = 'tinv_' + 'fa'.repeat(24)
+    expect(registrationRedirect(teamInvitationPath(token))).toBe('/teams/invite/' + token)
+    const invalid = teamInvitationPath(token + '/?redirect=/admin#x')
+    expect(invalid).toBe('/teams/invite/' + token + '%2F%3Fredirect%3D%2Fadmin%23x')
+    expect(registrationRedirect(invalid)).toBeUndefined()
+  })
+
   it('preserves only canonical invite links and existing app authorization redirects', () => {
     const path = '/teams/invite/tinv_' + 'af'.repeat(24)
     expect(registrationRedirect(path)).toBe(path)

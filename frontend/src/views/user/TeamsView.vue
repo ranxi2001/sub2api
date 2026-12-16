@@ -6,8 +6,9 @@
         :title="t('teams.title')"
         :description="destination ? t('teams.workspace.selectTeam') : t('teams.description')"
       >
-        <template v-if="myTeams.length > 0" #badge>
-          <UBadge color="neutral" variant="subtle" size="sm" class="tabular-nums" data-testid="teams-count-badge">
+        <template #badge>
+          <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" />
+          <UBadge v-if="myTeams.length > 0" color="neutral" variant="subtle" size="sm" class="tabular-nums" data-testid="teams-count-badge">
             {{ myTeams.length }}
           </UBadge>
         </template>
@@ -433,6 +434,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import UserPageHeader from '@/components/user/UserPageHeader.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { useAppStore } from '@/stores/app'
@@ -460,6 +464,7 @@ const router = useRouter()
 const route = useRoute()
 const destination = computed(() => route.query.tab === 'keys' || route.query.tab === 'usage' ? route.query.tab : null)
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const teamsStore = useTeamsStore()
 
 interface CachedTeamsList {

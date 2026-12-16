@@ -13,6 +13,7 @@
           <UBadge :color="teamStatusColor(team.status)" variant="outline" size="sm" data-testid="workspace-status-badge">
             {{ t(`teams.status.${team.status}`) }}
           </UBadge>
+          <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" />
         </template>
         <template #actions>
           <UButton
@@ -116,7 +117,16 @@
             :model-value="activeTab"
             :items="tabItems"
             @update:model-value="setActiveTab"
-          />
+          >
+            <template #after-tab="{ item }">
+              <NewFeatureBadge
+                v-if="authStore.isAdmin && tabNotices[item.key]"
+                :notice-id="tabNotices[item.key]"
+                :user-id="authStore.user?.id"
+                class="self-center"
+              />
+            </template>
+          </ConsoleTabs>
         </div>
 
         <TeamOverviewPanel
@@ -683,6 +693,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4 sm:px-5">
               <h2 class="text-sm font-semibold text-highlighted">{{ t('teams.billing.ledgerTitle') }}</h2>
               <div class="flex flex-wrap gap-2">
+                <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamReports" :user-id="authStore.user?.id" />
                 <button v-if="ledgerTotal > ledgerPageSize" class="btn btn-secondary text-sm" type="button"
                   :disabled="ledgerLoading || !ledgerItems.length" @click="exportLedgerPage">
                   {{ t('teams.billing.exportPage') }}
@@ -1693,6 +1704,8 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import UserPageHeader from '@/components/user/UserPageHeader.vue'
 import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1715,6 +1728,7 @@ import { userGroupsAPI } from '@/api/groups'
 import { teamsAPI } from '@/api/teams'
 import { useClipboard } from '@/composables/useClipboard'
 import { mayShowTeamAction, canManageTeamKeys, canManageTeamMember, memberChanges, keyChanges, defaultTeamPolicy, validQuota, type TeamPolicyForm } from '@/utils/teamPolicy'
+import { teamInvitationPath } from '@/utils/embedded-url'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import {
   getViewCache,
@@ -1827,6 +1841,11 @@ async function claimApprovedKey(id: number, verification: ApiKeyVerificationPayl
   secretDialogPlaintext.value = created.key
 }
 
+const tabNotices: Record<string, string> = {
+  requests: NEW_FEATURE_NOTICES.teamRequests,
+  activity: NEW_FEATURE_NOTICES.teamActivity,
+  usage: NEW_FEATURE_NOTICES.teamReports,
+}
 const tabItems = computed(() => {
   const items: Array<{ key: WorkspaceTab; label: string }> = [
     { key: 'overview', label: t('teams.tabs.overview') },
@@ -2185,7 +2204,7 @@ const inviteTypeOptions = computed<SelectOption[]>(() => [
 function buildInviteUrl(token: string): string {
   if (!token) return ''
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
-  return `${origin}/teams/invite/${encodeURIComponent(token)}`
+  return origin + teamInvitationPath(token)
 }
 
 const createdInviteUrl = computed(() => buildInviteUrl(createdInviteToken.value))
