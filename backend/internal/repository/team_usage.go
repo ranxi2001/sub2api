@@ -66,7 +66,7 @@ func (r *teamRepository) ReadTeamUsage(ctx context.Context, teamID, actor int64,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var total, actual decimal.Decimal
 	for rows.Next() {
 		var m service.TeamMemberUsageItem
@@ -130,7 +130,7 @@ func walkTeamUsage(ctx context.Context, db *sql.Tx, teamID int64, source string,
 	if err != nil {
 		return err
 	}
-	defer logs.Close()
+	defer func() { _ = logs.Close() }()
 	for logs.Next() {
 		item := service.TeamUsageLog{TeamID: teamID}
 		if err = logs.Scan(&item.ID, &item.UserID, &item.Username, &item.APIKeyID, &item.KeyName, &item.GroupID,

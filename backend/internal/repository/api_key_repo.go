@@ -550,7 +550,7 @@ func (r *apiKeyRepository) ActiveTeamKeyHolders(ctx context.Context, teamID int6
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	holders := make(map[int64]bool, len(ids))
 	for rows.Next() {
 		var id int64

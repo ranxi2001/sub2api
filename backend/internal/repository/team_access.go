@@ -181,7 +181,8 @@ func (r *teamRepository) DecideAccess(ctx context.Context, team, actor, request 
 		}
 		return tx.Commit()
 	}
-	if user == actor || (a.role != service.TeamRoleOwner && !(a.role == service.TeamRoleAdmin && role == service.TeamRoleMember)) {
+	canReview := a.role == service.TeamRoleOwner || (a.role == service.TeamRoleAdmin && role == service.TeamRoleMember)
+	if user == actor || !canReview {
 		return service.ErrTeamForbidden
 	}
 	if status != "pending" {
