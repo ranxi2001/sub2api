@@ -143,14 +143,14 @@ func (s *GatewayService) refusalSessionBlockStore() CyberSessionBlockStore {
 }
 
 func (s *GatewayService) refusalSessionBlockRuntime(ctx context.Context) (bool, time.Duration) {
-	if s == nil || s.settingService == nil {
+	if s == nil || s.settingService == nil || s.settingService.settingRepo == nil {
 		return false, time.Hour
 	}
 	return s.settingService.GetCyberSessionBlockRuntime(ctx)
 }
 
 func (s *GatewayService) anthropicRefusalLogOnly(ctx context.Context, c *gin.Context) bool {
-	if c == nil {
+	if c == nil || s == nil || s.settingService == nil || s.settingService.settingRepo == nil {
 		return false
 	}
 	apiKey := getAPIKeyFromContext(c)

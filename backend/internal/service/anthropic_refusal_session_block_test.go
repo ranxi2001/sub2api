@@ -185,7 +185,7 @@ func TestAnthropicRefusalCyberAllowlistSkipsReadsAndWrites(t *testing.T) {
 	svc.settingService.settingRepo.(*fakeSettingRepo).vals[SettingKeyCyberPolicyUserAllowlist] = "42"
 	ctx := context.Background()
 	request, rec := newRefusalTestCtx(483, nil, refusalBody)
-	request.Set("api_key", &APIKey{ID: 483, UserID: 42})
+	request.Keys["api_key"] = &APIKey{ID: 483, UserID: 42}
 	require.True(t, svc.interceptAnthropicRefusalSessionBlocked(ctx, request, &Account{Platform: PlatformAnthropic}, refusal403Resp(), []byte(refusalBody)))
 	require.Equal(t, http.StatusForbidden, rec.Code)
 	require.Empty(t, cache.store.blocked)
