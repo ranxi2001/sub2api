@@ -183,6 +183,7 @@ export default {
     open: "查看申请",
     newRequest: "新申请",
     noCredential: "未收到明文密钥，请检查密钥列表，避免重复领取。",
+    claimInProgress: "正在领取密钥，请等密钥显示后再离开。",
   },
   activity: {
     team_created: "创建团队",
