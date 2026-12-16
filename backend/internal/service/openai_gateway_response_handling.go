@@ -759,6 +759,13 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					}
 				}
 				if !outputStarted && !cyberHit {
+					if eventType == "response.failed" && !responsesSemanticOutputSeen && usage.InputTokens == 0 && usage.OutputTokens == 0 {
+						if failure := s.observeMediaEvent(ctx, c, account, mappedModel, resp.Header, dataBytes, true); failure != nil {
+							sawFailedEvent = true
+							streamEarlyErr = failure
+							return
+						}
+					}
 					if compactErr := newOpenAICompactFallbackSignal(c, dataBytes, failedMessage); compactErr != nil {
 						sawFailedEvent = true
 						streamEarlyErr = compactErr

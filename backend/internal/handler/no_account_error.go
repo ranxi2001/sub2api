@@ -89,6 +89,11 @@ func classifySelectionFailureError(err error, fallback noAccountErrorClassificat
 	if fallback.ModelNotFound || fallback.Code != "" {
 		return fallback
 	}
+	if errors.Is(err, service.ErrOpenAIMediaUnavailable) {
+		fallback.Code = "media_route_unavailable"
+		fallback.Message = "No eligible account available for this media request; one or more routes do not support the requested capability"
+		return fallback
+	}
 	// Native image tools require a second capability beyond the outer text
 	// model. A text-only availability query must not hide that exclusion, or
 	// mark the text model as absent. Only classify a unanimous pool verdict.

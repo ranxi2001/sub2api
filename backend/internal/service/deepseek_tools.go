@@ -320,6 +320,19 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 		}
 		resp.Body = io.NopCloser(bytes.NewReader(data))
 	}
+	if r.openAIFiles && endpoint == "files_create" {
+		var rejectedBody []byte
+		if resp.StatusCode == http.StatusBadRequest {
+			data, complete := s.readUpstreamErrorBodyWithIntegrity(resp)
+			if complete {
+				rejectedBody = data
+			}
+		}
+		if openAIFileCreateUnsupported(resp.StatusCode, rejectedBody) {
+			retainReservation = false
+			return nil, s.mediaFailover(ctx, c, account, "", mediaUpload, resp.StatusCode, resp.Header, true)
+		}
+	}
 	if endpoint == "files_create" && (resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout || (resp.StatusCode >= 300 && resp.StatusCode < 400)) {
 		return nil, infraerrors.New(http.StatusBadGateway, "upload_outcome_unknown", "File upload outcome is unknown; storage remains reserved")
 	}

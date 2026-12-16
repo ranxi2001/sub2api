@@ -263,6 +263,9 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 	}
 
 	ctx := request.SchedulingContext(c.Request.Context(), apiKey)
+	if platform == service.PlatformOpenAI && endpoint == "files_create" {
+		ctx = h.gatewayService.WithOpenAIFileUpload(ctx)
+	}
 	failed := map[int64]struct{}{}
 	var last *service.UpstreamFailoverError
 	for switches := 0; switches <= h.maxAccountSwitches; switches++ {

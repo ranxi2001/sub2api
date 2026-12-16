@@ -1052,6 +1052,12 @@ readLoop:
 				// account failover for a request the provider already received.
 				flushBufferedStreamEvents("error_event")
 			}
+			if !wroteDownstream && len(bufferedStreamEvents) == 0 && wsHeaders.Get(openAIWSTurnStateHeader) == "" && usage.InputTokens == 0 && usage.OutputTokens == 0 {
+				if failure := s.observeMediaEvent(ctx, c, account, mappedModel, nil, message, true); failure != nil && failure.ShouldRetryNextAccount() {
+					lease.MarkBroken()
+					return nil, failure
+				}
+			}
 			eventCtx := openAIWSForwardStreamPhaseContext(openAI429LeaseObservation(ctx, lease), wsOutputStarted, message)
 			modelUnavailable := s.handleOpenAIWSErrorEventTransientFailure(eventCtx, account, mappedModel, lease.HandshakeHeaders(), message)
 			// Legacy SSE can buffer response.created/tool events before client output.

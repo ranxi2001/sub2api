@@ -2380,6 +2380,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				failure.openaiWSExplicitAccountRejection = true
 				return openAIWSQuotaRejectionUsageResult(upstreamMessage, originalModel, mappedModel, lease.HandshakeHeaders(), turnStart), failure
 			}
+			if (eventType == "error" || eventType == "response.failed") && !wroteDownstream && turn == 1 && !smartStrict && wsHeaders.Get(openAIWSTurnStateHeader) == "" && usage.InputTokens == 0 && usage.OutputTokens == 0 {
+				if failure := s.observeMediaEvent(ctx, c, account, mappedModel, nil, upstreamMessage, true); failure != nil && failure.ShouldRetryNextAccount() {
+					lease.MarkBroken()
+					return nil, failure
+				}
+			}
 			modelUnavailable := false
 			if eventType == "response.failed" && openAIWSModelFailureStatus(account, upstreamMessage) != 0 {
 				s.handleOpenAIWSModelFailure(ctx, account, mappedModel, upstreamMessage)
