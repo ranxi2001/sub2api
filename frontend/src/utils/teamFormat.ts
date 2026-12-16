@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n'
 import { formatDateTime } from '@/utils/format'
 
 export type TeamBadgeColor = 'primary' | 'info' | 'success' | 'warning' | 'error' | 'neutral'
@@ -19,7 +20,13 @@ export function formatTeamDateTime(value: string | null | undefined): string {
 
 export function extractTeamErrorMessage(err: unknown, fallback: string): string {
   if (!err || typeof err !== 'object') return fallback
-  const e = err as { message?: unknown; detail?: unknown }
+  const e = err as { message?: unknown; detail?: unknown; reason?: unknown }
+  switch (e.reason) {
+    case 'TEAM_VERIFICATION_FAILED': return i18n.global.t('teams.validation.passwordFailed')
+    case 'TEAM_TOTP_REQUIRED':
+    case 'TOTP_INVALID_CODE': return i18n.global.t('teams.validation.totpFailed')
+    case 'TOTP_TOO_MANY_ATTEMPTS': return i18n.global.t('teams.validation.tryLater')
+  }
   if (typeof e.message === 'string' && e.message.trim()) return e.message.trim()
   if (typeof e.detail === 'string' && e.detail.trim()) return e.detail.trim()
   return fallback

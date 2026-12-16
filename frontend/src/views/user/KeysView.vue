@@ -23,6 +23,12 @@
               :options="statusFilterOptions"
               @update:model-value="onStatusFilterChange"
             />
+            <RouterLink
+              v-if="appStore.cachedPublicSettings?.teams_enabled === true && !authStore.isSimpleMode"
+              to="/teams?tab=keys"
+              class="text-sm font-medium text-primary-700 hover:underline dark:text-primary-300"
+              data-testid="team-keys-shortcut"
+            >{{ t('teams.workspace.teamKeys') }} →</RouterLink>
             <div class="relative flex flex-wrap items-center gap-2" data-test="key-usage-date-range">
               <span class="text-sm text-gray-600 dark:text-gray-300">{{ t('keys.usageDateRange') }}</span>
               <DateRangePicker
@@ -1354,7 +1360,7 @@
 </template>
 
 <script setup lang="ts">
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'

@@ -12,13 +12,14 @@
 import type {
   AdminUsageLog,
   ApiKey,
-  UsageLog,
   UsageRequestType,
 } from './index'
 
 import type {ApiKeyVerificationPayload} from '@/api/teamKeyVerification'
 type ApiKeySecret=ApiKey & {key:string;api_key?:ApiKey;plaintext_key?:string}
 type ApiKeyUpdateResult=ApiKey
+export type TeamQuotaPeriod = 'lifetime' | 'monthly'
+export type TeamDeliveryStatus = 'not_requested' | 'unavailable' | 'queued' | 'submitted' | 'failed' | 'limited' | 'unknown'
 export type TeamStatus = 'active' | 'disabled'
 export type TeamRole = 'owner' | 'admin' | 'member'
 export type TeamMemberStatus = 'active' | 'suspended' | 'removed'
@@ -27,6 +28,7 @@ export type TeamInviteStatus = 'pending' | 'accepted' | 'declined' | 'revoked' |
 export type TeamWalletAction = 'deposit' | 'withdraw' | 'admin_adjust'
 
 export interface Team {
+  paused_by_owner?: boolean
   id: number
   name: string
   description: string
@@ -58,6 +60,8 @@ export interface TeamSummary {
   status: TeamStatus
   my_role: TeamRole
   my_status: TeamMemberStatus
+  my_quota_period?: TeamQuotaPeriod
+  my_allowed_group_ids?: number[]
   my_quota_limit: number
   my_quota_used: number
   member_count: number
@@ -67,7 +71,21 @@ export interface TeamSummary {
   updated_at: string
 }
 
+export interface TeamWalletPreview {
+  balance: number
+  frozen_balance: number
+  owner_cap: number
+  withdrawable: number
+  pending: boolean
+  active: boolean
+  can_transfer: boolean
+  can_dissolve: boolean
+  key_count: number
+}
+
 export interface TeamDetail {
+  allowed_actions?: string[]
+  paused_by_owner?: boolean
   id: number
   name: string
   description: string
@@ -80,6 +98,8 @@ export interface TeamDetail {
   member_count: number
   my_role: TeamRole
   my_status: TeamMemberStatus
+  my_quota_period?: TeamQuotaPeriod
+  my_allowed_group_ids?: number[]
   my_quota_limit: number
   my_quota_used: number
   balance?: number | null
@@ -95,6 +115,9 @@ export interface TeamDetail {
 }
 
 export interface TeamMember {
+  allowed_actions?: string[]
+  quota_period?: TeamQuotaPeriod
+  allowed_group_ids?: number[]
   id: number
   team_id: number
   user_id: number
@@ -111,6 +134,10 @@ export interface TeamMember {
 }
 
 export interface TeamInvitation {
+  quota_period?: TeamQuotaPeriod
+  allowed_group_ids?: number[]
+  quota_limit?: number
+  delivery_status?: TeamDeliveryStatus
   id: number
   team_id: number
   team_name?: string
@@ -137,6 +164,9 @@ export interface TeamInvitationCreated {
 }
 
 export interface TeamInvitationPreview {
+  quota_period?: TeamQuotaPeriod
+  allowed_group_ids?: number[]
+  quota_limit?: number
   team_id: number
   team_name: string
   team_description: string
@@ -148,6 +178,28 @@ export interface TeamInvitationPreview {
   valid: boolean
   invalid_reason?: string
   already_member?: boolean
+}
+
+export interface TeamActivity {
+  id: number
+  actor_id: number
+  actor_name: string
+  target_id?: number
+  target_name?: string
+  action: string
+  object_id?: number
+  details: {
+    role?: string
+    status?: string
+    period?: string
+    quota?: number
+    previous_quota?: number
+    group_ids?: number[]
+    amount?: number
+    kind?: TeamRequestKind
+    changes?: string[]
+  }
+  created_at: string
 }
 
 export interface TeamWalletLedgerEntry {
@@ -207,6 +259,7 @@ export interface TeamUsageSummary {
 }
 
 export interface TeamAPIKey extends ApiKey {
+  allowed_actions?: string[]
   team_id?: number | null
 }
 
@@ -244,12 +297,18 @@ export interface UpdateTeamRequest {
 }
 
 export interface UpdateTeamMemberRequest {
+  quota_period?: TeamQuotaPeriod
+  allowed_group_ids?: number[]
   role?: 'admin' | 'member'
   status?: 'active' | 'suspended'
   quota_limit?: number
 }
 
 export interface CreateTeamInvitationRequest {
+  quota_period?: TeamQuotaPeriod
+  allowed_group_ids?: number[]
+  quota_limit?: number
+  send_email?: boolean
   invite_type?: TeamInviteType
   invitee_email?: string
   invitee_user_id?: number
@@ -317,8 +376,21 @@ export interface TeamAPIKeyListParams {
   group_id?: number | string
 }
 
-export type TeamUsageLog = UsageLog & {
-  team_id?: number | null
+export interface TeamUsageLog {
+  id: number
+  team_id: number
+  user_id: number
+  username: string
+  api_key_id: number
+  key_name: string
+  group_id: number
+  model: string
+  input_tokens: number
+  output_tokens: number
+  cache_tokens: number
+  total_cost: number
+  actual_cost: number
+  created_at: string
 }
 
 export type AdminTeamUsageLog = AdminUsageLog & {
@@ -372,4 +444,53 @@ export interface AdminAdjustTeamBalanceRequest {
   amount: number
   ref_id?: string
   note?: string
+}
+
+export type TeamRequestAction = 'approve' | 'reject' | 'cancel'
+export type TeamRequestKind = 'key' | 'quota'
+
+export interface TeamAccessInput {
+  kind: TeamRequestKind
+  reason: string
+  requested_quota?: number
+  key_name?: string
+  group_id?: number
+}
+
+export interface TeamAccessRequest extends TeamAccessInput {
+  id: number
+  team_id: number
+  user_id: number
+  username: string
+  base_quota: number
+  quota_period: TeamQuotaPeriod
+  status: 'pending' | 'approved' | 'claimed' | 'rejected' | 'cancelled' | 'expired'
+  review_note?: string
+  reviewer_id?: number
+  created_at: string
+  expires_at: string
+  reviewed_at?: string
+  key_id?: number
+  can_review: boolean
+  can_claim: boolean
+  can_cancel: boolean
+}
+
+export interface TeamRequestMetrics {
+  pending_review: number
+  ready_to_claim: number
+  my_pending: number
+}
+
+export interface TeamAccessPage extends TeamRequestMetrics {
+  items: TeamAccessRequest[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+}
+
+export interface TeamAttention {
+  pending_invitations: number
+  near_limit: { user_id: number; username: string; used: number; limit: number }[]
 }
