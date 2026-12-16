@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -46,7 +47,7 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 // ApplyUsage settles a gateway request through the upstream deduplication tables.
 // The canonical usage row is committed with the debit or its durable intent so receipts
 // and retries observe the same amount, including after a lost response.
-func (r *usageBillingRepository) ApplyUsage(ctx context.Context, cmd *service.UsageBillingCommand, usage *service.UsageLog) (*service.UsageBillingRecovery, error) {
+func (r *usageBillingRepository) ApplyUsage(ctx context.Context, cmd *service.UsageBillingCommand, usage *service.UsageLog) (_ *service.UsageBillingRecovery, err error) {
 	if cmd == nil || usage == nil || r == nil || r.db == nil {
 		return nil, service.ErrUsageBillingRequestConflict
 	}
@@ -54,6 +55,20 @@ func (r *usageBillingRepository) ApplyUsage(ctx context.Context, cmd *service.Us
 	if cmd.RequestID == "" || cmd.RequestID != usage.RequestID || cmd.APIKeyID != usage.APIKeyID ||
 		cmd.AccountID != usage.AccountID || cmd.UserID != usage.UserID {
 		return nil, service.ErrUsageBillingRequestConflict
+	}
+	if cmd.TeamID == nil && cmd.FundingLeaseID != "" {
+		// Run after releasing the SQL permit. Keep the original failure visible,
+		// but give the existing recovery worker the exact command to replay.
+		defer func() {
+			if err == nil || errors.Is(err, service.ErrUsageBillingRequestConflict) {
+				return
+			}
+			retry, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			defer cancel()
+			if _, stageErr := r.stageUsageBilling(retry, cmd, usage, true); stageErr != nil {
+				err = errors.Join(err, stageErr)
+			}
+		}()
 	}
 	release, err := r.admission.acquireSQL(ctx, r.db.Stats().MaxOpenConnections)
 	if err != nil {
@@ -487,7 +502,8 @@ func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 			frozen_balance = COALESCE(frozen_balance, 0) + $1,
 			updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL AND balance >= $1 +
-            (SELECT COALESCE(sum(amount_usd),0) FROM billing_balance_pending WHERE user_id=$2)
+            (SELECT COALESCE(sum(amount_usd),0) FROM billing_balance_pending WHERE user_id=$2) +
+            (SELECT COALESCE(sum(reserved_amount),0) FROM personal_transfer_leases WHERE user_id=$2)
 		RETURNING balance, frozen_balance
 	`, cmd.HoldAmount, cmd.UserID).Scan(&balance, &frozen)
 	if err == nil {

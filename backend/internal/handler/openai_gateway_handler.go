@@ -576,7 +576,14 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 	}
 	return func(ctx context.Context) {
 		defer done()
+		completed := false
+		defer func() {
+			if !completed {
+				service.TeamRequestFromContext(parent).Hold()
+			}
+		}()
 		task(usageRecordContext(parent, ctx))
+		completed = true
 	}, func() { service.TeamRequestFromContext(parent).Hold(); done() }
 }
 
@@ -3795,6 +3802,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	defer inflightDone()
 	ctx = inflightCtx
 
+	// The Redis estimate above is connection-scoped. Each personal debit
+	// consumes its own SQL lease, including overlapping billing callbacks.
+	personalTurns := service.NewPersonalBillingTurns(ctx)
+	defer personalTurns.Close()
+
 	// A WebSocket may outlive a key's remaining spending window. Recheck
 	// after acquiring turn slots, including the first account-selection wait.
 	// Restrict this extra check to the opt-in mode so standard-mode RPM checks
@@ -4436,6 +4448,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return mapping.MappedModel, nil
 			},
 			BeforeTurn: func(turn int) error {
+				if turn > 1 {
+					if err := personalTurns.Begin(wsAttemptCtx, turn); err != nil {
+						return newOpenAIWSLocalAdmissionCloseError("Could not confirm request funding")
+					}
+				}
 				// turn==1 的会话屏蔽已由握手层检查覆盖；连接内 flag 只拦截后续 turn。
 				if cyberBlockedThisConn && !h.cyberPolicyLogOnly(c, apiKey) {
 					return newOpenAIWSLocalAdmissionCloseError(cyberSessionBlockedClientMsg)
@@ -4507,6 +4524,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return checkSimpleModeTurnBilling(wsAttemptCtx)
 			},
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
+				chargeCtx, done := personalTurns.Take(ctx, turn)
+				defer done()
 				service.FinishOpenAIWSAudioTurn(audioCtx)
 				turnStart := getTurnStart(turn)
 				// Each ingress samples its own forward boundary. Callback cleanup is
@@ -4606,7 +4625,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					}
 					h.gatewayService.ObserveGroupAntiDistillationUsage(ctx, turnBillingAPIKey, account, result, turnStart, cyberBlockBody)
 				}
-				h.submitOpenAIUsageRecordTask(ctx, result, func(taskCtx context.Context) {
+				h.submitOpenAIUsageRecordTask(chargeCtx, result, func(taskCtx context.Context) {
 					if err := h.gatewayService.RecordUsage(taskCtx, &service.OpenAIRecordUsageInput{
 						Result:             result,
 						APIKey:             turnBillingAPIKey,
@@ -4653,8 +4672,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			// Carry that frame's timestamps into the new ingress attempt too.
 			hooks.InitialTurnStartedAt = firstTurnStartedAt
 			hooks.InitialFrameArrivedAt = firstFrameArrivedAt
+			// Passthrough may send the first frame without calling BeforeTurn.
+			if err := personalTurns.Begin(wsAttemptCtx, 1); err != nil {
+				closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "Could not confirm request funding")
+				return
+			}
 			initialDispatchStarted = true
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
+			personalTurns.Close()
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
 				return
@@ -5090,6 +5115,10 @@ func getContextInt64(c *gin.Context, key string) (int64, bool) {
 }
 
 func (h *OpenAIGatewayHandler) submitUsageRecordTask(parent context.Context, task service.UsageRecordTask) {
+	if service.TeamRequestFromContext(parent).Personal() {
+		h.submitMandatoryUsageRecordTask(parent, task)
+		return
+	}
 	if task == nil {
 		return
 	}

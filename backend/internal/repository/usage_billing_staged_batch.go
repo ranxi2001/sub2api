@@ -314,5 +314,5 @@ func (r *usageBillingRepository) applyStagedBatchEffects(ctx context.Context, tx
 			break
 		}
 	}
-	return nil
+	return releaseAppliedPersonalLeases(ctx, tx, user, cmds, applied)
 }

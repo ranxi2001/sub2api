@@ -17,6 +17,10 @@ func (r *usageBillingRepository) StageUsageBilling(ctx context.Context, cmd *ser
 }
 
 func (r *usageBillingRepository) StageUsageBillingForReceipt(ctx context.Context, cmd *service.UsageBillingCommand, usage *service.UsageLog) (bool, error) {
+	return r.stageUsageBilling(ctx, cmd, usage, false)
+}
+
+func (r *usageBillingRepository) stageUsageBilling(ctx context.Context, cmd *service.UsageBillingCommand, usage *service.UsageLog, requirePersonalLease bool) (bool, error) {
 	if cmd == nil || usage == nil || cmd.RequestID == "" || cmd.APIKeyID <= 0 || cmd.UserID <= 0 ||
 		usage.RequestID != cmd.RequestID || usage.APIKeyID != cmd.APIKeyID || usage.UserID != cmd.UserID || usage.AccountID != cmd.AccountID {
 		return false, service.ErrUsageBillingRequestConflict
@@ -66,6 +70,23 @@ func (r *usageBillingRepository) StageUsageBillingForReceipt(ctx context.Context
 	}
 	if !same {
 		return false, service.ErrUsageBillingRequestConflict
+	}
+	if requirePersonalLease && n == 1 {
+		// The direct debit consumes this exact lease in its own transaction.
+		// If its COMMIT response was lost, the missing row rolls back the event
+		// as well. Never infer a new charge from time or a request ID alone.
+		result, err := tx.ExecContext(ctx, `UPDATE personal_transfer_leases
+			SET funding_state=CASE WHEN funding_state='legacy' THEN 'legacy' ELSE 'bounded' END,
+			    reserved_amount=CASE WHEN funding_state<>'legacy' THEN greatest(reserved_amount,$4::numeric) END
+			WHERE id=$1 AND user_id=$2
+			  AND EXISTS (SELECT 1 FROM api_keys WHERE id=$3 AND user_id=$2 AND team_id IS NULL)`,
+			cmd.FundingLeaseID, cmd.UserID, cmd.APIKeyID, cmd.BalanceCost)
+		if err != nil {
+			return false, err
+		}
+		if count, err := result.RowsAffected(); err != nil || count == 0 {
+			return false, err
+		}
 	}
 	if err = tx.Commit(); err == nil {
 		return n == 1, nil
