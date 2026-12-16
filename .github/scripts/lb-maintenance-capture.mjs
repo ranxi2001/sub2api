@@ -34,6 +34,10 @@ useAuthStore(pinia).user={id:9,role:'admin'}
 const nodes=['主节点','备用网关'].map((name,i)=>({name,id:['primary','gateway'][i],role:i?'gateway':'full',stale:false,
  telemetry:{health:true,ready:true,maintenance:false,traffic_control:true,version:'3.0.0',worker_version:'3.0.0',bundled_worker:true}}))
 const state={site_id:'demo',configured:true,routing_enabled:false,worker_management:true,controller_version:'3.0.0',nodes,tasks:[]}
+if (location.search === '?migration') Object.assign(state, {
+ routing_enabled:true, drain_timeout_seconds:300, migration_write_enabled:true, supports_inline_migration_preview:true,
+ tasks:[{id:'preview',kind:'schema_preview',state:'complete',version:'3.0.1',node_ids:['primary','gateway'],schema_plan:{pending:['demo.sql']},steps:[],created_at:1797060000,updated_at:1797060000}]
+})
 apiClient.defaults.adapter=async config=>{
  const url=String(config.url||'')
  let data
@@ -77,6 +81,11 @@ try {
   assert.ok(await start.isEnabled())
   await page.screenshot({path:join(out,'ready.png'),fullPage:true})
  }
+ await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/?migration')
+ await page.locator('#lb-tab-upgrades').click()
+ await page.getByRole('button',{name:'开始滚动升级',exact:true}).click()
+ await page.getByRole('button',{name:'确认执行',exact:true}).waitFor()
+ await page.screenshot({path:join(out,'migration-'+mode+'.png'),fullPage:true})
  writeFileSync(join(out,mode+'-sha.txt'),expected+'\n')
 } finally {
  await browser?.close()

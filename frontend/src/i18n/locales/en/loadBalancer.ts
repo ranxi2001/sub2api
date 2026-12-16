@@ -66,6 +66,8 @@ export default {
   "authorizeMigrationWrite": "Authorize applying the listed migrations to the shared site database. This affects the site even when upgrading only some nodes; binary rollback cannot undo it.",
   "migrationWriteDisabled": "Migration writes are disabled in the root-owned controller inventory. Enable migration_write_enabled there before applying migrations.",
   "upgradeSchemaWarning": "Confirming this upgrade authorizes the primary to apply pending migrations for the selected release. This affects the entire site, even when upgrading only some nodes. Binary rollback cannot undo database changes.",
+  "updateMigrationController": "This controller cannot accept a read-only preview for an upgrade. Update the site controller; do not enable migration writes as a workaround.",
+  "autoApplyMigrations": "Migration writes are enabled for this site: the upgrade automatically checks and applies pending migrations for the target release (shared site database; binary rollback cannot undo them). No manual preview or per-task authorization is needed.",
   "appliedSchema": "Applied and verified migrations:",
   "decisionUnknown": "Could not confirm your choice. Refresh and check the node and drain round.",
   "timeoutHint": "The node remains out of service. The task continues when active requests reach zero. A restart is never forced automatically.",
