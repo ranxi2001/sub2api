@@ -182,7 +182,9 @@ func TestAnthropicRefusalWriteSurvivesClientCancellation(t *testing.T) {
 
 func TestAnthropicRefusalCyberAllowlistSkipsReadsAndWrites(t *testing.T) {
 	svc, cache := newRefusalBlockService(true)
-	svc.settingService.settingRepo.(*fakeSettingRepo).vals[SettingKeyCyberPolicyUserAllowlist] = "42"
+	repo, ok := svc.settingService.settingRepo.(*fakeSettingRepo)
+	require.True(t, ok)
+	repo.vals[SettingKeyCyberPolicyUserAllowlist] = "42"
 	ctx := context.Background()
 	request, rec := newRefusalTestCtx(483, nil, refusalBody)
 	request.Keys["api_key"] = &APIKey{ID: 483, UserID: 42}
