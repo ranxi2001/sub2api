@@ -269,7 +269,11 @@ type OpenAIForwardResult struct {
 	// ObservedUsageOnError permits settlement of authoritative usage on a strict
 	// smart session error, without interpreting absent output as non-execution.
 	ObservedUsageOnError bool
-	Model                string // 原始模型（用于响应和日志显示）
+	// TurnUsages preserves per-turn usage slices for server-side multi-turn loops
+	// (such as video_read) so context-tier pricing evaluates each turn individually
+	// while Usage retains the client-facing aggregate totals.
+	TurnUsages []OpenAIUsage
+	Model      string // 原始模型（用于响应和日志显示）
 	// BillingModel is the model used for cost calculation.
 	// When non-empty, CalculateCost uses this instead of Model.
 	// This is set by the Anthropic Messages conversion path where
@@ -935,6 +939,11 @@ func (s *OpenAIGatewayService) CloseOpenAIWSPool() {
 	}
 	if s != nil && s.openaiWSPool != nil {
 		s.openaiWSPool.Close()
+	}
+	if s != nil {
+		if store := s.VideoStore(); store != nil {
+			store.Stop()
+		}
 	}
 }
 
