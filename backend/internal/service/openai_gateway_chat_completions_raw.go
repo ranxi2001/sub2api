@@ -479,8 +479,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			}
 			if trimmedPayload != "[DONE]" {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
-				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
-				if firstTokenMs == nil && !usageOnlyChunk {
+				if firstTokenMs == nil && gjson.Get(payload, "choices.0").IsObject() {
 					elapsed := int(requesttiming.Now(c.Request.Context()).Sub(startTime).Milliseconds())
 					firstTokenMs = &elapsed
 				}
@@ -610,17 +609,6 @@ func ensureOpenAIChatStreamUsage(body []byte) ([]byte, error) {
 		return body, err
 	}
 	return updated, nil
-}
-
-func isOpenAIChatUsageOnlyStreamChunk(payload string) bool {
-	if strings.TrimSpace(payload) == "" {
-		return false
-	}
-	if !gjson.Get(payload, "usage").Exists() {
-		return false
-	}
-	choices := gjson.Get(payload, "choices")
-	return choices.Exists() && choices.IsArray() && len(choices.Array()) == 0
 }
 
 // extractCCStreamUsage 从单个 CC 流式 chunk 的 payload 中提取 usage 字段。

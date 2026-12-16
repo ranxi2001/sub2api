@@ -143,7 +143,6 @@ func runSyntheticVisibleTTFTStream(t *testing.T, passthrough bool, visibleDelay 
 	go func() {
 		defer close(writerDone)
 		defer func() { _ = writer.Close() }()
-		_, _ = io.WriteString(writer, "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_test\"}}\n\n")
 		_, _ = io.WriteString(writer, "data: {\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_test\",\"type\":\"reasoning\",\"summary\":[]}}\n\n")
 		time.Sleep(visibleDelay)
 		_, _ = io.WriteString(writer, "data: "+visibleEvent+"\n\n")

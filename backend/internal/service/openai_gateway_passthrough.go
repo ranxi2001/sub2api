@@ -1530,8 +1530,6 @@ func openAIStreamItemHasVisibleOutput(item gjson.Result) bool {
 	return false
 }
 
-// Structural progress can commit an attempt and disarm first-output failover,
-// but TTFT should start only when the stream carries content a client can use.
 func openAIStreamDataStartsVisibleOutput(data, eventType string) bool {
 	trimmed := strings.TrimSpace(data)
 	if trimmed == "" || trimmed == "[DONE]" || !gjson.Valid(trimmed) {
@@ -1620,7 +1618,22 @@ func (s *OpenAIGatewayService) openAITTFTMode(ctx context.Context) string {
 	return normalizeOpenAITTFTMode(mode)
 }
 
+func openAIResponseStartsThinking(eventType string) bool {
+	switch eventType {
+	case "response.created", "response.in_progress", "response.reasoning.delta":
+		return true
+	}
+	return strings.HasPrefix(eventType, "response.reasoning_") && strings.HasSuffix(eventType, ".delta")
+}
+
 func openAIStreamDataStartsTTFT(data, eventType string, _ bool, mode string) bool {
+	eventType = strings.TrimSpace(eventType)
+	if eventType == "" {
+		eventType = strings.TrimSpace(gjson.Get(data, "type").String())
+	}
+	if openAIResponseStartsThinking(eventType) && gjson.Valid(data) {
+		return true
+	}
 	if mode == OpenAITTFTModeVisible {
 		return openAIStreamDataStartsVisibleOutput(data, eventType)
 	}
@@ -2478,7 +2491,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 	mappedModel string,
 	imageBillingModel string,
 	reasoningEfforts ...string,
-) (*openaiStreamingResultPassthrough, error) {
+) (streamResult *openaiStreamingResultPassthrough, streamErr error) {
+	defer func() {
+		var failover *UpstreamFailoverError
+		if streamResult != nil && errors.As(streamErr, &failover) {
+			streamResult.firstTokenMs = nil
+		}
+	}()
 	ctx = bindOpenAI429ResponseObservation(ctx, resp, c)
 	upstreamTerminal := beginOpsUpstreamSSETerminal(c)
 	earlyPluginEvents := s.openAIPluginSSEEarlyEvents(resp, account)
@@ -2942,7 +2961,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 			}
 			requesttiming.Content(ctx, metricPayload, metricType)
 			requesttiming.Output(ctx, startsSemanticOutput, openAIStreamDataStartsVisibleOutput(trimmedData, eventType), timingTerminal(eventType))
-			if firstTokenMs == nil && startsTTFTOutput {
+			if firstTokenMs == nil && (openAIResponseStartsThinking(metricType) || startsTTFTOutput) {
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
 			}

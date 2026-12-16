@@ -1226,6 +1226,10 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			return true
 		}
 
+		if firstTokenMs == nil && openAIResponseStartsThinking(event.Type) {
+			ms := int(time.Since(startTime).Milliseconds())
+			firstTokenMs = &ms
+		}
 		chunks := apicompat.ResponsesEventToChatChunks(&event, state)
 		if firstTokenMs == nil {
 			for _, chunk := range chunks {

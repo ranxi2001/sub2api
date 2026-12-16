@@ -39,6 +39,8 @@ func TestOpenAIResponsesTTFTSharedSemanticForwarders(t *testing.T) {
 		{"unknown", `{"type":"response.unknown","delta":"diagnostic"}`, false},
 		{"untyped_item", `{"type":"response.output_item.added","item":{"id":"synthetic"}}`, false},
 		{"created", `{"type":"response.created"}`, false},
+		{"in_progress", `{"type":"response.in_progress"}`, false},
+		{"reasoning_summary", `{"type":"response.reasoning_summary_text.delta","delta":"thinking"}`, true},
 		{"heartbeat", `{"type":"keepalive"}`, false},
 		{"metadata", `{"type":"response.metadata"}`, false},
 		{"metadata_delta", `{"type":"response.metadata.delta","delta":"working"}`, false},
@@ -53,7 +55,7 @@ func TestOpenAIResponsesTTFTSharedSemanticForwarders(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(path+"/"+tc.name, func(t *testing.T) {
 				gin.SetMode(gin.TestMode)
-				events := []string{`{"type":"response.created","response":{"id":"resp_synthetic"}}`, tc.event, `{"type":"response.completed","response":{"id":"resp_synthetic","usage":{"input_tokens":1,"output_tokens":1}}}`}
+				events := []string{tc.event, `{"type":"response.completed","response":{"id":"resp_synthetic","usage":{"input_tokens":1,"output_tokens":1}}}`}
 				wire := "data: " + strings.Join(events, "\n\ndata: ") + "\n\n"
 				recorder := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(recorder)
@@ -119,8 +121,8 @@ func TestOpenAIResponsesTTFTSharedSemanticForwarders(t *testing.T) {
 					}
 				}
 				require.NoError(t, err)
-				if tc.want {
-					require.NotNil(t, first, "typed reasoning/content must establish semantic TTFT")
+				if tc.want || tc.name == "created" || tc.name == "in_progress" {
+					require.NotNil(t, first, "upstream start or semantic content must establish TTFT")
 				} else {
 					require.Nil(t, first, "metadata, untyped/empty payload and terminal must not establish semantic TTFT")
 				}
@@ -128,7 +130,7 @@ func TestOpenAIResponsesTTFTSharedSemanticForwarders(t *testing.T) {
 					collector.Finish(200, false)
 					collector.WhenFinished(func(snapshot requesttiming.Snapshot) {
 						_, recorded := snapshot.Events["first_semantic"]
-						require.Equal(t, tc.want, recorded, "request timing must use the same semantic endpoint")
+						require.Equal(t, tc.want, recorded, "semantic timing remains independent of upstream start")
 					})
 				}
 			})
@@ -297,7 +299,7 @@ func (r *semanticEventClockReader) Read(p []byte) (int, error) {
 		if r.index >= len(r.events) {
 			return 0, io.EOF
 		}
-		if r.index > 0 {
+		if r.index > 0 && r.flushed != nil {
 			<-r.flushed
 		}
 		time.Sleep(r.at[r.index] - time.Since(r.now))
@@ -309,6 +311,62 @@ func (r *semanticEventClockReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 func (r *semanticEventClockReader) Close() error { return nil }
+
+func TestResponsesFirstTokenUpstreamThinking(t *testing.T) {
+	setSemanticTTFTTestMode(t)
+	for _, passthrough := range []bool{false, true} {
+		for _, test := range []struct {
+			name, first string
+			want        int
+		}{
+			{"created", `{"type":"response.created","response":{"id":"resp_success"}}`, 100},
+			{"in_progress", `{"type":"response.in_progress"}`, 100},
+			{"reasoning", `{"type":"response.reasoning_text.delta","delta":"thinking"}`, 100},
+			{"summary", `{"type":"response.reasoning_summary_text.delta","delta":"thinking"}`, 100},
+			{"fallback", `{"type":"response.queued"}`, 400},
+		} {
+			t.Run(fmt.Sprintf("passthrough=%t/%s", passthrough, test.name), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					start := time.Now()
+					ctx := context.Background()
+					recorder := httptest.NewRecorder()
+					client, _ := gin.CreateTestContext(recorder)
+					client.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+					svc := &OpenAIGatewayService{cfg: &config.Config{}}
+					svc.cfg.Gateway.OpenAIFirstOutputTimeoutSeconds = 5
+					account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+					attempt := func(body io.ReadCloser) (*int, *OpenAIUsage, error) {
+						resp := &http.Response{StatusCode: 200, Header: make(http.Header), Body: body}
+						if passthrough {
+							result, err := svc.handleStreamingResponsePassthrough(ctx, resp, client, account, start, "model", "model")
+							return result.firstTokenMs, result.usage, err
+						}
+						result, err := svc.handleStreamingResponse(ctx, resp, client, account, start, "model", "model")
+						return result.firstTokenMs, result.usage, err
+					}
+					failed, _, err := attempt(io.NopCloser(strings.NewReader(`data: {"type":"response.created","response":{"id":"resp_failed"}}` + "\n\n" +
+						`data: {"type":"response.failed","response":{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}` + "\n\n")))
+					var failover *UpstreamFailoverError
+					require.ErrorAs(t, err, &failover)
+					require.Nil(t, failed)
+					require.False(t, client.Writer.Written())
+					first, usage, err := attempt(&semanticEventClockReader{now: start, at: []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, 900 * time.Millisecond}, events: []string{
+						test.first,
+						`{"type":"response.output_text.delta","delta":"hello"}`,
+						`{"type":"response.completed","response":{"id":"resp_success","usage":{"input_tokens":3,"output_tokens":2}}}`,
+					}})
+					require.NoError(t, err)
+					require.NotNil(t, first)
+					require.Equal(t, test.want, *first)
+					require.Equal(t, 3, usage.InputTokens)
+					require.Equal(t, 2, usage.OutputTokens)
+					require.NotContains(t, recorder.Body.String(), "resp_failed")
+				})
+			})
+		}
+	}
+}
+
 func TestOpenAIResponsesTTFTControlledEventClock(t *testing.T) {
 	setSemanticTTFTTestMode(t)
 	for _, path := range []string{"native", "native_guarded", "passthrough"} {

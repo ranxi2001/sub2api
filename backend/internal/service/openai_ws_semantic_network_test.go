@@ -102,7 +102,7 @@ func TestWSSemanticFirstTokenNetwork(t *testing.T) {
 				select {
 				case result := <-results:
 					require.NotNil(t, result.FirstTokenMs)
-					require.Equal(t, 100, *result.FirstTokenMs, "reasoning observed before body; first endpoint must survive later body and terminal")
+					require.Equal(t, 0, *result.FirstTokenMs, "created starts each turn before reasoning and body")
 					require.Equal(t, 900*time.Millisecond, result.Duration, "existing per-turn origin must remain unchanged")
 				case <-ctx.Done():
 					t.Fatal("missing turn result")
