@@ -183,6 +183,7 @@ export default {
     open: "View requests",
     newRequest: "New request",
     noCredential: "The key was not received. Check the key list before retrying.",
+    claimInProgress: "Please wait for your key to appear before leaving.",
   },
   activity: {
     team_created: "Team created",

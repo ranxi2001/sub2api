@@ -29,6 +29,7 @@
             <Select
               :model-value="teamId"
               size="sm"
+              :disabled="claimPending"
               :options="teamSwitcherOptions"
               :searchable="teamSwitcherOptions.length > 5"
               :aria-label="t('teams.workspace.switchTeam')"
@@ -1825,20 +1826,36 @@ function onRequestChanged() {
   void loadTeamDetailOnly().catch(() => appStore.showError(t('teams.workspace.loadFailed')))
 }
 
+// The server can mark a key claimed before its one-time plaintext reaches us.
+const claimPending = ref(false)
+
+function preventClaimUnload(event: BeforeUnloadEvent) {
+  event.preventDefault()
+  event.returnValue = true
+}
+
 async function claimApprovedKey(id: number, verification: ApiKeyVerificationPayload) {
+  if (claimPending.value) throw new Error(t('teams.access.claimInProgress'))
   const targetTeamId = teamId.value
   const targetTeamName = team.value?.name || t('teams.fallbackName', { id: targetTeamId })
   const visit = workspaceVisitSeq
-  const created = await teamsAPI.claimKey(targetTeamId, id, verification)
-  if (!created.key) throw new Error(t('teams.access.noCredential'))
-  if (isUnmounted) return
-  if (visit !== workspaceVisitSeq || teamId.value !== targetTeamId) {
-    preserveDetachedSecretReceipt({ teamId: targetTeamId, teamName: targetTeamName, keyId: created.id,
-      keyName: created.name, secret: created.key, action: 'created' })
-    return
+  claimPending.value = true
+  window.addEventListener('beforeunload', preventClaimUnload)
+  try {
+    const created = await teamsAPI.claimKey(targetTeamId, id, verification)
+    if (!created.key) throw new Error(t('teams.access.noCredential'))
+    if (isUnmounted) return
+    if (visit !== workspaceVisitSeq || teamId.value !== targetTeamId) {
+      preserveDetachedSecretReceipt({ teamId: targetTeamId, teamName: targetTeamName, keyId: created.id,
+        keyName: created.name, secret: created.key, action: 'created' })
+      return
+    }
+    secretDialogKey.value = created
+    secretDialogPlaintext.value = created.key
+  } finally {
+    claimPending.value = false
+    window.removeEventListener('beforeunload', preventClaimUnload)
   }
-  secretDialogKey.value = created
-  secretDialogPlaintext.value = created.key
 }
 
 const tabNotices: Record<string, string> = {
@@ -1895,6 +1912,7 @@ const teamSwitcherOptions = computed<SelectOption[]>(() =>
 )
 
 function handleTeamSwitch(nextId: unknown): void {
+  if (claimPending.value) return
   const id = typeof nextId === 'number' ? nextId : Number.parseInt(String(nextId ?? ''), 10)
   if (!Number.isFinite(id) || id <= 0 || id === teamId.value) return
   teamsStore.setActiveTeamId(id)
@@ -3040,7 +3058,11 @@ function settingChanged(key: SettingsFormKey): boolean {
 }
 const hasSettingsChanges = computed(() => isAdminOrOwner.value && SETTINGS_FORM_KEYS.some(settingChanged))
 
-function confirmSettingsExit(): boolean | Promise<boolean> {
+function confirmWorkspaceExit(): boolean | Promise<boolean> {
+  if (claimPending.value) {
+    appStore.showWarning(t('teams.access.claimInProgress'))
+    return false
+  }
   if (!hasSettingsChanges.value) return true
   if (confirmDiscardOpen.value || savingSettings.value) return false
   confirmDiscardOpen.value = true
@@ -3051,8 +3073,8 @@ function finishDiscard(leave: boolean) {
   resolveDiscard?.(leave)
   resolveDiscard = null
 }
-onBeforeRouteLeave(() => confirmSettingsExit())
-onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmSettingsExit())
+onBeforeRouteLeave(() => confirmWorkspaceExit())
+onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmWorkspaceExit())
 
 function submitSettings() {
   if (!hasSettingsChanges.value) return
@@ -3534,6 +3556,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   isUnmounted = true
+  window.removeEventListener('beforeunload', preventClaimUnload)
   idleTeamModalsPrewarm.cancel()
   workspaceVisitSeq += 1
   refreshReqSeq += 1
