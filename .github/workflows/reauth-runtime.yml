@@ -49,6 +49,8 @@ jobs:
       - name: Assert exact head
         run: test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
       - name: Package and validate without publishing
         env:
           ARCH: ${{ matrix.arch }}
