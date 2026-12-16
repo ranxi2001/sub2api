@@ -34,13 +34,28 @@ async function setup(hubs = false, video = false, appGrants = false) {
   const router = createRouter({ history: createMemoryHistory(), routes: [...paths.map(path => ({ path, component: { template: '<div />' } })), { path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
   await router.push('/dashboard')
   await router.isReady()
-  wrapper = mount(AppSidebar, { attachTo: document.body, global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { CustomerSidebarSummary: true, VersionBadge: true, AnnouncementBell: { template: '<button>公告</button>' } } } })
+  wrapper = mount(AppSidebar, { attachTo: document.body, global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { VersionBadge: true, AnnouncementBell: { template: '<button>公告</button>' } } } })
   await flushPromises()
   return router
 }
 const paths = () => wrapper!.findAll('nav a').map(link => link.attributes('href'))
 
 describe('customer navigation rendered behavior', () => {
+  it('keeps billing, purchase and usage in navigation without a duplicate account card', async () => {
+    fixture.app.cachedPublicSettings.teams_enabled = true
+    const router = await setup(true)
+    for (const route of ['/dashboard', '/teams/7']) {
+      await router.push(route)
+      await flushPromises()
+      expect(wrapper!.find('[data-testid="customer-sidebar-summary"]').exists()).toBe(false)
+      expect(wrapper!.text()).not.toContain('今日已用')
+      for (const path of ['/usage', '/billing', '/purchase', '/teams']) {
+        const links = wrapper!.findAll(`a[href="${path}"]`)
+        expect(links).toHaveLength(1)
+        expect(links[0].element.closest('nav')).not.toBeNull()
+      }
+    }
+  })
   it('exposes video history in the user tools section and mobile search only', async () => {
     await setup(false, true)
     expect(paths()).toContain('/video-tasks')
@@ -206,15 +221,21 @@ describe('customer navigation rendered behavior', () => {
   })
   it('shows and persists independent admin notices without reviving older dismissed features', async () => {
     fixture.auth.isAdmin = true
+    fixture.app.cachedPublicSettings.teams_enabled = true
     const key = 'sub2api:new-feature-notices:v1:1177'
-    localStorage.setItem(key, JSON.stringify([NEW_FEATURE_NOTICES.protocolFeatureSwitches]))
+    localStorage.setItem(key, JSON.stringify([NEW_FEATURE_NOTICES.protocolFeatureSwitches, NEW_FEATURE_NOTICES.companyCollaboration]))
     await setup(true)
+    const teamNotice = 'a[href="/teams"] [data-testid="new-feature-badge"]'
+    await wrapper!.get(teamNotice).trigger('click')
+    expect(wrapper!.find(teamNotice).exists()).toBe(false)
+    expect(JSON.parse(localStorage.getItem(key)!)).toContain(NEW_FEATURE_NOTICES.teamWorkspace)
     const connect = wrapper!.get('a[href="/connect"]')
     await connect.get('[data-testid="new-feature-badge"]').trigger('click')
     expect(wrapper!.get('a[href="/billing"]').find('[data-testid="new-feature-badge"]').exists()).toBe(true)
     expect(JSON.parse(localStorage.getItem(key)!)).toContain(NEW_FEATURE_NOTICES.protocolFeatureSwitches)
     wrapper!.unmount()
     await setup(true)
+    expect(wrapper!.find(teamNotice).exists()).toBe(false)
     expect(wrapper!.get('a[href="/connect"]').find('[data-testid="new-feature-badge"]').exists()).toBe(false)
   })
 })

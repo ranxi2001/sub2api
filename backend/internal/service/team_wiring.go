@@ -1,7 +1,9 @@
 package service
 
-func ProvideTeamService(repo TeamRepository, billing *BillingCacheService, settings *SettingService) *TeamService {
-	return NewTeamService(repo, billing, nil, settings)
+func ProvideTeamService(repo TeamRepository, billing *BillingCacheService, settings *SettingService, mail *EmailQueueService) *TeamService {
+	teams := NewTeamService(repo, billing, nil, settings)
+	teams.inviteQueue = mail
+	return teams
 }
 func (s *APIKeyService) SetCollaboration(teams *TeamService, sites *SubsiteService) {
 	s.teams = teams

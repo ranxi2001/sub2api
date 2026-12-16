@@ -4,10 +4,11 @@
       <UserPageHeader
         flush
         :title="t('teams.title')"
-        :description="t('teams.description')"
+        :description="destination ? t('teams.workspace.selectTeam') : t('teams.description')"
       >
-        <template v-if="myTeams.length > 0" #badge>
-          <UBadge color="neutral" variant="subtle" size="sm" class="tabular-nums" data-testid="teams-count-badge">
+        <template #badge>
+          <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" />
+          <UBadge v-if="myTeams.length > 0" color="neutral" variant="subtle" size="sm" class="tabular-nums" data-testid="teams-count-badge">
             {{ myTeams.length }}
           </UBadge>
         </template>
@@ -285,8 +286,11 @@
                 block
                 trailing-icon="i-lucide-arrow-right"
                 class="min-h-11 justify-center sm:min-h-0"
-                :to="`/teams/${team.id}`"
-                :label="t('teams.actions.openWorkspace')"
+                :to="destination && (destination !== 'keys' || team.status === 'active')
+                  ? { path: `/teams/${team.id}`, query: { tab: destination } }
+                  : `/teams/${team.id}`"
+                :label="destination === 'usage' ? t('teams.workspace.teamUsage')
+                  : destination === 'keys' && team.status === 'active' ? t('teams.workspace.teamKeys') : t('teams.actions.openWorkspace')"
                 :data-testid="`open-team-${team.id}`"
                 @click="teamsStore.setActiveTeamId(team.id)"
               />
@@ -298,6 +302,7 @@
 
     <!-- Create Team Dialog -->
     <BaseDialog
+      content-class="team-dialog"
       :show="createDialogOpen"
       :title="t('teams.createDialog.title')"
       :description="t('teams.createDialog.description')"
@@ -415,6 +420,7 @@
 </template>
 
 <script setup lang="ts">
+import '@/styles/teams.css'
 import UAlert from '@/components/teams/Alert.vue'
 import UBadge from '@/components/teams/Badge.vue'
 import UButton from '@/components/teams/Button.vue'
@@ -424,10 +430,13 @@ import UInput from '@/components/teams/Input.vue'
 import USwitch from '@/components/teams/Switch.vue'
 import UTextarea from '@/components/teams/Textarea.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import UserPageHeader from '@/components/user/UserPageHeader.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { useAppStore } from '@/stores/app'
@@ -452,7 +461,10 @@ import {
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
+const destination = computed(() => route.query.tab === 'keys' || route.query.tab === 'usage' ? route.query.tab : null)
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const teamsStore = useTeamsStore()
 
 interface CachedTeamsList {

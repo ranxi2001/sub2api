@@ -6,6 +6,8 @@
     @close="emit('close')"
   >
     <div class="space-y-4">
+      <p v-if="oneTime" role="status" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">{{ t('teams.keys.oneTimeConfig') }}</p>
+      <p v-if="templateOnly" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">{{ t('teams.keys.configTemplateHint') }}</p>
       <!-- No Group Assigned Warning -->
       <div v-if="!platform" class="flex items-start gap-3 p-4 rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800">
         <svg class="w-5 h-5 text-yellow-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
@@ -292,6 +294,8 @@ interface Props {
   platform: GroupPlatform | null
   siteName?: string
   allowMessagesDispatch?: boolean
+  templateOnly?: boolean
+  oneTime?: boolean
   initialClient?: string
 }
 
@@ -337,7 +341,7 @@ const codexLocalCatalogToml = computed(() => codexModelCatalogMode.value === 'fi
 let codexModelManifestController: AbortController | null = null
 let codexModelManifestRequestID = 0
 
-const showCodexModelCatalog = computed(() =>
+const showCodexModelCatalog = computed(() => !props.templateOnly &&
   props.show &&
   (activeClientTab.value === 'codex' ||
     (props.platform === 'openai' && activeClientTab.value === 'codex-ws'))

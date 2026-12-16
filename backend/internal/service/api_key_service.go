@@ -1061,6 +1061,16 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 				}
 			}
 		}
+		// Primary-only edits may preserve extra groups. Validate the final set too.
+		if apiKey.TeamID != nil {
+			_, holder, accessErr := s.teamKeyAccess(ctx, *apiKey.TeamID, apiKey.UserID, false)
+			if accessErr != nil {
+				return nil, accessErr
+			}
+			if len(ids) == 0 || !TeamGroupsAllowed(holder.AllowedGroupIDs, ids) {
+				return nil, ErrTeamForbidden
+			}
+		}
 		// A legacy editor echoing the same primary must not rewrite links from
 		// a stale snapshot and overwrite a concurrent explicit collection edit.
 		if req.GroupIDs != nil || apiKey.GroupID == nil || req.GroupID == nil || *apiKey.GroupID != *req.GroupID {

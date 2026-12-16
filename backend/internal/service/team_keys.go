@@ -5,14 +5,28 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"github.com/Wei-Shaw/sub2api/internal/config"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
 
 const teamCredentialPrefix = "tk_"
 const teamStoredPrefix = "tkh_"
 
 type teamKeyContext struct{}
+type teamMutationActor struct{}
+
+// TeamKeyOperator carries the verified actor separately from the key owner.
+// Only the service layer can create this context.
+func TeamKeyOperator(ctx context.Context) (int64, int64) {
+	team, _ := ctx.Value(teamKeyContext{}).(int64)
+	actor, _ := ctx.Value(teamMutationActor{}).(int64)
+	return team, actor
+}
+func withTeamOperator(ctx context.Context, team, actor int64) context.Context {
+	return context.WithValue(context.WithValue(ctx, teamKeyContext{}, team), teamMutationActor{}, actor)
+}
 
 func teamIDFromKeyContext(ctx context.Context) *int64 {
 	id, ok := ctx.Value(teamKeyContext{}).(int64)
@@ -53,7 +67,8 @@ func (s *APIKeyService) teamKeyAccess(ctx context.Context, teamID, userID int64,
 }
 func (t *Team) IsActive() bool { return t != nil && t.Status == TeamStatusActive && t.DeletedAt == nil }
 func (s *APIKeyService) CreateTeamKey(ctx context.Context, teamID, userID int64, req CreateAPIKeyRequest) (*APIKey, error) {
-	if _, _, err := s.teamKeyAccess(ctx, teamID, userID, true); err != nil {
+	_, member, err := s.teamKeyAccess(ctx, teamID, userID, TeamClaimID(ctx) == 0)
+	if err != nil {
 		return nil, err
 	}
 	if req.CustomKey != nil {
@@ -66,10 +81,16 @@ func (s *APIKeyService) CreateTeamKey(ctx context.Context, teamID, userID int64,
 	if len(ids) == 0 {
 		return nil, ErrTeamInvalidInput
 	}
+	if !TeamGroupsAllowed(member.AllowedGroupIDs, ids) {
+		return nil, ErrTeamForbidden
+	}
 	for _, id := range ids {
 		g, e := s.groupRepo.GetByID(ctx, id)
 		if e != nil {
 			return nil, e
+		}
+		if !g.IsActive() {
+			return nil, ErrGroupNotAllowed
 		}
 		if g.IsSubscriptionType() {
 			return nil, ErrTeamSubscriptionNotSupported
@@ -77,21 +98,47 @@ func (s *APIKeyService) CreateTeamKey(ctx context.Context, teamID, userID int64,
 	}
 	return s.Create(context.WithValue(ctx, teamKeyContext{}, teamID), userID, req)
 }
-func (s *APIKeyService) ListTeamKeys(ctx context.Context, teamID, userID int64) ([]APIKey, error) {
-	_, m, err := s.teamKeyAccess(ctx, teamID, userID, false)
+
+type TeamKeyReader interface {
+	ActiveTeamKeyHolders(context.Context, int64, []int64) (map[int64]bool, error)
+	ListTeamKeyPage(context.Context, int64, *int64, pagination.PaginationParams, APIKeyListFilters) ([]APIKey, int64, error)
+}
+
+func (s *APIKeyService) ListTeamKeys(ctx context.Context, teamID, userID int64, p pagination.PaginationParams, filters APIKeyListFilters) ([]ListedTeamKey, int64, error) {
+	team, member, err := s.teamKeyAccess(ctx, teamID, userID, false)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	r, ok := s.teams.teamRepo.(TeamRuntimeRepository)
+	r, ok := s.apiKeyRepo.(TeamKeyReader)
 	if !ok {
-		return nil, ErrServiceUnavailable
+		return nil, 0, ErrServiceUnavailable
 	}
 	var only *int64
-	if m.Role == TeamRoleMember {
+	if member.Role != TeamRoleOwner && member.Role != TeamRoleAdmin {
 		only = &userID
 	}
-	return r.ListAPIKeys(ctx, teamID, only)
+	keys, total, err := r.ListTeamKeyPage(ctx, teamID, only, p, filters)
+	if err != nil {
+		return nil, 0, err
+	}
+	active := map[int64]bool{userID: true}
+	if only == nil && len(keys) > 0 {
+		ids := make([]int64, 0, len(keys))
+		for i := range keys {
+			ids = append(ids, keys[i].UserID)
+		}
+		active, err = r.ActiveTeamKeyHolders(ctx, teamID, ids)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	items := make([]ListedTeamKey, 0, len(keys))
+	for _, key := range keys {
+		items = append(items, ListedTeamKey{APIKey: key, AllowedActions: teamKeyActions(team, member, key.UserID, active[key.UserID])})
+	}
+	return items, total, nil
 }
+
 func (s *APIKeyService) DeleteTeamKey(ctx context.Context, teamID, userID, keyID int64) error {
 	_, m, err := s.teamKeyAccess(ctx, teamID, userID, true)
 	if err != nil {
@@ -104,7 +151,7 @@ func (s *APIKeyService) DeleteTeamKey(ctx context.Context, teamID, userID, keyID
 	if k.TeamID == nil || *k.TeamID != teamID || (m.Role == TeamRoleMember && k.UserID != userID) {
 		return ErrTeamForbidden
 	}
-	return s.Delete(context.WithValue(ctx, teamKeyContext{}, teamID), keyID, k.UserID)
+	return s.Delete(withTeamOperator(ctx, teamID, userID), keyID, k.UserID)
 }
 func (s *APIKeyService) UpdateTeamKey(ctx context.Context, teamID, userID, keyID int64, req UpdateAPIKeyRequest) (*APIKey, error) {
 	_, m, err := s.teamKeyAccess(ctx, teamID, userID, true)
@@ -118,7 +165,7 @@ func (s *APIKeyService) UpdateTeamKey(ctx context.Context, teamID, userID, keyID
 	if k.TeamID == nil || *k.TeamID != teamID || (m.Role == TeamRoleMember && k.UserID != userID) {
 		return nil, ErrTeamForbidden
 	}
-	// Funding scope and group bindings are fixed. Create a new key to change route.
+	// The funding scope is immutable. Validate group edits against the key holder.
 	if req.GroupID != nil || req.GroupIDs != nil {
 		requested := []int64{}
 		if req.GroupIDs != nil {
@@ -128,17 +175,30 @@ func (s *APIKeyService) UpdateTeamKey(ctx context.Context, teamID, userID, keyID
 		if err != nil {
 			return nil, err
 		}
+		if len(ids) == 0 {
+			return nil, ErrTeamInvalidInput
+		}
+		holder, err := s.teams.teamRepo.GetMember(ctx, teamID, k.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if holder.Status != TeamMemberStatusActive || !TeamGroupsAllowed(holder.AllowedGroupIDs, ids) {
+			return nil, ErrTeamForbidden
+		}
 		for _, gid := range ids {
 			g, err := s.groupRepo.GetByID(ctx, gid)
 			if err != nil {
 				return nil, err
+			}
+			if !g.IsActive() {
+				return nil, ErrGroupNotAllowed
 			}
 			if g.IsSubscriptionType() {
 				return nil, ErrTeamSubscriptionNotSupported
 			}
 		}
 	}
-	return s.Update(context.WithValue(ctx, teamKeyContext{}, teamID), keyID, k.UserID, req)
+	return s.Update(withTeamOperator(ctx, teamID, userID), keyID, k.UserID, req)
 }
 func (s *APIKeyService) lookupTeamCredential(ctx context.Context, raw string) (*APIKey, error) {
 	if len(raw) != 67 || !strings.HasPrefix(raw, teamCredentialPrefix) {
@@ -159,6 +219,9 @@ func (s *APIKeyService) lookupTeamCredential(ctx context.Context, raw string) (*
 	t, m, err := s.teamKeyAccess(ctx, *k.TeamID, k.UserID, false)
 	if err != nil {
 		return nil, ErrAPIKeyNotFound
+	}
+	if !TeamGroupsAllowed(m.AllowedGroupIDs, k.ConfiguredGroupIDs()) {
+		return nil, ErrTeamForbidden
 	}
 	if !int64PointerEqual(t.SubsiteID, k.User.SubsiteID) {
 		return nil, ErrAPIKeyNotFound

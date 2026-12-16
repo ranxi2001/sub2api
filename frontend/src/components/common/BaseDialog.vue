@@ -7,6 +7,7 @@
         :class="{ 'drawer-overlay': placement === 'right' }"
         :style="zIndexStyle"
         :aria-labelledby="dialogId"
+        :aria-describedby="description ? dialogId + '-description' : undefined"
         role="dialog"
         aria-modal="true"
         @mousedown="handleOverlayMousedown"
@@ -33,6 +34,7 @@
 
           <!-- Body -->
           <div ref="modalBodyRef" class="modal-body" :class="bodyClass">
+            <p v-if="description" :id="dialogId + '-description'" class="mb-4 text-sm leading-6 text-gray-600 dark:text-gray-300">{{ description }}</p>
             <slot></slot>
           </div>
 
@@ -77,6 +79,7 @@ type DialogWidth = 'narrow' | 'normal' | 'wide' | 'extra-wide' | 'full'
 interface Props {
   show: boolean
   title: string
+  description?: string
   width?: DialogWidth
   placement?: 'center' | 'right'
   closeOnEscape?: boolean

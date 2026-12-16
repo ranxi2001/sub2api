@@ -9,6 +9,7 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 func (r *apiKeyRepository) createTeamAPIKey(ctx context.Context, key *service.APIKey) error {
@@ -18,23 +19,29 @@ func (r *apiKeyRepository) createTeamAPIKey(ctx context.Context, key *service.AP
 	}
 	defer func() { _ = tx.Rollback() }()
 	tc := tx.Client()
-	rows, err := tc.QueryContext(ctx, `SELECT t.max_api_keys,t.allow_member_key_creation,m.role FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL AND u.status='active' WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL AND t.subsite_id IS NOT DISTINCT FROM u.subsite_id FOR UPDATE OF t,m`, *key.TeamID, key.UserID)
+	rows, err := tc.QueryContext(ctx, `SELECT t.max_api_keys,t.allow_member_key_creation,m.role,m.allowed_group_ids,m.id FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL AND u.status='active' WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL AND t.subsite_id IS NOT DISTINCT FROM u.subsite_id FOR UPDATE OF t,m`, *key.TeamID, key.UserID)
 	if err != nil {
 		return err
 	}
 	var limit int
 	var allow bool
 	var role string
+	var allowedGroups []int64
+	var memberID int64
 	if !rows.Next() {
 		_ = rows.Close()
 		return service.ErrTeamForbidden
 	}
-	err = rows.Scan(&limit, &allow, &role)
+	err = rows.Scan(&limit, &allow, &role, pq.Array(&allowedGroups), &memberID)
 	_ = rows.Close()
 	if err != nil {
 		return err
 	}
-	if role == service.TeamRoleMember && !allow {
+	if !service.TeamGroupsAllowed(allowedGroups, key.ConfiguredGroupIDs()) {
+		return service.ErrTeamForbidden
+	}
+	claimID := service.TeamClaimID(ctx)
+	if role == service.TeamRoleMember && !allow && claimID == 0 {
 		return service.ErrTeamForbidden
 	}
 	var count int
@@ -67,23 +74,34 @@ func (r *apiKeyRepository) createTeamAPIKey(ctx context.Context, key *service.AP
 			return err
 		}
 	}
-	return tx.Commit()
-}
-func (r *teamRepository) ListAPIKeys(ctx context.Context, id int64, user *int64) ([]service.APIKey, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id,user_id,name,status,group_id,quota,quota_used,expires_at,created_at,rate_limit_5h,rate_limit_1d,rate_limit_7d,concurrency_limit FROM api_keys WHERE team_id=$1 AND ($2::bigint IS NULL OR user_id=$2) AND deleted_at IS NULL ORDER BY id DESC LIMIT 500`, id, user)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := []service.APIKey{}
-	for rows.Next() {
-		k := service.APIKey{TeamID: &id}
-		if err = rows.Scan(&k.ID, &k.UserID, &k.Name, &k.Status, &k.GroupID, &k.Quota, &k.QuotaUsed, &k.ExpiresAt, &k.CreatedAt, &k.RateLimit5h, &k.RateLimit1d, &k.RateLimit7d, &k.ConcurrencyLimit); err != nil {
-			return nil, err
+	if claimID != 0 {
+		if len(key.ConfiguredGroupIDs()) != 1 || key.GroupID == nil {
+			return service.ErrTeamForbidden
 		}
-		out = append(out, k)
+		// This compare-and-set shares the Ent transaction with the secret hash.
+		// Any claim conflict rolls back the newly inserted key as well.
+		result, err := tc.ExecContext(ctx, `UPDATE team_access_requests SET status='claimed',key_id=$1,closed_at=now()
+			WHERE id=$2 AND team_id=$3 AND member_id=$4 AND group_id=$5 AND kind='key'
+			AND status='approved' AND expires_at>now() AND reviewer_id<>$6`, saved.ID, claimID, *key.TeamID, memberID, *key.GroupID, key.UserID)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return service.ErrTeamAccessUnavailable
+		}
 	}
-	return out, rows.Err()
+	action := "key_created"
+	if claimID != 0 {
+		action = "key_claimed"
+	}
+	if err := writeTeamActivity(ctx, tc, *key.TeamID, key.UserID, action, key.UserID, key.ID, service.TeamEventDetails{GroupIDs: &key.GroupIDs}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 func (r *teamRepository) TeamBalance(ctx context.Context, id int64) (float64, error) {
 	return r.GetTeamEffectiveBalance(ctx, id)
@@ -95,11 +113,11 @@ func (r *teamRepository) BeginRequest(ctx context.Context, id, user, key int64, 
 	}
 	defer func() { _ = tx.Rollback() }()
 	var balance, used, limit, daily, dailyLimit, monthly, monthlyLimit float64
-	err = tx.QueryRowContext(ctx, `SELECT t.balance,m.quota_used,m.quota_limit,
+	err = tx.QueryRowContext(ctx, `SELECT t.balance,team_quota_used(m.quota_period,m.quota_month_start,m.quota_used),m.quota_limit,
  CASE WHEN t.daily_window_start>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.daily_usage_usd ELSE 0 END,COALESCE(t.daily_limit_usd,0),
  CASE WHEN t.monthly_window_start>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.monthly_usage_usd ELSE 0 END,COALESCE(t.monthly_limit_usd,0)
  FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL JOIN api_keys k ON k.team_id=t.id AND k.user_id=m.user_id AND k.id=$3 AND k.status='active' AND k.deleted_at IS NULL
- WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL FOR UPDATE OF t,m`, id, user, key).Scan(&balance, &used, &limit, &daily, &dailyLimit, &monthly, &monthlyLimit)
+ WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL `+teamAllowedKeySQL+` FOR UPDATE OF t,m`, id, user, key).Scan(&balance, &used, &limit, &daily, &dailyLimit, &monthly, &monthlyLimit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrTeamForbidden
 	}
@@ -147,7 +165,7 @@ func applyTeamBilling(ctx context.Context, tx *sql.Tx, c *service.UsageBillingCo
 	}
 	result.NewBalance = &balance
 	result.BalanceOverdrafted = balance < 0
-	_, err = tx.ExecContext(ctx, "UPDATE team_members SET quota_used=quota_used+$3,updated_at=now() WHERE team_id=$1 AND user_id=$2 AND deleted_at IS NULL", team, c.UserID, amount)
+	_, err = tx.ExecContext(ctx, "UPDATE team_members SET quota_used=team_quota_used(quota_period,quota_month_start,quota_used)+$3,quota_month_start=team_current_month(),updated_at=now() WHERE team_id=$1 AND user_id=$2 AND deleted_at IS NULL", team, c.UserID, amount)
 	if err != nil {
 		return err
 	}
@@ -170,8 +188,59 @@ func hasTeamBilling(cmds []*service.UsageBillingCommand) bool {
 }
 
 func (r *apiKeyRepository) RotateTeamCredential(ctx context.Context, teamID, actor, keyID int64, stored string) error {
-	result, err := r.sql.ExecContext(ctx, `UPDATE api_keys k SET key=$4,updated_at=now() FROM team_members m,teams t WHERE k.id=$3 AND k.team_id=$1 AND k.deleted_at IS NULL AND t.id=k.team_id AND t.status='active' AND t.deleted_at IS NULL AND m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL AND (m.role IN ('owner','admin') OR (k.user_id=$2 AND t.allow_member_key_creation))`, teamID, actor, keyID, stored)
-	return subsiteAffected(result, err)
+	return r.withTeamKeyMutation(ctx, teamID, actor, keyID, "key_rotated", nil, func(ctx context.Context, tc *dbent.Client) error {
+		result, err := tc.ExecContext(ctx, `UPDATE api_keys SET key=$2,updated_at=now() WHERE id=$1 AND deleted_at IS NULL`, keyID, stored)
+		return subsiteAffected(result, err)
+	})
+}
+
+// Check the current membership and self-service switch under the same locks as
+// the key change. A failed edit, deletion or rotation must not leave an event.
+func (r *apiKeyRepository) withTeamKeyMutation(ctx context.Context, team, actor, key int64, action string, bindings []int64, mutate func(context.Context, *dbent.Client) error) error {
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	tc := tx.Client()
+	rows, err := tc.QueryContext(ctx, `SELECT k.user_id,holder.allowed_group_ids,holder.status
+		FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2
+		JOIN api_keys k ON k.team_id=t.id AND k.id=$3 AND k.deleted_at IS NULL
+		LEFT JOIN team_members holder ON holder.team_id=t.id AND holder.user_id=k.user_id AND holder.deleted_at IS NULL
+		WHERE t.id=$1 AND t.deleted_at IS NULL AND t.status='active' AND m.deleted_at IS NULL AND m.status='active'
+		AND (m.role IN ('owner','admin') OR (k.user_id=$2 AND t.allow_member_key_creation)) FOR UPDATE OF t,m,k`, team, actor, key)
+	if err != nil {
+		return err
+	}
+	if !rows.Next() {
+		_ = rows.Close()
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		return service.ErrTeamForbidden
+	}
+	var user int64
+	var groups []int64
+	var status sql.NullString
+	err = rows.Scan(&user, pq.Array(&groups), &status)
+	_ = rows.Close()
+	if err != nil {
+		return err
+	}
+	if action != "key_deleted" && (status.String != service.TeamMemberStatusActive || bindings != nil && !service.TeamGroupsAllowed(groups, bindings)) {
+		return service.ErrTeamForbidden
+	}
+	if err = mutate(dbent.NewTxContext(ctx, tx), tc); err != nil {
+		return err
+	}
+	details := service.TeamEventDetails{}
+	if bindings != nil {
+		details.GroupIDs = &bindings
+	}
+	if err = writeTeamActivity(ctx, tc, team, actor, action, user, key, details); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *teamRepository) ReserveRequest(ctx context.Context, lease string, amount float64) error {
@@ -183,30 +252,20 @@ func (r *teamRepository) ReserveRequest(ctx context.Context, lease string, amoun
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var team, user int64
-	if err = tx.QueryRowContext(ctx, "SELECT team_id,user_id FROM team_request_leases WHERE id=$1", lease).Scan(&team, &user); err != nil {
-		return err
-	}
-	var balance, frozen, quota, used, daily, dailyLimit, monthly, monthlyLimit float64
-	err = tx.QueryRowContext(ctx, `SELECT t.balance,t.frozen_balance,m.quota_limit,m.quota_used,
- CASE WHEN t.daily_window_start>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.daily_usage_usd ELSE 0 END,COALESCE(t.daily_limit_usd,0),
- CASE WHEN t.monthly_window_start>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.monthly_usage_usd ELSE 0 END,COALESCE(t.monthly_limit_usd,0)
- FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL FOR UPDATE OF t,m`, team, user).Scan(&balance, &frozen, &quota, &used, &daily, &dailyLimit, &monthly, &monthlyLimit)
+	var team, user, key int64
+	// Lock the wallet first. The following statement sees the latest policy,
+	// holds and reservations even when we waited for another writer to commit.
+	err = tx.QueryRowContext(ctx, `SELECT l.team_id,l.user_id,l.api_key_id
+		FROM team_request_leases l JOIN teams t ON t.id=l.team_id
+		WHERE l.id=$1 FOR UPDATE OF t`, lease).Scan(&team, &user, &key)
 	if err != nil {
 		return err
 	}
-	var pending, memberPending, memberFrozen float64
-	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(reserved_amount),0),COALESCE(sum(reserved_amount) FILTER(WHERE user_id=$2),0),
- (SELECT COALESCE(sum(hold_amount),0) FROM batch_image_money_holds WHERE team_id=$1 AND user_id=$2 AND state='held') FROM team_request_leases WHERE team_id=$1 AND id<>$3`, team, user, lease).Scan(&pending, &memberPending, &memberFrozen); err != nil {
+	if err = checkTeamReservation(ctx, tx, team, user, key, lease, amount); err != nil {
 		return err
 	}
-	if balance < pending+amount {
-		return service.ErrTeamInsufficientBalance
-	}
-	if quota > 0 && used+memberPending+memberFrozen+amount > quota || dailyLimit > 0 && daily+pending+frozen+amount > dailyLimit || monthlyLimit > 0 && monthly+pending+frozen+amount > monthlyLimit {
-		return service.ErrAPIKeyQuotaExhausted
-	}
-	result, err := tx.ExecContext(ctx, "UPDATE team_request_leases SET reserved_amount=$2 WHERE id=$1", lease, amount)
+	result, err := tx.ExecContext(ctx, `UPDATE team_request_leases SET reserved_amount=$2
+		WHERE id=$1 AND team_id=$3 AND user_id=$4 AND api_key_id=$5`, lease, amount, team, user, key)
 	if err = subsiteAffected(result, err); err != nil {
 		return err
 	}

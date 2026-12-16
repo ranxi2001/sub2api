@@ -31,8 +31,6 @@
 
     <FeatureSearch v-if="isAdmin || showCustomerNavigation" :items="searchNavItems" :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
 
-    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false" :purchase-label="summaryPurchaseLabel" @navigate="handleMenuItemClick" />
-
     <!-- Navigation -->
     <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
       <div v-if="authStore.isObserver" class="sidebar-section">
@@ -168,6 +166,7 @@
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
             <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
+            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/teams'" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
             <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
             <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/app-grants'" :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
             <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
@@ -263,7 +262,6 @@ import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore, u
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import FeatureSearch from './FeatureSearch.vue'
-import CustomerSidebarSummary from './customer/CustomerSidebarSummary.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
@@ -822,7 +820,6 @@ const purchaseNavLabel = computed(() => {
       return t('nav.buySubscription')
   }
 })
-const summaryPurchaseLabel = computed(() => resolveSiteBillingMode(appStore.cachedPublicSettings) === 'subscription_only' ? t('nav.subscribe') : t('nav.recharge'))
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
 const flagAgentReseller = makeSidebarFlag(FeatureFlags.agentReseller)
 const flagAffiliateOrAgent = () => flagAffiliate() || flagAgentReseller()

@@ -1,6 +1,6 @@
 <template>
   <component :is="authStore.isAuthenticated ? AppLayout : AuthLayout">
-    <div :class="authStore.isAuthenticated ? 'mx-auto w-full max-w-xl py-4 sm:py-8' : 'space-y-4'">
+    <div class="team-invite" :class="authStore.isAuthenticated ? 'mx-auto w-full max-w-xl py-4 sm:py-8' : 'space-y-4'">
       <div :class="authStore.isAuthenticated ? 'surface-card space-y-5 p-5 sm:p-6' : 'space-y-5'">
         <!-- Header -->
         <div class="flex items-start gap-3">
@@ -74,7 +74,7 @@
             </p>
 
             <dl class="grid grid-cols-1 gap-2 border-t border-default pt-3 text-xs sm:grid-cols-2">
-              <div>
+              <div v-if="preview.inviter_name">
                 <dt class="text-muted">{{ t('teams.invitePage.inviterLabel') }}</dt>
                 <dd class="mt-0.5 font-medium text-highlighted wrap-anywhere">{{ preview.inviter_name || '—' }}</dd>
               </div>
@@ -83,6 +83,11 @@
                 <dd class="mt-0.5 font-medium tabular-nums text-highlighted">{{ formatTeamDateTime(preview.expires_at) }}</dd>
               </div>
             </dl>
+            <div v-if="preview.quota_period && preview.valid" class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-800">
+              <h2 class="mb-1 font-medium">{{ t('teams.invitations.policy') }}</h2>
+              <span>{{ (preview.quota_limit ?? 0) > 0 ? formatTeamUsd(preview.quota_limit) : t('teams.common.unlimited') }} · {{ t(`teams.members.${preview.quota_period}`) }}</span>
+              <span v-if="preview.allowed_group_ids?.length"> · {{ t('teams.invitations.groupCount', { count: preview.allowed_group_ids.length }) }}</span>
+            </div>
           </div>
 
           <UAlert
@@ -91,7 +96,7 @@
             variant="subtle"
             icon="i-lucide-triangle-alert"
             :title="t('teams.invitePage.invalidTitle')"
-            :description="preview.invalid_reason || t('teams.invitePage.invalidDescription')"
+            :description="invalidReason(preview.invalid_reason)"
             data-testid="invite-invalid-alert"
           />
 
@@ -169,6 +174,7 @@
 </template>
 
 <script setup lang="ts">
+import '@/styles/teams.css'
 import UAlert from '@/components/teams/Alert.vue'
 import UBadge from '@/components/teams/Badge.vue'
 import UButton from '@/components/teams/Button.vue'
@@ -183,14 +189,31 @@ import { useAuthStore } from '@/stores/auth'
 import { useTeamsStore } from '@/stores/teams'
 import { teamsAPI } from '@/api/teams'
 import type { TeamInvitationPreview } from '@/types/teams'
+import { teamInvitationPath } from '@/utils/embedded-url'
 import {
   extractTeamErrorMessage,
   formatTeamDateTime,
+  formatTeamUsd,
   teamRoleColor,
   teamStatusColor,
 } from '@/utils/teamFormat'
 
 const { t } = useI18n()
+
+function invalidReason(reason?: string) {
+  switch (reason) {
+    case 'TEAM_DISABLED': return t('teams.invitePage.disabled')
+    case 'TEAM_SITE_MISMATCH':
+    case 'TEAM_SUBSITE_MISMATCH': return t('teams.invitePage.otherSite')
+    case 'TEAM_INVITATION_WRONG_TARGET': return t('teams.invitePage.wrongAccount')
+    case 'INVITATION_EXPIRED': return t('teams.invitePage.expired')
+    case 'INVITATION_ACCEPTED':
+    case 'INVITATION_MAX_USES_REACHED': return t('teams.invitePage.used')
+    case 'INVITATION_REVOKED':
+    case 'INVITATION_DECLINED': return t('teams.invitePage.cancelled')
+    default: return t('teams.invitePage.invalidDescription')
+  }
+}
 const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
@@ -220,10 +243,7 @@ const token = computed(() => {
   return typeof route.query.token === 'string' ? route.query.token.trim() : ''
 })
 
-const redirectTarget = computed(() => {
-  const full = route.fullPath || `/teams/invite/${encodeURIComponent(token.value)}`
-  return encodeURIComponent(full)
-})
+const redirectTarget = computed(() => encodeURIComponent(teamInvitationPath(token.value)))
 
 const loginRedirectTo = computed(() => `/login?redirect=${redirectTarget.value}`)
 const registerRedirectTo = computed(() => `/register?redirect=${redirectTarget.value}`)

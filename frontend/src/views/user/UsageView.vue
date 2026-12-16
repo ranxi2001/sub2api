@@ -2,7 +2,15 @@
   <AppLayout>
     <div class="space-y-6">
       <section v-if="showUsageControls" class="card space-y-2 p-4 sm:p-6" aria-labelledby="usage-help-title">
-        <h2 id="usage-help-title" class="font-semibold text-gray-900 dark:text-white">{{ t('usage.troubleshooting.title') }}</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="usage-help-title" class="font-semibold text-gray-900 dark:text-white">{{ t('usage.troubleshooting.title') }}</h2>
+          <span v-if="appStore.cachedPublicSettings?.teams_enabled === true && !authStore.isSimpleMode" class="inline-flex items-center gap-2">
+            <RouterLink to="/teams?tab=usage" class="text-sm font-medium text-primary-700 hover:underline dark:text-primary-300" data-testid="team-usage-shortcut">
+              {{ t('teams.workspace.teamUsage') }} →
+            </RouterLink>
+            <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamReports" :user-id="authStore.user?.id" />
+          </span>
+        </div>
         <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.billing') }}</p>
         <p v-if="errorViewEnabled" class="text-sm text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.hint') }}</p>
       </section>
@@ -245,6 +253,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'

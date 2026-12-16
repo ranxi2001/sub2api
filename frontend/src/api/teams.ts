@@ -3,6 +3,7 @@
  */
 
 import { apiClient } from './client'
+import type { ApiKeyVerificationPayload } from './teamKeyVerification'
 import type {
   CreateApiKeyRequest,
   PaginatedResponse,
@@ -15,6 +16,11 @@ import type {
   TeamAPIKey,
   TeamAPIKeyListParams,
   TeamAPIKeySecret,
+  TeamAttention,
+  TeamActivity,
+  TeamAccessPage,
+  TeamAccessInput,
+  TeamRequestAction,
   TeamAPIKeyUpdateResult,
   TeamDetail,
   TeamDissolveRequest,
@@ -32,6 +38,7 @@ import type {
   TeamUsageSummary,
   TeamWalletDepositRequest,
   TeamWalletLedgerEntry,
+  TeamWalletPreview,
   TeamWalletTransferResult,
   TeamWalletWithdrawRequest,
   UpdateTeamMemberRequest,
@@ -79,11 +86,23 @@ export async function depositToTeam(
   return data
 }
 
+export async function walletPreview(teamId: number): Promise<TeamWalletPreview> {
+  const { data } = await apiClient.get<TeamWalletPreview>(`/teams/${teamId}/wallet/preview`)
+  return data
+}
+
 export async function withdrawFromTeam(
   teamId: number,
   payload: TeamWalletWithdrawRequest,
 ): Promise<TeamWalletTransferResult> {
   const { data } = await apiClient.post<TeamWalletTransferResult>(`/teams/${teamId}/wallet/withdraw`, payload)
+  return data
+}
+
+export async function exportWalletLedger(teamId: number) {
+  const { data } = await apiClient.get<Blob>(`/teams/${teamId}/wallet/ledger`, {
+    params: { format: 'csv' }, responseType: 'blob', timeout: 120000,
+  })
   return data
 }
 
@@ -195,9 +214,18 @@ export async function revokeInvitation(teamId: number, inviteId: number): Promis
 export async function getTeamUsage(
   teamId: number,
   params?: TeamUsageQueryParams,
-): Promise<PaginatedResponse<TeamUsageLog>> {
-  const { data } = await apiClient.get<PaginatedResponse<TeamUsageLog>>(`/teams/${teamId}/usage`, {
+): Promise<PaginatedResponse<TeamUsageLog> & { summary: TeamUsageSummary }> {
+  const { data } = await apiClient.get<PaginatedResponse<TeamUsageLog> & { summary: TeamUsageSummary }>(`/teams/${teamId}/usage`, {
     params,
+  })
+  return data
+}
+
+export async function exportTeamUsage(teamId: number, params: TeamUsageQueryParams) {
+  const { data } = await apiClient.get<Blob>(`/teams/${teamId}/usage`, {
+    params: { ...params, format: 'csv' },
+    responseType: 'blob',
+    timeout: 120000,
   })
   return data
 }
@@ -258,7 +286,43 @@ export async function deleteTeamAPIKey(teamId: number, keyId: number): Promise<{
   return data
 }
 
+export async function listAccess(teamId: number, page = 1, pageSize = 10) {
+  const { data } = await apiClient.get<TeamAccessPage>(`/teams/${teamId}/requests`, { params: { page, page_size: pageSize } })
+  return data
+}
+
+export async function createAccess(teamId: number, payload: TeamAccessInput) {
+  const { data } = await apiClient.post<{ id: number }>(`/teams/${teamId}/requests`, payload)
+  return data
+}
+
+export async function decideAccess(teamId: number, id: number, action: TeamRequestAction, note: string) {
+  await apiClient.post(`/teams/${teamId}/requests/${id}/decision`, { action, note })
+}
+
+export async function claimKey(teamId: number, id: number, verification: ApiKeyVerificationPayload) {
+  const { data } = await apiClient.post<TeamAPIKeySecret>(`/teams/${teamId}/requests/${id}/claim`, { verification })
+  return data
+}
+
+export async function listActivity(teamId: number, params: { page: number; page_size: number }) {
+  const { data } = await apiClient.get<PaginatedResponse<TeamActivity>>(`/teams/${teamId}/activity`, { params })
+  return data
+}
+
+export async function attention(teamId: number) {
+  const { data } = await apiClient.get<TeamAttention>(`/teams/${teamId}/attention`)
+  return data
+}
+
 export const teamsAPI = {
+  attention,
+  listActivity,
+  exportTeamUsage,
+  listAccess,
+  createAccess,
+  decideAccess,
+  claimKey,
   listMyTeams,
   createTeam,
   getTeamDetail,
@@ -266,7 +330,9 @@ export const teamsAPI = {
   dissolveTeam,
   depositToTeam,
   withdrawFromTeam,
+  walletPreview,
   listWalletLedger,
+  exportWalletLedger,
   listMembers,
   updateMember,
   resetMemberQuota,

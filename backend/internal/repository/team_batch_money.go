@@ -26,17 +26,12 @@ func applyTeamBatchImageMoney(ctx context.Context, tx *sql.Tx, c *service.BatchI
 	err := tx.QueryRowContext(ctx, "SELECT user_id,hold_amount,state,team_id FROM batch_image_money_holds WHERE batch_id=$1 AND api_key_id=$2 FOR UPDATE", c.BatchID, c.APIKeyID).Scan(&owner, &held, &state, &savedTeam)
 	if errors.Is(err, sql.ErrNoRows) {
 		if operation == "hold" {
-			var quota, used, pending, memberPending, memberFrozen, daily, dailyLimit, monthly, monthlyLimit float64
-			if err = tx.QueryRowContext(ctx, `SELECT m.quota_limit,m.quota_used,COALESCE((SELECT sum(reserved_amount) FROM team_request_leases WHERE team_id=$1),0),
- COALESCE((SELECT sum(reserved_amount) FROM team_request_leases WHERE team_id=$1 AND user_id=$2),0),
- COALESCE((SELECT sum(hold_amount) FROM batch_image_money_holds WHERE team_id=$1 AND user_id=$2 AND state='held'),0),
- CASE WHEN t.daily_window_start>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.daily_usage_usd ELSE 0 END,COALESCE(t.daily_limit_usd,0),
- CASE WHEN t.monthly_window_start>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.monthly_usage_usd ELSE 0 END,COALESCE(t.monthly_limit_usd,0)
- FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 AND m.status='active' AND m.deleted_at IS NULL WHERE t.id=$1 AND t.status='active' FOR UPDATE OF m`, team, c.UserID).Scan(&quota, &used, &pending, &memberPending, &memberFrozen, &daily, &dailyLimit, &monthly, &monthlyLimit); err != nil {
+			if err = checkTeamReservation(ctx, tx, team, c.UserID, c.APIKeyID, "", c.HoldAmount); err != nil {
+				// Batch and video clients use a single insufficient-funds result.
+				if errors.Is(err, service.ErrAPIKeyQuotaExhausted) {
+					return nil, service.ErrTeamInsufficientBalance
+				}
 				return nil, err
-			}
-			if balance < pending+c.HoldAmount || quota > 0 && used+memberPending+memberFrozen+c.HoldAmount > quota || dailyLimit > 0 && daily+pending+frozen+c.HoldAmount > dailyLimit || monthlyLimit > 0 && monthly+pending+frozen+c.HoldAmount > monthlyLimit {
-				return nil, service.ErrTeamInsufficientBalance
 			}
 			if _, err = tx.ExecContext(ctx, "UPDATE teams SET balance=balance-$2,frozen_balance=frozen_balance+$2,updated_at=now() WHERE id=$1", team, c.HoldAmount); err != nil {
 				return nil, err

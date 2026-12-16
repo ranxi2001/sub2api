@@ -191,18 +191,6 @@ export default {
 
   // Navigation
   nav: {
-    customerSummary: {
-      knownDayBoundary: '自然日 · {timezone} {offset}',
-      title: '账户摘要',
-      balance: '余额',
-      today: '今日已用',
-      usage: '用量',
-      dayBoundary: '服务端统计时区自然日（具体时区未返回）',
-      updated: '摘要更新于 {time}',
-      notLoaded: '摘要尚未加载',
-      refresh: '刷新消费摘要',
-      stale: '保留上次成功结果，待刷新。',
-    },
     customerWorkspace: '工作台',
     customerTools: '接入与工具',
     customerAccount: '充值与账单',

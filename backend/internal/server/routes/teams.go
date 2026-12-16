@@ -75,9 +75,10 @@ func RegisterTeamRoutes(
 	teams.DELETE("/:id", keyVerifyLimit, h.Team.DissolveTeam)
 
 	// Team wallet
+	teams.GET("/:id/wallet/preview", h.Team.WalletPreview)
 	teams.POST("/:id/wallet/deposit", keyVerifyLimit, h.Team.DepositToTeam)
 	teams.POST("/:id/wallet/withdraw", keyVerifyLimit, h.Team.WithdrawFromTeam)
-	teams.GET("/:id/wallet/ledger", h.Team.ListWalletLedger)
+	teams.GET("/:id/wallet/ledger", heavyLimit, h.Team.ListWalletLedger)
 
 	// Members & ownership
 	teams.GET("/:id/members", h.Team.ListMembers)
@@ -87,12 +88,23 @@ func RegisterTeamRoutes(
 	teams.POST("/:id/leave", h.Team.LeaveTeam)
 	teams.POST("/:id/transfer-ownership", keyVerifyLimit, h.Team.TransferOwnership)
 
+	// Manager-only audit trail and attention list
+	teams.GET("/:id/activity", h.Team.ListActivity)
+	teams.GET("/:id/attention", h.Team.Attention)
+
+	// Membership-scoped access requests and one-time key pickup
+	teams.GET("/:id/requests", h.Team.ListAccess)
+	teams.POST("/:id/requests", heavyLimit, h.Team.CreateAccess)
+	teams.POST("/:id/requests/:request_id/decision", h.Team.DecideAccess)
+	teams.POST("/:id/requests/:request_id/claim", keyVerifyLimit, h.Team.ClaimKey)
+
 	// Team invitations management
 	teams.GET("/:id/invitations", h.Team.ListTeamInvitations)
-	teams.POST("/:id/invitations", h.Team.CreateInvitation)
+	teams.POST("/:id/invitations", heavyLimit, h.Team.CreateInvitation)
 	teams.DELETE("/:id/invitations/:invite_id", h.Team.RevokeInvitation)
 
 	// Team usage logs, summary & per-member breakdown
+	teams.GET("/:id/usage", heavyLimit, h.Team.GetTeamUsage)
 	teams.GET("/:id/usage/summary", heavyLimit, h.Team.GetTeamUsageSummary)
 	teams.GET("/:id/usage/members", heavyLimit, h.Team.GetTeamMemberUsageBreakdown)
 

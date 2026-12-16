@@ -7,7 +7,8 @@ import zh from '@/i18n/locales/zh/common'
 import AppHeader from '../AppHeader.vue'
 
 const summary = ref<{ yesterday_site_rank?: {day:string;rank:number}; usage_discount_ranks?: unknown[] } | null>(null)
-vi.mock('@/composables/useCustomerSummary', () => ({ useCustomerSummary: () => ({ stats: summary }) }))
+const refreshSummary = vi.fn()
+vi.mock('@/composables/useCustomerSummary', () => ({ useCustomerSummary: () => ({ stats: summary, refresh: refreshSummary }) }))
 
 const copyToClipboard = vi.fn().mockResolvedValue(true)
 const authStore = reactive({
@@ -67,6 +68,7 @@ describe('AppHeader user ID', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     summary.value = null
+    authStore.isSimpleMode = false
     authStore.user = {
       id: 42,
       username: 'Example',
@@ -93,6 +95,22 @@ describe('AppHeader user ID', () => {
       expect(badge.props('noticeId')).toBe('user-id-copy-initial-announcement')
       expect(badge.props('userId')).toBe(42)
     }
+  })
+
+  it('keeps the personal balance and primes the rank once without a sidebar or menu request', async () => {
+    authStore.user!.balance = 12.5
+    const wrapper = mountHeader()
+    expect(wrapper.get('[data-testid="header-balance"]').text()).toContain('12.50')
+    expect(refreshSummary).toHaveBeenCalledTimes(1)
+    await wrapper.get('button[aria-label="用户菜单"]').trigger('click')
+    expect(refreshSummary).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['admin', 'simple'])('does not load customer usage in %s mode', mode => {
+    authStore.user!.role = mode === 'admin' ? 'admin' : 'user'
+    authStore.isSimpleMode = mode === 'simple'
+    mountHeader()
+    expect(refreshSummary).not.toHaveBeenCalled()
   })
 
   it('shows only a current personal site rank below API keys, never a group rank or cost', async () => {

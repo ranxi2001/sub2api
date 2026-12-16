@@ -29,7 +29,7 @@ function inventory(dir) {
     const file = join(dir, entry.name)
     assert(!entry.isSymbolicLink(), 'Build output must not contain symlinks')
     if (entry.isDirectory()) inventory(file)
-    else if (entry.isFile()) distFiles[relative(dist, file)] = hash(file)
+    else if (entry.isFile()) distFiles[relative(dist, file).split(sep).join('/')] = hash(file)
   }
 }
 inventory(dist)
@@ -162,17 +162,28 @@ async function shot(page, label) {
   assert(!/\b(?:connectHub|billing|dashboard|nav\.customer\w*|usage\.errors|usage\.troubleshooting)\.[A-Za-z][\w.]*/.test(text), 'No raw new locale key: ' + label)
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No document overflow: '+label)
   const name = `${activeCase}-${label}.png`
-  const png = await page.screenshot({ path:join(output,name),fullPage:!hasDialog,animations:'disabled' })
-  if (!hasDialog) {
+  // A full-page capture can briefly omit an offscreen compositor layer.
+  // Check the actual PNG on each frame, keeping the original pixel thresholds.
+  const canvasCount = hasDialog ? 0 : await page.locator('canvas').count()
+  const maxAttempts = 3
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const png = await page.screenshot({ path:join(output,name),fullPage:!hasDialog,animations:'disabled' })
+    if (hasDialog) break
     const regions = []
-    for (let index = 0; index < await page.locator('canvas').count(); index++) {
+    for (let index = 0; index < canvasCount; index++) {
       const result = await canvasObservation(page, index, 'after-screenshot', label)
       assert(result.plotPainted > 50, 'Screenshot must not clear the chart bitmap')
       regions.push({ index, ...result })
     }
     const ink = await rasterInk(page, png, regions)
-    manifest.screenshot_canvas_ink.push({ case: activeCase, label, file: name, canvases: ink })
-    assert(ink.every(region => region.colors > 4 && region.non_background_pixels > 50), 'Final PNG must contain chart plot ink, not a uniform background: ' + label)
+    const painted = ink.every(region => region.colors > 4 && region.non_background_pixels > 50)
+    if (painted || attempt === maxAttempts) {
+      manifest.screenshot_canvas_ink.push({ case: activeCase, label, file: name, canvases: ink, attempt })
+      assert(painted, 'Final PNG must contain chart plot ink, not a uniform background: ' + label)
+      break
+    }
+    manifest.diagnostics.push({ case: activeCase, label, attempt, canvas_ink: ink })
+    await settle(page)
   }
   manifest.screenshots.push({ file:name, candidate, path:new URL(page.url()).pathname, viewport:page.viewportSize(), sha256:hash(join(output,name)) })
 }
@@ -184,7 +195,10 @@ async function sidebarGo(page, path, lang, mobile) {
 }
 try {
   await new Promise((done,fail)=>{server.once('error',fail);server.listen(4197,'127.0.0.1',done)})
-  browser=await chromium.launch({headless:true});manifest.browser=browser.version()
+  // Windows headless Chromium can omit an offscreen accelerated canvas from
+  // a full-page PNG even when the chart's own bitmap is already populated.
+  const args = process.platform === 'win32' ? ['--disable-gpu', '--run-all-compositor-stages-before-draw'] : []
+  browser=await chromium.launch({headless:true,args});manifest.browser=browser.version()
   const scenarios = [{lang:'zh',width:1440,dark:false},{lang:'zh',width:390,dark:true},{lang:'en',width:1440,dark:true}]
   const requestedCase = process.env.CUSTOMER_FLOW_SCENARIO
   assert(!requestedCase || scenarios.some(s => `${s.lang}-${s.width}-${s.dark?'dark':'light'}` === requestedCase), 'Unknown scenario filter')
@@ -217,8 +231,8 @@ try {
     await page.goto(origin+'/dashboard')
     await page.locator('.signal-metric--cost .signal-value').waitFor()
     assert.equal(money(await page.locator('.signal-metric--cost .signal-value').innerText()),1.25)
-    assert.equal(money(await page.getByTestId('sidebar-today-cost').innerText()),1.25)
-    assert.equal(state.statsCount,1,'Sidebar and dashboard share the initial summary request')
+    assert.equal(await page.getByTestId('customer-sidebar-summary').count(),0)
+    assert.equal(state.statsCount,1,'Header and dashboard share the initial summary request')
     await page.waitForLoadState('networkidle')
     const beforeThemeRequests=state.requests.length
     await page.getByRole('button',{name:scenario.lang==='zh'?'外观与主题':'Appearance and themes',exact:true}).click()
@@ -243,7 +257,7 @@ try {
     await page.getByTestId('billing-tab-redeem').focus();await page.keyboard.press('Enter');await page.locator('#code').fill('FIXTURE-REDEEM-1177')
     await page.locator('form button[type="submit"]').click()
     await page.waitForFunction(()=>document.querySelector('[data-testid="billing-balance"]')?.textContent==='$35.50')
-    assert.equal(money(await page.getByTestId('sidebar-balance').innerText()),35.5);assert.equal(state.redeemCount,1)
+    assert.equal(money(await page.getByTestId('header-balance').textContent()),35.5);assert.equal(state.redeemCount,1)
     await shot(page,'billing-redeemed-shared-balance')
     await sidebarGo(page,'/usage',scenario.lang,mobile)
     await page.getByRole('button',{name:scenario.lang==='zh'?'错误请求':'Error Requests',exact:true}).click()

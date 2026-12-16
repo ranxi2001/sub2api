@@ -2,6 +2,12 @@ package handler
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
@@ -9,11 +15,6 @@ import (
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
-	"io"
-	"net/http"
-	"strconv"
-	"strings"
-	"time"
 )
 
 const teamSensitiveBodyMaxBytes = 16 << 10
@@ -45,7 +46,7 @@ func (h *TeamHandler) requireSensitiveVerification(c *gin.Context, id int64, v *
 		password = v.Password
 	}
 	if !u.CheckPassword(password) {
-		response.Unauthorized(c, "Password verification required")
+		response.ErrorFrom(c, infraerrors.Forbidden("TEAM_VERIFICATION_FAILED", "Password verification failed"))
 		return false
 	}
 	if u.TotpEnabled {
@@ -60,7 +61,7 @@ func (h *TeamHandler) requireSensitiveVerification(c *gin.Context, id int64, v *
 		}
 		if !granted {
 			if v == nil || v.Code == "" {
-				response.Forbidden(c, "Two-factor verification required")
+				response.ErrorFrom(c, infraerrors.Forbidden("TEAM_TOTP_REQUIRED", "Two-factor verification required"))
 				return false
 			}
 			if err = h.totp.VerifyCode(c.Request.Context(), id, v.Code); err != nil {
@@ -301,6 +302,42 @@ func (h *TeamHandler) WithdrawFromTeam(c *gin.Context) {
 	response.Success(c, res)
 }
 
+// WalletPreview handles GET /api/v1/teams/:id/wallet/preview
+func (h *TeamHandler) WalletPreview(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	userID, ok := h.requireInteractiveUser(c)
+	if !ok {
+		return
+	}
+	teamID, ok := parseTeamPathID(c, "id")
+	if !ok {
+		return
+	}
+	preview, err := h.teamService.WalletPreview(c.Request.Context(), teamID, userID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, preview)
+}
+
+func downloadTeamCSV(c *gin.Context, filename string, write func(io.Writer) error) {
+	c.Header("Content-Type", "text/csv; charset=utf-8")
+	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Header("Cache-Control", "private, no-store")
+	if err := write(c.Writer); err != nil {
+		if !c.Writer.Written() {
+			c.Writer.Header().Del("Content-Disposition")
+			c.Writer.Header().Del("Content-Type")
+			response.ErrorFrom(c, err)
+		} else {
+			// Never append an error envelope to a partially written CSV.
+			_ = c.Error(err)
+			c.Abort()
+		}
+	}
+}
+
 // ListWalletLedger handles GET /api/v1/teams/:id/wallet/ledger
 func (h *TeamHandler) ListWalletLedger(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
@@ -310,6 +347,12 @@ func (h *TeamHandler) ListWalletLedger(c *gin.Context) {
 	}
 	teamID, ok := parseTeamPathID(c, "id")
 	if !ok {
+		return
+	}
+	if c.Query("format") == "csv" {
+		downloadTeamCSV(c, "team-wallet.csv", func(dst io.Writer) error {
+			return h.teamService.ExportTeamLedger(c.Request.Context(), teamID, userID, dst)
+		})
 		return
 	}
 	page, pageSize := response.ParsePagination(c)
@@ -670,6 +713,47 @@ func parseTeamUsageDates(c *gin.Context) (time.Time, time.Time, bool) {
 	return startDate, endDate, true
 }
 
+// GetTeamUsage returns the page and totals from the same filtered call history.
+func (h *TeamHandler) GetTeamUsage(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	userID, ok := h.requireInteractiveUser(c)
+	if !ok {
+		return
+	}
+	teamID, ok := parseTeamPathID(c, "id")
+	if !ok {
+		return
+	}
+	start, end, ok := parseTeamUsageDates(c)
+	if !ok {
+		return
+	}
+	filter := service.TeamUsageFilter{Start: start, End: end, Model: c.Query("model")}
+	for key, dest := range map[string]*int64{"user_id": &filter.UserID, "api_key_id": &filter.KeyID, "group_id": &filter.GroupID} {
+		if value := c.Query(key); value != "" {
+			id, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || id <= 0 {
+				response.BadRequest(c, "Invalid "+key)
+				return
+			}
+			*dest = id
+		}
+	}
+	if c.Query("format") == "csv" {
+		downloadTeamCSV(c, "team-usage.csv", func(dst io.Writer) error {
+			return h.teamService.ExportTeamUsage(c.Request.Context(), teamID, userID, filter, dst)
+		})
+		return
+	}
+	page, size := response.ParsePagination(c)
+	result, err := h.teamService.TeamUsage(c.Request.Context(), teamID, userID, filter, pagination.PaginationParams{Page: page, PageSize: size})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // GetTeamUsageSummary handles GET /api/v1/teams/:id/usage/summary
 func (h *TeamHandler) GetTeamUsageSummary(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
@@ -716,6 +800,33 @@ func (h *TeamHandler) GetTeamMemberUsageBreakdown(c *gin.Context) {
 	response.Success(c, gin.H{"items": items})
 }
 
+type teamKeyHolder struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+}
+
+type teamKeyPayload struct {
+	*dto.APIKey
+	TeamID *int64         `json:"team_id"`
+	User   *teamKeyHolder `json:"user,omitempty"`
+}
+
+// Personal balances, account metadata and last-used IPs are not team data.
+// Only a freshly issued credential may be included in a one-time response.
+func teamKeyResponse(k *service.APIKey, locale string, issued bool) teamKeyPayload {
+	dtoKey := dto.APIKeyFromService(k).Localized(locale)
+	dtoKey.User = nil
+	dtoKey.LastUsedIP = nil
+	if !issued || !strings.HasPrefix(k.Key, "tk_") {
+		dtoKey.Key = ""
+	}
+	out := teamKeyPayload{APIKey: dtoKey, TeamID: k.TeamID}
+	if k.User != nil {
+		out.User = &teamKeyHolder{ID: k.UserID, Username: k.User.Username}
+	}
+	return out
+}
+
 func (h *TeamHandler) Keys(c *gin.Context) {
 	id, ok := parseTeamPathID(c, "id")
 	if !ok {
@@ -725,19 +836,38 @@ func (h *TeamHandler) Keys(c *gin.Context) {
 	if !ok {
 		return
 	}
-	v, e := h.keys.ListTeamKeys(c.Request.Context(), id, u)
+	c.Header("Cache-Control", "private, no-store")
+	page, size := response.ParsePagination(c)
+	filter := service.APIKeyListFilters{
+		Search: strings.TrimSpace(c.Query("search")),
+		Status: strings.TrimSpace(c.Query("status")),
+	}
+	if raw := c.Query("group_id"); raw != "" {
+		groupID, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || groupID <= 0 {
+			response.BadRequest(c, "Invalid group_id")
+			return
+		}
+		filter.GroupID = &groupID
+	}
+	v, total, e := h.keys.ListTeamKeys(c.Request.Context(), id, u, pagination.PaginationParams{Page: page, PageSize: size}, filter)
 	if e != nil {
 		response.ErrorFrom(c, e)
 		return
 	}
-	items := make([]*dto.APIKey, 0, len(v))
-	for i := range v {
-		items = append(items, dto.APIKeyFromService(&v[i]).Localized(c.GetHeader("Accept-Language")))
+	type listedKey struct {
+		teamKeyPayload
+		AllowedActions []string `json:"allowed_actions"`
 	}
-	response.Success(c, gin.H{"items": items, "total": len(items), "page": 1, "page_size": len(items), "pages": 1})
+	items := make([]listedKey, 0, len(v))
+	for i := range v {
+		items = append(items, listedKey{teamKeyPayload: teamKeyResponse(&v[i].APIKey, c.GetHeader("Accept-Language"), false), AllowedActions: v[i].AllowedActions})
+	}
+	response.Paginated(c, items, total, page, size)
 }
 
 func (h *TeamHandler) CreateKey(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	id, ok := parseTeamPathID(c, "id")
 	if !ok {
 		return
@@ -762,7 +892,7 @@ func (h *TeamHandler) CreateKey(c *gin.Context) {
 		response.ErrorFrom(c, e)
 		return
 	}
-	response.Created(c, dto.APIKeyFromService(v).Localized(c.GetHeader("Accept-Language")))
+	response.Created(c, teamKeyResponse(v, c.GetHeader("Accept-Language"), true))
 }
 
 func (h *TeamHandler) DeleteKey(c *gin.Context) {
@@ -787,6 +917,7 @@ func (h *TeamHandler) DeleteKey(c *gin.Context) {
 }
 
 func (h *TeamHandler) UpdateKey(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	id, ok := parseTeamPathID(c, "id")
 	if !ok {
 		return
@@ -821,5 +952,5 @@ func (h *TeamHandler) UpdateKey(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, dto.APIKeyFromService(key).Localized(c.GetHeader("Accept-Language")))
+	response.Success(c, teamKeyResponse(key, c.GetHeader("Accept-Language"), req.Regenerate))
 }

@@ -982,10 +982,14 @@ func TestTeamService_FullLifecycleRBACWalletAndSubsiteIsolation(t *testing.T) {
 	_, err = svc.DepositToTeam(ctx, detail.ID, 1, 10, "dep-ref-1", "different")
 	require.ErrorIs(t, err, ErrTeamRefIDConflict)
 
-	// 3. Create link invite -> token is hashed in DB, raw token returned once
+	// 3. Admin privileges require a named recipient. The raw token is returned only once.
+	_, err = svc.CreateInvitation(ctx, detail.ID, 1, CreateTeamInvitationRequest{InviteType: TeamInviteTypeLink, Role: TeamRoleAdmin})
+	require.Error(t, err)
+	recipient := int64(2)
 	invCreated, err := svc.CreateInvitation(ctx, detail.ID, 1, CreateTeamInvitationRequest{
-		InviteType: TeamInviteTypeLink,
-		Role:       TeamRoleAdmin,
+		InviteType:    TeamInviteTypeDirect,
+		InviteeUserID: &recipient,
+		Role:          TeamRoleAdmin,
 	})
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(invCreated.Token, "tinv_"))

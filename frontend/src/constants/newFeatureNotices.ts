@@ -6,6 +6,11 @@
 export const NEW_FEATURE_NOTICES = {
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
+  teamWorkspace: 'team-workspace-20261216',
+  teamRequests: 'team-access-requests-20261216',
+  teamActivity: 'team-activity-20261216',
+  teamMemberPolicy: 'team-member-policy-20261216',
+  teamReports: 'team-usage-and-ledger-exports-20261216',
   persistentProbe: 'iq-persistent-probe-v1',
   geminiUpstreamProtocols: 'gemini-multiple-upstream-protocols-20261211',
   loadBalancer: 'current-site-load-balancer-controller-v1',

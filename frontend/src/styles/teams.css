@@ -1,0 +1,70 @@
+/* Scope the collaboration console's surface tokens to these routes and their
+   teleported dialogs. Use the active site palette and light/dark tokens. */
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) {
+  --team-surface: var(--signal-surface,#fff);
+  --team-page: var(--signal-bg,#f7f9fb);
+  --team-line: #e3e8ef;
+  --team-muted: #586679;
+  --team-strong: #14263b;
+  --team-soft: #f1f5f9;
+  --team-accent: rgb(var(--c-primary-700, 15 118 110));
+}
+.dark :where(.teams-page,.team-workspace,.team-invite,.team-dialog) {
+  --team-surface: #192331;
+  --team-page: #101823;
+  --team-line: #314052;
+  --team-muted: #aebccc;
+  --team-strong: #eff5fb;
+  --team-soft: #243143;
+  --team-accent: rgb(var(--c-primary-300, 94 234 212));
+}
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) .surface-card {
+  background: var(--team-surface);
+  border: 1px solid var(--team-line);
+  border-radius: 1rem;
+  min-width: 0;
+  box-shadow: 0 1px 2px rgb(17 24 39 / 3%);
+}
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) :is(.text-muted,.text-dimmed,.signal-account-label) { color: var(--team-muted); }
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) :is(.text-highlighted,.text-default) { color:var(--team-strong); }
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) :is(.text-primary,.team-text-link) { color:var(--team-accent); }
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) :is(.bg-elevated,.bg-muted,.bg-muted\/25,.bg-muted\/30,.bg-muted\/50) { background: var(--team-soft); }
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) .border-default { border-color:var(--team-line); }
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) .wrap-anywhere { overflow-wrap:anywhere; }
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) .text-error { @apply text-red-600 dark:text-red-400; }
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) .bg-warning { @apply bg-amber-500; }
+:where(.teams-page,.team-workspace,.team-invite,.team-dialog) .bg-primary { background: var(--team-accent); }
+:where(.team-workspace,.teams-page,.team-invite) .team-text-link { font-size:.875rem; font-weight:500; }
+:where(.team-workspace,.teams-page,.team-invite) .team-text-link:hover { text-decoration:underline; }
+:where(.team-workspace,.teams-page,.team-invite,.team-dialog) :is(button,a):focus-visible { outline:2px solid var(--team-accent); outline-offset:2px; }
+.team-workspace [data-testid=workspace-tabs-bar] { background:var(--team-page); padding:0; margin:0; }
+.team-workspace [role=tablist] { flex-wrap:nowrap; width:max-content; max-width:none; padding:0; gap:.35rem; background:none; border-radius:0; box-shadow:none; }
+.team-workspace [role=tab] {
+  white-space:nowrap;
+  border:0;
+  border-bottom:2px solid transparent;
+  background:none;
+  padding:.8rem .85rem;
+  color:var(--team-muted);
+  border-radius:0;
+  box-shadow:none;
+}
+.team-workspace [role=tab][aria-selected=true] { border-bottom-color:var(--team-accent); color:var(--team-accent); font-weight:600; }
+.team-workspace [role=tab]:focus-visible { outline-offset:-3px; }
+.team-workspace [role=tab]:hover { background:var(--team-soft); }
+.team-workspace .signal-balance-strip { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); background:var(--team-surface); gap:1.5rem; padding:1.25rem; }
+.team-workspace .signal-account-label { font-size:.875rem; }
+.team-workspace :is(.signal-account-number,.signal-account-balance) { font-size:1.55rem; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; margin-top:.25rem; }
+.team-workspace [data-testid=team-danger-zone] { border-color: rgb(239 68 68 / .35); }
+.team-invite .icon-orb-primary { border-radius:.75rem; color:var(--team-accent); background:var(--team-soft); }
+.team-workspace .user-page-header :is(h1,p) { overflow-wrap:anywhere; }
+@media (max-width:640px) {
+  .team-workspace .user-page-header > div:first-child { flex-basis:100%; }
+  .team-workspace .user-page-header > div:last-child { width:100%; min-width:0; flex-wrap:nowrap; }
+  .team-workspace .signal-balance-strip { grid-template-columns:minmax(0,1fr); }
+  :where(.teams-page,.team-workspace,.team-invite,.team-dialog) .btn { min-height:2.5rem; }
+  :where(.teams-page,.team-workspace,.team-invite,.team-dialog) .input { min-width:0; font-size:16px; }
+  .team-workspace [role=tab] { padding:.75rem .6rem; }
+  .team-workspace .team-text-link { min-height:2.5rem; }
+  .team-dialog .modal-footer > div { flex-wrap:wrap; }
+}

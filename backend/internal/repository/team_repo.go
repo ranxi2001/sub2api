@@ -10,6 +10,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -117,7 +118,7 @@ func scanTeamRow(scanner interface{ Scan(...any) error }) (*service.Team, error)
 	var dailyLimit, monthlyLimit sql.NullFloat64
 	var dailyWin, monthlyWin, deletedAt sql.NullTime
 	err := scanner.Scan(
-		&t.ID, &t.Name, &t.Description, &t.OwnerUserID, &subsiteID, &t.Status,
+		&t.ID, &t.Name, &t.Description, &t.OwnerUserID, &subsiteID, &t.Status, &t.PausedByOwner,
 		&t.Balance, &t.FrozenBalance, &t.MaxMembers, &t.MaxAPIKeys, &t.AllowMemberKeyCreation,
 		&dailyLimit, &t.DailyUsageUSD, &dailyWin,
 		&monthlyLimit, &t.MonthlyUsageUSD, &monthlyWin,
@@ -157,7 +158,7 @@ func scanTeamRow(scanner interface{ Scan(...any) error }) (*service.Team, error)
 }
 
 const teamSelectColumns = `
-	id, name, description, owner_user_id, subsite_id, status,
+	id, name, description, owner_user_id, subsite_id, status, paused_by_owner,
 	balance::double precision, frozen_balance::double precision,
 	max_members, max_api_keys, allow_member_key_creation,
 	daily_limit_usd::double precision, daily_usage_usd::double precision, daily_window_start,
@@ -235,7 +236,11 @@ func (r *teamRepository) CreateTeamAtomic(ctx context.Context, input service.Tea
 	}
 	member.QuotaLimit = &quotaLimit
 	member.QuotaUsed = &quotaUsed
+	member.QuotaPeriod = service.TeamQuotaLifetime
 
+	if err := writeTeamActivity(ctx, tx, team.ID, input.OwnerUserID, "team_created", 0, 0, service.TeamEventDetails{}); err != nil {
+		return nil, nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, nil, fmt.Errorf("commit create team: %w", err)
 	}
@@ -290,7 +295,8 @@ func (r *teamRepository) GetMember(ctx context.Context, teamID, userID int64) (*
 	var invitedBy sql.NullInt64
 	err := r.db.QueryRowContext(ctx,
 		`SELECT tm.id, tm.team_id, tm.user_id, COALESCE(u.email, ''), COALESCE(u.username, ''),
-		        tm.role, tm.status, tm.quota_limit::double precision, tm.quota_used::double precision,
+		        tm.role, tm.status, tm.quota_limit::double precision, team_quota_used(tm.quota_period,tm.quota_month_start,tm.quota_used)::double precision,
+		        tm.quota_period,tm.allowed_group_ids,
 		        tm.invited_by, tm.joined_at, tm.created_at, tm.updated_at
 		   FROM team_members tm
 		   LEFT JOIN users u ON u.id = tm.user_id
@@ -298,7 +304,7 @@ func (r *teamRepository) GetMember(ctx context.Context, teamID, userID int64) (*
 		teamID, userID,
 	).Scan(
 		&m.ID, &m.TeamID, &m.UserID, &m.Email, &m.Username,
-		&m.Role, &m.Status, &quotaLimit, &quotaUsed,
+		&m.Role, &m.Status, &quotaLimit, &quotaUsed, &m.QuotaPeriod, pq.Array(&m.AllowedGroupIDs),
 		&invitedBy, &m.JoinedAt, &m.CreatedAt, &m.UpdatedAt,
 	)
 	if err != nil {
@@ -336,7 +342,8 @@ func (r *teamRepository) ListTeamsByUser(ctx context.Context, userID int64) ([]s
 	}
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT t.id, t.name, t.description, t.owner_user_id, t.subsite_id, t.status,
-		        tm.role, tm.status, tm.quota_limit::double precision, tm.quota_used::double precision,
+		        tm.role, tm.status, tm.quota_limit::double precision, team_quota_used(tm.quota_period,tm.quota_month_start,tm.quota_used)::double precision,
+		        tm.quota_period,tm.allowed_group_ids,
 		        t.allow_member_key_creation, t.balance::double precision,
 		        (SELECT COUNT(*) FROM team_members cm WHERE cm.team_id = t.id AND cm.status = 'active' AND cm.deleted_at IS NULL) AS member_count,
 		        t.created_at, t.updated_at
@@ -361,7 +368,7 @@ func (r *teamRepository) ListTeamsByUser(ctx context.Context, userID int64) ([]s
 		var bal float64
 		if err := rows.Scan(
 			&item.ID, &item.Name, &item.Description, &item.OwnerUserID, &subsiteID, &item.Status,
-			&item.MyRole, &item.MyStatus, &item.MyQuotaLimit, &item.MyQuotaUsed,
+			&item.MyRole, &item.MyStatus, &item.MyQuotaLimit, &item.MyQuotaUsed, &item.MyQuotaPeriod, pq.Array(&item.MyAllowedGroupIDs),
 			&item.AllowMemberKeyCreation, &bal, &item.MemberCount,
 			&item.CreatedAt, &item.UpdatedAt,
 		); err != nil {
@@ -468,7 +475,7 @@ func (r *teamRepository) UpdateTeamAtomic(ctx context.Context, teamID, actorUser
 	statusChanged := false
 	if input.Status != nil && *input.Status != existing.Status {
 		// Prevent team owners from self-re-enabling a team disabled by platform admin.
-		if existing.Status == service.TeamStatusDisabled && *input.Status == service.TeamStatusActive {
+		if existing.Status == service.TeamStatusDisabled && !existing.PausedByOwner && *input.Status == service.TeamStatusActive {
 			return nil, false, service.ErrTeamForbidden
 		}
 		status = *input.Status
@@ -494,6 +501,7 @@ func (r *teamRepository) UpdateTeamAtomic(ctx context.Context, teamID, actorUser
 		        allow_member_key_creation = $5,
 		        daily_limit_usd = CASE WHEN $10 THEN NULL WHEN $6::numeric IS NOT NULL THEN $6::numeric ELSE daily_limit_usd END,
 		        monthly_limit_usd = CASE WHEN $11 THEN NULL WHEN $7::numeric IS NOT NULL THEN $7::numeric ELSE monthly_limit_usd END,
+		        paused_by_owner = CASE WHEN status <> $8 THEN $8 = 'disabled' ELSE paused_by_owner END,
 		        status = $8,
 		        updated_at = NOW()
 		  WHERE id = $9 AND deleted_at IS NULL
@@ -505,6 +513,9 @@ func (r *teamRepository) UpdateTeamAtomic(ctx context.Context, teamID, actorUser
 		return nil, false, fmt.Errorf("update team row: %w", err)
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, actorUserID, "team_updated", 0, 0, service.TeamEventDetails{Status: updated.Status, Changes: teamSettingChanges(existing, updated)}); err != nil {
+		return nil, false, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, false, fmt.Errorf("commit update team: %w", err)
 	}
@@ -769,6 +780,9 @@ func (r *teamRepository) DissolveTeamAtomic(ctx context.Context, teamID, ownerUs
 		return nil, fmt.Errorf("revoke pending invitations on dissolve: %w", err)
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, ownerUserID, "team_dissolved", 0, 0, service.TeamEventDetails{Amount: &refundedFloat}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit dissolve team: %w", err)
 	}
@@ -991,6 +1005,10 @@ func (r *teamRepository) DepositToTeamAtomic(
 		return nil, fmt.Errorf("insert deposit ledger: %w", err)
 	}
 
+	eventAmount := amtDec.InexactFloat64()
+	if err := writeTeamActivity(ctx, tx, teamID, actorUserID, "deposit", 0, entry.ID, service.TeamEventDetails{Amount: &eventAmount}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit deposit tx: %w", err)
 	}
@@ -1159,6 +1177,10 @@ func (r *teamRepository) WithdrawFromTeamAtomic(
 		return nil, fmt.Errorf("insert withdraw ledger: %w", err)
 	}
 
+	eventAmount := negAmt.InexactFloat64()
+	if err := writeTeamActivity(ctx, tx, teamID, ownerUserID, "withdraw", 0, entry.ID, service.TeamEventDetails{Amount: &eventAmount}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit withdraw tx: %w", err)
 	}
@@ -1256,7 +1278,8 @@ func (r *teamRepository) ListMembers(ctx context.Context, teamID int64) ([]servi
 	}
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT tm.id, tm.team_id, tm.user_id, COALESCE(u.email, ''), COALESCE(u.username, ''),
-		        tm.role, tm.status, tm.quota_limit::double precision, tm.quota_used::double precision,
+		        tm.role, tm.status, tm.quota_limit::double precision, team_quota_used(tm.quota_period,tm.quota_month_start,tm.quota_used)::double precision,
+		        tm.quota_period,tm.allowed_group_ids,
 		        tm.invited_by, tm.joined_at, tm.created_at, tm.updated_at
 		   FROM team_members tm
 		   LEFT JOIN users u ON u.id = tm.user_id
@@ -1276,7 +1299,7 @@ func (r *teamRepository) ListMembers(ctx context.Context, teamID int64) ([]servi
 		var invitedBy sql.NullInt64
 		if err := rows.Scan(
 			&m.ID, &m.TeamID, &m.UserID, &m.Email, &m.Username,
-			&m.Role, &m.Status, &quotaLimit, &quotaUsed,
+			&m.Role, &m.Status, &quotaLimit, &quotaUsed, &m.QuotaPeriod, pq.Array(&m.AllowedGroupIDs),
 			&invitedBy, &m.JoinedAt, &m.CreatedAt, &m.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan team member: %w", err)
@@ -1402,17 +1425,28 @@ func (r *teamRepository) UpdateMemberAtomic(
 		newQuotaLimitArg = teamTrunc8(*input.QuotaLimit).StringFixed(8)
 	}
 
+	var groupArg any
+	if input.AllowedGroupIDs != nil {
+		if err := validateTeamGroupList(ctx, tx, *input.AllowedGroupIDs); err != nil {
+			return nil, false, err
+		}
+		groupArg = pq.Array(append([]int64{}, (*input.AllowedGroupIDs)...))
+	}
 	var updatedQuotaLimit, updatedQuotaUsed float64
 	if err := tx.QueryRowContext(ctx,
 		`UPDATE team_members
 		    SET role = $1,
 		        status = $2,
 		        quota_limit = COALESCE($3::numeric, quota_limit),
+		        quota_used = team_quota_used(quota_period,quota_month_start,quota_used),
+		        quota_month_start = team_current_month(),
+		        quota_period = COALESCE($5, quota_period),
+		        allowed_group_ids = COALESCE($6::bigint[], allowed_group_ids),
 		        updated_at = NOW()
 		  WHERE id = $4 AND deleted_at IS NULL
-		  RETURNING role, status, quota_limit::double precision, quota_used::double precision, updated_at`,
-		newRole, newStatus, newQuotaLimitArg, target.ID,
-	).Scan(&target.Role, &target.Status, &updatedQuotaLimit, &updatedQuotaUsed, &target.UpdatedAt); err != nil {
+		  RETURNING role, status, quota_limit::double precision, quota_used::double precision, updated_at,quota_period,allowed_group_ids`,
+		newRole, newStatus, newQuotaLimitArg, target.ID, input.QuotaPeriod, groupArg,
+	).Scan(&target.Role, &target.Status, &updatedQuotaLimit, &updatedQuotaUsed, &target.UpdatedAt, &target.QuotaPeriod, pq.Array(&target.AllowedGroupIDs)); err != nil {
 		return nil, false, fmt.Errorf("update team member row: %w", err)
 	}
 	target.QuotaLimit = &updatedQuotaLimit
@@ -1434,6 +1468,9 @@ func (r *teamRepository) UpdateMemberAtomic(
 		}
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, actorUserID, "member_updated", targetUserID, target.ID, service.TeamEventDetails{Role: target.Role, Status: target.Status, Quota: &updatedQuotaLimit, PreviousQuota: &curQuotaLimit, Period: target.QuotaPeriod, GroupIDs: input.AllowedGroupIDs}); err != nil {
+		return nil, false, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, false, fmt.Errorf("commit update team member: %w", err)
 	}
@@ -1502,9 +1539,9 @@ func (r *teamRepository) ResetMemberQuotaAtomic(ctx context.Context, teamID, act
 	}
 
 	if err := tx.QueryRowContext(ctx,
-		`UPDATE team_members SET quota_used = 0, updated_at = NOW() WHERE id = $1 RETURNING quota_used::double precision, updated_at`,
+		`UPDATE team_members SET quota_used = 0, quota_month_start=team_current_month(),updated_at = NOW() WHERE id = $1 RETURNING quota_used::double precision, updated_at,quota_period,allowed_group_ids`,
 		target.ID,
-	).Scan(&quotaUsed, &target.UpdatedAt); err != nil {
+	).Scan(&quotaUsed, &target.UpdatedAt, &target.QuotaPeriod, pq.Array(&target.AllowedGroupIDs)); err != nil {
 		return nil, fmt.Errorf("reset member quota_used: %w", err)
 	}
 	target.QuotaLimit = &quotaLimit
@@ -1514,6 +1551,9 @@ func (r *teamRepository) ResetMemberQuotaAtomic(ctx context.Context, teamID, act
 		target.InvitedBy = &v
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, actorUserID, "quota_reset", targetUserID, target.ID, service.TeamEventDetails{Period: target.QuotaPeriod}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit reset member quota: %w", err)
 	}
@@ -1601,6 +1641,9 @@ func (r *teamRepository) RemoveMemberAtomic(
 		}
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, actorUserID, "member_removed", targetUserID, targetID, service.TeamEventDetails{}); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit remove member: %w", err)
 	}
@@ -1671,6 +1714,9 @@ func (r *teamRepository) LeaveTeamAtomic(
 		}
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, userID, "member_left", userID, memberID, service.TeamEventDetails{}); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit leave team: %w", err)
 	}
@@ -1807,6 +1853,9 @@ func (r *teamRepository) TransferOwnershipAtomic(ctx context.Context, teamID, cu
 		return nil, fmt.Errorf("update team owner_user_id: %w", err)
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, currentOwnerID, "ownership_transferred", targetUserID, targetMemberID, service.TeamEventDetails{}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit transfer ownership: %w", err)
 	}
@@ -1860,6 +1909,15 @@ func (r *teamRepository) CreateInvitationAtomic(ctx context.Context, input servi
 		return nil, service.ErrTeamForbidden
 	}
 
+	if input.Role == service.TeamRoleAdmin && input.InviteType != service.TeamInviteTypeDirect {
+		return nil, service.ErrTeamForbidden
+	}
+	if err := validateTeamGroupList(ctx, tx, input.AllowedGroupIDs); err != nil {
+		return nil, err
+	}
+	if input.QuotaPeriod == "" {
+		input.QuotaPeriod = service.TeamQuotaLifetime
+	}
 	var pendingCount int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*)
@@ -1936,22 +1994,39 @@ func (r *teamRepository) CreateInvitationAtomic(ctx context.Context, input servi
 		}
 	}
 
+	delivery := "not_requested"
+	if input.SendEmail && input.InviteType == service.TeamInviteTypeDirect && inviteeEmail != "" {
+		// Serialize sends per inviter across teams. Suppression does not disclose site accounts.
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('team-mail:' || $1::bigint::text, 0))`, input.InviterUserID); err != nil {
+			return nil, err
+		}
+		var limited bool
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) >= 20 OR COUNT(*) FILTER(WHERE lower(invitee_email)=lower($2)
+		    AND created_at>now()-interval '5 minutes')>0 FROM team_invitations WHERE inviter_user_id=$1
+		    AND delivery_status<>'not_requested' AND created_at>now()-interval '1 hour'`, input.InviterUserID, inviteeEmail).Scan(&limited); err != nil {
+			return nil, err
+		}
+		delivery = "queued"
+		if limited {
+			delivery = "limited"
+		}
+	}
 	var inv service.TeamInvitation
 	var inviterUID, inviteeUID sql.NullInt64
 	if err := tx.QueryRowContext(ctx,
 		`INSERT INTO team_invitations (
 			team_id, inviter_user_id, invitee_user_id, invitee_email,
-			invite_type, role, token_hash, token_prefix, max_uses, used_count, status, expires_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11)
+			invite_type, role, token_hash, token_prefix, max_uses, used_count, status, expires_at,quota_limit,quota_period,allowed_group_ids,delivery_status
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11,$12,$13,$14,$15)
 		RETURNING id, team_id, inviter_user_id, invitee_user_id, invitee_email,
-		          invite_type, role, token_prefix, max_uses, used_count, status, expires_at, created_at, updated_at`,
+		          invite_type, role, token_prefix, max_uses, used_count, status, expires_at, created_at, updated_at,quota_limit,quota_period,allowed_group_ids,delivery_status`,
 		input.TeamID, input.InviterUserID, resolvedInviteeID, inviteeEmail,
 		input.InviteType, input.Role, input.TokenHash, input.TokenPrefix,
-		input.MaxUses, service.TeamInviteStatusPending, input.ExpiresAt,
+		input.MaxUses, service.TeamInviteStatusPending, input.ExpiresAt, input.QuotaLimit.StringFixed(8), input.QuotaPeriod, pq.Array(append([]int64{}, input.AllowedGroupIDs...)), delivery,
 	).Scan(
 		&inv.ID, &inv.TeamID, &inviterUID, &inviteeUID, &inv.InviteeEmail,
 		&inv.InviteType, &inv.Role, &inv.TokenPrefix, &inv.MaxUses, &inv.UsedCount,
-		&inv.Status, &inv.ExpiresAt, &inv.CreatedAt, &inv.UpdatedAt,
+		&inv.Status, &inv.ExpiresAt, &inv.CreatedAt, &inv.UpdatedAt, &inv.QuotaLimit, &inv.QuotaPeriod, pq.Array(&inv.AllowedGroupIDs), &inv.DeliveryStatus,
 	); err != nil {
 		return nil, fmt.Errorf("insert team invitation: %w", err)
 	}
@@ -1963,6 +2038,9 @@ func (r *teamRepository) CreateInvitationAtomic(ctx context.Context, input servi
 		inv.InviteeUserID = &v
 	}
 
+	if err := writeTeamActivity(ctx, tx, input.TeamID, input.InviterUserID, "invitation_created", 0, inv.ID, service.TeamEventDetails{Role: inv.Role, Period: inv.QuotaPeriod, Quota: &inv.QuotaLimit, GroupIDs: &inv.AllowedGroupIDs}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit create invitation: %w", err)
 	}
@@ -1990,7 +2068,8 @@ func (r *teamRepository) ListTeamInvitations(
 		`SELECT i.id, i.team_id, t.name, i.inviter_user_id, COALESCE(u.username, ''),
 		        i.invitee_user_id, i.invitee_email, i.invite_type, i.role, i.token_prefix,
 		        i.max_uses, i.used_count, i.status, i.expires_at, i.accepted_by, i.accepted_at,
-		        i.created_at, i.updated_at
+		        i.created_at, i.updated_at,i.quota_limit,i.quota_period,i.allowed_group_ids,
+		        CASE WHEN i.delivery_status='queued' AND i.created_at<now()-interval '5 minutes' THEN 'unknown' ELSE i.delivery_status END
 		   FROM team_invitations i
 		   INNER JOIN teams t ON t.id = i.team_id
 		   LEFT JOIN users u ON u.id = i.inviter_user_id
@@ -2013,7 +2092,7 @@ func (r *teamRepository) ListTeamInvitations(
 			&inv.ID, &inv.TeamID, &inv.TeamName, &inviterUID, &inv.InviterName,
 			&inviteeUID, &inv.InviteeEmail, &inv.InviteType, &inv.Role, &inv.TokenPrefix,
 			&inv.MaxUses, &inv.UsedCount, &inv.Status, &inv.ExpiresAt, &acceptedBy, &acceptedAt,
-			&inv.CreatedAt, &inv.UpdatedAt,
+			&inv.CreatedAt, &inv.UpdatedAt, &inv.QuotaLimit, &inv.QuotaPeriod, pq.Array(&inv.AllowedGroupIDs), &inv.DeliveryStatus,
 		); err != nil {
 			return nil, nil, fmt.Errorf("scan team invitation: %w", err)
 		}
@@ -2112,6 +2191,9 @@ func (r *teamRepository) RevokeInvitationAtomic(ctx context.Context, teamID, act
 		return fmt.Errorf("update invitation status revoked: %w", err)
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, actorUserID, "invitation_revoked", 0, inviteID, service.TeamEventDetails{}); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit revoke invitation: %w", err)
 	}
@@ -2125,7 +2207,7 @@ func (r *teamRepository) ListMyInvitations(ctx context.Context, userID int64, us
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT i.id, i.team_id, t.name, i.inviter_user_id, COALESCE(u.username, ''),
 		        i.invitee_user_id, i.invitee_email, i.invite_type, i.role, i.token_prefix,
-		        i.max_uses, i.used_count, i.status, i.expires_at, i.created_at, i.updated_at
+		        i.max_uses, i.used_count, i.status, i.expires_at, i.created_at, i.updated_at,i.quota_limit,i.quota_period,i.allowed_group_ids,i.delivery_status
 		   FROM team_invitations i
 		   INNER JOIN teams t ON t.id = i.team_id AND t.deleted_at IS NULL AND t.status = 'active'
 		   INNER JOIN users viewer ON viewer.id = $1 AND viewer.deleted_at IS NULL
@@ -2151,7 +2233,7 @@ func (r *teamRepository) ListMyInvitations(ctx context.Context, userID int64, us
 		if err := rows.Scan(
 			&inv.ID, &inv.TeamID, &inv.TeamName, &inviterUID, &inv.InviterName,
 			&inviteeUID, &inv.InviteeEmail, &inv.InviteType, &inv.Role, &inv.TokenPrefix,
-			&inv.MaxUses, &inv.UsedCount, &inv.Status, &inv.ExpiresAt, &inv.CreatedAt, &inv.UpdatedAt,
+			&inv.MaxUses, &inv.UsedCount, &inv.Status, &inv.ExpiresAt, &inv.CreatedAt, &inv.UpdatedAt, &inv.QuotaLimit, &inv.QuotaPeriod, pq.Array(&inv.AllowedGroupIDs), &inv.DeliveryStatus,
 		); err != nil {
 			return nil, fmt.Errorf("scan my invitation: %w", err)
 		}
@@ -2182,22 +2264,23 @@ func (r *teamRepository) GetInvitationPreviewByTokenHash(ctx context.Context, to
 	var inviteeUID sql.NullInt64
 	var inviteeEmail string
 	var inviterRole, inviterStatus sql.NullString
+	var alreadyAccepted bool
 	err := r.db.QueryRowContext(ctx,
 		`SELECT t.id, t.name, t.description, t.status, t.deleted_at, t.subsite_id,
 		        i.role, i.invite_type, COALESCE(NULLIF(u.username, ''), 'Team Admin'),
 		        i.expires_at, i.status, i.max_uses, i.used_count, i.invitee_user_id, i.invitee_email,
-		        invm.role, invm.status
+		        invm.role, invm.status,i.quota_limit,i.quota_period,i.allowed_group_ids, EXISTS(SELECT 1 FROM team_invitation_acceptances a WHERE a.invitation_id=i.id AND a.user_id=$2)
 		   FROM team_invitations i
 		   INNER JOIN teams t ON t.id = i.team_id
 		   LEFT JOIN users u ON u.id = i.inviter_user_id
 		   LEFT JOIN team_members invm ON invm.team_id = i.team_id AND invm.user_id = i.inviter_user_id AND invm.deleted_at IS NULL
 		  WHERE i.token_hash = $1`,
-		tokenHash,
+		tokenHash, viewerUserID,
 	).Scan(
 		&p.TeamID, &p.TeamName, &p.TeamDescription, &p.TeamStatus, &teamDeletedAt, &teamSubsite,
 		&p.Role, &p.InviteType, &p.InviterName,
 		&p.ExpiresAt, &status, &maxUses, &usedCount, &inviteeUID, &inviteeEmail,
-		&inviterRole, &inviterStatus,
+		&inviterRole, &inviterStatus, &p.QuotaLimit, &p.QuotaPeriod, pq.Array(&p.AllowedGroupIDs), &alreadyAccepted,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2220,6 +2303,9 @@ func (r *teamRepository) GetInvitationPreviewByTokenHash(ctx context.Context, to
 	case !p.ExpiresAt.After(time.Now()):
 		p.Valid = false
 		p.InvalidReason = "INVITATION_EXPIRED"
+	case alreadyAccepted:
+		p.Valid = false
+		p.InvalidReason = "INVITATION_ACCEPTED"
 	case usedCount >= maxUses:
 		p.Valid = false
 		p.InvalidReason = "INVITATION_MAX_USES_REACHED"
@@ -2441,13 +2527,13 @@ func (r *teamRepository) acceptInvitationAtomic(ctx context.Context, whereClause
 	var quotaLimit, quotaUsed float64
 	var invitedByOut sql.NullInt64
 	if err := tx.QueryRowContext(ctx,
-		`INSERT INTO team_members (team_id, user_id, role, status, quota_limit, quota_used, invited_by)
-		 VALUES ($1, $2, $3, $4, 0, 0, $5)
-		 RETURNING id, team_id, user_id, role, status, quota_limit::double precision, quota_used::double precision, invited_by, joined_at, created_at, updated_at`,
-		teamID, userID, role, service.TeamMemberStatusActive, inviterUID,
+		`INSERT INTO team_members (team_id, user_id, role, status, quota_limit, quota_used, invited_by, quota_period, allowed_group_ids)
+		 SELECT $1,$2,$3,$4,quota_limit,0,$5,quota_period,allowed_group_ids FROM team_invitations WHERE id=$6
+		 RETURNING id, team_id, user_id, role, status, quota_limit::double precision, quota_used::double precision, invited_by, joined_at, created_at, updated_at,quota_period,allowed_group_ids`,
+		teamID, userID, role, service.TeamMemberStatusActive, inviterUID, invID,
 	).Scan(
 		&member.ID, &member.TeamID, &member.UserID, &member.Role, &member.Status,
-		&quotaLimit, &quotaUsed, &invitedByOut, &member.JoinedAt, &member.CreatedAt, &member.UpdatedAt,
+		&quotaLimit, &quotaUsed, &invitedByOut, &member.JoinedAt, &member.CreatedAt, &member.UpdatedAt, &member.QuotaPeriod, pq.Array(&member.AllowedGroupIDs),
 	); err != nil {
 		if teamUniqueViolation(err) {
 			return nil, service.ErrTeamAlreadyMember
@@ -2463,6 +2549,12 @@ func (r *teamRepository) acceptInvitationAtomic(ctx context.Context, whereClause
 		member.InvitedBy = &v
 	}
 
+	if _, err := tx.ExecContext(ctx, `INSERT INTO team_invitation_acceptances(invitation_id,user_id,member_id) VALUES($1,$2,$3)`, invID, userID, member.ID); err != nil {
+		if teamUniqueViolation(err) {
+			return nil, service.ErrTeamInvitationInvalid
+		}
+		return nil, err
+	}
 	newStatus := service.TeamInviteStatusPending
 	if usedCount+1 >= maxUses {
 		newStatus = service.TeamInviteStatusAccepted
@@ -2480,6 +2572,9 @@ func (r *teamRepository) acceptInvitationAtomic(ctx context.Context, whereClause
 		return nil, fmt.Errorf("update invitation accepted: %w", err)
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, userID, "invitation_accepted", userID, invID, service.TeamEventDetails{Role: role, Period: member.QuotaPeriod, Quota: member.QuotaLimit, GroupIDs: &member.AllowedGroupIDs}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit accept invitation: %w", err)
 	}
@@ -2578,6 +2673,9 @@ func (r *teamRepository) DeclineInvitationAtomic(ctx context.Context, inviteID, 
 		return fmt.Errorf("update invitation declined: %w", err)
 	}
 
+	if err := writeTeamActivity(ctx, tx, teamID, userID, "invitation_declined", 0, inviteID, service.TeamEventDetails{}); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit decline invitation: %w", err)
 	}

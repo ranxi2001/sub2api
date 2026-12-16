@@ -62,6 +62,7 @@
           <span class="truncate">{{ item.label }}</span>
         </span>
       </UButton>
+      <slot name="after-tab" :item="item" />
       <!-- Every user sees the star on the default tab; an administrator can
            hover any other tab to promote it. -->
       <button
