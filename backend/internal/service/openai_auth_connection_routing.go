@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -206,6 +207,10 @@ func (s *OpenAIGatewayService) prepareAuthConnection(ctx context.Context, c *gin
 	}
 	if s.openAICodexTicketBlocksAccount(&out, model) {
 		return nil, denyOpenAITicket()
+	}
+	route, _ := ctx.Value(mediaRouteKey{}).(*mediaRoute)
+	if !route.allows(&out, model) {
+		return nil, &UpstreamFailoverError{StatusCode: http.StatusBadRequest, ClientStatusCode: http.StatusBadRequest, ClientMessage: "This authorization connection does not support the requested media", Stage: GatewayFailureStageRequestCompatibility, Scope: GatewayFailureScopeRequest, Reason: OpenAIResponsesToolsUnsupportedReason, NextAccountAction: NextAccountRetry}
 	}
 	if c != nil {
 		c.Set("openai_auth_connection_id", chosen.ID)

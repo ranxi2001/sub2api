@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -80,6 +81,14 @@ func mediaRouteAllows(ctx context.Context, a *Account, model string) bool {
 		return true
 	}
 	route, _ := ctx.Value(mediaRouteKey{}).(*mediaRoute)
+	if route == nil || route.required == 0 {
+		return true
+	}
+	model = normalizeOpenAIModelForUpstream(a, a.GetMappedModel(model))
+	return route.allows(a, model)
+}
+
+func (route *mediaRoute) allows(a *Account, model string) bool {
 	if route == nil || route.required == 0 || !route.replayable {
 		return true
 	}
@@ -92,7 +101,6 @@ func mediaRouteAllows(ctx context.Context, a *Account, model string) bool {
 	if a.HasManagedOpenAIConnections() && a.AuthConnectionID == "" {
 		return true
 	}
-	model = normalizeOpenAIModelForUpstream(a, a.GetMappedModel(model))
 	route.cache.mu.RLock()
 	defer route.cache.mu.RUnlock()
 	if len(route.cache.until) == 0 {
@@ -148,6 +156,28 @@ func openAIMediaRequirements(body []byte) openAIMediaCapability {
 		})
 	}
 	return required
+}
+
+// Some relays route every multipart upload through a model dispatcher. Files
+// accepts a purpose and a file, so this particular rejection is account-local.
+var fileUploadRequestIDSuffix = regexp.MustCompile(` \(request id: [A-Za-z0-9_-]{1,160}\)$`)
+
+func openAIFileCreateUnsupported(status int, body []byte) bool {
+	switch status {
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
+		return true
+	case http.StatusBadRequest:
+		if !gjson.ValidBytes(body) {
+			return false
+		}
+		message := strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "error.message").Str))
+		message = fileUploadRequestIDSuffix.ReplaceAllString(message, "")
+		switch message {
+		case "未指定模型名称，模型名称不能为空", "model name is required", "model name cannot be empty":
+			return true
+		}
+	}
+	return false
 }
 
 func mediaRejection(status int, payload []byte, required openAIMediaCapability) openAIMediaCapability {
