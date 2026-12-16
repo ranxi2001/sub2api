@@ -946,7 +946,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				startsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
 				startsVisibleOutput = openAIStreamDataStartsVisibleOutput(data, eventType)
 				metricPayload, metricType = metricEvent.observeLine("data: " + data)
-				if firstTokenMs == nil && openAIResponseStartsThinking(metricType) {
+				if firstTokenMs == nil && ttftMode != OpenAITTFTModeVisible && openAIResponseStartsThinking(metricType) {
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}

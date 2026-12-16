@@ -1008,6 +1008,16 @@ func (s *OpenAIGatewayService) newOpenAICompatBufferedReadFailoverError(
 	return failoverErr
 }
 
+// An assistant role starts the upstream clock, but cannot commit delivery.
+func openAIChatChunkStartsTTFT(chunk apicompat.ChatCompletionsChunk) bool {
+	for _, choice := range chunk.Choices {
+		if choice.Delta.Role != "" {
+			return true
+		}
+	}
+	return openAIChatChunkHasOutput(chunk)
+}
+
 // openAIChatChunkHasOutput excludes role, finish and usage metadata. Tool
 // identity is useful output too: once emitted, replay could duplicate a call.
 func openAIChatChunkHasOutput(chunk apicompat.ChatCompletionsChunk) bool {
