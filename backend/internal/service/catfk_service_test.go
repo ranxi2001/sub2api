@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,6 +45,55 @@ func TestCatfkShopBoundary(t *testing.T) {
 	require.NoError(t, (&CatfkPayment{TradeNo: "one", QRCode: "qr", Total: "0.50"}).validate())
 }
 
+func TestCatfkAvailability(t *testing.T) {
+	const shopURL = "https://catfk.com/shop/store/category"
+	const menu = `[{"url":"https://catfk.com/shop/store/category"},{"url":"md:help"}]`
+	ctx := context.Background()
+	for _, test := range []struct {
+		name, enabled, url string
+		available          bool
+	}{
+		{"legacy URL only", "", shopURL, false},
+		{"disabled", "false", shopURL, false},
+		{"missing URL", "true", "", false},
+		{"invalid URL", "true", "https://example.org/shop/store", false},
+		{"enabled", "true", shopURL, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			values := map[string]string{SettingKeyCatfkShopURL: test.url, SettingKeyCustomMenuItems: menu}
+			if test.enabled != "" {
+				values[SettingKeyCatfkEnabled] = test.enabled
+			}
+			settings := &SettingService{settingRepo: &paymentConfigSettingRepoStub{values: values}}
+			public, err := settings.GetPublicSettings(ctx)
+			require.NoError(t, err)
+			require.Equal(t, test.available, public.CatfkEnabled)
+			service := NewCatfkService(settings, nil)
+			if test.available {
+				require.JSONEq(t, `[{"url":"md:help"}]`, public.CustomMenuItems)
+				shop, err := service.shop(ctx)
+				require.NoError(t, err)
+				require.Equal(t, shopURL, shop.url)
+				return
+			}
+			require.JSONEq(t, menu, public.CustomMenuItems)
+			service.client.Transport = catfkTransport(func(*http.Request) (*http.Response, error) {
+				t.Fatal("disabled shop contacted Catfk")
+				return nil, nil
+			})
+			_, err = service.Products(ctx)
+			require.Equal(t, "CATFK_DISABLED", infraerrors.Reason(err))
+			_, err = service.Create(ctx, 1, "key", 1)
+			require.Equal(t, "CATFK_DISABLED", infraerrors.Reason(err))
+			for _, redeem := range []bool{false, true} {
+				_, err = service.Check(ctx, 1, "trade", redeem)
+				require.Equal(t, "CATFK_DISABLED", infraerrors.Reason(err))
+			}
+			require.NoError(t, service.reconcile(ctx))
+		})
+	}
+}
+
 func TestCatfkOrderLifecycle(t *testing.T) {
 	ctx := context.Background()
 	client := newPaymentConfigServiceTestClient(t)
@@ -62,7 +112,10 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 		"first":  {ID: 1, Status: StatusUnused, Type: RedeemTypeBalance, Value: 10},
 		"second": {ID: 2, Status: StatusUnused, Type: RedeemTypeBalance, Value: 5},
 	}}
-	settings := &paymentConfigSettingRepoStub{values: map[string]string{SettingKeyCatfkShopURL: "https://catfk.com/shop/store/category"}}
+	settings := &paymentConfigSettingRepoStub{values: map[string]string{
+		SettingKeyCatfkEnabled: "true",
+		SettingKeyCatfkShopURL: "https://catfk.com/shop/store/category",
+	}}
 	service := NewCatfkService(&SettingService{settingRepo: settings}, NewRedeemService(codes, users, nil, nil, nil, client, nil, nil))
 	paid, ready := false, false
 	var visitor string

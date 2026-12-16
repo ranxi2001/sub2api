@@ -96,7 +96,7 @@ func (service *CatfkService) load(ctx context.Context, userID int64, shopURL, tr
 	if err != nil {
 		return nil, errCatfkUpstream
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if rows.Err() != nil {
 			return nil, errCatfkUpstream
@@ -163,8 +163,8 @@ func (service *CatfkService) Check(ctx context.Context, userID int64, trade stri
 }
 
 func (service *CatfkService) reconcile(ctx context.Context) error {
-	shopURL, err := service.settings.settingRepo.GetValue(ctx, SettingKeyCatfkShopURL)
-	if err != nil || !ValidCatfkShopURL(shopURL) {
+	shopURL := service.shopURL(ctx)
+	if shopURL == "" {
 		return nil
 	}
 	client := service.redeem.entClient
@@ -184,12 +184,12 @@ func (service *CatfkService) reconcile(ctx context.Context) error {
 	for rows.Next() {
 		var order candidate
 		if err := rows.Scan(&order.trade, &order.userID); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		orders = append(orders, order)
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
@@ -210,7 +210,7 @@ func (service *CatfkService) credit(ctx context.Context, userID int64, shopURL, 
 	if err != nil {
 		return errCatfkUpstream
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	txCtx := dbent.NewTxContext(ctx, tx)
 	claimed, err := tx.Client().ExecContext(txCtx, `UPDATE catfk_orders SET status='redeemed', redeemed_at=CURRENT_TIMESTAMP WHERE trade_no=$1 AND user_id=$2 AND shop_url=$3 AND status='paid'`, trade, userID, shopURL)
 	if err != nil {

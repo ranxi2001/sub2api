@@ -195,6 +195,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyPurchaseSubscriptionURL,
 		SettingKeyTableDefaultPageSize,
 		SettingKeyTablePageSizeOptions,
+		SettingKeyCatfkEnabled,
 		SettingKeyCatfkShopURL,
 		SettingKeyCustomMenuItems,
 		SettingKeyCustomEndpoints,
@@ -316,6 +317,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		balanceLowNotifyThreshold = v
 	}
 
+	catfkShopURL := enabledCatfkShopURL(settings)
 	return &PublicSettings{
 		TeamsEnabled:                        settings[SettingKeyTeamsEnabled] == "true",
 		SubsitesEnabled:                     settings["subsites_enabled"] == "true",
@@ -356,8 +358,8 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		PurchaseSubscriptionURL:             strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),
 		TableDefaultPageSize:                tableDefaultPageSize,
 		TablePageSizeOptions:                tablePageSizeOptions,
-		CatfkEnabled:                        ValidCatfkShopURL(settings[SettingKeyCatfkShopURL]),
-		CustomMenuItems:                     withoutCatfkEmbed(settings[SettingKeyCustomMenuItems], settings[SettingKeyCatfkShopURL]),
+		CatfkEnabled:                        catfkShopURL != "",
+		CustomMenuItems:                     withoutCatfkEmbed(settings[SettingKeyCustomMenuItems], catfkShopURL),
 		CustomEndpoints:                     settings[SettingKeyCustomEndpoints],
 		LinuxDoOAuthEnabled:                 linuxDoEnabled,
 		QQOAuthEnabled:                      qq.Enabled && qq.Validate() == nil,

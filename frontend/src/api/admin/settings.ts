@@ -531,7 +531,6 @@ export interface SystemSettings {
   table_default_page_size: number;
   table_page_size_options: number[];
   backend_mode_enabled: boolean;
-  catfk_shop_url?: string;
   custom_menu_items: CustomMenuItem[];
   custom_endpoints: CustomEndpoint[];
   // SMTP settings
@@ -721,6 +720,8 @@ export interface SystemSettings {
   web_search_emulation_enabled?: boolean;
 
   // Payment configuration
+  catfk_enabled?: boolean;
+  catfk_shop_url?: string;
   payment_enabled: boolean;
   risk_control_enabled: boolean;
 
@@ -953,7 +954,6 @@ export interface UpdateSettingsRequest {
   table_default_page_size?: number;
   table_page_size_options?: number[];
   backend_mode_enabled?: boolean;
-  catfk_shop_url?: string;
   custom_menu_items?: CustomMenuItem[];
   custom_endpoints?: CustomEndpoint[];
   smtp_host?: string;
@@ -1112,6 +1112,8 @@ export interface UpdateSettingsRequest {
   codex_cli_only_allow_app_server_clients?: boolean;
   codex_cli_only_engine_fingerprint_signals?: string;
   // Payment configuration
+  catfk_enabled?: boolean;
+  catfk_shop_url?: string;
   payment_enabled?: boolean;
   risk_control_enabled?: boolean;
 

@@ -26,6 +26,14 @@ func ValidCatfkShopURL(raw string) bool {
 	return catfkShopPattern.MatchString(raw)
 }
 
+func enabledCatfkShopURL(settings map[string]string) string {
+	shopURL := settings[SettingKeyCatfkShopURL]
+	if settings[SettingKeyCatfkEnabled] != "true" || !ValidCatfkShopURL(shopURL) {
+		return ""
+	}
+	return shopURL
+}
+
 func withoutCatfkEmbed(raw, shopURL string) string {
 	var items []json.RawMessage
 	if !ValidCatfkShopURL(shopURL) || json.Unmarshal([]byte(raw), &items) != nil {
@@ -73,7 +81,7 @@ func (shop *catfkShop) post(ctx context.Context, endpoint string, payload any, d
 	if err != nil {
 		return errCatfkUpstream
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	var envelope struct {
 		Code *int            `json:"code"`
 		Data json.RawMessage `json:"data"`
@@ -195,13 +203,21 @@ func (payment *CatfkPayment) validate() error {
 	return nil
 }
 
+func (service *CatfkService) shopURL(ctx context.Context) string {
+	settings, err := service.settings.settingRepo.GetMultiple(ctx, []string{SettingKeyCatfkEnabled, SettingKeyCatfkShopURL})
+	if err != nil {
+		return ""
+	}
+	return enabledCatfkShopURL(settings)
+}
+
 func (service *CatfkService) shop(ctx context.Context) (*catfkShop, error) {
-	configured, err := service.settings.settingRepo.GetValue(ctx, SettingKeyCatfkShopURL)
+	configured := service.shopURL(ctx)
 	match := catfkShopPattern.FindStringSubmatch(configured)
-	if err != nil || match == nil {
+	if match == nil {
 		return nil, infraerrors.NotFound("CATFK_DISABLED", "Shop unavailable")
 	}
 	var visitor [12]byte
-	rand.Read(visitor[:])
+	_, _ = rand.Read(visitor[:])
 	return &catfkShop{client: service.client, url: configured, token: match[1], category: match[2], visitor: hex.EncodeToString(visitor[:])}, nil
 }

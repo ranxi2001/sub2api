@@ -837,8 +837,6 @@ export default {
           '⚠️ iframe 模式提示：部分网站设置了 X-Frame-Options 或 CSP 安全策略，禁止被嵌入到 iframe 中。如果页面显示空白或报错，请确认目标网站允许被嵌入，或考虑使用 HTML 模式自行构建页面内容。',
         compactHome: '简洁首页',
         compactHomeHint: '未设置自定义首页内容时，展示简洁的站点信息页面。',
-        catfkShop: '云猫店铺 URL',
-        catfkHint: '填写 https://catfk.com/shop/店铺标识/分类标识，启用原生卡网充值并隐藏同地址的自定义菜单。留空关闭。',
         hideCcsImportButton: '隐藏 CCS 导入按钮',
         hideCcsImportButtonHint: '启用后将在 API Keys 页面隐藏"导入 CCS"按钮'
       },
@@ -887,6 +885,9 @@ export default {
         configGuide: '支付配置指南',
         enabled: '启用支付',
         enabledHint: '启用或禁用支付系统',
+        catfkEnabled: '启用卡网充值',
+        catfkShop: '云猫店铺 URL',
+        catfkHint: '开启并填写有效的云猫店铺 URL 后，侧边栏才会显示卡网充值，并隐藏同地址的自定义菜单。',
         enabledPaymentTypes: '启用的服务商',
         enabledPaymentTypesHint: '禁用服务商将同时禁用对应的实例。',
         findProvider: '正在寻找合适的易支付服务商？',
