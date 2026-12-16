@@ -453,7 +453,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 			)
 			continue
 		}
-		if st.FirstTokenMs == nil && len(chunk.Choices) > 0 {
+		if st.FirstTokenMs == nil && openAIChatChunkStartsTTFT(chunk) {
 			ms := int(time.Since(startTime).Milliseconds())
 			st.FirstTokenMs = &ms
 		}

@@ -1181,9 +1181,10 @@ func TestChatFirstTokenStartsAtFirstChoice(t *testing.T) {
 			t.Run(fmt.Sprintf("raw=%t/%s", raw, field), func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					start := time.Now()
-					body := &semanticEventClockReader{now: start, at: []time.Duration{0, 50 * time.Millisecond, 100 * time.Millisecond, 400 * time.Millisecond, 500 * time.Millisecond}, events: []string{
+					body := &semanticEventClockReader{now: start, at: []time.Duration{0, 50 * time.Millisecond, 60 * time.Millisecond, 100 * time.Millisecond, 400 * time.Millisecond, 500 * time.Millisecond}, events: []string{
 						`{"type":"keepalive"}`,
 						`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2}}`,
+						`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
 						`{"choices":[{"index":0,"delta":{"` + field + `":"assistant"}}]}`,
 						`{"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`,
 						`[DONE]`,

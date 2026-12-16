@@ -1620,10 +1620,11 @@ func (s *OpenAIGatewayService) openAITTFTMode(ctx context.Context) string {
 
 func openAIResponseStartsThinking(eventType string) bool {
 	switch eventType {
-	case "response.created", "response.in_progress", "response.reasoning.delta":
+	case "response.created", "response.in_progress", "response.reasoning.delta",
+		"response.reasoning_text.delta", "response.reasoning_summary_text.delta":
 		return true
 	}
-	return strings.HasPrefix(eventType, "response.reasoning_") && strings.HasSuffix(eventType, ".delta")
+	return false
 }
 
 func openAIStreamDataStartsTTFT(data, eventType string, _ bool, mode string) bool {
@@ -1631,11 +1632,11 @@ func openAIStreamDataStartsTTFT(data, eventType string, _ bool, mode string) boo
 	if eventType == "" {
 		eventType = strings.TrimSpace(gjson.Get(data, "type").String())
 	}
-	if openAIResponseStartsThinking(eventType) && gjson.Valid(data) {
-		return true
-	}
 	if mode == OpenAITTFTModeVisible {
 		return openAIStreamDataStartsVisibleOutput(data, eventType)
+	}
+	if openAIResponseStartsThinking(eventType) && gjson.Valid(data) {
+		return true
 	}
 	return openAIStreamDataStartsSemanticTTFT(data, eventType)
 }
@@ -2955,13 +2956,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 			deliveryObservation.data(metricPayload, metricType)
 			pluginMetadataEvent.data(metricPayload, metricType)
 			startsSemanticOutput := openAIStreamDataStartsSemanticTTFT(string(metricPayload), metricType)
-			startsTTFTOutput := startsSemanticOutput
+			startsTTFTOutput := openAIResponseStartsThinking(metricType) || startsSemanticOutput
 			if ttftMode == OpenAITTFTModeVisible {
 				startsTTFTOutput = openAIStreamDataStartsVisibleOutput(trimmedData, eventType)
 			}
 			requesttiming.Content(ctx, metricPayload, metricType)
 			requesttiming.Output(ctx, startsSemanticOutput, openAIStreamDataStartsVisibleOutput(trimmedData, eventType), timingTerminal(eventType))
-			if firstTokenMs == nil && (openAIResponseStartsThinking(metricType) || startsTTFTOutput) {
+			if firstTokenMs == nil && startsTTFTOutput {
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
 			}
