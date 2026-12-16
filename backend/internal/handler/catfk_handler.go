@@ -1,0 +1,68 @@
+package handler
+
+import (
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+type CatfkHandler struct{ shop *service.CatfkService }
+
+func NewCatfkHandler(shop *service.CatfkService) *CatfkHandler {
+	return &CatfkHandler{shop: shop}
+}
+
+func (handler *CatfkHandler) Products(c *gin.Context) {
+	items, err := handler.shop.Products(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, items)
+}
+
+func (handler *CatfkHandler) Create(c *gin.Context) {
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	var input struct {
+		Key      string `json:"goods_key" binding:"required,max=128"`
+		Quantity int    `json:"quantity" binding:"required,min=1"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		response.BadRequest(c, "Invalid product or quantity")
+		return
+	}
+	payment, err := handler.shop.Create(c.Request.Context(), subject.UserID, input.Key, input.Quantity)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, payment)
+}
+
+func (handler *CatfkHandler) Check(redeem bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		subject, ok := middleware.GetAuthSubjectFromContext(c)
+		if !ok {
+			response.Unauthorized(c, "User not authenticated")
+			return
+		}
+		var input struct {
+			Trade string `json:"trade_no" binding:"required,max=128"`
+		}
+		if c.ShouldBindJSON(&input) != nil {
+			response.BadRequest(c, "Invalid order")
+			return
+		}
+		order, err := handler.shop.Check(c.Request.Context(), subject.UserID, input.Trade, redeem)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, order)
+	}
+}

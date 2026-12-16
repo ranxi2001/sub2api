@@ -14,6 +14,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCatfkShopSetting(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	for _, url := range []string{"https://catfk.com/shop/store/category", ""} {
+		update := doUpdateSettings(t, h, map[string]any{"catfk_shop_url": url}, nil)
+		require.Equal(t, http.StatusOK, update.Code, update.Body.String())
+		require.Equal(t, url, repo.values[service.SettingKeyCatfkShopURL])
+	}
+	update := doUpdateSettings(t, h, map[string]any{"catfk_shop_url": "https://localhost/shop/store"}, nil)
+	require.Equal(t, http.StatusBadRequest, update.Code)
+}
+
 func TestCustomMenuLocalizedLabelsRoundTripThroughSettingsAPI(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
 

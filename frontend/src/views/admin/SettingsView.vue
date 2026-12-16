@@ -7163,6 +7163,12 @@
                 <Toggle v-model="form.compact_home_enabled" data-testid="compact-home-toggle" />
               </div>
 
+              <div class="border-t border-gray-100 pt-4 dark:border-dark-700">
+                <label class="label" for="catfk-shop-url">{{ t("admin.settings.site.catfkShop") }}</label>
+                <input id="catfk-shop-url" v-model.trim="form.catfk_shop_url" class="input" type="url" placeholder="https://catfk.com/shop/..." />
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t("admin.settings.site.catfkHint") }}</p>
+              </div>
+
               <!-- Hide CCS Import Button -->
               <div
                 class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-dark-700"
@@ -10758,6 +10764,7 @@ const form = reactive<SettingsForm>({
   compact_home_enabled: false,
   backend_mode_enabled: false,
   hide_ccs_import_button: false,
+  catfk_shop_url: "",
   payment_enabled: false,
   risk_control_enabled: false,
   cyber_policy_user_allowlist: "",
@@ -12588,6 +12595,7 @@ async function saveSettings() {
       compact_home_enabled: form.compact_home_enabled,
       backend_mode_enabled: form.backend_mode_enabled,
       hide_ccs_import_button: form.hide_ccs_import_button,
+      catfk_shop_url: form.catfk_shop_url,
       table_default_page_size: form.table_default_page_size,
       table_page_size_options: form.table_page_size_options,
       custom_menu_items: form.custom_menu_items.map((item) => ({

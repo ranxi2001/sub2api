@@ -486,13 +486,34 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 	// 将事务放入 context，使 repository 方法能够使用同一事务
 	txCtx := dbent.NewTxContext(ctx, tx)
 
+	if err := s.applyRedeemTx(txCtx, userID, redeemCode); err != nil {
+		return nil, err
+	}
+
+	// 提交事务
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit transaction: %w", err)
+	}
+
+	s.afterRedeem(ctx, userID, redeemCode)
+
+	// 重新获取更新后的兑换码
+	redeemCode, err = s.redeemRepo.GetByID(ctx, redeemCode.ID)
+	if err != nil {
+		return nil, fmt.Errorf("get updated redeem code: %w", err)
+	}
+
+	return redeemCode, nil
+}
+
+func (s *RedeemService) applyRedeemTx(txCtx context.Context, userID int64, redeemCode *RedeemCode) error {
 	// 【关键】先标记兑换码为已使用，确保并发安全
 	// 利用数据库乐观锁（WHERE status = 'unused'）保证原子性
 	if err := s.redeemRepo.Use(txCtx, redeemCode.ID, userID); err != nil {
 		if errors.Is(err, ErrRedeemCodeNotFound) || errors.Is(err, ErrRedeemCodeUsed) {
-			return nil, ErrRedeemCodeUsed
+			return ErrRedeemCodeUsed
 		}
-		return nil, fmt.Errorf("mark code as used: %w", err)
+		return fmt.Errorf("mark code as used: %w", err)
 	}
 
 	// 执行兑换逻辑（兑换码已被锁定，此时可安全操作）
@@ -501,26 +522,26 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 		amount := redeemCode.Value
 		if amount < 0 {
 			if s.redeemUserRepo == nil {
-				return nil, errors.New("user repository does not support atomic redeem balance adjustments")
+				return errors.New("user repository does not support atomic redeem balance adjustments")
 			}
 			if err := s.redeemUserRepo.ApplyRedeemBalanceAdjustment(txCtx, userID, amount); err != nil {
-				return nil, fmt.Errorf("update user balance: %w", err)
+				return fmt.Errorf("update user balance: %w", err)
 			}
 		} else if err := s.userRepo.UpdateBalance(txCtx, userID, amount); err != nil {
-			return nil, fmt.Errorf("update user balance: %w", err)
+			return fmt.Errorf("update user balance: %w", err)
 		}
 
 	case RedeemTypeConcurrency:
 		delta := int(redeemCode.Value)
 		if delta < 0 {
 			if s.redeemUserRepo == nil {
-				return nil, errors.New("user repository does not support atomic redeem concurrency adjustments")
+				return errors.New("user repository does not support atomic redeem concurrency adjustments")
 			}
 			if err := s.redeemUserRepo.ApplyRedeemConcurrencyAdjustment(txCtx, userID, delta); err != nil {
-				return nil, fmt.Errorf("update user concurrency: %w", err)
+				return fmt.Errorf("update user concurrency: %w", err)
 			}
 		} else if err := s.userRepo.UpdateConcurrency(txCtx, userID, delta); err != nil {
-			return nil, fmt.Errorf("update user concurrency: %w", err)
+			return fmt.Errorf("update user concurrency: %w", err)
 		}
 
 	case RedeemTypeSubscription:
@@ -528,7 +549,7 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 		if validityDays < 0 {
 			// 负数天数：缩短订阅，减到 0 则取消订阅
 			if err := s.reduceOrCancelSubscription(txCtx, userID, *redeemCode.GroupID, -validityDays, redeemCode.Code); err != nil {
-				return nil, fmt.Errorf("reduce or cancel subscription: %w", err)
+				return fmt.Errorf("reduce or cancel subscription: %w", err)
 			}
 		} else {
 			if validityDays == 0 {
@@ -542,25 +563,23 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 				Notes:        fmt.Sprintf("通过兑换码 %s 兑换", redeemCode.Code),
 			})
 			if err != nil {
-				return nil, fmt.Errorf("assign or extend subscription: %w", err)
+				return fmt.Errorf("assign or extend subscription: %w", err)
 			}
 		}
 
 	default:
-		return nil, unsupportedRedeemTypeError(redeemCode.Type)
+		return unsupportedRedeemTypeError(redeemCode.Type)
 	}
 
 	if redeemCode.Type == RedeemTypeBalance && redeemCode.Value > 0 {
 		if err := s.lottery.RecordRechargeTx(txCtx, userID, "redeem", fmt.Sprint(redeemCode.ID), redeemCode.Value); err != nil {
-			return nil, fmt.Errorf("record lottery recharge: %w", err)
+			return fmt.Errorf("record lottery recharge: %w", err)
 		}
 	}
+	return nil
+}
 
-	// 提交事务
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit transaction: %w", err)
-	}
-
+func (s *RedeemService) afterRedeem(ctx context.Context, userID int64, redeemCode *RedeemCode) {
 	// 事务提交成功后失效缓存
 	s.invalidateRedeemCaches(ctx, userID, redeemCode)
 
@@ -568,14 +587,6 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 	if redeemCode.Type == RedeemTypeBalance && redeemCode.Value > 0 {
 		s.tryAccrueAffiliateRebateForRedeem(ctx, userID, redeemCode.Value)
 	}
-
-	// 重新获取更新后的兑换码
-	redeemCode, err = s.redeemRepo.GetByID(ctx, redeemCode.ID)
-	if err != nil {
-		return nil, fmt.Errorf("get updated redeem code: %w", err)
-	}
-
-	return redeemCode, nil
 }
 
 // invalidateRedeemCaches 失效兑换相关的缓存

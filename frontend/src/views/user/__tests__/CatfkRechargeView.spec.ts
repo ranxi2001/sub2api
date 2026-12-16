@@ -1,0 +1,97 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import CatfkRechargeView from '../CatfkRechargeView.vue'
+
+const api = vi.hoisted(() => ({ products: vi.fn(), create: vi.fn(), check: vi.fn() }))
+const refreshUser = vi.hoisted(() => vi.fn())
+vi.mock('@/api/catfk', () => ({ catfk: api }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 42 }, refreshUser }) }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, args?: { amount?: string }) => args?.amount || key }) }))
+vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,fixture' } }))
+
+let view: ReturnType<typeof mount>
+async function open() {
+  view = mount(CatfkRechargeView)
+  await flushPromises()
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.resetAllMocks()
+  sessionStorage.clear()
+  refreshUser.mockResolvedValue({})
+  api.products.mockResolvedValue([
+    { goods_key: 'key', name: 'Card', price: 9.9, minimum: 2, stock: 3 },
+    { goods_key: 'sold', name: 'Sold', price: 1, minimum: 1, stock: 0 },
+  ])
+  api.create.mockResolvedValue({ trade_no: 'trade', total_amount: 19.8, payurl: 'https://pay.example.org', qrcode: 'payment' })
+  api.check.mockResolvedValue({ status: 'pending' })
+})
+
+afterEach(() => {
+  view.unmount()
+  sessionStorage.clear()
+  vi.useRealTimers()
+})
+
+describe('Catfk top-up', () => {
+  it('enforces stock and minimum, shows checkout, and credits once after payment', async () => {
+    await open()
+    const [buy, sold] = view.findAll('article button')
+    expect(sold.attributes('disabled')).toBeDefined()
+    expect(buy.text()).toContain('19.80')
+    const input = view.get('article input')
+    for (const quantity of ['1', '2.5', '4', '']) {
+      await input.setValue(quantity)
+      expect(buy.attributes('disabled')).toBeDefined()
+    }
+    await input.setValue('2')
+    await buy.trigger('click')
+    await flushPromises()
+    expect(api.create).toHaveBeenCalledWith('key', 2)
+    expect(view.get('img').attributes('src')).toContain('data:image/png')
+    expect(view.get('a').attributes('href')).toBe('https://pay.example.org')
+    expect(sessionStorage.getItem('catfk:trade:42')).toBe('trade')
+    api.check.mockResolvedValueOnce({ status: 'paid' }).mockResolvedValueOnce({ status: 'redeemed', amount: 15 })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(api.check.mock.calls).toEqual([['trade', false], ['trade', false], ['trade', true]])
+    expect(view.text()).toContain('$15.0000')
+    expect(view.find('a').exists()).toBe(false)
+    expect(sessionStorage.getItem('catfk:trade:42')).toBeNull()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(refreshUser).toHaveBeenCalledTimes(1)
+    expect(api.check).toHaveBeenCalledTimes(3)
+  })
+
+  it('restores only the current account order and retries delivery without creating another order', async () => {
+    sessionStorage.setItem('catfk:trade:42', 'restored')
+    sessionStorage.setItem('catfk:trade:43', 'other')
+    api.check.mockResolvedValueOnce({ status: 'paid' }).mockRejectedValueOnce(new Error('delivering'))
+    await open()
+    expect(view.text()).toContain('billing.catfk.checkError')
+    expect(api.check).toHaveBeenLastCalledWith('restored', true)
+    api.check.mockResolvedValueOnce({ status: 'redeemed', amount: 10 })
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.check).toHaveBeenLastCalledWith('restored', true)
+    expect(sessionStorage.getItem('catfk:trade:43')).toBe('other')
+    expect(api.create).not.toHaveBeenCalled()
+    expect(view.text()).toContain('$10.0000')
+  })
+
+  it('supports manual lookup, pause and resume, and cancels timers on unmount', async () => {
+    await open()
+    await view.get('form input').setValue('manual-order')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.check).toHaveBeenCalledWith('manual-order', false)
+    await view.findAll('section button')[1].trigger('click')
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(api.check).toHaveBeenCalledTimes(1)
+    await view.get('section button').trigger('click')
+    await flushPromises()
+    view.unmount()
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(api.check).toHaveBeenCalledTimes(2)
+  })
+})
