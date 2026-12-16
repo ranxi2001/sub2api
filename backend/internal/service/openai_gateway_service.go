@@ -246,6 +246,10 @@ type OpenAIUsage struct {
 	CacheCreation5mTokens           int `json:"cache_creation_5m_tokens,omitempty"`
 	CacheCreation1hTokens           int `json:"cache_creation_1h_tokens,omitempty"`
 	cacheCreationInputTokensPresent bool
+	RequestedServiceTier            string `json:"-"`
+	ObservedServiceTier             string `json:"-"`
+	BillingServiceTier              string `json:"-"`
+	HasBillingServiceTier           bool   `json:"-"`
 }
 
 // OpenAIForwardResult represents the result of forwarding
@@ -624,6 +628,7 @@ type OpenAIGatewayService struct {
 	openaiModelTransient           *openAIAccountModelTransientState
 	mediaCapabilities              openAIMediaCapabilityCache
 	openaiVideoStore               *openaivideo.Store
+	openaiVideoOptInCache          openAIVideoGroupOptInCache
 	openaiProxyStreamCircuit       *openAIProxyStreamCircuit
 	openaiProxyStreamFailOpenLogAt atomic.Int64
 
