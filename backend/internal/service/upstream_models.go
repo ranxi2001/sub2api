@@ -949,6 +949,7 @@ func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, 
 		}
 		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned an unrecognized model catalog", nil)
 	}
+	models = s.appendClineRecommendedModels(req, account, models)
 
 	return models, body, req, nil
 }
