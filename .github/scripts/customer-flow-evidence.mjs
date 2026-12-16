@@ -29,7 +29,7 @@ function inventory(dir) {
     const file = join(dir, entry.name)
     assert(!entry.isSymbolicLink(), 'Build output must not contain symlinks')
     if (entry.isDirectory()) inventory(file)
-    else if (entry.isFile()) distFiles[relative(dist, file)] = hash(file)
+    else if (entry.isFile()) distFiles[relative(dist, file).split(sep).join('/')] = hash(file)
   }
 }
 inventory(dist)
@@ -184,7 +184,10 @@ async function sidebarGo(page, path, lang, mobile) {
 }
 try {
   await new Promise((done,fail)=>{server.once('error',fail);server.listen(4197,'127.0.0.1',done)})
-  browser=await chromium.launch({headless:true});manifest.browser=browser.version()
+  // Windows headless Chromium can omit an offscreen accelerated canvas from
+  // a full-page PNG even when the chart's own bitmap is already populated.
+  const args = process.platform === 'win32' ? ['--disable-gpu', '--run-all-compositor-stages-before-draw'] : []
+  browser=await chromium.launch({headless:true,args});manifest.browser=browser.version()
   const scenarios = [{lang:'zh',width:1440,dark:false},{lang:'zh',width:390,dark:true},{lang:'en',width:1440,dark:true}]
   const requestedCase = process.env.CUSTOMER_FLOW_SCENARIO
   assert(!requestedCase || scenarios.some(s => `${s.lang}-${s.width}-${s.dark?'dark':'light'}` === requestedCase), 'Unknown scenario filter')

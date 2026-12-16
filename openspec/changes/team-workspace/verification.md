@@ -69,6 +69,8 @@
 - 22 项 Go 顶层单测及 29 个文件的 408 项前端用例通过。47 个前端源文件 ESLint、34 个 Go 文件格式检查、Wire 生成、类型检查、前端生产构建和 Go 嵌入构建通过。
 - 16 项 PostgreSQL 集成测试通过，包括 8 项团队工作台、3 项原有团队结算及 5 项视频预扣回归。升级测试在迁移 423 后写入历史数据，再执行两次完整迁移和校验，确认平台禁用、钱包余额及冻结、原额度和已接受邀请均保留。
 - 复跑 15 条浏览器流程和 4 种宽度的侧栏布局，补测带来源参数的邀请登录与注册，以及站点管理员关闭提示后刷新。浏览器使用真实前端构建和模拟 API。
+- 最终前端全量 Vitest 的 706 个文件通过，7,427 项通过、53 项跳过。全仓 ESLint 为 0 错误、1 条既有警告。后端使用 golangci-lint 2.14.0 检查相对基线的改动，未发现遗留问题。
+- `.github/scripts/customer-flow-evidence.mjs` 在 Windows 上以浏览器 URL 格式查找构建文件，使用软件渲染核对图表。1440 像素中文浅色、390 像素中文深色和 1440 像素英文深色三组个人导航、接入、账单和用量流程通过，检查 21 张截图，无页面错误、未匹配接口或外部请求。
 
 ### 复跑主要检查
 
@@ -80,6 +82,8 @@ pnpm.cmd install --frozen-lockfile --ignore-scripts
 pnpm.cmd exec vitest run src/components/layout/__tests__ src/components/common/__tests__/NewFeatureBadge.spec.ts src/stores/__tests__/newFeatureNotices.spec.ts src/composables/__tests__/useCustomerSummary.spec.ts src/components/teams src/i18n/__tests__/localeKeyCompleteness.spec.ts src/views/user/__tests__/BillingView.spec.ts src/utils/__tests__/teamPolicy.spec.ts src/utils/__tests__/teamBudget.spec.ts src/utils/__tests__/teamWorkspace.spec.ts src/components/common/__tests__/BaseDialog src/components/keys/__tests__/UseKeyModal.spec.ts src/views/auth/__tests__/RegisterView.spec.ts src/views/auth/__tests__/LoginView.spec.ts src/views/auth/__tests__/EmailVerifyView.spec.ts src/views/user/__tests__/KeysView.spec.ts src/views/user/__tests__/UsageView.spec.ts --maxWorkers=2 --minWorkers=1
 $files = git diff --name-only --relative --diff-filter=ACMRT origin/production...HEAD -- 'src/*.ts' 'src/*.vue'
 if ($files) { pnpm.cmd exec eslint $files }
+pnpm.cmd run lint:check
+pnpm.cmd exec vitest run --pool=threads --maxWorkers=5 --minWorkers=1
 pnpm.cmd run build
 Pop-Location
 
@@ -87,6 +91,7 @@ Push-Location backend
 $goFiles = git diff --name-only --relative --diff-filter=ACMRT origin/production...HEAD -- '*.go'
 if ($goFiles) { gofmt -l $goFiles }
 go generate ./cmd/server
+golangci-lint run --timeout=30m --concurrency=2 --max-issues-per-linter=0 --max-same-issues=0 --new-from-rev=origin/production ./...
 go test -tags unit -p 2 ./internal/service ./internal/handler ./internal/repository ./internal/server/routes ./internal/handler/dto -run '^(TestTeam|TestCompanyTeam|TestBatchImageTeam|TestAPIKey.*Team|TestVideoPrecharge|TestEmailQueue)' -count=1 -v
 go test -tags integration -p 2 ./internal/repository -run '^(TestTeamWorkspace|TestCompanyTeam|TestVideoPrecharge|TestVideoAbandoned|TestVideoPlatformQuota|TestVideoConcurrent)' -count=1 -v
 go build -p 3 -tags embed -o "$env:TEMP\kiana-team-server.exe" ./cmd/server
