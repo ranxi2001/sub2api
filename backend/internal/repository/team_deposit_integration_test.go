@@ -378,6 +378,61 @@ func TestTeamWorkspaceDepositPriorityWindow(t *testing.T) {
 	require.Equal(t, 40.0, preview.Balance)
 }
 
+func TestTeamWorkspaceDepositRechecksWaitingAdmin(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	db, team, owner, _ := teamBillingFixture(t)
+	repo := &teamRepository{db: db}
+	svc := service.NewTeamService(repo, nil, nil, nil)
+	var admin int64
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO users(email,password_hash,balance)
+		VALUES ($1,'fixture',30) RETURNING id`, uuid.NewString()+"@example.invalid").Scan(&admin))
+	_, err := db.ExecContext(ctx, "INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,'admin')", team, admin)
+	require.NoError(t, err)
+	acquired, err := repo.BeginPersonalTransferLease(ctx, admin, "waiting-admin")
+	require.NoError(t, err)
+	require.True(t, acquired)
+
+	ref := uuid.NewString()
+	result := make(chan error, 1)
+	go func() {
+		_, err := svc.DepositAfterSettlement(ctx, team, admin, 10, ref, "")
+		result <- err
+	}()
+	require.Eventually(t, func() bool {
+		var active bool
+		return db.QueryRowContext(ctx, "SELECT expires_at>now() FROM team_deposit_windows WHERE user_id=$1", admin).Scan(&active) == nil && active
+	}, 3*time.Second, 10*time.Millisecond)
+
+	// Priority is personal. A teammate can still start an unrelated request.
+	other, stop := context.WithTimeout(ctx, 2*time.Second)
+	defer stop()
+	acquired, err = repo.BeginPersonalTransferLease(other, owner, "unrelated-owner")
+	require.NoError(t, err)
+	require.True(t, acquired)
+	_, err = db.ExecContext(ctx, "UPDATE team_members SET role='member' WHERE team_id=$1 AND user_id=$2", team, admin)
+	require.NoError(t, err)
+	require.NoError(t, repo.EndPersonalTransferLease(ctx, "waiting-admin"))
+	require.ErrorIs(t, <-result, service.ErrTeamForbidden)
+
+	// Demotion must abort the payment, clear only this window and keep the
+	// owner's in-flight request protected.
+	var personal, wallet float64
+	var window, transferred, ownerActive bool
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT u.balance, t.balance,
+		EXISTS (SELECT 1 FROM team_deposit_windows WHERE user_id=u.id),
+		EXISTS (SELECT 1 FROM team_wallet_ledger WHERE team_id=t.id AND ref_id=$3),
+		EXISTS (SELECT 1 FROM personal_transfer_leases WHERE user_id=t.owner_user_id AND id='unrelated-owner')
+		FROM users u, teams t WHERE u.id=$1 AND t.id=$2`, admin, team, ref).
+		Scan(&personal, &wallet, &window, &transferred, &ownerActive))
+	require.Equal(t, 30.0, personal)
+	require.Equal(t, 20.0, wallet)
+	require.False(t, window)
+	require.False(t, transferred)
+	require.True(t, ownerActive)
+	require.NoError(t, repo.EndPersonalTransferLease(ctx, "unrelated-owner"))
+}
+
 func TestTeamWorkspaceDepositBatchReceiptsAndLegacyReplay(t *testing.T) {
 	ctx := t.Context()
 	billing, cmd, usage, _ := durableBillingFixture(t)
