@@ -96,7 +96,7 @@ func (service *CatfkService) load(ctx context.Context, userID int64, shopURL, tr
 	if err != nil {
 		return nil, errCatfkUpstream
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if rows.Err() != nil {
 			return nil, errCatfkUpstream
@@ -153,7 +153,7 @@ func (service *CatfkService) Check(ctx context.Context, userID int64, trade stri
 	if err := shop.post(ctx, "Order/info", map[string]any{"trade_no": trade, "dump": 1}, &delivery); err != nil {
 		return nil, err
 	}
-	if delivery.Status != 1 || len(delivery.Response.Cards) != order.quantity || (delivery.Trade != "" && delivery.Trade != trade) || (delivery.Goods.Key != "" && delivery.Goods.Key != order.goodsKey) {
+	if delivery.Status != 1 || len(delivery.Response.Cards) != order.quantity || delivery.Trade != trade || delivery.Goods.Key != order.goodsKey {
 		return nil, errCatfkUpstream
 	}
 	if err := service.credit(ctx, userID, shop.url, trade, delivery.Response.Cards); err != nil {
@@ -184,12 +184,14 @@ func (service *CatfkService) reconcile(ctx context.Context) error {
 	for rows.Next() {
 		var order candidate
 		if err := rows.Scan(&order.trade, &order.userID); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		orders = append(orders, order)
 	}
-	rows.Close()
+	if err := rows.Close(); err != nil {
+		return err
+	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
@@ -210,7 +212,7 @@ func (service *CatfkService) credit(ctx context.Context, userID int64, shopURL, 
 	if err != nil {
 		return errCatfkUpstream
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	txCtx := dbent.NewTxContext(ctx, tx)
 	claimed, err := tx.Client().ExecContext(txCtx, `UPDATE catfk_orders SET status='redeemed', redeemed_at=CURRENT_TIMESTAMP WHERE trade_no=$1 AND user_id=$2 AND shop_url=$3 AND status='paid'`, trade, userID, shopURL)
 	if err != nil {

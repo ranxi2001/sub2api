@@ -77,6 +77,7 @@ describe('NewFeatureBadge', () => {
     ['account balance notification', NEW_FEATURE_NOTICES.accountOpsBalanceNotification],
     ['OpenAI cache write TTL', NEW_FEATURE_NOTICES.openaiCacheWriteTTL12h],
     ['model whitelist sync', NEW_FEATURE_NOTICES.modelWhitelistAutoSync],
+    ['native Catfk recharge', NEW_FEATURE_NOTICES.catfkRecharge],
     ['EasyPay refund code', NEW_FEATURE_NOTICES.easyPayRefundSuccessCode],
     ['payment provider fees', NEW_FEATURE_NOTICES.paymentProviderFees],
     ['settings save dock', NEW_FEATURE_NOTICES.settingsSaveDock],

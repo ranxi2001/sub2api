@@ -20,6 +20,7 @@
           >
             <div class="settings-tabs">
               <template v-for="tab in settingsTabs" :key="tab.key">
+                <NewFeatureBadge v-if="tab.key === 'general'" :notice-id="NEW_FEATURE_NOTICES.catfkRecharge" :user-id="authStore.user?.id" class="settings-tab-badge" />
                 <NewFeatureBadge v-if="tab.key === 'appearance'" :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" class="settings-tab-badge" />
                 <button
                   :id="`settings-tab-${tab.key}`"
@@ -7164,7 +7165,10 @@
               </div>
 
               <div class="border-t border-gray-100 pt-4 dark:border-dark-700">
-                <label class="label" for="catfk-shop-url">{{ t("admin.settings.site.catfkShop") }}</label>
+                <div class="flex items-center gap-2">
+                  <label class="label" for="catfk-shop-url">{{ t("admin.settings.site.catfkShop") }}</label>
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catfkRecharge" :user-id="authStore.user?.id" />
+                </div>
                 <input id="catfk-shop-url" v-model.trim="form.catfk_shop_url" class="input" type="url" placeholder="https://catfk.com/shop/..." />
                 <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t("admin.settings.site.catfkHint") }}</p>
               </div>

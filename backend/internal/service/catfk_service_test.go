@@ -65,6 +65,7 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	settings := &paymentConfigSettingRepoStub{values: map[string]string{SettingKeyCatfkShopURL: "https://catfk.com/shop/store/category"}}
 	service := NewCatfkService(&SettingService{settingRepo: settings}, NewRedeemService(codes, users, nil, nil, nil, client, nil, nil))
 	paid, ready := false, false
+	deliveryTrade, deliveryKey := "trade", "key"
 	var visitor string
 	requests := 0
 	service.client.Transport = catfkTransport(func(request *http.Request) (*http.Response, error) {
@@ -103,7 +104,9 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 			require.Equal(t, "trade", params["trade_no"])
 			result = `{"code":1,"data":{"status":1,"response":{"cards":["secret"]}}}`
 			if ready {
-				result = `{"code":1,"data":{"status":1,"response":{"cards":["first","second"]}}}`
+				raw, err := json.Marshal(map[string]any{"code": 1, "data": map[string]any{"status": 1, "trade_no": deliveryTrade, "goods": map[string]string{"goods_key": deliveryKey}, "response": map[string]any{"cards": []string{"first", "second"}}}})
+				require.NoError(t, err)
+				result = string(raw)
 			}
 		default:
 			t.Fatalf("unexpected endpoint %s", request.URL.Path)
@@ -153,6 +156,14 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	codes.codesByCode["first"] = &RedeemCode{ID: 1, Status: StatusUnused, Type: RedeemTypeBalance, Value: 10}
 	codes.useCalls = nil
 	ready = true
+	for _, ids := range [][2]string{{"", "key"}, {"trade", ""}, {"another", "key"}, {"trade", "other"}} {
+		deliveryTrade, deliveryKey = ids[0], ids[1]
+		_, err = service.Check(ctx, user.ID, "trade", true)
+		require.ErrorIs(t, err, errCatfkUpstream)
+		require.Zero(t, client.User.GetX(ctx, user.ID).Balance)
+		require.Empty(t, codes.useCalls)
+	}
+	deliveryTrade, deliveryKey = "trade", "key"
 	require.NoError(t, service.reconcile(ctx))
 	order, err = service.load(ctx, user.ID, settings.values[SettingKeyCatfkShopURL], "trade")
 	require.NoError(t, err)

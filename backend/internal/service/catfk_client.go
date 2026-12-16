@@ -73,7 +73,7 @@ func (shop *catfkShop) post(ctx context.Context, endpoint string, payload any, d
 	if err != nil {
 		return errCatfkUpstream
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	var envelope struct {
 		Code *int            `json:"code"`
 		Data json.RawMessage `json:"data"`
@@ -202,6 +202,8 @@ func (service *CatfkService) shop(ctx context.Context) (*catfkShop, error) {
 		return nil, infraerrors.NotFound("CATFK_DISABLED", "Shop unavailable")
 	}
 	var visitor [12]byte
-	rand.Read(visitor[:])
+	if _, err := rand.Read(visitor[:]); err != nil {
+		return nil, errCatfkUpstream
+	}
 	return &catfkShop{client: service.client, url: configured, token: match[1], category: match[2], visitor: hex.EncodeToString(visitor[:])}, nil
 }
