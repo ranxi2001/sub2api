@@ -67,6 +67,16 @@ func TestTeamWorkspaceDepositConcurrentReservations(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, service.TeamDepositPreview{Balance: 96, Frozen: 4, Reserved: 10, Available: 86, Active: 2}, *preview)
 	require.ErrorIs(t, l1.ReservePersonalCharge(ctx, user, 87), service.ErrInsufficientBalance)
+	// A new batch cannot freeze the same money reserved for active requests.
+	other := uuid.NewString()
+	_, err = bill.ReserveBatchImageBalance(ctx, &service.BatchImageBalanceHoldCommand{
+		RequestID: service.BatchImageHoldRequestID(other), BatchID: other,
+		APIKeyID: key, UserID: user, HoldAmount: 87, MonetaryVersion: 2,
+	})
+	require.ErrorIs(t, err, service.ErrBatchImageInsufficientBalance)
+	after, err := runtime.PreviewTeamDeposit(ctx, team, user)
+	require.NoError(t, err)
+	require.Equal(t, preview, after)
 	_, err = deposit(team, 87, uuid.NewString())
 	require.ErrorIs(t, err, service.ErrTeamUserInsufficientFunds)
 	type report struct {
