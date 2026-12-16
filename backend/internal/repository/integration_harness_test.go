@@ -26,8 +26,10 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	_ "github.com/lib/pq"
 	redisclient "github.com/redis/go-redis/v9"
+	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 const (
@@ -107,7 +109,10 @@ func TestMain(m *testing.M) {
 		if redisImage == "" {
 			redisImage = redisImageTag
 		}
-		redisContainer, err := tcredis.Run(ctx, redisImage)
+		redisContainer, err := tcredis.Run(ctx, redisImage, testcontainers.WithWaitStrategy(
+			wait.ForLog("* Ready to accept connections"),
+			wait.ForListeningPort("6379/tcp").WithStartupTimeout(10*time.Second).SkipExternalCheck(),
+		))
 		if err != nil {
 			log.Printf("failed to start redis container: %v", err)
 			os.Exit(1)
