@@ -66,6 +66,7 @@ function render() {
           template: '<div v-if="show"><slot /><slot name="footer" /></div>',
         },
         Icon: true,
+        SmartOpsNav: true,
       },
     },
   })
@@ -84,6 +85,14 @@ describe('Lottery admin', () => {
     savePrize.mockResolvedValue(prize)
     records.mockResolvedValue({ items: [], total: 0 })
     ledger.mockResolvedValue({ items: [], total: 0 })
+  })
+  it('places the lottery title and description before smart operations and pool controls', async () => {
+    const w = render()
+    await flushPromises()
+    expect(w.get('h1').text()).toBe('lottery.adminTitle')
+    expect(w.get('header p').text()).toBe('lottery.adminDescription')
+    expect(w.get('header').element.nextElementSibling).toBe(w.get('smart-ops-nav-stub').element)
+    w.unmount()
   })
   it('creates pools with both switches disabled', async () => {
     const w = render()

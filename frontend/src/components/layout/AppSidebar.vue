@@ -85,7 +85,8 @@
                   <router-link
                     :to="child.path"
                     class="sidebar-link mb-0.5 py-1.5 text-sm"
-                    :class="{ 'sidebar-link-active': route.path === child.path }"
+                    :aria-current="activeChildPath === child.path ? 'page' : undefined"
+                    :class="{ 'sidebar-link-active': activeChildPath === child.path }"
                     :style="child.noticeId ? { paddingRight: '3.5rem' } : undefined"
                     @click="handleMenuItemClick(child.path)"
                   >
@@ -270,7 +271,7 @@ import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { getCustomMenuLabel } from '@/utils/customMenu'
-import { filterSmartOpsSidebar } from '@/utils/smartOpsSidebar'
+import { filterSmartOpsSidebar, smartOpsMenuPath } from '@/utils/smartOpsSidebar'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useSiteColorMode } from '@/composables/useSiteTheme'
 
@@ -1123,9 +1124,11 @@ function isActive(path: string): boolean {
   return route.path === path || route.path.startsWith(path + '/')
 }
 
+const activeChildPath = computed(() => smartOpsMenuPath(route.path))
+
 function isGroupActive(item: NavItem): boolean {
   if (!item.children) return false
-  return item.children.some(child => route.path === child.path)
+  return item.children.some(child => activeChildPath.value === child.path)
 }
 
 function isGroupExpanded(item: NavItem): boolean {

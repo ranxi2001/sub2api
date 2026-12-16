@@ -169,6 +169,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if err := rejectGeminiAccountOnAnthropicChain(account); err != nil {
 		return nil, err
 	}
+	s.BindAnthropicRefusalSession(ctx, c, parsed.Body.Bytes())
 	if account.IsAnthropicPayloadPassthroughEnabled() {
 		// Authentication, group admission and moderation above still apply. Body
 		// preparation, model aliases and emulation belong only to compatibility mode.
@@ -540,6 +541,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		if s.interceptAnthropicContextRejection(c, account, resp) {
 			return nil, errGatewayContextRejection
 		}
+		if s.interceptAnthropicRefusalSessionBlocked(ctx, c, account, resp, body) {
+			return nil, ErrAnthropicRefusalSessionBlocked
+		}
 
 		if resp.StatusCode == http.StatusUnauthorized && !retriedRotatedToken &&
 			attempt < maxRetryAttempts && time.Since(retryStart) < maxRetryElapsed {
@@ -834,6 +838,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	}
 	if s.interceptAnthropicContextRejection(c, account, resp) {
 		return nil, errGatewayContextRejection
+	}
+	if s.interceptAnthropicRefusalSessionBlocked(ctx, c, account, resp, body) {
+		return nil, ErrAnthropicRefusalSessionBlocked
 	}
 	if resp == nil || resp.Body == nil {
 		return nil, errors.New("upstream request failed: empty response")

@@ -34,6 +34,7 @@ export default {
     "suspended": "已暂停",
     "closed": "已关闭"
   },
+  "adminDescription": "设置团队和分站功能，管理分站费率与结算。",
   "adminTitle": "团队分站",
   "teamsEnabled": "启用团队账号",
   "subsitesEnabled": "启用白标分站",

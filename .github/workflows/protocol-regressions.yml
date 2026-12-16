@@ -24,7 +24,7 @@ jobs:
         suite: [ownership, transport, request-proxy]
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: fixture
           POSTGRES_PASSWORD: fixture
@@ -34,7 +34,7 @@ jobs:
           --health-cmd "pg_isready -U fixture -d issue917_fixture"
           --health-interval 5s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:7-alpine
+        image: mirror.gcr.io/library/redis:7-alpine
         ports: ['16389:6379']
         options: >-
           --health-cmd "redis-cli ping"

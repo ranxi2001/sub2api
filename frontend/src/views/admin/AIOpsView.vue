@@ -1,19 +1,15 @@
 <template>
   <AppLayout>
-    <div v-if="authStore.isAdmin" class="mx-auto max-w-5xl space-y-5">
-      <SmartOpsNav />
-      <header class="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div class="flex flex-wrap items-center gap-3">
-            <h1 class="text-2xl font-semibold text-gray-900 dark:text-gray-100">{{ t('aiOps.title') }}</h1>
-            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsCodex" :user-id="authStore.user?.id" />
-            <span class="rounded-full bg-sky-50 px-3 py-1 text-xs text-sky-800 dark:bg-sky-900/20 dark:text-sky-200">{{ t('aiOpsFoundation.consoleLabel') }}</span>
-          </div>
-          <p class="mt-2 text-sm leading-6 text-gray-500">{{ t('aiOps.description') }}</p>
-        </div>
+    <SmartOpsPageHeader v-if="authStore.isAdmin" class="mb-5" :title="t('aiOps.title')" :description="t('aiOps.description')">
+      <template #badges>
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsCodex" :user-id="authStore.user?.id" />
+        <span class="rounded-full bg-sky-50 px-3 py-1 text-xs text-sky-800 dark:bg-sky-900/20 dark:text-sky-200">{{ t('aiOpsFoundation.consoleLabel') }}</span>
+      </template>
+      <template #actions>
         <button type="button" class="btn btn-secondary" :disabled="loading || submitting" data-testid="ai-ops-refresh" @click="refresh">{{ t('aiOps.refresh') }}</button>
-      </header>
-
+      </template>
+    </SmartOpsPageHeader>
+    <div v-if="authStore.isAdmin" class="mx-auto max-w-5xl space-y-5">
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
 
       <AIOpsFoundation @diagnosis="selectRun" />
@@ -90,7 +86,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { aiOpsAPI, type AIOpsRun, type AIOpsStatus } from '@/api/admin/aiOps'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import AIOpsFoundation from '@/components/admin/operations/AIOpsFoundation.vue'
 import AIOpsControls from '@/components/admin/operations/AIOpsControls.vue'
 import AIOpsReport from '@/components/admin/operations/AIOpsReport.vue'

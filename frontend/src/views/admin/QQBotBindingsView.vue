@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <QQCommunityNav /><div class="mx-auto max-w-5xl space-y-5">
-    <h1 class="text-2xl font-semibold">{{ t('qqbot.workspace.members') }}</h1>
+    <h2 class="text-xl font-semibold">{{ t('qqbot.workspace.members') }}</h2>
     <nav class="flex flex-wrap gap-2"><RouterLink v-for="item in tabs" :key="item.key" :to="{ query: { tab: item.key } }" class="btn" :class="tab === item.key ? 'btn-primary' : 'btn-secondary'">{{ t(item.label) }}</RouterLink></nav>
     <QQBotBindings v-if="tab === 'members'" />
     <QQBotTransferSettings v-else-if="tab === 'transfer'" />
