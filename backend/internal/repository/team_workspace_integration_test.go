@@ -6,14 +6,64 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"io/fs"
 	"strconv"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
 )
+
+func TestTeamWorkspaceUpgradePreservesLegacyData(t *testing.T) {
+	ctx := t.Context()
+	db := newMigrationCheckDatabase(t)
+	// Start with the embedded schema before team policies. Seed real rows so
+	// the backfill and the defaults get exercised on upgrade and on restart.
+	base := fstest.MapFS{}
+	files, err := fs.Glob(migrations.FS, "*.sql")
+	require.NoError(t, err)
+	for _, name := range files {
+		if name >= "424" {
+			continue
+		}
+		data, err := migrations.FS.ReadFile(name)
+		require.NoError(t, err)
+		base[name] = &fstest.MapFile{Data: data}
+	}
+	require.NoError(t, applyMigrationsFS(ctx, db, base))
+	var owner, peer, team int64
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO users(email,password_hash)
+		VALUES ('owner@upgrade.invalid','fixture') RETURNING id`).Scan(&owner))
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO users(email,password_hash)
+		VALUES ('member@upgrade.invalid','fixture') RETURNING id`).Scan(&peer))
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO teams(name,owner_user_id,status,balance,frozen_balance)
+		VALUES ('Legacy',$1,'disabled',17.25,3.50) RETURNING id`, owner).Scan(&team))
+	_, err = db.ExecContext(ctx, `INSERT INTO team_members(team_id,user_id,quota_limit,quota_used)
+		VALUES ($1,$2,100,12.50)`, team, peer)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO team_invitations(team_id,inviter_user_id,invite_type,token_hash,
+		token_prefix,used_count,status,expires_at,accepted_by,accepted_at)
+		VALUES ($1,$2,'link',repeat('a',64),'test',1,'accepted',now()+interval '1 day',$3,now())`, team, owner, peer)
+	require.NoError(t, err)
+	for range 2 {
+		require.NoError(t, ApplyMigrations(ctx, db))
+		require.NoError(t, CheckMigrations(ctx, db))
+		var preserved bool
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT t.status='disabled' AND NOT t.paused_by_owner
+			AND t.balance=17.25 AND t.frozen_balance=3.50 AND m.quota_limit=100 AND m.quota_used=12.50
+			AND m.quota_period='lifetime' AND cardinality(m.allowed_group_ids)=0
+			AND i.delivery_status='not_requested' AND i.used_count=1 AND a.accepted_at=i.accepted_at
+			FROM teams t JOIN team_members m ON m.team_id=t.id
+			JOIN team_invitations i ON i.team_id=t.id
+			JOIN team_invitation_acceptances a ON a.invitation_id=i.id AND a.user_id=m.user_id
+			WHERE t.id=$1 AND m.user_id=$2`, team, peer).Scan(&preserved))
+		require.True(t, preserved)
+	}
+}
 
 func TestTeamWorkspacePagesAndScopedHistory(t *testing.T) {
 	ctx := context.Background()
