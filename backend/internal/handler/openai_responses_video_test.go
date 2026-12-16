@@ -177,3 +177,32 @@ func TestResponsesAudioNativeRouting(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesMediaSupplierRejectionRoutesOnlyAffectedModality(t *testing.T) {
+	const video = `{"model":"public-alias","tools":[{"type":"video_read","execution":"client"}],"input":[{"role":"user","content":[{"type":"input_video_reference","execution":"client","video_id":"clip"}]}]}`
+	const audio = `{"model":"public-alias","input":[{"role":"user","content":[{"type":"input_audio","audio_url":"data:audio/wav;base64,UklGRg=="}]}]}`
+	for _, tc := range []struct{ name, body, other, message string }{
+		{"video", video, audio, "Unsupported tool type: video_read"},
+		{"route video", video, audio, "This route does not support video_read."},
+		{"audio", audio, video, "User subscription sharing supports text, image, and file input. Remove unsupported content or use an API key instead."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts := solToolsTestAccounts(true, true)
+			for i := range accounts {
+				accounts[i].Credentials["model_mapping"] = map[string]any{"public-alias": "gpt-6.3-astra"}
+			}
+			reject := &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"error":{"type":"invalid_request_error","message":%q}}`, tc.message)))}
+			upstream := newAstraProCapturedUpstream(reject, astra200(), astra200(), astra200(), astra200())
+			h, _ := newSolToolsFailoverHandler(t, accounts, upstream)
+			for _, body := range []string{tc.body, tc.body, tc.other, `{"model":"public-alias","input":"hello"}`} {
+				c, rec := newAstraProFailoverContext(t, body)
+				allowMediaInput(t, c)
+				h.Responses(c)
+				require.Equal(t, 200, rec.Code, rec.Body.String())
+			}
+			_, ids, bodies := upstream.snapshot()
+			require.Equal(t, []int64{1, 2, 2, 1, 1}, ids)
+			require.JSONEq(t, gjson.GetBytes(bodies[0], "input").Raw, gjson.GetBytes(bodies[1], "input").Raw)
+		})
+	}
+}

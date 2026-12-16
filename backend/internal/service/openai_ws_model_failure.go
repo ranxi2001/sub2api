@@ -64,12 +64,16 @@ func (s *OpenAIGatewayService) handleOpenAIWSModelFailure(ctx context.Context, a
 // pointers, opaque items, assistant history and tool results need separate proof.
 // This predicate never transforms the request or discards client history.
 func openAIWSModelFailureCanReplay(ctx context.Context, payload []byte) bool {
+	return openAIWSInitialInputCanReplay(ctx, payload, false)
+}
+
+func openAIWSInitialInputCanReplay(ctx context.Context, payload []byte, media bool) bool {
 	if !OpenAIWSAgentRecoveryCanRetry(ctx) || OpenAIAgentRecoveryNoReplay(ctx) ||
 		codexWSAnchorFromContext(ctx) != nil ||
 		!openAIEncryptedJSONUnambiguous(payload) {
 		return false
 	}
-	root := gjson.ParseBytes(payload)
+	root := parseRawJSONView(payload)
 	if !root.IsObject() || openAIWSModelFailureHasCiphertext(root, 0) {
 		return false
 	}
@@ -79,6 +83,9 @@ func openAIWSModelFailureCanReplay(ctx context.Context, payload []byte) bool {
 		}
 	}
 	input := root.Get("input")
+	if media && !input.Exists() {
+		input = root.Get("messages")
+	}
 	if input.Type == gjson.String {
 		return true
 	}
@@ -105,6 +112,22 @@ func openAIWSModelFailureCanReplay(ctx context.Context, payload []byte) bool {
 			return false
 		}
 		for _, part := range content.Array() {
+			if media && part.IsObject() && !part.Get("file_id").Exists() {
+				switch part.Get("type").Str {
+				case "input_audio":
+					if part.Get("audio_url").Str != "" || part.Get("input_audio.data").Str != "" {
+						continue
+					}
+				case "input_video_reference":
+					if part.Get("execution").Str == "client" && part.Get("video_id").Str != "" {
+						continue
+					}
+				case "input_image":
+					if part.Get("image_url").Str != "" {
+						continue
+					}
+				}
+			}
 			if !part.IsObject() || part.Get("text").Type != gjson.String {
 				return false
 			}

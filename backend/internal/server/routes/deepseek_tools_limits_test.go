@@ -356,12 +356,20 @@ func (r mediaFileAccounts) GetOpenAITurnAdmission(ctx context.Context, id int64)
 }
 
 type mediaFileUpstream struct {
+	rejectedUploadAccount int64
+	uploadAttempts        []int64
 	deepseekRouteUpstream
 	ids    []int64
 	inputs [][]byte
 }
 
 func (u *mediaFileUpstream) Do(req *http.Request, proxy string, id int64, concurrency int) (*http.Response, error) {
+	if req.URL.Path == "/v1/files" && req.Method == http.MethodPost {
+		u.uploadAttempts = append(u.uploadAttempts, id)
+		if id == u.rejectedUploadAccount {
+			return &http.Response{StatusCode: 404, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("404 page not found"))}, nil
+		}
+	}
 	if req.URL.Path != "/v1/responses" {
 		return u.deepseekRouteUpstream.Do(req, proxy, id, concurrency)
 	}
@@ -380,8 +388,11 @@ func TestOpenAIMediaFilesLifecycle(t *testing.T) {
 	cache := testutil.NewRedisGatewayCache(t)
 	group := &service.Group{ID: 2, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true}
 	account := service.Account{ID: 10, GroupIDs: []int64{2}, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 1, Credentials: map[string]any{"api_key": "fixture", "base_url": "https://upstream.example/v1"}}
-	accounts := mediaFileAccounts{deepseekRouteAccounts{accounts: []service.Account{account}}}
-	upstream := &mediaFileUpstream{}
+	account.Priority = 2
+	unsupported := account
+	unsupported.ID, unsupported.Priority = 11, 1
+	accounts := mediaFileAccounts{deepseekRouteAccounts{accounts: []service.Account{unsupported, account}}}
+	upstream := &mediaFileUpstream{rejectedUploadAccount: unsupported.ID}
 	counts := service.NewConcurrencyService(testutil.NewRedisConcurrencyCache(t))
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
@@ -417,6 +428,7 @@ func TestOpenAIMediaFilesLifecycle(t *testing.T) {
 	}
 	rec := send("POST", "/v1/files")
 	require.Equal(t, 200, rec.Code, rec.Body.String())
+	require.Equal(t, []int64{unsupported.ID, account.ID}, upstream.uploadAttempts)
 	require.Equal(t, "uploaded", gjson.GetBytes(rec.Body.Bytes(), "id").Str)
 	rec = send("GET", "/v1/files")
 	require.Equal(t, 200, rec.Code, rec.Body.String())
