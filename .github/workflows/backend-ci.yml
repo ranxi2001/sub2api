@@ -178,7 +178,7 @@ jobs:
       QQBOT_TEST_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/qqbot_fixture?sslmode=disable'
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: fixture
           POSTGRES_PASSWORD: fixture
@@ -189,7 +189,7 @@ jobs:
           --health-cmd "pg_isready -U fixture -d shadow_audit"
           --health-interval 5s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:7-alpine
+        image: mirror.gcr.io/library/redis:7-alpine
         ports: ['16379:6379']
         options: >-
           --health-cmd "redis-cli ping"
