@@ -111,7 +111,7 @@ func (c *profitReportCache) readOnce(ctx context.Context, f service.UpstreamOper
 				}
 				delete(c.entries, oldest)
 			}
-			c.entries[key] = profitReportEntry{raw: raw, expires: time.Now().Add(2 * time.Minute)}
+			c.entries[key] = profitReportEntry{raw: raw, expires: time.Now().Add(10 * time.Minute)}
 		}
 		return raw, nil
 	})
