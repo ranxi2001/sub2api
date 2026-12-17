@@ -34,25 +34,6 @@ func enabledCatfkShopURL(settings map[string]string) string {
 	return shopURL
 }
 
-func withoutCatfkEmbed(raw, shopURL string) string {
-	var items []json.RawMessage
-	if !ValidCatfkShopURL(shopURL) || json.Unmarshal([]byte(raw), &items) != nil {
-		return raw
-	}
-	filtered := items[:0]
-	for _, item := range items {
-		var menu struct {
-			URL string `json:"url"`
-		}
-		if json.Unmarshal(item, &menu) == nil && strings.TrimSuffix(strings.TrimSpace(menu.URL), "/") == shopURL {
-			continue
-		}
-		filtered = append(filtered, item)
-	}
-	result, _ := json.Marshal(filtered)
-	return string(result)
-}
-
 type catfkShop struct {
 	client                        *http.Client
 	url, token, category, visitor string
