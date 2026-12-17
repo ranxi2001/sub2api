@@ -274,6 +274,8 @@ type OpenAIForwardResult struct {
 	Usage           OpenAIUsage
 	// Price internal turns (e.g. video_read or Anthropic compaction) individually. Usage is the aggregate.
 	TurnUsages []OpenAIUsage
+	// A per-request card keeps its original message context tier for compaction.
+	anthropicCompactionTop *UsageTokens
 	// UsageUnavailable prevents a protocol without upstream usage from being
 	// recorded or billed as if it reported an authoritative zero-token result.
 	UsageUnavailable bool

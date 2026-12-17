@@ -60,7 +60,7 @@ func TestAnthropicCompactionMessagesBilling(t *testing.T) {
 			}
 			body := compactionFixture(t, file)
 			c, rec, resp := compactionTestResponse(body, tc.stream)
-			account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeAPIKey, Extra: map[string]any{"anthropic_passthrough": tc.passthrough}}
+			account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeAPIKey, Extra: map[string]any{"anthropic_passthrough": tc.passthrough, "quota_limit": 10.0}}
 			upstream := newMinimalGatewayService()
 			result := &ForwardResult{RequestID: tc.name, Model: compactionFixtureModel, Stream: tc.stream}
 			ctx := c.Request.Context()
@@ -85,7 +85,10 @@ func TestAnthropicCompactionMessagesBilling(t *testing.T) {
 			repo := &openAIRecordUsageBestEffortLogRepoStub{}
 			svc, key := newGatewayRecordUsageServiceWithResolverForTest(repo)
 			key.Group.LongContextPricingEnabled = true
-			billing := &RecordUsageInput{Result: result, APIKey: key, User: &User{ID: 1}, Account: account}
+			key.Quota, key.RateLimit5h = 10, 1
+			ledger := &openAIRecordUsageBillingRepoStub{result: &UsageBillingApplyResult{Applied: true, PlatformQuotaApplied: true}}
+			svc.usageBillingRepo = ledger
+			billing := &RecordUsageInput{Result: result, APIKey: key, User: &User{ID: 1}, Account: account, APIKeyService: apiKeyQuotaUpdaterStub{}, QuotaPlatform: PlatformAnthropic}
 			expected := float64(input)*4e-6 + float64(output)*20e-6
 			require.InDelta(t, expected, svc.QuoteUsageCost(ctx, billing), 1e-12)
 			require.NoError(t, svc.RecordUsage(ctx, billing))
@@ -93,6 +96,14 @@ func TestAnthropicCompactionMessagesBilling(t *testing.T) {
 			require.Equal(t, input, repo.lastLog.InputTokens)
 			require.Equal(t, output, repo.lastLog.OutputTokens)
 			require.InDelta(t, expected, repo.lastLog.ActualCost, 1e-12)
+			require.NotNil(t, ledger.lastCmd)
+			require.Equal(t, input, ledger.lastCmd.InputTokens)
+			require.Equal(t, output, ledger.lastCmd.OutputTokens)
+			require.InDelta(t, expected, ledger.lastCmd.BalanceCost, 1e-12)
+			require.InDelta(t, expected, ledger.lastCmd.APIKeyQuotaCost, 1e-12)
+			require.InDelta(t, expected, ledger.lastCmd.APIKeyRateLimitCost, 1e-12)
+			require.InDelta(t, expected, ledger.lastCmd.PlatformQuotaCost, 1e-12)
+			require.InDelta(t, expected, ledger.lastCmd.AccountQuotaCost, 1e-12)
 		})
 	}
 }
@@ -238,7 +249,7 @@ func TestAnthropicCompactionBedrockAndOpenAINative(t *testing.T) {
 	require.NoError(t, err)
 	want := UsageTokens{InputTokens: 112255 + 284, OutputTokens: 207 + 52}
 	require.Equal(t, want, usage.compactionBillingTotals())
-	opusUsage, steps := claudeUsageForOpenAIBilling(usage)
+	opusUsage, steps, _ := claudeUsageForOpenAIBilling(usage)
 	require.Equal(t, want, opusUsage.billingUsageTokens())
 	require.Len(t, steps, 2)
 	require.Equal(t, UsageTokens{InputTokens: 284, OutputTokens: 52}, steps[0].billingUsageTokens())
@@ -246,7 +257,7 @@ func TestAnthropicCompactionBedrockAndOpenAINative(t *testing.T) {
 }
 
 func TestAnthropicCompactionRejectsOverflowAndInvalidCountersInPassthrough(t *testing.T) {
-	for _, n := range []string{"-1", "1.5", "\"10\"", "9223372036854775807"} {
+	for _, n := range []string{"-1", "1.5", "\"10\"", "2147483646", "9223372036854775807"} {
 		var o anthropicPayloadObserver
 		o.observe([]byte(`{"usage":{"input_tokens":2,"output_tokens":1,"iterations":[{"type":"compaction","input_tokens":`+n+`}]}}`), false)
 		require.True(t, o.observed.Invalid, n)
@@ -335,6 +346,142 @@ func TestAnthropicCompactionPerRequestCardChargesOnce(t *testing.T) {
 		Ctx: ctx, Model: compactionFixtureModel, Group: group, Resolver: resolver, Resolved: resolved,
 		Tokens: usage.billingUsageTokens(), RateMultiplier: 1,
 	}, *usage)
+	require.NoError(t, err)
+	require.InDelta(t, 0.25, cost.ActualCost, 1e-12)
+}
+
+func TestAnthropicCompactionAntigravityNativeBilling(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &AntigravityGatewayService{settingService: &SettingService{}}
+	for _, stream := range []bool{false, true} {
+		name, file := "json", "message.json"
+		want := UsageTokens{InputTokens: 112539, OutputTokens: 259}
+		if stream {
+			name, file = "sse", "stream.sse"
+			want = UsageTokens{InputTokens: 112572, OutputTokens: 301}
+		}
+		t.Run(name, func(t *testing.T) {
+			body := compactionFixture(t, file)
+			var usage *ClaudeUsage
+			if stream {
+				c, _, resp := compactionTestResponse(body, true)
+				usage = upstream.streamUpstreamResponse(c, resp, time.Now()).usage
+			} else {
+				usage = upstream.extractClaudeUsage([]byte(body))
+			}
+			repo := &openAIRecordUsageBestEffortLogRepoStub{}
+			svc, key := newGatewayRecordUsageServiceWithResolverForTest(repo)
+			require.NoError(t, svc.RecordUsage(context.Background(), &RecordUsageInput{
+				Result: &ForwardResult{RequestID: name, Usage: *usage, Model: compactionFixtureModel, Stream: stream},
+				APIKey: key, User: &User{ID: 1}, Account: &Account{ID: 1, Platform: PlatformAntigravity, Type: AccountTypeUpstream},
+			}))
+			require.NotNil(t, repo.lastLog)
+			require.Equal(t, want.InputTokens, repo.lastLog.InputTokens)
+			require.Equal(t, want.OutputTokens, repo.lastLog.OutputTokens)
+			require.InDelta(t, float64(want.InputTokens)*4e-6+float64(want.OutputTokens)*20e-6, repo.lastLog.ActualCost, 1e-12)
+		})
+	}
+}
+
+func TestAnthropicCompactionStreamCacheSplitAndBillingPolicy(t *testing.T) {
+	body := compactionFixture(t, "stream.sse")
+	const old = `"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":61`
+	const replacement = `"cache_creation_input_tokens":5,"cache_read_input_tokens":0,"output_tokens":61`
+	body = strings.Replace(body, old, replacement, 1)
+	body = strings.Replace(body, `"output_tokens":61,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0}`, `"output_tokens":61,"cache_read_input_tokens":0,"cache_creation_input_tokens":5,"cache_creation":{"ephemeral_5m_input_tokens":1,"ephemeral_1h_input_tokens":4}`, 1)
+	body = strings.Replace(body, `"output_tokens":240,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0}`, `"output_tokens":240,"cache_read_input_tokens":0,"cache_creation_input_tokens":7,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":5}`, 1)
+	for _, override := range []bool{false, true} {
+		name, want5m, want1h := "metered", 3, 9
+		if override {
+			name, want5m, want1h = "requested_5m", 12, 0
+		}
+		t.Run(name, func(t *testing.T) {
+			c, rec, resp := compactionTestResponse(body, true)
+			ctx := c.Request.Context()
+			account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeAPIKey, Extra: map[string]any{"cache_ttl_billing_from_request": override}}
+			observed, err := newMinimalGatewayService().relayAnthropicPayload(ctx, resp, c, account, true, time.Now())
+			require.NoError(t, err)
+			require.True(t, observed.passthroughUsage.complete())
+			require.Equal(t, body, rec.Body.String())
+			repo := &openAIRecordUsageBestEffortLogRepoStub{}
+			svc, key := newGatewayRecordUsageServiceWithResolverForTest(repo)
+			require.NoError(t, svc.RecordUsage(ctx, &RecordUsageInput{
+				Result: &ForwardResult{RequestID: name, Usage: *observed.usage, PassthroughUsage: observed.passthroughUsage, Model: compactionFixtureModel, Stream: true},
+				APIKey: key, User: &User{ID: 1}, Account: account,
+			}))
+			require.NotNil(t, repo.lastLog)
+			require.Equal(t, 12, repo.lastLog.CacheCreationTokens)
+			require.Equal(t, want5m, repo.lastLog.CacheCreation5mTokens)
+			require.Equal(t, want1h, repo.lastLog.CacheCreation1hTokens)
+			require.InDelta(t, float64(want5m)*5e-6+float64(want1h)*8e-6, repo.lastLog.CacheCreationCost, 1e-12)
+		})
+	}
+}
+
+func TestAnthropicCompactionMalformedSnapshotKeepsLastValidUsage(t *testing.T) {
+	body := compactionFixture(t, "stream.sse")
+	bad := `event: message_delta
+data: {"type":"message_delta","usage":{"input_tokens":317,"output_tokens":61,"iterations":[{"type":"compaction","input_tokens":-1}]}}
+
+`
+	body = strings.Replace(body, "event: message_stop", bad+"event: message_stop", 1)
+	c, _, resp := compactionTestResponse(body, true)
+	result, err := newMinimalGatewayService().handleStreamingResponse(context.Background(), resp, c, &Account{Platform: PlatformAnthropic}, time.Now(), compactionFixtureModel, compactionFixtureModel, false)
+	require.NoError(t, err)
+	require.Equal(t, UsageTokens{InputTokens: 112572, OutputTokens: 301}, result.usage.compactionBillingTotals())
+}
+
+func TestAnthropicCompactionLegacyStreamAndTruncation(t *testing.T) {
+	const start = `event: message_start
+data: {"type":"message_start","message":{"id":"msg_legacy","model":"claude-opus-5-5","role":"assistant","content":[{"type":"text","text":"reply"}],"usage":{"input_tokens":17,"output_tokens":2}}}
+
+`
+	const delta = "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":9}}\n\n"
+	const stop = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	for _, tc := range []struct {
+		name, tail string
+		output     int
+		truncated  bool
+	}{
+		{"start_only", stop, 2, false},
+		{"legacy_delta", delta + stop, 9, false},
+		{"truncated", "", 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := start + tc.tail
+			c, _, resp := compactionTestResponse(body, true)
+			result, err := newMinimalGatewayService().handleStreamingResponse(context.Background(), resp, c, &Account{Platform: PlatformAnthropic}, time.Now(), compactionFixtureModel, compactionFixtureModel, false)
+			if tc.truncated {
+				require.ErrorContains(t, err, "missing terminal event")
+			} else {
+				require.NoError(t, err)
+			}
+			require.Nil(t, result.usage.compaction)
+			require.Equal(t, UsageTokens{InputTokens: 17, OutputTokens: tc.output}, result.usage.compactionBillingTotals())
+			c, rec, resp := compactionTestResponse(body, true)
+			passthrough, err := newMinimalGatewayService().relayAnthropicPayload(c.Request.Context(), resp, c, &Account{Platform: PlatformAnthropic}, true, time.Now())
+			require.NoError(t, err)
+			require.Equal(t, body, rec.Body.String())
+			require.Equal(t, tc.output == 9, passthrough.passthroughUsage.complete(), "strict metering still requires final output")
+			require.Equal(t, UsageTokens{InputTokens: 17, OutputTokens: tc.output}, passthrough.usage.compactionBillingTotals())
+		})
+	}
+}
+
+func TestAnthropicCompactionOpenAIPerRequestKeepsOriginalTier(t *testing.T) {
+	ctx := context.Background()
+	bs, resolver := newTokenCostTestEnv(t, PlatformAnthropic, []ChannelModelPricing{{
+		Platform: PlatformAnthropic, Models: []string{compactionFixtureModel}, BillingMode: BillingModePerRequest,
+		Intervals: []PricingInterval{
+			{MinTokens: 0, MaxTokens: testPtrInt(100000), PerRequestPrice: testPtrFloat64(0.25)},
+			{MinTokens: 100000, PerRequestPrice: testPtrFloat64(1)},
+		},
+	}}, nil)
+	group := &Group{ID: 100, Platform: PlatformAnthropic, LongContextPricingEnabled: true}
+	usage, steps, top := claudeUsageForOpenAIBilling(parseClaudeUsageFromResponseBody([]byte(compactionFixture(t, "message.json"))))
+	result := &OpenAIForwardResult{Usage: usage, TurnUsages: steps, anthropicCompactionTop: top}
+	svc := &OpenAIGatewayService{billingService: bs, resolver: resolver}
+	cost, err := svc.calculateOpenAIRecordUsageTokenCostForResult(ctx, result, &APIKey{Group: group}, compactionFixtureModel, 1, time.Now(), usage.billingUsageTokens(), "", "", nil, false)
 	require.NoError(t, err)
 	require.InDelta(t, 0.25, cost.ActualCost, 1e-12)
 }

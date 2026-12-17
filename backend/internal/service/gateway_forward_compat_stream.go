@@ -178,9 +178,7 @@ func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStre
 	if usagePath != "" {
 		u := gjson.Get(payload, usagePath)
 		if event.Type == "message_delta" && usage != nil {
-			if _, valid := usage.observeCompactionUsage(u); !valid {
-				st.protocolFailure = "invalid Anthropic compaction usage counter"
-			}
+			usage.observeCompactionUsage(u)
 			st.compactionOnly = usage.isCompactionOnly()
 		}
 		st.usageSeen = st.usageSeen || anthropicUsageFieldsObserved(u)

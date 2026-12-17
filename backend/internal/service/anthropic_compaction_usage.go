@@ -25,8 +25,6 @@ func (u *ClaudeUsage) observeCompactionUsage(node gjson.Result) (snapshot, valid
 		return false, true
 	}
 	prior := u.compaction != nil
-	u.compaction = nil
-	u.compactionTopPending = false
 	hasCompaction := iterations.Get(`#(type=="compaction")`).Exists()
 	if !hasCompaction && !prior {
 		return false, true
@@ -72,12 +70,34 @@ func (u *ClaudeUsage) observeCompactionUsage(node gjson.Result) (snapshot, valid
 	if !valid {
 		return true, false
 	}
-	if !allMessages || messageTotal != top || len(parsed.messages) < 2 {
+	// Official SSE deltas may omit the top-level cache breakdown while the
+	// message iterations retain it. Recover only from a matching aggregate,
+	// never from message_start (which can describe a different step).
+	if allMessages && len(parsed.messages) > 0 {
+		parsed.top = restoreAnthropicMessageCacheBreakdown(node, top, messageTotal)
+	}
+	if !allMessages || messageTotal != parsed.top || len(parsed.messages) < 2 {
 		parsed.messages = nil
 	}
 	u.compaction = parsed
 	u.compactionTopPending = true
 	return true, true
+}
+
+func restoreAnthropicMessageCacheBreakdown(node gjson.Result, top, messages UsageTokens) UsageTokens {
+	if top.InputTokens != messages.InputTokens || top.OutputTokens != messages.OutputTokens ||
+		top.CacheReadTokens != messages.CacheReadTokens || top.CacheCreationTokens != messages.CacheCreationTokens {
+		return top
+	}
+	a, b := node.Get("cache_creation.ephemeral_5m_input_tokens"), node.Get("cache_creation.ephemeral_1h_input_tokens")
+	// An explicit top-level bucket always wins. Only borrow a split when it
+	// accounts for all writes and agrees with every explicit bucket.
+	if messages.CacheCreation5mTokens+messages.CacheCreation1hTokens != top.CacheCreationTokens ||
+		(a.Exists() && a.Type != gjson.Null && top.CacheCreation5mTokens != messages.CacheCreation5mTokens) ||
+		(b.Exists() && b.Type != gjson.Null && top.CacheCreation1hTokens != messages.CacheCreation1hTokens) {
+		return top
+	}
+	return messages
 }
 
 func readAnthropicIterationTokens(node gjson.Result) (UsageTokens, bool) {
@@ -106,16 +126,18 @@ func readAnthropicIterationTokens(node gjson.Result) (UsageTokens, bool) {
 		return UsageTokens{}, false
 	}
 	details := tokens.CacheCreation5mTokens + tokens.CacheCreation1hTokens
-	if tokens.CacheCreationTokens == 0 {
+	if aggregate := node.Get("cache_creation_input_tokens"); !aggregate.Exists() || aggregate.Type == gjson.Null {
 		tokens.CacheCreationTokens = details
 	}
 	return tokens, validAnthropicIterationTotals(tokens) && details <= tokens.CacheCreationTokens
 }
 
 func validAnthropicIterationTotals(tokens UsageTokens) bool {
+	// usage_logs persists these buckets as PostgreSQL INTEGERs, and some
+	// downstream queries sum them as INTEGER before casting.
 	total := 0
 	for _, n := range [...]int{tokens.InputTokens, tokens.OutputTokens, tokens.CacheReadTokens, tokens.CacheCreationTokens} {
-		if n < 0 || n > math.MaxInt-total {
+		if n < 0 || n > math.MaxInt32-total {
 			return false
 		}
 		total += n
@@ -124,23 +146,28 @@ func validAnthropicIterationTotals(tokens UsageTokens) bool {
 }
 
 func addAnthropicIterationTokens(total *UsageTokens, step UsageTokens) bool {
+	next := *total
 	for _, field := range [...]struct {
 		dst *int
 		n   int
 	}{
-		{&total.InputTokens, step.InputTokens},
-		{&total.OutputTokens, step.OutputTokens},
-		{&total.CacheReadTokens, step.CacheReadTokens},
-		{&total.CacheCreationTokens, step.CacheCreationTokens},
-		{&total.CacheCreation5mTokens, step.CacheCreation5mTokens},
-		{&total.CacheCreation1hTokens, step.CacheCreation1hTokens},
+		{&next.InputTokens, step.InputTokens},
+		{&next.OutputTokens, step.OutputTokens},
+		{&next.CacheReadTokens, step.CacheReadTokens},
+		{&next.CacheCreationTokens, step.CacheCreationTokens},
+		{&next.CacheCreation5mTokens, step.CacheCreation5mTokens},
+		{&next.CacheCreation1hTokens, step.CacheCreation1hTokens},
 	} {
-		if field.n > math.MaxInt-*field.dst {
+		if field.n < 0 || *field.dst < 0 || field.n > math.MaxInt-*field.dst {
 			return false
 		}
 		*field.dst += field.n
 	}
-	return validAnthropicIterationTotals(*total)
+	if !validAnthropicIterationTotals(next) {
+		return false
+	}
+	*total = next
+	return true
 }
 
 func (u *ClaudeUsage) isCompactionOnly() bool {
@@ -153,6 +180,23 @@ func (u *ClaudeUsage) useCompactionBillingTop() {
 	}
 	u.compactionTopPending = false
 	u.setBillingTokenBuckets(u.compaction.top)
+}
+
+func (u *ClaudeUsage) applyCompactionCacheTTLPolicy(apply func(*ClaudeUsage) bool) bool {
+	if u.compaction == nil || len(u.compaction.compactions) == 0 {
+		return false
+	}
+	adjusted := *u.compaction
+	adjusted.compactions = append([]UsageTokens(nil), adjusted.compactions...)
+	changed := false
+	for i, step := range adjusted.compactions {
+		var buckets ClaudeUsage
+		buckets.setBillingTokenBuckets(step)
+		changed = apply(&buckets) || changed
+		adjusted.compactions[i] = buckets.billingUsageTokens()
+	}
+	u.compaction = &adjusted
+	return changed
 }
 
 func (u *ClaudeUsage) setBillingTokenBuckets(tokens UsageTokens) {

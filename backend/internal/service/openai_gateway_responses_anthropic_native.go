@@ -169,9 +169,9 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 	var finalResp *apicompat.AnthropicResponse
 	var usage ClaudeUsage
 	resultWithUsage := func() *OpenAIForwardResult {
-		billingUsage, billingSteps := claudeUsageForOpenAIBilling(&usage)
+		billingUsage, billingSteps, compactionTop := claudeUsageForOpenAIBilling(&usage)
 		result := &OpenAIForwardResult{RequestID: requestID, UpstreamHeaders: resp.Header,
-			Usage: billingUsage, TurnUsages: billingSteps, UsageUnavailable: !streamStatus.usageSeen, Model: originalModel, BillingModel: billingModel,
+			Usage: billingUsage, TurnUsages: billingSteps, anthropicCompactionTop: compactionTop, UsageUnavailable: !streamStatus.usageSeen, Model: originalModel, BillingModel: billingModel,
 			UpstreamModel: upstreamModel, UpstreamEndpoint: "/v1/messages", ReasoningEffort: reasoningEffort,
 			Stream: false, ClientDisconnect: streamStatus.clientDisconnected, Duration: time.Since(startTime)}
 		applyObservedUpstreamResponseModel(c, result)
@@ -270,20 +270,21 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 		c.JSON(http.StatusOK, responsesResp)
 	}
 
-	billingUsage, billingSteps := claudeUsageForOpenAIBilling(&usage)
+	billingUsage, billingSteps, compactionTop := claudeUsageForOpenAIBilling(&usage)
 	result := &OpenAIForwardResult{
-		RequestID:        requestID,
-		UpstreamHeaders:  resp.Header,
-		Usage:            billingUsage,
-		TurnUsages:       billingSteps,
-		UsageUnavailable: !streamStatus.usageSeen,
-		Model:            originalModel,
-		BillingModel:     billingModel,
-		UpstreamModel:    upstreamModel,
-		UpstreamEndpoint: "/v1/messages",
-		ReasoningEffort:  reasoningEffort,
-		Stream:           false,
-		Duration:         time.Since(startTime),
+		RequestID:              requestID,
+		UpstreamHeaders:        resp.Header,
+		Usage:                  billingUsage,
+		TurnUsages:             billingSteps,
+		anthropicCompactionTop: compactionTop,
+		UsageUnavailable:       !streamStatus.usageSeen,
+		Model:                  originalModel,
+		BillingModel:           billingModel,
+		UpstreamModel:          upstreamModel,
+		UpstreamEndpoint:       "/v1/messages",
+		ReasoningEffort:        reasoningEffort,
+		Stream:                 false,
+		Duration:               time.Since(startTime),
 	}
 	applyObservedUpstreamResponseModel(c, result)
 	if err := anthropicBufferedWriteFailure(c, streamStatus, renderErrorsBefore); err != nil {
@@ -333,22 +334,23 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 	defer streamStatus.stop()
 
 	resultWithUsage := func() *OpenAIForwardResult {
-		billingUsage, billingSteps := claudeUsageForOpenAIBilling(&usage)
+		billingUsage, billingSteps, compactionTop := claudeUsageForOpenAIBilling(&usage)
 		result := &OpenAIForwardResult{
-			RequestID:        requestID,
-			UpstreamHeaders:  resp.Header,
-			Usage:            billingUsage,
-			TurnUsages:       billingSteps,
-			UsageUnavailable: !streamStatus.usageSeen,
-			Model:            originalModel,
-			BillingModel:     billingModel,
-			UpstreamModel:    upstreamModel,
-			UpstreamEndpoint: "/v1/messages",
-			ReasoningEffort:  reasoningEffort,
-			Stream:           true,
-			Duration:         time.Since(startTime),
-			FirstTokenMs:     firstTokenMs,
-			ClientDisconnect: streamStatus.clientDisconnected,
+			RequestID:              requestID,
+			UpstreamHeaders:        resp.Header,
+			Usage:                  billingUsage,
+			TurnUsages:             billingSteps,
+			anthropicCompactionTop: compactionTop,
+			UsageUnavailable:       !streamStatus.usageSeen,
+			Model:                  originalModel,
+			BillingModel:           billingModel,
+			UpstreamModel:          upstreamModel,
+			UpstreamEndpoint:       "/v1/messages",
+			ReasoningEffort:        reasoningEffort,
+			Stream:                 true,
+			Duration:               time.Since(startTime),
+			FirstTokenMs:           firstTokenMs,
+			ClientDisconnect:       streamStatus.clientDisconnected,
 		}
 		applyObservedUpstreamResponseModel(c, result)
 		return result
