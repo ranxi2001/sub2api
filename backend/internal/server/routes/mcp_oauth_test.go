@@ -398,7 +398,12 @@ func TestMCPOAuthHTTPFlowDiscoveryConsentRefreshAndRevocation(t *testing.T) {
 	require.Equal(t, f.server.URL, endpoints["issuer"])
 	require.Equal(t, f.server.URL+"/oauth/mcp/authorize", endpoints["authorization_endpoint"])
 	require.Equal(t, f.server.URL+"/api/v1/mcp/oauth/token", endpoints["token_endpoint"])
-	unauthorized := f.request(t, http.MethodPost, "/api/v1/mcp", "", "application/json", []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), true)
+	// A spoofed Host is refused before token validation; the challenge is
+	// only issued on the configured MCP_PUBLIC_URL host.
+	spoofed := f.request(t, http.MethodPost, "/api/v1/mcp", "", "application/json", []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), true)
+	require.Equal(t, http.StatusForbidden, spoofed.status)
+	require.Contains(t, string(spoofed.body), "MCP_HOST_DENIED")
+	unauthorized := f.request(t, http.MethodPost, "/api/v1/mcp", "", "application/json", []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), false)
 	require.Equal(t, http.StatusUnauthorized, unauthorized.status)
 	require.Contains(t, unauthorized.header.Get("WWW-Authenticate"), f.server.URL+"/.well-known/oauth-protected-resource/api/v1/mcp")
 	require.NotContains(t, unauthorized.header.Get("WWW-Authenticate"), "attacker.example")

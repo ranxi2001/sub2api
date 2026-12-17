@@ -42,6 +42,15 @@ func Authenticate(tokens TokenAuthenticator, allowedOrigins []string, resourceUR
 			middleware.AbortWithError(c, http.StatusServiceUnavailable, "MCP_OAUTH_NOT_CONFIGURED", "MCP public URL is invalid")
 			return
 		}
+		// DNS-rebinding guard anchored to operator configuration: only the
+		// MCP_PUBLIC_URL host may reach the transport. The SDK's own localhost
+		// protection cannot express this allowlist and rejects every public
+		// Host behind a loopback reverse proxy, so NewHandler disables it and
+		// this exact check replaces it.
+		if !strings.EqualFold(c.Request.Host, u.Host) {
+			middleware.AbortWithError(c, http.StatusForbidden, "MCP_HOST_DENIED", "Host is not allowed for MCP")
+			return
+		}
 		challenge := fmt.Sprintf(`Bearer resource_metadata="%s://%s/.well-known/oauth-protected-resource/api/v1/mcp", scope="mcp"`, u.Scheme, u.Host)
 		if !originAllowed(c.Request, allowedOrigins) {
 			middleware.AbortWithError(c, http.StatusForbidden, "MCP_ORIGIN_DENIED", "Origin is not allowed for MCP")
