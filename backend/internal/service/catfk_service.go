@@ -75,7 +75,11 @@ func (service *CatfkService) Products(ctx context.Context) ([]CatfkProduct, erro
 		if r.Err != nil {
 			return nil, r.Err
 		}
-		return r.Val.([]CatfkProduct), nil
+		items, ok := r.Val.([]CatfkProduct)
+		if !ok {
+			return nil, errCatfkUpstream
+		}
+		return items, nil
 	}
 }
 

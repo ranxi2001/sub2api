@@ -31,7 +31,7 @@ func (s *CatfkService) alipayCheckoutQR(ctx context.Context, payment *CatfkPayme
 	client := &http.Client{Transport: s.client.Transport, Jar: jar, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		// Only follow the cashier's GET navigation. Never replay the signed POST.
 		if len(via) > 4 || r.Method != http.MethodGet || via[0].Method != http.MethodPost ||
-			!(catfkHTTPS(r.URL, "unitradeprod.alipay.com") || catfkHTTPS(r.URL, "excashier.alipay.com")) {
+			(!catfkHTTPS(r.URL, "unitradeprod.alipay.com") && !catfkHTTPS(r.URL, "excashier.alipay.com")) {
 			return http.ErrUseLastResponse
 		}
 		return nil
