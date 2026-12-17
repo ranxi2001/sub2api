@@ -48,7 +48,7 @@ func (s *GatewayService) ForwardAsResponses(
 		return nil, err
 	}
 
-	normalizedBody, normalized, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
+	normalizedBody, normalized, err := normalizeResponsesLegacyIngress(body, legacyResponsesIngressOptions{})
 	if err != nil {
 		return nil, err
 	}

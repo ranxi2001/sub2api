@@ -45,7 +45,8 @@ func TestResponsesToChatCompletions_RefusalPreserved(t *testing.T) {
 
 	msg := chatMessageJSON(t, chat)
 	require.Equal(t, refusalText, msg["refusal"])
-	require.NotContains(t, msg, "content")
+	require.Contains(t, msg, "content")
+	require.Nil(t, msg["content"])
 	require.Equal(t, "stop", chat.Choices[0].FinishReason)
 }
 

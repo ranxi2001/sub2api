@@ -301,6 +301,6 @@ func TestCanonicalRequestedReasoningEffortWithFields(t *testing.T) {
 }
 
 func TestNormalizeOpenAIResponsesLegacyIngressValidatedNonObjectRoot(t *testing.T) {
-	_, _, err := normalizeOpenAIResponsesLegacyIngressValidated(nil, []byte(`[]`), true)
+	_, _, err := normalizeResponsesLegacyIngressValidated([]byte(`[]`), true, legacyResponsesIngressOptions{})
 	require.Error(t, err)
 }
