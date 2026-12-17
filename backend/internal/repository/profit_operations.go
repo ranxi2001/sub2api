@@ -279,7 +279,7 @@ const profitOperationsBase = `WITH ` + profitOperationsCohort + `, event_rows AS
  CASE WHEN stream AND first_token_ms>0 AND (actual_cost>0 OR total_cost>0 OR account_stats_cost>0 OR input_tokens>0 OR output_tokens>0 OR cache_read_tokens>0 OR cache_creation_tokens>0) THEN first_token_ms END AS ttft,
  CASE WHEN duration_ms>0 AND (actual_cost>0 OR total_cost>0 OR account_stats_cost>0 OR input_tokens>0 OR output_tokens>0 OR cache_read_tokens>0 OR cache_creation_tokens>0) THEN duration_ms END AS measured_duration
  FROM scoped
-), priced AS (
+), priced AS MATERIALIZED (
  -- Bound channels do not take a per-request bill. Their report cost is the
  -- wallet snapshot stored for this exact window. Today's card is only a
  -- fallback when that window is the Asia/Shanghai consumption day. Unbound
@@ -334,7 +334,9 @@ var profitOperationsAggregate = `count(*) AS requests,
  percentile_cont(.95) WITHIN GROUP(ORDER BY ttft) AS p95_ms,
  percentile_cont(.9) WITHIN GROUP(ORDER BY measured_duration) AS duration_p90_ms,
  max(created_at) AS latest_sample_at,min(config_updated_at) AS oldest_config_updated_at,max(config_updated_at) AS latest_config_updated_at,
- jsonb_agg(DISTINCT cost_basis) AS cost_bases` + queueInclusiveOperationsAggregate("measured_duration")
+ jsonb_agg(DISTINCT cost_basis) AS cost_bases,
+ count(*) FILTER(WHERE attribution='historical_channel') AS historical_channel_requests,
+ count(*) FILTER(WHERE has_procurement_snapshot AND multiplier IS NOT NULL) AS historical_multiplier_requests` + queueInclusiveOperationsAggregate("measured_duration")
 
 func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.UpstreamOperationsFilter) (*service.ProfitOperationsSnapshot, error) {
 	if err := service.NormalizeProfitOperationsFilter(&f); err != nil {
@@ -345,6 +347,11 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Day windows scan millions of usage rows; default work_mem (4MB) spills
+	// percentile/group sorts to disk. Local to this read-only tx only.
+	if _, err := tx.ExecContext(ctx, `SET LOCAL work_mem = '256MB'`); err != nil {
+		return nil, err
+	}
 	if f.AccountUsage {
 		return readAccountUsageProfit(ctx, tx, f)
 	}
@@ -431,7 +438,7 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
  'catalog',COALESCE((SELECT jsonb_agg(to_jsonb(g)) FROM (SELECT key AS key,COALESCE(NULLIF(max(channel_name),''),key) AS name,max(channel_id) AS channel_id,max(channel_code) AS channel_code,max(channel_remark) AS channel_remark,max(channel_revision) AS channel_revision,max(assignment) AS assignment,count(*) AS accounts FROM cohort c WHERE NOT deleted AND ($6::bigint=0 OR EXISTS(SELECT 1 FROM account_groups ag WHERE ag.account_id=c.id AND ag.group_id=$6)) GROUP BY key ORDER BY key LIMIT $9 OFFSET $10)g),'[]'::jsonb),
  'capacity',(SELECT jsonb_build_object('accounts',count(*),'schedulable',count(*) FILTER(WHERE schedulable AND status='active'),'configured_concurrency',COALESCE(sum(concurrency),0)) FROM cohort c WHERE NOT deleted AND ($6::bigint=0 OR EXISTS(SELECT 1 FROM account_groups ag WHERE ag.account_id=c.id AND ag.group_id=$6))),
  'catalog_total',(SELECT count(DISTINCT key) FROM cohort c WHERE NOT deleted AND ($6::bigint=0 OR EXISTS(SELECT 1 FROM account_groups ag WHERE ag.account_id=c.id AND ag.group_id=$6))),
- 'account_details_limit',100,'historical_upstream_snapshot_requests',(SELECT count(*) FROM priced WHERE attribution='historical_channel'),'historical_cost_multiplier_snapshot_requests',(SELECT count(*) FROM priced WHERE has_procurement_snapshot AND multiplier IS NOT NULL),
+ 'account_details_limit',100,'historical_upstream_snapshot_requests',(SELECT historical_channel_requests FROM summary),'historical_cost_multiplier_snapshot_requests',(SELECT historical_multiplier_requests FROM summary),
  'wallet_synced_at',(SELECT to_jsonb(max(observed_at)) FROM provider_spend_snapshots WHERE window_from=$1 AND window_until=$2 AND amount IS NOT NULL),
  'cost_formula','request procurement estimate: persisted usage_logs.total_cost * captured procurement multiplier once; unknown gateway snapshots stay unknown; legacy estimate: total_cost * current extra.cost_multiplier (default 0.1); bound channel wallet accounting is unchanged and never split across requests',
  'income_source','persisted usage_logs.actual_cost; subscription usage valuation, not cash receipts; no guarantee of debit in simple mode',
