@@ -3084,6 +3084,99 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_image_generation_bridge')
   })
 
+  it('hydrates and submits Codex video_read bridge modes for direct OpenAI OAuth accounts', async () => {
+    const account = buildAccount()
+    account.type = 'oauth'
+    account.extra = {
+      codex_video_read_bridge_enabled: true,
+      openai: { codex_video_read_bridge: false, keep_me: 'ok' }
+    }
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+
+    const wrapper = mountModal(account)
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridge')
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeBadgeEnabled')
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadFramesOnly')
+    const audio = wrapper.get('[data-testid="edit-codex-video-read-audio"]')
+    expect(audio.attributes('aria-checked')).toBe('false')
+
+    await wrapper.get('[data-testid="edit-codex-video-read-bridge-select"]').setValue('disabled')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_bridge).toBe(false)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge_enabled')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.openai).toEqual({ keep_me: 'ok' })
+
+    updateAccountMock.mockClear()
+    await wrapper.get('[data-testid="edit-codex-video-read-bridge-select"]').setValue('enabled')
+    await audio.trigger('click')
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadWithAudio')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_bridge).toBe(true)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_audio).toBe(true)
+
+    updateAccountMock.mockClear()
+    await wrapper.get('[data-testid="edit-codex-video-read-bridge-select"]').setValue('inherit')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge_enabled')
+  })
+
+  it('video_read preserves the inherited account mode when turning off original audio', async () => {
+    const account = { ...buildAccount(), type: 'oauth', extra: { codex_video_read_audio: true } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="edit-codex-video-read-audio"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeBadgeInherit')
+    await toggle.trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const extra = updateAccountMock.mock.calls[0]?.[1]?.extra
+    expect(extra?.codex_video_read_audio).toBe(false)
+    expect(extra).not.toHaveProperty('codex_video_read_bridge')
+    wrapper.unmount()
+  })
+
+  it.each([
+    { extra: { openai_connections_managed: true } },
+    { extra: { openai_passthrough: true } },
+    { extra: { openai_prism_browser: true } },
+    { extra: { openai_excel_bps: true } },
+    { extra: { openai_siwc: true } },
+    { credentials: { auth_mode: 'agentIdentity' } },
+    { credentials: { openai_auth_mode: 'personalAccessToken' } }
+  ])('video_read hides both settings for non-direct routes %o', (overrides) => {
+    const wrapper = mountModal({ ...buildAccount(), type: 'oauth', ...overrides })
+    expect(wrapper.find('[data-testid="edit-codex-video-read-bridge-select"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="edit-codex-video-read-audio"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('hides Codex video_read bridge control for setup-token, apikey, and spark shadow accounts', () => {
+    const setupTokenWrapper = mountModal(buildOpenAISetupTokenAccount())
+    expect(setupTokenWrapper.find('[data-testid="edit-codex-video-read-bridge-select"]').exists()).toBe(false)
+    setupTokenWrapper.unmount()
+
+    const apiKeyAccount = buildAccount()
+    apiKeyAccount.type = 'apikey'
+    const apiKeyWrapper = mountModal(apiKeyAccount)
+    expect(apiKeyWrapper.find('[data-testid="edit-codex-video-read-bridge-select"]').exists()).toBe(false)
+    apiKeyWrapper.unmount()
+
+    const shadowAccount = buildAccount()
+    shadowAccount.type = 'oauth'
+    shadowAccount.parent_account_id = 99
+    const shadowWrapper = mountModal(shadowAccount)
+    expect(shadowWrapper.find('[data-testid="edit-codex-video-read-bridge-select"]').exists()).toBe(false)
+    shadowWrapper.unmount()
+  })
+
   it('setup-token account can select and submit OAuth WS mode', async () => {
     const account = buildOpenAISetupTokenAccount()
     updateAccountMock.mockReset()
