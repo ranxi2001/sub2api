@@ -22,6 +22,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/mihomo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/sysutil"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -198,9 +199,32 @@ func runSetupServer() {
 		Protocols:         protocols,
 	}
 
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	termination, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := serveUntilStop(termination, server.ListenAndServe, sysutil.RestartRequests()); err != nil {
 		log.Fatalf("Failed to start setup server: %v", err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		log.Printf("Setup server shutdown: %v", err)
+	}
+}
+
+// The setup wizard and admin updater ask the supervisor to restart us.
+// Use the same shutdown path as SIGTERM so defers and billing cleanup run.
+func serveUntilStop(termination context.Context, serve func() error, restart <-chan struct{}) error {
+	stopped := make(chan error, 1)
+	go func() { stopped <- serve() }()
+	select {
+	case <-termination.Done():
+	case <-restart:
+	case err := <-stopped:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	}
+	return nil
 }
 
 func runMainServer() {
@@ -226,6 +250,9 @@ func runMainServer() {
 	if err != nil {
 		log.Fatalf("Failed to initialize application: %v", err)
 	}
+	// A second signal during shutdown should not interrupt billing cleanup.
+	termination, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 	defer app.Cleanup()
 	if err := bepusdt.Resume(); err != nil {
 		log.Printf("Built-in BEpusdt unavailable: %v", err)
@@ -249,19 +276,10 @@ func runMainServer() {
 	defer stopTrafficControl()
 	app.Lifecycle.WatchTrafficControl(trafficCtx, setup.GetDataDir())
 
-	// 启动服务器
-	go func() {
-		if err := app.Server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("Failed to start server: %v", err)
-		}
-	}()
-
 	log.Printf("Server started on %s", app.Server.Addr)
-
-	// 等待中断信号
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	if err := serveUntilStop(termination, app.Server.ListenAndServe, sysutil.RestartRequests()); err != nil {
+		log.Fatalf("Failed to start server: %v", err)
+	}
 
 	log.Println("Shutting down server...")
 
