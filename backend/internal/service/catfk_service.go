@@ -4,7 +4,10 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -14,10 +17,26 @@ type CatfkService struct {
 	settings *SettingService
 	redeem   *RedeemService
 	client   *http.Client
+	catalog  atomic.Pointer[catfkCatalog]
+	refresh  singleflight.Group
 }
 
 func NewCatfkService(settings *SettingService, redeem *RedeemService) *CatfkService {
 	return &CatfkService{settings: settings, redeem: redeem, client: newCatfkClient()}
+}
+
+type catfkCatalog struct {
+	shopURL string
+	items   []CatfkProduct
+	expires time.Time
+}
+
+func (s *CatfkService) cachedProducts(shopURL string) ([]CatfkProduct, bool) {
+	entry := s.catalog.Load()
+	if entry == nil || entry.shopURL != shopURL || !time.Now().Before(entry.expires) {
+		return nil, false
+	}
+	return entry.items, true
 }
 
 type CatfkOrder struct {
@@ -33,7 +52,35 @@ func (service *CatfkService) Products(ctx context.Context) ([]CatfkProduct, erro
 	if err != nil {
 		return nil, err
 	}
-	return shop.products(ctx)
+	if items, ok := service.cachedProducts(shop.url); ok {
+		return items, nil
+	}
+	result := service.refresh.DoChan(shop.url, func() (any, error) {
+		if items, ok := service.cachedProducts(shop.url); ok {
+			return items, nil
+		}
+		// A visitor navigating away must not cancel the shared catalog refresh.
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		items, err := shop.products(loadCtx)
+		if err == nil {
+			service.catalog.Store(&catfkCatalog{shopURL: shop.url, items: items, expires: time.Now().Add(time.Minute)})
+		}
+		return items, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-result:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		items, ok := r.Val.([]CatfkProduct)
+		if !ok {
+			return nil, errCatfkUpstream
+		}
+		return items, nil
+	}
 }
 
 func (service *CatfkService) Create(ctx context.Context, userID int64, key string, quantity int) (*CatfkPayment, error) {
@@ -87,6 +134,9 @@ func (service *CatfkService) Create(ctx context.Context, userID int64, key strin
 		if err != nil || existing.Status != "pending" || existing.goodsKey != key || existing.quantity != quantity {
 			return nil, errCatfkUpstream
 		}
+	}
+	if payment.QRCode == "" {
+		payment.QRCode = service.alipayCheckoutQR(ctx, &payment)
 	}
 	return &payment, nil
 }
