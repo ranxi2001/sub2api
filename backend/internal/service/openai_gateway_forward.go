@@ -1675,6 +1675,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// Handle error response
 		if resp.StatusCode >= 400 {
 			respBody, errorBodyComplete := s.readUpstreamErrorBodyWithIntegrity(resp)
+			respBody = guardIncompleteWallet403(account, resp.StatusCode, respBody, errorBodyComplete)
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
@@ -1722,7 +1723,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					return nil, failure
 				}
 			}
-			quotaRejected := errorBodyComplete && openAIAgentQuotaFailoverAllowed(ctx, resp.StatusCode, respBody)
+			quotaRejected := errorBodyComplete && openAIAgentQuotaFailoverAllowed(ctx, account, resp.StatusCode, respBody)
 			if openAIAgentRecoveryPreservesHistory(ctx) && !quotaRejected {
 				return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
 			}

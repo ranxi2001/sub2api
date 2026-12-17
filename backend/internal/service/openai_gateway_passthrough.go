@@ -455,6 +455,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			// Peek only to identify an invalid task. Restore the body so the existing
 			// passthrough error handling sees the same response after recovery fails.
 			probeBody, completeErrorBody := s.readUpstreamErrorBodyWithIntegrity(resp)
+			probeBody = guardIncompleteWallet403(account, resp.StatusCode, probeBody, completeErrorBody)
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
 			if account.IsCopilotSDKEnabled() {
@@ -937,6 +938,9 @@ func shouldFailoverOpenAIPassthroughResponse(account *Account, statusCode int, r
 		return true
 	}
 	if isOpenAIRequestBodyTooLargeError(statusCode, "", responseBody) {
+		return true
+	}
+	if isOpenAIWallet403(account, statusCode, responseBody) {
 		return true
 	}
 	// A definite missing model cools only this account/model pair. Let the
