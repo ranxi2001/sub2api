@@ -17,6 +17,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	servermiddleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -1135,8 +1136,6 @@ func TestGatewayVideoReadCompositePoolNarrowsToOpenAIOAuth(t *testing.T) {
 		require.Equal(t, int64(202), call.accountID)
 	}
 
-	// When the video_read bridge is disabled, composite pool routing does NOT
-	// reject a non-OpenAI pool at composite admission for video_read narrowing.
 	deepseekAccount := service.Account{
 		ID:          211,
 		Name:        "deepseek-member",
@@ -1180,16 +1179,27 @@ func TestGatewayVideoReadCompositePoolNarrowsToOpenAIOAuth(t *testing.T) {
 		},
 	}
 	disabledComposite := newVideoRouteHarness(t, false, service.PlatformComposite, []service.Account{deepseekAccount, openCodeAccount})
-	wDisabled := httptest.NewRecorder()
-	disabledReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{
+	const payload = `{
 		"model": "shared-non-openai",
 		"tools": [{"type": "video_read", "execution": "server"}],
-		"input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}, {"type": "input_video_reference", "execution": "server", "file_id": "file-00112233445566778899aabb"}]}]
-	}`))
-	disabledReq.Header.Set("Content-Type", "application/json")
-	disabledReq.Header.Set("Authorization", "Bearer sk-video-alice")
-	disabledComposite.router.ServeHTTP(wDisabled, disabledReq)
-	require.NotContains(t, wDisabled.Body.String(), "has no OpenAI account in this composite group to support video_read")
+		"input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}, {"type": "input_video_reference", "execution": "server", "file_id": %q}]}]
+	}`
+	requestWithFile := func(fileID string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(fmt.Sprintf(payload, fileID)))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Authorization", "Bearer sk-video-alice")
+		disabledComposite.router.ServeHTTP(response, request)
+		return response
+	}
+	const incompatiblePool = "has no OpenAI account in this composite group to support video_read"
+	native := requestWithFile("file-00112233445566778899aabb")
+	require.NotContains(t, native.Body.String(), incompatiblePool)
+	before := len(disabledComposite.upstream.snapshot())
+	staged := requestWithFile("file-cvx-00112233445566778899aabbccddeeff")
+	require.Equal(t, http.StatusBadRequest, staged.Code)
+	require.Contains(t, gjson.GetBytes(staged.Body.Bytes(), "error.message").Str, incompatiblePool)
+	require.Len(t, disabledComposite.upstream.snapshot(), before)
 }
 
 func TestGatewayVideoReadAudioFailureNeverReplaysOnAnotherAccount(t *testing.T) {
