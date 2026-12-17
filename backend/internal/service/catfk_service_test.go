@@ -29,9 +29,6 @@ func TestCatfkShopBoundary(t *testing.T) {
 	for _, raw := range []string{"", "http://catfk.com/shop/Store", "https://catfk.com@localhost/shop/Store", "https://catfk.com.evil.test/shop/Store", "https://catfk.com:443/shop/Store", shop + "?next=bad", shop + "%2f..", shop + "/..", shop + "#fragment"} {
 		require.False(t, ValidCatfkShopURL(raw), raw)
 	}
-	menu := `[{"url":"https://catfk.com/shop/Store/Category/"},{"url":"md:help"}]`
-	require.JSONEq(t, `[{"url":"md:help"}]`, withoutCatfkEmbed(menu, shop))
-	require.Equal(t, menu, withoutCatfkEmbed(menu, ""))
 	client := newCatfkClient()
 	client.Transport = catfkTransport(func(request *http.Request) (*http.Response, error) {
 		require.Equal(t, "catfk.com", request.URL.Host)
@@ -70,7 +67,7 @@ func TestCatfkAvailability(t *testing.T) {
 			require.Equal(t, test.available, public.CatfkEnabled)
 			service := NewCatfkService(settings, nil)
 			if test.available {
-				require.JSONEq(t, `[{"url":"md:help"}]`, public.CustomMenuItems)
+				require.JSONEq(t, menu, public.CustomMenuItems)
 				shop, err := service.shop(ctx)
 				require.NoError(t, err)
 				require.Equal(t, shopURL, shop.url)
