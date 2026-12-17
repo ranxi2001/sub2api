@@ -519,6 +519,13 @@ func inflightBillingModelCandidates(ctx context.Context, deps inflightEstimateDe
 	return primary, fallbacks, upstreamInput
 }
 
+func inflightPricingAt(ctx context.Context) time.Time {
+	if ts := RequestPricingAtFromContext(ctx); !ts.IsZero() {
+		return ts
+	}
+	return timezone.Now()
+}
+
 func (d inflightEstimateDeps) baseRate(ctx context.Context, apiKey *APIKey) float64 {
 	rate := 1.0
 	if d.cfg != nil && d.cfg.Default.RateMultiplier > 0 {
@@ -627,6 +634,7 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 		}
 	}
 	useUnifiedTurnPricing := req.Turns > 1 || req.ExtraTurnBodyBytes > 0 || effectiveTier != "" || req.ReasoningEffort != ""
+	pricingAt := inflightPricingAt(ctx)
 	tokenCostForTurn := func(inTok, outTok int) float64 {
 		var baseCost float64
 		var pricing *ModelPricing
@@ -637,7 +645,7 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 			pricing, _ = d.billing.GetModelPricing(model)
 		}
 		if pricing != nil {
-			baseCost = (float64(inTok)*pricing.InputPricePerToken + float64(outTok)*pricing.OutputPricePerToken) * textRate
+			baseCost = (float64(inTok)*pricing.InputPricePerToken + float64(outTok)*pricing.OutputPricePerToken) * textRate * resolvedChannelTimeMultiplier(resolved, pricingAt)
 		}
 		if useUnifiedTurnPricing && d.billing != nil {
 			best := baseCost
@@ -648,6 +656,7 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 					Tokens:          UsageTokens{InputTokens: inTok, OutputTokens: outTok},
 					RequestCount:    1,
 					RateMultiplier:  textRate,
+					PricingAt:       pricingAt,
 					ServiceTier:     effectiveTier,
 					ReasoningEffort: effort,
 					Resolver:        d.resolver,
@@ -795,7 +804,8 @@ func (d inflightEstimateDeps) estimateBase(ctx context.Context, apiKey *APIKey, 
 		// 非计量请求（媒体状态查询、custom-voices 等）：无需预留，也不算「无法定价」。
 		return 0, true
 	}
-	textRate, imageRate := computePeakAwareMultipliers(apiKey, d.baseRate(ctx, apiKey), timezone.Now())
+	pricingAt := inflightPricingAt(ctx)
+	textRate, imageRate := computePeakAwareMultipliers(apiKey, d.baseRate(ctx, apiKey), pricingAt)
 	if textRate <= 0 && imageRate <= 0 {
 		// 免费分组：不计费，也无需预留。
 		return 0, true
