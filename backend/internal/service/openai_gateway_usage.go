@@ -961,7 +961,13 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 			return nil, err
 		}
 		if i == 0 && turnCost.BillingMode != "" && turnCost.BillingMode != string(BillingModeToken) {
-			bestTokens, bestTier := maxContextTurnUsageTokensAndTier(result.TurnUsages, tokens, serviceTier)
+			var bestTokens UsageTokens
+			bestTier := serviceTier
+			if result.anthropicCompactionTop != nil {
+				bestTokens = *result.anthropicCompactionTop
+			} else {
+				bestTokens, bestTier = maxContextTurnUsageTokensAndTier(result.TurnUsages, tokens, serviceTier)
+			}
 			return s.calculateOpenAIRecordUsageTokenCost(
 				ctx,
 				apiKey,

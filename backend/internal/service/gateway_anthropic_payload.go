@@ -197,6 +197,16 @@ func (o *anthropicPayloadObserver) observeNativeUsage(node gjson.Result, kind st
 		if !node.IsObject() {
 			o.observed.Invalid = true
 		} else {
+			if !stream || kind == "message_delta" {
+				if snapshot, valid := o.usage.observeCompactionUsage(node); snapshot {
+					// Do not inherit pre-compaction cache buckets or input from message_start.
+					o.observed = AnthropicPayloadUsage{Invalid: o.observed.Invalid || !valid}
+				} else if o.usage.compaction != nil {
+					return // Later deltas without iterations do not change a snapshot.
+				}
+			} else if o.usage.compaction != nil {
+				return
+			}
 			// Iterate fields so duplicate invalid-present values cannot hide
 			// behind a valid first value. Provider aliases are deliberately ignored.
 			node.ForEach(func(key, value gjson.Result) bool {

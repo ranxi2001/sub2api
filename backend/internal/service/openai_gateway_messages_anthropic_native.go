@@ -307,10 +307,13 @@ func (s *OpenAIGatewayService) handleNativeAnthropicBufferedResponse(
 	body = reverseToolNamesIfPresent(c, body)
 	c.Data(resp.StatusCode, contentType, body)
 
+	billingUsage, billingSteps, compactionTop := claudeUsageForOpenAIBilling(usage)
 	result := &OpenAIForwardResult{
 		RequestID:                   resp.Header.Get("x-request-id"),
 		UpstreamHeaders:             resp.Header,
-		Usage:                       claudeUsageToOpenAIUsage(usage),
+		Usage:                       billingUsage,
+		TurnUsages:                  billingSteps,
+		anthropicCompactionTop:      compactionTop,
 		UsageUnavailable:            !anthropicUsageFieldsObserved(gjson.GetBytes(body, "usage")),
 		Model:                       originalModel,
 		BillingModel:                billingModel,
@@ -549,6 +552,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				}
 				status.observe(&event, payload)
 				parseSSEUsagePassthrough(payload, usage)
+				status.compactionOnly = usage.isCompactionOnly()
 				if model := compositeClientModel(ctx, ""); model != "" && event.Type == "message_start" && gjson.Get(payload, "message.model").Exists() {
 					if rewritten, err := sjson.Set(payload, "message.model", model); err == nil {
 						var compact bytes.Buffer
@@ -712,10 +716,13 @@ func (s *OpenAIGatewayService) nativeAnthropicStreamResult(
 	if usage == nil {
 		usage = &ClaudeUsage{}
 	}
+	billingUsage, billingSteps, compactionTop := claudeUsageForOpenAIBilling(usage)
 	result := &OpenAIForwardResult{
 		RequestID:                   resp.Header.Get("x-request-id"),
 		UpstreamHeaders:             resp.Header,
-		Usage:                       claudeUsageToOpenAIUsage(usage),
+		Usage:                       billingUsage,
+		TurnUsages:                  billingSteps,
+		anthropicCompactionTop:      compactionTop,
 		UsageUnavailable:            usageUnavailable,
 		Model:                       originalModel,
 		BillingModel:                billingModel,
@@ -748,5 +755,39 @@ func claudeUsageToOpenAIUsage(u *ClaudeUsage) OpenAIUsage {
 		CacheCreation1hTokens:           u.CacheCreation1hTokens,
 		CacheReadInputTokens:            u.CacheReadInputTokens,
 		cacheCreationInputTokensPresent: u.cacheCreationInputTokensPresent,
+	}
+}
+
+// Reuse the OpenAI gateway's existing per-turn settlement for Anthropic-native
+// replies reached through that gateway. The forwarded payload stays untouched.
+func claudeUsageForOpenAIBilling(usage *ClaudeUsage) (OpenAIUsage, []OpenAIUsage, *UsageTokens) {
+	if usage == nil || usage.compaction == nil {
+		return claudeUsageToOpenAIUsage(usage), nil, nil
+	}
+	top := usage.compaction.top
+	return openAIUsageForAnthropicBillingTokens(usage.compactionBillingTotals()), openAIUsagesForAnthropicBillingSteps(usage.compactionBillingSteps()), &top
+}
+
+func openAIUsagesForAnthropicBillingSteps(steps []UsageTokens) []OpenAIUsage {
+	if len(steps) == 0 {
+		return nil
+	}
+	turns := make([]OpenAIUsage, 0, len(steps))
+	for _, step := range steps {
+		turns = append(turns, openAIUsageForAnthropicBillingTokens(step))
+	}
+	return turns
+}
+
+func openAIUsageForAnthropicBillingTokens(tokens UsageTokens) OpenAIUsage {
+	return OpenAIUsage{
+		InputTokens:                     tokens.InputTokens + tokens.CacheCreationTokens + tokens.CacheReadTokens,
+		OutputTokens:                    tokens.OutputTokens,
+		CacheCreationInputTokens:        tokens.CacheCreationTokens,
+		CacheCreation5mTokens:           tokens.CacheCreation5mTokens,
+		CacheCreation1hTokens:           tokens.CacheCreation1hTokens,
+		CacheReadInputTokens:            tokens.CacheReadTokens,
+		ImageOutputTokens:               tokens.ImageOutputTokens,
+		cacheCreationInputTokensPresent: true,
 	}
 }
