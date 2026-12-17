@@ -61,6 +61,10 @@ type Account struct {
 	Schedulable       bool
 	PerformancePaused bool
 
+	// Only scheduler metadata sets this hint. It must never authorize forwarding
+	// without rechecking the hydrated account and its actual workspace.
+	SchedulerCodexVideoReadEligible bool `json:",omitempty"`
+
 	RateLimitedAt    *time.Time
 	RateLimitResetAt *time.Time
 	OverloadUntil    *time.Time

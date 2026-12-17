@@ -329,7 +329,7 @@ func (s *OpenAIGatewayService) IsCodexVideoReadBridgeEnabledForAPIKey(ctx contex
 		}
 		for i := range accounts {
 			acc := &accounts[i]
-			if !acc.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead) {
+			if !acc.supportsOpenAIEndpointCapabilityForRequest(loadCtx, OpenAIEndpointCapabilityCodexVideoRead) {
 				continue
 			}
 			if s.IsOpenAIOAuthRoutedToPlugin(acc) {
@@ -444,7 +444,7 @@ func (s *OpenAIGatewayService) OpenAIVideoReadLacksCompatibleCredential(ctx cont
 	}
 	for i := range accounts {
 		acc := &accounts[i]
-		if !acc.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead) {
+		if !acc.supportsOpenAIEndpointCapabilityForRequest(ctx, OpenAIEndpointCapabilityCodexVideoRead) {
 			continue
 		}
 		if s.IsOpenAIOAuthRoutedToPlugin(acc) || !s.IsCodexVideoReadBridgeEnabled(ctx, acc, apiKey) {
@@ -472,7 +472,7 @@ func (s *OpenAIGatewayService) OpenAIVideoReadSparkModelUnsupported(ctx context.
 	sparkModel := ""
 	for i := range accounts {
 		acc := &accounts[i]
-		if !acc.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead) {
+		if !acc.supportsOpenAIEndpointCapabilityForRequest(ctx, OpenAIEndpointCapabilityCodexVideoRead) {
 			continue
 		}
 		if s.IsOpenAIOAuthRoutedToPlugin(acc) || !s.IsCodexVideoReadBridgeEnabled(ctx, acc, apiKey) {
@@ -1790,7 +1790,7 @@ func (s *OpenAIGatewayService) IsDedicatedCodexVideoGroup(ctx context.Context, k
 		if account.Type == AccountTypeAPIKey || account.HasManagedOpenAIConnections() {
 			return false
 		}
-		if account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead) &&
+		if account.supportsOpenAIEndpointCapabilityForRequest(ctx, OpenAIEndpointCapabilityCodexVideoRead) &&
 			!s.IsOpenAIOAuthRoutedToPlugin(account) && s.IsCodexVideoReadBridgeEnabled(ctx, account, key) {
 			eligible = true
 		}

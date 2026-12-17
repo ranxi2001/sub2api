@@ -430,13 +430,13 @@ func testCodexVideoReadFullLoop(t *testing.T, mode string) {
 		samples[i] = int16(i%300 - 150)
 	}
 	var clip bytes.Buffer
-	clip.WriteString("RIFF")
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, []byte("RIFF")))
 	require.NoError(t, binary.Write(&clip, binary.LittleEndian, uint32(36+len(samples)*2)))
-	clip.WriteString("WAVEfmt ")
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, []byte("WAVEfmt ")))
 	for _, field := range []any{uint32(16), uint16(1), uint16(1), uint32(24000), uint32(48000), uint16(2), uint16(16)} {
 		require.NoError(t, binary.Write(&clip, binary.LittleEndian, field))
 	}
-	clip.WriteString("data")
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, []byte("data")))
 	require.NoError(t, binary.Write(&clip, binary.LittleEndian, uint32(len(samples)*2)))
 	require.NoError(t, binary.Write(&clip, binary.LittleEndian, samples))
 	wav := base64.StdEncoding.EncodeToString(clip.Bytes())
@@ -525,18 +525,11 @@ func testCodexVideoReadFullLoop(t *testing.T, mode string) {
 					Body:       io.NopCloser(strings.NewReader("")),
 				}, nil
 			case "tools/call":
-				mcpResp := map[string]any{
-					"jsonrpc": "2.0",
-					"id":      1,
-					"result": map[string]any{
-						"isError": false,
-						"content": []map[string]any{
-							{"type": "text", "text": "Frame at 0.00s:"},
-							{"type": "image", "mimeType": "image/png", "data": testVideoFrameBase64},
-							{"type": "text", "text": "Frame at 1.00s:"},
-							{"type": "image", "mimeType": "image/png", "data": testVideoFrameBase64},
-						},
-					},
+				content := []map[string]any{
+					{"type": "text", "text": "Frame at 0.00s:"},
+					{"type": "image", "mimeType": "image/png", "data": testVideoFrameBase64},
+					{"type": "text", "text": "Frame at 1.00s:"},
+					{"type": "image", "mimeType": "image/png", "data": testVideoFrameBase64},
 				}
 				args := gjson.GetBytes(body, "params.arguments.modalities")
 				if mode != "frames" {
@@ -545,12 +538,16 @@ func testCodexVideoReadFullLoop(t *testing.T, mode string) {
 					require.JSONEq(t, `["frames"]`, args.Raw)
 				}
 				if mode == "audio" {
-					mcpResult := mcpResp["result"].(map[string]any)
-					mcpResult["content"] = append(mcpResult["content"].([]map[string]any), map[string]any{
+					content = append(content, map[string]any{
 						"type": "audio", "mimeType": "audio/wav", "data": wav,
 					})
 				}
-				raw, _ := json.Marshal(mcpResp)
+				raw, err := json.Marshal(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      1,
+					"result":  map[string]any{"isError": false, "content": content},
+				})
+				require.NoError(t, err)
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Header:     http.Header{"Content-Type": []string{"application/json"}},

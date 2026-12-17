@@ -1732,7 +1732,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					reqLog.Warn("openai.upstream_failover_switching", failoverSwitchFields...)
 					continue
 				}
-				if !service.IsOpenAITurnAdmissionError(err) && !(videoRead && shouldSkipOpenAIAccountFailureReport(c, err)) {
+				if !service.IsOpenAITurnAdmissionError(err) && (!videoRead || !shouldSkipOpenAIAccountFailureReport(c, err)) {
 					h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, result), false, nil, err)
 				}
 				upstreamErrorAlreadyCommunicated := openAIForwardErrorAlreadyCommunicated(c, writerSizeBeforeForward, err)
