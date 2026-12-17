@@ -4,11 +4,12 @@ import CatfkRechargeView from '../CatfkRechargeView.vue'
 
 const api = vi.hoisted(() => ({ products: vi.fn(), create: vi.fn(), check: vi.fn() }))
 const refreshUser = vi.hoisted(() => vi.fn())
+const renderQR = vi.hoisted(() => vi.fn())
 vi.mock('@/api/catfk', () => ({ catfk: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 42 }, refreshUser }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, args?: { amount?: string }) => args?.amount || key }) }))
-vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,fixture' } }))
+vi.mock('qrcode', () => ({ default: { toDataURL: renderQR } }))
 
 let view: ReturnType<typeof mount>
 async function open() {
@@ -21,11 +22,12 @@ beforeEach(() => {
   vi.resetAllMocks()
   sessionStorage.clear()
   refreshUser.mockResolvedValue({})
+  renderQR.mockResolvedValue('data:image/png;base64,fixture')
   api.products.mockResolvedValue([
     { goods_key: 'key', name: 'Card', price: 9.9, minimum: 2, stock: 3 },
     { goods_key: 'sold', name: 'Sold', price: 1, minimum: 1, stock: 0 },
   ])
-  api.create.mockResolvedValue({ trade_no: 'trade', total_amount: 19.8, payurl: 'https://pay.example.org', qrcode: 'payment' })
+  api.create.mockResolvedValue({ trade_no: 'trade', total_amount: 19.8, payurl: 'https://pay.example.org', qrcode: 'https://qr.alipay.com/fixture' })
   api.check.mockResolvedValue({ status: 'pending' })
 })
 
@@ -50,6 +52,7 @@ describe('Catfk top-up', () => {
     await buy.trigger('click')
     await flushPromises()
     expect(api.create).toHaveBeenCalledWith('key', 2)
+    expect(renderQR).toHaveBeenCalledWith('https://qr.alipay.com/fixture', { width: 232 })
     expect(view.get('img').attributes('src')).toContain('data:image/png')
     expect(view.get('a').attributes('href')).toBe('https://pay.example.org')
     expect(sessionStorage.getItem('catfk:trade:42')).toBe('trade')
@@ -62,6 +65,18 @@ describe('Catfk top-up', () => {
     await vi.advanceTimersByTimeAsync(60000)
     expect(refreshUser).toHaveBeenCalledTimes(1)
     expect(api.check).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the same order and checkout link when the cashier supplies no QR code', async () => {
+    api.create.mockResolvedValue({ trade_no: 'trade', total_amount: 19.8, payurl: 'https://pay.example.org' })
+    await open()
+    await view.get('article button').trigger('click')
+    await flushPromises()
+    expect(renderQR).not.toHaveBeenCalled()
+    expect(view.find('img').exists()).toBe(false)
+    expect(view.get('a').attributes('href')).toBe('https://pay.example.org')
+    expect(api.check).toHaveBeenCalledWith('trade', false)
+    expect(api.create).toHaveBeenCalledTimes(1)
   })
 
   it('restores only the current account order and retries delivery without creating another order', async () => {
