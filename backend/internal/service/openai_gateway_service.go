@@ -950,7 +950,7 @@ func (s *OpenAIGatewayService) CloseOpenAIWSPool() {
 	}
 	if s != nil {
 		if store := s.VideoStore(); store != nil {
-		store.Stop()
+			store.Stop()
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -62,7 +63,20 @@ func TestResponsesAstraAudioBufferedSSEFailover(t *testing.T) {
 					require.Equal(t, want, ids, rec.Body.String())
 					for i, body := range bodies {
 						require.Equal(t, endpoint, urls[i])
-						require.JSONEq(t, tc.input, gjson.GetBytes(body, "input").Raw)
+						input := gjson.GetBytes(body, "input")
+						if kind == service.AccountTypeOAuth && !passthrough && tc.input == textOnly {
+							// Text-only Codex requests prepend the model default; audio payloads must not change.
+							items := input.Array()
+							require.Len(t, items, 2)
+							require.Equal(t, "message", items[0].Get("type").Str)
+							require.Equal(t, "developer", items[0].Get("role").Str)
+							require.Len(t, items[0].Get("content").Array(), 1)
+							require.Equal(t, "input_text", items[0].Get("content.0.type").Str)
+							require.Equal(t, strings.TrimSpace(openai.CodexBaseInstructionsForModel("gpt-6.3-astra")), items[0].Get("content.0.text").Str)
+							require.JSONEq(t, tc.input, "["+items[1].Raw+"]")
+						} else {
+							require.JSONEq(t, tc.input, input.Raw)
+						}
 					}
 					if tc.success {
 						require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
