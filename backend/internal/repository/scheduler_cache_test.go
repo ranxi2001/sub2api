@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
@@ -74,6 +75,65 @@ func TestSchedulerMetadataAccountKeepsOpenAISubscriptionIdentity(t *testing.T) {
 	require.Empty(t, metadata.GetCredential("chatgpt_account_id"))
 	require.Empty(t, metadata.GetCredential("email"))
 	require.Empty(t, metadata.GetCredential("access_token"))
+}
+
+func TestSchedulerMetadataAccountKeepsOpenAIVideoReadBridgeProjection(t *testing.T) {
+	account := service.Account{
+		ID:       26,
+		Platform: service.PlatformOpenAI,
+		Type:     service.AccountTypeOAuth,
+		Credentials: map[string]any{
+			"chatgpt_account_id": "acct_video_123",
+			"client_id":          "fixture-video-client",
+			"access_token":       "secret-access-token",
+			"refresh_token":      "secret-refresh-token",
+		},
+		Extra: map[string]any{
+			service.PlatformOpenAI: map[string]any{
+				service.CodexVideoReadBridgeExtraKey: true,
+			},
+			service.CodexVideoReadAudioExtraKey: true,
+		},
+	}
+
+	_, payload, err := marshalSchedulerCacheAccount(account)
+	require.NoError(t, err)
+	var metadata service.Account
+	require.NoError(t, json.Unmarshal([]byte(payload), &metadata))
+
+	require.NotContains(t, string(payload), "acct_video_123")
+	require.NotContains(t, string(payload), "fixture-video-client")
+	require.NotContains(t, metadata.Credentials, "chatgpt_account_id")
+	require.NotContains(t, metadata.Credentials, "client_id")
+	require.True(t, metadata.SchedulerCodexVideoReadEligible)
+	require.Equal(t, true, metadata.Extra[service.CodexVideoReadAudioExtraKey])
+	require.Empty(t, metadata.GetCredential("access_token"))
+	require.Empty(t, metadata.GetCredential("refresh_token"))
+	// The projection is sufficient to shortlist the candidate, never to send media.
+	require.False(t, metadata.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+	require.True(t, account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+	override := metadata.CodexVideoReadBridgeOverride()
+	require.NotNil(t, override)
+	require.True(t, *override)
+
+	disabled := account
+	disabled.Extra = map[string]any{service.CodexVideoReadBridgeExtraKey: false}
+	disabledMeta := buildSchedulerMetadataAccount(disabled)
+	require.False(t, disabledMeta.SchedulerCodexVideoReadEligible)
+	require.False(t, disabledMeta.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+	disabledOverride := disabledMeta.CodexVideoReadBridgeOverride()
+	require.NotNil(t, disabledOverride)
+	require.False(t, *disabledOverride)
+
+	noWorkspace := account
+	noWorkspace.Credentials = map[string]any{"chatgpt_account_id": "  "}
+	require.False(t, buildSchedulerMetadataAccount(noWorkspace).SchedulerCodexVideoReadEligible)
+	excel := account
+	excel.Credentials = map[string]any{"chatgpt_account_id": "acct_video_123", "client_id": openai.ExcelClientID}
+	require.False(t, buildSchedulerMetadataAccount(excel).SchedulerCodexVideoReadEligible)
+	passthrough := account
+	passthrough.Extra = map[string]any{"openai_passthrough": true}
+	require.False(t, buildSchedulerMetadataAccount(passthrough).SchedulerCodexVideoReadEligible)
 }
 
 func TestSchedulerMetadataAccountKeepsProArgonQuotaIsolation(t *testing.T) {

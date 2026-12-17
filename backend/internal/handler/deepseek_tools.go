@@ -173,6 +173,9 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 	}
 	apiKey, _ := middleware2.GetAPIKeyFromContext(c)
 	subject, _ := middleware2.GetAuthSubjectFromContext(c)
+	if h.handleStagedVideoFileRoute(c, endpoint) {
+		return
+	}
 	write, writeSlotError := h.deepseekToolsErrorWriters(c, endpoint)
 	reqLog := requestLogger(c, "handler.openai_gateway.deepseek_tools", zap.String("endpoint", endpoint))
 	anthropicFiles := strings.HasPrefix(endpoint, "files_") && service.IsDeepseekFilesAnthropicRequest(c)
@@ -221,6 +224,11 @@ func (h *OpenAIGatewayHandler) DeepseekTools(c *gin.Context, endpoint string) {
 	if err := middleware2.CheckDeepseekSessionPenalty(c, h.apiKeyService, apiKey, body); err != nil {
 		e := infraerrors.FromError(err)
 		write(c, int(e.Code), e.Reason, e.Message)
+		return
+	}
+	// A dedicated OAuth-only group may use standard multipart uploads as-is.
+	// Native Files and DeepSeek keep ownership in mixed groups by default.
+	if platform == service.PlatformOpenAI && endpoint == "files_create" && h.maybeStageVideoUpload(c, apiKey, body) {
 		return
 	}
 	request, err := h.gatewayService.PrepareDeepseekToolsRequest(c.Request.Context(), c, apiKey.UserID, endpoint, body, c.GetHeader("Content-Type"))

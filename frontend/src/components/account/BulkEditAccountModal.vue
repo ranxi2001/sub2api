@@ -1252,6 +1252,16 @@
         </div>
       </div>
 
+      <CodexVideoReadSettings
+        v-if="showVideoSettings"
+        :user-id="authStore.user?.id"
+        v-model:mode="videoMode"
+        v-model:audio="videoAudio"
+        v-model:apply-bridge="applyVideoBridge"
+        v-model:apply-audio="applyVideoAudio"
+        scope="bulk"
+      />
+
       <!-- Codex 指纹收敛模式（仅 OpenAI OAuth） -->
       <div v-if="allOpenAIOAuth" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -1731,6 +1741,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import AccountUpstreamChannelBinding from './AccountUpstreamChannelBinding.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
+import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
+import { type VideoReadMode, writeVideoReadMode } from '@/utils/codexVideoRead'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
@@ -1766,6 +1778,7 @@ interface Props {
   batchStatusTarget?: HTMLElement | null
   accountIds: number[]
   filteredPreview?: boolean
+  directVideoEligible?: boolean
   selectedPlatforms: AccountPlatform[]
   selectedTypes: AccountType[]
   target?: {
@@ -2043,6 +2056,14 @@ const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OF
 const upstreamBillingAutoProbeMode = ref<'enabled' | 'disabled'>('enabled')
 const codexCLIOnlyEnabled = ref(false)
 const codexCLIOnlyAppServerEnabled = ref(false)
+const videoMode = ref<VideoReadMode>('inherit')
+const videoAudio = ref(false)
+const applyVideoBridge = ref(false)
+const applyVideoAudio = ref(false)
+const showVideoSettings = computed(() => allOpenAIOAuthOnly.value && props.directVideoEligible
+  && !(enableOpenAIPassthrough.value && openaiPassthroughEnabled.value)
+  && !(enableExcelBPS.value && excelBPSEnabled.value))
+
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const enableCodexFingerprintMode = ref(false)
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
@@ -2492,6 +2513,11 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     extra.codex_cli_only_allow_app_server = codexCLIOnlyAppServerEnabled.value
   }
 
+  if (showVideoSettings.value) {
+    if (applyVideoBridge.value) writeVideoReadMode(ensureExtra(), videoMode.value, true)
+    if (applyVideoAudio.value) ensureExtra().codex_video_read_audio = videoAudio.value
+  }
+
   if (enableCodexFingerprintMode.value) {
     const extra = ensureExtra()
     // off 必须显式落键，不能靠删本地键表达。批量更新走 JSONB 顶层合并
@@ -2664,6 +2690,7 @@ const handleSubmit = async (approvedClearContext?: string) => {
     enableUpstreamBillingAutoProbe.value ||
     enableCodexCLIOnly.value ||
     enableCodexCLIOnlyAppServer.value ||
+    (showVideoSettings.value && (applyVideoBridge.value || applyVideoAudio.value)) ||
     enableCodexFingerprintMode.value ||
     enableOpenAICompactMode.value ||
     enableOpenAICompactModelMapping.value ||
@@ -2864,6 +2891,10 @@ watch(
       enableUpstreamBillingAutoProbe.value = false
       enableCodexCLIOnly.value = false
       enableCodexCLIOnlyAppServer.value = false
+      applyVideoBridge.value = false
+      applyVideoAudio.value = false
+      videoMode.value = 'inherit'
+      videoAudio.value = false
       enableCodexFingerprintMode.value = false
       codexFingerprintMode.value = 'off'
       enableOpenAICompactMode.value = false

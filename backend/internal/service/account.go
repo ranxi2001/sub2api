@@ -61,6 +61,10 @@ type Account struct {
 	Schedulable       bool
 	PerformancePaused bool
 
+	// Only scheduler metadata sets this hint. It must never authorize forwarding
+	// without rechecking the hydrated account and its actual workspace.
+	SchedulerCodexVideoReadEligible bool `json:",omitempty"`
+
 	RateLimitedAt    *time.Time
 	RateLimitResetAt *time.Time
 	OverloadUntil    *time.Time
@@ -131,6 +135,8 @@ const (
 	// entitlement probe was forbidden. Video status lookups intentionally do not
 	// require this capability so already-submitted requests remain queryable.
 	OpenAIEndpointCapabilityGrokMediaGeneration OpenAIEndpointCapability = "grok_media_generation"
+	// OpenAIEndpointCapabilityCodexVideoRead is limited to direct, non-passthrough OpenAI OAuth.
+	OpenAIEndpointCapabilityCodexVideoRead OpenAIEndpointCapability = "codex_video_read"
 	// OpenAIEndpointCapabilityResponses 表示上游确实提供 /v1/responses 端点。
 	// 与其他能力不同：支持状态来自 accounts.extra 的自动探测标记
 	// （openai_responses_supported / openai_responses_mode），而非
@@ -2337,6 +2343,16 @@ func (a *Account) GetOpenAISessionID() string {
 }
 
 func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapability) bool {
+	if capability == OpenAIEndpointCapabilityCodexVideoRead {
+		// A staged upload, every tool read, and the inference turns must keep
+		// a single direct OAuth identity and the same fixed egress.
+		if a == nil || a.HasManagedOpenAIConnections() || a.AuthConnectionID != "" ||
+			a.IsSIWCEnabled() || a.IsExcelOAuth() || a.Extra["openai_excel_bps"] == true ||
+			a.Extra["openai_prism_browser"] == true || a.OpenAIRequestProxyEnabled() ||
+			a.gatewayProtocolsPending() || a.gatewayProtocolSource != nil {
+			return false
+		}
+	}
 	if a.HasManagedOpenAIConnections() && a.AuthConnectionID == "" {
 		return a.managedConnectionSupports(string(capability))
 	}
@@ -2387,6 +2403,20 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			a.Type == AccountTypeOAuth &&
 			!a.IsOpenAIPersonalAccessToken() &&
 			!a.IsOpenAIAgentIdentity()
+	case OpenAIEndpointCapabilityCodexVideoRead:
+		if a.Platform != PlatformOpenAI ||
+			a.Type != AccountTypeOAuth ||
+			a.IsOpenAIPersonalAccessToken() ||
+			a.IsOpenAIAgentIdentity() ||
+			a.IsOpenAIPassthroughEnabled() ||
+			a.IsShadow() ||
+			strings.TrimSpace(a.GetChatGPTAccountID()) == "" {
+			return false
+		}
+		if override := a.CodexVideoReadBridgeOverride(); override != nil && !*override {
+			return false
+		}
+		capability = OpenAIEndpointCapabilityChatCompletions
 	case OpenAIEndpointCapabilityResponses:
 		// Responses 支持状态由 accounts.extra 的自动探测标记决定，而非
 		// credentials 能力集。已探测确认不支持 /v1/responses 的 APIKey 上游

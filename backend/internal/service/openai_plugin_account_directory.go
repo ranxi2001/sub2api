@@ -87,9 +87,9 @@ func accountToPluginInfo(account *Account) PluginAccountInfo {
 
 // accountReadableSnapshotJSON marshals the account's readable field set to JSON.
 // It is a DENYLIST on purpose: any non-secret field added to the account model
-// later flows through automatically with no host change. Only two categories are
-// stripped:
+// later flows through automatically with no host change. The snapshot excludes:
 //
+//   - Internal creation policy, scheduler-only hints and private Codex tickets.
 //   - Credentials: holds the refresh_token (and possibly api_key), a long-lived
 //     credential that ResolveOutboundIdentity does NOT hand out (that channel only
 //     mints a short-lived access token). Keeping it out of this list keeps the
@@ -113,6 +113,7 @@ func accountReadableSnapshotJSON(account *Account) []byte {
 	clone.InitialAPIKeyDisposition = nil
 	clone.InitialQualityPlan = nil
 	clone.InitialAdmissionPlan = nil
+	clone.SchedulerCodexVideoReadEligible = false
 	clone.Credentials = nil
 	clone.Groups = nil
 	clone.AccountGroups = nil

@@ -38,8 +38,13 @@ func openAIConnectionCapabilityFromContext(ctx context.Context) (string, bool) {
 // supportsOpenAIEndpointCapabilityForRequest is the scheduling form of
 // SupportsOpenAIEndpointCapability. For an unprojected managed parent and a
 // Responses-family requirement it applies the same connection predicate as
-// prepareAuthConnection; every other account and capability is unchanged.
+// prepareAuthConnection. A video candidate may use a redacted metadata hint.
+// The send path always calls SupportsOpenAIEndpointCapability directly.
 func (a *Account) supportsOpenAIEndpointCapabilityForRequest(ctx context.Context, capability OpenAIEndpointCapability) bool {
+	if capability == OpenAIEndpointCapabilityCodexVideoRead && a != nil &&
+		a.SchedulerCodexVideoReadEligible && a.IsOpenAIOAuth() && a.GetChatGPTAccountID() == "" {
+		return true
+	}
 	if a.HasManagedOpenAIConnections() && a.AuthConnectionID == "" {
 		switch capability {
 		case OpenAIEndpointCapabilityChatCompletions, OpenAIEndpointCapabilityResponses, OpenAIEndpointCapabilityResponsesCompact:

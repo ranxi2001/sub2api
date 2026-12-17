@@ -423,6 +423,13 @@
               </div>
             </div>
 
+            <CodexVideoReadSettings
+              v-if="section.platform === 'openai'"
+              :user-id="authStore.user?.id"
+              v-model:mode="section.codex_video_read_bridge"
+              scope="channel"
+            />
+
             <!-- Bedrock CC Compatibility (Anthropic only) -->
             <div v-if="section.platform === 'anthropic'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
               <div class="flex items-center justify-between gap-4">
@@ -752,6 +759,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Select from '@/components/common/Select.vue'
+import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
+import { type VideoReadMode, videoReadMode } from '@/utils/codexVideoRead'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -806,6 +815,7 @@ interface PlatformSection {
   model_pricing: PricingFormEntry[]
   web_search_emulation: boolean
   codex_image_generation_bridge: boolean
+  codex_video_read_bridge: VideoReadMode
   bedrock_cc_compat: boolean
   account_stats_pricing_rules: FormPricingRule[]
 }
@@ -918,6 +928,7 @@ function addPlatformSection(platform: GroupPlatform) {
     model_pricing: [],
     web_search_emulation: false,
     codex_image_generation_bridge: false,
+    codex_video_read_bridge: 'inherit',
     bedrock_cc_compat: false,
     account_stats_pricing_rules: [],
   })
@@ -1488,6 +1499,13 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
     delete featuresConfig.codex_image_generation_bridge
   }
 
+  const videoMode = form.platforms.find(section => section.enabled && section.platform === 'openai')?.codex_video_read_bridge
+  if (videoMode && videoMode !== 'inherit') {
+    featuresConfig.codex_video_read_bridge = { openai: videoMode === 'enabled' }
+  } else {
+    delete featuresConfig.codex_video_read_bridge
+  }
+
   // The backend reads a channel-level boolean; send false explicitly to clear it on update.
   featuresConfig.bedrock_cc_compat = form.platforms.some(
     section => section.enabled && section.platform === 'anthropic' && section.bedrock_cc_compat
@@ -1561,6 +1579,8 @@ function apiToForm(channel: Channel): PlatformSection[] {
     const webSearchEnabled = wsEmulation?.[platform] === true
     const codexImageGenerationBridge = fc?.codex_image_generation_bridge as Record<string, boolean> | undefined
     const codexImageGenerationBridgeEnabled = codexImageGenerationBridge?.[platform] === true
+    const video = fc?.codex_video_read_bridge
+    const bridgeOverride = video && typeof video === 'object' ? (video as Record<string, unknown>)[platform] : video
     const bedrockCCCompatEnabled = fc?.bedrock_cc_compat === true
 
     sections.push({
@@ -1572,6 +1592,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
       model_pricing: pricing,
       web_search_emulation: webSearchEnabled,
       codex_image_generation_bridge: codexImageGenerationBridgeEnabled,
+      codex_video_read_bridge: videoReadMode(bridgeOverride),
       bedrock_cc_compat: bedrockCCCompatEnabled,
       account_stats_pricing_rules: [],
     })
