@@ -3,6 +3,7 @@ import type { GroupPlatform } from '@/types'
 import { OPENAI_CODEX_MODEL } from '@/utils/codexCatalogConfig'
 import { encodeUtf8Base64, escapeTomlBasicString } from '@/utils/codexQuickConfig'
 
+export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
 
 export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
