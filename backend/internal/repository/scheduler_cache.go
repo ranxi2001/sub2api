@@ -1741,6 +1741,12 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 			metadata.Credentials["subscription_tier"] = tier
 		}
 	}
+	if override := account.CodexVideoReadBridgeOverride(); override != nil {
+		if metadata.Extra == nil {
+			metadata.Extra = make(map[string]any)
+		}
+		metadata.Extra[service.CodexVideoReadBridgeExtraKey] = *override
+	}
 	return metadata
 }
 
@@ -1809,6 +1815,10 @@ func filterSchedulerCredentials(credentials map[string]any) map[string]any {
 	// Candidate-list admission evaluates the account override before hydrating
 	// the full account. Dropping it silently falls back to the platform threshold.
 	keys := []string{"model_mapping", "model_mapping_mode", "compact_model_mapping", "api_key", "project_id", "oauth_type", "plan_type", "account_scheduling_threshold",
+		// OpenAI OAuth video_read 候选过滤按 SupportsOpenAIEndpointCapability 校验
+		// GetChatGPTAccountID() 非空；缺失 chatgpt_account_id 会导致快照态下全部直连
+		// OAuth 账号在选号阶段被判 capability_mismatch，表现为 /v1/files 成功但 /v1/responses 503。
+		"chatgpt_account_id",
 		// OpenAI 端点能力集必须进投影：候选过滤按 SupportsOpenAIEndpointCapability 判
 		// capability_mismatch，而 Seedance 分支直接读该键、不走「未配置即放行」。
 		// 裁掉后 Seedance 账号在选号阶段必然被剔除，表现为 /v1/models 能列出模型、
@@ -1918,6 +1928,12 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_excel_bps_mihomo",
 		"openai_excel_bps_models",
 		"openai_passthrough_model_filter",
+		// OpenAI OAuth video_read 账号级桥接开关必须进投影：候选过滤按
+		// CodexVideoReadBridgeOverride 判断该账号是否显式启用/禁用 video_read。
+		service.CodexVideoReadBridgeExtraKey,
+		service.CodexVideoReadBridgeLegacyExtraKey,
+		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。
+		service.AccountExtraOpenAIImageSizeTiers,
 		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的
 		// Account.IsModelSupported 以它为白名单（无清单即 deny-all）。
 		// 裁掉它，白名单账号会在选号阶段被整体误判为 model_not_supported，
