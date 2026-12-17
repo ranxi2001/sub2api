@@ -691,6 +691,8 @@ func (r *AccountSelectionResult) ProfitGateActive() bool {
 
 // ClaudeUsage 表示Claude API返回的usage信息
 type ClaudeUsage struct {
+	compaction                 *anthropicCompactionUsage
+	compactionTopPending       bool
 	antiDistillationCacheKnown bool
 	antiDistillationCacheRead  int
 	antiDistillationInvalid    bool

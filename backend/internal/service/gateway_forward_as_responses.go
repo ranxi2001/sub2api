@@ -521,7 +521,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 
 		observer.ObserveAnthropic([]byte(payload))
 		usage.observeAntiDistillationEvent([]byte(payload))
-		streamStatus.observe(&event, payload)
+		streamStatus.observeWithUsage(&event, payload, &usage)
 		// Stop queued success events after a terminal safety rejection.
 		if event.Type == "error" {
 			break
@@ -811,7 +811,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		observeAnthropicUpstreamResponseModel(c, []byte(payload))
 
 		observer.ObserveAnthropic([]byte(payload))
-		stream.observe(&event, payload)
+		stream.observeWithUsage(&event, payload, &usage)
 		if firstTokenMs == nil && (stream.sawMessageStart || stream.semanticContent) {
 			ms := int(time.Since(startTime).Milliseconds())
 			firstTokenMs = &ms

@@ -185,8 +185,9 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 	var finalResp *apicompat.AnthropicResponse
 	var usage ClaudeUsage
 	resultWithUsage := func() *OpenAIForwardResult {
+		billingUsage, billingSteps := claudeUsageForOpenAIBilling(&usage)
 		result := &OpenAIForwardResult{RequestID: requestID, UpstreamHeaders: resp.Header,
-			Usage: claudeUsageToOpenAIUsage(&usage), UsageUnavailable: !streamStatus.usageSeen, Model: originalModel, BillingModel: billingModel,
+			Usage: billingUsage, TurnUsages: billingSteps, UsageUnavailable: !streamStatus.usageSeen, Model: originalModel, BillingModel: billingModel,
 			UpstreamModel: upstreamModel, UpstreamEndpoint: "/v1/messages", ReasoningEffort: reasoningEffort,
 			Stream: false, ClientDisconnect: streamStatus.clientDisconnected, Duration: time.Since(startTime)}
 		applyObservedUpstreamResponseModel(c, result)
@@ -209,7 +210,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 		if event.Type == "error" {
 			return resultWithUsage(), writeNativeAnthropicSemanticFailure(c, []byte(payload), originalModel)
 		}
-		streamStatus.observe(&event, payload)
+		streamStatus.observeWithUsage(&event, payload, &usage)
 		if event.Type == "message_stop" {
 			continue
 		}
@@ -276,10 +277,12 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 		c.JSON(http.StatusOK, ccResp)
 	}
 
+	billingUsage, billingSteps := claudeUsageForOpenAIBilling(&usage)
 	result := &OpenAIForwardResult{
 		RequestID:        requestID,
 		UpstreamHeaders:  resp.Header,
-		Usage:            claudeUsageToOpenAIUsage(&usage),
+		Usage:            billingUsage,
+		TurnUsages:       billingSteps,
 		UsageUnavailable: !streamStatus.usageSeen,
 		Model:            originalModel,
 		BillingModel:     billingModel,
@@ -336,10 +339,12 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 	defer streamStatus.stop()
 
 	resultWithUsage := func() *OpenAIForwardResult {
+		billingUsage, billingSteps := claudeUsageForOpenAIBilling(&usage)
 		result := &OpenAIForwardResult{
 			RequestID:        requestID,
 			UpstreamHeaders:  resp.Header,
-			Usage:            claudeUsageToOpenAIUsage(&usage),
+			Usage:            billingUsage,
+			TurnUsages:       billingSteps,
 			UsageUnavailable: !streamStatus.usageSeen,
 			Model:            originalModel,
 			BillingModel:     billingModel,
@@ -430,7 +435,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 			}
 			return resultWithUsage(), writeNativeAnthropicSemanticFailure(c, []byte(payload), originalModel)
 		}
-		streamStatus.observe(&event, payload)
+		streamStatus.observeWithUsage(&event, payload, &usage)
 		if firstTokenMs == nil && (streamStatus.sawMessageStart || streamStatus.semanticContent) {
 			ms := int(time.Since(startTime).Milliseconds())
 			firstTokenMs = &ms

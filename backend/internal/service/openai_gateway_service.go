@@ -272,7 +272,7 @@ type OpenAIForwardResult struct {
 	// UpstreamHeaders 是直接上游的响应头，用于按账户配置解析上游请求标识。
 	UpstreamHeaders http.Header
 	Usage           OpenAIUsage
-	// Price server-side video_read one turn at a time. Usage remains the aggregate.
+	// Price internal turns (e.g. video_read or Anthropic compaction) individually. Usage is the aggregate.
 	TurnUsages []OpenAIUsage
 	// UsageUnavailable prevents a protocol without upstream usage from being
 	// recorded or billed as if it reported an authoritative zero-token result.

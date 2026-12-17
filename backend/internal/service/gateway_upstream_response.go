@@ -848,7 +848,7 @@ func (u *ClaudeUsage) hasObservedTokens() bool {
 	if u == nil {
 		return false
 	}
-	return u.InputTokens > 0 || u.OutputTokens > 0 ||
+	return u.compaction != nil || u.InputTokens > 0 || u.OutputTokens > 0 ||
 		u.CacheCreationInputTokens > 0 || u.CacheReadInputTokens > 0 ||
 		u.CacheCreation5mTokens > 0 || u.CacheCreation1hTokens > 0 ||
 		u.ImageOutputTokens > 0
@@ -1127,7 +1127,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		if !known {
 			return []string{strings.Join(lines, "\n") + "\n\n"}, "", false, nil, nil
 		}
-		status.observe(&decoded, dataLine)
+		status.observeWithUsage(&decoded, dataLine, usage)
 		if decoded.Type == "error" {
 			return nil, dataLine, false, nil, &sseStreamErrorEventError{RawData: dataLine}
 		}
@@ -1575,6 +1575,9 @@ func (s *GatewayService) parseSSEUsage(data string, usage *ClaudeUsage) {
 		return
 	}
 
+	if event["type"] == "message_delta" {
+		usage.observeCompactionUsage(gjson.Get(data, "usage"))
+	}
 	if patch := s.extractSSEUsagePatch(event); patch != nil {
 		mergeSSEUsagePatch(usage, patch)
 	}
@@ -1908,6 +1911,7 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 	// 写入响应
 	c.Data(resp.StatusCode, contentType, body)
 
+	response.Usage.observeCompactionUsage(gjson.GetBytes(body, "usage"))
 	return &response.Usage, nil
 }
 
