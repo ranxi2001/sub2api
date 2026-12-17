@@ -44,7 +44,7 @@ func TestOpenAIWSResponseTimingSeparatesMetadataReasoningAndText(t *testing.T) {
 		result, err := svc.Forward(ctx, c, wsSSETestAccount(), []byte(wsSSETestRequest))
 		require.NoError(t, err)
 		require.NotNil(t, result.FirstTokenMs)
-		require.Equal(t, 300, *result.FirstTokenMs, "legacy WS semantic TTFT keeps its meaning")
+		require.Equal(t, 100, *result.FirstTokenMs, "response.created starts TTFT independently of semantic content")
 		collector.Finish(http.StatusOK, false)
 		collector.WhenFinished(func(s requesttiming.Snapshot) {
 			require.Equal(t, 1, s.FinalResponseAttempt)

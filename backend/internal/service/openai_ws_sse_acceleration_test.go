@@ -270,7 +270,7 @@ func TestOpenAIWSSSEAccelerationKeepsPluginPriority(t *testing.T) {
 	require.Equal(t, OpenAIUpstreamTransportHTTPSSE, d.Transport)
 }
 
-func TestOpenAIWSSSEAccelerationMetadataDoesNotStartTTFT(t *testing.T) {
+func TestOpenAIWSSSEAccelerationCreatedStartsTTFT(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
@@ -283,7 +283,7 @@ func TestOpenAIWSSSEAccelerationMetadataDoesNotStartTTFT(t *testing.T) {
 	s := wsSSETestService(t, &wsSSETestDialer{conn: conn}, &httpUpstreamRecorder{})
 	result, err := s.Forward(context.Background(), c, wsSSETestAccount(), []byte(wsSSETestRequest))
 	require.NoError(t, err)
-	require.Nil(t, result.FirstTokenMs)
+	require.NotNil(t, result.FirstTokenMs)
 	require.Contains(t, rec.Body.String(), "response.created")
 	require.Contains(t, rec.Body.String(), "response.in_progress")
 }

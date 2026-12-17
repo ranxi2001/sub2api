@@ -686,7 +686,6 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	var usage ClaudeUsage
 	var firstTokenMs *int
-	firstChunk := true
 	writerSizeBeforeStream := c.Writer.Size()
 
 	stream := newAnthropicCompatStream(s.cfg, c, resp, "forward_as_responses", requestID)
@@ -712,11 +711,6 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 
 	// processEvent handles a single parsed Anthropic SSE event.
 	processEvent := func(event *apicompat.AnthropicStreamEvent) {
-		if firstChunk {
-			firstChunk = false
-			ms := int(time.Since(startTime).Milliseconds())
-			firstTokenMs = &ms
-		}
 
 		// Extract usage from message_delta
 		if event.Type == "message_delta" && event.Usage != nil {
@@ -818,6 +812,10 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 
 		observer.ObserveAnthropic([]byte(payload))
 		stream.observe(&event, payload)
+		if firstTokenMs == nil && (stream.sawMessageStart || stream.semanticContent) {
+			ms := int(time.Since(startTime).Milliseconds())
+			firstTokenMs = &ms
+		}
 		if event.Type == "message_stop" {
 			continue
 		}

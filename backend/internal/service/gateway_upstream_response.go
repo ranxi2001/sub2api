@@ -1338,7 +1338,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			return err
 		}
 		if data != "" {
-			if firstTokenMs == nil && status.semanticContent {
+			if firstTokenMs == nil && (status.sawMessageStart || status.semanticContent) {
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
 			}

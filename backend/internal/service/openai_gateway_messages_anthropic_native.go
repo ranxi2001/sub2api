@@ -557,7 +557,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 						}
 					}
 				}
-				if firstTokenMs == nil && status.semanticContent {
+				if firstTokenMs == nil && (status.sawMessageStart || status.semanticContent) {
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}

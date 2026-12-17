@@ -108,7 +108,7 @@ func (r *chatBridgeBoundaryReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-func TestChatBridgeFirstTokenIgnoresMetadataAndEmptyCompletion(t *testing.T) {
+func TestChatBridgeCreatedStartsFirstTokenWithoutCommittingOutput(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, withText := range []bool{false, true} {
 		t.Run(fmt.Sprint(withText), func(t *testing.T) {
@@ -136,12 +136,8 @@ func TestChatBridgeFirstTokenIgnoresMetadataAndEmptyCompletion(t *testing.T) {
 				"gpt-6-luna", "gpt-6-luna", "gpt-6-luna", start, 3493)
 			require.NoError(t, err)
 			require.NotNil(t, result)
-			if withText {
-				require.NotNil(t, result.FirstTokenMs)
-				require.GreaterOrEqual(t, *result.FirstTokenMs, int(outputBoundary.Sub(start).Milliseconds()))
-			} else {
-				require.Nil(t, result.FirstTokenMs, "role, finish and usage do not report a first token")
-			}
+			require.NotNil(t, result.FirstTokenMs)
+			require.LessOrEqual(t, *result.FirstTokenMs, int(outputBoundary.Sub(start).Milliseconds()))
 			require.Equal(t, 1, strings.Count(rec.Body.String(), `"role":"assistant"`))
 			require.Equal(t, 1, strings.Count(rec.Body.String(), "data: [DONE]"))
 			require.Contains(t, rec.Body.String(), `"prompt_tokens":1`)

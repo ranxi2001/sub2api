@@ -12,9 +12,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -1173,13 +1175,42 @@ func TestForwardAsChatCompletions_UnknownResponsesSupportFallbackUsesVersionedCh
 	require.Contains(t, rec.Body.String(), `"content":"ok"`)
 }
 
-func TestIsOpenAIChatUsageOnlyStreamChunk(t *testing.T) {
-	t.Parallel()
-
-	require.True(t, isOpenAIChatUsageOnlyStreamChunk(`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2}}`))
-	require.False(t, isOpenAIChatUsageOnlyStreamChunk(`{"choices":[{"index":0}],"usage":{"prompt_tokens":1,"completion_tokens":2}}`))
-	require.False(t, isOpenAIChatUsageOnlyStreamChunk(`{"choices":[]}`))
-	require.False(t, isOpenAIChatUsageOnlyStreamChunk(``))
+func TestChatFirstTokenStartsAtFirstChoice(t *testing.T) {
+	for _, raw := range []bool{false, true} {
+		for _, field := range []string{"reasoning_content", "reasoning", "role", "content"} {
+			t.Run(fmt.Sprintf("raw=%t/%s", raw, field), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					start := time.Now()
+					body := &semanticEventClockReader{now: start, at: []time.Duration{0, 50 * time.Millisecond, 60 * time.Millisecond, 100 * time.Millisecond, 400 * time.Millisecond, 500 * time.Millisecond}, events: []string{
+						`{"type":"keepalive"}`,
+						`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2}}`,
+						`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+						`{"choices":[{"index":0,"delta":{"` + field + `":"assistant"}}]}`,
+						`{"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`,
+						`[DONE]`,
+					}}
+					ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+					ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+					resp := &http.Response{StatusCode: 200, Header: make(http.Header), Body: body}
+					svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig()}
+					account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+					if raw {
+						result, err := svc.streamRawChatCompletions(ctx, resp, account, "model", "model", "model", nil, nil, start, 0)
+						require.NoError(t, err)
+						require.NotNil(t, result.FirstTokenMs)
+						require.Equal(t, 100, *result.FirstTokenMs)
+						require.Equal(t, 2, result.Usage.OutputTokens)
+					} else {
+						scan := svc.scanCCStream(ctx, resp, account, "model", "test", "", start, func(*apicompat.ChatCompletionsChunk) {})
+						require.NoError(t, scan.Err)
+						require.NotNil(t, scan.FirstTokenMs)
+						require.Equal(t, 100, *scan.FirstTokenMs)
+						require.Equal(t, 2, scan.Usage.OutputTokens)
+					}
+				})
+			})
+		}
+	}
 }
 
 func TestEnsureOpenAIChatStreamUsage(t *testing.T) {

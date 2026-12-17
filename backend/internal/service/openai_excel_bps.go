@@ -890,6 +890,7 @@ func (s *OpenAIGatewayService) forwardExcelBPS(ctx context.Context, c *gin.Conte
 		c.Header("Cache-Control", "no-cache")
 		c.Header("X-Accel-Buffering", "no")
 	}
+	ttftMode := s.openAITTFTMode(ctx)
 	scanner := newOpenAISSEReadPump(converted, 16<<20)
 	defer scanner.Close()
 	heartbeat := time.NewTicker(15 * time.Second)
@@ -922,7 +923,7 @@ func (s *OpenAIGatewayService) forwardExcelBPS(ctx context.Context, c *gin.Conte
 				}
 				line = "data: " + string(payload)
 			}
-			if result.FirstTokenMs == nil && (kind == "response.output_text.delta" || kind == "response.output_item.added") {
+			if result.FirstTokenMs == nil && openAIStreamDataStartsTTFT(string(payload), kind, false, ttftMode) {
 				ms := int(time.Since(start).Milliseconds())
 				result.FirstTokenMs = &ms
 			}

@@ -59,7 +59,13 @@ func (s *OpenAIGatewayService) handleStreamingResponse(ctx context.Context, resp
 	return s.handleStreamingResponseWithReasoning(ctx, resp, c, account, startTime, originalModel, mappedModel, "")
 }
 
-func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel, reasoningEffort string) (*openaiStreamingResult, error) {
+func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel, reasoningEffort string) (streamResult *openaiStreamingResult, streamErr error) {
+	defer func() {
+		var failover *UpstreamFailoverError
+		if streamResult != nil && errors.As(streamErr, &failover) {
+			streamResult.firstTokenMs = nil
+		}
+	}()
 	upstreamTerminal := beginOpsUpstreamSSETerminal(c)
 	ctx = bindOpenAI429ResponseObservation(ctx, resp, c)
 	observer := upstreamResponseModelObserverFromContext(c)
@@ -939,8 +945,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if !steadyStreaming {
 				startsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
 				startsVisibleOutput = openAIStreamDataStartsVisibleOutput(data, eventType)
-				startsTTFTOutput = openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
 				metricPayload, metricType = metricEvent.observeLine("data: " + data)
+				if firstTokenMs == nil && ttftMode != OpenAITTFTModeVisible && openAIResponseStartsThinking(metricType) {
+					ms := int(time.Since(startTime).Milliseconds())
+					firstTokenMs = &ms
+				}
 				if earlyPluginEvents && !forceFlushFailedEvent {
 					// A partial multiline JSON value is not structural output. Wait
 					// until its full payload is known before releasing metadata.
@@ -949,6 +958,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				deliveryObservation.data(metricPayload, metricType)
 				pluginMetadataEvent.data(metricPayload, metricType)
 				startsSemanticOutput = openAIStreamDataStartsSemanticTTFT(string(metricPayload), metricType)
+				startsTTFTOutput = startsVisibleOutput
 				if ttftMode != OpenAITTFTModeVisible {
 					startsTTFTOutput = startsSemanticOutput
 				}

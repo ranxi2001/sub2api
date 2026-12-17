@@ -18,7 +18,7 @@ func TestWSSemanticFirstTokenForwarders(t *testing.T) {
 		want        bool
 	}{
 		{"terminal_only", `{"type":"response.completed","response":{"id":"resp_synthetic","usage":{"output_tokens":1}}}`, false},
-		{"created", `{"type":"response.created"}`, false},
+		{"created", `{"type":"response.created"}`, true},
 		{"typed_reasoning_done", `{"type":"response.output_item.done","item":{"type":"reasoning"}}`, true},
 		{"reasoning_content_part", `{"type":"response.content_part.added","part":{"type":"reasoning_text"}}`, true},
 		{"summary_content_part", `{"type":"response.content_part.done","part":{"type":"summary_text"}}`, true},
@@ -39,7 +39,7 @@ func TestWSSemanticFirstTokenForwarders(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(path+"/"+tc.name, func(t *testing.T) {
 				gin.SetMode(gin.TestMode)
-				events := []string{`{"type":"response.created","response":{"id":"resp_synthetic"}}`, tc.event, `{"type":"response.completed","response":{"id":"resp_synthetic","usage":{"input_tokens":1,"output_tokens":1}}}`}
+				events := []string{tc.event, `{"type":"response.completed","response":{"id":"resp_synthetic","usage":{"input_tokens":1,"output_tokens":1}}}`}
 				rec := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(rec)
 				c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
