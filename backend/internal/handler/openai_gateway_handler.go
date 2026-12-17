@@ -5336,6 +5336,11 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 		return
 	}
 
+	if statusCode == http.StatusBadRequest && service.IsNoAvailableAccountsBody(responseBody) {
+		service.SetOpsUpstreamError(c, statusCode, service.ExtractUpstreamErrorMessage(responseBody), "")
+		h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts", streamStarted)
+		return
+	}
 	// 先检查透传规则
 	if h.applyOpenAIFailoverPassthroughRule(c, statusCode, responseBody, streamStarted) {
 		return

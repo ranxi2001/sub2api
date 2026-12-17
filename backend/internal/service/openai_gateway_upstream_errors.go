@@ -361,6 +361,11 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 		isOpenAICompatibleModelNotFound400(upstreamBody) {
 		return true
 	}
+	// 上游号池无可用账号以 400 返回时是账号级故障，无条件换号，
+	// 与 Anthropic 主链保持一致，避免把 400 透传给下游导致无法兜底。
+	if statusCode == http.StatusBadRequest && isNoAvailableAccountsBody(upstreamBody) {
+		return true
+	}
 	if s.shouldFailoverUpstreamError(statusCode) {
 		return true
 	}
