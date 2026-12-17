@@ -2581,3 +2581,20 @@ func TestCodexVideoReadRequiresDirectRouting(t *testing.T) {
 		})
 	}
 }
+
+func TestVideoReadFreeFastTiersFollowEachTurn(t *testing.T) {
+	group := &Group{Platform: PlatformOpenAI, FreeOpenAIFast: true}
+	apiKey := &APIKey{Group: group}
+	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	result := &OpenAIForwardResult{TurnUsages: []OpenAIUsage{
+		{HasBillingServiceTier: true, BillingServiceTier: "priority"},
+		{HasBillingServiceTier: true, BillingServiceTier: "ultrafast"},
+	}}
+	_, freeFast, freeUltrafast := openAICustomerTierResult(apiKey, account, result, "flex")
+	require.True(t, freeFast)
+	require.False(t, freeUltrafast)
+	group.FreeOpenAIUltrafast = true
+	_, freeFast, freeUltrafast = openAICustomerTierResult(apiKey, account, result, "flex")
+	require.True(t, freeFast)
+	require.True(t, freeUltrafast)
+}

@@ -1062,8 +1062,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 
-	// 分组利润控制：请求级装配定价上下文——pricingAt 固定本请求的
-	// D 与计费高峰因子，选号、槽位终检与全部 failover 重入共用同一门与阈值。
+	// 分组利润控制与结算时间锚点：请求级装配定价上下文——pricingAt 固定本请求的
+	// 在途预留分时倍率、利润门 D 与最终计费高峰因子，选号、槽位终检与全部 failover 重入共用同一门与阈值。
 	// 生图意图只影响能力路由与图片计费，不关门：混合 /v1/responses 请求的
 	// token 计费部分仍受利润门保护，独立图片/视频端点才在门外。
 	pricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
@@ -1123,17 +1123,23 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	// 该判断已排除 Codex 被动 image_gen namespace，避免 CC-only 账号被误过滤（#4476）。
 	needsResponses := nativeV2 || legacyCompact
 	requiredCapability := openAIResponsesRequiredCapabilityForRequest(imageIntent, needsResponses, requestPlatform)
+	// Codex native remote compaction v2 允许由 chat 桥承接：这类账号没有原生
+	// Responses 能力，但压缩回合会被改写并在回程合成 compaction item。仅放宽
+	// native v2，legacy /responses/compact 与生图意图维持原有 Responses 判定。
+	if nativeV2 && !legacyCompact && !imageIntent && requestPlatform == service.PlatformOpenAI {
+		requiredCapability = service.OpenAIEndpointCapabilityResponsesCompact
+	}
 	requiredTransport := service.OpenAIUpstreamTransportAny
 	if videoRead {
 		requiredCapability = service.OpenAIEndpointCapabilityCodexVideoRead
 		requiredTransport = service.OpenAIUpstreamTransportHTTPSSE
 	}
 	videoSkippedIncompatible := false
-	// Codex native remote compaction v2 允许由 chat 桥承接：这类账号没有原生
-	// Responses 能力，但压缩回合会被改写并在回程合成 compaction item。仅放宽
-	// native v2，legacy /responses/compact 与生图意图维持原有 Responses 判定。
-	if nativeV2 && !legacyCompact && !imageIntent && requestPlatform == service.PlatformOpenAI {
-		requiredCapability = service.OpenAIEndpointCapabilityResponsesCompact
+	imageSizeRouted := imageIntent && requestPlatform == service.PlatformOpenAI
+	imageSize := ""
+	if imageSizeRouted {
+		imageSize = service.OpenAIResponsesImageRequestSize(body)
+		c.Request = c.Request.WithContext(service.WithOpenAIImageSizeRouting(c.Request.Context(), imageSize))
 	}
 
 	c.Request = c.Request.WithContext(service.WithOpenAIEncryptedReasoningAffinity(c.Request.Context(), body))
@@ -1275,6 +1281,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					if h.gatewayService.OpenAIVideoReadLacksCompatibleCredential(selectionCtx, apiKey) {
 						service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 						h.handleStreamingAwareError(c, http.StatusUnprocessableEntity, "invalid_request_error", openaivideo.ErrUnsupported.Error(), streamStarted)
+						return
+					}
+				}
+				if imageSizeRouted {
+					if tier, unsupported := h.gatewayService.OpenAIImageSizeTierUnsupported(c.Request.Context(), apiKey.GroupID, forwardModel, imageSize, requiredCapability, ""); unsupported {
+						service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
+						h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", service.OpenAIImageSizeTierUnsupportedMessage(imageSize, tier), streamStarted)
 						return
 					}
 				}
@@ -1482,11 +1495,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			attemptChannelBody = openAIModelMappedBody(poolPolicyBody, attemptPolicy.Mapping.Mapped, attemptPolicy.Mapping.MappedModel, h.gatewayService.ReplaceModelInBody)
 		}
 		attemptBody := h.deriveOpenAIForwardAttemptBody(reqLog, attemptChannelBody, account, &passthroughFailoverState)
-		var videoSlotErr error
 		if h.cfg != nil && h.cfg.Gateway.DisableEncryptedAgentOwnerBinding {
 			// Account-specific builders/retries never own the frozen source slice.
 			attemptBody = append([]byte(nil), attemptBody...)
 		}
+		var videoSlotErr error
 		result, err := func() (*service.OpenAIForwardResult, error) {
 			defer func() {
 				if accountReleaseFunc != nil {
@@ -1524,9 +1537,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			lastAdmissionErr = err
 			reqLog.Info("openai.admission_reselecting", zap.Int64("account_id", account.ID), zap.Int("switch_count", switchCount))
 			continue
-		}
-		if h.handleOpenAIRPMForwardError(c, err, streamStarted, false) {
-			return
 		}
 		if service.GetOpsCyberPolicy(c) != nil {
 			h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil && result == nil, sessionHashBody, clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, ""), getRequestPayloadHash())
@@ -1596,6 +1606,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			})
 		}
 		if err != nil {
+			if h.handleOpenAIRPMForwardError(c, err, streamStarted, false) {
+				submitResponsesUsage(result)
+				return
+			}
 			if h.handleOpenAIAgentRecoveryError(c, err, streamStarted) {
 				submitResponsesUsage(result)
 				return
@@ -1732,7 +1746,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					reqLog.Warn("openai.upstream_failover_switching", failoverSwitchFields...)
 					continue
 				}
-				if !service.IsOpenAITurnAdmissionError(err) && (!videoRead || !shouldSkipOpenAIAccountFailureReport(c, err)) {
+				if !service.IsOpenAITurnAdmissionError(err) && !shouldSkipOpenAIAccountFailureReport(c, err) {
 					h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, result), false, nil, err)
 				}
 				upstreamErrorAlreadyCommunicated := openAIForwardErrorAlreadyCommunicated(c, writerSizeBeforeForward, err)
@@ -3775,10 +3789,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	cyberBlockedThisConn := false
 	cyberBlockPendingAfterFailover := false
 	var cyberTurnBodiesMu sync.Mutex
-	cyberTurnBodies := map[int]openAIWSCyberTurnContext{1: {
-		body:     append([]byte(nil), firstMessage...),
-		identity: firstIdentityDecision.effective,
-	}}
+	cyberTurnBodies := make(map[int]openAIWSCyberTurnContext)
+	resetCyberTurnBodies := func(payload []byte, identity service.CyberSessionIdentityResolution) {
+		cyberTurnBodiesMu.Lock()
+		clear(cyberTurnBodies)
+		cyberTurnBodies[1] = openAIWSCyberTurnContext{body: append([]byte(nil), payload...), identity: identity}
+		cyberTurnBodiesMu.Unlock()
+	}
 	setCyberTurnBody := func(turn int, payload []byte, identity service.CyberSessionIdentityResolution) {
 		cyberTurnBodiesMu.Lock()
 		cyberTurnBodies[turn] = openAIWSCyberTurnContext{
@@ -4702,6 +4719,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					}
 					h.gatewayService.ObserveGroupAntiDistillationUsage(ctx, turnBillingAPIKey, account, result, turnStart, cyberBlockBody)
 				}
+				nativeV2 := service.HasCompactionTriggerInInput(cyberBlockBody)
 				h.submitOpenAIUsageRecordTask(chargeCtx, result, func(taskCtx context.Context) {
 					if err := h.gatewayService.RecordUsage(taskCtx, &service.OpenAIRecordUsageInput{
 						Result:             result,
@@ -4718,6 +4736,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						QuotaPlatform:      quotaPlatform,
 						SessionID:          sessionID,
 						ChannelUsageFields: turnUsageFields,
+						NativeCompactionV2: nativeV2,
 						PricingAt:          turnRecordPricingAt,
 						CyberBlocked:       cyberBlocked,
 					}); err != nil {
@@ -4755,6 +4774,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return
 			}
 			initialDispatchStarted = true
+			resetCyberTurnBodies(wsFirstMessage, firstIdentityDecision.effective)
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
 			personalTurns.Close()
 			if err == nil {

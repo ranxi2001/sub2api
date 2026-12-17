@@ -736,9 +736,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			upstreamModel = compactModel
 		}
 	}
-	instructionsEmpty := requestView.InstructionsEmpty
+	// Remember the decision across patch flushes and the subsequent OAuth transform.
 	recovery := openAIAgentRecoveryFromContext(ctx)
-	if instructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses && (recovery == nil || !recovery.omittedHistory) {
+	keepNativeMediaInput := requestView.InstructionsEmpty && account.UsesOpenAICodexProtocol() && openAIMediaRequirements(body)&(mediaClientVideo|mediaAudio) != 0
+	synthesize := requestView.InstructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses && !keepNativeMediaInput && (recovery == nil || !recovery.omittedHistory)
+	cacheableDefault := synthesize && !isCompactRequest && usesCacheableCodexDeveloperPrefix(upstreamModel)
+	if synthesize && !cacheableDefault {
 		markPatchSet("instructions", defaultCodexSynthInstructions(upstreamModel))
 	}
 	if billingModel != requestedModel {
@@ -758,6 +761,15 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if requestView.ReasoningEffort == "minimal" {
 		markPatchSet("reasoning.effort", "none")
 		logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Normalized reasoning.effort: minimal -> none (account: %s)", account.Name)
+	}
+	if cacheableDefault {
+		decoded, decodeErr := ensureReqBody()
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+		if applyCacheableCodexDefault(decoded, upstreamModel) {
+			markDecodedModified()
+		}
 	}
 	if requestView.TextFormatType == "json_schema" || requestView.ResponseFormatType == "json_schema" {
 		decoded, decodeErr := ensureReqBody()
@@ -868,14 +880,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		options := codexOAuthTransformOptions{
 			IsCodexCLI:                          isCodexCLI,
 			IsCompact:                           isCompactRequest,
-			SkipDefaultInstructions:             compatMessagesBridge || readableReplay,
+			SkipDefaultInstructions:             compatMessagesBridge || readableReplay || cacheableDefault || keepNativeMediaInput,
 			PreserveToolCallIDs:                 compatMessagesBridge,
 			OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
 			ResponsesLite:                       responsesLite,
 		}
 		recovery.configureCodexHistory(&options, GetOpenAIClientTransport(c) != OpenAIClientTransportWS)
 		codexResult := applyCodexOAuthTransformWithOptions(decoded, options)
-		if compatMessagesBridge {
+		if compatMessagesBridge || keepNativeMediaInput {
 			ensureCodexOAuthInstructionsField(decoded)
 			markDecodedModified()
 		}

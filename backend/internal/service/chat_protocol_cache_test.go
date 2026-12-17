@@ -83,7 +83,7 @@ func TestGPT62ChatCachePrefixAndUsage(t *testing.T) {
 func TestGPT62ChatImplicitStringSystemStaysInInput(t *testing.T) {
 	for _, stream := range []bool{false, true} {
 		body := []byte(fmt.Sprintf(`{"model":"gpt-6.2-sol","messages":[{"role":"system","content":"stable instructions"},{"role":"user","content":"hello"}],"stream":%t}`, stream))
-		wire := forwardOAuthChatCompletionsForUpstreamBody(t, body)
+		wire := forwardOAuthChatCompletionsForUpstreamBodyWithModel(t, body, "gpt-6.2-sol")
 		require.Equal(t, "developer", gjson.GetBytes(wire, "input.0.role").String())
 		require.Equal(t, "stable instructions", gjson.GetBytes(wire, "input.0.content").String())
 		require.Empty(t, gjson.GetBytes(wire, "instructions").String())

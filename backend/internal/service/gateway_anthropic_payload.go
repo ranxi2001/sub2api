@@ -279,6 +279,10 @@ func (o *anthropicPayloadObserver) finish() {
 }
 
 func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, stream bool, start time.Time) (*streamingResult, error) {
+	return s.relayAnthropicPayloadWithDrain(ctx, ctx, nil, resp, c, account, stream, start)
+}
+
+func (s *GatewayService) relayAnthropicPayloadWithDrain(ctx, clientCtx context.Context, disconnect context.CancelFunc, resp *http.Response, c *gin.Context, account *Account, stream bool, start time.Time) (*streamingResult, error) {
 	observer := anthropicPayloadObserver{model: upstreamResponseModelObserverFromContext(c)}
 	result := &streamingResult{usage: &observer.usage, usageUnavailable: true, passthroughUsage: &observer.observed}
 	if s.rateLimitService != nil {
@@ -301,10 +305,13 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 	for _, key := range []string{"Authorization", "Proxy-Authorization", "X-Api-Key", "X-Goog-Api-Key", "Cookie", "Set-Cookie", "Connection", "Proxy-Connection", "Keep-Alive", "Transfer-Encoding", "TE", "Trailer", "Upgrade", "Content-Length"} {
 		c.Writer.Header().Del(key)
 	}
-	c.Status(resp.StatusCode)
-	c.Writer.WriteHeaderNow()
-	// Closing the body on cancellation also unblocks a pending Read. No detached
-	// goroutine reads provider content after the client has left.
+	if disconnect != nil && clientCtx.Err() != nil {
+		result.clientDisconnect = true
+	} else {
+		c.Status(resp.StatusCode)
+		c.Writer.WriteHeaderNow()
+	}
+	// A pending Read must unblock on stream cancellation or drain expiry.
 	stopClose := context.AfterFunc(ctx, func() { _ = resp.Body.Close() })
 	defer stopClose()
 	var body []byte
@@ -322,7 +329,17 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 				result.firstTokenMs = &elapsed
 			}
 			// Forward first; parsing can never suppress, replace or reorder bytes.
-			written, writeErr := c.Writer.Write(buf[:n])
+			var writeErr error
+			if disconnect != nil && clientCtx.Err() != nil {
+				result.clientDisconnect = true
+			}
+			if !result.clientDisconnect {
+				var written int
+				written, writeErr = c.Writer.Write(buf[:n])
+				if writeErr == nil && written != n {
+					writeErr = io.ErrShortWrite
+				}
+			}
 			if stream {
 				observer.feed(buf[:n])
 			} else if !oversized {
@@ -336,11 +353,10 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 			result.usageUnavailable = !observer.observed.any()
 			if writeErr != nil {
 				result.clientDisconnect = true
-				return result, writeErr
-			}
-			if written != n {
-				result.clientDisconnect = true
-				return result, io.ErrShortWrite
+				if disconnect == nil {
+					return result, writeErr
+				}
+				disconnect()
 			}
 			if stream {
 				if err := FlushGatewayResponse(c.Writer); err != nil {
@@ -353,7 +369,7 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 			if stream {
 				observer.finish()
 			}
-			if !stream && !oversized {
+			if !stream && !oversized && readErr == io.EOF && ctx.Err() == nil {
 				observer.observe(body, false)
 			}
 			result.usageUnavailable = !observer.observed.any()

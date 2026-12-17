@@ -767,6 +767,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 
 	AfterAccountCommit(ctx, func(committed context.Context) { recordAutoConfigInitial(committed, s.accountRepo, account, groupIDs) })
 	AfterAccountCommit(ctx, func(_ context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
 		// OAuth 账号：创建后异步设置隐私。
 		// 使用 Ensure（幂等）而非 Force：新建账号 Extra 为空时效果相同，但更安全。
 		if account.Type == AccountTypeOAuth {
@@ -2114,6 +2115,7 @@ func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Ac
 		if account != nil && account.Platform == PlatformOpenAI && s.settingService != nil {
 			s.settingService.NotifyCodexHarvest()
 		}
+		s.invalidateOpenAIVideoOptInCache()
 	})
 	AfterAccountCommit(ctx, func(context.Context) {
 		s.invalidateOpenAIVideoOptInCache()
@@ -2158,6 +2160,7 @@ func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, 
 		if schedulable && updated != nil && updated.Platform == PlatformOpenAI && s.settingService != nil {
 			s.settingService.NotifyCodexHarvest()
 		}
+		s.invalidateOpenAIVideoOptInCache()
 	})
 	AfterAccountCommit(ctx, func(context.Context) {
 		s.invalidateOpenAIVideoOptInCache()

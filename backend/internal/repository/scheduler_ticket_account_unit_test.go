@@ -66,6 +66,35 @@ func TestSchedulerTicketFullAccountBatchRedis(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestSchedulerTicketLegacyMetadataOmitsCodexTicketIdentity(t *testing.T) {
+	ctx := t.Context()
+	cache, mr := newSchedulerCacheUnitWithRedis(t)
+	bucket := service.SchedulerBucket{GroupID: 2, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
+	account := service.Account{
+		ID: 101, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
+		Status: service.StatusActive, Schedulable: true, GroupIDs: []int64{2},
+		Credentials: map[string]any{"chatgpt_account_id": "synthetic", "plan_type": "pro"},
+	}
+	token, err := cache.CaptureBucketWriteToken(ctx, bucket)
+	require.NoError(t, err)
+	require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{account}))
+	require.NoError(t, mr.Set(schedulerAccountMetaKey("101"), `{"ID":101,"Platform":"openai","Type":"oauth","Credentials":{"chatgpt_account_id":"synthetic","plan_type":"pro"}}`))
+
+	meta, hit, err := cache.GetSnapshot(ctx, bucket)
+	require.NoError(t, err)
+	require.True(t, hit)
+	require.Len(t, meta, 1)
+	require.NotContains(t, meta[0].Credentials, "chatgpt_account_id")
+	require.True(t, meta[0].IsOpenAIChatGPTSubscription())
+	require.True(t, meta[0].SchedulerCodexVideoReadEligible)
+	require.False(t, meta[0].SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+
+	full, err := cache.GetAccount(ctx, account.ID)
+	require.NoError(t, err)
+	require.NotNil(t, full)
+	require.Equal(t, "synthetic", full.GetChatGPTAccountID())
+}
+
 type ticketRoutingRepo struct {
 	service.AccountRepository
 	account service.Account

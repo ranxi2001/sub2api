@@ -73,7 +73,19 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	body []byte,
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
+	return s.forwardResponsesViaRawChatCompletionsWithModel(ctx, c, account, body, startTime, "")
+}
 
+func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletionsWithModel(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	body []byte,
+	startTime time.Time,
+	compactFallback string,
+) (*OpenAIForwardResult, error) {
+
+	compactSource := body
 	body, _ = apicompat.ApplyCodexLegacyContext(ctx, body)
 
 	// DeepSeek 原生 /responses 不认识 compaction_trigger：remote compaction v2 会得到
@@ -116,6 +128,9 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	}
 	billingModel := resolveOpenAIForwardModel(account, originalModel, "")
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
+	if compactFallback != "" {
+		upstreamModel = normalizeOpenAIModelForUpstream(account, compactFallback)
+	}
 	if cappedBody, changed, policyErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, upstreamModel, body); policyErr != nil {
 		if IsReasoningEffortPolicyDenied(policyErr) {
 			writeOpenAIReasoningEffortPolicyDeniedResponse(c, policyErr)
@@ -169,9 +184,6 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		return nil, rejectGatewayRequest(c, writeOpenAIResponsesFallbackError, err.Error(), fmt.Errorf("convert responses to chat completions: %w", err))
 	}
 
-	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)
-	// 国产模型默认 effort 补充：需要 mappedModel 判定，推迟到 billingModel 算出之后。
-	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 	chatReq.Model = upstreamModel
 	if openai.GPT63ModelID(upstreamModel) != "" || openai.GPT62ModelID(upstreamModel) != "" {
 		chatReq.Temperature = nil
@@ -208,9 +220,13 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	if err != nil {
 		return nil, rejectGatewayRequest(c, writeOpenAIResponsesFallbackError, err.Error(), err)
 	}
+	// Responses configuration_update items do not survive the Chat conversion.
+	// Read the serialized effort, retaining the original thinking hint for providers that use it.
+	reasoningEffort := extractOpenAIReasoningEffortFromBody(chatBody, upstreamModel, billingModel, originalModel)
 	if account.Platform == PlatformMistral {
-		reasoningEffort = extractOpenAIReasoningEffortFromBody(chatBody, upstreamModel, billingModel, originalModel)
 		reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, chatBody, upstreamModel)
+	} else {
+		reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 	}
 	// Keep the final outbound tier for usage-time reconciliation. A policy
 	// filter that removes the field therefore leaves this nil.
@@ -240,13 +256,21 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		respBody, upstreamMsg, errorBodyComplete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
 		if compact {
 			logger.L().Warn("openai responses chat fallback: deepseek compact upstream error",
 				zap.Int64("account_id", account.ID),
 				zap.Int("status", resp.StatusCode),
 				zap.String("message", upstreamMsg),
 			)
+			if compactFallback == "" && errorBodyComplete && !isControlledExperiment(ctx) && !openAIAgentRecoveryPreservesHistory(ctx) &&
+				isOpenAICompactModelFailure(resp.StatusCode, upstreamMsg, respBody) {
+				fallback := s.resolveOpenAICompactFallbackModel(account, originalModel)
+				if fallback != "" && !strings.EqualFold(normalizeOpenAIModelForUpstream(account, fallback), upstreamModel) {
+					s.appendOpenAICompactFallbackRetryOps(c, account, resp, respBody, upstreamMsg, false)
+					return s.forwardResponsesViaRawChatCompletionsWithModel(ctx, c, account, compactSource, startTime, fallback)
+				}
+			}
 		}
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr

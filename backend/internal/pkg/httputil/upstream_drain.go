@@ -22,14 +22,23 @@ func DetachUpstreamContext(ctx context.Context, timeout ...time.Duration) contex
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	policy := upstreamDrainPolicy{client: ctx}
-	if previous, ok := ctx.Value(upstreamDrainKey{}).(upstreamDrainPolicy); ok {
+	return WithUpstreamDrain(context.WithoutCancel(ctx), ctx, timeout...)
+}
+
+func WithUpstreamDrain(base, client context.Context, timeout ...time.Duration) context.Context {
+	policy := upstreamDrainPolicy{client: client}
+	if previous, ok := base.Value(upstreamDrainKey{}).(upstreamDrainPolicy); ok && previous.client != nil {
 		policy = previous
 	}
 	if len(timeout) > 0 && timeout[0] > 0 {
 		policy.timeout = timeout[0]
 	}
-	return context.WithValue(context.WithoutCancel(ctx), upstreamDrainKey{}, policy)
+	return context.WithValue(base, upstreamDrainKey{}, policy)
+}
+
+func HasUpstreamDrain(ctx context.Context) bool {
+	policy, _ := ctx.Value(upstreamDrainKey{}).(upstreamDrainPolicy)
+	return policy.client != nil && policy.client.Done() != nil
 }
 
 // NewUpstreamAttemptContext starts a total drain budget when the original client
@@ -39,9 +48,10 @@ func DetachUpstreamContext(ctx context.Context, timeout ...time.Duration) contex
 func NewUpstreamAttemptContext(parent context.Context, defaultTimeout time.Duration) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)
 	policy, ok := parent.Value(upstreamDrainKey{}).(upstreamDrainPolicy)
-	if !ok || policy.client.Done() == nil {
+	if !ok || policy.client == nil || policy.client.Done() == nil {
 		return ctx, cancel
 	}
+	ctx = context.WithValue(ctx, upstreamDrainKey{}, upstreamDrainPolicy{})
 	timeout := policy.timeout
 	if timeout <= 0 {
 		timeout = defaultTimeout

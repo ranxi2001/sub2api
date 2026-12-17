@@ -96,11 +96,12 @@ func TestSchedulerMetadataAccountKeepsOpenAIVideoReadBridgeProjection(t *testing
 		},
 	}
 
-	_, payload, err := marshalSchedulerCacheAccount(account)
+	fullPayload, payload, err := marshalSchedulerCacheAccount(account)
 	require.NoError(t, err)
 	var metadata service.Account
 	require.NoError(t, json.Unmarshal([]byte(payload), &metadata))
 
+	require.Contains(t, string(fullPayload), "acct_video_123")
 	require.NotContains(t, string(payload), "acct_video_123")
 	require.NotContains(t, string(payload), "fixture-video-client")
 	require.NotContains(t, metadata.Credentials, "chatgpt_account_id")
@@ -125,6 +126,10 @@ func TestSchedulerMetadataAccountKeepsOpenAIVideoReadBridgeProjection(t *testing
 	require.NotNil(t, disabledOverride)
 	require.False(t, *disabledOverride)
 
+	managed := account
+	managed.AuthConnectionID = "connection-1"
+	managedMeta := buildSchedulerMetadataAccount(managed)
+	require.False(t, managedMeta.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
 	noWorkspace := account
 	noWorkspace.Credentials = map[string]any{"chatgpt_account_id": "  "}
 	require.False(t, buildSchedulerMetadataAccount(noWorkspace).SchedulerCodexVideoReadEligible)

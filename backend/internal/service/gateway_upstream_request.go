@@ -191,7 +191,8 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	body = clampOllamaCloudAnthropicMessagesMaxTokens(account, anthropicBase, body)
 
 	setAnthropicToolMarkupScope(c, account, modelID, body)
-	req, err := http.NewRequestWithContext(ctx, "POST", targetURL, bytes.NewReader(body))
+	upstreamCtx := withNonStreamUpstreamDrain(ctx, reqStream)
+	req, err := http.NewRequestWithContext(upstreamCtx, "POST", targetURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
 	}

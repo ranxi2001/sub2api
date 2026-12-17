@@ -143,6 +143,7 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	var m map[string]any
 	require.NoError(t, json.Unmarshal(snap, &m))
 	assert.Equal(t, true, m["PerformancePaused"])
+	assert.NotContains(t, m, "SchedulerCodexVideoReadEligible")
 	assert.NotContains(t, string(snap), "LEAK-REFRESH", "raw Credentials must never appear in metadata")
 	assert.NotContains(t, string(snap), "private-ticket-state")
 	assert.NotContains(t, m, "SchedulerCodexVideoReadEligible")

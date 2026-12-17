@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,7 +164,7 @@ func newSolToolsFailoverHandler(t *testing.T, accounts []service.Account, upstre
 	repo := &solToolsAdmissionRepo{grokCredentialHandlerRepo: &grokCredentialHandlerRepo{accounts: accounts}}
 	gateway := service.NewOpenAIGatewayService(
 		repo, nil, nil, nil, nil, nil, nil, nil, cfg,
-		nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, service.NewBillingService(cfg, nil), nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
@@ -178,6 +179,22 @@ func newSolToolsFailoverHandler(t *testing.T, accounts []service.Account, upstre
 
 // Match production's authoritative pre-send recheck without relaxing admission.
 type solToolsAdmissionRepo struct{ *grokCredentialHandlerRepo }
+
+func (r *solToolsAdmissionRepo) ListModelAvailabilityCandidates(_ context.Context, groupID *int64, platforms []string, includeGrouped bool) ([]service.Account, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var candidates []service.Account
+	for _, account := range r.accounts {
+		if !slices.Contains(platforms, account.Platform) || !account.Schedulable || account.Status != service.StatusActive {
+			continue
+		}
+		if groupID != nil && !slices.Contains(account.GroupIDs, *groupID) || groupID == nil && !includeGrouped && len(account.GroupIDs) != 0 {
+			continue
+		}
+		candidates = append(candidates, account)
+	}
+	return candidates, nil
+}
 
 func (r *solToolsAdmissionRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
 	account, err := r.GetByID(ctx, id)

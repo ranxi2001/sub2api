@@ -88,7 +88,7 @@ func restoreBoundCodexTicketHarvestIdentity(h http.Header, ticket *openAICodexTi
 	for _, key := range boundCodexTicketHarvestStrippedHeaders {
 		h.Del(key)
 	}
-	applyOpenAICodexTicketHarvestIdentity(h, ticket.Model)
+	applyOpenAICodexLiteTicketHarvestIdentity(h, ticket.Model)
 	for _, key := range boundCodexTicketHarvestStrippedHeaders {
 		h.Del(key)
 	}

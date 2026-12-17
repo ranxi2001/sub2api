@@ -416,6 +416,50 @@ func openAIVideoReadAccountBridgeVetoReason(
 	return ""
 }
 
+func openAIVideoReadModelVetoReason(
+	ctx context.Context,
+	svc *OpenAIGatewayService,
+	channelService *ChannelService,
+	groupID *int64,
+	account *Account,
+	requestedModel string,
+) string {
+	effectiveModel := resolveOpenAIVideoReadSchedulingModel(ctx, channelService, groupID, account, requestedModel)
+	if account == nil || effectiveModel == "" {
+		return ""
+	}
+	_, upstreamModel := resolveOpenAIForwardMappedModels(account, effectiveModel, false)
+	if isCodexSparkModel(upstreamModel) {
+		return "video_read_spark_unsupported"
+	}
+	if svc == nil {
+		if scope, ok := openAIVideoSchedulingChannelFromContext(ctx); ok {
+			svc = scope.service
+		}
+	}
+	if svc.openAIVideoReadRequiresForkEgress(ctx, account, upstreamModel) {
+		return "video_read_requires_fork_egress"
+	}
+	return ""
+}
+
+func (s *OpenAIGatewayService) openAIVideoReadRequiresForkEgress(ctx context.Context, account *Account, upstreamModel string) bool {
+	if account.isExcelBPSUpstreamModelEnabled(upstreamModel) || account.isPrismBrowserUpstreamModelEnabled(upstreamModel) {
+		return true
+	}
+	if s == nil || !s.openAICodexTicketEnabledContext(ctx) || !isOpenAICodexTicketAccount(account, upstreamModel) ||
+		!s.openAICodexTicketGatedModel(upstreamModel) {
+		return false
+	}
+	cfg := s.openAICodexTicketConfig()
+	if cfg.FailClosed && !openAICodexSkipHarvest(account) {
+		return true
+	}
+	ticket := s.lookupOpenAICodexTicket(account, upstreamModel)
+	return ticket.valid(time.Now(), openAICodexTicketTargetLength(account, cfg)) &&
+		(ticket.Transport == "" || ticket.Transport == "sse")
+}
+
 func isOpenAIVideoReadModelUnsupportedForAccount(
 	ctx context.Context,
 	channelService *ChannelService,
@@ -559,6 +603,10 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 	forwardInputModel := strings.TrimSpace(gjson.GetBytes(body, "model").String())
 	clientModel := resolveOpenAIVideoClientModel(ctx, forwardInputModel)
 	billingModel, upstreamModel := resolveOpenAIForwardMappedModels(account, forwardInputModel, false)
+	if s.openAIVideoReadRequiresForkEgress(ctx, account, upstreamModel) {
+		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalFeatureGate)
+		return nil, s.writeOpenAIVideoLocalError(c, http.StatusUnprocessableEntity, "invalid_request_error", openaivideo.ErrUnsupported.Error(), openaivideo.ErrUnsupported)
+	}
 	if isCodexSparkModel(upstreamModel) {
 		msg := fmt.Sprintf("model %s does not support video_read", upstreamModel)
 		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalPolicyDenied)
@@ -735,7 +783,7 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		// Verify final outbound URL and identity before uploading or sending frames:
 		// path suffixes, header overrides, or URL rewrites must never redirect media
 		// to another endpoint, account, or host.
-		if upstreamReq.URL == nil || s.codexTicketPinsEgress(upstreamReq, account) ||
+		if upstreamReq.URL == nil || s.codexTicketPinsEgress(upstreamReq, account) || s.codexTicketRequestBound(upstreamReq, account) ||
 			upstreamReq.URL.String() != chatgptCodexURL ||
 			!strings.EqualFold(upstreamReq.Host, "chatgpt.com") ||
 			upstreamReq.Header.Get("Authorization") != "Bearer "+token ||
@@ -762,7 +810,8 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		// Detach the already-prepared inference turn onto a bounded billing-drain
 		// context so mid-turn client disconnects still collect that turn's usage,
 		// while uploads/frame reads stay bound to ctx and subsequent rounds stop.
-		detachedTurnCtx := pkghttputil.DetachUpstreamContext(ctx, drainTimeout)
+		detachedTurnCtx, releaseTurn := detachUpstreamContext(ctx, drainTimeout)
+		defer releaseTurn()
 		turnReqCtx, cancelTurnReq := pkghttputil.NewUpstreamAttemptContext(detachedTurnCtx, drainTimeout)
 		defer cancelTurnReq()
 		upstreamReq = upstreamReq.WithContext(turnReqCtx)

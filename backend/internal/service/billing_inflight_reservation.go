@@ -43,9 +43,9 @@ type InflightBalanceReservationRenewer interface {
 }
 
 const (
-	defaultInflightMultiTurnMaxInputTokens = 200000
 	defaultInflightReservationTTL          = 15 * time.Minute
 	defaultInflightDefaultMaxTokens        = 8192
+	defaultInflightMultiTurnMaxInputTokens = 200000
 	inflightReservationReleaseTimeout      = 2 * time.Second
 	inflightReservationReserveTimeout      = 2 * time.Second
 	inflightReservationRenewTimeout        = 2 * time.Second
@@ -807,7 +807,8 @@ func (d inflightEstimateDeps) estimateBase(ctx context.Context, apiKey *APIKey, 
 		// 非计量请求（媒体状态查询、custom-voices 等）：无需预留，也不算「无法定价」。
 		return 0, true
 	}
-	textRate, imageRate := computePeakAwareMultipliers(apiKey, d.baseRate(ctx, apiKey), inflightPricingAt(ctx))
+	pricingAt := inflightPricingAt(ctx)
+	textRate, imageRate := computePeakAwareMultipliers(apiKey, d.baseRate(ctx, apiKey), pricingAt)
 	if textRate <= 0 && imageRate <= 0 {
 		// 免费分组：不计费，也无需预留。
 		return 0, true

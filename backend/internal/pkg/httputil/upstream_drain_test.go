@@ -52,3 +52,18 @@ func TestUpstreamDrainReleaseDoesNotCancelCaller(t *testing.T) {
 	require.NoError(t, client.Err())
 	cancelClient()
 }
+
+func TestUpstreamDrainKeepsSeparateCapacityCancellation(t *testing.T) {
+	client, cancelClient := context.WithCancel(context.Background())
+	defer cancelClient()
+	capacity, cancelCapacity := context.WithCancelCause(context.Background())
+	defer cancelCapacity(nil)
+	attempt, release := NewUpstreamAttemptContext(WithUpstreamDrain(capacity, client, time.Hour), time.Hour)
+	defer release()
+	require.False(t, HasUpstreamDrain(attempt))
+	cancelClient()
+	require.NoError(t, attempt.Err())
+	leaseLost := context.DeadlineExceeded
+	cancelCapacity(leaseLost)
+	require.ErrorIs(t, context.Cause(attempt), leaseLost)
+}
