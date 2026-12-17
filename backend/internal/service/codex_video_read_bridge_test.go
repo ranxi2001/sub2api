@@ -1096,6 +1096,23 @@ func TestCodexVideoReadBridgePerTurnLongContextPricing(t *testing.T) {
 	require.InDelta(t, 2*single150kLog.TotalCost, multiTurnLog.TotalCost, 1e-9)
 }
 
+func TestVideoReadFreeFastTiersFollowEachTurn(t *testing.T) {
+	group := &Group{Platform: PlatformOpenAI, FreeOpenAIFast: true}
+	apiKey := &APIKey{Group: group}
+	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	result := &OpenAIForwardResult{TurnUsages: []OpenAIUsage{
+		{HasBillingServiceTier: true, BillingServiceTier: "priority"},
+		{HasBillingServiceTier: true, BillingServiceTier: "ultrafast"},
+	}}
+	freeFast, freeUltrafast := resultOpenAIFreeFastTiers(apiKey, account, result, "flex")
+	require.True(t, freeFast)
+	require.False(t, freeUltrafast)
+	group.FreeOpenAIUltrafast = true
+	freeFast, freeUltrafast = resultOpenAIFreeFastTiers(apiKey, account, result, "flex")
+	require.True(t, freeFast)
+	require.True(t, freeUltrafast)
+}
+
 func TestCodexVideoReadBridgeCyberPolicyAndFailedTurnUsageSettlement(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const stagedFileID = "file-00112233445566778899eeff"
@@ -1321,15 +1338,15 @@ func TestCodexVideoReadBridgeRound2Regressions(t *testing.T) {
 		poolCtx := WithCompositeCandidatePlatforms(context.Background(), []string{PlatformOpenAI, PlatformAnthropic})
 		poolCtx = svc.withOpenAIVideoSchedulingChannelContext(poolCtx, &gid)
 
-		require.True(t, isOpenAIVideoReadModelUnsupportedForAccount(poolCtx, nil, nil, &accSparkViaChannelAlias, "pool-public-video"))
+		require.Equal(t, "video_read_spark_unsupported", openAIVideoReadModelVetoReason(poolCtx, nil, nil, nil, &accSparkViaChannelAlias, "pool-public-video"))
 		reason := openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			poolCtx, &accSparkViaChannelAlias, PlatformOpenAI, "pool-public-video", false, OpenAIEndpointCapabilityCodexVideoRead,
+			poolCtx, &accSparkViaChannelAlias, &gid, PlatformOpenAI, "pool-public-video", false, OpenAIEndpointCapabilityCodexVideoRead,
 		)
 		require.Equal(t, "video_read_spark_unsupported", reason)
 
-		require.True(t, isOpenAIVideoReadModelUnsupportedForAccount(poolCtx, nil, nil, &accSparkViaChannelNative, "gpt-5.4"))
+		require.Equal(t, "video_read_spark_unsupported", openAIVideoReadModelVetoReason(poolCtx, nil, nil, nil, &accSparkViaChannelNative, "gpt-5.4"))
 		nativeReason := openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			poolCtx, &accSparkViaChannelNative, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
+			poolCtx, &accSparkViaChannelNative, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		)
 		require.Equal(t, "video_read_spark_unsupported", nativeReason)
 
@@ -1834,13 +1851,13 @@ func TestCodexVideoReadBridgeRound3Regressions(t *testing.T) {
 		schedCtx := svc.withOpenAIVideoSchedulingChannelContext(context.Background(), &gid)
 
 		require.Equal(t, "video_read_bridge_disabled", openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			schedCtx, &accUnconfigured, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
+			schedCtx, &accUnconfigured, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		))
 		require.Equal(t, "capability_mismatch", openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			schedCtx, &accDisabled, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
+			schedCtx, &accDisabled, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		))
 		require.Equal(t, "", openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			schedCtx, &accOptIn, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
+			schedCtx, &accOptIn, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		))
 
 		sched := &defaultOpenAIAccountScheduler{service: svc}

@@ -1,12 +1,16 @@
 package routes
 
 import (
-	"errors"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
@@ -14,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -493,8 +498,23 @@ func RegisterGatewayRoutes(
 		createFile := deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_create") })
 		gateway.POST("/files", func(c *gin.Context) {
 			if useVideoFiles(c) {
-				h.OpenAIGateway.UploadVideoFile(c)
-				return
+				controller := http.NewResponseController(c.Writer)
+				deadlineSet := controller.SetReadDeadline(time.Now().Add(openaivideo.DefaultUploadTimeout)) == nil
+				isVideo, err := isMP4FilesUpload(c.Request)
+				if deadlineSet {
+					_ = controller.SetReadDeadline(time.Time{})
+				}
+				if pkghttputil.IsRequestBodyReadTimeout(err) {
+					openaivideo.RejectUnread(c)
+					c.AbortWithStatusJSON(http.StatusRequestTimeout, gin.H{"error": gin.H{
+						"type": "invalid_request_error", "code": "upload_timeout", "message": "Upload timed out",
+					}})
+					return
+				}
+				if isVideo {
+					h.OpenAIGateway.UploadVideoFile(c)
+					return
+				}
 			}
 			createFile(c)
 		})
@@ -503,7 +523,8 @@ func RegisterGatewayRoutes(
 		gateway.GET("/files/:file_id/content", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_content/"+c.Param("file_id")) }))
 		deleteFile := deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "files_delete/"+c.Param("file_id")) })
 		gateway.DELETE("/files/:file_id", func(c *gin.Context) {
-			if openaivideo.IsStagedFileID(c.Param("file_id")) && useVideoFiles(c) {
+			if !service.IsDeepseekFilesAnthropicRequest(c) && openaivideo.IsStagedFileID(c.Param("file_id")) &&
+				(h.OpenAIGateway.HasStagedVideoFile(c) || useVideoFiles(c)) {
 				h.OpenAIGateway.DeleteVideoFile(c)
 				return
 			}
@@ -1005,6 +1026,32 @@ func compositeTargetPlatformMiddlewareWithContinuations(resolver *service.Compos
 		requestmodel.ResetRequestBody(c.Request, body)
 		done()
 		c.Next()
+	}
+}
+
+type filesUploadReplay struct {
+	io.Reader
+	io.Closer
+}
+
+func isMP4FilesUpload(req *http.Request) (bool, error) {
+	mediaType, params, err := mime.ParseMediaType(req.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" || req.Body == nil {
+		return false, nil
+	}
+	var prefix bytes.Buffer
+	body := req.Body
+	reader := multipart.NewReader(io.TeeReader(io.LimitReader(body, 16<<10), &prefix), params["boundary"])
+	defer func() { req.Body = filesUploadReplay{io.MultiReader(&prefix, body), body} }()
+	for {
+		part, err := reader.NextPart()
+		if err != nil {
+			return false, err
+		}
+		if part.FormName() == "file" {
+			partType, _, _ := mime.ParseMediaType(part.Header.Get("Content-Type"))
+			return partType == "video/mp4" || strings.HasSuffix(strings.ToLower(part.FileName()), ".mp4"), nil
+		}
 	}
 }
 

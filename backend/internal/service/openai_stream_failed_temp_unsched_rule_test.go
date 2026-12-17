@@ -62,7 +62,7 @@ func streamFailedTempUnschedAccount(platform string, rules ...map[string]any) *A
 }
 
 func streamFailedTempUnschedRule(status int, keyword, scope string) map[string]any {
-	rule := map[string]any{"error_code": status, "keywords": []any{keyword}, "duration_minutes": 10}
+	rule := map[string]any{"error_code": status, "keywords": []any{keyword}, "duration_minutes": 10, "stream_timing": TempUnschedStreamAfter}
 	if scope != "" {
 		rule["scope"] = scope
 	}

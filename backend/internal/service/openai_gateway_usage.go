@@ -424,9 +424,13 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// service_tier for upstream accounting, but evaluate ActualCost once more at
 	// the Standard tier using the same channel, peak, and long-context policy.
 	var customerCostDetails *CustomerCostDetails
-	if resultBillsOpenAIFastAtStandard(apiKey, billingAccount, result, serviceTier) {
+	if freeFast, freeUltrafast := resultOpenAIFreeFastTiers(apiKey, billingAccount, result, serviceTier); freeFast || freeUltrafast {
+		customerTier := serviceTier
+		if len(result.TurnUsages) == 0 {
+			customerTier = ""
+		}
 		standardCost, standardErr := s.calculateOpenAIRecordUsageCost(
-			withCapOpenAIFastTurnTierToStandard(ctx),
+			context.WithValue(ctx, capOpenAIFastTurnTierCtxKey{}, billingAccount),
 			result,
 			apiKey,
 			billingModels,
@@ -435,7 +439,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			videoMultiplier,
 			baseMultiplier,
 			tokens,
-			"",
+			customerTier,
 			longContextBillingGate,
 			modelLongContextExempt,
 			pricingAt,
@@ -448,9 +452,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		if standardErr == nil && cost != nil && standardCost != nil {
 			cost.ActualCost = standardCost.ActualCost
 			customerCostDetails = newFreeFastCustomerCostDetails(standardCost, multiplier*costModelBillingMultiplier(standardCost))
-			if customerCostDetails != nil && normalizeBillingServiceTier(serviceTier) == "ultrafast" {
-				customerCostDetails.FreeFast = false
-				customerCostDetails.FreeUltrafast = true
+			if customerCostDetails != nil {
+				customerCostDetails.FreeFast = freeFast
+				customerCostDetails.FreeUltrafast = freeUltrafast
 			}
 		}
 	}
@@ -940,11 +944,12 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 			modelLongContextExempt,
 		)
 	}
-	capFastToStandard := capOpenAIFastTurnTierToStandardFromContext(ctx)
+	capAccount, _ := ctx.Value(capOpenAIFastTurnTierCtxKey{}).(*Account)
+	capTier := func(tier string) bool { return groupBillsOpenAIFastAtStandard(apiKey, capAccount, tier) }
 	var combined CostBreakdown
 	for i, turnUsage := range result.TurnUsages {
 		turnTokens := turnUsage.billingUsageTokens()
-		turnTier := resolveTurnBillingServiceTier(turnUsage, serviceTier, capFastToStandard)
+		turnTier := resolveTurnBillingServiceTier(turnUsage, serviceTier, capTier)
 		turnCost, err := s.calculateOpenAIRecordUsageTokenCost(
 			ctx,
 			apiKey,
@@ -961,7 +966,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 			return nil, err
 		}
 		if i == 0 && turnCost.BillingMode != "" && turnCost.BillingMode != string(BillingModeToken) {
-			bestTokens, bestTier := maxContextTurnUsageTokensAndTier(result.TurnUsages, tokens, serviceTier, capFastToStandard)
+			bestTokens, bestTier := maxContextTurnUsageTokensAndTier(result.TurnUsages, tokens, serviceTier, capTier)
 			return s.calculateOpenAIRecordUsageTokenCost(
 				ctx,
 				apiKey,
@@ -994,18 +999,6 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 }
 
 type capOpenAIFastTurnTierCtxKey struct{}
-
-func withCapOpenAIFastTurnTierToStandard(ctx context.Context) context.Context {
-	return context.WithValue(ctx, capOpenAIFastTurnTierCtxKey{}, true)
-}
-
-func capOpenAIFastTurnTierToStandardFromContext(ctx context.Context) bool {
-	if ctx == nil {
-		return false
-	}
-	v, _ := ctx.Value(capOpenAIFastTurnTierCtxKey{}).(bool)
-	return v
-}
 
 func resolveOpenAITurnUsageServiceTiers(account *Account, result *OpenAIForwardResult) (ServiceTierBillingResolution, bool) {
 	if result == nil {
@@ -1046,37 +1039,43 @@ func resolveOpenAITurnUsageServiceTiers(account *Account, result *OpenAIForwardR
 	return lastTurnRes, hasExplicitTurnTier
 }
 
-func resultBillsOpenAIFastAtStandard(apiKey *APIKey, account *Account, result *OpenAIForwardResult, serviceTier string) bool {
+func resultOpenAIFreeFastTiers(apiKey *APIKey, account *Account, result *OpenAIForwardResult, serviceTier string) (freeFast, freeUltrafast bool) {
+	recordTier := func(tier string) {
+		if !groupBillsOpenAIFastAtStandard(apiKey, account, tier) {
+			return
+		}
+		if normalizeBillingServiceTier(tier) == "ultrafast" {
+			freeUltrafast = true
+		} else {
+			freeFast = true
+		}
+	}
 	if result != nil && len(result.TurnUsages) > 0 {
 		for _, tu := range result.TurnUsages {
 			tier := serviceTier
 			if tu.HasBillingServiceTier {
 				tier = tu.BillingServiceTier
 			}
-			if groupBillsOpenAIFastAtStandard(apiKey, account, tier) {
-				return true
-			}
+			recordTier(tier)
 		}
-		return false
+	} else {
+		recordTier(serviceTier)
 	}
-	return groupBillsOpenAIFastAtStandard(apiKey, account, serviceTier)
+	return freeFast, freeUltrafast
 }
 
-func resolveTurnBillingServiceTier(turnUsage OpenAIUsage, defaultTier string, capFastToStandard bool) string {
+func resolveTurnBillingServiceTier(turnUsage OpenAIUsage, defaultTier string, capTier func(string) bool) string {
 	tier := defaultTier
 	if turnUsage.HasBillingServiceTier {
 		tier = turnUsage.BillingServiceTier
 	}
-	if capFastToStandard {
-		switch normalizeBillingServiceTier(tier) {
-		case "priority", "fast":
-			return ""
-		}
+	if capTier(tier) {
+		return ""
 	}
 	return tier
 }
 
-func maxContextTurnUsageTokensAndTier(turnUsages []OpenAIUsage, fallback UsageTokens, defaultTier string, capFastToStandard bool) (UsageTokens, string) {
+func maxContextTurnUsageTokensAndTier(turnUsages []OpenAIUsage, fallback UsageTokens, defaultTier string, capTier func(string) bool) (UsageTokens, string) {
 	best := fallback
 	bestTier := defaultTier
 	bestContext := -1
@@ -1086,7 +1085,7 @@ func maxContextTurnUsageTokensAndTier(turnUsages []OpenAIUsage, fallback UsageTo
 		if ctxTokens > bestContext {
 			bestContext = ctxTokens
 			best = t
-			bestTier = resolveTurnBillingServiceTier(u, defaultTier, capFastToStandard)
+			bestTier = resolveTurnBillingServiceTier(u, defaultTier, capTier)
 		}
 	}
 	return best, bestTier

@@ -56,6 +56,16 @@ func (h *OpenAIGatewayHandler) UploadVideoFile(c *gin.Context) {
 	h.gatewayService.VideoStore().Upload(c, owner, ok)
 }
 
+func (h *OpenAIGatewayHandler) HasStagedVideoFile(c *gin.Context) bool {
+	if h == nil || h.gatewayService == nil {
+		return false
+	}
+	apiKey, _ := middleware2.GetAPIKeyFromContext(c)
+	subject, _ := middleware2.GetAuthSubjectFromContext(c)
+	owner, ok := videoCallerOwner(subject, apiKey)
+	return ok && h.gatewayService.VideoStore().HasFile(owner, true, c.Param("file_id"))
+}
+
 // DeleteVideoFile handles DELETE /v1/files/:file_id for staged MP4 cleanup.
 func (h *OpenAIGatewayHandler) DeleteVideoFile(c *gin.Context) {
 	apiKey, hasAPIKey := middleware2.GetAPIKeyFromContext(c)

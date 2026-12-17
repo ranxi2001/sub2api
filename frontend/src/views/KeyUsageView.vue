@@ -917,7 +917,7 @@ async function queryKey() {
 
     // Trigger ring animations after DOM update
     nextTick(() => {
-      if (!unmounted) triggerRingAnimation(ringItems.value)
+      if (!viewDisposed) triggerRingAnimation(ringItems.value)
     })
 
     appStore.showSuccess(t('keyUsage.querySuccess'))

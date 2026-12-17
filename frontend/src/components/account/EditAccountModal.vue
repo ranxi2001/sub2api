@@ -2607,7 +2607,10 @@
             </div>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
-                <label class="input-label mb-0">{{ t('admin.accounts.openai.codexVideoReadBridge') }}</label>
+                <label class="input-label mb-0">
+                  {{ t('admin.accounts.openai.codexVideoReadBridge') }}
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.codexVideoReadBridge" :user-id="authStore.user?.id" />
+                </label>
                 <span
                   class="rounded-full px-2 py-0.5 text-[11px] font-medium"
                   :class="codexVideoReadBridgeBadgeClass"

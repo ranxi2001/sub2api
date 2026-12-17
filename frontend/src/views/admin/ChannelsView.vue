@@ -429,6 +429,7 @@
                 <div class="min-w-0">
                   <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
                     {{ t('admin.channels.form.codexVideoReadBridge') }}
+                    <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.codexVideoReadBridge" :user-id="authStore.user?.id" />
                   </label>
                   <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
                     {{ t('admin.channels.form.codexVideoReadBridgeHint') }}

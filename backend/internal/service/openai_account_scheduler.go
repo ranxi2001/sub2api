@@ -2570,8 +2570,8 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 		if reason := openAIVideoReadAccountBridgeVetoReason(ctx, schedSvc, req.GroupID, account); reason != "" {
 			return false, reason
 		}
-		if isOpenAIVideoReadModelUnsupportedForAccount(ctx, schedChannelSvc, req.GroupID, account, req.RequestedModel) {
-			return false, "video_read_spark_unsupported"
+		if reason := openAIVideoReadModelVetoReason(ctx, schedSvc, schedChannelSvc, req.GroupID, account, req.RequestedModel); reason != "" {
+			return false, reason
 		}
 	}
 	if vetoed, reason := openAIImageSizeVetoReason(ctx, account); vetoed {

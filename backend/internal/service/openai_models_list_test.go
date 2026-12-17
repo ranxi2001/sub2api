@@ -404,7 +404,8 @@ func TestApplyCodexModelsMappingProjectsGPT63AstraAliasToUpstreamTarget(t *testi
 	require.Equal(t, map[string]any{"instructions_template": "upstream"}, model["model_messages"])
 	require.Equal(t, map[string]any{"enabled": true}, model["future_capability"])
 	require.NotEqual(t, body, response.Body)
-	}
+}
+
 func TestFetchOpenAIModelsListOAuthPreservesContextWindowMetadata(t *testing.T) {
 	_, calls := newCodexModelsOAuthCacheServer(t, `{"models":[
 		{"slug":"gpt-6.3-astra","display_name":"GPT-6.3 Astra","context_window":1050000,"max_context_window":1050000,"description":"manifest only","instructions":"secret"},

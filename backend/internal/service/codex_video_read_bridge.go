@@ -414,19 +414,48 @@ func openAIVideoReadAccountBridgeVetoReason(
 	return ""
 }
 
-func isOpenAIVideoReadModelUnsupportedForAccount(
+func openAIVideoReadModelVetoReason(
 	ctx context.Context,
+	svc *OpenAIGatewayService,
 	channelService *ChannelService,
 	groupID *int64,
 	account *Account,
 	requestedModel string,
-) bool {
+) string {
 	effectiveModel := resolveOpenAIVideoReadSchedulingModel(ctx, channelService, groupID, account, requestedModel)
 	if account == nil || effectiveModel == "" {
-		return false
+		return ""
 	}
 	_, upstreamModel := resolveOpenAIForwardMappedModels(account, effectiveModel, false)
-	return isCodexSparkModel(upstreamModel)
+	if isCodexSparkModel(upstreamModel) {
+		return "video_read_spark_unsupported"
+	}
+	if svc == nil {
+		if scope, ok := openAIVideoSchedulingChannelFromContext(ctx); ok {
+			svc = scope.service
+		}
+	}
+	if svc.openAIVideoReadRequiresForkEgress(ctx, account, upstreamModel) {
+		return "video_read_requires_fork_egress"
+	}
+	return ""
+}
+
+func (s *OpenAIGatewayService) openAIVideoReadRequiresForkEgress(ctx context.Context, account *Account, upstreamModel string) bool {
+	if account.isExcelBPSUpstreamModelEnabled(upstreamModel) || account.isPrismBrowserUpstreamModelEnabled(upstreamModel) {
+		return true
+	}
+	if s == nil || !s.openAICodexTicketEnabledContext(ctx) || !isOpenAICodexTicketAccount(account, upstreamModel) ||
+		!s.openAICodexTicketGatedModel(upstreamModel) {
+		return false
+	}
+	cfg := s.openAICodexTicketConfig()
+	if cfg.FailClosed && !openAICodexSkipHarvest(account) {
+		return true
+	}
+	ticket := s.lookupOpenAICodexTicket(account, upstreamModel)
+	return ticket.valid(time.Now(), openAICodexTicketTargetLength(account, cfg)) &&
+		(ticket.Transport == "" || ticket.Transport == "sse")
 }
 
 // OpenAIVideoReadLacksCompatibleCredential reports whether the caller's group
@@ -557,6 +586,10 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 	forwardInputModel := strings.TrimSpace(gjson.GetBytes(body, "model").String())
 	clientModel := resolveOpenAIVideoClientModel(ctx, forwardInputModel)
 	billingModel, upstreamModel := resolveOpenAIForwardMappedModels(account, forwardInputModel, false)
+	if s.openAIVideoReadRequiresForkEgress(ctx, account, upstreamModel) {
+		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalFeatureGate)
+		return nil, s.writeOpenAIVideoLocalError(c, http.StatusUnprocessableEntity, "invalid_request_error", openaivideo.ErrUnsupported.Error(), openaivideo.ErrUnsupported)
+	}
 	if isCodexSparkModel(upstreamModel) {
 		msg := fmt.Sprintf("model %s does not support video_read", upstreamModel)
 		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalPolicyDenied)
@@ -729,6 +762,12 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 			(upstreamReq.Header.Get("X-OpenAI-FedRAMP") == "true") != remote.FedRAMP {
 			return nil, openaivideo.ErrUnsupported
 		}
+		if s.codexTicketRequestBound(upstreamReq, account) {
+			return nil, openaivideo.ErrUnsupported
+		}
+		if err := s.acquireOpenAIRPMForSend(ctx, account); err != nil {
+			return nil, err
+		}
 
 		if prepareErr := videoTurn.Prepare(ctx, preparedBody); prepareErr != nil {
 			return nil, prepareErr
@@ -896,6 +935,9 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 	if runErr != nil {
 		if ctx.Err() != nil {
 			return partialResultOrNil(true), ctx.Err()
+		}
+		if IsOpenAIRPMError(runErr) {
+			return partialResultOrNil(false), runErr
 		}
 		if fastBlockedErr != nil {
 			writeOpenAIFastPolicyBlockedResponse(c, fastBlockedErr)

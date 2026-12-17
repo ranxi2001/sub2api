@@ -1261,6 +1261,7 @@
             for="bulk-edit-codex-video-read-bridge-enabled"
           >
             {{ t('admin.accounts.openai.codexVideoReadBridge') }}
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.codexVideoReadBridge" :user-id="authStore.user?.id" />
           </label>
           <input
             id="bulk-edit-codex-video-read-bridge-enabled"

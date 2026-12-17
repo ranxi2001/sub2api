@@ -1540,9 +1540,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			reqLog.Info("openai.admission_reselecting", zap.Int64("account_id", account.ID), zap.Int("switch_count", switchCount))
 			continue
 		}
-		if h.handleOpenAIRPMForwardError(c, err, streamStarted, false) {
-			return
-		}
 		if service.GetOpsCyberPolicy(c) != nil {
 			h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil && result == nil, sessionHashBody, clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, ""), getRequestPayloadHash())
 		}
@@ -1611,6 +1608,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			})
 		}
 		if err != nil {
+			if h.handleOpenAIRPMForwardError(c, err, streamStarted, false) {
+				submitResponsesUsage(result)
+				return
+			}
 			if h.handleOpenAIAgentRecoveryError(c, err, streamStarted) {
 				submitResponsesUsage(result)
 				return

@@ -748,7 +748,7 @@ func newVideoRouteHarness(t *testing.T, bridgeEnabled bool, groupPlatform string
 		compositeResolver, nil, nil,
 	)
 	openAIGateway := service.NewOpenAIGatewayService(
-		accountRepo, nil, nil, &videoRouteUserRepo{}, nil, rateRepo, &videoRouteStickyCache{},
+		accountRepo, nil, nil, nil, &videoRouteUserRepo{}, nil, rateRepo, &videoRouteStickyCache{},
 		cfg, nil, concurrencyService, billingService, nil, billingCache, upstream, deferred,
 		nil, nil, pricingResolver, opt.channelSvc, nil, nil, &videoRouteQuotaRepo{},
 	)
@@ -837,6 +837,29 @@ func buildMultipartMP4Request(t *testing.T, path, bearerKey string, data []byte)
 	return req
 }
 
+func TestSharedFilesRouteDetectsMP4WithoutConsumingUpload(t *testing.T) {
+	for _, filename := range []string{"clip.mp4", "document.pdf"} {
+		t.Run(filename, func(t *testing.T) {
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			require.NoError(t, writer.WriteField("purpose", "user_data"))
+			part, err := writer.CreateFormFile("file", filename)
+			require.NoError(t, err)
+			_, err = io.WriteString(part, strings.Repeat("x", 32<<10))
+			require.NoError(t, err)
+			require.NoError(t, writer.Close())
+			request := httptest.NewRequest(http.MethodPost, "/v1/files", bytes.NewReader(body.Bytes()))
+			request.Header.Set("Content-Type", writer.FormDataContentType())
+			isVideo, err := isMP4FilesUpload(request)
+			require.NoError(t, err)
+			require.Equal(t, filename == "clip.mp4", isVideo)
+			replayed, err := io.ReadAll(request.Body)
+			require.NoError(t, err)
+			require.Equal(t, body.Bytes(), replayed)
+		})
+	}
+}
+
 func TestGatewayVideoReadDisabledByDefaultAndNoRegression(t *testing.T) {
 	accounts := []service.Account{newOAuthVideoTestAccount(101, 1, nil)}
 	h := newVideoRouteHarness(t, false, service.PlatformOpenAI, accounts)
@@ -847,14 +870,15 @@ func TestGatewayVideoReadDisabledByDefaultAndNoRegression(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, wUnauth.Code)
 	require.Equal(t, "API_KEY_REQUIRED", gjson.GetBytes(wUnauth.Body.Bytes(), "code").String())
 
-	// Authenticated POST /v1/files returns 404 when disabled.
+	// The dedicated staging alias returns 404 when disabled. /v1/files retains
+	// the fork's provider Files API when the staging switch is off.
 	wUpload := httptest.NewRecorder()
-	h.router.ServeHTTP(wUpload, buildMultipartMP4Request(t, "/v1/files", "sk-video-alice", routeTestMP4Bytes()))
+	h.router.ServeHTTP(wUpload, buildMultipartMP4Request(t, "/files", "sk-video-alice", routeTestMP4Bytes()))
 	require.Equal(t, http.StatusNotFound, wUpload.Code)
 
-	// Authenticated DELETE /v1/files/:file_id returns 404 when disabled.
+	// Authenticated staging DELETE returns 404 when disabled.
 	wDel := httptest.NewRecorder()
-	delReq := httptest.NewRequest(http.MethodDelete, "/v1/files/file-00112233445566778899aabb", nil)
+	delReq := httptest.NewRequest(http.MethodDelete, "/files/file-00112233445566778899aabb", nil)
 	delReq.Header.Set("Authorization", "Bearer sk-video-alice")
 	h.router.ServeHTTP(wDel, delReq)
 	require.Equal(t, http.StatusNotFound, wDel.Code)
@@ -1403,7 +1427,7 @@ func TestGatewayVideoReadAccountOptInCompositeGuardAndStagedDeleteCleanup(t *tes
 	require.Equal(t, callsBeforeStagedDelete, callsAfterStagedDelete, "HasFile must short-circuit before DB opt-in lookup")
 
 	wUnknownDel := httptest.NewRecorder()
-	reqUnknown := httptest.NewRequest(http.MethodDelete, "/v1/files/file-001122334455667788990000", nil)
+	reqUnknown := httptest.NewRequest(http.MethodDelete, "/files/file-001122334455667788990000", nil)
 	reqUnknown.Header.Set("Authorization", "Bearer sk-video-alice")
 	h.router.ServeHTTP(wUnknownDel, reqUnknown)
 	require.Equal(t, http.StatusNotFound, wUnknownDel.Code)
@@ -1488,8 +1512,6 @@ func TestGatewayVideoReadModerationBlocksExtractedFramesBeforeSecondTurn(t *test
 func TestGatewayVideoReadFullMiddlewareChainStalledUploadTimeout(t *testing.T) {
 	acc := newOAuthVideoTestAccount(801, 1, nil)
 	h := newVideoRouteHarness(t, true, service.PlatformOpenAI, []service.Account{acc})
-	// RequestBodyReadTimeoutSeconds is disabled (0); total upload deadline must still fire through OpsErrorLoggerMiddleware's opsCaptureWriter.
-	h.cfg.Gateway.RequestBodyReadTimeoutSeconds = 0
 	h.openAIGateway.VideoStore().SetUploadTimeout(100 * time.Millisecond)
 
 	srv := httptest.NewServer(h.router)

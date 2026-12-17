@@ -102,7 +102,6 @@ func TestOpenAIWSHTTPBridgeCompactsAdditionalToolsIDsForOAuth(t *testing.T) {
 			_, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, tc.account, "test-token", payload, len(payload),
 				"gpt-5.5", "", "", "", "", 1,
-				nil,
 				func([]byte) error { return nil },
 			)
 			require.NoError(t, err)

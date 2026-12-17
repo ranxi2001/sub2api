@@ -2393,6 +2393,9 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 	case OpenAIEndpointCapabilityCodexVideoRead:
 		if a.Platform != PlatformOpenAI ||
 			a.Type != AccountTypeOAuth ||
+			a.AuthConnectionID != "" ||
+			a.HasManagedOpenAIConnections() ||
+			a.OpenAIRequestProxyEnabled() ||
 			a.IsOpenAIPersonalAccessToken() ||
 			a.IsOpenAIAgentIdentity() ||
 			a.IsOpenAIPassthroughEnabled() ||

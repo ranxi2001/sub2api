@@ -13,6 +13,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -545,7 +546,10 @@ func isStagedFileDelete(method, path string) bool {
 	if method != http.MethodDelete {
 		return false
 	}
-	return strings.HasPrefix(path, "/v1/files/") || strings.HasPrefix(path, "/files/")
+	if fileID, ok := strings.CutPrefix(path, "/v1/files/"); ok {
+		return openaivideo.IsStagedFileID(fileID)
+	}
+	return strings.HasPrefix(path, "/files/")
 }
 
 // GetAPIKeyFromContext 从上下文中获取API key

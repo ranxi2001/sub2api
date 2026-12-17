@@ -702,21 +702,24 @@ func detachStreamUpstreamContext(ctx context.Context, stream bool) (context.Cont
 	if !stream {
 		// 非流式默认随客户端取消；入口显式开启后台等待时改为解绑，并用其专属上限。
 		if drain := NonStreamDisconnectDrainFromContext(ctx); drain != nil {
-			return pkghttputil.DetachUpstreamContext(ctx, drain.Timeout), func() {}
+			base, release := detachAPIKeyUpstreamContext(ctx)
+			return pkghttputil.WithUpstreamDrain(base, ctx, drain.Timeout), release
 		}
 		return ctx, func() {}
 	}
-	return detachAPIKeyUpstreamContext(ctx)
+	base, release := detachAPIKeyUpstreamContext(ctx)
+	return pkghttputil.WithUpstreamDrain(base, ctx), release
 }
 
-func detachUpstreamContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func detachUpstreamContext(ctx context.Context, drainTimeout ...time.Duration) (context.Context, context.CancelFunc) {
 	if ctx == nil {
 		return context.Background(), func() {}
 	}
 	if panel, _ := ctx.Value(videoTaskReadContextKey{}).(bool); panel {
 		return ctx, func() {}
 	}
-	return detachAPIKeyUpstreamContext(ctx)
+	base, release := detachAPIKeyUpstreamContext(ctx)
+	return pkghttputil.WithUpstreamDrain(base, ctx, drainTimeout...), release
 }
 
 // billingDeps 扣费逻辑依赖的服务（由各 gateway service 提供）

@@ -752,7 +752,7 @@ func deepseekSettlementUsage(ctx context.Context) *DeepseekToolsUsage {
 
 // Start the drain budget on client disconnect. The API key lease can still revoke the attempt immediately.
 func deepseekUpstreamContext(client context.Context, drain time.Duration) (context.Context, context.CancelFunc) {
-	parent, release := detachUpstreamContext(client)
+	parent, release := detachAPIKeyUpstreamContext(client)
 	upstream, cancel := context.WithCancel(parent)
 	stop := context.AfterFunc(client, func() {
 		timer := time.NewTimer(drain)

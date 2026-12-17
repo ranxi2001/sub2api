@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -243,17 +244,22 @@ func TestDetachStreamUpstreamContext_NonStreamDrainPolicy(t *testing.T) {
 	})
 
 	t.Run("stream keeps the default drain even when a non-stream drain is attached", func(t *testing.T) {
-		clientCtx, cancel := context.WithCancel(context.Background())
-		drainCtx, drain := WithNonStreamDisconnectDrain(clientCtx, 50*time.Millisecond)
-		defer drain.Stop()
-		upstreamCtx, release := detachStreamUpstreamContext(drainCtx, true)
-		defer release()
-		attemptCtx, releaseAttempt := pkghttputil.NewUpstreamAttemptContext(upstreamCtx, time.Hour)
-		defer releaseAttempt()
+		synctest.Test(t, func(t *testing.T) {
+			clientCtx, cancel := context.WithCancel(context.Background())
+			drainCtx, drain := WithNonStreamDisconnectDrain(clientCtx, 50*time.Millisecond)
+			defer drain.Stop()
+			upstreamCtx, release := detachStreamUpstreamContext(drainCtx, true)
+			defer release()
+			attemptCtx, releaseAttempt := pkghttputil.NewUpstreamAttemptContext(upstreamCtx, time.Second)
+			defer releaseAttempt()
 
-		cancel()
-		time.Sleep(300 * time.Millisecond)
-		require.NoError(t, attemptCtx.Err(), "stream drain must use the transport default, not the non-stream timeout")
+			cancel()
+			time.Sleep(300 * time.Millisecond)
+			require.NoError(t, attemptCtx.Err(), "stream drain must use the transport default, not the non-stream timeout")
+			time.Sleep(time.Second)
+			synctest.Wait()
+			require.ErrorIs(t, attemptCtx.Err(), context.Canceled)
+		})
 	})
 }
 

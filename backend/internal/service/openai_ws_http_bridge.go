@@ -1439,7 +1439,8 @@ func resolveGrokWSUpstreamModel(account *Account, body []byte, originalModel str
 func (s *OpenAIGatewayService) openAIWSHTTPBridgeThresholdBytes() int64 {
 	threshold, _ := s.openAIWSHTTPBridgeThreshold(nil)
 	return threshold
-	}
+}
+
 // compactOpenAIWSHTTPBridgeAdditionalToolsIDs gives a WebSocket frame that the
 // HTTP bridge forwards upstream over HTTP the same additional_tools id
 // compaction an OAuth HTTP request gets in
