@@ -53,13 +53,17 @@ func NewHandler(dispatcher http.Handler, allowedOrigins []string) http.Handler {
 			servers[serverKey(scope, readOnly)] = server
 		}
 	}
+	// DisableLocalhostProtection: Authenticate already rejects any Host other
+	// than the configured MCP_PUBLIC_URL host. The SDK check only allows
+	// loopback Hosts, which breaks public deployments behind a loopback
+	// reverse proxy (403 invalid Host header).
 	transport := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		identity, _ := r.Context().Value(requestKey{}).(*authenticatedRequest)
 		if identity == nil {
 			return nil
 		}
 		return servers[serverKey(identity.principal.Scope, identity.principal.ReadOnly)]
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, CrossOriginProtection: crossOriginProtection(allowedOrigins)})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, CrossOriginProtection: crossOriginProtection(allowedOrigins)})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {

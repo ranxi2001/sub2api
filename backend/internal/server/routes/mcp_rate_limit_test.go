@@ -49,6 +49,7 @@ func mcpRateLimitRPC(t *testing.T, endpoint http.Handler, token, method string, 
 	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/mcp", bytes.NewReader(body))
+	req.Host = "mcp.example"
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")

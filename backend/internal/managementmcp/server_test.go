@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -323,6 +324,40 @@ func TestMCPTransportAcceptsAuthenticatedOriginsAndJSONMediaTypes(t *testing.T) 
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		require.Equal(t, tc.status, w.Code, "%s: %s", tc.name, w.Body.String())
+	}
+}
+
+// Behind a loopback reverse proxy the SDK's localhost protection rejected
+// the public Host with 403. Authenticate now allowlists exactly the
+// MCP_PUBLIC_URL host instead: matching Host succeeds via loopback, any
+// other Host is refused before token validation.
+func TestMCPHostAllowlistBehindLoopbackProxy(t *testing.T) {
+	r, _ := newTestEndpoint(http.NotFoundHandler())
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+	for _, tc := range []struct {
+		host   string
+		status int
+	}{
+		{"platform.example", 200},
+		{"PLATFORM.EXAMPLE", 200},
+		{"attacker.example", 403},
+		{"platform.example.evil.com", 403},
+		{"localhost", 403},
+	} {
+		req := httptest.NewRequest("POST", "http://platform.example/api/v1/mcp", strings.NewReader(body))
+		req.Host = tc.host
+		req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey,
+			&net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8080}))
+		req.Header.Set("Authorization", "Bearer reader")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, tc.status, w.Code, "%s: %s", tc.host, w.Body.String())
+		if tc.status == 403 {
+			require.Contains(t, w.Body.String(), "MCP_HOST_DENIED")
+		}
 	}
 }
 

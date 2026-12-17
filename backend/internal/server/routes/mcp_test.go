@@ -55,7 +55,9 @@ func TestMCPToolCatalogTargetsRegisteredManagementRoutes(t *testing.T) {
 	})
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 		w := httptest.NewRecorder()
-		mcpRouter.ServeHTTP(w, httptest.NewRequest(method, "/api/v1/mcp", nil))
+		req := httptest.NewRequest(method, "/api/v1/mcp", nil)
+		req.Host = "platform.example"
+		mcpRouter.ServeHTTP(w, req)
 		require.Equal(t, http.StatusUnauthorized, w.Code, method)
 	}
 }
@@ -119,6 +121,7 @@ func callMCPRouteTool(t *testing.T, endpoint http.Handler, name string, args map
 	})
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/mcp", bytes.NewReader(body))
+	req.Host = "platform.example"
 	req.Header.Set("Authorization", "Bearer test-token")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
