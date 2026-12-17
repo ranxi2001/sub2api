@@ -35,6 +35,16 @@ func TestMappedResponseModelPreservesOtherData(t *testing.T) {
 	require.Equal(t, `{"model":"public"}`, string(svc.replaceModelInResponseBody([]byte(`{"model":""}`), "mapped", "public")))
 }
 
+func TestOpenAIClientModelFromContextPreservesPublicModel(t *testing.T) {
+	ctx := WithCompositeRouteDecision(context.Background(), CompositeRouteDecision{
+		Matched:       true,
+		PublicModel:   "public-model",
+		UpstreamModel: "mapped-model",
+	})
+	require.Equal(t, "public-model", openAIClientModelFromContext(ctx, "mapped-model"))
+	require.Equal(t, "fallback-model", openAIClientModelFromContext(context.Background(), "fallback-model"))
+}
+
 // Exercise both streaming processors so substring fast paths cannot bypass the rewrite.
 func TestMappedResponseModelForwarding(t *testing.T) {
 	gin.SetMode(gin.TestMode)
