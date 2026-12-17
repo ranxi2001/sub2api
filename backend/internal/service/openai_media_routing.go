@@ -190,6 +190,14 @@ func mediaRejection(status int, payload []byte, required openAIMediaCapability) 
 	}
 	switch e.Get("code").Str {
 	case "", "invalid_request_error", "unsupported_value", "unsupported_tool", "unsupported_tool_type", "unsupported_content_type":
+	case "invalid_value":
+		// Codex may reject a valid input_audio part using the same generic code
+		// as a malformed recording. Only learn the explicit model-level refusal.
+		if e.Get("type").Str != "invalid_request_error" || e.Get("param").Str != "input" ||
+			!strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(e.Get("message").Str), "."), "Audio input is not supported by this model") {
+			return 0
+		}
+		return required & mediaAudio
 	default:
 		return 0
 	}
@@ -235,9 +243,37 @@ func (s *OpenAIGatewayService) mediaFailover(ctx context.Context, c *gin.Context
 	return &UpstreamFailoverError{Stage: GatewayFailureStageRequestCompatibility, Reason: OpenAIMediaUnsupportedReason, Scope: GatewayFailureScopeRequest, NextAccountAction: action, StatusCode: status, ClientStatusCode: http.StatusBadRequest, ClientMessage: msg, ResponseHeaders: headers}
 }
 
+func mediaStreamHasUsage(usage *OpenAIUsage) bool {
+	return openAIUsageHasTokens(usage) || (usage != nil && (usage.ImageCacheReadTokens > 0 ||
+		usage.CacheCreation5mTokens > 0 || usage.CacheCreation1hTokens > 0 ||
+		usage.CacheCreation30mInputTokens > 0 || usage.CacheCreation12hInputTokens > 0))
+}
+
+// A generic failure wrapper must not bypass the media replay guards after
+// an upstream has already started producing output or charging the request.
+func mediaStreamReplayBlocked(ctx context.Context, usage *OpenAIUsage, semanticOutput bool) bool {
+	route, _ := ctx.Value(mediaRouteKey{}).(*mediaRoute)
+	return route != nil && route.required != 0 && (!route.replayable || semanticOutput || mediaStreamHasUsage(usage))
+}
+
+// Some relays wrap a specific error in a second, generic failure event.
+// Prefer the terminal in all other cases, especially explicit capacity errors.
+// The caller must have checked for committed output and usage on both events.
+func mediaFailurePayload(terminal, previous []byte) []byte {
+	if len(previous) != 0 && gjson.GetBytes(terminal, "response.error.code").Str == "upstream_error" &&
+		gjson.GetBytes(terminal, "response.error.message").Str == "Upstream request failed" {
+		for _, field := range gjson.GetManyBytes(terminal, openAIStreamErrorStatusPaths...) {
+			if field.Exists() && field.Int() != http.StatusBadRequest {
+				return terminal
+			}
+		}
+		return previous
+	}
+	return terminal
+}
+
 // Stream transports carry a terminal error inside an otherwise successful HTTP
 // response. A failure after output/usage cannot be replayed.
-
 func (s *OpenAIGatewayService) observeMediaEvent(ctx context.Context, c *gin.Context, a *Account, model string, headers http.Header, event []byte, retry bool) *UpstreamFailoverError {
 	route, _ := ctx.Value(mediaRouteKey{}).(*mediaRoute)
 	if route == nil || a == nil || !a.IsOpenAI() {

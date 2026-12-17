@@ -1938,6 +1938,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				var recoveryErr *OpenAIAgentRecoveryError
 				clientDisconnected = !errors.As(err, &recoveryErr)
 			} else if err != nil {
+				if metered, ok := err.(*openAIBufferedAudioFailure); ok {
+					return metered.result(c, resp, originalModel, upstreamModel, billingModel, serviceTier, reasoningEffort, startTime), err
+				}
 				if signal, ok := asOpenAICompactFallbackSignal(err); ok {
 					if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 						c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, compactModelFallbackRetried,
