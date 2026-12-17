@@ -31,7 +31,7 @@ func (r *depositHandlerRepo) PreviewTeamDeposit(_ context.Context, team, user in
 	return &service.TeamDepositPreview{Balance: 100, Available: 92, Reserved: 8, Active: 1}, nil
 }
 
-func (*depositHandlerRepo) BeginPersonalTransferLease(context.Context, int64, string) (bool, error) {
+func (*depositHandlerRepo) BeginPersonalTransferLease(context.Context, int64, string, service.PersonalLeaseOrigin) (bool, error) {
 	return true, nil
 }
 func (r *depositHandlerRepo) EndPersonalTransferLease(context.Context, string) error {

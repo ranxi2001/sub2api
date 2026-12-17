@@ -136,6 +136,7 @@ var auditSensitiveReads = map[string]string{
 	"GET /api/v1/admin/settings/ip-risk/anonymous-bans": "admin.ip_risk.anonymous.bans.read",
 	"GET /api/v1/admin/settings/ip-risk/bans":           "admin.ip_risk.bans.read",
 	"GET /api/v1/admin/users/:id/api-keys":              "admin.users.api_keys.read",
+	"GET /api/v1/admin/users/:id/team-deposit-review":   "admin.users.team_deposit_review.read",
 	"GET /api/v1/admin/groups/:id/api-keys":             "admin.groups.api_keys.read",
 	"GET /api/v1/admin/backups/s3-config":               "admin.backups.s3_config.read",
 	"GET /api/v1/admin/data-management/s3/config":       "admin.data_management.s3_config.read",
@@ -176,6 +177,7 @@ var auditActionOverrides = map[string]string{
 // auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。
 // 这类 body 的凭证内嵌在普通字符串值里，键级脱敏无法覆盖，整体不入库。
 var auditBodyOmittedRoutes = map[string]struct{}{
+	"POST /api/v1/admin/users/:id/team-deposit-review":                                     {},
 	"POST /api/v1/usage/settled-debits":                                                    {},
 	"PUT /api/v1/admin/providers/:id/profit-channel":                                       {},
 	"POST /api/v1/admin/providers/:id/profit-charges/sync":                                 {},

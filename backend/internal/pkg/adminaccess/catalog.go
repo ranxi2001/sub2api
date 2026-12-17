@@ -82,6 +82,11 @@ func PermissionCatalog() []Permission {
 
 // RouteAllowed 只检查动作准入；账户资源及字段必须再由专用处理器检查。
 func RouteAllowed(policy Policy, method, path string) bool {
+	// Personal billing decisions require a human administrator even for a
+	// key that can otherwise administer the entire site.
+	if path == "/api/v1/admin/users/:id/team-deposit-review" {
+		return false
+	}
 	if policy.FullAccess {
 		return strings.HasPrefix(path, "/api/v1/admin/") && !strings.HasPrefix(path, "/api/v1/admin/settings/admin-api-key")
 	}

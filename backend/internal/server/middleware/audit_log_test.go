@@ -40,6 +40,40 @@ type auditCaptureRepository struct {
 	logs []*service.AuditLog
 }
 
+func TestTeamDepositReviewAuditOmitsCredentials(t *testing.T) {
+	repository := &auditCaptureRepository{}
+	audit := service.NewAuditLogService(repository, nil)
+	audit.Start()
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(ContextKeyUser), AuthSubject{UserID: 17})
+		c.Set(string(ContextKeyUserRole), "admin")
+		c.Next()
+	}, gin.HandlerFunc(NewAuditLogMiddleware(audit)))
+	const route = "/api/v1/admin/users/:id/team-deposit-review"
+	router.GET(route, func(c *gin.Context) { c.Status(http.StatusOK) })
+	router.POST(route, func(c *gin.Context) {
+		SetAuditAction(c, "admin.users.team_deposit_review.approve")
+		c.Status(http.StatusOK)
+	})
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		req := httptest.NewRequest(method, "/api/v1/admin/users/77/team-deposit-review",
+			strings.NewReader(`{"reason":"case","verification":{"password":"secret-pw","code":"123456"}}`))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	audit.Stop()
+	require.Len(t, repository.logs, 2)
+	actions := []string{}
+	for _, entry := range repository.logs {
+		actions = append(actions, entry.Action)
+		require.NotContains(t, entry.RequestBody, "secret-pw")
+		require.NotContains(t, entry.RequestBody, "123456")
+		require.NotContains(t, entry.RequestBody, "case")
+	}
+	require.ElementsMatch(t, []string{"admin.users.team_deposit_review.read", "admin.users.team_deposit_review.approve"}, actions)
+}
+
 func TestUserQuickEnableUsesUserManagementAudit(t *testing.T) {
 	repository := &auditCaptureRepository{}
 	auditService := service.NewAuditLogService(repository, nil)

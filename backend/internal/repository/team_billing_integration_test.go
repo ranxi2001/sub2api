@@ -129,7 +129,7 @@ func TestCompanyTeamConcurrentReservationsAndBatchShareBudget(t *testing.T) {
 	require.NoError(t, runtime.BeginRequest(ctx, team, user, key, "c"))
 	require.ErrorIs(t, runtime.ReserveRequest(ctx, "c", 6), service.ErrAPIKeyQuotaExhausted)
 	require.NoError(t, runtime.EndRequest(ctx, "c"))
-	acquired, err := runtime.BeginPersonalTransferLease(ctx, user, "personal")
+	acquired, err := runtime.BeginPersonalTransferLease(ctx, user, "personal", service.PersonalLeaseOrigin{})
 	require.NoError(t, err)
 	require.True(t, acquired)
 	_, err = runtime.DepositToTeamAtomic(ctx, team, user, decimal.NewFromInt(1), uuid.NewString(), "synthetic")

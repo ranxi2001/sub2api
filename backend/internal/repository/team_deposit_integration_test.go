@@ -174,7 +174,7 @@ func TestTeamWorkspaceDepositUnknownFundsAndPermissions(t *testing.T) {
 	requireBlocked()
 	require.ErrorIs(t, repo.ReservePersonalTransfer(ctx, user, "legacy", decimal.Zero), service.ErrBillingServiceUnavailable)
 	require.NoError(t, repo.EndPersonalTransferLease(ctx, "legacy"))
-	started, err := repo.BeginPersonalTransferLease(ctx, user, "uncertain")
+	started, err := repo.BeginPersonalTransferLease(ctx, user, "uncertain", service.PersonalLeaseOrigin{})
 	require.NoError(t, err)
 	require.True(t, started)
 	require.Equal(t, int64(1), preview().Waiting)
@@ -192,7 +192,7 @@ func TestTeamWorkspaceDepositUnknownFundsAndPermissions(t *testing.T) {
 	require.Equal(t, 96.99999999, preview().Available)
 	_, err = repo.DepositToTeamAtomic(ctx, team, user, decimal.NewFromInt(97), uuid.NewString(), "")
 	require.ErrorIs(t, err, service.ErrTeamUserInsufficientFunds)
-	started, err = repo.BeginPersonalTransferLease(ctx, user, "credit-for-usage")
+	started, err = repo.BeginPersonalTransferLease(ctx, user, "credit-for-usage", service.PersonalLeaseOrigin{})
 	require.NoError(t, err)
 	require.True(t, started)
 	require.NoError(t, repo.ReservePersonalTransfer(ctx, user, "credit-for-usage", decimal.NewFromInt(97)))
@@ -217,7 +217,7 @@ func TestTeamWorkspaceDepositFailedUsageRecovery(t *testing.T) {
 	team := enableDepositTeam(t, db, cmd.UserID)
 	repo := &teamRepository{db: db}
 	cmd.FundingLeaseID = uuid.NewString()
-	started, err := repo.BeginPersonalTransferLease(ctx, cmd.UserID, cmd.FundingLeaseID)
+	started, err := repo.BeginPersonalTransferLease(ctx, cmd.UserID, cmd.FundingLeaseID, service.PersonalLeaseOrigin{})
 	require.NoError(t, err)
 	require.True(t, started)
 	_, err = db.ExecContext(ctx, `CREATE FUNCTION fail_deposit_charge() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -298,7 +298,7 @@ func TestTeamWorkspaceDepositPriorityWindow(t *testing.T) {
 	}
 	begin := func(id string) {
 		t.Helper()
-		ok, err := repo.BeginPersonalTransferLease(ctx, user, id)
+		ok, err := repo.BeginPersonalTransferLease(ctx, user, id, service.PersonalLeaseOrigin{})
 		require.NoError(t, err)
 		require.True(t, ok)
 	}
@@ -324,7 +324,7 @@ func TestTeamWorkspaceDepositPriorityWindow(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
 	next := make(chan error, 1)
 	go func() {
-		_, err := repo.BeginPersonalTransferLease(ctx, user, "next")
+		_, err := repo.BeginPersonalTransferLease(ctx, user, "next", service.PersonalLeaseOrigin{})
 		next <- err
 	}()
 	select {
@@ -389,7 +389,7 @@ func TestTeamWorkspaceDepositRechecksWaitingAdmin(t *testing.T) {
 		VALUES ($1,'fixture',30) RETURNING id`, uuid.NewString()+"@example.invalid").Scan(&admin))
 	_, err := db.ExecContext(ctx, "INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,'admin')", team, admin)
 	require.NoError(t, err)
-	acquired, err := repo.BeginPersonalTransferLease(ctx, admin, "waiting-admin")
+	acquired, err := repo.BeginPersonalTransferLease(ctx, admin, "waiting-admin", service.PersonalLeaseOrigin{})
 	require.NoError(t, err)
 	require.True(t, acquired)
 
@@ -407,7 +407,7 @@ func TestTeamWorkspaceDepositRechecksWaitingAdmin(t *testing.T) {
 	// Priority is personal. A teammate can still start an unrelated request.
 	other, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()
-	acquired, err = repo.BeginPersonalTransferLease(other, owner, "unrelated-owner")
+	acquired, err = repo.BeginPersonalTransferLease(other, owner, "unrelated-owner", service.PersonalLeaseOrigin{})
 	require.NoError(t, err)
 	require.True(t, acquired)
 	_, err = db.ExecContext(ctx, "UPDATE team_members SET role='member' WHERE team_id=$1 AND user_id=$2", team, admin)
@@ -441,7 +441,7 @@ func TestTeamWorkspaceDepositBatchReceiptsAndLegacyReplay(t *testing.T) {
 	repo := &teamRepository{db: db}
 	begin := func(id string) {
 		t.Helper()
-		ok, err := repo.BeginPersonalTransferLease(ctx, cmd.UserID, id)
+		ok, err := repo.BeginPersonalTransferLease(ctx, cmd.UserID, id, service.PersonalLeaseOrigin{})
 		require.NoError(t, err)
 		require.True(t, ok)
 	}

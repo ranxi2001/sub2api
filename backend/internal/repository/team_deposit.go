@@ -66,7 +66,7 @@ func (r *teamRepository) MarkPersonalTransferUncertain(ctx context.Context, id s
 type personalDepositFunds struct {
 	confirmedLegacy                    []string
 	balance, frozen, pending, reserved decimal.Decimal
-	active, waiting, review            int64
+	active, waiting, review, legacy    int64
 	frozenMismatch                     bool
 }
 
@@ -75,6 +75,7 @@ type personalDepositFunds struct {
 // portion of its reservation. A reservation is never a Redis price estimate.
 func readPersonalDepositFunds(ctx context.Context, tx *sql.Tx, userID int64) (personalDepositFunds, error) {
 	var f personalDepositFunds
+	var legacyIDs []string
 	err := tx.QueryRowContext(ctx, `
         WITH staged AS (
             SELECT e.payload->'command'->>'funding_lease_id' AS lease_id,
@@ -88,39 +89,45 @@ func readPersonalDepositFunds(ctx context.Context, tx *sql.Tx, userID int64) (pe
                AND NOT EXISTS (SELECT 1 FROM api_keys k WHERE k.id=e.api_key_id AND k.team_id IS NOT NULL)
              GROUP BY 1
         ), leases AS (
-            SELECT l.id, l.reserved_amount, s.amount,
+            SELECT l.id, l.reserved_amount, s.amount, l.funding_state,
                    l.funding_state='active' AND l.created_at > now()-interval '15 minutes' AS recent
               FROM personal_transfer_leases l
               LEFT JOIN staged s ON s.lease_id=l.id
              WHERE l.user_id=$1
+               AND NOT (`+reviewedPersonalLeaseSQL+`)
         ), exposure AS (
             SELECT count(*) AS active,
                    coalesce(sum(greatest(reserved_amount-coalesce(amount,0),0)),0) AS reserved,
                    count(*) FILTER (WHERE reserved_amount IS NULL AND recent) AS waiting,
-                   count(*) FILTER (WHERE reserved_amount IS NULL AND NOT recent) AS review
+                   count(*) FILTER (WHERE reserved_amount IS NULL AND NOT recent) AS review,
+                   array_agg(id) FILTER (WHERE funding_state='legacy') AS legacy
               FROM leases
         )
         SELECT u.balance, u.frozen_balance,
             coalesce((SELECT sum(amount) FROM staged),0)
             + coalesce((SELECT sum(amount) FROM auto_credit_ledger WHERE user_id=u.id AND status='pending'),0)
             + coalesce((SELECT sum(amount_usd) FROM billing_balance_pending WHERE user_id=u.id),0),
-            x.reserved, x.active, x.waiting, x.review + (SELECT count(*) FROM staged WHERE NOT valid),
+            x.reserved, x.active, x.waiting, x.review + (SELECT count(*) FROM staged WHERE NOT valid), x.legacy,
             u.frozen_balance <> coalesce((SELECT sum(hold_amount) FROM batch_image_money_holds
                WHERE user_id=u.id AND team_id IS NULL AND state='held'),0)
           FROM users u CROSS JOIN exposure x
          WHERE u.id=$1 AND u.deleted_at IS NULL AND u.status='active'`, userID).
-		Scan(&f.balance, &f.frozen, &f.pending, &f.reserved, &f.active, &f.waiting, &f.review, &f.frozenMismatch)
+		Scan(&f.balance, &f.frozen, &f.pending, &f.reserved, &f.active, &f.waiting, &f.review, pq.Array(&legacyIDs), &f.frozenMismatch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, service.ErrTeamForbidden
 	}
 	if err != nil {
 		return f, fmt.Errorf("read personal team deposit funds: %w", err)
 	}
-	if f.review > 0 {
-		if err := findSettledPersonalLeases(ctx, tx, userID, &f.confirmedLegacy); err != nil {
+	// In READ COMMITTED a receipt may arrive between statements. Only subtract
+	// confirmations for leases actually counted in the exposure snapshot.
+	f.legacy = int64(len(legacyIDs))
+	if f.legacy > 0 {
+		if err := findSettledPersonalLeases(ctx, tx, userID, legacyIDs, &f.confirmedLegacy); err != nil {
 			return f, err
 		}
 		f.review -= int64(len(f.confirmedLegacy))
+		f.legacy -= int64(len(f.confirmedLegacy))
 		f.active -= int64(len(f.confirmedLegacy))
 	}
 	return f, nil
@@ -129,12 +136,12 @@ func readPersonalDepositFunds(ctx context.Context, tx *sql.Tx, userID int64) (pe
 // Old personal batch writers could commit both the debit and usage while
 // leaving a lease. Only a single matching immutable event, canonical usage
 // and hot/archive claim authorize that handoff. No timestamp alone does.
-func findSettledPersonalLeases(ctx context.Context, tx *sql.Tx, userID int64, ids *[]string) error {
+func findSettledPersonalLeases(ctx context.Context, tx *sql.Tx, userID int64, candidates []string, ids *[]string) error {
 	return tx.QueryRowContext(ctx, `SELECT coalesce(array_agg(l.id),'{}'::text[])
 		FROM personal_transfer_leases l
 		JOIN usage_billing_events e ON e.payload->'command'->>'funding_lease_id'=l.id
 		JOIN api_keys k ON k.id=e.api_key_id AND k.user_id=l.user_id AND k.team_id IS NULL
-		WHERE l.user_id=$1 AND l.funding_state='legacy'
+		WHERE l.user_id=$1 AND l.funding_state='legacy' AND l.id=ANY($2::text[])
 		  AND e.state IN ('applied','complete') AND e.schema_version=1 AND e.applied_at>=l.created_at
 		  AND e.result @> '{"Applied":true}' AND NOT e.result @> '{"BalanceQueued":true}'
 		  AND e.payload->'command'->>'UserID'=l.user_id::text
@@ -151,7 +158,7 @@ func findSettledPersonalLeases(ctx context.Context, tx *sql.Tx, userID int64, id
 		  AND (EXISTS (SELECT 1 FROM usage_billing_dedup d WHERE d.request_id=e.request_id
 		      AND d.api_key_id=e.api_key_id AND d.request_fingerprint=e.request_fingerprint)
 		    OR EXISTS (SELECT 1 FROM usage_billing_dedup_archive d WHERE d.request_id=e.request_id
-		      AND d.api_key_id=e.api_key_id AND d.request_fingerprint=e.request_fingerprint))`, userID).Scan(pq.Array(ids))
+		      AND d.api_key_id=e.api_key_id AND d.request_fingerprint=e.request_fingerprint))`, userID, pq.Array(candidates)).Scan(pq.Array(ids))
 }
 
 func (f personalDepositFunds) blocked() bool {
@@ -198,7 +205,7 @@ func (r *teamRepository) PreviewTeamDeposit(ctx context.Context, teamID, userID 
 	preview := &service.TeamDepositPreview{
 		Balance: f.balance.InexactFloat64(), Frozen: f.frozen.InexactFloat64(),
 		Pending: f.pending.InexactFloat64(), Reserved: f.reserved.InexactFloat64(),
-		Active: f.active, Waiting: f.waiting, Review: f.review, FrozenMismatch: f.frozenMismatch,
+		Active: f.active, Waiting: f.waiting, Review: f.review, LegacyReview: f.legacy, FrozenMismatch: f.frozenMismatch,
 	}
 	ceiling := decimal.Max(decimal.Zero, decimal.Min(limit, f.remaining())).InexactFloat64()
 	if !f.blocked() {

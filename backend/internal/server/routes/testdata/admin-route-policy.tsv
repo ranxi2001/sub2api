@@ -794,6 +794,8 @@ POST	/api/v1/admin/users/:id/platform-quotas/reset	write	admin	none	false	true	u
 POST	/api/v1/admin/users/:id/replace-group	write	admin	none	false	true	-
 GET	/api/v1/admin/users/:id/rpm-status	read	admin	none	false	true	users.read
 GET	/api/v1/admin/users/:id/subscriptions	read	admin	none	false	true	subscriptions.read
+GET	/api/v1/admin/users/:id/team-deposit-review	read	admin	none	false	false	-
+POST	/api/v1/admin/users/:id/team-deposit-review	dangerous	admin	route	false	false	-
 GET	/api/v1/admin/users/:id/usage	read	admin	none	false	true	usage.read
 POST	/api/v1/admin/users/batch-concurrency	write	admin	none	false	true	-
 POST	/api/v1/admin/users/batch-limits	write	admin	none	false	true	-

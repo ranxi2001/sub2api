@@ -81,6 +81,7 @@ export interface TeamDepositPreview {
   active_requests: number
   waiting_requests: number
   review_requests: number
+  legacy_review_requests?: number
   frozen_mismatch: boolean
 }
 

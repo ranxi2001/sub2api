@@ -52,7 +52,7 @@ type personalLeaseRepo struct {
 	amount   decimal.Decimal
 }
 
-func (r *personalLeaseRepo) BeginPersonalTransferLease(ctx context.Context, _ int64, _ string) (bool, error) {
+func (r *personalLeaseRepo) BeginPersonalTransferLease(ctx context.Context, _ int64, _ string, _ PersonalLeaseOrigin) (bool, error) {
 	return true, ctx.Err()
 }
 
