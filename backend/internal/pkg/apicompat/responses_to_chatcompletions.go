@@ -101,6 +101,9 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	if len(contentParts) > 0 {
 		raw, _ := json.Marshal(strings.Join(contentParts, ""))
 		msg.Content = raw
+	} else {
+		// Emit an explicit null for a buffered assistant message with no text.
+		msg.Content = json.RawMessage("null")
 	}
 
 	finishReason := responsesStatusToChatFinishReason(resp.Status, resp.IncompleteDetails, toolCalls)

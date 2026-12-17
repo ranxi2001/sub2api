@@ -62,7 +62,7 @@ func (s *GeminiMessagesCompatService) ForwardAsResponses(
 	body = filterDeepSeekRequest(body, account)
 	startTime := time.Now()
 
-	normalizedBody, normalized, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
+	normalizedBody, normalized, err := normalizeResponsesLegacyIngress(body, legacyResponsesIngressOptions{})
 	if err != nil {
 		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", err.Error())
 	}

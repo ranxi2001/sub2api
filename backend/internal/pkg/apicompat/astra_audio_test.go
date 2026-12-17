@@ -20,7 +20,7 @@ func TestAstraChatAudio(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "data:"+mime+";base64,AQID", gjson.GetBytes(out.Input, "0.content.1.audio_url").String())
 		require.Equal(t, "listen", gjson.GetBytes(out.Input, "0.content.0.text").String())
-		_, err = ChatCompletionsToResponsesForAnthropic(req, 0)
+		_, err = ChatCompletionsToResponsesForAnthropic(req)
 		require.Error(t, err)
 	}
 }

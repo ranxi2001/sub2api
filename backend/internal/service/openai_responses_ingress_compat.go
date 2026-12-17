@@ -24,7 +24,13 @@ func normalizeOpenAIResponsesLegacyIngress(body []byte) ([]byte, bool, error) {
 	return normalizeOpenAIResponsesLegacyIngressWithConfig(nil, body)
 }
 
-func normalizeOpenAIResponsesLegacyIngressValidated(cfg *config.Config, body []byte, validated bool) ([]byte, bool, error) {
+type legacyResponsesIngressOptions struct {
+	minOutputTokens int
+	// If set, capture a legacy Chat token limit that was raised during normalization.
+	originalMaxOutputTokens *int
+}
+
+func normalizeResponsesLegacyIngressValidated(body []byte, validated bool, opts legacyResponsesIngressOptions) ([]byte, bool, error) {
 	if len(body) == 0 {
 		return body, false, nil
 	}
@@ -52,10 +58,14 @@ func normalizeOpenAIResponsesLegacyIngressValidated(cfg *config.Config, body []b
 			}
 		}
 	}
-	return normalizeOpenAIResponsesLegacyIngressWithConfig(cfg, body)
+	return normalizeResponsesLegacyIngress(body, opts)
 }
 
 func normalizeOpenAIResponsesLegacyIngressWithConfig(cfg *config.Config, body []byte) ([]byte, bool, error) {
+	return normalizeResponsesLegacyIngress(body, legacyResponsesIngressOptions{minOutputTokens: configuredMinOutputTokens(cfg)})
+}
+
+func normalizeResponsesLegacyIngress(body []byte, opts legacyResponsesIngressOptions) ([]byte, bool, error) {
 	if len(body) == 0 {
 		return body, false, nil
 	}
@@ -86,7 +96,7 @@ func normalizeOpenAIResponsesLegacyIngressWithConfig(cfg *config.Config, body []
 	if hasMessages {
 		messages, messagesAreArray := messagesValue.([]any)
 		if messagesAreArray && len(messages) > 0 {
-			legacy, err := convertLegacyResponsesMessages(cfg, body)
+			legacy, err := convertLegacyResponsesMessages(body)
 			if err != nil {
 				return body, false, err
 			}
@@ -94,6 +104,12 @@ func normalizeOpenAIResponsesLegacyIngressWithConfig(cfg *config.Config, body []
 			input, hasInput := request["input"]
 			hasNativeInput := hasInput && input != nil
 			if !hasNativeInput {
+				if limit := legacy.maxOutputTokens; limit != nil && *limit < opts.minOutputTokens {
+					if opts.originalMaxOutputTokens != nil {
+						*opts.originalMaxOutputTokens = *limit
+					}
+					legacy.maxOutputTokens = &opts.minOutputTokens
+				}
 				request["input"] = legacy.input
 				applyLegacyResponsesTopLevelFields(request, legacy)
 				delete(request, "previous_response_id")
@@ -176,13 +192,13 @@ type convertedLegacyResponsesMessages struct {
 	hasReasoningEffort bool
 }
 
-func convertLegacyResponsesMessages(cfg *config.Config, body []byte) (convertedLegacyResponsesMessages, error) {
+func convertLegacyResponsesMessages(body []byte) (convertedLegacyResponsesMessages, error) {
 	var converted convertedLegacyResponsesMessages
 	var chatRequest apicompat.ChatCompletionsRequest
 	if err := json.Unmarshal(body, &chatRequest); err != nil {
 		return converted, fmt.Errorf("normalize legacy Responses messages: %w", err)
 	}
-	responsesRequest, err := chatCompletionsToResponses(cfg, &chatRequest)
+	responsesRequest, err := apicompat.ChatCompletionsToResponsesWithMinOutputTokens(&chatRequest, 0)
 	if err == nil && len(deepseekFileIDs(body, APIProtocolChatCompletions)) > 0 {
 		err = apicompat.PreserveChatToolFileIDs(&chatRequest, responsesRequest, false)
 	}

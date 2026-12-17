@@ -24,15 +24,18 @@ func ChatCompletionsToResponses(req *ChatCompletionsRequest) (*ResponsesRequest,
 }
 
 // ChatCompletionsToResponsesWithMinOutputTokens converts a Chat Completions
-// request using the supplied max_output_tokens floor.
+// request using the supplied max_output_tokens floor. Pass zero for a bridge
+// with no minimum output limit.
 func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
 	return chatCompletionsToResponses(req, minOutputTokens, false)
 }
 
 // ChatCompletionsToResponsesForAnthropic preserves Anthropic cache extensions
-// in the intermediate representation. Never send its result to an OpenAI endpoint.
-func ChatCompletionsToResponsesForAnthropic(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
-	return chatCompletionsToResponses(req, minOutputTokens, true)
+// and positive token limits in the intermediate request for Anthropic Messages.
+// Never send its result to an OpenAI endpoint: it skips the Responses
+// max_output_tokens floor.
+func ChatCompletionsToResponsesForAnthropic(req *ChatCompletionsRequest) (*ResponsesRequest, error) {
+	return chatCompletionsToResponses(req, 0, true)
 }
 
 func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicCache bool) (*ResponsesRequest, error) {

@@ -220,9 +220,10 @@ func lookupDeepseekFileBinding(ctx context.Context, cache GatewayCache, userID i
 type deepseekFileAccountKey struct{}
 
 type deepseekReferences struct {
-	userID  int64
-	ids     []string
-	binding deepseekFileBinding
+	userID                int64
+	ids                   []string
+	binding               deepseekFileBinding
+	legacyMaxOutputTokens int
 }
 type deepseekReferencesKey struct{}
 
@@ -287,9 +288,14 @@ func (s *OpenAIGatewayService) PrepareDeepseekFileIngress(ctx context.Context, p
 	}
 	view := parseRawJSONView(body)
 	fileView := view
+	var legacyMaxOutputTokens int
 	if protocol == APIProtocolResponses && hasTopLevelJSONViewField(view, "messages") {
 		if len(deepseekFileIDsFromView(view, APIProtocolChatCompletions)) > 0 {
-			normalized, _, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
+			var originalMaxOutputTokens int
+			normalized, _, err := normalizeResponsesLegacyIngress(body, legacyResponsesIngressOptions{
+				minOutputTokens:         configuredMinOutputTokens(s.cfg),
+				originalMaxOutputTokens: &originalMaxOutputTokens,
+			})
 			if err != nil {
 				return ctx, body, invalidFileRequest("Invalid legacy Responses file input")
 			}
@@ -301,6 +307,7 @@ func (s *OpenAIGatewayService) PrepareDeepseekFileIngress(ctx context.Context, p
 			}
 			if !hasDeepSeekCatalog(body) && !deepSeekChatWebHistory(body) {
 				body = normalized
+				legacyMaxOutputTokens = originalMaxOutputTokens
 			}
 		}
 	}
@@ -311,7 +318,7 @@ func (s *OpenAIGatewayService) PrepareDeepseekFileIngress(ctx context.Context, p
 	if len(ids) == 0 {
 		return ctx, body, nil
 	}
-	ref := deepseekReferences{userID: userID, ids: ids}
+	ref := deepseekReferences{userID: userID, ids: ids, legacyMaxOutputTokens: legacyMaxOutputTokens}
 	if platform == PlatformDeepseek {
 		var err error
 		ref.binding, err = lookupDeepseekFileBinding(ctx, s.cache, userID, ids)

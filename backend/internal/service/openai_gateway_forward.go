@@ -20,6 +20,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 // normalizeOpenAIResponsesNamespaces keeps initial routing and a late WS-to-HTTP
@@ -389,7 +390,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		body = normalizedBody
 	}
 	bodyValidated := isOpenAIRequestBodyJSONValidated(c)
-	legacyIngressBody, legacyIngressChanged, legacyIngressErr := normalizeOpenAIResponsesLegacyIngressValidated(s.cfg, body, bodyValidated)
+	var legacyMaxOutputTokens int
+	legacyIngressBody, legacyIngressChanged, legacyIngressErr := normalizeResponsesLegacyIngressValidated(body, bodyValidated, legacyResponsesIngressOptions{
+		minOutputTokens:         configuredMinOutputTokens(s.cfg),
+		originalMaxOutputTokens: &legacyMaxOutputTokens,
+	})
 	if legacyIngressErr != nil {
 		return nil, rejectGatewayRequest(c, writeResponsesError, legacyIngressErr.Error(), legacyIngressErr)
 	}
@@ -545,6 +550,20 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// Responses 客户端 × Anthropic 上游：转成 Anthropic 请求走原生端点。不能落到
 		// raw-CC 分支——其 URL 构造会把 anthropic base 当 CC base 用。
 		// 账号映射未命中时以去除首尾空白的请求模型兜底，计费名与上游模型名一致。
+		// File binding can normalize the legacy body before an account is selected.
+		if legacyMaxOutputTokens == 0 {
+			if ref, ok := ctx.Value(deepseekReferencesKey{}).(deepseekReferences); ok {
+				legacyMaxOutputTokens = ref.legacyMaxOutputTokens
+			}
+		}
+		// Undo only the floor applied to a legacy Chat limit and preserve later caps.
+		floor := configuredMinOutputTokens(s.cfg)
+		if legacyMaxOutputTokens > 0 && gjson.GetBytes(body, "max_output_tokens").Int() == int64(floor) {
+			body, err = sjson.SetBytes(body, "max_output_tokens", legacyMaxOutputTokens)
+			if err != nil {
+				return nil, fmt.Errorf("restore legacy Responses token limit: %w", err)
+			}
+		}
 		return s.forwardResponsesViaNativeAnthropic(ctx, c, account, body, reqModel)
 	case APIProtocolChatCompletions:
 		return s.forwardResponsesViaRawChatCompletions(ctx, c, account, body, startTime)

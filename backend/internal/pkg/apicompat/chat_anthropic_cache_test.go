@@ -21,7 +21,7 @@ func TestChatAnthropicCacheControlsSurviveConversion(t *testing.T) {
  ],
  "tools":[{"type":"function","cache_control":{"type":"ephemeral","ttl":"1h"},"function":{"name":"lookup","parameters":{"type":"object"}}}]
 }`), &chat))
-	bridge, err := ChatCompletionsToResponsesForAnthropic(&chat, 16)
+	bridge, err := ChatCompletionsToResponsesForAnthropic(&chat)
 	require.NoError(t, err)
 	require.NoError(t, PreserveChatCompletionsAnthropicToolMedia(&chat, bridge))
 	out, err := ResponsesToAnthropicRequestWithOptions(bridge, ResponsesToAnthropicOptions{StrictMedia: true})
@@ -63,7 +63,7 @@ func TestChatAnthropicCachePreservesMediaAndAssistantReasoning(t *testing.T) {
  {"role":"assistant","reasoning_content":"reason","content":[{"type":"text","text":"answer","cache_control":{"type":"ephemeral"}}]},
  {"role":"user","content":"next"}
 ]}`), &chat))
-	bridge, err := ChatCompletionsToResponsesForAnthropic(&chat, 16)
+	bridge, err := ChatCompletionsToResponsesForAnthropic(&chat)
 	require.NoError(t, err)
 	out, err := ResponsesToAnthropicRequestWithOptions(bridge, ResponsesToAnthropicOptions{StrictMedia: true})
 	require.NoError(t, err)
@@ -257,7 +257,7 @@ func requireChatToolCacheOutbound(t *testing.T, fields, wantBridge, wantOutbound
 	original, err := json.Marshal(chat)
 	require.NoError(t, err)
 
-	bridge, err := ChatCompletionsToResponsesForAnthropic(&chat, 16)
+	bridge, err := ChatCompletionsToResponsesForAnthropic(&chat)
 	require.NoError(t, err)
 	bridgeWire, err := json.Marshal(bridge)
 	require.NoError(t, err)
