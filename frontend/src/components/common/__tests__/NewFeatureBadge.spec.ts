@@ -23,6 +23,8 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Codex video reads', NEW_FEATURE_NOTICES.codexVideoReadBridge],
+    ['Codex video audio', NEW_FEATURE_NOTICES.codexVideoReadAudio],
     ['company teams and white label subsites', NEW_FEATURE_NOTICES.companyCollaboration],
     ["Ollama Cloud", NEW_FEATURE_NOTICES.ollamaCloudPlatform],
     ["Composite account pool", NEW_FEATURE_NOTICES.compositeAccountPool],

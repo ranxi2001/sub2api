@@ -87,19 +87,14 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
 		return
 	}
-	if h.openAIGatewayService != nil && openaivideo.MayContainVideoReference(body) {
-		if _, matched, _ := openaivideo.Reference(body); matched &&
-			(h.openAIGatewayService.IsCodexVideoReadBridgeEnabled(c.Request.Context(), nil, apiKey) ||
-				h.openAIGatewayService.IsCodexVideoReadBridgeEnabledForAPIKey(c.Request.Context(), apiKey)) {
-			h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "video_read requires an OpenAI OAuth group")
-			return
-		}
-	}
-
 	// Extract model and stream using gjson (like OpenAI handler)
 	modelResult := gjson.GetBytes(body, "model")
 	if !modelResult.Exists() || modelResult.Type != gjson.String || modelResult.String() == "" {
 		h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "model is required")
+		return
+	}
+	if openaivideo.HasBridgeFileReference(body) {
+		h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "Staged video requires an OpenAI OAuth group")
 		return
 	}
 	reqModel := modelResult.String()
@@ -781,6 +776,10 @@ func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastEr
 		statusCode = lastErr.StatusCode
 	}
 	status, code, message := statusCode, "server_error", "All available accounts exhausted"
+	if lastErr != nil && lastErr.StatusCode == http.StatusBadRequest && service.IsNoAvailableAccountsBody(lastErr.ResponseBody) {
+		service.SetOpsUpstreamError(c, lastErr.StatusCode, service.ExtractUpstreamErrorMessage(lastErr.ResponseBody), "")
+		status, code, message = http.StatusServiceUnavailable, "api_error", "No available accounts"
+	}
 	if lastErr != nil && lastErr.IsCredentialFailure() {
 		status, message = credentialFailoverClientResponse(lastErr)
 	} else if lastErr != nil && lastErr.IsOpenAICapacityShed() && strings.TrimSpace(lastErr.ClientMessage) != "" {

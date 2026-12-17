@@ -50,7 +50,7 @@ const (
 	DefaultUploadTimeout = 2 * time.Minute
 
 	filePurpose        = "user_data"
-	fileIDPrefix       = "file-"
+	fileIDPrefix       = "file-cvx-"
 	fileIDRandomBytes  = 16
 	multipartOverhead  = 1 << 20
 	maxPurposeBytes    = 64
@@ -1172,7 +1172,9 @@ func newFileID() (string, error) {
 	return fileIDPrefix + hex.EncodeToString(b[:]), nil
 }
 
-func IsStagedFileID(id string) bool {
+// IsBridgeFileID identifies an in-memory video reference, never an upstream
+// file. Callers must still verify ownership and expiry using Store.Acquire.
+func IsBridgeFileID(id string) bool {
 	return validStoreFileID(id)
 }
 

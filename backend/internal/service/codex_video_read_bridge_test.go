@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -417,10 +418,33 @@ func TestCodexVideoReadBridgeFeatureGatePrecedence(t *testing.T) {
 }
 
 func TestForwardOpenAICodexVideoReadFullLoop(t *testing.T) {
+	for _, mode := range []string{"frames", "audio", "missing-audio"} {
+		t.Run(mode, func(t *testing.T) { testCodexVideoReadFullLoop(t, mode) })
+	}
+}
+
+func testCodexVideoReadFullLoop(t *testing.T, mode string) {
+	// 100 ms of PCM16 mono at 24 kHz. Compare the full URL on the wire.
+	samples := make([]int16, 2400)
+	for i := range samples {
+		samples[i] = int16(i%300 - 150)
+	}
+	var clip bytes.Buffer
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, []byte("RIFF")))
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, uint32(36+len(samples)*2)))
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, []byte("WAVEfmt ")))
+	for _, field := range []any{uint32(16), uint16(1), uint16(1), uint32(24000), uint32(48000), uint16(2), uint16(16)} {
+		require.NoError(t, binary.Write(&clip, binary.LittleEndian, field))
+	}
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, []byte("data")))
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, uint32(len(samples)*2)))
+	require.NoError(t, binary.Write(&clip, binary.LittleEndian, samples))
+	wav := base64.StdEncoding.EncodeToString(clip.Bytes())
+
 	gin.SetMode(gin.TestMode)
 
 	videoBytes := testVideoMP4Bytes()
-	const stagedFileID = "file-aabbccddeeff001122334455"
+	const stagedFileID = "file-cvx-aabbccddeeff00112233445566778899"
 	const remoteFileID = "file_remote_codex_01"
 	var codexTurn int
 
@@ -501,20 +525,29 @@ func TestForwardOpenAICodexVideoReadFullLoop(t *testing.T) {
 					Body:       io.NopCloser(strings.NewReader("")),
 				}, nil
 			case "tools/call":
-				mcpResp := map[string]any{
+				content := []map[string]any{
+					{"type": "text", "text": "Frame at 0.00s:"},
+					{"type": "image", "mimeType": "image/png", "data": testVideoFrameBase64},
+					{"type": "text", "text": "Frame at 1.00s:"},
+					{"type": "image", "mimeType": "image/png", "data": testVideoFrameBase64},
+				}
+				args := gjson.GetBytes(body, "params.arguments.modalities")
+				if mode != "frames" {
+					require.JSONEq(t, `["frames","audio"]`, args.Raw)
+				} else {
+					require.JSONEq(t, `["frames"]`, args.Raw)
+				}
+				if mode == "audio" {
+					content = append(content, map[string]any{
+						"type": "audio", "mimeType": "audio/wav", "data": wav,
+					})
+				}
+				raw, err := json.Marshal(map[string]any{
 					"jsonrpc": "2.0",
 					"id":      1,
-					"result": map[string]any{
-						"isError": false,
-						"content": []map[string]any{
-							{"type": "text", "text": "Frame at 0.00s:"},
-							{"type": "image", "mimeType": "image/png", "data": testVideoFrameBase64},
-							{"type": "text", "text": "Frame at 1.00s:"},
-							{"type": "image", "mimeType": "image/png", "data": testVideoFrameBase64},
-						},
-					},
-				}
-				raw, _ := json.Marshal(mcpResp)
+					"result":  map[string]any{"isError": false, "content": content},
+				})
+				require.NoError(t, err)
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Header:     http.Header{"Content-Type": []string{"application/json"}},
@@ -549,6 +582,9 @@ func TestForwardOpenAICodexVideoReadFullLoop(t *testing.T) {
 		},
 	}
 
+	if mode != "frames" {
+		account.Extra = map[string]any{CodexVideoReadAudioExtraKey: true}
+	}
 	reqBody := []byte(`{
 		"model": "custom-video-pro",
 		"instructions": "Describe the frames accurately.",
@@ -571,6 +607,15 @@ func TestForwardOpenAICodexVideoReadFullLoop(t *testing.T) {
 	c.Request = req
 
 	result, err := svc.Forward(req.Context(), c, account, reqBody)
+	if mode == "missing-audio" {
+		require.Error(t, err)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		require.Equal(t, 1, codexTurn)
+		require.NotNil(t, result)
+		require.True(t, result.ObservedUsageOnError)
+		require.Equal(t, 110, result.Usage.InputTokens)
+		return
+	}
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -619,6 +664,13 @@ func TestForwardOpenAICodexVideoReadFullLoop(t *testing.T) {
 
 	// Final client payload checks.
 	respBytes := rec.Body.Bytes()
+	require.Equal(t, mode == "audio", gjson.GetBytes(respBytes, "output.0.audio").Exists())
+	require.NotContains(t, string(respBytes), wav)
+	if mode == "audio" {
+		require.Contains(t, string(reqs[8].body), "data:audio/wav;base64,"+wav)
+	} else {
+		require.NotContains(t, string(reqs[8].body), "input_audio")
+	}
 	require.Equal(t, "custom-video-pro", gjson.GetBytes(respBytes, "model").String())
 	require.Equal(t, "video_read", gjson.GetBytes(respBytes, "tools.0.type").String())
 	require.Equal(t, "video_read_call", gjson.GetBytes(respBytes, "output.0.type").String())
@@ -1104,13 +1156,18 @@ func TestVideoReadFreeFastTiersFollowEachTurn(t *testing.T) {
 		{HasBillingServiceTier: true, BillingServiceTier: "priority"},
 		{HasBillingServiceTier: true, BillingServiceTier: "ultrafast"},
 	}}
-	freeFast, freeUltrafast := resultOpenAIFreeFastTiers(apiKey, account, result, "flex")
+	quote, freeFast, freeUltrafast := openAICustomerTierResult(apiKey, account, result, "flex")
 	require.True(t, freeFast)
 	require.False(t, freeUltrafast)
+	require.Empty(t, quote.TurnUsages[0].BillingServiceTier)
+	require.Equal(t, "ultrafast", quote.TurnUsages[1].BillingServiceTier)
 	group.FreeOpenAIUltrafast = true
-	freeFast, freeUltrafast = resultOpenAIFreeFastTiers(apiKey, account, result, "flex")
+	quote, freeFast, freeUltrafast = openAICustomerTierResult(apiKey, account, result, "flex")
 	require.True(t, freeFast)
 	require.True(t, freeUltrafast)
+	require.Empty(t, quote.TurnUsages[1].BillingServiceTier)
+	require.Equal(t, "priority", result.TurnUsages[0].BillingServiceTier)
+	require.Equal(t, "ultrafast", result.TurnUsages[1].BillingServiceTier)
 }
 
 func TestCodexVideoReadBridgeCyberPolicyAndFailedTurnUsageSettlement(t *testing.T) {
@@ -2536,4 +2593,13 @@ func TestCodexVideoReadBridgeExplicitNilAndAdminCacheInvalidation(t *testing.T) 
 
 		require.True(t, gwSvc.IsCodexVideoReadBridgeEnabledForAPIKey(ctx, apiKey), "invalidation must immediately expose account opt-in")
 	})
+}
+
+func TestCodexVideoReadRequiresDirectRouting(t *testing.T) {
+	for _, key := range []string{OpenAISIWCEnabledKey, "openai_prism_browser", "openai_excel_bps", "openai_connections_managed"} {
+		t.Run(key, func(t *testing.T) {
+			account := newOAuthVideoAccount(121, map[string]any{key: true, CodexVideoReadBridgeExtraKey: true})
+			require.False(t, account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead))
+		})
+	}
 }

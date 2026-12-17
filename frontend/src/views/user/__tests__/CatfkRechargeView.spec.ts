@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CatfkRechargeView from '../CatfkRechargeView.vue'
 
-const api = vi.hoisted(() => ({ products: vi.fn(), create: vi.fn(), check: vi.fn() }))
+const api = vi.hoisted(() => ({ products: vi.fn(), create: vi.fn(), check: vi.fn(), checkout: vi.fn() }))
 const refreshUser = vi.hoisted(() => vi.fn())
 const renderQR = vi.hoisted(() => vi.fn())
 vi.mock('@/api/catfk', () => ({ catfk: api }))
@@ -29,6 +29,7 @@ beforeEach(() => {
   ])
   api.create.mockResolvedValue({ trade_no: 'trade', total_amount: 19.8, payurl: 'https://pay.example.org', qrcode: 'https://qr.alipay.com/fixture' })
   api.check.mockResolvedValue({ status: 'pending' })
+  api.checkout.mockImplementation(async (trade_no: string) => ({ trade_no, total_amount: 19.8, payurl: 'https://pay.example.org' }))
 })
 
 afterEach(() => {
@@ -53,6 +54,7 @@ describe('Catfk top-up', () => {
     await flushPromises()
     expect(api.create).toHaveBeenCalledWith('key', 2)
     expect(renderQR).toHaveBeenCalledWith('https://qr.alipay.com/fixture', { width: 232 })
+    expect(api.checkout).not.toHaveBeenCalled()
     expect(view.get('img').attributes('src')).toContain('data:image/png')
     expect(view.get('a').attributes('href')).toBe('https://pay.example.org')
     expect(sessionStorage.getItem('catfk:trade:42')).toBe('trade')
@@ -77,6 +79,24 @@ describe('Catfk top-up', () => {
     expect(view.get('a').attributes('href')).toBe('https://pay.example.org')
     expect(api.check).toHaveBeenCalledWith('trade', false)
     expect(api.create).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(api.checkout.mock.calls).toEqual([['trade']])
+    api.checkout.mockResolvedValueOnce({ trade_no: 'trade', total_amount: 19.8, payurl: 'https://pay.example.org', qrcode: 'https://qr.alipay.com/retry' })
+    await view.get('div.space-y-2.text-sm button').trigger('click')
+    await flushPromises()
+    expect(renderQR).toHaveBeenCalledWith('https://qr.alipay.com/retry', { width: 232 })
+    expect(api.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores checkout details for the saved pending order without purchasing again', async () => {
+    sessionStorage.setItem('catfk:trade:42', 'restored')
+    api.checkout.mockResolvedValueOnce({ trade_no: 'restored', total_amount: 10.18, payurl: 'https://pay.example.org', qrcode: 'https://qr.alipay.com/restored' })
+    await open()
+    expect(api.checkout.mock.calls).toEqual([['restored']])
+    expect(view.text()).toContain('10.18')
+    expect(view.get('img').attributes('src')).toContain('data:image/png')
+    expect(view.get('a').attributes('href')).toBe('https://pay.example.org')
+    expect(api.create).not.toHaveBeenCalled()
   })
 
   it('restores only the current account order and retries delivery without creating another order', async () => {
@@ -100,10 +120,10 @@ describe('Catfk top-up', () => {
     await view.get('form').trigger('submit')
     await flushPromises()
     expect(api.check).toHaveBeenCalledWith('manual-order', false)
-    await view.findAll('section button')[1].trigger('click')
+    await view.findAll('section button').find(button => button.text() === 'billing.catfk.stop')!.trigger('click')
     await vi.advanceTimersByTimeAsync(30000)
     expect(api.check).toHaveBeenCalledTimes(1)
-    await view.get('section button').trigger('click')
+    await view.findAll('section button').find(button => button.text() === 'billing.catfk.retry')!.trigger('click')
     await flushPromises()
     view.unmount()
     await vi.advanceTimersByTimeAsync(30000)

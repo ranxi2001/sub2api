@@ -61,6 +61,10 @@ type Account struct {
 	Schedulable       bool
 	PerformancePaused bool
 
+	// Only scheduler metadata sets this hint. It must never authorize forwarding
+	// without rechecking the hydrated account and its actual workspace.
+	SchedulerCodexVideoReadEligible bool `json:",omitempty"`
+
 	RateLimitedAt    *time.Time
 	RateLimitResetAt *time.Time
 	OverloadUntil    *time.Time
@@ -79,8 +83,6 @@ type Account struct {
 	AccountGroups []AccountGroup
 	GroupIDs      []int64
 	Groups        []*Group
-
-	SchedulerCodexVideoReadEligible bool `json:",omitempty"`
 
 	// Request-local transport binding only; never persisted or exported. Final
 	// admission compares the neutral gateway identity before rebuilding a view.
@@ -133,6 +135,8 @@ const (
 	// entitlement probe was forbidden. Video status lookups intentionally do not
 	// require this capability so already-submitted requests remain queryable.
 	OpenAIEndpointCapabilityGrokMediaGeneration OpenAIEndpointCapability = "grok_media_generation"
+	// OpenAIEndpointCapabilityCodexVideoRead is limited to direct, non-passthrough OpenAI OAuth.
+	OpenAIEndpointCapabilityCodexVideoRead OpenAIEndpointCapability = "codex_video_read"
 	// OpenAIEndpointCapabilityResponses 表示上游确实提供 /v1/responses 端点。
 	// 与其他能力不同：支持状态来自 accounts.extra 的自动探测标记
 	// （openai_responses_supported / openai_responses_mode），而非
@@ -152,9 +156,6 @@ const (
 	// 模型名映射到聚合站的 platform=openai 账号）会被判 capability_mismatch，
 	// 压缩请求直接 503 no available account（实测确认）。
 	OpenAIEndpointCapabilityResponsesCompact OpenAIEndpointCapability = "responses_compact"
-	// OpenAIEndpointCapabilityCodexVideoRead 要求直连 OpenAI OAuth 凭据（具备 chatgpt_account_id，
-	// 排除 API Key / PAT / Agent Identity / 透传 / 影子账号）用于服务端 video_read 桥接。
-	OpenAIEndpointCapabilityCodexVideoRead OpenAIEndpointCapability = "codex_video_read"
 )
 
 const openAIEndpointCapabilitiesCredentialKey = "openai_capabilities"
@@ -2342,6 +2343,16 @@ func (a *Account) GetOpenAISessionID() string {
 }
 
 func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapability) bool {
+	if capability == OpenAIEndpointCapabilityCodexVideoRead {
+		// A staged upload, every tool read, and the inference turns must keep
+		// a single direct OAuth identity and the same fixed egress.
+		if a == nil || a.HasManagedOpenAIConnections() || a.AuthConnectionID != "" ||
+			a.IsSIWCEnabled() || a.IsExcelOAuth() || a.Extra["openai_excel_bps"] == true ||
+			a.Extra["openai_prism_browser"] == true || a.OpenAIRequestProxyEnabled() ||
+			a.gatewayProtocolsPending() || a.gatewayProtocolSource != nil {
+			return false
+		}
+	}
 	if a.HasManagedOpenAIConnections() && a.AuthConnectionID == "" {
 		return a.managedConnectionSupports(string(capability))
 	}
@@ -2395,14 +2406,11 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 	case OpenAIEndpointCapabilityCodexVideoRead:
 		if a.Platform != PlatformOpenAI ||
 			a.Type != AccountTypeOAuth ||
-			a.AuthConnectionID != "" ||
-			a.HasManagedOpenAIConnections() ||
-			a.OpenAIRequestProxyEnabled() ||
 			a.IsOpenAIPersonalAccessToken() ||
 			a.IsOpenAIAgentIdentity() ||
 			a.IsOpenAIPassthroughEnabled() ||
 			a.IsShadow() ||
-			(!a.SchedulerCodexVideoReadEligible && strings.TrimSpace(a.GetChatGPTAccountID()) == "") {
+			strings.TrimSpace(a.GetChatGPTAccountID()) == "" {
 			return false
 		}
 		if override := a.CodexVideoReadBridgeOverride(); override != nil && !*override {

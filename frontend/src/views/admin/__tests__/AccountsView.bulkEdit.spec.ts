@@ -125,8 +125,8 @@ const PaginationStub = {
 }
 
 const BulkEditAccountModalStub = {
-  props: ['show', 'target', 'filteredPreview'],
-  template: '<div data-test="bulk-edit-modal" :data-show="String(show)" :data-target-mode="target?.mode ?? \'\'" :data-filter-preview="String(filteredPreview)" :data-target-ids="JSON.stringify(target?.accountIds ?? [])"></div>'
+  props: ['show', 'target', 'filteredPreview', 'directVideoEligible'],
+  template: '<div data-test="bulk-edit-modal" :data-direct-video="String(directVideoEligible)" :data-show="String(show)" :data-target-mode="target?.mode ?? \'\'" :data-filter-preview="String(filteredPreview)" :data-target-ids="JSON.stringify(target?.accountIds ?? [])"></div>'
 }
 
 const makeProbeAccount = (id: number, rate = 0.25) => ({
@@ -377,6 +377,24 @@ describe('admin AccountsView bulk edit scope', () => {
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-target-ids')).toBe('[7,11]')
   })
 
+  it.each([true, false])('video_read checks every filtered OAuth account before enabling bulk settings, direct=%s', async (direct) => {
+    const page = probePage([7, 11])
+    listAccounts.mockResolvedValue({
+      ...page,
+      items: page.items.map(item => ({
+        ...item, type: 'oauth', extra: { openai_connections_managed: !direct && item.id === 11 }
+      }))
+    })
+    const wrapper = mountProbeView({ BulkEditAccountModal: BulkEditAccountModalStub })
+    await flushPromises()
+    await wrapper.get('[data-test="edit-filtered"]').trigger('click')
+    await flushPromises()
+    const modal = wrapper.get('[data-test="bulk-edit-modal"]')
+    expect(modal.attributes('data-show')).toBe('true')
+    expect(modal.attributes('data-direct-video')).toBe(String(direct))
+    wrapper.unmount()
+  })
+
   it('passes only the explicitly checked IDs across pages to the upstream action', async () => {
     listAccounts.mockImplementation(async (page: number) =>
       page === 2 ? probePage([21, 22], 22, 2) : probePage([7, 8], 22, 1))
@@ -389,6 +407,7 @@ describe('admin AccountsView bulk edit scope', () => {
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
     const modal = wrapper.get('[data-test="bulk-edit-modal"]')
     expect(modal.attributes('data-filter-preview')).toBe('false')
+    expect(modal.attributes('data-direct-video')).toBe('false')
     expect(modal.attributes('data-target-ids')).toBe('[7,22]')
     await wrapper.get('[data-account-id="21"] [data-test="select-row"] input').trigger('change')
     expect(modal.attributes('data-target-ids')).toBe('[7,22]')
@@ -409,6 +428,7 @@ describe('admin AccountsView bulk edit scope', () => {
     await flushPromises()
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('true')
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-target-ids')).toBe('[7]')
+    expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-direct-video')).toBe('true')
     expect(listAccounts).toHaveBeenCalledTimes(callsBeforeEdit)
   })
 

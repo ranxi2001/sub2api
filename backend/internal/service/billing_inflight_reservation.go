@@ -633,6 +633,9 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 			effectiveTier = "priority"
 		}
 	}
+	if effectiveTier == "ultrafast" && apiKey != nil && apiKey.Group != nil && apiKey.Group.FreeOpenAIUltrafast {
+		effectiveTier = ""
+	}
 	useUnifiedTurnPricing := req.Turns > 1 || req.ExtraTurnBodyBytes > 0 || effectiveTier != "" || req.ReasoningEffort != ""
 	pricingAt := inflightPricingAt(ctx)
 	tokenCostForTurn := func(inTok, outTok int) float64 {

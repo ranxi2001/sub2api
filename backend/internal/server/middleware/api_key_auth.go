@@ -273,8 +273,10 @@ func apiKeyAuthWithVideos(apiKeyService *service.APIKeyService, subscriptionServ
 		// Async image task polling only reads data that already belongs to the
 		// authenticated key and must remain available after the completed
 		// generation consumes the key's remaining balance.
-		skipBilling := paid != nil || IsGatewayUsagePath(c.Request.URL.Path) || metadataReadRequest || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
-			(isStagedFileDelete(c.Request.Method, c.Request.URL.Path) && !service.IsDeepseekFilesAnthropicRequest(c))
+		// Only the local, owner-checked cleanup route can bypass balance checks.
+		stagedCleanup := c.Request.Method == http.MethodDelete && c.FullPath() == "/v1/files/:file_id" &&
+			openaivideo.IsBridgeFileID(c.Param("file_id")) && apiKey.IsActive() && !apiKey.IsExpired()
+		skipBilling := stagedCleanup || paid != nil || IsGatewayUsagePath(c.Request.URL.Path) || metadataReadRequest || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path)
 		if cfg.RunMode != config.RunModeSimple && !skipBilling && apiKey.GroupID != nil && apiKey.Group != nil && !apiKey.Group.IsSubscriptionType() {
 			terms, termsErr := apiKeyService.CaptureAgentBillingTerms(c.Request.Context(), apiKey.User.ID, *apiKey.GroupID)
 			if termsErr != nil {
@@ -525,8 +527,6 @@ func isOpenAICompatibleAPIKeyRequest(c *gin.Context) bool {
 		"/openai/v1/responses",
 		"/responses",
 		"/backend-api/codex/responses",
-		"/v1/files",
-		"/files",
 	} {
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return true
@@ -540,16 +540,6 @@ func isAsyncImageTaskRead(method, path string) bool {
 		return false
 	}
 	return strings.HasPrefix(path, "/v1/images/tasks/") || strings.HasPrefix(path, "/images/tasks/")
-}
-
-func isStagedFileDelete(method, path string) bool {
-	if method != http.MethodDelete {
-		return false
-	}
-	if fileID, ok := strings.CutPrefix(path, "/v1/files/"); ok {
-		return openaivideo.IsStagedFileID(fileID)
-	}
-	return strings.HasPrefix(path, "/files/")
 }
 
 // GetAPIKeyFromContext 从上下文中获取API key

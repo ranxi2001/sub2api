@@ -7,6 +7,7 @@ export default {
     createError: 'Could not place your order. Check stock and try again.', order: 'Order number',
     waiting: 'Waiting for payment. Your balance will update automatically.', paid: 'Payment received. Redeeming your cards…',
     open: 'Open Alipay checkout', scan: 'Scan with Alipay to pay',
+    qrLoading: 'Fetching the payment code for this order…', qrUnavailable: 'The payment code is unavailable. No new order is needed.', qrRetry: 'Retry payment code',
     qrError: 'Could not generate the QR code. Keep your order number and contact support.',
     success: '{amount} credited', retry: 'Check and redeem', stop: 'Stop checking',
     paused: 'Automatic checks have paused. If you paid, check again without paying twice.',

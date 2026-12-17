@@ -24,8 +24,12 @@
             <a v-if="payment.payurl" class="btn btn-primary w-full" :href="payment.payurl" target="_blank" rel="noopener noreferrer">
               {{ t('billing.catfk.open') }}
             </a>
-            <p v-if="qrFailed && !payment.payurl" role="alert">{{ t('billing.catfk.qrError') }}</p>
           </template>
+          <p v-if="!paid && checkoutLoading" role="status" class="text-sm text-gray-500">{{ t('billing.catfk.qrLoading') }}</p>
+          <div v-else-if="!paid && qrFailed" class="space-y-2 text-sm">
+            <p role="alert">{{ t('billing.catfk.qrUnavailable') }}</p>
+            <button class="btn btn-secondary" @click="loadCheckout">{{ t('billing.catfk.qrRetry') }}</button>
+          </div>
           <p role="status" class="text-sm text-gray-600 dark:text-gray-300">
             {{ t(paid ? 'billing.catfk.paid' : 'billing.catfk.waiting') }}
           </p>
@@ -95,6 +99,8 @@ const trade = ref('')
 const payment = ref<CatfkPayment>()
 const qrImage = ref('')
 const qrFailed = ref(false)
+const checkoutLoading = ref(false)
+let checkoutGeneration = 0
 const checking = ref(false)
 const checkError = ref(false)
 const paused = ref(false)
@@ -130,19 +136,43 @@ async function create(item: Card) {
     try { sessionStorage.setItem(storageKey, trade.value) } catch { previousTrade.value = trade.value }
     if (disposed) return
     resume()
-    if (payment.value.qrcode) {
-      const current = trade.value
-      try {
-        const image = await QRCode.toDataURL(payment.value.qrcode, { width: 232 })
-        if (current === trade.value) qrImage.value = image
-      } catch {
-        if (current === trade.value) qrFailed.value = true
-      }
-    }
+    void loadCheckout()
   } catch {
     createError.value = true
   } finally {
     creating.value = false
+  }
+}
+
+async function loadCheckout() {
+  const current = trade.value
+  if (!current || checkoutLoading.value || disposed || paid.value || credited.value !== null) return
+  const generation = ++checkoutGeneration
+  const active = () => generation === checkoutGeneration && current === trade.value && !disposed && !paid.value && credited.value === null
+  checkoutLoading.value = true
+  qrFailed.value = false
+  try {
+    let details = payment.value
+    if (!details?.qrcode) {
+      const fetched = await catfk.checkout(current)
+      if (!active()) return
+      if (fetched.trade_no !== current || (details && fetched.total_amount !== details.total_amount)) {
+        qrFailed.value = true
+        return
+      }
+      details = { ...fetched, payurl: details?.payurl || fetched.payurl }
+      payment.value = details
+    }
+    if (!details.qrcode) {
+      qrFailed.value = true
+      return
+    }
+    const image = await QRCode.toDataURL(details.qrcode, { width: 232 })
+    if (active()) qrImage.value = image
+  } catch {
+    if (active()) qrFailed.value = true
+  } finally {
+    if (generation === checkoutGeneration) checkoutLoading.value = false
   }
 }
 
@@ -170,6 +200,8 @@ async function check() {
   checkError.value = false
   try {
     let order = await catfk.check(trade.value, paid.value)
+    // Restore checkout details on the first pending result, not on every poll.
+    if (order.status === 'pending' && !payment.value && !qrFailed.value && !paused.value) void loadCheckout()
     if (order.status === 'paid' && !paid.value) {
       paid.value = true
       if (paused.value || disposed) return
@@ -199,6 +231,8 @@ function forgetTrade() {
 
 function backToShop() {
   pause()
+  checkoutGeneration++
+  checkoutLoading.value = false
   forgetTrade()
   previousTrade.value = credited.value === null ? trade.value : ''
   trade.value = ''

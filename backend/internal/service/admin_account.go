@@ -794,6 +794,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		}
 	})
 
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
 	return account, nil
 }
 
@@ -2114,6 +2117,9 @@ func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Ac
 		}
 		s.invalidateOpenAIVideoOptInCache()
 	})
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
 	return account, nil
 }
 
@@ -2154,6 +2160,9 @@ func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, 
 		if schedulable && updated != nil && updated.Platform == PlatformOpenAI && s.settingService != nil {
 			s.settingService.NotifyCodexHarvest()
 		}
+		s.invalidateOpenAIVideoOptInCache()
+	})
+	AfterAccountCommit(ctx, func(context.Context) {
 		s.invalidateOpenAIVideoOptInCache()
 	})
 	return updated, nil

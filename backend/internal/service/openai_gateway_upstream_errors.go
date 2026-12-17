@@ -361,6 +361,11 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 		isOpenAICompatibleModelNotFound400(upstreamBody) {
 		return true
 	}
+	// 上游号池无可用账号以 400 返回时是账号级故障，无条件换号，
+	// 与 Anthropic 主链保持一致，避免把 400 透传给下游导致无法兜底。
+	if statusCode == http.StatusBadRequest && isNoAvailableAccountsBody(upstreamBody) {
+		return true
+	}
 	if s.shouldFailoverUpstreamError(statusCode) {
 		return true
 	}
@@ -468,6 +473,8 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverError(
 
 // Only raw text-response HTTP failures participate in the OAuth affinity
 // policy. Synthetic capability errors retain their caller's retry decision.
+const OpenAIWalletExhaustedReason GatewayFailureReason = "openai_wallet_exhausted"
+
 func (s *OpenAIGatewayService) newOpenAIHTTPAccountFailoverError(
 	account *Account,
 	statusCode int,
@@ -478,6 +485,14 @@ func (s *OpenAIGatewayService) newOpenAIHTTPAccountFailoverError(
 	retryableOnSameAccount bool,
 ) *UpstreamFailoverError {
 	failoverErr := s.newOpenAIAccountFailoverError(account, statusCode, responseHeaders, responseBody, upstreamMsg, shouldDisable, retryableOnSameAccount)
+	if isOpenAIWallet403(account, statusCode, responseBody) {
+		// Even if a local cooldown is disabled, replaying this key cannot refill its wallet.
+		failoverErr.Reason = OpenAIWalletExhaustedReason
+		failoverErr.NextAccountAction = NextAccountRetry
+		failoverErr.Scope = GatewayFailureScopeAccount
+		failoverErr.RetryableOnSameAccount = false
+		return failoverErr
+	}
 	if shouldDisable || !usesOpenAIOAuthRetryAffinity(account) || failoverErr.Scope != "" {
 		return failoverErr
 	}

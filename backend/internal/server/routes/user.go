@@ -192,6 +192,7 @@ func RegisterUserRoutes(
 			catfk := authenticated.Group("/catfk")
 			catfk.GET("/products", shop.Products)
 			catfk.POST("/order", panelRateLimiter.Heavy(), shop.Create)
+			catfk.POST("/checkout", panelRateLimiter.Heavy(), shop.Checkout)
 			catfk.POST("/query", shop.Check(false))
 			catfk.POST("/redeem", panelRateLimiter.Heavy(), shop.Check(true))
 		}

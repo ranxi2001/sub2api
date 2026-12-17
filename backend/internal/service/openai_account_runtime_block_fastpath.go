@@ -40,6 +40,48 @@ const (
 	openAIOAuth429QuotaExhausted
 )
 
+// Only a complete, explicit upstream wallet rejection can authorize replay.
+// Do not search arbitrary text: relays may echo input or a prior error.
+func isOpenAIWallet403(account *Account, status int, body []byte) bool {
+	if status != http.StatusForbidden || account == nil || account.Platform != PlatformOpenAI ||
+		account.Type != AccountTypeAPIKey || len(body) > 32*1024 || !openAIEncryptedJSONUnambiguous(body) {
+		return false
+	}
+	envelope := gjson.ParseBytes(body)
+	if !envelope.IsObject() || envelope.Get("response").Exists() || envelope.Get("output").Exists() || envelope.Get("usage").Exists() {
+		return false
+	}
+	for _, path := range []string{"status", "id", "result", "completed_at", "choices", "response_id", "input", "data"} {
+		if envelope.Get(path).Exists() {
+			return false
+		}
+	}
+	for _, path := range []string{"error.code", "code", "error.type", "type"} {
+		switch strings.ToLower(strings.TrimSpace(envelope.Get(path).String())) {
+		case "", "insufficient_balance", "account_balance_insufficient", "insufficient_account_balance", "billing_error", "insufficient_quota", "permission_error", "forbidden", "error", "invalid_request_error", "upstream_error":
+		default:
+			return false
+		}
+	}
+	detail := envelope.Get("error")
+	msg := envelope.Get("message")
+	if detail.Exists() {
+		if detail.IsObject() {
+			msg = detail.Get("message")
+		} else {
+			msg = detail
+		}
+	}
+	if msg.Type != gjson.String {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(msg.String())) {
+	case "insufficient account balance", "insufficient balance":
+		return !isOpenAIRequestScoped403(account, status, body) && !isCloudflareBotBlockResponse(body)
+	}
+	return false
+}
+
 // isOpenAIQuotaExhaustedResponse recognizes explicit quota codes even when the
 // provider omits a reset time. Use the same evidence for retry and replay proof.
 func isOpenAIQuotaExhaustedResponse(body []byte) bool {
@@ -729,4 +771,13 @@ func (s *OpenAIGatewayService) ShouldStopOpenAIOAuth429Failover(account *Account
 	// retry window before reaching this switch point. A global storm is useful
 	// telemetry, but must not prevent trying the bounded next-account budget.
 	return failedSwitches >= openAIOAuth429MaxAccountAttempts
+}
+
+// A complete JSON prefix followed by a transport error cannot prove rejection.
+// Keep a generic 403 for the existing policy without trusting the wallet signal.
+func guardIncompleteWallet403(account *Account, status int, body []byte, complete bool) []byte {
+	if !complete && isOpenAIWallet403(account, status, body) {
+		return []byte(`{"error":{"message":"Upstream request failed"}}`)
+	}
+	return body
 }

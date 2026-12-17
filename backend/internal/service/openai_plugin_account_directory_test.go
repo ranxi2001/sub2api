@@ -92,7 +92,8 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	// = relational graphs with back-references that would cycle under encoding/json.
 	// InitialQualityPlan = internal creation-only policy, not readable plugin metadata.
 	stripped := map[string]struct{}{
-		"Credentials": {}, "Groups": {}, "AccountGroups": {}, "InitialQualityPlan": {}, "InitialAdmissionPlan": {}, "InitialAPIKeyDisposition": {}, "InitialProxyIDs": {}, "SchedulerCodexVideoReadEligible": {},
+		"SchedulerCodexVideoReadEligible": {},
+		"Credentials":                     {}, "Groups": {}, "AccountGroups": {}, "InitialQualityPlan": {}, "InitialAdmissionPlan": {}, "InitialAPIKeyDisposition": {}, "InitialProxyIDs": {},
 	}
 	// Fields intentionally exposed as readable metadata (incl. Extra and Proxy —
 	// the proxy password is already handed out via ResolveOutboundIdentity's URL).
@@ -128,9 +129,9 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	// The raw Credentials blob must never serialize; Extra and the proxy ARE released.
 	acct := &Account{
 		ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
+		SchedulerCodexVideoReadEligible: true,
 		InitialProxyIDs:                 []int64{73, 74},
 		PerformancePaused:               true,
-		SchedulerCodexVideoReadEligible: true,
 		InitialAPIKeyDisposition:        &OAuthAPIKeyDispositionConfig{AccountIDs: []int64{71}},
 		InitialQualityPlan:              &ScheduledTestPlan{PelicanConfig: &PelicanTestConfig{Prompt: "PRIVATE-INITIAL-QUALITY-PROMPT"}},
 		Credentials:                     map[string]any{"access_token": "AT", "refresh_token": "LEAK-REFRESH"},
@@ -145,6 +146,8 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	assert.NotContains(t, m, "SchedulerCodexVideoReadEligible")
 	assert.NotContains(t, string(snap), "LEAK-REFRESH", "raw Credentials must never appear in metadata")
 	assert.NotContains(t, string(snap), "private-ticket-state")
+	assert.NotContains(t, m, "SchedulerCodexVideoReadEligible")
+	assert.True(t, acct.SchedulerCodexVideoReadEligible, "snapshot must not mutate the scheduling hint")
 	assert.NotContains(t, m, "InitialProxyIDs")
 	require.Equal(t, []int64{73, 74}, acct.InitialProxyIDs, "snapshot must not mutate creation-only proxy pool")
 	assert.NotContains(t, m, "InitialAPIKeyDisposition")

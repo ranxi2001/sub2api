@@ -92,7 +92,7 @@ func TestAgentQuotaFailoverRetainsOtherReplayRestrictions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, &tc.request)
-			require.Equal(t, tc.allowed, openAIAgentQuotaFailoverAllowed(ctx, tc.status, tc.body))
+			require.Equal(t, tc.allowed, openAIAgentQuotaFailoverAllowed(ctx, &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, tc.status, tc.body))
 		})
 	}
 }

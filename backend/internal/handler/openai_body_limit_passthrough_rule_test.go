@@ -155,3 +155,26 @@ func TestOpenAIBodyLimitFailoverExhausted_PassthroughRuleSkipMonitoring(t *testi
 	require.True(t, exists)
 	require.Equal(t, true, value)
 }
+
+func TestOpenAIWallet403ExhaustedHidesRelayError(t *testing.T) {
+	rule := newBodyLimitPassthroughRule(http.StatusForbidden, "")
+	rule.ErrorCodes = []int{http.StatusForbidden}
+	rule.PassthroughBody = true
+	rule.CustomMessage = nil
+	for _, started := range []bool{false, true} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		h := newBodyLimitPassthroughHandler(t, rule)
+		h.handleFailoverExhausted(c, &service.UpstreamFailoverError{
+			StatusCode:   http.StatusForbidden,
+			ResponseBody: []byte(`{"error":{"message":"insufficient balance"}}`),
+			Reason:       service.OpenAIWalletExhaustedReason,
+		}, started)
+		if !started {
+			require.Equal(t, http.StatusBadGateway, rec.Code)
+		}
+		require.Contains(t, rec.Body.String(), "Upstream request failed")
+		require.NotContains(t, rec.Body.String(), "balance")
+	}
+}

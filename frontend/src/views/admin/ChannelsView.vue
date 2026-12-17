@@ -423,27 +423,12 @@
               </div>
             </div>
 
-            <!-- Codex Video Read Bridge (OpenAI only) -->
-            <div v-if="section.platform === 'openai'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between gap-4">
-                <div class="min-w-0">
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.codexVideoReadBridge') }}
-                    <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.codexVideoReadBridge" :user-id="authStore.user?.id" />
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    {{ t('admin.channels.form.codexVideoReadBridgeHint') }}
-                  </p>
-                </div>
-                <div class="w-36 flex-shrink-0">
-                  <Select
-                    v-model="section.codex_video_read_bridge"
-                    data-testid="channel-codex-video-read-bridge-select"
-                    :options="codexVideoReadBridgeOptions"
-                  />
-                </div>
-              </div>
-            </div>
+            <CodexVideoReadSettings
+              v-if="section.platform === 'openai'"
+              :user-id="authStore.user?.id"
+              v-model:mode="section.codex_video_read_bridge"
+              scope="channel"
+            />
 
             <!-- Bedrock CC Compatibility (Anthropic only) -->
             <div v-if="section.platform === 'anthropic'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
@@ -774,6 +759,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Select from '@/components/common/Select.vue'
+import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
+import { type VideoReadMode, videoReadMode } from '@/utils/codexVideoRead'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -819,8 +806,6 @@ interface FormPricingRule {
 }
 
 // ── Platform Section type ──
-type CodexVideoReadBridgeChannelMode = 'inherit' | 'enabled' | 'disabled'
-
 interface PlatformSection {
   platform: GroupPlatform
   enabled: boolean
@@ -830,7 +815,7 @@ interface PlatformSection {
   model_pricing: PricingFormEntry[]
   web_search_emulation: boolean
   codex_image_generation_bridge: boolean
-  codex_video_read_bridge: CodexVideoReadBridgeChannelMode
+  codex_video_read_bridge: VideoReadMode
   bedrock_cc_compat: boolean
   account_stats_pricing_rules: FormPricingRule[]
 }
@@ -862,12 +847,6 @@ const billingModelSourceOptions = computed(() => [
   { value: 'requested', label: t('admin.channels.form.billingModelSourceRequested', 'Bill by requested model') },
   { value: 'upstream', label: t('admin.channels.form.billingModelSourceUpstream', 'Bill by final upstream model') },
   { value: 'response_model', label: t('admin.channels.form.billingModelSourceResponse', 'Bill by upstream response model') }
-])
-
-const codexVideoReadBridgeOptions = computed(() => [
-  { value: 'inherit' as CodexVideoReadBridgeChannelMode, label: t('admin.channels.form.codexVideoReadBridgeInherit', 'Follow global') },
-  { value: 'enabled' as CodexVideoReadBridgeChannelMode, label: t('admin.channels.form.codexVideoReadBridgeEnabled', 'Enable') },
-  { value: 'disabled' as CodexVideoReadBridgeChannelMode, label: t('admin.channels.form.codexVideoReadBridgeDisabled', 'Disable') }
 ])
 
 // ── State ──
@@ -1520,15 +1499,9 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
     delete featuresConfig.codex_image_generation_bridge
   }
 
-  const codexVideoReadBridge: Record<string, boolean> = {}
-  for (const section of form.platforms) {
-    if (!section.enabled) continue
-    if (section.platform === 'openai' && section.codex_video_read_bridge !== 'inherit') {
-      codexVideoReadBridge[section.platform] = section.codex_video_read_bridge === 'enabled'
-    }
-  }
-  if (Object.keys(codexVideoReadBridge).length > 0) {
-    featuresConfig.codex_video_read_bridge = codexVideoReadBridge
+  const videoMode = form.platforms.find(section => section.enabled && section.platform === 'openai')?.codex_video_read_bridge
+  if (videoMode && videoMode !== 'inherit') {
+    featuresConfig.codex_video_read_bridge = { openai: videoMode === 'enabled' }
   } else {
     delete featuresConfig.codex_video_read_bridge
   }
@@ -1606,18 +1579,8 @@ function apiToForm(channel: Channel): PlatformSection[] {
     const webSearchEnabled = wsEmulation?.[platform] === true
     const codexImageGenerationBridge = fc?.codex_image_generation_bridge as Record<string, boolean> | undefined
     const codexImageGenerationBridgeEnabled = codexImageGenerationBridge?.[platform] === true
-    const rawCodexVideoReadBridge = fc?.codex_video_read_bridge
-    let codexVideoReadBridgeMode: CodexVideoReadBridgeChannelMode = 'inherit'
-    if (typeof rawCodexVideoReadBridge === 'boolean') {
-      codexVideoReadBridgeMode = rawCodexVideoReadBridge ? 'enabled' : 'disabled'
-    } else if (rawCodexVideoReadBridge && typeof rawCodexVideoReadBridge === 'object') {
-      const platformValue = (rawCodexVideoReadBridge as Record<string, unknown>)[platform]
-      if (platformValue === true) {
-        codexVideoReadBridgeMode = 'enabled'
-      } else if (platformValue === false) {
-        codexVideoReadBridgeMode = 'disabled'
-      }
-    }
+    const video = fc?.codex_video_read_bridge
+    const bridgeOverride = video && typeof video === 'object' ? (video as Record<string, unknown>)[platform] : video
     const bedrockCCCompatEnabled = fc?.bedrock_cc_compat === true
 
     sections.push({
@@ -1629,7 +1592,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
       model_pricing: pricing,
       web_search_emulation: webSearchEnabled,
       codex_image_generation_bridge: codexImageGenerationBridgeEnabled,
-      codex_video_read_bridge: codexVideoReadBridgeMode,
+      codex_video_read_bridge: videoReadMode(bridgeOverride),
       bedrock_cc_compat: bedrockCCCompatEnabled,
       account_stats_pricing_rules: [],
     })

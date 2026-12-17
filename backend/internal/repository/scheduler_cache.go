@@ -1724,7 +1724,6 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		Credentials:             filterSchedulerCredentials(account.Credentials),
 		Extra:                   filterSchedulerExtra(account.Extra),
 	}
-	metadata.SchedulerCodexVideoReadEligible = account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead)
 	if account.RequireInitialProxy() {
 		metadata.ProxyID = account.ProxyID
 		if account.Proxy != nil {
@@ -1747,6 +1746,10 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 			metadata.Credentials["subscription_tier"] = tier
 		}
 	}
+	// Keep workspace and OAuth client identifiers out of the scheduler
+	// projection. Evaluate credential-dependent exclusions before redaction.
+	metadata.SchedulerCodexVideoReadEligible = account.IsOpenAIOAuth() &&
+		account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead)
 	if override := account.CodexVideoReadBridgeOverride(); override != nil {
 		if metadata.Extra == nil {
 			metadata.Extra = make(map[string]any)
@@ -1936,6 +1939,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		service.CodexVideoReadBridgeLegacyExtraKey,
 		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。
 		service.AccountExtraOpenAIImageSizeTiers,
+		service.CodexVideoReadAudioExtraKey,
 		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的
 		// Account.IsModelSupported 以它为白名单（无清单即 deny-all）。
 		// 裁掉它，白名单账号会在选号阶段被整体误判为 model_not_supported，

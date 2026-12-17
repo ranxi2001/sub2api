@@ -126,6 +126,7 @@ describe('ChannelsView Codex video_read bridge', () => {
       (wrapper.get('[data-testid="channel-codex-video-read-bridge-select"]').element as HTMLSelectElement).value
     ).toBe('inherit')
 
+    expect(wrapper.find('[data-testid="channel-codex-video-read-audio"]').exists()).toBe(false)
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
     expect(showError).not.toHaveBeenCalled()

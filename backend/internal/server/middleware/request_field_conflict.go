@@ -34,19 +34,13 @@ import (
 // Responses WebSocket 的帧不经过这里，由 ResponsesWebSocket 对每一帧执行同一规则。
 func RejectConflictingRequestFields() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody {
+		if c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody || IsExplicitVideoUpload(c) {
 			c.Next()
 			return
 		}
 		switch c.Request.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch:
 		default:
-			c.Next()
-			return
-		}
-		if isStagedFilesUploadRoute(c) {
-			// /v1/files 由内存暂存器直接流式校验单次 file 与 purpose 字段，
-			// 不在中间件层预读整个 multipart 请求体。
 			c.Next()
 			return
 		}

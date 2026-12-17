@@ -86,6 +86,10 @@ var ErrIdleTimeout = errors.New("openaivideo: upstream stream idle timeout")
 // follow-up window probes past the end of the clip).
 var ErrNoVideoFrames = errors.New("openaivideo: video_view returned no frames")
 
+// ErrVideoIncomplete rejects partial tool output before media can enter the
+// next inference turn. The gateway does not attempt to merge paged clips.
+var ErrVideoIncomplete = NewTurnError("video_view returned an incomplete or paginated result; request a shorter window")
+
 // NewFrameBudgetExceededError returns the request-scoped TurnError reported
 // when sampled video frames exceed the per-request frame memory budget.
 func NewFrameBudgetExceededError() TurnError {

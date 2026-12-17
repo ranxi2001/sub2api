@@ -1682,17 +1682,44 @@ describe('BulkEditAccountModal', () => {
     filteredWrapper.unmount()
   })
 
+  it('video_read only changes audio on explicit bulk opt-in for verified direct OAuth selections', async () => {
+    const selected = { selectedPlatforms: ['openai'], selectedTypes: ['oauth'] }
+    const wrapper = mountModal(selected)
+    const selector = '[data-testid="bulk-codex-video-read-audio"]'
+    expect(wrapper.find(selector).exists()).toBe(false)
+    await wrapper.setProps({ directVideoEligible: true })
+    const apply = wrapper.get('#bulk-edit-codex-video-read-audio-enabled')
+    expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
+    await apply.setValue(true)
+    await wrapper.get(selector).trigger('click')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
+      extra: { codex_video_read_audio: true }
+    })
+
+    await wrapper.get(selector).trigger('click')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
+      extra: { codex_video_read_audio: false }
+    })
+    wrapper.unmount()
+  })
+
   it('OpenAI OAuth 批量编辑应支持设置 codex_video_read_bridge 三态并仅对纯 OAuth 可见', async () => {
     const setupTokenWrapper = mountModal({
       selectedPlatforms: ['openai'],
       selectedTypes: ['setup-token']
     })
     expect(setupTokenWrapper.find('#bulk-edit-codex-video-read-bridge-enabled').exists()).toBe(false)
+    expect(setupTokenWrapper.find('[data-testid="bulk-codex-video-read-audio"]').exists()).toBe(false)
     setupTokenWrapper.unmount()
 
     const wrapper = mountModal({
       selectedPlatforms: ['openai'],
-      selectedTypes: ['oauth']
+      selectedTypes: ['oauth'],
+      directVideoEligible: true
     })
     expect(wrapper.find('#bulk-edit-codex-video-read-bridge-enabled').exists()).toBe(true)
 

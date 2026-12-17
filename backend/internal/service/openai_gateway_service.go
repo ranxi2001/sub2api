@@ -233,24 +233,28 @@ type OpenAIUsage struct {
 	// upstream. Missing counters must never become zero-cache protection samples.
 	CacheReadKnown bool `json:"-"`
 	// Preserve request modality when a terminal usage omits earlier media details.
-	cacheReadMediaObserved          bool
-	InputTokens                     int `json:"input_tokens"`
-	ImageInputTokens                int `json:"image_input_tokens,omitempty"`
-	ImageCacheReadTokens            int `json:"image_cache_read_tokens,omitempty"`
-	OutputTokens                    int `json:"output_tokens"`
-	CacheCreation30mInputTokens     int `json:"cache_creation_30m_input_tokens,omitempty"`
-	CacheCreation12hInputTokens     int `json:"cache_creation_12h_input_tokens,omitempty"`
-	CacheCreationInputTokens        int `json:"cache_creation_input_tokens,omitempty"`
-	CacheReadInputTokens            int `json:"cache_read_input_tokens,omitempty"`
-	ImageOutputTokens               int `json:"image_output_tokens,omitempty"`
-	CacheCreation5mTokens           int `json:"cache_creation_5m_tokens,omitempty"`
-	CacheCreation1hTokens           int `json:"cache_creation_1h_tokens,omitempty"`
+	cacheReadMediaObserved      bool
+	InputTokens                 int `json:"input_tokens"`
+	ImageInputTokens            int `json:"image_input_tokens,omitempty"`
+	ImageCacheReadTokens        int `json:"image_cache_read_tokens,omitempty"`
+	OutputTokens                int `json:"output_tokens"`
+	CacheCreation30mInputTokens int `json:"cache_creation_30m_input_tokens,omitempty"`
+	CacheCreation12hInputTokens int `json:"cache_creation_12h_input_tokens,omitempty"`
+	CacheCreationInputTokens    int `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens        int `json:"cache_read_input_tokens,omitempty"`
+	ImageOutputTokens           int `json:"image_output_tokens,omitempty"`
+	CacheCreation5mTokens       int `json:"cache_creation_5m_tokens,omitempty"`
+	CacheCreation1hTokens       int `json:"cache_creation_1h_tokens,omitempty"`
+
+	// Per-turn service-tier metadata for multi-turn loops (e.g. server-side video_read)
+	// so each turn is priced using its own credential-resolved tier.
+	RequestedServiceTier  string `json:"-"`
+	ObservedServiceTier   string `json:"-"`
+	HasTurnServiceTier    bool   `json:"-"`
+	BillingServiceTier    string `json:"-"`
+	HasBillingServiceTier bool   `json:"-"`
+
 	cacheCreationInputTokensPresent bool
-	RequestedServiceTier            string `json:"-"`
-	ObservedServiceTier             string `json:"-"`
-	HasTurnServiceTier              bool   `json:"-"`
-	BillingServiceTier              string `json:"-"`
-	HasBillingServiceTier           bool   `json:"-"`
 }
 
 // OpenAIForwardResult represents the result of forwarding
@@ -627,9 +631,9 @@ type OpenAIGatewayService struct {
 	openaiWSSessionPreemptions     openAIWSSessionPreemptRegistry
 	openaiAccountStats             *openAIAccountRuntimeStats
 	openaiModelTransient           *openAIAccountModelTransientState
-	mediaCapabilities              openAIMediaCapabilityCache
 	openaiVideoStore               *openaivideo.Store
 	openaiVideoOptInCache          openAIVideoGroupOptInCache
+	mediaCapabilities              openAIMediaCapabilityCache
 	openaiProxyStreamCircuit       *openAIProxyStreamCircuit
 	openaiProxyStreamFailOpenLogAt atomic.Int64
 
