@@ -122,7 +122,7 @@ func Reference(body []byte) (string, bool, error) {
 	toolsVal := root.Get("tools")
 	tools := toolsVal.Array()
 	for _, t := range tools {
-		if t.IsObject() && t.Get("type").String() == "video_read" {
+		if t.IsObject() && t.Get("type").String() == "video_read" && t.Get("execution").String() != "client" {
 			matched = true
 		}
 	}
@@ -145,6 +145,10 @@ func Reference(body []byte) (string, bool, error) {
 			}
 			switch part.Get("type").String() {
 			case "input_video_reference":
+				if part.Get("execution").String() == "client" && part.Get("file_id").String() == "" {
+					invalid = true
+					continue
+				}
 				matched = true
 				if id != "" || part.Get("execution").String() != "server" || part.Get("file_id").String() == "" {
 					invalid = true

@@ -231,6 +231,13 @@ func (v *flexibleViewer) View(_ context.Context, _ string, _, _, _ float64) ([]s
 	return []string{"data:image/jpeg;base64,YQ=="}, nil
 }
 
+func TestReferenceIgnoresClientVideoRead(t *testing.T) {
+	body := []byte(`{"tools":[{"type":"video_read","execution":"client"}],"input":[{"role":"user","content":[{"type":"input_video_reference","execution":"client","video_id":"clip"}]}]}`)
+	if fileID, matched, err := Reference(body); fileID != "" || matched || err != nil {
+		t.Fatalf("Reference(client video) = (%q, %v, %v), want empty, false, nil", fileID, matched, err)
+	}
+}
+
 func TestUnicodeEscapedReferenceAndFloatWindowBoundary(t *testing.T) {
 	escaped := strings.ReplaceAll(requestBody, "video_read", `video_\u0072ead`)
 	escaped = strings.ReplaceAll(escaped, "input_video_reference", `input_video_\u0072eference`)

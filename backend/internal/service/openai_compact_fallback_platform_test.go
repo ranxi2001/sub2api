@@ -126,7 +126,7 @@ func TestOpenAIGatewayForwardHonorsDeclaredCompactFallbackOnDeepSeek(t *testing.
 		{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": []string{"application/json"}},
-			Body:       io.NopCloser(strings.NewReader(`{"id":"resp_compact","status":"completed","model":"deepseek-v4-pro","output":[],"usage":{"input_tokens":1,"output_tokens":1}}`)),
+			Body:       io.NopCloser(strings.NewReader(`{"id":"resp_compact","model":"deepseek-v4-pro","choices":[{"index":0,"message":{"role":"assistant","content":"summary"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)),
 		},
 	}}
 	svc := &OpenAIGatewayService{

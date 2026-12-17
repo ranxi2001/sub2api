@@ -731,7 +731,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	// Remember the decision across patch flushes and the subsequent OAuth transform.
 	recovery := openAIAgentRecoveryFromContext(ctx)
-	synthesize := requestView.InstructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses && (recovery == nil || !recovery.omittedHistory)
+	keepClientVideoInput := requestView.InstructionsEmpty && account.UsesOpenAICodexProtocol() && openAIMediaRequirements(body)&mediaClientVideo != 0
+	synthesize := requestView.InstructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses && !keepClientVideoInput && (recovery == nil || !recovery.omittedHistory)
 	cacheableDefault := synthesize && !isCompactRequest && usesCacheableCodexDeveloperPrefix(upstreamModel)
 	if synthesize && !cacheableDefault {
 		markPatchSet("instructions", defaultCodexSynthInstructions(upstreamModel))
@@ -872,14 +873,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		options := codexOAuthTransformOptions{
 			IsCodexCLI:                          isCodexCLI,
 			IsCompact:                           isCompactRequest,
-			SkipDefaultInstructions:             compatMessagesBridge || readableReplay || cacheableDefault,
+			SkipDefaultInstructions:             compatMessagesBridge || readableReplay || cacheableDefault || keepClientVideoInput,
 			PreserveToolCallIDs:                 compatMessagesBridge,
 			OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
 			ResponsesLite:                       responsesLite,
 		}
 		recovery.configureCodexHistory(&options, GetOpenAIClientTransport(c) != OpenAIClientTransportWS)
 		codexResult := applyCodexOAuthTransformWithOptions(decoded, options)
-		if compatMessagesBridge {
+		if compatMessagesBridge || keepClientVideoInput {
 			ensureCodexOAuthInstructionsField(decoded)
 			markDecodedModified()
 		}

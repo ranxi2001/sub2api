@@ -303,15 +303,18 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 	}
 	c.Status(resp.StatusCode)
 	c.Writer.WriteHeaderNow()
-	// Closing the body on cancellation also unblocks a pending Read. No detached
-	// goroutine reads provider content after the client has left.
-	stopClose := context.AfterFunc(ctx, func() { _ = resp.Body.Close() })
+	readCtx := ctx
+	draining := !stream && NonStreamDisconnectDrainFromContext(ctx) != nil
+	if draining {
+		readCtx, _ = detachAPIKeyUpstreamContext(ctx)
+	}
+	stopClose := context.AfterFunc(readCtx, func() { _ = resp.Body.Close() })
 	defer stopClose()
 	var body []byte
 	oversized := false
 	buf := make([]byte, 32*1024)
 	for {
-		if err := ctx.Err(); err != nil {
+		if err := readCtx.Err(); err != nil {
 			result.clientDisconnect = true
 			return result, err
 		}
@@ -322,7 +325,17 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 				result.firstTokenMs = &elapsed
 			}
 			// Forward first; parsing can never suppress, replace or reorder bytes.
-			written, writeErr := c.Writer.Write(buf[:n])
+			var writeErr error
+			if draining && ctx.Err() != nil {
+				result.clientDisconnect = true
+			}
+			if !result.clientDisconnect {
+				var written int
+				written, writeErr = c.Writer.Write(buf[:n])
+				if writeErr == nil && written != n {
+					writeErr = io.ErrShortWrite
+				}
+			}
 			if stream {
 				observer.feed(buf[:n])
 			} else if !oversized {
@@ -336,11 +349,9 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 			result.usageUnavailable = !observer.observed.any()
 			if writeErr != nil {
 				result.clientDisconnect = true
-				return result, writeErr
-			}
-			if written != n {
-				result.clientDisconnect = true
-				return result, io.ErrShortWrite
+				if !draining || ctx.Err() == nil {
+					return result, writeErr
+				}
 			}
 			if stream {
 				if err := FlushGatewayResponse(c.Writer); err != nil {

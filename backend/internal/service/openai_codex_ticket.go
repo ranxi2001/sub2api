@@ -1058,10 +1058,21 @@ func applyOpenAICodexTicketHarvestIdentity(h http.Header, model string) {
 	enforceCodexIdentityHeaders(h)
 	version := strings.TrimSpace(h.Get("version"))
 	if needsOpenAICodexAstraVersion(model) && (version == "" || CompareVersions(version, openAICodexAstraMinVersion) < 0) {
-		h.Set("version", openAICodexAstraMinVersion)
-		h.Set("user-agent", buildCodexCLIUserAgent(openAICodexAstraMinVersion))
-		h.Set("originator", openai.CodexDefaultOriginator)
+		setOpenAICodexAstraHarvestIdentity(h)
 	}
+}
+
+func applyOpenAICodexLiteTicketHarvestIdentity(h http.Header, model string) {
+	applyOpenAICodexTicketHarvestIdentity(h, model)
+	if needsOpenAICodexAstraVersion(model) {
+		setOpenAICodexAstraHarvestIdentity(h)
+	}
+}
+
+func setOpenAICodexAstraHarvestIdentity(h http.Header) {
+	h.Set("version", openAICodexAstraMinVersion)
+	h.Set("user-agent", buildCodexCLIUserAgent(openAICodexAstraMinVersion))
+	h.Set("originator", openai.CodexDefaultOriginator)
 }
 
 func needsOpenAICodexAstraVersion(model string) bool {

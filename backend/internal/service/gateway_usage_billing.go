@@ -701,14 +701,20 @@ func detachStreamUpstreamContext(ctx context.Context, stream bool) (context.Cont
 	}
 	if !stream {
 		// 非流式默认随客户端取消；入口显式开启后台等待时改为解绑，并用其专属上限。
-		if drain := NonStreamDisconnectDrainFromContext(ctx); drain != nil {
-			base, release := detachAPIKeyUpstreamContext(ctx)
-			return pkghttputil.WithUpstreamDrain(base, ctx, drain.Timeout), release
-		}
-		return ctx, func() {}
+		return withNonStreamUpstreamDrain(ctx, stream), func() {}
 	}
 	base, release := detachAPIKeyUpstreamContext(ctx)
 	return pkghttputil.WithUpstreamDrain(base, ctx), release
+}
+
+func withNonStreamUpstreamDrain(ctx context.Context, stream bool) context.Context {
+	if !stream {
+		if drain := NonStreamDisconnectDrainFromContext(ctx); drain != nil && ctx.Err() == nil {
+			base, _ := detachAPIKeyUpstreamContext(ctx)
+			return pkghttputil.WithUpstreamDrain(base, ctx, drain.Timeout)
+		}
+	}
+	return ctx
 }
 
 func detachUpstreamContext(ctx context.Context, drainTimeout ...time.Duration) (context.Context, context.CancelFunc) {

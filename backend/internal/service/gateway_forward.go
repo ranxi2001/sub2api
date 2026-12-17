@@ -506,7 +506,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		}
 	}
 
-	// Claude requests retain downstream cancellation, including header waits and retries.
+	// Claude retries retain downstream cancellation even when an in-flight non-stream response is draining.
 	// Detached billing tasks still persist any usage observed before disconnect.
 	// 重试循环
 	var resp *http.Response
@@ -534,6 +534,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			return nil, s.handleUpstreamTransportError(ctx, c, account, err, OpsUpstreamErrorEvent{
 				UpstreamURL: safeUpstreamURL(upstreamReq.URL.String()),
 			})
+		}
+		if resp.StatusCode >= 400 && !reqStream && NonStreamDisconnectDrainFromContext(ctx) != nil && ctx.Err() != nil {
+			break
 		}
 		if isAnthropicRequestTooLarge(account, resp) {
 			return handleAnthropicRequestTooLarge(c, resp)

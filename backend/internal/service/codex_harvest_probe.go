@@ -152,7 +152,7 @@ func (s *OpenAIGatewayService) requestCodexHarvestProbe(ctx context.Context, acc
 		out.Err = err
 		return
 	}
-	applyOpenAICodexTicketHarvestIdentity(req.Header, model)
+	applyOpenAICodexLiteTicketHarvestIdentity(req.Header, model)
 	if ctx.Err() != nil {
 		out.Err = ctx.Err()
 		return

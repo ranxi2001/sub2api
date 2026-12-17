@@ -96,6 +96,7 @@ func newKimiCodingPlanAccount(h5Used, weeklyUsed float64, resetIn time.Duration)
 		Extra: map[string]any{
 			cnExtraKey(PlatformKimi, cnExtraSuffix5hUsed):      h5Used,
 			cnExtraKey(PlatformKimi, cnExtraSuffixWeeklyUsed):  weeklyUsed,
+			cnExtraKey(PlatformKimi, cnExtraSuffixMonthlyUsed): 0,
 			cnExtraKey(PlatformKimi, cnExtraSuffix5hReset):     time.Now().Add(resetIn).UTC().Format(time.RFC3339),
 			cnExtraKey(PlatformKimi, cnExtraSuffixWeeklyReset): time.Now().Add(4 * 24 * time.Hour).UTC().Format(time.RFC3339),
 		},

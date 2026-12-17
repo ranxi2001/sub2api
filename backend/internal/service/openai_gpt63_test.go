@@ -886,19 +886,20 @@ func TestGPT63CodexCatalogPriorityAudioAndCapabilities(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
-		name      string
-		accounts  []Account
-		wantAudio bool
-		wantLite  bool
+		name           string
+		accounts       []Account
+		wantAudio      bool
+		wantLite       bool
+		wantMultiAgent bool
 	}{
-		{"OAuth subscription preserves bundled audio", []Account{oauthAcct}, true, true},
-		{"mapped OAuth group preserves Astra presets", []Account{mappedOAuth(9), mappedOAuth(10)}, true, true},
-		{"official OpenAI API key preserves audio on Responses", []Account{officialAPIKey}, true, false},
-		{"official OpenAI API key strips audio on Chat bridge", []Account{officialChatBridge}, false, false},
-		{"official OpenAI API key strips audio on probed Chat fallback", []Account{officialProbedFallback}, false, false},
-		{"third-party relay without audio metadata excludes audio and Responses Lite", []Account{relayNoAudio}, false, false},
-		{"third-party relay declaring audio preserves audio without Responses Lite", []Account{relayWithAudio}, true, false},
-		{"mixed official and chat-bridged accounts exclude audio", []Account{officialAPIKey, officialChatBridge}, false, false},
+		{"OAuth subscription preserves bundled audio", []Account{oauthAcct}, true, true, true},
+		{"mapped OAuth group preserves Astra presets", []Account{mappedOAuth(9), mappedOAuth(10)}, true, true, true},
+		{"official OpenAI API key preserves audio on Responses", []Account{officialAPIKey}, true, false, true},
+		{"official OpenAI API key strips audio on Chat bridge", []Account{officialChatBridge}, false, false, false},
+		{"official OpenAI API key strips audio on probed Chat fallback", []Account{officialProbedFallback}, false, false, false},
+		{"third-party relay without audio metadata excludes audio and Responses Lite", []Account{relayNoAudio}, false, false, true},
+		{"third-party relay declaring audio preserves audio without Responses Lite", []Account{relayWithAudio}, true, false, true},
+		{"mixed official and chat-bridged accounts exclude audio", []Account{officialAPIKey, officialChatBridge}, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &GatewayService{accountRepo: codexModelsVisibilityAccountRepo{byGroup: map[int64][]Account{1: tc.accounts}}}
@@ -913,8 +914,15 @@ func TestGPT63CodexCatalogPriorityAudioAndCapabilities(t *testing.T) {
 			require.Equal(t, want, models[0]["input_modalities"])
 			requireGPT63Instructions(t, models[0])
 			require.Contains(t, effortsFromManifestModel(t, models[0]), "ultra")
-			require.Equal(t, "xhigh", models[0]["multi_agent_reasoning_effort"])
-			require.Equal(t, "v2", models[0]["multi_agent_version"])
+			if !tc.wantMultiAgent {
+				require.Contains(t, models[0], "multi_agent_reasoning_effort")
+				require.Contains(t, models[0], "multi_agent_version")
+				require.Nil(t, models[0]["multi_agent_reasoning_effort"])
+				require.Nil(t, models[0]["multi_agent_version"])
+			} else {
+				require.Equal(t, "xhigh", models[0]["multi_agent_reasoning_effort"])
+				require.Equal(t, "v2", models[0]["multi_agent_version"])
+			}
 			require.Equal(t, tc.wantLite, models[0]["use_responses_lite"])
 			tiers, ok := models[0]["service_tiers"].([]any)
 			require.True(t, ok)

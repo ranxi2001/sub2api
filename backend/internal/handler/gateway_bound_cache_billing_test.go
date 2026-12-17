@@ -62,7 +62,6 @@ func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 					ID: id, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey,
 					Status: service.StatusActive, Schedulable: true, Concurrency: 1, Priority: priority,
 					Credentials:   map[string]any{"api_key": "test-key"},
-					Extra:         map[string]any{"anthropic_passthrough": true},
 					AccountGroups: []service.AccountGroup{{AccountID: id, GroupID: groupID}},
 				}
 			}
@@ -132,6 +131,7 @@ func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 			require.Equal(t, wantCacheRead, logs[0].CacheReadTokens)
 			require.EqualValues(t, wantInput, gjson.GetBytes(rec.Body.Bytes(), "usage.input_tokens").Int(),
 				"the client-facing usage must match the billed classification")
+			require.EqualValues(t, wantCacheRead, gjson.GetBytes(rec.Body.Bytes(), "usage.cache_read_input_tokens").Int())
 		})
 	}
 }

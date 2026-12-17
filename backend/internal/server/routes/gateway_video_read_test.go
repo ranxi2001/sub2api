@@ -100,6 +100,10 @@ type videoRouteRateRepo struct {
 	service.UserGroupRateRepository
 }
 
+func (r *videoRouteRateRepo) GetDeniedModelsByUserAndGroup(context.Context, int64, int64) ([]string, error) {
+	return nil, nil
+}
+
 func (r *videoRouteRateRepo) GetByUserAndGroup(context.Context, int64, int64) (*float64, error) {
 	return nil, nil
 }
@@ -153,6 +157,11 @@ func (r *videoRouteAccountRepo) GetByID(_ context.Context, id int64) (*service.A
 		}
 	}
 	return nil, nil
+}
+
+func (r *videoRouteAccountRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	account, err := r.GetByID(ctx, id)
+	return account, nil, err
 }
 
 func (r *videoRouteAccountRepo) GetByIDs(_ context.Context, ids []int64) ([]*service.Account, error) {
@@ -688,22 +697,24 @@ func newVideoRouteHarness(t *testing.T, bridgeEnabled bool, groupPlatform string
 
 	gid := group.ID
 	aliceKey := &service.APIKey{
-		ID:      801,
-		UserID:  901,
-		Key:     "sk-video-alice",
-		Status:  service.StatusActive,
-		GroupID: &gid,
-		Group:   group,
-		User:    &service.User{ID: 901, Role: service.RoleUser, Status: service.StatusActive, Balance: 50, Concurrency: 4},
+		ID:               801,
+		UserID:           901,
+		Key:              "sk-video-alice",
+		Status:           service.StatusActive,
+		GroupID:          &gid,
+		Group:            group,
+		User:             &service.User{ID: 901, Role: service.RoleUser, Status: service.StatusActive, Balance: 50, Concurrency: 4},
+		AllowLongContext: true,
 	}
 	bobKey := &service.APIKey{
-		ID:      802,
-		UserID:  902,
-		Key:     "sk-video-bob",
-		Status:  service.StatusActive,
-		GroupID: &gid,
-		Group:   group,
-		User:    &service.User{ID: 902, Role: service.RoleUser, Status: service.StatusActive, Balance: 50, Concurrency: 4},
+		ID:               802,
+		UserID:           902,
+		Key:              "sk-video-bob",
+		Status:           service.StatusActive,
+		GroupID:          &gid,
+		Group:            group,
+		User:             &service.User{ID: 902, Role: service.RoleUser, Status: service.StatusActive, Balance: 50, Concurrency: 4},
+		AllowLongContext: true,
 	}
 
 	apiKeyRepo := &videoRouteAPIKeyRepo{
@@ -1666,7 +1677,13 @@ func TestGatewayVideoReadCompositeDeleteBypassDoesNotBreakCustomVoicesAndInfligh
 			done1 <- w1
 		}()
 
-		<-turn1Started
+		select {
+		case <-turn1Started:
+		case response := <-done1:
+			t.Fatalf("first request ended before dispatching a Codex turn: %d %s", response.Code, response.Body.String())
+		case <-time.After(5 * time.Second):
+			t.Fatal("first request did not dispatch a Codex turn")
+		}
 		h.billingRaw.mu.Lock()
 		reserved := h.billingRaw.lastReserved
 		h.billingRaw.mu.Unlock()

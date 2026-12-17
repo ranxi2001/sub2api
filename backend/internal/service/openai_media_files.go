@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/tidwall/gjson"
 )
 
@@ -68,6 +69,9 @@ func openAIMediaFileIDs(body []byte) []string {
 }
 
 func (s *OpenAIGatewayService) BindOpenAIMediaFiles(ctx context.Context, userID int64, body []byte) (context.Context, error) {
+	if isStagedOpenAIVideoRequest(ctx, body) {
+		return ctx, nil
+	}
 	ids := openAIMediaFileIDs(body)
 	if len(ids) == 0 {
 		return ctx, nil
@@ -80,6 +84,9 @@ func (s *OpenAIGatewayService) BindOpenAIMediaFiles(ctx context.Context, userID 
 }
 
 func (s *OpenAIGatewayService) CheckOpenAIMediaFiles(ctx context.Context, key *APIKey, account *Account, body []byte) error {
+	if isStagedOpenAIVideoRequest(ctx, body) {
+		return nil
+	}
 	ids := openAIMediaFileIDs(body)
 	if len(ids) == 0 {
 		return nil
@@ -96,4 +103,12 @@ func (s *OpenAIGatewayService) CheckOpenAIMediaFiles(ctx context.Context, key *A
 		return invalidFileRequest("Referenced media file belongs to a different upstream")
 	}
 	return nil
+}
+
+func isStagedOpenAIVideoRequest(ctx context.Context, body []byte) bool {
+	if openaivideo.File(ctx) == nil {
+		return false
+	}
+	fileID, matched, err := openaivideo.Reference(body)
+	return matched && err == nil && fileID == openaivideo.FileID(ctx)
 }

@@ -113,6 +113,7 @@ func accountReadableSnapshotJSON(account *Account) []byte {
 	clone.InitialAPIKeyDisposition = nil
 	clone.InitialQualityPlan = nil
 	clone.InitialAdmissionPlan = nil
+	clone.SchedulerCodexVideoReadEligible = false
 	clone.Credentials = nil
 	clone.Groups = nil
 	clone.AccountGroups = nil

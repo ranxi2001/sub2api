@@ -1390,7 +1390,6 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 
 	// handleScanErr logs scanner errors if meaningful.
 	handleScanErr := func(err error) {
-		writeInterruptionError(err)
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			logger.L().Warn("openai messages stream: read error",
 				zap.Error(err),
@@ -1449,6 +1448,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 					return resultWithUsage(), resetErr
 				}
 			}
+			writeInterruptionError(err)
 			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", err)
 		}
 		if frame, ok := parser.Finish(); ok {
@@ -1528,6 +1528,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 						return resultWithUsage(), resetErr
 					}
 				}
+				writeInterruptionError(ev.err)
 				return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", ev.err)
 			}
 			lastDataAt = time.Now()

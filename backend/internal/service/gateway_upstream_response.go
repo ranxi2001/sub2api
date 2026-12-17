@@ -1855,6 +1855,13 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 		}
 	}
 
+	if IsForceCacheBilling(ctx) && response.Usage.InputTokens > 0 {
+		body, err = classifyAnthropicResponseInputAsCacheRead(body, &response.Usage)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// 如果有模型映射，替换响应中的model字段
 	if originalModel != mappedModel {
 		body = s.replaceModelInResponseBody(body, mappedModel, originalModel)

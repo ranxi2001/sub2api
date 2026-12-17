@@ -82,8 +82,8 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	// Keep cancellation attached. No retry, redirect, tool recovery or detached drain.
-	req, _, err := s.buildUpstreamRequestAnthropicAPIKeyPassthrough(WithHTTPUpstreamPayloadPreserved(WithHTTPUpstreamRedirectsDisabled(ctx)), c, account, input.Body, token)
+	upstreamCtx := withNonStreamUpstreamDrain(ctx, input.RequestStream)
+	req, _, err := s.buildUpstreamRequestAnthropicAPIKeyPassthrough(WithHTTPUpstreamPayloadPreserved(WithHTTPUpstreamRedirectsDisabled(upstreamCtx)), c, account, input.Body, token)
 	if err != nil {
 		return nil, err
 	}
