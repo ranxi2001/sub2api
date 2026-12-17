@@ -248,6 +248,7 @@ type OpenAIUsage struct {
 	cacheCreationInputTokensPresent bool
 	RequestedServiceTier            string `json:"-"`
 	ObservedServiceTier             string `json:"-"`
+	HasTurnServiceTier              bool   `json:"-"`
 	BillingServiceTier              string `json:"-"`
 	HasBillingServiceTier           bool   `json:"-"`
 }

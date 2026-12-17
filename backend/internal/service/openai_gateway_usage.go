@@ -1005,7 +1005,7 @@ func resolveOpenAITurnUsageServiceTiers(account *Account, result *OpenAIForwardR
 		if tu.HasBillingServiceTier {
 			continue
 		}
-		if tu.RequestedServiceTier != "" || tu.ObservedServiceTier != "" {
+		if tu.HasTurnServiceTier || tu.RequestedServiceTier != "" || tu.ObservedServiceTier != "" {
 			tu.BillingServiceTier = ResolveOpenAIServiceTierBilling(account, tu.RequestedServiceTier, tu.ObservedServiceTier).Billing
 			tu.HasBillingServiceTier = true
 		}
