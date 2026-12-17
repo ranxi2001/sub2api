@@ -6,7 +6,7 @@ Anthropic API Key 账号的 `extra.anthropic_passthrough: true` 开启原生 Mes
 
 允许的请求保持原 payload bytes：空文本、web-search 历史、context_management、tools、未知字段、数字表示、空白及 model 都不修改。解压和宽容 JSON 解析只用于旁路路由/安全检查，出站保留原压缩实体和 Content-Encoding。上游响应也通过专用 context flag 禁用 repository 的显式解压；gzip（包括非法 gzip）按原实体交付，普通请求继续解压。HTTP 传输分块、TLS/TCP 字节及 header 大小写不承诺一致；必要的上游认证和 hop-by-hop header 处理仍执行。不会把上游凭据、Cookie 回传客户端。
 
-响应按读取到的 chunks 直接交付，SSE 的注释、id、多行 data、CRLF、未知事件、非法 JSON、缺失 message_start/content/usage/message_stop 均不触发本地语义错误、补帧或 terminal 暂扣。非流式 JSON 不重排，非 JSON 也直接交付。上游非 2xx status/body 原样交付，不执行本地 413 文案替换或错误规则映射；网络失败或客户端取消只终止，不自动重放 POST。用户排队前，只有已知全部候选均明确开启透传时才关闭 keepalive；选定透传账号后，账号/串行队列也不发本地 ping。普通或混合候选组保持原 keepalive 即时交付。混合候选组若已发 ping 后才选到透传账号，会在 POST 前明确拒绝，不能撤回已发前缀或悄悄切回兼容模式。
+响应按读取到的 chunks 直接交付，SSE 的注释、id、多行 data、CRLF、未知事件、非法 JSON、缺失 message_start/content/usage/message_stop 均不触发本地语义错误、补帧或 terminal 暂扣。非流式 JSON 不重排，非 JSON 也直接交付。上游非 2xx status/body 原样交付，不执行本地 413 文案替换或错误规则映射；不会因网络失败或客户端取消重放 POST。流式请求随客户端取消终止。非流式请求已发出且 `gateway.non_stream_client_disconnect_timeout` 大于 0 时，客户端断开后停止向客户端写入，保留并发槽位，最多等待配置的秒数读取上游最终用量；仅对成功且用量完整的响应结算。配置为 0 时立即取消。用户排队前，只有已知全部候选均明确开启透传时才关闭 keepalive；选定透传账号后，账号/串行队列也不发本地 ping。普通或混合候选组保持原 keepalive 即时交付。混合候选组若已发 ping 后才选到透传账号，会在 POST 前明确拒绝，不能撤回已发前缀或悄悄切回兼容模式。
 
 认证、账号/分组权限、余额、配额、并发、管理员停用、模型许可、重复关键字段、长上下文和安全检查仍执行。需要改写 payload 的强制 effort 策略、需要暂扣响应结算的 probe penalty，以及要求过滤客户端 beta 的策略与完全透传冲突时，在上游发送前明确拒绝。完全透传不执行 Claude Code mimic/identity strip、工具文本恢复、web-search 模拟等兼容改写。
 

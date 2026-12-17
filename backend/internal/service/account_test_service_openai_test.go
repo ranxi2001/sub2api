@@ -562,7 +562,7 @@ func TestAccountTestService_OpenAI401SetsPermanentErrorOnly(t *testing.T) {
 	require.Nil(t, account.RateLimitResetAt)
 }
 
-func TestAccountTestService_OfficialOpenAIAPIKeyResponsesUsesStandardRequest(t *testing.T) {
+func TestAccountTestService_OfficialOpenAIAPIKeyResponsesUsesStandardBodyAndForwardIdentity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, baseURL := range []string{"", "https://api.openai.com/v1"} {
 		t.Run(baseURL, func(t *testing.T) {
@@ -582,8 +582,11 @@ func TestAccountTestService_OfficialOpenAIAPIKeyResponsesUsesStandardRequest(t *
 			req := upstream.requests[0]
 			require.Equal(t, openaiPlatformAPIURL, req.URL.String())
 			require.Equal(t, "Bearer sk-test", req.Header.Get("Authorization"))
-			require.NotEqual(t, codexCLIUserAgent, req.UserAgent())
-			for _, key := range []string{"Originator", "Version", "OpenAI-Beta", "X-Codex-Window-ID"} {
+			identity := resolveCodexOutboundIdentity(account.GetOpenAIUserAgent())
+			require.Equal(t, identity.userAgent, req.UserAgent())
+			require.Equal(t, identity.originator, req.Header.Get("Originator"))
+			require.Equal(t, identity.version, req.Header.Get("Version"))
+			for _, key := range []string{"OpenAI-Beta", "X-Codex-Window-ID"} {
 				require.Empty(t, req.Header.Get(key), key)
 			}
 			body, err := io.ReadAll(req.Body)

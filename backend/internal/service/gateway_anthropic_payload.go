@@ -279,6 +279,10 @@ func (o *anthropicPayloadObserver) finish() {
 }
 
 func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, stream bool, start time.Time) (*streamingResult, error) {
+	return s.relayAnthropicPayloadWithDrain(ctx, ctx, nil, resp, c, account, stream, start)
+}
+
+func (s *GatewayService) relayAnthropicPayloadWithDrain(ctx, clientCtx context.Context, disconnect context.CancelFunc, resp *http.Response, c *gin.Context, account *Account, stream bool, start time.Time) (*streamingResult, error) {
 	observer := anthropicPayloadObserver{model: upstreamResponseModelObserverFromContext(c)}
 	result := &streamingResult{usage: &observer.usage, usageUnavailable: true, passthroughUsage: &observer.observed}
 	if s.rateLimitService != nil {
@@ -301,20 +305,20 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 	for _, key := range []string{"Authorization", "Proxy-Authorization", "X-Api-Key", "X-Goog-Api-Key", "Cookie", "Set-Cookie", "Connection", "Proxy-Connection", "Keep-Alive", "Transfer-Encoding", "TE", "Trailer", "Upgrade", "Content-Length"} {
 		c.Writer.Header().Del(key)
 	}
-	c.Status(resp.StatusCode)
-	c.Writer.WriteHeaderNow()
-	readCtx := ctx
-	draining := !stream && NonStreamDisconnectDrainFromContext(ctx) != nil
-	if draining {
-		readCtx, _ = detachAPIKeyUpstreamContext(ctx)
+	if disconnect != nil && clientCtx.Err() != nil {
+		result.clientDisconnect = true
+	} else {
+		c.Status(resp.StatusCode)
+		c.Writer.WriteHeaderNow()
 	}
-	stopClose := context.AfterFunc(readCtx, func() { _ = resp.Body.Close() })
+	// A pending Read must unblock on stream cancellation or drain expiry.
+	stopClose := context.AfterFunc(ctx, func() { _ = resp.Body.Close() })
 	defer stopClose()
 	var body []byte
 	oversized := false
 	buf := make([]byte, 32*1024)
 	for {
-		if err := readCtx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			result.clientDisconnect = true
 			return result, err
 		}
@@ -326,7 +330,7 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 			}
 			// Forward first; parsing can never suppress, replace or reorder bytes.
 			var writeErr error
-			if draining && ctx.Err() != nil {
+			if disconnect != nil && clientCtx.Err() != nil {
 				result.clientDisconnect = true
 			}
 			if !result.clientDisconnect {
@@ -349,9 +353,10 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 			result.usageUnavailable = !observer.observed.any()
 			if writeErr != nil {
 				result.clientDisconnect = true
-				if !draining || ctx.Err() == nil {
+				if disconnect == nil {
 					return result, writeErr
 				}
+				disconnect()
 			}
 			if stream {
 				if err := FlushGatewayResponse(c.Writer); err != nil {
@@ -364,7 +369,7 @@ func (s *GatewayService) relayAnthropicPayload(ctx context.Context, resp *http.R
 			if stream {
 				observer.finish()
 			}
-			if !stream && !oversized {
+			if !stream && !oversized && readErr == io.EOF && ctx.Err() == nil {
 				observer.observe(body, false)
 			}
 			result.usageUnavailable = !observer.observed.any()

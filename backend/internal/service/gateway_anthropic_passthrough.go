@@ -82,8 +82,8 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	upstreamCtx := withNonStreamUpstreamDrain(ctx, input.RequestStream)
-	req, _, err := s.buildUpstreamRequestAnthropicAPIKeyPassthrough(WithHTTPUpstreamPayloadPreserved(WithHTTPUpstreamRedirectsDisabled(upstreamCtx)), c, account, input.Body, token)
+	// Validate the request with the live client context before dispatch.
+	req, _, err := s.buildUpstreamRequestAnthropicAPIKeyPassthrough(WithHTTPUpstreamPayloadPreserved(WithHTTPUpstreamRedirectsDisabled(ctx)), c, account, input.Body, token)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +91,24 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	if c != nil {
 		c.Set("anthropic_passthrough", true)
 		c.Set("anthropic_payload_passthrough", true)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	readCtx := req.Context()
+	var disconnect context.CancelFunc
+	if !input.RequestStream && NonStreamDisconnectDrainFromContext(ctx) != nil {
+		// A failed client write can precede Request.Context cancellation. Either
+		// signal starts the same bounded drain; neither starts another POST.
+		clientCtx, notify := context.WithCancel(readCtx)
+		defer notify()
+		disconnect = notify
+		base, release := detachStreamUpstreamContext(clientCtx, false)
+		defer release()
+		attempt, cancel := pkghttputil.NewUpstreamAttemptContext(base, pkghttputil.DefaultUpstreamDrainTimeout)
+		defer cancel()
+		readCtx = attempt
+		req = req.WithContext(readCtx)
 	}
 	resp, err := s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
 	s.rateLimitService.observeQualityResponse(req.Context(), account, resp, err)
@@ -126,7 +144,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	if input.Parsed != nil && input.Parsed.OnUpstreamAccepted != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		input.Parsed.OnUpstreamAccepted()
 	}
-	observed, relayErr := s.relayAnthropicPayload(ctx, resp, c, account, input.RequestStream, input.StartTime)
+	observed, relayErr := s.relayAnthropicPayloadWithDrain(readCtx, ctx, disconnect, resp, c, account, input.RequestStream, input.StartTime)
 	result := &ForwardResult{
 		RequestID: resp.Header.Get("x-request-id"), UpstreamHeaders: resp.Header,
 		Usage: *observed.usage, UsageUnavailable: observed.usageUnavailable,
@@ -140,7 +158,8 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		FirstTokenMs: observed.firstTokenMs, ClientDisconnect: observed.clientDisconnect,
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// Error responses are already delivered verbatim and cannot become success usage.
+		// Error responses cannot become success usage, including after disconnect.
+		SetOpsUpstreamError(c, resp.StatusCode, "", "")
 		scheduleOllamaCloudUsageActivity(s.deferredService, account)
 		return result, fmt.Errorf("anthropic passthrough upstream status %d", resp.StatusCode)
 	}

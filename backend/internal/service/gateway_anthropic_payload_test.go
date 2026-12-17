@@ -47,6 +47,34 @@ func TestAnthropicPayloadPassiveUsage(t *testing.T) {
 	}
 }
 
+type failedPayloadWriter struct {
+	gin.ResponseWriter
+	writes int
+}
+
+func (w *failedPayloadWriter) Write([]byte) (int, error) {
+	w.writes++
+	return 0, io.ErrClosedPipe
+}
+
+func TestAnthropicPayloadNonStreamWriteFailureStillReadsFinalUsage(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	w := &failedPayloadWriter{ResponseWriter: c.Writer}
+	c.Writer = w
+	reader := io.MultiReader(strings.NewReader(`{"type":"message",`), strings.NewReader(`"usage":{"input_tokens":11,"output_tokens":7}}`))
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(reader)}
+	clientCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result, err := (&GatewayService{}).relayAnthropicPayloadWithDrain(t.Context(), clientCtx, cancel, resp, c, &Account{}, false, time.Now())
+	require.NoError(t, err)
+	require.ErrorIs(t, clientCtx.Err(), context.Canceled)
+	require.Equal(t, 1, w.writes)
+	require.True(t, result.clientDisconnect)
+	require.True(t, result.passthroughUsage.complete())
+	require.Equal(t, 11, result.usage.InputTokens)
+	require.Equal(t, 7, result.usage.OutputTokens)
+}
+
 func TestAnthropicPayloadPartialAndExplicitZero(t *testing.T) {
 	for _, tc := range []struct {
 		name, data            string

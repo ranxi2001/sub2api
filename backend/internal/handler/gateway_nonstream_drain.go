@@ -80,7 +80,8 @@ func (t *nonStreamDrainTracker) noteForward(account *service.Account, result *se
 	t.account = account
 	t.err = err
 	t.returnedAt = time.Now()
-	if result != nil {
+	if result != nil && !result.UsageIncomplete && !result.UsageUnavailable &&
+		(result.UpstreamHTTPStatus == 0 || (result.UpstreamHTTPStatus >= 200 && result.UpstreamHTTPStatus < 300)) {
 		t.billable = true
 	}
 }
