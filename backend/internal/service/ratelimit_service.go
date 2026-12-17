@@ -435,6 +435,21 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 	s.maybeHandleOpenAITeamLinkedError(ctx, account, statusCode, responseBody)
 	customErrorCodesEnabled := account.IsCustomErrorCodesEnabled()
 
+	// Explicit wallet exhaustion is temporary, including on pooled relay keys.
+	// Respect configured cooldown thresholds and never escalate it to an auth ban.
+	if account.ShouldHandleErrorCode(statusCode) && isOpenAIWallet403(account, statusCode, responseBody) {
+		if stop, triggered := s.consumeTempUnschedAttempt(ctx, account, statusCode, responseBody); stop {
+			return triggered
+		}
+		until := time.Now().Add(time.Duration(openAI403CooldownMinutesDefault) * time.Minute)
+		const reason = string(OpenAIWalletExhaustedReason)
+		s.notifyAccountSchedulingBlocked(account, until, reason)
+		if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason); err != nil {
+			slog.Warn("openai_wallet_cooldown_failed", "account_id", account.ID, "error", err)
+		}
+		return true
+	}
+
 	// 池模式默认不标记本地账号状态；但管理员显式配置的临时不可调度规则优先。
 	// 401 只在非凭据级且命中显式模型级规则时由规则处理，其余保留池模式现有的认证处理。
 	if account.IsPoolMode() && !customErrorCodesEnabled {

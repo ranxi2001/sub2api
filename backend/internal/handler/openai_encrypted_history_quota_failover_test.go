@@ -28,6 +28,8 @@ func TestEncryptedHistoryQuotaFailoverPreservesContinuation(t *testing.T) {
 		{service.AccountTypeAPIKey, "usage_limit_reached"},
 		{service.AccountTypeAPIKey, "insufficient_quota"},
 		{service.AccountTypeAPIKey, "quota_exceeded"},
+		{service.AccountTypeAPIKey, "insufficient balance"},
+		{service.AccountTypeAPIKey, "Insufficient account balance"},
 	} {
 		kind := tc.kind
 		for _, stream := range []bool{false, true} {
@@ -49,6 +51,11 @@ func TestEncryptedHistoryQuotaFailoverPreservesContinuation(t *testing.T) {
 					mu.Unlock()
 					if attempt > 1 && r.Header.Get("Authorization") == "Bearer fixture-quota-1" {
 						w.Header().Set("Content-Type", "application/json")
+						if strings.HasSuffix(tc.quotaCode, "balance") {
+							w.WriteHeader(http.StatusForbidden)
+							_, _ = fmt.Fprintf(w, `{"error":{"message":%q}}`, tc.quotaCode)
+							return
+						}
 						w.WriteHeader(http.StatusTooManyRequests)
 						_, _ = fmt.Fprintf(w, `{"error":{"type":%q,"code":%q,"message":"The usage limit has been reached"}}`, tc.quotaCode, tc.quotaCode)
 						return
@@ -73,6 +80,7 @@ func TestEncryptedHistoryQuotaFailoverPreservesContinuation(t *testing.T) {
 				for i := range accounts {
 					accounts[i].Type = kind
 					accounts[i].Credentials = map[string]any{
+						"pool_mode":    strings.HasSuffix(tc.quotaCode, "balance"),
 						"api_key":      fmt.Sprintf("fixture-quota-%d", i+1),
 						"access_token": fmt.Sprintf("fixture-quota-%d", i+1),
 						"base_url":     upstream.URL,
