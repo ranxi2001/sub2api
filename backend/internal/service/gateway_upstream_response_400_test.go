@@ -54,3 +54,36 @@ func TestShouldFailoverOn400_RealParameterErrorsStay(t *testing.T) {
 		})
 	}
 }
+
+// 上游号池无可用账号以 400 返回 "No available accounts" 时是账号级故障，
+// 必须换号 failover，不能把 400 透传给下游（下游无法兜底）。
+func TestShouldFailoverOn400_NoAvailableAccounts(t *testing.T) {
+	svc := &GatewayService{}
+	bodies := map[string][]byte{
+		"anthropic envelope": []byte(`{"type":"error","error":{"type":"invalid_request_error","message":"No available accounts"}}`),
+		"with detail":        []byte(`{"error":{"message":"No available accounts: no available accounts supporting model: claude-opus-5-5"}}`),
+		"lowercase":          []byte(`{"error":{"message":"no available accounts"}}`),
+		"openai envelope":    []byte(`{"error":{"code":"upstream_error","message":"No available accounts","type":"invalid_request_error"}}`),
+		"plain text":         []byte(`No available accounts`),
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			require.True(t, isNoAvailableAccountsBody(body), "should detect %s", name)
+			require.True(t, svc.shouldFailoverOn400(body), "should failover for %s", name)
+		})
+	}
+}
+
+func TestNoAvailableAccountsBody_NoFalsePositives(t *testing.T) {
+	bodies := map[string][]byte{
+		"parameter error": []byte(`{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 9999999 > 64000"}}`),
+		// 请求内容回显里出现该短语不能误触发：结构化 JSON 只看错误信息字段
+		"echoed content": []byte(`{"type":"error","error":{"type":"invalid_request_error","message":"messages.0.content: invalid"},"request":{"messages":[{"role":"user","content":"No available accounts"}]}}`),
+		"empty":          []byte(``),
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			require.False(t, isNoAvailableAccountsBody(body), "must not detect %s", name)
+		})
+	}
+}
