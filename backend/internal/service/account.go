@@ -80,6 +80,8 @@ type Account struct {
 	GroupIDs      []int64
 	Groups        []*Group
 
+	SchedulerCodexVideoReadEligible bool `json:",omitempty"`
+
 	// Request-local transport binding only; never persisted or exported. Final
 	// admission compares the neutral gateway identity before rebuilding a view.
 	gatewayProtocolSource  *Account
@@ -2400,7 +2402,7 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			a.IsOpenAIAgentIdentity() ||
 			a.IsOpenAIPassthroughEnabled() ||
 			a.IsShadow() ||
-			strings.TrimSpace(a.GetChatGPTAccountID()) == "" {
+			(!a.SchedulerCodexVideoReadEligible && strings.TrimSpace(a.GetChatGPTAccountID()) == "") {
 			return false
 		}
 		if override := a.CodexVideoReadBridgeOverride(); override != nil && !*override {

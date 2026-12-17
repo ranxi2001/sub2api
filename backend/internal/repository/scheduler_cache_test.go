@@ -93,12 +93,14 @@ func TestSchedulerMetadataAccountKeepsOpenAIVideoReadBridgeProjection(t *testing
 		},
 	}
 
-	_, payload, err := marshalSchedulerCacheAccount(account)
+	fullPayload, payload, err := marshalSchedulerCacheAccount(account)
 	require.NoError(t, err)
 	var metadata service.Account
 	require.NoError(t, json.Unmarshal([]byte(payload), &metadata))
 
-	require.Equal(t, "acct_video_123", metadata.GetChatGPTAccountID())
+	require.Contains(t, string(fullPayload), "acct_video_123")
+	require.NotContains(t, string(payload), "acct_video_123")
+	require.Empty(t, metadata.GetChatGPTAccountID())
 	require.Empty(t, metadata.GetCredential("access_token"))
 	require.Empty(t, metadata.GetCredential("refresh_token"))
 	require.True(t, metadata.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
@@ -113,6 +115,11 @@ func TestSchedulerMetadataAccountKeepsOpenAIVideoReadBridgeProjection(t *testing
 	disabledOverride := disabledMeta.CodexVideoReadBridgeOverride()
 	require.NotNil(t, disabledOverride)
 	require.False(t, *disabledOverride)
+
+	managed := account
+	managed.AuthConnectionID = "connection-1"
+	managedMeta := buildSchedulerMetadataAccount(managed)
+	require.False(t, managedMeta.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
 }
 
 func TestSchedulerMetadataAccountKeepsProArgonQuotaIsolation(t *testing.T) {

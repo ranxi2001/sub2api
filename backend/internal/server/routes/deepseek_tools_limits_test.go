@@ -350,6 +350,10 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 
 type mediaFileAccounts struct{ deepseekRouteAccounts }
 
+func (r mediaFileAccounts) ListModelAvailabilityCandidates(context.Context, *int64, []string, bool) ([]service.Account, error) {
+	return r.accounts, nil
+}
+
 func (r mediaFileAccounts) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
 	account, err := r.GetByID(ctx, id)
 	return account, nil, err
