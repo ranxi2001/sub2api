@@ -251,6 +251,12 @@ func isBareUpstreamRequestFailedBody(respBody []byte) bool {
 // 同一份请求换一个账号通常能成功；若按 400 直接透传，下游也无法兜底重试。
 // 因此该类 400 无条件触发 failover，不依赖 gateway.failover_on_400 开关。
 // 只匹配结构化错误信息字段，避免回显的请求内容误触发；纯文本响应才扫全文。
+// IsNoAvailableAccountsBody 是 isNoAvailableAccountsBody 的导出版本，供 handler
+// 在 failover 耗尽时把最终响应映射为 503 而非透传上游 400。
+func IsNoAvailableAccountsBody(respBody []byte) bool {
+	return isNoAvailableAccountsBody(respBody)
+}
+
 func isNoAvailableAccountsBody(respBody []byte) bool {
 	if len(respBody) == 0 {
 		return false
