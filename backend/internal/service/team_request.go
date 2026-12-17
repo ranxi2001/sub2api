@@ -8,16 +8,27 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
 type teamRequestContextKey struct{}
+
+// PersonalLeaseOrigin correlates unfinished admissions with Ops request logs.
+// Never store a credential or use a trace ID as evidence of a debit.
+type PersonalLeaseOrigin struct {
+	APIKeyID        int64
+	ClientRequestID *uuid.UUID
+	Turn            int
+}
+
 type TeamRequest struct {
 	repo      TeamRuntimeRepository
 	id        string
 	personal  bool
 	userID    int64
+	origin    PersonalLeaseOrigin
 	refs      atomic.Int32
 	uncertain atomic.Bool
 	once      sync.Once
@@ -51,7 +62,12 @@ func (s *APIKeyService) BeginTeamRequest(ctx context.Context, k *APIKey) (contex
 		if !enabled {
 			return ctx, func() {}, nil
 		}
-		acquired, err := r.BeginPersonalTransferLease(ctx, k.UserID, lease.id)
+		lease.origin = PersonalLeaseOrigin{APIKeyID: k.ID, Turn: 1}
+		clientID, _ := ctx.Value(ctxkey.ClientRequestID).(string)
+		if trace, err := uuid.Parse(clientID); err == nil && trace != uuid.Nil {
+			lease.origin.ClientRequestID = &trace
+		}
+		acquired, err := r.BeginPersonalTransferLease(ctx, k.UserID, lease.id, lease.origin)
 		if err != nil {
 			return ctx, func() {}, err
 		}

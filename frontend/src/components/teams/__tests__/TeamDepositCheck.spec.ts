@@ -30,6 +30,27 @@ afterEach(() => {
 })
 
 describe('Team deposit preview', () => {
+  it('distinguishes historical holds from live traffic without enabling a wait or polling', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    api.depositPreview.mockResolvedValueOnce({
+      ...waiting, review_requests: 26, legacy_review_requests: 26, waiting_requests: 8,
+    }).mockResolvedValueOnce(waiting)
+    const wrapper = panel()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="deposit-available"]').text()).toBe('—')
+    expect(wrapper.text()).toContain('depositFunds.legacy')
+    expect(wrapper.text()).toContain('depositFunds.alsoWaiting')
+    expect(wrapper.text()).not.toContain('depositFunds.review')
+    expect(wrapper.find('[data-testid="deposit-wait"]').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(api.depositPreview).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-testid="deposit-refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="deposit-legacy"]').exists()).toBe(false)
+    expect((wrapper.get('[data-testid="deposit-wait"]').element as HTMLInputElement).checked).toBe(false)
+    wrapper.unmount()
+  })
+
   it('uses the server limit, shows small amounts and checks edits without sending them', async () => {
     api.depositPreview.mockResolvedValue(ready)
     const wrapper = panel()

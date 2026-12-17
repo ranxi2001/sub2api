@@ -41,6 +41,10 @@ func RegisterAdminRoutes(
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	admin.Use(h.Admin.Account.InitialOAuthProxyGuard)
 	registerQQBotAdminRoutes(admin, h)
+	if h.Team != nil {
+		admin.GET("/users/:id/team-deposit-review", middleware.AdminOnly(), h.Team.PersonalTransferReview)
+		admin.POST("/users/:id/team-deposit-review", gin.HandlerFunc(stepUpAuth), middleware.AdminOnly(), h.Team.ChangePersonalTransferReview)
+	}
 	if h.Subsite != nil {
 		admin.GET("/collaboration/settings", h.Subsite.Settings)
 		admin.PUT("/collaboration/settings", gin.HandlerFunc(stepUpAuth), h.Subsite.SaveSettings)

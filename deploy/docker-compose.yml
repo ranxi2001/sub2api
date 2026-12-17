@@ -19,6 +19,8 @@ services:
     image: ghcr.io/ranxi2001/sub2api:latest
     container_name: sub2api
     restart: unless-stopped
+    # Allow HTTP drain and billing cleanup to finish before the container is killed.
+    stop_grace_period: ${SUB2API_STOP_GRACE_PERIOD:-270s}
     security_opt:
       - no-new-privileges:true
     ulimits:
@@ -49,6 +51,8 @@ services:
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8080
       - SERVER_MODE=${SERVER_MODE:-release}
+      - SERVER_GRACEFUL_SHUTDOWN_TIMEOUT
+      - SERVER_SHUTDOWN_DRAIN_DELAY
       # Pass through only when set; an empty value explicitly disables proxy trust.
       # Do not add an empty fallback: it would override persistent config.yaml.
       - SERVER_TRUSTED_PROXIES

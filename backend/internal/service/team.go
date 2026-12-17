@@ -408,7 +408,7 @@ type TeamRuntimeRepository interface {
 	BeginRequest(context.Context, int64, int64, int64, string) error
 	EndRequest(context.Context, string) error
 	ReserveRequest(context.Context, string, float64) error
-	BeginPersonalTransferLease(context.Context, int64, string) (bool, error)
+	BeginPersonalTransferLease(context.Context, int64, string, PersonalLeaseOrigin) (bool, error)
 	EndPersonalTransferLease(context.Context, string) error
 	ReservePersonalTransfer(context.Context, int64, string, decimal.Decimal) error
 	MarkPersonalTransferUncertain(context.Context, string) error

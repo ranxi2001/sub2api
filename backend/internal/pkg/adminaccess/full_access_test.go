@@ -20,6 +20,7 @@ func TestAdminFullAccessRouteBoundary(t *testing.T) {
 	}{
 		{"/api/v1/admin/future-operation", true},
 		{"/api/v1/admin/accounts/:id", true},
+		{"/api/v1/admin/users/:id/team-deposit-review", false},
 		{"/api/v1/admin/settings/admin-api-keys", false},
 		{"/api/v1/admin/settings/admin-api-keys/:id/rotate", false},
 		{"/api/v1/admin/settings/admin-api-key/regenerate", false},

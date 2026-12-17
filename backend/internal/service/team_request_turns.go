@@ -14,6 +14,7 @@ type PersonalBillingTurns struct {
 	mu      sync.Mutex
 	repo    TeamRuntimeRepository
 	userID  int64
+	origin  PersonalLeaseOrigin
 	pending map[int]*TeamRequest
 }
 
@@ -23,7 +24,7 @@ func NewPersonalBillingTurns(ctx context.Context) *PersonalBillingTurns {
 		return nil
 	}
 	return &PersonalBillingTurns{
-		repo: first.repo, userID: first.userID,
+		repo: first.repo, userID: first.userID, origin: first.origin,
 		pending: map[int]*TeamRequest{1: first},
 	}
 }
@@ -40,13 +41,15 @@ func (p *PersonalBillingTurns) Begin(ctx context.Context, turn int) error {
 	}
 
 	id := uuid.NewString()
-	ok, err := p.repo.BeginPersonalTransferLease(ctx, p.userID, id)
+	origin := p.origin
+	origin.Turn = turn
+	ok, err := p.repo.BeginPersonalTransferLease(ctx, p.userID, id, origin)
 	if err != nil {
 		return err
 	}
 	var lease *TeamRequest
 	if ok {
-		lease = &TeamRequest{repo: p.repo, id: id, personal: true, userID: p.userID}
+		lease = &TeamRequest{repo: p.repo, id: id, personal: true, userID: p.userID, origin: origin}
 		lease.refs.Store(1)
 	}
 	p.mu.Lock()

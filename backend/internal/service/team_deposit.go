@@ -19,6 +19,7 @@ type TeamDepositPreview struct {
 	Active         int64   `json:"active_requests"`
 	Waiting        int64   `json:"waiting_requests"`
 	Review         int64   `json:"review_requests"`
+	LegacyReview   int64   `json:"legacy_review_requests,omitempty"`
 	FrozenMismatch bool    `json:"frozen_mismatch"`
 }
 

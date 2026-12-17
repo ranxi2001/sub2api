@@ -31,7 +31,9 @@
       </dl>
       <div v-if="blocked" class="space-y-1 text-sm text-amber-800 dark:text-amber-300" role="alert">
         <p v-if="preview.frozen_mismatch">{{ t('teams.billing.depositFunds.mismatch') }}</p>
-        <p v-if="preview.review_requests">{{ t('teams.billing.depositFunds.review', { count: preview.review_requests }) }}</p>
+        <p v-if="legacy" data-testid="deposit-legacy">{{ t('teams.billing.depositFunds.legacy', { count: legacy }) }}</p>
+        <p v-if="preview.review_requests > legacy">{{ t('teams.billing.depositFunds.review', { count: preview.review_requests - legacy }) }}</p>
+        <p v-if="waiting" class="text-xs text-muted">{{ t('teams.billing.depositFunds.alsoWaiting', { count: preview.waiting_requests }) }}</p>
       </div>
       <div v-else-if="waiting" class="space-y-2 text-xs">
         <p>{{ t('teams.billing.depositFunds.waiting', { count: preview.waiting_requests }) }}</p>
@@ -62,6 +64,7 @@ const { t } = useI18n()
 const failed = ref(false)
 const loading = ref(false)
 const waiting = computed(() => (preview.value?.waiting_requests ?? 0) > 0)
+const legacy = computed(() => Math.min(preview.value?.legacy_review_requests ?? 0, preview.value?.review_requests ?? 0))
 const blocked = computed(() => preview.value?.frozen_mismatch || (preview.value?.review_requests ?? 0) > 0)
 const limit = computed(() => (waiting.value ? preview.value?.waiting_limit : preview.value?.available) ?? 0)
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 8 })
