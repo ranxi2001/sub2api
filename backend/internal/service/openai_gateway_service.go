@@ -233,24 +233,28 @@ type OpenAIUsage struct {
 	// upstream. Missing counters must never become zero-cache protection samples.
 	CacheReadKnown bool `json:"-"`
 	// Preserve request modality when a terminal usage omits earlier media details.
-	cacheReadMediaObserved          bool
-	InputTokens                     int `json:"input_tokens"`
-	ImageInputTokens                int `json:"image_input_tokens,omitempty"`
-	ImageCacheReadTokens            int `json:"image_cache_read_tokens,omitempty"`
-	OutputTokens                    int `json:"output_tokens"`
-	CacheCreation30mInputTokens     int `json:"cache_creation_30m_input_tokens,omitempty"`
-	CacheCreation12hInputTokens     int `json:"cache_creation_12h_input_tokens,omitempty"`
-	CacheCreationInputTokens        int `json:"cache_creation_input_tokens,omitempty"`
-	CacheReadInputTokens            int `json:"cache_read_input_tokens,omitempty"`
-	ImageOutputTokens               int `json:"image_output_tokens,omitempty"`
-	CacheCreation5mTokens           int `json:"cache_creation_5m_tokens,omitempty"`
-	CacheCreation1hTokens           int `json:"cache_creation_1h_tokens,omitempty"`
+	cacheReadMediaObserved      bool
+	InputTokens                 int `json:"input_tokens"`
+	ImageInputTokens            int `json:"image_input_tokens,omitempty"`
+	ImageCacheReadTokens        int `json:"image_cache_read_tokens,omitempty"`
+	OutputTokens                int `json:"output_tokens"`
+	CacheCreation30mInputTokens int `json:"cache_creation_30m_input_tokens,omitempty"`
+	CacheCreation12hInputTokens int `json:"cache_creation_12h_input_tokens,omitempty"`
+	CacheCreationInputTokens    int `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens        int `json:"cache_read_input_tokens,omitempty"`
+	ImageOutputTokens           int `json:"image_output_tokens,omitempty"`
+	CacheCreation5mTokens       int `json:"cache_creation_5m_tokens,omitempty"`
+	CacheCreation1hTokens       int `json:"cache_creation_1h_tokens,omitempty"`
+
+	// Per-turn service-tier metadata for multi-turn loops (e.g. server-side video_read)
+	// so each turn is priced using its own credential-resolved tier.
+	RequestedServiceTier  string `json:"-"`
+	ObservedServiceTier   string `json:"-"`
+	HasTurnServiceTier    bool   `json:"-"`
+	BillingServiceTier    string `json:"-"`
+	HasBillingServiceTier bool   `json:"-"`
+
 	cacheCreationInputTokensPresent bool
-	RequestedServiceTier            string `json:"-"`
-	ObservedServiceTier             string `json:"-"`
-	HasTurnServiceTier              bool   `json:"-"`
-	BillingServiceTier              string `json:"-"`
-	HasBillingServiceTier           bool   `json:"-"`
 }
 
 // OpenAIForwardResult represents the result of forwarding
@@ -268,17 +272,15 @@ type OpenAIForwardResult struct {
 	// UpstreamHeaders 是直接上游的响应头，用于按账户配置解析上游请求标识。
 	UpstreamHeaders http.Header
 	Usage           OpenAIUsage
+	// Price server-side video_read one turn at a time. Usage remains the aggregate.
+	TurnUsages []OpenAIUsage
 	// UsageUnavailable prevents a protocol without upstream usage from being
 	// recorded or billed as if it reported an authoritative zero-token result.
 	UsageUnavailable bool
 	// ObservedUsageOnError permits settlement of authoritative usage on a strict
 	// smart session error, without interpreting absent output as non-execution.
 	ObservedUsageOnError bool
-	// TurnUsages preserves per-turn usage slices for server-side multi-turn loops
-	// (such as video_read) so context-tier pricing evaluates each turn individually
-	// while Usage retains the client-facing aggregate totals.
-	TurnUsages []OpenAIUsage
-	Model      string // 原始模型（用于响应和日志显示）
+	Model                string // 原始模型（用于响应和日志显示）
 	// BillingModel is the model used for cost calculation.
 	// When non-empty, CalculateCost uses this instead of Model.
 	// This is set by the Anthropic Messages conversion path where
@@ -610,6 +612,7 @@ type OpenAIGatewayService struct {
 	liveAttestation        liveattestation.Provider
 	liveAttestationCipher  SecretEncryptor
 
+	openaiVideoStoreOnce           sync.Once
 	openaiWSPoolOnce               sync.Once
 	openaiWSStateStoreOnce         sync.Once
 	openaiWSNodeOwnerOnce          sync.Once
@@ -618,7 +621,6 @@ type OpenAIGatewayService struct {
 	openaiProxyStreamCircuitOnce   sync.Once
 	openaiWSPassthroughDialerOnce  sync.Once
 	openaiModelTransientOnce       sync.Once
-	openaiVideoStoreOnce           sync.Once
 	agentIdentityTaskMu            sync.Mutex
 	openaiWSPool                   *openAIWSConnPool
 	openaiWSStateStore             OpenAIWSStateStore
@@ -627,9 +629,9 @@ type OpenAIGatewayService struct {
 	openaiWSSessionPreemptions     openAIWSSessionPreemptRegistry
 	openaiAccountStats             *openAIAccountRuntimeStats
 	openaiModelTransient           *openAIAccountModelTransientState
-	mediaCapabilities              openAIMediaCapabilityCache
 	openaiVideoStore               *openaivideo.Store
 	openaiVideoOptInCache          openAIVideoGroupOptInCache
+	mediaCapabilities              openAIMediaCapabilityCache
 	openaiProxyStreamCircuit       *openAIProxyStreamCircuit
 	openaiProxyStreamFailOpenLogAt atomic.Int64
 
@@ -948,7 +950,7 @@ func (s *OpenAIGatewayService) CloseOpenAIWSPool() {
 	}
 	if s != nil {
 		if store := s.VideoStore(); store != nil {
-			store.Stop()
+		store.Stop()
 		}
 	}
 }

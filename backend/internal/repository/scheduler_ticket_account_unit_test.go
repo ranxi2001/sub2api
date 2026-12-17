@@ -86,7 +86,8 @@ func TestSchedulerTicketLegacyMetadataOmitsCodexTicketIdentity(t *testing.T) {
 	require.Len(t, meta, 1)
 	require.NotContains(t, meta[0].Credentials, "chatgpt_account_id")
 	require.True(t, meta[0].IsOpenAIChatGPTSubscription())
-	require.True(t, meta[0].SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+	require.True(t, meta[0].SchedulerCodexVideoReadEligible)
+	require.False(t, meta[0].SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
 
 	full, err := cache.GetAccount(ctx, account.ID)
 	require.NoError(t, err)
@@ -197,4 +198,65 @@ func TestSchedulerTicketRedisToGateway(t *testing.T) {
 	repo.account = account
 	require.NoError(t, cache.SetAccount(ctx, &account))
 	require.Error(t, selectAccount())
+}
+
+func TestSchedulerCodexVideoReadHydratesRedactedCandidate(t *testing.T) {
+	ctx := context.Background()
+	cache := newSchedulerCacheUnit(t)
+	groupID := int64(2)
+	account := service.Account{
+		ID: 202, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
+		Status: service.StatusActive, Schedulable: true, GroupIDs: []int64{groupID}, Concurrency: 1,
+		Credentials: map[string]any{"chatgpt_account_id": "synthetic-workspace", "client_id": "fixture-client"},
+		Extra:       map[string]any{service.CodexVideoReadBridgeExtraKey: true},
+	}
+	bucket := service.SchedulerBucket{GroupID: groupID, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
+	token, err := cache.CaptureBucketWriteToken(ctx, bucket)
+	require.NoError(t, err)
+	require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{account}))
+	meta, hit, err := cache.GetSnapshot(ctx, bucket)
+	require.NoError(t, err)
+	require.True(t, hit)
+	require.Len(t, meta, 1)
+	require.True(t, meta[0].SchedulerCodexVideoReadEligible)
+	require.NotContains(t, meta[0].Credentials, "chatgpt_account_id")
+	require.NotContains(t, meta[0].Credentials, "client_id")
+	require.False(t, meta[0].SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+
+	cfg := &config.Config{}
+	cfg.Gateway.Scheduling.LoadBatchEnabled = true
+	repo := &ticketRoutingRepo{account: account}
+	snapshot := service.NewSchedulerSnapshotService(cache, nil, repo, nil, cfg)
+	gateway := service.NewOpenAIGatewayService(
+		repo, nil, nil, nil, nil, nil, nil, nil, cfg, snapshot,
+		service.NewConcurrencyService(ticketRoutingConcurrency{}),
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+	)
+	gateway.StopOpenAICodexTicketHarvester()
+	selectVideo := func() (*service.AccountSelectionResult, error) {
+		selected, _, err := gateway.SelectAccountWithSchedulerForCapability(
+			ctx, &groupID, "", "", "gpt-6.3-astra", nil, service.OpenAIUpstreamTransportAny,
+			service.OpenAIEndpointCapabilityCodexVideoRead, false, false, true,
+		)
+		if selected != nil && selected.ReleaseFunc != nil {
+			selected.ReleaseFunc()
+		}
+		return selected, err
+	}
+	for range 2 {
+		selected, err := selectVideo()
+		require.NoError(t, err)
+		require.NotNil(t, selected)
+		require.NotNil(t, selected.Account)
+		require.False(t, selected.Account.SchedulerCodexVideoReadEligible)
+		require.Equal(t, "synthetic-workspace", selected.Account.GetChatGPTAccountID())
+		require.True(t, selected.Account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+	}
+
+	// A warm candidate cannot authorize a send after workspace removal.
+	account.Credentials = nil
+	repo.account = account
+	require.NoError(t, cache.SetAccount(ctx, &account))
+	_, err = selectVideo()
+	require.Error(t, err)
 }

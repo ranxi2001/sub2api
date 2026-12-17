@@ -73,6 +73,54 @@ func TestOpenAIFileCreateCapabilityEvidence(t *testing.T) {
 	}
 }
 
+func TestOpenAIMediaExplicitModelAudioRejection(t *testing.T) {
+	const msg = "Audio input is not supported by this model."
+	for _, tc := range []struct {
+		name, message, code, param string
+		status                     int
+		required, want             openAIMediaCapability
+	}{
+		{"audio", msg, "invalid_value", "input", 400, mediaAudio, mediaAudio},
+		{"mixed", msg, "invalid_value", "input", 400, mediaAudio | mediaClientVideo, mediaAudio},
+		{"image or text only", msg, "invalid_value", "input", 400, 0, 0},
+		{"video track", msg, "invalid_value", "input", 400, mediaSoundtrack, 0},
+		{"unrelated field", msg, "invalid_value", "instructions", 400, mediaAudio, 0},
+		{"different code", msg, "unsupported_input", "input", 400, mediaAudio, 0},
+		{"bad recording", "Invalid WAV header", "invalid_value", "input", 400, mediaAudio, 0},
+		{"overload", msg, "invalid_value", "input", 503, mediaAudio, 0},
+		{"quota", msg, "invalid_value", "input", 429, mediaAudio, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			errObj := map[string]any{"message": tc.message, "code": tc.code, "type": "invalid_request_error", "param": tc.param}
+			for _, payload := range []map[string]any{
+				{"error": errObj},
+				{"type": "error", "error": errObj},
+				{"type": "response.failed", "response": map[string]any{"error": errObj}},
+			} {
+				b, err := json.Marshal(payload)
+				require.NoError(t, err)
+				require.Equal(t, tc.want, mediaRejection(tc.status, b, tc.required))
+			}
+		})
+	}
+}
+
+func TestOpenAIMediaFailureWrapperPreservesSpecificTerminal(t *testing.T) {
+	const generic = `{"code":"upstream_error","message":"Upstream request failed"}`
+	bare := []byte(`{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"invalid_value","param":"input","message":"Audio input is not supported by this model."}}`)
+	wrapper := []byte(`{"type":"response.failed","response":{"error":` + generic + `}}`)
+	require.Equal(t, bare, mediaFailurePayload(wrapper, bare))
+	require.Equal(t, wrapper, mediaFailurePayload(wrapper, nil))
+	for _, s := range []string{
+		`{"status":429,"response":{"error":` + generic + `}}`,
+		`{"error":{"status":429},"response":{"error":` + generic + `}}`,
+		`{"response":{"error":{"code":"server_is_overloaded","message":"Upstream request failed"}}}`,
+		`{"response":{"error":{"code":"upstream_error","message":"Upstream request failed","status_code":503}}}`,
+	} {
+		require.Equal(t, []byte(s), mediaFailurePayload([]byte(s), bare))
+	}
+}
+
 func TestOpenAIMediaEventFailoverBoundaries(t *testing.T) {
 	s := &OpenAIGatewayService{}
 	a := &Account{ID: 41, Type: AccountTypeAPIKey, Platform: PlatformOpenAI}

@@ -224,8 +224,9 @@ func (r Remote) Upload(ctx context.Context, data []byte, model string) (string, 
 	return fileURIPrefix + createResp.FileID, nil
 }
 
-// View returns up to 12 frames of ref between start and end as image data URLs, in order.
-// end <= 0 lets the server choose the window end; fps <= 0 uses the server default.
+// View returns up to 12 image data URLs in order. WithAudio requires a bounded
+// window and appends one WAV data URL after the frames. Otherwise end <= 0
+// lets the server choose the window end. fps <= 0 uses the server default.
 func (r Remote) View(ctx context.Context, ref string, start, end, fps float64) ([]string, error) {
 	if err := r.checkReady(); err != nil {
 		return nil, err
@@ -260,7 +261,18 @@ func (r Remote) View(ctx context.Context, ref string, start, end, fps float64) (
 	if err := setAll(args, "resolution", viewResolution); err != nil {
 		return nil, err
 	}
-	if err := args.SetRaw("modalities", `["frames"]`); err != nil {
+	modalities := `["frames"]`
+	audioLimit := audioBudget(ctx)
+	if audioEnabled(ctx) {
+		if err := checkAudioWindow(start, end); err != nil {
+			return nil, err
+		}
+		if audioLimit <= 0 {
+			return nil, errAudioBudget
+		}
+		modalities = `["frames","audio"]`
+	}
+	if err := args.SetRaw("modalities", modalities); err != nil {
 		return nil, err
 	}
 
@@ -284,7 +296,7 @@ func (r Remote) View(ctx context.Context, ref string, start, end, fps float64) (
 
 	session := &mcpSession{
 		remote:         r,
-		toolReadLimit:  int64(frameBudget) + mcpEnvelopeOverheadBytes,
+		toolReadLimit:  int64(frameBudget+audioLimit) + mcpEnvelopeOverheadBytes,
 		workingLease:   WorkingLeaseFromContext(ctx),
 		headerTimeout:  r.effectiveHeaderTimeout(),
 		idleReadTimout: r.effectiveIdleReadTimeout(),
@@ -300,9 +312,17 @@ func (r Remote) View(ctx context.Context, ref string, start, end, fps float64) (
 	if err != nil {
 		return nil, err
 	}
-	frames, _, err := framesFromResult(result, frameBudget, session.workingLease)
+	frames, retained, err := framesFromResult(result, frameBudget, session.workingLease)
 	if err != nil {
 		return nil, err
+	}
+	if audioLimit > 0 {
+		clip, err := audioBlock(ojson.GetBytesNoCopy(result, "content"), audioLimit, end-start, session.workingLease)
+		if err != nil {
+			session.workingLease.ReleaseFrameBytes(int64(retained))
+			return nil, err
+		}
+		frames = append(frames, clip)
 	}
 	return frames, nil
 }
@@ -957,6 +977,33 @@ func isResponseFor(message []byte, id string) bool {
 	return strings.TrimSpace(parsed.Get("id").Raw) == id && (parsed.Get("result").Exists() || parsed.Get("error").Exists())
 }
 
+// MCP servers may report pagination in the result, its _meta or structured
+// content, or on one media block. Inspect structured fields only. Text returned
+// by the tool (including quoted JSON) must not trigger protocol decisions.
+func incompleteVideoResult(item ojson.Result, depth int) bool {
+	if depth > 12 {
+		return true // refuse uninspectable metadata
+	}
+	incomplete := false
+	item.ForEach(func(key, value ojson.Result) bool {
+		switch key.Str {
+		case "nextCursor", "next_cursor", "nextPageToken", "next_page_token":
+			incomplete = value.Type != ojson.Null && strings.TrimSpace(value.String()) != ""
+		case "hasMore", "has_more", "truncated", "isTruncated", "is_truncated", "incomplete", "isIncomplete", "is_incomplete":
+			incomplete = value.Bool()
+		case "complete", "isComplete", "is_complete":
+			incomplete = value.IsBool() && !value.Bool()
+		case "status":
+			incomplete = value.Str == "incomplete" || value.Str == "truncated" || value.Str == "partial"
+		}
+		if !incomplete && (value.IsObject() || value.IsArray()) {
+			incomplete = incompleteVideoResult(value, depth+1)
+		}
+		return !incomplete
+	})
+	return incomplete
+}
+
 func framesFromResult(result []byte, maxFrameBytes int, lease *WorkingLease) ([]string, int, error) {
 	if maxFrameBytes <= 0 {
 		maxFrameBytes = DefaultMaxTurnFrameBytes
@@ -967,6 +1014,9 @@ func framesFromResult(result []byte, maxFrameBytes int, lease *WorkingLease) ([]
 	parsed := ojson.ParseBytes(result)
 	if !parsed.IsObject() {
 		return nil, 0, errors.New("openaivideo: decode video_view result: expected JSON object")
+	}
+	if incompleteVideoResult(parsed, 0) {
+		return nil, 0, ErrVideoIncomplete
 	}
 	if isErrVal := parsed.Get("isError"); isErrVal.Exists() && isErrVal.Type != ojson.Null && !isErrVal.IsBool() {
 		return nil, 0, errors.New("openaivideo: decode video_view result: invalid isError")

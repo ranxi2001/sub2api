@@ -1499,11 +1499,33 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_request_compression).toBe(true)
   })
 
+  it.each(['pat', 'agent_identity'])('video_read ignores direct OAuth settings on %s import', async (method) => {
+    const wrapper = await prepareWSAcceleration(0)
+    await wrapper.getComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
+    await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    if (method === 'agent_identity') {
+      const flow = wrapper.getComponent(OAuthAuthorizationFlowStub)
+      await flow.setData({ inputMethod: 'agent_identity' })
+      flow.vm.$emit('import-codex-session', JSON.stringify({
+        auth_mode: 'agentIdentity', agent_identity: { agent_runtime_id: 'runtime' }
+      }))
+    } else {
+      await wrapper.get('[data-testid="import-codex-pat"]').trigger('click')
+    }
+    await flushPromises()
+    const request = method === 'pat' ? createOpenAICodexPATMock : importCodexSessionMock
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request.mock.calls[0][0].extra).not.toHaveProperty('codex_video_read_bridge')
+    expect(request.mock.calls[0][0].extra).not.toHaveProperty('codex_video_read_audio')
+  })
+
   it('shows and submits Codex video_read bridge override only for OpenAI OAuth accounts', async () => {
     const untouched = await openCodexImportStep()
     await untouched.get('[data-testid="import-codex-session"]').trigger('click')
     await flushPromises()
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('codex_video_read_bridge')
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('codex_video_read_audio')
     untouched.unmount()
 
     importCodexSessionMock.mockClear()
@@ -1511,12 +1533,14 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await selectButtonByText(wrapper, 'OpenAI')
     expect(wrapper.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(true)
 
-    await wrapper.findComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
+    await wrapper.getComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
+    await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex Video OAuth')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
     await flushPromises()
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_bridge).toBe(true)
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_audio).toBe(true)
     wrapper.unmount()
 
     const apiKeyWrapper = mountModal()

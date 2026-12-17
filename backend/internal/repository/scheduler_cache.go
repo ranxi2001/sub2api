@@ -541,6 +541,7 @@ func (c *schedulerCache) loadSnapshotEntry(ctx context.Context, bucket service.S
 		if _, legacy := account.Credentials["chatgpt_account_id"]; legacy {
 			account.SchedulerCodexVideoReadEligible = account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead)
 			delete(account.Credentials, "chatgpt_account_id")
+			delete(account.Credentials, "client_id")
 			payload = ""
 		}
 		// 母本发布进缓存前由本 goroutine 完成预处理，发布后只读。
@@ -1724,7 +1725,6 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		Credentials:             filterSchedulerCredentials(account.Credentials),
 		Extra:                   filterSchedulerExtra(account.Extra),
 	}
-	metadata.SchedulerCodexVideoReadEligible = account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead)
 	if account.RequireInitialProxy() {
 		metadata.ProxyID = account.ProxyID
 		if account.Proxy != nil {
@@ -1747,6 +1747,10 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 			metadata.Credentials["subscription_tier"] = tier
 		}
 	}
+	// Keep workspace and OAuth client identifiers out of the scheduler
+	// projection. Evaluate credential-dependent exclusions before redaction.
+	metadata.SchedulerCodexVideoReadEligible = account.IsOpenAIOAuth() &&
+		account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead)
 	if override := account.CodexVideoReadBridgeOverride(); override != nil {
 		if metadata.Extra == nil {
 			metadata.Extra = make(map[string]any)
@@ -1930,11 +1934,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_excel_bps_mihomo",
 		"openai_excel_bps_models",
 		"openai_passthrough_model_filter",
-		// OpenAI OAuth video_read 账号级桥接开关必须进投影：候选过滤按
-		// CodexVideoReadBridgeOverride 判断该账号是否显式启用/禁用 video_read。
-		service.CodexVideoReadBridgeExtraKey,
-		service.CodexVideoReadBridgeLegacyExtraKey,
-		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。
+		service.CodexVideoReadBridgeExtraKey, service.CodexVideoReadBridgeLegacyExtraKey, service.CodexVideoReadAudioExtraKey,
 		service.AccountExtraOpenAIImageSizeTiers,
 		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的
 		// Account.IsModelSupported 以它为白名单（无清单即 deny-all）。

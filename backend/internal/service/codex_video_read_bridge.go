@@ -48,6 +48,8 @@ type openAIVideoOptInCacheKey struct {
 	sharedPool bool
 }
 
+const CodexVideoReadAudioExtraKey = "codex_video_read_audio"
+
 func (k openAIVideoOptInCacheKey) singleflightKey() string {
 	return strconv.FormatInt(k.groupID, 10) + "|" + strconv.FormatBool(k.hasGroup) + "|" + strconv.FormatBool(k.sharedPool)
 }
@@ -327,7 +329,7 @@ func (s *OpenAIGatewayService) IsCodexVideoReadBridgeEnabledForAPIKey(ctx contex
 		}
 		for i := range accounts {
 			acc := &accounts[i]
-			if !acc.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead) {
+			if !acc.supportsOpenAIEndpointCapabilityForRequest(loadCtx, OpenAIEndpointCapabilityCodexVideoRead) {
 				continue
 			}
 			if s.IsOpenAIOAuthRoutedToPlugin(acc) {
@@ -458,6 +460,21 @@ func (s *OpenAIGatewayService) openAIVideoReadRequiresForkEgress(ctx context.Con
 		(ticket.Transport == "" || ticket.Transport == "sse")
 }
 
+func isOpenAIVideoReadModelUnsupportedForAccount(
+	ctx context.Context,
+	channelService *ChannelService,
+	groupID *int64,
+	account *Account,
+	requestedModel string,
+) bool {
+	effectiveModel := resolveOpenAIVideoReadSchedulingModel(ctx, channelService, groupID, account, requestedModel)
+	if account == nil || effectiveModel == "" {
+		return false
+	}
+	_, upstreamModel := resolveOpenAIForwardMappedModels(account, effectiveModel, false)
+	return isCodexSparkModel(upstreamModel)
+}
+
 // OpenAIVideoReadLacksCompatibleCredential reports whether the caller's group
 // has persistently configured OpenAI accounts, none of which is an enabled
 // direct (non-plugin) OAuth credential capable of executing video_read.
@@ -471,7 +488,7 @@ func (s *OpenAIGatewayService) OpenAIVideoReadLacksCompatibleCredential(ctx cont
 	}
 	for i := range accounts {
 		acc := &accounts[i]
-		if !acc.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead) {
+		if !acc.supportsOpenAIEndpointCapabilityForRequest(ctx, OpenAIEndpointCapabilityCodexVideoRead) {
 			continue
 		}
 		if s.IsOpenAIOAuthRoutedToPlugin(acc) || !s.IsCodexVideoReadBridgeEnabled(ctx, acc, apiKey) {
@@ -499,7 +516,7 @@ func (s *OpenAIGatewayService) OpenAIVideoReadSparkModelUnsupported(ctx context.
 	sparkModel := ""
 	for i := range accounts {
 		acc := &accounts[i]
-		if !acc.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead) {
+		if !acc.supportsOpenAIEndpointCapabilityForRequest(ctx, OpenAIEndpointCapabilityCodexVideoRead) {
 			continue
 		}
 		if s.IsOpenAIOAuthRoutedToPlugin(acc) || !s.IsCodexVideoReadBridgeEnabled(ctx, acc, apiKey) {
@@ -688,7 +705,10 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		if !openAIUsageHasBillableTokens(consumedUsage) {
 			return nil
 		}
-		return buildForwardResult(consumedUsage, lastResponseID, clientDisconnect)
+		result := buildForwardResult(consumedUsage, lastResponseID, clientDisconnect)
+		result.ObservedUsageOnError = true
+		result.SLAExcluded = true
+		return result
 	}
 	workingLease := openaivideo.WorkingLeaseFromContext(ctx)
 	if workingLease != nil {
@@ -706,6 +726,8 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		turnUsages = append(turnUsages, tu)
 	}
 
+	withAudio, _ := account.Extra[CodexVideoReadAudioExtraKey].(bool)
+	ctx = openaivideo.WithAudio(ctx, withAudio)
 	finalPayload, runErr := openaivideo.Run(ctx, body, remote, func(turnBody []byte, videoTurn *openaivideo.Turn) ([]byte, error) {
 		if workingLease != nil {
 			_ = workingLease.SetInferResponseBytes(0)
@@ -740,6 +762,13 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 			lastReasoningEffort = reasoningEffort
 		}
 
+		finalTurnModel := strings.TrimSpace(gjson.GetBytes(preparedBody, "model").String())
+		if finalTurnModel == "" {
+			finalTurnModel = upstreamModel
+		}
+		if err := s.checkAPIKeyLongContextBeforeSend(ctx, c, preparedBody, finalTurnModel); err != nil {
+			return nil, err
+		}
 		turnView := newOpenAIRequestView(preparedBody)
 		syncOpenAIResponsesInstructionsEchoRaw(c, turnView.HasInstructions, turnView.InstructionsRaw)
 		upstreamReq, buildErr := s.buildUpstreamRequest(ctx, c, account, preparedBody, token, false, promptCacheKey, isCodexCLI)
@@ -754,7 +783,7 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		// Verify final outbound URL and identity before uploading or sending frames:
 		// path suffixes, header overrides, or URL rewrites must never redirect media
 		// to another endpoint, account, or host.
-		if upstreamReq.URL == nil ||
+		if upstreamReq.URL == nil || s.codexTicketPinsEgress(upstreamReq, account) || s.codexTicketRequestBound(upstreamReq, account) ||
 			upstreamReq.URL.String() != chatgptCodexURL ||
 			!strings.EqualFold(upstreamReq.Host, "chatgpt.com") ||
 			upstreamReq.Header.Get("Authorization") != "Bearer "+token ||
@@ -762,13 +791,15 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 			(upstreamReq.Header.Get("X-OpenAI-FedRAMP") == "true") != remote.FedRAMP {
 			return nil, openaivideo.ErrUnsupported
 		}
-		if s.codexTicketRequestBound(upstreamReq, account) {
-			return nil, openaivideo.ErrUnsupported
-		}
-		if err := s.acquireOpenAIRPMForSend(ctx, account); err != nil {
-			return nil, err
-		}
 
+		// Direct video sends bypass the generic transport's fallback chain.
+		// Enforce its request caps before any bytes of the MP4 can leave.
+		if sendErr := s.priorityLatencyBeforeSend(ctx, account); sendErr != nil {
+			return nil, sendErr
+		}
+		if sendErr := s.acquireOpenAIRPMForSend(ctx, account); sendErr != nil {
+			return nil, sendErr
+		}
 		if prepareErr := videoTurn.Prepare(ctx, preparedBody); prepareErr != nil {
 			return nil, prepareErr
 		}
@@ -779,8 +810,8 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		// Detach the already-prepared inference turn onto a bounded billing-drain
 		// context so mid-turn client disconnects still collect that turn's usage,
 		// while uploads/frame reads stay bound to ctx and subsequent rounds stop.
-		detachedTurnCtx, releaseDetachedTurnCtx := detachUpstreamContext(ctx, drainTimeout)
-		defer releaseDetachedTurnCtx()
+		detachedTurnCtx, releaseTurn := detachUpstreamContext(ctx, drainTimeout)
+		defer releaseTurn()
 		turnReqCtx, cancelTurnReq := pkghttputil.NewUpstreamAttemptContext(detachedTurnCtx, drainTimeout)
 		defer cancelTurnReq()
 		upstreamReq = upstreamReq.WithContext(turnReqCtx)
@@ -819,10 +850,6 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		defer func() { _ = idleRespBody.Close() }()
 		resp.Body = idleRespBody
 
-		finalTurnModel := strings.TrimSpace(gjson.GetBytes(preparedBody, "model").String())
-		if finalTurnModel == "" {
-			finalTurnModel = upstreamModel
-		}
 		if resp.StatusCode >= http.StatusBadRequest {
 			errBody := s.readUpstreamErrorBody(resp)
 			errBody = s.redactAgentIdentitySensitiveBody(turnReqCtx, account, errBody)
@@ -937,7 +964,12 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 			return partialResultOrNil(true), ctx.Err()
 		}
 		if IsOpenAIRPMError(runErr) {
-			return partialResultOrNil(false), runErr
+			// Preserve earlier turns' usage without letting a later RPM rejection
+			// trigger account reselection or skip settlement.
+			if partial := partialResultOrNil(false); partial != nil {
+				return partial, s.writeOpenAIVideoLocalError(c, http.StatusTooManyRequests, "rate_limit_error", "Video inference rate limit reached", openaivideo.NewPostUploadStatusError(http.StatusTooManyRequests))
+			}
+			return nil, runErr
 		}
 		if fastBlockedErr != nil {
 			writeOpenAIFastPolicyBlockedResponse(c, fastBlockedErr)
@@ -952,7 +984,7 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 			}
 			return partialResultOrNil(false), s.writeOpenAIVideoLocalError(c, http.StatusBadRequest, "invalid_request_error", validationInputErr.Error(), openaivideo.NewTurnError(validationInputErr.Error()))
 		}
-		if statusErr, ok := errors.AsType[openaivideo.UpstreamStatusError](runErr); ok && statusErr.BeforeUpload() {
+		if statusErr, ok := errors.AsType[openaivideo.UpstreamStatusError](runErr); ok && statusErr.BeforeUpload() && len(turnUsages) == 0 && !openAIUsageHasBillableTokens(consumedUsage) {
 			respHeaders := statusErr.ResponseHeaders()
 			respBody := statusErr.ResponseBody()
 			upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(respBody)))
@@ -1768,12 +1800,7 @@ func (s *OpenAIGatewayService) writeOpenAIVideoPostUploadFailure(c *gin.Context,
 }
 
 func openAIUsageHasBillableTokens(u OpenAIUsage) bool {
-	return u.InputTokens > 0 ||
-		u.OutputTokens > 0 ||
-		u.CacheReadInputTokens > 0 ||
-		u.CacheCreationInputTokens > 0 ||
-		u.ImageInputTokens > 0 ||
-		u.ImageOutputTokens > 0
+	return mediaStreamHasUsage(&u)
 }
 
 func accumulateOpenAIUsage(dst *OpenAIUsage, add OpenAIUsage) {
@@ -1794,4 +1821,28 @@ func accumulateOpenAIUsage(dst *OpenAIUsage, add OpenAIUsage) {
 	if add.cacheCreationInputTokensPresent {
 		dst.cacheCreationInputTokensPresent = true
 	}
+}
+
+// IsDedicatedCodexVideoGroup permits automatic MP4 staging only when the
+// group has an opted-in OAuth account and no native Files provider.
+func (s *OpenAIGatewayService) IsDedicatedCodexVideoGroup(ctx context.Context, key *APIKey) bool {
+	if key == nil || key.Group == nil || key.Group.Platform != PlatformOpenAI {
+		return false
+	}
+	accounts, err := s.listPersistentOpenAIVideoCandidates(ctx, key.GroupID)
+	if err != nil {
+		return false
+	}
+	eligible := false
+	for i := range accounts {
+		account := &accounts[i]
+		if account.Type == AccountTypeAPIKey || account.HasManagedOpenAIConnections() {
+			return false
+		}
+		if account.supportsOpenAIEndpointCapabilityForRequest(ctx, OpenAIEndpointCapabilityCodexVideoRead) &&
+			!s.IsOpenAIOAuthRoutedToPlugin(account) && s.IsCodexVideoReadBridgeEnabled(ctx, account, key) {
+			eligible = true
+		}
+	}
+	return eligible
 }

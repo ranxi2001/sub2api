@@ -3118,6 +3118,9 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+	if requiredCapability == OpenAIEndpointCapabilityCodexVideoRead {
+		ctx = s.withOpenAIVideoSchedulingChannelContext(ctx, groupID)
+	}
 	if err := s.checkRestrictedPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
 		return nil, OpenAIAccountScheduleDecision{}, err
 	}
@@ -3127,7 +3130,6 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	ctx = withOpenAIProxyQuarantineTransport(ctx, requiredTransport)
 	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
 	ctx = s.withOpenAIGroupPrivacyRequirement(ctx, groupID)
-	ctx = s.withOpenAIVideoSchedulingChannelContext(ctx, groupID)
 	// 分组利润控制：唯一文本调度入口的防御性装门。handler 文本
 	// 入口已在请求开始经 WithOpenAIRequestPricingContext 装门并固定 pricingAt，
 	// 此处对同分组门直接复用（failover 重入阈值稳定），仅为不经 handler 装配的

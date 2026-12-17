@@ -4,6 +4,8 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  codexVideoReadBridge: 'codex-video-read-bridge-v1',
+  codexVideoReadAudio: 'codex-video-read-audio-v1',
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
   teamWorkspace: 'team-workspace-20261216',
@@ -67,7 +69,6 @@ export const NEW_FEATURE_NOTICES = {
   exaSearch: 'exa-search-provider',
   claudeWindowCost: 'claude-window-cost-estimate',
   openaiVideos: 'openai-videos-endpoint-capability',
-  codexVideoReadBridge: 'codex-video-read-bridge-20261217',
   channelBalanceOverview: 'channel-balance-overview-20261122',
   channelConfig: 'channel-configuration-20261119',
   imageUsageBilling: 'image-usage-minimum-charge-20261119',

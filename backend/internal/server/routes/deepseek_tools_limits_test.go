@@ -350,6 +350,8 @@ func TestDeepseekMultiGroupAuthBeforeMultipartRead(t *testing.T) {
 
 type mediaFileAccounts struct{ deepseekRouteAccounts }
 
+// The native MP4 path now checks the group's persistent account mix
+// before choosing which provider should own the file.
 func (r mediaFileAccounts) ListModelAvailabilityCandidates(context.Context, *int64, []string, bool) ([]service.Account, error) {
 	return r.accounts, nil
 }

@@ -135,10 +135,32 @@ func (service *CatfkService) Create(ctx context.Context, userID int64, key strin
 			return nil, errCatfkUpstream
 		}
 	}
-	if payment.QRCode == "" {
-		payment.QRCode = service.alipayCheckoutQR(ctx, &payment)
-	}
 	return &payment, nil
+}
+
+// Checkout recovers payment details for the existing, owned order. Never create
+// another upstream order or accept an arbitrary client-supplied cashier URL.
+func (service *CatfkService) Checkout(ctx context.Context, userID int64, trade string) (*CatfkPayment, error) {
+	if !catfkTradePattern.MatchString(trade) {
+		return nil, infraerrors.BadRequest("CATFK_INVALID_TRADE", "Invalid order number")
+	}
+	shop, err := service.shop(ctx)
+	if err != nil {
+		return nil, err
+	}
+	order, err := service.load(ctx, userID, shop.url, trade)
+	if err != nil {
+		return nil, err
+	}
+	if order.Status != "pending" {
+		return nil, infraerrors.Conflict("CATFK_NOT_PENDING", "Order is no longer pending")
+	}
+	payment := &CatfkPayment{TradeNo: trade, PayURL: "https://catfk.com/payApi/AlipayPc/pay.html?trade_no=" + trade}
+	payment.QRCode = service.alipayCheckoutQR(ctx, payment)
+	if payment.Total == "" {
+		return nil, errCatfkUpstream
+	}
+	return payment, nil
 }
 
 func (service *CatfkService) load(ctx context.Context, userID int64, shopURL, trade string) (*CatfkOrder, error) {

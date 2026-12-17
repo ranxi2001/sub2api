@@ -332,6 +332,9 @@ func applyAccountStatsCostWithTurns(
 	longContextPricingEnabled bool,
 	upstreamPriceFactor float64,
 ) {
+	if usageLog == nil {
+		return
+	}
 	if len(turnUsages) == 0 {
 		applyAccountStatsCost(
 			ctx, usageLog, cs, bs, accountID, groupID, upstreamModel, requestedModel,
@@ -351,15 +354,15 @@ func applyAccountStatsCostWithTurns(
 		return
 	}
 	requestCount := 1
-	if usageLog != nil && usageLog.ImageCount > 0 {
+	if usageLog.ImageCount > 0 {
 		requestCount = usageLog.ImageCount
 	}
 	serviceTier := ""
 	reasoningEffort := ""
-	if usageLog != nil && usageLog.ServiceTier != nil {
+	if usageLog.ServiceTier != nil {
 		serviceTier = *usageLog.ServiceTier
 	}
-	if usageLog != nil && usageLog.ReasoningEffort != nil {
+	if usageLog.ReasoningEffort != nil {
 		reasoningEffort = *usageLog.ReasoningEffort
 	}
 	platform := cs.GetGroupPlatform(ctx, groupID)
@@ -384,14 +387,12 @@ func applyAccountStatsCostWithTurns(
 			}
 		default:
 			var sum float64
-			var anyPositive bool
 			for _, turn := range turnUsages {
 				if c := calculateTokenStatsCost(pricing, turn.billingUsageTokens()); c != nil {
 					sum += *c * effortMult
-					anyPositive = true
 				}
 			}
-			if anyPositive && sum > 0 {
+			if sum > 0 {
 				usageLog.AccountStatsCost = &sum
 				return
 			}
@@ -409,21 +410,16 @@ func applyAccountStatsCostWithTurns(
 
 	if bs != nil {
 		var sum float64
-		var anyPositive bool
 		for _, turn := range turnUsages {
-			turnTier := serviceTier
-			if turn.HasBillingServiceTier {
-				turnTier = turn.BillingServiceTier
-			}
+			turnTier := resolveTurnBillingServiceTier(turn, serviceTier)
 			if c := tryModelFilePricing(bs, model, turn.billingUsageTokens(), turnTier, pricingAt, longContextPricingEnabled, reasoningEffort); c != nil {
 				if upstreamPriceFactor > 0 {
 					*c *= upstreamPriceFactor
 				}
 				sum += *c
-				anyPositive = true
 			}
 		}
-		if anyPositive && sum > 0 {
+		if sum > 0 {
 			usageLog.AccountStatsCost = &sum
 		}
 	}

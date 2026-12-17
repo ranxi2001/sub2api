@@ -70,6 +70,26 @@ func TestCatfkCheckoutQR(t *testing.T) {
 	}
 }
 
+func TestCatfkSlowCashierRestoresAmountAndQR(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc := NewCatfkService(nil, nil)
+		payment := &CatfkPayment{TradeNo: "sample", PayURL: "https://catfk.com/payApi/AlipayPc/pay.html?trade_no=sample"}
+		svc.client.Transport = catfkTransport(func(req *http.Request) (*http.Response, error) {
+			if req.Method == http.MethodGet {
+				return catfkFixtureResponse(200, `<form method="post" id="alipaysubmit" action="https://openapi.alipay.com/gateway.do"><input type="hidden" name="method" value="alipay.trade.page.pay"><input type="hidden" name="biz_content" value='{"out_trade_no":"sample","total_amount":"10.18"}'><input type="hidden" name="sign" value="fixture"></form>`), nil
+			}
+			select {
+			case <-time.After(7 * time.Second):
+				return catfkFixtureResponse(200, `<input name="qrCode" id="J_qrCode" value="https://qr.alipay.com/fixture">`), nil
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			}
+		})
+		require.Equal(t, "https://qr.alipay.com/fixture", svc.alipayCheckoutQR(t.Context(), payment))
+		require.Equal(t, "10.18", payment.Total.String())
+	})
+}
+
 func TestCatfkSharedCatalog(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()

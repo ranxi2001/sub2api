@@ -66,3 +66,25 @@ func (handler *CatfkHandler) Check(redeem bool) gin.HandlerFunc {
 		response.Success(c, order)
 	}
 }
+
+func (handler *CatfkHandler) Checkout(c *gin.Context) {
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	var input struct {
+		Trade string `json:"trade_no" binding:"required,max=128"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		response.BadRequest(c, "Invalid order")
+		return
+	}
+	payment, err := handler.shop.Checkout(c.Request.Context(), subject.UserID, input.Trade)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, payment)
+}
