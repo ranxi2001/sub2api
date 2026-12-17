@@ -42,11 +42,40 @@ func bindOpenAIPriorityObservation(c *gin.Context, group *int64, model string, b
 }
 
 func clientRequestedUsageFields(c *gin.Context, mapping service.ChannelMappingResult, fallbackModel, upstreamModel string) service.ChannelUsageFields {
-	fields := mapping.ToUsageFields(clientRequestedModel(c, fallbackModel), upstreamModel)
+	requestedModel := clientRequestedModel(c, fallbackModel)
+	fields := mapping.ToUsageFields(requestedModel, upstreamModel)
 	if c != nil && c.Request != nil {
 		fields.APIKeyMappedModel = service.APIKeyMappedModelFromContext(c.Request.Context())
+		fields.ModelMappingChain = prependAPIKeyModelMapping(
+			fields.ModelMappingChain,
+			requestedModel,
+			fields.APIKeyMappedModel,
+		)
 	}
 	return fields
+}
+
+// prependAPIKeyModelMapping adds the API key's model rewrite to the usage
+// mapping chain. Channel and upstream mappings are already represented by
+// chain, so the key target belongs immediately after the requested model.
+func prependAPIKeyModelMapping(chain, requestedModel, apiKeyModel string) string {
+	requestedModel = strings.TrimSpace(requestedModel)
+	apiKeyModel = strings.TrimSpace(apiKeyModel)
+	if requestedModel == "" || apiKeyModel == "" || apiKeyModel == requestedModel {
+		return chain
+	}
+
+	parts := strings.Split(chain, "→")
+	if len(parts) == 0 || strings.TrimSpace(parts[0]) != requestedModel {
+		if strings.TrimSpace(chain) == "" {
+			return requestedModel + "→" + apiKeyModel
+		}
+		return requestedModel + "→" + apiKeyModel + "→" + chain
+	}
+	if len(parts) > 1 && strings.TrimSpace(parts[1]) == apiKeyModel {
+		return chain
+	}
+	return requestedModel + "→" + apiKeyModel + "→" + strings.Join(parts[1:], "→")
 }
 
 func runContentModerationWithInput(ctx context.Context, reqLog *zap.Logger, svc *service.ContentModerationService, input service.ContentModerationCheckInput) *service.ContentModerationDecision {

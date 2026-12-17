@@ -42,6 +42,31 @@ func TestAPIKeyUsageFieldsPreserveActualRewriteAndChannelProvenance(t *testing.T
 	}
 }
 
+func TestAPIKeyUsageFieldsIncludeKeyAndChannelMappingChain(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx := context.WithValue(context.Background(), ctxkey.RequestedPublicModel, "public-model")
+	ctx = service.WithAPIKeyMappedModel(ctx, "key-model")
+	c.Request = httptest.NewRequest("POST", "/v1/responses", nil).WithContext(ctx)
+
+	fields := clientRequestedUsageFields(c, service.ChannelMappingResult{
+		Mapped:      true,
+		MappedModel: "channel-model",
+	}, "public-model", "upstream-model")
+
+	require.Equal(t, "public-model", fields.OriginalModel)
+	require.Equal(t, "key-model", fields.APIKeyMappedModel)
+	require.Equal(t, "public-model→channel-model→upstream-model", service.ChannelMappingResult{
+		Mapped: true, MappedModel: "channel-model",
+	}.ToUsageFields("public-model", "upstream-model").ModelMappingChain)
+	require.Equal(t, "public-model→key-model→channel-model→upstream-model", fields.ModelMappingChain)
+}
+
+func TestPrependAPIKeyModelMappingAvoidsDuplicateTargets(t *testing.T) {
+	require.Equal(t, "requested→key→upstream", prependAPIKeyModelMapping("requested→upstream", "requested", "key"))
+	require.Equal(t, "requested→key→upstream", prependAPIKeyModelMapping("requested→key→upstream", "requested", "key"))
+	require.Equal(t, "requested→upstream", prependAPIKeyModelMapping("requested→upstream", "requested", "requested"))
+}
+
 func TestAPIKeyReasoningPolicyHandlerScopesAndRequestedAudit(t *testing.T) {
 	body := []byte(`{"model":"gpt-5.6-sol","reasoning":{"effort":"low"}}`)
 	for _, tc := range []struct{ platform, fixed, want string }{

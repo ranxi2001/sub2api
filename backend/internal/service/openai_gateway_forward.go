@@ -93,6 +93,19 @@ func prismBrowserResponsesURL(baseURL string) string {
 	return base + "/responses"
 }
 
+// openAIClientModelFromContext keeps the model exposed to the client separate
+// from the model that the request body was rewritten to for routing. Composite
+// routes and API-key model policies store the original public model in the
+// request context before changing body.model. Forward must retain that value
+// when it later parses the rewritten body, otherwise Responses SSE events can
+// echo the provider model back to the client.
+func openAIClientModelFromContext(ctx context.Context, fallback string) string {
+	if model, ok := RequestedPublicModelFromContext(ctx); ok {
+		return model
+	}
+	return strings.TrimSpace(fallback)
+}
+
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (result *OpenAIForwardResult, resultErr error) {
 	if err := account.ValidateInitialProxy(); err != nil {
@@ -473,7 +486,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	requestView := newOpenAIRequestView(body)
 	rememberOpenCodeInboundSessionFromView(c, requestView)
 	reqModel, reqStream, promptCacheKey := requestView.Model, requestView.Stream, requestView.PromptCacheKey
-	originalModel := reqModel
+	originalModel := openAIClientModelFromContext(ctx, reqModel)
 
 	if account.Platform == PlatformGrok {
 		return s.forwardGrokResponses(ctx, c, account, body, originalModel, reqStream, startTime)
@@ -502,7 +515,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		{
 			requestView = newOpenAIRequestView(body)
 			reqModel, reqStream, promptCacheKey = requestView.Model, requestView.Stream, requestView.PromptCacheKey
-			originalModel = reqModel
+			originalModel = openAIClientModelFromContext(ctx, reqModel)
 		}
 	}
 
@@ -536,7 +549,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			originalBody = normalizedReasoningBody
 			requestView = newOpenAIRequestView(normalizedReasoningBody)
 			reqModel, reqStream, promptCacheKey = requestView.Model, requestView.Stream, requestView.PromptCacheKey
-			originalModel = reqModel
+			originalModel = openAIClientModelFromContext(ctx, reqModel)
 		}
 		sanitizedBody, changed, sanitizeErr := sanitizeOpenAIResponsesInputItemIDsWithInput(body, requestView.Input)
 		if sanitizeErr != nil {
@@ -547,7 +560,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			originalBody = sanitizedBody
 			requestView = newOpenAIRequestView(sanitizedBody)
 			reqModel, reqStream, promptCacheKey = requestView.Model, requestView.Stream, requestView.PromptCacheKey
-			originalModel = reqModel
+			originalModel = openAIClientModelFromContext(ctx, reqModel)
 		}
 	}
 
