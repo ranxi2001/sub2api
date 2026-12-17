@@ -5,6 +5,7 @@ import UsageCleanupDialog from '../UsageCleanupDialog.vue'
 
 const { createCleanupTask } = vi.hoisted(() => ({ createCleanupTask: vi.fn() }))
 vi.mock('@/api/admin', () => ({ adminAPI: { groups: { list: async () => ({ items: [] }) } } }))
+vi.mock('@/api/observerUsage', () => ({ observerUsageAPI: { filterOptions: async () => [] } }))
 vi.mock('@/api/admin/usage', () => ({
   adminUsageAPI: { listCleanupTasks: async () => ({ items: [] }), createCleanupTask }
 }))

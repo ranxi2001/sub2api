@@ -11,6 +11,7 @@ const { listCleanupTasks, createCleanupTask, showError } = vi.hoisted(() => ({
   showError: vi.fn()
 }))
 vi.mock('@/api/admin', () => ({ adminAPI: { groups: { list: async () => ({ items: [] }) } } }))
+vi.mock('@/api/observerUsage', () => ({ observerUsageAPI: { filterOptions: async () => [] } }))
 vi.mock('@/api/admin/usage', () => ({ adminUsageAPI: { listCleanupTasks, createCleanupTask } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))

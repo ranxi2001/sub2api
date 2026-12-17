@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CC_SWITCH_USAGE_SCRIPT,
   GROK_CC_SWITCH_MODEL,
+  OPENAI_CC_SWITCH_CODEX_MODEL,
   buildCcSwitchImportDeeplink
 } from '@/utils/ccswitchImport'
 import type { GroupPlatform } from '@/types'
@@ -12,6 +13,10 @@ function paramsFromDeeplink(deeplink: string): URLSearchParams {
 }
 
 describe('ccswitchImport utils', () => {
+  it('defaults OpenAI CC Switch imports to the current Codex model', () => {
+    expect(OPENAI_CC_SWITCH_CODEX_MODEL).toBe('gpt-6-astra')
+  })
+
   it('defaults Grok Build imports to the current Grok model', () => {
     expect(GROK_CC_SWITCH_MODEL).toBe('grok-4.5')
   })
@@ -52,11 +57,13 @@ describe('ccswitchImport utils', () => {
     expect(embedded.config).toMatch(/^review_model = "gpt-6-astra"$/m)
     expect(embedded.config).not.toMatch(/^(disable_response_storage|network_access|windows_wsl_setup_acknowledged) =/m)
     expect(embedded.config.split('\n[')[0]).toContain('service_tier = "fast"')
+    expect(embedded.config.split('[model_providers.')[0]).toContain('web_search = "live"')
     expect(embedded.config.match(/^service_tier = /gm)).toHaveLength(1)
     expect(embedded.config).toContain(`base_url = "${endpoint}"`)
     expect(embedded.config).toContain('model_catalog_url = "https://api.example.com/v1/models"')
     expect(embedded.config).toMatch(/^requires_openai_auth = false$/m)
     expect(embedded.config).toContain(`experimental_bearer_token = "${baseInput.apiKey}"`)
+    expect(embedded.config).toContain('"x-openai-actor-authorization" = "local-image-extension"')
     expect(atob(params.get('usageScript') || '')).toBe(baseInput.usageScript)
     expect(embedded.config).not.toContain("supports_websockets")
     expect(embedded.config).not.toContain("[features]")
