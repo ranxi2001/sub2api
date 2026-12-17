@@ -27,6 +27,9 @@ export const catfk = {
   async create(goods_key: string, quantity: number) {
     return (await apiClient.post<CatfkPayment>('/catfk/order', { goods_key, quantity })).data
   },
+  async checkout(trade_no: string) {
+    return (await apiClient.post<CatfkPayment>('/catfk/checkout', { trade_no })).data
+  },
   async check(trade_no: string, redeem = false) {
     const endpoint = redeem ? '/catfk/redeem' : '/catfk/query'
     return (await apiClient.post<OrderStatus>(endpoint, { trade_no })).data
