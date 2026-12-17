@@ -184,9 +184,13 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	_, err = service.Create(ctx, user.ID+1, "key", 2)
 	require.ErrorIs(t, err, errCatfkUpstream)
 	before := requests
+	_, err = service.Checkout(ctx, user.ID+1, "trade")
+	require.Equal(t, "CATFK_ORDER_NOT_FOUND", infraerrors.Reason(err))
 	_, err = service.Check(ctx, user.ID+1, "trade", true)
 	require.Error(t, err)
 	settings.values[SettingKeyCatfkShopURL] = "https://catfk.com/shop/other"
+	_, err = service.Checkout(ctx, user.ID, "trade")
+	require.Equal(t, "CATFK_ORDER_NOT_FOUND", infraerrors.Reason(err))
 	_, err = service.Check(ctx, user.ID, "trade", true)
 	require.Error(t, err)
 	require.Equal(t, before, requests)
@@ -198,6 +202,10 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	order, err = service.Check(ctx, user.ID, "trade", false)
 	require.NoError(t, err)
 	require.Equal(t, "paid", order.Status)
+	before = requests
+	_, err = service.Checkout(ctx, user.ID, "trade")
+	require.Equal(t, "CATFK_NOT_PENDING", infraerrors.Reason(err))
+	require.Equal(t, before, requests)
 	_, err = service.Check(ctx, user.ID, "trade", true)
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "secret")

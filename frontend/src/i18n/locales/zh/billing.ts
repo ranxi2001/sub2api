@@ -7,6 +7,7 @@ export default {
     createError: '下单失败，请检查库存后重试。', order: '订单号',
     waiting: '等待支付，付款后将自动到账。', paid: '已付款，正在兑换充值卡…',
     open: '打开支付宝收银台', scan: '请用支付宝扫码付款',
+    qrLoading: '正在获取这笔订单的付款码…', qrUnavailable: '暂时无法显示付款码，无需重新下单。', qrRetry: '重试获取付款码',
     qrError: '无法生成付款码，请保留订单号并联系管理员。',
     success: '已到账 {amount}', retry: '查询并兑换', stop: '停止查询',
     paused: '自动查询已暂停。如已付款，请重新查询，无需再次支付。',

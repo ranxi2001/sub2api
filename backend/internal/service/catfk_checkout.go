@@ -25,7 +25,7 @@ func (s *CatfkService) alipayCheckoutQR(ctx context.Context, payment *CatfkPayme
 		checkout.RawQuery != "trade_no="+payment.TradeNo {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
 	client := &http.Client{Transport: s.client.Transport, Jar: jar, CheckRedirect: func(r *http.Request, via []*http.Request) error {
@@ -97,12 +97,13 @@ func catfkAlipayForm(page *html.Node, payment *CatfkPayment) (*url.URL, url.Valu
 			json.Unmarshal([]byte(fields.Get("biz_content")), &order) != nil || order.Trade != payment.TradeNo {
 			return nil, nil
 		}
-		if !catfkCheckoutAmount.MatchString(order.Total.String()) || !catfkCheckoutAmount.MatchString(payment.Total.String()) {
+		if !catfkCheckoutAmount.MatchString(order.Total.String()) {
 			return nil, nil
 		}
-		if normalizeCatfkAmount(payment.Total.String()) != normalizeCatfkAmount(order.Total.String()) {
+		if payment.Total != "" && (!catfkCheckoutAmount.MatchString(payment.Total.String()) || normalizeCatfkAmount(payment.Total.String()) != normalizeCatfkAmount(order.Total.String())) {
 			return nil, nil
 		}
+		payment.Total = order.Total
 		return action, fields
 	}
 	return nil, nil
