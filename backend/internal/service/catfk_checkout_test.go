@@ -50,6 +50,7 @@ func TestCatfkCheckoutQR(t *testing.T) {
 					return catfkFixtureResponse(200, tc.form), nil
 				case "openapi.alipay.com":
 					require.Equal(t, http.MethodPost, req.Method)
+					require.Equal(t, "https://catfk.com/", req.Referer())
 					require.Equal(t, "a+b/c=", req.PostFormValue("sign"))
 					r := catfkFixtureResponse(http.StatusFound, "")
 					r.Header.Set("Location", tc.destination)

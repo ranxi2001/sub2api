@@ -53,6 +53,7 @@ func (s *CatfkService) alipayCheckoutQR(ctx context.Context, payment *CatfkPayme
 		return ""
 	}
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	post.Header.Set("Referer", "https://catfk.com/")
 	cashier := catfkCheckoutPage(client, post)
 	if cashier == nil {
 		return ""
@@ -126,6 +127,8 @@ func catfkAttr(n *html.Node, key string) string {
 }
 
 func catfkCheckoutPage(client *http.Client, req *http.Request) *html.Node {
+	// Request the PC cashier, matching the channel named in the order link.
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil
