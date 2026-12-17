@@ -460,6 +460,21 @@ func (s *OpenAIGatewayService) openAIVideoReadRequiresForkEgress(ctx context.Con
 		(ticket.Transport == "" || ticket.Transport == "sse")
 }
 
+func isOpenAIVideoReadModelUnsupportedForAccount(
+	ctx context.Context,
+	channelService *ChannelService,
+	groupID *int64,
+	account *Account,
+	requestedModel string,
+) bool {
+	effectiveModel := resolveOpenAIVideoReadSchedulingModel(ctx, channelService, groupID, account, requestedModel)
+	if account == nil || effectiveModel == "" {
+		return false
+	}
+	_, upstreamModel := resolveOpenAIForwardMappedModels(account, effectiveModel, false)
+	return isCodexSparkModel(upstreamModel)
+}
+
 // OpenAIVideoReadLacksCompatibleCredential reports whether the caller's group
 // has persistently configured OpenAI accounts, none of which is an enabled
 // direct (non-plugin) OAuth credential capable of executing video_read.
@@ -795,8 +810,8 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		// Detach the already-prepared inference turn onto a bounded billing-drain
 		// context so mid-turn client disconnects still collect that turn's usage,
 		// while uploads/frame reads stay bound to ctx and subsequent rounds stop.
-		detachedTurnCtx, releaseDetachedTurnCtx := detachUpstreamContext(ctx, drainTimeout)
-		defer releaseDetachedTurnCtx()
+		detachedTurnCtx, releaseTurn := detachUpstreamContext(ctx, drainTimeout)
+		defer releaseTurn()
 		turnReqCtx, cancelTurnReq := pkghttputil.NewUpstreamAttemptContext(detachedTurnCtx, drainTimeout)
 		defer cancelTurnReq()
 		upstreamReq = upstreamReq.WithContext(turnReqCtx)

@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 
@@ -28,7 +27,6 @@ type nonStreamDrainTracker struct {
 	reqLog     *zap.Logger
 	forwarded  bool
 	billable   bool
-	status     int
 	account    *service.Account
 	err        error
 	returnedAt time.Time
@@ -51,8 +49,11 @@ func (h *GatewayHandler) prepareNonStreamDisconnectDrain(c *gin.Context, reqLog 
 	if drain == nil {
 		return c.Request.Context(), nil, func() {}
 	}
-	drainCtx = service.WithDrainingSlotTTL(drainCtx, time.Duration(h.cfg.Gateway.ConcurrencySlotTTLMinutes)*time.Minute)
-	c.Request = c.Request.WithContext(drainCtx)
+	var slotTTL time.Duration
+	if h.cfg != nil {
+		slotTTL = time.Duration(h.cfg.Gateway.ConcurrencySlotTTLMinutes) * time.Minute
+	}
+	c.Request = c.Request.WithContext(service.WithDrainingSlotTTL(drainCtx, slotTTL))
 	slotCtx, cancelSlot := context.WithCancel(context.WithoutCancel(drainCtx))
 	tracker := &nonStreamDrainTracker{drain: drain, reqLog: reqLog}
 	return slotCtx, tracker, func() {
@@ -69,7 +70,8 @@ func requestContextOrBackground(c *gin.Context) context.Context {
 	return c.Request.Context()
 }
 
-// noteForward 记录一次转发的结果和用量可结算状态。
+// noteForward 记录一次转发的结果；有结果（含与错误一起返回的部分结果）即视为可计费，
+// 各 handler 对它都会提交 usage。
 func (t *nonStreamDrainTracker) noteForward(account *service.Account, result *service.ForwardResult, err error) {
 	if t == nil {
 		return
@@ -78,12 +80,7 @@ func (t *nonStreamDrainTracker) noteForward(account *service.Account, result *se
 	t.account = account
 	t.err = err
 	t.returnedAt = time.Now()
-	t.status = 0
-	if result == nil {
-		return
-	}
-	t.status = result.UpstreamHTTPStatus
-	if !result.UsageUnavailable && !result.UsageIncomplete && (t.status == 0 || t.status >= 200 && t.status < 300) {
+	if result != nil {
 		t.billable = true
 	}
 }
@@ -108,9 +105,6 @@ func (t *nonStreamDrainTracker) logUnbilled(c *gin.Context) {
 		return
 	}
 	reason, status := classifyNonStreamUnbilled(c, t.err, waited, t.drain.Timeout)
-	if t.status >= http.StatusBadRequest {
-		reason, status = "upstream_status", t.status
-	}
 	fields := []zap.Field{
 		zap.String("reason", reason),
 		zap.Int("upstream_status_code", status),

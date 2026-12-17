@@ -285,12 +285,12 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if !isGrokVideoUsageResult(result, nil) {
 		ApplyOpenAIImageBillingResolution(result)
 	}
-	soleTurnRes, hasSoleTurnTier := resolveOpenAITurnUsageServiceTiers(billingAccount, result)
-	if hasSoleTurnTier {
-		logServiceTierBillingDowngrade("service.openai_gateway", account, result.RequestID, soleTurnRes)
-		if soleTurnRes.Billing != "" {
-			soleTier := soleTurnRes.Billing
-			result.ServiceTier = &soleTier
+	turnTier, hasTurnTier := resolveOpenAITurnUsageServiceTiers(billingAccount, result)
+	if hasTurnTier {
+		logServiceTierBillingDowngrade("service.openai_gateway", account, result.RequestID, turnTier)
+		if turnTier.Billing != "" {
+			tier := turnTier.Billing
+			result.ServiceTier = &tier
 		} else {
 			result.ServiceTier = nil
 		}
@@ -426,10 +426,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	var customerCostDetails *CustomerCostDetails
 	customerResult, freeFast, freeUltrafast := openAICustomerTierResult(apiKey, billingAccount, result, serviceTier)
 	if freeFast || freeUltrafast {
-		customerTier := serviceTier
-		if len(result.TurnUsages) == 0 {
-			customerTier = ""
-		}
 		standardCost, standardErr := s.calculateOpenAIRecordUsageCost(
 			ctx,
 			customerResult,
@@ -440,7 +436,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			videoMultiplier,
 			baseMultiplier,
 			tokens,
-			customerTier,
+			"",
 			longContextBillingGate,
 			modelLongContextExempt,
 			pricingAt,
@@ -674,7 +670,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		}
 		applyAccountStatsCostWithTurns(ctx, usageLog, s.channelService, s.billingService,
 			account.ID, *apiKey.GroupID, result.UpstreamModel, result.Model,
-			tokens, result.TurnUsages, statsBase, pricingAt,
+			tokens, customerResult.TurnUsages, statsBase, pricingAt,
 			accountStatsLongContextPricingEnabled(longContextBillingGate) && !modelLongContextExempt, 1,
 		)
 		if freeTier && usageLog.AccountStatsCost == nil {

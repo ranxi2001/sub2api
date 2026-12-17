@@ -541,6 +541,7 @@ func (c *schedulerCache) loadSnapshotEntry(ctx context.Context, bucket service.S
 		if _, legacy := account.Credentials["chatgpt_account_id"]; legacy {
 			account.SchedulerCodexVideoReadEligible = account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead)
 			delete(account.Credentials, "chatgpt_account_id")
+			delete(account.Credentials, "client_id")
 			payload = ""
 		}
 		// 母本发布进缓存前由本 goroutine 完成预处理，发布后只读。
@@ -1933,13 +1934,8 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_excel_bps_mihomo",
 		"openai_excel_bps_models",
 		"openai_passthrough_model_filter",
-		// OpenAI OAuth video_read 账号级桥接开关必须进投影：候选过滤按
-		// CodexVideoReadBridgeOverride 判断该账号是否显式启用/禁用 video_read。
-		service.CodexVideoReadBridgeExtraKey,
-		service.CodexVideoReadBridgeLegacyExtraKey,
-		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。
+		service.CodexVideoReadBridgeExtraKey, service.CodexVideoReadBridgeLegacyExtraKey, service.CodexVideoReadAudioExtraKey,
 		service.AccountExtraOpenAIImageSizeTiers,
-		service.CodexVideoReadAudioExtraKey,
 		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的
 		// Account.IsModelSupported 以它为白名单（无清单即 deny-all）。
 		// 裁掉它，白名单账号会在选号阶段被整体误判为 model_not_supported，

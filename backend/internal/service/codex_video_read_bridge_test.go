@@ -1148,28 +1148,6 @@ func TestCodexVideoReadBridgePerTurnLongContextPricing(t *testing.T) {
 	require.InDelta(t, 2*single150kLog.TotalCost, multiTurnLog.TotalCost, 1e-9)
 }
 
-func TestVideoReadFreeFastTiersFollowEachTurn(t *testing.T) {
-	group := &Group{Platform: PlatformOpenAI, FreeOpenAIFast: true}
-	apiKey := &APIKey{Group: group}
-	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
-	result := &OpenAIForwardResult{TurnUsages: []OpenAIUsage{
-		{HasBillingServiceTier: true, BillingServiceTier: "priority"},
-		{HasBillingServiceTier: true, BillingServiceTier: "ultrafast"},
-	}}
-	quote, freeFast, freeUltrafast := openAICustomerTierResult(apiKey, account, result, "flex")
-	require.True(t, freeFast)
-	require.False(t, freeUltrafast)
-	require.Empty(t, quote.TurnUsages[0].BillingServiceTier)
-	require.Equal(t, "ultrafast", quote.TurnUsages[1].BillingServiceTier)
-	group.FreeOpenAIUltrafast = true
-	quote, freeFast, freeUltrafast = openAICustomerTierResult(apiKey, account, result, "flex")
-	require.True(t, freeFast)
-	require.True(t, freeUltrafast)
-	require.Empty(t, quote.TurnUsages[1].BillingServiceTier)
-	require.Equal(t, "priority", result.TurnUsages[0].BillingServiceTier)
-	require.Equal(t, "ultrafast", result.TurnUsages[1].BillingServiceTier)
-}
-
 func TestCodexVideoReadBridgeCyberPolicyAndFailedTurnUsageSettlement(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const stagedFileID = "file-00112233445566778899eeff"
@@ -1395,13 +1373,13 @@ func TestCodexVideoReadBridgeRound2Regressions(t *testing.T) {
 		poolCtx := WithCompositeCandidatePlatforms(context.Background(), []string{PlatformOpenAI, PlatformAnthropic})
 		poolCtx = svc.withOpenAIVideoSchedulingChannelContext(poolCtx, &gid)
 
-		require.Equal(t, "video_read_spark_unsupported", openAIVideoReadModelVetoReason(poolCtx, nil, nil, nil, &accSparkViaChannelAlias, "pool-public-video"))
+		require.True(t, isOpenAIVideoReadModelUnsupportedForAccount(poolCtx, nil, nil, &accSparkViaChannelAlias, "pool-public-video"))
 		reason := openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
 			poolCtx, &accSparkViaChannelAlias, &gid, PlatformOpenAI, "pool-public-video", false, OpenAIEndpointCapabilityCodexVideoRead,
 		)
 		require.Equal(t, "video_read_spark_unsupported", reason)
 
-		require.Equal(t, "video_read_spark_unsupported", openAIVideoReadModelVetoReason(poolCtx, nil, nil, nil, &accSparkViaChannelNative, "gpt-5.4"))
+		require.True(t, isOpenAIVideoReadModelUnsupportedForAccount(poolCtx, nil, nil, &accSparkViaChannelNative, "gpt-5.4"))
 		nativeReason := openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
 			poolCtx, &accSparkViaChannelNative, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		)
@@ -2602,4 +2580,21 @@ func TestCodexVideoReadRequiresDirectRouting(t *testing.T) {
 			require.False(t, account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityCodexVideoRead))
 		})
 	}
+}
+
+func TestVideoReadFreeFastTiersFollowEachTurn(t *testing.T) {
+	group := &Group{Platform: PlatformOpenAI, FreeOpenAIFast: true}
+	apiKey := &APIKey{Group: group}
+	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	result := &OpenAIForwardResult{TurnUsages: []OpenAIUsage{
+		{HasBillingServiceTier: true, BillingServiceTier: "priority"},
+		{HasBillingServiceTier: true, BillingServiceTier: "ultrafast"},
+	}}
+	_, freeFast, freeUltrafast := openAICustomerTierResult(apiKey, account, result, "flex")
+	require.True(t, freeFast)
+	require.False(t, freeUltrafast)
+	group.FreeOpenAIUltrafast = true
+	_, freeFast, freeUltrafast = openAICustomerTierResult(apiKey, account, result, "flex")
+	require.True(t, freeFast)
+	require.True(t, freeUltrafast)
 }

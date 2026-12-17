@@ -86,7 +86,8 @@ func TestSchedulerTicketLegacyMetadataOmitsCodexTicketIdentity(t *testing.T) {
 	require.Len(t, meta, 1)
 	require.NotContains(t, meta[0].Credentials, "chatgpt_account_id")
 	require.True(t, meta[0].IsOpenAIChatGPTSubscription())
-	require.True(t, meta[0].SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+	require.True(t, meta[0].SchedulerCodexVideoReadEligible)
+	require.False(t, meta[0].SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
 
 	full, err := cache.GetAccount(ctx, account.ID)
 	require.NoError(t, err)

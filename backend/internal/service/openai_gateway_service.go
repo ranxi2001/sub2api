@@ -272,17 +272,15 @@ type OpenAIForwardResult struct {
 	// UpstreamHeaders 是直接上游的响应头，用于按账户配置解析上游请求标识。
 	UpstreamHeaders http.Header
 	Usage           OpenAIUsage
+	// Price server-side video_read one turn at a time. Usage remains the aggregate.
+	TurnUsages []OpenAIUsage
 	// UsageUnavailable prevents a protocol without upstream usage from being
 	// recorded or billed as if it reported an authoritative zero-token result.
 	UsageUnavailable bool
 	// ObservedUsageOnError permits settlement of authoritative usage on a strict
 	// smart session error, without interpreting absent output as non-execution.
 	ObservedUsageOnError bool
-	// TurnUsages preserves per-turn usage slices for server-side multi-turn loops
-	// (such as video_read) so context-tier pricing evaluates each turn individually
-	// while Usage retains the client-facing aggregate totals.
-	TurnUsages []OpenAIUsage
-	Model      string // 原始模型（用于响应和日志显示）
+	Model                string // 原始模型（用于响应和日志显示）
 	// BillingModel is the model used for cost calculation.
 	// When non-empty, CalculateCost uses this instead of Model.
 	// This is set by the Anthropic Messages conversion path where
@@ -614,6 +612,7 @@ type OpenAIGatewayService struct {
 	liveAttestation        liveattestation.Provider
 	liveAttestationCipher  SecretEncryptor
 
+	openaiVideoStoreOnce           sync.Once
 	openaiWSPoolOnce               sync.Once
 	openaiWSStateStoreOnce         sync.Once
 	openaiWSNodeOwnerOnce          sync.Once
@@ -622,7 +621,6 @@ type OpenAIGatewayService struct {
 	openaiProxyStreamCircuitOnce   sync.Once
 	openaiWSPassthroughDialerOnce  sync.Once
 	openaiModelTransientOnce       sync.Once
-	openaiVideoStoreOnce           sync.Once
 	agentIdentityTaskMu            sync.Mutex
 	openaiWSPool                   *openAIWSConnPool
 	openaiWSStateStore             OpenAIWSStateStore
@@ -952,7 +950,7 @@ func (s *OpenAIGatewayService) CloseOpenAIWSPool() {
 	}
 	if s != nil {
 		if store := s.VideoStore(); store != nil {
-			store.Stop()
+		store.Stop()
 		}
 	}
 }
