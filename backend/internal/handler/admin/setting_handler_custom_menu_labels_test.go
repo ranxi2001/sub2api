@@ -14,6 +14,34 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCatfkShopSetting(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	const shopURL = "https://catfk.com/shop/store/category"
+	for _, step := range []struct {
+		body    map[string]any
+		enabled bool
+		url     string
+	}{
+		{map[string]any{"catfk_shop_url": shopURL}, false, shopURL},
+		{map[string]any{"catfk_enabled": true}, true, shopURL},
+		{map[string]any{"catfk_shop_url": ""}, true, ""},
+		{map[string]any{"catfk_shop_url": shopURL}, true, shopURL},
+		{map[string]any{"catfk_enabled": false}, false, shopURL},
+	} {
+		update := doUpdateSettings(t, h, step.body, nil)
+		require.Equal(t, http.StatusOK, update.Code, update.Body.String())
+		require.Equal(t, step.url, repo.values[service.SettingKeyCatfkShopURL])
+		var result struct {
+			Data map[string]any `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(update.Body.Bytes(), &result))
+		require.Equal(t, step.enabled, result.Data["catfk_enabled"])
+		require.Equal(t, step.url, result.Data["catfk_shop_url"])
+	}
+	update := doUpdateSettings(t, h, map[string]any{"catfk_shop_url": "https://localhost/shop/store"}, nil)
+	require.Equal(t, http.StatusBadRequest, update.Code)
+}
+
 func TestCustomMenuLocalizedLabelsRoundTripThroughSettingsAPI(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
 

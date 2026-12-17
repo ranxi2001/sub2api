@@ -64,6 +64,10 @@ describe('AppSidebar header styles', () => {
 })
 
 describe('AppSidebar subscription feature flag', () => {
+  it('shows card top-ups only when public settings explicitly enable Catfk', () => {
+    expect(componentSource).toMatch(/path: '\/catfk'[^\n]*featureFlag: \(\) => appStore\.cachedPublicSettings\?\.catfk_enabled === true/)
+  })
+
   it('gates the My Subscriptions entry behind the subscription public-settings flag', () => {
     expect(componentSource).toContain('const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)')
     expect(componentSource).toMatch(/path: '\/subscriptions'[^\n]*featureFlag: flagSubscription/)

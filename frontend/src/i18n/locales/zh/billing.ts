@@ -1,4 +1,17 @@
 export default {
+  catfk: {
+    title: '卡网充值',
+    hint: '选择充值面额，使用支付宝付款。卡密将自动兑换至当前账户。',
+    stock: '库存 {count} 张', soldOut: '库存不足', quantity: '数量', pay: '支付宝支付',
+    empty: '暂无可购买的充值卡', loadError: '无法加载商品，请稍后重试。',
+    createError: '下单失败，请检查库存后重试。', order: '订单号',
+    waiting: '等待支付，付款后将自动到账。', paid: '已付款，正在兑换充值卡…',
+    open: '打开支付宝收银台', scan: '请用支付宝扫码付款',
+    qrError: '无法生成付款码，请保留订单号并联系管理员。',
+    success: '已到账 {amount}', retry: '查询并兑换', stop: '停止查询',
+    paused: '自动查询已暂停。如已付款，请重新查询，无需再次支付。',
+    checkError: '暂时无法确认到账，请稍后重新查询，不要重复付款。',
+  },
   management: '消费管理',
   redeemAction: '兑换码充值',
   redeemHint: '输入兑换码，为账户充值',

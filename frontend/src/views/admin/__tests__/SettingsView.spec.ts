@@ -1696,6 +1696,52 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("requires explicit Catfk opt-in on the payment tab even with an existing shop URL", async () => {
+    const shopURL = "https://catfk.com/shop/store/category";
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, payment_enabled: false, catfk_shop_url: shopURL });
+    const wrapper = mountView();
+    await flushPromises();
+
+    await openPaymentTab(wrapper);
+    const toggle = wrapper.get('[data-testid="catfk-enabled-toggle"]');
+    const badges = () => wrapper.findAllComponents(NewFeatureBadge)
+      .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.catfkRecharge)
+      .flatMap(badge => badge.findAll('[data-testid="new-feature-badge"]'));
+    expect(badges()).toHaveLength(2);
+    await wrapper.get('#catfk-enabled-label + [data-testid="new-feature-badge"]').trigger('click');
+    expect(badges()).toHaveLength(0);
+    expect(toggle.isVisible()).toBe(true);
+    expect((toggle.element as HTMLInputElement).checked).toBe(false);
+    expect(wrapper.find("#catfk-shop-url").exists()).toBe(false);
+
+    await toggle.setValue(true);
+    const input = wrapper.get("#catfk-shop-url");
+    expect((input.element as HTMLInputElement).value).toBe(shopURL);
+    await input.setValue(" https://catfk.com/shop/new ");
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      catfk_enabled: true, catfk_shop_url: "https://catfk.com/shop/new", payment_enabled: false,
+    }));
+    wrapper.unmount();
+  });
+
+  it("keeps the configured shop URL when disabling Catfk", async () => {
+    const shopURL = "https://catfk.com/shop/store";
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, catfk_enabled: true, catfk_shop_url: shopURL });
+    const wrapper = mountView();
+    await flushPromises();
+    await openPaymentTab(wrapper);
+    expect(wrapper.get("#catfk-shop-url").isVisible()).toBe(true);
+    await wrapper.get('[data-testid="catfk-enabled-toggle"]').setValue(false);
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      catfk_enabled: false, catfk_shop_url: shopURL,
+    }));
+    wrapper.unmount();
+  });
+
   it("submits the compact home page toggle", async () => {
     const wrapper = mountView();
     await flushPromises();

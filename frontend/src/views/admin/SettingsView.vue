@@ -102,6 +102,12 @@
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
                 />
+                <NewFeatureBadge
+                  v-if="tab.key === 'payment'"
+                  :notice-id="NEW_FEATURE_NOTICES.catfkRecharge"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
               </template>
             </div>
           </nav>
@@ -9263,6 +9269,37 @@
             </div>
           </div>
 
+          <div class="card space-y-4 p-6">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 id="catfk-enabled-label" class="font-medium text-gray-900 dark:text-white">
+                    {{ t("admin.settings.payment.catfkEnabled") }}
+                  </h2>
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catfkRecharge" :user-id="authStore.user?.id" />
+                </div>
+                <p class="text-sm text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.payment.catfkHint") }}
+                </p>
+              </div>
+              <Toggle
+                v-model="form.catfk_enabled"
+                aria-labelledby="catfk-enabled-label"
+                data-testid="catfk-enabled-toggle"
+              />
+            </div>
+            <div v-if="form.catfk_enabled">
+              <label class="input-label" for="catfk-shop-url">{{ t("admin.settings.payment.catfkShop") }}</label>
+              <input
+                id="catfk-shop-url"
+                v-model.trim="form.catfk_shop_url"
+                class="input"
+                type="url"
+                placeholder="https://catfk.com/shop/store/category"
+              />
+            </div>
+          </div>
+
           <!-- 充值优惠阶梯（独立卡片，与服务商管理同级） -->
           <RechargeBonusTierEditor
             v-if="form.payment_enabled"
@@ -10644,6 +10681,7 @@ type SettingsForm = Omit<
 > & {
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   api_key_multi_group_enabled: boolean;
+  catfk_enabled: boolean;
   api_key_group_quality_routing_enabled: boolean;
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
@@ -10758,6 +10796,8 @@ const form = reactive<SettingsForm>({
   compact_home_enabled: false,
   backend_mode_enabled: false,
   hide_ccs_import_button: false,
+  catfk_enabled: false,
+  catfk_shop_url: "",
   payment_enabled: false,
   risk_control_enabled: false,
   cyber_policy_user_allowlist: "",
@@ -12783,6 +12823,8 @@ async function saveSettings() {
         codexWhitelistRows.value,
       ),
       // Payment configuration
+      catfk_enabled: form.catfk_enabled,
+      catfk_shop_url: form.catfk_shop_url,
       payment_enabled: form.payment_enabled,
       risk_control_enabled: form.risk_control_enabled,
       cyber_policy_user_allowlist: form.cyber_policy_user_allowlist,
