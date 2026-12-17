@@ -1963,7 +1963,7 @@ async function handleSubmit() {
     if (submittedChannel) {
       const req: UpdateChannelRequest = {
         name: form.name.trim(),
-        description: form.description.trim() || undefined,
+        description: form.description.trim(),
         status: form.status,
         group_ids,
         model_pricing,
