@@ -66,3 +66,40 @@ func TestManagedSiteRejectsRacingSingleNodeUpdater(t *testing.T) {
 		require.Contains(t, w.Body.String(), "load balancer panel")
 	}
 }
+
+func TestStandaloneUpdaterAllowedWithoutTrafficSplitting(t *testing.T) {
+	cases := []struct {
+		name  string
+		state string
+		want  int
+	}{
+		{"single node", `{"configured":true,"routing_enabled":true,"nodes":[{"id":"a"}]}`, 200},
+		{"routing disabled", `{"configured":true,"routing_enabled":false,"nodes":[{"id":"a"},{"id":"b"}]}`, 200},
+		{"multi node routing", `{"configured":true,"routing_enabled":true,"nodes":[{"id":"a"},{"id":"b"}]}`, 409},
+		{"multi node no routing field", `{"configured":true,"nodes":[{"id":"a"},{"id":"b"}]}`, 409},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			socket := filepath.Join(t.TempDir(), "control.sock")
+			l, err := net.Listen("unix", socket)
+			require.NoError(t, err)
+			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "/state", r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.state))
+			})}
+			go func() { _ = server.Serve(l) }()
+			t.Cleanup(func() { _ = server.Close() })
+			t.Setenv("SUB2API_LB_SOCKET", socket)
+			r := gin.New()
+			r.POST("/update", func(c *gin.Context) {
+				if requireStandaloneUpdater(c) {
+					c.Status(http.StatusOK)
+				}
+			})
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest("POST", "/update", strings.NewReader(`{}`)))
+			require.Equal(t, tc.want, w.Code)
+		})
+	}
+}
