@@ -57,7 +57,7 @@ func GroupModelAllowlist() gin.HandlerFunc {
 			return
 		}
 
-		if isResponsesWebSocketRoute(c) {
+		if isResponsesWebSocketRoute(c) || IsExplicitVideoUpload(c) {
 			// Responses WS 长连接由 ResponsesWebSocket 校验首帧与每个 response.create。
 			done()
 			c.Next()
@@ -192,4 +192,11 @@ func groupModelAllowlistErrorWriter(c *gin.Context) GatewayErrorWriter {
 	default:
 		return OpenAIErrorWriter
 	}
+}
+
+// IsExplicitVideoUpload is scoped to the streaming MP4 store. Only its
+// strict multipart parser may consume the body before its upload deadline.
+func IsExplicitVideoUpload(c *gin.Context) bool {
+	return c != nil && c.Request != nil && c.Request.Method == http.MethodPost && c.FullPath() == "/v1/files" &&
+		strings.EqualFold(strings.TrimSpace(c.GetHeader("X-Sub2API-Video-Backend")), "codex")
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/platform/liveattestation"
 	"github.com/Wei-Shaw/sub2api/internal/service/basispoints"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
@@ -232,18 +233,27 @@ type OpenAIUsage struct {
 	// upstream. Missing counters must never become zero-cache protection samples.
 	CacheReadKnown bool `json:"-"`
 	// Preserve request modality when a terminal usage omits earlier media details.
-	cacheReadMediaObserved          bool
-	InputTokens                     int `json:"input_tokens"`
-	ImageInputTokens                int `json:"image_input_tokens,omitempty"`
-	ImageCacheReadTokens            int `json:"image_cache_read_tokens,omitempty"`
-	OutputTokens                    int `json:"output_tokens"`
-	CacheCreation30mInputTokens     int `json:"cache_creation_30m_input_tokens,omitempty"`
-	CacheCreation12hInputTokens     int `json:"cache_creation_12h_input_tokens,omitempty"`
-	CacheCreationInputTokens        int `json:"cache_creation_input_tokens,omitempty"`
-	CacheReadInputTokens            int `json:"cache_read_input_tokens,omitempty"`
-	ImageOutputTokens               int `json:"image_output_tokens,omitempty"`
-	CacheCreation5mTokens           int `json:"cache_creation_5m_tokens,omitempty"`
-	CacheCreation1hTokens           int `json:"cache_creation_1h_tokens,omitempty"`
+	cacheReadMediaObserved      bool
+	InputTokens                 int `json:"input_tokens"`
+	ImageInputTokens            int `json:"image_input_tokens,omitempty"`
+	ImageCacheReadTokens        int `json:"image_cache_read_tokens,omitempty"`
+	OutputTokens                int `json:"output_tokens"`
+	CacheCreation30mInputTokens int `json:"cache_creation_30m_input_tokens,omitempty"`
+	CacheCreation12hInputTokens int `json:"cache_creation_12h_input_tokens,omitempty"`
+	CacheCreationInputTokens    int `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens        int `json:"cache_read_input_tokens,omitempty"`
+	ImageOutputTokens           int `json:"image_output_tokens,omitempty"`
+	CacheCreation5mTokens       int `json:"cache_creation_5m_tokens,omitempty"`
+	CacheCreation1hTokens       int `json:"cache_creation_1h_tokens,omitempty"`
+
+	// Per-turn service-tier metadata for multi-turn loops (e.g. server-side video_read)
+	// so each turn is priced using its own credential-resolved tier.
+	RequestedServiceTier  string `json:"-"`
+	ObservedServiceTier   string `json:"-"`
+	HasTurnServiceTier    bool   `json:"-"`
+	BillingServiceTier    string `json:"-"`
+	HasBillingServiceTier bool   `json:"-"`
+
 	cacheCreationInputTokensPresent bool
 }
 
@@ -262,6 +272,8 @@ type OpenAIForwardResult struct {
 	// UpstreamHeaders 是直接上游的响应头，用于按账户配置解析上游请求标识。
 	UpstreamHeaders http.Header
 	Usage           OpenAIUsage
+	// Price server-side video_read one turn at a time. Usage remains the aggregate.
+	TurnUsages []OpenAIUsage
 	// UsageUnavailable prevents a protocol without upstream usage from being
 	// recorded or billed as if it reported an authoritative zero-token result.
 	UsageUnavailable bool
@@ -600,6 +612,7 @@ type OpenAIGatewayService struct {
 	liveAttestation        liveattestation.Provider
 	liveAttestationCipher  SecretEncryptor
 
+	openaiVideoStoreOnce           sync.Once
 	openaiWSPoolOnce               sync.Once
 	openaiWSStateStoreOnce         sync.Once
 	openaiWSNodeOwnerOnce          sync.Once
@@ -616,6 +629,8 @@ type OpenAIGatewayService struct {
 	openaiWSSessionPreemptions     openAIWSSessionPreemptRegistry
 	openaiAccountStats             *openAIAccountRuntimeStats
 	openaiModelTransient           *openAIAccountModelTransientState
+	openaiVideoStore               *openaivideo.Store
+	openaiVideoOptInCache          openAIVideoGroupOptInCache
 	mediaCapabilities              openAIMediaCapabilityCache
 	openaiProxyStreamCircuit       *openAIProxyStreamCircuit
 	openaiProxyStreamFailOpenLogAt atomic.Int64
@@ -932,6 +947,9 @@ func (s *OpenAIGatewayService) CloseOpenAIWSPool() {
 	}
 	if s != nil && s.openaiWSPool != nil {
 		s.openaiWSPool.Close()
+	}
+	if store := s.VideoStore(); store != nil {
+		store.Stop()
 	}
 }
 

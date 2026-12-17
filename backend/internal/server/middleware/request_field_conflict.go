@@ -34,7 +34,7 @@ import (
 // Responses WebSocket 的帧不经过这里，由 ResponsesWebSocket 对每一帧执行同一规则。
 func RejectConflictingRequestFields() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody {
+		if c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody || IsExplicitVideoUpload(c) {
 			c.Next()
 			return
 		}

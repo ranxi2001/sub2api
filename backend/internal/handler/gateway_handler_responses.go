@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -91,6 +92,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	modelResult := gjson.GetBytes(body, "model")
 	if !modelResult.Exists() || modelResult.Type != gjson.String || modelResult.String() == "" {
 		h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "model is required")
+		return
+	}
+	if openaivideo.HasBridgeFileReference(body) {
+		h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "Staged video requires an OpenAI OAuth group")
 		return
 	}
 	reqModel := modelResult.String()

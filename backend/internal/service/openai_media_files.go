@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/tidwall/gjson"
 )
 
@@ -68,6 +69,9 @@ func openAIMediaFileIDs(body []byte) []string {
 }
 
 func (s *OpenAIGatewayService) BindOpenAIMediaFiles(ctx context.Context, userID int64, body []byte) (context.Context, error) {
+	if openaivideo.HasBridgeFileReference(body) {
+		return ctx, invalidFileRequest("Staged video requires non-streaming POST /v1/responses")
+	}
 	ids := openAIMediaFileIDs(body)
 	if len(ids) == 0 {
 		return ctx, nil
@@ -80,6 +84,9 @@ func (s *OpenAIGatewayService) BindOpenAIMediaFiles(ctx context.Context, userID 
 }
 
 func (s *OpenAIGatewayService) CheckOpenAIMediaFiles(ctx context.Context, key *APIKey, account *Account, body []byte) error {
+	if openaivideo.HasBridgeFileReference(body) {
+		return invalidFileRequest("Staged video requires non-streaming POST /v1/responses")
+	}
 	ids := openAIMediaFileIDs(body)
 	if len(ids) == 0 {
 		return nil
