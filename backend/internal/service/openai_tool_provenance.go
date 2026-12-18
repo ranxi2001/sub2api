@@ -18,6 +18,8 @@ import (
 // separate bounded namespace prevents client history from minting call grants.
 const OpenAIToolProvenanceMaxBytes = 32 * 1024
 
+const openAIHTTPDiscoveryVersion = 2
+
 type OpenAIToolProvenanceCache interface {
 	GetOpenAIToolProvenance(context.Context, string) (string, error)
 	ReserveOpenAIToolProvenance(context.Context, string, string, time.Duration) error
@@ -45,6 +47,8 @@ type openAIToolAnchor struct {
 }
 
 type openAIToolProof struct {
+	Search          bool                        `json:"search,omitempty"`
+	HTTPTask        string                      `json:"http_task,omitempty"`
 	Discovery       *openAIDiscoveryReceipt     `json:"discovery,omitempty"`
 	Version         int                         `json:"version"`
 	Call            string                      `json:"call"`
@@ -58,6 +62,7 @@ type openAIToolProof struct {
 }
 
 type openAIToolObservation struct {
+	search      bool
 	fingerprint string
 	complete    bool
 }
@@ -66,6 +71,7 @@ type openAIToolProofSnapshot struct {
 	raw             string
 	proof           openAIToolProof
 	discoveryDigest string
+	httpTask        string // verified prefix at the call, before projection
 }
 
 type openAIToolLocalRecord struct {
@@ -84,6 +90,21 @@ func (r *openAIAgentRecoveryRequest) toolKey(id string) string {
 	// frames may omit model after a successful selection; shadowModel is an
 	// optional input field for shadow lookup, not a second tool-proof scope.
 	return r.shadowPrincipal() + ":" + openAIToolHash([]any{"tool-v1", r.userID, r.keyID, r.groupID, r.session, r.model, id})
+}
+
+// Bind a search to the user messages preceding the call. Appended turns
+// do not change the prefix at which the search was delivered.
+// toolKey independently scopes the record to user, key, group, session, model
+// and call ID. Only a successful downstream terminal can publish this digest.
+func openAIHTTPDiscoveryTask(previous string, item gjson.Result) string {
+	if kind := item.Get("type").String(); (kind != "" && kind != "message") || item.Get("role").String() != "user" {
+		return previous
+	}
+	content := item.Get("content")
+	if !openAI409ReadableText(content) || !json.Valid([]byte(content.Raw)) {
+		return ""
+	}
+	return openAIToolHash([]any{previous, json.RawMessage(content.Raw)})
 }
 
 func openAIToolFingerprint(item gjson.Result) (string, bool) {
@@ -395,10 +416,35 @@ func (d *openAIAgentRecoveryDelivery) observeTools(body []byte, nested bool) {
 			d.toolInvalid = true
 		}
 		if complete {
-			old = openAIToolObservation{fingerprint: fingerprint, complete: valid}
+			old = openAIToolObservation{fingerprint: fingerprint, complete: valid, search: kind == "tool_search_call"}
 		}
 		d.tools[key] = old
 	}
+}
+
+// Never downgrade a known route, shadow or failed lookup to an HTTP-only
+// proof. A completely unknown source may contribute only the readable task
+// after a successful omission, never an owner or an epoch.
+func (r *openAIAgentRecoveryRequest) unboundHTTPDiscovery() bool {
+	return r.httpDiscoveryTask != "" && r.lookupErr == nil && !r.conflict &&
+		r.owner == nil && !r.mixedOwners && len(r.known) == 0 && r.shadowObservation == nil &&
+		len(r.shadowFences) == 0 && r.diagnostics.owners.unknown == len(r.keys)
+}
+
+func (d *openAIAgentRecoveryDelivery) unboundHTTPDiscoveryTask() string {
+	r := d.request
+	if d.ctx.Value(openAIWSAgentRecoveryRetryKey{}) != nil || r.omitted400History || r.shadowObservation != nil {
+		return ""
+	}
+	if r.omittedSource != nil {
+		r = r.omittedSource
+	} else if !d.toolAnchorsValid || len(r.keys) != 0 {
+		return ""
+	}
+	if !r.unboundHTTPDiscovery() {
+		return ""
+	}
+	return r.httpDiscoveryTask
 }
 
 func (d *openAIAgentRecoveryDelivery) finishTools(ctx context.Context, completed bool) {
@@ -419,7 +465,12 @@ func (d *openAIAgentRecoveryDelivery) finishTools(ctx context.Context, completed
 		anchor.Epoch = "ready:" + d.pending
 		anchors[hex.EncodeToString(key[:])] = anchor
 	}
-	valid := completed && d.toolTerminal && !d.toolInvalid && d.toolAnchorsValid && d.service.checkToolAnchors(ctx, anchors) == nil
+	delivered := completed && d.toolTerminal && !d.toolInvalid
+	valid := delivered && d.toolAnchorsValid && d.service.checkToolAnchors(ctx, anchors) == nil
+	task := ""
+	if delivered && len(anchors) == 0 && len(d.keys) == 0 {
+		task = d.unboundHTTPDiscoveryTask()
+	}
 	if d.request.shadowObservation != nil && d.service.checkOpenAIReadableShadowObservation(ctx, d.request.shadowObservation) != nil {
 		valid = false
 	}
@@ -427,9 +478,12 @@ func (d *openAIAgentRecoveryDelivery) finishTools(ctx context.Context, completed
 		proof := snapshot.proof
 		receipt := *proof.Discovery
 		receipt.Pending, receipt.Failed = "", true
-		if valid {
+		if valid || (task != "" && proof.Version == openAIHTTPDiscoveryVersion) {
 			receipt.Failed = false
 			receipt.Accepted = &openAIToolProof{Version: 1, Call: receipt.Digest, Producer: encodeOpenAIAgentRecoveryBinding(d.binding), Delivery: openAIToolHash(d.pending), Anchors: anchors}
+			if !valid {
+				receipt.Accepted.Version, receipt.Accepted.HTTPTask = openAIHTTPDiscoveryVersion, snapshot.httpTask
+			}
 			if shadow := d.request.shadowObservation; shadow != nil {
 				receipt.Accepted.ShadowPrincipal, receipt.Accepted.ShadowTask = shadow.principal, shadow.task
 				receipt.Accepted.ShadowDigest, receipt.Accepted.ShadowEpoch = openAIToolHash(shadow.raw), shadow.epoch
@@ -440,13 +494,16 @@ func (d *openAIAgentRecoveryDelivery) finishTools(ctx context.Context, completed
 		_, _ = d.service.compareAndSwapToolProof(ctx, key, snapshot.raw, string(raw))
 	}
 	for key, call := range d.tools {
-		proof := openAIToolProof{Version: 1, Call: call.fingerprint, Producer: encodeOpenAIAgentRecoveryBinding(d.binding), Delivery: openAIToolHash(d.pending), Anchors: anchors}
+		proof := openAIToolProof{Version: 1, Search: call.search, Call: call.fingerprint, Producer: encodeOpenAIAgentRecoveryBinding(d.binding), Delivery: openAIToolHash(d.pending), Anchors: anchors}
+		if task != "" && call.search {
+			proof.Version, proof.HTTPTask = openAIHTTPDiscoveryVersion, task
+		}
 		if shadow := d.request.shadowObservation; shadow != nil {
 			proof.ShadowPrincipal, proof.ShadowTask = shadow.principal, shadow.task
 			proof.ShadowDigest, proof.ShadowEpoch = openAIToolHash(shadow.raw), shadow.epoch
 		}
 		raw, _ := json.Marshal(proof)
-		d.service.toolProofFinish(ctx, key, d.pending, string(raw), valid && call.complete && (d.toolFinal == nil || d.toolFinal[key]) && len(raw) <= OpenAIToolProvenanceMaxBytes)
+		d.service.toolProofFinish(ctx, key, d.pending, string(raw), (valid || proof.Version == openAIHTTPDiscoveryVersion) && call.complete && (d.toolFinal == nil || d.toolFinal[key]) && len(raw) <= OpenAIToolProvenanceMaxBytes)
 	}
 }
 
@@ -478,11 +535,25 @@ func (s *OpenAIGatewayService) checkToolProof(ctx context.Context, proof openAIT
 	return nil
 }
 
+// Version 2 is a delivery proof for HTTP discovery only. It cannot authorize
+// a function/custom tool, a WS handoff or a change of task. Keep checkToolProof
+// itself strict for its non-HTTP callers and for every version 1 record.
+func (s *OpenAIGatewayService) checkDiscoveryProof(ctx context.Context, proof openAIToolProof, task string) error {
+	if proof.Version != openAIHTTPDiscoveryVersion {
+		return s.checkToolProof(ctx, proof)
+	}
+	if task == "" || task != proof.HTTPTask || proof.Call == "" || proof.Producer == "" || proof.Delivery == "" ||
+		len(proof.Anchors) != 0 || proof.ShadowTask != "" || ctx.Value(openAIWSAgentRecoveryRetryKey{}) != nil {
+		return openAIAgentRecoveryError("owner_conflict")
+	}
+	return nil
+}
+
 func (s *OpenAIGatewayService) verifyOpenAIToolInputs(ctx context.Context, r *openAIAgentRecoveryRequest, body []byte) error {
 	return s.verifyOpenAIToolInputProofs(ctx, r, body, false)
 }
 
-// The externally visible refusal stays stable. Only fixed classifications go
+// The externally visible code stays stable. Only fixed classifications go
 // to the journal; call IDs, proof bytes and tool contents stay private.
 func openAIToolProvenanceRefusal(ctx context.Context, r *openAIAgentRecoveryRequest, detail string) error {
 	logger.FromContext(ctx).Warn("openai.tool_provenance_refused", zap.String("check", detail))
@@ -512,8 +583,12 @@ func (s *OpenAIGatewayService) verifyOpenAIToolInputProofs(ctx context.Context, 
 	for key := range r.shadowFences {
 		available[key] = true
 	}
+	var task string
 	for _, item := range gjson.GetBytes(body, "input").Array() {
 		kind := item.Get("type").String()
+		if discoveryOnly && r.httpDiscoveryTask != "" {
+			task = openAIHTTPDiscoveryTask(task, item)
+		}
 		if discoveryOnly && kind != "tool_search_call" {
 			continue
 		}
@@ -565,7 +640,10 @@ func (s *OpenAIGatewayService) verifyOpenAIToolInputProofs(ctx context.Context, 
 				return openAIRecoveryDiagnosticError("owner_conflict", "tool_provenance_task_changed", r)
 			}
 		}
-		if err := s.checkToolProof(ctx, proof); err != nil {
+		if proof.Version == openAIHTTPDiscoveryVersion && (!proof.Search || !discoveryOnly || !r.unboundHTTPDiscovery() || proof.HTTPTask != task) {
+			return openAIRecoveryDiagnosticError("owner_conflict", "tool_provenance_task_changed", r)
+		}
+		if err := s.checkDiscoveryProof(ctx, proof, task); err != nil {
 			return withOpenAIRecoveryDiagnostics(err, r, "tool_provenance_changed")
 		}
 		if r.toolProofs == nil {
@@ -573,6 +651,7 @@ func (s *OpenAIGatewayService) verifyOpenAIToolInputProofs(ctx context.Context, 
 		}
 		snapshot := openAIToolProofSnapshot{raw: raw, proof: proof}
 		if kind == "tool_search_call" {
+			snapshot.httpTask = task
 			for _, result := range gjson.GetBytes(body, "input").Array() {
 				if result.Get("type").String() == "tool_search_output" && result.Get("call_id").String() == item.Get("call_id").String() {
 					snapshot.discoveryDigest, ok = openAIDiscoveryFingerprint(result, true)
@@ -601,7 +680,7 @@ func (s *OpenAIGatewayService) recheckOpenAIToolProofs(ctx context.Context, r *o
 		if raw != snapshot.raw {
 			return openAIRecoveryDiagnosticError("owner_conflict", "tool_provenance_changed", r)
 		}
-		if err := s.checkToolProof(ctx, snapshot.proof); err != nil {
+		if err := s.checkDiscoveryProof(ctx, snapshot.proof, snapshot.httpTask); err != nil {
 			return withOpenAIRecoveryDiagnostics(err, r, "tool_provenance_changed")
 		}
 		if snapshot.discoveryDigest != "" {
@@ -664,7 +743,10 @@ func (s *OpenAIGatewayService) checkDiscoveryReceipt(ctx context.Context, proof 
 	if r.Digest != digest || r.Pending != "" || r.Failed || r.Accepted == nil || r.Accepted.Discovery != nil || r.Accepted.Call != digest {
 		return openAIAgentRecoveryError("owner_conflict")
 	}
-	return s.checkToolProof(ctx, *r.Accepted)
+	if r.Accepted.Version == openAIHTTPDiscoveryVersion && proof.Version != openAIHTTPDiscoveryVersion {
+		return openAIAgentRecoveryError("owner_conflict")
+	}
+	return s.checkDiscoveryProof(ctx, *r.Accepted, proof.HTTPTask)
 }
 
 func (s *OpenAIGatewayService) compareAndSwapToolProof(ctx context.Context, key, old, next string) (bool, error) {
@@ -730,7 +812,8 @@ func (d *openAIAgentRecoveryDelivery) bindDiscoveryResults() error {
 		if d.discoveryBindings == nil {
 			d.discoveryBindings = make(map[string]openAIToolProofSnapshot)
 		}
-		d.discoveryBindings[key] = openAIToolProofSnapshot{raw: string(raw), proof: proof}
+		snapshot.raw, snapshot.proof = string(raw), proof
+		d.discoveryBindings[key] = snapshot
 	}
 	return nil
 }

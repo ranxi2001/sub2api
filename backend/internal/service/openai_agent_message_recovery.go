@@ -79,6 +79,7 @@ type openAIAgentRecoveryRequest struct {
 	keyID                int64
 	userID               int64
 	httpResponsePointer  bool
+	httpDiscoveryTask    string // digest of the authenticated HTTP user history, never the input
 	delivery             *openAIAgentRecoveryDelivery
 	outputs              [][32]byte
 	disallowLearning     bool
@@ -139,6 +140,12 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 	request.shadowObservation, _ = ctx.Value(openAIReadableShadowContextKey{}).(*openAIReadableShadowObservation)
 	if request.shadowObservation != nil {
 		request.shadowFences = request.shadowObservation.fences
+	}
+	if request.httpResponsePointer && request.userID > 0 && keyID > 0 && sessionHash != "" && model != "" &&
+		request.shadowObservation == nil && !openAI409HasProviderState(body) && GetOpenAIClientTransport(c) != OpenAIClientTransportWS {
+		for _, item := range items {
+			request.httpDiscoveryTask = openAIHTTPDiscoveryTask(request.httpDiscoveryTask, item)
+		}
 	}
 	request.nativeCompaction = isOpenAINativeCompactionV2(c)
 	request.disallowLearning = isOpenAIResponsesCompactPath(c) || request.nativeCompaction
