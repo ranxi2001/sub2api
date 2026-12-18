@@ -14,7 +14,7 @@ import (
 // from existing V2/V3 rollups. It intentionally
 // returns no user/account/key/channel identifiers; group IDs are used only to
 // join the public group name and are discarded by the service DTO layer.
-func (r *opsRepository) GetPublicTransitPassiveAggregates(ctx context.Context, since, until time.Time, bucketSeconds int64) ([]service.PublicTransitPassiveAggregate, error) {
+func (r *opsRepository) GetPublicTransitPassiveAggregates(ctx context.Context, since, until time.Time, bucketSeconds int64) (result []service.PublicTransitPassiveAggregate, err error) {
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("nil ops repository")
 	}
@@ -38,9 +38,13 @@ ORDER BY m.platform, m.group_id, m.model, m.bucket_start`
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() {
+		if closeErr := rows.Close(); err == nil {
+			err = closeErr
+		}
+	}()
 
-	out := make([]service.PublicTransitPassiveAggregate, 0)
+	result = make([]service.PublicTransitPassiveAggregate, 0)
 	for rows.Next() {
 		var bucketStart time.Time
 		var platform, groupName, model string
@@ -60,7 +64,7 @@ ORDER BY m.platform, m.group_id, m.model, m.bucket_start`
 			v := groupID.Int64
 			gid = &v
 		}
-		out = append(out, service.PublicTransitPassiveAggregate{
+		result = append(result, service.PublicTransitPassiveAggregate{
 			BucketStart: &bucketStart, Platform: platform, GroupID: gid, GroupName: strings.TrimSpace(groupName), Model: model,
 			RequestCount: requestCount, SuccessCount: successCount, ErrorCount: errorCount,
 			TotalLatencyMs: latencySum, LatencySamples: latencySamples,
@@ -71,5 +75,5 @@ ORDER BY m.platform, m.group_id, m.model, m.bucket_start`
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return result, nil
 }
