@@ -38,12 +38,17 @@ type BuildInfo struct {
 }
 
 // ProvidePricingService creates and initializes PricingService
-func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient) (*PricingService, error) {
+func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient, db *sql.DB) (*PricingService, error) {
 	svc := NewPricingService(cfg, remoteClient)
+	svc.catalog.db = db
+	if err := svc.refreshPriceCatalog(context.Background()); err != nil {
+		return nil, err
+	}
 	if err := svc.Initialize(); err != nil {
 		// Pricing service initialization failure should not block startup, use fallback prices
 		println("[Service] Warning: Pricing service initialization failed:", err.Error())
 	}
+	svc.startPriceCatalogWorker()
 	return svc, nil
 }
 

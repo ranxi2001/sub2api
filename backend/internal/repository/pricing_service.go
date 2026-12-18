@@ -3,9 +3,11 @@ package repository
 import (
 	"context"
 	"fmt"
+	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -56,12 +58,32 @@ func NewPricingRemoteClient(proxyURL string, allowDirectOnProxyError bool) servi
 }
 
 func (c *pricingRemoteClient) FetchPricingJSON(ctx context.Context, url string) ([]byte, error) {
+	return fetchPricingBody(ctx, c.httpClient, url)
+}
+
+// The admin-selectable source is restricted to its validated host and cannot redirect.
+func (c *pricingRemoteClient) FetchCatalogJSON(ctx context.Context, raw string) ([]byte, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err = urlvalidator.ValidateResolvedIP(u.Hostname()); err != nil {
+		return nil, err
+	}
+	client := *c.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return fetchPricingBody(ctx, &client, raw)
+}
+func (c *pricingRemoteClientError) FetchCatalogJSON(ctx context.Context, raw string) ([]byte, error) {
+	return c.FetchPricingJSON(ctx, raw)
+}
+func fetchPricingBody(ctx context.Context, client *http.Client, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +93,12 @@ func (c *pricingRemoteClient) FetchPricingJSON(ctx context.Context, url string) 
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	return io.ReadAll(resp.Body)
+	const maxSize = 32 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	if len(body) > maxSize {
+		return nil, fmt.Errorf("price file exceeds 32 MiB")
+	}
+	return body, err
 }
 
 func (c *pricingRemoteClient) FetchHashText(ctx context.Context, url string) (string, error) {

@@ -1133,6 +1133,12 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	admin.POST("/providers/:id/profit-charges/sync", h.Admin.Channel.SyncProviderProfitCharges)
 	admin.GET("/providers/:id/profit-charges/sync/:job", h.Admin.Channel.ProviderProfitSyncStatus)
 	admin.GET("/upstream-operations/snapshot", h.Admin.Channel.UpstreamOperations)
+	catalog := admin.Group("/price-catalog")
+	catalog.GET("", h.Admin.Channel.PriceCatalog)
+	catalog.PUT("/source", h.Admin.Channel.ConfigurePriceCatalog)
+	catalog.PUT("/model", h.Admin.Channel.EditPriceCatalog)
+	catalog.POST("/preview", h.Admin.Channel.CheckPriceCatalog)
+	catalog.POST("/apply", h.Admin.Channel.ApplyPriceCatalog)
 	channels := admin.Group("/channels")
 	{
 		channels.GET("", h.Admin.Channel.List)
