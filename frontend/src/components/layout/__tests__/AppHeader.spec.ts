@@ -89,11 +89,13 @@ describe('AppHeader user ID', () => {
     expect(button.attributes('type')).toBe('button')
     expect(button.attributes('title')).toBe('复制用户 ID：42')
     expect(button.text()).toContain('用户 ID: 42')
-    const badge = wrapper.findComponent({ name: 'NewFeatureBadge' })
-    expect(badge.exists()).toBe(role === 'admin')
-    if (role === 'admin') {
-      expect(badge.props('noticeId')).toBe('user-id-copy-initial-announcement')
-      expect(badge.props('userId')).toBe(42)
+    const badges = wrapper.findAllComponents({ name: 'NewFeatureBadge' })
+    for (const noticeId of ['user-id-copy-initial-announcement', 'public-transit-v1']) {
+      const matches = badges.filter((badge) => badge.props('noticeId') === noticeId)
+      expect(matches).toHaveLength(role === 'admin' ? 1 : 0)
+      if (role === 'admin') {
+        expect(matches[0].props('userId')).toBe(42)
+      }
     }
   })
 
