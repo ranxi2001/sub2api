@@ -46,6 +46,28 @@ func TestSupportsAdaptiveThinking(t *testing.T) {
 	}
 }
 
+func TestRejectsManualThinkingBudget(t *testing.T) {
+	t.Parallel()
+
+	for _, model := range []string{
+		"claude-opus-4-7", "claude-opus-4-8-20260501", "claude-opus-5", "claude-opus-5-5",
+		"claude-sonnet-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+		"claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2",
+		"us.anthropic.claude-opus-4-8", "anthropic/claude-opus-5.5",
+		"anthropic/claude-opus-4.7", "anthropic/claude-opus-4.8", "claude-opus-4-8@20260501",
+	} {
+		require.True(t, RejectsManualThinkingBudget(model), model)
+	}
+	// These still take thinking.type=enabled with a token budget.
+	for _, model := range []string{
+		"claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-5-20251101",
+		"claude-haiku-4-5-20251001", "claude-sonnet-4-5", "gpt-6-astra", "",
+		"claude-opus-4-8@notadate", "claude-opus-4-8@1234", "claude-opus-4.80", "claude-opus-4-6@20260501",
+	} {
+		require.False(t, RejectsManualThinkingBudget(model), model)
+	}
+}
+
 func TestIsOpus55OpenRouterExactAlias(t *testing.T) {
 	t.Parallel()
 	for _, model := range []string{"claude-opus-5-5", "anthropic/claude-opus-5.5"} {

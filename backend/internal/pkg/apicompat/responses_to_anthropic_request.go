@@ -16,6 +16,13 @@ type ResponsesToAnthropicOptions struct {
 	// StrictMedia validates MIME and encoding for an actual Anthropic target.
 	// Leave false when these blocks are only an intermediate representation.
 	StrictMedia bool
+	// NativeTarget marks a request that is sent to an Anthropic Messages
+	// endpoint as converted. Only then does the conversion use what Messages
+	// alone can honor: stop becomes stop_sequences, a strict json_schema
+	// text.format becomes output_config.format on Claude models, and models
+	// that reject a manual thinking budget get adaptive thinking. Intermediate
+	// callers translate these from their own request.
+	NativeTarget bool
 }
 
 // ResponsesToAnthropicRequest retains the permissive media carrier policy for
@@ -26,8 +33,60 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 }
 
 // ResponsesToAnthropicRequestWithOptions converts a request with an explicit
-// target media policy; all other request conversion semantics are shared.
+// target policy; all other request conversion semantics are shared.
 func ResponsesToAnthropicRequestWithOptions(req *ResponsesRequest, opts ResponsesToAnthropicOptions) (*AnthropicRequest, error) {
+	out, err := responsesToAnthropicRequest(req, opts)
+	if err != nil {
+		return nil, err
+	}
+	if opts.NativeTarget {
+		applyResponsesOutputControls(out, req)
+	}
+	return out, nil
+}
+
+// applyResponsesOutputControls carries the output controls of a Responses
+// request that an Anthropic Messages endpoint honors under another name.
+func applyResponsesOutputControls(out *AnthropicRequest, req *ResponsesRequest) {
+	out.StopSeqs = responsesStopToAnthropicStopSequences(req.Stop)
+	// Structured output is a Claude feature; other providers behind the
+	// Messages protocol keep ignoring text.format.
+	if req.Text == nil || !strings.Contains(strings.ToLower(req.Model), "claude") {
+		return
+	}
+	if format := responsesTextFormatToAnthropicOutputFormat(req.Text.Format); len(format) > 0 {
+		if out.OutputConfig == nil {
+			out.OutputConfig = &AnthropicOutputConfig{}
+		}
+		out.OutputConfig.Format = format
+	}
+}
+
+// responsesStopToAnthropicStopSequences converts stop (a string or an array of
+// strings) to stop_sequences. Anthropic rejects a sequence without a
+// non-whitespace character, so those are left out.
+func responsesStopToAnthropicStopSequences(raw json.RawMessage) []string {
+	raw = normalizedRawJSON(raw)
+	if len(raw) == 0 {
+		return nil
+	}
+	var sequences []string
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		sequences = []string{single}
+	} else if err := json.Unmarshal(raw, &sequences); err != nil {
+		return nil
+	}
+	var out []string
+	for _, sequence := range sequences {
+		if strings.TrimSpace(sequence) != "" {
+			out = append(out, sequence)
+		}
+	}
+	return out
+}
+
+func responsesToAnthropicRequest(req *ResponsesRequest, opts ResponsesToAnthropicOptions) (*AnthropicRequest, error) {
 	isOpus55 := claude.IsOpus55(req.Model)
 	isSonnet55 := claude.IsSonnet55(req.Model)
 	isHaiku55 := claude.IsHaiku55(req.Model)
@@ -152,13 +211,18 @@ func ResponsesToAnthropicRequestWithOptions(req *ResponsesRequest, opts Response
 
 	// reasoning.effort → output_config.effort + thinking
 	if req.Reasoning != nil && req.Reasoning.Effort != "" {
+		// Pricing uses the forwarded effort. Keep the existing xhigh -> max
+		// mapping on this path even for models that reject a manual budget.
 		effort := mapResponsesEffortToAnthropic(req.Reasoning.Effort)
 		out.OutputConfig = &AnthropicOutputConfig{Effort: effort}
-		// Enable thinking for non-low efforts
 		if effort != "low" {
-			out.Thinking = &AnthropicThinking{
-				Type:         "enabled",
-				BudgetTokens: defaultThinkingBudget(effort),
+			if opts.NativeTarget && claude.RejectsManualThinkingBudget(req.Model) {
+				out.Thinking = &AnthropicThinking{Type: "adaptive"}
+			} else {
+				out.Thinking = &AnthropicThinking{
+					Type:         "enabled",
+					BudgetTokens: defaultThinkingBudget(effort),
+				}
 			}
 		}
 	}

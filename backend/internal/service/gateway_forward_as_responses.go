@@ -92,7 +92,7 @@ func (s *GatewayService) ForwardAsResponses(
 		return nil, err
 	}
 	responsesReq.Model = mappedModel
-	anthropicReq, err := apicompat.ResponsesToAnthropicRequestWithOptions(&responsesReq, apicompat.ResponsesToAnthropicOptions{StrictMedia: true})
+	anthropicReq, err := apicompat.ResponsesToAnthropicRequestWithOptions(&responsesReq, apicompat.ResponsesToAnthropicOptions{StrictMedia: true, NativeTarget: true})
 	if err != nil {
 		var mediaErr *apicompat.AnthropicMediaError
 		if errors.As(err, &mediaErr) || isClaude55SignedThinkingModel(mappedModel) {
@@ -257,6 +257,10 @@ func (s *GatewayService) ForwardAsResponses(
 	// 13. Handle normal response (convert Anthropic → Responses)
 	var result *ForwardResult
 	var handleErr error
+	if len(anthropicReq.StopSeqs) > 0 {
+		c.Set(anthropicCompatStopsKey, anthropicReq.StopSeqs)
+		defer c.Set(anthropicCompatStopsKey, nil)
+	}
 	if clientStream {
 		writerSizeBeforeStream := c.Writer.Size()
 		result, handleErr = s.handleResponsesStreamingResponse(resp, c, originalModel, mappedModel, reasoningEffort, startTime, clientToolMapping)
@@ -915,5 +919,19 @@ func mapCompatClientError(statusCode int, upstreamMessage string) (int, string) 
 		return statusCode, upstreamMessage
 	default:
 		return http.StatusBadGateway, "Upstream request failed"
+	}
+}
+
+// compatClientErrorType names the Chat Completions error type for the status
+// sent to the client after a non-failover upstream error. A status that
+// describes the caller's own request is invalid_request_error, as upstream
+// reported it; any other status stays server_error.
+func compatClientErrorType(statusCode int) string {
+	switch statusCode {
+	case http.StatusBadRequest, http.StatusNotFound,
+		http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return "invalid_request_error"
+	default:
+		return "server_error"
 	}
 }

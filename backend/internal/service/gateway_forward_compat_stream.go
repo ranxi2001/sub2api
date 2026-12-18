@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,9 @@ import (
 	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
+
+// Only converted Messages requests can opt into a matching empty stop.
+const anthropicCompatStopsKey = "sub2api.anthropic_compat_stop_sequences"
 
 // anthropicCompatDisconnectDrainInterval 是 gateway.stream_data_interval_timeout
 // 未启用时，客户端断开后继续读取上游的读间隔上限，与该配置项的默认值一致。
@@ -39,7 +43,7 @@ type anthropicCompatStream struct {
 
 	// Only the Chat/Responses constructor opts in. Native Messages also uses
 	// this tracker, but keeps its existing end-of-stream checks.
-	allowEmptyMaxTokens bool
+	allowValidatedEmpty bool
 	emptyCompletion     anthropicEmptyCompletion
 	clientDisconnected  bool
 	sawMessageStart     bool
@@ -89,7 +93,8 @@ func newAnthropicCompatStream(cfg *config.Config, c *gin.Context, resp *http.Res
 		maxLineSize:         maxLineSize,
 		logPrefix:           logPrefix,
 		requestID:           requestID,
-		allowEmptyMaxTokens: true,
+		allowValidatedEmpty: true,
+		emptyCompletion:     anthropicEmptyCompletion{requestedStops: c.GetStringSlice(anthropicCompatStopsKey)},
 	}
 	if c.Request != nil {
 		stream.clientGone = c.Request.Context().Done()
@@ -172,7 +177,7 @@ func (st *anthropicCompatStream) observe(event *apicompat.AnthropicStreamEvent, 
 }
 
 func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStreamEvent, payload string, usage *ClaudeUsage) {
-	if st.allowEmptyMaxTokens {
+	if st.allowValidatedEmpty {
 		st.emptyCompletion.observe(event, st.sawMessageStart, st.sawTerminal)
 	}
 	// Inspect field presence before converters normalize zero-valued structs.
@@ -201,7 +206,7 @@ func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStre
 			}
 			if key == "output_tokens" {
 				st.outputUsageSeen = true
-				if st.allowEmptyMaxTokens && event.Type == "message_delta" && !st.emptyCompletion.invalid {
+				if st.allowValidatedEmpty && event.Type == "message_delta" && !st.emptyCompletion.invalid {
 					completion := &st.emptyCompletion
 					output := value.Int()
 					if completion.outputUsageSeen && output < completion.outputTokens {
@@ -256,6 +261,8 @@ func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStre
 // Validate the sequence only for the new empty-completion exception. Existing
 // content, signed-thinking, compaction, and native Messages policies stay intact.
 type anthropicEmptyCompletion struct {
+	requestedStops  []string
+	matchedStop     string
 	invalid         bool
 	openBlock       *int
 	sawMessageDelta bool
@@ -286,6 +293,17 @@ func (s *anthropicEmptyCompletion) observe(event *apicompat.AnthropicStreamEvent
 		if event.Delta != nil && event.Delta.StopReason != "" {
 			s.invalid = s.invalid || (s.stopReason != "" && s.stopReason != event.Delta.StopReason)
 			s.stopReason = event.Delta.StopReason
+			// A model can hit a requested stop before producing any visible text.
+			// An unexplained empty stream must still fail.
+			if s.stopReason == "stop_sequence" {
+				seq := event.Delta.StopSequence
+				if seq == nil || strings.TrimSpace(*seq) == "" || !slices.Contains(s.requestedStops, *seq) ||
+					(s.matchedStop != "" && s.matchedStop != *seq) {
+					s.invalid = true
+				} else {
+					s.matchedStop = *seq
+				}
+			}
 		}
 	case "message_stop":
 		s.invalid = s.invalid || !started || stopped || s.openBlock != nil || s.stopReason == ""
@@ -293,7 +311,11 @@ func (s *anthropicEmptyCompletion) observe(event *apicompat.AnthropicStreamEvent
 }
 
 func (st *anthropicCompatStream) allowsEmptyCompletion() bool {
-	return st.allowEmptyMaxTokens && !st.emptyCompletion.invalid && st.emptyCompletion.stopReason == "max_tokens" && errors.Is(st.readErr, io.EOF)
+	s := &st.emptyCompletion
+	if !st.allowValidatedEmpty || s.invalid || !errors.Is(st.readErr, io.EOF) {
+		return false
+	}
+	return s.stopReason == "max_tokens" || (s.stopReason == "stop_sequence" && s.matchedStop != "")
 }
 
 // Use the measured output after successful validation of an empty completion.
@@ -330,7 +352,7 @@ func (st *anthropicCompatStream) observeContent(block apicompat.AnthropicContent
 	st.contentBytes += n
 	isTool := block.Type == "tool_use" || block.Type == "server_tool_use"
 	completeTool := isTool && block.ID != "" && block.Name != ""
-	if st.allowEmptyMaxTokens && (block.Type == "" || (isTool && !completeTool)) {
+	if st.allowValidatedEmpty && (block.Type == "" || (isTool && !completeTool)) {
 		st.emptyCompletion.invalid = true
 	}
 	st.semanticContent = st.semanticContent || n > 0 || completeTool
