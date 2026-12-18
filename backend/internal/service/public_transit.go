@@ -789,11 +789,7 @@ func buildPublicTransitMonitors(views []*UserMonitorView, details map[int64]*Use
 			if !publicTransitLabel(e.Model) {
 				continue
 			}
-			extras = append(extras, PublicTransitExtraModelStatus{
-				Model:     e.Model,
-				Status:    e.Status,
-				LatencyMs: e.LatencyMs,
-			})
+			extras = append(extras, PublicTransitExtraModelStatus(e))
 		}
 		models := buildPublicTransitMonitorModels(details[v.ID])
 		timeline := buildPublicTransitMonitorTimeline(v.Timeline)
@@ -843,15 +839,7 @@ func buildPublicTransitMonitorModels(detail *UserMonitorDetail) []PublicTransitM
 		if !publicTransitLabel(m.Model) {
 			continue
 		}
-		out = append(out, PublicTransitMonitorModel{
-			Model:           m.Model,
-			LatestStatus:    m.LatestStatus,
-			LatestLatencyMs: m.LatestLatencyMs,
-			Availability7d:  m.Availability7d,
-			Availability15d: m.Availability15d,
-			Availability30d: m.Availability30d,
-			AvgLatency7dMs:  m.AvgLatency7dMs,
-		})
+		out = append(out, PublicTransitMonitorModel(m))
 	}
 	return out
 }
