@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CatfkRechargeView from '../CatfkRechargeView.vue'
 
-const api = vi.hoisted(() => ({ products: vi.fn(), create: vi.fn(), check: vi.fn(), checkout: vi.fn() }))
+const api = vi.hoisted(() => ({ products: vi.fn(), quote: vi.fn(), create: vi.fn(), check: vi.fn(), checkout: vi.fn() }))
 const refreshUser = vi.hoisted(() => vi.fn())
 const renderQR = vi.hoisted(() => vi.fn())
 vi.mock('@/api/catfk', () => ({ catfk: api }))
@@ -12,7 +12,10 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, args?: { amount?
 vi.mock('qrcode', () => ({ default: { toDataURL: renderQR } }))
 
 let view: ReturnType<typeof mount>
-async function open() {
+async function open(withCoupon = false) {
+  if (withCoupon) {
+    api.products.mockResolvedValueOnce([{ goods_key: 'a', name: 'A', price: 50, minimum: 1, stock_status: 'high', coupon_enabled: true }])
+  }
   view = mount(CatfkRechargeView)
   await flushPromises()
 }
@@ -39,6 +42,96 @@ afterEach(() => {
 })
 
 describe('Catfk top-up', () => {
+  it('keeps the stock limit private and offers coupons only on eligible cards', async () => {
+    api.products.mockResolvedValueOnce([
+      { goods_key: 'a', name: 'A', price: 50, minimum: 1, stock_status: 'high', coupon_enabled: true },
+      { goods_key: 'b', name: 'B', price: 1, minimum: 1, stock_status: 'unavailable' },
+    ])
+    await open()
+    const [available, empty] = view.findAll('article')
+    expect(available.text()).toContain('billing.catfk.stockStatus.high')
+    expect(available.get('input[type=number]').attributes('max')).toBeUndefined()
+    expect(available.find('input[type=text]').exists()).toBe(true)
+    expect(available.get('.btn-primary').attributes('disabled')).toBeUndefined()
+    expect(empty.get('.btn-primary').attributes('disabled')).toBeDefined()
+    expect(empty.find('input[type=text]').exists()).toBe(false)
+  })
+
+  it('requires a current quote and sends the confirmed amount without storing the coupon', async () => {
+    api.quote.mockResolvedValue({ original_amount: 50, coupon_price: 5, total_amount: 45 })
+    api.create.mockResolvedValueOnce({ trade_no: 'trade', total_amount: 45, qrcode: 'fixture' })
+    await open(true)
+    const coupon = view.get('article input[type=text]')
+    const pay = view.get('article .btn-primary')
+    await coupon.setValue('  sample-voucher  ')
+    expect(pay.attributes('disabled')).toBeDefined()
+    await view.get('article .btn-secondary').trigger('click')
+    await flushPromises()
+    expect(api.quote).toHaveBeenCalledWith('a', 1, 'sample-voucher')
+    expect(view.get('article [role=status]').text()).toContain('50.00')
+    expect(view.get('article [role=status]').text()).toContain('5.00')
+    expect(pay.text()).toContain('45.00')
+    await view.get('article input[type=number]').setValue('2')
+    expect(pay.attributes('disabled')).toBeDefined()
+    expect(view.find('article [role=status]').exists()).toBe(false)
+    await view.get('article input[type=number]').setValue('1')
+    await coupon.trigger('keydown.enter')
+    await flushPromises()
+    await pay.trigger('click')
+    await flushPromises()
+    expect(api.create).toHaveBeenCalledWith('a', 1, { coupon_code: 'sample-voucher', expected_total: 45 })
+    expect(view.get('section').text()).toContain('45.00')
+    expect(JSON.stringify(sessionStorage)).not.toContain('sample-voucher')
+  })
+
+  it('ignores stale quotes and never silently falls back to full price on rejection', async () => {
+    const quote = { original_amount: 50, coupon_price: 5, total_amount: 45 }
+    let finish!: (value: typeof quote) => void
+    api.quote.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce({ reason: 'CATFK_INVALID_COUPON' }).mockResolvedValue(quote)
+    api.create.mockRejectedValueOnce({ reason: 'CATFK_PRICE_CHANGED' })
+    await open(true)
+    const coupon = view.get('article input[type=text]')
+    const pay = view.get('article .btn-primary')
+    await coupon.setValue('old')
+    await coupon.trigger('keydown.enter')
+    await coupon.setValue('new')
+    finish(quote)
+    await flushPromises()
+    expect(pay.attributes('disabled')).toBeDefined()
+    await coupon.trigger('keydown.enter')
+    await flushPromises()
+    expect(view.get('[role=alert]').text()).toContain('billing.catfk.invalidCoupon')
+    expect(pay.attributes('disabled')).toBeDefined()
+    await coupon.trigger('keydown.enter')
+    await flushPromises()
+    await pay.trigger('click')
+    await flushPromises()
+    expect(view.get('[role=alert]').text()).toContain('billing.catfk.priceChanged')
+    expect(pay.attributes('disabled')).toBeDefined()
+    expect(api.create).toHaveBeenCalledTimes(1)
+    await coupon.trigger('keydown.enter')
+    await flushPromises()
+    await view.get('article .btn-secondary').trigger('click')
+    expect(pay.text()).toContain('50.00')
+    expect(pay.attributes('disabled')).toBeUndefined()
+  })
+
+  it('checks a fully discounted order without requesting a payment code', async () => {
+    api.quote.mockResolvedValueOnce({ original_amount: 50, coupon_price: 50, total_amount: 0 })
+    api.create.mockResolvedValueOnce({ trade_no: 'free', total_amount: 0 })
+    await open(true)
+    await view.get('article input[type=text]').setValue('full')
+    await view.get('article .btn-secondary').trigger('click')
+    await flushPromises()
+    expect(view.get('article .btn-primary').text()).toContain('¥0.00')
+    await view.get('article .btn-primary').trigger('click')
+    await flushPromises()
+    expect(api.checkout).not.toHaveBeenCalled()
+    expect(api.check).toHaveBeenCalledWith('free', false)
+    expect(view.text()).not.toContain('billing.catfk.waiting')
+  })
+
   it('enforces stock and minimum, shows checkout, and credits once after payment', async () => {
     await open()
     const [buy, sold] = view.findAll('article button')

@@ -86,11 +86,14 @@ func (shop *catfkShop) post(ctx context.Context, endpoint string, payload any, d
 }
 
 type CatfkProduct struct {
-	Key     string      `json:"goods_key"`
-	Name    string      `json:"name"`
-	Price   json.Number `json:"price"`
-	Stock   int         `json:"stock"`
-	Minimum int         `json:"minimum"`
+	Key           string      `json:"goods_key"`
+	Name          string      `json:"name"`
+	Price         json.Number `json:"price"`
+	Stock         int         `json:"-"` // Always enforce the real limit, even when the shop hides it.
+	VisibleStock  *int        `json:"stock,omitempty"`
+	StockStatus   string      `json:"stock_status"`
+	CouponEnabled bool        `json:"coupon_enabled"`
+	Minimum       int         `json:"minimum"`
 }
 
 func (shop *catfkShop) products(ctx context.Context) ([]CatfkProduct, error) {
@@ -111,10 +114,14 @@ func (shop *catfkShop) products(ctx context.Context) ([]CatfkProduct, error) {
 	}
 	var result struct {
 		List []struct {
-			CatfkProduct
-			Extend struct {
-				Stock json.Number `json:"stock_count"`
-				Limit json.Number `json:"limit_count"`
+			Key          string      `json:"goods_key"`
+			Name         string      `json:"name"`
+			Price        json.Number `json:"price"`
+			CouponStatus json.Number `json:"coupon_status"`
+			Extend       struct {
+				Stock     json.Number `json:"stock_count"`
+				ShowStock json.Number `json:"show_stock_type"`
+				Limit     json.Number `json:"limit_count"`
 			} `json:"extend"`
 		} `json:"list"`
 	}
@@ -130,9 +137,26 @@ func (shop *catfkShop) products(ctx context.Context) ([]CatfkProduct, error) {
 		if err != nil || priceErr != nil || price < 0 || item.Key == "" || len(item.Key) > 128 {
 			continue
 		}
-		item.Stock = max(0, int(stock))
-		item.Minimum = max(1, int(minimum))
-		products = append(products, item.CatfkProduct)
+		product := CatfkProduct{
+			Key: item.Key, Name: item.Name, Price: item.Price,
+			Stock: max(0, int(stock)), Minimum: max(1, int(minimum)),
+			CouponEnabled: item.CouponStatus == "1",
+		}
+		// Match Catfk's stock bands without exposing the count for private listings.
+		switch {
+		case product.Stock < product.Minimum:
+			product.StockStatus = "unavailable"
+		case product.Stock <= 5:
+			product.StockStatus = "low"
+		case product.Stock < 20:
+			product.StockStatus = "normal"
+		default:
+			product.StockStatus = "high"
+		}
+		if item.Extend.ShowStock == "1" {
+			product.VisibleStock = new(product.Stock)
+		}
+		products = append(products, product)
 	}
 	return products, nil
 }
@@ -158,6 +182,37 @@ func (shop *catfkShop) alipay(ctx context.Context) (int64, error) {
 		}
 	}
 	return 0, errCatfkUpstream
+}
+
+type CatfkQuote struct {
+	Original json.Number `json:"original_amount"`
+	Discount json.Number `json:"coupon_price"`
+	Total    json.Number `json:"total_amount"`
+}
+
+func (shop *catfkShop) quote(ctx context.Context, params map[string]any) (*CatfkQuote, error) {
+	var result struct {
+		CatfkQuote
+		Available json.Number `json:"coupon_available"`
+	}
+	if err := shop.post(ctx, "Shop/getGoodsPrice", params, &result); err != nil {
+		return nil, err
+	}
+	// Catfk can return code 1 and the full price for a rejected coupon.
+	if result.Available != "1" {
+		return nil, errCatfkCoupon
+	}
+	for _, amount := range []json.Number{result.Original, result.Discount, result.Total} {
+		if !catfkCheckoutAmount.MatchString(amount.String()) {
+			return nil, errCatfkUpstream
+		}
+	}
+	discount, _ := result.Discount.Float64()
+	original, _ := result.Original.Float64()
+	if discount <= 0 || discount > original {
+		return nil, errCatfkCoupon
+	}
+	return &result.CatfkQuote, nil
 }
 
 type CatfkPayment struct {

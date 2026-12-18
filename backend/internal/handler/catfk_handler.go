@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"strings"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -22,21 +24,35 @@ func (handler *CatfkHandler) Products(c *gin.Context) {
 	response.Success(c, items)
 }
 
+func (handler *CatfkHandler) Quote(c *gin.Context) {
+	var input service.CatfkPurchase
+	if c.ShouldBindJSON(&input) != nil {
+		response.BadRequest(c, "Invalid purchase")
+		return
+	}
+	input.Coupon = strings.TrimSpace(input.Coupon)
+	quote, err := handler.shop.Quote(c.Request.Context(), input)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, quote)
+}
+
 func (handler *CatfkHandler) Create(c *gin.Context) {
 	subject, ok := middleware.GetAuthSubjectFromContext(c)
 	if !ok {
 		response.Unauthorized(c, "User not authenticated")
 		return
 	}
-	var input struct {
-		Key      string `json:"goods_key" binding:"required,max=128"`
-		Quantity int    `json:"quantity" binding:"required,min=1"`
-	}
+	var input service.CatfkPurchase
 	if c.ShouldBindJSON(&input) != nil {
 		response.BadRequest(c, "Invalid product or quantity")
 		return
 	}
-	payment, err := handler.shop.Create(c.Request.Context(), subject.UserID, input.Key, input.Quantity)
+	input.Coupon = strings.TrimSpace(input.Coupon)
+	payment, err := handler.shop.Create(c.Request.Context(), subject.UserID, input)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
