@@ -963,6 +963,7 @@ const adminNavItems = computed((): NavItem[] => {
       hideInSimpleMode: true,
       expandOnly: true,
       children: [
+        { path: '/admin/price-catalog', label: t('priceCatalog.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.globalPriceCatalog },
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
         { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
       ],
