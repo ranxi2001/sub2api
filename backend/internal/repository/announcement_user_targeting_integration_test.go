@@ -58,3 +58,22 @@ func TestUserRepo_ListWithFilters_UserIDs(t *testing.T) {
 	require.EqualValues(t, 3, page.Total, "不传 UserIDs 时不按用户过滤")
 	require.Len(t, users, 3)
 }
+
+func TestAnnouncementRepo_PersistsHeaderVisibility(t *testing.T) {
+	ctx := context.Background()
+	repo := NewAnnouncementRepository(testEntTx(t).Client())
+	a := &service.Announcement{
+		Title: "维护通知", Content: "今晚维护", Status: service.AnnouncementStatusActive,
+		NotifyMode: service.AnnouncementNotifyModeSilent, ShowInHeader: true,
+	}
+	require.NoError(t, repo.Create(ctx, a))
+	got, err := repo.GetByID(ctx, a.ID)
+	require.NoError(t, err)
+	require.True(t, got.ShowInHeader)
+
+	got.ShowInHeader = false
+	require.NoError(t, repo.Update(ctx, got))
+	got, err = repo.GetByID(ctx, a.ID)
+	require.NoError(t, err)
+	require.False(t, got.ShowInHeader)
+}
