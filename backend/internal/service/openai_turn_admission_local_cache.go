@@ -73,9 +73,8 @@ func cloneOpenAITurnAdmissionAccount(account *Account) *Account {
 		proxy := *account.Proxy
 		clone.Proxy = &proxy
 	}
+	clone.preparedMapping = nil
 	clone.modelMappingCache = nil
-	clone.modelMappingCacheReady = false
 	clone.headerOverrideCache = nil
-	clone.headerOverrideCacheReady = false
 	return &clone
 }

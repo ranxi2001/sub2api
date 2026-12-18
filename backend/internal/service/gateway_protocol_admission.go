@@ -186,7 +186,9 @@ func gatewayProtocolAccountFromSnapshotPolicy(ctx context.Context, selected, cur
 	// official provider defaults or passthrough options can bypass a whitelist.
 	scope := *current
 	scope.Credentials = maps.Clone(current.Credentials)
-	scope.modelMappingCacheReady = false
+	scope.preparedMapping = nil
+	scope.modelMappingCache = nil
+	scope.headerOverrideCache = nil
 	id := liveGroup.ID
 	selectionModel := model
 	publicModel := model
@@ -235,7 +237,9 @@ func gatewayProtocolAccountFromSnapshotPolicy(ctx context.Context, selected, cur
 	for _, key := range []string{"openai_connections_managed", "openai_copilot_sdk", "openai_prism_browser", "custom_base_url_enabled"} {
 		delete(view.Extra, key)
 	}
-	view.modelMappingCacheReady = false
+	view.preparedMapping = nil
+	view.modelMappingCache = nil
+	view.headerOverrideCache = nil
 	if enforceScheduling && (!view.IsSchedulableForModelWithContext(ctx, selectionModel) || !view.IsSchedulableForModelWithContext(ctx, model)) {
 		return nil, ErrGatewayProtocolsPending
 	}

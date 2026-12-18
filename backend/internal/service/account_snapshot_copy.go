@@ -1,7 +1,5 @@
 package service
 
-import "maps"
-
 // CopySchedulerSnapshot keeps the decoded master private. Fork candidate
 // filters may update nested credentials/Extra and allowed-model slices, so a
 // plain struct copy is insufficient even after the model-limit COW fix.
@@ -14,13 +12,22 @@ func (a *Account) CopySchedulerSnapshot() Account {
 	for i := range copy.AccountGroups {
 		copy.AccountGroups[i].AllowedModels = append([]string(nil), a.AccountGroups[i].AllowedModels...)
 	}
-	copy.modelMappingCache = maps.Clone(a.modelMappingCache)
-	copy.modelMappingCacheShared = false
-	// Reuse the prepared mapping, but retain the fork's content-signature check
-	// for request-local in-place changes. No JSON decode is repeated on memo hits.
-	copy.modelMappingCacheCredentialsPtr = mapPtr(copy.Credentials)
-	raw, _ := copy.Credentials["model_mapping"].(map[string]any)
-	copy.modelMappingCacheRawPtr = mapPtr(raw)
+	copy.preparedMapping = nil
+	copy.modelMappingCache = nil
+	copy.headerOverrideCache = nil
+	lock := mappingLock(mapPtr(a.Credentials))
+	lock.Lock()
+	cached := a.modelMappingCache
+	lock.Unlock()
+	if cached != nil {
+		snapshot := *cached
+		snapshot.credentials = mapPtr(copy.Credentials)
+		raw, _ := copy.Credentials["model_mapping"].(map[string]any)
+		snapshot.raw = mapPtr(raw)
+		snapshot.length = len(raw)
+		snapshot.signature = modelMappingSignature(raw)
+		copy.modelMappingCache = &snapshot
+	}
 	return copy
 }
 

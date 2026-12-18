@@ -114,7 +114,9 @@ func resolveGatewayAccountTestRoute(ctx context.Context, selected, current *Acco
 	// Resolve on a copy: lazy model caches must not mutate the stored identity.
 	scope := *current
 	scope.Credentials = maps.Clone(current.Credentials)
-	scope.modelMappingCacheReady = false
+	scope.preparedMapping = nil
+	scope.modelMappingCache = nil
+	scope.headerOverrideCache = nil
 	wireModel := scope.GetMappedModel(model)
 	target := strings.TrimSpace(platform)
 	if target == "" {
@@ -158,7 +160,9 @@ func resolveGatewayAccountTestRoute(ctx context.Context, selected, current *Acco
 	// Admission checked the public source key and group policy. Apply its mapping
 	// exactly once, including wildcard aliases, before entering native adapters.
 	view.Credentials["model_mapping"] = map[string]any{wireModel: wireModel}
-	view.modelMappingCacheReady = false
+	view.preparedMapping = nil
+	view.modelMappingCache = nil
+	view.headerOverrideCache = nil
 	// Probes use the site's own key and proxy, never provider plugins or borrowed
 	// credentials. Keep the existing explicit Responses/Chat selection only.
 	view.Extra = map[string]any{
