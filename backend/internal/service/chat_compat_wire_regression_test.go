@@ -4,8 +4,10 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -158,4 +160,166 @@ func TestLegacyResponsesFileIngressAnthropicTokenLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, "1", gjson.GetBytes(upstream.lastBody, "max_tokens").Raw, string(upstream.lastBody))
+}
+
+// chatAnthropicWireForwards are the two entrypoints that send a Chat
+// Completions request to an Anthropic Messages endpoint.
+func chatAnthropicWireForwards() map[string]func(*gin.Context, *httpUpstreamRecorder, []byte) error {
+	return map[string]func(*gin.Context, *httpUpstreamRecorder, []byte) error{
+		"Anthropic gateway": func(c *gin.Context, upstream *httpUpstreamRecorder, body []byte) error {
+			svc := &GatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+			account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "sk-test"}}
+			_, err := svc.ForwardAsChatCompletions(context.Background(), c, account, body, nil)
+			return err
+		},
+		"OpenAI gateway native Messages": func(c *gin.Context, upstream *httpUpstreamRecorder, body []byte) error {
+			svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+			_, err := svc.ForwardAsChatCompletions(context.Background(), c, nativeAnthropicTestAccount(), body, "", "")
+			return err
+		},
+	}
+}
+
+func TestChatAnthropicOutputControlsOnWire(t *testing.T) {
+	const schema = `{"type":"object","properties":{"name":{"type":"string"},"age":{"type":"integer"}},"required":["name","age"],"additionalProperties":false}`
+	body := []byte(`{"model":"claude-opus-4-8","max_tokens":2000,"stream":false,"reasoning_effort":"high","stop":["5"],` +
+		`"response_format":{"type":"json_schema","json_schema":{"name":"person","strict":true,"schema":` + schema + `}},` +
+		`"messages":[{"role":"user","content":"Extract: Alice is 31 years old."}]}`)
+	for name, forward := range chatAnthropicWireForwards() {
+		t.Run(name, func(t *testing.T) {
+			upstream := chatMetaStreamUpstream()
+			c, rec := newAntigravityCompatContext(http.MethodPost, "/v1/chat/completions", body)
+			require.NoError(t, forward(c, upstream, body))
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			sent := upstream.lastBody
+			assert.Equal(t, `["5"]`, gjson.GetBytes(sent, "stop_sequences").Raw, string(sent))
+			assert.JSONEq(t, `{"type":"json_schema","schema":`+schema+`}`, gjson.GetBytes(sent, "output_config.format").Raw, string(sent))
+			// Opus 4.8 returns a 400 for thinking.type=enabled.
+			assert.JSONEq(t, `{"type":"adaptive"}`, gjson.GetBytes(sent, "thinking").Raw, string(sent))
+			assert.Equal(t, "high", gjson.GetBytes(sent, "output_config.effort").String(), string(sent))
+			assert.Equal(t, "2000", gjson.GetBytes(sent, "max_tokens").Raw, string(sent))
+		})
+	}
+}
+
+func TestChatAnthropicUpstreamErrorType(t *testing.T) {
+	body := []byte(`{"model":"claude-opus-4-8","max_tokens":16,"stream":false,"messages":[{"role":"user","content":"hi"}]}`)
+	const upstreamError = `{"type":"error","error":{"type":"invalid_request_error","message":"\"thinking.type.enabled\" is not supported for this model."}}`
+	for name, forward := range chatAnthropicWireForwards() {
+		t.Run(name, func(t *testing.T) {
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(upstreamError)),
+			}}
+			c, rec := newAntigravityCompatContext(http.MethodPost, "/v1/chat/completions", body)
+			require.Error(t, forward(c, upstream, body))
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			assert.Equal(t, "invalid_request_error", gjson.GetBytes(rec.Body.Bytes(), "error.type").String(), rec.Body.String())
+			assert.Contains(t, gjson.GetBytes(rec.Body.Bytes(), "error.message").String(), "thinking.type.enabled")
+		})
+	}
+
+	t.Run("parameter error after queue heartbeat", func(t *testing.T) {
+		request := []byte(`{"model":"claude-opus-4-8","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+		upstream := &httpUpstreamRecorder{resp: &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(upstreamError)),
+		}}
+		c, rec := newAntigravityCompatContext(http.MethodPost, "/v1/chat/completions", request)
+		c.Header("Content-Type", "text/event-stream")
+		_, err := c.Writer.WriteString(": ping\n\n")
+		require.NoError(t, err)
+		c.Writer.Flush()
+		require.Error(t, chatAnthropicWireForwards()["Anthropic gateway"](c, upstream, request))
+		require.Equal(t, http.StatusOK, rec.Code)
+		data, ok := strings.CutPrefix(rec.Body.String(), ": ping\n\ndata: ")
+		require.True(t, ok, rec.Body.String())
+		require.True(t, gjson.Valid(data), data)
+		require.Equal(t, "invalid_request_error", gjson.Get(data, "error.type").String())
+		require.Contains(t, gjson.Get(data, "error.message").String(), "thinking.type.enabled")
+	})
+
+	t.Run("upstream-side status stays server_error", func(t *testing.T) {
+		upstream := &httpUpstreamRecorder{resp: &http.Response{
+			StatusCode: http.StatusGone,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"type":"error","error":{"type":"gone","message":"endpoint moved"}}`)),
+		}}
+		c, rec := newAntigravityCompatContext(http.MethodPost, "/v1/chat/completions", body)
+		require.Error(t, chatAnthropicWireForwards()["Anthropic gateway"](c, upstream, body))
+		require.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+		assert.Equal(t, "server_error", gjson.GetBytes(rec.Body.Bytes(), "error.type").String(), rec.Body.String())
+	})
+}
+
+func TestChatAnthropicStopSequenceFinish(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/anthropic_empty_max_tokens/sonnet55_hi.sse")
+	require.NoError(t, err)
+	sse := strings.Replace(string(fixture), `"stop_reason":"max_tokens","stop_sequence":null`, `"stop_reason":"stop_sequence","stop_sequence":"5"`, 1)
+	for name, forward := range chatAnthropicWireForwards() {
+		for _, stream := range []bool{false, true} {
+			for _, first := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/stream=%t/first=%t", name, stream, first), func(t *testing.T) {
+					events := sse
+					if first {
+						events = strings.Replace(events, `"output_tokens":1,"output_tokens_details"`, `"output_tokens":0,"output_tokens_details"`, 1)
+					} else {
+						events = strings.Replace(events, "event: content_block_stop", "event: content_block_delta\ndata: "+`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"1 2 3 4 "}}`+"\n\nevent: content_block_stop", 1)
+					}
+					upstream := chatMetaStreamUpstream()
+					upstream.resp.Body = io.NopCloser(strings.NewReader(events))
+					body := []byte(fmt.Sprintf(`{"model":"claude-sonnet-5-5","max_tokens":200,"stop":["5"],"stream":%t,"messages":[{"role":"user","content":"Count from 1 to 10 separated by spaces, nothing else."}]}`, stream))
+					c, rec := newAntigravityCompatContext(http.MethodPost, "/v1/chat/completions", body)
+					err := forward(c, upstream, body)
+					out := rec.Body.String()
+					require.Equal(t, `["5"]`, gjson.GetBytes(upstream.lastBody, "stop_sequences").Raw)
+					require.NoError(t, err, "status=%d, done=%v", rec.Code, strings.Contains(out, "[DONE]"))
+					require.Equal(t, http.StatusOK, rec.Code)
+					if first {
+						require.Contains(t, out, `"completion_tokens":0`, "final zero overrides the initial estimate")
+					}
+					if stream {
+						require.Contains(t, out, `"finish_reason":"stop"`)
+						require.True(t, strings.HasSuffix(out, "data: [DONE]\n\n"))
+						if !first {
+							require.Contains(t, out, `"content":"1 2 3 4 "`)
+						}
+					} else {
+						require.Equal(t, "stop", gjson.Get(out, "choices.0.finish_reason").String())
+						if first {
+							require.Equal(t, "null", gjson.Get(out, "choices.0.message.content").Raw)
+						} else {
+							require.Equal(t, "1 2 3 4 ", gjson.Get(out, "choices.0.message.content").String())
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestChatAnthropicInvalidEmptyStop(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/anthropic_empty_max_tokens/sonnet55_hi.sse")
+	require.NoError(t, err)
+	sse := strings.Replace(string(fixture), `"stop_reason":"max_tokens","stop_sequence":null`, `"stop_reason":"stop_sequence","stop_sequence":"5"`, 1)
+	for _, tc := range []struct{ name, stop, events string }{
+		{"no stop requested", "null", sse},
+		{"different stop", `["55"]`, sse},
+		{"missing match", `"5"`, strings.Replace(sse, `"stop_sequence":"5"`, `"stop_sequence":null`, 1)},
+		{"empty end turn", `["5"]`, strings.Replace(string(fixture), `"stop_reason":"max_tokens"`, `"stop_reason":"end_turn"`, 1)},
+		{"truncated stream", `["5"]`, strings.Split(sse, "event: message_stop")[0]},
+		{"missing final usage", `["5"]`, strings.Replace(sse, `,"output_tokens":1,"output_tokens_details"`, `,"output_tokens_details"`, 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(fmt.Sprintf(`{"model":"claude-sonnet-5-5","stop":%s,"messages":[{"role":"user","content":"hi"}]}`, tc.stop))
+			upstream := chatMetaStreamUpstream()
+			upstream.resp.Body = io.NopCloser(strings.NewReader(tc.events))
+			c, rec := newAntigravityCompatContext(http.MethodPost, "/v1/chat/completions", body)
+			err := chatAnthropicWireForwards()["Anthropic gateway"](c, upstream, body)
+			require.Error(t, err)
+			require.Equal(t, http.StatusBadGateway, rec.Code)
+		})
+	}
 }

@@ -21,6 +21,8 @@
         </div>
       </div>
 
+      <AnnouncementTicker v-if="user" @open="announcementBell?.openDetail($event)" />
+
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
       <div class="flex shrink-0 items-center gap-1 sm:gap-3">
         <!-- Public data shortcut: keep this discoverable without adding another
@@ -36,7 +38,7 @@
         <NewFeatureBadge v-if="authStore.isAdmin" class="hidden sm:inline-flex" :notice-id="NEW_FEATURE_NOTICES.publicTransit" :user-id="authStore.user?.id" />
 
         <!-- Announcement Bell -->
-        <AnnouncementBell v-if="user" />
+        <AnnouncementBell v-if="user" ref="announcementBell" />
 
         <!-- Docs Link -->
         <a
@@ -297,6 +299,7 @@ import { useAdminSettingsStore } from '@/stores/adminSettings'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
+import AnnouncementTicker from '@/components/common/AnnouncementTicker.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
@@ -317,6 +320,7 @@ const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard } = useClipboard()
 
+const announcementBell = ref<InstanceType<typeof AnnouncementBell> | null>(null)
 const dropdownOpen = ref(false)
 // Share the dashboard and billing snapshot so opening the menu never starts a ranking query.
 const { stats: customerSummary, refresh: refreshCustomerSummary } = useCustomerSummary()

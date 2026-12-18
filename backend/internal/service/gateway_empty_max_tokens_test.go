@@ -67,7 +67,7 @@ func TestAnthropicCompatStream_EmptyMaxTokensValidation(t *testing.T) {
 			st := newAnthropicCompatStream(nil, c, resp, "test", "")
 			defer st.stop()
 			if tc.messagesPolicy {
-				st.allowEmptyMaxTokens = false // Native Messages leaves this constructor option unset.
+				st.allowValidatedEmpty = false // Native Messages leaves this constructor option unset.
 			}
 			for {
 				event, payload, ok := st.nextEvent()

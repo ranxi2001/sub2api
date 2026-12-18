@@ -24,6 +24,7 @@ const props = withDefaults(defineProps<{
 
 const icons = {
   // Capture & Operations
+  megaphone: 'M4 8h4l11-4v15L8 15H4a2 2 0 01-2-2v-3a2 2 0 012-2zM8 8v7m-4 0 2 6h3l-1-6m14-6v5',
   requestCapture: 'M12 3v10m-3-3 3 3 3-3M7 6H5a2 2 0 00-2 2v11a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-2M3 15h5l2 3h4l2-3h5',
   monitorPulse: 'M8 21h8m-4-4v4M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2zM6 10h3l2-4 2 8 2-4h3',
   userCog: 'M12 7a3 3 0 11-6 0 3 3 0 016 0zM11 13H9a6 6 0 00-6 6v1h7m7-10 1 2 2-.1 1.5 2.6-1.1 1.5 1.1 1.5-1.5 2.6-2-.1-1 2h-3l-1-2-2 .1-1.5-2.6 1.1-1.5-1.1-1.5 1.5-2.6 2 .1 1-2h3zm.5 6a2 2 0 11-4 0 2 2 0 014 0z',
