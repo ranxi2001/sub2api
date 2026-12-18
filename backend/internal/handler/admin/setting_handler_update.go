@@ -387,6 +387,8 @@ type UpdateSettingsRequest struct {
 
 	// Available Channels feature switch (user-facing)
 	AvailableChannelsEnabled *bool `json:"available_channels_enabled"`
+	PublicTransitEnabled     *bool `json:"public_transit_enabled"`
+	PublicTransitPageEnabled *bool `json:"public_transit_page_enabled"`
 
 	// Pelican showcase switch + gallery limits (user-facing)
 	PelicanShowcaseEnabled *bool                          `json:"pelican_showcase_enabled"`
@@ -2542,6 +2544,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.SubscriptionEnabled
 		}(),
+		PublicTransitEnabled: func() bool {
+			if req.PublicTransitEnabled != nil {
+				return *req.PublicTransitEnabled
+			}
+			return previousSettings.PublicTransitEnabled
+		}(),
+		PublicTransitPageEnabled: func() bool {
+			if req.PublicTransitPageEnabled != nil {
+				return *req.PublicTransitPageEnabled
+			}
+			return previousSettings.PublicTransitPageEnabled
+		}(),
 		ModelPlazaEnabled: func() bool {
 			if req.ModelPlazaEnabled != nil {
 				return *req.ModelPlazaEnabled
@@ -3073,6 +3087,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SubscriptionEnabled:              updatedSettings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:          updatedSettings.APIKeyMultiGroupEnabled,
 		APIKeyGroupQualityRoutingEnabled: updatedSettings.APIKeyGroupQualityRoutingEnabled,
+		PublicTransitEnabled:             updatedSettings.PublicTransitEnabled,
+		PublicTransitPageEnabled:         updatedSettings.PublicTransitPageEnabled,
 
 		ModelPlazaEnabled:       updatedSettings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:   updatedSettings.ModelPlazaRequireAuth,

@@ -1,3 +1,4 @@
+import publicTransit from './publicTransit'
 import subsiteAdmin from './subsiteAdmin'
 import companySites from './companySites'
 import teams from './teams'
@@ -258,7 +259,7 @@ export default {
     scope_required: '启用前至少选择一项权限。', parent_origin_required: '内嵌应用必须设置至少一个允许的父来源。',
     scopes: { profile: '读取用户标识与昵称', email: '读取邮箱', 'balance:read': '查询余额或订阅', 'usage:read': '查询应用消费', 'models:read': '查看模型', 'inference:invoke': '调用模型', offline_access: '离线刷新授权' }
   },
-  ...landing,
+  ...landing, ...publicTransit,
   ...common,
   ...dashboard,
   ...channelMonitorV2,

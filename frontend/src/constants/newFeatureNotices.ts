@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
   announcementHeader: 'announcement-header-ticker-v1',
+  publicTransit: 'public-transit-v1',
   codexVideoReadBridge: 'codex-video-read-bridge-v1',
   codexVideoReadAudio: 'codex-video-read-audio-v1',
   usageDiscountPreview: 'usage-discount-preview-20261214',
