@@ -254,7 +254,7 @@ export default {
         codexImageGenerationBridge: 'Codex 图片生成桥接',
         codexImageGenerationBridgeHint: '开启后，OpenAI 分组仅会为非 Responses Lite 的 Codex /responses 文本请求自动注入 hosted image_generation 工具。桥接不会为 Responses Lite 注入工具；本地 image_gen 的处理由客户端和账号策略决定。仅在路由账号支持图片生成时开启。',
         codexVideoReadBridge: 'Codex 视频读取桥接',
-        codexVideoReadBridgeHint: '为直连 OpenAI OAuth 账号设置非流式 video_read 桥接。账号设置优先。原声需在各账号单独开启并实测。混合分组上传到 /v1/files 时，请将请求头 X-Sub2API-Video-Backend 设为 codex。',
+        codexVideoReadBridgeHint: '控制 OpenAI 分组的 /v1/files 内存 MP4 暂存与非流式 /v1/responses video_read 桥接。直连 OAuth 遵循渠道／全局策略；API Key 账号需在账号级显式开启，账号设置优先。原声需在各 OAuth 账号单独开启并实测。混合分组上传到 /v1/files 时，请将请求头 X-Sub2API-Video-Backend 设为 codex。',
         codexVideoReadBridgeInherit: '跟随全局',
         codexVideoReadBridgeEnabled: '启用',
         codexVideoReadBridgeDisabled: '禁用',

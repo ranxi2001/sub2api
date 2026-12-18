@@ -20,7 +20,7 @@
           />
         </div>
         <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-          {{ t(prefix + (scope === 'channel' ? 'codexVideoReadBridgeHint' : 'codexVideoReadBridgeDesc')) }}
+          {{ t(prefix + (apiKey ? 'codexVideoReadBridgeApiKeyDesc' : scope === 'channel' ? 'codexVideoReadBridgeHint' : 'codexVideoReadBridgeDesc')) }}
         </p>
       </div>
       <div class="w-44 shrink-0">
@@ -33,7 +33,7 @@
         />
       </div>
     </div>
-    <template v-if="scope !== 'channel'">
+    <template v-if="scope !== 'channel' && !apiKey">
       <div class="flex items-center justify-between gap-4">
         <div>
           <div class="flex flex-wrap items-center gap-2">
@@ -84,6 +84,7 @@ import type { VideoReadMode } from '@/utils/codexVideoRead'
 const props = defineProps<{
   scope: 'create' | 'edit' | 'bulk' | 'channel'
   userId?: number | null
+  apiKey?: boolean
 }>()
 const mode = defineModel<VideoReadMode>('mode', { required: true })
 const audio = defineModel<boolean>('audio', { default: false })
@@ -91,11 +92,16 @@ const applyBridge = defineModel<boolean>('applyBridge', { default: false })
 const applyAudio = defineModel<boolean>('applyAudio', { default: false })
 const { t } = useI18n()
 const prefix = computed(() => props.scope === 'channel' ? 'admin.channels.form.' : 'admin.accounts.openai.')
-const options = computed(() => [
-  { value: 'inherit', label: t(prefix.value + 'codexVideoReadBridgeInherit') },
-  { value: 'enabled', label: t(prefix.value + 'codexVideoReadBridgeEnabled') },
-  { value: 'disabled', label: t(prefix.value + 'codexVideoReadBridgeDisabled') },
-])
+const options = computed(() => props.apiKey
+  ? [
+      { value: 'disabled', label: t(prefix.value + 'codexVideoReadBridgeDisabled') },
+      { value: 'enabled', label: t(prefix.value + 'codexVideoReadBridgeEnabled') },
+    ]
+  : [
+      { value: 'inherit', label: t(prefix.value + 'codexVideoReadBridgeInherit') },
+      { value: 'enabled', label: t(prefix.value + 'codexVideoReadBridgeEnabled') },
+      { value: 'disabled', label: t(prefix.value + 'codexVideoReadBridgeDisabled') },
+    ])
 const summary = computed(() => {
   const bulk = props.scope === 'bulk'
   const bridge = bulk && !applyBridge.value ? t('admin.accounts.openai.codexVideoReadBridgeUnchanged')

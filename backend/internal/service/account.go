@@ -135,7 +135,7 @@ const (
 	// entitlement probe was forbidden. Video status lookups intentionally do not
 	// require this capability so already-submitted requests remain queryable.
 	OpenAIEndpointCapabilityGrokMediaGeneration OpenAIEndpointCapability = "grok_media_generation"
-	// OpenAIEndpointCapabilityCodexVideoRead is limited to direct, non-passthrough OpenAI OAuth.
+	// OpenAIEndpointCapabilityCodexVideoRead covers direct OpenAI OAuth and explicitly enabled API Key routes.
 	OpenAIEndpointCapabilityCodexVideoRead OpenAIEndpointCapability = "codex_video_read"
 	// OpenAIEndpointCapabilityResponses 表示上游确实提供 /v1/responses 端点。
 	// 与其他能力不同：支持状态来自 accounts.extra 的自动探测标记
@@ -2404,16 +2404,32 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			!a.IsOpenAIPersonalAccessToken() &&
 			!a.IsOpenAIAgentIdentity()
 	case OpenAIEndpointCapabilityCodexVideoRead:
-		if a.Platform != PlatformOpenAI ||
-			a.Type != AccountTypeOAuth ||
-			a.IsOpenAIPersonalAccessToken() ||
-			a.IsOpenAIAgentIdentity() ||
-			a.IsOpenAIPassthroughEnabled() ||
-			a.IsShadow() ||
-			strings.TrimSpace(a.GetChatGPTAccountID()) == "" {
+		if a.Platform != PlatformOpenAI || a.IsShadow() {
 			return false
 		}
-		if override := a.CodexVideoReadBridgeOverride(); override != nil && !*override {
+		switch a.Type {
+		case AccountTypeOAuth:
+			if a.IsOpenAIPersonalAccessToken() ||
+				a.IsOpenAIAgentIdentity() ||
+				a.IsOpenAIPassthroughEnabled() ||
+				strings.TrimSpace(a.GetChatGPTAccountID()) == "" {
+				return false
+			}
+			if override := a.CodexVideoReadBridgeOverride(); override != nil && !*override {
+				return false
+			}
+		case AccountTypeAPIKey:
+			// API Key 账号的上游可能是普通 OpenAI 兼容网关而非 OAuth 桥接上游，
+			// 必须由管理员在账号级显式开启 codex_video_read_bridge=true 才参与调度，
+			// 且上游必须支持 Responses API。
+			override := a.CodexVideoReadBridgeOverride()
+			if override == nil || !*override {
+				return false
+			}
+			if !openai_compat.ShouldUseResponsesAPI(a.Extra) {
+				return false
+			}
+		default:
 			return false
 		}
 		capability = OpenAIEndpointCapabilityChatCompletions

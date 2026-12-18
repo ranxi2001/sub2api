@@ -1255,6 +1255,7 @@
       <CodexVideoReadSettings
         v-if="showVideoSettings"
         :user-id="authStore.user?.id"
+        :api-key="allOpenAIAPIKey"
         v-model:mode="videoMode"
         v-model:audio="videoAudio"
         v-model:apply-bridge="applyVideoBridge"
@@ -1881,6 +1882,15 @@ const allOpenAIAPIKey = computed(() => {
   )
 })
 
+const allOpenAIVideoReadCapable = computed(() => {
+  return (
+    targetSelectedPlatforms.value.length === 1 &&
+    targetSelectedPlatforms.value[0] === 'openai' &&
+    targetSelectedTypes.value.length > 0 &&
+    targetSelectedTypes.value.every(t => t === 'oauth' || t === 'apikey')
+  )
+})
+
 // 上游倍率自动探测已放宽到全部 API-key 平台：只要求所选类型全为 apikey，
 // 平台不限（sub2api 上游即可应答 /v1/sub2api/billing）。
 const allBillingProbeCapable = computed(() => {
@@ -2060,9 +2070,12 @@ const videoMode = ref<VideoReadMode>('inherit')
 const videoAudio = ref(false)
 const applyVideoBridge = ref(false)
 const applyVideoAudio = ref(false)
-const showVideoSettings = computed(() => allOpenAIOAuthOnly.value && props.directVideoEligible
+const showVideoSettings = computed(() => (allOpenAIOAuthOnly.value && props.directVideoEligible
   && !(enableOpenAIPassthrough.value && openaiPassthroughEnabled.value)
-  && !(enableExcelBPS.value && excelBPSEnabled.value))
+  && !(enableExcelBPS.value && excelBPSEnabled.value)) || allOpenAIAPIKey.value)
+watch(allOpenAIAPIKey, (isAPIKeyOnly) => {
+  if (isAPIKeyOnly && videoMode.value === 'inherit') videoMode.value = 'disabled'
+})
 
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const enableCodexFingerprintMode = ref(false)
@@ -2514,7 +2527,13 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
   }
 
   if (showVideoSettings.value) {
-    if (applyVideoBridge.value) writeVideoReadMode(ensureExtra(), videoMode.value, true)
+    if (applyVideoBridge.value) {
+      if (allOpenAIAPIKey.value && videoMode.value === 'disabled') {
+        writeVideoReadMode(ensureExtra(), 'inherit', true)
+      } else {
+        writeVideoReadMode(ensureExtra(), videoMode.value, true)
+      }
+    }
     if (applyVideoAudio.value) ensureExtra().codex_video_read_audio = videoAudio.value
   }
 
@@ -2893,7 +2912,7 @@ watch(
       enableCodexCLIOnlyAppServer.value = false
       applyVideoBridge.value = false
       applyVideoAudio.value = false
-      videoMode.value = 'inherit'
+      videoMode.value = allOpenAIAPIKey.value ? 'disabled' : 'inherit'
       videoAudio.value = false
       enableCodexFingerprintMode.value = false
       codexFingerprintMode.value = 'off'

@@ -4027,6 +4027,7 @@
       <CodexVideoReadSettings
         v-if="showVideoSettings"
         :user-id="authStore.user?.id"
+        :api-key="form.type === 'apikey'"
         v-model:mode="videoMode"
         v-model:audio="videoAudio"
         scope="create"
@@ -5432,8 +5433,9 @@ const codexCLIOnlyAppServerEnabled = ref(false)
 const codexRequestCompressionEnabled = ref(false)
 const videoMode = ref<VideoReadMode>('inherit')
 const videoAudio = ref(false)
-const showVideoSettings = computed(() => form.platform === 'openai' && form.type === 'oauth'
-  && !isOpenAIBPSOAuth.value && !openaiPassthroughEnabled.value)
+const showVideoSettings = computed(() => form.platform === 'openai' && (
+  form.type === 'apikey' || (form.type === 'oauth' && !isOpenAIBPSOAuth.value && !openaiPassthroughEnabled.value)
+))
 
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
@@ -6030,6 +6032,9 @@ watch(
       codexCLIOnlyEnabled.value = false
       codexCLIOnlyAppServerEnabled.value = false
       codexRequestCompressionEnabled.value = false
+      videoMode.value = category === 'apikey' && platform === 'openai' ? 'disabled' : 'inherit'
+      videoAudio.value = false
+    } else if (platform === 'openai') {
       videoMode.value = 'inherit'
       videoAudio.value = false
     }
@@ -6745,7 +6750,8 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
     delete extra.codex_request_compression
   }
   if (showVideoSettings.value) {
-    writeVideoReadMode(extra, videoMode.value)
+    if (form.type === 'apikey' && videoMode.value === 'disabled') writeVideoReadMode(extra, 'inherit')
+    else writeVideoReadMode(extra, videoMode.value)
     if (videoAudio.value) extra.codex_video_read_audio = true
   }
   // 收敛是显式 opt-in：off 即默认值，不落键；device/session/full 必须显式写入，

@@ -1176,6 +1176,7 @@ export default {
         codexImageToolBadgeBlock: 'Client image tools stripped',
         codexVideoReadBridge: 'Codex video bridge',
         codexVideoReadBridgeDesc: 'Direct OpenAI OAuth accounts require a chatgpt_account_id. Non-streaming video_read requests stage the MP4 and upload it upstream. Account settings take priority over channel and global settings.',
+        codexVideoReadBridgeApiKeyDesc: 'Controls upstream /v1/files staging and non-streaming /v1/responses video_read relay for OpenAI API Key accounts. The upstream must support video_read. API Key accounts stay disabled unless explicitly enabled here.',
         codexVideoReadBridgeInherit: 'Use channel or global',
         codexVideoReadBridgeEnabled: 'Enable',
         codexVideoReadBridgeDisabled: 'Disable',
