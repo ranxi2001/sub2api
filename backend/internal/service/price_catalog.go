@@ -40,12 +40,12 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 	}
 	c := catalogCard{LiteLLMModelPricing: *p, Source: source, ImageOnly: p.TokenPricingAbsent, ExplicitWrite: p.CacheCreationInputTokenCostExplicit, Domestic: p.domesticLedgerModel, OverrideInput: p.priceOverrides.input, OverrideOutput: p.priceOverrides.output, OverrideRead: p.priceOverrides.cacheRead, Managed: p.managedTokenRates}
 	// Only the exported representation participates in comparisons and persistence.
-	c.LiteLLMModelPricing.catalogSource = ""
-	c.LiteLLMModelPricing.managedTokenRates = false
-	c.LiteLLMModelPricing.domesticLedgerModel = ""
-	c.LiteLLMModelPricing.priceOverrides = tokenPriceOverrides{}
-	c.LiteLLMModelPricing.TokenPricingAbsent = false
-	c.LiteLLMModelPricing.CacheCreationInputTokenCostExplicit = false
+	c.catalogSource = ""
+	c.managedTokenRates = false
+	c.domesticLedgerModel = ""
+	c.priceOverrides = tokenPriceOverrides{}
+	c.TokenPricingAbsent = false
+	c.CacheCreationInputTokenCostExplicit = false
 	return c
 }
 func (c catalogCard) price() *LiteLLMModelPricing {
@@ -82,30 +82,31 @@ func (s *PricingService) installFilePricesLocked(data map[string]*LiteLLMModelPr
 }
 
 type catalogState struct {
-	Revision    int64         `json:"revision"`
-	URL         string        `json:"url"`
-	Minutes     int           `json:"minutes"`
-	Active      catalogLayers `json:"-"`
-	Manual      catalogCards  `json:"-"`
-	Pending     catalogCards  `json:"-"`
-	Hash        string        `json:"hash"`
-	PendingHash string        `json:"pending_hash"`
-	Checked     *time.Time    `json:"checked_at"`
-	Applied     *time.Time    `json:"applied_at"`
-	Result      string        `json:"result"`
+	References  []catalogReference `json:"-"`
+	Revision    int64              `json:"revision"`
+	URL         string             `json:"url"`
+	Minutes     int                `json:"minutes"`
+	Active      catalogLayers      `json:"-"`
+	Manual      catalogCards       `json:"-"`
+	Pending     catalogCards       `json:"-"`
+	Hash        string             `json:"hash"`
+	PendingHash string             `json:"pending_hash"`
+	Checked     *time.Time         `json:"checked_at"`
+	Applied     *time.Time         `json:"applied_at"`
+	Result      string             `json:"result"`
 }
 
 func (s *PricingService) readPriceCatalog(ctx context.Context) (*catalogState, error) {
 	var st catalogState
-	var active, manual, pending []byte
-	err := s.catalog.db.QueryRowContext(ctx, `SELECT revision,source_url,check_minutes,active,manual,pending,active_hash,pending_hash,checked_at,applied_at,check_result FROM global_price_catalog WHERE id=1`).Scan(&st.Revision, &st.URL, &st.Minutes, &active, &manual, &pending, &st.Hash, &st.PendingHash, &st.Checked, &st.Applied, &st.Result)
+	var active, manual, pending, refs []byte
+	err := s.catalog.db.QueryRowContext(ctx, `SELECT revision,source_url,check_minutes,active,manual,pending,active_hash,pending_hash,checked_at,applied_at,check_result,review_sources FROM global_price_catalog WHERE id=1`).Scan(&st.Revision, &st.URL, &st.Minutes, &active, &manual, &pending, &st.Hash, &st.PendingHash, &st.Checked, &st.Applied, &st.Result, &refs)
 	if err != nil {
 		return nil, err
 	}
 	for _, part := range []struct {
 		body   []byte
 		target any
-	}{{active, &st.Active}, {manual, &st.Manual}, {pending, &st.Pending}} {
+	}{{active, &st.Active}, {manual, &st.Manual}, {pending, &st.Pending}, {refs, &st.References}} {
 		if len(part.body) > 0 {
 			if err = json.Unmarshal(part.body, part.target); err != nil {
 				return nil, err
@@ -228,6 +229,10 @@ func (s *PricingService) savePriceCatalog(ctx context.Context, st *catalogState,
 	if err != nil {
 		return err
 	}
+	refs, err := json.Marshal(st.References)
+	if err != nil {
+		return err
+	}
 	audit, err := json.Marshal(changes)
 	if err != nil {
 		return err
@@ -238,7 +243,7 @@ func (s *PricingService) savePriceCatalog(ctx context.Context, st *catalogState,
 	}
 	defer func() { _ = tx.Rollback() }()
 	var newRev int64
-	err = tx.QueryRowContext(ctx, `UPDATE global_price_catalog SET revision=revision+1,source_url=$2,check_minutes=$3,active=$4,manual=$5,pending=$6,active_hash=$7,pending_hash=$8,checked_at=$9,applied_at=$10,check_result=$11 WHERE id=1 AND revision=$1 RETURNING revision`, st.Revision, st.URL, st.Minutes, string(active), string(manual), string(pending), st.Hash, st.PendingHash, st.Checked, st.Applied, st.Result).Scan(&newRev)
+	err = tx.QueryRowContext(ctx, `UPDATE global_price_catalog SET revision=revision+1,source_url=$2,check_minutes=$3,active=$4,manual=$5,pending=$6,active_hash=$7,pending_hash=$8,checked_at=$9,applied_at=$10,check_result=$11,review_sources=$12 WHERE id=1 AND revision=$1 RETURNING revision`, st.Revision, st.URL, st.Minutes, string(active), string(manual), string(pending), st.Hash, st.PendingHash, st.Checked, st.Applied, st.Result, string(refs)).Scan(&newRev)
 	if errors.Is(err, sql.ErrNoRows) {
 		return staleCatalog()
 	}
@@ -297,6 +302,7 @@ func (s *PricingService) ConfigurePriceCatalog(ctx context.Context, revision, ac
 	before := map[string]any{"url": st.URL, "minutes": st.Minutes}
 	if st.URL != u {
 		st.Pending = nil
+		st.References = nil
 		st.PendingHash = ""
 		st.Checked = nil
 		st.Result = ""
@@ -322,9 +328,7 @@ func (s *PricingService) CheckPriceCatalog(ctx context.Context, revision, actor 
 		return invalidCatalog("Choose a price source first.")
 	}
 	st.URL = u
-	client, ok := s.remoteClient.(interface {
-		FetchCatalogJSON(context.Context, string) ([]byte, error)
-	})
+	client, ok := s.remoteClient.(catalogReader)
 	if !ok {
 		return invalidCatalog("Price source client unavailable.")
 	}
@@ -347,16 +351,18 @@ func (s *PricingService) CheckPriceCatalog(ctx context.Context, revision, actor 
 			}
 		}
 	} else {
-		err = fmt.Errorf("Price source request failed: %s", catalogFetchReason(err))
+		err = fmt.Errorf("price source request failed: %s", catalogFetchReason(err))
 	}
 	now := time.Now().UTC()
 	st.Checked = &now
 	st.Pending = nil
+	st.References = nil
 	st.PendingHash = ""
 	if err != nil {
 		st.Result = err.Error()
 	} else {
 		st.Pending = cards
+		st.References = fetchCatalogReferences(ctx, client, u, st.changes())
 		st.PendingHash = fmt.Sprintf("%x", sha256.Sum256(body))
 		st.Result = fmt.Sprintf("OK · %d models · %d unsupported", len(cards), len(ignored))
 	}
@@ -466,11 +472,13 @@ func (b *BillingService) catalogFallback(name string) (catalogCard, bool) {
 }
 
 type catalogChange struct {
-	Model    string       `json:"model"`
-	Kind     string       `json:"kind"`
-	Conflict bool         `json:"conflict"`
-	Before   *catalogCard `json:"before"`
-	After    *catalogCard `json:"after"`
+	Verification string            `json:"verification"`
+	Evidence     []catalogEvidence `json:"evidence"`
+	Model        string            `json:"model"`
+	Kind         string            `json:"kind"`
+	Conflict     bool              `json:"conflict"`
+	Before       *catalogCard      `json:"before"`
+	After        *catalogCard      `json:"after"`
 }
 
 func (st *catalogState) changes() []catalogChange {
@@ -486,23 +494,26 @@ func (st *catalogState) changes() []catalogChange {
 		if !ok {
 			kind = "added"
 		}
-		if ok && samePrice(before, next) {
+		if ok && samePrice(before, next) && (!manual || samePrice(st.Active.Synced[n], next)) {
 			continue
 		}
-		out = append(out, catalogChange{n, kind, manual, optionalCard(before, ok), &next})
+		out = append(out, catalogChange{Model: n, Kind: kind, Conflict: manual, Before: optionalCard(before, ok), After: &next})
 	}
 	for n := range st.Active.Synced {
 		if _, ok := st.Pending[n]; ok {
 			continue
 		}
 		_, manual := st.Manual[n]
-		out = append(out, catalogChange{n, "removed", manual, cardAt(current, n), cardAt(st.Active.Base, n)})
+		out = append(out, catalogChange{Model: n, Kind: "removed", Conflict: manual, Before: cardAt(current, n), After: cardAt(st.Active.Base, n)})
+	}
+	for i := range out {
+		st.checkChange(&out[i])
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
 	return out
 }
 func samePrice(a, b catalogCard) bool { a.Source = b.Source; return reflect.DeepEqual(a, b) }
-func (s *PricingService) ApplyPriceCatalog(ctx context.Context, revision, actor int64, hash string, replace []string) error {
+func (s *PricingService) ApplyPriceCatalog(ctx context.Context, revision, actor int64, hash string, replace, reviewed []string) error {
 	st, err := s.editableCatalog(ctx, revision)
 	if err != nil {
 		return err
@@ -511,9 +522,17 @@ func (s *PricingService) ApplyPriceCatalog(ctx context.Context, revision, actor 
 		return staleCatalog()
 	}
 	changes := st.changes()
+	next, err := st.reviewedPrices(changes, reviewed)
+	if err != nil {
+		return err
+	}
+	overrides := map[string]bool{}
+	for _, n := range reviewed {
+		overrides[n] = true
+	}
 	allowed := map[string]bool{}
 	for _, d := range changes {
-		if d.Conflict {
+		if d.Conflict && (d.Verification == "matched" || overrides[d.Model]) {
 			allowed[d.Model] = true
 		}
 	}
@@ -523,13 +542,26 @@ func (s *PricingService) ApplyPriceCatalog(ctx context.Context, revision, actor 
 		}
 		delete(st.Manual, n)
 	}
-	st.Active.Synced = st.Pending
-	st.Hash = st.PendingHash
+	st.Active.Synced = next
+	st.Hash, err = catalogDigest(next)
+	if err != nil {
+		return err
+	}
+	refs := st.referenceStatus()
 	st.Pending = nil
+	st.References = nil
 	st.PendingHash = ""
 	now := time.Now().UTC()
 	st.Applied = &now
-	return s.savePriceCatalog(ctx, st, actor, "apply", map[string]any{"hash": hash, "source_changes": changes, "released_manual": replace})
+	return s.savePriceCatalog(ctx, st, actor, "apply", map[string]any{"hash": hash, "source_changes": changes, "released_manual": replace, "approved_exceptions": reviewed, "reference_sources": refs, "active_hash": st.Hash})
+}
+
+func (st *catalogState) referenceStatus() []catalogReference {
+	refs := slices.Clone(st.References)
+	for i := range refs {
+		refs[i].Prices = nil
+	}
+	return refs
 }
 
 type catalogRow struct {
@@ -565,5 +597,5 @@ func (s *PricingService) PriceCatalog(ctx context.Context, billing *BillingServi
 		rows = append(rows, catalogRow{n, c})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Model < rows[j].Model })
-	return map[string]any{"status": st, "managed": managed, "rows": rows, "changes": st.changes()}, nil
+	return map[string]any{"status": st, "reference_sources": st.referenceStatus(), "reference_urls": defaultCatalogReferences(st.URL), "managed": managed, "rows": rows, "changes": st.changes()}, nil
 }

@@ -17,6 +17,8 @@ export interface PriceRow extends PriceCard {
 export interface CatalogChange {
   model: string
   kind: 'added' | 'changed' | 'removed'
+  verification: 'matched' | 'different' | 'unverified'
+  evidence: { url: string; status: string; price: PriceCard | null }[]
   conflict: boolean
   before: PriceCard | null
   after: PriceCard | null
@@ -32,6 +34,8 @@ export interface CatalogStatus {
   result: string
 }
 export interface PriceCatalog {
+  reference_urls: string[]
+  reference_sources: { url: string; hash?: string; error?: string }[] | null
   status: CatalogStatus
   rows: PriceRow[]
   changes: CatalogChange[]
@@ -53,7 +57,7 @@ export const priceCatalogAPI = {
   edit: (revision: number, row: PriceEdit) => apiClient.put(path + '/model', { revision, ...row }),
   reset: (revision: number, model: string) =>
     apiClient.put(path + '/model', { revision, model, reset: true }),
-  check: (revision: number) => apiClient.post(path + '/preview', { revision }, { timeout: 60000 }),
-  apply: (revision: number, hash: string, replace: string[]) =>
-    apiClient.post(path + '/apply', { revision, hash, replace }),
+  check: (revision: number) => apiClient.post(path + '/preview', { revision }, { timeout: 90000 }),
+  apply: (revision: number, hash: string, replace: string[], reviewed: string[]) =>
+    apiClient.post(path + '/apply', { revision, hash, replace, reviewed }),
 }

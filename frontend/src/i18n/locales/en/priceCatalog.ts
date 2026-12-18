@@ -50,6 +50,16 @@ export default {
   pending: 'Pending approval',
   noPreview: 'No pending version',
   noChanges: 'No price changes in this snapshot',
+  matched: 'Corroborated',
+  different: 'Conflicting prices',
+  unverified: 'Unverified',
+  missing: 'No quote',
+  unavailable: 'Unavailable',
+  reviewRow: 'Reviewed · approve this exception',
+  reviewHint:
+    'Only corroborated changes are included by default. Review each discrepancy, unverified quote or withdrawal to approve it.',
+  referenceHint:
+    'Default references: models.dev and LiteLLM. The primary source and its known mirrors are excluded.',
   previewHint: 'Review the changes before applying. Manual prices are retained unless you select a conflict.',
   added: 'Added',
   changed: 'Changed',

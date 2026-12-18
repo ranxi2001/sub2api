@@ -61,8 +61,9 @@ func (h *ChannelHandler) ApplyPriceCatalog(c *gin.Context) {
 		Revision *int64   `json:"revision" binding:"required"`
 		Hash     string   `json:"hash" binding:"required"`
 		Replace  []string `json:"replace"`
+		Reviewed []string `json:"reviewed"`
 	}
 	if actor, ok := catalogInput(c, &req); ok {
-		catalogSaved(c, h.pricingService.ApplyPriceCatalog(c.Request.Context(), *req.Revision, actor, req.Hash, req.Replace))
+		catalogSaved(c, h.pricingService.ApplyPriceCatalog(c.Request.Context(), *req.Revision, actor, req.Hash, req.Replace, req.Reviewed))
 	}
 }

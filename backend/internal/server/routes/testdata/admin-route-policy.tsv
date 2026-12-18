@@ -499,6 +499,11 @@ GET	/api/v1/admin/plugins/:id/status	secret	admin	none	false	true	-
 POST	/api/v1/admin/plugins/:id/test	secret	admin	route	false	true	-
 POST	/api/v1/admin/plugins/:id/ui-session	secret	admin	none	false	true	-
 POST	/api/v1/admin/plugins/upload	secret	admin	route	false	true	-
+GET	/api/v1/admin/price-catalog	read	admin	none	false	true	-
+POST	/api/v1/admin/price-catalog/apply	write	admin	none	false	true	-
+PUT	/api/v1/admin/price-catalog/model	write	admin	none	false	true	-
+POST	/api/v1/admin/price-catalog/preview	write	admin	none	false	true	-
+PUT	/api/v1/admin/price-catalog/source	write	admin	none	false	true	-
 GET	/api/v1/admin/priority-scheduling/analysis	read	admin	none	false	true	-
 GET	/api/v1/admin/priority-scheduling/config	read	admin	none	false	true	-
 PUT	/api/v1/admin/priority-scheduling/config	write	admin	none	false	true	-

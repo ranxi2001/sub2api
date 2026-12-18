@@ -26,14 +26,14 @@ func parseCatalogSource(rawURL string, body []byte) (catalogCards, map[string]bo
 		return nil, nil, err
 	}
 	if len(cards) == 0 {
-		return nil, nil, fmt.Errorf("No supported prices in source file")
+		return nil, nil, fmt.Errorf("no supported prices in source file")
 	}
 	return cards, ignored, nil
 }
 func parseLiteCatalog(body []byte) (catalogCards, map[string]bool, error) {
 	var raw map[string]json.RawMessage
 	if json.Unmarshal(body, &raw) != nil {
-		return nil, nil, fmt.Errorf("Invalid LiteLLM JSON object")
+		return nil, nil, fmt.Errorf("invalid LiteLLM JSON object")
 	}
 	ignored := map[string]bool{}
 	names := map[string]bool{}
@@ -43,24 +43,24 @@ func parseLiteCatalog(body []byte) (catalogCards, map[string]bool, error) {
 		}
 		name := strings.ToLower(n)
 		if !validCatalogName(name) || names[name] {
-			return nil, nil, fmt.Errorf("Invalid or duplicate model ID")
+			return nil, nil, fmt.Errorf("invalid or duplicate model ID")
 		}
 		names[name] = true
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(entry, &fields); err != nil || fields == nil {
-			return nil, nil, fmt.Errorf("Invalid price entry for %s", n)
+			return nil, nil, fmt.Errorf("invalid price entry for %s", n)
 		}
 		for k, value := range fields {
-			if strings.Contains(k, "_cost_per_") || strings.HasPrefix(k, "cache_creation_input_token_cost") || strings.HasPrefix(k, "cache_read_input_token_cost") {
+			if strings.HasPrefix(k, "input_cost_per_token") || strings.HasPrefix(k, "output_cost_per_token") || k == "output_cost_per_image" || strings.HasPrefix(k, "output_cost_per_image_token") || strings.HasPrefix(k, "input_cost_per_image_token") || k == "cache_storage_cost_per_token_per_hour" || strings.HasPrefix(k, "cache_creation_input_token_cost") || strings.HasPrefix(k, "cache_read_input_token_cost") {
 				var rate *float64
 				if err := json.Unmarshal(value, &rate); err != nil || (rate != nil && (*rate < 0 || *rate > 1e9)) {
-					return nil, nil, fmt.Errorf("Invalid rate for %s (%s)", n, k)
+					return nil, nil, fmt.Errorf("invalid rate for %s (%s)", n, k)
 				}
 			}
 		}
 		var v LiteLLMRawEntry
 		if json.Unmarshal(entry, &v) != nil {
-			return nil, nil, fmt.Errorf("Invalid LiteLLM fields for %s", n)
+			return nil, nil, fmt.Errorf("invalid LiteLLM fields for %s", n)
 		}
 		if v.InputCostPerToken == nil && v.OutputCostPerToken == nil && v.OutputCostPerImage == nil && v.OutputCostPerImageToken == nil && v.InputCostPerImageToken == nil {
 			ignored[name] = true
@@ -68,7 +68,7 @@ func parseLiteCatalog(body []byte) (catalogCards, map[string]bool, error) {
 	}
 	parsed, err := (&PricingService{}).parsePricingData(body)
 	if err != nil {
-		return nil, nil, fmt.Errorf("No valid LiteLLM pricing entries")
+		return nil, nil, fmt.Errorf("no valid LiteLLM pricing entries")
 	}
 	cards := catalogCards{}
 	for n, p := range parsed {
@@ -122,7 +122,7 @@ func parseModelsDev(body []byte) (catalogCards, map[string]bool, error) {
 		} `json:"models"`
 	}
 	if json.Unmarshal(body, &providers) != nil {
-		return nil, nil, fmt.Errorf("Invalid models.dev JSON")
+		return nil, nil, fmt.Errorf("invalid models.dev JSON")
 	}
 	cards := catalogCards{}
 	ignored := map[string]bool{}
@@ -136,7 +136,7 @@ func parseModelsDev(body []byte) (catalogCards, map[string]bool, error) {
 				name = id + "/" + name
 			}
 			if !validCatalogName(name) {
-				return nil, nil, fmt.Errorf("Invalid models.dev model ID")
+				return nil, nil, fmt.Errorf("invalid models.dev model ID")
 			}
 			r := sourceRates{}
 			supported := true
@@ -145,7 +145,7 @@ func parseModelsDev(body []byte) (catalogCards, map[string]bool, error) {
 				case "input", "output", "cache_read", "cache_write":
 					var rate *float64
 					if json.Unmarshal(v, &rate) != nil || rate == nil || *rate < 0 {
-						return nil, nil, fmt.Errorf("Invalid models.dev rate for %s", name)
+						return nil, nil, fmt.Errorf("invalid models.dev rate for %s", name)
 					}
 					r[k] = *rate
 				default:
@@ -158,7 +158,7 @@ func parseModelsDev(body []byte) (catalogCards, map[string]bool, error) {
 				continue
 			}
 			if _, exists := cards[name]; exists {
-				return nil, nil, fmt.Errorf("Ambiguous models.dev model ID %s", name)
+				return nil, nil, fmt.Errorf("ambiguous models.dev model ID %s", name)
 			}
 			cards[name] = c
 		}
@@ -177,7 +177,7 @@ func parseBaseLLM(body []byte) (catalogCards, map[string]bool, error) {
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &response) != nil || !response.Success {
-		return nil, nil, fmt.Errorf("Invalid BaseLLM price response")
+		return nil, nil, fmt.Errorf("invalid BaseLLM price response")
 	}
 	fields := map[string]string{"p": "input", "c": "output", "cr": "cache_read", "cc": "cache_write", "cc1h": "write_1h", "cc12h": "write_12h"}
 	cards := catalogCards{}
@@ -185,7 +185,7 @@ func parseBaseLLM(body []byte) (catalogCards, map[string]bool, error) {
 	for n, expr := range response.Data.Expr {
 		name := strings.ToLower(n)
 		if !validCatalogName(name) {
-			return nil, nil, fmt.Errorf("Invalid BaseLLM model ID")
+			return nil, nil, fmt.Errorf("invalid BaseLLM model ID")
 		}
 		parts := flatTier.FindStringSubmatch(expr)
 		if parts == nil {
@@ -207,7 +207,7 @@ func parseBaseLLM(body []byte) (catalogCards, map[string]bool, error) {
 			}
 			rate, err := strconv.ParseFloat(m[2], 64)
 			if err != nil {
-				return nil, nil, fmt.Errorf("Invalid BaseLLM rate for %s", n)
+				return nil, nil, fmt.Errorf("invalid BaseLLM rate for %s", n)
 			}
 			rates[key] = rate
 		}
@@ -217,7 +217,7 @@ func parseBaseLLM(body []byte) (catalogCards, map[string]bool, error) {
 			continue
 		}
 		if _, ok := cards[name]; ok {
-			return nil, nil, fmt.Errorf("Duplicate BaseLLM model ID %s", name)
+			return nil, nil, fmt.Errorf("duplicate BaseLLM model ID %s", name)
 		}
 		cards[name] = c
 	}

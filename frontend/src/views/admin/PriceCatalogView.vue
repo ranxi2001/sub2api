@@ -139,10 +139,20 @@
         <template v-else
           ><div class="flex flex-wrap items-center gap-3">
             <div class="flex-1">
-              <p class="text-sm">{{ p('previewHint') }}</p>
+              <p class="text-sm">{{ p('reviewHint') }}</p>
+              <p class="mt-1 text-xs text-gray-500">{{ p('previewHint') }}</p>
+              <p v-for="r in catalog.reference_sources" :key="r.url" class="text-xs text-gray-500">
+                {{ referenceName(r.url) }} · {{ r.error || r.hash?.slice(0, 12) }}
+              </p>
               <code class="text-xs text-gray-500">{{ catalog.status.pending_hash.slice(0, 12) }}</code>
             </div>
-            <button class="btn btn-primary" :disabled="busy" @click="applyPreview">{{ p('apply') }}</button>
+            <button
+              class="btn btn-primary"
+              :disabled="busy || (catalog.changes.length > 0 && eligible.length === 0)"
+              @click="applyPreview"
+            >
+              {{ p('apply') }} · {{ eligible.length }}
+            </button>
           </div>
           <div class="flex flex-wrap gap-2">
             <button
@@ -161,11 +171,27 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span class="chip" :class="tone(d.kind)">{{ p(d.kind) }}</span
                 ><strong class="break-all font-mono text-sm">{{ d.model }}</strong
-                ><label
+                ><span
+                  class="chip"
+                  :class="
+                    d.verification === 'matched'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  "
+                  >{{ p(d.verification) }}</span
+                >
+                <label v-if="d.verification !== 'matched'" class="flex items-center gap-2 text-xs"
+                  ><input type="checkbox" v-model="reviewed" :value="d.model" />{{ p('reviewRow') }}</label
+                >
+                <label
                   v-if="d.conflict"
                   class="ml-auto flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300"
-                  ><input v-model="replace" type="checkbox" :value="d.model" />{{ p('conflict') }} ·
-                  {{ p('replace') }}</label
+                  ><input
+                    v-model="replace"
+                    :disabled="d.verification !== 'matched' && !reviewed.includes(d.model)"
+                    type="checkbox"
+                    :value="d.model"
+                  />{{ p('conflict') }} · {{ p('replace') }}</label
                 >
               </div>
               <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs">
@@ -182,13 +208,17 @@
                       <th></th>
                       <th>{{ p('before') }}</th>
                       <th>{{ p('after') }}</th>
+                      <th v-for="e in d.evidence" :key="e.url">
+                        {{ referenceName(e.url) }} · {{ p(e.status) }}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr v-for="field in diffFields(d)" :key="field">
+                    <tr v-for="field in sourceFields(d)" :key="field">
                       <td class="break-all font-mono">{{ field }}</td>
                       <td>{{ d.before?.[field] ?? '—' }}</td>
                       <td>{{ d.after?.[field] ?? '—' }}</td>
+                      <td v-for="e in d.evidence" :key="e.url">{{ e.price?.[field] ?? '—' }}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -258,6 +288,7 @@
           </select></label
         >
         <p class="text-sm text-gray-500">{{ p('selectHint') }}</p>
+        <p class="text-sm text-gray-500">{{ p('referenceHint') }}</p>
         <p v-if="error" role="alert" class="alert-error">{{ error }}</p>
       </div>
       <template #footer
@@ -363,8 +394,9 @@ const search = ref(''),
   sourceFilter = ref(''),
   diffFilter = ref(''),
   page = ref(1)
-const kinds = ['', 'added', 'changed', 'removed', 'conflict']
-const matches = (d: CatalogChange, k: string) => !k || (k === 'conflict' ? d.conflict : d.kind === k)
+const kinds = ['', 'added', 'changed', 'removed', 'conflict', 'different', 'unverified']
+const matches = (d: CatalogChange, k: string) =>
+  !k || (k === 'conflict' ? d.conflict : d.kind === k || d.verification === k)
 const count = (k: string) => catalog.value?.changes.filter((d) => matches(d, k)).length ?? 0
 const filteredRows = computed(() =>
   (catalog.value?.rows ?? []).filter(
@@ -412,6 +444,22 @@ const dialog = ref<'' | 'source' | 'edit' | 'reset'>(''),
 const form = ref<PriceEdit>({ model: '', provider: '', input: 0, output: 0, read: 0, write: 0 })
 const revision = ref(0),
   replace = ref<string[]>([])
+const reviewed = ref<string[]>([])
+const eligible = computed(() =>
+  (catalog.value?.changes ?? []).filter(
+    (d) => d.verification === 'matched' || reviewed.value.includes(d.model),
+  ),
+)
+const referenceName = (url: string) => (url === 'https://models.dev/api.json' ? 'models.dev' : 'LiteLLM')
+const sourceFields = (d: CatalogChange) =>
+  [
+    ...new Set([
+      ...diffFields(d),
+      ...(d.evidence ?? []).flatMap((e) =>
+        Object.keys(e.price ?? {}).filter((k) => e.price?.[k] !== d.after?.[k]),
+      ),
+    ]),
+  ].sort()
 const sourceKey = ref('newSource'),
   sourceSearch = ref(''),
   customURL = ref(''),
@@ -489,7 +537,10 @@ function failure(e: unknown) {
 }
 async function load() {
   const next = await api.get()
-  if (next.status.revision !== catalog.value?.status.revision) replace.value = []
+  if (next.status.revision !== catalog.value?.status.revision) {
+    replace.value = []
+    reviewed.value = []
+  }
   catalog.value = next
 }
 async function refresh() {
@@ -538,7 +589,17 @@ const checkSource = async () => {
 }
 const applyPreview = () => {
   const st = catalog.value?.status
-  if (st) return mutate(() => api.apply(st.revision, st.pending_hash, replace.value), p('done'))
+  if (st)
+    return mutate(
+      () =>
+        api.apply(
+          st.revision,
+          st.pending_hash,
+          replace.value.filter((n) => eligible.value.some((d) => d.model === n)),
+          reviewed.value,
+        ),
+      p('done'),
+    )
 }
 onMounted(refresh)
 </script>

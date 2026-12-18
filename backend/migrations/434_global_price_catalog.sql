@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS global_price_catalog (
     active jsonb,
     manual jsonb NOT NULL DEFAULT '{}',
     pending jsonb,
+    review_sources jsonb,
     active_hash text NOT NULL DEFAULT '',
     pending_hash text NOT NULL DEFAULT '',
     checked_at timestamptz,
