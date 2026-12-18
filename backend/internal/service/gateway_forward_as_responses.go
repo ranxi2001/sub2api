@@ -605,6 +605,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 	}
 
 	// Update usage from accumulated delta
+	streamStatus.finalizeEmptyCompletionUsage(&usage, nil)
 	normalizeAnthropicEventUsageForResponses(&apicompat.AnthropicStreamEvent{Message: finalResp}, usage)
 
 	// Convert to Responses format
@@ -774,6 +775,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		if stream.clientDisconnected {
 			return resultWithUsage(), nil
 		}
+		stream.finalizeEmptyCompletionUsage(&usage, state)
 		if finalEvents := apicompat.FinalizeAnthropicResponsesStream(state); len(finalEvents) > 0 {
 			for _, evt := range finalEvents {
 				payload, err := json.Marshal(evt)

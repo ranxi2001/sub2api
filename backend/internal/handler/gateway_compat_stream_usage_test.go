@@ -74,6 +74,18 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 
 func runCompatStreamUsageHandlerWithDelivery(t *testing.T, endpoint, upstreamStream string, closeUpstream bool, durable service.UsageBillingRepository, baseURL string, accountExtra ...map[string]any) compatStreamUsageRun {
 	t.Helper()
+	body := `{"model":"claude-sonnet-4.5","stream":true,"input":"hello"}`
+	if endpoint == "messages" {
+		body = `{"model":"claude-sonnet-4.5","stream":true,"max_tokens":32,"messages":[{"role":"user","content":"hello"}]}`
+	}
+	if endpoint == "chat/completions" {
+		body = `{"model":"claude-sonnet-4.5","stream":true,"messages":[{"role":"user","content":"hello"}]}`
+	}
+	return runCompatStreamUsageRequest(t, endpoint, body, upstreamStream, closeUpstream, durable, baseURL, accountExtra...)
+}
+
+func runCompatStreamUsageRequest(t *testing.T, endpoint, body, upstreamStream string, closeUpstream bool, durable service.UsageBillingRepository, baseURL string, accountExtra ...map[string]any) compatStreamUsageRun {
+	t.Helper()
 	cfg := &config.Config{Gateway: config.GatewayConfig{StreamDataIntervalTimeout: 1}}
 	cfg.Security.URLAllowlist.AllowPrivateHosts = true
 	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
@@ -128,13 +140,6 @@ func runCompatStreamUsageHandlerWithDelivery(t *testing.T, endpoint, upstreamStr
 		concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(&fakeConcurrencyCache{}), SSEPingFormatClaude, 0),
 	}
 
-	body := `{"model":"claude-sonnet-4.5","stream":true,"input":"hello"}`
-	if endpoint == "messages" {
-		body = `{"model":"claude-sonnet-4.5","stream":true,"max_tokens":32,"messages":[{"role":"user","content":"hello"}]}`
-	}
-	if endpoint == "chat/completions" {
-		body = `{"model":"claude-sonnet-4.5","stream":true,"messages":[{"role":"user","content":"hello"}]}`
-	}
 	c, _ := gin.CreateTestContext(run.rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/"+endpoint, bytes.NewBufferString(body))
 	c.Request.Header.Set("Content-Type", "application/json")
