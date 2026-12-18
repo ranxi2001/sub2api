@@ -74,6 +74,7 @@
           :class="
             tab === key ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent'
           "
+          :data-testid="key + '-tab'"
           @click="tab = key"
         >
           {{ p(key) }}
@@ -148,10 +149,11 @@
             </div>
             <button
               class="btn btn-primary"
-              :disabled="busy || (catalog.changes.length > 0 && eligible.length === 0)"
+              :disabled="busy || selections.size === 0"
+              data-testid="apply-prices"
               @click="applyPreview"
             >
-              {{ p('apply') }} · {{ eligible.length }}
+              {{ p('apply') }} · {{ selections.size }}
             </button>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -166,8 +168,19 @@
               {{ p(kind || 'allChanges') }} · {{ count(kind) }}
             </button>
           </div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              class="btn btn-secondary text-xs"
+              :disabled="!visibleDiff.length || busy"
+              @click="selectPagePrimary"
+            >
+              {{ p('selectPage') }}</button
+            ><button v-if="selections.size" class="link" :disabled="busy" @click="selections.clear()">
+              {{ p('clearQuotes') }}
+            </button>
+          </div>
           <div class="card divide-y dark:divide-dark-700">
-            <article v-for="d in visibleDiff" :key="d.model" class="p-3">
+            <article v-for="d in visibleDiff" :key="d.model" :data-model="d.model" class="p-3">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="chip" :class="tone(d.kind)">{{ p(d.kind) }}</span
                 ><strong class="break-all font-mono text-sm">{{ d.model }}</strong
@@ -179,25 +192,32 @@
                       : 'bg-amber-100 text-amber-800'
                   "
                   >{{ p(d.verification) }}</span
-                >
-                <label v-if="d.verification !== 'matched'" class="flex items-center gap-2 text-xs"
-                  ><input type="checkbox" v-model="reviewed" :value="d.model" />{{ p('reviewRow') }}</label
-                >
-                <label
-                  v-if="d.conflict"
-                  class="ml-auto flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300"
-                  ><input
-                    v-model="replace"
-                    :disabled="d.verification !== 'matched' && !reviewed.includes(d.model)"
-                    type="checkbox"
-                    :value="d.model"
-                  />{{ p('conflict') }} · {{ p('replace') }}</label
-                >
+                ><span v-if="d.conflict" class="chip bg-amber-100 text-amber-800">{{ p('conflict') }}</span>
+                <label class="ml-auto flex items-center gap-2 text-xs"
+                  >{{ p('selectPrice') }}
+                  <select
+                    class="input w-auto"
+                    :value="selections.get(d.model) ?? ''"
+                    @change="chooseQuote(d.model, ($event.target as HTMLSelectElement).value)"
+                  >
+                    <option value="">{{ p('skipRow') }}</option>
+                    <option value="primary">
+                      {{ d.kind === 'removed' ? p('withdrawPrice') : p('primaryQuote') }}
+                    </option>
+                    <option
+                      v-for="e in (d.evidence ?? []).filter((item) => item.price)"
+                      :key="e.url"
+                      :value="e.url"
+                    >
+                      {{ referenceName(e.url) }}
+                    </option>
+                  </select>
+                </label>
               </div>
               <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs">
                 <span v-for="k in changedRates(d)" :key="k"
                   >{{ p(k) }} <span class="text-gray-500">{{ amount(d.before, k) }}</span> →
-                  <b>{{ amount(d.after, k) }}</b></span
+                  <b>{{ amount(chosenCard(d), k) }}</b></span
                 >
               </div>
               <details class="mt-2 text-xs">
@@ -421,7 +441,8 @@ watch(pageCount, (n) => {
 })
 const amount = (card: PriceCard | null, k: keyof typeof fields) =>
   card ? (card[fields[k]] * 1e6).toLocaleString(locale.value, { maximumSignificantDigits: 12 }) : '—'
-const changedRates = (d: CatalogChange) => rates.filter((k) => d.before?.[fields[k]] !== d.after?.[fields[k]])
+const changedRates = (d: CatalogChange) =>
+  rates.filter((k) => d.before?.[fields[k]] !== chosenCard(d)?.[fields[k]])
 const diffFields = (d: CatalogChange) =>
   Array.from(new Set([...Object.keys(d.before ?? {}), ...Object.keys(d.after ?? {})]))
     .filter((k) => d.before?.[k] !== d.after?.[k])
@@ -442,14 +463,20 @@ const checkResult = computed(() => {
 const dialog = ref<'' | 'source' | 'edit' | 'reset'>(''),
   editing = ref<PriceRow | null>(null)
 const form = ref<PriceEdit>({ model: '', provider: '', input: 0, output: 0, read: 0, write: 0 })
-const revision = ref(0),
-  replace = ref<string[]>([])
-const reviewed = ref<string[]>([])
-const eligible = computed(() =>
-  (catalog.value?.changes ?? []).filter(
-    (d) => d.verification === 'matched' || reviewed.value.includes(d.model),
-  ),
-)
+const revision = ref(0)
+const selections = ref(new Map<string, string>())
+function chooseQuote(model: string, source: string) {
+  if (source) selections.value.set(model, source)
+  else selections.value.delete(model)
+}
+function selectPagePrimary() {
+  for (const d of visibleDiff.value) selections.value.set(d.model, 'primary')
+}
+function chosenCard(d: CatalogChange) {
+  const source = selections.value.get(d.model)
+  if (!source || source === 'primary') return d.after
+  return d.evidence.find((e) => e.url === source)?.price ?? null
+}
 const referenceName = (url: string) => (url === 'https://models.dev/api.json' ? 'models.dev' : 'LiteLLM')
 const sourceFields = (d: CatalogChange) =>
   [
@@ -538,8 +565,7 @@ function failure(e: unknown) {
 async function load() {
   const next = await api.get()
   if (next.status.revision !== catalog.value?.status.revision) {
-    replace.value = []
-    reviewed.value = []
+    selections.value.clear()
   }
   catalog.value = next
 }
@@ -591,13 +617,7 @@ const applyPreview = () => {
   const st = catalog.value?.status
   if (st)
     return mutate(
-      () =>
-        api.apply(
-          st.revision,
-          st.pending_hash,
-          replace.value.filter((n) => eligible.value.some((d) => d.model === n)),
-          reviewed.value,
-        ),
+      () => api.apply(st.revision, st.pending_hash, Object.fromEntries(selections.value)),
       p('done'),
     )
 }

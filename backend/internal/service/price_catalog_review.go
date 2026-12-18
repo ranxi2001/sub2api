@@ -174,35 +174,48 @@ func (st *catalogState) checkChange(d *catalogChange) {
 	}
 }
 
-// Apply corroborated rows and explicit exceptions. Withheld rows preserve
-// their last accepted source price, including a missing or removed model.
-func (st *catalogState) reviewedPrices(changes []catalogChange, reviewed []string) (catalogCards, error) {
-	allowed := map[string]bool{}
+// Resolve model/source selections against the exact server-side preview. The
+// reference verdict is advisory. Unselected models retain their active price.
+func (st *catalogState) selectedPrices(changes []catalogChange, selections map[string]string) (catalogCards, error) {
+	if len(selections) == 0 {
+		return nil, invalidCatalog("Select at least one model price.")
+	}
+	rows := make(map[string]catalogChange, len(changes))
 	for _, d := range changes {
-		if d.Verification != "matched" {
-			allowed[d.Model] = true
-		}
+		rows[d.Model] = d
 	}
-	accepted := map[string]bool{}
-	for _, n := range reviewed {
-		if !allowed[n] {
-			return nil, invalidCatalog("Review the flagged row in the current preview first.")
-		}
-		accepted[n] = true
-	}
-	next := make(catalogCards, len(st.Pending))
-	for n, c := range st.Pending {
+	next := make(catalogCards, len(st.Active.Synced)+len(selections))
+	for n, c := range st.Active.Synced {
 		next[n] = c
 	}
-	for _, d := range changes {
-		if d.Verification == "matched" || accepted[d.Model] {
+	for name, source := range selections {
+		d, ok := rows[name]
+		if !ok {
+			return nil, invalidCatalog("Selected model is not in the reviewed preview.")
+		}
+		if source == "primary" {
+			if c, ok := st.Pending[name]; ok {
+				next[name] = c
+			} else {
+				delete(next, name)
+			}
 			continue
 		}
-		if old, ok := st.Active.Synced[d.Model]; ok {
-			next[d.Model] = old
-		} else {
-			delete(next, d.Model)
+		var quote *catalogCard
+		for _, e := range d.Evidence {
+			if e.URL == source && e.Status != "unavailable" {
+				quote = e.Price
+				break
+			}
 		}
+		if quote == nil {
+			return nil, invalidCatalog("The selected source has no price for this model in the preview.")
+		}
+		c := *quote
+		if c.LiteLLMProvider == "" && d.After != nil {
+			c.LiteLLMProvider = d.After.LiteLLMProvider
+		}
+		next[name] = c
 	}
 	return next, nil
 }

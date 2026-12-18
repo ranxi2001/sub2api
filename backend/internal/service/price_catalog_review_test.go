@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestCatalogReferenceReviewRetainsUnverifiedRows(t *testing.T) {
+func TestCatalogReviewSavesOnlySelectedSourceQuotes(t *testing.T) {
 	base := catalogCard{Source: "synced", LiteLLMModelPricing: LiteLLMModelPricing{InputCostPerToken: 0.3e-6, OutputCostPerToken: 2e-6}}
 	corrupt := base
 	corrupt.OutputCostPerToken *= 100
@@ -16,13 +16,17 @@ func TestCatalogReferenceReviewRetainsUnverifiedRows(t *testing.T) {
 	require.Equal(t, "matched", changes[1].Verification)
 	require.Equal(t, "unverified", changes[2].Verification)
 	require.Equal(t, "unverified", changes[3].Verification)
-	next, err := st.reviewedPrices(changes, nil)
+	next, err := st.selectedPrices(changes, map[string]string{"unknown": "primary", "bad": liteLLMReferenceURL})
 	require.NoError(t, err)
-	require.Equal(t, catalogCards{"bad": base, "new": base, "withdrawn": base}, next)
-	next, err = st.reviewedPrices(changes, []string{"unknown", "withdrawn"})
+	require.Equal(t, catalogCards{"bad": base, "withdrawn": base, "unknown": base}, next)
+	next, err = st.selectedPrices(changes, map[string]string{"new": "primary", "bad": "primary", "withdrawn": "primary"})
 	require.NoError(t, err)
-	require.Equal(t, catalogCards{"bad": base, "new": base, "unknown": base}, next)
-	_, err = st.reviewedPrices(changes, []string{"unseen"})
+	require.Equal(t, catalogCards{"bad": corrupt, "new": base}, next)
+	_, err = st.selectedPrices(changes, map[string]string{"unknown": liteLLMReferenceURL})
+	require.Error(t, err)
+	_, err = st.selectedPrices(changes, map[string]string{"unseen": "primary"})
+	require.Error(t, err)
+	_, err = st.selectedPrices(changes, nil)
 	require.Error(t, err)
 	st.References = []catalogReference{{URL: modelsDevURL, Error: "timeout"}}
 	changes = st.changes()

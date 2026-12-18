@@ -513,7 +513,7 @@ func (st *catalogState) changes() []catalogChange {
 	return out
 }
 func samePrice(a, b catalogCard) bool { a.Source = b.Source; return reflect.DeepEqual(a, b) }
-func (s *PricingService) ApplyPriceCatalog(ctx context.Context, revision, actor int64, hash string, replace, reviewed []string) error {
+func (s *PricingService) ApplyPriceCatalog(ctx context.Context, revision, actor int64, hash string, selections map[string]string) error {
 	st, err := s.editableCatalog(ctx, revision)
 	if err != nil {
 		return err
@@ -522,25 +522,20 @@ func (s *PricingService) ApplyPriceCatalog(ctx context.Context, revision, actor 
 		return staleCatalog()
 	}
 	changes := st.changes()
-	next, err := st.reviewedPrices(changes, reviewed)
+	next, err := st.selectedPrices(changes, selections)
 	if err != nil {
 		return err
 	}
-	overrides := map[string]bool{}
-	for _, n := range reviewed {
-		overrides[n] = true
-	}
-	allowed := map[string]bool{}
+	releasedManual := []string{}
+	applied := []catalogChange{}
 	for _, d := range changes {
-		if d.Conflict && (d.Verification == "matched" || overrides[d.Model]) {
-			allowed[d.Model] = true
+		if _, selected := selections[d.Model]; selected {
+			applied = append(applied, d)
+			if d.Conflict {
+				releasedManual = append(releasedManual, d.Model)
+				delete(st.Manual, d.Model)
+			}
 		}
-	}
-	for _, n := range replace {
-		if !allowed[n] {
-			return invalidCatalog("Review the conflicting model before replacing its manual price.")
-		}
-		delete(st.Manual, n)
 	}
 	st.Active.Synced = next
 	st.Hash, err = catalogDigest(next)
@@ -548,12 +543,24 @@ func (s *PricingService) ApplyPriceCatalog(ctx context.Context, revision, actor 
 		return err
 	}
 	refs := st.referenceStatus()
-	st.Pending = nil
-	st.References = nil
-	st.PendingHash = ""
+	// Keep the remaining rows available when the admin approves a subset. A
+	// full apply consumes the preview even if a reference differs from primary.
+	if len(selections) == len(changes) {
+		st.Pending = nil
+		st.References = nil
+		st.PendingHash = ""
+	} else {
+		for n := range selections {
+			if c, ok := next[n]; ok {
+				st.Pending[n] = c
+			} else {
+				delete(st.Pending, n)
+			}
+		}
+	}
 	now := time.Now().UTC()
 	st.Applied = &now
-	return s.savePriceCatalog(ctx, st, actor, "apply", map[string]any{"hash": hash, "source_changes": changes, "released_manual": replace, "approved_exceptions": reviewed, "reference_sources": refs, "active_hash": st.Hash})
+	return s.savePriceCatalog(ctx, st, actor, "apply", map[string]any{"hash": hash, "source_changes": applied, "released_manual": releasedManual, "selected_sources": selections, "reference_sources": refs, "active_hash": st.Hash})
 }
 
 func (st *catalogState) referenceStatus() []catalogReference {

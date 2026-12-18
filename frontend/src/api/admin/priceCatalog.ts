@@ -58,6 +58,6 @@ export const priceCatalogAPI = {
   reset: (revision: number, model: string) =>
     apiClient.put(path + '/model', { revision, model, reset: true }),
   check: (revision: number) => apiClient.post(path + '/preview', { revision }, { timeout: 90000 }),
-  apply: (revision: number, hash: string, replace: string[], reviewed: string[]) =>
-    apiClient.post(path + '/apply', { revision, hash, replace, reviewed }),
+  apply: (revision: number, hash: string, selections: Record<string, string>) =>
+    apiClient.post(path + '/apply', { revision, hash, selections }),
 }

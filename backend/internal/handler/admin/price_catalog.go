@@ -58,12 +58,11 @@ func (h *ChannelHandler) CheckPriceCatalog(c *gin.Context) {
 }
 func (h *ChannelHandler) ApplyPriceCatalog(c *gin.Context) {
 	var req struct {
-		Revision *int64   `json:"revision" binding:"required"`
-		Hash     string   `json:"hash" binding:"required"`
-		Replace  []string `json:"replace"`
-		Reviewed []string `json:"reviewed"`
+		Revision   *int64            `json:"revision" binding:"required"`
+		Hash       string            `json:"hash" binding:"required"`
+		Selections map[string]string `json:"selections" binding:"required"`
 	}
 	if actor, ok := catalogInput(c, &req); ok {
-		catalogSaved(c, h.pricingService.ApplyPriceCatalog(c.Request.Context(), *req.Revision, actor, req.Hash, req.Replace, req.Reviewed))
+		catalogSaved(c, h.pricingService.ApplyPriceCatalog(c.Request.Context(), *req.Revision, actor, req.Hash, req.Selections))
 	}
 }
