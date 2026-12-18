@@ -1303,7 +1303,7 @@ export default {
         codexVideoReadWithAudio: '画面和原声',
         compactMode: 'Compact 模式',
         compactModeDesc:
-          '控制本账号在 /responses/compact 调度中的参与方式。Auto 跟随探测结果，Force On 强制允许，Force Off 强制排除。',
+          '自动模式遵循 /responses/compact 探测结果，强制开启可忽略该探测结果。强制关闭会同时排除 /responses/compact 和 HTTP 流式 /responses 上的 Codex 原生 V2 文本压缩，普通对话仍可使用此账号。',
         compactModeAuto: '自动',
         compactModeForceOn: '强制开启',
         compactModeForceOff: '强制关闭',

@@ -253,3 +253,21 @@ func TestSchedulerMetadataPreservesOpenAIPoolWeight(t *testing.T) {
 	require.Equal(t, account.OpenAIPoolWeight(), projected.OpenAIPoolWeight())
 	require.NotContains(t, projected.Extra, "private_test_note")
 }
+
+func TestSchedulerMetadataPreservesOpenAICompactPolicy(t *testing.T) {
+	for _, mode := range []string{service.OpenAICompactModeForceOff, service.OpenAICompactModeAuto} {
+		account := service.Account{
+			ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+			Extra: map[string]any{"openai_compact_mode": mode, "openai_compact_supported": false},
+		}
+		_, meta, err := marshalSchedulerCacheAccount(account)
+		require.NoError(t, err)
+		var projected service.Account
+		require.NoError(t, json.Unmarshal(meta, &projected))
+		require.Equal(t, mode, projected.GetOpenAICompactMode())
+		supported, known := projected.OpenAICompactSupportKnown()
+		require.True(t, known)
+		require.False(t, supported)
+		require.Equal(t, mode != service.OpenAICompactModeForceOff, projected.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityResponsesCompact))
+	}
+}

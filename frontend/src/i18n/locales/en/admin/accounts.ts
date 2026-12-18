@@ -1190,7 +1190,7 @@ export default {
         codexVideoReadWithAudio: 'Frames and audio',
         compactMode: 'Compact mode',
         compactModeDesc:
-          'Controls how this account participates in /responses/compact routing. Auto follows probe results, Force On always allows, Force Off always excludes.',
+          'Auto follows /responses/compact probes. Force On overrides those probes. Force Off excludes this account from both /responses/compact and native Codex V2 text compaction on streaming HTTP /responses. Regular chat stays available.',
         compactModeAuto: 'Auto',
         compactModeForceOn: 'Force On',
         compactModeForceOff: 'Force Off',

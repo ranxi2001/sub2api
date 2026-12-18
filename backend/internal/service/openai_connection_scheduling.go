@@ -49,7 +49,7 @@ func (a *Account) supportsOpenAIEndpointCapabilityForRequest(ctx context.Context
 		switch capability {
 		case OpenAIEndpointCapabilityChatCompletions, OpenAIEndpointCapabilityResponses, OpenAIEndpointCapabilityResponsesCompact:
 			if required, ok := openAIConnectionCapabilityFromContext(ctx); ok {
-				return a.managedConnectionSupports(required)
+				return !a.excludesNativeCompaction(capability) && a.managedConnectionSupports(required)
 			}
 		}
 	}

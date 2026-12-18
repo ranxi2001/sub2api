@@ -3380,7 +3380,7 @@ func accountSupportsOpenAICapabilitiesForRequest(ctx context.Context, account *A
 	if account != nil && !account.HasManagedOpenAIConnections() && requiredImageCapability == "" && account.IsExcelBPSEnabledForModel(requestedModel) {
 		switch requiredCapability {
 		case OpenAIEndpointCapabilityChatCompletions, OpenAIEndpointCapabilityResponses, OpenAIEndpointCapabilityResponsesCompact:
-			return true
+			return !account.excludesNativeCompaction(requiredCapability)
 		}
 	}
 	return accountSupportsOpenAICapabilities(ctx, account, requiredCapability, requiredImageCapability)

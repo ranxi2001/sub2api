@@ -133,6 +133,11 @@ func newOpenAICompactionSchedulerTestService(accounts []Account, advanced bool) 
 
 func selectOpenAICompactionSchedulerTestAccount(t *testing.T, svc *OpenAIGatewayService, groupID int64, requireCompact bool) (*AccountSelectionResult, error) {
 	t.Helper()
+	// Match the HTTP handler: only the legacy endpoint uses compact probe tiers.
+	capability := OpenAIEndpointCapabilityResponsesCompact
+	if requireCompact {
+		capability = OpenAIEndpointCapabilityResponses
+	}
 	selection, _, err := svc.SelectAccountWithSchedulerForCapability(
 		context.Background(),
 		&groupID,
@@ -141,7 +146,7 @@ func selectOpenAICompactionSchedulerTestAccount(t *testing.T, svc *OpenAIGateway
 		"gpt-5.6-sol",
 		nil,
 		OpenAIUpstreamTransportAny,
-		OpenAIEndpointCapabilityResponses,
+		capability,
 		requireCompact,
 		false,
 		false,
@@ -174,7 +179,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_NativeCompactionIgnores
 	}
 }
 
-func TestOpenAIGatewayService_SelectAccountWithScheduler_NativeCompactionAllowsForceOff(t *testing.T) {
+func TestOpenAIGatewayService_SelectAccountWithScheduler_NativeCompactionRespectsForceOff(t *testing.T) {
 	for _, advanced := range []bool{false, true} {
 		t.Run(map[bool]string{false: "legacy_scheduler", true: "advanced_scheduler"}[advanced], func(t *testing.T) {
 			resetOpenAIAdvancedSchedulerSettingCacheForTest()
@@ -192,9 +197,48 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_NativeCompactionAllowsF
 			}}, advanced)
 
 			selection, err := selectOpenAICompactionSchedulerTestAccount(t, svc, 91008, false)
-			require.NoError(t, err)
-			require.NotNil(t, selection)
-			require.Equal(t, int64(71013), selection.Account.ID)
+			require.ErrorIs(t, err, ErrNoAvailableAccounts)
+			require.NotErrorIs(t, err, ErrNoAvailableCompactAccounts)
+			require.Nil(t, selection)
+		})
+	}
+}
+
+func TestOpenAIGatewayService_SelectAccountWithScheduler_NativeCompactionSkipsStickyForceOff(t *testing.T) {
+	for _, advanced := range []bool{false, true} {
+		t.Run(map[bool]string{false: "legacy_scheduler", true: "advanced_scheduler"}[advanced], func(t *testing.T) {
+			resetOpenAIAdvancedSchedulerSettingCacheForTest()
+			ctx := context.Background()
+			groupID := int64(91011)
+			const session = "compact-test-session"
+			accounts := []Account{
+				{
+					ID: 71017, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+					Status: StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{groupID},
+					Extra: map[string]any{"openai_compact_mode": OpenAICompactModeForceOff, "openai_compact_supported": true},
+				},
+				{
+					ID: 71018, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+					Status: StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{groupID},
+					Priority: 10, Extra: map[string]any{"openai_compact_supported": false},
+				},
+			}
+			svc := newOpenAICompactionSchedulerTestService(accounts, advanced)
+			require.NoError(t, svc.BindStickySession(ctx, &groupID, session, accounts[0].ID))
+			selectTurn := func(capability OpenAIEndpointCapability) int64 {
+				t.Helper()
+				selection, decision, err := svc.SelectAccountWithSchedulerForCapability(ctx, &groupID, "", session,
+					"gpt-5.6-sol", nil, OpenAIUpstreamTransportAny, capability, false, false, false)
+				require.NoError(t, err)
+				require.NotNil(t, selection)
+				if selection.ReleaseFunc != nil {
+					selection.ReleaseFunc()
+				}
+				require.Equal(t, capability == OpenAIEndpointCapabilityChatCompletions, decision.StickySessionHit)
+				return selection.Account.ID
+			}
+			require.Equal(t, accounts[0].ID, selectTurn(OpenAIEndpointCapabilityChatCompletions))
+			require.Equal(t, accounts[1].ID, selectTurn(OpenAIEndpointCapabilityResponsesCompact))
 		})
 	}
 }

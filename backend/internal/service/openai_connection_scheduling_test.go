@@ -89,6 +89,21 @@ func TestManagedConnectionSchedulingMatchesSendPathCapability(t *testing.T) {
 	}
 }
 
+func TestNativeCompactionForceOffAppliesBeforeConnectionOverrides(t *testing.T) {
+	ctx := connectionRouteContext("/v1/responses")
+	managed := managedConnectionSchedulingAccount(5, "bps", "responses")
+	bps := Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"openai_excel_bps": true}}
+	for _, account := range []*Account{&managed, &bps} {
+		eligible := func(capability OpenAIEndpointCapability) bool {
+			return accountSupportsOpenAICapabilitiesForRequest(ctx, account, "gpt-5.6-sol", capability, "")
+		}
+		require.True(t, eligible(OpenAIEndpointCapabilityResponsesCompact))
+		account.Extra["openai_compact_mode"] = OpenAICompactModeForceOff
+		require.False(t, eligible(OpenAIEndpointCapabilityResponsesCompact))
+		require.True(t, eligible(OpenAIEndpointCapabilityChatCompletions))
+	}
+}
+
 func TestManagedBPSConnectionIsScheduledForResponsesTurns(t *testing.T) {
 	for _, mode := range []struct {
 		name      string

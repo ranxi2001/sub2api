@@ -2342,7 +2342,16 @@ func (a *Account) GetOpenAISessionID() string {
 	return strings.TrimSpace(a.GetExtraString("openai_session_id"))
 }
 
+// Native V2 uses the streaming Responses wire. Only the explicit account
+// opt-out applies, independently of probes for the legacy compact endpoint.
+func (a *Account) excludesNativeCompaction(capability OpenAIEndpointCapability) bool {
+	return capability == OpenAIEndpointCapabilityResponsesCompact && a.GetOpenAICompactMode() == OpenAICompactModeForceOff
+}
+
 func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapability) bool {
+	if a.excludesNativeCompaction(capability) {
+		return false
+	}
 	if capability == OpenAIEndpointCapabilityCodexVideoRead {
 		// A staged upload, every tool read, and the inference turns must keep
 		// a single direct OAuth identity and the same fixed egress.
