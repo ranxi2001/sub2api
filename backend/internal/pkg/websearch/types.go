@@ -29,4 +29,5 @@ const (
 	ProviderTypeDeepSeek = "deepseek"
 	ProviderTypeTavily   = "tavily"
 	ProviderTypeExa      = "exa"
+	ProviderTypeSearchAPI = "searchapi"
 )
