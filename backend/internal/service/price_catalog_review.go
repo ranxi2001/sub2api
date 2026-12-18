@@ -39,7 +39,8 @@ func defaultCatalogReferences(primary string) []string {
 	if host != "models.dev" && !strings.HasPrefix(path, "/anomalyco/models.dev/") && !strings.HasPrefix(path, "/sst/models.dev/") {
 		refs = append(refs, modelsDevURL)
 	}
-	if !(host == "raw.githubusercontent.com" && (strings.HasPrefix(path, "/berriai/litellm/") || strings.HasPrefix(path, "/wei-shaw/model-price-repo/"))) {
+	isLiteLLMFeed := host == "raw.githubusercontent.com" && (strings.HasPrefix(path, "/berriai/litellm/") || strings.HasPrefix(path, "/wei-shaw/model-price-repo/"))
+	if !isLiteLLMFeed {
 		refs = append(refs, liteLLMReferenceURL)
 	}
 	return refs
