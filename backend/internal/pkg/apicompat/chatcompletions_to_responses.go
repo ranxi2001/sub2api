@@ -30,15 +30,16 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 	return chatCompletionsToResponses(req, minOutputTokens, false)
 }
 
-// ChatCompletionsToResponsesForAnthropic preserves Anthropic cache extensions
-// and positive token limits in the intermediate request for Anthropic Messages.
-// Never send its result to an OpenAI endpoint: it skips the Responses
-// max_output_tokens floor.
+// ChatCompletionsToResponsesForAnthropic preserves Anthropic cache extensions,
+// positive token limits and stop sequences in the intermediate request for
+// Anthropic Messages. Never send its result to an OpenAI endpoint: it skips
+// the Responses max_output_tokens floor and carries stop, which the Responses
+// API does not accept.
 func ChatCompletionsToResponsesForAnthropic(req *ChatCompletionsRequest) (*ResponsesRequest, error) {
 	return chatCompletionsToResponses(req, 0, true)
 }
 
-func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicCache bool) (*ResponsesRequest, error) {
+func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicBridge bool) (*ResponsesRequest, error) {
 	// Use one effective effort without changing the caller's field provenance.
 	// Legacy Responses ingress still distinguishes native reasoning from the
 	// flat Chat alias when deciding which top-level fields to replace.
@@ -46,7 +47,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 	if err := openai.ValidateGPT61ReasoningEffort(req.Model, effort); err != nil {
 		return nil, err
 	}
-	input, err := convertChatMessagesToResponsesInput(req.Messages, anthropicCache)
+	input, err := convertChatMessagesToResponsesInput(req.Messages, anthropicBridge)
 	if err != nil {
 		return nil, err
 	}
@@ -109,9 +110,15 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 		out.Text.Format = format
 	}
 
+	// The Responses API has no stop parameter. Only the Anthropic bridge keeps
+	// the Chat value, for stop_sequences.
+	if anthropicBridge {
+		out.Stop = normalizedRawJSON(req.Stop)
+	}
+
 	// tools[] and legacy functions[] → ResponsesTool[]
 	if len(req.Tools) > 0 || len(req.Functions) > 0 {
-		out.Tools = convertChatToolsToResponses(req.Tools, req.Functions, anthropicCache)
+		out.Tools = convertChatToolsToResponses(req.Tools, req.Functions, anthropicBridge)
 	}
 	if hasChatWebSearchOptions(req.WebSearchOptions) && !hasResponsesWebSearchTool(out.Tools) {
 		out.Tools = append(out.Tools, ResponsesTool{Type: "web_search"})

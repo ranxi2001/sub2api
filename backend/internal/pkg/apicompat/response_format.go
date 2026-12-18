@@ -75,6 +75,40 @@ func responsesTextFormatToChatResponseFormat(raw json.RawMessage) json.RawMessag
 	return out
 }
 
+// responsesTextFormatToAnthropicOutputFormat converts a Responses json_schema
+// text.format to Anthropic's output_config.format. Anthropic always enforces
+// the schema, so only a strict format converts: strict set to false asks for
+// best-effort JSON, and such a schema need not meet the rules Anthropic
+// validates (additionalProperties false on every object). Chat Completions
+// requests reach here with strict made explicit.
+func responsesTextFormatToAnthropicOutputFormat(raw json.RawMessage) json.RawMessage {
+	raw = normalizedRawJSON(raw)
+	if len(raw) == 0 {
+		return nil
+	}
+	obj, ok := rawJSONObject(raw)
+	if !ok || rawString(obj["type"]) != "json_schema" {
+		return nil
+	}
+	// Only omission on a native Responses request defaults to strict. An
+	// explicit null from a Chat SDK must not turn on schema enforcement.
+	if strict, present := obj["strict"]; present && string(bytesTrimSpace(strict)) != "true" {
+		return nil
+	}
+	schema := normalizedRawJSON(obj["schema"])
+	if _, isObject := rawJSONObject(schema); !isObject {
+		return nil
+	}
+	out, err := json.Marshal(map[string]json.RawMessage{
+		"type":   rawJSONString("json_schema"),
+		"schema": schema,
+	})
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
 func normalizedRawJSON(raw json.RawMessage) json.RawMessage {
 	raw = bytesTrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {

@@ -86,6 +86,52 @@ func TestGatewayCompatibilityHandlers_MaxTokensResponseAndBilling(t *testing.T) 
 	}
 }
 
+func TestGatewayCompatibilityHandlers_FirstStopSequenceBilling(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	fixture, err := os.ReadFile("../service/testdata/anthropic_empty_max_tokens/sonnet55_hi.sse")
+	require.NoError(t, err)
+	sse := strings.Replace(string(fixture), `"stop_reason":"max_tokens","stop_sequence":null`, `"stop_reason":"stop_sequence","stop_sequence":"5"`, 1)
+	// The initial estimate is 1. Only message_delta carries the final count.
+	sse = strings.Replace(sse, `"output_tokens":1,"output_tokens_details"`, `"output_tokens":0,"output_tokens_details"`, 1)
+	for _, endpoint := range []string{"chat/completions", "responses"} {
+		for _, stream := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/stream=%t", endpoint, stream), func(t *testing.T) {
+				request := fmt.Sprintf(`{"model":"claude-sonnet-5-5","stream":%t,"stop":"5","input":"hello"}`, stream)
+				if endpoint == "chat/completions" {
+					request = fmt.Sprintf(`{"model":"claude-sonnet-5-5","stream":%t,"stop":["5"],"messages":[{"role":"user","content":"hello"}]}`, stream)
+				}
+				run := runCompatStreamUsageRequest(t, endpoint, request, sse, true, nil, "")
+				out := run.rec.Body.String()
+				require.Equal(t, http.StatusOK, run.rec.Code, out)
+				require.NotContains(t, out, "stream_protocol_error")
+				if endpoint == "chat/completions" {
+					require.Contains(t, out, `"finish_reason":"stop"`)
+					require.Contains(t, out, `"completion_tokens":0`)
+					if stream {
+						require.Equal(t, 1, strings.Count(out, "data: [DONE]"))
+					}
+				} else {
+					require.Contains(t, out, `"status":"completed"`)
+					require.Contains(t, out, `"output_tokens":0`)
+					if stream {
+						require.Equal(t, 1, strings.Count(out, "event: response.completed\n"))
+					}
+				}
+				require.Equal(t, 1, run.upstream.calls)
+				run.billingRepo.mu.Lock()
+				defer run.billingRepo.mu.Unlock()
+				require.Len(t, run.billingRepo.commands, 1)
+				require.Equal(t, 10, run.billingRepo.commands[0].InputTokens)
+				require.Zero(t, run.billingRepo.commands[0].OutputTokens)
+				require.Len(t, run.usageRepo.created, 1)
+				log := <-run.usageRepo.created
+				require.Equal(t, 10, log.InputTokens)
+				require.Zero(t, log.OutputTokens)
+			})
+		}
+	}
+}
+
 func assertCompatMaxTokensResponse(t *testing.T, out, endpoint string, stream bool, text string, input, output int) {
 	t.Helper()
 	if endpoint == "chat/completions" {
