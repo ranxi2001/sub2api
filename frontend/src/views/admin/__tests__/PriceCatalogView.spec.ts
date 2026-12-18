@@ -1,12 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en/priceCatalog'
 import { describe, expect, it, vi } from 'vitest'
 import PriceCatalogView from '../PriceCatalogView.vue'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), apply: vi.fn() }))
 vi.mock('@/api/admin/priceCatalog', () => ({ priceCatalogAPI: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (k: string) => k, locale: ref('en') }) }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 
 describe('PriceCatalogView', () => {
   it('can save one disputed reference price and a sole primary quote while leaving other rows untouched', async () => {
@@ -48,6 +49,7 @@ describe('PriceCatalogView', () => {
     api.apply.mockResolvedValue({ saved: true })
     const wrapper = mount(PriceCatalogView, {
       global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { priceCatalog: en } } })],
         stubs: { AppLayout: { template: '<div><slot /></div>' }, NewFeatureBadge: true, BaseDialog: true },
       },
     })
