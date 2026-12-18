@@ -153,6 +153,18 @@ func (s *antigravityCompatStreamSession) hasMeaningfulData() bool {
 	return s.meaningfulData || s.processor.HasContent()
 }
 
+// Only accept an empty max-token completion at EOF. The processor maps an
+// explicit upstream MAX_TOKENS to message_delta + message_stop; its EOF fallback
+// uses end_turn. Keep the empty completion separate from first-content timing.
+func (s *antigravityCompatStreamSession) hasPendingMaxTokensCompletion() bool {
+	events := s.pendingEvents
+	if len(events) < 3 || events[0].Type != "message_start" || events[len(events)-1].Type != "message_stop" {
+		return false
+	}
+	delta := events[len(events)-2]
+	return delta.Type == "message_delta" && delta.Delta != nil && delta.Delta.StopReason == "max_tokens"
+}
+
 func (s *antigravityCompatStreamSession) writePreContentKeepalive(now time.Time) {
 	// Intentional tradeoff: this commits HTTP 200 after the keepalive interval, so later upstream
 	// failures cannot fail over; report them as SSE errors to the client instead.
@@ -168,7 +180,9 @@ func (s *antigravityCompatStreamSession) finish() (*antigravityStreamResult, err
 	finalEvents, usage := s.processor.Finish()
 	mergeAntigravityCompatUsage(s.usage, usage)
 	s.consumeClaudeEvents(finalEvents)
-	if !s.hasMeaningfulData() && !s.writer.Disconnected() {
+	if s.hasPendingMaxTokensCompletion() {
+		s.emitPendingEvents()
+	} else if !s.hasMeaningfulData() && !s.writer.Disconnected() {
 		if s.preContentKeepaliveSent {
 			s.adapter.WriteError(s.writer, "empty_stream")
 			return s.result(false), newAntigravityCompatCommittedNoContentError("empty Antigravity compatibility stream after keepalive")
@@ -237,6 +251,10 @@ func (s *antigravityCompatStreamSession) emitOrBuffer(event apicompat.AnthropicS
 	s.meaningfulData = true
 	ms := int(time.Since(s.startTime).Milliseconds())
 	s.firstTokenMs = &ms
+	s.emitPendingEvents()
+}
+
+func (s *antigravityCompatStreamSession) emitPendingEvents() {
 	for i := range s.pendingEvents {
 		s.adapter.Emit(&s.pendingEvents[i], s.writer)
 	}
@@ -389,7 +407,7 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 				return preContentTimeout()
 			}
 			if !open {
-				if !session.hasMeaningfulData() && !writer.Disconnected() {
+				if !session.hasMeaningfulData() && !writer.Disconnected() && !session.hasPendingMaxTokensCompletion() {
 					return handleAntigravityCompatEmptyStream(c, session)
 				}
 				return session.finish()

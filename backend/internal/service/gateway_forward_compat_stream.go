@@ -37,8 +37,12 @@ type anthropicCompatStream struct {
 	// clientGone 是请求 ctx 的 Done，客户端断开后为 nil。
 	clientGone <-chan struct{}
 
-	clientDisconnected bool
-	sawMessageStart    bool
+	// Only the Chat/Responses constructor opts in. Native Messages also uses
+	// this tracker, but keeps its existing end-of-stream checks.
+	allowEmptyMaxTokens bool
+	clientDisconnected  bool
+	sawMessageStart     bool
+	stopReason          string
 	// sawTerminal requires message_stop; stop_reason and [DONE] are not sufficient.
 	sawTerminal     bool
 	frame           anthropicSSEFrameAssembler
@@ -80,11 +84,12 @@ func newAnthropicCompatStream(cfg *config.Config, c *gin.Context, resp *http.Res
 	}
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
 	stream := &anthropicCompatStream{
-		pump:        newAnthropicNativeLinePump(scanner, anthropicNativeStreamInterval(cfg)),
-		body:        resp.Body,
-		maxLineSize: maxLineSize,
-		logPrefix:   logPrefix,
-		requestID:   requestID,
+		pump:                newAnthropicNativeLinePump(scanner, anthropicNativeStreamInterval(cfg)),
+		body:                resp.Body,
+		maxLineSize:         maxLineSize,
+		logPrefix:           logPrefix,
+		requestID:           requestID,
+		allowEmptyMaxTokens: true,
 	}
 	if c.Request != nil {
 		stream.clientGone = c.Request.Context().Done()
@@ -216,6 +221,10 @@ func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStre
 	switch event.Type {
 	case "message_start":
 		st.sawMessageStart = true
+	case "message_delta":
+		if st.allowEmptyMaxTokens && st.sawMessageStart && !st.sawTerminal && event.Delta != nil && event.Delta.StopReason != "" {
+			st.stopReason = event.Delta.StopReason
+		}
 	case "message_stop":
 		st.sawTerminal = true
 	case "error":
@@ -296,7 +305,7 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 			errType: "stream_incomplete",
 			message: "upstream stream ended without a terminal event",
 		}
-	case !st.sawMessageStart || (!st.semanticContent && !st.signedThinking && !st.compactionOnly):
+	case !st.sawMessageStart || (!st.semanticContent && !st.signedThinking && !st.compactionOnly && st.stopReason != "max_tokens"):
 		return &anthropicCompatStreamFailure{err: errors.New("stream usage incomplete: missing semantic content"), errType: "stream_protocol_error", message: "upstream stream ended without semantic content"}
 	case !st.inputUsageSeen || !st.outputUsageSeen:
 		return &anthropicCompatStreamFailure{err: errors.New("stream usage incomplete: missing usage fields"), errType: "usage_incomplete", message: "upstream stream ended without complete usage"}
