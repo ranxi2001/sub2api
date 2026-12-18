@@ -565,6 +565,11 @@ sub2api/
     └── install.sh            # ワンクリックインストールスクリプト
 ```
 
+## パートナー
+
+- [FlewIP](https://flewip.com/?utm_source=sub2api&utm_medium=referral&utm_campaign=sub2api)：190 以上の国をカバーするレジデンシャルおよび静的 ISP プロキシを提供し、ローテーション／スティッキーセッション、HTTP(S)/SOCKS5 に対応しています。Web スクレイピング、AI ワークフロー、自動化、SEO モニタリング、EC リサーチに利用でき、無料トライアルもあります。
+- [Modelflare](https://modelflare.dev/ja/sign-up?utm_source=github&utm_campaign=sub2api)：米国の Havenbyte LLC が運営し、GPT、Claude、Gemini、Grok などの主要モデルと 40 以上の画像・動画モデルに対応しています。対象 OpenAI グループは日次キャッシュヒット率 65%、75%、85% を保証し、不足分を補償します。US$20 のチャージで価格倍率 0.015 倍の GPT グループ、US$50 で 0.03 倍の Claude グループを利用できます。
+
 ## ライセンス
 
 本プロジェクトは [GNU Lesser General Public License v3.0](LICENSE)（またはそれ以降のバージョン）の下でライセンスされています。

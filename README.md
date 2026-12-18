@@ -74,6 +74,13 @@ AI 运维默认只读、生产控制默认关闭；诊断服务、部署开关�
 
 二维码长期有效。需要长期留档、报告问题或讨论具体改动时，请使用 [Issues](https://github.com/ranxi2001/sub2api/issues)。
 
+## 合作伙伴
+
+感谢合作伙伴支持 Sub2API：
+
+- [FlewIP](https://flewip.com/?utm_source=sub2api&utm_medium=referral&utm_campaign=sub2api)：覆盖 190 多个国家的住宅与静态 ISP 代理，支持轮换／粘性会话和 HTTP(S)/SOCKS5，可用于网页抓取、AI 工作流、自动化、SEO 监控与电商调研。住宅代理低至 $0.18/GB，美国静态 ISP 代理低至 $2/IP/月，并提供免费试用。
+- [Modelflare](https://modelflare.dev/zh/sign-up?utm_source=github&utm_campaign=sub2api)：由美国 Havenbyte LLC 运营，支持 GPT、Claude、Gemini、Grok 等模型及 40 多种图片和视频模型。部分 OpenAI 分组提供每日 65%、75%、85% 缓存命中率保障及差额补偿；单笔充值 US$20 可解锁 0.015 倍 GPT 分组，US$50 可解锁 0.03 倍 Claude 分组。
+
 ## 快速开始
 
 新人部署、官方版替换、Excel / BPS 配置和质量运维步骤，请阅读[新人入门文档](docs/新人入门.md)。
