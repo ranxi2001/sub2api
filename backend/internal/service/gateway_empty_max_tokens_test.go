@@ -26,6 +26,8 @@ func TestAnthropicCompatStream_EmptyMaxTokensValidation(t *testing.T) {
 	require.True(t, strings.HasPrefix(frames[0], "event: message_start\n"))
 	require.True(t, strings.HasPrefix(frames[4], "event: message_delta\n"))
 	require.True(t, strings.HasPrefix(frames[5], "event: message_stop\n"))
+	const usageDelta = "event: message_delta\ndata: " + `{"type":"message_delta","delta":{},"usage":{"output_tokens":1}}` + "\n\n"
+	const errorEvent = "event: error\ndata: " + `{"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}` + "\n\n"
 	for _, tc := range []struct {
 		name, sse, errType string
 		messagesPolicy     bool
@@ -33,7 +35,24 @@ func TestAnthropicCompatStream_EmptyMaxTokensValidation(t *testing.T) {
 		{name: "complete", sse: sse},
 		{name: "trailing_json_space", sse: strings.ReplaceAll(sse, "}\n\n", "}   \n\n")},
 		{name: "explicit_zero", sse: strings.ReplaceAll(sse, `"output_tokens":1`, `"output_tokens":0`)},
-		{name: "output_seen_only_at_start", sse: strings.Replace(sse, frames[4], strings.Replace(frames[4], `,"output_tokens":1`, "", 1), 1)},
+		{name: "output_seen_only_at_start", sse: strings.Replace(sse, frames[4], strings.Replace(frames[4], `,"output_tokens":1`, "", 1), 1), errType: "usage_incomplete"},
+		{name: "split_usage_delta", sse: strings.Replace(sse, frames[4], strings.Replace(frames[4], `,"output_tokens":1`, "", 1)+usageDelta, 1)},
+		{name: "input_seen_only_at_start", sse: strings.Replace(sse, frames[4], strings.Replace(frames[4], `"input_tokens":10,`, "", 1), 1)},
+		{name: "missing_input_usage", sse: strings.ReplaceAll(sse, `"input_tokens":10,`, ""), errType: "usage_incomplete"},
+		{name: "decreasing_output_usage", sse: strings.Replace(sse, frames[4], frames[4]+strings.Replace(usageDelta, `"output_tokens":1`, `"output_tokens":0`, 1), 1), errType: "stream_protocol_error"},
+		{name: "no_content_blocks", sse: frames[0] + frames[4] + frames[5]},
+		{name: "empty_unsigned_thinking", sse: strings.Replace(sse, `"type":"text","text":""`, `"type":"thinking","thinking":""`, 1)},
+		{name: "malformed_tool_block", sse: strings.Replace(sse, `"type":"text","text":""`, `"type":"tool_use","id":"tool_fixture","input":{}`, 1), errType: "stream_protocol_error"},
+		{name: "unterminated_block", sse: strings.Replace(sse, frames[3], "", 1), errType: "stream_protocol_error"},
+		{name: "mismatched_block_index", sse: strings.Replace(sse, frames[3], strings.Replace(frames[3], `"index":0`, `"index":1`, 1), 1), errType: "stream_protocol_error"},
+		{name: "missing_message", sse: "event: message_start\ndata: {\"type\":\"message_start\"}\n\n" + frames[4] + frames[5], errType: "stream_protocol_error"},
+		{name: "duplicate_start", sse: frames[0] + sse, errType: "stream_protocol_error"},
+		{name: "duplicate_stop", sse: sse + frames[5], errType: "stream_protocol_error"},
+		{name: "usage_after_stop", sse: sse + usageDelta, errType: "stream_protocol_error"},
+		{name: "same_stop_reason_repeated", sse: strings.Replace(sse, frames[4], frames[4]+frames[4], 1)},
+		{name: "conflicting_stop_reasons", sse: strings.Replace(sse, frames[4], strings.Replace(frames[4], "max_tokens", "end_turn", 1)+frames[4], 1), errType: "stream_protocol_error"},
+		{name: "delta_after_error", sse: frames[0] + errorEvent + frames[4] + frames[5], errType: "overloaded_error"},
+		{name: "error_after_stop", sse: sse + errorEvent, errType: "overloaded_error"},
 		{name: "missing_output_usage", sse: strings.ReplaceAll(sse, `,"output_tokens":1`, ""), errType: "usage_incomplete"},
 		{name: "invalid_output_usage", sse: strings.Replace(sse, `"output_tokens":1`, `"output_tokens":-1`, 1), errType: "stream_protocol_error"},
 		{name: "no_start", sse: strings.Replace(sse, frames[0], "", 1), errType: "stream_protocol_error"},
@@ -112,6 +131,7 @@ func TestOpenAIGatewayNativeAnthropic_EmptyMaxTokens(t *testing.T) {
 			case "responses_buffered":
 				require.Equal(t, "incomplete", gjson.Get(out, "status").String())
 				require.Equal(t, "max_output_tokens", gjson.Get(out, "incomplete_details.reason").String())
+				require.Equal(t, `""`, gjson.Get(out, "output.0.content.0.text").Raw)
 			case "responses_streaming":
 				require.Equal(t, 1, strings.Count(out, "event: response.incomplete\n"))
 				require.NotContains(t, out, "event: response.failed")
@@ -126,6 +146,9 @@ func TestAntigravityCompat_EmptyMaxTokens(t *testing.T) {
 	svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, nil)
 	const model = "gemini-3.1-pro-high"
 	const sse = `data: {"response":{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":8,"thoughtsTokenCount":1}}}` + "\n\n"
+	const inBandError = `data: {"error":{"code":503,"message":"unavailable"}}` + "\n\n"
+	const usageLess = `data: {"response":{"candidates":[{"finishReason":"MAX_TOKENS"}]}}` + "\n\n"
+	const trailingUsage = `data: {"response":{"usageMetadata":{"promptTokenCount":8,"thoughtsTokenCount":1}}}` + "\n\n"
 	for _, tc := range []struct {
 		name, sse string
 		chat      bool
@@ -134,6 +157,11 @@ func TestAntigravityCompat_EmptyMaxTokens(t *testing.T) {
 	}{
 		{name: "chat_streaming", sse: sse, chat: true},
 		{name: "responses_streaming", sse: sse},
+		{name: "chat_trailing_usage", sse: usageLess + trailingUsage, chat: true},
+		{name: "responses_trailing_usage", sse: usageLess + trailingUsage},
+		{name: "error_before_max_tokens", sse: inBandError + sse, failover: true},
+		{name: "error_after_max_tokens", sse: sse + inBandError, chat: true, failover: true},
+		{name: "missing_usage", sse: usageLess, failover: true},
 		{name: "chat_buffered", sse: sse, chat: true, buffered: true},
 		{name: "responses_buffered", sse: sse, buffered: true},
 		{name: "chat_empty_stop_still_fails_over", sse: strings.Replace(sse, "MAX_TOKENS", "STOP", 1), chat: true, failover: true},
@@ -185,6 +213,7 @@ func TestAntigravityCompat_EmptyMaxTokens(t *testing.T) {
 				if !tc.buffered {
 					require.Equal(t, 1, strings.Count(out, "event: response.incomplete\n"))
 				}
+				require.Contains(t, out, `"output_tokens":1`)
 			}
 		})
 	}

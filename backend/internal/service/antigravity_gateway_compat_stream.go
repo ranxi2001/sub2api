@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 type antigravityCompatStreamAdapter interface {
@@ -115,6 +116,8 @@ type antigravityCompatStreamSession struct {
 	firstTokenMs                *int
 	startTime                   time.Time
 	meaningfulData              bool
+	emptyCompletionInvalid      bool
+	emptyCompletionUsageSeen    bool
 	preContentKeepaliveSent     bool
 	preContentKeepaliveInterval time.Duration
 }
@@ -142,6 +145,9 @@ func newAntigravityCompatStreamSession(
 }
 
 func (s *antigravityCompatStreamSession) consume(line string) {
+	if !s.hasMeaningfulData() {
+		s.observeEmptyCompletionLine(line)
+	}
 	claudeEvents := s.processor.ProcessLine(strings.TrimRight(line, "\r\n"))
 	if len(claudeEvents) == 0 {
 		return
@@ -153,12 +159,50 @@ func (s *antigravityCompatStreamSession) hasMeaningfulData() bool {
 	return s.meaningfulData || s.processor.HasContent()
 }
 
+// The Gemini processor ignores in-band errors and synthesizes zero counters
+// when usageMetadata is missing. Neither may qualify for the empty exception.
+func (s *antigravityCompatStreamSession) observeEmptyCompletionLine(line string) {
+	field, value, _ := strings.Cut(strings.TrimSpace(line), ":")
+	value = strings.TrimSpace(value)
+	if field == "event" && value == "error" {
+		s.emptyCompletionInvalid = true
+	}
+	if field != "data" || value == "" || value == "[DONE]" {
+		return
+	}
+	root := gjson.Parse(value)
+	if !gjson.Valid(value) || !root.IsObject() {
+		s.emptyCompletionInvalid = true
+		return
+	}
+	response := root.Get("response")
+	if !response.IsObject() {
+		response = root
+	}
+	if root.Get("error").Exists() || response.Get("error").Exists() || root.Get("type").String() == "error" {
+		s.emptyCompletionInvalid = true
+	}
+	if usage := response.Get("usageMetadata"); usage.Exists() {
+		prompt := usage.Get("promptTokenCount")
+		candidates := usage.Get("candidatesTokenCount")
+		thoughts := usage.Get("thoughtsTokenCount")
+		s.emptyCompletionUsageSeen = validAntigravityTokenCount(prompt) &&
+			(candidates.Exists() || thoughts.Exists()) &&
+			(!candidates.Exists() || validAntigravityTokenCount(candidates)) &&
+			(!thoughts.Exists() || validAntigravityTokenCount(thoughts))
+	}
+}
+
+func validAntigravityTokenCount(token gjson.Result) bool {
+	return token.Type == gjson.Number && token.Float() >= 0 && token.Float() == float64(token.Int())
+}
+
 // Only accept an empty max-token completion at EOF. The processor maps an
 // explicit upstream MAX_TOKENS to message_delta + message_stop; its EOF fallback
 // uses end_turn. Keep the empty completion separate from first-content timing.
 func (s *antigravityCompatStreamSession) hasPendingMaxTokensCompletion() bool {
 	events := s.pendingEvents
-	if len(events) < 3 || events[0].Type != "message_start" || events[len(events)-1].Type != "message_stop" {
+	if s.emptyCompletionInvalid || !s.emptyCompletionUsageSeen || len(events) < 3 || events[0].Type != "message_start" || events[len(events)-1].Type != "message_stop" {
 		return false
 	}
 	delta := events[len(events)-2]
@@ -181,6 +225,13 @@ func (s *antigravityCompatStreamSession) finish() (*antigravityStreamResult, err
 	mergeAntigravityCompatUsage(s.usage, usage)
 	s.consumeClaudeEvents(finalEvents)
 	if s.hasPendingMaxTokensCompletion() {
+		// Usage-only frames can follow Gemini's finishReason. Send the same
+		// final snapshot to the client that the gateway returns for accounting.
+		delta := &s.pendingEvents[len(s.pendingEvents)-2]
+		delta.Usage = &apicompat.AnthropicUsage{
+			InputTokens: s.usage.InputTokens, OutputTokens: s.usage.OutputTokens,
+			CacheReadInputTokens: s.usage.CacheReadInputTokens, CacheCreationInputTokens: s.usage.CacheCreationInputTokens,
+		}
 		s.emitPendingEvents()
 	} else if !s.hasMeaningfulData() && !s.writer.Disconnected() {
 		if s.preContentKeepaliveSent {

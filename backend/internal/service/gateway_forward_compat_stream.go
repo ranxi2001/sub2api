@@ -40,9 +40,9 @@ type anthropicCompatStream struct {
 	// Only the Chat/Responses constructor opts in. Native Messages also uses
 	// this tracker, but keeps its existing end-of-stream checks.
 	allowEmptyMaxTokens bool
+	emptyCompletion     anthropicEmptyCompletion
 	clientDisconnected  bool
 	sawMessageStart     bool
-	stopReason          string
 	// sawTerminal requires message_stop; stop_reason and [DONE] are not sufficient.
 	sawTerminal     bool
 	frame           anthropicSSEFrameAssembler
@@ -172,6 +172,9 @@ func (st *anthropicCompatStream) observe(event *apicompat.AnthropicStreamEvent, 
 }
 
 func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStreamEvent, payload string, usage *ClaudeUsage) {
+	if st.allowEmptyMaxTokens {
+		st.emptyCompletion.observe(event, st.sawMessageStart, st.sawTerminal)
+	}
 	// Inspect field presence before converters normalize zero-valued structs.
 	usagePath := ""
 	if event.Type == "message_start" {
@@ -198,6 +201,15 @@ func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStre
 			}
 			if key == "output_tokens" {
 				st.outputUsageSeen = true
+				if st.allowEmptyMaxTokens && event.Type == "message_delta" && !st.emptyCompletion.invalid {
+					completion := &st.emptyCompletion
+					output := value.Int()
+					if completion.outputUsageSeen && output < completion.outputTokens {
+						completion.invalid = true // message_delta counters are cumulative
+					}
+					completion.outputUsageSeen = true
+					completion.outputTokens = output
+				}
 			} else {
 				st.inputUsageSeen = true
 			}
@@ -221,10 +233,6 @@ func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStre
 	switch event.Type {
 	case "message_start":
 		st.sawMessageStart = true
-	case "message_delta":
-		if st.allowEmptyMaxTokens && st.sawMessageStart && !st.sawTerminal && event.Delta != nil && event.Delta.StopReason != "" {
-			st.stopReason = event.Delta.StopReason
-		}
 	case "message_stop":
 		st.sawTerminal = true
 	case "error":
@@ -245,6 +253,66 @@ func (st *anthropicCompatStream) observeWithUsage(event *apicompat.AnthropicStre
 	}
 }
 
+// Validate the sequence only for the new empty-completion exception. Existing
+// content, signed-thinking, compaction, and native Messages policies stay intact.
+type anthropicEmptyCompletion struct {
+	invalid         bool
+	openBlock       *int
+	sawMessageDelta bool
+	stopReason      string
+	outputUsageSeen bool // message_start contains an initial estimate, not final output usage
+	outputTokens    int64
+}
+
+func (s *anthropicEmptyCompletion) observe(event *apicompat.AnthropicStreamEvent, started, stopped bool) {
+	switch event.Type {
+	case "message_start":
+		s.invalid = s.invalid || started || stopped || event.Message == nil
+	case "content_block_start":
+		s.invalid = s.invalid || !started || stopped || s.sawMessageDelta || s.openBlock != nil ||
+			event.ContentBlock == nil || event.Index == nil || *event.Index < 0
+		s.openBlock = event.Index
+	case "content_block_delta", "content_block_stop":
+		s.invalid = s.invalid || s.openBlock == nil || event.Index == nil || *s.openBlock != *event.Index
+		if event.Type == "content_block_stop" {
+			s.openBlock = nil
+		} else if event.Delta == nil {
+			s.invalid = true
+		}
+	case "message_delta":
+		s.invalid = s.invalid || !started || stopped || s.openBlock != nil || (event.Delta == nil && event.Usage == nil)
+		s.sawMessageDelta = true
+		// Usage-only deltas and repeated identical stop reasons are harmless.
+		if event.Delta != nil && event.Delta.StopReason != "" {
+			s.invalid = s.invalid || (s.stopReason != "" && s.stopReason != event.Delta.StopReason)
+			s.stopReason = event.Delta.StopReason
+		}
+	case "message_stop":
+		s.invalid = s.invalid || !started || stopped || s.openBlock != nil || s.stopReason == ""
+	}
+}
+
+func (st *anthropicCompatStream) allowsEmptyCompletion() bool {
+	return st.allowEmptyMaxTokens && !st.emptyCompletion.invalid && st.emptyCompletion.stopReason == "max_tokens" && errors.Is(st.readErr, io.EOF)
+}
+
+// Use the measured output after successful validation of an empty completion.
+// A final zero supersedes message_start's estimate without changing partial
+// failure accounting or the generic usage merge for other responses.
+func (st *anthropicCompatStream) finalizeEmptyCompletionUsage(usage *ClaudeUsage, state *apicompat.AnthropicEventToResponsesState) {
+	if !st.needsEmptyCompletion() {
+		return
+	}
+	usage.OutputTokens = int(st.emptyCompletion.outputTokens)
+	if state != nil {
+		syncAnthropicResponsesUsage(state, *usage)
+	}
+}
+
+func (st *anthropicCompatStream) needsEmptyCompletion() bool {
+	return !st.semanticContent && !st.signedThinking && !st.compactionOnly
+}
+
 // Availability is independent of completeness and value. Explicit zero and
 // cache-only partial measurements are known usage and must remain billable.
 func anthropicUsageFieldsObserved(u gjson.Result) bool {
@@ -260,14 +328,19 @@ func anthropicUsageFieldsObserved(u gjson.Result) bool {
 func (st *anthropicCompatStream) observeContent(block apicompat.AnthropicContentBlock) {
 	n := len(block.Text) + len(block.Thinking) + len(block.Data)
 	st.contentBytes += n
-	st.semanticContent = st.semanticContent || n > 0 ||
-		((block.Type == "tool_use" || block.Type == "server_tool_use") && block.ID != "" && block.Name != "")
+	isTool := block.Type == "tool_use" || block.Type == "server_tool_use"
+	completeTool := isTool && block.ID != "" && block.Name != ""
+	if st.allowEmptyMaxTokens && (block.Type == "" || (isTool && !completeTool)) {
+		st.emptyCompletion.invalid = true
+	}
+	st.semanticContent = st.semanticContent || n > 0 || completeTool
 	st.signedThinking = st.signedThinking || (block.Type == "thinking" && block.Signature != "")
 }
 
 // failure never treats a terminal or disconnect as proof of success. Known
 // usage remains available to billing on all failures, without fabricating zero.
 func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
+	needsEmptyException := st.needsEmptyCompletion()
 	switch {
 	case st.upstreamErrType != "":
 		return &anthropicCompatStreamFailure{
@@ -305,9 +378,9 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 			errType: "stream_incomplete",
 			message: "upstream stream ended without a terminal event",
 		}
-	case !st.sawMessageStart || (!st.semanticContent && !st.signedThinking && !st.compactionOnly && st.stopReason != "max_tokens"):
+	case !st.sawMessageStart || (needsEmptyException && !st.allowsEmptyCompletion()):
 		return &anthropicCompatStreamFailure{err: errors.New("stream usage incomplete: missing semantic content"), errType: "stream_protocol_error", message: "upstream stream ended without semantic content"}
-	case !st.inputUsageSeen || !st.outputUsageSeen:
+	case !st.inputUsageSeen || !st.outputUsageSeen || (needsEmptyException && !st.emptyCompletion.outputUsageSeen):
 		return &anthropicCompatStreamFailure{err: errors.New("stream usage incomplete: missing usage fields"), errType: "usage_incomplete", message: "upstream stream ended without complete usage"}
 	default:
 		return nil

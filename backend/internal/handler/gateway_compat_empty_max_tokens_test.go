@@ -23,15 +23,18 @@ func TestGatewayCompatibilityHandlers_MaxTokensResponseAndBilling(t *testing.T) 
 	const textDelta = "event: content_block_delta\ndata: " +
 		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}` + "\n\n"
 
+	const lateDelta = "event: message_delta\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}` + "\n\n"
 	for _, tc := range []struct {
 		name, sse, text string
 		input, output   int
-		wantError       bool
+		wantError       string
 	}{
 		{name: "empty_opus", sse: string(opus), input: 8, output: 1},
 		{name: "empty_haiku", sse: string(haiku), input: 21, output: 1},
-		{name: "empty_zero_output", sse: strings.ReplaceAll(string(opus), `"output_tokens":1`, `"output_tokens":0`), input: 8},
-		{name: "empty_end_turn", sse: strings.Replace(string(opus), `"max_tokens"`, `"end_turn"`, 1), input: 8, output: 1, wantError: true},
+		{name: "empty_zero_output", sse: strings.Replace(string(opus), `"output_tokens":1,"output_tokens_details"`, `"output_tokens":0,"output_tokens_details"`, 1), input: 8},
+		{name: "empty_end_turn", sse: strings.Replace(string(opus), `"max_tokens"`, `"end_turn"`, 1), input: 8, output: 1, wantError: "upstream stream ended without semantic content"},
+		{name: "late_stop_reason", sse: string(opus) + lateDelta, input: 8, output: 1, wantError: "upstream stream ended without semantic content"},
+		{name: "missing_final_output", sse: strings.Replace(string(opus), `,"output_tokens":1,"output_tokens_details"`, `,"output_tokens_details"`, 1), input: 8, output: 1, wantError: "upstream stream ended without complete usage"},
 		{name: "truncated_text", sse: strings.Replace(string(opus), "event: content_block_stop", textDelta+"event: content_block_stop", 1), text: "Hi", input: 8, output: 1},
 	} {
 		for _, endpoint := range []string{"chat/completions", "responses"} {
@@ -47,7 +50,7 @@ func TestGatewayCompatibilityHandlers_MaxTokensResponseAndBilling(t *testing.T) 
 					}
 					run := runCompatStreamUsageRequest(t, endpoint, request, tc.sse, true, nil, "")
 					out := run.rec.Body.String()
-					if tc.wantError {
+					if tc.wantError != "" {
 						if stream {
 							require.Equal(t, http.StatusOK, run.rec.Code)
 							_, failure := compatStreamUsageMarkers(endpoint)
@@ -57,7 +60,7 @@ func TestGatewayCompatibilityHandlers_MaxTokensResponseAndBilling(t *testing.T) 
 						} else {
 							require.Equal(t, http.StatusBadGateway, run.rec.Code)
 						}
-						require.Contains(t, out, "upstream stream ended without semantic content")
+						require.Contains(t, out, tc.wantError)
 					} else {
 						require.Equal(t, http.StatusOK, run.rec.Code, out)
 						require.NotContains(t, out, "stream_protocol_error")
@@ -128,6 +131,18 @@ func assertCompatMaxTokensResponse(t *testing.T, out, endpoint string, stream bo
 		require.NotContains(t, out, "event: response.failed")
 		require.Equal(t, 1, strings.Count(out, "event: response.incomplete\n"))
 		last := strings.Split(strings.TrimSpace(out), "\n\n")
+		for _, frame := range last {
+			event, data, ok := strings.Cut(frame, "\ndata: ")
+			if !ok {
+				continue
+			}
+			switch event {
+			case "event: response.content_part.added", "event: response.content_part.done":
+				require.Equal(t, gjson.String, gjson.Get(data, "part.text").Type, frame)
+			case "event: response.output_text.done":
+				require.Equal(t, gjson.String, gjson.Get(data, "text").Type, frame)
+			}
+		}
 		event, data, ok := strings.Cut(last[len(last)-1], "\ndata: ")
 		require.True(t, ok, out)
 		require.Equal(t, "event: response.incomplete", event)
@@ -138,7 +153,10 @@ func assertCompatMaxTokensResponse(t *testing.T, out, endpoint string, stream bo
 	require.Equal(t, "max_output_tokens", gjson.Get(out, "incomplete_details.reason").String())
 	require.Equal(t, "assistant", gjson.Get(out, "output.0.role").String())
 	require.Equal(t, "output_text", gjson.Get(out, "output.0.content.0.type").String())
-	require.Equal(t, text, gjson.Get(out, "output.0.content.0.text").String())
+	part := gjson.Get(out, "output.0.content.0")
+	require.Equal(t, gjson.String, part.Get("text").Type, "output_text.text must be present even when empty: %s", part.Raw)
+	require.Equal(t, text, part.Get("text").String())
+	require.Equal(t, "[]", part.Get("annotations").Raw)
 	assertCompatMaxTokensUsage(t, gjson.Get(out, "usage"), "input_tokens", "output_tokens", input, output)
 }
 
