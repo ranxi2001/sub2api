@@ -64,6 +64,20 @@ func (_c *AnnouncementCreate) SetNillableNotifyMode(v *string) *AnnouncementCrea
 	return _c
 }
 
+// SetShowInHeader sets the "show_in_header" field.
+func (_c *AnnouncementCreate) SetShowInHeader(v bool) *AnnouncementCreate {
+	_c.mutation.SetShowInHeader(v)
+	return _c
+}
+
+// SetNillableShowInHeader sets the "show_in_header" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillableShowInHeader(v *bool) *AnnouncementCreate {
+	if v != nil {
+		_c.SetShowInHeader(*v)
+	}
+	return _c
+}
+
 // SetTargeting sets the "targeting" field.
 func (_c *AnnouncementCreate) SetTargeting(v domain.AnnouncementTargeting) *AnnouncementCreate {
 	_c.mutation.SetTargeting(v)
@@ -220,6 +234,10 @@ func (_c *AnnouncementCreate) defaults() {
 		v := announcement.DefaultNotifyMode
 		_c.mutation.SetNotifyMode(v)
 	}
+	if _, ok := _c.mutation.ShowInHeader(); !ok {
+		v := announcement.DefaultShowInHeader
+		_c.mutation.SetShowInHeader(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := announcement.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -263,6 +281,9 @@ func (_c *AnnouncementCreate) check() error {
 		if err := announcement.NotifyModeValidator(v); err != nil {
 			return &ValidationError{Name: "notify_mode", err: fmt.Errorf(`ent: validator failed for field "Announcement.notify_mode": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.ShowInHeader(); !ok {
+		return &ValidationError{Name: "show_in_header", err: errors.New(`ent: missing required field "Announcement.show_in_header"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Announcement.created_at"`)}
@@ -312,6 +333,10 @@ func (_c *AnnouncementCreate) createSpec() (*Announcement, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.NotifyMode(); ok {
 		_spec.SetField(announcement.FieldNotifyMode, field.TypeString, value)
 		_node.NotifyMode = value
+	}
+	if value, ok := _c.mutation.ShowInHeader(); ok {
+		_spec.SetField(announcement.FieldShowInHeader, field.TypeBool, value)
+		_node.ShowInHeader = value
 	}
 	if value, ok := _c.mutation.Targeting(); ok {
 		_spec.SetField(announcement.FieldTargeting, field.TypeJSON, value)
@@ -454,6 +479,18 @@ func (u *AnnouncementUpsert) SetNotifyMode(v string) *AnnouncementUpsert {
 // UpdateNotifyMode sets the "notify_mode" field to the value that was provided on create.
 func (u *AnnouncementUpsert) UpdateNotifyMode() *AnnouncementUpsert {
 	u.SetExcluded(announcement.FieldNotifyMode)
+	return u
+}
+
+// SetShowInHeader sets the "show_in_header" field.
+func (u *AnnouncementUpsert) SetShowInHeader(v bool) *AnnouncementUpsert {
+	u.Set(announcement.FieldShowInHeader, v)
+	return u
+}
+
+// UpdateShowInHeader sets the "show_in_header" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdateShowInHeader() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldShowInHeader)
 	return u
 }
 
@@ -669,6 +706,20 @@ func (u *AnnouncementUpsertOne) SetNotifyMode(v string) *AnnouncementUpsertOne {
 func (u *AnnouncementUpsertOne) UpdateNotifyMode() *AnnouncementUpsertOne {
 	return u.Update(func(s *AnnouncementUpsert) {
 		s.UpdateNotifyMode()
+	})
+}
+
+// SetShowInHeader sets the "show_in_header" field.
+func (u *AnnouncementUpsertOne) SetShowInHeader(v bool) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetShowInHeader(v)
+	})
+}
+
+// UpdateShowInHeader sets the "show_in_header" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdateShowInHeader() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateShowInHeader()
 	})
 }
 
@@ -1069,6 +1120,20 @@ func (u *AnnouncementUpsertBulk) SetNotifyMode(v string) *AnnouncementUpsertBulk
 func (u *AnnouncementUpsertBulk) UpdateNotifyMode() *AnnouncementUpsertBulk {
 	return u.Update(func(s *AnnouncementUpsert) {
 		s.UpdateNotifyMode()
+	})
+}
+
+// SetShowInHeader sets the "show_in_header" field.
+func (u *AnnouncementUpsertBulk) SetShowInHeader(v bool) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetShowInHeader(v)
+	})
+}
+
+// UpdateShowInHeader sets the "show_in_header" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdateShowInHeader() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateShowInHeader()
 	})
 }
 

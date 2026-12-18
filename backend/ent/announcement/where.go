@@ -75,6 +75,11 @@ func NotifyMode(v string) predicate.Announcement {
 	return predicate.Announcement(sql.FieldEQ(FieldNotifyMode, v))
 }
 
+// ShowInHeader applies equality check predicate on the "show_in_header" field. It's identical to ShowInHeaderEQ.
+func ShowInHeader(v bool) predicate.Announcement {
+	return predicate.Announcement(sql.FieldEQ(FieldShowInHeader, v))
+}
+
 // StartsAt applies equality check predicate on the "starts_at" field. It's identical to StartsAtEQ.
 func StartsAt(v time.Time) predicate.Announcement {
 	return predicate.Announcement(sql.FieldEQ(FieldStartsAt, v))
@@ -363,6 +368,16 @@ func NotifyModeEqualFold(v string) predicate.Announcement {
 // NotifyModeContainsFold applies the ContainsFold predicate on the "notify_mode" field.
 func NotifyModeContainsFold(v string) predicate.Announcement {
 	return predicate.Announcement(sql.FieldContainsFold(FieldNotifyMode, v))
+}
+
+// ShowInHeaderEQ applies the EQ predicate on the "show_in_header" field.
+func ShowInHeaderEQ(v bool) predicate.Announcement {
+	return predicate.Announcement(sql.FieldEQ(FieldShowInHeader, v))
+}
+
+// ShowInHeaderNEQ applies the NEQ predicate on the "show_in_header" field.
+func ShowInHeaderNEQ(v bool) predicate.Announcement {
+	return predicate.Announcement(sql.FieldNEQ(FieldShowInHeader, v))
 }
 
 // TargetingIsNil applies the IsNil predicate on the "targeting" field.

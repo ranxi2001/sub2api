@@ -1,0 +1,2 @@
+ALTER TABLE announcements
+    ADD COLUMN IF NOT EXISTS show_in_header BOOLEAN NOT NULL DEFAULT FALSE;

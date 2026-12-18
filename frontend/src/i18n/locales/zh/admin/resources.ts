@@ -402,9 +402,12 @@ export default {
       },
       statusLabels: {
         draft: '草稿',
+        scheduled: '待生效',
+        expired: '已过期',
         active: '展示中',
         archived: '已归档'
       },
+      headerBadge: '滚动中',
       notifyModeLabels: {
         silent: '静默',
         popup: '弹窗'
@@ -414,6 +417,8 @@ export default {
         content: '内容（支持 Markdown）',
         status: '状态',
         notifyMode: '通知方式',
+        showInHeader: '顶部滚动展示',
+        showInHeaderHint: '在页面顶部展示标题和首行摘要，仅对符合展示条件的用户可见。',
         notifyModeHint: '弹窗模式会自动弹出通知给用户',
         startsAt: '开始时间',
         endsAt: '结束时间',

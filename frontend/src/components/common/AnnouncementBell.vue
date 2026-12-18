@@ -405,6 +405,8 @@ function openDetail(announcement: UserAnnouncement) {
   }
 }
 
+defineExpose({ openDetail })
+
 function closeDetail() {
   detailModalOpen.value = false
   selectedAnnouncement.value = null

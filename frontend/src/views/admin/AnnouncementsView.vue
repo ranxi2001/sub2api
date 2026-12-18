@@ -51,28 +51,31 @@
           <template #cell-title="{ value, row }">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <span class="truncate font-medium text-gray-900 dark:text-white">{{ value }}</span>
+                <span class="max-w-[clamp(12rem,16vw,19rem)] truncate font-medium text-gray-900 dark:text-white" :title="value">{{ value }}</span>
               </div>
               <div class="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
                 <span>#{{ row.id }}</span>
                 <span class="text-gray-300 dark:text-dark-700">·</span>
                 <span>{{ formatDateTime(row.created_at) }}</span>
+                <span v-if="row.show_in_header && displayStatus(row) === 'active'" class="badge badge-success">
+                  {{ t('admin.announcements.headerBadge') }}
+                </span>
               </div>
             </div>
           </template>
 
-          <template #cell-status="{ value }">
+          <template #cell-status="{ row }">
             <span
               :class="[
                 'badge',
-                value === 'active'
+                displayStatus(row) === 'active'
                   ? 'badge-success'
-                  : value === 'draft'
+                  : row.status === 'draft'
                     ? 'badge-gray'
                     : 'badge-warning'
               ]"
             >
-              {{ statusLabel(value) }}
+              {{ t('admin.announcements.statusLabels.' + displayStatus(row)) }}
             </span>
           </template>
 
@@ -198,6 +201,17 @@
           </div>
         </div>
 
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <label for="announcement-header" class="input-label mb-0">{{ t('admin.announcements.form.showInHeader') }}</label>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.announcementHeader" :user-id="authStore.user?.id" />
+            </div>
+            <p id="announcement-header-hint" class="input-hint">{{ t('admin.announcements.form.showInHeaderHint') }}</p>
+          </div>
+          <Toggle id="announcement-header" v-model="form.show_in_header" aria-describedby="announcement-header-hint" />
+        </div>
+
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label class="input-label">{{ t('admin.announcements.form.startsAt') }}</label>
@@ -259,7 +273,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useTimestamp } from '@vueuse/core'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import { useAnnouncementStore } from '@/stores/announcements'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
 import { formatDateTime, formatDateTimeLocalInput, parseDateTimeLocalInput } from '@/utils/format'
@@ -273,6 +291,8 @@ import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
 
@@ -283,6 +303,8 @@ import { hasEmptyUserCondition, onlyTargetsSpecificUsers, targetingUserIds } fro
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const authStore = useAuthStore()
+const announcementStore = useAnnouncementStore()
 
 const announcements = ref<Announcement[]>([])
 const loading = ref(false)
@@ -332,11 +354,12 @@ const columns = computed<Column[]>(() => [
   { key: 'actions', label: t('admin.announcements.columns.actions') }
 ])
 
-const statusLabel = (status: string) => {
-  if (status === 'draft') return t('admin.announcements.statusLabels.draft')
-  if (status === 'active') return t('admin.announcements.statusLabels.active')
-  if (status === 'archived') return t('admin.announcements.statusLabels.archived')
-  return status
+const now = useTimestamp({ interval: 1000 })
+function displayStatus(row: Announcement) {
+  if (row.status !== 'active') return row.status
+  if (row.starts_at && Date.parse(row.starts_at) > now.value) return 'scheduled'
+  if (row.ends_at && Date.parse(row.ends_at) <= now.value) return 'expired'
+  return 'active'
 }
 
 const targetingSummary = (targeting: AnnouncementTargeting) => {
@@ -436,6 +459,7 @@ const form = reactive({
   content: '',
   status: 'draft',
   notify_mode: 'silent',
+  show_in_header: false,
   starts_at_str: '',
   ends_at_str: '',
   targeting: { any_of: [] } as AnnouncementTargeting
@@ -458,6 +482,7 @@ function resetForm() {
   form.content = ''
   form.status = 'draft'
   form.notify_mode = 'silent'
+  form.show_in_header = false
   form.starts_at_str = ''
   form.ends_at_str = ''
   form.targeting = { any_of: [] }
@@ -468,6 +493,7 @@ function fillFormFromAnnouncement(a: Announcement) {
   form.content = a.content
   form.status = a.status
   form.notify_mode = a.notify_mode || 'silent'
+  form.show_in_header = a.show_in_header ?? false
 
   // Backend returns RFC3339 strings
   form.starts_at_str = a.starts_at ? formatDateTimeLocalInput(Math.floor(new Date(a.starts_at).getTime() / 1000)) : ''
@@ -502,6 +528,7 @@ function buildCreatePayload() {
     content: form.content,
     status: form.status as any,
     notify_mode: form.notify_mode as any,
+    show_in_header: form.show_in_header,
     targeting: form.targeting,
     starts_at: startsAt ?? undefined,
     ends_at: endsAt ?? undefined
@@ -515,6 +542,7 @@ function buildUpdatePayload(original: Announcement) {
   if (form.content !== original.content) payload.content = form.content
   if (form.status !== original.status) payload.status = form.status
   if (form.notify_mode !== (original.notify_mode || 'silent')) payload.notify_mode = form.notify_mode
+  if (form.show_in_header !== !!original.show_in_header) payload.show_in_header = form.show_in_header
 
   // starts_at / ends_at: distinguish unchanged vs clear(0) vs set
   const originalStarts = original.starts_at ? Math.floor(new Date(original.starts_at).getTime() / 1000) : null
@@ -559,21 +587,15 @@ async function handleSave() {
 
   saving.value = true
   try {
-    if (!editingAnnouncement.value) {
-      const payload = buildCreatePayload()
-      await adminAPI.announcements.create(payload)
-      appStore.showSuccess(t('common.success'))
-      showEditDialog.value = false
-      await loadAnnouncements()
-      return
-    }
-
     const original = editingAnnouncement.value
-    const payload = buildUpdatePayload(original)
-    await adminAPI.announcements.update(original.id, payload)
+    if (original) {
+      await adminAPI.announcements.update(original.id, buildUpdatePayload(original))
+    } else {
+      await adminAPI.announcements.create(buildCreatePayload())
+    }
     appStore.showSuccess(t('common.success'))
-    showEditDialog.value = false
-    editingAnnouncement.value = null
+    closeEdit()
+    void announcementStore.fetchAnnouncements(true)
     await loadAnnouncements()
   } catch (error: any) {
     console.error('Failed to save announcement:', error)
@@ -600,6 +622,7 @@ async function confirmDelete() {
     appStore.showSuccess(t('common.success'))
     showDeleteDialog.value = false
     deletingAnnouncement.value = null
+    void announcementStore.fetchAnnouncements(true)
     await loadAnnouncements()
   } catch (error: any) {
     console.error('Failed to delete announcement:', error)
