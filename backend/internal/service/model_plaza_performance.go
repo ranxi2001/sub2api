@@ -121,24 +121,28 @@ func (s *ModelPlazaPerformanceService) Get(ctx context.Context, rt ModelPlazaRun
 	// channel_groups has a unique group_id. Load only the current group and
 	// recheck its binding after loading the channel in case it moved.
 	channelID, err := s.plaza.channelRepo.GetChannelIDByGroupID(ctx, groupID)
-	if err != nil || channelID == 0 {
-		return nil, err
-	}
-	ch, err := s.plaza.channelRepo.GetByID(ctx, channelID)
-	if errors.Is(err, ErrChannelNotFound) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, err
 	}
-	if ch == nil || !ch.IsActive() || !slices.Contains(ch.GroupIDs, groupID) || len(ch.ModelPricing) == 0 {
-		return nil, nil
+	var channels []*Channel
+	if channelID != 0 {
+		ch, err := s.plaza.channelRepo.GetByID(ctx, channelID)
+		if errors.Is(err, ErrChannelNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ch == nil || !ch.IsActive() || !slices.Contains(ch.GroupIDs, groupID) {
+			return nil, nil
+		}
+		channels = []*Channel{ch}
 	}
 	accounts, err := s.plaza.plazaAccounts(ctx, []int64{groupID})
 	if err != nil || len(accounts[groupID]) == 0 {
 		return nil, err
 	}
-	models := s.plaza.pricedGroupModels(ctx, g, []*Channel{ch}, accounts[groupID], selected)
+	models := s.plaza.pricedGroupModels(ctx, g, channels, accounts[groupID], selected, make(plazaDefaultPrices))
 	pairs := make([]PlazaPerformanceModel, 0, len(models))
 	for _, m := range models {
 		if m.Name == ChannelMonitorV2OtherModel || UserGroupDeniesModel(denied, m.Name) {

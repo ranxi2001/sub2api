@@ -10,12 +10,16 @@ type plazaModelKey struct {
 type plazaAccountCatalog struct {
 	names     map[string]map[string]bool
 	wildcards map[string][]Account
+	upstream  map[plazaModelKey]string
 }
 
 // Enumerate each account separately: a mapped account must neither suppress
 // another account's defaults nor borrow its group permissions.
-func plazaAccountModels(group *Group, accounts []Account) plazaAccountCatalog {
+func plazaAccountModels(group *Group, accounts []Account, trackUpstream bool) plazaAccountCatalog {
 	catalog := plazaAccountCatalog{names: make(map[string]map[string]bool), wildcards: make(map[string][]Account)}
+	if trackUpstream {
+		catalog.upstream = make(map[plazaModelKey]string)
+	}
 	for _, account := range accounts {
 		if !account.IsSchedulable() {
 			continue
@@ -64,19 +68,28 @@ func plazaAccountModels(group *Group, accounts []Account) plazaAccountCatalog {
 			if account.Platform != platform && !mixedListingModelAllowed(platform, id) {
 				continue
 			}
-			if !names[id] && account.IsModelSupportedInGroup(&group.ID, id) {
-				names[id] = true
+			if (names[id] && !trackUpstream) || !account.IsModelSupportedInGroup(&group.ID, id) {
+				continue
+			}
+			names[id] = true
+			if trackUpstream {
+				key := plazaModelKey{platform, id}
+				mapped := id
+				if len(mapping) > 0 {
+					mapped = account.GetMappedModel(id)
+				}
+				if prior, found := catalog.upstream[key]; found && prior != mapped {
+					mapped = "" // No single upstream price applies to every route.
+				}
+				catalog.upstream[key] = mapped
 			}
 		}
 	}
 	return catalog
 }
 
-func (catalog plazaAccountCatalog) allows(group *Group, channel *Channel, model plazaModelKey) bool {
-	target := channelMappedTargetForPlaza(channel, model.platform, model.name)
-	if target == "" {
-		target = model.name
-	}
+func (catalog plazaAccountCatalog) allows(group *Group, model plazaModelKey) bool {
+	target := model.name
 	if catalog.names[model.platform][target] {
 		return true
 	}

@@ -748,7 +748,7 @@ func TestPlazaRequiresPublicPriceCardAndKeepsExplicitZero(t *testing.T) {
 	require.Equal(t, 0.5, *models["video"].Pricing.Intervals[0].PerRequestPrice)
 }
 
-func TestListPlazaGroups_AccountModelsWithoutChannels(t *testing.T) {
+func TestListPlazaGroups_AccountModelsWithoutPricingSource(t *testing.T) {
 	groups := []Group{
 		{ID: 10, Platform: PlatformOpenAI},
 		{ID: 20, Platform: PlatformAnthropic},
@@ -761,7 +761,7 @@ func TestListPlazaGroups_AccountModelsWithoutChannels(t *testing.T) {
 	}}}
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
-	require.Empty(t, out, "no channel price cards even when accounts support well-known models")
+	require.Empty(t, out, "an account alone cannot produce a price without a channel or global pricing source")
 }
 
 func TestListPlazaGroups_AccountCatalogHonorsGroupAllowlistAndPlatform(t *testing.T) {
