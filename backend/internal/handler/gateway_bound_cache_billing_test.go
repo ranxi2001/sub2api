@@ -29,11 +29,12 @@ func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 		bound int64
 		// boundUnavailable keeps the bound account out of the first selection,
 		// so the request starts on the other account and fails back to it.
-		boundUnavailable bool
-		boundStatus      int
-		otherStatus      int
-		wantSeen         []int64
-		wantForced       bool
+		boundUnavailable  bool
+		boundPrecharge403 bool
+		boundStatus       int
+		otherStatus       int
+		wantSeen          []int64
+		wantForced        bool
 	}{
 		{
 			name: "back on the bound account", bound: boundID, boundUnavailable: true,
@@ -43,6 +44,11 @@ func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 		{
 			name: "switched off the bound account", bound: boundID,
 			boundStatus: http.StatusInternalServerError, otherStatus: http.StatusOK,
+			wantSeen: []int64{boundID, otherID}, wantForced: true,
+		},
+		{
+			name: "bound passthrough precharge rejection switches to compatibility", bound: boundID, boundPrecharge403: true,
+			boundStatus: http.StatusForbidden, otherStatus: http.StatusOK,
 			wantSeen: []int64{boundID, otherID}, wantForced: true,
 		},
 		{
@@ -71,6 +77,10 @@ func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 
 			okBody := `{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4.5","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":12,"output_tokens":3}}`
 			errBody := `{"type":"error","error":{"type":"api_error","message":"upstream boom"}}`
+			if tt.boundPrecharge403 {
+				bound.Extra = map[string]any{"anthropic_passthrough": true}
+				errBody = `{"error":{"type":"new_api_error","message":"预扣费额度失败，用户剩余额度：0，需要预扣费额度：1"}}`
+			}
 			respond := func(status int, onDone func()) func() *http.Response {
 				return func() *http.Response {
 					if onDone != nil {
