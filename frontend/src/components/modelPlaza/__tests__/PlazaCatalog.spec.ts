@@ -53,6 +53,8 @@ function render(groups: ModelPlazaGroup[], locale = 'zh') {
   })
 }
 
+const compact = (text: string) => text.replace(/\s+/g, '')
+
 describe('Model Plaza V2', () => {
   it('keeps exact IDs and platforms separate, including in composite groups', () => {
     const entries = buildCatalog([group(1, [model(), model('DEMO'), model('demo', 'token', 'gemini')]), group(2)])
@@ -66,58 +68,120 @@ describe('Model Plaza V2', () => {
     const tier = { min_tokens: 0, max_tokens: 100, input_price: null, output_price: null,
       cache_read_price: null, cache_write_price: null, per_request_price: null }
     m.pricing!.intervals = [tier, { ...tier, min_tokens: 100, max_tokens: null, input_multiplier: 2, output_price: 10e-6 }]
-    const values = summarizeOffer({ group: { ...group(2), user_rate_multiplier: 0.5 }, model: m }, 1e6,
-      { usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_unit_value: 0.5, customer_currency: 'CNY' } })
-    expect(values.map(p => p.value)).toEqual(['¥7.00–¥14.00', '¥14.00–¥17.50', '¥0.00', null])
+    const offer = { group: { ...group(2), user_rate_multiplier: 0.5 }, model: m }
+    const display = {
+      usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_unit_value: 0.5, customer_currency: 'CNY' as const }
+    }
+    const values = (index?: number) => summarizeOffer(offer, 1e6, display, index).map(p => p.lines.map(line => line.value))
+    expect(values()).toEqual([['¥7.00'], ['¥14.00'], ['¥0.00'], []])
+    expect(values(1)).toEqual([['¥14.00'], ['¥17.50'], ['¥0.00'], []])
   })
 
-  it('separates cache reads from the full write range in both cards and table columns', async () => {
+  it('switches context tiers and shows individual OpenAI cache writes in cards and table columns', async () => {
     const m = model()
     const tier = { min_tokens: 0, max_tokens: 100, input_price: null, output_price: null,
       cache_read_price: null, cache_write_price: null, per_request_price: null }
     m.pricing!.cache_write_price = 5e-6
     m.pricing!.cache_write_1h_price = 8e-6
-    m.pricing!.intervals = [tier, { ...tier, min_tokens: 100, max_tokens: null, cache_write_12h_price: 18e-6 }]
-    const wrapper = render([group(1, [m, model('missing'), model('media', 'video')])])
+    m.pricing!.cache_write_12h_price = 11e-6
+    m.pricing!.intervals = [{ ...tier, min_tokens: 100, max_tokens: null,
+      input_multiplier: 2, cache_write_multiplier: 2, cache_write_12h_price: 18e-6 }, tier]
+    const media = model('media', 'video')
+    media.time_pricing = { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '04:00', multiplier: 2 }] }
+    const wrapper = render([group(1, [m, model('missing'), media])])
     const labels = ['输入', '输出', '读取缓存', '写入缓存']
-    const values = ['$4.00', '$8.00', '$0.00', '$5.00–$18.00']
+    const first = ['$4.00', '$8.00', '$0.00', '$5.00（30分钟）$11.00（12小时）']
+    const second = ['$8.00', '$8.00', '$0.00', '$10.00（30分钟）$18.00（12小时）']
     const cards = wrapper.findAll('[data-model-card]')
-    expect(cards[0].get('dl').classes()).toContain('grid-cols-2')
-    expect(cards[0].findAll('dt').map(cell => cell.text())).toEqual(labels)
-    expect(cards[0].findAll('dd').map(cell => cell.text())).toEqual(values)
+    const cardPrices = () => cards[0].findAll('dl dd').map(cell => compact(cell.text()))
+    expect(cards[0].findAll('dl dt').map(cell => cell.text())).toEqual(labels)
+    expect(cardPrices()).toEqual(first)
     expect(cards[1].findAll('dd').at(-1)!.text()).toBe('—')
+    expect(cards[2].text()).not.toContain('01:00')
+    await cards[0].get('select[data-context-tier]').setValue('1')
+    expect(cardPrices()).toEqual(second)
 
     await wrapper.get('button[aria-label="表格视图"]').trigger('click')
-    expect(wrapper.findAll('thead th').slice(3, 7).map(cell => cell.text())).toEqual(labels)
+    const headers = wrapper.findAll('thead th').map(cell => cell.text())
+    const input = headers.indexOf('输入')
+    expect(headers.slice(input, input + 4)).toEqual(labels)
     const rows = wrapper.findAll('tbody tr')
-    expect(rows[0].findAll('td').slice(3, 7).map(cell => cell.text())).toEqual(values)
-    expect(rows[1].findAll('td')[6].text()).toBe('—')
-    expect(rows[2].get('td[colspan="4"]').text()).toContain('/ 秒')
+    const tablePrices = () => rows[0].findAll('td').slice(input, input + 4).map(cell => compact(cell.text()))
+    expect(tablePrices()).toEqual(second)
+    await rows[0].get('select[data-context-tier]').setValue('0')
+    expect(tablePrices()).toEqual(first)
+    await rows[0].get('select[data-context-tier]').setValue('1')
+    expect(tablePrices()).toEqual(second)
+    expect(rows[1].findAll('td')[input + 3].text()).toBe('—')
+    expect(compact(rows[2].get('td[colspan="4"]').text())).toContain('$0.30/秒')
+    expect(wrapper.get('tbody').text()).not.toContain('01:00')
   })
 
-  it('includes duration-specific writes even with no base cache write price', () => {
+  it('shows the standard and each timed price with its cache durations in both layouts', async () => {
+    const m = model('demo', 'token', 'anthropic')
+    m.pricing!.cache_write_price = 5e-6
+    m.pricing!.cache_write_1h_price = 8e-6
+    m.time_pricing = { timezone: 'Asia/Shanghai', periods: [
+      { start_time: '00:00:00', end_time: '08:00:00', multiplier: 0.5 },
+      { start_time: '18:00', end_time: '22:00', multiplier: 1.5 }
+    ] }
+    const wrapper = render([group(2, [m])])
+    const expectPeriods = (selector: string) => {
+      const periods = wrapper.get(selector).findAll('.catalog-period').map(row => compact(row.text()))
+      expect(periods).toHaveLength(3)
+      expect(periods[0]).toContain('标准时段')
+      expect(periods[0]).toContain('$10.00（5分钟）$16.00（1小时）')
+      expect(periods[1]).toContain('（00:00至08:00）')
+      expect(periods[1]).toContain('$5.00（5分钟）$8.00（1小时）')
+      expect(periods[2]).toContain('（18:00至22:00）')
+      expect(periods[2]).toContain('$15.00（5分钟）$24.00（1小时）')
+      expect(periods.join('')).not.toContain('–$')
+    }
+    expectPeriods('[data-model-card]')
+    await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    expectPeriods('tbody')
+  })
+
+  it('localizes time windows and cache write durations without rounding away nonzero seconds', () => {
+    const m = model()
+    m.pricing!.cache_write_price = 5e-6
+    m.pricing!.cache_write_12h_price = 10e-6
+    m.time_pricing = { timezone: 'UTC', periods: [
+      { start_time: '00:00:30', end_time: '08:00:00', multiplier: 0.5 }
+    ] }
+    const card = render([group(1, [m])], 'en').get('[data-model-card]')
+    expect(card.text()).toContain('Standard hours')
+    expect(card.text()).toContain('(00:00:30 to 08:00)')
+    expect(compact(card.text())).toContain('$2.50(30min)$5.00(12hr)')
+    expect(card.text()).not.toContain('modelPlaza.')
+  })
+
+  it('includes only platform-specific writes even with no base cache write price', () => {
     const m = model()
     m.pricing!.cache_write_1h_price = 0
     m.pricing!.cache_write_12h_price = 2.5e-6
     const write = () => summarizeOffer({ group: group(2), model: m }, 1e6).at(-1)
-    expect(write()).toMatchObject({ label: 'modelPlaza.catalog.cacheWrite', value: '$5.00' })
+    expect(write()?.lines).toEqual([{ value: '$5.00', qualifier: '12h' }])
     m.platform = 'anthropic'
-    expect(write()).toMatchObject({ label: 'modelPlaza.catalog.cacheWrite', value: '$0.00' })
+    expect(write()?.lines).toEqual([{ value: '$0.00', qualifier: '1h' }])
   })
 
   it.each([
-    ['video', 'perUnitSecond', '$0.40–$0.80'],
-    ['image', 'perUnitImage', '$0.60–$1.20'],
-    ['per_request', 'perUnitRequest', '$0.10–$0.20']
-  ] as const)('uses the configured %s tiers instead of a stale flat price', (mode, unit, amount) => {
+    ['video', 'perUnitSecond', '480p', '1080p', '$0.40', '$0.80'],
+    ['image', 'perUnitImage', '1K', '4K', '$0.60', '$1.20'],
+    ['per_request', 'perUnitRequest', 'SD', 'HD', '$0.10', '$0.20']
+  ] as const)('shows each %s tier with its label instead of a stale flat price', (mode, unit, low, high, first, second) => {
     const m = model('media', mode)
-    m.pricing!.intervals = [0.2, 0.4].map(price => ({
-      min_tokens: 0, max_tokens: null, input_price: null, output_price: null,
+    m.pricing!.intervals = [0.2, 0.4].map((price, i) => ({
+      min_tokens: 0, max_tokens: null, input_price: null, output_price: null, tier_label: i ? high : low,
       cache_read_price: null, cache_write_price: null, per_request_price: price
     }))
     const offer = { model: m, group: { ...group(4), user_rate_multiplier: 0.5,
       image_rate_independent: true, image_rate_multiplier: 3, video_rate_independent: true, video_rate_multiplier: 2 } }
-    expect(summarizeOffer(offer, 1e3)[0]).toMatchObject({ suffix: 'modelPlaza.table.' + unit, value: amount })
+    expect(summarizeOffer(offer, 1e3)[0]).toMatchObject({
+      suffix: 'modelPlaza.table.' + unit,
+      lines: [{ value: first, qualifier: low }, { value: second, qualifier: high }]
+    })
   })
 
   it('chooses a priced group, keeps minimum charge unscaled and never makes missing prices free', () => {

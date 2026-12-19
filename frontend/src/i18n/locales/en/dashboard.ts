@@ -848,6 +848,12 @@ export default {
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     catalog: {
+      context: 'Context',
+      normal: 'Standard hours',
+      timeRange: '({start} to {end})',
+      duration: '({label})',
+      minutes: '{count} min',
+      hours: '{count} hr',
       cacheRead: 'Cache read',
       cacheWrite: 'Cache write',
       sitePrice: 'Site price',

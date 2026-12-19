@@ -2,7 +2,7 @@
   <div v-if="view === 'grid'" class="catalog-cards">
     <article
       v-for="row in rows" :key="row.entry.key" data-model-card
-      class="group relative flex min-w-0 flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 transition hover:border-primary-400 hover:shadow-md dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-500"
+      class="group relative flex min-w-0 flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 transition hover:border-primary-400 hover:shadow-md dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-500"
     >
       <div class="flex items-start gap-3">
         <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl" :class="platformBadgeLightClass(row.entry.platform)">
@@ -19,22 +19,43 @@
         </button>
       </div>
 
-      <div class="flex items-center gap-2 text-xs">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
         <span class="truncate rounded-md bg-gray-100 px-2 py-1 text-gray-700 dark:bg-dark-700 dark:text-dark-200" :title="row.group">
           {{ row.group }}
         </span>
         <span v-if="row.more" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">+{{ row.more }}</span>
         <span class="ml-auto shrink-0 text-gray-500 dark:text-dark-300">{{ row.billing }}</span>
       </div>
-      <dl class="mt-auto grid gap-x-4 gap-y-3" :class="{ 'grid-cols-2': row.token }">
-        <div v-for="price in row.prices" :key="price.label" class="min-w-0">
-          <dt class="mb-1 text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
-          <dd class="price">{{ price.value ?? '—' }} <span v-if="price.suffix" class="font-sans text-xs font-normal">{{ t(price.suffix) }}</span></dd>
+      <div v-if="row.tiers.length || row.zone" class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-dark-300">
+        <label v-if="row.tiers.length" class="relative z-10 inline-flex max-w-full items-center gap-2">
+          {{ t('modelPlaza.catalog.context') }}
+          <select
+            v-if="row.tiers.length > 1" data-context-tier :value="row.index"
+            :title="row.tierHint" class="min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-gray-700 dark:border-dark-600 dark:bg-dark-900 dark:text-dark-100"
+            @change="chosen[row.key] = Number(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="(label, i) in row.tiers" :key="i" :value="i">{{ label }}</option>
+          </select>
+          <span v-else>{{ row.tiers[0] }}</span>
+        </label>
+        <span v-if="row.zone">{{ row.zone }}</span>
+      </div>
+      <div class="divide-y divide-gray-100 dark:divide-dark-700">
+        <div v-for="(period, index) in row.periods" :key="index" class="catalog-period py-3 first:pt-0 last:pb-0">
+          <p v-if="period.label" class="mb-2 text-xs font-medium text-primary-700 dark:text-primary-300">
+            {{ period.label }}
+          </p>
+          <dl class="grid gap-x-5 gap-y-3" :class="{ 'grid-cols-2': row.token }">
+            <div v-for="price in period.prices" :key="price.label" class="min-w-0">
+              <dt class="mb-0.5 text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
+              <dd class="price"><PlazaPriceLines :price="price" /></dd>
+            </div>
+          </dl>
         </div>
-      </dl>
+      </div>
       <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
       <button
-        type="button" class="flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-3 text-xs font-medium text-gray-500 after:absolute after:inset-0 after:rounded-2xl hover:text-primary-700 focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:border-dark-700 dark:text-dark-300"
+        type="button" class="mt-auto flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-3 text-xs font-medium text-gray-500 after:absolute after:inset-0 after:rounded-2xl hover:text-primary-700 focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:border-dark-700 dark:text-dark-300"
         :aria-label="t('modelPlaza.catalog.open', { model: row.entry.name })" @click="emit('open', row.entry)"
       >
         <span>{{ row.unit }}</span>
@@ -60,47 +81,63 @@
         </tr>
       </thead>
       <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
-        <tr v-for="row in rows" :key="row.entry.key" class="hover:bg-gray-50 dark:hover:bg-dark-700/40">
-          <td>
-            <div class="flex items-center gap-2">
-              <PlatformIcon :platform="row.entry.platform as GroupPlatform" :class="platformTextClass(row.entry.platform)" size="lg" />
-              <div class="max-w-64 [overflow-wrap:anywhere]">
-                <button type="button" class="text-left font-mono font-semibold hover:underline" @click="emit('open', row.entry)">
-                  {{ row.entry.name }}
+        <template v-for="row in rows" :key="row.entry.key">
+          <tr v-for="(period, index) in row.periods" :key="index" class="catalog-period hover:bg-gray-50 dark:hover:bg-dark-700/40">
+            <td v-if="index === 0" :rowspan="row.periods.length">
+              <div class="flex items-center gap-2">
+                <PlatformIcon :platform="row.entry.platform as GroupPlatform" :class="platformTextClass(row.entry.platform)" size="lg" />
+                <div class="max-w-64 [overflow-wrap:anywhere]">
+                  <button type="button" class="text-left font-mono font-semibold hover:underline" @click="emit('open', row.entry)">
+                    {{ row.entry.name }}
+                  </button>
+                  <p class="text-xs text-gray-500 dark:text-dark-300">{{ platformLabel(row.entry.platform) }}</p>
+                </div>
+                <button type="button" class="copy-button" :aria-label="t('modelPlaza.table.copyModelId', { model: row.entry.name })" @click="copyToClipboard(row.entry.name)">
+                  <Icon name="copy" size="sm" />
                 </button>
-                <p class="text-xs text-gray-500 dark:text-dark-300">{{ platformLabel(row.entry.platform) }}</p>
               </div>
-              <button type="button" class="copy-button" :aria-label="t('modelPlaza.table.copyModelId', { model: row.entry.name })" @click="copyToClipboard(row.entry.name)">
-                <Icon name="copy" size="sm" />
+            </td>
+            <td v-if="index === 0" :rowspan="row.periods.length" class="max-w-48 [overflow-wrap:anywhere]">
+              {{ row.group }} <span v-if="row.more">+{{ row.more }}</span>
+              <select
+                v-if="row.tiers.length > 1" data-context-tier :value="row.index"
+                :aria-label="t('modelPlaza.catalog.context')" :title="row.tierHint"
+                class="mt-2 block max-w-full rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-xs dark:border-dark-600 dark:bg-dark-900"
+                @change="chosen[row.key] = Number(($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="(label, i) in row.tiers" :key="i" :value="i">{{ label }}</option>
+              </select>
+              <p v-else-if="row.tiers.length" class="mt-1 text-xs">{{ row.tiers[0] }}</p>
+            </td>
+            <td class="whitespace-nowrap">
+              <template v-if="index === 0">
+                {{ row.billing }}
+                <p class="text-xs text-gray-500 dark:text-dark-300">{{ row.unit }}</p>
+                <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
+                <p v-if="row.zone" class="mt-1 text-xs">{{ row.zone }}</p>
+              </template>
+              <p v-if="period.label" class="text-xs text-primary-700 dark:text-primary-300">{{ period.label }}</p>
+            </td>
+            <template v-if="row.token">
+              <td v-for="price in period.prices" :key="price.label" class="price text-right"><PlazaPriceLines :price="price" /></td>
+            </template>
+            <td v-else :colspan="tokenPriceColumns.length" class="price">
+              <PlazaPriceLines :price="period.prices[0]" />
+            </td>
+            <td v-if="index === 0" :rowspan="row.periods.length">
+              <button type="button" class="whitespace-nowrap text-primary-700 hover:underline dark:text-primary-300" @click="emit('open', row.entry)">
+                {{ t(row.more ? 'modelPlaza.catalog.compare' : 'modelPlaza.catalog.details') }}
               </button>
-            </div>
-          </td>
-          <td class="max-w-48 [overflow-wrap:anywhere]">{{ row.group }} <span v-if="row.more">+{{ row.more }}</span></td>
-          <td class="whitespace-nowrap">
-            {{ row.billing }}
-            <p class="text-xs text-gray-500 dark:text-dark-300">{{ row.unit }}</p>
-            <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
-          </td>
-          <template v-if="row.token">
-            <td v-for="price in row.prices" :key="price.label" class="price text-right">{{ price.value ?? '—' }}</td>
-          </template>
-          <td v-else :colspan="tokenPriceColumns.length" class="price">
-            {{ row.prices[0]?.value ?? '—' }}
-            <span v-if="row.prices[0]?.suffix" class="font-sans text-xs font-normal">{{ t(row.prices[0].suffix) }}</span>
-          </td>
-          <td>
-            <button type="button" class="whitespace-nowrap text-primary-700 hover:underline dark:text-primary-300" @click="emit('open', row.entry)">
-              {{ t(row.more ? 'modelPlaza.catalog.compare' : 'modelPlaza.catalog.details') }}
-            </button>
-          </td>
-        </tr>
+            </td>
+          </tr>
+        </template>
       </tbody>
     </table>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -108,7 +145,11 @@ import { useClipboard } from '@/composables/useClipboard'
 import type { GroupPlatform } from '@/types'
 import { platformBadgeLightClass, platformLabel, platformTextClass } from '@/utils/platformColors'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
-import { billingLabels, offerMode, summarizeOffer, tokenPriceColumns, type CatalogEntry } from './plazaCatalog'
+import PlazaPriceLines from './PlazaPriceLines.vue'
+import {
+  billingLabels, offerMode, plazaClock, summarizeOffer, tierLabel, tokenIntervals,
+  tokenPriceColumns, type CatalogEntry
+} from './plazaCatalog'
 
 const props = defineProps<{
   entries: CatalogEntry[]
@@ -120,33 +161,43 @@ const emit = defineEmits<{ open: [entry: CatalogEntry] }>()
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 
+const chosen = ref<Record<string, number>>({})
 const rows = computed(() => props.entries.map(entry => {
   const scale = props.unit === '1K' ? 1_000 : 1_000_000
-  let offer = entry.offers[0]
-  let prices = summarizeOffer(offer, scale, props.priceDisplay)
-  for (let i = 1; !prices.length && i < entry.offers.length; i++) {
-    const next = summarizeOffer(entry.offers[i], scale, props.priceDisplay)
-    if (next.length) {
-      offer = entry.offers[i]
-      prices = next
-    }
-  }
+  const offer = entry.offers.find(o => summarizeOffer(o, scale, props.priceDisplay).length) ?? entry.offers[0]
+  const { model, group } = offer
   const mode = offerMode(offer)
-  const minimum = offer.model.pricing?.image_minimum_charge
+  const key = JSON.stringify([entry.key, group.id])
+  const tiers = mode === 'token' ? tokenIntervals(model).map(tierLabel) : []
+  const index = chosen.value[key] < tiers.length ? chosen.value[key] : 0
+  const schedule = mode === 'token' ? model.time_pricing : undefined
+  const periods = [undefined, ...(schedule?.periods ?? [])].map(period => {
+    const prices = summarizeOffer(offer, scale, props.priceDisplay, index, period)
+    const label = period
+      ? t('modelPlaza.catalog.timeRange', { start: plazaClock(period.start_time), end: plazaClock(period.end_time) })
+      : schedule?.periods?.length ? t('modelPlaza.catalog.normal') : ''
+    return {
+      label,
+      priced: prices.length > 0,
+      prices: mode === 'token' && !prices.length
+        ? tokenPriceColumns.map(({ label }) => ({ label, lines: [] })) : prices
+    }
+  })
+  const minimum = model.pricing?.image_minimum_charge
   return {
-    entry,
-    group: offer.group.name,
+    entry, key, tiers, index, periods,
+    tierHint: t(model.long_context_basis === 'marginal' ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
+    zone: schedule?.weekdays_only
+      ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
+    group: group.name,
     more: entry.offers.length - 1,
     token: mode === 'token',
     billing: t(billingLabels[mode]),
-    unit: !prices.length ? t('modelPlaza.detail.noPricing') : mode === 'token'
+    unit: !periods[0].priced ? t('modelPlaza.detail.noPricing') : mode === 'token'
       ? t('modelPlaza.catalog.tokenUnit', { unit: props.unit }) : '',
     minimum: mode === 'token' && minimum != null && minimum > 0
       ? t('modelPlaza.currency.minimumCharge', { amount: formatPlazaPrice(minimum, 1, 'credit', props.priceDisplay) })
-      : '',
-    prices: mode === 'token' && !prices.length
-      ? tokenPriceColumns.map(({ label }) => ({ label, value: null, suffix: '' }))
-      : prices
+      : ''
   }
 }))
 </script>
@@ -154,15 +205,18 @@ const rows = computed(() => props.entries.map(entry => {
 <style scoped>
 .catalog-cards {
   display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 294px), 1fr));
+  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(25rem, (100% - 1.25rem) / 2)), 1fr));
 }
 .price {
-  @apply font-mono text-[13px] font-semibold text-gray-900 dark:text-dark-100;
+  @apply text-sm text-gray-900 dark:text-dark-100;
   overflow-wrap: anywhere;
 }
 .copy-button {
   @apply relative z-10 shrink-0 rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-300;
+}
+td.price {
+  @apply whitespace-nowrap text-[13px];
 }
 th, td {
   @apply px-3 py-3;

@@ -853,6 +853,12 @@ export default {
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     catalog: {
+      context: '上下文',
+      normal: '标准时段',
+      timeRange: '（{start} 至 {end}）',
+      duration: '（{label}）',
+      minutes: '{count}分钟',
+      hours: '{count}小时',
       cacheRead: '读取缓存',
       cacheWrite: '写入缓存',
       sitePrice: '本站价格',

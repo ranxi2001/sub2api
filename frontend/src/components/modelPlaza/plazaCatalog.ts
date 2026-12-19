@@ -1,4 +1,4 @@
-import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
+import type { ModelPlazaGroup, PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '@/api/channels'
 import type { BillingMode } from '@/constants/channel'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
@@ -75,39 +75,72 @@ export function offerRate({ group, model }: PlazaOffer): number {
   return group.user_rate_multiplier ?? group.rate_multiplier
 }
 
-// One named group, standard hours. Never synthesize an input/output pair from
-// different groups or infer the cheapest offer from group multipliers.
-export function summarizeOffer(offer: PlazaOffer, scale: number, display?: PlazaPriceDisplay) {
+/**
+ * 档位标签:优先后端/管理员给出的 tier_label,否则按区间生成统一形态——
+ * 有上限为「≤上限」,末档为「>下限」;档位升序排列,相邻的 ≤100K / ≤200K 即表示 (100K,200K]。
+ */
+export function tierLabel(iv: UserPricingInterval): string {
+  if (iv.tier_label) return iv.tier_label
+  const { min_tokens: min, max_tokens: max } = iv
+  return max == null ? `>${formatTokenCount(min)}` : `≤${formatTokenCount(max)}`
+}
+
+function formatTokenCount(n: number): string {
+  if (n >= 1_000_000) return `${trimZero(n / 1_000_000)}M`
+  if (n >= 1_000) return `${trimZero(n / 1_000)}K`
+  return String(n)
+}
+
+function trimZero(n: number): string {
+  return String(Math.round(n * 100) / 100)
+}
+
+/** token 模式的阶梯定价(内联进输入/输出/缓存列)。 */
+export function tokenIntervals(m: PlazaModel): UserPricingInterval[] {
+  return [...(m.pricing?.intervals ?? [])].sort((a, b) => a.min_tokens - b.min_tokens).map(iv => resolveIntervalPrices(iv, m.pricing!))
+}
+
+export function plazaClock(time: string): string {
+  return time.replace(/^(\d{2}:\d{2}):00$/, '$1')
+}
+
+export interface CatalogPrice {
+  label: string
+  lines: { value: string; qualifier?: string }[]
+  suffix?: string
+}
+
+// Keep one group and one context tier throughout a quote. A duration is a
+// pricing condition, not a range between unrelated cache write prices.
+export function summarizeOffer(
+  offer: PlazaOffer, scale: number, display?: PlazaPriceDisplay, tierIndex = 0, period?: PlazaTimePricingPeriod
+): CatalogPrice[] {
   const { pricing } = offer.model
   if (!pricing || offerMode(offer) === 'unknown') return []
-  const rate = offerRate(offer)
-  const range = (prices: (number | null | undefined)[], unit: number) => {
-    const values = prices.filter((p): p is number => p != null && Number.isFinite(p))
-    if (!values.length) return null
-    const format = (p: number) => formatPlazaPrice(p * rate, unit, 'credit', display)
-    const min = format(Math.min(...values))
-    const max = format(Math.max(...values))
-    return min === max ? min : `${min}–${max}`
-  }
+  const rate = offerRate(offer) * (period?.multiplier ?? 1)
+  const unit = pricing.billing_mode === 'token' ? scale : 1
+  const line = (price: number | null | undefined, qualifier?: string) =>
+    price == null || !Number.isFinite(price) ? [] : [{
+      value: formatPlazaPrice(price * rate, unit, 'credit', display), qualifier
+    }]
+
   if (pricing.billing_mode !== 'token') {
-    const tiers = (pricing.intervals ?? []).map(iv => iv.per_request_price).filter(p => p != null)
+    const tiers = (pricing.intervals ?? []).flatMap(iv => line(iv.per_request_price, tierLabel(iv)))
+    const lines = tiers.length ? tiers : line(pricing.per_request_price)
     const label = pricing.billing_mode === 'video' ? 'perUnitSecond'
       : pricing.billing_mode === 'image' ? 'perUnitImage' : 'perUnitRequest'
-    const value = range(tiers.length ? tiers : [pricing.per_request_price], 1)
-    return value == null ? [] : [{ label: 'modelPlaza.catalog.standard', value, suffix: 'modelPlaza.table.' + label }]
+    return lines.length ? [{ label: 'modelPlaza.catalog.standard', lines, suffix: 'modelPlaza.table.' + label }] : []
   }
 
-  const rows = pricing.intervals?.length
-    ? pricing.intervals.map(iv => resolveIntervalPrices(iv, pricing)) : [pricing]
-  // Summarize all supported write durations across the resolved context tiers.
+  const tiers = tokenIntervals(offer.model)
+  const row = tiers[tierIndex] ?? tiers[0] ?? pricing
   const prices = tokenPriceColumns.map(({ label, field }) => ({
     label,
-    value: range(field === 'cache_write_price'
-      ? rows.flatMap(row => catalogCacheWrites(offer.model.platform, row).map(write => write.price))
-      : rows.map(row => row[field]), scale),
-    suffix: ''
+    lines: field === 'cache_write_price'
+      ? catalogCacheWrites(offer.model.platform, row).flatMap(write => line(write.price, write.duration))
+      : line(row[field])
   }))
-  return prices.some(price => price.value != null) ? prices : []
+  return prices.some(price => price.lines.length) ? prices : []
 }
 
 export interface CatalogFilters {
