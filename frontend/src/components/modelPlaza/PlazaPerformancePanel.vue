@@ -1,7 +1,7 @@
 <template>
   <div class="border-b border-gray-100 px-4 py-3 text-xs text-gray-600 dark:border-dark-700 dark:text-dark-300 sm:px-5" data-plaza-panel>
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div v-if="model" class="inline-flex rounded-lg bg-gray-100 p-0.5 dark:bg-dark-900">
+      <div class="inline-flex rounded-lg bg-gray-100 p-0.5 dark:bg-dark-900">
         <button
           v-for="scope in ['group', 'model'] as const" :key="scope" type="button"
           :aria-pressed="scope === selected" :data-scope="scope"
@@ -38,14 +38,14 @@ import Icon from '@/components/icons/Icon.vue'
 import { getPlazaPerformance, type PlazaModel, type PlazaPerformance } from '@/api/modelPlaza'
 import PlazaPerformanceChart from './PlazaPerformanceChart.vue'
 
-const props = defineProps<{ groupId: number; model?: Pick<PlazaModel, 'name' | 'platform'> }>()
+const props = defineProps<{ groupId: number; model: Pick<PlazaModel, 'name' | 'platform'> }>()
 const { t } = useI18n()
 const selected = ref<'group' | 'model'>('group')
 const refresh = ref(0)
 const data = shallowRef<PlazaPerformance>()
 const loading = ref(false)
 
-watch([() => props.groupId, () => props.model?.platform, () => props.model?.name, selected, refresh],
+watch([() => props.groupId, () => props.model.platform, () => props.model.name, selected, refresh],
   async (_, __, onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => controller.abort())

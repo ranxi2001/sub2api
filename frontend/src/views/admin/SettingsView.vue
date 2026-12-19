@@ -74,7 +74,7 @@
                   class="settings-tab-badge"
                 />
                 <NewFeatureBadge
-                  v-if="tab.key === 'features'"
+                  v-if="tab.key === 'features' && form.model_plaza_mode === 'v2'"
                   :notice-id="NEW_FEATURE_NOTICES.modelPlazaPerformance"
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
@@ -8009,7 +8009,7 @@
                 class="ml-2 align-middle"
               />
               <NewFeatureBadge
-                v-if="!form.model_plaza_enabled"
+                v-if="!form.model_plaza_enabled && form.model_plaza_mode === 'v2'"
                 :notice-id="NEW_FEATURE_NOTICES.modelPlazaPerformance"
                 :user-id="authStore.user?.id"
                 class="ml-2 align-middle"
@@ -8058,7 +8058,7 @@
               </p>
             </fieldset>
 
-            <div v-if="form.model_plaza_enabled" id="model-plaza-performance" class="flex items-center justify-between gap-4">
+            <div v-if="form.model_plaza_enabled && form.model_plaza_mode === 'v2'" id="model-plaza-performance" class="flex items-center justify-between gap-4">
               <div>
                 <div class="flex items-center gap-2">
                   <label for="model-plaza-performance-enabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -13094,7 +13094,9 @@ async function saveSettings() {
       excel_bps_image_ttl_minutes: form.excel_bps_image_ttl_minutes,
     };
 
-    if (form.model_plaza_performance_enabled !== loadedPlazaPerformance) {
+    // Never publish a hidden V2 draft when saving V1 or disabling the plaza.
+    if (form.model_plaza_enabled && form.model_plaza_mode === 'v2' &&
+        form.model_plaza_performance_enabled !== loadedPlazaPerformance) {
       payload.model_plaza_performance_enabled = form.model_plaza_performance_enabled;
     }
 

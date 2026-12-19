@@ -80,18 +80,21 @@ import Icon from '@/components/icons/Icon.vue'
 import { buildFeatureSearchEntries, searchFeatures, type FeatureSearchEntry, type SearchNavItem } from '@/utils/featureSearch'
 import { withSettingsSearch } from '@/utils/settingsSearch'
 import { focusSettingsLocation } from '@/composables/useSettingsNavigation'
+import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{ items: SearchNavItem[]; collapsed?: boolean }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
+const appStore = useAppStore()
 const show = ref(false)
 const query = ref('')
 const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
 const resultsRef = ref<HTMLElement | null>(null)
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
-const entries = computed(() => buildFeatureSearchEntries(withSettingsSearch(props.items, t, locale.value), path => {
+const searchItems = computed(() => withSettingsSearch(props.items, t, locale.value, appStore.cachedPublicSettings?.model_plaza_mode))
+const entries = computed(() => buildFeatureSearchEntries(searchItems.value, path => {
   const meta = router.resolve(path).meta
   return [meta.title, meta.titleKey ? t(meta.titleKey) : ''].filter(Boolean).join(' ')
 }))

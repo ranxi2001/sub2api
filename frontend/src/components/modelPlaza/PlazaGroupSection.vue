@@ -63,7 +63,7 @@
 
     <PlazaPerformancePanel
       v-if="performanceEnabled && showPerformance" :group-id="group.id"
-      :model="sitePricesOnly ? group.models[0] : undefined"
+      :model="group.models[0]"
     />
 
     <!-- 模型价格表:整行(含 hover 底色/分区底色)顶到卡片边缘,左右留白由表格首列/末列的 padding 提供 -->

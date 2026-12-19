@@ -1353,9 +1353,11 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings.mock.calls[0]?.[0]?.model_plaza_mode).toBeUndefined();
   });
 
-  it("opts into model plaza performance independently of the version and omits unchanged values", async () => {
+  it("only edits model plaza performance in V2 and preserves the saved preference across V1", async () => {
     const key = "model_plaza_performance_enabled";
     const selector = "#model-plaza-performance-enabled";
+    const v1 = '[data-testid="settings-model-plaza-mode-v1"]';
+    const v2 = '[data-testid="settings-model-plaza-mode-v2"]';
     const settings = { ...baseSettingsResponse, model_plaza_enabled: false };
     getSettings.mockImplementation(async () => ({ ...settings }));
     updateSettings.mockImplementation(async payload => {
@@ -1367,14 +1369,22 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get("#settings-tab-features").trigger("click");
     expect(wrapper.find(selector).exists()).toBe(false);
     await wrapper.get("#model-plaza-enabled").setValue(true);
+    expect(wrapper.find(selector).exists()).toBe(false);
+    await wrapper.get(v2).trigger("click");
     const toggle = () => wrapper.get<HTMLInputElement>(selector);
     expect(toggle().element.checked).toBe(false);
+    await toggle().setValue(true);
+    await wrapper.get(v1).trigger("click");
+    expect(wrapper.find(selector).exists()).toBe(false);
     await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(updateSettings.mock.calls[0]![0]).not.toHaveProperty(key);
 
+    await wrapper.get(v2).trigger("click");
+    expect(toggle().element.checked).toBe(false);
     await toggle().setValue(true);
-    await wrapper.get('[data-testid="settings-model-plaza-mode-v2"]').trigger("click");
+    await wrapper.get(v1).trigger("click");
+    await wrapper.get(v2).trigger("click");
     expect(toggle().element.checked).toBe(true);
     await wrapper.get("form").trigger("submit");
     await flushPromises();
@@ -1382,15 +1392,22 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(updateSettings.mock.calls[2]![0]).not.toHaveProperty(key);
+    await wrapper.get(v1).trigger("click");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[3]![0]).toHaveProperty("model_plaza_mode", "v1");
+    expect(updateSettings.mock.calls[3]![0]).not.toHaveProperty(key);
     wrapper.unmount();
 
     const reloaded = mountView();
     await flushPromises();
+    expect(reloaded.find(selector).exists()).toBe(false);
+    await reloaded.get(v2).trigger("click");
     expect(reloaded.get<HTMLInputElement>(selector).element.checked).toBe(true);
     await reloaded.get(selector).setValue(false);
     await reloaded.get("form").trigger("submit");
     await flushPromises();
-    expect(updateSettings.mock.calls[3]![0]).toHaveProperty(key, false);
+    expect(updateSettings.mock.calls[4]![0]).toHaveProperty(key, false);
   });
 
   const { modelPlazaCurrency, modelPlazaMode, modelPlazaPerformance } = NEW_FEATURE_NOTICES;
@@ -1403,7 +1420,8 @@ describe("admin SettingsView payment visible method controls", () => {
     { previous: modelPlazaMode, notice: modelPlazaPerformance, entry: "#model-plaza-performance", enabled: true },
   ])("shares model plaza notice $notice dismissal from $entry across toggles and reloads", async ({ previous, notice, entry, enabled }) => {
     localStorage.setItem("sub2api:new-feature-notices:v1:41", JSON.stringify([previous]));
-    getSettings.mockResolvedValue({ ...baseSettingsResponse, model_plaza_enabled: true });
+    const mode = notice === modelPlazaPerformance ? "v2" : "v1";
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, model_plaza_enabled: true, model_plaza_mode: mode });
     const badges = (view: ReturnType<typeof mountView>, id: string) => view.findAllComponents(NewFeatureBadge)
       .filter(b => b.props("noticeId") === id)
       .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'));
@@ -1411,7 +1429,15 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
     await wrapper.get("#settings-tab-features").trigger("click");
     expect(badges(wrapper, previous)).toHaveLength(0);
+    if (mode === "v2") {
+      await wrapper.get('[data-testid="settings-model-plaza-mode-v1"]').trigger("click");
+      expect(badges(wrapper, modelPlazaPerformance)).toHaveLength(0);
+      await wrapper.get('[data-testid="settings-model-plaza-mode-v2"]').trigger("click");
+    } else {
+      expect(badges(wrapper, modelPlazaPerformance)).toHaveLength(0);
+    }
     if (!enabled) await wrapper.get("#model-plaza-enabled").setValue(false);
+    if (mode === "v1") expect(badges(wrapper, modelPlazaPerformance)).toHaveLength(0);
     expect(badges(wrapper, notice)).toHaveLength(2);
     await badges(wrapper, notice).find(b => b.element.closest(entry))!.trigger("click");
     expect(badges(wrapper, notice)).toHaveLength(0);

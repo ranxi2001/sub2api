@@ -70,7 +70,10 @@ func TestPlazaPerformanceRestrictsToCurrentViewerAndGroupCatalog(t *testing.T) {
 	keys := &APIKeyService{userRepo: &visibilityUserRepo{user: user}, userSubRepo: &visibilitySubRepo{}, userGroupRateRepo: restrictions}
 	repo := &plazaPerformanceSpy{}
 	svc := NewModelPlazaPerformanceService(plaza, repo, keys)
-	rt := ModelPlazaRuntime{Enabled: true, PerformanceEnabled: true, Monitor: ChannelMonitorRuntime{Enabled: true, Mode: ChannelMonitorModeV3}}
+	rt := ModelPlazaRuntime{Enabled: true, Mode: ModelPlazaModeV2, PerformanceEnabled: true, Monitor: ChannelMonitorRuntime{Enabled: true, Mode: ChannelMonitorModeV3}}
+	v1 := rt
+	v1.Mode = ModelPlazaModeV1
+	require.False(t, svc.Enabled(t.Context(), v1))
 	tenant := WithSubsiteTenant(t.Context(), &Subsite{ID: 2})
 	require.False(t, svc.Enabled(tenant, rt))
 	hidden := func(uid int64, selected *PlazaPerformanceModel) {

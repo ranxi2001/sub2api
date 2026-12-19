@@ -15,15 +15,18 @@ function translate(messages: unknown, key: string): string {
 }
 
 describe('settings feature search', () => {
-  it('finds model plaza group performance in both languages', () => {
+  it('indexes model plaza group performance only for V2 in both languages', () => {
     for (const [locale, messages, query] of [
       ['zh', zh, '展示分组性能'],
       ['en', en, 'group performance'],
     ] as const) {
-      const entries = buildFeatureSearchEntries(withSettingsSearch([
+      const matches = (mode?: 'v1' | 'v2') => searchFeatures(buildFeatureSearchEntries(withSettingsSearch([
         { path: '/admin/settings', label: 'Settings' }
-      ], key => translate(messages, key), locale))
-      expect(searchFeatures(entries, query).some(item => item.path === '/admin/settings?tab=features#settings-section-features-model-plaza')).toBe(true)
+      ], key => translate(messages, key), locale, mode)), query)
+        .some(item => item.path === '/admin/settings?tab=features#settings-section-features-model-plaza')
+      expect(matches()).toBe(false)
+      expect(matches('v1')).toBe(false)
+      expect(matches('v2')).toBe(true)
     }
   })
 

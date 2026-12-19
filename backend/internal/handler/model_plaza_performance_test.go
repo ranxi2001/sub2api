@@ -77,7 +77,7 @@ func TestModelPlazaPerformanceHTTP(t *testing.T) {
 	checkAvailability := func(enabled bool) {
 		t.Helper()
 		data := get("", 200).Get("data")
-		require.Equal(t, enabled, data.Get("performance_enabled").Value())
+		require.Equal(t, enabled, data.Get("performance_enabled").Bool())
 		require.Equal(t, "claude-sonnet-4", data.Get("groups.0.models.0.name").String())
 		if !enabled {
 			get(path, 404)
@@ -86,6 +86,17 @@ func TestModelPlazaPerformanceHTTP(t *testing.T) {
 	}
 	checkAvailability(false)
 	values[service.SettingKeyModelPlazaPerformanceEnabled] = "true"
+	// Neither a legacy installation nor explicit V1 exposes the V2 feature,
+	// even when an administrator previously enabled it on V2.
+	repo.enabled = true
+	values[service.SettingKeyChannelMonitorEnabled] = "true"
+	checkAvailability(false)
+	values[service.SettingKeyModelPlazaMode] = "v1"
+	checkAvailability(false)
+	require.False(t, get("", 200).Get("data.performance_enabled").Exists())
+	require.Zero(t, repo.configReads)
+	values[service.SettingKeyModelPlazaMode] = "v2"
+	repo.enabled = false
 	values[service.SettingKeyChannelMonitorMode] = "v1"
 	checkAvailability(false)
 	values[service.SettingKeyChannelMonitorMode] = "v2"

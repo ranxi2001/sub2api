@@ -106,7 +106,7 @@ type modelPlazaGroup struct {
 
 // modelPlazaResponse 广场页响应。
 type modelPlazaResponse struct {
-	PerformanceEnabled bool                               `json:"performance_enabled"`
+	PerformanceEnabled bool                               `json:"performance_enabled,omitempty"`
 	Mode               string                             `json:"mode"`
 	Description        string                             `json:"description"`
 	USDToCNYRate       float64                            `json:"usd_to_cny_rate"`

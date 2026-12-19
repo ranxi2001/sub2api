@@ -65,7 +65,7 @@ function render(groups: ModelPlazaGroup[], locale = 'zh') {
 const compact = (text: string) => text.replace(/\s+/g, '')
 
 describe('Model Plaza group performance', () => {
-  it('expands V1 performance for the whole group only when explicitly enabled', async () => {
+  it('keeps V1 unchanged even if a stale response advertises performance', async () => {
     const response = { description: '', groups: [group(7, [model('first'), model('second')])] }
     const wrapper = mount(ModelPlazaContent, {
       props: { mode: 'v1', loading: false, response },
@@ -73,17 +73,8 @@ describe('Model Plaza group performance', () => {
     })
     expect(wrapper.find('[data-plaza-performance]').exists()).toBe(false)
     await wrapper.setProps({ response: { ...response, performance_enabled: true } })
-    const toggle = wrapper.get('[data-plaza-performance]')
-    expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
-    await toggle.trigger('click')
-    await flushPromises()
-    expect(toggle.attributes('aria-expanded')).toBe('true')
-    const panel = wrapper.getComponent({ name: 'PerformanceStub' })
-    expect(panel.props('groupId')).toBe(7)
-    expect(panel.props('model')).toBeUndefined()
-    await toggle.trigger('click')
-    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
+    expect(wrapper.find('[data-plaza-performance], [data-performance-panel], .group-link').exists()).toBe(false)
+    expect(wrapper.findAll('[data-model-name]')).toHaveLength(2)
   })
 
   it.each(['grid', 'table'])('opens the displayed V2 group and exact model from the %s', async layout => {

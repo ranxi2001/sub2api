@@ -54,7 +54,7 @@ func NewModelPlazaPerformanceService(plaza *ModelPlazaService, repo ModelPlazaPe
 // Enabled mirrors the passive aggregator: the V2 summary switch does not control V3.
 // An unavailable monitor must not prevent the plaza from returning its prices.
 func (s *ModelPlazaPerformanceService) Enabled(ctx context.Context, rt ModelPlazaRuntime) bool {
-	if s == nil || s.repo == nil || !rt.Enabled || !rt.PerformanceEnabled || !rt.Monitor.PassiveAggregationAllowed() {
+	if s == nil || s.repo == nil || !rt.Enabled || rt.Mode != ModelPlazaModeV2 || !rt.PerformanceEnabled || !rt.Monitor.PassiveAggregationAllowed() {
 		return false
 	}
 	// The passive rollup has no tenant dimension. A subsite cannot opt into

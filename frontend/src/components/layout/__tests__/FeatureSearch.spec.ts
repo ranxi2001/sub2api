@@ -1,4 +1,5 @@
 import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -59,7 +60,7 @@ async function setup() {
     props: { items }, attachTo: document.body,
     global: {
       stubs: { transition: true },
-      plugins: [router, createI18n({ legacy: false, locale: 'zh', messages: {
+      plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: {
         zh: messageFunctions(zhAll) as typeof zhAll
       } })]
     }

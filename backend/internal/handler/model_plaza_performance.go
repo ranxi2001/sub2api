@@ -28,7 +28,7 @@ func (h *ModelPlazaHandler) Performance(c *gin.Context) {
 	defer cancel()
 	rt := h.settingService.GetModelPlazaRuntime(ctx)
 	subject, authed := middleware.GetAuthSubjectFromContext(c)
-	if !rt.Enabled || !rt.PerformanceEnabled || (rt.RequireAuth && !authed) || (authed && subject.UserID <= 0) {
+	if !rt.Enabled || rt.Mode != service.ModelPlazaModeV2 || !rt.PerformanceEnabled || (rt.RequireAuth && !authed) || (authed && subject.UserID <= 0) {
 		unavailable()
 		return
 	}
