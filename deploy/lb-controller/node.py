@@ -276,6 +276,11 @@ def environment(node):
         command += ['-p', name]
     output = run(command).stdout
     props = dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
+    # Newer systemd (255+) omits unset properties from `systemctl show`
+    # entirely instead of printing them empty. An absent forbidden property
+    # is therefore an unset one; a present non-empty value still fails below.
+    for name in forbidden:
+        props.setdefault(name, '')
     if any(name not in props for name in required) or props['NeedDaemonReload'] != 'no' or any(props[name] for name in forbidden):
         raise RuntimeError('unsupported_service_configuration')
     if props['PrivateNetwork'] != 'no' or props['NetworkNamespacePath'] or props['JoinsNamespaceOf']:
