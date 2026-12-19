@@ -65,7 +65,7 @@ func anthropicForbiddenPayload(resp *http.Response, raw []byte, complete bool) (
 		if err != nil {
 			return nil, false
 		}
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		body, err := io.ReadAll(io.LimitReader(reader, anthropicForbiddenBodyLimit+1))
 		return body, complete && err == nil && len(body) <= anthropicForbiddenBodyLimit
 	}
