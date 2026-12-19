@@ -57,6 +57,8 @@
         v-if="group.models.length > 0"
         :models="group.models"
         :price-display="priceDisplay"
+        :token-unit="tokenUnit"
+        :site-prices-only="sitePricesOnly"
         :platform="group.platform"
         :rate-multiplier="group.rate_multiplier"
         :user-rate-multiplier="group.user_rate_multiplier ?? null"
@@ -90,6 +92,8 @@ import { useAppStore } from '@/stores/app'
 const props = defineProps<{
   group: ModelPlazaGroup
   priceDisplay?: PlazaPriceDisplay
+  tokenUnit?: '1K' | '1M'
+  sitePricesOnly?: boolean
 }>()
 
 const { t } = useI18n()
@@ -117,7 +121,7 @@ const peakNote = computed(() => {
  * 官方阶梯仅供参考。字段缺失(旧后端)不提示。
  */
 const longContextNote = computed(() => {
-  if (props.group.long_context_pricing_enabled !== false) return ''
+  if (props.sitePricesOnly || props.group.long_context_pricing_enabled !== false) return ''
   const hasOfficialLadder = props.group.models.some(
     (m) => (m.official_pricing?.intervals?.length ?? 0) > 1
   )

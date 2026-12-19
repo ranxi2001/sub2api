@@ -198,6 +198,7 @@ func TestSettingHandler_GetPublicSettings_MatchesInjectionPayload(t *testing.T) 
 	repo := &settingHandlerPublicRepoStub{
 		fallback: "true",
 		values: map[string]string{
+			service.SettingKeyModelPlazaMode:  service.ModelPlazaModeV2,
 			service.SettingKeyCustomEndpoints: `[{"name":"Primary","endpoint":"https://api.example.com","description":"Main entry"}]`,
 		},
 	}

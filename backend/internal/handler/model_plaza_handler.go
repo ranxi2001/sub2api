@@ -103,6 +103,7 @@ type modelPlazaGroup struct {
 
 // modelPlazaResponse 广场页响应。
 type modelPlazaResponse struct {
+	Mode         string                             `json:"mode"`
 	Description  string                             `json:"description"`
 	USDToCNYRate float64                            `json:"usd_to_cny_rate"`
 	Currency     service.ModelPlazaCurrencySettings `json:"currency"`
@@ -128,7 +129,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		return
 	}
 
-	groups, err := h.plazaService.ListGroups(c.Request.Context())
+	groups, err := h.plazaService.ListGroupsForMode(c.Request.Context(), rt.Mode)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -184,9 +185,10 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		}
 	}
 	response.Success(c, modelPlazaResponse{
+		Mode:         rt.Mode,
 		Description:  rt.Description,
 		USDToCNYRate: rt.USDToCNYRate,
-		Currency:     visiblePlazaCurrency(rt.Currency, out),
+		Currency:     visiblePlazaCurrency(rt, out),
 		Groups:       out,
 	})
 }
@@ -305,10 +307,14 @@ func toModelPlazaOfficialPricing(p *service.PlazaOfficialPricing) *modelPlazaOff
 }
 
 // Currency override IDs follow the same visibility boundary as the model list.
-func visiblePlazaCurrency(settings service.ModelPlazaCurrencySettings, groups []modelPlazaGroup) service.ModelPlazaCurrencySettings {
+func visiblePlazaCurrency(rt service.ModelPlazaRuntime, groups []modelPlazaGroup) service.ModelPlazaCurrencySettings {
+	settings := rt.Currency
 	result := settings
 	result.OfficialPlatformCurrencies = map[string]string{}
 	result.OfficialModelCurrencies = map[string]string{}
+	if rt.Mode == service.ModelPlazaModeV2 {
+		return result
+	}
 	for _, group := range groups {
 		for _, model := range group.Models {
 			platform := strings.ToLower(strings.TrimSpace(model.Platform))

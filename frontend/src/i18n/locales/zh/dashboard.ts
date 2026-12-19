@@ -852,6 +852,31 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    catalog: {
+      sitePrice: '本站价格',
+      explanation: '1 额度 = {value} {currency}。展示价已计入适用的分组或专属倍率。分时和阶梯价格见详情，换算不改变实际扣费。',
+      unavailable: '暂未取得换算配置，价格以站内额度显示。',
+      overview: '共 {models} 个模型，覆盖 {groups} 个分组',
+      search: '搜索模型名称、平台或分组',
+      pricing: '标准时段参考价（{currency}） · 查看换算说明',
+      token: '按 Token 计费',
+      tokenUnit: '每 {unit} Token',
+      billing: '计费方式',
+      standard: '标准时段参考价',
+      show: '查看 {count} 个模型',
+      results: '显示 {count} / {total} 个模型',
+      sort: '排序方式',
+      default: '默认排序',
+      byName: '模型名称 A–Z',
+      byGroups: '分组数量从多到少',
+      grid: '卡片视图',
+      table: '表格视图',
+      empty: '暂无可展示的模型',
+      open: '查看 {model} 的分组价格',
+      compare: '分组比价',
+      details: '价格详情',
+      offers: '{count} 个分组的价格'
+    },
     title: '模型广场',
     description: '按分组浏览可用模型与价格',
     loading: '加载中...',

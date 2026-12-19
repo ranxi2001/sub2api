@@ -247,6 +247,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyPublicTransitEnabled,
 		SettingKeyPublicTransitPageEnabled,
 		SettingKeyModelPlazaEnabled,
+		SettingKeyModelPlazaMode,
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyPluginManagementEnabled,
 		SettingKeySupportTicketEnabled,
@@ -401,6 +402,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		PublicTransitPageEnabled: publicTransitPageEnabledFromSettings(settings),
 
 		ModelPlazaEnabled:       settings[SettingKeyModelPlazaEnabled] == "true",
+		ModelPlazaMode:          normalizeModelPlazaMode(settings[SettingKeyModelPlazaMode]),
 		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
 		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
 		SupportTicketEnabled:    settings[SettingKeySupportTicketEnabled] == "true",
@@ -582,10 +584,19 @@ func (s *SettingService) GetAvailableChannelsRuntime(ctx context.Context) Availa
 	}
 }
 
+// Older installations and unknown stored values keep the original view.
+func normalizeModelPlazaMode(raw string) string {
+	if raw == ModelPlazaModeV2 {
+		return ModelPlazaModeV2
+	}
+	return ModelPlazaModeV1
+}
+
 // ModelPlazaRuntime is the lightweight view of the model-plaza feature consumed
 // by the public plaza handler.
 type ModelPlazaRuntime struct {
 	Enabled      bool
+	Mode         string
 	RequireAuth  bool
 	Description  string
 	USDToCNYRate float64
@@ -598,16 +609,18 @@ type ModelPlazaRuntime struct {
 func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRuntime {
 	vals, err := s.settingRepo.GetMultiple(ctx, []string{
 		SettingKeyModelPlazaEnabled,
+		SettingKeyModelPlazaMode,
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyModelPlazaDescription,
 		SettingKeyModelPlazaUSDToCNYRate,
 		SettingKeyModelPlazaCurrency,
 	})
 	if err != nil {
-		return ModelPlazaRuntime{Enabled: false}
+		return ModelPlazaRuntime{Enabled: false, Mode: ModelPlazaModeV1}
 	}
 	return ModelPlazaRuntime{
 		Enabled:      vals[SettingKeyModelPlazaEnabled] == "true",
+		Mode:         normalizeModelPlazaMode(vals[SettingKeyModelPlazaMode]),
 		RequireAuth:  vals[SettingKeyModelPlazaRequireAuth] == "true",
 		Description:  vals[SettingKeyModelPlazaDescription],
 		USDToCNYRate: modelPlazaUSDToCNYRate(vals[SettingKeyModelPlazaUSDToCNYRate]),
@@ -763,6 +776,8 @@ type PublicSettingsInjectionPayload struct {
 	UsageShowCacheRate                    bool `json:"usage_show_cache_rate"`
 	UsageShowCacheRateToUsers             bool `json:"usage_show_cache_rate_to_users"`
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
+	// Presentation only. ModelPlazaEnabled and ModelPlazaRequireAuth still gate access.
+	ModelPlazaMode string `json:"model_plaza_mode"`
 	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
 	ThemePrimary             string  `json:"theme_primary"`
 	ThemeNeutral             string  `json:"theme_neutral"`
@@ -858,6 +873,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		SubscriptionEnabled:                   settings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:               settings.APIKeyMultiGroupEnabled,
 		ModelPlazaEnabled:                     settings.ModelPlazaEnabled,
+		ModelPlazaMode:                        settings.ModelPlazaMode,
 		ModelPlazaRequireAuth:                 settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:               settings.PluginManagementEnabled,
 		SupportTicketEnabled:                  settings.SupportTicketEnabled,
