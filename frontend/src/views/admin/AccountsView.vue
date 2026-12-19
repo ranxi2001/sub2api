@@ -400,6 +400,7 @@
               :batched-usage-loading="usageBatchLoadingByAccountId[String(row.id)] === true"
               :request-batched-usage="isDesktopViewport ? queueBatchedUsage : null"
               @account-updated="handleAccountUpdated"
+              @account-error="handleAccountError"
               @usage-loaded="handleAccountUsageLoaded(row.id, $event)"
             />
           </template>
@@ -2775,6 +2776,10 @@ const upstreamGroupSource = (account: AccountListItem) => JSON.stringify({
   platform: account.platform, type: account.type, proxy_id: account.proxy_id ?? null,
   credentials: account.credentials
 })
+const handleAccountError = ({ id, message }: { id: number; message: string }) => {
+  const account = accounts.value.find(item => item.id === id)
+  if (account) handleAccountUpdated({ ...account, status: 'error', schedulable: false, error_message: message })
+}
 const syncUpstreamGroup = async (account: AccountListItem) => {
   if (syncingUpstreamGroup.has(account.id)) return
   const original = { name: account.name, notes: account.notes, source: upstreamGroupSource(account) }
