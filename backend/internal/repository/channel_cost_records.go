@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -21,19 +24,49 @@ func channelCostOptions(ctx context.Context, tx *sql.Tx) ([]service.ChannelCostO
 	if err != nil {
 		return nil, err
 	}
-	return channelCostOptionsFromAccounts(raw)
+	// Multi-protocol accounts can have no single routing URL. Their configured
+	// recharge endpoint is still usable with a corroborating supplier name.
+	// Retain only base_url in memory; the matcher rejects credential-bearing URLs.
+	var configured []byte
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(jsonb_agg(c.value || jsonb_build_object('cost_endpoint',
+		CASE WHEN a.type IN ('apikey','upstream') AND a.parent_account_id IS NULL THEN a.credentials->>'base_url' END)), '[]'::jsonb)
+		FROM jsonb_array_elements($1::jsonb) c(value) JOIN accounts a ON a.id=(c.value->>'id')::bigint`, string(raw)).Scan(&configured)
+	if err != nil {
+		return nil, err
+	}
+	return channelCostOptionsFromAccounts(configured)
 }
 
 func channelCostOptionsFromAccounts(raw []byte) ([]service.ChannelCostOption, error) {
 	var accounts []struct {
-		ID          int64  `json:"id"`
-		Key         string `json:"key"`
-		Name        string `json:"name"`
-		ChannelName string `json:"channel_name"`
-		Deleted     bool   `json:"deleted"`
+		ID           int64  `json:"id"`
+		Key          string `json:"key"`
+		Name         string `json:"name"`
+		ChannelName  string `json:"channel_name"`
+		URLKey       string `json:"url_key"`
+		CostEndpoint string `json:"cost_endpoint"`
+		Deleted      bool   `json:"deleted"`
 	}
 	if err := json.Unmarshal(raw, &accounts); err != nil {
 		return nil, err
+	}
+	// A partially bound supplier must not be counted as only its bound account.
+	// This is a recharge-picker classification only: a name prefix AND the same
+	// safe endpoint as an existing channel member are required. It never writes
+	// bindings or changes the ownership/cost basis used by profit reports.
+	anchors := make(map[string]map[string]string)
+	for _, a := range accounts {
+		endpoint := channelCostEndpointKey(a.CostEndpoint)
+		if endpoint == "" {
+			endpoint = channelCostEndpointKey(a.URLKey)
+		}
+		if a.Deleted || endpoint == "" || !strings.HasPrefix(a.Key, "channel:") || a.ChannelName == "" {
+			continue
+		}
+		if anchors[endpoint] == nil {
+			anchors[endpoint] = make(map[string]string)
+		}
+		anchors[endpoint][a.Key] = a.ChannelName
 	}
 	groups := make(map[string]service.ChannelCostOption)
 	for _, a := range accounts {
@@ -41,6 +74,18 @@ func channelCostOptionsFromAccounts(raw []byte) ([]service.ChannelCostOption, er
 			continue
 		}
 		key, name := a.Key, a.ChannelName
+		if !strings.HasPrefix(key, "channel:") {
+			endpoint := channelCostEndpointKey(a.CostEndpoint)
+			if endpoint == "" {
+				endpoint = a.URLKey
+			}
+			if endpoint == "" {
+				endpoint = a.Key
+			}
+			if channelKey, channelName := matchChannelCostSupplier(a.Name, anchors[channelCostEndpointKey(endpoint)]); channelKey != "" {
+				key, name = channelKey, channelName
+			}
+		}
 		if key == "" || strings.HasPrefix(key, "unknown:") {
 			// Dynamic endpoints without a known owner are not one shared supplier.
 			key, name = fmt.Sprintf("account:%d", a.ID), a.Name
@@ -64,6 +109,52 @@ func channelCostOptionsFromAccounts(raw []byte) ([]service.ChannelCostOption, er
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+var channelCostProviderSuffix = regexp.MustCompile(`\s*\(#[0-9]+\)$`)
+
+func channelCostEndpointKey(raw string) string {
+	if raw == "" || len(raw) > 2048 || strings.ContainsAny(raw, "?#\\") {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	if site := service.ProviderProfitSiteKey(raw); site != "" {
+		return site
+	}
+	// Keep tenant paths, HTTP/HTTPS and non-root endpoints distinct.
+	u.Host = strings.ToLower(u.Host)
+	return strings.TrimRight(u.String(), "/")
+}
+
+func matchChannelCostSupplier(accountName string, candidates map[string]string) (string, string) {
+	accountName = strings.ToLower(strings.TrimSpace(accountName))
+	best, key, name := 0, "", ""
+	ambiguous := false
+	for candidateKey, candidateName := range candidates {
+		label := strings.ToLower(strings.TrimSpace(channelCostProviderSuffix.ReplaceAllString(candidateName, "")))
+		if label == "" || !strings.HasPrefix(accountName, label) {
+			continue
+		}
+		rest := strings.TrimPrefix(accountName, label)
+		if rest != "" {
+			boundary, _ := utf8.DecodeRuneInString(rest)
+			if !strings.ContainsRune("-_ /|:：（(【[", boundary) {
+				continue
+			}
+		}
+		if len(label) > best {
+			best, key, name, ambiguous = len(label), candidateKey, candidateName, false
+		} else if len(label) == best {
+			ambiguous = true
+		}
+	}
+	if ambiguous {
+		return "", ""
+	}
+	return key, name
 }
 
 func (r *channelRepository) ListChannelCostOptions(ctx context.Context) ([]service.ChannelCostOption, error) {
