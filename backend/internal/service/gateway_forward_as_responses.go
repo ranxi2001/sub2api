@@ -924,11 +924,17 @@ func writeResponsesStreamError(c *gin.Context, statusCode int, code, message str
 	return true
 }
 
+// When a slot-wait keepalive has already committed HTTP 200 text/event-stream
+// headers, emit a protocol-compliant response.failed SSE frame.
 func writeResponsesError(c *gin.Context, statusCode int, code, message string) {
 	if writeResponsesStreamError(c, statusCode, code, message) {
 		return
 	}
 	MarkResponseCommitted(c)
+	if gatewaySSEStarted(c) {
+		writePreOutputResponsesFailedSSE(c, statusCode, code, message)
+		return
+	}
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"code":    code,

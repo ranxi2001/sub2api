@@ -142,6 +142,12 @@ func (s *OpenAIGatewayService) failoverOpenAIUpstreamHTTPError(
 	if isDeepSeekInputContentResponse(account, resp.StatusCode, respBody) {
 		return nil
 	}
+	if hit, _, _ := detectOpenAICyberPolicy(respBody); hit {
+		return nil
+	}
+	if isClaudeSafeguardForAccount(account, resp.StatusCode, respBody, upstreamModel) {
+		return nil
+	}
 	shouldFailover := s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody)
 	tempUnscheduled := false
 	if c != nil && account != nil && account.Platform != PlatformGrok && !shouldFailover && !IsResponseCommitted(c) && s.rateLimitService != nil {
