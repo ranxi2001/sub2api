@@ -73,24 +73,32 @@ func plazaAccountModels(group *Group, accounts []Account, trackUpstream bool) pl
 			}
 			names[id] = true
 			if trackUpstream {
-				key := plazaModelKey{platform, id}
-				mapped := id
-				if len(mapping) > 0 {
-					mapped = account.GetMappedModel(id)
-				}
-				if prior, found := catalog.upstream[key]; found && prior != mapped {
-					mapped = "" // No single upstream price applies to every route.
-				}
-				catalog.upstream[key] = mapped
+				catalog.recordBillingTarget(&account, plazaModelKey{platform, id})
 			}
 		}
 	}
 	return catalog
 }
 
+// Track the actual billing model for each supported public ID. A group with
+// multiple account targets cannot advertise one unambiguous upstream price.
+func (catalog plazaAccountCatalog) recordBillingTarget(account *Account, key plazaModelKey) {
+	var mapped string
+	if account.IsOpenAI() {
+		mapped, _ = resolveOpenAIForwardMappedModels(account, key.name, false)
+	} else {
+		mapped = account.GetMappedModel(key.name)
+	}
+	if prior, found := catalog.upstream[key]; found && prior != mapped {
+		mapped = ""
+	}
+	catalog.upstream[key] = mapped
+}
+
 func (catalog plazaAccountCatalog) allows(group *Group, model plazaModelKey) bool {
 	target := model.name
-	if catalog.names[model.platform][target] {
+	allowed := catalog.names[model.platform][target]
+	if allowed && catalog.upstream == nil {
 		return true
 	}
 	// An explicit account pattern can cover a concrete priced name. An empty
@@ -104,10 +112,14 @@ func (catalog plazaAccountCatalog) allows(group *Group, model plazaModelKey) boo
 			continue
 		}
 		if mappingSupportsRequestedModel(account.GetModelMapping(), target) && account.IsModelSupportedInGroup(&group.ID, target) {
-			return true
+			if catalog.upstream == nil {
+				return true
+			}
+			catalog.recordBillingTarget(account, model)
+			allowed = true
 		}
 	}
-	return false
+	return allowed
 }
 
 func channelMappedTargetForPlaza(ch *Channel, platform, modelName string) string {

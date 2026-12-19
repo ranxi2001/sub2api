@@ -207,3 +207,30 @@ func TestPlazaDefaultImagePriceKeepsSizeTiersAndPermissions(t *testing.T) {
 		require.InDelta(t, want, *p.Intervals[i].PerRequestPrice, 1e-12)
 	}
 }
+
+func TestPlazaGlobalPriceUsesAccountBillingModelAndRejectsAmbiguousRoutes(t *testing.T) {
+	catalog := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
+		"gpt-4.1":     {InputCostPerToken: 2e-6, OutputCostPerToken: 8e-6},
+		"gpt-4o-mini": {InputCostPerToken: 0.15e-6, OutputCostPerToken: 0.60e-6},
+	})
+	g := Group{ID: 10, Platform: PlatformOpenAI, RateMultiplier: 0.5}
+	svc := newPlazaServiceWithBilling(nil, []Group{g}, nil, catalog)
+	exact := plazaMappedAccount(1, PlatformOpenAI, "gpt-4.1")
+	exact.Credentials["model_mapping"] = map[string]any{"gpt-4.1": "gpt-4o-mini"}
+	accounts := &modelsListAccountRepoStub{byGroup: map[int64][]Account{10: {exact}}}
+	svc.gatewayService = &GatewayService{accountRepo: accounts}
+	out, err := svc.ListGroupsForMode(t.Context(), ModelPlazaModeV2)
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].Models, 1)
+	m := out[0].Models[0]
+	require.Equal(t, "gpt-4.1", m.Name)
+	require.InDelta(t, 0.15e-6, *m.Pricing.InputPrice, 1e-15)
+	require.InDelta(t, 0.60e-6, *m.Pricing.OutputPrice, 1e-15)
+	wild := plazaMappedAccount(2, PlatformOpenAI, "gpt-*")
+	wild.Credentials["model_mapping"] = map[string]any{"gpt-*": "gpt-4.1"}
+	accounts.byGroup[10] = append(accounts.byGroup[10], wild)
+	out, err = svc.ListGroupsForMode(t.Context(), ModelPlazaModeV2)
+	require.NoError(t, err)
+	require.Empty(t, out)
+}

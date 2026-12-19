@@ -25,10 +25,17 @@ func plazaHasChannelPrices(g *Group, channels []*Channel) bool {
 // Channel mapping controls the price lookup, never the public model ID.
 // Upstream-priced and hosted accounts need one unambiguous billing target.
 func (catalog plazaAccountCatalog) defaultBillingKey(ch *Channel, requested, target plazaModelKey) plazaModelKey {
-	if ch != nil && ch.BillingModelSource == BillingModelSourceRequested {
-		return requested
+	if ch != nil {
+		switch ch.BillingModelSource {
+		case BillingModelSourceRequested:
+			return requested
+		case BillingModelSourceChannelMapped, "":
+			if target != requested {
+				return target
+			}
+		}
 	}
-	if (ch != nil && ch.BillingModelSource == BillingModelSourceUpstream) ||
+	if (ch != nil && ch.BillingModelSource == BillingModelSourceUpstream) || target.platform == PlatformOpenAI ||
 		IsCNProvider(target.platform) || IsOpenCodeGo(target.platform) || IsOllamaCloud(target.platform) {
 		target.name = catalog.upstream[target]
 	}
