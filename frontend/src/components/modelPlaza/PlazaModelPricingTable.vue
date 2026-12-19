@@ -39,6 +39,7 @@
           </th>
           <th
             rowspan="2"
+            :class="{ 'whitespace-nowrap': sitePricesOnly }"
             class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right align-middle dark:border-dark-700/60"
           >
             {{ t('modelPlaza.table.rate') }}
@@ -329,6 +330,7 @@
 
           <!-- 折扣倍率(分时时段行展示 生效倍率×时段倍率;生图独立倍率行展示独立倍率;专属倍率划线展示原倍率) -->
           <td
+            :class="{ 'whitespace-nowrap': sitePricesOnly }"
             class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right align-middle font-mono text-xs dark:border-dark-700/60"
           >
             <span
