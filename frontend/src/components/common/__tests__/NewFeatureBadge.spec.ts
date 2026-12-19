@@ -54,6 +54,8 @@ describe('NewFeatureBadge', () => {
     ['admin key full access', NEW_FEATURE_NOTICES.adminKeyFullAccess],
     ['cross-platform gateway accounts', NEW_FEATURE_NOTICES.crossPlatformGatewayAccounts],
     ['model plaza currency', NEW_FEATURE_NOTICES.modelPlazaCurrency],
+    ['model plaza version selector', NEW_FEATURE_NOTICES.modelPlazaMode],
+    ['model plaza group performance', NEW_FEATURE_NOTICES.modelPlazaPerformance],
     ['image usage billing', NEW_FEATURE_NOTICES.imageUsageBilling],
     ['channel UltraFast pricing', NEW_FEATURE_NOTICES.channelUltrafastPricing],
     ['user live load', NEW_FEATURE_NOTICES.userLiveLoad],

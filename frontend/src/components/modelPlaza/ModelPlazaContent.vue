@@ -1,20 +1,43 @@
 <template>
   <div class="space-y-5">
     <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
-    <div v-if="!embedded">
+    <header v-if="isCatalog" class="catalog-header text-center" :class="{ 'pt-4 sm:pt-7': !embedded }">
+      <h1 v-if="!embedded" class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-5xl">
+        {{ t('modelPlaza.title') }}
+      </h1>
+      <p v-if="!loading && !error" class="text-sm text-gray-600 dark:text-dark-300" :class="{ 'mt-3': !embedded }">
+        {{ t('modelPlaza.catalog.overview', { models: catalog.length, groups: populatedGroupCount }) }}
+      </p>
+      <label v-if="!loading && !error" class="relative mx-auto mt-5 block max-w-2xl">
+        <Icon name="search" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+        <input
+          v-model="searchQuery" type="search"
+          :placeholder="t('modelPlaza.catalog.search')" :aria-label="t('modelPlaza.catalog.search')"
+          class="w-full rounded-2xl border border-gray-200 bg-white py-3.5 pl-12 pr-4 shadow-sm transition focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-500/10 dark:border-dark-600 dark:bg-dark-800 dark:text-white"
+        />
+      </label>
+    </header>
+    <div v-else-if="!embedded">
       <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
       <p class="mt-1.5 text-sm text-gray-500 dark:text-dark-400">{{ t('modelPlaza.description') }}</p>
     </div>
 
-    <div v-if="!loading && !error && response" class="rounded-2xl border border-gray-100 bg-white px-5 py-4 dark:border-dark-700 dark:bg-dark-800/50" data-testid="plaza-currency">
+    <component
+      :is="isCatalog ? 'details' : 'div'" v-if="!loading && !error && response"
+      :class="isCatalog ? 'mx-auto max-w-3xl text-center text-xs text-gray-500 dark:text-dark-300' : 'rounded-2xl border border-gray-100 bg-white px-5 py-4 dark:border-dark-700 dark:bg-dark-800/50'"
+      data-testid="plaza-currency"
+    >
+      <summary v-if="isCatalog" class="mb-2 cursor-pointer hover:text-primary-600">
+        {{ t('modelPlaza.catalog.pricing', { currency: priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits') }) }}
+      </summary>
       <div v-if="priceDisplay" class="flex flex-wrap items-center justify-between gap-3">
-        <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ t('modelPlaza.currency.customerLabel', { currency: priceDisplay.settings.customer_currency }) }}</span>
+        <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ isCatalog ? t('modelPlaza.catalog.sitePrice') + ' · ' + priceDisplay.settings.customer_currency : t('modelPlaza.currency.customerLabel', { currency: priceDisplay.settings.customer_currency }) }}</span>
         <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('modelPlaza.currency.reference', { rate: exchangeRateLabel }) }}</span>
       </div>
       <p class="text-xs leading-5 text-gray-500 dark:text-dark-400" :class="{ 'mt-2': priceDisplay }">
-        {{ priceDisplay ? t('modelPlaza.currency.explanation', { value: priceDisplay.settings.wallet_unit_value, currency: priceDisplay.settings.wallet_currency }) : t('modelPlaza.currency.unavailable') }}
+        {{ currencyExplanation }}
       </p>
-    </div>
+    </component>
 
     <!-- 全局价格说明(管理员配置,Markdown) -->
     <div
@@ -26,6 +49,7 @@
     <!-- 未登录提示 -->
     <p
       v-if="!isAuthenticated"
+      :class="{ 'justify-center': isCatalog }"
       class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
     >
       <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
@@ -42,6 +66,10 @@
     >
       {{ t('modelPlaza.loadFailed') }}
     </div>
+    <PlazaCatalog
+      v-else-if="isCatalog" v-model:search="searchQuery"
+      :entries="catalog" :price-display="priceDisplay" :performance-enabled="response?.performance_enabled"
+    />
     <template v-else>
       <!-- 筛选区:平台 → 分组 → 倍率 -->
       <PlazaFilterBar
@@ -73,7 +101,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -83,8 +111,13 @@ import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
 import { hasPlazaCurrencyRates, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import { buildCatalog } from './plazaCatalog'
+import type { ModelPlazaMode } from '@/types'
+
+const PlazaCatalog = defineAsyncComponent(() => import('./PlazaCatalog.vue'))
 
 const props = defineProps<{
+  mode?: ModelPlazaMode
   response: ModelPlazaResponse | null
   loading: boolean
   error?: boolean
@@ -102,6 +135,13 @@ const priceDisplay = computed<PlazaPriceDisplay | undefined>(() => {
   if (!hasPlazaCurrencyRates(usdToCny, settings)) return undefined
   return { usdToCny: usdToCny!, settings: settings! }
 })
+const currencyExplanation = computed(() => {
+  const settings = priceDisplay.value?.settings
+  if (!settings) return t(isCatalog.value ? 'modelPlaza.catalog.unavailable' : 'modelPlaza.currency.unavailable')
+  return t(isCatalog.value ? 'modelPlaza.catalog.explanation' : 'modelPlaza.currency.explanation', {
+    value: settings.wallet_unit_value, currency: settings.wallet_currency
+  })
+})
 const exchangeRateLabel = computed(() => priceDisplay.value?.usdToCny.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 }))
 
 const selectedPlatform = ref<string>('all')
@@ -109,6 +149,9 @@ const selectedGroupId = ref<number | 'all'>('all')
 const selectedRate = ref<number | 'all'>('all')
 const searchQuery = ref('')
 
+const isCatalog = computed(() => props.mode === 'v2')
+const populatedGroupCount = computed(() => props.response?.groups.filter(g => g.models.length).length ?? 0)
+const catalog = computed(() => buildCatalog(props.response?.groups ?? []))
 const searchActive = computed(() => searchQuery.value.trim() !== '')
 
 const descriptionHtml = computed(() => {
@@ -173,6 +216,22 @@ const filteredGroups = computed(() => {
 </script>
 
 <style scoped>
+.catalog-header {
+  position: relative;
+  isolation: isolate;
+}
+
+.catalog-header::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -1.5rem 0 -6rem;
+  mask-image: radial-gradient(ellipse closest-side, black 60%, transparent);
+  pointer-events: none;
+  background: radial-gradient(ellipse at 34% 32%, rgb(96 165 250 / 15%), transparent 48%),
+              radial-gradient(ellipse at 67% 30%, rgb(45 212 191 / 15%), transparent 44%);
+}
+
 .plaza-description {
   line-height: 1.7;
   overflow-wrap: anywhere;

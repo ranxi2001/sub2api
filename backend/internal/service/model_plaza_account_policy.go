@@ -2,25 +2,95 @@ package service
 
 import "strings"
 
-// Channel pricing is not permission to route a model. Preserve standalone
-// DeepSeek tool/file billing labels: those endpoints have no model parameter.
-func plazaChannelModelAllowed(accounts []Account, group *Group, channel *Channel, model SupportedModel) bool {
-	if model.Platform == PlatformDeepseek && (strings.HasPrefix(model.Name, "deepseek-tools-") || strings.HasPrefix(model.Name, "deepseek-files-")) {
-		return true
-	}
-	target := channelMappedTargetForPlaza(channel, model.Platform, model.Name)
-	if target == "" {
-		target = model.Name
-	}
-	for i := range accounts {
-		account := &accounts[i]
+type plazaModelKey struct {
+	platform string
+	name     string
+}
+
+type plazaAccountCatalog struct {
+	names     map[string]map[string]bool
+	wildcards map[string][]Account
+}
+
+// Enumerate each account separately: a mapped account must neither suppress
+// another account's defaults nor borrow its group permissions.
+func plazaAccountModels(group *Group, accounts []Account) plazaAccountCatalog {
+	catalog := plazaAccountCatalog{names: make(map[string]map[string]bool), wildcards: make(map[string][]Account)}
+	for _, account := range accounts {
 		if !account.IsSchedulable() {
 			continue
 		}
-		if account.Platform != model.Platform && (!mixedListingAccountAllowed(model.Platform, account) || !mixedListingModelAllowed(model.Platform, target)) {
+		platform := group.Platform
+		if platform == PlatformComposite {
+			platform = account.Platform
+		}
+		if !isConcreteRequestPlatform(platform) || (account.Platform != platform && !mixedListingAccountAllowed(platform, &account)) {
 			continue
 		}
-		if account.IsModelSupportedInGroup(&group.ID, target) {
+		// The batch snapshot is read-only during this request. Resolve its
+		// mapping once rather than hashing all of its keys for every model.
+		account.PrepareSharedSnapshot()
+		ids := availableModelsFromAccounts([]Account{account}, &group.ID, platform)
+		mapping := account.GetModelMapping()
+		if account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled() && !account.hasOAuthInitialModelSelection() {
+			mapping = nil // old mappings are ignored by unfiltered passthrough
+		}
+		if ids == nil && len(mapping) == 0 {
+			switch {
+			case platform == PlatformDeepseek:
+				ids = deepseekServableModels
+			case !IsMultiProtocolAPIKeyProvider(platform):
+				ids = DefaultModelIDsForPlatform(platform)
+			}
+		}
+		// An exact group restriction can filter out the literal pattern before
+		// listing. Match concrete candidates against the original account rule.
+		for pattern := range mapping {
+			if strings.HasSuffix(pattern, "*") {
+				catalog.wildcards[platform] = append(catalog.wildcards[platform], account)
+				ids = append(ids, groupAllowedConcreteModels(&account, &group.ID)...)
+				break
+			}
+		}
+		names := catalog.names[platform]
+		if names == nil {
+			names = make(map[string]bool)
+			catalog.names[platform] = names
+		}
+		for _, id := range ids {
+			if strings.Contains(id, "*") {
+				continue
+			}
+			if account.Platform != platform && !mixedListingModelAllowed(platform, id) {
+				continue
+			}
+			if !names[id] && account.IsModelSupportedInGroup(&group.ID, id) {
+				names[id] = true
+			}
+		}
+	}
+	return catalog
+}
+
+func (catalog plazaAccountCatalog) allows(group *Group, channel *Channel, model plazaModelKey) bool {
+	target := channelMappedTargetForPlaza(channel, model.platform, model.name)
+	if target == "" {
+		target = model.name
+	}
+	if catalog.names[model.platform][target] {
+		return true
+	}
+	// An explicit account pattern can cover a concrete priced name. An empty
+	// mapping is not a wildcard: it only contributes the gateway's catalog.
+	for i := range catalog.wildcards[model.platform] {
+		account := &catalog.wildcards[model.platform][i]
+		if account.Platform != model.platform && !mixedListingModelAllowed(model.platform, target) {
+			continue
+		}
+		if account.IsOpenAI() && isHiddenOpenAISubscriptionModel(account, resolveOpenAIAccountUpstreamModelForRequest(account, target, false)) {
+			continue
+		}
+		if mappingSupportsRequestedModel(account.GetModelMapping(), target) && account.IsModelSupportedInGroup(&group.ID, target) {
 			return true
 		}
 	}

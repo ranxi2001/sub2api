@@ -31,6 +31,16 @@
         >
           {{ t('modelPlaza.badges.subscription') }}
         </span>
+        <button
+          v-if="performanceEnabled" type="button" data-plaza-performance
+          :aria-expanded="showPerformance" :aria-label="t('modelPlaza.performance.open', { group: group.name })"
+          class="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-primary-500/20 px-2.5 py-1.5 text-xs font-medium text-primary-700 hover:bg-primary-50 aria-expanded:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-500/10 dark:aria-expanded:bg-primary-500/10"
+          @click="showPerformance = !showPerformance"
+        >
+          <Icon name="trendingUp" size="sm" />
+          {{ t('modelPlaza.performance.title') }}
+          <Icon :name="showPerformance ? 'chevronUp' : 'chevronDown'" size="xs" />
+        </button>
       </div>
       <p v-if="group.description" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
         {{ group.description }}
@@ -51,12 +61,19 @@
       </p>
     </header>
 
+    <PlazaPerformancePanel
+      v-if="performanceEnabled && showPerformance" :group-id="group.id"
+      :model="group.models[0]"
+    />
+
     <!-- 模型价格表:整行(含 hover 底色/分区底色)顶到卡片边缘,左右留白由表格首列/末列的 padding 提供 -->
     <div>
       <PlazaModelPricingTable
         v-if="group.models.length > 0"
         :models="group.models"
         :price-display="priceDisplay"
+        :token-unit="tokenUnit"
+        :site-prices-only="sitePricesOnly"
         :platform="group.platform"
         :rate-multiplier="group.rate_multiplier"
         :user-rate-multiplier="group.user_rate_multiplier ?? null"
@@ -74,8 +91,15 @@
   </section>
 </template>
 
+<script lang="ts">
+import { defineAsyncComponent } from 'vue'
+
+// All expanded groups share one lazy import when the drawer opens.
+const PlazaPerformancePanel = defineAsyncComponent(() => import('./PlazaPerformancePanel.vue'))
+</script>
+
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
@@ -88,10 +112,14 @@ import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/
 import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{
+  performanceEnabled?: boolean
   group: ModelPlazaGroup
   priceDisplay?: PlazaPriceDisplay
+  tokenUnit?: '1K' | '1M'
+  sitePricesOnly?: boolean
 }>()
 
+const showPerformance = ref(true)
 const { t } = useI18n()
 const appStore = useAppStore()
 
@@ -117,7 +145,7 @@ const peakNote = computed(() => {
  * 官方阶梯仅供参考。字段缺失(旧后端)不提示。
  */
 const longContextNote = computed(() => {
-  if (props.group.long_context_pricing_enabled !== false) return ''
+  if (props.sitePricesOnly || props.group.long_context_pricing_enabled !== false) return ''
   const hasOfficialLadder = props.group.models.some(
     (m) => (m.official_pricing?.intervals?.length ?? 0) > 1
   )
