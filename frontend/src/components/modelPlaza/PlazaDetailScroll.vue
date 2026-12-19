@@ -21,7 +21,7 @@
     >
       <div class="relative w-2 rounded-full bg-gray-100 dark:bg-dark-700">
         <div
-          ref="thumb" data-plaza-thumb class="absolute inset-x-0 min-h-10 max-h-full rounded-full transition-colors"
+          ref="thumb" data-plaza-thumb class="absolute inset-x-0 min-h-[min(2.5rem,50%)] rounded-full transition-colors"
           :class="dragging ? 'bg-primary-500' : 'bg-gray-400 group-hover/track:bg-primary-500 dark:bg-dark-400 dark:group-hover/track:bg-primary-400'"
           :style="{ height: ratio * 100 + '%', top: progress * 100 + '%', transform: 'translateY(-' + progress * 100 + '%)' }"
         ></div>

@@ -905,6 +905,8 @@ export default {
       details: '价格详情',
       modelPrices: '模型价格',
       defaultPrice: '默认价格',
+      peakNote: '所列价格未含高峰倍率（{window}）',
+      textTokenNote: '输入、输出价格适用于文本 Token，图片 Token 单独计价。',
       unscaled: '未乘倍率',
       defaultUnavailable: '暂无全局默认价',
       offers: '{count} 个分组'

@@ -1,87 +1,86 @@
 <template>
-  <div class="comparison flex h-full min-h-0 flex-col text-sm text-gray-900 dark:text-dark-50" :class="{ tiered }">
-    <div class="shrink-0 pl-4 pr-5 sm:px-6">
-      <section data-plaza-default class="my-4 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/[0.07]">
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h4 class="font-semibold text-primary-800 dark:text-primary-300">{{ t('modelPlaza.catalog.defaultPrice') }}</h4>
-          <span v-if="base" class="text-xs text-primary-700 dark:text-primary-300">{{ t('modelPlaza.catalog.unscaled') }}</span>
-          <span v-else class="muted">{{ t('modelPlaza.catalog.defaultUnavailable') }}</span>
-          <span class="muted ml-auto">{{ currency }}<template v-if="hasTokens"> · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</template></span>
-        </div>
-        <div v-if="base" class="base-body mt-2 flex items-center gap-3">
-          <label v-if="base.tiers.length" class="flex shrink-0 items-center gap-2 text-xs md:flex-col md:items-start md:gap-0.5">
-            <span class="muted">{{ t('modelPlaza.catalog.context') }}</span>
-            <select v-model="tierIndex" class="max-w-36 rounded-md border border-primary-200 bg-white px-2 py-1 dark:border-dark-600 dark:bg-dark-800">
-              <option v-for="(tier, index) in base.tiers" :key="index" :value="index">{{ tier }}</option>
-            </select>
-            <span v-if="base.marginal" :title="t('modelPlaza.table.tierHintMarginal')">{{ t('modelPlaza.table.marginalBadge') }}</span>
-          </label>
-          <dl class="amounts min-w-0 flex-1">
-            <div v-for="price in base.prices" :key="price.label" :class="{ 'col-span-full': price.suffix }">
-              <dt class="muted">{{ t(price.label) }}</dt>
-              <dd class="mt-0.5"><PlazaPriceLines :price="price" /></dd>
-            </div>
-          </dl>
-        </div>
-      </section>
-      <div aria-hidden="true" class="heading offer muted rounded-lg bg-gray-100 py-2 font-medium dark:bg-dark-900/60">
-        <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
-        <div class="quote">
-          <span>{{ t('modelPlaza.filters.rateLabel') }}</span>
-          <span v-if="tiered">{{ t('modelPlaza.catalog.context') }}</span>
-          <div v-if="hasTokens" class="amounts">
-            <span v-for="column in tokenPriceColumns" :key="column.label">{{ t(column.label) }}</span>
+  <div class="comparison h-full min-h-0 text-sm text-gray-900 dark:text-dark-50" :class="{ tiered }">
+    <PlazaDetailScroll compact :label="t('modelPlaza.catalog.modelPrices')">
+      <div class="pinned z-10 flow-root bg-white dark:bg-dark-800">
+        <section data-plaza-default :class="{ 'has-base': base }" class="my-4 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/[0.07]">
+          <div class="base-title flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h4 class="font-semibold text-primary-800 dark:text-primary-300">{{ t('modelPlaza.catalog.defaultPrice') }}</h4>
+            <span v-if="base" class="text-xs text-primary-700 dark:text-primary-300">{{ t('modelPlaza.catalog.unscaled') }}</span>
+            <span v-else class="muted">{{ t('modelPlaza.catalog.defaultUnavailable') }}</span>
+            <span class="muted ml-auto">{{ currency }}<template v-if="hasTokens"> · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</template></span>
           </div>
-          <span v-else>{{ t('modelPlaza.catalog.sitePrice') }}</span>
+          <div v-if="base" class="base-body mt-2 flex items-center gap-3">
+            <label v-if="base.tiers.length" class="flex min-w-0 shrink-0 items-center gap-2 text-xs md:flex-col md:items-start md:gap-0.5">
+              <span class="muted">{{ t('modelPlaza.catalog.context') }}</span>
+              <select v-model="tierIndex" class="max-w-full rounded-md border border-primary-200 bg-white px-2 py-1 dark:border-dark-600 dark:bg-dark-800">
+                <option v-for="(tier, index) in base.tiers" :key="index" :value="index">{{ tier }}</option>
+              </select>
+              <span v-if="base.marginal" :title="t('modelPlaza.table.tierHintMarginal')">{{ t('modelPlaza.table.marginalBadge') }}</span>
+            </label>
+            <dl class="amounts min-w-0 flex-1">
+              <div v-for="price in base.prices" :key="price.label" :class="{ 'col-span-full': price.suffix }">
+                <dt class="muted">{{ t(price.label) }}</dt>
+                <dd class="mt-0.5"><PlazaPriceLines :price="price" /></dd>
+              </div>
+            </dl>
+          </div>
+          <p v-if="hasImageTokens" class="muted col-span-full mt-1">{{ t('modelPlaza.catalog.textTokenNote') }}</p>
+        </section>
+        <div aria-hidden="true" class="heading offer muted rounded-lg bg-gray-100 py-2 font-medium dark:bg-dark-900/60">
+          <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
+          <div class="quote">
+            <span>{{ t('modelPlaza.filters.rateLabel') }}</span>
+            <span v-if="tiered">{{ t('modelPlaza.catalog.context') }}</span>
+            <div v-if="hasTokens" class="amounts">
+              <span v-for="column in tokenPriceColumns" :key="column.label">{{ t(column.label) }}</span>
+            </div>
+            <span v-else>{{ t('modelPlaza.catalog.sitePrice') }}</span>
+          </div>
         </div>
       </div>
-    </div>
-    <div class="min-h-0 flex-1">
-      <PlazaDetailScroll compact :label="t('modelPlaza.catalog.modelPrices')">
-        <article
-          v-for="row in rows" :key="row.group.id" data-plaza-offer
-          class="offer border-b border-gray-200 py-4 last:border-b-0 hover:bg-gray-50 dark:border-dark-700 dark:hover:bg-dark-700/25"
-        >
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <h4 class="font-semibold">{{ row.group.name }}</h4>
-              <span v-if="row.group.is_exclusive" class="badge">{{ t('modelPlaza.badges.exclusive') }}</span>
-              <span v-if="row.group.subscription_type === 'subscription'" class="badge">{{ t('modelPlaza.badges.subscription') }}</span>
-              <span v-if="row.marginal" class="badge" :title="t('modelPlaza.table.tierHintMarginal')">{{ t('modelPlaza.table.marginalBadge') }}</span>
-            </div>
-            <p v-if="row.group.description" class="muted mt-1">{{ row.group.description }}</p>
-            <p v-if="row.zone" class="muted mt-1">{{ row.zone }}</p>
-            <p v-for="note in row.notes" :key="note" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ note }}</p>
-            <span v-for="[effort, multiplier] in row.efforts" :key="effort"
-              class="mr-1 text-xs text-amber-700 dark:text-amber-300"
-              :title="t('modelPlaza.table.reasoningMultiplierHint', { effort, multiplier })"
-            >{{ t('modelPlaza.table.reasoningMultiplierBadge', { effort, multiplier }) }}</span>
+      <article
+        v-for="row in rows" :key="row.group.id" data-plaza-offer
+        class="offer border-b border-gray-200 py-4 last:border-b-0 hover:bg-gray-50 dark:border-dark-700 dark:hover:bg-dark-700/25"
+      >
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <h4 class="font-semibold">{{ row.group.name }}</h4>
+            <span v-if="row.group.is_exclusive" class="badge">{{ t('modelPlaza.badges.exclusive') }}</span>
+            <span v-if="row.group.subscription_type === 'subscription'" class="badge">{{ t('modelPlaza.badges.subscription') }}</span>
+            <span v-if="row.marginal" class="badge" :title="t('modelPlaza.table.tierHintMarginal')">{{ t('modelPlaza.table.marginalBadge') }}</span>
           </div>
-          <div class="min-w-0 space-y-3">
-            <div v-for="(period, index) in row.periods" :key="index">
-              <p v-if="period.label" class="mb-1 text-xs font-medium text-primary-700 dark:text-primary-300">{{ period.label }}</p>
-              <div class="quote">
-                <div class="rate" :style="{ '--tier-count': period.tiers.length }">
-                  <span class="sr-only">{{ t('modelPlaza.filters.rateLabel') }}</span>
-                  <del v-if="!index && row.oldRate != null" class="muted mr-1">{{ row.oldRate }}×</del>
-                  <span class="font-semibold tabular-nums text-primary-700 dark:text-primary-300">{{ period.rate }}×</span>
-                </div>
-                <template v-for="(tier, i) in period.tiers" :key="i">
-                  <span v-if="tiered" class="context muted" :title="row.hint">{{ tier.label || '—' }}</span>
-                  <dl class="amounts">
-                    <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix }">
-                      <dt class="muted">{{ t(price.label) }}</dt>
-                      <dd><PlazaPriceLines :price="price" /></dd>
-                    </div>
-                    <div v-if="!tier.prices.length" class="muted col-span-full">{{ t('modelPlaza.detail.noPricing') }}</div>
-                  </dl>
-                </template>
+          <p v-if="row.group.description" class="muted col-span-full mt-1">{{ row.group.description }}</p>
+          <p v-if="row.zone" class="muted col-span-full mt-1">{{ row.zone }}</p>
+          <p v-for="note in row.notes" :key="note" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ note }}</p>
+          <span v-for="[effort, multiplier] in row.efforts" :key="effort"
+            class="mr-1 text-xs text-amber-700 dark:text-amber-300"
+            :title="t('modelPlaza.table.reasoningMultiplierHint', { effort, multiplier })"
+          >{{ t('modelPlaza.table.reasoningMultiplierBadge', { effort, multiplier }) }}</span>
+        </div>
+        <div class="min-w-0 space-y-3">
+          <div v-for="(period, index) in row.periods" :key="index">
+            <p v-if="period.label" class="mb-1 text-xs font-medium text-primary-700 dark:text-primary-300">{{ period.label }}</p>
+            <div class="quote">
+              <div class="rate" :style="{ '--tier-count': period.tiers.length }">
+                <span class="sr-only">{{ t('modelPlaza.filters.rateLabel') }}</span>
+                <del v-if="!index && row.oldRate != null" class="muted mr-1">{{ row.oldRate }}×</del>
+                <span class="font-semibold tabular-nums text-primary-700 dark:text-primary-300">{{ period.rate }}×</span>
               </div>
+              <template v-for="(tier, i) in period.tiers" :key="i">
+                <span v-if="tiered" class="context muted" :title="row.hint">{{ tier.label || '—' }}</span>
+                <dl class="amounts">
+                  <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix }">
+                    <dt class="muted">{{ t(price.label) }}</dt>
+                    <dd><PlazaPriceLines :price="price" /></dd>
+                  </div>
+                  <div v-if="!tier.prices.length" class="muted col-span-full">{{ t('modelPlaza.detail.noPricing') }}</div>
+                </dl>
+              </template>
             </div>
           </div>
-        </article>
-      </PlazaDetailScroll>
-    </div>
+        </div>
+      </article>
+    </PlazaDetailScroll>
   </div>
 </template>
 
@@ -114,10 +113,15 @@ const base = computed(() => {
 })
 
 const hasTokens = computed(() => props.offers.some(o => offerMode(o) === 'token' || o.model.default_pricing?.billing_mode === 'token'))
+const hasImageTokens = computed(() => props.offers.some(({ model }) =>
+  [model.pricing, model.default_pricing].some(price => price?.billing_mode === 'token' &&
+    (price.image_input_price != null || price.image_output_price != null))
+))
 const tiered = computed(() => props.offers.some(o => offerMode(o) === 'token' && o.model.pricing?.intervals?.length))
 const rows = computed(() => props.offers.map(offer => {
   const { group, model } = offer
-  const token = offerMode(offer) === 'token'
+  const mode = offerMode(offer)
+  const token = mode === 'token'
   const tiers = token ? tokenIntervals(model).map(tierLabel) : []
   const rate = offerRate(offer)
   const schedule = token ? model.time_pricing : undefined
@@ -135,12 +139,12 @@ const rows = computed(() => props.offers.map(offer => {
   if (minimum != null && minimum > 0) {
     notes.push(t('modelPlaza.currency.minimumCharge', { amount: formatPlazaPrice(minimum, 1, 'credit', props.priceDisplay) }))
   }
-  if (hasPeakRate(group)) {
+  if ((token || mode === 'per_request') && hasPeakRate(group)) {
     const window = formatPeakRateWindow(group, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset))
-    notes.push(t('modelPlaza.detail.peakNote', { window, multiplier: group.peak_rate_multiplier }))
+    notes.push(t('modelPlaza.catalog.peakNote', { window }))
   }
-  const independent = (offerMode(offer) === 'image' && group.image_rate_independent) ||
-    (offerMode(offer) === 'video' && group.video_rate_independent)
+  const independent = (mode === 'image' && group.image_rate_independent) ||
+    (mode === 'video' && group.video_rate_independent)
   const marginal = model.long_context_basis === 'marginal'
   return {
     group, periods, notes, marginal,
@@ -153,6 +157,10 @@ const rows = computed(() => props.offers.map(offer => {
 </script>
 
 <style scoped>
+/* Leave room for the list on landscape phones and at high browser zoom. */
+@media (min-height: 480px), (min-width: 768px) and (min-height: 360px) {
+  .pinned { position: sticky; top: 0; }
+}
 .muted { @apply text-xs text-gray-500 dark:text-dark-300; }
 .badge { @apply rounded bg-violet-50 px-1.5 py-0.5 text-xs text-violet-700 dark:bg-violet-500/15 dark:text-violet-300; }
 .offer, .quote, .amounts {
@@ -167,6 +175,12 @@ const rows = computed(() => props.offers.map(offer => {
 .amounts { grid-column: -2 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.55fr); }
 .context { grid-column: 2; }
 @media (min-width: 768px) {
+  .has-base { display: grid; grid-template-columns: 22% minmax(0, 1fr); gap: .75rem; align-items: center; }
+  .has-base .base-title .ml-auto { margin-left: 0; flex-basis: 100%; }
+  .base-body { display: grid; grid-template-columns: 12% minmax(0, 1fr); margin-top: 0; }
+  .tiered .base-body { grid-template-columns: 12% 11% minmax(0, 1fr); }
+  .base-body label { grid-column: 1 / -2; }
+  .base-body .amounts { align-items: start; }
   article dt { @apply sr-only; }
   .rate { grid-row: 1 / span var(--tier-count); }
 }

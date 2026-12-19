@@ -178,6 +178,17 @@ describe('Model Plaza group performance', () => {
     }
   })
 
+  it.each(['token', 'per_request', 'image', 'video'] as const)('shows a single peak adjustment only when applicable to %s', async mode => {
+    const g = group(1, [model('peak', mode)])
+    const wrapper = render([{
+      ...g, subscription_type: 'subscription', peak_rate_enabled: true, peak_rate_multiplier: 2,
+      peak_start: '08:00', peak_end: '10:00'
+    }])
+    await wrapper.get('button[aria-label="查看 peak 的分组价格"]').trigger('click')
+    const text = wrapper.get('[data-plaza-offer]').text()
+    expect(text.match(/08:00-10:00 ×2/g) ?? []).toHaveLength(mode === 'image' || mode === 'video' ? 0 : 1)
+  })
+
   it('keeps prices accessible without performance links when V2 performance is disabled', async () => {
     const wrapper = render([group(1)])
     expect(wrapper.find('.group-link').exists()).toBe(false)
