@@ -6,25 +6,9 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
-// Check the whole group before testing individual models, even for a composite
-// group. A card with an explicit zero rate or a wildcard is still a rule.
-func plazaHasChannelPrices(g *Group, channels []*Channel) bool {
-	for _, ch := range channels {
-		if !ch.IsActive() {
-			continue
-		}
-		for _, card := range ch.ModelPricing {
-			if isPlatformPricingMatch(g.Platform, card.Platform) && len(card.Models) > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // Channel mapping controls the price lookup, never the public model ID.
 // Upstream-priced and hosted accounts need one unambiguous billing target.
-func (catalog plazaAccountCatalog) defaultBillingKey(ch *Channel, requested, target plazaModelKey) plazaModelKey {
+func (catalog plazaAccountCatalog) billingKey(ch *Channel, requested, target plazaModelKey) plazaModelKey {
 	if ch != nil {
 		switch ch.BillingModelSource {
 		case BillingModelSourceRequested:

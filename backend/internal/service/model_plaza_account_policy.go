@@ -8,17 +8,20 @@ type plazaModelKey struct {
 }
 
 type plazaAccountCatalog struct {
-	names     map[string]map[string]bool
-	wildcards map[string][]Account
-	upstream  map[plazaModelKey]string
+	names         map[string]map[string]bool
+	wildcards     map[string][]Account
+	upstream      map[plazaModelKey]string
+	upstreamLimit *channelCache
 }
 
 // Enumerate each account separately: a mapped account must neither suppress
 // another account's defaults nor borrow its group permissions.
-func plazaAccountModels(group *Group, accounts []Account, trackUpstream bool) plazaAccountCatalog {
-	catalog := plazaAccountCatalog{names: make(map[string]map[string]bool), wildcards: make(map[string][]Account)}
-	if trackUpstream {
-		catalog.upstream = make(map[plazaModelKey]string)
+func plazaAccountModels(group *Group, accounts []Account, upstreamLimit *channelCache) plazaAccountCatalog {
+	catalog := plazaAccountCatalog{
+		names:         make(map[string]map[string]bool),
+		wildcards:     make(map[string][]Account),
+		upstream:      make(map[plazaModelKey]string),
+		upstreamLimit: upstreamLimit,
 	}
 	for _, account := range accounts {
 		if !account.IsSchedulable() {
@@ -68,12 +71,8 @@ func plazaAccountModels(group *Group, accounts []Account, trackUpstream bool) pl
 			if account.Platform != platform && !mixedListingModelAllowed(platform, id) {
 				continue
 			}
-			if (names[id] && !trackUpstream) || !account.IsModelSupportedInGroup(&group.ID, id) {
-				continue
-			}
-			names[id] = true
-			if trackUpstream {
-				catalog.recordBillingTarget(&account, plazaModelKey{platform, id})
+			if account.IsModelSupportedInGroup(&group.ID, id) && catalog.recordBillingTarget(group.ID, &account, plazaModelKey{platform, id}) {
+				names[id] = true
 			}
 		}
 	}
@@ -82,25 +81,32 @@ func plazaAccountModels(group *Group, accounts []Account, trackUpstream bool) pl
 
 // Track the actual billing model for each supported public ID. A group with
 // multiple account targets cannot advertise one unambiguous upstream price.
-func (catalog plazaAccountCatalog) recordBillingTarget(account *Account, key plazaModelKey) {
-	var mapped string
+func (catalog plazaAccountCatalog) recordBillingTarget(groupID int64, account *Account, key plazaModelKey) bool {
+	// The gateway applies upstream restrictions per account. Eliminate blocked
+	// routes before deciding whether the remaining accounts agree on a price.
+	var mapped, upstream string
 	if account.IsOpenAI() {
-		mapped, _ = resolveOpenAIForwardMappedModels(account, key.name, false)
+		mapped, upstream = resolveOpenAIForwardMappedModels(account, key.name, false)
 	} else {
 		mapped = account.GetMappedModel(key.name)
+		upstream = mapped
+		if catalog.upstreamLimit != nil && account.Platform == PlatformAntigravity {
+			upstream = resolveAccountUpstreamModel(account, key.name)
+		}
+	}
+	if catalog.upstreamLimit != nil && lookupChannelPriceRule(catalog.upstreamLimit, groupID, key.platform, upstream) == nil {
+		return false
 	}
 	if prior, found := catalog.upstream[key]; found && prior != mapped {
 		mapped = ""
 	}
 	catalog.upstream[key] = mapped
+	return true
 }
 
 func (catalog plazaAccountCatalog) allows(group *Group, model plazaModelKey) bool {
 	target := model.name
 	allowed := catalog.names[model.platform][target]
-	if allowed && catalog.upstream == nil {
-		return true
-	}
 	// An explicit account pattern can cover a concrete priced name. An empty
 	// mapping is not a wildcard: it only contributes the gateway's catalog.
 	for i := range catalog.wildcards[model.platform] {
@@ -111,11 +117,8 @@ func (catalog plazaAccountCatalog) allows(group *Group, model plazaModelKey) boo
 		if account.IsOpenAI() && isHiddenOpenAISubscriptionModel(account, resolveOpenAIAccountUpstreamModelForRequest(account, target, false)) {
 			continue
 		}
-		if mappingSupportsRequestedModel(account.GetModelMapping(), target) && account.IsModelSupportedInGroup(&group.ID, target) {
-			if catalog.upstream == nil {
-				return true
-			}
-			catalog.recordBillingTarget(account, model)
+		if mappingSupportsRequestedModel(account.GetModelMapping(), target) && account.IsModelSupportedInGroup(&group.ID, target) &&
+			catalog.recordBillingTarget(group.ID, account, model) {
 			allowed = true
 		}
 	}

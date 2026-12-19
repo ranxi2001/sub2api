@@ -670,24 +670,24 @@ func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappi
 // 只在本平台的定价列表中查找；匹配顺序与 lookupChannelPricingNormalized 对齐
 // （字面 → Codex 归一 → 剥 ":tag"），避免基础名渠道价能计费却被模型限制误拦截。
 func checkRestricted(lk *channelLookup, groupID int64, model string) bool {
-	if !lk.channel.RestrictModels {
-		return false
-	}
-	modelLower := strings.ToLower(strings.TrimSpace(model))
-	if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower) != nil {
-		return false
+	return lk.channel.RestrictModels && lookupChannelPriceRule(lk.cache, groupID, lk.platform, model) == nil
+}
+
+// lookupChannelPriceRule keeps the plaza and the dispatch allowlist on the
+// same exact, wildcard, Codex alias and tagged model matching rules.
+func lookupChannelPriceRule(cache *channelCache, groupID int64, platform, model string) *ChannelModelPricing {
+	if price := lookupPricingAcrossPlatforms(cache, groupID, platform, model); price != nil {
+		return price
 	}
 	if normalized := normalizeKnownOpenAICodexModel(model); normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, strings.ToLower(normalized)) != nil {
-			return false
+		if price := lookupPricingAcrossPlatforms(cache, groupID, platform, normalized); price != nil {
+			return price
 		}
 	}
 	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, strings.ToLower(stripped)) != nil {
-			return false
-		}
+		return lookupPricingAcrossPlatforms(cache, groupID, platform, stripped)
 	}
-	return true
+	return nil
 }
 
 // ReplaceModelInBody 替换请求体 JSON 中的 model 字段。
