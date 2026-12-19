@@ -516,10 +516,11 @@ function paidRequestPrice(m: PlazaModel, value: number | null | undefined): stri
   return formatPlazaPrice(value * requestRate(m), 1, 'credit', props.priceDisplay)
 }
 
-/** 官方参考价不乘倍率。 */
+/** 官方参考价不乘倍率；数字本身是人民币计价（国模基准）时按 CNY 原数展示，不再换算。 */
 function official(m: PlazaModel, value: number | null | undefined): string {
   if (value == null) return '-'
-  return formatPlazaPrice(value, PER_MILLION, 'usd', props.priceDisplay, plazaOfficialCurrency(m, props.priceDisplay))
+  const valueCurrency = m.official_pricing?.currency === 'CNY' ? 'CNY' : 'USD'
+  return formatPlazaPrice(value, PER_MILLION, 'usd', props.priceDisplay, plazaOfficialCurrency(m, props.priceDisplay), valueCurrency)
 }
 
 /** 非 token 计费的单位后缀:按图片 → “/ 张”,按视频 → “/ 秒”,按次 → “/ 次”。 */
