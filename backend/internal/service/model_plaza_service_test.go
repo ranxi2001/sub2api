@@ -819,9 +819,10 @@ func TestListPlazaGroups_UnmappedAccountsUseGatewayCatalogs(t *testing.T) {
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 2, "CN provider without mapped models must not advertise Claude defaults")
-	require.Len(t, out[0].Models, 1)
+	// The gateway lists both public IDs and matches the Astra card for both.
+	// An arbitrary price-only name must still be excluded from each group.
+	requirePlazaTokenPrices(t, out[0].Models, map[string]float64{"gpt-6": 3e-6, "gpt-6-astra": 3e-6})
 	require.Len(t, out[1].Models, 1)
-	require.Equal(t, "gpt-6-astra", out[0].Models[0].Name)
 	require.Equal(t, "claude-opus-4-8", out[1].Models[0].Name)
 }
 
