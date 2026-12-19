@@ -28,7 +28,32 @@ func parseCatalogSource(rawURL string, body []byte) (catalogCards, map[string]bo
 	if len(cards) == 0 {
 		return nil, nil, fmt.Errorf("no supported prices in source file")
 	}
+	applyDomesticLedgerCards(cards)
 	return cards, ignored, nil
+}
+
+// applyDomesticLedgerCards replaces source cards for reviewed domestic
+// models with the fork's CNY ledger card. Every external source (LiteLLM
+// files, models.dev, BaseLLM) publishes USD numbers, and for domestic
+// vendors those numbers are the official CNY list price divided by an FX
+// rate, so mapping them verbatim reprices a domestic model to roughly one
+// seventh of the numeric this fork bills at (official CNY amounts taken
+// 1:1; see docs/domestic-default-pricing.md). Substituting at parse time
+// keeps the reviewed preview, the reference quotes and the applied synced
+// layer on the ledger numeric, mirroring mergeDomesticPricingDefaults on
+// the file/fallback path. Only exact ledger IDs are replaced: prefixed
+// reseller routes keep the source price, and the catalog Manual layer
+// still overrides the result.
+func applyDomesticLedgerCards(cards catalogCards) {
+	for name, card := range cards {
+		p := domesticDefaultPricing(name)
+		if p == nil {
+			continue
+		}
+		ledger := snapshotCard(p)
+		ledger.Source = card.Source
+		cards[name] = ledger
+	}
 }
 func parseLiteCatalog(body []byte) (catalogCards, map[string]bool, error) {
 	var raw map[string]json.RawMessage
