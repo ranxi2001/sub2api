@@ -718,6 +718,7 @@ func TestPlazaPriceIntersectionUsesGroupLocalAccountUnion(t *testing.T) {
 func TestPlazaRequiresPublicPriceCardAndKeepsExplicitZero(t *testing.T) {
 	ch := Channel{
 		ID: 1, Name: "prices", Status: StatusActive, GroupIDs: []int64{10},
+		RestrictModels: true, BillingModelSource: BillingModelSourceRequested,
 		ModelMapping: map[string]map[string]string{PlatformOpenAI: {"mapping-only": "free", "global-only": "global-only"}},
 		ModelPricing: []ChannelModelPricing{
 			{Platform: PlatformOpenAI, Models: []string{"free"}, BillingMode: BillingModeToken, InputPrice: testPtrFloat64(0)},
@@ -748,7 +749,7 @@ func TestPlazaRequiresPublicPriceCardAndKeepsExplicitZero(t *testing.T) {
 	require.Equal(t, 0.5, *models["video"].Pricing.Intervals[0].PerRequestPrice)
 }
 
-func TestListPlazaGroups_AccountModelsWithoutChannels(t *testing.T) {
+func TestListPlazaGroups_AccountModelsWithoutPricingSource(t *testing.T) {
 	groups := []Group{
 		{ID: 10, Platform: PlatformOpenAI},
 		{ID: 20, Platform: PlatformAnthropic},
@@ -761,7 +762,7 @@ func TestListPlazaGroups_AccountModelsWithoutChannels(t *testing.T) {
 	}}}
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
-	require.Empty(t, out, "no channel price cards even when accounts support well-known models")
+	require.Empty(t, out, "an account alone cannot produce a price without a channel or global pricing source")
 }
 
 func TestListPlazaGroups_AccountCatalogHonorsGroupAllowlistAndPlatform(t *testing.T) {
@@ -818,9 +819,10 @@ func TestListPlazaGroups_UnmappedAccountsUseGatewayCatalogs(t *testing.T) {
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 2, "CN provider without mapped models must not advertise Claude defaults")
-	require.Len(t, out[0].Models, 1)
+	// The gateway lists both public IDs and matches the Astra card for both.
+	// An arbitrary price-only name must still be excluded from each group.
+	requirePlazaTokenPrices(t, out[0].Models, map[string]float64{"gpt-6": 3e-6, "gpt-6-astra": 3e-6})
 	require.Len(t, out[1].Models, 1)
-	require.Equal(t, "gpt-6-astra", out[0].Models[0].Name)
 	require.Equal(t, "claude-opus-4-8", out[1].Models[0].Name)
 }
 
@@ -943,6 +945,8 @@ func TestListPlazaGroups_AccountGroupLimitsPreserveOtherAccountsAndFilterUnrouta
 func TestPlazaChannelModelsRespectAccountWhitelistAndAliases(t *testing.T) {
 	group := Group{ID: 10, Platform: PlatformOpenAI}
 	channel := plazaPricedChannel(1, "channel", []int64{10}, PlatformOpenAI, "kept", "removed", "public-special", "public-alias", "priced-alias", "wildcard-allowed")
+	channel.RestrictModels = true
+	channel.BillingModelSource = BillingModelSourceRequested
 	channel.ModelMapping = map[string]map[string]string{PlatformOpenAI: {
 		"public-*": "kept", "public-special": "removed", "priced-alias": "upstream-only", "no-public-price": "kept",
 	}}
@@ -1040,4 +1044,91 @@ func TestPlazaIntersectionResolvesConcreteNamesWithinAccountScope(t *testing.T) 
 	require.Len(t, out[0].Models, 2)
 	require.Equal(t, "claude-opus-4-8", out[0].Models[0].Name)
 	require.Equal(t, "custom-ok", out[0].Models[1].Name)
+}
+
+func TestPlazaRestrictionUsesChannelBillingSource(t *testing.T) {
+	group := Group{ID: 10, Platform: PlatformOpenAI, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"public-name"}}}
+	ch := plazaPricedChannel(1, "mapped", []int64{10}, PlatformOpenAI, "mapped-name")
+	ch.RestrictModels = true
+	ch.ModelMapping = map[string]map[string]string{PlatformOpenAI: {"public-name": "mapped-name"}}
+	for _, source := range []string{BillingModelSourceRequested, BillingModelSourceChannelMapped, BillingModelSourceResponse, BillingModelSourceUpstream} {
+		t.Run(source, func(t *testing.T) {
+			ch.BillingModelSource = source
+			svc := newPlazaService([]Channel{ch}, []Group{group}, nil)
+			svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
+				10: {plazaMappedAccount(1, PlatformOpenAI, "mapped-name")},
+			}}}
+			out, err := svc.ListGroupsForMode(t.Context(), ModelPlazaModeV2)
+			require.NoError(t, err)
+			if source == BillingModelSourceRequested {
+				require.Empty(t, out)
+				return
+			}
+			require.Len(t, out, 1)
+			requirePlazaTokenPrices(t, out[0].Models, map[string]float64{"public-name": 3e-6})
+		})
+	}
+}
+
+func TestPlazaUpstreamRestrictionFiltersAccountBeforeComparingRates(t *testing.T) {
+	ch := plazaPricedChannel(1, "upstream", []int64{10}, PlatformAnthropic, "upstream-ok")
+	ch.RestrictModels = true
+	ch.BillingModelSource = BillingModelSourceUpstream
+	group := Group{ID: 10, Platform: PlatformAnthropic}
+	account := func(id int64, target string) Account {
+		a := plazaMappedAccount(id, PlatformAnthropic, "public-name")
+		a.Credentials["model_mapping"] = map[string]any{"public-name": target}
+		return a
+	}
+	accounts := &modelsListAccountRepoStub{byGroup: map[int64][]Account{
+		10: {account(1, "upstream-blocked"), account(2, "upstream-ok")},
+	}}
+	svc := newPlazaService([]Channel{ch}, []Group{group}, nil)
+	svc.gatewayService = &GatewayService{accountRepo: accounts}
+	out, err := svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	requirePlazaTokenPrices(t, out[0].Models, map[string]float64{"public-name": 3e-6})
+	accounts.byGroup[10] = accounts.byGroup[10][:1]
+	out, err = svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, out)
+}
+
+func TestPlazaUnrestrictedGroupCardCanNameWildcardAccountModel(t *testing.T) {
+	g := Group{ID: 10, Platform: PlatformAnthropic, ModelPricing: []ChannelModelPricing{{
+		Models: []string{"private-model", "other-model"}, BillingMode: BillingModeToken, InputPrice: testPtrFloat64(1e-6),
+	}}}
+	ch := plazaPricedChannel(1, "channel", []int64{10}, PlatformAnthropic, "unavailable")
+	account := plazaMappedAccount(1, PlatformAnthropic, "private-*")
+	account.Credentials["model_mapping"] = map[string]any{"private-*": "internal"}
+	for _, restricted := range []bool{true, false} {
+		ch.RestrictModels = restricted
+		svc := newPlazaService([]Channel{ch}, []Group{g}, nil)
+		svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{10: {account}}}}
+		out, err := svc.ListGroups(t.Context())
+		require.NoError(t, err)
+		if restricted {
+			require.Empty(t, out)
+		} else {
+			require.Len(t, out, 1)
+			requirePlazaTokenPrices(t, out[0].Models, map[string]float64{"private-model": 1e-6})
+		}
+	}
+}
+
+func TestPlazaOpenAIUnknownUpstreamCanUsePublicChannelPrice(t *testing.T) {
+	g := Group{ID: 10, Platform: PlatformOpenAI}
+	ch := plazaPricedChannel(1, "channel", []int64{10}, PlatformOpenAI, "public-demo")
+	a := plazaMappedAccount(1, PlatformOpenAI, "public-demo")
+	a.Credentials["model_mapping"] = map[string]any{"public-demo": "internal-unpriced"}
+	for _, restricted := range []bool{true, false} {
+		ch.RestrictModels = restricted
+		svc := newPlazaServiceWithBilling([]Channel{ch}, []Group{g}, map[int64]string{10: PlatformOpenAI}, nil)
+		svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{10: {a}}}}
+		out, err := svc.ListGroups(t.Context())
+		require.NoError(t, err)
+		require.Len(t, out, 1)
+		requirePlazaTokenPrices(t, out[0].Models, map[string]float64{"public-demo": 3e-6})
+	}
 }

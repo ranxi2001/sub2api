@@ -8,14 +8,21 @@ type plazaModelKey struct {
 }
 
 type plazaAccountCatalog struct {
-	names     map[string]map[string]bool
-	wildcards map[string][]Account
+	names         map[string]map[string]bool
+	wildcards     map[string][]Account
+	upstream      map[plazaModelKey]string
+	upstreamLimit *channelCache
 }
 
 // Enumerate each account separately: a mapped account must neither suppress
 // another account's defaults nor borrow its group permissions.
-func plazaAccountModels(group *Group, accounts []Account) plazaAccountCatalog {
-	catalog := plazaAccountCatalog{names: make(map[string]map[string]bool), wildcards: make(map[string][]Account)}
+func plazaAccountModels(group *Group, accounts []Account, upstreamLimit *channelCache) plazaAccountCatalog {
+	catalog := plazaAccountCatalog{
+		names:         make(map[string]map[string]bool),
+		wildcards:     make(map[string][]Account),
+		upstream:      make(map[plazaModelKey]string),
+		upstreamLimit: upstreamLimit,
+	}
 	for _, account := range accounts {
 		if !account.IsSchedulable() {
 			continue
@@ -64,7 +71,7 @@ func plazaAccountModels(group *Group, accounts []Account) plazaAccountCatalog {
 			if account.Platform != platform && !mixedListingModelAllowed(platform, id) {
 				continue
 			}
-			if !names[id] && account.IsModelSupportedInGroup(&group.ID, id) {
+			if account.IsModelSupportedInGroup(&group.ID, id) && catalog.recordBillingTarget(group.ID, &account, plazaModelKey{platform, id}) {
 				names[id] = true
 			}
 		}
@@ -72,14 +79,34 @@ func plazaAccountModels(group *Group, accounts []Account) plazaAccountCatalog {
 	return catalog
 }
 
-func (catalog plazaAccountCatalog) allows(group *Group, channel *Channel, model plazaModelKey) bool {
-	target := channelMappedTargetForPlaza(channel, model.platform, model.name)
-	if target == "" {
-		target = model.name
+// Track the actual billing model for each supported public ID. A group with
+// multiple account targets cannot advertise one unambiguous upstream price.
+func (catalog plazaAccountCatalog) recordBillingTarget(groupID int64, account *Account, key plazaModelKey) bool {
+	// The gateway applies upstream restrictions per account. Eliminate blocked
+	// routes before deciding whether the remaining accounts agree on a price.
+	var mapped, upstream string
+	if account.IsOpenAI() {
+		mapped, upstream = resolveOpenAIForwardMappedModels(account, key.name, false)
+	} else {
+		mapped = account.GetMappedModel(key.name)
+		upstream = mapped
+		if catalog.upstreamLimit != nil && account.Platform == PlatformAntigravity {
+			upstream = resolveAccountUpstreamModel(account, key.name)
+		}
 	}
-	if catalog.names[model.platform][target] {
-		return true
+	if catalog.upstreamLimit != nil && lookupChannelPriceRule(catalog.upstreamLimit, groupID, key.platform, upstream) == nil {
+		return false
 	}
+	if prior, found := catalog.upstream[key]; found && prior != mapped {
+		mapped = ""
+	}
+	catalog.upstream[key] = mapped
+	return true
+}
+
+func (catalog plazaAccountCatalog) allows(group *Group, model plazaModelKey) bool {
+	target := model.name
+	allowed := catalog.names[model.platform][target]
 	// An explicit account pattern can cover a concrete priced name. An empty
 	// mapping is not a wildcard: it only contributes the gateway's catalog.
 	for i := range catalog.wildcards[model.platform] {
@@ -90,11 +117,12 @@ func (catalog plazaAccountCatalog) allows(group *Group, channel *Channel, model 
 		if account.IsOpenAI() && isHiddenOpenAISubscriptionModel(account, resolveOpenAIAccountUpstreamModelForRequest(account, target, false)) {
 			continue
 		}
-		if mappingSupportsRequestedModel(account.GetModelMapping(), target) && account.IsModelSupportedInGroup(&group.ID, target) {
-			return true
+		if mappingSupportsRequestedModel(account.GetModelMapping(), target) && account.IsModelSupportedInGroup(&group.ID, target) &&
+			catalog.recordBillingTarget(group.ID, account, model) {
+			allowed = true
 		}
 	}
-	return false
+	return allowed
 }
 
 func channelMappedTargetForPlaza(ch *Channel, platform, modelName string) string {
