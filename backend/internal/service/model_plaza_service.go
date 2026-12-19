@@ -10,6 +10,11 @@ import (
 // PlazaOfficialPricing 模型广场展示用的官方参考价（USD per token），与计费同源：
 // LiteLLM → 内置兜底价卡 → 模型策略。字段为 nil 表示该项缺失（0 视为未配置）。
 type PlazaOfficialPricing struct {
+	// Currency is the currency the numeric values are denominated in:
+	// "CNY" for domestic-ledger models (official CNY list numeric taken
+	// 1:1), "USD" otherwise. The plaza converts only across currencies;
+	// a CNY numeric shown as CNY must not be multiplied by the USD rate.
+	Currency           string
 	InputPrice         *float64
 	OutputPrice        *float64
 	CacheWritePrice    *float64 // 5m 缓存写入（= LiteLLM cache_creation）
@@ -422,10 +427,14 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 	var result *PlazaOfficialPricing
 	if mp, err := s.billingService.GetModelPricing(officialModel); err == nil && mp != nil {
 		result = &PlazaOfficialPricing{
+			Currency:        "USD",
 			InputPrice:      nonZeroPtr(mp.InputPricePerToken),
 			OutputPrice:     nonZeroPtr(mp.OutputPricePerToken),
 			CacheWritePrice: nonZeroPtr(mp.CacheCreationPricePerToken),
 			CacheReadPrice:  nonZeroPtr(mp.CacheReadPricePerToken),
+		}
+		if mp.domesticLedgerModel != "" {
+			result.Currency = "CNY"
 		}
 		// 计费只在支持 5m/1h 分档时使用 1h 价，其余情况 1h 价对用户无意义。
 		if mp.SupportsCacheBreakdown {

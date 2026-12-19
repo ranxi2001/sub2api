@@ -84,6 +84,26 @@ describe('PlazaModelPricingTable', () => {
     wrapper.unmount()
   })
 
+  it('shows a CNY-denominated official price as-is instead of converting it again', () => {
+    const domestic = tokenModel({ name: 'glm-5.3', platform: 'zai' })
+    domestic.pricing!.input_price = 7e-6
+    domestic.official_pricing = { currency: 'CNY', input_price: 7e-6, output_price: 2.8e-5, cache_write_price: null, cache_read_price: 2e-6 }
+    const foreign = tokenModel({ name: 'gpt-foreign', platform: 'openai' })
+    foreign.official_pricing = { input_price: 10e-6, output_price: 5e-5, cache_write_price: null, cache_read_price: null }
+    const display = { usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_currency: 'CNY' as const, customer_currency: 'CNY' as const, official_currency: 'CNY' as const } }
+    const wrapper = mountTable([domestic, foreign], 0.05, null, { priceDisplay: display })
+    const rows = wrapper.findAll('tbody tr')
+    const domesticRow = rows.find(r => r.text().includes('glm-5.3'))!
+    const foreignRow = rows.find(r => r.text().includes('gpt-foreign'))!
+    // 客户参考价口径不变：卡面 × 分组倍率直接标 ¥（7 × 0.05 = ¥0.35）。
+    expect(domesticRow.findAll('td')[1].text()).toContain('¥0.35')
+    // 官方参考价：国模人民币原数显示 ¥7.00，不得再 ×7 成 ¥49；国外模型仍按 ×7 显示 ¥70。
+    expect(domesticRow.findAll('td')[4].text()).toContain('¥7.00')
+    expect(domesticRow.findAll('td')[4].text()).not.toContain('¥49')
+    expect(foreignRow.findAll('td')[4].text()).toContain('¥70.00')
+    wrapper.unmount()
+  })
+
   it('does not multiply the final image floor by personal discounts', () => {
     const m = tokenModel({ name: 'gpt-image-2', platform: 'openai' })
     m.pricing!.image_minimum_charge = 0.01

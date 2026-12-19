@@ -23,6 +23,17 @@ describe('configurable plaza currencies', () => {
     expect(formatPlazaPrice(0, 1, 'credit', display)).toBe('¥0.00')
     expect(formatPlazaPrice(null, 1, 'credit', display)).toBe('-')
   })
+  it('does not convert a CNY-denominated official price a second time', () => {
+    const settings = { ...defaultPlazaCurrencySettings(), official_currency: 'CNY' as const }
+    const display = { usdToCny: 7, settings }
+    // Foreign official price: the USD numeric is converted for CNY display.
+    expect(formatPlazaPrice(10e-6, 1e6, 'usd', display, 'CNY')).toBe('¥70.00')
+    // Domestic official price: the numeric already is the CNY list price,
+    // so it is shown as-is instead of being multiplied by the rate again.
+    expect(formatPlazaPrice(7e-6, 1e6, 'usd', display, 'CNY', 'CNY')).toBe('¥7.00')
+    // The same CNY numeric under USD display converts back by the rate.
+    expect(formatPlazaPrice(7e-6, 1e6, 'usd', display, 'USD', 'CNY')).toBe('$1.00')
+  })
   it.each([undefined, 0, -1, NaN, Infinity])('does not fabricate a conversion from %s', rate => {
     expect(hasPlazaCurrencyRates(rate, defaultPlazaCurrencySettings())).toBe(false)
     expect(formatPlazaPrice(2, 1, 'credit')).toBe('$2.00')

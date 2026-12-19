@@ -8,8 +8,10 @@ import { apiClient } from './client'
 import type { ModelPlazaMode } from '@/types'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
 
-/** 官方参考价（USD per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
+/** 官方参考价（per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
 export interface PlazaOfficialPricing {
+  /** 数字本身的计价币种：国模人民币基准为 CNY，其余为 USD；缺失按 USD 处理。 */
+  currency?: string
   input_price: number | null
   output_price: number | null
   /** 5m 缓存写入（= LiteLLM cache_creation）。 */
