@@ -12,12 +12,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func plazaMappedAccount(id int64, platform string, names ...string) Account {
+	mapping := make(map[string]any, len(names))
+	for _, name := range names {
+		mapping[name] = name
+	}
+	return Account{
+		ID: id, Platform: platform, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+		Credentials: map[string]any{"model_mapping": mapping},
+	}
+}
+
+// 价格计算用例为每条价卡配套可服务的账号。可见性用例另外指定独立的账号快照。
+func plazaPricingGateway(channels []Channel) *GatewayService {
+	byGroup := make(map[int64][]Account)
+	var id int64
+	for _, ch := range channels {
+		for _, card := range ch.ModelPricing {
+			id++
+			a := plazaMappedAccount(id, card.Platform, card.Models...)
+			for _, gid := range ch.GroupIDs {
+				byGroup[gid] = append(byGroup[gid], a)
+			}
+		}
+	}
+	return &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: byGroup}}
+}
+
 // newPlazaService 构造 ListGroups 测试用的 ModelPlazaService（不接计费服务：展示定价原样透传）。
 func newPlazaService(channels []Channel, groups []Group, pricing *PricingService) *ModelPlazaService {
 	repo := &mockChannelRepository{
 		listAllFn: func(ctx context.Context) ([]Channel, error) { return channels, nil },
 	}
-	return NewModelPlazaService(repo, &stubGroupRepoForAvailable{activeGroups: groups}, pricing, nil, nil, nil)
+	return NewModelPlazaService(repo, &stubGroupRepoForAvailable{activeGroups: groups}, pricing, nil, nil, plazaPricingGateway(channels))
 }
 
 func plazaPricedChannel(id int64, name string, groupIDs []int64, platform string, models ...string) Channel {
@@ -68,11 +95,11 @@ func TestListPlazaGroups_Fable51HasNoImplicitReasoningMultiplier(t *testing.T) {
 	require.Empty(t, groups[0].Models[0].Pricing.ReasoningEffortMultipliers)
 }
 
-func TestListPlazaGroups_DedupFirstWinsWithPricingUpgrade(t *testing.T) {
-	// 同名模型:先见者胜;仅当已存条目无定价而新条目有定价时升级替换。
+func TestListPlazaGroups_UnpricedMappingDoesNotShadowFirstPrice(t *testing.T) {
+	// 同名模型以首个有价且可调度的渠道为准。
 	unpriced := Channel{
 		ID: 1, Name: "alpha", Status: StatusActive, GroupIDs: []int64{10},
-		// mapping-only → SupportedModels 产出无定价条目
+		// 仅映射，不提供价卡。
 		ModelMapping: map[string]map[string]string{
 			"anthropic": {"claude-sonnet": "claude-sonnet"},
 		},
@@ -80,14 +107,16 @@ func TestListPlazaGroups_DedupFirstWinsWithPricingUpgrade(t *testing.T) {
 	priced := plazaPricedChannel(2, "beta", []int64{10}, "anthropic", "claude-sonnet")
 	groups := []Group{{ID: 10, Name: "g", Platform: "anthropic", RateMultiplier: 1}}
 
-	// alpha(无价)按名称序先于 beta(有价):先见者无价,应被有价条目升级。
-	svc := newPlazaService([]Channel{priced, unpriced}, groups, nil)
+	later := plazaPricedChannel(3, "gamma", []int64{10}, "anthropic", "claude-sonnet")
+	later.ModelPricing[0].InputPrice = testPtrFloat64(8e-6)
+	svc := newPlazaService([]Channel{later, priced, unpriced}, groups, nil)
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 1)
 	require.Len(t, out[0].Models, 1)
-	require.NotNil(t, out[0].Models[0].Pricing, "无价条目应被有价条目升级")
+	require.NotNil(t, out[0].Models[0].Pricing)
 	require.NotNil(t, out[0].Models[0].Pricing.InputPrice)
+	require.Equal(t, 3e-6, *out[0].Models[0].Pricing.InputPrice)
 }
 
 func TestListPlazaGroups_PlatformIsolation(t *testing.T) {
@@ -471,7 +500,7 @@ func newPlazaServiceWithBilling(channels []Channel, groups []Group, groupPlatfor
 	}
 	cs := NewChannelService(repo, nil, nil, nil, nil)
 	bs := NewBillingService(&config.Config{}, catalog)
-	return NewModelPlazaService(repo, &stubGroupRepoForAvailable{activeGroups: groups}, catalog, bs, NewModelPricingResolver(cs, bs), nil)
+	return NewModelPlazaService(repo, &stubGroupRepoForAvailable{activeGroups: groups}, catalog, bs, NewModelPricingResolver(cs, bs), plazaPricingGateway(channels))
 }
 
 func plazaModelsByName(models []PlazaModel) map[string]PlazaModel {
@@ -538,7 +567,7 @@ func TestListGroups_TokenLadderFollowsGroupToggle(t *testing.T) {
 func TestListGroups_GeminiCatalogLadderShownWholeRequest(t *testing.T) {
 	channels := []Channel{{
 		ID: 1, Name: "ch", Status: StatusActive, GroupIDs: []int64{10},
-		ModelMapping: map[string]map[string]string{PlatformGemini: {"gemini-2.5-pro": "gemini-2.5-pro"}},
+		ModelPricing: []ChannelModelPricing{{Platform: PlatformGemini, Models: []string{"gemini-2.5-pro"}, BillingMode: BillingModeToken}},
 	}}
 	groups := []Group{{ID: 10, Name: "g", Platform: PlatformGemini, RateMultiplier: 1, LongContextPricingEnabled: true}}
 	svc := newPlazaServiceWithBilling(channels, groups, map[int64]string{10: PlatformGemini},
@@ -637,11 +666,86 @@ func TestListGroups_TimePricingPassthrough(t *testing.T) {
 
 func TestListPlazaGroups_AccountRepoErrorPropagates(t *testing.T) {
 	sentinel := errors.New("account repository unavailable")
-	svc := newPlazaService(nil, []Group{{ID: 10, Platform: PlatformOpenAI}}, nil)
+	ch := plazaPricedChannel(1, "ch", []int64{10}, PlatformOpenAI, "test")
+	svc := newPlazaService([]Channel{ch}, []Group{{ID: 10, Platform: PlatformOpenAI}}, nil)
 	svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{err: sentinel}}
 	out, err := svc.ListGroups(context.Background())
 	require.Nil(t, out)
 	require.ErrorIs(t, err, sentinel)
+}
+
+func TestPlazaRequiresAccountCatalogForActiveGroups(t *testing.T) {
+	ch := plazaPricedChannel(1, "ch", []int64{10}, PlatformOpenAI, "priced")
+	svc := newPlazaService([]Channel{ch}, []Group{{ID: 10, Platform: PlatformOpenAI}}, nil)
+	for _, gateway := range []*GatewayService{nil, {}, {accountRepo: struct{ AccountRepository }{}}} {
+		svc.gatewayService = gateway
+		out, err := svc.ListGroups(t.Context())
+		require.Error(t, err)
+		require.Empty(t, out)
+	}
+}
+
+func TestPlazaPriceIntersectionUsesGroupLocalAccountUnion(t *testing.T) {
+	ch := plazaPricedChannel(1, "shared", []int64{10, 20}, PlatformOpenAI, "first", "second", "third", "price-only")
+	groups := []Group{{ID: 10, Platform: PlatformOpenAI}, {ID: 20, Platform: PlatformOpenAI}}
+	repo := &modelsListAccountRepoStub{byGroup: map[int64][]Account{
+		10: {plazaMappedAccount(1, PlatformOpenAI, "first", "unpriced"), plazaMappedAccount(2, PlatformOpenAI, "second")},
+		20: {plazaMappedAccount(3, PlatformOpenAI, "third")},
+	}}
+	svc := newPlazaService([]Channel{ch}, groups, nil)
+	svc.gatewayService = &GatewayService{accountRepo: repo}
+	check := func(want map[int64][]string) {
+		t.Helper()
+		for _, mode := range []string{ModelPlazaModeV1, ModelPlazaModeV2} {
+			out, err := svc.ListGroupsForMode(t.Context(), mode)
+			require.NoError(t, err)
+			got := make(map[int64][]string)
+			for _, g := range out {
+				for _, m := range g.Models {
+					got[g.ID] = append(got[g.ID], m.Name)
+				}
+			}
+			require.Len(t, out, len(want))
+			require.Equal(t, want, got, "mode %s", mode)
+		}
+	}
+	check(map[int64][]string{10: {"first", "second"}, 20: {"third"}})
+	repo.byGroup[10] = []Account{plazaMappedAccount(1, PlatformOpenAI, "third")}
+	repo.byGroup[20] = nil
+	check(map[int64][]string{10: {"third"}})
+}
+
+func TestPlazaRequiresPublicPriceCardAndKeepsExplicitZero(t *testing.T) {
+	ch := Channel{
+		ID: 1, Name: "prices", Status: StatusActive, GroupIDs: []int64{10},
+		ModelMapping: map[string]map[string]string{PlatformOpenAI: {"mapping-only": "free", "global-only": "global-only"}},
+		ModelPricing: []ChannelModelPricing{
+			{Platform: PlatformOpenAI, Models: []string{"free"}, BillingMode: BillingModeToken, InputPrice: testPtrFloat64(0)},
+			{Platform: PlatformOpenAI, Models: []string{"no-price"}, BillingMode: BillingModeToken},
+			{Platform: PlatformOpenAI, Models: []string{"video"}, BillingMode: BillingModeVideo, Intervals: []PricingInterval{{TierLabel: "720p", PerRequestPrice: testPtrFloat64(0.5)}}},
+		},
+	}
+	groups := []Group{{ID: 10, Platform: PlatformOpenAI, ModelPricing: []ChannelModelPricing{
+		{Models: []string{"group-only"}, BillingMode: BillingModeToken, InputPrice: testPtrFloat64(1e-6)},
+	}}}
+	catalog := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{"global-only": {Mode: "chat", InputCostPerToken: 1e-6}})
+	svc := newPlazaService([]Channel{ch}, groups, catalog)
+	svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
+		10: {plazaMappedAccount(1, PlatformOpenAI, "free", "no-price", "video", "global-only", "group-only")},
+	}}}
+	out, err := svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].Models, 2)
+	models := plazaModelsByName(out[0].Models)
+	require.Contains(t, models, "free")
+	require.NotNil(t, models["free"].Pricing)
+	require.NotNil(t, models["free"].Pricing.InputPrice)
+	require.Zero(t, *models["free"].Pricing.InputPrice)
+	require.Contains(t, models, "video")
+	require.NotNil(t, models["video"].Pricing)
+	require.Len(t, models["video"].Pricing.Intervals, 1)
+	require.Equal(t, 0.5, *models["video"].Pricing.Intervals[0].PerRequestPrice)
 }
 
 func TestListPlazaGroups_AccountModelsWithoutChannels(t *testing.T) {
@@ -657,16 +761,12 @@ func TestListPlazaGroups_AccountModelsWithoutChannels(t *testing.T) {
 	}}}
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
-	require.Len(t, out, 2)
-	require.Equal(t, int64(10), out[0].ID)
-	require.Equal(t, "gpt-6-astra", out[0].Models[0].Name)
-	require.Equal(t, int64(20), out[1].ID)
-	require.Equal(t, "claude-opus-4-8", out[1].Models[0].Name)
+	require.Empty(t, out, "no channel price cards even when accounts support well-known models")
 }
 
 func TestListPlazaGroups_AccountCatalogHonorsGroupAllowlistAndPlatform(t *testing.T) {
-	g := Group{ID: 10, Platform: PlatformOpenAI, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"gpt-6-astra"}}}
-	ch := plazaPricedChannel(1, "ch", []int64{10}, PlatformOpenAI, "blocked-channel-model")
+	g := Group{ID: 10, Platform: PlatformOpenAI, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"gpt-6-astra", "claude-opus-4-8"}}}
+	ch := plazaPricedChannel(1, "ch", []int64{10}, PlatformOpenAI, "gpt-6-astra", "blocked-channel-model", "blocked-account-model", "claude-opus-4-8")
 	svc := newPlazaService([]Channel{ch}, []Group{g}, nil)
 	svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
 		10: {
@@ -692,14 +792,20 @@ func TestListPlazaGroups_AccountCatalogKeepsChannelPricing(t *testing.T) {
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 1)
-	require.Len(t, out[0].Models, 2)
+	require.Len(t, out[0].Models, 1)
 	models := plazaModelsByName(out[0].Models)
+	require.NotContains(t, models, "grok-4.5")
 	require.Equal(t, BillingModePerRequest, models["grok-imagine-video"].Pricing.BillingMode)
 	require.Equal(t, 1.5, *models["grok-imagine-video"].Pricing.PerRequestPrice)
 }
 
 func TestListPlazaGroups_UnmappedAccountsUseGatewayCatalogs(t *testing.T) {
-	svc := newPlazaService(nil, []Group{
+	channels := []Channel{
+		plazaPricedChannel(1, "openai", []int64{10}, PlatformOpenAI, "gpt-6-astra", "invented-model"),
+		plazaPricedChannel(2, "anthropic", []int64{20}, PlatformAnthropic, "claude-opus-4-8", "invented-model"),
+		plazaPricedChannel(3, "cn", []int64{30}, PlatformDeepseek, "claude-opus-4-8", "invented-model"),
+	}
+	svc := newPlazaService(channels, []Group{
 		{ID: 10, Platform: PlatformOpenAI},
 		{ID: 20, Platform: PlatformAnthropic},
 		{ID: 30, Platform: PlatformDeepseek},
@@ -712,26 +818,31 @@ func TestListPlazaGroups_UnmappedAccountsUseGatewayCatalogs(t *testing.T) {
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 2, "CN provider without mapped models must not advertise Claude defaults")
-	require.Contains(t, plazaModelsByName(out[0].Models), "gpt-6-astra")
-	require.Contains(t, plazaModelsByName(out[1].Models), "claude-opus-4-8")
+	require.Len(t, out[0].Models, 1)
+	require.Len(t, out[1].Models, 1)
+	require.Equal(t, "gpt-6-astra", out[0].Models[0].Name)
+	require.Equal(t, "claude-opus-4-8", out[1].Models[0].Name)
 }
 
 func TestListPlazaGroups_WildcardsAreNotModelCards(t *testing.T) {
-	svc := newPlazaService(nil, []Group{{ID: 10, Platform: PlatformAnthropic}}, nil)
+	ch := plazaPricedChannel(1, "wild", []int64{10}, PlatformAnthropic, "claude-*")
+	svc := newPlazaService([]Channel{ch}, []Group{{ID: 10, Platform: PlatformAnthropic}}, nil)
 	svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
-		10: {{ID: 1, Platform: PlatformAnthropic, Credentials: map[string]any{"model_mapping": map[string]any{"claude-*": "*", "claude-opus-4-8": "upstream"}}}},
+		10: {{ID: 1, Platform: PlatformAnthropic, Credentials: map[string]any{"model_mapping": map[string]any{"claude-*": "*", "claude-opus-4-8": "upstream", "unpriced": "upstream"}}}},
 	}}}
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 1)
 	require.Len(t, out[0].Models, 1)
 	require.Equal(t, "claude-opus-4-8", out[0].Models[0].Name)
+	require.Equal(t, 3e-6, *out[0].Models[0].Pricing.InputPrice)
 }
 
 func TestListPlazaGroups_MixedGeminiAccounts(t *testing.T) {
 	for _, mixed := range []bool{false, true} {
 		t.Run(fmt.Sprint(mixed), func(t *testing.T) {
-			svc := newPlazaService(nil, []Group{{ID: 10, Platform: PlatformGemini}}, nil)
+			ch := plazaPricedChannel(1, "mix", []int64{10}, PlatformGemini, "gemini-3-pro-preview", "claude-opus-4-8")
+			svc := newPlazaService([]Channel{ch}, []Group{{ID: 10, Platform: PlatformGemini}}, nil)
 			svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
 				10: {{ID: 1, Platform: PlatformAntigravity,
 					Extra: map[string]any{"mixed_scheduling": mixed},
@@ -775,7 +886,8 @@ func TestListPlazaGroups_DefaultCatalogHonorsAccountGroupLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := Group{ID: 10, Platform: tc.platform, ModelAllowlist: tc.groupAllowlist}
-			svc := newPlazaService(nil, []Group{g}, nil)
+			ch := plazaPricedChannel(1, "ch", []int64{10}, PlatformAnthropic, "claude-haiku-4-5-20251001", "claude-opus-4-8", "claude-sonnet-4-6")
+			svc := newPlazaService([]Channel{ch}, []Group{g}, nil)
 			svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
 				10: {{ID: 1, Platform: PlatformAnthropic, AccountGroups: []AccountGroup{{GroupID: 10, AllowedModels: tc.allowed}}}},
 			}}}
@@ -800,13 +912,13 @@ func TestListPlazaGroups_DefaultCatalogHonorsAccountGroupLimits(t *testing.T) {
 
 func TestListPlazaGroups_AccountGroupLimitsPreserveOtherAccountsAndFilterUnroutableChannels(t *testing.T) {
 	g := Group{ID: 10, Platform: PlatformAnthropic, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"claude-*", "channel-only"}}}
-	ch := plazaPricedChannel(1, "channel", []int64{10}, PlatformAnthropic, "channel-only")
+	ch := plazaPricedChannel(1, "channel", []int64{10}, PlatformAnthropic, "channel-only", "claude-haiku-4-5-20251001", "claude-sonnet-4-6", "claude-opus-4-8")
 	svc := newPlazaService([]Channel{ch}, []Group{g}, nil)
 	svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
 		10: {
 			{
 				ID: 1, Platform: PlatformAnthropic,
-				Credentials:   map[string]any{"model_mapping": map[string]any{"claude-haiku-4-5-20251001": "upstream"}},
+				Credentials:   map[string]any{"model_mapping": map[string]any{"claude-haiku-4-5-20251001": "upstream", "claude-opus-4-8": "upstream"}},
 				AccountGroups: []AccountGroup{{GroupID: 10, AllowedModels: []string{"claude-haiku-*"}}},
 			},
 			{
@@ -830,10 +942,14 @@ func TestListPlazaGroups_AccountGroupLimitsPreserveOtherAccountsAndFilterUnrouta
 
 func TestPlazaChannelModelsRespectAccountWhitelistAndAliases(t *testing.T) {
 	group := Group{ID: 10, Platform: PlatformOpenAI}
-	channel := plazaPricedChannel(1, "channel", []int64{10}, PlatformOpenAI, "kept", "removed", "public-special", "public-alias")
-	channel.ModelMapping = map[string]map[string]string{PlatformOpenAI: {"public-*": "kept", "public-special": "removed"}}
+	channel := plazaPricedChannel(1, "channel", []int64{10}, PlatformOpenAI, "kept", "removed", "public-special", "public-alias", "priced-alias", "wildcard-allowed")
+	channel.ModelMapping = map[string]map[string]string{PlatformOpenAI: {
+		"public-*": "kept", "public-special": "removed", "priced-alias": "upstream-only", "no-public-price": "kept",
+	}}
 	svc := newPlazaService([]Channel{channel}, []Group{group}, nil)
-	repo := &modelsListAccountRepoStub{byGroup: map[int64][]Account{10: {{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"model_mapping": map[string]any{"kept": "kept"}}}}}}
+	repo := &modelsListAccountRepoStub{byGroup: map[int64][]Account{
+		10: {plazaMappedAccount(1, PlatformOpenAI, "kept", "upstream-only", "wildcard-*")},
+	}}
 	svc.gatewayService = &GatewayService{accountRepo: repo}
 	out, err := svc.ListGroups(t.Context())
 	require.NoError(t, err)
@@ -842,7 +958,8 @@ func TestPlazaChannelModelsRespectAccountWhitelistAndAliases(t *testing.T) {
 	for _, model := range out[0].Models {
 		names = append(names, model.Name)
 	}
-	require.ElementsMatch(t, []string{"kept", "public-alias"}, names)
+	require.ElementsMatch(t, []string{"kept", "public-alias", "priced-alias", "wildcard-allowed"}, names)
+	require.Equal(t, 3e-6, *plazaModelsByName(out[0].Models)["priced-alias"].Pricing.InputPrice)
 	// A newer account policy must be visible even if a previous listing was cached.
 	repo.byGroup[10] = nil
 	out, err = svc.ListGroups(t.Context())
@@ -850,12 +967,17 @@ func TestPlazaChannelModelsRespectAccountWhitelistAndAliases(t *testing.T) {
 	require.Empty(t, out)
 }
 
-func TestPlazaRetainsDeepSeekStandalonePrices(t *testing.T) {
-	group := &Group{ID: 10, Platform: PlatformDeepseek}
-	for _, name := range []string{"deepseek-tools-search", "deepseek-files-storage"} {
-		require.True(t, plazaChannelModelAllowed(nil, group, nil, SupportedModel{Platform: PlatformDeepseek, Name: name}))
-	}
-	require.False(t, plazaChannelModelAllowed(nil, group, nil, SupportedModel{Platform: PlatformDeepseek, Name: "deepseek-chat"}))
+func TestPlazaDeepSeekStandalonePricesRequireAccountSupport(t *testing.T) {
+	ch := plazaPricedChannel(1, "cn", []int64{10}, PlatformDeepseek, "deepseek-tools-search", "deepseek-files-storage", "deepseek-chat")
+	svc := newPlazaService([]Channel{ch}, []Group{{ID: 10, Platform: PlatformDeepseek}}, nil)
+	svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
+		10: {plazaMappedAccount(1, PlatformDeepseek, "deepseek-chat")},
+	}}}
+	out, err := svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].Models, 1)
+	require.Equal(t, "deepseek-chat", out[0].Models[0].Name)
 }
 
 func TestPlazaLoadsOneBatchAndExcludesHeldAccounts(t *testing.T) {
@@ -900,4 +1022,22 @@ func TestPlazaCostGuardHoldAndManualPause(t *testing.T) {
 	out, err = svc.ListGroups(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, out, "clearing a policy hold must not override a manual pause")
+}
+
+func TestPlazaIntersectionResolvesConcreteNamesWithinAccountScope(t *testing.T) {
+	group := Group{ID: 10, Platform: PlatformAnthropic}
+	channel := plazaPricedChannel(1, "ch", []int64{10}, PlatformAnthropic,
+		"custom-*", "claude-opus-4.8", "outside", "claude-absent")
+	limited := plazaMappedAccount(1, PlatformAnthropic, "custom-*")
+	limited.AccountGroups = []AccountGroup{{GroupID: 10, AllowedModels: []string{"custom-ok"}}}
+	svc := newPlazaService([]Channel{channel}, []Group{group}, nil)
+	svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{
+		10: {limited, plazaMappedAccount(2, PlatformAnthropic, "claude-opus-4-8", "not-priced")},
+	}}}
+	out, err := svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].Models, 2)
+	require.Equal(t, "claude-opus-4-8", out[0].Models[0].Name)
+	require.Equal(t, "custom-ok", out[0].Models[1].Name)
 }

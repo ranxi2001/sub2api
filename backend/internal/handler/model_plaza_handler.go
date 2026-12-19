@@ -226,6 +226,9 @@ func toLocalizedModelPlazaGroups(visible []service.PlazaGroup, userRates map[int
 			denied = deniedByGroup[0][visible[i].ID]
 		}
 		group := toModelPlazaGroupDTO(&visible[i], userRates, denied)
+		if len(denied) > 0 && len(group.Models) == 0 {
+			continue
+		}
 		group.Name, group.Description = visible[i].I18n.Localize(acceptLanguage, group.Name, group.Description)
 		out = append(out, group)
 	}

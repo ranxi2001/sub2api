@@ -291,6 +291,17 @@ func (r plazaVaryGroupRepo) ListActive(context.Context) ([]service.Group, error)
 	return r.groups, nil
 }
 
+type plazaCatalogRepo struct{ service.AccountRepository }
+
+func (plazaCatalogRepo) ListSchedulableModelCatalogByGroupIDs(context.Context, []int64) (map[int64][]service.Account, error) {
+	// The second group is deliberately absent from this sparse snapshot.
+	return map[int64][]service.Account{10: {{
+		ID: 1, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey,
+		Schedulable: true, Status: service.StatusActive,
+		Credentials: map[string]any{"model_mapping": map[string]any{"claude-sonnet-4": "claude-sonnet-4", "account-only": "upstream"}},
+	}}}, nil
+}
+
 func TestModelPlazaHandler_ModeControlsOnlyReferencePrices(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := &config.Config{}
@@ -299,15 +310,19 @@ func TestModelPlazaHandler_ModeControlsOnlyReferencePrices(t *testing.T) {
 		service.SettingKeyModelPlazaCurrency: `{"customer_currency":"CNY","official_model_currencies":{"claude-sonnet-4":"CNY"},"official_platform_currencies":{"anthropic":"CNY"}}`,
 	}}
 	channels := plazaVaryChannelRepo{channels: []service.Channel{{
-		ID: 1, Status: service.StatusActive, GroupIDs: []int64{10},
+		ID: 1, Status: service.StatusActive, GroupIDs: []int64{10, 20},
 		ModelPricing: []service.ChannelModelPricing{{
-			Platform: "anthropic", Models: []string{"claude-sonnet-4"},
+			Platform: "anthropic", Models: []string{"claude-sonnet-4", "price-only"},
 			BillingMode: service.BillingModeToken, InputPrice: testPtr(2e-6),
 		}},
 	}}}
-	groups := plazaVaryGroupRepo{groups: []service.Group{{ID: 10, Platform: "anthropic", RateMultiplier: 0.5}}}
+	groups := plazaVaryGroupRepo{groups: []service.Group{
+		{ID: 10, Platform: "anthropic", RateMultiplier: 0.5},
+		{ID: 20, Platform: "anthropic", RateMultiplier: 1},
+	}}
+	gateway := newGatewayModelsHandlerForTest(plazaCatalogRepo{}).gatewayService
 	h := NewModelPlazaHandler(
-		service.NewModelPlazaService(channels, groups, nil, service.NewBillingService(cfg, nil), nil, nil),
+		service.NewModelPlazaService(channels, groups, nil, service.NewBillingService(cfg, nil), nil, gateway),
 		nil, service.NewSettingService(settings, cfg),
 	)
 	// Missing/invalid settings preserve V1. Switching back restores the same reference overrides.
@@ -323,6 +338,10 @@ func TestModelPlazaHandler_ModeControlsOnlyReferencePrices(t *testing.T) {
 		data := gjson.GetBytes(w.Body.Bytes(), "data")
 		require.Equal(t, step.want, data.Get("mode").String())
 		require.Equal(t, "CNY", data.Get("currency.customer_currency").String())
+		require.Equal(t, int64(1), data.Get("groups.#").Int())
+		require.Equal(t, int64(10), data.Get("groups.0.id").Int())
+		require.Equal(t, int64(1), data.Get("groups.0.models.#").Int())
+		require.Equal(t, "claude-sonnet-4", data.Get("groups.0.models.0.name").String())
 		require.Equal(t, 0.5, data.Get("groups.0.rate_multiplier").Float())
 		model := data.Get("groups.0.models.0")
 		require.Equal(t, 2e-6, model.Get("pricing.input_price").Float())
@@ -364,4 +383,10 @@ func TestModelPlazaHandler_VaryKeepsCORSOrigin(t *testing.T) {
 		require.Contains(t, w.Body.String(), `"usd_to_cny_rate":7.2`)
 		require.Contains(t, w.Body.String(), `"wallet_currency":"USD"`)
 	}
+}
+
+func TestModelPlazaOmitGroupAfterUserDeniesEntireIntersection(t *testing.T) {
+	visible := []service.PlazaGroup{{ID: 10, Models: []service.PlazaModel{{Name: "only"}}}}
+	require.Empty(t, toLocalizedModelPlazaGroups(visible, nil, "zh", map[int64][]string{10: {"only"}}))
+	require.Len(t, toLocalizedModelPlazaGroups(visible, nil, "zh"), 1)
 }
