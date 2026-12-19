@@ -31,6 +31,16 @@
         >
           {{ t('modelPlaza.badges.subscription') }}
         </span>
+        <button
+          v-if="performanceEnabled" type="button" data-plaza-performance
+          :aria-expanded="showPerformance" :aria-label="t('modelPlaza.performance.open', { group: group.name })"
+          class="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-primary-500/20 px-2.5 py-1.5 text-xs font-medium text-primary-700 hover:bg-primary-50 aria-expanded:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-500/10 dark:aria-expanded:bg-primary-500/10"
+          @click="showPerformance = !showPerformance"
+        >
+          <Icon name="trendingUp" size="sm" />
+          {{ t('modelPlaza.performance.title') }}
+          <Icon :name="showPerformance ? 'chevronUp' : 'chevronDown'" size="xs" />
+        </button>
       </div>
       <p v-if="group.description" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
         {{ group.description }}
@@ -50,6 +60,11 @@
         {{ longContextNote }}
       </p>
     </header>
+
+    <PlazaPerformancePanel
+      v-if="performanceEnabled && showPerformance" :group-id="group.id"
+      :model="sitePricesOnly ? group.models[0] : undefined"
+    />
 
     <!-- 模型价格表:整行(含 hover 底色/分区底色)顶到卡片边缘,左右留白由表格首列/末列的 padding 提供 -->
     <div>
@@ -77,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
@@ -89,13 +104,18 @@ import { platformBorderStrongClass } from '@/utils/platformColors'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import { useAppStore } from '@/stores/app'
 
+const PlazaPerformancePanel = defineAsyncComponent(() => import('./PlazaPerformancePanel.vue'))
+
 const props = defineProps<{
+  performanceEnabled?: boolean
+  initialPerformance?: boolean
   group: ModelPlazaGroup
   priceDisplay?: PlazaPriceDisplay
   tokenUnit?: '1K' | '1M'
   sitePricesOnly?: boolean
 }>()
 
+const showPerformance = ref(props.initialPerformance === true)
 const { t } = useI18n()
 const appStore = useAppStore()
 

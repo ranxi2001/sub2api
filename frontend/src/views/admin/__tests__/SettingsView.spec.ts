@@ -1353,13 +1353,56 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings.mock.calls[0]?.[0]?.model_plaza_mode).toBeUndefined();
   });
 
+  it("opts into model plaza performance independently of the version and omits unchanged values", async () => {
+    const key = "model_plaza_performance_enabled";
+    const selector = "#model-plaza-performance-enabled";
+    const settings = { ...baseSettingsResponse, model_plaza_enabled: false };
+    getSettings.mockImplementation(async () => ({ ...settings }));
+    updateSettings.mockImplementation(async payload => {
+      Object.assign(settings, JSON.parse(JSON.stringify(payload)));
+      return { ...settings };
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get("#settings-tab-features").trigger("click");
+    expect(wrapper.find(selector).exists()).toBe(false);
+    await wrapper.get("#model-plaza-enabled").setValue(true);
+    const toggle = () => wrapper.get<HTMLInputElement>(selector);
+    expect(toggle().element.checked).toBe(false);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[0]![0]).not.toHaveProperty(key);
+
+    await toggle().setValue(true);
+    await wrapper.get('[data-testid="settings-model-plaza-mode-v2"]').trigger("click");
+    expect(toggle().element.checked).toBe(true);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[1]![0]).toMatchObject({ [key]: true, model_plaza_mode: "v2" });
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[2]![0]).not.toHaveProperty(key);
+    wrapper.unmount();
+
+    const reloaded = mountView();
+    await flushPromises();
+    expect(reloaded.get<HTMLInputElement>(selector).element.checked).toBe(true);
+    await reloaded.get(selector).setValue(false);
+    await reloaded.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[3]![0]).toHaveProperty(key, false);
+  });
+
+  const { modelPlazaCurrency, modelPlazaMode, modelPlazaPerformance } = NEW_FEATURE_NOTICES;
   it.each([
-    { entry: ".settings-tabs", enabled: true },
-    { entry: "#settings-section-features-model-plaza", enabled: false },
-    { entry: "legend", enabled: true },
-  ])("shares model plaza notice dismissal from $entry across toggles and reloads", async ({ entry, enabled }) => {
-    const { modelPlazaCurrency, modelPlazaMode } = NEW_FEATURE_NOTICES;
-    localStorage.setItem("sub2api:new-feature-notices:v1:41", JSON.stringify([modelPlazaCurrency]));
+    { previous: modelPlazaCurrency, notice: modelPlazaMode, entry: ".settings-tabs", enabled: true },
+    { previous: modelPlazaCurrency, notice: modelPlazaMode, entry: "#settings-section-features-model-plaza", enabled: false },
+    { previous: modelPlazaCurrency, notice: modelPlazaMode, entry: "legend", enabled: true },
+    { previous: modelPlazaMode, notice: modelPlazaPerformance, entry: ".settings-tabs", enabled: true },
+    { previous: modelPlazaMode, notice: modelPlazaPerformance, entry: "#settings-section-features-model-plaza", enabled: false },
+    { previous: modelPlazaMode, notice: modelPlazaPerformance, entry: "#model-plaza-performance", enabled: true },
+  ])("shares model plaza notice $notice dismissal from $entry across toggles and reloads", async ({ previous, notice, entry, enabled }) => {
+    localStorage.setItem("sub2api:new-feature-notices:v1:41", JSON.stringify([previous]));
     getSettings.mockResolvedValue({ ...baseSettingsResponse, model_plaza_enabled: true });
     const badges = (view: ReturnType<typeof mountView>, id: string) => view.findAllComponents(NewFeatureBadge)
       .filter(b => b.props("noticeId") === id)
@@ -1367,19 +1410,19 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get("#settings-tab-features").trigger("click");
-    expect(badges(wrapper, modelPlazaCurrency)).toHaveLength(0);
+    expect(badges(wrapper, previous)).toHaveLength(0);
     if (!enabled) await wrapper.get("#model-plaza-enabled").setValue(false);
-    expect(badges(wrapper, modelPlazaMode)).toHaveLength(2);
-    await badges(wrapper, modelPlazaMode).find(b => b.element.closest(entry))!.trigger("click");
-    expect(badges(wrapper, modelPlazaMode)).toHaveLength(0);
+    expect(badges(wrapper, notice)).toHaveLength(2);
+    await badges(wrapper, notice).find(b => b.element.closest(entry))!.trigger("click");
+    expect(badges(wrapper, notice)).toHaveLength(0);
     await wrapper.get("#model-plaza-enabled").setValue(!enabled);
-    expect(badges(wrapper, modelPlazaMode)).toHaveLength(0);
+    expect(badges(wrapper, notice)).toHaveLength(0);
     expect(updateSettings).not.toHaveBeenCalled();
     wrapper.unmount();
     const reloaded = mountView();
     await flushPromises();
-    expect(badges(reloaded, modelPlazaCurrency)).toHaveLength(0);
-    expect(badges(reloaded, modelPlazaMode)).toHaveLength(0);
+    expect(badges(reloaded, previous)).toHaveLength(0);
+    expect(badges(reloaded, notice)).toHaveLength(0);
   });
 
   it("edits the support ticket card and sends a cleaned config", async () => {

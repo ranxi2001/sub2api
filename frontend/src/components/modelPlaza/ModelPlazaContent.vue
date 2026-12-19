@@ -68,7 +68,7 @@
     </div>
     <PlazaCatalog
       v-else-if="isCatalog" v-model:search="searchQuery"
-      :entries="catalog" :price-display="priceDisplay"
+      :entries="catalog" :price-display="priceDisplay" :performance-enabled="response?.performance_enabled"
     />
     <template v-else>
       <!-- 筛选区:平台 → 分组 → 倍率 -->
@@ -88,7 +88,10 @@
 
       <!-- 分组分节的模型清单(默认按生效倍率升序) -->
       <div v-if="filteredGroups.length > 0" class="space-y-5">
-        <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g" :price-display="priceDisplay" />
+        <PlazaGroupSection
+          v-for="g in filteredGroups" :key="g.id" :group="g" :price-display="priceDisplay"
+          :performance-enabled="response?.performance_enabled"
+        />
       </div>
       <div
         v-else

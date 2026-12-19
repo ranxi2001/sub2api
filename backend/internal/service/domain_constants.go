@@ -624,6 +624,9 @@ const (
 	ModelPlazaModeV1         = "v1"
 	ModelPlazaModeV2         = "v2"
 
+	// The plaza may publish aggregate performance to its viewers only by explicit opt-in.
+	SettingKeyModelPlazaPerformanceEnabled = "model_plaza_performance_enabled"
+
 	// SettingKeyModelPlazaRequireAuth controls whether the Model Plaza page requires a
 	// logged-in user. When false the page is public and anonymous visitors see only
 	// non-exclusive groups.

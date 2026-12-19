@@ -50,7 +50,7 @@
 
       <PlazaCatalogResults
         v-if="filtered.length" :entries="visible" :view="view" :unit="unit"
-        :price-display="priceDisplay" @open="selected = $event"
+        :price-display="priceDisplay" :performance-enabled="performanceEnabled" @open="openDetails"
       />
       <div v-else class="rounded-2xl border border-dashed border-gray-300 py-16 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-300">
         <Icon name="search" size="lg" class="mx-auto mb-3" />
@@ -76,7 +76,8 @@
           {{ t('modelPlaza.catalog.offers', { count: selected.offers.length }) }}
         </div>
         <PlazaGroupSection
-          v-for="{ group, model } in selected.offers" :key="group.id"
+          v-for="{ group, model } in selectedOffers" :key="group.id"
+          :performance-enabled="performanceEnabled" :initial-performance="group.id === focusGroup"
           :group="{ ...group, models: [model] }" :price-display="priceDisplay" :token-unit="unit" site-prices-only
         />
       </div>
@@ -100,7 +101,7 @@ import PlazaCatalogResults from './PlazaCatalogResults.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import { offerMode, offerRate, type CatalogEntry, type CatalogFilters } from './plazaCatalog'
 
-const props = defineProps<{ entries: CatalogEntry[]; priceDisplay?: PlazaPriceDisplay }>()
+const props = defineProps<{ entries: CatalogEntry[]; priceDisplay?: PlazaPriceDisplay; performanceEnabled?: boolean }>()
 const search = defineModel<string>('search', { required: true })
 const { t } = useI18n()
 const units = ['1K', '1M'] as const
@@ -111,6 +112,19 @@ const desktop = useMediaQuery('(min-width: 1024px)')
 const showFilters = ref(false)
 const sort = ref('default')
 const selected = shallowRef<CatalogEntry | null>(null)
+const focusGroup = ref<number>()
+const selectedOffers = computed(() => {
+  const offers = selected.value?.offers ?? []
+  if (focusGroup.value == null) return offers
+  // Direct group clicks open that group first, without changing price selection or filters.
+  return [...offers].sort((a, b) => Number(b.group.id === focusGroup.value) - Number(a.group.id === focusGroup.value))
+})
+
+function openDetails(entry: CatalogEntry, groupId?: number) {
+  focusGroup.value = groupId
+  selected.value = entry
+}
+
 const results = ref<HTMLElement>()
 const pageSize = 24
 const page = ref(1)

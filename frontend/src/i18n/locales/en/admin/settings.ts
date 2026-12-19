@@ -137,6 +137,8 @@ export default {
           modeV2: 'V2 Model catalog',
           modeV1Hint: 'List available models and prices by group. This is the default.',
           modeV2Hint: 'Browse by model and open a model to compare customer prices across groups.',
+          performance: 'Show group performance',
+          performanceHint: 'Anyone with access to Model Plaza can see each group’s success rate, average time to first token (TTFT) and average response time over the last 24 hours. This includes anonymous visitors when sign-in is optional. Access follows Model Plaza visibility independently of Channel Monitor. Only passive data from Channel Monitor V2/V3 is used. Enabling this setting does not run probes.',
           requireAuth: 'Require sign-in to access',
           requireAuthHint: 'When on, anonymous visitors are redirected to the login page; when off, the page is public and anonymous visitors only see non-exclusive groups.',
           currencyHelp: 'These settings affect plaza display only. The default is 1 wallet credit = 1 USD, preserving existing USD price cards. Configure your own reference value; recharge and billing are unchanged.',

@@ -15,6 +15,18 @@ function translate(messages: unknown, key: string): string {
 }
 
 describe('settings feature search', () => {
+  it('finds model plaza group performance in both languages', () => {
+    for (const [locale, messages, query] of [
+      ['zh', zh, '展示分组性能'],
+      ['en', en, 'group performance'],
+    ] as const) {
+      const entries = buildFeatureSearchEntries(withSettingsSearch([
+        { path: '/admin/settings', label: 'Settings' }
+      ], key => translate(messages, key), locale))
+      expect(searchFeatures(entries, query).some(item => item.path === '/admin/settings?tab=features#settings-section-features-model-plaza')).toBe(true)
+    }
+  })
+
   it('finds QQ configuration labels in both languages without reading setting values', () => {
     for (const [locale, messages, queries] of [
       ['zh', zh, ['QQ', '腾讯', 'QQ 互联', 'AppID', 'AppKey', '应用密钥', '回调地址']],

@@ -550,6 +550,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyModelPlazaEnabled] = strconv.FormatBool(settings.ModelPlazaEnabled)
 	updates[SettingKeyModelPlazaMode] = normalizeModelPlazaMode(settings.ModelPlazaMode)
 	updates[SettingKeyModelPlazaRequireAuth] = strconv.FormatBool(settings.ModelPlazaRequireAuth)
+	updates[SettingKeyModelPlazaPerformanceEnabled] = strconv.FormatBool(settings.ModelPlazaPerformanceEnabled)
 	updates[SettingKeyModelPlazaDescription] = settings.ModelPlazaDescription
 	if settings.ModelPlazaUSDToCNYRate == 0 {
 		settings.ModelPlazaUSDToCNYRate = defaultModelPlazaUSDToCNYRate

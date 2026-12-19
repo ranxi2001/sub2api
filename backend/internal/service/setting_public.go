@@ -595,12 +595,14 @@ func normalizeModelPlazaMode(raw string) string {
 // ModelPlazaRuntime is the lightweight view of the model-plaza feature consumed
 // by the public plaza handler.
 type ModelPlazaRuntime struct {
-	Enabled      bool
-	Mode         string
-	RequireAuth  bool
-	Description  string
-	USDToCNYRate float64
-	Currency     ModelPlazaCurrencySettings
+	PerformanceEnabled bool
+	Monitor            ChannelMonitorRuntime
+	Enabled            bool
+	Mode               string
+	RequireAuth        bool
+	Description        string
+	USDToCNYRate       float64
+	Currency           ModelPlazaCurrencySettings
 }
 
 // GetModelPlazaRuntime reads the model-plaza feature switches directly from the
@@ -611,6 +613,9 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaMode,
 		SettingKeyModelPlazaRequireAuth,
+		SettingKeyModelPlazaPerformanceEnabled,
+		SettingKeyChannelMonitorEnabled,
+		SettingKeyChannelMonitorMode,
 		SettingKeyModelPlazaDescription,
 		SettingKeyModelPlazaUSDToCNYRate,
 		SettingKeyModelPlazaCurrency,
@@ -619,9 +624,14 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		return ModelPlazaRuntime{Enabled: false, Mode: ModelPlazaModeV1}
 	}
 	return ModelPlazaRuntime{
-		Enabled:      vals[SettingKeyModelPlazaEnabled] == "true",
-		Mode:         normalizeModelPlazaMode(vals[SettingKeyModelPlazaMode]),
-		RequireAuth:  vals[SettingKeyModelPlazaRequireAuth] == "true",
+		Enabled:            vals[SettingKeyModelPlazaEnabled] == "true",
+		Mode:               normalizeModelPlazaMode(vals[SettingKeyModelPlazaMode]),
+		RequireAuth:        vals[SettingKeyModelPlazaRequireAuth] == "true",
+		PerformanceEnabled: vals[SettingKeyModelPlazaPerformanceEnabled] == "true",
+		Monitor: ChannelMonitorRuntime{
+			Enabled: !isFalseSettingValue(vals[SettingKeyChannelMonitorEnabled]),
+			Mode:    normalizeChannelMonitorMode(vals[SettingKeyChannelMonitorMode]),
+		},
 		Description:  vals[SettingKeyModelPlazaDescription],
 		USDToCNYRate: modelPlazaUSDToCNYRate(vals[SettingKeyModelPlazaUSDToCNYRate]),
 		Currency:     parseModelPlazaCurrency(vals[SettingKeyModelPlazaCurrency]),

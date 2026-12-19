@@ -852,6 +852,23 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    performance: {
+      title: '分组状态',
+      open: '查看 {group} 的分组状态',
+      group: '整个分组',
+      model: '当前模型',
+      window: '近 24 小时',
+      hourly: '每小时统计 · 本地时间 · 灰色表示无样本',
+      refresh: '刷新分组状态',
+      loading: '正在加载分组状态…',
+      failed: '暂时无法加载分组状态',
+      retry: '重试',
+      empty: '近 24 小时暂无监控样本',
+      missing: '无样本',
+      success_rate: '成功率',
+      avg_ttft_ms: '平均首字延迟',
+      avg_latency_ms: '平均响应耗时'
+    },
     catalog: {
       period: '分时价格',
       context: '上下文',

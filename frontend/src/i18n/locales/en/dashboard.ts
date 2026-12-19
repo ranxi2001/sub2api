@@ -847,6 +847,23 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    performance: {
+      title: 'Group status',
+      open: 'View group status for {group}',
+      group: 'Whole group',
+      model: 'This model',
+      window: 'Last 24 hours',
+      hourly: 'Hourly · Local time · Gray means no data',
+      refresh: 'Refresh group status',
+      loading: 'Loading group status…',
+      failed: 'Group status is temporarily unavailable',
+      retry: 'Retry',
+      empty: 'No monitoring samples in the last 24 hours',
+      missing: 'No data',
+      success_rate: 'Success rate',
+      avg_ttft_ms: 'Avg. TTFT',
+      avg_latency_ms: 'Avg. duration'
+    },
     catalog: {
       period: 'Pricing period',
       context: 'Context',

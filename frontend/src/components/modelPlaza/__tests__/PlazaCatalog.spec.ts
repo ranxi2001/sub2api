@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
@@ -10,6 +10,7 @@ import en from '@/i18n/locales/en/dashboard'
 import zhCore from '@/i18n/locales/zh/core'
 import enCore from '@/i18n/locales/en/core'
 import Pagination from '@/components/common/Pagination.vue'
+import ModelPlazaContent from '../ModelPlazaContent.vue'
 import PlazaCatalog from '../PlazaCatalog.vue'
 import PlazaGroupSection from '../PlazaGroupSection.vue'
 import { buildCatalog, summarizeOffer } from '../plazaCatalog'
@@ -21,6 +22,10 @@ vi.mock('@vueuse/core', async importOriginal => {
 })
 const copy = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copy }) }))
+vi.mock('../PlazaPerformancePanel.vue', () => ({
+  __esModule: true,
+  default: { name: 'PerformanceStub', props: ['groupId', 'model'], template: '<div data-performance-panel />' }
+}))
 
 function model(name = 'demo', mode: BillingMode = 'token', platform = 'openai'): PlazaModel {
   return {
@@ -41,19 +46,87 @@ function group(id: number, models: PlazaModel[] = [model()]): ModelPlazaGroup {
   }
 }
 
+function plazaGlobal(locale = 'zh') {
+  return {
+    plugins: [createPinia(), createI18n({ legacy: false, locale, messages: {
+      zh: { ...zhCore, ...zh }, en: { ...enCore, ...en }
+    } })],
+    stubs: { teleport: true, Icon: true, PlatformIcon: true, GroupBadge: true, PlazaFilterBar: true }
+  }
+}
+
 function render(groups: ModelPlazaGroup[], locale = 'zh') {
   return mount(PlazaCatalog, {
     props: { entries: buildCatalog(groups), search: '' },
-    global: {
-      plugins: [createPinia(), createI18n({ legacy: false, locale, messages: {
-        zh: { ...zhCore, ...zh }, en: { ...enCore, ...en }
-      } })],
-      stubs: { teleport: true, Icon: true, PlatformIcon: true, GroupBadge: true }
-    }
+    global: plazaGlobal(locale)
   })
 }
 
 const compact = (text: string) => text.replace(/\s+/g, '')
+
+describe('Model Plaza group performance', () => {
+  it('expands V1 performance for the whole group only when explicitly enabled', async () => {
+    const response = { description: '', groups: [group(7, [model('first'), model('second')])] }
+    const wrapper = mount(ModelPlazaContent, {
+      props: { mode: 'v1', loading: false, response },
+      global: plazaGlobal()
+    })
+    expect(wrapper.find('[data-plaza-performance]').exists()).toBe(false)
+    await wrapper.setProps({ response: { ...response, performance_enabled: true } })
+    const toggle = wrapper.get('[data-plaza-performance]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    const panel = wrapper.getComponent({ name: 'PerformanceStub' })
+    expect(panel.props('groupId')).toBe(7)
+    expect(panel.props('model')).toBeUndefined()
+    await toggle.trigger('click')
+    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
+  })
+
+  it.each(['grid', 'table'])('opens the displayed V2 group and exact model from the %s', async layout => {
+    const selected = model('Demo-X', 'token', 'gemini')
+    const groups = [group(11, [{ ...selected, pricing: null }]), group(22, [model('other'), selected])]
+    const wrapper = mount(ModelPlazaContent, {
+      props: { mode: 'v2', loading: false, response: { description: '', groups, performance_enabled: true } },
+      global: plazaGlobal()
+    })
+    await flushPromises()
+    if (layout === 'table') await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    const link = wrapper.get(layout === 'table' ? 'tbody .group-link' : '[data-model-card] .group-link')
+    expect(link.text()).toContain('Group 22')
+    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
+    await link.trigger('click')
+    await flushPromises()
+    const sections = wrapper.findAllComponents(PlazaGroupSection)
+    expect(sections.map(section => section.props('group').id)).toEqual([22, 11])
+    expect(sections.map(section => section.get('[data-plaza-performance]').attributes('aria-expanded'))).toEqual(['true', 'false'])
+    expect(wrapper.findAll('[data-performance-panel]')).toHaveLength(1)
+    expect(wrapper.getComponent({ name: 'PerformanceStub' }).props()).toMatchObject({
+      groupId: 22, model: { name: 'Demo-X', platform: 'gemini' }
+    })
+    await sections[1].get('[data-plaza-performance]').trigger('click')
+    await flushPromises()
+    expect(sections[1].getComponent({ name: 'PerformanceStub' }).props()).toMatchObject({
+      groupId: 11, model: { name: 'Demo-X', platform: 'gemini' }
+    })
+    await wrapper.setProps({ response: { description: '', groups, performance_enabled: false } })
+    expect(wrapper.find('.group-link, [data-plaza-performance], [data-performance-panel]').exists()).toBe(false)
+  })
+
+  it('keeps prices accessible without performance links when V2 performance is disabled', async () => {
+    const wrapper = render([group(1)])
+    expect(wrapper.find('.group-link').exists()).toBe(false)
+    await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    expect(wrapper.find('.group-link').exists()).toBe(false)
+    await wrapper.get('tbody button').trigger('click')
+    expect(wrapper.get('[role=dialog]').text()).toContain('$4.00')
+    expect(wrapper.find('[data-plaza-performance]').exists()).toBe(false)
+    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
+  })
+})
 
 describe('Model Plaza V2', () => {
   it('keeps exact IDs and platforms separate, including in composite groups', () => {

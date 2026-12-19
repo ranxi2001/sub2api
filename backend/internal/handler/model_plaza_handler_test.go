@@ -323,7 +323,7 @@ func TestModelPlazaHandler_ModeControlsOnlyReferencePrices(t *testing.T) {
 	gateway := newGatewayModelsHandlerForTest(plazaCatalogRepo{}).gatewayService
 	h := NewModelPlazaHandler(
 		service.NewModelPlazaService(channels, groups, nil, service.NewBillingService(cfg, nil), nil, gateway),
-		nil, service.NewSettingService(settings, cfg),
+		nil, service.NewSettingService(settings, cfg), nil,
 	)
 	// Missing/invalid settings preserve V1. Switching back restores the same reference overrides.
 	for _, step := range []struct{ stored, want string }{{"", "v1"}, {"v2", "v2"}, {"v1", "v1"}, {"unknown", "v1"}} {
@@ -362,7 +362,7 @@ func TestModelPlazaHandler_VaryKeepsCORSOrigin(t *testing.T) {
 	h := NewModelPlazaHandler(
 		service.NewModelPlazaService(plazaVaryChannelRepo{}, plazaVaryGroupRepo{}, nil, nil, nil, nil),
 		nil,
-		service.NewSettingService(plazaVarySettingRepo{}, &config.Config{}),
+		service.NewSettingService(plazaVarySettingRepo{}, &config.Config{}), nil,
 	)
 	r := gin.New()
 	r.Use(middleware.CORS(config.CORSConfig{AllowedOrigins: []string{"https://a.example", "https://b.example"}}))

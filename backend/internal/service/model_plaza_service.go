@@ -145,18 +145,9 @@ func (s *ModelPlazaService) ListGroupsForMode(ctx context.Context, mode string) 
 	}
 	// A failed or partial catalog read must never turn a price card into
 	// evidence of account support. Read all affected groups in one batch.
-	if s.gatewayService == nil {
-		return nil, fmt.Errorf("model plaza account catalog is unavailable")
-	}
-	reader, ok := s.gatewayService.accountRepo.(interface {
-		ListSchedulableModelCatalogByGroupIDs(context.Context, []int64) (map[int64][]Account, error)
-	})
-	if !ok {
-		return nil, fmt.Errorf("batched account model catalog is unavailable")
-	}
-	accounts, err := reader.ListSchedulableModelCatalogByGroupIDs(ctx, ids)
+	accounts, err := s.plazaAccounts(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("list account model catalog: %w", err)
+		return nil, err
 	}
 
 	officialMemo := make(map[string]*PlazaOfficialPricing)
@@ -166,7 +157,7 @@ func (s *ModelPlazaService) ListGroupsForMode(ctx context.Context, mode string) 
 		if len(accounts[g.ID]) == 0 || len(byGroup[g.ID]) == 0 {
 			continue
 		}
-		models := s.pricedGroupModels(ctx, g, byGroup[g.ID], accounts[g.ID])
+		models := s.pricedGroupModels(ctx, g, byGroup[g.ID], accounts[g.ID], nil)
 		if len(models) == 0 {
 			continue
 		}
@@ -206,9 +197,26 @@ func (s *ModelPlazaService) ListGroupsForMode(ctx context.Context, mode string) 
 	return out, nil
 }
 
+func (s *ModelPlazaService) plazaAccounts(ctx context.Context, ids []int64) (map[int64][]Account, error) {
+	if s.gatewayService == nil {
+		return nil, fmt.Errorf("model plaza account catalog is unavailable")
+	}
+	reader, ok := s.gatewayService.accountRepo.(interface {
+		ListSchedulableModelCatalogByGroupIDs(context.Context, []int64) (map[int64][]Account, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("batched account model catalog is unavailable")
+	}
+	accounts, err := reader.ListSchedulableModelCatalogByGroupIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list account model catalog: %w", err)
+	}
+	return accounts, nil
+}
+
 // pricedGroupModels uses the same platform and exact-before-wildcard price
 // lookup as billing. Neither a mapping alone nor a global price creates a card.
-func (s *ModelPlazaService) pricedGroupModels(ctx context.Context, g *Group, channels []*Channel, accounts []Account) []PlazaModel {
+func (s *ModelPlazaService) pricedGroupModels(ctx context.Context, g *Group, channels []*Channel, accounts []Account, selected *PlazaPerformanceModel) []PlazaModel {
 	catalog := plazaAccountModels(g, accounts)
 	seen := make(map[plazaModelKey]bool)
 	var models []PlazaModel
@@ -217,6 +225,9 @@ func (s *ModelPlazaService) pricedGroupModels(ctx context.Context, g *Group, cha
 		expandPricingToCache(prices, ch, g.ID, g.Platform)
 		add := func(platform, name string) {
 			name = strings.TrimSpace(name)
+			if selected != nil && (platform != selected.Platform || name != selected.Model) {
+				return
+			}
 			key := plazaModelKey{platform, name}
 			if name == "" || strings.Contains(name, "*") || seen[key] || !g.ModelAllowlist.Allows(name) {
 				return

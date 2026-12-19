@@ -400,12 +400,13 @@ type UpdateSettingsRequest struct {
 	APIKeyGroupQualityRoutingEnabled *bool `json:"api_key_group_quality_routing_enabled"`
 
 	// Model Plaza feature switches + description
-	ModelPlazaEnabled      *bool                               `json:"model_plaza_enabled"`
-	ModelPlazaMode         string                              `json:"model_plaza_mode"`
-	ModelPlazaRequireAuth  *bool                               `json:"model_plaza_require_auth"`
-	ModelPlazaDescription  *string                             `json:"model_plaza_description"`
-	ModelPlazaUSDToCNYRate *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
-	ModelPlazaCurrency     *service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
+	ModelPlazaEnabled            *bool                               `json:"model_plaza_enabled"`
+	ModelPlazaMode               string                              `json:"model_plaza_mode"`
+	ModelPlazaRequireAuth        *bool                               `json:"model_plaza_require_auth"`
+	ModelPlazaPerformanceEnabled bool                                `json:"model_plaza_performance_enabled"`
+	ModelPlazaDescription        *string                             `json:"model_plaza_description"`
+	ModelPlazaUSDToCNYRate       *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
+	ModelPlazaCurrency           *service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
 
 	// Plugin management menu visibility switch; plugin runtime is unaffected.
 	PluginManagementEnabled *bool `json:"plugin_management_enabled"`
@@ -675,6 +676,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	previousSettings, err := h.settingService.GetAllSettings(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+	if _, skip := omitted[service.SettingKeyModelPlazaPerformanceEnabled]; skip {
+		req.ModelPlazaPerformanceEnabled = previousSettings.ModelPlazaPerformanceEnabled
+	} else if string(sentFields[service.SettingKeyModelPlazaPerformanceEnabled]) == "null" {
+		response.BadRequest(c, "model_plaza_performance_enabled must be a boolean")
 		return
 	}
 	if _, skip := omitted[service.SettingKeyModelPlazaMode]; skip {
@@ -2569,7 +2576,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaEnabled
 		}(),
-		ModelPlazaMode: req.ModelPlazaMode,
+		ModelPlazaMode:               req.ModelPlazaMode,
+		ModelPlazaPerformanceEnabled: req.ModelPlazaPerformanceEnabled,
 		ModelPlazaRequireAuth: func() bool {
 			if req.ModelPlazaRequireAuth != nil {
 				return *req.ModelPlazaRequireAuth
@@ -3098,13 +3106,14 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PublicTransitEnabled:             updatedSettings.PublicTransitEnabled,
 		PublicTransitPageEnabled:         updatedSettings.PublicTransitPageEnabled,
 
-		ModelPlazaEnabled:       updatedSettings.ModelPlazaEnabled,
-		ModelPlazaMode:          updatedSettings.ModelPlazaMode,
-		ModelPlazaRequireAuth:   updatedSettings.ModelPlazaRequireAuth,
-		ModelPlazaDescription:   updatedSettings.ModelPlazaDescription,
-		ModelPlazaUSDToCNYRate:  updatedSettings.ModelPlazaUSDToCNYRate,
-		ModelPlazaCurrency:      updatedSettings.ModelPlazaCurrency,
-		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
+		ModelPlazaEnabled:            updatedSettings.ModelPlazaEnabled,
+		ModelPlazaMode:               updatedSettings.ModelPlazaMode,
+		ModelPlazaRequireAuth:        updatedSettings.ModelPlazaRequireAuth,
+		ModelPlazaPerformanceEnabled: updatedSettings.ModelPlazaPerformanceEnabled,
+		ModelPlazaDescription:        updatedSettings.ModelPlazaDescription,
+		ModelPlazaUSDToCNYRate:       updatedSettings.ModelPlazaUSDToCNYRate,
+		ModelPlazaCurrency:           updatedSettings.ModelPlazaCurrency,
+		PluginManagementEnabled:      updatedSettings.PluginManagementEnabled,
 
 		SupportTicketEnabled: updatedSettings.SupportTicketEnabled,
 		SupportTicket:        updatedSettings.SupportTicket,

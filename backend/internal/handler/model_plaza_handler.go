@@ -22,6 +22,7 @@ type ModelPlazaHandler struct {
 	plazaService   *service.ModelPlazaService
 	apiKeyService  *service.APIKeyService
 	settingService *service.SettingService
+	performance    *service.ModelPlazaPerformanceService
 }
 
 // NewModelPlazaHandler 创建模型广场 handler。
@@ -29,11 +30,13 @@ func NewModelPlazaHandler(
 	plazaService *service.ModelPlazaService,
 	apiKeyService *service.APIKeyService,
 	settingService *service.SettingService,
+	performance *service.ModelPlazaPerformanceService,
 ) *ModelPlazaHandler {
 	return &ModelPlazaHandler{
 		plazaService:   plazaService,
 		apiKeyService:  apiKeyService,
 		settingService: settingService,
+		performance:    performance,
 	}
 }
 
@@ -103,11 +106,12 @@ type modelPlazaGroup struct {
 
 // modelPlazaResponse 广场页响应。
 type modelPlazaResponse struct {
-	Mode         string                             `json:"mode"`
-	Description  string                             `json:"description"`
-	USDToCNYRate float64                            `json:"usd_to_cny_rate"`
-	Currency     service.ModelPlazaCurrencySettings `json:"currency"`
-	Groups       []modelPlazaGroup                  `json:"groups"`
+	PerformanceEnabled bool                               `json:"performance_enabled"`
+	Mode               string                             `json:"mode"`
+	Description        string                             `json:"description"`
+	USDToCNYRate       float64                            `json:"usd_to_cny_rate"`
+	Currency           service.ModelPlazaCurrencySettings `json:"currency"`
+	Groups             []modelPlazaGroup                  `json:"groups"`
 }
 
 // Get 返回模型广场数据。
@@ -185,11 +189,12 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		}
 	}
 	response.Success(c, modelPlazaResponse{
-		Mode:         rt.Mode,
-		Description:  rt.Description,
-		USDToCNYRate: rt.USDToCNYRate,
-		Currency:     visiblePlazaCurrency(rt, out),
-		Groups:       out,
+		Mode:               rt.Mode,
+		PerformanceEnabled: h.performance.Enabled(c.Request.Context(), rt),
+		Description:        rt.Description,
+		USDToCNYRate:       rt.USDToCNYRate,
+		Currency:           visiblePlazaCurrency(rt, out),
+		Groups:             out,
 	})
 }
 
@@ -204,15 +209,9 @@ func filterPlazaVisibleGroups(
 ) []service.PlazaGroup {
 	visible := make([]service.PlazaGroup, 0, len(groups))
 	for _, g := range groups {
-		if g.IsExclusive || (restrictPublicGroups && allowedGroups != nil) {
-			if allowedGroups == nil {
-				continue
-			}
-			if _, ok := allowedGroups[g.ID]; !ok {
-				continue
-			}
+		if service.PlazaGroupVisible(g.ID, g.IsExclusive, allowedGroups, restrictPublicGroups) {
+			visible = append(visible, g)
 		}
-		visible = append(visible, g)
 	}
 	return visible
 }

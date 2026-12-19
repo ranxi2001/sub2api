@@ -15,7 +15,14 @@
           <div class="mt-1 flex items-center gap-1.5 text-xs text-gray-500 dark:text-dark-300">
             <span class="shrink-0">{{ platformLabel(row.entry.platform) }}</span>
             <span aria-hidden="true" class="text-gray-300 dark:text-dark-500">·</span>
-            <span class="truncate" :title="row.group">{{ row.group }}</span>
+            <button v-if="performanceEnabled" type="button" class="group-link" :title="row.group"
+              :aria-label="t('modelPlaza.performance.open', { group: row.group })"
+              @click="emit('open', row.entry, row.groupId)"
+            >
+              <span class="truncate">{{ row.group }}</span>
+              <Icon name="trendingUp" size="xs" class="shrink-0" />
+            </button>
+            <span v-else class="truncate" :title="row.group">{{ row.group }}</span>
             <span v-if="row.more" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">+{{ row.more }}</span>
           </div>
         </div>
@@ -95,7 +102,14 @@
               </div>
             </td>
             <td v-if="index === 0" :rowspan="row.periods.length" class="max-w-48 [overflow-wrap:anywhere]">
-              {{ row.group }} <span v-if="row.more">+{{ row.more }}</span>
+              <button v-if="performanceEnabled" type="button" class="group-link" :title="row.group"
+                :aria-label="t('modelPlaza.performance.open', { group: row.group })"
+                @click="emit('open', row.entry, row.groupId)"
+              >
+                <span class="truncate">{{ row.group }}</span>
+                <Icon name="trendingUp" size="xs" class="shrink-0" />
+              </button>
+              <span v-else>{{ row.group }}</span> <span v-if="row.more">+{{ row.more }}</span>
               <select
                 v-if="row.tiers.length > 1" data-context-tier :value="row.index"
                 :aria-label="t('modelPlaza.catalog.context')" :title="row.tierHint"
@@ -150,11 +164,12 @@ import {
 
 const props = defineProps<{
   entries: CatalogEntry[]
+  performanceEnabled?: boolean
   priceDisplay?: PlazaPriceDisplay
   view: 'grid' | 'table'
   unit: '1K' | '1M'
 }>()
-const emit = defineEmits<{ open: [entry: CatalogEntry] }>()
+const emit = defineEmits<{ open: [entry: CatalogEntry, groupId?: number] }>()
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 
@@ -189,6 +204,7 @@ const rows = computed(() => props.entries.map(entry => {
     zone: schedule?.weekdays_only
       ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
     group: group.name,
+    groupId: group.id,
     more: entry.offers.length - 1,
     token: mode === 'token',
     billing: t(billingLabels[mode]),
@@ -226,6 +242,9 @@ const rows = computed(() => props.entries.map(entry => {
 .price {
   @apply text-sm text-gray-900 dark:text-dark-100;
   overflow-wrap: anywhere;
+}
+.group-link {
+  @apply relative z-10 inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm align-middle font-medium text-primary-700 hover:underline focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-300;
 }
 .copy-button {
   @apply relative z-10 shrink-0 rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-300;

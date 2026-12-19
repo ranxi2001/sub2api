@@ -73,3 +73,32 @@ func TestSettingsModelPlazaModeRejectsInvalidValues(t *testing.T) {
 		require.Equal(t, "v2", repo.values[service.SettingKeyModelPlazaMode])
 	}
 }
+
+func TestSettingsModelPlazaPerformanceOptIn(t *testing.T) {
+	const key = service.SettingKeyModelPlazaPerformanceEnabled
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{service.SettingKeyModelPlazaMode: "v2"})
+	check := func(want bool) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
+		h.GetSettings(c)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, want, gjson.Get(rec.Body.String(), "data.model_plaza_performance_enabled").Value())
+	}
+	check(false)
+	for _, enabled := range []bool{true, false} {
+		w := doUpdateSettings(t, h, map[string]any{key: enabled}, nil)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.Equal(t, enabled, gjson.Get(w.Body.String(), "data.model_plaza_performance_enabled").Value())
+		w = doUpdateSettings(t, h, map[string]any{"site_name": "Fixture"}, nil)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.NotContains(t, repo.lastUpdates, key)
+		require.Equal(t, "v2", repo.values[service.SettingKeyModelPlazaMode])
+		check(enabled)
+	}
+	for _, bad := range []any{nil, "true", 1} {
+		require.Equal(t, http.StatusBadRequest, doUpdateSettings(t, h, map[string]any{key: bad}, nil).Code)
+	}
+	require.Contains(t, diffSettings(&service.SystemSettings{}, &service.SystemSettings{ModelPlazaPerformanceEnabled: true}, nil, nil, UpdateSettingsRequest{}), key)
+}

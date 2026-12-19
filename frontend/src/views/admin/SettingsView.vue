@@ -74,6 +74,12 @@
                   class="settings-tab-badge"
                 />
                 <NewFeatureBadge
+                  v-if="tab.key === 'features'"
+                  :notice-id="NEW_FEATURE_NOTICES.modelPlazaPerformance"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
                   v-if="tab.key === 'gateway'"
                   :notice-id="NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory"
                   :user-id="authStore.user?.id"
@@ -8002,6 +8008,12 @@
                 :user-id="authStore.user?.id"
                 class="ml-2 align-middle"
               />
+              <NewFeatureBadge
+                v-if="!form.model_plaza_enabled"
+                :notice-id="NEW_FEATURE_NOTICES.modelPlazaPerformance"
+                :user-id="authStore.user?.id"
+                class="ml-2 align-middle"
+              />
             </h2>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
               {{ t('admin.settings.features.modelPlaza.description') }}
@@ -8045,6 +8057,25 @@
                 {{ t(`admin.settings.features.modelPlaza.mode${form.model_plaza_mode.toUpperCase()}Hint`) }}
               </p>
             </fieldset>
+
+            <div v-if="form.model_plaza_enabled" id="model-plaza-performance" class="flex items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <label for="model-plaza-performance-enabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {{ t('admin.settings.features.modelPlaza.performance') }}
+                  </label>
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.modelPlazaPerformance" :user-id="authStore.user?.id" />
+                </div>
+                <p id="model-plaza-performance-hint" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.modelPlaza.performanceHint') }}
+                </p>
+              </div>
+              <Toggle
+                id="model-plaza-performance-enabled"
+                v-model="form.model_plaza_performance_enabled"
+                aria-describedby="model-plaza-performance-hint"
+              />
+            </div>
 
             <div v-if="form.model_plaza_enabled" class="flex items-center justify-between">
               <div>
@@ -10747,6 +10778,7 @@ type SettingsForm = Omit<
   channel_monitor_show_quota: boolean;
   channel_monitor_hide_user_ranking: boolean;
   model_plaza_mode: ModelPlazaMode;
+  model_plaza_performance_enabled: boolean;
   smtp_password: string;
   resend_api_key: string;
   turnstile_secret_key: string;
@@ -10802,11 +10834,14 @@ let loadedChannelMonitorMode: 'v1' | 'v2' | 'v3' = 'v1'
 const channelMonitorModes = ['v1', 'v2', 'v3'] as const
 const modelPlazaModes = ['v1', 'v2'] as const
 let loadedModelPlazaMode: ModelPlazaMode = 'v1'
+let loadedPlazaPerformance = false
 let loadedPlazaCurrency = defaultPlazaCurrencySettings()
 
 function applyModelPlazaSettings(settings: SystemSettings) {
   loadedModelPlazaMode = settings.model_plaza_mode === 'v2' ? 'v2' : 'v1'
   form.model_plaza_mode = loadedModelPlazaMode
+  loadedPlazaPerformance = settings.model_plaza_performance_enabled === true
+  form.model_plaza_performance_enabled = loadedPlazaPerformance
   loadedPlazaCurrency = settings.model_plaza_currency ?? defaultPlazaCurrencySettings()
 }
 
@@ -11146,6 +11181,7 @@ const form = reactive<SettingsForm>({
   // Model Plaza feature switches + description
   model_plaza_enabled: false,
   model_plaza_mode: 'v1',
+  model_plaza_performance_enabled: false,
   model_plaza_require_auth: false,
   model_plaza_description: '',
   model_plaza_usd_to_cny_rate: 7,
@@ -13057,6 +13093,10 @@ async function saveSettings() {
       excel_bps_image_storage_entries: form.excel_bps_image_storage_entries,
       excel_bps_image_ttl_minutes: form.excel_bps_image_ttl_minutes,
     };
+
+    if (form.model_plaza_performance_enabled !== loadedPlazaPerformance) {
+      payload.model_plaza_performance_enabled = form.model_plaza_performance_enabled;
+    }
 
     // 仅当 openai_fast_policy_settings 已成功从后端加载时才回写，
     // 否则省略整个字段，让后端保留既有规则（含默认值）。
