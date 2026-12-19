@@ -239,16 +239,29 @@ func (s *GatewayService) interceptAnthropicRefusalSessionBlocked(ctx context.Con
 	if !enabled {
 		return false
 	}
+	body, complete := peekAnthropicForbiddenBody(resp)
+	if !complete || !IsAnthropicRefusalSessionBlocked(resp.StatusCode, body) {
+		return false
+	}
+	s.rejectAnthropicRefusalSession(ctx, c, account, resp, requestBody)
+	return true
+}
+
+const anthropicForbiddenBodyLimit = 64 * 1024
+
+// A bounded prefix is sufficient for redaction, never for replay. Keep the entity and
+// closer for payload passthrough if the response is not intercepted.
+func peekAnthropicForbiddenBody(resp *http.Response) ([]byte, bool) {
 	original := resp.Body
-	const limit = 64 * 1024
-	body, err := io.ReadAll(io.LimitReader(original, limit+1))
+	body, err := io.ReadAll(io.LimitReader(original, anthropicForbiddenBodyLimit+1))
 	resp.Body = struct {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(body), original), original}
-	if err != nil || len(body) > limit || !IsAnthropicRefusalSessionBlocked(resp.StatusCode, body) {
-		return false
-	}
+	return body, err == nil && len(body) <= anthropicForbiddenBodyLimit
+}
+
+func (s *GatewayService) rejectAnthropicRefusalSession(ctx context.Context, c *gin.Context, account *Account, resp *http.Response, requestBody []byte) {
 	_ = resp.Body.Close()
 	s.MarkAnthropicRefusalSessionBlocked(ctx, getAPIKeyIDFromContext(c), c, requestBody)
 	setOpsUpstreamError(c, resp.StatusCode, anthropicRefusalSessionBlockedClientMsg, "")
@@ -264,5 +277,4 @@ func (s *GatewayService) interceptAnthropicRefusalSessionBlocked(ctx context.Con
 		Message:            anthropicRefusalSessionBlockedClientMsg,
 	})
 	WriteAnthropicRefusalSessionBlocked(c)
-	return true
 }

@@ -2325,6 +2325,11 @@ func (h *GatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotT
 func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
 	statusCode := failoverErr.StatusCode
 	responseBody := failoverErr.ResponseBody
+	if failoverErr.Reason == service.AnthropicPrechargeRejectedReason || failoverErr.Reason == service.AnthropicSensitiveForbiddenReason {
+		service.SetOpsUpstreamError(c, statusCode, string(failoverErr.Reason), "")
+		h.handleStreamingAwareError(c, http.StatusBadGateway, "upstream_error", "Upstream service temporarily unavailable", streamStarted)
+		return
+	}
 	// 上游无可用账号以 400 返回、且所有候选都已耗尽时，最终返回 503
 	// api_error，绝不把上游 400 透传给客户（下游按 400 不会兜底重试）。
 	if statusCode == http.StatusBadRequest && service.IsNoAvailableAccountsBody(responseBody) {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -1249,5 +1250,25 @@ func TestWSSameAccountRetryRetainsBoundedRequestScopedCapacityRetry(t *testing.T
 			StatusCode: http.StatusTooManyRequests, RetryableOnSameAccount: true, SameAccountRetryDeadline: time.Now().Add(time.Minute),
 		}
 		require.True(t, wsSameAccountRetryAllowed(account, rateLimit, 0))
+	})
+}
+
+func TestAnthropicPrechargeExclusionSurvives503Backoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fs := NewFailoverState(3, false)
+		scheduler := &mockTempUnscheduler{}
+		precharge := &service.UpstreamFailoverError{
+			StatusCode: http.StatusForbidden, Reason: service.AnthropicPrechargeRejectedReason,
+			NextAccountAction: service.NextAccountRetry,
+		}
+		ctx := context.Background()
+		require.Equal(t, FailoverContinue, fs.HandleFailoverError(ctx, scheduler, 1, service.PlatformAnthropic, 3, precharge))
+		require.Equal(t, FailoverContinue, fs.HandleFailoverError(ctx, scheduler, 2, service.PlatformAnthropic, 0, newTestFailoverErr(503, false, false)))
+		require.Equal(t, FailoverContinue, fs.HandleSelectionExhausted(ctx))
+		require.Contains(t, fs.FailedAccountIDs, int64(1))
+		require.NotContains(t, fs.FailedAccountIDs, int64(2))
+		require.Zero(t, fs.ProfitVetoCount())
+		require.Empty(t, scheduler.calls)
+		require.Equal(t, FailoverExhausted, fs.HandleSelectionExhausted(ctx))
 	})
 }
