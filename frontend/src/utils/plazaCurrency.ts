@@ -26,12 +26,15 @@ export function plazaOfficialCurrency(model: Pick<PlazaModel, 'name' | 'platform
   return currency === 'CNY' ? 'CNY' : 'USD'
 }
 
-/** Wallet reference values, official USD prices and display FX remain separate. */
-export function formatPlazaPrice(value: number | null | undefined, scale: number, source: 'credit' | 'usd', display?: PlazaPriceDisplay, officialCurrency: PlazaCurrency = 'USD'): string {
+/** Wallet reference values, official prices and display FX remain separate. */
+export function formatPlazaPrice(value: number | null | undefined, scale: number, source: 'credit' | 'usd', display?: PlazaPriceDisplay, officialCurrency: PlazaCurrency = 'USD', valueCurrency: PlazaCurrency = 'USD'): string {
   if (value == null) return '-'
   if (!display || !hasPlazaCurrencyRates(display.usdToCny, display.settings)) return formatScaled(value, scale, 2)
   const settings = display.settings
-  const sourceCurrency = source === 'usd' ? 'USD' : settings.wallet_currency
+  // Official prices carry their own denomination: a domestic model's CNY
+  // list numeric is already CNY, so converting it again would multiply by
+  // the USD rate a second time. Credit prices are wallet-denominated.
+  const sourceCurrency = source === 'usd' ? valueCurrency : settings.wallet_currency
   const targetCurrency = source === 'usd' ? officialCurrency : settings.customer_currency
   const amount = source === 'usd' ? value : value * settings.wallet_unit_value
   const converted = sourceCurrency === targetCurrency ? amount : targetCurrency === 'CNY' ? amount * display.usdToCny : amount / display.usdToCny
