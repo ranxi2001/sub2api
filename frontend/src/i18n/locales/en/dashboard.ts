@@ -848,6 +848,7 @@ export default {
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     catalog: {
+      period: 'Pricing period',
       context: 'Context',
       normal: 'Standard hours',
       timeRange: '({start} to {end})',

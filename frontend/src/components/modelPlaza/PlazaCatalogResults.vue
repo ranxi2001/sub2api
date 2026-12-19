@@ -2,63 +2,60 @@
   <div v-if="view === 'grid'" class="catalog-cards">
     <article
       v-for="row in rows" :key="row.entry.key" data-model-card
-      class="group relative flex min-w-0 flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 transition hover:border-primary-400 hover:shadow-md dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-500"
+      class="group relative flex min-w-0 flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 transition hover:border-primary-400 hover:shadow-md dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-500"
     >
       <div class="flex items-start gap-3">
-        <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl" :class="platformBadgeLightClass(row.entry.platform)">
+        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl" :class="platformBadgeLightClass(row.entry.platform)">
           <PlatformIcon :platform="row.entry.platform as GroupPlatform" size="lg" />
         </span>
         <div class="min-w-0 flex-1">
           <h2 class="line-clamp-2 font-mono text-[15px] font-semibold leading-5 text-gray-950 [overflow-wrap:anywhere] dark:text-white" :title="row.entry.name">
             {{ row.entry.name }}
           </h2>
-          <p class="mt-1 text-xs text-gray-500 dark:text-dark-300">{{ platformLabel(row.entry.platform) }}</p>
+          <div class="mt-1 flex items-center gap-1.5 text-xs text-gray-500 dark:text-dark-300">
+            <span class="shrink-0">{{ platformLabel(row.entry.platform) }}</span>
+            <span aria-hidden="true" class="text-gray-300 dark:text-dark-500">·</span>
+            <span class="truncate" :title="row.group">{{ row.group }}</span>
+            <span v-if="row.more" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">+{{ row.more }}</span>
+          </div>
         </div>
         <button type="button" class="copy-button" :aria-label="t('modelPlaza.table.copyModelId', { model: row.entry.name })" @click="copyToClipboard(row.entry.name)">
           <Icon name="copy" size="sm" />
         </button>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <span class="truncate rounded-md bg-gray-100 px-2 py-1 text-gray-700 dark:bg-dark-700 dark:text-dark-200" :title="row.group">
-          {{ row.group }}
-        </span>
-        <span v-if="row.more" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">+{{ row.more }}</span>
-        <span class="ml-auto shrink-0 text-gray-500 dark:text-dark-300">{{ row.billing }}</span>
-      </div>
-      <div v-if="row.tiers.length || row.zone" class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-dark-300">
-        <label v-if="row.tiers.length" class="relative z-10 inline-flex max-w-full items-center gap-2">
-          {{ t('modelPlaza.catalog.context') }}
-          <select
-            v-if="row.tiers.length > 1" data-context-tier :value="row.index"
-            :title="row.tierHint" class="min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-gray-700 dark:border-dark-600 dark:bg-dark-900 dark:text-dark-100"
+      <div v-if="row.tiers.length || row.periods.length > 1" class="flex items-center gap-2 text-xs">
+        <label v-if="row.tiers.length" class="price-control" :title="row.tierHint">
+          <span class="shrink-0">{{ t('modelPlaza.catalog.context') }}</span>
+          <select v-if="row.tiers.length > 1" data-context-tier :value="row.index"
             @change="chosen[row.key] = Number(($event.target as HTMLSelectElement).value)"
           >
             <option v-for="(label, i) in row.tiers" :key="i" :value="i">{{ label }}</option>
           </select>
-          <span v-else>{{ row.tiers[0] }}</span>
+          <span v-else class="truncate">{{ row.tiers[0] }}</span>
         </label>
-        <span v-if="row.zone">{{ row.zone }}</span>
+        <label v-if="row.periods.length > 1" class="price-control time-control" :title="row.zone">
+          <Icon name="clock" size="sm" class="shrink-0" />
+          <select
+            data-period :aria-label="t('modelPlaza.catalog.period') + ' · ' + row.zone" :value="row.periodIndex"
+            @change="chosenPeriod[row.key] = Number(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="(period, i) in row.periods" :key="i" :value="i">{{ period.label }}</option>
+          </select>
+        </label>
       </div>
-      <div class="divide-y divide-gray-100 dark:divide-dark-700">
-        <div v-for="(period, index) in row.periods" :key="index" class="catalog-period py-3 first:pt-0 last:pb-0">
-          <p v-if="period.label" class="mb-2 text-xs font-medium text-primary-700 dark:text-primary-300">
-            {{ period.label }}
-          </p>
-          <dl class="grid gap-x-5 gap-y-3" :class="{ 'grid-cols-2': row.token }">
-            <div v-for="price in period.prices" :key="price.label" class="min-w-0">
-              <dt class="mb-0.5 text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
-              <dd class="price"><PlazaPriceLines :price="price" /></dd>
-            </div>
-          </dl>
+      <dl class="catalog-period mt-auto grid gap-x-2 gap-y-1.5" :class="{ 'grid-cols-[0.85fr_1.15fr]': row.token }">
+        <div v-for="price in row.periods[row.periodIndex].prices" :key="price.label" class="min-w-0">
+          <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
+          <dd class="price"><PlazaPriceLines :price="price" /></dd>
         </div>
-      </div>
+      </dl>
       <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
       <button
-        type="button" class="mt-auto flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-3 text-xs font-medium text-gray-500 after:absolute after:inset-0 after:rounded-2xl hover:text-primary-700 focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:border-dark-700 dark:text-dark-300"
+        type="button" class="flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-2 text-xs font-medium text-gray-500 after:absolute after:inset-0 after:rounded-2xl hover:text-primary-700 focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:border-dark-700 dark:text-dark-300"
         :aria-label="t('modelPlaza.catalog.open', { model: row.entry.name })" @click="emit('open', row.entry)"
       >
-        <span>{{ row.unit }}</span>
+        <span>{{ row.unit || row.billing }}</span>
         <span class="inline-flex items-center gap-1 text-primary-700 dark:text-primary-300">
           {{ t(row.more ? 'modelPlaza.catalog.compare' : 'modelPlaza.catalog.details') }}
           <Icon name="chevronRight" size="xs" class="transition group-hover:translate-x-0.5" />
@@ -162,6 +159,7 @@ const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 
 const chosen = ref<Record<string, number>>({})
+const chosenPeriod = ref<Record<string, number>>({})
 const rows = computed(() => props.entries.map(entry => {
   const scale = props.unit === '1K' ? 1_000 : 1_000_000
   const offer = entry.offers.find(o => summarizeOffer(o, scale, props.priceDisplay).length) ?? entry.offers[0]
@@ -186,6 +184,7 @@ const rows = computed(() => props.entries.map(entry => {
   const minimum = model.pricing?.image_minimum_charge
   return {
     entry, key, tiers, index, periods,
+    periodIndex: chosenPeriod.value[key] < periods.length ? chosenPeriod.value[key] : 0,
     tierHint: t(model.long_context_basis === 'marginal' ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
     zone: schedule?.weekdays_only
       ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
@@ -205,8 +204,24 @@ const rows = computed(() => props.entries.map(entry => {
 <style scoped>
 .catalog-cards {
   display: grid;
-  gap: 1.25rem;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(25rem, (100% - 1.25rem) / 2)), 1fr));
+  gap: 1rem;
+  /* Size by available content width, including when the dashboard sidebar is open. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(18rem, 31%)), 1fr));
+}
+.price-control {
+  @apply relative z-10 inline-flex h-7 min-w-0 items-center gap-1 rounded-lg bg-gray-100 px-2 text-gray-600 dark:bg-dark-700/70 dark:text-dark-200;
+}
+.time-control {
+  @apply shrink-0 bg-primary-50 text-primary-700 dark:bg-primary-500/10 dark:text-primary-300;
+}
+.price-control select {
+  @apply min-w-0 cursor-pointer truncate border-0 bg-transparent py-0 pl-0 text-xs font-medium text-inherit;
+}
+.price-control option {
+  @apply bg-white text-gray-800 dark:bg-dark-800 dark:text-dark-100;
+}
+.catalog-cards .price {
+  font-size: 13px;
 }
 .price {
   @apply text-sm text-gray-900 dark:text-dark-100;

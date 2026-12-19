@@ -117,7 +117,7 @@ describe('Model Plaza V2', () => {
     expect(wrapper.get('tbody').text()).not.toContain('01:00')
   })
 
-  it('shows the standard and each timed price with its cache durations in both layouts', async () => {
+  it('shows one selected period per card and every period in the table', async () => {
     const m = model('demo', 'token', 'anthropic')
     m.pricing!.cache_write_price = 5e-6
     m.pricing!.cache_write_1h_price = 8e-6
@@ -126,33 +126,55 @@ describe('Model Plaza V2', () => {
       { start_time: '18:00', end_time: '22:00', multiplier: 1.5 }
     ] }
     const wrapper = render([group(2, [m])])
-    const expectPeriods = (selector: string) => {
-      const periods = wrapper.get(selector).findAll('.catalog-period').map(row => compact(row.text()))
-      expect(periods).toHaveLength(3)
-      expect(periods[0]).toContain('标准时段')
-      expect(periods[0]).toContain('$10.00（5分钟）$16.00（1小时）')
-      expect(periods[1]).toContain('（00:00至08:00）')
-      expect(periods[1]).toContain('$5.00（5分钟）$8.00（1小时）')
-      expect(periods[2]).toContain('（18:00至22:00）')
-      expect(periods[2]).toContain('$15.00（5分钟）$24.00（1小时）')
-      expect(periods.join('')).not.toContain('–$')
+    const card = wrapper.get('[data-model-card]')
+    const period = card.get('select[data-period]')
+    const labels = ['标准时段', '（00:00 至 08:00）', '（18:00 至 22:00）']
+    const prices = [
+      ['$8.00', '$16.00', '$0.00', '$10.00（5分钟）$16.00（1小时）'],
+      ['$4.00', '$8.00', '$0.00', '$5.00（5分钟）$8.00（1小时）'],
+      ['$12.00', '$24.00', '$0.00', '$15.00（5分钟）$24.00（1小时）']
+    ]
+    expect(period.findAll('option').map(option => option.text())).toEqual(labels)
+    const expectCard = (index: number) => {
+      expect(card.findAll('dl.catalog-period')).toHaveLength(1)
+      expect(card.findAll('dd').map(cell => compact(cell.text()))).toEqual(prices[index])
     }
-    expectPeriods('[data-model-card]')
+    expectCard(0)
+    for (const index of [1, 2, 0]) {
+      await period.setValue(String(index))
+      expectCard(index)
+    }
+
     await wrapper.get('button[aria-label="表格视图"]').trigger('click')
-    expectPeriods('tbody')
+    const rows = wrapper.findAll('tbody tr.catalog-period')
+    expect(rows).toHaveLength(3)
+    rows.forEach((row, index) => {
+      expect(row.text()).toContain(labels[index])
+      expect(compact(row.text())).toContain(prices[index][3])
+    })
   })
 
-  it('localizes time windows and cache write durations without rounding away nonzero seconds', () => {
+  it('localizes the period selector and keeps its selection when changing context tiers', async () => {
     const m = model()
     m.pricing!.cache_write_price = 5e-6
     m.pricing!.cache_write_12h_price = 10e-6
+    const tier = { min_tokens: 0, max_tokens: 100, input_price: null, output_price: null,
+      cache_read_price: null, cache_write_price: null, per_request_price: null }
+    m.pricing!.intervals = [tier, { ...tier, min_tokens: 100, max_tokens: null, cache_write_multiplier: 3 }]
     m.time_pricing = { timezone: 'UTC', periods: [
       { start_time: '00:00:30', end_time: '08:00:00', multiplier: 0.5 }
     ] }
     const card = render([group(1, [m])], 'en').get('[data-model-card]')
-    expect(card.text()).toContain('Standard hours')
-    expect(card.text()).toContain('(00:00:30 to 08:00)')
-    expect(compact(card.text())).toContain('$2.50(30min)$5.00(12hr)')
+    const period = card.get('select[data-period]')
+    expect(period.findAll('option').map(option => option.text())).toEqual(['Standard hours', '(00:00:30 to 08:00)'])
+    const writes = () => compact(card.findAll('dd').at(-1)!.text())
+    expect(writes()).toBe('$5.00(30min)$10.00(12hr)')
+    await period.setValue('1')
+    expect(writes()).toBe('$2.50(30min)$5.00(12hr)')
+    await card.get('select[data-context-tier]').setValue('1')
+    expect(writes()).toBe('$7.50(30min)$15.00(12hr)')
+    await period.setValue('0')
+    expect(writes()).toBe('$15.00(30min)$30.00(12hr)')
     expect(card.text()).not.toContain('modelPlaza.')
   })
 
