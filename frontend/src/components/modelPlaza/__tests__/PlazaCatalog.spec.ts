@@ -68,7 +68,41 @@ describe('Model Plaza V2', () => {
     m.pricing!.intervals = [tier, { ...tier, min_tokens: 100, max_tokens: null, input_multiplier: 2, output_price: 10e-6 }]
     const values = summarizeOffer({ group: { ...group(2), user_rate_multiplier: 0.5 }, model: m }, 1e6,
       { usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_unit_value: 0.5, customer_currency: 'CNY' } })
-    expect(values.map(p => p.value)).toEqual(['¥7.00–¥14.00', '¥14.00–¥17.50', '¥0.00'])
+    expect(values.map(p => p.value)).toEqual(['¥7.00–¥14.00', '¥14.00–¥17.50', '¥0.00', null])
+  })
+
+  it('separates cache reads from the full write range in both cards and table columns', async () => {
+    const m = model()
+    const tier = { min_tokens: 0, max_tokens: 100, input_price: null, output_price: null,
+      cache_read_price: null, cache_write_price: null, per_request_price: null }
+    m.pricing!.cache_write_price = 5e-6
+    m.pricing!.cache_write_1h_price = 8e-6
+    m.pricing!.intervals = [tier, { ...tier, min_tokens: 100, max_tokens: null, cache_write_12h_price: 18e-6 }]
+    const wrapper = render([group(1, [m, model('missing'), model('media', 'video')])])
+    const labels = ['输入', '输出', '读取缓存', '写入缓存']
+    const values = ['$4.00', '$8.00', '$0.00', '$5.00–$18.00']
+    const cards = wrapper.findAll('[data-model-card]')
+    expect(cards[0].get('dl').classes()).toContain('grid-cols-2')
+    expect(cards[0].findAll('dt').map(cell => cell.text())).toEqual(labels)
+    expect(cards[0].findAll('dd').map(cell => cell.text())).toEqual(values)
+    expect(cards[1].findAll('dd').at(-1)!.text()).toBe('—')
+
+    await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    expect(wrapper.findAll('thead th').slice(3, 7).map(cell => cell.text())).toEqual(labels)
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0].findAll('td').slice(3, 7).map(cell => cell.text())).toEqual(values)
+    expect(rows[1].findAll('td')[6].text()).toBe('—')
+    expect(rows[2].get('td[colspan="4"]').text()).toContain('/ 秒')
+  })
+
+  it('includes duration-specific writes even with no base cache write price', () => {
+    const m = model()
+    m.pricing!.cache_write_1h_price = 0
+    m.pricing!.cache_write_12h_price = 2.5e-6
+    const write = () => summarizeOffer({ group: group(2), model: m }, 1e6).at(-1)
+    expect(write()).toMatchObject({ label: 'modelPlaza.catalog.cacheWrite', value: '$5.00' })
+    m.platform = 'anthropic'
+    expect(write()).toMatchObject({ label: 'modelPlaza.catalog.cacheWrite', value: '$0.00' })
   })
 
   it.each([
@@ -123,7 +157,7 @@ describe('Model Plaza V2', () => {
     const wrapper = render([group(1, [m])])
     await wrapper.get('[data-model-card] button[aria-label^="查看"]').trigger('click')
     expect(wrapper.get('[role=dialog]').text()).toContain('$4.00')
-    expect(wrapper.findAll('[role=dialog] tbody td')).toHaveLength(5)
+    expect(wrapper.findAll('[role=dialog] tbody td')).toHaveLength(6)
     expect(wrapper.find('[data-base-price-multipliers]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('官方')
     expect(wrapper.text()).not.toContain('$123.00')

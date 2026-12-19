@@ -65,7 +65,7 @@
     </div>
 
     <BaseDialog
-      :show="!!selected" :title="selected?.name ?? ''" placement="right" width="wide"
+      :show="!!selected" :title="selected?.name ?? ''" placement="right" width="extra-wide"
       close-on-click-outside content-class="[overflow-wrap:anywhere]" @close="selected = null"
     >
       <div v-if="selected" class="space-y-4">

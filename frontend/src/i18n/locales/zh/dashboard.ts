@@ -853,6 +853,8 @@ export default {
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     catalog: {
+      cacheRead: '读取缓存',
+      cacheWrite: '写入缓存',
       sitePrice: '本站价格',
       explanation: '1 额度 = {value} {currency}。展示价已计入适用的分组或专属倍率。分时和阶梯价格见详情，换算不改变实际扣费。',
       unavailable: '暂未取得换算配置，价格以站内额度显示。',

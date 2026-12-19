@@ -848,6 +848,8 @@ export default {
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     catalog: {
+      cacheRead: 'Cache read',
+      cacheWrite: 'Cache write',
       sitePrice: 'Site price',
       explanation: '1 credit = {value} {currency}. Prices include the applicable group or personal rate. See details for time slots and tiers. Conversion does not change billing.',
       unavailable: 'Conversion settings are unavailable. Prices are shown in credits.',
