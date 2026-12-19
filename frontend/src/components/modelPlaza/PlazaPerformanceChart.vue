@@ -31,10 +31,12 @@
       <svg aria-hidden="true" class="absolute h-full w-full text-primary-500 dark:text-primary-400" viewBox="0 0 240 100" preserveAspectRatio="none">
         <path :d="line" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
       </svg>
-      <div class="absolute inset-x-0 top-0 flex h-[calc(100%+1.75rem)]">
+      <!-- Each target spans the plot and heat strip. Keep all 24 hours aligned even
+           inside a mobile dialog, whose regular buttons have a 44px minimum. -->
+      <div class="absolute inset-x-0 top-0 flex h-[calc(100%+1.75rem)] touch-pan-y" @touchmove.passive="scrub">
         <button
           v-for="(bucket, i) in data.buckets" :key="i" type="button"
-          class="relative min-w-0 flex-1 rounded-sm focus-visible:outline-primary-500"
+          class="relative !min-w-0 flex-1 rounded-sm focus-visible:outline-primary-500"
           :aria-label="hourLabel(i)" :tabindex="active === i ? 0 : -1" :data-hour="i"
           @mouseenter="active = i" @focus="active = i" @click="active = i"
           @keydown.left.prevent="move($event, -1)" @keydown.right.prevent="move($event, 1)"
@@ -106,6 +108,15 @@ function hourLabel(i: number) {
   return [times.value[i].label, ...keys.map(key =>
     t('modelPlaza.performance.' + key) + ' ' + format(key, props.data.buckets[i][key])
   )].join(', ')
+}
+
+function scrub(event: TouchEvent) {
+  const touch = event.touches[0]
+  if (!touch || event.touches.length !== 1) return
+  const { left, width } = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  if (!width) return
+  const count = props.data.buckets.length
+  active.value = Math.max(0, Math.min(count - 1, Math.floor((touch.clientX - left) * count / width)))
 }
 
 function move(event: KeyboardEvent, step: number) {

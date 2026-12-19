@@ -50,6 +50,10 @@ describe('Model Plaza performance', () => {
     expect(w.text()).toContain('无样本')
     await w.get('[data-hour="5"]').trigger('click')
     expect(w.text()).toContain('0%')
+    const plot = w.get('[data-hour="5"]').element.parentElement!
+    vi.spyOn(plot, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 0, 240, 120))
+    await w.get('[data-hour="5"]').trigger('touchmove', { touches: [{ clientX: 144 }] })
+    expect(w.get('[data-hour="12"]').attributes('tabindex')).toBe('0')
     expect(get).toHaveBeenCalledTimes(1)
   })
 
