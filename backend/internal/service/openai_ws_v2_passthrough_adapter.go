@@ -1767,6 +1767,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					modelUnavailable.Store(true)
 				}
 				if eventType != "error" && eventType != "response.failed" {
+					if eventType == "response.incomplete" {
+						MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, payload, "")
+					}
 					return nil
 				}
 				if markOpenAIWSV2PassthroughCyberPolicy(c, payload) {

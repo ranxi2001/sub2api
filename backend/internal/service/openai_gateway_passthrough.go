@@ -2880,8 +2880,6 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 						UpstreamInTok:  usage.InputTokens,
 						UpstreamOutTok: usage.OutputTokens,
 					})
-				} else {
-					MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, dataBytes, upstreamRequestID)
 				}
 				outputStarted := openAIStreamClientOutputStarted(c, clientOutputStarted)
 				if !outputStarted && !cyberHit {
@@ -2922,6 +2920,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 					if shouldFailover {
 						return resultWithUsage(),
 							s.newOpenAIStreamFailoverErrorWithModel(c, account, true, upstreamRequestID, dataBytes, failedMessage, mappedModel, resp.Header)
+					}
+					if !cyberHit {
+						MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, dataBytes, upstreamRequestID)
 					}
 					// Configured cooldowns are independent of replay eligibility.
 					// Preserve request-scoped errors and bare-error/failed deduplication.
