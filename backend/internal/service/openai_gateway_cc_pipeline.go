@@ -432,6 +432,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 		if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 			observer.ObserveOpenAI([]byte(payload), "")
 		}
+		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
 
 		if u := extractCCStreamUsage(payload); u != nil {
 			mergeOpenAIProtectionUsageEvidence(st.Usage, u)
@@ -567,6 +568,7 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 		observer.ObserveOpenAI(respBody, "")
 	}
+	MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
 
 	usage := OpenAIUsage{}
 	if parsed, ok := extractOpenAIUsageFromJSONBytes(respBody); ok {

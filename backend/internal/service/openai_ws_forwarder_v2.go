@@ -995,7 +995,11 @@ readLoop:
 		// is not client output, so a before_stream rule must not see it as mid-stream.
 		wsOutputStarted := wroteDownstream
 		if eventType == "error" || eventType == "response.failed" {
-			markOpenAICyberPolicyEvent(c, message, http.StatusOK, usage)
+			if !markOpenAICyberPolicyEvent(c, message, http.StatusOK, usage) {
+				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, message, "")
+			}
+		} else if eventType == "response.incomplete" {
+			MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, message, "")
 		}
 
 		// Missing output alone never permits replay. Only an explicit quota

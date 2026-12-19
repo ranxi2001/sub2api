@@ -487,7 +487,12 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			}
 			if trimmedPayload != "[DONE]" {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
-				if firstTokenMs == nil {
+				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
+				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
+				if u := extractCCStreamUsage(payload); u != nil {
+					usage = *u
+				}
+				if firstTokenMs == nil && !usageOnlyChunk {
 					var chunk apicompat.ChatCompletionsChunk
 					if json.Unmarshal([]byte(payload), &chunk) == nil && openAIChatChunkStartsTTFT(chunk) {
 						elapsed := int(requesttiming.Now(c.Request.Context()).Sub(startTime).Milliseconds())
@@ -714,6 +719,7 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		observer = beginUpstreamResponseModelObservation(c)
 	}
 	observer.ObserveOpenAI(respBody, strings.TrimSpace(gjson.GetBytes(respBody, "type").String()))
+	MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, requestID)
 	if c.Request != nil {
 		regionalMeterObserveUsage(c.Request.Context(), respBody, "json")
 	}

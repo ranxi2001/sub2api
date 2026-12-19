@@ -292,6 +292,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicBufferedResponse(
 	}
 
 	usage := parseClaudeUsageFromResponseBody(body)
+	MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), body, usage)
 	if IsForceCacheBilling(ctx) && usage.InputTokens > 0 {
 		body, err = classifyAnthropicResponseInputAsCacheRead(body, usage)
 		if err != nil {
@@ -565,6 +566,9 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
+				if MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), []byte(payload), usage) {
+					UpdateOpsCyberPolicyUsage(c, usage.InputTokens+usage.CacheCreationInputTokens+usage.CacheReadInputTokens, usage.OutputTokens)
+				}
 				if event.Type == "error" {
 					return false
 				}
@@ -590,7 +594,12 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 						return false
 					}
 					_, _ = terminalFrames.WriteString(raw)
-					return true
+						return true
+				}
+			} else {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "event:") && anthropicStreamEventIsTerminal(strings.TrimSpace(strings.TrimPrefix(trimmed, "event:")), "") {
+					sawTerminalEvent = true
 				}
 			}
 		}

@@ -211,6 +211,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 			break
 		}
 		observeAnthropicUpstreamResponseModel(c, []byte(payload))
+		MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), []byte(payload), &usage)
 
 		if event.Type == "error" {
 			return resultWithUsage(), writeNativeAnthropicSemanticFailure(c, []byte(payload), originalModel)
@@ -436,6 +437,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 			break
 		}
 		observeAnthropicUpstreamResponseModel(c, []byte(payload))
+		MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), []byte(payload), &usage)
 
 		if event.Type == "error" {
 			if streamStatus.clientDisconnected {
