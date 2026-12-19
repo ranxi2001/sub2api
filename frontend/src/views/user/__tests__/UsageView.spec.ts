@@ -251,6 +251,38 @@ describe('user UsageView', () => {
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
+  it('shares one exact window across tabs and pages until refreshed, and keeps calendar dates', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-03-08T16:30:12.345Z'))
+    const wrapper = mountUsageView()
+    try {
+      await flushPromises()
+      const picker = wrapper.findComponent(DateRangePicker)
+      expect(picker.props('rolling24Hours')).toBe(true)
+      const range = { start_date: '2026-03-07T16:30:12.345Z', end_date: '2026-03-08T16:30:12.345Z' }
+      for (const read of [query, getStats, getDashboardModels, getDashboardSnapshotV2]) {
+        expect(read.mock.calls.at(-1)?.[0]).toMatchObject(range)
+      }
+      expect(getDashboardSnapshotV2.mock.calls.at(-1)?.[0].granularity).toBe('hour')
+      vi.setSystemTime(new Date('2026-03-08T17:30:12.345Z'))
+      const vm = wrapper.vm as any
+      vm.handlePageChange(2)
+      expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ ...range, page: 2 })
+      vm.switchToErrors()
+      expect(listMyErrorRequests.mock.calls.at(-1)?.[0]).toMatchObject(range)
+      vm.refreshData()
+      expect(listMyErrorRequests.mock.calls.at(-1)?.[0].end_date).toBe('2026-03-08T17:30:12.345Z')
+      picker.vm.$emit('change', { startDate: '2026-03-01', endDate: '2026-03-08', preset: null })
+      vm.refreshData()
+      expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: '2026-03-01', end_date: '2026-03-08' })
+      vm.resetFilters()
+      expect(query.mock.calls.at(-1)?.[0].start_date).toBe('2026-03-07T17:30:12.345Z')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('selects HTTP200 transport errors through the actual error-tab controls and submits both API filters', async () => {
     const wrapper = mountUsageView(true)
     try {
@@ -743,6 +775,9 @@ describe('user UsageView', () => {
     await (wrapper.vm as any).exportToCSV()
 
     expect(exportedBlob).not.toBeNull()
+    const { start_date, end_date } = query.mock.calls[0][0]
+    expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ start_date, end_date })
+    expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).not.toContain(':')
     expect(query).toHaveBeenCalledWith(expect.objectContaining({
       page_size: EXPORT_PAGE_SIZE,
       sort_by: 'created_at',
