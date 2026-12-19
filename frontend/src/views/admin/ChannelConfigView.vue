@@ -16,6 +16,9 @@
         <section aria-labelledby="profit-heading" data-testid="config-panel-profit" class="card min-w-0 p-4">
           <ProfitAnalytics embedded heading-id="profit-heading" :scope="scope" @scope="acceptScope" @refreshed="stale = false" />
         </section>
+        <section aria-labelledby="channel-cost-heading" data-testid="config-panel-costs" class="card min-w-0 p-4">
+          <ChannelCostRecords />
+        </section>
         <section ref="channelPanel" aria-labelledby="channel-heading" class="card min-w-0 scroll-mt-4 space-y-4 p-4" data-testid="config-panel-channels">
           <h2 id="channel-heading" class="text-lg font-semibold">{{ t('channelConfig.channels') }}</h2>
           <AccountOpsView embedded :channel-id="scope.channel_id" :account-id="scope.account_id" />
@@ -55,6 +58,7 @@ const MatureProvidersPanel=defineAsyncComponent(()=>import('@/components/admin/o
 const UpstreamAnalytics=defineAsyncComponent(()=>import('@/components/admin/operations/UpstreamAnalytics.vue').then(module=>module.default))
 const ProfitAnalytics=defineAsyncComponent(()=>import('@/components/admin/operations/ProfitAnalytics.vue').then(module=>module.default))
 const AccountOpsView=defineAsyncComponent(()=>import('./AccountOpsView.vue').then(module=>module.default))
+const ChannelCostRecords=defineAsyncComponent(()=>import('@/components/admin/operations/ChannelCostRecords.vue').then(module=>module.default))
 const { t }=useI18n(), route=useRoute(), router=useRouter(), auth=useAuthStore()
 const channelPanel = ref<HTMLElement | null>(null)
 const directoryOpen = ref(false), walletOpen = ref(false), analyticsOpen = ref(false), stale = ref(false)
