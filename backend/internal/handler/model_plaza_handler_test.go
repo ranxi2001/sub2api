@@ -302,7 +302,7 @@ func (plazaCatalogRepo) ListSchedulableModelCatalogByGroupIDs(context.Context, [
 	}}}, nil
 }
 
-func TestModelPlazaHandler_ModeControlsOnlyReferencePrices(t *testing.T) {
+func TestModelPlazaHandler_ModePreservesOffersAndSelectsPriceDetails(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := &config.Config{}
 	settings := &settingHandlerPublicRepoStub{values: map[string]string{
@@ -346,10 +346,16 @@ func TestModelPlazaHandler_ModeControlsOnlyReferencePrices(t *testing.T) {
 		model := data.Get("groups.0.models.0")
 		require.Equal(t, 2e-6, model.Get("pricing.input_price").Float())
 		if step.want == "v2" {
+			require.Equal(t, "token", model.Get("default_pricing.billing_mode").String())
+			require.InDelta(t, 3e-6, model.Get("default_pricing.input_price").Float(), 1e-15)
+			require.False(t, model.Get("default_pricing.models").Exists())
+			require.False(t, model.Get("default_long_context_basis").Exists())
 			require.Equal(t, "null", model.Get("official_pricing").Raw)
 			require.JSONEq(t, "{}", data.Get("currency.official_model_currencies").Raw)
 			require.JSONEq(t, "{}", data.Get("currency.official_platform_currencies").Raw)
 		} else {
+			require.False(t, model.Get("default_pricing").Exists())
+			require.False(t, model.Get("default_long_context_basis").Exists())
 			require.Positive(t, model.Get("official_pricing.input_price").Float())
 			require.Equal(t, "CNY", data.Get("currency.official_model_currencies.claude-sonnet-4").String())
 			require.Equal(t, "CNY", data.Get("currency.official_platform_currencies.anthropic").String())

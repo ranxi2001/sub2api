@@ -12,7 +12,6 @@ import enCore from '@/i18n/locales/en/core'
 import Pagination from '@/components/common/Pagination.vue'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 import PlazaCatalog from '../PlazaCatalog.vue'
-import PlazaGroupSection from '../PlazaGroupSection.vue'
 import { buildCatalog, summarizeOffer } from '../plazaCatalog'
 
 enableAutoUnmount(afterEach)
@@ -51,7 +50,10 @@ function plazaGlobal(locale = 'zh') {
     plugins: [createPinia(), createI18n({ legacy: false, locale, messages: {
       zh: { ...zhCore, ...zh }, en: { ...enCore, ...en }
     } })],
-    stubs: { teleport: true, Icon: true, PlatformIcon: true, GroupBadge: true, PlazaFilterBar: true }
+    stubs: {
+      teleport: true, Icon: true, PlatformIcon: true, PlazaFilterBar: true,
+      GroupBadge: { props: ['name'], template: '<span>{{ name }}</span>' }
+    }
   }
 }
 
@@ -65,6 +67,10 @@ function render(groups: ModelPlazaGroup[], locale = 'zh') {
 const compact = (text: string) => text.replace(/\s+/g, '')
 
 describe('Model Plaza group performance', () => {
+  const pricesTab = '[role="tab"][data-plaza-tab="prices"]'
+  const statusTab = '[role="tab"][data-plaza-tab="status"]'
+  const activePanel = '[role="tabpanel"]:not([hidden])'
+
   it('keeps V1 unchanged even if a stale response advertises performance', async () => {
     const response = { description: '', groups: [group(7, [model('first'), model('second')])] }
     const wrapper = mount(ModelPlazaContent, {
@@ -73,11 +79,11 @@ describe('Model Plaza group performance', () => {
     })
     expect(wrapper.find('[data-plaza-performance]').exists()).toBe(false)
     await wrapper.setProps({ response: { ...response, performance_enabled: true } })
-    expect(wrapper.find('[data-plaza-performance], [data-performance-panel], .group-link').exists()).toBe(false)
+    expect(wrapper.find('[data-plaza-tab], [data-plaza-performance], [data-performance-panel], .group-link').exists()).toBe(false)
     expect(wrapper.findAll('[data-model-name]')).toHaveLength(2)
   })
 
-  it.each(['grid', 'table'])('opens the displayed V2 group and exact model from the %s', async layout => {
+  it.each(['grid', 'table'])('opens status first for the displayed V2 group and exact model from the %s', async layout => {
     const selected = model('Demo-X', 'token', 'gemini')
     const groups = [group(11, [{ ...selected, pricing: null }]), group(22, [model('other'), selected])]
     const wrapper = mount(ModelPlazaContent, {
@@ -91,36 +97,85 @@ describe('Model Plaza group performance', () => {
     expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
     await link.trigger('click')
     await flushPromises()
-    const sections = wrapper.findAllComponents(PlazaGroupSection)
-    expect(sections.map(section => section.props('group').id)).toEqual([22, 11])
-    expect(sections.map(section => section.get('[data-plaza-performance]').attributes('aria-expanded'))).toEqual(['true', 'true'])
-    expect(wrapper.findAll('[data-performance-panel]')).toHaveLength(2)
-    expect(wrapper.getComponent({ name: 'PerformanceStub' }).props()).toMatchObject({
-      groupId: 22, model: { name: 'Demo-X', platform: 'gemini' }
-    })
-    expect(sections[1].getComponent({ name: 'PerformanceStub' }).props()).toMatchObject({
-      groupId: 11, model: { name: 'Demo-X', platform: 'gemini' }
-    })
+    expect(wrapper.get(statusTab).attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[role=dialog]').find('[data-plaza-default], [data-plaza-offer], table').exists()).toBe(false)
+    const toggles = wrapper.get(activePanel).findAll('[data-plaza-performance]')
+    expect(toggles.map(toggle => toggle.attributes('aria-expanded'))).toEqual(['true', 'true'])
+    const panels = wrapper.findAllComponents({ name: 'PerformanceStub' })
+    expect(panels.map(panel => panel.props())).toMatchObject([
+      { groupId: 22, model: { name: 'Demo-X', platform: 'gemini' } },
+      { groupId: 11, model: { name: 'Demo-X', platform: 'gemini' } }
+    ])
+    await wrapper.get(pricesTab).trigger('click')
+    expect(wrapper.get(activePanel).findAll('[data-plaza-offer]')).toHaveLength(2)
+    expect(wrapper.get(activePanel).find('[data-performance-panel]').exists()).toBe(false)
     await wrapper.setProps({ response: { description: '', groups, performance_enabled: false } })
-    expect(wrapper.find('.group-link, [data-plaza-performance], [data-performance-panel]').exists()).toBe(false)
+    expect(wrapper.find('.group-link, [data-plaza-tab="status"], [data-plaza-performance], [data-performance-panel]').exists()).toBe(false)
   })
 
-  it('expands all groups from the price comparison and allows independent collapse', async () => {
+  it('opens prices first and preserves each group’s expanded state only while the drawer stays open', async () => {
     const wrapper = render([group(1), group(2)])
     await wrapper.setProps({ performanceEnabled: true })
     expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
-    await wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
+    const open = () => wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
+    await open()
     await flushPromises()
-    const sections = wrapper.findAllComponents(PlazaGroupSection)
-    expect(wrapper.findAll('[data-performance-panel]')).toHaveLength(2)
-    const toggle = sections[1].get('[data-plaza-performance]')
+    expect(wrapper.findAll('[role=dialog] [role=tab]').map(tab => tab.text())).toEqual(['模型价格', '分组状态'])
+    expect(wrapper.get(pricesTab).attributes('aria-selected')).toBe('true')
+    expect(wrapper.get(activePanel).findAll('[data-plaza-offer]')).toHaveLength(2)
+    expect(wrapper.find('[data-performance-panel], [data-plaza-performance]').exists()).toBe(false)
+
+    await wrapper.get(statusTab).trigger('click')
+    await flushPromises()
+    expect(wrapper.get(activePanel).find('[data-plaza-default], [data-plaza-offer], table').exists()).toBe(false)
+    expect(wrapper.get(activePanel).findAll('[data-performance-panel]')).toHaveLength(2)
+    const toggle = wrapper.get(activePanel).findAll('[data-plaza-performance]')[1]
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(sections[0].find('[data-performance-panel]').exists()).toBe(true)
-    expect(sections[1].find('[data-performance-panel]').exists()).toBe(false)
+    const remaining = wrapper.getComponent({ name: 'PerformanceStub' })
+    expect(remaining.props('groupId')).toBe(1)
+    await wrapper.get(pricesTab).trigger('click')
+    expect(wrapper.get('[role=tabpanel][hidden]').findAll('[data-performance-panel]')).toHaveLength(1)
+    await wrapper.get(statusTab).trigger('click')
+    expect(wrapper.get('[data-performance-panel]').element).toBe(remaining.element)
+    expect(toggle.attributes('aria-expanded')).toBe('false')
     await toggle.trigger('click')
     await flushPromises()
     expect(wrapper.findAll('[data-performance-panel]')).toHaveLength(2)
+
+    await wrapper.get('button[aria-label="Close modal"]').trigger('click')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    await open()
+    await flushPromises()
+    expect(wrapper.get(pricesTab).attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
+  })
+
+  it('opens prices from the V2 table and supports keyboard selection and focus', async () => {
+    const wrapper = mount(PlazaCatalog, {
+      attachTo: document.body,
+      props: { entries: buildCatalog([group(1)]), search: '', performanceEnabled: true },
+      global: plazaGlobal()
+    })
+    await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    await wrapper.get('tbody button').trigger('click')
+    await flushPromises()
+    const prices = wrapper.get<HTMLButtonElement>(pricesTab)
+    const status = wrapper.get<HTMLButtonElement>(statusTab)
+    expect(prices.attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
+    prices.element.focus()
+    for (const [from, key, to] of [
+      [prices, 'ArrowRight', status], [status, 'ArrowLeft', prices],
+      [prices, 'End', status], [status, 'Home', prices]
+    ] as const) {
+      await from.trigger('keydown', { key })
+      await flushPromises()
+      expect(document.activeElement).toBe(to.element)
+      expect(from.attributes('aria-selected')).toBe('false')
+      expect(to.attributes('aria-selected')).toBe('true')
+      expect(wrapper.findAll(activePanel)).toHaveLength(1)
+    }
   })
 
   it('keeps prices accessible without performance links when V2 performance is disabled', async () => {
@@ -130,6 +185,7 @@ describe('Model Plaza group performance', () => {
     expect(wrapper.find('.group-link').exists()).toBe(false)
     await wrapper.get('tbody button').trigger('click')
     expect(wrapper.get('[role=dialog]').text()).toContain('$4.00')
+    expect(wrapper.find(statusTab).exists()).toBe(false)
     expect(wrapper.find('[data-plaza-performance]').exists()).toBe(false)
     expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
   })
@@ -311,19 +367,57 @@ describe('Model Plaza V2', () => {
     expect(wrapper.text()).toContain('没有匹配的模型')
     await filter('group', '全部')
     await wrapper.get('[data-model-card] button[aria-label^="查看"]').trigger('click')
-    expect(wrapper.findAllComponents(PlazaGroupSection)).toHaveLength(1)
-    expect(wrapper.getComponent(PlazaGroupSection).props('group').models).toEqual([model('demo', 'video')])
+    const offers = wrapper.findAll('[role=dialog] [data-plaza-offer]')
+    expect(offers).toHaveLength(1)
+    expect(offers[0].text()).toContain('Group 2')
+    expect(offers[0].text()).toContain('$0.60')
     await wrapper.setProps({ entries: buildCatalog([group(1)]) })
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
   })
 
-  it('keeps only the site price, including when a cached response contains official data', async () => {
+  it('shows one unscaled default, applies each group or personal rate once, and labels missing defaults', async () => {
+    const m = model()
+    const baseline = { ...m.pricing!, input_price: 8e-6, output_price: 24e-6 }
+    const first = { ...m, default_pricing: baseline, pricing: { ...m.pricing!, input_price: 4e-6, output_price: 12e-6 } }
+    const second = { ...m, default_pricing: baseline, pricing: { ...m.pricing!, input_price: 6e-6, output_price: 14e-6 } }
+    const wrapper = render([
+      { ...group(1, [first, model('missing')]), rate_multiplier: 0.5 },
+      { ...group(2, [second]), rate_multiplier: 2, user_rate_multiplier: 0.25 }
+    ])
+    await wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.get('[role=dialog]')
+    expect(dialog.findAll('[data-plaza-default]')).toHaveLength(1)
+    const defaults = dialog.get('[data-plaza-default]').text()
+    expect(defaults).toContain('$8.00')
+    expect(defaults).toContain('$24.00')
+    const offers = dialog.findAll('[data-plaza-offer]')
+    expect(offers).toHaveLength(2)
+    for (const [name, input, output] of [['Group 1', '$2.00', '$6.00'], ['Group 2', '$1.50', '$3.50']]) {
+      const row = offers.find(offer => offer.text().includes(name))!
+      expect(row.element.firstElementChild?.textContent).toContain(name)
+      expect(row.element.firstElementChild?.textContent).not.toContain('demo')
+      expect(row.text()).toContain(input)
+      expect(row.text()).toContain(output)
+    }
+    expect(dialog.find('.plaza-pricing-table').exists()).toBe(false)
+    await dialog.get('button[aria-label="Close modal"]').trigger('click')
+    await wrapper.get('button[aria-label="查看 missing 的分组价格"]').trigger('click')
+    await flushPromises()
+    const missing = wrapper.get('[role=dialog] [data-plaza-default]').text()
+    expect(missing).toContain(zh.modelPlaza.catalog.defaultUnavailable)
+    expect(missing).not.toContain('$8.00')
+    expect(wrapper.get('[role=dialog] [data-plaza-offer]').text()).toContain('$2.00')
+  })
+
+  it('does not substitute official data for the site default or group prices', async () => {
     const m = model()
     m.official_pricing = { input_price: 123e-6, output_price: 456e-6, cache_write_price: null, cache_read_price: null }
     const wrapper = render([group(1, [m])])
     await wrapper.get('[data-model-card] button[aria-label^="查看"]').trigger('click')
     expect(wrapper.get('[role=dialog]').text()).toContain('$4.00')
-    expect(wrapper.findAll('[role=dialog] tbody td')).toHaveLength(6)
+    expect(wrapper.get('[role=dialog] [data-plaza-default]').text()).toContain(zh.modelPlaza.catalog.defaultUnavailable)
+    expect(wrapper.get('[role=dialog] [data-plaza-offer]').text()).toContain('Group 1')
     expect(wrapper.find('[data-base-price-multipliers]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('官方')
     expect(wrapper.text()).not.toContain('$123.00')
@@ -337,7 +431,7 @@ describe('Model Plaza V2', () => {
     await wrapper.get('button[aria-label="Table view"]').trigger('click')
     expect(wrapper.get('tbody').text()).toContain('$0.004')
     await wrapper.get('tbody button').trigger('click')
-    expect(wrapper.findAllComponents(PlazaGroupSection)).toHaveLength(2)
+    expect(wrapper.findAll('[role=dialog] [data-plaza-offer]')).toHaveLength(2)
     expect(wrapper.get('[role=dialog]').text()).toContain('$0.008')
     expect(wrapper.get('[role=dialog]').text()).toContain('Per 1K tokens')
     await wrapper.setProps({ search: '  group 2 ' })

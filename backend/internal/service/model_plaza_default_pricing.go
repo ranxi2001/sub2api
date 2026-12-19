@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
@@ -101,4 +102,64 @@ func plazaMediaPrice(mode BillingMode, labels []string, price func(string) float
 	}
 	card.PerRequestPrice = card.Intervals[0].PerRequestPrice
 	return card
+}
+
+// FillVisibleDefaultPricing runs after group visibility is known. A request
+// caches both hits and misses by public model and platform. No mapped name,
+// group multiplier or channel rule enters this independent price lookup.
+func (s *ModelPlazaService) FillVisibleDefaultPricing(ctx context.Context, groups []PlazaGroup, denied map[int64][]string) {
+	if s == nil || s.billingService == nil {
+		return
+	}
+	type quote struct {
+		pricing *ChannelModelPricing
+		basis   ContextPricingBasis
+	}
+	memo := make(map[plazaModelKey]quote)
+	bases := make(plazaDefaultPrices)
+	resolver := NewModelPricingResolver(nil, s.billingService)
+	for _, group := range groups {
+		for i := range group.Models {
+			m := &group.Models[i]
+			if UserGroupDeniesModel(denied[group.ID], m.Name) {
+				continue
+			}
+			key := plazaModelKey{platform: m.Platform, name: m.Name}
+			q, ok := memo[key]
+			if !ok {
+				q.pricing, q.basis = s.publicDefaultPricing(ctx, key, resolver, bases)
+				memo[key] = q
+			}
+			m.DefaultPricing, m.DefaultLongContextBasis = q.pricing, q.basis
+		}
+	}
+}
+
+func (s *ModelPlazaService) publicDefaultPricing(ctx context.Context, key plazaModelKey, resolver *ModelPricingResolver, bases plazaDefaultPrices) (*ChannelModelPricing, ContextPricingBasis) {
+	// GPT-6 is the second public spelling of Astra. A minimal installation
+	// with no external catalog has only the canonical built-in price.
+	if key.platform == PlatformOpenAI && strings.EqualFold(key.name, "gpt-6") && s.pricingService.GetIdentifiedModelPricing(key.name) == nil {
+		key.name = normalizeModelNameForPricing("gpt-6")
+	}
+	base := s.plazaDefaultPrice(nil, key, bases)
+	if base == nil {
+		return nil, ""
+	}
+	var basis ContextPricingBasis
+	if base.BillingMode == BillingModeToken {
+		// An absent group selects the configured global schedule, including
+		// cache prices and long-context tiers, even for a flat-rate group.
+		schedule, err := s.billingService.ResolveContextPricingSchedule(ctx, resolver, ContextPricingScheduleInput{Model: key.name, Platform: key.platform})
+		if err != nil || schedule == nil || len(schedule.Tiers) == 0 {
+			return nil, ""
+		}
+		base = plazaPricingFromSchedule(base, schedule)
+		if len(schedule.Tiers) > 1 {
+			basis = schedule.Basis
+		}
+	}
+	if !channelModelPricingHasExplicitRate(base) {
+		return nil, ""
+	}
+	return base, basis
 }

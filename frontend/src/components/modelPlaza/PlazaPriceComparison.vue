@@ -1,0 +1,185 @@
+<template>
+  <div class="comparison flex h-full min-h-0 flex-col text-sm text-gray-900 dark:text-dark-50" :class="{ tiered }">
+    <div class="shrink-0 pl-4 pr-5 sm:px-6">
+      <section data-plaza-default class="my-4 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/[0.07]">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h4 class="font-semibold text-primary-800 dark:text-primary-300">{{ t('modelPlaza.catalog.defaultPrice') }}</h4>
+          <span v-if="base" class="text-xs text-primary-700 dark:text-primary-300">{{ t('modelPlaza.catalog.unscaled') }}</span>
+          <span v-else class="muted">{{ t('modelPlaza.catalog.defaultUnavailable') }}</span>
+          <span class="muted ml-auto">{{ currency }}<template v-if="hasTokens"> · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</template></span>
+        </div>
+        <div v-if="base" class="base-body mt-2 flex items-center gap-3">
+          <label v-if="base.tiers.length" class="flex shrink-0 items-center gap-2 text-xs md:flex-col md:items-start md:gap-0.5">
+            <span class="muted">{{ t('modelPlaza.catalog.context') }}</span>
+            <select v-model="tierIndex" class="max-w-36 rounded-md border border-primary-200 bg-white px-2 py-1 dark:border-dark-600 dark:bg-dark-800">
+              <option v-for="(tier, index) in base.tiers" :key="index" :value="index">{{ tier }}</option>
+            </select>
+            <span v-if="base.marginal" :title="t('modelPlaza.table.tierHintMarginal')">{{ t('modelPlaza.table.marginalBadge') }}</span>
+          </label>
+          <dl class="amounts min-w-0 flex-1">
+            <div v-for="price in base.prices" :key="price.label" :class="{ 'col-span-full': price.suffix }">
+              <dt class="muted">{{ t(price.label) }}</dt>
+              <dd class="mt-0.5"><PlazaPriceLines :price="price" /></dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+      <div aria-hidden="true" class="heading offer muted rounded-lg bg-gray-100 py-2 font-medium dark:bg-dark-900/60">
+        <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
+        <div class="quote">
+          <span>{{ t('modelPlaza.filters.rateLabel') }}</span>
+          <span v-if="tiered">{{ t('modelPlaza.catalog.context') }}</span>
+          <div v-if="hasTokens" class="amounts">
+            <span v-for="column in tokenPriceColumns" :key="column.label">{{ t(column.label) }}</span>
+          </div>
+          <span v-else>{{ t('modelPlaza.catalog.sitePrice') }}</span>
+        </div>
+      </div>
+    </div>
+    <div class="min-h-0 flex-1">
+      <PlazaDetailScroll compact :label="t('modelPlaza.catalog.modelPrices')">
+        <article
+          v-for="row in rows" :key="row.group.id" data-plaza-offer
+          class="offer border-b border-gray-200 py-4 last:border-b-0 hover:bg-gray-50 dark:border-dark-700 dark:hover:bg-dark-700/25"
+        >
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <h4 class="font-semibold">{{ row.group.name }}</h4>
+              <span v-if="row.group.is_exclusive" class="badge">{{ t('modelPlaza.badges.exclusive') }}</span>
+              <span v-if="row.group.subscription_type === 'subscription'" class="badge">{{ t('modelPlaza.badges.subscription') }}</span>
+              <span v-if="row.marginal" class="badge" :title="t('modelPlaza.table.tierHintMarginal')">{{ t('modelPlaza.table.marginalBadge') }}</span>
+            </div>
+            <p v-if="row.group.description" class="muted mt-1">{{ row.group.description }}</p>
+            <p v-if="row.zone" class="muted mt-1">{{ row.zone }}</p>
+            <p v-for="note in row.notes" :key="note" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ note }}</p>
+            <span v-for="[effort, multiplier] in row.efforts" :key="effort"
+              class="mr-1 text-xs text-amber-700 dark:text-amber-300"
+              :title="t('modelPlaza.table.reasoningMultiplierHint', { effort, multiplier })"
+            >{{ t('modelPlaza.table.reasoningMultiplierBadge', { effort, multiplier }) }}</span>
+          </div>
+          <div class="min-w-0 space-y-3">
+            <div v-for="(period, index) in row.periods" :key="index">
+              <p v-if="period.label" class="mb-1 text-xs font-medium text-primary-700 dark:text-primary-300">{{ period.label }}</p>
+              <div class="quote">
+                <div class="rate" :style="{ '--tier-count': period.tiers.length }">
+                  <span class="sr-only">{{ t('modelPlaza.filters.rateLabel') }}</span>
+                  <del v-if="!index && row.oldRate != null" class="muted mr-1">{{ row.oldRate }}×</del>
+                  <span class="font-semibold tabular-nums text-primary-700 dark:text-primary-300">{{ period.rate }}×</span>
+                </div>
+                <template v-for="(tier, i) in period.tiers" :key="i">
+                  <span v-if="tiered" class="context muted" :title="row.hint">{{ tier.label || '—' }}</span>
+                  <dl class="amounts">
+                    <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix }">
+                      <dt class="muted">{{ t(price.label) }}</dt>
+                      <dd><PlazaPriceLines :price="price" /></dd>
+                    </div>
+                    <div v-if="!tier.prices.length" class="muted col-span-full">{{ t('modelPlaza.detail.noPricing') }}</div>
+                  </dl>
+                </template>
+              </div>
+            </div>
+          </div>
+        </article>
+      </PlazaDetailScroll>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useAppStore } from '@/stores/app'
+import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
+import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import PlazaDetailScroll from './PlazaDetailScroll.vue'
+import PlazaPriceLines from './PlazaPriceLines.vue'
+import {
+  offerMode, offerRate, plazaClock, summarizeOffer, summarizePricing, tierLabel,
+  tokenIntervals, tokenPriceColumns, type PlazaOffer
+} from './plazaCatalog'
+
+const props = defineProps<{ offers: PlazaOffer[]; priceDisplay?: PlazaPriceDisplay; tokenUnit: '1K' | '1M' }>()
+const { t } = useI18n()
+const appStore = useAppStore()
+const scale = computed(() => props.tokenUnit === '1K' ? 1_000 : 1_000_000)
+const currency = computed(() => props.priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits'))
+const tierIndex = ref(0)
+const base = computed(() => {
+  const model = props.offers.find(o => o.model.default_pricing)?.model
+  if (!model?.default_pricing) return null
+  const unscaled = { ...model, pricing: model.default_pricing }
+  const tiers = unscaled.pricing.billing_mode === 'token' ? tokenIntervals(unscaled).map(tierLabel) : []
+  const prices = summarizePricing(unscaled, 1, scale.value, props.priceDisplay, tierIndex.value)
+  return prices.length ? { tiers, prices, marginal: model.default_long_context_basis === 'marginal' } : null
+})
+
+const hasTokens = computed(() => props.offers.some(o => offerMode(o) === 'token' || o.model.default_pricing?.billing_mode === 'token'))
+const tiered = computed(() => props.offers.some(o => offerMode(o) === 'token' && o.model.pricing?.intervals?.length))
+const rows = computed(() => props.offers.map(offer => {
+  const { group, model } = offer
+  const token = offerMode(offer) === 'token'
+  const tiers = token ? tokenIntervals(model).map(tierLabel) : []
+  const rate = offerRate(offer)
+  const schedule = token ? model.time_pricing : undefined
+  const periods = [undefined, ...(schedule?.periods ?? [])].map(period => ({
+    label: period
+      ? t('modelPlaza.catalog.timeRange', { start: plazaClock(period.start_time), end: plazaClock(period.end_time) })
+      : schedule?.periods.length ? t('modelPlaza.catalog.normal') : '',
+    rate: Number((rate * (period?.multiplier ?? 1)).toPrecision(12)),
+    tiers: (tiers.length ? tiers : ['']).map((label, index) => ({
+      label, prices: summarizeOffer(offer, scale.value, props.priceDisplay, index, period)
+    }))
+  }))
+  const notes: string[] = []
+  const minimum = model.pricing?.image_minimum_charge
+  if (minimum != null && minimum > 0) {
+    notes.push(t('modelPlaza.currency.minimumCharge', { amount: formatPlazaPrice(minimum, 1, 'credit', props.priceDisplay) }))
+  }
+  if (hasPeakRate(group)) {
+    const window = formatPeakRateWindow(group, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset))
+    notes.push(t('modelPlaza.detail.peakNote', { window, multiplier: group.peak_rate_multiplier }))
+  }
+  const independent = (offerMode(offer) === 'image' && group.image_rate_independent) ||
+    (offerMode(offer) === 'video' && group.video_rate_independent)
+  const marginal = model.long_context_basis === 'marginal'
+  return {
+    group, periods, notes, marginal,
+    oldRate: !independent && rate !== group.rate_multiplier ? group.rate_multiplier : null,
+    zone: schedule?.weekdays_only ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
+    hint: t(marginal ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
+    efforts: Object.entries(model.pricing?.reasoning_effort_multipliers ?? {}).filter(([, v]) => v > 0 && v !== 1)
+  }
+}))
+</script>
+
+<style scoped>
+.muted { @apply text-xs text-gray-500 dark:text-dark-300; }
+.badge { @apply rounded bg-violet-50 px-1.5 py-0.5 text-xs text-violet-700 dark:bg-violet-500/15 dark:text-violet-300; }
+.offer, .quote, .amounts {
+  display: grid;
+  align-items: center;
+  gap: .5rem .75rem;
+  min-width: 0;
+}
+.offer { grid-template-columns: 22% minmax(0, 1fr); padding-inline: 1rem; }
+.quote { grid-template-columns: 12% minmax(0, 1fr); }
+.tiered .quote { grid-template-columns: 12% 11% minmax(0, 1fr); }
+.amounts { grid-column: -2 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.55fr); }
+.context { grid-column: 2; }
+@media (min-width: 768px) {
+  article dt { @apply sr-only; }
+  .rate { grid-row: 1 / span var(--tier-count); }
+}
+@media (max-width: 767px) {
+  .heading { display: none; }
+  .offer { grid-template-columns: minmax(0, 1fr); padding-inline: .25rem; }
+  .quote, .tiered .quote { grid-template-columns: max-content minmax(0, 1fr); }
+  .quote .amounts { grid-column: 1 / -1; }
+  .context { justify-self: end; }
+  .base-body { align-items: stretch; flex-direction: column; gap: .5rem; }
+  [data-plaza-default] { margin-block: .625rem; padding: .625rem .75rem; }
+}
+@media (max-width: 575px) {
+  .amounts { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: .375rem .5rem; }
+}
+</style>

@@ -53,6 +53,9 @@ export interface PlazaModel {
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */
   pricing: UserSupportedModelPricing | null
   official_pricing: PlazaOfficialPricing | null
+  /** V2 同名模型的全局默认价，不含分组、渠道或个人定价。 */
+  default_pricing?: UserSupportedModelPricing | null
+  default_long_context_basis?: PlazaLongContextBasis
   /** 仅多档模型返回。 */
   long_context_basis?: PlazaLongContextBasis
   /** 仅配置了分时倍率的模型返回。 */
