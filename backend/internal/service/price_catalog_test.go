@@ -26,6 +26,85 @@ func TestCatalogSourceParsers(t *testing.T) {
 	require.Equal(t, 2e-6, cards["kimi-new"].InputCostPerToken)
 	require.Equal(t, 3e-6, cards["alibaba/kimi-new"].InputCostPerToken)
 }
+func TestCatalogSourceKeepsDomesticLedgerPrices(t *testing.T) {
+	// LiteLLM publishes domestic list prices FX-converted to USD: its bundled
+	// snapshot carries deepseek-v4-flash at $0.15/$0.60 per MTok while the
+	// official CNY list is ¥1/¥4 per MTok. The catalog must price the model
+	// at the CNY numeric (this fork takes CNY amounts 1:1), not at ~1/6.7.
+	// Foreign models keep the source USD numeric, also taken 1:1.
+	cards, _, err := parseCatalogSource("custom", []byte(`{
+		"deepseek-v4-flash":{"input_cost_per_token":1.5e-7,"output_cost_per_token":6e-7,"cache_read_input_token_cost":3e-9,"litellm_provider":"deepseek","mode":"chat"},
+		"gpt-5.5":{"input_cost_per_token":5e-6,"output_cost_per_token":3e-5,"litellm_provider":"openai","mode":"chat"}
+	}`))
+	require.NoError(t, err)
+	ds := cards["deepseek-v4-flash"]
+	require.Equal(t, 1e-6, ds.InputCostPerToken)
+	require.Equal(t, 4e-6, ds.OutputCostPerToken)
+	require.Equal(t, 2e-8, ds.CacheReadInputTokenCost)
+	require.Equal(t, "deepseek-v4-flash", ds.Domestic)
+	require.Equal(t, "synced", ds.Source)
+	gpt := cards["gpt-5.5"]
+	require.Equal(t, 5e-6, gpt.InputCostPerToken)
+	require.Equal(t, 3e-5, gpt.OutputCostPerToken)
+	require.Empty(t, gpt.Domestic)
+}
+func TestCatalogModelsDevKeepsDomesticLedgerPrices(t *testing.T) {
+	// models.dev rates are USD per MTok as well: native domestic entries are
+	// replaced by the ledger card, while a provider-prefixed reseller route
+	// for the same model keeps the source price (exact ledger IDs only).
+	cards, _, err := parseCatalogSource(modelsDevURL, []byte(`{
+		"deepseek":{"models":{"deepseek-v4-flash":{"cost":{"input":0.15,"output":0.6,"cache_read":0.003}}}},
+		"zai":{"models":{"glm-5.3":{"cost":{"input":1.18,"output":4.12,"cache_read":0.29}}}},
+		"alibaba":{"models":{"deepseek-v4-flash":{"cost":{"input":0.2,"output":0.8}}}}
+	}`))
+	require.NoError(t, err)
+	ds := cards["deepseek-v4-flash"]
+	require.Equal(t, 1e-6, ds.InputCostPerToken)
+	require.Equal(t, 4e-6, ds.OutputCostPerToken)
+	glm := cards["glm-5.3"]
+	require.Equal(t, 8e-6, glm.InputCostPerToken)
+	require.Equal(t, 2.8e-5, glm.OutputCostPerToken)
+	require.Equal(t, 2e-6, glm.CacheReadInputTokenCost)
+	require.Equal(t, "glm-5.3", glm.Domestic)
+	resold := cards["alibaba/deepseek-v4-flash"]
+	require.InEpsilon(t, 2e-7, resold.InputCostPerToken, 1e-9)
+	require.Empty(t, resold.Domestic)
+}
+func TestCatalogAppliedDomesticPriceBillsAtCNYNumeric(t *testing.T) {
+	// End to end: a synced card approved from a USD source must bill at the
+	// ledger numeric, because the pricing service entry wins over the
+	// billing fallback table whenever the catalog provides one.
+	cards, _, err := parseCatalogSource("custom", []byte(`{
+		"glm-5.3":{"input_cost_per_token":1.18e-6,"output_cost_per_token":4.12e-6,"cache_read_input_token_cost":2.9e-7,"litellm_provider":"zai","mode":"chat"},
+		"gpt-5.5":{"input_cost_per_token":5e-6,"output_cost_per_token":3e-5,"litellm_provider":"openai","mode":"chat"}
+	}`))
+	require.NoError(t, err)
+	st := catalogState{Revision: 1, Active: catalogLayers{Base: catalogCards{}, Synced: cards}}
+	svc := NewPricingService(nil, nil)
+	svc.installPriceCatalog(&st)
+	billing := NewBillingService(nil, svc)
+	p, err := billing.GetModelPricing("glm-5.3")
+	require.NoError(t, err)
+	require.Equal(t, 8e-6, p.InputPricePerToken)
+	require.Equal(t, 2.8e-5, p.OutputPricePerToken)
+	require.Equal(t, 2e-6, p.CacheReadPricePerToken)
+	f, err := billing.GetModelPricing("gpt-5.5")
+	require.NoError(t, err)
+	require.Equal(t, 5e-6, f.InputPricePerToken)
+	require.Equal(t, 3e-5, f.OutputPricePerToken)
+	// The plaza official column must know each numeric's own currency, or a
+	// CNY ledger price displayed as CNY would be multiplied by the USD rate
+	// a second time (¥7 shown as ¥49).
+	plaza := NewModelPlazaService(nil, nil, svc, billing, nil, nil)
+	domesticRef := plaza.lookupOfficialPricing(context.Background(), "glm-5.3", map[string]*PlazaOfficialPricing{})
+	require.NotNil(t, domesticRef)
+	require.Equal(t, "CNY", domesticRef.Currency)
+	require.Equal(t, 8e-6, *domesticRef.InputPrice)
+	foreignRef := plaza.lookupOfficialPricing(context.Background(), "gpt-5.5", map[string]*PlazaOfficialPricing{})
+	require.NotNil(t, foreignRef)
+	require.Equal(t, "USD", foreignRef.Currency)
+	require.Equal(t, 5e-6, *foreignRef.InputPrice)
+}
 func TestCatalogApprovalKeepsManualAndUnrelatedPrices(t *testing.T) {
 	old := catalogCard{LiteLLMModelPricing: LiteLLMModelPricing{InputCostPerToken: 1e-6, OutputCostPerToken: 2e-6}, Source: "builtin"}
 	updated := old
