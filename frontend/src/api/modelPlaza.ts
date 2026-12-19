@@ -5,6 +5,7 @@
  */
 
 import { apiClient } from './client'
+import type { ModelPlazaMode } from '@/types'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
 
 /** 官方参考价（USD per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
@@ -92,6 +93,8 @@ export interface PlazaCurrencySettings {
 }
 
 export interface ModelPlazaResponse {
+  /** Returned with the prices so a cached site setting cannot select the wrong layout. */
+  mode?: ModelPlazaMode
   /** Display reference only: CNY per real USD, independent of wallet credits. */
   usd_to_cny_rate?: number
   /** Display-only wallet valuation and currency rules, independent of payments. */

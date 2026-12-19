@@ -401,6 +401,7 @@ type UpdateSettingsRequest struct {
 
 	// Model Plaza feature switches + description
 	ModelPlazaEnabled      *bool                               `json:"model_plaza_enabled"`
+	ModelPlazaMode         string                              `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth  *bool                               `json:"model_plaza_require_auth"`
 	ModelPlazaDescription  *string                             `json:"model_plaza_description"`
 	ModelPlazaUSDToCNYRate *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
@@ -674,6 +675,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	previousSettings, err := h.settingService.GetAllSettings(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+	if _, skip := omitted[service.SettingKeyModelPlazaMode]; skip {
+		req.ModelPlazaMode = previousSettings.ModelPlazaMode
+	} else if req.ModelPlazaMode != service.ModelPlazaModeV1 && req.ModelPlazaMode != service.ModelPlazaModeV2 {
+		response.BadRequest(c, "model_plaza_mode must be v1 or v2")
 		return
 	}
 	previousAuthSourceDefaults, err := h.settingService.GetAuthSourceDefaultSettings(c.Request.Context())
@@ -2562,6 +2569,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaEnabled
 		}(),
+		ModelPlazaMode: req.ModelPlazaMode,
 		ModelPlazaRequireAuth: func() bool {
 			if req.ModelPlazaRequireAuth != nil {
 				return *req.ModelPlazaRequireAuth
@@ -3091,6 +3099,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PublicTransitPageEnabled:         updatedSettings.PublicTransitPageEnabled,
 
 		ModelPlazaEnabled:       updatedSettings.ModelPlazaEnabled,
+		ModelPlazaMode:          updatedSettings.ModelPlazaMode,
 		ModelPlazaRequireAuth:   updatedSettings.ModelPlazaRequireAuth,
 		ModelPlazaDescription:   updatedSettings.ModelPlazaDescription,
 		ModelPlazaUSDToCNYRate:  updatedSettings.ModelPlazaUSDToCNYRate,

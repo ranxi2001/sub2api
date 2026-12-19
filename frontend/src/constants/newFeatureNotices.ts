@@ -69,6 +69,7 @@ export const NEW_FEATURE_NOTICES = {
   headerOverrideVariables: 'header-override-identity-variables',
   domesticRouteAutoSchedule: 'domestic-route-auto-schedule',
   modelPlazaCurrency: 'model-plaza-display-currency-20261121',
+  modelPlazaMode: 'model-plaza-v2-initial-announcement',
   exaSearch: 'exa-search-provider',
   claudeWindowCost: 'claude-window-cost-estimate',
   openaiVideos: 'openai-videos-endpoint-capability',

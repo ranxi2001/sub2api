@@ -518,6 +518,15 @@ func TestListGroups_TokenLadderFollowsGroupToggle(t *testing.T) {
 	require.Empty(t, offModel.Pricing.Intervals)
 	require.InDelta(t, 2.5e-6, *offModel.Pricing.InputPrice, 1e-15)
 
+	v2, err := svc.ListGroupsForMode(t.Context(), ModelPlazaModeV2)
+	require.NoError(t, err)
+	require.Len(t, v2, len(out))
+	for i := range out {
+		require.Nil(t, v2[i].Models[0].OfficialPricing)
+		require.Equal(t, out[i].Models[0].Pricing, v2[i].Models[0].Pricing)
+		require.Equal(t, out[i].Models[0].LongContextBasis, v2[i].Models[0].LongContextBasis)
+	}
+
 	for _, m := range []PlazaModel{onModel, offModel} {
 		require.NotNil(t, m.OfficialPricing)
 		require.Len(t, m.OfficialPricing.Intervals, 2, "官方阶梯不受分组开关影响")

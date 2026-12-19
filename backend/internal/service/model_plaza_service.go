@@ -93,19 +93,24 @@ func NewModelPlazaService(
 	}
 }
 
-// ListGroups 返回模型广场数据：每个活跃分组附带其可用模型与定价。
+// ListGroups 保留原有的分组视图及官方参考价。
+func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error) {
+	return s.ListGroupsForMode(ctx, ModelPlazaModeV1)
+}
+
+// ListGroupsForMode 返回模型广场数据：每个活跃分组附带其可用模型与定价。
 //
 // 合并网关模型目录与 Active 渠道专用模型，按分组平台和模型白名单隔离：
 //   - 渠道按 lower(name) 排序后遍历，保证同名模型去重结果确定；
 //   - 同分组同名模型「先见者胜」，仅当已存条目无定价而新条目有定价时升级替换；
 //   - token 模型的单价与阶梯按实收口径合成（见 ResolveContextPricingSchedule），
 //     图片计费模型的档位价按实收口径合成（见 plazaImageDisplayPricing）；
-//   - 每个模型附带官方参考价（查不到为 nil）；
+//   - V1 附带官方参考价（查不到为 nil），V2 仅合成实收价；
 //   - 只返回 Models 非空的分组；分组按 RateMultiplier 升序（同倍率按名称），
 //     组内模型按名称排序。
 //
 // 可见性过滤（专属分组）不在此层做，由 handler 按登录态裁剪。
-func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error) {
+func (s *ModelPlazaService) ListGroupsForMode(ctx context.Context, mode string) ([]PlazaGroup, error) {
 	channels, err := s.channelRepo.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
@@ -257,7 +262,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		})
 		for j := range pg.Models {
 			s.fillDisplayPricing(ctx, &pg.Models[j], g)
-			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
+			if mode != ModelPlazaModeV2 {
+				pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
+			}
 		}
 		out = append(out, *pg)
 	}

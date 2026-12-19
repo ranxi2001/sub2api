@@ -374,6 +374,7 @@ type SystemSettings struct {
 
 	// Model Plaza feature (public group/model pricing showcase)
 	ModelPlazaEnabled       bool                               `json:"model_plaza_enabled"`
+	ModelPlazaMode          string                             `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth   bool                               `json:"model_plaza_require_auth"`
 	ModelPlazaDescription   string                             `json:"model_plaza_description"`
 	ModelPlazaUSDToCNYRate  float64                            `json:"model_plaza_usd_to_cny_rate"`
@@ -530,9 +531,10 @@ type PublicSettings struct {
 	PublicTransitEnabled     bool `json:"public_transit_enabled"`
 	PublicTransitPageEnabled bool `json:"public_transit_page_enabled"`
 
-	ModelPlazaEnabled       bool `json:"model_plaza_enabled"`
-	ModelPlazaRequireAuth   bool `json:"model_plaza_require_auth"`
-	PluginManagementEnabled bool `json:"plugin_management_enabled"`
+	ModelPlazaEnabled       bool   `json:"model_plaza_enabled"`
+	ModelPlazaMode          string `json:"model_plaza_mode"`
+	ModelPlazaRequireAuth   bool   `json:"model_plaza_require_auth"`
+	PluginManagementEnabled bool   `json:"plugin_management_enabled"`
 
 	SupportTicketEnabled bool `json:"support_ticket_enabled"`
 	LotteryEnabled       bool `json:"lottery_enabled"`
