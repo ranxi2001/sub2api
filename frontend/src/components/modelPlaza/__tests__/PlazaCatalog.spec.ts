@@ -93,18 +93,34 @@ describe('Model Plaza group performance', () => {
     await flushPromises()
     const sections = wrapper.findAllComponents(PlazaGroupSection)
     expect(sections.map(section => section.props('group').id)).toEqual([22, 11])
-    expect(sections.map(section => section.get('[data-plaza-performance]').attributes('aria-expanded'))).toEqual(['true', 'false'])
-    expect(wrapper.findAll('[data-performance-panel]')).toHaveLength(1)
+    expect(sections.map(section => section.get('[data-plaza-performance]').attributes('aria-expanded'))).toEqual(['true', 'true'])
+    expect(wrapper.findAll('[data-performance-panel]')).toHaveLength(2)
     expect(wrapper.getComponent({ name: 'PerformanceStub' }).props()).toMatchObject({
       groupId: 22, model: { name: 'Demo-X', platform: 'gemini' }
     })
-    await sections[1].get('[data-plaza-performance]').trigger('click')
-    await flushPromises()
     expect(sections[1].getComponent({ name: 'PerformanceStub' }).props()).toMatchObject({
       groupId: 11, model: { name: 'Demo-X', platform: 'gemini' }
     })
     await wrapper.setProps({ response: { description: '', groups, performance_enabled: false } })
     expect(wrapper.find('.group-link, [data-plaza-performance], [data-performance-panel]').exists()).toBe(false)
+  })
+
+  it('expands all groups from the price comparison and allows independent collapse', async () => {
+    const wrapper = render([group(1), group(2)])
+    await wrapper.setProps({ performanceEnabled: true })
+    expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
+    await wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
+    await flushPromises()
+    const sections = wrapper.findAllComponents(PlazaGroupSection)
+    expect(wrapper.findAll('[data-performance-panel]')).toHaveLength(2)
+    const toggle = sections[1].get('[data-plaza-performance]')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(sections[0].find('[data-performance-panel]').exists()).toBe(true)
+    expect(sections[1].find('[data-performance-panel]').exists()).toBe(false)
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-performance-panel]')).toHaveLength(2)
   })
 
   it('keeps prices accessible without performance links when V2 performance is disabled', async () => {

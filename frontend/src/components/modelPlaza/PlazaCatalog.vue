@@ -77,7 +77,7 @@
         </div>
         <PlazaGroupSection
           v-for="{ group, model } in selectedOffers" :key="group.id"
-          :performance-enabled="performanceEnabled" :initial-performance="group.id === focusGroup"
+          :performance-enabled="performanceEnabled"
           :group="{ ...group, models: [model] }" :price-display="priceDisplay" :token-unit="unit" site-prices-only
         />
       </div>

@@ -91,8 +91,15 @@
   </section>
 </template>
 
+<script lang="ts">
+import { defineAsyncComponent } from 'vue'
+
+// All expanded groups share one lazy import when the drawer opens.
+const PlazaPerformancePanel = defineAsyncComponent(() => import('./PlazaPerformancePanel.vue'))
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
@@ -104,18 +111,15 @@ import { platformBorderStrongClass } from '@/utils/platformColors'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import { useAppStore } from '@/stores/app'
 
-const PlazaPerformancePanel = defineAsyncComponent(() => import('./PlazaPerformancePanel.vue'))
-
 const props = defineProps<{
   performanceEnabled?: boolean
-  initialPerformance?: boolean
   group: ModelPlazaGroup
   priceDisplay?: PlazaPriceDisplay
   tokenUnit?: '1K' | '1M'
   sitePricesOnly?: boolean
 }>()
 
-const showPerformance = ref(props.initialPerformance === true)
+const showPerformance = ref(true)
 const { t } = useI18n()
 const appStore = useAppStore()
 
