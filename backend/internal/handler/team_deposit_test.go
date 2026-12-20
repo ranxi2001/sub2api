@@ -20,6 +20,7 @@ import (
 type depositHandlerRepo struct {
 	service.TeamRuntimeRepository
 	ended, review, reserved int
+	estimate                decimal.Decimal
 	actor                   int64
 }
 
@@ -153,4 +154,28 @@ func TestTeamDepositUsageOverflowAndPanic(t *testing.T) {
 		require.Equal(t, 1, repo.ended)
 		require.Equal(t, 1, repo.review)
 	}
+}
+
+func (r *depositHandlerRepo) EstimatePersonalTransfer(_ context.Context, _ int64, _ string, amount decimal.Decimal) error {
+	r.estimate = amount
+	return nil
+}
+
+func TestTeamDepositRecordsPersonalEstimateWithoutBindingIt(t *testing.T) {
+	r := &depositHandlerRepo{}
+	ctx, done := r.begin(t)
+	cfg := &config.Config{}
+	cfg.Billing.InflightReservation.Enabled = true
+	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(billing.Stop)
+	key := &service.APIKey{ID: 9, UserID: 11, User: &service.User{ID: 11}}
+	est := &countingEstimator{cost: 0.123456781, priced: true}
+	_, release, err := reserveInflightBalanceCtx(ctx, billing, est, key, nil, tokenInflightEstimate("model", nil))
+	require.NoError(t, err)
+	release()
+	require.Equal(t, "0.12345679", r.estimate.String())
+	require.Zero(t, r.reserved)
+	service.TeamRequestFromContext(ctx).Hold()
+	done()
+	require.Equal(t, 1, r.review)
 }
