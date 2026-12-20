@@ -1849,11 +1849,15 @@ func availableModelsFromAccounts(accounts []Account, groupID *int64, platform st
 			modelSet[model] = struct{}{}
 			hasAnyMapping = true
 		}
-		if len(mapping) == 0 && acc.IsOllamaCloud() {
-			// ollama_cloud 空 mapping：extra.allowed_models 清单即公开模型
-			// 列表（空映射下公开名=出站名）；无清单（deny-all）账号不贡献
-			// 任何模型名，与 IsModelSupported 的运行时白名单语义一致。
-			if allowed := ollamaCloudOutboundModelNames(&acc); len(allowed) > 0 {
+		if len(mapping) == 0 && acc.IsSystemOneCapable() {
+			// System One 账号（TypeSafe / Ollama Cloud）空 mapping：
+			// extra.allowed_models 清单即公开模型列表（空映射下公开名=出站名）；
+			// 无清单账号不贡献额外模型名，与 IsModelSupported 的运行时语义一致。
+			allowed := acc.GetConfiguredAllowedModels()
+			if acc.IsOllamaCloud() {
+				allowed = ollamaCloudOutboundModelNames(&acc)
+			}
+			if len(allowed) > 0 {
 				hasAnyMapping = true
 				for _, model := range allowed {
 					if acc.IsModelAllowedInGroup(groupID, model) {

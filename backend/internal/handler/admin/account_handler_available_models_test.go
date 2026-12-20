@@ -703,6 +703,7 @@ func TestAccountHandlerGetAvailableModels_TypeSafe(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		credentials map[string]any
+		extra       map[string]any
 		want        []string
 	}{
 		{
@@ -722,6 +723,14 @@ func TestAccountHandlerGetAvailableModels_TypeSafe(t *testing.T) {
 			},
 			want: []string{"clef-2", "jev-1.16.0", "jev-latest"},
 		},
+		{
+			name:        "empty mapping uses extra allowed models sorted",
+			credentials: map[string]any{"api_key": "ts-secret"},
+			extra: map[string]any{
+				service.OllamaCloudAllowedModelsExtraKey: []any{"jev-1.16.0", "clef-2"},
+			},
+			want: []string{"clef-2", "jev-1.16.0"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &availableModelsAdminService{
@@ -733,6 +742,7 @@ func TestAccountHandlerGetAvailableModels_TypeSafe(t *testing.T) {
 					Type:        service.AccountTypeAPIKey,
 					Status:      service.StatusActive,
 					Credentials: tc.credentials,
+					Extra:       tc.extra,
 				},
 			}
 			router := setupAvailableModelsRouter(svc)
