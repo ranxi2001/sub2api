@@ -202,7 +202,6 @@ export default {
       refresh: 'Refresh spending summary',
       stale: 'Showing the last successful snapshot; refresh pending.',
     },
-    customerWorkspace: 'Workspace & keys',
     customerTools: 'Connect & tools',
     customerAccount: 'Top-up & billing',
     customerSupport: 'Account & support',

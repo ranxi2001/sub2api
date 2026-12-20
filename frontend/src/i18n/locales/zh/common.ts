@@ -202,7 +202,6 @@ export default {
       refresh: '刷新消费摘要',
       stale: '保留上次成功结果，待刷新。',
     },
-    customerWorkspace: '工作台与密钥',
     customerTools: '接入与工具',
     customerAccount: '充值与账单',
     customerSupport: '账户与支持',
