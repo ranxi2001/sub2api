@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UserAutoCreditModal from '../UserAutoCreditModal.vue'
 import en from '@/i18n/locales/en/autoCredit'
 import zh from '@/i18n/locales/zh/autoCredit'
+import { formatDateTime } from '@/utils/format'
 import type { AutoCreditState } from '@/api/admin/autoCredit'
 import type { AdminUser } from '@/types'
 const mocks = vi.hoisted(() => ({ getAutoCredit: vi.fn(), saveAutoCredit: vi.fn(), settleAutoCredit: vi.fn(), role: 'admin' }))
@@ -52,6 +53,17 @@ describe('VIP auto credit', () => {
     await w.get('form').trigger('submit'); await flushPromises()
     expect(mocks.saveAutoCredit).toHaveBeenLastCalledWith(2, expect.objectContaining({ amount: '5.12345678' }))
     expect(w.emitted('success')).toBeTruthy()
+  })
+  it('renders entry timestamps in browser-local format instead of raw ISO strings', async () => {
+    const data = state()
+    data.entries = [{ ...data.entries[0]!, status: 'settled', created_at: '2026-12-21T01:37:22.750457+09:00', settled_at: '2026-12-21T01:38:01.786573+09:00', settled_by: 1 }]
+    mocks.getAutoCredit.mockResolvedValue(data)
+    const w = render('zh'); await flushPromises()
+    const text = w.get('article').text()
+    expect(text).not.toContain('2026-12-21T01:37:22.750457+09:00')
+    expect(text).not.toContain('2026-12-21T01:38:01.786573+09:00')
+    expect(text).toContain(formatDateTime('2026-12-21T01:37:22.750457+09:00'))
+    expect(text).toContain(formatDateTime('2026-12-21T01:38:01.786573+09:00'))
   })
   it('shows two decimals for whole-dollar settings and preserves cleared fields', async () => {
     mocks.getAutoCredit.mockResolvedValue({ ...state(), config: { ...state().config, threshold: '1000.00000000', amount: '5000.00000000', cap: '70000.00000000' } })
