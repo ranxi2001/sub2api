@@ -203,23 +203,74 @@ describe('Model Plaza group performance', () => {
 })
 
 describe('Model Plaza V2', () => {
-  it('gives each filter its own named scrollbar and keeps the other lists in place', async () => {
+  it('lists all groups first, without a nested scroll area, collapse control or rate filter', async () => {
+    const wrapper = render(Array.from({ length: 12 }, (_, i) => group(i + 1)))
+    const sidebar = wrapper.get('aside')
+    const groups = sidebar.get('section')
+    expect(sidebar.get('[data-filter]').attributes('data-filter')).toBe('group')
+    expect(groups.get('h3').text()).toBe('分组')
+    expect(groups.find('details, summary, [data-plaza-scroll], [role="scrollbar"]').exists()).toBe(false)
+    expect(sidebar.find('[data-filter="rate"]').exists()).toBe(false)
+    const buttons = groups.findAll('button[data-filter="group"]')
+    expect(buttons).toHaveLength(13)
+    expect(buttons[0].text()).toBe('全部')
+    await buttons[12].trigger('click')
+    expect(buttons[12].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-model-card]').text()).toContain('Group 12')
+    await buttons[0].trigger('click')
+    expect(buttons[0].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-model-card]').text()).toContain('Group 1')
+  })
+
+  it('shows the effective group rate once, including zero, independent of media prices and model counts', async () => {
+    const offers = [
+      { ...group(1, [model('img', 'image'), model('other')]), rate_multiplier: 0.65,
+        image_rate_independent: true, image_rate_multiplier: 3 },
+      { ...group(2, [model('vid', 'video')]), user_rate_multiplier: 0.25,
+        video_rate_independent: true, video_rate_multiplier: 7 },
+      { ...group(3), user_rate_multiplier: 0 }
+    ]
+    const wrapper = render(offers)
+    const labels = () => wrapper.findAll('[data-filter="group"]').map(b => b.text())
+    expect(labels()).toEqual(['全部', 'Group 3倍率0×', 'Group 2倍率0.25×', 'Group 1倍率0.65×'])
+    expect(wrapper.get('[data-filter="platform"]').text()).toBe('全部4')
+    expect(wrapper.get('[data-filter="billing"]').text()).toBe('全部4')
+    await wrapper.setProps({ entries: buildCatalog([offers[0]]) })
+    expect(labels()).toEqual(['全部', 'Group 1倍率0.65×'])
+  })
+
+  it('only brings a long result list back when it is completely above the visible area', async () => {
+    const wrapper = render([group(1), group(2)])
+    const results = wrapper.get<HTMLElement>('.scroll-mt-20').element
+    const scroll = vi.fn()
+    results.scrollIntoView = scroll
+    const buttons = wrapper.findAll('[data-filter="group"]')
+    results.getBoundingClientRect = () => new DOMRect(0, -500, 900, 1400)
+    await buttons[1].trigger('click')
+    expect(scroll).not.toHaveBeenCalled()
+    results.getBoundingClientRect = () => new DOMRect(0, -1600, 900, 1400)
+    await buttons[2].trigger('click')
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+  })
+
+  it('keeps separate scrollbars and model counts for platform and billing', async () => {
     const wrapper = render(Array.from({ length: 10 }, (_, i) => group(i + 1)))
     const sections = wrapper.findAll('aside details')
     const lists = sections.map(section => section.get<HTMLElement>('[data-plaza-scroll]'))
     const tracks = sections.map(section => section.get('[role="scrollbar"]'))
-    expect(tracks.map(track => track.attributes('aria-label'))).toEqual(['平台', '计费方式', '分组', '倍率'])
+    expect(tracks.map(track => track.attributes('aria-label'))).toEqual(['平台', '计费方式'])
+    expect(sections.map(section => section.get('button').text())).toEqual(['全部1', '全部1'])
     const ids = lists.map(list => list.element.id)
-    expect(new Set(ids).size).toBe(4)
+    expect(new Set(ids).size).toBe(2)
     expect(tracks.map(track => track.attributes('aria-controls'))).toEqual(ids)
     for (const list of lists) {
       Object.defineProperties(list.element, { clientHeight: { value: 120 }, scrollHeight: { value: 360 } })
       await list.trigger('scroll')
     }
-    await tracks[2].trigger('keydown', { key: 'PageDown' })
-    await lists[2].trigger('scroll')
-    expect(lists.map(list => list.element.scrollTop)).toEqual([0, 0, 120, 0])
-    expect(tracks.map(track => track.attributes('aria-valuenow'))).toEqual(['0', '0', '50', '0'])
+    await tracks[1].trigger('keydown', { key: 'PageDown' })
+    await lists[1].trigger('scroll')
+    expect(lists.map(list => list.element.scrollTop)).toEqual([0, 120])
+    expect(tracks.map(track => track.attributes('aria-valuenow'))).toEqual(['0', '50'])
   })
 
   it('keeps exact IDs and platforms separate, including in composite groups', () => {

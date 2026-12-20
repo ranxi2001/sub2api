@@ -154,5 +154,4 @@ export interface CatalogFilters {
   platform: string
   billing: string
   group: string
-  rate: string
 }
