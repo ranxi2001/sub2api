@@ -34,11 +34,22 @@ describe('customer sidebar summary card (compact v2)', () => {
     expect(wrapper.text()).not.toContain('摘要更新于')
     wrapper.unmount()
   })
-  it('appends the VIP auto-credit outstanding amount to the balance row when non-zero', async () => {
+  it('shows the VIP auto-credit outstanding amount on the same line as the balance when non-zero', async () => {
     fixture.autoCredit.mockResolvedValue({ enabled: true, outstanding: '5000', entries: [], has_more: false, next_before_id: 0 })
     const wrapper = mountCard()
     await flushPromises()
-    expect(wrapper.get('[data-testid="sidebar-outstanding"]').text()).toBe('（待付款：$5,000.00）')
+    const balance = wrapper.get('[data-testid="sidebar-balance"]')
+    const outstanding = wrapper.get('[data-testid="sidebar-outstanding"]')
+    expect(outstanding.text()).toBe('（待付款：$5,000.00）')
+    // Xi 2026-12-21 follow-up: no separate line — the suffix shares the
+    // balance amount container (one flex row) and is not a block element.
+    expect(outstanding.element.parentElement).toBe(balance.element.parentElement)
+    expect(outstanding.classes()).not.toContain('block')
+    // The balance itself is never compressed; the secondary suffix absorbs
+    // any shrinkage and ellipsizes instead of wrapping or overflowing.
+    expect(balance.classes()).toContain('shrink-0')
+    expect(outstanding.classes()).toContain('min-w-0')
+    expect(outstanding.classes()).toContain('truncate')
     wrapper.unmount()
   })
   it('hides the outstanding suffix when nothing is owed or the endpoint fails, and falls back to redeem when purchase is unavailable', async () => {

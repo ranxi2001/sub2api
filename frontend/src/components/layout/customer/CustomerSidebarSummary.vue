@@ -1,14 +1,14 @@
 <template>
-  <section class="mx-3 mb-3 shrink-0 rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-700 dark:bg-dark-800" data-testid="customer-sidebar-summary">
+  <section class="mx-3 mb-3 shrink-0 rounded-xl border border-gray-200 bg-white px-2.5 py-3 dark:border-dark-700 dark:bg-dark-800" data-testid="customer-sidebar-summary">
     <!-- Compact balance card styled after the New API console sidebar (Xi 2026-12-21):
-         balance (+ VIP auto-credit outstanding), today's usage, top-up / usage shortcuts.
-         No explanatory text, timestamps or refresh button by design. -->
+         balance (VIP auto-credit outstanding as a same-line suffix), today's usage,
+         top-up / usage shortcuts. No explanatory text, timestamps or refresh button. -->
     <dl class="space-y-2 text-sm">
-      <div class="flex items-start justify-between gap-2">
-        <dt class="pt-0.5 text-gray-500 dark:text-dark-300">{{ t('nav.customerSummary.balance') }}</dt>
-        <dd class="text-right">
-          <span class="block font-semibold tabular-nums text-gray-900 dark:text-white" data-testid="sidebar-balance">{{ money(authStore.user?.balance) }}</span>
-          <span v-if="outstanding !== null" class="block text-xs tabular-nums text-amber-600 dark:text-amber-400" data-testid="sidebar-outstanding">{{ t('nav.customerSummary.outstanding', { amount: money(outstanding) }) }}</span>
+      <div class="flex items-baseline justify-between gap-1">
+        <dt class="shrink-0 text-gray-500 dark:text-dark-300">{{ t('nav.customerSummary.balance') }}</dt>
+        <dd class="flex min-w-0 items-baseline justify-end gap-1">
+          <span class="shrink-0 whitespace-nowrap font-semibold tabular-nums text-gray-900 dark:text-white" data-testid="sidebar-balance">{{ money(authStore.user?.balance) }}</span>
+          <span v-if="outstanding !== null" class="min-w-0 truncate text-[11px] tabular-nums leading-4 tracking-tight text-amber-600 dark:text-amber-400" data-testid="sidebar-outstanding">{{ t('nav.customerSummary.outstanding', { amount: money(outstanding) }) }}</span>
         </dd>
       </div>
       <div class="flex items-baseline justify-between gap-2">
