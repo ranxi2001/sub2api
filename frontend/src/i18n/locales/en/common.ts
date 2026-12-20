@@ -193,14 +193,11 @@ export default {
   nav: {
     customerWorkspace: 'Workspace',
     customerSummary: {
-      title: 'Account summary',
       balance: 'Balance',
-      today: 'Today’s actual cost',
-      dayBoundary: 'Calendar day in server statistics timezone (zone not returned)',
-      updated: 'Summary updated {time}',
-      notLoaded: 'Summary not loaded',
-      refresh: 'Refresh spending summary',
-      stale: 'Showing the last successful snapshot; refresh pending.',
+      today: 'Used today',
+      outstanding: '(Outstanding: {amount})',
+      topUp: 'Top up',
+      usageButton: 'Usage',
     },
     customerTools: 'Connect & tools',
     customerAccount: 'Top-up & billing',
