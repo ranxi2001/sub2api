@@ -99,6 +99,53 @@ func TestObserverPreservesPayloadAndFinalOutcome(t *testing.T) {
 	require.False(t, result.Known)
 }
 
+type trickleReader struct {
+	r io.Reader
+	n int
+}
+
+func (t *trickleReader) Read(p []byte) (int, error) {
+	if len(p) > t.n {
+		p = p[:t.n]
+	}
+	return t.r.Read(p)
+}
+
+func TestObserverDoneSentinelTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, protocol string
+		stream, trickle      bool
+		want                 Outcome
+	}{
+		// Streams whose only terminator is [DONE] now complete successfully.
+		{"chat_done_only", "data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n", "chat", true, false, Outcome{true, false}},
+		{"responses_done_only", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\ndata: [DONE]\n\n", "responses", true, false, Outcome{true, false}},
+		{"messages_done_only", "data: {\"type\":\"message_start\"}\n\ndata: [DONE]\n\n", "messages", true, false, Outcome{true, false}},
+		{"gemini_done_only", "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]}}]}\n\ndata: [DONE]\n\n", "gemini", true, false, Outcome{true, false}},
+		{"chat_done_split_reads", "data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n", "chat", true, true, Outcome{true, false}},
+		// [DONE] does not rescue a stream that reported a failure event.
+		{"error_then_done", "data: {\"type\":\"error\",\"error\":{\"type\":\"upstream_error\"}}\n\ndata: [DONE]\n\n", "messages", true, false, Outcome{true, true}},
+		// No terminator at all still counts as a missing-terminal failure.
+		{"chat_no_terminator", "data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n", "chat", true, false, Outcome{true, true}},
+		// A non-stream body is never an SSE sentinel.
+		{"nonstream_done_body", "[DONE]", "chat", false, false, Outcome{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var outcomes []Outcome
+			src := io.Reader(strings.NewReader(tc.body))
+			if tc.trickle {
+				src = &trickleReader{r: src, n: 3}
+			}
+			b := ObserveBody(io.NopCloser(src), context.Background(), 200, tc.stream, tc.protocol, nil, func(o Outcome) { outcomes = append(outcomes, o) })
+			actual, err := io.ReadAll(b)
+			require.NoError(t, err)
+			require.NoError(t, b.Close())
+			require.Equal(t, tc.body, string(actual))
+			require.Equal(t, []Outcome{tc.want}, outcomes)
+		})
+	}
+}
+
 func TestSharedStorePrunesSelectedWindowBeforeCapacity(t *testing.T) {
 	srv := miniredis.RunT(t)
 	now := time.Now()
