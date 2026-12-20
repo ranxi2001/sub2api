@@ -125,7 +125,7 @@ function openDetails(entry: CatalogEntry, groupId?: number) {
   selected.value = entry
 }
 
-const pageSize = 24
+const pageSize = 21
 const page = ref(1)
 const defaults: CatalogFilters = { platform: '', group: '', billing: '' }
 const filters = ref({ ...defaults })

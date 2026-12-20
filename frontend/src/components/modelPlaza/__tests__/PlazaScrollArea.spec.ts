@@ -6,7 +6,7 @@ import PlazaScrollArea from '../PlazaScrollArea.vue'
 enableAutoUnmount(afterEach)
 afterEach(() => { vi.unstubAllGlobals() })
 
-async function render(slim = false) {
+async function render() {
   let measure!: () => void
   const observe = vi.fn()
   vi.stubGlobal('ResizeObserver', class {
@@ -14,7 +14,7 @@ async function render(slim = false) {
     observe = observe
     disconnect() {}
   })
-  const wrapper = mount(PlazaScrollArea, { attachTo: document.body, props: { label: 'Prices', slim } })
+  const wrapper = mount(PlazaScrollArea, { attachTo: document.body, props: { label: 'Prices' } })
   const viewport = wrapper.get<HTMLElement>('[data-plaza-scroll]')
   const track = wrapper.get<HTMLElement>('[role="scrollbar"]')
   const thumb = wrapper.get<HTMLElement>('[data-plaza-thumb]').element
@@ -55,8 +55,8 @@ describe('PlazaScrollArea', () => {
     expect(track.isVisible()).toBe(false)
   })
 
-  it('scrolls the filter under the pointer and hands the wheel back at its edges', async () => {
-    const { viewport, track, size, measure } = await render(true)
+  it('scrolls the detail pane when the pointer is over the rail and releases wheel events at its edges', async () => {
+    const { viewport, track, size, measure } = await render()
     function wheel(deltaY: number, ctrlKey = false) {
       const event = new WheelEvent('wheel', { deltaY, ctrlKey, cancelable: true })
       track.element.dispatchEvent(event)
@@ -73,7 +73,6 @@ describe('PlazaScrollArea', () => {
     measure()
     await nextTick()
     expect(track.isVisible()).toBe(false)
-    expect(viewport.attributes('tabindex')).toBeUndefined()
   })
 
   it('handles arrows, pages and boundaries without intercepting unrelated keys', async () => {

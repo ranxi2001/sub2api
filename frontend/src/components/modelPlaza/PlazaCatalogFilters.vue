@@ -14,15 +14,9 @@
         </button>
       </div>
     </section>
-    <details v-for="section in sections" :key="section.id" open class="group py-3 last:pb-0">
-      <summary class="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-gray-900 dark:text-dark-100">
-        {{ section.title }}
-        <Icon name="chevronDown" size="sm" class="-rotate-90 text-gray-400 transition group-open:rotate-0" />
-      </summary>
-      <PlazaScrollArea
-        slim :label="section.title" content-class="space-y-1"
-        class="mt-2" :class="section.id === 'billing' ? 'billing-options' : 'max-h-60'"
-      >
+    <section v-for="section in sections" :key="section.id" class="py-3 last:pb-0" :aria-label="section.title">
+      <h3 class="text-sm font-semibold text-gray-900 dark:text-dark-100">{{ section.title }}</h3>
+      <div class="mt-2 space-y-1">
         <button
           v-for="option in section.options" :key="option.id" type="button" class="filter-option"
           :aria-pressed="filters[section.id] === option.id"
@@ -36,19 +30,17 @@
           <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ option.label }}</span>
           <span class="text-xs tabular-nums opacity-75">{{ option.count }}</span>
         </button>
-      </PlazaScrollArea>
-    </details>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
-import PlazaScrollArea from './PlazaScrollArea.vue'
 import { billingLabels, offerMode, type CatalogEntry, type PlazaOffer, type CatalogFilters } from './plazaCatalog'
 
 const props = defineProps<{ entries: CatalogEntry[] }>()
@@ -109,12 +101,5 @@ const sections = computed(() => [
 <style scoped>
 .filter-option {
   @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-gray-600 transition hover:bg-gray-100 aria-pressed:bg-primary-50 aria-pressed:font-medium aria-pressed:text-primary-700 dark:text-dark-300 dark:hover:bg-dark-700 dark:aria-pressed:bg-primary-500/15 dark:aria-pressed:text-primary-300;
-}
-
-/* Four billing rows, including the larger touch targets on mobile. */
-.billing-options { max-height: 10rem; }
-@media (max-width: 639px), (pointer: coarse) {
-  .billing-options { max-height: 12rem; }
-  .billing-options button { min-height: 2.75rem; }
 }
 </style>
