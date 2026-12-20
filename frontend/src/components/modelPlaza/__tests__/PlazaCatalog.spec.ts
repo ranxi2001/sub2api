@@ -203,23 +203,78 @@ describe('Model Plaza group performance', () => {
 })
 
 describe('Model Plaza V2', () => {
-  it('gives each filter its own named scrollbar and keeps the other lists in place', async () => {
-    const wrapper = render(Array.from({ length: 10 }, (_, i) => group(i + 1)))
-    const sections = wrapper.findAll('aside details')
-    const lists = sections.map(section => section.get<HTMLElement>('[data-plaza-scroll]'))
-    const tracks = sections.map(section => section.get('[role="scrollbar"]'))
-    expect(tracks.map(track => track.attributes('aria-label'))).toEqual(['平台', '计费方式', '分组', '倍率'])
-    const ids = lists.map(list => list.element.id)
-    expect(new Set(ids).size).toBe(4)
-    expect(tracks.map(track => track.attributes('aria-controls'))).toEqual(ids)
-    for (const list of lists) {
-      Object.defineProperties(list.element, { clientHeight: { value: 120 }, scrollHeight: { value: 360 } })
-      await list.trigger('scroll')
-    }
-    await tracks[2].trigger('keydown', { key: 'PageDown' })
-    await lists[2].trigger('scroll')
-    expect(lists.map(list => list.element.scrollTop)).toEqual([0, 0, 120, 0])
-    expect(tracks.map(track => track.attributes('aria-valuenow'))).toEqual(['0', '0', '50', '0'])
+  it('lists all groups first, without a nested scroll area, collapse control or rate filter', async () => {
+    const wrapper = render(Array.from({ length: 12 }, (_, i) => group(i + 1)))
+    const sidebar = wrapper.get('aside')
+    const groups = sidebar.get('section')
+    expect(sidebar.get('[data-filter]').attributes('data-filter')).toBe('group')
+    expect(groups.get('h3').text()).toBe('分组')
+    expect(groups.find('details, summary, [data-plaza-scroll], [role="scrollbar"]').exists()).toBe(false)
+    expect(sidebar.find('[data-filter="rate"]').exists()).toBe(false)
+    const buttons = groups.findAll('button[data-filter="group"]')
+    expect(buttons).toHaveLength(13)
+    expect(buttons[0].text()).toBe('全部')
+    await buttons[12].trigger('click')
+    expect(buttons[12].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-model-card]').text()).toContain('Group 12')
+    await buttons[0].trigger('click')
+    expect(buttons[0].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-model-card]').text()).toContain('Group 1')
+  })
+
+  it('shows the effective group rate once, including zero, independent of media prices and model counts', async () => {
+    const offers = [
+      { ...group(1, [model('img', 'image'), model('other')]), rate_multiplier: 0.65,
+        image_rate_independent: true, image_rate_multiplier: 3 },
+      { ...group(2, [model('vid', 'video')]), user_rate_multiplier: 0.25,
+        video_rate_independent: true, video_rate_multiplier: 7 },
+      { ...group(3), user_rate_multiplier: 0 }
+    ]
+    const wrapper = render(offers)
+    const labels = () => wrapper.findAll('[data-filter="group"]').map(b => b.text())
+    expect(labels()).toEqual(['全部', 'Group 3倍率0×', 'Group 2倍率0.25×', 'Group 1倍率0.65×'])
+    expect(wrapper.get('[data-filter="platform"]').text()).toBe('全部4')
+    expect(wrapper.get('[data-filter="billing"]').text()).toBe('全部4')
+    await wrapper.setProps({ entries: buildCatalog([offers[0]]) })
+    expect(labels()).toEqual(['全部', 'Group 1倍率0.65×'])
+  })
+
+  it('only brings a long result list back when it is completely above the visible area', async () => {
+    const wrapper = render([group(1), group(2)])
+    const results = wrapper.get<HTMLElement>('.scroll-mt-20').element
+    const scroll = vi.fn()
+    results.scrollIntoView = scroll
+    const buttons = wrapper.findAll('[data-filter="group"]')
+    results.getBoundingClientRect = () => new DOMRect(0, -500, 900, 1400)
+    await buttons[1].trigger('click')
+    expect(scroll).not.toHaveBeenCalled()
+    results.getBoundingClientRect = () => new DOMRect(0, -1600, 900, 1400)
+    await buttons[2].trigger('click')
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+  })
+
+  it('fully expands all three filter lists and counts each model once per option', async () => {
+    const models = [
+      model('text'), model('image', 'image'), model('video', 'video'),
+      model('call', 'per_request'), model('other', 'token', 'gemini')
+    ]
+    const wrapper = render([group(1, models), group(2, models)])
+    const sidebar = wrapper.get('aside')
+    expect(sidebar.findAll('h3').map(h => h.text())).toEqual(['分组', '平台', '计费方式'])
+    expect(sidebar.find('details, summary, [data-plaza-scroll], [role="scrollbar"]').exists()).toBe(false)
+    const platforms = sidebar.findAll('[data-filter="platform"]')
+    const billing = sidebar.findAll('[data-filter="billing"]')
+    expect(platforms.map(b => b.text())).toEqual(['全部5', 'OpenAI4', 'Gemini1'])
+    expect(billing).toHaveLength(5)
+    expect(billing[0].text()).toBe('全部5')
+    expect(billing[1].text()).toContain('2')
+    await platforms[2].trigger('click')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    expect(wrapper.get('[data-model-card]').text()).toContain('other')
+    await platforms[0].trigger('click')
+    await billing[4].trigger('click')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    expect(wrapper.get('[data-model-card]').text()).toContain('call')
   })
 
   it('keeps exact IDs and platforms separate, including in composite groups', () => {
@@ -521,14 +576,37 @@ describe('Model Plaza V2', () => {
     expect(wrapper.text()).not.toContain('modelPlaza.')
   })
 
-  it('paginates model results and resets the page when searching', async () => {
-    const wrapper = render([group(1, Array.from({ length: 25 }, (_, i) => model('m-' + i)))])
-    expect(wrapper.findAll('[data-model-card]')).toHaveLength(24)
+  it.each(['grid', 'table'])('paginates 21 distinct models in %s and resets on search', async layout => {
+    const models = Array.from({ length: 43 }, (_, i) => model('m-' + i))
+    const wrapper = render([group(1, models), group(2, models)])
+    if (layout === 'table') await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    const items = () => wrapper.findAll(layout === 'table' ? 'tbody tr' : '[data-model-card]')
+    expect(wrapper.getComponent(Pagination).props('pageSize')).toBe(21)
+    expect(items()).toHaveLength(21)
+    expect(items()[20].text()).toContain('m-20')
     wrapper.get('.scroll-mt-20').element.scrollIntoView = vi.fn()
     wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('[data-model-card]').text()).toContain('m-24')
+    expect(items()).toHaveLength(21)
+    expect(items()[0].text()).toContain('m-21')
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 3)
+    await wrapper.vm.$nextTick()
+    expect(items()).toHaveLength(1)
+    expect(items()[0].text()).toContain('m-42')
     await wrapper.setProps({ search: 'm-0' })
-    expect(wrapper.get('[data-model-card]').text()).toContain('m-0')
+    expect(items()[0].text()).toContain('m-0')
+    expect(wrapper.findComponent(Pagination).exists()).toBe(false)
+  })
+
+  it('hides pagination at exactly 21 models and returns to page one when filtering', async () => {
+    const models = Array.from({ length: 21 }, (_, i) => model('a-' + i))
+    const wrapper = render([group(1, models), group(2, [model('b')])])
+    wrapper.get('.scroll-mt-20').element.scrollIntoView = vi.fn()
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    await wrapper.findAll('[data-filter="group"]')[1].trigger('click')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(21)
+    expect(wrapper.findComponent(Pagination).exists()).toBe(false)
   })
 })
