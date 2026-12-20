@@ -16,7 +16,7 @@
           :peak-start="group.peak_start"
           :peak-end="group.peak_end"
           :peak-rate-multiplier="group.peak_rate_multiplier"
-          always-show-rate
+          :show-rate="!statusOnly" always-show-rate
         />
         <span
           v-if="group.is_exclusive"
@@ -32,28 +32,28 @@
           {{ t('modelPlaza.badges.subscription') }}
         </span>
         <button
-          v-if="performanceEnabled" type="button" data-plaza-performance
-          :aria-expanded="showPerformance" :aria-label="t('modelPlaza.performance.open', { group: group.name })"
-          class="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-primary-500/20 px-2.5 py-1.5 text-xs font-medium text-primary-700 hover:bg-primary-50 aria-expanded:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-500/10 dark:aria-expanded:bg-primary-500/10"
+          v-if="statusOnly" type="button" data-plaza-performance
+          :aria-expanded="showPerformance"
+          class="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-500/10"
           @click="showPerformance = !showPerformance"
         >
-          <Icon name="trendingUp" size="sm" />
-          {{ t('modelPlaza.performance.title') }}
+          {{ t(showPerformance ? 'modelPlaza.performance.collapse' : 'modelPlaza.performance.expand') }}
+          <span class="sr-only">{{ group.name }}</span>
           <Icon :name="showPerformance ? 'chevronUp' : 'chevronDown'" size="xs" />
         </button>
       </div>
-      <p v-if="group.description" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+      <p v-if="!statusOnly && group.description" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
         {{ group.description }}
       </p>
       <p
-        v-if="peakNote"
+        v-if="!statusOnly && peakNote"
         class="mt-1.5 inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
       >
         <Icon name="clock" size="xs" class="h-3 w-3" />
         {{ peakNote }}
       </p>
       <p
-        v-if="longContextNote"
+        v-if="!statusOnly && longContextNote"
         class="mt-1.5 flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400"
       >
         <Icon name="infoCircle" size="xs" class="h-3 w-3" />
@@ -62,12 +62,12 @@
     </header>
 
     <PlazaPerformancePanel
-      v-if="performanceEnabled && showPerformance" :group-id="group.id"
+      v-if="statusOnly && showPerformance" :group-id="group.id"
       :model="group.models[0]"
     />
 
     <!-- 模型价格表:整行(含 hover 底色/分区底色)顶到卡片边缘,左右留白由表格首列/末列的 padding 提供 -->
-    <div>
+    <div v-if="!statusOnly">
       <PlazaModelPricingTable
         v-if="group.models.length > 0"
         :models="group.models"
@@ -94,7 +94,7 @@
 <script lang="ts">
 import { defineAsyncComponent } from 'vue'
 
-// All expanded groups share one lazy import when the drawer opens.
+// All expanded groups share one lazy import on first visit to the status tab.
 const PlazaPerformancePanel = defineAsyncComponent(() => import('./PlazaPerformancePanel.vue'))
 </script>
 
@@ -112,7 +112,7 @@ import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/
 import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{
-  performanceEnabled?: boolean
+  statusOnly?: boolean
   group: ModelPlazaGroup
   priceDisplay?: PlazaPriceDisplay
   tokenUnit?: '1K' | '1M'

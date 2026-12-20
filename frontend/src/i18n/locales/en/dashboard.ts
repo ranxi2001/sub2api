@@ -849,6 +849,8 @@ export default {
   modelPlaza: {
     performance: {
       title: 'Group status',
+      collapse: 'Collapse',
+      expand: 'Expand',
       open: 'View group status for {group}',
       group: 'Whole group',
       model: 'This model',
@@ -875,7 +877,7 @@ export default {
       cacheRead: 'Cache read',
       cacheWrite: 'Cache write',
       sitePrice: 'Site price',
-      explanation: '1 credit = {value} {currency}. Prices include the applicable group or personal rate. See details for time slots and tiers. Conversion does not change billing.',
+      explanation: '1 credit = {value} {currency}. Group prices include the applicable group or personal rate. See details for time slots and tiers. Conversion does not change billing.',
       unavailable: 'Conversion settings are unavailable. Prices are shown in credits.',
       overview: '{models} models across {groups} groups',
       search: 'Search models, platforms or groups',
@@ -896,7 +898,14 @@ export default {
       open: 'View group prices for {model}',
       compare: 'Compare groups',
       details: 'Price details',
-      offers: 'Group prices ({count})'
+      modelPrices: 'Model prices',
+      defaultPrice: 'Default price',
+      peakNote: 'Peak multiplier excluded ({window})',
+      imageTokenInput: 'Image input tokens',
+      imageTokenOutput: 'Image output tokens',
+      unscaled: 'Before multipliers',
+      defaultUnavailable: 'No global default price',
+      offers: 'Groups ({count})'
     },
     title: 'Model Plaza',
     description: 'Browse available models and pricing by group',

@@ -854,6 +854,8 @@ export default {
   modelPlaza: {
     performance: {
       title: '分组状态',
+      collapse: '收起',
+      expand: '展开',
       open: '查看 {group} 的分组状态',
       group: '整个分组',
       model: '当前模型',
@@ -880,7 +882,7 @@ export default {
       cacheRead: '读取缓存',
       cacheWrite: '写入缓存',
       sitePrice: '本站价格',
-      explanation: '1 额度 = {value} {currency}。展示价已计入适用的分组或专属倍率。分时和阶梯价格见详情，换算不改变实际扣费。',
+      explanation: '1 额度 = {value} {currency}。分组报价已计入适用的分组或专属倍率。分时和阶梯价格见详情，换算不改变实际扣费。',
       unavailable: '暂未取得换算配置，价格以站内额度显示。',
       overview: '共 {models} 个模型，覆盖 {groups} 个分组',
       search: '搜索模型名称、平台或分组',
@@ -901,7 +903,14 @@ export default {
       open: '查看 {model} 的分组价格',
       compare: '分组比价',
       details: '价格详情',
-      offers: '{count} 个分组的价格'
+      modelPrices: '模型价格',
+      defaultPrice: '默认价格',
+      peakNote: '所列价格未含高峰倍率（{window}）',
+      imageTokenInput: '图片输入 Token',
+      imageTokenOutput: '图片输出 Token',
+      unscaled: '未乘倍率',
+      defaultUnavailable: '暂无全局默认价',
+      offers: '{count} 个分组'
     },
     title: '模型广场',
     description: '按分组浏览可用模型与价格',

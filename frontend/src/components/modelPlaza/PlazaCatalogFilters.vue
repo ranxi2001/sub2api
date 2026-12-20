@@ -5,7 +5,10 @@
         {{ section.title }}
         <Icon name="chevronDown" size="sm" class="-rotate-90 text-gray-400 transition group-open:rotate-0" />
       </summary>
-      <div class="mt-2 max-h-60 space-y-1 overflow-y-auto">
+      <PlazaScrollArea
+        slim :label="section.title" content-class="space-y-1"
+        class="mt-2" :class="section.id === 'billing' ? 'billing-options' : 'max-h-60'"
+      >
         <button
           v-for="option in section.options" :key="option.id" type="button"
           :aria-pressed="filters[section.id] === option.id"
@@ -20,7 +23,7 @@
           <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ option.label }}</span>
           <span class="text-xs tabular-nums opacity-75">{{ option.count }}</span>
         </button>
-      </div>
+      </PlazaScrollArea>
     </details>
   </div>
 </template>
@@ -32,6 +35,7 @@ import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
+import PlazaScrollArea from './PlazaScrollArea.vue'
 import { billingLabels, offerMode, offerRate, type CatalogEntry, type PlazaOffer, type CatalogFilters } from './plazaCatalog'
 
 const props = defineProps<{ entries: CatalogEntry[] }>()
@@ -69,3 +73,12 @@ const sections = computed(() => [
   section('rate', t('modelPlaza.filters.rateLabel'), offer => [String(offerRate(offer)), `${offerRate(offer)}×`])
 ])
 </script>
+
+<style scoped>
+/* Four billing rows, including the larger touch targets on mobile. */
+.billing-options { max-height: 10rem; }
+@media (max-width: 639px), (pointer: coarse) {
+  .billing-options { max-height: 12rem; }
+  .billing-options button { min-height: 2.75rem; }
+}
+</style>

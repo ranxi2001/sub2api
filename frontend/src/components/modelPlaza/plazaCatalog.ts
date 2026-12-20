@@ -115,9 +115,16 @@ export interface CatalogPrice {
 export function summarizeOffer(
   offer: PlazaOffer, scale: number, display?: PlazaPriceDisplay, tierIndex = 0, period?: PlazaTimePricingPeriod
 ): CatalogPrice[] {
-  const { pricing } = offer.model
-  if (!pricing || offerMode(offer) === 'unknown') return []
-  const rate = offerRate(offer) * (period?.multiplier ?? 1)
+  if (offerMode(offer) === 'unknown') return []
+  return summarizePricing(offer.model, offerRate(offer) * (period?.multiplier ?? 1), scale, display, tierIndex)
+}
+
+// The default card uses the same units and formatting, with a rate of one.
+export function summarizePricing(
+  model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay, tierIndex = 0
+): CatalogPrice[] {
+  const { pricing } = model
+  if (!pricing) return []
   const unit = pricing.billing_mode === 'token' ? scale : 1
   const line = (price: number | null | undefined, qualifier?: string) =>
     price == null || !Number.isFinite(price) ? [] : [{
@@ -132,12 +139,12 @@ export function summarizeOffer(
     return lines.length ? [{ label: 'modelPlaza.catalog.standard', lines, suffix: 'modelPlaza.table.' + label }] : []
   }
 
-  const tiers = tokenIntervals(offer.model)
+  const tiers = tokenIntervals(model)
   const row = tiers[tierIndex] ?? tiers[0] ?? pricing
   const prices = tokenPriceColumns.map(({ label, field }) => ({
     label,
     lines: field === 'cache_write_price'
-      ? catalogCacheWrites(offer.model.platform, row).flatMap(write => line(write.price, write.duration))
+      ? catalogCacheWrites(model.platform, row).flatMap(write => line(write.price, write.duration))
       : line(row[field])
   }))
   return prices.some(price => price.lines.length) ? prices : []

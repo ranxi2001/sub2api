@@ -71,10 +71,12 @@ type modelPlazaTimePricing struct {
 
 // modelPlazaModel 广场模型条目：实收口径展示定价（白名单形态）+ 官方参考价。
 type modelPlazaModel struct {
-	Name            string                     `json:"name"`
-	Platform        string                     `json:"platform"`
-	Pricing         *userSupportedModelPricing `json:"pricing"`
-	OfficialPricing *modelPlazaOfficialPricing `json:"official_pricing"`
+	Name                    string                     `json:"name"`
+	Platform                string                     `json:"platform"`
+	Pricing                 *userSupportedModelPricing `json:"pricing"`
+	OfficialPricing         *modelPlazaOfficialPricing `json:"official_pricing"`
+	DefaultPricing          *userSupportedModelPricing `json:"default_pricing,omitempty"`
+	DefaultLongContextBasis string                     `json:"default_long_context_basis,omitempty"`
 	// LongContextBasis 多档时的计价基准："whole_request"（整单按档）| "marginal"（仅超出部分）。
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
@@ -146,6 +148,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	var restrictPublicGroups bool
 	var userRates map[int64]float64
 	var agentRates map[int64]float64
+	showDefaults := rt.Mode == service.ModelPlazaModeV2
 	var deniedModels map[int64][]string
 	if authed {
 		allowedGroups, restrictPublicGroups, err = h.apiKeyService.GetUserGroupVisibility(c.Request.Context(), subject.UserID)
@@ -170,10 +173,14 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 			// 广场只做展示，真正的准入在网关；拿不到时照常展示，不影响请求时的拒绝。
 			slog.Warn("model_plaza_user_denied_models_failed", "error", err, "user_id", subject.UserID)
 			deniedModels = nil
+			showDefaults = false
 		}
 	}
 
 	visible := filterPlazaVisibleGroups(groups, allowedGroups, restrictPublicGroups)
+	if showDefaults {
+		h.plazaService.FillVisibleDefaultPricing(c.Request.Context(), visible, deniedModels)
+	}
 
 	// 追加语言缓存维度，保留 CORS 的 Vary: Origin 和用户模型限制。
 	c.Writer.Header().Add("Vary", "Accept-Language")
@@ -245,12 +252,14 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64, de
 			continue
 		}
 		models = append(models, modelPlazaModel{
-			Name:             m.Name,
-			Platform:         m.Platform,
-			Pricing:          toUserPricing(m.Pricing),
-			OfficialPricing:  toModelPlazaOfficialPricing(m.OfficialPricing),
-			LongContextBasis: string(m.LongContextBasis),
-			TimePricing:      toModelPlazaTimePricing(m.TimePricing),
+			Name:                    m.Name,
+			Platform:                m.Platform,
+			Pricing:                 toUserPricing(m.Pricing),
+			DefaultPricing:          toUserPricing(m.DefaultPricing),
+			DefaultLongContextBasis: string(m.DefaultLongContextBasis),
+			OfficialPricing:         toModelPlazaOfficialPricing(m.OfficialPricing),
+			LongContextBasis:        string(m.LongContextBasis),
+			TimePricing:             toModelPlazaTimePricing(m.TimePricing),
 		})
 	}
 	dto := modelPlazaGroup{

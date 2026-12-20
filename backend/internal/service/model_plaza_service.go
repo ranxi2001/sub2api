@@ -31,6 +31,9 @@ type PlazaModel struct {
 	Platform        string
 	Pricing         *ChannelModelPricing
 	OfficialPricing *PlazaOfficialPricing
+	// V2 public defaults are independent of the group quote and its billing model.
+	DefaultPricing          *ChannelModelPricing
+	DefaultLongContextBasis ContextPricingBasis
 	// LongContextBasis 多档时的计价基准（整单 / 仅超出部分），单档为空。
 	LongContextBasis ContextPricingBasis
 	// TimePricing 计费会生效的分时倍率时段；无分时为 nil。

@@ -66,21 +66,12 @@
 
     <BaseDialog
       :show="!!selected" :title="selected?.name ?? ''" placement="right" width="extra-wide"
-      close-on-click-outside content-class="[overflow-wrap:anywhere]" @close="selected = null"
+      close-on-click-outside content-class="[overflow-wrap:anywhere]" body-class="flex min-h-0 flex-col !overflow-hidden !p-0" @close="selected = null"
     >
-      <div v-if="selected" class="space-y-4">
-        <div class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-dark-200">
-          <PlatformIcon :platform="selected.platform as GroupPlatform" :class="platformTextClass(selected.platform)" size="lg" />
-          {{ platformLabel(selected.platform) }}
-          <span class="text-gray-400">·</span>
-          {{ t('modelPlaza.catalog.offers', { count: selected.offers.length }) }}
-        </div>
-        <PlazaGroupSection
-          v-for="{ group, model } in selectedOffers" :key="group.id"
-          :performance-enabled="performanceEnabled"
-          :group="{ ...group, models: [model] }" :price-display="priceDisplay" :token-unit="unit" site-prices-only
-        />
-      </div>
+      <PlazaModelDetails
+        v-if="selected" :key="selected.key" :entry="selected" :initial-group="focusGroup"
+        :performance-enabled="performanceEnabled" :price-display="priceDisplay" :token-unit="unit"
+      />
     </BaseDialog>
   </div>
 </template>
@@ -91,14 +82,12 @@ import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
-import type { GroupPlatform } from '@/types'
-import { platformLabel, platformTextClass } from '@/utils/platformColors'
+import { platformLabel } from '@/utils/platformColors'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import PlazaCatalogFilters from './PlazaCatalogFilters.vue'
 import PlazaCatalogResults from './PlazaCatalogResults.vue'
-import PlazaGroupSection from './PlazaGroupSection.vue'
+import PlazaModelDetails from './PlazaModelDetails.vue'
 import { offerMode, offerRate, type CatalogEntry, type CatalogFilters } from './plazaCatalog'
 
 const props = defineProps<{ entries: CatalogEntry[]; priceDisplay?: PlazaPriceDisplay; performanceEnabled?: boolean }>()
@@ -113,12 +102,6 @@ const showFilters = ref(false)
 const sort = ref('default')
 const selected = shallowRef<CatalogEntry | null>(null)
 const focusGroup = ref<number>()
-const selectedOffers = computed(() => {
-  const offers = selected.value?.offers ?? []
-  if (focusGroup.value == null) return offers
-  // Direct group clicks open that group first, without changing price selection or filters.
-  return [...offers].sort((a, b) => Number(b.group.id === focusGroup.value) - Number(a.group.id === focusGroup.value))
-})
 
 function openDetails(entry: CatalogEntry, groupId?: number) {
   focusGroup.value = groupId
