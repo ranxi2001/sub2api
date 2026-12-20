@@ -203,6 +203,25 @@ describe('Model Plaza group performance', () => {
 })
 
 describe('Model Plaza V2', () => {
+  it('gives each filter its own named scrollbar and keeps the other lists in place', async () => {
+    const wrapper = render(Array.from({ length: 10 }, (_, i) => group(i + 1)))
+    const sections = wrapper.findAll('aside details')
+    const lists = sections.map(section => section.get<HTMLElement>('[data-plaza-scroll]'))
+    const tracks = sections.map(section => section.get('[role="scrollbar"]'))
+    expect(tracks.map(track => track.attributes('aria-label'))).toEqual(['平台', '计费方式', '分组', '倍率'])
+    const ids = lists.map(list => list.element.id)
+    expect(new Set(ids).size).toBe(4)
+    expect(tracks.map(track => track.attributes('aria-controls'))).toEqual(ids)
+    for (const list of lists) {
+      Object.defineProperties(list.element, { clientHeight: { value: 120 }, scrollHeight: { value: 360 } })
+      await list.trigger('scroll')
+    }
+    await tracks[2].trigger('keydown', { key: 'PageDown' })
+    await lists[2].trigger('scroll')
+    expect(lists.map(list => list.element.scrollTop)).toEqual([0, 0, 120, 0])
+    expect(tracks.map(track => track.attributes('aria-valuenow'))).toEqual(['0', '0', '50', '0'])
+  })
+
   it('keeps exact IDs and platforms separate, including in composite groups', () => {
     const entries = buildCatalog([group(1, [model(), model('DEMO'), model('demo', 'token', 'gemini')]), group(2)])
     expect(entries.map(e => [e.platform, e.name, e.offers.length])).toEqual([

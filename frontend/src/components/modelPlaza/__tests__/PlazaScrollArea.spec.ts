@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import PlazaDetailScroll from '../PlazaDetailScroll.vue'
+import PlazaScrollArea from '../PlazaScrollArea.vue'
 
 enableAutoUnmount(afterEach)
 afterEach(() => { vi.unstubAllGlobals() })
 
-async function render() {
+async function render(slim = false) {
   let measure!: () => void
   const observe = vi.fn()
   vi.stubGlobal('ResizeObserver', class {
@@ -14,7 +14,7 @@ async function render() {
     observe = observe
     disconnect() {}
   })
-  const wrapper = mount(PlazaDetailScroll, { attachTo: document.body, props: { label: 'Prices' } })
+  const wrapper = mount(PlazaScrollArea, { attachTo: document.body, props: { label: 'Prices', slim } })
   const viewport = wrapper.get<HTMLElement>('[data-plaza-scroll]')
   const track = wrapper.get<HTMLElement>('[role="scrollbar"]')
   const thumb = wrapper.get<HTMLElement>('[data-plaza-thumb]').element
@@ -31,7 +31,7 @@ async function render() {
   return { viewport, track, thumb, size, measure, observe }
 }
 
-describe('PlazaDetailScroll', () => {
+describe('PlazaScrollArea', () => {
   it('shows the scrollbar before interaction and tracks content, viewport and scroll changes', async () => {
     const { viewport, track, thumb, size, measure, observe } = await render()
     expect(observe).toHaveBeenCalledWith(viewport.element)
@@ -53,6 +53,27 @@ describe('PlazaDetailScroll', () => {
     measure()
     await nextTick()
     expect(track.isVisible()).toBe(false)
+  })
+
+  it('scrolls the filter under the pointer and hands the wheel back at its edges', async () => {
+    const { viewport, track, size, measure } = await render(true)
+    function wheel(deltaY: number, ctrlKey = false) {
+      const event = new WheelEvent('wheel', { deltaY, ctrlKey, cancelable: true })
+      track.element.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(viewport.attributes('tabindex')).toBe('0')
+    expect(wheel(-40)).toBe(false)
+    expect(wheel(40, true)).toBe(false)
+    expect(wheel(40)).toBe(true)
+    expect(viewport.element.scrollTop).toBe(40)
+    viewport.element.scrollTop = size.content - size.height
+    expect(wheel(40)).toBe(false)
+    size.content = size.height
+    measure()
+    await nextTick()
+    expect(track.isVisible()).toBe(false)
+    expect(viewport.attributes('tabindex')).toBeUndefined()
   })
 
   it('handles arrows, pages and boundaries without intercepting unrelated keys', async () => {

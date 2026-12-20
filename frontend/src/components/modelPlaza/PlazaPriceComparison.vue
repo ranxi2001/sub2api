@@ -1,6 +1,6 @@
 <template>
   <div class="comparison h-full min-h-0 text-sm text-gray-900 dark:text-dark-50" :class="{ tiered }">
-    <PlazaDetailScroll compact :label="t('modelPlaza.catalog.modelPrices')">
+    <PlazaScrollArea :label="t('modelPlaza.catalog.modelPrices')">
       <div class="pinned z-10 flow-root bg-white dark:bg-dark-800">
         <section data-plaza-default :class="{ 'has-base': base }" class="my-4 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/[0.07]">
           <div class="base-title flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -79,7 +79,7 @@
           </div>
         </div>
       </article>
-    </PlazaDetailScroll>
+    </PlazaScrollArea>
   </div>
 </template>
 
@@ -90,7 +90,7 @@ import type { PlazaModel } from '@/api/modelPlaza'
 import { useAppStore } from '@/stores/app'
 import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
-import PlazaDetailScroll from './PlazaDetailScroll.vue'
+import PlazaScrollArea from './PlazaScrollArea.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
 import {
   offerMode, offerRate, plazaClock, summarizePricing, tierLabel,

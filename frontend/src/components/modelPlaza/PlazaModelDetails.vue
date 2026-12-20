@@ -35,12 +35,12 @@
         v-if="tab === 'prices' && (active === tab || visitedBoth)"
         :offers="offers" :price-display="priceDisplay" :token-unit="tokenUnit"
       />
-      <PlazaDetailScroll v-else-if="tab === 'status' && (active === tab || visitedBoth)" :label="label(tab)">
+      <PlazaScrollArea v-else-if="tab === 'status' && (active === tab || visitedBoth)" :label="label(tab)" content-class="space-y-4 py-4">
         <PlazaGroupSection
           v-for="{ group, model } in offers" :key="group.id"
           status-only :group="{ ...group, models: [model] }"
         />
-      </PlazaDetailScroll>
+      </PlazaScrollArea>
     </div>
   </div>
 </template>
@@ -54,7 +54,7 @@ import type { GroupPlatform } from '@/types'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import type { CatalogEntry } from './plazaCatalog'
-import PlazaDetailScroll from './PlazaDetailScroll.vue'
+import PlazaScrollArea from './PlazaScrollArea.vue'
 import PlazaPriceComparison from './PlazaPriceComparison.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 
