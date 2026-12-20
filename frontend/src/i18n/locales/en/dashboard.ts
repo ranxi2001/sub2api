@@ -901,7 +901,8 @@ export default {
       modelPrices: 'Model prices',
       defaultPrice: 'Default price',
       peakNote: 'Peak multiplier excluded ({window})',
-      textTokenNote: 'Input and output prices are for text tokens. Image tokens are priced separately.',
+      imageTokenInput: 'Image input tokens',
+      imageTokenOutput: 'Image output tokens',
       unscaled: 'Before multipliers',
       defaultUnavailable: 'No global default price',
       offers: 'Groups ({count})'

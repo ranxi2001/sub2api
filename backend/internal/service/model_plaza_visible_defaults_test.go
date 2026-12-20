@@ -105,3 +105,35 @@ func TestPlazaV2DefaultPricingMediaAndMissingDependencies(t *testing.T) {
 		require.Equal(t, svc.billingService.getDefaultVideoPrice("grok-imagine-video-1.5", tier.TierLabel), *tier.PerRequestPrice)
 	}
 }
+
+func TestPlazaV2DefaultPricingPinsIdentifiedModel(t *testing.T) {
+	catalog := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
+		"claude-sonnet-4-6": {InputCostPerToken: 99e-6, OutputCostPerToken: 100e-6},
+		"image-only":        {InputCostPerImageToken: 8e-6, OutputCostPerImageToken: 30e-6},
+	})
+	svc := newPlazaServiceWithBilling(nil, nil, nil, catalog)
+	groups := []PlazaGroup{{ID: 1, Models: []PlazaModel{
+		{Name: "claude-sonnet-4", Platform: PlatformAnthropic},
+		{Name: "claude-sonnet-4-6", Platform: PlatformAnthropic},
+		{Name: "GLM-5.4", Platform: "zhipu"},
+		{Name: "image-only", Platform: PlatformOpenAI},
+		{Name: "claude-sonnet-4:latest", Platform: PlatformAnthropic},
+	}}}
+	svc.FillVisibleDefaultPricing(t.Context(), groups, nil)
+	models := plazaModelsByName(groups[0].Models)
+	for id, want := range map[string][2]float64{
+		"claude-sonnet-4":        {3, 15},
+		"claude-sonnet-4:latest": {3, 15},
+		"claude-sonnet-4-6":      {99, 100},
+		"GLM-5.4":                {8, 28},
+	} {
+		p := models[id].DefaultPricing
+		require.NotNil(t, p, id)
+		require.InDelta(t, want[0]*1e-6, *p.InputPrice, 1e-15, id)
+		require.InDelta(t, want[1]*1e-6, *p.OutputPrice, 1e-15, id)
+	}
+	p := models["image-only"].DefaultPricing
+	require.NotNil(t, p)
+	require.InDelta(t, 8e-6, *p.ImageInputPrice, 1e-15)
+	require.InDelta(t, 30e-6, *p.ImageOutputPrice, 1e-15)
+}

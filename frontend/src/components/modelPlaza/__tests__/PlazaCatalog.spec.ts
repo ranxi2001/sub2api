@@ -421,6 +421,57 @@ describe('Model Plaza V2', () => {
     expect(wrapper.get('[role=dialog] [data-plaza-offer]').text()).toContain('$2.00')
   })
 
+  it.each([
+    ['1M', '¥35.00', '¥14.00', '¥7.00'],
+    ['1K', '¥0.035', '¥0.014', '¥0.007']
+  ])('displays image-only token rates in %s with personal and time adjustments but an unscaled default', async (unit, base, standard, offPeak) => {
+    const m = model()
+    m.pricing = {
+      ...m.pricing!, input_price: null, output_price: null, cache_read_price: null,
+      image_input_price: 0, image_output_price: 8e-6
+    }
+    m.default_pricing = { ...m.pricing, image_input_price: null, image_output_price: 10e-6 }
+    m.time_pricing = { timezone: 'Asia/Shanghai', periods: [
+      { start_time: '00:00', end_time: '08:00', multiplier: 0.5 }
+    ] }
+    const wrapper = render([{
+      ...group(2, [m]), user_rate_multiplier: 0.5, image_rate_independent: true, image_rate_multiplier: 3
+    }])
+    await wrapper.setProps({ priceDisplay: {
+      usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_unit_value: 0.5, customer_currency: 'CNY' }
+    } })
+    await wrapper.findAll('button').find(b => b.text() === unit)!.trigger('click')
+    await wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
+    const dialog = wrapper.get('[role=dialog]')
+    expect(dialog.text()).not.toContain(zh.modelPlaza.catalog.defaultUnavailable)
+    expect(dialog.text()).not.toContain(zh.modelPlaza.detail.noPricing)
+    const defaults = dialog.get('[data-plaza-default]')
+    expect(defaults.findAll('dt').map(cell => cell.text())).toEqual(['图片输出 Token'])
+    expect(defaults.get('dd').text()).toBe(base)
+    const offer = dialog.get('[data-plaza-offer]')
+    expect(offer.findAll('dt').map(cell => cell.text())).toEqual([
+      '图片输入 Token', '图片输出 Token', '图片输入 Token', '图片输出 Token'
+    ])
+    expect(offer.findAll('dd').map(cell => cell.text())).toEqual(['¥0.00', standard, '¥0.00', offPeak])
+  })
+
+  it('keeps mixed token rates separate from per-image and per-second charges', async () => {
+    const mixed = model()
+    mixed.pricing!.image_output_price = 16e-6
+    const perImage = model('demo', 'image')
+    const perSecond = model('demo', 'video')
+    for (const media of [perImage, perSecond]) media.pricing!.image_output_price = 99e-6
+    const wrapper = render([group(1, [mixed]), group(2, [perImage]), group(3, [perSecond])], 'en')
+    await wrapper.get('[data-model-card] button[aria-label^="View"]').trigger('click')
+    const [text, image, video] = wrapper.findAll('[data-plaza-offer]')
+    expect(text.text()).toContain('$4.00')
+    expect(text.text()).toContain('Image output tokens')
+    expect(text.text()).toContain('$16.00')
+    expect(image.get('dd').text()).toContain('$0.60')
+    expect(video.get('dd').text()).toContain('$0.90')
+    for (const row of [image, video]) expect(row.findAll('dd')).toHaveLength(1)
+  })
+
   it('does not substitute official data for the site default or group prices', async () => {
     const m = model()
     m.official_pricing = { input_price: 123e-6, output_price: 456e-6, cache_write_price: null, cache_read_price: null }

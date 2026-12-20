@@ -18,13 +18,12 @@
               <span v-if="base.marginal" :title="t('modelPlaza.table.tierHintMarginal')">{{ t('modelPlaza.table.marginalBadge') }}</span>
             </label>
             <dl class="amounts min-w-0 flex-1">
-              <div v-for="price in base.prices" :key="price.label" :class="{ 'col-span-full': price.suffix }">
+              <div v-for="price in base.prices" :key="price.label" :class="{ 'col-span-full': price.suffix, 'image-token': price.imageToken }">
                 <dt class="muted">{{ t(price.label) }}</dt>
                 <dd class="mt-0.5"><PlazaPriceLines :price="price" /></dd>
               </div>
             </dl>
           </div>
-          <p v-if="hasImageTokens" class="muted col-span-full mt-1">{{ t('modelPlaza.catalog.textTokenNote') }}</p>
         </section>
         <div aria-hidden="true" class="heading offer muted rounded-lg bg-gray-100 py-2 font-medium dark:bg-dark-900/60">
           <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
@@ -69,7 +68,7 @@
               <template v-for="(tier, i) in period.tiers" :key="i">
                 <span v-if="tiered" class="context muted" :title="row.hint">{{ tier.label || '—' }}</span>
                 <dl class="amounts">
-                  <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix }">
+                  <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix, 'image-token': price.imageToken }">
                     <dt class="muted">{{ t(price.label) }}</dt>
                     <dd><PlazaPriceLines :price="price" /></dd>
                   </div>
@@ -87,14 +86,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { PlazaModel } from '@/api/modelPlaza'
 import { useAppStore } from '@/stores/app'
 import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import PlazaDetailScroll from './PlazaDetailScroll.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
 import {
-  offerMode, offerRate, plazaClock, summarizeOffer, summarizePricing, tierLabel,
-  tokenIntervals, tokenPriceColumns, type PlazaOffer
+  offerMode, offerRate, plazaClock, summarizePricing, tierLabel,
+  tokenIntervals, tokenPriceColumns, type CatalogPrice, type PlazaOffer
 } from './plazaCatalog'
 
 const props = defineProps<{ offers: PlazaOffer[]; priceDisplay?: PlazaPriceDisplay; tokenUnit: '1K' | '1M' }>()
@@ -103,20 +103,35 @@ const appStore = useAppStore()
 const scale = computed(() => props.tokenUnit === '1K' ? 1_000 : 1_000_000)
 const currency = computed(() => props.priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits'))
 const tierIndex = ref(0)
+
+// Image token prices are per token, even when the same model can also be billed per image.
+function detailPrices(model: PlazaModel, rate: number, index: number) {
+  const prices: (CatalogPrice & { imageToken?: boolean })[] =
+    summarizePricing(model, rate, scale.value, props.priceDisplay, index)
+  const pricing = model.pricing
+  if (pricing?.billing_mode !== 'token') return prices
+  for (const [label, value] of [
+    ['modelPlaza.catalog.imageTokenInput', pricing.image_input_price],
+    ['modelPlaza.catalog.imageTokenOutput', pricing.image_output_price]
+  ] as const) {
+    if (value == null || !Number.isFinite(value)) continue
+    prices.push({ label, imageToken: true, lines: [
+      { value: formatPlazaPrice(value * rate, scale.value, 'credit', props.priceDisplay) }
+    ] })
+  }
+  return prices
+}
+
 const base = computed(() => {
   const model = props.offers.find(o => o.model.default_pricing)?.model
   if (!model?.default_pricing) return null
   const unscaled = { ...model, pricing: model.default_pricing }
   const tiers = unscaled.pricing.billing_mode === 'token' ? tokenIntervals(unscaled).map(tierLabel) : []
-  const prices = summarizePricing(unscaled, 1, scale.value, props.priceDisplay, tierIndex.value)
+  const prices = detailPrices(unscaled, 1, tierIndex.value)
   return prices.length ? { tiers, prices, marginal: model.default_long_context_basis === 'marginal' } : null
 })
 
 const hasTokens = computed(() => props.offers.some(o => offerMode(o) === 'token' || o.model.default_pricing?.billing_mode === 'token'))
-const hasImageTokens = computed(() => props.offers.some(({ model }) =>
-  [model.pricing, model.default_pricing].some(price => price?.billing_mode === 'token' &&
-    (price.image_input_price != null || price.image_output_price != null))
-))
 const tiered = computed(() => props.offers.some(o => offerMode(o) === 'token' && o.model.pricing?.intervals?.length))
 const rows = computed(() => props.offers.map(offer => {
   const { group, model } = offer
@@ -125,15 +140,18 @@ const rows = computed(() => props.offers.map(offer => {
   const tiers = token ? tokenIntervals(model).map(tierLabel) : []
   const rate = offerRate(offer)
   const schedule = token ? model.time_pricing : undefined
-  const periods = [undefined, ...(schedule?.periods ?? [])].map(period => ({
-    label: period
-      ? t('modelPlaza.catalog.timeRange', { start: plazaClock(period.start_time), end: plazaClock(period.end_time) })
-      : schedule?.periods.length ? t('modelPlaza.catalog.normal') : '',
-    rate: Number((rate * (period?.multiplier ?? 1)).toPrecision(12)),
-    tiers: (tiers.length ? tiers : ['']).map((label, index) => ({
-      label, prices: summarizeOffer(offer, scale.value, props.priceDisplay, index, period)
-    }))
-  }))
+  const periods = [undefined, ...(schedule?.periods ?? [])].map(period => {
+    const periodRate = rate * (period?.multiplier ?? 1)
+    return {
+      label: period
+        ? t('modelPlaza.catalog.timeRange', { start: plazaClock(period.start_time), end: plazaClock(period.end_time) })
+        : schedule?.periods.length ? t('modelPlaza.catalog.normal') : '',
+      rate: Number(periodRate.toPrecision(12)),
+      tiers: (tiers.length ? tiers : ['']).map((label, index) => ({
+        label, prices: mode === 'unknown' ? [] : detailPrices(model, periodRate, index)
+      }))
+    }
+  })
   const notes: string[] = []
   const minimum = model.pricing?.image_minimum_charge
   if (minimum != null && minimum > 0) {
@@ -174,6 +192,7 @@ const rows = computed(() => props.offers.map(offer => {
 .tiered .quote { grid-template-columns: 12% 11% minmax(0, 1fr); }
 .amounts { grid-column: -2 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.55fr); }
 .context { grid-column: 2; }
+.image-token { grid-column: span 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; }
 @media (min-width: 768px) {
   .has-base { display: grid; grid-template-columns: 22% minmax(0, 1fr); gap: .75rem; align-items: center; }
   .has-base .base-title .ml-auto { margin-left: 0; flex-basis: 100%; }
@@ -181,7 +200,7 @@ const rows = computed(() => props.offers.map(offer => {
   .tiered .base-body { grid-template-columns: 12% 11% minmax(0, 1fr); }
   .base-body label { grid-column: 1 / -2; }
   .base-body .amounts { align-items: start; }
-  article dt { @apply sr-only; }
+  article .amounts > :not(.image-token) > dt { @apply sr-only; }
   .rate { grid-row: 1 / span var(--tier-count); }
 }
 @media (max-width: 767px) {
@@ -194,6 +213,7 @@ const rows = computed(() => props.offers.map(offer => {
   [data-plaza-default] { margin-block: .625rem; padding: .625rem .75rem; }
 }
 @media (max-width: 575px) {
+  .image-token { grid-column: auto; display: block; }
   .amounts { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: .375rem .5rem; }
 }
 </style>

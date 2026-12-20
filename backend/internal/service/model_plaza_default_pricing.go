@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
@@ -41,12 +43,28 @@ func plazaImageAllowed(g *Group, requested, billing plazaModelKey) bool {
 // overrides, account availability, personal rates or computed context tiers here.
 type plazaDefaultPrices map[string]*ChannelModelPricing
 
+// Hosted upstreams do not bill a Claude alias at the public Claude price.
+func plazaHostedClaudeAlias(key plazaModelKey) bool {
+	return (IsCNProvider(key.platform) || IsOpenCodeGo(key.platform) || IsOllamaCloud(key.platform)) &&
+		strings.Contains(strings.ToLower(key.name), "claude")
+}
+
 func (s *ModelPlazaService) plazaDefaultPrice(g *Group, key plazaModelKey, memo plazaDefaultPrices) *ChannelModelPricing {
-	// Hosted upstreams do not bill a Claude alias at the public Claude price.
-	if (IsCNProvider(key.platform) || IsOpenCodeGo(key.platform) || IsOllamaCloud(key.platform)) &&
-		strings.Contains(strings.ToLower(key.name), "claude") {
+	if plazaHostedClaudeAlias(key) {
 		return nil
 	}
+	if video := s.plazaVideoDefault(g, key); video != nil {
+		return video
+	}
+	if price, found := memo[key.name]; found {
+		return price
+	}
+	price := s.lookupPlazaDefaultPrice(key.name)
+	memo[key.name] = price
+	return price
+}
+
+func (s *ModelPlazaService) plazaVideoDefault(g *Group, key plazaModelKey) *ChannelModelPricing {
 	if key.platform == PlatformGrok && s.billingService != nil && strings.Contains(key.name, "video") {
 		switch xai.DefaultModelMapping()[key.name] {
 		case xai.DefaultImagineVideoModel, xai.DefaultImagineVideo15Model:
@@ -57,18 +75,10 @@ func (s *ModelPlazaService) plazaDefaultPrice(g *Group, key plazaModelKey, memo 
 			})
 		}
 	}
-	if price, found := memo[key.name]; found {
-		return price
-	}
-	price := s.lookupPlazaDefaultPrice(key.name)
-	memo[key.name] = price
-	return price
+	return nil
 }
 
-func (s *ModelPlazaService) lookupPlazaDefaultPrice(name string) *ChannelModelPricing {
-	// GetModelPricing also guesses a family for unknown names. Only an
-	// identified catalog entry or a known built-in price may create a card.
-	base := s.pricingService.GetIdentifiedModelPricing(name)
+func (s *ModelPlazaService) plazaImageDefault(name string, base *LiteLLMModelPricing) *ChannelModelPricing {
 	_, grokImage := getDefaultGrokImagineImagePrice(name, ImageBillingSize1K)
 	if grokImage || (base != nil && base.OutputCostPerImage > 0 && (base.TokenPricingAbsent || base.Mode == "image_generation")) {
 		if s.billingService == nil {
@@ -77,6 +87,16 @@ func (s *ModelPlazaService) lookupPlazaDefaultPrice(name string) *ChannelModelPr
 		return plazaMediaPrice(BillingModeImage, []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K}, func(label string) float64 {
 			return s.billingService.getDefaultImagePrice(name, label)
 		})
+	}
+	return nil
+}
+
+func (s *ModelPlazaService) lookupPlazaDefaultPrice(name string) *ChannelModelPricing {
+	// GetModelPricing also guesses a family for unknown names. Only an
+	// identified catalog entry or a known built-in price may create a card.
+	base := s.pricingService.GetIdentifiedModelPricing(name)
+	if image := s.plazaImageDefault(name, base); image != nil {
+		return image
 	}
 	if base != nil && !base.TokenPricingAbsent {
 		if base.InputCostPerToken <= 0 && base.OutputCostPerToken <= 0 && base.OutputCostPerImageToken <= 0 {
@@ -116,9 +136,12 @@ func (s *ModelPlazaService) FillVisibleDefaultPricing(ctx context.Context, group
 		basis   ContextPricingBasis
 	}
 	memo := make(map[plazaModelKey]quote)
-	bases := make(plazaDefaultPrices)
+	at := timezone.Now()
 	resolver := NewModelPricingResolver(nil, s.billingService)
 	for _, group := range groups {
+		if ctx.Err() != nil {
+			return
+		}
 		for i := range group.Models {
 			m := &group.Models[i]
 			if UserGroupDeniesModel(denied[group.ID], m.Name) {
@@ -127,7 +150,7 @@ func (s *ModelPlazaService) FillVisibleDefaultPricing(ctx context.Context, group
 			key := plazaModelKey{platform: m.Platform, name: m.Name}
 			q, ok := memo[key]
 			if !ok {
-				q.pricing, q.basis = s.publicDefaultPricing(ctx, key, resolver, bases)
+				q.pricing, q.basis = s.publicDefaultPricing(key, resolver, at)
 				memo[key] = q
 			}
 			m.DefaultPricing, m.DefaultLongContextBasis = q.pricing, q.basis
@@ -135,31 +158,61 @@ func (s *ModelPlazaService) FillVisibleDefaultPricing(ctx context.Context, group
 	}
 }
 
-func (s *ModelPlazaService) publicDefaultPricing(ctx context.Context, key plazaModelKey, resolver *ModelPricingResolver, bases plazaDefaultPrices) (*ChannelModelPricing, ContextPricingBasis) {
-	// GPT-6 is the second public spelling of Astra. A minimal installation
-	// with no external catalog has only the canonical built-in price.
-	if key.platform == PlatformOpenAI && strings.EqualFold(key.name, "gpt-6") && s.pricingService.GetIdentifiedModelPricing(key.name) == nil {
-		key.name = normalizeModelNameForPricing("gpt-6")
-	}
-	base := s.plazaDefaultPrice(nil, key, bases)
-	if base == nil {
+func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *ModelPricingResolver, at time.Time) (*ChannelModelPricing, ContextPricingBasis) {
+	if plazaHostedClaudeAlias(key) {
 		return nil, ""
 	}
-	var basis ContextPricingBasis
-	if base.BillingMode == BillingModeToken {
-		// An absent group selects the configured global schedule, including
-		// cache prices and long-context tiers, even for a flat-rate group.
-		schedule, err := s.billingService.ResolveContextPricingSchedule(ctx, resolver, ContextPricingScheduleInput{Model: key.name, Platform: key.platform})
-		if err != nil || schedule == nil || len(schedule.Tiers) == 0 {
+	name := strings.ToLower(strings.TrimSpace(key.name))
+	// Keep the media schedule in sync with ordinary group quotes. Token
+	// defaults below are independent of all group and channel overrides.
+	if video := s.plazaVideoDefault(nil, key); video != nil {
+		return video, ""
+	}
+	catalog := s.pricingService.GetIdentifiedModelPricing(name)
+	if image := s.plazaImageDefault(name, catalog); image != nil {
+		return image, ""
+	}
+
+	// Never re-enter fuzzy family matching after identifying a public ID.
+	// Pin the same base for every probe, including cache and context tiers.
+	if key.platform == PlatformOpenAI && name == "gpt-6" && catalog == nil {
+		name = normalizeModelNameForPricing(name)
+	}
+	billing := s.billingService
+	price, err := billing.getModelPricingAtOnce(name, at, true)
+	if err != nil {
+		if stripped, ok := normalizePricingModelNameForLookup(name); ok {
+			name = stripped
+			price, err = billing.getModelPricingAtOnce(name, at, true)
+		}
+	}
+	if err != nil {
+		// Domestic ledger prices have their own exact-key fallback table.
+		price = billing.domesticFallbackPrices[name]
+		if price == nil {
 			return nil, ""
 		}
-		base = plazaPricingFromSchedule(base, schedule)
-		if len(schedule.Tiers) > 1 {
-			basis = schedule.Basis
-		}
+		price = billing.applyModelSpecificPricingPolicyEx(name, price, true, at)
 	}
-	if !channelModelPricingHasExplicitRate(base) {
+	if price.InputPricePerToken <= 0 && price.OutputPricePerToken <= 0 && price.ImageInputPricePerToken <= 0 && price.ImageOutputPricePerToken <= 0 {
 		return nil, ""
 	}
-	return base, basis
+	resolved := &ResolvedPricing{Mode: BillingModeToken, BasePricing: price, longContextPricingEnabled: true}
+	plan := billing.contextPricingBreakpoints(resolver, resolved, name)
+	schedule, err := probeContextSchedule(plan, resolved, func(tokens UsageTokens) (*CostBreakdown, error) {
+		return billing.computeTokenBreakdown(price, tokens, 1, "", true), nil
+	})
+	if err != nil || len(schedule.Tiers) == 0 {
+		return nil, ""
+	}
+	card := plazaPricingFromSchedule(nil, schedule)
+	card.ImageInputPrice = nonZeroPtr(price.ImageInputPricePerToken)
+	card.ImageOutputPrice = nonZeroPtr(price.ImageOutputPricePerToken)
+	if !channelModelPricingHasExplicitRate(card) {
+		return nil, ""
+	}
+	if len(schedule.Tiers) > 1 {
+		return card, schedule.Basis
+	}
+	return card, ""
 }
