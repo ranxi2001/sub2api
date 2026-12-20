@@ -1226,7 +1226,6 @@
         <TeamDepositCheck
           v-if="depositDialogOpen && depositDialogTeamId"
           v-model="depositPreview"
-          v-model:wait="waitForSettlement"
           :team-id="depositDialogTeamId"
           :amount="Number(depositForm.amount)"
           :busy="transferringFunds"
@@ -1246,7 +1245,7 @@
               data-testid="deposit-amount-input"
             />
             <UButton
-              v-if="depositPreview && depositPreview.available > 0 && !depositPreview.waiting_requests"
+              v-if="depositPreview && depositPreview.available > 0 && !depositPreview.frozen_mismatch && !depositPreview.billing_mismatch"
               variant="outline"
               class="shrink-0"
               :label="t('teams.billing.depositFunds.all')"
@@ -1280,7 +1279,7 @@
             color="primary"
             :loading="transferringFunds"
             :disabled="!canDeposit"
-            :label="waitForSettlement ? t(transferringFunds ? 'teams.billing.depositFunds.checking' : 'teams.billing.depositFunds.waitSubmit') : t('teams.billing.depositSubmit')"
+            :label="t('teams.billing.depositSubmit')"
             data-testid="submit-deposit-btn"
           />
         </div>
@@ -2860,7 +2859,6 @@ async function loadWalletLedger(): Promise<void> {
 
 const depositDialogOpen = ref(false)
 const depositPreview = ref<TeamDepositPreview | null>(null)
-const waitForSettlement = ref(false)
 const walletPreview = ref<TeamWalletPreview | null>(null)
 const withdrawDialogOpen = ref(false)
 const depositDialogTeamId = ref<number | null>(null)
@@ -2879,9 +2877,8 @@ const withdrawVerificationRef = ref<FactorRef>(null)
 const canDeposit = computed(() => {
   const funds = depositPreview.value
   const amount = Number(depositForm.amount)
-  if (!funds || funds.frozen_mismatch || funds.review_requests || transferringFunds.value) return false
+  if (!funds || funds.frozen_mismatch || funds.billing_mismatch || transferringFunds.value) return false
   if (!Number.isFinite(amount) || amount <= 0) return false
-  if (funds.waiting_requests) return waitForSettlement.value && amount <= (funds.waiting_limit ?? 0)
   return amount <= funds.available
 })
 
@@ -2895,7 +2892,6 @@ function createWalletTransferRefId(prefix: 'dep' | 'wd'): string {
 function openDepositDialog(): void {
   depositDialogSession += 1
   depositPreview.value = null
-  waitForSettlement.value = false
   depositDialogTeamId.value = teamId.value
   depositRefId.value = createWalletTransferRefId('dep')
   depositForm.amount = ''
@@ -2908,7 +2904,6 @@ function closeDepositDialog(): void {
   depositDialogSession += 1
   depositForm.password = ''
   depositPreview.value = null
-  waitForSettlement.value = false
   depositDialogOpen.value = false
   depositDialogTeamId.value = null
   depositRefId.value = ''
@@ -2959,7 +2954,6 @@ async function handleDeposit(): Promise<void> {
   try {
     await teamsAPI.depositToTeam(targetTeamId, {
       amount,
-      wait_for_settlement: waitForSettlement.value || undefined,
       note: depositForm.note.trim() || undefined,
       ref_id: refId,
       password: !verification && depositForm.password ? depositForm.password : undefined,
@@ -2985,7 +2979,6 @@ async function handleDeposit(): Promise<void> {
     if (session !== depositDialogSession || visit !== workspaceVisitSeq || isUnmounted) return
     depositVerificationRef.value?.reset()
     depositForm.password = ''
-    waitForSettlement.value = false
     const reason = (err as { reason?: string } | null)?.reason
     if (reason === 'TEAM_UNSETTLED_PERSONAL_BILLING') {
       appStore.showError(t('teams.billing.depositFunds.blocked'))
@@ -3540,7 +3533,6 @@ function resetWorkspaceStateForTeamSwitch(): void {
   depositDialogOpen.value = false
   withdrawDialogOpen.value = false
   depositPreview.value = null
-  waitForSettlement.value = false
   depositForm.password = ''
   depositDialogTeamId.value = null
   withdrawDialogTeamId.value = null

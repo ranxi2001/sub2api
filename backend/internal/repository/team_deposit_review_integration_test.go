@@ -52,14 +52,11 @@ func TestTeamWorkspaceHistoricDepositReview(t *testing.T) {
 		require.Equal(t, review, p.Review)
 		require.Equal(t, review, p.LegacyReview)
 		require.Equal(t, waiting, p.Waiting)
-		if review > 0 || waiting > 0 {
+		if p.BillingMismatch {
 			require.Zero(t, p.Available)
-		}
-		if review > 0 {
-			require.Zero(t, p.WaitingLimit)
-		}
-		if review == 0 && waiting > 0 {
-			require.Equal(t, 100.0, p.WaitingLimit)
+		} else {
+			require.Equal(t, float64(review+waiting), p.Estimated)
+			require.Equal(t, p.Balance-p.Estimated, p.Available)
 		}
 	}
 	deposit := func() error {
@@ -73,7 +70,7 @@ func TestTeamWorkspaceHistoricDepositReview(t *testing.T) {
 		return p
 	}
 	preview(26, 8)
-	require.ErrorIs(t, deposit(), service.ErrTeamUnsettledPersonalBilling)
+	require.NoError(t, deposit())
 	_, err = r.PersonalTransferReview(ctx, user, user)
 	require.ErrorIs(t, err, service.ErrTeamForbidden)
 	p := review()
@@ -108,7 +105,7 @@ func TestTeamWorkspaceHistoricDepositReview(t *testing.T) {
 	require.Len(t, p.History, 1)
 	require.EqualValues(t, 26, p.History[0].Count)
 	preview(0, 8)
-	require.ErrorIs(t, deposit(), service.ErrTeamUnsettledPersonalBilling)
+	require.NoError(t, deposit())
 	undo := service.PersonalTransferReviewChange{Action: "revoke", BatchID: p.History[0].BatchID, Confirmed: true, Reason: "Test revocation"}
 	_, err = r.ChangePersonalTransferReview(ctx, admin, admin, undo)
 	require.ErrorIs(t, err, service.ErrPersonalTransferReviewChanged)
@@ -137,13 +134,13 @@ func TestTeamWorkspaceHistoricDepositReview(t *testing.T) {
 		require.True(t, wallet.Equal(decimal.NewFromInt(wantWallet)))
 		require.Equal(t, 26, legacy)
 	}
-	check(100, 20)
+	check(80, 40)
 	for i := 1; i <= 8; i++ {
 		require.NoError(t, r.EndPersonalTransferLease(ctx, fmt.Sprintf("live-%d", i)))
 	}
 	preview(0, 0)
 	require.NoError(t, deposit())
-	check(90, 30)
+	check(70, 50)
 	// A late event always overrides historical clearance. Never treat an
 	// unresolved, blocked or merely queued receipt as proof of settlement.
 	_, err = db.ExecContext(ctx, `INSERT INTO usage_billing_events(request_id,api_key_id,request_fingerprint,schema_version,payload,observed_at,state)
@@ -152,7 +149,7 @@ func TestTeamWorkspaceHistoricDepositReview(t *testing.T) {
 	preview(1, 0)
 	require.Empty(t, review().Candidates)
 	require.ErrorIs(t, deposit(), service.ErrTeamUnsettledPersonalBilling)
-	check(90, 30)
+	check(70, 50)
 }
 
 func TestTeamWorkspaceHistoricDepositBoundaries(t *testing.T) {
