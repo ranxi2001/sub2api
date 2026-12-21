@@ -352,6 +352,23 @@ func TestNormalizeOpenAIResponsesLiteToolsPayload_PreservesResponseCreateShape(t
 	require.False(t, gjson.GetBytes(updated, "parallel_tool_calls").Bool())
 }
 
+func TestNormalizeOpenAIResponsesLiteToolsPayload_PreservesPersistentClock(t *testing.T) {
+	body := []byte(`{
+		"type":"response.create",
+		"model":"gpt-6.3-astra",
+		"tools":[{"type":"clock"}],
+		"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}
+	}`)
+
+	updated, changed, err := normalizeOpenAIResponsesLiteToolsPayload(body)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.JSONEq(t, `[{"type":"clock"}]`, gjson.GetBytes(updated, "tools").Raw)
+	require.Equal(t, "24h", gjson.GetBytes(updated, "reasoning.experimental.persistent.deadline").String())
+	require.Equal(t, "all_turns", gjson.GetBytes(updated, "reasoning.context").String())
+	require.Equal(t, "false", gjson.GetBytes(updated, "parallel_tool_calls").Raw)
+}
+
 func TestNormalizeOpenAIResponsesLitePayloads_PreserveLargeSequence(t *testing.T) {
 	body := []byte(`{
 		"type":"response.create",
@@ -432,6 +449,7 @@ func TestOpenAIGatewayServiceForward_NormalizesResponsesLiteToolsForOAuth(t *tes
 				"reasoning":{"effort":"high","context":"current_turn"},
 				"parallel_tool_calls":true,
 				"tools":[
+					{"type":"clock"},
 					{"type":"function","name":"shell","parameters":{"type":"object"}},
 					{"type":"custom","name":"exec"},
 					{"type":"tool_search"},
@@ -448,6 +466,7 @@ func TestOpenAIGatewayServiceForward_NormalizesResponsesLiteToolsForOAuth(t *tes
 			require.Equal(t, "true", upstream.lastReq.Header.Get(responsesLiteHeader))
 			require.Equal(t, "high", gjson.GetBytes(upstream.lastBody, "reasoning.effort").String())
 			require.Equal(t, "all_turns", gjson.GetBytes(upstream.lastBody, "reasoning.context").String())
+			require.JSONEq(t, `{"type":"clock"}`, gjson.GetBytes(upstream.lastBody, "tools.0").Raw)
 			require.False(t, gjson.GetBytes(upstream.lastBody, `tools.#(type=="namespace")`).Exists())
 			require.Equal(t, "shell", gjson.GetBytes(upstream.lastBody, `tools.#(type=="function").name`).String())
 			require.Equal(t, "exec", gjson.GetBytes(upstream.lastBody, `tools.#(type=="custom").name`).String())
