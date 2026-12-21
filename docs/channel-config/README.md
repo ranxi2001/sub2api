@@ -1,20 +1,20 @@
 # 渠道配置
 
-渠道管理中每行提供「充值」和「充值记录」：
+在原有「渠道管理 → 规则与通道 → 渠道余额」表格的操作列，保留启用与编辑账号规则，在下方追加「充值」和「充值记录」。其余列、标签、筛选、成员展开及提醒配置沿用原界面：
 
-- 「充值」在新标签页打开该渠道的充值地址；未单独填写时使用已关联供应商的平台地址。缺少地址时打开渠道编辑并定位到「充值页面地址」，保存后即可跳转。只导航到外部平台，不自动付款或获取登录态。
+- 「充值」在新标签页打开当前行所绑定供应商的平台地址。通过当前账号运维分组的 provider_id 解析，不按名字猜测或创建供应商。缺少有效地址时提示检查已有供应商连接。只导航到外部平台，不自动付款或获取登录态。
 - 「充值记录」打开录入弹窗，渠道名称固定为当前点击的渠道。填写金额（人民币 CNY / 美元 USD）、充值方式（微信 / 支付宝 / 币安 / OKX）和充值时间。时间默认为打开弹窗时的本地时间，支持历史时间。
 - 「渠道成本」表直接位于渠道管理下方，显示渠道名称、金额、币种、充值方式及时间。渠道和充值方式可组合筛选；筛选与分页在服务端执行。保存后自动显示该渠道的记录，清空充值方式筛选，避免新记录被旧筛选隐藏。
 
-此功能同样用于 tosky.io、rpm.tosky.io 和 us.tosky.io，各站读取自己的渠道并保存自己的充值记录。渠道由渠道管理实体确定，不按账号名重新推断，也不把账号数量作为充值记录字段。渠道名称保存录入时快照，改名或删除渠道后仍保留历史支出，已删除但有记录的渠道仍可筛选。
+此功能同样用于 tosky.io、rpm.tosky.io 和 us.tosky.io，各站读取自己的渠道并保存自己的充值记录。渠道由当前账号运维分组 ID 确定，不使用另一张上游渠道目录的 ID，也不按账号名重新推断，也不把账号数量作为充值记录字段。渠道名称保存录入时快照，改名或删除渠道后仍保留历史支出，已删除但有记录的渠道仍可筛选。
 
-管理 API：GET /admin/channel-costs（channel_id、payment_method、page、page_size），POST /admin/upstream-channels/:id/recharges。录入 body 为 request_id、amount（十进制字符串）、currency、payment_method、recharged_at（RFC3339）；渠道 ID 来自路径，名称由数据库读取，body 不接受伪造的渠道名。所有接口沿用管理员认证，观察员不可管理。重复提交同一请求 ID 会回读同一记录，内容冲突返回 409；结果未确认时锁定当前录入草稿，避免跨渠道误记。
+管理 API：GET /admin/channel-costs（channel_id、payment_method、page、page_size），GET /admin/channel-costs/targets，POST /admin/account-ops/groups/:id/recharges。录入 body 为 request_id、amount（十进制字符串）、currency、payment_method、recharged_at（RFC3339）；渠道 ID 是路径中的账号运维分组字符串 ID，名称由数据库中的原分组配置读取，body 不接受伪造的渠道名。所有接口沿用管理员认证，观察员不可管理。重复提交同一请求 ID 会回读同一记录，内容冲突返回 409；结果未确认时锁定当前录入草稿，避免跨渠道误记。
 
-未发布迁移 435_channel_recharges.sql 新增渠道 recharge_url 和 channel_cost_records 表。金额保存为十进制定点数，不参与用量计费或利润汇总，不自动换汇。此次重做替换的是尚未上线的本地旧版迁移，不删除生产数据。回退二进制可以保留新增列与记录表。旧调用方不传 recharge_url 时保留原值；显式空字符串清空独立链接并回退供应商平台地址。
+未发布迁移 435_channel_recharges.sql 仅新增 channel_cost_records 表。金额保存为十进制定点数，不参与用量计费或利润汇总，不自动换汇。此次重做替换的是尚未上线的本地旧版迁移，不删除生产数据。回退二进制可以保留记录表。不改变上游渠道目录、供应商连接、账号归属或原提醒配置。
 
 新功能提示 ID：channel-recharge-ledger-20261221，展示于「渠道成本」表标题，沿用当前浏览器、当前管理员的提示关闭记忆。预览使用实际 Vue 组件与模拟充值记录，仅验证本地交互；真实渠道名称和平台地址来自注明日期的 SSH 查询，不代表外部平台充值成功。
 
-`/admin/channel-config` 统一渠道管理、利润运维和账号运维。渠道管理及渠道成本表直接展示；供应商连接和请求观测仍按需展开加载。旧 `/admin/channel-operations`、`/admin/upstream-channels`、`/admin/profit-operations`、`/admin/account-ops` 跳转到对应面板，保留 query 和 hash，继续要求管理员权限。
+`/admin/channel-config` 统一渠道管理、利润运维和账号运维。原渠道管理布局保留，渠道成本表附加于其下；渠道目录、供应商连接和请求观测仍按原逻辑展开加载。旧 `/admin/channel-operations`、`/admin/upstream-channels`、`/admin/profit-operations`、`/admin/account-ops` 跳转到对应面板，保留 query 和 hash，继续要求管理员权限。
 
 名称 / URL / 账号归属与模型定价、供应商连接、利润成本来源分别配置。从渠道成员入口选择当前渠道，或在顶部输入渠道 ID；利润下钻的渠道和账号继续用于账号规则筛选。运营分组、通知渠道、OAuth 和独立账号规则保留原配置，并不按域名合并。
 

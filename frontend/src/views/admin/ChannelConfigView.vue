@@ -18,11 +18,15 @@
         </section>
         <section ref="channelPanel" aria-labelledby="channel-heading" class="card min-w-0 scroll-mt-4 space-y-4 p-4" data-testid="config-panel-channels">
           <h2 id="channel-heading" class="text-lg font-semibold">{{ t('channelConfig.channels') }}</h2>
-          <div data-testid="channel-directory" class="space-y-4">
-            <UpstreamChannelManager expanded @changed="changed" @selected="selectChannel($event.id)" />
-            <RouterLink class="btn btn-secondary inline-block" to="/admin/channels/pricing">{{ t('channelOps.pricing') }}</RouterLink>
-          </div>
           <AccountOpsView embedded :channel-id="scope.channel_id" :account-id="scope.account_id" />
+          <details data-testid="channel-directory" class="rounded-lg border p-4 dark:border-dark-700" @toggle="directoryOpen = ($event.target as HTMLDetailsElement).open">
+            <summary class="cursor-pointer font-semibold">{{ t('channelConfig.directory') }}</summary>
+            <div v-if="directoryOpen" class="mt-4 space-y-4">
+              <p class="text-sm text-gray-500">{{ t('channelConfig.identityHelp') }}</p>
+              <UpstreamChannelManager expanded @changed="changed" @selected="selectChannel($event.id)" />
+              <RouterLink class="btn btn-secondary inline-block" to="/admin/channels/pricing">{{ t('channelOps.pricing') }}</RouterLink>
+            </div>
+          </details>
           <details class="rounded-lg border p-4 dark:border-dark-700" @toggle="walletOpen = ($event.target as HTMLDetailsElement).open">
             <summary class="cursor-pointer font-semibold">{{ t('channelConfig.connections') }}</summary>
             <div v-if="walletOpen" class="mt-4 space-y-5"><MatureProvidersPanel passive @changed="changed" /><ProfitProviders @changed="changed" /></div>
@@ -53,7 +57,7 @@ const ProfitAnalytics=defineAsyncComponent(()=>import('@/components/admin/operat
 const AccountOpsView=defineAsyncComponent(()=>import('./AccountOpsView.vue').then(module=>module.default))
 const { t }=useI18n(), route=useRoute(), router=useRouter(), auth=useAuthStore()
 const channelPanel = ref<HTMLElement | null>(null)
-const walletOpen = ref(false), analyticsOpen = ref(false), stale = ref(false)
+const directoryOpen = ref(false), walletOpen = ref(false), analyticsOpen = ref(false), stale = ref(false)
 function locatePanel(panel: unknown) {
   if (panel === 'channels' || panel === 'accounts') {
     void nextTick(() => channelPanel.value?.scrollIntoView?.({ block: 'start' }))

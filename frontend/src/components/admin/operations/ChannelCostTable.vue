@@ -10,8 +10,8 @@
     <p class="text-sm text-gray-500">{{ t('profitOps.costRecords.description') }}</p>
     <div class="flex flex-wrap items-end gap-3">
       <label class="min-w-48 text-sm">{{ t('profitOps.costRecords.channel') }}
-        <select v-model.number="channelId" class="input mt-1 w-full" data-testid="cost-filter-channel" @change="load(1)">
-          <option :value="0">{{ t('profitOps.costRecords.allChannels') }}</option>
+        <select v-model="channelId" class="input mt-1 w-full" data-testid="cost-filter-channel" @change="load(1)">
+          <option value="">{{ t('profitOps.costRecords.allChannels') }}</option>
           <option v-for="channel in channels" :key="channel.id" :value="channel.id">{{ channel.name }}</option>
         </select>
       </label>
@@ -63,7 +63,7 @@ import { useAuthStore } from '@/stores/auth'
 import { CHANNEL_PAYMENT_METHODS, listChannelCostRecords, type ChannelPaymentMethod, type ChannelCostPage } from '@/api/admin/channelCostRecords'
 
 const { t, locale } = useI18n(), auth = useAuthStore()
-const channelId = ref(0), method = ref<ChannelPaymentMethod | ''>(''), page = ref(1)
+const channelId = ref(''), method = ref<ChannelPaymentMethod | ''>(''), page = ref(1)
 const loading = ref(false), error = ref(false), result = shallowRef<ChannelCostPage | null>(null)
 const channels = ref<ChannelCostPage['channels']>([])
 let request = 0, controller: AbortController | undefined, alive = true
@@ -77,8 +77,8 @@ async function load(next = 1) {
   } catch { if (alive && id === request) error.value = true }
   finally { if (alive && id === request) loading.value = false }
 }
-function reset() { channelId.value = 0; method.value = ''; void load(1) }
-function showChannel(id: number) { channelId.value = id; method.value = ''; return load(1) }
+function reset() { channelId.value = ''; method.value = ''; void load(1) }
+function showChannel(id: string) { channelId.value = id; method.value = ''; return load(1) }
 defineExpose({ showChannel })
 onMounted(() => { void load(1) })
 onBeforeUnmount(() => { alive = false; controller?.abort() })

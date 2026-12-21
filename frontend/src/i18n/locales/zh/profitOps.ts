@@ -1,9 +1,8 @@
 export default {
   "costRecords": {
-    "channelCode": "渠道标识",
-    "remark": "备注",
+    "rechargeUnavailable": "未能读取该渠道的平台地址，请在原有供应商连接中检查配置后刷新。",
+    "rechargeReloaded": "平台地址已更新，请再次点击充值。",
     "title": "渠道成本",
-    "managementTitle": "渠道管理",
     "recharge": "充值",
     "record": "充值记录",
     "addTitle": "添加充值记录",
@@ -34,9 +33,6 @@ export default {
     "saveError": "暂未确认保存结果，请重试同一笔记录，系统会避免重复登记。",
     "conflict": "此提交编号已有不同记录。请先核对渠道成本表，再刷新页面重新登记。",
     "pendingOther": "请先完成上一次充值记录的保存确认。",
-    "configureLink": "尚未设置平台地址，点击补充充值地址",
-    "rechargeURL": "充值页面地址",
-    "rechargeURLHelp": "填写渠道平台的完整充值页面地址。留空时使用已关联供应商的平台地址；只跳转页面，不自动付款。",
     "methods": {
       "wechat": "微信",
       "alipay": "支付宝",

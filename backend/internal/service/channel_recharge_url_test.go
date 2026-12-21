@@ -19,11 +19,11 @@ func TestChannelRechargeURL(t *testing.T) {
 
 func TestChannelCostFilterMethods(t *testing.T) {
 	for _, method := range []string{"", "wechat", "alipay", "binance", "okx"} {
-		require.NoError(t, ValidateChannelCostFilter(ChannelCostFilter{ChannelID: 1, PaymentMethod: method, Page: 1, PageSize: 20}))
+		require.NoError(t, ValidateChannelCostFilter(ChannelCostFilter{ChannelID: "manual-example1", PaymentMethod: method, Page: 1, PageSize: 20}))
 	}
 	for _, filter := range []ChannelCostFilter{
 		{PaymentMethod: "cash", Page: 1, PageSize: 20},
-		{ChannelID: -1, Page: 1, PageSize: 20},
+		{ChannelID: "invalid", Page: 1, PageSize: 20},
 		{Page: 0, PageSize: 20},
 		{Page: 1, PageSize: 101},
 	} {

@@ -26,7 +26,9 @@ describe('channel configuration',()=>{
   ])
   expect(w.get('[data-testid="profit"]').isVisible()).toBe(true)
   expect(w.get('[data-testid="accounts"]').isVisible()).toBe(true)
-  await flushPromises()
+  const directory = w.get('[data-testid="channel-directory"]')
+  ;(directory.element as HTMLDetailsElement).open = true
+  await directory.trigger('toggle'); await flushPromises()
   await vi.waitFor(() => expect(w.find('[data-testid="manager"]').exists()).toBe(true))
   w.unmount()
  })

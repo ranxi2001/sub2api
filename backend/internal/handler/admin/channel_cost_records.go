@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -40,12 +39,7 @@ func (h *ChannelHandler) ListChannelCostRecords(c *gin.Context) {
 		return
 	}
 	page, size := response.ParsePagination(c)
-	channel, err := strconv.ParseInt(c.DefaultQuery("channel_id", "0"), 10, 64)
-	if err != nil {
-		channelCostError(c, service.ErrChannelCostValidation)
-		return
-	}
-	out, err := r.ListChannelCostRecords(c.Request.Context(), service.ChannelCostFilter{ChannelID: channel, PaymentMethod: c.Query("payment_method"), Page: page, PageSize: size})
+	out, err := r.ListChannelCostRecords(c.Request.Context(), service.ChannelCostFilter{ChannelID: c.Query("channel_id"), PaymentMethod: c.Query("payment_method"), Page: page, PageSize: size})
 	if err != nil {
 		channelCostError(c, err)
 		return
@@ -59,9 +53,8 @@ func (h *ChannelHandler) CreateChannelCostRecord(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	draft.ChannelID = id
-	if err != nil || decoder.Decode(&draft) != nil || decoder.Decode(new(any)) != io.EOF || service.NormalizeChannelCostDraft(&draft) != nil {
+	draft.ChannelID = c.Param("id")
+	if decoder.Decode(&draft) != nil || decoder.Decode(new(any)) != io.EOF || service.NormalizeChannelCostDraft(&draft) != nil {
 		channelCostError(c, service.ErrChannelCostValidation)
 		return
 	}
@@ -80,4 +73,18 @@ func (h *ChannelHandler) CreateChannelCostRecord(c *gin.Context) {
 		return
 	}
 	response.Success(c, out)
+}
+
+func (h *ChannelHandler) ListChannelRechargeTargets(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	r, ok := h.channelCostRepo(c)
+	if !ok {
+		return
+	}
+	items, err := r.ListChannelRechargeTargets(c.Request.Context())
+	if err != nil {
+		channelCostError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"items": items})
 }

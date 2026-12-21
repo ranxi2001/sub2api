@@ -4,6 +4,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -17,14 +18,29 @@ func TestChannelCostLedgerFiltersRetriesAndHistory(t *testing.T) {
 	ctx := context.Background()
 	db, _ := newImageUpgradeDatabase(t, ctx)
 	repo := NewChannelRepository(db).(*channelRepository)
-	rechargeURL := "https://supplier.example/recharge"
-	channel, err := repo.CreateUpstreamChannel(ctx, service.UpstreamChannelMutation{Code: "supplier-a", Name: "Supplier A", Confirm: true, RechargeURL: &rechargeURL})
+	var providerA, providerB int64
+	require.NoError(t, db.QueryRow("INSERT INTO mature_providers(name,site_type,base_url) VALUES('Provider A','sub2api','https://supplier-a.example') RETURNING id").Scan(&providerA))
+	require.NoError(t, db.QueryRow("INSERT INTO mature_providers(name,site_type,base_url) VALUES('Provider B','sub2api','https://supplier-b.example') RETURNING id").Scan(&providerB))
+	channel, other := "manual-supplierA", "manual-supplierB"
+	config := service.AccountOpsConfig{Groups: []service.AccountOpsGroup{
+		{ID: channel, Name: "Display A", ProviderID: providerA},
+		{ID: other, Name: "Display B", ProviderID: providerB},
+	}}
+	saveConfig := func() {
+		t.Helper()
+		raw, e := json.Marshal(config)
+		require.NoError(t, e)
+		_, e = db.Exec("INSERT INTO settings(key,value) VALUES('account_ops_notifications_v1',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value", string(raw))
+		require.NoError(t, e)
+	}
+	saveConfig()
+	targets, err := repo.ListChannelRechargeTargets(ctx)
 	require.NoError(t, err)
-	require.Equal(t, rechargeURL, channel.RechargeURL)
-	other, err := repo.CreateUpstreamChannel(ctx, service.UpstreamChannelMutation{Code: "supplier-b", Name: "Supplier B", Confirm: true})
-	require.NoError(t, err)
+	require.Len(t, targets, 2)
+	require.Equal(t, "Display A", targets[0].Name)
+	require.Equal(t, "https://supplier-a.example", targets[0].PlatformURL)
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
-	draft := service.ChannelCostDraft{RequestID: uuid.NewString(), ChannelID: channel.ID, Amount: "123.4", Currency: "CNY", PaymentMethod: "wechat", RechargedAt: at}
+	draft := service.ChannelCostDraft{RequestID: uuid.NewString(), ChannelID: channel, Amount: "123.4", Currency: "CNY", PaymentMethod: "wechat", RechargedAt: at}
 	const count = 5
 	records := make([]*service.ChannelCostRecord, count)
 	errs := make([]error, count)
@@ -49,36 +65,37 @@ func TestChannelCostLedgerFiltersRetriesAndHistory(t *testing.T) {
 		d.Currency = "USD"
 		d.RechargedAt = at.Add(time.Duration(i+1) * time.Minute)
 		if method == "okx" {
-			d.ChannelID = other.ID
+			d.ChannelID = other
 		}
 		_, err = repo.CreateChannelCostRecord(ctx, d, 0)
 		require.NoError(t, err)
 	}
-	list := func(channelID int64, method string, page, size int) *service.ChannelCostPage {
+	list := func(channelID string, method string, page, size int) *service.ChannelCostPage {
 		t.Helper()
 		out, e := repo.ListChannelCostRecords(ctx, service.ChannelCostFilter{ChannelID: channelID, PaymentMethod: method, Page: page, PageSize: size})
 		require.NoError(t, e)
 		return out
 	}
-	all := list(0, "", 1, 2)
+	all := list("", "", 1, 2)
 	require.EqualValues(t, 4, all.Total)
 	require.Len(t, all.Items, 2)
 	require.Equal(t, "okx", all.Items[0].PaymentMethod)
-	require.Equal(t, "wechat", list(0, "", 2, 2).Items[1].PaymentMethod)
-	filtered := list(channel.ID, "binance", 1, 20)
+	require.Equal(t, "wechat", list("", "", 2, 2).Items[1].PaymentMethod)
+	filtered := list(channel, "binance", 1, 20)
 	require.EqualValues(t, 1, filtered.Total)
 	require.Equal(t, "USD", filtered.Items[0].Currency)
-	require.Zero(t, list(other.ID, "wechat", 1, 20).Total)
-	require.Len(t, list(other.ID, "wechat", 1, 20).Channels, 2)
-	renamed, err := repo.UpdateUpstreamChannel(ctx, channel.ID, service.UpstreamChannelMutation{Name: "Renamed", Revision: &channel.Revision, Confirm: true})
-	require.NoError(t, err)
-	require.Equal(t, rechargeURL, renamed.RechargeURL, "omitted URL preserves configuration")
-	require.NoError(t, repo.DeleteUpstreamChannel(ctx, channel.ID, service.UpstreamChannelMutation{Revision: &renamed.Revision, Confirm: true}))
+	require.Zero(t, list(other, "wechat", 1, 20).Total)
+	require.Len(t, list(other, "wechat", 1, 20).Channels, 2)
+	// Renaming/removing the displayed group must not erase historical costs.
+	config.Groups[0].Name = "Renamed"
+	saveConfig()
+	config.Groups = config.Groups[1:]
+	saveConfig()
 	replay, err := repo.CreateChannelCostRecord(ctx, draft, 0)
 	require.NoError(t, err)
-	require.Equal(t, "Supplier A", replay.ChannelName)
-	require.Len(t, list(channel.ID, "", 1, 20).Items, 3)
-	require.Len(t, list(0, "", 1, 20).Channels, 2, "removed channels remain filterable")
+	require.Equal(t, "Display A", replay.ChannelName)
+	require.Len(t, list(channel, "", 1, 20).Items, 3)
+	require.Len(t, list("", "", 1, 20).Channels, 2, "removed channels remain filterable")
 	draft.RequestID = uuid.NewString()
 	_, err = repo.CreateChannelCostRecord(ctx, draft, 0)
 	require.ErrorIs(t, err, service.ErrUpstreamChannelNotFound)

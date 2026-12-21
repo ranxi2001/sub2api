@@ -18,7 +18,7 @@ func TestChannelRechargeRejectsBodyChannelAndInvalidMethod(t *testing.T) {
 		`{"request_id":"aa338b23-ea22-442e-af20-f2814a6c99bb","amount":"10","currency":"CNY","payment_method":"cash","recharged_at":"2026-01-01T00:00:00Z"}`,
 	} {
 		w := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", "/channels/1/recharges", strings.NewReader(body))
+		req := httptest.NewRequest("POST", "/channels/manual-example1/recharges", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		router.ServeHTTP(w, req)
 		require.Equal(t, 400, w.Code)

@@ -1,9 +1,8 @@
 export default {
   "costRecords": {
-    "channelCode": "Channel ID",
-    "remark": "Notes",
+    "rechargeUnavailable": "Unable to read this channel platform URL. Check its existing provider connection and refresh.",
+    "rechargeReloaded": "Platform address updated. Click Top up again.",
     "title": "Channel costs",
-    "managementTitle": "Channel management",
     "recharge": "Top up",
     "record": "Top-up records",
     "addTitle": "Add top-up record",
@@ -34,9 +33,6 @@ export default {
     "saveError": "The save result is unconfirmed. Retry the same record to avoid duplicates.",
     "conflict": "This submission ID already belongs to a different record. Review channel costs, then refresh before recording again.",
     "pendingOther": "Please confirm the previous top-up record first.",
-    "configureLink": "No platform URL configured. Click to set a top-up URL.",
-    "rechargeURL": "Top-up page URL",
-    "rechargeURLHelp": "Enter the full URL of the channel top-up page. Leave empty to use the linked provider platform. This only opens a page; it does not pay automatically.",
     "methods": {
       "wechat": "WeChat",
       "alipay": "Alipay",

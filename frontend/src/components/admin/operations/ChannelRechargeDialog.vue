@@ -41,12 +41,12 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { CHANNEL_PAYMENT_METHODS, createChannelCostRecord, type ChannelPaymentMethod, type ChannelCostDraft, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
 
-const props = defineProps<{ show: boolean; channel: { id: number; name: string } | null }>()
+const props = defineProps<{ show: boolean; channel: { id: string; name: string } | null }>()
 const emit = defineEmits<{ close: []; saved: [record: ChannelCostRecord]; locked: [value: boolean] }>()
 const { t } = useI18n()
 const amount = ref(''), currency = ref<'CNY' | 'USD'>('CNY'), method = ref<ChannelPaymentMethod>('wechat')
 const rechargedAt = ref(''), error = ref(''), saving = ref(false)
-const pending = shallowRef<{ channelId: number; draft: ChannelCostDraft } | null>(null)
+const pending = shallowRef<{ channelId: string; draft: ChannelCostDraft } | null>(null)
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 watch(() => props.show, show => {
   if (!show || pending.value) return

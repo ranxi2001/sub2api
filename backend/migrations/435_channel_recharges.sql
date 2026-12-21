@@ -1,11 +1,10 @@
 -- Unreleased channel recharge feature: no changes to routing or profit accounting.
-ALTER TABLE upstream_channels ADD COLUMN recharge_url TEXT NOT NULL DEFAULT '';
-
+-- channel_id identifies the existing account-ops group, not an upstream catalog ID.
 -- Names are event-time snapshots. Keep records after a channel is removed.
 CREATE TABLE channel_cost_records (
     id BIGSERIAL PRIMARY KEY,
     request_id UUID NOT NULL UNIQUE,
-    channel_id BIGINT NOT NULL CHECK (channel_id > 0),
+    channel_id TEXT NOT NULL CHECK (length(channel_id) BETWEEN 1 AND 128),
     channel_name TEXT NOT NULL,
     amount NUMERIC(14,2) NOT NULL CHECK (amount > 0 AND amount < 1000000000000),
     currency TEXT NOT NULL CHECK (currency IN ('CNY', 'USD')),

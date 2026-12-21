@@ -114,6 +114,7 @@
                 </label>
                 <button type="button" class="text-sm text-primary-600 hover:underline" :data-testid="`edit-rule-${row.group.id}`" :disabled="selectionUnavailable" @click="editRow(row)">{{ t(row.group.mode === 'account' ? 'accountOps.manageGroups' : 'accountOps.editRule') }}</button>
               </div>
+              <slot v-if="channelView && activeView === 'wallets'" name="row-actions" :group="row.group" />
             </td>
           </tr>
         </tbody>

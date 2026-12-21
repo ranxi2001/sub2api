@@ -98,6 +98,16 @@
           :ready="thresholdReady" :error="thresholdError" :busy="mutating"
           @batch-edit="batchAccounts = $event" @edit-group="showGroupDialog = true" @toggle="toggleGroup" @refresh="loadAccounts()" @saved="acceptConfig">
           <template #actions><button type="button" class="btn btn-secondary text-sm" :disabled="thresholdLoading || mutating" data-testid="edit-account-groups" @click="showGroupDialog = true">{{ t('accountOps.manageGroups') }}</button></template>
+          <template #row-actions="{ group }">
+            <div v-if="embedded" class="mt-2 flex items-center justify-end gap-4">
+              <a v-if="rechargeURL(group.id)" :href="rechargeURL(group.id)" target="_blank" rel="noopener noreferrer"
+                class="text-sm text-primary-600 hover:underline" data-testid="channel-recharge">{{ t('profitOps.costRecords.recharge') }}</a>
+              <button v-else type="button" class="text-sm text-primary-600 hover:underline disabled:opacity-50" :disabled="rechargeTargetsLoading"
+                data-testid="channel-recharge" @click="retryRechargeTargets(group.id)">{{ t('profitOps.costRecords.recharge') }}</button>
+              <button type="button" class="text-sm text-primary-600 hover:underline" data-testid="channel-recharge-record"
+                @click="openRechargeRecord(group)">{{ t('profitOps.costRecords.record') }}</button>
+            </div>
+          </template>
           <template #global-settings>
             <AccountOpsGlobalSettings :config="remote.config" :disabled="mutating" @saving="globalSaving = $event" @saved="acceptConfig"
               @error="app.showError" />
@@ -142,6 +152,9 @@
         </details>
 
       </section>
+      <ChannelCostTable v-if="embedded && activeTab === 'settings' && remote" ref="channelCosts" />
+      <ChannelRechargeDialog v-if="embedded && auth.user" :key="auth.user.id" :show="rechargeRecordOpen" :channel="rechargeGroup"
+        @close="rechargeRecordOpen = false" @locked="rechargeRecordLocked = $event" @saved="rechargeRecorded" />
       <template v-if="remote && auth.user">
         <AccountOpsBatchRuleDialog :show="batchAccounts.length > 0" :accounts="batchAccounts" :config="remote.config" @close="batchAccounts = []"
           @saved="acceptBatchConfig" @error="app.showError" />
@@ -166,6 +179,10 @@ import { useAccountOpsStore } from '@/stores/accountOps'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import ChannelCostTable from '@/components/admin/operations/ChannelCostTable.vue'
+import ChannelRechargeDialog from '@/components/admin/operations/ChannelRechargeDialog.vue'
+import { channelRechargeLink } from '@/components/admin/operations/channelRechargeLink'
+import { listChannelRechargeTargets, type ChannelRechargeTarget, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -189,6 +206,43 @@ const tabs = ['settings','records'] as const, activeTab = ref<'records'|'setting
 const loading = ref(false), loadingMore = ref(false), mutating = ref(false)
 const thresholdAccounts = ref<AccountOpsThresholdAccount[]>([]), thresholdLoading = ref(false), thresholdReady = ref(false), thresholdError = ref('')
 const accountGroups = ref<AccountOpsGroup[]>([]), showGroupDialog = ref(false)
+const channelCosts = ref<InstanceType<typeof ChannelCostTable> | null>(null)
+const rechargeGroup = ref<{id: string; name: string} | null>(null), rechargeRecordOpen = ref(false), rechargeRecordLocked = ref(false)
+const rechargeTargets = ref<Record<string, ChannelRechargeTarget>>({}), rechargeTargetsLoading = ref(false)
+let rechargeController: AbortController | undefined
+const rechargeURL = (id: string) => channelRechargeLink(rechargeTargets.value[id] || {})
+async function loadRechargeTargets() {
+ if (!props.embedded || !auth.user) return
+ rechargeController?.abort()
+ const controller = new AbortController()
+ rechargeController = controller; rechargeTargetsLoading.value = true
+ try {
+  const items = await listChannelRechargeTargets(controller.signal)
+  if (!controller.signal.aborted) rechargeTargets.value = Object.fromEntries(items.map(item => [item.id, item]))
+ } catch { if (!controller.signal.aborted) rechargeTargets.value = {} }
+ finally { if (!controller.signal.aborted) rechargeTargetsLoading.value = false }
+}
+async function retryRechargeTargets(id: string) {
+ await loadRechargeTargets()
+ if (rechargeURL(id)) app.showSuccess(t('profitOps.costRecords.rechargeReloaded'))
+ else app.showError(t('profitOps.costRecords.rechargeUnavailable'))
+}
+function openRechargeRecord(group: AccountOpsGroup) {
+ if (rechargeRecordLocked.value) {
+  rechargeRecordOpen.value = true
+  if (rechargeGroup.value?.id !== group.id) app.showError(t('profitOps.costRecords.pendingOther'))
+  return
+ }
+ rechargeGroup.value = { id: group.id, name: group.name }
+ rechargeRecordOpen.value = true
+}
+async function rechargeRecorded(record: ChannelCostRecord) {
+ rechargeRecordOpen.value = false; rechargeRecordLocked.value = false
+ await channelCosts.value?.showChannel(record.channel_id)
+ app.showSuccess(t('profitOps.costRecords.saved'))
+}
+watch(() => props.embedded ? accountGroups.value.map(g => g.id + ':' + g.provider_id + ':' + g.name).join('|') : '', () => { void loadRechargeTargets() })
+onBeforeUnmount(() => rechargeController?.abort())
 const enabledDraft = ref(false), globalSaving = ref(false), showAddChannel = ref(false)
 const emailAddMode = ref(false)
 const emailRecipients = computed(() => accountOpsRecipients(remote.value?.config.recipient ?? ''))
@@ -312,7 +366,7 @@ async function toggleGroup(_group:AccountOpsGroup, accounts:AccountOpsThresholdA
 async function removeWebhook(id:string){await mutate(()=>deleteAccountOpsWebhook(id))}
 async function testWebhook(id:string){if(testingId.value)return;const current=++testSequence;testingId.value=id;try{await testAccountOpsWebhook(id);if(alive&&current===testSequence)app.showSuccess(t('accountOps.testSuccess'))}catch(e){if(alive&&current===testSequence)app.showError(message(e))}finally{if(alive&&current===testSequence)testingId.value=null}}
 async function more(){if(loadingMore.value||loading.value)return;const current=version, sequence=++paginationSequence;loadingMore.value=true;try{const p=await getAccountOpsEvents(events.value.length);if(alive&&current===version){const merged=new Map([...events.value,...p.items].map(e=>[eventKey(e),e]));events.value=[...merged.values()];hasMore.value=p.has_more}}catch(e){if(alive&&current===version)app.showError(message(e))}finally{if(alive&&sequence===paginationSequence)loadingMore.value=false}}
-watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;thresholdAccounts.value=[];accountGroups.value=[];thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';batchAccounts.value=[]},{flush:'sync'})
+watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;thresholdAccounts.value=[];accountGroups.value=[];rechargeController?.abort();rechargeTargets.value={};rechargeGroup.value=null;rechargeRecordOpen.value=false;rechargeRecordLocked.value=false;thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';batchAccounts.value=[]},{flush:'sync'})
 onMounted(()=>{void load();void loadAccounts();timer=setInterval(()=>{if(props.active!==false&&document.visibilityState==='visible'&&!loadingMore.value&&!mutating.value&&!globalSaving.value){void load();if(activeTab.value==='settings')void loadAccounts(true)}},30000)})
 onBeforeUnmount(()=>{alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
 </script>

@@ -16,7 +16,7 @@ var channelCostAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?
 
 type ChannelCostDraft struct {
 	RequestID     string    `json:"request_id"`
-	ChannelID     int64     `json:"-"`
+	ChannelID     string    `json:"-"`
 	Amount        string    `json:"amount"`
 	Currency      string    `json:"currency"`
 	PaymentMethod string    `json:"payment_method"`
@@ -24,7 +24,7 @@ type ChannelCostDraft struct {
 }
 type ChannelCostRecord struct {
 	ID            int64     `json:"id"`
-	ChannelID     int64     `json:"channel_id"`
+	ChannelID     string    `json:"channel_id"`
 	ChannelName   string    `json:"channel_name"`
 	Amount        string    `json:"amount"`
 	Currency      string    `json:"currency"`
@@ -33,11 +33,11 @@ type ChannelCostRecord struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 type ChannelCostChannel struct {
-	ID   int64  `json:"id"`
+	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 type ChannelCostFilter struct {
-	ChannelID      int64
+	ChannelID      string
 	PaymentMethod  string
 	Page, PageSize int
 }
@@ -48,7 +48,13 @@ type ChannelCostPage struct {
 	Page     int                  `json:"page"`
 	PageSize int                  `json:"page_size"`
 }
+type ChannelRechargeTarget struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	PlatformURL string `json:"platform_url"`
+}
 type ChannelCostRepository interface {
+	ListChannelRechargeTargets(context.Context) ([]ChannelRechargeTarget, error)
 	ListChannelCostRecords(context.Context, ChannelCostFilter) (*ChannelCostPage, error)
 	CreateChannelCostRecord(context.Context, ChannelCostDraft, int64) (*ChannelCostRecord, error)
 }
@@ -61,14 +67,14 @@ func ValidChannelPaymentMethod(method string) bool {
 	return false
 }
 func ValidateChannelCostFilter(f ChannelCostFilter) error {
-	if f.ChannelID < 0 || f.Page < 1 || f.Page > 1000000 || f.PageSize < 1 || f.PageSize > 100 || (f.PaymentMethod != "" && !ValidChannelPaymentMethod(f.PaymentMethod)) {
+	if (f.ChannelID != "" && !opsGroupID.MatchString(f.ChannelID)) || f.Page < 1 || f.Page > 1000000 || f.PageSize < 1 || f.PageSize > 100 || (f.PaymentMethod != "" && !ValidChannelPaymentMethod(f.PaymentMethod)) {
 		return ErrChannelCostValidation
 	}
 	return nil
 }
 func NormalizeChannelCostDraft(d *ChannelCostDraft) error {
 	id, err := uuid.Parse(d.RequestID)
-	if err != nil || id == uuid.Nil || d.ChannelID <= 0 ||
+	if err != nil || id == uuid.Nil || !opsGroupID.MatchString(d.ChannelID) ||
 		!channelCostAmount.MatchString(d.Amount) || strings.Trim(d.Amount, "0.") == "" ||
 		(d.Currency != "CNY" && d.Currency != "USD") || !ValidChannelPaymentMethod(d.PaymentMethod) ||
 		d.RechargedAt.Year() < 2000 || d.RechargedAt.Year() > 9998 || d.RechargedAt.After(time.Now().Add(5*time.Minute)) {
