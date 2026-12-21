@@ -688,7 +688,6 @@ const rollingBack = computed(() => updateStore.running && updateStore.operation 
 const restarting = computed(() => restartState.value === 'requesting')
 const restartDisabled = computed(() => ['requesting', 'accepted', 'unknown'].includes(restartState.value))
 let statusTimer: ReturnType<typeof setInterval> | undefined
-const restartCountdown = ref(8)
 
 // Rollback states
 const rollbackPanelOpen = ref(false)

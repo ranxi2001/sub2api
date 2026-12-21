@@ -77,6 +77,10 @@ type UpdateService struct {
 	operation       string
 	inProgress      bool
 	restartRequired bool
+
+	// Optional test seams; nil uses production sysutil implementations.
+	executablePathFn func() (string, error)
+	verifyBinaryFn   func(ctx context.Context, path string) error
 }
 
 // UpdateStatus is process-local installation state, independent of release caches.
@@ -122,9 +126,6 @@ func (s *UpdateService) requireRestart() {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	s.restartRequired = true
-	// Optional test seams; nil uses production sysutil implementations.
-	executablePathFn func() (string, error)
-	verifyBinaryFn   func(ctx context.Context, path string) error
 }
 
 // NewUpdateService creates a new UpdateService

@@ -345,7 +345,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	reasoningEffort *string,
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
-	result, err := s.relayAnthropicStream(ctx, resp, c, account, originalModel, upstreamModel, startTime, true)
+	result, err := s.relayAnthropicStream(ctx, resp, c, account, originalModel, billingModel, upstreamModel, startTime, true)
 	if result == nil {
 		return nil, err
 	}
@@ -354,7 +354,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 
 // relayAnthropicStream shares framing, integrity, bounded drain and terminal
 // handling between native Messages and Anthropic API-key passthrough.
-func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, originalModel, upstreamModel string, startTime time.Time, handlePeerReset bool) (*streamingResult, error) {
+func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, originalModel, billingModel, upstreamModel string, startTime time.Time, handlePeerReset bool) (*streamingResult, error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
@@ -568,18 +568,14 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
-				if MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), []byte(payload), usage) {
-					parseSSEUsagePassthrough(data, usage)
-					trimmedBytes := []byte(trimmed)
-					if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(trimmedBytes, "type").String()), "error") {
-						if !MarkClaudeSafeguardErrorForAccount(c, account, http.StatusOK, trimmedBytes, usage, originalModel, billingModel, upstreamModel) {
-							MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, trimmedBytes, resp.Header.Get("x-request-id"))
-						}
-					} else if MarkNativeAnthropicRefusalOrSafety(c, claudeAccountPlatform(account), trimmedBytes, usage, originalModel, billingModel, upstreamModel) {
-					UpdateOpsCyberPolicyUsage(c, usage.InputTokens+usage.CacheCreationInputTokens+usage.CacheReadInputTokens, usage.OutputTokens)
-				}
 				if event.Type == "error" {
+					if !MarkClaudeSafeguardErrorForAccount(c, account, http.StatusOK, []byte(payload), usage, originalModel, billingModel, upstreamModel) {
+						MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), resp.Header.Get("x-request-id"))
+					}
 					return false
+				}
+				if MarkNativeAnthropicRefusalOrSafety(c, claudeAccountPlatform(account), []byte(payload), usage, originalModel, billingModel, upstreamModel) {
+					UpdateOpsCyberPolicyUsage(c, usage.InputTokens+usage.CacheCreationInputTokens+usage.CacheReadInputTokens, usage.OutputTokens)
 				}
 				if toolMarkupGuard.needsInspection(event.Type) {
 					var object map[string]any
@@ -603,12 +599,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 						return false
 					}
 					_, _ = terminalFrames.WriteString(raw)
-						return true
-				}
-			} else {
-				trimmed := strings.TrimSpace(line)
-				if strings.HasPrefix(trimmed, "event:") && anthropicStreamEventIsTerminal(strings.TrimSpace(strings.TrimPrefix(trimmed, "event:")), "") {
-					sawTerminalEvent = true
+					return true
 				}
 			}
 		}

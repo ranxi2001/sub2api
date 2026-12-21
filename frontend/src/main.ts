@@ -23,14 +23,6 @@ function initIOSViewportZoomFix() {
   viewport.setAttribute('content', `${content}, maximum-scale=1.0`)
 }
 
-function initThemeClass() {
-  const savedTheme = localStorage.getItem('theme')
-  const shouldUseDark =
-    savedTheme === 'dark' ||
-    (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  document.documentElement.classList.toggle('dark', shouldUseDark)
-}
-
 function initVitePreloadErrorRecovery() {
   // 热升级/滚动发版后，已打开的旧标签页按需加载已被新版本替换的静态资源时，
   // 后端对缺失的 /assets/* 返回 404 + no-store，此处与 router.onError 共享
