@@ -3502,7 +3502,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 
 	for {
 		line, err := reader.ReadString('\n')
-		if err != nil && !(err == io.EOF && len(line) > 0) {
+		if err != nil && (err != io.EOF || len(line) == 0) {
 			if err == io.EOF {
 				if seenFinish {
 					return complete()
@@ -3593,7 +3593,7 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 
 	for {
 		line, err := reader.ReadString('\n')
-		if err != nil && !(err == io.EOF && len(line) > 0) {
+		if err != nil && (err != io.EOF || len(line) == 0) {
 			if err == io.EOF {
 				return s.sendErrorAndEnd(c, "Stream ended before response.completed")
 			}
