@@ -87,6 +87,12 @@
                 />
                 <NewFeatureBadge
                   v-if="tab.key === 'gateway'"
+                  :notice-id="NEW_FEATURE_NOTICES.openaiSameUserContinuation"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
+                  v-if="tab.key === 'gateway'"
                   :notice-id="NEW_FEATURE_NOTICES.deepSeekSearch"
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
@@ -5694,6 +5700,7 @@
 
               <EncryptedHistory409Settings
                 v-model="form.openai_409_omit_encrypted_history_enabled"
+                v-model:same-user="form.openai_same_user_continuation_enabled"
                 :user-id="authStore.user?.id"
               />
               <EncryptedHistory400Settings
@@ -11094,6 +11101,7 @@ const form = reactive<SettingsForm>({
   grok_default_base_url_mode: "cli",
   grok_video_source_url_enabled: false,
   openai_409_omit_encrypted_history_enabled: false,
+  openai_same_user_continuation_enabled: false,
   openai_400_omit_encrypted_history_enabled: false,
   // Identity patch (Claude -> Gemini)
   enable_identity_patch: true,
@@ -12888,6 +12896,7 @@ async function saveSettings() {
       grok_default_base_url_mode: form.grok_default_base_url_mode,
       grok_video_source_url_enabled: form.grok_video_source_url_enabled,
       openai_409_omit_encrypted_history_enabled: form.openai_409_omit_encrypted_history_enabled,
+      openai_same_user_continuation_enabled: form.openai_same_user_continuation_enabled,
       openai_400_omit_encrypted_history_enabled: form.openai_400_omit_encrypted_history_enabled,
       enable_identity_patch: form.enable_identity_patch,
       identity_patch_prompt: form.identity_patch_prompt,
