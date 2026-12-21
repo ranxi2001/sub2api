@@ -151,6 +151,10 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.ExecContext(ctx, string(migration))
 	require.NoError(t, err)
+	receiptMigration, err := os.ReadFile("../../migrations/436_user_recharge_provenance.sql")
+	require.NoError(t, err)
+	_, err = client.ExecContext(ctx, string(receiptMigration))
+	require.NoError(t, err)
 	user, err := client.User.Create().SetEmail("user@example.org").SetPasswordHash("hash").SetBalance(0).Save(ctx)
 	require.NoError(t, err)
 	users := &mockUserRepo{getByIDUser: &User{ID: user.ID, Email: user.Email}}
@@ -324,4 +328,12 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	require.NoError(t, service.credit(ctx, user.ID, settings.values[SettingKeyCatfkShopURL], "trade", []string{"first", "second"}))
 	require.Len(t, codes.useCalls, 2)
 	require.Equal(t, 15.0, client.User.GetX(ctx, user.ID).Balance)
+	receiptRows, err := client.QueryContext(ctx, `SELECT receipt_redeem_ids::text,receipt_paid_amount::text FROM catfk_orders WHERE trade_no='trade'`)
+	require.NoError(t, err)
+	defer func() { _ = receiptRows.Close() }()
+	require.True(t, receiptRows.Next())
+	var receiptIDs, paidAmount string
+	require.NoError(t, receiptRows.Scan(&receiptIDs, &paidAmount))
+	require.Equal(t, "{1,2}", receiptIDs)
+	require.Equal(t, "14.80000000", paidAmount)
 }
