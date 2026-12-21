@@ -87,9 +87,25 @@ func TestOAuth429ImmediateWithoutQualityOpsBehaviorOracle(t *testing.T) {
 	require.NoError(t, err)
 	tests := service.NewAccountTestService(repo, nil, nil, nil, nil, upstream, runtime, nil)
 	factory := reflect.ValueOf(service.ProvideScheduledTestRunnerService)
-	args := []reflect.Value{reflect.Zero(factory.Type().In(0)), reflect.Zero(factory.Type().In(1)), reflect.ValueOf(tests), reflect.Zero(factory.Type().In(3)), reflect.ValueOf(runtime), reflect.ValueOf(&service.QualityJudgeService{}), reflect.Zero(factory.Type().In(6)), reflect.Zero(factory.Type().In(7)), reflect.ValueOf(&service.ChannelMonitorV2Service{})}
-	if factory.Type().NumIn() == 10 {
-		args = append(args, reflect.ValueOf(service.NewConcurrencyService(NewConcurrencyCache(testRedis(t), 15, 60))))
+	// Bind the fixture's dependencies by type so the old provider and the
+	// current provider (with leader-lock and DB inputs) use the same oracle.
+	supplied := []reflect.Value{
+		reflect.ValueOf(tests),
+		reflect.ValueOf(runtime),
+		reflect.ValueOf(&service.QualityJudgeService{}),
+		reflect.ValueOf(&service.ChannelMonitorV2Service{}),
+		reflect.ValueOf(service.NewConcurrencyService(NewConcurrencyCache(testRedis(t), 15, 60))),
+	}
+	args := make([]reflect.Value, factory.Type().NumIn())
+	for i := range args {
+		param := factory.Type().In(i)
+		args[i] = reflect.Zero(param)
+		for _, value := range supplied {
+			if value.Type() == param {
+				args[i] = value
+				break
+			}
+		}
 	}
 	runner := factory.Call(args)[0].Interface().(*service.ScheduledTestRunnerService)
 	defer runner.Stop()
