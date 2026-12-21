@@ -8,7 +8,7 @@
             :aria-controls="`ops-panel-${tab}`" :tabindex="activeTab === tab ? 0 : -1" class="border-b-2 px-1 py-3 text-sm font-medium"
             :class="activeTab === tab ? 'border-primary-600 text-primary-700 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'"
             :data-testid="`account-ops-tab-${tab}`" @click="selectTab(tab)"
-            @keydown="tabKey($event, tab)">{{ t(tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab') }}</button>
+            @keydown="tabKey($event, tab)">{{ t(tab === 'costs' ? 'profitOps.costRecords.title' : tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab') }}</button>
         </div>
         <div class="flex items-center gap-3 pb-2">
           <div class="flex items-center gap-3 text-sm font-medium"><span id="account-ops-enabled-label">{{ t('accountOps.enabled') }}</span>
@@ -152,7 +152,9 @@
         </details>
 
       </section>
-      <ChannelCostTable v-if="embedded && activeTab === 'settings' && remote" ref="channelCosts" />
+      <section v-if="embedded && costsVisited && auth.user" v-show="activeTab === 'costs'" id="ops-panel-costs" role="tabpanel" aria-labelledby="ops-tab-costs">
+        <ChannelCostTable ref="channelCosts" />
+      </section>
       <ChannelRechargeDialog v-if="embedded && auth.user" :key="auth.user.id" :show="rechargeRecordOpen" :channel="rechargeGroup"
         @close="rechargeRecordOpen = false" @locked="rechargeRecordLocked = $event" @saved="rechargeRecorded" />
       <template v-if="remote && auth.user">
@@ -172,7 +174,7 @@
   </component>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import { useAccountOpsStore } from '@/stores/accountOps'
@@ -202,7 +204,9 @@ import { accountOpsRecipients, MAX_ACCOUNT_OPS_RECIPIENTS } from '@/utils/accoun
 const props = withDefaults(defineProps<{ embedded?: boolean; active?: boolean; channelId?: number; accountId?: number }>(), {active:true})
 const { t } = useI18n(), auth = useAuthStore(), app = useAppStore()
 const { remote, events, hasMore } = storeToRefs(useAccountOpsStore())
-const tabs = ['settings','records'] as const, activeTab = ref<'records'|'settings'>('settings')
+type AccountOpsTab = 'settings' | 'records' | 'costs'
+const tabs = computed<AccountOpsTab[]>(() => props.embedded ? ['settings', 'records', 'costs'] : ['settings', 'records'])
+const activeTab = ref<AccountOpsTab>('settings'), costsVisited = ref(false)
 const loading = ref(false), loadingMore = ref(false), mutating = ref(false)
 const thresholdAccounts = ref<AccountOpsThresholdAccount[]>([]), thresholdLoading = ref(false), thresholdReady = ref(false), thresholdError = ref('')
 const accountGroups = ref<AccountOpsGroup[]>([]), showGroupDialog = ref(false)
@@ -238,6 +242,8 @@ function openRechargeRecord(group: AccountOpsGroup) {
 }
 async function rechargeRecorded(record: ChannelCostRecord) {
  rechargeRecordOpen.value = false; rechargeRecordLocked.value = false
+ selectTab('costs')
+ await nextTick()
  await channelCosts.value?.showChannel(record.channel_id)
  app.showSuccess(t('profitOps.costRecords.saved'))
 }
@@ -286,6 +292,7 @@ async function load() {
 }
 async function refresh() {
   if (mutating.value || globalSaving.value) return
+  if (activeTab.value === 'costs') { await channelCosts.value?.refresh(); return }
   await Promise.all([load(), ...(activeTab.value === 'settings' ? [loadAccounts()] : [])])
 }
 async function loadAccounts(background = false) {
@@ -306,8 +313,21 @@ async function loadAccounts(background = false) {
     if (alive && current === accountsVersion) thresholdLoading.value = false
   }
 }
-function selectTab(tab:'records'|'settings'){activeTab.value=tab;if(tab==='settings'&&!thresholdReady.value&&!thresholdLoading.value)void loadAccounts()}
-function tabKey(event:KeyboardEvent,tab:'records'|'settings'){if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?'settings':event.key==='End'?'records':tab==='records'?'settings':'records';selectTab(next);document.getElementById(`ops-tab-${next}`)?.focus()}
+function selectTab(tab: AccountOpsTab) {
+ if (!tabs.value.includes(tab)) return
+ activeTab.value = tab
+ if (tab === 'costs') costsVisited.value = true
+ if (tab === 'settings' && !thresholdReady.value && !thresholdLoading.value) void loadAccounts()
+}
+function tabKey(event: KeyboardEvent, tab: AccountOpsTab) {
+ if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+ event.preventDefault()
+ const choices = tabs.value, index = choices.indexOf(tab)
+ const next = event.key === 'Home' ? choices[0]! : event.key === 'End' ? choices[choices.length - 1]! :
+  choices[(index + (event.key === 'ArrowRight' ? 1 : choices.length - 1)) % choices.length]!
+ selectTab(next)
+ document.getElementById('ops-tab-' + next)?.focus()
+}
 function acceptConfig(config: AccountOpsConfig){if(!alive||!auth.user||!remote.value)return;version++;loading.value=false;remote.value={...remote.value,config:normalize(config)};app.showSuccess(t('accountOps.settingsSaved'))}
 function acceptGroupConfig(config: AccountOpsConfig) {
   if (!alive || !auth.user) return
@@ -366,7 +386,7 @@ async function toggleGroup(_group:AccountOpsGroup, accounts:AccountOpsThresholdA
 async function removeWebhook(id:string){await mutate(()=>deleteAccountOpsWebhook(id))}
 async function testWebhook(id:string){if(testingId.value)return;const current=++testSequence;testingId.value=id;try{await testAccountOpsWebhook(id);if(alive&&current===testSequence)app.showSuccess(t('accountOps.testSuccess'))}catch(e){if(alive&&current===testSequence)app.showError(message(e))}finally{if(alive&&current===testSequence)testingId.value=null}}
 async function more(){if(loadingMore.value||loading.value)return;const current=version, sequence=++paginationSequence;loadingMore.value=true;try{const p=await getAccountOpsEvents(events.value.length);if(alive&&current===version){const merged=new Map([...events.value,...p.items].map(e=>[eventKey(e),e]));events.value=[...merged.values()];hasMore.value=p.has_more}}catch(e){if(alive&&current===version)app.showError(message(e))}finally{if(alive&&sequence===paginationSequence)loadingMore.value=false}}
-watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;thresholdAccounts.value=[];accountGroups.value=[];rechargeController?.abort();rechargeTargets.value={};rechargeGroup.value=null;rechargeRecordOpen.value=false;rechargeRecordLocked.value=false;thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';batchAccounts.value=[]},{flush:'sync'})
+watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;thresholdAccounts.value=[];accountGroups.value=[];rechargeController?.abort();rechargeTargets.value={};rechargeGroup.value=null;rechargeRecordOpen.value=false;rechargeRecordLocked.value=false;thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';costsVisited.value=false;batchAccounts.value=[]},{flush:'sync'})
 onMounted(()=>{void load();void loadAccounts();timer=setInterval(()=>{if(props.active!==false&&document.visibilityState==='visible'&&!loadingMore.value&&!mutating.value&&!globalSaving.value){void load();if(activeTab.value==='settings')void loadAccounts(true)}},30000)})
 onBeforeUnmount(()=>{alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
 </script>

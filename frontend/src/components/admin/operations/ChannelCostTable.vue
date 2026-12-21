@@ -79,7 +79,7 @@ async function load(next = 1) {
 }
 function reset() { channelId.value = ''; method.value = ''; void load(1) }
 function showChannel(id: string) { channelId.value = id; method.value = ''; return load(1) }
-defineExpose({ showChannel })
+defineExpose({ showChannel, refresh: () => load(page.value) })
 onMounted(() => { void load(1) })
 onBeforeUnmount(() => { alive = false; controller?.abort() })
 </script>
