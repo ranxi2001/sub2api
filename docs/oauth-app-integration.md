@@ -172,4 +172,4 @@ APP_OAUTH_TEST_POSTGRES='host=/path/to/test/socket user=test dbname=postgres ssl
 
 应用后端在授权码兑换和刷新请求中增加 `browser_origin`，需要已授权 `models:read`、`inference:invoke`。响应额外返回随机的 `browser_token`，与本次访问令牌同寿命，刷新时同步轮换，撤销同步生效。服务端仅保留摘要。应用只能将这枚受限令牌通过已验证的浏览器会话交给当前页面，禁止下发 `access_token`、`refresh_token` 和客户端密钥。
 
-页面在内存使用 `Authorization: Bearer` 直连 `/v1/models`、`/v1/responses` 或 `/v1/messages`，不携带跨站 Cookie。浏览器令牌不能访问个人资料、余额或刷新接口。Origin 仅用于浏览器来源约束，令牌本身仍属于敏感凭据。不要记录或持久化它。余额与用量仍由应用后端按授权读取。其他应用继续使用原有服务端协议。
+页面在内存使用 `Authorization: Bearer` 直连 `/v1/models`、`/v1/responses`、`/v1/messages`、`/v1/chat/completions`、`/v1/images/generations`、`/v1/images/edits`、`/v1/videos` 和 `/v1/videos/generations`，视频状态与下载使用 `/v1/videos/{id}` 和 `/v1/videos/{id}/content`。沿用应用分组、模型权限和 Key 的计费规则，不携带跨站 Cookie。浏览器令牌不能访问个人资料、余额或刷新接口。Origin 仅用于浏览器来源约束，令牌本身仍属于敏感凭据。不要记录或持久化它。余额与用量仍由应用后端按授权读取。其他应用继续使用原有服务端协议。

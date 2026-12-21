@@ -74,7 +74,7 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 			if method == http.MethodOptions {
 				method = c.GetHeader("Access-Control-Request-Method")
 			}
-			if (path == "/v1/models" && method == "GET") || ((path == "/v1/responses" || path == "/v1/messages") && method == "POST") {
+			if ((path == "/v1/models" || browserVideoRead(path)) && method == "GET") || ((path == "/v1/responses" || path == "/v1/messages" || browserModelPost(path)) && method == "POST") {
 				c.Header("Access-Control-Allow-Origin", origin)
 				c.Writer.Header().Add("Vary", "Origin")
 				c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, Anthropic-Version, Anthropic-Beta")
