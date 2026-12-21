@@ -1,5 +1,9 @@
 # 模型资料、发布和扩展计费
 
+## 界面预览
+
+以下截图来自本地构建和模拟数据，模型和价格仅作演示。可查看[广场卡片与分组比价入口](model-catalog/plaza-v2.webp)、[移动端媒体价格](model-catalog/plaza-media-mobile.webp)、[缓存与媒体价格配置](model-catalog/plaza-tariff.webp)和[草稿试算](model-catalog/plaza-quote.webp)。
+
 ## 只给一个分组开放指定模型
 
 1. 进入分组管理，创建或编辑一个分组，启用模型白名单。按名称搜索，在候选列表选择需要对外提供的模型。也可以手工填写公开模型 ID。
