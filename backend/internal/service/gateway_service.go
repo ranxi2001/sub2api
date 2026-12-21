@@ -745,7 +745,12 @@ type ClaudeUsage struct {
 	CacheReadInputTokens       int `json:"cache_read_input_tokens"`
 	CacheCreation5mTokens      int // 5分钟缓存创建token（来自嵌套 cache_creation 对象）
 	CacheCreation1hTokens      int // 1小时缓存创建token（来自嵌套 cache_creation 对象）
+	ImageInputTokens           int `json:"image_input_tokens,omitempty"`
+	ImageCacheReadTokens       int `json:"image_cache_read_tokens,omitempty"`
 	ImageOutputTokens          int `json:"image_output_tokens,omitempty"`
+	AudioInputTokens           int `json:"audio_input_tokens,omitempty"`
+	AudioCacheReadTokens       int `json:"audio_cache_read_tokens,omitempty"`
+	AudioOutputTokens          int `json:"audio_output_tokens,omitempty"`
 
 	// thinkingTokens 是 usage.output_tokens_details.thinking_tokens（output_tokens 的子集，不另计费），
 	// 只用于转 OpenAI 格式时输出 reasoning_tokens；上游给了才算数（0 也算）。

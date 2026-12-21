@@ -69,6 +69,17 @@ function mountTable(
 }
 
 describe('PlazaModelPricingTable', () => {
+  it.each([false, true])('shows rule pricing instead of a fixed price in legacy table (site only: %s)', sitePricesOnly => {
+    const expression = tokenModel({name:'expression-model', tariff_mode:'expression', profile:{display_name:'Friendly'}})
+    const hidden = tokenModel({name:'hidden-model', profile:{status:'hidden'}})
+    const wrapper = mountTable([expression, hidden], 1, null, {sitePricesOnly})
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    const row = wrapper.get('tbody tr')
+    expect(row.text()).toContain('Friendly')
+    expect(row.findAll('td')[1].text()).toBe('modelPlaza.catalog.rulePricing')
+    expect(wrapper.text()).not.toContain('hidden-model')
+    wrapper.unmount()
+  })
   it('converts base, time and tier prices without changing discounts or official source values', async () => {
     const model = tokenModel({ time_pricing: { timezone: 'Asia/Shanghai', periods: [{ start_time: '09:00', end_time: '12:00', multiplier: 2 }] } })
     model.pricing!.intervals = [{ min_tokens: 0, max_tokens: null, input_price: 4e-6, output_price: 8e-6, cache_write_price: null, cache_read_price: null, per_request_price: null }]

@@ -11,6 +11,7 @@ export interface ModelAllowlistItem {
 export interface ModelAllowlistState {
   enabled: boolean
   savedModels: string[]
+  candidates: string[]
   items: ModelAllowlistItem[]
 }
 
@@ -22,6 +23,7 @@ export const createModelAllowlistState = (
 ): ModelAllowlistState => ({
   enabled: config?.enabled ?? false,
   savedModels: normalizeModels(config?.models ?? []),
+  candidates: [],
   items: [],
 })
 
@@ -39,6 +41,7 @@ export const setModelAllowlistCandidates = (
   candidates: string[],
 ) => {
   const normalizedCandidates = normalizeModels(candidates)
+  state.candidates = normalizedCandidates
   const currentSelected = new Set(
     state.items.filter(item => item.selected).map(item => item.id),
   )
@@ -54,7 +57,7 @@ export const setModelAllowlistCandidates = (
   state.items = selectionOrder.map(id => {
     const selected = hasExistingItems
       ? currentSelected.has(id)
-      : state.savedModels.length > 0
+      : state.savedModels.length > 0 || state.enabled
         ? savedSelected.has(id)
         : normalizedCandidates.includes(id)
 
@@ -80,6 +83,22 @@ export const selectAllModelAllowlistItems = (state: ModelAllowlistState) => {
     item.selected = true
   })
 }
+
+export const clearModelAllowlistSelection = (state: ModelAllowlistState) => {
+  state.items.forEach(item => { item.selected = false })
+}
+
+// Candidate estimate only; actual discovery applies additional rules.
+export const previewModelAllowlistCandidates = (state: ModelAllowlistState): string[] => {
+  const patterns = state.items.filter(item => item.selected).map(item => {
+    const parts = item.id.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    return new RegExp(`^${parts.join('.*')}$`, 'i')
+  })
+  return state.candidates.filter(id => !id.includes('*') && patterns.some(pattern => pattern.test(id)))
+}
+
+export const matchesModelAllowlistSearch = (id: string, query: string): boolean =>
+  id.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
 
 export const invertModelAllowlistSelection = (state: ModelAllowlistState) => {
   state.items.forEach(item => {

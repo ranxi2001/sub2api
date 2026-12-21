@@ -867,6 +867,10 @@ export default {
       avg_latency_ms: 'Avg. duration'
     },
     catalog: {
+      rulePricing: 'Priced according to rules',
+      modelDescription: 'Model description',
+      supportedEndpoints: 'Supported endpoints',
+      previewStatus: 'Preview',
       period: 'Pricing period',
       context: 'Context',
       normal: 'Standard hours',

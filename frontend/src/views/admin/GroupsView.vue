@@ -822,6 +822,7 @@
             <div>
               <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t("admin.groups.modelAllowlist.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.groupPublishedModels" :user-id="authStore.user?.id" />
               </label>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("admin.groups.modelAllowlist.hint") }}
@@ -862,6 +863,21 @@
                 </button>
               </div>
             </div>
+            <div class="space-y-2 border-b border-gray-200 px-3 py-2 text-xs dark:border-dark-600">
+              <p>{{ t("admin.groups.modelAllowlist.publicationHint") }}</p>
+              <input v-model="createAllowlistSearch" type="search" :placeholder="t('admin.groups.modelAllowlist.search')" :aria-label="t('admin.groups.modelAllowlist.search')" class="input w-full" />
+              <button type="button" class="rounded px-2 py-1 text-primary-600" @click="clearModelAllowlistSelection(createModelAllowlistState)">{{ t("admin.groups.modelAllowlist.clearAll") }}</button>
+              <details>
+                <summary class="cursor-pointer font-medium">{{ t("admin.groups.modelAllowlist.preview") }}</summary>
+                <p>{{ t("admin.groups.modelAllowlist.previewHint") }}</p>
+                <p class="mt-2 font-medium">{{ t("admin.groups.modelAllowlist.candidatePreview") }}</p>
+                <p v-if="!previewModelAllowlistCandidates(createModelAllowlistState).length">{{ t("admin.groups.modelAllowlist.previewEmpty") }}</p>
+                <ul v-else class="max-h-32 overflow-y-auto break-all"><li v-for="model in previewModelAllowlistCandidates(createModelAllowlistState)" :key="model">{{ model }}</li></ul>
+                <p class="mt-2 font-medium">{{ t("admin.groups.modelAllowlist.selectedRules") }}</p>
+                <p v-if="!createModelAllowlistSelectedCount">{{ t("admin.groups.modelAllowlist.previewEmpty") }}</p>
+                <ul v-else class="max-h-32 overflow-y-auto break-all"><li v-for="entry in createModelAllowlistState.items.filter(item => item.selected)" :key="entry.id">{{ entry.id }}</li></ul>
+              </details>
+            </div>
             <div
               class="max-h-64 space-y-2 overflow-y-auto p-2"
             >
@@ -876,6 +892,7 @@
               </p>
               <div
                 v-for="(item, index) in createModelAllowlistState.items"
+                v-show="matchesModelAllowlistSearch(item.id, createAllowlistSearch)"
                 :key="item.id"
                 class="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-dark-600 dark:bg-dark-800"
               >
@@ -2537,6 +2554,7 @@
             <div>
               <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t("admin.groups.modelAllowlist.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.groupPublishedModels" :user-id="authStore.user?.id" />
               </label>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("admin.groups.modelAllowlist.hint") }}
@@ -2577,6 +2595,21 @@
                 </button>
               </div>
             </div>
+            <div class="space-y-2 border-b border-gray-200 px-3 py-2 text-xs dark:border-dark-600">
+              <p>{{ t("admin.groups.modelAllowlist.publicationHint") }}</p>
+              <input v-model="editAllowlistSearch" type="search" :placeholder="t('admin.groups.modelAllowlist.search')" :aria-label="t('admin.groups.modelAllowlist.search')" class="input w-full" />
+              <button type="button" class="rounded px-2 py-1 text-primary-600" @click="clearModelAllowlistSelection(editModelAllowlistState)">{{ t("admin.groups.modelAllowlist.clearAll") }}</button>
+              <details>
+                <summary class="cursor-pointer font-medium">{{ t("admin.groups.modelAllowlist.preview") }}</summary>
+                <p>{{ t("admin.groups.modelAllowlist.previewHint") }}</p>
+                <p class="mt-2 font-medium">{{ t("admin.groups.modelAllowlist.candidatePreview") }}</p>
+                <p v-if="!previewModelAllowlistCandidates(editModelAllowlistState).length">{{ t("admin.groups.modelAllowlist.previewEmpty") }}</p>
+                <ul v-else class="max-h-32 overflow-y-auto break-all"><li v-for="model in previewModelAllowlistCandidates(editModelAllowlistState)" :key="model">{{ model }}</li></ul>
+                <p class="mt-2 font-medium">{{ t("admin.groups.modelAllowlist.selectedRules") }}</p>
+                <p v-if="!editModelAllowlistSelectedCount">{{ t("admin.groups.modelAllowlist.previewEmpty") }}</p>
+                <ul v-else class="max-h-32 overflow-y-auto break-all"><li v-for="entry in editModelAllowlistState.items.filter(item => item.selected)" :key="entry.id">{{ entry.id }}</li></ul>
+              </details>
+            </div>
             <div
               class="max-h-64 space-y-2 overflow-y-auto p-2"
             >
@@ -2591,6 +2624,7 @@
               </p>
               <div
                 v-for="(item, index) in editModelAllowlistState.items"
+                v-show="matchesModelAllowlistSearch(item.id, editAllowlistSearch)"
                 :key="item.id"
                 class="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-dark-600 dark:bg-dark-800"
               >
@@ -4555,6 +4589,9 @@ import {
 import {
   addCustomModelAllowlistItem,
   buildModelAllowlistConfig,
+  clearModelAllowlistSelection,
+  matchesModelAllowlistSearch,
+  previewModelAllowlistCandidates,
   createModelAllowlistState as createInitialModelAllowlistState,
   invertModelAllowlistSelection,
   moveModelAllowlistItem,
@@ -5180,6 +5217,8 @@ const createModelAllowlistSelectedCount = computed(
 const editModelAllowlistSelectedCount = computed(
   () => editModelAllowlistState.items.filter((item) => item.selected).length,
 );
+const createAllowlistSearch = ref("");
+const editAllowlistSearch = ref("");
 const createAllowlistCustomEntry = ref("");
 const editAllowlistCustomEntry = ref("");
 const createAllowlistCustomErrorKey = ref<string | null>(null);

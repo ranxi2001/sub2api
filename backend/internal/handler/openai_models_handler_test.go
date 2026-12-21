@@ -215,3 +215,36 @@ func TestPinnedModelsMappingFollowsUpstreamDiscoveryForBothRepresentations(t *te
 		})
 	}
 }
+
+func TestOrdinaryPinnedPublicationAllowlistKeepsPublicMappingBoundary(t *testing.T) {
+	account := newPinnedCodexAccount(1, service.StatusActive, true, false)
+	account.Credentials["model_mapping"] = map[string]any{"public-a": "upstream-model", "public-new": "upstream-model"}
+	upstream := &codexModelsPinnedHTTPUpstream{bodies: map[int64]string{1: `{"data":[{"id":"upstream-model"}]}`}}
+	h := newPinnedCodexTestHandler([]service.Account{account}, upstream, 3)
+	group := &service.Group{ID: 111, Platform: service.PlatformOpenAI, ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"public-a"}}, CodexModelsManifestConfig: service.GroupCodexModelsManifestConfig{Enabled: true, AccountIDs: []int64{1}}}
+	result := performOrdinaryPinnedModelsRequest(t, h, group, "/v1/models", "")
+	require.Equal(t, http.StatusOK, result.Code, result.Body.String())
+	require.Equal(t, []string{"public-a"}, ordinaryPinnedModelIDs(t, result))
+	group.ModelAllowlist.Enabled = false
+	result = performOrdinaryPinnedModelsRequest(t, h, group, "/v1/models", "")
+	require.Equal(t, http.StatusOK, result.Code, result.Body.String())
+	require.ElementsMatch(t, []string{"public-a", "public-new"}, ordinaryPinnedModelIDs(t, result))
+}
+
+func TestGroupPublicationWithAPIKeyMappingListingContract(t *testing.T) {
+	account := newPinnedCodexAccount(1, service.StatusActive, true, false)
+	account.Credentials["model_mapping"] = map[string]any{"public-a": "upstream-model"}
+	upstream := &codexModelsPinnedHTTPUpstream{bodies: map[int64]string{1: `{"data":[{"id":"upstream-model"}]}`}}
+	codex := newPinnedCodexTestHandler([]service.Account{account}, upstream, 3)
+	group := &service.Group{ID: 112, Platform: service.PlatformOpenAI, ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"public-a"}}, CodexModelsManifestConfig: service.GroupCodexModelsManifestConfig{Enabled: true, AccountIDs: []int64{1}}}
+	key := &service.APIKey{GroupID: &group.ID, Group: group, ModelMapping: map[string]string{"public-a": "blocked-target"}}
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	c.Set(string(middleware2.ContextKeyAPIKey), key)
+	(&GatewayHandler{openAIGatewayService: codex.gatewayService, maxAccountSwitches: 3}).Models(c)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	// Discovery is shared across protocols. Key mappings are only applied to text
+	// inference, where APIKeyModelPolicy separately rejects the blocked target.
+	require.Equal(t, []string{"public-a"}, ordinaryPinnedModelIDs(t, recorder))
+}

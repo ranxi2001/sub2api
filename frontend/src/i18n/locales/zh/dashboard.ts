@@ -872,6 +872,10 @@ export default {
       avg_latency_ms: '平均响应耗时'
     },
     catalog: {
+      rulePricing: '按规则计费',
+      modelDescription: '模型说明',
+      supportedEndpoints: '支持的端点',
+      previewStatus: '预览',
       period: '分时价格',
       context: '上下文',
       normal: '标准时段',

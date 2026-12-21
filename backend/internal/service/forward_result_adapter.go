@@ -4,6 +4,7 @@ func AdaptOpenAIForwardResult(src *OpenAIForwardResult) *ForwardResult {
 	if src == nil {
 		return nil
 	}
+	tokenDetails := src.Usage.billingUsageTokens()
 	return &ForwardResult{
 		RequestID:        src.RequestID,
 		UsageUnavailable: src.UsageUnavailable,
@@ -13,7 +14,12 @@ func AdaptOpenAIForwardResult(src *OpenAIForwardResult) *ForwardResult {
 			OutputTokens:             src.Usage.OutputTokens,
 			CacheCreationInputTokens: src.Usage.CacheCreationInputTokens,
 			CacheReadInputTokens:     src.Usage.CacheReadInputTokens,
+			ImageInputTokens:         tokenDetails.ImageInputTokens,
+			ImageCacheReadTokens:     tokenDetails.ImageCacheReadTokens,
 			ImageOutputTokens:        src.Usage.ImageOutputTokens,
+			AudioInputTokens:         tokenDetails.AudioInputTokens,
+			AudioCacheReadTokens:     tokenDetails.AudioCacheReadTokens,
+			AudioOutputTokens:        tokenDetails.AudioOutputTokens,
 		},
 		Model:                         src.Model,
 		UpstreamModel:                 src.UpstreamModel,

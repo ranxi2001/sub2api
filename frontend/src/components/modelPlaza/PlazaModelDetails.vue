@@ -20,11 +20,17 @@
         class="flex min-w-0 items-center gap-2 text-xs font-medium text-gray-500 dark:text-dark-300 sm:text-sm"
         :class="performanceEnabled ? 'pt-3 sm:pt-0' : 'py-3'"
       >
-        <PlatformIcon :platform="entry.platform as GroupPlatform" :class="platformTextClass(entry.platform)" size="lg" />
+        <PlatformIcon v-if="!entry.offers[0]?.model.profile?.icon || isKnownPlatform(entry.offers[0].model.profile.icon)" :platform="(entry.offers[0]?.model.profile?.icon || entry.platform) as GroupPlatform" :class="platformTextClass(entry.platform)" size="lg" /><span v-else-if="/^[A-Za-z]{1,16}$/.test(entry.offers[0].model.profile.icon)" class="text-xs font-bold">{{ entry.offers[0].model.profile.icon.slice(0, 3).toUpperCase() }}</span>
         <span class="truncate">{{ platformLabel(entry.platform) }}</span>
         <span aria-hidden="true" class="text-gray-400">·</span>
         <span class="shrink-0">{{ t('modelPlaza.catalog.offers', { count: entry.offers.length }) }}</span>
       </div>
+    </div>
+    <div v-if="entry.offers[0]?.model.profile" class="space-y-1 border-b px-4 py-3 text-sm dark:border-dark-700">
+      <p v-if="entry.offers[0].model.profile?.description" class="whitespace-pre-wrap">{{ entry.offers[0].model.profile?.description }}</p>
+      <p v-if="entry.offers[0].model.profile?.tags?.length" class="text-primary-700">{{ entry.offers[0].model.profile?.tags?.join(' · ') }}</p>
+      <p v-if="entry.offers[0].model.profile?.endpoints?.length" class="text-gray-500">{{ t('modelPlaza.catalog.supportedEndpoints') }}: {{ entry.offers[0].model.profile?.endpoints?.join(', ') }}</p>
+      <p v-if="entry.offers[0].model.profile?.status === 'preview'" class="text-amber-700">{{ t('modelPlaza.catalog.previewStatus') }}</p>
     </div>
     <div
       v-for="tab in tabs" :id="panelId(tab)" :key="tab" class="min-h-0 flex-1" :hidden="active !== tab"
@@ -50,6 +56,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import { isKnownPlatform } from '@/constants/platformCatalog'
 import type { GroupPlatform } from '@/types'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'

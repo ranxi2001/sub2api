@@ -794,18 +794,26 @@ func (u *ResponsesUsage) UnmarshalJSON(data []byte) error {
 }
 
 // ResponsesInputTokensDetails breaks down input token usage.
+type CachedTokensDetails struct {
+	ImageTokens int `json:"image_tokens,omitempty"`
+	AudioTokens int `json:"audio_tokens,omitempty"`
+}
+
 type ResponsesInputTokensDetails struct {
+	ImageTokens int `json:"image_tokens,omitempty"`
 	// cached_tokens 不带 omitempty：Codex 的 ResponseCompletedInputTokensDetails
 	// 把该字段反序列化为必填（无 serde default），缺字段会让整条
 	// response.completed 解析失败。零值必须显式输出。
-	CachedTokens        int `json:"cached_tokens"`
-	AudioTokens         int `json:"audio_tokens,omitempty"`
-	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
-	CacheWriteTokens    int `json:"cache_write_tokens,omitempty"`
+	CachedTokens        int                  `json:"cached_tokens"`
+	AudioTokens         int                  `json:"audio_tokens,omitempty"`
+	CachedTokensDetails *CachedTokensDetails `json:"cached_tokens_details,omitempty"`
+	CacheCreationTokens int                  `json:"cache_creation_tokens,omitempty"`
+	CacheWriteTokens    int                  `json:"cache_write_tokens,omitempty"`
 }
 
 // ResponsesOutputTokensDetails breaks down output token usage.
 type ResponsesOutputTokensDetails struct {
+	ImageTokens int `json:"image_tokens,omitempty"`
 	// reasoning_tokens 同样不带 omitempty：Codex 的
 	// ResponseCompletedOutputTokensDetails 要求该字段必填，只输出空对象
 	// `output_tokens_details:{}` 会被严格客户端拒绝。
@@ -1077,13 +1085,15 @@ type ChatUsage struct {
 //   - completion_tokens_details: reasoning_tokens, audio_tokens,
 //     accepted_prediction_tokens, rejected_prediction_tokens
 type ChatTokenDetails struct {
-	CachedTokens             int `json:"cached_tokens,omitempty"`
-	AudioTokens              int `json:"audio_tokens,omitempty"`
-	CacheCreationTokens      int `json:"cache_creation_tokens,omitempty"`
-	CacheWriteTokens         int `json:"cache_write_tokens,omitempty"`
-	ReasoningTokens          int `json:"reasoning_tokens,omitempty"`
-	AcceptedPredictionTokens int `json:"accepted_prediction_tokens,omitempty"`
-	RejectedPredictionTokens int `json:"rejected_prediction_tokens,omitempty"`
+	ImageTokens              int                  `json:"image_tokens,omitempty"`
+	CachedTokens             int                  `json:"cached_tokens,omitempty"`
+	CachedTokensDetails      *CachedTokensDetails `json:"cached_tokens_details,omitempty"`
+	AudioTokens              int                  `json:"audio_tokens,omitempty"`
+	CacheCreationTokens      int                  `json:"cache_creation_tokens,omitempty"`
+	CacheWriteTokens         int                  `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens          int                  `json:"reasoning_tokens,omitempty"`
+	AcceptedPredictionTokens int                  `json:"accepted_prediction_tokens,omitempty"`
+	RejectedPredictionTokens int                  `json:"rejected_prediction_tokens,omitempty"`
 	cacheWriteTokensPresent  bool
 }
 

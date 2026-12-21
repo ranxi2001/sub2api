@@ -1743,15 +1743,19 @@ func ChatUsageToResponsesUsage(usage *ChatUsage) *ResponsesUsage {
 	if details := usage.CompletionTokensDetails; details != nil {
 		out.OutputTokensDetails = &ResponsesOutputTokensDetails{
 			ReasoningTokens:          details.ReasoningTokens,
+			ImageTokens:              details.ImageTokens,
 			AudioTokens:              details.AudioTokens,
 			AcceptedPredictionTokens: details.AcceptedPredictionTokens,
 			RejectedPredictionTokens: details.RejectedPredictionTokens,
 		}
 	}
 	if usage.PromptTokensDetails != nil && (usage.PromptTokensDetails.CachedTokens > 0 ||
-		usage.PromptTokensDetails.CacheCreationTokens > 0 || usage.PromptTokensDetails.CacheWriteTokens > 0) {
+		usage.PromptTokensDetails.CacheCreationTokens > 0 || usage.PromptTokensDetails.CacheWriteTokens > 0 || usage.PromptTokensDetails.ImageTokens > 0 || usage.PromptTokensDetails.AudioTokens > 0 || usage.PromptTokensDetails.CachedTokensDetails != nil) {
 		out.InputTokensDetails = &ResponsesInputTokensDetails{
 			CachedTokens:        usage.PromptTokensDetails.CachedTokens,
+			AudioTokens:         usage.PromptTokensDetails.AudioTokens,
+			ImageTokens:         usage.PromptTokensDetails.ImageTokens,
+			CachedTokensDetails: usage.PromptTokensDetails.CachedTokensDetails,
 			CacheCreationTokens: usage.PromptTokensDetails.CacheCreationTokens,
 			CacheWriteTokens:    usage.PromptTokensDetails.CacheWriteTokens,
 		}

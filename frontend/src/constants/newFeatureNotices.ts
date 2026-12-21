@@ -6,6 +6,7 @@
 export const NEW_FEATURE_NOTICES = {
   fundsLedger: 'channel-funds-ledger-20261221',
   userRechargeRecords: 'user-recharge-history-20261221',
+  groupPublishedModels: 'group-published-models-control-v1',
   announcementHeader: 'announcement-header-ticker-v1',
   publicTransit: 'public-transit-v1',
   apiKeyVideoRead: 'openai-api-key-video-read-v1',
@@ -191,5 +192,6 @@ export const NEW_FEATURE_NOTICES = {
   openaiRelayIgnoreDefaultTier: 'openai-relay-ignore-default-tier-v1',
   openaiAutoResetWindows: 'openai-auto-reset-windows-v1',
   globalPriceCatalog: 'global-model-price-catalog-v1',
+  catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
 } as const

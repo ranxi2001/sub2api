@@ -242,6 +242,8 @@ type tokenPriceOverrides struct {
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
+	operatorProfile                     *CatalogProfile
+	operatorRule                        *catalogRule
 	catalogSource                       string
 	managedTokenRates                   bool
 	domesticLedgerModel                 string   // canonical ID of the reviewed CNY numeric baseline
@@ -1303,6 +1305,9 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 
 	// 标准化模型名称（同时兼容 "models/xxx"、VertexAI 资源名等前缀）
 	modelLower := strings.ToLower(strings.TrimSpace(modelName))
+	if p := s.pricingData[modelLower]; p != nil && p.catalogSource == "manual" {
+		return p
+	}
 	lookupCandidates := s.buildModelLookupCandidates(modelLower)
 
 	// 1~3. 确定性识别（精确名 / 已知拼写变体 / 去掉日期版本后缀）
@@ -1311,7 +1316,7 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 	}
 
 	// 4. 基于模型系列匹配（Claude）
-	if pricing := s.matchByModelFamily(lookupCandidates[0]); pricing != nil {
+	if pricing := s.matchByModelFamily(lookupCandidates[0]); pricing != nil && pricing.operatorRule == nil {
 		return pricing
 	}
 
@@ -1323,7 +1328,9 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 	// BillingService 剥 tag 二级确定性查价中命中。无 tag 的连字符形态如 Antigravity 的
 	// "gpt-oss-120b-medium" 不在排除内，保持进 OpenAI 链的既有行为。
 	if strings.HasPrefix(lookupCandidates[0], "gpt-") && !strings.Contains(lookupCandidates[0], ":") {
-		return s.matchOpenAIModel(lookupCandidates[0])
+		if p := s.matchOpenAIModel(lookupCandidates[0]); p != nil && p.operatorRule == nil {
+			return p
+		}
 	}
 
 	return nil
@@ -1387,6 +1394,9 @@ func (s *PricingService) GetIdentifiedModelPricing(modelName string) *LiteLLMMod
 	defer s.mu.RUnlock()
 
 	modelLower := strings.ToLower(strings.TrimSpace(modelName))
+	if p := s.pricingData[modelLower]; p != nil && p.catalogSource == "manual" {
+		return p
+	}
 	if modelLower == "" {
 		return nil
 	}

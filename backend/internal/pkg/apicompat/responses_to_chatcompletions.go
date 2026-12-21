@@ -495,12 +495,14 @@ func promptDetailsFromResponses(src *ResponsesInputTokensDetails) *ChatTokenDeta
 	if src == nil {
 		return nil
 	}
-	if src.CachedTokens == 0 && src.AudioTokens == 0 && src.CacheCreationTokens == 0 && src.CacheWriteTokens == 0 {
+	if src.CachedTokens == 0 && src.ImageTokens == 0 && src.AudioTokens == 0 && src.CachedTokensDetails == nil && src.CacheCreationTokens == 0 && src.CacheWriteTokens == 0 {
 		return nil
 	}
 	return &ChatTokenDetails{
 		CachedTokens:        src.CachedTokens,
 		AudioTokens:         src.AudioTokens,
+		ImageTokens:         src.ImageTokens,
+		CachedTokensDetails: src.CachedTokensDetails,
 		CacheCreationTokens: src.CacheCreationTokens,
 		CacheWriteTokens:    src.CacheWriteTokens,
 	}
@@ -515,13 +517,14 @@ func completionDetailsFromResponses(src *ResponsesOutputTokensDetails) *ChatToke
 	if src == nil {
 		return nil
 	}
-	if src.ReasoningTokens == 0 && src.AudioTokens == 0 &&
+	if src.ReasoningTokens == 0 && src.AudioTokens == 0 && src.ImageTokens == 0 &&
 		src.AcceptedPredictionTokens == 0 && src.RejectedPredictionTokens == 0 {
 		return nil
 	}
 	return &ChatTokenDetails{
 		ReasoningTokens:          src.ReasoningTokens,
 		AudioTokens:              src.AudioTokens,
+		ImageTokens:              src.ImageTokens,
 		AcceptedPredictionTokens: src.AcceptedPredictionTokens,
 		RejectedPredictionTokens: src.RejectedPredictionTokens,
 	}

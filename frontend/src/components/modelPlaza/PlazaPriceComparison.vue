@@ -6,7 +6,7 @@
           <div class="base-title flex flex-wrap items-center gap-x-2 gap-y-1">
             <h4 class="font-semibold text-primary-800 dark:text-primary-300">{{ t('modelPlaza.catalog.defaultPrice') }}</h4>
             <span v-if="base" class="text-xs text-primary-700 dark:text-primary-300">{{ t('modelPlaza.catalog.unscaled') }}</span>
-            <span v-else class="muted">{{ t('modelPlaza.catalog.defaultUnavailable') }}</span>
+            <span v-else class="muted">{{ t(hasExpression ? 'modelPlaza.catalog.rulePricing' : 'modelPlaza.catalog.defaultUnavailable') }}</span>
             <span class="muted ml-auto">{{ currency }}<template v-if="hasTokens"> · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</template></span>
           </div>
           <div v-if="base" class="base-body mt-2 flex items-center gap-3">
@@ -72,7 +72,7 @@
                     <dt class="muted">{{ t(price.label) }}</dt>
                     <dd><PlazaPriceLines :price="price" /></dd>
                   </div>
-                  <div v-if="!tier.prices.length" class="muted col-span-full">{{ t('modelPlaza.detail.noPricing') }}</div>
+                  <div v-if="!tier.prices.length" class="muted col-span-full">{{ t(row.expression ? 'modelPlaza.catalog.rulePricing' : 'modelPlaza.detail.noPricing') }}</div>
                 </dl>
               </template>
             </div>
@@ -106,6 +106,7 @@ const tierIndex = ref(0)
 
 // Image token prices are per token, even when the same model can also be billed per image.
 function detailPrices(model: PlazaModel, rate: number, index: number) {
+  if (model.tariff_mode === 'expression') return []
   const prices: (CatalogPrice & { imageToken?: boolean })[] =
     summarizePricing(model, rate, scale.value, props.priceDisplay, index)
   const pricing = model.pricing
@@ -122,7 +123,9 @@ function detailPrices(model: PlazaModel, rate: number, index: number) {
   return prices
 }
 
+const hasExpression = computed(() => props.offers.some(offer => offer.model.tariff_mode === 'expression'))
 const base = computed(() => {
+  if (hasExpression.value) return null
   const model = props.offers.find(o => o.model.default_pricing)?.model
   if (!model?.default_pricing) return null
   const unscaled = { ...model, pricing: model.default_pricing }
@@ -165,7 +168,7 @@ const rows = computed(() => props.offers.map(offer => {
     (mode === 'video' && group.video_rate_independent)
   const marginal = model.long_context_basis === 'marginal'
   return {
-    group, periods, notes, marginal,
+    group, periods, notes, marginal, expression: mode === 'expression',
     oldRate: !independent && rate !== group.rate_multiplier ? group.rate_multiplier : null,
     zone: schedule?.weekdays_only ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
     hint: t(marginal ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),

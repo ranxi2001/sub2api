@@ -62,4 +62,15 @@ describe('new feature notice preferences', () => {
     expect(reloaded.isDismissed(42, NEW_FEATURE_NOTICES.nativeCNPlatforms)).toBe(false)
   })
 
+  it('keeps profile notice independent of the original catalog notice across reloads', () => {
+    const store = useNewFeatureNoticeStore()
+    store.dismiss(41, NEW_FEATURE_NOTICES.globalPriceCatalog)
+    expect(store.isDismissed(41, NEW_FEATURE_NOTICES.catalogProfiles)).toBe(false)
+    store.dismiss(41, NEW_FEATURE_NOTICES.catalogProfiles)
+    setActivePinia(createPinia())
+    const reloaded = useNewFeatureNoticeStore()
+    expect(reloaded.isDismissed(41, NEW_FEATURE_NOTICES.globalPriceCatalog)).toBe(true)
+    expect(reloaded.isDismissed(41, NEW_FEATURE_NOTICES.catalogProfiles)).toBe(true)
+    expect(reloaded.isDismissed(42, NEW_FEATURE_NOTICES.catalogProfiles)).toBe(false)
+  })
 })

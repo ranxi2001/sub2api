@@ -74,7 +74,7 @@
           <td v-if="span !== 0" :rowspan="span" class="border-r border-gray-100 py-2.5 pl-5 pr-4 align-middle dark:border-dark-700/60">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="inline-flex min-w-0 items-center gap-1">
-                <span data-model-name class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
+                <span data-model-name class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ m.profile?.display_name || m.name }}</span><span v-if="m.profile?.display_name" class="text-xs text-gray-500">{{ m.name }}</span>
                 <button
                   type="button"
                   class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-primary-400"
@@ -85,7 +85,7 @@
                   <Icon name="copy" size="sm" aria-hidden="true" />
                 </button>
               </span>
-              <span v-if="billingMode(m) === BILLING_MODE_TOKEN && (m.pricing?.image_minimum_charge ?? 0) > 0"
+              <span v-if="m.tariff_mode !== 'expression' && billingMode(m) === BILLING_MODE_TOKEN && (m.pricing?.image_minimum_charge ?? 0) > 0"
                 class="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
                 data-image-minimum-charge :title="t('imageUsage.minimumHelp')">
                 {{ t('modelPlaza.currency.minimumCharge', { amount: formatPlazaPrice(m.pricing?.image_minimum_charge, 1, 'credit', props.priceDisplay) }) }}
@@ -134,7 +134,7 @@
               </span>
             </div>
             <div
-              v-if="!sitePricesOnly && basePriceMultipliers.get(m)?.length"
+              v-if="m.tariff_mode !== 'expression' && !sitePricesOnly && basePriceMultipliers.get(m)?.length"
               class="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] leading-4"
               data-base-price-multipliers
               :title="t('modelPlaza.table.basePriceMultiplierHint')"
@@ -153,7 +153,8 @@
           </td>
 
           <!-- 每档独立一行，缓存写入有多个时长时，其他三列仍与同档对齐。 -->
-          <template v-if="sitePricesOnly && billingMode(m) === BILLING_MODE_TOKEN">
+          <template v-if="m.tariff_mode === 'expression'"><td :colspan="sitePricesOnly ? 4 : 3" class="pz-cell px-3 py-2.5 font-medium">{{ t('modelPlaza.catalog.rulePricing') }}</td></template>
+          <template v-else-if="sitePricesOnly && billingMode(m) === BILLING_MODE_TOKEN">
             <td class="pz-cell site-price font-semibold">
               <span v-if="tier" class="mr-1 font-sans font-normal text-gray-500 dark:text-dark-400" :title="tierHint(m)">
                 {{ tierLabel(tier) }}
@@ -454,7 +455,7 @@ const tokenUnitLabel = computed(() => props.tokenUnit === '1K'
 const hasTokenPricing = computed(() => props.models.some(m => billingMode(m) === BILLING_MODE_TOKEN))
 
 const sortedModels = computed(() => {
-  return [...props.models].sort((a, b) => {
+  return props.models.filter(model => model.profile?.status !== 'hidden').sort((a, b) => {
     const ta = billingMode(a) === BILLING_MODE_TOKEN
     const tb = billingMode(b) === BILLING_MODE_TOKEN
     if (ta !== tb) return ta ? -1 : 1
@@ -509,6 +510,7 @@ interface PlazaRow {
 const rows = computed<PlazaRow[]>(() =>
   sortedModels.value.flatMap((m) => {
     const base: PlazaRow = { model: m, period: null, key: `${m.platform}:${m.name}` }
+    if (m.tariff_mode === 'expression') return [base]
     const periodRows = timePeriods(m).map<PlazaRow>((p, idx) => ({
       model: m,
       period: p,

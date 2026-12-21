@@ -1709,6 +1709,11 @@ func (usage ClaudeUsage) billingUsageTokens() UsageTokens {
 		CacheCreation5mTokens: usage.CacheCreation5mTokens,
 		CacheCreation1hTokens: usage.CacheCreation1hTokens,
 		ImageOutputTokens:     usage.ImageOutputTokens,
+		ImageInputTokens:      min(max(usage.ImageInputTokens, 0), max(usage.InputTokens, 0)),
+		ImageCacheReadTokens:  min(max(usage.ImageCacheReadTokens, 0), max(usage.CacheReadInputTokens, 0)),
+		AudioInputTokens:      min(max(usage.AudioInputTokens, 0), max(usage.InputTokens-min(max(usage.ImageInputTokens, 0), max(usage.InputTokens, 0)), 0)),
+		AudioCacheReadTokens:  min(max(usage.AudioCacheReadTokens, 0), max(usage.CacheReadInputTokens-min(max(usage.ImageCacheReadTokens, 0), max(usage.CacheReadInputTokens, 0)), 0)),
+		AudioOutputTokens:     min(max(usage.AudioOutputTokens, 0), max(usage.OutputTokens-min(max(usage.ImageOutputTokens, 0), max(usage.OutputTokens, 0)), 0)),
 	}
 	return tokens
 }
