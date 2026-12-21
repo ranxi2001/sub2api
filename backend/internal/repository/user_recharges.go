@@ -13,7 +13,7 @@ var _ service.UserRechargeRepository = (*channelRepository)(nil)
 
 // Financial history is read from durable facts, not the current user balance.
 // Never return codes, trade numbers, provider credentials, or raw snapshots.
-const userRechargeQuery = `WITH paid AS (
+const userRechargeRecordsCTE = `WITH paid AS (
  SELECT p.id,p.user_id,p.user_email,p.user_name,p.order_type,p.pay_amount,p.amount,p.refund_amount,p.status,p.payment_type,p.paid_at,
   p.provider_snapshot->>'crypto_amount' AS crypto_amount,
   lower(COALESCE(NULLIF(p.provider_snapshot->>'provider_key',''),NULLIF(p.provider_key,''),p.payment_type)) AS method_key,
@@ -37,7 +37,7 @@ const userRechargeQuery = `WITH paid AS (
    WHEN p.method_key LIKE 'usdt.%' OR p.method_key LIKE 'usdc.%' THEN 'bepusdt'
    ELSE 'unknown' END AS method,
   CASE WHEN p.payment_type IN ('alipay','wxpay') OR p.payment_type ~ '^(usdt|usdc)\.[a-z0-9]{2,16}$' THEN p.payment_type ELSE '' END AS method_detail,
-  p.status,CASE WHEN p.refund_amount>0 THEN p.refund_amount::text END AS refund_amount,p.order_currency AS refund_currency,p.paid_at AS recharged_at
+  p.status,CASE WHEN p.refund_amount>0 THEN p.refund_amount::text END AS refund_amount,p.order_currency AS refund_currency,p.paid_at AS recharged_at,p.pay_amount::text AS ledger_amount
  FROM paid p LEFT JOIN users u ON u.id=p.user_id
 ), cards AS (
  SELECT 'card:'||(SELECT min(n) FROM unnest(c.receipt_redeem_ids) n) AS id,c.user_id,COALESCE(u.email,'') AS user_account,
@@ -45,7 +45,7 @@ const userRechargeQuery = `WITH paid AS (
   COALESCE(c.receipt_paid_amount,c.amount)::text AS amount,
   CASE WHEN c.receipt_paid_amount IS NOT NULL THEN 'CNY' ELSE 'USD' END AS currency,
   CASE WHEN c.receipt_paid_amount IS NOT NULL THEN 'order_amount' ELSE 'credited' END AS amount_basis,c.amount::text AS credited_amount,
-  'alipay'::text AS method,''::text AS method_detail,'COMPLETED'::text AS status,NULL::text AS refund_amount,NULL::text AS refund_currency,c.redeemed_at AS recharged_at
+  'alipay'::text AS method,''::text AS method_detail,'COMPLETED'::text AS status,NULL::text AS refund_amount,NULL::text AS refund_currency,c.redeemed_at AS recharged_at,COALESCE(c.receipt_paid_amount,c.amount)::text AS ledger_amount
  FROM catfk_orders c LEFT JOIN users u ON u.id=c.user_id
  WHERE c.status='redeemed' AND cardinality(c.receipt_redeem_ids)>0 AND c.redeemed_at >= $1 AND c.redeemed_at < $2
 ), credits AS (
@@ -55,7 +55,7 @@ const userRechargeQuery = `WITH paid AS (
   CASE WHEN r.type<>'subscription' THEN r.value::text END AS amount,
   CASE WHEN r.type<>'subscription' THEN 'USD' END AS currency,
   'credited'::text AS amount_basis,CASE WHEN r.type<>'subscription' THEN r.value::text END AS credited_amount,
-  'unknown'::text AS method,''::text AS method_detail,'COMPLETED'::text AS status,NULL::text AS refund_amount,NULL::text AS refund_currency,r.used_at AS recharged_at
+  'unknown'::text AS method,''::text AS method_detail,'COMPLETED'::text AS status,NULL::text AS refund_amount,NULL::text AS refund_currency,r.used_at AS recharged_at,CASE WHEN r.type<>'subscription' THEN r.value::text END AS ledger_amount
  FROM redeem_codes r LEFT JOIN users u ON u.id=r.used_by
  WHERE r.status='used' AND r.used_at >= $1 AND r.used_at < $2
   AND (r.type IN ('balance','admin_balance') AND r.value>0 OR r.type='subscription' AND r.validity_days>=0)
@@ -63,7 +63,9 @@ const userRechargeQuery = `WITH paid AS (
   AND NOT EXISTS (SELECT 1 FROM catfk_orders c WHERE c.user_id=r.used_by AND c.status='redeemed' AND c.receipt_redeem_ids @> ARRAY[r.id])
 ), all_records AS (
  SELECT * FROM payments UNION ALL SELECT * FROM cards UNION ALL SELECT * FROM credits
-), filtered AS (
+)`
+
+const userRechargeQuery = userRechargeRecordsCTE + `, filtered AS (
  SELECT * FROM all_records WHERE ($3::text='' OR strpos(lower(user_account||' '||user_name),lower($3))>0 OR user_id::text=$3)
   AND ($4::text='' OR source=$4) AND ($5::text='' OR method=$5)
 )

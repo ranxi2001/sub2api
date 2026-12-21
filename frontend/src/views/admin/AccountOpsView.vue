@@ -8,7 +8,7 @@
             :aria-controls="`ops-panel-${tab}`" :tabindex="activeTab === tab ? 0 : -1" class="border-b-2 px-1 py-3 text-sm font-medium"
             :class="activeTab === tab ? 'border-primary-600 text-primary-700 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'"
             :data-testid="`account-ops-tab-${tab}`" @click="selectTab(tab)"
-            @keydown="tabKey($event, tab)">{{ t(tab === 'users' ? 'userRecharges.title' : tab === 'costs' ? 'profitOps.costRecords.title' : tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab') }}</button>
+            @keydown="tabKey($event, tab)">{{ t(tab === 'funds' ? 'fundsLedger.title' : tab === 'users' ? 'userRecharges.title' : tab === 'costs' ? 'profitOps.costRecords.title' : tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab') }}</button>
         </div>
         <div class="flex items-center gap-3 pb-2">
           <div class="flex items-center gap-3 text-sm font-medium"><span id="account-ops-enabled-label">{{ t('accountOps.enabled') }}</span>
@@ -158,6 +158,9 @@
       <section v-if="embedded && usersVisited && auth.user" v-show="activeTab === 'users'" id="ops-panel-users" role="tabpanel" aria-labelledby="ops-tab-users">
         <UserRechargeTable ref="userRecharges" :active="activeTab === 'users' && props.active" />
       </section>
+      <section v-if="embedded && fundsVisited && auth.user" v-show="activeTab === 'funds'" id="ops-panel-funds" role="tabpanel" aria-labelledby="ops-tab-funds">
+        <FundsLedgerPanel ref="fundsLedger" :active="activeTab === 'funds' && props.active" />
+      </section>
       <ChannelRechargeDialog v-if="embedded && auth.user" :key="auth.user.id" :show="rechargeRecordOpen" :channel="rechargeGroup"
         @close="rechargeRecordOpen = false" @locked="rechargeRecordLocked = $event" @saved="rechargeRecorded" />
       <template v-if="remote && auth.user">
@@ -184,6 +187,7 @@ import { useAccountOpsStore } from '@/stores/accountOps'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import FundsLedgerPanel from '@/components/admin/operations/FundsLedgerPanel.vue'
 import UserRechargeTable from '@/components/admin/operations/UserRechargeTable.vue'
 import ChannelCostTable from '@/components/admin/operations/ChannelCostTable.vue'
 import ChannelRechargeDialog from '@/components/admin/operations/ChannelRechargeDialog.vue'
@@ -208,12 +212,13 @@ import { accountOpsRecipients, MAX_ACCOUNT_OPS_RECIPIENTS } from '@/utils/accoun
 const props = withDefaults(defineProps<{ embedded?: boolean; active?: boolean; channelId?: number; accountId?: number }>(), {active:true})
 const { t } = useI18n(), auth = useAuthStore(), app = useAppStore()
 const { remote, events, hasMore } = storeToRefs(useAccountOpsStore())
-type AccountOpsTab = 'settings' | 'records' | 'costs' | 'users'
-const tabs = computed<AccountOpsTab[]>(() => props.embedded ? ['settings', 'records', 'costs', 'users'] : ['settings', 'records'])
-const activeTab = ref<AccountOpsTab>('settings'), costsVisited = ref(false), usersVisited = ref(false)
+type AccountOpsTab = 'settings' | 'records' | 'costs' | 'users' | 'funds'
+const tabs = computed<AccountOpsTab[]>(() => props.embedded ? ['settings', 'records', 'costs', 'users', 'funds'] : ['settings', 'records'])
+const activeTab = ref<AccountOpsTab>('settings'), costsVisited = ref(false), usersVisited = ref(false), fundsVisited = ref(false)
 const loading = ref(false), loadingMore = ref(false), mutating = ref(false)
 const thresholdAccounts = ref<AccountOpsThresholdAccount[]>([]), thresholdLoading = ref(false), thresholdReady = ref(false), thresholdError = ref('')
 const accountGroups = ref<AccountOpsGroup[]>([]), showGroupDialog = ref(false)
+const fundsLedger = ref<InstanceType<typeof FundsLedgerPanel> | null>(null)
 const userRecharges = ref<InstanceType<typeof UserRechargeTable> | null>(null)
 const channelCosts = ref<InstanceType<typeof ChannelCostTable> | null>(null)
 const rechargeGroup = ref<{id: string; name: string} | null>(null), rechargeRecordOpen = ref(false), rechargeRecordLocked = ref(false)
@@ -297,6 +302,7 @@ async function load() {
 }
 async function refresh() {
   if (mutating.value || globalSaving.value) return
+  if (activeTab.value === 'funds') { await fundsLedger.value?.refresh(); return }
   if (activeTab.value === 'users') { await userRecharges.value?.refresh(); return }
   if (activeTab.value === 'costs') { await channelCosts.value?.refresh(); return }
   await Promise.all([load(), ...(activeTab.value === 'settings' ? [loadAccounts()] : [])])
@@ -324,6 +330,7 @@ function selectTab(tab: AccountOpsTab) {
  activeTab.value = tab
  if (tab === 'costs') costsVisited.value = true
  if (tab === 'users') usersVisited.value = true
+ if (tab === 'funds') fundsVisited.value = true
  if (tab === 'settings' && !thresholdReady.value && !thresholdLoading.value) void loadAccounts()
 }
 function tabKey(event: KeyboardEvent, tab: AccountOpsTab) {
@@ -393,7 +400,7 @@ async function toggleGroup(_group:AccountOpsGroup, accounts:AccountOpsThresholdA
 async function removeWebhook(id:string){await mutate(()=>deleteAccountOpsWebhook(id))}
 async function testWebhook(id:string){if(testingId.value)return;const current=++testSequence;testingId.value=id;try{await testAccountOpsWebhook(id);if(alive&&current===testSequence)app.showSuccess(t('accountOps.testSuccess'))}catch(e){if(alive&&current===testSequence)app.showError(message(e))}finally{if(alive&&current===testSequence)testingId.value=null}}
 async function more(){if(loadingMore.value||loading.value)return;const current=version, sequence=++paginationSequence;loadingMore.value=true;try{const p=await getAccountOpsEvents(events.value.length);if(alive&&current===version){const merged=new Map([...events.value,...p.items].map(e=>[eventKey(e),e]));events.value=[...merged.values()];hasMore.value=p.has_more}}catch(e){if(alive&&current===version)app.showError(message(e))}finally{if(alive&&sequence===paginationSequence)loadingMore.value=false}}
-watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;thresholdAccounts.value=[];accountGroups.value=[];rechargeController?.abort();rechargeTargets.value={};rechargeGroup.value=null;rechargeRecordOpen.value=false;rechargeRecordLocked.value=false;thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';costsVisited.value=false;usersVisited.value=false;batchAccounts.value=[]},{flush:'sync'})
+watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;thresholdAccounts.value=[];accountGroups.value=[];rechargeController?.abort();rechargeTargets.value={};rechargeGroup.value=null;rechargeRecordOpen.value=false;rechargeRecordLocked.value=false;thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';costsVisited.value=false;usersVisited.value=false;fundsVisited.value=false;batchAccounts.value=[]},{flush:'sync'})
 onMounted(()=>{void load();void loadAccounts();timer=setInterval(()=>{if(props.active!==false&&document.visibilityState==='visible'&&!loadingMore.value&&!mutating.value&&!globalSaving.value){void load();if(activeTab.value==='settings')void loadAccounts(true)}},30000)})
 onBeforeUnmount(()=>{alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
 </script>

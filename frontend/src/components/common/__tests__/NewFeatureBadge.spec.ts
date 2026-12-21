@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Channel funds ledger', NEW_FEATURE_NOTICES.fundsLedger],
     ['User recharge records', NEW_FEATURE_NOTICES.userRechargeRecords],
     ['Channel cost records', NEW_FEATURE_NOTICES.channelCostRecords],
     ['Global model price catalog', NEW_FEATURE_NOTICES.globalPriceCatalog],
