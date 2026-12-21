@@ -2,16 +2,19 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
+import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
+import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppEditor from './AppEditor.vue'
 import AppIcon from './AppIcon.vue'
-import { blank, type OAuthApp as App } from './appForm'
+import { appPayload, blank, type OAuthApp as App } from './appForm'
 
 const props = defineProps<{ admin?: boolean }>()
 const { t } = useI18n()
+const stepUp = useStepUp()
 const base = '/admin/oauth-apps'
 const lists = ['redirect_uris', 'allowed_parent_origins', 'allowed_models'] as const
 interface Row { app: App; grants: number; requests: number; app_actual_cost: string }
@@ -39,7 +42,15 @@ async function perform(fn: () => Promise<void>) {
   busy.value = true
   error.value = ''
   try { await fn() }
-  catch (e) { error.value = (e as {message?: string})?.message || t('apps.error') }
+  catch (e) {
+    if (isStepUpCancelled(e)) return
+    if (isStepUpBlocked(e)) {
+      error.value = t(stepUpBlockReason(e) === 'STEP_UP_ADMIN_API_KEY_FORBIDDEN'
+        ? 'stepUp.adminApiKeyForbidden' : 'stepUp.notEnabled')
+      return
+    }
+    error.value = (e as {message?: string})?.message || t('apps.error')
+  }
   finally { busy.value = false }
 }
 async function load() {
@@ -60,14 +71,14 @@ function save() {
     if (sameSettings.value) {
       const { client_id, icon } = form.value
       if (icon !== initialForm.value.icon) {
-        await apiClient.put(`${base}/${client_id}/icon`, { icon })
+        await stepUp.run(() => apiClient.put(`${base}/${client_id}/icon`, { icon }))
       }
     } else {
-      const data = { ...form.value }
+      const data = appPayload(form.value, initialForm.value.quota)
       data.required_scopes = data.required_scopes.filter(s => data.allowed_scopes.includes(s))
       for (const key of lists) data[key] = data[key].map(v => v.trim()).filter(Boolean)
-      if (creating.value) secret.value = (await apiClient.post(base, data)).data.client_secret
-      else await apiClient.put(`${base}/${data.client_id}`, data)
+      if (creating.value) secret.value = (await stepUp.run(() => apiClient.post(base, data))).data.client_secret
+      else await stepUp.run(() => apiClient.put(`${base}/${data.client_id}`, data))
     }
     editing.value = false
     selected.value = ''
@@ -78,9 +89,9 @@ function action(app: App, op: 'rotate' | 'delete' | 'toggle') {
   if (!window.confirm(`${app.name}: ${t('apps.confirm')} ${op === 'toggle' ? t('apps.change') : ''}`)) return
   void perform(async () => {
     const path = `${base}/${app.client_id}`
-    if (op === 'rotate') secret.value = (await apiClient.post(`${path}/rotate`)).data.client_secret
-    else if (op === 'delete') await apiClient.delete(path)
-    else await apiClient.put(path, { ...app, status: app.status === 'active' ? 'disabled' : 'active' })
+    if (op === 'rotate') secret.value = (await stepUp.run(() => apiClient.post(`${path}/rotate`))).data.client_secret
+    else if (op === 'delete') await stepUp.run(() => apiClient.delete(path))
+    else await stepUp.run(() => apiClient.put(path, { ...app, status: app.status === 'active' ? 'disabled' : 'active' }))
     selected.value = ''
     await load()
   })
@@ -93,7 +104,12 @@ function showGrants(client: string) {
 }
 function revoke(g: Grant) {
   if (!window.confirm(`${t('apps.revoke')} ${g.name} (#${g.user_id})?`)) return
-  void perform(async () => { await apiClient.delete(`${grantPath()}/${g.id}`); await load() })
+  const path = `${grantPath()}/${g.id}`
+  void perform(async () => {
+    if (props.admin) await stepUp.run(() => apiClient.delete(path))
+    else await apiClient.delete(path)
+    await load()
+  })
 }
 </script>
 
@@ -149,6 +165,7 @@ function revoke(g: Grant) {
       <button class="btn btn-primary" @click="secret = ''">{{ t('common.close') }}</button>
     </BaseDialog>
   </AppLayout>
+  <TotpStepUpDialog v-if="admin" :controller="stepUp" />
 </template>
 
 <style scoped>
