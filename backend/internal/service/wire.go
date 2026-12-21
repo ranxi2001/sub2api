@@ -531,6 +531,10 @@ func ProvideDeferredService(accountRepo AccountRepository, timingWheel *TimingWh
 	return svc
 }
 
+// SkipStartupSlotCleanupEnv is set automatically by the graceful supervisor when
+// spawning a replacement worker while the retiring worker still serves live requests.
+const SkipStartupSlotCleanupEnv = "SUB2API_SKIP_STARTUP_SLOT_CLEANUP"
+
 // ProvideConcurrencyService creates ConcurrencyService and starts slot cleanup worker.
 func ProvideConcurrencyService(cache ConcurrencyCache, accountRepo AccountRepository, cfg *config.Config, snapshot *SchedulerSnapshotService) *ConcurrencyService {
 	svc := NewConcurrencyService(cache)
@@ -544,7 +548,9 @@ func ProvideConcurrencyService(cache ConcurrencyCache, accountRepo AccountReposi
 	// This scans shared expired-slot indexes, not this process's live requests.
 	// Keep request leases and regional runtime active on every role; let full
 	// nodes maintain the shared backlog instead of repeating scans per gateway.
-	if cfg.RunsBackgroundJobs() {
+	skipCleanup := (cfg != nil && cfg.Gateway.Scheduling.SkipStartupSlotCleanup) ||
+		os.Getenv(SkipStartupSlotCleanupEnv) == "1"
+	if cfg != nil && cfg.RunsBackgroundJobs() && !skipCleanup {
 		if err := svc.CleanupStaleProcessSlots(context.Background()); err != nil {
 			logger.LegacyPrintf("service.concurrency", "Warning: startup cleanup stale process slots failed: %v", err)
 		}
@@ -661,7 +667,8 @@ func ProvideOpsAggregationService(
 	cfg *config.Config,
 ) *OpsAggregationService {
 	svc := NewOpsAggregationService(opsRepo, settingRepo, db, redisClient, cfg)
-	startBackgroundService(cfg, svc)
+	svc.SetLeaderLock(lockCache, db)
+	svc.Start()
 	return svc
 }
 
@@ -675,7 +682,8 @@ func ProvideOpsAlertEvaluatorService(
 	proxyRepo ProxyRepository,
 ) *OpsAlertEvaluatorService {
 	svc := NewOpsAlertEvaluatorService(opsService, opsRepo, emailService, redisClient, cfg, proxyRepo)
-	startBackgroundService(cfg, svc)
+		svc.SetLeaderLock(lockCache, db)
+		svc.Start()
 	return svc
 }
 
@@ -790,6 +798,8 @@ func ProvideScheduledTestRunnerService(
 	scheduledSvc *ScheduledTestService,
 	accountTestSvc *AccountTestService,
 	rateLimitSvc *RateLimitService,
+	lockCache LeaderLockCache,
+	db *sql.DB,
 	cfg *config.Config,
 	judge *QualityJudgeService,
 	rdb *redis.Client,
@@ -805,10 +815,15 @@ func ProvideScheduledTestRunnerService(
 		svc.oauth429Repo, _ = accountTestSvc.accountRepo.(OAuth429Repository)
 	}
 	svc.oauth429Slots = concurrency
-	svc.judgeQuality = judge.Judge
+	if judge != nil {
+		svc.judgeQuality = judge.Judge
+	}
 	svc.groupTests = groupTests
-	svc.candyMonitor = monitor.candy
-	startBackgroundService(cfg, svc)
+	if monitor != nil {
+		svc.candyMonitor = monitor.candy
+	}
+	svc.SetLeaderLock(lockCache, db)
+	svc.Start()
 	return svc
 }
 
@@ -1340,8 +1355,10 @@ func ProvideChannelMonitorRunner(
 	settingService *SettingService,
 	quotaFetcher *ChannelMonitorQuotaFetcher,
 	cfg *config.Config,
+	lockCache LeaderLockCache,
 ) *ChannelMonitorRunner {
 	r := NewChannelMonitorRunner(svc, settingService)
+	r.SetLeaderLock(lockCache)
 	if svc != nil {
 		// Ensure runtime reader is set even if ProvideChannelMonitorService
 		// was constructed without settings (tests / alternate providers).

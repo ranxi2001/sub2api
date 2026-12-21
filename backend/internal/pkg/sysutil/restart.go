@@ -3,35 +3,50 @@ package sysutil
 
 import (
 	"log"
-	"runtime"
+	"sync"
 )
 
-var restartRequests = make(chan struct{}, 1)
+var (
+	reloadMu   sync.RWMutex
+	reloadHook func() error
+)
 
-// RestartRequests lets the process owner drain HTTP requests and billing
-// workers before returning from main. The supervisor then restarts it.
-func RestartRequests() <-chan struct{} { return restartRequests }
+// SetSupervisorReloadFunc registers a zero-downtime reload callback provided by
+// the in-process blue-green supervisor worker runtime.
+func SetSupervisorReloadFunc(fn func() error) {
+	reloadMu.Lock()
+	reloadHook = fn
+	reloadMu.Unlock()
+}
 
-// RestartService coalesces repeated requests without terminating the caller.
+// HasSupervisorReload reports whether the current process can trigger a
+// zero-downtime supervisor reload without exiting PID 1 / MainPID.
+func HasSupervisorReload() bool {
+	reloadMu.RLock()
+	ok := reloadHook != nil
+	reloadMu.RUnlock()
+	return ok
+}
+
+// RestartService triggers a zero-downtime blue-green worker switch when running
+// under the built-in supervisor, or falls back to a graceful process exit.
 func RestartService() error {
-	if runtime.GOOS != "linux" {
-		log.Println("Service restart via exit only works on Linux with systemd")
-		return nil
+	reloadMu.RLock()
+	fn := reloadHook
+	reloadMu.RUnlock()
+
+	if fn != nil {
+		log.Println("Initiating zero-downtime blue-green worker reload via supervisor...")
+		return fn()
 	}
 
-	select {
-	case restartRequests <- struct{}{}:
-		log.Println("Service restart requested, draining active requests")
-	default:
-	}
-	return nil
+	return fallbackRestartService()
 }
 
 // RestartServiceAsync is a fire-and-forget version of RestartService.
-// It logs errors instead of returning them, suitable for goroutine usage.
 func RestartServiceAsync() {
 	if err := RestartService(); err != nil {
 		log.Printf("Service restart failed: %v", err)
-		log.Println("Please restart the service manually: sudo systemctl restart sub2api")
+		log.Println("Please restart the service manually (e.g. sudo systemctl restart sub2api)")
 	}
 }
