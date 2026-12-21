@@ -379,13 +379,19 @@ func provideAppLifecycle(
 		cleanupOnce.Do(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			stopBackground()
+			var bg sync.WaitGroup
+			bg.Add(1)
+			go func() {
+				defer bg.Done()
+				stopBackground()
+			}()
 			if openAIGateway != nil {
 				stopCtx, stopCancel := context.WithTimeout(ctx, 5*time.Second)
 				err := stopRegionalFunds(stopCtx, openAIGateway.RegionalFundsReadiness())
 				stopCancel()
 				if err != nil {
 					log.Printf("[Cleanup] Funds join failed; dependencies retained: %v", err)
+					bg.Wait()
 					return
 				}
 			}
@@ -575,6 +581,7 @@ func provideAppLifecycle(
 					log.Printf("[Cleanup] %s succeeded", step.name)
 				}
 			}
+			bg.Wait()
 			runSequential(infraSteps)
 			if ctx.Err() != nil {
 				log.Printf("[Cleanup] Warning: cleanup timed out after 10 seconds")
