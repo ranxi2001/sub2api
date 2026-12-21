@@ -1,0 +1,21 @@
+{
+  "source_commit": "f521c625275a38aa9a25654e0157c3404e49e104",
+  "before_commit": "c93472173a7ae154e15818bb142e761c9ae4403d",
+  "mode": "Real AccountOpsView and child components; isolated mock APIs; fictional channels, users and financial values; not production",
+  "screenshot_files": [
+    "before.png",
+    "channel-actions.png",
+    "record-dialog.png",
+    "channel-costs.png",
+    "user-recharges.png",
+    "funds-ledger.png"
+  ],
+  "verified": [
+    "record modal opens with current channel",
+    "mock save navigates to cost tab",
+    "user recharge tab",
+    "funds ledger tab"
+  ],
+  "browser_errors": [],
+  "created_at": "2026-12-21T12:48:47.156Z"
+}
