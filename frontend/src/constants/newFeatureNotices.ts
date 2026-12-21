@@ -4,6 +4,8 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  fundsLedger: 'channel-funds-ledger-20261221',
+  userRechargeRecords: 'user-recharge-history-20261221',
   announcementHeader: 'announcement-header-ticker-v1',
   publicTransit: 'public-transit-v1',
   codexVideoReadBridge: 'codex-video-read-bridge-v1',
@@ -76,6 +78,7 @@ export const NEW_FEATURE_NOTICES = {
   openaiVideos: 'openai-videos-endpoint-capability',
   channelBalanceOverview: 'channel-balance-overview-20261122',
   channelConfig: 'channel-configuration-20261119',
+  channelCostRecords: 'channel-recharge-ledger-20261221',
   imageUsageBilling: 'image-usage-minimum-charge-20261119',
   crossPlatformGatewayAccounts: 'cross-platform-gateway-accounts',
   gatewayModelSync: 'gateway-account-model-sync-20261122',

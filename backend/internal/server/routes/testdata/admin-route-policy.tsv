@@ -12,6 +12,7 @@ GET	/api/v1/admin/account-ops/config	read	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/config	write	admin	none	false	true	-
 GET	/api/v1/admin/account-ops/groups	read	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/groups	write	admin	none	false	true	-
+POST	/api/v1/admin/account-ops/groups/:id/recharges	write	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/notification-settings	write	admin	none	false	true	-
 GET	/api/v1/admin/account-ops/relogin/config	read	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/relogin/config	write	admin	none	false	true	-
@@ -216,6 +217,8 @@ POST	/api/v1/admin/backups/s3-config/test	secret	admin	none	false	true	-
 GET	/api/v1/admin/backups/schedule	secret	admin	none	false	true	-
 PUT	/api/v1/admin/backups/schedule	secret	admin	none	false	true	-
 PUT	/api/v1/admin/channel-monitor-mode	write	admin	none	false	true	-
+GET	/api/v1/admin/channel-costs	read	admin	none	false	true	-
+GET	/api/v1/admin/channel-costs/targets	read	admin	none	false	true	-
 GET	/api/v1/admin/channel-monitor-templates	read	admin	none	false	true	-
 POST	/api/v1/admin/channel-monitor-templates	write	admin	none	false	true	-
 DELETE	/api/v1/admin/channel-monitor-templates/:id	dangerous	admin	none	false	true	-
@@ -306,6 +309,7 @@ POST	/api/v1/admin/error-passthrough-rules	write	admin	none	false	true	-
 DELETE	/api/v1/admin/error-passthrough-rules/:id	dangerous	admin	none	false	true	-
 GET	/api/v1/admin/error-passthrough-rules/:id	read	admin	none	false	true	-
 PUT	/api/v1/admin/error-passthrough-rules/:id	write	admin	none	false	true	-
+GET	/api/v1/admin/funds-ledger	read	admin	none	false	true	-
 POST	/api/v1/admin/gemini/oauth/auth-url	write	admin	none	true	true	-
 GET	/api/v1/admin/gemini/oauth/capabilities	read	admin	none	true	true	-
 POST	/api/v1/admin/gemini/oauth/exchange-code	write	admin	none	true	true	-
@@ -779,6 +783,7 @@ DELETE	/api/v1/admin/user-attributes/:id	dangerous	admin	none	false	true	-
 PUT	/api/v1/admin/user-attributes/:id	write	admin	none	false	true	-
 POST	/api/v1/admin/user-attributes/batch	write	admin	none	false	true	-
 PUT	/api/v1/admin/user-attributes/reorder	write	admin	none	false	true	-
+GET	/api/v1/admin/user-recharges	read	admin	none	false	true	-
 GET	/api/v1/admin/users	read	admin	none	false	true	users.read
 POST	/api/v1/admin/users	dangerous	admin	handler	false	true	-
 DELETE	/api/v1/admin/users/:id	dangerous	admin	none	false	true	-

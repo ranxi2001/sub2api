@@ -23,6 +23,9 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Channel funds ledger', NEW_FEATURE_NOTICES.fundsLedger],
+    ['User recharge records', NEW_FEATURE_NOTICES.userRechargeRecords],
+    ['Channel cost records', NEW_FEATURE_NOTICES.channelCostRecords],
     ['Global model price catalog', NEW_FEATURE_NOTICES.globalPriceCatalog],
     ['Public transit export', NEW_FEATURE_NOTICES.publicTransit],
     ['Codex video reads', NEW_FEATURE_NOTICES.codexVideoReadBridge],
