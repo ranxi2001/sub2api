@@ -10,52 +10,67 @@ import (
 	"github.com/google/uuid"
 )
 
-var ErrChannelCostValidation = infraerrors.BadRequest("CHANNEL_COST_VALIDATION", "请选择现有渠道、人民币或美元，并填写大于零且最多两位小数的充值金额和有效时间")
-var ErrChannelCostConflict = infraerrors.Conflict("CHANNEL_COST_CONFLICT", "该提交已保存为另一笔记录，请刷新后重新添加")
+var ErrChannelCostValidation = infraerrors.BadRequest("CHANNEL_COST_VALIDATION", "请填写有效渠道、正数金额（最多两位小数）、币种、充值方式和时间")
+var ErrChannelCostConflict = infraerrors.Conflict("CHANNEL_COST_CONFLICT", "该提交已保存为另一笔记录，请核对渠道成本表")
 var channelCostAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$`)
 
-type ChannelCostOption struct {
-	Key      string `json:"key"`
-	Name     string `json:"name"`
-	Accounts int    `json:"accounts"`
-}
-
 type ChannelCostDraft struct {
-	RequestID   string    `json:"request_id"`
-	ChannelKey  string    `json:"channel_key"`
-	Amount      string    `json:"amount"`
-	Currency    string    `json:"currency"`
-	RechargedAt time.Time `json:"recharged_at"`
+	RequestID     string    `json:"request_id"`
+	ChannelID     int64     `json:"-"`
+	Amount        string    `json:"amount"`
+	Currency      string    `json:"currency"`
+	PaymentMethod string    `json:"payment_method"`
+	RechargedAt   time.Time `json:"recharged_at"`
 }
-
 type ChannelCostRecord struct {
-	ID          int64     `json:"id"`
-	ChannelKey  string    `json:"channel_key"`
-	ChannelName string    `json:"channel_name"`
-	Amount      string    `json:"amount"`
-	Currency    string    `json:"currency"`
-	RechargedAt time.Time `json:"recharged_at"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID            int64     `json:"id"`
+	ChannelID     int64     `json:"channel_id"`
+	ChannelName   string    `json:"channel_name"`
+	Amount        string    `json:"amount"`
+	Currency      string    `json:"currency"`
+	PaymentMethod string    `json:"payment_method"`
+	RechargedAt   time.Time `json:"recharged_at"`
+	CreatedAt     time.Time `json:"created_at"`
 }
-
+type ChannelCostChannel struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+type ChannelCostFilter struct {
+	ChannelID      int64
+	PaymentMethod  string
+	Page, PageSize int
+}
 type ChannelCostPage struct {
-	Items    []ChannelCostRecord `json:"items"`
-	Total    int64               `json:"total"`
-	Page     int                 `json:"page"`
-	PageSize int                 `json:"page_size"`
+	Items    []ChannelCostRecord  `json:"items"`
+	Channels []ChannelCostChannel `json:"channels"`
+	Total    int64                `json:"total"`
+	Page     int                  `json:"page"`
+	PageSize int                  `json:"page_size"`
 }
-
 type ChannelCostRepository interface {
-	ListChannelCostOptions(context.Context) ([]ChannelCostOption, error)
-	ListChannelCostRecords(context.Context, int, int) (*ChannelCostPage, error)
+	ListChannelCostRecords(context.Context, ChannelCostFilter) (*ChannelCostPage, error)
 	CreateChannelCostRecord(context.Context, ChannelCostDraft, int64) (*ChannelCostRecord, error)
 }
 
+func ValidChannelPaymentMethod(method string) bool {
+	switch method {
+	case "wechat", "alipay", "binance", "okx":
+		return true
+	}
+	return false
+}
+func ValidateChannelCostFilter(f ChannelCostFilter) error {
+	if f.ChannelID < 0 || f.Page < 1 || f.Page > 1000000 || f.PageSize < 1 || f.PageSize > 100 || (f.PaymentMethod != "" && !ValidChannelPaymentMethod(f.PaymentMethod)) {
+		return ErrChannelCostValidation
+	}
+	return nil
+}
 func NormalizeChannelCostDraft(d *ChannelCostDraft) error {
 	id, err := uuid.Parse(d.RequestID)
-	if err != nil || id == uuid.Nil || len(d.ChannelKey) == 0 || len(d.ChannelKey) > 2048 ||
+	if err != nil || id == uuid.Nil || d.ChannelID <= 0 ||
 		!channelCostAmount.MatchString(d.Amount) || strings.Trim(d.Amount, "0.") == "" ||
-		(d.Currency != "CNY" && d.Currency != "USD") ||
+		(d.Currency != "CNY" && d.Currency != "USD") || !ValidChannelPaymentMethod(d.PaymentMethod) ||
 		d.RechargedAt.Year() < 2000 || d.RechargedAt.Year() > 9998 || d.RechargedAt.After(time.Now().Add(5*time.Minute)) {
 		return ErrChannelCostValidation
 	}

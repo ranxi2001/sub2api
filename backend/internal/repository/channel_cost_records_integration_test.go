@@ -4,7 +4,6 @@ package repository
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -14,34 +13,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestChannelCostLedgerPersistenceIdempotencyAndHistoricalNames(t *testing.T) {
+func TestChannelCostLedgerFiltersRetriesAndHistory(t *testing.T) {
 	ctx := context.Background()
 	db, _ := newImageUpgradeDatabase(t, ctx)
 	repo := NewChannelRepository(db).(*channelRepository)
-	channel, err := repo.CreateUpstreamChannel(ctx, service.UpstreamChannelMutation{Code: "cost-fixture", Name: "Fixture channel", Confirm: true})
+	rechargeURL := "https://supplier.example/recharge"
+	channel, err := repo.CreateUpstreamChannel(ctx, service.UpstreamChannelMutation{Code: "supplier-a", Name: "Supplier A", Confirm: true, RechargeURL: &rechargeURL})
 	require.NoError(t, err)
-	var account int64
-	require.NoError(t, db.QueryRow(`INSERT INTO accounts(name,platform,type,credentials) VALUES('Fixture account','openai','apikey','{"base_url":"https://cost.example.invalid/v1","api_key":"fixture-secret"}') RETURNING id`).Scan(&account))
-	_, err = repo.BindUpstreamChannelAccounts(ctx, service.UpstreamChannelBindingsMutation{ChannelID: channel.ID, Bindings: []service.UpstreamChannelBinding{{AccountID: account}}, Confirm: true})
+	require.Equal(t, rechargeURL, channel.RechargeURL)
+	other, err := repo.CreateUpstreamChannel(ctx, service.UpstreamChannelMutation{Code: "supplier-b", Name: "Supplier B", Confirm: true})
 	require.NoError(t, err)
-	options, err := repo.ListChannelCostOptions(ctx)
-	require.NoError(t, err)
-	require.Len(t, options, 1)
-	require.Equal(t, "Fixture channel", options[0].Name)
-	var unbound int64
-	require.NoError(t, db.QueryRow(`INSERT INTO accounts(name,platform,type,credentials) VALUES('Fixture channel-Second','openai','apikey','{"base_url":"https://cost.example.invalid/v1"}') RETURNING id`).Scan(&unbound))
-	options, err = repo.ListChannelCostOptions(ctx)
-	require.NoError(t, err)
-	require.Len(t, options, 1)
-	require.Equal(t, 2, options[0].Accounts)
-	var bindings int
-	require.NoError(t, db.QueryRow(`SELECT count(*) FROM upstream_channel_bindings WHERE account_id=$1 AND channel_id IS NOT NULL`, unbound).Scan(&bindings))
-	require.Zero(t, bindings, "recharge classification does not change saved ownership")
-	raw, err := json.Marshal(options)
-	require.NoError(t, err)
-	require.NotContains(t, string(raw), "fixture-secret")
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
-	draft := service.ChannelCostDraft{RequestID: uuid.NewString(), ChannelKey: options[0].Key, Amount: "123.4", Currency: "CNY", RechargedAt: at}
+	draft := service.ChannelCostDraft{RequestID: uuid.NewString(), ChannelID: channel.ID, Amount: "123.4", Currency: "CNY", PaymentMethod: "wechat", RechargedAt: at}
 	const count = 5
 	records := make([]*service.ChannelCostRecord, count)
 	errs := make([]error, count)
@@ -57,42 +40,49 @@ func TestChannelCostLedgerPersistenceIdempotencyAndHistoricalNames(t *testing.T)
 	}
 	require.Equal(t, "123.40", records[0].Amount)
 	changed := draft
-	changed.Amount = "124"
+	changed.PaymentMethod = "alipay"
 	_, err = repo.CreateChannelCostRecord(ctx, changed, 0)
 	require.ErrorIs(t, err, service.ErrChannelCostConflict)
-	usd := draft
-	usd.RequestID = uuid.NewString()
-	usd.Currency = "USD"
-	usd.Amount = "5.01"
-	usd.RechargedAt = at.Add(time.Minute)
-	second, err := repo.CreateChannelCostRecord(ctx, usd, 0)
+	for i, method := range []string{"alipay", "binance", "okx"} {
+		d := draft
+		d.RequestID, d.PaymentMethod = uuid.NewString(), method
+		d.Currency = "USD"
+		d.RechargedAt = at.Add(time.Duration(i+1) * time.Minute)
+		if method == "okx" {
+			d.ChannelID = other.ID
+		}
+		_, err = repo.CreateChannelCostRecord(ctx, d, 0)
+		require.NoError(t, err)
+	}
+	list := func(channelID int64, method string, page, size int) *service.ChannelCostPage {
+		t.Helper()
+		out, e := repo.ListChannelCostRecords(ctx, service.ChannelCostFilter{ChannelID: channelID, PaymentMethod: method, Page: page, PageSize: size})
+		require.NoError(t, e)
+		return out
+	}
+	all := list(0, "", 1, 2)
+	require.EqualValues(t, 4, all.Total)
+	require.Len(t, all.Items, 2)
+	require.Equal(t, "okx", all.Items[0].PaymentMethod)
+	require.Equal(t, "wechat", list(0, "", 2, 2).Items[1].PaymentMethod)
+	filtered := list(channel.ID, "binance", 1, 20)
+	require.EqualValues(t, 1, filtered.Total)
+	require.Equal(t, "USD", filtered.Items[0].Currency)
+	require.Zero(t, list(other.ID, "wechat", 1, 20).Total)
+	require.Len(t, list(other.ID, "wechat", 1, 20).Channels, 2)
+	renamed, err := repo.UpdateUpstreamChannel(ctx, channel.ID, service.UpstreamChannelMutation{Name: "Renamed", Revision: &channel.Revision, Confirm: true})
 	require.NoError(t, err)
-	page, err := repo.ListChannelCostRecords(ctx, 1, 1)
-	require.NoError(t, err)
-	require.EqualValues(t, 2, page.Total)
-	require.Equal(t, second.ID, page.Items[0].ID)
-	require.Equal(t, "USD", page.Items[0].Currency)
-	page, err = repo.ListChannelCostRecords(ctx, 2, 1)
-	require.NoError(t, err)
-	require.Equal(t, "CNY", page.Items[0].Currency)
-	_, err = db.Exec(`UPDATE upstream_channels SET name='Renamed channel' WHERE id=$1`, channel.ID)
-	require.NoError(t, err)
-	_, err = db.Exec(`UPDATE accounts SET deleted_at=NOW() WHERE id IN ($1,$2)`, account, unbound)
-	require.NoError(t, err)
-	options, err = repo.ListChannelCostOptions(ctx)
-	require.NoError(t, err)
-	require.Empty(t, options)
+	require.Equal(t, rechargeURL, renamed.RechargeURL, "omitted URL preserves configuration")
+	require.NoError(t, repo.DeleteUpstreamChannel(ctx, channel.ID, service.UpstreamChannelMutation{Revision: &renamed.Revision, Confirm: true}))
 	replay, err := repo.CreateChannelCostRecord(ctx, draft, 0)
 	require.NoError(t, err)
-	require.Equal(t, "Fixture channel", replay.ChannelName)
-	require.Equal(t, records[0].ID, replay.ID)
-	missing := draft
-	missing.RequestID = uuid.NewString()
-	_, err = repo.CreateChannelCostRecord(ctx, missing, 0)
-	require.ErrorIs(t, err, service.ErrChannelCostValidation)
-	var providers, usage int
-	require.NoError(t, db.QueryRow(`SELECT count(*) FROM mature_providers`).Scan(&providers))
-	require.NoError(t, db.QueryRow(`SELECT count(*) FROM usage_logs`).Scan(&usage))
-	require.Zero(t, providers)
+	require.Equal(t, "Supplier A", replay.ChannelName)
+	require.Len(t, list(channel.ID, "", 1, 20).Items, 3)
+	require.Len(t, list(0, "", 1, 20).Channels, 2, "removed channels remain filterable")
+	draft.RequestID = uuid.NewString()
+	_, err = repo.CreateChannelCostRecord(ctx, draft, 0)
+	require.ErrorIs(t, err, service.ErrUpstreamChannelNotFound)
+	var usage int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM usage_logs").Scan(&usage))
 	require.Zero(t, usage)
 }

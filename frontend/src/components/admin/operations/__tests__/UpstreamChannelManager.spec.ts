@@ -4,6 +4,8 @@ import UpstreamChannelManager from '../UpstreamChannelManager.vue'
 import { listUpstreamChannels, getUpstreamChannel, saveUpstreamChannel, deleteUpstreamChannel } from '@/api/admin/upstreamChannels'
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/api/admin/upstreamChannels', () => ({ listUpstreamChannels: vi.fn(), getUpstreamChannel: vi.fn(), saveUpstreamChannel: vi.fn(), deleteUpstreamChannel: vi.fn(), getChannelMembers: vi.fn() }))
+vi.mock('../ChannelCostTable.vue', () => ({ default: { template: '<div data-testid="channel-cost-table" />' } }))
+vi.mock('../ChannelRechargeDialog.vue', () => ({ default: { props: ['show', 'channel'], template: '<div v-if="show" data-testid="recharge-dialog">{{ channel.name }}</div>' } }))
 const entity = { id: 7, code: 'supplier-a', name: '渠道A', remark: '旧备注', revision: 3, members: 2 }
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(listUpstreamChannels).mockResolvedValue({ items: [entity], total: 1 }); vi.mocked(getUpstreamChannel).mockImplementation(async () => ({ ...entity })); vi.mocked(saveUpstreamChannel).mockResolvedValue({ ...entity, remark: '新备注', revision: 4 }) })
 it('confirms multi-account impact, keeps immutable ID/code, saves then GETs and cancels without writes', async () => {
@@ -45,4 +47,15 @@ it('retains an edited draft on GET verification failure and requires reread plus
  await w.findAll('button').find(b=>b.text()==='upstreamEntities.readLatest')!.trigger('click');await flushPromises()
  expect(w.text()).toContain('别人保存的备注');expect((w.get('[data-testid="channel-remark"]').element as HTMLTextAreaElement).value).toBe('新备注');expect(w.get('[data-testid="save-upstream-channel"]').attributes('disabled')).toBeDefined()
  await w.get('[data-testid="confirm-channel-edit"]').setValue(true);expect(w.get('[data-testid="save-upstream-channel"]').attributes('disabled')).toBeUndefined();w.unmount()
+})
+
+it('places per-channel top-up and record actions above the cost table', async () => {
+ vi.mocked(listUpstreamChannels).mockResolvedValue({ items: [{ ...entity, recharge_url: 'https://supplier.example/topup' }], total: 1 })
+ const w = mount(UpstreamChannelManager, { props: { expanded: true } }); await flushPromises()
+ expect(w.get('[data-testid="channel-recharge"]').attributes('href')).toBe('https://supplier.example/topup')
+ expect(w.get('[data-testid="channel-recharge"]').attributes('target')).toBe('_blank')
+ await w.get('[data-testid="channel-recharge-record"]').trigger('click')
+ expect(w.get('[data-testid="recharge-dialog"]').text()).toBe('渠道A')
+ expect(w.find('[data-testid="channel-cost-table"]').exists()).toBe(true)
+ w.unmount()
 })

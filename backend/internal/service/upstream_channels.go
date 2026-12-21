@@ -17,19 +17,22 @@ var ErrUpstreamChannelNotFound = infraerrors.NotFound("UPSTREAM_CHANNEL_NOT_FOUN
 var upstreamChannelCode = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 type UpstreamChannel struct {
-	ID       int64  `json:"id"`
-	Code     string `json:"code"`
-	Name     string `json:"name"`
-	Remark   string `json:"remark"`
-	Revision int64  `json:"revision"`
-	Members  int64  `json:"members"`
+	ID          int64  `json:"id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Remark      string `json:"remark"`
+	Revision    int64  `json:"revision"`
+	Members     int64  `json:"members"`
+	RechargeURL string `json:"recharge_url"`
+	PlatformURL string `json:"platform_url"`
 }
 type UpstreamChannelMutation struct {
-	Code     string `json:"code"`
-	Name     string `json:"name"`
-	Remark   string `json:"remark"`
-	Revision *int64 `json:"revision"`
-	Confirm  bool   `json:"confirm"`
+	Code        string  `json:"code"`
+	Name        string  `json:"name"`
+	Remark      string  `json:"remark"`
+	Revision    *int64  `json:"revision"`
+	Confirm     bool    `json:"confirm"`
+	RechargeURL *string `json:"recharge_url,omitempty"`
 }
 type UpstreamChannelPage struct {
 	Items    []UpstreamChannel `json:"items"`
@@ -75,6 +78,13 @@ func (s *ChannelService) UpstreamChannelRepository() (UpstreamChannelRepository,
 func ValidateUpstreamChannelMutation(m *UpstreamChannelMutation, create bool) error {
 	m.Name = strings.TrimSpace(m.Name)
 	m.Remark = strings.TrimSpace(m.Remark)
+	if m.RechargeURL != nil {
+		url, err := NormalizeChannelRechargeURL(*m.RechargeURL)
+		if err != nil {
+			return err
+		}
+		m.RechargeURL = &url
+	}
 	if !utf8.ValidString(m.Name) || !utf8.ValidString(m.Remark) || m.Name == "" || utf8.RuneCountInString(m.Name) > 100 || strings.IndexFunc(m.Name, unicode.IsControl) >= 0 || utf8.RuneCountInString(m.Remark) > 500 || strings.IndexFunc(m.Remark, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) >= 0 {
 		return ErrUpstreamChannelValidation
 	}

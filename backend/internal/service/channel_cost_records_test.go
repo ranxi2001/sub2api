@@ -11,7 +11,7 @@ import (
 func TestChannelCostDraftAmountsAndTime(t *testing.T) {
 	at := time.Date(2026, 1, 10, 18, 30, 0, 123456789, time.FixedZone("CST", 8*3600))
 	draft := func() ChannelCostDraft {
-		return ChannelCostDraft{RequestID: uuid.NewString(), ChannelKey: "channel:7", Amount: "10.1", Currency: "CNY", RechargedAt: at}
+		return ChannelCostDraft{RequestID: uuid.NewString(), ChannelID: 7, PaymentMethod: "wechat", Amount: "10.1", Currency: "CNY", RechargedAt: at}
 	}
 	d := draft()
 	require.NoError(t, NormalizeChannelCostDraft(&d))
@@ -33,8 +33,9 @@ func TestChannelCostDraftAmountsAndTime(t *testing.T) {
 	}
 	for _, mutate := range []func(*ChannelCostDraft){
 		func(d *ChannelCostDraft) { d.Currency = "EUR" },
+		func(d *ChannelCostDraft) { d.PaymentMethod = "cash" },
 		func(d *ChannelCostDraft) { d.RequestID = "invalid" },
-		func(d *ChannelCostDraft) { d.ChannelKey = "" },
+		func(d *ChannelCostDraft) { d.ChannelID = 0 },
 		func(d *ChannelCostDraft) { d.RechargedAt = time.Time{} },
 		func(d *ChannelCostDraft) { d.RechargedAt = time.Now().Add(time.Hour) },
 	} {

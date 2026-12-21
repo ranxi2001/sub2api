@@ -1,7 +1,11 @@
 package admin
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -22,25 +26,11 @@ func (h *ChannelHandler) channelCostRepo(c *gin.Context) (service.ChannelCostRep
 }
 
 func channelCostError(c *gin.Context, err error) {
-	if errors.Is(err, service.ErrChannelCostValidation) || errors.Is(err, service.ErrChannelCostConflict) {
+	if errors.Is(err, service.ErrChannelCostValidation) || errors.Is(err, service.ErrChannelCostConflict) || errors.Is(err, service.ErrUpstreamChannelNotFound) {
 		response.ErrorFrom(c, err)
 	} else {
 		response.InternalError(c, "渠道成本记录操作失败，请重试")
 	}
-}
-
-func (h *ChannelHandler) ListChannelCostOptions(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	r, ok := h.channelCostRepo(c)
-	if !ok {
-		return
-	}
-	out, err := r.ListChannelCostOptions(c.Request.Context())
-	if err != nil {
-		channelCostError(c, err)
-		return
-	}
-	response.Success(c, gin.H{"items": out})
 }
 
 func (h *ChannelHandler) ListChannelCostRecords(c *gin.Context) {
@@ -50,7 +40,12 @@ func (h *ChannelHandler) ListChannelCostRecords(c *gin.Context) {
 		return
 	}
 	page, size := response.ParsePagination(c)
-	out, err := r.ListChannelCostRecords(c.Request.Context(), page, size)
+	channel, err := strconv.ParseInt(c.DefaultQuery("channel_id", "0"), 10, 64)
+	if err != nil {
+		channelCostError(c, service.ErrChannelCostValidation)
+		return
+	}
+	out, err := r.ListChannelCostRecords(c.Request.Context(), service.ChannelCostFilter{ChannelID: channel, PaymentMethod: c.Query("payment_method"), Page: page, PageSize: size})
 	if err != nil {
 		channelCostError(c, err)
 		return
@@ -61,7 +56,12 @@ func (h *ChannelHandler) ListChannelCostRecords(c *gin.Context) {
 func (h *ChannelHandler) CreateChannelCostRecord(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	var draft service.ChannelCostDraft
-	if c.ShouldBindJSON(&draft) != nil || service.NormalizeChannelCostDraft(&draft) != nil {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	draft.ChannelID = id
+	if err != nil || decoder.Decode(&draft) != nil || decoder.Decode(new(any)) != io.EOF || service.NormalizeChannelCostDraft(&draft) != nil {
 		channelCostError(c, service.ErrChannelCostValidation)
 		return
 	}

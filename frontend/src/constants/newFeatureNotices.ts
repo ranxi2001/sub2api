@@ -74,7 +74,7 @@ export const NEW_FEATURE_NOTICES = {
   openaiVideos: 'openai-videos-endpoint-capability',
   channelBalanceOverview: 'channel-balance-overview-20261122',
   channelConfig: 'channel-configuration-20261119',
-  channelCostRecords: 'channel-cost-records-20261219',
+  channelCostRecords: 'channel-recharge-ledger-20261221',
   imageUsageBilling: 'image-usage-minimum-charge-20261119',
   crossPlatformGatewayAccounts: 'cross-platform-gateway-accounts',
   gatewayModelSync: 'gateway-account-model-sync-20261122',

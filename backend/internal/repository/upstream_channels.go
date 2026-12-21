@@ -9,13 +9,17 @@ import (
 	"time"
 )
 
-const upstreamChannelColumns = `c.id,c.code,c.name,c.remark,c.revision,(SELECT count(*) FROM upstream_channel_bindings b WHERE b.channel_id=c.id)`
+const upstreamChannelColumns = `c.id,c.code,c.name,c.remark,c.revision,(SELECT count(*) FROM upstream_channel_bindings b WHERE b.channel_id=c.id),c.recharge_url,COALESCE((SELECT p.base_url FROM mature_providers p JOIN provider_profit_links l ON l.provider_id=p.id WHERE l.channel_id=c.id ORDER BY p.id LIMIT 1),'')`
 
 func scanUpstreamChannel(row interface{ Scan(...any) error }) (*service.UpstreamChannel, error) {
 	c := &service.UpstreamChannel{}
-	e := row.Scan(&c.ID, &c.Code, &c.Name, &c.Remark, &c.Revision, &c.Members)
+	e := row.Scan(&c.ID, &c.Code, &c.Name, &c.Remark, &c.Revision, &c.Members, &c.RechargeURL, &c.PlatformURL)
 	if e == sql.ErrNoRows {
 		return nil, service.ErrUpstreamChannelNotFound
+	}
+	if e == nil {
+		c.RechargeURL, _ = service.NormalizeChannelRechargeURL(c.RechargeURL)
+		c.PlatformURL, _ = service.NormalizeChannelRechargeURL(c.PlatformURL)
 	}
 	return c, e
 }
@@ -62,7 +66,7 @@ func (r *channelRepository) CreateUpstreamChannel(ctx context.Context, m service
 		return nil, e
 	}
 	var id int64
-	e := r.db.QueryRowContext(ctx, `INSERT INTO upstream_channels(code,name,remark) VALUES($1,$2,$3) RETURNING id`, m.Code, m.Name, m.Remark).Scan(&id)
+	e := r.db.QueryRowContext(ctx, `INSERT INTO upstream_channels(code,name,remark,recharge_url) VALUES($1,$2,$3,COALESCE($4,'')) RETURNING id`, m.Code, m.Name, m.Remark, m.RechargeURL).Scan(&id)
 	if isUniqueViolation(e) {
 		return nil, service.ErrUpstreamChannelConflict
 	}
@@ -79,7 +83,7 @@ func (r *channelRepository) UpdateUpstreamChannel(ctx context.Context, id int64,
 		return nil, e
 	}
 	var saved int64
-	e := r.db.QueryRowContext(ctx, `UPDATE upstream_channels SET name=$2,remark=$3,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND revision=$4 AND ($5='' OR code=$5) RETURNING id`, id, m.Name, m.Remark, *m.Revision, m.Code).Scan(&saved)
+	e := r.db.QueryRowContext(ctx, `UPDATE upstream_channels SET name=$2,remark=$3,recharge_url=COALESCE($6,recharge_url),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND revision=$4 AND ($5='' OR code=$5) RETURNING id`, id, m.Name, m.Remark, *m.Revision, m.Code, m.RechargeURL).Scan(&saved)
 	if e == sql.ErrNoRows || isUniqueViolation(e) {
 		return nil, service.ErrUpstreamChannelConflict
 	}
