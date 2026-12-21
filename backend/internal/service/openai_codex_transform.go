@@ -188,6 +188,7 @@ var openAIChatGPTInternalUnsupportedFields = []string{
 	"stream_options",
 	"truncation",
 	"stop_sequences",
+	"max_tool_calls",
 }
 
 var openAICodexOAuthUnsupportedFields = append([]string{
