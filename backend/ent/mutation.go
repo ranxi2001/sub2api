@@ -22917,6 +22917,8 @@ type GroupMutation struct {
 	addimage_price_2k                       *float64
 	image_price_4k                          *float64
 	addimage_price_4k                       *float64
+	image_price_8k                          *float64
+	addimage_price_8k                       *float64
 	batch_image_discount_multiplier         *float64
 	addbatch_image_discount_multiplier      *float64
 	batch_image_hold_multiplier             *float64
@@ -24435,6 +24437,76 @@ func (m *GroupMutation) ResetImagePrice4k() {
 	m.image_price_4k = nil
 	m.addimage_price_4k = nil
 	delete(m.clearedFields, group.FieldImagePrice4k)
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (m *GroupMutation) SetImagePrice8k(f float64) {
+	m.image_price_8k = &f
+	m.addimage_price_8k = nil
+}
+
+// ImagePrice8k returns the value of the "image_price_8k" field in the mutation.
+func (m *GroupMutation) ImagePrice8k() (r float64, exists bool) {
+	v := m.image_price_8k
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldImagePrice8k returns the old "image_price_8k" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldImagePrice8k(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldImagePrice8k is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldImagePrice8k requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldImagePrice8k: %w", err)
+	}
+	return oldValue.ImagePrice8k, nil
+}
+
+// AddImagePrice8k adds f to the "image_price_8k" field.
+func (m *GroupMutation) AddImagePrice8k(f float64) {
+	if m.addimage_price_8k != nil {
+		*m.addimage_price_8k += f
+	} else {
+		m.addimage_price_8k = &f
+	}
+}
+
+// AddedImagePrice8k returns the value that was added to the "image_price_8k" field in this mutation.
+func (m *GroupMutation) AddedImagePrice8k() (r float64, exists bool) {
+	v := m.addimage_price_8k
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (m *GroupMutation) ClearImagePrice8k() {
+	m.image_price_8k = nil
+	m.addimage_price_8k = nil
+	m.clearedFields[group.FieldImagePrice8k] = struct{}{}
+}
+
+// ImagePrice8kCleared returns if the "image_price_8k" field was cleared in this mutation.
+func (m *GroupMutation) ImagePrice8kCleared() bool {
+	_, ok := m.clearedFields[group.FieldImagePrice8k]
+	return ok
+}
+
+// ResetImagePrice8k resets all changes to the "image_price_8k" field.
+func (m *GroupMutation) ResetImagePrice8k() {
+	m.image_price_8k = nil
+	m.addimage_price_8k = nil
+	delete(m.clearedFields, group.FieldImagePrice8k)
 }
 
 // SetBatchImageDiscountMultiplier sets the "batch_image_discount_multiplier" field.
@@ -27052,7 +27124,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 75)
+	fields := make([]string, 0, 76)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -27136,6 +27208,9 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.image_price_4k != nil {
 		fields = append(fields, group.FieldImagePrice4k)
+	}
+	if m.image_price_8k != nil {
+		fields = append(fields, group.FieldImagePrice8k)
 	}
 	if m.batch_image_discount_multiplier != nil {
 		fields = append(fields, group.FieldBatchImageDiscountMultiplier)
@@ -27342,6 +27417,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ImagePrice2k()
 	case group.FieldImagePrice4k:
 		return m.ImagePrice4k()
+	case group.FieldImagePrice8k:
+		return m.ImagePrice8k()
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.BatchImageDiscountMultiplier()
 	case group.FieldBatchImageHoldMultiplier:
@@ -27501,6 +27578,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldImagePrice2k(ctx)
 	case group.FieldImagePrice4k:
 		return m.OldImagePrice4k(ctx)
+	case group.FieldImagePrice8k:
+		return m.OldImagePrice8k(ctx)
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.OldBatchImageDiscountMultiplier(ctx)
 	case group.FieldBatchImageHoldMultiplier:
@@ -27799,6 +27878,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetImagePrice4k(v)
+		return nil
+	case group.FieldImagePrice8k:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetImagePrice8k(v)
 		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		v, ok := value.(float64)
@@ -28167,6 +28253,9 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addimage_price_4k != nil {
 		fields = append(fields, group.FieldImagePrice4k)
 	}
+	if m.addimage_price_8k != nil {
+		fields = append(fields, group.FieldImagePrice8k)
+	}
 	if m.addbatch_image_discount_multiplier != nil {
 		fields = append(fields, group.FieldBatchImageDiscountMultiplier)
 	}
@@ -28246,6 +28335,8 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedImagePrice2k()
 	case group.FieldImagePrice4k:
 		return m.AddedImagePrice4k()
+	case group.FieldImagePrice8k:
+		return m.AddedImagePrice8k()
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.AddedBatchImageDiscountMultiplier()
 	case group.FieldBatchImageHoldMultiplier:
@@ -28358,6 +28449,13 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddImagePrice4k(v)
+		return nil
+	case group.FieldImagePrice8k:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddImagePrice8k(v)
 		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		v, ok := value.(float64)
@@ -28513,6 +28611,9 @@ func (m *GroupMutation) ClearedFields() []string {
 	if m.FieldCleared(group.FieldImagePrice4k) {
 		fields = append(fields, group.FieldImagePrice4k)
 	}
+	if m.FieldCleared(group.FieldImagePrice8k) {
+		fields = append(fields, group.FieldImagePrice8k)
+	}
 	if m.FieldCleared(group.FieldVideoPrice480p) {
 		fields = append(fields, group.FieldVideoPrice480p)
 	}
@@ -28592,6 +28693,9 @@ func (m *GroupMutation) ClearField(name string) error {
 		return nil
 	case group.FieldImagePrice4k:
 		m.ClearImagePrice4k()
+		return nil
+	case group.FieldImagePrice8k:
+		m.ClearImagePrice8k()
 		return nil
 	case group.FieldVideoPrice480p:
 		m.ClearVideoPrice480p()
@@ -28723,6 +28827,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldImagePrice4k:
 		m.ResetImagePrice4k()
+		return nil
+	case group.FieldImagePrice8k:
+		m.ResetImagePrice8k()
 		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		m.ResetBatchImageDiscountMultiplier()

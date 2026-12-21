@@ -521,3 +521,27 @@ func isAnthropicCompatSafetyRejection(body []byte) bool {
 	message := strings.ToLower(gjson.GetBytes(body, "error.message").String())
 	return strings.Contains(message, "this request was blocked by safe guard policy") || strings.Contains(message, "this request was blocked by safeguard policy")
 }
+
+func writePreOutputResponsesFailedSSE(c *gin.Context, statusCode int, code, message string) {
+	MarkOpsStreamError(c, code, message, statusCode)
+	evt := apicompat.ResponsesStreamEvent{
+		Type:           "response.failed",
+		SequenceNumber: 0,
+		Response: &apicompat.ResponsesResponse{
+			ID:        "resp_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+			Object:    "response",
+			CreatedAt: time.Now().Unix(),
+			Status:    "failed",
+			Output:    []apicompat.ResponsesOutput{},
+			Error:     &apicompat.ResponsesError{Code: code, Message: message},
+		},
+	}
+	payload, err := json.Marshal(evt)
+	if err != nil {
+		return
+	}
+	if _, err := fmt.Fprintf(c.Writer, "event: response.failed\ndata: %s\n\n", payload); err != nil {
+		return
+	}
+	c.Writer.Flush()
+}

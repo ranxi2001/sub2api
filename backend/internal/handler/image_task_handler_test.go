@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,6 +55,35 @@ func (s *asyncImageMemoryStore) Save(_ context.Context, task *service.ImageTaskR
 		return errors.New("fixture terminal store failed")
 	}
 	return nil
+}
+
+func (s *asyncImageMemoryStore) CompareAndSwap(_ context.Context, before, after *service.ImageTaskRecord, _ time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !reflect.DeepEqual(s.tasks[before.ID], before) {
+		return false, nil
+	}
+	fail := false
+	if after.Status != service.ImageTaskStatusProcessing {
+		s.terminalAttempts++
+		if s.terminalFailures > 0 {
+			s.terminalFailures--
+			fail = true
+		}
+	}
+	next := *after
+	next.Result = append(json.RawMessage(nil), after.Result...)
+	next.Error = append(json.RawMessage(nil), after.Error...)
+	if !fail || s.commitBeforeError {
+		s.tasks[before.ID] = &next
+	}
+	if fail {
+		if s.failed != nil {
+			s.failed <- struct{}{}
+		}
+		return false, errors.New("fixture terminal store failed")
+	}
+	return true, nil
 }
 
 func (s *asyncImageMemoryStore) Get(ctx context.Context, id string) (*service.ImageTaskRecord, error) {

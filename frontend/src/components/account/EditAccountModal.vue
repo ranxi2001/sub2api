@@ -3344,6 +3344,7 @@
       <CodexVideoReadSettings
         v-if="showVideoSettings"
         :user-id="authStore.user?.id"
+        :api-key="editingAccount?.type === 'apikey'"
         v-model:mode="videoMode"
         v-model:audio="videoAudio"
         scope="edit"
@@ -5062,8 +5063,10 @@ const codexCLIOnlyAppServerEnabled = ref(false)
 const codexRequestCompressionEnabled = ref(false)
 const videoMode = ref<VideoReadMode>('inherit')
 const videoAudio = ref(false)
-const showVideoSettings = computed(() => !!editingAccount.value && isVideoOAuthIdentity(editingAccount.value)
-  && !openaiPassthroughEnabled.value && !siwcEnabled.value && !prismBrowserEnabled.value && !excelBPSEnabled.value)
+const showVideoSettings = computed(() => !!editingAccount.value && (
+  (editingAccount.value.platform === 'openai' && editingAccount.value.type === 'apikey' && editingAccount.value.parent_account_id == null) ||
+  (isVideoOAuthIdentity(editingAccount.value) && !openaiPassthroughEnabled.value && !siwcEnabled.value && !prismBrowserEnabled.value && !excelBPSEnabled.value)
+))
 
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
@@ -5691,6 +5694,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   codexCLIOnlyAppServerEnabled.value = false
   codexRequestCompressionEnabled.value = false
   videoMode.value = accountVideoReadMode(extra)
+  if (editingAccount.value?.type === 'apikey' && videoMode.value === 'inherit') videoMode.value = 'disabled'
   videoAudio.value = extra?.codex_video_read_audio === true
   codexFingerprintMode.value = 'off'
   codexImageToolMode.value = 'inherit'
@@ -6035,7 +6039,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     // Load model mappings and detect mode
     loadModelRestrictionFromMapping(credentials.model_mapping as Record<string, unknown> | undefined)
     if (
-      newAccount.platform === 'ollama_cloud' &&
+      (newAccount.platform === 'ollama_cloud' || newAccount.platform === 'typesafe') &&
       allowedModels.value.length === 0 &&
       modelMappings.value.length === 0 &&
       Array.isArray((newAccount.extra as Record<string, unknown> | undefined)?.allowed_models)
@@ -7831,7 +7835,8 @@ const handleSubmit = async () => {
       }
 
       if (showVideoSettings.value) {
-        writeVideoReadMode(newExtra, videoMode.value)
+        if (editingAccount.value?.type === 'apikey' && videoMode.value === 'disabled') writeVideoReadMode(newExtra, 'inherit')
+        else writeVideoReadMode(newExtra, videoMode.value)
         if (videoAudio.value || 'codex_video_read_audio' in newExtra) newExtra.codex_video_read_audio = videoAudio.value
       }
       // 指纹收敛模式：默认 off（不写入）；device/session/full 是显式 opt-in，
@@ -7858,7 +7863,10 @@ const handleSubmit = async () => {
         delete newExtra.upstream_billing_probe_enabled
         delete newExtra.upstream_billing_rate_sync_enabled
         delete newExtra.upstream_billing_group_sync_enabled
-        if (editingAccount.value.platform === 'ollama_cloud' && !isOpenAIModelRestrictionDisabled.value) {
+        if (
+          (editingAccount.value.platform === 'ollama_cloud' || editingAccount.value.platform === 'typesafe') &&
+          !isOpenAIModelRestrictionDisabled.value
+        ) {
           // 编辑弹窗统一通过 credentials.model_mapping 维护模型限制；清理历史 extra.allowed_models，
           // 防止清空模型保存后被旧 extra.allowed_models 静默复活或绕过空清单拒绝。
           delete newExtra.allowed_models

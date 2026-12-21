@@ -57,6 +57,10 @@ func anthropicSessionIdentity(c *gin.Context, body []byte) (kind, value string) 
 	if resolution := resolveOpenAIClientSessionIdentity(c, body); resolution.metadata.Status == OpenAIClientSessionIdentityResolved {
 		return resolution.identity.kind, resolution.identity.value
 	}
+	return claudeSessionIdentity(c, body)
+}
+
+func claudeSessionIdentity(c *gin.Context, body []byte) (kind, value string) {
 	if sessionID := ClaudeCodeSessionIDFromHeader(c); sessionID != "" {
 		return openAIClientSessionKindSession, sessionID
 	}

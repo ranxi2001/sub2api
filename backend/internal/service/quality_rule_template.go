@@ -326,7 +326,7 @@ func (s *ScheduledTestService) DeleteQualityTemplate(ctx context.Context, id int
 
 // SyncQualityTemplates gives every enabled group rule to accounts that newly match it.
 func (s *ScheduledTestService) SyncQualityTemplates(ctx context.Context) (int, error) {
-	if s.templateRepo == nil {
+	if s == nil || s.templateRepo == nil {
 		return 0, nil
 	}
 	templates, err := s.templateRepo.List(ctx)

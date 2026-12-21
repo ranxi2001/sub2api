@@ -949,7 +949,10 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
-			if isNoAvailableAccountsBody(respBody) || (s.cfg != nil && s.cfg.Gateway.FailoverOn400 && s.shouldFailoverOn400(respBody)) {
+			if isNoAvailableAccountsBody(respBody) || (s.cfg != nil && s.cfg.Gateway.FailoverOn400 && func() bool {
+				hit, _, _ := DetectClaudeSafeguardError(resp.StatusCode, respBody)
+				return !hit && s.shouldFailoverOn400(respBody)
+			}()) {
 				upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
 				upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
 				upstreamDetail := ""
@@ -1019,6 +1022,23 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		if err != nil {
 			var sseErr *sseStreamErrorEventError
 			if errors.As(err, &sseErr) {
+				var partialUsage *ClaudeUsage
+				if streamResult != nil {
+					partialUsage = streamResult.usage
+				}
+				markedSafeguard := MarkClaudeSafeguardError(c, claudeAccountPlatform(account), http.StatusOK, []byte(sseErr.RawData), partialUsage)
+				if markedSafeguard {
+					message := "Request blocked by upstream safeguards"
+					if mark := GetOpsCyberPolicy(c); mark != nil && mark.Message != "" {
+						message = mark.Message
+					}
+					setOpsUpstreamError(c, http.StatusBadRequest, message, truncateString(sseErr.RawData, 2048))
+					if c.Writer.Size() == writerSizeBeforeStream {
+						MarkResponseCommitted(c)
+						writeGatewayErrorResponse(c, http.StatusBadRequest, "invalid_request_error", message)
+					}
+					return partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, err), fmt.Errorf("claude safeguard: %s", message)
+				}
 				if isAnthropicStructuredSafetyRejection([]byte(sseErr.RawData)) {
 					// A safety rejection is terminal even on the first attempt and
 					// when notifying the client failed. Do not apply account policy.
@@ -1044,6 +1064,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			return nil, err
 		}
 		usage = streamResult.usage
+		if usage != nil {
+			UpdateOpsCyberPolicyUsage(c, usage.InputTokens+usage.CacheCreationInputTokens+usage.CacheReadInputTokens, usage.OutputTokens)
+		}
 		firstTokenMs = streamResult.firstTokenMs
 		clientDisconnect = streamResult.clientDisconnect
 	} else {

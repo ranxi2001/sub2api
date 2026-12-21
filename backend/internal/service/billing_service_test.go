@@ -144,6 +144,38 @@ func TestGetModelPricing_JevLatestInputOnlyAndChannelOverride(t *testing.T) {
 	require.Equal(t, output, pricing.OutputPricePerToken)
 }
 
+func TestGetModelPricing_JevAndClefFallback(t *testing.T) {
+	svc := newTestBillingService()
+
+	tests := []struct {
+		model string
+		input float64
+	}{
+		{"jev-latest", 0.042 / 1_000_000},
+		{"jev-1.16.0", 0.042 / 1_000_000},
+		{"jev-1.14.0", 0.042 / 1_000_000},
+		{"jev-1.13.0", 0.042 / 1_000_000},
+		{"jev-preview", 0.042 / 1_000_000},
+		{"clef", 0.24 / 1_000_000},
+		{"clef-2", 0.24 / 1_000_000},
+		{"clef:27b", 0.24 / 1_000_000},
+		{"clef-2:35b-a3b", 0.24 / 1_000_000},
+	}
+
+	for _, tt := range tests {
+		pricing, err := svc.GetModelPricing(tt.model)
+		require.NoError(t, err, "模型 %s", tt.model)
+		require.InDelta(t, tt.input, pricing.InputPricePerToken, 1e-15, "模型 %s 输入价格", tt.model)
+		require.Zero(t, pricing.OutputPricePerToken, "模型 %s 输出价格", tt.model)
+	}
+
+	// 未列出的模型仍须拒绝，避免 clef/jev 匹配过度放宽。
+	for _, model := range []string{"clef-unknown", "xclef", "jev"} {
+		_, err := svc.GetModelPricing(model)
+		require.Error(t, err, "模型 %s 不应匹配内置回退价", model)
+	}
+}
+
 // issue #3394: fallback warn 应按模型名去重,每个模型每进程最多打一条,
 // 避免热路径每请求刷屏 ops_system_logs。
 func TestGetModelPricing_FallbackWarnLoggedOncePerModel(t *testing.T) {
@@ -191,6 +223,34 @@ func TestGetModelPricing_GLM52UsesOwnPrice(t *testing.T) {
 	require.InDelta(t, 8e-6, got.InputPricePerToken, 1e-12)
 	require.InDelta(t, 28e-6, got.OutputPricePerToken, 1e-12)
 	require.InDelta(t, 2e-6, got.CacheReadPricePerToken, 1e-12)
+}
+
+// 回归:glm-5.4 必须命中自己的兜底价,不能被 strings.Contains("glm-5") 抢成 glm-5 价。
+func TestGetModelPricing_GLM54UsesOwnPrice(t *testing.T) {
+	svc := newTestBillingService()
+
+	got, err := svc.GetModelPricing("glm-5.4")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+
+	// 国内账面基价与模型广场使用同一张价卡。
+	require.InDelta(t, 8e-6, got.InputPricePerToken, 1e-12)
+	require.InDelta(t, 28e-6, got.OutputPricePerToken, 1e-12)
+	require.InDelta(t, 2e-6, got.CacheReadPricePerToken, 1e-12)
+}
+
+// 回归:glm-5.3-flashx 必须命中自己的兜底价,不能被 strings.Contains("glm-5.3-flash") 抢成 flash 价。
+func TestGetModelPricing_GLM53FlashXUsesOwnPrice(t *testing.T) {
+	svc := newTestBillingService()
+
+	got, err := svc.GetModelPricing("glm-5.3-flashx")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+
+	// 国内账面基价与模型广场使用同一张价卡。
+	require.InDelta(t, 2e-6, got.InputPricePerToken, 1e-12)
+	require.InDelta(t, 7e-6, got.OutputPricePerToken, 1e-12)
+	require.InDelta(t, 0.57e-6, got.CacheReadPricePerToken, 1e-12)
 }
 
 func TestGetModelPricing_UnknownClaudeModelFallsBackToSonnet(t *testing.T) {
@@ -567,11 +627,32 @@ func TestGetFallbackPricing_FamilyMatching(t *testing.T) {
 
 		// ---- 智谱 GLM（本次已核实型号使用国内账面基价，其余保持旧兜底）----
 		{
+			name:              "glm 5.4 flagship",
+			model:             "glm-5.4",
+			expectedInput:     8e-6,
+			expectedOutput:    floatPtr(28e-6),
+			expectedCacheRead: floatPtr(2e-6),
+		},
+		{
+			name:              "glm 5.4 uppercase",
+			model:             "GLM-5.4",
+			expectedInput:     8e-6,
+			expectedOutput:    floatPtr(28e-6),
+			expectedCacheRead: floatPtr(2e-6),
+		},
+		{
 			name:              "glm 5.3 flagship",
 			model:             "glm-5.3",
 			expectedInput:     8e-6,
 			expectedOutput:    floatPtr(28e-6),
 			expectedCacheRead: floatPtr(2e-6),
+		},
+		{
+			name:              "glm 5.3 flashx",
+			model:             "glm-5.3-flashx",
+			expectedInput:     2e-6,
+			expectedOutput:    floatPtr(7e-6),
+			expectedCacheRead: floatPtr(0.57e-6),
 		},
 		{
 			name:              "glm 5.3 flash",
@@ -670,13 +751,34 @@ func TestGetFallbackPricing_FamilyMatching(t *testing.T) {
 			expectedInput:  0.1e-6,
 			expectedOutput: floatPtr(0.1e-6),
 		},
-		// 关键：5.1 / 5.2 / 5.3 必须先于 5 匹配（避免被 glm-5 抢走）
+		// 关键：5.1 / 5.2 / 5.3 / 5.4 必须先于 5 匹配（避免被 glm-5 抢走）
+		{
+			name:              "glm 5.4 vs glm 5 ordering (verbatim 5.4)",
+			model:             "glm-5.4",
+			expectedInput:     8e-6, // = glm-5.4 价格（不是 glm-5 的 1e-6）
+			expectedOutput:    floatPtr(28e-6),
+			expectedCacheRead: floatPtr(2e-6),
+		},
 		{
 			name:              "glm 5.3-flash vs glm 5.3 ordering (verbatim 5.3-flash)",
 			model:             "glm-5.3-flash",
 			expectedInput:     0.8e-6,
 			expectedOutput:    floatPtr(2.8e-6),
 			expectedCacheRead: floatPtr(0.23e-6),
+		},
+		{
+			name:              "glm 5.3 flashx vs flash ordering",
+			model:             "GLM-5.3-FlashX",
+			expectedInput:     2e-6, // = glm-5.3-flashx 价格（不是 glm-5.3-flash 的 0.15e-6，更不是 glm-5 的 1e-6）
+			expectedOutput:    floatPtr(7e-6),
+			expectedCacheRead: floatPtr(0.57e-6),
+		},
+		{
+			name:              "glm 5.3 flash no space alias stays flash",
+			model:             "glm-5.3flash",
+			expectedInput:     0.15e-6, // 无空格别名仍解析为 glm-5.3-flash，不得被新分支抢走
+			expectedOutput:    floatPtr(0.5e-6),
+			expectedCacheRead: floatPtr(0.03e-6),
 		},
 		{
 			name:              "glm 5.3 vs glm 5 ordering (verbatim 5.3)",

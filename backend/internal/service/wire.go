@@ -531,6 +531,10 @@ func ProvideDeferredService(accountRepo AccountRepository, timingWheel *TimingWh
 	return svc
 }
 
+// SkipStartupSlotCleanupEnv is set automatically by the graceful supervisor when
+// spawning a replacement worker while the retiring worker still serves live requests.
+const SkipStartupSlotCleanupEnv = "SUB2API_SKIP_STARTUP_SLOT_CLEANUP"
+
 // ProvideConcurrencyService creates ConcurrencyService and starts slot cleanup worker.
 func ProvideConcurrencyService(cache ConcurrencyCache, accountRepo AccountRepository, cfg *config.Config, snapshot *SchedulerSnapshotService) *ConcurrencyService {
 	svc := NewConcurrencyService(cache)
@@ -547,7 +551,9 @@ func ProvideConcurrencyService(cache ConcurrencyCache, accountRepo AccountReposi
 	// This scans shared expired-slot indexes, not this process's live requests.
 	// Keep request leases and regional runtime active on every role; let full
 	// nodes maintain the shared backlog instead of repeating scans per gateway.
-	if cfg.RunsBackgroundJobs() {
+	skipCleanup := (cfg != nil && cfg.Gateway.Scheduling.SkipStartupSlotCleanup) ||
+		os.Getenv(SkipStartupSlotCleanupEnv) == "1"
+	if cfg != nil && cfg.RunsBackgroundJobs() && !skipCleanup {
 		if err := svc.CleanupStaleProcessSlots(context.Background()); err != nil {
 			logger.LegacyPrintf("service.concurrency", "Warning: startup cleanup stale process slots failed: %v", err)
 		}
@@ -793,6 +799,8 @@ func ProvideScheduledTestRunnerService(
 	scheduledSvc *ScheduledTestService,
 	accountTestSvc *AccountTestService,
 	rateLimitSvc *RateLimitService,
+	lockCache LeaderLockCache,
+	db *sql.DB,
 	cfg *config.Config,
 	judge *QualityJudgeService,
 	rdb *redis.Client,
@@ -808,9 +816,14 @@ func ProvideScheduledTestRunnerService(
 		svc.oauth429Repo, _ = accountTestSvc.accountRepo.(OAuth429Repository)
 	}
 	svc.oauth429Slots = concurrency
-	svc.judgeQuality = judge.Judge
+	if judge != nil {
+		svc.judgeQuality = judge.Judge
+	}
 	svc.groupTests = groupTests
-	svc.candyMonitor = monitor.candy
+	if monitor != nil {
+		svc.candyMonitor = monitor.candy
+	}
+	svc.SetLeaderLock(lockCache, db)
 	startBackgroundService(cfg, svc)
 	return svc
 }
@@ -860,8 +873,12 @@ func ProvideImageStorageSettingService(
 // 对象存储是异步图片任务的启用前提：仅当开关打开且凭证齐全时功能才可用，否则整体禁用
 // （handler 返回 404，不创建任务、不写 Redis），从而避免大 base64 结果撑爆 Redis。
 // 启用状态由 settings 服务在运行时解析，因此后台改开关后无需重启即可生效。
-func ProvideImageTaskService(store ImageTaskStore, settings *ImageStorageSettingService) *ImageTaskService {
-	return NewImageTaskServiceWithResolver(store, settings.Resolver(), defaultImageTaskTTL, defaultImageTaskExecutionTimeout)
+func ProvideImageTaskService(store ImageTaskStore, settings *ImageStorageSettingService, cfg *config.Config) *ImageTaskService {
+	resultTTL := defaultImageTaskTTL
+	if cfg.ImageTaskResultTTLSeconds > 0 {
+		resultTTL = time.Duration(cfg.ImageTaskResultTTLSeconds) * time.Second
+	}
+	return NewImageTaskServiceWithResolverAndResultTTL(store, settings.Resolver(), defaultImageTaskTTL, defaultImageTaskExecutionTimeout, resultTTL)
 }
 
 // ProvideBackupService creates and starts BackupService
@@ -1339,8 +1356,10 @@ func ProvideChannelMonitorRunner(
 	settingService *SettingService,
 	quotaFetcher *ChannelMonitorQuotaFetcher,
 	cfg *config.Config,
+	lockCache LeaderLockCache,
 ) *ChannelMonitorRunner {
 	r := NewChannelMonitorRunner(svc, settingService)
+	r.SetLeaderLock(lockCache)
 	if svc != nil {
 		// Ensure runtime reader is set even if ProvideChannelMonitorService
 		// was constructed without settings (tests / alternate providers).

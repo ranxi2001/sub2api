@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	_ "github.com/Wei-Shaw/sub2api/ent/runtime"
@@ -25,6 +25,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/sysutil"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server"
+	"github.com/Wei-Shaw/sub2api/internal/server/drain"
+	"github.com/Wei-Shaw/sub2api/internal/server/graceful"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/setup"
 	"github.com/Wei-Shaw/sub2api/internal/web"
@@ -56,13 +58,9 @@ func init() {
 	}
 }
 
-// initLogger configures the default slog handler based on gin.Mode().
-// In non-release mode, Debug level logs are enabled.
 func main() {
-	logger.InitBootstrap()
-	defer logger.Sync()
-
-	// Parse command line flags
+	// Parse command line flags before heavy bootstrap so supervisor capability
+	// probes (-graceful-check) and -version return immediately.
 	setupMode := flag.Bool("setup", false, "Run setup wizard in CLI mode")
 	showVersion := flag.Bool("version", false, "Show version information")
 	showLBCapabilities := flag.Bool("lb-capabilities", false, "Show supported traffic maintenance protocol without starting services")
@@ -70,6 +68,7 @@ func main() {
 	checkMihomo := flag.String("check-managed-mihomo", "", "Check managed Mihomo in the specified data directory")
 	migrateOnly := flag.Bool("migrate-only", false, "Apply database migrations and exit")
 	checkMigrations := flag.Bool("check-migrations", false, "Validate database migrations without writing and exit")
+	gracefulCheck := flag.Bool(graceful.CheckFlag, false, "Internal probe for zero-downtime reload support")
 	flag.Parse()
 	if *showLBCapabilities {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"maintenance_protocol": 1, "version": Version, "commit": Commit})
@@ -104,6 +103,14 @@ func main() {
 		return
 	}
 
+	if *gracefulCheck {
+		fmt.Println(graceful.CheckResponse)
+		return
+	}
+
+	logger.InitBootstrap()
+	defer logger.Sync()
+
 	if *showVersion {
 		log.Printf("Sub2API %s (commit: %s, built: %s)\n", Version, Commit, Date)
 		return
@@ -114,8 +121,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-
-	// CLI setup mode
+	// CLI setup mode runs directly without spawning a background supervisor.
 	if *setupMode {
 		if migrationCfg.Database.MigrationMode == config.DatabaseMigrationModeValidate {
 			log.Print("-setup cannot run with database.migration_mode=validate; run -migrate-only or select apply explicitly")
@@ -126,6 +132,32 @@ func main() {
 		}
 		return
 	}
+
+	// Resident process-level blue-green supervisor on Unix platforms (Linux, macOS, FreeBSD).
+	if graceful.ShouldSupervise() {
+		exePath, err := sysutil.ExecutablePath()
+		if err != nil {
+			log.Printf("Warning: could not resolve executable path for supervisor (%v); falling back to single-process mode", err)
+		} else {
+			exitCode := graceful.RunSupervisor(graceful.SupervisorConfig{
+				ExecutablePath:         exePath,
+				Args:                   os.Args[1:],
+				ResolveAddress:         config.GetServerAddress,
+				ResolveHardStopTimeout: config.GetServerShutdownHardTimeout,
+			})
+			if exitCode != 0 {
+				logger.Sync()
+				os.Exit(exitCode)
+			}
+			return
+		}
+	}
+
+	rt, err := graceful.InitRuntime()
+	if err != nil {
+		log.Fatalf("Failed to initialize server runtime: %v", err)
+	}
+	defer rt.Close()
 
 	// Check if setup is needed
 	if migrationCfg.Database.MigrationMode != config.DatabaseMigrationModeValidate && setup.NeedsSetup() {
@@ -138,13 +170,13 @@ func main() {
 			// Continue to main server after auto-setup
 		} else {
 			log.Println("First run detected, starting setup wizard...")
-			runSetupServer()
+			runSetupServer(rt)
 			return
 		}
 	}
 
 	// Normal server mode
-	runMainServer()
+	runMainServer(rt)
 }
 
 func runMigrationCommand(validateOnly bool) {
@@ -167,7 +199,7 @@ func runMigrationCommand(validateOnly bool) {
 	log.Println("Database migrations applied successfully")
 }
 
-func runSetupServer() {
+func runSetupServer(rt *graceful.Runtime) {
 	r := gin.New()
 	r.Use(middleware.Recovery())
 	r.Use(middleware.CORS(config.CORSConfig{}))
@@ -181,9 +213,10 @@ func runSetupServer() {
 		r.Use(web.ServeEmbeddedFrontend())
 	}
 
-	// Get server address from config.yaml or environment variables (SERVER_HOST, SERVER_PORT)
-	// This allows users to run setup on a different address if needed
 	addr := config.GetServerAddress()
+	if ln := rt.Listener(); ln != nil {
+		addr = ln.Addr().String()
+	}
 	log.Printf("Setup wizard available at http://%s", addr)
 	log.Println("Complete the setup wizard to configure Sub2API")
 
@@ -199,10 +232,24 @@ func runSetupServer() {
 		Protocols:         protocols,
 	}
 
-	termination, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	if err := serveUntilStop(termination, server.ListenAndServe, sysutil.RestartRequests()); err != nil {
-		log.Fatalf("Failed to start setup server: %v", err)
+	serveErrCh := startHTTPServer(server, rt.Listener())
+	if err := rt.NotifyReady(); err != nil {
+		log.Printf("Warning: failed to notify supervisor of setup server readiness: %v", err)
+	}
+
+	select {
+	case err := <-serveErrCh:
+		if err != nil {
+			log.Fatalf("Failed to start setup server: %v", err)
+		}
+	case sig := <-waitShutdownChan(rt):
+		if sig.Mode == graceful.ModeBlueGreenDrain {
+			rt.PrepareBlueGreenDrain(server, sig)
+		}
+		shutdownServer(server, config.ServerConfig{
+			ShutdownTimeoutSeconds:       5,
+			GracefulReloadTimeoutSeconds: 30,
+		}, sig, nil)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -211,23 +258,7 @@ func runSetupServer() {
 	}
 }
 
-// The setup wizard and admin updater ask the supervisor to restart us.
-// Use the same shutdown path as SIGTERM so defers and billing cleanup run.
-func serveUntilStop(termination context.Context, serve func() error, restart <-chan struct{}) error {
-	stopped := make(chan error, 1)
-	go func() { stopped <- serve() }()
-	select {
-	case <-termination.Done():
-	case <-restart:
-	case err := <-stopped:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-	}
-	return nil
-}
-
-func runMainServer() {
+func runMainServer(rt *graceful.Runtime) {
 	bepusdt.SetDataDir(setup.GetDataDir())
 	defer bepusdt.Stop()
 	cfg, err := config.LoadForBootstrap()
@@ -238,7 +269,7 @@ func runMainServer() {
 		log.Fatalf("Failed to initialize logger: %v", err)
 	}
 	if cfg.RunMode == config.RunModeSimple {
-		log.Println("⚠️  WARNING: Running in SIMPLE mode - billing and quota checks are DISABLED")
+		log.Println("WARNING: Running in SIMPLE mode - billing and quota checks are DISABLED")
 	}
 
 	buildInfo := handler.BuildInfo{
@@ -250,9 +281,6 @@ func runMainServer() {
 	if err != nil {
 		log.Fatalf("Failed to initialize application: %v", err)
 	}
-	// A second signal during shutdown should not interrupt billing cleanup.
-	termination, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	defer app.Cleanup()
 	if err := bepusdt.Resume(); err != nil {
 		log.Printf("Built-in BEpusdt unavailable: %v", err)
@@ -271,35 +299,176 @@ func runMainServer() {
 			log.Printf("Prompt Audit started in degraded state: %v", err)
 		}
 	}
+	defer mihomo.CloseAll()
 
 	trafficCtx, stopTrafficControl := context.WithCancel(context.Background())
 	defer stopTrafficControl()
-	app.Lifecycle.WatchTrafficControl(trafficCtx, setup.GetDataDir())
+	app.ServerLifecycle.WatchTrafficControl(trafficCtx, setup.GetDataDir())
 
-	log.Printf("Server started on %s", app.Server.Addr)
-	if err := serveUntilStop(termination, app.Server.ListenAndServe, sysutil.RestartRequests()); err != nil {
-		log.Fatalf("Failed to start server: %v", err)
+	listenAddr := app.Server.Addr
+	if ln := rt.Listener(); ln != nil {
+		listenAddr = ln.Addr().String()
 	}
 
-	log.Println("Shutting down server...")
-
-	app.Lifecycle.BeginDrain()
-	if delay := time.Duration(cfg.Server.ShutdownDrainDelay) * time.Second; delay > 0 {
-		time.Sleep(delay)
+	serveErrCh := startHTTPServer(app.Server, rt.Listener())
+	if err := rt.NotifyReady(); err != nil {
+		log.Printf("Warning: failed to notify supervisor of readiness: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout())
+	log.Printf("Server started on %s (pid=%d, boot_id=%s)", listenAddr, os.Getpid(), sysutil.BootID())
+
+	stopBackground := func() {
+		if app.Lifecycle != nil && app.Lifecycle.StopBackground != nil {
+			app.Lifecycle.StopBackground()
+		}
+	}
+
+	select {
+	case err := <-serveErrCh:
+		if err != nil {
+			log.Fatalf("Failed to start server: %v", err)
+		}
+	case sig := <-waitShutdownChan(rt):
+		log.Printf("Shutting down server (pid=%d, mode=%d)...", os.Getpid(), sig.Mode)
+		if sig.Mode == graceful.ModeBlueGreenDrain {
+			rt.PrepareBlueGreenDrain(app.Server, sig)
+		}
+		app.ServerLifecycle.BeginDrain()
+		shutdownServerWithRequests(app.Server, cfg.Server, sig, stopBackground, app.ServerLifecycle.Wait)
+		log.Println("Server exited")
+	}
+}
+
+func startHTTPServer(server *http.Server, inherited net.Listener) <-chan error {
+	errCh := make(chan error, 1)
+	go func() {
+		var err error
+		if inherited != nil {
+			err = server.Serve(inherited)
+		} else {
+			err = server.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+			return
+		}
+		close(errCh)
+	}()
+	return errCh
+}
+
+func waitShutdownChan(rt *graceful.Runtime) <-chan graceful.ShutdownSignal {
+	ch := make(chan graceful.ShutdownSignal, 1)
+	go func() {
+		ch <- rt.WaitShutdown()
+	}()
+	return ch
+}
+
+// shutdownServer gracefully drains in-flight HTTP and gateway WebSocket sessions.
+//
+//   - ModeBlueGreenDrain (new green worker is already READY on the shared socket):
+//     stops background queue/cron consumers immediately, closes this worker's
+//     listener FD so all new connections route to the green worker, and waits up to
+//     GracefulReloadTimeoutSeconds (default 600s) for active HTTP/SSE/WebSocket
+//     sessions to complete. If a full service stop (PreemptCh) arrives mid-drain,
+//     tightens the remaining deadline to ShutdownTimeoutSeconds.
+//   - ModeServiceStop (SIGTERM/SIGINT):
+//     optionally serves for ShutdownDrainSeconds with /health=503 (for external
+//     load balancers), closes the listener, and waits up to ShutdownTimeoutSeconds.
+func shutdownServer(server *http.Server, cfg config.ServerConfig, sig graceful.ShutdownSignal, onDrainStart func()) {
+	shutdownServerWithRequests(server, cfg, sig, onDrainStart, nil)
+}
+
+func shutdownServerWithRequests(server *http.Server, cfg config.ServerConfig, sig graceful.ShutdownSignal, onDrainStart func(), waitRequests func(context.Context) error) {
+	drain.Begin()
+	// Stop background schedulers/consumers asynchronously so slow in-flight
+	// background jobs never block server.Shutdown (HTTP/2 GOAWAY, listener close)
+	// or eat into the shutdown deadline; app.Cleanup joins the same sync.Once
+	// before closing Redis/DB.
+	if onDrainStart != nil {
+		go onDrainStart()
+	}
+
+	stopTimeout := time.Duration(cfg.ShutdownTimeoutSeconds) * time.Second
+	if stopTimeout <= 0 {
+		stopTimeout = 5 * time.Second
+	}
+
+	if sig.Mode == graceful.ModeServiceStop {
+		drainDelay := time.Duration(cfg.ShutdownDrainSeconds) * time.Second
+		if drainDelay > 0 {
+			log.Printf("Draining: /health reports 503, serving for %s before closing listener", drainDelay)
+			timer := time.NewTimer(drainDelay)
+			select {
+			case <-timer.C:
+			case <-sig.ForceAbortCh:
+				timer.Stop()
+			}
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			log.Printf("Server forced to shutdown: %v", err)
+		}
+		// Wait for tracked gateway WebSockets when graceful drain or extended timeout is configured.
+		if drainDelay > 0 || cfg.ShutdownTimeoutSeconds > 5 {
+			if open := drain.WaitWebSocketSessions(ctx); open > 0 {
+				log.Printf("Shutdown timeout reached with %d WebSocket sessions still open", open)
+			}
+		}
+		if waitRequests != nil {
+			if err := waitRequests(ctx); err != nil {
+				log.Printf("Active request drain deadline reached: %v", err)
+			}
+		}
+		return
+	}
+
+	// ModeBlueGreenDrain: replacement worker is already accepting connections.
+	reloadTimeout := time.Duration(cfg.GracefulReloadTimeoutSeconds) * time.Second
+	if reloadTimeout <= 0 {
+		reloadTimeout = 600 * time.Second
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	if err := app.Server.Shutdown(ctx); err != nil {
-		log.Printf("Server forced to shutdown: %v", err)
-	}
+	// Tighten deadline if a full service stop or force abort arrives during a long drain.
+	doneWatch := make(chan struct{})
+	defer close(doneWatch)
+	go func() {
+		reloadTimer := time.NewTimer(reloadTimeout)
+		defer reloadTimer.Stop()
+		select {
+		case <-doneWatch:
+			return
+		case <-reloadTimer.C:
+			cancel()
+		case <-sig.ForceAbortCh:
+			cancel()
+		case <-sig.PreemptCh:
+			preemptTimer := time.NewTimer(stopTimeout)
+			defer preemptTimer.Stop()
+			select {
+			case <-doneWatch:
+			case <-preemptTimer.C:
+				cancel()
+			case <-sig.ForceAbortCh:
+				cancel()
+			}
+		}
+	}()
 
-	if err := app.Lifecycle.Wait(ctx); err != nil {
-		log.Printf("Active request drain deadline reached: %v", err)
+	if err := server.Shutdown(ctx); err != nil {
+		log.Printf("Retiring worker forced to close HTTP connections: %v", err)
 	}
-	if err := app.Server.Close(); err != nil {
-		log.Printf("Closing server connections: %v", err)
+	if open := drain.WaitWebSocketSessions(ctx); open > 0 {
+		log.Printf("Retiring worker drain timeout reached with %d WebSocket sessions still open", open)
 	}
-	log.Println("Server exited")
-	mihomo.CloseAll()
+	if waitRequests != nil {
+		if err := waitRequests(ctx); err != nil {
+			log.Printf("Active request drain deadline reached: %v", err)
+		}
+	}
 }

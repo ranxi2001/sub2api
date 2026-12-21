@@ -1254,6 +1254,16 @@ func TestExtractGeminiUsage(t *testing.T) {
 			wantUsage: &ClaudeUsage{ImageOutputTokens: 12},
 		},
 		{
+			name:      "mixed casing with an incomplete image detail",
+			input:     `{"usageMetadata":{"candidatesTokenCount":45,"candidatesTokensDetails":[{"modality":"IMAGE"},{"modality":" Image ","token_count":42}]}}`,
+			wantUsage: &ClaudeUsage{OutputTokens: 45, ImageOutputTokens: 42},
+		},
+		{
+			name:      "canonical zero counters take precedence over aliases",
+			input:     `{"usageMetadata":{"promptTokenCount":0,"prompt_token_count":79,"candidates_tokens_details":[{"modality":"IMAGE","tokenCount":0,"token_count":59}]},"usage_metadata":{"candidates_token_count":99}}`,
+			wantUsage: &ClaudeUsage{},
+		},
+		{
 			name:    "零值字段",
 			input:   `{"usageMetadata":{"promptTokenCount":0,"candidatesTokenCount":0,"cachedContentTokenCount":0}}`,
 			wantNil: false,
@@ -1296,10 +1306,45 @@ func TestExtractGeminiUsage(t *testing.T) {
 	}
 }
 
+func TestGeminiModalityUsageCountersAreCumulativeAndRespectCorrections(t *testing.T) {
+	counters := geminiUsageCounters{}
+	first := counters.observe([]byte(`{"usageMetadata":{
+		"promptTokenCount":100,"cachedContentTokenCount":50,"candidatesTokenCount":50,
+		"promptTokensDetails":[{"modality":"IMAGE","tokenCount":30},{"modality":"AUDIO","tokenCount":20}],
+		"cacheTokensDetails":[{"modality":"IMAGE","tokenCount":10},{"modality":"AUDIO","tokenCount":20}],
+		"candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":8},{"modality":"AUDIO","tokenCount":12}]
+	}}`))
+	require.Equal(t, &ClaudeUsage{InputTokens: 50, OutputTokens: 50, CacheReadInputTokens: 50,
+		ImageInputTokens: 20, ImageCacheReadTokens: 10, AudioCacheReadTokens: 20,
+		ImageOutputTokens: 8, AudioOutputTokens: 12}, first)
+	updated := counters.observe([]byte(`{"usage_metadata":{
+		"prompt_token_count":120,"cached_content_token_count":20,"candidates_token_count":60,"thoughts_token_count":4,
+		"prompt_tokens_details":[{"modality":" Image ","token_count":40},{"modality":"AUDIO","token_count":20}],
+		"cache_tokens_details":[{"modality":"IMAGE","token_count":5},{"modality":"AUDIO","token_count":5}],
+		"candidates_tokens_details":[{"modality":"IMAGE","token_count":9},{"modality":"AUDIO","token_count":14}]
+	}}`))
+	require.Equal(t, &ClaudeUsage{InputTokens: 100, OutputTokens: 64, CacheReadInputTokens: 20,
+		ImageInputTokens: 35, ImageCacheReadTokens: 5, AudioInputTokens: 15, AudioCacheReadTokens: 5,
+		ImageOutputTokens: 9, AudioOutputTokens: 14}, updated)
+	// An explicit corrected zero is authoritative; absent detail does not erase
+	// cumulative modality counters from the previous frame.
+	corrected := counters.observe([]byte(`{"usage_metadata":{"cached_content_token_count":0,"thoughts_token_count":0}}`))
+	require.Equal(t, &ClaudeUsage{InputTokens: 120, OutputTokens: 60,
+		ImageInputTokens: 40, AudioInputTokens: 20, ImageOutputTokens: 9, AudioOutputTokens: 14}, corrected)
+}
+
+func TestGeminiStreamsRetainUsageAfterPartialMetadata(t *testing.T) {
+	const measured = `data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}],"usageMetadata":{"promptTokenCount":13,"cachedContentTokenCount":3,"candidatesTokenCount":4,"thoughtsTokenCount":1,"candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":3}]}}` + "\n\n"
+	const update = `data: {"usage_metadata":{"candidates_token_count":9,"prompt_token_count":null}}` + "\n\n"
+	const corrected = `data: {"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"cachedContentTokenCount":0,"thoughtsTokenCount":0}}` + "\n\n"
+	stream := measured + update + update + corrected + "data: [DONE]\n\n"
+	want := ClaudeUsage{InputTokens: 13, OutputTokens: 9, ImageOutputTokens: 3}
+	assertGeminiStreamUsage(t, stream, want)
+}
+
 func TestGeminiStreamsRetainUsageAfterEmptyMetadata(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	const model = "gemini-2.5-flash"
 	const measured = `data: {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":13,"cachedContentTokenCount":3,"candidatesTokenCount":4,"thoughtsTokenCount":1}}` + "\n\n"
 	want := ClaudeUsage{InputTokens: 10, OutputTokens: 5, CacheReadInputTokens: 3}
 
@@ -1309,42 +1354,48 @@ func TestGeminiStreamsRetainUsageAfterEmptyMetadata(t *testing.T) {
 	} {
 		t.Run(trailer.name, func(t *testing.T) {
 			stream := measured + "data: " + trailer.payload + "\n\ndata: [DONE]\n\n"
-			newResponse := func() *http.Response {
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(stream))}
-			}
-			newContext := func(rec *httptest.ResponseRecorder) *gin.Context {
-				c, _ := gin.CreateTestContext(rec)
-				c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
-				return c
-			}
-			svc := &GeminiMessagesCompatService{}
-
-			t.Run("Chat Completions", func(t *testing.T) {
-				rec := httptest.NewRecorder()
-				result, err := svc.handleChatCompletionsStreamingResponseFromGemini(newContext(rec), newResponse(), time.Now(), model, false, true)
-				require.NoError(t, err)
-				require.Equal(t, &want, result.usage)
-				require.Contains(t, rec.Body.String(), "data: [DONE]")
-			})
-			t.Run("Messages", func(t *testing.T) {
-				result, err := svc.handleStreamingResponse(newContext(httptest.NewRecorder()), newResponse(), time.Now(), model)
-				require.NoError(t, err)
-				require.Equal(t, &want, result.usage)
-			})
-			t.Run("Gemini native", func(t *testing.T) {
-				rec := httptest.NewRecorder()
-				result, err := svc.handleNativeStreamingResponse(newContext(rec), newResponse(), time.Now(), false, nil, "")
-				require.NoError(t, err)
-				require.Equal(t, &want, result.usage)
-				require.Equal(t, stream, rec.Body.String())
-			})
-			t.Run("collected stream", func(t *testing.T) {
-				_, usage, err := collectGeminiSSE(strings.NewReader(stream), false)
-				require.NoError(t, err)
-				require.Equal(t, &want, usage)
-			})
+			assertGeminiStreamUsage(t, stream, want)
 		})
 	}
+}
+
+func assertGeminiStreamUsage(t *testing.T, stream string, want ClaudeUsage) {
+	t.Helper()
+	const model = "gemini-2.5-flash"
+	newResponse := func() *http.Response {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(stream))}
+	}
+	newContext := func(rec *httptest.ResponseRecorder) *gin.Context {
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+		return c
+	}
+	svc := &GeminiMessagesCompatService{}
+
+	t.Run("Chat Completions", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		result, err := svc.handleChatCompletionsStreamingResponseFromGemini(newContext(rec), newResponse(), time.Now(), model, false, true)
+		require.NoError(t, err)
+		require.Equal(t, &want, result.usage)
+		require.Contains(t, rec.Body.String(), "data: [DONE]")
+	})
+	t.Run("Messages", func(t *testing.T) {
+		result, err := svc.handleStreamingResponse(newContext(httptest.NewRecorder()), newResponse(), time.Now(), model)
+		require.NoError(t, err)
+		require.Equal(t, &want, result.usage)
+	})
+	t.Run("Gemini native", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		result, err := svc.handleNativeStreamingResponse(newContext(rec), newResponse(), time.Now(), false, nil, "")
+		require.NoError(t, err)
+		require.Equal(t, &want, result.usage)
+		require.Equal(t, stream, rec.Body.String())
+	})
+	t.Run("collected stream", func(t *testing.T) {
+		_, usage, err := collectGeminiSSE(strings.NewReader(stream), false)
+		require.NoError(t, err)
+		require.Equal(t, &want, usage)
+	})
 }
 
 // ---------------------------------------------------------------------------

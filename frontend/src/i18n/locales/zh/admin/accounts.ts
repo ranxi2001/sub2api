@@ -1289,6 +1289,7 @@ export default {
         codexImageToolBadgeBlock: '客户端图片工具已移除',
         codexVideoReadBridge: 'Codex 视频读取桥接',
         codexVideoReadBridgeDesc: '直连 OpenAI OAuth 账号需有 chatgpt_account_id。非流式 video_read 请求会暂存 MP4 并上传到上游。账号设置优先于渠道和全局设置。',
+        codexVideoReadBridgeApiKeyDesc: '控制 OpenAI API Key 账号的 /v1/files 上游转存与非流式 /v1/responses video_read 中继。请确认上游支持 video_read；API Key 账号默认关闭，需在此显式开启。',
         codexVideoReadBridgeInherit: '跟随渠道或全局',
         codexVideoReadBridgeEnabled: '启用',
         codexVideoReadBridgeDisabled: '禁用',

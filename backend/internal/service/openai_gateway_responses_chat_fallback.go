@@ -676,13 +676,7 @@ func stripDeepSeekUnsupportedChatResponseFormat(account *Account, chatBody []byt
 	return updated
 }
 
-// isDeepSeekSemanticsChatUpstream 报告出站 /chat/completions 请求是否打到
-// 不接受 response_format=json_schema 的 DeepSeek 语义上游。
-//
-// 两条判据任一成立即可：账号本身就是 DeepSeek 上游（platform=deepseek 或
-// base_url 指向 api.deepseek.com），或者出站模型名属于 DeepSeek 模型族
-// （聚合站场景：账号是 platform=openai，但本条请求已映射到 deepseek-*，
-// chatReq.Model 在进入本函数前已经改写为出站模型名）。
+// isDeepSeekSemanticsChatUpstream reports whether the outbound chat request targets DeepSeek semantics.
 func isDeepSeekSemanticsChatUpstream(account *Account, upstreamModel string) bool {
 	if account == nil {
 		return false
@@ -694,6 +688,40 @@ func isDeepSeekSemanticsChatUpstream(account *Account, upstreamModel string) boo
 		return true
 	}
 	return isDeepSeekModelName(upstreamModel)
+}
+
+// deepSeekChatTemperatureMax 是 DeepSeek 系上游 temperature 的出站钳制上限。
+// DeepSeek 官方 API 接受 [0, 2]，但百炼（dashscope）对 ≥ 2 的值回 400
+// "'temperature' must be Float"（文案误导，实为越界而非类型），负值同样被拒。
+// 钳到 1.99：与 2 的采样行为差异可忽略，换来百炼承载账号不再吃 400。
+const deepSeekChatTemperatureMax = 1.99
+
+// clampDeepSeekChatTemperature 把 temperature 钳进 DeepSeek 系上游接受的范围
+// [0, deepSeekChatTemperatureMax]。判定与 requiresDeepSeekChatReasoning 同源
+// （官方 DeepSeek API / platform=deepseek / OpenCode Zen 的 deepseek-* 模型），
+// 不命中的上游原样返回（字节不变）；temperature 缺省或非数字时同样不动。
+func clampDeepSeekChatTemperature(account *Account, body []byte) []byte {
+	if !requiresDeepSeekChatReasoning(account, body) {
+		return body
+	}
+	temperature := gjson.GetBytes(body, "temperature")
+	if temperature.Type != gjson.Number {
+		return body
+	}
+	value := temperature.Float()
+	clamped := value
+	if value < 0 {
+		clamped = 0
+	} else if value >= 2 {
+		clamped = deepSeekChatTemperatureMax
+	}
+	if clamped == value {
+		return body
+	}
+	if updated, err := sjson.SetBytes(body, "temperature", clamped); err == nil {
+		return updated
+	}
+	return body
 }
 
 // deepSeekChatReasoningPlaceholderText 是 Chat Completions 侧 thinking-mode
@@ -796,25 +824,29 @@ func stripDisallowedMistralChatMessageExtras(account *Account, body []byte) []by
 // 桥接会从 summary / 缓存回注真实明文；这里只填仍为空的缺口，不覆盖已有内容。
 // 判定见 requiresDeepSeekChatReasoning，不命中的上游原样返回（字节不变）。
 func ensureDeepSeekChatReasoningPlaceholders(account *Account, body []byte) []byte {
-	if !requiresDeepSeekChatReasoning(account, body) {
+	if len(body) == 0 || !requiresDeepSeekChatReasoning(account, body) || !gjson.ValidBytes(body) {
 		return body
 	}
-	messages := gjson.GetBytes(body, "messages")
+	messages := parseRawJSONView(body).Get("messages")
 	if !messages.IsArray() {
 		return body
 	}
 	var edits []jsonObjectStringFieldEdit
 	var indexes []int
-	for i, msg := range messages.Array() {
+	idx := 0
+	messages.ForEach(func(_, msg gjson.Result) bool {
+		i := idx
+		idx++
 		if strings.TrimSpace(msg.Get("role").String()) != "assistant" {
-			continue
+			return true
 		}
 		if msg.Get("reasoning_content").String() != "" {
-			continue
+			return true
 		}
 		edits = append(edits, jsonObjectStringFieldEdit{object: msg, value: deepSeekChatReasoningPlaceholderText})
 		indexes = append(indexes, i)
-	}
+		return true
+	})
 	if len(edits) == 0 {
 		return body
 	}

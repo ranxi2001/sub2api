@@ -65,7 +65,7 @@ func normalizeOpenAIResponsesLiteTools(reqBody map[string]any) (bool, error) {
 		}
 		toolType := strings.TrimSpace(firstNonEmptyString(tool["type"]))
 		switch toolType {
-		case "function", "custom", "tool_search":
+		case "function", "custom", "tool_search", "clock":
 			topLevelTools = append(topLevelTools, rawTool)
 		case "namespace":
 			namespaceTools = append(namespaceTools, rawTool)

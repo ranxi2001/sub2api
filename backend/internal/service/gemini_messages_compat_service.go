@@ -1177,6 +1177,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 		ClientDisconnect:              clientDisconnect,
 		ImageEndpoint:                 imageCount > 0,
 		ImageCount:                    imageCount,
+		geminiImageOutputObserved:     observedGeminiImageOutputs(c) > 0,
 		ImageSize:                     imageSize,
 		ImageInputSize:                imageInputSize,
 		UpstreamPriceMultiplier:       VertexUpstreamPriceMultiplier(account, mappedModel, ""),
@@ -1753,6 +1754,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		ClientDisconnect:              clientDisconnect,
 		ImageEndpoint:                 imageCount > 0,
 		ImageCount:                    imageCount,
+		geminiImageOutputObserved:     observedGeminiImageOutputs(c) > 0,
 		ImageSize:                     imageSize,
 		ImageInputSize:                imageInputSize,
 		UpstreamPriceMultiplier:       VertexUpstreamPriceMultiplier(account, mappedModel, cachedContentLocation),
@@ -2327,6 +2329,7 @@ func (s *GeminiMessagesCompatService) handleNonStreamingResponse(c *gin.Context,
 // handleStreamingResponseWithAntigravity 用 antigravity 的流式处理器把上游 SSE 渲染为 Claude SSE。
 // 计费所需的用量（含图片输出 token）、图片张数与结束标记，按 handleStreamingResponse 的口径逐行取自上游。
 func (s *GeminiMessagesCompatService) handleStreamingResponseWithAntigravity(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string) (*geminiStreamResult, error) {
+	var counters geminiUsageCounters
 	var usage *ClaudeUsage
 	finished := false
 	observeLine := func(line string) {
@@ -2348,7 +2351,7 @@ func (s *GeminiMessagesCompatService) handleStreamingResponseWithAntigravity(c *
 		}
 		observer.ObserveGemini(unwrappedBytes)
 		observeGeminiImageOutputs(c, unwrappedBytes)
-		if u := extractGeminiUsage(unwrappedBytes); u != nil {
+		if u := counters.observe(unwrappedBytes); u != nil {
 			usage = u
 		}
 		if gjson.GetBytes(unwrappedBytes, "candidates.0.finishReason").String() != "" {
@@ -2408,6 +2411,7 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 	flusher.Flush()
 
 	var firstTokenMs *int
+	var counters geminiUsageCounters
 	var usage ClaudeUsage
 	finishReason := ""
 	sawToolUse := false
@@ -2650,7 +2654,7 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 			}
 		}
 
-		if u := extractGeminiUsage(unwrappedBytes); u != nil {
+		if u := counters.observe(unwrappedBytes); u != nil {
 			usage = *u
 		}
 
@@ -2812,6 +2816,7 @@ func collectGeminiSSEObserved(body io.Reader, isOAuth bool, observe func(rawByte
 	var lastWithParts map[string]any
 	var collectedTextParts []string // Collect all text parts for aggregation
 	var grounding geminiGroundingAccumulator
+	var counters geminiUsageCounters
 	usage := &ClaudeUsage{}
 	stats := geminiSSECollectStats{fallback: &geminiSSEFallbackBody{}}
 
@@ -2852,7 +2857,7 @@ func collectGeminiSSEObserved(body io.Reader, isOAuth bool, observe func(rawByte
 					if parsed != nil {
 						last = parsed
 						grounding.Observe(parsed)
-						if u := extractGeminiUsage(rawBytes); u != nil {
+						if u := counters.observe(rawBytes); u != nil {
 							usage = u
 						}
 						if parts := extractGeminiParts(parsed); len(parts) > 0 {
@@ -3139,6 +3144,7 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 	}
 
 	reader := bufio.NewReader(resp.Body)
+	var counters geminiUsageCounters
 	usage := &ClaudeUsage{}
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
@@ -3181,7 +3187,7 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 					if sig, ok := detectGeminiResponseSignal(rawBytes); ok && sig.Kind > best.Kind {
 						best = sig
 					}
-					if u := extractGeminiUsage(rawBytes); u != nil {
+					if u := counters.observe(rawBytes); u != nil {
 						usage = u
 					}
 					observer.ObserveGemini(rawBytes)
@@ -3364,73 +3370,140 @@ func isValidBase64(data string) bool {
 	return err == nil
 }
 
+// Compatible upstreams can mix protobuf field names with the JSON names.
+// A canonical counter of zero is authoritative, even if both names are present.
+func geminiUsageField(obj gjson.Result, name, alias string) gjson.Result {
+	if field := obj.Get(name); field.Type != gjson.Null {
+		return field
+	}
+	return obj.Get(alias)
+}
+
 func extractGeminiUsage(data []byte) *ClaudeUsage {
+	var counters geminiUsageCounters
+	return counters.observe(data)
+}
+
+// Gemini counters are cumulative, but a frame can contain only a subset of
+// them. Keep the raw counts separate so a later cache or thought correction
+// can update the totals without adding a repeated frame twice.
+type geminiUsageCounters struct {
+	prompt, candidates, cached, thoughts, images                               int
+	hasPrompt, hasCandidates, hasCached                                        bool
+	imageInput, imageCache, audioInput, audioCache, audioOutput                int
+	hasImageInput, hasImageCache, hasAudioInput, hasAudioCache, hasAudioOutput bool
+}
+
+func (c *geminiUsageCounters) observe(data []byte) *ClaudeUsage {
 	usage := gjson.GetBytes(data, "usageMetadata")
+	if usage.Type == gjson.Null {
+		usage = gjson.GetBytes(data, "usage_metadata")
+	}
 	if !usage.IsObject() {
 		return nil
 	}
-	prompt := usage.Get("promptTokenCount")
-	cand := usage.Get("candidatesTokenCount")
-	cached := usage.Get("cachedContentTokenCount")
-	thoughts := usage.Get("thoughtsTokenCount")
+	prompt := geminiUsageField(usage, "promptTokenCount", "prompt_token_count")
+	cand := geminiUsageField(usage, "candidatesTokenCount", "candidates_token_count")
+	cached := geminiUsageField(usage, "cachedContentTokenCount", "cached_content_token_count")
+	thoughts := geminiUsageField(usage, "thoughtsTokenCount", "thoughts_token_count")
+	imageTokens, hasImageTokens := geminiModalityTokens(
+		geminiUsageField(usage, "candidatesTokensDetails", "candidates_tokens_details"), "IMAGE")
+	imageInput, hasImageInput := geminiModalityTokens(
+		geminiUsageField(usage, "promptTokensDetails", "prompt_tokens_details"), "IMAGE")
+	imageCache, hasImageCache := geminiModalityTokens(
+		geminiUsageField(usage, "cacheTokensDetails", "cache_tokens_details"), "IMAGE")
+	audioInput, hasAudioInput := geminiModalityTokens(
+		geminiUsageField(usage, "promptTokensDetails", "prompt_tokens_details"), "AUDIO")
+	audioCache, hasAudioCache := geminiModalityTokens(
+		geminiUsageField(usage, "cacheTokensDetails", "cache_tokens_details"), "AUDIO")
+	audioOutput, hasAudioOutput := geminiModalityTokens(
+		geminiUsageField(usage, "candidatesTokensDetails", "candidates_tokens_details"), "AUDIO")
 
-	// 从 candidatesTokensDetails 提取 IMAGE 模态 token 数
-	var imageTokens gjson.Result
-	candidateDetails := usage.Get("candidatesTokensDetails")
-	if candidateDetails.Exists() {
-		candidateDetails.ForEach(func(_, detail gjson.Result) bool {
-			if detail.Get("modality").String() == "IMAGE" {
-				imageTokens = detail.Get("tokenCount")
-				return false
-			}
-			return true
-		})
-	}
-
-	// Gemini modality details are components of prompt/cache/candidate totals.
-	// Absence is unknown; do not infer the audio cache share from total hits.
-	imageInput, hasImageInput := geminiModalityTokens(usage.Get("promptTokensDetails"), "IMAGE")
-	imageCache, hasImageCache := geminiModalityTokens(usage.Get("cacheTokensDetails"), "IMAGE")
-	imageCache = min(imageCache, max(int(cached.Int()), 0))
-	if hasImageInput {
-		imageCache = min(imageCache, imageInput)
-	}
-	netImageInput := 0
-	if hasImageInput && (hasImageCache || cached.Type == gjson.Number && cached.Int() == 0) {
-		netImageInput = max(imageInput-imageCache, 0)
-	}
-	audioInput, hasInput := geminiModalityTokens(usage.Get("promptTokensDetails"), "AUDIO")
-	audioCache, hasCache := geminiModalityTokens(usage.Get("cacheTokensDetails"), "AUDIO")
-	audioOutput, _ := geminiModalityTokens(usage.Get("candidatesTokensDetails"), "AUDIO")
-	audioCache = min(audioCache, max(int(cached.Int()), 0))
-	if hasInput {
-		audioCache = min(audioCache, audioInput)
-	}
-	netAudioInput := 0
-	if hasInput && (hasCache || cached.Type == gjson.Number && cached.Int() == 0) {
-		netAudioInput = max(audioInput-audioCache, 0)
-	}
-	// A frame without usage counters must not replace usage already seen in the stream.
-	// Explicit zeroes are valid counters.
+	// A frame may report only modality details. Invalid or omitted details stay
+	// unknown and do not erase cumulative usage from an earlier frame.
 	if prompt.Type == gjson.Null && cand.Type == gjson.Null && cached.Type == gjson.Null &&
-		thoughts.Type == gjson.Null && imageTokens.Type == gjson.Null {
+		thoughts.Type == gjson.Null && !hasImageTokens && !hasImageInput &&
+		!hasImageCache && !hasAudioInput && !hasAudioCache && !hasAudioOutput {
 		return nil
 	}
 
-	// 注意：Gemini 的 promptTokenCount 包含 cachedContentTokenCount，
-	// 但 Claude 的 input_tokens 不包含 cache_read_input_tokens，需要减去。
-	// prompt 被拦截时上游可能只报 cachedContentTokenCount，差值下限为 0。
-	cacheReadTokens := int(cached.Int())
+	if prompt.Type != gjson.Null {
+		c.prompt = int(prompt.Int())
+		c.hasPrompt = true
+	}
+	if cand.Type != gjson.Null {
+		c.candidates = int(cand.Int())
+		c.hasCandidates = true
+	}
+	if cached.Type != gjson.Null {
+		c.cached = int(cached.Int())
+		c.hasCached = true
+	}
+	if thoughts.Type != gjson.Null {
+		c.thoughts = int(thoughts.Int())
+	}
+	if hasImageTokens {
+		c.images = imageTokens
+	}
+	if hasImageInput {
+		c.imageInput, c.hasImageInput = imageInput, true
+	}
+	if hasImageCache {
+		c.imageCache, c.hasImageCache = imageCache, true
+	}
+	if hasAudioInput {
+		c.audioInput, c.hasAudioInput = audioInput, true
+	}
+	if hasAudioCache {
+		c.audioCache, c.hasAudioCache = audioCache, true
+	}
+	if hasAudioOutput {
+		c.audioOutput, c.hasAudioOutput = audioOutput, true
+	}
+
+	// Modality counts are components of Gemini prompt/cache/candidate totals.
+	// Missing cache modality details cannot be guessed from total cache hits.
+	netInput := max(c.prompt-c.cached, 0)
+	imageCached := min(max(c.imageCache, 0), max(c.cached, 0))
+	audioCached := min(max(c.audioCache, 0), max(c.cached-imageCached, 0))
+	if c.hasImageInput {
+		imageCached = min(imageCached, max(c.imageInput, 0))
+	}
+	if c.hasAudioInput {
+		audioCached = min(audioCached, max(c.audioInput, 0))
+	}
+	imageNet, audioNet := 0, 0
+	if c.hasImageInput && (c.hasImageCache || c.hasCached && c.cached == 0) {
+		imageNet = max(c.imageInput-imageCached, 0)
+	}
+	if c.hasAudioInput && (c.hasAudioCache || c.hasCached && c.cached == 0) {
+		audioNet = max(c.audioInput-audioCached, 0)
+	}
+	if c.hasPrompt {
+		imageNet = min(imageNet, netInput)
+		audioNet = min(audioNet, max(netInput-imageNet, 0))
+	}
+	imageOutput, audioOutput := max(c.images, 0), 0
+	if c.hasAudioOutput {
+		audioOutput = max(c.audioOutput, 0)
+	}
+	if c.hasCandidates {
+		imageOutput = min(imageOutput, max(c.candidates+c.thoughts, 0))
+		audioOutput = min(audioOutput, max(c.candidates+c.thoughts-imageOutput, 0))
+	}
+
+	// Gemini promptTokenCount includes cache hits. The billing input ledger
+	// represents uncached text/audio; modality partitions remain disjoint.
 	return &ClaudeUsage{
-		InputTokens:          max(int(prompt.Int())-cacheReadTokens, 0),
-		OutputTokens:         int(cand.Int() + thoughts.Int()),
-		CacheReadInputTokens: cacheReadTokens,
-		ImageOutputTokens:    int(imageTokens.Int()),
-		ImageInputTokens:     min(netImageInput, max(int(prompt.Int())-cacheReadTokens, 0)),
-		ImageCacheReadTokens: imageCache,
-		AudioInputTokens:     min(netAudioInput, max(int(prompt.Int())-cacheReadTokens, 0)),
-		AudioCacheReadTokens: audioCache,
-		AudioOutputTokens:    min(audioOutput, max(int(cand.Int()+thoughts.Int()), 0)),
+		InputTokens:          netInput,
+		OutputTokens:         c.candidates + c.thoughts,
+		CacheReadInputTokens: c.cached,
+		ImageOutputTokens:    imageOutput,
+		ImageInputTokens:     imageNet,
+		ImageCacheReadTokens: imageCached,
+		AudioInputTokens:     audioNet,
+		AudioCacheReadTokens: audioCached,
+		AudioOutputTokens:    audioOutput,
 	}
 }
 
@@ -3440,10 +3513,10 @@ func geminiModalityTokens(details gjson.Result, modality string) (int, bool) {
 	}
 	total, found := 0, false
 	details.ForEach(func(_, entry gjson.Result) bool {
-		if !strings.EqualFold(entry.Get("modality").String(), modality) {
+		if !strings.EqualFold(strings.TrimSpace(entry.Get("modality").String()), modality) {
 			return true
 		}
-		n := entry.Get("tokenCount")
+		n := geminiUsageField(entry, "tokenCount", "token_count")
 		if n.Type != gjson.Number || n.Num < 0 || n.Num >= float64(int(^uint(0)>>1)) || math.IsNaN(n.Num) || math.IsInf(n.Num, 0) || math.Trunc(n.Num) != n.Num {
 			return true
 		}
@@ -4768,20 +4841,81 @@ func convertClaudeGenerationConfig(req map[string]any) map[string]any {
 }
 
 func (s *GeminiMessagesCompatService) extractImageInputSize(body []byte) string {
-	var req struct {
-		GenerationConfig *struct {
-			ImageConfig *struct {
-				ImageSize string `json:"imageSize"`
-			} `json:"imageConfig"`
-		} `json:"generationConfig"`
-	}
-	if err := json.Unmarshal(body, &req); err != nil {
+	return extractGeminiImageInputSize(body)
+}
+
+// extractGeminiImageInputSize extracts image resolution/size from Gemini generateContent
+// and Interactions request bodies (supporting camelCase, snake_case, top-level image_config,
+// and Interactions response_format object/array).
+func extractGeminiImageInputSize(body []byte) string {
+	if len(body) == 0 || !gjson.ValidBytes(body) {
 		return ""
 	}
-
-	if req.GenerationConfig != nil && req.GenerationConfig.ImageConfig != nil {
-		return strings.TrimSpace(req.GenerationConfig.ImageConfig.ImageSize)
+	root := gjson.ParseBytes(body)
+	extractFromImageConfig := func(img gjson.Result) string {
+		if !img.IsObject() {
+			return ""
+		}
+		for _, sizeKey := range []string{"imageSize", "image_size", "resolution"} {
+			if val := strings.TrimSpace(img.Get(sizeKey).String()); val != "" {
+				return val
+			}
+		}
+		return ""
 	}
-
+	extractFromResponseFormat := func(rf gjson.Result) string {
+		if rf.IsObject() {
+			return extractFromImageConfig(rf)
+		}
+		if rf.IsArray() {
+			fallback := ""
+			found := ""
+			rf.ForEach(func(_, item gjson.Result) bool {
+				val := extractFromImageConfig(item)
+				if val == "" {
+					return true
+				}
+				if strings.EqualFold(strings.TrimSpace(item.Get("type").String()), "image") {
+					found = val
+					return false
+				}
+				if fallback == "" {
+					fallback = val
+				}
+				return true
+			})
+			if found != "" {
+				return found
+			}
+			return fallback
+		}
+		return ""
+	}
+	for _, genKey := range []string{"generationConfig", "generation_config"} {
+		gen := root.Get(genKey)
+		if !gen.IsObject() {
+			continue
+		}
+		for _, imgKey := range []string{"imageConfig", "image_config"} {
+			if val := extractFromImageConfig(gen.Get(imgKey)); val != "" {
+				return val
+			}
+		}
+		for _, rfKey := range []string{"responseFormat", "response_format"} {
+			if val := extractFromResponseFormat(gen.Get(rfKey)); val != "" {
+				return val
+			}
+		}
+	}
+	for _, imgKey := range []string{"imageConfig", "image_config"} {
+		if val := extractFromImageConfig(root.Get(imgKey)); val != "" {
+			return val
+		}
+	}
+	for _, rfKey := range []string{"responseFormat", "response_format"} {
+		if val := extractFromResponseFormat(root.Get(rfKey)); val != "" {
+			return val
+		}
+	}
 	return ""
 }

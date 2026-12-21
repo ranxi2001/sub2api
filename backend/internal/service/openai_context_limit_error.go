@@ -24,6 +24,7 @@ func (s *OpenAIGatewayService) writeOpenAIContextLimitError(resp *http.Response,
 		message = "Input exceeds the model context window. Compact the conversation and try again."
 	}
 	const code = "context_length_exceeded"
+	MarkOpsRequestScopedError(c, openAIUpstreamClientErrorFallbackType)
 	// Keep the semantic code even if the provider supplies it only in error.code;
 	// Ops can then classify the normalized 400 while retaining the raw 502/200.
 	opsMessage := code + ": " + message
@@ -39,7 +40,7 @@ func (s *OpenAIGatewayService) writeOpenAIContextLimitError(resp *http.Response,
 	if openAICompactClientWantsStream(c) && StopOpenAICompactSSEKeepaliveCommitted(c) {
 		// HTTP headers have already been sent. Finish the existing SSE stream
 		// with its semantic error instead of appending a JSON 400 to it.
-		writeOpenAICompactSSEFailureMessage(c, http.StatusBadRequest, code, message)
+		writeOpenAICompactSSERequestScopedFailureEvent(c, http.StatusBadRequest, openAIUpstreamClientErrorFallbackType, code, message, "")
 		return true
 	}
 	status, errorType := http.StatusBadRequest, "invalid_request_error"

@@ -140,9 +140,10 @@ export const useSystemUpdateStore = defineStore('systemUpdate', () => {
     restartState.value = 'requesting'
     restartError.value = ''
     try {
-      await restartService()
+      const receipt = await restartService()
       // An acknowledgement only means scheduled, not that restart succeeded.
       restartState.value = 'accepted'
+      return receipt
     } catch (cause) {
       const failure = apiError(cause)
       restartState.value = isDefiniteFailure(failure) ? 'failed' : 'unknown'

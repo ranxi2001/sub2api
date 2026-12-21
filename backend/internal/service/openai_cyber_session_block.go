@@ -52,6 +52,15 @@ func InheritCyberSessionIdentity(bound CyberSessionIdentityResolution) CyberSess
 // keys without exposing the raw client identity.
 func ResolveCyberSessionIdentity(apiKeyID int64, c *gin.Context, body []byte) CyberSessionIdentityResolution {
 	resolution := resolveOpenAIClientSessionIdentity(c, body)
+	if resolution.metadata.Status == OpenAIClientSessionIdentityMissing {
+		if kind, value := claudeSessionIdentity(c, body); value != "" {
+			source := OpenAIClientSessionIdentitySourceBody
+			if ClaudeCodeSessionIDFromHeader(c) != "" {
+				source = OpenAIClientSessionIdentitySourceHeader
+			}
+			resolution = resolvedOpenAIClientSessionIdentity(kind, value, source)
+		}
+	}
 	result := CyberSessionIdentityResolution{Metadata: resolution.metadata}
 	if apiKeyID <= 0 || resolution.metadata.Status != OpenAIClientSessionIdentityResolved {
 		return result
@@ -255,4 +264,34 @@ func (s *OpenAIGatewayService) findCyberSessionBlocked(ctx context.Context, apiK
 		logger.LegacyPrintf("service.openai_gateway", "cyber request fingerprint block matched: api_key_id=%d", apiKeyID)
 	}
 	return matched
+}
+
+// CyberSessionBlockRuntime returns (enabled, ttl) for Anthropic/generic gateway paths.
+func (s *GatewayService) CyberSessionBlockRuntime(ctx context.Context) (bool, time.Duration) {
+	if s == nil || s.settingService == nil {
+		return false, time.Hour
+	}
+	return s.settingService.GetCyberSessionBlockRuntime(ctx)
+}
+
+// CyberPolicyLogOnly reports whether the API key owner is on the cyber/safeguard allowlist.
+func (s *GatewayService) CyberPolicyLogOnly(ctx context.Context, apiKey *APIKey) bool {
+	return s != nil && apiKey != nil && s.settingService != nil && s.settingService.IsCyberPolicyUserAllowlisted(ctx, apiKey.UserID)
+}
+
+// Generic and OpenAI requests must share the same key namespace and TTL.
+func (s *GatewayService) MarkCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, identity CyberSessionIdentityResolution, body []byte) {
+	if s == nil {
+		return
+	}
+	gateway := OpenAIGatewayService{cache: s.cache, settingService: s.settingService}
+	gateway.MarkCyberSessionBlockedForRequest(ctx, apiKeyID, identity, body)
+}
+
+func (s *GatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte) string {
+	if s == nil {
+		return ""
+	}
+	gateway := OpenAIGatewayService{cache: s.cache, settingService: s.settingService}
+	return gateway.findCyberSessionBlocked(ctx, apiKeyID, ResolveCyberSessionIdentity(apiKeyID, c, body), body)
 }

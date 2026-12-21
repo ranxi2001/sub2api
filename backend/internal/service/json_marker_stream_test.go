@@ -134,7 +134,7 @@ func TestR3AnthropicRelaysObserveEscapedModelsAndUsage(t *testing.T) {
 						svc := &GatewayService{rateLimitService: &RateLimitService{}}
 						result, err = svc.handleStreamingResponse(c.Request.Context(), resp, c, account, time.Now(), "client-model", "client-model", false)
 					} else {
-						result, err = (&OpenAIGatewayService{}).relayAnthropicStream(c.Request.Context(), resp, c, account, "client-model", "client-model", time.Now(), false)
+						result, err = (&OpenAIGatewayService{}).relayAnthropicStream(c.Request.Context(), resp, c, account, "client-model", "client-model", "client-model", time.Now(), false, nil)
 					}
 					require.NoError(t, err)
 					require.NotNil(t, result)
