@@ -534,9 +534,12 @@ func ProvideDeferredService(accountRepo AccountRepository, timingWheel *TimingWh
 // ProvideConcurrencyService creates ConcurrencyService and starts slot cleanup worker.
 func ProvideConcurrencyService(cache ConcurrencyCache, accountRepo AccountRepository, cfg *config.Config, snapshot *SchedulerSnapshotService) *ConcurrencyService {
 	svc := NewConcurrencyService(cache)
+	poolReader, _ := accountRepo.(UpstreamPoolAccountReader)
+	svc.SetUpstreamPoolAccountReader(poolReader)
 	svc.performancePauses, _ = accountRepo.(PerformancePauseReader)
 	if snapshot != nil && snapshot.localSnapshotReader != nil {
 		svc.performancePauses = localPerformancePauseReader{reader: snapshot.localSnapshotReader}
+		svc.SetUpstreamPoolAccountReader(localPoolReader{reader: snapshot.localSnapshotReader})
 	}
 	if runtime, ok := cache.(interface{ RunRegionalRuntime(context.Context) }); ok {
 		go runtime.RunRegionalRuntime(svc.apiKeyQueueStopContext())

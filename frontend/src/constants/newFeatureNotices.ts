@@ -19,6 +19,7 @@ export const NEW_FEATURE_NOTICES = {
   teamMemberPolicy: 'team-member-policy-20261216',
   teamReports: 'team-usage-and-ledger-exports-20261216',
   teamDepositReview: 'team-deposit-review-20261218',
+  upstreamPools: 'upstream-pools-shared-capacity-v1',
   persistentProbe: 'iq-persistent-probe-v1',
   geminiUpstreamProtocols: 'gemini-multiple-upstream-protocols-20261211',
   loadBalancer: 'current-site-load-balancer-controller-v1',

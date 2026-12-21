@@ -10,6 +10,29 @@ import (
 
 type observationEffortKey struct{}
 
+type upstreamEffectiveEffortKey struct{}
+
+// UpstreamEffectiveEffort captures the body after local request policy.
+func UpstreamEffectiveEffort(body []byte) string {
+	if parseRawJSONView(body).Get("reasoning.experimental.persistent").IsObject() {
+		return "persistent"
+	}
+	if _, latest := latestResponsesInputEffort(body, recognizedResponsesEffort("gpt-6.3-astra")); strings.EqualFold(latest, "disabled") {
+		return "persistent"
+	}
+	if strings.EqualFold(explicitRequestedReasoningEffortFromBody(body), "disabled") {
+		return "persistent"
+	}
+	if value := CanonicalRequestedReasoningEffort(body); value != nil {
+		return *value
+	}
+	return ""
+}
+
+func WithUpstreamEffectiveEffort(ctx context.Context, body []byte) context.Context {
+	return context.WithValue(withPoolEstimate(ctx, body), upstreamEffectiveEffortKey{}, UpstreamEffectiveEffort(body))
+}
+
 func WithObservationEffort(ctx context.Context, effort string) context.Context {
 	return context.WithValue(ctx, observationEffortKey{}, requesttiming.NormalizeObservationEffort(effort))
 }

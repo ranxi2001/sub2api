@@ -474,6 +474,12 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("/concurrency-summary", h.Admin.Account.GetConcurrencySummary)
 		accounts.GET("/management-capabilities", h.Admin.Setting.GetAccountManagementCapabilities)
 		accounts.GET("/upstream-billing-rates", h.Admin.Account.GetUpstreamBillingRates)
+		accounts.GET("/upstream-pools", h.Admin.Account.ListUpstreamPools)
+		accounts.POST("/upstream-pools", h.Admin.Account.SaveUpstreamPool)
+		accounts.POST("/upstream-pools/inspect", h.Admin.Account.InspectUpstreamPool)
+		accounts.POST("/upstream-pools/:id/sync", h.Admin.Account.SyncUpstreamPool)
+		accounts.POST("/upstream-pools/:id/check", h.Admin.Account.CheckUpstreamPool)
+		accounts.POST("/upstream-pools/:id/preview", h.Admin.Account.PreviewUpstreamPool)
 		accounts.GET("/upstream-billing-probe/settings", h.Admin.Account.GetUpstreamBillingProbeSettings)
 		accounts.PUT("/upstream-billing-probe/settings", h.Admin.Account.UpdateUpstreamBillingProbeSettings)
 		accounts.POST("/upstream-billing-probe/batch", h.Admin.Account.ProbeUpstreamBillingBatch)
@@ -1122,6 +1128,7 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	if h.Admin.Account != nil && h.Admin.Channel != nil {
 		h.Admin.Account.SetUpstreamChannelService(h.Admin.Channel.UpstreamChannelService())
 		h.Admin.Account.SetMatureProviderCatalog(h.Admin.Channel)
+		h.Admin.Account.StartPoolJobs()
 	}
 	admin.GET("/upstream-channels", h.Admin.Channel.ListUpstreamChannels)
 	admin.POST("/upstream-channels", h.Admin.Channel.MutateUpstreamChannel)

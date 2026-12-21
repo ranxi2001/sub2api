@@ -22,12 +22,13 @@ const (
 )
 
 type priorityAttemptKey struct {
-	effort    string
-	accountID int64
-	model     string
-	endpoint  string
-	groupID   int64
-	hasGroup  bool
+	poolProtocol string
+	effort       string
+	accountID    int64
+	model        string
+	endpoint     string
+	groupID      int64
+	hasGroup     bool
 }
 
 type priorityAttemptBucket struct {
@@ -35,6 +36,8 @@ type priorityAttemptBucket struct {
 	successes, failures int64
 	latencySamples      int64
 	latencyTotalMS      float64
+	tpsSamples          int64
+	tpsTotal            float64
 }
 type priorityAttemptEntry struct {
 	buckets [priorityAttemptMaxMinutes]priorityAttemptBucket
@@ -50,6 +53,8 @@ type priorityAttemptStats struct {
 }
 
 type PriorityErrorEvidence struct {
+	TPSSamples     int64     `json:"attempt_tps_samples,omitempty"`
+	TPSTotal       float64   `json:"attempt_tps_total,omitempty"`
 	LatencySamples int64     `json:"attempt_latency_samples,omitempty"`
 	LatencyTotalMS float64   `json:"attempt_latency_total_ms,omitempty"`
 	ErrorRate      *float64  `json:"error_rate"`
@@ -92,6 +97,10 @@ func (s *priorityAttemptStats) report(key priorityAttemptKey, success bool, now 
 			b.latencySamples++
 			b.latencyTotalMS += latencyMS[0]
 		}
+		if len(latencyMS) > 1 && latencyMS[1] > 0 && !math.IsNaN(latencyMS[1]) && !math.IsInf(latencyMS[1], 0) {
+			b.tpsSamples++
+			b.tpsTotal += latencyMS[1]
+		}
 	} else {
 		b.failures++
 	}
@@ -110,6 +119,8 @@ func (s *priorityAttemptStats) snapshot(key priorityAttemptKey, now time.Time, w
 				out.Failures += b.failures
 				out.LatencySamples += b.latencySamples
 				out.LatencyTotalMS += b.latencyTotalMS
+				out.TPSSamples += b.tpsSamples
+				out.TPSTotal += b.tpsTotal
 			}
 		}
 	}
@@ -131,6 +142,8 @@ type priorityAttemptScope struct {
 	effort          string
 	ctx             context.Context
 	model, endpoint string
+	routingModel    string
+	effectiveEffort string
 	groupID         int64
 	hasGroup        bool
 	mu              sync.Mutex
@@ -146,7 +159,8 @@ func withPriorityAttemptScope(ctx context.Context, model, endpoint string) (cont
 	if identity.endpoint != "" {
 		endpoint = identity.endpoint
 	}
-	scope := &priorityAttemptScope{ctx: ctx, model: identity.model, endpoint: endpoint, groupID: identity.groupID, hasGroup: identity.hasGroup}
+	scope := &priorityAttemptScope{ctx: ctx, model: identity.model, routingModel: model, endpoint: endpoint, groupID: identity.groupID, hasGroup: identity.hasGroup}
+	scope.effectiveEffort, _ = ctx.Value(upstreamEffectiveEffortKey{}).(string)
 	scope.effort, _ = observationEffort(ctx)
 	return context.WithValue(ctx, priorityAttemptScopeContextKey{}, scope), scope
 }
@@ -210,6 +224,8 @@ func (s *OpenAIGatewayService) observePriorityAttempt(req *http.Request, account
 	stats := s.openaiAccountStats
 	started := stats.currentTime()
 	key := priorityAttemptKey{accountID: account.ID, model: scope.model, endpoint: scope.endpoint, groupID: scope.groupID, hasGroup: scope.hasGroup, effort: scope.effort}
+	upstreamKey := priorityAttemptKey{poolProtocol: upstreamRouteSampleProtocol(account, scope.routingModel), accountID: account.ID, model: account.GetMappedModel(scope.routingModel), endpoint: scope.endpoint, groupID: scope.groupID, hasGroup: scope.hasGroup, effort: scope.effectiveEffort}
+	trackUpstream := parseExtraInt(account.Extra["upstream_pool_id"]) > 0
 	return func(resp *http.Response, err error) {
 		if err != nil {
 			var netErr net.Error
@@ -218,6 +234,9 @@ func (s *OpenAIGatewayService) observePriorityAttempt(req *http.Request, account
 			scope.complete(observation, func(disconnected, forced bool) {
 				if !disconnected && scope.ctx.Err() == nil && (include || forced) {
 					stats.attempts.report(key, false, stats.currentTime())
+					if trackUpstream {
+						stats.upstreamAttempts.report(upstreamKey, false, stats.currentTime())
+					}
 				}
 			})
 			return
@@ -231,6 +250,7 @@ func (s *OpenAIGatewayService) observePriorityAttempt(req *http.Request, account
 		}
 		b := newPriorityAttemptBody(resp.Body, stats, key, scope.ctx, resp.StatusCode, bps || strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream"))
 		b.started = started
+		b.upstreamKey, b.trackUpstream = upstreamKey, trackUpstream
 		// Delay the final sample until Forward knows whether downstream writing
 		// failed. Starting a retry flushes the preceding attempt independently.
 		b.scope = scope
@@ -296,10 +316,13 @@ func (s *OpenAIGatewayService) doPriorityObservedHTTP(req *http.Request, proxy s
 type priorityAttemptBody struct {
 	started         time.Time
 	firstSemanticMS *float64
+	outputTokens    int64
 	io.ReadCloser
 	mu                                                 sync.Mutex
 	stats                                              *openAIAccountRuntimeStats
 	key                                                priorityAttemptKey
+	upstreamKey                                        priorityAttemptKey
+	trackUpstream                                      bool
 	ctx                                                context.Context
 	upstreamCtx                                        context.Context
 	status                                             int
@@ -424,6 +447,13 @@ func (b *priorityAttemptBody) observeLine(line []byte) {
 }
 
 func (b *priorityAttemptBody) observePayload(data []byte, typ string) {
+	tokens := gjson.GetBytes(data, "response.usage.output_tokens").Int()
+	if tokens == 0 {
+		tokens = gjson.GetBytes(data, "usage.completion_tokens").Int()
+	}
+	if tokens > b.outputTokens {
+		b.outputTokens = tokens
+	}
 	if bytes.Equal(data, []byte("[DONE]")) {
 		b.terminal = true
 		return
@@ -472,14 +502,36 @@ func (b *priorityAttemptBody) Close() error {
 		}
 	}
 	success, include := b.outcome()
+	if !b.stream {
+		tokens := gjson.GetBytes(b.buf, "usage.output_tokens").Int()
+		if tokens == 0 {
+			tokens = gjson.GetBytes(b.buf, "usage.completion_tokens").Int()
+		}
+		if tokens > b.outputTokens {
+			b.outputTokens = tokens
+		}
+	}
+	tps := 0.0
+	if b.outputTokens > 0 && b.firstSemanticMS != nil {
+		generationSeconds := b.stats.currentTime().Sub(b.started).Seconds() - *b.firstSemanticMS/1000
+		if generationSeconds > 0 {
+			tps = float64(b.outputTokens) / generationSeconds
+		}
+	}
 	b.buf = nil
 	b.metricEvent.reset()
 	report := func(disconnected, forced bool) {
 		if (include || forced) && !disconnected && b.ctx.Err() == nil {
 			if b.firstSemanticMS != nil && success && !forced {
 				b.stats.attempts.report(b.key, true, b.stats.currentTime(), *b.firstSemanticMS)
+				if b.trackUpstream {
+					b.stats.upstreamAttempts.report(b.upstreamKey, true, b.stats.currentTime(), *b.firstSemanticMS, tps)
+				}
 			} else {
 				b.stats.attempts.report(b.key, success && !forced, b.stats.currentTime())
+				if b.trackUpstream {
+					b.stats.upstreamAttempts.report(b.upstreamKey, success && !forced, b.stats.currentTime())
+				}
 			}
 		}
 	}
