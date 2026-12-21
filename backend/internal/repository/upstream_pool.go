@@ -16,7 +16,7 @@ func (r *accountRepository) UpstreamPoolTransaction(ctx context.Context, fn func
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	txctx := dbent.NewTxContext(ctx, tx)
 	if err = fn(txctx); err != nil {
 		return err

@@ -429,22 +429,20 @@ func (r *accountRepository) WithUpstreamPoolAdmission(ctx context.Context, id in
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.Client().QueryContext(ctx, `SELECT concurrency,COALESCE(extra->>'upstream_pool_id','0')::bigint,COALESCE(extra->>'upstream_pool_concurrency','0')::bigint FROM accounts WHERE id=$1 AND deleted_at IS NULL FOR SHARE`, id)
 	if err != nil {
 		return err
 	}
 	if !rows.Next() {
-		e := rows.Err()
-		rows.Close()
+		e := errors.Join(rows.Err(), rows.Close())
 		if e != nil {
 			return e
 		}
 		return service.ErrAccountNotFound
 	}
 	var limit, poolID, poolLimit int
-	err = rows.Scan(&limit, &poolID, &poolLimit)
-	rows.Close()
+	err = errors.Join(rows.Scan(&limit, &poolID, &poolLimit), rows.Close())
 	if err != nil {
 		return err
 	}

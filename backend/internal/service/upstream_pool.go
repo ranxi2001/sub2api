@@ -205,7 +205,7 @@ func (s *UpstreamBillingProbeService) Pools(ctx context.Context, id int64) ([]Up
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	result := []UpstreamPool{}
 	for rows.Next() {
 		var raw []byte
@@ -417,7 +417,7 @@ func (s *UpstreamBillingProbeService) SavePool(ctx context.Context, p *UpstreamP
 				absent[id] = true
 				e = rows.Err()
 			}
-			rows.Close()
+			e = errors.Join(e, rows.Close())
 			if e != nil {
 				return e
 			}
@@ -560,11 +560,9 @@ func (s *UpstreamBillingProbeService) writePool(ctx context.Context, p *Upstream
 				return ErrUpstreamPoolConflict
 			}
 			if !rows.Next() {
-				rows.Close()
-				return ErrUpstreamPoolConflict
+				return errors.Join(ErrUpstreamPoolConflict, rows.Err(), rows.Close())
 			}
-			err = rows.Scan(&p.ID)
-			rows.Close()
+			err = errors.Join(rows.Scan(&p.ID), rows.Close())
 			if err != nil {
 				return err
 			}

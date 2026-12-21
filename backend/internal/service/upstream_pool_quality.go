@@ -170,9 +170,9 @@ func (s *UpstreamBillingProbeService) poolProbeRequest(ctx context.Context, a *A
 	if err != nil || resp == nil || resp.Body == nil {
 		return "unknown"
 	}
-	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
-	if err != nil || len(data) > 1<<20 {
+	closeErr := resp.Body.Close()
+	if err != nil || closeErr != nil || len(data) > 1<<20 {
 		return "unknown"
 	}
 	return poolProbeOutcomeForEffort(resp.StatusCode, data, effort, persistentAlias)

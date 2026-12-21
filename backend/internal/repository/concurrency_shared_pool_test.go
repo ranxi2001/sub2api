@@ -9,13 +9,21 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
 )
+
+func newSharedPoolTestCache(t *testing.T, server *miniredis.Miniredis) *concurrencyCache {
+	t.Helper()
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	cache, ok := NewConcurrencyCache(client, 15, 60).(*concurrencyCache)
+	require.True(t, ok, "expected Redis concurrency cache")
+	return cache
+}
 
 func TestSharedPoolAtomicCapacity(t *testing.T) {
 	m := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: m.Addr()})
-	defer client.Close()
-	c := NewConcurrencyCache(client, 15, 60).(*concurrencyCache)
+	c := newSharedPoolTestCache(t, m)
 	ctx := context.Background()
 	var successes atomic.Int64
 	var wg sync.WaitGroup
@@ -44,9 +52,7 @@ func TestSharedPoolAtomicCapacity(t *testing.T) {
 }
 func TestSharedPoolIdempotency(t *testing.T) {
 	m := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: m.Addr()})
-	defer client.Close()
-	c := NewConcurrencyCache(client, 15, 60).(*concurrencyCache)
+	c := newSharedPoolTestCache(t, m)
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
 		ok, err := c.AcquireSharedPoolSlot(ctx, 1, 2, 1, 1, "same")
@@ -86,9 +92,7 @@ func TestSharedPoolFourHundredAcrossGateways(t *testing.T) {
 	m := miniredis.RunT(t)
 	clients := make([]*concurrencyCache, 2)
 	for i := range clients {
-		client := redis.NewClient(&redis.Options{Addr: m.Addr()})
-		defer client.Close()
-		clients[i] = NewConcurrencyCache(client, 15, 60).(*concurrencyCache)
+		clients[i] = newSharedPoolTestCache(t, m)
 	}
 	ctx := context.Background()
 	for i := 0; i < 300; i++ {

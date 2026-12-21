@@ -62,7 +62,7 @@ func TestUpstreamPoolPostgres(t *testing.T) {
 	require.Equal(t, "127.0.0.1", u.Hostname())
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
-	defer db.Close()
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	var tables int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM pg_tables WHERE schemaname='public'").Scan(&tables))
 	require.Zero(t, tables)
@@ -70,7 +70,7 @@ func TestUpstreamPoolPostgres(t *testing.T) {
 	defer cancel()
 	require.NoError(t, ApplyMigrations(ctx, db))
 	ent := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
-	defer ent.Close()
+	t.Cleanup(func() { require.NoError(t, ent.Close()) })
 	accounts := NewAdminAccountRepository(ent, db, nil)
 	groups := NewAdminGroupRepository(ent, db)
 	cfg := &config.Config{}
@@ -82,7 +82,7 @@ func TestUpstreamPoolPostgres(t *testing.T) {
 	defer probe.Stop()
 	mem := miniredis.RunT(t)
 	rc := redis.NewClient(&redis.Options{Addr: mem.Addr()})
-	defer rc.Close()
+	t.Cleanup(func() { require.NoError(t, rc.Close()) })
 	slots := service.NewConcurrencyService(NewConcurrencyCache(rc, 10, 60))
 	slots.SetUpstreamPoolAccountReader(accounts.(service.UpstreamPoolAccountReader))
 	p := &service.UpstreamPool{Name: "pool", BaseURL: "https://example.invalid", Kind: "sub2api", Concurrency: 2, CostFirst: true, UseGroupRate: true}
