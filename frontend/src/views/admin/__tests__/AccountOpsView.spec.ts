@@ -1,3 +1,4 @@
+import { listChannelRechargeTargets, listChannelCostRecords, createChannelCostRecord } from '@/api/admin/channelCostRecords'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia } from 'pinia'
 import { reactive } from 'vue'
@@ -7,6 +8,10 @@ import AccountOpsGroupDialog from '@/components/admin/operations/AccountOpsGroup
 import type { AccountOpsGroup, AccountOpsThresholdAccount } from '@/api/admin/accountOps'
 import { useAppStore } from '@/stores/app'
 import { refreshAccountOpsBalance, getAccountOpsSettings, getAccountOpsEvents, getAccountOpsThresholdAccounts, getAccountOpsThresholdGroups, saveAccountOpsGroups, saveAccountOpsNotificationSettings, saveAccountOpsRulesBatch, saveAccountOpsRuleGroups, testAccountOpsWebhook } from '@/api/admin/accountOps'
+vi.mock('@/api/admin/channelCostRecords', () => ({
+ CHANNEL_PAYMENT_METHODS: ['wechat', 'alipay', 'binance', 'okx'],
+ listChannelRechargeTargets: vi.fn(), listChannelCostRecords: vi.fn(), createChannelCostRecord: vi.fn(),
+}))
 const state = vi.hoisted(() => ({ auth: null as any }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => state.auth }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -24,7 +29,7 @@ const pollingGroups = (): AccountOpsGroup[] => [
 const pollingAccounts = (): AccountOpsThresholdAccount[] => [1, 2, 60].map(id => ({
   account_id: id, account_name: `Demo ${id}`, platform: 'openai', type: 'apikey', balance: null, unit: 'USD', balance_status: 'unknown', received_at: null, usage_windows: [],
 }))
-beforeEach(() => { vi.resetAllMocks(); state.auth = reactive({ user: { id: 1, role: 'admin' } }); vi.mocked(getAccountOpsSettings).mockResolvedValue(settings()); vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [], has_more: false }); vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([]); vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([]); vi.mocked(saveAccountOpsGroups).mockResolvedValue(config); vi.mocked(saveAccountOpsRulesBatch).mockResolvedValue(config); vi.mocked(saveAccountOpsRuleGroups).mockResolvedValue(config); vi.mocked(testAccountOpsWebhook).mockResolvedValue({ ok: true }); vi.mocked(saveAccountOpsNotificationSettings).mockImplementation(async c => ({ ...config, ...c })) })
+beforeEach(() => { vi.resetAllMocks(); vi.mocked(listChannelRechargeTargets).mockResolvedValue([]); vi.mocked(listChannelCostRecords).mockResolvedValue({items:[],channels:[],total:0,page:1,page_size:20}); state.auth = reactive({ user: { id: 1, role: 'admin' } }); vi.mocked(getAccountOpsSettings).mockResolvedValue(settings()); vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [], has_more: false }); vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([]); vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([]); vi.mocked(saveAccountOpsGroups).mockResolvedValue(config); vi.mocked(saveAccountOpsRulesBatch).mockResolvedValue(config); vi.mocked(saveAccountOpsRuleGroups).mockResolvedValue(config); vi.mocked(testAccountOpsWebhook).mockResolvedValue({ ok: true }); vi.mocked(saveAccountOpsNotificationSettings).mockImplementation(async c => ({ ...config, ...c })) })
 describe('account operations tabs and independent saves', () => {
   it('refreshes a CN balance and reloads the persisted threshold account through the rule list', async () => {
     const initial: AccountOpsThresholdAccount = { account_id: 1, account_name: 'CN fixture', platform: 'deepseek', type: 'apikey', balance: null, unit: 'CNY', balance_status: 'unknown', received_at: null, usage_windows: [], probe_enabled: true }
@@ -572,4 +577,42 @@ describe('account operations tabs and independent saves', () => {
     expect(wrapper.find('#account-ops-email').exists()).toBe(false)
     wrapper.unmount()
   })
+})
+
+it('records the clicked wallet group while preserving the existing rules table', async () => {
+ const group = { ...pollingGroups()[0]!, provider_id: 39 }
+ const account = { ...pollingAccounts()[0]!, provider_id: 39 }
+ vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([group])
+ vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([account])
+ vi.mocked(listChannelRechargeTargets).mockResolvedValue([{ id: group.id, name: group.name, platform_url: 'https://provider.example' }])
+ vi.mocked(createChannelCostRecord).mockResolvedValue({ id: 1, channel_id: group.id, channel_name: group.name, amount: '25.00', currency: 'CNY', payment_method: 'wechat', recharged_at: '2026-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' })
+ // Attach for jsdom's live computed-style invalidation when v-show changes.
+ const w = mount(AccountOpsView, { attachTo: document.body, props: { embedded: true }, global: { plugins: [createPinia()], stubs: { teleport: true } } })
+ await flushPromises()
+ expect(w.findAll('[role="tab"]').map(tab => tab.attributes('id'))).toEqual(['ops-tab-settings', 'ops-tab-records', 'ops-tab-costs', 'ops-tab-users', 'ops-tab-funds'])
+ expect(w.find('[data-testid="channel-cost-table"]').exists()).toBe(false)
+ expect(listChannelCostRecords).not.toHaveBeenCalled()
+ const row = w.get('[data-testid="rule-row-manual-alpha"]')
+ expect(row.get('[data-testid="edit-rule-manual-alpha"]').exists()).toBe(true)
+ expect(row.get('[data-testid="channel-recharge"]').attributes('href')).toBe('https://provider.example')
+ await row.get('[data-testid="channel-recharge-record"]').trigger('click')
+ await flushPromises()
+ expect((w.get('[data-testid="recharge-channel-name"]').element as HTMLInputElement).value).toBe('Alpha')
+ await w.get('[data-testid="recharge-amount"]').setValue('25')
+ await w.get('#channel-recharge-form').trigger('submit')
+ await flushPromises()
+ expect(createChannelCostRecord).toHaveBeenCalledWith(group.id, expect.objectContaining({amount:'25',currency:'CNY',payment_method:'wechat'}))
+ expect(w.get('[data-testid="account-ops-tab-costs"]').attributes('aria-selected')).toBe('true')
+ expect(w.get('#ops-panel-costs').isVisible()).toBe(true)
+ expect(listChannelCostRecords).toHaveBeenLastCalledWith({channel_id:group.id,payment_method:'',page:1},expect.anything())
+ const requests = vi.mocked(listChannelCostRecords).mock.calls.length
+ await w.get('[data-testid="account-ops-tab-records"]').trigger('click')
+ expect(w.get('#ops-panel-costs').isVisible()).toBe(false)
+ await w.get('[data-testid="account-ops-tab-records"]').trigger('keydown', { key: 'ArrowRight' })
+ expect(w.get('[data-testid="account-ops-tab-costs"]').attributes('aria-selected')).toBe('true')
+ expect(w.get('#ops-panel-costs').isVisible()).toBe(true)
+ expect(listChannelCostRecords).toHaveBeenCalledTimes(requests)
+ expect(saveAccountOpsRulesBatch).not.toHaveBeenCalled()
+ expect(saveAccountOpsGroups).not.toHaveBeenCalled()
+ w.unmount()
 })

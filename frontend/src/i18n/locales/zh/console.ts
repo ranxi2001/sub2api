@@ -1,3 +1,5 @@
+import fundsLedger from './fundsLedger'
+import userRecharges from './userRecharges'
 import publicTransit from './publicTransit'
 import subsiteAdmin from './subsiteAdmin'
 import companySites from './companySites'
@@ -94,6 +96,8 @@ export default {
   priceCatalog,
   mediaGeneration,
   profitOps,
+  userRecharges,
+  fundsLedger,
   controlledExperiments,
   usageDiscount: {
     enable: "启动用量优惠",
