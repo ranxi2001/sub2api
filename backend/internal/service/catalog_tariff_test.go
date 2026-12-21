@@ -162,7 +162,10 @@ func TestCatalogProfileAndPlazaVisibility(t *testing.T) {
 	require.Equal(t, edit.Tariff, snapshotCard(entry).Tariff)
 	p := NewModelPlazaService(nil, nil, svc, billing, nil, nil)
 	g := &Group{ID: 5, Platform: PlatformOpenAI}
-	accounts := []Account{plazaMappedAccount(42, PlatformOpenAI, edit.Model)}
+	accounts := []Account{{
+		ID: 42, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+		Credentials: map[string]any{"model_mapping": map[string]any{edit.Model: edit.Model}},
+	}}
 	list := p.pricedGroupModels(context.Background(), g, nil, accounts, nil, plazaDefaultPrices{})
 	require.Len(t, list, 1)
 	require.Equal(t, edit.Profile, list[0].Profile)
@@ -184,7 +187,7 @@ func TestCatalogTariffPostgres(t *testing.T) {
 	}
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
-	defer db.Close()
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	ctx := context.Background()
 	var empty bool
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT FROM pg_tables WHERE schemaname='public')").Scan(&empty))
