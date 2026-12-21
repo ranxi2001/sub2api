@@ -12,6 +12,7 @@ import (
 // Profile is public metadata. It never authorizes a model, adds an endpoint
 // to a router, or loads third-party assets in a customer's browser.
 type CatalogProfile struct {
+	Provider    string   `json:"provider,omitempty"`
 	DisplayName string   `json:"display_name,omitempty"`
 	Icon        string   `json:"icon,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
@@ -23,6 +24,10 @@ type CatalogProfile struct {
 var catalogIconID = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,39}$`)
 
 func normalizeCatalogProfile(p *CatalogProfile) error {
+	p.Provider = strings.TrimSpace(p.Provider)
+	if len(p.Provider) > 128 || strings.IndexFunc(p.Provider, unicode.IsControl) >= 0 {
+		return invalidCatalog("Invalid display provider.")
+	}
 	p.DisplayName = strings.TrimSpace(p.DisplayName)
 	p.Description = strings.TrimSpace(p.Description)
 	p.Icon = strings.TrimSpace(p.Icon)
@@ -262,10 +267,12 @@ func (r *catalogRule) cost(pricing *ModelPricing, v catalogVariables, at time.Ti
 
 type CatalogQuoteInput struct {
 	CatalogEdit
-	Usage map[string]int64 `json:"usage"`
-	At    time.Time        `json:"at"`
+	StorageTokenHours float64          `json:"storage_token_hours"`
+	Usage             map[string]int64 `json:"usage"`
+	At                time.Time        `json:"at"`
 }
 type CatalogQuote struct {
+	Storage  float64 `json:"storage"`
 	Amount   float64 `json:"amount"`
 	Base     float64 `json:"base"`
 	Currency string  `json:"currency"`
@@ -275,7 +282,7 @@ type CatalogQuote struct {
 // for the global standard tier, before account, channel and group multipliers.
 func QuoteCatalogPrice(in CatalogQuoteInput) (CatalogQuote, error) {
 	var out CatalogQuote
-	if in.Reset || !validCatalogName(strings.TrimSpace(in.Model)) || len(in.Provider) > 128 {
+	if in.Reset || in.ProfileOnly || !validCatalogName(strings.TrimSpace(in.Model)) || len(in.Provider) > 128 {
 		return out, invalidCatalog("Invalid model or provider.")
 	}
 	c, err := manualCatalogCard(catalogCard{}, in.CatalogEdit)
@@ -302,7 +309,22 @@ func QuoteCatalogPrice(in CatalogQuoteInput) (CatalogQuote, error) {
 	if err != nil {
 		return out, err
 	}
-	return CatalogQuote{Amount: bd.TotalCost, Base: v["base"], Currency: "USD"}, nil
+	// Storage is billed separately from inference, after any expression. Do not
+	// treat token-hours as input tokens or apply the expression a second time.
+	if in.StorageTokenHours < 0 || in.StorageTokenHours > 1e12 || math.IsNaN(in.StorageTokenHours) {
+		return out, invalidCatalog("Invalid storage token-hours.")
+	}
+	var storage float64
+	if in.StorageTokenHours > 0 {
+		if t.Storage == nil {
+			return out, invalidCatalog("Set the draft storage rate to quote storage token-hours.")
+		}
+		storage = in.StorageTokenHours * (*t.Storage / 1e6)
+		if !validCatalogAmount(bd.TotalCost + storage) {
+			return out, invalidCatalog("Price exceeds the supported range.")
+		}
+	}
+	return CatalogQuote{Amount: bd.TotalCost + storage, Storage: storage, Base: v["base"], Currency: "USD"}, nil
 }
 
 // All billing entry points use the same evaluation as the administrator quote.

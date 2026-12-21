@@ -27,13 +27,15 @@ type PlazaOfficialPricing struct {
 
 // PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价 + 官方参考价。
 type PlazaModel struct {
-	Profile         *CatalogProfile
-	Provider        string
-	TariffMode      string
-	Name            string
-	Platform        string
-	Pricing         *ChannelModelPricing
-	OfficialPricing *PlazaOfficialPricing
+	TokenRates        *PlazaTokenRates
+	DefaultTokenRates *PlazaTokenRates
+	Profile           *CatalogProfile
+	Provider          string
+	TariffMode        string
+	Name              string
+	Platform          string
+	Pricing           *ChannelModelPricing
+	OfficialPricing   *PlazaOfficialPricing
 	// V2 public defaults are independent of the group quote and its billing model.
 	DefaultPricing          *ChannelModelPricing
 	DefaultLongContextBasis ContextPricingBasis
@@ -278,14 +280,9 @@ func (s *ModelPlazaService) pricedGroupModels(ctx context.Context, g *Group, cha
 			}
 			// Only disclose operator-supplied metadata of the public model.
 			// Mapped/internal model descriptions and identifiers stay private.
-			if entry := s.pricingService.GetIdentifiedModelPricing(name); entry != nil {
-				m.Profile = entry.operatorProfile
-				if m.Profile != nil && m.Profile.Status == "hidden" {
-					return
-				}
-				if m.Profile != nil {
-					m.Provider = entry.LiteLLMProvider
-				}
+			m.Profile, m.Provider = s.pricingService.catalogProfile(name)
+			if m.Profile != nil && m.Profile.Status == "hidden" {
+				return
 			}
 			m.Name = name // Keep the public ID for display, permissions and metrics.
 			seen[key] = true
@@ -362,7 +359,17 @@ func (s *ModelPlazaService) plazaQuote(ctx context.Context, g *Group, prices *ch
 					return PlazaModel{}, false
 				}
 				m.TariffMode = card.operatorRule.tariff.Mode
+				m.TokenRates = publicTokenRates(card)
+				previous := m.Pricing
 				m.Pricing = catalogDisplayCard(card)
+				if override != nil {
+					previous = override
+				} else if previous != nil {
+					m.TimePricing = resolvedTimePricingSchedule(&ResolvedPricing{channelPricing: previous, Source: PricingSourceChannel})
+				}
+				if previous != nil && m.Pricing != nil {
+					m.Pricing.ReasoningEffortMultipliers = reasoningEffortMultipliersFromPricing(previous)
+				}
 				if m.Pricing == nil {
 					return PlazaModel{}, false
 				}

@@ -394,6 +394,17 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.text()).toContain('(1h')
   })
 
+  it('shows a global fixed tariff with the effective channel time multiplier', () => {
+    const model = tokenModel({ name: 'test-call', tariff_mode: 'per_request',
+      time_pricing: { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '03:00', multiplier: 0.5 }] } })
+    model.pricing!.billing_mode = 'per_request'
+    model.pricing!.per_request_price = 2
+    const table = mountTable([model], 3)
+    expect(table.text()).toContain('$6.00')
+    expect(table.text()).toContain('$3.00')
+    expect(table.text()).toContain('01:00')
+  })
+
   it('per_request 模型按单次价 × 倍率展示,官方价列显示 -', () => {
     const model = tokenModel({
       name: 'search-tool',

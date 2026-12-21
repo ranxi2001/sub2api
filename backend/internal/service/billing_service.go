@@ -1718,17 +1718,24 @@ func (s *BillingService) GetModelPricing(model string) (*ModelPricing, error) {
 // 优先级：价格表（override_file 等）按确定性识别配置的值 > 内置型号价 > 内置 Pro/Flash 系列兜底价；
 // 均未命中返回 0。
 func (s *BillingService) CacheStoragePricePerTokenHour(model string) float64 {
+	price, _ := s.cacheStorageRate(model)
+	return price
+}
+
+// An explicit zero is a configured free rate. It must stop alias fallback.
+func (s *BillingService) cacheStorageRate(model string) (float64, bool) {
 	if s != nil && s.pricingService != nil {
 		if pricing := s.pricingService.GetIdentifiedModelPricing(model); pricing != nil {
 			if rule := pricing.operatorRule; rule != nil && rule.err == nil && rule.tariff.Storage != nil {
-				return *rule.tariff.Storage / 1e6
+				return *rule.tariff.Storage / 1e6, true
 			}
 			if pricing.CacheStorageCostPerTokenPerHour > 0 {
-				return pricing.CacheStorageCostPerTokenPerHour
+				return pricing.CacheStorageCostPerTokenPerHour, true
 			}
 		}
 	}
-	return builtinGeminiCacheStoragePrice(model)
+	price := builtinGeminiCacheStoragePrice(model)
+	return price, price > 0
 }
 
 // getModelPricingAt 保留带计费时点的内部调用接口。DeepSeek 默认低谷价

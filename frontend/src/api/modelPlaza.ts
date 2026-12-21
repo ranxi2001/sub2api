@@ -47,8 +47,23 @@ export interface PlazaTimePricing {
   periods: PlazaTimePricingPeriod[]
 }
 
+// Explicit rates are per token. An empty object means no duration-specific rate.
+export interface PlazaTokenRates {
+  write_5m?: number
+  write_30m?: number
+  write_1h?: number
+  write_12h?: number
+  image_cached?: number
+  audio_input?: number
+  audio_cached?: number
+  audio_output?: number
+  storage_per_hour?: number
+}
+
 export interface PlazaModel {
-  profile?: { display_name?: string; icon?: string; tags?: string[]; endpoints?: string[]; status?: 'active'|'preview'|'hidden'; description?: string }
+  token_rates?: PlazaTokenRates
+  default_token_rates?: PlazaTokenRates
+  profile?: { provider?: string; display_name?: string; icon?: string; tags?: string[]; endpoints?: string[]; status?: 'active'|'preview'|'hidden'; description?: string }
   provider?: string
   tariff_mode?: 'token'|'expression'|'per_request'
   name: string

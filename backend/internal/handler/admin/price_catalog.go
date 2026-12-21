@@ -73,10 +73,11 @@ func (h *ChannelHandler) QuotePriceCatalog(c *gin.Context) {
 		return
 	}
 	result, err := service.QuoteCatalogPrice(req)
+	if response.ErrorFrom(c, err) {
+		return
+	}
 	if current := h.pricingService.GetIdentifiedModelPricing(req.Model); current != nil && current.UsesDomesticLedger() {
 		result.Currency = "CNY"
 	}
-	if !response.ErrorFrom(c, err) {
-		response.Success(c, result)
-	}
+	response.Success(c, result)
 }
