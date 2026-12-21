@@ -169,6 +169,12 @@ POST	/api/v1/admin/accounts/upstream-billing-probe/group-preview	write	admin	non
 GET	/api/v1/admin/accounts/upstream-billing-probe/settings	read	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/upstream-billing-probe/settings	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/upstream-billing-rates	read	admin	none	true	true	-
+GET	/api/v1/admin/accounts/upstream-pools	read	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools	secret	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools/:id/check	write	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools/:id/preview	read	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools/:id/sync	write	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools/inspect	secret	admin	none	false	true	-
 POST	/api/v1/admin/accounts/usage/batch	write	admin	none	true	true	-
 GET	/api/v1/admin/affiliates/agents	read	admin	none	false	true	-
 PUT	/api/v1/admin/affiliates/agents/:user_id	dangerous	admin	none	false	true	-
