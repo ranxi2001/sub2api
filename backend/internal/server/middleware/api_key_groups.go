@@ -94,6 +94,16 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if key == nil || c.IsAborted() {
 		return nil, nil
 	}
+	if groupID, self := service.PelicanSelfTarget(c.Request.Context(), key); self {
+		if _, penalized := c.Get("security_penalty.original_group_id"); !penalized && groupID > 0 {
+			pinned, pinErr := keys.PinAPIKeyGroup(c.Request.Context(), key, groupID)
+			if pinErr == nil {
+				return pinned, nil
+			}
+		}
+		AbortWithError(c, http.StatusForbidden, "PELICAN_SELF_ACCESS", "Self-test group unavailable")
+		return nil, service.ErrGroupNotAllowed
+	}
 	if target, ok := c.Get("security_penalty.original_group_id"); ok && target != nil {
 		return key, nil
 	}

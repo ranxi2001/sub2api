@@ -525,6 +525,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyGrokDefaultBaseURLMode] = normalizeGrokDefaultBaseURLMode(settings.GrokDefaultBaseURLMode)
 	updates[SettingKeyGrokVideoSourceURLEnabled] = strconv.FormatBool(settings.GrokVideoSourceURLEnabled)
 	updates[SettingKeyOpenAI409OmitEncryptedHistoryEnabled] = strconv.FormatBool(settings.OpenAI409OmitEncryptedHistoryEnabled)
+	updates[SettingKeyOpenAISameUserContinuationEnabled] = strconv.FormatBool(settings.OpenAISameUserContinuationEnabled)
 	updates[SettingKeyOpenAI400OmitEncryptedHistoryEnabled] = strconv.FormatBool(settings.OpenAI400OmitEncryptedHistoryEnabled)
 
 	// Available channels feature switch

@@ -1,6 +1,24 @@
 <template>
   <AppLayout>
     <div class="space-y-6 pb-6">
+      <div v-if="view?.self_test_enabled" class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200/80 pb-3 pt-3 dark:border-dark-700">
+        <ConsoleTabs id="pelican" v-model="section" :label="t('pelicanShowcase.title')" :items="sections" />
+        <button class="btn btn-primary inline-flex items-center gap-2" type="button" data-testid="self-start" @click="startTest()">
+          <Icon name="plus" size="sm" />{{ t('pelicanTests.self.start') }}
+        </button>
+      </div>
+      <PelicanSelfWorks
+        v-if="view?.self_test_enabled && (section === 'user' || section === 'mine')"
+        :id="'pelican-panel-' + section" :aria-labelledby="'pelican-tab-' + section" :key="section + refreshKey" role="tabpanel"
+        :scope="section" :groups="groups" @repeat="startTest"
+      />
+      <div
+        v-else
+        class="space-y-6"
+        :id="view?.self_test_enabled ? 'pelican-panel-station' : undefined"
+        :role="view?.self_test_enabled ? 'tabpanel' : undefined"
+        :aria-labelledby="view?.self_test_enabled ? 'pelican-tab-station' : undefined"
+      >
       <!-- Notice on how to read imperfect drawings; only while there are results to look at. -->
       <p
         v-if="groups.length"
@@ -147,11 +165,19 @@
             :body="bodies[item.id]"
             @visible="requestBody(item.id)"
             @open="openPreview(group, item)"
-          />
+          >
+            <template v-if="view?.self_test_enabled" #default>
+              <button type="button" class="w-full rounded-lg py-1 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-900/40" @click="stationTest(group, item)">
+                {{ t('pelicanTests.self.repeat') }}
+              </button>
+            </template>
+          </PelicanShowcaseCard>
         </PelicanShowcaseRow>
       </section>
+      </div>
     </div>
 
+    <PelicanSelfDialog v-if="dialog" :source="source" :retention-days="view?.retention_days" @close="dialog = false" @submitted="submitted" />
     <PelicanShowcaseApiDialog
       :show="showApiDialog"
       :enabled="view?.enabled === true && view.api_enabled === true"
@@ -222,6 +248,7 @@
             {{ t('pelicanShowcase.remove') }}
           </button>
           <span v-else />
+          <button v-if="view?.self_test_enabled && preview" type="button" class="btn btn-primary ml-auto" @click="stationTest(preview.group, preview.item)">{{ t('pelicanTests.self.repeat') }}</button>
           <button type="button" class="btn btn-secondary" @click="closePreview">{{ t('common.close') }}</button>
         </div>
       </template>
@@ -242,6 +269,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { SelfSource } from '@/api/pelicanSelf'
+import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
+import PelicanSelfDialog from '@/components/user/pelican/PelicanSelfDialog.vue'
+import PelicanSelfWorks from '@/components/user/pelican/PelicanSelfWorks.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -285,6 +316,27 @@ const authStore = useAuthStore()
 const isAdmin = computed(() => authStore.isAdmin)
 
 const view = ref<PelicanShowcaseView | null>(null)
+const section = ref('station')
+const sections = computed(() => ['station', 'user', 'mine'].map(key => ({ key, label: t('pelicanTests.self.' + key) })))
+const source = ref<SelfSource>()
+const dialog = ref(false)
+const refreshKey = ref(0)
+
+function startTest(origin?: SelfSource) {
+  source.value = origin
+  dialog.value = true
+}
+function stationTest(group: PelicanShowcaseGroup, item: PelicanShowcaseItem) {
+  closePreview()
+  startTest({ kind: 'station', group: group.name, item })
+}
+function submitted() {
+  dialog.value = false
+  section.value = 'mine'
+  refreshKey.value++
+  appStore.showSuccess(t('pelicanTests.self.submitted'))
+}
+
 const loading = ref(false)
 const activeGroup = ref<TabKey>('all')
 const bodies = reactive<Record<number, PelicanBody>>({})

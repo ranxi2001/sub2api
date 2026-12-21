@@ -138,7 +138,10 @@
           </template>
 
           <template #cell-key="{ value, row }">
-            <span v-if="!value">{{ t('apps.managed') }}</span>
+            <span v-if="row.pelican_self_test" class="rounded-md bg-primary-50 px-2 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+              {{ t('pelicanTests.self.managedKey') }}
+            </span>
+            <span v-else-if="!value">{{ t('apps.managed') }}</span>
             <div v-else class="flex items-center gap-2">
               <code class="code text-xs">
                 {{ maskApiKey(value) }}
@@ -183,8 +186,8 @@
                 :ref="(el) => setGroupButtonRef(row.id, el)"
                 :disabled="!row.key"
                 @click="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)"
-                class="key-group-control -mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
-                :title="t('keys.clickToChangeGroup')"
+                class="key-group-control -mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 disabled:pointer-events-none dark:hover:bg-dark-700"
+                :title="row.key ? t('keys.clickToChangeGroup') : undefined"
               >
                 <GroupBadge
                   v-if="row.group"
@@ -204,8 +207,9 @@
                   t('keys.noGroup')
                 }}</span>
                 <span v-if="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1" class="key-group-hint text-xs text-primary-600">{{ t('keys.multiGroupCount', { count: row.group_ids.length }) }}</span>
-                <span v-else class="key-group-hint text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
+                <span v-else-if="row.key" class="key-group-hint text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
                 <svg
+                  v-if="row.key"
                   class="h-3.5 w-3.5 text-gray-400 opacity-60 transition-opacity group-hover/dropdown:opacity-100"
                   fill="none"
                   stroke="currentColor"
@@ -470,7 +474,16 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <a v-if="!row.key" href="/settings/app-grants" class="text-primary-600">{{ t('apps.grants') }}</a>
+            <button
+              v-if="row.pelican_self_test"
+              type="button"
+              class="inline-flex items-center gap-1 rounded-lg p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+              @click="confirmDelete(row)"
+            >
+              <Icon name="trash" size="sm" />
+              {{ t('common.delete') }}
+            </button>
+            <a v-else-if="!row.key" href="/settings/app-grants" class="text-primary-600">{{ t('apps.grants') }}</a>
             <div v-else class="flex items-center gap-1 max-lg:flex-wrap">
               <button
                 v-if="isCodexQuickConfigPlatform(row.group?.platform)"
@@ -1198,7 +1211,7 @@
     <ConfirmDialog
       :show="showDeleteDialog"
       :title="t('keys.deleteKey')"
-      :message="t('keys.deleteConfirmMessage', { name: selectedKey?.name })"
+      :message="t(selectedKey?.pelican_self_test ? 'pelicanTests.self.deleteKey' : 'keys.deleteConfirmMessage', { name: selectedKey?.name })"
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
       :danger="true"

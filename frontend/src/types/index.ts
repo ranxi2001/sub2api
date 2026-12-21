@@ -819,6 +819,7 @@ export interface ApiKey {
   id: number
   user_id: number
   key: string
+  pelican_self_test?: boolean
   name: string
   group_id: number | null
   status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'

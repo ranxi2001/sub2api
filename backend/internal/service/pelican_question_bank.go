@@ -49,6 +49,10 @@ func (s *AccountTestService) PelicanQuestionBank(ctx context.Context, at time.Ti
 	return bank, nil
 }
 
+func validPelicanPrompt(prompt string) bool {
+	return prompt != "" && len(prompt) <= 32000 && !strings.ContainsRune(prompt, 0) && prompt != CandyPrompt
+}
+
 // Save the entire edit atomically. Only the server can issue new question IDs.
 // An edit keeps the existing ID, while the revision identifies the exact text.
 func (s *AccountTestService) UpdatePelicanQuestionBank(ctx context.Context, input PelicanQuestionBank) (*PelicanQuestionBank, error) {
@@ -76,7 +80,7 @@ func (s *AccountTestService) UpdatePelicanQuestionBank(ctx context.Context, inpu
 		}
 		delete(ids, q.ID)
 		q.Prompt = strings.TrimSpace(q.Prompt)
-		if q.Prompt == "" || len(q.Prompt) > 32000 || strings.ContainsRune(q.Prompt, 0) || q.Prompt == CandyPrompt {
+		if !validPelicanPrompt(q.Prompt) {
 			return nil, infraerrors.BadRequest("INVALID_PELICAN_PROMPT", "Enter an SVG prompt of up to 32000 bytes")
 		}
 		if prompts[q.Prompt] {
