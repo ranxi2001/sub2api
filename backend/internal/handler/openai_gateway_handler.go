@@ -4672,8 +4672,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return checkSimpleModeTurnBilling(wsAttemptCtx)
 			},
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
-				if effort, ok := upstreamTurnEfforts.LoadAndDelete(turn); ok {
-					h.gatewayService.ObserveUpstreamWSTurn(account, apiKey.GroupID, result, turnErr, effort.(string))
+				value, _ := upstreamTurnEfforts.LoadAndDelete(turn)
+				if effort, ok := value.(string); ok {
+					h.gatewayService.ObserveUpstreamWSTurn(account, apiKey.GroupID, result, turnErr, effort)
 				}
 				chargeCtx, done := personalTurns.Take(ctx, turn)
 				defer done()
