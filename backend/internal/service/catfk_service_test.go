@@ -151,7 +151,7 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.ExecContext(ctx, string(migration))
 	require.NoError(t, err)
-	receiptMigration, err := os.ReadFile("../../migrations/436_user_recharge_provenance.sql")
+	receiptMigration, err := os.ReadFile("../../migrations/437_user_recharge_provenance.sql")
 	require.NoError(t, err)
 	_, err = client.ExecContext(ctx, string(receiptMigration))
 	require.NoError(t, err)
