@@ -3,6 +3,7 @@ package middleware
 import (
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,6 +68,25 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 	allowHeadersValue := strings.Join(allowHeaders, ", ")
 
 	return func(c *gin.Context) {
+		// Only the configured canvas origin may use the browser grant. No cookies.
+		if origin := os.Getenv("SUB2API_BROWSER_ORIGIN"); origin != "" && c.GetHeader("Origin") == origin {
+			path, method := c.Request.URL.EscapedPath(), c.Request.Method
+			if method == http.MethodOptions {
+				method = c.GetHeader("Access-Control-Request-Method")
+			}
+			if (path == "/v1/models" && method == "GET") || ((path == "/v1/responses" || path == "/v1/messages") && method == "POST") {
+				c.Header("Access-Control-Allow-Origin", origin)
+				c.Writer.Header().Add("Vary", "Origin")
+				c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, Anthropic-Version, Anthropic-Beta")
+				c.Header("Access-Control-Allow-Methods", method+", OPTIONS")
+				if c.Request.Method == http.MethodOptions {
+					c.AbortWithStatus(http.StatusNoContent)
+					return
+				}
+				c.Next()
+				return
+			}
+		}
 		// Published Pelican results use explicit API key headers, never cookies. Handle
 		// its preflight here because this global middleware precedes routes.
 		if isPublicPelicanShowcasePath(c.Request.URL.Path) {

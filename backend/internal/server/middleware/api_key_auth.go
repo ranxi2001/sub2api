@@ -144,14 +144,14 @@ func apiKeyAuthWithVideos(apiKeyService *service.APIKeyService, subscriptionServ
 		var apiKey *service.APIKey
 		var err error
 		var app *service.AppPrincipal
-		if strings.HasPrefix(apiKeyString, service.AppAccessPrefix) {
+		if strings.HasPrefix(apiKeyString, service.AppAccessPrefix) || strings.HasPrefix(apiKeyString, service.AppBrowserPrefix) {
 			listing := c.Request.Method == "GET" && c.FullPath() == "/v1/models" && c.Request.URL.RawQuery == ""
 			invoke := c.Request.Method == "POST" && (c.FullPath() == "/v1/responses" || c.FullPath() == "/v1/messages")
 			if !strings.HasPrefix(strings.ToLower(authHeader), "bearer ") || (!listing && !invoke) {
 				AbortWithError(c, 403, "insufficient_scope", "Unsupported application route")
 				return
 			}
-			app, err = apiKeyService.AppOAuth.Authenticate(c.Request.Context(), apiKeyString)
+			app, err = apiKeyService.AppOAuth.AuthenticateGateway(c.Request.Context(), apiKeyString, c.GetHeader("Origin"))
 			if err != nil {
 				status, reason := service.AppFailure(err)
 				AbortWithError(c, status, reason, reason)

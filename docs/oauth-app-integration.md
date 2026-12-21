@@ -165,3 +165,11 @@ APP_OAUTH_TEST_POSTGRES='host=/path/to/test/socket user=test dbname=postgres ssl
 ```
 
 上线前由站点管理员提供真实测试客户端、允许回调、测试分组与可用模型。用两个浏览器账号核对注册验证、拒绝、重复进入、刷新、退出一台设备、切换账号、撤销和个人 Key 不受影响。获准后各做一次小额流式调用，对照站点账单和应用消费；确认嵌入 Cookie 被阻止时仍能独立打开。
+
+## 浏览器直连模型（按应用显式开启）
+
+完成 `439_oauth_app_browser_token.sql` 迁移后，在授权服务和网关实例设置相同的 `SUB2API_BROWSER_CLIENT_ID` 与 `SUB2API_BROWSER_ORIGIN`。来源必须是注册启动地址的 HTTPS 来源，不含路径或末尾斜杠。未配置时不签发浏览器令牌。
+
+应用后端在授权码兑换和刷新请求中增加 `browser_origin`，需要已授权 `models:read`、`inference:invoke`。响应额外返回随机的 `browser_token`，与本次访问令牌同寿命，刷新时同步轮换，撤销同步生效。服务端仅保留摘要。应用只能将这枚受限令牌通过已验证的浏览器会话交给当前页面，禁止下发 `access_token`、`refresh_token` 和客户端密钥。
+
+页面在内存使用 `Authorization: Bearer` 直连 `/v1/models`、`/v1/responses` 或 `/v1/messages`，不携带跨站 Cookie。浏览器令牌不能访问个人资料、余额或刷新接口。Origin 仅用于浏览器来源约束，令牌本身仍属于敏感凭据。不要记录或持久化它。余额与用量仍由应用后端按授权读取。其他应用继续使用原有服务端协议。

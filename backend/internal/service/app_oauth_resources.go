@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 // A dot is valid in Bearer tokens, but excluded from custom API keys.
 const AppAccessPrefix = "aat."
+const AppBrowserPrefix = "abt."
 
 type AppPrincipal struct {
 	App            OAuthApp
@@ -68,7 +70,22 @@ func (s *AppOAuthService) principal(ctx context.Context, a OAuthApp, g appGrant,
 }
 
 func (s *AppOAuthService) Authenticate(ctx context.Context, token string) (*AppPrincipal, error) {
-	if s == nil || !strings.HasPrefix(token, AppAccessPrefix) {
+	return s.authenticateToken(ctx, token, "")
+}
+
+// AuthenticateGateway accepts a browser token only on the model gateway.
+func (s *AppOAuthService) AuthenticateGateway(ctx context.Context, token, origin string) (*AppPrincipal, error) {
+	if !strings.HasPrefix(token, AppBrowserPrefix) {
+		return s.Authenticate(ctx, token)
+	}
+	if origin == "" || origin != os.Getenv("SUB2API_BROWSER_ORIGIN") {
+		return nil, AppError("invalid_token")
+	}
+	return s.authenticateToken(ctx, token, origin)
+}
+
+func (s *AppOAuthService) authenticateToken(ctx context.Context, token, origin string) (*AppPrincipal, error) {
+	if s == nil || (origin == "" && !strings.HasPrefix(token, AppAccessPrefix)) {
 		return nil, AppError("invalid_token")
 	}
 	// Don't hold a pool connection while user, group and key repositories read.
@@ -78,9 +95,13 @@ func (s *AppOAuthService) Authenticate(ctx context.Context, token string) (*AppP
 	var scope string
 	var valid bool
 	var session int64
+	column := "s.access_hash"
+	if origin != "" {
+		column = "s.browser_hash"
+	}
 	err := s.db.QueryRowContext(ctx, `SELECT a.config,g.id,g.user_id,s.scopes,g.revoked_at IS NULL AND g.version=s.grant_version,s.id
  FROM oauth_app_sessions s JOIN oauth_app_grants g ON g.id=s.grant_id JOIN oauth_apps a ON a.id=g.app_id
- WHERE s.access_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND a.site_id=$2`, appDigest(token), appSite(ctx)).Scan(&data, &g.id, &g.user, &scope, &valid, &session)
+ WHERE `+column+`=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND a.site_id=$2`, appDigest(token), appSite(ctx)).Scan(&data, &g.id, &g.user, &scope, &valid, &session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, AppError("invalid_token")
 	}
@@ -89,6 +110,9 @@ func (s *AppOAuthService) Authenticate(ctx context.Context, token string) (*AppP
 	}
 	if err = json.Unmarshal(data, &a); err != nil {
 		return nil, err
+	}
+	if origin != "" && (origin != appOrigin(a.Launch) || a.ClientID != os.Getenv("SUB2API_BROWSER_CLIENT_ID")) {
+		return nil, AppError("invalid_token")
 	}
 	if a.Status != "active" {
 		return nil, AppError("app_disabled")
