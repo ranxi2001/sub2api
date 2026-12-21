@@ -1298,19 +1298,19 @@ func (s *GatewayService) recordUsageBillingModel(ctx context.Context, apiKey *AP
 }
 
 // cacheStoragePrice 返回计费模型的显式缓存存储单价；计费模型未配置时依次回退到实际转发模型与请求模型。
-func (s *GatewayService) cacheStoragePrice(result *ForwardResult, billingModel string) float64 {
+func (s *GatewayService) cacheStoragePrice(result *ForwardResult, billingModel string) (float64, bool) {
 	if s.billingService == nil {
-		return 0
+		return 0, false
 	}
 	for _, model := range []string{billingModel, result.UpstreamModel, result.Model} {
 		if strings.TrimSpace(model) == "" {
 			continue
 		}
-		if price := s.billingService.CacheStoragePricePerTokenHour(model); price > 0 {
-			return price
+		if price, configured := s.billingService.cacheStorageRate(model); configured {
+			return price, true
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // cacheStorageCost 返回 result 的显式缓存存储费（USD，倍率前）。
@@ -1318,7 +1318,8 @@ func (s *GatewayService) cacheStorageCost(result *ForwardResult, billingModel st
 	if result.CacheStorageTokenHours <= 0 {
 		return 0
 	}
-	return result.CacheStorageTokenHours * s.cacheStoragePrice(result, billingModel)
+	price, _ := s.cacheStoragePrice(result, billingModel)
+	return result.CacheStorageTokenHours * price
 }
 
 // isCacheStorageOnlyResult 判断 result 是否只有显式缓存存储费（延长有效期）：不含 token 用量，不算一次模型请求。
@@ -1332,7 +1333,8 @@ func isCacheStorageOnlyResult(result *ForwardResult) bool {
 // CacheStoragePriced 判断 RecordUsage 对 input.Result 采用的计费模型（含回退候选）是否配置了显式缓存存储单价。
 func (s *GatewayService) CacheStoragePriced(ctx context.Context, input *RecordUsageInput) bool {
 	billingModel := s.recordUsageBillingModel(ctx, input.APIKey, input.Result, input.ChannelUsageFields, input.Account)
-	return s.cacheStoragePrice(input.Result, billingModel) > 0
+	_, configured := s.cacheStoragePrice(input.Result, billingModel)
+	return configured
 }
 
 // QuoteUsageCost 按与 RecordUsage 相同的倍率、计费模型与定价计算 input.Result 的应付金额（倍率后 USD），不记录也不扣费。

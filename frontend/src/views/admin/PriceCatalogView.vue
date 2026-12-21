@@ -6,7 +6,6 @@
           <div class="flex items-center gap-2">
             <h1 class="text-2xl font-semibold">{{ p('title') }}</h1>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.globalPriceCatalog" :user-id="auth.user?.id" />
-            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catalogProfiles" :user-id="auth.user?.id" />
           </div>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ p('desc') }}</p>
         </div>
@@ -98,7 +97,11 @@
           /><select v-model="sourceFilter" class="input w-auto" :aria-label="p('source')">
             <option value="">{{ p('all') }}</option>
             <option v-for="key in sourceTypes" :key="key" :value="key">{{ p(key) }}</option></select
-          ><span class="ml-auto text-xs text-gray-500">{{ p('unit') }}</span>
+          >
+          <div class="ml-auto flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-dark-300">
+            <span>{{ p('profileAndPricing') }}</span>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catalogProfiles" :user-id="auth.user?.id" />
+          </div>
         </div>
         <div class="card overflow-x-auto">
           <table class="w-full text-sm">
@@ -106,22 +109,42 @@
               <tr>
                 <th>{{ p('model') }}</th>
                 <th>{{ p('source') }}</th>
-                <th v-for="k in rates" :key="k" class="numeric">{{ p(k) }}</th>
+                <th v-for="k in rates" :key="k" class="numeric">
+                  {{ p(k) }} <span class="block text-[11px] font-normal">{{ p('tokenUnit') }}</span>
+                </th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in visibleRows" :key="row.model">
+              <tr v-for="row in visibleRows" :key="row.model" :data-model="row.model" class="hover:bg-gray-50 dark:hover:bg-dark-700/30">
                 <td>
-                  <strong class="font-mono font-medium">{{ row.model }}</strong
-                  ><small class="block text-gray-500">{{ row.profile?.display_name || row.litellm_provider }}<template v-if="row.profile?.status"> · {{ p(row.profile.status === 'active' ? 'profileActive' : row.profile.status === 'preview' ? 'profilePreview' : 'profileHidden') }}</template><template v-if="row.tariff?.mode"> · {{ p(row.tariff.mode === 'token' ? 'tokenMode' : row.tariff.mode === 'per_request' ? 'requestMode' : 'expressionMode') }}</template></small>
+                  <div class="min-w-44 max-w-sm [overflow-wrap:anywhere]">
+                    <strong class="font-mono font-medium">{{ row.model }}</strong>
+                    <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-dark-300">
+                      <span v-if="row.profile?.display_name">{{ row.profile.display_name }}</span>
+                      <span>{{ row.profile?.provider || row.litellm_provider }}</span>
+                      <span v-if="row.profile?.status" class="rounded bg-gray-100 px-1.5 dark:bg-dark-700">{{ p(profileLabels[row.profile.status]) }}</span>
+                      <span v-if="row.tariff?.mode === 'token'">{{ p('tokenMode') }}</span>
+                      <span>{{ row.domestic ? 'CNY' : 'USD' }}</span>
+                    </div>
+                  </div>
                 </td>
                 <td>
                   <span class="chip" :class="tone(row.source)">{{ p(row.source) }}</span>
                 </td>
-                <td v-for="k in rates" :key="k" class="numeric">
-                  {{ row.image_only ? '—' : amount(row, k) }}
+                <td v-if="row.tariff?.mode === 'per_request'" :colspan="rates.length" class="numeric">
+                  <strong class="font-medium">{{ row.domestic ? 'CNY' : 'USD' }} {{ row.tariff.per_request?.toLocaleString(locale, { maximumSignificantDigits: 12 }) }}</strong>
+                  <span class="ml-1 text-xs text-gray-500 dark:text-dark-300">/ {{ p('requestUnit') }}</span>
                 </td>
+                <td v-else-if="row.tariff?.mode === 'expression'" :colspan="rates.length" class="numeric">
+                  <span class="chip bg-primary-50 text-primary-800 dark:bg-primary-500/10 dark:text-primary-200">{{ p('expressionMode') }}</span>
+                  <span class="ml-2 text-xs text-gray-500 dark:text-dark-300">{{ row.tariff.timezone }}</span>
+                </td>
+                <template v-else>
+                  <td v-for="k in rates" :key="k" class="numeric">
+                    {{ row.image_only ? '—' : amount(row, k) }}
+                  </td>
+                </template>
                 <td>
                   <button class="link" :disabled="busy" @click="openEdit(row)">{{ p('edit') }}</button>
                 </td>
@@ -319,93 +342,10 @@
         </button></template
       >
     </BaseDialog>
-    <BaseDialog
-      :show="dialog === 'edit'"
-      :title="editing ? p('edit') : p('add')"
-      :description="p('unitHelp')"
-      width="wide"
-      @close="close"
-    >
-      <form id="global-price-edit" class="grid grid-cols-2 gap-4" @submit.prevent="saveModel">
-        <label class="col-span-2"
-          >{{ p('model')
-          }}<input
-            v-model.trim="form.model"
-            required
-            maxlength="512"
-            :readonly="!!editing"
-            class="input mt-1" /></label
-        ><label class="col-span-2"
-          >{{ p('provider') }}<input v-model.trim="form.provider" maxlength="128" class="input mt-1" /></label
-        ><label v-for="k in rates" :key="k"
-          >{{ p(k)
-          }}<input
-            v-model.number="form[k]"
-            required
-            type="number"
-            min="0"
-            max="1000000000"
-            step="any"
-            class="input mt-1"
-        /></label>
-        <section class="col-span-2 space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700" data-testid="catalog-profile-editor">
-          <h3 class="font-semibold">{{ p('profileTitle') }}</h3>
-          <label class="flex items-center gap-2 text-sm"><input v-model="profileEnabled" type="checkbox" />{{ p('profileEnable') }}</label>
-          <p class="text-xs text-gray-500">{{ p('profileHint') }}</p>
-          <div v-if="profileEnabled" class="grid gap-3 sm:grid-cols-2">
-            <label>{{ p('displayName') }}<input v-model.trim="profileDraft.display_name" class="input mt-1 w-full" maxlength="128" /></label>
-            <label>{{ p('icon') }}<input v-model.trim="profileDraft.icon" data-testid="profile-icon" list="catalog-icons" class="input mt-1 w-full" maxlength="32" /><datalist id="catalog-icons"><option v-for="icon in platformOptions" :key="icon.id" :value="icon.id">{{ icon.display_name }}</option></datalist></label>
-            <label>{{ p('tags') }}<input v-model="profileTags" class="input mt-1 w-full" /></label>
-            <label>{{ p('endpoints') }}<input v-model="profileEndpoints" class="input mt-1 w-full" /></label>
-            <label>{{ p('profileStatus') }}<select v-model="profileDraft.status" class="input mt-1 w-full"><option value="">—</option><option value="active">{{ p('profileActive') }}</option><option value="preview">{{ p('profilePreview') }}</option><option value="hidden">{{ p('profileHidden') }}</option></select></label>
-            <label class="sm:col-span-2">{{ p('description') }}<textarea v-model="profileDraft.description" class="input mt-1 w-full" rows="3" /></label>
-          </div>
-        </section>
-        <section class="col-span-2 space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700" data-testid="catalog-tariff-editor">
-          <h3 class="font-semibold">{{ p('tariffTitle') }}</h3>
-          <label class="flex items-center gap-2 text-sm"><input v-model="tariffEnabled" type="checkbox" />{{ p('tariffEnable') }}</label>
-          <p class="text-xs leading-5 text-gray-500">{{ p('tariffHint') }} <template v-if="editing">{{ p('ledgerCurrency') }}: {{ editing.domestic ? 'CNY' : 'USD' }}</template></p>
-          <div v-if="tariffEnabled" class="space-y-3">
-            <label class="block">{{ p('tariffMode') }}<select v-model="tariffMode" data-testid="tariff-mode" class="input mt-1 w-full"><option value="token">{{ p('tokenMode') }}</option><option value="per_request">{{ p('requestMode') }}</option><option value="expression">{{ p('expressionMode') }}</option></select></label>
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><label v-for="field in tariffFields" :key="field.key">{{ p(field.label) }}<input v-model="tariffAmounts[field.key]" :data-testid="`tariff-${field.key}`" class="input mt-1 w-full" type="number" min="0" step="any" /></label></div>
-            <template v-if="tariffMode === 'expression'"><label class="block">{{ p('timeZone') }}<input v-model.trim="tariffTimezone" data-testid="tariff-timezone" class="input mt-1 w-full" placeholder="Asia/Shanghai" /></label><label class="block">{{ p('expression') }}<textarea v-model="tariffExpression" data-testid="tariff-expression" class="input mt-1 w-full font-mono" rows="3" /></label><p class="text-xs leading-5 text-gray-500">{{ p('expressionHelp') }} {{ p('otherCacheWrite') }}</p><button type="button" class="btn btn-secondary" @click="tariffExpression = 'choose(hour&lt;8,base*0.5,base)'">{{ p('peakTemplate') }}</button></template>
-          </div>
-        </section>
-        <section class="col-span-2 space-y-3 rounded-xl bg-gray-50 p-4 dark:bg-dark-800" data-testid="catalog-quote">
-          <h3 class="font-semibold">{{ p('quoteTitle') }}</h3><p class="text-xs text-gray-500">{{ p('quoteHint') }}</p>
-          <div class="grid grid-cols-2 gap-2 sm:grid-cols-4"><label v-for="key in usageKeys" :key="key" class="text-xs font-mono">{{ key }}<input v-model="quoteUsage[key]" :data-testid="`usage-${key}`" type="number" min="0" step="1" class="input mt-1 w-full" /></label></div>
-          <label class="block text-sm">{{ p('quoteAt') }}<input v-model="quoteAt" data-testid="quote-at" type="datetime-local" class="input mt-1 w-full" /></label>
-          <button type="button" class="btn btn-secondary" :disabled="busy || quoteBusy" @click="runQuote">{{ p('quoteButton') }}</button>
-          <p v-if="quoteError" role="alert" class="alert-error">{{ quoteError }}</p>
-          <p v-if="quoteResult" role="status" class="font-medium">{{ p('quoteAmount') }}: {{ quoteResult.currency }} {{ quoteResult.amount }} · {{ p('quoteBase') }}: {{ quoteResult.currency }} {{ quoteResult.base }}</p>
-        </section>
-      </form>
-      <p v-if="error" role="alert" class="alert-error mt-3">{{ error }}</p>
-      <template #footer
-        ><button
-          v-if="editing?.source === 'manual'"
-          class="link mr-auto"
-          :disabled="busy"
-          @click="dialog = 'reset'"
-        >
-          {{ p('reset') }}</button
-        ><button class="btn btn-secondary" :disabled="busy" @click="close">{{ p('cancel') }}</button
-        ><button type="submit" form="global-price-edit" class="btn btn-primary" :disabled="busy">
-          {{ p('save') }}
-        </button></template
-      >
-    </BaseDialog>
-    <BaseDialog :show="dialog === 'reset'" :title="p('reset')" @close="close"
-      ><strong>{{ editing?.model }}</strong>
-      <p class="mt-2 text-sm">{{ p('confirmReset') }}</p>
-      <p v-if="error" role="alert" class="alert-error">{{ error }}</p>
-      <template #footer
-        ><button class="btn btn-secondary" :disabled="busy" @click="dialog = 'edit'">{{ p('cancel') }}</button
-        ><button class="btn btn-primary" :disabled="busy" @click="resetModel">
-          {{ p('reset') }}
-        </button></template
-      ></BaseDialog
-    >
+    <PriceCatalogEditor
+      v-if="dialog === 'edit'" :row="editing" :error="error" :busy="busy"
+      @save="saveModel" @reset="resetModel" @close="close"
+    />
   </AppLayout>
 </template>
 
@@ -417,7 +357,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
-import { listPlatforms } from '@/constants/platformCatalog'
+import PriceCatalogEditor from '@/components/admin/PriceCatalogEditor.vue'
 import {
   priceCatalogAPI as api,
   type PriceCatalog,
@@ -425,7 +365,7 @@ import {
   type PriceRow,
   type CatalogChange,
   type PriceEdit,
-  type PriceTariff,
+  type PriceProfileEdit,
 } from '@/api/admin/priceCatalog'
 
 const { t, locale } = useI18n()
@@ -457,7 +397,9 @@ const filteredRows = computed(() =>
   (catalog.value?.rows ?? []).filter(
     (r) =>
       (!sourceFilter.value || r.source === sourceFilter.value) &&
-      (r.model + ' ' + r.litellm_provider).toLowerCase().includes(search.value.trim().toLowerCase()),
+      [r.model, r.litellm_provider, r.profile?.provider, r.profile?.display_name,
+        ...(r.profile?.tags ?? []), ...(r.profile?.endpoints ?? [])]
+        .join(' ').toLowerCase().includes(search.value.trim().toLowerCase()),
   ),
 )
 const filteredDiff = computed(() =>
@@ -497,86 +439,9 @@ const checkResult = computed(() => {
   const m = result.match(/^OK · ([0-9]+) models · ([0-9]+) unsupported$/)
   return m ? t('priceCatalog.resultOK', { count: m[1], skipped: m[2] }) : p('syncError') + ' ' + result
 })
-const dialog = ref<'' | 'source' | 'edit' | 'reset'>(''),
+const dialog = ref<'' | 'source' | 'edit'>(''),
   editing = ref<PriceRow | null>(null)
-const form = ref<PriceEdit>({ model: '', provider: '', input: 0, output: 0, read: 0, write: 0 })
-const platformOptions = listPlatforms()
-const profileEnabled = ref(false), tariffEnabled = ref(false)
-const profileDraft = ref<{display_name:string;icon:string;status:''|'active'|'preview'|'hidden';description:string}>({display_name:'',icon:'',status:'',description:''})
-const profileTags = ref(''), profileEndpoints = ref('')
-const tariffMode = ref<PriceTariff['mode']>('token'), tariffTimezone = ref(''), tariffExpression = ref('')
-const tariffFields = [
-  {key:'per_request',label:'perRequest'}, {key:'write_5m',label:'write5m'}, {key:'write_30m',label:'write30m'}, {key:'write_1h',label:'write1h'}, {key:'write_12h',label:'write12h'},
-  {key:'image_input',label:'imageInput'}, {key:'image_cached',label:'imageCached'}, {key:'image_output',label:'imageOutput'},
-  {key:'audio_input',label:'audioInput'}, {key:'audio_cached',label:'audioCached'}, {key:'audio_output',label:'audioOutput'}, {key:'storage_per_hour',label:'storagePerHour'}
-] as const
-type TariffKey = typeof tariffFields[number]['key']
-const tariffAmounts = ref<Record<TariffKey,string>>(Object.fromEntries(tariffFields.map(field => [field.key,''])) as Record<TariffKey,string>)
-const usageKeys = ['p','c','cr','cc','cc5m','cc30m','cc1h','cc12h','img','ic','io','ai','ac','ao','requests'] as const
-type UsageKey = typeof usageKeys[number]
-const quoteUsage = ref<Record<UsageKey,string>>(Object.fromEntries(usageKeys.map(key => [key,''])) as Record<UsageKey,string>)
-const quoteAt = ref(''), quoteBusy = ref(false), quoteError = ref(''), quoteResult = ref<{amount:number;base:number;currency:'USD'|'CNY'}|null>(null)
-function initExtended(row?: PriceRow) {
-  profileEnabled.value = !!row?.profile
-  const profile = row?.profile
-  profileDraft.value = {display_name:profile?.display_name || '',icon:profile?.icon || '',status:profile?.status || '',description:profile?.description || ''}
-  profileTags.value = (profile?.tags || []).join(', '); profileEndpoints.value = (profile?.endpoints || []).join(', ')
-  const tariff = row?.tariff
-  tariffEnabled.value = !!tariff; tariffMode.value = tariff?.mode || 'token'; tariffTimezone.value = tariff?.timezone || ''; tariffExpression.value = tariff?.expression || ''
-  tariffAmounts.value = Object.fromEntries(tariffFields.map(field => [field.key, tariff?.[field.key] == null ? '' : String(tariff[field.key])])) as Record<TariffKey,string>
-  quoteUsage.value = Object.fromEntries(usageKeys.map(key => [key,''])) as Record<UsageKey,string>
-  quoteAt.value = ''; quoteError.value = ''; quoteResult.value = null
-}
-function buildEdit(): PriceEdit {
-  const payload: PriceEdit = { ...form.value }
-  delete payload.profile; delete payload.tariff; delete payload.clear_profile; delete payload.clear_tariff
-  if (editing.value?.profile && !profileEnabled.value) payload.clear_profile = true
-  if (editing.value?.tariff && !tariffEnabled.value) payload.clear_tariff = true
-  if (profileEnabled.value) {
-    const profile = profileDraft.value, icon = profile.icon.trim()
-    if (icon && !platformOptions.some(platform => platform.id === icon) && !/^[A-Za-z]{1,16}$/.test(icon)) throw new Error(p('invalidIcon'))
-    payload.profile = { ...(profile.display_name.trim() ? {display_name:profile.display_name.trim()} : {}), ...(icon ? {icon} : {}), ...(profile.status ? {status:profile.status} : {}), ...(profile.description.trim() ? {description:profile.description.trim()} : {}), ...(profileTags.value.trim() ? {tags:profileTags.value.split(/[,，]/).map(v=>v.trim()).filter(Boolean)} : {}), ...(profileEndpoints.value.trim() ? {endpoints:profileEndpoints.value.split(/[,，]/).map(v=>v.trim()).filter(Boolean)} : {}) }
-  }
-  if (tariffEnabled.value) {
-    const tariff: PriceTariff = {mode:tariffMode.value}
-    for (const field of tariffFields) {
-      const raw = String(tariffAmounts.value[field.key] ?? '').trim()
-      if (!raw) continue
-      const value = Number(raw)
-      if (!Number.isFinite(value) || value < 0) throw new Error(p('invalidNumber'))
-      tariff[field.key] = value
-    }
-    if (tariffMode.value === 'expression') {
-      if (!tariffExpression.value.trim() || !tariffTimezone.value.trim()) throw new Error(p('invalidExpression'))
-      try { new Intl.DateTimeFormat('en', { timeZone: tariffTimezone.value.trim() }) } catch { throw new Error(p('invalidExpression')) }
-      tariff.expression = tariffExpression.value.trim(); tariff.timezone = tariffTimezone.value.trim()
-    }
-    payload.tariff = tariff
-  }
-  return payload
-}
-async function runQuote() {
-  if (quoteBusy.value || busy.value) return
-  quoteError.value = ''; quoteResult.value = null
-  try {
-    const payload = buildEdit(), usage: Record<string,number> = {}
-    for (const key of usageKeys) {
-      const raw = String(quoteUsage.value[key] ?? '').trim(), value = raw === '' ? (key === 'requests' ? 1 : 0) : Number(raw)
-      if (!Number.isSafeInteger(value) || value < 0) throw new Error(p('invalidUsage'))
-      usage[key] = value
-    }
-    let at: string | undefined
-    if (quoteAt.value) { const date = new Date(quoteAt.value); if (!Number.isFinite(date.getTime())) throw new Error(p('invalidDate')); at = date.toISOString() }
-    const snapshot = JSON.stringify({payload,usage,at})
-    quoteBusy.value = true
-    const result = await api.quote({ ...payload, usage, ...(at ? {at} : {}) })
-    let current = ''
-    try { current = JSON.stringify({payload:buildEdit(),usage:Object.fromEntries(usageKeys.map(key => [key, String(quoteUsage.value[key] ?? '').trim() === '' ? (key === 'requests' ? 1 : 0) : Number(quoteUsage.value[key])])),at:quoteAt.value ? new Date(quoteAt.value).toISOString() : undefined}) } catch { /* draft changed */ }
-    if (snapshot !== current) { quoteError.value = p('quoteStale'); return }
-    quoteResult.value = result
-  } catch (e) { quoteError.value = failure(e) } finally { quoteBusy.value = false }
-}
-watch([form,profileEnabled,profileDraft,profileTags,profileEndpoints,tariffEnabled,tariffMode,tariffTimezone,tariffExpression,tariffAmounts,quoteUsage,quoteAt], () => { quoteResult.value = null }, { deep: true })
+const profileLabels = { active: 'profileActive', preview: 'profilePreview', hidden: 'profileHidden' }
 const revision = ref(0)
 const selections = ref(new Map<string, string>())
 function chooseQuote(model: string, source: string) {
@@ -662,16 +527,6 @@ function openEdit(row?: PriceRow) {
   message.value = ''
   revision.value = catalog.value.status.revision
   editing.value = row ?? null
-  initExtended(row)
-  form.value = {
-    model: row?.model ?? '',
-    provider: row?.litellm_provider ?? '',
-    input: 0,
-    output: 0,
-    read: 0,
-    write: 0,
-  }
-  if (row) for (const k of rates) form.value[k] = Number((row[fields[k]] * 1e6).toPrecision(15))
   dialog.value = 'edit'
 }
 function failure(e: unknown) {
@@ -720,11 +575,12 @@ async function mutate(action: () => Promise<unknown>, success: string) {
 }
 const saveSource = () =>
   mutate(() => api.configure(revision.value, selectedURL.value, minutes.value), p('saved'))
-const saveModel = () => {
-  try { const payload = buildEdit(); return mutate(() => api.edit(revision.value, payload), p('saved')) }
-  catch (e) { error.value = failure(e) }
+const saveModel = (payload: PriceEdit | PriceProfileEdit) =>
+  mutate(() => api.edit(revision.value, payload), p('saved'))
+const resetModel = () => {
+  const model = editing.value?.model
+  if (model) return mutate(() => api.reset(revision.value, model), p('saved'))
 }
-const resetModel = () => mutate(() => api.reset(revision.value, form.value.model), p('saved'))
 const checkSource = async () => {
   if (!catalog.value) return
   const rev = catalog.value.status.revision

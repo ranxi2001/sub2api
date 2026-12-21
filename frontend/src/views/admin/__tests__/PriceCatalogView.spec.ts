@@ -168,4 +168,100 @@ describe('PriceCatalogView', () => {
     expect(api.edit).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+  it('shows fixed prices and time zones and searches public names, endpoints and tags', async () => {
+    const card = {
+      source: 'manual', litellm_provider: 'provider', input_cost_per_token: 0, output_cost_per_token: 0,
+      cache_read_input_token_cost: 0, cache_creation_input_token_cost: 0,
+    }
+    const rows = [
+      { ...card, model: 'fixed', domestic: 'model', tariff: { mode: 'per_request', per_request: 2.5 },
+        profile: { display_name: 'Demo', tags: ['vision'], endpoints: ['/v1/responses'] } },
+      { ...card, model: 'scheduled', tariff: { mode: 'expression', timezone: 'Asia/Shanghai', expression: 'secret' } },
+    ]
+    api.get.mockResolvedValue({ managed: true, status: { revision: 1, url: '', hash: '', result: '' }, rows, changes: [] })
+    const wrapper = mount(PriceCatalogView, { global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { priceCatalog: en } } })],
+      stubs: { NewFeatureBadge: true, BaseDialog: true },
+    } })
+    await flushPromises()
+    const fixed = wrapper.get('[data-model="fixed"]')
+    expect(fixed.get('td[colspan="4"]').text()).toContain('CNY 2.5')
+    expect(fixed.findAll('td.numeric')).toHaveLength(1)
+    const scheduled = wrapper.get('[data-model="scheduled"]')
+    expect(scheduled.get('td[colspan="4"]').text()).toContain('Asia/Shanghai')
+    expect(scheduled.text()).not.toContain('secret')
+    for (const query of ['Demo', 'VISION', '/v1/responses']) {
+      await wrapper.get('input[type="search"]').setValue(query)
+      expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+      expect(wrapper.get('tbody').text()).toContain('fixed')
+    }
+    wrapper.unmount()
+  })
+
+  it('saves profile edits on a synced image model without a price override', async () => {
+    api.edit.mockClear()
+    api.edit.mockResolvedValue({})
+    const row = {
+      model: 'only-images', source: 'synced', litellm_provider: 'demo', image_only: true,
+      input_cost_per_token: 0, output_cost_per_token: 0, cache_read_input_token_cost: 0, cache_creation_input_token_cost: 0,
+    }
+    api.get.mockResolvedValue({ managed: true, status: { revision: 12, url: '', hash: '', result: '' }, rows: [row], changes: [] })
+    const wrapper = mount(PriceCatalogView, { global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { priceCatalog: en } } })],
+      stubs: { NewFeatureBadge: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } },
+    } })
+    await flushPromises()
+    await wrapper.get('[data-model="only-images"] button').trigger('click')
+    await wrapper.get('[data-testid="catalog-profile-editor"] input[type="checkbox"]').setValue(true)
+    await wrapper.get('[data-testid="profile-name"]').setValue('Test vision')
+    await wrapper.get('[data-testid="profile-provider"]').setValue('Demo provider')
+    expect(wrapper.find('[data-testid="catalog-profile-only"]').exists()).toBe(true)
+    await wrapper.get('#global-price-edit').trigger('submit')
+    await flushPromises()
+    expect(api.edit).toHaveBeenCalledWith(12, {
+      model: 'only-images', profile_only: true,
+      profile: { display_name: 'Test vision', provider: 'Demo provider', status: 'active' },
+    })
+    wrapper.unmount()
+  })
+
+  it('only sends applicable fields after switching modes and keeps storage separate in previews', async () => {
+    api.quote.mockClear()
+    api.quote.mockResolvedValue({ amount: 3, base: 1, storage: 2, currency: 'USD' })
+    api.get.mockResolvedValue({ managed: true, status: { revision: 9, url: '', hash: '', result: '' }, rows: [], changes: [] })
+    const wrapper = mount(PriceCatalogView, { global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { priceCatalog: en } } })],
+      stubs: { NewFeatureBadge: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } },
+    } })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === en.add)!.trigger('click')
+    await wrapper.get('#global-price-edit input').setValue('demo-model')
+    await wrapper.get('[data-testid="catalog-tab-tariffTitle"]').trigger('click')
+    await wrapper.get('[data-testid="catalog-tariff-editor"] input[type="checkbox"]').setValue(true)
+    await wrapper.get('[data-testid="tariff-audio_input"]').setValue('1')
+    await wrapper.get('[data-testid="tariff-storage_per_hour"]').setValue('2')
+    await wrapper.get('[data-testid="usage-storage"]').setValue('1000000')
+    await wrapper.get('[data-testid="usage-ai"]').setValue('1000000')
+    await wrapper.get('[data-testid="tariff-mode"]').setValue('per_request')
+    expect(wrapper.find('[data-testid="tariff-audio_input"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="usage-ai"]').exists()).toBe(false)
+    const quote = wrapper.findAll('button').find(button => button.text() === en.quoteButton)!
+    await quote.trigger('click')
+    expect(api.quote).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="tariff-per_request"]').setValue('0.05')
+    await wrapper.get('[data-testid="catalog-tab-quoteTitle"]').trigger('click')
+    await quote.trigger('click')
+    await flushPromises()
+    expect(api.quote.mock.calls[0][0]).toMatchObject({ tariff: { mode: 'per_request', per_request: 0.05 } })
+    expect(api.quote.mock.calls[0][0].usage).toEqual({ requests: 1 })
+    expect(api.quote.mock.calls[0][0].tariff).not.toHaveProperty('audio_input')
+    expect(api.quote.mock.calls[0][0]).not.toHaveProperty('storage_token_hours')
+    await wrapper.get('[data-testid="tariff-mode"]').setValue('token')
+    await quote.trigger('click')
+    await flushPromises()
+    expect(api.quote.mock.calls[1][0].tariff).toEqual({ mode: 'token', audio_input: 1, storage_per_hour: 2 })
+    expect(api.quote.mock.calls[1][0].storage_token_hours).toBe(1000000)
+    expect(wrapper.text()).toContain(en.storageSubtotal)
+    wrapper.unmount()
+  })
 })

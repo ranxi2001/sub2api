@@ -53,7 +53,20 @@ export const tokenPriceColumns = [
 
 // Match the channel price editor. A resolved OpenAI interval may also
 // contain an inherited 1h price, which is not a separate OpenAI write tier.
-export function catalogCacheWrites(platform: string, pricing: PlazaModel['pricing'] | UserPricingInterval) {
+export function catalogCacheWrites(
+  platform: string, pricing: PlazaModel['pricing'] | UserPricingInterval, rates?: PlazaModel['token_rates']
+) {
+  // Explicit catalog rates can describe any combination of durations, including none.
+  if (rates) {
+    const writes = [
+      { duration: '', price: pricing?.cache_write_price },
+      { duration: '5m', price: rates.write_5m },
+      { duration: '30m', price: rates.write_30m },
+      { duration: '1h', price: rates.write_1h },
+      { duration: '12h', price: rates.write_12h }
+    ].filter(write => write.price != null)
+    return writes.length ? writes : [{ duration: '', price: null }]
+  }
   const openAI = platform === 'openai'
   const writes = [
     { duration: openAI ? '30m' : '5m', price: pricing?.cache_write_price },
@@ -147,7 +160,7 @@ export function summarizePricing(
   const prices = tokenPriceColumns.map(({ label, field }) => ({
     label,
     lines: field === 'cache_write_price'
-      ? catalogCacheWrites(model.platform, row).flatMap(write => line(write.price, write.duration))
+      ? catalogCacheWrites(model.platform, row, model.token_rates).flatMap(write => line(write.price, write.duration))
       : line(row[field])
   }))
   return prices.some(price => price.lines.length) ? prices : []

@@ -225,4 +225,127 @@ func TestCatalogTariffPostgres(t *testing.T) {
 	var audits int
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM global_price_catalog_audit").Scan(&audits))
 	require.Equal(t, 3, audits)
+
+	// Editing only presentation must not create a manual price or block an
+	// independently approved sync. Exercise persistence and a fresh gateway.
+	state, err := other.editableCatalog(ctx, 3)
+	require.NoError(t, err)
+	state.Active.Synced = catalogCards{"synced-only": {Source: "synced", ImageOnly: true}}
+	require.NoError(t, other.savePriceCatalog(ctx, state, 1, "edit", nil))
+	profile := &CatalogProfile{DisplayName: "Images", Provider: "Operator", Tags: []string{"vision"}}
+	displayEdit := CatalogEdit{Model: "synced-only", Revision: 4, ProfileOnly: true, Profile: profile}
+	reject := displayEdit
+	reject.Input = catalogUSD(1)
+	require.Error(t, other.EditPriceCatalog(ctx, 1, reject, bill))
+	require.NoError(t, other.EditPriceCatalog(ctx, 1, displayEdit, bill))
+	state, err = other.readPriceCatalog(ctx)
+	require.NoError(t, err)
+	require.NotContains(t, state.Manual, displayEdit.Model)
+	require.True(t, state.Active.Synced[displayEdit.Model].ImageOnly)
+	require.Nil(t, state.Active.Synced[displayEdit.Model].Profile)
+	next := catalogCard{Source: "synced"}
+	next.InputCostPerToken = 7e-6
+	state.Pending = catalogCards{displayEdit.Model: next}
+	state.PendingHash = "checked"
+	require.NoError(t, other.savePriceCatalog(ctx, state, 1, "check", nil))
+	require.NoError(t, other.ApplyPriceCatalog(ctx, 6, 1, "checked", map[string]string{displayEdit.Model: "primary"}))
+	fresh := start()
+	require.NoError(t, fresh.refreshPriceCatalog(ctx))
+	display, provider := fresh.catalogProfile("SYNCED-ONLY")
+	require.Equal(t, "Images", display.DisplayName)
+	require.Equal(t, "Operator", provider)
+	require.Equal(t, 7e-6, fresh.GetIdentifiedModelPricing(displayEdit.Model).InputCostPerToken)
+	alias, provider := fresh.catalogProfile("internal/synced-only")
+	require.Nil(t, alias)
+	require.Empty(t, provider)
+	displayEdit.Profile, displayEdit.ClearProfile, displayEdit.Revision = nil, true, 7
+	require.NoError(t, fresh.EditPriceCatalog(ctx, 1, displayEdit, bill))
+	display, _ = fresh.catalogProfile(displayEdit.Model)
+	require.Nil(t, display)
+	require.Equal(t, 7e-6, fresh.GetIdentifiedModelPricing(displayEdit.Model).InputCostPerToken)
+}
+
+func TestCatalogPlazaExplicitDurationsAndMedia(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "token", Write5m: catalogUSD(0), Write30m: catalogUSD(4), Write12h: catalogUSD(7), ImageCached: catalogUSD(9), AudioInput: catalogUSD(2), AudioCached: catalogUSD(0), AudioOutput: catalogUSD(3), Storage: catalogUSD(0.5)})
+	svc, b := catalogBilling(t, edit)
+	plaza := NewModelPlazaService(nil, nil, svc, b, NewModelPricingResolver(nil, b), nil)
+	group := Group{ID: 9, Platform: PlatformOpenAI}
+	key := plazaModelKey{platform: group.Platform, name: edit.Model}
+	m, ok := plaza.plazaQuote(context.Background(), &group, nil, key, key, plazaDefaultPrices{})
+	require.True(t, ok)
+	require.NotNil(t, m.TokenRates)
+	require.Equal(t, 3e-6, *m.Pricing.CacheWritePrice)
+	require.Zero(t, *m.TokenRates.Write5m)
+	require.Equal(t, 4e-6, *m.TokenRates.Write30m)
+	require.Nil(t, m.TokenRates.Write1h)
+	require.Equal(t, 7e-6, *m.TokenRates.Write12h)
+	require.Zero(t, *m.TokenRates.AudioCached)
+	require.Equal(t, 9e-6, *m.TokenRates.ImageCached)
+	require.Equal(t, 0.5e-6, *m.TokenRates.Storage)
+	groups := []PlazaGroup{{ID: group.ID, Models: []PlazaModel{m}}}
+	plaza.FillVisibleDefaultPricing(context.Background(), groups, nil)
+	require.Equal(t, m.TokenRates, groups[0].Models[0].DefaultTokenRates)
+	group.ModelPricing = []ChannelModelPricing{{Models: []string{edit.Model}, InputPrice: catalogUSD(3e-6)}}
+	override, ok := plaza.plazaQuote(context.Background(), &group, nil, key, key, plazaDefaultPrices{})
+	require.True(t, ok)
+	require.Empty(t, override.TariffMode)
+	require.Nil(t, override.TokenRates)
+	edit.Tariff = &CatalogTariff{Mode: "expression", Expression: "base", Timezone: "UTC", AudioOutput: catalogUSD(5)}
+	svc, _ = catalogBilling(t, edit)
+	require.Nil(t, publicTokenRates(svc.GetIdentifiedModelPricing(edit.Model)))
+}
+
+func TestCatalogStorageQuoteAndExplicitFreeOverride(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "expression", Timezone: "UTC", Expression: "base*0.5", Storage: catalogUSD(2)})
+	in := CatalogQuoteInput{CatalogEdit: edit, Usage: map[string]int64{"p": 1_000_000}, StorageTokenHours: 750_000}
+	quote, err := QuoteCatalogPrice(in)
+	require.NoError(t, err)
+	require.Equal(t, 1.0, quote.Base)
+	require.Equal(t, 1.5, quote.Storage)
+	require.Equal(t, 2.0, quote.Amount)
+	in.Tariff.Storage = nil
+	_, err = QuoteCatalogPrice(in)
+	require.Error(t, err)
+	in.Tariff.Storage = catalogUSD(0)
+	quote, err = QuoteCatalogPrice(in)
+	require.NoError(t, err)
+	require.Equal(t, 0.5, quote.Amount)
+	for _, invalid := range []float64{-1, math.NaN(), math.Inf(1), 1e13} {
+		in.StorageTokenHours = invalid
+		_, err = QuoteCatalogPrice(in)
+		require.Error(t, err)
+	}
+	_, billing := catalogBilling(t, edit)
+	gateway := &GatewayService{billingService: billing}
+	result := &ForwardResult{UpstreamModel: "gemini-2.5-pro", CacheStorageTokenHours: 1_000_000}
+	require.Positive(t, gateway.cacheStorageCost(result, "other"))
+	price, configured := gateway.cacheStoragePrice(result, edit.Model)
+	require.True(t, configured)
+	require.Zero(t, price)
+	require.Zero(t, gateway.cacheStorageCost(result, edit.Model))
+}
+
+func TestCatalogFixedRateChannelTimeMatchesPlaza(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "per_request", PerRequest: catalogUSD(2)})
+	prices, billing := catalogBilling(t, edit)
+	resolver := NewModelPricingResolver(nil, billing)
+	plaza := NewModelPlazaService(nil, nil, prices, billing, resolver, nil)
+	grp := &Group{ID: 23, Platform: PlatformOpenAI}
+	key := plazaModelKey{platform: grp.Platform, name: edit.Model}
+	cache := newEmptyChannelCache()
+	rule := &ChannelModelPricing{
+		Platform: grp.Platform, Models: []string{edit.Model}, BillingMode: BillingModeToken,
+		TimePricing: &ChannelTimePricing{Timezone: "UTC", Periods: []ChannelTimePricingPeriod{{StartTime: "01:00", EndTime: "03:00", Multiplier: 0.5}}},
+	}
+	cache.pricingByGroupModel[channelModelKey{groupID: grp.ID, platform: grp.Platform, model: edit.Model}] = rule
+	model, ok := plaza.plazaQuote(context.Background(), grp, cache, key, key, plazaDefaultPrices{})
+	require.True(t, ok)
+	require.NotNil(t, model.TimePricing)
+	require.Len(t, model.TimePricing.Periods, 1)
+	resolved := resolver.resolveConfiguredPricing(rule, edit.Model, PricingSourceChannel)
+	in := CostInput{Model: edit.Model, RateMultiplier: 3, Resolver: resolver, Resolved: resolved, RequestCount: 1, PricingAt: time.Date(2026, 1, 5, 2, 0, 0, 0, time.UTC)}
+	paid, err := billing.CalculateCostUnified(in)
+	require.NoError(t, err)
+	require.Equal(t, 3.0, paid.ActualCost)
+	require.Equal(t, paid.ActualCost, *model.Pricing.PerRequestPrice*in.RateMultiplier*model.TimePricing.Periods[0].Multiplier)
 }

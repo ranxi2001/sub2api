@@ -153,7 +153,7 @@
           </td>
 
           <!-- 每档独立一行，缓存写入有多个时长时，其他三列仍与同档对齐。 -->
-          <template v-if="m.tariff_mode === 'expression'"><td :colspan="sitePricesOnly ? 4 : 3" class="pz-cell px-3 py-2.5 font-medium">{{ t('modelPlaza.catalog.rulePricing') }}</td></template>
+          <template v-if="m.tariff_mode === 'expression'"><td :colspan="sitePricesOnly ? 4 : 3" class="pz-cell px-3 py-2.5 font-medium">{{ t('modelPlaza.catalog.rulePricing') }}<span v-if="period" class="ml-2">{{ period.multiplier }}×</span></td></template>
           <template v-else-if="sitePricesOnly && billingMode(m) === BILLING_MODE_TOKEN">
             <td class="pz-cell site-price font-semibold">
               <span v-if="tier" class="mr-1 font-sans font-normal text-gray-500 dark:text-dark-400" :title="tierHint(m)">
@@ -164,7 +164,7 @@
             <td class="pz-cell site-price font-semibold">{{ paidTokenPrice((tier ?? m.pricing)?.output_price, period) }}</td>
             <td class="pz-cell site-price">{{ paidTokenPrice((tier ?? m.pricing)?.cache_read_price, period) }}</td>
             <td class="pz-cell site-price">
-              <div v-for="write in catalogCacheWrites(m.platform, tier ?? m.pricing)" :key="write.duration" class="flex items-baseline gap-2">
+              <div v-for="write in catalogCacheWrites(m.platform, tier ?? m.pricing, m.token_rates)" :key="write.duration" class="flex items-baseline gap-2">
                 <span v-if="write.duration" class="min-w-8 font-sans text-[11px] text-gray-500 dark:text-dark-400">{{ write.duration }}</span>
                 {{ paidTokenPrice(write.price, period) }}
               </div>
@@ -227,7 +227,13 @@
                 v-else-if="hasCachePricing(m)"
                 class="space-y-0.5 font-mono text-xs text-gray-800 dark:text-gray-200"
               >
-                <div>
+                <template v-if="m.token_rates">
+                  <div v-for="write in catalogCacheWrites(m.platform, m.pricing, m.token_rates)" :key="write.duration">
+                    <span class="mr-1 font-sans text-gray-500 dark:text-dark-400">{{ t('modelPlaza.table.cacheWrite') }} {{ write.duration }}</span>
+                    {{ paidTokenPrice(write.price, period) }}
+                  </div>
+                </template>
+                <div v-else>
                   <span class="mr-1 font-sans font-normal text-gray-400 dark:text-dark-500">{{ t('modelPlaza.table.cacheWrite') }}</span>
                   {{ paidTokenPrice(m.pricing?.cache_write_price, period)
                   }}<template v-if="m.pricing?.cache_write_1h_price != null"
@@ -260,13 +266,13 @@
                   class="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-800 dark:bg-dark-700/60 dark:text-gray-200"
                 >
                   <span class="font-sans text-gray-400 dark:text-dark-500">{{ tierLabel(iv) }}</span>
-                  {{ paidRequestPrice(m, iv.per_request_price)
+                  {{ paidRequestPrice(m, iv.per_request_price, period)
                   }}<span class="font-sans text-gray-400 dark:text-dark-500">{{ perUnitSuffix(m) }}</span>
                 </span>
               </div>
               <template v-else-if="m.pricing?.per_request_price != null">
                 <span class="font-mono font-semibold text-gray-900 dark:text-gray-50">
-                  {{ paidRequestPrice(m, m.pricing.per_request_price) }}
+                  {{ paidRequestPrice(m, m.pricing.per_request_price, period) }}
                 </span>
                 <span class="ml-1 text-xs text-gray-400 dark:text-dark-500">{{ perUnitSuffix(m) }}</span>
               </template>
@@ -510,7 +516,6 @@ interface PlazaRow {
 const rows = computed<PlazaRow[]>(() =>
   sortedModels.value.flatMap((m) => {
     const base: PlazaRow = { model: m, period: null, key: `${m.platform}:${m.name}` }
-    if (m.tariff_mode === 'expression') return [base]
     const periodRows = timePeriods(m).map<PlazaRow>((p, idx) => ({
       model: m,
       period: p,
@@ -555,9 +560,10 @@ function requestRate(m: PlazaModel): number {
 }
 
 /** 非 token 单价乘该行生效倍率，不换算为每百万 token。 */
-function paidRequestPrice(m: PlazaModel, value: number | null | undefined): string {
+function paidRequestPrice(m: PlazaModel, value: number | null | undefined, period: PlazaTimePricingPeriod | null): string {
   if (value == null) return '-'
-  return formatPlazaPrice(value * requestRate(m), 1, 'credit', props.priceDisplay)
+  const factor = m.tariff_mode === 'per_request' && period ? period.multiplier : 1
+  return formatPlazaPrice(value * requestRate(m) * factor, 1, 'credit', props.priceDisplay)
 }
 
 /** 官方参考价不乘倍率；数字本身是人民币计价（国模基准）时按 CNY 原数展示，不再换算。 */
@@ -576,6 +582,10 @@ function perUnitSuffix(m: PlazaModel): string {
 }
 
 function hasCachePricing(m: PlazaModel): boolean {
+  if (m.token_rates) {
+    return m.pricing?.cache_read_price != null ||
+      catalogCacheWrites(m.platform, m.pricing, m.token_rates).some(write => write.price != null)
+  }
   return m.pricing?.cache_write_price != null || m.pricing?.cache_write_1h_price != null || m.pricing?.cache_write_12h_price != null || m.pricing?.cache_read_price != null
 }
 
