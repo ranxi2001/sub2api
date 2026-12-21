@@ -66,3 +66,17 @@ func (h *ChannelHandler) ApplyPriceCatalog(c *gin.Context) {
 		catalogSaved(c, h.pricingService.ApplyPriceCatalog(c.Request.Context(), *req.Revision, actor, req.Hash, req.Selections))
 	}
 }
+
+func (h *ChannelHandler) QuotePriceCatalog(c *gin.Context) {
+	var req service.CatalogQuoteInput
+	if _, ok := catalogInput(c, &req); !ok {
+		return
+	}
+	result, err := service.QuoteCatalogPrice(req)
+	if current := h.pricingService.GetIdentifiedModelPricing(req.Model); current != nil && current.UsesDomesticLedger() {
+		result.Currency = "CNY"
+	}
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, result)
+	}
+}

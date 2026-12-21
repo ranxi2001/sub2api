@@ -199,6 +199,9 @@ func addImagePolicyUsage(to *OpenAIUsage, from OpenAIUsage) {
 	to.InputTokens += from.InputTokens
 	to.OutputTokens += from.OutputTokens
 	to.ImageInputTokens += from.ImageInputTokens
+	to.AudioInputTokens += from.AudioInputTokens
+	to.AudioCacheReadTokens += from.AudioCacheReadTokens
+	to.AudioOutputTokens += from.AudioOutputTokens
 	to.ImageOutputTokens += from.ImageOutputTokens
 	to.ImageCacheReadTokens += from.ImageCacheReadTokens
 	to.CacheCreationInputTokens += from.CacheCreationInputTokens
@@ -208,6 +211,9 @@ func addImagePolicyUsage(to *OpenAIUsage, from OpenAIUsage) {
 func subtractImagePolicyUsage(to *OpenAIUsage, from OpenAIUsage) {
 	from.InputTokens = -from.InputTokens
 	from.OutputTokens = -from.OutputTokens
+	from.AudioInputTokens = -from.AudioInputTokens
+	from.AudioCacheReadTokens = -from.AudioCacheReadTokens
+	from.AudioOutputTokens = -from.AudioOutputTokens
 	from.ImageInputTokens = -from.ImageInputTokens
 	from.ImageOutputTokens = -from.ImageOutputTokens
 	from.ImageCacheReadTokens = -from.ImageCacheReadTokens

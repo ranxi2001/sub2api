@@ -143,7 +143,7 @@ const filtered = computed(() => {
   const matches: CatalogEntry[] = []
   for (const entry of props.entries) {
     if (platform && entry.platform !== platform) continue
-    const matchesModel = !q || [entry.name, entry.platform, platformLabel(entry.platform)]
+    const matchesModel = !q || [entry.name, entry.platform, platformLabel(entry.platform), ...entry.offers.flatMap(offer => [offer.model.profile?.display_name || '', offer.model.provider || '', ...(offer.model.profile?.tags || [])])]
       .some(value => value.toLowerCase().includes(q))
     const offers = entry.offers.filter(offer =>
       (!group || String(offer.group.id) === group) &&

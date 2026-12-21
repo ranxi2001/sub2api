@@ -1654,13 +1654,61 @@ func copyOpenAIUsageFromResponsesUsage(usage *apicompat.ResponsesUsage, observed
 			result.CacheCreation12hInputTokens = previous.CacheCreation12hInputTokens
 		}
 	}
+
+	if usage.InputTokensDetails != nil {
+		result.AudioInputTokens = usage.InputTokensDetails.AudioTokens
+		result.ImageInputTokens = usage.InputTokensDetails.ImageTokens
+	}
+	if usage.InputTokensDetails != nil && usage.InputTokensDetails.CachedTokensDetails != nil {
+		result.AudioCacheReadTokens = usage.InputTokensDetails.CachedTokensDetails.AudioTokens
+		result.ImageCacheReadTokens = usage.InputTokensDetails.CachedTokensDetails.ImageTokens
+		result.audioCacheReadTokensPresent = result.AudioCacheReadTokens > 0
+	}
+
+	if usage.OutputTokensDetails != nil {
+		result.AudioOutputTokens = usage.OutputTokensDetails.AudioTokens
+		result.ImageOutputTokens = usage.OutputTokensDetails.ImageTokens
+	}
+	if len(observed) > 0 {
+		if observed[0].ImageInputTokens > 0 {
+			result.ImageInputTokens = observed[0].ImageInputTokens
+		}
+		if observed[0].ImageCacheReadTokens > 0 {
+			result.ImageCacheReadTokens = observed[0].ImageCacheReadTokens
+		}
+		if observed[0].ImageOutputTokens > 0 {
+			result.ImageOutputTokens = observed[0].ImageOutputTokens
+		}
+	}
+	if len(observed) > 0 {
+		if observed[0].audioInputTokensPresent {
+			result.AudioInputTokens = observed[0].AudioInputTokens
+		}
+		if observed[0].audioCacheReadTokensPresent {
+			result.AudioCacheReadTokens = observed[0].AudioCacheReadTokens
+		}
+		if observed[0].audioOutputTokensPresent {
+			result.AudioOutputTokens = observed[0].AudioOutputTokens
+		}
+		result.audioInputTokensPresent = result.audioInputTokensPresent || observed[0].audioInputTokensPresent
+		result.audioCacheReadTokensPresent = result.audioCacheReadTokensPresent || observed[0].audioCacheReadTokensPresent
+		result.audioOutputTokensPresent = result.audioOutputTokensPresent || observed[0].audioOutputTokensPresent
+	}
+	if result.AudioInputTokens > 0 || result.AudioOutputTokens > 0 || result.AudioCacheReadTokens > 0 {
+		result.cacheReadMediaObserved = true
+	}
+
 	if usage.InputTokensDetails != nil {
 		result.CacheReadInputTokens = usage.InputTokensDetails.CachedTokens
+		result.ImageInputTokens = max(result.ImageInputTokens, 0)
+		result.ImageOutputTokens = max(result.ImageOutputTokens, 0)
+		result.ImageCacheReadTokens = min(max(result.ImageCacheReadTokens, 0), result.ImageInputTokens, max(result.CacheReadInputTokens, 0))
 		// Typed compatibility usage does not retain the image breakdown. Keep
 		// those requests outside text protection even after that conversion.
 		result.CacheReadKnown = len(observed) > 0 && !result.cacheReadMediaObserved && observed[0].CacheReadKnown &&
 			observed[0].CacheReadInputTokens == result.CacheReadInputTokens &&
-			observed[0].ImageInputTokens == 0 && observed[0].ImageOutputTokens == 0 && observed[0].ImageCacheReadTokens == 0
+			observed[0].ImageInputTokens == 0 && observed[0].ImageOutputTokens == 0 && observed[0].ImageCacheReadTokens == 0 &&
+			result.ImageInputTokens == 0 && result.ImageCacheReadTokens == 0 && result.ImageOutputTokens == 0 && result.AudioInputTokens == 0 && result.AudioCacheReadTokens == 0 && result.AudioOutputTokens == 0
 	}
 	return result
 }

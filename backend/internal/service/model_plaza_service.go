@@ -27,6 +27,9 @@ type PlazaOfficialPricing struct {
 
 // PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价 + 官方参考价。
 type PlazaModel struct {
+	Profile         *CatalogProfile
+	Provider        string
+	TariffMode      string
 	Name            string
 	Platform        string
 	Pricing         *ChannelModelPricing
@@ -273,6 +276,17 @@ func (s *ModelPlazaService) pricedGroupModels(ctx context.Context, g *Group, cha
 			if !ok {
 				return
 			}
+			// Only disclose operator-supplied metadata of the public model.
+			// Mapped/internal model descriptions and identifiers stay private.
+			if entry := s.pricingService.GetIdentifiedModelPricing(name); entry != nil {
+				m.Profile = entry.operatorProfile
+				if m.Profile != nil && m.Profile.Status == "hidden" {
+					return
+				}
+				if m.Profile != nil {
+					m.Provider = entry.LiteLLMProvider
+				}
+			}
 			m.Name = name // Keep the public ID for display, permissions and metrics.
 			seen[key] = true
 			models = append(models, m)
@@ -343,6 +357,17 @@ func (s *ModelPlazaService) plazaQuote(ctx context.Context, g *Group, prices *ch
 	if !channelModelPricingHasExplicitRate(m.Pricing) {
 		override := matchGroupModelPricingModeForPlatform(g, key.name, "", key.platform)
 		if !channelModelPricingHasExplicitRate(override) {
+			if card := s.pricingService.GetIdentifiedModelPricing(key.name); card != nil && card.operatorRule != nil {
+				if card.operatorRule.err != nil || plazaHostedClaudeAlias(key) {
+					return PlazaModel{}, false
+				}
+				m.TariffMode = card.operatorRule.tariff.Mode
+				m.Pricing = catalogDisplayCard(card)
+				if m.Pricing == nil {
+					return PlazaModel{}, false
+				}
+				return m, true
+			}
 			base := s.plazaDefaultPrice(g, key, defaults)
 			if base == nil {
 				return PlazaModel{}, false
@@ -498,7 +523,7 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 		officialModel = "deepseek-v4-pro"
 	}
 	var result *PlazaOfficialPricing
-	if mp, err := s.billingService.GetModelPricing(officialModel); err == nil && mp != nil {
+	if mp, err := s.billingService.GetModelPricing(officialModel); err == nil && mp != nil && mp.operatorRule == nil {
 		result = &PlazaOfficialPricing{
 			Currency:        "USD",
 			InputPrice:      nonZeroPtr(mp.InputPricePerToken),

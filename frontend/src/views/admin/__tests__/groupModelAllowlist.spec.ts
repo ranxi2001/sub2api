@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   addCustomModelAllowlistItem,
-  createModelAllowlistState,
   type ModelAllowlistAddError,
 } from "../groupModelAllowlist";
 
 import {
   buildModelAllowlistConfig,
+  clearModelAllowlistSelection,
+  matchesModelAllowlistSearch,
+  previewModelAllowlistCandidates,
   createModelAllowlistState,
   hydrateModelAllowlistState,
   invertModelAllowlistSelection,
@@ -160,5 +162,28 @@ describe("addCustomModelAllowlistItem", () => {
   it("rejects duplicates case-insensitively", () => {
     const s = state();
     expect(addCustomModelAllowlistItem(s, "GPT-5.4")).toBe<ModelAllowlistAddError>("duplicate");
+  });
+});
+
+
+describe("publication selection", () => {
+  it("searches without changing selection and clear applies to all", () => {
+    const state = hydrateModelAllowlistState({ enabled: true, models: ["gpt-a", "claude-*"] }, ["gpt-a", "claude-b"]);
+    expect(state.items.filter(item => matchesModelAllowlistSearch(item.id, " GPT ")).map(item => item.id)).toEqual(["gpt-a"]);
+    expect(buildModelAllowlistConfig(state).models).toEqual(["gpt-a", "claude-*"]);
+    expect(previewModelAllowlistCandidates(state)).toEqual(["gpt-a", "claude-b"]);
+    clearModelAllowlistSelection(state);
+    expect(previewModelAllowlistCandidates(state)).toEqual([]);
+    expect(buildModelAllowlistConfig(state).models).toEqual([]);
+    selectAllModelAllowlistItems(state);
+    expect(buildModelAllowlistConfig(state).models).toEqual(["gpt-a", "claude-*", "claude-b"]);
+  });
+  it("treats regexp punctuation literally in wildcard estimates", () => {
+    const state = hydrateModelAllowlistState({ enabled: true, models: ["model.a*"] }, ["model.a-v2", "modelXa-v2"]);
+    expect(previewModelAllowlistCandidates(state)).toEqual(["model.a-v2"]);
+  });
+  it("does not silently select new candidates for an enabled empty legacy policy", () => {
+    const state = hydrateModelAllowlistState({ enabled: true, models: [] }, ["new-model"]);
+    expect(buildModelAllowlistConfig(state).models).toEqual([]);
   });
 });

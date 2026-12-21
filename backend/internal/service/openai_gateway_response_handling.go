@@ -1679,6 +1679,16 @@ func mergeOpenAIProtectionUsageEvidence(previous OpenAIUsage, next *OpenAIUsage)
 	next.cacheReadMediaObserved = previous.cacheReadMediaObserved || next.cacheReadMediaObserved ||
 		previous.ImageInputTokens > 0 || previous.ImageOutputTokens > 0 || previous.ImageCacheReadTokens > 0 ||
 		next.ImageInputTokens > 0 || next.ImageOutputTokens > 0 || next.ImageCacheReadTokens > 0
+	if !next.audioInputTokensPresent && previous.audioInputTokensPresent {
+		next.AudioInputTokens, next.audioInputTokensPresent = previous.AudioInputTokens, true
+	}
+	if !next.audioCacheReadTokensPresent && previous.audioCacheReadTokensPresent {
+		next.AudioCacheReadTokens, next.audioCacheReadTokensPresent = previous.AudioCacheReadTokens, true
+	}
+	if !next.audioOutputTokensPresent && previous.audioOutputTokensPresent {
+		next.AudioOutputTokens, next.audioOutputTokensPresent = previous.AudioOutputTokens, true
+	}
+	next.cacheReadMediaObserved = next.cacheReadMediaObserved || previous.AudioInputTokens > 0 || previous.AudioOutputTokens > 0 || previous.AudioCacheReadTokens > 0 || next.AudioInputTokens > 0 || next.AudioOutputTokens > 0 || next.AudioCacheReadTokens > 0
 	if next.cacheReadMediaObserved {
 		next.CacheReadKnown = false
 	}
@@ -1693,6 +1703,15 @@ func mergeOpenAIUsageNonZero(dst *OpenAIUsage, src OpenAIUsage) {
 		return
 	}
 	dst.cacheReadMediaObserved = dst.cacheReadMediaObserved || src.cacheReadMediaObserved
+	if src.audioInputTokensPresent {
+		dst.AudioInputTokens, dst.audioInputTokensPresent = src.AudioInputTokens, true
+	}
+	if src.audioCacheReadTokensPresent {
+		dst.AudioCacheReadTokens, dst.audioCacheReadTokensPresent = src.AudioCacheReadTokens, true
+	}
+	if src.audioOutputTokensPresent {
+		dst.AudioOutputTokens, dst.audioOutputTokensPresent = src.AudioOutputTokens, true
+	}
 	if src.InputTokens > 0 {
 		dst.InputTokens = src.InputTokens
 	}
@@ -1721,7 +1740,7 @@ func mergeOpenAIUsageNonZero(dst *OpenAIUsage, src OpenAIUsage) {
 func openAIUsageHasTokens(usage *OpenAIUsage) bool {
 	return usage != nil && (usage.InputTokens > 0 || usage.ImageInputTokens > 0 ||
 		usage.OutputTokens > 0 || usage.CacheCreationInputTokens > 0 ||
-		usage.CacheReadInputTokens > 0 || usage.ImageOutputTokens > 0)
+		usage.CacheReadInputTokens > 0 || usage.ImageOutputTokens > 0 || usage.AudioInputTokens > 0 || usage.AudioCacheReadTokens > 0 || usage.AudioOutputTokens > 0)
 }
 
 const openAIMissingUsageLogInterval = time.Minute
@@ -2104,17 +2123,42 @@ func openAIUsageFromGJSON(value gjson.Result) (OpenAIUsage, bool) {
 		value.Get("input_tokens_details.image_tokens"),
 		value.Get("prompt_tokens_details.image_tokens"),
 	)
+	imageCache, _ := openAINonNegativeUsageDetail(value, "input_tokens_details.cached_tokens_details.image_tokens", "prompt_tokens_details.cached_tokens_details.image_tokens", "input_token_details.cached_tokens_details.image_tokens")
+	imageCache = min(imageCache, max(imageInputTokens, 0), max(cacheReadTokens, 0))
+	audioInput, hasAudioInput := openAINonNegativeUsageDetail(value, "input_tokens_details.audio_tokens", "prompt_tokens_details.audio_tokens", "input_token_details.audio_tokens")
+	audioCache, hasAudioCache := openAINonNegativeUsageDetail(value, "input_tokens_details.cached_tokens_details.audio_tokens", "prompt_tokens_details.cached_tokens_details.audio_tokens", "input_token_details.cached_tokens_details.audio_tokens")
+	audioOutput, hasAudioOutput := openAINonNegativeUsageDetail(value, "output_tokens_details.audio_tokens", "completion_tokens_details.audio_tokens", "output_token_details.audio_tokens")
 	return OpenAIUsage{
+		AudioInputTokens: audioInput, AudioCacheReadTokens: audioCache, AudioOutputTokens: audioOutput,
+		audioInputTokensPresent: hasAudioInput, audioCacheReadTokensPresent: hasAudioCache || (hasAudioInput && openAICacheReadKnownFromUsage(value) && cacheReadTokens == 0), audioOutputTokensPresent: hasAudioOutput,
 		InputTokens:                 int(inputTokens),
 		ImageInputTokens:            imageInputTokens,
+		ImageCacheReadTokens:        imageCache,
 		OutputTokens:                int(outputTokens),
 		CacheCreationInputTokens:    cacheCreationTokens,
 		CacheCreation30mInputTokens: cache30m,
 		CacheCreation12hInputTokens: cache12h,
 		CacheReadInputTokens:        cacheReadTokens,
-		CacheReadKnown:              openAICacheReadKnownFromUsage(value),
+		cacheReadMediaObserved:      audioInput > 0 || audioCache > 0 || audioOutput > 0,
+		CacheReadKnown:              openAICacheReadKnownFromUsage(value) && audioInput == 0 && audioCache == 0 && audioOutput == 0,
 		ImageOutputTokens:           int(imageOutputTokens),
 	}, true
+}
+
+// Read only explicit nonnegative integral usage details. Do not infer cache
+// modality from the total cache hit count or add modality counters to totals.
+func openAINonNegativeUsageDetail(value gjson.Result, paths ...string) (int, bool) {
+	for _, path := range paths {
+		field := value.Get(path)
+		if !field.Exists() {
+			continue
+		}
+		if field.Type != gjson.Number || field.Num < 0 || field.Num >= float64(int(^uint(0)>>1)) || math.IsNaN(field.Num) || math.IsInf(field.Num, 0) || math.Trunc(field.Num) != field.Num {
+			return 0, false
+		}
+		return int(field.Int()), true
+	}
+	return 0, false
 }
 
 // Keep protection evidence separate from billing compatibility parsing: null,
@@ -2126,7 +2170,7 @@ func openAICacheReadKnownFromUsage(value gjson.Result) bool {
 			!math.IsInf(field.Num, 0) && math.Trunc(field.Num) == field.Num
 	}
 	// Match billing's canonical-field priority, including explicit zero.
-	for _, path := range []string{"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"} {
+	for _, path := range []string{"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens", "input_token_details.cached_tokens"} {
 		if field := value.Get(path); field.Exists() {
 			return valid(field)
 		}
@@ -2153,6 +2197,7 @@ func openAICacheReadTokensFromUsage(value gjson.Result) int {
 	for _, nested := range []gjson.Result{
 		value.Get("input_tokens_details.cached_tokens"),
 		value.Get("prompt_tokens_details.cached_tokens"),
+		value.Get("input_token_details.cached_tokens"),
 	} {
 		if nested.Exists() {
 			return max(int(nested.Int()), 0)

@@ -169,6 +169,12 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 		return video, ""
 	}
 	catalog := s.pricingService.GetIdentifiedModelPricing(name)
+	if catalog != nil && catalog.operatorRule != nil {
+		if catalog.operatorRule.tariff.Mode == "expression" {
+			return nil, ""
+		}
+		return catalogDisplayCard(catalog), ""
+	}
 	if image := s.plazaImageDefault(name, catalog); image != nil {
 		return image, ""
 	}
@@ -215,4 +221,33 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 		return card, schedule.Basis
 	}
 	return card, ""
+}
+
+// Catalog expressions are private. The public mode indicates a variable
+// amount, with no fabricated per-token rate or formula in the response.
+func catalogDisplayCard(p *LiteLLMModelPricing) *ChannelModelPricing {
+	if p == nil || p.operatorRule == nil || p.operatorRule.err != nil {
+		return nil
+	}
+	t := p.operatorRule.tariff
+	if t.Mode == "per_request" {
+		return &ChannelModelPricing{BillingMode: BillingModePerRequest, PerRequestPrice: t.PerRequest}
+	}
+	if t.Mode == "expression" {
+		return &ChannelModelPricing{BillingMode: BillingModeToken}
+	}
+	rate := func(opt *float64, fallback float64) *float64 {
+		if opt != nil {
+			fallback = *opt / 1e6
+		}
+		return &fallback
+	}
+	return &ChannelModelPricing{
+		BillingMode: BillingModeToken,
+		InputPrice:  rate(nil, p.InputCostPerToken), OutputPrice: rate(nil, p.OutputCostPerToken),
+		CacheReadPrice: rate(nil, p.CacheReadInputTokenCost), CacheWritePrice: rate(t.Write5m, p.CacheCreationInputTokenCost),
+		CacheWrite1hPrice:  rate(t.Write1h, p.CacheCreationInputTokenCost),
+		CacheWrite12hPrice: rate(t.Write12h, p.CacheCreationInputTokenCost),
+		ImageInputPrice:    rate(t.ImageInput, p.InputCostPerToken), ImageOutputPrice: rate(t.ImageOutput, p.OutputCostPerToken),
+	}
 }

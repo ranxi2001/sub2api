@@ -1595,8 +1595,16 @@ func addOpenAIUsage(dst *OpenAIUsage, usage OpenAIUsage) {
 	if dst == nil {
 		return
 	}
+	priorAudioKnown := dst.audioCacheReadTokensPresent || (dst.AudioInputTokens == 0 && dst.AudioCacheReadTokens == 0)
+	incomingAudioKnown := usage.audioCacheReadTokensPresent || (usage.AudioInputTokens == 0 && usage.AudioCacheReadTokens == 0)
+	dst.audioCacheReadTokensPresent = priorAudioKnown && incomingAudioKnown && (dst.AudioInputTokens > 0 || dst.AudioCacheReadTokens > 0 || usage.AudioInputTokens > 0 || usage.AudioCacheReadTokens > 0)
+	dst.audioInputTokensPresent = dst.audioInputTokensPresent || usage.audioInputTokensPresent
+	dst.audioOutputTokensPresent = dst.audioOutputTokensPresent || usage.audioOutputTokensPresent
 	dst.InputTokens += usage.InputTokens
 	dst.ImageInputTokens += usage.ImageInputTokens
+	dst.AudioInputTokens += usage.AudioInputTokens
+	dst.AudioCacheReadTokens += usage.AudioCacheReadTokens
+	dst.AudioOutputTokens += usage.AudioOutputTokens
 	dst.OutputTokens += usage.OutputTokens
 	dst.CacheCreationInputTokens += usage.CacheCreationInputTokens
 	dst.CacheReadInputTokens += usage.CacheReadInputTokens

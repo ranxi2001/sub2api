@@ -66,6 +66,31 @@ function render(groups: ModelPlazaGroup[], locale = 'zh') {
 
 const compact = (text: string) => text.replace(/\s+/g, '')
 
+describe('Catalog profile and tariff visibility', () => {
+  it('shows profiles and rule pricing, filters hidden models and keeps per-request prices', async () => {
+    const expression = { ...model('expression-model'), tariff_mode:'expression' as const, profile:{display_name:'Friendly model',description:'A useful model',tags:['vision'],endpoints:['/v1/responses'],status:'preview' as const}, tariff:{expression:'SECRET_FORMULA'} }
+    const hidden = { ...model('hidden-model'), profile:{status:'hidden' as const} }
+    const fixed = { ...model('fixed-model', 'per_request'), tariff_mode:'per_request' as const }
+    const entries = buildCatalog([group(1, [expression, hidden, fixed])])
+    expect(entries.map(entry => entry.name)).toEqual(['expression-model', 'fixed-model'])
+    expect(summarizeOffer(entries[0].offers[0], 1_000_000)).toEqual([])
+    expect(summarizeOffer(entries[1].offers[0], 1_000_000)[0].lines.length).toBeGreaterThan(0)
+    const wrapper = render([group(1, [expression, hidden, fixed])], 'en')
+    const cards = wrapper.findAll('[data-model-card]')
+    const card = cards.find(item => item.text().includes('Friendly model'))!
+    expect(card.text()).toContain('A useful model')
+    expect(card.text()).toContain('vision')
+    expect(card.text()).toContain('Priced according to rules')
+    expect(card.find('.catalog-period').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('hidden-model')
+    expect(wrapper.text()).not.toContain('SECRET_FORMULA')
+    await card.get('button[aria-label^="View group prices"]').trigger('click')
+    expect(wrapper.text()).toContain('/v1/responses')
+    expect(wrapper.text()).toContain('Priced according to rules')
+    expect(wrapper.text()).not.toContain('SECRET_FORMULA')
+  })
+})
+
 describe('Model Plaza group performance', () => {
   const pricesTab = '[role="tab"][data-plaza-tab="prices"]'
   const statusTab = '[role="tab"][data-plaza-tab="status"]'

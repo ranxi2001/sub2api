@@ -97,6 +97,7 @@ type BillingCache interface {
 
 // ModelPricing 模型价格配置（per-token价格，与LiteLLM格式一致）
 type ModelPricing struct {
+	operatorRule                       *catalogRule
 	domesticLedgerModel                string
 	UltrafastMultiplier                float64
 	InputPricePerToken                 float64 // 每token输入价格 (USD)
@@ -196,6 +197,9 @@ func pricingWithPriorityMultiplier(base *ModelPricing, multiplier float64) *Mode
 
 // UsageTokens 使用的token数量
 type UsageTokens struct {
+	AudioInputTokens       int // Uncached audio, included in InputTokens.
+	AudioCacheReadTokens   int // Included in CacheReadTokens.
+	AudioOutputTokens      int // Included in OutputTokens.
 	InputTokens            int
 	ImageInputTokens       int
 	ImageCacheReadTokens   int
@@ -1698,7 +1702,7 @@ func (s *BillingService) HasIdentifiedPositiveTokenPricing(model string) bool {
 	}
 	if s.pricingService != nil {
 		if pricing := s.pricingService.GetIdentifiedModelPricing(model); pricing != nil && !pricing.TokenPricingAbsent {
-			return pricing.InputCostPerToken > 0 || pricing.OutputCostPerToken > 0
+			return pricing.operatorRule != nil && pricing.operatorRule.err == nil || pricing.InputCostPerToken > 0 || pricing.OutputCostPerToken > 0
 		}
 	}
 	pricing, ok := s.fallbackPrices[model]
@@ -1715,8 +1719,13 @@ func (s *BillingService) GetModelPricing(model string) (*ModelPricing, error) {
 // 均未命中返回 0。
 func (s *BillingService) CacheStoragePricePerTokenHour(model string) float64 {
 	if s != nil && s.pricingService != nil {
-		if pricing := s.pricingService.GetIdentifiedModelPricing(model); pricing != nil && pricing.CacheStorageCostPerTokenPerHour > 0 {
-			return pricing.CacheStorageCostPerTokenPerHour
+		if pricing := s.pricingService.GetIdentifiedModelPricing(model); pricing != nil {
+			if rule := pricing.operatorRule; rule != nil && rule.err == nil && rule.tariff.Storage != nil {
+				return *rule.tariff.Storage / 1e6
+			}
+			if pricing.CacheStorageCostPerTokenPerHour > 0 {
+				return pricing.CacheStorageCostPerTokenPerHour
+			}
 		}
 	}
 	return builtinGeminiCacheStoragePrice(model)
@@ -1743,7 +1752,7 @@ func (s *BillingService) getModelPricingAt(model string, pricingAt time.Time) (*
 			return pricing, nil
 		}
 		retry, retryErr := s.getModelPricingAtOnce(stripped, pricingAt, true)
-		if retryErr == nil && (retry.InputPricePerToken > 0 || retry.OutputPricePerToken > 0) {
+		if retryErr == nil && (retry.operatorRule != nil || retry.InputPricePerToken > 0 || retry.OutputPricePerToken > 0) {
 			return retry, nil
 		}
 		if pricing, err := s.getModelPricingAtOnce(model, pricingAt, false); err == nil {
@@ -1786,6 +1795,7 @@ func (s *BillingService) getModelPricingAtOnce(model string, pricingAt time.Time
 			price1h := litellmPricing.CacheCreationInputTokenCostAbove1hr
 			enableBreakdown := price1h > 0 && price1h > price5m
 			return s.applyModelSpecificPricingPolicyEx(model, &ModelPricing{
+				operatorRule:                       litellmPricing.operatorRule,
 				domesticLedgerModel:                litellmPricing.domesticLedgerModel,
 				priceOverrides:                     litellmPricing.priceOverrides,
 				InputPricePerToken:                 litellmPricing.InputCostPerToken,
@@ -1868,6 +1878,11 @@ func applyChannelTokenPriceOverrides(pricing *ModelPricing, channelPricing *Chan
 	if pricing == nil || channelPricing == nil {
 		return
 	}
+	// An explicit channel or group card owns the bill. Multiplier-only
+	// rules still compose with the administrator's global tariff.
+	if pricing.operatorRule != nil && channelModelPricingHasExplicitRate(channelPricing) {
+		pricing.operatorRule = nil
+	}
 	if channelPricing.InputPrice != nil {
 		priority := channelTierOverridePrice(pricing.InputPricePerToken, pricing.InputPricePerTokenPriority, *channelPricing.InputPrice)
 		pricing.InputPricePerToken = *channelPricing.InputPrice
@@ -1943,7 +1958,10 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 		if err != nil {
 			return nil, err
 		}
-		breakdown := s.computeTokenBreakdown(pricing, input.Tokens, input.RateMultiplier, input.ServiceTier, applyLongContextBilling && !input.DisableModelLongContextPricing)
+		breakdown, err := s.priceUsage(pricing, input, applyLongContextBilling && !input.DisableModelLongContextPricing)
+		if err != nil {
+			return nil, err
+		}
 		applyCostBreakdownMultiplier(breakdown, reasoningEffortBillingMultiplier(input.ReasoningEffort, pricing.ReasoningEffortMultipliers))
 		return breakdown, nil
 	}
@@ -1974,7 +1992,7 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 	default: // BillingModeToken
 		breakdown, err = s.calculateTokenCost(resolved, input)
 	}
-	if err == nil && breakdown != nil {
+	if err == nil && breakdown != nil && breakdown.BillingMode == "" {
 		breakdown.BillingMode = string(resolved.Mode)
 		if breakdown.BillingMode == "" {
 			breakdown.BillingMode = string(BillingModeToken)
@@ -2037,7 +2055,10 @@ func (s *BillingService) calculateTokenCost(resolved *ResolvedPricing, input Cos
 	// 官方长上下文阶梯仅在无区间定价时应用（区间定价已包含上下文分层）。
 	applyLongCtx := len(resolved.Intervals) == 0 && contextTierPricingEnabled && !input.DisableModelLongContextPricing
 
-	breakdown := s.computeTokenBreakdown(pricing, input.Tokens, input.RateMultiplier, input.ServiceTier, applyLongCtx)
+	breakdown, err := s.priceUsage(pricing, input, applyLongCtx)
+	if err != nil {
+		return nil, err
+	}
 	applyCostBreakdownMultiplier(breakdown, resolvedChannelTimeMultiplier(resolved, input.PricingAt))
 	applyCostBreakdownMultiplier(breakdown, reasoningEffortBillingMultiplier(input.ReasoningEffort, pricing.ReasoningEffortMultipliers))
 	return breakdown, nil
@@ -2306,7 +2327,7 @@ func (s *BillingService) calculateCostInternalWithPolicy(
 		return nil, err
 	}
 
-	return s.computeTokenBreakdown(pricing, tokens, rateMultiplier, serviceTier, longContextBillingEnabled), nil
+	return s.priceUsage(pricing, CostInput{Tokens: tokens, RateMultiplier: rateMultiplier, ServiceTier: serviceTier}, longContextBillingEnabled)
 }
 
 // applyModelSpecificPricingPolicy 对目录数据做模型特定修正：DeepSeek 官方价

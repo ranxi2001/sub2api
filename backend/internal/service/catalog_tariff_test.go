@@ -1,0 +1,225 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"math"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	_ "github.com/lib/pq"
+	"github.com/stretchr/testify/require"
+)
+
+func catalogUSD(n float64) *float64 { return &n }
+func testCatalogEdit(tariff *CatalogTariff) CatalogEdit {
+	return CatalogEdit{Model: "sample-chat", Provider: "example", Input: catalogUSD(1), Output: catalogUSD(2), Read: catalogUSD(0.1), Write: catalogUSD(3), Tariff: tariff}
+}
+func catalogBilling(t *testing.T, edit CatalogEdit) (*PricingService, *BillingService) {
+	t.Helper()
+	card, err := manualCatalogCard(catalogCard{}, edit)
+	require.NoError(t, err)
+	raw, err := json.Marshal(catalogCards{edit.Model: card})
+	require.NoError(t, err)
+	var persisted catalogCards
+	require.NoError(t, json.Unmarshal(raw, &persisted))
+	svc := NewPricingService(nil, nil)
+	svc.installPriceCatalog(&catalogState{Revision: 1, Active: catalogLayers{Base: catalogCards{}}, Manual: persisted})
+	return svc, NewBillingService(nil, svc)
+}
+
+func TestCatalogTariffBreakdownQuoteMatchesRuntime(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "token",
+		ImageInput: catalogUSD(7), ImageCached: catalogUSD(0), ImageOutput: catalogUSD(8),
+		AudioInput: catalogUSD(9), AudioCached: catalogUSD(2), AudioOutput: catalogUSD(10),
+		Write5m: catalogUSD(0), Write1h: catalogUSD(4), Write30m: catalogUSD(5), Write12h: catalogUSD(6), Storage: catalogUSD(0.25)})
+	_, s := catalogBilling(t, edit)
+	quote, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit, Usage: map[string]int64{
+		"p": 70, "c": 15, "img": 20, "ic": 10, "io": 5, "ai": 10, "ac": 20, "ao": 10, "cr": 10,
+		"cc": 10, "cc5m": 1, "cc1h": 2, "cc30m": 3, "cc12h": 4}})
+	require.NoError(t, err)
+	usages := UsageTokens{InputTokens: 100, OutputTokens: 30, CacheReadTokens: 40, ImageInputTokens: 20, ImageCacheReadTokens: 10, ImageOutputTokens: 5, AudioInputTokens: 10, AudioCacheReadTokens: 20, AudioOutputTokens: 10, CacheCreationTokens: 20, CacheCreation5mTokens: 1, CacheCreation1hTokens: 2, CacheCreation30mTokens: 3, CacheCreation12hTokens: 4}
+	want := (70 + 30 + 140 + 40 + 90 + 40 + 100 + 1 + 30 + 8 + 15 + 24) / 1e6
+	require.InDelta(t, want, quote.Amount, 1e-12)
+	require.InDelta(t, want, quote.Base, 1e-12)
+	for _, r := range []*ModelPricingResolver{nil, NewModelPricingResolver(nil, s)} {
+		bd, err := s.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: edit.Model, Tokens: usages, RateMultiplier: 2, Resolver: r})
+		require.NoError(t, err)
+		require.InDelta(t, want*2, bd.ActualCost, 1e-12)
+		require.InDelta(t, 77e-6, bd.CacheCreationCost, 1e-12)
+		require.InDelta(t, 41e-6, bd.CacheReadCost, 1e-12)
+	}
+	bd, err := s.CalculateCost(edit.Model, usages, 1)
+	require.NoError(t, err)
+	require.InDelta(t, want, bd.TotalCost, 1e-12)
+	require.InDelta(t, 0.25e-6, s.CacheStoragePricePerTokenHour(edit.Model), 1e-12)
+}
+
+func TestCatalogTariffQuoteAndPeakTime(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "expression", Timezone: "Asia/Shanghai", Expression: "choose(weekday >= 1 && weekday <= 5 && (hour < 8 || hour >= 23), base * 0.5, max(0.1, base))"})
+	edit.Model = "deepseek-v4-pro"
+	_, s := catalogBilling(t, edit)
+	r := NewModelPricingResolver(nil, s)
+	for _, tt := range []struct {
+		at     string
+		amount float64
+	}{
+		{"2026-01-04T23:59:00Z", 0.5}, // Monday 07:59 in Shanghai
+		{"2026-01-05T00:00:00Z", 1},
+		{"2026-01-10T15:15:00Z", 1},
+	} {
+		at, err := time.Parse(time.RFC3339, tt.at)
+		require.NoError(t, err)
+		quote, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit, Usage: map[string]int64{"p": 1e6}, At: at})
+		require.NoError(t, err)
+		require.Equal(t, tt.amount, quote.Amount)
+		result, err := s.CalculateCostUnified(CostInput{Model: edit.Model, Resolver: r, PricingAt: at, RateMultiplier: 2, Tokens: UsageTokens{InputTokens: 1e6}})
+		require.NoError(t, err)
+		require.Equal(t, 2*tt.amount, result.ActualCost)
+	}
+}
+
+func TestCatalogTariffFixedAndOverrides(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "per_request", PerRequest: catalogUSD(2.5)})
+	edit.Input, edit.Output = catalogUSD(0), catalogUSD(0)
+	_, s := catalogBilling(t, edit)
+	require.True(t, s.HasIdentifiedPositiveTokenPricing(edit.Model))
+	r := NewModelPricingResolver(nil, s)
+	input := CostInput{Ctx: context.Background(), Model: edit.Model, Resolver: r, RateMultiplier: 0.25, RequestCount: 3, Tokens: UsageTokens{InputTokens: 1e6}}
+	bd, err := s.CalculateCostUnified(input)
+	require.NoError(t, err)
+	require.Equal(t, "per_request", bd.BillingMode)
+	require.Equal(t, 7.5, bd.TotalCost)
+	require.Equal(t, 1.875, bd.ActualCost)
+	input.Group = &Group{ModelPricing: []ChannelModelPricing{{Models: []string{edit.Model}, InputPrice: catalogUSD(4e-6)}}}
+	bd, err = s.CalculateCostUnified(input)
+	require.NoError(t, err)
+	require.Equal(t, "token", bd.BillingMode)
+	require.Equal(t, 1.0, bd.ActualCost)
+	input.Group = nil
+	input.Resolved = r.resolveConfiguredPricing(&ChannelModelPricing{InputPrice: catalogUSD(5e-6)}, edit.Model, PricingSourceChannel)
+	bd, err = s.CalculateCostUnified(input)
+	require.NoError(t, err)
+	require.Equal(t, 5.0, bd.TotalCost)
+	quote, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit})
+	require.NoError(t, err)
+	require.Equal(t, 2.5, quote.Amount)
+}
+
+func TestCatalogExpressionRestricted(t *testing.T) {
+	for _, expression := range []string{"", "unknown", "true", "p[1]", "os.Exit(0)", "float64(0)", "1/0", "base/p", "1/1e-30", "//x\n1", "p<<1", "choose(hour>8, base, leak)", "base;0", "len(\"test\")", "1e999", strings.Repeat("(1+", 30) + "1" + strings.Repeat(")", 30), strings.Repeat("1+", 600) + "1"} {
+		_, err := compileCatalogExpression(expression)
+		require.Error(t, err, expression)
+	}
+	for _, v := range []float64{-1, math.NaN(), math.Inf(1), 1e18} {
+		_, err := manualCatalogCard(catalogCard{}, testCatalogEdit(&CatalogTariff{Mode: "token", ImageInput: &v}))
+		require.Error(t, err)
+	}
+	for _, tariff := range []*CatalogTariff{{Mode: "script"}, {Mode: "token", Expression: "base"}, {Mode: "per_request"}, {Mode: "expression", Expression: "base", Timezone: "bad/zone"}, {Mode: "expression", Expression: "base", Timezone: "Local"}} {
+		_, err := manualCatalogCard(catalogCard{}, testCatalogEdit(tariff))
+		require.Error(t, err)
+	}
+	for _, q := range []map[string]int64{{"unknown": 0}, {"p": -1}, {"p": 1e13}} {
+		_, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: testCatalogEdit(nil), Usage: q})
+		require.Error(t, err)
+	}
+	edit := testCatalogEdit(&CatalogTariff{Mode: "expression", Timezone: "UTC", Expression: "choose(p>2,-1,base)"})
+	_, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit, Usage: map[string]int64{"p": 3}})
+	require.Error(t, err)
+	_, billing := catalogBilling(t, edit)
+	_, err = billing.CalculateCost(edit.Model, UsageTokens{InputTokens: 3}, 1)
+	require.Error(t, err)
+}
+
+func TestCatalogTariffMediaClampAndFallback(t *testing.T) {
+	v := catalogUsage(UsageTokens{InputTokens: 8, ImageInputTokens: 5, AudioInputTokens: 8, CacheReadTokens: 10, AudioCacheReadTokens: 20, CacheCreationTokens: 7, CacheCreation1hTokens: 4, CacheCreation12hTokens: 8}, 0)
+	require.Equal(t, 0.0, v["p"])
+	require.Equal(t, 3.0, v["ai"])
+	require.Equal(t, 10.0, v["ac"])
+	require.Equal(t, 3.0, v["cc12h"])
+	require.Equal(t, 0.0, v["cc"])
+	v = catalogUsage(UsageTokens{CacheCreation5mTokens: 6, CacheCreation1hTokens: 12}, 1)
+	require.Equal(t, 6.0, v["cc5m"])
+	require.Equal(t, 12.0, v["cc1h"])
+	edit := testCatalogEdit(&CatalogTariff{Mode: "token"})
+	_, s := catalogBilling(t, edit)
+	bd, err := s.CalculateCost(edit.Model, UsageTokens{InputTokens: 100, AudioInputTokens: 90, OutputTokens: 50, ImageOutputTokens: 25, CacheCreationTokens: 30, CacheCreation1hTokens: 3, CacheReadTokens: 10, AudioCacheReadTokens: 1}, 1)
+	require.NoError(t, err)
+	require.InDelta(t, 291e-6, bd.ActualCost, 1e-12)
+}
+
+func TestCatalogProfileAndPlazaVisibility(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "per_request", PerRequest: catalogUSD(1.25)})
+	edit.Profile = &CatalogProfile{DisplayName: " Test ", Icon: "AA", Tags: []string{"Fast", "Fast"}, Status: "preview", Description: "info", Endpoints: []string{"/v1/responses"}}
+	svc, billing := catalogBilling(t, edit)
+	entry := svc.GetIdentifiedModelPricing(edit.Model)
+	require.Equal(t, "Test", entry.operatorProfile.DisplayName)
+	require.Len(t, entry.operatorProfile.Tags, 1)
+	require.Equal(t, edit.Tariff, snapshotCard(entry).Tariff)
+	p := NewModelPlazaService(nil, nil, svc, billing, nil, nil)
+	g := &Group{ID: 5, Platform: PlatformOpenAI}
+	accounts := []Account{plazaMappedAccount(42, PlatformOpenAI, edit.Model)}
+	list := p.pricedGroupModels(context.Background(), g, nil, accounts, nil, plazaDefaultPrices{})
+	require.Len(t, list, 1)
+	require.Equal(t, edit.Profile, list[0].Profile)
+	require.Equal(t, "example", list[0].Provider)
+	require.Equal(t, "per_request", list[0].TariffMode)
+	require.Equal(t, 1.25, *list[0].Pricing.PerRequestPrice)
+	entry.operatorProfile.Status = "hidden"
+	require.Empty(t, p.pricedGroupModels(context.Background(), g, nil, accounts, nil, plazaDefaultPrices{}))
+	for _, profile := range []*CatalogProfile{{Icon: "https://example.invalid/logo"}, {Icon: "<svg>"}, {Status: "admin"}, {Tags: []string{"a\nb"}}} {
+		require.Error(t, normalizeCatalogProfile(profile))
+	}
+}
+
+// Run only against an empty disposable database with migration 434.
+func TestCatalogTariffPostgres(t *testing.T) {
+	dsn := os.Getenv("SUB2API_CATALOG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("requires a disposable PostgreSQL database")
+	}
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	var empty bool
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT FROM pg_tables WHERE schemaname='public')").Scan(&empty))
+	require.True(t, empty, "refusing to use a non-empty database")
+	ddl, err := os.ReadFile("../../migrations/434_global_price_catalog.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(ddl))
+	require.NoError(t, err)
+	start := func() *PricingService {
+		s := NewPricingService(&config.Config{}, nil)
+		s.catalog.db = db
+		return s
+	}
+	svc := start()
+	edit := testCatalogEdit(&CatalogTariff{Mode: "expression", Timezone: "UTC", Expression: "base*2"})
+	edit.Profile = &CatalogProfile{Status: "preview", DisplayName: "Example"}
+	require.NoError(t, svc.EditPriceCatalog(ctx, 1, edit, NewBillingService(nil, svc)))
+	require.Error(t, svc.EditPriceCatalog(ctx, 1, edit, NewBillingService(nil, svc)))
+	other := start()
+	require.NoError(t, other.refreshPriceCatalog(ctx))
+	after := other.GetIdentifiedModelPricing(edit.Model)
+	require.NotNil(t, after)
+	require.Equal(t, edit.Profile.DisplayName, after.operatorProfile.DisplayName)
+	bill := NewBillingService(nil, other)
+	bd, err := bill.CalculateCost(edit.Model, UsageTokens{InputTokens: 1e6}, 1)
+	require.NoError(t, err)
+	require.Equal(t, 2.0, bd.ActualCost)
+	edit.Revision, edit.Profile, edit.Tariff = 1, nil, nil
+	require.NoError(t, other.EditPriceCatalog(ctx, 1, edit, bill))
+	require.NotNil(t, other.GetIdentifiedModelPricing(edit.Model).operatorRule)
+	edit.ClearProfile, edit.ClearTariff, edit.Revision = true, true, 2
+	require.NoError(t, other.EditPriceCatalog(ctx, 1, edit, bill))
+	require.Nil(t, other.GetIdentifiedModelPricing(edit.Model).operatorRule)
+	require.Nil(t, other.GetIdentifiedModelPricing(edit.Model).operatorProfile)
+	var audits int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM global_price_catalog_audit").Scan(&audits))
+	require.Equal(t, 3, audits)
+}

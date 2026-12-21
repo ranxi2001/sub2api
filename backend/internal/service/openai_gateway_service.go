@@ -236,6 +236,9 @@ type OpenAIUsage struct {
 	cacheReadMediaObserved      bool
 	InputTokens                 int `json:"input_tokens"`
 	ImageInputTokens            int `json:"image_input_tokens,omitempty"`
+	AudioInputTokens            int `json:"audio_input_tokens,omitempty"`
+	AudioCacheReadTokens        int `json:"audio_cache_read_tokens,omitempty"`
+	AudioOutputTokens           int `json:"audio_output_tokens,omitempty"`
 	ImageCacheReadTokens        int `json:"image_cache_read_tokens,omitempty"`
 	OutputTokens                int `json:"output_tokens"`
 	CacheCreation30mInputTokens int `json:"cache_creation_30m_input_tokens,omitempty"`
@@ -254,6 +257,9 @@ type OpenAIUsage struct {
 	BillingServiceTier    string `json:"-"`
 	HasBillingServiceTier bool   `json:"-"`
 
+	audioInputTokensPresent         bool
+	audioCacheReadTokensPresent     bool
+	audioOutputTokensPresent        bool
 	cacheCreationInputTokensPresent bool
 }
 

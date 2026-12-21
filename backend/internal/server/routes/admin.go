@@ -1137,6 +1137,7 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	catalog.GET("", h.Admin.Channel.PriceCatalog)
 	catalog.PUT("/source", h.Admin.Channel.ConfigurePriceCatalog)
 	catalog.PUT("/model", h.Admin.Channel.EditPriceCatalog)
+	catalog.POST("/quote", h.Admin.Channel.QuotePriceCatalog)
 	catalog.POST("/preview", h.Admin.Channel.CheckPriceCatalog)
 	catalog.POST("/apply", h.Admin.Channel.ApplyPriceCatalog)
 	channels := admin.Group("/channels")

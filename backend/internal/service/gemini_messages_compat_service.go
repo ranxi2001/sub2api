@@ -3387,6 +3387,29 @@ func extractGeminiUsage(data []byte) *ClaudeUsage {
 		})
 	}
 
+	// Gemini modality details are components of prompt/cache/candidate totals.
+	// Absence is unknown; do not infer the audio cache share from total hits.
+	imageInput, hasImageInput := geminiModalityTokens(usage.Get("promptTokensDetails"), "IMAGE")
+	imageCache, hasImageCache := geminiModalityTokens(usage.Get("cacheTokensDetails"), "IMAGE")
+	imageCache = min(imageCache, max(int(cached.Int()), 0))
+	if hasImageInput {
+		imageCache = min(imageCache, imageInput)
+	}
+	netImageInput := 0
+	if hasImageInput && (hasImageCache || cached.Type == gjson.Number && cached.Int() == 0) {
+		netImageInput = max(imageInput-imageCache, 0)
+	}
+	audioInput, hasInput := geminiModalityTokens(usage.Get("promptTokensDetails"), "AUDIO")
+	audioCache, hasCache := geminiModalityTokens(usage.Get("cacheTokensDetails"), "AUDIO")
+	audioOutput, _ := geminiModalityTokens(usage.Get("candidatesTokensDetails"), "AUDIO")
+	audioCache = min(audioCache, max(int(cached.Int()), 0))
+	if hasInput {
+		audioCache = min(audioCache, audioInput)
+	}
+	netAudioInput := 0
+	if hasInput && (hasCache || cached.Type == gjson.Number && cached.Int() == 0) {
+		netAudioInput = max(audioInput-audioCache, 0)
+	}
 	// A frame without usage counters must not replace usage already seen in the stream.
 	// Explicit zeroes are valid counters.
 	if prompt.Type == gjson.Null && cand.Type == gjson.Null && cached.Type == gjson.Null &&
@@ -3403,7 +3426,36 @@ func extractGeminiUsage(data []byte) *ClaudeUsage {
 		OutputTokens:         int(cand.Int() + thoughts.Int()),
 		CacheReadInputTokens: cacheReadTokens,
 		ImageOutputTokens:    int(imageTokens.Int()),
+		ImageInputTokens:     min(netImageInput, max(int(prompt.Int())-cacheReadTokens, 0)),
+		ImageCacheReadTokens: imageCache,
+		AudioInputTokens:     min(netAudioInput, max(int(prompt.Int())-cacheReadTokens, 0)),
+		AudioCacheReadTokens: audioCache,
+		AudioOutputTokens:    min(audioOutput, max(int(cand.Int()+thoughts.Int()), 0)),
 	}
+}
+
+func geminiModalityTokens(details gjson.Result, modality string) (int, bool) {
+	if !details.IsArray() {
+		return 0, false
+	}
+	total, found := 0, false
+	details.ForEach(func(_, entry gjson.Result) bool {
+		if !strings.EqualFold(entry.Get("modality").String(), modality) {
+			return true
+		}
+		n := entry.Get("tokenCount")
+		if n.Type != gjson.Number || n.Num < 0 || n.Num >= float64(int(^uint(0)>>1)) || math.IsNaN(n.Num) || math.IsInf(n.Num, 0) || math.Trunc(n.Num) != n.Num {
+			return true
+		}
+		value := int(n.Int())
+		if value > int(^uint(0)>>1)-total {
+			return true
+		}
+		total += value
+		found = true
+		return true
+	})
+	return total, found
 }
 
 func asInt(v any) (int, bool) {

@@ -22,6 +22,8 @@ import (
 
 // Keep presence and policy flags when an approved snapshot crosses a restart or gateway.
 type catalogCard struct {
+	Profile *CatalogProfile `json:"profile,omitempty"`
+	Tariff  *CatalogTariff  `json:"tariff,omitempty"`
 	LiteLLMModelPricing
 	Source         string `json:"source"`
 	ImageOnly      bool   `json:"image_only,omitempty"`
@@ -40,6 +42,11 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 	}
 	c := catalogCard{LiteLLMModelPricing: *p, Source: source, ImageOnly: p.TokenPricingAbsent, ExplicitWrite: p.CacheCreationInputTokenCostExplicit, Domestic: p.domesticLedgerModel, OverrideInput: p.priceOverrides.input, OverrideOutput: p.priceOverrides.output, OverrideRead: p.priceOverrides.cacheRead, Managed: p.managedTokenRates}
 	// Only the exported representation participates in comparisons and persistence.
+	c.Profile = p.operatorProfile
+	if p.operatorRule != nil {
+		c.Tariff = p.operatorRule.tariff
+	}
+	c.operatorRule, c.operatorProfile = nil, nil
 	c.catalogSource = ""
 	c.managedTokenRates = false
 	c.domesticLedgerModel = ""
@@ -51,6 +58,13 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 func (c catalogCard) price() *LiteLLMModelPricing {
 	p := c.LiteLLMModelPricing
 	p.catalogSource = c.Source
+	// A remote catalog can supply prices, never executable rules or presentation metadata.
+	if c.Source == "manual" {
+		p.operatorProfile = c.Profile
+		if c.Tariff != nil {
+			p.operatorRule = c.Tariff.compile()
+		}
+	}
 	p.TokenPricingAbsent = c.ImageOnly
 	p.CacheCreationInputTokenCostExplicit = c.ExplicitWrite
 	p.domesticLedgerModel = c.Domestic
@@ -385,14 +399,18 @@ func catalogFetchReason(err error) string {
 }
 
 type CatalogEdit struct {
-	Revision int64    `json:"revision"`
-	Model    string   `json:"model"`
-	Provider string   `json:"provider"`
-	Input    *float64 `json:"input"`
-	Output   *float64 `json:"output"`
-	Read     *float64 `json:"read"`
-	Write    *float64 `json:"write"`
-	Reset    bool     `json:"reset"`
+	Profile      *CatalogProfile `json:"profile"`
+	Tariff       *CatalogTariff  `json:"tariff"`
+	ClearProfile bool            `json:"clear_profile"`
+	ClearTariff  bool            `json:"clear_tariff"`
+	Revision     int64           `json:"revision"`
+	Model        string          `json:"model"`
+	Provider     string          `json:"provider"`
+	Input        *float64        `json:"input"`
+	Output       *float64        `json:"output"`
+	Read         *float64        `json:"read"`
+	Write        *float64        `json:"write"`
+	Reset        bool            `json:"reset"`
 }
 
 func (s *PricingService) EditPriceCatalog(ctx context.Context, actor int64, edit CatalogEdit, billing *BillingService) error {
@@ -415,29 +433,12 @@ func (s *PricingService) EditPriceCatalog(ctx context.Context, actor int64, edit
 		}
 		delete(st.Manual, name)
 	} else {
-		for _, v := range []*float64{edit.Input, edit.Output, edit.Read, edit.Write} {
-			if v == nil || *v < 0 || *v > 1e9 {
-				return invalidCatalog("Enter a non-negative price for each field (per million tokens).")
-			}
+		c, err := manualCatalogCard(before, edit)
+		if err != nil {
+			return err
 		}
-		if *edit.Input == 0 && *edit.Output == 0 {
-			return invalidCatalog("At least one token rate must be positive.")
-		}
-		c := before
-		c.Source = "manual"
-		c.Managed = true
-		c.ImageOnly = false
-		c.OverrideInput = true
-		c.OverrideOutput = true
-		c.OverrideRead = true
-		c.ExplicitWrite = true
-		c.InputCostPerToken = *edit.Input / 1e6
-		c.OutputCostPerToken = *edit.Output / 1e6
-		c.CacheReadInputTokenCost = *edit.Read / 1e6
-		c.CacheCreationInputTokenCost = *edit.Write / 1e6
-		c.LiteLLMProvider = strings.TrimSpace(edit.Provider)
-		if c.Mode == "" {
-			c.Mode = "chat"
+		if st.Manual == nil {
+			st.Manual = make(catalogCards)
 		}
 		st.Manual[name] = c
 	}

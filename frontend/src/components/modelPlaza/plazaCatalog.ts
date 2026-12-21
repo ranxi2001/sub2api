@@ -21,6 +21,7 @@ export function buildCatalog(groups: ModelPlazaGroup[]): CatalogEntry[] {
   const entries = new Map<string, CatalogEntry>()
   for (const group of groups) {
     for (const model of group.models) {
+      if (model.profile?.status === 'hidden') continue
       const { name, platform } = model
       const key = JSON.stringify([platform, name])
       let entry = entries.get(key)
@@ -39,6 +40,7 @@ export const billingLabels = {
   image: 'modelPlaza.table.perImage',
   video: 'modelPlaza.table.perSecond',
   per_request: 'modelPlaza.table.perRequest',
+  expression: 'modelPlaza.catalog.rulePricing',
   unknown: 'modelPlaza.detail.noPricing'
 }
 
@@ -60,7 +62,8 @@ export function catalogCacheWrites(platform: string, pricing: PlazaModel['pricin
   return writes.length ? writes : [{ duration: '', price: null }]
 }
 
-export function offerMode({ model }: PlazaOffer): BillingMode | 'unknown' {
+export function offerMode({ model }: PlazaOffer): BillingMode | 'expression' | 'unknown' {
+  if (model.tariff_mode === 'expression') return 'expression'
   const mode = model.pricing?.billing_mode
   return mode === 'token' || mode === 'image' || mode === 'video' || mode === 'per_request' ? mode : 'unknown'
 }
@@ -115,7 +118,7 @@ export interface CatalogPrice {
 export function summarizeOffer(
   offer: PlazaOffer, scale: number, display?: PlazaPriceDisplay, tierIndex = 0, period?: PlazaTimePricingPeriod
 ): CatalogPrice[] {
-  if (offerMode(offer) === 'unknown') return []
+  if (offerMode(offer) === 'unknown' || offerMode(offer) === 'expression') return []
   return summarizePricing(offer.model, offerRate(offer) * (period?.multiplier ?? 1), scale, display, tierIndex)
 }
 
@@ -124,7 +127,7 @@ export function summarizePricing(
   model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay, tierIndex = 0
 ): CatalogPrice[] {
   const { pricing } = model
-  if (!pricing) return []
+  if (!pricing || model.tariff_mode === 'expression') return []
   const unit = pricing.billing_mode === 'token' ? scale : 1
   const line = (price: number | null | undefined, qualifier?: string) =>
     price == null || !Number.isFinite(price) ? [] : [{
