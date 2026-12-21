@@ -61,6 +61,7 @@ func modelTraceEnvironmentForAccount(account *Account, model string) (modelTrace
 		if account.IsExcelOAuth() || account.IsExcelBPSEnabled() || account.IsPrismBrowserEnabledForModel(model) || account.IsOpenAIAgentIdentity() || isOpenAIImageModel(account.GetMappedModel(model)) {
 			return unsupported()
 		}
+		account = openAIAccountForModelProtocol(account, model)
 		environment.Protocol = "responses"
 		if account.IsOAuth() {
 			environment.SystemPrompt = "required_responses_instructions"

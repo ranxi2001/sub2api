@@ -230,8 +230,9 @@ const (
 
 // ConcurrencyService 管理账号和用户的并发限制。
 type ConcurrencyService struct {
-	cache             ConcurrencyCache
-	performancePauses PerformancePauseReader
+	cache                ConcurrencyCache
+	upstreamPoolAccounts UpstreamPoolAccountReader
+	performancePauses    PerformancePauseReader
 
 	accountLoadCacheTTL atomic.Int64
 	accountLoadCacheMu  sync.RWMutex
@@ -424,6 +425,11 @@ func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID i
 			}
 		}
 	}
+	// Runtime checks above must not hold a second database connection.
+	return s.acquireAfterRuntimeChecks(ctx, accountID, maxConcurrency)
+}
+
+func (s *ConcurrencyService) acquireIndependentAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {
 	if maxConcurrency <= 0 {
 		return &AcquireResult{
 			Acquired:    true,

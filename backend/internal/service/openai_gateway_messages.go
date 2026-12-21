@@ -73,7 +73,7 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
-	account = latest
+	account = openAIAccountForModelProtocol(latest, gjson.GetBytes(body, "model").String())
 	body = normalizeQwenRequestEffort(account, body, defaultMappedModel, "output_config.effort")
 	proxyCtx, releaseProxy, proxyErr := s.beginOpenAIRequestProxy(ctx, c, account)
 	if proxyErr != nil {
