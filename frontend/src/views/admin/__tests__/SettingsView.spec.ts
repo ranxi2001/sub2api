@@ -1155,8 +1155,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await tabBadge("gateway").trigger("click");
     await flushPromises();
 
-    // The five gateway notices each occupy their own place in tab flow.
-    for (let remaining = 4; remaining > 0; remaining--) {
+    // Each of the six gateway notices occupies its own place in tab flow.
+    for (let remaining = 5; remaining > 0; remaining--) {
       expect(tabBadge("gateway").exists()).toBe(true);
       await tabBadge("gateway").trigger("click");
       await flushPromises();
@@ -2891,9 +2891,15 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(payload.grok_video_source_url_enabled).toBe(false);
   });
 
-  it.each([0, 1])("persists the 409 Beta notice dismissal from entry %s without dismissing other features", async (index) => {
-    const old = NEW_FEATURE_NOTICES.protocolFeatureSwitches;
-    const notice = NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory;
+  it.each([
+    [NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory, 0],
+    [NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory, 1],
+    [NEW_FEATURE_NOTICES.openaiSameUserContinuation, 0],
+    [NEW_FEATURE_NOTICES.openaiSameUserContinuation, 1],
+  ] as const)("persists %s dismissal from entry %s without dismissing other features", async (notice, index) => {
+    const old = notice === NEW_FEATURE_NOTICES.openaiSameUserContinuation
+      ? NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory
+      : NEW_FEATURE_NOTICES.protocolFeatureSwitches;
     localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([old]));
     const wrapper = mountView();
     await flushPromises();
@@ -2914,6 +2920,45 @@ describe("admin SettingsView payment visible method controls", () => {
       .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'))).toHaveLength(0);
     const later = mount(NewFeatureBadge, { props: { noticeId: 'fixture-next-409-beta-notice', userId: 41 }, global: { plugins: [createPinia()] } });
     expect(later.find('[data-testid="new-feature-badge"]').exists()).toBe(true);
+  });
+
+  it("defaults same-user continuation off and saves only an explicit opt-in with 409 recovery", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="openai-same-user-continuation-toggle"]');
+    expect(toggle.element.checked).toBe(false);
+    expect(toggle.element.disabled).toBe(true);
+    await wrapper.get('[data-testid="openai-409-omit-encrypted-history-toggle"]').setValue(true);
+    expect(toggle.element.disabled).toBe(false);
+    expect(toggle.element.checked).toBe(false);
+    await toggle.setValue(true);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings.mock.calls.at(-1)?.[0]).toMatchObject({
+      openai_same_user_continuation_enabled: true,
+      openai_409_omit_encrypted_history_enabled: true,
+    });
+  });
+
+  it("loads same-user continuation and allows disabling it independently", async () => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      openai_409_omit_encrypted_history_enabled: true,
+      openai_same_user_continuation_enabled: true,
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="openai-same-user-continuation-toggle"]');
+    expect(toggle.element.checked).toBe(true);
+    await toggle.setValue(false);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings.mock.calls.at(-1)?.[0]).toMatchObject({
+      openai_same_user_continuation_enabled: false,
+      openai_409_omit_encrypted_history_enabled: true,
+    });
   });
 
   it("loads and saves the 409 encrypted history omission Beta", async () => {

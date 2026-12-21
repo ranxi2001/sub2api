@@ -33,18 +33,22 @@ func TestHTTPDiscoveryHistory(t *testing.T) {
 		"unpaired", "reissued", "changed_before_send", "failed_receipt", "different_catalog", "ws",
 		"beta_off", "function_only", "previous_response", "conversation", "expired", "other_tool",
 		"nonstream", "rebuild_search", "terminal_excludes", "account_conflict",
+		"switch_key", "switch_group", "switch_both",
 	} {
 		t.Run(tc, func(t *testing.T) {
 			makeBody := func(items ...string) []byte {
 				return []byte(fmt.Sprintf(`{"model":"fixture-model","stream":%t,"input":[%s]}`, tc != "nonstream", strings.Join(items, ",")))
 			}
 			settings := &codexPolicyMigrationRepoStub{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}
+			if strings.HasPrefix(tc, "switch_") {
+				settings.values[SettingKeyOpenAISameUserContinuationEnabled] = "true"
+			}
 			s := &OpenAIGatewayService{cfg: &config.Config{}, settingService: NewSettingService(settings, nil)}
 			c, _ := newTurnStateTestContext(t, 715, session)
 			c.Request.Method = http.MethodPost
 			c.Request.URL.Path = "/v1/responses"
 			setScope := func(user, key, group int64) {
-				c.Set("api_key", &APIKey{ID: key, GroupID: &group})
+				c.Set("api_key", &APIKey{ID: key, UserID: user, GroupID: &group})
 				SetOpenAIHTTPResponseOwner(c, user, key)
 			}
 			setScope(715, 715, 715)
@@ -99,11 +103,13 @@ func TestHTTPDiscoveryHistory(t *testing.T) {
 			body := makeBody(task, opaque, call, result)
 			currentSession, currentModel := session, model
 			switch tc {
-			case "different_key":
+			case "switch_both":
+				setScope(715, 716, 716)
+			case "different_key", "switch_key":
 				setScope(715, 716, 715)
 			case "different_user":
 				setScope(716, 715, 715)
-			case "different_group":
+			case "different_group", "switch_group":
 				setScope(715, 715, 716)
 			case "different_session":
 				currentSession += "-other"
@@ -151,7 +157,7 @@ func TestHTTPDiscoveryHistory(t *testing.T) {
 				require.False(t, changed)
 				require.Equal(t, body, clean)
 				return
-			case "completed", "nonstream", "rebuild_search", "different_catalog", "changed_before_send", "failed_receipt", "function_only":
+			case "switch_key", "switch_group", "switch_both", "completed", "nonstream", "rebuild_search", "different_catalog", "changed_before_send", "failed_receipt", "function_only":
 				require.NoError(t, err)
 				require.True(t, changed)
 			default:
