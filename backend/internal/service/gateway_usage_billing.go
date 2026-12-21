@@ -100,6 +100,11 @@ func (s *GatewayService) RecordCyberPolicyUsageLog(ctx context.Context, in Gatew
 	if s == nil || in.APIKey == nil || in.APIKey.User == nil || in.Account == nil || strings.TrimSpace(in.Model) == "" {
 		return
 	}
+	// A rejected stream can end before the provider emits any measured usage.
+	// The moderation event is recorded separately from billing.
+	if in.Stream && in.InputTokens <= 0 && in.OutputTokens <= 0 {
+		return
+	}
 	upstreamModel := strings.TrimSpace(in.UpstreamModel)
 	if upstreamModel == "" {
 		if mapped := strings.TrimSpace(in.ChannelMappedModel); mapped != "" {
