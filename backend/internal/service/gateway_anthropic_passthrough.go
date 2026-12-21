@@ -136,10 +136,10 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		return nil, errors.New("anthropic passthrough: empty response")
 	}
 	defer func() { _ = resp.Body.Close() }()
-	// 会话拒答封禁是确定性会话级拒绝：记录屏蔽并返回清晰错误，
-	// 不原样透传后让旧 session 反复打上游。
-	if s.interceptAnthropicRefusalSessionBlocked(ctx, c, account, resp, input.Body) {
-		return nil, ErrAnthropicRefusalSessionBlocked
+	if resp.StatusCode == http.StatusForbidden {
+		if err := s.interceptAnthropicPassthroughForbidden(ctx, c, account, resp, input.Body); err != nil {
+			return nil, err
+		}
 	}
 	if input.Parsed != nil && input.Parsed.OnUpstreamAccepted != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		input.Parsed.OnUpstreamAccepted()

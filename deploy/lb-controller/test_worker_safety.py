@@ -127,6 +127,16 @@ class EnvironmentTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '^unsupported_service_configuration$'):
             self.inspect()
 
+    def test_omitted_unset_forbidden_properties_are_accepted(self):
+        # systemd 255+ omits unset properties from `systemctl show` instead of
+        # printing them empty; absence must mean unset, not unsupported.
+        for name in ('ExecStartPre', 'ExecStartPost', 'ExecStop', 'ExecStopPost', 'ExecCondition',
+                     'PassEnvironment', 'UnsetEnvironment', 'PAMName', 'RootDirectory', 'RootImage',
+                     'BindPaths', 'BindReadOnlyPaths', 'TemporaryFileSystem', 'InaccessiblePaths',
+                     'ExtensionImages', 'ExtensionDirectories', 'MountImages'):
+            self.props.pop(name)
+        self.assertEqual(self.inspect()['DATABASE_HOST'], 'database-b')
+
     def test_inventory_paths_must_be_explicit_in_service(self):
         self.spec['config_path'] = '/other/config.yaml'
         with self.assertRaisesRegex(RuntimeError, '^service_config_paths_mismatch$'):

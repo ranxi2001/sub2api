@@ -119,6 +119,11 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 	}
 
 	plan := s.contextPricingBreakpoints(resolver, resolved, in.Model)
+	return probeContextSchedule(plan, resolved, probe)
+}
+
+// Both group quotes and identified global defaults use the same tier probes.
+func probeContextSchedule(plan contextBreakpointPlan, resolved *ResolvedPricing, probe func(UsageTokens) (*CostBreakdown, error)) (*ContextPricingSchedule, error) {
 	segments := buildContextSegments(plan.bounds)
 
 	tiers := make([]ContextPricingTier, 0, len(segments))

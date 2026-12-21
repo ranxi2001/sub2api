@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func plazaGroups() []service.PlazaGroup {
@@ -272,20 +273,102 @@ func (plazaVarySettingRepo) GetMultiple(context.Context, []string) (map[string]s
 	return map[string]string{service.SettingKeyModelPlazaEnabled: "true", "model_plaza_usd_to_cny_rate": "7.2"}, nil
 }
 
-type plazaVaryChannelRepo struct{ service.ChannelRepository }
+type plazaVaryChannelRepo struct {
+	service.ChannelRepository
+	channels []service.Channel
+}
 
-func (plazaVaryChannelRepo) ListAll(context.Context) ([]service.Channel, error) { return nil, nil }
+func (r plazaVaryChannelRepo) ListAll(context.Context) ([]service.Channel, error) {
+	return r.channels, nil
+}
 
-type plazaVaryGroupRepo struct{ service.GroupRepository }
+type plazaVaryGroupRepo struct {
+	service.GroupRepository
+	groups []service.Group
+}
 
-func (plazaVaryGroupRepo) ListActive(context.Context) ([]service.Group, error) { return nil, nil }
+func (r plazaVaryGroupRepo) ListActive(context.Context) ([]service.Group, error) {
+	return r.groups, nil
+}
+
+type plazaCatalogRepo struct{ service.AccountRepository }
+
+func (plazaCatalogRepo) ListSchedulableModelCatalogByGroupIDs(context.Context, []int64) (map[int64][]service.Account, error) {
+	// The second group is deliberately absent from this sparse snapshot.
+	return map[int64][]service.Account{10: {{
+		ID: 1, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey,
+		Schedulable: true, Status: service.StatusActive,
+		Credentials: map[string]any{"model_mapping": map[string]any{"claude-sonnet-4": "claude-sonnet-4", "account-only": "upstream"}},
+	}}}, nil
+}
+
+func TestModelPlazaHandler_ModePreservesOffersAndSelectsPriceDetails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{}
+	settings := &settingHandlerPublicRepoStub{values: map[string]string{
+		service.SettingKeyModelPlazaEnabled:  "true",
+		service.SettingKeyModelPlazaCurrency: `{"customer_currency":"CNY","official_model_currencies":{"claude-sonnet-4":"CNY"},"official_platform_currencies":{"anthropic":"CNY"}}`,
+	}}
+	channels := plazaVaryChannelRepo{channels: []service.Channel{{
+		ID: 1, Status: service.StatusActive, GroupIDs: []int64{10, 20},
+		ModelPricing: []service.ChannelModelPricing{{
+			Platform: "anthropic", Models: []string{"claude-sonnet-4", "price-only"},
+			BillingMode: service.BillingModeToken, InputPrice: testPtr(2e-6),
+		}},
+	}}}
+	groups := plazaVaryGroupRepo{groups: []service.Group{
+		{ID: 10, Platform: "anthropic", RateMultiplier: 0.5},
+		{ID: 20, Platform: "anthropic", RateMultiplier: 1},
+	}}
+	gateway := newGatewayModelsHandlerForTest(plazaCatalogRepo{}).gatewayService
+	h := NewModelPlazaHandler(
+		service.NewModelPlazaService(channels, groups, nil, service.NewBillingService(cfg, nil), nil, gateway),
+		nil, service.NewSettingService(settings, cfg), nil,
+	)
+	// Missing/invalid settings preserve V1. Switching back restores the same reference overrides.
+	for _, step := range []struct{ stored, want string }{{"", "v1"}, {"v2", "v2"}, {"v1", "v1"}, {"unknown", "v1"}} {
+		if step.stored != "" {
+			settings.values[service.SettingKeyModelPlazaMode] = step.stored
+		}
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/model-plaza", nil)
+		h.Get(c)
+		require.Equal(t, http.StatusOK, w.Code)
+		data := gjson.GetBytes(w.Body.Bytes(), "data")
+		require.Equal(t, step.want, data.Get("mode").String())
+		require.Equal(t, "CNY", data.Get("currency.customer_currency").String())
+		require.Equal(t, int64(1), data.Get("groups.#").Int())
+		require.Equal(t, int64(10), data.Get("groups.0.id").Int())
+		require.Equal(t, int64(1), data.Get("groups.0.models.#").Int())
+		require.Equal(t, "claude-sonnet-4", data.Get("groups.0.models.0.name").String())
+		require.Equal(t, 0.5, data.Get("groups.0.rate_multiplier").Float())
+		model := data.Get("groups.0.models.0")
+		require.Equal(t, 2e-6, model.Get("pricing.input_price").Float())
+		if step.want == "v2" {
+			require.Equal(t, "token", model.Get("default_pricing.billing_mode").String())
+			require.InDelta(t, 3e-6, model.Get("default_pricing.input_price").Float(), 1e-15)
+			require.False(t, model.Get("default_pricing.models").Exists())
+			require.False(t, model.Get("default_long_context_basis").Exists())
+			require.Equal(t, "null", model.Get("official_pricing").Raw)
+			require.JSONEq(t, "{}", data.Get("currency.official_model_currencies").Raw)
+			require.JSONEq(t, "{}", data.Get("currency.official_platform_currencies").Raw)
+		} else {
+			require.False(t, model.Get("default_pricing").Exists())
+			require.False(t, model.Get("default_long_context_basis").Exists())
+			require.Positive(t, model.Get("official_pricing.input_price").Float())
+			require.Equal(t, "CNY", data.Get("currency.official_model_currencies.claude-sonnet-4").String())
+			require.Equal(t, "CNY", data.Get("currency.official_platform_currencies.anthropic").String())
+		}
+	}
+}
 
 func TestModelPlazaHandler_VaryKeepsCORSOrigin(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := NewModelPlazaHandler(
 		service.NewModelPlazaService(plazaVaryChannelRepo{}, plazaVaryGroupRepo{}, nil, nil, nil, nil),
 		nil,
-		service.NewSettingService(plazaVarySettingRepo{}, &config.Config{}),
+		service.NewSettingService(plazaVarySettingRepo{}, &config.Config{}), nil,
 	)
 	r := gin.New()
 	r.Use(middleware.CORS(config.CORSConfig{AllowedOrigins: []string{"https://a.example", "https://b.example"}}))
@@ -306,4 +389,10 @@ func TestModelPlazaHandler_VaryKeepsCORSOrigin(t *testing.T) {
 		require.Contains(t, w.Body.String(), `"usd_to_cny_rate":7.2`)
 		require.Contains(t, w.Body.String(), `"wallet_currency":"USD"`)
 	}
+}
+
+func TestModelPlazaOmitGroupAfterUserDeniesEntireIntersection(t *testing.T) {
+	visible := []service.PlazaGroup{{ID: 10, Models: []service.PlazaModel{{Name: "only"}}}}
+	require.Empty(t, toLocalizedModelPlazaGroups(visible, nil, "zh", map[int64][]string{10: {"only"}}))
+	require.Len(t, toLocalizedModelPlazaGroups(visible, nil, "zh"), 1)
 }

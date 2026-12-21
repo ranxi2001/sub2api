@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
@@ -55,12 +54,13 @@ func TestTeamWorkspaceDepositConcurrentReservations(t *testing.T) {
 	deposit := func(target int64, n int64, ref string) (*service.TeamWalletTransferResult, error) {
 		return runtime.DepositToTeamAtomic(ctx, target, user, decimal.NewFromInt(n), ref, "synthetic")
 	}
-	_, err = deposit(team, 1, uuid.NewString())
-	require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
+	_, err = deposit(team, 95, uuid.NewString())
+	require.ErrorIs(t, err, service.ErrTeamUserInsufficientFunds)
 	initial, err := runtime.PreviewTeamDeposit(ctx, team, user)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), initial.Waiting)
-	require.Zero(t, initial.Available)
+	require.Equal(t, 94.0, initial.Available)
+	require.Equal(t, 2.0, initial.Estimated)
 	require.NoError(t, l1.ReservePersonalCharge(ctx, user, 6))
 	require.NoError(t, l2.ReservePersonalCharge(ctx, user, 4))
 	preview, err := runtime.PreviewTeamDeposit(ctx, team, user)
@@ -168,10 +168,10 @@ func TestTeamWorkspaceDepositUnknownFundsAndPermissions(t *testing.T) {
 		_, err := repo.DepositToTeamAtomic(ctx, team, user, decimal.NewFromInt(1), uuid.NewString(), "")
 		require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
 	}
-	// An old binary has no funding state or price. Even an ancient row needs proof.
+	// An old binary has no funding state or price. Keep its buffer until reconciled.
 	exec("INSERT INTO personal_transfer_leases(id,user_id,created_at) VALUES('legacy',$1,now()-interval '30 days')", user)
 	require.Equal(t, int64(1), preview().Review)
-	requireBlocked()
+	require.Equal(t, 99.0, preview().Available)
 	require.ErrorIs(t, repo.ReservePersonalTransfer(ctx, user, "legacy", decimal.Zero), service.ErrBillingServiceUnavailable)
 	require.NoError(t, repo.EndPersonalTransferLease(ctx, "legacy"))
 	started, err := repo.BeginPersonalTransferLease(ctx, user, "uncertain", service.PersonalLeaseOrigin{})
@@ -180,7 +180,7 @@ func TestTeamWorkspaceDepositUnknownFundsAndPermissions(t *testing.T) {
 	require.Equal(t, int64(1), preview().Waiting)
 	require.NoError(t, repo.MarkPersonalTransferUncertain(ctx, "uncertain"))
 	require.Equal(t, int64(1), preview().Review)
-	requireBlocked()
+	require.Equal(t, 99.0, preview().Available)
 	require.NoError(t, repo.EndPersonalTransferLease(ctx, "uncertain"))
 	exec("UPDATE users SET frozen_balance=1 WHERE id=$1", user)
 	require.True(t, preview().FrozenMismatch)
@@ -286,101 +286,58 @@ func TestTeamWorkspaceDepositVideoHandoff(t *testing.T) {
 	require.Equal(t, service.TeamDepositPreview{Frozen: 2}, *p)
 }
 
-func TestTeamWorkspaceDepositPriorityWindow(t *testing.T) {
+func TestTeamWorkspaceDepositDuringLiveAndUncertainRequests(t *testing.T) {
 	ctx := t.Context()
 	db, team, user, _ := teamBillingFixture(t)
 	repo := &teamRepository{db: db}
 	svc := service.NewTeamService(repo, nil, nil, nil)
-	active := func() bool {
-		var found bool
-		err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM team_deposit_windows WHERE user_id=$1 AND expires_at>now())", user).Scan(&found)
-		return err == nil && found
-	}
 	begin := func(id string) {
 		t.Helper()
 		ok, err := repo.BeginPersonalTransferLease(ctx, user, id, service.PersonalLeaseOrigin{})
 		require.NoError(t, err)
 		require.True(t, ok)
 	}
-	begin("first")
-	preview, err := svc.DepositPreview(ctx, team, user)
+	for i := range 7 {
+		id := strconv.Itoa(i)
+		begin(id)
+		if i < 4 {
+			require.NoError(t, repo.MarkPersonalTransferUncertain(ctx, id))
+		}
+	}
+	p, err := repo.PreviewTeamDeposit(ctx, team, user)
 	require.NoError(t, err)
-	require.Equal(t, 100.0, preview.WaitingLimit)
+	require.EqualValues(t, 4, p.Review)
+	require.EqualValues(t, 3, p.Waiting)
+	require.Equal(t, 93.0, p.Available)
+	require.NoError(t, repo.EstimatePersonalTransfer(ctx, user, "4", decimal.NewFromFloat(2.25)))
+	require.NoError(t, repo.EstimatePersonalTransfer(ctx, user, "4", decimal.NewFromFloat(2.25)))
+	p, err = repo.PreviewTeamDeposit(ctx, team, user)
+	require.NoError(t, err)
+	require.Equal(t, 8.25, p.Estimated)
+	require.Equal(t, 91.75, p.Available)
+	_, err = svc.DepositToTeam(ctx, team, user, 91.75000001, uuid.NewString(), "")
+	require.ErrorIs(t, err, service.ErrTeamUserInsufficientFunds)
 	ref := uuid.NewString()
-	_, err = svc.DepositToTeam(ctx, team, user, 60, ref, "")
-	require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
-	require.False(t, active(), "legacy POST never queues new requests")
-	submit := func(c context.Context, amount float64, id string) <-chan error {
-		result := make(chan error, 1)
-		go func() {
-			_, err := svc.DepositAfterSettlement(c, team, user, amount, id, "")
-			result <- err
-		}()
-		return result
-	}
-	result := submit(ctx, 60, ref)
-	require.Eventually(t, active, 3*time.Second, 10*time.Millisecond)
-	_, err = repo.WaitForPersonalCharges(ctx, user)
-	require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
-	next := make(chan error, 1)
-	go func() {
-		_, err := repo.BeginPersonalTransferLease(ctx, user, "next", service.PersonalLeaseOrigin{})
-		next <- err
-	}()
-	select {
-	case err := <-next:
-		t.Fatalf("new admission overtook the verified deposit: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-	require.NoError(t, repo.EndPersonalTransferLease(ctx, "first"))
-	require.NoError(t, <-result)
-	require.NoError(t, <-next)
-	require.False(t, active())
-	preview, err = svc.DepositPreview(ctx, team, user)
+	_, err = svc.DepositToTeam(ctx, team, user, 91.75, ref, "")
 	require.NoError(t, err)
-	require.Equal(t, 40.0, preview.Balance)
-	require.Equal(t, int64(1), preview.Waiting)
-	replay, err := svc.DepositAfterSettlement(ctx, team, user, 60, ref, "")
+	begin("next")
+	require.ErrorIs(t, repo.EstimatePersonalTransfer(ctx, user, "next", decimal.NewFromInt(7)), service.ErrInsufficientBalance)
+	replay, err := svc.DepositToTeam(ctx, team, user, 91.75, ref, "")
 	require.NoError(t, err)
 	require.True(t, replay.IdempotentReplay)
-	require.False(t, active())
-
-	// Settlement reduces the balance while we wait. Do not shrink a confirmed amount.
-	result = submit(ctx, 40, uuid.NewString())
-	require.Eventually(t, active, 3*time.Second, 10*time.Millisecond)
-	require.NoError(t, repo.ReservePersonalTransfer(ctx, user, "next", decimal.NewFromInt(1)))
-	require.ErrorIs(t, <-result, service.ErrTeamUserInsufficientFunds)
-	require.False(t, active())
-	begin("cancel")
-	cancelCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	result = submit(cancelCtx, 1, uuid.NewString())
-	require.Eventually(t, active, 3*time.Second, 10*time.Millisecond)
-	cancel()
-	require.ErrorIs(t, <-result, context.Canceled)
-	require.False(t, active())
-	require.NoError(t, repo.EndPersonalTransferLease(ctx, "cancel"))
-	// A crashed waiter can never block a future API call or cause a transfer.
-	_, err = db.ExecContext(ctx, "INSERT INTO team_deposit_windows(user_id,token,expires_at) VALUES($1,$2,now()-interval '1 second')", user, uuid.NewString())
-	require.NoError(t, err)
-	begin("after-crash")
-	preview, err = svc.DepositPreview(ctx, team, user)
-	require.NoError(t, err)
-	require.Equal(t, 40.0, preview.Balance)
-	require.Equal(t, 39.0, preview.WaitingLimit)
-	// Timeout does not release a real bill or schedule a later transfer.
-	_, err = svc.DepositAfterSettlement(ctx, team, user, 2, uuid.NewString(), "")
-	require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
-	require.False(t, active())
-	preview, err = svc.DepositPreview(ctx, team, user)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), preview.Waiting)
-	require.Equal(t, 40.0, preview.Balance)
+	var personal, wallet float64
+	var leases, windows int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT balance,(SELECT balance FROM teams WHERE id=$2),
+		(SELECT count(*) FROM personal_transfer_leases WHERE user_id=$1),
+		(SELECT count(*) FROM team_deposit_windows WHERE user_id=$1) FROM users WHERE id=$1`, user, team).Scan(&personal, &wallet, &leases, &windows))
+	require.Equal(t, 8.25, personal)
+	require.Equal(t, 111.75, wallet)
+	require.Equal(t, 8, leases)
+	require.Zero(t, windows)
 }
 
-func TestTeamWorkspaceDepositRechecksWaitingAdmin(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+func TestTeamWorkspaceDepositRechecksAdmin(t *testing.T) {
+	ctx := t.Context()
 	db, team, owner, _ := teamBillingFixture(t)
 	repo := &teamRepository{db: db}
 	svc := service.NewTeamService(repo, nil, nil, nil)
@@ -394,29 +351,15 @@ func TestTeamWorkspaceDepositRechecksWaitingAdmin(t *testing.T) {
 	require.True(t, acquired)
 
 	ref := uuid.NewString()
-	result := make(chan error, 1)
-	go func() {
-		_, err := svc.DepositAfterSettlement(ctx, team, admin, 10, ref, "")
-		result <- err
-	}()
-	require.Eventually(t, func() bool {
-		var active bool
-		return db.QueryRowContext(ctx, "SELECT expires_at>now() FROM team_deposit_windows WHERE user_id=$1", admin).Scan(&active) == nil && active
-	}, 3*time.Second, 10*time.Millisecond)
-
-	// Priority is personal. A teammate can still start an unrelated request.
-	other, stop := context.WithTimeout(ctx, 2*time.Second)
-	defer stop()
-	acquired, err = repo.BeginPersonalTransferLease(other, owner, "unrelated-owner", service.PersonalLeaseOrigin{})
+	_, err = repo.PreviewTeamDeposit(ctx, team, admin)
+	require.NoError(t, err)
+	acquired, err = repo.BeginPersonalTransferLease(ctx, owner, "unrelated-owner", service.PersonalLeaseOrigin{})
 	require.NoError(t, err)
 	require.True(t, acquired)
 	_, err = db.ExecContext(ctx, "UPDATE team_members SET role='member' WHERE team_id=$1 AND user_id=$2", team, admin)
 	require.NoError(t, err)
-	require.NoError(t, repo.EndPersonalTransferLease(ctx, "waiting-admin"))
-	require.ErrorIs(t, <-result, service.ErrTeamForbidden)
-
-	// Demotion must abort the payment, clear only this window and keep the
-	// owner's in-flight request protected.
+	_, err = svc.DepositToTeam(ctx, team, admin, 10, ref, "")
+	require.ErrorIs(t, err, service.ErrTeamForbidden)
 	var personal, wallet float64
 	var window, transferred, ownerActive bool
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT u.balance, t.balance,
@@ -515,4 +458,97 @@ func TestTeamWorkspaceDepositBatchReceiptsAndLegacyReplay(t *testing.T) {
 	_, err = repo.DepositToTeamAtomic(ctx, team, cmd.UserID, decimal.NewFromInt(1), uuid.NewString(), "")
 	require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
 	count(1)
+}
+
+func TestTeamWorkspaceDepositLateDebitAndReplay(t *testing.T) {
+	ctx := t.Context()
+	billing, cmd, usage, _ := durableBillingFixture(t)
+	team := enableDepositTeam(t, billing.db, cmd.UserID)
+	repo := &teamRepository{db: billing.db}
+	cmd.FundingLeaseID = uuid.NewString()
+	ok, err := repo.BeginPersonalTransferLease(ctx, cmd.UserID, cmd.FundingLeaseID, service.PersonalLeaseOrigin{})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, repo.EstimatePersonalTransfer(ctx, cmd.UserID, cmd.FundingLeaseID, decimal.NewFromFloat(0.25)))
+	require.NoError(t, repo.MarkPersonalTransferUncertain(ctx, cmd.FundingLeaseID))
+	p, err := repo.PreviewTeamDeposit(ctx, team, cmd.UserID)
+	require.NoError(t, err)
+	require.Equal(t, 99.75, p.Available)
+	require.EqualValues(t, 1, p.Review)
+	_, err = repo.DepositToTeamAtomic(ctx, team, cmd.UserID, decimal.NewFromFloat(99.75), uuid.NewString(), "")
+	require.NoError(t, err)
+	for i := range 2 {
+		result, err := billing.ApplyUsage(ctx, &cmd, &usage)
+		require.NoError(t, err)
+		require.Equal(t, i == 0, result.Result.Applied)
+	}
+	p, err = repo.PreviewTeamDeposit(ctx, team, cmd.UserID)
+	require.NoError(t, err)
+	require.Equal(t, -0.75, p.Balance)
+	require.Zero(t, p.Available)
+	require.Zero(t, p.Active)
+	_, err = repo.DepositToTeamAtomic(ctx, team, cmd.UserID, decimal.NewFromFloat(0.01), uuid.NewString(), "")
+	require.ErrorIs(t, err, service.ErrTeamUserInsufficientFunds)
+	var wallet float64
+	require.NoError(t, billing.db.QueryRowContext(ctx, "SELECT balance FROM teams WHERE id=$1", team).Scan(&wallet))
+	require.Equal(t, 99.75, wallet)
+}
+
+func TestTeamWorkspaceDepositStagedReplacesEstimate(t *testing.T) {
+	ctx := t.Context()
+	billing, cmd, usage, _ := durableBillingFixture(t)
+	team := enableDepositTeam(t, billing.db, cmd.UserID)
+	repo := &teamRepository{db: billing.db}
+	cmd.FundingLeaseID = uuid.NewString()
+	ok, err := repo.BeginPersonalTransferLease(ctx, cmd.UserID, cmd.FundingLeaseID, service.PersonalLeaseOrigin{})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, repo.EstimatePersonalTransfer(ctx, cmd.UserID, cmd.FundingLeaseID, decimal.NewFromInt(9)))
+	require.NoError(t, billing.StageUsageBilling(ctx, &cmd, &usage))
+	p, err := repo.PreviewTeamDeposit(ctx, team, cmd.UserID)
+	require.NoError(t, err)
+	require.Equal(t, 1.0, p.Pending)
+	require.Zero(t, p.Estimated)
+	require.Equal(t, 99.0, p.Available)
+	_, err = billing.db.ExecContext(ctx, `INSERT INTO usage_billing_events(request_id,api_key_id,request_fingerprint,schema_version,payload,observed_at,state)
+		VALUES('invalid',$1,'invalid',1,jsonb_build_object('command',jsonb_build_object('UserID',$2::bigint,'BalanceCost','invalid')),now(),'pending')`, cmd.APIKeyID, cmd.UserID)
+	require.NoError(t, err)
+	p, err = repo.PreviewTeamDeposit(ctx, team, cmd.UserID)
+	require.NoError(t, err)
+	require.True(t, p.BillingMismatch)
+	require.Zero(t, p.Available)
+	_, err = repo.DepositToTeamAtomic(ctx, team, cmd.UserID, decimal.NewFromInt(1), uuid.NewString(), "")
+	require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
+}
+
+// A deposit racing with the first price must see either the fallback or
+// the larger estimate. If the fallback wins, forwarding has to recheck.
+func TestTeamWorkspaceDepositRacesPricing(t *testing.T) {
+	ctx := t.Context()
+	db, team, user, _ := teamBillingFixture(t)
+	repo := &teamRepository{db: db}
+	ok, err := repo.BeginPersonalTransferLease(ctx, user, "race", service.PersonalLeaseOrigin{})
+	require.NoError(t, err)
+	require.True(t, ok)
+	start := make(chan struct{})
+	price := make(chan error, 1)
+	go func() {
+		<-start
+		price <- repo.EstimatePersonalTransfer(ctx, user, "race", decimal.NewFromInt(3))
+	}()
+	close(start)
+	_, depositErr := repo.DepositToTeamAtomic(ctx, team, user, decimal.NewFromInt(98), uuid.NewString(), "")
+	priceErr := <-price
+	p, err := repo.PreviewTeamDeposit(ctx, team, user)
+	require.NoError(t, err)
+	if depositErr == nil {
+		require.ErrorIs(t, priceErr, service.ErrInsufficientBalance)
+		require.Equal(t, 2.0, p.Balance)
+		require.Equal(t, 1.0, p.Available)
+	} else {
+		require.ErrorIs(t, depositErr, service.ErrTeamUserInsufficientFunds)
+		require.NoError(t, priceErr)
+		require.Equal(t, 100.0, p.Balance)
+		require.Equal(t, 97.0, p.Available)
+	}
 }

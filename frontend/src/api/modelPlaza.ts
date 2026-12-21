@@ -5,10 +5,13 @@
  */
 
 import { apiClient } from './client'
+import type { ModelPlazaMode } from '@/types'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
 
-/** 官方参考价（USD per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
+/** 官方参考价（per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
 export interface PlazaOfficialPricing {
+  /** 数字本身的计价币种：国模人民币基准为 CNY，其余为 USD；缺失按 USD 处理。 */
+  currency?: string
   input_price: number | null
   output_price: number | null
   /** 5m 缓存写入（= LiteLLM cache_creation）。 */
@@ -50,6 +53,9 @@ export interface PlazaModel {
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */
   pricing: UserSupportedModelPricing | null
   official_pricing: PlazaOfficialPricing | null
+  /** V2 同名模型的全局默认价，不含分组、渠道或个人定价。 */
+  default_pricing?: UserSupportedModelPricing | null
+  default_long_context_basis?: PlazaLongContextBasis
   /** 仅多档模型返回。 */
   long_context_basis?: PlazaLongContextBasis
   /** 仅配置了分时倍率的模型返回。 */
@@ -92,6 +98,9 @@ export interface PlazaCurrencySettings {
 }
 
 export interface ModelPlazaResponse {
+  /** Returned with the prices so a cached site setting cannot select the wrong layout. */
+  mode?: ModelPlazaMode
+  performance_enabled?: boolean
   /** Display reference only: CNY per real USD, independent of wallet credits. */
   usd_to_cny_rate?: number
   /** Display-only wallet valuation and currency rules, independent of payments. */
@@ -109,6 +118,32 @@ export async function getModelPlaza(options?: { signal?: AbortSignal }): Promise
   return data
 }
 
-export const modelPlazaAPI = { getModelPlaza }
+export interface PlazaPerformanceMetrics {
+  /** Percentage in [0, 100]. Missing measurements stay null. */
+  success_rate: number | null
+  avg_ttft_ms: number | null
+  avg_latency_ms: number | null
+}
+
+export interface PlazaPerformance {
+  start: string
+  bucket_seconds: number
+  summary: PlazaPerformanceMetrics
+  buckets: PlazaPerformanceMetrics[]
+}
+
+export async function getPlazaPerformance(
+  groupId: number,
+  model?: Pick<PlazaModel, 'name' | 'platform'>,
+  signal?: AbortSignal
+): Promise<PlazaPerformance> {
+  const { data } = await apiClient.get<PlazaPerformance>('/model-plaza/performance', {
+    params: { group_id: groupId, platform: model?.platform, model: model?.name },
+    signal
+  })
+  return data
+}
+
+export const modelPlazaAPI = { getModelPlaza, getPlazaPerformance }
 
 export default modelPlazaAPI

@@ -40,13 +40,13 @@ func parseTimeRange(c *gin.Context) (time.Time, time.Time, error) {
 	endTime := timezone.StartOfDayInUserLocation(now.AddDate(0, 0, 1), userTZ)
 	var err error
 	if value := c.Query("start_date"); value != "" {
-		startTime, err = parseUsageDateBoundary(value, userTZ, false)
+		startTime, err = timezone.ParseUsageDateBoundary(value, userTZ, false)
 		if err != nil {
 			return time.Time{}, time.Time{}, fmt.Errorf("invalid start_date: %w", err)
 		}
 	}
 	if value := c.Query("end_date"); value != "" {
-		endTime, err = parseUsageDateBoundary(value, userTZ, true)
+		endTime, err = timezone.ParseUsageDateBoundary(value, userTZ, true)
 		if err != nil {
 			return time.Time{}, time.Time{}, fmt.Errorf("invalid end_date: %w", err)
 		}

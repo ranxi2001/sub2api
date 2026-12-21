@@ -1281,6 +1281,176 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("defaults the model plaza to V1 and saves V2 customer prices without overwriting hidden V1 settings", async () => {
+    const savedCurrency = {
+      wallet_currency: "USD", wallet_unit_value: 1, customer_currency: "USD", official_currency: "CNY",
+      official_platform_currencies: { custom: "CNY" }, official_model_currencies: { example: "USD" },
+    };
+    const settings = {
+      ...baseSettingsResponse,
+      model_plaza_enabled: false,
+      model_plaza_require_auth: true,
+      model_plaza_usd_to_cny_rate: 7.2,
+      model_plaza_description: "Sample pricing",
+      model_plaza_currency: savedCurrency,
+    };
+    getSettings.mockResolvedValueOnce(settings);
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get("#settings-tab-features").trigger("click");
+    const v1 = '[data-testid="settings-model-plaza-mode-v1"]';
+    const v2 = '[data-testid="settings-model-plaza-mode-v2"]';
+    expect(wrapper.find(v1).exists()).toBe(false);
+    await wrapper.get("#model-plaza-enabled").setValue(true);
+    expect(wrapper.get(v1).attributes("aria-pressed")).toBe("true");
+    const official = '[data-testid="plaza-official-currency"]';
+    await wrapper.get(official).setValue("USD");
+    await wrapper.get("[data-rule-target]").setValue("draft");
+    await wrapper.get("[data-rule-target]").setValue("");
+    await wrapper.get(v2).trigger("click");
+    expect(wrapper.find(official).exists()).toBe(false);
+    expect(wrapper.find("[data-rule-target]").exists()).toBe(false);
+    await wrapper.get('[data-testid="plaza-customer-currency"]').setValue("CNY");
+    await wrapper.get("#plaza-wallet-value").setValue("2");
+    expect(wrapper.get(v2).attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get(v1).attributes("aria-pressed")).toBe("false");
+    expect(updateSettings).not.toHaveBeenCalled();
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({
+      model_plaza_enabled: true,
+      model_plaza_mode: "v2",
+      model_plaza_require_auth: true,
+      model_plaza_usd_to_cny_rate: 7.2,
+      model_plaza_description: "Sample pricing",
+    });
+    const saved = updateSettings.mock.calls[0]![0];
+    expect(saved.model_plaza_currency).toEqual({ ...savedCurrency, customer_currency: "CNY", wallet_unit_value: 2 });
+    expect(fetchPublicSettings).toHaveBeenCalledWith(true);
+    wrapper.unmount();
+
+    getSettings.mockResolvedValueOnce({ ...settings, model_plaza_enabled: true, model_plaza_mode: "v2", model_plaza_currency: saved.model_plaza_currency });
+    const reloaded = mountView();
+    await flushPromises();
+    expect(reloaded.get(v2).attributes("aria-pressed")).toBe("true");
+    expect(reloaded.find(official).exists()).toBe(false);
+    await reloaded.get(v1).trigger("click");
+    expect(reloaded.get(official).element).toHaveProperty("value", "CNY");
+    expect(reloaded.findAll("[data-rule-target]").map(row => (row.element as HTMLInputElement).value)).toEqual(["custom", "example"]);
+    await reloaded.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[1]?.[0]).toMatchObject({ model_plaza_mode: "v1" });
+  });
+
+  it("falls back to V1 for unknown model plaza versions and omits an unchanged selection", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, model_plaza_enabled: true, model_plaza_mode: "unknown" });
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.get('[data-testid="settings-model-plaza-mode-v1"]').attributes("aria-pressed")).toBe("true");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(updateSettings.mock.calls[0]?.[0]?.model_plaza_mode).toBeUndefined();
+  });
+
+  it("only edits model plaza performance in V2 and preserves the saved preference across V1", async () => {
+    const key = "model_plaza_performance_enabled";
+    const selector = "#model-plaza-performance-enabled";
+    const v1 = '[data-testid="settings-model-plaza-mode-v1"]';
+    const v2 = '[data-testid="settings-model-plaza-mode-v2"]';
+    const settings = { ...baseSettingsResponse, model_plaza_enabled: false };
+    getSettings.mockImplementation(async () => ({ ...settings }));
+    updateSettings.mockImplementation(async payload => {
+      Object.assign(settings, JSON.parse(JSON.stringify(payload)));
+      return { ...settings };
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get("#settings-tab-features").trigger("click");
+    expect(wrapper.find(selector).exists()).toBe(false);
+    await wrapper.get("#model-plaza-enabled").setValue(true);
+    expect(wrapper.find(selector).exists()).toBe(false);
+    await wrapper.get(v2).trigger("click");
+    const toggle = () => wrapper.get<HTMLInputElement>(selector);
+    expect(toggle().element.checked).toBe(false);
+    await toggle().setValue(true);
+    await wrapper.get(v1).trigger("click");
+    expect(wrapper.find(selector).exists()).toBe(false);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[0]![0]).not.toHaveProperty(key);
+
+    await wrapper.get(v2).trigger("click");
+    expect(toggle().element.checked).toBe(false);
+    await toggle().setValue(true);
+    await wrapper.get(v1).trigger("click");
+    await wrapper.get(v2).trigger("click");
+    expect(toggle().element.checked).toBe(true);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[1]![0]).toMatchObject({ [key]: true, model_plaza_mode: "v2" });
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[2]![0]).not.toHaveProperty(key);
+    await wrapper.get(v1).trigger("click");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[3]![0]).toHaveProperty("model_plaza_mode", "v1");
+    expect(updateSettings.mock.calls[3]![0]).not.toHaveProperty(key);
+    wrapper.unmount();
+
+    const reloaded = mountView();
+    await flushPromises();
+    expect(reloaded.find(selector).exists()).toBe(false);
+    await reloaded.get(v2).trigger("click");
+    expect(reloaded.get<HTMLInputElement>(selector).element.checked).toBe(true);
+    await reloaded.get(selector).setValue(false);
+    await reloaded.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[4]![0]).toHaveProperty(key, false);
+  });
+
+  const { modelPlazaCurrency, modelPlazaMode, modelPlazaPerformance } = NEW_FEATURE_NOTICES;
+  it.each([
+    { previous: modelPlazaCurrency, notice: modelPlazaMode, entry: ".settings-tabs", enabled: true },
+    { previous: modelPlazaCurrency, notice: modelPlazaMode, entry: "#settings-section-features-model-plaza", enabled: false },
+    { previous: modelPlazaCurrency, notice: modelPlazaMode, entry: "legend", enabled: true },
+    { previous: modelPlazaMode, notice: modelPlazaPerformance, entry: ".settings-tabs", enabled: true },
+    { previous: modelPlazaMode, notice: modelPlazaPerformance, entry: "#settings-section-features-model-plaza", enabled: false },
+    { previous: modelPlazaMode, notice: modelPlazaPerformance, entry: "#model-plaza-performance", enabled: true },
+  ])("shares model plaza notice $notice dismissal from $entry across toggles and reloads", async ({ previous, notice, entry, enabled }) => {
+    localStorage.setItem("sub2api:new-feature-notices:v1:41", JSON.stringify([previous]));
+    const mode = notice === modelPlazaPerformance ? "v2" : "v1";
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, model_plaza_enabled: true, model_plaza_mode: mode });
+    const badges = (view: ReturnType<typeof mountView>, id: string) => view.findAllComponents(NewFeatureBadge)
+      .filter(b => b.props("noticeId") === id)
+      .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'));
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get("#settings-tab-features").trigger("click");
+    expect(badges(wrapper, previous)).toHaveLength(0);
+    if (mode === "v2") {
+      await wrapper.get('[data-testid="settings-model-plaza-mode-v1"]').trigger("click");
+      expect(badges(wrapper, modelPlazaPerformance)).toHaveLength(0);
+      await wrapper.get('[data-testid="settings-model-plaza-mode-v2"]').trigger("click");
+    } else {
+      expect(badges(wrapper, modelPlazaPerformance)).toHaveLength(0);
+    }
+    if (!enabled) await wrapper.get("#model-plaza-enabled").setValue(false);
+    if (mode === "v1") expect(badges(wrapper, modelPlazaPerformance)).toHaveLength(0);
+    expect(badges(wrapper, notice)).toHaveLength(2);
+    await badges(wrapper, notice).find(b => b.element.closest(entry))!.trigger("click");
+    expect(badges(wrapper, notice)).toHaveLength(0);
+    await wrapper.get("#model-plaza-enabled").setValue(!enabled);
+    expect(badges(wrapper, notice)).toHaveLength(0);
+    expect(updateSettings).not.toHaveBeenCalled();
+    wrapper.unmount();
+    const reloaded = mountView();
+    await flushPromises();
+    expect(badges(reloaded, previous)).toHaveLength(0);
+    expect(badges(reloaded, notice)).toHaveLength(0);
+  });
+
   it("edits the support ticket card and sends a cleaned config", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,

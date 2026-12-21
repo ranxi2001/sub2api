@@ -118,6 +118,18 @@ func (t *TeamRequest) releaseOwner() {
 	}
 }
 
+// EstimatePersonalCharge records a soft deposit buffer. It must never turn
+// an uncertain charge into a settled or bounded lease.
+func (t *TeamRequest) EstimatePersonalCharge(ctx context.Context, userID int64, amount float64) error {
+	if !t.Personal() {
+		return nil
+	}
+	if userID != t.userID || amount <= 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return ErrBillingServiceUnavailable
+	}
+	return t.repo.EstimatePersonalTransfer(ctx, userID, t.id, decimal.NewFromFloat(amount).RoundCeil(8))
+}
+
 // ReservePersonalCharge records an enforceable ceiling, never an estimate.
 // A missing lease means the team feature is inactive for this user.
 func (t *TeamRequest) ReservePersonalCharge(ctx context.Context, userID int64, amount float64) error {

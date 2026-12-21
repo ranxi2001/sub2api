@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UserAutoCreditModal from '../UserAutoCreditModal.vue'
 import en from '@/i18n/locales/en/autoCredit'
 import zh from '@/i18n/locales/zh/autoCredit'
+import { i18n } from '@/i18n'
 import type { AutoCreditState } from '@/api/admin/autoCredit'
 import type { AdminUser } from '@/types'
 const mocks = vi.hoisted(() => ({ getAutoCredit: vi.fn(), saveAutoCredit: vi.fn(), settleAutoCredit: vi.fn(), role: 'admin' }))
 vi.mock('@/api/admin/autoCredit', () => mocks)
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: mocks.role === 'admin', user: { id: 41 } }) }))
 enableAutoUnmount(afterEach)
+afterEach(() => vi.unstubAllEnvs())
 function state(): AutoCreditState {
   return { config: { enabled: true, version: 3, threshold: '1.00000001', amount: '5.00000001', cap: '10.00000001' }, outstanding: '5.00000001', cap_blocked: true, has_more: true, next_before_id: 9,
     entries: [{ id: 9, user_id: 2, epoch: 0, source: 'auto_credit', trigger: 'initial-admission', amount: '5.00000001', balance_before: '0.00000000', balance_after: '5.00000001', note: '自动充值需索取费用', status: 'pending', created_at: '2026-11-04T00:00:00Z', settled_at: null, settled_by: null }] }
@@ -52,6 +54,29 @@ describe('VIP auto credit', () => {
     await w.get('form').trigger('submit'); await flushPromises()
     expect(mocks.saveAutoCredit).toHaveBeenLastCalledWith(2, expect.objectContaining({ amount: '5.12345678' }))
     expect(w.emitted('success')).toBeTruthy()
+  })
+  it('renders entry timestamps in browser-local format instead of raw ISO strings', async () => {
+    // Pin timezone and locale so the hardcoded expectations below stay
+    // stable: if formatDateTime itself regresses (fixed zone / wrong
+    // locale), this test must fail instead of drifting along with it.
+    vi.stubEnv('TZ', 'Asia/Shanghai')
+    expect(new Date().getTimezoneOffset()).toBe(-480)
+    const initialLocale = i18n.global.locale.value
+    i18n.global.locale.value = 'zh'
+    try {
+      const data = state()
+      data.entries = [{ ...data.entries[0]!, status: 'settled', created_at: '2026-12-21T01:37:22.750457+09:00', settled_at: '2026-12-21T01:38:01.786573+09:00', settled_by: 1 }]
+      mocks.getAutoCredit.mockResolvedValue(data)
+      const w = render('zh'); await flushPromises()
+      const text = w.get('article').text()
+      expect(text).not.toContain('2026-12-21T01:37:22.750457+09:00')
+      expect(text).not.toContain('2026-12-21T01:38:01.786573+09:00')
+      // 2026-12-21T01:37:22.750457+09:00 == 2026-12-21 00:37:22 in Asia/Shanghai
+      expect(text).toContain('2026/12/21 00:37:22')
+      expect(text).toContain('2026/12/21 00:38:01')
+    } finally {
+      i18n.global.locale.value = initialLocale
+    }
   })
   it('shows two decimals for whole-dollar settings and preserves cleared fields', async () => {
     mocks.getAutoCredit.mockResolvedValue({ ...state(), config: { ...state().config, threshold: '1000.00000000', amount: '5000.00000000', cap: '70000.00000000' } })

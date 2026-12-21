@@ -87,7 +87,20 @@ func (b *Body) feed(p []byte) {
 }
 func (b *Body) observe(data []byte) {
 	data = bytes.TrimSpace(data)
-	if len(data) == 0 || bytes.Equal(data, []byte("[DONE]")) {
+	if len(data) == 0 {
+		return
+	}
+	if bytes.Equal(data, []byte("[DONE]")) {
+		// [DONE] is the standard SSE terminator for OpenAI-compatible
+		// streams. Some upstreams end a successful stream with [DONE]
+		// but no protocol-specific terminal event (no finish_reason,
+		// response.completed or message_stop); without this, the guard
+		// records those streams as missing-terminal failures. Only the
+		// streaming path is affected: a non-stream body is never an SSE
+		// sentinel. An earlier failure event still wins in finish().
+		if b.stream {
+			b.terminal = true
+		}
 		return
 	}
 	if !gjson.ValidBytes(data) {

@@ -13,14 +13,14 @@ const ready: TeamDepositPreview = {
   pending_debits: 0.00000001, waiting_requests: 0, active_requests: 1,
   review_requests: 0, frozen_mismatch: false,
 }
-const waiting = { ...ready, available: 0, waiting_requests: 1, waiting_limit: 89.99999999 }
+const waiting = { ...ready, available: 88.99999999, waiting_requests: 1, estimated_amount: 1 }
 
 function panel() {
   return mount(defineComponent({
     components: { TeamDepositCheck },
     props: { teamId: { type: Number, default: 7 }, amount: { type: Number, default: 10 }, busy: Boolean },
-    setup: () => ({ preview: ref<TeamDepositPreview | null>(null), wait: ref(false) }),
-    template: `<TeamDepositCheck v-model="preview" v-model:wait="wait" :team-id="teamId" :amount="amount" :busy="busy" />`,
+    setup: () => ({ preview: ref<TeamDepositPreview | null>(null) }),
+    template: `<TeamDepositCheck v-model="preview" :team-id="teamId" :amount="amount" :busy="busy" />`,
   }))
 }
 
@@ -30,24 +30,30 @@ afterEach(() => {
 })
 
 describe('Team deposit preview', () => {
-  it('distinguishes historical holds from live traffic without enabling a wait or polling', async () => {
+  it('distinguishes historical holds from live traffic while showing available funds', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     api.depositPreview.mockResolvedValueOnce({
       ...waiting, review_requests: 26, legacy_review_requests: 26, waiting_requests: 8,
     }).mockResolvedValueOnce(waiting)
     const wrapper = panel()
     await flushPromises()
-    expect(wrapper.get('[data-testid="deposit-available"]').text()).toBe('—')
+    expect(wrapper.get('[data-testid="deposit-available"]').text()).toBe('$88.99999999')
     expect(wrapper.text()).toContain('depositFunds.legacy')
-    expect(wrapper.text()).toContain('depositFunds.alsoWaiting')
+    expect(wrapper.text()).toContain('depositFunds.waiting')
     expect(wrapper.text()).not.toContain('depositFunds.review')
     expect(wrapper.find('[data-testid="deposit-wait"]').exists()).toBe(false)
-    await vi.advanceTimersByTimeAsync(6000)
-    expect(api.depositPreview).toHaveBeenCalledTimes(1)
     await wrapper.get('[data-testid="deposit-refresh"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="deposit-legacy"]').exists()).toBe(false)
-    expect((wrapper.get('[data-testid="deposit-wait"]').element as HTMLInputElement).checked).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('blocks inconsistent billing even when there are no review requests', async () => {
+    api.depositPreview.mockResolvedValueOnce({ ...ready, billing_mismatch: true, available: 0 })
+    const wrapper = panel()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="deposit-available"]').text()).toBe('—')
+    expect(wrapper.get('[role="alert"]').text()).toContain('depositFunds.billingMismatch')
     wrapper.unmount()
   })
 
@@ -64,18 +70,15 @@ describe('Team deposit preview', () => {
     wrapper.unmount()
   })
 
-  it('rechecks only unresolved amounts and clears consent on settlement', async () => {
+  it('shows an estimate immediately and updates it after settlement', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     api.depositPreview.mockResolvedValueOnce(waiting).mockResolvedValue(ready)
     const wrapper = panel()
     await flushPromises()
-    expect(wrapper.get('[data-testid="deposit-available"]').text()).toBe('—')
-    expect(wrapper.vm.wait).toBe(false)
-    await wrapper.get('[data-testid="deposit-wait"]').setValue(true)
-    expect(wrapper.vm.wait).toBe(true)
+    expect(wrapper.get('[data-testid="deposit-available"]').text()).toBe('$88.99999999')
+    expect(wrapper.text()).toContain('depositFunds.estimated')
     await vi.advanceTimersByTimeAsync(3000)
     expect(wrapper.vm.preview).toEqual(ready)
-    expect(wrapper.vm.wait).toBe(false)
     await vi.advanceTimersByTimeAsync(6000)
     expect(api.depositPreview).toHaveBeenCalledTimes(2)
     wrapper.unmount()
@@ -89,7 +92,7 @@ describe('Team deposit preview', () => {
     await wrapper.setProps({ busy: true })
     await vi.advanceTimersByTimeAsync(6000)
     expect(api.depositPreview).toHaveBeenCalledTimes(1)
-    expect(wrapper.get('[data-testid="deposit-wait"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="deposit-refresh"]').attributes('disabled')).toBeDefined()
     await wrapper.setProps({ busy: false })
     await flushPromises()
     expect(wrapper.vm.preview?.available).toBe(2)

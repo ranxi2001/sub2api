@@ -192,6 +192,13 @@ export default {
   // Navigation
   nav: {
     customerWorkspace: '工作台',
+    customerSummary: {
+      balance: '余额',
+      today: '今日已用',
+      outstanding: '（待付款：{amount}）',
+      topUp: '充值',
+      usageButton: '用量',
+    },
     customerTools: '接入与工具',
     customerAccount: '充值与账单',
     customerSupport: '账户与支持',

@@ -91,25 +91,27 @@ function unloadPrevented() {
 }
 
 describe('personal deposits', () => {
-  it('requires opt-in, checks updated availability and never resubmits credentials on refresh', async () => {
+  it('allows 4 reviews and 3 live requests, checks updated availability and never resubmits credentials on refresh', async () => {
     mocks.role = 'admin'
     const funds = {
-      balance: 100, frozen_balance: 0, pending_debits: 0, reserved_amount: 0, available: 0,
-      waiting_requests: 1, waiting_limit: 100, review_requests: 0, active_requests: 1, frozen_mismatch: false,
+      balance: 100, frozen_balance: 0, pending_debits: 0, reserved_amount: 0, available: 93, estimated_amount: 7,
+      waiting_requests: 3, review_requests: 4, active_requests: 7, frozen_mismatch: false,
     }
     mocks.depositPreview.mockResolvedValueOnce(funds).mockResolvedValue({
-      ...funds, balance: 40, available: 40, waiting_requests: 0, active_requests: 0,
+      ...funds, estimated_amount: 0, review_requests: 0, balance: 40, available: 40, waiting_requests: 0, active_requests: 0,
     })
     const { wrapper, router } = await mountWorkspace('billing')
     const byID = (id: string) => wrapper.get(`[data-testid="${id}"]`)
     await byID('open-deposit-btn').trigger('click')
     await flushPromises()
-    await byID('deposit-amount-input').setValue('50')
+    await byID('deposit-all').trigger('click')
+    expect((byID('deposit-amount-input').element as HTMLInputElement).value).toBe('93')
+    await byID('deposit-amount-input').setValue('94')
     expect(wrapper.text()).toContain('teams.billing.contribution')
     expect(byID('submit-deposit-btn').attributes('disabled')).toBeDefined()
     await wrapper.get('#team-deposit-form').trigger('submit')
     expect(mocks.depositToTeam).not.toHaveBeenCalled()
-    await byID('deposit-wait').setValue(true)
+    await byID('deposit-amount-input').setValue('50')
     expect(byID('submit-deposit-btn').attributes('disabled')).toBeUndefined()
     const password = () => wrapper.get('#team-deposit-form input[type=password]')
     await password().setValue('fixture')
@@ -119,7 +121,8 @@ describe('personal deposits', () => {
     await wrapper.get('#team-deposit-form').trigger('submit')
     expect(mocks.depositToTeam).toHaveBeenCalledTimes(1)
     const first = mocks.depositToTeam.mock.calls[0][1]
-    expect(first).toMatchObject({ amount: 50, wait_for_settlement: true, password: 'fixture' })
+    expect(first).toMatchObject({ amount: 50, password: 'fixture' })
+    expect(first).not.toHaveProperty('wait_for_settlement')
     await router.push('/teams/8')
     expect(router.currentRoute.value.path).toBe('/teams/7')
     reject({ reason: 'USER_INSUFFICIENT_BALANCE' })
@@ -135,7 +138,7 @@ describe('personal deposits', () => {
     await wrapper.get('#team-deposit-form').trigger('submit')
     await flushPromises()
     expect(mocks.depositToTeam).toHaveBeenLastCalledWith(7, expect.objectContaining({
-      ref_id: first.ref_id, amount: 40, wait_for_settlement: undefined, password: undefined,
+      ref_id: first.ref_id, amount: 40, password: undefined,
     }))
     expect(mocks.refreshUser).toHaveBeenCalledOnce()
     expect(wrapper.find('#team-deposit-form').exists()).toBe(false)

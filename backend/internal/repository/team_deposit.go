@@ -5,19 +5,31 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
 var _ service.TeamDepositPreviewReader = (*teamRepository)(nil)
 
+// Serialize with deposits before forwarding. A transfer can win the race
+// between admission and pricing, so recheck the balance under the same lock.
+// The estimate replaces the fallback and never accumulates across retries.
+func (r *teamRepository) EstimatePersonalTransfer(ctx context.Context, userID int64, id string, amount decimal.Decimal) error {
+	if !amount.IsPositive() {
+		return service.ErrTeamInvalidAmount
+	}
+	return r.recordPersonalTransferAmount(ctx, userID, id, amount, true)
+}
+
 // Only deterministic fees and charges fully covered by a subscription may
-// replace the admission fence. Lock the same user as DepositToTeamAtomic.
+// replace the admission fence.
 func (r *teamRepository) ReservePersonalTransfer(ctx context.Context, userID int64, id string, amount decimal.Decimal) error {
+	return r.recordPersonalTransferAmount(ctx, userID, id, amount, false)
+}
+
+func (r *teamRepository) recordPersonalTransferAmount(ctx context.Context, userID int64, id string, amount decimal.Decimal, estimate bool) error {
 	if amount.IsNegative() || amount.Truncate(8).Cmp(amount) != 0 {
 		return service.ErrTeamInvalidAmount
 	}
@@ -36,16 +48,24 @@ func (r *teamRepository) ReservePersonalTransfer(ctx context.Context, userID int
 		var reserved decimal.Decimal
 		if err := tx.QueryRowContext(ctx, `SELECT
 			(SELECT coalesce(sum(amount_usd),0) FROM billing_balance_pending WHERE user_id=$1) +
-			(SELECT coalesce(sum(reserved_amount),0) FROM personal_transfer_leases WHERE user_id=$1)`, userID).Scan(&reserved); err != nil {
+			(SELECT coalesce(sum(CASE
+				WHEN funding_state='bounded' THEN reserved_amount
+				WHEN funding_state='active' AND id<>$2 THEN estimated_amount
+			END),0) FROM personal_transfer_leases WHERE user_id=$1)`, userID, id).Scan(&reserved); err != nil {
 			return err
 		}
 		if balance.Sub(reserved).LessThan(amount) {
 			return service.ErrInsufficientBalance
 		}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE personal_transfer_leases
-       SET reserved_amount=coalesce(reserved_amount,0)+$3::numeric, funding_state='bounded'
-       WHERE id=$1 AND user_id=$2 AND funding_state IN ('active','bounded')`, id, userID, amount)
+	query := `UPDATE personal_transfer_leases
+       SET estimated_amount=NULL, reserved_amount=coalesce(reserved_amount,0)+$3::numeric, funding_state='bounded'
+       WHERE id=$1 AND user_id=$2 AND funding_state IN ('active','bounded')`
+	if estimate {
+		query = `UPDATE personal_transfer_leases SET estimated_amount=greatest(estimated_amount,$3::numeric)
+			WHERE id=$1 AND user_id=$2 AND funding_state='active'`
+	}
+	res, err := tx.ExecContext(ctx, query, id, userID, amount)
 	if err != nil {
 		return err
 	}
@@ -63,7 +83,14 @@ func (r *teamRepository) MarkPersonalTransferUncertain(ctx context.Context, id s
 	return err
 }
 
+// A missing estimate must not freeze the entire wallet. Keep one dollar
+// per unpriced request until reconciliation. This is a risk buffer, not a
+// spending cap. Actual usage is always billed to the original user.
+const unpricedPersonalRequestUSD = 1
+
 type personalDepositFunds struct {
+	estimated                          decimal.Decimal
+	billingMismatch                    bool
 	confirmedLegacy                    []string
 	balance, frozen, pending, reserved decimal.Decimal
 	active, waiting, review, legacy    int64
@@ -72,16 +99,17 @@ type personalDepositFunds struct {
 
 // The caller either holds the user row lock (mutation) or uses a single
 // repeatable-read snapshot (preview). A staged debit replaces the covered
-// portion of its reservation. A reservation is never a Redis price estimate.
+// portion of its reservation. Keep estimates separate from firm reservations.
 func readPersonalDepositFunds(ctx context.Context, tx *sql.Tx, userID int64) (personalDepositFunds, error) {
 	var f personalDepositFunds
-	var legacyIDs []string
+	var legacyEvents []string
 	err := tx.QueryRowContext(ctx, `
         WITH staged AS (
             SELECT e.payload->'command'->>'funding_lease_id' AS lease_id,
-                   sum(greatest((e.payload->'command'->>'BalanceCost')::numeric,0)) AS amount,
-                   bool_and(coalesce(jsonb_typeof(e.payload->'command'->'BalanceCost')='number'
-                           AND (e.payload->'command'->>'BalanceCost')::numeric>=0,false)) AS valid
+                   sum(CASE WHEN jsonb_typeof(e.payload->'command'->'BalanceCost')='number'
+                            THEN greatest((e.payload->'command'->>'BalanceCost')::numeric,0) ELSE 0 END) AS amount,
+                   bool_and(CASE WHEN jsonb_typeof(e.payload->'command'->'BalanceCost')='number'
+                            THEN (e.payload->'command'->>'BalanceCost')::numeric>=0 ELSE false END) AS valid
               FROM usage_billing_events e
              WHERE e.state='pending'
                AND (e.payload->'command'->>'UserID')::bigint=$1
@@ -89,30 +117,37 @@ func readPersonalDepositFunds(ctx context.Context, tx *sql.Tx, userID int64) (pe
                AND NOT EXISTS (SELECT 1 FROM api_keys k WHERE k.id=e.api_key_id AND k.team_id IS NOT NULL)
              GROUP BY 1
         ), leases AS (
-            SELECT l.id, l.reserved_amount, s.amount, l.funding_state,
+            SELECT l.id, l.reserved_amount, l.estimated_amount, s.amount, l.funding_state,
+                   EXISTS (SELECT 1 FROM usage_billing_events e
+                       WHERE e.payload->'command'->>'funding_lease_id'=l.id AND e.state='blocked') AS blocked_bill,
+                   CASE WHEN l.funding_state='legacy' THEN NOT (`+noTransferEventSQL+`) ELSE false END AS legacy_event,
                    l.funding_state='active' AND l.created_at > now()-interval '15 minutes' AS recent
               FROM personal_transfer_leases l
               LEFT JOIN staged s ON s.lease_id=l.id
              WHERE l.user_id=$1
                AND NOT (`+reviewedPersonalLeaseSQL+`)
         ), exposure AS (
-            SELECT count(*) AS active,
+            SELECT count(*) AS active, coalesce(bool_or(blocked_bill),false) AS blocked_bill,
                    coalesce(sum(greatest(reserved_amount-coalesce(amount,0),0)),0) AS reserved,
+                   coalesce(sum(coalesce(estimated_amount,$2::numeric))
+                       FILTER (WHERE reserved_amount IS NULL AND amount IS NULL AND NOT legacy_event),0) AS estimated,
+                   coalesce(array_agg(id) FILTER (WHERE legacy_event),'{}'::text[]) AS legacy_events,
                    count(*) FILTER (WHERE reserved_amount IS NULL AND recent) AS waiting,
                    count(*) FILTER (WHERE reserved_amount IS NULL AND NOT recent) AS review,
-                   array_agg(id) FILTER (WHERE funding_state='legacy') AS legacy
+                   count(*) FILTER (WHERE funding_state='legacy') AS legacy
               FROM leases
         )
         SELECT u.balance, u.frozen_balance,
             coalesce((SELECT sum(amount) FROM staged),0)
             + coalesce((SELECT sum(amount) FROM auto_credit_ledger WHERE user_id=u.id AND status='pending'),0)
             + coalesce((SELECT sum(amount_usd) FROM billing_balance_pending WHERE user_id=u.id),0),
-            x.reserved, x.active, x.waiting, x.review + (SELECT count(*) FROM staged WHERE NOT valid), x.legacy,
+            x.reserved, x.estimated, x.active, x.waiting, x.review, x.legacy, x.legacy_events,
+            x.blocked_bill OR EXISTS (SELECT 1 FROM staged WHERE NOT valid),
             u.frozen_balance <> coalesce((SELECT sum(hold_amount) FROM batch_image_money_holds
                WHERE user_id=u.id AND team_id IS NULL AND state='held'),0)
           FROM users u CROSS JOIN exposure x
-         WHERE u.id=$1 AND u.deleted_at IS NULL AND u.status='active'`, userID).
-		Scan(&f.balance, &f.frozen, &f.pending, &f.reserved, &f.active, &f.waiting, &f.review, pq.Array(&legacyIDs), &f.frozenMismatch)
+         WHERE u.id=$1 AND u.deleted_at IS NULL AND u.status='active'`, userID, unpricedPersonalRequestUSD).
+		Scan(&f.balance, &f.frozen, &f.pending, &f.reserved, &f.estimated, &f.active, &f.waiting, &f.review, &f.legacy, pq.Array(&legacyEvents), &f.billingMismatch, &f.frozenMismatch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, service.ErrTeamForbidden
 	}
@@ -121,14 +156,17 @@ func readPersonalDepositFunds(ctx context.Context, tx *sql.Tx, userID int64) (pe
 	}
 	// In READ COMMITTED a receipt may arrive between statements. Only subtract
 	// confirmations for leases actually counted in the exposure snapshot.
-	f.legacy = int64(len(legacyIDs))
-	if f.legacy > 0 {
-		if err := findSettledPersonalLeases(ctx, tx, userID, legacyIDs, &f.confirmedLegacy); err != nil {
+	if len(legacyEvents) > 0 {
+		if err := findSettledPersonalLeases(ctx, tx, userID, legacyEvents, &f.confirmedLegacy); err != nil {
 			return f, err
 		}
 		f.review -= int64(len(f.confirmedLegacy))
 		f.legacy -= int64(len(f.confirmedLegacy))
 		f.active -= int64(len(f.confirmedLegacy))
+	}
+	// A legacy bill with conflicting evidence must still be reconciled.
+	if len(legacyEvents) > len(f.confirmedLegacy) {
+		f.billingMismatch = true
 	}
 	return f, nil
 }
@@ -162,12 +200,12 @@ func findSettledPersonalLeases(ctx context.Context, tx *sql.Tx, userID int64, ca
 }
 
 func (f personalDepositFunds) blocked() bool {
-	return f.frozenMismatch || f.review > 0 || f.waiting > 0
+	return f.frozenMismatch || f.billingMismatch
 }
 
 func (f personalDepositFunds) remaining() decimal.Decimal {
 	// users.balance already excludes money moved into frozen_balance.
-	return teamTrunc8(f.balance.Sub(f.pending).Sub(f.reserved))
+	return teamTrunc8(f.balance.Sub(f.pending).Sub(f.reserved).Sub(f.estimated))
 }
 
 func (r *teamRepository) PreviewTeamDeposit(ctx context.Context, teamID, userID int64) (*service.TeamDepositPreview, error) {
@@ -203,6 +241,7 @@ func (r *teamRepository) PreviewTeamDeposit(ctx context.Context, teamID, userID 
 		return nil, err
 	}
 	preview := &service.TeamDepositPreview{
+		Estimated: f.estimated.InexactFloat64(), BillingMismatch: f.billingMismatch,
 		Balance: f.balance.InexactFloat64(), Frozen: f.frozen.InexactFloat64(),
 		Pending: f.pending.InexactFloat64(), Reserved: f.reserved.InexactFloat64(),
 		Active: f.active, Waiting: f.waiting, Review: f.review, LegacyReview: f.legacy, FrozenMismatch: f.frozenMismatch,
@@ -210,60 +249,6 @@ func (r *teamRepository) PreviewTeamDeposit(ctx context.Context, teamID, userID 
 	ceiling := decimal.Max(decimal.Zero, decimal.Min(limit, f.remaining())).InexactFloat64()
 	if !f.blocked() {
 		preview.Available = ceiling
-	} else if !f.frozenMismatch && f.review == 0 {
-		preview.WaitingLimit = ceiling
 	}
 	return preview, nil
-}
-
-// WaitForPersonalCharges protects a short gap for a single user even under
-// continuous traffic. No database transaction or connection spans a sleep.
-func (r *teamRepository) WaitForPersonalCharges(ctx context.Context, userID int64) (func(), error) {
-	token := uuid.NewString()
-	wait, cancel := context.WithTimeout(ctx, service.TeamDepositWindow)
-	defer cancel()
-	res, err := r.db.ExecContext(wait, `INSERT INTO team_deposit_windows(user_id,token,expires_at)
-		VALUES ($1,$2,clock_timestamp()+$3 * interval '1 millisecond')
-		ON CONFLICT (user_id) DO UPDATE SET token=excluded.token, expires_at=excluded.expires_at
-		WHERE team_deposit_windows.expires_at <= clock_timestamp()`, userID, token, service.TeamDepositWindow.Milliseconds())
-	if err != nil {
-		return nil, err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return nil, err
-	} else if n == 0 {
-		return nil, service.ErrTeamUnsettledPersonalBilling
-	}
-	release := func() {
-		cleanup, stop := context.WithTimeout(context.Background(), time.Second)
-		defer stop()
-		_, _ = r.db.ExecContext(cleanup, "DELETE FROM team_deposit_windows WHERE user_id=$1 AND token=$2", userID, token)
-	}
-	tick := time.NewTicker(200 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		var pending bool
-		err = r.db.QueryRowContext(wait, `SELECT EXISTS (SELECT 1 FROM personal_transfer_leases
-			WHERE user_id=$1 AND funding_state='active' AND created_at>now()-interval '15 minutes')`, userID).Scan(&pending)
-		if err != nil || !pending {
-			if err == nil && wait.Err() == nil {
-				return release, nil
-			}
-			break
-		}
-		select {
-		case <-wait.Done():
-		case <-tick.C:
-			continue
-		}
-		break
-	}
-	release()
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if wait.Err() != nil {
-		return nil, service.ErrTeamUnsettledPersonalBilling
-	}
-	return nil, err
 }

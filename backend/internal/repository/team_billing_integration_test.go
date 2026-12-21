@@ -133,6 +133,6 @@ func TestCompanyTeamConcurrentReservationsAndBatchShareBudget(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, acquired)
 	_, err = runtime.DepositToTeamAtomic(ctx, team, user, decimal.NewFromInt(1), uuid.NewString(), "synthetic")
-	require.ErrorIs(t, err, service.ErrTeamUnsettledPersonalBilling)
+	require.NoError(t, err)
 	require.NoError(t, runtime.EndPersonalTransferLease(ctx, "personal"))
 }
