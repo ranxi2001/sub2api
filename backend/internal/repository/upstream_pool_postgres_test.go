@@ -84,7 +84,9 @@ func TestUpstreamPoolPostgres(t *testing.T) {
 	rc := redis.NewClient(&redis.Options{Addr: mem.Addr()})
 	t.Cleanup(func() { require.NoError(t, rc.Close()) })
 	slots := service.NewConcurrencyService(NewConcurrencyCache(rc, 10, 60))
-	slots.SetUpstreamPoolAccountReader(accounts.(service.UpstreamPoolAccountReader))
+	reader, ok := accounts.(service.UpstreamPoolAccountReader)
+	require.True(t, ok, "repository must implement upstream pool admission")
+	slots.SetUpstreamPoolAccountReader(reader)
 	p := &service.UpstreamPool{Name: "pool", BaseURL: "https://example.invalid", Kind: "sub2api", Concurrency: 2, CostFirst: true, UseGroupRate: true}
 	rule := &service.PoolQualityRule{Enabled: true, Model: "gpt-6.3-astra", Mode: "persistent", Interval: 5, Failures: 2, Passes: 2, DailyLimit: 8}
 	p.Lines = []service.UpstreamLine{{Platform: "openai", Name: "a", Secret: "fake-a", Concurrency: 2, Rule: rule}, {Platform: "openai", Name: "b", Secret: "fake-b", Concurrency: 2}}
@@ -106,7 +108,9 @@ func TestUpstreamPoolPostgres(t *testing.T) {
 	require.Equal(t, "a", quoteAccount.Name)
 	require.True(t, quoteAccount.IsModelSupported("gpt-6.3-astra"))
 	require.False(t, quoteAccount.IsModelSupported("gpt-6-luna"))
-	require.Equal(t, .4, quoteAccount.Extra["upstream_pool_quote"].(map[string]any)["rate"])
+	quote, ok := quoteAccount.Extra["upstream_pool_quote"].(map[string]any)
+	require.True(t, ok, "expected a persisted upstream quote")
+	require.Equal(t, .4, quote["rate"])
 	previewRows, err := probe.PreviewPool(ctx, p, 65535, "gpt-6.3-astra", "disabled", "/v1/responses", slots, nil)
 	require.NoError(t, err)
 	require.False(t, previewRows[0].Eligible)
@@ -127,7 +131,6 @@ func TestUpstreamPoolPostgres(t *testing.T) {
 	pools, err := probe.Pools(ctx, 0)
 	require.NoError(t, err)
 	require.Len(t, pools, 1)
-	reader := accounts.(service.UpstreamPoolAccountReader)
 	// A bind cannot observe zero Redis slots between a request reading
 	// old membership and obtaining its lease, even across connections.
 	locked, releaseLock, admitted := make(chan struct{}), make(chan struct{}), make(chan error, 1)

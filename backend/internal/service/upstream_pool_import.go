@@ -20,7 +20,7 @@ func poolLocalKeys(ctx context.Context, db poolSQLReader, base string) (map[[32]
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make(map[[32]byte]int64)
 	for rows.Next() {
 		var id int64
