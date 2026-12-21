@@ -5,6 +5,17 @@ import {
 } from "../modelAllowlistCandidates";
 
 describe("modelAllowlistCandidates", () => {
+  it("drops responses when an editor has closed without clearing the other editor", () => {
+    const tracker = createModelAllowlistCandidatesTracker();
+    const a = { mode: "create", groupID: 0, platform: "openai" } as const;
+    const b = { mode: "edit", groupID: 1, platform: "openai" } as const;
+    const first = tracker.next(a);
+    const second = tracker.next(b);
+    tracker.invalidate("edit");
+    expect(tracker.isCurrent(first, a)).toBe(true);
+    expect(tracker.isCurrent(second, b)).toBe(false);
+  });
+
   it("rejects stale candidate responses after a newer platform request starts", () => {
     const tracker = createModelAllowlistCandidatesTracker();
     const first = {

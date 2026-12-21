@@ -20,12 +20,16 @@ export type ModelAllowlistAddError = 'empty' | 'duplicate'
 
 export const createModelAllowlistState = (
   config?: Partial<ModelAllowlistConfig> | null,
-): ModelAllowlistState => ({
-  enabled: config?.enabled ?? false,
-  savedModels: normalizeModels(config?.models ?? []),
-  candidates: [],
-  items: [],
-})
+): ModelAllowlistState => {
+  // Editing an existing group must remain safe when loading candidates fails.
+  const savedModels = normalizeModels(config?.models ?? [])
+  return {
+    enabled: config?.enabled ?? false,
+    savedModels,
+    candidates: [],
+    items: savedModels.map(id => ({ id, selected: true })),
+  }
+}
 
 export const hydrateModelAllowlistState = (
   config: Partial<ModelAllowlistConfig> | null | undefined,
@@ -42,30 +46,10 @@ export const setModelAllowlistCandidates = (
 ) => {
   const normalizedCandidates = normalizeModels(candidates)
   state.candidates = normalizedCandidates
-  const currentSelected = new Set(
-    state.items.filter(item => item.selected).map(item => item.id),
-  )
-  const currentKnown = new Set(state.items.map(item => item.id))
-  const savedSelected = new Set(state.savedModels)
-  const hasExistingItems = state.items.length > 0
-  const selectionOrder = normalizeModels([
-    ...state.items.map(item => item.id),
-    ...state.savedModels,
-    ...normalizedCandidates,
-  ])
-
-  state.items = selectionOrder.map(id => {
-    const selected = hasExistingItems
-      ? currentSelected.has(id)
-      : state.savedModels.length > 0 || state.enabled
-        ? savedSelected.has(id)
-        : normalizedCandidates.includes(id)
-
-    return {
-      id,
-      selected: selected && (currentKnown.has(id) || savedSelected.has(id) || state.savedModels.length === 0),
-    }
-  })
+  const existing = new Map(state.items.map(item => [item.id.toLowerCase(), item]))
+  const chooseDefaults = !state.enabled && !existing.size && !state.savedModels.length
+  state.items = normalizeModels([...state.items.map(item => item.id), ...normalizedCandidates])
+    .map(id => existing.get(id.toLowerCase()) ?? { id, selected: chooseDefaults })
 }
 
 export const toggleModelAllowlistItem = (
@@ -78,30 +62,61 @@ export const toggleModelAllowlistItem = (
   }
 }
 
-export const selectAllModelAllowlistItems = (state: ModelAllowlistState) => {
-  state.items.forEach(item => {
+export const selectAllModelAllowlistItems = ({ items }: Pick<ModelAllowlistState, 'items'>) => {
+  items.forEach(item => {
     item.selected = true
   })
 }
 
-export const clearModelAllowlistSelection = (state: ModelAllowlistState) => {
-  state.items.forEach(item => { item.selected = false })
+export const clearModelAllowlistSelection = ({ items }: Pick<ModelAllowlistState, 'items'>) => {
+  items.forEach(item => { item.selected = false })
 }
 
-// Candidate estimate only; actual discovery applies additional rules.
-export const previewModelAllowlistCandidates = (state: ModelAllowlistState): string[] => {
-  const patterns = state.items.filter(item => item.selected).map(item => {
-    const parts = item.id.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    return new RegExp(`^${parts.join('.*')}$`, 'i')
-  })
-  return state.candidates.filter(id => !id.includes('*') && patterns.some(pattern => pattern.test(id)))
+// Use the same anchored, case-insensitive star matching as groupAllowlistPatternMatches.
+// This preview is limited to concrete candidates and does not expand protocol aliases.
+function matchesParts(candidate: string, parts: string[]): boolean {
+  if (!candidate.startsWith(parts[0])) return false
+  let pos = parts[0].length
+  for (let i = 1; i < parts.length - 1; i++) {
+    const at = candidate.indexOf(parts[i], pos)
+    if (at === -1) return false
+    pos = at + parts[i].length
+  }
+  const end = parts[parts.length - 1]
+  return candidate.length - pos >= end.length && candidate.endsWith(end)
+}
+
+export const previewModelAllowlist = (state: ModelAllowlistState) => {
+  const candidates = new Map<string, string>()
+  for (const id of state.candidates) {
+    if (!id.includes('*')) candidates.set(id.toLowerCase(), id)
+  }
+  const covered = new Map<string, string>()
+  const matches = new Set<string>()
+  // Match the listing order: rule order first, then candidate order within each wildcard.
+  for (const item of state.items) {
+    if (!item.selected) continue
+    const rule = item.id.toLowerCase()
+    if (!rule.includes('*')) {
+      const candidate = candidates.get(rule)
+      if (candidate) matches.add(candidate)
+      continue
+    }
+    const parts = rule.split('*')
+    for (const [name, candidate] of candidates) {
+      if (covered.has(name) || !matchesParts(name, parts)) continue
+      covered.set(name, item.id)
+      matches.add(candidate)
+    }
+  }
+  return { matches: [...matches], covered }
 }
 
 export const matchesModelAllowlistSearch = (id: string, query: string): boolean =>
-  id.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+  id.toLowerCase().includes(query.trim().toLowerCase())
 
-export const invertModelAllowlistSelection = (state: ModelAllowlistState) => {
-  state.items.forEach(item => {
+export const invertModelAllowlistSelection = ({ items }: Pick<ModelAllowlistState, 'items'>) => {
+  items.forEach(item => {
     item.selected = !item.selected
   })
 }
@@ -161,10 +176,10 @@ const normalizeModels = (models: string[]): string[] => {
   const out: string[] = []
   for (const raw of models) {
     const model = raw.trim()
-    if (!model || seen.has(model)) {
+    if (!model || seen.has(model.toLowerCase())) {
       continue
     }
-    seen.add(model)
+    seen.add(model.toLowerCase())
     out.push(model)
   }
   return out
