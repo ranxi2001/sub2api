@@ -192,6 +192,13 @@ export default {
   // Navigation
   nav: {
     customerWorkspace: 'Workspace',
+    customerSummary: {
+      balance: 'Balance',
+      today: 'Used today',
+      outstanding: '(Outstanding: {amount})',
+      topUp: 'Top up',
+      usageButton: 'Usage',
+    },
     customerTools: 'Connect & tools',
     customerAccount: 'Top-up & billing',
     customerSupport: 'Account & support',

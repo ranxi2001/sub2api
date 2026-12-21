@@ -6,6 +6,9 @@ import { mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'nod
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stores, batchAccess, html, usage } from './customer-navigation-fixture.mjs'
+// Fictional VIP auto-credit state: a non-zero outstanding amount so the
+// evidence covers the same-line balance suffix (Xi 2026-12-21).
+const autoCredit = `export async function getMyAutoCredit(){return {enabled:true,outstanding:'5000',entries:[],has_more:false,next_before_id:0}}`
 const local = process.env.CUSTOMER_NAV_LOCAL === '1'
 assert(local || process.env.CI === 'true', 'Use CI or explicit CUSTOMER_NAV_LOCAL=1')
 const root = process.cwd(), head = process.env.CANDIDATE_SHA, base = 'acc68be3e3aa885a09dcf200836ed88f04bf9c01'
@@ -28,12 +31,12 @@ try {
   mkdirSync(tree,{recursive:true})
   const tar=join(tree,'source.tar');execFileSync('git',['archive','--format=tar',`--output=${tar}`,revision]);execFileSync('tar',['-xf',tar,'-C',tree])
   const frontend=join(tree,'frontend');symlinkSync(join(root,'frontend/node_modules'),join(frontend,'node_modules'),'dir')
-  const virtual={ 'virtual:customer-stores':stores, 'virtual:batch-access':batchAccess, 'virtual:customer-usage':usage }
+  const virtual={ 'virtual:customer-stores':stores, 'virtual:batch-access':batchAccess, 'virtual:customer-usage':usage, 'virtual:auto-credit':autoCredit }
   process.chdir(frontend)
   const server=await createServer({root:frontend,configFile:false,cacheDir:process.env.VITE_CACHE_DIR?join(process.env.VITE_CACHE_DIR,mode):join(tree,'.vite-cache'),plugins:[(vueModule.default||vueModule)(),{
    name:'customer-navigation-fixture',resolveId(id){if(virtual[id])return '\0'+id},load(id){return virtual[id.slice(1)]},
    configureServer(vite){vite.middlewares.use((req,res,next)=>{if(req.url?.split('?')[0]==='/'){res.setHeader('Content-Type','text/html');void vite.transformIndexHtml('/',html).then(value=>res.end(value));return}next()})}
-  }],resolve:{alias:[{find:/^@\/stores(?:\/(?:app|auth|announcements|lottery))?$/,replacement:'virtual:customer-stores'},{find:'@/api/usage',replacement:'virtual:customer-usage'},{find:'@/composables/useBatchImageAccess',replacement:'virtual:batch-access'},{find:'@',replacement:join(frontend,'src')}]},css:{postcss:{plugins:[tailwind({config:join(frontend,'tailwind.config.js')}),autoprefixer()]}},server:{host:'127.0.0.1',port:4181,strictPort:true},optimizeDeps:{include:['vue','vue-router','pinia','vue-i18n']}})
+  }],resolve:{alias:[{find:/^@\/stores(?:\/(?:app|auth|announcements|lottery))?$/,replacement:'virtual:customer-stores'},{find:'@/api/usage',replacement:'virtual:customer-usage'},{find:'@/api/autoCredit',replacement:'virtual:auto-credit'},{find:'@/composables/useBatchImageAccess',replacement:'virtual:batch-access'},{find:'@',replacement:join(frontend,'src')}]},css:{postcss:{plugins:[tailwind({config:join(frontend,'tailwind.config.js')}),autoprefixer()]}},server:{host:'127.0.0.1',port:4181,strictPort:true},optimizeDeps:{include:['vue','vue-router','pinia','vue-i18n']}})
   await server.listen()
   try {
    for(const scenario of [{name:'desktop-light',width:1280,dark:false,lang:'zh'},{name:'mobile-dark',width:390,dark:true,lang:'zh'},{name:'desktop-english',width:1280,dark:false,lang:'en'}]) {
@@ -49,12 +52,17 @@ try {
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'No page overflow')
     if(mode==='after') {
      assert.equal(await page.locator('[data-customer-section]').count(),4)
-     assert.equal(await page.getByTestId('customer-sidebar-summary').count(),0)
-     assert.equal(await page.evaluate(()=>window.__summaryRequests ?? 0),0)
-     for(const path of ['/usage','/purchase','/billing']) {
-      assert.equal(await page.locator(`aside a[href="${path}"]`).count(),1)
-      assert.equal(await page.locator(`aside nav a[href="${path}"]`).count(),1)
-     }
+     await page.getByTestId('sidebar-today-cost').filter({hasText:'1.25'}).waitFor()
+     assert((await page.getByTestId('sidebar-balance').innerText()).includes('12.50'))
+     assert.equal(await page.evaluate(()=>window.__summaryRequests),1)
+     assert.equal(await page.getByTestId('customer-sidebar-summary').locator('button').count(),0)
+     assert.equal(await page.getByTestId('customer-sidebar-summary').locator('a[href="/purchase"]').count(),1)
+     assert.equal(await page.getByTestId('customer-sidebar-summary').locator('a[href="/usage"]').count(),1)
+     assert.equal(await page.getByTestId('sidebar-outstanding').count(),1)
+     assert((await page.getByTestId('sidebar-outstanding').innerText()).includes('5,000.00'))
+     const balanceBox=await page.getByTestId('sidebar-balance').boundingBox(), outstandingBox=await page.getByTestId('sidebar-outstanding').boundingBox()
+     assert(balanceBox&&outstandingBox&&outstandingBox.x>=balanceBox.x&&outstandingBox.y<balanceBox.y+balanceBox.height&&balanceBox.y<outstandingBox.y+outstandingBox.height,'Outstanding suffix shares the balance line')
+     await shot('summary-card')
      const section=page.locator('[data-customer-section="support"]'), toggle=section.locator('button').first()
      await toggle.click();assert.equal(await toggle.getAttribute('aria-expanded'),'false')
      await page.evaluate(()=>window.__nav.router.push('/support-tickets/42'))
@@ -81,7 +89,7 @@ try {
      await page.evaluate(()=>window.__nav.auth.user.role='observer')
      await page.waitForFunction(()=>!document.querySelector('[data-customer-section]'))
      assert.equal(await page.locator('[aria-haspopup="dialog"]').count(),0)
-     manifest.scenarios.push({...scenario,mode,checks:['no-sidebar-summary','single-navigation-links','sections','deep-link-reveal','nested-active','keyboard-search-enter','escape','mobile-close','feature-flags-and-search','collapsed-label','simple-mode','observer-isolation','no-overflow']})
+     manifest.scenarios.push({...scenario,mode,checks:['shared-summary','unknown-and-stale-regression-in-vitest','summary-quick-links','summary-outstanding-same-line','sections','deep-link-reveal','nested-active','keyboard-search-enter','escape','mobile-close','feature-flags-and-search','collapsed-label','simple-mode','observer-isolation','no-overflow']})
     } else manifest.scenarios.push({...scenario,mode,checks:['original-flat-sidebar','no-overflow']})
     await context.close()
    }
