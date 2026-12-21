@@ -111,6 +111,7 @@ export const NEW_FEATURE_NOTICES = {
   accountAverageCache: 'account-average-cache-initial-announcement',
   pelicanRandomQuestionBank: 'pelican-random-question-bank',
   pelicanQuestionBankEditor: 'pelican-question-bank-editor',
+  pelicanSelfTests: 'pelican-self-tests',
   antigravityUsageQuery: 'antigravity-usage-query-initial-announcement',
   openaiCacheWriteTTL12h: 'openai-cache-write-12h-initial-announcement',
   easyPayRefundSuccessCode: 'easypay-refund-success-code-initial-announcement',

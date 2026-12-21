@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Pelican self tests', NEW_FEATURE_NOTICES.pelicanSelfTests],
     ['Channel funds ledger', NEW_FEATURE_NOTICES.fundsLedger],
     ['User recharge records', NEW_FEATURE_NOTICES.userRechargeRecords],
     ['Channel cost records', NEW_FEATURE_NOTICES.channelCostRecords],

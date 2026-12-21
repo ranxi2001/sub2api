@@ -9,6 +9,12 @@
             </button>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pelicanQuestionBankEditor" :user-id="auth.user?.id" />
           </span>
+          <span class="inline-flex items-center gap-1.5">
+            <button type="button" class="btn btn-secondary inline-flex items-center gap-2" data-testid="self-settings" @click="showSelf = true; loadGroups()">
+              <Icon name="beaker" size="sm" />{{ t('pelicanTests.self.admin') }}
+            </button>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pelicanSelfTests" :user-id="auth.user?.id" />
+          </span>
           <RouterLink to="/pelican-showcase" class="btn btn-secondary inline-flex items-center gap-2">
             <Icon name="eye" size="sm" />{{ t('pelicanTests.viewShowcase') }}
           </RouterLink>
@@ -20,6 +26,7 @@
           </button>
         </template>
       </SmartOpsPageHeader>
+      <PelicanSelfAdmin v-if="showSelf" :groups="groups" :gallery-enabled="settings?.enabled" @close="showSelf = false" />
 
       <p v-if="error" role="alert" class="error-banner">{{ error }}</p>
       <p v-if="notice" role="status" class="success-banner">{{ notice }}</p>
@@ -352,6 +359,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Select from '@/components/common/Select.vue'
+import PelicanSelfAdmin from '@/components/admin/account/PelicanSelfAdmin.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PelicanArtworkPreview from '@/components/user/pelican/PelicanArtworkPreview.vue'
@@ -406,6 +414,7 @@ const loading = ref(false)
 const savingSettings = ref(false)
 const showApiInfo = ref(false)
 const showBank = ref(false)
+const showSelf = ref(false)
 const savingPlan = ref(false)
 const error = ref('')
 const notice = ref('')

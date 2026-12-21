@@ -48,6 +48,7 @@ func TestPelicanShowcaseRepo_PublishListGetPrune(t *testing.T) {
 	publish := func(resultID, groupID int64, maxItems int) {
 		t.Helper()
 		require.NoError(t, repo.Publish(ctx, service.PelicanShowcaseSnapshot{
+			QuestionConfig: &service.PelicanTestConfig{ActualPrompt: "station output snapshot"}, MaxTokens: 32000,
 			GroupID: groupID, SourceResultID: resultID, ModelID: "gpt-6-astra", ReasoningEffort: "high",
 			ResponseText: fmt.Sprintf(`<svg data-result="%d"></svg>`, resultID), LatencyMs: resultID * 100,
 			GeneratedAt: base.Add(time.Duration(resultID) * time.Hour),
@@ -105,6 +106,10 @@ func TestPelicanShowcaseRepo_PublishListGetPrune(t *testing.T) {
 	}
 	require.Equal(t, base.Add(5*time.Hour), items[0].GeneratedAt.UTC())
 	require.EqualValues(t, 500, items[0].LatencyMs)
+	question, outputLimit, err := NewPelicanSelfTestRepository(integrationDB).Source(ctx, service.PelicanSelfSettings{}, "station", items[0].ID, 0)
+	require.NoError(t, err)
+	require.Equal(t, "station output snapshot", question.ActualPrompt)
+	require.Equal(t, 32000, outputLimit)
 	items, err = repo.ListItems(ctx, []int64{groupA.ID}, 3, base.Add(4*time.Hour))
 	require.NoError(t, err)
 	require.Len(t, items, 2, "items older than the retention cutoff are hidden")

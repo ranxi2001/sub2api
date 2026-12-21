@@ -14,3 +14,13 @@ func TestTeamKeyMapperRedactsStoredCredential(t *testing.T) {
 	require.Equal(t, "tk_new_secret", APIKeyFromService(&service.APIKey{TeamID: &team, Key: "tk_new_secret"}).Key)
 	require.Equal(t, "personal-key", APIKeyFromService(&service.APIKey{Key: "personal-key"}).Key)
 }
+
+func TestPelicanSelfKeyMarkerDoesNotRevealCredential(t *testing.T) {
+	for _, key := range []string{"app:pelican:7:12", "app:oauth"} {
+		k := &service.APIKey{UserID: 7, Name: "鹈鹕测智", Key: key}
+		for _, out := range []*APIKey{APIKeyFromService(k), &APIKeyFromServiceAdmin(k).APIKey} {
+			require.Empty(t, out.Key)
+			require.Equal(t, key == "app:pelican:7:12", out.PelicanSelfTest)
+		}
+	}
+}
