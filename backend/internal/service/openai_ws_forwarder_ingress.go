@@ -1543,7 +1543,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					contextWindowBoundary.PreviousResponseIDRemoved,
 				)
 			}
-			// 剥离本会话已知失效的加密项，阻断同一失效密文随历史反复触发上游拒绝。
+			// 剥离本会话或同 API Key 在目标账号上已知失效的加密项，阻断同一失效密文随历史反复触发上游拒绝。
 			// 历史序列须同步剥离，否则与已剥离的当前 input 项错位，prefix 复用失配。
 			if invalidDigests := s.sessionInvalidEncryptedContentDigests(groupID, openAIEncryptedLineageKey(c, account.ID, sessionHash)); len(invalidDigests) > 0 && !s.preserveOpenAIAgentHistory(currentBridgePayload.clientPayloadRaw) {
 				strippedPayload, strippedCount := s.stripSessionInvalidEncryptedContentLogged(
@@ -2237,6 +2237,17 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		defer finishDrain()
 		ctx := turnCtx
 		wroteDownstream := false
+		invalidEncryptedTracker := &openAIWSInvalidEncryptedTurnTracker{
+			svc:         s,
+			groupID:     groupID,
+			sessionHash: sessionHash,
+			apiKeyID:    apiKeyID,
+			accountID:   account.ID,
+			turn:        turn,
+			logKey:      "ingress_ws_invalid_encrypted_lineage_mark",
+			payload:     payload,
+		}
+		defer invalidEncryptedTracker.flush()
 		upstreamPayload := payload
 		if account.UsesOpenAICodexProtocol() {
 			// 与 HTTP 路径 applyCodexOAuthTransform 对齐：codex 后端只收列表形式的 input，
@@ -2550,6 +2561,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				// immediately retry with full input on the same socket.
 				if fallbackReason == openAIWSIngressStagePreviousResponseNotFound {
 					terminateOnRelayedError = true
+				}
+			} else if eventType == "response.failed" && !invalidEncryptedTracker.markedTargeted {
+				failedCode, failedType, failedMsg := parseOpenAIWSResponseFailedErrorFields(upstreamMessage)
+				if reason, _ := classifyOpenAIWSErrorEventFromRaw(failedCode, failedType, failedMsg); reason == openAIWSFallbackReasonInvalidEncryptedContent {
+					invalidEncryptedTracker.record(failedMsg)
 				}
 			}
 			isTokenEvent := isOpenAIWSTokenEvent(eventType)
@@ -3043,7 +3059,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				contextWindowBoundary.PreviousResponseIDRemoved,
 			)
 		}
-		// 剥离本会话已知失效的加密项，阻断同一失效密文随历史反复触发上游拒绝。
+		// 剥离本会话或同 API Key 在目标账号上已知失效的加密项，阻断同一失效密文随历史反复触发上游拒绝。
 		// 历史序列须同步剥离，否则与已剥离的当前 input 项错位，prefix 复用失配。
 		if invalidDigests := s.sessionInvalidEncryptedContentDigests(groupID, openAIEncryptedLineageKey(c, account.ID, sessionHash)); !s.openAILegacyCompatibility() && len(invalidDigests) > 0 && !s.preserveOpenAIAgentHistory(currentPayload) {
 			strippedPayload, strippedCount := s.stripSessionInvalidEncryptedContentLogged(

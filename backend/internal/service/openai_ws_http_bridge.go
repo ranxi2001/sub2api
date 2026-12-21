@@ -1063,6 +1063,17 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	defer putSSEScannerBuf64K(scanBuf)
 
 	pendingSSEEventType := ""
+	invalidEncryptedTracker := &openAIWSInvalidEncryptedTurnTracker{
+		svc:         s,
+		groupID:     getOpenAIGroupIDFromContext(c),
+		sessionHash: s.openAIWSLineageSessionHashFromContext(c, body),
+		apiKeyID:    getAPIKeyIDFromContext(c),
+		accountID:   account.ID,
+		turn:        turn,
+		logKey:      "ingress_ws_http_bridge_invalid_encrypted_lineage_mark",
+		payload:     body,
+	}
+	defer invalidEncryptedTracker.flush()
 	finalizeBareError := func() error {
 		if !bareErrorPending {
 			return nil
@@ -1190,6 +1201,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			bareErrorPending = false
 			bareErrorPayload = nil
 			bareErrorMessage = ""
+			invalidEncryptedTracker.clearPending()
 		}
 		suppressClientMessage := officialOpenAIResponses && bareErrorPending && eventType != "response.failed"
 		if eventType == "error" || eventType == "response.failed" {
