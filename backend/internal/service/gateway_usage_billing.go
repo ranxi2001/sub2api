@@ -1392,7 +1392,9 @@ func (s *GatewayService) calculateRecordUsageCost(
 		// Explicit group/channel token cards own pricing in this fork. The new
 		// image switch controls image fallback, never overrides an operator card.
 		if resolved := s.resolveChannelPricing(ctx, billingModel, apiKey); resolved != nil && resolved.Mode == BillingModeToken {
-			return s.calculateTokenCost(ctx, result, apiKey, billingModel, multiplier, pricingAt)
+			cost := s.calculateTokenCost(ctx, result, apiKey, billingModel, multiplier, pricingAt)
+			applyIndependentImageTokenRate(apiKey, cost, multiplier, imageMultiplier)
+			return cost
 		}
 		return s.calculateImageCost(ctx, result, apiKey, billingModel, imageMultiplier)
 	}
@@ -1836,8 +1838,8 @@ func (s *GatewayService) buildRecordUsageLog(
 		SubscriptionID:           optionalSubscriptionID(subscription),
 		CreatedAt:                time.Now(),
 	}
-	if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
-		usageLog.RateMultiplier = imageMultiplier
+	if result.ImageCount > 0 {
+		usageLog.RateMultiplier = imageUsageRateMultiplier(apiKey, cost, multiplier, imageMultiplier)
 	}
 	if input.CyberBlocked {
 		usageLog.RequestType = RequestTypeCyberBlocked
