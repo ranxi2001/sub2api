@@ -93,14 +93,10 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 	if k == nil {
 		return nil
 	}
-	key := k.Key
-	if strings.HasPrefix(key, "app:") {
-		key = ""
-	}
 	out := &APIKey{
 		ID:                 k.ID,
 		UserID:             k.UserID,
-		Key:                key,
+		Key:                k.Key,
 		Name:               k.Name,
 		GroupIDs:           k.ConfiguredGroupIDs(),
 		GroupID:            k.GroupID,
@@ -143,6 +139,10 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 	if k.Window7dStart != nil && !service.IsWindowExpired(k.Window7dStart, service.RateLimitWindow7d) {
 		t := k.Window7dStart.Add(service.RateLimitWindow7d)
 		out.Reset7dAt = &t
+	}
+	if strings.HasPrefix(k.Key, "app:") {
+		out.Key = ""
+		out.PelicanSelfTest = service.IsPelicanSelfKey(k.Key, k.UserID)
 	}
 	if k.TeamID != nil && !strings.HasPrefix(k.Key, "tk_") {
 		out.Key = ""

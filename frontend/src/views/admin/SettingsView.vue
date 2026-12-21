@@ -7994,6 +7994,7 @@
                 {{ t('admin.settings.features.pelicanShowcase.movedLink') }}
                 <span aria-hidden="true">→</span>
               </router-link>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pelicanSelfTests" :user-id="authStore.user?.id" class="ml-2" />
             </p>
           </div>
         </div>

@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Pelican self tests', NEW_FEATURE_NOTICES.pelicanSelfTests],
     ['Global model price catalog', NEW_FEATURE_NOTICES.globalPriceCatalog],
     ['Public transit export', NEW_FEATURE_NOTICES.publicTransit],
     ['Codex video reads', NEW_FEATURE_NOTICES.codexVideoReadBridge],

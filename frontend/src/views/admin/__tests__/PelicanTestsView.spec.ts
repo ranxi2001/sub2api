@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
 }))
 const { getGroups, fetchPublicSettings } = vi.hoisted(() => ({ getGroups: vi.fn(), fetchPublicSettings: vi.fn() }))
 vi.mock('@/api/admin/pelicanTests', () => ({ pelicanTestsAPI: api }))
+vi.mock('@/api/pelicanSelf', () => ({ pelicanSelf: { settings: async () => ({ enabled: false, group_ids: [] }) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
 vi.mock('@/api', () => ({ adminAPI: { groups: { getAll: getGroups } } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ fetchPublicSettings }) }))
@@ -70,7 +71,7 @@ const mountView = () => mount(PelicanTestsView, {
       PlatformIcon: true,
       Select: SelectStub,
       Toggle: ToggleStub,
-      BaseDialog: { props: ['show', 'title'], template: '<div v-if="show" class="dialog"><h3>{{ title }}</h3><slot /><slot name="footer" /></div>' },
+      BaseDialog: { props: { show: Boolean, title: String }, template: '<div v-if="show" class="dialog"><h3>{{ title }}</h3><slot /><slot name="footer" /></div>' },
       PelicanShowcaseApiDialog: {
         props: ['show', 'enabled'],
         template: '<div v-if="show" data-testid="api-info-dialog" :data-enabled="enabled" />',
@@ -161,7 +162,28 @@ describe('PelicanTestsView', () => {
     wrapper.unmount()
     setActivePinia(createPinia())
     wrapper = mountView()
-    expect(wrapper.find('[data-testid=new-feature-badge]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=pelican-bank-open] + [data-testid=new-feature-badge]').exists()).toBe(false)
+  })
+
+  it('shares the self-test notice across the entry and dialog without reviving the bank notice', async () => {
+    const key = 'sub2api:new-feature-notices:v1:41'
+    const badge = '[data-testid=new-feature-badge]'
+    localStorage.setItem(key, JSON.stringify(['pelican-question-bank-editor']))
+    wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid=pelican-bank-open] + ' + badge).exists()).toBe(false)
+    expect(wrapper.find('[data-testid=self-settings] + ' + badge).exists()).toBe(true)
+    await wrapper.get('[data-testid=self-settings]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll(badge)).toHaveLength(2)
+    await wrapper.get('.dialog ' + badge).trigger('click')
+    expect(wrapper.find(badge).exists()).toBe(false)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-question-bank-editor', 'pelican-self-tests'])
+    wrapper.unmount()
+    setActivePinia(createPinia())
+    wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find(badge).exists()).toBe(false)
   })
 
   it('shows USD totals beside group names and preserves unknown, zero and partial costs', async () => {

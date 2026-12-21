@@ -218,6 +218,7 @@ const DataTableStub = {
         >
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
+        <slot name="cell-key" :value="row.key" :row="row" />
         <slot name="cell-name" :value="row.name" :row="row" />
         <div data-test="key-group"><slot name="cell-group" :row="row" /></div>
         <slot name="cell-actions" :row="row" />
@@ -463,6 +464,25 @@ describe('user KeysView column settings', () => {
     await wrapper.get('[data-testid="magpie-import-button"]').trigger('click')
     expect(open).not.toHaveBeenCalled()
     expect(showError).toHaveBeenCalledWith('keys.magpieImport.unsupportedGroup')
+  })
+
+  it('allows deleting a Pelican key but keeps app keys in the grants page', async () => {
+    setKeys(
+      { ...createApiKey(), key: '', pelican_self_test: true },
+      { ...createApiKey(), id: 2, key: '' },
+    )
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('pelicanTests.self.managedKey')
+    expect(wrapper.text()).not.toContain('keys.selectGroup')
+    expect(wrapper.findAll('a[href="/settings/app-grants"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="magpie-import-button"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('common.edit')
+    await getButtonByText(wrapper, 'common.delete').trigger('click')
+    const confirm = wrapper.findAllComponents({ name: 'ConfirmDialog' }).find(d => d.props('show'))!
+    expect(confirm.props('message')).toBe('pelicanTests.self.deleteKey')
+    confirm.vm.$emit('confirm')
+    await flushPromises()
+    expect(keysAPI.delete).toHaveBeenCalledWith(1)
   })
 
   it('keeps usage available alongside risk notices', async () => {
