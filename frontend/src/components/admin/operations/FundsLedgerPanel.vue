@@ -9,8 +9,14 @@
       <div class="flex flex-wrap items-end gap-3">
         <label class="text-sm">{{ t('fundsLedger.from') }}<input v-model="from" type="datetime-local" step="1" required class="input mt-1 block" data-testid="funds-from" /></label>
         <label class="text-sm">{{ t('fundsLedger.until') }}<input v-model="until" type="datetime-local" step="1" required class="input mt-1 block" data-testid="funds-until" /></label>
-        <button class="btn btn-primary" :disabled="loading">{{ t('fundsLedger.calculate') }}</button>
-        <button v-for="preset in presets" :key="preset" type="button" class="btn btn-secondary" :disabled="loading" @click="setPreset(preset)">{{ t('fundsLedger.' + preset) }}</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2" data-testid="funds-time-presets">
+        <button class="btn btn-primary" :disabled="loading">{{ t('profitOps.apply') }}</button>
+        <template v-for="preset in presets" :key="preset">
+          <button type="button" class="btn btn-secondary" :data-testid="'funds-' + preset" :disabled="loading" @click="setPreset(preset)">{{ t('profitOps.' + preset) }}</button>
+          <NewFeatureBadge v-if="preset === 'today'" :notice-id="NEW_FEATURE_NOTICES.profitOperationsToday" :user-id="auth.user?.id" />
+        </template>
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.profitOperationsTimeRanges" :user-id="auth.user?.id" />
       </div>
       <p class="text-xs text-gray-500">{{ t('fundsLedger.timezone', { timezone }) }}</p>
     </form>
@@ -75,7 +81,7 @@ import { readFundsLedger, type FundsLedgerQuery, type FundsLedgerSnapshot } from
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 const { t, locale } = useI18n(), auth = useAuthStore()
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-const presets = ['today', 'last7', 'thisMonth'] as const
+const presets = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'last24h', 'last48h', 'thisMonth', 'lastMonth'] as const
 const summaryKeys = ['income', 'cost', 'profit', 'margin'] as const
 const from = ref(''), until = ref(''), loading = ref(false), error = ref('')
 const result = shallowRef<FundsLedgerSnapshot | null>(null), applied = shallowRef<FundsLedgerQuery | null>(null)
@@ -89,10 +95,35 @@ function money(value: string | null) {
 }
 function percent(value: string | null) { return value === null ? '—' : Number(value).toFixed(2) + '%' }
 function setPreset(preset: typeof presets[number], submit = true) {
- const end = new Date(), start = new Date(end)
+ let end = new Date()
+ let start = new Date(end)
  start.setHours(0, 0, 0, 0)
- if (preset === 'last7') start.setDate(start.getDate() - 6)
- if (preset === 'thisMonth') start.setDate(1)
+ switch (preset) {
+  case 'yesterday':
+   end = new Date(start)
+   start.setDate(start.getDate() - 1)
+   break
+  case 'thisWeek':
+  case 'lastWeek':
+   start.setDate(start.getDate() - (start.getDay() + 6) % 7)
+   if (preset === 'lastWeek') {
+    end = new Date(start)
+    start.setDate(start.getDate() - 7)
+   }
+   break
+  case 'last24h':
+  case 'last48h':
+   start = new Date(end.getTime() - (preset === 'last24h' ? 24 : 48) * 3600000)
+   break
+  case 'thisMonth':
+  case 'lastMonth':
+   start.setDate(1)
+   if (preset === 'lastMonth') {
+    end = new Date(start)
+    start.setMonth(start.getMonth() - 1)
+   }
+   break
+ }
  from.value = local(start); until.value = local(end)
  if (submit) void apply()
 }
