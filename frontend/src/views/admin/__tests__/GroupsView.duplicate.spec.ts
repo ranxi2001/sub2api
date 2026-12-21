@@ -344,6 +344,54 @@ describe('GroupsView duplicate action', () => {
     return { wrapper, form: wrapper.get('#edit-group-form') }
   }
 
+  it('creates a group using only the selected rules and blocks an empty enabled list', async () => {
+    const create = vi.mocked(adminAPI.groups.create)
+    create.mockClear()
+    getModelAllowlistCandidates.mockResolvedValue(['astra', 'luna-chat', 'luna-next'])
+    const { wrapper, form } = await openCreate()
+    try {
+      await flushPromises()
+      await form.get('[data-tour="group-form-name"]').setValue('Public models')
+      await form.get('[aria-label="admin.groups.modelAllowlist.title"]').trigger('click')
+      await form.findAll('button').find(button => button.text() === 'admin.groups.modelAllowlist.clearAll')!.trigger('click')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(create).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledWith('admin.groups.modelAllowlist.emptySelectionError')
+      const entry = form.get('[aria-label="admin.groups.modelAllowlist.customPlaceholder"]')
+      await entry.setValue('luna-*')
+      await entry.trigger('keydown.enter')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create.mock.lastCall![0].model_allowlist).toEqual({ enabled: true, models: ['luna-*'] })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('preserves and edits the saved policy when group candidates fail to load', async () => {
+    getModelAllowlistCandidates.mockRejectedValue(new Error('candidate list unavailable'))
+    const { wrapper, form } = await openEdit({
+      ...sourceGroup, model_allowlist: { enabled: true, models: ['astra', 'luna-*'] },
+    })
+    try {
+      expect(form.text()).toContain('admin.groups.modelAllowlist.unavailable')
+      const search = form.get('[aria-label="admin.groups.modelAllowlist.search"]')
+      await search.setValue('LUNA')
+      const enter = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' })
+      expect(search.element.dispatchEvent(enter)).toBe(false)
+      await form.findAll('button').find(button => button.text() === 'admin.groups.modelAllowlist.clearAll')!.trigger('click')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
+        model_allowlist: { enabled: true, models: ['astra'] },
+      }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('creates DeepSeek tool overrides in billing units only for the selected platform', async () => {
     const { wrapper, form, platform } = await openCreate()
     const toolInputs = () => form.findAll<HTMLInputElement>('input[name^="deepseek-tools-"]')
