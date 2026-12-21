@@ -1034,7 +1034,7 @@
               />
             </div>
             <div>
-              <label class="input-label">8K ($)</label>
+              <label class="input-label">8K ($) <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.geminiImage8kPricing" :user-id="authStore.user?.id" /></label>
               <input
                 v-model.number="createForm.image_price_8k"
                 type="number"
@@ -2749,7 +2749,7 @@
               />
             </div>
             <div>
-              <label class="input-label">8K ($)</label>
+              <label class="input-label">8K ($) <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.geminiImage8kPricing" :user-id="authStore.user?.id" /></label>
               <input
                 v-model.number="editForm.image_price_8k"
                 type="number"

@@ -261,6 +261,7 @@
           <div class="mt-3 flex items-center justify-between">
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers') }}
+              <NewFeatureBadge v-if="entry.billing_mode === 'image'" :notice-id="NEW_FEATURE_NOTICES.geminiImage8kPricing" :user-id="noticeUserId" />
             </label>
             <button type="button" @click="addMediaTier" class="text-xs text-primary-600 hover:text-primary-700">
               + {{ t('admin.channels.form.addTier') }}

@@ -6307,6 +6307,7 @@
                     class="text-sm font-medium text-gray-700 dark:text-gray-300"
                   >
                     {{ t("admin.settings.webSearchEmulation.providers") }}
+                    <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.searchApiProvider" :user-id="authStore.user?.id" />
                   </label>
                   <button
                     type="button"

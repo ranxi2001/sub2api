@@ -15,7 +15,7 @@
           </label>
           <NewFeatureBadge
             v-if="userId != null"
-            :notice-id="NEW_FEATURE_NOTICES.codexVideoReadBridge"
+            :notice-id="apiKey ? NEW_FEATURE_NOTICES.apiKeyVideoRead : NEW_FEATURE_NOTICES.codexVideoReadBridge"
             :user-id="userId"
           />
         </div>

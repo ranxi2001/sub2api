@@ -4012,7 +4012,8 @@ func TestForwardGrokMessagesReplayedThinkingSignatureIncludesEmptySummary(t *tes
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewReader(body))
-	c.Set("api_key", &APIKey{ID: 9519})
+	// This fixture exercises forwarding for an authorized opaque history.
+	c.Set("api_key", &APIKey{ID: 9519, AllowLongContext: true})
 
 	account := healthyGrokOAuthGatewayTestAccount(802, "access-token")
 	repo := &grokQuotaAccountRepo{mockAccountRepoForPlatform: &mockAccountRepoForPlatform{
@@ -4053,7 +4054,8 @@ func TestForwardGrokMessagesReplayedThinkingSignatureRetryDropsEmptyReasoning(t 
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewReader(body))
-	c.Set("api_key", &APIKey{ID: 9523})
+	// This fixture exercises forwarding for an authorized opaque history.
+	c.Set("api_key", &APIKey{ID: 9523, AllowLongContext: true})
 
 	account := healthyGrokOAuthGatewayTestAccount(803, "access-token")
 	repo := &grokQuotaAccountRepo{mockAccountRepoForPlatform: &mockAccountRepoForPlatform{
