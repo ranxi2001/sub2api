@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 
+import * as accountApi from '@/api/admin/accounts'
 import AccountsView from '../AccountsView.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
@@ -92,6 +93,8 @@ const DataTableStub = defineComponent({
         <slot name="cell-name" :row="row" :value="row.name" />
         <slot name="cell-groups" :row="row" />
         <slot name="cell-capacity" :row="row" />
+        <slot name="cell-status" :row="row" />
+        <slot name="cell-schedulable" :row="row" />
         <slot name="cell-performance" :row="row" />
         <slot name="cell-upstream_billing_rate" :row="row" />
         <slot name="cell-usage" :row="row" />

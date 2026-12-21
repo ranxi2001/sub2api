@@ -208,7 +208,7 @@ func TestIssue985NativeRelays(t *testing.T) {
 				if tc.fail {
 					require.Error(t, err)
 					require.NotContains(t, rec.Body.String(), "event: message_stop")
-					if route == "normal" && tc.name == "empty" {
+					if (route == "normal" && tc.name == "empty") || (route == "passthrough" && (tc.name == "empty" || tc.name == "ping_then_eof")) {
 						var failover *UpstreamFailoverError
 						require.ErrorAs(t, err, &failover)
 						require.Equal(t, http.StatusBadGateway, failover.StatusCode)

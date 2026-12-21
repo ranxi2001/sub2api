@@ -496,7 +496,7 @@ func (s *GeminiMessagesCompatService) handleInteractionsStreamingResponse(
 			eventBytes, eventLines = 0, 0
 		} else {
 			if len(line) > maxLineSize-eventBytes || eventLines >= 4096 {
-				return nil, fmt.Errorf("Gemini interactions SSE event exceeds configured limit: %w", bufio.ErrTooLong)
+				return nil, fmt.Errorf("gemini interactions SSE event exceeds configured limit: %w", bufio.ErrTooLong)
 			}
 			eventBytes += len(line)
 			eventLines++

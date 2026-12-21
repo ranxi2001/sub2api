@@ -107,7 +107,7 @@ func TestOpenAIQuotaMaintenanceRequestProxyUsesSelectedGroup(t *testing.T) {
 		ID: 100, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
 		Credentials: map[string]any{"chatgpt_account_id": "quota-test-account"},
 		ProxyID:     &legacy.ID, Proxy: legacy,
-		Extra: map[string]any{"openai_proxy_mode": "request", "openai_proxy_ids": []int64{11, 22, 33}},
+		Extra: map[string]any{OpenAIAutoResetCreditEnabledExtraKey: true, "openai_proxy_mode": "request", "openai_proxy_ids": []int64{11, 22, 33}},
 	}
 	accounts := &stubQuotaAccountRepo{accounts: map[int64]*Account{account.ID: account}}
 	tokens := &stubQuotaTokenCache{tokens: map[string]string{OpenAITokenCacheKey(account): "fake-token"}}

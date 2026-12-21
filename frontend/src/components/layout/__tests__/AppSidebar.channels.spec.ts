@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
+import { createPinia } from 'pinia'
 import AppSidebar from '../AppSidebar.vue'
 
 const auth = reactive({ isAdmin: true, isSimpleMode: true })
@@ -17,14 +18,18 @@ vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('@/stores', () => ({
   useAppStore: () => app,
   useAuthStore: () => auth,
+  useSupportTicketStore: () => ({ unreadCount: 0 }),
   useOnboardingStore: () => ({}),
-  useAdminSettingsStore: () => ({ customMenuItems: [], fetch: vi.fn() })
+  useAdminSettingsStore: () => ({ customMenuItems: [], smartOpsHiddenMenuItems: [], fetch: vi.fn() })
 }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ path: '/admin/channels/monitor' }),
-  useRouter: () => ({})
+  useRouter: () => ({ getRoutes: () => [] })
 }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } })
+}))
 vi.mock('@/composables/useBatchImageAccess', () => ({
   useBatchImageAccess: () => ({ canUseBatchImage: { value: false }, refreshBatchImageAccess: vi.fn() })
 }))
@@ -33,7 +38,7 @@ vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<
 enableAutoUnmount(afterEach)
 
 function renderLinks() {
-  const wrapper = mount(AppSidebar, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  const wrapper = mount(AppSidebar, { global: { plugins: [createPinia()], stubs: { AnnouncementBell: true, RouterLink: RouterLinkStub, FeatureSearch: true } } })
   return () => wrapper.findAllComponents(RouterLinkStub).map((link) => link.props('to'))
 }
 

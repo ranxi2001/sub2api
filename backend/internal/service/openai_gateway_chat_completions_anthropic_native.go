@@ -157,8 +157,8 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 			statusCode = http.StatusBadRequest
 		}
 		errType := "server_error"
-		if (statusCode == http.StatusBadRequest || (safeguardHit && statusCode == http.StatusForbidden)) &&
-			(GetOpsCyberPolicy(c) != nil || GetOpsOpenAISafety(c) != nil) {
+		if statusCode == http.StatusBadRequest || (safeguardHit && statusCode == http.StatusForbidden) {
+			MarkOpsRequestScopedError(c, openAIUpstreamClientErrorFallbackType)
 			errType = "invalid_request_error"
 		}
 		writeChatCompletionsError(c, statusCode, errType, upstreamMsg)

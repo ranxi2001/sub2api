@@ -65,10 +65,10 @@
           class="disabled:cursor-not-allowed disabled:opacity-50"
         />
       </div>
-      <p class="text-xs font-medium text-gray-600 dark:text-gray-300" role="status">
-        {{ summary }}
-      </p>
     </template>
+    <p v-if="scope !== 'channel'" class="text-xs font-medium text-gray-600 dark:text-gray-300" role="status">
+      {{ summary }}
+    </p>
   </div>
 </template>
 
@@ -108,6 +108,7 @@ const summary = computed(() => {
     : mode.value === 'inherit' ? t('admin.accounts.openai.codexVideoReadBridgeBadgeInherit')
     : mode.value === 'enabled' ? t('admin.accounts.openai.codexVideoReadBridgeBadgeEnabled')
     : t('admin.accounts.openai.codexVideoReadBridgeBadgeDisabled')
+  if (props.apiKey) return bridge
   const track = bulk && !applyAudio.value ? t('admin.accounts.openai.codexVideoReadAudioUnchanged')
     : audio.value ? t('admin.accounts.openai.codexVideoReadWithAudio') : t('admin.accounts.openai.codexVideoReadFramesOnly')
   return [bridge, track].join(' · ')

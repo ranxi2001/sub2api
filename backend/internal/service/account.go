@@ -866,10 +866,10 @@ func (a *Account) GetModelMapping() map[string]string {
 	raw, _ := a.Credentials["model_mapping"].(map[string]any)
 	ptr := mapPtr(raw)
 	mode := a.GetCredential(OpenAIModelMappingModeKey)
-	sig := modelMappingSignature(raw)
-	if c := a.preparedMapping; c != nil && c.credentials == credentials && c.raw == ptr && c.length == len(raw) && c.version == version && c.signature == sig && c.mode == mode {
+	if c := a.preparedMapping; c != nil && c.credentials == credentials && c.raw == ptr && c.length == len(raw) && c.version == version && c.mode == mode {
 		return c.values
 	}
+	sig := modelMappingSignature(raw)
 	mu := mappingLock(credentials)
 	mu.Lock()
 	defer mu.Unlock()
@@ -912,7 +912,7 @@ func (a *Account) SharedSnapshotCurrent() bool {
 	}
 	c := a.preparedMapping
 	raw, _ := a.Credentials["model_mapping"].(map[string]any)
-	return c.version == xai.RuntimeModelMappingVersion() && c.credentials == mapPtr(a.Credentials) && c.raw == mapPtr(raw) && c.length == len(raw) && c.signature == modelMappingSignature(raw) && c.mode == a.GetCredential(OpenAIModelMappingModeKey)
+	return c.version == xai.RuntimeModelMappingVersion() && c.credentials == mapPtr(a.Credentials) && c.raw == mapPtr(raw) && c.length == len(raw) && c.mode == a.GetCredential(OpenAIModelMappingModeKey)
 }
 
 func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]string {
