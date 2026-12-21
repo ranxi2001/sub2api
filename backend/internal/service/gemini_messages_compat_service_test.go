@@ -1365,7 +1365,7 @@ func assertGeminiStreamUsage(t *testing.T, stream string, want ClaudeUsage) {
 		require.Equal(t, stream, rec.Body.String())
 	})
 	t.Run("collected stream", func(t *testing.T) {
-		_, usage, err := collectGeminiSSE(nil, strings.NewReader(stream), false)
+		_, usage, err := collectGeminiSSE(strings.NewReader(stream), false)
 		require.NoError(t, err)
 		require.Equal(t, &want, usage)
 	})

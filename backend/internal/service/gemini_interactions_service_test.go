@@ -259,17 +259,17 @@ func TestGeminiForwardInteractions_StreamingIncrementalDeltasSkipThoughtAndPrese
 
 func TestGeminiInteractions_ContentModerationExtractsInput(t *testing.T) {
 	strBody := []byte(`{"model":"gemini-nano-banana-3","input":"forbidden text prompt"}`)
-	gotStr := extractContentModerationInputCore(ContentModerationProtocolGemini, strBody, false, true, nil)
+	gotStr := extractContentModerationInputCore(ContentModerationProtocolGemini, strBody, false, true, nil, false)
 	require.Equal(t, "forbidden text prompt", gotStr.Text)
 
 	arrBody := []byte(`{"model":"gemini-nano-banana-3","input":[{"type":"text","text":"layer this"},{"type":"image","mime_type":"image/png","data":"` + geminiTestPNG + `"},{"type":"image","uri":"https://example.test/ref.png"}]}`)
-	gotArr := extractContentModerationInputCore(ContentModerationProtocolGemini, arrBody, false, true, nil)
+	gotArr := extractContentModerationInputCore(ContentModerationProtocolGemini, arrBody, false, true, nil, false)
 	require.Equal(t, "layer this", gotArr.Text)
 	require.Contains(t, gotArr.Images, "data:image/png;base64,"+geminiTestPNG)
 	require.Contains(t, gotArr.Images, "https://example.test/ref.png")
 
 	turnBody := []byte(`{"model":"gemini-nano-banana-3","input":[{"role":"user","content":"earlier"},{"role":"model","content":"reply"},{"role":"user","content":[{"type":"text","text":"latest turn"}]}]}`)
-	gotTurn := extractContentModerationInputCore(ContentModerationProtocolGemini, turnBody, false, true, nil)
+	gotTurn := extractContentModerationInputCore(ContentModerationProtocolGemini, turnBody, false, true, nil, false)
 	require.Equal(t, "latest turn", gotTurn.Text)
 }
 
