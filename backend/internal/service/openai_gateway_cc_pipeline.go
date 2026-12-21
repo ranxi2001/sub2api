@@ -142,6 +142,12 @@ func (s *OpenAIGatewayService) failoverOpenAIUpstreamHTTPError(
 	if isDeepSeekInputContentResponse(account, resp.StatusCode, respBody) {
 		return nil
 	}
+	if hit, _, _ := detectOpenAICyberPolicy(respBody); hit {
+		return nil
+	}
+	if isClaudeSafeguardForAccount(account, resp.StatusCode, respBody, upstreamModel) {
+		return nil
+	}
 	shouldFailover := s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody)
 	tempUnscheduled := false
 	if c != nil && account != nil && account.Platform != PlatformGrok && !shouldFailover && !IsResponseCommitted(c) && s.rateLimitService != nil {
@@ -252,6 +258,9 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	// 字段，上游 400 "The `reasoning_content` in the thinking mode must be
 	// passed back to the API"。在共用出站点补空格占位，真实明文不覆盖。
 	body = ensureDeepSeekChatReasoningPlaceholders(account, body)
+	// 百炼对 temperature ≥ 2 回 400 "'temperature' must be Float"（越界，文案
+	// 误导）；DeepSeek 系上游出站前钳进 [0, 1.99]。
+	body = clampDeepSeekChatTemperature(account, body)
 	// AI Studio rejects replayed tool calls without a Gemini thought signature.
 	body = ensureGeminiChatThoughtSignatures(account, body)
 	body = stripDisallowedMistralChatMessageExtras(account, body)
@@ -429,6 +438,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 		if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 			observer.ObserveOpenAI([]byte(payload), "")
 		}
+		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
 
 		if u := extractCCStreamUsage(payload); u != nil {
 			mergeOpenAIProtectionUsageEvidence(st.Usage, u)
@@ -564,6 +574,7 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 		observer.ObserveOpenAI(respBody, "")
 	}
+	MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
 
 	usage := OpenAIUsage{}
 	if parsed, ok := extractOpenAIUsageFromJSONBytes(respBody); ok {

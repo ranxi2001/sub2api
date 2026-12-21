@@ -48,7 +48,12 @@ func TestBufferedAudioFailureObservedUsage(t *testing.T) {
 					result, err := gateway.Forward(ctx, c, account, body)
 					require.Error(t, err)
 					require.Len(t, upstream.bodies, 1)
-					require.Equal(t, http.StatusBadGateway, c.Writer.Status())
+					if tc.events == prior+generic {
+						require.Equal(t, http.StatusBadGateway, c.Writer.Status())
+					} else {
+						require.Equal(t, http.StatusBadRequest, c.Writer.Status())
+						require.True(t, IsOpsRequestScopedError(c))
+					}
 					var retry *UpstreamFailoverError
 					require.NotErrorAs(t, err, &retry)
 					if tc.input == 0 {

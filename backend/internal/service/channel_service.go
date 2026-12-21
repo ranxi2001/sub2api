@@ -649,6 +649,10 @@ func (s *ChannelService) ResolveChannelMappingAndRestrict(ctx context.Context, g
 // resolveMapping 基于已查找的渠道信息解析模型映射。
 // antigravity 分组依次尝试所有匹配平台，确保跨平台同名映射各自独立。
 func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappingResult {
+	return resolveMappingForPlatform(lk, groupID, lk.platform, model)
+}
+
+func resolveMappingForPlatform(lk *channelLookup, groupID int64, platform, model string) ChannelMappingResult {
 	// lk.channel 来自已装填的缓存，BillingModelSource 已在 populateChannelCache 阶段归一化，
 	// 这里无需重复兜底。
 	result := ChannelMappingResult{
@@ -658,7 +662,7 @@ func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappi
 	}
 
 	modelLower := strings.ToLower(model)
-	if mapped := lookupMappingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower); mapped != "" {
+	if mapped := lookupMappingAcrossPlatforms(lk.cache, groupID, platform, modelLower); mapped != "" {
 		result.MappedModel = mapped
 		result.Mapped = true
 	}
@@ -670,22 +674,30 @@ func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappi
 // 只在本平台的定价列表中查找；匹配顺序与 lookupChannelPricingNormalized 对齐
 // （字面 → Codex 归一 → 剥 ":tag"），避免基础名渠道价能计费却被模型限制误拦截。
 func checkRestricted(lk *channelLookup, groupID int64, model string) bool {
-	return lk.channel.RestrictModels && lookupChannelPriceRule(lk.cache, groupID, lk.platform, model) == nil
+	return checkRestrictedForPlatform(lk, groupID, lk.platform, model)
 }
 
-// lookupChannelPriceRule keeps the plaza and the dispatch allowlist on the
-// same exact, wildcard, Codex alias and tagged model matching rules.
+func checkRestrictedForPlatform(lk *channelLookup, groupID int64, platform, model string) bool {
+	if !lk.channel.RestrictModels {
+		return false
+	}
+	return lookupChannelPriceRule(lk.cache, groupID, platform, model) == nil
+}
+
+// lookupChannelPriceRule keeps the listing and dispatch allowlist on the same
+// exact, wildcard, Codex alias and tagged model matching rules.
 func lookupChannelPriceRule(cache *channelCache, groupID int64, platform, model string) *ChannelModelPricing {
+	model = strings.ToLower(strings.TrimSpace(model))
 	if price := lookupPricingAcrossPlatforms(cache, groupID, platform, model); price != nil {
 		return price
 	}
 	if normalized := normalizeKnownOpenAICodexModel(model); normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		if price := lookupPricingAcrossPlatforms(cache, groupID, platform, normalized); price != nil {
+		if price := lookupPricingAcrossPlatforms(cache, groupID, platform, strings.ToLower(normalized)); price != nil {
 			return price
 		}
 	}
 	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		return lookupPricingAcrossPlatforms(cache, groupID, platform, stripped)
+		return lookupPricingAcrossPlatforms(cache, groupID, platform, strings.ToLower(stripped))
 	}
 	return nil
 }

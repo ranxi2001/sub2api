@@ -181,7 +181,7 @@ export default {
           enabled: '启用风控中心',
           enabledHint: '关闭后管理员侧边栏入口隐藏，网关内容审计不会执行。',
           cyberSessionBlock: 'cyber 会话自动屏蔽',
-          cyberSessionBlockHint: '开启后，对携带明确会话 ID 且被上游网络安全策略(cyber_policy)拦截的会话，在 TTL 内执行本地屏蔽。缺少会话 ID 时，会用请求中可见内容的指纹拦截完全相同的重试；其它请求仍由上游审核。不根据 IP、客户端类型、缓存 key 或历史长度推断封锁。',
+          cyberSessionBlockHint: '开启后，被上游网络安全策略（cyber_policy / Claude Safeguard）拦截的会话将在 TTL 内被本地屏蔽。缺少会话 ID 时，会用可见请求内容的指纹匹配完全相同的重试；其它请求不受影响。不根据 IP、客户端类型、缓存 key 或历史长度推断封锁。',
           riskControlUserAllowlist: '风控白名单',
           riskControlUserAllowlistHint: '输入任意邮箱关键词进行模糊搜索。 白名单中的用户不会触发封号或本地屏蔽，但仍然无法突破上游拦截。该功能通常用于可信的下游中转站。',
           cyberSessionBlockTTL: '屏蔽时长(秒)',

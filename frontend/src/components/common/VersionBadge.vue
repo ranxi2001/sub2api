@@ -181,6 +181,7 @@
                     </p>
                     <p class="text-xs text-green-600/70 dark:text-green-400/70">
                       {{ t('version.restartRequired') }}
+                      <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.rollingRestart" :user-id="authStore.user.id" />
                     </p>
                   </div>
                 </div>
@@ -647,12 +648,15 @@ import { storeToRefs } from 'pinia'
 import { useSystemUpdateStore } from '@/stores/systemUpdate'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
+import { buildGatewayUrl } from '@/api/url'
 import {
   getRollbackVersions,
   type RollbackVersionInfo
 } from '@/api/admin/system'
 import { useClipboard } from '@/composables/useClipboard'
 import Icon from '@/components/icons/Icon.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 const GITHUB_REPO = 'Wei-Shaw/sub2api'
 // Docker Hub image published by CI (tags carry no "v" prefix, e.g. weishaw/sub2api:0.1.146)
@@ -797,9 +801,63 @@ async function handleRollback() {
   await updateStore.run('rollback', selectedRollbackVersion.value)
 }
 
+let mounted = true
+let stopRestartPolling: (() => void) | undefined
+
 async function handleRestart() {
-  if (!isAdmin.value) return
-  await updateStore.restart()
+  if (!isAdmin.value || restartDisabled.value) return
+  const receipt = await updateStore.restart()
+  if (!mounted || !receipt) return
+  const previousBootId = receipt.boot_id
+  // The retiring worker can still serve /health during a rolling restart.
+  // Older servers have no boot ID, so keep their initial 8 second delay.
+  const initialDelay = previousBootId ? 600 : 8000
+  const interval = previousBootId ? 500 : 1000
+  const healthUrl = buildGatewayUrl('/health')
+  let nextProbe: ReturnType<typeof setTimeout>
+  let probe: AbortController | undefined
+
+  function reload() {
+    if (!stopRestartPolling) return
+    stopRestartPolling?.()
+    window.location.reload()
+  }
+
+  // Preserve the fallback reload even when a reverse proxy stalls a probe.
+  const deadline = setTimeout(reload, initialDelay + (previousBootId ? 30000 : 10000))
+  stopRestartPolling = () => {
+    clearTimeout(nextProbe)
+    clearTimeout(deadline)
+    probe?.abort()
+    stopRestartPolling = undefined
+  }
+
+  async function poll() {
+    const controller = new AbortController()
+    probe = controller
+    const timeout = setTimeout(() => controller.abort(), 2500)
+    try {
+      const response = await fetch(healthUrl, { cache: 'no-store', signal: controller.signal })
+      const bootId = response.headers.get('x-sub2api-boot-id')
+      // A rollback may restore a server without the header. Require a real
+      // health response so a proxy's HTML fallback cannot signal readiness.
+      if (
+        response.ok &&
+        (!previousBootId || bootId !== previousBootId) &&
+        (await response.json())?.status === 'ok'
+      ) {
+        reload()
+        return
+      }
+    } catch {
+      // Disconnects, probe timeouts and non-JSON proxy responses are transient.
+    } finally {
+      clearTimeout(timeout)
+    }
+    if (stopRestartPolling) nextProbe = setTimeout(poll, interval)
+  }
+
+  nextProbe = setTimeout(poll, initialDelay)
 }
 
 function reloadPage() {
@@ -830,6 +888,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (statusTimer) clearInterval(statusTimer)
+  mounted = false
+  stopRestartPolling?.()
   document.removeEventListener('click', handleClickOutside)
 })
 </script>

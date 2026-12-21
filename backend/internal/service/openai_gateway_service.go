@@ -634,6 +634,7 @@ type OpenAIGatewayService struct {
 	openaiVideoStore               *openaivideo.Store
 	openaiVideoOptInCache          openAIVideoGroupOptInCache
 	mediaCapabilities              openAIMediaCapabilityCache
+	openaiVideoToolSupportCache    openAIVideoToolSupportCache
 	openaiProxyStreamCircuit       *openAIProxyStreamCircuit
 	openaiProxyStreamFailOpenLogAt atomic.Int64
 

@@ -1255,6 +1255,7 @@
       <CodexVideoReadSettings
         v-if="showVideoSettings"
         :user-id="authStore.user?.id"
+        :api-key="allOpenAIAPIKey"
         v-model:mode="videoMode"
         v-model:audio="videoAudio"
         v-model:apply-bridge="applyVideoBridge"
@@ -2060,9 +2061,12 @@ const videoMode = ref<VideoReadMode>('inherit')
 const videoAudio = ref(false)
 const applyVideoBridge = ref(false)
 const applyVideoAudio = ref(false)
-const showVideoSettings = computed(() => allOpenAIOAuthOnly.value && props.directVideoEligible
+const showVideoSettings = computed(() => (allOpenAIOAuthOnly.value && props.directVideoEligible
   && !(enableOpenAIPassthrough.value && openaiPassthroughEnabled.value)
-  && !(enableExcelBPS.value && excelBPSEnabled.value))
+  && !(enableExcelBPS.value && excelBPSEnabled.value)) || allOpenAIAPIKey.value)
+watch(allOpenAIAPIKey, (isAPIKeyOnly) => {
+  if (isAPIKeyOnly && videoMode.value === 'inherit') videoMode.value = 'disabled'
+}, { immediate: true })
 
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const enableCodexFingerprintMode = ref(false)
@@ -2447,7 +2451,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
       credentials.model_mapping = modelMapping ?? {}
       credentialsChanged = true
     }
-    if (props.selectedPlatforms.includes('ollama_cloud')) {
+    if (props.selectedPlatforms.includes('ollama_cloud') || props.selectedPlatforms.includes('typesafe')) {
       ensureExtra().allowed_models = null
     }
   }
@@ -2514,7 +2518,13 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
   }
 
   if (showVideoSettings.value) {
-    if (applyVideoBridge.value) writeVideoReadMode(ensureExtra(), videoMode.value, true)
+    if (applyVideoBridge.value) {
+      if (allOpenAIAPIKey.value && videoMode.value === 'disabled') {
+        writeVideoReadMode(ensureExtra(), 'inherit', true)
+      } else {
+        writeVideoReadMode(ensureExtra(), videoMode.value, true)
+      }
+    }
     if (applyVideoAudio.value) ensureExtra().codex_video_read_audio = videoAudio.value
   }
 
@@ -2893,7 +2903,7 @@ watch(
       enableCodexCLIOnlyAppServer.value = false
       applyVideoBridge.value = false
       applyVideoAudio.value = false
-      videoMode.value = 'inherit'
+      videoMode.value = allOpenAIAPIKey.value ? 'disabled' : 'inherit'
       videoAudio.value = false
       enableCodexFingerprintMode.value = false
       codexFingerprintMode.value = 'off'

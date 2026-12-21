@@ -20,6 +20,7 @@ import (
 
 type updateInstallClient struct {
 	updateServiceGitHubClientStub
+	releaseBytes []byte
 	failDownload bool
 	latestErr    error
 	latestCalls  int
@@ -43,7 +44,7 @@ func (c *updateInstallClient) DownloadFile(_ context.Context, _, dest string, _ 
 	if c.failDownload {
 		return errors.New("download unavailable")
 	}
-	return os.WriteFile(dest, []byte("downloaded release"), 0600)
+	return os.WriteFile(dest, c.releaseBytes, 0600)
 }
 
 func TestUpdateServicePendingRestartPrecedesReleaseLookup(t *testing.T) {
@@ -111,7 +112,12 @@ func runUpdateInstallScenario(t *testing.T, scenario string) {
 	require.NoError(t, err)
 	executable, err = filepath.EvalSymlinks(executable)
 	require.NoError(t, err)
-	client := &updateInstallClient{}
+	// Use an actual native executable for both install and rollback preflight.
+	fixture, err := exec.LookPath("true")
+	require.NoError(t, err)
+	binary, err := os.ReadFile(fixture)
+	require.NoError(t, err)
+	client := &updateInstallClient{releaseBytes: binary}
 	svc := NewUpdateService(&updateServiceCacheStub{}, client, "1.0.0", "release")
 	// Exercise real install/rollback writes concurrently with the read-only
 	// recovery path under -race, inside the disposable executable only.
@@ -145,7 +151,7 @@ func runUpdateInstallScenario(t *testing.T, scenario string) {
 		client.failDownload = false
 	}
 	if scenario == "rollback-update" || scenario == "rollback-rollback" {
-		require.NoError(t, os.WriteFile(executable+".backup", []byte("previous release"), 0755))
+		require.NoError(t, os.WriteFile(executable+".backup", binary, 0755))
 		require.NoError(t, svc.Rollback())
 	} else {
 		require.NoError(t, update())

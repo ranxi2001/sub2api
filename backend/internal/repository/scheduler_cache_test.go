@@ -139,6 +139,49 @@ func TestSchedulerMetadataAccountKeepsOpenAIVideoReadBridgeProjection(t *testing
 	passthrough := account
 	passthrough.Extra = map[string]any{"openai_passthrough": true}
 	require.False(t, buildSchedulerMetadataAccount(passthrough).SchedulerCodexVideoReadEligible)
+
+	apiKeyOptIn := service.Account{
+		ID:       27,
+		Platform: service.PlatformOpenAI,
+		Type:     service.AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key":  "sk-relay-video",
+			"base_url": "https://relay.example.com/v1",
+		},
+		Extra: map[string]any{
+			service.CodexVideoReadBridgeExtraKey: true,
+			"openai_passthrough":                 true,
+		},
+	}
+	_, apiKeyPayload, err := marshalSchedulerCacheAccount(apiKeyOptIn)
+	require.NoError(t, err)
+	var apiKeyMeta service.Account
+	require.NoError(t, json.Unmarshal([]byte(apiKeyPayload), &apiKeyMeta))
+	require.True(t, apiKeyMeta.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+	apiKeyOverride := apiKeyMeta.CodexVideoReadBridgeOverride()
+	require.NotNil(t, apiKeyOverride)
+	require.True(t, *apiKeyOverride)
+
+	apiKeyDefault := apiKeyOptIn
+	apiKeyDefault.Extra = nil
+	apiKeyDefaultMeta := buildSchedulerMetadataAccount(apiKeyDefault)
+	require.False(t, apiKeyDefaultMeta.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+
+	apiKeyNoResponses := apiKeyOptIn
+	apiKeyNoResponses.Extra = map[string]any{
+		service.CodexVideoReadBridgeExtraKey: true,
+		"openai_responses_mode":              "force_chat_completions",
+	}
+	apiKeyNoResponsesMeta := buildSchedulerMetadataAccount(apiKeyNoResponses)
+	require.False(t, apiKeyNoResponsesMeta.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+
+	apiKeyEmbeddingsOnly := apiKeyOptIn
+	apiKeyEmbeddingsOnly.Credentials = map[string]any{
+		"api_key":             "sk-relay-video",
+		"openai_capabilities": []string{"embeddings"},
+	}
+	apiKeyEmbeddingsOnlyMeta := buildSchedulerMetadataAccount(apiKeyEmbeddingsOnly)
+	require.False(t, apiKeyEmbeddingsOnlyMeta.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
 }
 
 func TestSchedulerMetadataAccountKeepsProArgonQuotaIsolation(t *testing.T) {

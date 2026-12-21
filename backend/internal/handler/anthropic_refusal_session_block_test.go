@@ -85,7 +85,8 @@ func TestAnthropicRefusalMessagesRechecksAfterSlotAndBeforeForward(t *testing.T)
 				request.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: key.UserID})
 				if scenario != "blocked_by_upstream" {
 					slots.before = func() {
-						require.Len(t, cache.lookups, 1)
+						require.Len(t, cache.lookups, 2, "both refusal and general safeguard admission must run before the slot wait")
+						require.NotEqual(t, cache.lookups[0], cache.lookups[1])
 						cache.blocked = cache.lookups[0]
 						if scenario == "blocked_after_ping" {
 							request.SSEvent("ping", gin.H{"type": "ping"})
@@ -103,7 +104,9 @@ func TestAnthropicRefusalMessagesRechecksAfterSlotAndBeforeForward(t *testing.T)
 				require.Contains(t, recorder.Body.String(), "session_blocked_after_refusal")
 			}
 			require.NotEmpty(t, cache.blocked)
-			require.Equal(t, []string{cache.blocked, cache.blocked, cache.blocked}, cache.lookups)
+			require.Len(t, cache.lookups, 4)
+			require.NotEqual(t, cache.blocked, cache.lookups[1], "the general safeguard lookup uses a separate namespace")
+			require.Equal(t, []string{cache.blocked, cache.lookups[1], cache.blocked, cache.blocked}, cache.lookups)
 			require.Zero(t, slots.active)
 			require.Equal(t, 1, slots.releases)
 			if scenario != "blocked_by_upstream" {

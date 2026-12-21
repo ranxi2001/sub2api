@@ -186,13 +186,12 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 			price, err = billing.getModelPricingAtOnce(name, at, true)
 		}
 	}
-	if err != nil {
-		// Domestic ledger prices have their own exact-key fallback table.
-		price = billing.domesticFallbackPrices[name]
-		if price == nil {
-			return nil, ""
-		}
-		price = billing.applyModelSpecificPricingPolicyEx(name, price, true, at)
+	// For an exact domestic model, mirror the ledger's precedence over the
+	// international fallback. Tagged Ollama SKUs keep their existing price path.
+	if domestic := billing.domesticFallbackPrices[name]; catalog == nil && domestic != nil && name == strings.ToLower(strings.TrimSpace(key.name)) {
+		price = billing.applyModelSpecificPricingPolicyEx(name, domestic, true, at)
+	} else if err != nil {
+		return nil, ""
 	}
 	if price.InputPricePerToken <= 0 && price.OutputPricePerToken <= 0 && price.ImageInputPricePerToken <= 0 && price.ImageOutputPricePerToken <= 0 {
 		return nil, ""

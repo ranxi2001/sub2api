@@ -99,7 +99,7 @@ func TestAnthropicFirstTokenAtMessageStart(t *testing.T) {
 				var result *streamingResult
 				var err error
 				if path == "native" {
-					result, err = (&OpenAIGatewayService{cfg: &config.Config{}}).relayAnthropicStream(context.Background(), resp, client, account, "model", "model", start, false)
+					result, err = (&OpenAIGatewayService{cfg: &config.Config{}}).relayAnthropicStream(context.Background(), resp, client, account, "model", "model", "model", start, false, nil)
 				} else {
 					result, err = newForwardPartialUsageServiceForTest(nil).handleStreamingResponse(context.Background(), resp, client, account, start, "model", "model", false)
 				}

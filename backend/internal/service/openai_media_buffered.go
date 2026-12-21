@@ -78,7 +78,7 @@ func (s *OpenAIGatewayService) writeBufferedResponsesError(c *gin.Context, resp 
 	if s.writeOpenAIContextLimitError(resp, c, account, terminal, passthrough) {
 		return fmt.Errorf("non-streaming openai context limit: %s", message)
 	}
-	err := s.writeOpenAINonStreamingProtocolError(resp, c, message)
+	err := s.writeOpenAINonStreamingProtocolError(resp, c, account, terminal, message)
 	if passthrough && account != nil && account.IsGrok() && isGrokContentPolicyRejection(http.StatusForbidden, terminal) {
 		return &grokContentPolicyError{message: message}
 	}
