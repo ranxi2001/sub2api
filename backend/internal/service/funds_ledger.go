@@ -54,6 +54,8 @@ type FundsLedgerRepository interface {
 }
 
 func NormalizeFundsLedgerFilter(f *FundsLedgerFilter) error {
+	// Validate absolute query bounds, not the calendar year in the process timezone.
+	f.From, f.Until = f.From.UTC(), f.Until.UTC()
 	if f.From.IsZero() || f.Until.IsZero() || f.From.Year() < 1970 || !f.From.Before(f.Until) ||
 		f.Until.Year() > 9999 || f.IncomePage < 1 || f.IncomePage > 10000 ||
 		f.CostPage < 1 || f.CostPage > 10000 || f.PageSize < 1 || f.PageSize > 100 {

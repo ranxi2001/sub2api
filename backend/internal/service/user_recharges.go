@@ -46,6 +46,8 @@ type UserRechargeRepository interface {
 }
 
 func ValidateUserRechargeFilter(f *UserRechargeFilter) error {
+	// Validate absolute query bounds, not the calendar year in the process timezone.
+	f.From, f.Until = f.From.UTC(), f.Until.UTC()
 	f.Search = strings.TrimSpace(f.Search)
 	if f.From.IsZero() || f.Until.IsZero() || !f.From.Before(f.Until) ||
 		f.From.Year() < 1970 || f.Until.After(time.Now().Add(time.Minute)) ||

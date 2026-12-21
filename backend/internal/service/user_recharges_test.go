@@ -26,3 +26,14 @@ func TestUserRechargeFilterValidation(t *testing.T) {
 		require.ErrorIs(t, ValidateUserRechargeFilter(&f), ErrUserRechargeFilter)
 	}
 }
+
+func TestUserRechargeFilterUnixEpochWithNegativeOffset(t *testing.T) {
+	epoch := time.Unix(0, 0).In(time.FixedZone("UTC-5", -5*3600))
+	require.Equal(t, 1969, epoch.Year())
+	f := UserRechargeFilter{From: epoch, Until: time.Now(), Page: 1, PageSize: 20}
+	require.NoError(t, ValidateUserRechargeFilter(&f))
+	require.Equal(t, time.UTC, f.From.Location())
+	require.True(t, f.From.Equal(time.Unix(0, 0)))
+	f.From = epoch.Add(-time.Nanosecond)
+	require.Error(t, ValidateUserRechargeFilter(&f))
+}

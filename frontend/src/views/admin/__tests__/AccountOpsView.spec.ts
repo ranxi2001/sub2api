@@ -586,7 +586,8 @@ it('records the clicked wallet group while preserving the existing rules table',
  vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([account])
  vi.mocked(listChannelRechargeTargets).mockResolvedValue([{ id: group.id, name: group.name, platform_url: 'https://provider.example' }])
  vi.mocked(createChannelCostRecord).mockResolvedValue({ id: 1, channel_id: group.id, channel_name: group.name, amount: '25.00', currency: 'CNY', payment_method: 'wechat', recharged_at: '2026-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' })
- const w = mount(AccountOpsView, { props: { embedded: true }, global: { plugins: [createPinia()], stubs: { teleport: true } } })
+ // Attach for jsdom's live computed-style invalidation when v-show changes.
+ const w = mount(AccountOpsView, { attachTo: document.body, props: { embedded: true }, global: { plugins: [createPinia()], stubs: { teleport: true } } })
  await flushPromises()
  expect(w.findAll('[role="tab"]').map(tab => tab.attributes('id'))).toEqual(['ops-tab-settings', 'ops-tab-records', 'ops-tab-costs', 'ops-tab-users', 'ops-tab-funds'])
  expect(w.find('[data-testid="channel-cost-table"]').exists()).toBe(false)
