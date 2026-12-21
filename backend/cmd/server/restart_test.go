@@ -2,13 +2,14 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/server/graceful"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,13 +38,16 @@ func TestServerRestartAllowsActiveRequestCleanup(t *testing.T) {
 	defer func() { _ = srv.Close() }()
 	stopping := make(chan struct{})
 	srv.RegisterOnShutdown(func() { close(stopping) })
+	serveErr := startHTTPServer(srv, listener)
 	stopped := make(chan error, 1)
 	go func() {
-		err := serveUntilStop(ctx, func() error { return srv.Serve(listener) }, restart)
-		if err == nil {
-			err = srv.Shutdown(ctx)
+		select {
+		case <-restart:
+			shutdownServer(srv, config.ServerConfig{ShutdownTimeoutSeconds: 5}, graceful.ShutdownSignal{Mode: graceful.ModeServiceStop}, nil)
+			stopped <- <-serveErr
+		case err := <-serveErr:
+			stopped <- err
 		}
-		stopped <- err
 	}()
 	result := make(chan string, 1)
 	go func() {
@@ -94,18 +98,21 @@ func TestServerRestartAllowsActiveRequestCleanup(t *testing.T) {
 }
 
 func TestServerRestartReturnsListenError(t *testing.T) {
-	err := errors.New("listen failed")
-	require.ErrorIs(t, serveUntilStop(t.Context(), func() error { return err }, nil), err)
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = occupied.Close() })
+	srv := &http.Server{Addr: occupied.Addr().String(), ReadHeaderTimeout: time.Second}
+	var listenErr *net.OpError
+	require.ErrorAs(t, <-startHTTPServer(srv, nil), &listenErr)
+	require.Equal(t, "listen", listenErr.Op)
 }
 
 func TestServerRestartAcceptsTerminationSignal(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	drained := make(chan struct{})
-	defer close(drained)
-	require.NoError(t, serveUntilStop(ctx, func() error {
-		cancel()
-		<-drained
-		return http.ErrServerClosed
-	}, nil))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	srv := &http.Server{ReadHeaderTimeout: time.Second}
+	stopped := startHTTPServer(srv, listener)
+	shutdownServer(srv, config.ServerConfig{}, graceful.ShutdownSignal{Mode: graceful.ModeServiceStop}, nil)
+	require.NoError(t, <-stopped)
 }

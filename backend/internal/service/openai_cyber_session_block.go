@@ -257,17 +257,6 @@ func (s *OpenAIGatewayService) findCyberSessionBlocked(ctx context.Context, apiK
 	return matched
 }
 
-func (s *GatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
-	if s == nil || s.cache == nil {
-		return nil
-	}
-	store, ok := s.cache.(CyberSessionBlockStore)
-	if !ok {
-		return nil
-	}
-	return store
-}
-
 // CyberSessionBlockRuntime returns (enabled, ttl) for Anthropic/generic gateway paths.
 func (s *GatewayService) CyberSessionBlockRuntime(ctx context.Context) (bool, time.Duration) {
 	if s == nil || s.settingService == nil {
@@ -281,57 +270,19 @@ func (s *GatewayService) CyberPolicyLogOnly(ctx context.Context, apiKey *APIKey)
 	return s != nil && apiKey != nil && s.settingService != nil && s.settingService.IsCyberPolicyUserAllowlisted(ctx, apiKey.UserID)
 }
 
-// MarkCyberSessionBlocked writes a blocked session entry from Anthropic/generic gateway paths.
-func (s *GatewayService) MarkCyberSessionBlocked(ctx context.Context, block CyberSessionBlock) {
-	if s == nil || len(block.Keys) == 0 {
+// Generic and OpenAI requests must share the same key namespace and TTL.
+func (s *GatewayService) MarkCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, identity CyberSessionIdentityResolution, body []byte) {
+	if s == nil {
 		return
 	}
-	enabled, ttl := s.CyberSessionBlockRuntime(ctx)
-	if !enabled {
-		return
-	}
-	store := s.cyberSessionBlockStore()
-	if store == nil {
-		return
-	}
-	if err := store.SetCyberSessionBlocked(ctx, block, ttl); err != nil {
-		logger.LegacyPrintf("service.gateway", "cyber session block write failed: err=%v", err)
-	}
+	gateway := OpenAIGatewayService{cache: s.cache, settingService: s.settingService}
+	gateway.MarkCyberSessionBlockedForRequest(ctx, apiKeyID, identity, body)
 }
 
-// FindCyberSessionBlockedForRequest checks whether the session is locally blocked on Anthropic/generic gateway paths.
-func (s *GatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte, clientIP, userAgent string) string {
-	enabled, _ := s.CyberSessionBlockRuntime(ctx)
-	if !enabled {
+func (s *GatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte) string {
+	if s == nil {
 		return ""
 	}
-	store := s.cyberSessionBlockStore()
-	if store == nil {
-		return ""
-	}
-	if explicitKey := CyberSessionExplicitBlockKey(apiKeyID, c, body); explicitKey != "" {
-		key, err := store.FindCyberSessionBlocked(ctx, []string{explicitKey})
-		if err != nil {
-			logger.LegacyPrintf("service.gateway", "cyber explicit session read failed: err=%v", err)
-			return ""
-		}
-		if key != "" {
-			return key
-		}
-	}
-	lengths, err := store.CyberSessionTranscriptLengths(ctx, apiKeyID, CyberSessionScopeKey(apiKeyID, clientIP, userAgent))
-	if err != nil {
-		logger.LegacyPrintf("service.gateway", "cyber session scope read failed: err=%v", err)
-		return ""
-	}
-	keys := cyberSessionTranscriptKeysAt(apiKeyID, body, lengths)
-	if len(keys) == 0 {
-		return ""
-	}
-	key, err := store.FindCyberSessionBlocked(ctx, keys)
-	if err != nil {
-		logger.LegacyPrintf("service.gateway", "cyber session block batch read failed: err=%v", err)
-		return ""
-	}
-	return key
+	gateway := OpenAIGatewayService{cache: s.cache, settingService: s.settingService}
+	return gateway.findCyberSessionBlocked(ctx, apiKeyID, ResolveCyberSessionIdentity(apiKeyID, c, body), body)
 }

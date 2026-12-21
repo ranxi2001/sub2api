@@ -13,10 +13,10 @@ import (
 func TestGatewayRoleDoesNotStartGlobalMonitorOrSchedule(t *testing.T) {
 	cfg := &config.Config{Runtime: config.RuntimeConfig{Role: config.RuntimeRoleGateway}}
 	// Empty dependencies would fail if either provider performed its startup DB scan.
-	monitor := ProvideChannelMonitorRunner(&ChannelMonitorService{}, &SettingService{}, nil, cfg)
+	monitor := ProvideChannelMonitorRunner(&ChannelMonitorService{}, &SettingService{}, nil, cfg, nil)
 	require.False(t, monitor.started)
 	monitor.Stop()
-	runner := ProvideScheduledTestRunnerService(nil, nil, nil, nil, cfg, &QualityJudgeService{}, nil, &PelicanGroupTestService{}, &ChannelMonitorV2Service{}, nil)
+	runner := ProvideScheduledTestRunnerService(nil, nil, nil, nil, nil, nil, cfg, &QualityJudgeService{}, nil, &PelicanGroupTestService{}, &ChannelMonitorV2Service{}, nil)
 	require.Nil(t, runner.cron)
 	runner.Stop()
 	expiry := ProvideAccountExpiryService(nil, cfg)

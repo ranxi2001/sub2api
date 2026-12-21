@@ -191,7 +191,7 @@ func (s *OpenAIGatewayService) applyOpenAIAPIKeyVideoFileHeaders(
 	if s.cfg != nil && s.cfg.Gateway.ForceCodexCLI {
 		req.Header.Set("User-Agent", CodexCanonicalUserAgent())
 	}
-	account.ApplyHeaderOverrides(req.Context(), req.Header)
+	account.ApplyHeaderOverridesWithContext(req.Context(), req.Header)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

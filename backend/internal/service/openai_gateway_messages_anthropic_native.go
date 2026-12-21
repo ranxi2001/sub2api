@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -345,7 +346,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	reasoningEffort *string,
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
-	result, err := s.relayAnthropicStream(ctx, resp, c, account, originalModel, billingModel, upstreamModel, startTime, true)
+	result, err := s.relayAnthropicStream(ctx, resp, c, account, originalModel, billingModel, upstreamModel, startTime, true, nil)
 	if result == nil {
 		return nil, err
 	}
@@ -354,7 +355,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 
 // relayAnthropicStream shares framing, integrity, bounded drain and terminal
 // handling between native Messages and Anthropic API-key passthrough.
-func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, originalModel, billingModel, upstreamModel string, startTime time.Time, handlePeerReset bool) (*streamingResult, error) {
+func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, originalModel, billingModel, upstreamModel string, startTime time.Time, handlePeerReset bool, passthrough *GatewayService) (*streamingResult, error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
@@ -363,23 +364,25 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 		s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
 	}
 
-	writeAnthropicPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	commitHeaders := sync.OnceFunc(func() {
+		writeAnthropicPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
 
-	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
-	if contentType == "" {
-		contentType = "text/event-stream"
-	}
-	c.Header("Content-Type", contentType)
-	if c.Writer.Header().Get("Cache-Control") == "" {
-		c.Header("Cache-Control", "no-cache")
-	}
-	if c.Writer.Header().Get("Connection") == "" {
-		c.Header("Connection", "keep-alive")
-	}
-	c.Header("X-Accel-Buffering", "no")
-	if v := resp.Header.Get("x-request-id"); v != "" {
-		c.Header("x-request-id", v)
-	}
+		contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
+		if contentType == "" {
+			contentType = "text/event-stream"
+		}
+		c.Header("Content-Type", contentType)
+		if c.Writer.Header().Get("Cache-Control") == "" {
+			c.Header("Cache-Control", "no-cache")
+		}
+		if c.Writer.Header().Get("Connection") == "" {
+			c.Header("Connection", "keep-alive")
+		}
+		c.Header("X-Accel-Buffering", "no")
+		if v := resp.Header.Get("x-request-id"); v != "" {
+			c.Header("x-request-id", v)
+		}
+	})
 
 	w := c.Writer
 
@@ -499,13 +502,32 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 	result := func() *streamingResult {
 		return &streamingResult{usageUnavailable: !status.usageSeen, usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}
 	}
+	var passthroughFailover *UpstreamFailoverError
+	var passthroughErrorFrame string
+	sawUpstreamData := false
 	fail := func() (*streamingResult, error) {
+		if passthroughFailover != nil {
+			return nil, passthroughFailover
+		}
 		status.clientDisconnected = clientDisconnected
 		failure := status.failure()
 		if failure == nil {
 			return result(), nil
 		}
 		if !clientDisconnected {
+			commitHeaders()
+			if passthroughErrorFrame != "" {
+				MarkResponseCommitted(c)
+				if _, err := io.WriteString(w, passthroughErrorFrame); err != nil {
+					markDisconnected()
+					return result(), errors.Join(failure.err, err)
+				}
+				if err := FlushGatewayResponse(w); err != nil {
+					markDisconnected()
+					return result(), errors.Join(failure.err, err)
+				}
+				return result(), fmt.Errorf("stream usage incomplete: missing terminal event: %w", failure.err)
+			}
 			if status.upstreamErrPayload != "" {
 				return result(), writeNativeAnthropicSemanticFailure(c, []byte(status.upstreamErrPayload), originalModel)
 			}
@@ -541,7 +563,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 		if strings.TrimSpace(payload) == "[DONE]" {
 			return true
 		}
-		if !ready && knownAnthropicStreamEvent(name) {
+		if !ready && (knownAnthropicStreamEvent(name) || (passthrough != nil && !w.Written())) {
 			return true
 		}
 		if ready {
@@ -549,6 +571,10 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 			if status.protocolFailure != "" {
 				return false
 			}
+			if passthrough != nil && event.Type == "ping" && !w.Written() {
+				return true
+			}
+			sawUpstreamData = sawUpstreamData || event.Type != "ping"
 			if known {
 				if jsonStringMayContain(payload, `"model"`) {
 					observer.ObserveAnthropic([]byte(payload))
@@ -570,7 +596,16 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				}
 				if event.Type == "error" {
 					if !MarkClaudeSafeguardErrorForAccount(c, account, http.StatusOK, []byte(payload), usage, originalModel, billingModel, upstreamModel) {
-						MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), resp.Header.Get("x-request-id"))
+						hit := MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), resp.Header.Get("x-request-id"))
+						if passthrough != nil && !hit {
+							passthroughFailover = passthrough.anthropicStreamFailover(ctx, c, account, resp, []byte(payload), upstreamModel, !clientDisconnected && !w.Written() && !usage.hasObservedTokens(), false)
+						}
+					}
+					if passthrough != nil {
+						passthroughErrorFrame = raw
+						if safe, leaked := redactClientVisibleErrorBody([]byte(payload)); leaked {
+							passthroughErrorFrame = "event: error\ndata: " + string(safe) + "\n\n"
+						}
 					}
 					return false
 				}
@@ -604,6 +639,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 			}
 		}
 		if !clientDisconnected {
+			commitHeaders()
 			if _, err := io.WriteString(w, reverseToolNamesIfPresentString(c, raw)); err != nil {
 				markDisconnected()
 			} else {
@@ -631,10 +667,17 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 					return fail()
 				}
 				status.readErr = io.EOF
+				if passthrough != nil && !sawUpstreamData && !clientDisconnected && !usage.hasObservedTokens() {
+					if retry := passthrough.anthropicStreamFailover(ctx, c, account, resp, []byte(anthropicEmptyStreamErrorJSON), upstreamModel, !w.Written(), true); retry != nil {
+						return nil, retry
+					}
+					return result(), status.failure().err
+				}
 				status.clientDisconnected = clientDisconnected
 				if status.failure() != nil {
 					return fail()
 				}
+				commitHeaders()
 				if _, err := io.WriteString(w, reverseToolNamesIfPresentString(c, terminalFrames.String())); err != nil {
 					markDisconnected()
 					return fail()
@@ -652,6 +695,9 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 					markDisconnected()
 				}
 				status.readErr = ev.err
+				if passthrough != nil && !clientDisconnected && status.frame.name == "error" && status.frame.dataLines > 0 && !consume("") {
+					return fail()
+				}
 				if handlePeerReset && !clientDisconnected {
 					if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, resp.Header.Get("x-request-id"), ev.err); handled {
 						return result(), resetErr
@@ -693,6 +739,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				resetKeepaliveTimer()
 				continue
 			}
+			commitHeaders()
 			if _, err := fmt.Fprint(w, "event: ping\ndata: {\"type\": \"ping\"}\n\n"); err != nil {
 				markDisconnected()
 				logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during keepalive ping, continue draining upstream for usage: account=%d", account.ID)

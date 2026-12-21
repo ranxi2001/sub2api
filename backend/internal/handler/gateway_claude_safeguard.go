@@ -72,7 +72,7 @@ func (h *GatewayHandler) rejectGatewayCyberSessionBlocked(c *gin.Context, apiKey
 	}
 	clientIP := strings.TrimSpace(ip.GetClientIP(c))
 	userAgent := c.GetHeader("User-Agent")
-	key := h.gatewayService.FindCyberSessionBlockedForRequest(requestCtx, apiKey.ID, c, body, clientIP, userAgent)
+	key := h.gatewayService.FindCyberSessionBlockedForRequest(requestCtx, apiKey.ID, c, body)
 	if key == "" {
 		return false
 	}
@@ -111,16 +111,17 @@ func (h *GatewayHandler) rejectGatewayCyberSessionBlocked(c *gin.Context, apiKey
 	return true
 }
 
-func (h *GatewayHandler) markGatewayCyberSessionBlocked(ctx context.Context, block service.CyberSessionBlock) {
-	if h == nil || len(block.Keys) == 0 {
+func (h *GatewayHandler) markGatewayCyberSessionBlocked(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte) {
+	if h == nil {
 		return
 	}
+	identity := service.ResolveCyberSessionIdentity(apiKeyID, c, body)
 	if h.gatewayService != nil {
-		h.gatewayService.MarkCyberSessionBlocked(ctx, block)
+		h.gatewayService.MarkCyberSessionBlockedForRequest(ctx, apiKeyID, identity, body)
 		return
 	}
 	if h.openAIHandler != nil && h.openAIHandler.gatewayService != nil {
-		h.openAIHandler.gatewayService.MarkCyberSessionBlocked(ctx, block)
+		h.openAIHandler.gatewayService.MarkCyberSessionBlockedForRequest(ctx, apiKeyID, identity, body)
 	}
 }
 
@@ -241,12 +242,9 @@ func (h *GatewayHandler) recordGatewayCyberPolicyIfMarked(
 
 	cyberLogOnly := h.gatewayCyberPolicyLogOnly(requestCtx, c, apiKey)
 	if apiKey != nil && !cyberLogOnly {
-		block := buildCyberSessionBlock(apiKey.ID, c, requestBody)
-		if len(block.Keys) > 0 {
-			blockCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			h.markGatewayCyberSessionBlocked(blockCtx, block)
-			cancel()
-		}
+		blockCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		h.markGatewayCyberSessionBlocked(blockCtx, apiKey.ID, c, requestBody)
+		cancel()
 	}
 
 	cmSvc := h.gatewayContentModerationService()

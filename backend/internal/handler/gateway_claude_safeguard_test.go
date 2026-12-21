@@ -262,9 +262,7 @@ func TestGatewayHandler_ResponsesRejectsCyberSessionBlockedForNonPoolGroup(t *te
 		Group:   anthropicGroup,
 		User:    &service.User{ID: 501, Concurrency: 5, Balance: 100, Status: service.StatusActive},
 	}
-	block := buildCyberSessionBlock(apiKey.ID, seedCtx, []byte(body))
-	require.NotEmpty(t, block.Keys)
-	h.markGatewayCyberSessionBlocked(context.Background(), block)
+	h.markGatewayCyberSessionBlocked(context.Background(), apiKey.ID, seedCtx, []byte(body))
 
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)

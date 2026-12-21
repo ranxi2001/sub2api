@@ -86,7 +86,7 @@ func newAnthropicPassthroughPoolAccount(id int64, rules ...map[string]any) *Acco
 		Schedulable: true,
 		Credentials: creds,
 		Extra: map[string]any{
-			"anthropic_passthrough": true,
+			"anthropic_passthrough": false,
 		},
 	}
 }
@@ -360,8 +360,9 @@ func TestAnthropicAPIKeyPassthrough_LeadingPingAndNormalStreamForwardsMidStreamP
 			"event: ping",
 			`data: {"type":"ping"}`,
 			"",
+			strings.TrimSuffix(compatTextBlockEvents, "\n"),
 			"event: message_delta",
-			`data: {"type":"message_delta","usage":{"output_tokens":4}}`,
+			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}`,
 			"",
 			"event: message_stop",
 			`data: {"type":"message_stop"}`,
@@ -397,6 +398,10 @@ func TestAnthropicAPIKeyPassthrough_EventHeaderOverrideDoesNotDropMessageStart(t
 			"event: ping",
 			"event: message_start",
 			`data: {"type":"message_start","message":{"usage":{"input_tokens":15}}}`,
+			"",
+			strings.TrimSuffix(compatTextBlockEvents, "\n"),
+			"event: message_delta",
+			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}`,
 			"",
 			"event: message_stop",
 			`data: {"type":"message_stop"}`,
@@ -855,7 +860,7 @@ func TestAnthropicAPIKeyPassthrough_ForwardEntryPointPreservesFailoverNilResult(
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	body := []byte(`{"model":"claude-opus-5-5","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
 
-	result, err := svc.forwardAnthropicAPIKeyPassthrough(context.Background(), c, account, body, "claude-opus-5-5", "claude-opus-5-5", true, time.Now())
+	result, err := svc.forwardAnthropicAPIKeyCompatibilityWithInput(context.Background(), c, account, anthropicPassthroughForwardInput{Body: body, RequestModel: "claude-opus-5-5", OriginalModel: "claude-opus-5-5", RequestStream: true, StartTime: time.Now()})
 	require.Nil(t, result)
 	var failover *UpstreamFailoverError
 	require.ErrorAs(t, err, &failover)

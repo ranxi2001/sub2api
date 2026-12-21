@@ -315,7 +315,7 @@ func TestUpdateServicePerformUpdateRejectsUnverifiedBinaryAndPreservesCurrent(t 
 	require.True(t, os.IsNotExist(backupErr))
 }
 
-func TestUpdateServicePerformUpdateAndImmediateRollbackUsesCanonicalExePath(t *testing.T) {
+func TestUpdateServiceRollbackAfterRestartUsesCanonicalExePath(t *testing.T) {
 	selfExe, err := os.Executable()
 	require.NoError(t, err)
 	validExeBytes, err := os.ReadFile(selfExe)
@@ -357,8 +357,10 @@ func TestUpdateServicePerformUpdateAndImmediateRollbackUsesCanonicalExePath(t *t
 	_, err = os.Stat(exePath + ".backup")
 	require.NoError(t, err, "backup binary must exist right after update")
 
-	// Immediate rollback before process restart must find exePath.backup cleanly.
-	require.NoError(t, svc.Rollback())
+	require.ErrorIs(t, svc.Rollback(), ErrSystemRestartRequired)
+	restarted := NewUpdateService(&updateServiceCacheStub{}, gh, "0.2.0", "release")
+	restarted.executablePathFn = func() (string, error) { return exePath, nil }
+	require.NoError(t, restarted.Rollback())
 	_, err = os.Stat(exePath)
 	require.NoError(t, err)
 	_, err = os.Stat(exePath + ".backup")

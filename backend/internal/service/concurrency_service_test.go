@@ -198,18 +198,18 @@ func TestProvideConcurrencyServiceStartupSlotCleanupSwitch(t *testing.T) {
 	t.Setenv(SkipStartupSlotCleanupEnv, "")
 	cfg := &config.Config{}
 	cache := &trackingConcurrencyCache{}
-	ProvideConcurrencyService(cache, nil, cfg)
+	ProvideConcurrencyService(cache, nil, cfg, nil)
 	require.Equal(t, RequestIDPrefix(), cache.cleanupPrefix, "cleans up stale slots on cold boot by default")
 
 	cfg.Gateway.Scheduling.SkipStartupSlotCleanup = true
 	cache = &trackingConcurrencyCache{}
-	ProvideConcurrencyService(cache, nil, cfg)
+	ProvideConcurrencyService(cache, nil, cfg, nil)
 	require.Empty(t, cache.cleanupPrefix, "skipped when config flag is enabled")
 
 	cfg.Gateway.Scheduling.SkipStartupSlotCleanup = false
 	t.Setenv(SkipStartupSlotCleanupEnv, "1")
 	cache = &trackingConcurrencyCache{}
-	ProvideConcurrencyService(cache, nil, cfg)
+	ProvideConcurrencyService(cache, nil, cfg, nil)
 	require.Empty(t, cache.cleanupPrefix, "skipped automatically during hot reload via supervisor env")
 }
 

@@ -106,7 +106,7 @@ func TestOAuth429HandlerPostgresWorkerLoopback(t *testing.T) {
 	target, err := url.Parse(provider.URL)
 	require.NoError(t, err)
 	tests := service.NewAccountTestService(accounts, nil, nil, nil, nil, oauth429HandlerLoopback{target: target}, runtime, nil)
-	runner := service.ProvideScheduledTestRunnerService(nil, nil, tests, nil, runtime, &service.QualityJudgeService{}, nil, nil, &service.ChannelMonitorV2Service{}, service.NewConcurrencyService(repository.NewConcurrencyCache(rdb, 15, 60)))
+	runner := service.ProvideScheduledTestRunnerService(nil, nil, tests, nil, nil, nil, runtime, &service.QualityJudgeService{}, nil, nil, &service.ChannelMonitorV2Service{}, service.NewConcurrencyService(repository.NewConcurrencyCache(rdb, 15, 60)))
 	defer runner.Stop()
 	runner.StartOAuth429Worker()
 	for i := 0; i < 20; i++ {
