@@ -88,7 +88,7 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 			c.JSON(200, out)
 		})
 	}
-	for _, path := range []string{"me", "usage"} {
+	for _, path := range []string{"me", "usage", "channel"} {
 		api.GET("/"+path, limit.LimitWithOptions("app-oauth-resource", 600, time.Minute, mcpRateLimitOptions), func(c *gin.Context) {
 			ctx := c.Request.Context()
 			for key, values := range c.Request.URL.Query() {
@@ -105,6 +105,14 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 			p, err := s.Authenticate(ctx, auth[1])
 			if err != nil {
 				appReply(c, nil, err)
+				return
+			}
+			if path == "channel" {
+				if !p.Has("channel:read") || !strings.HasPrefix(p.Key.Key, "sk-app.") {
+					appReply(c, nil, service.AppError("insufficient_scope"))
+					return
+				}
+				appReply(c, gin.H{"client_id": p.App.ClientID, "name": p.App.Name, "base_url": strings.TrimRight(settings.GetFrontendURL(ctx), "/"), "group_id": p.App.GroupID, "default_model": p.App.Model, "api_key": p.Key.Key}, nil)
 				return
 			}
 			start, e := appTime(c.Query("start"))

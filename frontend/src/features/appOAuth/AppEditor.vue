@@ -16,7 +16,7 @@ const emit = defineEmits<{ save: []; close: []; clear: [] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const icons = ['link', 'shield', 'key'] as const
-const scopes = ['profile', 'email', 'models:read', 'inference:invoke', 'usage:read', 'balance:read', 'offline_access']
+const scopes = ['profile', 'email', 'models:read', 'inference:invoke', 'channel:read', 'usage:read', 'balance:read', 'offline_access']
 const tab = ref(0)
 const panel = ref<HTMLFormElement>()
 const issue = ref('')
@@ -110,6 +110,10 @@ function submit() {
     return invalid(0, 'allowed_parent_origins', 'allowed_parent_origins_help')
   }
   if (active.value && !a.allowed_scopes.length) return invalid(1, 'scope', 'scope_required')
+  if (active.value && a.allowed_scopes.includes('channel:read') &&
+    (a.allowed_scopes.includes('inference:invoke') || a.allowed_scopes.includes('models:read') || !a.auto_create_key || a.allowed_models.some(m => m.trim()))) {
+    return invalid(1, 'scope', 'channelRequirements')
+  }
   if (active.value && access.value.models) {
     if (!a.group_id) return invalid(2, 'group', 'chooseGroup')
     const allowed = a.allowed_models.map(v => v.trim()).filter(Boolean)

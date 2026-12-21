@@ -140,7 +140,7 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 		t := k.Window7dStart.Add(service.RateLimitWindow7d)
 		out.Reset7dAt = &t
 	}
-	if strings.HasPrefix(k.Key, "app:") {
+	if strings.HasPrefix(k.Key, "app:") || strings.HasPrefix(k.Key, "sk-app.") {
 		out.Key = ""
 		out.PelicanSelfTest = service.IsPelicanSelfKey(k.Key, k.UserID)
 	}

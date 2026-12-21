@@ -9,7 +9,7 @@ export function blank() {
 export type OAuthApp = ReturnType<typeof blank>
 
 export function appAccess(scopes: string[]) {
-  const invoke = scopes.includes('inference:invoke')
+  const invoke = scopes.includes('inference:invoke') || scopes.includes('channel:read')
   const models = invoke || scopes.includes('models:read')
   const group = models || scopes.includes('balance:read') || scopes.includes('usage:read')
   return { invoke, models, group }

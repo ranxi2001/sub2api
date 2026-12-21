@@ -173,3 +173,11 @@ APP_OAUTH_TEST_POSTGRES='host=/path/to/test/socket user=test dbname=postgres ssl
 应用后端在授权码兑换和刷新请求中增加 `browser_origin`，需要已授权 `models:read`、`inference:invoke`。响应额外返回随机的 `browser_token`，与本次访问令牌同寿命，刷新时同步轮换，撤销同步生效。服务端仅保留摘要。应用只能将这枚受限令牌通过已验证的浏览器会话交给当前页面，禁止下发 `access_token`、`refresh_token` 和客户端密钥。
 
 页面在内存使用 `Authorization: Bearer` 直连 `/v1/models`、`/v1/responses`、`/v1/messages`、`/v1/chat/completions`、`/v1/images/generations`、`/v1/images/edits`、`/v1/videos` 和 `/v1/videos/generations`，视频状态与下载使用 `/v1/videos/{id}` 和 `/v1/videos/{id}/content`。沿用应用分组、模型权限和 Key 的计费规则，不携带跨站 Cookie。浏览器令牌不能访问个人资料、余额或刷新接口。Origin 仅用于浏览器来源约束，令牌本身仍属于敏感凭据。不要记录或持久化它。余额与用量仍由应用后端按授权读取。其他应用继续使用原有服务端协议。
+
+## 普通渠道快捷接入
+
+升级到 `441_oauth_channel_key.sql` 后，在应用中开启自动建 Key，指定分组、默认模型，留空应用模型列表。申请 `channel:read`，关闭 `models:read` 和 `inference:invoke`，OAuth 令牌不能用于网关调用，首次领取长期凭据必须确认。配置网关 `cors.allowed_origins` 包含可信页面的 HTTPS 来源。
+
+应用后端以访问令牌调用 `GET /api/v1/app-oauth/channel`，从 `data` 读取 `client_id`、`name`、`base_url`、`group_id`、`default_model` 和 `api_key`。核对应用、来源和分组，仅通过绑定当前账号的同源会话返回给用户，禁止缓存响应或记录密钥。普通渠道会在浏览器保存密钥，使用可信脚本和服务地址。
+
+同一用户在同一应用的有效授权复用 Key。模型请求携带普通 Bearer Key，沿用网关分组策略和计费。退出单次登录不会停用 Key，撤销应用授权会停用对应 Key，重新授权将创建新 Key。

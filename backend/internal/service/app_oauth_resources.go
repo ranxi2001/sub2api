@@ -48,10 +48,10 @@ func (s *AppOAuthService) principal(ctx context.Context, a OAuthApp, g appGrant,
 	if group != nil {
 		p.Key.GroupID = &group.ID
 	}
-	if p.Has("inference:invoke") {
+	if p.Has("inference:invoke") || p.Has("channel:read") {
 		var locator string
 		err = s.db.QueryRowContext(ctx, `SELECT b.id,k.key FROM oauth_app_bindings b JOIN api_keys k ON k.id=b.api_key_id
- WHERE b.grant_id=$1 AND b.retired_at IS NULL AND b.group_id=$2 AND k.group_id=b.group_id AND k.user_id=$3 AND k.key LIKE 'app:%'
+ WHERE b.grant_id=$1 AND b.retired_at IS NULL AND b.group_id=$2 AND k.group_id=b.group_id AND k.user_id=$3 AND (k.key LIKE 'app:%' OR k.key LIKE 'sk-app.%')
  AND k.deleted_at IS NULL AND k.status IN ('active','quota_exhausted') AND (k.expires_at IS NULL OR k.expires_at>now())`, g.id, a.GroupID, g.user).Scan(&p.binding, &locator)
 		if err != nil {
 			return nil, bindingDisabled
@@ -154,7 +154,7 @@ func (s *AppOAuthService) Resource(ctx context.Context, p *AppPrincipal, issuer 
 		if p.Has("email") {
 			out["email"] = u.Email
 		}
-		if g != nil && (p.Has("models:read") || p.Has("inference:invoke")) {
+		if g != nil && appModelAccess(p.scopes) {
 			out["gateway_origin"], out["default_model"], out["protocol"] = issuer, p.App.Model, p.Protocol()
 		}
 		if p.binding != 0 {

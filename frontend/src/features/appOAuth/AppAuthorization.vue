@@ -145,7 +145,7 @@ onBeforeUnmount(() => {
       <ul class="divide-y dark:divide-dark-700">
         <li v-for="scope in preview.scope.split(/\s+/)" :key="scope" class="py-2">{{ t(`apps.scopes.${scope}`) }}</li>
       </ul>
-      <div v-if="preview.scope.split(/\s+/).includes('inference:invoke')" class="border-l-2 border-amber-500 pl-3">
+      <div v-if="preview.scope.split(/\s+/).some(s => s === 'inference:invoke' || s === 'channel:read')" class="border-l-2 border-amber-500 pl-3">
         <p>{{ t('apps.cost') }}</p>
         <p>{{ t(`apps.${preview.billing_mode}`) }} · #{{ preview.group_id }} · {{ preview.default_model }}</p>
         <p>{{ t('apps.quota') }}: {{ preview.quota || t('apps.unlimited') }}</p>

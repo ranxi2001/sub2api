@@ -266,7 +266,8 @@ export default {
     invalidModel: 'Enter a default model. Any allowlist must include it and cannot contain wildcards.',
     scope_help: 'Apps can request optional permissions as needed and must request required permissions every time.',
     scope_required: 'Allow at least one permission before activation.', parent_origin_required: 'Embedded apps need at least one allowed parent origin.',
-    scopes: { profile: 'Read ID and name', email: 'Read email', 'balance:read': 'Read balance or subscription', 'usage:read': 'Read app spend', 'models:read': 'List models', 'inference:invoke': 'Run models', offline_access: 'Refresh access offline' }
+    channelRequirements: 'For channel keys, disable OAuth model listing and invocation, enable key creation and leave the app model list empty.',
+    scopes: { profile: 'Read ID and name', email: 'Read email', 'balance:read': 'Read balance or subscription', 'usage:read': 'Read app spend', 'models:read': 'List models', 'channel:read': 'Receive and store a long-lived API key for all permitted group models. Usage is billed until app access is revoked.', 'inference:invoke': 'Run models', offline_access: 'Refresh access offline' }
   },
   ...landing, ...publicTransit,
   ...common,

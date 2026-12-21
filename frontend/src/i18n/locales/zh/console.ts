@@ -266,7 +266,8 @@ export default {
     invalidModel: '请填写默认模型。白名单须包含默认模型，且不支持通配符。',
     scope_help: '可选权限由应用按需申请，必需权限须在每次授权时申请。',
     scope_required: '启用前至少选择一项权限。', parent_origin_required: '内嵌应用必须设置至少一个允许的父来源。',
-    scopes: { profile: '读取用户标识与昵称', email: '读取邮箱', 'balance:read': '查询余额或订阅', 'usage:read': '查询应用消费', 'models:read': '查看模型', 'inference:invoke': '调用模型', offline_access: '离线刷新授权' }
+    channelRequirements: '领取渠道密钥时，请关闭 OAuth 查看模型和调用模型权限，开启自动创建 Key，并留空应用模型列表。',
+    scopes: { profile: '读取用户标识与昵称', email: '读取邮箱', 'balance:read': '查询余额或订阅', 'usage:read': '查询应用消费', 'models:read': '查看模型', 'channel:read': '领取并保存长期 API Key，可调用分组内全部获准模型并产生费用，撤销应用授权后停用', 'inference:invoke': '调用模型', offline_access: '离线刷新授权' }
   },
   ...landing, ...publicTransit,
   ...common,

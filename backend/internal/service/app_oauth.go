@@ -87,7 +87,7 @@ type OAuthApp struct {
 }
 
 var appIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-var appScopes = []string{"profile", "email", "balance:read", "usage:read", "models:read", "inference:invoke", "offline_access"}
+var appScopes = []string{"profile", "email", "balance:read", "usage:read", "models:read", "inference:invoke", "channel:read", "offline_access"}
 
 func ValidAppID(id string) bool { return appIDPattern.MatchString(id) }
 func appSite(ctx context.Context) int64 {
@@ -170,7 +170,10 @@ func (a *OAuthApp) validate() error {
 	if appOrigin(a.Launch) == "" || len(a.Redirects) == 0 || len(a.Allowed) == 0 || a.Display == "iframe" && len(a.Parents) == 0 {
 		return invalidRequest
 	}
-	if slices.Contains(a.Allowed, "inference:invoke") || slices.Contains(a.Allowed, "models:read") {
+	if slices.Contains(a.Allowed, "channel:read") && (!a.AutoKey || len(a.Models) != 0 || slices.Contains(a.Allowed, "inference:invoke") || slices.Contains(a.Allowed, "models:read")) {
+		return invalidScope
+	}
+	if appModelAccess(a.Allowed) {
 		if a.GroupID <= 0 {
 			return groupUnavailable
 		}
@@ -397,13 +400,17 @@ func (s *AppOAuthService) availableModel(ctx context.Context, group *Group, mode
 	return err == nil && result.Available
 }
 
+func appModelAccess(scopes []string) bool {
+	return slices.Contains(scopes, "channel:read") || slices.Contains(scopes, "inference:invoke") || slices.Contains(scopes, "models:read")
+}
+
 func (s *AppOAuthService) eligible(ctx context.Context, a OAuthApp, uid int64, scope string) (*User, *Group, error) {
 	u, err := s.keys.userRepo.GetByID(ctx, uid)
 	if err != nil || !u.IsActive() || !int64PointerEqual(u.SubsiteID, SubsiteIDFromContext(ctx)) {
 		return nil, nil, invalidGrant
 	}
 	scopes := strings.Fields(scope)
-	modelAccess := slices.Contains(scopes, "inference:invoke") || slices.Contains(scopes, "models:read")
+	modelAccess := appModelAccess(scopes)
 	billingAccess := slices.Contains(scopes, "balance:read") || slices.Contains(scopes, "usage:read")
 	if !modelAccess && (!billingAccess || a.GroupID <= 0) {
 		return u, nil, nil
@@ -452,7 +459,9 @@ func (s *AppOAuthService) Preview(ctx context.Context, uid int64, r AppRequest) 
 	if err != nil {
 		return nil, err
 	}
-	confirm := g.revoked.Valid || (!g.granted.Valid && a.Consent != "auto") || (g.granted.Valid && !subset(strings.Fields(r.Scope), strings.Fields(g.scopes)))
+	requested := strings.Fields(r.Scope)
+	confirm := g.revoked.Valid || (!g.granted.Valid && (a.Consent != "auto" || slices.Contains(requested, "channel:read"))) ||
+		(g.granted.Valid && !subset(requested, strings.Fields(g.scopes)))
 	request := appRandom("ar_")
 	// Bounded reclamation, shared by replicas without a dedicated scheduler.
 	if _, err = tx.ExecContext(ctx, `DELETE FROM oauth_app_codes WHERE digest IN
@@ -527,12 +536,16 @@ func (s *AppOAuthService) Decision(ctx context.Context, uid int64, request strin
 	return r.Redirect + "?" + q.Encode(), nil
 }
 
-func (s *AppOAuthService) bind(ctx context.Context, tx *sql.Tx, a OAuthApp, g appGrant) error {
+func (s *AppOAuthService) bind(ctx context.Context, tx *sql.Tx, a OAuthApp, g appGrant, channel bool) error {
+	prefix := "app:"
+	if channel {
+		prefix = "sk-app."
+	}
 	var id int64
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT b.api_key_id,coalesce(k.deleted_at IS NULL AND k.status IN ('active','quota_exhausted') AND k.group_id=b.group_id
- AND (k.expires_at IS NULL OR k.expires_at>now()) AND k.user_id=$2 AND k.key LIKE 'app:%' AND b.group_id=$3,false)
- FROM oauth_app_bindings b LEFT JOIN api_keys k ON k.id=b.api_key_id WHERE b.grant_id=$1 AND b.retired_at IS NULL`, g.id, g.user, a.GroupID).Scan(&id, &active)
+ AND (k.expires_at IS NULL OR k.expires_at>now()) AND k.user_id=$2 AND k.key LIKE $4 AND b.group_id=$3,false)
+ FROM oauth_app_bindings b LEFT JOIN api_keys k ON k.id=b.api_key_id WHERE b.grant_id=$1 AND b.retired_at IS NULL`, g.id, g.user, a.GroupID, prefix+"%").Scan(&id, &active)
 	if err == nil && active {
 		_, err = tx.ExecContext(ctx, `UPDATE api_keys SET quota=$2,status=CASE WHEN status='quota_exhausted' AND ($2=0 OR quota_used<$2) THEN 'active' ELSE status END,updated_at=now() WHERE id=$1 AND quota<>$2`, id, a.Quota)
 		return err
@@ -540,7 +553,7 @@ func (s *AppOAuthService) bind(ctx context.Context, tx *sql.Tx, a OAuthApp, g ap
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if !a.AutoKey || id != 0 && !g.revoked.Valid && slices.Contains(strings.Fields(g.scopes), "inference:invoke") {
+	if !a.AutoKey || id != 0 && !g.revoked.Valid && (slices.Contains(strings.Fields(g.scopes), "channel:read") || slices.Contains(strings.Fields(g.scopes), "inference:invoke")) {
 		return bindingDisabled
 	}
 	if id != 0 {
@@ -561,10 +574,9 @@ func (s *AppOAuthService) bind(ctx context.Context, tx *sql.Tx, a OAuthApp, g ap
 		}
 		return err
 	}
-	// Only a non-authenticating locator is stored. No model secret exists to export.
 	err = tx.QueryRowContext(ctx, `INSERT INTO api_keys(user_id,key,name,group_id,quota,status,quota_used) VALUES($1,$2,$3,$4,$5,'active',
  coalesce((SELECT k.quota_used FROM oauth_app_bindings b JOIN api_keys k ON k.id=b.api_key_id WHERE b.grant_id=$6 ORDER BY b.id DESC LIMIT 1),0)) RETURNING id`,
-		g.user, appRandom("app:"), fmt.Sprintf("%s-%d", a.Name, g.user), a.GroupID, a.Quota, g.id).Scan(&id)
+		g.user, appRandom(prefix), fmt.Sprintf("%s-%d", a.Name, g.user), a.GroupID, a.Quota, g.id).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -605,7 +617,7 @@ func (s *AppOAuthService) checkExchange(ctx context.Context, a OAuthApp, f url.V
 			return err
 		}
 		scopes := strings.Fields(scope)
-		if group != nil && (slices.Contains(scopes, "models:read") || slices.Contains(scopes, "inference:invoke")) && !s.availableModel(ctx, group, a.Model) {
+		if group != nil && appModelAccess(scopes) && !s.availableModel(ctx, group, a.Model) {
 			return modelUnavailable
 		}
 		return nil
@@ -673,12 +685,13 @@ func (s *AppOAuthService) Token(ctx context.Context, client, secret string, f ur
 		if err != nil {
 			return nil, invalidGrant
 		}
-		if slices.Contains(strings.Fields(scope), "inference:invoke") {
-			if err = s.bind(ctx, tx, a, g); err != nil {
+		scopes := strings.Fields(scope)
+		channel := slices.Contains(scopes, "channel:read")
+		if channel || slices.Contains(scopes, "inference:invoke") {
+			if err = s.bind(ctx, tx, a, g, channel); err != nil {
 				return nil, err
 			}
 		}
-		scopes := strings.Fields(scope)
 		if !g.revoked.Valid {
 			scopes = append(scopes, strings.Fields(g.scopes)...)
 		}

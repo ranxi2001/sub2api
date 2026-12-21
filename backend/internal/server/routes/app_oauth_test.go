@@ -247,6 +247,42 @@ func TestAppOAuthPostgres(t *testing.T) {
 		require.NoError(t, e)
 		count(1)
 	})
+	run := func(method, path, model string) int {
+		router := gin.New()
+		router.Handle(method, path, gin.HandlerFunc(middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg)), func(c *gin.Context) { c.Status(204) })
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(`{"model":"`+model+`"}`))
+		req.Header.Set("Authorization", "Bearer "+access)
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+		return w.Code
+	}
+	p, err := s.Authenticate(ctx, access)
+	require.NoError(t, err)
+	profile, err := s.Resource(ctx, p, "https://site.example", false, nil, nil)
+	require.NoError(t, err)
+	require.NotContains(t, profile, "email")
+	require.Equal(t, fmt.Sprintf("u_%d", uid), profile["sub"])
+	_, err = keys.Update(ctx, p.Key.ID, uid, service.UpdateAPIKeyRequest{})
+	require.Error(t, err)
+	require.Error(t, keys.Delete(ctx, p.Key.ID, uid))
+	_, err = keys.GetByKey(ctx, p.Key.Key)
+	require.Error(t, err)
+	require.True(t, p.Allows("test"))
+	require.False(t, p.Allows("other"))
+	require.Equal(t, 204, run("GET", "/v1/models", ""))
+	require.Equal(t, 403, run("POST", "/v1/messages", "other"))
+	require.Equal(t, 403, run("POST", "/v1/chat/completions", "test"))
+	require.Equal(t, 403, run("POST", "/v1/responses", "test"))
+	_, err = conn.Exec(`UPDATE users SET balance=12.34 WHERE id=$1`, uid)
+	require.NoError(t, err)
+	require.Equal(t, 204, run("POST", "/v1/responses", "test"))
+	require.Equal(t, 204, run("POST", "/v1/messages", "test"))
+	personal := "aat_personal_key_fixture"
+	require.NoError(t, keys.ValidateCustomKey(personal))
+	require.Error(t, keys.ValidateCustomKey(access))
+	_, err = conn.Exec(`INSERT INTO api_keys(user_id,key,name,group_id) VALUES($1,$2,'Personal',$3)`, uid, personal, group)
+	require.NoError(t, err)
 	t.Run("HTTP", func(t *testing.T) {
 		cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 		t.Cleanup(func() { require.NoError(t, cache.Close()) })
@@ -299,47 +335,54 @@ func TestAppOAuthPostgres(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tokens))
 		require.NotEmpty(t, tokens.Access)
+		call("GET", "app-oauth/channel", tokens.Access, "", 403)
 		me := call("GET", "app-oauth/me", tokens.Access, "", 200)
 		require.Contains(t, me.Body.String(), `"client_id":"first"`)
 		require.NotContains(t, me.Body.String(), "app:")
 		require.NotContains(t, me.Body.String(), secret)
+		t.Run("ordinary channel key", func(t *testing.T) {
+			original, previous := r, access
+			defer func() { r, access = original, previous }()
+			channel := a
+			channel.ClientID, channel.Models = "channel", nil
+			r.ClientID, r.Scope = channel.ClientID, "profile channel:read balance:read usage:read offline_access"
+			channel.Allowed = strings.Fields(r.Scope)
+			secret, err := s.Save(ctx, "", "create", channel)
+			require.NoError(t, err)
+			var key string
+			for _, confirm := range []bool{true, false} {
+				tokens, err := s.Token(ctx, channel.ClientID, secret, issue(true, confirm), false)
+				require.NoError(t, err)
+				principal, err := s.Authenticate(ctx, appString(t, tokens, "access_token"))
+				require.NoError(t, err)
+				require.True(t, principal.Has("channel:read"))
+				if confirm {
+					key = principal.Key.Key
+					access = appString(t, tokens, "access_token")
+					require.Equal(t, 403, run("GET", "/v1/models", ""))
+					require.Equal(t, 403, run("POST", "/v1/responses", "test"))
+					w := call("GET", "app-oauth/channel", appString(t, tokens, "access_token"), "", 200)
+					require.True(t, strings.Contains(w.Body.String(), key))
+				}
+				require.True(t, key == principal.Key.Key)
+				require.Empty(t, dto.APIKeyFromService(principal.Key).Key)
+			}
+			access = key
+			for _, path := range []string{"/v1/chat/completions", "/v1/images/generations", "/v1/videos", "/custom/generate"} {
+				require.Equal(t, 204, run("POST", path, "another"))
+			}
+			grants, err := s.Grants(ctx, 0, channel.ClientID)
+			require.NoError(t, err)
+			require.Len(t, grants, 1)
+			require.NoError(t, s.Revoke(ctx, uid, "", grants[0]["id"].(int64)))
+			_, err = keys.GetByKey(ctx, key)
+			require.Error(t, err)
+			_, err = keys.GetByKey(ctx, personal)
+			require.NoError(t, err)
+			_, err = s.Save(ctx, channel.ClientID, "delete", channel)
+			require.NoError(t, err)
+		})
 	})
-	p, err := s.Authenticate(ctx, access)
-	require.NoError(t, err)
-	profile, err := s.Resource(ctx, p, "https://site.example", false, nil, nil)
-	require.NoError(t, err)
-	require.NotContains(t, profile, "email")
-	require.Equal(t, fmt.Sprintf("u_%d", uid), profile["sub"])
-	_, err = keys.Update(ctx, p.Key.ID, uid, service.UpdateAPIKeyRequest{})
-	require.Error(t, err)
-	require.Error(t, keys.Delete(ctx, p.Key.ID, uid))
-	_, err = keys.GetByKey(ctx, p.Key.Key)
-	require.Error(t, err)
-	require.True(t, p.Allows("test"))
-	require.False(t, p.Allows("other"))
-	run := func(method, path, model string) int {
-		router := gin.New()
-		router.Handle(method, path, gin.HandlerFunc(middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg)), func(c *gin.Context) { c.Status(204) })
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(method, path, strings.NewReader(`{"model":"`+model+`"}`))
-		req.Header.Set("Authorization", "Bearer "+access)
-		req.Header.Set("Content-Type", "application/json")
-		router.ServeHTTP(w, req)
-		return w.Code
-	}
-	require.Equal(t, 204, run("GET", "/v1/models", ""))
-	require.Equal(t, 403, run("POST", "/v1/messages", "other"))
-	require.Equal(t, 403, run("POST", "/v1/chat/completions", "test"))
-	require.Equal(t, 403, run("POST", "/v1/responses", "test"))
-	_, err = conn.Exec(`UPDATE users SET balance=12.34 WHERE id=$1`, uid)
-	require.NoError(t, err)
-	require.Equal(t, 204, run("POST", "/v1/responses", "test"))
-	require.Equal(t, 204, run("POST", "/v1/messages", "test"))
-	personal := "aat_personal_key_fixture"
-	require.NoError(t, keys.ValidateCustomKey(personal))
-	require.Error(t, keys.ValidateCustomKey(access))
-	_, err = conn.Exec(`INSERT INTO api_keys(user_id,key,name,group_id) VALUES($1,$2,'Personal',$3)`, uid, personal, group)
-	require.NoError(t, err)
 	var account int64
 	require.NoError(t, conn.QueryRow(`INSERT INTO accounts(name,platform,type) VALUES('fixture','openai','apikey') RETURNING id`).Scan(&account))
 	start := time.Now().UTC().Truncate(time.Second)
