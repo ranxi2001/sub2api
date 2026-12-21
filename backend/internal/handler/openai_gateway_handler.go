@@ -861,6 +861,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	} else if changed {
 		body = cappedBody
 	}
+	c.Request = c.Request.WithContext(service.WithUpstreamEffectiveEffort(c.Request.Context(), body))
 	videoRead, videoRelease, videoHandled := h.prepareResponsesVideoRead(c, reqLog, apiKey, subject, body, reqModel, legacyCompact, nativeV2, openAICompatibleRequestPlatform(c.Request.Context(), apiKey))
 	if videoRelease != nil {
 		defer videoRelease()
@@ -1340,6 +1341,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		reqLog.Debug("openai.account_schedule_decision",
 			zap.String("layer", scheduleDecision.Layer),
+			zap.Any("upstream_cost", scheduleDecision.UpstreamCost),
+			zap.Any("upstream_cost_trace", scheduleDecision.UpstreamCostTrace),
 			zap.Bool("sticky_previous_hit", scheduleDecision.StickyPreviousHit),
 			zap.Bool("sticky_session_hit", scheduleDecision.StickySessionHit),
 			zap.Int("candidate_count", scheduleDecision.CandidateCount),
@@ -1348,6 +1351,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			zap.Float64("load_skew", scheduleDecision.LoadSkew),
 		)
 		account := selection.Account
+		if scheduleDecision.UpstreamCost != nil || scheduleDecision.UpstreamCostTrace != nil {
+			reqLog.Info("openai.upstream_cost_decision", zap.String("layer", scheduleDecision.Layer), zap.Int64("account_id", account.ID))
+		}
 		if videoRead && (!h.gatewayService.IsCodexVideoReadBridgeEnabled(selectionCtx, account, apiKey) || h.gatewayService.IsOpenAIOAuthRoutedToPlugin(account)) {
 			failedAccountIDs[account.ID] = struct{}{}
 			if selection.ReleaseFunc != nil {
@@ -1469,6 +1475,22 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 		}
 
+		capabilityModel := reqModel
+		if channelMapping.Mapped {
+			capabilityModel = channelMapping.MappedModel
+		}
+		if isPoolAttempt && attemptPolicy.Mapping.Mapped {
+			capabilityModel = attemptPolicy.Mapping.MappedModel
+		}
+		if service.UpstreamCapabilityBlockedForBody(account, apiKey.GroupID, capabilityModel, "responses", poolPolicyBody) {
+			releaseCompositePoolSelection(selection)
+			if previousResponseID != "" {
+				h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "upstream_unavailable", "Upstream capability unavailable", streamStarted)
+				return
+			}
+			failedAccountIDs[account.ID] = struct{}{}
+			continue
+		}
 		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号，全池耗尽由下一轮选号报错；
@@ -1527,6 +1549,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			if isPoolAttempt {
 				forwardCtx = attemptPolicy.AttemptCtx
 			}
+			forwardCtx = service.WithUpstreamEffectiveEffort(forwardCtx, poolPolicyBody)
 			if videoRead {
 				workingLease, leaseErr := h.gatewayService.VideoStore().AcquireWorkingLease()
 				if leaseErr != nil {
@@ -3785,6 +3808,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	)
 	setOpsRequestContext(c, reqModel, true)
 	bindOpenAIPriorityObservation(c, apiKey.GroupID, reqModel, firstMessage)
+	c.Request = c.Request.WithContext(service.WithUpstreamEffectiveEffort(c.Request.Context(), firstMessage))
 	ctx = c.Request.Context()
 	setOpsEndpointContext(c, "", int16(service.RequestTypeWSV2))
 	service.BeginOpsStreamTurn(c, 1)
@@ -4354,10 +4378,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			return
 		}
 
+		if scheduleDecision.UpstreamCost != nil || scheduleDecision.UpstreamCostTrace != nil {
+			reqLog.Info("openai.websocket_upstream_cost_decision", zap.String("layer", scheduleDecision.Layer), zap.Int64("account_id", account.ID))
+		}
 		reqLog.Debug("openai.websocket_account_selected",
 			zap.Int64("account_id", account.ID),
 			zap.String("account_name", account.Name),
 			zap.String("schedule_layer", scheduleDecision.Layer),
+			zap.Any("upstream_cost", scheduleDecision.UpstreamCost),
+			zap.Any("upstream_cost_trace", scheduleDecision.UpstreamCostTrace),
 			zap.Int("candidate_count", scheduleDecision.CandidateCount),
 		)
 
@@ -4367,6 +4396,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			forcedReasoningEffort = apiKey.ReasoningEffort
 		}
 		var requestPayloadHash string
+		var upstreamTurnEfforts sync.Map
 		var turnStartsMu sync.Mutex
 		turnStarts := make(map[int]time.Time, 4)
 		recordTurnStart := func(turn int, startedAt time.Time) {
@@ -4490,6 +4520,24 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				if model == "" {
 					model = reqModel
+				}
+				if service.IsUpstreamPoolAccount(account) {
+					effectivePayload, _, policyErr := service.ApplyAPIKeyOpenAIReasoningEffortPolicy(payload, forcedReasoningEffort, maxReasoningEffort, reasoningEffortMappings, maxReasoningEffortOverLimit, model)
+					if policyErr != nil {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "reasoning policy rejected request", policyErr)
+					}
+					routeModel := service.MapAPIKeyModel(apiKey, model)
+					if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
+						routeModel = wsRouteModel
+					}
+					mapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(wsAttemptCtx, apiKey.GroupID, routeModel)
+					if mapping.Mapped {
+						routeModel = mapping.MappedModel
+					}
+					if err := h.gatewayService.CheckUpstreamWSTurnCapability(c.Request.Context(), account, apiKey.GroupID, routeModel, effectivePayload); err != nil {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "upstream capability unavailable", err)
+					}
+					upstreamTurnEfforts.Store(turn, service.UpstreamEffectiveEffort(effectivePayload))
 				}
 				cyberEnabled, _ := h.gatewayService.CyberSessionBlockRuntime(c.Request.Context())
 				cyberStrict := cyberEnabled && h.gatewayService.CyberSessionIdentityStrictEnabled(c.Request.Context())
@@ -4660,6 +4708,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return checkSimpleModeTurnBilling(wsAttemptCtx)
 			},
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
+				value, _ := upstreamTurnEfforts.LoadAndDelete(turn)
+				if effort, ok := value.(string); ok {
+					h.gatewayService.ObserveUpstreamWSTurn(account, apiKey.GroupID, result, turnErr, effort)
+				}
 				chargeCtx, done := personalTurns.Take(ctx, turn)
 				defer done()
 				service.FinishOpenAIWSAudioTurn(audioCtx)
@@ -4796,6 +4848,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		}
 
 		wsFirstMessage := wsAttemptMessage
+		if service.IsUpstreamPoolAccount(account) {
+			effectiveFirst, _, policyErr := service.ApplyAPIKeyOpenAIReasoningEffortPolicy(wsFirstMessage, forcedReasoningEffort, maxReasoningEffort, reasoningEffortMappings, maxReasoningEffortOverLimit, wsForwardModel)
+			if policyErr != nil || service.UpstreamCapabilityBlockedForBody(account, apiKey.GroupID, wsForwardModel, "responses", effectiveFirst) {
+				releaseTurnSlots()
+				closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "upstream capability unavailable")
+				return
+			}
+			upstreamTurnEfforts.Store(1, service.UpstreamEffectiveEffort(effectiveFirst))
+		}
 
 		// WebSocket 首包可能很大，hash 必须在 hooks 外算成字符串，避免 AfterTurn 闭包保活请求体。
 		requestPayloadHash = service.HashUsageRequestPayload(wsFirstMessage)

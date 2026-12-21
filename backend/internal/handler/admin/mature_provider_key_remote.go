@@ -64,6 +64,11 @@ func (s *providerSession) resolveKey(ctx context.Context, keyID string) (provide
 	if err != nil {
 		return providerKeyView{}, err
 	}
+	return s.resolveListedKey(ctx, keyID, keys)
+}
+
+func (s *providerSession) resolveListedKey(ctx context.Context, keyID string, keys []providerKeyView) (providerKeyView, error) {
+	var err error
 	for _, key := range keys {
 		if key.ID != keyID {
 			continue
@@ -119,6 +124,7 @@ func (s *providerSession) listSub2APIKeys(ctx context.Context) ([]providerKeyVie
 					continue
 				}
 				keys[i].GroupName, keys[i].GroupPlatform = group.Name, group.Platform
+				keys[i].groupDescription = group.Description
 				if keys[i].GroupMultiplier == nil {
 					keys[i].GroupMultiplier = group.Multiplier
 				}
@@ -154,14 +160,15 @@ func sub2apiKeyView(item map[string]any, rates map[string]float64) providerKeyVi
 	return providerKeyView{
 		ID: providerText(item["id"]),
 		// Sub2API HTML-escapes key names when it stores them.
-		Name:            cleanProviderText(html.UnescapeString(providerText(item["name"])), 120),
-		GroupID:         groupID,
-		GroupName:       cleanProviderText(providerText(group["name"]), 120),
-		GroupPlatform:   cleanProviderText(providerText(group["platform"]), 32),
-		GroupMultiplier: multiplier,
-		Status:          status,
-		Available:       status == "active",
-		secret:          providerText(item["key"]),
+		Name:             cleanProviderText(html.UnescapeString(providerText(item["name"])), 120),
+		GroupID:          groupID,
+		GroupName:        cleanProviderText(providerText(group["name"]), 120),
+		groupDescription: cleanProviderText(providerText(group["description"]), 512),
+		GroupPlatform:    cleanProviderText(providerText(group["platform"]), 32),
+		GroupMultiplier:  multiplier,
+		Status:           status,
+		Available:        status == "active",
+		secret:           providerText(item["key"]),
 	}
 }
 
@@ -264,10 +271,10 @@ func (s *providerSession) listNewAPIKeys(ctx context.Context) ([]providerKeyView
 		return keys, nil
 	}
 	// Ratios and the account's default group are display metadata only.
-	ratios := make(map[string]*float64)
+	details := make(map[string]providerGroupView)
 	if groups, groupErr := s.newAPIGroups(ctx); groupErr == nil {
 		for _, group := range groups {
-			ratios[group.ID] = group.Multiplier
+			details[group.ID] = group
 		}
 	}
 	userGroup := ""
@@ -281,12 +288,21 @@ func (s *providerSession) listNewAPIKeys(ctx context.Context) ([]providerKeyView
 			group = userGroup
 		}
 		keys[i].GroupName = cleanProviderText(group, 120)
-		keys[i].GroupMultiplier = ratios[group]
+		keys[i].GroupMultiplier = details[group].Multiplier
+		keys[i].groupDescription = details[group].Description
 	}
 	return keys, nil
 }
 
 func newAPIKeyView(item map[string]any) providerKeyView {
+	mixed := false
+	if v, ok := item["cross_group_retry"]; ok && v != nil && v != false && providerText(v) != "0" && providerText(v) != "false" {
+		mixed = true
+	}
+	if v, ok := item["route_groups"]; ok && v != nil {
+		groups, array := v.([]any)
+		mixed = mixed || !array || len(groups) > 1 || len(groups) == 1 && providerText(groups[0]) != providerText(item["group"])
+	}
 	status := normalizeProviderKeyStatus(providerText(item["status"]))
 	if status == "active" {
 		// expired_time is a Unix timestamp; -1 means the token never expires.
@@ -299,12 +315,13 @@ func newAPIKeyView(item map[string]any) providerKeyView {
 		}
 	}
 	return providerKeyView{
-		ID:        providerText(item["id"]),
-		Name:      cleanProviderText(providerText(item["name"]), 120),
-		GroupID:   providerText(item["group"]),
-		Status:    status,
-		Available: status == "active",
-		secret:    providerText(item["key"]),
+		ID:         providerText(item["id"]),
+		Name:       cleanProviderText(providerText(item["name"]), 120),
+		GroupID:    providerText(item["group"]),
+		mixedGroup: mixed,
+		Status:     status,
+		Available:  status == "active",
+		secret:     providerText(item["key"]),
 	}
 }
 

@@ -151,7 +151,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		}
 		return nil, admissionErr
 	}
-	account = latest
+	account = openAIAccountForModelProtocol(latest, gjson.GetBytes(body, "model").String())
 	// Alias normalization must follow the payload shape: Responses-shaped
 	// Chat requests may bypass the typed converter and go straight upstream.
 	isResponsesShape := chatUsesResponsesShape(body)
@@ -222,7 +222,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	}
 	// 按模型分流与 adaptive 账号按请求体形状处理 Responses 形状入站；其余账号
 	// 维持原样把请求体交给所选路径。
-	convertResponsesShape := isResponsesShape && (account.routesByModel() || account.IsAdaptiveAPIProtocol())
+	convertResponsesShape := isResponsesShape && (account.routesByModel() || account.IsAdaptiveAPIProtocol() || openAIModelProtocolOverride(account) != "")
 
 	// 上游协议统一由 resolveUpstreamProtocol 判定（按模型分流时带上游模型目录）。Anthropic 分流必须先于
 	// ShouldUseResponsesAPI：Anthropic 协议账号经 probe 落标

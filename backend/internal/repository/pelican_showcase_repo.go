@@ -27,10 +27,11 @@ func (r *pelicanShowcaseRepository) Publish(ctx context.Context, snapshot servic
 	}
 	defer func() { _ = tx.Rollback() }()
 	result, err := tx.ExecContext(ctx, `INSERT INTO pelican_showcase_items
- (group_id, source_result_id, model_id, reasoning_effort, response_text, latency_ms, generated_at)
- VALUES ($1, $2, $3, $4, $5, $6, $7)
+ (group_id, source_result_id, model_id, reasoning_effort, response_text, latency_ms, generated_at, question_config, max_tokens)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
  ON CONFLICT (group_id, source_result_id) DO NOTHING`,
-		snapshot.GroupID, snapshot.SourceResultID, snapshot.ModelID, snapshot.ReasoningEffort, snapshot.ResponseText, snapshot.LatencyMs, snapshot.GeneratedAt)
+		snapshot.GroupID, snapshot.SourceResultID, snapshot.ModelID, snapshot.ReasoningEffort, snapshot.ResponseText, snapshot.LatencyMs, snapshot.GeneratedAt,
+		marshalPelicanConfig(snapshot.QuestionConfig), snapshot.MaxTokens)
 	if err != nil {
 		return err
 	}

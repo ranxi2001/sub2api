@@ -82,6 +82,8 @@ type APIKey struct {
 	ContextTokenLimit int               `json:"context_token_limit"`
 	AllowLongContext  bool              `json:"allow_long_context"`
 
+	PelicanSelfTest bool `json:"pelican_self_test,omitempty"`
+
 	// CurrentConcurrency is the real-time active request count for this API key.
 	CurrentConcurrency int `json:"current_concurrency"`
 

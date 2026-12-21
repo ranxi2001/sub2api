@@ -12,6 +12,7 @@
         <span v-if="scope.account_id" class="text-sm">{{ t('profitOps.account') }} #{{ scope.account_id }}</span>
       </form>
       <p v-if="stale" role="status" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950">{{ t('channelConfig.stale') }}</p>
+      <UpstreamPools :user-id="auth.user?.id" />
       <div class="grid min-w-0 gap-5" data-testid="channel-config-panels">
         <section aria-labelledby="profit-heading" data-testid="config-panel-profit" class="card min-w-0 p-4">
           <ProfitAnalytics embedded heading-id="profit-heading" :scope="scope" @scope="acceptScope" @refreshed="stale = false" />
@@ -42,6 +43,7 @@
 import { defineAsyncComponent, onMounted, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'

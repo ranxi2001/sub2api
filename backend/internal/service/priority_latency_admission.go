@@ -95,7 +95,11 @@ func (s *defaultOpenAIAccountScheduler) preparePriorityLatencyRequest(ctx contex
 	for i := range pool {
 		item := &pool[i]
 		applyPriorityCandidate(cfg, item, history.signals[item.account.ID], now)
-		admission.accounts = append(admission.accounts, openAIAccountCandidateScore{account: &Account{ID: item.account.ID}})
+		admissionAccount := &Account{ID: item.account.ID}
+		if parseExtraInt(item.account.Extra["upstream_pool_id"]) > 0 {
+			admissionAccount = item.account
+		}
+		admission.accounts = append(admission.accounts, openAIAccountCandidateScore{account: admissionAccount})
 	}
 	req.priorityLatencyPool = admission
 	s.recordPrioritySnapshot(req, cfg, pool, now)

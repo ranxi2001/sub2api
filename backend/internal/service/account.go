@@ -87,11 +87,12 @@ type Account struct {
 
 	// Request-local transport binding only; never persisted or exported. Final
 	// admission compares the neutral gateway identity before rebuilding a view.
-	gatewayProtocolSource  *Account
-	gatewayProtocolModel   string
-	gatewayBindingModel    string
-	gatewayMessagesView    *Account
-	gatewaySelectionTarget string
+	upstreamModelProtocolSource *Account
+	gatewayProtocolSource       *Account
+	gatewayProtocolModel        string
+	gatewayBindingModel         string
+	gatewayMessagesView         *Account
+	gatewaySelectionTarget      string
 	// Prepared before publication, never mutated by readers. Account is
 	// copied by value, so it must not embed a mutex or an atomic.Pointer.
 	preparedMapping     *accountMappingSnapshot

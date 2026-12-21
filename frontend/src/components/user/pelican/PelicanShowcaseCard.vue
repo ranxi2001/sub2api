@@ -27,10 +27,10 @@
       </div>
       <div class="flex shrink-0 flex-col items-end gap-1 text-xs">
         <span
-          v-if="effortLabel"
+          v-if="effortLabel || ($slots.default && item.reasoning_effort)"
           class="rounded-md bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600 dark:bg-dark-700 dark:text-gray-300"
         >
-          {{ effortLabel }}
+          {{ effortLabel || item.reasoning_effort }}
         </span>
         <span class="tabular-nums text-gray-500 dark:text-gray-400">{{ durationLabel }}</span>
       </div>
@@ -43,6 +43,9 @@
       :aria-label="`${label} · ${t('pelicanShowcase.preview')}`"
       @click="emit('open')"
     />
+    <div v-if="$slots.default" class="relative z-20 border-t border-gray-100 px-4 py-2.5 dark:border-dark-700">
+      <slot />
+    </div>
   </article>
 </template>
 

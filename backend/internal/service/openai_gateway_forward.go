@@ -215,7 +215,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		return nil, markOpenAIInitialAdmissionError(admissionErr)
 	}
-	account = latest
+	account = openAIAccountForModelProtocol(latest, gjson.GetBytes(body, "model").String())
 	body = normalizeQwenRequestEffort(account, body, "", "reasoning.effort")
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
@@ -2085,6 +2085,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 }
 
 func shouldForwardOpenAIResponsesViaRawChatCompletions(account *Account) bool {
+	if override := openAIModelProtocolOverride(account); override != "" {
+		return override == APIProtocolChatCompletions
+	}
 	if account.IsCopilotSDKEnabled() {
 		return false
 	}

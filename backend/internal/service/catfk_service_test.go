@@ -151,6 +151,12 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.ExecContext(ctx, string(migration))
 	require.NoError(t, err)
+	// This service fixture is SQLite; the actual PostgreSQL migration is covered
+	// by repository integration tests. Store pq.Array's wire value as text here.
+	_, err = client.ExecContext(ctx, "ALTER TABLE catfk_orders ADD COLUMN receipt_redeem_ids TEXT NOT NULL DEFAULT '{}'")
+	require.NoError(t, err)
+	_, err = client.ExecContext(ctx, "ALTER TABLE catfk_orders ADD COLUMN receipt_paid_amount NUMERIC")
+	require.NoError(t, err)
 	user, err := client.User.Create().SetEmail("user@example.org").SetPasswordHash("hash").SetBalance(0).Save(ctx)
 	require.NoError(t, err)
 	users := &mockUserRepo{getByIDUser: &User{ID: user.ID, Email: user.Email}}
@@ -324,4 +330,14 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	require.NoError(t, service.credit(ctx, user.ID, settings.values[SettingKeyCatfkShopURL], "trade", []string{"first", "second"}))
 	require.Len(t, codes.useCalls, 2)
 	require.Equal(t, 15.0, client.User.GetX(ctx, user.ID).Balance)
+	receiptRows, err := client.QueryContext(ctx, `SELECT CAST(receipt_redeem_ids AS TEXT),CAST(receipt_paid_amount AS TEXT) FROM catfk_orders WHERE trade_no='trade'`)
+	require.NoError(t, err)
+	defer func() { _ = receiptRows.Close() }()
+	require.True(t, receiptRows.Next())
+	var receiptIDs, paidAmount string
+	require.NoError(t, receiptRows.Scan(&receiptIDs, &paidAmount))
+	require.Equal(t, "{1,2}", receiptIDs)
+	recordedPaid, err := json.Number(paidAmount).Float64()
+	require.NoError(t, err)
+	require.Equal(t, 14.8, recordedPaid)
 }

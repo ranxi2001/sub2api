@@ -67,7 +67,9 @@ type providerKeyView struct {
 	Status          string   `json:"status"`
 	Available       bool     `json:"available"`
 	// secret is the model API key. It is unexported and never serialized.
-	secret string
+	secret           string
+	groupDescription string
+	mixedGroup       bool
 }
 
 type providerGroupView struct {

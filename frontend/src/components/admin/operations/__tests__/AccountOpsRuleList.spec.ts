@@ -1,3 +1,4 @@
+import { h } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import RuleList from '../AccountOpsRuleList.vue'
@@ -101,4 +102,19 @@ describe('channel view', () => {
     expect(w.get('[data-testid="rule-row-account:3"]').text()).toContain('Gamma key')
     w.unmount()
   })
+})
+
+it('only appends recharge actions to the existing wallet row action cell', async () => {
+ const walletGroup = { ...groups[0]!, provider_id: 39 }
+ const w = mount(RuleList, {
+  props: { channelView: true, accounts, groups: [walletGroup], config, loading: false, ready: true, error: '' },
+  slots: { 'row-actions': ({ group }: { group: AccountOpsGroup }) => h('button', { 'data-testid': 'recharge-slot' }, group.name) },
+ })
+ const row = w.get('[data-testid="rule-row-manual-primary"]')
+ expect(row.findAll('td')).toHaveLength(6)
+ expect(row.findAll('td')[5]!.get('[data-testid="recharge-slot"]').text()).toBe(walletGroup.name)
+ expect(row.get('[data-testid="edit-rule-manual-primary"]').exists()).toBe(true)
+ await w.get('[data-testid="channel-view-official"]').trigger('click')
+ expect(w.find('[data-testid="recharge-slot"]').exists()).toBe(false)
+ w.unmount()
 })

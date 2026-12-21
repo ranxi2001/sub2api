@@ -2,6 +2,7 @@ package handler
 
 import (
 	"log/slog"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -15,8 +16,10 @@ import (
 // PelicanShowcaseHandler serves the user-facing Pelican gallery (read-only) and the
 // admin actions on it: the gallery settings and removing a snapshot.
 type PelicanShowcaseHandler struct {
-	showcase *service.PelicanShowcaseService
-	public   *pelicanPublicCache
+	showcase         *service.PelicanShowcaseService
+	public           *pelicanPublicCache
+	gateway          http.Handler
+	trustForwardedIP bool
 }
 
 func NewPelicanShowcaseHandler(showcase *service.PelicanShowcaseService) *PelicanShowcaseHandler {
@@ -30,6 +33,10 @@ func (h *PelicanShowcaseHandler) List(c *gin.Context) {
 	if err != nil {
 		response.InternalError(c, "Failed to load pelican showcase")
 		return
+	}
+	if view.Enabled && h.showcase.SelfTests != nil {
+		cfg, err := h.showcase.SelfTests.Settings(c.Request.Context())
+		view.SelfTestEnabled = err == nil && cfg.Enabled
 	}
 	response.Success(c, view)
 }

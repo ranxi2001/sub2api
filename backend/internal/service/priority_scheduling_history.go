@@ -81,7 +81,29 @@ func (s *OpenAIGatewayService) prioritySignals(req OpenAIAccountScheduleRequest,
 // Cache by model/group/window, with a bounded union of recently seen accounts.
 // Candidate churn must not erase evidence for peers. Never query on the request
 // goroutine; two workers and bounded scopes also apply to dashboard refreshes.
-func (s *OpenAIGatewayService) priorityHistory(req OpenAIAccountScheduleRequest, c PrioritySchedulingConfig, accounts []openAIAccountCandidateScore) priorityHistoryResult {
+func (s *OpenAIGatewayService) priorityHistory(req OpenAIAccountScheduleRequest, c PrioritySchedulingConfig, accounts []openAIAccountCandidateScore) (result priorityHistoryResult) {
+	defer func() {
+		pooled := false
+		for _, item := range accounts {
+			if item.account != nil && parseExtraInt(item.account.Extra["upstream_pool_id"]) > 0 {
+				pooled = true
+				break
+			}
+		}
+		if !pooled {
+			return
+		}
+		copySignals := make(map[int64]PrioritySchedulingSignal, len(result.signals))
+		for id, signal := range result.signals {
+			copySignals[id] = signal
+		}
+		for _, item := range accounts {
+			if item.account != nil && parseExtraInt(item.account.Extra["upstream_pool_id"]) > 0 {
+				copySignals[item.account.ID] = upstreamScopedPrioritySignal(s.openaiAccountStats, req, item.account, copySignals[item.account.ID], time.Now())
+			}
+		}
+		result.signals = copySignals
+	}()
 	reader, ok := s.usageLogRepo.(PrioritySchedulingSignalReader)
 	if !ok {
 		return priorityHistoryResult{status: "unavailable"}

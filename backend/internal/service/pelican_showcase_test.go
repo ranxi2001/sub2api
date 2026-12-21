@@ -136,8 +136,11 @@ func TestPelicanShowcasePublishesOnlyHTMLGroupAnswers(t *testing.T) {
 	settings.runtime.Enabled = false
 	svc := &PelicanShowcaseService{repo: repo, settings: settings}
 	result := groupTestSuccess(55, "<!DOCTYPE html><html><body><svg></svg></body></html>")
+	result.maxTokens = pelicanClaudeMaxTokens
+	result.PelicanConfig.ActualPrompt = "original server prompt"
 	svc.PublishGroupResult(ctx, 4, result)
 	require.Equal(t, []publishCall{{snapshot: PelicanShowcaseSnapshot{
+		QuestionConfig: result.PelicanConfig, MaxTokens: pelicanClaudeMaxTokens,
 		GroupID: 4, SourceResultID: 55, ModelID: "gpt-6-astra", ReasoningEffort: "high",
 		ResponseText: result.ResponseText, LatencyMs: 1200, GeneratedAt: result.StartedAt,
 	}, maxItems: 12}}, repo.published, "a gallery opened later starts with recent answers")
@@ -170,13 +173,17 @@ func TestPelicanShowcaseCleanupAppliesLimitsAndFailsClosed(t *testing.T) {
 
 	settings := enabledShowcase()
 	settings.runtime.Enabled = false
-	(&PelicanShowcaseService{repo: repo, settings: settings}).Cleanup(ctx, now)
+	samples := &pelicanSampleSink{}
+	self := &PelicanSelfTestService{repo: samples}
+	(&PelicanShowcaseService{repo: repo, settings: settings, SelfTests: self}).Cleanup(ctx, now)
+	require.Equal(t, []time.Time{now.Add(-72 * time.Hour)}, samples.cleanedBefore)
 	require.Equal(t, []pruneCall{{maxItems: 12, before: now.Add(-72 * time.Hour)}}, repo.pruned,
 		"cleanup keeps running while the gallery is off")
 
 	repo = &showcaseRepoStub{}
 	settings.runtime.Config.AutoCleanup = false
-	(&PelicanShowcaseService{repo: repo, settings: settings}).Cleanup(ctx, now)
+	(&PelicanShowcaseService{repo: repo, settings: settings, SelfTests: self}).Cleanup(ctx, now)
+	require.Len(t, samples.cleanedBefore, 1, "no age cleanup or per-group pruning for user samples")
 	require.True(t, repo.pruned[0].before.IsZero(), "auto cleanup off keeps only the count limit")
 
 	var nilService *PelicanShowcaseService

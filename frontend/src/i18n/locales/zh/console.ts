@@ -1,3 +1,5 @@
+import fundsLedger from './fundsLedger'
+import userRecharges from './userRecharges'
 import publicTransit from './publicTransit'
 import subsiteAdmin from './subsiteAdmin'
 import companySites from './companySites'
@@ -9,6 +11,7 @@ import billing from './billing'
 import imageUsage from './imageUsage'
 import coupon from './coupon'
 import qqbot from './qqbot'
+import upstreamPools from './upstreamPools'
 import matureProviders from './matureProviders'
 import autoCredit from './autoCredit'
 import accountPerformance from './accountPerformance'
@@ -72,6 +75,7 @@ export default {
   imageUsage,
   coupon,
   ...qqbot,
+  upstreamPools,
   matureProviders,
   apiKeyModelPolicy,
   autoCredit,
@@ -94,6 +98,8 @@ export default {
   priceCatalog,
   mediaGeneration,
   profitOps,
+  userRecharges,
+  fundsLedger,
   controlledExperiments,
   usageDiscount: {
     enable: "启动用量优惠",
