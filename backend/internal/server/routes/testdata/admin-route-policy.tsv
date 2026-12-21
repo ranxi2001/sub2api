@@ -512,6 +512,7 @@ GET	/api/v1/admin/price-catalog	read	admin	none	false	true	-
 POST	/api/v1/admin/price-catalog/apply	write	admin	none	false	true	-
 PUT	/api/v1/admin/price-catalog/model	write	admin	none	false	true	-
 POST	/api/v1/admin/price-catalog/preview	write	admin	none	false	true	-
+POST	/api/v1/admin/price-catalog/quote	write	admin	none	false	true	-
 PUT	/api/v1/admin/price-catalog/source	write	admin	none	false	true	-
 GET	/api/v1/admin/priority-scheduling/analysis	read	admin	none	false	true	-
 GET	/api/v1/admin/priority-scheduling/config	read	admin	none	false	true	-
