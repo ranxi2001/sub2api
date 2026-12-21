@@ -72,6 +72,7 @@ type PelicanGroupTestAttempt struct {
 // PelicanGroupTestResult is one sample. AccountID is the account that gave the final
 // answer (0 when the scheduler found none); only admins see it.
 type PelicanGroupTestResult struct {
+	maxTokens      int                       // Captured from the selected route for the gallery snapshot only.
 	ID             int64                     `json:"id"`
 	PlanID         int64                     `json:"plan_id"`
 	GroupID        int64                     `json:"group_id"`
@@ -493,6 +494,9 @@ func (s *PelicanGroupTestService) runSample(ctx context.Context, plan *PelicanGr
 		}
 		if ctx.Err() != nil || !pelicanGroupTestRetryable(sample) || len(attempts)+1 >= PelicanGroupTestMaxAttempts {
 			result = s.newResult(plan, started, s.now(), sample.ErrorMessage)
+			if route.account.IsAnthropic() {
+				result.maxTokens = pelicanClaudeMaxTokens
+			}
 			result.Status = sample.Status
 			result.ResponseText = sample.ResponseText
 			if len(attempts) == 0 {

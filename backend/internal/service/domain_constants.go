@@ -591,6 +591,7 @@ const (
 	// stays the authenticated Sub2API content proxy. Default false.
 	SettingKeyGrokVideoSourceURLEnabled            = "grok_video_source_url_enabled"
 	SettingKeyOpenAI409OmitEncryptedHistoryEnabled = "openai_409_omit_encrypted_history_enabled"
+	SettingKeyOpenAISameUserContinuationEnabled    = "openai_same_user_continuation_enabled"
 	SettingKeyOpenAI400OmitEncryptedHistoryEnabled = "openai_400_omit_encrypted_history_enabled"
 
 	// SettingKeyAvailableChannelsEnabled is a DB-backed soft switch for the "Available Channels"

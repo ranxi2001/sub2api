@@ -114,6 +114,28 @@ func TestUpdateSettingsOpenAI409OmitEncryptedHistorySwitchRoundTrips(t *testing.
 	require.Equal(t, "false", repo.values[service.SettingKeyOpenAI409OmitEncryptedHistoryEnabled])
 }
 
+func TestUpdateSettingsOpenAISameUserContinuationSwitchRoundTrips(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true",
+	})
+
+	settings, err := h.settingService.GetAllSettings(t.Context())
+	require.NoError(t, err)
+	require.False(t, settings.OpenAISameUserContinuationEnabled)
+	rec := doUpdateSettings(t, h, map[string]any{"openai_same_user_continuation_enabled": true}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "true", repo.values[service.SettingKeyOpenAISameUserContinuationEnabled])
+
+	rec = doUpdateSettings(t, h, map[string]any{"smtp_from_email": "other@example.com"}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "true", repo.values[service.SettingKeyOpenAISameUserContinuationEnabled])
+
+	rec = doUpdateSettings(t, h, map[string]any{"openai_same_user_continuation_enabled": false}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "false", repo.values[service.SettingKeyOpenAISameUserContinuationEnabled])
+	require.Equal(t, "true", repo.values[service.SettingKeyOpenAI409OmitEncryptedHistoryEnabled])
+}
+
 func TestUpdateSettingsOpenAI400OmitEncryptedHistorySwitchRoundTrips(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
 		service.SettingKeyOpenAI400OmitEncryptedHistoryEnabled: "false",

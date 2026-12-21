@@ -2,6 +2,7 @@ package poolguard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -144,6 +145,94 @@ func TestObserverDoneSentinelTerminal(t *testing.T) {
 			require.Equal(t, []Outcome{tc.want}, outcomes)
 		})
 	}
+}
+
+// errAfterReader serves its payload, then fails every further Read with err
+// instead of io.EOF. It simulates an HTTP/2 response body whose stream is
+// cancelled when the gateway closes the body at the terminal event to
+// unblock the reader goroutine.
+type errAfterReader struct {
+	payload []byte
+	off     int
+	err     error
+}
+
+func (r *errAfterReader) Read(p []byte) (int, error) {
+	if r.off < len(r.payload) {
+		n := copy(p, r.payload[r.off:])
+		r.off += n
+		return n, nil
+	}
+	return 0, r.err
+}
+
+func (r *errAfterReader) Close() error { return nil }
+
+func TestObserverTerminalSurvivesEarlyClose(t *testing.T) {
+	errStreamClosed := errors.New("http2: stream closed")
+	for _, tc := range []struct {
+		name, body, protocol string
+		want                 Outcome
+	}{
+		// Terminal event observed, then the gateway closes the body and
+		// the pending read fails: the gateway's own teardown, not an
+		// upstream failure.
+		{"responses_completed_then_close_error", "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n", "responses", Outcome{true, false}},
+		{"chat_finish_reason_then_close_error", "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\n", "chat", Outcome{true, false}},
+		{"messages_stop_then_close_error", "data: {\"type\":\"message_stop\"}\n\n", "messages", Outcome{true, false}},
+		{"gemini_finish_then_close_error", "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n", "gemini", Outcome{true, false}},
+		// The [DONE]-only form fixed for #1395, now also closed early.
+		{"done_only_then_close_error", "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n", "chat", Outcome{true, false}},
+		// True failures keep failing: no terminal event at all, or a
+		// failure event before the teardown.
+		{"no_terminal_then_close_error", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n", "responses", Outcome{true, true}},
+		{"failed_event_then_close_error", "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"type\":\"upstream_error\"}}}\n\n", "responses", Outcome{true, true}},
+		{"error_event_then_close_error", "data: {\"type\":\"error\",\"error\":{\"type\":\"upstream_error\"}}\n\n", "messages", Outcome{true, true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var outcomes []Outcome
+			src := &errAfterReader{payload: []byte(tc.body), err: errStreamClosed}
+			b := ObserveBody(src, context.Background(), 200, true, tc.protocol, nil, func(o Outcome) { outcomes = append(outcomes, o) })
+			actual, err := io.ReadAll(b)
+			require.ErrorIs(t, err, errStreamClosed)
+			require.NoError(t, b.Close())
+			require.Equal(t, tc.body, string(actual))
+			require.Equal(t, []Outcome{tc.want}, outcomes)
+		})
+	}
+}
+
+func TestObserverTerminalSurvivesCloseWithoutEOF(t *testing.T) {
+	errStreamClosed := errors.New("http2: stream closed")
+	// The handler closes the body right after the terminal event, so
+	// finish() runs from Close with neither EOF nor a read error.
+	for _, tc := range []struct {
+		name, body, protocol string
+	}{
+		{"responses_completed_close", "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n", "responses"},
+		{"messages_stop_close", "data: {\"type\":\"message_stop\"}\n\n", "messages"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var outcomes []Outcome
+			src := &errAfterReader{payload: []byte(tc.body), err: errStreamClosed}
+			b := ObserveBody(src, context.Background(), 200, true, tc.protocol, nil, func(o Outcome) { outcomes = append(outcomes, o) })
+			buf := make([]byte, len(tc.body))
+			n, err := b.Read(buf)
+			require.NoError(t, err)
+			require.Equal(t, tc.body, string(buf[:n]))
+			require.NoError(t, b.Close())
+			require.Equal(t, []Outcome{{true, false}}, outcomes)
+		})
+	}
+	// Without a terminal event, an early close stays unknown, not a success.
+	var outcomes []Outcome
+	src := &errAfterReader{payload: []byte("data: {\"type\":\"message_start\"}\n\n"), err: errStreamClosed}
+	b := ObserveBody(src, context.Background(), 200, true, "messages", nil, func(o Outcome) { outcomes = append(outcomes, o) })
+	buf := make([]byte, 64)
+	_, err := b.Read(buf)
+	require.NoError(t, err)
+	require.NoError(t, b.Close())
+	require.Equal(t, []Outcome{{}}, outcomes)
 }
 
 func TestSharedStorePrunesSelectedWindowBeforeCapacity(t *testing.T) {

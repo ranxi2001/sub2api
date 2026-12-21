@@ -49,7 +49,7 @@ const items = computed((): SmartOpsNavItem[] => [
   { path: '/admin/account-quality', label: 'qualityOps.title', noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
   { path: '/admin/controlled-experiments', label: 'controlledExperiments.title' },
   { path: '/admin/token-guard-v2', label: 'tokenGuardV2.title' },
-  { path: '/admin/pelican-tests', label: 'pelicanTests.title' },
+  { path: '/admin/pelican-tests', label: 'pelicanTests.title', noticeId: NEW_FEATURE_NOTICES.pelicanSelfTests },
   { path: '/admin/group-cache-tests', label: 'admin.groupCacheTest.title' },
   ...(adminSettingsStore.requestCaptureEnabled ? [{ path: '/admin/request-captures', label: 'admin.requestCapture.title' }] : []),
   ...(authStore.isAdmin ? [

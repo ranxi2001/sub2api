@@ -32,6 +32,8 @@ type OpenAIAgentRecoveryEpochCache interface {
 }
 
 type openAIAgentRecoveryDelivery struct {
+	discoveryLinks                                           map[string]string
+	linkEnabled                                              bool
 	discoveryBindings                                        map[string]openAIToolProofSnapshot
 	toolFinal                                                map[string]bool
 	service                                                  *OpenAIGatewayService
