@@ -188,6 +188,9 @@ func denyOpenAITicket() error {
 // protocol mappings remain part of the fingerprint because they do affect
 // where or how the request is sent.
 func openAITurnRouteFingerprint(a *Account) [32]byte {
+	if a != nil && a.upstreamModelProtocolSource != nil {
+		a = a.upstreamModelProtocolSource
+	}
 	if a == nil {
 		return [32]byte{}
 	}
@@ -421,6 +424,12 @@ func (s *OpenAIGatewayService) admitOpenAITurn(ctx context.Context, c *gin.Conte
 	if err != nil {
 		return nil, err
 	}
+	if selected != nil && selected.upstreamModelProtocolSource != nil && upstreamProtocolForAccountSnapshot(selected.upstreamModelProtocolSource, outboundModel) != upstreamProtocolForAccountSnapshot(latest, outboundModel) {
+		return nil, denyOpenAITurn("upstream_model_protocol_changed")
+	}
+	if c != nil && GetOpenAIClientTransport(c) == OpenAIClientTransportWS && upstreamProtocolForAccountSnapshot(latest, outboundModel) == "chat_completions" {
+		return nil, denyOpenAITurn("upstream_model_requires_chat_completions")
+	}
 	if len(payload) > 0 && c != nil {
 		if err := s.CheckOpenAIMediaFiles(ctx, getAPIKeyFromContext(c), latest, payload[0]); err != nil {
 			return nil, denyOpenAITurn("media_file_unavailable")
@@ -523,6 +532,9 @@ func (s *OpenAIGatewayService) bindOpenAIWSHandshake(account *Account, model str
 }
 
 func (s *OpenAIGatewayService) checkOpenAIWSBinding(account *Account, model string, b *openAIWSTurnBinding) error {
+	if account != nil && upstreamProtocolForAccountSnapshot(account, model) == "chat_completions" {
+		return denyOpenAITurn("upstream_model_requires_chat_completions")
+	}
 	if account.isPrismBrowserUpstreamModelEnabled(model) {
 		return denyOpenAITurn("prism_requires_http")
 	}

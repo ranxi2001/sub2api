@@ -108,6 +108,15 @@ func stripCodexFingerprintSeedFromExtraUpdate(extra map[string]any) map[string]a
 	if extra == nil {
 		return nil
 	}
+	for _, key := range service.UpstreamPoolManagedKeys {
+		if _, exists := extra[key]; exists {
+			extra = copyJSONMap(extra)
+			for _, managed := range service.UpstreamPoolManagedKeys {
+				delete(extra, managed)
+			}
+			break
+		}
+	}
 	_, seedExists := extra["codex_fingerprint_seed"]
 	_, admissionExists := extra[service.OpenAITwoFAAdmissionExtraKey]
 	_, degradationExists := extra[service.OAuthDegradationActionExtraKey]
@@ -203,6 +212,9 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 	delete(account.Extra, service.OAuthDegradationActionExtraKey)
 	delete(account.Extra, service.UpstreamCostGuardExtraKey)
 	delete(account.Extra, service.UpstreamCostGuardStateExtraKey)
+	for _, key := range service.UpstreamPoolManagedKeys {
+		delete(account.Extra, key)
+	}
 	if account.Platform == service.PlatformDeepseek {
 		delete(account.Extra, "deepseek_tools_supported")
 	}
@@ -409,6 +421,50 @@ func (r *accountRepository) CreateWithAccountGroups(ctx context.Context, account
 		}
 	}
 	return nil
+}
+
+// WithUpstreamPoolAdmission holds a shared row lock until admission completes.
+func (r *accountRepository) WithUpstreamPoolAdmission(ctx context.Context, id int64, fn func(*service.Account) error) error {
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Client().QueryContext(ctx, `SELECT concurrency,COALESCE(extra->>'upstream_pool_id','0')::bigint,COALESCE(extra->>'upstream_pool_concurrency','0')::bigint FROM accounts WHERE id=$1 AND deleted_at IS NULL FOR SHARE`, id)
+	if err != nil {
+		return err
+	}
+	if !rows.Next() {
+		e := rows.Err()
+		rows.Close()
+		if e != nil {
+			return e
+		}
+		return service.ErrAccountNotFound
+	}
+	var limit, poolID, poolLimit int
+	err = rows.Scan(&limit, &poolID, &poolLimit)
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	account := &service.Account{ID: id, Concurrency: limit, Extra: map[string]any{"upstream_pool_id": poolID, "upstream_pool_concurrency": poolLimit}}
+	if err = fn(account); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// GetUpstreamPoolAccount reads only account configuration without loading associations.
+func (r *accountRepository) GetUpstreamPoolAccount(ctx context.Context, id int64) (*service.Account, error) {
+	if scoped := r.accountTransactionScope(ctx); scoped != r {
+		return scoped.GetUpstreamPoolAccount(ctx, id)
+	}
+	m, err := observerAccountQuery(ctx, r.client.Account.Query()).Where(dbaccount.IDEQ(id)).Select(dbaccount.FieldExtra).Only(ctx)
+	if err != nil {
+		return nil, translatePersistenceError(err, service.ErrAccountNotFound, nil)
+	}
+	return &service.Account{ID: id, Extra: m.Extra}, nil
 }
 
 func (r *accountRepository) GetByID(ctx context.Context, id int64) (*service.Account, error) {
@@ -1032,7 +1088,7 @@ func lockAndMergeAccountProbeExtra(
 	// Isolation is server-owned. A normal save must use the latest value read
 	// under this row lock, including absence after a legitimate restoration.
 	// Never revive, erase or replace it from a client/service snapshot.
-	for _, key := range []string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey, service.UpstreamCostGuardExtraKey, service.UpstreamCostGuardStateExtraKey} {
+	for _, key := range append([]string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey, service.UpstreamCostGuardExtraKey, service.UpstreamCostGuardStateExtraKey}, service.UpstreamPoolManagedKeys...) {
 		delete(extra, key)
 		if state, exists := currentExtra[key]; exists {
 			if extra == nil {

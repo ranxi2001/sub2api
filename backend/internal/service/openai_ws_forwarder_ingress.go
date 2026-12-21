@@ -594,6 +594,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	if account == nil {
 		return errors.New("account is nil")
 	}
+	if upstreamProtocolForAccountSnapshot(account, gjson.GetBytes(firstClientMessage, "model").String()) == "chat_completions" {
+		return denyOpenAITurn("upstream_model_requires_chat_completions")
+	}
 	agentRecovery := newOpenAIWSAgentRecovery(s, ctx, c)
 	ctx = context.WithValue(ctx, openAIWSAgentRecoveryKey{}, agentRecovery)
 	defer agentRecovery.abort()

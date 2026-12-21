@@ -9,6 +9,7 @@ import billing from './billing'
 import imageUsage from './imageUsage'
 import coupon from './coupon'
 import qqbot from './qqbot'
+import upstreamPools from './upstreamPools'
 import matureProviders from './matureProviders'
 import autoCredit from './autoCredit'
 import accountPerformance from './accountPerformance'
@@ -72,6 +73,7 @@ export default {
   imageUsage,
   coupon,
   ...qqbot,
+  upstreamPools,
   matureProviders,
   apiKeyModelPolicy,
   autoCredit,

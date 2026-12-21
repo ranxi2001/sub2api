@@ -1850,7 +1850,8 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 	if len(extra) == 0 {
 		return nil
 	}
-	keys := []string{
+	keys := append([]string{}, service.UpstreamPoolManagedKeys...)
+	keys = append(keys, []string{
 		service.UpstreamCostGuardStateExtraKey,
 		service.OAuthDegradationActionExtraKey,
 		// Images candidate authorization runs before full-account hydration.
@@ -1974,7 +1975,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"grok_billing_snapshot",
 		service.GrokRateLimitHistoryExtraKey,
 		"grok_usage_snapshot",
-	}
+	}...)
 	filtered := make(map[string]any)
 	for _, key := range keys {
 		if value, ok := extra[key]; ok && (value != nil || key == "openai_excel_bps_models" || key == service.OpenAIProxyModeKey) {
