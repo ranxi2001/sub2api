@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -242,6 +243,11 @@ func writeAtomic(path string, wire []byte) error {
 	}
 	if err = os.Rename(name, path); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" {
+		// Windows cannot flush a directory handle through os.File.Sync. The
+		// snapshot file itself has already been synced before its atomic rename.
+		return nil
 	}
 	d, err := os.Open(dir)
 	if err != nil {

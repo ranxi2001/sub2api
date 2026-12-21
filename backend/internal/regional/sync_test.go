@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -239,8 +240,13 @@ func TestSyncHTTPSFullReplacementAndRedirect(t *testing.T) {
 		t.Fatal("plaintext allowed")
 	}
 	stat, err := os.Stat(target.path)
-	if err != nil || stat.Mode().Perm() != 0600 {
-		t.Fatalf("state permissions: %v", err)
+	if err != nil {
+		t.Fatalf("state stat: %v", err)
+	}
+	// Windows ACLs are inherited from the protected parent directory and are
+	// not expressed as Unix permission bits by os.FileMode.
+	if runtime.GOOS != "windows" && stat.Mode().Perm() != 0600 {
+		t.Fatalf("state permissions: %v", stat.Mode().Perm())
 	}
 }
 func TestSyncConcurrentUpdatesKeepHighestRevision(t *testing.T) {
