@@ -37,10 +37,10 @@ type WebSearchProviderConfig struct {
 const maxWebSearchProviders = 10
 
 var validProviderTypes = map[string]bool{
-	websearch.ProviderTypeBrave:    true,
-	websearch.ProviderTypeTavily:   true,
-	websearch.ProviderTypeDeepSeek: true,
-	websearch.ProviderTypeExa:      true,
+	websearch.ProviderTypeBrave:     true,
+	websearch.ProviderTypeTavily:    true,
+	websearch.ProviderTypeDeepSeek:  true,
+	websearch.ProviderTypeExa:       true,
 	websearch.ProviderTypeSearchAPI: true,
 }
 

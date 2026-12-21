@@ -166,6 +166,8 @@ func TestLoadOpenAICodexRequestCompression(t *testing.T) {
 			require.Equal(t, tc.want, cfg.Gateway.OpenAICodexRequestCompression)
 		})
 	}
+}
+
 func TestLoadImageTaskResultTTLSupportsDefaultAndEnvironmentOverride(t *testing.T) {
 	t.Run("default", func(t *testing.T) {
 		resetViperWithJWTSecret(t)
