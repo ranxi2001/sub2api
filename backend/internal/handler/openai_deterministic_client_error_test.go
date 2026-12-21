@@ -28,9 +28,9 @@ func (u *staticOpenAIHTTPUpstream) DoWithTLS(_ *http.Request, _ string, _ int64,
 	return u.resp, nil
 }
 
-func newTestOpenAIGatewayServiceForHandler(upstream service.HTTPUpstream) *service.OpenAIGatewayService {
+func newTestOpenAIGatewayServiceForHandler(account *service.Account, upstream service.HTTPUpstream) *service.OpenAIGatewayService {
 	return service.NewOpenAIGatewayService(
-		nil, nil, nil, nil, nil, nil, nil, nil,
+		&openAIWSUsageHandlerAccountRepoStub{account: *account}, nil, nil, nil, nil, nil, nil, nil,
 		&config.Config{},
 		nil, nil, nil, nil, nil,
 		upstream,
@@ -70,7 +70,18 @@ func TestOpsErrorLoggerMiddleware_OpenAINonStreamingSSEDeterministic400Attribute
 		"",
 	}, "\n")
 
-	svc := newTestOpenAIGatewayServiceForHandler(&staticOpenAIHTTPUpstream{resp: &http.Response{
+	account := &service.Account{
+		ID:          14305,
+		Platform:    service.PlatformOpenAI,
+		Type:        service.AccountTypeOAuth,
+		Status:      service.StatusActive,
+		Schedulable: true,
+		Credentials: map[string]any{
+			"access_token": "tok-test",
+		},
+	}
+
+	svc := newTestOpenAIGatewayServiceForHandler(account, &staticOpenAIHTTPUpstream{resp: &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 		Body:       io.NopCloser(strings.NewReader(sseBody)),
@@ -82,16 +93,6 @@ func TestOpsErrorLoggerMiddleware_OpenAINonStreamingSSEDeterministic400Attribute
 	router.POST("/v1/responses", func(c *gin.Context) {
 		// Prior failover upstream error context must not override request-scoped client attribution.
 		service.SetOpsUpstreamError(c, http.StatusUnauthorized, "token_revoked", "")
-		account := &service.Account{
-			ID:          14305,
-			Platform:    service.PlatformOpenAI,
-			Type:        service.AccountTypeOAuth,
-			Status:      service.StatusActive,
-			Schedulable: true,
-			Credentials: map[string]any{
-				"access_token": "tok-test",
-			},
-		}
 		_, err := svc.Forward(c.Request.Context(), c, account, []byte(`{"model":"gpt-5.4","stream":false,"input":"hello","text":{"format":{"type":"json_object"}}}`))
 		require.Error(t, err)
 		require.False(t, shouldReportOpenAIHTTPAccountFailure(c, err))
@@ -127,7 +128,16 @@ func TestOpsErrorLoggerMiddleware_OpenAIStreamingDeterministic400CodeOnlyAttribu
 		"",
 	}, "\n")
 
-	svc := newTestOpenAIGatewayServiceForHandler(&staticOpenAIHTTPUpstream{resp: &http.Response{
+	account := &service.Account{
+		ID:          14306,
+		Platform:    service.PlatformOpenAI,
+		Type:        service.AccountTypeOAuth,
+		Status:      service.StatusActive,
+		Schedulable: true,
+		Credentials: map[string]any{"access_token": "tok-test"},
+	}
+
+	svc := newTestOpenAIGatewayServiceForHandler(account, &staticOpenAIHTTPUpstream{resp: &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 		Body:       io.NopCloser(strings.NewReader(sseBody)),
@@ -137,14 +147,6 @@ func TestOpsErrorLoggerMiddleware_OpenAIStreamingDeterministic400CodeOnlyAttribu
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
-		account := &service.Account{
-			ID:          14306,
-			Platform:    service.PlatformOpenAI,
-			Type:        service.AccountTypeOAuth,
-			Status:      service.StatusActive,
-			Schedulable: true,
-			Credentials: map[string]any{"access_token": "tok-test"},
-		}
 		_, err := svc.Forward(c.Request.Context(), c, account, []byte(`{"model":"gpt-5.4","stream":true,"input":"hello","text":{"format":{"type":"json_object"}}}`))
 		require.Error(t, err)
 		require.False(t, shouldReportOpenAIHTTPAccountFailure(c, err))

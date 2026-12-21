@@ -15,7 +15,10 @@ vi.mock('@/stores', () => ({
     fetchVersion: vi.fn(), clearVersionCache: vi.fn()
   })
 }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key })
+}))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copied: false, copyToClipboard: vi.fn() }) }))
 
 enableAutoUnmount(afterEach)
@@ -26,6 +29,7 @@ describe('VersionBadge restart', () => {
 
   beforeEach(() => {
     vi.resetModules()
+    sessionStorage.clear()
     vi.useFakeTimers()
     vi.stubEnv('VITE_API_BASE_URL', 'https://backend.example/api/v1/')
     vi.stubGlobal('fetch', fetchHealth.mockReset())

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -470,7 +471,14 @@ func (s *GeminiMessagesCompatService) handleInteractionsStreamingResponse(
 		return nil, errors.New("streaming not supported")
 	}
 
-	reader := newBoundedSSELineReader(resp.Body, s.cfg)
+	maxLineSize := defaultMaxLineSize
+	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
+		maxLineSize = s.cfg.Gateway.MaxLineSize
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Split(scanSSELinesPreservingEndings)
+	scanner.Buffer(make([]byte, min(4096, maxLineSize)), maxLineSize)
+	eventBytes, eventLines := 0, 0
 	usage := &ClaudeUsage{}
 	var firstTokenMs *int
 	clientDisconnect := false
@@ -481,76 +489,78 @@ func (s *GeminiMessagesCompatService) handleInteractionsStreamingResponse(
 	var lastInteractionBody []byte
 	tracker := newInteractionStreamImageTracker()
 
-	for {
-		line, err := reader.ReadLineString()
-		if len(line) > 0 && (err == nil || errors.Is(err, io.EOF)) {
-			trimmed := strings.TrimRight(line, "\r\n")
-			if strings.HasPrefix(trimmed, "data:") {
-				payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
-				if payload != "" && payload != "[DONE]" {
-					sawDataEvent = true
-					rawBytes := []byte(payload)
-					if u := extractGeminiInteractionUsage(rawBytes); u != nil {
-						usage = u
-					}
-					observeInteractionMetadata(c, rawBytes)
-					if count := tracker.Observe(rawBytes); count > 0 {
-						recordObservedGeminiImageCount(c, count)
-					}
-					if sig, ok := detectGeminiInteractionFailureSignal(rawBytes); ok {
-						failed = true
-						finished = true
-						if sig.Kind > bestSignal.Kind {
-							bestSignal = sig
-						}
-					}
-					if interaction := gjson.GetBytes(rawBytes, "interaction"); interaction.IsObject() {
-						lastInteractionBody = []byte(interaction.Raw)
-						switch strings.ToLower(strings.TrimSpace(interaction.Get("status").String())) {
-						case "completed":
-							finished = true
-						case "failed", "cancelled", "canceled":
-							finished = true
-							failed = true
-						}
-					} else if isTopLevelInteractionObject(rawBytes) {
-						lastInteractionBody = append([]byte(nil), rawBytes...)
-						switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(rawBytes, "status").String())) {
-						case "completed":
-							finished = true
-						case "failed", "cancelled", "canceled":
-							finished = true
-							failed = true
-						}
-					}
-					switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(rawBytes, "event_type").String())) {
-					case "interaction.completed", "interaction.complete":
-						finished = true
-					case "interaction.failed", "error":
-						finished = true
-						failed = true
-					}
-					if firstTokenMs == nil {
-						ms := int(time.Since(startTime).Milliseconds())
-						firstTokenMs = &ms
+	for scanner.Scan() {
+		line := scanner.Text()
+		trimmed := strings.TrimRight(line, "\r\n")
+		if trimmed == "" {
+			eventBytes, eventLines = 0, 0
+		} else {
+			if len(line) > maxLineSize-eventBytes || eventLines >= 4096 {
+				return nil, fmt.Errorf("Gemini interactions SSE event exceeds configured limit: %w", bufio.ErrTooLong)
+			}
+			eventBytes += len(line)
+			eventLines++
+		}
+		if strings.HasPrefix(trimmed, "data:") {
+			payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
+			if payload != "" && payload != "[DONE]" {
+				sawDataEvent = true
+				rawBytes := []byte(payload)
+				if u := extractGeminiInteractionUsage(rawBytes); u != nil {
+					usage = u
+				}
+				observeInteractionMetadata(c, rawBytes)
+				if count := tracker.Observe(rawBytes); count > 0 {
+					recordObservedGeminiImageCount(c, count)
+				}
+				if sig, ok := detectGeminiInteractionFailureSignal(rawBytes); ok {
+					failed = true
+					finished = true
+					if sig.Kind > bestSignal.Kind {
+						bestSignal = sig
 					}
 				}
+				if interaction := gjson.GetBytes(rawBytes, "interaction"); interaction.IsObject() {
+					lastInteractionBody = []byte(interaction.Raw)
+					switch strings.ToLower(strings.TrimSpace(interaction.Get("status").String())) {
+					case "completed":
+						finished = true
+					case "failed", "cancelled", "canceled":
+						finished = true
+						failed = true
+					}
+				} else if isTopLevelInteractionObject(rawBytes) {
+					lastInteractionBody = append([]byte(nil), rawBytes...)
+					switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(rawBytes, "status").String())) {
+					case "completed":
+						finished = true
+					case "failed", "cancelled", "canceled":
+						finished = true
+						failed = true
+					}
+				}
+				switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(rawBytes, "event_type").String())) {
+				case "interaction.completed", "interaction.complete":
+					finished = true
+				case "interaction.failed", "error":
+					finished = true
+					failed = true
+				}
+				if firstTokenMs == nil {
+					ms := int(time.Since(startTime).Milliseconds())
+					firstTokenMs = &ms
+				}
 			}
-			_, _ = io.WriteString(c.Writer, line)
-			flusher.Flush()
 		}
-
-		if errors.Is(err, io.EOF) {
-			break
+		_, _ = io.WriteString(c.Writer, line)
+		flusher.Flush()
+	}
+	if err := scanner.Err(); err != nil {
+		if !geminiStreamAbortedWithBillableOutput(c, err, usage) {
+			return nil, err
 		}
-		if err != nil {
-			if !geminiStreamAbortedWithBillableOutput(c, err, usage) {
-				return nil, err
-			}
-			clientDisconnect = true
-			logger.LegacyPrintf("service.gemini_interactions", "[GeminiAPI] Client disconnected during interactions stream (account=%d), billing collected usage: %v", account.ID, err)
-			break
-		}
+		clientDisconnect = true
+		logger.LegacyPrintf("service.gemini_interactions", "[GeminiAPI] Client disconnected during interactions stream (account=%d), billing collected usage: %v", account.ID, err)
 	}
 
 	if !clientDisconnect {
