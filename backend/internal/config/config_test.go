@@ -3083,6 +3083,25 @@ func TestLoadGracefulShutdownAndReloadConfig(t *testing.T) {
 	})
 }
 
+func TestLegacyShutdownSettingsFollowNewSettingPrecedence(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("server:\n  shutdown_drain_delay: 4\n  graceful_shutdown_timeout: 20\n"), 0o600))
+	t.Setenv("CONFIG_FILE", path)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, 4, cfg.Server.ShutdownDrainSeconds)
+	require.Equal(t, 20, cfg.Server.ShutdownTimeoutSeconds)
+	require.Equal(t, 39*time.Second, GetServerShutdownHardTimeout())
+	t.Setenv("SERVER_SHUTDOWN_DRAIN_SECONDS", "0")
+	t.Setenv("SERVER_SHUTDOWN_TIMEOUT_SECONDS", "30")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Zero(t, cfg.Server.ShutdownDrainSeconds)
+	require.Equal(t, 30, cfg.Server.ShutdownTimeoutSeconds)
+	require.Equal(t, 45*time.Second, GetServerShutdownHardTimeout())
+}
+
 func TestGetServerShutdownHardTimeout(t *testing.T) {
 	t.Run("default floor is 30s", func(t *testing.T) {
 		tmpDir := t.TempDir()

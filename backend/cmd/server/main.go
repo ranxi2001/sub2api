@@ -317,9 +317,6 @@ func runMainServer(rt *graceful.Runtime) {
 	log.Printf("Server started on %s (pid=%d, boot_id=%s)", listenAddr, os.Getpid(), sysutil.BootID())
 
 	stopBackground := func() {
-		if app.ServerLifecycle != nil {
-			app.ServerLifecycle.BeginDrain()
-		}
 		if app.Lifecycle != nil && app.Lifecycle.StopBackground != nil {
 			app.Lifecycle.StopBackground()
 		}
@@ -335,7 +332,8 @@ func runMainServer(rt *graceful.Runtime) {
 		if sig.Mode == graceful.ModeBlueGreenDrain {
 			rt.PrepareBlueGreenDrain(app.Server, sig)
 		}
-		shutdownServer(app.Server, cfg.Server, sig, stopBackground)
+		app.ServerLifecycle.BeginDrain()
+		shutdownServerWithRequests(app.Server, cfg.Server, sig, stopBackground, app.ServerLifecycle.Wait)
 		log.Println("Server exited")
 	}
 }
@@ -378,6 +376,10 @@ func waitShutdownChan(rt *graceful.Runtime) <-chan graceful.ShutdownSignal {
 //     optionally serves for ShutdownDrainSeconds with /health=503 (for external
 //     load balancers), closes the listener, and waits up to ShutdownTimeoutSeconds.
 func shutdownServer(server *http.Server, cfg config.ServerConfig, sig graceful.ShutdownSignal, onDrainStart func()) {
+	shutdownServerWithRequests(server, cfg, sig, onDrainStart, nil)
+}
+
+func shutdownServerWithRequests(server *http.Server, cfg config.ServerConfig, sig graceful.ShutdownSignal, onDrainStart func(), waitRequests func(context.Context) error) {
 	drain.Begin()
 	// Stop background schedulers/consumers asynchronously so slow in-flight
 	// background jobs never block server.Shutdown (HTTP/2 GOAWAY, listener close)
@@ -413,6 +415,11 @@ func shutdownServer(server *http.Server, cfg config.ServerConfig, sig graceful.S
 		if drainDelay > 0 || cfg.ShutdownTimeoutSeconds > 5 {
 			if open := drain.WaitWebSocketSessions(ctx); open > 0 {
 				log.Printf("Shutdown timeout reached with %d WebSocket sessions still open", open)
+			}
+		}
+		if waitRequests != nil {
+			if err := waitRequests(ctx); err != nil {
+				log.Printf("Active request drain deadline reached: %v", err)
 			}
 		}
 		return
@@ -458,5 +465,10 @@ func shutdownServer(server *http.Server, cfg config.ServerConfig, sig graceful.S
 	}
 	if open := drain.WaitWebSocketSessions(ctx); open > 0 {
 		log.Printf("Retiring worker drain timeout reached with %d WebSocket sessions still open", open)
+	}
+	if waitRequests != nil {
+		if err := waitRequests(ctx); err != nil {
+			log.Printf("Active request drain deadline reached: %v", err)
+		}
 	}
 }

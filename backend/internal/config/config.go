@@ -2302,6 +2302,7 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	if err := viper.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unmarshal config error: %w", err)
 	}
+	cfg.Server.ShutdownDrainSeconds, cfg.Server.ShutdownTimeoutSeconds = serverShutdownSettings(viper.GetViper())
 	if trustedProxiesEnvConfigured {
 		cfg.Server.TrustedProxies = normalizeStringSlice(strings.Split(trustedProxiesEnv, ","))
 	}
@@ -4518,6 +4519,24 @@ func GetServerAddress() string {
 	return fmt.Sprintf("%s:%d", host, port)
 }
 
+// Explicit new settings take precedence, including a zero drain delay. Services
+// upgraded from the fork still honor their existing readiness and drain budgets.
+func serverShutdownSettings(v *viper.Viper) (int, int) {
+	read := func(key, legacyKey string) int {
+		env := strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
+		if !v.InConfig(key) && os.Getenv(env) == "" && v.IsSet(legacyKey) {
+			return v.GetInt(legacyKey)
+		}
+		return v.GetInt(key)
+	}
+	drain := read("server.shutdown_drain_seconds", "server.shutdown_drain_delay")
+	timeout := read("server.shutdown_timeout_seconds", "server.graceful_shutdown_timeout")
+	if timeout == 0 && !v.InConfig("server.shutdown_timeout_seconds") && os.Getenv("SERVER_SHUTDOWN_TIMEOUT_SECONDS") == "" {
+		timeout = 5 // The legacy zero value uses the default timeout.
+	}
+	return drain, timeout
+}
+
 // GetServerShutdownHardTimeout computes the resident supervisor's SIGKILL safety
 // timeout on full service stop from server.shutdown_drain_seconds and
 // server.shutdown_timeout_seconds (plus cleanup margin, floored at 30s).
@@ -4535,11 +4554,10 @@ func GetServerShutdownHardTimeout() time.Duration {
 
 	_ = v.ReadInConfig()
 
-	drainSec := v.GetInt("server.shutdown_drain_seconds")
+	drainSec, timeoutSec := serverShutdownSettings(v)
 	if drainSec < 0 {
 		drainSec = 0
 	}
-	timeoutSec := v.GetInt("server.shutdown_timeout_seconds")
 	if timeoutSec < 5 {
 		timeoutSec = 5
 	}

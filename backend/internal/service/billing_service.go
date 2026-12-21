@@ -1867,10 +1867,7 @@ func (s *BillingService) getModelPricingAtOnce(model string, pricingAt time.Time
 	// 2. 使用硬编码回退价格
 	var fallback *ModelPricing
 	if identifiedOnly {
-		fallback = s.domesticFallbackPrices[model]
-		if fallback == nil {
-			fallback = s.fallbackPrices[model]
-		}
+		fallback = s.fallbackPrices[model]
 	} else {
 		fallback = s.getFallbackPricing(model)
 	}

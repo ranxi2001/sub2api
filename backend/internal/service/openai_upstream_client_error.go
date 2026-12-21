@@ -167,7 +167,9 @@ func openAIStreamExplicitErrorStatus(payload []byte) (int, bool) {
 
 func isOpenAIStreamNonClientProviderCode(lowerCode string) bool {
 	switch lowerCode {
-	case "insufficient_quota",
+	case "codex_session_failover_context_required",
+		"credit_balance_exhausted",
+		"insufficient_quota",
 		"billing_hard_limit_reached",
 		"usage_limit_reached",
 		"quota_exceeded",
