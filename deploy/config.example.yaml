@@ -386,6 +386,20 @@ gateway:
   # Pure-text endpoint body limit (embeddings and alpha/search), default 32 MiB.
   # 纯文本端点请求体上限（embeddings、alpha/search），默认 32 MiB。
   text_max_body_size: 33554432
+  # See docs/responses-history-images.md for rollout and limits.
+  # Responses history image budget (MiB): off (default), warn only, or compact.
+  # Responses 历史图片预算：off 关闭，warn 仅告警，compact 允许精简历史图片。
+  responses_history_images:
+    mode: "off"
+    # 0 < warn_mib < compact_mib < max_mib <= 256
+    warn_mib: 60
+    compact_mib: 80
+    max_mib: 96
+    # warn/compact require quoted positive decimal client API Key IDs, e.g. ["101", "202"].
+    # 仅精确匹配列出的客户端 API Key ID。空列表不匹配任何 Key，warn/compact 模式下不可为空。
+    # YAML 必须用带引号的十进制正整数字符串，不允许裸数字、前导零、符号或空格。
+    # Environment / 环境变量：GATEWAY_RESPONSES_HISTORY_IMAGES_API_KEY_IDS=101,202
+    api_key_ids: []
   # Default for first-party ChatGPT/Codex HTTP Responses: zstd, gzip, or "off".
   # 只影响 ChatGPT/Codex 出站 HTTP Responses；修改后重启网关。
   openai_codex_request_compression: zstd

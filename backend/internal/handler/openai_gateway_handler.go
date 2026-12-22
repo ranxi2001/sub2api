@@ -1005,6 +1005,25 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 	}
 
+	// Audit the original input and preserve its reservation floor. All later
+	// account attempts share one image projection and one recovery digest.
+	historyReservationFloor := 0
+	if h.cfg != nil && !imageIntent && !videoRead && !legacyCompact && !nativeV2 &&
+		h.cfg.Gateway.ResponsesHistoryImages.AppliesToAPIKey(apiKey.ID) && isBareOpenAIResponsesPath(c) &&
+		apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI &&
+		openAICompatibleRequestPlatform(c.Request.Context(), apiKey) == service.PlatformOpenAI &&
+		!compositePoolAttemptPolicyApplies(c, apiKey) {
+		originalBytes := len(body)
+		var proceed bool
+		body, proceed = h.prepareResponsesHistoryImages(c, reqLog, apiKey, body)
+		if !proceed {
+			return
+		}
+		if len(body) < originalBytes {
+			historyReservationFloor = originalBytes
+		}
+	}
+
 	// Normalize the finite replay metadata before either immutable body copy or
 	// the recovery digest is frozen. Each attempt derives from these same bytes.
 	if prepared, err := h.gatewayService.PrepareOpenAIAgentReplayBody(body); err != nil {
@@ -1084,6 +1103,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			inflightEstimate = videoReadInflightEstimate(reqModel, body)
 		} else {
 			inflightEstimate = tokenInflightEstimate(reqModel, body)
+			inflightEstimate.BodyBytes = max(inflightEstimate.BodyBytes, historyReservationFloor)
 		}
 	}
 	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, inflightEstimate)
@@ -1351,6 +1371,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			zap.Float64("load_skew", scheduleDecision.LoadSkew),
 		)
 		account := selection.Account
+		// The selection snapshot may have changed since image preflight. Never
+		// switch the frozen body back to the original or send it via passthrough.
+		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite() {
+			releaseCompositePoolSelection(selection)
+			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error",
+				"Request route changed during preparation. Please try again later.", streamStarted)
+			return
+		}
 		if scheduleDecision.UpstreamCost != nil || scheduleDecision.UpstreamCostTrace != nil {
 			reqLog.Info("openai.upstream_cost_decision", zap.String("layer", scheduleDecision.Layer), zap.Int64("account_id", account.ID))
 		}

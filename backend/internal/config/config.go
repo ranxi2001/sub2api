@@ -11,6 +11,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -1276,6 +1277,90 @@ func (c CodexWSAnchorConfig) Validate() error {
 	return nil
 }
 
+const (
+	ResponsesHistoryImagesModeOff     = "off"
+	ResponsesHistoryImagesModeWarn    = "warn"
+	ResponsesHistoryImagesModeCompact = "compact"
+)
+
+// ResponsesHistoryImagesConfig 按客户端 API Key ID 限定 Responses 历史图片预算。
+type ResponsesHistoryImagesConfig struct {
+	Mode       string  `mapstructure:"mode"`
+	WarnMiB    int     `mapstructure:"warn_mib"`
+	CompactMiB int     `mapstructure:"compact_mib"`
+	MaxMiB     int     `mapstructure:"max_mib"`
+	APIKeyIDs  []int64 `mapstructure:"api_key_ids"`
+}
+
+// AppliesToAPIKey 仅匹配显式启用的模式和列出的正整数 ID，空列表不匹配任何 Key。
+func (c ResponsesHistoryImagesConfig) AppliesToAPIKey(id int64) bool {
+	return (c.Mode == ResponsesHistoryImagesModeWarn || c.Mode == ResponsesHistoryImagesModeCompact) &&
+		id > 0 && slices.Contains(c.APIKeyIDs, id)
+}
+
+func (c ResponsesHistoryImagesConfig) Validate() error {
+	for i, id := range c.APIKeyIDs {
+		if id <= 0 {
+			return fmt.Errorf("gateway.responses_history_images.api_key_ids[%d] must be positive", i)
+		}
+	}
+	switch c.Mode {
+	case "", ResponsesHistoryImagesModeOff:
+		// 兼容未经过加载器、直接构造的零值配置。
+		if c.WarnMiB == 0 && c.CompactMiB == 0 && c.MaxMiB == 0 {
+			return nil
+		}
+	case ResponsesHistoryImagesModeWarn, ResponsesHistoryImagesModeCompact:
+		if len(c.APIKeyIDs) == 0 {
+			return fmt.Errorf("gateway.responses_history_images.api_key_ids must not be empty in %s mode", c.Mode)
+		}
+	default:
+		return fmt.Errorf("gateway.responses_history_images.mode must be off, warn, or compact")
+	}
+	if c.WarnMiB <= 0 || c.WarnMiB >= c.CompactMiB || c.CompactMiB >= c.MaxMiB || c.MaxMiB > 256 {
+		return fmt.Errorf("gateway.responses_history_images requires 0 < warn_mib < compact_mib < max_mib <= 256")
+	}
+	return nil
+}
+
+// 校验弱类型解码前的值，避免小数截断或 ID 被按其他进制解析。
+func validateResponsesHistoryImagesInput(c ResponsesHistoryImagesConfig) error {
+	const prefix = "gateway.responses_history_images."
+	for _, field := range []struct {
+		key   string
+		value int
+	}{
+		{"warn_mib", c.WarnMiB}, {"compact_mib", c.CompactMiB}, {"max_mib", c.MaxMiB},
+	} {
+		if n, err := strictConfigInt(viper.Get(prefix + field.key)); err != nil || n != field.value {
+			return fmt.Errorf("%s%s must be a decimal integer", prefix, field.key)
+		}
+	}
+	// YAML 裸数字 0101 在解析后已变成 65，只有字符串还保留十进制原文。
+	const key = prefix + "api_key_ids"
+	var rawIDs []any
+	if env := os.Getenv("GATEWAY_RESPONSES_HISTORY_IMAGES_API_KEY_IDS"); env != "" {
+		for _, id := range strings.Split(env, ",") {
+			rawIDs = append(rawIDs, id)
+		}
+	} else if viper.InConfig(key) {
+		var ok bool
+		if rawIDs, ok = viper.Get(key).([]any); !ok {
+			return fmt.Errorf("%s must be a YAML list of quoted decimal strings", key)
+		}
+	}
+	if len(rawIDs) != len(c.APIKeyIDs) {
+		return fmt.Errorf("%s length changed during decoding", key)
+	}
+	for i, id := range c.APIKeyIDs {
+		raw, ok := rawIDs[i].(string)
+		if !ok || id <= 0 || raw != strconv.FormatInt(id, 10) {
+			return fmt.Errorf("%s[%d] must be a canonical positive decimal string", key, i)
+		}
+	}
+	return nil
+}
+
 type UpstreamRequestCompressionRule struct {
 	Origin   string `mapstructure:"origin"`
 	Encoding string `mapstructure:"encoding"`
@@ -1335,6 +1420,8 @@ type GatewayConfig struct {
 	RequestBodyMemoryBudgetBytes int64 `mapstructure:"request_body_memory_budget_bytes"`
 	// TextMaxBodySize limits endpoints that cannot carry inline image/video payloads.
 	TextMaxBodySize int64 `mapstructure:"text_max_body_size"`
+	// ResponsesHistoryImages is disabled by default and never applies to unlisted API keys.
+	ResponsesHistoryImages ResponsesHistoryImagesConfig `mapstructure:"responses_history_images"`
 	// OpenAICodexRequestCompression controls first-party Codex HTTP Responses requests.
 	OpenAICodexRequestCompression string `mapstructure:"openai_codex_request_compression"`
 	// UpstreamRequestCompression selects a supported request content coding per origin.
@@ -2339,6 +2426,9 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 		return nil, fmt.Errorf("validate config error: %w", err)
 	}
 	cfg.Gateway.APIKeyQueue = apiKeyQueueConfig
+	if err := validateResponsesHistoryImagesInput(cfg.Gateway.ResponsesHistoryImages); err != nil {
+		return nil, fmt.Errorf("validate config error: %w", err)
+	}
 
 	cfg.RunMode = NormalizeRunMode(cfg.RunMode)
 	cfg.Database.MigrationMode = strings.ToLower(strings.TrimSpace(cfg.Database.MigrationMode))
@@ -3066,6 +3156,11 @@ func setDefaults() {
 	// from the memory limit (see autoRequestBodyMemoryBudget).
 	viper.SetDefault("gateway.request_body_memory_budget_bytes", defaultRequestBodyMemoryBudgetBytes)
 	viper.SetDefault("gateway.text_max_body_size", int64(32*1024*1024))
+	viper.SetDefault("gateway.responses_history_images.mode", ResponsesHistoryImagesModeOff)
+	viper.SetDefault("gateway.responses_history_images.warn_mib", 60)
+	viper.SetDefault("gateway.responses_history_images.compact_mib", 80)
+	viper.SetDefault("gateway.responses_history_images.max_mib", 96)
+	viper.SetDefault("gateway.responses_history_images.api_key_ids", []int64{})
 	viper.SetDefault("gateway.openai_codex_request_compression", "zstd")
 	viper.SetDefault("gateway.upstream_response_read_max_bytes", DefaultUpstreamResponseReadMaxBytes)
 	viper.SetDefault("gateway.models_list_read_max_bytes", DefaultModelsListReadMaxBytes)
@@ -3943,6 +4038,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.TextMaxBodySize <= 0 || c.Gateway.TextMaxBodySize > c.Gateway.MaxBodySize {
 		return fmt.Errorf("gateway.text_max_body_size must be positive and no greater than gateway.max_body_size")
+	}
+	if err := c.Gateway.ResponsesHistoryImages.Validate(); err != nil {
+		return err
 	}
 	switch c.Gateway.OpenAICodexRequestCompression {
 	case "", "zstd", "gzip", "off":
