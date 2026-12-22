@@ -212,7 +212,7 @@ func TestSupportTicketHandlerUserFlow(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	var summary service.SupportTicketUserSummary
 	require.NoError(t, json.Unmarshal(env.Data, &summary))
-	require.Equal(t, service.SupportTicketUserSummary{UnreadCount: 1, OpenCount: 2, MaxOpen: 5, Categories: []string{"账户与充值", "其他"}, Notice: "工作时间 9–21 点"}, summary)
+	require.Equal(t, service.SupportTicketUserSummary{UnreadCount: 1, OpenCount: 2, MaxOpen: 5, Categories: []string{"账户与充值", "其他"}, Notice: "工作时间 9–21 点", MaxMessageChars: service.SupportTicketDefaultMaxMessageChars}, summary)
 
 	status, env = supportTicketCall(t, router, http.MethodGet, "/api/v1/support-tickets/1", "", "other")
 	require.Equal(t, http.StatusNotFound, status)
