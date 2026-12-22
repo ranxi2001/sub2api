@@ -1884,7 +1884,7 @@ func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 		// An unrelated explicit code retains its existing semantic status and
 		// configured cooldown policy, even under a broad quota error type.
 		return http.StatusTooManyRequests
-	case strings.Contains(combined, "rate_limit"):
+	case code == "usage_limit_reached", errType == "usage_limit_reached", strings.Contains(combined, "rate_limit"):
 		return http.StatusTooManyRequests
 	case strings.Contains(errType, "invalid_request"):
 		return http.StatusBadRequest
