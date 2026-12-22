@@ -1710,6 +1710,8 @@ export interface OpenAIFastPolicySettings {
  * Beta policy rule interface
  */
 export interface BetaPolicyRule {
+  allow_account_ids?: number[];
+  allow_group_ids?: number[];
   beta_token: string;
   action: "pass" | "filter" | "block";
   scope: "all" | "oauth" | "apikey" | "bedrock";

@@ -34,6 +34,13 @@ func (s *GatewayService) SelectAccountForModel(ctx context.Context, groupID *int
 
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
 func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
+	account, _, err := s.SelectAccountForModelWithEffectiveGroup(ctx, groupID, sessionHash, requestedModel, excludedIDs)
+	return account, err
+}
+
+// SelectAccountForModelWithEffectiveGroup also reports the group that actually
+// supplied the account, including Claude Code fallback for count_tokens.
+func (s *GatewayService) SelectAccountForModelWithEffectiveGroup(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, *int64, error) {
 	// 优先检查 context 中的强制平台（/antigravity 路由）
 	var platform string
 	forcePlatform, hasForcePlatform := ctx.Value(ctxkey.ForcePlatform).(string)
@@ -43,10 +50,10 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		origGroupID := derefGroupID(groupID)
 		group, resolvedGroupID, err := s.resolveGatewayGroup(ctx, groupID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if group == nil {
-			return nil, ErrGroupNotFound
+			return nil, nil, ErrGroupNotFound
 		}
 		if derefGroupID(resolvedGroupID) != origGroupID {
 			ctx = WithoutCompositeRouteContext(ctx)
@@ -57,10 +64,10 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		if group.Platform == PlatformComposite {
 			decision, ok, err := s.resolveCompositeRouteDecision(ctx, group, requestedModel, CompositeRouteEndpointAny)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if !ok {
-				return nil, fmt.Errorf("%w supporting model: %s (composite target platform unknown)", ErrNoAvailableAccounts, requestedModel)
+				return nil, nil, fmt.Errorf("%w supporting model: %s (composite target platform unknown)", ErrNoAvailableAccounts, requestedModel)
 			}
 			if isCompositePoolDecision(decision) {
 				// 多平台候选池：generic 网关成为统一池执行器，按候选平台跨平台选号。
@@ -88,26 +95,24 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		slog.Warn("channel pricing restriction blocked request",
 			"group_id", derefGroupID(groupID),
 			"model", requestedModel)
-		return nil, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)
+		return nil, nil, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)
 	}
 
 	// anthropic/gemini 分组支持混合调度（包含启用了 mixed_scheduling 的 antigravity 账户）
 	// 注意：强制平台模式不走混合调度
+	var account *Account
+	var err error
 	if (platform == PlatformAnthropic || platform == PlatformGemini) && !hasForcePlatform {
-		account, err := s.selectAccountWithMixedScheduling(ctx, groupID, sessionHash, requestedModel, excludedIDs, platform)
-		if err != nil {
-			return nil, err
-		}
-		return s.hydrateSelectedAccount(ctx, account, groupID)
+		account, err = s.selectAccountWithMixedScheduling(ctx, groupID, sessionHash, requestedModel, excludedIDs, platform)
+	} else {
+		// 强制平台模式也必须遵守分组限制。
+		account, err = s.selectAccountForModelWithPlatform(ctx, groupID, sessionHash, requestedModel, excludedIDs, platform)
 	}
-
-	// antigravity 分组、强制平台模式或无分组使用单平台选择
-	// 注意：强制平台模式也必须遵守分组限制，不再回退到全平台查询
-	account, err := s.selectAccountForModelWithPlatform(ctx, groupID, sessionHash, requestedModel, excludedIDs, platform)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return s.hydrateSelectedAccount(ctx, account, groupID)
+	account, err = s.hydrateSelectedAccount(ctx, account, groupID)
+	return account, groupID, err
 }
 
 // SelectAccountWithLoadAwareness selects account with load-awareness and wait plan.

@@ -978,6 +978,54 @@ func (s *SettingService) GetBetaPolicySettings(ctx context.Context) (*BetaPolicy
 	return &settings, nil
 }
 
+// Old editors omit both fields. Preserve exceptions only for an unambiguous
+// token/scope pair. An explicit [] always clears the corresponding list.
+func (s *SettingService) preserveBetaAllowlists(ctx context.Context, rules []BetaPolicyRule) error {
+	type ruleKey struct{ token, scope string }
+	var previous map[ruleKey]*BetaPolicyRule
+	for i := range rules {
+		r := &rules[i]
+		if r.AllowAccountIDs != nil && r.AllowGroupIDs != nil {
+			continue
+		}
+		if previous == nil {
+			current, err := s.GetBetaPolicySettings(ctx)
+			if err != nil {
+				return err
+			}
+			previous = make(map[ruleKey]*BetaPolicyRule, len(current.Rules))
+			for j := range current.Rules {
+				old := &current.Rules[j]
+				key := ruleKey{old.BetaToken, old.Scope}
+				if _, exists := previous[key]; exists {
+					previous[key] = nil
+				} else {
+					previous[key] = old
+				}
+			}
+		}
+		if old := previous[ruleKey{r.BetaToken, r.Scope}]; old != nil {
+			if r.AllowAccountIDs == nil {
+				r.AllowAccountIDs = old.AllowAccountIDs
+			}
+			if r.AllowGroupIDs == nil {
+				r.AllowGroupIDs = old.AllowGroupIDs
+			}
+		}
+	}
+	return nil
+}
+
+func validateBetaAllowlist(ids []int64) error {
+	for _, id := range ids {
+		// The admin UI sends JSON numbers. Do not round a large ID to a different account.
+		if id <= 0 || id > (1<<53)-1 {
+			return fmt.Errorf("expected positive, safe integer IDs")
+		}
+	}
+	return nil
+}
+
 // SetBetaPolicySettings 设置 Beta 策略配置
 func (s *SettingService) SetBetaPolicySettings(ctx context.Context, settings *BetaPolicySettings) error {
 	if settings == nil {
@@ -994,6 +1042,12 @@ func (s *SettingService) SetBetaPolicySettings(ctx context.Context, settings *Be
 	for i, rule := range settings.Rules {
 		if rule.BetaToken == "" {
 			return fmt.Errorf("rule[%d]: beta_token cannot be empty", i)
+		}
+		if err := validateBetaAllowlist(rule.AllowAccountIDs); err != nil {
+			return fmt.Errorf("rule[%d].allow_account_ids: %w", i, err)
+		}
+		if err := validateBetaAllowlist(rule.AllowGroupIDs); err != nil {
+			return fmt.Errorf("rule[%d].allow_group_ids: %w", i, err)
 		}
 		if !validActions[rule.Action] {
 			return fmt.Errorf("rule[%d]: invalid action %q", i, rule.Action)
@@ -1013,6 +1067,15 @@ func (s *SettingService) SetBetaPolicySettings(ctx context.Context, settings *Be
 		if rule.FallbackAction != "" && !validActions[rule.FallbackAction] {
 			return fmt.Errorf("rule[%d]: invalid fallback_action %q", i, rule.FallbackAction)
 		}
+	}
+
+	if err := s.preserveBetaAllowlists(ctx, settings.Rules); err != nil {
+		return err
+	}
+	for i := range settings.Rules {
+		rule := &settings.Rules[i]
+		rule.AllowAccountIDs = normalizeInt64IDs(rule.AllowAccountIDs)
+		rule.AllowGroupIDs = normalizeInt64IDs(rule.AllowGroupIDs)
 	}
 
 	data, err := json.Marshal(settings)

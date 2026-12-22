@@ -613,6 +613,8 @@ type RectifierSettings struct {
 
 // BetaPolicyRule Beta 策略规则 DTO
 type BetaPolicyRule struct {
+	AllowAccountIDs      []int64  `json:"allow_account_ids,omitempty"`
+	AllowGroupIDs        []int64  `json:"allow_group_ids,omitempty"`
 	BetaToken            string   `json:"beta_token"`
 	Action               string   `json:"action"`
 	Scope                string   `json:"scope"`

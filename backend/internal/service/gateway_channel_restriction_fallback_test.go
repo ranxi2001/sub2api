@@ -67,6 +67,17 @@ func TestSelectAccountForModelWithExclusions_UsesFallbackGroupForChannelRestrict
 	require.NoError(t, err)
 	require.NotNil(t, account)
 	require.Equal(t, int64(1), account.ID)
+
+	// count_tokens must not inherit the original group's Beta exception.
+	selected, effectiveID, err := svc.SelectAccountForModelWithEffectiveGroup(ctx, &groupID, "", "claude-sonnet-4-6", nil)
+	require.NoError(t, err)
+	require.Equal(t, &fallbackID, effectiveID)
+	svc.settingService = betaAllowlistGateway(`{"rules":[
+		{"beta_token":"original","scope":"all","action":"filter","allow_group_ids":[10]},
+		{"beta_token":"actual","scope":"all","action":"filter","allow_group_ids":[11]}]}`).settingService
+	filter := svc.getBetaPolicyFilterSet(WithBetaPolicyGroup(ctx, effectiveID), nil, selected, "claude-sonnet-4-6")
+	require.Contains(t, filter, "original")
+	require.NotContains(t, filter, "actual")
 }
 
 func TestSelectAccountWithLoadAwareness_UsesFallbackGroupForChannelRestriction(t *testing.T) {

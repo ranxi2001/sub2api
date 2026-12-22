@@ -87,6 +87,12 @@
                 />
                 <NewFeatureBadge
                   v-if="tab.key === 'gateway'"
+                  :notice-id="NEW_FEATURE_NOTICES.betaPolicyAllowlists"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
+                  v-if="tab.key === 'gateway'"
                   :notice-id="NEW_FEATURE_NOTICES.openaiSameUserContinuation"
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
@@ -963,11 +969,17 @@
                 {{ t("common.loading") }}
               </div>
 
+              <div v-else-if="betaPolicyLoadFailed" role="alert" class="text-sm text-red-600">
+                {{ t("admin.settings.betaPolicy.loadFailed") }}
+                <button type="button" data-testid="retry-beta-policy" class="underline" @click="loadBetaPolicySettings">
+                  {{ t("common.retry") }}
+                </button>
+              </div>
               <template v-else>
                 <!-- Rule Cards -->
                 <div
-                  v-for="rule in betaPolicyForm.rules"
-                  :key="rule.beta_token"
+                  v-for="(rule, index) in betaPolicyForm.rules"
+                  :key="rule.beta_token + ':' + index"
                   class="rounded-lg border border-gray-200 p-4 dark:border-dark-600"
                 >
                   <div class="mb-3 flex items-center gap-2">
@@ -1032,6 +1044,31 @@
                       {{ t("admin.settings.betaPolicy.errorMessageHint") }}
                     </p>
                   </div>
+
+                  <section class="mt-4 space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-dark-800">
+                    <h3 class="flex items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-100">
+                      {{ t("admin.settings.betaPolicy.allowlist") }}
+                      <NewFeatureBadge
+                        :notice-id="NEW_FEATURE_NOTICES.betaPolicyAllowlists"
+                        :user-id="authStore.user?.id"
+                      />
+                    </h3>
+                    <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.betaPolicy.allowlistHint") }}
+                    </p>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <BetaAllowlistPicker
+                        v-model="rule.allow_account_ids"
+                        kind="account"
+                        :disabled="betaPolicySaving"
+                      />
+                      <BetaAllowlistPicker
+                        v-model="rule.allow_group_ids"
+                        kind="group"
+                        :disabled="betaPolicySaving"
+                      />
+                    </div>
+                  </section>
 
                   <!-- Quick Presets (only for tokens with presets) -->
                   <div v-if="betaPresets[rule.beta_token]?.length" class="mt-3">
@@ -1186,6 +1223,7 @@
                 >
                   <button
                     type="button"
+                    data-testid="save-beta-policy"
                     @click="saveBetaPolicySettings"
                     :disabled="betaPolicySaving"
                     class="btn btn-primary btn-sm"
@@ -10025,6 +10063,7 @@ import type {
   DefaultSubscriptionSetting,
   DefaultPlatformQuotasMap,
   OpenAIFastPolicyRule,
+  BetaPolicyRule,
   WeChatConnectMode,
   WebSearchEmulationConfig,
   WebSearchProviderConfig,
@@ -10097,6 +10136,7 @@ import GroupQualityRoutingSettings from "@/components/admin/GroupQualityRoutingS
 import SmartOpsSidebarSettings from "@/components/settings/SmartOpsSidebarSettings.vue";
 import ErrorRequestSettings from '@/components/settings/ErrorRequestSettings.vue';
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
+import BetaAllowlistPicker from "@/components/admin/settings/BetaAllowlistPicker.vue";
 import GroupSelector from "@/components/common/GroupSelector.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
 import { DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS } from "@/constants/smartOpsMenu";
@@ -10323,17 +10363,10 @@ const rectifierForm = reactive({
 
 // Beta Policy 状态
 const betaPolicyLoading = ref(true);
+const betaPolicyLoadFailed = ref(false);
 const betaPolicySaving = ref(false);
 const betaPolicyForm = reactive({
-  rules: [] as Array<{
-    beta_token: string;
-    action: "pass" | "filter" | "block";
-    scope: "all" | "oauth" | "apikey" | "bedrock";
-    error_message?: string;
-    model_whitelist?: string[];
-    fallback_action?: "pass" | "filter" | "block";
-    fallback_error_message?: string;
-  }>,
+  rules: [] as BetaPolicyRule[],
 });
 
 // OpenAI Fast/Flex Policy 状态
@@ -13822,9 +13855,11 @@ async function loadBetaPolicySettings() {
   betaPolicyLoading.value = true;
   try {
     const settings = await adminAPI.settings.getBetaPolicySettings();
+    if (!Array.isArray(settings.rules)) throw new Error("Invalid Beta policy");
     betaPolicyForm.rules = settings.rules;
-  } catch (_error: unknown) {
-    // Silent fail - settings will use defaults
+    betaPolicyLoadFailed.value = false;
+  } catch {
+    betaPolicyLoadFailed.value = true;
   } finally {
     betaPolicyLoading.value = false;
   }
@@ -13914,6 +13949,8 @@ async function saveBetaPolicySettings() {
       const hasWhitelist = whitelist && whitelist.length > 0;
       return {
         beta_token: rule.beta_token,
+        allow_account_ids: rule.allow_account_ids ?? [],
+        allow_group_ids: rule.allow_group_ids ?? [],
         action: rule.action,
         scope: rule.scope,
         error_message: rule.error_message,
