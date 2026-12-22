@@ -199,7 +199,9 @@ func (s *OpenAIGatewayService) PrepareResponsesHistoryImages(req *http.Request, 
 	selectionCtx := WithGatewayOpenAISelection(ctx, model, model)
 	accounts, err := s.listSchedulableAccounts(selectionCtx, key.GroupID, PlatformOpenAI)
 	if err != nil {
-		return nil, report, err
+		// A failed account precheck is an internal error, not a client
+		// fault: forward the body unchanged unless it exceeds the cap.
+		return unchanged("error_skipped")
 	}
 	for i := range accounts {
 		if !accounts[i].AllowsResponsesHistoryImageRewrite() {
@@ -207,6 +209,18 @@ func (s *OpenAIGatewayService) PrepareResponsesHistoryImages(req *http.Request, 
 		}
 	}
 	return compactResponsesHistoryImages(ctx, root, body, policy, report)
+}
+
+// skipResponsesHistoryOnInternalError degrades an internal failure (memory
+// reservation) to forwarding the original body unchanged. Only a body that
+// itself exceeds the policy cap stays rejected.
+func skipResponsesHistoryOnInternalError(body []byte, limit int, report ResponsesHistoryImageReport) ([]byte, ResponsesHistoryImageReport, error) {
+	if len(body) > limit {
+		report.Outcome = "too_large"
+		return nil, report, nil
+	}
+	report.Outcome = "error_skipped"
+	return body, report, nil
 }
 
 func compactResponsesHistoryImages(ctx context.Context, root gjson.Result, body []byte, policy config.ResponsesHistoryImagesConfig, report ResponsesHistoryImageReport) ([]byte, ResponsesHistoryImageReport, error) {
@@ -253,7 +267,7 @@ func compactResponsesHistoryImages(ctx context.Context, root gjson.Result, body 
 			continue
 		}
 		if err := httputil.ReserveRequestBodyMemory(editCtx, int64(len(thumb)+2)); err != nil {
-			return nil, report, err
+			return skipResponsesHistoryOnInternalError(body, limit, report)
 		}
 		// The codec only emits a fixed MIME header and standard base64.
 		edit, ok := newJSONSpanEdit(url, `"`+thumb+`"`)
@@ -274,7 +288,7 @@ func compactResponsesHistoryImages(ctx context.Context, root gjson.Result, body 
 		return body, report, nil
 	}
 	if err := httputil.ReserveRequestBodyMemory(ctx, int64(size)); err != nil {
-		return nil, report, err
+		return skipResponsesHistoryOnInternalError(body, limit, report)
 	}
 	out, ok := applyJSONSpanEdits(body, edits)
 	if !ok {

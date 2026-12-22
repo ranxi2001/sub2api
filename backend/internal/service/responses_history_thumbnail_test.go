@@ -152,9 +152,10 @@ func TestResponsesHistoryThumbnailByteLimit(t *testing.T) {
 	var url strings.Builder
 	const prefix = "data:image/png;base64,"
 	url.Grow(len(prefix) + base64.StdEncoding.EncodedLen(len(raw)))
-	url.WriteString(prefix)
+	_, err := url.WriteString(prefix)
+	require.NoError(t, err)
 	enc := base64.NewEncoder(base64.StdEncoding, &url)
-	_, err := enc.Write(raw)
+	_, err = enc.Write(raw)
 	require.NoError(t, err)
 	require.NoError(t, enc.Close())
 	got, ok := new(historyImageDecoder).thumbnail(context.Background(), url.String())
