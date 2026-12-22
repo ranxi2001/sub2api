@@ -52,7 +52,14 @@
           </button>
         </div>
         <div v-else class="card p-5">
-          <TicketReplyBox v-model="reply" :placeholder="t('supportTickets.detail.replyPlaceholder')" :sending="busy" @submit="send" />
+          <TicketReplyBox
+            v-model="reply"
+            :placeholder="t('supportTickets.detail.replyPlaceholder')"
+            :sending="busy"
+            :attachment-max-bytes="ticketStore.attachmentMaxBytes"
+            :attachment-max-per-message="ticketStore.attachmentMaxPerMessage"
+            @submit="send"
+          />
         </div>
         <p class="text-center text-xs text-gray-400">{{ t('supportTickets.detail.autoRefresh') }}</p>
       </template>
@@ -135,8 +142,8 @@ async function run(action: () => Promise<SupportTicketDetail>, successKey: strin
   }
 }
 
-async function send(body: string) {
-  if (await run(() => replyMyTicket(ticketId.value, body), 'supportTickets.detail.sent')) reply.value = ''
+async function send(body: string, attachmentIds: number[]) {
+  if (await run(() => replyMyTicket(ticketId.value, body, attachmentIds), 'supportTickets.detail.sent')) reply.value = ''
 }
 
 async function close() {

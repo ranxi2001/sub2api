@@ -743,6 +743,9 @@ GET	/api/v1/admin/support-tickets/:id	read	admin	none	false	true	-
 POST	/api/v1/admin/support-tickets/:id/messages	write	admin	none	false	true	-
 POST	/api/v1/admin/support-tickets/:id/status	write	admin	none	false	true	-
 GET	/api/v1/admin/support-tickets/summary	read	admin	none	false	true	-
+POST	/api/v1/admin/support-tickets/attachments	write	admin	none	false	true	-
+GET	/api/v1/admin/support-tickets/attachments/:attachmentId	read	admin	none	false	true	-
+DELETE	/api/v1/admin/support-tickets/attachments/:attachmentId	write	admin	none	false	true	-
 GET	/api/v1/admin/system/check-updates	read	admin	none	false	true	system.read
 GET	/api/v1/admin/system/mihomo	read	admin	none	false	true	-
 POST	/api/v1/admin/system/mihomo	dangerous	admin	none	false	true	-
