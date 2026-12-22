@@ -27,10 +27,15 @@ func replaceOpenAIRawInput(body []byte, input gjson.Result, items []string) []by
 
 // The standard decoder keeps the last duplicate key; GJSON selects the first.
 func hasDuplicateJSONObjectKeys(object gjson.Result) bool {
+	return hasDuplicateOrExcessJSONObjectKeys(object, 0)
+}
+
+// Callers inspecting large optional payloads can bound the key set as well.
+func hasDuplicateOrExcessJSONObjectKeys(object gjson.Result, limit int) bool {
 	seen := make(map[string]struct{})
 	duplicate := false
 	object.ForEach(func(key, _ gjson.Result) bool {
-		if _, exists := seen[key.Str]; exists {
+		if _, exists := seen[key.Str]; exists || (limit > 0 && len(seen) >= limit) {
 			duplicate = true
 			return false
 		}
