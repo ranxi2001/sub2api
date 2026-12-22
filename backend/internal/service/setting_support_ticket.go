@@ -21,13 +21,29 @@ const (
 	supportTicketDefaultCategories = "账户与充值,API 使用问题,模型与渠道,建议与反馈,其他"
 )
 
+// SupportTicketAIReviewConfig selects the in-system group + model used for the
+// admin-only AI pre-review of new tickets. The call goes through the site's own
+// group routing (the same selection path as the quality judge); there is no
+// external API key. Disabled by default.
+type SupportTicketAIReviewConfig struct {
+	Enabled bool   `json:"enabled"`
+	GroupID int64  `json:"group_id"`
+	Model   string `json:"model"`
+}
+
+// Configured reports whether the pre-review can actually run.
+func (c SupportTicketAIReviewConfig) Configured() bool {
+	return c.Enabled && c.GroupID > 0 && strings.TrimSpace(c.Model) != ""
+}
+
 // SupportTicketConfig holds the admin choices for the ticket form: the categories
 // users pick from (none means the form has no category), how many unclosed
 // tickets one user may hold, and a note shown above the form.
 type SupportTicketConfig struct {
-	Categories     []string `json:"categories"`
-	MaxOpenPerUser int      `json:"max_open_per_user"`
-	Notice         string   `json:"notice"`
+	Categories     []string                    `json:"categories"`
+	MaxOpenPerUser int                         `json:"max_open_per_user"`
+	Notice         string                      `json:"notice"`
+	AIReview       SupportTicketAIReviewConfig `json:"ai_review"`
 }
 
 func DefaultSupportTicketConfig() SupportTicketConfig {
@@ -70,6 +86,16 @@ func NormalizeSupportTicketConfig(cfg SupportTicketConfig) (SupportTicketConfig,
 	cfg.Notice = cleanSupportTicketText(cfg.Notice)
 	if utf8.RuneCountInString(cfg.Notice) > SupportTicketNoticeMaxRunes {
 		return cfg, fmt.Errorf("the ticket notice must be at most %d characters", SupportTicketNoticeMaxRunes)
+	}
+	cfg.AIReview.Model = cleanSupportTicketLine(cfg.AIReview.Model)
+	if cfg.AIReview.GroupID < 0 {
+		return cfg, fmt.Errorf("AI review group id must not be negative")
+	}
+	if cfg.AIReview.Model != "" && !aiOpsModelName.MatchString(cfg.AIReview.Model) {
+		return cfg, fmt.Errorf("AI review model name is invalid")
+	}
+	if cfg.AIReview.Enabled && !cfg.AIReview.Configured() {
+		return cfg, fmt.Errorf("AI review requires a group and a model")
 	}
 	return cfg, nil
 }

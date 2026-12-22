@@ -8340,6 +8340,45 @@
                   {{ t('admin.settings.features.supportTickets.noticeHint', { max: SUPPORT_TICKET_NOTICE_MAX }) }}
                 </p>
               </div>
+              <div class="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-700" data-testid="support-ticket-ai-review-settings">
+                <div class="flex items-center justify-between gap-4">
+                  <div>
+                    <label for="support-ticket-ai-review-enabled" class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                      {{ t('admin.settings.features.supportTickets.aiReview') }}
+                      <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.supportTicketAIReview" :user-id="authStore.user?.id" />
+                    </label>
+                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                      {{ t('admin.settings.features.supportTickets.aiReviewHint') }}
+                    </p>
+                  </div>
+                  <Toggle id="support-ticket-ai-review-enabled" v-model="form.support_ticket_config.ai_review.enabled" />
+                </div>
+                <template v-if="form.support_ticket_config.ai_review.enabled">
+                  <div class="grid gap-4 sm:grid-cols-2">
+                    <div class="space-y-1">
+                      <label class="input-label">{{ t('admin.settings.features.supportTickets.aiReviewGroup') }}</label>
+                      <Select
+                        v-model="form.support_ticket_config.ai_review.group_id"
+                        :options="supportTicketAIGroupOptions"
+                        :placeholder="t('admin.settings.features.supportTickets.aiReviewGroupPlaceholder')"
+                        data-testid="support-ticket-ai-group"
+                      />
+                    </div>
+                    <div class="space-y-1">
+                      <label class="input-label">{{ t('admin.settings.features.supportTickets.aiReviewModel') }}</label>
+                      <Select
+                        v-model="form.support_ticket_config.ai_review.model"
+                        :options="supportTicketAIModelOptions"
+                        :placeholder="t('admin.settings.features.supportTickets.aiReviewModelPlaceholder')"
+                        data-testid="support-ticket-ai-model"
+                      />
+                    </div>
+                  </div>
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.settings.features.supportTickets.aiReviewModelHint') }}
+                  </p>
+                </template>
+              </div>
             </template>
           </div>
         </div>
@@ -11235,7 +11274,12 @@ const form = reactive<SettingsForm>({
   plugin_management_enabled: false,
   // Support tickets (网站工单) switch + form config
   support_ticket_enabled: false,
-  support_ticket_config: { categories: [] as string[], max_open_per_user: 5, notice: '' },
+  support_ticket_config: {
+    categories: [] as string[],
+    max_open_per_user: 5,
+    notice: '',
+    ai_review: { enabled: false, group_id: 0, model: '' },
+  },
   // Affiliate (邀请返利) feature switch
   affiliate_enabled: false,
   agent_reseller_enabled: false,
@@ -12485,6 +12529,58 @@ function findNextAvailableSubscriptionGroup(
   return subscriptionGroups.value.find((group) => !existing.has(group.id));
 }
 
+// Support ticket AI pre-review: groups load the first time tickets are on;
+// the model candidates follow the selected group.
+const supportTicketAIGroups = ref<AdminGroup[]>([]);
+const supportTicketAIModels = ref<string[]>([]);
+let supportTicketAIGroupsLoaded = false;
+
+const supportTicketAIGroupOptions = computed<SelectOption[]>(() =>
+  supportTicketAIGroups.value.map((group) => ({ value: group.id, label: group.name })),
+);
+const supportTicketAIModelOptions = computed<SelectOption[]>(() =>
+  supportTicketAIModels.value.map((model) => ({ value: model, label: model })),
+);
+
+async function loadSupportTicketAIGroups() {
+  if (supportTicketAIGroupsLoaded) return;
+  supportTicketAIGroupsLoaded = true;
+  try {
+    const groups = await adminAPI.groups.getAll();
+    supportTicketAIGroups.value = groups.filter((group) => group.status === "active");
+  } catch (_error: unknown) {
+    supportTicketAIGroups.value = [];
+  }
+}
+
+async function loadSupportTicketAIModels(groupId: number) {
+  if (!groupId) {
+    supportTicketAIModels.value = [];
+    return;
+  }
+  try {
+    supportTicketAIModels.value = await adminAPI.groups.getModelAllowlistCandidates(groupId);
+  } catch (_error: unknown) {
+    supportTicketAIModels.value = [];
+  }
+}
+
+watch(
+  () => form.support_ticket_enabled,
+  (enabled) => {
+    if (enabled) {
+      loadSupportTicketAIGroups();
+      loadSupportTicketAIModels(form.support_ticket_config.ai_review.group_id);
+    }
+  },
+);
+watch(
+  () => form.support_ticket_config.ai_review.group_id,
+  (groupId) => {
+    loadSupportTicketAIModels(groupId);
+  },
+);
+
 function addDefaultSubscription() {
   if (subscriptionGroups.value.length === 0) return;
   const candidate = findNextAvailableSubscriptionGroup(
@@ -13122,6 +13218,11 @@ async function saveSettings() {
         categories: form.support_ticket_config.categories.map((category) => category.trim()).filter(Boolean),
         max_open_per_user: Number(form.support_ticket_config.max_open_per_user) || 5,
         notice: form.support_ticket_config.notice,
+        ai_review: {
+          enabled: form.support_ticket_config.ai_review.enabled,
+          group_id: Number(form.support_ticket_config.ai_review.group_id) || 0,
+          model: form.support_ticket_config.ai_review.model.trim(),
+        },
       },
       // Affiliate (邀请返利) feature switch
       affiliate_enabled: form.affiliate_enabled,

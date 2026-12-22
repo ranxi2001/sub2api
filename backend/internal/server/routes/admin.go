@@ -646,6 +646,7 @@ func registerSupportTicketRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		tickets.GET("", h.SupportTicket.AdminList)
 		tickets.GET("/summary", h.SupportTicket.AdminSummary)
 		tickets.GET("/:id", h.SupportTicket.AdminGet)
+		tickets.POST("/:id/ai-review", h.SupportTicket.AdminAIReview)
 		tickets.POST("/:id/messages", h.SupportTicket.AdminReply)
 		tickets.POST("/:id/status", h.SupportTicket.AdminSetStatus)
 		tickets.DELETE("/:id", h.SupportTicket.AdminDelete)

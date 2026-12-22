@@ -778,6 +778,15 @@ func ProvideGeminiCachedContentService(repo GeminiCachedContentRepository, compa
 }
 
 // ProvideScheduledTestService creates ScheduledTestService.
+// ProvideSupportTicketService builds the ticket service with the AI
+// pre-review hook attached; the engine reads tickets through the repository,
+// so there is no service-to-service cycle.
+func ProvideSupportTicketService(repo SupportTicketRepository, settings *SettingService, review *SupportTicketAIReviewService) *SupportTicketService {
+	svc := NewSupportTicketService(repo, settings)
+	svc.SetAIReviewHook(review)
+	return svc
+}
+
 func ProvideScheduledTestService(
 	planRepo ScheduledTestPlanRepository,
 	resultRepo ScheduledTestResultRepository,
@@ -1228,7 +1237,8 @@ var ProviderSet = wire.NewSet(
 	ProvideChannelMonitorV2Aggregator,
 	ProvideChannelMonitorV3Service,
 	ProvideChannelMonitorV3Prober,
-	NewSupportTicketService,
+	ProvideSupportTicketService,
+	NewSupportTicketAIReviewService,
 	NewChannelMonitorRequestTemplateService,
 	ProvideUserPlatformQuotaUsageFlusher,
 	NewUsageBillingLaneCombiner,
