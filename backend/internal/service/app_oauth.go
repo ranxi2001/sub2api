@@ -468,15 +468,6 @@ func (s *AppOAuthService) Preview(ctx context.Context, uid int64, r AppRequest) 
 	confirm := g.revoked.Valid || (!g.granted.Valid && (a.Consent != "auto" || slices.Contains(requested, "channel:read"))) ||
 		(g.granted.Valid && !subset(requested, strings.Fields(g.scopes)))
 	request := appRandom("ar_")
-	// Bounded reclamation, shared by replicas without a dedicated scheduler.
-	if _, err = tx.ExecContext(ctx, `DELETE FROM oauth_app_codes WHERE digest IN
- (SELECT digest FROM oauth_app_codes WHERE expires_at<now() LIMIT 32 FOR UPDATE SKIP LOCKED)`); err != nil {
-		return nil, err
-	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM oauth_app_sessions WHERE id IN
- (SELECT id FROM oauth_app_sessions WHERE deadline<now() LIMIT 32 FOR UPDATE SKIP LOCKED)`); err != nil {
-		return nil, err
-	}
 	raw, _ := json.Marshal(r)
 	_, err = tx.ExecContext(ctx, `INSERT INTO oauth_app_codes(digest,grant_id,grant_version,app_version,request,expires_at)
  VALUES($1,$2,$3,$4,$5,now()+interval '5 minutes')`, appDigest(request), g.id, g.version, a.version, string(raw))
