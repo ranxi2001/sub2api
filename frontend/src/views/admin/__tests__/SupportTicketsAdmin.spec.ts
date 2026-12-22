@@ -18,6 +18,7 @@ vi.mock('vue-router', async () => ({
   useRoute: () => mocks.route,
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.success, showError: mocks.error }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setAdminPending: mocks.setAdminPending, refresh: mocks.refresh }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
@@ -51,6 +52,9 @@ const stubs = {
   Pagination: true,
   EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
   Icon: true,
+  // The AI review card in the detail view renders the badge, which needs an
+  // active pinia in the real app; stub it like the other chrome components.
+  NewFeatureBadge: { template: '<span />' },
 }
 
 const ticket = (id: number, extra: Partial<SupportTicket> = {}): SupportTicket => ({
