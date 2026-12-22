@@ -3129,7 +3129,7 @@ onMounted(async () => {
     }
   }
 
-  if (route.query.account_id || route.query.pool_id) showUpstreamPools.value = true
+  if (route?.query?.account_id || route?.query?.pool_id) showUpstreamPools.value = true
   load()
   void loadPerformanceErrorThreshold()
   loadUpstreamBillingProbeGlobalState()
