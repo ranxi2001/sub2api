@@ -67,6 +67,8 @@ vi.mock('@/api/admin', () => ({
     accounts: {
       getManagementCapabilities: vi.fn().mockResolvedValue({ web_search_enabled: false, account_quota_notify_enabled: false }),
       update: updateAccountMock,
+      getAntiDistillation: vi.fn().mockResolvedValue({ enabled: false, pause_minutes: 5 }),
+      saveAntiDistillation: vi.fn(),
       syncUpstreamModels: syncUpstreamModelsMock,
       previewUpstreamGroup,
       checkMixedChannelRisk: checkMixedChannelRiskMock
@@ -370,6 +372,16 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
 }
 
 describe('EditAccountModal', () => {
+  it('shows and toggles the account stream-only setting', async () => {
+    const wrapper = mountModal({ ...buildAccount(), stream_only: true } as any)
+    await flushPromises()
+    const toggle = wrapper.get('[data-testid="edit-stream-only"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    wrapper.unmount()
+  })
+
   it('announces gateway model settings independently and shares persistent dismissal', async () => {
     localStorage.removeItem('sub2api:new-feature-notices:v1:41')
     const pinia = createPinia()

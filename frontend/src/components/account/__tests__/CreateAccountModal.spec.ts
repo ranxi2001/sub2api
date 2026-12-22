@@ -304,6 +304,19 @@ describe('CreateAccountModal media entry', () => {
     if (mediaKind === 'video') expect(payload.credentials.openai_capabilities).toEqual(['videos'])
     expect(probeUpstreamBillingMock).not.toHaveBeenCalled()
   })
+
+  it('submits the account stream-only setting on creation', async () => {
+    const wrapper = mountModal()
+    await wrapper.setProps({ mediaKind: 'image' })
+    await flushPromises()
+    await wrapper.get('[data-testid="create-stream-only"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Stream-only fixture')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('synthetic-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ stream_only: true }))
+    wrapper.unmount()
+  })
 })
 
 describe('CreateAccountModal OpenAI long-context billing', () => {
