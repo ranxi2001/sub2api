@@ -185,6 +185,21 @@ func RpmLimit(v int) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldRpmLimit, v))
 }
 
+// SupportTicketBanned applies equality check predicate on the "support_ticket_banned" field. It's identical to SupportTicketBannedEQ.
+func SupportTicketBanned(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSupportTicketBanned, v))
+}
+
+// SupportTicketTempBannedUntil applies equality check predicate on the "support_ticket_temp_banned_until" field. It's identical to SupportTicketTempBannedUntilEQ.
+func SupportTicketTempBannedUntil(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSupportTicketTempBannedUntil, v))
+}
+
+// SupportTicketPenaltyStage applies equality check predicate on the "support_ticket_penalty_stage" field. It's identical to SupportTicketPenaltyStageEQ.
+func SupportTicketPenaltyStage(v int) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSupportTicketPenaltyStage, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldCreatedAt, v))
@@ -1453,6 +1468,106 @@ func RpmLimitLT(v int) predicate.User {
 // RpmLimitLTE applies the LTE predicate on the "rpm_limit" field.
 func RpmLimitLTE(v int) predicate.User {
 	return predicate.User(sql.FieldLTE(FieldRpmLimit, v))
+}
+
+// SupportTicketBannedEQ applies the EQ predicate on the "support_ticket_banned" field.
+func SupportTicketBannedEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSupportTicketBanned, v))
+}
+
+// SupportTicketBannedNEQ applies the NEQ predicate on the "support_ticket_banned" field.
+func SupportTicketBannedNEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldSupportTicketBanned, v))
+}
+
+// SupportTicketTempBannedUntilEQ applies the EQ predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSupportTicketTempBannedUntil, v))
+}
+
+// SupportTicketTempBannedUntilNEQ applies the NEQ predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilNEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldSupportTicketTempBannedUntil, v))
+}
+
+// SupportTicketTempBannedUntilIn applies the In predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldIn(FieldSupportTicketTempBannedUntil, vs...))
+}
+
+// SupportTicketTempBannedUntilNotIn applies the NotIn predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilNotIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldSupportTicketTempBannedUntil, vs...))
+}
+
+// SupportTicketTempBannedUntilGT applies the GT predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilGT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGT(FieldSupportTicketTempBannedUntil, v))
+}
+
+// SupportTicketTempBannedUntilGTE applies the GTE predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilGTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldSupportTicketTempBannedUntil, v))
+}
+
+// SupportTicketTempBannedUntilLT applies the LT predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilLT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLT(FieldSupportTicketTempBannedUntil, v))
+}
+
+// SupportTicketTempBannedUntilLTE applies the LTE predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilLTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldSupportTicketTempBannedUntil, v))
+}
+
+// SupportTicketTempBannedUntilIsNil applies the IsNil predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilIsNil() predicate.User {
+	return predicate.User(sql.FieldIsNull(FieldSupportTicketTempBannedUntil))
+}
+
+// SupportTicketTempBannedUntilNotNil applies the NotNil predicate on the "support_ticket_temp_banned_until" field.
+func SupportTicketTempBannedUntilNotNil() predicate.User {
+	return predicate.User(sql.FieldNotNull(FieldSupportTicketTempBannedUntil))
+}
+
+// SupportTicketPenaltyStageEQ applies the EQ predicate on the "support_ticket_penalty_stage" field.
+func SupportTicketPenaltyStageEQ(v int) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSupportTicketPenaltyStage, v))
+}
+
+// SupportTicketPenaltyStageNEQ applies the NEQ predicate on the "support_ticket_penalty_stage" field.
+func SupportTicketPenaltyStageNEQ(v int) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldSupportTicketPenaltyStage, v))
+}
+
+// SupportTicketPenaltyStageIn applies the In predicate on the "support_ticket_penalty_stage" field.
+func SupportTicketPenaltyStageIn(vs ...int) predicate.User {
+	return predicate.User(sql.FieldIn(FieldSupportTicketPenaltyStage, vs...))
+}
+
+// SupportTicketPenaltyStageNotIn applies the NotIn predicate on the "support_ticket_penalty_stage" field.
+func SupportTicketPenaltyStageNotIn(vs ...int) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldSupportTicketPenaltyStage, vs...))
+}
+
+// SupportTicketPenaltyStageGT applies the GT predicate on the "support_ticket_penalty_stage" field.
+func SupportTicketPenaltyStageGT(v int) predicate.User {
+	return predicate.User(sql.FieldGT(FieldSupportTicketPenaltyStage, v))
+}
+
+// SupportTicketPenaltyStageGTE applies the GTE predicate on the "support_ticket_penalty_stage" field.
+func SupportTicketPenaltyStageGTE(v int) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldSupportTicketPenaltyStage, v))
+}
+
+// SupportTicketPenaltyStageLT applies the LT predicate on the "support_ticket_penalty_stage" field.
+func SupportTicketPenaltyStageLT(v int) predicate.User {
+	return predicate.User(sql.FieldLT(FieldSupportTicketPenaltyStage, v))
+}
+
+// SupportTicketPenaltyStageLTE applies the LTE predicate on the "support_ticket_penalty_stage" field.
+func SupportTicketPenaltyStageLTE(v int) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldSupportTicketPenaltyStage, v))
 }
 
 // HasAPIKeys applies the HasEdge predicate on the "api_keys" edge.

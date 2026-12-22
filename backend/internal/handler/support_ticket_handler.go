@@ -30,6 +30,19 @@ type supportTicketStatusRequest struct {
 	Status string `json:"status"`
 }
 
+type supportTicketBanRequest struct {
+	Banned bool `json:"banned"`
+}
+
+func supportTicketUserID(c *gin.Context) (int64, bool) {
+	id, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "invalid user id")
+		return 0, false
+	}
+	return id, true
+}
+
 func supportTicketCaller(c *gin.Context) (int64, bool) {
 	subject, ok := middleware.GetAuthSubjectFromContext(c)
 	if !ok || subject.UserID <= 0 {
@@ -210,6 +223,38 @@ func (h *SupportTicketHandler) AdminSetStatus(c *gin.Context) {
 	}
 	detail, err := h.service.SetStatusAsAdmin(c.Request.Context(), id, req.Status)
 	supportTicketRespond(c, detail, err)
+}
+
+func (h *SupportTicketHandler) AdminGetUserBan(c *gin.Context) {
+	userID, ok := supportTicketUserID(c)
+	if !ok {
+		return
+	}
+	state, err := h.service.GetUserBanAsAdmin(c.Request.Context(), userID)
+	supportTicketRespond(c, state, err)
+}
+
+func (h *SupportTicketHandler) AdminSetUserBan(c *gin.Context) {
+	userID, ok := supportTicketUserID(c)
+	if !ok {
+		return
+	}
+	var req supportTicketBanRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid request body")
+		return
+	}
+	state, err := h.service.SetUserBanAsAdmin(c.Request.Context(), userID, req.Banned)
+	supportTicketRespond(c, state, err)
+}
+
+func (h *SupportTicketHandler) AdminClearUserTempBan(c *gin.Context) {
+	userID, ok := supportTicketUserID(c)
+	if !ok {
+		return
+	}
+	state, err := h.service.ClearUserTempBanAsAdmin(c.Request.Context(), userID)
+	supportTicketRespond(c, state, err)
 }
 
 func (h *SupportTicketHandler) AdminDelete(c *gin.Context) {

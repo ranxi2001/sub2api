@@ -22,6 +22,7 @@ type supportTicketHandlerRepo struct {
 	tickets  map[int64]*service.SupportTicket
 	messages map[int64][]service.SupportTicketMessage
 	lastAdd  service.SupportTicketMessageInput
+	banned   map[int64]bool
 }
 
 func (r *supportTicketHandlerRepo) CreateTicket(_ context.Context, in service.SupportTicketCreateInput) (int64, error) {
@@ -75,6 +76,25 @@ func (r *supportTicketHandlerRepo) DeleteTicket(_ context.Context, id int64) (bo
 func (r *supportTicketHandlerRepo) CountUnread(context.Context, int64) (int64, error) { return 1, nil }
 func (r *supportTicketHandlerRepo) CountOpen(context.Context, int64) (int64, error)   { return 2, nil }
 func (r *supportTicketHandlerRepo) CountPending(context.Context) (int64, error)       { return 3, nil }
+func (r *supportTicketHandlerRepo) UserTicketWriteState(_ context.Context, userID int64) (service.SupportTicketWriteState, error) {
+	return service.SupportTicketWriteState{Banned: r.banned[userID]}, nil
+}
+func (r *supportTicketHandlerRepo) SetUserTicketBanned(_ context.Context, userID int64, banned bool) (bool, error) {
+	if r.banned == nil {
+		r.banned = map[int64]bool{}
+	}
+	r.banned[userID] = banned
+	return true, nil
+}
+func (r *supportTicketHandlerRepo) ClearUserTicketTempBan(_ context.Context, userID int64) (bool, error) {
+	return true, nil
+}
+func (r *supportTicketHandlerRepo) RecordTicketViolation(_ context.Context, userID int64, kind string, cfg service.SupportTicketViolationConfig) (service.SupportTicketViolationOutcome, error) {
+	return service.SupportTicketViolationOutcome{}, nil
+}
+func (r *supportTicketHandlerRepo) ListUserPenaltyEvents(_ context.Context, userID int64, limit int) ([]service.SupportTicketPenaltyEvent, error) {
+	return nil, nil
+}
 
 // supportTicketSettingRepo serves the two settings the ticket switch reads.
 type supportTicketSettingRepo struct {
@@ -128,6 +148,9 @@ func newSupportTicketTestRouter(t *testing.T, enabled bool) (*gin.Engine, *suppo
 	admin := router.Group("/api/v1/admin/support-tickets")
 	admin.GET("", h.AdminList)
 	admin.GET("/summary", h.AdminSummary)
+	admin.GET("/users/:user_id/ticket-ban", h.AdminGetUserBan)
+	admin.POST("/users/:user_id/ticket-ban", h.AdminSetUserBan)
+	admin.POST("/users/:user_id/ticket-temp-ban/clear", h.AdminClearUserTempBan)
 	admin.GET("/:id", h.AdminGet)
 	admin.POST("/:id/messages", h.AdminReply)
 	admin.POST("/:id/status", h.AdminSetStatus)
@@ -253,6 +276,52 @@ func TestSupportTicketHandlerAdminFlow(t *testing.T) {
 	status, env = supportTicketCall(t, router, http.MethodGet, "/api/v1/admin/support-tickets?status=deleted", "", "admin")
 	require.Equal(t, http.StatusBadRequest, status)
 	require.Equal(t, "SUPPORT_TICKET_STATUS_INVALID", env.Reason)
+}
+
+func TestSupportTicketHandlerAdminBanFlow(t *testing.T) {
+	router, repo := newSupportTicketTestRouter(t, true)
+
+	status, env := supportTicketCall(t, router, http.MethodGet, "/api/v1/admin/support-tickets/users/42/ticket-ban", "", "admin")
+	require.Equal(t, http.StatusOK, status, env.Message)
+	require.JSONEq(t, `{"user_id":42,"support_ticket_banned":false,"penalty_stage":0}`, string(env.Data))
+
+	status, env = supportTicketCall(t, router, http.MethodPost, "/api/v1/admin/support-tickets/users/42/ticket-ban", `{"banned":true}`, "admin")
+	require.Equal(t, http.StatusOK, status, env.Message)
+	require.JSONEq(t, `{"user_id":42,"support_ticket_banned":true,"penalty_stage":0}`, string(env.Data))
+	require.True(t, repo.banned[42])
+
+	status, env = supportTicketCall(t, router, http.MethodPost, "/api/v1/admin/support-tickets/users/42/ticket-temp-ban/clear", "", "admin")
+	require.Equal(t, http.StatusOK, status, env.Message)
+
+	// The banned user can no longer create or reply, but can still read.
+	status, env = supportTicketCall(t, router, http.MethodPost, "/api/v1/support-tickets",
+		`{"category":"其他","title":"t","body":"b"}`, "me")
+	require.Equal(t, http.StatusForbidden, status)
+	require.Equal(t, "SUPPORT_TICKET_BANNED", env.Reason)
+	require.Empty(t, repo.tickets)
+
+	repo.tickets[1] = &service.SupportTicket{ID: 1, UserID: 42, Title: "old", Status: service.SupportTicketStatusReplied, MessageCount: 1}
+	repo.messages[1] = []service.SupportTicketMessage{{ID: 10, AuthorRole: service.SupportTicketRoleUser, Body: "help"}}
+	status, env = supportTicketCall(t, router, http.MethodPost, "/api/v1/support-tickets/1/messages", `{"body":"more"}`, "me")
+	require.Equal(t, http.StatusForbidden, status)
+	require.Equal(t, "SUPPORT_TICKET_BANNED", env.Reason)
+	status, _ = supportTicketCall(t, router, http.MethodGet, "/api/v1/support-tickets/1", "", "me")
+	require.Equal(t, http.StatusOK, status, "reads stay open to a banned user")
+
+	// Admins still answer the banned user's ticket.
+	status, _ = supportTicketCall(t, router, http.MethodPost, "/api/v1/admin/support-tickets/1/messages", `{"body":"answer"}`, "admin")
+	require.Equal(t, http.StatusOK, status)
+
+	status, env = supportTicketCall(t, router, http.MethodPost, "/api/v1/admin/support-tickets/users/42/ticket-ban", `{"banned":false}`, "admin")
+	require.Equal(t, http.StatusOK, status, env.Message)
+	require.JSONEq(t, `{"user_id":42,"support_ticket_banned":false,"penalty_stage":0}`, string(env.Data))
+	status, _ = supportTicketCall(t, router, http.MethodPost, "/api/v1/support-tickets",
+		`{"category":"其他","title":"t","body":"b"}`, "me")
+	require.Equal(t, http.StatusOK, status, "lifting the ban restores creating")
+
+	status, env = supportTicketCall(t, router, http.MethodPost, "/api/v1/admin/support-tickets/users/nope/ticket-ban", `{"banned":true}`, "admin")
+	require.Equal(t, http.StatusBadRequest, status)
+	require.Equal(t, "", env.Reason)
 }
 
 func TestSupportTicketHandlerDisabled(t *testing.T) {

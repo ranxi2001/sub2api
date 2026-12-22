@@ -93,7 +93,39 @@
                 <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.registeredAt') }}</dt>
                 <dd class="text-gray-900 dark:text-gray-100">{{ user?.created_at ? formatDateTimeToMinute(user.created_at) : '—' }}</dd>
               </div>
+              <div class="flex justify-between gap-3">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.ticketAccess') }}</dt>
+                <dd :class="user?.support_ticket_banned ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-gray-100'">
+                  {{ user?.support_ticket_banned ? t('supportTickets.admin.ticketAccessBanned') : t('supportTickets.admin.ticketAccessNormal') }}
+                </dd>
+              </div>
+              <div v-if="tempBanActive" class="flex justify-between gap-3">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.tempBan') }}</dt>
+                <dd class="font-medium text-amber-600 dark:text-amber-400">
+                  {{ t('supportTickets.admin.tempBanUntil', { time: formatDateTimeToMinute(user?.temp_banned_until ?? '') }) }}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-3">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.penaltyStage') }}</dt>
+                <dd class="text-gray-900 dark:text-gray-100">
+                  {{ (user?.penalty_stage ?? 0) > 0 ? t('supportTickets.admin.penaltyStageValue', { stage: user?.penalty_stage }) : t('supportTickets.admin.penaltyNone') }}
+                </dd>
+              </div>
             </dl>
+          </div>
+
+          <div v-if="banState?.events?.length" class="card space-y-2 p-5" data-testid="ticket-penalty-events">
+            <h3 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ t('supportTickets.admin.penaltyEvents') }}</h3>
+            <ul class="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+              <li v-for="event in banState.events" :key="event.id" class="border-b border-gray-100 pb-2 last:border-0 last:pb-0 dark:border-gray-800">
+                <div>{{ t(`supportTickets.admin.penaltyEventKinds.${event.kind}`) }}</div>
+                <div class="text-gray-400 dark:text-gray-500">
+                  {{ formatDateTimeToMinute(event.created_at) }}
+                  <template v-if="event.reason"> · {{ t('supportTickets.admin.penaltyReason', { reason: t(`supportTickets.admin.penaltyReasons.${event.reason}`) }) }}</template>
+                  <template v-if="event.expires_at"> · {{ t('supportTickets.admin.tempBanUntil', { time: formatDateTimeToMinute(event.expires_at) }) }}</template>
+                </div>
+              </li>
+            </ul>
           </div>
 
           <div class="card space-y-2 p-5">
@@ -117,6 +149,29 @@
             >
               {{ t('supportTickets.admin.close') }}
             </button>
+            <button
+              v-if="user && !user.deleted"
+              type="button"
+              class="btn btn-secondary w-full"
+              :disabled="busy"
+              data-testid="ticket-ban-toggle"
+              @click="confirmBan = true"
+            >
+              <span class="inline-flex items-center gap-1.5">
+                {{ user.support_ticket_banned ? t('supportTickets.admin.unbanUser') : t('supportTickets.admin.banUser') }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.supportTicketUserBan" :user-id="authStore.user?.id" compact />
+              </span>
+            </button>
+            <button
+              v-if="user && !user.deleted && tempBanActive"
+              type="button"
+              class="btn btn-secondary w-full"
+              :disabled="busy"
+              data-testid="ticket-temp-ban-clear"
+              @click="clearTempBan"
+            >
+              {{ t('supportTickets.admin.clearTempBan') }}
+            </button>
             <button type="button" class="btn btn-danger w-full" :disabled="busy" data-testid="ticket-delete" @click="confirmDelete = true">
               {{ t('supportTickets.admin.delete') }}
             </button>
@@ -134,6 +189,15 @@
       @confirm="remove"
       @cancel="confirmDelete = false"
     />
+    <ConfirmDialog
+      :show="confirmBan"
+      :title="user?.support_ticket_banned ? t('supportTickets.admin.unbanTitle') : t('supportTickets.admin.banTitle')"
+      :message="user?.support_ticket_banned ? t('supportTickets.admin.unbanConfirm') : t('supportTickets.admin.banConfirm')"
+      :confirm-text="user?.support_ticket_banned ? t('supportTickets.admin.unbanUser') : t('supportTickets.admin.banUser')"
+      :danger="!user?.support_ticket_banned"
+      @confirm="toggleBan"
+      @cancel="confirmBan = false"
+    />
   </AppLayout>
 </template>
 
@@ -150,14 +214,21 @@ import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
 import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
 import {
+  clearUserTempBan,
   deleteTicket,
   getTicket,
+  getUserTicketBan,
   replyTicket,
   setTicketStatus,
+  setUserTicketBan,
   type SupportTicketDetail,
   type SupportTicketReplyStatus,
+  type SupportTicketUserBanState,
 } from '@/api/supportTickets'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import { useSupportTicketStore } from '@/stores/supportTickets'
 import { formatDateTimeToMinute } from '@/utils/format'
 
@@ -167,6 +238,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const ticketStore = useSupportTicketStore()
 
 const detail = ref<SupportTicketDetail | null>(null)
@@ -176,11 +248,17 @@ const busy = ref(false)
 const reply = ref('')
 const replyStatus = ref<SupportTicketReplyStatus>('replied')
 const confirmDelete = ref(false)
+const confirmBan = ref(false)
+const banState = ref<SupportTicketUserBanState | null>(null)
 let timer: ReturnType<typeof setInterval> | undefined
 
 const ticketId = computed(() => Number(route.params.id))
 const closed = computed(() => detail.value?.ticket.status === 'closed')
 const user = computed(() => detail.value?.ticket.user)
+const tempBanActive = computed(() => {
+  const until = user.value?.temp_banned_until
+  return !!until && new Date(until).getTime() > Date.now()
+})
 const accountStatus = computed(() => {
   const status = user.value?.status
   if (!status) return '—'
@@ -199,6 +277,12 @@ async function load(quiet = false) {
   }
   try {
     detail.value = await getTicket(ticketId.value)
+    const userId = detail.value.ticket.user?.id
+    if (userId) {
+      getUserTicketBan(userId)
+        .then((state) => { banState.value = state })
+        .catch(() => { banState.value = null })
+    }
     if (!quiet) ticketStore.refresh(true)
   } catch (err) {
     if (!quiet) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
@@ -231,6 +315,46 @@ async function send(body: string) {
 
 function setStatus(status: 'processing' | 'closed' | 'pending') {
   return run(() => setTicketStatus(ticketId.value, status), 'supportTickets.admin.statusUpdated')
+}
+
+async function toggleBan() {
+  const target = user.value
+  confirmBan.value = false
+  if (!target) return
+  busy.value = true
+  try {
+    const state = await setUserTicketBan(target.id, !target.support_ticket_banned)
+    banState.value = state
+    if (detail.value?.ticket.user) {
+      detail.value.ticket.user.support_ticket_banned = state.support_ticket_banned
+      detail.value.ticket.user.temp_banned_until = state.temp_banned_until
+      detail.value.ticket.user.penalty_stage = state.penalty_stage
+    }
+    appStore.showSuccess(t('supportTickets.admin.banUpdated'))
+  } catch (err) {
+    appStore.showError(supportTicketErrorMessage(err, t))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function clearTempBan() {
+  const target = user.value
+  if (!target) return
+  busy.value = true
+  try {
+    const state = await clearUserTempBan(target.id)
+    banState.value = state
+    if (detail.value?.ticket.user) {
+      detail.value.ticket.user.temp_banned_until = state.temp_banned_until
+      detail.value.ticket.user.penalty_stage = state.penalty_stage
+    }
+    appStore.showSuccess(t('supportTickets.admin.tempBanCleared'))
+  } catch (err) {
+    appStore.showError(supportTicketErrorMessage(err, t))
+  } finally {
+    busy.value = false
+  }
 }
 
 async function remove() {

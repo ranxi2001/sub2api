@@ -123,6 +123,23 @@ func (User) Fields() []ent.Field {
 		// 用户级每分钟请求数上限（0 = 不限制）。仅当所在分组未设置 rpm_limit 时作为兜底生效。
 		field.Int("rpm_limit").
 			Default(0),
+
+		// 工单禁提标记：为 true 时该用户不能新建工单、不能在工单中发送新
+		// 消息、不能重开工单（仍可查看自己的工单与管理员回复）。
+		field.Bool("support_ticket_banned").
+			Default(false),
+
+		// 工单临时禁发到期时间（惩罚阶梯一阶）：非空且未到期时与禁提同样
+		// 拦截写操作，到期自动恢复。
+		field.Time("support_ticket_temp_banned_until").
+			Optional().
+			Nillable().
+			SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
+
+		// 工单惩罚阶梯已触发次数：0 = 未受惩罚，1 = 已受过一阶临时禁发，
+		// ≥2 = 已转永久禁提。
+		field.Int("support_ticket_penalty_stage").
+			Default(0),
 	}
 }
 

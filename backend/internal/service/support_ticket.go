@@ -22,8 +22,6 @@ const (
 	SupportTicketRoleUser  = "user"
 	SupportTicketRoleAdmin = "admin"
 
-	SupportTicketTitleMaxRunes   = 100
-	SupportTicketBodyMaxRunes    = 5000
 	SupportTicketKeywordMaxRunes = 100
 	// SupportTicketMaxUserMessages caps what a user can add to one ticket.
 	SupportTicketMaxUserMessages = 200
@@ -45,6 +43,21 @@ var (
 	ErrSupportTicketTooFast     = infraerrors.TooManyRequests("SUPPORT_TICKET_TOO_FAST", "messages are sent too quickly")
 	ErrSupportTicketDailyLimit  = infraerrors.TooManyRequests("SUPPORT_TICKET_DAILY_LIMIT", "too many tickets created today")
 	ErrSupportTicketFull        = infraerrors.Conflict("SUPPORT_TICKET_FULL", "this ticket has too many messages; open a new one")
+
+	// ErrSupportTicketBanned rejects writes (create / reply / reopen) from a
+	// user an admin has banned from the ticket system. Reads stay allowed.
+	ErrSupportTicketBanned = infraerrors.Forbidden("SUPPORT_TICKET_BANNED", "您的工单提交权限已被停用，如有问题请通过其他渠道联系")
+	// Creation thresholds use their own codes so clients can tell them apart
+	// from a ban; the concrete errors carry the numbers (see below).
+	ErrSupportTicketAccountTooNew  = infraerrors.Forbidden("SUPPORT_TICKET_ACCOUNT_TOO_NEW", "账号注册时间未达到提交工单的要求")
+	ErrSupportTicketRechargeTooLow = infraerrors.Forbidden("SUPPORT_TICKET_RECHARGE_TOO_LOW", "累计充值未达到提交工单的要求")
+	ErrSupportTicketUserNotFound   = infraerrors.NotFound("SUPPORT_TICKET_USER_NOT_FOUND", "user not found")
+	// ErrSupportTicketTooManyPending rejects a user message when the user has
+	// already sent the configured number of messages since the last admin reply.
+	ErrSupportTicketTooManyPending = infraerrors.TooManyRequests("SUPPORT_TICKET_TOO_MANY_PENDING", "您已连续发送多条消息，请等待管理员回复后再补充")
+	// ErrSupportTicketTempBanned rejects writes during a stage-1 punishment;
+	// the concrete error carries the expiry (see supportTicketTempBannedError).
+	ErrSupportTicketTempBanned = infraerrors.Forbidden("SUPPORT_TICKET_TEMP_BANNED", "您已被临时禁止提交工单")
 
 	ErrSupportTicketTitleRequired = infraerrors.BadRequest("SUPPORT_TICKET_TITLE_REQUIRED", "the title is required")
 	ErrSupportTicketTitleTooLong  = infraerrors.BadRequest("SUPPORT_TICKET_TITLE_TOO_LONG", "the title is too long")
@@ -82,6 +95,73 @@ type SupportTicketUser struct {
 	Balance   float64   `json:"balance"`
 	Deleted   bool      `json:"deleted"`
 	CreatedAt time.Time `json:"created_at"`
+	// SupportTicketBanned mirrors users.support_ticket_banned.
+	SupportTicketBanned bool `json:"support_ticket_banned"`
+	// TempBannedUntil mirrors users.support_ticket_temp_banned_until.
+	TempBannedUntil *time.Time `json:"temp_banned_until,omitempty"`
+	// PenaltyStage mirrors users.support_ticket_penalty_stage.
+	PenaltyStage int `json:"penalty_stage"`
+}
+
+// SupportTicketUserBanState is the admin view of one user's punishment state:
+// the permanent ban flag, an active stage-1 temporary ban, the ladder stage
+// reached so far, and the recent audit events.
+type SupportTicketUserBanState struct {
+	UserID          int64                       `json:"user_id"`
+	Banned          bool                        `json:"support_ticket_banned"`
+	TempBannedUntil *time.Time                  `json:"temp_banned_until,omitempty"`
+	PenaltyStage    int                         `json:"penalty_stage"`
+	Events          []SupportTicketPenaltyEvent `json:"events,omitempty"`
+}
+
+// SupportTicketPenaltyEvent is one audit record of the punishment ladder:
+// an automatic stage-1/stage-2 trigger, or an admin ban / unban / temp-ban
+// clearance. Reason names the violation kind that triggered an auto event.
+type SupportTicketPenaltyEvent struct {
+	ID        int64      `json:"id"`
+	UserID    int64      `json:"user_id"`
+	Kind      string     `json:"kind"`
+	Stage     int        `json:"stage"`
+	Reason    string     `json:"reason,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+const (
+	SupportTicketPenaltyEventStage1TempBan   = "stage1_temp_ban"
+	SupportTicketPenaltyEventStage2Permanent = "stage2_permanent_ban"
+	SupportTicketPenaltyEventAdminBan        = "admin_ban"
+	SupportTicketPenaltyEventAdminUnban      = "admin_unban"
+	SupportTicketPenaltyEventAdminTempClear  = "admin_temp_ban_clear"
+)
+
+// Violation kinds recorded when a user write is blocked by the new limits.
+const (
+	SupportTicketViolationMessageTooLong = "message_too_long"
+	SupportTicketViolationTooManyPending = "too_many_pending"
+)
+
+// SupportTicketViolationConfig carries the ladder knobs into storage.
+type SupportTicketViolationConfig struct {
+	Limit        int
+	WindowHours  int
+	TempBanHours int
+}
+
+// SupportTicketViolationOutcome reports a recorded blocked write: how many
+// violations stand in the window, and the punishment stage this one triggered
+// (0 = none).
+type SupportTicketViolationOutcome struct {
+	Count           int
+	Stage           int
+	TempBannedUntil *time.Time
+}
+
+// SupportTicketWriteState is everything that can block a user's ticket writes.
+type SupportTicketWriteState struct {
+	Banned          bool
+	TempBannedUntil *time.Time
+	PenaltyStage    int
 }
 
 // SupportTicketMessage is one entry of the conversation. AuthorName names the
@@ -113,6 +193,13 @@ type SupportTicketUserSummary struct {
 	MaxOpen     int      `json:"max_open"`
 	Categories  []string `json:"categories"`
 	Notice      string   `json:"notice"`
+	// Banned mirrors users.support_ticket_banned so the form can explain why
+	// submitting is unavailable.
+	Banned bool `json:"banned"`
+	// TempBannedUntil is set while a stage-1 temporary ban is active.
+	TempBannedUntil *time.Time `json:"temp_banned_until,omitempty"`
+	// MaxMessageChars is the configured per-message length cap for the form.
+	MaxMessageChars int `json:"max_message_chars"`
 }
 
 type SupportTicketAdminSummary struct {
@@ -142,6 +229,9 @@ type SupportTicketLimits struct {
 	MaxOpen           int
 	MessagesPerMinute int
 	TicketsPerDay     int
+	// MaxPendingUserMessages caps user messages in one ticket since the last
+	// admin reply.
+	MaxPendingUserMessages int
 }
 
 type SupportTicketCreateInput struct {
@@ -150,6 +240,10 @@ type SupportTicketCreateInput struct {
 	Title    string
 	Body     string
 	Limits   SupportTicketLimits
+	// Creation thresholds copied from the config; the repository re-checks
+	// them inside the write transaction (0 disables one).
+	MinAccountAgeDays int
+	MinTotalRecharge  float64
 }
 
 // SupportTicketMessageInput adds a message. OwnerID scopes a user's write to
@@ -189,6 +283,22 @@ type SupportTicketRepository interface {
 	CountUnread(ctx context.Context, userID int64) (int64, error)
 	CountOpen(ctx context.Context, userID int64) (int64, error)
 	CountPending(ctx context.Context) (int64, error)
+	// UserTicketWriteState reads the user's ban flag, temporary ban and
+	// ladder stage; a missing user is ErrSupportTicketUserNotFound.
+	UserTicketWriteState(ctx context.Context, userID int64) (SupportTicketWriteState, error)
+	// SetUserTicketBanned writes the flag (and audits the change) and reports
+	// whether the user exists.
+	SetUserTicketBanned(ctx context.Context, userID int64, banned bool) (bool, error)
+	// ClearUserTicketTempBan lifts a stage-1 temporary ban early (audited)
+	// and reports whether the user exists.
+	ClearUserTicketTempBan(ctx context.Context, userID int64) (bool, error)
+	// RecordTicketViolation counts one blocked write in the rolling window
+	// and applies the punishment ladder when the configured limit is hit:
+	// the first trigger sets a temporary ban, a later one the permanent flag.
+	// Triggering consumes the counted violations.
+	RecordTicketViolation(ctx context.Context, userID int64, kind string, cfg SupportTicketViolationConfig) (SupportTicketViolationOutcome, error)
+	// ListUserPenaltyEvents returns the newest audit events for one user.
+	ListUserPenaltyEvents(ctx context.Context, userID int64, limit int) ([]SupportTicketPenaltyEvent, error)
 }
 
 type supportTicketSettings interface {
@@ -230,10 +340,98 @@ func (s *SupportTicketService) config(ctx context.Context) (SupportTicketConfig,
 
 func supportTicketUserLimits(cfg SupportTicketConfig) SupportTicketLimits {
 	return SupportTicketLimits{
-		MaxOpen:           cfg.MaxOpenPerUser,
-		MessagesPerMinute: SupportTicketMessagesPerMinute,
-		TicketsPerDay:     SupportTicketTicketsPerDay,
+		MaxOpen:                cfg.MaxOpenPerUser,
+		MessagesPerMinute:      SupportTicketMessagesPerMinute,
+		TicketsPerDay:          SupportTicketTicketsPerDay,
+		MaxPendingUserMessages: cfg.MaxPendingUserMessages,
 	}
+}
+
+// supportTicketMaxMessageChars resolves the effective per-message cap; a
+// config built without normalization (tests, zero value) takes the default.
+func supportTicketMaxMessageChars(cfg SupportTicketConfig) int {
+	if cfg.MaxMessageChars > 0 {
+		return cfg.MaxMessageChars
+	}
+	return SupportTicketDefaultMaxMessageChars
+}
+
+func supportTicketTempBannedError(until time.Time) error {
+	return infraerrors.Newf(403, ErrSupportTicketTempBanned.Reason,
+		"您因多次违规提交已被临时禁止提交工单，将于 %s 自动恢复", until.Format("2006-01-02 15:04")).
+		WithMetadata(map[string]string{"temp_banned_until": until.Format(time.RFC3339)})
+}
+
+// supportTicketMoney renders a balance-unit amount without trailing zeros.
+func supportTicketMoney(value float64) string {
+	return strconv.FormatFloat(value, 'f', -1, 64)
+}
+
+func supportTicketAccountTooNewError(minDays int) error {
+	return infraerrors.Newf(403, ErrSupportTicketAccountTooNew.Reason,
+		"账号注册满 %d 天后可提交工单", minDays).
+		WithMetadata(map[string]string{"min_account_age_days": strconv.Itoa(minDays)})
+}
+
+func supportTicketRechargeTooLowError(min, current float64) error {
+	return infraerrors.Newf(403, ErrSupportTicketRechargeTooLow.Reason,
+		"累计充值满 %s 元后可提交工单，当前累计 %s 元", supportTicketMoney(min), supportTicketMoney(current)).
+		WithMetadata(map[string]string{
+			"min_total_recharge": supportTicketMoney(min),
+			"total_recharged":    supportTicketMoney(current),
+		})
+}
+
+// SupportTicketThresholdError reports why a user may not open a new ticket yet:
+// the account is younger than minAccountAgeDays, or its lifetime recharge total
+// (users.total_recharged) is below minTotalRecharge. A zero threshold is off.
+// Replies to existing tickets are never gated by this. Shared by the service
+// (pre-checks) and the repository (in-transaction re-check).
+func SupportTicketThresholdError(createdAt time.Time, totalRecharged float64, minAccountAgeDays int, minTotalRecharge float64, now time.Time) error {
+	if minAccountAgeDays > 0 && createdAt.AddDate(0, 0, minAccountAgeDays).After(now) {
+		return supportTicketAccountTooNewError(minAccountAgeDays)
+	}
+	if minTotalRecharge > 0 && totalRecharged < minTotalRecharge {
+		return supportTicketRechargeTooLowError(minTotalRecharge, totalRecharged)
+	}
+	return nil
+}
+
+// ensureCanWrite rejects ticket writes from a permanently banned user or
+// during an active stage-1 temporary ban. Reads (list, detail, summary)
+// never call it. An expired temporary ban lets the write through.
+func (s *SupportTicketService) ensureCanWrite(ctx context.Context, userID int64) error {
+	state, err := s.repo.UserTicketWriteState(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if state.Banned {
+		return ErrSupportTicketBanned
+	}
+	if state.TempBannedUntil != nil && state.TempBannedUntil.After(time.Now()) {
+		return supportTicketTempBannedError(*state.TempBannedUntil)
+	}
+	return nil
+}
+
+// recordViolation counts one blocked write toward the punishment ladder and
+// returns the punishment error when this block triggers a stage; otherwise
+// it returns the original blocking error unchanged. A counting failure never
+// masks the block itself.
+func (s *SupportTicketService) recordViolation(ctx context.Context, cfg SupportTicketConfig, userID int64, kind string, original error) error {
+	outcome, err := s.repo.RecordTicketViolation(ctx, userID, kind, SupportTicketViolationConfig{
+		Limit: cfg.ViolationLimit, WindowHours: cfg.ViolationWindowHours, TempBanHours: cfg.TempBanHours,
+	})
+	if err != nil {
+		return original
+	}
+	switch {
+	case outcome.Stage >= 2:
+		return ErrSupportTicketBanned
+	case outcome.Stage == 1 && outcome.TempBannedUntil != nil:
+		return supportTicketTempBannedError(*outcome.TempBannedUntil)
+	}
+	return original
 }
 
 // ---- users ----
@@ -251,10 +449,19 @@ func (s *SupportTicketService) UserSummary(ctx context.Context, userID int64) (*
 	if err != nil {
 		return nil, err
 	}
-	return &SupportTicketUserSummary{
+	state, err := s.repo.UserTicketWriteState(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	summary := &SupportTicketUserSummary{
 		UnreadCount: unread, OpenCount: open, MaxOpen: cfg.MaxOpenPerUser,
-		Categories: cfg.Categories, Notice: cfg.Notice,
-	}, nil
+		Categories: cfg.Categories, Notice: cfg.Notice, Banned: state.Banned,
+		MaxMessageChars: supportTicketMaxMessageChars(cfg),
+	}
+	if state.TempBannedUntil != nil && state.TempBannedUntil.After(time.Now()) {
+		summary.TempBannedUntil = state.TempBannedUntil
+	}
+	return summary, nil
 }
 
 func (s *SupportTicketService) ListForUser(ctx context.Context, userID int64, status string, page, pageSize int) (*SupportTicketPage, error) {
@@ -269,13 +476,17 @@ func (s *SupportTicketService) Create(ctx context.Context, userID int64, req Sup
 	if err != nil {
 		return nil, err
 	}
-	title, err := normalizeSupportTicketTitle(req.Title)
-	if err != nil {
+	if err := s.ensureCanWrite(ctx, userID); err != nil {
 		return nil, err
 	}
-	body, err := normalizeSupportTicketBody(req.Body)
+	maxChars := supportTicketMaxMessageChars(cfg)
+	title, err := normalizeSupportTicketTitle(req.Title, maxChars)
 	if err != nil {
-		return nil, err
+		return nil, s.lengthViolation(ctx, cfg, userID, err)
+	}
+	body, err := normalizeSupportTicketBody(req.Body, maxChars)
+	if err != nil {
+		return nil, s.lengthViolation(ctx, cfg, userID, err)
 	}
 	category, err := matchSupportTicketCategory(req.Category, cfg.Categories)
 	if err != nil {
@@ -283,6 +494,7 @@ func (s *SupportTicketService) Create(ctx context.Context, userID int64, req Sup
 	}
 	id, err := s.repo.CreateTicket(ctx, SupportTicketCreateInput{
 		UserID: userID, Category: category, Title: title, Body: body, Limits: supportTicketUserLimits(cfg),
+		MinAccountAgeDays: cfg.MinAccountAgeDays, MinTotalRecharge: cfg.MinTotalRecharge,
 	})
 	if err != nil {
 		return nil, supportTicketLimitError(err, cfg)
@@ -303,17 +515,33 @@ func (s *SupportTicketService) ReplyAsUser(ctx context.Context, userID, id int64
 	if err != nil {
 		return nil, err
 	}
-	body, err := normalizeSupportTicketBody(rawBody)
-	if err != nil {
+	// The ban also blocks replies; the creation thresholds deliberately do
+	// not, so a conversation started while eligible is never cut off.
+	if err := s.ensureCanWrite(ctx, userID); err != nil {
 		return nil, err
+	}
+	body, err := normalizeSupportTicketBody(rawBody, supportTicketMaxMessageChars(cfg))
+	if err != nil {
+		return nil, s.lengthViolation(ctx, cfg, userID, err)
 	}
 	if err := s.repo.AddMessage(ctx, SupportTicketMessageInput{
 		TicketID: id, OwnerID: userID, AuthorRole: SupportTicketRoleUser, AuthorUserID: userID,
 		Body: body, NextStatus: SupportTicketStatusPending, Limits: supportTicketUserLimits(cfg),
 	}); err != nil {
+		if errors.Is(err, ErrSupportTicketTooManyPending) {
+			return nil, s.recordViolation(ctx, cfg, userID, SupportTicketViolationTooManyPending, supportTicketLimitError(err, cfg))
+		}
 		return nil, supportTicketLimitError(err, cfg)
 	}
 	return s.detail(ctx, id, userID, false)
+}
+
+// lengthViolation records an overlong title/body as a ladder violation.
+func (s *SupportTicketService) lengthViolation(ctx context.Context, cfg SupportTicketConfig, userID int64, err error) error {
+	if errors.Is(err, ErrSupportTicketTitleTooLong) || errors.Is(err, ErrSupportTicketBodyTooLong) {
+		return s.recordViolation(ctx, cfg, userID, SupportTicketViolationMessageTooLong, err)
+	}
+	return err
 }
 
 func (s *SupportTicketService) CloseAsUser(ctx context.Context, userID, id int64) (*SupportTicketDetail, error) {
@@ -321,6 +549,12 @@ func (s *SupportTicketService) CloseAsUser(ctx context.Context, userID, id int64
 }
 
 func (s *SupportTicketService) ReopenAsUser(ctx context.Context, userID, id int64) (*SupportTicketDetail, error) {
+	if _, err := s.config(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.ensureCanWrite(ctx, userID); err != nil {
+		return nil, err
+	}
 	return s.setUserStatus(ctx, userID, id, SupportTicketStatusPending)
 }
 
@@ -376,10 +610,11 @@ func (s *SupportTicketService) GetForAdmin(ctx context.Context, id int64) (*Supp
 // ReplyAsAdmin answers a ticket and moves it to nextStatus: replied (the
 // default), processing or closed.
 func (s *SupportTicketService) ReplyAsAdmin(ctx context.Context, adminID, id int64, rawBody, nextStatus string) (*SupportTicketDetail, error) {
-	if _, err := s.config(ctx); err != nil {
+	cfg, err := s.config(ctx)
+	if err != nil {
 		return nil, err
 	}
-	body, err := normalizeSupportTicketBody(rawBody)
+	body, err := normalizeSupportTicketBody(rawBody, supportTicketMaxMessageChars(cfg))
 	if err != nil {
 		return nil, err
 	}
@@ -427,6 +662,60 @@ func (s *SupportTicketService) Delete(ctx context.Context, id int64) error {
 		return ErrSupportTicketNotFound
 	}
 	return nil
+}
+
+// GetUserBanAsAdmin reports one user's punishment state with its audit trail.
+func (s *SupportTicketService) GetUserBanAsAdmin(ctx context.Context, userID int64) (*SupportTicketUserBanState, error) {
+	if _, err := s.config(ctx); err != nil {
+		return nil, err
+	}
+	return s.userBanState(ctx, userID)
+}
+
+// SetUserBanAsAdmin sets or clears one user's permanent ticket ban flag. The
+// flag only blocks that user's ticket writes; admin actions are never affected.
+func (s *SupportTicketService) SetUserBanAsAdmin(ctx context.Context, userID int64, banned bool) (*SupportTicketUserBanState, error) {
+	if _, err := s.config(ctx); err != nil {
+		return nil, err
+	}
+	found, err := s.repo.SetUserTicketBanned(ctx, userID, banned)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, ErrSupportTicketUserNotFound
+	}
+	return s.userBanState(ctx, userID)
+}
+
+// ClearUserTempBanAsAdmin lifts a stage-1 temporary ban before it expires.
+func (s *SupportTicketService) ClearUserTempBanAsAdmin(ctx context.Context, userID int64) (*SupportTicketUserBanState, error) {
+	if _, err := s.config(ctx); err != nil {
+		return nil, err
+	}
+	found, err := s.repo.ClearUserTicketTempBan(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, ErrSupportTicketUserNotFound
+	}
+	return s.userBanState(ctx, userID)
+}
+
+func (s *SupportTicketService) userBanState(ctx context.Context, userID int64) (*SupportTicketUserBanState, error) {
+	state, err := s.repo.UserTicketWriteState(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	events, err := s.repo.ListUserPenaltyEvents(ctx, userID, 20)
+	if err != nil {
+		return nil, err
+	}
+	return &SupportTicketUserBanState{
+		UserID: userID, Banned: state.Banned, TempBannedUntil: state.TempBannedUntil,
+		PenaltyStage: state.PenaltyStage, Events: events,
+	}, nil
 }
 
 // ---- helpers ----
@@ -495,6 +784,9 @@ func (s *SupportTicketService) detail(ctx context.Context, id, ownerID int64, ad
 // supportTicketLimitError adds the configured limit to the open-ticket error so
 // the UI can say how many tickets are allowed.
 func supportTicketLimitError(err error, cfg SupportTicketConfig) error {
+	if errors.Is(err, ErrSupportTicketTooManyPending) {
+		return ErrSupportTicketTooManyPending.WithMetadata(map[string]string{"max": strconv.Itoa(cfg.MaxPendingUserMessages)})
+	}
 	if errors.Is(err, ErrSupportTicketTooManyOpen) {
 		return ErrSupportTicketTooManyOpen.WithMetadata(map[string]string{"max": strconv.Itoa(cfg.MaxOpenPerUser)})
 	}
@@ -510,24 +802,32 @@ func supportTicketLimitError(err error, cfg SupportTicketConfig) error {
 	return err
 }
 
-func normalizeSupportTicketTitle(raw string) (string, error) {
+// supportTicketTooLongError builds the shared overlong-content error: one
+// configured cap (max_message_chars) applies to titles and bodies alike.
+func supportTicketTooLongError(sentinel *infraerrors.ApplicationError, maxRunes int) error {
+	return infraerrors.Newf(400, sentinel.Reason,
+		"内容过长，请精简后重新提交（上限 %d 字符）", maxRunes).
+		WithMetadata(map[string]string{"max": strconv.Itoa(maxRunes)})
+}
+
+func normalizeSupportTicketTitle(raw string, maxRunes int) (string, error) {
 	title := cleanSupportTicketLine(raw)
 	if title == "" {
 		return "", ErrSupportTicketTitleRequired
 	}
-	if utf8.RuneCountInString(title) > SupportTicketTitleMaxRunes {
-		return "", ErrSupportTicketTitleTooLong
+	if utf8.RuneCountInString(title) > maxRunes {
+		return "", supportTicketTooLongError(ErrSupportTicketTitleTooLong, maxRunes)
 	}
 	return title, nil
 }
 
-func normalizeSupportTicketBody(raw string) (string, error) {
+func normalizeSupportTicketBody(raw string, maxRunes int) (string, error) {
 	body := cleanSupportTicketText(raw)
 	if body == "" {
 		return "", ErrSupportTicketBodyRequired
 	}
-	if utf8.RuneCountInString(body) > SupportTicketBodyMaxRunes {
-		return "", ErrSupportTicketBodyTooLong
+	if utf8.RuneCountInString(body) > maxRunes {
+		return "", supportTicketTooLongError(ErrSupportTicketBodyTooLong, maxRunes)
 	}
 	return body, nil
 }

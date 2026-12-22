@@ -77,8 +77,8 @@ describe('ticket reply box', () => {
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
     expect(wrapper.emitted('submit')).toHaveLength(2)
 
-    await wrapper.get('textarea').setValue('字'.repeat(5001))
-    expect(wrapper.get('[data-testid="ticket-reply-counter"]').text()).toContain('"count":5001')
+    await wrapper.get('textarea').setValue('字'.repeat(10001))
+    expect(wrapper.get('[data-testid="ticket-reply-counter"]').text()).toContain('"count":10001')
     expect(wrapper.get('[data-testid="ticket-reply-counter"]').classes()).toContain('text-red-600')
     expect(send.attributes('disabled')).toBeDefined()
 
@@ -90,7 +90,7 @@ describe('ticket reply box', () => {
 
 describe('create ticket dialog', () => {
   const summary = (extra: Partial<SupportTicketUserSummary> = {}): SupportTicketUserSummary => ({
-    unread_count: 0, open_count: 1, max_open: 5, categories: ['账户与充值', '其他'], notice: '工作时间 9–21 点', ...extra,
+    unread_count: 0, open_count: 1, max_open: 5, categories: ['账户与充值', '其他'], notice: '工作时间 9–21 点', banned: false, max_message_chars: 10000, ...extra,
   })
 
   it('needs a category, title and body, then submits trimmed values', async () => {

@@ -486,6 +486,61 @@ func (_u *UserUpdate) AddRpmLimit(v int) *UserUpdate {
 	return _u
 }
 
+// SetSupportTicketBanned sets the "support_ticket_banned" field.
+func (_u *UserUpdate) SetSupportTicketBanned(v bool) *UserUpdate {
+	_u.mutation.SetSupportTicketBanned(v)
+	return _u
+}
+
+// SetNillableSupportTicketBanned sets the "support_ticket_banned" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableSupportTicketBanned(v *bool) *UserUpdate {
+	if v != nil {
+		_u.SetSupportTicketBanned(*v)
+	}
+	return _u
+}
+
+// SetSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field.
+func (_u *UserUpdate) SetSupportTicketTempBannedUntil(v time.Time) *UserUpdate {
+	_u.mutation.SetSupportTicketTempBannedUntil(v)
+	return _u
+}
+
+// SetNillableSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableSupportTicketTempBannedUntil(v *time.Time) *UserUpdate {
+	if v != nil {
+		_u.SetSupportTicketTempBannedUntil(*v)
+	}
+	return _u
+}
+
+// ClearSupportTicketTempBannedUntil clears the value of the "support_ticket_temp_banned_until" field.
+func (_u *UserUpdate) ClearSupportTicketTempBannedUntil() *UserUpdate {
+	_u.mutation.ClearSupportTicketTempBannedUntil()
+	return _u
+}
+
+// SetSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field.
+func (_u *UserUpdate) SetSupportTicketPenaltyStage(v int) *UserUpdate {
+	_u.mutation.ResetSupportTicketPenaltyStage()
+	_u.mutation.SetSupportTicketPenaltyStage(v)
+	return _u
+}
+
+// SetNillableSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableSupportTicketPenaltyStage(v *int) *UserUpdate {
+	if v != nil {
+		_u.SetSupportTicketPenaltyStage(*v)
+	}
+	return _u
+}
+
+// AddSupportTicketPenaltyStage adds value to the "support_ticket_penalty_stage" field.
+func (_u *UserUpdate) AddSupportTicketPenaltyStage(v int) *UserUpdate {
+	_u.mutation.AddSupportTicketPenaltyStage(v)
+	return _u
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_u *UserUpdate) AddAPIKeyIDs(ids ...int64) *UserUpdate {
 	_u.mutation.AddAPIKeyIDs(ids...)
@@ -1172,6 +1227,21 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedRpmLimit(); ok {
 		_spec.AddField(user.FieldRpmLimit, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.SupportTicketBanned(); ok {
+		_spec.SetField(user.FieldSupportTicketBanned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SupportTicketTempBannedUntil(); ok {
+		_spec.SetField(user.FieldSupportTicketTempBannedUntil, field.TypeTime, value)
+	}
+	if _u.mutation.SupportTicketTempBannedUntilCleared() {
+		_spec.ClearField(user.FieldSupportTicketTempBannedUntil, field.TypeTime)
+	}
+	if value, ok := _u.mutation.SupportTicketPenaltyStage(); ok {
+		_spec.SetField(user.FieldSupportTicketPenaltyStage, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedSupportTicketPenaltyStage(); ok {
+		_spec.AddField(user.FieldSupportTicketPenaltyStage, field.TypeInt, value)
 	}
 	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -2235,6 +2305,61 @@ func (_u *UserUpdateOne) AddRpmLimit(v int) *UserUpdateOne {
 	return _u
 }
 
+// SetSupportTicketBanned sets the "support_ticket_banned" field.
+func (_u *UserUpdateOne) SetSupportTicketBanned(v bool) *UserUpdateOne {
+	_u.mutation.SetSupportTicketBanned(v)
+	return _u
+}
+
+// SetNillableSupportTicketBanned sets the "support_ticket_banned" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableSupportTicketBanned(v *bool) *UserUpdateOne {
+	if v != nil {
+		_u.SetSupportTicketBanned(*v)
+	}
+	return _u
+}
+
+// SetSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field.
+func (_u *UserUpdateOne) SetSupportTicketTempBannedUntil(v time.Time) *UserUpdateOne {
+	_u.mutation.SetSupportTicketTempBannedUntil(v)
+	return _u
+}
+
+// SetNillableSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableSupportTicketTempBannedUntil(v *time.Time) *UserUpdateOne {
+	if v != nil {
+		_u.SetSupportTicketTempBannedUntil(*v)
+	}
+	return _u
+}
+
+// ClearSupportTicketTempBannedUntil clears the value of the "support_ticket_temp_banned_until" field.
+func (_u *UserUpdateOne) ClearSupportTicketTempBannedUntil() *UserUpdateOne {
+	_u.mutation.ClearSupportTicketTempBannedUntil()
+	return _u
+}
+
+// SetSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field.
+func (_u *UserUpdateOne) SetSupportTicketPenaltyStage(v int) *UserUpdateOne {
+	_u.mutation.ResetSupportTicketPenaltyStage()
+	_u.mutation.SetSupportTicketPenaltyStage(v)
+	return _u
+}
+
+// SetNillableSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableSupportTicketPenaltyStage(v *int) *UserUpdateOne {
+	if v != nil {
+		_u.SetSupportTicketPenaltyStage(*v)
+	}
+	return _u
+}
+
+// AddSupportTicketPenaltyStage adds value to the "support_ticket_penalty_stage" field.
+func (_u *UserUpdateOne) AddSupportTicketPenaltyStage(v int) *UserUpdateOne {
+	_u.mutation.AddSupportTicketPenaltyStage(v)
+	return _u
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_u *UserUpdateOne) AddAPIKeyIDs(ids ...int64) *UserUpdateOne {
 	_u.mutation.AddAPIKeyIDs(ids...)
@@ -2951,6 +3076,21 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if value, ok := _u.mutation.AddedRpmLimit(); ok {
 		_spec.AddField(user.FieldRpmLimit, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.SupportTicketBanned(); ok {
+		_spec.SetField(user.FieldSupportTicketBanned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SupportTicketTempBannedUntil(); ok {
+		_spec.SetField(user.FieldSupportTicketTempBannedUntil, field.TypeTime, value)
+	}
+	if _u.mutation.SupportTicketTempBannedUntilCleared() {
+		_spec.ClearField(user.FieldSupportTicketTempBannedUntil, field.TypeTime)
+	}
+	if value, ok := _u.mutation.SupportTicketPenaltyStage(); ok {
+		_spec.SetField(user.FieldSupportTicketPenaltyStage, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedSupportTicketPenaltyStage(); ok {
+		_spec.AddField(user.FieldSupportTicketPenaltyStage, field.TypeInt, value)
 	}
 	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{

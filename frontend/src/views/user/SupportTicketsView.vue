@@ -22,12 +22,18 @@
           <button type="button" class="btn btn-secondary" :disabled="loading" :title="t('supportTickets.refresh')" :aria-label="t('supportTickets.refresh')" @click="load">
             <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
           </button>
-          <button type="button" class="btn btn-primary" data-testid="ticket-new" @click="createOpen = true">
+          <button type="button" class="btn btn-primary" data-testid="ticket-new" :disabled="summary?.banned || !!summary?.temp_banned_until" @click="createOpen = true">
             <Icon name="plus" size="md" class="mr-1" />
             {{ t('supportTickets.newTicket') }}
           </button>
         </div>
       </div>
+      <p v-if="summary?.banned" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300" data-testid="ticket-banned">
+        {{ t('supportTickets.bannedNotice') }}
+      </p>
+      <p v-else-if="summary?.temp_banned_until" class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" data-testid="ticket-temp-banned">
+        {{ t('supportTickets.tempBannedNotice', { time: formatDateTimeToMinute(summary.temp_banned_until) }) }}
+      </p>
       <p v-if="summary" class="text-xs text-gray-500 dark:text-gray-400" data-testid="ticket-open-count">
         {{ t('supportTickets.form.openCount', { count: summary.open_count, max: summary.max_open }) }}
       </p>
@@ -105,7 +111,7 @@ import {
   type SupportTicketUserSummary,
 } from '@/api/supportTickets'
 import { useSupportTicketStore } from '@/stores/supportTickets'
-import { formatRelativeTime } from '@/utils/format'
+import { formatDateTimeToMinute, formatRelativeTime } from '@/utils/format'
 
 const { t } = useI18n()
 const router = useRouter()
