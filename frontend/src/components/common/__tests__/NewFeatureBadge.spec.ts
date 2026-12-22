@@ -67,6 +67,8 @@ describe('NewFeatureBadge', () => {
     ['Free UltraFast', NEW_FEATURE_NOTICES.groupFreeUltrafast],
     ['OAuth-only forced Fast / UltraFast', NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly],
     ['force UltraFast', NEW_FEATURE_NOTICES.groupForceUltrafast],
+    ['OpenAI native HTTP routing', NEW_FEATURE_NOTICES.openaiFollowInbound],
+    ['Azure response headers', NEW_FEATURE_NOTICES.openaiAzureResponseHeaders],
     ['passthrough model filter', NEW_FEATURE_NOTICES.passthroughModelFilter],
     ['Vertex multi-region', NEW_FEATURE_NOTICES.vertexMultiRegion],
     ['OpenAI Videos', NEW_FEATURE_NOTICES.openaiVideos],

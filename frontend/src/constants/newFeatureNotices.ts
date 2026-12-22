@@ -93,6 +93,8 @@ export const NEW_FEATURE_NOTICES = {
   channelUltrafastPricing: 'channel-ultrafast-pricing-initial-announcement',
   groupForcedTierOAuthOnly: 'group-forced-tier-oauth-only-initial-announcement',
   groupForceUltrafast: 'group-force-ultrafast-initial-announcement',
+  openaiFollowInbound: 'openai-api-key-follow-inbound-v1',
+  openaiAzureResponseHeaders: 'openai-azure-response-headers-v1',
   passthroughModelFilter: 'openai-passthrough-model-filter-initial-announcement',
   vertexMultiRegion: 'vertex-multi-region-initial-announcement',
   accountEditPlatform: 'account-edit-platform-initial-announcement',

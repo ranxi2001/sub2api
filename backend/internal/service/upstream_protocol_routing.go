@@ -17,7 +17,8 @@ import (
 // responses 计。model 仅按模型分流的账号使用，取 upstreamRoutingModel 的结果。
 // catalog 为上游模型目录给出的该模型支持的协议（见 model_protocol_catalog.go），未知时为 nil。
 //
-// 优先级：
+// OpenAI API Key 的显式模型规则优先，其次按入站协议转发 Chat / Responses。
+// 其他账号和协议沿用以下优先级：
 //  1. 按模型分流的供应商（多模型聚合平台，如 OpenCode、Command Code）：显式
 //     api_protocol 直接生效；否则先得到该模型支持的协议集合（见 modelProtocolSet），
 //     入站协议在集合中时同协议直通，不在时走集合首项（首选协议）。
@@ -32,6 +33,9 @@ import (
 func resolveUpstreamProtocol(account *Account, inbound, model string, catalog []string) string {
 	if override := openAIModelProtocolOverride(account); override != "" {
 		return override
+	}
+	if (inbound == APIProtocolChatCompletions || inbound == APIProtocolResponses) && account.followsOpenAIInboundProtocol() {
+		return inbound
 	}
 	if account.UsesGeminiUpstreamBridge() {
 		return account.resolveGeminiUpstreamProtocol(inbound)

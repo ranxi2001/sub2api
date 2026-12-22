@@ -16,12 +16,13 @@ type bulkOpenAISettings struct {
 	ignoreDefaultServiceTierDowngrade bool
 	endpointCapabilities              bool
 	responsesMode                     bool
+	azureHeaders                      bool
 	capabilitiesIncludeChat           bool
 	forcedResponsesMode               bool
 }
 
 func (s bulkOpenAISettings) any() bool {
-	return s.requestTimezone || s.excelBPS || s.longContextBilling || s.ignoreDefaultServiceTierDowngrade || s.endpointCapabilities || s.responsesMode
+	return s.requestTimezone || s.excelBPS || s.longContextBilling || s.ignoreDefaultServiceTierDowngrade || s.endpointCapabilities || s.responsesMode || s.azureHeaders
 }
 
 func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISettings, error) {
@@ -63,6 +64,13 @@ func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISett
 		}
 		settings.capabilitiesIncludeChat = includeChat
 		input.Credentials[openAIEndpointCapabilitiesCredentialKey] = capabilities
+	}
+
+	if _, exists := input.Extra[openAIAzureResponseHeadersKey]; exists {
+		if err := validateOpenAINativeHTTPOptions(PlatformOpenAI, AccountTypeAPIKey, input.Extra); err != nil {
+			return settings, err
+		}
+		settings.azureHeaders = true
 	}
 
 	if raw, exists := input.Extra[openai_compat.ExtraKeyResponsesMode]; exists {
@@ -240,7 +248,8 @@ func normalizeBulkOpenAIResponsesMode(raw any) (any, bool, error) {
 	switch openai_compat.ResponsesSupportMode(mode) {
 	case openai_compat.ResponsesSupportModeAuto:
 		return nil, false, nil
-	case openai_compat.ResponsesSupportModeForceResponses,
+	case openai_compat.ResponsesSupportModeFollowInbound,
+		openai_compat.ResponsesSupportModeForceResponses,
 		openai_compat.ResponsesSupportModeForceChatCompletions:
 		return mode, true, nil
 	default:
@@ -251,7 +260,7 @@ func normalizeBulkOpenAIResponsesMode(raw any) (any, bool, error) {
 func invalidBulkOpenAIResponsesMode() error {
 	return infraerrors.BadRequest(
 		"OPENAI_RESPONSES_MODE_INVALID",
-		"openai_responses_mode must be auto, force_responses, force_chat_completions, or null",
+		"openai_responses_mode must be auto, follow_inbound, force_responses, force_chat_completions, or null",
 	)
 }
 
@@ -313,9 +322,9 @@ func validateBulkOpenAISettingsTargets(
 			}
 		}
 
-		if settings.endpointCapabilities || settings.responsesMode {
+		if settings.endpointCapabilities || settings.responsesMode || settings.azureHeaders {
 			if account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
-				return 0, invalidBulkOpenAITarget(accountID, "endpoint capabilities and Responses routing require an OpenAI API-key account")
+				return 0, invalidBulkOpenAITarget(accountID, "endpoint capabilities, Responses routing and Azure headers require an OpenAI API-key account")
 			}
 		}
 

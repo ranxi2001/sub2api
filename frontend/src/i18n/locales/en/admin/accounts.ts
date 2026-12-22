@@ -1110,6 +1110,11 @@ export default {
         responsesMode: 'Responses API support',
         responsesModeDesc:
           'Only applies to the OpenAI API Key text forwarding path. Auto follows probe results; force modes override probing.',
+        responsesModeFollowInbound: 'Match inbound protocol',
+        responsesFollowInboundHint: 'Chat and Responses each use their native upstream endpoint. Check that both endpoints and the required tools are supported. Model-specific protocol rules take precedence.',
+        applyAzureHeaders: 'Apply Azure header setting to selected accounts',
+        azureResponseHeaders: 'Forward Azure response headers',
+        azureResponseHeadersDesc: 'Forward only Azure request ID, region, model, offer type, streaming and moderation headers supplied by the upstream. Global exclusions still apply.',
         responsesModeAuto: 'Auto',
         responsesModeForceResponses: 'Force Responses',
         responsesModeForceChatCompletions: 'Force Chat Completions',
@@ -1120,7 +1125,7 @@ export default {
           'Only applies to non-streaming Images responses of OpenAI API Key accounts. When an upstream image item has a url but no b64_json, the gateway downloads the url and fills b64_json with its base64 content (url is kept) for clients built on the official API; the response is returned unchanged if the download fails.',
         endpointCapabilities: 'Endpoint capabilities',
         endpointCapabilitiesDesc:
-          'Used by account routing. The text endpoint follows the Responses API support setting above and is shown as Responses, Chat Completions, or auto mode; Embeddings independently controls /v1/embeddings.',
+          'The text endpoint follows the Responses API support setting above. Embeddings controls /v1/embeddings independently.',
         capabilityResponses: 'Responses',
         capabilityTextAuto: 'Responses / Chat Completions (Auto)',
         capabilityResponsesAuto: 'Responses (auto probe)',

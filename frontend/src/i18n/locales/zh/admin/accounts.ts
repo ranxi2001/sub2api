@@ -1228,6 +1228,11 @@ export default {
         responsesMode: 'Responses API 支持',
         responsesModeDesc:
           '仅对 OpenAI API Key 的文本转发链路生效。自动跟随探测结果，强制模式会覆盖自动探测。',
+        responsesModeFollowInbound: '按入站协议转发',
+        responsesFollowInboundHint: 'Chat 和 Responses 分别调用上游同名接口。请确认上游支持两种接口及所需的工具调用。单独设置的模型协议优先。',
+        applyAzureHeaders: '批量修改 Azure 响应头设置',
+        azureResponseHeaders: '透传 Azure 响应头',
+        azureResponseHeadersDesc: '仅转发上游实际返回的 Azure 请求 ID、区域、模型、计费类型、流式和审核标记。全站禁用的响应头仍会过滤。',
         responsesModeAuto: '自动',
         responsesModeForceResponses: '强制 Responses',
         responsesModeForceChatCompletions: '强制 Chat Completions',
@@ -1237,7 +1242,7 @@ export default {
           '仅对 OpenAI API Key 的 Images 非流式响应生效。上游返回的图片缺少 b64_json 但带 url 时，网关下载该 url 并以 base64 回填 b64_json（url 保留），兼容按官方接口实现的客户端；下载失败则原样返回。',
         endpointCapabilities: '端点能力',
         endpointCapabilitiesDesc:
-          '用于调度筛选。文本端点会跟随上方 Responses API 支持显示为 Responses、Chat Completions 或自动模式；Embeddings 独立控制 /v1/embeddings。',
+          '用于调度筛选。文本端点遵循上方的 Responses API 支持设置。Embeddings 独立控制 /v1/embeddings。',
         capabilityResponses: 'Responses',
         capabilityTextAuto: 'Responses / Chat Completions（自动）',
         capabilityResponsesAuto: 'Responses（自动探测）',
