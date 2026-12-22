@@ -30,33 +30,8 @@
         <span>{{ t('pelicanShowcase.notice') }}</span>
       </p>
 
-      <!-- Toolbar: group filter + the gallery rules + refresh -->
-      <section class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between" :class="groups.length ? '' : 'pt-3 md:pt-4'">
-        <div
-          v-if="groups.length > 1"
-          role="tablist"
-          :aria-label="t('pelicanShowcase.title')"
-          class="flex flex-wrap gap-1 self-start rounded-xl border border-gray-200/60 bg-gray-100 p-0.5 text-xs dark:border-dark-700/60 dark:bg-dark-800"
-        >
-          <button
-            v-for="tab in tabs"
-            :key="tab.key"
-            type="button"
-            role="tab"
-            :aria-selected="activeGroup === tab.key"
-            class="rounded-lg px-3 py-1 transition-colors"
-            :class="activeGroup === tab.key
-              ? 'bg-white font-semibold text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
-              : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
-            :data-testid="`showcase-tab-${tab.key}`"
-            @click="activeGroup = tab.key"
-          >
-            {{ tab.label }}<span v-if="tab.count !== undefined" class="ml-1 tabular-nums opacity-60">{{ tab.count }}</span>
-          </button>
-        </div>
-        <div v-else class="hidden md:block" />
-
-        <div class="flex flex-wrap items-center gap-2 md:justify-end">
+      <PelicanShowcaseGallery :groups="groups" :loading="loading" @refresh="load">
+        <template #tools>
           <template v-if="view?.enabled && groups.length">
             <span class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-600 dark:bg-dark-800 dark:text-gray-300" data-testid="showcase-keep-rule">
               {{ t('pelicanShowcase.keepRule', { count: view.max_items }) }}
@@ -78,84 +53,40 @@
           >
             <Icon name="terminal" size="sm" />{{ t('pelicanShowcase.api.title') }}
           </button>
-          <button
-            type="button"
-            class="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-gray-200"
-            :disabled="loading"
-            :title="t('common.refresh')"
-            :aria-label="t('common.refresh')"
-            @click="load"
-          >
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
-        </div>
-      </section>
-
-      <!-- First load -->
-      <div v-if="loading && !view" class="space-y-6">
-        <div v-for="row in 2" :key="row" class="flex gap-5 overflow-hidden">
-          <div
-            v-for="i in 5"
-            :key="i"
-            class="overflow-hidden rounded-2xl border border-gray-200/80 bg-white/70 dark:border-dark-700/70 dark:bg-dark-800/60"
-            :class="CARD_WIDTH"
-          >
-            <div class="aspect-[4/3] animate-pulse bg-gray-100 dark:bg-dark-900/40" />
-            <div class="space-y-2 p-4">
-              <div class="h-4 w-2/3 animate-pulse rounded bg-gray-200 dark:bg-dark-700" />
-              <div class="h-3 w-1/3 animate-pulse rounded bg-gray-100 dark:bg-dark-700/60" />
+        </template>
+        <template #state>
+          <!-- First load -->
+          <div v-if="loading && !view" class="space-y-6">
+            <div v-for="row in 2" :key="row" class="flex gap-5 overflow-hidden">
+              <div
+                v-for="i in 5"
+                :key="i"
+                class="overflow-hidden rounded-2xl border border-gray-200/80 bg-white/70 dark:border-dark-700/70 dark:bg-dark-800/60"
+                :class="CARD_WIDTH"
+              >
+                <div class="aspect-[4/3] animate-pulse bg-gray-100 dark:bg-dark-900/40" />
+                <div class="space-y-2 p-4">
+                  <div class="h-4 w-2/3 animate-pulse rounded bg-gray-200 dark:bg-dark-700" />
+                  <div class="h-3 w-1/3 animate-pulse rounded bg-gray-100 dark:bg-dark-700/60" />
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <EmptyState
-        v-else-if="view && !view.enabled"
-        :title="t('pelicanShowcase.disabled.title')"
-        :description="t('pelicanShowcase.disabled.description')"
-        data-testid="showcase-disabled"
-      />
-      <EmptyState
-        v-else-if="view && !groups.length"
-        :title="t('pelicanShowcase.empty.title')"
-        :description="t('pelicanShowcase.empty.description')"
-        data-testid="showcase-empty"
-      />
-
-      <!-- One section per showcased group -->
-      <section
-        v-for="group in shownGroups"
-        :key="group.id"
-        class="space-y-4"
-        :data-testid="`showcase-group-${group.id}`"
-      >
-        <header class="flex min-w-0 items-center gap-3">
-          <span
-            class="grid h-9 w-9 flex-shrink-0 place-items-center rounded-xl ring-1 ring-black/5 dark:ring-white/10"
-            :class="platformBadgeLightClass(group.platform)"
-          >
-            <PlatformIcon :platform="group.platform as GroupPlatform" size="sm" />
-          </span>
-          <div class="min-w-0">
-            <h2 class="truncate text-base font-semibold text-gray-900 dark:text-white">{{ group.name }}</h2>
-            <p class="text-xs text-gray-500 dark:text-gray-400">
-              {{ platformLabel(group.platform) }}
-              · {{ t('pelicanShowcase.itemCount', { count: group.items.length }) }}
-              <template v-if="group.items.length">
-                · {{ t('pelicanShowcase.latestAt', { time: formatRelativeTime(group.items[0].generated_at) }) }}
-              </template>
-            </p>
-          </div>
-        </header>
-
-        <div
-          v-if="!group.items.length"
-          class="rounded-2xl border border-dashed border-gray-300 px-4 py-10 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-gray-400"
-        >
-          {{ t('pelicanShowcase.groupEmpty') }}
-        </div>
-        <!-- Items arrive newest first, so the newest card is on the left and older ones continue to the right. -->
-        <PelicanShowcaseRow v-else :label="t('pelicanShowcase.scrollLabel', { group: group.name })">
+          <EmptyState
+            v-else-if="view && !view.enabled"
+            :title="t('pelicanShowcase.disabled.title')"
+            :description="t('pelicanShowcase.disabled.description')"
+            data-testid="showcase-disabled"
+          />
+          <EmptyState
+            v-else-if="view && !groups.length"
+            :title="t('pelicanShowcase.empty.title')"
+            :description="t('pelicanShowcase.empty.description')"
+            data-testid="showcase-empty"
+          />
+        </template>
+        <template #default="{ group }">
           <PelicanShowcaseCard
             v-for="item in group.items"
             :key="item.id"
@@ -163,17 +94,13 @@
             :item="item"
             :group-name="group.name"
             :body="bodies[item.id]"
+            :repeatable="view?.self_test_enabled"
             @visible="requestBody(item.id)"
             @open="openPreview(group, item)"
-          >
-            <template v-if="view?.self_test_enabled" #default>
-              <button type="button" class="w-full rounded-lg py-1 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-900/40" @click="stationTest(group, item)">
-                {{ t('pelicanTests.self.repeat') }}
-              </button>
-            </template>
-          </PelicanShowcaseCard>
-        </PelicanShowcaseRow>
-      </section>
+            @repeat="stationTest(group, item)"
+          />
+        </template>
+      </PelicanShowcaseGallery>
       </div>
     </div>
 
@@ -194,47 +121,8 @@
       close-on-click-outside
       @close="closePreview"
     >
-      <div v-if="preview" class="flex min-h-0 flex-1 flex-col gap-3" data-testid="showcase-preview">
-        <!-- Chips instead of "·" separators, so a wrapped line never starts with a dot on phones. -->
-        <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 text-xs text-gray-500 dark:text-gray-400">
-          <span class="inline-flex items-center rounded-md px-1.5 py-0.5 font-medium" :class="platformBadgeLightClass(preview.group.platform)">
-            {{ preview.group.name }}
-          </span>
-          <span>{{ formatDateTimeToMinute(preview.item.generated_at) }}</span>
-          <span v-if="previewEffort" class="rounded-md bg-gray-100 px-1.5 py-0.5 text-gray-600 dark:bg-dark-700 dark:text-gray-300">
-            {{ previewEffort }}
-          </span>
-          <span class="tabular-nums">{{ pelicanDurationLabel(t, preview.item.latency_ms) }}</span>
-          <div role="group" :aria-label="t('pelicanShowcase.previewSizing')" class="ml-auto flex shrink-0 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-900/60">
-            <button
-              v-for="mode in (['fit', 'actual'] as const)"
-              :key="mode"
-              type="button"
-              class="rounded-md px-2.5 py-1.5 font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500"
-              :class="previewMode === mode ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'"
-              :aria-pressed="previewMode === mode"
-              :data-testid="`showcase-preview-${mode}`"
-              @click="previewMode = mode"
-            >
-              {{ t(mode === 'fit' ? 'pelicanShowcase.fitArtwork' : 'pelicanShowcase.actualSize') }}
-            </button>
-          </div>
-        </div>
-        <div class="min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-gray-100 dark:border-dark-700 dark:bg-dark-900" data-testid="showcase-preview-stage">
-          <PelicanArtworkPreview
-            v-if="previewBody?.status === 'ready'"
-            :html="previewBody.html"
-            :mode="previewMode"
-            :title="previewTitle"
-          />
-          <div v-else class="flex h-full items-center justify-center p-6 text-sm text-gray-500">
-            <span v-if="!previewBody || previewBody.status === 'loading'" class="animate-pulse">{{ t('pelicanShowcase.itemLoading') }}</span>
-            <span v-else-if="previewBody.status === 'invalid'">{{ t('pelicanShowcase.invalidHtml') }}</span>
-            <span v-else class="text-red-500">{{ t('pelicanShowcase.itemLoadError') }}</span>
-          </div>
-        </div>
-        <p class="shrink-0 text-xs text-gray-400 dark:text-gray-500">{{ t('pelicanShowcase.sandboxNote') }}</p>
-      </div>
+      <PelicanShowcasePreview v-if="preview" :item="preview.item" :group-name="preview.group.name"
+        :platform="preview.group.platform" :body="bodies[preview.item.id]" :title="previewTitle" />
       <template #footer>
         <div class="flex w-full items-center justify-between gap-3">
           <button
@@ -267,7 +155,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SelfSource } from '@/api/pelicanSelf'
 import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
@@ -277,17 +165,12 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
-import PelicanArtworkPreview from '@/components/user/pelican/PelicanArtworkPreview.vue'
 import PelicanShowcaseApiDialog from '@/components/user/pelican/PelicanShowcaseApiDialog.vue'
 import PelicanShowcaseCard from '@/components/user/pelican/PelicanShowcaseCard.vue'
-import PelicanShowcaseRow from '@/components/user/pelican/PelicanShowcaseRow.vue'
-import {
-  pelicanDurationLabel,
-  pelicanEffortLabel,
-  type PelicanBody,
-} from '@/components/user/pelican/pelicanShowcaseFormat'
+import PelicanShowcaseGallery from '@/components/user/pelican/PelicanShowcaseGallery.vue'
+import PelicanShowcasePreview from '@/components/user/pelican/PelicanShowcasePreview.vue'
+import { CARD_WIDTH, type PelicanBody } from '@/components/user/pelican/pelicanShowcaseFormat'
 import {
   getShowcase,
   getShowcaseItem,
@@ -298,17 +181,10 @@ import {
 } from '@/api/pelicanShowcase'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
-import type { GroupPlatform } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import { formatDateTimeToMinute, formatRelativeTime } from '@/utils/format'
 import { extractPelicanHtml } from '@/utils/pelicanHtml'
-import { platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 
 const MAX_CONCURRENT_BODIES = 4
-// Use 70% of the former width at every breakpoint; artwork keeps its 4:3 ratio.
-const CARD_WIDTH = 'w-[59.5%] shrink-0 sm:w-[calc((100%-1.25rem)/2*0.7)] lg:w-[calc((100%-2.5rem)/3*0.7)] 2xl:w-[calc((100%-3.75rem)/4*0.7)]'
-
-type TabKey = number | 'all'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -338,10 +214,8 @@ function submitted() {
 }
 
 const loading = ref(false)
-const activeGroup = ref<TabKey>('all')
 const bodies = reactive<Record<number, PelicanBody>>({})
 const preview = ref<{ group: PelicanShowcaseGroup; item: PelicanShowcaseItem } | null>(null)
-const previewMode = ref<'fit' | 'actual'>('fit')
 const confirmingRemove = ref(false)
 const removing = ref(false)
 const showApiDialog = ref(false)
@@ -353,25 +227,11 @@ let bodiesInFlight = 0
 
 const groups = computed(() => (view.value?.enabled ? view.value.groups : []))
 const apiItemId = computed(() => groups.value.find((group) => group.items.length)?.items[0]?.id)
-const tabs = computed(() => [
-  { key: 'all' as TabKey, label: t('pelicanShowcase.allGroups'), count: undefined as number | undefined },
-  ...groups.value.map((group) => ({ key: group.id as TabKey, label: group.name, count: group.items.length })),
-])
-const shownGroups = computed(() =>
-  activeGroup.value === 'all' ? groups.value : groups.value.filter((group) => group.id === activeGroup.value)
-)
-const previewBody = computed(() => (preview.value ? bodies[preview.value.item.id] : undefined))
 const previewTitle = computed(() =>
   preview.value
     ? t('pelicanShowcase.previewTitle', { group: preview.value.group.name, model: preview.value.item.model_id || '—' })
     : ''
 )
-const previewEffort = computed(() => (preview.value ? pelicanEffortLabel(t, preview.value.item.reasoning_effort) : ''))
-
-// A removed group must not leave the filter pointing at nothing.
-watch(groups, (list) => {
-  if (activeGroup.value !== 'all' && !list.some((group) => group.id === activeGroup.value)) activeGroup.value = 'all'
-})
 
 function requestBody(id: number) {
   if (bodies[id]) return
@@ -431,7 +291,6 @@ async function load() {
 }
 
 function openPreview(group: PelicanShowcaseGroup, item: PelicanShowcaseItem) {
-  previewMode.value = 'fit'
   preview.value = { group, item }
   requestBody(item.id)
 }

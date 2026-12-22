@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ func TestPelicanSelfClosedUntilEnabled(t *testing.T) {
 	ctx := context.Background()
 	repo := &showcaseRuntimeSettingRepo{values: map[string]string{SettingKeyPelicanShowcaseEnabled: "true"}}
 	settings := &SettingService{settingRepo: repo}
-	s := ProvidePelicanShowcaseService(nil, settings, nil, nil, nil, nil, nil).SelfTests
+	s := ProvidePelicanShowcaseService(nil, settings, nil, nil, nil, nil).SelfTests
 	cfg, err := s.Settings(ctx)
 	require.NoError(t, err)
 	require.False(t, cfg.Enabled)
@@ -126,10 +127,53 @@ data: {"type":"message_stop"}`},
 	}
 }
 
+func TestPelicanSelfLongStream(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := &pelicanSelfStream{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+	metadata := `data: {"type":"response.reasoning.delta","delta":"` + strings.Repeat("x", 4096) + "\"}\r\n\r\n"
+	for range 1536 {
+		_, err := io.WriteString(w, metadata)
+		require.NoError(t, err)
+	}
+	raw := `data: {"type":"response.output_text.delta","delta":"<svg>鹈鹕</svg>"}` +
+		"\r\n\r\n" + `data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"duplicate"}]}]}}`
+	for _, b := range []byte(raw) {
+		_, err := w.Write([]byte{b})
+		require.NoError(t, err)
+	}
+	body, code := w.result()
+	require.NoError(t, ctx.Err())
+	require.Empty(t, code)
+	require.Equal(t, "<svg>鹈鹕</svg>", body)
+	require.Zero(t, w.Body.Len())
+
+	// A large transport is fine, a large work is not.
+	w = &pelicanSelfStream{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+	_, err := w.WriteString(`data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"` + strings.Repeat("x", (2<<20)+1) + "\"}}\n")
+	require.ErrorIs(t, err, io.ErrShortWrite)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	body, code = w.result()
+	require.Empty(t, body)
+	require.Equal(t, "too_large", code)
+
+	w = &pelicanSelfStream{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+	_, err = w.Write(make([]byte, (16<<20)+1))
+	require.ErrorIs(t, err, io.ErrShortWrite)
+	require.Empty(t, w.line)
+	require.Equal(t, "event_too_large", w.failure)
+}
+
 func TestPelicanSelfRejectsPartialAndNonArtwork(t *testing.T) {
+	pelicanSelfOutput := func(raw string) (string, string) {
+		w := &pelicanSelfStream{ResponseRecorder: httptest.NewRecorder(), cancel: func() {}}
+		_, err := w.WriteString(raw)
+		require.NoError(t, err)
+		return w.result()
+	}
 	partial := `data: {"type":"response.output_text.delta","delta":"<svg>"}` + "\n"
 	for _, raw := range []string{
-		partial, partial + `data: {"type":"response.incomplete"}`,
+		partial, partial + `data: {"type":"response.incomplete"}` + "\n",
 		partial + `data: {"type":"response.completed","response":{"status":"failed"}}`,
 		`data: {"type":"response.completed"}`,
 		`data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}`,

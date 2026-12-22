@@ -105,7 +105,17 @@ func (r *pelicanSelfTestRepository) List(ctx context.Context, cfg service.Pelica
 		where += ` AND NOT t.personal AND t.status='success' AND t.removed_at IS NULL AND g.deleted_at IS NULL AND g.status='active' AND t.group_id=ANY($8) `
 		args = append(args, pq.Array(cfg.GroupIDs))
 	}
-	rows, err := r.db.QueryContext(ctx, selectCols+from+where+` ORDER BY t.created_at DESC,t.id DESC LIMIT $6 OFFSET $7`, args...)
+	query := selectCols + from + where + ` ORDER BY t.created_at DESC,t.id DESC LIMIT $6 OFFSET $7`
+	grouped := !q.Admin && q.ID == 0 && q.Grouped
+	if grouped {
+		// Rank before paging so a busy group cannot displace a quieter group.
+		query = `SELECT * FROM (` + selectCols + `,g.platform,count(*) OVER (PARTITION BY t.group_id),
+ row_number() OVER (PARTITION BY t.group_id ORDER BY coalesce(t.finished_at,t.created_at) DESC,t.id DESC) AS rn` +
+			from + where + ` AND ($9::bigint=0 OR t.group_id=$9)
+ ) ranked WHERE rn > $7::bigint AND rn <= $7::bigint + $6::bigint ORDER BY group_id, rn`
+		args = append(args, q.GroupID)
+	}
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +131,10 @@ func (r *pelicanSelfTestRepository) List(ctx context.Context, cfg service.Pelica
 			if q.Admin {
 				dst = append(dst, &d.UserID, &d.RequestID)
 			}
+		}
+		if grouped {
+			var rank int
+			dst = append(dst, &x.Platform, &x.GroupCount, &rank)
 		}
 		if err := rows.Scan(dst...); err != nil {
 			return nil, err
@@ -141,7 +155,7 @@ func (r *pelicanSelfTestRepository) Source(ctx context.Context, cfg service.Peli
    WHERE id=$1 AND max_tokens IS NOT NULL`, id).Scan(&raw, &limit)
 	case "mine":
 		err = r.db.QueryRowContext(ctx, `SELECT question_config,max_tokens FROM pelican_self_tests
-   WHERE id=$1 AND user_id=$2 AND personal AND status='success' AND removed_at IS NULL
+   WHERE id=$1 AND user_id=$2 AND status='success' AND removed_at IS NULL
    AND ($3::timestamptz IS NULL OR created_at >= $3)`, id, uid, nullableTime(cfg.Since)).Scan(&raw, &limit)
 	default:
 		err = r.db.QueryRowContext(ctx, `SELECT t.question_config,t.max_tokens FROM pelican_self_tests t JOIN groups g ON t.group_id=g.id
@@ -160,6 +174,24 @@ func (r *pelicanSelfTestRepository) Source(ctx context.Context, cfg service.Peli
 		return nil, 0, service.ErrPelicanSelfSource
 	}
 	return &question, limit, nil
+}
+
+func (r *pelicanSelfTestRepository) SetVisibility(ctx context.Context, cfg service.PelicanSelfSettings, uid, id int64, public bool) error {
+	// The existing personal flag is the privacy boundary for listing, details and repeats.
+	result, err := r.db.ExecContext(ctx, `UPDATE pelican_self_tests SET personal=NOT $3
+ WHERE id=$1 AND user_id=$2 AND status='success' AND removed_at IS NULL
+ AND ($4::timestamptz IS NULL OR created_at >= $4)
+ AND (NOT $3 OR (group_id=ANY($5) AND EXISTS (
+  SELECT 1 FROM groups g WHERE g.id=pelican_self_tests.group_id AND g.status='active' AND g.deleted_at IS NULL
+ )))`, id, uid, public, nullableTime(cfg.Since), pq.Array(cfg.GroupIDs))
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return service.ErrPelicanShowcaseItemNotFound
+	}
+	return err
 }
 
 func (r *pelicanSelfTestRepository) Remove(ctx context.Context, id int64) error {

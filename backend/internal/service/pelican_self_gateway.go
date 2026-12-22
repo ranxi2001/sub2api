@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -134,11 +135,11 @@ func (s *PelicanSelfTestService) run(router http.Handler, ip string, key *APIKey
 	req.Header.Set("User-Agent", "Sub2API-Pelican-Self-Test")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	w := &pelicanRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+	w := &pelicanSelfStream{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
 	router.ServeHTTP(w, req)
 	switch {
-	case w.overflow:
-		code = "too_large"
+	case w.failure != "":
+		code = w.failure
 	case ctx.Err() != nil:
 		code = "timeout"
 	case w.Code == http.StatusTooManyRequests:
@@ -150,62 +151,119 @@ func (s *PelicanSelfTestService) run(router http.Handler, ip string, key *APIKey
 	case w.Code < 200 || w.Code >= 300:
 		code = "gateway"
 	default:
-		body, code = pelicanSelfOutput(w.Body.String())
+		body, code = w.result()
 	}
 }
 
-// Require a terminal event. Partial output, thinking, diagnostics and upstream
-// metadata must never be published, even when a partial answer contains SVG.
-func pelicanSelfOutput(raw string) (string, string) {
-	var text strings.Builder
-	complete := false
-	for line := range strings.SplitSeq(raw, "\n") {
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		e := gjson.Parse(strings.TrimSpace(line[5:]))
-		switch e.Get("type").String() {
-		case "error", "response.failed", "response.incomplete":
-			return "", "incomplete"
-		case "response.output_text.delta":
-			_, _ = text.WriteString(e.Get("delta").String())
-		case "response.completed":
-			if status := e.Get("response.status").String(); status != "" && status != "completed" {
-				return "", "incomplete"
+// Only self tests receive raw gateway SSE. Keep one partial line and the artwork,
+// not the entire sequence of metadata, reasoning, and repeated snapshots.
+type pelicanSelfStream struct {
+	*httptest.ResponseRecorder
+	cancel   context.CancelFunc
+	line     []byte
+	text     strings.Builder
+	complete bool
+	failure  string
+}
+
+func (w *pelicanSelfStream) WriteString(s string) (int, error) { return w.Write([]byte(s)) }
+
+func (w *pelicanSelfStream) Write(p []byte) (int, error) {
+	n := len(p)
+	if w.Code < 200 || w.Code >= 300 {
+		// Retain only enough of a gateway error to classify a balance rejection.
+		_, _ = w.Body.Write(p[:min(n, (64<<10)-w.Body.Len())])
+		return n, nil
+	}
+	for len(p) > 0 {
+		part, rest, newline := bytes.Cut(p, []byte{'\n'})
+		// Bound a single unterminated data line, including JSON-escaped artwork.
+		if len(w.line)+len(part) > 16<<20 {
+			w.failure = "event_too_large"
+		} else if !newline {
+			w.line = append(w.line, part...)
+			break
+		} else {
+			if len(w.line) != 0 {
+				part = append(w.line, part...)
+				w.line = w.line[:0]
 			}
-			complete = true
-			if text.Len() == 0 {
-				for _, part := range e.Get("response.output").Array() {
-					if part.Get("type").String() != "message" {
-						continue
-					}
-					for _, c := range part.Get("content").Array() {
-						if c.Get("type").String() == "output_text" {
-							_, _ = text.WriteString(c.Get("text").String())
-						}
+			w.consume(part)
+		}
+		// A failed terminal event can still be followed by usage data for the gateway.
+		if w.failure == "incomplete" {
+			return n, nil
+		}
+		if w.failure != "" {
+			w.cancel()
+			return n - len(p), io.ErrShortWrite
+		}
+		p = rest
+	}
+	return n, nil
+}
+
+func (w *pelicanSelfStream) add(s string) {
+	if w.text.Len()+len(s) > 2<<20 {
+		w.failure = "too_large"
+		return
+	}
+	_, _ = w.text.WriteString(s)
+}
+
+func (w *pelicanSelfStream) consume(line []byte) {
+	raw, ok := bytes.CutPrefix(line, []byte("data:"))
+	if !ok || w.failure != "" {
+		return
+	}
+	raw = bytes.TrimSpace(raw)
+	switch gjson.GetBytes(raw, "type").String() {
+	case "error", "response.failed", "response.incomplete":
+		w.failure = "incomplete"
+	case "response.output_text.delta":
+		w.add(gjson.GetBytes(raw, "delta").String())
+	case "response.completed":
+		if status := gjson.GetBytes(raw, "response.status").String(); status != "" && status != "completed" {
+			w.failure = "incomplete"
+			return
+		}
+		w.complete = true
+		if w.text.Len() == 0 {
+			for _, part := range gjson.GetBytes(raw, "response.output").Array() {
+				if part.Get("type").String() != "message" {
+					continue
+				}
+				for _, c := range part.Get("content").Array() {
+					if c.Get("type").String() == "output_text" {
+						w.add(c.Get("text").String())
 					}
 				}
 			}
-		case "content_block_delta":
-			if e.Get("delta.type").String() == "text_delta" {
-				_, _ = text.WriteString(e.Get("delta.text").String())
-			}
-		case "message_delta":
-			if stop := e.Get("delta.stop_reason").String(); stop != "" && stop != "end_turn" && stop != "stop_sequence" {
-				return "", "incomplete"
-			}
-		case "message_stop":
-			complete = true
 		}
+	case "content_block_delta":
+		if gjson.GetBytes(raw, "delta.type").String() == "text_delta" {
+			w.add(gjson.GetBytes(raw, "delta.text").String())
+		}
+	case "message_delta":
+		if stop := gjson.GetBytes(raw, "delta.stop_reason").String(); stop != "" && stop != "end_turn" && stop != "stop_sequence" {
+			w.failure = "incomplete"
+		}
+	case "message_stop":
+		w.complete = true
 	}
-	if !complete {
+}
+
+func (w *pelicanSelfStream) result() (string, string) {
+	w.consume(w.line)
+	w.line = nil
+	if w.failure != "" {
+		return "", w.failure
+	}
+	if !w.complete {
 		return "", "incomplete"
 	}
-	if text.Len() > 2<<20 {
-		return "", "too_large"
-	}
-	if !pelicanHTMLPattern.MatchString(text.String()) {
+	if !pelicanHTMLPattern.MatchString(w.text.String()) {
 		return "", "no_artwork"
 	}
-	return text.String(), ""
+	return w.text.String(), ""
 }

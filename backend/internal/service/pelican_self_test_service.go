@@ -39,6 +39,7 @@ type PelicanSelfInput struct {
 	GroupID        int64   `json:"group_id"`
 	Prompt         *string `json:"prompt,omitempty"`
 	PersonalRandom bool    `json:"personal_random,omitempty"`
+	Public         bool    `json:"public"`
 	ModelID        string  `json:"model_id"`
 	Effort         string  `json:"reasoning_effort"`
 	Count          int     `json:"count"`
@@ -67,6 +68,8 @@ type PelicanSelfQuery struct {
 	UserID                 int64
 	Admin                  bool
 	ID                     int64
+	Grouped                bool
+	GroupID                int64
 	Group, Model, Question string
 	Offset, Limit          int
 }
@@ -74,9 +77,11 @@ type PelicanSelfQuery struct {
 // The anonymous list and detail never select billing, identity or diagnostic fields.
 type PelicanSelfWork struct {
 	PelicanShowcaseItem
-	GroupName string              `json:"group_name"`
-	Question  string              `json:"question"`
-	Private   *PelicanSelfDetails `json:"private,omitempty"`
+	Platform   string              `json:"platform,omitempty"`
+	GroupCount int                 `json:"group_count,omitempty"`
+	GroupName  string              `json:"group_name"`
+	Question   string              `json:"question"`
+	Private    *PelicanSelfDetails `json:"private,omitempty"`
 }
 
 type PelicanSelfDetails struct {
@@ -99,6 +104,7 @@ type PelicanSelfTestRepository interface {
 	List(context.Context, PelicanSelfSettings, PelicanSelfQuery) ([]PelicanSelfWork, error)
 	Source(context.Context, PelicanSelfSettings, string, int64, int64) (*PelicanTestConfig, int, error)
 	Remove(context.Context, int64) error
+	SetVisibility(context.Context, PelicanSelfSettings, int64, int64, bool) error
 	Cleanup(context.Context, time.Time) error
 }
 
@@ -106,15 +112,14 @@ type PelicanSelfTestService struct {
 	repo     PelicanSelfTestRepository
 	settings *SettingService
 	gallery  *PelicanShowcaseService
-	bank     *AccountTestService
 	keys     *APIKeyService
 	gateway  *GatewayService
 	billing  *BillingService
 }
 
-func ProvidePelicanShowcaseService(repo PelicanShowcaseRepository, settings *SettingService, samples PelicanSelfTestRepository, bank *AccountTestService, keys *APIKeyService, gateway *GatewayService, billing *BillingService) *PelicanShowcaseService {
+func ProvidePelicanShowcaseService(repo PelicanShowcaseRepository, settings *SettingService, samples PelicanSelfTestRepository, keys *APIKeyService, gateway *GatewayService, billing *BillingService) *PelicanShowcaseService {
 	gallery := NewPelicanShowcaseService(repo, settings)
-	gallery.SelfTests = &PelicanSelfTestService{samples, settings, gallery, bank, keys, gateway, billing}
+	gallery.SelfTests = &PelicanSelfTestService{samples, settings, gallery, keys, gateway, billing}
 	return gallery
 }
 
@@ -268,8 +273,16 @@ func (s *PelicanSelfTestService) Remove(ctx context.Context, id int64) error {
 	return s.repo.Remove(ctx, id)
 }
 
+func (s *PelicanSelfTestService) SetVisibility(ctx context.Context, uid, id int64, public bool) error {
+	cfg, err := s.runtime(ctx, false)
+	if err != nil {
+		return err
+	}
+	return s.repo.SetVisibility(ctx, cfg, uid, id, public)
+}
+
 func pelicanQuestionName(cfg *PelicanTestConfig) string {
-	// Custom prompts from station plans are private; only name the shared bank questions.
+	// Only show a short title, never the full station plan or stored instructions.
 	if cfg.PelicanQuestion == nil {
 		return "—"
 	}
@@ -329,7 +342,7 @@ func (s *PelicanSelfTestService) prepare(ctx context.Context, uid int64, in Peli
 			return nil, nil, errPelicanAccess
 		}
 	}
-	batch := &PelicanSelfBatch{UserID: uid, PelicanSelfInput: in}
+	batch := &PelicanSelfBatch{UserID: uid, PelicanSelfInput: in, Personal: !in.Public}
 	if g.Platform == PlatformAnthropic {
 		batch.MaxTokens = pelicanClaudeMaxTokens
 	}
@@ -337,7 +350,6 @@ func (s *PelicanSelfTestService) prepare(ctx context.Context, uid int64, in Peli
 		if in.SourceID != 0 || in.SourceKind != "" || (in.Prompt != nil && in.PersonalRandom) {
 			return nil, nil, errPelicanParameters
 		}
-		batch.Personal = true
 		batch.Question, err = s.personalQuestion(ctx, uid, in.Prompt)
 		if err != nil {
 			return nil, nil, err
@@ -365,7 +377,6 @@ func (s *PelicanSelfTestService) prepare(ctx context.Context, uid int64, in Peli
 	if question.ReasoningEffort != in.Effort || batch.MaxTokens != limit {
 		return nil, nil, errPelicanParameters
 	}
-	batch.Personal = in.SourceKind == "mine"
 	batch.Question = question
 	batch.Name = pelicanQuestionName(question)
 	return g, batch, nil
@@ -405,10 +416,8 @@ func (s *PelicanSelfTestService) Start(ctx context.Context, uid int64, in Pelica
 		return nil, err
 	}
 	if b.Question == nil {
-		b.Question, err = s.bank.NewPelicanQuestion(ctx)
-		if err != nil {
-			return nil, err
-		}
+		// Quotes may omit a question. Starting a paid test requires an explicit source.
+		return nil, errPelicanParameters
 	}
 	b.Name = pelicanQuestionName(b.Question)
 	b.Question.ReasoningEffort = in.Effort

@@ -236,6 +236,7 @@ func RegisterUserRoutes(
 			self.GET("/items/:id", h.PelicanShowcase.SelfList)
 			self.GET("/mine", h.PelicanShowcase.SelfMine)
 			self.GET("/mine/:id", h.PelicanShowcase.SelfMine)
+			self.PUT("/mine/:id/visibility", panelRateLimiter.Heavy(), h.PelicanShowcase.SelfVisibility)
 		}
 
 		// V2 passive views require feature on + mode=v2.

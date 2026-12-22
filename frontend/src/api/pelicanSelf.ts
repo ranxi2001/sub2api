@@ -17,6 +17,7 @@ export interface PersonalBank { revision: number; questions: string[] }
 export type SelfScope = 'user' | 'mine' | 'admin'
 export interface SelfWork extends PelicanShowcaseItem {
   group_name: string
+  platform?: string
   question: string
   private?: {
     status: 'running' | 'success' | 'failed'
@@ -30,6 +31,10 @@ export interface SelfWork extends PelicanShowcaseItem {
     request_id?: string
   }
 }
+export interface GroupedSelfWork extends SelfWork {
+  platform: string
+  group_count: number
+}
 export interface SelfSource {
   kind: 'station' | 'user' | 'mine'
   group: string
@@ -39,6 +44,7 @@ export interface SelfInput {
   group_id: number
   prompt?: string
   personal_random?: boolean
+  public?: boolean
   model_id: string
   reasoning_effort: string
   count: number
@@ -48,6 +54,7 @@ export interface SelfInput {
 export interface SelfQuote { estimated: number | null; max_tokens: number; question?: string }
 
 const base = '/pelican-showcase/self-tests'
+export const SELF_PAGE_SIZE = 5
 const admin = '/admin' + base
 const scopePath = (scope: SelfScope) => scope === 'admin' ? admin : scope === 'mine' ? base + '/mine' : base
 
@@ -75,6 +82,13 @@ export const pelicanSelf = {
   },
   async list(scope: SelfScope, params: { page: number; group: string; model: string; question: string }) {
     return (await apiClient.get<{ items: SelfWork[]; has_more: boolean }>(scopePath(scope), { params: { ...params, page_size: 12 } })).data
+  },
+  async grouped(scope: 'user' | 'mine', groupId?: number, page = 1) {
+    const params = { grouped: true, group_id: groupId, page, page_size: SELF_PAGE_SIZE }
+    return (await apiClient.get<{ items: GroupedSelfWork[] }>(scopePath(scope), { params })).data.items
+  },
+  async setPublic(id: number, value: boolean) {
+    await apiClient.put(base + '/mine/' + id + '/visibility', { public: value })
   },
   async item(scope: SelfScope, id: number) {
     return (await apiClient.get<SelfWork>((scope === 'user' ? base + '/items' : scopePath(scope)) + '/' + id)).data
