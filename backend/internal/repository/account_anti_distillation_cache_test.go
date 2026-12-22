@@ -31,7 +31,8 @@ func TestAccountAntiDistillationCacheIsolationThresholdAndCoexistence(t *testing
 	cache, server := newAccountAntiDistillationTestCache(t)
 	ctx := context.Background()
 	scopeA, scopeB := accountProtectionScope(41), accountProtectionScope(42)
-	groupCache := NewGroupAntiDistillationCache(cache.rdb).(*groupAntiDistillationCache)
+	groupCache, ok := NewGroupAntiDistillationCache(cache.rdb).(*groupAntiDistillationCache)
+	require.True(t, ok)
 	groupScope := service.GroupAntiDistillationScope{UserID: 7, GroupID: 41, Model: "requested-model"}
 
 	t.Run("account scopes and group scope are isolated", func(t *testing.T) {

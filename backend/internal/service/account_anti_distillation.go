@@ -127,7 +127,6 @@ func (s *AccountAntiDistillationService) GetConfig(ctx context.Context, id int64
 	return cfg, nil
 }
 
-
 func (s *AccountAntiDistillationService) getConfig(ctx context.Context, id int64) (*AccountAntiDistillationConfig, error) {
 	if s == nil || s.settings == nil {
 		return nil, infraerrors.ServiceUnavailable("ACCOUNT_PROTECTION_UNAVAILABLE", "账号保护暂时不可用")

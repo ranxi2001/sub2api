@@ -15,7 +15,9 @@ type accountProtectionAccounts struct {
 
 func (r *accountProtectionAccounts) GetByID(_ context.Context, id int64) (*Account, error) {
 	account := r.accounts[id]
-	if account == nil { return nil, ErrAccountNotFound }
+	if account == nil {
+		return nil, ErrAccountNotFound
+	}
 	return account, nil
 }
 
@@ -29,7 +31,7 @@ type accountProtectionObservation struct {
 
 type accountProtectionCacheFake struct {
 	observations []accountProtectionObservation
-	remaining map[AccountAntiDistillationScope]time.Duration
+	remaining    map[AccountAntiDistillationScope]time.Duration
 }
 
 func (f *accountProtectionCacheFake) PauseRemaining(_ context.Context, scope AccountAntiDistillationScope) (time.Duration, error) {
@@ -72,7 +74,9 @@ func TestAccountAntiDistillationPauseEligibilityIsAccountScoped(t *testing.T) {
 	ctx = WithGroupAntiDistillationModel(ctx, "requested-model")
 	ctx = WithAccountAntiDistillationPauseCheck(ctx, func(_ context.Context, accountID int64, model string) (time.Duration, error) {
 		require.Equal(t, "requested-model", model)
-		if paused[accountID] { return time.Minute, nil }
+		if paused[accountID] {
+			return time.Minute, nil
+		}
 		return 0, nil
 	})
 	tests := []struct {

@@ -224,7 +224,7 @@ type CreateAccountRequest struct {
 
 // UpdateAccountRequest 更新账号请求
 type UpdateAccountRequest struct {
-	StreamOnly         *bool          `json:"stream_only"`
+	StreamOnly         *bool           `json:"stream_only"`
 	Name               *string         `json:"name"`
 	Notes              *string         `json:"notes"`
 	Credentials        *map[string]any `json:"credentials"`

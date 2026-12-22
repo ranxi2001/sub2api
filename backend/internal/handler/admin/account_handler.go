@@ -170,7 +170,7 @@ type CreateAccountRequest struct {
 // UpdateAccountRequest represents update account request
 // 使用指针类型来区分"未提供"和"设置为0"
 type UpdateAccountRequest struct {
-	StreamOnly          *bool          `json:"stream_only"`
+	StreamOnly         *bool                           `json:"stream_only"`
 	UpstreamGroupGuard *service.UpstreamGroupSyncGuard `json:"upstream_group_guard"`
 
 	Platform            string         `json:"platform"`
@@ -1351,7 +1351,7 @@ func (h *AccountHandler) Update(c *gin.Context) {
 	skipCheck := req.ConfirmMixedChannelRisk != nil && *req.ConfirmMixedChannelRisk
 
 	account, err := h.adminService.UpdateAccount(c.Request.Context(), accountID, &service.UpdateAccountInput{
-		StreamOnly:          req.StreamOnly,
+		StreamOnly:            req.StreamOnly,
 		UpstreamGroupGuard:    req.UpstreamGroupGuard,
 		Platform:              req.Platform,
 		Name:                  req.Name,

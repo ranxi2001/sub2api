@@ -10,33 +10,33 @@ import (
 type OpenAIGatewayDependencies struct {
 	GroupProtection   *GroupAntiDistillationService
 	AccountProtection *AccountAntiDistillationService
-	TimezoneProber   ProxyExitInfoProber
-	RegionalMetering *RegionalMetering
-	Accounts         AccountRepository
-	Proxies          ProxyRepository
-	UsageLogs        UsageLogRepository
-	UsageBilling     UsageBillingRepository
-	Users            UserRepository
-	Subscriptions    UserSubscriptionRepository
-	GroupRates       UserGroupRateRepository
-	Cache            GatewayCache
-	Config           *config.Config
-	Scheduler        *SchedulerSnapshotService
-	Concurrency      *ConcurrencyService
-	Billing          *BillingService
-	RateLimit        *RateLimitService
-	BillingCache     *BillingCacheService
-	Upstream         HTTPUpstream
-	Deferred         *DeferredService
-	OpenAITokens     *OpenAITokenProvider
-	GrokTokens       *GrokTokenProvider
-	Pricing          *ModelPricingResolver
-	Channels         *ChannelService
-	BalanceNotify    *BalanceNotifyService
-	Settings         *SettingService
-	Quotas           UserPlatformQuotaRepository
-	RPMCache         RPMCache
-	Harvest          *CodexHarvestService
+	TimezoneProber    ProxyExitInfoProber
+	RegionalMetering  *RegionalMetering
+	Accounts          AccountRepository
+	Proxies           ProxyRepository
+	UsageLogs         UsageLogRepository
+	UsageBilling      UsageBillingRepository
+	Users             UserRepository
+	Subscriptions     UserSubscriptionRepository
+	GroupRates        UserGroupRateRepository
+	Cache             GatewayCache
+	Config            *config.Config
+	Scheduler         *SchedulerSnapshotService
+	Concurrency       *ConcurrencyService
+	Billing           *BillingService
+	RateLimit         *RateLimitService
+	BillingCache      *BillingCacheService
+	Upstream          HTTPUpstream
+	Deferred          *DeferredService
+	OpenAITokens      *OpenAITokenProvider
+	GrokTokens        *GrokTokenProvider
+	Pricing           *ModelPricingResolver
+	Channels          *ChannelService
+	BalanceNotify     *BalanceNotifyService
+	Settings          *SettingService
+	Quotas            UserPlatformQuotaRepository
+	RPMCache          RPMCache
+	Harvest           *CodexHarvestService
 
 	SafetyPromptStore *SafetyPromptStore
 }
