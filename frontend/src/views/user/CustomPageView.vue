@@ -28,7 +28,7 @@
         </div>
 
         <AppAuthorization v-else-if="menuItem.url?.startsWith('oauth:') && authStore.user"
-          :key="`${menuItem.url}:${authStore.user.id}`" :client="menuItem.url.slice(6)" />
+          :key="`${menuItemId}:${menuItem.url}:${authStore.user.id}`" :client="menuItem.url.slice(6)" />
         <!-- Markdown mode with TOC -->
         <div v-else-if="isMarkdownMode" class="flex h-full overflow-hidden">
           <!-- TOC Sidebar -->

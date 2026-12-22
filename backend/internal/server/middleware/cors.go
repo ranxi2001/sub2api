@@ -3,6 +3,7 @@ package middleware
 import (
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,7 +54,7 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 	}
 	allowHeaders := []string{
 		"Content-Type", "Content-Length", "Accept-Encoding", "X-CSRF-Token", "Authorization",
-		"accept", "origin", "Cache-Control", "X-Requested-With", "X-API-Key", "X-Admin-UI-Request", "X-User-UI-Request", "Anthropic-Version", "X-Image-Usage",
+		"accept", "origin", "Cache-Control", "X-Requested-With", "X-API-Key", "X-Admin-UI-Request", "X-User-UI-Request", "Anthropic-Version", "Anthropic-Beta", "X-Goog-API-Key", "X-Image-Usage",
 		"MCP-Protocol-Version", "MCP-Session-Id",
 	}
 	// OpenAI Node SDK 会发送 x-stainless-* 请求头，需在 CORS 中显式放行。
@@ -67,6 +68,27 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 	allowHeadersValue := strings.Join(allowHeaders, ", ")
 
 	return func(c *gin.Context) {
+		// Only the configured canvas origin may use the browser grant. No cookies.
+		origin := c.GetHeader("Origin")
+		_, configured := allowedSet[origin]
+		if !configured && !allowAll && origin != "" && origin == os.Getenv("SUB2API_BROWSER_ORIGIN") {
+			path, method := c.Request.URL.EscapedPath(), c.Request.Method
+			if method == http.MethodOptions {
+				method = c.GetHeader("Access-Control-Request-Method")
+			}
+			if ((path == "/v1/models" || browserVideoRead(path)) && method == "GET") || ((path == "/v1/responses" || path == "/v1/messages" || browserModelPost(path)) && method == "POST") {
+				c.Header("Access-Control-Allow-Origin", origin)
+				c.Writer.Header().Add("Vary", "Origin")
+				c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, Anthropic-Version, Anthropic-Beta")
+				c.Header("Access-Control-Allow-Methods", method+", OPTIONS")
+				if c.Request.Method == http.MethodOptions {
+					c.AbortWithStatus(http.StatusNoContent)
+					return
+				}
+				c.Next()
+				return
+			}
+		}
 		// Published Pelican results use explicit API key headers, never cookies. Handle
 		// its preflight here because this global middleware precedes routes.
 		if isPublicPelicanShowcasePath(c.Request.URL.Path) {
@@ -110,7 +132,7 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		origin := strings.TrimSpace(c.GetHeader("Origin"))
+		origin = strings.TrimSpace(origin)
 		originAllowed := allowAll
 		if origin != "" && !allowAll {
 			_, originAllowed = allowedSet[origin]

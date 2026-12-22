@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"cmp"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -407,5 +408,20 @@ func TestNormalizeOrigins(t *testing.T) {
 			result := normalizeOrigins(tt.input)
 			assert.Equal(t, tt.expect, result)
 		})
+	}
+}
+
+func TestCanvasBrowserModelRoutes(t *testing.T) {
+	const task = "/v1/videos/video_proxy_40c2e3ad-221b-403d-a201-9ad631466efd"
+	t.Setenv("SUB2API_BROWSER_ORIGIN", "https://canvas.example")
+	router := gin.New()
+	router.Use(CORS(config.CORSConfig{}))
+	for path, method := range map[string]string{"/v1/videos": "POST", task: "GET", task + "/content": "GET", "/v1/images/edits": "POST", "/v1/images/generations": "POST", "/v1/chat/completions": "POST", "/v1/videos/panel": "", task + "/other": ""} {
+		r := httptest.NewRequest("OPTIONS", path, nil)
+		r.Header.Set("Origin", "https://canvas.example")
+		r.Header.Set("Access-Control-Request-Method", cmp.Or(method, "GET"))
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		assert.Equal(t, method != "", w.Code == 204, path)
 	}
 }

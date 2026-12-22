@@ -65,7 +65,7 @@ func TestPelicanSelfManagedKeyDeletion(t *testing.T) {
 	require.ErrorIs(t, keys.Delete(ctx, 42, 8), ErrInsufficientPerms)
 	_, err := keys.Update(ctx, 42, 7, UpdateAPIKeyRequest{})
 	require.ErrorIs(t, err, ErrInsufficientPerms)
-	for _, key := range []string{"app:oauth", "app:pelican:7:3:extra", pelicanLocator(8, 3)} {
+	for _, key := range []string{"app:oauth", "sk-app.example", "app:pelican:7:3:extra", pelicanLocator(8, 3)} {
 		repo.apiKey.Key = key
 		require.ErrorIs(t, keys.Delete(ctx, 42, 7), ErrInsufficientPerms)
 	}

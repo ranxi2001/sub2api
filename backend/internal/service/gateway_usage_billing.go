@@ -223,7 +223,7 @@ func QuotaPlatform(ctx context.Context, apiKey *APIKey) string {
 
 func (p *postUsageBillingParams) shouldDeductAPIKeyQuota() bool {
 	// Managed keys retain cumulative spend when an app later sets a cap.
-	return p.Cost.ActualCost > 0 && (p.APIKey.Quota > 0 || strings.HasPrefix(p.APIKey.Key, "app:")) && p.APIKeyService != nil
+	return p.Cost.ActualCost > 0 && (p.APIKey.Quota > 0 || (strings.HasPrefix(p.APIKey.Key, "app:") || strings.HasPrefix(p.APIKey.Key, "sk-app."))) && p.APIKeyService != nil
 }
 
 func (p *postUsageBillingParams) shouldUpdateRateLimits() bool {

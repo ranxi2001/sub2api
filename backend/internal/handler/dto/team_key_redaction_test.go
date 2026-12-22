@@ -16,7 +16,7 @@ func TestTeamKeyMapperRedactsStoredCredential(t *testing.T) {
 }
 
 func TestPelicanSelfKeyMarkerDoesNotRevealCredential(t *testing.T) {
-	for _, key := range []string{"app:pelican:7:12", "app:oauth"} {
+	for _, key := range []string{"app:pelican:7:12", "app:oauth", "sk-app.example"} {
 		k := &service.APIKey{UserID: 7, Name: "鹈鹕测智", Key: key}
 		for _, out := range []*APIKey{APIKeyFromService(k), &APIKeyFromServiceAdmin(k).APIKey} {
 			require.Empty(t, out.Key)

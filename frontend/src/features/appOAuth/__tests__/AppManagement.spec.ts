@@ -1,25 +1,29 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import AppManagement from '../AppManagement.vue'
 import { blank } from '../appForm'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }))
+const verify = vi.hoisted(() => vi.fn())
+vi.mock('@/api', () => ({ totpAPI: { stepUp: verify } }))
+vi.mock('@/stores', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
 vi.mock('@/api/client', () => ({ apiClient: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
 vi.mock('@/components/common/NewFeatureBadge.vue', () => ({ default: { template: '<span />' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/components/admin/operations/SmartOpsNav.vue', () => ({ default: { template: '<nav />' } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
-vi.mock('@/components/common/BaseDialog.vue', () => ({
-  default: { props: { show: Boolean }, template: '<section v-if="show"><slot /><slot name="footer" /></section>' }
-}))
+enableAutoUnmount(afterEach)
+const mountPage = (admin = true) => mount(AppManagement, {
+  attachTo: document.body, props: { admin }, global: { stubs: { teleport: true } }
+})
 vi.mock('@/components/icons/Icon.vue', () => ({ default: { template: '<i />' } }))
 afterEach(() => { vi.restoreAllMocks(); vi.resetAllMocks() })
 
 it('creates a disabled client and clears the one-time secret when dismissed', async () => {
-  api.get.mockResolvedValue({ data: [] })
+  api.get.mockResolvedValue({ data: { items: [], page: 1, total: 0 } })
   api.post.mockResolvedValue({ data: { client_secret: 'fixture-only' } })
-  const page = mount(AppManagement, { props: { admin: true } })
+  const page = mountPage()
   await flushPromises()
   expect(page.get('h1').text()).toBe('apps.title')
   expect(page.get('header p').text()).toBe('apps.adminDescription')
@@ -38,8 +42,8 @@ it('creates a disabled client and clears the one-time secret when dismissed', as
 })
 
 async function createActive() {
-  api.get.mockResolvedValue({ data: [] })
-  const page = mount(AppManagement, { props: { admin: true } })
+  api.get.mockResolvedValue({ data: { items: [], page: 1, total: 0 } })
+  const page = mountPage()
   await flushPromises()
   await page.get('header button').trigger('click')
   await page.get('[name=client_id]').setValue('editor')
@@ -54,7 +58,7 @@ it('removes both allowed and required permissions and returns to missing scopes'
   const page = await createActive()
   await page.findAll('nav button')[1].trigger('click')
   await page.get('[aria-label="profile apps.off"]').trigger('click')
-  await page.findAll('nav button')[2].trigger('click')
+  expect(page.findAll('nav button')).toHaveLength(2)
   await page.get('form').trigger('submit')
   expect(page.get('[role="alert"]').text()).toBe('apps.scope_required')
   expect(api.post).not.toHaveBeenCalled()
@@ -98,8 +102,8 @@ it('returns to billing when activating model access without a group', async () =
 })
 
 it('generates a valid client ID without overwriting it on tab changes', async () => {
-  api.get.mockResolvedValue({ data: [] })
-  const page = mount(AppManagement, { props: { admin: true } })
+  api.get.mockResolvedValue({ data: { items: [], page: 1, total: 0 } })
+  const page = mountPage()
   await flushPromises()
   await page.get('header button').trigger('click')
   await page.get('#oauth-client-id + button').trigger('click')
@@ -114,9 +118,9 @@ it('generates a valid client ID without overwriting it on tab changes', async ()
 it('edits an existing client without changing its ID or losing settings between tabs', async () => {
   const app = { ...blank(), client_id: 'test', name: 'Editor', allowed_scopes: ['models:read'], status: 'active',
     launch_url: 'https://example.com', redirect_uris: ['https://example.com/callback'] }
-  api.get.mockResolvedValueOnce({ data: [{ app }] }).mockResolvedValueOnce({ data: [{ id: 7, name: 'Team' }] })
-    .mockResolvedValueOnce({ data: { models: ['alpha'] } }).mockResolvedValue({ data: [] })
-  const page = mount(AppManagement, { props: { admin: true } })
+  api.get.mockResolvedValueOnce({ data: { items: [{ app }], page: 1, total: 1 } }).mockResolvedValueOnce({ data: [{ id: 7, name: 'Team' }] })
+    .mockResolvedValueOnce({ data: { models: ['alpha'] } }).mockResolvedValue({ data: { items: [], page: 1, total: 0 } })
+  const page = mountPage()
   await flushPromises()
   await page.get('[title="common.edit"]').trigger('click')
   await flushPromises()
@@ -139,8 +143,8 @@ it('edits an existing client without changing its ID or losing settings between 
 
 it.each([false, true])('only sends the icon when other settings are untouched (mixed=%s)', async mixed => {
   const app = { ...blank(), client_id: 'test', name: 'Editor', icon: 'builtin:chat:#2563eb', allowed_models: [' alpha '] }
-  api.get.mockResolvedValueOnce({ data: [{ app }] }).mockResolvedValue({ data: [] })
-  const page = mount(AppManagement, { props: { admin: true } })
+  api.get.mockResolvedValueOnce({ data: { items: [{ app }], page: 1, total: 1 } }).mockResolvedValue({ data: { items: [], page: 1, total: 0 } })
+  const page = mountPage()
   await flushPromises()
   await page.get('[title="common.edit"]').trigger('click')
   await page.get('[title="common.remove"]').trigger('click')
@@ -152,11 +156,11 @@ it.each([false, true])('only sends the icon when other settings are untouched (m
 })
 
 it('shows the key suffix and revokes only the selected user grant', async () => {
-  api.get.mockResolvedValueOnce({ data: [{
+  api.get.mockResolvedValueOnce({ data: { items: [{
     id: 9, name: 'Editor', icon: 'https://example.com/icon.png', user_id: 1, scope: 'profile', key_name: 'Editor-1', key_last4: 'abcd'
-  }] }).mockResolvedValueOnce({ data: [] })
+  }], page: 1, total: 1 } }).mockResolvedValueOnce({ data: { items: [], page: 1, total: 0 } })
   vi.spyOn(window, 'confirm').mockReturnValue(true)
-  const page = mount(AppManagement)
+  const page = mountPage(false)
   await flushPromises()
   expect(page.get('h1').text()).toBe('apps.grants')
   expect(page.find('nav').exists()).toBe(false)
@@ -166,4 +170,112 @@ it('shows the key suffix and revokes only the selected user grant', async () => 
   await flushPromises()
   expect(api.delete).toHaveBeenCalledWith('/user/app-grants/9')
   expect(page.find('article').exists()).toBe(false)
+})
+
+it('prompts for verification and retries only the rejected creation once', async () => {
+  const page = await createActive()
+  api.post.mockRejectedValueOnce({ reason: 'STEP_UP_REQUIRED' })
+    .mockResolvedValueOnce({ data: { client_secret: 'verified-secret' } })
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(document.body.textContent).toContain('stepUp.title')
+  const otp = document.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!
+  otp.value = '123456'
+  otp.dispatchEvent(new Event('input'))
+  await flushPromises()
+  expect(verify).toHaveBeenCalledWith('123456')
+  expect(api.post).toHaveBeenCalledTimes(2)
+  expect(api.post.mock.calls[1]).toEqual(api.post.mock.calls[0])
+  expect(page.get('code').text()).toBe('verified-secret')
+})
+
+it('keeps the editor and does not retry after cancelling verification', async () => {
+  const page = await createActive()
+  api.post.mockRejectedValueOnce({ code: 'STEP_UP_REQUIRED' })
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  const first = page.get('input[autocomplete="one-time-code"] + div input').element
+  expect(document.activeElement).toBe(first)
+  const tab = (shiftKey: boolean) => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true }))
+  tab(true)
+  expect(document.activeElement?.textContent?.trim()).toBe('common.cancel')
+  tab(false)
+  expect(document.activeElement).toBe(first)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+  await flushPromises()
+  expect(api.post).toHaveBeenCalledTimes(1)
+  expect((page.get('[name=client_id]').element as HTMLInputElement).value).toBe('editor')
+  expect(page.find('[role="alert"]').exists()).toBe(false)
+})
+
+it('keeps sign-in independent of groups and only shows applicable access settings', async () => {
+  const page = await createActive()
+  const tabs = () => page.findAll('nav button')
+  expect(tabs()).toHaveLength(2)
+  await tabs()[1].trigger('click')
+  await page.get('[aria-label="offline_access apps.required"]').trigger('click')
+  expect(page.text()).toContain('apps.loginOnly')
+  expect(api.get).toHaveBeenCalledTimes(1)
+  await page.get('[aria-label="balance:read apps.optional"]').trigger('click')
+  await tabs()[2].trigger('click')
+  expect(page.find('[name=group]').exists()).toBe(true)
+  expect(page.find('[name=model]').exists()).toBe(false)
+  expect(page.find('[name=quota]').exists()).toBe(false)
+  await tabs()[1].trigger('click')
+  await page.get('[aria-label="models:read apps.optional"]').trigger('click')
+  await tabs()[2].trigger('click')
+  expect(page.find('[name=model]').exists()).toBe(true)
+  expect(page.find('[name=quota]').exists()).toBe(false)
+  expect(page.text()).not.toContain('apps.auto_create_key')
+})
+
+it('keeps the saved quota when disabling inference despite an invalid draft', async () => {
+  const app = { ...blank(), client_id: 'demo', name: 'Demo', group_id: 7, default_model: 'alpha',
+    allowed_models: ['alpha'], auto_create_key: true, quota: 9, allowed_scopes: ['profile', 'inference:invoke'] }
+  api.get.mockResolvedValueOnce({ data: { items: [{ app }], page: 1, total: 1 } }).mockImplementation(async (path: string) => ({ data: path === "/admin/oauth-apps" ? { items: [], page: 1, total: 0 } : [] }))
+  const page = mountPage()
+  await flushPromises()
+  await page.get('[title="common.edit"]').trigger('click')
+  await page.findAll('nav button')[1].trigger('click')
+  await page.get('[aria-label="inference:invoke apps.off"]').trigger('click')
+  expect(page.findAll('nav button')).toHaveLength(2)
+  await page.get('[aria-label="inference:invoke apps.required"]').trigger('click')
+  await page.findAll('nav button')[2].trigger('click')
+  expect(page.get<HTMLInputElement>('[name=quota]').element.value).toBe('9')
+  await page.get('[name=quota]').setValue('-1')
+  await page.findAll('nav button')[1].trigger('click')
+  await page.get('[aria-label="inference:invoke apps.off"]').trigger('click')
+  await page.get('form').trigger('submit')
+  expect(api.put).toHaveBeenCalledWith('/admin/oauth-apps/demo', expect.objectContaining({
+    group_id: 0, default_model: '', allowed_models: [], auto_create_key: false, quota: 9
+  }))
+})
+
+
+it('pages grants without reloading application statistics', async () => {
+  const app = { ...blank(), client_id: 'demo' }
+  api.get.mockResolvedValueOnce({ data: { items: [{ app }], page: 1, total: 1 } })
+    .mockResolvedValueOnce({ data: { items: [], page: 1, total: 21 } })
+    .mockResolvedValueOnce({ data: { items: [], page: 2, total: 21 } })
+  const page = mountPage()
+  await flushPromises()
+  await page.get('tbody button').trigger('click')
+  await flushPromises()
+  page.getComponent({ name: 'Pagination' }).vm.$emit('update:page', 2)
+  await flushPromises()
+  expect(api.get).toHaveBeenCalledTimes(3)
+  expect(api.get).toHaveBeenLastCalledWith('/admin/oauth-apps/demo/grants', { params: { page: 2, page_size: 20 } })
+})
+
+it('keeps older array responses navigable during rolling upgrades', async () => {
+  api.get.mockResolvedValue({ data: Array.from({ length: 21 }, (_, id) => ({
+    app: { ...blank(), client_id: `client-${id}`, name: `Application ${id}` }
+  })) })
+  const page = mountPage()
+  await flushPromises()
+  expect(page.findAll('tbody tr')).toHaveLength(20)
+  page.getComponent({ name: 'Pagination' }).vm.$emit('update:page', 2)
+  await flushPromises()
+  expect(page.findAll('tbody tr')).toHaveLength(1)
+  expect(page.text()).toContain('Application 20')
 })
