@@ -1196,6 +1196,10 @@ export default {
         reference: 'Official list prices USD {usd} / CNY {cny}',
         managedByRule: 'Managed by {rule} in per-model pricing.',
         conflict: '{rule} overlaps a dedicated tool price. Edit the DeepSeek tool price or narrow the model pattern.'
+      geminiGroundingPricing: {
+        title: 'Gemini Google Search Grounding',
+        description: 'Adds a fee for distinct Google Search queries returned by native Gemini 3 and newer text requests. Leave blank or enter zero to disable the fee.',
+        price: 'Price per 1,000 search queries (USD)'
       },
       modelPricing: {
         title: 'Per-model group pricing',
