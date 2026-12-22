@@ -535,3 +535,27 @@ func TestGroupModelAllowlistDuplicateIdenticalModelsAllowed(t *testing.T) {
 		t.Fatalf("expected handler to run once, got %v", *calls)
 	}
 }
+
+func TestGroupModelAllowlistPublicationAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		rules   []string
+		model   string
+		status  int
+	}{
+		{"disabled preserves new model", false, []string{"public-a"}, "new-model", http.StatusOK},
+		{"enabled admits public alias", true, []string{"public-a"}, "public-a", http.StatusOK},
+		{"enabled blocks new model", true, []string{"public-a"}, "new-model", http.StatusNotFound},
+		{"wildcard admits future model", true, []string{"public-*"}, "public-future", http.StatusOK},
+		{"mapping target does not replace public alias", true, []string{"public-a"}, "upstream-model", http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router, _ := newGroupModelAllowlistTestRouter(allowlistAPIKey(tc.enabled, tc.rules...), "/v1")
+			w := doJSON(t, router, http.MethodPost, "/v1/chat/completions", `{"model":"`+tc.model+`"}`)
+			if w.Code != tc.status {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+		})
+	}
+}

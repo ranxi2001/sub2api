@@ -3388,7 +3388,10 @@ func extractGeminiUsage(data []byte) *ClaudeUsage {
 // them. Keep the raw counts separate so a later cache or thought correction
 // can update the totals without adding a repeated frame twice.
 type geminiUsageCounters struct {
-	prompt, candidates, cached, thoughts, images int
+	prompt, candidates, cached, thoughts, images                               int
+	hasPrompt, hasCandidates, hasCached                                        bool
+	imageInput, imageCache, audioInput, audioCache, audioOutput                int
+	hasImageInput, hasImageCache, hasAudioInput, hasAudioCache, hasAudioOutput bool
 }
 
 func (c *geminiUsageCounters) observe(data []byte) *ClaudeUsage {
@@ -3403,52 +3406,129 @@ func (c *geminiUsageCounters) observe(data []byte) *ClaudeUsage {
 	cand := geminiUsageField(usage, "candidatesTokenCount", "candidates_token_count")
 	cached := geminiUsageField(usage, "cachedContentTokenCount", "cached_content_token_count")
 	thoughts := geminiUsageField(usage, "thoughtsTokenCount", "thoughts_token_count")
+	imageTokens, hasImageTokens := geminiModalityTokens(
+		geminiUsageField(usage, "candidatesTokensDetails", "candidates_tokens_details"), "IMAGE")
+	imageInput, hasImageInput := geminiModalityTokens(
+		geminiUsageField(usage, "promptTokensDetails", "prompt_tokens_details"), "IMAGE")
+	imageCache, hasImageCache := geminiModalityTokens(
+		geminiUsageField(usage, "cacheTokensDetails", "cache_tokens_details"), "IMAGE")
+	audioInput, hasAudioInput := geminiModalityTokens(
+		geminiUsageField(usage, "promptTokensDetails", "prompt_tokens_details"), "AUDIO")
+	audioCache, hasAudioCache := geminiModalityTokens(
+		geminiUsageField(usage, "cacheTokensDetails", "cache_tokens_details"), "AUDIO")
+	audioOutput, hasAudioOutput := geminiModalityTokens(
+		geminiUsageField(usage, "candidatesTokensDetails", "candidates_tokens_details"), "AUDIO")
 
-	// 从 candidatesTokensDetails 提取 IMAGE 模态 token 数
-	var imageTokens gjson.Result
-	candidateDetails := geminiUsageField(usage, "candidatesTokensDetails", "candidates_tokens_details")
-	if candidateDetails.IsArray() {
-		candidateDetails.ForEach(func(_, detail gjson.Result) bool {
-			if strings.EqualFold(strings.TrimSpace(detail.Get("modality").String()), "IMAGE") {
-				imageTokens = geminiUsageField(detail, "tokenCount", "token_count")
-				return imageTokens.Type == gjson.Null
-			}
-			return true
-		})
-	}
-
-	// A frame without usage counters must not replace usage already seen in the stream.
-	// Explicit zeroes are valid counters.
+	// A frame may report only modality details. Invalid or omitted details stay
+	// unknown and do not erase cumulative usage from an earlier frame.
 	if prompt.Type == gjson.Null && cand.Type == gjson.Null && cached.Type == gjson.Null &&
-		thoughts.Type == gjson.Null && imageTokens.Type == gjson.Null {
+		thoughts.Type == gjson.Null && !hasImageTokens && !hasImageInput &&
+		!hasImageCache && !hasAudioInput && !hasAudioCache && !hasAudioOutput {
 		return nil
 	}
 
 	if prompt.Type != gjson.Null {
 		c.prompt = int(prompt.Int())
+		c.hasPrompt = true
 	}
 	if cand.Type != gjson.Null {
 		c.candidates = int(cand.Int())
+		c.hasCandidates = true
 	}
 	if cached.Type != gjson.Null {
 		c.cached = int(cached.Int())
+		c.hasCached = true
 	}
 	if thoughts.Type != gjson.Null {
 		c.thoughts = int(thoughts.Int())
 	}
-	if imageTokens.Type != gjson.Null {
-		c.images = int(imageTokens.Int())
+	if hasImageTokens {
+		c.images = imageTokens
+	}
+	if hasImageInput {
+		c.imageInput, c.hasImageInput = imageInput, true
+	}
+	if hasImageCache {
+		c.imageCache, c.hasImageCache = imageCache, true
+	}
+	if hasAudioInput {
+		c.audioInput, c.hasAudioInput = audioInput, true
+	}
+	if hasAudioCache {
+		c.audioCache, c.hasAudioCache = audioCache, true
+	}
+	if hasAudioOutput {
+		c.audioOutput, c.hasAudioOutput = audioOutput, true
 	}
 
-	// 注意：Gemini 的 promptTokenCount 包含 cachedContentTokenCount，
-	// 但 Claude 的 input_tokens 不包含 cache_read_input_tokens，需要减去。
-	// prompt 被拦截时上游可能只报 cachedContentTokenCount，差值下限为 0。
+	// Modality counts are components of Gemini prompt/cache/candidate totals.
+	// Missing cache modality details cannot be guessed from total cache hits.
+	netInput := max(c.prompt-c.cached, 0)
+	imageCached := min(max(c.imageCache, 0), max(c.cached, 0))
+	audioCached := min(max(c.audioCache, 0), max(c.cached-imageCached, 0))
+	if c.hasImageInput {
+		imageCached = min(imageCached, max(c.imageInput, 0))
+	}
+	if c.hasAudioInput {
+		audioCached = min(audioCached, max(c.audioInput, 0))
+	}
+	imageNet, audioNet := 0, 0
+	if c.hasImageInput && (c.hasImageCache || c.hasCached && c.cached == 0) {
+		imageNet = max(c.imageInput-imageCached, 0)
+	}
+	if c.hasAudioInput && (c.hasAudioCache || c.hasCached && c.cached == 0) {
+		audioNet = max(c.audioInput-audioCached, 0)
+	}
+	if c.hasPrompt {
+		imageNet = min(imageNet, netInput)
+		audioNet = min(audioNet, max(netInput-imageNet, 0))
+	}
+	imageOutput, audioOutput := max(c.images, 0), 0
+	if c.hasAudioOutput {
+		audioOutput = max(c.audioOutput, 0)
+	}
+	if c.hasCandidates {
+		imageOutput = min(imageOutput, max(c.candidates+c.thoughts, 0))
+		audioOutput = min(audioOutput, max(c.candidates+c.thoughts-imageOutput, 0))
+	}
+
+	// Gemini promptTokenCount includes cache hits. The billing input ledger
+	// represents uncached text/audio; modality partitions remain disjoint.
 	return &ClaudeUsage{
-		InputTokens:          max(c.prompt-c.cached, 0),
+		InputTokens:          netInput,
 		OutputTokens:         c.candidates + c.thoughts,
 		CacheReadInputTokens: c.cached,
-		ImageOutputTokens:    c.images,
+		ImageOutputTokens:    imageOutput,
+		ImageInputTokens:     imageNet,
+		ImageCacheReadTokens: imageCached,
+		AudioInputTokens:     audioNet,
+		AudioCacheReadTokens: audioCached,
+		AudioOutputTokens:    audioOutput,
 	}
+}
+
+func geminiModalityTokens(details gjson.Result, modality string) (int, bool) {
+	if !details.IsArray() {
+		return 0, false
+	}
+	total, found := 0, false
+	details.ForEach(func(_, entry gjson.Result) bool {
+		if !strings.EqualFold(strings.TrimSpace(entry.Get("modality").String()), modality) {
+			return true
+		}
+		n := geminiUsageField(entry, "tokenCount", "token_count")
+		if n.Type != gjson.Number || n.Num < 0 || n.Num >= float64(int(^uint(0)>>1)) || math.IsNaN(n.Num) || math.IsInf(n.Num, 0) || math.Trunc(n.Num) != n.Num {
+			return true
+		}
+		value := int(n.Int())
+		if value > int(^uint(0)>>1)-total {
+			return true
+		}
+		total += value
+		found = true
+		return true
+	})
+	return total, found
 }
 
 func asInt(v any) (int, bool) {

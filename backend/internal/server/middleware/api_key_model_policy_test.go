@@ -31,6 +31,8 @@ func TestAPIKeyModelPolicyHTTPIsolationAndAdmission(t *testing.T) {
 		{"other endpoint", "/v1/images/generations", map[string]string{"gpt-6.1-sol": "gpt-5.6-sol"}, nil, nil, 200, "gpt-6.1-sol"},
 		{"alias denied", "/v1/responses", map[string]string{"gpt-6.1-sol": "gpt-5.6-sol"}, []string{"gpt-5.6-sol"}, nil, 404, ""},
 		{"target denied", "/v1/responses", map[string]string{"gpt-6.1-sol": "gpt-5.6-sol"}, []string{"gpt-6.1-sol"}, nil, 404, ""},
+		{"both alias and target allowed", "/v1/responses", map[string]string{"gpt-6.1-sol": "gpt-5.6-sol"}, []string{"gpt-6.1-sol", "gpt-5.6-sol"}, nil, 200, "gpt-5.6-sol"},
+		{"image endpoint retains public model", "/v1/images/generations", map[string]string{"gpt-6.1-sol": "gpt-5.6-sol"}, []string{"gpt-6.1-sol"}, nil, 200, "gpt-6.1-sol"},
 		{"user target denied", "/v1/responses", map[string]string{"gpt-6.1-sol": "gpt-5.6-sol"}, nil, []string{"gpt-5.6-sol"}, 404, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

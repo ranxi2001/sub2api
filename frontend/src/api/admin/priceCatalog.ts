@@ -1,15 +1,44 @@
 import { apiClient } from '../client'
 
 export type PriceSource = 'builtin' | 'synced' | 'manual' | 'file'
+export interface PriceProfile {
+  provider?: string
+  display_name?: string
+  icon?: string
+  tags?: string[]
+  endpoints?: string[]
+  status?: 'active' | 'preview' | 'hidden'
+  description?: string
+}
+export interface PriceTariff {
+  mode: 'token' | 'per_request' | 'expression'
+  per_request?: number
+  write_5m?: number
+  write_30m?: number
+  write_12h?: number
+  write_1h?: number
+  image_input?: number
+  image_cached?: number
+  image_output?: number
+  audio_input?: number
+  audio_cached?: number
+  audio_output?: number
+  storage_per_hour?: number
+  timezone?: string
+  expression?: string
+}
 export interface PriceCard {
+  profile?: PriceProfile
+  tariff?: PriceTariff
   source: PriceSource
+  domestic?: string
   litellm_provider: string
   input_cost_per_token: number
   output_cost_per_token: number
   cache_read_input_token_cost: number
   cache_creation_input_token_cost: number
   image_only?: boolean
-  [field: string]: string | number | boolean | undefined
+  [field: string]: string | number | boolean | PriceProfile | PriceTariff | undefined
 }
 export interface PriceRow extends PriceCard {
   model: string
@@ -42,6 +71,10 @@ export interface PriceCatalog {
   managed: boolean
 }
 export interface PriceEdit {
+  clear_profile?: boolean
+  clear_tariff?: boolean
+  profile?: PriceProfile
+  tariff?: PriceTariff
   model: string
   provider: string
   input: number
@@ -49,12 +82,21 @@ export interface PriceEdit {
   read: number
   write: number
 }
+export type PriceProfileEdit = {
+  model: string
+  profile_only: true
+  profile?: PriceProfile
+  clear_profile?: boolean
+}
+export type PriceQuote = { amount: number; base: number; storage?: number; currency: 'USD' | 'CNY' }
 const path = '/admin/price-catalog'
 export const priceCatalogAPI = {
+  quote: async (row: PriceEdit & { usage: Record<string, number>; at?: string; storage_token_hours?: number }) =>
+    (await apiClient.post<PriceQuote>(path + '/quote', row)).data,
   get: async () => (await apiClient.get<PriceCatalog>(path)).data,
   configure: (revision: number, url: string, minutes: number) =>
     apiClient.put(path + '/source', { revision, url, minutes }),
-  edit: (revision: number, row: PriceEdit) => apiClient.put(path + '/model', { revision, ...row }),
+  edit: (revision: number, row: PriceEdit | PriceProfileEdit) => apiClient.put(path + '/model', { revision, ...row }),
   reset: (revision: number, model: string) =>
     apiClient.put(path + '/model', { revision, model, reset: true }),
   check: (revision: number) => apiClient.post(path + '/preview', { revision }, { timeout: 90000 }),

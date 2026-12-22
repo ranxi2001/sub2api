@@ -22,6 +22,8 @@ import (
 
 // Keep presence and policy flags when an approved snapshot crosses a restart or gateway.
 type catalogCard struct {
+	Profile *CatalogProfile `json:"profile,omitempty"`
+	Tariff  *CatalogTariff  `json:"tariff,omitempty"`
 	LiteLLMModelPricing
 	Source         string `json:"source"`
 	ImageOnly      bool   `json:"image_only,omitempty"`
@@ -40,6 +42,11 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 	}
 	c := catalogCard{LiteLLMModelPricing: *p, Source: source, ImageOnly: p.TokenPricingAbsent, ExplicitWrite: p.CacheCreationInputTokenCostExplicit, Domestic: p.domesticLedgerModel, OverrideInput: p.priceOverrides.input, OverrideOutput: p.priceOverrides.output, OverrideRead: p.priceOverrides.cacheRead, Managed: p.managedTokenRates}
 	// Only the exported representation participates in comparisons and persistence.
+	c.Profile = p.operatorProfile
+	if p.operatorRule != nil {
+		c.Tariff = p.operatorRule.tariff
+	}
+	c.operatorRule, c.operatorProfile = nil, nil
 	c.catalogSource = ""
 	c.managedTokenRates = false
 	c.domesticLedgerModel = ""
@@ -51,6 +58,13 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 func (c catalogCard) price() *LiteLLMModelPricing {
 	p := c.LiteLLMModelPricing
 	p.catalogSource = c.Source
+	// A remote catalog can supply prices, never executable rules or presentation metadata.
+	if c.Source == "manual" {
+		p.operatorProfile = c.Profile
+		if c.Tariff != nil {
+			p.operatorRule = c.Tariff.compile()
+		}
+	}
 	p.TokenPricingAbsent = c.ImageOnly
 	p.CacheCreationInputTokenCostExplicit = c.ExplicitWrite
 	p.domesticLedgerModel = c.Domestic
@@ -61,10 +75,13 @@ func (c catalogCard) price() *LiteLLMModelPricing {
 
 type catalogCards map[string]catalogCard
 type catalogLayers struct {
-	Base   catalogCards `json:"base"`
-	Synced catalogCards `json:"synced"`
+	// Display-only edits must not promote a synced price to a manual override.
+	Profiles map[string]*CatalogProfile `json:"profiles,omitempty"`
+	Base     catalogCards               `json:"base"`
+	Synced   catalogCards               `json:"synced"`
 }
 type priceCatalogRuntime struct {
+	profiles map[string]*CatalogProfile
 	db       *sql.DB
 	revision int64
 	managed  bool
@@ -125,12 +142,18 @@ func (s *PricingService) installPriceCatalog(st *catalogState) {
 			prices[name] = c.price()
 		}
 	}
+	for name, profile := range st.Active.Profiles {
+		if p := prices[name]; p != nil {
+			p.operatorProfile = profile
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if st.Revision <= s.catalog.revision {
 		return
 	}
 	s.pricingData = prices
+	s.catalog.profiles = st.Active.Profiles
 	s.catalog.managed = true
 	s.catalog.revision = st.Revision
 }
@@ -385,14 +408,19 @@ func catalogFetchReason(err error) string {
 }
 
 type CatalogEdit struct {
-	Revision int64    `json:"revision"`
-	Model    string   `json:"model"`
-	Provider string   `json:"provider"`
-	Input    *float64 `json:"input"`
-	Output   *float64 `json:"output"`
-	Read     *float64 `json:"read"`
-	Write    *float64 `json:"write"`
-	Reset    bool     `json:"reset"`
+	ProfileOnly  bool            `json:"profile_only"`
+	Profile      *CatalogProfile `json:"profile"`
+	Tariff       *CatalogTariff  `json:"tariff"`
+	ClearProfile bool            `json:"clear_profile"`
+	ClearTariff  bool            `json:"clear_tariff"`
+	Revision     int64           `json:"revision"`
+	Model        string          `json:"model"`
+	Provider     string          `json:"provider"`
+	Input        *float64        `json:"input"`
+	Output       *float64        `json:"output"`
+	Read         *float64        `json:"read"`
+	Write        *float64        `json:"write"`
+	Reset        bool            `json:"reset"`
 }
 
 func (s *PricingService) EditPriceCatalog(ctx context.Context, actor int64, edit CatalogEdit, billing *BillingService) error {
@@ -409,40 +437,88 @@ func (s *PricingService) EditPriceCatalog(ctx context.Context, actor int64, edit
 	if !found {
 		before, found = billing.catalogFallback(name)
 	}
+	if profile, ok := st.Active.Profiles[name]; ok {
+		before.Profile = profile
+	}
+	if edit.ProfileOnly {
+		if !found || edit.Reset || edit.Tariff != nil || edit.ClearTariff || edit.Input != nil || edit.Output != nil || edit.Read != nil || edit.Write != nil || edit.Provider != "" || (edit.Profile != nil) == edit.ClearProfile {
+			return invalidCatalog("A display-only edit needs an existing model and either profile or clear_profile, without pricing fields.")
+		}
+		if edit.Profile != nil {
+			if err := normalizeCatalogProfile(edit.Profile); err != nil {
+				return err
+			}
+		}
+		st.setCatalogProfile(name, edit.Profile)
+		return s.savePriceCatalog(ctx, st, actor, "edit", map[string]any{
+			"model": name, "profile_only": true, "before": before.Profile, "after": edit.Profile,
+		})
+	}
 	if edit.Reset {
 		if _, ok := st.Manual[name]; !ok {
 			return invalidCatalog("No manual price exists for this model.")
 		}
 		delete(st.Manual, name)
 	} else {
-		for _, v := range []*float64{edit.Input, edit.Output, edit.Read, edit.Write} {
-			if v == nil || *v < 0 || *v > 1e9 {
-				return invalidCatalog("Enter a non-negative price for each field (per million tokens).")
-			}
+		c, err := manualCatalogCard(before, edit)
+		if err != nil {
+			return err
 		}
-		if *edit.Input == 0 && *edit.Output == 0 {
-			return invalidCatalog("At least one token rate must be positive.")
+		if st.Manual == nil {
+			st.Manual = make(catalogCards)
 		}
-		c := before
-		c.Source = "manual"
-		c.Managed = true
-		c.ImageOnly = false
-		c.OverrideInput = true
-		c.OverrideOutput = true
-		c.OverrideRead = true
-		c.ExplicitWrite = true
-		c.InputCostPerToken = *edit.Input / 1e6
-		c.OutputCostPerToken = *edit.Output / 1e6
-		c.CacheReadInputTokenCost = *edit.Read / 1e6
-		c.CacheCreationInputTokenCost = *edit.Write / 1e6
-		c.LiteLLMProvider = strings.TrimSpace(edit.Provider)
-		if c.Mode == "" {
-			c.Mode = "chat"
-		}
+		st.setCatalogProfile(name, c.Profile)
+		c.Profile = nil
 		st.Manual[name] = c
 	}
-	after := st.effectiveCards()
-	return s.savePriceCatalog(ctx, st, actor, "edit", map[string]any{"model": name, "before": optionalCard(before, found), "after": cardAt(after, name)})
+	after := cardAt(st.effectiveCards(), name)
+	if after != nil {
+		after.Profile = st.Active.Profiles[name]
+	} else if edit.Reset {
+		if _, exists := billing.catalogFallback(name); !exists {
+			delete(st.Active.Profiles, name)
+		}
+	}
+	return s.savePriceCatalog(ctx, st, actor, "edit", map[string]any{"model": name, "before": optionalCard(before, found), "after": after})
+}
+
+func (st *catalogState) setCatalogProfile(name string, profile *CatalogProfile) {
+	if card, ok := st.Manual[name]; ok && card.Profile != nil {
+		card.Profile = nil
+		st.Manual[name] = card
+	}
+	if profile == nil {
+		delete(st.Active.Profiles, name)
+		return
+	}
+	if st.Active.Profiles == nil {
+		st.Active.Profiles = make(map[string]*CatalogProfile)
+	}
+	st.Active.Profiles[name] = profile
+}
+
+// Look up the public ID exactly. Price aliases and upstream mappings must not
+// leak another model's operator-supplied description or provider.
+func (s *PricingService) catalogProfile(name string) (*CatalogProfile, string) {
+	if s == nil {
+		return nil, ""
+	}
+	name = strings.ToLower(strings.TrimSpace(name))
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	profile := s.catalog.profiles[name]
+	entry := s.pricingData[name]
+	if profile == nil && entry != nil {
+		profile = entry.operatorProfile
+	}
+	if profile == nil {
+		return nil, ""
+	}
+	provider := profile.Provider
+	if provider == "" && entry != nil {
+		provider = entry.LiteLLMProvider
+	}
+	return profile, provider
 }
 func validCatalogName(n string) bool {
 	return n != "" && len(n) <= 512 && strings.IndexFunc(n, func(r rune) bool { return r <= 32 || r == 127 }) < 0
@@ -601,6 +677,9 @@ func (s *PricingService) PriceCatalog(ctx context.Context, billing *BillingServi
 	}
 	rows := make([]catalogRow, 0, len(cards))
 	for n, c := range cards {
+		if profile := st.Active.Profiles[n]; profile != nil {
+			c.Profile = profile
+		}
 		rows = append(rows, catalogRow{n, c})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Model < rows[j].Model })

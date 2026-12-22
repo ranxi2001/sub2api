@@ -66,6 +66,79 @@ function render(groups: ModelPlazaGroup[], locale = 'zh') {
 
 const compact = (text: string) => text.replace(/\s+/g, '')
 
+describe('Catalog profile and tariff visibility', () => {
+  it('applies a channel schedule to global fixed rates in both the card and group details', async () => {
+    const fixed = model('metered-call', 'per_request')
+    fixed.tariff_mode = 'per_request'
+    fixed.time_pricing = { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '03:00', multiplier: 0.5 }] }
+    const wrapper = render([group(2, [fixed])])
+    const card = wrapper.get('[data-model-card]')
+    expect(card.text()).toContain('$0.60')
+    await card.get('select[data-period]').setValue('1')
+    expect(card.text()).toContain('$0.30')
+    await card.get('button.w-full').trigger('click')
+    const offer = wrapper.get('[data-plaza-offer]')
+    expect(offer.text()).toContain('01:00')
+    expect(offer.text()).toContain('$0.30')
+    expect(offer.text()).toContain('$0.60')
+  })
+
+  it('keeps explicit zeroes and custom cache durations and separates default media rates from group prices', async () => {
+    const m = model('voice')
+    m.tariff_mode = 'token'
+    m.pricing!.cache_write_price = 3e-6
+    m.token_rates = {
+      write_5m: 0, write_1h: 7e-6, audio_input: 2e-6, audio_cached: 0,
+      audio_output: 6e-6, image_cached: 9e-6, storage_per_hour: 0.5e-6
+    }
+    m.default_pricing = { ...m.pricing! }
+    m.default_token_rates = { write_30m: 1e-6, write_12h: 8e-6, audio_input: 1e-6 }
+    const wrapper = render([group(2, [m])])
+    const card = wrapper.get('[data-model-card]')
+    expect(compact(card.findAll('dl dd').at(-1)!.text())).toBe('$6.00$0.00（5分钟）$14.00（1小时）')
+    await card.get('button[aria-label*="voice"].w-full').trigger('click')
+    const base = compact(wrapper.get('[data-plaza-default]').text())
+    const offer = compact(wrapper.get('[data-plaza-offer]').text())
+    expect(base).toContain('$1.00（30分钟）$8.00（12小时）')
+    expect(base).not.toContain('音频缓存读取')
+    expect(base).toContain('音频输入Token$1.00')
+    expect(offer).toContain('音频输入Token$4.00')
+    expect(offer).toContain('音频缓存读取$0.00')
+    expect(offer).toContain('图片缓存读取$18.00')
+    expect(offer).toContain('缓存存储/小时$1.00')
+    expect(offer).not.toContain('12小时')
+    const [entry] = buildCatalog([group(1, [{ ...m, token_rates: {} }])])
+    expect(summarizeOffer(entry.offers[0], 1e6)[3].lines).toEqual([{ value: '$3.00', qualifier: '' }])
+  })
+
+  it('shows profiles and rule pricing, filters hidden models and keeps per-request prices', async () => {
+    const expression = { ...model('expression-model'), tariff_mode:'expression' as const, profile:{display_name:'Friendly model',description:'A useful model',tags:['vision'],endpoints:['/v1/responses'],status:'preview' as const}, tariff:{expression:'SECRET_FORMULA'} }
+    const hidden = { ...model('hidden-model'), profile:{status:'hidden' as const} }
+    const fixed = { ...model('fixed-model', 'per_request'), tariff_mode:'per_request' as const }
+    const entries = buildCatalog([group(1, [expression, hidden, fixed])])
+    expect(entries.map(entry => entry.name)).toEqual(['expression-model', 'fixed-model'])
+    expect(summarizeOffer(entries[0].offers[0], 1_000_000)).toEqual([])
+    expect(summarizeOffer(entries[1].offers[0], 1_000_000)[0].lines.length).toBeGreaterThan(0)
+    const wrapper = render([group(1, [expression, hidden, fixed])], 'en')
+    const cards = wrapper.findAll('[data-model-card]')
+    const card = cards.find(item => item.text().includes('Friendly model'))!
+    expect(card.text()).toContain('A useful model')
+    expect(card.text()).toContain('vision')
+    expect(card.text()).toContain('Preview')
+    expect(card.text().match(/Priced according to rules/g)).toHaveLength(1)
+    await wrapper.setProps({ search: '/v1/responses' })
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    expect(card.text()).toContain('Priced according to rules')
+    expect(card.find('.catalog-period').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('hidden-model')
+    expect(wrapper.text()).not.toContain('SECRET_FORMULA')
+    await card.get('button[aria-label^="View group prices"]').trigger('click')
+    expect(wrapper.text()).toContain('/v1/responses')
+    expect(wrapper.text()).toContain('Priced according to rules')
+    expect(wrapper.text()).not.toContain('SECRET_FORMULA')
+  })
+})
+
 describe('Model Plaza group performance', () => {
   const pricesTab = '[role="tab"][data-plaza-tab="prices"]'
   const statusTab = '[role="tab"][data-plaza-tab="status"]'

@@ -69,6 +69,17 @@ function mountTable(
 }
 
 describe('PlazaModelPricingTable', () => {
+  it.each([false, true])('shows rule pricing instead of a fixed price in legacy table (site only: %s)', sitePricesOnly => {
+    const expression = tokenModel({name:'expression-model', tariff_mode:'expression', profile:{display_name:'Friendly'}})
+    const hidden = tokenModel({name:'hidden-model', profile:{status:'hidden'}})
+    const wrapper = mountTable([expression, hidden], 1, null, {sitePricesOnly})
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    const row = wrapper.get('tbody tr')
+    expect(row.text()).toContain('Friendly')
+    expect(row.findAll('td')[1].text()).toBe('modelPlaza.catalog.rulePricing')
+    expect(wrapper.text()).not.toContain('hidden-model')
+    wrapper.unmount()
+  })
   it('converts base, time and tier prices without changing discounts or official source values', async () => {
     const model = tokenModel({ time_pricing: { timezone: 'Asia/Shanghai', periods: [{ start_time: '09:00', end_time: '12:00', multiplier: 2 }] } })
     model.pricing!.intervals = [{ min_tokens: 0, max_tokens: null, input_price: 4e-6, output_price: 8e-6, cache_write_price: null, cache_read_price: null, per_request_price: null }]
@@ -381,6 +392,17 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.text()).toContain('$3.75')
     expect(wrapper.text()).toContain('$7.00')
     expect(wrapper.text()).toContain('(1h')
+  })
+
+  it('shows a global fixed tariff with the effective channel time multiplier', () => {
+    const model = tokenModel({ name: 'test-call', tariff_mode: 'per_request',
+      time_pricing: { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '03:00', multiplier: 0.5 }] } })
+    model.pricing!.billing_mode = 'per_request'
+    model.pricing!.per_request_price = 2
+    const table = mountTable([model], 3)
+    expect(table.text()).toContain('$6.00')
+    expect(table.text()).toContain('$3.00')
+    expect(table.text()).toContain('01:00')
   })
 
   it('per_request 模型按单次价 × 倍率展示,官方价列显示 -', () => {

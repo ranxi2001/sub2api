@@ -10,6 +10,7 @@ export interface ModelAllowlistCandidatesRequest {
 
 export interface ModelAllowlistCandidatesTracker {
   next(request: ModelAllowlistCandidatesRequest): number;
+  invalidate(mode: ModelAllowlistCandidatesMode): void;
   isCurrent(requestID: number, request: ModelAllowlistCandidatesRequest): boolean;
 }
 
@@ -28,6 +29,9 @@ export const createModelAllowlistCandidatesTracker = (): ModelAllowlistCandidate
         request: { ...request },
       };
       return currentRequestID;
+    },
+    invalidate(mode) {
+      delete currentByMode[mode];
     },
     isCurrent(requestID, request) {
       const current = currentByMode[request.mode];

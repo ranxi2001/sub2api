@@ -1306,6 +1306,33 @@ func TestExtractGeminiUsage(t *testing.T) {
 	}
 }
 
+func TestGeminiModalityUsageCountersAreCumulativeAndRespectCorrections(t *testing.T) {
+	counters := geminiUsageCounters{}
+	first := counters.observe([]byte(`{"usageMetadata":{
+		"promptTokenCount":100,"cachedContentTokenCount":50,"candidatesTokenCount":50,
+		"promptTokensDetails":[{"modality":"IMAGE","tokenCount":30},{"modality":"AUDIO","tokenCount":20}],
+		"cacheTokensDetails":[{"modality":"IMAGE","tokenCount":10},{"modality":"AUDIO","tokenCount":20}],
+		"candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":8},{"modality":"AUDIO","tokenCount":12}]
+	}}`))
+	require.Equal(t, &ClaudeUsage{InputTokens: 50, OutputTokens: 50, CacheReadInputTokens: 50,
+		ImageInputTokens: 20, ImageCacheReadTokens: 10, AudioCacheReadTokens: 20,
+		ImageOutputTokens: 8, AudioOutputTokens: 12}, first)
+	updated := counters.observe([]byte(`{"usage_metadata":{
+		"prompt_token_count":120,"cached_content_token_count":20,"candidates_token_count":60,"thoughts_token_count":4,
+		"prompt_tokens_details":[{"modality":" Image ","token_count":40},{"modality":"AUDIO","token_count":20}],
+		"cache_tokens_details":[{"modality":"IMAGE","token_count":5},{"modality":"AUDIO","token_count":5}],
+		"candidates_tokens_details":[{"modality":"IMAGE","token_count":9},{"modality":"AUDIO","token_count":14}]
+	}}`))
+	require.Equal(t, &ClaudeUsage{InputTokens: 100, OutputTokens: 64, CacheReadInputTokens: 20,
+		ImageInputTokens: 35, ImageCacheReadTokens: 5, AudioInputTokens: 15, AudioCacheReadTokens: 5,
+		ImageOutputTokens: 9, AudioOutputTokens: 14}, updated)
+	// An explicit corrected zero is authoritative; absent detail does not erase
+	// cumulative modality counters from the previous frame.
+	corrected := counters.observe([]byte(`{"usage_metadata":{"cached_content_token_count":0,"thoughts_token_count":0}}`))
+	require.Equal(t, &ClaudeUsage{InputTokens: 120, OutputTokens: 60,
+		ImageInputTokens: 40, AudioInputTokens: 20, ImageOutputTokens: 9, AudioOutputTokens: 14}, corrected)
+}
+
 func TestGeminiStreamsRetainUsageAfterPartialMetadata(t *testing.T) {
 	const measured = `data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}],"usageMetadata":{"promptTokenCount":13,"cachedContentTokenCount":3,"candidatesTokenCount":4,"thoughtsTokenCount":1,"candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":3}]}}` + "\n\n"
 	const update = `data: {"usage_metadata":{"candidates_token_count":9,"prompt_token_count":null}}` + "\n\n"

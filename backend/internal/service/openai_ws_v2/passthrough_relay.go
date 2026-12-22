@@ -32,6 +32,15 @@ type Usage struct {
 	CacheReadKnown              bool
 	InputTokens                 int
 	ImageInputTokens            int
+	ImageCacheReadTokens        int
+	AudioInputTokens            int
+	AudioCacheReadTokens        int
+	AudioCacheReadKnown         bool
+	audioAggregateInitialized   bool
+	AudioOutputTokens           int
+	audioInputPresent           bool
+	audioCachePresent           bool
+	audioOutputPresent          bool
 	OutputTokens                int
 	CacheCreation30mInputTokens int
 	CacheCreation12hInputTokens int
@@ -1267,6 +1276,9 @@ func parseUsageAndAccumulate(
 	if !cachedResult.Exists() {
 		cachedResult = usageResult.Get("prompt_tokens_details.cached_tokens")
 	}
+	if !cachedResult.Exists() {
+		cachedResult = usageResult.Get("input_token_details.cached_tokens")
+	}
 	imageTokens := usageResult.Get("output_tokens_details.image_tokens").Int()
 	if imageTokens == 0 {
 		imageTokens = usageResult.Get("completion_tokens_details.image_tokens").Int()
@@ -1311,9 +1323,17 @@ func parseUsageAndAccumulate(
 	state.turnUsageObserved = true
 	cacheCreation := openAICacheCreationTokensFromUsage(usageResult)
 	cache30m, cache12h := openAICacheCreationTTLTokensFromUsage(usageResult, cacheCreation)
+	imageCache, _ := relayAudioDetail(usageResult, "input_tokens_details.cached_tokens_details.image_tokens", "prompt_tokens_details.cached_tokens_details.image_tokens", "input_token_details.cached_tokens_details.image_tokens")
+	imageCache = min(imageCache, max(int(imageInputTokens), 0), max(cachedTokens, 0))
+	audioInput, audioInputPresent := relayAudioDetail(usageResult, "input_tokens_details.audio_tokens", "prompt_tokens_details.audio_tokens", "input_token_details.audio_tokens")
+	audioCache, audioCachePresent := relayAudioDetail(usageResult, "input_tokens_details.cached_tokens_details.audio_tokens", "prompt_tokens_details.cached_tokens_details.audio_tokens", "input_token_details.cached_tokens_details.audio_tokens")
+	audioOutput, audioOutputPresent := relayAudioDetail(usageResult, "output_tokens_details.audio_tokens", "completion_tokens_details.audio_tokens", "output_token_details.audio_tokens")
 	parsedUsage := Usage{
+		AudioInputTokens: audioInput, AudioCacheReadTokens: audioCache, AudioOutputTokens: audioOutput,
+		audioInputPresent: audioInputPresent, audioCachePresent: audioCachePresent, audioOutputPresent: audioOutputPresent, AudioCacheReadKnown: audioCachePresent || (audioInputPresent && cachedResult.Exists() && cachedResult.Type == gjson.Number && cachedResult.Num == 0),
 		InputTokens:                 inputTokens,
 		ImageInputTokens:            int(imageInputTokens),
+		ImageCacheReadTokens:        imageCache,
 		OutputTokens:                outputTokens,
 		CacheCreationInputTokens:    cacheCreation,
 		CacheCreation30mInputTokens: cache30m,
@@ -1323,9 +1343,19 @@ func parseUsageAndAccumulate(
 		ImageOutputTokens:           int(imageTokens),
 	}
 
+	if !parsedUsage.audioInputPresent && state.turnUsage.audioInputPresent {
+		parsedUsage.AudioInputTokens, parsedUsage.audioInputPresent = state.turnUsage.AudioInputTokens, true
+	}
+	if !parsedUsage.audioCachePresent && state.turnUsage.audioCachePresent {
+		parsedUsage.AudioCacheReadTokens, parsedUsage.audioCachePresent = state.turnUsage.AudioCacheReadTokens, true
+		parsedUsage.AudioCacheReadKnown = state.turnUsage.AudioCacheReadKnown
+	}
+	if !parsedUsage.audioOutputPresent && state.turnUsage.audioOutputPresent {
+		parsedUsage.AudioOutputTokens, parsedUsage.audioOutputPresent = state.turnUsage.AudioOutputTokens, true
+	}
 	parsedUsage.ProtectionMediaObserved = state.turnUsage.ProtectionMediaObserved ||
-		state.turnUsage.ImageInputTokens > 0 || state.turnUsage.ImageOutputTokens > 0 ||
-		parsedUsage.ImageInputTokens > 0 || parsedUsage.ImageOutputTokens > 0
+		state.turnUsage.ImageInputTokens > 0 || state.turnUsage.ImageCacheReadTokens > 0 || state.turnUsage.ImageOutputTokens > 0 ||
+		parsedUsage.ImageInputTokens > 0 || parsedUsage.ImageCacheReadTokens > 0 || parsedUsage.ImageOutputTokens > 0 || parsedUsage.AudioInputTokens > 0 || parsedUsage.AudioCacheReadTokens > 0 || parsedUsage.AudioOutputTokens > 0
 	if parsedUsage.ProtectionMediaObserved {
 		parsedUsage.CacheReadKnown = false
 	}
@@ -1349,11 +1379,15 @@ func parseUsageAndAccumulate(
 func relayUsageHasTokenEvidence(usage gjson.Result) bool {
 	for _, field := range []string{
 		"input_tokens", "prompt_tokens", "output_tokens", "completion_tokens",
-		"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens",
+		"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens", "input_token_details.cached_tokens",
 		"input_tokens_details.cache_write_tokens", "prompt_tokens_details.cache_write_tokens",
 		"input_tokens_details.cache_creation_tokens", "prompt_tokens_details.cache_creation_tokens",
 		"input_tokens_details.image_tokens", "prompt_tokens_details.image_tokens",
+		"input_tokens_details.cached_tokens_details.image_tokens", "prompt_tokens_details.cached_tokens_details.image_tokens",
 		"output_tokens_details.image_tokens", "completion_tokens_details.image_tokens",
+		"input_tokens_details.audio_tokens", "prompt_tokens_details.audio_tokens", "input_token_details.audio_tokens",
+		"input_tokens_details.cached_tokens_details.audio_tokens", "prompt_tokens_details.cached_tokens_details.audio_tokens", "input_token_details.cached_tokens_details.audio_tokens",
+		"output_tokens_details.audio_tokens", "completion_tokens_details.audio_tokens", "output_token_details.audio_tokens",
 		"cache_write_tokens", "cache_creation_input_tokens", "cache_write_input_tokens",
 		"cache_read_input_tokens", "cache_read_tokens",
 	} {
@@ -1367,7 +1401,7 @@ func relayUsageHasTokenEvidence(usage gjson.Result) bool {
 func relayUsageHasTokens(usage Usage) bool {
 	return usage.InputTokens > 0 || usage.OutputTokens > 0 ||
 		usage.CacheCreationInputTokens > 0 || usage.CacheReadInputTokens > 0 ||
-		usage.ImageInputTokens > 0 || usage.ImageOutputTokens > 0
+		usage.ImageInputTokens > 0 || usage.ImageOutputTokens > 0 || usage.AudioInputTokens > 0 || usage.AudioCacheReadTokens > 0 || usage.AudioOutputTokens > 0
 }
 
 func mergeRelayUsageNonZero(dst *Usage, src Usage) {
@@ -1375,6 +1409,16 @@ func mergeRelayUsageNonZero(dst *Usage, src Usage) {
 		return
 	}
 	dst.ProtectionMediaObserved = dst.ProtectionMediaObserved || src.ProtectionMediaObserved
+	if src.audioInputPresent {
+		dst.AudioInputTokens, dst.audioInputPresent = src.AudioInputTokens, true
+	}
+	if src.audioCachePresent {
+		dst.AudioCacheReadTokens, dst.audioCachePresent = src.AudioCacheReadTokens, true
+		dst.AudioCacheReadKnown = src.AudioCacheReadKnown
+	}
+	if src.audioOutputPresent {
+		dst.AudioOutputTokens, dst.audioOutputPresent = src.AudioOutputTokens, true
+	}
 	if src.InputTokens > 0 {
 		dst.InputTokens = src.InputTokens
 	}
@@ -1392,6 +1436,9 @@ func mergeRelayUsageNonZero(dst *Usage, src Usage) {
 	if src.ImageInputTokens > 0 {
 		dst.ImageInputTokens = src.ImageInputTokens
 	}
+	if src.ImageCacheReadTokens > 0 {
+		dst.ImageCacheReadTokens = src.ImageCacheReadTokens
+	}
 	if src.ImageOutputTokens > 0 {
 		dst.ImageOutputTokens = src.ImageOutputTokens
 	}
@@ -1402,8 +1449,21 @@ func finalizeRelayTurnUsage(state *relayState) Usage {
 		return Usage{}
 	}
 	turnUsage := state.turnUsage
+	if turnUsage.AudioInputTokens > 0 || turnUsage.AudioCacheReadTokens > 0 || turnUsage.audioInputPresent || turnUsage.audioCachePresent {
+		if !state.usage.audioAggregateInitialized {
+			state.usage.AudioCacheReadKnown = turnUsage.AudioCacheReadKnown
+			state.usage.audioAggregateInitialized = true
+		} else {
+			state.usage.AudioCacheReadKnown = state.usage.AudioCacheReadKnown && turnUsage.AudioCacheReadKnown
+		}
+	}
+
 	state.usage.InputTokens += turnUsage.InputTokens
 	state.usage.ImageInputTokens += turnUsage.ImageInputTokens
+	state.usage.ImageCacheReadTokens += turnUsage.ImageCacheReadTokens
+	state.usage.AudioInputTokens += turnUsage.AudioInputTokens
+	state.usage.AudioCacheReadTokens += turnUsage.AudioCacheReadTokens
+	state.usage.AudioOutputTokens += turnUsage.AudioOutputTokens
 	state.usage.OutputTokens += turnUsage.OutputTokens
 	state.usage.CacheCreationInputTokens += turnUsage.CacheCreationInputTokens
 	state.usage.CacheCreation30mInputTokens += turnUsage.CacheCreation30mInputTokens
@@ -1412,6 +1472,20 @@ func finalizeRelayTurnUsage(state *relayState) Usage {
 	state.usage.ImageOutputTokens += turnUsage.ImageOutputTokens
 	state.turnUsage = Usage{}
 	return turnUsage
+}
+
+func relayAudioDetail(value gjson.Result, paths ...string) (int, bool) {
+	for _, path := range paths {
+		field := value.Get(path)
+		if !field.Exists() {
+			continue
+		}
+		if field.Type != gjson.Number || field.Num < 0 || field.Num >= float64(int(^uint(0)>>1)) || math.IsNaN(field.Num) || math.IsInf(field.Num, 0) || math.Trunc(field.Num) != field.Num {
+			return 0, false
+		}
+		return int(field.Int()), true
+	}
+	return 0, false
 }
 
 func parseUsageIntField(value gjson.Result, required bool) (int, bool) {

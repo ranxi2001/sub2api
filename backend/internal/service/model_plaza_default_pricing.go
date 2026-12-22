@@ -132,6 +132,7 @@ func (s *ModelPlazaService) FillVisibleDefaultPricing(ctx context.Context, group
 		return
 	}
 	type quote struct {
+		rates   *PlazaTokenRates
 		pricing *ChannelModelPricing
 		basis   ContextPricingBasis
 	}
@@ -151,9 +152,12 @@ func (s *ModelPlazaService) FillVisibleDefaultPricing(ctx context.Context, group
 			q, ok := memo[key]
 			if !ok {
 				q.pricing, q.basis = s.publicDefaultPricing(key, resolver, at)
+				if q.pricing != nil && q.pricing.BillingMode == BillingModeToken {
+					q.rates = publicTokenRates(s.pricingService.GetIdentifiedModelPricing(key.name))
+				}
 				memo[key] = q
 			}
-			m.DefaultPricing, m.DefaultLongContextBasis = q.pricing, q.basis
+			m.DefaultPricing, m.DefaultLongContextBasis, m.DefaultTokenRates = q.pricing, q.basis, q.rates
 		}
 	}
 }
@@ -169,6 +173,12 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 		return video, ""
 	}
 	catalog := s.pricingService.GetIdentifiedModelPricing(name)
+	if catalog != nil && catalog.operatorRule != nil {
+		if catalog.operatorRule.tariff.Mode == "expression" {
+			return nil, ""
+		}
+		return catalogDisplayCard(catalog), ""
+	}
 	if image := s.plazaImageDefault(name, catalog); image != nil {
 		return image, ""
 	}
@@ -214,4 +224,66 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 		return card, schedule.Basis
 	}
 	return card, ""
+}
+
+// Catalog expressions are private. The public mode indicates a variable
+// amount, with no fabricated per-token rate or formula in the response.
+func catalogDisplayCard(p *LiteLLMModelPricing) *ChannelModelPricing {
+	if p == nil || p.operatorRule == nil || p.operatorRule.err != nil {
+		return nil
+	}
+	t := p.operatorRule.tariff
+	if t.Mode == "per_request" {
+		return &ChannelModelPricing{BillingMode: BillingModePerRequest, PerRequestPrice: t.PerRequest}
+	}
+	if t.Mode == "expression" {
+		return &ChannelModelPricing{BillingMode: BillingModeToken}
+	}
+	in, out := p.InputCostPerToken, p.OutputCostPerToken
+	read, write := p.CacheReadInputTokenCost, p.CacheCreationInputTokenCost
+	return &ChannelModelPricing{
+		BillingMode: BillingModeToken,
+		InputPrice:  &in, OutputPrice: &out,
+		CacheReadPrice: &read, CacheWritePrice: &write,
+		CacheWrite1hPrice:  explicitTokenUnit(t.Write1h),
+		CacheWrite12hPrice: explicitTokenUnit(t.Write12h),
+		ImageInputPrice:    explicitTokenUnit(t.ImageInput), ImageOutputPrice: explicitTokenUnit(t.ImageOutput),
+	}
+}
+
+// PlazaTokenRates contains only the extra, explicitly advertised per-token
+// amounts. A non-nil empty object means ordinary reads and writes, without
+// inferring a duration from a platform name. Do not serialize CatalogTariff.
+type PlazaTokenRates struct {
+	Write5m     *float64 `json:"write_5m,omitempty"`
+	Write30m    *float64 `json:"write_30m,omitempty"`
+	Write1h     *float64 `json:"write_1h,omitempty"`
+	Write12h    *float64 `json:"write_12h,omitempty"`
+	ImageCached *float64 `json:"image_cached,omitempty"`
+	AudioInput  *float64 `json:"audio_input,omitempty"`
+	AudioCached *float64 `json:"audio_cached,omitempty"`
+	AudioOutput *float64 `json:"audio_output,omitempty"`
+	Storage     *float64 `json:"storage_per_hour,omitempty"`
+}
+
+func explicitTokenUnit(price *float64) *float64 {
+	if price == nil {
+		return nil
+	}
+	unit := *price / 1e6
+	return &unit
+}
+
+func publicTokenRates(card *LiteLLMModelPricing) *PlazaTokenRates {
+	if card == nil || card.operatorRule == nil || card.operatorRule.err != nil || card.operatorRule.tariff.Mode != "token" {
+		return nil
+	}
+	t := card.operatorRule.tariff
+	return &PlazaTokenRates{
+		Write5m: explicitTokenUnit(t.Write5m), Write30m: explicitTokenUnit(t.Write30m),
+		Write1h: explicitTokenUnit(t.Write1h), Write12h: explicitTokenUnit(t.Write12h),
+		ImageCached: explicitTokenUnit(t.ImageCached), AudioInput: explicitTokenUnit(t.AudioInput),
+		AudioCached: explicitTokenUnit(t.AudioCached), AudioOutput: explicitTokenUnit(t.AudioOutput),
+		Storage: explicitTokenUnit(t.Storage),
+	}
 }

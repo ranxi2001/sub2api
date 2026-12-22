@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"log/slog"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -71,6 +70,11 @@ type modelPlazaTimePricing struct {
 
 // modelPlazaModel 广场模型条目：实收口径展示定价（白名单形态）+ 官方参考价。
 type modelPlazaModel struct {
+	TokenRates              *service.PlazaTokenRates   `json:"token_rates,omitempty"`
+	DefaultTokenRates       *service.PlazaTokenRates   `json:"default_token_rates,omitempty"`
+	Profile                 *service.CatalogProfile    `json:"profile,omitempty"`
+	Provider                string                     `json:"provider,omitempty"`
+	TariffMode              string                     `json:"tariff_mode,omitempty"`
 	Name                    string                     `json:"name"`
 	Platform                string                     `json:"platform"`
 	Pricing                 *userSupportedModelPricing `json:"pricing"`
@@ -170,10 +174,9 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		}
 		deniedModels, err = h.apiKeyService.GetUserGroupDeniedModels(c.Request.Context(), subject.UserID)
 		if err != nil {
-			// 广场只做展示，真正的准入在网关；拿不到时照常展示，不影响请求时的拒绝。
-			slog.Warn("model_plaza_user_denied_models_failed", "error", err, "user_id", subject.UserID)
-			deniedModels = nil
-			showDefaults = false
+			// A missing permission snapshot must never widen a personalized list.
+			response.ErrorFrom(c, err)
+			return
 		}
 	}
 
@@ -252,6 +255,8 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64, de
 			continue
 		}
 		models = append(models, modelPlazaModel{
+			Profile: m.Profile, Provider: m.Provider, TariffMode: m.TariffMode,
+			TokenRates: m.TokenRates, DefaultTokenRates: m.DefaultTokenRates,
 			Name:                    m.Name,
 			Platform:                m.Platform,
 			Pricing:                 toUserPricing(m.Pricing),

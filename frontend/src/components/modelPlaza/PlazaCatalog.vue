@@ -72,7 +72,7 @@
     </div>
 
     <BaseDialog
-      :show="!!selected" :title="selected?.name ?? ''" placement="right" width="extra-wide"
+      :show="!!selected" :title="selected?.offers[0]?.model.profile?.display_name || selected?.name || ''" placement="right" width="extra-wide"
       close-on-click-outside content-class="[overflow-wrap:anywhere]" body-class="flex min-h-0 flex-col !overflow-hidden !p-0" @close="selected = null"
     >
       <PlazaModelDetails
@@ -143,7 +143,7 @@ const filtered = computed(() => {
   const matches: CatalogEntry[] = []
   for (const entry of props.entries) {
     if (platform && entry.platform !== platform) continue
-    const matchesModel = !q || [entry.name, entry.platform, platformLabel(entry.platform)]
+    const matchesModel = !q || [entry.name, entry.platform, platformLabel(entry.platform), ...entry.offers.flatMap(offer => [offer.model.profile?.display_name || '', offer.model.provider || '', ...(offer.model.profile?.tags || []), ...(offer.model.profile?.endpoints || [])])]
       .some(value => value.toLowerCase().includes(q))
     const offers = entry.offers.filter(offer =>
       (!group || String(offer.group.id) === group) &&

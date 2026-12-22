@@ -20,10 +20,24 @@
         class="flex min-w-0 items-center gap-2 text-xs font-medium text-gray-500 dark:text-dark-300 sm:text-sm"
         :class="performanceEnabled ? 'pt-3 sm:pt-0' : 'py-3'"
       >
-        <PlatformIcon :platform="entry.platform as GroupPlatform" :class="platformTextClass(entry.platform)" size="lg" />
-        <span class="truncate">{{ platformLabel(entry.platform) }}</span>
+        <PlazaModelIcon :platform="entry.platform" :icon="profile?.icon" :class="platformTextClass(entry.platform)" />
+        <span class="truncate">{{ entry.offers[0]?.model.provider || platformLabel(entry.platform) }}</span>
         <span aria-hidden="true" class="text-gray-400">·</span>
         <span class="shrink-0">{{ t('modelPlaza.catalog.offers', { count: entry.offers.length }) }}</span>
+      </div>
+    </div>
+    <div v-if="profile && (profile.description || profile.tags?.length || profile.endpoints?.length || profile.display_name || profile.status === 'preview')" class="max-h-[24dvh] shrink-0 space-y-2 overflow-y-auto border-b px-4 py-3 text-sm dark:border-dark-700 sm:px-6">
+      <div v-if="profile.display_name || profile.status === 'preview'" class="flex flex-wrap items-center gap-2">
+        <code v-if="profile.display_name" class="text-xs text-gray-500 dark:text-dark-300">{{ entry.name }}</code>
+        <span v-if="profile.status === 'preview'" class="rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">{{ t('modelPlaza.catalog.previewStatus') }}</span>
+      </div>
+      <p v-if="profile.description" class="whitespace-pre-wrap text-gray-700 dark:text-dark-100">{{ profile.description }}</p>
+      <div v-if="profile.tags?.length" class="flex flex-wrap gap-1.5">
+        <span v-for="tag in profile.tags" :key="tag" class="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700 dark:bg-dark-700 dark:text-dark-200">{{ tag }}</span>
+      </div>
+      <div v-if="profile.endpoints?.length" class="flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-dark-300">
+        <span>{{ t('modelPlaza.catalog.supportedEndpoints') }}</span>
+        <code v-for="endpoint in profile.endpoints" :key="endpoint" class="rounded-md bg-primary-50 px-2 py-1 text-primary-800 dark:bg-primary-500/10 dark:text-primary-200">{{ endpoint }}</code>
       </div>
     </div>
     <div
@@ -49,8 +63,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import type { GroupPlatform } from '@/types'
+import PlazaModelIcon from './PlazaModelIcon.vue'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import type { CatalogEntry } from './plazaCatalog'
@@ -67,6 +80,7 @@ const props = defineProps<{
 }>()
 type Tab = 'prices' | 'status'
 const { t } = useI18n()
+const profile = computed(() => props.entry.offers[0]?.model.profile)
 const id = useId()
 const tablist = ref<HTMLElement>()
 const tabId = (tab: Tab) => `plaza-tab-${id}-${tab}`

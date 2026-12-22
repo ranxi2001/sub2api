@@ -1,12 +1,12 @@
 <template>
   <div class="comparison h-full min-h-0 text-sm text-gray-900 dark:text-dark-50" :class="{ tiered }">
     <PlazaScrollArea :label="t('modelPlaza.catalog.modelPrices')">
-      <div class="pinned z-10 flow-root bg-white dark:bg-dark-800">
+      <div class="z-10 flow-root bg-white dark:bg-dark-800" :class="{ pinned: !base?.expanded }">
         <section data-plaza-default :class="{ 'has-base': base }" class="my-4 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/[0.07]">
           <div class="base-title flex flex-wrap items-center gap-x-2 gap-y-1">
             <h4 class="font-semibold text-primary-800 dark:text-primary-300">{{ t('modelPlaza.catalog.defaultPrice') }}</h4>
             <span v-if="base" class="text-xs text-primary-700 dark:text-primary-300">{{ t('modelPlaza.catalog.unscaled') }}</span>
-            <span v-else class="muted">{{ t('modelPlaza.catalog.defaultUnavailable') }}</span>
+            <span v-else class="muted">{{ t(hasExpression ? 'modelPlaza.catalog.rulePricing' : 'modelPlaza.catalog.defaultUnavailable') }}</span>
             <span class="muted ml-auto">{{ currency }}<template v-if="hasTokens"> · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</template></span>
           </div>
           <div v-if="base" class="base-body mt-2 flex items-center gap-3">
@@ -18,7 +18,7 @@
               <span v-if="base.marginal" :title="t('modelPlaza.table.tierHintMarginal')">{{ t('modelPlaza.table.marginalBadge') }}</span>
             </label>
             <dl class="amounts min-w-0 flex-1">
-              <div v-for="price in base.prices" :key="price.label" :class="{ 'col-span-full': price.suffix, 'image-token': price.imageToken }">
+              <div v-for="price in base.prices" :key="price.label" :class="{ 'col-span-full': price.suffix, 'extra-rate': price.extraRate }">
                 <dt class="muted">{{ t(price.label) }}</dt>
                 <dd class="mt-0.5"><PlazaPriceLines :price="price" /></dd>
               </div>
@@ -68,11 +68,11 @@
               <template v-for="(tier, i) in period.tiers" :key="i">
                 <span v-if="tiered" class="context muted" :title="row.hint">{{ tier.label || '—' }}</span>
                 <dl class="amounts">
-                  <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix, 'image-token': price.imageToken }">
+                  <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix, 'extra-rate': price.extraRate }">
                     <dt class="muted">{{ t(price.label) }}</dt>
                     <dd><PlazaPriceLines :price="price" /></dd>
                   </div>
-                  <div v-if="!tier.prices.length" class="muted col-span-full">{{ t('modelPlaza.detail.noPricing') }}</div>
+                  <div v-if="!tier.prices.length" class="muted col-span-full">{{ t(row.expression ? 'modelPlaza.catalog.rulePricing' : 'modelPlaza.detail.noPricing') }}</div>
                 </dl>
               </template>
             </div>
@@ -104,31 +104,40 @@ const scale = computed(() => props.tokenUnit === '1K' ? 1_000 : 1_000_000)
 const currency = computed(() => props.priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits'))
 const tierIndex = ref(0)
 
-// Image token prices are per token, even when the same model can also be billed per image.
+// Media rates use the same token unit. Storage also includes one hour.
 function detailPrices(model: PlazaModel, rate: number, index: number) {
-  const prices: (CatalogPrice & { imageToken?: boolean })[] =
+  if (model.tariff_mode === 'expression') return []
+  const prices: (CatalogPrice & { extraRate?: boolean })[] =
     summarizePricing(model, rate, scale.value, props.priceDisplay, index)
   const pricing = model.pricing
   if (pricing?.billing_mode !== 'token') return prices
   for (const [label, value] of [
     ['modelPlaza.catalog.imageTokenInput', pricing.image_input_price],
-    ['modelPlaza.catalog.imageTokenOutput', pricing.image_output_price]
+    ['modelPlaza.catalog.imageTokenCached', model.token_rates?.image_cached],
+    ['modelPlaza.catalog.imageTokenOutput', pricing.image_output_price],
+    ['modelPlaza.catalog.audioTokenInput', model.token_rates?.audio_input],
+    ['modelPlaza.catalog.audioTokenCached', model.token_rates?.audio_cached],
+    ['modelPlaza.catalog.audioTokenOutput', model.token_rates?.audio_output],
+    ['modelPlaza.catalog.storageTokenHour', model.token_rates?.storage_per_hour]
   ] as const) {
     if (value == null || !Number.isFinite(value)) continue
-    prices.push({ label, imageToken: true, lines: [
+    prices.push({ label, extraRate: true, lines: [
       { value: formatPlazaPrice(value * rate, scale.value, 'credit', props.priceDisplay) }
     ] })
   }
   return prices
 }
 
+const hasExpression = computed(() => props.offers.some(offer => offer.model.tariff_mode === 'expression'))
 const base = computed(() => {
+  if (hasExpression.value) return null
   const model = props.offers.find(o => o.model.default_pricing)?.model
   if (!model?.default_pricing) return null
-  const unscaled = { ...model, pricing: model.default_pricing }
+  const unscaled = { ...model, pricing: model.default_pricing, token_rates: model.default_token_rates }
   const tiers = unscaled.pricing.billing_mode === 'token' ? tokenIntervals(unscaled).map(tierLabel) : []
   const prices = detailPrices(unscaled, 1, tierIndex.value)
-  return prices.length ? { tiers, prices, marginal: model.default_long_context_basis === 'marginal' } : null
+  const expanded = prices.length > 6 || prices.some(price => price.lines.length > 2)
+  return prices.length ? { tiers, prices, expanded, marginal: model.default_long_context_basis === 'marginal' } : null
 })
 
 const hasTokens = computed(() => props.offers.some(o => offerMode(o) === 'token' || o.model.default_pricing?.billing_mode === 'token'))
@@ -139,7 +148,8 @@ const rows = computed(() => props.offers.map(offer => {
   const token = mode === 'token'
   const tiers = token ? tokenIntervals(model).map(tierLabel) : []
   const rate = offerRate(offer)
-  const schedule = token ? model.time_pricing : undefined
+  const schedule = token || model.tariff_mode === 'per_request' || mode === 'expression'
+    ? model.time_pricing : undefined
   const periods = [undefined, ...(schedule?.periods ?? [])].map(period => {
     const periodRate = rate * (period?.multiplier ?? 1)
     return {
@@ -157,7 +167,7 @@ const rows = computed(() => props.offers.map(offer => {
   if (minimum != null && minimum > 0) {
     notes.push(t('modelPlaza.currency.minimumCharge', { amount: formatPlazaPrice(minimum, 1, 'credit', props.priceDisplay) }))
   }
-  if ((token || mode === 'per_request') && hasPeakRate(group)) {
+  if ((token || mode === 'per_request' || mode === 'expression') && hasPeakRate(group)) {
     const window = formatPeakRateWindow(group, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset))
     notes.push(t('modelPlaza.catalog.peakNote', { window }))
   }
@@ -165,7 +175,7 @@ const rows = computed(() => props.offers.map(offer => {
     (mode === 'video' && group.video_rate_independent)
   const marginal = model.long_context_basis === 'marginal'
   return {
-    group, periods, notes, marginal,
+    group, periods, notes, marginal, expression: mode === 'expression',
     oldRate: !independent && rate !== group.rate_multiplier ? group.rate_multiplier : null,
     zone: schedule?.weekdays_only ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
     hint: t(marginal ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
@@ -192,7 +202,7 @@ const rows = computed(() => props.offers.map(offer => {
 .tiered .quote { grid-template-columns: 12% 11% minmax(0, 1fr); }
 .amounts { grid-column: -2 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.55fr); }
 .context { grid-column: 2; }
-.image-token { grid-column: span 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; }
+.extra-rate { grid-column: span 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; }
 @media (min-width: 768px) {
   .has-base { display: grid; grid-template-columns: 22% minmax(0, 1fr); gap: .75rem; align-items: center; }
   .has-base .base-title .ml-auto { margin-left: 0; flex-basis: 100%; }
@@ -200,7 +210,7 @@ const rows = computed(() => props.offers.map(offer => {
   .tiered .base-body { grid-template-columns: 12% 11% minmax(0, 1fr); }
   .base-body label { grid-column: 1 / -2; }
   .base-body .amounts { align-items: start; }
-  article .amounts > :not(.image-token) > dt { @apply sr-only; }
+  article .amounts > :not(.extra-rate) > dt { @apply sr-only; }
   .rate { grid-row: 1 / span var(--tier-count); }
 }
 @media (max-width: 767px) {
@@ -213,7 +223,7 @@ const rows = computed(() => props.offers.map(offer => {
   [data-plaza-default] { margin-block: .625rem; padding: .625rem .75rem; }
 }
 @media (max-width: 575px) {
-  .image-token { grid-column: auto; display: block; }
+  .extra-rate { grid-column: auto; display: block; }
   .amounts { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: .375rem .5rem; }
 }
 </style>
