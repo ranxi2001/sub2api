@@ -15,11 +15,15 @@ func (s *OpenAIGatewayService) SetGroupAntiDistillationService(protection *Group
 	s.groupAntiDistillation = protection
 }
 
+func (s *OpenAIGatewayService) SetAccountAntiDistillationService(protection *AccountAntiDistillationService) {
+	s.accountAntiDistillation = protection
+}
+
 // ObserveGroupAntiDistillationUsage runs independently of asynchronous billing:
 // a saturated usage worker pool must not silently skip protection evidence.
 // Call once after a successful non-streaming HTTP request, never on retry.
 func (s *OpenAIGatewayService) ObserveGroupAntiDistillationUsage(ctx context.Context, key *APIKey, account *Account, result *OpenAIForwardResult, startedAt time.Time, requestBody []byte) {
-	if s == nil || s.groupAntiDistillation == nil || key == nil || account == nil || account.Platform != PlatformOpenAI || result == nil {
+	if s == nil || (s.groupAntiDistillation == nil && s.accountAntiDistillation == nil) || key == nil || account == nil || account.Platform != PlatformOpenAI || result == nil {
 		return
 	}
 	if ctx == nil {
@@ -47,7 +51,12 @@ func (s *OpenAIGatewayService) ObserveGroupAntiDistillationUsage(ctx context.Con
 	if model == "" {
 		model = result.Model
 	}
-	s.groupAntiDistillation.Observe(sampleCtx, key, model, result.antiDistillationRequestID, result.Usage.CacheReadInputTokens)
+	if s.groupAntiDistillation != nil {
+		s.groupAntiDistillation.Observe(sampleCtx, key, model, result.antiDistillationRequestID, result.Usage.CacheReadInputTokens)
+	}
+	if s.accountAntiDistillation != nil {
+		s.accountAntiDistillation.Observe(sampleCtx, key.UserID, account.ID, model, result.antiDistillationRequestID, int64(result.Usage.CacheReadInputTokens), startedAt)
+	}
 }
 
 // A reference can hide prior media even when the current turn only sends text.

@@ -8,7 +8,8 @@ import (
 // The production composition root attaches optional services before starting
 // the harvest loop; no post-construction setter races with startup.
 type OpenAIGatewayDependencies struct {
-	GroupProtection  *GroupAntiDistillationService
+	GroupProtection   *GroupAntiDistillationService
+	AccountProtection *AccountAntiDistillationService
 	TimezoneProber   ProxyExitInfoProber
 	RegionalMetering *RegionalMetering
 	Accounts         AccountRepository
@@ -52,6 +53,7 @@ func ProvideOpenAIGatewayService(d OpenAIGatewayDependencies) *OpenAIGatewayServ
 		WithRegionalMetering(d.RegionalMetering),
 		func(s *OpenAIGatewayService) {
 			s.SetGroupAntiDistillationService(d.GroupProtection)
+			s.SetAccountAntiDistillationService(d.AccountProtection)
 			s.codexHarvest = d.Harvest
 			s.requestTimezoneProber = d.TimezoneProber
 			s.safetyPromptStore = d.SafetyPromptStore

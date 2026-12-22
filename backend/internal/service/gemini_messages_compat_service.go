@@ -375,7 +375,7 @@ func (s *GeminiMessagesCompatService) selectBestGeminiAccount(
 
 	for i := range accounts {
 		acc := &accounts[i]
-		if !AccountEligibleForRequestStreamMode(acc, RequestStreamModeFromContext(ctx)) {
+		if !AccountEligibleForRequest(ctx, acc) {
 			continue
 		}
 

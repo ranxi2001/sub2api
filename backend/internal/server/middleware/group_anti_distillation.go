@@ -15,8 +15,9 @@ import (
 )
 
 type groupAntiDistillationChecker func(context.Context, *service.APIKey) (time.Duration, error)
+type accountAntiDistillationChecker func(context.Context, *service.APIKey, int64, string) (time.Duration, error)
 
-func GroupAntiDistillation(check groupAntiDistillationChecker) gin.HandlerFunc {
+func GroupAntiDistillation(check groupAntiDistillationChecker, accountChecks ...accountAntiDistillationChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key, ok := GetAPIKeyFromContext(c)
 		if !ok || key == nil || key.Group == nil || !service.SupportsGroupAntiDistillation(key.Group.Platform) || check == nil || !isAntiDistillationGeneration(c) {
@@ -50,6 +51,14 @@ func GroupAntiDistillation(check groupAntiDistillationChecker) gin.HandlerFunc {
 		}
 		ctx = service.WithGroupAntiDistillationRequestStart(ctx, time.Now())
 		ctx = service.WithGroupAntiDistillationModel(ctx, model.String())
+		if len(accountChecks) > 0 && accountChecks[0] != nil {
+			accountCheck := accountChecks[0]
+			ctx = service.WithAccountAntiDistillationPauseCheck(ctx, func(ctx context.Context, accountID int64, model string) (time.Duration, error) {
+				bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+				return accountCheck(bounded, key, accountID, model)
+			})
+		}
 		boundedCheck := func(ctx context.Context) (time.Duration, error) {
 			bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()

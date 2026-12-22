@@ -54,7 +54,7 @@ func (u *ClaudeUsage) observeAntiDistillationEvent(payload []byte) {
 // ObserveClaudeGroupAntiDistillationUsage is called before the lossy billing
 // queue, only after a successful forward. Partial/error results cannot sample.
 func (s *APIKeyService) ObserveClaudeGroupAntiDistillationUsage(ctx context.Context, key *APIKey, account *Account, result *ForwardResult, forwardErr error, body []byte) {
-	if s == nil || s.groupAntiDistillation == nil || key == nil || key.Group == nil || key.Group.Platform != PlatformAnthropic ||
+	if s == nil || (s.groupAntiDistillation == nil && s.accountAntiDistillation == nil) || key == nil || key.Group == nil || key.Group.Platform != PlatformAnthropic ||
 		account == nil || account.Platform != PlatformAnthropic || result == nil || forwardErr != nil || result.Stream || result.ClientDisconnect ||
 		!result.Usage.antiDistillationCompleted || !result.Usage.antiDistillationCacheKnown || result.Usage.antiDistillationInvalid ||
 		result.Usage.InputTokens+result.Usage.CacheReadInputTokens+result.Usage.CacheCreationInputTokens <= 0 ||
@@ -79,7 +79,12 @@ func (s *APIKeyService) ObserveClaudeGroupAntiDistillationUsage(ctx context.Cont
 	if result.antiDistillationRequestID == "" {
 		result.antiDistillationRequestID = uuid.NewString()
 	}
-	s.groupAntiDistillation.Observe(sampleCtx, key, model, result.antiDistillationRequestID, result.Usage.antiDistillationCacheRead)
+	if s.groupAntiDistillation != nil {
+		s.groupAntiDistillation.Observe(sampleCtx, key, model, result.antiDistillationRequestID, result.Usage.antiDistillationCacheRead)
+	}
+	if s.accountAntiDistillation != nil {
+		s.accountAntiDistillation.Observe(sampleCtx, key.UserID, account.ID, model, result.antiDistillationRequestID, int64(result.Usage.antiDistillationCacheRead), startedAt)
+	}
 }
 
 // Documents can hide images, even when no image-token breakdown is returned.
