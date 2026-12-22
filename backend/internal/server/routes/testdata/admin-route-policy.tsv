@@ -57,6 +57,8 @@ POST	/api/v1/admin/accounts	write	admin	none	true	true	accounts.create
 DELETE	/api/v1/admin/accounts/:id	dangerous	admin	none	true	true	accounts.delete
 GET	/api/v1/admin/accounts/:id	read	admin	none	true	true	accounts.read
 PUT	/api/v1/admin/accounts/:id	write	admin	none	true	true	accounts.credentials,accounts.groups,accounts.models.write,accounts.network,accounts.schedule,accounts.status,accounts.update
+GET	/api/v1/admin/accounts/:id/anti-distillation	read	admin	none	false	true	-
+PUT	/api/v1/admin/accounts/:id/anti-distillation	write	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/apply-oauth-credentials	secret	admin	none	true	true	-
 GET	/api/v1/admin/accounts/:id/auth-connections	secret	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/auth-connections	secret	admin	none	false	true	-
