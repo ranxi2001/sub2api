@@ -1,6 +1,24 @@
 export default {
 
     accounts: {
+      streamOnly: '仅承接流式请求',
+      streamOnlyHint: '此账号不会承接非流式请求。',
+      antiDistillation: {
+        title: '账号级防蒸馏保护',
+        rule: '启用后，最近 20 条有效非流请求中至少 18 条零缓存读取时，暂停发往此账号的非流新请求。',
+        signalHint: '仅统计已观测到缓存用量的有效非流请求。',
+        enable: '启用账号保护',
+        pauseMinutes: '暂停时长（分钟）',
+        minutesHint: '请输入 1 至 1440 的整数，默认 5 分钟。',
+        invalidMinutes: '请输入 1 至 1440 的整数。',
+        scopeHint: '此设置仅作用于当前账号；分组保护仍独立生效。',
+        saveHint: '此设置与账号表单分开保存。',
+        loadFailed: '无法读取账号保护设置。',
+        retry: '重试',
+        saveFailed: '无法保存账号保护设置。',
+        save: '保存保护设置',
+        saved: '账号保护设置已保存。'
+      },
       costGuard: {
   "title": "上游声明倍率保护",
   "hint": "仅比较同一 Sub2API 账号接口声明的有效倍率（含峰谷）与您明确设置的上限。默认关闭，不使用账号统计倍率兜底。",

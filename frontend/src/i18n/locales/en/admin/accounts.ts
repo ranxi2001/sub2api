@@ -1,6 +1,24 @@
 export default {
 
     accounts: {
+      streamOnly: 'Streaming requests only',
+      streamOnlyHint: 'This account will not receive non-streaming requests.',
+      antiDistillation: {
+        title: 'Account anti-distillation protection',
+        rule: 'When enabled, pause new non-streaming requests to this account when at least 18 of the last 20 valid non-streaming requests have zero cache reads.',
+        signalHint: 'Only valid non-streaming requests with observed cache usage count toward this threshold.',
+        enable: 'Enable account protection',
+        pauseMinutes: 'Pause duration (minutes)',
+        minutesHint: 'Enter a whole number from 1 to 1440. The default is 5 minutes.',
+        invalidMinutes: 'Enter a whole number from 1 to 1440.',
+        scopeHint: 'This setting applies only to this account; group protection remains independent.',
+        saveHint: 'Settings are saved separately from the account form.',
+        loadFailed: 'Could not load account protection settings.',
+        retry: 'Retry',
+        saveFailed: 'Could not save account protection settings.',
+        save: 'Save protection settings',
+        saved: 'Account protection settings saved.'
+      },
       costGuard: {
   "title": "Upstream declared rate guard",
   "hint": "Compare this Sub2API account’s declared effective multiplier (including peak periods) with your explicit ceiling. Off by default; never falls back to the account accounting multiplier.",
