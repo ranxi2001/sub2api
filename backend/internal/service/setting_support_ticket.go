@@ -22,8 +22,8 @@ const (
 
 	// Image attachment limits (#1418): one image at most this many megabytes,
 	// at most this many images on one message.
-	SupportTicketDefaultAttachmentMaxSizeMB    = 5
-	SupportTicketAttachmentMaxSizeMBLimit      = 20
+	SupportTicketDefaultAttachmentMaxSizeMB     = 5
+	SupportTicketAttachmentMaxSizeMBLimit       = 20
 	SupportTicketDefaultAttachmentMaxPerMessage = 4
 	SupportTicketAttachmentMaxPerMessageLimit   = 10
 )

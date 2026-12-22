@@ -63,8 +63,8 @@ type SupportTicketAttachment struct {
 
 	// Internal bookkeeping, never serialized: who uploaded the file, who owns
 	// the ticket it is bound to, and where it lives on disk.
-	UploaderUserID int64 `json:"-"`
-	TicketOwnerID  int64 `json:"-"`
+	UploaderUserID int64  `json:"-"`
+	TicketOwnerID  int64  `json:"-"`
 	StoragePath    string `json:"-"`
 }
 
