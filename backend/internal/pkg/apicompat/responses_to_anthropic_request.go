@@ -141,9 +141,6 @@ func responsesToAnthropicRequest(req *ResponsesRequest, opts ResponsesToAnthropi
 	// Resolve the upstream model before conversion: client aliases need not
 	// identify a Claude model.
 	if isAdaptiveModel {
-		if claude.Claude56ModelID(req.Model) != "" && (req.Temperature != nil || req.TopP != nil) {
-			return nil, fmt.Errorf("%s does not support temperature or top_p; omit both", req.Model)
-		}
 		var choice struct {
 			Type string `json:"type"`
 		}
@@ -167,7 +164,7 @@ func responsesToAnthropicRequest(req *ResponsesRequest, opts ResponsesToAnthropi
 				return nil, fmt.Errorf("claude-sonnet-5-5 does not support non-default top_p")
 			}
 		}
-		if isHaiku55 || isFableOrMythos52 {
+		if isHaiku55 || isFableOrMythos52 || claude.Claude56ModelID(req.Model) != "" {
 			if req.Temperature != nil && *req.Temperature != 1 {
 				return nil, fmt.Errorf("%s does not support non-default temperature", req.Model)
 			}
