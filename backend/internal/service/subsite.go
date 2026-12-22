@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,13 @@ type Subsite struct {
 	ContactURL   string    `json:"contact_url"`
 	FooterText   string    `json:"footer_text"`
 	CreatedAt    time.Time `json:"created_at"`
+	// AdminPasswordSet reports whether an independent subsite admin password
+	// was set at opening time. The hash itself is never exposed.
+	AdminPasswordSet bool `json:"admin_password_set"`
+	// OpeningFeeAmount is the fee snapshot charged at opening (0 = free) and
+	// OpeningFeeStatus is "none", "charged" or "refunded".
+	OpeningFeeAmount float64 `json:"opening_fee_amount"`
+	OpeningFeeStatus string  `json:"opening_fee_status"`
 }
 type SubsiteTenant = Subsite
 
@@ -70,6 +78,29 @@ type SubsiteDomain struct {
 	Domain            string `json:"domain"`
 	VerificationToken string `json:"verification_token,omitempty"`
 	Status            string `json:"status"`
+	// Kind is "custom" (owner-supplied, TXT-verified) or "platform"
+	// (assigned from a configured suffix at opening time).
+	Kind string `json:"kind"`
+}
+
+// SubsiteInitialDomain is the optional domain recorded together with an
+// opening submission, inside the same transaction as the fee deduction.
+type SubsiteInitialDomain struct {
+	Domain string
+	Kind   string // "custom" or "platform"
+	Token  string // TXT verification token for custom domains
+	// Verified marks platform domains as ownership-proven at assignment time,
+	// so the existing approval flow activates them with the site.
+	Verified bool
+}
+
+// SubsiteOpeningParams is the repository input for one opening submission.
+type SubsiteOpeningParams struct {
+	SiteName          string
+	LogoURL           string
+	AdminPasswordHash string
+	Fee               float64
+	InitialDomain     *SubsiteInitialDomain
 }
 type SubsiteGroup struct {
 	GroupID            int64   `json:"group_id"`
@@ -102,11 +133,21 @@ type SubsiteRepository interface {
 	SetGroup(context.Context, int64, int64, bool, SubsiteGroup) error
 	Customers(context.Context, int64, int, int) ([]SubsiteCustomer, error)
 	SetCustomerStatus(context.Context, int64, int64, int64, string) error
+	// UserPasswordHash returns the owner's main-account password hash ("" when
+	// the account has none, e.g. OAuth-only), for opening-time comparisons.
+	UserPasswordHash(context.Context, int64) (string, error)
+	// DomainTaken reports whether any subsite domain row already uses the
+	// given (normalized) domain, regardless of its status.
+	DomainTaken(context.Context, string) (bool, error)
+	// CreateOpening writes the fee deduction, the subsite and the optional
+	// initial domain in one transaction.
+	CreateOpening(context.Context, int64, SubsiteOpeningParams) (*Subsite, error)
 }
 type SubsiteService struct {
 	repo        SubsiteRepository
 	settings    *SettingService
 	dnsResolver SubsiteDNSResolver
+	captcha     SubsiteCaptchaVerifier
 }
 
 func NewSubsiteService(repo SubsiteRepository, settings *SettingService) *SubsiteService {
@@ -199,12 +240,13 @@ func ValidateSubsiteBrand(s Subsite) error {
 	if strings.TrimSpace(s.SiteName) == "" || len([]rune(s.SiteName)) > 100 || len([]rune(s.SiteSubtitle)) > 200 || len([]rune(s.FooterText)) > 500 {
 		return teamInvalidInput("invalid branding text length")
 	}
-	for _, raw := range []string{s.LogoURL, s.ContactURL} {
-		if raw == "" {
-			continue
+	if s.LogoURL != "" {
+		if _, err := ValidateSubsiteLogoValue(s.LogoURL); err != nil {
+			return teamInvalidInput("logo must be an HTTPS URL or an uploaded PNG/JPEG/GIF/WebP image within the size limits")
 		}
-		_, err := SanitizeSubsiteBrandURL(raw, raw == s.LogoURL)
-		if err != nil {
+	}
+	if s.ContactURL != "" {
+		if _, err := SanitizeSubsiteBrandURL(s.ContactURL, false); err != nil {
 			return teamInvalidInput("branding links must be HTTPS URLs without credentials")
 		}
 	}
@@ -214,6 +256,19 @@ func ValidateSubsiteBrand(s Subsite) error {
 type CollaborationSettings struct {
 	TeamsEnabled    bool `json:"teams_enabled"`
 	SubsitesEnabled bool `json:"subsites_enabled"`
+	// SubsiteOpeningFee is the one-time opening fee charged from the
+	// applicant's main-site balance (0 = free opening).
+	SubsiteOpeningFee float64 `json:"subsite_opening_fee"`
+	// SubsitePlatformDomainSuffixes lists the platform domain suffixes an
+	// applicant may pick for a platform-assigned domain.
+	SubsitePlatformDomainSuffixes []string `json:"subsite_platform_domain_suffixes"`
+	// SubsitePlatformReservedPrefixes lists the platform-domain prefixes an
+	// applicant may not register. An empty submission keeps the built-in
+	// defaults in effect (see GetSubsitePlatformReservedPrefixes).
+	SubsitePlatformReservedPrefixes []string `json:"subsite_platform_reserved_prefixes"`
+	// SubsitePlatformPrefixMinLength is the minimum length of a
+	// platform-domain prefix.
+	SubsitePlatformPrefixMinLength int `json:"subsite_platform_prefix_min_length"`
 }
 
 func (s *SubsiteService) CollaborationSettings(ctx context.Context) (CollaborationSettings, error) {
@@ -224,10 +279,45 @@ func (s *SubsiteService) CollaborationSettings(ctx context.Context) (Collaborati
 		return v, err
 	}
 	v.SubsitesEnabled, err = s.settings.IsSubsitesEnabled(ctx)
-	return v, err
+	if err != nil {
+		return v, err
+	}
+	v.SubsiteOpeningFee, err = s.settings.GetSubsiteOpeningFee(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.SubsitePlatformDomainSuffixes, err = s.settings.GetSubsitePlatformDomainSuffixes(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.SubsitePlatformReservedPrefixes = s.settings.GetSubsitePlatformReservedPrefixes(ctx)
+	v.SubsitePlatformPrefixMinLength = s.settings.GetSubsitePlatformPrefixMinLength(ctx)
+	return v, nil
 }
 func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v CollaborationSettings) error {
-	return s.settings.settingRepo.SetMultiple(ctx, map[string]string{"teams_enabled": fmt.Sprint(v.TeamsEnabled), "subsites_enabled": fmt.Sprint(v.SubsitesEnabled)})
+	fee, err := ParseSubsiteOpeningFee(strconv.FormatFloat(v.SubsiteOpeningFee, 'f', -1, 64))
+	if err != nil {
+		return err
+	}
+	suffixes, err := MarshalSubsitePlatformDomainSuffixes(v.SubsitePlatformDomainSuffixes)
+	if err != nil {
+		return err
+	}
+	reserved, err := MarshalSubsiteReservedPlatformPrefixes(v.SubsitePlatformReservedPrefixes)
+	if err != nil {
+		return err
+	}
+	if v.SubsitePlatformPrefixMinLength < 1 || v.SubsitePlatformPrefixMinLength > SubsitePlatformPrefixMaxLen {
+		return teamInvalidInput("invalid subsite platform prefix minimum length")
+	}
+	return s.settings.settingRepo.SetMultiple(ctx, map[string]string{
+		"teams_enabled":                           fmt.Sprint(v.TeamsEnabled),
+		"subsites_enabled":                        fmt.Sprint(v.SubsitesEnabled),
+		SettingKeySubsiteOpeningFee:               strconv.FormatFloat(fee, 'f', -1, 64),
+		SettingKeySubsitePlatformDomainSuffixes:   suffixes,
+		SettingKeySubsitePlatformReservedPrefixes: reserved,
+		SettingKeySubsitePlatformPrefixMinLength:  strconv.Itoa(v.SubsitePlatformPrefixMinLength),
+	})
 }
 
 type SubsiteLedger struct {

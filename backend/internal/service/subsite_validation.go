@@ -1,15 +1,23 @@
 package service
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"strings"
+
 	"github.com/Wei-Shaw/sub2api/internal/util/textsanitize"
 	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
+	_ "golang.org/x/image/webp"
 	"golang.org/x/net/idna"
 	"net"
 	"net/netip"
 	"net/url"
 	"path"
 	"strconv"
-	"strings"
 )
 
 var ErrSubsiteDomainInvalid = teamInvalidInput("invalid public domain")
@@ -246,4 +254,61 @@ func isAllASCIIHexOrDigits(s string, digitsOnly bool) bool {
 		return false
 	}
 	return true
+}
+
+// Subsite logo upload limits, aligned with the opening-page reference:
+// PNG/JPEG/GIF/WebP, at most 300 KB, at most 2048x2048 pixels.
+const (
+	SubsiteLogoMaxBytes     = 300 * 1024
+	SubsiteLogoMaxDimension = 2048
+)
+
+// ValidateSubsiteLogoValue accepts either an HTTPS logo URL (the historical
+// form, kept for existing sites) or an uploaded image carried as a data URL —
+// the same storage pattern the main site logo uses. Data URLs are strictly
+// validated: allow-listed raster formats only, a decoded-size cap and a real
+// image-header dimension check, so the value can never smuggle markup or an
+// oversized payload into the branding payload.
+func ValidateSubsiteLogoValue(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+		return validateSubsiteLogoDataURL(trimmed)
+	}
+	return SanitizeSubsiteBrandURL(trimmed, true)
+}
+
+func validateSubsiteLogoDataURL(raw string) (string, error) {
+	rest := raw[len("data:"):]
+	meta, payload, ok := strings.Cut(rest, ",")
+	if !ok || !strings.HasSuffix(strings.ToLower(meta), ";base64") {
+		return "", ErrSubsiteBrandURLInvalid
+	}
+	format := ""
+	switch strings.ToLower(strings.TrimSuffix(meta, ";base64")) {
+	case "image/png":
+		format = "png"
+	case "image/jpeg":
+		format = "jpeg"
+	case "image/gif":
+		format = "gif"
+	case "image/webp":
+		format = "webp"
+	default:
+		return "", ErrSubsiteBrandURLInvalid
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(payload))
+	if err != nil || len(decoded) == 0 || len(decoded) > SubsiteLogoMaxBytes {
+		return "", ErrSubsiteBrandURLInvalid
+	}
+	cfg, detected, err := image.DecodeConfig(bytes.NewReader(decoded))
+	if err != nil || detected != format {
+		return "", ErrSubsiteBrandURLInvalid
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > SubsiteLogoMaxDimension || cfg.Height > SubsiteLogoMaxDimension {
+		return "", ErrSubsiteBrandURLInvalid
+	}
+	return "data:" + meta + "," + payload, nil
 }

@@ -54,18 +54,48 @@ func (h *SubsiteHandler) Create(c *gin.Context) {
 		return
 	}
 	var q struct {
-		Name string `json:"site_name"`
+		Name           string `json:"site_name"`
+		LogoURL        string `json:"logo_url"`
+		DomainMode     string `json:"domain_mode"`
+		PlatformPrefix string `json:"platform_prefix"`
+		PlatformSuffix string `json:"platform_suffix"`
+		CustomDomain   string `json:"custom_domain"`
+		AdminPassword  string `json:"admin_password"`
+		TurnstileToken string `json:"turnstile_token"`
+		TencentTicket  string `json:"tencent_ticket"`
+		TencentRandstr string `json:"tencent_randstr"`
 	}
 	if c.ShouldBindJSON(&q) != nil {
 		response.BadRequest(c, "invalid request")
 		return
 	}
-	v, e := h.s.Repository().Create(c.Request.Context(), u, q.Name)
+	v, e := h.s.OpenSite(c.Request.Context(), u, service.SubsiteOpeningInput{
+		SiteName:       q.Name,
+		LogoURL:        q.LogoURL,
+		DomainMode:     q.DomainMode,
+		PlatformPrefix: q.PlatformPrefix,
+		PlatformSuffix: q.PlatformSuffix,
+		CustomDomain:   q.CustomDomain,
+		AdminPassword:  q.AdminPassword,
+		CaptchaProof:   captchaProof(q.TurnstileToken, q.TencentTicket, q.TencentRandstr),
+		RemoteIP:       c.ClientIP(),
+	})
 	if e != nil {
 		response.ErrorFrom(c, e)
 		return
 	}
 	response.Created(c, v)
+}
+func (h *SubsiteHandler) OpeningConfig(c *gin.Context) {
+	if _, ok := h.auth(c); !ok {
+		return
+	}
+	v, e := h.s.OpeningConfig(c.Request.Context())
+	if e != nil {
+		response.ErrorFrom(c, e)
+		return
+	}
+	response.Success(c, v)
 }
 func (h *SubsiteHandler) Brand(c *gin.Context) {
 	id, u, ok := h.site(c)
@@ -196,6 +226,7 @@ func RegisterSubsiteRoutes(v1 *gin.RouterGroup, h *SubsiteHandler, jwt middlewar
 	}
 	g.GET("", h.List)
 	g.POST("", h.Create)
+	g.GET("/opening-config", h.OpeningConfig)
 	g.GET("/:id", h.Brand)
 	g.PUT("/:id/brand", h.Brand)
 	g.GET("/:id/domains", h.Domains)
