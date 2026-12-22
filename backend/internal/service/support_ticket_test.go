@@ -851,8 +851,26 @@ func TestSupportTicketRuntimeReadsSwitchAndConfig(t *testing.T) {
 	s := &SettingService{settingRepo: repo}
 	runtime, err := s.GetSupportTicketRuntime(context.Background())
 	require.NoError(t, err)
+	// Fields absent from the stored JSON take their defaults.
 	require.Equal(t, SupportTicketRuntime{Enabled: true, Config: SupportTicketConfig{Categories: []string{"其他"}, MaxOpenPerUser: 2, Notice: "n",
-		AttachmentMaxSizeMB: SupportTicketDefaultAttachmentMaxSizeMB, AttachmentMaxPerMessage: SupportTicketDefaultAttachmentMaxPerMessage}}, runtime)
+		MinAccountAgeDays: SupportTicketDefaultMinAccountAgeDays, MinTotalRecharge: SupportTicketDefaultMinTotalRecharge,
+		MaxMessageChars: SupportTicketDefaultMaxMessageChars, MaxPendingUserMessages: SupportTicketDefaultMaxPendingUserMessages,
+		ViolationLimit: SupportTicketDefaultViolationLimit, ViolationWindowHours: SupportTicketDefaultViolationWindowHours,
+		TempBanHours:            SupportTicketDefaultTempBanHours,
+		AttachmentMaxSizeMB:     SupportTicketDefaultAttachmentMaxSizeMB, AttachmentMaxPerMessage: SupportTicketDefaultAttachmentMaxPerMessage}}, runtime)
+
+	// An explicit 0 stays 0 for the fields where 0 disables the mechanism,
+	// while the duration/length fields restore their defaults.
+	repo.values[SettingKeySupportTicketConfig] = `{"categories":["其他"],"max_open_per_user":2,"notice":"n","min_account_age_days":0,"min_total_recharge":0,"max_pending_user_messages":0,"violation_limit":0,"max_message_chars":0,"violation_window_hours":0,"temp_ban_hours":0}`
+	runtime, err = s.GetSupportTicketRuntime(context.Background())
+	require.NoError(t, err)
+	require.Zero(t, runtime.Config.MinAccountAgeDays, "explicit 0 disables the age threshold")
+	require.Zero(t, runtime.Config.MinTotalRecharge, "explicit 0 disables the recharge threshold")
+	require.Zero(t, runtime.Config.MaxPendingUserMessages, "explicit 0 disables the pending cap")
+	require.Zero(t, runtime.Config.ViolationLimit, "explicit 0 disables the punishment ladder")
+	require.Equal(t, SupportTicketDefaultMaxMessageChars, runtime.Config.MaxMessageChars)
+	require.Equal(t, SupportTicketDefaultViolationWindowHours, runtime.Config.ViolationWindowHours)
+	require.Equal(t, SupportTicketDefaultTempBanHours, runtime.Config.TempBanHours)
 
 	repo.values[SettingKeySupportTicketEnabled] = "1"
 	runtime, err = s.GetSupportTicketRuntime(context.Background())
