@@ -228,12 +228,23 @@ func (s *AppOAuthService) FrameOrigins(ctx context.Context) []string {
 	return out
 }
 
-func (s *AppOAuthService) Apps(ctx context.Context) ([]map[string]any, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.config,count(DISTINCT g.id) FILTER(WHERE g.granted_at IS NOT NULL AND g.revoked_at IS NULL),count(l.api_key_id),coalesce(sum(l.actual_cost),0)::text
- FROM oauth_apps a LEFT JOIN oauth_app_grants g ON g.app_id=a.id LEFT JOIN oauth_app_bindings b ON b.grant_id=g.id LEFT JOIN usage_logs l ON l.api_key_id=b.api_key_id
- WHERE a.site_id=$1 AND a.deleted_at IS NULL GROUP BY a.id ORDER BY a.id`, appSite(ctx))
+func (s *AppOAuthService) Apps(ctx context.Context, page, size int) ([]map[string]any, int64, error) {
+	const filter = ` FROM oauth_apps WHERE site_id=$1 AND deleted_at IS NULL`
+	var total int64
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*)`+filter, appSite(ctx)).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if size > 0 && page-1 > int(total)/size {
+		return []map[string]any{}, total, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH page AS MATERIALIZED (SELECT id,config`+filter+` ORDER BY id LIMIT NULLIF($2::bigint,0) OFFSET $3)
+ SELECT a.config, (SELECT count(*) FROM oauth_app_grants WHERE app_id=a.id AND granted_at IS NOT NULL AND revoked_at IS NULL), stats.*
+ FROM page a CROSS JOIN LATERAL (
+ SELECT count(*),coalesce(sum(l.actual_cost),0)::text FROM oauth_app_grants g
+ JOIN oauth_app_bindings b ON b.grant_id=g.id JOIN usage_logs l ON l.api_key_id=b.api_key_id
+ WHERE g.app_id=a.id AND l.created_at >= now()-interval '168 hours') stats ORDER BY a.id`, appSite(ctx), size, (page-1)*size)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 	out := []map[string]any{}
@@ -242,22 +253,31 @@ func (s *AppOAuthService) Apps(ctx context.Context) ([]map[string]any, error) {
 		var grants, count int64
 		var cost string
 		if err = rows.Scan(&raw, &grants, &count, &cost); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, map[string]any{"app": raw, "grants": grants, "requests": count, "app_actual_cost": cost})
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
-func (s *AppOAuthService) Grants(ctx context.Context, uid int64, client string) ([]map[string]any, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.id,g.user_id,a.client_id,a.config->>'name',coalesce(a.config->>'icon',''),g.scopes,k.name,right(k.key,4),
+func (s *AppOAuthService) Grants(ctx context.Context, uid int64, client string, page, size int) ([]map[string]any, int64, error) {
+	const filter = ` FROM oauth_app_grants g JOIN oauth_apps a ON a.id=g.app_id WHERE a.site_id=$1 AND g.granted_at IS NOT NULL AND g.revoked_at IS NULL
+ AND (($2::bigint>0 AND g.user_id=$2) OR ($2=0 AND a.client_id=$3))`
+	var total int64
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*)`+filter, appSite(ctx), uid, client).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if size > 0 && page-1 > int(total)/size {
+		return []map[string]any{}, total, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH page AS MATERIALIZED (SELECT g.id,g.user_id,g.scopes,g.app_id`+filter+` ORDER BY g.id DESC LIMIT NULLIF($4::bigint,0) OFFSET $5)
+ SELECT g.id,g.user_id,a.client_id,a.config->>'name',coalesce(a.config->>'icon',''),g.scopes,k.name,right(k.key,4),
  greatest(k.last_used_at,(SELECT max(last_used_at) FROM oauth_app_sessions WHERE grant_id=g.id)),
- (SELECT coalesce(sum(l.actual_cost),0)::text FROM usage_logs l JOIN oauth_app_bindings h ON h.api_key_id=l.api_key_id WHERE h.grant_id=g.id)
- FROM oauth_app_grants g JOIN oauth_apps a ON a.id=g.app_id LEFT JOIN oauth_app_bindings b ON b.grant_id=g.id AND b.retired_at IS NULL
- LEFT JOIN api_keys k ON k.id=b.api_key_id WHERE a.site_id=$1 AND g.granted_at IS NOT NULL AND g.revoked_at IS NULL
- AND (($2::bigint>0 AND g.user_id=$2) OR ($2=0 AND a.client_id=$3)) ORDER BY g.id DESC`, appSite(ctx), uid, client)
+ (SELECT coalesce(sum(l.actual_cost),0)::text FROM usage_logs l JOIN oauth_app_bindings h ON h.api_key_id=l.api_key_id WHERE h.grant_id=g.id AND l.created_at >= now()-interval '168 hours')
+ FROM page g JOIN oauth_apps a ON a.id=g.app_id LEFT JOIN oauth_app_bindings b ON b.grant_id=g.id AND b.retired_at IS NULL
+ LEFT JOIN api_keys k ON k.id=b.api_key_id ORDER BY g.id DESC`, appSite(ctx), uid, client, size, (page-1)*size)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 	out := []map[string]any{}
@@ -267,11 +287,11 @@ func (s *AppOAuthService) Grants(ctx context.Context, uid int64, client string) 
 		var key, last *string
 		var used *time.Time
 		if err = rows.Scan(&id, &user, &clientID, &name, &icon, &scope, &key, &last, &used, &cost); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, map[string]any{"id": id, "user_id": user, "client_id": clientID, "name": name, "icon": icon, "scope": scope, "key_name": key, "key_last4": last, "last_used_at": used, "app_actual_cost": cost})
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 func (s *AppOAuthService) Revoke(ctx context.Context, uid int64, client string, id int64) error {

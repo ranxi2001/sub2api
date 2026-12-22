@@ -177,7 +177,7 @@ func (a *OAuthApp) validate() error {
 		if a.GroupID <= 0 {
 			return groupUnavailable
 		}
-		if a.Model == "" || len(a.Models) > 0 && !slices.Contains(a.Models, a.Model) {
+		if requiresAppModel(a.Allowed) && a.Model == "" || len(a.Models) > 0 && !slices.Contains(a.Models, a.Model) {
 			return modelUnavailable
 		}
 		for _, m := range a.Models {
@@ -224,9 +224,10 @@ func validAppIcon(icon string) bool {
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.Contains(icon, "#")
 }
 
-func sameAppExceptIcon(a, b OAuthApp) bool {
+func sameAppAuthorization(a, b OAuthApp) bool {
 	// The editor converts null lists to empty arrays. Both mean no entries.
 	for _, app := range []*OAuthApp{&a, &b} {
+		app.Name, app.Description, app.Model = "", "", ""
 		app.Icon, app.id, app.version, app.hash = "", 0, 0, ""
 		for _, list := range []*[]string{&app.Redirects, &app.Parents, &app.Models, &app.Allowed, &app.Required} {
 			if len(*list) == 0 {
@@ -281,7 +282,7 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 			if e != nil || !g.IsActive() {
 				return "", groupUnavailable
 			}
-			if a.Model != "" && (!g.ModelAllowlist.Allows(a.Model) || !s.availableModel(ctx, g, a.Model)) {
+			if requiresAppModel(a.Allowed) && (!g.ModelAllowlist.Allows(a.Model) || !s.availableModel(ctx, g, a.Model)) {
 				return "", modelUnavailable
 			}
 		}
@@ -325,15 +326,15 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 	case "rotate":
 		_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET secret_hash=$2,updated_at=now() WHERE id=$1`, old.id, appDigest(secret))
 	case "update", "delete":
-		iconOnly := action == "update" && sameAppExceptIcon(old, a)
-		if !iconOnly {
+		keepAuthorization := action == "update" && sameAppAuthorization(old, a)
+		if !keepAuthorization {
 			// Invalidate consent only when authorization or billing terms change.
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_app_grants SET version=version+1,revoked_at=now() WHERE app_id=$1`, old.id)
 			if err != nil {
 				return "", err
 			}
 		}
-		if !iconOnly && (old.GroupID != a.GroupID || action == "delete") {
+		if !keepAuthorization && (old.GroupID != a.GroupID || action == "delete") {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_app_bindings SET retired_at=now() WHERE retired_at IS NULL AND grant_id IN (SELECT id FROM oauth_app_grants WHERE app_id=$1)`, old.id)
 			if err != nil {
 				return "", err
@@ -341,7 +342,7 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 		}
 		if action == "delete" {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET deleted_at=now(),config=$2,secret_hash='',version=version+1,updated_at=now() WHERE id=$1`, old.id, string(raw))
-		} else if iconOnly {
+		} else if keepAuthorization {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET config=$2,updated_at=now() WHERE id=$1`, old.id, string(raw))
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET config=$2,version=version+1,updated_at=now() WHERE id=$1`, old.id, string(raw))
@@ -401,7 +402,11 @@ func (s *AppOAuthService) availableModel(ctx context.Context, group *Group, mode
 }
 
 func appModelAccess(scopes []string) bool {
-	return slices.Contains(scopes, "channel:read") || slices.Contains(scopes, "inference:invoke") || slices.Contains(scopes, "models:read")
+	return slices.Contains(scopes, "channel:read") || requiresAppModel(scopes)
+}
+
+func requiresAppModel(scopes []string) bool {
+	return slices.Contains(scopes, "inference:invoke") || slices.Contains(scopes, "models:read")
 }
 
 func (s *AppOAuthService) eligible(ctx context.Context, a OAuthApp, uid int64, scope string) (*User, *Group, error) {
@@ -419,7 +424,7 @@ func (s *AppOAuthService) eligible(ctx context.Context, a OAuthApp, uid int64, s
 	if err != nil || !g.IsActive() || !s.keys.canUserBindGroup(ctx, u, g) {
 		return nil, nil, groupUnavailable
 	}
-	if !modelAccess {
+	if !requiresAppModel(scopes) {
 		return u, g, nil
 	}
 	denied, err := s.keys.GetUserGroupDeniedModels(ctx, uid)
@@ -617,7 +622,7 @@ func (s *AppOAuthService) checkExchange(ctx context.Context, a OAuthApp, f url.V
 			return err
 		}
 		scopes := strings.Fields(scope)
-		if group != nil && appModelAccess(scopes) && !s.availableModel(ctx, group, a.Model) {
+		if group != nil && requiresAppModel(scopes) && !s.availableModel(ctx, group, a.Model) {
 			return modelUnavailable
 		}
 		return nil

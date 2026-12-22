@@ -232,7 +232,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 		after, e := s.Authenticate(ctx, access)
 		require.NoError(t, e)
 		require.Equal(t, before.Key.ID, after.Key.ID)
-		grants, e := s.Grants(ctx, uid, "")
+		grants, _, e := s.Grants(ctx, uid, "", 1, 20)
 		require.NoError(t, e)
 		require.Len(t, grants, 1)
 		require.Equal(t, edit.Icon, grants[0]["icon"])
@@ -322,7 +322,21 @@ func TestAppOAuthPostgres(t *testing.T) {
 		call("GET", "app-oauth/apps/first", "browser", "", 200)
 		missing := call("GET", "app-oauth/apps/missing", "browser", "", 404)
 		require.Contains(t, missing.Body.String(), `"reason":"app_not_found"`)
-		call("GET", "user/app-grants", "browser", "", 200)
+		for _, path := range []string{"user/app-grants", "admin/oauth-apps", "admin/oauth-apps/first/grants"} {
+			var legacy struct{ Data []json.RawMessage }
+			require.NoError(t, json.Unmarshal(call("GET", path, "browser", "", 200).Body.Bytes(), &legacy))
+			require.NotEmpty(t, legacy.Data)
+			var paged struct {
+				Data struct {
+					Items []json.RawMessage
+					Total int
+				}
+			}
+			require.NoError(t, json.Unmarshal(call("GET", path+"?page=1&page_size=1", "browser", "", 200).Body.Bytes(), &paged))
+			require.Equal(t, len(legacy.Data), paged.Data.Total)
+			require.Len(t, paged.Data.Items, 1)
+			require.JSONEq(t, string(legacy.Data[0]), string(paged.Data.Items[0]))
+		}
 		call("PUT", "admin/oauth-apps/first/icon", access, `{"icon":""}`, 401)
 		for _, body := range []string{`{}`, `{"icon":null}`, `{"icon":"","quota":3}`, `{"icon":"http://example.com"}`} {
 			call("PUT", "admin/oauth-apps/first/icon", "browser", body, 400)
@@ -346,7 +360,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 			original, previous := r, access
 			defer func() { r, access = original, previous }()
 			channel := a
-			channel.ClientID, channel.Models = "channel", nil
+			channel.ClientID, channel.Models, channel.Model = "channel", nil, ""
 			r.ClientID, r.Scope = channel.ClientID, "profile channel:read balance:read usage:read offline_access"
 			channel.Allowed = strings.Fields(r.Scope)
 			secret, err := s.Save(ctx, "", "create", channel)
@@ -365,6 +379,10 @@ func TestAppOAuthPostgres(t *testing.T) {
 					require.Equal(t, 403, run("POST", "/v1/responses", "test"))
 					w := call("GET", "app-oauth/channel", appString(t, tokens, "access_token"), "", 200)
 					require.True(t, strings.Contains(w.Body.String(), key))
+					channel.Name, channel.Model = "New name", "unavailable"
+					_, err = s.Save(ctx, channel.ClientID, "update", channel)
+					require.NoError(t, err)
+
 				}
 				require.True(t, key == principal.Key.Key)
 				require.Empty(t, dto.APIKeyFromService(principal.Key).Key)
@@ -373,7 +391,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 			for _, path := range []string{"/v1/chat/completions", "/v1/images/generations", "/v1/videos", "/custom/generate"} {
 				require.Equal(t, 204, run("POST", path, "another"))
 			}
-			grants, err := s.Grants(ctx, 0, channel.ClientID)
+			grants, _, err := s.Grants(ctx, 0, channel.ClientID, 1, 20)
 			require.NoError(t, err)
 			require.Len(t, grants, 1)
 			require.NoError(t, s.Revoke(ctx, uid, "", grants[0]["id"].(int64)))
@@ -417,7 +435,7 @@ func TestAppOAuthPostgres(t *testing.T) {
 	require.Error(t, err)
 	_, err = s.Authenticate(ctx, access)
 	require.NoError(t, err)
-	grants, err := s.Grants(ctx, uid, "")
+	grants, _, err := s.Grants(ctx, uid, "", 1, 20)
 	require.NoError(t, err)
 	require.Len(t, grants, 1)
 	grantID, ok := grants[0]["id"].(int64)
@@ -473,9 +491,27 @@ func TestAppOAuthPostgres(t *testing.T) {
 	usage, err = s.Resource(ctx, other, "", true, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), usage["requests"])
-	apps, err := s.Apps(ctx)
+	apps, total, err := s.Apps(ctx, 2, 1)
 	require.NoError(t, err)
-	require.Len(t, apps, 2)
+	require.Equal(t, int64(2), total)
+	require.Len(t, apps, 1)
+	var listed service.OAuthApp
+	require.NoError(t, json.Unmarshal(apps[0]["app"].(json.RawMessage), &listed))
+	require.Equal(t, "second", listed.ClientID)
+	first, _, err := s.Apps(ctx, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), first[0]["requests"])
+	require.Equal(t, "0.1250000000", first[0]["app_actual_cost"])
+	_, err = conn.Exec(`UPDATE usage_logs SET created_at=now()-interval '8 days' WHERE api_key_id=$1`, p.Key.ID)
+	require.NoError(t, err)
+	first, _, err = s.Apps(ctx, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), first[0]["requests"])
+	_, err = conn.Exec(`DELETE FROM usage_logs WHERE api_key_id=$1`, p.Key.ID)
+	require.NoError(t, err)
+	var used float64
+	require.NoError(t, conn.QueryRow(`SELECT quota_used FROM api_keys WHERE id=$1`, p.Key.ID).Scan(&used))
+	require.Equal(t, 0.125, used)
 	require.NoError(t, conn.QueryRow(`INSERT INTO users(email,password_hash) VALUES('other@example.invalid','unused') RETURNING id`).Scan(&uid))
 	token, err := s.Token(ctx, "second", second, issue(true, false), false)
 	require.NoError(t, err)

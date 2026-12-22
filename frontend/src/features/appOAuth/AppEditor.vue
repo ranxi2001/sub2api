@@ -111,13 +111,13 @@ function submit() {
   }
   if (active.value && !a.allowed_scopes.length) return invalid(1, 'scope', 'scope_required')
   if (active.value && a.allowed_scopes.includes('channel:read') &&
-    (a.allowed_scopes.includes('inference:invoke') || a.allowed_scopes.includes('models:read') || !a.auto_create_key || a.allowed_models.some(m => m.trim()))) {
+    (a.allowed_scopes.includes('inference:invoke') || a.allowed_scopes.includes('models:read') || !a.auto_create_key)) {
     return invalid(1, 'scope', 'channelRequirements')
   }
   if (active.value && access.value.models) {
     if (!a.group_id) return invalid(2, 'group', 'chooseGroup')
     const allowed = a.allowed_models.map(v => v.trim()).filter(Boolean)
-    if (!a.default_model || (allowed.length && !allowed.includes(a.default_model)) || allowed.some(m => m.includes('*'))) {
+    if (!access.value.channel && (!a.default_model || (allowed.length && !allowed.includes(a.default_model)) || allowed.some(m => m.includes('*')))) {
       return invalid(2, 'model', 'invalidModel')
     }
   }
@@ -215,11 +215,12 @@ function submit() {
               </select>
               <button v-if="failed" type="button" class="text-red-600" @click="loadGroups">{{ t('apps.retryGroups') }}</button>
             </label>
-            <label v-if="access.models">{{ t('apps.default_model') }} {{ active ? '*' : '' }}
+            <label v-if="access.models">{{ t('apps.default_model') }} {{ active && !access.channel ? '*' : '' }}
               <input v-model.trim="form.default_model" name="model" list="app-models" class="input" :placeholder="t('apps.default_model_placeholder')">
+              <small v-if="access.channel">{{ t('apps.modelPreference') }}</small>
               <datalist id="app-models"><option v-for="m in models" :key="m" :value="m" /></datalist>
             </label>
-            <label v-if="access.models" class="sm:col-span-2">{{ t('apps.allowed_models') }}
+            <label v-if="access.models && !access.channel" class="sm:col-span-2">{{ t('apps.allowed_models') }}
               <textarea class="input" rows="3" :value="form.allowed_models.join('\n')" :placeholder="t('apps.allowed_models_help')"
                 @input="form.allowed_models = ($event.target as HTMLTextAreaElement).value.split('\n')" />
             </label>

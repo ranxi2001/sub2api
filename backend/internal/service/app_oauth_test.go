@@ -58,15 +58,25 @@ func TestAppOAuthIconValidation(t *testing.T) {
 	}
 }
 
-func TestSameAppExceptIcon(t *testing.T) {
+func TestAppOAuthSameAuthorization(t *testing.T) {
 	old := OAuthApp{ClientID: "sample", Name: "Sample", Icon: "builtin:chat:#2563eb", Allowed: []string{"profile"}}
 	new := old
 	new.Icon = "https://cdn.example.com/icon.png"
 	new.Parents = []string{}
-	require.True(t, sameAppExceptIcon(old, new))
-	new.Quota = 1
-	require.False(t, sameAppExceptIcon(old, new))
+	require.True(t, sameAppAuthorization(old, new))
+	for _, change := range []func(*OAuthApp){
+		func(a *OAuthApp) { a.Quota = 1 },
+		func(a *OAuthApp) { a.GroupID = 2 },
+		func(a *OAuthApp) { a.Allowed = []string{"email"} },
+		func(a *OAuthApp) { a.Redirects = []string{"https://app.example/callback"} },
+		func(a *OAuthApp) { a.Display = "iframe" },
+	} {
+		changed := old
+		change(&changed)
+		require.False(t, sameAppAuthorization(old, changed))
+	}
 	new = old
 	new.Name = "Renamed"
-	require.False(t, sameAppExceptIcon(old, new))
+	new.Description, new.Model = "updated", "other"
+	require.True(t, sameAppAuthorization(old, new))
 }

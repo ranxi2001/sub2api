@@ -28,9 +28,17 @@
 ```
 
 1. 替换示例域名、分组 ID 和模型。确认联调用户有该分组资格、订阅有效、默认模型在分组目录中。不能自动切到另一个组。`allowed_models` 为空沿用分组，非空为精确模型 ID；`quota` 是每个用户在该应用的累计消费上限，使用站点账本单位，0 不限。改组、重新授权或更换专属 Key 不清零；不限额期间的消费也计入累计额。在途请求按原 Key 结算。需要首次推理时启用 `auto_create_key`，关闭时只能复用已有绑定。
-2. 创建和轮换时仅返回一次 `data.client_secret`，通过部署密钥配置交给应用后端。不要提交、写日志、进入前端环境变量或通过聊天交付。轮换后立即更新后端，原密钥不再可用。仅更换或移除图标保留已有授权、令牌和专属 Key，修改其他配置会使旧授权失效；改组后历史消费保留。删除后同站点不能复用原 `client_id`，临时下线请使用停用。
+2. 创建和轮换时仅返回一次 `data.client_secret`，通过部署密钥配置交给应用后端。不要提交、写日志、进入前端环境变量或通过聊天交付。轮换后立即更新后端，原密钥不再可用。仅修改名称、描述、图标或默认模型时，已有授权、令牌、待兑换授权码和专属 Key 保持有效。更改分组、权限、额度或回调地址等授权配置会使旧授权失效；改组后历史消费保留。删除后同站点不能复用原 `client_id`，临时下线请使用停用。
 3. 只允许 HTTPS 完整启动和回调地址，不带查询、片段或通配符；回调逐字匹配。内嵌时回调和启动必须同源，应用与父页分属不同来源。父来源只含协议和主机（含非默认端口），不含末尾 `/`。应用设置 `Content-Security-Policy: frame-ancestors https://sub.ambi.vip`，避免冲突的 `X-Frame-Options`。启用后等站点刷新 `frame-src` 并刷新父页面。浏览器阻止嵌入会话时使用新窗口。
 4. 在系统设置的自定义菜单选择 OAuth 应用并填 `client_id`，保存的菜单值为 `oauth:deckivo`。菜单不保存启动地址和信任策略。独立应用使用 `display_mode=window`。只给经审核的自营应用设置 `consent_mode=auto`；新增权限、用户撤销后再次进入仍需确认。
+
+### 应用统计与清理
+
+升级时执行 `442_oauth_app_stats.sql` 并同步更新前端。`GET /api/v1/admin/oauth-apps`、`GET /api/v1/admin/oauth-apps/{client_id}/grants` 和 `GET /api/v1/user/app-grants` 接受 `page`、`page_size`，从第 1 页开始，默认每页 20 条，最多 50 条。不传分页参数时保留完整 `data` 数组。显式传入 `page`、`page_size` 或 `limit` 时返回 `data.items`，同级返回 `total`、`page`、`page_size`、`pages`。
+
+授权数按当前有效授权计算。列表调用量和消费按最近 168 小时内仍保留的请求日志计算，包含历史绑定产生的用量。日志沿用系统请求日志保留天数 `request_retention_days`，设置为 0 会关闭请求日志自动清理。缩短保留期或手动清理会影响可见统计，不会重置 Key 累计用量。
+
+系统保留任务每 6 小时分批清理过期授权码和已到绝对截止时间的会话，每批最多 1,000 条。仍可刷新的会话、授权、绑定和计费账本保留。
 
 ### 应用图标
 
@@ -186,8 +194,23 @@ APP_OAUTH_TEST_POSTGRES='host=/path/to/test/socket user=test dbname=postgres ssl
 
 ## 普通渠道快捷接入
 
-升级到 `441_oauth_channel_key.sql` 后，在应用中开启自动建 Key，指定分组、默认模型，留空应用模型列表。申请 `channel:read`，关闭 `models:read` 和 `inference:invoke`，OAuth 令牌不能用于网关调用，首次领取长期凭据必须确认。配置网关 `cors.allowed_origins` 包含可信页面的 HTTPS 来源。
+升级到 `441_oauth_channel_key.sql` 后，在应用中开启自动建 Key，指定分组，留空应用模型列表。默认模型仅作首次初始化偏好，允许空字符串。模型暂不可用不影响普通渠道登录和兑换。申请 `channel:read`，关闭 `models:read` 和 `inference:invoke`，OAuth 令牌不能用于网关调用，首次领取长期凭据必须确认。配置网关 `cors.allowed_origins` 包含可信页面的 HTTPS 来源。
 
 应用后端以访问令牌调用 `GET /api/v1/app-oauth/channel`，从 `data` 读取 `client_id`、`name`、`base_url`、`group_id`、`default_model` 和 `api_key`。核对应用、来源和分组，仅通过绑定当前账号的同源会话返回给用户，禁止缓存响应或记录密钥。普通渠道会在浏览器保存密钥，使用可信脚本和服务地址。
 
 同一用户在同一应用的有效授权复用 Key。模型请求携带普通 Bearer Key，沿用网关分组策略和计费。退出单次登录不会停用 Key，撤销应用授权会停用对应 Key，重新授权将创建新 Key。
+
+## 无限画布内嵌示例（测试站）
+
+在 OAuth 应用管理中配置以下字段，再添加类型为「OAuth 应用」的自定义菜单。菜单、应用和画布服务端的 Client ID 必须一致。
+
+| 字段 | 值 |
+| --- | --- |
+| 打开方式 | `iframe` |
+| 启动地址 | `https://canvas.ambi.vip/auth/start` |
+| 回调地址 | `https://canvas.ambi.vip/auth/callback` |
+| 允许的父来源 | `https://test.sub.ambi.vip` |
+
+按实际部署的画布版本选择权限。旧版容器请求 `models:read` 和 `inference:invoke`，新版源码使用 `channel:read`，需按普通渠道模式配置，关闭前两项。遇到 `invalid_scope` 时，对照画布发出的完整 `scope` 检查允许权限和必选权限。由 `window` 切换到 `iframe` 后，已有用户需要重新授权。
+
+保存后重新加载父页面，在浏览器网络面板检查父文档的 CSP `frame-src` 是否包含 `https://canvas.ambi.vip`。若提示内嵌配置异常，核对当前父页面的协议、域名和端口。如果 15 秒内未收到启动消息，检查画布是否允许该父页面嵌入、是否向正确的父来源发送授权请求。若在进入应用时超时，检查回调地址及重定向链。授权确认期间不计时。可点击「重新加载」重新获取配置和 CSP，或在新窗口打开画布。
