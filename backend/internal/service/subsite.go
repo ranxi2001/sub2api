@@ -262,6 +262,13 @@ type CollaborationSettings struct {
 	// SubsitePlatformDomainSuffixes lists the platform domain suffixes an
 	// applicant may pick for a platform-assigned domain.
 	SubsitePlatformDomainSuffixes []string `json:"subsite_platform_domain_suffixes"`
+	// SubsitePlatformReservedPrefixes lists the platform-domain prefixes an
+	// applicant may not register. An empty submission keeps the built-in
+	// defaults in effect (see GetSubsitePlatformReservedPrefixes).
+	SubsitePlatformReservedPrefixes []string `json:"subsite_platform_reserved_prefixes"`
+	// SubsitePlatformPrefixMinLength is the minimum length of a
+	// platform-domain prefix.
+	SubsitePlatformPrefixMinLength int `json:"subsite_platform_prefix_min_length"`
 }
 
 func (s *SubsiteService) CollaborationSettings(ctx context.Context) (CollaborationSettings, error) {
@@ -280,7 +287,12 @@ func (s *SubsiteService) CollaborationSettings(ctx context.Context) (Collaborati
 		return v, err
 	}
 	v.SubsitePlatformDomainSuffixes, err = s.settings.GetSubsitePlatformDomainSuffixes(ctx)
-	return v, err
+	if err != nil {
+		return v, err
+	}
+	v.SubsitePlatformReservedPrefixes = s.settings.GetSubsitePlatformReservedPrefixes(ctx)
+	v.SubsitePlatformPrefixMinLength = s.settings.GetSubsitePlatformPrefixMinLength(ctx)
+	return v, nil
 }
 func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v CollaborationSettings) error {
 	fee, err := ParseSubsiteOpeningFee(strconv.FormatFloat(v.SubsiteOpeningFee, 'f', -1, 64))
@@ -291,11 +303,20 @@ func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v Collab
 	if err != nil {
 		return err
 	}
+	reserved, err := MarshalSubsiteReservedPlatformPrefixes(v.SubsitePlatformReservedPrefixes)
+	if err != nil {
+		return err
+	}
+	if v.SubsitePlatformPrefixMinLength < 1 || v.SubsitePlatformPrefixMinLength > SubsitePlatformPrefixMaxLen {
+		return teamInvalidInput("invalid subsite platform prefix minimum length")
+	}
 	return s.settings.settingRepo.SetMultiple(ctx, map[string]string{
-		"teams_enabled":                         fmt.Sprint(v.TeamsEnabled),
-		"subsites_enabled":                      fmt.Sprint(v.SubsitesEnabled),
-		SettingKeySubsiteOpeningFee:             strconv.FormatFloat(fee, 'f', -1, 64),
-		SettingKeySubsitePlatformDomainSuffixes: suffixes,
+		"teams_enabled":                           fmt.Sprint(v.TeamsEnabled),
+		"subsites_enabled":                        fmt.Sprint(v.SubsitesEnabled),
+		SettingKeySubsiteOpeningFee:               strconv.FormatFloat(fee, 'f', -1, 64),
+		SettingKeySubsitePlatformDomainSuffixes:   suffixes,
+		SettingKeySubsitePlatformReservedPrefixes: reserved,
+		SettingKeySubsitePlatformPrefixMinLength:  strconv.Itoa(v.SubsitePlatformPrefixMinLength),
 	})
 }
 

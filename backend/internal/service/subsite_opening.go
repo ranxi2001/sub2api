@@ -19,11 +19,17 @@ import (
 const (
 	SettingKeySubsiteOpeningFee               = "subsite_opening_fee"
 	SettingKeySubsitePlatformDomainSuffixes   = "subsite_platform_domain_suffixes"
+	SettingKeySubsitePlatformReservedPrefixes = "subsite_platform_reserved_prefixes"
+	SettingKeySubsitePlatformPrefixMinLength  = "subsite_platform_prefix_min_length"
 	SubsiteOpeningFeeMax                      = 100000.0
 	SubsiteAdminPasswordMinBytes              = 12
 	SubsiteAdminPasswordMaxBytes              = 72
 	SubsitePlatformPrefixMaxLen               = 63
-	subsitePlatformDomainSuffixesSettingLimit = 50
+	// SubsitePlatformPrefixMinLenDefault is the fallback minimum platform
+	// prefix length used when the admin setting is missing or unreadable.
+	SubsitePlatformPrefixMinLenDefault          = 5
+	subsitePlatformDomainSuffixesSettingLimit   = 50
+	subsitePlatformReservedPrefixesSettingLimit = 200
 )
 
 var (
@@ -136,18 +142,166 @@ func (s *SettingService) GetSubsitePlatformDomainSuffixes(ctx context.Context) (
 	return ParseSubsitePlatformDomainSuffixes(raw)
 }
 
-// Reserved platform-domain prefixes that would collide with platform
-// infrastructure or impersonate official entry points.
-var subsiteReservedPlatformPrefixes = map[string]bool{
-	"www": true, "api": true, "admin": true, "app": true, "mail": true,
-	"support": true, "help": true, "blog": true, "static": true, "cdn": true,
-	"main": true, "official": true, "sub2api": true, "tosky": true,
+// DefaultSubsiteReservedPlatformPrefixes returns the built-in reserved
+// platform-domain prefixes: names that would collide with platform
+// infrastructure or impersonate official entry points. Administrators can
+// replace the list via the subsite_platform_reserved_prefixes setting; the
+// defaults apply whenever the setting is missing, empty or unreadable.
+func DefaultSubsiteReservedPlatformPrefixes() []string {
+	return []string{
+		"www", "api", "admin", "app", "mail",
+		"support", "help", "blog", "static", "cdn",
+		"main", "official", "sub2api", "tosky",
+	}
 }
 
-// ValidateSubsitePlatformPrefix enforces the platform-domain prefix rules:
+func subsiteReservedPrefixSet(prefixes []string) map[string]bool {
+	set := make(map[string]bool, len(prefixes))
+	for _, p := range prefixes {
+		set[p] = true
+	}
+	return set
+}
+
+// normalizeSubsiteReservedPrefix validates one reserved-prefix entry: it must
+// itself be a syntactically valid platform prefix (without the length floor,
+// so short infrastructure names such as "api" stay reservable).
+func normalizeSubsiteReservedPrefix(item string) (string, error) {
+	p := strings.ToLower(strings.TrimSpace(item))
+	if p == "" || len(p) > SubsitePlatformPrefixMaxLen {
+		return "", teamInvalidInput("invalid reserved platform prefix: " + item)
+	}
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return "", teamInvalidInput("invalid reserved platform prefix: " + item)
+		}
+	}
+	if p[0] == '-' || p[len(p)-1] == '-' {
+		return "", teamInvalidInput("invalid reserved platform prefix: " + item)
+	}
+	return p, nil
+}
+
+// ParseSubsiteReservedPlatformPrefixes parses the stored JSON array of
+// reserved prefixes, normalizing and de-duplicating entries.
+func ParseSubsiteReservedPlatformPrefixes(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return []string{}, nil
+	}
+	var items []string
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil, teamInvalidInput("invalid subsite reserved prefix list")
+	}
+	if len(items) > subsitePlatformReservedPrefixesSettingLimit {
+		return nil, teamInvalidInput("too many subsite reserved prefixes")
+	}
+	out := make([]string, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		p, err := normalizeSubsiteReservedPrefix(item)
+		if err != nil {
+			return nil, err
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// MarshalSubsiteReservedPlatformPrefixes validates and encodes the reserved
+// prefix list for storage.
+func MarshalSubsiteReservedPlatformPrefixes(prefixes []string) (string, error) {
+	normalized := make([]string, 0, len(prefixes))
+	seen := make(map[string]bool, len(prefixes))
+	for _, item := range prefixes {
+		if strings.TrimSpace(item) == "" {
+			continue
+		}
+		p, err := normalizeSubsiteReservedPrefix(item)
+		if err != nil {
+			return "", err
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		normalized = append(normalized, p)
+	}
+	if len(normalized) > subsitePlatformReservedPrefixesSettingLimit {
+		return "", teamInvalidInput("too many subsite reserved prefixes")
+	}
+	encoded, err := json.Marshal(normalized)
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
+}
+
+// ParseSubsitePlatformPrefixMinLength parses the stored minimum prefix
+// length. The valid window is 1..SubsitePlatformPrefixMaxLen.
+func ParseSubsitePlatformPrefixMinLength(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return SubsitePlatformPrefixMinLenDefault, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > SubsitePlatformPrefixMaxLen {
+		return 0, teamInvalidInput("invalid subsite platform prefix minimum length")
+	}
+	return n, nil
+}
+
+// GetSubsitePlatformReservedPrefixes returns the admin-configured reserved
+// prefix list. Any read or parse failure — and an empty stored list — falls
+// back to the built-in defaults so a broken setting can never silently
+// un-reserve infrastructure names.
+func (s *SettingService) GetSubsitePlatformReservedPrefixes(ctx context.Context) []string {
+	if s == nil || s.settingRepo == nil {
+		return DefaultSubsiteReservedPlatformPrefixes()
+	}
+	raw, err := s.settingRepo.GetValue(ctx, SettingKeySubsitePlatformReservedPrefixes)
+	if err != nil {
+		return DefaultSubsiteReservedPlatformPrefixes()
+	}
+	prefixes, err := ParseSubsiteReservedPlatformPrefixes(raw)
+	if err != nil || len(prefixes) == 0 {
+		return DefaultSubsiteReservedPlatformPrefixes()
+	}
+	return prefixes
+}
+
+// GetSubsitePlatformPrefixMinLength returns the admin-configured minimum
+// platform prefix length, falling back to the default when the setting is
+// missing or unreadable.
+func (s *SettingService) GetSubsitePlatformPrefixMinLength(ctx context.Context) int {
+	if s == nil || s.settingRepo == nil {
+		return SubsitePlatformPrefixMinLenDefault
+	}
+	raw, err := s.settingRepo.GetValue(ctx, SettingKeySubsitePlatformPrefixMinLength)
+	if err != nil {
+		return SubsitePlatformPrefixMinLenDefault
+	}
+	n, err := ParseSubsitePlatformPrefixMinLength(raw)
+	if err != nil {
+		return SubsitePlatformPrefixMinLenDefault
+	}
+	return n
+}
+
+// ValidateSubsitePlatformPrefix enforces the platform-domain prefix rules
+// with the default policy (built-in reserved list, default minimum length):
 // lowercase letters, digits and hyphens; a hyphen may not lead or trail.
 func ValidateSubsitePlatformPrefix(prefix string) error {
-	if prefix == "" || len(prefix) > SubsitePlatformPrefixMaxLen {
+	return validateSubsitePlatformPrefix(prefix, SubsitePlatformPrefixMinLenDefault, subsiteReservedPrefixSet(DefaultSubsiteReservedPlatformPrefixes()))
+}
+
+func validateSubsitePlatformPrefix(prefix string, minLen int, reserved map[string]bool) error {
+	if len(prefix) < minLen || len(prefix) > SubsitePlatformPrefixMaxLen {
 		return teamInvalidInput("invalid platform domain prefix length")
 	}
 	for i := 0; i < len(prefix); i++ {
@@ -159,10 +313,18 @@ func ValidateSubsitePlatformPrefix(prefix string) error {
 	if prefix[0] == '-' || prefix[len(prefix)-1] == '-' {
 		return teamInvalidInput("platform domain prefix may not start or end with a hyphen")
 	}
-	if subsiteReservedPlatformPrefixes[prefix] {
+	if reserved[prefix] {
 		return teamInvalidInput("platform domain prefix is reserved")
 	}
 	return nil
+}
+
+// validatePlatformPrefix applies the admin-configured prefix policy
+// (reserved list + minimum length from settings, defaults on any failure).
+func (s *SubsiteService) validatePlatformPrefix(ctx context.Context, prefix string) error {
+	minLen := s.settings.GetSubsitePlatformPrefixMinLength(ctx)
+	reserved := subsiteReservedPrefixSet(s.settings.GetSubsitePlatformReservedPrefixes(ctx))
+	return validateSubsitePlatformPrefix(prefix, minLen, reserved)
 }
 
 // ValidateSubsiteAdminPassword enforces the 12-72 UTF-8 byte window and, when
@@ -192,6 +354,10 @@ type SubsiteOpeningConfig struct {
 	Enabled                bool     `json:"enabled"`
 	OpeningFee             float64  `json:"opening_fee"`
 	PlatformDomainSuffixes []string `json:"platform_domain_suffixes"`
+	// PlatformPrefixMinLength and PlatformReservedPrefixes mirror the
+	// server-side prefix policy so the opening form can validate inline.
+	PlatformPrefixMinLength  int      `json:"platform_prefix_min_length"`
+	PlatformReservedPrefixes []string `json:"platform_reserved_prefixes"`
 }
 
 // SubsiteOpeningInput carries one self-service opening submission.
@@ -235,7 +401,13 @@ func (s *SubsiteService) OpeningConfig(ctx context.Context) (*SubsiteOpeningConf
 	if err != nil {
 		return nil, err
 	}
-	return &SubsiteOpeningConfig{Enabled: enabled, OpeningFee: fee, PlatformDomainSuffixes: suffixes}, nil
+	return &SubsiteOpeningConfig{
+		Enabled:                  enabled,
+		OpeningFee:               fee,
+		PlatformDomainSuffixes:   suffixes,
+		PlatformPrefixMinLength:  s.settings.GetSubsitePlatformPrefixMinLength(ctx),
+		PlatformReservedPrefixes: s.settings.GetSubsitePlatformReservedPrefixes(ctx),
+	}, nil
 }
 
 // OpenSite validates and records one self-service opening submission. The fee
@@ -293,7 +465,7 @@ func (s *SubsiteService) OpenSite(ctx context.Context, userID int64, in SubsiteO
 			return nil, err
 		}
 		prefix := strings.ToLower(strings.TrimSpace(in.PlatformPrefix))
-		if err := ValidateSubsitePlatformPrefix(prefix); err != nil {
+		if err := s.validatePlatformPrefix(ctx, prefix); err != nil {
 			return nil, err
 		}
 		suffix := ""

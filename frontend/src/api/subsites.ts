@@ -5,7 +5,7 @@ export interface SubsiteGroup {group_id:number;group_name:string;enabled:boolean
 export interface SubsiteCustomer{id:number;username:string;email:string;status:string;balance:number}
 export interface SubsiteEntry{id:number;user_id:number;group_id:number;actual_cost:number;purchase_amount:number;commission_amount:number;settlement_status:string;created_at:string}
 export interface SubsiteLedger{totals:{commission:number;pending:number;settled:number};entries:SubsiteEntry[]}
-export interface SubsiteOpeningConfig {enabled:boolean;opening_fee:number;platform_domain_suffixes:string[]}
+export interface SubsiteOpeningConfig {enabled:boolean;opening_fee:number;platform_domain_suffixes:string[];platform_prefix_min_length:number;platform_reserved_prefixes:string[]}
 export interface SubsiteCreatePayload {site_name:string;logo_url?:string;domain_mode?:string;platform_prefix?:string;platform_suffix?:string;custom_domain?:string;admin_password:string;turnstile_token?:string;tencent_ticket?:string;tencent_randstr?:string}
 export interface SubsiteOpeningResult {site:Subsite;domain?:SubsiteDomain}
 export const subsitesAPI={

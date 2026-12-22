@@ -53,7 +53,11 @@ export default {
   "openingFee": "分站开通服务费",
   "openingFeeHint": "新分站开通提交时从申请人主站余额一次性扣除；申请在待审核状态被关闭（驳回）时自动全额退回。填 0 表示免费开通。",
   "platformSuffixes": "平台域名后缀",
-  "platformSuffixesHint": "每行一个后缀（如 zhake.win）。申请人开通时选择前缀，与后缀拼成完整平台域名。",
+  "platformSuffixesHint": "每行一个后缀（如 zhake.win）。申请人开通时选择前缀，与后缀拼成完整平台域名。后缀可以是任意已托管到平台的域名，不限于主站自有域名（如 onefly.si）。",
+  "platformReservedPrefixes": "保留前缀名单",
+  "platformReservedPrefixesHint": "每行一个，名单内的前缀禁止申请人注册（如 admin、api 等官方入口）。清空保存将恢复默认保留名单。",
+  "platformPrefixMinLength": "前缀最短长度",
+  "platformPrefixMinLengthHint": "申请人注册平台域名前缀时必须达到的最短字符数（1–63）。",
   "feeStatus": {
     "charged": "服务费已扣",
     "refunded": "服务费已退"
@@ -83,7 +87,9 @@ export default {
     "domainLater": "稍后再设置",
     "prefix": "地址前缀",
     "suffix": "平台后缀",
-    "prefixHint": "小写字母、数字和短横线，长度 1–63，短横线不能在首尾，部分前缀为平台保留。",
+    "prefixHint": "小写字母、数字和短横线，长度 {min}–63，短横线不能在首尾，部分前缀为平台保留。",
+    "prefixTooShort": "前缀至少需要 {min} 个字符。",
+    "prefixReserved": "该前缀为平台保留，请换一个。",
     "customDomain": "自有域名",
     "customDomainHint": "提交后按提示添加 TXT 记录验证所有权；验证通过并由主站完成 HTTPS 接入后即可访问。",
     "adminPassword": "分站管理员密码",

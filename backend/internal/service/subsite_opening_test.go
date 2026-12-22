@@ -4,7 +4,9 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
+	"errors"
 	"image"
 	"image/color"
 	"image/gif"
@@ -26,7 +28,9 @@ func TestValidateSubsitePlatformPrefix(t *testing.T) {
 	}{
 		{"simple", "zhake", false},
 		{"digits and hyphen", "shop-2026", false},
-		{"single char", "a", false},
+		{"single char below default minimum", "a", true},
+		{"four chars below default minimum", "shop", true},
+		{"five chars at default minimum", "shops", false},
 		{"max length", strings.Repeat("a", 63), false},
 		{"empty", "", true},
 		{"too long", strings.Repeat("a", 64), true},
@@ -50,6 +54,240 @@ func TestValidateSubsitePlatformPrefix(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateSubsitePlatformPrefixWithPolicy(t *testing.T) {
+	reserved := subsiteReservedPrefixSet([]string{"partner", "vipzone"})
+	cases := []struct {
+		name    string
+		prefix  string
+		minLen  int
+		wantErr bool
+	}{
+		{"custom reserved word rejected", "partner", 5, true},
+		{"custom reserved word with hyphen rejected", "vipzone", 5, true},
+		{"default reserved word not in custom list passes", "admin", 5, false},
+		{"lowered minimum allows four chars", "shop", 3, false},
+		{"lowered minimum still rejects two chars", "ab", 3, true},
+		{"raised minimum rejects seven chars", "shop-26", 8, true},
+		{"raised minimum allows eight chars", "shop-266", 8, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateSubsitePlatformPrefix(tc.prefix, tc.minLen, reserved)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestParseSubsiteReservedPlatformPrefixes(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		want    []string
+		wantErr bool
+	}{
+		{"empty", "", []string{}, false},
+		{"empty array", "[]", []string{}, false},
+		{"normalized and deduped", `["Admin","api","ADMIN"]`, []string{"admin", "api"}, false},
+		{"short infrastructure names allowed", `["api","www"]`, []string{"api", "www"}, false},
+		{"not json", "admin", nil, true},
+		{"underscore rejected", `["bad_word"]`, nil, true},
+		{"leading hyphen rejected", `["-bad"]`, nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseSubsiteReservedPlatformPrefixes(tc.raw)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestMarshalSubsiteReservedPlatformPrefixes(t *testing.T) {
+	encoded, err := MarshalSubsiteReservedPlatformPrefixes([]string{"Admin", "", "admin", "vipzone"})
+	require.NoError(t, err)
+	require.JSONEq(t, `["admin","vipzone"]`, encoded)
+
+	_, err = MarshalSubsiteReservedPlatformPrefixes([]string{"bad_word"})
+	require.Error(t, err)
+}
+
+func TestParseSubsitePlatformPrefixMinLength(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		want    int
+		wantErr bool
+	}{
+		{"empty is default", "", SubsitePlatformPrefixMinLenDefault, false},
+		{"three", "3", 3, false},
+		{"sixty three", "63", 63, false},
+		{"zero", "0", 0, true},
+		{"over max", "64", 0, true},
+		{"garbage", "abc", 0, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseSubsitePlatformPrefixMinLength(tc.raw)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestSubsitePlatformPrefixPolicySettingsFallback(t *testing.T) {
+	ctx := context.Background()
+
+	// Missing settings fall back to the built-in defaults.
+	svc := NewSettingService(&stubTeamSettingRepo{values: map[string]string{}}, nil)
+	require.Equal(t, DefaultSubsiteReservedPlatformPrefixes(), svc.GetSubsitePlatformReservedPrefixes(ctx))
+	require.Len(t, svc.GetSubsitePlatformReservedPrefixes(ctx), 14)
+	require.Equal(t, SubsitePlatformPrefixMinLenDefault, svc.GetSubsitePlatformPrefixMinLength(ctx))
+
+	// Admin-configured values win and are normalized.
+	svc = NewSettingService(&stubTeamSettingRepo{values: map[string]string{
+		SettingKeySubsitePlatformReservedPrefixes: `["Partner","vipzone"]`,
+		SettingKeySubsitePlatformPrefixMinLength:  "3",
+	}}, nil)
+	require.Equal(t, []string{"partner", "vipzone"}, svc.GetSubsitePlatformReservedPrefixes(ctx))
+	require.Equal(t, 3, svc.GetSubsitePlatformPrefixMinLength(ctx))
+
+	// An explicitly emptied reserved list still falls back to the defaults:
+	// infrastructure names must never become registrable by accident.
+	svc = NewSettingService(&stubTeamSettingRepo{values: map[string]string{
+		SettingKeySubsitePlatformReservedPrefixes: `[]`,
+	}}, nil)
+	require.Equal(t, DefaultSubsiteReservedPlatformPrefixes(), svc.GetSubsitePlatformReservedPrefixes(ctx))
+
+	// Read errors and corrupt values fall back to the defaults.
+	svc = NewSettingService(&stubTeamSettingRepo{getErr: errors.New("store unavailable")}, nil)
+	require.Equal(t, DefaultSubsiteReservedPlatformPrefixes(), svc.GetSubsitePlatformReservedPrefixes(ctx))
+	require.Equal(t, SubsitePlatformPrefixMinLenDefault, svc.GetSubsitePlatformPrefixMinLength(ctx))
+	svc = NewSettingService(&stubTeamSettingRepo{values: map[string]string{
+		SettingKeySubsitePlatformReservedPrefixes: "not-json",
+		SettingKeySubsitePlatformPrefixMinLength:  "abc",
+	}}, nil)
+	require.Equal(t, DefaultSubsiteReservedPlatformPrefixes(), svc.GetSubsitePlatformReservedPrefixes(ctx))
+	require.Equal(t, SubsitePlatformPrefixMinLenDefault, svc.GetSubsitePlatformPrefixMinLength(ctx))
+}
+
+// openingFakeRepo is a minimal in-memory SubsiteRepository for the opening
+// flow: it records the CreateOpening params and resolves exactly one host.
+type openingFakeRepo struct {
+	SubsiteRepository
+	taken   map[string]bool
+	created *SubsiteOpeningParams
+	site    *Subsite
+}
+
+func (r *openingFakeRepo) Resolve(_ context.Context, host string) (*Subsite, bool, error) {
+	if r.site != nil && host == "xxxxx.onefly.si" {
+		return r.site, true, nil
+	}
+	return nil, false, nil
+}
+
+func (r *openingFakeRepo) DomainTaken(_ context.Context, domain string) (bool, error) {
+	return r.taken[domain], nil
+}
+
+func (r *openingFakeRepo) UserPasswordHash(context.Context, int64) (string, error) {
+	return "", nil
+}
+
+func (r *openingFakeRepo) CreateOpening(_ context.Context, _ int64, params SubsiteOpeningParams) (*Subsite, error) {
+	cp := params
+	r.created = &cp
+	return &Subsite{ID: 7, Status: "pending"}, nil
+}
+
+func (r *openingFakeRepo) Domains(context.Context, int64) ([]SubsiteDomain, error) {
+	if r.created != nil && r.created.InitialDomain != nil {
+		return []SubsiteDomain{{Domain: r.created.InitialDomain.Domain, Kind: r.created.InitialDomain.Kind}}, nil
+	}
+	return nil, nil
+}
+
+// TestSubsiteOpeningWithHostedThirdPartySuffix covers the full chain for a
+// platform suffix that is NOT a main-site domain: an admin hosts an unrelated
+// domain (onefly.si) purely as a platform suffix, an applicant registers
+// xxxxx.onefly.si, and the resulting host resolves back to the subsite.
+func TestSubsiteOpeningWithHostedThirdPartySuffix(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. The hosted suffix passes suffix parsing like any other domain.
+	suffixes, err := ParseSubsitePlatformDomainSuffixes(`["onefly.si"]`)
+	require.NoError(t, err)
+	require.Equal(t, []string{"onefly.si"}, suffixes)
+
+	settings := NewSettingService(&stubTeamSettingRepo{values: map[string]string{
+		"subsites_enabled":                       "true",
+		SettingKeySubsitePlatformDomainSuffixes: `["onefly.si"]`,
+	}}, nil)
+	repo := &openingFakeRepo{taken: map[string]bool{}, site: &Subsite{ID: 7, Status: "active"}}
+	svc := NewSubsiteService(repo, settings)
+
+	// The opening config advertises the hosted suffix and the prefix policy.
+	cfg, err := svc.OpeningConfig(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"onefly.si"}, cfg.PlatformDomainSuffixes)
+	require.Equal(t, SubsitePlatformPrefixMinLenDefault, cfg.PlatformPrefixMinLength)
+	require.Contains(t, cfg.PlatformReservedPrefixes, "admin")
+
+	// 2. Registration: prefix + hosted suffix combine into the full domain.
+	result, err := svc.OpenSite(ctx, 42, SubsiteOpeningInput{
+		SiteName:       "Example Shop",
+		DomainMode:     "platform",
+		PlatformPrefix: "xxxxx",
+		PlatformSuffix: "onefly.si",
+		AdminPassword:  "subsite-admin-pass",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, repo.created)
+	require.NotNil(t, repo.created.InitialDomain)
+	require.Equal(t, "xxxxx.onefly.si", repo.created.InitialDomain.Domain)
+	require.Equal(t, "platform", repo.created.InitialDomain.Kind)
+	require.True(t, repo.created.InitialDomain.Verified)
+	require.NotNil(t, result.Domain)
+	require.Equal(t, "xxxxx.onefly.si", result.Domain.Domain)
+
+	// 3. Host routing: the registered host resolves to the subsite, with or
+	// without an explicit port and regardless of case.
+	site, known, err := svc.Resolve(ctx, "xxxxx.onefly.si")
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, int64(7), site.ID)
+	site, known, err = svc.Resolve(ctx, "XXXXX.onefly.si:8443")
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, int64(7), site.ID)
+	_, known, err = svc.Resolve(ctx, "other.onefly.si")
+	require.NoError(t, err)
+	require.False(t, known)
+
+	// 4. Occupancy: once the domain row exists, the same prefix is taken.
+	repo.taken["xxxxx.onefly.si"] = true
+	_, err = svc.OpenSite(ctx, 43, SubsiteOpeningInput{
+		SiteName:       "Copycat Shop",
+		DomainMode:     "platform",
+		PlatformPrefix: "xxxxx",
+		PlatformSuffix: "onefly.si",
+		AdminPassword:  "subsite-admin-pass",
+	})
+	require.ErrorIs(t, err, ErrSubsiteDomainTaken)
 }
 
 func TestParseSubsitePlatformDomainSuffixes(t *testing.T) {

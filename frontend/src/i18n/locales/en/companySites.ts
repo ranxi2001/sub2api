@@ -53,7 +53,11 @@ export default {
   "openingFee": "Subsite opening fee",
   "openingFeeHint": "Charged once from the applicant's main-site balance when an opening is submitted; automatically refunded in full if the application is closed while still pending (rejected). Set 0 for free opening.",
   "platformSuffixes": "Platform domain suffixes",
-  "platformSuffixesHint": "One suffix per line (e.g. zhake.win). Applicants pick a prefix that is combined with a suffix into the full platform domain.",
+  "platformSuffixesHint": "One suffix per line (e.g. zhake.win). Applicants pick a prefix that is combined with a suffix into the full platform domain. A suffix may be any domain hosted with the platform, not only domains owned by the main site (e.g. onefly.si).",
+  "platformReservedPrefixes": "Reserved prefixes",
+  "platformReservedPrefixesHint": "One per line. Applicants cannot register these prefixes (e.g. admin, api and other official entry points). Saving an empty list restores the built-in defaults.",
+  "platformPrefixMinLength": "Minimum prefix length",
+  "platformPrefixMinLengthHint": "Minimum number of characters an applicant's platform-domain prefix must have (1-63).",
   "feeStatus": {
     "charged": "Opening fee charged",
     "refunded": "Opening fee refunded"
@@ -83,7 +87,9 @@ export default {
     "domainLater": "Decide later",
     "prefix": "Address prefix",
     "suffix": "Platform suffix",
-    "prefixHint": "Lowercase letters, digits and hyphens, 1-63 characters, no leading or trailing hyphen; some prefixes are reserved.",
+    "prefixHint": "Lowercase letters, digits and hyphens, {min}-63 characters, no leading or trailing hyphen; some prefixes are reserved.",
+    "prefixTooShort": "The prefix needs at least {min} characters.",
+    "prefixReserved": "This prefix is reserved by the platform; please pick another one.",
     "customDomain": "Own domain",
     "customDomainHint": "After submitting, add the TXT record shown to prove ownership; the domain works once verified and connected over HTTPS by the main site.",
     "adminPassword": "Subsite admin password",

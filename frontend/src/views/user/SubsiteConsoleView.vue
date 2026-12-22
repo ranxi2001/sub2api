@@ -51,7 +51,8 @@
        <span class="pb-3 text-gray-400">.</span>
        <label>{{t('companySites.opening.suffix')}}<select v-model="suffix" class="input mt-2 w-full"><option v-for="s in suffixes" :key="s" :value="s">{{s}}</option></select></label>
       </div>
-      <p class="text-xs text-gray-500">{{t('companySites.opening.prefixHint')}}</p>
+      <p class="text-xs text-gray-500">{{t('companySites.opening.prefixHint',{min:prefixMinLength})}}</p>
+      <p v-if="prefixError" class="text-xs text-red-600">{{prefixError}}</p>
      </div>
      <div v-else-if="domainMode==='custom'" class="mt-3 space-y-2">
       <input v-model="customDomain" class="input w-full" placeholder="ai.example.com" :aria-label="t('companySites.opening.customDomain')" autocomplete="off"/>
@@ -115,6 +116,16 @@ const tabs=computed(()=>['brand','domains','groups','customers','ledger'].map(ke
 // Opening form state
 const openingConfig=ref<SubsiteOpeningConfig|null>(null);const logo=ref('');const domainMode=ref<'platform'|'custom'|'none'>('custom');const prefix=ref('');const suffix=ref('');const customDomain=ref('');const adminPassword=ref('');const declarationChecks=ref<boolean[]>([false,false,false])
 const suffixes=computed(()=>openingConfig.value?.platform_domain_suffixes??[])
+const prefixMinLength=computed(()=>openingConfig.value?.platform_prefix_min_length??5)
+const reservedPrefixes=computed(()=>openingConfig.value?.platform_reserved_prefixes??[])
+const prefixError=computed(()=>{
+ if(domainMode.value!=='platform')return ''
+ const p=prefix.value.trim().toLowerCase()
+ if(!p)return ''
+ if(p.length<prefixMinLength.value)return t('companySites.opening.prefixTooShort',{min:prefixMinLength.value})
+ if(reservedPrefixes.value.includes(p))return t('companySites.opening.prefixReserved')
+ return ''
+})
 const declarations=computed(()=>[t('companySites.opening.declaration1'),t('companySites.opening.declaration2'),t('companySites.opening.declaration3')])
 const capabilities=computed(()=>[
  {title:t('companySites.opening.capHosting'),desc:t('companySites.opening.capHostingDesc')},
@@ -130,7 +141,7 @@ const previewAddress=computed(()=>{
 const previewInitial=computed(()=> (name.value.trim()||t('companySites.opening.previewNamePlaceholder')).slice(0,1).toUpperCase())
 const passwordBytes=computed(()=>new TextEncoder().encode(adminPassword.value).length)
 const canSubmit=computed(()=> name.value.trim()!=='' && passwordBytes.value>=12 && passwordBytes.value<=72 && declarationChecks.value.every(Boolean)
- && (domainMode.value!=='platform' || (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(prefix.value.trim()) && suffix.value!==''))
+ && (domainMode.value!=='platform' || (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(prefix.value.trim()) && prefix.value.trim().length>=prefixMinLength.value && !reservedPrefixes.value.includes(prefix.value.trim().toLowerCase()) && suffix.value!==''))
  && (domainMode.value!=='custom' || customDomain.value.trim()!==''))
 // Captcha (platform-wide mechanism, same wiring as registration)
 const pub=computed(()=>appStore.cachedPublicSettings)
