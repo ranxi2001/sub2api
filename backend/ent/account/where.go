@@ -150,6 +150,11 @@ func AutoPauseOnExpired(v bool) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldAutoPauseOnExpired, v))
 }
 
+// StreamOnly applies equality check predicate on the "stream_only" field.
+func StreamOnly(v bool) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldStreamOnly, v))
+}
+
 // Schedulable applies equality check predicate on the "schedulable" field. It's identical to SchedulableEQ.
 func Schedulable(v bool) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldSchedulable, v))
@@ -1138,6 +1143,16 @@ func AutoPauseOnExpiredEQ(v bool) predicate.Account {
 // AutoPauseOnExpiredNEQ applies the NEQ predicate on the "auto_pause_on_expired" field.
 func AutoPauseOnExpiredNEQ(v bool) predicate.Account {
 	return predicate.Account(sql.FieldNEQ(FieldAutoPauseOnExpired, v))
+}
+
+// StreamOnlyEQ applies the EQ predicate on the "stream_only" field.
+func StreamOnlyEQ(v bool) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldStreamOnly, v))
+}
+
+// StreamOnlyNEQ applies the NEQ predicate on the "stream_only" field.
+func StreamOnlyNEQ(v bool) predicate.Account {
+	return predicate.Account(sql.FieldNEQ(FieldStreamOnly, v))
 }
 
 // SchedulableEQ applies the EQ predicate on the "schedulable" field.

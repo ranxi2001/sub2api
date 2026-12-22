@@ -279,6 +279,20 @@ func (_c *AccountCreate) SetNillableAutoPauseOnExpired(v *bool) *AccountCreate {
 	return _c
 }
 
+// SetStreamOnly sets the "stream_only" field.
+func (_c *AccountCreate) SetStreamOnly(v bool) *AccountCreate {
+	_c.mutation.SetStreamOnly(v)
+	return _c
+}
+
+// SetNillableStreamOnly sets the "stream_only" field if the given value is not nil.
+func (_c *AccountCreate) SetNillableStreamOnly(v *bool) *AccountCreate {
+	if v != nil {
+		_c.SetStreamOnly(*v)
+	}
+	return _c
+}
+
 // SetSchedulable sets the "schedulable" field.
 func (_c *AccountCreate) SetSchedulable(v bool) *AccountCreate {
 	_c.mutation.SetSchedulable(v)
@@ -591,6 +605,9 @@ func (_c *AccountCreate) defaults() error {
 		v := account.DefaultAutoPauseOnExpired
 		_c.mutation.SetAutoPauseOnExpired(v)
 	}
+	if _, ok := _c.mutation.StreamOnly(); !ok {
+		_c.mutation.SetStreamOnly(account.DefaultStreamOnly)
+	}
 	if _, ok := _c.mutation.Schedulable(); !ok {
 		v := account.DefaultSchedulable
 		_c.mutation.SetSchedulable(v)
@@ -785,6 +802,10 @@ func (_c *AccountCreate) createSpec() (*Account, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AutoPauseOnExpired(); ok {
 		_spec.SetField(account.FieldAutoPauseOnExpired, field.TypeBool, value)
 		_node.AutoPauseOnExpired = value
+	}
+	if value, ok := _c.mutation.StreamOnly(); ok {
+		_spec.SetField(account.FieldStreamOnly, field.TypeBool, value)
+		_node.StreamOnly = value
 	}
 	if value, ok := _c.mutation.Schedulable(); ok {
 		_spec.SetField(account.FieldSchedulable, field.TypeBool, value)
@@ -1279,6 +1300,18 @@ func (u *AccountUpsert) ClearExpiresAt() *AccountUpsert {
 // SetAutoPauseOnExpired sets the "auto_pause_on_expired" field.
 func (u *AccountUpsert) SetAutoPauseOnExpired(v bool) *AccountUpsert {
 	u.Set(account.FieldAutoPauseOnExpired, v)
+	return u
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (u *AccountUpsert) SetStreamOnly(v bool) *AccountUpsert {
+	u.Set(account.FieldStreamOnly, v)
+	return u
+}
+
+// UpdateStreamOnly updates the "stream_only" field to the value that was provided on create.
+func (u *AccountUpsert) UpdateStreamOnly() *AccountUpsert {
+	u.SetExcluded(account.FieldStreamOnly)
 	return u
 }
 

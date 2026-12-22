@@ -70,6 +70,9 @@ func (Account) Fields() []ent.Field {
 		field.String("type").
 			MaxLen(20).
 			NotEmpty(),
+		field.Bool("stream_only").
+			Default(false).
+			Comment("Whether this account only accepts streaming requests."),
 
 		// credentials: 认证凭证，以 JSONB 格式存储
 		// 结构取决于 type 字段：

@@ -2840,6 +2840,7 @@ type AccountMutation struct {
 	last_used_at                *time.Time
 	expires_at                  *time.Time
 	auto_pause_on_expired       *bool
+	stream_only                 *bool
 	schedulable                 *bool
 	rate_limited_at             *time.Time
 	rate_limit_reset_at         *time.Time
@@ -3949,6 +3950,35 @@ func (m *AccountMutation) ResetAutoPauseOnExpired() {
 	m.auto_pause_on_expired = nil
 }
 
+// SetStreamOnly sets the "stream_only" field.
+func (m *AccountMutation) SetStreamOnly(b bool) { m.stream_only = &b }
+
+// StreamOnly returns the value of the "stream_only" field in the mutation.
+func (m *AccountMutation) StreamOnly() (bool, bool) {
+	if m.stream_only == nil {
+		return false, false
+	}
+	return *m.stream_only, true
+}
+
+// OldStreamOnly returns the old "stream_only" field's value.
+func (m *AccountMutation) OldStreamOnly(ctx context.Context) (bool, error) {
+	if !m.op.Is(OpUpdateOne) {
+		return false, errors.New("OldStreamOnly is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return false, errors.New("OldStreamOnly requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return false, fmt.Errorf("querying old value for OldStreamOnly: %w", err)
+	}
+	return oldValue.StreamOnly, nil
+}
+
+// ResetStreamOnly resets all changes to the "stream_only" field.
+func (m *AccountMutation) ResetStreamOnly() { m.stream_only = nil }
+
 // SetSchedulable sets the "schedulable" field.
 func (m *AccountMutation) SetSchedulable(b bool) {
 	m.schedulable = &b
@@ -4789,6 +4819,9 @@ func (m *AccountMutation) Fields() []string {
 	if m.auto_pause_on_expired != nil {
 		fields = append(fields, account.FieldAutoPauseOnExpired)
 	}
+	if m.stream_only != nil {
+		fields = append(fields, account.FieldStreamOnly)
+	}
 	if m.schedulable != nil {
 		fields = append(fields, account.FieldSchedulable)
 	}
@@ -4872,6 +4905,8 @@ func (m *AccountMutation) Field(name string) (ent.Value, bool) {
 		return m.ExpiresAt()
 	case account.FieldAutoPauseOnExpired:
 		return m.AutoPauseOnExpired()
+	case account.FieldStreamOnly:
+		return m.StreamOnly()
 	case account.FieldSchedulable:
 		return m.Schedulable()
 	case account.FieldRateLimitedAt:
@@ -4945,6 +4980,8 @@ func (m *AccountMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldExpiresAt(ctx)
 	case account.FieldAutoPauseOnExpired:
 		return m.OldAutoPauseOnExpired(ctx)
+	case account.FieldStreamOnly:
+		return m.OldStreamOnly(ctx)
 	case account.FieldSchedulable:
 		return m.OldSchedulable(ctx)
 	case account.FieldRateLimitedAt:
@@ -5122,6 +5159,13 @@ func (m *AccountMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAutoPauseOnExpired(v)
+		return nil
+	case account.FieldStreamOnly:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStreamOnly(v)
 		return nil
 	case account.FieldSchedulable:
 		v, ok := value.(bool)
@@ -5491,6 +5535,9 @@ func (m *AccountMutation) ResetField(name string) error {
 		return nil
 	case account.FieldAutoPauseOnExpired:
 		m.ResetAutoPauseOnExpired()
+		return nil
+	case account.FieldStreamOnly:
+		m.ResetStreamOnly()
 		return nil
 	case account.FieldSchedulable:
 		m.ResetSchedulable()
