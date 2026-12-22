@@ -15,8 +15,9 @@ import (
 )
 
 type groupAntiDistillationChecker func(context.Context, *service.APIKey) (time.Duration, error)
+type accountAntiDistillationChecker func(context.Context, *service.APIKey, int64, string) (time.Duration, error)
 
-func GroupAntiDistillation(check groupAntiDistillationChecker) gin.HandlerFunc {
+func GroupAntiDistillation(check groupAntiDistillationChecker, accountChecks ...accountAntiDistillationChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key, ok := GetAPIKeyFromContext(c)
 		if !ok || key == nil || key.Group == nil || !service.SupportsGroupAntiDistillation(key.Group.Platform) || check == nil || !isAntiDistillationGeneration(c) {
@@ -29,17 +30,35 @@ func GroupAntiDistillation(check groupAntiDistillationChecker) gin.HandlerFunc {
 		}
 		// Invalid requests retain the normal handler error. Streams (including WS)
 		// never install a pause revalidator, so queued streaming clients stay usable.
-		if !gjson.ValidBytes(body) || jsonBodyRequestsStreamValidated(body) {
+		if !gjson.ValidBytes(body) {
+			ctx := service.WithRequestStreamMode(c.Request.Context(), service.RequestStreamModeUnknown)
+			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 			return
 		}
+		if jsonBodyRequestsStreamValidated(body) {
+			ctx := service.WithRequestStreamMode(c.Request.Context(), service.RequestStreamModeStream)
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+			return
+		}
+		ctx := service.WithRequestStreamMode(c.Request.Context(), service.RequestStreamModeNonStream)
+		c.Request = c.Request.WithContext(ctx)
 		model := gjson.GetBytes(body, "model")
 		if model.Type != gjson.String || strings.TrimSpace(model.String()) == "" {
 			c.Next()
 			return
 		}
-		ctx := service.WithGroupAntiDistillationRequestStart(c.Request.Context(), time.Now())
+		ctx = service.WithGroupAntiDistillationRequestStart(ctx, time.Now())
 		ctx = service.WithGroupAntiDistillationModel(ctx, model.String())
+		if len(accountChecks) > 0 && accountChecks[0] != nil {
+			accountCheck := accountChecks[0]
+			ctx = service.WithAccountAntiDistillationPauseCheck(ctx, func(ctx context.Context, accountID int64, model string) (time.Duration, error) {
+				bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+				return accountCheck(bounded, key, accountID, model)
+			})
+		}
 		boundedCheck := func(ctx context.Context) (time.Duration, error) {
 			bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()

@@ -375,6 +375,9 @@ func (s *GeminiMessagesCompatService) selectBestGeminiAccount(
 
 	for i := range accounts {
 		acc := &accounts[i]
+		if !AccountEligibleForRequest(ctx, acc) {
+			continue
+		}
 
 		// 跳过被排除的账号
 		if _, excluded := excludedIDs[acc.ID]; excluded {

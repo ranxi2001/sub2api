@@ -82,6 +82,15 @@
         ></textarea>
         <p class="input-hint">{{ t('admin.accounts.notesHint') }}</p>
       </div>
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <label class="input-label">{{ t('admin.accounts.streamOnly') }}</label>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountAntiDistillation" :user-id="authStore.user?.id" />
+          <p class="input-hint">{{ t('admin.accounts.streamOnlyHint') }}</p>
+        </div>
+        <Toggle data-testid="edit-stream-only" :aria-label="t('admin.accounts.streamOnly')" v-model="form.stream_only" />
+      </div>
+      <AccountAntiDistillationSettings :account-id="editingAccount.id" :user-id="authStore.user?.id" :active="show" />
 
       <OpenAIAuthConnections v-if="editingAccount.platform === 'openai' && editingAccount.type === 'oauth' && !isSparkShadow"
         :account-id="editingAccount.id" :account-type="editingAccount.type" :active="show" />
@@ -4121,6 +4130,7 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import Toggle from '@/components/common/Toggle.vue'
+import AccountAntiDistillationSettings from '@/components/account/AccountAntiDistillationSettings.vue'
 import PoolErrorGuardFields from './PoolErrorGuardFields.vue'
 import { readPoolErrorGuard, validPoolErrorGuard, applyPoolErrorGuard } from '@/utils/poolErrorGuard'
 import AccountRpmSettings from '@/components/account/AccountRpmSettings.vue'
@@ -5469,6 +5479,7 @@ const form = reactive({
   rate_multiplier: 1,
   group_rate_multiplier: 1,
   status: 'active' as 'active' | 'inactive' | 'error',
+  stream_only: false,
   group_ids: [] as number[],
   expires_at: null as number | null
 })
@@ -5601,6 +5612,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   mixedChannelWarningRawMessage.value = ''
   mixedChannelWarningAction.value = null
   form.name = newAccount.name
+  form.stream_only = newAccount.stream_only ?? false
   form.notes = newAccount.notes || ''
   form.proxy_id = newAccount.proxy_id
   form.concurrency = newAccount.concurrency

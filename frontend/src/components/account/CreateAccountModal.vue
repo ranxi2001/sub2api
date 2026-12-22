@@ -85,6 +85,14 @@
         ></textarea>
         <p class="input-hint">{{ t('admin.accounts.notesHint') }}</p>
       </div>
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <label class="input-label">{{ t('admin.accounts.streamOnly') }}</label>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountAntiDistillation" :user-id="authStore.user?.id" />
+          <p class="input-hint">{{ t('admin.accounts.streamOnlyHint') }}</p>
+        </div>
+        <Toggle data-testid="create-stream-only" :aria-label="t('admin.accounts.streamOnly')" v-model="form.stream_only" />
+      </div>
 
       <!-- Platform Selection - Segmented Control Style -->
       <div class="account-platform-picker">
@@ -5814,6 +5822,7 @@ const form = reactive({
   priority: 1,
   rate_multiplier: 1,
   group_ids: [] as number[],
+  stream_only: false,
   expires_at: null as number | null
 })
 
@@ -6430,6 +6439,7 @@ async function runChannelCreation<T>(kind: string, payload: unknown, operation: 
  return result
 }
 function createAccountWithUpstream(payload: CreateAccountRequest) {
+ payload = { ...payload, stream_only: form.stream_only }
  if (providerImportMode.value && payload.type === 'apikey' && providerSelection.value) {
    const credentials = { ...payload.credentials }
    delete credentials.api_key
@@ -6527,6 +6537,7 @@ const resetForm = () => {
   autoBPS.reset()
   twoFABusy.value = false
   form.name = ''
+  form.stream_only = false
   openAIRequestTimezone.value = 'Asia/Singapore'
   extraImageModels.value = ''
   extraImageModelPrefixes.value = ''

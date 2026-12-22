@@ -558,6 +558,7 @@ var ErrNoAvailableCompactAccounts = errors.New("no available accounts support /r
 type OpenAIGatewayService struct {
 	agentMessageRecovery    openAIAgentRecoveryState
 	groupAntiDistillation   *GroupAntiDistillationService
+	accountAntiDistillation *AccountAntiDistillationService
 	smartProtocolHistory    openAISmartProtocolHistory
 	requestTimezoneEgress   openAIRequestTimezoneEgress
 	requestTimezoneProber   ProxyExitInfoProber

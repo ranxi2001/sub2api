@@ -235,6 +235,7 @@ type AdminGroup struct {
 }
 
 type Account struct {
+	StreamOnly             bool                            `json:"stream_only"`
 	UpstreamChannelBinding *service.UpstreamChannelBinding `json:"upstream_channel_binding,omitempty"`
 	ID                     int64                           `json:"id"`
 	Name                   string                          `json:"name"`
@@ -368,6 +369,7 @@ type Account struct {
 // repeated account_groups and groups object graphs. Fetch /admin/accounts/:id
 // for the complete Account DTO when editing or inspecting an account.
 type AccountListItem struct {
+	StreamOnly             bool                            `json:"stream_only"`
 	UpstreamChannelBinding *service.UpstreamChannelBinding `json:"upstream_channel_binding,omitempty"`
 	ID                     int64                           `json:"id"`
 	Name                   string                          `json:"name"`

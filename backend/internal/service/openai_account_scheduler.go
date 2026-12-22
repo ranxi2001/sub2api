@@ -2543,6 +2543,14 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if account == nil {
 		return false, "account_nil"
 	}
+	if RequestStreamModeFromContext(ctx) == RequestStreamModeNonStream {
+		if account.StreamOnly {
+			return false, "stream_only"
+		}
+		if !AccountEligibleForRequest(ctx, account) {
+			return false, "request_policy_paused"
+		}
+	}
 	endpoint := req.InboundEndpoint
 	if endpoint == "" && (req.RequiredCapability == OpenAIEndpointCapabilityResponses || req.RequiredCapability == OpenAIEndpointCapabilityChatCompletions) {
 		endpoint = string(req.RequiredCapability)

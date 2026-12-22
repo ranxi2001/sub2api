@@ -492,6 +492,9 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	if account == nil {
 		return "account_nil"
 	}
+	if !AccountEligibleForRequest(ctx, account) {
+		return "stream_only"
+	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return "group_membership_changed"
 	}

@@ -298,6 +298,10 @@ func init() {
 	accountDescSessionWindowStatus := accountFields[26].Descriptor()
 	// account.SessionWindowStatusValidator is a validator for the "session_window_status" field. It is called by the builders before save.
 	account.SessionWindowStatusValidator = accountDescSessionWindowStatus.Validators[0].(func(string) error)
+	// accountDescStreamOnly is the schema descriptor for stream_only field.
+	accountDescStreamOnly := accountFields[29].Descriptor()
+	// account.DefaultStreamOnly holds the default value on creation for the stream_only field.
+	account.DefaultStreamOnly = accountDescStreamOnly.Default.(bool)
 	accountgroupFields := schema.AccountGroup{}.Fields()
 	_ = accountgroupFields
 	// accountgroupDescPriority is the schema descriptor for priority field.

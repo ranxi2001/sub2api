@@ -36,6 +36,7 @@ type Account struct {
 	Notes                   *string
 	Platform                string
 	Type                    string
+	StreamOnly              bool
 	Credentials             map[string]any
 	Extra                   map[string]any
 	ProxyID                 *int64

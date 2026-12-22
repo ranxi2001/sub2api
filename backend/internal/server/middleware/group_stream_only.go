@@ -51,9 +51,8 @@ const (
 //     拒绝原因 stream_required。
 func GroupStreamOnly() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		apiKey, ok := GetAPIKeyFromContext(c)
-		if !ok || apiKey == nil || apiKey.Group == nil || !apiKey.Group.StreamOnly ||
-			c.Request == nil || c.Request.Method != http.MethodPost {
+		apiKey, hasAPIKey := GetAPIKeyFromContext(c)
+		if c.Request == nil || c.Request.Method != http.MethodPost {
 			c.Next()
 			return
 		}
@@ -61,18 +60,32 @@ func GroupStreamOnly() gin.HandlerFunc {
 		route := c.FullPath()
 		switch {
 		case streamOnlyJSONRoutes[route]:
-			body, ok := readAdmissionRequestBody(c)
-			if !ok {
+			body, bodyOK := readAdmissionRequestBody(c)
+			if !bodyOK {
 				// 请求体读取失败（如超限 413）已写出响应。
 				return
 			}
-			if !jsonBodyRequestsStream(body) {
+			mode := service.RequestStreamModeUnknown
+			if jsonBodyRequestsStream(body) {
+				mode = service.RequestStreamModeStream
+			} else if gjson.ValidBytes(body) {
+				mode = service.RequestStreamModeNonStream
+			}
+			c.Request = c.Request.WithContext(service.WithRequestStreamMode(c.Request.Context(), mode))
+			if hasAPIKey && apiKey != nil && apiKey.Group != nil && apiKey.Group.StreamOnly && mode != service.RequestStreamModeStream {
 				rejectNonStreamRequest(c, route)
 				return
 			}
 		case streamOnlyGeminiRoutes[route]:
 			_, action, parsed := gemini.ParseModelAction(strings.TrimPrefix(c.Param("modelAction"), "/"))
-			if parsed && action == gemini.ActionGenerateContent {
+			mode := service.RequestStreamModeUnknown
+			if parsed && action == gemini.ActionStreamGenerateContent {
+				mode = service.RequestStreamModeStream
+			} else if parsed && action == gemini.ActionGenerateContent {
+				mode = service.RequestStreamModeNonStream
+			}
+			c.Request = c.Request.WithContext(service.WithRequestStreamMode(c.Request.Context(), mode))
+			if hasAPIKey && apiKey != nil && apiKey.Group != nil && apiKey.Group.StreamOnly && mode == service.RequestStreamModeNonStream {
 				rejectNonStreamRequest(c, route)
 				return
 			}

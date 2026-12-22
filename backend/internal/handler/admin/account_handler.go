@@ -76,6 +76,7 @@ type AccountHandler struct {
 	openAIGatewayService    *service.OpenAIGatewayService
 	cfg                     *config.Config
 	opencodeGoUsage         *service.OpenCodeGoUsageService
+	antiDistillation        *service.AccountAntiDistillationService
 }
 
 // SetUpstreamBillingProbeService attaches the optional remote billing probe service.
@@ -141,6 +142,7 @@ func NewAccountHandler(
 
 // CreateAccountRequest represents create account request
 type CreateAccountRequest struct {
+	StreamOnly              bool           `json:"stream_only"`
 	ProviderID              int64          `json:"provider_id"`
 	ProviderKeyID           string         `json:"provider_key_id"`
 	UpstreamChannelID       int64          `json:"upstream_channel_id"`
@@ -168,6 +170,7 @@ type CreateAccountRequest struct {
 // UpdateAccountRequest represents update account request
 // 使用指针类型来区分"未提供"和"设置为0"
 type UpdateAccountRequest struct {
+	StreamOnly         *bool                           `json:"stream_only"`
 	UpstreamGroupGuard *service.UpstreamGroupSyncGuard `json:"upstream_group_guard"`
 
 	Platform            string         `json:"platform"`
@@ -1207,6 +1210,7 @@ func (h *AccountHandler) Create(c *gin.Context) {
 			ctx = service.WithInitialUpstreamChannel(ctx, req.UpstreamChannelID)
 		}
 		account, execErr := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
+			StreamOnly:            &req.StreamOnly,
 			Name:                  req.Name,
 			Notes:                 req.Notes,
 			Platform:              req.Platform,
@@ -1347,6 +1351,7 @@ func (h *AccountHandler) Update(c *gin.Context) {
 	skipCheck := req.ConfirmMixedChannelRisk != nil && *req.ConfirmMixedChannelRisk
 
 	account, err := h.adminService.UpdateAccount(c.Request.Context(), accountID, &service.UpdateAccountInput{
+		StreamOnly:            req.StreamOnly,
 		UpstreamGroupGuard:    req.UpstreamGroupGuard,
 		Platform:              req.Platform,
 		Name:                  req.Name,

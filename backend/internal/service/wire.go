@@ -1056,6 +1056,7 @@ func ProvideAPIKeyServiceWithGroupProtection(
 	cache APIKeyCache, cfg *config.Config, billingCacheService *BillingCacheService,
 	concurrencyService *ConcurrencyService, authority RegionalAuthAuthority,
 	autoCredit AutoCreditRepository, protection *GroupAntiDistillationService, settings SettingRepository,
+	accountProtection *AccountAntiDistillationService,
 	teams *TeamService, sites *SubsiteService, db *sql.DB,
 ) (*APIKeyService, error) {
 	svc, err := ProvideAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg, billingCacheService, concurrencyService, authority, autoCredit)
@@ -1063,6 +1064,7 @@ func ProvideAPIKeyServiceWithGroupProtection(
 		svc.SetCollaboration(teams, sites)
 		svc.AppOAuth = NewAppOAuthService(db, svc)
 		svc.groupAntiDistillation = protection
+		svc.accountAntiDistillation = accountProtection
 		svc.SetGroupPolicy(NewSettingService(settings, nil))
 	}
 	return svc, err
@@ -1082,6 +1084,7 @@ var ProviderSet = wire.NewSet(
 	NewUserService,
 	ProvideAPIKeyServiceWithGroupProtection,
 	NewGroupAntiDistillationService,
+	NewAccountAntiDistillationService,
 	NewSecurityPenaltyService,
 	NewMCPOAuthService,
 	ProvideAPIKeyAuthCacheInvalidator,

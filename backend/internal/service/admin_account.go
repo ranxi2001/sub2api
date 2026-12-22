@@ -570,6 +570,7 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Notes:                    normalizeAccountNotes(input.Notes),
 		Platform:                 input.Platform,
 		Type:                     input.Type,
+		StreamOnly:               input.StreamOnly != nil && *input.StreamOnly,
 		Credentials:              input.Credentials,
 		Extra:                    accountExtra,
 		ProxyID:                  input.ProxyID,
@@ -1251,6 +1252,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	if input.AutoPauseOnExpired != nil {
 		account.AutoPauseOnExpired = *input.AutoPauseOnExpired
+	}
+	if input.StreamOnly != nil {
+		account.StreamOnly = *input.StreamOnly
 	}
 
 	// 先验证分组是否存在（在任何写操作之前）

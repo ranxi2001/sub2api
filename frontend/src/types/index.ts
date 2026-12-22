@@ -1504,6 +1504,7 @@ export interface GrokModelDiagnostics {
 }
 
 export interface Account {
+  stream_only: boolean
   moderation_scope_eligible?: boolean
   upstream_channel_binding?: import('@/api/admin/upstreamChannels').ChannelBinding
  excel_bps_credential_state?: ExcelBPSCredentialState
@@ -1880,6 +1881,7 @@ export interface CreateAccountRequest {
   notes?: string | null
   platform: AccountPlatform
   type: AccountType
+  stream_only?: boolean
   credentials: Record<string, unknown>
   extra?: Record<string, unknown>
   proxy_id?: number | null
@@ -1915,6 +1917,7 @@ export interface UpstreamGroupSyncGuard {
 export interface UpdateAccountRequest {
   upstream_group_guard?: UpstreamGroupSyncGuard
 	platform?: AccountPlatform
+	stream_only?: boolean
   name?: string
   notes?: string | null
   type?: AccountType
