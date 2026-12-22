@@ -519,7 +519,7 @@ func TestSupportTicketBannedUserWritesRejected(t *testing.T) {
 	require.ErrorIs(t, err, ErrSupportTicketBanned)
 	require.Empty(t, repo.created, "a banned user's ticket never reaches storage")
 
-	_, err = s.ReplyAsUser(ctx, 42, 7, "more")
+	_, err = s.ReplyAsUser(ctx, 42, 7, "more", nil)
 	require.ErrorIs(t, err, ErrSupportTicketBanned)
 	require.Empty(t, repo.added)
 
@@ -549,7 +549,7 @@ func TestSupportTicketBannedUserWritesRejected(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.Create(ctx, 42, SupportTicketCreateRequest{Title: "t", Body: "b", Category: "其他"})
 	require.NoError(t, err)
-	_, err = s.ReplyAsUser(ctx, 42, 7, "more")
+	_, err = s.ReplyAsUser(ctx, 42, 7, "more", nil)
 	require.NoError(t, err)
 }
 
@@ -680,7 +680,7 @@ func TestSupportTicketPunishmentLadder(t *testing.T) {
 	// During the temp ban every write is refused, reads still work.
 	_, err = s.Create(ctx, 42, normal)
 	require.ErrorIs(t, err, ErrSupportTicketTempBanned)
-	_, err = s.ReplyAsUser(ctx, 42, 7, "hi")
+	_, err = s.ReplyAsUser(ctx, 42, 7, "hi", nil)
 	require.ErrorIs(t, err, ErrSupportTicketTempBanned)
 	_, err = s.GetForUser(ctx, 42, 7)
 	require.NoError(t, err)
@@ -748,13 +748,13 @@ func TestSupportTicketPendingCapCountsAsViolation(t *testing.T) {
 	// The repository enforces the pending cap; the service maps the error and
 	// counts the block. The third blocked reply triggers stage 1.
 	for i := 0; i < 2; i++ {
-		_, err := s.ReplyAsUser(ctx, 42, 7, "more")
+		_, err := s.ReplyAsUser(ctx, 42, 7, "more", nil)
 		require.ErrorIs(t, err, ErrSupportTicketTooManyPending, "block %d", i+1)
 		var appErr *infraerrors.ApplicationError
 		require.True(t, errors.As(err, &appErr))
 		require.Equal(t, "5", appErr.Metadata["max"])
 	}
-	_, err := s.ReplyAsUser(ctx, 42, 7, "more")
+	_, err := s.ReplyAsUser(ctx, 42, 7, "more", nil)
 	require.ErrorIs(t, err, ErrSupportTicketTempBanned)
 
 	// Admin replies are never capped and never counted.
