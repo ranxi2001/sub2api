@@ -212,6 +212,7 @@ func ProvideAccountHandler(
 	tokenCacheInvalidator service.TokenCacheInvalidator,
 	grokQuotaService *service.GrokQuotaService,
 	performance *service.AccountPerformanceService,
+	antiDistillation *service.AccountAntiDistillationService,
 ) *AccountHandler {
 	handler := NewAccountHandler(
 		adminService,
@@ -232,5 +233,6 @@ func ProvideAccountHandler(
 	handler.grokImportProber = grokQuotaService
 	handler.cfg = cfg
 	handler.performance = performance
+	handler.antiDistillation = antiDistillation
 	return handler
 }

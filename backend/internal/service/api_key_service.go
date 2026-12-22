@@ -317,6 +317,7 @@ type APIKeyService struct {
 	subsites                  *SubsiteService
 	groupPolicy               APIKeyGroupPolicy
 	groupAntiDistillation     *GroupAntiDistillationService
+	accountAntiDistillation   *AccountAntiDistillationService
 	autoCredit                AutoCreditRepository
 	autoCreditBilling         *BillingCacheService
 	balanceRejectionNotifier  BalanceRejectionNotifier
