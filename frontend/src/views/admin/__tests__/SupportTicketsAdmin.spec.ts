@@ -54,7 +54,9 @@ const stubs = {
   Pagination: true,
   EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
   Icon: true,
-  NewFeatureBadge: true,
+  // The AI review card in the detail view renders the badge, which needs an
+  // active pinia in the real app; stub it like the other chrome components.
+  NewFeatureBadge: { template: '<span />' },
 }
 
 const ticket = (id: number, extra: Partial<SupportTicket> = {}): SupportTicket => ({

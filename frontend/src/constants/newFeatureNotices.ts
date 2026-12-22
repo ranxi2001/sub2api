@@ -20,6 +20,7 @@ export const NEW_FEATURE_NOTICES = {
  companyCollaboration: 'company-teams-subsites-20261211',
   substationCenter: 'substation-center-opening-20261222',
   supportTicketUserBan: 'support-ticket-user-ban-20261222',
+  supportTicketAIReview: 'support-ticket-ai-review-20261222',
   teamWorkspace: 'team-workspace-20261216',
   teamRequests: 'team-access-requests-20261216',
   teamActivity: 'team-activity-20261216',

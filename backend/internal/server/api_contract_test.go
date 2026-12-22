@@ -1176,7 +1176,12 @@ func TestAPIContracts(t *testing.T) {
 						"violation_window_hours": 24,
 						"temp_ban_hours": 24,
 						"attachment_max_size_mb": 5,
-						"attachment_max_per_message": 4
+						"attachment_max_per_message": 4,
+						"ai_review": {
+							"enabled": false,
+							"group_id": 0,
+							"model": ""
+						}
 					},
 					"prism_browser_enabled": false,
 					"prism_browser_base_url": "http://127.0.0.1:8319/v1",
@@ -1582,7 +1587,12 @@ func TestAPIContracts(t *testing.T) {
 						"violation_window_hours": 24,
 						"temp_ban_hours": 24,
 						"attachment_max_size_mb": 5,
-						"attachment_max_per_message": 4
+						"attachment_max_per_message": 4,
+						"ai_review": {
+							"enabled": false,
+							"group_id": 0,
+							"model": ""
+						}
 					},
 					"prism_browser_enabled": false,
 					"prism_browser_base_url": "http://127.0.0.1:8319/v1",

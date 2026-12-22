@@ -59,6 +59,8 @@
         </div>
 
         <aside class="space-y-4">
+          <TicketAIReviewCard :review="detail.ticket.ai_review" :busy="reviewBusy" @re-review="reReview" />
+
           <div class="card p-5" data-testid="ticket-user">
             <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('supportTickets.admin.userInfo') }}</h3>
             <p v-if="user?.deleted" class="mt-2 rounded-lg bg-gray-100 px-2 py-1 text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300">
@@ -220,12 +222,14 @@ import Icon from '@/components/icons/Icon.vue'
 import TicketConversation from '@/features/support-tickets/TicketConversation.vue'
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
+import TicketAIReviewCard from '@/features/support-tickets/TicketAIReviewCard.vue'
 import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
 import {
   clearUserTempBan,
   deleteTicket,
   getTicket,
   getUserTicketBan,
+  reReviewTicket,
   replyTicket,
   setTicketStatus,
   setUserTicketBan,
@@ -258,6 +262,7 @@ const replyStatus = ref<SupportTicketReplyStatus>('replied')
 const confirmDelete = ref(false)
 const confirmBan = ref(false)
 const banState = ref<SupportTicketUserBanState | null>(null)
+const reviewBusy = ref(false)
 let timer: ReturnType<typeof setInterval> | undefined
 
 const ticketId = computed(() => Number(route.params.id))
@@ -362,6 +367,20 @@ async function clearTempBan() {
     appStore.showError(supportTicketErrorMessage(err, t))
   } finally {
     busy.value = false
+  }
+}
+
+async function reReview() {
+  if (!detail.value) return
+  reviewBusy.value = true
+  try {
+    const review = await reReviewTicket(ticketId.value)
+    detail.value = { ...detail.value, ticket: { ...detail.value.ticket, ai_review: review } }
+    appStore.showSuccess(t('supportTickets.aiReview.queued'))
+  } catch (err) {
+    appStore.showError(supportTicketErrorMessage(err, t))
+  } finally {
+    reviewBusy.value = false
   }
 }
 

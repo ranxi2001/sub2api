@@ -84,6 +84,9 @@ type SupportTicket struct {
 	CreatedAt       time.Time          `json:"created_at"`
 	UpdatedAt       time.Time          `json:"updated_at"`
 	User            *SupportTicketUser `json:"user,omitempty"`
+	// AIReview is the AI pre-review; it is attached for admin views only and
+	// must never be populated on a user's own views.
+	AIReview *SupportTicketAIReview `json:"ai_review,omitempty"`
 }
 
 // SupportTicketUser is what an admin sees about the ticket's author.
@@ -228,8 +231,11 @@ type SupportTicketListFilter struct {
 	Category     string
 	Keyword      string
 	PendingFirst bool
-	Page         int
-	PageSize     int
+	// SortByUrgency orders by the AI pre-review urgency score (highest first,
+	// unreviewed tickets last). Admin lists only.
+	SortByUrgency bool
+	Page          int
+	PageSize      int
 }
 
 // SupportTicketLimits are enforced inside the write transaction; zero disables one.
@@ -328,6 +334,8 @@ type SupportTicketService struct {
 	repo        SupportTicketRepository
 	settings    supportTicketSettings
 	attachments *SupportTicketAttachmentStore
+	// aiReview is optional: without it tickets work exactly as before.
+	aiReview supportTicketAIReviewHook
 }
 
 func NewSupportTicketService(repo SupportTicketRepository, settings *SettingService) *SupportTicketService {
@@ -338,6 +346,15 @@ func NewSupportTicketService(repo SupportTicketRepository, settings *SettingServ
 // Without a store, uploads answer "unavailable" and text tickets are unaffected.
 func (s *SupportTicketService) SetAttachmentStore(store *SupportTicketAttachmentStore) {
 	s.attachments = store
+}
+
+// SetAIReviewHook wires the AI pre-review engine after construction (the
+// engine itself depends on the ticket repository, so it cannot be a
+// constructor argument without a dependency cycle in the provider graph).
+func (s *SupportTicketService) SetAIReviewHook(hook supportTicketAIReviewHook) {
+	if s != nil {
+		s.aiReview = hook
+	}
 }
 
 // Enabled reports the feature switch; unreadable settings count as disabled.
@@ -532,6 +549,11 @@ func (s *SupportTicketService) Create(ctx context.Context, userID int64, req Sup
 	if err != nil {
 		return nil, supportTicketLimitError(err, cfg)
 	}
+	// Fire-and-forget: the pre-review runs in the background and can never
+	// fail or delay ticket creation.
+	if s.aiReview != nil {
+		s.aiReview.OnTicketCreated(id)
+	}
 	return s.detail(ctx, id, userID, false)
 }
 
@@ -637,7 +659,34 @@ func (s *SupportTicketService) ListForAdmin(ctx context.Context, filter SupportT
 		filter.Keyword = string([]rune(filter.Keyword)[:SupportTicketKeywordMaxRunes])
 	}
 	filter.PendingFirst = filter.Status == "" || filter.Status == SupportTicketStatusOpen
-	return s.list(ctx, filter)
+	page, err := s.list(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	s.attachAIReviews(ctx, page.Items)
+	return page, nil
+}
+
+// attachAIReviews fills the AI pre-review on admin list/detail views. It is
+// best-effort: a review-store problem must not break the ticket views, and it
+// is only ever called on admin paths.
+func (s *SupportTicketService) attachAIReviews(ctx context.Context, items []SupportTicket) {
+	if s.aiReview == nil || len(items) == 0 {
+		return
+	}
+	ids := make([]int64, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	reviews, err := s.aiReview.ListSupportTicketAIReviews(ctx, ids)
+	if err != nil || len(reviews) == 0 {
+		return
+	}
+	for i := range items {
+		if review, ok := reviews[items[i].ID]; ok {
+			items[i].AIReview = review
+		}
+	}
 }
 
 // GetForAdmin opens any ticket with its author and clears the admin unread mark.
@@ -830,8 +879,15 @@ func (s *SupportTicketService) detail(ctx context.Context, id, ownerID int64, ad
 	}
 	if !admin {
 		ticket.User = nil
+		// The AI pre-review is an admin-only triage aid; never leak it into a
+		// user's own view even if a future query starts joining it.
+		ticket.AIReview = nil
 		for i := range messages {
 			messages[i].AuthorName = ""
+		}
+	} else if s.aiReview != nil {
+		if review, err := s.aiReview.GetSupportTicketAIReview(ctx, ticket.ID); err == nil && review != nil {
+			ticket.AIReview = review
 		}
 	}
 	for i := range messages {
