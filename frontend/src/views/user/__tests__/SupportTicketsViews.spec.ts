@@ -53,7 +53,7 @@ const detail = (extra: Partial<SupportTicket> = {}): SupportTicketDetail => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.getMySummary.mockResolvedValue({ unread_count: 2, open_count: 1, max_open: 5, categories: ['其他'], notice: '' })
+  mocks.getMySummary.mockResolvedValue({ unread_count: 2, open_count: 1, max_open: 5, categories: ['其他'], notice: '', banned: false, max_message_chars: 10000 })
   mocks.listMyTickets.mockResolvedValue({ items: [ticket(3, { user_unread: true, status: 'replied' }), ticket(2)], total: 2, page: 1, page_size: 20, pages: 1 })
   mocks.getMyTicket.mockResolvedValue(detail())
 })

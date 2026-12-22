@@ -69,6 +69,12 @@ const (
 	FieldTotalRecharged = "total_recharged"
 	// FieldRpmLimit holds the string denoting the rpm_limit field in the database.
 	FieldRpmLimit = "rpm_limit"
+	// FieldSupportTicketBanned holds the string denoting the support_ticket_banned field in the database.
+	FieldSupportTicketBanned = "support_ticket_banned"
+	// FieldSupportTicketTempBannedUntil holds the string denoting the support_ticket_temp_banned_until field in the database.
+	FieldSupportTicketTempBannedUntil = "support_ticket_temp_banned_until"
+	// FieldSupportTicketPenaltyStage holds the string denoting the support_ticket_penalty_stage field in the database.
+	FieldSupportTicketPenaltyStage = "support_ticket_penalty_stage"
 	// EdgeAPIKeys holds the string denoting the api_keys edge name in mutations.
 	EdgeAPIKeys = "api_keys"
 	// EdgeRedeemCodes holds the string denoting the redeem_codes edge name in mutations.
@@ -227,6 +233,9 @@ var Columns = []string{
 	FieldBalanceNotifyExtraEmails,
 	FieldTotalRecharged,
 	FieldRpmLimit,
+	FieldSupportTicketBanned,
+	FieldSupportTicketTempBannedUntil,
+	FieldSupportTicketPenaltyStage,
 }
 
 var (
@@ -303,6 +312,10 @@ var (
 	DefaultTotalRecharged float64
 	// DefaultRpmLimit holds the default value on creation for the "rpm_limit" field.
 	DefaultRpmLimit int
+	// DefaultSupportTicketBanned holds the default value on creation for the "support_ticket_banned" field.
+	DefaultSupportTicketBanned bool
+	// DefaultSupportTicketPenaltyStage holds the default value on creation for the "support_ticket_penalty_stage" field.
+	DefaultSupportTicketPenaltyStage int
 )
 
 // OrderOption defines the ordering options for the User queries.
@@ -441,6 +454,21 @@ func ByTotalRecharged(opts ...sql.OrderTermOption) OrderOption {
 // ByRpmLimit orders the results by the rpm_limit field.
 func ByRpmLimit(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRpmLimit, opts...).ToFunc()
+}
+
+// BySupportTicketBanned orders the results by the support_ticket_banned field.
+func BySupportTicketBanned(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSupportTicketBanned, opts...).ToFunc()
+}
+
+// BySupportTicketTempBannedUntil orders the results by the support_ticket_temp_banned_until field.
+func BySupportTicketTempBannedUntil(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSupportTicketTempBannedUntil, opts...).ToFunc()
+}
+
+// BySupportTicketPenaltyStage orders the results by the support_ticket_penalty_stage field.
+func BySupportTicketPenaltyStage(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSupportTicketPenaltyStage, opts...).ToFunc()
 }
 
 // ByAPIKeysCount orders the results by api_keys count.

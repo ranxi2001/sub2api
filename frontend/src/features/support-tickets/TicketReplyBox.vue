@@ -22,7 +22,7 @@
     />
     <div class="flex flex-wrap items-center justify-between gap-3">
       <span class="text-xs" :class="tooLong ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-400'" data-testid="ticket-reply-counter">
-        {{ t('supportTickets.form.counter', { count: length, max: SUPPORT_TICKET_BODY_MAX }) }}
+        {{ t('supportTickets.form.counter', { count: length, max: maxChars }) }}
       </span>
       <div class="flex flex-wrap items-center gap-2">
         <slot name="extra" />
@@ -37,12 +37,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { SUPPORT_TICKET_BODY_MAX, supportTicketLength } from '@/api/supportTickets'
+import { SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS, supportTicketLength } from '@/api/supportTickets'
 import TicketAttachmentPicker, { type TicketAttachmentPickerState } from './TicketAttachmentPicker.vue'
 
 const props = defineProps<{
   placeholder: string
   sending?: boolean
+  /** Per-message length cap; defaults to the built-in default when unset. */
+  maxChars?: number
   /** Upload through the admin endpoints (admin reply box). */
   admin?: boolean
   attachmentMaxBytes?: number
@@ -56,8 +58,9 @@ const { t } = useI18n()
 const picker = ref<InstanceType<typeof TicketAttachmentPicker> | null>(null)
 const pickerState = ref<TicketAttachmentPickerState>({ ids: [], pending: false, failed: false })
 
+const maxChars = computed(() => props.maxChars || SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS)
 const length = computed(() => supportTicketLength(body.value))
-const tooLong = computed(() => length.value > SUPPORT_TICKET_BODY_MAX)
+const tooLong = computed(() => length.value > maxChars.value)
 const canSend = computed(() =>
   !props.sending &&
   !pickerState.value.pending &&

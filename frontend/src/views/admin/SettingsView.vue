@@ -8362,6 +8362,105 @@
                 </div>
               </div>
               <div class="space-y-1">
+                <label for="support-ticket-min-age" class="input-label">{{ t('admin.settings.features.supportTickets.minAccountAgeDays') }}</label>
+                <input
+                  id="support-ticket-min-age"
+                  v-model.number="form.support_ticket_config.min_account_age_days"
+                  class="input w-40"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.supportTickets.minAccountAgeDaysHint') }}
+                </p>
+              </div>
+              <div class="space-y-1">
+                <label for="support-ticket-min-recharge" class="input-label">{{ t('admin.settings.features.supportTickets.minTotalRecharge') }}</label>
+                <input
+                  id="support-ticket-min-recharge"
+                  v-model.number="form.support_ticket_config.min_total_recharge"
+                  class="input w-40"
+                  type="number"
+                  min="0"
+                  step="any"
+                  required
+                />
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.supportTickets.minTotalRechargeHint') }}
+                </p>
+              </div>
+              <div class="space-y-1">
+                <label for="support-ticket-max-chars" class="input-label">{{ t('admin.settings.features.supportTickets.maxMessageChars') }}</label>
+                <input
+                  id="support-ticket-max-chars"
+                  v-model.number="form.support_ticket_config.max_message_chars"
+                  class="input w-40"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.supportTickets.maxMessageCharsHint') }}
+                </p>
+              </div>
+              <div class="space-y-1">
+                <label for="support-ticket-max-pending" class="input-label">{{ t('admin.settings.features.supportTickets.maxPendingUserMessages') }}</label>
+                <input
+                  id="support-ticket-max-pending"
+                  v-model.number="form.support_ticket_config.max_pending_user_messages"
+                  class="input w-40"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.supportTickets.maxPendingUserMessagesHint') }}
+                </p>
+              </div>
+              <div class="space-y-1">
+                <label for="support-ticket-violation-limit" class="input-label">{{ t('admin.settings.features.supportTickets.violationLimit') }}</label>
+                <input
+                  id="support-ticket-violation-limit"
+                  v-model.number="form.support_ticket_config.violation_limit"
+                  class="input w-40"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+              </div>
+              <div class="space-y-1">
+                <label for="support-ticket-violation-window" class="input-label">{{ t('admin.settings.features.supportTickets.violationWindowHours') }}</label>
+                <input
+                  id="support-ticket-violation-window"
+                  v-model.number="form.support_ticket_config.violation_window_hours"
+                  class="input w-40"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+              </div>
+              <div class="space-y-1">
+                <label for="support-ticket-temp-ban-hours" class="input-label">{{ t('admin.settings.features.supportTickets.tempBanHours') }}</label>
+                <input
+                  id="support-ticket-temp-ban-hours"
+                  v-model.number="form.support_ticket_config.temp_ban_hours"
+                  class="input w-40"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.supportTickets.punishmentHint') }}
+                </p>
+              </div>
+              <div class="space-y-1">
                 <label for="support-ticket-notice" class="input-label">{{ t('admin.settings.features.supportTickets.notice') }}</label>
                 <textarea
                   id="support-ticket-notice"
@@ -11315,6 +11414,13 @@ const form = reactive<SettingsForm>({
     categories: [] as string[],
     max_open_per_user: 5,
     notice: '',
+    min_account_age_days: 7,
+    min_total_recharge: 500,
+    max_message_chars: 10000,
+    max_pending_user_messages: 5,
+    violation_limit: 3,
+    violation_window_hours: 24,
+    temp_ban_hours: 24,
     attachment_max_size_mb: 5,
     attachment_max_per_message: 4,
     ai_review: { enabled: false, group_id: 0, model: '' },
@@ -13261,6 +13367,13 @@ async function saveSettings() {
         categories: form.support_ticket_config.categories.map((category) => category.trim()).filter(Boolean),
         max_open_per_user: Number(form.support_ticket_config.max_open_per_user) || 5,
         notice: form.support_ticket_config.notice,
+        min_account_age_days: Math.max(0, Math.trunc(Number(form.support_ticket_config.min_account_age_days) || 0)),
+        min_total_recharge: Math.max(0, Number(form.support_ticket_config.min_total_recharge) || 0),
+        max_message_chars: Math.max(0, Math.trunc(Number(form.support_ticket_config.max_message_chars) || 0)),
+        max_pending_user_messages: Math.max(0, Math.trunc(Number(form.support_ticket_config.max_pending_user_messages) || 0)),
+        violation_limit: Math.max(0, Math.trunc(Number(form.support_ticket_config.violation_limit) || 0)),
+        violation_window_hours: Math.max(0, Math.trunc(Number(form.support_ticket_config.violation_window_hours) || 0)),
+        temp_ban_hours: Math.max(0, Math.trunc(Number(form.support_ticket_config.temp_ban_hours) || 0)),
         attachment_max_size_mb: Number(form.support_ticket_config.attachment_max_size_mb) || 5,
         attachment_max_per_message: Number(form.support_ticket_config.attachment_max_per_message) || 4,
         ai_review: {

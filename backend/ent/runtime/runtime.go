@@ -2617,6 +2617,14 @@ func init() {
 	userDescRpmLimit := userFields[23].Descriptor()
 	// user.DefaultRpmLimit holds the default value on creation for the rpm_limit field.
 	user.DefaultRpmLimit = userDescRpmLimit.Default.(int)
+	// userDescSupportTicketBanned is the schema descriptor for support_ticket_banned field.
+	userDescSupportTicketBanned := userFields[24].Descriptor()
+	// user.DefaultSupportTicketBanned holds the default value on creation for the support_ticket_banned field.
+	user.DefaultSupportTicketBanned = userDescSupportTicketBanned.Default.(bool)
+	// userDescSupportTicketPenaltyStage is the schema descriptor for support_ticket_penalty_stage field.
+	userDescSupportTicketPenaltyStage := userFields[26].Descriptor()
+	// user.DefaultSupportTicketPenaltyStage holds the default value on creation for the support_ticket_penalty_stage field.
+	user.DefaultSupportTicketPenaltyStage = userDescSupportTicketPenaltyStage.Default.(int)
 	userallowedgroupFields := schema.UserAllowedGroup{}.Fields()
 	_ = userallowedgroupFields
 	// userallowedgroupDescCreatedAt is the schema descriptor for created_at field.

@@ -28,7 +28,7 @@
           id="support-ticket-title"
           v-model="title"
           class="input"
-          :maxlength="SUPPORT_TICKET_TITLE_MAX"
+          :maxlength="maxChars"
           :placeholder="t('supportTickets.form.subjectPlaceholder')"
           data-testid="ticket-title"
         />
@@ -47,7 +47,7 @@
         <div class="mt-1 flex items-start justify-between gap-3 text-xs">
           <span class="text-amber-700 dark:text-amber-300">{{ t('supportTickets.form.secretWarning') }}</span>
           <span class="shrink-0" :class="bodyTooLong ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-400'" data-testid="ticket-body-counter">
-            {{ t('supportTickets.form.counter', { count: bodyLength, max: SUPPORT_TICKET_BODY_MAX }) }}
+            {{ t('supportTickets.form.counter', { count: bodyLength, max: maxChars }) }}
           </span>
         </div>
         <div class="mt-3">
@@ -79,8 +79,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import {
   createTicket,
-  SUPPORT_TICKET_BODY_MAX,
-  SUPPORT_TICKET_TITLE_MAX,
+  SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS,
   supportTicketLength,
   type SupportTicketDetail,
   type SupportTicketUserSummary,
@@ -107,8 +106,9 @@ const pickerState = ref<TicketAttachmentPickerState>({ ids: [], pending: false, 
 const categories = computed(() => props.summary?.categories ?? [])
 const categoryOptions = computed(() => categories.value.map((name) => ({ value: name, label: name })))
 const limitReached = computed(() => !!props.summary && props.summary.open_count >= props.summary.max_open)
+const maxChars = computed(() => props.summary?.max_message_chars || SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS)
 const bodyLength = computed(() => supportTicketLength(body.value))
-const bodyTooLong = computed(() => bodyLength.value > SUPPORT_TICKET_BODY_MAX)
+const bodyTooLong = computed(() => bodyLength.value > maxChars.value)
 const canSubmit = computed(() =>
   !submitting.value &&
   !pickerState.value.pending &&

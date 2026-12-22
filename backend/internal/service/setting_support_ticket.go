@@ -20,6 +20,27 @@ const (
 	SupportTicketNoticeMaxRunes    = 500
 	supportTicketDefaultCategories = "账户与充值,API 使用问题,模型与渠道,建议与反馈,其他"
 
+	// Creation thresholds ("工单门槛"): defaults apply when a stored config
+	// predates the fields; an explicit 0 disables a threshold.
+	SupportTicketDefaultMinAccountAgeDays = 7
+	SupportTicketMaxMinAccountAgeDays     = 3650
+	SupportTicketDefaultMinTotalRecharge  = 500.0
+	SupportTicketMaxMinTotalRecharge      = 100_000_000.0
+
+	// Write limits and the progressive punishment ladder for blocked writes.
+	// A stored config predating a field takes its default; an explicit 0 for
+	// MaxPendingUserMessages or ViolationLimit disables that mechanism.
+	SupportTicketDefaultMaxMessageChars        = 10000
+	SupportTicketMaxMessageCharsCeiling        = 100_000
+	SupportTicketDefaultMaxPendingUserMessages = 5
+	SupportTicketMaxPendingUserMessagesCeiling = 1000
+	SupportTicketDefaultViolationLimit         = 3
+	SupportTicketMaxViolationLimit             = 100
+	SupportTicketDefaultViolationWindowHours   = 24
+	SupportTicketMaxViolationWindowHours       = 24 * 30
+	SupportTicketDefaultTempBanHours           = 24
+	SupportTicketMaxTempBanHours               = 24 * 365
+
 	// Image attachment limits (#1418): one image at most this many megabytes,
 	// at most this many images on one message.
 	SupportTicketDefaultAttachmentMaxSizeMB     = 5
@@ -45,12 +66,34 @@ func (c SupportTicketAIReviewConfig) Configured() bool {
 
 // SupportTicketConfig holds the admin choices for the ticket form: the categories
 // users pick from (none means the form has no category), how many unclosed
-// tickets one user may hold, a note shown above the form, and the image
-// attachment limits.
+// tickets one user may hold, a note shown above the form, the creation
+// thresholds a user must meet before opening a new ticket, the write limits
+// and punishment ladder, and the image attachment limits.
 type SupportTicketConfig struct {
-	Categories              []string                    `json:"categories"`
-	MaxOpenPerUser          int                         `json:"max_open_per_user"`
-	Notice                  string                      `json:"notice"`
+	Categories     []string `json:"categories"`
+	MaxOpenPerUser int      `json:"max_open_per_user"`
+	Notice         string   `json:"notice"`
+	// MinAccountAgeDays is the minimum account age (days since registration)
+	// for creating a ticket; 0 disables the threshold.
+	MinAccountAgeDays int `json:"min_account_age_days"`
+	// MinTotalRecharge is the minimum lifetime recharge total (users.total_recharged,
+	// site balance units) for creating a ticket; 0 disables the threshold.
+	MinTotalRecharge float64 `json:"min_total_recharge"`
+	// MaxMessageChars caps one title or message body in runes, on ticket
+	// creation and on replies; 0 restores the default.
+	MaxMessageChars int `json:"max_message_chars"`
+	// MaxPendingUserMessages caps how many messages a user may add to one
+	// ticket since the last admin reply; 0 disables the cap.
+	MaxPendingUserMessages int `json:"max_pending_user_messages"`
+	// ViolationLimit is how many blocked writes (overlong / over the pending
+	// cap) inside ViolationWindowHours trigger one punishment event;
+	// 0 disables the punishment ladder.
+	ViolationLimit int `json:"violation_limit"`
+	// ViolationWindowHours is the rolling window violations are counted in;
+	// 0 restores the default.
+	ViolationWindowHours int `json:"violation_window_hours"`
+	// TempBanHours is the stage-1 punishment length; 0 restores the default.
+	TempBanHours            int                         `json:"temp_ban_hours"`
 	AttachmentMaxSizeMB     int                         `json:"attachment_max_size_mb"`
 	AttachmentMaxPerMessage int                         `json:"attachment_max_per_message"`
 	AIReview                SupportTicketAIReviewConfig `json:"ai_review"`
@@ -60,6 +103,13 @@ func DefaultSupportTicketConfig() SupportTicketConfig {
 	return SupportTicketConfig{
 		Categories:              strings.Split(supportTicketDefaultCategories, ","),
 		MaxOpenPerUser:          SupportTicketDefaultMaxOpen,
+		MinAccountAgeDays:       SupportTicketDefaultMinAccountAgeDays,
+		MinTotalRecharge:        SupportTicketDefaultMinTotalRecharge,
+		MaxMessageChars:         SupportTicketDefaultMaxMessageChars,
+		MaxPendingUserMessages:  SupportTicketDefaultMaxPendingUserMessages,
+		ViolationLimit:          SupportTicketDefaultViolationLimit,
+		ViolationWindowHours:    SupportTicketDefaultViolationWindowHours,
+		TempBanHours:            SupportTicketDefaultTempBanHours,
 		AttachmentMaxSizeMB:     SupportTicketDefaultAttachmentMaxSizeMB,
 		AttachmentMaxPerMessage: SupportTicketDefaultAttachmentMaxPerMessage,
 	}
@@ -99,6 +149,38 @@ func NormalizeSupportTicketConfig(cfg SupportTicketConfig) (SupportTicketConfig,
 	if utf8.RuneCountInString(cfg.Notice) > SupportTicketNoticeMaxRunes {
 		return cfg, fmt.Errorf("the ticket notice must be at most %d characters", SupportTicketNoticeMaxRunes)
 	}
+	// Unlike MaxOpenPerUser, a zero threshold is meaningful (disabled), so it
+	// is validated as-is and never replaced by the default here.
+	if cfg.MinAccountAgeDays < 0 || cfg.MinAccountAgeDays > SupportTicketMaxMinAccountAgeDays {
+		return cfg, fmt.Errorf("minimum account age must be 0–%d days", SupportTicketMaxMinAccountAgeDays)
+	}
+	if cfg.MinTotalRecharge < 0 || cfg.MinTotalRecharge > SupportTicketMaxMinTotalRecharge {
+		return cfg, fmt.Errorf("minimum total recharge must be 0–%v", SupportTicketMaxMinTotalRecharge)
+	}
+	if cfg.MaxMessageChars == 0 {
+		cfg.MaxMessageChars = SupportTicketDefaultMaxMessageChars
+	}
+	if cfg.MaxMessageChars < 1 || cfg.MaxMessageChars > SupportTicketMaxMessageCharsCeiling {
+		return cfg, fmt.Errorf("max message length must be 1–%d characters", SupportTicketMaxMessageCharsCeiling)
+	}
+	if cfg.MaxPendingUserMessages < 0 || cfg.MaxPendingUserMessages > SupportTicketMaxPendingUserMessagesCeiling {
+		return cfg, fmt.Errorf("max pending user messages must be 0–%d", SupportTicketMaxPendingUserMessagesCeiling)
+	}
+	if cfg.ViolationLimit < 0 || cfg.ViolationLimit > SupportTicketMaxViolationLimit {
+		return cfg, fmt.Errorf("violation limit must be 0–%d", SupportTicketMaxViolationLimit)
+	}
+	if cfg.ViolationWindowHours == 0 {
+		cfg.ViolationWindowHours = SupportTicketDefaultViolationWindowHours
+	}
+	if cfg.ViolationWindowHours < 1 || cfg.ViolationWindowHours > SupportTicketMaxViolationWindowHours {
+		return cfg, fmt.Errorf("violation window must be 1–%d hours", SupportTicketMaxViolationWindowHours)
+	}
+	if cfg.TempBanHours == 0 {
+		cfg.TempBanHours = SupportTicketDefaultTempBanHours
+	}
+	if cfg.TempBanHours < 1 || cfg.TempBanHours > SupportTicketMaxTempBanHours {
+		return cfg, fmt.Errorf("temporary ban length must be 1–%d hours", SupportTicketMaxTempBanHours)
+	}
 	if cfg.AttachmentMaxSizeMB == 0 {
 		cfg.AttachmentMaxSizeMB = SupportTicketDefaultAttachmentMaxSizeMB
 	}
@@ -129,9 +211,35 @@ func parseSupportTicketConfig(raw string) (SupportTicketConfig, error) {
 	if strings.TrimSpace(raw) == "" {
 		return DefaultSupportTicketConfig(), nil
 	}
-	var cfg SupportTicketConfig
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		return cfg, errors.New("invalid support ticket config JSON")
+	// Fields where an explicit 0 is meaningful (disabled) use pointers so a
+	// config stored before they existed (fields absent) takes the defaults,
+	// while an explicit 0 stays disabled.
+	var stored struct {
+		SupportTicketConfig
+		MinAccountAgeDays      *int     `json:"min_account_age_days"`
+		MinTotalRecharge       *float64 `json:"min_total_recharge"`
+		MaxPendingUserMessages *int     `json:"max_pending_user_messages"`
+		ViolationLimit         *int     `json:"violation_limit"`
+	}
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return SupportTicketConfig{}, errors.New("invalid support ticket config JSON")
+	}
+	cfg := stored.SupportTicketConfig
+	cfg.MinAccountAgeDays = SupportTicketDefaultMinAccountAgeDays
+	if stored.MinAccountAgeDays != nil {
+		cfg.MinAccountAgeDays = *stored.MinAccountAgeDays
+	}
+	cfg.MinTotalRecharge = SupportTicketDefaultMinTotalRecharge
+	if stored.MinTotalRecharge != nil {
+		cfg.MinTotalRecharge = *stored.MinTotalRecharge
+	}
+	cfg.MaxPendingUserMessages = SupportTicketDefaultMaxPendingUserMessages
+	if stored.MaxPendingUserMessages != nil {
+		cfg.MaxPendingUserMessages = *stored.MaxPendingUserMessages
+	}
+	cfg.ViolationLimit = SupportTicketDefaultViolationLimit
+	if stored.ViolationLimit != nil {
+		cfg.ViolationLimit = *stored.ViolationLimit
 	}
 	return NormalizeSupportTicketConfig(cfg)
 }

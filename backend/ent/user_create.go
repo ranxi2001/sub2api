@@ -388,6 +388,48 @@ func (_c *UserCreate) SetNillableRpmLimit(v *int) *UserCreate {
 	return _c
 }
 
+// SetSupportTicketBanned sets the "support_ticket_banned" field.
+func (_c *UserCreate) SetSupportTicketBanned(v bool) *UserCreate {
+	_c.mutation.SetSupportTicketBanned(v)
+	return _c
+}
+
+// SetNillableSupportTicketBanned sets the "support_ticket_banned" field if the given value is not nil.
+func (_c *UserCreate) SetNillableSupportTicketBanned(v *bool) *UserCreate {
+	if v != nil {
+		_c.SetSupportTicketBanned(*v)
+	}
+	return _c
+}
+
+// SetSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field.
+func (_c *UserCreate) SetSupportTicketTempBannedUntil(v time.Time) *UserCreate {
+	_c.mutation.SetSupportTicketTempBannedUntil(v)
+	return _c
+}
+
+// SetNillableSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field if the given value is not nil.
+func (_c *UserCreate) SetNillableSupportTicketTempBannedUntil(v *time.Time) *UserCreate {
+	if v != nil {
+		_c.SetSupportTicketTempBannedUntil(*v)
+	}
+	return _c
+}
+
+// SetSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field.
+func (_c *UserCreate) SetSupportTicketPenaltyStage(v int) *UserCreate {
+	_c.mutation.SetSupportTicketPenaltyStage(v)
+	return _c
+}
+
+// SetNillableSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field if the given value is not nil.
+func (_c *UserCreate) SetNillableSupportTicketPenaltyStage(v *int) *UserCreate {
+	if v != nil {
+		_c.SetSupportTicketPenaltyStage(*v)
+	}
+	return _c
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_c *UserCreate) AddAPIKeyIDs(ids ...int64) *UserCreate {
 	_c.mutation.AddAPIKeyIDs(ids...)
@@ -698,6 +740,14 @@ func (_c *UserCreate) defaults() error {
 		v := user.DefaultRpmLimit
 		_c.mutation.SetRpmLimit(v)
 	}
+	if _, ok := _c.mutation.SupportTicketBanned(); !ok {
+		v := user.DefaultSupportTicketBanned
+		_c.mutation.SetSupportTicketBanned(v)
+	}
+	if _, ok := _c.mutation.SupportTicketPenaltyStage(); !ok {
+		v := user.DefaultSupportTicketPenaltyStage
+		_c.mutation.SetSupportTicketPenaltyStage(v)
+	}
 	return nil
 }
 
@@ -792,6 +842,12 @@ func (_c *UserCreate) check() error {
 	}
 	if _, ok := _c.mutation.RpmLimit(); !ok {
 		return &ValidationError{Name: "rpm_limit", err: errors.New(`ent: missing required field "User.rpm_limit"`)}
+	}
+	if _, ok := _c.mutation.SupportTicketBanned(); !ok {
+		return &ValidationError{Name: "support_ticket_banned", err: errors.New(`ent: missing required field "User.support_ticket_banned"`)}
+	}
+	if _, ok := _c.mutation.SupportTicketPenaltyStage(); !ok {
+		return &ValidationError{Name: "support_ticket_penalty_stage", err: errors.New(`ent: missing required field "User.support_ticket_penalty_stage"`)}
 	}
 	return nil
 }
@@ -927,6 +983,18 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.RpmLimit(); ok {
 		_spec.SetField(user.FieldRpmLimit, field.TypeInt, value)
 		_node.RpmLimit = value
+	}
+	if value, ok := _c.mutation.SupportTicketBanned(); ok {
+		_spec.SetField(user.FieldSupportTicketBanned, field.TypeBool, value)
+		_node.SupportTicketBanned = value
+	}
+	if value, ok := _c.mutation.SupportTicketTempBannedUntil(); ok {
+		_spec.SetField(user.FieldSupportTicketTempBannedUntil, field.TypeTime, value)
+		_node.SupportTicketTempBannedUntil = &value
+	}
+	if value, ok := _c.mutation.SupportTicketPenaltyStage(); ok {
+		_spec.SetField(user.FieldSupportTicketPenaltyStage, field.TypeInt, value)
+		_node.SupportTicketPenaltyStage = value
 	}
 	if nodes := _c.mutation.APIKeysIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -1588,6 +1656,54 @@ func (u *UserUpsert) AddRpmLimit(v int) *UserUpsert {
 	return u
 }
 
+// SetSupportTicketBanned sets the "support_ticket_banned" field.
+func (u *UserUpsert) SetSupportTicketBanned(v bool) *UserUpsert {
+	u.Set(user.FieldSupportTicketBanned, v)
+	return u
+}
+
+// UpdateSupportTicketBanned sets the "support_ticket_banned" field to the value that was provided on create.
+func (u *UserUpsert) UpdateSupportTicketBanned() *UserUpsert {
+	u.SetExcluded(user.FieldSupportTicketBanned)
+	return u
+}
+
+// SetSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field.
+func (u *UserUpsert) SetSupportTicketTempBannedUntil(v time.Time) *UserUpsert {
+	u.Set(user.FieldSupportTicketTempBannedUntil, v)
+	return u
+}
+
+// UpdateSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field to the value that was provided on create.
+func (u *UserUpsert) UpdateSupportTicketTempBannedUntil() *UserUpsert {
+	u.SetExcluded(user.FieldSupportTicketTempBannedUntil)
+	return u
+}
+
+// ClearSupportTicketTempBannedUntil clears the value of the "support_ticket_temp_banned_until" field.
+func (u *UserUpsert) ClearSupportTicketTempBannedUntil() *UserUpsert {
+	u.SetNull(user.FieldSupportTicketTempBannedUntil)
+	return u
+}
+
+// SetSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field.
+func (u *UserUpsert) SetSupportTicketPenaltyStage(v int) *UserUpsert {
+	u.Set(user.FieldSupportTicketPenaltyStage, v)
+	return u
+}
+
+// UpdateSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field to the value that was provided on create.
+func (u *UserUpsert) UpdateSupportTicketPenaltyStage() *UserUpsert {
+	u.SetExcluded(user.FieldSupportTicketPenaltyStage)
+	return u
+}
+
+// AddSupportTicketPenaltyStage adds v to the "support_ticket_penalty_stage" field.
+func (u *UserUpsert) AddSupportTicketPenaltyStage(v int) *UserUpsert {
+	u.Add(user.FieldSupportTicketPenaltyStage, v)
+	return u
+}
+
 // UpdateNewValues updates the mutable fields using the new values that were set on create.
 // Using this option is equivalent to using:
 //
@@ -2092,6 +2208,62 @@ func (u *UserUpsertOne) AddRpmLimit(v int) *UserUpsertOne {
 func (u *UserUpsertOne) UpdateRpmLimit() *UserUpsertOne {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateRpmLimit()
+	})
+}
+
+// SetSupportTicketBanned sets the "support_ticket_banned" field.
+func (u *UserUpsertOne) SetSupportTicketBanned(v bool) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSupportTicketBanned(v)
+	})
+}
+
+// UpdateSupportTicketBanned sets the "support_ticket_banned" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateSupportTicketBanned() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSupportTicketBanned()
+	})
+}
+
+// SetSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field.
+func (u *UserUpsertOne) SetSupportTicketTempBannedUntil(v time.Time) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSupportTicketTempBannedUntil(v)
+	})
+}
+
+// UpdateSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateSupportTicketTempBannedUntil() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSupportTicketTempBannedUntil()
+	})
+}
+
+// ClearSupportTicketTempBannedUntil clears the value of the "support_ticket_temp_banned_until" field.
+func (u *UserUpsertOne) ClearSupportTicketTempBannedUntil() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearSupportTicketTempBannedUntil()
+	})
+}
+
+// SetSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field.
+func (u *UserUpsertOne) SetSupportTicketPenaltyStage(v int) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSupportTicketPenaltyStage(v)
+	})
+}
+
+// AddSupportTicketPenaltyStage adds v to the "support_ticket_penalty_stage" field.
+func (u *UserUpsertOne) AddSupportTicketPenaltyStage(v int) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.AddSupportTicketPenaltyStage(v)
+	})
+}
+
+// UpdateSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateSupportTicketPenaltyStage() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSupportTicketPenaltyStage()
 	})
 }
 
@@ -2765,6 +2937,62 @@ func (u *UserUpsertBulk) AddRpmLimit(v int) *UserUpsertBulk {
 func (u *UserUpsertBulk) UpdateRpmLimit() *UserUpsertBulk {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateRpmLimit()
+	})
+}
+
+// SetSupportTicketBanned sets the "support_ticket_banned" field.
+func (u *UserUpsertBulk) SetSupportTicketBanned(v bool) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSupportTicketBanned(v)
+	})
+}
+
+// UpdateSupportTicketBanned sets the "support_ticket_banned" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateSupportTicketBanned() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSupportTicketBanned()
+	})
+}
+
+// SetSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field.
+func (u *UserUpsertBulk) SetSupportTicketTempBannedUntil(v time.Time) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSupportTicketTempBannedUntil(v)
+	})
+}
+
+// UpdateSupportTicketTempBannedUntil sets the "support_ticket_temp_banned_until" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateSupportTicketTempBannedUntil() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSupportTicketTempBannedUntil()
+	})
+}
+
+// ClearSupportTicketTempBannedUntil clears the value of the "support_ticket_temp_banned_until" field.
+func (u *UserUpsertBulk) ClearSupportTicketTempBannedUntil() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearSupportTicketTempBannedUntil()
+	})
+}
+
+// SetSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field.
+func (u *UserUpsertBulk) SetSupportTicketPenaltyStage(v int) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSupportTicketPenaltyStage(v)
+	})
+}
+
+// AddSupportTicketPenaltyStage adds v to the "support_ticket_penalty_stage" field.
+func (u *UserUpsertBulk) AddSupportTicketPenaltyStage(v int) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.AddSupportTicketPenaltyStage(v)
+	})
+}
+
+// UpdateSupportTicketPenaltyStage sets the "support_ticket_penalty_stage" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateSupportTicketPenaltyStage() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSupportTicketPenaltyStage()
 	})
 }
 

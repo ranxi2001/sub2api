@@ -6,6 +6,7 @@ import type { SupportTicket, SupportTicketDetail } from '@/api/supportTickets'
 
 const mocks = vi.hoisted(() => ({
   listTickets: vi.fn(), getAdminSummary: vi.fn(), getTicket: vi.fn(), replyTicket: vi.fn(), setTicketStatus: vi.fn(), deleteTicket: vi.fn(),
+  setUserTicketBan: vi.fn(), getUserTicketBan: vi.fn(), clearUserTempBan: vi.fn(),
   push: vi.fn(), route: { params: { id: '7' } }, success: vi.fn(), error: vi.fn(), setAdminPending: vi.fn(), refresh: vi.fn(),
 }))
 vi.mock('vue-i18n', async () => ({
@@ -24,6 +25,7 @@ vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
   listTickets: mocks.listTickets, getAdminSummary: mocks.getAdminSummary, getTicket: mocks.getTicket,
   replyTicket: mocks.replyTicket, setTicketStatus: mocks.setTicketStatus, deleteTicket: mocks.deleteTicket,
+  setUserTicketBan: mocks.setUserTicketBan, getUserTicketBan: mocks.getUserTicketBan, clearUserTempBan: mocks.clearUserTempBan,
 }))
 
 const SelectStub = {
@@ -60,7 +62,7 @@ const stubs = {
 const ticket = (id: number, extra: Partial<SupportTicket> = {}): SupportTicket => ({
   id, user_id: 42, category: '其他', title: `ticket ${id}`, status: 'pending', message_count: 2, last_message_at: '2026-10-07T06:00:00Z',
   last_message_role: 'user', user_unread: false, admin_unread: false, created_at: '2026-10-07T05:00:00Z', updated_at: '2026-10-07T06:00:00Z',
-  user: { id: 42, email: 'alice@example.com', username: 'alice', status: 'active', balance: 12.5, deleted: false, created_at: '2026-09-01T00:00:00Z' },
+  user: { id: 42, email: 'alice@example.com', username: 'alice', status: 'active', balance: 12.5, deleted: false, created_at: '2026-09-01T00:00:00Z', support_ticket_banned: false, penalty_stage: 0 },
   ...extra,
 })
 const detail = (extra: Partial<SupportTicket> = {}): SupportTicketDetail => ({
@@ -76,6 +78,8 @@ beforeEach(() => {
   mocks.getAdminSummary.mockResolvedValue({ pending_count: 4, categories: ['账户与充值', '其他'] })
   mocks.listTickets.mockResolvedValue({ items: [ticket(3, { admin_unread: true }), ticket(2, { status: 'replied', last_message_role: 'admin' })], total: 2, page: 1, page_size: 20, pages: 1 })
   mocks.getTicket.mockResolvedValue(detail())
+  mocks.getUserTicketBan.mockResolvedValue({ user_id: 42, support_ticket_banned: false, penalty_stage: 0, events: [] })
+  mocks.clearUserTempBan.mockResolvedValue({ user_id: 42, support_ticket_banned: false, penalty_stage: 1, events: [] })
 })
 
 afterEach(() => {
@@ -165,5 +169,25 @@ describe('admin ticket detail', () => {
     const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
     await flushPromises()
     expect(wrapper.get('[data-testid="ticket-user"]').text()).toContain('supportTickets.admin.deletedUser')
+  })
+
+  it('bans and unbans the author from submitting tickets', async () => {
+    mocks.setUserTicketBan.mockImplementation(async (userId: number, banned: boolean) => ({ user_id: userId, support_ticket_banned: banned, penalty_stage: 0 }))
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-user"]').text()).toContain('supportTickets.admin.ticketAccessNormal')
+
+    await wrapper.get('[data-testid="ticket-ban-toggle"]').trigger('click')
+    expect(wrapper.get('[data-testid="confirm"]').text()).toContain('supportTickets.admin.banConfirm')
+    await wrapper.get('[data-testid="confirm-yes"]').trigger('click')
+    await flushPromises()
+    expect(mocks.setUserTicketBan).toHaveBeenCalledWith(42, true)
+    expect(wrapper.get('[data-testid="ticket-user"]').text()).toContain('supportTickets.admin.ticketAccessBanned')
+
+    await wrapper.get('[data-testid="ticket-ban-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-yes"]').trigger('click')
+    await flushPromises()
+    expect(mocks.setUserTicketBan).toHaveBeenCalledWith(42, false)
+    expect(wrapper.get('[data-testid="ticket-user"]').text()).toContain('supportTickets.admin.ticketAccessNormal')
   })
 })

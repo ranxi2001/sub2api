@@ -57,6 +57,10 @@
           <template #cell-user="{ row }">
             <span class="text-sm" :class="row.user?.deleted ? 'text-gray-400 line-through' : 'text-gray-700 dark:text-gray-300'">
               {{ row.user?.email || `#${row.user_id}` }}
+              <span
+                v-if="row.user?.support_ticket_banned"
+                class="ml-1 rounded bg-red-100 px-1 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-900/40 dark:text-red-300"
+              >{{ t('supportTickets.admin.ticketAccessBanned') }}</span>
             </span>
           </template>
           <template #cell-status="{ row }">
