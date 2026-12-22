@@ -12356,6 +12356,10 @@ async function loadSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    // A settings payload saved before AI review existed has no ai_review key;
+    // the wholesale assign above would drop the form default and break the
+    // ticket card bindings, so restore the default shape when it is absent.
+    form.support_ticket_config.ai_review ??= { enabled: false, group_id: 0, model: '' };
     form.smart_ops_hidden_menu_items = [...(settings.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
     savedBalanceMergeEnabled = !!settings.balance_merge_settlement_enabled;
     balanceMergeUserIDsText.value = (settings.balance_merge_settlement_user_ids ?? []).join(", ");
@@ -12609,12 +12613,12 @@ watch(
   (enabled) => {
     if (enabled) {
       loadSupportTicketAIGroups();
-      loadSupportTicketAIModels(form.support_ticket_config.ai_review.group_id);
+      loadSupportTicketAIModels(form.support_ticket_config.ai_review?.group_id ?? 0);
     }
   },
 );
 watch(
-  () => form.support_ticket_config.ai_review.group_id,
+  () => form.support_ticket_config.ai_review?.group_id,
   (groupId) => {
     loadSupportTicketAIModels(groupId);
   },
@@ -13260,9 +13264,9 @@ async function saveSettings() {
         attachment_max_size_mb: Number(form.support_ticket_config.attachment_max_size_mb) || 5,
         attachment_max_per_message: Number(form.support_ticket_config.attachment_max_per_message) || 4,
         ai_review: {
-          enabled: form.support_ticket_config.ai_review.enabled,
-          group_id: Number(form.support_ticket_config.ai_review.group_id) || 0,
-          model: form.support_ticket_config.ai_review.model.trim(),
+          enabled: form.support_ticket_config.ai_review?.enabled ?? false,
+          group_id: Number(form.support_ticket_config.ai_review?.group_id) || 0,
+          model: (form.support_ticket_config.ai_review?.model ?? '').trim(),
         },
       },
       // Affiliate (邀请返利) feature switch
