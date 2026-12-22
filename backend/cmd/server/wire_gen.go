@@ -435,7 +435,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	supportTicketRepository := repository.NewSupportTicketRepository(db)
 	supportTicketAIReviewStore := repository.NewSupportTicketAIReviewRepository(db)
 	supportTicketAIReviewService := service.NewSupportTicketAIReviewService(supportTicketAIReviewStore, supportTicketRepository, settingService, accountRepository, groupRepository, concurrencyService, accountTestService)
-	supportTicketService := service.ProvideSupportTicketService(supportTicketRepository, settingService, supportTicketAIReviewService)
+	supportTicketService := service.ProvideSupportTicketService(supportTicketRepository, settingService, configConfig, supportTicketAIReviewService)
 	supportTicketHandler := handler.ProvideSupportTicketHandler(supportTicketService, supportTicketAIReviewService)
 	modelPlazaService := service.NewModelPlazaService(channelRepository, groupRepository, pricingService, billingService, modelPricingResolver, gatewayService)
 	modelPlazaPerformanceRepository := repository.NewModelPlazaPerformanceRepository(db)

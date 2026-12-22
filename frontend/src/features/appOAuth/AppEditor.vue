@@ -8,16 +8,15 @@ import AppIconPicker from './AppIconPicker.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
-import type { OAuthApp } from './appForm'
+import { appAccess, type OAuthApp } from './appForm'
 
 const props = defineProps<{ creating: boolean; busy: boolean; error: string; sameSettings?: boolean }>()
 const form = defineModel<OAuthApp>({ required: true })
 const emit = defineEmits<{ save: []; close: []; clear: [] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
-const tabs = ['section_identity', 'permission', 'section_access'] as const
 const icons = ['link', 'shield', 'key'] as const
-const scopes = ['profile', 'email', 'models:read', 'inference:invoke', 'usage:read', 'balance:read', 'offline_access']
+const scopes = ['profile', 'email', 'models:read', 'inference:invoke', 'channel:read', 'usage:read', 'balance:read', 'offline_access']
 const tab = ref(0)
 const panel = ref<HTMLFormElement>()
 const issue = ref('')
@@ -26,7 +25,12 @@ const failed = ref(false)
 const models = ref<string[]>([])
 const active = computed(() => form.value.status === 'active')
 const embedded = computed(() => form.value.display_mode === 'iframe')
-const modelAccess = computed(() => form.value.allowed_scopes.some(s => ['models:read', 'inference:invoke'].includes(s)))
+const access = computed(() => appAccess(form.value.allowed_scopes))
+const tabs = computed(() => {
+  const items = ['section_identity', 'permission']
+  if (access.value.group) items.push(access.value.models ? 'section_access' : 'group_id')
+  return items
+})
 const ownOrigin = window.location.origin
 
 function generateID() {
@@ -41,8 +45,10 @@ async function loadGroups() {
   try { groups.value = await getAll() }
   catch { failed.value = true }
 }
-void loadGroups()
-watch(() => form.value.group_id, async (id, _, onCleanup) => {
+watch(() => access.value.group, enabled => {
+  if (enabled && !groups.value.length) void loadGroups()
+}, { immediate: true })
+watch(() => access.value.models ? form.value.group_id : 0, async (id, _, onCleanup) => {
   let stale = false
   onCleanup(() => { stale = true })
   models.value = []
@@ -104,14 +110,18 @@ function submit() {
     return invalid(0, 'allowed_parent_origins', 'allowed_parent_origins_help')
   }
   if (active.value && !a.allowed_scopes.length) return invalid(1, 'scope', 'scope_required')
-  if (active.value && modelAccess.value) {
+  if (active.value && a.allowed_scopes.includes('channel:read') &&
+    (a.allowed_scopes.includes('inference:invoke') || a.allowed_scopes.includes('models:read') || !a.auto_create_key)) {
+    return invalid(1, 'scope', 'channelRequirements')
+  }
+  if (active.value && access.value.models) {
     if (!a.group_id) return invalid(2, 'group', 'chooseGroup')
     const allowed = a.allowed_models.map(v => v.trim()).filter(Boolean)
-    if (!a.default_model || (allowed.length && !allowed.includes(a.default_model)) || allowed.some(m => m.includes('*'))) {
+    if (!access.value.channel && (!a.default_model || (allowed.length && !allowed.includes(a.default_model)) || allowed.some(m => m.includes('*')))) {
       return invalid(2, 'model', 'invalidModel')
     }
   }
-  if (!Number.isFinite(a.quota) || a.quota < 0) return invalid(2, 'quota', 'invalidQuota')
+  if (access.value.invoke && (!Number.isFinite(a.quota) || a.quota < 0)) return invalid(2, 'quota', 'invalidQuota')
   emit('save')
 }
 </script>
@@ -120,7 +130,7 @@ function submit() {
   <BaseDialog show width="wide" body-class="!p-0" content-class="h-[min(51rem,90dvh)]"
     :title="creating ? t('apps.create') : t('apps.edit')" @close="!busy && emit('close')">
     <div class="flex h-full flex-col text-sm text-gray-900 dark:text-gray-100">
-      <nav class="grid grid-cols-3 border-b px-2 dark:border-dark-700 sm:px-6">
+      <nav :class="access.group ? 'grid-cols-3' : 'grid-cols-2'" class="grid border-b px-2 dark:border-dark-700 sm:px-6">
         <button v-for="(item, i) in tabs" :key="item" type="button" :aria-pressed="tab === i"
           class="flex items-center justify-center gap-2 border-b-2 py-3 font-medium"
           :class="tab === i ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-primary-600'"
@@ -183,9 +193,10 @@ function submit() {
             </div>
             <p class="my-3 text-xs" :class="form.consent_mode === 'auto' ? 'text-amber-600' : 'text-gray-500'">{{ t('apps.consent_help') }}</p>
             <p class="mb-2 font-medium">{{ t('apps.scope_help') }}</p>
-            <button v-if="modelAccess" type="button" class="mb-2 flex items-center gap-2 text-primary-600 dark:text-primary-400" @click="selectTab(2)">
+            <button v-if="access.models" type="button" class="mb-2 flex items-center gap-2 text-primary-600 dark:text-primary-400" @click="selectTab(2)">
               <Icon name="key" size="sm" />{{ t('apps.configureModels') }}
             </button>
+            <p v-if="!access.group" class="mb-3 text-xs text-gray-500 dark:text-dark-400">{{ t('apps.loginOnly') }}</p>
             <div v-for="s in scopes" :key="s" class="flex flex-wrap items-center justify-between gap-2 border-t py-2 dark:border-dark-700">
               <div>{{ t(`apps.scopes.${s}`) }}<small>{{ s }}</small></div>
               <div class="segments">
@@ -195,8 +206,8 @@ function submit() {
               </div>
             </div>
           </section>
-          <section v-else class="grid gap-4 sm:grid-cols-2">
-            <label>{{ t('apps.group_id') }} {{ active && modelAccess ? '*' : '' }}
+          <section v-else-if="access.group" class="grid gap-4 sm:grid-cols-2">
+            <label>{{ t('apps.group_id') }} {{ active && access.models ? '*' : '' }}
               <select v-model="form.group_id" name="group" class="input">
                 <option :value="0">{{ t('apps.noGroup') }}</option>
                 <option v-if="form.group_id && !groups.some(g => g.id === form.group_id)" :value="form.group_id">#{{ form.group_id }}</option>
@@ -204,20 +215,21 @@ function submit() {
               </select>
               <button v-if="failed" type="button" class="text-red-600" @click="loadGroups">{{ t('apps.retryGroups') }}</button>
             </label>
-            <label>{{ t('apps.default_model') }} {{ active && modelAccess ? '*' : '' }}
+            <label v-if="access.models">{{ t('apps.default_model') }} {{ active && !access.channel ? '*' : '' }}
               <input v-model.trim="form.default_model" name="model" list="app-models" class="input" :placeholder="t('apps.default_model_placeholder')">
+              <small v-if="access.channel">{{ t('apps.modelPreference') }}</small>
               <datalist id="app-models"><option v-for="m in models" :key="m" :value="m" /></datalist>
             </label>
-            <label class="sm:col-span-2">{{ t('apps.allowed_models') }}
+            <label v-if="access.models && !access.channel" class="sm:col-span-2">{{ t('apps.allowed_models') }}
               <textarea class="input" rows="3" :value="form.allowed_models.join('\n')" :placeholder="t('apps.allowed_models_help')"
                 @input="form.allowed_models = ($event.target as HTMLTextAreaElement).value.split('\n')" />
             </label>
-            <label class="flex items-center gap-3 border-t pt-4 dark:border-dark-700 sm:col-span-2">
+            <label v-if="access.invoke" class="flex items-center gap-3 border-t pt-4 dark:border-dark-700 sm:col-span-2">
               <input v-model="form.auto_create_key" type="checkbox" class="h-4 w-4 shrink-0">
               <span>{{ t('apps.auto_create_key') }}<small>{{ t('apps.auto_create_key_help') }}</small></span>
             </label>
-            <p v-if="form.allowed_scopes.includes('inference:invoke') && !form.auto_create_key" class="text-amber-600 sm:col-span-2">{{ t('apps.keyWarning') }}</p>
-            <label>{{ t('apps.quota') }}<input v-model.number="form.quota" name="quota" class="input" type="number" min="0" step="any"><small>{{ t('apps.quota_help') }}</small></label>
+            <p v-if="access.invoke && !form.auto_create_key" class="text-amber-600 sm:col-span-2">{{ t('apps.keyWarning') }}</p>
+            <label v-if="access.invoke">{{ t('apps.quota') }}<input v-model.number="form.quota" name="quota" class="input" type="number" min="0" step="any"><small>{{ t('apps.quota_help') }}</small></label>
           </section>
         </fieldset>
       </form>

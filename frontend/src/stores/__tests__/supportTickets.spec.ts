@@ -8,7 +8,12 @@ const mocks = vi.hoisted(() => ({
   auth: { isAuthenticated: true, isAdmin: false, isObserver: false },
   app: { cachedPublicSettings: { support_ticket_enabled: true } as Record<string, unknown> | null },
 }))
-vi.mock('@/api/supportTickets', () => ({ getMySummary: mocks.getMySummary, getAdminSummary: mocks.getAdminSummary }))
+vi.mock('@/api/supportTickets', () => ({
+  getMySummary: mocks.getMySummary,
+  getAdminSummary: mocks.getAdminSummary,
+  SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES: 5 * 1024 * 1024,
+  SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE: 4,
+}))
 vi.mock('../auth', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('../app', () => ({ useAppStore: () => mocks.app }))
 

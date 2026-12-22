@@ -1,9 +1,13 @@
 package service
 
 import (
+	"context"
+	"database/sql"
+	"os"
 	"strings"
 	"testing"
 
+	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -58,15 +62,47 @@ func TestAppOAuthIconValidation(t *testing.T) {
 	}
 }
 
-func TestSameAppExceptIcon(t *testing.T) {
+func TestAppOAuthSameAuthorization(t *testing.T) {
 	old := OAuthApp{ClientID: "sample", Name: "Sample", Icon: "builtin:chat:#2563eb", Allowed: []string{"profile"}}
 	new := old
 	new.Icon = "https://cdn.example.com/icon.png"
 	new.Parents = []string{}
-	require.True(t, sameAppExceptIcon(old, new))
-	new.Quota = 1
-	require.False(t, sameAppExceptIcon(old, new))
+	require.True(t, sameAppAuthorization(old, new))
+	for _, change := range []func(*OAuthApp){
+		func(a *OAuthApp) { a.Quota = 1 },
+		func(a *OAuthApp) { a.GroupID = 2 },
+		func(a *OAuthApp) { a.Allowed = []string{"email"} },
+		func(a *OAuthApp) { a.Redirects = []string{"https://app.example/callback"} },
+		func(a *OAuthApp) { a.Display = "iframe" },
+	} {
+		changed := old
+		change(&changed)
+		require.False(t, sameAppAuthorization(old, changed))
+	}
 	new = old
 	new.Name = "Renamed"
-	require.False(t, sameAppExceptIcon(old, new))
+	new.Description, new.Model = "updated", "other"
+	require.True(t, sameAppAuthorization(old, new))
+}
+
+func TestAppOAuthRetention(t *testing.T) {
+	dsn := os.Getenv("APP_OAUTH_TEST_POSTGRES")
+	if dsn == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`SET search_path TO pg_temp;
+ CREATE TEMP TABLE oauth_app_codes AS SELECT i AS digest, now()-interval '1 minute' AS expires_at FROM generate_series(1,1001) i;
+ INSERT INTO oauth_app_codes VALUES (1002,now()+interval '1 hour');
+ CREATE TEMP TABLE oauth_app_sessions AS SELECT i AS id, now()-interval '1 minute' AS expires_at,now()-interval '1 minute' AS deadline FROM generate_series(1,1001) i;
+ INSERT INTO oauth_app_sessions VALUES (1002,now()-interval '1 minute',now()+interval '1 day')`)
+	require.NoError(t, err)
+	require.NoError(t, cleanupExpiredAppOAuth(context.Background(), db))
+	var digest, id int
+	require.NoError(t, db.QueryRow(`SELECT (SELECT digest FROM oauth_app_codes),(SELECT id FROM oauth_app_sessions)`).Scan(&digest, &id))
+	require.Equal(t, 1002, digest)
+	require.Equal(t, 1002, id)
 }

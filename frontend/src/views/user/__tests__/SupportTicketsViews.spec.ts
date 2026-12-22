@@ -113,7 +113,7 @@ describe('my ticket', () => {
     await wrapper.get('[data-testid="ticket-reply-body"]').setValue(' more ')
     await wrapper.get('[data-testid="ticket-reply"]').trigger('submit')
     await flushPromises()
-    expect(mocks.replyMyTicket).toHaveBeenCalledWith(7, 'more')
+    expect(mocks.replyMyTicket).toHaveBeenCalledWith(7, 'more', [])
     expect(mocks.success).toHaveBeenCalledWith('supportTickets.detail.sent')
     expect((wrapper.get('[data-testid="ticket-reply-body"]').element as HTMLTextAreaElement).value).toBe('')
   })

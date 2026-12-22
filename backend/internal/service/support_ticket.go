@@ -90,11 +90,12 @@ type SupportTicketUser struct {
 // SupportTicketMessage is one entry of the conversation. AuthorName names the
 // admin who replied and is only sent to admins.
 type SupportTicketMessage struct {
-	ID         int64     `json:"id"`
-	AuthorRole string    `json:"author_role"`
-	AuthorName string    `json:"author_name,omitempty"`
-	Body       string    `json:"body"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID          int64                     `json:"id"`
+	AuthorRole  string                    `json:"author_role"`
+	AuthorName  string                    `json:"author_name,omitempty"`
+	Body        string                    `json:"body"`
+	Attachments []SupportTicketAttachment `json:"attachments,omitempty"`
+	CreatedAt   time.Time                 `json:"created_at"`
 }
 
 type SupportTicketDetail struct {
@@ -116,17 +117,24 @@ type SupportTicketUserSummary struct {
 	MaxOpen     int      `json:"max_open"`
 	Categories  []string `json:"categories"`
 	Notice      string   `json:"notice"`
+	// Attachment limits so the form can pre-validate before uploading.
+	AttachmentMaxBytes      int64 `json:"attachment_max_bytes"`
+	AttachmentMaxPerMessage int   `json:"attachment_max_per_message"`
 }
 
 type SupportTicketAdminSummary struct {
 	PendingCount int64    `json:"pending_count"`
 	Categories   []string `json:"categories"`
+	// Attachment limits so the reply box can pre-validate before uploading.
+	AttachmentMaxBytes      int64 `json:"attachment_max_bytes"`
+	AttachmentMaxPerMessage int   `json:"attachment_max_per_message"`
 }
 
 type SupportTicketCreateRequest struct {
-	Category string `json:"category"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
+	Category      string  `json:"category"`
+	Title         string  `json:"title"`
+	Body          string  `json:"body"`
+	AttachmentIDs []int64 `json:"attachment_ids"`
 }
 
 // SupportTicketListFilter selects tickets. UserID 0 means every user (admins).
@@ -151,23 +159,25 @@ type SupportTicketLimits struct {
 }
 
 type SupportTicketCreateInput struct {
-	UserID   int64
-	Category string
-	Title    string
-	Body     string
-	Limits   SupportTicketLimits
+	UserID        int64
+	Category      string
+	Title         string
+	Body          string
+	AttachmentIDs []int64
+	Limits        SupportTicketLimits
 }
 
 // SupportTicketMessageInput adds a message. OwnerID scopes a user's write to
 // their own ticket; admins pass 0.
 type SupportTicketMessageInput struct {
-	TicketID     int64
-	OwnerID      int64
-	AuthorRole   string
-	AuthorUserID int64
-	Body         string
-	NextStatus   string
-	Limits       SupportTicketLimits
+	TicketID      int64
+	OwnerID       int64
+	AuthorRole    string
+	AuthorUserID  int64
+	Body          string
+	AttachmentIDs []int64
+	NextStatus    string
+	Limits        SupportTicketLimits
 }
 
 // SupportTicketStatusInput changes the status without a message. Reopening
@@ -195,6 +205,15 @@ type SupportTicketRepository interface {
 	CountUnread(ctx context.Context, userID int64) (int64, error)
 	CountOpen(ctx context.Context, userID int64) (int64, error)
 	CountPending(ctx context.Context) (int64, error)
+	// Attachments (#1418). Create/Get/Delete manage single uploads;
+	// CreateTicket and AddMessage bind the ids in AttachmentIDs atomically.
+	CreateAttachment(ctx context.Context, att SupportTicketAttachment) (int64, error)
+	GetAttachment(ctx context.Context, id int64) (*SupportTicketAttachment, error)
+	// DeleteAttachment removes an unbound upload and returns its storage path.
+	DeleteAttachment(ctx context.Context, id int64) (string, bool, error)
+	CountAttachmentsSince(ctx context.Context, userID int64, since time.Time) (int64, error)
+	SumAttachmentBytes(ctx context.Context, userID int64) (int64, error)
+	ListAttachmentPaths(ctx context.Context, ticketID int64) ([]string, error)
 }
 
 type supportTicketSettings interface {
@@ -202,14 +221,21 @@ type supportTicketSettings interface {
 }
 
 type SupportTicketService struct {
-	repo     SupportTicketRepository
-	settings supportTicketSettings
+	repo        SupportTicketRepository
+	settings    supportTicketSettings
+	attachments *SupportTicketAttachmentStore
 	// aiReview is optional: without it tickets work exactly as before.
 	aiReview supportTicketAIReviewHook
 }
 
 func NewSupportTicketService(repo SupportTicketRepository, settings *SettingService) *SupportTicketService {
 	return &SupportTicketService{repo: repo, settings: settings}
+}
+
+// SetAttachmentStore enables image attachments backed by the given store.
+// Without a store, uploads answer "unavailable" and text tickets are unaffected.
+func (s *SupportTicketService) SetAttachmentStore(store *SupportTicketAttachmentStore) {
+	s.attachments = store
 }
 
 // SetAIReviewHook wires the AI pre-review engine after construction (the
@@ -268,9 +294,11 @@ func (s *SupportTicketService) UserSummary(ctx context.Context, userID int64) (*
 	if err != nil {
 		return nil, err
 	}
+	maxBytes, maxPerMessage := supportTicketAttachmentLimits(cfg)
 	return &SupportTicketUserSummary{
 		UnreadCount: unread, OpenCount: open, MaxOpen: cfg.MaxOpenPerUser,
 		Categories: cfg.Categories, Notice: cfg.Notice,
+		AttachmentMaxBytes: maxBytes, AttachmentMaxPerMessage: maxPerMessage,
 	}, nil
 }
 
@@ -298,8 +326,12 @@ func (s *SupportTicketService) Create(ctx context.Context, userID int64, req Sup
 	if err != nil {
 		return nil, err
 	}
+	attachmentIDs, err := normalizeSupportTicketAttachmentIDs(req.AttachmentIDs, cfg.AttachmentMaxPerMessage)
+	if err != nil {
+		return nil, err
+	}
 	id, err := s.repo.CreateTicket(ctx, SupportTicketCreateInput{
-		UserID: userID, Category: category, Title: title, Body: body, Limits: supportTicketUserLimits(cfg),
+		UserID: userID, Category: category, Title: title, Body: body, AttachmentIDs: attachmentIDs, Limits: supportTicketUserLimits(cfg),
 	})
 	if err != nil {
 		return nil, supportTicketLimitError(err, cfg)
@@ -320,7 +352,7 @@ func (s *SupportTicketService) GetForUser(ctx context.Context, userID, id int64)
 	return s.open(ctx, id, userID, false)
 }
 
-func (s *SupportTicketService) ReplyAsUser(ctx context.Context, userID, id int64, rawBody string) (*SupportTicketDetail, error) {
+func (s *SupportTicketService) ReplyAsUser(ctx context.Context, userID, id int64, rawBody string, attachmentIDs []int64) (*SupportTicketDetail, error) {
 	cfg, err := s.config(ctx)
 	if err != nil {
 		return nil, err
@@ -329,9 +361,13 @@ func (s *SupportTicketService) ReplyAsUser(ctx context.Context, userID, id int64
 	if err != nil {
 		return nil, err
 	}
+	attachmentIDs, err = normalizeSupportTicketAttachmentIDs(attachmentIDs, cfg.AttachmentMaxPerMessage)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.repo.AddMessage(ctx, SupportTicketMessageInput{
 		TicketID: id, OwnerID: userID, AuthorRole: SupportTicketRoleUser, AuthorUserID: userID,
-		Body: body, NextStatus: SupportTicketStatusPending, Limits: supportTicketUserLimits(cfg),
+		Body: body, AttachmentIDs: attachmentIDs, NextStatus: SupportTicketStatusPending, Limits: supportTicketUserLimits(cfg),
 	}); err != nil {
 		return nil, supportTicketLimitError(err, cfg)
 	}
@@ -370,7 +406,11 @@ func (s *SupportTicketService) AdminSummary(ctx context.Context) (*SupportTicket
 	if err != nil {
 		return nil, err
 	}
-	return &SupportTicketAdminSummary{PendingCount: pending, Categories: cfg.Categories}, nil
+	maxBytes, maxPerMessage := supportTicketAttachmentLimits(cfg)
+	return &SupportTicketAdminSummary{
+		PendingCount: pending, Categories: cfg.Categories,
+		AttachmentMaxBytes: maxBytes, AttachmentMaxPerMessage: maxPerMessage,
+	}, nil
 }
 
 func (s *SupportTicketService) ListForAdmin(ctx context.Context, filter SupportTicketListFilter) (*SupportTicketPage, error) {
@@ -424,11 +464,16 @@ func (s *SupportTicketService) GetForAdmin(ctx context.Context, id int64) (*Supp
 
 // ReplyAsAdmin answers a ticket and moves it to nextStatus: replied (the
 // default), processing or closed.
-func (s *SupportTicketService) ReplyAsAdmin(ctx context.Context, adminID, id int64, rawBody, nextStatus string) (*SupportTicketDetail, error) {
-	if _, err := s.config(ctx); err != nil {
+func (s *SupportTicketService) ReplyAsAdmin(ctx context.Context, adminID, id int64, rawBody, nextStatus string, attachmentIDs []int64) (*SupportTicketDetail, error) {
+	cfg, err := s.config(ctx)
+	if err != nil {
 		return nil, err
 	}
 	body, err := normalizeSupportTicketBody(rawBody)
+	if err != nil {
+		return nil, err
+	}
+	attachmentIDs, err = normalizeSupportTicketAttachmentIDs(attachmentIDs, cfg.AttachmentMaxPerMessage)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +485,7 @@ func (s *SupportTicketService) ReplyAsAdmin(ctx context.Context, adminID, id int
 		return nil, ErrSupportTicketBadStatus
 	}
 	if err := s.repo.AddMessage(ctx, SupportTicketMessageInput{
-		TicketID: id, AuthorRole: SupportTicketRoleAdmin, AuthorUserID: adminID, Body: body, NextStatus: nextStatus,
+		TicketID: id, AuthorRole: SupportTicketRoleAdmin, AuthorUserID: adminID, Body: body, AttachmentIDs: attachmentIDs, NextStatus: nextStatus,
 	}); err != nil {
 		return nil, err
 	}
@@ -468,12 +513,23 @@ func (s *SupportTicketService) Delete(ctx context.Context, id int64) error {
 	if _, err := s.config(ctx); err != nil {
 		return err
 	}
+	// Collect the file paths first: the rows cascade away with the ticket,
+	// and the files must not be left behind as orphans.
+	paths, err := s.repo.ListAttachmentPaths(ctx, id)
+	if err != nil {
+		return err
+	}
 	deleted, err := s.repo.DeleteTicket(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !deleted {
 		return ErrSupportTicketNotFound
+	}
+	if s.attachments != nil {
+		for _, path := range paths {
+			_ = s.attachments.Delete(path)
+		}
 	}
 	return nil
 }
@@ -543,6 +599,11 @@ func (s *SupportTicketService) detail(ctx context.Context, id, ownerID int64, ad
 	} else if s.aiReview != nil {
 		if review, err := s.aiReview.GetSupportTicketAIReview(ctx, ticket.ID); err == nil && review != nil {
 			ticket.AIReview = review
+		}
+	}
+	for i := range messages {
+		for j := range messages[i].Attachments {
+			messages[i].Attachments[j].URL = s.AttachmentURL(messages[i].Attachments[j].ID, admin)
 		}
 	}
 	return &SupportTicketDetail{Ticket: *ticket, Messages: messages}, nil

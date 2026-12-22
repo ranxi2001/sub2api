@@ -37,8 +37,9 @@ func nextWithAPIKeyAdmissionOwner(c *gin.Context, apiKeyService *service.APIKeyS
 		}
 	}
 	if _, ok := c.Get("oauth.principal"); ok {
+		origin := c.GetHeader("Origin")
 		lookup = func(ctx context.Context, token string) (*service.APIKey, error) {
-			p, err := apiKeyService.AppOAuth.Authenticate(ctx, token)
+			p, err := apiKeyService.AppOAuth.AuthenticateGateway(ctx, token, origin)
 			if err != nil || !p.Has("inference:invoke") {
 				return nil, service.ErrAPIKeyNotFound
 			}
