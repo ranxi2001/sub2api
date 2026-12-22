@@ -258,7 +258,8 @@ func TestSupportTicketHandlerUserFlow(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	var summary service.SupportTicketUserSummary
 	require.NoError(t, json.Unmarshal(env.Data, &summary))
-	require.Equal(t, service.SupportTicketUserSummary{UnreadCount: 1, OpenCount: 2, MaxOpen: 5, Categories: []string{"账户与充值", "其他"}, Notice: "工作时间 9–21 点"}, summary)
+	require.Equal(t, service.SupportTicketUserSummary{UnreadCount: 1, OpenCount: 2, MaxOpen: 5, Categories: []string{"账户与充值", "其他"}, Notice: "工作时间 9–21 点",
+		AttachmentMaxBytes: int64(service.SupportTicketDefaultAttachmentMaxSizeMB) << 20, AttachmentMaxPerMessage: service.SupportTicketDefaultAttachmentMaxPerMessage}, summary)
 
 	status, env = supportTicketCall(t, router, http.MethodGet, "/api/v1/support-tickets/1", "", "other")
 	require.Equal(t, http.StatusNotFound, status)
@@ -312,7 +313,7 @@ func TestSupportTicketHandlerAdminFlow(t *testing.T) {
 
 	status, env = supportTicketCall(t, router, http.MethodGet, "/api/v1/admin/support-tickets/summary", "", "admin")
 	require.Equal(t, http.StatusOK, status)
-	require.JSONEq(t, `{"pending_count":3,"categories":["账户与充值","其他"]}`, string(env.Data))
+	require.JSONEq(t, `{"pending_count":3,"categories":["账户与充值","其他"],"attachment_max_bytes":5242880,"attachment_max_per_message":4}`, string(env.Data))
 
 	status, _ = supportTicketCall(t, router, http.MethodDelete, "/api/v1/admin/support-tickets/1", "", "admin")
 	require.Equal(t, http.StatusOK, status)
