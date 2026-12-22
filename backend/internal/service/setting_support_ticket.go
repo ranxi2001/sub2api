@@ -28,16 +28,32 @@ const (
 	SupportTicketAttachmentMaxPerMessageLimit   = 10
 )
 
+// SupportTicketAIReviewConfig selects the in-system group + model used for the
+// admin-only AI pre-review of new tickets. The call goes through the site's own
+// group routing (the same selection path as the quality judge); there is no
+// external API key. Disabled by default.
+type SupportTicketAIReviewConfig struct {
+	Enabled bool   `json:"enabled"`
+	GroupID int64  `json:"group_id"`
+	Model   string `json:"model"`
+}
+
+// Configured reports whether the pre-review can actually run.
+func (c SupportTicketAIReviewConfig) Configured() bool {
+	return c.Enabled && c.GroupID > 0 && strings.TrimSpace(c.Model) != ""
+}
+
 // SupportTicketConfig holds the admin choices for the ticket form: the categories
 // users pick from (none means the form has no category), how many unclosed
 // tickets one user may hold, a note shown above the form, and the image
 // attachment limits.
 type SupportTicketConfig struct {
-	Categories              []string `json:"categories"`
-	MaxOpenPerUser          int      `json:"max_open_per_user"`
-	Notice                  string   `json:"notice"`
-	AttachmentMaxSizeMB     int      `json:"attachment_max_size_mb"`
-	AttachmentMaxPerMessage int      `json:"attachment_max_per_message"`
+	Categories              []string                    `json:"categories"`
+	MaxOpenPerUser          int                         `json:"max_open_per_user"`
+	Notice                  string                      `json:"notice"`
+	AttachmentMaxSizeMB     int                         `json:"attachment_max_size_mb"`
+	AttachmentMaxPerMessage int                         `json:"attachment_max_per_message"`
+	AIReview                SupportTicketAIReviewConfig `json:"ai_review"`
 }
 
 func DefaultSupportTicketConfig() SupportTicketConfig {
@@ -94,6 +110,16 @@ func NormalizeSupportTicketConfig(cfg SupportTicketConfig) (SupportTicketConfig,
 	}
 	if cfg.AttachmentMaxPerMessage < 1 || cfg.AttachmentMaxPerMessage > SupportTicketAttachmentMaxPerMessageLimit {
 		return cfg, fmt.Errorf("ticket attachments per message must be 1–%d", SupportTicketAttachmentMaxPerMessageLimit)
+	}
+	cfg.AIReview.Model = cleanSupportTicketLine(cfg.AIReview.Model)
+	if cfg.AIReview.GroupID < 0 {
+		return cfg, fmt.Errorf("AI review group id must not be negative")
+	}
+	if cfg.AIReview.Model != "" && !aiOpsModelName.MatchString(cfg.AIReview.Model) {
+		return cfg, fmt.Errorf("AI review model name is invalid")
+	}
+	if cfg.AIReview.Enabled && !cfg.AIReview.Configured() {
+		return cfg, fmt.Errorf("AI review requires a group and a model")
 	}
 	return cfg, nil
 }

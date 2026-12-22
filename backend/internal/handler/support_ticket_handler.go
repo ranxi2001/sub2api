@@ -19,10 +19,20 @@ import (
 // SUPPORT_TICKET_DISABLED everywhere.
 type SupportTicketHandler struct {
 	service *service.SupportTicketService
+	// aiReview is optional: without it the re-review endpoint answers 404.
+	aiReview *service.SupportTicketAIReviewService
 }
 
 func NewSupportTicketHandler(svc *service.SupportTicketService) *SupportTicketHandler {
 	return &SupportTicketHandler{service: svc}
+}
+
+// SetAIReviewService wires the AI pre-review engine used by the admin
+// re-review endpoint.
+func (h *SupportTicketHandler) SetAIReviewService(review *service.SupportTicketAIReviewService) {
+	if h != nil {
+		h.aiReview = review
+	}
 }
 
 type supportTicketReplyRequest struct {
@@ -178,7 +188,8 @@ func (h *SupportTicketHandler) AdminSummary(c *gin.Context) {
 func (h *SupportTicketHandler) AdminList(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
 	result, err := h.service.ListForAdmin(c.Request.Context(), service.SupportTicketListFilter{
-		Status: c.Query("status"), Category: c.Query("category"), Keyword: c.Query("keyword"), Page: page, PageSize: pageSize,
+		Status: c.Query("status"), Category: c.Query("category"), Keyword: c.Query("keyword"),
+		SortByUrgency: c.Query("sort") == "urgency", Page: page, PageSize: pageSize,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -226,6 +237,21 @@ func (h *SupportTicketHandler) AdminSetStatus(c *gin.Context) {
 	}
 	detail, err := h.service.SetStatusAsAdmin(c.Request.Context(), id, req.Status)
 	supportTicketRespond(c, detail, err)
+}
+
+// AdminAIReview queues a fresh AI pre-review of the ticket and returns the
+// review record (status pending until the background analysis lands).
+func (h *SupportTicketHandler) AdminAIReview(c *gin.Context) {
+	id, ok := supportTicketID(c)
+	if !ok {
+		return
+	}
+	if h.aiReview == nil {
+		response.NotFound(c, "AI review is unavailable")
+		return
+	}
+	review, err := h.aiReview.ReReviewAsAdmin(c.Request.Context(), id)
+	supportTicketRespond(c, review, err)
 }
 
 func (h *SupportTicketHandler) AdminDelete(c *gin.Context) {

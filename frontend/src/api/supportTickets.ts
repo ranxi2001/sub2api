@@ -37,6 +37,28 @@ export interface SupportTicketUser {
   created_at: string
 }
 
+export type SupportTicketAIReviewStatus = 'pending' | 'success' | 'failed'
+export type SupportTicketAIReviewRisk = 'none' | 'low' | 'medium' | 'high'
+export type SupportTicketAIReviewPriority = 'low' | 'normal' | 'high' | 'urgent'
+
+/** AI pre-review of a ticket. Admin views only; never sent to the author. */
+export interface SupportTicketAIReview {
+  ticket_id: number
+  status: SupportTicketAIReviewStatus
+  summary?: string
+  urgency_score?: number
+  authenticity_score?: number
+  relevance_score?: number
+  injection_risk?: SupportTicketAIReviewRisk
+  suggested_category?: string
+  suggested_priority?: SupportTicketAIReviewPriority
+  model?: string
+  group_id?: number
+  error?: string
+  created_at: string
+  updated_at: string
+}
+
 export interface SupportTicket {
   id: number
   user_id: number
@@ -54,6 +76,8 @@ export interface SupportTicket {
   updated_at: string
   /** Admin views only. */
   user?: SupportTicketUser
+  /** Admin views only: the AI pre-review, when one exists. */
+  ai_review?: SupportTicketAIReview
 }
 
 /** One image attached to a message. `url` needs auth; fetch it as a blob. */
@@ -100,6 +124,13 @@ export interface SupportTicketAdminSummary {
   attachment_max_per_message?: number
 }
 
+/** AI pre-review settings: an in-system group + model analyzes new tickets. */
+export interface SupportTicketAIReviewConfig {
+  enabled: boolean
+  group_id: number
+  model: string
+}
+
 /** Admin settings card (系统设置 → 功能 → 网站工单). */
 export interface SupportTicketConfig {
   categories: string[]
@@ -107,6 +138,7 @@ export interface SupportTicketConfig {
   notice: string
   attachment_max_size_mb?: number
   attachment_max_per_message?: number
+  ai_review: SupportTicketAIReviewConfig
 }
 
 export interface CreateSupportTicketRequest {
@@ -169,6 +201,8 @@ export async function listTickets(params: {
   status?: SupportTicketStatusFilter
   category?: string
   keyword?: string
+  /** 'urgency' orders by the AI pre-review urgency score, highest first. */
+  sort?: 'urgency'
   page: number
   page_size: number
 }): Promise<PaginatedResponse<SupportTicket>> {
@@ -194,6 +228,12 @@ export async function setTicketStatus(id: number, status: 'processing' | 'closed
 
 export async function deleteTicket(id: number): Promise<void> {
   await apiClient.delete(`/admin/support-tickets/${id}`)
+}
+
+/** Queue a fresh AI pre-review; the returned record is pending until it lands. */
+export async function reReviewTicket(id: number): Promise<SupportTicketAIReview> {
+  const { data } = await apiClient.post<SupportTicketAIReview>(`/admin/support-tickets/${id}/ai-review`)
+  return data
 }
 
 // ---- attachments (#1418) ----

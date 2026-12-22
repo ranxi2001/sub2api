@@ -59,6 +59,8 @@
         </div>
 
         <aside class="space-y-4">
+          <TicketAIReviewCard :review="detail.ticket.ai_review" :busy="reviewBusy" @re-review="reReview" />
+
           <div class="card p-5" data-testid="ticket-user">
             <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('supportTickets.admin.userInfo') }}</h3>
             <p v-if="user?.deleted" class="mt-2 rounded-lg bg-gray-100 px-2 py-1 text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300">
@@ -156,10 +158,12 @@ import Icon from '@/components/icons/Icon.vue'
 import TicketConversation from '@/features/support-tickets/TicketConversation.vue'
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
+import TicketAIReviewCard from '@/features/support-tickets/TicketAIReviewCard.vue'
 import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
 import {
   deleteTicket,
   getTicket,
+  reReviewTicket,
   replyTicket,
   setTicketStatus,
   type SupportTicketDetail,
@@ -184,6 +188,7 @@ const busy = ref(false)
 const reply = ref('')
 const replyStatus = ref<SupportTicketReplyStatus>('replied')
 const confirmDelete = ref(false)
+const reviewBusy = ref(false)
 let timer: ReturnType<typeof setInterval> | undefined
 
 const ticketId = computed(() => Number(route.params.id))
@@ -239,6 +244,20 @@ async function send(body: string, attachmentIds: number[]) {
 
 function setStatus(status: 'processing' | 'closed' | 'pending') {
   return run(() => setTicketStatus(ticketId.value, status), 'supportTickets.admin.statusUpdated')
+}
+
+async function reReview() {
+  if (!detail.value) return
+  reviewBusy.value = true
+  try {
+    const review = await reReviewTicket(ticketId.value)
+    detail.value = { ...detail.value, ticket: { ...detail.value.ticket, ai_review: review } }
+    appStore.showSuccess(t('supportTickets.aiReview.queued'))
+  } catch (err) {
+    appStore.showError(supportTicketErrorMessage(err, t))
+  } finally {
+    reviewBusy.value = false
+  }
 }
 
 async function remove() {
