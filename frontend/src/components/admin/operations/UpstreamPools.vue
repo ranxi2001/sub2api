@@ -1,14 +1,15 @@
 <template>
   <details
-    class="card p-4"
+    :class="inDialog ? '' : 'card p-4'"
     ref="panel"
     data-testid="upstream-pools"
-    :open="!!route?.query?.account_id || !!route?.query?.pool_id"
+    :open="inDialog || !!route?.query?.account_id || !!route?.query?.pool_id"
     @toggle="onToggle">
-    <summary class="cursor-pointer font-semibold">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}
+    <summary :class="inDialog ? 'hidden' : 'cursor-pointer font-semibold'">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}
       <UpstreamPoolNotice v-if="userId" :user-id="userId" />
     </summary>
     <div class="mt-4 space-y-4">
+      <UpstreamPoolNotice v-if="inDialog && userId" :user-id="userId" />
       <p class="text-sm text-gray-500">{{ t('upstreamPools.explicitlyBindLinesSharingOne') }}</p>
       <div class="flex gap-2">
         <button class="btn btn-secondary" :disabled="busy" @click="load">{{ t('upstreamPools.refresh') }}</button>
@@ -350,7 +351,7 @@ import { ref, computed, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import UpstreamPoolNotice from '@/components/account/UpstreamPoolNotice.vue'
-defineProps<{ userId?: number | null }>()
+defineProps<{ userId?: number | null; inDialog?: boolean }>()
 import type { ChannelBinding, UpstreamChannel } from '@/api/admin/upstreamChannels'
 async function client() { return (await import('@/api/client')).apiClient; }
 interface Rule {
