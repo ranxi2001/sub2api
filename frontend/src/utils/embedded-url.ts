@@ -46,21 +46,29 @@ export function appRequest(input: unknown) {
   return fields as Record<typeof appFields[number], string>
 }
 
-export function embeddedRequest(event: MessageEvent, frame: Window | null, app: AppLaunch) {
+export function allowsParent(app: AppLaunch) {
+  return app.allowed_parent_origins?.some(origin => {
+    try {
+      return new URL(origin).origin === window.location.origin
+    } catch {
+      return false
+    }
+  })
+}
+
+export function fromEmbeddedApp(event: MessageEvent, frame: Window | null, app: AppLaunch) {
   let launchOrigin: string
   try {
     launchOrigin = new URL(app.launch_url).origin
   } catch {
     return
   }
-  if (!frame || event.source !== frame || app.display_mode !== 'iframe' ||
-      !app.allowed_parent_origins.some(origin => {
-        try {
-          return new URL(origin).origin === window.location.origin
-        } catch {
-          return false
-        }
-      }) || event.origin !== launchOrigin) return
+  return !!frame && event.source === frame && app.display_mode === 'iframe' &&
+    allowsParent(app) && event.origin === launchOrigin
+}
+
+export function embeddedRequest(event: MessageEvent, frame: Window | null, app: AppLaunch) {
+  if (!fromEmbeddedApp(event, frame, app)) return
   const message = event.data
   if (!message || !['app.oauth.start', `${app.client_id}.oauth.start`].includes(message.type)) return
   const req = appRequest(message.request)

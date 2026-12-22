@@ -68,6 +68,16 @@ window.parent.postMessage({type: 'app.oauth.start', request}, 'https://sub.ambi.
 
 也支持 `${client_id}.oauth.start`，例如 `deckivo.oauth.start`。不要发送完整授权 URL、用户 ID、Key ID、分组 ID 或 verifier。父页验证来源、当前窗口、应用标识和回调后，使用本站登录态完成 `preview` 和 `decision`；这两个接口不由第三方调用。拒绝时回调带 `error=access_denied&state=...`，不创建 Key。
 
+### 内嵌应用初始化确认
+
+支持初始化通知的应用在 `app.oauth.start` 消息最外层加入 `wait_for_ready: true`，不要修改 `request`。授权成功后，父页面继续隐藏 iframe，最多等待 15 秒。应用完成登录并挂载工作区后向已配置的父来源发送以下消息。`state` 必须来自本次已验证的授权事务，不能从其他标签页的会话中取值。
+
+```js
+window.parent.postMessage({ type: 'app.oauth.ready', client_id, state }, issuer)
+```
+
+初始化失败时发送同样结构的 `app.oauth.failed`，不携带错误详情或凭据。父页校验当前窗口、应用来源、Client ID 和 state。拒绝授权和未声明支持通知的旧应用沿用回调页加载事件，旧模式无法确认业务页面是否成功初始化。
+
 ## 回调与令牌
 
 先校验并原子取走该浏览器对应的 `state` 事务，拒绝缺失、重复、过期或不匹配的参数。拒绝授权时终止流程。成功时在 60 秒内用后端兑换，回调页禁用缓存、设置 `Referrer-Policy: no-referrer`，立即 303 跳转到无查询串页面。反向代理和应用日志不要记录查询串、认证头或兑换请求与响应体。

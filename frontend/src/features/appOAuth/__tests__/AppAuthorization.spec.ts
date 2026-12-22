@@ -36,6 +36,94 @@ describe('embedded OAuth', () => {
     vi.resetAllMocks()
     api.get.mockResolvedValue({ data: app })
   })
+  it('offers the exact launch URL on a window card without embedding it', async () => {
+    api.get.mockResolvedValueOnce({ data: { ...app, display_mode: 'window', allowed_parent_origins: [] } })
+    const wrapper = mount(AppAuthorization, { props: { client: 'editor' } })
+    expect(wrapper.get('[role=status]').text()).toBe('apps.loading')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe(app.name)
+    expect(wrapper.get('a').attributes()).toMatchObject({ href: app.launch_url, target: '_blank', rel: 'noopener noreferrer' })
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    wrapper.unmount()
+  })
+  it.each([
+    [{ ...app, allowed_parent_origins: [] }, 'embedError'],
+    [{ ...app, client_id: 'other' }, 'app_not_found'],
+    [null, 'app_disabled'], [null, 'app_not_found'], [null, 'requestError']
+  ] as const)('reports configuration or request failures (%s, %s)', async (data, reason) => {
+    if (data) api.get.mockResolvedValueOnce({ data })
+    else api.get.mockRejectedValueOnce(reason === 'requestError' ? new Error('offline') : { reason })
+    const wrapper = mount(AppAuthorization, { props: { client: 'editor' } })
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toBe(`apps.${reason}`)
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    wrapper.unmount()
+  })
+  it.each([false, true])('expires only the active frame wait (callback=%s)', async callback => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    api.get.mockResolvedValueOnce({ data: { ...app, allowed_parent_origins: [window.location.origin + '/'] } })
+    const wrapper = mount(AppAuthorization, { props: { client: 'editor' }, attachTo: document.body })
+    try {
+      await flushPromises()
+      const source = (wrapper.get('iframe').element as HTMLIFrameElement).contentWindow!
+      expect(wrapper.get('[role=status]').text()).toBe('apps.connecting')
+      if (callback) {
+        api.post.mockResolvedValueOnce({ data: { request_id: 'r', scope: 'profile', needs_confirmation: true } })
+          .mockResolvedValueOnce({ data: { callback_url: `${request.redirect_uri}?state=x&code=ok` } })
+        window.dispatchEvent(message(source))
+        await flushPromises()
+        await vi.advanceTimersByTimeAsync(30000)
+        await wrapper.get('button.btn-primary').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[role=status]').text()).toBe('apps.entering')
+      }
+      await vi.advanceTimersByTimeAsync(14999)
+      expect(wrapper.find('iframe').exists()).toBe(true)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(wrapper.get('[role=alert]').text()).toBe('apps.launchTimeout')
+      expect(wrapper.find('iframe').exists()).toBe(false)
+      expect(wrapper.get('a').attributes('href')).toBe(app.launch_url)
+      const reload = vi.fn()
+      vi.stubGlobal('window', { location: { reload } })
+      try {
+        wrapper.get<HTMLButtonElement>('button').element.click()
+        expect(reload).toHaveBeenCalledOnce()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+      window.dispatchEvent(message(source))
+      expect(api.post).toHaveBeenCalledTimes(callback ? 2 : 0)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+  it.each(['ready', 'failed'])('waits for the current app to report %s', async result => {
+    const wrapper = mount(AppAuthorization, { props: { client: 'editor' }, attachTo: document.body })
+    await flushPromises()
+    const frame = wrapper.get<HTMLIFrameElement>('iframe')
+    const source = frame.element.contentWindow!
+    const origin = 'https://app.example'
+    api.post.mockResolvedValueOnce({ data: { request_id: 'r', needs_confirmation: false } })
+      .mockResolvedValueOnce({ data: { callback_url: `${request.redirect_uri}?state=x&code=ok` } })
+    window.dispatchEvent(new MessageEvent('message', { source, origin,
+      data: { type: 'app.oauth.start', request, wait_for_ready: true } }))
+    await flushPromises()
+    await frame.trigger('load')
+    const data = { type: 'app.oauth.ready', client_id: 'editor', state: 'x' }
+    for (const invalid of [{ source: window }, { origin: 'https://other.example' },
+      { data: { ...data, state: 'old' } }, { data: { ...data, client_id: 'other' } }]) {
+      window.dispatchEvent(new MessageEvent('message', { source: frame.element.contentWindow, origin, data, ...invalid }))
+    }
+    await flushPromises()
+    expect(wrapper.get('[role=status]').text()).toBe('apps.entering')
+    expect(frame.isVisible()).toBe(false)
+    window.dispatchEvent(new MessageEvent('message', { source: frame.element.contentWindow, origin, data: { ...data, type: `app.oauth.${result}` } }))
+    await flushPromises()
+    if (result === 'ready') expect(frame.isVisible()).toBe(true)
+    else expect(wrapper.get('[role=alert]').text()).toBe('apps.startupFailed')
+    wrapper.unmount()
+  })
   it('discards stale previews on query changes and clears consent across tabs', async () => {
     let resolvePreview!: (value: unknown) => void
     const delayed = new Promise(resolve => { resolvePreview = resolve })
@@ -81,23 +169,23 @@ describe('embedded OAuth', () => {
     expect(appRequest({ ...request, user_id: 2 })).toBeUndefined()
     expect(appRequest({ ...request, state: ['a', 'b'] })).toBeUndefined()
   })
-  it.each([true, false])('respects needs_confirmation=%s and unloads on account change', async (confirm) => {
+  it.each([[true, true], [true, false], [false, true]])('handles confirmation=%s approval=%s and unloads on account change', async (confirm, approved) => {
     const wrapper = mount(AppAuthorization, { props: { client: app.client_id }, attachTo: document.body })
     await flushPromises()
     const frame = wrapper.get('iframe').element as HTMLIFrameElement
     expect(frame.src).toBe(app.launch_url)
     expect(wrapper.get('iframe').isVisible()).toBe(false)
-    const target = `${request.redirect_uri}?state=x&${confirm ? 'error=access_denied' : 'code=example'}`
+    const target = `${request.redirect_uri}?state=x&${approved ? 'code=example' : 'error=access_denied'}`
     api.post.mockResolvedValueOnce({ data: { request_id: 'r', scope: 'profile', needs_confirmation: confirm } })
       .mockResolvedValueOnce({ data: { callback_url: target } })
     window.dispatchEvent(message(frame.contentWindow!))
     await flushPromises()
     if (confirm) {
       expect(api.post).toHaveBeenCalledTimes(1)
-      await wrapper.get('button').trigger('click')
+      await wrapper.get(approved ? 'button.btn-primary' : 'button.btn-secondary').trigger('click')
       await flushPromises()
     }
-    expect(api.post).toHaveBeenLastCalledWith('/app-oauth/decision', { request_id: 'r', approved: !confirm })
+    expect(api.post).toHaveBeenLastCalledWith('/app-oauth/decision', { request_id: 'r', approved })
     expect(frame.src).toBe(target)
     await wrapper.get('iframe').trigger('load')
     expect(wrapper.get('iframe').isVisible()).toBe(true)

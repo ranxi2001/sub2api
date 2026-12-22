@@ -134,6 +134,10 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 	})
 	user.GET("/app-oauth/apps/:client", func(c *gin.Context) {
 		out, err := s.Launch(c.Request.Context(), c.Param("client"))
+		if err == service.AppError("invalid_client") {
+			response.ErrorWithDetails(c, http.StatusNotFound, "app_not_found", "app_not_found", nil)
+			return
+		}
 		appReply(c, out, err)
 	})
 	user.POST("/app-oauth/preview", func(c *gin.Context) {

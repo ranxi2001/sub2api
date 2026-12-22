@@ -320,6 +320,8 @@ func TestAppOAuthPostgres(t *testing.T) {
 		call("GET", "app-oauth/me", "browser", "", 401)
 		call("GET", "app-oauth/me?user_id=7", access, "", 400)
 		call("GET", "app-oauth/apps/first", "browser", "", 200)
+		missing := call("GET", "app-oauth/apps/missing", "browser", "", 404)
+		require.Contains(t, missing.Body.String(), `"reason":"app_not_found"`)
 		call("GET", "user/app-grants", "browser", "", 200)
 		call("PUT", "admin/oauth-apps/first/icon", access, `{"icon":""}`, 401)
 		for _, body := range []string{`{}`, `{"icon":null}`, `{"icon":"","quota":3}`, `{"icon":"http://example.com"}`} {

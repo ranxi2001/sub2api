@@ -11,12 +11,14 @@ vi.mock('@/stores', () => ({ useAppStore: () => ({
   publicSettingsLoaded: true,
   cachedPublicSettings: { custom_menu_items: [
     { id: 'old', url: 'md:old' }, { id: 'new', url: 'md:new' },
+    { id: 'one', url: 'oauth:editor' }, { id: 'two', url: 'oauth:editor' },
     { id: 'external', url: 'https://example.com/docs' }
   ] }
 }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: false, user: { id: 1 }, token: 'test' }) }))
 vi.mock('@/stores/adminSettings', () => ({ useAdminSettingsStore: () => ({ customMenuItems: [] }) }))
-vi.mock('@/api/client', () => ({ buildApiUrl: (path: string) => `/api/v1${path}` }))
+const getApp = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ apiClient: { get: getApp }, buildApiUrl: (path: string) => `/api/v1${path}` }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 enableAutoUnmount(afterEach)
 
@@ -36,6 +38,21 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
 })
 afterEach(() => vi.unstubAllGlobals())
+
+it('discards the old frame when another menu launches the same app', async () => {
+  route.params.id = 'one'
+  getApp.mockResolvedValue({ data: {
+    client_id: 'editor', name: 'Editor', display_mode: 'iframe', launch_url: 'https://app.example/start',
+    allowed_parent_origins: [window.location.origin], redirect_uris: ['https://app.example/callback']
+  } })
+  const wrapper = mountPage()
+  await flushPromises()
+  const old = wrapper.get('iframe').element
+  route.params.id = 'two'
+  await flushPromises()
+  expect(wrapper.get('iframe').element).not.toBe(old)
+  expect(getApp).toHaveBeenCalledTimes(2)
+})
 
 describe('custom Markdown page request ordering', () => {
   it.each(['success', 'http error', 'network error'])('ignores an old %s after switching pages', async (outcome) => {
