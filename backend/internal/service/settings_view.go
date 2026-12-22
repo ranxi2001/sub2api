@@ -669,6 +669,8 @@ const (
 
 // BetaPolicyRule 单条 Beta 策略规则
 type BetaPolicyRule struct {
+	AllowAccountIDs      []int64  `json:"allow_account_ids,omitempty"`
+	AllowGroupIDs        []int64  `json:"allow_group_ids,omitempty"`
 	BetaToken            string   `json:"beta_token"`                       // beta token 值
 	Action               string   `json:"action"`                           // "pass" | "filter" | "block"
 	Scope                string   `json:"scope"`                            // "all" | "oauth" | "apikey" | "bedrock"

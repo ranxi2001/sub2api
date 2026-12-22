@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -791,6 +792,26 @@ type betaPolicyResult struct {
 	filterSet map[string]struct{} // tokens to filter (may be nil)
 }
 
+type betaPolicyGroupKey struct{}
+
+// WithBetaPolicyGroup binds the actual scheduling group for one attempt.
+// An account may be shared by several groups. Neither its memberships nor the
+// original billing group identify the active group after fallback.
+func WithBetaPolicyGroup(ctx context.Context, groupID *int64) context.Context {
+	return context.WithValue(ctx, betaPolicyGroupKey{}, derefGroupID(groupID))
+}
+
+func (r BetaPolicyRule) allowsFilterException(ctx context.Context, accountID int64) bool {
+	if accountID > 0 && slices.Contains(r.AllowAccountIDs, accountID) {
+		return true
+	}
+	if len(r.AllowGroupIDs) == 0 {
+		return false
+	}
+	groupID, _ := ctx.Value(betaPolicyGroupKey{}).(int64)
+	return groupID > 0 && slices.Contains(r.AllowGroupIDs, groupID)
+}
+
 // evaluateBetaPolicy loads settings once and evaluates all rules against the given request.
 func (s *GatewayService) evaluateBetaPolicy(ctx context.Context, betaHeader string, account *Account, model string) betaPolicyResult {
 	return evaluateAnthropicBetaPolicy(ctx, s.settingService, betaHeader, account, model)
@@ -822,6 +843,10 @@ func evaluateAnthropicBetaPolicy(ctx context.Context, settingsService *SettingSe
 				result.blockErr = &BetaBlockedError{Message: msg}
 			}
 		case BetaPolicyActionFilter:
+			// Exempt only this rule. A separate block or filter still applies.
+			if rule.allowsFilterException(ctx, account.ID) {
+				continue
+			}
 			if result.filterSet == nil {
 				result.filterSet = make(map[string]struct{})
 			}
