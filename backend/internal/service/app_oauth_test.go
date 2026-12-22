@@ -92,7 +92,7 @@ func TestAppOAuthRetention(t *testing.T) {
 	}
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`SET search_path TO pg_temp;
  CREATE TEMP TABLE oauth_app_codes AS SELECT i AS digest, now()-interval '1 minute' AS expires_at FROM generate_series(1,1001) i;
