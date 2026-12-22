@@ -15,11 +15,11 @@ type subsiteRepository struct{ db *sql.DB }
 
 func NewSubsiteRepository(db *sql.DB) service.SubsiteRepository { return &subsiteRepository{db: db} }
 
-const subsiteColumns = "s.id,s.owner_user_id,s.status,s.site_name,s.site_subtitle,s.logo_url,s.contact_url,s.footer_text,s.created_at"
+const subsiteColumns = "s.id,s.owner_user_id,s.status,s.site_name,s.site_subtitle,s.logo_url,s.contact_url,s.footer_text,s.created_at,(s.admin_password_hash <> ''),s.opening_fee_amount,s.opening_fee_status"
 
 func scanSubsite(row interface{ Scan(...any) error }) (*service.Subsite, error) {
 	s := &service.Subsite{}
-	err := row.Scan(&s.ID, &s.OwnerUserID, &s.Status, &s.SiteName, &s.SiteSubtitle, &s.LogoURL, &s.ContactURL, &s.FooterText, &s.CreatedAt)
+	err := row.Scan(&s.ID, &s.OwnerUserID, &s.Status, &s.SiteName, &s.SiteSubtitle, &s.LogoURL, &s.ContactURL, &s.FooterText, &s.CreatedAt, &s.AdminPasswordSet, &s.OpeningFeeAmount, &s.OpeningFeeStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, service.ErrSubsiteForbidden
 	}
@@ -76,6 +76,84 @@ func (r *subsiteRepository) Create(ctx context.Context, user int64, name string)
 	}
 	return r.Get(ctx, id)
 }
+func (r *subsiteRepository) UserPasswordHash(ctx context.Context, user int64) (string, error) {
+	var hash string
+	err := r.db.QueryRowContext(ctx, "SELECT COALESCE(password_hash,'') FROM users WHERE id=$1 AND deleted_at IS NULL", user).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", service.ErrSubsiteForbidden
+	}
+	return hash, err
+}
+
+func (r *subsiteRepository) DomainTaken(ctx context.Context, domain string) (bool, error) {
+	var exists bool
+	err := r.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM subsite_domains WHERE domain=$1)", domain).Scan(&exists)
+	return exists, err
+}
+
+// CreateOpening records one opening submission atomically: the applicant row
+// is locked, the opening fee is deducted from the main-site balance, and the
+// subsite plus its optional initial domain are inserted in the same
+// transaction. Any failure rolls everything back, so a rejected submission
+// never charges the applicant.
+func (r *subsiteRepository) CreateOpening(ctx context.Context, user int64, p service.SubsiteOpeningParams) (*service.Subsite, error) {
+	if p.Fee < 0 {
+		return nil, service.ErrTeamInvalidInput
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var balance float64
+	err = tx.QueryRowContext(ctx, "SELECT balance FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL AND subsite_id IS NULL FOR UPDATE", user).Scan(&balance)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrTeamInvalidInput
+	}
+	if err != nil {
+		return nil, err
+	}
+	feeStatus := "none"
+	var chargedAt any
+	if p.Fee > 0 {
+		if balance < p.Fee {
+			return nil, service.ErrSubsiteInsufficientBalance
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE users SET balance=balance-$2,updated_at=now() WHERE id=$1", user, p.Fee); err != nil {
+			return nil, err
+		}
+		feeStatus = "charged"
+		chargedAt = time.Now()
+	}
+	var id int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO subsites(owner_user_id,site_name,logo_url,admin_password_hash,opening_fee_amount,opening_fee_status,opening_fee_charged_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		user, p.SiteName, p.LogoURL, p.AdminPasswordHash, p.Fee, feeStatus, chargedAt).Scan(&id)
+	if teamUniqueViolation(err) {
+		return nil, service.ErrTeamInvalidInput
+	}
+	if err != nil {
+		return nil, err
+	}
+	if p.InitialDomain != nil {
+		status := "pending"
+		if p.InitialDomain.Verified {
+			status = "verified"
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO subsite_domains(subsite_id,domain,verification_token,status,domain_kind,verified_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $4='verified' THEN now() END)",
+			id, p.InitialDomain.Domain, p.InitialDomain.Token, status, p.InitialDomain.Kind)
+		if teamUniqueViolation(err) {
+			return nil, service.ErrSubsiteDomainTaken
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return r.Get(ctx, id)
+}
+
 func (r *subsiteRepository) UpdateBrand(ctx context.Context, id, user int64, s service.Subsite) error {
 	if err := service.ValidateSubsiteBrand(s); err != nil {
 		return err
@@ -107,6 +185,16 @@ func (r *subsiteRepository) SetStatus(ctx context.Context, id int64, status stri
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var currentStatus, feeStatus string
+	var ownerID int64
+	var feeAmount float64
+	err = tx.QueryRowContext(ctx, "SELECT status,owner_user_id,opening_fee_amount,opening_fee_status FROM subsites WHERE id=$1 AND status<>'closed' FOR UPDATE", id).Scan(&currentStatus, &ownerID, &feeAmount, &feeStatus)
+	if errors.Is(err, sql.ErrNoRows) {
+		return service.ErrSubsiteForbidden
+	}
+	if err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, "UPDATE subsites SET status=$2,updated_at=now() WHERE id=$1 AND status<>'closed'", id, status)
 	if err = subsiteAffected(res, err); err != nil {
 		return err
@@ -117,10 +205,22 @@ func (r *subsiteRepository) SetStatus(ctx context.Context, id int64, status stri
 	if err != nil {
 		return err
 	}
+	// Rejecting a still-pending application (closing it before it was ever
+	// activated) refunds the opening fee to the owner's main-site balance in
+	// the same transaction and stamps the refund on the subsite row, which
+	// doubles as the auditable fee ledger entry.
+	if status == "closed" && service.ShouldRefundOpeningFee(currentStatus, feeStatus) {
+		if _, err = tx.ExecContext(ctx, "UPDATE users SET balance=balance+$2,updated_at=now() WHERE id=$1", ownerID, feeAmount); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE subsites SET opening_fee_status='refunded',opening_fee_refunded_at=now() WHERE id=$1", id); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 func (r *subsiteRepository) Domains(ctx context.Context, id int64) ([]service.SubsiteDomain, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT id,subsite_id,domain,verification_token,status FROM subsite_domains WHERE subsite_id=$1 ORDER BY id LIMIT 20", id)
+	rows, err := r.db.QueryContext(ctx, "SELECT id,subsite_id,domain,verification_token,status,domain_kind FROM subsite_domains WHERE subsite_id=$1 ORDER BY id LIMIT 20", id)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +228,7 @@ func (r *subsiteRepository) Domains(ctx context.Context, id int64) ([]service.Su
 	out := []service.SubsiteDomain{}
 	for rows.Next() {
 		var d service.SubsiteDomain
-		if err = rows.Scan(&d.ID, &d.SubsiteID, &d.Domain, &d.VerificationToken, &d.Status); err != nil {
+		if err = rows.Scan(&d.ID, &d.SubsiteID, &d.Domain, &d.VerificationToken, &d.Status, &d.Kind); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
