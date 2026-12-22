@@ -29,16 +29,26 @@ func GroupAntiDistillation(check groupAntiDistillationChecker) gin.HandlerFunc {
 		}
 		// Invalid requests retain the normal handler error. Streams (including WS)
 		// never install a pause revalidator, so queued streaming clients stay usable.
-		if !gjson.ValidBytes(body) || jsonBodyRequestsStreamValidated(body) {
+		if !gjson.ValidBytes(body) {
+			ctx := service.WithRequestStreamMode(c.Request.Context(), service.RequestStreamModeUnknown)
+			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 			return
 		}
+		if jsonBodyRequestsStreamValidated(body) {
+			ctx := service.WithRequestStreamMode(c.Request.Context(), service.RequestStreamModeStream)
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+			return
+		}
+		ctx := service.WithRequestStreamMode(c.Request.Context(), service.RequestStreamModeNonStream)
+		c.Request = c.Request.WithContext(ctx)
 		model := gjson.GetBytes(body, "model")
 		if model.Type != gjson.String || strings.TrimSpace(model.String()) == "" {
 			c.Next()
 			return
 		}
-		ctx := service.WithGroupAntiDistillationRequestStart(c.Request.Context(), time.Now())
+		ctx = service.WithGroupAntiDistillationRequestStart(ctx, time.Now())
 		ctx = service.WithGroupAntiDistillationModel(ctx, model.String())
 		boundedCheck := func(ctx context.Context) (time.Duration, error) {
 			bounded, cancel := context.WithTimeout(ctx, 2*time.Second)

@@ -343,6 +343,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				}
 				continue
 			}
+			if !AccountEligibleForRequestStreamMode(account, RequestStreamModeFromContext(ctx)) {
+				continue
+			}
 			if !s.isGatewayAccountProfitEligible(ctx, account) {
 				continue
 			}
@@ -404,7 +407,8 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 					if stickyAccount, ok := accountByID[stickyAccountID]; ok {
 						var stickyCacheMissReason string
 
-						gatePass := s.isAccountSchedulableForSelection(stickyAccount) &&
+						gatePass := AccountEligibleForRequestStreamMode(stickyAccount, RequestStreamModeFromContext(ctx)) &&
+							s.isAccountSchedulableForSelection(stickyAccount) &&
 							s.isGatewayAccountProfitEligible(ctx, stickyAccount) &&
 							s.gatewaySchedulingPlatformMatchesAccount(ctx, stickyAccount, platform, useMixed) &&
 							(requestedModel == "" || s.gatewaySchedulingModelSupported(ctx, stickyAccount, requestedModel, groupID)) &&
@@ -1114,6 +1118,15 @@ func (s *GatewayService) listSchedulableAccounts(ctx context.Context, groupID *i
 		if resultErr == nil {
 			accountsResult, resultErr = s.appendGatewayMessagesCandidates(ctx, groupID, platform, accountsResult)
 			accountsResult = filterAPIKeyGroupAccounts(ctx, accountsResult)
+			if RequestStreamModeFromContext(ctx) == RequestStreamModeNonStream {
+				filtered := accountsResult[:0]
+				for _, account := range accountsResult {
+					if AccountEligibleForRequestStreamMode(&account, RequestStreamModeNonStream) {
+						filtered = append(filtered, account)
+					}
+				}
+				accountsResult = filtered
+			}
 		}
 	}()
 	// composite account_pool：跨候选平台逐平台查询合并去重（镜像 OpenAI 族
@@ -2189,7 +2202,7 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 							_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), sessionHash)
 							markStickySelectionCleared(ctx)
 						}
-						if !clearSticky && s.isGatewayAccountProfitEligible(ctx, account) && s.isAccountInGroup(account, groupID) && s.gatewaySchedulingPlatformMatchesAccount(ctx, account, platform, false) && (requestedModel == "" || s.gatewaySchedulingModelSupported(ctx, account, requestedModel, groupID)) && s.isAccountSchedulableForModelSelection(ctx, account, requestedModel) && s.isAccountSchedulableForQuota(account) && s.isAccountSchedulableForWindowCost(ctx, account, true) && s.isAccountSchedulableForRPM(ctx, account, true) && !s.isStickyAccountUpstreamRestricted(ctx, groupID, account, requestedModel) {
+						if !clearSticky && AccountEligibleForRequestStreamMode(account, RequestStreamModeFromContext(ctx)) && s.isGatewayAccountProfitEligible(ctx, account) && s.isAccountInGroup(account, groupID) && s.gatewaySchedulingPlatformMatchesAccount(ctx, account, platform, false) && (requestedModel == "" || s.gatewaySchedulingModelSupported(ctx, account, requestedModel, groupID)) && s.isAccountSchedulableForModelSelection(ctx, account, requestedModel) && s.isAccountSchedulableForQuota(account) && s.isAccountSchedulableForWindowCost(ctx, account, true) && s.isAccountSchedulableForRPM(ctx, account, true) && !s.isStickyAccountUpstreamRestricted(ctx, groupID, account, requestedModel) {
 							if s.debugModelRoutingEnabled() {
 								logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] legacy routed sticky hit: group_id=%v model=%s session=%s account=%d", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), accountID)
 							}
@@ -2350,6 +2363,9 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 		// Scheduler snapshots can be temporarily stale; re-check schedulability here to
 		// avoid selecting accounts that were recently rate-limited/overloaded.
 		if !s.isAccountSchedulableForSelection(acc) {
+			continue
+		}
+		if !AccountEligibleForRequestStreamMode(acc, RequestStreamModeFromContext(ctx)) {
 			continue
 		}
 		if !s.isGatewayAccountProfitEligible(ctx, acc) {
