@@ -82,6 +82,24 @@ func (h *PelicanShowcaseHandler) SelfMine(c *gin.Context) {
 func (h *PelicanShowcaseHandler) SelfAdmin(c *gin.Context) {
 	h.selfWorks(c, service.PelicanSelfQuery{Admin: true})
 }
+
+func (h *PelicanShowcaseHandler) SelfVisibility(c *gin.Context) {
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "Login required")
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	var input struct {
+		Public *bool `json:"public"`
+	}
+	if err != nil || id < 1 || c.ShouldBindJSON(&input) != nil || input.Public == nil {
+		response.BadRequest(c, "Invalid visibility setting")
+		return
+	}
+	selfResult(c, input, h.showcase.SelfTests.SetVisibility(c.Request.Context(), subject.UserID, id, *input.Public))
+}
+
 func (h *PelicanShowcaseHandler) selfWorks(c *gin.Context, q service.PelicanSelfQuery) {
 	if id := c.Param("id"); id != "" {
 		q.ID, _ = strconv.ParseInt(id, 10, 64)
@@ -98,12 +116,28 @@ func (h *PelicanShowcaseHandler) selfWorks(c *gin.Context, q service.PelicanSelf
 	size = min(48, size)
 	q.Limit = size + 1
 	q.Offset = (page - 1) * size
+	if !q.Admin && q.ID == 0 && c.Query("grouped") == "true" {
+		q.Grouped = true
+		q.Limit = size
+		if raw := c.Query("group_id"); raw != "" {
+			id, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || id < 1 {
+				response.BadRequest(c, "Invalid group ID")
+				return
+			}
+			q.GroupID = id
+		}
+	}
 	q.Group = strings.TrimSpace(c.Query("group"))
 	q.Model = strings.TrimSpace(c.Query("model"))
 	q.Question = strings.TrimSpace(c.Query("question"))
 	rows, err := h.showcase.SelfTests.List(c.Request.Context(), q)
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+	if q.Grouped {
+		selfResult(c, gin.H{"items": rows}, nil)
 		return
 	}
 	if q.ID > 0 {

@@ -85,10 +85,20 @@ func TestPelicanSelfAdmissionAndPrivacy(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, batch.Question.ActualPrompt, source.ActualPrompt)
 	require.NoError(t, repo.Remove(ctx, first.ID))
+	for _, id := range []int64{first.ID, second.ID, more[0].ID} {
+		require.ErrorIs(t, repo.SetVisibility(ctx, cfg, user.ID, id, true), service.ErrPelicanShowcaseItemNotFound)
+	}
 	require.Empty(t, list(service.PelicanSelfQuery{}))
 	_, _, err = repo.Source(ctx, cfg, "user", first.ID, user.ID)
 	require.ErrorIs(t, err, service.ErrPelicanSelfSource)
 	require.True(t, list(service.PelicanSelfQuery{UserID: user.ID, ID: first.ID})[0].Private.Removed)
+	mine := service.PelicanSelfQuery{UserID: user.ID, Grouped: true, GroupID: group.ID}
+	history := list(mine)
+	require.Len(t, history, 10)
+	require.Equal(t, 10, history[0].GroupCount)
+	require.Equal(t, "running", history[2].Private.Status)
+	mine.UserID++
+	require.Empty(t, list(mine))
 
 	// Three batches in one group must exceed the station's 20-item cap without eviction.
 	for range 2 {
@@ -103,6 +113,28 @@ func TestPelicanSelfAdmissionAndPrivacy(t *testing.T) {
 	}
 	all := service.PelicanSelfQuery{Group: group.Name}
 	require.Len(t, list(all), 24)
+	secondGroup := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.PlatformOpenAI})
+	t.Cleanup(func() { _, _ = integrationDB.Exec("DELETE FROM groups WHERE id=$1", secondGroup.ID) })
+	cfg.GroupIDs = append(cfg.GroupIDs, secondGroup.ID)
+	batch.BatchID, batch.GroupID, batch.Count = uuid.NewString(), secondGroup.ID, 1
+	other, _, err := repo.Reserve(ctx, batch)
+	require.NoError(t, err)
+	require.NoError(t, repo.Finish(ctx, other[0].ID, "<html></html>", "", 55))
+	grouped := service.PelicanSelfQuery{Grouped: true, Limit: 4, Model: "m", Question: "ott"}
+	items, err := repo.List(ctx, cfg, grouped)
+	require.NoError(t, err)
+	require.Len(t, items, 5)
+	require.Equal(t, 24, items[0].GroupCount)
+	require.Equal(t, service.PlatformOpenAI, items[0].Platform)
+	require.Nil(t, items[0].Private)
+	require.Empty(t, items[0].ResponseText)
+	require.Equal(t, other[0].ID, items[4].ID)
+	require.Equal(t, 1, items[4].GroupCount)
+	grouped.GroupID, grouped.Offset = group.ID, 4
+	nextPage, err := repo.List(ctx, cfg, grouped)
+	require.NoError(t, err)
+	require.Len(t, nextPage, 4)
+	require.NotEqual(t, items[0].ID, nextPage[0].ID)
 	expired := more[0].ID
 	_, err = integrationDB.Exec("UPDATE pelican_self_tests SET created_at = '1999-01-01' WHERE id=$1", expired)
 	require.NoError(t, err)
@@ -177,4 +209,21 @@ func TestPelicanPrivateQuestionAndWorkVisibility(t *testing.T) {
 	source, _, err := r.Source(ctx, cfg, "mine", id, u.ID)
 	require.NoError(t, err)
 	require.Equal(t, "original", source.ActualPrompt)
+	require.ErrorIs(t, r.SetVisibility(ctx, cfg, u.ID+1, id, true), service.ErrPelicanShowcaseItemNotFound)
+	require.ErrorIs(t, r.SetVisibility(ctx, service.PelicanSelfSettings{}, u.ID, id, true), service.ErrPelicanShowcaseItemNotFound)
+	require.NoError(t, r.SetVisibility(ctx, cfg, u.ID, id, true))
+	shared, err := r.List(ctx, cfg, service.PelicanSelfQuery{ID: id, Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, shared, 1)
+	require.Nil(t, shared[0].Private)
+	_, _, err = r.Source(ctx, cfg, "user", id, u.ID+1)
+	require.NoError(t, err)
+	_, _, err = r.Source(ctx, cfg, "mine", id, u.ID)
+	require.NoError(t, err)
+	require.NoError(t, r.SetVisibility(ctx, cfg, u.ID, id, false))
+	_, _, err = r.Source(ctx, cfg, "user", id, u.ID+1)
+	require.ErrorIs(t, err, service.ErrPelicanSelfSource)
+	hidden, err := r.List(ctx, cfg, service.PelicanSelfQuery{Grouped: true, Limit: 4})
+	require.NoError(t, err)
+	require.Empty(t, hidden)
 }

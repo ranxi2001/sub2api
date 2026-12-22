@@ -4,8 +4,10 @@ package service
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,7 +32,7 @@ func TestPelicanSelfOptionsFilterDeniedModelsPerGroup(t *testing.T) {
 		userGroupRateRepo: multiGroupRateStub{denied: map[int64][]string{1: {"claude-opus-*"}, 2: {"*"}}},
 	}
 	gateway := &GatewayService{accountRepo: &modelsListAccountRepoStub{}}
-	s := ProvidePelicanShowcaseService(nil, settings, nil, nil, keys, gateway, nil).SelfTests
+	s := ProvidePelicanShowcaseService(nil, settings, nil, keys, gateway, nil).SelfTests
 	options, err := s.Options(context.Background(), 7)
 	require.NoError(t, err)
 	require.Len(t, options.Groups, 2)
@@ -42,6 +44,18 @@ func TestPelicanSelfOptionsFilterDeniedModelsPerGroup(t *testing.T) {
 
 	_, err = s.Quote(context.Background(), 7, PelicanSelfInput{GroupID: 1, ModelID: "claude-opus-4-6", Effort: "high", Count: 1})
 	require.ErrorIs(t, err, errPelicanAccess)
+
+	prompt := "draw a bicycle"
+	input := PelicanSelfInput{GroupID: 3, ModelID: "claude-opus-4-6", Effort: "high", Count: 1, Prompt: &prompt}
+	for _, public := range []bool{false, true} {
+		input.Public = public
+		_, batch, err := s.prepare(t.Context(), 7, input)
+		require.NoError(t, err)
+		require.Equal(t, !public, batch.Personal)
+	}
+	input.Prompt, input.Confirmed, input.BatchID = nil, true, uuid.NewString()
+	_, err = s.Start(t.Context(), 7, input, http.NotFoundHandler(), "")
+	require.ErrorIs(t, err, errPelicanParameters)
 }
 
 func TestPelicanSelfManagedKeyDeletion(t *testing.T) {
