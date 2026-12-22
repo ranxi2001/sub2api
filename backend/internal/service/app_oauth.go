@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -86,7 +87,7 @@ type OAuthApp struct {
 }
 
 var appIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-var appScopes = []string{"profile", "email", "balance:read", "usage:read", "models:read", "inference:invoke", "offline_access"}
+var appScopes = []string{"profile", "email", "balance:read", "usage:read", "models:read", "inference:invoke", "channel:read", "offline_access"}
 
 func ValidAppID(id string) bool { return appIDPattern.MatchString(id) }
 func appSite(ctx context.Context) int64 {
@@ -169,11 +170,14 @@ func (a *OAuthApp) validate() error {
 	if appOrigin(a.Launch) == "" || len(a.Redirects) == 0 || len(a.Allowed) == 0 || a.Display == "iframe" && len(a.Parents) == 0 {
 		return invalidRequest
 	}
-	if slices.Contains(a.Allowed, "inference:invoke") || slices.Contains(a.Allowed, "models:read") {
+	if slices.Contains(a.Allowed, "channel:read") && (!a.AutoKey || len(a.Models) != 0 || slices.Contains(a.Allowed, "inference:invoke") || slices.Contains(a.Allowed, "models:read")) {
+		return invalidScope
+	}
+	if appModelAccess(a.Allowed) {
 		if a.GroupID <= 0 {
 			return groupUnavailable
 		}
-		if a.Model == "" || len(a.Models) > 0 && !slices.Contains(a.Models, a.Model) {
+		if requiresAppModel(a.Allowed) && a.Model == "" || len(a.Models) > 0 && !slices.Contains(a.Models, a.Model) {
 			return modelUnavailable
 		}
 		for _, m := range a.Models {
@@ -220,9 +224,10 @@ func validAppIcon(icon string) bool {
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.Contains(icon, "#")
 }
 
-func sameAppExceptIcon(a, b OAuthApp) bool {
+func sameAppAuthorization(a, b OAuthApp) bool {
 	// The editor converts null lists to empty arrays. Both mean no entries.
 	for _, app := range []*OAuthApp{&a, &b} {
+		app.Name, app.Description, app.Model = "", "", ""
 		app.Icon, app.id, app.version, app.hash = "", 0, 0, ""
 		for _, list := range []*[]string{&app.Redirects, &app.Parents, &app.Models, &app.Allowed, &app.Required} {
 			if len(*list) == 0 {
@@ -277,7 +282,7 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 			if e != nil || !g.IsActive() {
 				return "", groupUnavailable
 			}
-			if a.Model != "" && (!g.ModelAllowlist.Allows(a.Model) || !s.availableModel(ctx, g, a.Model)) {
+			if requiresAppModel(a.Allowed) && (!g.ModelAllowlist.Allows(a.Model) || !s.availableModel(ctx, g, a.Model)) {
 				return "", modelUnavailable
 			}
 		}
@@ -321,15 +326,15 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 	case "rotate":
 		_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET secret_hash=$2,updated_at=now() WHERE id=$1`, old.id, appDigest(secret))
 	case "update", "delete":
-		iconOnly := action == "update" && sameAppExceptIcon(old, a)
-		if !iconOnly {
+		keepAuthorization := action == "update" && sameAppAuthorization(old, a)
+		if !keepAuthorization {
 			// Invalidate consent only when authorization or billing terms change.
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_app_grants SET version=version+1,revoked_at=now() WHERE app_id=$1`, old.id)
 			if err != nil {
 				return "", err
 			}
 		}
-		if !iconOnly && (old.GroupID != a.GroupID || action == "delete") {
+		if !keepAuthorization && (old.GroupID != a.GroupID || action == "delete") {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_app_bindings SET retired_at=now() WHERE retired_at IS NULL AND grant_id IN (SELECT id FROM oauth_app_grants WHERE app_id=$1)`, old.id)
 			if err != nil {
 				return "", err
@@ -337,7 +342,7 @@ func (s *AppOAuthService) Save(ctx context.Context, id, action string, a OAuthAp
 		}
 		if action == "delete" {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET deleted_at=now(),config=$2,secret_hash='',version=version+1,updated_at=now() WHERE id=$1`, old.id, string(raw))
-		} else if iconOnly {
+		} else if keepAuthorization {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET config=$2,updated_at=now() WHERE id=$1`, old.id, string(raw))
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE oauth_apps SET config=$2,version=version+1,updated_at=now() WHERE id=$1`, old.id, string(raw))
@@ -396,13 +401,21 @@ func (s *AppOAuthService) availableModel(ctx context.Context, group *Group, mode
 	return err == nil && result.Available
 }
 
+func appModelAccess(scopes []string) bool {
+	return slices.Contains(scopes, "channel:read") || requiresAppModel(scopes)
+}
+
+func requiresAppModel(scopes []string) bool {
+	return slices.Contains(scopes, "inference:invoke") || slices.Contains(scopes, "models:read")
+}
+
 func (s *AppOAuthService) eligible(ctx context.Context, a OAuthApp, uid int64, scope string) (*User, *Group, error) {
 	u, err := s.keys.userRepo.GetByID(ctx, uid)
 	if err != nil || !u.IsActive() || !int64PointerEqual(u.SubsiteID, SubsiteIDFromContext(ctx)) {
 		return nil, nil, invalidGrant
 	}
 	scopes := strings.Fields(scope)
-	modelAccess := slices.Contains(scopes, "inference:invoke") || slices.Contains(scopes, "models:read")
+	modelAccess := appModelAccess(scopes)
 	billingAccess := slices.Contains(scopes, "balance:read") || slices.Contains(scopes, "usage:read")
 	if !modelAccess && (!billingAccess || a.GroupID <= 0) {
 		return u, nil, nil
@@ -411,7 +424,7 @@ func (s *AppOAuthService) eligible(ctx context.Context, a OAuthApp, uid int64, s
 	if err != nil || !g.IsActive() || !s.keys.canUserBindGroup(ctx, u, g) {
 		return nil, nil, groupUnavailable
 	}
-	if !modelAccess {
+	if !requiresAppModel(scopes) {
 		return u, g, nil
 	}
 	denied, err := s.keys.GetUserGroupDeniedModels(ctx, uid)
@@ -451,17 +464,10 @@ func (s *AppOAuthService) Preview(ctx context.Context, uid int64, r AppRequest) 
 	if err != nil {
 		return nil, err
 	}
-	confirm := g.revoked.Valid || (!g.granted.Valid && a.Consent != "auto") || (g.granted.Valid && !subset(strings.Fields(r.Scope), strings.Fields(g.scopes)))
+	requested := strings.Fields(r.Scope)
+	confirm := g.revoked.Valid || (!g.granted.Valid && (a.Consent != "auto" || slices.Contains(requested, "channel:read"))) ||
+		(g.granted.Valid && !subset(requested, strings.Fields(g.scopes)))
 	request := appRandom("ar_")
-	// Bounded reclamation, shared by replicas without a dedicated scheduler.
-	if _, err = tx.ExecContext(ctx, `DELETE FROM oauth_app_codes WHERE digest IN
- (SELECT digest FROM oauth_app_codes WHERE expires_at<now() LIMIT 32 FOR UPDATE SKIP LOCKED)`); err != nil {
-		return nil, err
-	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM oauth_app_sessions WHERE id IN
- (SELECT id FROM oauth_app_sessions WHERE deadline<now() LIMIT 32 FOR UPDATE SKIP LOCKED)`); err != nil {
-		return nil, err
-	}
 	raw, _ := json.Marshal(r)
 	_, err = tx.ExecContext(ctx, `INSERT INTO oauth_app_codes(digest,grant_id,grant_version,app_version,request,expires_at)
  VALUES($1,$2,$3,$4,$5,now()+interval '5 minutes')`, appDigest(request), g.id, g.version, a.version, string(raw))
@@ -526,12 +532,16 @@ func (s *AppOAuthService) Decision(ctx context.Context, uid int64, request strin
 	return r.Redirect + "?" + q.Encode(), nil
 }
 
-func (s *AppOAuthService) bind(ctx context.Context, tx *sql.Tx, a OAuthApp, g appGrant) error {
+func (s *AppOAuthService) bind(ctx context.Context, tx *sql.Tx, a OAuthApp, g appGrant, channel bool) error {
+	prefix := "app:"
+	if channel {
+		prefix = "sk-app."
+	}
 	var id int64
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT b.api_key_id,coalesce(k.deleted_at IS NULL AND k.status IN ('active','quota_exhausted') AND k.group_id=b.group_id
- AND (k.expires_at IS NULL OR k.expires_at>now()) AND k.user_id=$2 AND k.key LIKE 'app:%' AND b.group_id=$3,false)
- FROM oauth_app_bindings b LEFT JOIN api_keys k ON k.id=b.api_key_id WHERE b.grant_id=$1 AND b.retired_at IS NULL`, g.id, g.user, a.GroupID).Scan(&id, &active)
+ AND (k.expires_at IS NULL OR k.expires_at>now()) AND k.user_id=$2 AND k.key LIKE $4 AND b.group_id=$3,false)
+ FROM oauth_app_bindings b LEFT JOIN api_keys k ON k.id=b.api_key_id WHERE b.grant_id=$1 AND b.retired_at IS NULL`, g.id, g.user, a.GroupID, prefix+"%").Scan(&id, &active)
 	if err == nil && active {
 		_, err = tx.ExecContext(ctx, `UPDATE api_keys SET quota=$2,status=CASE WHEN status='quota_exhausted' AND ($2=0 OR quota_used<$2) THEN 'active' ELSE status END,updated_at=now() WHERE id=$1 AND quota<>$2`, id, a.Quota)
 		return err
@@ -539,7 +549,7 @@ func (s *AppOAuthService) bind(ctx context.Context, tx *sql.Tx, a OAuthApp, g ap
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if !a.AutoKey || id != 0 && !g.revoked.Valid && slices.Contains(strings.Fields(g.scopes), "inference:invoke") {
+	if !a.AutoKey || id != 0 && !g.revoked.Valid && (slices.Contains(strings.Fields(g.scopes), "channel:read") || slices.Contains(strings.Fields(g.scopes), "inference:invoke")) {
 		return bindingDisabled
 	}
 	if id != 0 {
@@ -560,10 +570,9 @@ func (s *AppOAuthService) bind(ctx context.Context, tx *sql.Tx, a OAuthApp, g ap
 		}
 		return err
 	}
-	// Only a non-authenticating locator is stored. No model secret exists to export.
 	err = tx.QueryRowContext(ctx, `INSERT INTO api_keys(user_id,key,name,group_id,quota,status,quota_used) VALUES($1,$2,$3,$4,$5,'active',
  coalesce((SELECT k.quota_used FROM oauth_app_bindings b JOIN api_keys k ON k.id=b.api_key_id WHERE b.grant_id=$6 ORDER BY b.id DESC LIMIT 1),0)) RETURNING id`,
-		g.user, appRandom("app:"), fmt.Sprintf("%s-%d", a.Name, g.user), a.GroupID, a.Quota, g.id).Scan(&id)
+		g.user, appRandom(prefix), fmt.Sprintf("%s-%d", a.Name, g.user), a.GroupID, a.Quota, g.id).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -604,7 +613,7 @@ func (s *AppOAuthService) checkExchange(ctx context.Context, a OAuthApp, f url.V
 			return err
 		}
 		scopes := strings.Fields(scope)
-		if group != nil && (slices.Contains(scopes, "models:read") || slices.Contains(scopes, "inference:invoke")) && !s.availableModel(ctx, group, a.Model) {
+		if group != nil && requiresAppModel(scopes) && !s.availableModel(ctx, group, a.Model) {
 			return modelUnavailable
 		}
 		return nil
@@ -672,12 +681,13 @@ func (s *AppOAuthService) Token(ctx context.Context, client, secret string, f ur
 		if err != nil {
 			return nil, invalidGrant
 		}
-		if slices.Contains(strings.Fields(scope), "inference:invoke") {
-			if err = s.bind(ctx, tx, a, g); err != nil {
+		scopes := strings.Fields(scope)
+		channel := slices.Contains(scopes, "channel:read")
+		if channel || slices.Contains(scopes, "inference:invoke") {
+			if err = s.bind(ctx, tx, a, g, channel); err != nil {
 				return nil, err
 			}
 		}
-		scopes := strings.Fields(scope)
 		if !g.revoked.Valid {
 			scopes = append(scopes, strings.Fields(g.scopes)...)
 		}
@@ -700,6 +710,18 @@ func (s *AppOAuthService) Token(ctx context.Context, client, secret string, f ur
 	}
 	access := appRandom(AppAccessPrefix)
 	out := map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 900, "scope": scope}
+	var browserHash any
+	if origin := f.Get("browser_origin"); origin != "" {
+		if origin != appOrigin(locked.Launch) || origin != os.Getenv("SUB2API_BROWSER_ORIGIN") || client != os.Getenv("SUB2API_BROWSER_CLIENT_ID") {
+			return nil, invalidClient
+		}
+		if !subset([]string{"models:read", "inference:invoke"}, strings.Fields(scope)) {
+			return nil, invalidScope
+		}
+		browser := appRandom(AppBrowserPrefix)
+		out["browser_token"] = browser
+		browserHash = appDigest(browser)
+	}
 	var refresh any
 	if slices.Contains(strings.Fields(scope), "offline_access") {
 		token := appRandom("art_")
@@ -707,11 +729,11 @@ func (s *AppOAuthService) Token(ctx context.Context, client, secret string, f ur
 		refresh = appDigest(token)
 	}
 	if session == 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO oauth_app_sessions(grant_id,grant_version,scopes,access_hash,refresh_hash,expires_at,deadline)
- VALUES($1,$2,$3,$4,$5,now()+interval '15 minutes',now()+interval '30 days')`, g.id, g.version, scope, appDigest(access), refresh)
+		_, err = tx.ExecContext(ctx, `INSERT INTO oauth_app_sessions(grant_id,grant_version,scopes,access_hash,refresh_hash,expires_at,deadline,browser_hash)
+ VALUES($1,$2,$3,$4,$5,now()+interval '15 minutes',now()+interval '30 days',$6)`, g.id, g.version, scope, appDigest(access), refresh, browserHash)
 	} else {
 		var ttl int
-		err = tx.QueryRowContext(ctx, `UPDATE oauth_app_sessions SET access_hash=$2,refresh_hash=$3,expires_at=least(deadline,now()+interval '15 minutes') WHERE id=$1 RETURNING floor(extract(epoch FROM expires_at-now()))::int`, session, appDigest(access), refresh).Scan(&ttl)
+		err = tx.QueryRowContext(ctx, `UPDATE oauth_app_sessions SET access_hash=$2,refresh_hash=$3,browser_hash=$4,expires_at=least(deadline,now()+interval '15 minutes') WHERE id=$1 RETURNING floor(extract(epoch FROM expires_at-now()))::int`, session, appDigest(access), refresh, browserHash).Scan(&ttl)
 		out["expires_in"] = ttl
 	}
 	if err != nil {

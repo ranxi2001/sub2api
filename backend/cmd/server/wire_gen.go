@@ -433,7 +433,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	availableChannelHandler := handler.NewAvailableChannelHandler(channelService, apiKeyService, settingService)
 	pelicanShowcaseHandler := handler.NewPelicanShowcaseHandler(pelicanShowcaseService)
 	supportTicketRepository := repository.NewSupportTicketRepository(db)
-	supportTicketService := service.NewSupportTicketService(supportTicketRepository, settingService)
+	supportTicketService := service.ProvideSupportTicketService(supportTicketRepository, settingService, configConfig)
 	supportTicketHandler := handler.NewSupportTicketHandler(supportTicketService)
 	modelPlazaService := service.NewModelPlazaService(channelRepository, groupRepository, pricingService, billingService, modelPricingResolver, gatewayService)
 	modelPlazaPerformanceRepository := repository.NewModelPlazaPerformanceRepository(db)

@@ -40,12 +40,20 @@ const (
 	SupportTicketMaxViolationWindowHours       = 24 * 30
 	SupportTicketDefaultTempBanHours           = 24
 	SupportTicketMaxTempBanHours               = 24 * 365
+
+	// Image attachment limits (#1418): one image at most this many megabytes,
+	// at most this many images on one message.
+	SupportTicketDefaultAttachmentMaxSizeMB     = 5
+	SupportTicketAttachmentMaxSizeMBLimit       = 20
+	SupportTicketDefaultAttachmentMaxPerMessage = 4
+	SupportTicketAttachmentMaxPerMessageLimit   = 10
 )
 
 // SupportTicketConfig holds the admin choices for the ticket form: the categories
 // users pick from (none means the form has no category), how many unclosed
-// tickets one user may hold, a note shown above the form, and the creation
-// thresholds a user must meet before opening a new ticket.
+// tickets one user may hold, a note shown above the form, the creation
+// thresholds a user must meet before opening a new ticket, the write limits
+// and punishment ladder, and the image attachment limits.
 type SupportTicketConfig struct {
 	Categories     []string `json:"categories"`
 	MaxOpenPerUser int      `json:"max_open_per_user"`
@@ -70,20 +78,24 @@ type SupportTicketConfig struct {
 	// 0 restores the default.
 	ViolationWindowHours int `json:"violation_window_hours"`
 	// TempBanHours is the stage-1 punishment length; 0 restores the default.
-	TempBanHours int `json:"temp_ban_hours"`
+	TempBanHours            int `json:"temp_ban_hours"`
+	AttachmentMaxSizeMB     int `json:"attachment_max_size_mb"`
+	AttachmentMaxPerMessage int `json:"attachment_max_per_message"`
 }
 
 func DefaultSupportTicketConfig() SupportTicketConfig {
 	return SupportTicketConfig{
-		Categories:             strings.Split(supportTicketDefaultCategories, ","),
-		MaxOpenPerUser:         SupportTicketDefaultMaxOpen,
-		MinAccountAgeDays:      SupportTicketDefaultMinAccountAgeDays,
-		MinTotalRecharge:       SupportTicketDefaultMinTotalRecharge,
-		MaxMessageChars:        SupportTicketDefaultMaxMessageChars,
-		MaxPendingUserMessages: SupportTicketDefaultMaxPendingUserMessages,
-		ViolationLimit:         SupportTicketDefaultViolationLimit,
-		ViolationWindowHours:   SupportTicketDefaultViolationWindowHours,
-		TempBanHours:           SupportTicketDefaultTempBanHours,
+		Categories:              strings.Split(supportTicketDefaultCategories, ","),
+		MaxOpenPerUser:          SupportTicketDefaultMaxOpen,
+		MinAccountAgeDays:       SupportTicketDefaultMinAccountAgeDays,
+		MinTotalRecharge:        SupportTicketDefaultMinTotalRecharge,
+		MaxMessageChars:         SupportTicketDefaultMaxMessageChars,
+		MaxPendingUserMessages:  SupportTicketDefaultMaxPendingUserMessages,
+		ViolationLimit:          SupportTicketDefaultViolationLimit,
+		ViolationWindowHours:    SupportTicketDefaultViolationWindowHours,
+		TempBanHours:            SupportTicketDefaultTempBanHours,
+		AttachmentMaxSizeMB:     SupportTicketDefaultAttachmentMaxSizeMB,
+		AttachmentMaxPerMessage: SupportTicketDefaultAttachmentMaxPerMessage,
 	}
 }
 
@@ -152,6 +164,18 @@ func NormalizeSupportTicketConfig(cfg SupportTicketConfig) (SupportTicketConfig,
 	}
 	if cfg.TempBanHours < 1 || cfg.TempBanHours > SupportTicketMaxTempBanHours {
 		return cfg, fmt.Errorf("temporary ban length must be 1–%d hours", SupportTicketMaxTempBanHours)
+	}
+	if cfg.AttachmentMaxSizeMB == 0 {
+		cfg.AttachmentMaxSizeMB = SupportTicketDefaultAttachmentMaxSizeMB
+	}
+	if cfg.AttachmentMaxSizeMB < 1 || cfg.AttachmentMaxSizeMB > SupportTicketAttachmentMaxSizeMBLimit {
+		return cfg, fmt.Errorf("ticket attachment size must be 1–%d MB", SupportTicketAttachmentMaxSizeMBLimit)
+	}
+	if cfg.AttachmentMaxPerMessage == 0 {
+		cfg.AttachmentMaxPerMessage = SupportTicketDefaultAttachmentMaxPerMessage
+	}
+	if cfg.AttachmentMaxPerMessage < 1 || cfg.AttachmentMaxPerMessage > SupportTicketAttachmentMaxPerMessageLimit {
+		return cfg, fmt.Errorf("ticket attachments per message must be 1–%d", SupportTicketAttachmentMaxPerMessageLimit)
 	}
 	return cfg, nil
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -23,6 +24,9 @@ type supportTicketHandlerRepo struct {
 	messages map[int64][]service.SupportTicketMessage
 	lastAdd  service.SupportTicketMessageInput
 	banned   map[int64]bool
+
+	attachments      map[int64]*service.SupportTicketAttachment
+	nextAttachmentID int64
 }
 
 func (r *supportTicketHandlerRepo) CreateTicket(_ context.Context, in service.SupportTicketCreateInput) (int64, error) {
@@ -96,6 +100,63 @@ func (r *supportTicketHandlerRepo) ListUserPenaltyEvents(_ context.Context, user
 	return nil, nil
 }
 
+func (r *supportTicketHandlerRepo) CreateAttachment(_ context.Context, att service.SupportTicketAttachment) (int64, error) {
+	if r.attachments == nil {
+		r.attachments = map[int64]*service.SupportTicketAttachment{}
+	}
+	r.nextAttachmentID++
+	stored := att
+	stored.ID = r.nextAttachmentID
+	if stored.CreatedAt.IsZero() {
+		stored.CreatedAt = time.Now()
+	}
+	r.attachments[stored.ID] = &stored
+	return stored.ID, nil
+}
+func (r *supportTicketHandlerRepo) GetAttachment(_ context.Context, id int64) (*service.SupportTicketAttachment, error) {
+	att, ok := r.attachments[id]
+	if !ok {
+		return nil, service.ErrSupportTicketAttachmentNotFound
+	}
+	copied := *att
+	return &copied, nil
+}
+func (r *supportTicketHandlerRepo) DeleteAttachment(_ context.Context, id int64) (string, bool, error) {
+	att, ok := r.attachments[id]
+	if !ok || att.MessageID != 0 {
+		return "", false, nil
+	}
+	delete(r.attachments, id)
+	return att.StoragePath, true, nil
+}
+func (r *supportTicketHandlerRepo) CountAttachmentsSince(_ context.Context, userID int64, since time.Time) (int64, error) {
+	var count int64
+	for _, att := range r.attachments {
+		if att.UploaderUserID == userID && att.CreatedAt.After(since) {
+			count++
+		}
+	}
+	return count, nil
+}
+func (r *supportTicketHandlerRepo) SumAttachmentBytes(_ context.Context, userID int64) (int64, error) {
+	var total int64
+	for _, att := range r.attachments {
+		if att.UploaderUserID == userID {
+			total += att.SizeBytes
+		}
+	}
+	return total, nil
+}
+func (r *supportTicketHandlerRepo) ListAttachmentPaths(_ context.Context, ticketID int64) ([]string, error) {
+	paths := []string{}
+	for _, att := range r.attachments {
+		if att.TicketID == ticketID {
+			paths = append(paths, att.StoragePath)
+		}
+	}
+	return paths, nil
+}
+
 // supportTicketSettingRepo serves the two settings the ticket switch reads.
 type supportTicketSettingRepo struct {
 	service.SettingRepository
@@ -120,7 +181,9 @@ func newSupportTicketTestRouter(t *testing.T, enabled bool) (*gin.Engine, *suppo
 		service.SettingKeySupportTicketConfig:  `{"categories":["账户与充值","其他"],"max_open_per_user":5,"notice":"工作时间 9–21 点"}`,
 	}}
 	repo := &supportTicketHandlerRepo{tickets: map[int64]*service.SupportTicket{}, messages: map[int64][]service.SupportTicketMessage{}}
-	h := NewSupportTicketHandler(service.NewSupportTicketService(repo, service.NewSettingService(settings, &config.Config{})))
+	svc := service.NewSupportTicketService(repo, service.NewSettingService(settings, &config.Config{}))
+	svc.SetAttachmentStore(service.NewSupportTicketAttachmentStore(t.TempDir()))
+	h := NewSupportTicketHandler(svc)
 
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
@@ -141,6 +204,9 @@ func newSupportTicketTestRouter(t *testing.T, enabled bool) (*gin.Engine, *suppo
 	user.GET("", h.List)
 	user.POST("", h.Create)
 	user.GET("/summary", h.Summary)
+	user.POST("/attachments", h.UploadAttachment)
+	user.GET("/attachments/:attachmentId", h.AttachmentContent)
+	user.DELETE("/attachments/:attachmentId", h.DeleteAttachment)
 	user.GET("/:id", h.Get)
 	user.POST("/:id/messages", h.Reply)
 	user.POST("/:id/close", h.Close)
@@ -151,6 +217,9 @@ func newSupportTicketTestRouter(t *testing.T, enabled bool) (*gin.Engine, *suppo
 	admin.GET("/users/:user_id/ticket-ban", h.AdminGetUserBan)
 	admin.POST("/users/:user_id/ticket-ban", h.AdminSetUserBan)
 	admin.POST("/users/:user_id/ticket-temp-ban/clear", h.AdminClearUserTempBan)
+	admin.POST("/attachments", h.AdminUploadAttachment)
+	admin.GET("/attachments/:attachmentId", h.AdminAttachmentContent)
+	admin.DELETE("/attachments/:attachmentId", h.AdminDeleteAttachment)
 	admin.GET("/:id", h.AdminGet)
 	admin.POST("/:id/messages", h.AdminReply)
 	admin.POST("/:id/status", h.AdminSetStatus)
@@ -212,7 +281,8 @@ func TestSupportTicketHandlerUserFlow(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	var summary service.SupportTicketUserSummary
 	require.NoError(t, json.Unmarshal(env.Data, &summary))
-	require.Equal(t, service.SupportTicketUserSummary{UnreadCount: 1, OpenCount: 2, MaxOpen: 5, Categories: []string{"账户与充值", "其他"}, Notice: "工作时间 9–21 点", MaxMessageChars: service.SupportTicketDefaultMaxMessageChars}, summary)
+	require.Equal(t, service.SupportTicketUserSummary{UnreadCount: 1, OpenCount: 2, MaxOpen: 5, Categories: []string{"账户与充值", "其他"}, Notice: "工作时间 9–21 点", MaxMessageChars: service.SupportTicketDefaultMaxMessageChars,
+		AttachmentMaxBytes: int64(service.SupportTicketDefaultAttachmentMaxSizeMB) << 20, AttachmentMaxPerMessage: service.SupportTicketDefaultAttachmentMaxPerMessage}, summary)
 
 	status, env = supportTicketCall(t, router, http.MethodGet, "/api/v1/support-tickets/1", "", "other")
 	require.Equal(t, http.StatusNotFound, status)
@@ -266,7 +336,7 @@ func TestSupportTicketHandlerAdminFlow(t *testing.T) {
 
 	status, env = supportTicketCall(t, router, http.MethodGet, "/api/v1/admin/support-tickets/summary", "", "admin")
 	require.Equal(t, http.StatusOK, status)
-	require.JSONEq(t, `{"pending_count":3,"categories":["账户与充值","其他"]}`, string(env.Data))
+	require.JSONEq(t, `{"pending_count":3,"categories":["账户与充值","其他"],"attachment_max_bytes":5242880,"attachment_max_per_message":4}`, string(env.Data))
 
 	status, _ = supportTicketCall(t, router, http.MethodDelete, "/api/v1/admin/support-tickets/1", "", "admin")
 	require.Equal(t, http.StatusOK, status)

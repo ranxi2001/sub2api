@@ -38,6 +38,25 @@ func appReply(c *gin.Context, data any, err error) {
 	}
 	response.Success(c, data)
 }
+
+// Clients predating pagination expect all rows as a JSON array.
+func appPage(c *gin.Context) (int, int) {
+	q := c.Request.URL.Query()
+	if !q.Has("page") && !q.Has("page_size") && !q.Has("limit") {
+		return 1, 0
+	}
+	page, size := response.ParsePagination(c)
+	return page, min(size, 50)
+}
+
+func appListReply(c *gin.Context, out []map[string]any, total int64, page, size int, err error) {
+	if err != nil || size == 0 {
+		appReply(c, out, err)
+		return
+	}
+	response.Paginated(c, out, total, page, size)
+}
+
 func appTime(raw string) (*time.Time, error) {
 	if raw == "" {
 		return nil, nil
@@ -88,7 +107,7 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 			c.JSON(200, out)
 		})
 	}
-	for _, path := range []string{"me", "usage"} {
+	for _, path := range []string{"me", "usage", "channel"} {
 		api.GET("/"+path, limit.LimitWithOptions("app-oauth-resource", 600, time.Minute, mcpRateLimitOptions), func(c *gin.Context) {
 			ctx := c.Request.Context()
 			for key, values := range c.Request.URL.Query() {
@@ -105,6 +124,14 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 			p, err := s.Authenticate(ctx, auth[1])
 			if err != nil {
 				appReply(c, nil, err)
+				return
+			}
+			if path == "channel" {
+				if !p.Has("channel:read") || !strings.HasPrefix(p.Key.Key, "sk-app.") {
+					appReply(c, nil, service.AppError("insufficient_scope"))
+					return
+				}
+				appReply(c, gin.H{"client_id": p.App.ClientID, "name": p.App.Name, "base_url": strings.TrimRight(settings.GetFrontendURL(ctx), "/"), "group_id": p.App.GroupID, "default_model": p.App.Model, "api_key": p.Key.Key}, nil)
 				return
 			}
 			start, e := appTime(c.Query("start"))
@@ -126,6 +153,10 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 	})
 	user.GET("/app-oauth/apps/:client", func(c *gin.Context) {
 		out, err := s.Launch(c.Request.Context(), c.Param("client"))
+		if err == service.AppError("invalid_client") {
+			response.ErrorWithDetails(c, http.StatusNotFound, "app_not_found", "app_not_found", nil)
+			return
+		}
 		appReply(c, out, err)
 	})
 	user.POST("/app-oauth/preview", func(c *gin.Context) {
@@ -154,7 +185,11 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 		appReply(c, gin.H{"callback_url": callback}, err)
 	})
 	manage := v1.Group("/admin/oauth-apps", noStore, gin.HandlerFunc(admin), panel.Global(), gin.HandlerFunc(audit), h.Admin.Account.AuthorizeObserver, middleware.AdminComplianceGuard(settings), h.Admin.Account.ScopedAdminKeyAccounts, h.Admin.Account.InitialOAuthProxyGuard)
-	manage.GET("", func(c *gin.Context) { out, err := s.Apps(c.Request.Context()); appReply(c, out, err) })
+	manage.GET("", func(c *gin.Context) {
+		page, size := appPage(c)
+		out, total, err := s.Apps(c.Request.Context(), page, size)
+		appListReply(c, out, total, page, size, err)
+	})
 	grants := func(isAdmin bool) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			var uid int64
@@ -171,8 +206,9 @@ func RegisterAppOAuth(v1 *gin.RouterGroup, s *service.AppOAuthService, h *handle
 				appReply(c, nil, s.Revoke(c.Request.Context(), uid, c.Param("client"), id))
 				return
 			}
-			out, err := s.Grants(c.Request.Context(), uid, c.Param("client"))
-			appReply(c, out, err)
+			page, size := appPage(c)
+			out, total, err := s.Grants(c.Request.Context(), uid, c.Param("client"), page, size)
+			appListReply(c, out, total, page, size, err)
 		}
 	}
 	user.GET("/user/app-grants", grants(false))

@@ -6,6 +6,7 @@ import (
 	"context"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
@@ -203,4 +204,88 @@ func TestSupportTicketRepositoryLifecycle(t *testing.T) {
 	deleted, err = repo.DeleteTicket(ctx, third)
 	require.NoError(t, err)
 	require.False(t, deleted)
+}
+
+// TestSupportTicketRepositoryAttachments covers the upload-first attachment
+// flow (#1418): rows start unbound, binding is atomic with the message write
+// and restricted to the uploader, and ticket deletion cascades the rows.
+func TestSupportTicketRepositoryAttachments(t *testing.T) {
+	ctx := context.Background()
+	client := testEntClient(t)
+	repo := NewSupportTicketRepository(integrationDB)
+	alice := mustCreateUser(t, client, &service.User{Email: "st-att-alice-" + uuid.NewString() + "@example.com", Username: "alice"})
+	bob := mustCreateUser(t, client, &service.User{Email: "st-att-bob-" + uuid.NewString() + "@example.com", Username: "bob"})
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(ctx, `DELETE FROM users WHERE id = ANY($1)`, pq.Array([]int64{alice.ID, bob.ID}))
+		require.NoError(t, err)
+	})
+	limits := service.SupportTicketLimits{MaxOpen: 5, MessagesPerMinute: 10, TicketsPerDay: 5}
+
+	attID, err := repo.CreateAttachment(ctx, service.SupportTicketAttachment{
+		UploaderUserID: alice.ID, FileName: "shot.png", ContentType: "image/png", SizeBytes: 123, StoragePath: "2026/12/x.png",
+	})
+	require.NoError(t, err)
+	require.Positive(t, attID)
+
+	// Another user cannot bind Alice's upload; the whole create rolls back.
+	_, err = repo.CreateTicket(ctx, service.SupportTicketCreateInput{
+		UserID: bob.ID, Category: "其他", Title: "stolen image", Body: "hi", AttachmentIDs: []int64{attID}, Limits: limits,
+	})
+	require.ErrorIs(t, err, service.ErrSupportTicketAttachmentInvalid)
+
+	// The uploader binds it to her opening message.
+	ticketID, err := repo.CreateTicket(ctx, service.SupportTicketCreateInput{
+		UserID: alice.ID, Category: "其他", Title: "with image", Body: "see attached", AttachmentIDs: []int64{attID}, Limits: limits,
+	})
+	require.NoError(t, err)
+
+	_, messages, err := repo.GetTicket(ctx, ticketID, alice.ID, false)
+	require.NoError(t, err)
+	require.Len(t, messages, 1)
+	require.Len(t, messages[0].Attachments, 1)
+	require.Equal(t, attID, messages[0].Attachments[0].ID)
+	require.Equal(t, "shot.png", messages[0].Attachments[0].FileName)
+
+	att, err := repo.GetAttachment(ctx, attID)
+	require.NoError(t, err)
+	require.Equal(t, alice.ID, att.TicketOwnerID)
+	require.Equal(t, ticketID, att.TicketID)
+
+	// A bound attachment is part of a sent message and cannot be draft-deleted.
+	_, deleted, err := repo.DeleteAttachment(ctx, attID)
+	require.NoError(t, err)
+	require.False(t, deleted)
+
+	// Quota counters see the upload.
+	since, err := repo.CountAttachmentsSince(ctx, alice.ID, time.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, since)
+	total, err := repo.SumAttachmentBytes(ctx, alice.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 123, total)
+
+	paths, err := repo.ListAttachmentPaths(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"2026/12/x.png"}, paths)
+
+	// A second upload binds to a reply; rebinding it must fail.
+	att2, err := repo.CreateAttachment(ctx, service.SupportTicketAttachment{
+		UploaderUserID: alice.ID, FileName: "more.png", ContentType: "image/png", SizeBytes: 10, StoragePath: "2026/12/y.png",
+	})
+	require.NoError(t, err)
+	require.NoError(t, repo.AddMessage(ctx, service.SupportTicketMessageInput{
+		TicketID: ticketID, OwnerID: alice.ID, AuthorRole: service.SupportTicketRoleUser, AuthorUserID: alice.ID,
+		Body: "one more", AttachmentIDs: []int64{att2}, NextStatus: service.SupportTicketStatusPending, Limits: limits,
+	}))
+	require.ErrorIs(t, repo.AddMessage(ctx, service.SupportTicketMessageInput{
+		TicketID: ticketID, OwnerID: alice.ID, AuthorRole: service.SupportTicketRoleUser, AuthorUserID: alice.ID,
+		Body: "reuse", AttachmentIDs: []int64{att2}, NextStatus: service.SupportTicketStatusPending, Limits: limits,
+	}), service.ErrSupportTicketAttachmentInvalid)
+
+	// Deleting the ticket cascades the attachment rows away.
+	deletedTicket, err := repo.DeleteTicket(ctx, ticketID)
+	require.NoError(t, err)
+	require.True(t, deletedTicket)
+	_, err = repo.GetAttachment(ctx, attID)
+	require.ErrorIs(t, err, service.ErrSupportTicketAttachmentNotFound)
 }

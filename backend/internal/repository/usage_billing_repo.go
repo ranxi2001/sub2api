@@ -673,7 +673,7 @@ const usageBillingAPIKeyQuotaUpdate = `
 				ELSE status
 			END,
 			updated_at = NOW()
-		WHERE id = $2 AND (deleted_at IS NULL OR key LIKE 'app:%')`
+		WHERE id = $2 AND (deleted_at IS NULL OR key LIKE 'app:%' OR key LIKE 'sk-app.%')`
 
 func incrementUsageBillingAPIKeyQuota(ctx context.Context, tx *sql.Tx, apiKeyID int64, amount float64) (bool, error) {
 	var exhausted bool

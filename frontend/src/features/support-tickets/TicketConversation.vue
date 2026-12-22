@@ -20,6 +20,11 @@
             : 'rounded-tl-md bg-gray-50 text-gray-900 ring-1 ring-gray-200 dark:bg-dark-800 dark:text-gray-100 dark:ring-dark-700'"
         >
           <TicketMessageBody :text="message.body" />
+          <TicketAttachmentGallery
+            v-if="message.attachments?.length"
+            :attachments="message.attachments"
+            :admin="viewer === 'admin'"
+          />
         </div>
       </div>
     </li>
@@ -31,6 +36,7 @@ import { useI18n } from 'vue-i18n'
 import type { SupportTicketMessage, SupportTicketRole } from '@/api/supportTickets'
 import { formatDateTimeToMinute } from '@/utils/format'
 import TicketMessageBody from './TicketMessageBody.vue'
+import TicketAttachmentGallery from './TicketAttachmentGallery.vue'
 
 // viewer decides which side is "mine" and how authors are named.
 const props = defineProps<{ messages: SupportTicketMessage[]; viewer: SupportTicketRole }>()

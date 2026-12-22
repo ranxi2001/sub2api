@@ -1167,7 +1167,9 @@ func TestAPIContracts(t *testing.T) {
 					"support_ticket_config": {
 						"categories": ["账户与充值", "API 使用问题", "模型与渠道", "建议与反馈", "其他"],
 						"max_open_per_user": 5,
-						"notice": ""
+						"notice": "",
+						"attachment_max_size_mb": 5,
+						"attachment_max_per_message": 4
 					},
 					"prism_browser_enabled": false,
 					"prism_browser_base_url": "http://127.0.0.1:8319/v1",
@@ -1564,7 +1566,9 @@ func TestAPIContracts(t *testing.T) {
 					"support_ticket_config": {
 						"categories": ["账户与充值", "API 使用问题", "模型与渠道", "建议与反馈", "其他"],
 						"max_open_per_user": 5,
-						"notice": ""
+						"notice": "",
+						"attachment_max_size_mb": 5,
+						"attachment_max_per_message": 4
 					},
 					"prism_browser_enabled": false,
 					"prism_browser_base_url": "http://127.0.0.1:8319/v1",
