@@ -120,6 +120,7 @@ type Config struct {
 	BatchImage              BatchImageConfig              `mapstructure:"batch_image"`
 	ImageStorage            ImageStorageConfig            `mapstructure:"image_storage"`
 	Plugins                 PluginConfig                  `mapstructure:"plugins"`
+	SupportTicket           SupportTicketStorageConfig    `mapstructure:"support_ticket"`
 
 	ImageTaskResultTTLSeconds int `mapstructure:"image_task_result_ttl_seconds"`
 
@@ -188,6 +189,13 @@ func (c *MCPConfig) Validate() error {
 	}
 	c.PublicURL = u.String()
 	return nil
+}
+
+// SupportTicketStorageConfig locates the local files of support ticket image
+// attachments (#1418). AttachmentsDir empty means the default
+// <DATA_DIR or ./data>/support-ticket-attachments.
+type SupportTicketStorageConfig struct {
+	AttachmentsDir string `mapstructure:"attachments_dir"`
 }
 
 // PluginConfig 控制管理员手动上传的本地进程插件。
@@ -2862,6 +2870,9 @@ func setDefaults() {
 	viper.SetDefault("batch_image.vertex_output_retention_hours", 72)
 	viper.SetDefault("batch_image.vertex_batch_prediction_base_url", "")
 	viper.SetDefault("batch_image.vertex_gcs_base_url", "")
+
+	// Support ticket image attachments (#1418): local storage root, empty = default.
+	viper.SetDefault("support_ticket.attachments_dir", "")
 
 	// Async image task result retention.
 	viper.SetDefault("image_task_result_ttl_seconds", 86400)

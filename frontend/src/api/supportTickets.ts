@@ -19,6 +19,13 @@ export const SUPPORT_TICKET_CATEGORY_MAX = 32
 export const SUPPORT_TICKET_MAX_CATEGORIES = 20
 export const SUPPORT_TICKET_NOTICE_MAX = 500
 export const SUPPORT_TICKET_MAX_OPEN_LIMIT = 50
+/** Image attachments (#1418): the picker accept list mirrors the server sniffing. */
+export const SUPPORT_TICKET_ATTACHMENT_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp'
+/** Fallbacks matching the server defaults, used until a summary reports the real limits. */
+export const SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES = 5 * 1024 * 1024
+export const SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE = 4
+export const SUPPORT_TICKET_ATTACHMENT_MAX_SIZE_MB_LIMIT = 20
+export const SUPPORT_TICKET_ATTACHMENT_MAX_PER_MESSAGE_LIMIT = 10
 
 export interface SupportTicketUser {
   id: number
@@ -49,12 +56,25 @@ export interface SupportTicket {
   user?: SupportTicketUser
 }
 
+/** One image attached to a message. `url` needs auth; fetch it as a blob. */
+export interface SupportTicketAttachment {
+  id: number
+  ticket_id?: number
+  message_id?: number
+  file_name: string
+  content_type: string
+  size_bytes: number
+  url: string
+  created_at: string
+}
+
 export interface SupportTicketMessage {
   id: number
   author_role: SupportTicketRole
   /** Which admin replied; admin views only. */
   author_name?: string
   body: string
+  attachments?: SupportTicketAttachment[]
   created_at: string
 }
 
@@ -69,11 +89,15 @@ export interface SupportTicketUserSummary {
   max_open: number
   categories: string[]
   notice: string
+  attachment_max_bytes?: number
+  attachment_max_per_message?: number
 }
 
 export interface SupportTicketAdminSummary {
   pending_count: number
   categories: string[]
+  attachment_max_bytes?: number
+  attachment_max_per_message?: number
 }
 
 /** Admin settings card (系统设置 → 功能 → 网站工单). */
@@ -81,12 +105,15 @@ export interface SupportTicketConfig {
   categories: string[]
   max_open_per_user: number
   notice: string
+  attachment_max_size_mb?: number
+  attachment_max_per_message?: number
 }
 
 export interface CreateSupportTicketRequest {
   category: string
   title: string
   body: string
+  attachment_ids?: number[]
 }
 
 /** Length as the server counts it: Unicode code points, not UTF-16 units. */
@@ -116,8 +143,8 @@ export async function getMyTicket(id: number): Promise<SupportTicketDetail> {
   return data
 }
 
-export async function replyMyTicket(id: number, body: string): Promise<SupportTicketDetail> {
-  const { data } = await apiClient.post<SupportTicketDetail>(`/support-tickets/${id}/messages`, { body })
+export async function replyMyTicket(id: number, body: string, attachmentIds: number[] = []): Promise<SupportTicketDetail> {
+  const { data } = await apiClient.post<SupportTicketDetail>(`/support-tickets/${id}/messages`, { body, attachment_ids: attachmentIds })
   return data
 }
 
@@ -154,8 +181,8 @@ export async function getTicket(id: number): Promise<SupportTicketDetail> {
   return data
 }
 
-export async function replyTicket(id: number, body: string, status: SupportTicketReplyStatus): Promise<SupportTicketDetail> {
-  const { data } = await apiClient.post<SupportTicketDetail>(`/admin/support-tickets/${id}/messages`, { body, status })
+export async function replyTicket(id: number, body: string, status: SupportTicketReplyStatus, attachmentIds: number[] = []): Promise<SupportTicketDetail> {
+  const { data } = await apiClient.post<SupportTicketDetail>(`/admin/support-tickets/${id}/messages`, { body, status, attachment_ids: attachmentIds })
   return data
 }
 
@@ -167,4 +194,32 @@ export async function setTicketStatus(id: number, status: 'processing' | 'closed
 
 export async function deleteTicket(id: number): Promise<void> {
   await apiClient.delete(`/admin/support-tickets/${id}`)
+}
+
+// ---- attachments (#1418) ----
+
+function attachmentBase(admin: boolean): string {
+  return admin ? '/admin/support-tickets/attachments' : '/support-tickets/attachments'
+}
+
+/** Uploads one image; the returned attachment binds when the message is sent. */
+export async function uploadTicketAttachment(file: File, admin = false): Promise<SupportTicketAttachment> {
+  const form = new FormData()
+  form.append('file', file)
+  const { data } = await apiClient.post<SupportTicketAttachment>(attachmentBase(admin), form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000,
+  })
+  return data
+}
+
+/** Removes one not-yet-sent upload (the composer's remove action). */
+export async function deleteTicketAttachment(id: number, admin = false): Promise<void> {
+  await apiClient.delete(`${attachmentBase(admin)}/${id}`)
+}
+
+/** Downloads one attachment through the authenticated API for display. */
+export async function fetchTicketAttachmentBlob(id: number, admin = false): Promise<Blob> {
+  const { data } = await apiClient.get<Blob>(`${attachmentBase(admin)}/${id}`, { responseType: 'blob' })
+  return data
 }

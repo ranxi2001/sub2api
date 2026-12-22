@@ -19,21 +19,33 @@ const (
 	SupportTicketMaxOpenLimit      = 50
 	SupportTicketNoticeMaxRunes    = 500
 	supportTicketDefaultCategories = "账户与充值,API 使用问题,模型与渠道,建议与反馈,其他"
+
+	// Image attachment limits (#1418): one image at most this many megabytes,
+	// at most this many images on one message.
+	SupportTicketDefaultAttachmentMaxSizeMB     = 5
+	SupportTicketAttachmentMaxSizeMBLimit       = 20
+	SupportTicketDefaultAttachmentMaxPerMessage = 4
+	SupportTicketAttachmentMaxPerMessageLimit   = 10
 )
 
 // SupportTicketConfig holds the admin choices for the ticket form: the categories
 // users pick from (none means the form has no category), how many unclosed
-// tickets one user may hold, and a note shown above the form.
+// tickets one user may hold, a note shown above the form, and the image
+// attachment limits.
 type SupportTicketConfig struct {
-	Categories     []string `json:"categories"`
-	MaxOpenPerUser int      `json:"max_open_per_user"`
-	Notice         string   `json:"notice"`
+	Categories              []string `json:"categories"`
+	MaxOpenPerUser          int      `json:"max_open_per_user"`
+	Notice                  string   `json:"notice"`
+	AttachmentMaxSizeMB     int      `json:"attachment_max_size_mb"`
+	AttachmentMaxPerMessage int      `json:"attachment_max_per_message"`
 }
 
 func DefaultSupportTicketConfig() SupportTicketConfig {
 	return SupportTicketConfig{
-		Categories:     strings.Split(supportTicketDefaultCategories, ","),
-		MaxOpenPerUser: SupportTicketDefaultMaxOpen,
+		Categories:              strings.Split(supportTicketDefaultCategories, ","),
+		MaxOpenPerUser:          SupportTicketDefaultMaxOpen,
+		AttachmentMaxSizeMB:     SupportTicketDefaultAttachmentMaxSizeMB,
+		AttachmentMaxPerMessage: SupportTicketDefaultAttachmentMaxPerMessage,
 	}
 }
 
@@ -70,6 +82,18 @@ func NormalizeSupportTicketConfig(cfg SupportTicketConfig) (SupportTicketConfig,
 	cfg.Notice = cleanSupportTicketText(cfg.Notice)
 	if utf8.RuneCountInString(cfg.Notice) > SupportTicketNoticeMaxRunes {
 		return cfg, fmt.Errorf("the ticket notice must be at most %d characters", SupportTicketNoticeMaxRunes)
+	}
+	if cfg.AttachmentMaxSizeMB == 0 {
+		cfg.AttachmentMaxSizeMB = SupportTicketDefaultAttachmentMaxSizeMB
+	}
+	if cfg.AttachmentMaxSizeMB < 1 || cfg.AttachmentMaxSizeMB > SupportTicketAttachmentMaxSizeMBLimit {
+		return cfg, fmt.Errorf("ticket attachment size must be 1–%d MB", SupportTicketAttachmentMaxSizeMBLimit)
+	}
+	if cfg.AttachmentMaxPerMessage == 0 {
+		cfg.AttachmentMaxPerMessage = SupportTicketDefaultAttachmentMaxPerMessage
+	}
+	if cfg.AttachmentMaxPerMessage < 1 || cfg.AttachmentMaxPerMessage > SupportTicketAttachmentMaxPerMessageLimit {
+		return cfg, fmt.Errorf("ticket attachments per message must be 1–%d", SupportTicketAttachmentMaxPerMessageLimit)
 	}
 	return cfg, nil
 }

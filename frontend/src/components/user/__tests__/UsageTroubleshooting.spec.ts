@@ -52,7 +52,7 @@ describe('usage troubleshooting', () => {
     expect(mocks.create).not.toHaveBeenCalled()
     expect((wrapper.get('[data-testid="ticket-body"]').element as HTMLTextAreaElement).value).toBe(usageSupportSummary(detail))
     await wrapper.get('[data-testid="ticket-create-form"]').trigger('submit'); await flushPromises()
-    expect(mocks.create).toHaveBeenCalledWith({ category: '', title: 'usage.troubleshooting.ticketTitle', body: usageSupportSummary(detail) })
+    expect(mocks.create).toHaveBeenCalledWith({ category: '', title: 'usage.troubleshooting.ticketTitle', body: usageSupportSummary(detail), attachment_ids: [] })
   })
   it('keeps the support feature switch and ticket limit enforced', async () => {
     settings.support_ticket_enabled = false

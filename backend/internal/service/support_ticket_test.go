@@ -30,6 +30,9 @@ type supportTicketRepoFake struct {
 	reads    []string
 	seen     []int    // message counts passed to MarkRead
 	counts   [3]int64 // unread, open, pending
+
+	attachments      map[int64]*SupportTicketAttachment
+	nextAttachmentID int64
 }
 
 func (r *supportTicketRepoFake) CreateTicket(_ context.Context, in SupportTicketCreateInput) (int64, error) {
@@ -65,6 +68,64 @@ func (r *supportTicketRepoFake) SetStatus(_ context.Context, in SupportTicketSta
 }
 func (r *supportTicketRepoFake) DeleteTicket(context.Context, int64) (bool, error) {
 	return r.deleted, r.err
+}
+
+// Attachment storage for the fake: rows live in a map, "files" are not touched.
+func (r *supportTicketRepoFake) CreateAttachment(_ context.Context, att SupportTicketAttachment) (int64, error) {
+	if r.attachments == nil {
+		r.attachments = map[int64]*SupportTicketAttachment{}
+	}
+	r.nextAttachmentID++
+	stored := att
+	stored.ID = r.nextAttachmentID
+	if stored.CreatedAt.IsZero() {
+		stored.CreatedAt = time.Now()
+	}
+	r.attachments[stored.ID] = &stored
+	return stored.ID, r.err
+}
+func (r *supportTicketRepoFake) GetAttachment(_ context.Context, id int64) (*SupportTicketAttachment, error) {
+	att, ok := r.attachments[id]
+	if !ok {
+		return nil, ErrSupportTicketAttachmentNotFound
+	}
+	copied := *att
+	return &copied, nil
+}
+func (r *supportTicketRepoFake) DeleteAttachment(_ context.Context, id int64) (string, bool, error) {
+	att, ok := r.attachments[id]
+	if !ok || att.MessageID != 0 {
+		return "", false, r.err
+	}
+	delete(r.attachments, id)
+	return att.StoragePath, true, r.err
+}
+func (r *supportTicketRepoFake) CountAttachmentsSince(_ context.Context, userID int64, since time.Time) (int64, error) {
+	var count int64
+	for _, att := range r.attachments {
+		if att.UploaderUserID == userID && att.CreatedAt.After(since) {
+			count++
+		}
+	}
+	return count, r.err
+}
+func (r *supportTicketRepoFake) SumAttachmentBytes(_ context.Context, userID int64) (int64, error) {
+	var total int64
+	for _, att := range r.attachments {
+		if att.UploaderUserID == userID {
+			total += att.SizeBytes
+		}
+	}
+	return total, r.err
+}
+func (r *supportTicketRepoFake) ListAttachmentPaths(_ context.Context, ticketID int64) ([]string, error) {
+	paths := []string{}
+	for _, att := range r.attachments {
+		if att.TicketID == ticketID {
+			paths = append(paths, att.StoragePath)
+		}
+	}
+	return paths, r.err
 }
 func (r *supportTicketRepoFake) CountUnread(context.Context, int64) (int64, error) {
 	return r.counts[0], nil
@@ -117,13 +178,13 @@ func TestSupportTicketDisabledEverywhere(t *testing.T) {
 				return err
 			},
 			"get":          func() error { _, err := s.GetForUser(ctx, 42, 7); return err },
-			"reply":        func() error { _, err := s.ReplyAsUser(ctx, 42, 7, "hi"); return err },
+			"reply":        func() error { _, err := s.ReplyAsUser(ctx, 42, 7, "hi", nil); return err },
 			"close":        func() error { _, err := s.CloseAsUser(ctx, 42, 7); return err },
 			"reopen":       func() error { _, err := s.ReopenAsUser(ctx, 42, 7); return err },
 			"adminSummary": func() error { _, err := s.AdminSummary(ctx); return err },
 			"adminList":    func() error { _, err := s.ListForAdmin(ctx, SupportTicketListFilter{}); return err },
 			"adminGet":     func() error { _, err := s.GetForAdmin(ctx, 7); return err },
-			"adminReply":   func() error { _, err := s.ReplyAsAdmin(ctx, 1, 7, "hi", ""); return err },
+			"adminReply":   func() error { _, err := s.ReplyAsAdmin(ctx, 1, 7, "hi", "", nil); return err },
 			"adminStatus":  func() error { _, err := s.SetStatusAsAdmin(ctx, 7, SupportTicketStatusClosed); return err },
 			"delete":       func() error { return s.Delete(ctx, 7) },
 		}
@@ -198,7 +259,7 @@ func TestSupportTicketLimitErrorsCarryTheLimit(t *testing.T) {
 		s := newSupportTicketTestService(repo)
 		_, got := s.Create(ctx, 42, SupportTicketCreateRequest{Title: "t", Body: "b", Category: "其他"})
 		if err == ErrSupportTicketFull {
-			_, got = s.ReplyAsUser(ctx, 42, 7, "b")
+			_, got = s.ReplyAsUser(ctx, 42, 7, "b", nil)
 		}
 		require.ErrorIs(t, got, err)
 		var appErr *infraerrors.ApplicationError
@@ -242,7 +303,7 @@ func TestSupportTicketReplies(t *testing.T) {
 	s := newSupportTicketTestService(repo)
 	ctx := context.Background()
 
-	_, err := s.ReplyAsUser(ctx, 42, 7, "  more info  ")
+	_, err := s.ReplyAsUser(ctx, 42, 7, "  more info  ", nil)
 	require.NoError(t, err)
 	require.Equal(t, SupportTicketMessageInput{
 		TicketID: 7, OwnerID: 42, AuthorRole: SupportTicketRoleUser, AuthorUserID: 42, Body: "more info",
@@ -254,7 +315,7 @@ func TestSupportTicketReplies(t *testing.T) {
 		SupportTicketStatusProcessing: SupportTicketStatusProcessing,
 		SupportTicketStatusClosed:     SupportTicketStatusClosed,
 	} {
-		_, err = s.ReplyAsAdmin(ctx, 1, 7, "fixed", status)
+		_, err = s.ReplyAsAdmin(ctx, 1, 7, "fixed", status, nil)
 		require.NoError(t, err)
 		last := repo.added[len(repo.added)-1]
 		require.Equal(t, want, last.NextStatus)
@@ -263,9 +324,9 @@ func TestSupportTicketReplies(t *testing.T) {
 		require.Equal(t, SupportTicketLimits{}, last.Limits, "admins are not rate limited")
 	}
 	added := len(repo.added)
-	_, err = s.ReplyAsAdmin(ctx, 1, 7, "fixed", SupportTicketStatusPending)
+	_, err = s.ReplyAsAdmin(ctx, 1, 7, "fixed", SupportTicketStatusPending, nil)
 	require.ErrorIs(t, err, ErrSupportTicketBadStatus)
-	_, err = s.ReplyAsUser(ctx, 42, 7, " ")
+	_, err = s.ReplyAsUser(ctx, 42, 7, " ", nil)
 	require.ErrorIs(t, err, ErrSupportTicketBodyRequired)
 	require.Len(t, repo.added, added)
 }
@@ -390,7 +451,8 @@ func TestSupportTicketRuntimeReadsSwitchAndConfig(t *testing.T) {
 	s := &SettingService{settingRepo: repo}
 	runtime, err := s.GetSupportTicketRuntime(context.Background())
 	require.NoError(t, err)
-	require.Equal(t, SupportTicketRuntime{Enabled: true, Config: SupportTicketConfig{Categories: []string{"其他"}, MaxOpenPerUser: 2, Notice: "n"}}, runtime)
+	require.Equal(t, SupportTicketRuntime{Enabled: true, Config: SupportTicketConfig{Categories: []string{"其他"}, MaxOpenPerUser: 2, Notice: "n",
+		AttachmentMaxSizeMB: SupportTicketDefaultAttachmentMaxSizeMB, AttachmentMaxPerMessage: SupportTicketDefaultAttachmentMaxPerMessage}}, runtime)
 
 	repo.values[SettingKeySupportTicketEnabled] = "1"
 	runtime, err = s.GetSupportTicketRuntime(context.Background())

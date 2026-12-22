@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 type supportTicketRepository struct{ db *sql.DB }
@@ -84,8 +86,12 @@ func (r *supportTicketRepository) CreateTicket(ctx context.Context, in service.S
 		in.UserID, in.Category, in.Title).Scan(&id); err != nil {
 		return 0, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO support_ticket_messages (ticket_id, author_role, author_user_id, body)
-		VALUES ($1, 'user', $2, $3)`, id, in.UserID, in.Body); err != nil {
+	var messageID int64
+	if err := tx.QueryRowContext(ctx, `INSERT INTO support_ticket_messages (ticket_id, author_role, author_user_id, body)
+		VALUES ($1, 'user', $2, $3) RETURNING id`, id, in.UserID, in.Body).Scan(&messageID); err != nil {
+		return 0, err
+	}
+	if err := bindSupportTicketAttachments(ctx, tx, id, messageID, in.UserID, in.AttachmentIDs); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit()
@@ -180,7 +186,43 @@ func (r *supportTicketRepository) GetTicket(ctx context.Context, id, ownerID int
 		}
 		messages = append(messages, message)
 	}
-	return ticket, messages, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if err := r.loadSupportTicketAttachments(ctx, id, messages); err != nil {
+		return nil, nil, err
+	}
+	return ticket, messages, nil
+}
+
+// loadSupportTicketAttachments fills every message's Attachments from one
+// query; messages without images keep a nil slice and serialize without the field.
+func (r *supportTicketRepository) loadSupportTicketAttachments(ctx context.Context, ticketID int64, messages []service.SupportTicketMessage) error {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, COALESCE(ticket_id, 0), COALESCE(message_id, 0),
+		COALESCE(uploader_user_id, 0), file_name, content_type, size_bytes, storage_path, created_at
+		FROM support_ticket_attachments WHERE ticket_id = $1 AND message_id IS NOT NULL ORDER BY id`, ticketID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	byMessage := make(map[int64][]service.SupportTicketAttachment)
+	for rows.Next() {
+		var att service.SupportTicketAttachment
+		if err := rows.Scan(&att.ID, &att.TicketID, &att.MessageID, &att.UploaderUserID,
+			&att.FileName, &att.ContentType, &att.SizeBytes, &att.StoragePath, &att.CreatedAt); err != nil {
+			return err
+		}
+		byMessage[att.MessageID] = append(byMessage[att.MessageID], att)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range messages {
+		if attachments, ok := byMessage[messages[i].ID]; ok {
+			messages[i].Attachments = attachments
+		}
+	}
+	return nil
 }
 
 func (r *supportTicketRepository) MarkRead(ctx context.Context, id int64, role string, seenMessages int) error {
@@ -225,8 +267,12 @@ func (r *supportTicketRepository) AddMessage(ctx context.Context, in service.Sup
 	if in.AuthorUserID > 0 {
 		authorID = in.AuthorUserID
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO support_ticket_messages (ticket_id, author_role, author_user_id, body)
-		VALUES ($1, $2, $3, $4)`, in.TicketID, in.AuthorRole, authorID, in.Body); err != nil {
+	var messageID int64
+	if err := tx.QueryRowContext(ctx, `INSERT INTO support_ticket_messages (ticket_id, author_role, author_user_id, body)
+		VALUES ($1, $2, $3, $4) RETURNING id`, in.TicketID, in.AuthorRole, authorID, in.Body).Scan(&messageID); err != nil {
+		return err
+	}
+	if err := bindSupportTicketAttachments(ctx, tx, in.TicketID, messageID, in.AuthorUserID, in.AttachmentIDs); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE support_tickets SET
@@ -347,6 +393,116 @@ func lockSupportTicketRow(ctx context.Context, tx *sql.Tx, id, ownerID int64) (s
 		return "", 0, 0, service.ErrSupportTicketNotFound
 	}
 	return status, owner, messageCount, err
+}
+
+// ---- attachments (#1418) ----
+
+const supportTicketAttachmentColumns = `id, COALESCE(ticket_id, 0), COALESCE(message_id, 0),
+	COALESCE(uploader_user_id, 0), file_name, content_type, size_bytes, storage_path, created_at`
+
+func scanSupportTicketAttachment(row interface{ Scan(...any) error }) (*service.SupportTicketAttachment, error) {
+	var att service.SupportTicketAttachment
+	if err := row.Scan(&att.ID, &att.TicketID, &att.MessageID, &att.UploaderUserID,
+		&att.FileName, &att.ContentType, &att.SizeBytes, &att.StoragePath, &att.CreatedAt); err != nil {
+		return nil, err
+	}
+	return &att, nil
+}
+
+func (r *supportTicketRepository) CreateAttachment(ctx context.Context, att service.SupportTicketAttachment) (int64, error) {
+	var id int64
+	err := r.db.QueryRowContext(ctx, `INSERT INTO support_ticket_attachments
+		(uploader_user_id, file_name, content_type, size_bytes, storage_path)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+		att.UploaderUserID, att.FileName, att.ContentType, att.SizeBytes, att.StoragePath).Scan(&id)
+	return id, err
+}
+
+func (r *supportTicketRepository) GetAttachment(ctx context.Context, id int64) (*service.SupportTicketAttachment, error) {
+	att, err := scanSupportTicketAttachment(r.db.QueryRowContext(ctx,
+		`SELECT `+supportTicketAttachmentColumns+` FROM support_ticket_attachments WHERE id = $1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrSupportTicketAttachmentNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if att.TicketID > 0 {
+		var ownerID int64
+		if err := r.db.QueryRowContext(ctx, `SELECT user_id FROM support_tickets WHERE id = $1`, att.TicketID).Scan(&ownerID); err == nil {
+			att.TicketOwnerID = ownerID
+		}
+	}
+	return att, nil
+}
+
+func (r *supportTicketRepository) DeleteAttachment(ctx context.Context, id int64) (string, bool, error) {
+	var path string
+	err := r.db.QueryRowContext(ctx, `DELETE FROM support_ticket_attachments
+		WHERE id = $1 AND message_id IS NULL RETURNING storage_path`, id).Scan(&path)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return path, true, nil
+}
+
+func (r *supportTicketRepository) CountAttachmentsSince(ctx context.Context, userID int64, since time.Time) (int64, error) {
+	var count int64
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM support_ticket_attachments
+		WHERE uploader_user_id = $1 AND created_at > $2`, userID, since).Scan(&count)
+	return count, err
+}
+
+func (r *supportTicketRepository) SumAttachmentBytes(ctx context.Context, userID int64) (int64, error) {
+	var total int64
+	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(size_bytes), 0) FROM support_ticket_attachments
+		WHERE uploader_user_id = $1`, userID).Scan(&total)
+	return total, err
+}
+
+func (r *supportTicketRepository) ListAttachmentPaths(ctx context.Context, ticketID int64) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT storage_path FROM support_ticket_attachments WHERE ticket_id = $1`, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	paths := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
+}
+
+// bindSupportTicketAttachments attaches uploaded files to a freshly inserted
+// message inside the same transaction. Every id must exist, belong to the
+// author and still be unbound; anything else aborts the whole write so a
+// message can never claim another user's (or an already sent) upload.
+func bindSupportTicketAttachments(ctx context.Context, tx *sql.Tx, ticketID, messageID, uploaderID int64, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE support_ticket_attachments
+		SET ticket_id = $1, message_id = $2
+		WHERE id = ANY($3) AND uploader_user_id = $4 AND message_id IS NULL`,
+		ticketID, messageID, pq.Array(ids), uploaderID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != int64(len(ids)) {
+		return service.ErrSupportTicketAttachmentInvalid
+	}
+	return nil
 }
 
 func checkSupportTicketMessageRate(ctx context.Context, tx *sql.Tx, userID int64, limits service.SupportTicketLimits) error {

@@ -125,7 +125,7 @@ describe('admin ticket detail', () => {
     await wrapper.get('[data-testid="ticket-reply-body"]').setValue('checking')
     await wrapper.get('[data-testid="ticket-reply"]').trigger('submit')
     await flushPromises()
-    expect(mocks.replyTicket).toHaveBeenCalledWith(7, 'checking', 'processing')
+    expect(mocks.replyTicket).toHaveBeenCalledWith(7, 'checking', 'processing', [])
     expect(mocks.refresh).toHaveBeenLastCalledWith(true)
     expect(wrapper.find('[data-testid="ticket-mark-processing"]').exists()).toBe(false)
   })

@@ -8241,8 +8241,9 @@
 
         <div class="card" data-testid="support-ticket-settings">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-            <h2 id="settings-section-features-support-tickets" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
+            <h2 id="settings-section-features-support-tickets" tabindex="-1" class="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
               {{ t('admin.settings.features.supportTickets.title') }}
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.supportTicketAttachments" :user-id="authStore.user?.id" />
             </h2>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
               {{ t('admin.settings.features.supportTickets.description') }}
@@ -8325,6 +8326,40 @@
                 <p class="text-xs text-gray-500 dark:text-gray-400">
                   {{ t('admin.settings.features.supportTickets.maxOpenHint', { max: SUPPORT_TICKET_MAX_OPEN_LIMIT }) }}
                 </p>
+              </div>
+              <div class="grid gap-5 sm:grid-cols-2">
+                <div class="space-y-1">
+                  <label for="support-ticket-attachment-max-size" class="input-label">{{ t('admin.settings.features.supportTickets.attachmentMaxSize') }}</label>
+                  <input
+                    id="support-ticket-attachment-max-size"
+                    v-model.number="form.support_ticket_config.attachment_max_size_mb"
+                    class="input w-40"
+                    type="number"
+                    min="1"
+                    :max="SUPPORT_TICKET_ATTACHMENT_MAX_SIZE_MB_LIMIT"
+                    step="1"
+                    required
+                  />
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.settings.features.supportTickets.attachmentMaxSizeHint', { max: SUPPORT_TICKET_ATTACHMENT_MAX_SIZE_MB_LIMIT }) }}
+                  </p>
+                </div>
+                <div class="space-y-1">
+                  <label for="support-ticket-attachment-max-per-message" class="input-label">{{ t('admin.settings.features.supportTickets.attachmentMaxPerMessage') }}</label>
+                  <input
+                    id="support-ticket-attachment-max-per-message"
+                    v-model.number="form.support_ticket_config.attachment_max_per_message"
+                    class="input w-40"
+                    type="number"
+                    min="1"
+                    :max="SUPPORT_TICKET_ATTACHMENT_MAX_PER_MESSAGE_LIMIT"
+                    step="1"
+                    required
+                  />
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.settings.features.supportTickets.attachmentMaxPerMessageHint', { max: SUPPORT_TICKET_ATTACHMENT_MAX_PER_MESSAGE_LIMIT }) }}
+                  </p>
+                </div>
               </div>
               <div class="space-y-1">
                 <label for="support-ticket-notice" class="input-label">{{ t('admin.settings.features.supportTickets.notice') }}</label>
@@ -10080,6 +10115,8 @@ import type { ProviderInstance } from "@/types/payment";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import Icon from "@/components/icons/Icon.vue";
 import {
+  SUPPORT_TICKET_ATTACHMENT_MAX_PER_MESSAGE_LIMIT,
+  SUPPORT_TICKET_ATTACHMENT_MAX_SIZE_MB_LIMIT,
   SUPPORT_TICKET_CATEGORY_MAX,
   SUPPORT_TICKET_MAX_CATEGORIES,
   SUPPORT_TICKET_MAX_OPEN_LIMIT,
@@ -11235,7 +11272,7 @@ const form = reactive<SettingsForm>({
   plugin_management_enabled: false,
   // Support tickets (网站工单) switch + form config
   support_ticket_enabled: false,
-  support_ticket_config: { categories: [] as string[], max_open_per_user: 5, notice: '' },
+  support_ticket_config: { categories: [] as string[], max_open_per_user: 5, notice: '', attachment_max_size_mb: 5, attachment_max_per_message: 4 },
   // Affiliate (邀请返利) feature switch
   affiliate_enabled: false,
   agent_reseller_enabled: false,
@@ -13122,6 +13159,8 @@ async function saveSettings() {
         categories: form.support_ticket_config.categories.map((category) => category.trim()).filter(Boolean),
         max_open_per_user: Number(form.support_ticket_config.max_open_per_user) || 5,
         notice: form.support_ticket_config.notice,
+        attachment_max_size_mb: Number(form.support_ticket_config.attachment_max_size_mb) || 5,
+        attachment_max_per_message: Number(form.support_ticket_config.attachment_max_per_message) || 4,
       },
       // Affiliate (邀请返利) feature switch
       affiliate_enabled: form.affiliate_enabled,

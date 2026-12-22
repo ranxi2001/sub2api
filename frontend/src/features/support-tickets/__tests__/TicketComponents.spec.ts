@@ -72,7 +72,7 @@ describe('ticket reply box', () => {
     await wrapper.get('textarea').setValue('  fixed?  ')
     expect(send.attributes('disabled')).toBeUndefined()
     await wrapper.get('form').trigger('submit')
-    expect(wrapper.emitted('submit')).toEqual([['fixed?']])
+    expect(wrapper.emitted('submit')).toEqual([['fixed?', []]])
 
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
     expect(wrapper.emitted('submit')).toHaveLength(2)
@@ -107,7 +107,7 @@ describe('create ticket dialog', () => {
     expect(submit.attributes('disabled')).toBeUndefined()
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(mocks.createTicket).toHaveBeenCalledWith({ category: '其他', title: '401 报错', body: 'key 用不了' })
+    expect(mocks.createTicket).toHaveBeenCalledWith({ category: '其他', title: '401 报错', body: 'key 用不了', attachment_ids: [] })
     expect(mocks.success).toHaveBeenCalledWith('supportTickets.form.created')
     expect(wrapper.emitted('created')).toEqual([[detail]])
   })
