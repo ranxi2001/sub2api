@@ -23,7 +23,7 @@
     <BaseDialog
       :show="!!selected"
       :title="selected?.file_name ?? ''"
-      width="large"
+      width="wide"
       @close="selected = null"
     >
       <img
