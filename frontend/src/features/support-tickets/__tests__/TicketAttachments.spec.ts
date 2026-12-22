@@ -68,8 +68,10 @@ describe('ticket attachment picker', () => {
     const wrapper = mount(TicketAttachmentPicker, { props: { maxBytes: 10, maxPerMessage: 2 } })
     const vm = wrapper.vm as unknown as { addFiles: (files: File[]) => void }
     vm.addFiles([new File(['hello'], 'notes.txt', { type: 'text/plain' })])
+    await flushPromises()
     expect(wrapper.get('[data-testid="ticket-attachment-error"]').text()).toBe('supportTickets.attachments.typeOnly')
     vm.addFiles([pngFile('big.png', 64)])
+    await flushPromises()
     expect(wrapper.get('[data-testid="ticket-attachment-error"]').text()).toContain('supportTickets.attachments.tooLarge')
     expect(mocks.upload).not.toHaveBeenCalled()
     expect(wrapper.findAll('[data-testid="ticket-attachment-item"]')).toHaveLength(0)

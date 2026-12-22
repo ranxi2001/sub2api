@@ -157,11 +157,14 @@ function addFiles(files: Iterable<File>) {
 }
 
 async function upload(item: PickerItem) {
+  // Mutate through the reactive array element: writing to the raw object
+  // captured in this closure would not trigger a re-render.
+  const target = items.value.find((candidate) => candidate.key === item.key) ?? item
   try {
-    item.attachment = await uploadTicketAttachment(item.file, props.admin)
-    item.status = 'ready'
+    target.attachment = await uploadTicketAttachment(item.file, props.admin)
+    target.status = 'ready'
   } catch (err) {
-    item.status = 'error'
+    target.status = 'error'
     errorText.value = supportTicketErrorMessage(err, t)
   }
   publish()
