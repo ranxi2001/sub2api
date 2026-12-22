@@ -337,6 +337,14 @@ func TestMarshalSchedulerCacheAccountKeepsEncodingJSONWireFormat(t *testing.T) {
 	}
 }
 
+func TestBuildSchedulerMetadataAccount_KeepsOpenAINativeHTTPOptions(t *testing.T) {
+	a := service.Account{ID: 42, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+		Extra: map[string]any{"openai_responses_mode": "follow_inbound", "openai_azure_response_headers": true}}
+	got := buildSchedulerMetadataAccount(a)
+	require.Equal(t, "follow_inbound", got.Extra["openai_responses_mode"])
+	require.Equal(t, true, got.Extra["openai_azure_response_headers"])
+}
+
 func TestBuildSchedulerMetadataAccount_KeepsOpenAIWSFlags(t *testing.T) {
 	account := service.Account{
 		ID:       42,

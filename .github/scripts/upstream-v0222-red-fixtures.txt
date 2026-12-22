@@ -104,6 +104,7 @@ backend/internal/service/openai_compat_model_test.go
 backend/internal/service/openai_fast_policy_test.go
 backend/internal/service/openai_fast_policy_ws_test.go
 backend/internal/service/openai_first_output_timeout_test.go
+backend/internal/service/openai_follow_inbound_test.go
 backend/internal/service/openai_gateway_chat_fallback_observation_test.go
 backend/internal/service/openai_gateway_cn_fixes_test.go
 backend/internal/service/openai_gateway_compat_stream_account_side_effects_test.go

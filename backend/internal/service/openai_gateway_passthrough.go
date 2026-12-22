@@ -2567,7 +2567,19 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
-	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	filter := s.openAITextHeaderFilter(account)
+	if filter != nil && filter == s.azureResponseHeaderFilter {
+		// This path sets headers before reading the stream. Do not carry a failed
+		// attempt's Azure metadata into another account or a local error response.
+		defer func() {
+			if !c.Writer.Written() {
+				for _, key := range openAIAzureResponseHeaders {
+					c.Writer.Header().Del(key)
+				}
+			}
+		}()
+	}
+	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, filter)
 
 	// SSE headers
 	c.Header("Content-Type", "text/event-stream")
@@ -3322,7 +3334,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	logOpenAISuccessMissingUsage(ctx, c, account, resp, usage, "json", false)
 	MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, body, resp.Header.Get("x-request-id"))
 
-	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.openAITextHeaderFilter(account))
 
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
@@ -3425,7 +3437,7 @@ func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c
 		body = []byte(bodyText)
 	}
 
-	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.openAITextHeaderFilter(account))
 	logOpenAISuccessMissingUsage(c.Request.Context(), c, account, resp, usage, terminalType, false)
 
 	contentType := "application/json; charset=utf-8"

@@ -891,6 +891,27 @@ describe('BulkEditAccountModal', () => {
     })
   })
 
+  it('按入站协议转发与 Azure 响应头批量设置互不覆盖', async () => {
+    const targets = { selectedPlatforms: ['openai'], selectedTypes: ['apikey'] }
+    const route = mountModal(targets)
+    await route.get('#bulk-edit-openai-responses-mode-enabled').setValue(true)
+    await route.get('[data-testid="bulk-edit-openai-responses-mode-select"]').setValue('follow_inbound')
+    await route.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
+      extra: { openai_responses_mode: 'follow_inbound' }
+    })
+    route.unmount()
+    const headers = mountModal(targets)
+    await headers.get('[data-testid="bulk-apply-azure-headers"]').setValue(true)
+    await headers.get('[data-testid="openai-azure-response-headers"]').trigger('click')
+    await headers.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
+      extra: { openai_azure_response_headers: true }
+    })
+  })
+
   it('Responses 路由独立启用，auto 提交 null，强制模式提交明确值', async () => {
     const autoWrapper = mountModal({
       selectedPlatforms: ['openai'],

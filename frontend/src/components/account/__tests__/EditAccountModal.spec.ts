@@ -2601,6 +2601,31 @@ describe('EditAccountModal', () => {
     })
   })
 
+  it('loads native routing independently of the probe and removes both overrides on reset', async () => {
+    const account = buildAccount()
+    account.extra = {
+      openai_responses_mode: 'follow_inbound',
+      openai_responses_supported: false,
+      openai_azure_response_headers: true
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const mode = wrapper.get<HTMLSelectElement>('[data-testid="openai-responses-mode-select"]')
+    const headers = wrapper.get('[data-testid="openai-azure-response-headers"]')
+    expect(mode.element.value).toBe('follow_inbound')
+    expect(headers.attributes('aria-checked')).toBe('true')
+    await headers.trigger('click')
+    expect(mode.element.value).toBe('follow_inbound')
+    await mode.setValue('auto')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const extra = updateAccountMock.mock.calls[0][1].extra
+    expect(extra.openai_responses_supported).toBe(false)
+    expect(extra).not.toHaveProperty('openai_responses_mode')
+    expect(extra).not.toHaveProperty('openai_azure_response_headers')
+  })
+
   it('submits OpenAI APIKey Responses support override mode', async () => {
     const account = buildAccount()
     account.extra = {

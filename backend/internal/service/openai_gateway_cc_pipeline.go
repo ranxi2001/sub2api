@@ -63,14 +63,18 @@ func (s *OpenAIGatewayService) newUpstreamSSEScanner(r io.Reader) *bufio.Scanner
 // 上游响应头并写入标准 SSE 头 + 200 状态码，后续调用为 no-op。延迟到首个事件
 // 写出前才提交响应头，使上游早期失败仍可改走 failover 或非流式错误响应。
 func (s *OpenAIGatewayService) newStreamHeaderWriter(c *gin.Context, upstream http.Header) func() {
+	return newOpenAIStreamHeaderWriter(c, upstream, s.responseHeaderFilter)
+}
+
+func newOpenAIStreamHeaderWriter(c *gin.Context, upstream http.Header, filter *responseheaders.CompiledHeaderFilter) func() {
 	headersWritten := false
 	return func() {
 		if headersWritten {
 			return
 		}
 		headersWritten = true
-		if s.responseHeaderFilter != nil {
-			responseheaders.WriteFilteredHeaders(c.Writer.Header(), upstream, s.responseHeaderFilter)
+		if filter != nil {
+			responseheaders.WriteFilteredHeaders(c.Writer.Header(), upstream, filter)
 		}
 		c.Writer.Header().Set("Content-Type", "text/event-stream")
 		c.Writer.Header().Set("Cache-Control", "no-cache")

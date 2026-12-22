@@ -1854,7 +1854,7 @@ export interface CodexUsageSnapshot {
 }
 
 export type OpenAICompactMode = 'auto' | 'force_on' | 'force_off'
-export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions'
+export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions' | 'follow_inbound'
 export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings' | 'seedance' | 'videos'
 
 export interface OpenAICompactState {
@@ -1867,6 +1867,7 @@ export interface OpenAICompactState {
 
 export interface OpenAIResponsesState {
   openai_responses_mode?: OpenAIResponsesMode
+  openai_azure_response_headers?: boolean
   openai_responses_supported?: boolean
 }
 

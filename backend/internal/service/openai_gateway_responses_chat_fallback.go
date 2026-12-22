@@ -331,8 +331,8 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 		responsesResp.Output = withoutReasoningSummaries(responsesResp.Output)
 	}
 
-	if s.responseHeaderFilter != nil {
-		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	if filter := s.openAITextHeaderFilter(account); filter != nil {
+		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, filter)
 	}
 	if compact && responsesResp.Status == "failed" {
 		// A failed summary must not become a successful empty compaction item.
@@ -404,7 +404,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 	toolTextDecoder *apicompat.DeepSeekToolTextDecoder,
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
-	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
+	writeStreamHeaders := newOpenAIStreamHeaderWriter(c, resp.Header, s.openAITextHeaderFilter(account))
 
 	state := apicompat.NewChatCompletionsToResponsesStreamState(originalModel)
 	state.CustomTools = customTools
