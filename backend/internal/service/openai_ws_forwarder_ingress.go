@@ -694,7 +694,13 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	forceHTTPBridge := account.Platform == PlatformGrok ||
 		(s.pluginManager != nil && s.pluginManager.ShouldRouteOpenAIOAuth(account))
 	fallbackHTTPBridgeReason := ""
+	// The adaptive bridge serves accounts whose transport decision is a
+	// legitimate HTTP fallback. account_concurrency_invalid is a fail-safe
+	// rejection of a misconfigured account, not a transport choice: never
+	// bridge it, so the ws_v2 requirement below still rejects the request
+	// before any generation happens.
 	if s.IsOpenAIWSAdaptiveIngressActive(ctx) &&
+		wsDecision.Reason != "account_concurrency_invalid" &&
 		(wsDecision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 || s.isOpenAIWSIngressHandshakeCooling(account.ID)) &&
 		s.CanBridgeOpenAIWSIngressViaHTTP(account, gjson.GetBytes(firstClientMessage, "model").String()) {
 		forceHTTPBridge = true
@@ -1484,7 +1490,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					return err
 				}
 			}
-			if !(turn == 1 && skipInitialBeforeTurn) && hooks != nil && hooks.BeforeTurn != nil {
+			if (turn != 1 || !skipInitialBeforeTurn) && hooks != nil && hooks.BeforeTurn != nil {
 				if err := hooks.BeforeTurn(turn); err != nil {
 					s.invalidateOpenAIWSTurnStateAfterAdmissionFailureForRequest(
 						ctx,
