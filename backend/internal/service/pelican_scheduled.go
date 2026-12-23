@@ -54,6 +54,14 @@ func (s *AccountTestService) RunPelicanBackground(ctx context.Context, accountID
 		ctx = context.WithValue(ctx, cialloEvidenceKey{}, ciallo)
 	}
 	started := time.Now()
+	// Collect per-sample usage evidence (reasoning tokens) unless the caller
+	// already owns a collector (group tests aggregate their own).
+	usageCollector := pelicanUsageFromContext(ctx)
+	ownCollector := usageCollector == nil
+	if ownCollector {
+		usageCollector = &pelicanTestUsageCollector{model: model}
+		ctx = context.WithValue(ctx, pelicanTestUsageKey{}, usageCollector)
+	}
 	directOAuth401, directOAuthRevoked401, nativeOAuthTransport := false, false, false
 	ctx = withPelicanTestOptions(ctx, pelicanTestOptions{
 		directOAuth401:        &directOAuth401,
@@ -101,6 +109,11 @@ func (s *AccountTestService) RunPelicanBackground(ctx context.Context, accountID
 	}
 	snapshot.ModelID = model
 	snapshot.ActualPrompt = intelligenceTestPrompt(cfg)
+	if ownCollector {
+		if reasoning, ok := usageCollector.reasoningTokens(); ok {
+			snapshot.ReasoningTokens = &reasoning
+		}
+	}
 	return &ScheduledTestResult{DirectOAuth401: directOAuth401, DirectOAuthRevoked401: directOAuthRevoked401, Status: status, ResponseText: output, ErrorMessage: message, LatencyMs: finished.Sub(started).Milliseconds(), StartedAt: started, FinishedAt: finished, PelicanConfig: &snapshot}, nil
 }
 
@@ -483,6 +496,13 @@ func (s *ScheduledTestRunnerService) runPelicanSample(ctx context.Context, plan 
 				judgment.Verdict = "correct"
 			}
 		} else if plan.TriggerSource == quality5xxSource && isBuiltinCandyPlan(plan.PelicanConfig) {
+			judgment = &QualityJudgment{Verdict: "incorrect", Reason: "builtin_candy", AccountID: plan.AccountID}
+			if CandyAnswerCorrect(result.ResponseText) {
+				judgment.Verdict = "correct"
+			}
+		} else if plan.PelicanConfig.StrictPatrolGroupID > 0 {
+			// The strict patrol's candy answer is deterministic (21); grading
+			// it needs no judge model and must not depend on one being configured.
 			judgment = &QualityJudgment{Verdict: "incorrect", Reason: "builtin_candy", AccountID: plan.AccountID}
 			if CandyAnswerCorrect(result.ResponseText) {
 				judgment.Verdict = "correct"

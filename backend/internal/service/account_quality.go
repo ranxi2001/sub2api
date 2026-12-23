@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -62,6 +63,26 @@ type QualityPolicy struct {
 	RetestRestMinutes   int               `json:"retest_rest_minutes,omitempty"`
 	AutoRestore         bool              `json:"auto_restore"`
 	BPS                 *QualityBPSPolicy `json:"bps,omitempty"`
+	// MinCorrect and MinReasoningTokens form the strict dual standard used by
+	// the strict quality patrol: a round passes only when at least MinCorrect
+	// samples answered correctly AND the median reported reasoning tokens of
+	// the answered samples reach MinReasoningTokens. Zero disables that leg.
+	// Both zero preserves the legacy all-or-nothing outcome.
+	MinCorrect         int `json:"min_correct,omitempty"`
+	MinReasoningTokens int `json:"min_reasoning_tokens,omitempty"`
+	// ConfirmRounds is the number of consecutive failed rounds required
+	// before a remove_groups/disable_scheduling action is applied. Single
+	// rounds are noisy (the same account can flip between perfect and failing
+	// scores within minutes), so the strict patrol defaults to 2. Zero or
+	// one preserves the legacy immediate action; inconclusive rounds neither
+	// advance nor reset the streak, a passed round resets it.
+	ConfirmRounds int `json:"confirm_rounds,omitempty"`
+}
+
+// UsesFailureConfirmation reports whether failed rounds must be counted
+// before this policy mutates group membership or scheduling.
+func (q *QualityPolicy) UsesFailureConfirmation() bool {
+	return q != nil && q.ConfirmRounds > 1 && (q.Action == "remove_groups" || q.Action == "disable_scheduling")
 }
 
 func validateQualityPolicy(plan *ScheduledTestPlan) error {
@@ -79,12 +100,26 @@ func validateQualityPolicy(plan *ScheduledTestPlan) error {
 		q.RetestRestMinutes = 0
 	}
 	if q.Action == QualityActionOpenAITwoFAAdmission {
-		if q.Admission == nil || !q.Admission.Enabled || q.Admission.Validate() != nil || plan.PelicanConfig.QuestionKind != "candy" || plan.PelicanConfig.ParallelCount != 1 || plan.ModelID != q.Admission.ModelID || plan.PelicanConfig.ReasoningEffort != q.Admission.ReasoningEffort || plan.PelicanConfig.TestChannel == "bps" || q.AutoRestore || plan.AutoRecover || plan.PelicanConfig.Prompt != CandyPrompt {
+		if q.Admission == nil || !q.Admission.Enabled || q.Admission.Validate() != nil || plan.PelicanConfig.QuestionKind != "candy" || plan.PelicanConfig.ParallelCount != 1 || plan.ModelID != q.Admission.ModelID || plan.PelicanConfig.ReasoningEffort != q.Admission.ReasoningEffort || plan.PelicanConfig.TestChannel == "bps" || q.AutoRestore || plan.AutoRecover || plan.PelicanConfig.Prompt != CandyPrompt || q.MinCorrect != 0 || q.MinReasoningTokens != 0 || q.ConfirmRounds != 0 {
 			return fmt.Errorf("invalid OpenAI 2FA admission plan")
 		}
 		return nil
 	}
 	q.Admission = nil
+	if q.MinCorrect < 0 || q.MinCorrect > 1000 || q.MinReasoningTokens < 0 || q.MinReasoningTokens > 100000000 {
+		return fmt.Errorf("strict thresholds out of range")
+	}
+	if q.MinCorrect > 0 || q.MinReasoningTokens > 0 {
+		// The dual standard counts deterministic candy answers and the
+		// reasoning tokens reported for them; other question kinds have no
+		// comparable per-sample evidence.
+		if plan.PelicanConfig.QuestionKind != "candy" {
+			return fmt.Errorf("strict thresholds require the candy question")
+		}
+		if q.MinCorrect > plan.PelicanConfig.ParallelCount {
+			return fmt.Errorf("minimum correct answers cannot exceed the sample count")
+		}
+	}
 	if j := q.Judge; j != nil {
 		if strings.TrimSpace(j.Prompt) == "" || len(j.Prompt) > 16000 {
 			return fmt.Errorf("grading prompt must be 1-16000 bytes")
@@ -172,6 +207,12 @@ func validateQualityPolicy(plan *ScheduledTestPlan) error {
 		}
 		seen[id] = true
 	}
+	if q.ConfirmRounds < 0 || q.ConfirmRounds > 10 {
+		return fmt.Errorf("confirmation rounds must be 0-10")
+	}
+	if q.Action != "remove_groups" && q.Action != "disable_scheduling" {
+		q.ConfirmRounds = 0
+	}
 	return nil
 }
 
@@ -244,6 +285,9 @@ func qualityRoundOutcome(results []*ScheduledTestResult) string {
 			return "inconclusive"
 		}
 	}
+	if policy := qualityPolicyFromResults(results); policy != nil && policy.UsesStrictStandard() {
+		return strictQualityOutcome(policy, results)
+	}
 	effective := make([]*ScheduledTestResult, 0, len(results))
 	for _, result := range results {
 		if result == nil || result.Status != "skipped" {
@@ -256,6 +300,85 @@ func qualityRoundOutcome(results []*ScheduledTestResult) string {
 	// Unknown grading or transport failure cannot become a wrong answer merely
 	// because the rule tests multiple models. Recovery still requires all passes.
 	return qualityOutcome(effective)
+}
+
+// UsesStrictStandard reports whether the policy carries the strict dual
+// standard (correct-answer floor and/or reasoning token floor).
+func (q *QualityPolicy) UsesStrictStandard() bool {
+	return q != nil && (q.MinCorrect > 0 || q.MinReasoningTokens > 0)
+}
+
+func qualityPolicyFromResults(results []*ScheduledTestResult) *QualityPolicy {
+	for _, result := range results {
+		if result != nil && result.PelicanConfig != nil && result.PelicanConfig.Quality != nil {
+			return result.PelicanConfig.Quality
+		}
+	}
+	return nil
+}
+
+// strictQualityOutcome applies the dual standard. A round is evidence only
+// when at least one sample was actually answered (graded correct/incorrect):
+// transport failures and judge outages stay inconclusive, never proof of
+// degradation. Failing either leg fails the round; passing requires both
+// legs to pass, and an unverifiable reasoning leg blocks a pass (an account
+// must not be restored on evidence the patrol could not check).
+func strictQualityOutcome(q *QualityPolicy, results []*ScheduledTestResult) string {
+	correct, incorrect := 0, 0
+	var reasoning []int
+	for _, result := range results {
+		if result == nil || result.Status == "skipped" || result.QualityJudgment == nil {
+			continue
+		}
+		answered := false
+		switch result.QualityJudgment.Verdict {
+		case "correct":
+			correct++
+			answered = true
+		case "incorrect":
+			incorrect++
+			answered = true
+		}
+		if answered && result.PelicanConfig != nil && result.PelicanConfig.ReasoningTokens != nil {
+			reasoning = append(reasoning, *result.PelicanConfig.ReasoningTokens)
+		}
+	}
+	if correct+incorrect == 0 {
+		return "inconclusive"
+	}
+	countFailed := q.MinCorrect > 0 && correct < q.MinCorrect && incorrect > 0
+	countShortfallUnproven := q.MinCorrect > 0 && correct < q.MinCorrect && incorrect == 0
+	reasoningFailed, reasoningUnknown := false, false
+	if q.MinReasoningTokens > 0 {
+		if len(reasoning) == 0 {
+			reasoningUnknown = true
+		} else if medianReasoningTokens(reasoning) < q.MinReasoningTokens {
+			reasoningFailed = true
+		}
+	}
+	switch {
+	case countFailed || reasoningFailed:
+		return "failed"
+	case countShortfallUnproven || reasoningUnknown:
+		return "inconclusive"
+	default:
+		return "passed"
+	}
+}
+
+// medianReasoningTokens returns the median of the reported values; for an
+// even count it averages the two middle values.
+func medianReasoningTokens(values []int) int {
+	if len(values) == 0 {
+		return 0
+	}
+	sorted := append([]int(nil), values...)
+	sort.Ints(sorted)
+	mid := len(sorted) / 2
+	if len(sorted)%2 == 1 {
+		return sorted[mid]
+	}
+	return (sorted[mid-1] + sorted[mid]) / 2
 }
 
 func qualityOutcome(results []*ScheduledTestResult) string {

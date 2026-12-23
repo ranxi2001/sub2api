@@ -19,6 +19,8 @@ type ScheduledTestService struct {
 	templateRepo  QualityRuleTemplateRepository
 	accountTests  *AccountTestService
 	qualityModels func(context.Context, int64) ([]string, error)
+	// settings backs the strict quality patrol configuration; nil disables it.
+	settings SettingRepository
 }
 
 // NewScheduledTestService creates a new ScheduledTestService.
@@ -129,6 +131,7 @@ func nextPlanRun(plan *ScheduledTestPlan, now time.Time) (time.Time, error) {
 		cfg.QualityRestoreDiagnostic = nil
 		cfg.QualityHTTPStatus = 0
 		cfg.Quality429Streak = 0
+		cfg.ReasoningTokens = nil
 		cfg.QualityModelOutcomes = nil
 		cfg.QualityModelActions = nil
 		cfg.RandomQuestion = nil

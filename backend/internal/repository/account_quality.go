@@ -102,6 +102,15 @@ func (r *scheduledTestPlanRepository) ApplyQualityOutcome(ctx context.Context, p
 	return action, nil
 }
 
+// HasQualityState reports whether the plan currently owns an account
+// mutation (a non-empty quality action state). The strict quality patrol
+// sync uses it to keep plans whose removal is still awaiting auto-restore.
+func (r *scheduledTestPlanRepository) HasQualityState(ctx context.Context, planID int64) (bool, error) {
+	var exists bool
+	err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM account_quality_states WHERE plan_id=$1 AND COALESCE(state->>'action','')<>'')`, planID).Scan(&exists)
+	return exists, err
+}
+
 func qualityActionRollsBack(action string) bool {
 	switch action {
 	case "action_conflict", "restore_conflict", "stale_run", "account_deleted":
@@ -300,8 +309,9 @@ func applyQualityOutcomeWithoutRestTx(ctx context.Context, tx *sql.Tx, plan *ser
 		*commit = true
 		return action, nil
 	}
-	if state.Action == "" && state.FailureStreak > 0 {
+	if state.Action == "" && state.FailureStreak > 0 && !q.UsesFailureConfirmation() {
 		// 规则已不再是「降智开 BPS」：丢掉残留的连续次数，改回来时重新计数。
+		// 使用连续不合格确认的规则（严格降智巡检）靠这个计数触发处置，不能清。
 		if _, err = tx.ExecContext(ctx, `DELETE FROM account_quality_states WHERE plan_id=$1`, plan.ID); err != nil {
 			return "", err
 		}
@@ -318,7 +328,18 @@ func applyQualityOutcomeWithoutRestTx(ctx context.Context, tx *sql.Tx, plan *ser
 		action = "inconclusive"
 	case outcome == "failed" && state.Action != "":
 		action = "already_quarantined"
+	case outcome == "failed" && q.UsesFailureConfirmation() && state.FailureStreak+1 < q.ConfirmRounds:
+		// Multi-round confirmation: count this failed round and wait for the
+		// remaining confirmations before mutating the account. Inconclusive
+		// rounds neither advance nor reset the streak; a passed round resets
+		// it (handled below).
+		state.FailureStreak++
+		if err = qualityUpsertState(ctx, tx, plan.ID, state); err != nil {
+			return "", err
+		}
+		action = fmt.Sprintf("failure_counted:%d/%d", state.FailureStreak, q.ConfirmRounds)
 	case outcome == "failed":
+		state.FailureStreak = 0
 		state.Action = q.Action
 		switch q.Action {
 		case "disable_scheduling":
@@ -346,6 +367,12 @@ func applyQualityOutcomeWithoutRestTx(ctx context.Context, tx *sql.Tx, plan *ser
 				return "", err
 			}
 			if err = qualityUpsertState(ctx, tx, plan.ID, state); err != nil {
+				return "", err
+			}
+		} else if q.UsesFailureConfirmation() {
+			// The confirmed failure changed nothing (e.g. the account was
+			// already out of the target groups); drop the counting state.
+			if _, err = tx.ExecContext(ctx, `DELETE FROM account_quality_states WHERE plan_id=$1`, plan.ID); err != nil {
 				return "", err
 			}
 		}
@@ -383,6 +410,12 @@ func applyQualityOutcomeWithoutRestTx(ctx context.Context, tx *sql.Tx, plan *ser
 		}
 		changed = true
 		action = "restored"
+	case outcome == "passed" && state.Action == "" && state.FailureStreak > 0:
+		// A passed round resets a pending failure-confirmation streak.
+		if _, err = tx.ExecContext(ctx, `DELETE FROM account_quality_states WHERE plan_id=$1`, plan.ID); err != nil {
+			return "", err
+		}
+		action = "passed"
 	case outcome == "passed":
 		action = "passed"
 	}

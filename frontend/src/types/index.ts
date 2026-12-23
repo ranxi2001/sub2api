@@ -2937,6 +2937,11 @@ export interface QualityPolicy {
   retest_rest_minutes?: number
   auto_restore: boolean
   bps?: QualityBPSPolicy
+  // Strict dual standard (strict quality patrol): correct-answer floor and
+  // reasoning-token floor, plus consecutive failed rounds before acting.
+  min_correct?: number
+  min_reasoning_tokens?: number
+  confirm_rounds?: number
 }
 
 export interface QualityRestoreDiagnostic {
@@ -2966,6 +2971,10 @@ export interface PelicanQuestion {
 
 export interface PelicanTestConfig {
   quality_http_status?: number
+  // Set on plans owned by the strict quality patrol for this group.
+  strict_patrol_group_id?: number
+  // Result-only: reasoning tokens the tested account reported for a sample.
+  reasoning_tokens?: number
   quality_429_streak?: number
   prompt_mode?: 'custom' | 'random'
   pelican_question?: PelicanQuestion

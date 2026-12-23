@@ -177,6 +177,10 @@ func (s *ScheduledTestRunnerService) runDuePlans() {
 	} else if created > 0 {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] quality templates added %d rules", created)
 	}
+	// The strict quality patrol follows group membership changes the same way.
+	if err := s.scheduledSvc.SyncStrictQualityPatrol(ctx); err != nil {
+		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] strict quality patrol sync error: %v", err)
+	}
 	plans, err := s.planRepo.ListDue(ctx, now)
 	if err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] ListDue error: %v", err)

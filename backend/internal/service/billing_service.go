@@ -211,6 +211,9 @@ type UsageTokens struct {
 	CacheCreation30mTokens int
 	CacheCreation12hTokens int
 	ImageOutputTokens      int
+	// ReasoningTokens is the provider-reported reasoning/thinking portion,
+	// already included in OutputTokens where the provider reports it.
+	ReasoningTokens int
 }
 
 // CostBreakdown 费用明细
