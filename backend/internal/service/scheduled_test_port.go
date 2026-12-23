@@ -24,7 +24,16 @@ type PelicanTestConfig struct {
 	// claims a plan. It is never accepted from or written to configuration JSON.
 	BPSRecoveryPending bool           `json:"-"`
 	Quality            *QualityPolicy `json:"quality,omitempty"`
-	QuestionKind       string         `json:"question_kind,omitempty"`
+	// StrictPatrolGroupID marks a plan owned by the strict quality patrol
+	// (smart_ops_strict_quality_patrol) for exactly this group. Zero means the
+	// plan is an ordinary rule. Patrol plans judge candy answers locally and
+	// are created, updated and deleted by the patrol sync.
+	StrictPatrolGroupID int64 `json:"strict_patrol_group_id,omitempty"`
+	// ReasoningTokens is result-only evidence: the reasoning token count the
+	// tested account reported for this sample. It is cleared from reusable
+	// configuration by nextPlanRun and never configures a rule.
+	ReasoningTokens *int   `json:"reasoning_tokens,omitempty"`
+	QuestionKind    string `json:"question_kind,omitempty"`
 	// Empty mode preserves the exact prompt of legacy/custom plans.
 	PromptMode      string           `json:"prompt_mode,omitempty"`
 	PelicanQuestion *PelicanQuestion `json:"pelican_question,omitempty"`

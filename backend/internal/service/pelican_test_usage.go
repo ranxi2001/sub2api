@@ -27,10 +27,14 @@ type pelicanTestUsage struct {
 	input       int
 	output      int
 	thoughts    int
+	reasoning   int
 	seen        bool
 	inputSeen   bool
 	outputSeen  bool
-	complete    bool
+	// reasoningSeen marks a provider-reported reasoning token count; a
+	// reported zero is evidence, distinct from an unreported count.
+	reasoningSeen bool
+	complete      bool
 }
 
 func startPelicanTestStream(c *gin.Context, protocol string) *pelicanTestUsage {
@@ -130,6 +134,13 @@ func (u *pelicanTestUsage) read(raw string) {
 			}
 		}
 	}
+	// Reasoning capture is evidence-only: it never feeds cost completeness.
+	setReasoning := func(field string) {
+		if n := usage.Get(field); n.Type == gjson.Number && n.Float() >= 0 {
+			u.reasoning = int(n.Int())
+			u.reasoningSeen = true
+		}
+	}
 	switch u.protocol {
 	case "anthropic":
 		set("input_tokens", &u.input)
@@ -138,22 +149,30 @@ func (u *pelicanTestUsage) read(raw string) {
 		set("cache_creation_input_tokens", &u.tokens.CacheCreationTokens)
 		set("cache_creation.ephemeral_5m_input_tokens", &u.tokens.CacheCreation5mTokens)
 		set("cache_creation.ephemeral_1h_input_tokens", &u.tokens.CacheCreation1hTokens)
+		setReasoning("output_tokens_details.thinking_tokens")
 	case "gemini":
 		set("promptTokenCount", &u.input)
 		set("candidatesTokenCount", &u.output)
 		set("thoughtsTokenCount", &u.thoughts)
 		set("cachedContentTokenCount", &u.tokens.CacheReadTokens)
+		// Gemini reports reasoning as thoughts tokens.
+		if u.thoughts > 0 || usage.Get("thoughtsTokenCount").Type == gjson.Number {
+			u.reasoning = u.thoughts
+			u.reasoningSeen = true
+		}
 	case "chat":
 		set("prompt_tokens", &u.input)
 		set("completion_tokens", &u.output)
 		set("prompt_tokens_details.cached_tokens", &u.tokens.CacheReadTokens)
 		set("prompt_cache_hit_tokens", &u.tokens.CacheReadTokens)
+		setReasoning("completion_tokens_details.reasoning_tokens")
 	default:
 		set("input_tokens", &u.input)
 		set("output_tokens", &u.output)
 		set("input_tokens_details.cached_tokens", &u.tokens.CacheReadTokens)
 		set("cache_read_input_tokens", &u.tokens.CacheReadTokens)
 		set("cache_creation_input_tokens", &u.tokens.CacheCreationTokens)
+		setReasoning("output_tokens_details.reasoning_tokens")
 	}
 	u.tokens.InputTokens = u.input
 	if u.protocol != "anthropic" {
@@ -161,6 +180,33 @@ func (u *pelicanTestUsage) read(raw string) {
 		u.tokens.InputTokens = max(0, u.input-u.tokens.CacheReadTokens-u.tokens.CacheCreationTokens)
 	}
 	u.tokens.OutputTokens = u.output + u.thoughts
+}
+
+// reasoningTokens returns the reasoning token count of the request that
+// produced the sample's answer: the latest completed request reporting one,
+// falling back to the latest reporting request. The second value is false
+// when no upstream request reported reasoning tokens at all.
+func (c *pelicanTestUsageCollector) reasoningTokens() (int, bool) {
+	if c == nil {
+		return 0, false
+	}
+	var lastAny, lastCompleted *pelicanTestUsage
+	for _, u := range c.requests {
+		if u == nil || !u.reasoningSeen {
+			continue
+		}
+		lastAny = u
+		if u.complete {
+			lastCompleted = u
+		}
+	}
+	if lastCompleted != nil {
+		return lastCompleted.reasoning, true
+	}
+	if lastAny != nil {
+		return lastAny.reasoning, true
+	}
+	return 0, false
 }
 
 // Return a cost snapshot, not a debit. Use the account's upstream cost multiplier,

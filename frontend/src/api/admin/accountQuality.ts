@@ -96,6 +96,30 @@ export async function updateQualityPreset(id: number, body: QualityRulePresetReq
   return data
 }
 
+// 「严格降智巡检」集中配置：一份分组名单 + 一套全局阈值。动作固定为把不合格
+// 账号移出其所在分组（不关调度），配置里没有动作选项。
+export interface StrictQualityPatrolConfig {
+  enabled: boolean
+  group_ids: number[]
+  model_id: string
+  reasoning_effort: string
+  parallel_count: number
+  min_correct: number
+  min_reasoning_tokens: number
+  confirm_rounds: number
+  cron_expression: string
+  max_results: number
+  updated_at: string
+}
+export async function getStrictQualityPatrol(): Promise<StrictQualityPatrolConfig> {
+  const { data } = await apiClient.get<StrictQualityPatrolConfig>('/admin/account-quality-strict-patrol')
+  return data
+}
+export async function updateStrictQualityPatrol(body: StrictQualityPatrolConfig): Promise<StrictQualityPatrolConfig> {
+  const { data } = await apiClient.put<StrictQualityPatrolConfig>('/admin/account-quality-strict-patrol', body)
+  return data
+}
+
 export interface QualityOwnershipEntry {
   kind: 'model' | 'group'
   model?: string

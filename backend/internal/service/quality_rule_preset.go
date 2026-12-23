@@ -46,6 +46,8 @@ func reusableQualityConfig(source *PelicanTestConfig) (*PelicanTestConfig, error
 		Action: action, RemoveGroupIDs: append([]int64(nil), q.RemoveGroupIDs...),
 		RemoveModels: append([]string(nil), q.RemoveModels...), RecoveryConcurrency: q.RecoveryConcurrency,
 		AutoRestore: q.AutoRestore, RetestRestMinutes: q.RetestRestMinutes,
+		MinCorrect: q.MinCorrect, MinReasoningTokens: q.MinReasoningTokens,
+		ConfirmRounds: q.ConfirmRounds,
 	}
 	if q.Judge != nil {
 		judge := *q.Judge
