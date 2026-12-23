@@ -265,3 +265,44 @@ func TestEmailCache_WithoutScriptsConcurrentAttemptCap(t *testing.T) {
 	require.LessOrEqual(t, wrong.Load(), int32(4))
 	require.ErrorIs(t, svc.VerifyCode(ctx, address, "133751"), service.ErrVerifyCodeMaxAttempts)
 }
+
+func TestEmailCache_ConcurrentFailuresRestoreAccountDeadline(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		name := "in-order"
+		if reverse {
+			name = "reverse"
+		}
+		t.Run(name, func(t *testing.T) {
+			cache, mr, _ := newMiniredisEmailCache(t)
+			now := time.Now().UTC()
+			mr.SetTime(now)
+			advance := func(d time.Duration) { now = now.Add(d); mr.SetTime(now); mr.FastForward(d) }
+			const uid = 64
+			ctx := context.Background()
+			prepare := func(email string) func(context.Context) error {
+				undo, err := cache.PrepareNotifyCode(ctx, service.NotifyCodeWrite{
+					UserID: uid, Email: email, Window: 10 * time.Minute, Limit: 5, Cooldown: time.Minute, TTL: 15 * time.Minute,
+					Data: service.VerificationCodeData{Code: "427196", CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)},
+				})
+				require.NoError(t, err)
+				return undo
+			}
+			prepare("ok@example.org")
+			advance(2 * time.Minute)
+			a := prepare("a@example.org")
+			advance(time.Minute)
+			b := prepare("b@example.org")
+			if reverse {
+				a, b = b, a
+			}
+			require.NoError(t, a(ctx))
+			advance(2 * time.Second)
+			require.NoError(t, b(ctx))
+			n, err := cache.GetNotifyCodeUserRate(ctx, uid)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, n)
+			require.Equal(t, 7*time.Minute-2*time.Second, mr.TTL(notifyCodeUserRateKey(uid)))
+			require.Equal(t, mr.TTL(notifyCodeUserRateKey(uid)), mr.TTL(notifyCodeUserRateKey(uid)+":charges"))
+		})
+	}
+}
