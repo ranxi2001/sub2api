@@ -23,13 +23,13 @@ const SettingKeyStrictQualityPatrol = "smart_ops_strict_quality_patrol"
 // account may serve several groups and disabling its scheduling would break
 // the others.
 type StrictQualityPatrolConfig struct {
-	Enabled            bool      `json:"enabled"`
-	GroupIDs           []int64   `json:"group_ids"`
-	ModelID            string    `json:"model_id"`
-	ReasoningEffort    string    `json:"reasoning_effort"`
-	ParallelCount      int       `json:"parallel_count"`
-	MinCorrect         int       `json:"min_correct"`
-	MinReasoningTokens int       `json:"min_reasoning_tokens"`
+	Enabled            bool    `json:"enabled"`
+	GroupIDs           []int64 `json:"group_ids"`
+	ModelID            string  `json:"model_id"`
+	ReasoningEffort    string  `json:"reasoning_effort"`
+	ParallelCount      int     `json:"parallel_count"`
+	MinCorrect         int     `json:"min_correct"`
+	MinReasoningTokens int     `json:"min_reasoning_tokens"`
 	// ConfirmRounds is the number of consecutive failed rounds required
 	// before an account is removed from its group. Single-round scores flip
 	// too easily (the same account can score 8/8 then 5/8 ten minutes

@@ -32,8 +32,8 @@ type PelicanTestConfig struct {
 	// ReasoningTokens is result-only evidence: the reasoning token count the
 	// tested account reported for this sample. It is cleared from reusable
 	// configuration by nextPlanRun and never configures a rule.
-	ReasoningTokens *int `json:"reasoning_tokens,omitempty"`
-	QuestionKind       string         `json:"question_kind,omitempty"`
+	ReasoningTokens *int   `json:"reasoning_tokens,omitempty"`
+	QuestionKind    string `json:"question_kind,omitempty"`
 	// Empty mode preserves the exact prompt of legacy/custom plans.
 	PromptMode      string           `json:"prompt_mode,omitempty"`
 	PelicanQuestion *PelicanQuestion `json:"pelican_question,omitempty"`

@@ -174,7 +174,6 @@ func (u *pelicanTestUsage) read(raw string) {
 		set("cache_creation_input_tokens", &u.tokens.CacheCreationTokens)
 		setReasoning("output_tokens_details.reasoning_tokens")
 	}
-	u.tokens.ReasoningTokens = u.reasoning
 	u.tokens.InputTokens = u.input
 	if u.protocol != "anthropic" {
 		// OpenAI/Chat/Gemini input totals already include cache hits.

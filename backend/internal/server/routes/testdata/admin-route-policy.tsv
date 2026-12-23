@@ -48,6 +48,8 @@ GET	/api/v1/admin/account-quality-presets	read	admin	none	false	true	-
 POST	/api/v1/admin/account-quality-presets	write	admin	none	false	true	-
 PUT	/api/v1/admin/account-quality-presets/:id	write	admin	none	false	true	-
 GET	/api/v1/admin/account-quality-results	read	admin	none	false	true	-
+GET	/api/v1/admin/account-quality-strict-patrol	read	admin	none	false	true	-
+PUT	/api/v1/admin/account-quality-strict-patrol	write	admin	none	false	true	-
 GET	/api/v1/admin/account-quality-templates	read	admin	none	false	true	-
 POST	/api/v1/admin/account-quality-templates	write	admin	none	false	true	-
 DELETE	/api/v1/admin/account-quality-templates/:id	dangerous	admin	none	false	true	-

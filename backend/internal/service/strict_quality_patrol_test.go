@@ -271,7 +271,9 @@ func savePatrolConfig(t *testing.T, svc *ScheduledTestService, cfg StrictQuality
 	t.Helper()
 	raw, err := json.Marshal(cfg)
 	require.NoError(t, err)
-	svc.settings.(*patrolSettings).values[SettingKeyStrictQualityPatrol] = string(raw)
+	settings, ok := svc.settings.(*patrolSettings)
+	require.True(t, ok)
+	settings.values[SettingKeyStrictQualityPatrol] = string(raw)
 }
 
 func enabledPatrolConfig() StrictQualityPatrolConfig {
