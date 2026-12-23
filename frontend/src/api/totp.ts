@@ -36,8 +36,8 @@ export async function getVerificationMethod(): Promise<TotpVerificationMethod> {
  * Send email verification code for TOTP operations
  * @returns Success response
  */
-export async function sendVerifyCode(): Promise<{ success: boolean }> {
-  const { data } = await apiClient.post<{ success: boolean }>('/user/totp/send-code')
+export async function sendVerifyCode(): Promise<{ success: boolean; countdown?: number }> {
+  const { data } = await apiClient.post<{ success: boolean; countdown?: number }>('/user/totp/send-code')
   return data
 }
 

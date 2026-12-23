@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func (s *settingHandlerRepoStub) CompareAndSetEmailCodeProtection(ctx context.Context, previous string, updates map[string]string) error {
+	if s.values[service.SettingKeyEmailCodeProtection] != previous {
+		return service.ErrEmailCodeProtectionChanged
+	}
+	return s.SetMultiple(ctx, updates)
+}
 
 func TestSettingsEmailCodeProtection(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
@@ -21,9 +29,9 @@ func TestSettingsEmailCodeProtection(t *testing.T) {
 		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
 		h.GetSettings(c)
 		require.Equal(t, http.StatusOK, w.Code)
-		return gjson.GetBytes(w.Body.Bytes(), "data."+key)
+		return gjson.GetBytes(w.Body.Bytes(), "data")
 	}
-	defaults := get()
+	defaults := get().Get(key)
 	require.Equal(t, "false", defaults.Get("enabled").Raw)
 	require.EqualValues(t, 60, defaults.Get("cooldown_seconds").Int())
 	update := func(fields map[string]any, status int) {
@@ -32,8 +40,8 @@ func TestSettingsEmailCodeProtection(t *testing.T) {
 		require.Equal(t, status, rec.Code, rec.Body.String())
 	}
 	update(map[string]any{key: map[string]any{"enabled": true, "ip_max": 12}}, 200)
-	require.True(t, get().Get("enabled").Bool())
-	require.EqualValues(t, 12, get().Get("ip_max").Int())
+	require.True(t, get().Get(key+".enabled").Bool())
+	require.EqualValues(t, 12, get().Get(key+".ip_max").Int())
 	saved := repo.values[key]
 	update(map[string]any{"registration_enabled": true}, 200)
 	require.Equal(t, saved, repo.values[key])
@@ -41,8 +49,12 @@ func TestSettingsEmailCodeProtection(t *testing.T) {
 		update(map[string]any{key: invalid}, 400)
 		require.Equal(t, saved, repo.values[key])
 	}
-	update(map[string]any{key: map[string]any{"enabled": false}}, 200)
-	require.False(t, get().Get("enabled").Bool())
-	require.EqualValues(t, 12, get().Get("ip_max").Int())
+	const revision = "email_code_protection_revision"
+	update(map[string]any{key: map[string]any{"enabled": false}, revision: "0"}, 409)
+	update(map[string]any{key: map[string]any{"ip_max": 40}}, 409)
+	require.Equal(t, saved, repo.values[key])
+	update(map[string]any{key: map[string]any{"enabled": false}, revision: get().Get(revision).String()}, 200)
+	require.False(t, get().Get(key+".enabled").Bool())
+	require.EqualValues(t, 12, get().Get(key+".ip_max").Int())
 	require.Contains(t, diffSettings(&service.SystemSettings{}, &service.SystemSettings{EmailCodeProtection: service.EmailCodeProtection{Enabled: true}}, nil, nil, UpdateSettingsRequest{}), key)
 }

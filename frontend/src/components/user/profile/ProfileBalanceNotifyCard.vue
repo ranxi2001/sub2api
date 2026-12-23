@@ -158,6 +158,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { retryEmailCodeAfter } from '@/composables/useEmailCodeCooldown'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -277,24 +278,31 @@ function addPendingEmail() {
   newEmail.value = ''
 }
 
+function startPendingCooldown(pe: PendingEmail, seconds: number) {
+  if (!seconds || disposed || !pendingEmails.value.includes(pe)) return
+  if (pe.timer) clearInterval(pe.timer)
+  pe.codeSent = true
+  pe.countdown = seconds
+  pe.timer = setInterval(() => {
+    pe.countdown--
+    if (pe.countdown <= 0 && pe.timer) {
+      clearInterval(pe.timer)
+      pe.timer = null
+    }
+  }, 1000)
+}
+
 async function sendCodeFor(idx: number) {
   const pe = pendingEmails.value[idx]
-  if (!pe) return
+  if (!pe || pe.sending || pe.countdown > 0) return
   pe.sending = true
   try {
-    await userAPI.sendNotifyEmailCode(pe.email)
+    const result = await userAPI.sendNotifyEmailCode(pe.email)
     if (disposed || !pendingEmails.value.includes(pe)) return
-    pe.codeSent = true
-    pe.countdown = 60
-    pe.timer = setInterval(() => {
-      pe.countdown--
-      if (pe.countdown <= 0 && pe.timer) {
-        clearInterval(pe.timer)
-        pe.timer = null
-      }
-    }, 1000)
+    startPendingCooldown(pe, result?.countdown ?? 60)
     appStore.showSuccess(t('profile.balanceNotify.codeSent'))
   } catch (err: unknown) {
+    startPendingCooldown(pe, retryEmailCodeAfter(err))
     appStore.showError(extractApiErrorMessage(err, t('common.error')))
   } finally {
     pe.sending = false
@@ -332,25 +340,30 @@ const handleRemoveEmail = async (email: string) => {
   }
 }
 
-// Verify saved unverified emails
+function startSavedCooldown(email: string, seconds: number) {
+  if (!seconds || disposed) return
+  verifyingEmail.value = email
+  verifyCode.value = ''
+  verifyCountdown.value = seconds
+  if (verifyTimer) clearInterval(verifyTimer)
+  verifyTimer = setInterval(() => {
+    verifyCountdown.value--
+    if (verifyCountdown.value <= 0 && verifyTimer) {
+      clearInterval(verifyTimer)
+      verifyTimer = null
+    }
+  }, 1000)
+}
+
 async function sendCodeForSaved(email: string) {
   sendingSavedCode.value = true
   try {
-    await userAPI.sendNotifyEmailCode(email)
+    const result = await userAPI.sendNotifyEmailCode(email)
     if (disposed) return
-    verifyingEmail.value = email
-    verifyCode.value = ''
-    verifyCountdown.value = 60
-    if (verifyTimer) clearInterval(verifyTimer)
-    verifyTimer = setInterval(() => {
-      verifyCountdown.value--
-      if (verifyCountdown.value <= 0 && verifyTimer) {
-        clearInterval(verifyTimer)
-        verifyTimer = null
-      }
-    }, 1000)
+    startSavedCooldown(email, result?.countdown ?? 60)
     appStore.showSuccess(t('profile.balanceNotify.codeSent'))
   } catch (err: unknown) {
+    startSavedCooldown(email, retryEmailCodeAfter(err))
     appStore.showError(extractApiErrorMessage(err, t('common.error')))
   } finally {
     sendingSavedCode.value = false

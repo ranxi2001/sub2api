@@ -1622,12 +1622,16 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, email, frontendB
 		return ErrServiceUnavailable
 	}
 
+	if _, err := s.emailService.reserveEmailCode(ctx, emailRecovery, 0, email, false); err != nil {
+		return nil
+	}
+
 	siteName, resetURL, shouldProceed := s.preparePasswordReset(ctx, email, frontendBaseURL)
 	if !shouldProceed {
 		return nil // Silent success to prevent enumeration
 	}
 
-	if err := s.emailService.SendPasswordResetEmail(ctx, email, siteName, resetURL, firstEmailLocale(locale)); err != nil {
+	if err := s.emailService.sendReservedPasswordReset(ctx, email, siteName, resetURL, firstEmailLocale(locale)); err != nil {
 		return nil // Silent success to prevent enumeration
 	}
 
@@ -1644,15 +1648,10 @@ func (s *AuthService) RequestPasswordResetAsync(ctx context.Context, email, fron
 		return ErrServiceUnavailable
 	}
 
-	siteName, resetURL, shouldProceed := s.preparePasswordReset(ctx, email, frontendBaseURL)
-	if !shouldProceed {
-		return nil // Silent success to prevent enumeration
-	}
-
-	if err := s.emailQueueService.EnqueuePasswordReset(ctx, email, siteName, resetURL, firstEmailLocale(locale)); err != nil {
-		return nil // Silent success to prevent enumeration
-	}
-
+	// Never reveal eligibility, backpressure or cooldown to the caller.
+	_ = s.emailQueueService.enqueuePasswordReset(ctx, email, firstEmailLocale(locale), func(workerCtx context.Context) (string, string, bool) {
+		return s.preparePasswordReset(workerCtx, email, frontendBaseURL)
+	})
 	return nil
 }
 

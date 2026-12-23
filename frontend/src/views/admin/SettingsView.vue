@@ -13529,9 +13529,14 @@ async function saveSettings() {
 
     // Saving another tab must not overwrite a newer security policy.
     const policy = invalidLimit ? { ...savedEmailCodeProtection, enabled: false } : form.email_code_protection;
-    if (policy.enabled !== savedEmailCodeProtection.enabled ||
-        emailCodeLimits.some(({ key }) => policy[key] !== savedEmailCodeProtection[key])) {
-      payload.email_code_protection = { ...policy };
+    const changes: Partial<EmailCodeProtection> = {};
+    if (policy.enabled !== savedEmailCodeProtection.enabled) changes.enabled = policy.enabled;
+    for (const { key } of emailCodeLimits) {
+      if (policy[key] !== savedEmailCodeProtection[key]) changes[key] = policy[key];
+    }
+    if (Object.keys(changes).length) {
+      payload.email_code_protection = changes;
+      payload.email_code_protection_revision = form.email_code_protection_revision ?? "0";
     }
     for (const [key, saved] of savedSecuritySwitches) {
       if (form[key] !== saved) {
@@ -13646,6 +13651,10 @@ async function saveSettings() {
           ? t("stepUp.adminApiKeyForbidden")
           : t("stepUp.notEnabled"),
       );
+      return;
+    }
+    if ((error as { reason?: string })?.reason === "EMAIL_CODE_PROTECTION_CHANGED") {
+      appStore.showError(t("admin.settings.emailCodeProtection.conflict"));
       return;
     }
     // 开启 step-up 开关但本人未启用 2FA：给出可操作的专用提示

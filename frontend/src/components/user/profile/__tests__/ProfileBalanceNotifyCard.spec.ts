@@ -44,6 +44,24 @@ describe('ProfileBalanceNotifyCard', () => {
     vi.useRealTimers()
   })
 
+  it('uses the server countdown for both pending and saved addresses', async () => {
+    sendNotifyEmailCode.mockResolvedValueOnce({ countdown: 125 }).mockResolvedValueOnce({ countdown: 142 })
+    const wrapper = mount(ProfileBalanceNotifyCard, {
+      props: {
+        enabled: true, threshold: null, systemDefaultThreshold: 5, userEmail: '',
+        extraEmails: [{ email: 'saved@example.org', disabled: false, verified: false }]
+      }
+    })
+    await button(wrapper, 'profile.balanceNotify.verify').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('125s')
+    await wrapper.get('input[type="email"]').setValue('new@example.org')
+    await button(wrapper, 'common.add').trigger('click')
+    await button(wrapper, 'profile.balanceNotify.sendCode').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('142s')
+  })
+
   it.each(['remove', 'unmount'])('does not start a pending email timer after %s', async (action) => {
     const request = deferred()
     sendNotifyEmailCode.mockReturnValueOnce(request.promise)

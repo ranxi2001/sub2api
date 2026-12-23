@@ -36,6 +36,7 @@ type UpdateSettingsRequest struct {
 	PrismBrowserAPIKey                string                           `json:"prism_browser_api_key"`
 	// 注册设置
 	RegistrationEnabled                 bool                         `json:"registration_enabled"`
+	EmailCodeProtectionRevision         *string                      `json:"email_code_protection_revision"`
 	EmailCodeProtection                 json.RawMessage              `json:"email_code_protection"`
 	LoginRateLimitEnabled               *bool                        `json:"login_rate_limit_enabled"`      // 省略=保持现值
 	RegistrationIPLimitEnabled          *bool                        `json:"registration_ip_limit_enabled"` // 省略=保持现值
@@ -722,6 +723,11 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		}
 		if err := emailCodeProtection.Validate(); err != nil {
 			response.BadRequest(c, err.Error())
+			return
+		}
+		revision := previousSettings.EmailCodeProtectionRevision()
+		if (req.EmailCodeProtectionRevision == nil && revision != "0") || (req.EmailCodeProtectionRevision != nil && *req.EmailCodeProtectionRevision != revision) {
+			response.ErrorFrom(c, service.ErrEmailCodeProtectionChanged)
 			return
 		}
 	}
@@ -2751,7 +2757,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		},
 		ForceEmailOnThirdPartySignup: boolValueOrDefault(req.ForceEmailOnThirdPartySignup, previousAuthSourceDefaults.ForceEmailOnThirdPartySignup),
 	}
-	if err := h.settingService.UpdateSettingsWithAuthSourceDefaultsOmitting(c.Request.Context(), settings, authSourceDefaults, omitted); err != nil {
+	if err := h.settingService.UpdateSettingsWithAuthSourceDefaultsOmitting(c.Request.Context(), settings, authSourceDefaults, omitted, previousSettings); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
@@ -2842,6 +2848,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 
 	payload := dto.SystemSettings{
 		RegistrationEnabled:                                    updatedSettings.RegistrationEnabled,
+		EmailCodeProtectionRevision:                            updatedSettings.EmailCodeProtectionRevision(),
 		EmailCodeProtection:                                    updatedSettings.EmailCodeProtection,
 		LoginRateLimitEnabled:                                  updatedSettings.LoginRateLimitEnabled,
 		RegistrationIPLimitEnabled:                             updatedSettings.RegistrationIPLimitEnabled,

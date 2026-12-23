@@ -42,12 +42,27 @@ var (
 
 // EmailCodeLimiter is shared by all verification flows on the same cache.
 type EmailCodeLimiter interface {
-	ReserveEmailCode(ctx context.Context, policy emailguard.Policy, origin emailguard.Origin) (reason string, degraded bool)
+	ReserveEmailCode(ctx context.Context, policy emailguard.Policy, origin emailguard.Origin) emailguard.Decision
+}
+
+// NotifyCodeWrite groups the existing account quota and code TTLs. The
+// returned cleanup cancels only this exact write on delivery failure.
+type NotifyCodeWrite struct {
+	UserID                int64
+	Email                 string
+	Data                  VerificationCodeData
+	TTL, Cooldown, Window time.Duration
+	Limit                 int64
+}
+
+type NotifyCodeStore interface {
+	PrepareNotifyCode(context.Context, NotifyCodeWrite) (func(context.Context) error, error)
 }
 
 // EmailCache defines cache operations for email service
 type EmailCache interface {
 	EmailCodeLimiter
+	NotifyCodeStore
 	GetVerificationCode(ctx context.Context, email string) (*VerificationCodeData, error)
 	SetVerificationCode(ctx context.Context, email string, data *VerificationCodeData, ttl time.Duration) error
 	DeleteVerificationCode(ctx context.Context, email string) error
@@ -544,11 +559,11 @@ func (s *EmailService) SendVerifyCode(ctx context.Context, email, siteName strin
 }
 
 func (s *EmailService) sendVerifyCodeFor(ctx context.Context, purpose string, userID int64, email, siteName, locale string) (int, error) {
-	countdown, err := s.reserveEmailCode(ctx, purpose, userID, email)
+	decision, err := s.reserveEmailCode(ctx, purpose, userID, email, false)
 	if err != nil {
 		return 0, err
 	}
-	return countdown, s.sendReservedVerifyCode(ctx, email, siteName, locale)
+	return decision.Countdown, s.sendReservedVerifyCode(ctx, email, siteName, locale)
 }
 
 func (s *EmailService) sendReservedVerifyCode(ctx context.Context, email, siteName string, locale string) error {
@@ -729,7 +744,7 @@ func (s *EmailService) GeneratePasswordResetToken() (string, error) {
 
 // SendPasswordResetEmail sends a password reset email with a reset link
 func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteName, resetURL string, locale ...string) error {
-	if _, err := s.reserveEmailCode(ctx, emailRecovery, 0, email); err != nil {
+	if _, err := s.reserveEmailCode(ctx, emailRecovery, 0, email, false); err != nil {
 		return err
 	}
 	return s.sendReservedPasswordReset(ctx, email, siteName, resetURL, firstEmailLocale(locale))

@@ -814,6 +814,7 @@ func TestAPIContracts(t *testing.T) {
 				"data": {
 					"registration_enabled": true,
 					"login_rate_limit_enabled": true,
+					"email_code_protection_revision": "0",
 					"email_code_protection": {
 						"enabled": false,
 						"window_minutes": 10,
@@ -1274,6 +1275,7 @@ func TestAPIContracts(t *testing.T) {
 				"data": {
 					"registration_enabled": true,
 					"login_rate_limit_enabled": true,
+					"email_code_protection_revision": "0",
 					"email_code_protection": {
 						"enabled": false,
 						"window_minutes": 10,

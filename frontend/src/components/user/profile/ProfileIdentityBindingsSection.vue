@@ -105,13 +105,13 @@
                   data-testid="profile-binding-email-send-code"
                   type="button"
                   class="btn btn-secondary btn-sm"
-                  :disabled="isSendingEmailCode || isBindingEmail"
+                  :disabled="isSendingEmailCode || isBindingEmail || bindingCountdown > 0"
                   @click="sendEmailCode"
                 >
                   {{
                     isSendingEmailCode
                       ? t('common.loading')
-                      : t('profile.authBindings.sendCodeAction')
+                      : bindingCountdown > 0 ? `${bindingCountdown}s` : t('profile.authBindings.sendCodeAction')
                   }}
                 </button>
                 <input
@@ -196,6 +196,7 @@
 </template>
 
 <script setup lang="ts">
+import { retryEmailCodeAfter, useEmailCodeCooldown } from '@/composables/useEmailCodeCooldown'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -258,6 +259,12 @@ const emailBindingForm = reactive({
   verifyCode: '',
   password: '',
 })
+
+const { seconds: emailCooldown, start: startEmailCooldown } = useEmailCodeCooldown()
+const codeRecipient = ref('')
+const bindingCountdown = computed(() =>
+  codeRecipient.value === emailBindingForm.email.trim().toLowerCase() ? emailCooldown.value : 0
+)
 
 function resetEmailBindingForm(user: User | null): void {
   emailBindingForm.email =
@@ -646,9 +653,16 @@ async function sendEmailCode(): Promise<void> {
   isEmailBindingFormDirty.value = true
   isSendingEmailCode.value = true
   try {
-    await sendEmailBindingCode(emailBindingForm.email)
+    const result = await sendEmailBindingCode(emailBindingForm.email)
+    codeRecipient.value = emailBindingForm.email.trim().toLowerCase()
+    startEmailCooldown(result?.countdown)
     appStore.showSuccess(t('profile.authBindings.codeSentTo', { email: emailBindingForm.email }))
   } catch (error) {
+    const remaining = retryEmailCodeAfter(error)
+    if (remaining) {
+      codeRecipient.value = emailBindingForm.email.trim().toLowerCase()
+      startEmailCooldown(remaining)
+    }
     appStore.showError((error as { message?: string }).message || t('auth.sendCodeFailed'))
   } finally {
     isSendingEmailCode.value = false

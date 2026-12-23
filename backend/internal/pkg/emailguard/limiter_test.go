@@ -2,6 +2,7 @@ package emailguard
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -24,9 +25,9 @@ func TestEmailCodeRollingCapacity(t *testing.T) {
 	server.SetTime(now)
 	request := func(key, flow, expected string) {
 		t.Helper()
-		reason, local := l.ReserveEmailCode(context.Background(), p, Origin{IP: key, Mailbox: key, Purpose: flow})
-		require.False(t, local)
-		require.Equal(t, expected, reason)
+		d := l.ReserveEmailCode(context.Background(), p, Origin{IP: key, Mailbox: key, Session: "pending", Purpose: flow})
+		require.False(t, d.Degraded)
+		require.Equal(t, expected, d.Reason)
 	}
 	request("a", Registration, "allowed")
 	server.SetTime(now.Add(2 * time.Second))
@@ -40,8 +41,57 @@ func TestEmailCodeRollingCapacity(t *testing.T) {
 	request("e", Registration, "reserved")
 }
 
+type noScripts struct{}
+
+func (noScripts) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (noScripts) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (noScripts) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "eval" || cmd.Name() == "evalsha" {
+			return errors.New("script unavailable")
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func guardNode(t *testing.T, s *miniredis.Miniredis, degraded bool) *Limiter {
+	t.Helper()
+	c := redis.NewClient(&redis.Options{Addr: s.Addr(), MaxRetries: -1})
+	if degraded {
+		c.AddHook(noScripts{})
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return New(c)
+}
+
+func TestEmailCodeDegradationSharesHistory(t *testing.T) {
+	s := miniredis.RunT(t)
+	a, b, c := guardNode(t, s, false), guardNode(t, s, true), guardNode(t, s, true)
+	p := DefaultPolicy()
+	ctx := context.Background()
+	o := Origin{IP: "a", Mailbox: "one", Purpose: Registration}
+	require.Equal(t, "allowed", a.ReserveEmailCode(ctx, p, o).Reason)
+	require.Equal(t, "cooldown", b.ReserveEmailCode(ctx, p, o).Reason)
+	o.Mailbox = "two"
+	require.Equal(t, "emergency_rate", b.ReserveEmailCode(ctx, p, o).Reason)
+	o.IP = "b"
+	d := b.ReserveEmailCode(ctx, p, o)
+	require.True(t, d.Degraded)
+	require.Equal(t, "allowed", d.Reason)
+	require.Equal(t, "cooldown", c.ReserveEmailCode(ctx, p, o).Reason)
+	require.Equal(t, "cooldown", a.ReserveEmailCode(ctx, p, o).Reason)
+	o.User = "actor"
+	o.IP, o.Mailbox = "c", "three"
+	require.NoError(t, s.Set(o.keys()[6], "1"))
+	require.Equal(t, "emergency_rate", b.ReserveEmailCode(ctx, p, o).Reason)
+	require.Equal(t, "unavailable", New(nil).ReserveEmailCode(ctx, p, o).Reason)
+}
+
 func TestEmailCodeEmergencyConcurrency(t *testing.T) {
-	l := New(nil)
+	s := miniredis.RunT(t)
+	nodes := []*Limiter{guardNode(t, s, true), guardNode(t, s, true)}
 	p := DefaultPolicy()
 	var admitted atomic.Int32
 	var wg sync.WaitGroup
@@ -49,20 +99,41 @@ func TestEmailCodeEmergencyConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			origin := Origin{IP: strconv.Itoa(i), Mailbox: strconv.Itoa(i), Purpose: Registration}
-			reason, local := l.ReserveEmailCode(context.Background(), p, origin)
-			if !local {
-				t.Error("expected per-instance emergency budget")
+			key := strconv.Itoa(i)
+			d := nodes[i%2].ReserveEmailCode(context.Background(), p, Origin{IP: key, Mailbox: key, Purpose: Registration})
+			if !d.Degraded {
+				t.Error("expected degraded decision")
 			}
-			switch reason {
-			case "allowed", "reserved":
+			if d.Reason == "allowed" || d.Reason == "reserved" {
 				admitted.Add(1)
-			case "site_burst":
-			default:
-				t.Errorf("unexpected decision %s", reason)
 			}
 		}()
 	}
 	wg.Wait()
-	require.EqualValues(t, 6, admitted.Load())
+	require.Positive(t, admitted.Load())
+	require.LessOrEqual(t, admitted.Load(), int32(6))
+	require.Equal(t, int64(admitted.Load()), nodes[0].client.ZCard(context.Background(), emailCodePrefix+"shared").Val()+nodes[0].client.ZCard(context.Background(), emailCodePrefix+"reserve:registration").Val())
+}
+
+func TestEmailCodePendingLease(t *testing.T) {
+	s := miniredis.RunT(t)
+	a, b := guardNode(t, s, false), guardNode(t, s, true)
+	p := DefaultPolicy()
+	ctx := context.Background()
+	o := Origin{IP: "a", Mailbox: "one", Purpose: Registration, Queued: true}
+	first := a.ReserveEmailCode(ctx, p, o)
+	require.NotNil(t, first.Pending)
+	s.FastForward(70 * time.Second)
+	require.Equal(t, "cooldown", b.ReserveEmailCode(ctx, p, o).Reason)
+	require.NoError(t, first.Pending.Claim(ctx))
+	require.Error(t, first.Pending.Claim(ctx))
+	require.Equal(t, "cooldown", a.ReserveEmailCode(ctx, p, o).Reason)
+	s.FastForward(time.Minute)
+	second := a.ReserveEmailCode(ctx, p, o)
+	require.NotNil(t, second.Pending)
+	s.FastForward(queueHold)
+	third := a.ReserveEmailCode(ctx, p, o)
+	require.NotNil(t, third.Pending)
+	require.Error(t, second.Pending.Claim(ctx))
+	require.NoError(t, third.Pending.Claim(ctx))
 }

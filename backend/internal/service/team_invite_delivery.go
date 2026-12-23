@@ -80,9 +80,7 @@ func (s *TeamService) enqueueInvitation(ctx context.Context, inv *TeamInvitation
 		return
 	}
 	job.frontend = s.settingService.GetFrontendURL(ctx)
-	select {
-	case s.inviteQueue.taskChan <- EmailTask{TaskType: TaskTypeTeamInvitation, invitation: job}:
-	default:
+	if err := s.inviteQueue.enqueue(EmailTask{TaskType: TaskTypeTeamInvitation, invitation: job}, nil); err != nil {
 		inv.DeliveryStatus = job.finish("failed")
 	}
 }

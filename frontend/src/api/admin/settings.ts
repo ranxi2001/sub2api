@@ -455,6 +455,7 @@ export interface SystemSettings {
 	prism_browser_api_key_configured: boolean;
   // Registration settings
   registration_enabled: boolean;
+  email_code_protection_revision?: string;
   email_code_protection?: EmailCodeProtection;
   login_rate_limit_enabled: boolean;
   registration_ip_limit_enabled: boolean;
@@ -890,7 +891,8 @@ export interface UpdateSettingsRequest {
 	prism_browser_base_url?: string;
 	prism_browser_api_key?: string;
   registration_enabled?: boolean;
-  email_code_protection?: EmailCodeProtection;
+  email_code_protection_revision?: string;
+  email_code_protection?: Partial<EmailCodeProtection>;
   login_rate_limit_enabled?: boolean;
   registration_ip_limit_enabled?: boolean;
   email_verify_enabled?: boolean;

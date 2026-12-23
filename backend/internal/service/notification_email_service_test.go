@@ -312,7 +312,7 @@ func TestEmailQueueTasksPreserveLocaleHints(t *testing.T) {
 	countdown, err := queue.enqueueVerifyCode(context.Background(), emailRegistration, 0, "user@example.com", "Sub2API", "zh-CN")
 	require.NoError(t, err)
 	require.Equal(t, 60, countdown)
-	require.NoError(t, queue.EnqueuePasswordReset(context.Background(), "user@example.com", "Sub2API", "https://example.com/reset", "en-US"))
+	require.NoError(t, queue.enqueuePasswordReset(context.Background(), "user@example.com", "en-US", func(context.Context) (string, string, bool) { return "Sub2API", "https://example.com/reset", true }))
 
 	verifyTask := <-queue.taskChan
 	require.Equal(t, TaskTypeVerifyCode, verifyTask.TaskType)

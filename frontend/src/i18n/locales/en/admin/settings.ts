@@ -308,19 +308,20 @@ export default {
       emailCodeProtection: {
         title: 'Email verification abuse protection',
         description: 'Check signups, OAuth completion, password resets, email binding, notification addresses and TOTP before sending. Off by default. Turnstile and existing limits still apply. Routine notifications are unaffected.',
-        windowHint: 'All flows count toward these limits within the rolling window. Exceeding the distinct address limit temporarily pauses sends for that account. Sign-in and existing codes still work.',
+        windowHint: 'IP and account limits span all flows. General codes, recovery and TOTP have separate address budgets and cooldowns of up to 15 minutes. OAuth completion also has a session limit. Exceeding the distinct address limit only pauses sends.',
         window_minutes: 'Rolling window (minutes)',
         cooldown_seconds: 'Cooldown per address (seconds)',
         ip_max: 'Maximum sends per IP',
         ip_distinct_max: 'Distinct addresses per IP',
         user_max: 'Maximum sends per account',
         user_distinct_max: 'Distinct addresses per account',
-        email_max: 'Maximum sends per address',
+        email_max: 'Maximum sends per address per category',
         user_block_minutes: 'Account send restriction (minutes)',
         shared_per_minute: 'Shared sends per minute',
         reserve_per_minute: 'Reserved sends per purpose per minute',
         reserveHint: 'Once shared capacity runs out, signup and OAuth share one reserve. Recovery, binding, notification addresses and TOTP each have their own. The site can admit up to {total} sends per minute.',
-        warning: 'Shared networks and email aliases may share limits. Check trusted proxies first. Each instance applies stricter local limits if Redis checks fail.',
+        warning: 'Shared networks and aliases can share limits. Check trusted proxies. If Redis scripts fail, stricter limits use the same shared records. Delivery stops when safe storage is unavailable.',
+        conflict: 'Another administrator updated email protection. Reload the settings before editing again.',
         invalid: 'Enter a whole number from {min} to {max} for {field}.'
       },
       security: {

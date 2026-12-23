@@ -413,6 +413,7 @@ func TestUserHandlerGetProfileDoesNotInferEditedProfileSourcesWithoutMatchingIde
 
 type userHandlerEmailCacheStub struct {
 	service.EmailCodeLimiter
+	service.NotifyCodeStore
 	data *service.VerificationCodeData
 }
 

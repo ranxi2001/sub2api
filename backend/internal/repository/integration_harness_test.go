@@ -376,9 +376,9 @@ func (h prefixHook) prefixCmd(cmd redisclient.Cmder) {
 	switch strings.ToLower(cmd.Name()) {
 	case "get", "getset", "set", "setnx", "setex", "psetex", "incr", "decr", "incrby", "expire", "pexpire", "persist", "ttl", "pttl",
 		"hgetall", "hget", "hset", "hdel", "hincrbyfloat",
-		"zadd", "zcard", "zrange", "zrangebylex", "zrevrangebylex", "zrangebyscore", "zrem", "zremrangebyscore", "zrevrange", "zrevrangebyscore", "zscore":
+		"zadd", "zcard", "zcount", "zrange", "zrangebylex", "zrevrangebylex", "zrangebyscore", "zrem", "zremrangebyscore", "zrevrange", "zrevrangebyscore", "zscore":
 		prefixOne(1)
-	case "mget", "exists":
+	case "mget", "exists", "watch":
 		for i := 1; i < len(args); i++ {
 			prefixOne(i)
 		}

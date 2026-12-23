@@ -16,7 +16,7 @@ export const defaultEmailCodeProtection: EmailCodeProtection = {
 
 export const emailCodeLimits = [
   { key: 'window_minutes', min: 1, max: 60 },
-  { key: 'cooldown_seconds', min: 60, max: 3600 },
+  { key: 'cooldown_seconds', min: 60, max: 900 },
   { key: 'ip_max', min: 1, max: 10000 },
   { key: 'ip_distinct_max', min: 1, max: 10000 },
   { key: 'user_max', min: 1, max: 1000 },

@@ -2201,6 +2201,31 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(wrapper.text()).not.toContain("支付来源");
   });
 
+  it("preserves concurrent policy edits and rejects cooldowns longer than code validity", async () => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      email_code_protection: { enabled: true, ip_max: 14, cooldown_seconds: 90 },
+      email_code_protection_revision: "existing-version",
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openSecurityTab(wrapper);
+    const input = wrapper.get('[data-testid="email-code-cooldown_seconds"]');
+    expect(input.attributes("max")).toBe("900");
+    await input.setValue("901");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+    await input.setValue("180");
+    updateSettings.mockRejectedValueOnce({ status: 409, reason: "EMAIL_CODE_PROTECTION_CHANGED" });
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings.mock.calls[0]![0].email_code_protection).toEqual({ cooldown_seconds: 180 });
+    expect(updateSettings.mock.calls[0]![0].email_code_protection_revision).toBe("existing-version");
+    expect(showError).toHaveBeenLastCalledWith("admin.settings.emailCodeProtection.conflict");
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+  });
+
   it("saves email code protection only after editing and validates its limits", async () => {
     const wrapper = mountView();
     await flushPromises();
@@ -2223,12 +2248,11 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings).toHaveBeenCalledTimes(1);
     await limit.setValue("12");
     await save();
-    expect(updateSettings.mock.calls[1]![0].email_code_protection).toMatchObject({
-      enabled: true, ip_max: 12, reserve_per_minute: 5, user_distinct_max: 4,
-    });
+    expect(updateSettings.mock.calls[1]![0].email_code_protection).toEqual({ enabled: true, ip_max: 12 });
+    expect(updateSettings.mock.calls[1]![0].email_code_protection_revision).toBe("0");
     await toggle.setValue(false);
     await save();
-    expect(updateSettings.mock.calls[2]![0].email_code_protection).toMatchObject({ enabled: false, ip_max: 12 });
+    expect(updateSettings.mock.calls[2]![0].email_code_protection).toEqual({ enabled: false });
     expect(zhSettings.settings.emailCodeProtection.title).toBe("邮件验证码滥用防护");
     expect(enSettings.settings.emailCodeProtection.title).toContain("Email verification");
   });

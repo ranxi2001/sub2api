@@ -83,6 +83,7 @@
 </template>
 
 <script setup lang="ts">
+import { retryEmailCodeAfter, useEmailCodeCooldown } from '@/composables/useEmailCodeCooldown'
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -102,8 +103,7 @@ const verificationMethod = ref<'email' | 'password'>('password')
 const loading = ref(false)
 const sendingCode = ref(false)
 let disposed = false
-const codeCooldown = ref(0)
-const cooldownTimer = ref<ReturnType<typeof setInterval> | null>(null)
+const { seconds: codeCooldown, start: startCooldown } = useEmailCodeCooldown()
 const form = ref({
   emailCode: '',
   password: ''
@@ -132,25 +132,13 @@ const loadVerificationMethod = async () => {
 const handleSendCode = async () => {
   sendingCode.value = true
   try {
-    await totpAPI.sendVerifyCode()
+    const result = await totpAPI.sendVerifyCode()
     if (disposed) return
     appStore.showSuccess(t('profile.totp.codeSent'))
-    // Start cooldown
-    codeCooldown.value = 60
-    if (cooldownTimer.value) {
-      clearInterval(cooldownTimer.value)
-      cooldownTimer.value = null
-    }
-    cooldownTimer.value = setInterval(() => {
-      codeCooldown.value--
-      if (codeCooldown.value <= 0) {
-        if (cooldownTimer.value) {
-          clearInterval(cooldownTimer.value)
-          cooldownTimer.value = null
-        }
-      }
-    }, 1000)
-  } catch (err: any) {
+    startCooldown(result?.countdown)
+  } catch (err: unknown) {
+    if (disposed) return
+    startCooldown(retryEmailCodeAfter(err))
     appStore.showError(extractApiErrorMessage(err, t('profile.totp.sendCodeFailed')))
   } finally {
     sendingCode.value = false
@@ -183,9 +171,5 @@ onMounted(() => {
 
 onUnmounted(() => {
   disposed = true
-  if (cooldownTimer.value) {
-    clearInterval(cooldownTimer.value)
-    cooldownTimer.value = null
-  }
 })
 </script>

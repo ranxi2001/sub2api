@@ -35,7 +35,7 @@ func (p Policy) Validate() error {
 		{"window_minutes", p.WindowMinutes, 1, 60},
 		{"ip_max", p.IPMax, 1, 10000}, {"user_max", p.UserMax, 1, 1000}, {"email_max", p.EmailMax, 1, 1000},
 		{"ip_distinct_max", p.IPDistinctMax, 1, 10000}, {"user_distinct_max", p.UserDistinctMax, 2, 1000},
-		{"cooldown_seconds", p.CooldownSeconds, 60, 3600}, {"user_block_minutes", p.UserBlockMinutes, 1, 1440},
+		{"cooldown_seconds", p.CooldownSeconds, 60, 900}, {"user_block_minutes", p.UserBlockMinutes, 1, 1440},
 		{"shared_per_minute", p.SharedPerMinute, 1, 10000}, {"reserve_per_minute", p.ReservePerMinute, 1, 1000},
 	} {
 		if x.value < x.min || x.value > x.max {
