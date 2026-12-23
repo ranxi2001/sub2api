@@ -248,6 +248,7 @@ func TestConflictingFieldMultipart(t *testing.T) {
 		{name: "model 字段取值相同", fields: [][2]string{{"model", "gpt-image-1"}, {"model", "gpt-image-1"}}, want: "model"},
 		{name: "计费标量 size 重复", fields: [][2]string{{"model", "gpt-image-1"}, {"size", "1024x1024"}, {"size", "1536x1024"}}, want: "size"},
 		{name: "计费标量 n 重复", fields: [][2]string{{"n", "1"}, {"n", "8"}}, want: "n"},
+		{name: "语音转文字标量 language 重复", fields: [][2]string{{"keyterm", "a"}, {"keyterm", "b"}, {"language", "en"}, {"language", "zh"}}, want: "language"},
 		{name: "session 字段重复", fields: [][2]string{{"sdp", "v=0"}, {"session", `{"model":"a"}`}, {"session", `{"model":"b"}`}}, want: "session"},
 		{name: "session JSON 内的 model 重复", fields: [][2]string{{"sdp", "v=0"}, {"session", `{"model":"a","instructions":"hi","model":"b"}`}}, want: "session.model"},
 		{name: "session JSON 内的嵌套重复", fields: [][2]string{{"sdp", "v=0"}, {"session", `{"model":"a","audio":{"voice":"x","voice":"y"}}`}}, want: "session.audio.voice"},
@@ -268,6 +269,7 @@ func TestConflictingFieldMultipart(t *testing.T) {
 		{name: "普通表单", fields: [][2]string{{"model", "gpt-image-1"}, {"prompt", `{"model":"a","model":"b"}`}}},
 		{name: "数组字段", fields: [][2]string{{"model", "whisper-1"}, {"timestamp_granularities[]", "word"}, {"timestamp_granularities[]", "segment"}}},
 		{name: "多图输入", fields: [][2]string{{"model", "grok-imagine"}, {"image_url", "https://a"}, {"image_url", "https://b"}, {"image", "https://c"}, {"image", "https://d"}}},
+		{name: "xAI 语音转文字列表字段", fields: [][2]string{{"language", "zh"}, {"keyterm", "热熔胶枪"}, {"keyterm", "棘轮扳手"}, {"redact", "pii"}, {"redact", "pci"}}},
 	}
 	for _, tt := range accept {
 		t.Run(tt.name, func(t *testing.T) {
