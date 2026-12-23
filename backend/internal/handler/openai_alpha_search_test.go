@@ -75,7 +75,6 @@ func TestAlphaSearchQueueTimeout(t *testing.T) {
 	})
 }
 
-func TestAlphaSearchBadRequestFailover(t *testing.T) {
 func TestAlphaSearchEndpointFailover(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	settings := service.NewSettingService(&contentModerationHandlerSettingRepo{}, nil)
