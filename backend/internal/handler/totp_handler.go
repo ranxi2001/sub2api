@@ -182,12 +182,13 @@ func (h *TotpHandler) SendVerifyCode(c *gin.Context) {
 		return
 	}
 
-	if err := h.totpService.SendVerifyCode(c.Request.Context(), subject.UserID, c.GetHeader("Accept-Language")); err != nil {
+	countdown, err := h.totpService.SendVerifyCode(emailCodeContext(c), subject.UserID, c.GetHeader("Accept-Language"))
+	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	response.Success(c, gin.H{"success": true})
+	response.Success(c, gin.H{"success": true, "countdown": countdown})
 }
 
 // TotpStepUpRequest represents the request to verify a step-up TOTP code

@@ -237,7 +237,7 @@ func TestAuthServiceBindEmailIdentity_RejectsAliasOfExistingEmailOnAnotherUser(t
 	)
 	createEmailBindTestUser(t, client, "zck.ioio123@gmail.com", "inbox-owner", "hash")
 
-	err := svc.SendEmailIdentityBindCode(ctx, sourceUser.ID, "zckioio123+new@gmail.com")
+	_, err := svc.SendEmailIdentityBindCode(ctx, sourceUser.ID, "zckioio123+new@gmail.com")
 	require.ErrorIs(t, err, service.ErrEmailExists)
 	require.Empty(t, cache.setEmails)
 
@@ -649,7 +649,7 @@ func TestAuthServiceEmailIdentityBinding_RejectsEmailOutsideRegistrationSuffixWh
 
 	user := createEmailBindTestUser(t, client, "legacy-user"+service.OIDCConnectSyntheticEmailDomain, "legacy-user", "old-hash")
 
-	err := svc.SendEmailIdentityBindCode(ctx, user.ID, "intruder@gmail.com")
+	_, err := svc.SendEmailIdentityBindCode(ctx, user.ID, "intruder@gmail.com")
 	require.ErrorIs(t, err, service.ErrEmailSuffixNotAllowed)
 	require.Empty(t, cache.setEmails)
 
@@ -811,6 +811,8 @@ func (s *emailBindSettingRepoStub) Delete(context.Context, string) error {
 }
 
 type emailBindCacheStub struct {
+	service.EmailCodeLimiter
+	service.NotifyCodeStore
 	data      *service.VerificationCodeData
 	err       error
 	setEmails []string

@@ -451,12 +451,13 @@ func (h *UserHandler) SendEmailBindingCode(c *gin.Context) {
 		return
 	}
 
-	if err := h.authService.SendEmailIdentityBindCode(c.Request.Context(), subject.UserID, req.Email, c.GetHeader("Accept-Language")); err != nil {
+	countdown, err := h.authService.SendEmailIdentityBindCode(emailCodeContext(c), subject.UserID, req.Email, c.GetHeader("Accept-Language"))
+	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	response.Success(c, gin.H{"message": "Verification code sent successfully"})
+	response.Success(c, gin.H{"message": "Verification code sent successfully", "countdown": countdown})
 }
 
 // SendNotifyEmailCodeRequest represents the request to send notify email verification code
@@ -479,13 +480,13 @@ func (h *UserHandler) SendNotifyEmailCode(c *gin.Context) {
 		return
 	}
 
-	err := h.userService.SendNotifyEmailCode(c.Request.Context(), subject.UserID, req.Email, h.emailService, h.emailCache, c.GetHeader("Accept-Language"))
+	countdown, err := h.userService.SendNotifyEmailCode(emailCodeContext(c), subject.UserID, req.Email, h.emailService, h.emailCache, c.GetHeader("Accept-Language"))
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	response.Success(c, gin.H{"message": "Verification code sent successfully"})
+	response.Success(c, gin.H{"message": "Verification code sent successfully", "countdown": countdown})
 }
 
 // VerifyNotifyEmailRequest represents the request to verify and add notify email

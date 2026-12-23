@@ -57,6 +57,12 @@
                 />
                 <NewFeatureBadge
                   v-if="tab.key === 'security'"
+                  :notice-id="NEW_FEATURE_NOTICES.emailCodeProtection"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
+                  v-if="tab.key === 'security'"
                   :notice-id="NEW_FEATURE_NOTICES.qqConnectLogin"
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
@@ -1999,6 +2005,53 @@
               </div>
             </div>
           </div>
+
+          <section class="card" aria-labelledby="settings-section-email-code-protection">
+            <div class="flex items-start justify-between gap-4 px-6 py-4">
+              <div>
+                <h2 id="settings-section-email-code-protection" tabindex="-1" class="flex flex-wrap items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
+                  <span id="email-code-protection-title">{{ t("admin.settings.emailCodeProtection.title") }}</span>
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.emailCodeProtection" :user-id="authStore.user?.id" />
+                </h2>
+                <p id="email-code-protection-hint" class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.emailCodeProtection.description") }}
+                </p>
+              </div>
+              <Toggle
+                v-model="form.email_code_protection.enabled"
+                data-testid="email-code-protection-toggle"
+                aria-labelledby="email-code-protection-title"
+                aria-describedby="email-code-protection-hint"
+              />
+            </div>
+            <div v-if="form.email_code_protection.enabled" class="space-y-4 border-t border-gray-100 p-6 dark:border-dark-700">
+              <p class="text-sm text-gray-600 dark:text-gray-300">
+                {{ t("admin.settings.emailCodeProtection.windowHint") }}
+              </p>
+              <div class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                <label v-for="limit in emailCodeLimits" :key="limit.key" class="text-sm font-medium text-gray-900 dark:text-white">
+                  {{ t(`admin.settings.emailCodeProtection.${limit.key}`) }}
+                  <input
+                    v-model.number="form.email_code_protection[limit.key]"
+                    type="number"
+                    class="input mt-1"
+                    :min="limit.min"
+                    :max="limit.max"
+                    :data-testid="`email-code-${limit.key}`"
+                    required
+                  />
+                </label>
+              </div>
+              <p class="text-sm text-gray-500 dark:text-gray-400">
+                {{ t("admin.settings.emailCodeProtection.reserveHint", {
+                  total: form.email_code_protection.shared_per_minute + 5 * form.email_code_protection.reserve_per_minute,
+                }) }}
+              </p>
+              <p class="text-sm text-amber-700 dark:text-amber-400">
+                {{ t("admin.settings.emailCodeProtection.warning") }}
+              </p>
+            </div>
+          </section>
 
           <!-- API Key IP ACL Settings -->
           <div class="card">
@@ -10212,6 +10265,7 @@ import { excelBPSImageLimits } from "@/utils/excelBPSImageLimits";
 import { ref, reactive, computed, onMounted, watch } from "vue";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
+import { defaultEmailCodeProtection, emailCodeLimits, invalidEmailCodeLimit } from "@/utils/emailCodeProtection";
 import { useSettingsNavigation } from "@/composables/useSettingsNavigation";
 import type { SettingsTab } from "@/utils/settingsSearch";
 import { adminAPI } from "@/api";
@@ -10229,6 +10283,7 @@ import {
   resolveWeChatConnectModeCapabilities,
 } from "@/api/admin/settings";
 import type {
+  EmailCodeProtection,
   AuthSourceDefaultsState,
   AuthSourceType,
   SystemSettings,
@@ -10989,6 +11044,7 @@ type SettingsForm = Omit<
   | "wechat_connect_mobile_enabled"
   | "openai_oauth_scheduling_rate_multiplier"
 > & {
+  email_code_protection: EmailCodeProtection;
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   api_key_multi_group_enabled: boolean;
   catfk_enabled: boolean;
@@ -11085,6 +11141,7 @@ const form = reactive<SettingsForm>({
   prism_browser_api_key_configured: false,
   prism_browser_api_key: "",
   registration_enabled: true,
+  email_code_protection: { ...defaultEmailCodeProtection },
   login_rate_limit_enabled: true,
   registration_ip_limit_enabled: true,
   email_verify_enabled: false,
@@ -12442,7 +12499,11 @@ const securitySwitchKeys = [
 ] as const;
 const savedSecuritySwitches = new Map<(typeof securitySwitchKeys)[number], boolean>();
 
+let savedEmailCodeProtection = { ...defaultEmailCodeProtection };
+
 function rememberSecuritySwitches() {
+  form.email_code_protection = { ...defaultEmailCodeProtection, ...form.email_code_protection };
+  savedEmailCodeProtection = { ...form.email_code_protection };
   for (const key of securitySwitchKeys) {
     savedSecuritySwitches.set(key, form[key]);
   }
@@ -12800,6 +12861,15 @@ const siteBillingModeHint = computed(() =>
 async function saveSettings() {
   saving.value = true;
   try {
+    const invalidLimit = invalidEmailCodeLimit(form.email_code_protection);
+    if (invalidLimit && form.email_code_protection.enabled) {
+      appStore.showError(t("admin.settings.emailCodeProtection.invalid", {
+        field: t(`admin.settings.emailCodeProtection.${invalidLimit.key}`),
+        min: invalidLimit.min,
+        max: invalidLimit.max,
+      }));
+      return;
+    }
     const balanceMergeUserIDs = parseBalanceMergeUserIDs(balanceMergeUserIDsText.value);
     if (balanceMergeUserIDs === null) {
       appStore.showError(t("admin.settings.balanceMergeSettlement.invalidUserIds"));
@@ -13457,6 +13527,17 @@ async function saveSettings() {
     );
     appendAuthSourceDefaultsToUpdateRequest(payload, authSourceDefaults);
 
+    // Saving another tab must not overwrite a newer security policy.
+    const policy = invalidLimit ? { ...savedEmailCodeProtection, enabled: false } : form.email_code_protection;
+    const changes: Partial<EmailCodeProtection> = {};
+    if (policy.enabled !== savedEmailCodeProtection.enabled) changes.enabled = policy.enabled;
+    for (const { key } of emailCodeLimits) {
+      if (policy[key] !== savedEmailCodeProtection[key]) changes[key] = policy[key];
+    }
+    if (Object.keys(changes).length) {
+      payload.email_code_protection = changes;
+      payload.email_code_protection_revision = form.email_code_protection_revision ?? "0";
+    }
     for (const [key, saved] of savedSecuritySwitches) {
       if (form[key] !== saved) {
         payload[key] = form[key];
@@ -13570,6 +13651,10 @@ async function saveSettings() {
           ? t("stepUp.adminApiKeyForbidden")
           : t("stepUp.notEnabled"),
       );
+      return;
+    }
+    if ((error as { reason?: string })?.reason === "EMAIL_CODE_PROTECTION_CHANGED") {
+      appStore.showError(t("admin.settings.emailCodeProtection.conflict"));
       return;
     }
     // 开启 step-up 开关但本人未启用 2FA：给出可操作的专用提示

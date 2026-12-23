@@ -44,6 +44,48 @@ describe('ProfileBalanceNotifyCard', () => {
     vi.useRealTimers()
   })
 
+  it('uses the server countdown for both pending and saved addresses', async () => {
+    sendNotifyEmailCode.mockResolvedValueOnce({ countdown: 125 }).mockResolvedValueOnce({ countdown: 142 })
+    const wrapper = mount(ProfileBalanceNotifyCard, {
+      props: {
+        enabled: true, threshold: null, systemDefaultThreshold: 5, userEmail: '',
+        extraEmails: [{ email: 'saved@example.org', disabled: false, verified: false }]
+      }
+    })
+    await button(wrapper, 'profile.balanceNotify.verify').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('125s')
+    await wrapper.get('input[type="email"]').setValue('new@example.org')
+    await button(wrapper, 'common.add').trigger('click')
+    await button(wrapper, 'profile.balanceNotify.sendCode').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('142s')
+  })
+
+  it('reopens the current verification form on cancel or a server cooldown after reload', async () => {
+    const props = {
+      enabled: true, threshold: null, systemDefaultThreshold: 5, userEmail: '',
+      extraEmails: [{ email: 'saved@example.org', disabled: false, verified: false }]
+    }
+    sendNotifyEmailCode.mockResolvedValueOnce({ countdown: 120 })
+    const first = mount(ProfileBalanceNotifyCard, { props })
+    await button(first, 'profile.balanceNotify.verify').trigger('click')
+    await flushPromises()
+    await button(first, 'common.cancel').trigger('click')
+    await vi.advanceTimersByTimeAsync(5000)
+    await button(first, 'profile.balanceNotify.verify').trigger('click')
+    expect(first.text()).toContain('115s')
+    expect(first.find('input[maxlength="6"]').exists()).toBe(true)
+    expect(sendNotifyEmailCode).toHaveBeenCalledTimes(1)
+    first.unmount()
+    sendNotifyEmailCode.mockRejectedValueOnce({ status: 429, metadata: { retry_after: '110' } })
+    const second = mount(ProfileBalanceNotifyCard, { props })
+    await button(second, 'profile.balanceNotify.verify').trigger('click')
+    await flushPromises()
+    expect(second.text()).toContain('110s')
+    expect(second.find('input[maxlength="6"]').exists()).toBe(true)
+  })
+
   it.each(['remove', 'unmount'])('does not start a pending email timer after %s', async (action) => {
     const request = deferred()
     sendNotifyEmailCode.mockReturnValueOnce(request.promise)

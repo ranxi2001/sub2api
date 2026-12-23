@@ -155,7 +155,15 @@ func (s *TotpService) verifyIdentity(ctx context.Context, user *User, emailCode,
 		if emailCode == "" {
 			return ErrVerifyCodeRequired
 		}
-		return s.emailService.VerifyCode(ctx, user.Email, emailCode)
+		policy, err := s.emailService.emailCodePolicy(ctx)
+		if err != nil {
+			return err
+		}
+		key := user.Email
+		if policy.Enabled {
+			key = totpVerificationKey(user.ID, user.Email)
+		}
+		return s.emailService.VerifyCode(ctx, key, emailCode)
 	}
 	if password == "" {
 		return ErrPasswordRequired
@@ -541,21 +549,21 @@ func (s *TotpService) GetVerificationMethod(ctx context.Context, userID int64) (
 }
 
 // SendVerifyCode sends an email verification code for TOTP operations
-func (s *TotpService) SendVerifyCode(ctx context.Context, userID int64, locale ...string) error {
+func (s *TotpService) SendVerifyCode(ctx context.Context, userID int64, locale ...string) (int, error) {
 	// Check if email verification is enabled
 	if !s.settingService.IsEmailVerifyEnabled(ctx) {
-		return infraerrors.BadRequest("EMAIL_VERIFY_NOT_ENABLED", "email verification is not enabled")
+		return 0, infraerrors.BadRequest("EMAIL_VERIFY_NOT_ENABLED", "email verification is not enabled")
 	}
 
 	// Get user email
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
-		return fmt.Errorf("get user: %w", err)
+		return 0, fmt.Errorf("get user: %w", err)
 	}
 
 	// Get site name for email
 	siteName := s.settingService.GetSiteName(ctx)
 
 	// Send verification code via queue
-	return s.emailQueueService.EnqueueVerifyCode(user.Email, siteName, firstEmailLocale(locale))
+	return s.emailQueueService.enqueueVerifyCode(ctx, emailTOTP, userID, user.Email, siteName, firstEmailLocale(locale))
 }

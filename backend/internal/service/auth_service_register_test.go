@@ -72,6 +72,7 @@ func (s *settingRepoStub) Delete(ctx context.Context, key string) error {
 }
 
 type emailCacheStub struct {
+	EmailCodeLimiter
 	data *VerificationCodeData
 	err  error
 }
@@ -186,6 +187,10 @@ func (s *emailCacheStub) SetVerificationCode(ctx context.Context, email string, 
 
 func (s *emailCacheStub) DeleteVerificationCode(ctx context.Context, email string) error {
 	return nil
+}
+
+func (s *emailCacheStub) PrepareNotifyCode(ctx context.Context, w NotifyCodeWrite) (func(context.Context) error, error) {
+	return nil, s.SetNotifyVerifyCode(ctx, w.Email, &w.Data, w.TTL)
 }
 
 func (s *emailCacheStub) GetNotifyVerifyCode(ctx context.Context, email string) (*VerificationCodeData, error) {

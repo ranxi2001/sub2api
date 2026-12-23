@@ -814,6 +814,20 @@ func TestAPIContracts(t *testing.T) {
 				"data": {
 					"registration_enabled": true,
 					"login_rate_limit_enabled": true,
+					"email_code_protection_revision": "0",
+					"email_code_protection": {
+						"enabled": false,
+						"window_minutes": 10,
+						"ip_max": 20,
+						"user_max": 8,
+						"email_max": 4,
+						"ip_distinct_max": 8,
+						"user_distinct_max": 4,
+						"cooldown_seconds": 60,
+						"user_block_minutes": 15,
+						"shared_per_minute": 60,
+						"reserve_per_minute": 5
+					},
 					"registration_ip_limit_enabled": true,
 					"email_verify_enabled": false,
 					"registration_email_suffix_whitelist": [],
@@ -1261,6 +1275,20 @@ func TestAPIContracts(t *testing.T) {
 				"data": {
 					"registration_enabled": true,
 					"login_rate_limit_enabled": true,
+					"email_code_protection_revision": "0",
+					"email_code_protection": {
+						"enabled": false,
+						"window_minutes": 10,
+						"ip_max": 20,
+						"user_max": 8,
+						"email_max": 4,
+						"ip_distinct_max": 8,
+						"user_distinct_max": 4,
+						"cooldown_seconds": 60,
+						"user_block_minutes": 15,
+						"shared_per_minute": 60,
+						"reserve_per_minute": 5
+					},
 					"registration_ip_limit_enabled": true,
 					"email_verify_enabled": false,
 					"registration_email_suffix_whitelist": [],

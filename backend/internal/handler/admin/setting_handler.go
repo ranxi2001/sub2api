@@ -141,6 +141,8 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 
 	payload := dto.SystemSettings{
 		RegistrationEnabled:                                    settings.RegistrationEnabled,
+		EmailCodeProtectionRevision:                            settings.EmailCodeProtectionRevision(),
+		EmailCodeProtection:                                    settings.EmailCodeProtection,
 		LoginRateLimitEnabled:                                  settings.LoginRateLimitEnabled,
 		RegistrationIPLimitEnabled:                             settings.RegistrationIPLimitEnabled,
 		EmailVerifyEnabled:                                     settings.EmailVerifyEnabled,

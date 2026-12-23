@@ -178,6 +178,7 @@
 </template>
 
 <script setup lang="ts">
+import { retryEmailCodeAfter } from '@/composables/useEmailCodeCooldown'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { registrationRedirect } from '@/utils/embedded-url'
@@ -585,6 +586,8 @@ async function sendCode(): Promise<void> {
 
     showResendTurnstile.value = false
   } catch (error: unknown) {
+    const remaining = retryEmailCodeAfter(error)
+    if (remaining) startCountdown(remaining)
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.sendCodeFailed'))
 
     appStore.showError(errorMessage.value)

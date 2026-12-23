@@ -3,10 +3,12 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/emailguard"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/redis/go-redis/v9"
 )
@@ -77,11 +79,12 @@ func passwordResetSentAtKey(email string) string {
 }
 
 type emailCache struct {
+	*emailguard.Limiter
 	rdb *redis.Client
 }
 
 func NewEmailCache(rdb *redis.Client) service.EmailCache {
-	return &emailCache{rdb: rdb}
+	return &emailCache{rdb: rdb, Limiter: emailguard.New(rdb)}
 }
 
 func (c *emailCache) getCode(ctx context.Context, key string) (*service.VerificationCodeData, error) {
@@ -114,8 +117,40 @@ func (c *emailCache) setCode(ctx context.Context, key string, data *service.Veri
 	return err
 }
 
+// Retry only explicit scripting rejections. A timeout may have already
+// incremented the counter or consumed the token and must not be replayed.
+func emailScriptRejected(err error) bool {
+	return redis.HasErrorPrefix(err, "NOPERM") || redis.HasErrorPrefix(err, "unknown command") || redis.HasErrorPrefix(err, "NOSCRIPT")
+}
+
+func (c *emailCache) incrAttemptsWithoutScript(ctx context.Context, key string) (int, error) {
+	var counter *redis.IntCmd
+	err := c.rdb.Watch(ctx, func(tx *redis.Tx) error {
+		ttl, err := tx.PTTL(ctx, key).Result()
+		if err != nil {
+			return err
+		}
+		if ttl <= 0 {
+			return redis.Nil
+		}
+		_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			counter = pipe.Incr(ctx, key+attemptsKeySuffix)
+			pipe.PExpire(ctx, key+attemptsKeySuffix, ttl)
+			return nil
+		})
+		return err
+	}, key)
+	if err != nil {
+		return 0, err
+	}
+	return int(counter.Val()), counter.Err()
+}
+
 func (c *emailCache) incrCodeAttempts(ctx context.Context, key string) (int, error) {
 	n, err := incrAttemptsScript.Run(ctx, c.rdb, []string{key, key + attemptsKeySuffix}).Int()
+	if err != nil && emailScriptRejected(err) {
+		return c.incrAttemptsWithoutScript(ctx, key)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -172,7 +207,33 @@ func (c *emailCache) SetPasswordResetToken(ctx context.Context, email string, da
 // ConsumePasswordResetToken atomically deletes the stored reset token when its
 // stored hash equals tokenHash. Returns true only for the single winning caller.
 func (c *emailCache) ConsumePasswordResetToken(ctx context.Context, email, tokenHash string) (bool, error) {
-	n, err := consumeResetTokenScript.Run(ctx, c.rdb, []string{passwordResetKey(email)}, tokenHash).Int()
+	key := passwordResetKey(email)
+	n, err := consumeResetTokenScript.Run(ctx, c.rdb, []string{key}, tokenHash).Int()
+	if err != nil && emailScriptRejected(err) {
+		var deleted *redis.IntCmd
+		err = c.rdb.Watch(ctx, func(tx *redis.Tx) error {
+			data, err := tx.Get(ctx, key).Bytes()
+			if err != nil {
+				return err
+			}
+			var record service.PasswordResetTokenData
+			if err := json.Unmarshal(data, &record); err != nil {
+				return err
+			}
+			if record.Token != tokenHash {
+				return nil
+			}
+			_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+				deleted = pipe.Del(ctx, key)
+				return nil
+			})
+			return err
+		}, key)
+		if errors.Is(err, redis.Nil) || errors.Is(err, redis.TxFailedErr) {
+			return false, nil
+		}
+		return err == nil && deleted != nil && deleted.Val() == 1, err
+	}
 	if err != nil {
 		return false, err
 	}
@@ -237,6 +298,9 @@ func (c *emailCache) IncrNotifyCodeUserRate(ctx context.Context, userID int64, w
 func (c *emailCache) GetNotifyCodeUserRate(ctx context.Context, userID int64) (int64, error) {
 	key := notifyCodeUserRateKey(userID)
 	count, err := c.rdb.Get(ctx, key).Int64()
+	if errors.Is(err, redis.Nil) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, err
 	}

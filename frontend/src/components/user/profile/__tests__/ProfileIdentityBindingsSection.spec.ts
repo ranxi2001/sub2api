@@ -543,6 +543,19 @@ describe('ProfileIdentityBindingsSection', () => {
       })
     })
 
+    it('applies the server cooldown only to the address that was sent a code', async () => {
+      userApiMocks.sendEmailBindingCode.mockResolvedValueOnce({ countdown: 135 })
+      const wrapper = mountEmailBindingSection(createUser({ email_bound: true }))
+      const button = wrapper.get('[data-testid="profile-binding-email-send-code"]')
+      await button.trigger('click')
+      await flushPromises()
+      expect(button.text()).toContain('135s')
+      expect(button.attributes('disabled')).toBeDefined()
+      await wrapper.get('[data-testid="profile-binding-email-input"]').setValue('other@example.org')
+      expect(button.attributes('disabled')).toBeUndefined()
+      wrapper.unmount()
+    })
+
     it('preserves the code recipient while an unedited email code request is pending', async () => {
       let resolveSend!: () => void
       userApiMocks.sendEmailBindingCode.mockImplementation(() => new Promise<void>((resolve) => {

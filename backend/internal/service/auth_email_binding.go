@@ -93,41 +93,41 @@ func (s *AuthService) BindEmailIdentity(
 }
 
 // SendEmailIdentityBindCode sends a verification code for authenticated email binding flows.
-func (s *AuthService) SendEmailIdentityBindCode(ctx context.Context, userID int64, email string, locale ...string) error {
+func (s *AuthService) SendEmailIdentityBindCode(ctx context.Context, userID int64, email string, locale ...string) (int, error) {
 	if s == nil {
-		return ErrServiceUnavailable
+		return 0, ErrServiceUnavailable
 	}
 
 	normalizedEmail, err := normalizeEmailForIdentityBinding(email)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if isReservedEmail(normalizedEmail) {
-		return ErrEmailReserved
+		return 0, ErrEmailReserved
 	}
 	if err := s.validateRegistrationEmailPolicy(ctx, normalizedEmail); err != nil {
-		return err
+		return 0, err
 	}
 	if s.emailService == nil {
-		return ErrServiceUnavailable
+		return 0, ErrServiceUnavailable
 	}
 	currentUser, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
-			return ErrUserNotFound
+			return 0, ErrUserNotFound
 		}
-		return ErrServiceUnavailable
+		return 0, ErrServiceUnavailable
 	}
 
 	if err := s.ensureEmailIdentityAvailableForUser(ctx, currentUser, normalizedEmail); err != nil {
-		return err
+		return 0, err
 	}
 
 	siteName := "Sub2API"
 	if s.settingService != nil {
 		siteName = s.settingService.GetSiteName(ctx)
 	}
-	return s.emailService.SendVerifyCode(ctx, normalizedEmail, siteName, firstEmailLocale(locale))
+	return s.emailService.sendVerifyCodeFor(ctx, emailBinding, userID, normalizedEmail, siteName, firstEmailLocale(locale))
 }
 
 // ensureEmailIdentityAvailableForUser 在发码 / 提交换绑前做快速查重。

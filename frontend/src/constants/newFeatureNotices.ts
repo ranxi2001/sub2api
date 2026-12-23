@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  emailCodeProtection: 'email-code-abuse-protection-v1',
   betaPolicyAllowlists: 'anthropic-beta-policy-allowlists-v1',
   groupPublishedModels: 'group-published-models-control-v1',
   fundsLedger: 'channel-funds-ledger-20261221',

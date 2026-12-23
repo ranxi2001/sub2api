@@ -145,6 +145,41 @@ func (r *settingRepository) GetMultiple(ctx context.Context, keys []string) (map
 	return result, nil
 }
 
+// CompareAndSetEmailCodeProtection locks the policy version and commits the
+// entire settings PUT together. A stale form cannot partially change other keys.
+func (r *settingRepository) CompareAndSetEmailCodeProtection(ctx context.Context, previous string, updates map[string]string) error {
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	client := tx.Client()
+	const key = service.SettingKeyEmailCodeProtection
+	if previous == "" {
+		if err := client.Setting.Create().SetKey(key).SetValue("").OnConflictColumns(setting.FieldKey).Ignore().Exec(ctx); err != nil {
+			return err
+		}
+	}
+	n, err := client.Setting.Update().Where(setting.KeyEQ(key), setting.ValueEQ(previous)).
+		SetValue(updates[key]).SetUpdatedAt(time.Now()).Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return service.ErrEmailCodeProtectionChanged
+	}
+	rest := make(map[string]string, len(updates))
+	for k, v := range updates {
+		if k != key {
+			rest[k] = v
+		}
+	}
+	if err := (&settingRepository{client: client}).SetMultiple(ctx, rest); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (r *settingRepository) SetMultiple(ctx context.Context, settings map[string]string) error {
 	if len(settings) == 0 {
 		return nil

@@ -26,6 +26,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'gateway', id: 'beta-policy', titleKey: 'admin.settings.betaPolicy.title', keywordKeys: ['admin.settings.betaPolicy.accountAllowlist', 'admin.settings.betaPolicy.groupAllowlist'] },
   { tab: 'gateway', id: 'openai-fast-policy', titleKey: 'admin.settings.openaiFastPolicy.title' },
   { tab: 'security', id: 'registration', titleKey: 'admin.settings.registration.title' },
+  { tab: 'security', id: 'email-code-protection', titleKey: 'admin.settings.emailCodeProtection.title', keywordKeys: ['admin.settings.emailCodeProtection.description'] },
   { tab: 'security', id: 'api-key-acl', titleKey: 'admin.settings.apiKeyAcl.title' },
   { tab: 'security', id: 'panel-rate-limit', titleKey: 'admin.settings.panelRateLimit.title' },
   { tab: 'security', id: 'captcha', titleKey: 'admin.settings.captcha.title' },

@@ -33,6 +33,23 @@ describe.each([
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  it('uses the actual verification cooldown and honours throttled retries', async () => {
+    mocks.totpAPI.getVerificationMethod.mockResolvedValue({ method: 'email' })
+    mocks.totpAPI.sendVerifyCode.mockResolvedValueOnce({ success: true, countdown: 180 })
+    const wrapper = mount(component)
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'profile.totp.sendCode')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('180s')
+    wrapper.unmount()
+    mocks.totpAPI.sendVerifyCode.mockRejectedValueOnce({ status: 429, metadata: { retry_after: '89' } })
+    const retry = mount(component)
+    await flushPromises()
+    await retry.findAll('button').find(button => button.text() === 'profile.totp.sendCode')!.trigger('click')
+    await flushPromises()
+    expect(retry.text()).toContain('89s')
+  })
+
   it('shows why the email verification code cannot be sent', async () => {
     mocks.totpAPI.getVerificationMethod.mockResolvedValue({ method: 'email' })
     mocks.totpAPI.sendVerifyCode.mockRejectedValue({ status: 429, message: 'Please wait before requesting another code' })

@@ -2798,6 +2798,8 @@ func (s *oauthPendingFlowSettingRepoStub) Delete(context.Context, string) error 
 type oauthPendingFlowRefreshTokenCacheStub struct{}
 
 type oauthPendingFlowEmailCacheStub struct {
+	service.EmailCodeLimiter
+	service.NotifyCodeStore
 	verificationCodes map[string]*service.VerificationCodeData
 }
 

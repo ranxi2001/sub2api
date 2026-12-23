@@ -94,8 +94,9 @@ export async function changePassword(
  * Send verification code for adding a notify email
  * @param email - Email address to verify
  */
-export async function sendNotifyEmailCode(email: string): Promise<void> {
-  await apiClient.post('/user/notify-email/send-code', { email })
+export async function sendNotifyEmailCode(email: string): Promise<{ countdown?: number }> {
+  const { data } = await apiClient.post<{ countdown?: number }>('/user/notify-email/send-code', { email })
+  return data
 }
 
 /**
@@ -125,8 +126,9 @@ export async function toggleNotifyEmail(email: string, disabled: boolean): Promi
   return data
 }
 
-export async function sendEmailBindingCode(email: string): Promise<void> {
-  await apiClient.post('/user/account-bindings/email/send-code', { email })
+export async function sendEmailBindingCode(email: string): Promise<{ countdown?: number }> {
+  const { data } = await apiClient.post<{ countdown?: number }>('/user/account-bindings/email/send-code', { email })
+  return data
 }
 
 export async function bindEmailIdentity(payload: {

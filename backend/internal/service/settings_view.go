@@ -18,6 +18,8 @@ type SystemSettings struct {
 	OpenAICodexTicketFailClosed         bool
 	OpenAICodexTicketStrategy           string
 	RegistrationEnabled                 bool
+	emailCodeProtectionRaw              string
+	EmailCodeProtection                 EmailCodeProtection
 	LoginRateLimitEnabled               bool // 登录频率限制与失败 IP 封禁（默认开启）
 	RegistrationIPLimitEnabled          bool // 同一 IP 最多注册两个账号（默认开启）
 	EmailVerifyEnabled                  bool

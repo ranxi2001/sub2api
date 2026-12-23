@@ -76,6 +76,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.FrontendURL != after.FrontendURL {
 		changed = append(changed, "frontend_url")
 	}
+	if before.EmailCodeProtection != after.EmailCodeProtection {
+		changed = append(changed, service.SettingKeyEmailCodeProtection)
+	}
 	if before.LoginRateLimitEnabled != after.LoginRateLimitEnabled {
 		changed = append(changed, "login_rate_limit_enabled")
 	}

@@ -305,6 +305,25 @@ export default {
         totpKeyNotConfigured:
           '请先在环境变量中配置 TOTP_ENCRYPTION_KEY。使用命令 openssl rand -hex 32 生成密钥。'
       },
+      emailCodeProtection: {
+        title: '邮件验证码滥用防护',
+        description: '发信前统一检查注册、OAuth 补注册、找回密码、绑定邮箱、通知邮箱和 TOTP。默认关闭。开启后仍保留 Turnstile 和原有的限流，普通通知邮件不受影响。',
+        windowHint: '各入口合并统计 IP 与账号次数。普通发码、找回密码和 TOTP 分别计算邮箱额度及冷却，冷却最长 15 分钟。OAuth 补注册还按待注册会话限制。账号超过不同邮箱上限时只暂停发码。',
+        window_minutes: '统计窗口（分钟）',
+        cooldown_seconds: '同一邮箱冷却时间（秒）',
+        ip_max: '每个 IP 最多发码次数',
+        ip_distinct_max: '每个 IP 最多触达的不同邮箱数',
+        user_max: '每个账号最多发码次数',
+        user_distinct_max: '每个账号最多触达的不同邮箱数',
+        email_max: '每类用途的单邮箱发码次数上限',
+        user_block_minutes: '账号暂停发码时长（分钟）',
+        shared_per_minute: '全站共享额度（次／分钟）',
+        reserve_per_minute: '每种用途预留额度（次／分钟）',
+        reserveHint: '共享额度用完后，注册与 OAuth 共用一份预留，找回密码、绑定邮箱、通知邮箱和 TOTP 各有一份。全站每分钟最多放行 {total} 次。',
+        warning: '共享出口和邮箱别名可能共用额度，请检查可信代理。Redis 脚本异常时沿用共享记录并收紧限制，无法安全写码时暂停投递。',
+        conflict: '其他管理员已更新邮件验证码防护。请刷新页面后重新修改。',
+        invalid: '请将“{field}”设为 {min} 到 {max} 之间的整数。'
+      },
       security: {
         loginRateLimit: '登录限流',
         registrationIPLimit: '同 IP 注册数量限制',

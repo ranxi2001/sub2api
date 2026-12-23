@@ -58,13 +58,13 @@ func (s *SettingService) UpdateSettingsOmitting(ctx context.Context, settings *S
 
 // UpdateSettingsWithAuthSourceDefaults persists system settings and auth-source defaults in a single write.
 func (s *SettingService) UpdateSettingsWithAuthSourceDefaults(ctx context.Context, settings *SystemSettings, authDefaults *AuthSourceDefaultSettings) error {
-	return s.UpdateSettingsWithAuthSourceDefaultsOmitting(ctx, settings, authDefaults, nil)
+	return s.UpdateSettingsWithAuthSourceDefaultsOmitting(ctx, settings, authDefaults, nil, nil)
 }
 
 // UpdateSettingsWithAuthSourceDefaultsOmitting persists system settings and
 // auth-source defaults in a single write, leaving the keys in omitted at their
 // stored value.
-func (s *SettingService) UpdateSettingsWithAuthSourceDefaultsOmitting(ctx context.Context, settings *SystemSettings, authDefaults *AuthSourceDefaultSettings, omitted OmittedSettingKeys) error {
+func (s *SettingService) UpdateSettingsWithAuthSourceDefaultsOmitting(ctx context.Context, settings *SystemSettings, authDefaults *AuthSourceDefaultSettings, omitted OmittedSettingKeys, previous *SystemSettings) error {
 	updates, err := s.buildSystemSettingsUpdates(ctx, settings)
 	if err != nil {
 		return err
@@ -80,7 +80,18 @@ func (s *SettingService) UpdateSettingsWithAuthSourceDefaultsOmitting(ctx contex
 	omitted.dropFrom(updates)
 
 	wakeHarvest := s.codexHarvestSettingsChanged(ctx, updates)
-	if err := s.settingRepo.SetMultiple(ctx, updates); err != nil {
+	if _, changed := updates[SettingKeyEmailCodeProtection]; changed && previous != nil {
+		writer, ok := s.settingRepo.(interface {
+			CompareAndSetEmailCodeProtection(context.Context, string, map[string]string) error
+		})
+		if !ok {
+			return ErrServiceUnavailable
+		}
+		err = writer.CompareAndSetEmailCodeProtection(ctx, previous.emailCodeProtectionRaw, updates)
+	} else {
+		err = s.settingRepo.SetMultiple(ctx, updates)
+	}
+	if err != nil {
 		return err
 	}
 	s.refreshCachedSettingsAfterWrite(ctx, settings, omitted)
@@ -226,6 +237,16 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 
 	// 注册设置
 	updates[SettingKeyRegistrationEnabled] = strconv.FormatBool(settings.RegistrationEnabled)
+	if settings.EmailCodeProtection != (EmailCodeProtection{}) {
+		if err := settings.EmailCodeProtection.Validate(); err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(settings.EmailCodeProtection)
+		if err != nil {
+			return nil, err
+		}
+		updates[SettingKeyEmailCodeProtection] = string(raw)
+	}
 	updates[SettingKeyLoginRateLimitEnabled] = strconv.FormatBool(settings.LoginRateLimitEnabled)
 	updates[SettingKeyRegistrationIPLimitEnabled] = strconv.FormatBool(settings.RegistrationIPLimitEnabled)
 	updates[SettingKeyEmailVerifyEnabled] = strconv.FormatBool(settings.EmailVerifyEnabled)

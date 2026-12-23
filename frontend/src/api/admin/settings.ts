@@ -431,6 +431,20 @@ export function deriveWeChatConnectStoredMode(
   return normalizeWeChatConnectMode(legacyMode);
 }
 
+export interface EmailCodeProtection {
+  enabled: boolean;
+  window_minutes: number;
+  ip_max: number;
+  user_max: number;
+  email_max: number;
+  ip_distinct_max: number;
+  user_distinct_max: number;
+  cooldown_seconds: number;
+  user_block_minutes: number;
+  shared_per_minute: number;
+  reserve_per_minute: number;
+}
+
 /**
  * System settings interface
  */
@@ -441,6 +455,8 @@ export interface SystemSettings {
 	prism_browser_api_key_configured: boolean;
   // Registration settings
   registration_enabled: boolean;
+  email_code_protection_revision?: string;
+  email_code_protection?: EmailCodeProtection;
   login_rate_limit_enabled: boolean;
   registration_ip_limit_enabled: boolean;
   email_verify_enabled: boolean;
@@ -875,6 +891,8 @@ export interface UpdateSettingsRequest {
 	prism_browser_base_url?: string;
 	prism_browser_api_key?: string;
   registration_enabled?: boolean;
+  email_code_protection_revision?: string;
+  email_code_protection?: Partial<EmailCodeProtection>;
   login_rate_limit_enabled?: boolean;
   registration_ip_limit_enabled?: boolean;
   email_verify_enabled?: boolean;
