@@ -1235,6 +1235,10 @@ func (s *UserService) SendNotifyEmailCode(ctx context.Context, userID int64, ema
 		return err
 	}
 
+	if _, err := emailService.reserveEmailCode(ctx, emailNotify, userID, email); err != nil {
+		return err
+	}
+
 	code, err := emailService.GenerateVerifyCode()
 	if err != nil {
 		return fmt.Errorf("generate code: %w", err)
@@ -1312,7 +1316,7 @@ func (s *UserService) sendNotifyVerifyEmail(ctx context.Context, emailService *E
 			if !shouldFallbackNotificationEmail(err) {
 				return err
 			}
-			slog.Warn("template notification email verification failed; falling back to built-in body", "recipient_hash", notificationEmailHash(email), "err", err.Error())
+			slog.Warn("notification email verification template unavailable, using built-in body")
 		}
 	}
 	subject := fmt.Sprintf("[%s] 通知邮箱验证码 / Notification Email Verification", siteName)

@@ -226,6 +226,16 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 
 	// 注册设置
 	updates[SettingKeyRegistrationEnabled] = strconv.FormatBool(settings.RegistrationEnabled)
+	if settings.EmailCodeProtection != (EmailCodeProtection{}) {
+		if err := settings.EmailCodeProtection.Validate(); err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(settings.EmailCodeProtection)
+		if err != nil {
+			return nil, err
+		}
+		updates[SettingKeyEmailCodeProtection] = string(raw)
+	}
 	updates[SettingKeyLoginRateLimitEnabled] = strconv.FormatBool(settings.LoginRateLimitEnabled)
 	updates[SettingKeyRegistrationIPLimitEnabled] = strconv.FormatBool(settings.RegistrationIPLimitEnabled)
 	updates[SettingKeyEmailVerifyEnabled] = strconv.FormatBool(settings.EmailVerifyEnabled)

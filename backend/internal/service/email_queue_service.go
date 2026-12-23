@@ -89,42 +89,44 @@ func (s *EmailQueueService) processTask(workerID int, task EmailTask) {
 			job.run(ctx, s.emailService)
 		}
 	case TaskTypeVerifyCode:
-		if err := s.emailService.SendVerifyCode(ctx, task.Email, task.SiteName, task.Locale); err != nil {
-			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d failed to send verify code to %s: %v", workerID, task.Email, err)
-		} else {
-			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d sent verify code to %s", workerID, task.Email)
+		if err := s.emailService.sendReservedVerifyCode(ctx, task.Email, task.SiteName, task.Locale); err != nil {
+			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d failed to send verify code", workerID)
 		}
 	case TaskTypePasswordReset:
-		if err := s.emailService.SendPasswordResetEmailWithCooldown(ctx, task.Email, task.SiteName, task.ResetURL, task.Locale); err != nil {
-			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d failed to send password reset to %s: %v", workerID, task.Email, err)
-		} else {
-			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d sent password reset to %s", workerID, task.Email)
+		if err := s.emailService.sendQueuedPasswordReset(ctx, task.Email, task.SiteName, task.ResetURL, task.Locale); err != nil {
+			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d failed to send password reset", workerID)
 		}
 	default:
 		logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d unknown task type: %s", workerID, task.TaskType)
 	}
 }
 
-// EnqueueVerifyCode 将验证码发送任务加入队列
-func (s *EmailQueueService) EnqueueVerifyCode(email, siteName string, locale ...string) error {
+// enqueueVerifyCode 将验证码发送任务加入队列
+func (s *EmailQueueService) enqueueVerifyCode(ctx context.Context, purpose string, userID int64, email, siteName string, locale string) (int, error) {
+	countdown, err := s.emailService.reserveEmailCode(ctx, purpose, userID, email)
+	if err != nil {
+		return 0, err
+	}
 	task := EmailTask{
 		Email:    email,
 		SiteName: siteName,
 		TaskType: TaskTypeVerifyCode,
-		Locale:   firstEmailLocale(locale),
+		Locale:   locale,
 	}
 
 	select {
 	case s.taskChan <- task:
-		logger.LegacyPrintf("service.email_queue", "[EmailQueue] Enqueued verify code task for %s", email)
-		return nil
+		return countdown, nil
 	default:
-		return fmt.Errorf("email queue is full")
+		return 0, fmt.Errorf("email queue is full")
 	}
 }
 
 // EnqueuePasswordReset 将密码重置邮件任务加入队列
-func (s *EmailQueueService) EnqueuePasswordReset(email, siteName, resetURL string, locale ...string) error {
+func (s *EmailQueueService) EnqueuePasswordReset(ctx context.Context, email, siteName, resetURL string, locale ...string) error {
+	if _, err := s.emailService.reserveEmailCode(ctx, emailRecovery, 0, email); err != nil {
+		return err
+	}
 	task := EmailTask{
 		Email:    email,
 		SiteName: siteName,
@@ -135,7 +137,6 @@ func (s *EmailQueueService) EnqueuePasswordReset(email, siteName, resetURL strin
 
 	select {
 	case s.taskChan <- task:
-		logger.LegacyPrintf("service.email_queue", "[EmailQueue] Enqueued password reset task for %s", email)
 		return nil
 	default:
 		return fmt.Errorf("email queue is full")

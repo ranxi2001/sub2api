@@ -26,6 +26,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
@@ -112,6 +114,7 @@ type SMTPConfig struct {
 
 // EmailService 邮件服务
 type EmailService struct {
+	codeLimiter              emailCodeLimiter
 	settingRepo              SettingRepository
 	cache                    EmailCache
 	notificationEmailService *NotificationEmailService
@@ -144,8 +147,9 @@ func (s *EmailService) SetResendHTTPTransport(transport http.RoundTripper) {
 	s.resendHTTPMu.Unlock()
 }
 
-func ProvideEmailService(settingRepo SettingRepository, cache EmailCache, encryptor SecretEncryptor) *EmailService {
+func ProvideEmailService(settingRepo SettingRepository, cache EmailCache, encryptor SecretEncryptor, client *redis.Client) *EmailService {
 	s := NewEmailService(settingRepo, cache)
+	s.codeLimiter.client = client
 	s.SetSecretEncryptor(encryptor)
 	return s
 }
@@ -532,6 +536,19 @@ func (s *EmailService) GenerateVerifyCode() (string, error) {
 
 // SendVerifyCode 发送验证码邮件
 func (s *EmailService) SendVerifyCode(ctx context.Context, email, siteName string, locale ...string) error {
+	_, err := s.sendVerifyCodeFor(ctx, emailRegistration, 0, email, siteName, firstEmailLocale(locale))
+	return err
+}
+
+func (s *EmailService) sendVerifyCodeFor(ctx context.Context, purpose string, userID int64, email, siteName, locale string) (int, error) {
+	countdown, err := s.reserveEmailCode(ctx, purpose, userID, email)
+	if err != nil {
+		return 0, err
+	}
+	return countdown, s.sendReservedVerifyCode(ctx, email, siteName, locale)
+}
+
+func (s *EmailService) sendReservedVerifyCode(ctx context.Context, email, siteName string, locale string) error {
 	// 检查是否在冷却期内
 	existing, err := s.cache.GetVerificationCode(ctx, email)
 	if err == nil && existing != nil {
@@ -560,7 +577,7 @@ func (s *EmailService) SendVerifyCode(ctx context.Context, email, siteName strin
 	if s.notificationEmailService != nil {
 		err := s.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 			Event:          NotificationEmailEventAuthVerifyCode,
-			Locale:         firstEmailLocale(locale),
+			Locale:         locale,
 			RecipientEmail: email,
 			RecipientName:  emailRecipientName(email),
 			Variables: map[string]string{
@@ -574,7 +591,7 @@ func (s *EmailService) SendVerifyCode(ctx context.Context, email, siteName strin
 		if !shouldFallbackNotificationEmail(err) {
 			return err
 		}
-		slog.Warn("failed to send templated verification email, falling back to legacy template", "recipient_hash", notificationEmailHash(email), "error", err)
+		slog.Warn("failed to send templated verification email, falling back to legacy template")
 	}
 
 	// 构建邮件内容
@@ -595,7 +612,7 @@ func (s *EmailService) VerifyCode(ctx context.Context, email, code string) error
 		s.cache.GetVerificationCode, s.cache.IncrVerificationCodeAttempts,
 		func() {
 			if err := s.cache.DeleteVerificationCode(ctx, email); err != nil {
-				slog.Error("failed to delete verification code after success", "email", email, "error", err)
+				slog.Error("failed to delete verification code after success")
 			}
 		})
 }
@@ -709,6 +726,13 @@ func (s *EmailService) GeneratePasswordResetToken() (string, error) {
 
 // SendPasswordResetEmail sends a password reset email with a reset link
 func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteName, resetURL string, locale ...string) error {
+	if _, err := s.reserveEmailCode(ctx, emailRecovery, 0, email); err != nil {
+		return err
+	}
+	return s.sendReservedPasswordReset(ctx, email, siteName, resetURL, firstEmailLocale(locale))
+}
+
+func (s *EmailService) sendReservedPasswordReset(ctx context.Context, email, siteName, resetURL string, locale string) error {
 	// Only the SHA-256 hash of the token is stored, so an existing token cannot be
 	// re-sent; always issue a fresh token (the email cooldown bounds resend frequency).
 	token, err := s.GeneratePasswordResetToken()
@@ -729,7 +753,7 @@ func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteNa
 	if s.notificationEmailService != nil {
 		err := s.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 			Event:          NotificationEmailEventAuthPasswordReset,
-			Locale:         firstEmailLocale(locale),
+			Locale:         locale,
 			RecipientEmail: email,
 			RecipientName:  emailRecipientName(email),
 			Variables: map[string]string{
@@ -743,7 +767,7 @@ func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteNa
 		if !shouldFallbackNotificationEmail(err) {
 			return err
 		}
-		slog.Warn("failed to send templated password reset email, falling back to legacy template", "recipient_hash", notificationEmailHash(email), "error", err)
+		slog.Warn("failed to send templated password reset email, falling back to legacy template")
 	}
 
 	// Build email content
@@ -758,23 +782,22 @@ func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteNa
 	return nil
 }
 
-// SendPasswordResetEmailWithCooldown sends password reset email with cooldown check (called by queue worker)
-// This method wraps SendPasswordResetEmail with email cooldown to prevent email bombing
-func (s *EmailService) SendPasswordResetEmailWithCooldown(ctx context.Context, email, siteName, resetURL string, locale ...string) error {
+// The queue has already reserved this send. Retain the original delivery cooldown.
+func (s *EmailService) sendQueuedPasswordReset(ctx context.Context, email, siteName, resetURL string, locale string) error {
 	// Check email cooldown to prevent email bombing
 	if s.cache.IsPasswordResetEmailInCooldown(ctx, email) {
-		slog.Info("password reset email skipped due to cooldown", "email", email)
+		slog.Info("password reset email skipped due to cooldown")
 		return nil // Silent success to prevent revealing cooldown to attackers
 	}
 
 	// Send email using core method
-	if err := s.SendPasswordResetEmail(ctx, email, siteName, resetURL, firstEmailLocale(locale)); err != nil {
+	if err := s.sendReservedPasswordReset(ctx, email, siteName, resetURL, locale); err != nil {
 		return err
 	}
 
 	// Set cooldown marker (Redis TTL handles expiration)
 	if err := s.cache.SetPasswordResetEmailCooldown(ctx, email, passwordResetEmailCooldown); err != nil {
-		slog.Error("failed to set password reset cooldown", "email", email, "error", err)
+		slog.Error("failed to set password reset cooldown")
 	}
 
 	return nil
@@ -809,7 +832,7 @@ func (s *EmailService) ConsumePasswordResetToken(ctx context.Context, email, tok
 	}
 	ok, err := s.cache.ConsumePasswordResetToken(ctx, email, hashPasswordResetToken(token))
 	if err != nil {
-		slog.Error("failed to consume password reset token", "email", email, "error", err)
+		slog.Error("failed to consume password reset token")
 		return ErrInvalidResetToken
 	}
 	if !ok {

@@ -2201,6 +2201,63 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(wrapper.text()).not.toContain("支付来源");
   });
 
+  it("saves email code protection only after editing and validates its limits", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await openSecurityTab(wrapper);
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="email-code-protection-toggle"]');
+    expect(toggle.element.checked).toBe(false);
+    expect(wrapper.find('[data-testid="email-code-ip_max"]').exists()).toBe(false);
+    const save = async () => {
+      await wrapper.find("form").trigger("submit.prevent");
+      await flushPromises();
+    };
+    await save();
+    expect(updateSettings.mock.calls[0]![0]).not.toHaveProperty("email_code_protection");
+    await toggle.setValue(true);
+    const limit = wrapper.get<HTMLInputElement>('[data-testid="email-code-ip_max"]');
+    expect(limit.element.value).toBe("20");
+    await limit.setValue("0");
+    await save();
+    expect(showError).toHaveBeenCalled();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    await limit.setValue("12");
+    await save();
+    expect(updateSettings.mock.calls[1]![0].email_code_protection).toMatchObject({
+      enabled: true, ip_max: 12, reserve_per_minute: 5, user_distinct_max: 4,
+    });
+    await toggle.setValue(false);
+    await save();
+    expect(updateSettings.mock.calls[2]![0].email_code_protection).toMatchObject({ enabled: false, ip_max: 12 });
+    expect(zhSettings.settings.emailCodeProtection.title).toBe("邮件验证码滥用防护");
+    expect(enSettings.settings.emailCodeProtection.title).toContain("Email verification");
+  });
+
+  it.each([0, 1])("dismisses both email protection badges from entry %s across upgrades", async (index) => {
+    const old = NEW_FEATURE_NOTICES.qqConnectLogin;
+    const current = NEW_FEATURE_NOTICES.emailCodeProtection;
+    localStorage.setItem("sub2api:new-feature-notices:v1:41", JSON.stringify([old]));
+    const badges = (view: ReturnType<typeof mountView>, id: string) => view.findAllComponents(NewFeatureBadge)
+      .filter(b => b.props("noticeId") === id)
+      .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'));
+    const wrapper = mountView();
+    await flushPromises();
+    await openSecurityTab(wrapper);
+    expect(badges(wrapper, old)).toHaveLength(0);
+    expect(badges(wrapper, current)).toHaveLength(2);
+    await badges(wrapper, current)[index]!.trigger("click");
+    expect(badges(wrapper, current)).toHaveLength(0);
+    wrapper.unmount();
+    const reloaded = mountView();
+    await flushPromises();
+    await openSecurityTab(reloaded);
+    expect(badges(reloaded, old)).toHaveLength(0);
+    expect(badges(reloaded, current)).toHaveLength(0);
+    const later = mount(NewFeatureBadge, { props: { noticeId: "fixture-future-email-C", userId: 41 }, global: { plugins: [createPinia()] } });
+    expect(later.find('[data-testid="new-feature-badge"]').exists()).toBe(true);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
   it("loads and saves the registration IP limit independently of login protection", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,

@@ -53,11 +53,12 @@ func (s *AuthService) SendPendingOAuthVerifyCode(ctx context.Context, email stri
 	if s.settingService != nil {
 		siteName = s.settingService.GetSiteName(ctx)
 	}
-	if err := s.emailService.SendVerifyCode(ctx, email, siteName, firstEmailLocale(locale)); err != nil {
+	countdown, err := s.emailService.sendVerifyCodeFor(ctx, emailOAuth, 0, email, siteName, firstEmailLocale(locale))
+	if err != nil {
 		return nil, err
 	}
 	return &SendVerifyCodeResult{
-		Countdown: int(verifyCodeCooldown / time.Second),
+		Countdown: countdown,
 	}, nil
 }
 

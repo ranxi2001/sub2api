@@ -557,5 +557,6 @@ func (s *TotpService) SendVerifyCode(ctx context.Context, userID int64, locale .
 	siteName := s.settingService.GetSiteName(ctx)
 
 	// Send verification code via queue
-	return s.emailQueueService.EnqueueVerifyCode(user.Email, siteName, firstEmailLocale(locale))
+	_, err = s.emailQueueService.enqueueVerifyCode(ctx, emailTOTP, userID, user.Email, siteName, firstEmailLocale(locale))
+	return err
 }

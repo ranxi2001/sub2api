@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -53,7 +54,7 @@ func SkipAudit(c *gin.Context) {
 // are never accepted through this channel.
 var auditExtraAllowedKeys = map[string]struct{}{
 	"admin_key_id": {}, "full_access": {}, "full_access_before": {},
-	"source": {}, "target_channel_id": {}, "reason_code": {}, "readback": {}, "remaining_count": {}, "target_user_id": {},
+	"source": {}, "target_channel_id": {}, "reason_code": {}, "degraded": {}, "readback": {}, "remaining_count": {}, "target_user_id": {},
 	"anonymous_api_enabled": {},
 	"result":                {}, "error_code": {}, "enabled": {}, "blocking_enabled": {},
 	"mcp_grant_id": {}, "mcp_tool": {},
@@ -174,6 +175,17 @@ var auditActionOverrides = map[string]string{
 	"POST /api/v1/admin/prompt-audit/events/delete-by-filter": "admin.prompt_audit.events.filter_delete",
 }
 
+// Keep delivery targets, captcha proofs and credentials out of send audits.
+// Actor IDs and the trusted IP remain available for incident correlation.
+var emailCodeAuditRoutes = map[string]struct{}{
+	"POST /api/v1/auth/send-verify-code":                 {},
+	"POST /api/v1/auth/oauth/pending/send-verify-code":   {},
+	"POST /api/v1/auth/forgot-password":                  {},
+	"POST /api/v1/user/account-bindings/email/send-code": {},
+	"POST /api/v1/user/notify-email/send-code":           {},
+	"POST /api/v1/user/totp/send-code":                   {},
+}
+
 // auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。
 // 这类 body 的凭证内嵌在普通字符串值里，键级脱敏无法覆盖，整体不入库。
 var auditBodyOmittedRoutes = map[string]struct{}{
@@ -242,7 +254,8 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 		// 只读取脱敏解析上限内的字节，超出部分与已读部分拼接回填，
 		// 避免大体积导入请求被完整复制进内存两次。
 		var bodyRedacted string
-		if _, omit := auditBodyOmittedRoutes[routeKey]; omit {
+		_, emailCode := emailCodeAuditRoutes[routeKey]
+		if _, omit := auditBodyOmittedRoutes[routeKey]; omit || emailCode {
 			bodyRedacted = "<credential-bearing body omitted>"
 		} else if c.Request.Body != nil && c.Request.Method != "GET" {
 			orig := c.Request.Body
@@ -320,7 +333,12 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 		}
 
 		// 请求头凭证掩码（仅保留首尾）。
-		entry.CredentialMasked = MaskedRequestCredential(c)
+		if emailCode {
+			entry.ClientIP = ip.GetTrustedClientIP(c)
+			entry.ActorEmail = ""
+		} else {
+			entry.CredentialMasked = MaskedRequestCredential(c)
+		}
 
 		extra := map[string]any{}
 		if value, ok := c.Get(auditCtxKeyExtra); ok {
@@ -337,7 +355,7 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 			}
 			extra["params"] = params
 		}
-		if q := service.RedactAuditQuery(c.Request.URL.RawQuery); q != "" {
+		if q := service.RedactAuditQuery(c.Request.URL.RawQuery); !emailCode && q != "" {
 			extra["query"] = q
 		}
 		if len(extra) > 0 {

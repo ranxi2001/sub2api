@@ -249,6 +249,7 @@ const DingTalkConnectSyntheticEmailDomain = "@dingtalk-connect.invalid"
 const (
 	// 注册设置
 	SettingKeyRegistrationEnabled                = "registration_enabled"                   // 是否开放注册
+	SettingKeyEmailCodeProtection                = "email_code_protection"                  // 发码前跨接口限额，默认关闭
 	SettingKeyLoginRateLimitEnabled              = "login_rate_limit_enabled"               // 登录频率限制与失败 IP 封禁（默认开启）
 	SettingKeyRegistrationIPLimitEnabled         = "registration_ip_limit_enabled"          // 同一 IP 最多注册两个账号（默认开启）
 	SettingKeyEmailVerifyEnabled                 = "email_verify_enabled"                   // 是否开启邮件验证
