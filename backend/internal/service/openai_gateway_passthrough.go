@@ -2448,6 +2448,7 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 				openAICapacityShedAllowsSameAccountRetry(failoverErr.UpstreamRetryAfter))) {
 		failoverErr.preserveOpenAIOAuthBinding()
 	}
+	failoverErr.streamUsageLimitReached = isOpenAIUsageLimitReachedError(payload)
 	failoverErr = failoverErr.WithGrokForbiddenPolicy(account)
 	if len(payload) > 0 && account != nil {
 		failoverErr.StreamFailedFrame = &OpenAIStreamFailedFrame{Platform: account.Platform, Payload: payload, Message: message}
