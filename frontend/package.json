@@ -74,7 +74,7 @@
       "follow-redirects@<1.16.2": ">=1.16.2",
       "decode-uri-component@<0.5.1": "0.5.1",
       "parse5@<8.1.1": "8.1.1",
-      "es-toolkit@<1.53.1": "1.53.1"
+      "es-toolkit@<1.53.1": "^1.53.1"
     }
   },
   "engines": {
