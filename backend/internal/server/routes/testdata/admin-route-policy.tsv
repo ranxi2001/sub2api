@@ -712,6 +712,8 @@ GET	/api/v1/admin/settings/openai-images-oauth-unavailable-cooldown	read	admin	n
 PUT	/api/v1/admin/settings/openai-images-oauth-unavailable-cooldown	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/openai-response-header-timeout	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/openai-response-header-timeout	write	admin	none	false	true	-
+GET	/api/v1/admin/settings/openai-websocket-ingress	read	admin	none	false	true	-
+PUT	/api/v1/admin/settings/openai-websocket-ingress	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/overload-cooldown	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/overload-cooldown	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/panel-rate-limit	read	admin	none	false	true	-

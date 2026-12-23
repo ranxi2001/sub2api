@@ -678,6 +678,12 @@ const (
 	// SettingKeyOpenAIResponseHeaderTimeoutSettings stores the admin-configurable
 	// OpenAI/Codex response-header timeout and enable toggle.
 	SettingKeyOpenAIResponseHeaderTimeoutSettings = "openai_response_header_timeout_settings"
+	SettingKeyOpenAIWebSocketIngressMode          = "openai_websocket_ingress_mode"
+	SettingKeyOpenAIWebSocketIngressEnabled       = "openai_websocket_ingress_enabled"
+
+	OpenAIWebSocketIngressModeAuto     = "auto"
+	OpenAIWebSocketIngressModeEnabled  = "enabled"
+	OpenAIWebSocketIngressModeDisabled = "disabled"
 
 	// =========================
 	// Stream Timeout Handling

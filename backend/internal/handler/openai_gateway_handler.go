@@ -59,6 +59,10 @@ type OpenAIGatewayHandler struct {
 	cfg                        *config.Config
 }
 
+func (h *OpenAIGatewayHandler) ShouldDeclineOpenAIWebSocketUpgradeInAutoMode(ctx context.Context, apiKey *service.APIKey) bool {
+	return h != nil && h.gatewayService != nil && h.gatewayService.ShouldDeclineOpenAIWebSocketUpgradeInAutoMode(ctx, apiKey)
+}
+
 const openAICyberIdentityMetricsLogInterval = 1024
 
 var openAICyberIdentityMetricsLogCounter atomic.Uint64
@@ -4169,6 +4173,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			!imageIntent,
 			requestPlatform,
 		)
+		if err != nil && errors.Is(err, service.ErrNoAvailableAccounts) && requestPlatform == service.PlatformOpenAI && h.gatewayService.IsOpenAIWSAdaptiveIngressActive(wsSelectionCtx) {
+			selection, scheduleDecision, err = h.gatewayService.SelectAccountWithSchedulerForCapability(
+				wsSelectionCtx, apiKey.GroupID, previousResponseID, sessionHash, wsForwardModel, failedAccountIDs,
+				service.OpenAIUpstreamTransportResponsesWebsocketV2HTTPBridgeFallback, requiredCapability, false,
+				schedulePreviousResponseCanMove, !imageIntent, requestPlatform,
+			)
+		}
 		if err != nil {
 			if !initialDispatchStarted && requestPlatform == service.PlatformOpenAI &&
 				switchCount < maxAccountSwitches && service.OpenAIWSInitialOwnerCanRebuild(err) {

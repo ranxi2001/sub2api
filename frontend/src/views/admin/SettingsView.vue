@@ -105,6 +105,12 @@
                 />
                 <NewFeatureBadge
                   v-if="tab.key === 'gateway'"
+                  :notice-id="NEW_FEATURE_NOTICES.openaiWebSocketIngress"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
+                  v-if="tab.key === 'gateway'"
                   :notice-id="NEW_FEATURE_NOTICES.deepSeekSearch"
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
@@ -677,6 +683,19 @@
               <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('accountPerformance.settings.description') }}</p>
             </div>
             <AccountPerformanceSettings />
+          </div>
+
+          <div id="openai-websocket-ingress" class="card">
+            <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+              <h2 id="settings-section-openai-websocket-ingress" tabindex="-1" class="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
+                {{ t("admin.settings.openaiWebSocketIngress.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.openaiWebSocketIngress" :user-id="authStore.user?.id" />
+              </h2>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                {{ t("admin.settings.openaiWebSocketIngress.description") }}
+              </p>
+            </div>
+            <OpenAIWebSocketIngressSettings />
           </div>
 
           <!-- OpenAI Response Header Timeout -->
@@ -10365,6 +10384,7 @@ import { useAdminSettingsStore } from "@/stores/adminSettings";
 import GroupQualityRoutingSettings from "@/components/admin/GroupQualityRoutingSettings.vue";
 import SmartOpsSidebarSettings from "@/components/settings/SmartOpsSidebarSettings.vue";
 import ErrorRequestSettings from '@/components/settings/ErrorRequestSettings.vue';
+import OpenAIWebSocketIngressSettings from '@/components/settings/OpenAIWebSocketIngressSettings.vue';
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import BetaAllowlistPicker from "@/components/admin/settings/BetaAllowlistPicker.vue";
 import GroupSelector from "@/components/common/GroupSelector.vue";

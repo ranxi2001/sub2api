@@ -1429,6 +1429,29 @@ export default {
         saveFailed: 'Failed to save OpenAI response header timeout settings',
         loadFailed: 'Could not load the saved timeout. Reload before editing.'
       },
+      openaiWebSocketIngress: {
+        title: 'OpenAI WebSocket ingress routing',
+        description: 'Control Responses WebSocket ingress handshakes and bridge to HTTP when availability changes.',
+        modes: {
+          auto: {
+            title: 'Adaptive lossless routing (recommended)',
+            description: 'Choose handshake behavior from group account capability. When no WebSocket account is available, guide the client to HTTP before the handshake. Mixed pools and upstream handshake refusals bridge to HTTP and record cooldown automatically.'
+          },
+          enabled: {
+            title: 'Always allow WebSocket ingress',
+            description: 'Always accept Responses WebSocket upgrade handshakes. Mixed pools and upstream handshake refusals still bridge back to HTTP automatically.'
+          },
+          disabled: {
+            title: 'Disable WebSocket ingress',
+            description: 'Return HTTP 426 before the 101 handshake and guide compatible clients to HTTP POST /v1/responses. Existing connections and regular HTTP requests are unaffected.'
+          }
+        },
+        saved: 'OpenAI WebSocket ingress settings saved',
+        loadFailed: 'Could not load OpenAI WebSocket ingress settings. Try again.',
+        saveFailed: 'Failed to save OpenAI WebSocket ingress settings.',
+        verifyFailed: 'Could not verify the saved OpenAI WebSocket ingress settings.',
+        mismatch: 'The server read-back value does not match the submitted value. Check the backend configuration.'
+      },
       rectifier: {
         title: 'Request Rectifier',
         description: 'Automatically fix request parameters and retry when upstream returns specific errors',
