@@ -89,6 +89,17 @@ func (o Origin) keys() []string {
 	}
 }
 
+func (l *Limiter) EmailCodeCooldown(ctx context.Context, o Origin) time.Duration {
+	if l == nil || l.client == nil {
+		return 0
+	}
+	ttl, err := l.client.PTTL(ctx, o.keys()[0]).Result()
+	if err != nil || ttl <= 0 {
+		return 0
+	}
+	return ttl
+}
+
 func (l *Limiter) ReserveEmailCode(ctx context.Context, p Policy, o Origin) Decision {
 	if o.IP == "" || o.Mailbox == "" || (o.Purpose == OAuth && o.Session == "") {
 		return Decision{Reason: "invalid_origin"}
@@ -119,7 +130,7 @@ func (l *Limiter) ReserveEmailCode(ctx context.Context, p Policy, o Origin) Deci
 		d.Reason = l.emergencyReserve(ctx, keys, id, o, p, hasActor, hold)
 	}
 	if d.Reason == "cooldown" {
-		if ttl, err := l.client.PTTL(ctx, keys[0]).Result(); err == nil && ttl > 0 {
+		if ttl := l.EmailCodeCooldown(ctx, o); ttl > 0 {
 			d.Countdown = int((ttl + time.Second - 1) / time.Second)
 		}
 	}

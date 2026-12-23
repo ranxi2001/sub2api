@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/emailguard"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	emailguardtest "github.com/Wei-Shaw/sub2api/internal/testutil/emailguard"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/stretchr/testify/require"
@@ -403,4 +404,84 @@ func TestEmailCodeProtectionNotifyCannotPersist(t *testing.T) {
 	_, err := (&UserService{}).SendNotifyEmailCode(emailCodeContext("192.0.2.1"), 3, "a@example.org", mailer, cache)
 	require.ErrorIs(t, err, ErrServiceUnavailable)
 	require.Zero(t, calls.Load())
+}
+
+type scopedEmailCache struct {
+	*emailCacheStub
+	codes map[string]*VerificationCodeData
+}
+
+func (c *scopedEmailCache) SetVerificationCode(_ context.Context, key string, data *VerificationCodeData, _ time.Duration) error {
+	c.codes[key] = data
+	return nil
+}
+func (c *scopedEmailCache) GetVerificationCode(_ context.Context, key string) (*VerificationCodeData, error) {
+	return c.codes[key], nil
+}
+func (c *scopedEmailCache) IncrVerificationCodeAttempts(_ context.Context, key string) (int, error) {
+	data := c.codes[key]
+	data.Attempts++
+	return data.Attempts, nil
+}
+func (c *scopedEmailCache) DeleteVerificationCode(_ context.Context, key string) error {
+	delete(c.codes, key)
+	return nil
+}
+
+func TestEmailCodeProtectionTOTPAndCurrentBindingAreIndependent(t *testing.T) {
+	r := miniredis.RunT(t)
+	var calls atomic.Int32
+	mail := protectionTestMailer(t, emailguardtest.New(t, r), `{"enabled":true,"cooldown_seconds":120}`, &calls)
+	stub, ok := mail.cache.(*emailCacheStub)
+	require.True(t, ok)
+	cache := &scopedEmailCache{emailCacheStub: stub, codes: make(map[string]*VerificationCodeData)}
+	mail.cache = cache
+	user := &User{ID: 19, Email: "owner@example.org", Status: StatusActive}
+	auth := newAuthService(&userRepoStub{user: user}, map[string]string{SettingKeyEmailVerifyEnabled: "true"}, cache, nil)
+	auth.emailService = mail
+	q := &EmailQueueService{emailService: mail, taskChan: make(chan EmailTask, 2)}
+	totp := &TotpService{emailService: mail, settingService: auth.settingService, userRepo: auth.userRepo, emailQueueService: q}
+	ctx := emailCodeContext("192.0.2.4")
+	seconds, err := auth.SendEmailIdentityBindCode(ctx, user.ID, user.Email)
+	require.NoError(t, err)
+	require.Equal(t, 120, seconds)
+	binding := cache.codes[user.Email]
+	require.NotNil(t, binding)
+	seconds, err = totp.SendVerifyCode(ctx, user.ID)
+	require.NoError(t, err)
+	require.Equal(t, 120, seconds)
+	q.processTask(0, <-q.taskChan)
+	require.EqualValues(t, 2, calls.Load())
+	require.Same(t, binding, cache.codes[user.Email])
+	totpCode := cache.codes[totpVerificationKey(user.ID, user.Email)]
+	require.NotNil(t, totpCode)
+	require.NoError(t, totp.verifyIdentity(ctx, user, totpCode.Code, ""))
+	require.Len(t, cache.codes, 1)
+	require.NoError(t, mail.VerifyCode(ctx, user.Email, binding.Code))
+}
+
+type recentNotifyCache struct{ *emailCacheStub }
+
+func (*recentNotifyCache) GetNotifyVerifyCode(context.Context, string) (*VerificationCodeData, error) {
+	return &VerificationCodeData{CreatedAt: time.Now().Add(-5 * time.Second)}, nil
+}
+
+func TestEmailCodeProtectionNotifyCooldownMetadata(t *testing.T) {
+	r := miniredis.RunT(t)
+	var calls atomic.Int32
+	mail := protectionTestMailer(t, emailguardtest.New(t, r), `{"enabled":true,"cooldown_seconds":120}`, &calls)
+	ctx := emailCodeContext("192.0.2.78")
+	const target = "notify@example.org"
+	u := &UserService{}
+	wait, err := u.SendNotifyEmailCode(ctx, 3, target, mail, mail.cache)
+	require.NoError(t, err)
+	require.Equal(t, 120, wait)
+	r.FastForward(5 * time.Second)
+	stub, ok := mail.cache.(*emailCacheStub)
+	require.True(t, ok)
+	old := &recentNotifyCache{stub}
+	_, err = u.SendNotifyEmailCode(ctx, 3, target, mail, old)
+	require.ErrorIs(t, err, ErrVerifyCodeTooFrequent)
+	require.Equal(t, "115", infraerrors.FromError(err).Metadata["retry_after"])
+	require.EqualValues(t, 1, calls.Load())
 }

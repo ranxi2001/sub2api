@@ -202,6 +202,7 @@ const verifyingEmail = ref('')
 const verifyCode = ref('')
 const verifyingSaved = ref(false)
 const sendingSavedCode = ref(false)
+const savedCodeRecipient = ref('')
 const verifyCountdown = ref(0)
 let verifyTimer: ReturnType<typeof setInterval> | null = null
 let disposed = false
@@ -342,6 +343,7 @@ const handleRemoveEmail = async (email: string) => {
 
 function startSavedCooldown(email: string, seconds: number) {
   if (!seconds || disposed) return
+  savedCodeRecipient.value = email
   verifyingEmail.value = email
   verifyCode.value = ''
   verifyCountdown.value = seconds
@@ -356,6 +358,10 @@ function startSavedCooldown(email: string, seconds: number) {
 }
 
 async function sendCodeForSaved(email: string) {
+  if (savedCodeRecipient.value === email && verifyCountdown.value > 0) {
+    verifyingEmail.value = email
+    return
+  }
   sendingSavedCode.value = true
   try {
     const result = await userAPI.sendNotifyEmailCode(email)
@@ -375,6 +381,8 @@ async function verifySavedEmail(email: string) {
   verifyingSaved.value = true
   try {
     await userAPI.verifyNotifyEmail(email, verifyCode.value)
+    savedCodeRecipient.value = ''
+    verifyCountdown.value = 0
     verifyingEmail.value = ''
     verifyCode.value = ''
     if (verifyTimer) { clearInterval(verifyTimer); verifyTimer = null }

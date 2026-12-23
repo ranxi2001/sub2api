@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/emailguard"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"image"
@@ -1232,7 +1233,7 @@ func (s *UserService) Delete(ctx context.Context, userID int64) error {
 // SendNotifyEmailCode sends a verification code to the extra notification email.
 func (s *UserService) SendNotifyEmailCode(ctx context.Context, userID int64, email string, emailService *EmailService, cache EmailCache, locale ...string) (int, error) {
 	// Early feedback only. The transaction below rechecks both limits.
-	if err := checkNotifyCodeRateLimit(ctx, cache, userID, email); err != nil {
+	if err := emailService.checkNotifyCodeRateLimit(ctx, cache, userID, email); err != nil {
 		return 0, err
 	}
 	d, err := emailService.reserveEmailCode(ctx, emailNotify, userID, email, false)
@@ -1263,11 +1264,18 @@ func (s *UserService) SendNotifyEmailCode(ctx context.Context, userID int64, ema
 }
 
 // checkNotifyCodeRateLimit checks both email cooldown and user-level rate limit.
-func checkNotifyCodeRateLimit(ctx context.Context, cache EmailCache, userID int64, email string) error {
+func (s *EmailService) checkNotifyCodeRateLimit(ctx context.Context, cache EmailCache, userID int64, email string) error {
 	existing, err := cache.GetNotifyVerifyCode(ctx, email)
 	if err == nil && existing != nil {
-		if time.Since(existing.CreatedAt) < verifyCodeCooldown {
-			return ErrVerifyCodeTooFrequent
+		if wait := verifyCodeCooldown - time.Since(existing.CreatedAt); wait > 0 {
+			if policy, err := s.emailCodePolicy(ctx); err == nil && policy.Enabled {
+				if hash, err := emailRecipientHash(email); err == nil {
+					if shared := cache.EmailCodeCooldown(ctx, emailguard.Origin{Mailbox: hash, Purpose: emailNotify}); shared > wait {
+						wait = shared
+					}
+				}
+			}
+			return emailCooldownError(wait)
 		}
 	}
 	count, err := cache.GetNotifyCodeUserRate(ctx, userID)

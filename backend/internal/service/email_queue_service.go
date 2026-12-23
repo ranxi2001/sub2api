@@ -19,14 +19,15 @@ const (
 
 // EmailTask 邮件发送任务
 type EmailTask struct {
-	pending      *emailguard.Reservation
-	prepareReset func(context.Context) (string, string, bool)
-	invitation   *teamInviteJob
-	Email        string
-	SiteName     string
-	TaskType     string
-	ResetURL     string // Only used for password_reset task type
-	Locale       string // Optional Accept-Language locale hint
+	verificationKey string
+	pending         *emailguard.Reservation
+	prepareReset    func(context.Context) (string, string, bool)
+	invitation      *teamInviteJob
+	Email           string
+	SiteName        string
+	TaskType        string
+	ResetURL        string // Only used for password_reset task type
+	Locale          string // Optional Accept-Language locale hint
 }
 
 // EmailQueueService 异步邮件队列服务
@@ -100,7 +101,7 @@ func (s *EmailQueueService) processTask(workerID int, task EmailTask) {
 			job.run(ctx, s.emailService)
 		}
 	case TaskTypeVerifyCode:
-		if err := s.emailService.sendReservedVerifyCode(ctx, task.Email, task.SiteName, task.Locale); err != nil {
+		if err := s.emailService.sendReservedVerifyCode(ctx, task.Email, task.verificationKey, task.SiteName, task.Locale); err != nil {
 			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d failed to send verify code", workerID)
 		}
 	case TaskTypePasswordReset:
@@ -149,6 +150,10 @@ func (s *EmailQueueService) enqueueVerifyCode(ctx context.Context, purpose strin
 			return err
 		}
 		countdown, t.pending = d.Countdown, d.Pending
+		t.verificationKey = email
+		if t.pending != nil && purpose == emailTOTP {
+			t.verificationKey = totpVerificationKey(userID, email)
+		}
 		return nil
 	})
 	return countdown, err

@@ -155,7 +155,15 @@ func (s *TotpService) verifyIdentity(ctx context.Context, user *User, emailCode,
 		if emailCode == "" {
 			return ErrVerifyCodeRequired
 		}
-		return s.emailService.VerifyCode(ctx, user.Email, emailCode)
+		policy, err := s.emailService.emailCodePolicy(ctx)
+		if err != nil {
+			return err
+		}
+		key := user.Email
+		if policy.Enabled {
+			key = totpVerificationKey(user.ID, user.Email)
+		}
+		return s.emailService.VerifyCode(ctx, key, emailCode)
 	}
 	if password == "" {
 		return ErrPasswordRequired

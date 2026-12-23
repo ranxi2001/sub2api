@@ -78,32 +78,58 @@ func WithPendingEmailSession(ctx context.Context, sessionID int64) context.Conte
 	return context.WithValue(ctx, emailCodeSourceKey{}, source)
 }
 
+func (s *EmailService) emailCodePolicy(ctx context.Context) (emailguard.Policy, error) {
+	var off emailguard.Policy
+	if s == nil || s.settingRepo == nil {
+		return off, ErrServiceUnavailable
+	}
+	raw, err := s.settingRepo.GetValue(ctx, SettingKeyEmailCodeProtection)
+	if errors.Is(err, ErrSettingNotFound) {
+		return off, nil
+	}
+	if err != nil {
+		slog.Warn("email code protection settings unavailable")
+		return off, ErrServiceUnavailable
+	}
+	return parseEmailCodeProtection(raw), nil
+}
+
+func emailCooldownError(wait time.Duration) error {
+	seconds := max(1, int((wait+time.Second-1)/time.Second))
+	return ErrVerifyCodeTooFrequent.WithMetadata(map[string]string{"retry_after": strconv.Itoa(seconds)})
+}
+
+func emailRecipientHash(email string) (string, error) {
+	recipient, err := parseSMTPAddress(email, "recipient")
+	if err != nil {
+		return "", ErrEmailVerifyRequired
+	}
+	return notificationEmailHash(NormalizeEmailForAliasDedup(recipient.Address)), nil
+}
+
+func totpVerificationKey(userID int64, email string) string {
+	// A credential namespace that cannot overlap with a deliverable address.
+	return "totp:" + strconv.FormatInt(userID, 10) + ":" + notificationEmailHash(email)
+}
+
 // reserveEmailCode is the only admission point. Call after business validation
 // but before enqueue, token generation, template selection or either transport.
 func (s *EmailService) reserveEmailCode(ctx context.Context, purpose string, userID int64, email string, queued bool) (emailguard.Decision, error) {
 	legacy := emailguard.Decision{Countdown: int(verifyCodeCooldown / time.Second)}
-	if s == nil || s.settingRepo == nil {
-		return legacy, ErrServiceUnavailable
-	}
-	raw, err := s.settingRepo.GetValue(ctx, SettingKeyEmailCodeProtection)
-	if errors.Is(err, ErrSettingNotFound) {
-		return legacy, nil
-	}
+	p, err := s.emailCodePolicy(ctx)
 	if err != nil {
-		slog.Warn("email code protection settings unavailable")
-		return legacy, ErrServiceUnavailable
+		return legacy, err
 	}
-	p := parseEmailCodeProtection(raw)
 	if !p.Enabled {
 		return legacy, nil
 	}
 
 	source, _ := ctx.Value(emailCodeSourceKey{}).(emailCodeSource)
-	recipient, err := parseSMTPAddress(email, "recipient")
+	mailbox, err := emailRecipientHash(email)
 	if err != nil {
-		return legacy, ErrEmailVerifyRequired
+		return legacy, err
 	}
-	origin := emailguard.Origin{IP: source.ip, Session: source.session, Mailbox: notificationEmailHash(NormalizeEmailForAliasDedup(recipient.Address)), Purpose: purpose, Queued: queued}
+	origin := emailguard.Origin{IP: source.ip, Session: source.session, Mailbox: mailbox, Purpose: purpose, Queued: queued}
 	if userID > 0 {
 		origin.User = strconv.FormatInt(userID, 10)
 	}
@@ -129,7 +155,7 @@ func (s *EmailService) reserveEmailCode(ctx context.Context, purpose string, use
 	case "unavailable", "invalid_origin":
 		return decision, ErrServiceUnavailable
 	case "cooldown":
-		return decision, ErrVerifyCodeTooFrequent.WithMetadata(map[string]string{"retry_after": strconv.Itoa(decision.Countdown)})
+		return decision, emailCooldownError(time.Duration(decision.Countdown) * time.Second)
 	}
 	if result == "blocked" {
 		return decision, ErrVerifyCodeTooFrequent

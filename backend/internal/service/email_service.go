@@ -42,6 +42,7 @@ var (
 
 // EmailCodeLimiter is shared by all verification flows on the same cache.
 type EmailCodeLimiter interface {
+	EmailCodeCooldown(context.Context, emailguard.Origin) time.Duration
 	ReserveEmailCode(ctx context.Context, policy emailguard.Policy, origin emailguard.Origin) emailguard.Decision
 }
 
@@ -563,12 +564,16 @@ func (s *EmailService) sendVerifyCodeFor(ctx context.Context, purpose string, us
 	if err != nil {
 		return 0, err
 	}
-	return decision.Countdown, s.sendReservedVerifyCode(ctx, email, siteName, locale)
+	key := email
+	if decision.Reason != "" && purpose == emailTOTP {
+		key = totpVerificationKey(userID, email)
+	}
+	return decision.Countdown, s.sendReservedVerifyCode(ctx, email, key, siteName, locale)
 }
 
-func (s *EmailService) sendReservedVerifyCode(ctx context.Context, email, siteName string, locale string) error {
+func (s *EmailService) sendReservedVerifyCode(ctx context.Context, email, key, siteName, locale string) error {
 	// 检查是否在冷却期内
-	existing, err := s.cache.GetVerificationCode(ctx, email)
+	existing, err := s.cache.GetVerificationCode(ctx, key)
 	if err == nil && existing != nil {
 		if time.Since(existing.CreatedAt) < verifyCodeCooldown {
 			return ErrVerifyCodeTooFrequent
@@ -588,7 +593,7 @@ func (s *EmailService) sendReservedVerifyCode(ctx context.Context, email, siteNa
 		CreatedAt: time.Now(),
 		ExpiresAt: time.Now().Add(verifyCodeTTL),
 	}
-	if err := s.cache.SetVerificationCode(ctx, email, data, verifyCodeTTL); err != nil {
+	if err := s.cache.SetVerificationCode(ctx, key, data, verifyCodeTTL); err != nil {
 		return fmt.Errorf("save verify code: %w", err)
 	}
 

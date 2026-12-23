@@ -45,7 +45,7 @@ func TestSettingsEmailCodeProtection(t *testing.T) {
 	saved := repo.values[key]
 	update(map[string]any{"registration_enabled": true}, 200)
 	require.Equal(t, saved, repo.values[key])
-	for _, invalid := range []any{nil, 42, map[string]any{"ip_max": 0}, map[string]any{"cooldown_seconds": -1}, map[string]any{"window_minutes": 90}, map[string]any{"user_distinct_max": 1}, map[string]any{"reserve_per_minute": 0}} {
+	for _, invalid := range []any{nil, 42, map[string]any{"ip_max": 0}, map[string]any{"cooldown_seconds": -1}, map[string]any{"cooldown_seconds": 901}, map[string]any{"window_minutes": 90}, map[string]any{"user_distinct_max": 1}, map[string]any{"reserve_per_minute": 0}} {
 		update(map[string]any{key: invalid}, 400)
 		require.Equal(t, saved, repo.values[key])
 	}
