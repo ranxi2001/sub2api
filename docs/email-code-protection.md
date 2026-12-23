@@ -73,7 +73,7 @@ IP 身份复用 `authguard.IPKey`，IPv4 映射地址合并，原生 IPv6 按 /6
 
 ```sh
 go test -tags=unit ./internal/service ./internal/handler ./internal/handler/admin ./internal/server/middleware ./internal/server -run 'Test(EmailCode|SettingsEmailCode|APIContracts)'
-go test -race -tags=unit ./internal/service -run '^TestEmailCodeProtection'
+go test -race ./internal/pkg/emailguard
 go test -tags=integration ./internal/repository -run '^TestEmailCodeProtectionRedis$'
 ```
 

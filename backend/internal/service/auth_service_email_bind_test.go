@@ -811,6 +811,7 @@ func (s *emailBindSettingRepoStub) Delete(context.Context, string) error {
 }
 
 type emailBindCacheStub struct {
+	service.EmailCodeLimiter
 	data      *service.VerificationCodeData
 	err       error
 	setEmails []string

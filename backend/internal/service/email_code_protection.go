@@ -4,74 +4,35 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/authguard"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/emailguard"
 )
 
-// EmailCodeProtection is one version-independent settings value. Missing fields
-// inherit defaults on read, or the previous values on a partial admin update.
-type EmailCodeProtection struct {
-	Enabled          bool `json:"enabled"`
-	WindowMinutes    int  `json:"window_minutes"`
-	IPMax            int  `json:"ip_max"`
-	UserMax          int  `json:"user_max"`
-	EmailMax         int  `json:"email_max"`
-	IPDistinctMax    int  `json:"ip_distinct_max"`
-	UserDistinctMax  int  `json:"user_distinct_max"`
-	CooldownSeconds  int  `json:"cooldown_seconds"`
-	UserBlockMinutes int  `json:"user_block_minutes"`
-	SharedPerMinute  int  `json:"shared_per_minute"`
-	ReservePerMinute int  `json:"reserve_per_minute"`
-}
-
-func defaultEmailCodeProtection() EmailCodeProtection {
-	return EmailCodeProtection{
-		WindowMinutes: 10, IPMax: 20, UserMax: 8, EmailMax: 4,
-		IPDistinctMax: 8, UserDistinctMax: 4, CooldownSeconds: 60, UserBlockMinutes: 15,
-		SharedPerMinute: 60, ReservePerMinute: 5,
-	}
-}
-
-func (p EmailCodeProtection) Validate() error {
-	for _, x := range []struct {
-		name            string
-		value, min, max int
-	}{
-		{"window_minutes", p.WindowMinutes, 1, 60},
-		{"ip_max", p.IPMax, 1, 10000}, {"user_max", p.UserMax, 1, 1000}, {"email_max", p.EmailMax, 1, 1000},
-		{"ip_distinct_max", p.IPDistinctMax, 1, 10000}, {"user_distinct_max", p.UserDistinctMax, 2, 1000},
-		{"cooldown_seconds", p.CooldownSeconds, 60, 3600}, {"user_block_minutes", p.UserBlockMinutes, 1, 1440},
-		{"shared_per_minute", p.SharedPerMinute, 1, 10000}, {"reserve_per_minute", p.ReservePerMinute, 1, 1000},
-	} {
-		if x.value < x.min || x.value > x.max {
-			return fmt.Errorf("email_code_protection.%s must be %d-%d", x.name, x.min, x.max)
-		}
-	}
-	return nil
-}
+// EmailCodeProtection is stored as a single, optional admin setting.
+type EmailCodeProtection = emailguard.Policy
 
 func parseEmailCodeProtection(value string) EmailCodeProtection {
-	p := defaultEmailCodeProtection()
+	p := emailguard.DefaultPolicy()
 	if strings.TrimSpace(value) == "" {
 		return p
 	}
 	if json.Unmarshal([]byte(value), &p) != nil || p.Validate() != nil || strings.TrimSpace(value) == "null" {
 		// A corrupt setting must not unset an existing protection silently.
 		slog.Warn("invalid email code protection settings, using safe defaults")
-		p = defaultEmailCodeProtection()
+		p = emailguard.DefaultPolicy()
 		p.Enabled = true
 	}
 	return p
 }
 
 const (
-	emailRegistration = "registration"
-	emailOAuth        = "oauth"
+	emailRegistration = emailguard.Registration
+	emailOAuth        = emailguard.OAuth
 	emailRecovery     = "recovery"
 	emailBinding      = "binding"
 	emailNotify       = "notification"
@@ -111,14 +72,17 @@ func (s *EmailService) reserveEmailCode(ctx context.Context, purpose string, use
 	}
 
 	source, _ := ctx.Value(emailCodeSourceKey{}).(emailCodeSource)
-	origin := emailCodeOrigin{ip: source.ip, mailbox: notificationEmailHash(NormalizeEmailForAliasDedup(email)), purpose: purpose}
+	origin := emailguard.Origin{IP: source.ip, Mailbox: notificationEmailHash(NormalizeEmailForAliasDedup(email)), Purpose: purpose}
 	if userID > 0 {
-		origin.user = strconv.FormatInt(userID, 10)
+		origin.User = strconv.FormatInt(userID, 10)
 	}
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
 	}
-	reason, degraded := s.codeLimiter.reserve(ctx, p, origin)
+	if s.cache == nil {
+		return 0, ErrServiceUnavailable
+	}
+	reason, degraded := s.cache.ReserveEmailCode(ctx, p, origin)
 	result := "blocked"
 	if reason == "allowed" || reason == "reserved" {
 		result = "admitted"

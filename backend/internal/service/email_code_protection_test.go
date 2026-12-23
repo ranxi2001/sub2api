@@ -13,17 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/emailguard"
+	emailguardtest "github.com/Wei-Shaw/sub2api/internal/testutil/emailguard"
 	"github.com/alicebob/miniredis/v2"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
-
-func emailCodeClient(t *testing.T, server *miniredis.Miniredis) *redis.Client {
-	t.Helper()
-	client := redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1})
-	t.Cleanup(func() { _ = client.Close() })
-	return client
-}
 
 func emailCodeContext(ip string) context.Context {
 	return WithEmailCodeSource(context.Background(), ip, nil)
@@ -45,7 +39,7 @@ func TestEmailCodeProtectionSignup(t *testing.T) {
 	settings[SettingKeyEmailCodeProtection] = `{"enabled":true,"cooldown_seconds":90}`
 	cache := &registrationCodeCache{}
 	svc := newAuthService(&userRepoStub{}, settings, cache, nil)
-	svc.emailService.codeLimiter.client = emailCodeClient(t, r)
+	cache.EmailCodeLimiter = emailguardtest.New(t, r)
 	q := &EmailQueueService{emailService: svc.emailService, taskChan: make(chan EmailTask, 4)}
 	svc.emailQueueService = q
 	ctx := emailCodeContext("192.0.2.1")
@@ -79,13 +73,13 @@ func TestEmailCodeProtectionSignup(t *testing.T) {
 	}
 }
 
-func protectionTestMailer(t *testing.T, client *redis.Client, policy string, calls *atomic.Int32) *EmailService {
+func protectionTestMailer(t *testing.T, limiter EmailCodeLimiter, policy string, calls *atomic.Int32) *EmailService {
 	t.Helper()
 	repo := &settingRepoStub{values: map[string]string{
 		SettingKeyEmailCodeProtection: policy, SettingKeyEmailProvider: EmailProviderResend,
 		SettingKeySMTPFrom: "no-reply@example.org", SettingKeyResendAPIKey: "encrypted:mock",
 	}}
-	svc := ProvideEmailService(repo, &emailCacheStub{}, resendTestEncryptor{}, client)
+	svc := ProvideEmailService(repo, &emailCacheStub{EmailCodeLimiter: limiter}, resendTestEncryptor{})
 	svc.SetResendHTTPTransport(resendRoundTripperFunc(func(*http.Request) (*http.Response, error) {
 		calls.Add(1)
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"mock"}`))}, nil
@@ -96,7 +90,7 @@ func protectionTestMailer(t *testing.T, client *redis.Client, policy string, cal
 func TestEmailCodeProtectionCrossFlow(t *testing.T) {
 	r := miniredis.RunT(t)
 	var calls atomic.Int32
-	mail := protectionTestMailer(t, emailCodeClient(t, r), `{"enabled":true,"ip_max":2,"user_max":2}`, &calls)
+	mail := protectionTestMailer(t, emailguardtest.New(t, r), `{"enabled":true,"ip_max":2,"user_max":2}`, &calls)
 	user := &User{ID: 17, Email: "primary@example.org", Status: StatusActive}
 	auth := newAuthService(&userRepoStub{user: user}, map[string]string{
 		SettingKeyRegistrationEnabled: "true", SettingKeyEmailVerifyEnabled: "true", SettingKeyPasswordResetEnabled: "true",
@@ -140,8 +134,8 @@ func TestEmailCodeProtectionConcurrentInstances(t *testing.T) {
 	r := miniredis.RunT(t)
 	var calls atomic.Int32
 	services := []*EmailService{
-		protectionTestMailer(t, emailCodeClient(t, r), `{"enabled":true}`, &calls),
-		protectionTestMailer(t, emailCodeClient(t, r), `{"enabled":true}`, &calls),
+		protectionTestMailer(t, emailguardtest.New(t, r), `{"enabled":true}`, &calls),
+		protectionTestMailer(t, emailguardtest.New(t, r), `{"enabled":true}`, &calls),
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, 32)
@@ -181,14 +175,14 @@ func TestEmailCodeProtectionWindows(t *testing.T) {
 	now := time.Now()
 	r.SetTime(now)
 	advance := func(d time.Duration) { now = now.Add(d); r.SetTime(now); r.FastForward(d) }
-	l := emailCodeLimiter{client: emailCodeClient(t, r)}
-	p := defaultEmailCodeProtection()
+	l := emailguardtest.New(t, r)
+	p := emailguard.DefaultPolicy()
 	p.EmailMax = 2
 	p.IPDistinctMax = 2
 	p.UserDistinctMax = 2
 	check := func(expected, ip, user, target, purpose string) {
 		t.Helper()
-		reason, degraded := l.reserve(context.Background(), p, emailCodeOrigin{ip: ip, mailbox: target, user: user, purpose: purpose})
+		reason, degraded := l.ReserveEmailCode(context.Background(), p, emailguard.Origin{IP: ip, Mailbox: target, User: user, Purpose: purpose})
 		require.False(t, degraded)
 		require.Equal(t, expected, reason)
 	}
@@ -215,7 +209,7 @@ func TestEmailCodeProtectionBurstAndRedisFailure(t *testing.T) {
 		t.Run(fmt.Sprintf("redis_down_%v", down), func(t *testing.T) {
 			r := miniredis.RunT(t)
 			var calls atomic.Int32
-			mail := protectionTestMailer(t, emailCodeClient(t, r), `{"enabled":true,"shared_per_minute":1,"reserve_per_minute":1}`, &calls)
+			mail := protectionTestMailer(t, emailguardtest.New(t, r), `{"enabled":true,"shared_per_minute":1,"reserve_per_minute":1}`, &calls)
 			if down {
 				r.Close()
 			}
@@ -246,7 +240,7 @@ func TestEmailCodeProtectionBurstAndRedisFailure(t *testing.T) {
 func TestEmailCodeProtectionDisabled(t *testing.T) {
 	r := miniredis.RunT(t)
 	var calls atomic.Int32
-	mail := protectionTestMailer(t, emailCodeClient(t, r), `{"enabled":false}`, &calls)
+	mail := protectionTestMailer(t, emailguardtest.New(t, r), `{"enabled":false}`, &calls)
 	for range 2 {
 		require.NoError(t, mail.SendVerifyCode(context.Background(), "target@example.org", "Example"))
 	}

@@ -40,10 +40,11 @@ func (p *emailCodeWriteProbe) SetVerificationCode(context.Context, string, *serv
 
 func TestEmailCodeProtectionRedis(t *testing.T) {
 	rdb := testRedis(t)
-	cache := &emailCodeWriteProbe{}
+	first := &emailCodeWriteProbe{EmailCache: NewEmailCache(rdb)}
+	second := &emailCodeWriteProbe{EmailCache: NewEmailCache(rdb)}
 	instances := []*service.EmailService{
-		service.ProvideEmailService(emailCodeTestPolicy{}, cache, nil, rdb),
-		service.ProvideEmailService(emailCodeTestPolicy{}, cache, nil, rdb),
+		service.NewEmailService(emailCodeTestPolicy{}, first),
+		service.NewEmailService(emailCodeTestPolicy{}, second),
 	}
 	var wg sync.WaitGroup
 	var degraded atomic.Bool
@@ -63,7 +64,7 @@ func TestEmailCodeProtectionRedis(t *testing.T) {
 	wg.Wait()
 	close(outcomes)
 	require.False(t, degraded.Load())
-	require.EqualValues(t, 3, cache.writes.Load(), "shared and signup reserve cannot be oversubscribed")
+	require.EqualValues(t, 3, first.writes.Load()+second.writes.Load(), "shared and signup reserve cannot be oversubscribed")
 	for err := range outcomes {
 		if !errors.Is(err, errEmailCodeWriteProbe) {
 			require.ErrorIs(t, err, service.ErrVerifyCodeTooFrequent)

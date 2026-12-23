@@ -26,8 +26,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/redis/go-redis/v9"
-
+	"github.com/Wei-Shaw/sub2api/internal/pkg/emailguard"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
@@ -41,8 +40,14 @@ var (
 	ErrInvalidResetToken = infraerrors.BadRequest("INVALID_RESET_TOKEN", "invalid or expired password reset token")
 )
 
+// EmailCodeLimiter is shared by all verification flows on the same cache.
+type EmailCodeLimiter interface {
+	ReserveEmailCode(ctx context.Context, policy emailguard.Policy, origin emailguard.Origin) (reason string, degraded bool)
+}
+
 // EmailCache defines cache operations for email service
 type EmailCache interface {
+	EmailCodeLimiter
 	GetVerificationCode(ctx context.Context, email string) (*VerificationCodeData, error)
 	SetVerificationCode(ctx context.Context, email string, data *VerificationCodeData, ttl time.Duration) error
 	DeleteVerificationCode(ctx context.Context, email string) error
@@ -114,7 +119,6 @@ type SMTPConfig struct {
 
 // EmailService 邮件服务
 type EmailService struct {
-	codeLimiter              emailCodeLimiter
 	settingRepo              SettingRepository
 	cache                    EmailCache
 	notificationEmailService *NotificationEmailService
@@ -147,9 +151,8 @@ func (s *EmailService) SetResendHTTPTransport(transport http.RoundTripper) {
 	s.resendHTTPMu.Unlock()
 }
 
-func ProvideEmailService(settingRepo SettingRepository, cache EmailCache, encryptor SecretEncryptor, client *redis.Client) *EmailService {
+func ProvideEmailService(settingRepo SettingRepository, cache EmailCache, encryptor SecretEncryptor) *EmailService {
 	s := NewEmailService(settingRepo, cache)
-	s.codeLimiter.client = client
 	s.SetSecretEncryptor(encryptor)
 	return s
 }

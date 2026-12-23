@@ -1,4 +1,4 @@
-package service
+package emailguard
 
 import (
 	"context"
@@ -17,38 +17,50 @@ var emailCodeLimitScript = redis.NewScript(emailCodeLimitLua)
 
 const emailCodePrefix = "email_code:{protection}:"
 
-type emailCodeOrigin struct{ ip, mailbox, user, purpose string }
+const (
+	Registration = "registration"
+	OAuth        = "oauth"
+)
+
+// Origin contains the hashed network and mailbox identities and an optional
+// authenticated actor. The purpose is assigned by the server, never the caller.
+type Origin struct{ IP, Mailbox, User, Purpose string }
 
 // OAuth completion and public signup draw from the same registration pool.
-func (o emailCodeOrigin) pool() string {
-	if o.purpose == emailOAuth {
-		return emailRegistration
+func (o Origin) pool() string {
+	if o.Purpose == OAuth {
+		return Registration
 	}
-	return o.purpose
+	return o.Purpose
 }
 
-type emailCodeLimiter struct {
+type Limiter struct {
 	client    *redis.Client
 	mu        sync.Mutex
 	emergency []emergencyAdmission
 }
 
-func (l *emailCodeLimiter) reserve(ctx context.Context, p EmailCodeProtection, o emailCodeOrigin) (string, bool) {
-	if o.ip == "" || o.mailbox == "" {
+func New(client *redis.Client) *Limiter {
+	return &Limiter{client: client}
+}
+
+// ReserveEmailCode returns the reason and whether local emergency limits applied.
+func (l *Limiter) ReserveEmailCode(ctx context.Context, p Policy, o Origin) (string, bool) {
+	if o.IP == "" || o.Mailbox == "" {
 		return "invalid_origin", false
 	}
 	if l.client != nil {
 		keys := []string{
-			emailCodePrefix + "cooldown:" + o.mailbox, emailCodePrefix + "mailbox:" + o.mailbox,
-			emailCodePrefix + "ip:" + o.ip, emailCodePrefix + "ip_targets:" + o.ip,
-			emailCodePrefix + "user:" + o.user, emailCodePrefix + "user_targets:" + o.user, emailCodePrefix + "block:" + o.user,
+			emailCodePrefix + "cooldown:" + o.Mailbox, emailCodePrefix + "mailbox:" + o.Mailbox,
+			emailCodePrefix + "ip:" + o.IP, emailCodePrefix + "ip_targets:" + o.IP,
+			emailCodePrefix + "user:" + o.User, emailCodePrefix + "user_targets:" + o.User, emailCodePrefix + "block:" + o.User,
 			emailCodePrefix + "shared", emailCodePrefix + "reserve:" + o.pool(),
 			emailCodePrefix + "stats:" + time.Now().UTC().Format("20060102"),
 		}
 		limited, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		reason, err := emailCodeLimitScript.Run(limited, l.client, keys,
-			uuid.NewString(), o.mailbox, o.user != "", o.purpose,
+			uuid.NewString(), o.Mailbox, o.User != "", o.Purpose,
 			p.WindowMinutes*60000, p.IPMax, p.UserMax, p.EmailMax, p.IPDistinctMax, p.UserDistinctMax,
 			p.CooldownSeconds*1000, p.UserBlockMinutes*60000, p.SharedPerMinute, p.ReservePerMinute).Text()
 		if err == nil {
@@ -58,11 +70,11 @@ func (l *emailCodeLimiter) reserve(ctx context.Context, p EmailCodeProtection, o
 	if ctx.Err() != nil {
 		return "canceled", true
 	}
-	return l.emergencyReserve(time.Now(), p, o), true
+	return l.emergencyReserve(p, o), true
 }
 
 type emergencyAdmission struct {
-	emailCodeOrigin
+	Origin
 	at       time.Time
 	reserved bool
 }
@@ -70,16 +82,17 @@ type emergencyAdmission struct {
 // A script outage must not introduce another hard Redis dependency. Use a
 // stricter, per-process emergency budget. Store only admitted hashes/IDs, at
 // most (5 shared + 5 reserved) * 60, even with unbounded source rotation.
-func (l *emailCodeLimiter) emergencyReserve(now time.Time, p EmailCodeProtection, o emailCodeOrigin) string {
+func (l *Limiter) emergencyReserve(p Policy, o Origin) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	now := time.Now()
 	keep := time.Duration(max(p.WindowMinutes*60, p.CooldownSeconds)) * time.Second
 	shared, reserved := 0, false
 	for len(l.emergency) > 0 && now.Sub(l.emergency[0].at) >= keep {
 		l.emergency = l.emergency[1:]
 	}
 	for _, v := range l.emergency {
-		if v.mailbox == o.mailbox || v.ip == o.ip || (o.user != "" && v.user == o.user) {
+		if v.Mailbox == o.Mailbox || v.IP == o.IP || (o.User != "" && v.User == o.User) {
 			return "local_rate"
 		}
 		if now.Sub(v.at) < time.Minute {

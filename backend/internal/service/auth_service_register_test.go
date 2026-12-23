@@ -72,6 +72,7 @@ func (s *settingRepoStub) Delete(ctx context.Context, key string) error {
 }
 
 type emailCacheStub struct {
+	EmailCodeLimiter
 	data *VerificationCodeData
 	err  error
 }

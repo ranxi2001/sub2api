@@ -14,9 +14,9 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	emailguardtest "github.com/Wei-Shaw/sub2api/internal/testutil/emailguard"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,7 +32,7 @@ func (codeTestCaptcha) VerifyToken(_ context.Context, _, token, _ string) (*serv
 }
 
 // Keep the asynchronous worker away from all delivery transports.
-type codeTestCache struct{ service.EmailCache }
+type codeTestCache struct{ userHandlerEmailCacheStub }
 
 func (codeTestCache) GetVerificationCode(context.Context, string) (*service.VerificationCodeData, error) {
 	return &service.VerificationCodeData{CreatedAt: time.Now()}, nil
@@ -40,8 +40,8 @@ func (codeTestCache) GetVerificationCode(context.Context, string) (*service.Veri
 
 func TestEmailCodeTrustedOriginAndTurnstile(t *testing.T) {
 	server := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	defer func() { _ = client.Close() }()
+	cache := &codeTestCache{}
+	cache.EmailCodeLimiter = emailguardtest.New(t, server)
 	repo := &oauthCaptchaSettingRepo{values: map[string]string{
 		service.SettingKeyEmailCodeProtection: `{"enabled":true,"ip_max":1}`,
 		service.SettingKeyRegistrationEnabled: "true",
@@ -49,7 +49,7 @@ func TestEmailCodeTrustedOriginAndTurnstile(t *testing.T) {
 	}}
 	cfg := &config.Config{}
 	settings := service.NewSettingService(repo, cfg)
-	mail := service.ProvideEmailService(repo, codeTestCache{}, nil, client)
+	mail := service.NewEmailService(repo, cache)
 	q := service.NewEmailQueueService(mail, 1)
 	defer q.Stop()
 	captcha := service.NewTurnstileService(settings, codeTestCaptcha{})

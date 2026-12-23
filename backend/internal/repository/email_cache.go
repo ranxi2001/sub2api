@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/emailguard"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/redis/go-redis/v9"
 )
@@ -77,11 +78,12 @@ func passwordResetSentAtKey(email string) string {
 }
 
 type emailCache struct {
+	*emailguard.Limiter
 	rdb *redis.Client
 }
 
 func NewEmailCache(rdb *redis.Client) service.EmailCache {
-	return &emailCache{rdb: rdb}
+	return &emailCache{rdb: rdb, Limiter: emailguard.New(rdb)}
 }
 
 func (c *emailCache) getCode(ctx context.Context, key string) (*service.VerificationCodeData, error) {
