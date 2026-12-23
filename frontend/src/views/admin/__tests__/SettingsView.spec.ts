@@ -474,6 +474,7 @@ const baseSettingsResponse = {
   turnstile_enabled: false,
   turnstile_site_key: "",
   turnstile_secret_key_configured: false,
+  turnstile_login_exempt_threshold: 100,
   tencent_captcha_enabled: false,
   tencent_captcha_app_id: "",
   tencent_captcha_app_secret_key_configured: false,

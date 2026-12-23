@@ -373,7 +373,9 @@ export default {
         siteKeyHint: '从 Cloudflare Dashboard 获取',
         cloudflareDashboard: 'Cloudflare Dashboard',
         secretKeyHint: '服务端验证密钥（请保密）',
-        secretKeyConfiguredHint: '密钥已配置，留空以保留当前值。'
+        secretKeyConfiguredHint: '密钥已配置，留空以保留当前值。',
+        loginExemptThreshold: '登录累计充值豁免阈值',
+        loginExemptThresholdHint: '累计充值超过该金额的账号登录时免 Turnstile 验证（部分用户网络无法加载 Cloudflare 验证组件时不被卡在登录页）；0 表示关闭豁免，所有人照常验证。'
       },
       captcha: {
         title: '人机验证',

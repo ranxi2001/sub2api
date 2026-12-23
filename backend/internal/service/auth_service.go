@@ -469,6 +469,45 @@ func (s *AuthService) VerifyCaptcha(ctx context.Context, proof CaptchaProof, rem
 	return nil
 }
 
+// VerifyCaptchaForLogin 登录场景的人机验证校验。
+// 在 VerifyCaptcha 之前先做累计充值豁免判定：启用 Cloudflare Turnstile 时，
+// 累计充值（users.total_recharged）严格大于后台阈值
+// （SettingKeyTurnstileLoginExemptThreshold，默认 100，0 表示关闭豁免）的账号
+// 直接跳过 Turnstile 校验——部分用户网络无法加载 Cloudflare 挑战脚本，
+// 否则会被卡死在登录页。账号不存在、未达标或未启用 Turnstile 时维持原校验。
+// 豁免只发生在登录请求内部，响应不透露是否命中（后续密码校验与报错与正常流程一致）。
+func (s *AuthService) VerifyCaptchaForLogin(ctx context.Context, proof CaptchaProof, remoteIP, email string) error {
+	if s.isLoginTurnstileExemptByRecharge(ctx, email) {
+		logger.LegacyPrintf("service.auth", "%s", "[Auth] Login Turnstile exempted by cumulative recharge threshold")
+		return nil
+	}
+	return s.VerifyCaptcha(ctx, proof, remoteIP)
+}
+
+// isLoginTurnstileExemptByRecharge 判断登录账号是否命中累计充值豁免。
+// 仅当 Turnstile 是唯一启用的人机验证服务商时生效；任何读取失败都按不豁免处理（fail-closed 回原校验）。
+func (s *AuthService) isLoginTurnstileExemptByRecharge(ctx context.Context, email string) bool {
+	if s == nil || s.settingService == nil || s.userRepo == nil {
+		return false
+	}
+	providerConfig, err := s.settingService.GetCaptchaProviderConfig(ctx)
+	if err != nil {
+		return false
+	}
+	if !providerConfig.TurnstileEnabled || providerConfig.Tencent.Enabled || providerConfig.Aliyun.Enabled {
+		return false
+	}
+	threshold := s.settingService.GetTurnstileLoginExemptThreshold(ctx)
+	if threshold <= 0 {
+		return false
+	}
+	user, err := s.userRepo.GetByEmail(ctx, strings.TrimSpace(email))
+	if err != nil || user == nil {
+		return false
+	}
+	return user.TotalRecharged > threshold
+}
+
 // captchaProvidersConflict 同一时间仅允许启用一家人机验证服务商
 func captchaProvidersConflict(enabled ...bool) bool {
 	count := 0

@@ -2468,6 +2468,30 @@
                       }}
                     </p>
                   </div>
+                  <div>
+                    <label
+                      class="mb-2 flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
+                    >
+                      {{ t("admin.settings.turnstile.loginExemptThreshold") }}
+                      <NewFeatureBadge
+                        :notice-id="
+                          NEW_FEATURE_NOTICES.turnstileLoginRechargeExemption
+                        "
+                        :user-id="authStore.user?.id"
+                      />
+                    </label>
+                    <input
+                      v-model.number="form.turnstile_login_exempt_threshold"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      class="input text-sm"
+                      data-testid="turnstile-login-exempt-threshold"
+                    />
+                    <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.turnstile.loginExemptThresholdHint") }}
+                    </p>
+                  </div>
                 </div>
 
                 <!-- Tencent Captcha fields -->
@@ -11254,6 +11278,7 @@ const form = reactive<SettingsForm>({
   turnstile_site_key: "",
   turnstile_secret_key: "",
   turnstile_secret_key_configured: false,
+  turnstile_login_exempt_threshold: 100,
   tencent_captcha_enabled: false,
   tencent_captcha_app_id: "",
   tencent_captcha_app_secret_key: "",
@@ -13141,6 +13166,7 @@ async function saveSettings() {
       turnstile_enabled: form.turnstile_enabled,
       turnstile_site_key: form.turnstile_site_key,
       turnstile_secret_key: form.turnstile_secret_key || undefined,
+      turnstile_login_exempt_threshold: form.turnstile_login_exempt_threshold,
       tencent_captcha_enabled: form.tencent_captcha_enabled,
       tencent_captcha_app_id: form.tencent_captcha_app_id,
       tencent_captcha_app_secret_key:

@@ -71,9 +71,10 @@ type UpdateSettingsRequest struct {
 	ResendAPIKeyChanged bool   `json:"-"`
 
 	// Cloudflare Turnstile 设置
-	TurnstileEnabled   bool   `json:"turnstile_enabled"`
-	TurnstileSiteKey   string `json:"turnstile_site_key"`
-	TurnstileSecretKey string `json:"turnstile_secret_key"`
+	TurnstileEnabled              bool     `json:"turnstile_enabled"`
+	TurnstileSiteKey              string   `json:"turnstile_site_key"`
+	TurnstileSecretKey            string   `json:"turnstile_secret_key"`
+	TurnstileLoginExemptThreshold *float64 `json:"turnstile_login_exempt_threshold"`
 
 	// 腾讯天御验证码设置
 	TencentCaptchaEnabled        bool   `json:"tencent_captcha_enabled"`
@@ -929,6 +930,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	if req.TencentCaptchaRegion != service.TencentCaptchaRegionINTL {
 		req.TencentCaptchaRegion = service.TencentCaptchaRegionCN
+	}
+
+	// 登录 Turnstile 累计充值豁免阈值：未发送保留已存值，越界钳制到 [0, 上限]
+	turnstileLoginExemptThreshold := previousSettings.TurnstileLoginExemptThreshold
+	if req.TurnstileLoginExemptThreshold != nil {
+		turnstileLoginExemptThreshold = *req.TurnstileLoginExemptThreshold
+	}
+	if turnstileLoginExemptThreshold < 0 {
+		turnstileLoginExemptThreshold = 0
+	}
+	if turnstileLoginExemptThreshold > service.TurnstileLoginExemptThresholdMax {
+		turnstileLoginExemptThreshold = service.TurnstileLoginExemptThresholdMax
 	}
 
 	// Turnstile 参数验证
@@ -1873,6 +1886,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		TurnstileEnabled:                    req.TurnstileEnabled,
 		TurnstileSiteKey:                    req.TurnstileSiteKey,
 		TurnstileSecretKey:                  req.TurnstileSecretKey,
+		TurnstileLoginExemptThreshold:       turnstileLoginExemptThreshold,
 		TencentCaptchaEnabled:               req.TencentCaptchaEnabled,
 		TencentCaptchaAppID:                 req.TencentCaptchaAppID,
 		TencentCaptchaAppSecretKey:          req.TencentCaptchaAppSecretKey,
@@ -2888,6 +2902,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		TurnstileEnabled:                                       updatedSettings.TurnstileEnabled,
 		TurnstileSiteKey:                                       updatedSettings.TurnstileSiteKey,
 		TurnstileSecretKeyConfigured:                           updatedSettings.TurnstileSecretKeyConfigured,
+		TurnstileLoginExemptThreshold:                          updatedSettings.TurnstileLoginExemptThreshold,
 		TencentCaptchaEnabled:                                  updatedSettings.TencentCaptchaEnabled,
 		TencentCaptchaAppID:                                    updatedSettings.TencentCaptchaAppID,
 		TencentCaptchaAppSecretKeyConfigured:                   updatedSettings.TencentCaptchaAppSecretKeyConfigured,

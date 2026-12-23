@@ -504,6 +504,41 @@ func (s *SettingService) GetTurnstileSecretKey(ctx context.Context) string {
 	return value
 }
 
+// 登录 Turnstile 累计充值豁免阈值：未配置/非法值时回退默认值；0 表示关闭豁免。
+const (
+	TurnstileLoginExemptThresholdDefault = 100.0
+	TurnstileLoginExemptThresholdMax     = 100_000_000.0
+)
+
+// parseTurnstileLoginExemptThreshold 解析豁免阈值原始字符串。
+// 空/非法 → 默认值；负数 → 0（关闭）；超过上限 → 上限。
+func parseTurnstileLoginExemptThreshold(raw string) float64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return TurnstileLoginExemptThresholdDefault
+	}
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return TurnstileLoginExemptThresholdDefault
+	}
+	if value < 0 {
+		return 0
+	}
+	if value > TurnstileLoginExemptThresholdMax {
+		return TurnstileLoginExemptThresholdMax
+	}
+	return value
+}
+
+// GetTurnstileLoginExemptThreshold 获取登录 Turnstile 累计充值豁免阈值。
+func (s *SettingService) GetTurnstileLoginExemptThreshold(ctx context.Context) float64 {
+	value, err := s.settingRepo.GetValue(ctx, SettingKeyTurnstileLoginExemptThreshold)
+	if err != nil {
+		return TurnstileLoginExemptThresholdDefault
+	}
+	return parseTurnstileLoginExemptThreshold(value)
+}
+
 // TencentCaptchaConfig contains the credentials required by Tencent Cloud's
 // ticket verification API. It must never be returned by a public handler.
 type TencentCaptchaConfig struct {

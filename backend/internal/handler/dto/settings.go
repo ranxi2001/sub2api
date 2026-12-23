@@ -78,6 +78,7 @@ type SystemSettings struct {
 	TurnstileEnabled                       bool     `json:"turnstile_enabled"`
 	TurnstileSiteKey                       string   `json:"turnstile_site_key"`
 	TurnstileSecretKeyConfigured           bool     `json:"turnstile_secret_key_configured"`
+	TurnstileLoginExemptThreshold          float64  `json:"turnstile_login_exempt_threshold"`
 	TencentCaptchaEnabled                  bool     `json:"tencent_captcha_enabled"`
 	TencentCaptchaAppID                    string   `json:"tencent_captcha_app_id"`
 	TencentCaptchaAppSecretKeyConfigured   bool     `json:"tencent_captcha_app_secret_key_configured"`
