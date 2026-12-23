@@ -415,8 +415,7 @@ func chatAssistantToResponses(m ChatMessage, anthropicCache bool, replayAnthropi
 	}
 	content := ""
 
-	// Replayed signed thinking supersedes the plain-text reasoning copy.
-	if m.ReasoningContent != "" && len(items) == 0 {
+	if m.ReasoningContent != "" {
 		content = "<thinking>" + m.ReasoningContent + "</thinking>"
 	}
 
