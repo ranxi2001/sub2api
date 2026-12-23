@@ -649,7 +649,7 @@ func StripEmptyTextBlocks(body []byte) []byte {
 	}
 
 	var messages []any
-	if err := json.Unmarshal(sliceRawFromBody(body, msgsRes), &messages); err != nil {
+	if err := decodeOpenAIJSONUseNumber(sliceRawFromBody(body, msgsRes), &messages); err != nil {
 		return body
 	}
 
@@ -894,13 +894,7 @@ func FilterThinkingBlocksForRetry(body []byte, mappedModel string) []byte {
 	}
 
 	var messages []any
-	messagesJSON := sliceRawFromBody(body, msgsRes)
-	if !json.Valid(messagesJSON) {
-		return body
-	}
-	decoder := json.NewDecoder(bytes.NewReader(messagesJSON))
-	decoder.UseNumber() // Preserve tool arguments when rewriting the message history.
-	if err := decoder.Decode(&messages); err != nil {
+	if err := decodeOpenAIJSONUseNumber(sliceRawFromBody(body, msgsRes), &messages); err != nil {
 		return body
 	}
 
@@ -1393,12 +1387,7 @@ func FilterSignatureSensitiveBlocksForRetry(body []byte, mappedModel string) []b
 	}
 
 	var req map[string]any
-	if !json.Valid(body) {
-		return body
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber() // json.Marshal also preserves these numbers in downgraded tool text.
-	if err := decoder.Decode(&req); err != nil {
+	if err := decodeOpenAIJSONUseNumber(body, &req); err != nil {
 		return body
 	}
 
@@ -1689,7 +1678,7 @@ func thinkingBlocksNeedFiltering(body []byte, alwaysThinking bool) (needs, decid
 
 func filterThinkingBlocksDecoded(body []byte, alwaysThinking bool) []byte {
 	var req map[string]any
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := decodeOpenAIJSONUseNumber(body, &req); err != nil {
 		return body
 	}
 
