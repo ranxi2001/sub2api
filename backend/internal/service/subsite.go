@@ -110,6 +110,16 @@ type SubsiteGroup struct {
 	PurchaseMultiplier float64 `json:"purchase_multiplier"`
 	SellMultiplier     float64 `json:"sell_multiplier"`
 }
+type AdminSubsiteGroup struct {
+	GroupID     int64  `json:"group_id"`
+	GroupName   string `json:"group_name"`
+	Enabled     bool   `json:"enabled"`
+	DisplayName string `json:"display_name"`
+	// Deprecated: legacy prices are read-only for existing admin clients.
+	PurchaseMultiplier *float64 `json:"purchase_multiplier"`
+	SellMultiplier     *float64 `json:"sell_multiplier"`
+}
+
 type SubsiteCustomer struct {
 	ID        int64     `json:"id"`
 	Username  string    `json:"username"`
@@ -130,6 +140,8 @@ type SubsiteRepository interface {
 	VerifyDomain(context.Context, int64, int64, int64, string) error
 	RevokeDomain(context.Context, int64, int64, int64) error
 	Groups(context.Context, int64) ([]SubsiteGroup, error)
+	AuthorizeGroups(context.Context, int64, bool, []int64) (int64, error)
+	AdminGroups(context.Context, int64) ([]AdminSubsiteGroup, error)
 	SetGroup(context.Context, int64, int64, bool, SubsiteGroup) error
 	Customers(context.Context, int64, int, int) ([]SubsiteCustomer, error)
 	SetCustomerStatus(context.Context, int64, int64, int64, string) error
@@ -253,8 +265,30 @@ func ValidateSubsiteBrand(s Subsite) error {
 	return nil
 }
 
+func (s *SubsiteService) AuthorizeGroups(ctx context.Context, id int64, all bool, groupIDs []int64) (int64, error) {
+	if id <= 0 || all == (len(groupIDs) > 0) {
+		return 0, ErrTeamInvalidInput
+	}
+	for _, groupID := range groupIDs {
+		if groupID <= 0 {
+			return 0, ErrTeamInvalidInput
+		}
+	}
+	site, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	if site.Status == "closed" {
+		return 0, ErrSubsiteForbidden
+	}
+	return s.repo.AuthorizeGroups(ctx, id, all, groupIDs)
+}
+
 type CollaborationSettings struct {
-	TeamsEnabled    bool `json:"teams_enabled"`
+	TeamsEnabled bool `json:"teams_enabled"`
+}
+
+type SubsiteSettings struct {
 	SubsitesEnabled bool `json:"subsites_enabled"`
 	// SubsiteOpeningFee is the one-time opening fee charged from the
 	// applicant's main-site balance (0 = free opening).
@@ -272,12 +306,17 @@ type CollaborationSettings struct {
 }
 
 func (s *SubsiteService) CollaborationSettings(ctx context.Context) (CollaborationSettings, error) {
-	var v CollaborationSettings
+	enabled, err := s.settings.IsTeamsEnabled(ctx)
+	return CollaborationSettings{TeamsEnabled: enabled}, err
+}
+
+func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v CollaborationSettings) error {
+	return s.settings.settingRepo.SetMultiple(ctx, map[string]string{"teams_enabled": fmt.Sprint(v.TeamsEnabled)})
+}
+
+func (s *SubsiteService) SubsiteSettings(ctx context.Context) (SubsiteSettings, error) {
+	var v SubsiteSettings
 	var err error
-	v.TeamsEnabled, err = s.settings.IsTeamsEnabled(ctx)
-	if err != nil {
-		return v, err
-	}
 	v.SubsitesEnabled, err = s.settings.IsSubsitesEnabled(ctx)
 	if err != nil {
 		return v, err
@@ -294,7 +333,7 @@ func (s *SubsiteService) CollaborationSettings(ctx context.Context) (Collaborati
 	v.SubsitePlatformPrefixMinLength = s.settings.GetSubsitePlatformPrefixMinLength(ctx)
 	return v, nil
 }
-func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v CollaborationSettings) error {
+func (s *SubsiteService) SaveSubsiteSettings(ctx context.Context, v SubsiteSettings) error {
 	fee, err := ParseSubsiteOpeningFee(strconv.FormatFloat(v.SubsiteOpeningFee, 'f', -1, 64))
 	if err != nil {
 		return err
@@ -311,7 +350,6 @@ func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v Collab
 		return teamInvalidInput("invalid subsite platform prefix minimum length")
 	}
 	return s.settings.settingRepo.SetMultiple(ctx, map[string]string{
-		"teams_enabled":                           fmt.Sprint(v.TeamsEnabled),
 		"subsites_enabled":                        fmt.Sprint(v.SubsitesEnabled),
 		SettingKeySubsiteOpeningFee:               strconv.FormatFloat(fee, 'f', -1, 64),
 		SettingKeySubsitePlatformDomainSuffixes:   suffixes,
