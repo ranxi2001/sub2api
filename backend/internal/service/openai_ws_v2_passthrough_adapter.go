@@ -1066,6 +1066,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			}
 			return failure
 		}
+		if _, canFallback := s.canFallbackOpenAIWSIngressHandshakeToHTTP(ctx, account, capturedSessionModel, requestPreviousResponseID, false, false, dialErr); canFallback {
+			s.markOpenAIWSIngressHandshakeCooldown(account.ID, statusCode)
+			return errOpenAIWSIngressFallbackToHTTPBridge
+		}
 		return s.mapOpenAIWSPassthroughDialError(err, statusCode, handshakeHeaders)
 	}
 	defer func() {
@@ -1079,6 +1083,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		statusCode,
 		openAIWSHeaderValueForLog(handshakeHeaders, "x-request-id"),
 	)
+	s.clearOpenAIWSIngressHandshakeCooldown(account.ID)
 
 	upstreamFrameConn, ok := upstreamConn.(openaiwsv2.FrameConn)
 	if !ok {

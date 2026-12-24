@@ -31,6 +31,8 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   getOpenAIResponseHeaderTimeoutSettings.mockReset().mockResolvedValue({ enabled: false, seconds: 20 });
   updateOpenAIResponseHeaderTimeoutSettings.mockReset().mockImplementation(async (payload) => payload);
+  getOpenAIWebSocketIngressSettings.mockReset().mockResolvedValue({ mode: 'auto', enabled: true });
+  updateOpenAIWebSocketIngressSettings.mockReset().mockImplementation(async (payload) => ({ ...payload, enabled: payload.mode !== 'disabled' }));
   getAccountPerformanceSettings.mockReset().mockResolvedValue({ window_minutes: 60 });
 });
 
@@ -49,6 +51,8 @@ const {
   getStreamTimeoutSettings,
   getOpenAIResponseHeaderTimeoutSettings,
   updateOpenAIResponseHeaderTimeoutSettings,
+  getOpenAIWebSocketIngressSettings,
+  updateOpenAIWebSocketIngressSettings,
   getAccountPerformanceSettings,
   updateAccountPerformanceSettings,
   getRectifierSettings,
@@ -91,6 +95,8 @@ const {
   getStreamTimeoutSettings: vi.fn(),
   getOpenAIResponseHeaderTimeoutSettings: vi.fn(),
   updateOpenAIResponseHeaderTimeoutSettings: vi.fn(),
+  getOpenAIWebSocketIngressSettings: vi.fn(),
+  updateOpenAIWebSocketIngressSettings: vi.fn(),
   getAccountPerformanceSettings: vi.fn(),
   updateAccountPerformanceSettings: vi.fn().mockImplementation(async (payload) => payload),
   getRectifierSettings: vi.fn(),
@@ -140,6 +146,8 @@ vi.mock("@/api", () => ({
       getStreamTimeoutSettings,
       getOpenAIResponseHeaderTimeoutSettings,
       updateOpenAIResponseHeaderTimeoutSettings,
+      getOpenAIWebSocketIngressSettings,
+      updateOpenAIWebSocketIngressSettings,
       getAccountPerformanceSettings,
       updateAccountPerformanceSettings,
       getRectifierSettings,
@@ -1241,8 +1249,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await tabBadge("gateway").trigger("click");
     await flushPromises();
 
-    // Each of the seven gateway notices occupies its own place in tab flow.
-    for (let remaining = 6; remaining > 0; remaining--) {
+    // Each of the eight gateway notices occupies its own place in tab flow.
+    for (let remaining = 7; remaining > 0; remaining--) {
       expect(tabBadge("gateway").exists()).toBe(true);
       await tabBadge("gateway").trigger("click");
       await flushPromises();
@@ -2099,6 +2107,44 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get('[data-testid="openai-header-timeout-save"]').trigger('click');
     await flushPromises();
     expect(updateOpenAIResponseHeaderTimeoutSettings).toHaveBeenLastCalledWith({ enabled: false, seconds: 61, image_group_ids: [], image_seconds: 180 });
+  });
+
+  it('loads and saves all OpenAI WebSocket ingress modes with read-back verification', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+
+    expect(wrapper.get('[data-testid="openai-ws-ingress-mode-auto"] input').element.checked).toBe(true);
+    for (const mode of ['disabled', 'enabled', 'auto'] as const) {
+      await wrapper.get(`[data-testid="openai-ws-ingress-mode-${mode}"] input`).setValue(true);
+      await wrapper.get('[data-testid="openai-ws-ingress-save"]').trigger('click');
+      await flushPromises();
+      expect(updateOpenAIWebSocketIngressSettings).toHaveBeenLastCalledWith({ mode });
+      expect(wrapper.get(`[data-testid="openai-ws-ingress-mode-${mode}"] input`).element.checked).toBe(true);
+    }
+  });
+
+  it('shares and persists the OpenAI WebSocket ingress announcement across tab and card', async () => {
+    const oldNotice = NEW_FEATURE_NOTICES.protocolFeatureSwitches;
+    const notice = NEW_FEATURE_NOTICES.openaiWebSocketIngress;
+    localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([oldNotice]));
+    const wrapper = mountView();
+    await flushPromises();
+    const badges = wrapper.findAllComponents(NewFeatureBadge).filter(b => b.props('noticeId') === notice);
+    expect(badges).toHaveLength(2);
+    expect(badges.every(b => b.find('[data-testid="new-feature-badge"]').exists())).toBe(true);
+    await badges[0].get('[data-testid="new-feature-badge"]').trigger('click');
+    await flushPromises();
+    expect(badges.every(b => !b.find('[data-testid="new-feature-badge"]').exists())).toBe(true);
+    wrapper.unmount();
+    const remounted = mountView();
+    await flushPromises();
+    expect(remounted.findAllComponents(NewFeatureBadge).filter(b => b.props('noticeId') === notice)
+      .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'))).toHaveLength(0);
+    const dismissed = JSON.parse(localStorage.getItem('sub2api:new-feature-notices:v1:41') ?? '[]');
+    expect(dismissed).toEqual(expect.arrayContaining([oldNotice, notice]));
+    expect(dismissed).not.toContain('future-openai-websocket-ingress-C');
+    remounted.unmount();
   });
 
   it("keeps the edited timeout after a save error and allows retry", async () => {

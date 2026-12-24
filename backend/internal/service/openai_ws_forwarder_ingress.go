@@ -693,6 +693,19 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	ingressReader.setWaitFrameMode(false)
 	forceHTTPBridge := account.Platform == PlatformGrok ||
 		(s.pluginManager != nil && s.pluginManager.ShouldRouteOpenAIOAuth(account))
+	fallbackHTTPBridgeReason := ""
+	// The adaptive bridge serves accounts whose transport decision is a
+	// legitimate HTTP fallback. account_concurrency_invalid is a fail-safe
+	// rejection of a misconfigured account, not a transport choice: never
+	// bridge it, so the ws_v2 requirement below still rejects the request
+	// before any generation happens.
+	if s.IsOpenAIWSAdaptiveIngressActive(ctx) &&
+		wsDecision.Reason != "account_concurrency_invalid" &&
+		(wsDecision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 || s.isOpenAIWSIngressHandshakeCooling(account.ID)) &&
+		s.CanBridgeOpenAIWSIngressViaHTTP(account, gjson.GetBytes(firstClientMessage, "model").String()) {
+		forceHTTPBridge = true
+		fallbackHTTPBridgeReason = "adaptive_account_http_bridge"
+	}
 
 	// Resolve exactly once before dispatching passthrough/native/bridge. Legacy
 	// forced bridges retain precedence; shadow never changes the active path.
@@ -772,18 +785,24 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			// AfterTurn，从而覆盖 turn 级利润复核、定价冻结和并发槽位释放。
 			// Passthrough additionally lets the waiting turn consume its own
 			// response.cancel/overlap frames through the same reader.
-			hooks = s.wrapSmartProtocolHooks(ctx, account, smartSession, hooks)
+			passthroughHooks := s.wrapSmartProtocolHooks(ctx, account, smartSession, hooks)
 			ingressReader.setWaitFrameMode(true)
-			return s.proxyResponsesWebSocketV2Passthrough(
+			passthroughErr := s.proxyResponsesWebSocketV2Passthrough(
 				ctx,
 				c,
 				clientConn,
 				account,
 				token,
 				firstClientMessage,
-				hooks,
+				passthroughHooks,
 				wsDecision,
 			)
+			if !errors.Is(passthroughErr, errOpenAIWSIngressFallbackToHTTPBridge) {
+				return passthroughErr
+			}
+			ingressReader.setWaitFrameMode(false)
+			forceHTTPBridge = true
+			fallbackHTTPBridgeReason = "ws_passthrough_handshake_http_bridge"
 		case OpenAIWSIngressModeHTTPBridge:
 			forceHTTPBridge = true
 			if smartSession != nil {
@@ -1418,19 +1437,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 	}
 
-	if useHTTPBridge {
-		bridgeReason := "payload_threshold_http_bridge"
-		switch {
-		case account.Platform == PlatformGrok:
-			bridgeReason = "platform_http_bridge"
-		case s.pluginManager != nil && s.pluginManager.ShouldRouteOpenAIOAuth(account):
-			bridgeReason = "plugin_http_bridge"
-		case ingressMode == OpenAIWSIngressModeHTTPBridge:
-			bridgeReason = "account_mode_http_bridge"
-		case smartStateful:
-			bridgeReason = smartSession.Decision.Reason
-		case forceHTTPBridge:
-			bridgeReason = "passthrough_payload_http_bridge"
+	runHTTPBridge := func(bridgeReason string, skipInitialBeforeTurn bool) error {
+		if s.wsNodeOwnerEnabled() {
+			return wsNodeOwnerRejection()
 		}
 		ctx = withOpenAITransportRoute(ctx, "websocket", "http_bridge", bridgeReason, "")
 		bridgeThreshold, bridgeThresholdSource := s.openAIWSHTTPBridgeThreshold(account)
@@ -1481,7 +1490,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					return err
 				}
 			}
-			if hooks != nil && hooks.BeforeTurn != nil {
+			if (turn != 1 || !skipInitialBeforeTurn) && hooks != nil && hooks.BeforeTurn != nil {
 				if err := hooks.BeforeTurn(turn); err != nil {
 					s.invalidateOpenAIWSTurnStateAfterAdmissionFailureForRequest(
 						ctx,
@@ -1903,6 +1912,25 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 	}
 
+	if useHTTPBridge {
+		bridgeReason := "payload_threshold_http_bridge"
+		switch {
+		case account.Platform == PlatformGrok:
+			bridgeReason = "platform_http_bridge"
+		case s.pluginManager != nil && s.pluginManager.ShouldRouteOpenAIOAuth(account):
+			bridgeReason = "plugin_http_bridge"
+		case ingressMode == OpenAIWSIngressModeHTTPBridge:
+			bridgeReason = "account_mode_http_bridge"
+		case smartStateful:
+			bridgeReason = smartSession.Decision.Reason
+		case fallbackHTTPBridgeReason != "":
+			bridgeReason = fallbackHTTPBridgeReason
+		case forceHTTPBridge:
+			bridgeReason = "passthrough_payload_http_bridge"
+		}
+		return runHTTPBridge(bridgeReason, false)
+	}
+
 	firstRoutingFields := gjson.GetManyBytes(firstPayload.payloadRaw, "model", "service_tier")
 	wsHeaders, _, buildHdrErr := s.buildOpenAIWSHeaders(
 		ctx,
@@ -2120,6 +2148,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				failure.openaiWSExplicitAccountRejection = explicit
 				return nil, failure
 			}
+			if turn == 1 && errors.As(acquireErr, &dialErr) && dialErr != nil {
+				if _, canFallback := s.canFallbackOpenAIWSIngressHandshakeToHTTP(ctx, account, ingressSessionOriginalModel, firstPayload.previousResponseID, false, smartStrict, dialErr); canFallback {
+					s.markOpenAIWSIngressHandshakeCooldown(account.ID, dialErr.StatusCode)
+				}
+			}
 			if errors.Is(acquireErr, errOpenAIWSPreferredConnUnavailable) {
 				return nil, NewOpenAIWSClientCloseError(
 					coderws.StatusPolicyViolation,
@@ -2137,6 +2170,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			return nil, acquireErr
 		}
 		connID := strings.TrimSpace(lease.ConnID())
+		if turn == 1 {
+			s.clearOpenAIWSIngressHandshakeCooldown(account.ID)
+		}
 		if handshakeTurnState := strings.TrimSpace(lease.HandshakeHeader(openAIWSTurnStateHeader)); handshakeTurnState != "" {
 			turnState = handshakeTurnState
 			if stateStore != nil && sessionHash != "" {
@@ -3219,6 +3255,22 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if sessionLease == nil {
 			acquiredLease, acquireErr := acquireTurnLease(turn, preferredConnID, forcePreferredConn, turnRetry > 0)
 			if acquireErr != nil {
+				if turn == 1 {
+					if _, canFallback := s.canFallbackOpenAIWSIngressHandshakeToHTTP(
+						priorityLatencyCtx,
+						account,
+						ingressSessionOriginalModel,
+						currentPreviousResponseID,
+						ownerProtected,
+						smartStrict,
+						acquireErr,
+					); canFallback {
+						ctx = priorityLatencyCtx
+						inheritCreateTools = true
+						turnState = strings.TrimSpace(c.GetHeader(openAIWSTurnStateHeader))
+						return runHTTPBridge("ws_handshake_fallback_http_bridge", true)
+					}
+				}
 				if ownerProtected && currentPreviousResponseID != "" {
 					return wsNodeOwnerRejection()
 				}
