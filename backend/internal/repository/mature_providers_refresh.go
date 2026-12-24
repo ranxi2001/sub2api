@@ -13,7 +13,9 @@ func (r *channelRepository) ClaimMatureProviderRefresh(parent context.Context) (
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
 	var id, revision int64
-	err := r.db.QueryRowContext(ctx, `WITH due AS (SELECT id FROM mature_providers WHERE refresh_interval_seconds>0 AND credential_cipher<>'' AND next_refresh_at<=NOW() ORDER BY next_refresh_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
+	// key_probe providers hold no credential by design; their refresh is a
+	// local derivation, so they are claimable on the same schedule.
+	err := r.db.QueryRowContext(ctx, `WITH due AS (SELECT id FROM mature_providers WHERE refresh_interval_seconds>0 AND (credential_cipher<>'' OR auth_mode='key_probe') AND next_refresh_at<=NOW() ORDER BY next_refresh_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
  UPDATE mature_providers p SET next_refresh_at=NOW()+make_interval(secs=>p.refresh_interval_seconds) FROM due WHERE p.id=due.id RETURNING p.id,p.revision`).Scan(&id, &revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, nil

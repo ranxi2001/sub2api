@@ -41,11 +41,13 @@ export async function readProfitOperations( params: OperationsQuery, signal?: Ab
 }
 export interface ProfitProvider extends Pick<MatureProvider, 'site_type' | 'status' | 'observed_at' | 'revision'> {
   cost_mode?: 'estimate' | 'wallet'
+  auth_mode?: 'token' | 'password' | 'key_probe'
+  balance_source?: 'key_probe' | 'console' | ''
   provider_id: number
   provider_name: string
   channel_id: number | null
   channel_name: string | null
-  metrics: Pick<ProviderMetrics, 'today_spend' | 'total_spend' | 'currency'>
+  metrics: Pick<ProviderMetrics, 'balance' | 'today_spend' | 'total_spend' | 'currency'>
 }
 export interface ProfitProviderPage { items: ProfitProvider[]; total: number; page: number; page_size: number }
 export async function listProfitProviders(page: number, signal?: AbortSignal) {

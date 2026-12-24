@@ -23,6 +23,17 @@ var (
 	ErrMatureProviderKeyPending = infraerrors.Conflict("PROVIDER_KEY_CREATE_PENDING", "The previous key creation is pending or unconfirmed; inspect upstream keys before creating another")
 )
 
+// Mature provider login methods. Token and password authenticate against the
+// upstream console; key_probe never contacts the console — its balance is
+// derived from member accounts' billing-probe snapshots instead (see
+// mature_provider_key_probe.go). Only New-API upstreams expose a usable
+// console key, so Sub2API providers may use key_probe in place of a login.
+const (
+	MatureProviderAuthModeToken    = "token"
+	MatureProviderAuthModePassword = "password"
+	MatureProviderAuthModeKeyProbe = "key_probe"
+)
+
 type ProviderMetrics struct {
 	Balance       *float64 `json:"balance"`
 	TodaySpend    *float64 `json:"today_spend"`
@@ -119,7 +130,13 @@ func ValidateMatureProviderInput(in *MatureProviderInput) error {
 	if in.AuthMode == "" {
 		in.AuthMode = "token"
 	}
-	if in.AuthMode != "token" && in.AuthMode != "password" {
+	if in.AuthMode != "token" && in.AuthMode != "password" && in.AuthMode != MatureProviderAuthModeKeyProbe {
+		return ErrMatureProviderValidation
+	}
+	// key_probe derives its balance from Sub2API member accounts' probe
+	// snapshots; it is meaningless for New-API upstreams, whose group billing
+	// snapshots are not wallet balances.
+	if in.AuthMode == MatureProviderAuthModeKeyProbe && in.SiteType != "" && in.SiteType != "sub2api" {
 		return ErrMatureProviderValidation
 	}
 	in.Account, in.UserID = strings.TrimSpace(in.Account), strings.TrimSpace(in.UserID)

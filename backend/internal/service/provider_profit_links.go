@@ -18,19 +18,26 @@ var (
 // This projection deliberately excludes connection details, credentials and raw
 // observations. Null spend is unknown; it is not a zero or verified event cost.
 type ProviderProfitLink struct {
-	CostMode     string                `json:"cost_mode"`
-	ProviderID   int64                 `json:"provider_id"`
-	ProviderName string                `json:"provider_name"`
-	SiteType     string                `json:"site_type"`
-	ChannelID    int64                 `json:"channel_id"`
-	ChannelName  string                `json:"channel_name"`
-	Revision     int64                 `json:"revision"` // Link revision, not the provider refresh counter.
-	ObservedAt   *time.Time            `json:"observed_at"`
-	Status       string                `json:"status"`
-	Metrics      ProviderProfitMetrics `json:"metrics"`
+	CostMode     string `json:"cost_mode"`
+	ProviderID   int64  `json:"provider_id"`
+	ProviderName string `json:"provider_name"`
+	SiteType     string `json:"site_type"`
+	AuthMode     string `json:"auth_mode"`
+	// BalanceSource says where Metrics.Balance came from: "key_probe" when it
+	// was derived from member accounts' billing-probe snapshots, "console"
+	// when the provider's own console observation produced it, "" when no
+	// balance has been obtained at all.
+	BalanceSource string                `json:"balance_source"`
+	ChannelID     int64                 `json:"channel_id"`
+	ChannelName   string                `json:"channel_name"`
+	Revision      int64                 `json:"revision"` // Link revision, not the provider refresh counter.
+	ObservedAt    *time.Time            `json:"observed_at"`
+	Status        string                `json:"status"`
+	Metrics       ProviderProfitMetrics `json:"metrics"`
 }
 
 type ProviderProfitMetrics struct {
+	Balance    *float64 `json:"balance"`
 	TodaySpend *float64 `json:"today_spend"`
 	TotalSpend *float64 `json:"total_spend"`
 	Currency   string   `json:"currency"`
