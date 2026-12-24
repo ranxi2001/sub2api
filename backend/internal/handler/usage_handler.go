@@ -815,7 +815,7 @@ func (h *UsageHandler) DashboardAPIKeysUsage(c *gin.Context) {
 		return
 	}
 
-	validAPIKeyIDs, err := h.apiKeyService.VerifyOwnership(c.Request.Context(), subject.UserID, req.APIKeyIDs)
+	validAPIKeyIDs, quotas, err := h.apiKeyService.OwnedUsageKeys(c.Request.Context(), subject.UserID, req.APIKeyIDs)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -832,7 +832,7 @@ func (h *UsageHandler) DashboardAPIKeysUsage(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, gin.H{"stats": stats})
+	response.Success(c, gin.H{"stats": stats, "quotas": quotas})
 }
 
 // GetMyAPIKeyDailyUsage handles getting daily usage details for the current user's API key.

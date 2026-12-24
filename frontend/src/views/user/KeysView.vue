@@ -1405,7 +1405,7 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 	import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 	import type { ApiKey, ApiKeyConcurrencySnapshot, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'
 import type { Column } from '@/components/common/types'
-import type { BatchApiKeyUsageStats } from '@/api/usage'
+import type { BatchApiKeyUsageStats, BatchApiKeysUsageResponse } from '@/api/usage'
 import { formatDateTime, formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -1614,16 +1614,19 @@ const concurrencyRows = computed(() => {
     }]
   }))
 })
-let concurrencyTimer: ReturnType<typeof setTimeout> | null = null
+let statsTimer: ReturnType<typeof setInterval> | null = null
+let usageController: AbortController | null = null
 let concurrencyController: AbortController | null = null
 let concurrencyGeneration = 0
 let concurrencyPageReady = false
 let disposed = false
 
-const stopConcurrencyRefresh = () => {
+const stopStatsRefresh = () => {
   concurrencyGeneration++
-  if (concurrencyTimer) clearTimeout(concurrencyTimer)
-  concurrencyTimer = null
+  if (statsTimer) clearInterval(statsTimer)
+  statsTimer = null
+  usageController?.abort()
+  usageController = null
   concurrencyController?.abort()
   concurrencyState.value = {
     ...concurrencyState.value,
@@ -1665,14 +1668,25 @@ const refreshConcurrency = async () => {
     concurrencyController = null
     if (!disposed && !document.hidden && concurrencyPageReady) {
       if (generation !== concurrencyGeneration) void refreshConcurrency()
-      else concurrencyTimer = setTimeout(refreshConcurrency, 5000)
     }
   }
 }
 
-const handleConcurrencyVisibility = () => {
-  stopConcurrencyRefresh()
-  if (!document.hidden) void refreshConcurrency()
+// Both requests start on the same tick. Slow responses only delay their own stream.
+const startStatsRefresh = (initial = false) => {
+  if (disposed || document.hidden || !concurrencyPageReady || statsTimer) return
+  const tick = (silent: boolean) => {
+    if (disposed || document.hidden || !concurrencyPageReady) return
+    void refreshConcurrency()
+    void loadUsageStats(silent)
+  }
+  tick(!initial)
+  statsTimer = setInterval(() => tick(true), 5000)
+}
+
+const handleStatsVisibility = () => {
+  stopStatsRefresh()
+  if (!document.hidden) startStatsRefresh()
 }
 
 const pagination = ref({
@@ -1924,7 +1938,7 @@ const isAbortError = (error: unknown) => {
 
 const loadApiKeys = async () => {
   concurrencyPageReady = false
-  stopConcurrencyRefresh()
+  stopStatsRefresh()
   abortController?.abort()
   const controller = new AbortController()
   abortController = controller
@@ -1971,9 +1985,7 @@ const loadApiKeys = async () => {
     pagination.value.pages = response.pages
 
     usageLoading.value = response.items.length > 0
-    if (response.items.length > 0) {
-      void loadUsageStats(response.items.map((k) => k.id), controller, range)
-    }
+    concurrencyPageReady = true
 
   } catch (error) {
     if (signal.aborted || isAbortError(error)) {
@@ -1985,30 +1997,60 @@ const loadApiKeys = async () => {
   } finally {
     if (abortController === controller) {
       loading.value = false
-      concurrencyPageReady = true
-      void refreshConcurrency()
+      startStatsRefresh(true)
     }
   }
 }
 
-const loadUsageStats = async (
-  keyIds: number[],
-  controller: AbortController,
-  range: { start_date: string; end_date: string; timezone: string }
-) => {
+const loadUsageStats = async (silent: boolean) => {
+  if (usageController || !apiKeys.value.length) return
+  const controller = new AbortController()
+  usageController = controller
   const { signal } = controller
+  const ids = apiKeys.value.map(key => key.id)
+  // A tab can remain open across local midnight. Leave explicit ranges alone.
+  const today = new Date()
+  if (usagePreset.value === '30days' && usageEndDate.value !== formatDateLocalInput(today)) {
+    usageEndDate.value = formatDateLocalInput(today)
+    today.setDate(today.getDate() - 29)
+    usageStartDate.value = formatDateLocalInput(today)
+  }
+  const range = {
+    start_date: usageStartDate.value,
+    end_date: usageEndDate.value,
+    timezone: getBrowserTimeZone()
+  }
   try {
-    const response = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal, ...range })
-    if (signal.aborted || abortController !== controller || disposed) return
-    usageStats.value = response.stats
+    const stats: BatchApiKeysUsageResponse['stats'] = {}
+    const quotas: NonNullable<BatchApiKeysUsageResponse['quotas']> = {}
+    for (let offset = 0; offset < ids.length; offset += 100) {
+      const response = await usageAPI.getDashboardApiKeysUsage(ids.slice(offset, offset + 100), { signal, ...range })
+      if (signal.aborted || disposed) return
+      Object.assign(stats, response.stats)
+      Object.assign(quotas, response.quotas)
+    }
+    usageStats.value = stats
+    usageFailed.value = false
+    for (const key of apiKeys.value) {
+      const quota = quotas[key.id]
+      if (!quota) continue
+      // Keep row identity, ordering, selection and unsaved form fields intact.
+      key.quota = quota.quota
+      key.quota_used = quota.quota_used
+      key.rate_limit_1d = quota.rate_limit_1d
+      key.usage_1d = quota.usage_1d
+      key.status = quota.status
+    }
   } catch (error) {
-    if (signal.aborted || abortController !== controller || disposed) return
-    if (!isAbortError(error)) {
+    if (!silent && !signal.aborted && !disposed && !isAbortError(error)) {
       usageFailed.value = true
       appStore.showError(t('keys.failedToLoadUsage'))
     }
   } finally {
-    if (!signal.aborted && abortController === controller && !disposed) usageLoading.value = false
+    if (usageController === controller) {
+      usageController = null
+      usageLoading.value = false
+    }
   }
 }
 
@@ -2129,6 +2171,7 @@ const editKey = (key: ApiKey) => {
 }
 
 const applyUpdatedKey = (key: ApiKey) => {
+  usageController?.abort()
   // Preserve unsaved name/group edits in the main key form.
   if (selectedKey.value?.id === key.id) selectedKey.value = key
   const index = apiKeys.value.findIndex(item => item.id === key.id)
@@ -2402,6 +2445,7 @@ const resetQuotaUsed = async () => {
   try {
     const updatedKey = await keysAPI.update(key.id, { reset_quota: true })
     appStore.showSuccess(t('keys.quotaResetSuccess'))
+    usageController?.abort()
     key.quota_used = updatedKey.quota_used
     if (key.status !== updatedKey.status) {
       key.status = updatedKey.status
@@ -2567,22 +2611,24 @@ onMounted(() => {
   loadGroupPricing()
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
-  document.addEventListener('visibilitychange', handleConcurrencyVisibility)
+  document.addEventListener('visibilitychange', handleStatsVisibility)
   resetTimer = setInterval(() => {
     const previousDay = beijingDay(now.value)
     now.value = new Date()
     if (previousDay !== beijingDay(now.value) && apiKeys.value.some(key => key.rate_limit_1d > 0)) {
       showResetDailyDialog.value = false
-      void loadApiKeys()
+      usageController?.abort()
+      usageController = null
+      if (!document.hidden && concurrencyPageReady) void loadUsageStats(true)
     }
   }, 1000)
 })
 
 onUnmounted(() => {
   disposed = true
-  stopConcurrencyRefresh()
+  stopStatsRefresh()
   abortController?.abort()
-  document.removeEventListener('visibilitychange', handleConcurrencyVisibility)
+  document.removeEventListener('visibilitychange', handleStatsVisibility)
   document.removeEventListener('click', closeGroupSelector)
   if (resetTimer) clearInterval(resetTimer)
 })

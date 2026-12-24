@@ -830,6 +830,36 @@ func (s *APIKeyService) GetAPIKeyQueueStatsBatch(ctx context.Context, apiKeyIDs 
 	return s.concurrencyService.GetAPIKeyQueueStatsBatch(ctx, apiKeyIDs)
 }
 
+// APIKeyQuotaSnapshot contains only the live fields needed by the key list.
+type APIKeyQuotaSnapshot struct {
+	Quota       float64 `json:"quota"`
+	QuotaUsed   float64 `json:"quota_used"`
+	RateLimit1d float64 `json:"rate_limit_1d"`
+	Usage1d     float64 `json:"usage_1d"`
+	Status      string  `json:"status"`
+}
+
+// OwnedUsageKeys combines the ownership check and counter read in one query.
+// Repositories without snapshots still have to verify ownership.
+func (s *APIKeyService) OwnedUsageKeys(ctx context.Context, userID int64, ids []int64) ([]int64, map[int64]APIKeyQuotaSnapshot, error) {
+	reader, ok := s.apiKeyRepo.(interface {
+		OwnedQuotaSnapshots(context.Context, int64, []int64) (map[int64]APIKeyQuotaSnapshot, error)
+	})
+	if !ok {
+		owned, err := s.VerifyOwnership(ctx, userID, ids)
+		return owned, nil, err
+	}
+	quotas, err := reader.OwnedQuotaSnapshots(ctx, userID, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	owned := make([]int64, 0, len(quotas))
+	for id := range quotas {
+		owned = append(owned, id)
+	}
+	return owned, quotas, nil
+}
+
 func (s *APIKeyService) VerifyOwnership(ctx context.Context, userID int64, apiKeyIDs []int64) ([]int64, error) {
 	if len(apiKeyIDs) == 0 {
 		return []int64{}, nil

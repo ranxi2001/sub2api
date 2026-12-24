@@ -760,6 +760,22 @@ func latestUsageLogIPsQuery(apiKeyIDs []int64, dialectName string) (string, []an
 		WHERE rn = 1`, strings.Join(placeholders, ", ")), args
 }
 
+func (r *apiKeyRepository) OwnedQuotaSnapshots(ctx context.Context, userID int64, ids []int64) (map[int64]service.APIKeyQuotaSnapshot, error) {
+	rows, err := r.client.APIKey.Query().
+		Where(apikey.UserIDEQ(userID), apikey.IDIn(ids...), apikey.DeletedAtIsNil()).
+		Select(apikey.FieldID, apikey.FieldQuota, apikey.FieldQuotaUsed, apikey.FieldRateLimit1d, apikey.FieldUsage1d, apikey.FieldWindow1dStart, apikey.FieldStatus).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[int64]service.APIKeyQuotaSnapshot, len(rows))
+	for _, k := range rows {
+		key := service.APIKey{Usage1d: k.Usage1d, Window1dStart: k.Window1dStart}
+		result[k.ID] = service.APIKeyQuotaSnapshot{Quota: k.Quota, QuotaUsed: k.QuotaUsed, RateLimit1d: k.RateLimit1d, Usage1d: key.EffectiveUsage1d(), Status: k.Status}
+	}
+	return result, nil
+}
+
 func (r *apiKeyRepository) VerifyOwnership(ctx context.Context, userID int64, apiKeyIDs []int64) ([]int64, error) {
 	if len(apiKeyIDs) == 0 {
 		return []int64{}, nil

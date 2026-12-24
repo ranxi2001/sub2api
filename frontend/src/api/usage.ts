@@ -5,6 +5,7 @@
 
 import { apiClient } from './client'
 import type {
+  ApiKey,
   UsageLog,
   UsageQueryParams,
   UsageStatsResponse,
@@ -339,6 +340,7 @@ export interface BatchApiKeyUsageStats {
 
 export interface BatchApiKeysUsageResponse {
   stats: Record<string, BatchApiKeyUsageStats>
+  quotas?: Record<string, Pick<ApiKey, 'quota' | 'quota_used' | 'rate_limit_1d' | 'usage_1d' | 'status'>>
 }
 
 /**

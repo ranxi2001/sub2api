@@ -48,3 +48,29 @@ func TestAPIKeyUpdateDailyResetIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIKeyOwnedQuotaSnapshots(t *testing.T) {
+	repo, client := newAPIKeyRepoSQLite(t)
+	ctx := context.Background()
+	user := mustCreateAPIKeyRepoUser(t, ctx, client, "snapshot@test.invalid")
+	key := &service.APIKey{UserID: user.ID, Key: "sk-test-owned-quota", Name: "daily", Status: service.StatusActive, Quota: 100, QuotaUsed: 21, RateLimit1d: 10}
+	require.NoError(t, repo.Create(ctx, key))
+	now := time.Now()
+	key.Usage1d, key.Window1dStart = 8, &now
+	require.NoError(t, repo.Update(ctx, key, service.APIKeyUpdateFields{DailyQuotaUsage: true}))
+	ids := []int64{key.ID, key.ID + 1}
+	got, err := repo.OwnedQuotaSnapshots(ctx, user.ID, ids)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, service.APIKeyQuotaSnapshot{Quota: 100, QuotaUsed: 21, RateLimit1d: 10, Usage1d: 8, Status: service.StatusActive}, got[key.ID])
+	other, err := repo.OwnedQuotaSnapshots(ctx, user.ID+1, ids)
+	require.NoError(t, err)
+	require.Empty(t, other)
+	yesterday := now.Add(-24 * time.Hour)
+	key.Window1dStart = &yesterday
+	require.NoError(t, repo.Update(ctx, key, service.APIKeyUpdateFields{DailyQuotaUsage: true}))
+	got, err = repo.OwnedQuotaSnapshots(ctx, user.ID, ids)
+	require.NoError(t, err)
+	require.Zero(t, got[key.ID].Usage1d)
+	require.Equal(t, 21.0, got[key.ID].QuotaUsed)
+}
