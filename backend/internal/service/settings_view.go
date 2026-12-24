@@ -56,6 +56,7 @@ type SystemSettings struct {
 	TurnstileSiteKey                       string
 	TurnstileSecretKey                     string
 	TurnstileSecretKeyConfigured           bool
+	TurnstileLoginExemptThreshold          float64 // 登录 Turnstile 累计充值豁免阈值（0=关闭豁免）
 	TencentCaptchaEnabled                  bool
 	TencentCaptchaAppID                    string
 	TencentCaptchaAppSecretKey             string

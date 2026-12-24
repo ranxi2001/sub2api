@@ -373,7 +373,9 @@ export default {
         siteKeyHint: 'Get this from your Cloudflare Dashboard',
         cloudflareDashboard: 'Cloudflare Dashboard',
         secretKeyHint: 'Server-side verification key (keep this secret)',
-        secretKeyConfiguredHint: 'Secret key configured. Leave empty to keep the current value.'
+        secretKeyConfiguredHint: 'Secret key configured. Leave empty to keep the current value.',
+        loginExemptThreshold: 'Login Recharge Exemption Threshold',
+        loginExemptThresholdHint: 'Accounts whose lifetime recharge exceeds this amount skip Turnstile verification at login (so users whose networks cannot load the Cloudflare challenge are not locked out). Set to 0 to disable the exemption.'
       },
       captcha: {
         title: 'CAPTCHA',

@@ -178,6 +178,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		TurnstileEnabled:                                       settings.TurnstileEnabled,
 		TurnstileSiteKey:                                       settings.TurnstileSiteKey,
 		TurnstileSecretKeyConfigured:                           settings.TurnstileSecretKeyConfigured,
+		TurnstileLoginExemptThreshold:                          settings.TurnstileLoginExemptThreshold,
 		TencentCaptchaEnabled:                                  settings.TencentCaptchaEnabled,
 		TencentCaptchaAppID:                                    settings.TencentCaptchaAppID,
 		TencentCaptchaAppSecretKeyConfigured:                   settings.TencentCaptchaAppSecretKeyConfigured,

@@ -303,6 +303,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	if settings.TurnstileSecretKey != "" {
 		updates[SettingKeyTurnstileSecretKey] = settings.TurnstileSecretKey
 	}
+	updates[SettingKeyTurnstileLoginExemptThreshold] = strconv.FormatFloat(settings.TurnstileLoginExemptThreshold, 'f', -1, 64)
 
 	updates[SettingKeyTencentCaptchaEnabled] = strconv.FormatBool(settings.TencentCaptchaEnabled)
 	updates[SettingKeyTencentCaptchaAppID] = settings.TencentCaptchaAppID

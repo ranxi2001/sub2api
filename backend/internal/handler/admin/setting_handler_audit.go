@@ -145,6 +145,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.TurnstileSiteKey != after.TurnstileSiteKey {
 		changed = append(changed, "turnstile_site_key")
 	}
+	if before.TurnstileLoginExemptThreshold != after.TurnstileLoginExemptThreshold {
+		changed = append(changed, "turnstile_login_exempt_threshold")
+	}
 	if req.TurnstileSecretKey != "" {
 		changed = append(changed, "turnstile_secret_key")
 	}

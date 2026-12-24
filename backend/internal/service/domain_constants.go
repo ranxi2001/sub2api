@@ -298,6 +298,9 @@ const (
 	SettingKeyTurnstileEnabled   = "turnstile_enabled"    // 是否启用 Turnstile 验证
 	SettingKeyTurnstileSiteKey   = "turnstile_site_key"   // Turnstile Site Key
 	SettingKeyTurnstileSecretKey = "turnstile_secret_key" // Turnstile Secret Key
+	// SettingKeyTurnstileLoginExemptThreshold 登录 Turnstile 累计充值豁免阈值（金额，站内余额口径）：
+	// 累计充值（users.total_recharged）严格大于该值的账号登录时免 Turnstile 校验；0 表示关闭豁免。
+	SettingKeyTurnstileLoginExemptThreshold = "turnstile_login_exempt_threshold"
 
 	// 腾讯天御验证码设置
 	SettingKeyTencentCaptchaEnabled        = "tencent_captcha_enabled"

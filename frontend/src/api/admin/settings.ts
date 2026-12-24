@@ -564,6 +564,7 @@ export interface SystemSettings {
   turnstile_enabled: boolean;
   turnstile_site_key: string;
   turnstile_secret_key_configured: boolean;
+  turnstile_login_exempt_threshold: number;
   tencent_captcha_enabled: boolean;
   tencent_captcha_app_id: string;
   tencent_captcha_app_secret_key_configured: boolean;
@@ -992,6 +993,7 @@ export interface UpdateSettingsRequest {
   turnstile_enabled?: boolean;
   turnstile_site_key?: string;
   turnstile_secret_key?: string;
+  turnstile_login_exempt_threshold?: number;
   tencent_captcha_enabled?: boolean;
   tencent_captcha_app_id?: string;
   tencent_captcha_app_secret_key?: string;

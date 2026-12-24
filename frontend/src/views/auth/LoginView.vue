@@ -100,7 +100,7 @@
         <!-- Submit Button -->
         <button
           type="submit"
-          :disabled="authActionDisabled || (turnstileEnabled && !turnstileToken)"
+          :disabled="authActionDisabled"
           class="btn btn-primary w-full"
         >
           <svg
@@ -561,11 +561,8 @@ function validateForm(): boolean {
     isValid = false
   }
 
-  // Turnstile validation
-  if (turnstileEnabled.value && !turnstileToken.value) {
-    errors.turnstile = t('auth.completeVerification')
-    isValid = false
-  }
+  // Turnstile 不再前端硬拦截：组件加载失败/未完成时也允许提交（token 有则带、无则空），
+  // 由后端裁决——累计充值达标账号可豁免，未达标时后端返回校验失败并沿用现有错误提示。
 
   return isValid
 }
