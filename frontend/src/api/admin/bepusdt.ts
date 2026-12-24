@@ -19,7 +19,7 @@ export interface CryptoRate {
 export interface CryptoRatePolicy {
   crypto: string
   fiat: string
-  source: 'coingecko' | 'binance_c2c' | 'manual'
+  source: 'coingecko' | 'binance_c2c' | 'c2c_dual' | 'manual'
   adjustment: string
   fixed_rate: string
   trade_type: string

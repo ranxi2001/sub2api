@@ -11,12 +11,12 @@
         <div><label :for="`${idPrefix}crypto-rate-fiat`" class="input-label">{{ t(`${prefix}.fiat`) }}</label><select :id="`${idPrefix}crypto-rate-fiat`" v-model="form.fiat" class="input" :disabled="busy"><option v-for="fiat in fiats" :key="fiat">{{ fiat }}</option></select></div>
       </div>
       <div>
-        <label :for="`${idPrefix}crypto-rate-source`" class="input-label">{{ t(`${prefix}.rateChannel`) }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateBinance" :user-id="userId" /></label>
+        <label :for="`${idPrefix}crypto-rate-source`" class="input-label">{{ t(`${prefix}.rateChannel`) }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateBinance" :user-id="userId" /> <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.cryptoRateC2CDual" :user-id="userId" /></label>
         <select :id="`${idPrefix}crypto-rate-source`" v-model="form.source" class="input" :disabled="busy">
-          <option value="coingecko">CoinGecko</option><option value="binance_c2c">{{ t(`${prefix}.binanceC2C`) }}</option><option value="manual">{{ t(`${prefix}.lockedRate`) }}</option>
+          <option value="coingecko">CoinGecko</option><option value="binance_c2c">{{ t(`${prefix}.binanceC2C`) }}</option><option value="c2c_dual">{{ t(`${prefix}.c2cDual`) }}</option><option value="manual">{{ t(`${prefix}.lockedRate`) }}</option>
         </select>
       </div>
-      <div v-if="form.source === 'binance_c2c'">
+      <div v-if="form.source === 'binance_c2c' || form.source === 'c2c_dual'">
         <label :for="`${idPrefix}crypto-rate-direction`" class="input-label">{{ t(`${prefix}.c2cDirection`) }}</label>
         <select :id="`${idPrefix}crypto-rate-direction`" v-model="form.trade_type" class="input" :disabled="busy"><option value="SELL">{{ t(`${prefix}.c2cSell`) }}</option><option value="BUY">{{ t(`${prefix}.c2cBuy`) }}</option></select>
         <p class="mt-1 text-xs text-gray-500">{{ t(`${prefix}.c2cHint`) }}</p>
@@ -68,9 +68,9 @@ const valid = computed(() => {
   const n = Number(value)
   return /^[+-]?\d+(\.\d{1,8})?$/.test(value) && Number.isFinite(n) && Math.abs(n) <= 1e9 && (form.source !== 'manual' || n > 0)
 })
-function sourceLabel(source: string) { return source === 'manual' ? t(`${prefix}.lockedRate`) : source === 'binance_c2c' ? t(`${prefix}.binanceC2C`) : 'CoinGecko' }
+function sourceLabel(source: string) { return source === 'manual' ? t(`${prefix}.lockedRate`) : source === 'c2c_dual' ? t(`${prefix}.c2cDual`) : source === 'binance_c2c' ? t(`${prefix}.binanceC2C`) : 'CoinGecko' }
 function save() {
   if (!valid.value || props.busy) return
-  emit('save', { ...form, fixed_rate: form.source === 'manual' ? String(form.fixed_rate) : '', adjustment: form.source === 'manual' ? '0' : String(form.adjustment), trade_type: form.source === 'binance_c2c' ? form.trade_type : '' })
+  emit('save', { ...form, fixed_rate: form.source === 'manual' ? String(form.fixed_rate) : '', adjustment: form.source === 'manual' ? '0' : String(form.adjustment), trade_type: form.source === 'binance_c2c' || form.source === 'c2c_dual' ? form.trade_type : '' })
 }
 </script>

@@ -4,6 +4,7 @@ package bepusdt
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -180,4 +181,75 @@ func TestBEpusdtRatePolicyRejectsInvalidConfigAndPreservesLegacy(t *testing.T) {
 	n, err = model.GetOrderRate("USDT", "CNY", "")
 	require.NoError(t, err)
 	require.Equal(t, "6.65", n.String())
+}
+
+func TestBEpusdtRatePolicyC2CDual(t *testing.T) {
+	cleanup, err := InitializeForTest(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+	ctx := context.Background()
+	require.NoError(t, SaveRate(ctx, "CNY", "USDT", "7.1"))
+	p := model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: model.RateSourceC2CDual, TradeType: "SELL", Adjustment: "-0.05", FixedRate: "99"}
+	require.Error(t, model.SaveRatePolicy(ctx, model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: model.RateSourceC2CDual, TradeType: "HOLD"}))
+	require.NoError(t, model.SaveRatePolicy(ctx, p))
+	saved, configured, err := model.LoadRatePolicy(ctx, "USDT", "CNY")
+	require.NoError(t, err)
+	require.True(t, configured)
+	require.Empty(t, saved.FixedRate)
+
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	mode := "success"
+	http.DefaultTransport = rateRoundTrip(func(r *http.Request) (*http.Response, error) {
+		status := http.StatusOK
+		body := ""
+		switch r.URL.Host {
+		case "api.coingecko.com":
+			body = `{"tether":{"cny":7.3}}`
+		case "www.okx.com":
+			require.Equal(t, http.MethodGet, r.Method)
+			require.Equal(t, "cny", r.URL.Query().Get("quoteCurrency"))
+			require.Equal(t, "usdt", r.URL.Query().Get("baseCurrency"))
+			if mode == "okx-fail" || mode == "both-fail" {
+				status = http.StatusInternalServerError
+			}
+			body = `{"code":"0","data":{"buy":[{"price":"7.30"},{"price":"7.28"},{"price":"7.25"},{"price":"7.20"},{"price":"7.10"},{"price":"7.00"}],"sell":[]}}`
+		case "p2p.binance.com":
+			require.Equal(t, http.MethodPost, r.Method)
+			if mode == "binance-fail" || mode == "both-fail" {
+				status = http.StatusInternalServerError
+			}
+			body = `{"success":true,"code":"000000","data":[{"adv":{"price":"7.26","isTradable":true}},{"adv":{"price":"7.24","isTradable":true}},{"adv":{"price":"7.22","isTradable":true}},{"adv":{"price":"7.18","isTradable":true}}]}`
+		default:
+			return nil, errors.New("unexpected request host: " + r.URL.Host)
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})
+	require.NoError(t, model.SyncRateSources(ctx, true))
+	n, err := model.GetOrderRate("USDT", "CNY", "")
+	require.NoError(t, err)
+	require.Equal(t, "7.1867", n.String())
+
+	mode = "okx-fail"
+	require.NoError(t, model.SyncRateSources(ctx, true))
+	n, err = model.GetOrderRate("USDT", "CNY", "")
+	require.NoError(t, err)
+	require.Equal(t, "7.18", n.String())
+
+	mode = "binance-fail"
+	require.NoError(t, model.SyncRateSources(ctx, true))
+	n, err = model.GetOrderRate("USDT", "CNY", "")
+	require.NoError(t, err)
+	require.Equal(t, "7.1933", n.String())
+
+	mode = "both-fail"
+	var before int64
+	require.NoError(t, model.Db.Model(&model.Rate{}).Where("source = ?", "c2c_dual:SELL").Count(&before).Error)
+	require.Error(t, model.SyncRateSources(ctx, true))
+	var after int64
+	require.NoError(t, model.Db.Model(&model.Rate{}).Where("source = ?", "c2c_dual:SELL").Count(&after).Error)
+	require.Equal(t, before, after)
+	require.NoError(t, model.Db.Where("source = ?", "c2c_dual:SELL").Delete(&model.Rate{}).Error)
+	_, err = model.GetOrderRate("USDT", "CNY", "")
+	require.ErrorContains(t, err, "no quote")
 }

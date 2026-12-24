@@ -23,6 +23,7 @@ import (
 const (
 	RateSourceCoinGecko = "coingecko"
 	RateSourceBinance   = "binance_c2c"
+	RateSourceC2CDual   = "c2c_dual"
 	RateSourceManual    = "manual"
 	ratePolicyPrefix    = "rate_policy_"
 )
@@ -81,14 +82,14 @@ func normalizeRatePolicy(p RatePolicy) (RatePolicy, error) {
 		p.Adjustment = "0"
 	}
 	switch p.Source {
-	case RateSourceCoinGecko, RateSourceBinance:
+	case RateSourceCoinGecko, RateSourceBinance, RateSourceC2CDual:
 		n, err := validateRateDecimal(p.Adjustment, false)
 		if err != nil {
 			return p, err
 		}
 		p.Adjustment = n.String()
 		p.FixedRate = ""
-		if p.Source == RateSourceBinance {
+		if p.Source == RateSourceBinance || p.Source == RateSourceC2CDual {
 			if p.TradeType != "BUY" && p.TradeType != "SELL" {
 				return p, errors.New("Binance C2C direction must be BUY or SELL")
 			}
@@ -153,10 +154,162 @@ func SaveRatePolicy(ctx context.Context, policy RatePolicy) error {
 }
 
 func quoteSource(p RatePolicy) string {
-	if p.Source == RateSourceBinance {
+	if p.Source == RateSourceBinance || p.Source == RateSourceC2CDual {
 		return p.Source + ":" + p.TradeType
 	}
 	return RateSourceCoinGecko
+}
+
+func trimmedMeanC2C(prices []decimal.Decimal) (decimal.Decimal, error) {
+	valid := make([]decimal.Decimal, 0, len(prices))
+	for _, price := range prices {
+		if price.IsPositive() {
+			valid = append(valid, price)
+		}
+	}
+	if len(valid) == 0 {
+		return decimal.Zero, errors.New("C2C returned no valid prices")
+	}
+	sort.Slice(valid, func(i, j int) bool { return valid[i].GreaterThan(valid[j]) })
+	if len(valid) > 5 {
+		valid = valid[:5]
+	}
+	if len(valid) >= 3 {
+		valid = valid[1 : len(valid)-1]
+	}
+	total := decimal.Zero
+	for _, price := range valid {
+		total = total.Add(price)
+	}
+	average := total.Div(decimal.NewFromInt(int64(len(valid)))).Round(4)
+	if !average.IsPositive() {
+		return decimal.Zero, errors.New("C2C returned no positive average price")
+	}
+	return average, nil
+}
+
+func fetchOKXC2CBookRate(ctx context.Context, p RatePolicy) (string, error) {
+	side, book := "buy", "buy"
+	if p.TradeType == "BUY" {
+		side, book = "sell", "sell"
+	}
+	values := url.Values{
+		"quoteCurrency": {strings.ToLower(p.Fiat)}, "baseCurrency": {strings.ToLower(p.Crypto)}, "side": {side},
+		"paymentMethod": {"all"}, "userType": {"all"}, "showTrade": {"false"}, "receivingAds": {"false"},
+		"showFollow": {"false"}, "showAlreadyTraded": {"false"}, "isAbleFilter": {"false"},
+	}
+	endpoint := "https://www.okx.com/v3/c2c/tradingOrders/books?" + values.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Accept", "application/json")
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("OKX C2C request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("OKX C2C HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
+	if err != nil {
+		return "", err
+	}
+	if len(body) > 1<<20 {
+		return "", errors.New("OKX C2C response too large")
+	}
+	var result struct {
+		Code string `json:"code"`
+		Data map[string][]struct {
+			Price string `json:"price"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("invalid OKX C2C JSON: %w", err)
+	}
+	if result.Code != "0" {
+		return "", errors.New("OKX C2C rejected the quotation request")
+	}
+	prices := make([]decimal.Decimal, 0, len(result.Data[book]))
+	for _, item := range result.Data[book] {
+		price, err := validateRateDecimal(item.Price, true)
+		if err == nil {
+			prices = append(prices, price)
+		}
+	}
+	average, err := trimmedMeanC2C(prices)
+	if err != nil {
+		return "", err
+	}
+	return average.String(), nil
+}
+
+func fetchBinanceC2CBookRate(ctx context.Context, p RatePolicy) (string, error) {
+	body, err := json.Marshal(map[string]any{
+		"fiat": p.Fiat, "page": 1, "rows": 20, "tradeType": p.TradeType, "asset": p.Crypto,
+		"countries": []string{}, "proMerchantAds": false, "shieldMerchantAds": false,
+		"publisherType": nil, "payTypes": []string{},
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/adv/search", strings.NewReader(string(body)))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("Binance C2C request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("Binance C2C HTTP %d", resp.StatusCode)
+	}
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
+	if err != nil {
+		return "", err
+	}
+	if len(responseBody) > 1<<20 {
+		return "", errors.New("Binance C2C response too large")
+	}
+	var result struct {
+		Success bool `json:"success"`
+		Code    string `json:"code"`
+		Data    []struct {
+			Adv struct {
+				Price      string `json:"price"`
+				IsTradable *bool  `json:"isTradable"`
+			} `json:"adv"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(responseBody, &result); err != nil {
+		return "", fmt.Errorf("invalid Binance C2C JSON: %w", err)
+	}
+	if !result.Success || (result.Code != "000000" && result.Code != "0") {
+		return "", errors.New("Binance C2C rejected the quotation request")
+	}
+	prices := make([]decimal.Decimal, 0, len(result.Data))
+	for _, item := range result.Data {
+		if item.Adv.IsTradable != nil && !*item.Adv.IsTradable {
+			continue
+		}
+		price, err := validateRateDecimal(item.Adv.Price, true)
+		if err == nil {
+			prices = append(prices, price)
+		}
+	}
+	average, err := trimmedMeanC2C(prices)
+	if err != nil {
+		return "", err
+	}
+	return average.String(), nil
 }
 
 func latestPolicyQuote(ctx context.Context, p RatePolicy) (Rate, error) {
@@ -363,7 +516,7 @@ func SyncRateSources(ctx context.Context, force bool) error {
 			failures = append(failures, err)
 			continue
 		}
-		if p.Source != RateSourceBinance {
+		if p.Source != RateSourceBinance && p.Source != RateSourceC2CDual {
 			continue
 		}
 		p, err := normalizeRatePolicy(p)
@@ -379,7 +532,26 @@ func SyncRateSources(ctx context.Context, force bool) error {
 		if !due(last) || !canAttempt(quoteSource(p)+":"+p.Crypto+":"+p.Fiat) {
 			continue
 		}
-		raw, err := fetchBinanceQuote(ctx, p)
+		var raw string
+		err = nil
+		if p.Source == RateSourceBinance {
+			raw, err = fetchBinanceQuote(ctx, p)
+		} else {
+			okxRaw, okxErr := fetchOKXC2CBookRate(ctx, p)
+			binanceRaw, binanceErr := fetchBinanceC2CBookRate(ctx, p)
+			switch {
+			case okxErr == nil && binanceErr == nil:
+				okxPrice := decimal.RequireFromString(okxRaw)
+				binancePrice := decimal.RequireFromString(binanceRaw)
+				raw = okxPrice.Add(binancePrice).Div(decimal.NewFromInt(2)).Round(4).String()
+			case okxErr == nil:
+				raw = okxRaw
+			case binanceErr == nil:
+				raw = binanceRaw
+			default:
+				err = errors.Join(fmt.Errorf("OKX: %w", okxErr), fmt.Errorf("Binance: %w", binanceErr))
+			}
+		}
 		if err == nil {
 			n := decimal.RequireFromString(raw)
 			f, _ := n.Float64()
@@ -392,7 +564,7 @@ func SyncRateSources(ctx context.Context, force bool) error {
 			}
 		}
 		if err != nil {
-			failures = append(failures, fmt.Errorf("%s/%s Binance C2C: %w", p.Crypto, p.Fiat, err))
+			failures = append(failures, fmt.Errorf("%s/%s %s: %w", p.Crypto, p.Fiat, p.Source, err))
 		}
 	}
 	return errors.Join(failures...)
