@@ -1293,11 +1293,13 @@ const (
 
 // ResponsesHistoryImagesConfig 按客户端 API Key ID 限定 Responses 历史图片预算。
 type ResponsesHistoryImagesConfig struct {
-	Mode       string  `mapstructure:"mode"`
-	WarnMiB    int     `mapstructure:"warn_mib"`
-	CompactMiB int     `mapstructure:"compact_mib"`
-	MaxMiB     int     `mapstructure:"max_mib"`
-	APIKeyIDs  []int64 `mapstructure:"api_key_ids"`
+	EnableDeepSeek bool    `mapstructure:"enable_deepseek"`
+	OmitOldImages  bool    `mapstructure:"omit_old_images"`
+	Mode           string  `mapstructure:"mode"`
+	WarnMiB        int     `mapstructure:"warn_mib"`
+	CompactMiB     int     `mapstructure:"compact_mib"`
+	MaxMiB         int     `mapstructure:"max_mib"`
+	APIKeyIDs      []int64 `mapstructure:"api_key_ids"`
 }
 
 // AppliesToAPIKey 仅匹配显式启用的模式和列出的正整数 ID，空列表不匹配任何 Key。
@@ -3168,6 +3170,8 @@ func setDefaults() {
 	viper.SetDefault("gateway.request_body_memory_budget_bytes", defaultRequestBodyMemoryBudgetBytes)
 	viper.SetDefault("gateway.text_max_body_size", int64(32*1024*1024))
 	viper.SetDefault("gateway.responses_history_images.mode", ResponsesHistoryImagesModeOff)
+	viper.SetDefault("gateway.responses_history_images.enable_deepseek", false)
+	viper.SetDefault("gateway.responses_history_images.omit_old_images", false)
 	viper.SetDefault("gateway.responses_history_images.warn_mib", 60)
 	viper.SetDefault("gateway.responses_history_images.compact_mib", 80)
 	viper.SetDefault("gateway.responses_history_images.max_mib", 96)

@@ -11,7 +11,7 @@ import (
 func setupResponsesHistoryImagesFile(t *testing.T, yaml string) {
 	t.Helper()
 	resetViperWithJWTSecret(t)
-	for _, key := range []string{"MODE", "WARN_MIB", "COMPACT_MIB", "MAX_MIB", "API_KEY_IDS"} {
+	for _, key := range []string{"MODE", "WARN_MIB", "COMPACT_MIB", "MAX_MIB", "API_KEY_IDS", "ENABLE_DEEPSEEK", "OMIT_OLD_IMAGES"} {
 		t.Setenv("GATEWAY_RESPONSES_HISTORY_IMAGES_"+key, "")
 	}
 	path := filepath.Join(t.TempDir(), "config.yaml")
@@ -29,6 +29,8 @@ func TestResponsesHistoryImagesDefaults(t *testing.T) {
 	require.Equal(t, 80, got.CompactMiB)
 	require.Equal(t, 96, got.MaxMiB)
 	require.Empty(t, got.APIKeyIDs)
+	require.False(t, got.EnableDeepSeek)
+	require.False(t, got.OmitOldImages)
 	require.False(t, got.AppliesToAPIKey(101))
 }
 
@@ -36,6 +38,8 @@ func TestResponsesHistoryImagesLoadFromFile(t *testing.T) {
 	setupResponsesHistoryImagesFile(t, `gateway:
   responses_history_images:
     mode: compact
+    enable_deepseek: true
+    omit_old_images: true
     warn_mib: 32
     compact_mib: 64
     max_mib: 128
@@ -45,7 +49,7 @@ func TestResponsesHistoryImagesLoadFromFile(t *testing.T) {
 	require.NoError(t, err)
 	got := cfg.Gateway.ResponsesHistoryImages
 	require.Equal(t, ResponsesHistoryImagesConfig{
-		Mode: "compact", WarnMiB: 32, CompactMiB: 64, MaxMiB: 128,
+		Mode: "compact", EnableDeepSeek: true, OmitOldImages: true, WarnMiB: 32, CompactMiB: 64, MaxMiB: 128,
 		APIKeyIDs: []int64{101, 9007199254740993},
 	}, got)
 	require.True(t, got.AppliesToAPIKey(101))
@@ -60,11 +64,15 @@ func TestResponsesHistoryImagesLoadFromEnv(t *testing.T) {
     api_key_ids: ["303"]
 `)
 	t.Setenv("GATEWAY_RESPONSES_HISTORY_IMAGES_MODE", "warn")
+	t.Setenv("GATEWAY_RESPONSES_HISTORY_IMAGES_ENABLE_DEEPSEEK", "true")
+	t.Setenv("GATEWAY_RESPONSES_HISTORY_IMAGES_OMIT_OLD_IMAGES", "true")
 	t.Setenv("GATEWAY_RESPONSES_HISTORY_IMAGES_API_KEY_IDS", "101,202")
 	cfg, err := Load()
 	require.NoError(t, err)
 	got := cfg.Gateway.ResponsesHistoryImages
 	require.Equal(t, "warn", got.Mode)
+	require.True(t, got.EnableDeepSeek)
+	require.True(t, got.OmitOldImages)
 	require.Equal(t, []int64{101, 202}, got.APIKeyIDs)
 	require.True(t, got.AppliesToAPIKey(202))
 	require.False(t, got.AppliesToAPIKey(303))
