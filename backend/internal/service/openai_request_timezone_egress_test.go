@@ -36,7 +36,11 @@ type requestTimezoneCaptureUpstream struct {
 func (u *requestTimezoneCaptureUpstream) Do(req *http.Request, proxy string, _ int64, _ int) (*http.Response, error) {
 	u.requests = append(u.requests, req)
 	u.proxies = append(u.proxies, proxy)
-	return newJSONResponse(http.StatusOK, ""), nil
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader("")),
+	}, nil
 }
 
 func (u *requestTimezoneCaptureUpstream) DoWithTLS(req *http.Request, proxy string, accountID int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
