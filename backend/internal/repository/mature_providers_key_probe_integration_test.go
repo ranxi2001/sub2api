@@ -84,10 +84,10 @@ func TestMatureProviderKeyProbeBalanceDerivation(t *testing.T) {
 	for _, item := range links.Items {
 		if item.ProviderID == provider.ID {
 			found = true
-			require.Equal(t, "key_probe", item.BalanceSource)
+			// The profit projection identifies key_probe providers via
+			// auth_mode; the balance value itself stays on the provider
+			// record (asserted above) and out of this projection.
 			require.Equal(t, service.MatureProviderAuthModeKeyProbe, item.AuthMode)
-			require.NotNil(t, item.Metrics.Balance)
-			require.InDelta(t, 3700, *item.Metrics.Balance, 1e-9)
 		}
 	}
 	require.True(t, found, "key_probe provider must appear in the profit provider list")

@@ -22,22 +22,19 @@ type ProviderProfitLink struct {
 	ProviderID   int64  `json:"provider_id"`
 	ProviderName string `json:"provider_name"`
 	SiteType     string `json:"site_type"`
-	AuthMode     string `json:"auth_mode"`
-	// BalanceSource says where Metrics.Balance came from: "key_probe" when it
-	// was derived from member accounts' billing-probe snapshots, "console"
-	// when the provider's own console observation produced it, "" when no
-	// balance has been obtained at all.
-	BalanceSource string                `json:"balance_source"`
-	ChannelID     int64                 `json:"channel_id"`
-	ChannelName   string                `json:"channel_name"`
-	Revision      int64                 `json:"revision"` // Link revision, not the provider refresh counter.
-	ObservedAt    *time.Time            `json:"observed_at"`
-	Status        string                `json:"status"`
-	Metrics       ProviderProfitMetrics `json:"metrics"`
+	// AuthMode identifies credential-less key_probe providers in this list;
+	// their wallet balance stays on the provider record itself (this
+	// projection deliberately does not expose balance values).
+	AuthMode    string                `json:"auth_mode"`
+	ChannelID   int64                 `json:"channel_id"`
+	ChannelName string                `json:"channel_name"`
+	Revision    int64                 `json:"revision"` // Link revision, not the provider refresh counter.
+	ObservedAt  *time.Time            `json:"observed_at"`
+	Status      string                `json:"status"`
+	Metrics     ProviderProfitMetrics `json:"metrics"`
 }
 
 type ProviderProfitMetrics struct {
-	Balance    *float64 `json:"balance"`
 	TodaySpend *float64 `json:"today_spend"`
 	TotalSpend *float64 `json:"total_spend"`
 	Currency   string   `json:"currency"`

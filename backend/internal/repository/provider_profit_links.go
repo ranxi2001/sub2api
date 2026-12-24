@@ -14,7 +14,6 @@ import (
 // Select individual public fields; never select raw metrics, dashboard account,
 // observations' errors, URL, key provenance, or encrypted credentials.
 const providerProfitLinkSelect = `SELECT l.cost_mode,p.id,p.name,p.site_type,p.auth_mode,c.id,c.name,l.revision,p.observed_at,p.status,
- CASE WHEN jsonb_typeof(p.metrics->'balance')='number' THEN p.metrics->>'balance' END,
  CASE WHEN jsonb_typeof(p.metrics->'today_spend')='number' THEN p.metrics->>'today_spend' END,
  CASE WHEN jsonb_typeof(p.metrics->'total_spend')='number' THEN p.metrics->>'total_spend' END,
  CASE WHEN p.metrics->>'currency' IN ('USD','CNY','quota_units') THEN p.metrics->>'currency' ELSE '' END
@@ -22,18 +21,12 @@ const providerProfitLinkSelect = `SELECT l.cost_mode,p.id,p.name,p.site_type,p.a
 
 func scanProviderProfitLink(row interface{ Scan(...any) error }) (*service.ProviderProfitLink, error) {
 	var v service.ProviderProfitLink
-	err := row.Scan(&v.CostMode, &v.ProviderID, &v.ProviderName, &v.SiteType, &v.AuthMode, &v.ChannelID, &v.ChannelName, &v.Revision, &v.ObservedAt, &v.Status, &v.Metrics.Balance, &v.Metrics.TodaySpend, &v.Metrics.TotalSpend, &v.Metrics.Currency)
+	err := row.Scan(&v.CostMode, &v.ProviderID, &v.ProviderName, &v.SiteType, &v.AuthMode, &v.ChannelID, &v.ChannelName, &v.Revision, &v.ObservedAt, &v.Status, &v.Metrics.TodaySpend, &v.Metrics.TotalSpend, &v.Metrics.Currency)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, service.ErrProviderProfitLinkNotFound
 	}
 	if err != nil {
 		return nil, err
-	}
-	switch {
-	case v.AuthMode == service.MatureProviderAuthModeKeyProbe:
-		v.BalanceSource = "key_probe"
-	case v.Metrics.Balance != nil:
-		v.BalanceSource = "console"
 	}
 	return &v, nil
 }
