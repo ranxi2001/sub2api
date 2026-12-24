@@ -4,6 +4,8 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  wanfubaoPayment: 'wanfubao-payment-v1',
+  rechargeFeeWaiver: 'recharge-fee-waiver-v1',
   emailCodeProtection: 'email-code-abuse-protection-v1',
   turnstileLoginRechargeExemption: 'turnstile-login-recharge-exemption-v1',
   betaPolicyAllowlists: 'anthropic-beta-policy-allowlists-v1',
