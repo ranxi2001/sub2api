@@ -281,11 +281,11 @@ func (r *subsiteRepository) AdminGroups(ctx context.Context, id int64) ([]servic
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	groups := []service.AdminSubsiteGroup{}
 	for rows.Next() {
 		var group service.AdminSubsiteGroup
-		if err := rows.Scan(&group.GroupID, &group.GroupName, &group.Enabled, &group.DisplayName, &group.PurchaseMultiplier, &group.SellMultiplier); err != nil {
+		if err := rows.Scan(&group.GroupID, &group.GroupName, &group.Enabled, &group.DisplayName, &group.PurchaseMultiplier, &group.SellMultiplier); err != nil { //nolint:staticcheck // SA1019: legacy prices remain populated read-only for existing admin clients; new pricing derives from group rate + markup.
 			return nil, err
 		}
 		groups = append(groups, group)
