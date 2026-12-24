@@ -483,6 +483,16 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, err
 	}
 
+	// Both native Responses and the Chat bridge must see the same history,
+	// including when the next request is itself another compaction.
+	if !passthroughEnabled && !compactPath && (isDeepSeekResponsesUpstream(account, modelForBPS) ||
+		(account.IsDeepseek() && account.GetAPIProtocol() == APIProtocolChatCompletions)) {
+		body, err = replayDeepSeekCompaction(body)
+		if err != nil {
+			return nil, rejectGatewayRequest(c, writeResponsesError, err.Error(), err)
+		}
+	}
+
 	nativeCNResponses := account.UsesNativeCNResponses()
 	// 先判定是否要走 Chat fallback：fallback 会自己从原始 body 重新计算 custom /
 	// tool_search / namespace 工具并正确还原 custom_tool_call。若这里先做 client-tool
