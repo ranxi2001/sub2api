@@ -634,6 +634,13 @@ func resolveModelsListCacheTTL(cfg *config.Config) time.Duration {
 	return time.Duration(cfg.Gateway.ModelsListCacheTTLSeconds) * time.Second
 }
 
+// A group can switch between a concrete platform and composite routing.
+// Keep the existing invalidation keys, but only reuse the same account scope.
+type modelsListCacheEntry struct {
+	models []string
+	shared bool
+}
+
 func modelsListCacheKey(groupID *int64, platform string) string {
 	return fmt.Sprintf("%d|%s", derefGroupID(groupID), strings.TrimSpace(platform))
 }
@@ -1676,9 +1683,6 @@ func (s *GatewayService) getOAuthToken(ctx context.Context, account *Account) (s
 	return accessToken, "oauth", nil
 }
 
-// GetAvailableModels returns the list of models available for a group
-// It aggregates model_mapping keys from all schedulable accounts in the group
-
 // DoGrokNativeResponsesJSON POSTs a non-streaming Responses body to the account's
 // Grok upstream and returns the raw JSON body. Used by /v1/web_search.
 // Gin-free: UA is always the pinned Grok CLI identity (resolveGrokUpstreamUserAgent ignores inbound).
@@ -1774,6 +1778,8 @@ func (s *GatewayService) listModelCatalogAccounts(ctx context.Context, groupID *
 	return s.accountRepo.ListSchedulable(ctx)
 }
 
+// GetAvailableModels uses the same platform pool as OpenAI-compatible scheduling.
+// Group allowlists and channel restrictions still apply after the catalog lookup.
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
 	legacy := s.cachedAvailableModels(ctx, groupID, platform)
 	catalog, err := s.readGatewayModelCatalog(ctx, groupID, platform)
@@ -1787,6 +1793,13 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 	combined := append(slices.Clone(legacy), models...)
 	slices.Sort(combined)
 	return slices.Compact(combined)
+}
+
+// GetCompositePlatformModels keeps discovery scoped to the accounts considered
+// by resolveCompositeModelOwnership: account-derived models only, without the
+// shared catalog direct-model merge applied by GetAvailableModels.
+func (s *GatewayService) GetCompositePlatformModels(ctx context.Context, groupID *int64, platform string) []string {
+	return s.cachedAvailableModels(ctx, groupID, platform)
 }
 
 func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
@@ -1808,7 +1821,7 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	s.modelCatalogMu.RUnlock()
 	if s.modelsListCache != nil {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
-			if models, ok := cached.([]string); ok {
+			if entry, ok := cached.(modelsListCacheEntry); ok && entry.shared == shared {
 				modelsListCacheHitTotal.Add(1)
 				return cloneModelCatalogSlice(models)
 			}
@@ -1816,8 +1829,13 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	}
 	modelsListCacheMissTotal.Add(1)
 
-	accounts, err := s.listModelCatalogAccounts(ctx, groupID)
-
+	var accounts []Account
+	var err error
+	if shared {
+		accounts, err = s.accountRepo.ListSchedulableByPlatform(ctx, platform)
+	} else {
+		accounts, err = s.listModelCatalogAccounts(ctx, groupID)
+	}
 	if err != nil || len(accounts) == 0 {
 		return nil
 	}
