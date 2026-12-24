@@ -30,7 +30,7 @@
         <p v-if="p.notes" class="break-words text-sm text-gray-500">{{ p.notes }}</p>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500"><span>{{ p.site_type }}</span><span>{{ t('matureProviders.cost') }}: {{ p.cost_multiplier ?? t('matureProviders.unknown') }}</span><span>{{ t('matureProviders.observed') }}: {{ p.observed_at ? new Date(p.observed_at).toLocaleString() : t('matureProviders.never') }}</span></div>
         <div class="flex flex-wrap gap-2 border-t border-gray-100 pt-3 dark:border-dark-700">
-          <button class="btn btn-secondary btn-sm" :disabled="busy !== null || !p.has_credential" @click="refresh(p)">{{ t('matureProviders.refresh') }}</button>
+          <button class="btn btn-secondary btn-sm" :disabled="busy !== null || (!p.has_credential && p.auth_mode !== 'key_probe')" @click="refresh(p)">{{ t('matureProviders.refresh') }}</button>
           <button class="btn btn-secondary btn-sm" :data-testid="`provider-${p.id}-edit`" @click="edit(p)">{{ t('matureProviders.edit') }}</button>
           <a class="btn btn-secondary btn-sm" :href="p.base_url" target="_blank" rel="noopener noreferrer">{{ t('matureProviders.login') }}</a>
           <button class="btn btn-secondary btn-sm text-red-600" @click="deleting = p">{{ t('matureProviders.remove') }}</button>
@@ -45,17 +45,22 @@
           <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="text-sm">{{ t('matureProviders.name') }}<input v-model="draft.name" data-testid="provider-name" required maxlength="120" class="input mt-1 w-full" /></label>
-            <label class="text-sm">{{ t('matureProviders.siteType') }}<select v-model="draft.site_type" class="input mt-1 w-full"><option value="sub2api">Sub2API</option><option value="newapi">New API</option></select></label>
+            <label class="text-sm">{{ t('matureProviders.siteType') }}<select v-model="draft.site_type" class="input mt-1 w-full" @change="onSiteTypeChange"><option value="sub2api">Sub2API</option><option value="newapi">New API</option></select></label>
           </div>
           <label class="block text-sm">{{ t('matureProviders.url') }}<input v-model="draft.base_url" data-testid="provider-url" type="url" required placeholder="https://provider.example.com" class="input mt-1 w-full" /></label>
           <div class="grid gap-3 sm:grid-cols-2">
-            <label class="text-sm">{{ t('matureProviders.authMode') }}<select v-model="draft.auth_mode" class="input mt-1 w-full"><option value="token">{{ t('matureProviders.token') }}</option><option value="password">{{ t('matureProviders.passwordMode') }}</option></select></label>
+            <label class="text-sm">{{ t('matureProviders.authMode') }}<select v-model="draft.auth_mode" class="input mt-1 w-full"><option value="token">{{ t('matureProviders.token') }}</option><option value="password">{{ t('matureProviders.passwordMode') }}</option><option v-if="draft.site_type === 'sub2api'" value="key_probe">{{ t('matureProviders.keyProbe') }}</option></select></label>
             <label v-if="draft.auth_mode === 'password'" class="text-sm">{{ t('matureProviders.account') }}<input v-model="draft.account" autocomplete="off" maxlength="320" class="input mt-1 w-full" /></label>
             <label v-if="draft.site_type === 'newapi' && draft.auth_mode === 'token'" class="text-sm">{{ t('matureProviders.userID') }}<input v-model="draft.user_id" maxlength="128" class="input mt-1 w-full" /></label>
           </div>
-          <label class="block text-sm">{{ t(draft.auth_mode === 'password' ? 'matureProviders.password' : 'matureProviders.token') }}<input v-model="credential" type="password" autocomplete="new-password" :placeholder="t(editID == null ? 'matureProviders.optionalCredential' : 'matureProviders.keepCredential')" class="input mt-1 w-full" /></label>
-          <label v-if="draft.auth_mode === 'token' && draft.site_type === 'sub2api'" class="block text-sm">{{ t('matureProviders.refreshToken') }}<input v-model="refreshToken" type="password" autocomplete="new-password" class="input mt-1 w-full" /></label>
-          <p class="text-xs text-gray-500">{{ t('matureProviders.credentialNote') }}</p>
+          <template v-if="draft.auth_mode === 'key_probe'">
+            <p class="text-xs text-gray-500">{{ t('matureProviders.keyProbeNote') }}</p>
+          </template>
+          <template v-else>
+            <label class="block text-sm">{{ t(draft.auth_mode === 'password' ? 'matureProviders.password' : 'matureProviders.token') }}<input v-model="credential" type="password" autocomplete="new-password" :placeholder="t(editID == null ? 'matureProviders.optionalCredential' : 'matureProviders.keepCredential')" class="input mt-1 w-full" /></label>
+            <label v-if="draft.auth_mode === 'token' && draft.site_type === 'sub2api'" class="block text-sm">{{ t('matureProviders.refreshToken') }}<input v-model="refreshToken" type="password" autocomplete="new-password" class="input mt-1 w-full" /></label>
+            <p class="text-xs text-gray-500">{{ t('matureProviders.credentialNote') }}</p>
+          </template>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="text-sm">{{ t('matureProviders.cost') }}<input v-model="cost" type="number" min="0" max="1000000000" step="any" class="input mt-1 w-full" /></label>
             <label class="text-sm">{{ t('matureProviders.threshold') }}<input v-model="threshold" type="number" min="0" max="1000000000" step="any" class="input mt-1 w-full" /></label>
@@ -101,7 +106,7 @@ function lowBalance(p: MatureProvider) { return p.status === 'connected' && !p.s
 function message(e: unknown) { return t((e as { status?: number })?.status === 409 ? 'matureProviders.conflict' : 'matureProviders.failed') }
 async function refreshVisible(items: MatureProvider[], current: number) {
   if (props.passive || formOpen.value || current !== generation) return
-  const pending = items.filter(p => p.has_credential && !refreshed.has(p.id))
+  const pending = items.filter(p => (p.has_credential || p.auth_mode === 'key_probe') && !refreshed.has(p.id))
   if (!pending.length) return
   for (const provider of pending) {
     refreshed.add(provider.id)
@@ -119,6 +124,10 @@ async function load() {
   catch (e) { if (alive && current === generation) error.value = message(e) }
   finally { if (alive && current === generation) loading.value = false }
 }
+function onSiteTypeChange() {
+  // key_probe derives from Sub2API member accounts; it has no New-API meaning.
+  if (draft.value.site_type === 'newapi' && draft.value.auth_mode === 'key_probe') draft.value.auth_mode = 'token'
+}
 function search() { page.value = 1; error.value = ''; void load() }
 function changePage(delta: number) { page.value += delta; error.value = ''; void load() }
 function edit(p?: MatureProvider) {
@@ -131,8 +140,11 @@ async function save() {
   if (saving.value) return
   saving.value = true; error.value = ''
   const input = { ...draft.value, cost_multiplier: cost.value === '' ? null : Number(cost.value), low_balance_threshold: threshold.value === '' ? null : Number(threshold.value) }
-  if (credential.value) { if (input.auth_mode === 'password') input.password = credential.value; else input.access_token = credential.value }
-  if (refreshToken.value && input.auth_mode === 'token' && input.site_type === 'sub2api') input.refresh_token = refreshToken.value
+  if (input.auth_mode === 'key_probe') { input.account = ''; input.user_id = '' }
+  else {
+    if (credential.value) { if (input.auth_mode === 'password') input.password = credential.value; else input.access_token = credential.value }
+    if (refreshToken.value && input.auth_mode === 'token' && input.site_type === 'sub2api') input.refresh_token = refreshToken.value
+  }
   try { await saveProvider(editID.value, input); formOpen.value = false; credential.value = ''; refreshToken.value = ''; await load(); emit('changed') }
   catch (e) { error.value = message(e) }
   finally { saving.value = false }

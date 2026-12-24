@@ -22,7 +22,7 @@ export interface MatureProvider {
   metrics: ProviderMetrics
   observed_at: string | null
   updated_at: string
-  auth_mode: 'token' | 'password'
+  auth_mode: 'token' | 'password' | 'key_probe'
   account: string
   user_id: string
   has_credential: boolean
@@ -37,7 +37,7 @@ export interface ProviderInput {
   cost_multiplier: number | null
   low_balance_threshold: number | null
   suppress_low_balance_alert: boolean
-  auth_mode: 'token' | 'password'
+  auth_mode: 'token' | 'password' | 'key_probe'
   account: string
   user_id: string
   access_token?: string

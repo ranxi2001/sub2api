@@ -41,6 +41,7 @@ export async function readProfitOperations( params: OperationsQuery, signal?: Ab
 }
 export interface ProfitProvider extends Pick<MatureProvider, 'site_type' | 'status' | 'observed_at' | 'revision'> {
   cost_mode?: 'estimate' | 'wallet'
+  auth_mode?: 'token' | 'password' | 'key_probe'
   provider_id: number
   provider_name: string
   channel_id: number | null
