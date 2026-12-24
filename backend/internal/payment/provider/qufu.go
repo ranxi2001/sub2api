@@ -120,16 +120,16 @@ func (q *Qufu) MerchantIdentityMetadata() map[string]string {
 // qufuSign follows the protocol's explicit field order, retaining empty values.
 // Values are signed before application/x-www-form-urlencoded encoding.
 func qufuSign(fields map[string]string, order []string, secret string) string {
-	var text strings.Builder
+	var text []byte
 	for _, field := range order {
-		text.WriteString(field)
-		text.WriteByte('=')
-		text.WriteString(fields[field])
-		text.WriteByte('&')
+		text = append(text, field...)
+		text = append(text, '=')
+		text = append(text, fields[field]...)
+		text = append(text, '&')
 	}
-	text.WriteString("key=")
-	text.WriteString(secret)
-	sum := md5.Sum([]byte(text.String()))
+	text = append(text, "key="...)
+	text = append(text, secret...)
+	sum := md5.Sum(text)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -138,9 +138,10 @@ func qufuIdentifier(value string) bool {
 		return false
 	}
 	for _, ch := range value {
-		if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch == '-' || ch == '_') {
-			return false
+		if ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch == '-' || ch == '_' {
+			continue
 		}
+		return false
 	}
 	return true
 }
@@ -496,7 +497,7 @@ func (q *Qufu) post(ctx context.Context, fields map[string]string) (map[string]s
 	if err != nil {
 		return nil, fmt.Errorf("qufu gateway request failed")
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("qufu gateway returned HTTP status %d", response.StatusCode)
 	}

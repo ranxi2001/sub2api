@@ -181,7 +181,14 @@ func TestRechargeFeeWaiverConfigAndBoundary(t *testing.T) {
 		req.OrderType = payment.OrderTypeSubscription
 		require.False(t, cfg.waivesRechargeFee(req))
 	}
-	for _, invalid := range []float64{-1, 0.001, 10.009} {
+	// 0.29 * 100 is not exactly representable in binary floating point.
+	cents := 0.29
+	require.NoError(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{RechargeFeeWaiverMin: &cents}))
+	require.Equal(t, "0.29", repo.values[SettingRechargeFeeWaiverMin])
+	cfg, err = svc.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.Equal(t, cents, cfg.RechargeFeeWaiverMin)
+	for _, invalid := range []float64{-1, 0.001, 0.291, 10.009} {
 		require.Error(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{USDTRechargeFeeWaiverMin: &invalid}))
 	}
 	require.Zero(t, parseRechargeWaiver("NaN"))
