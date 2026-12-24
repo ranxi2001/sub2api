@@ -21,6 +21,16 @@ describe('crypto exchange rate policies', () => {
     expect(page.emitted('save')?.[0]?.[0]).toEqual({ crypto: 'USDT', fiat: 'CNY', source: 'binance_c2c', trade_type: 'BUY', adjustment: '-0.04', fixed_rate: '' })
     page.unmount()
   })
+  it('saves the C2C dual source with its selected direction and adjustment', async () => {
+    const page = mount(CryptoRateSettings, { props: { policies: [], busy: false } })
+    await page.get('#crypto-rate-source').setValue('c2c_dual')
+    expect(page.find('#crypto-rate-direction').exists()).toBe(true)
+    await page.get('#crypto-rate-adjustment').setValue('-0.05')
+    await page.get('#crypto-rate-direction').setValue('SELL')
+    await page.get('form').trigger('submit')
+    expect(page.emitted('save')?.[0]?.[0]).toEqual({ crypto: 'USDT', fiat: 'CNY', source: 'c2c_dual', trade_type: 'SELL', adjustment: '-0.05', fixed_rate: '' })
+    page.unmount()
+  })
   it('manual locks do not carry automatic adjustments and invalid rates cannot be saved', async () => {
     const page = mount(CryptoRateSettings, { props: { policies: [quotation], busy: false } })
     await page.get('#crypto-rate-source').setValue('manual')
