@@ -10,10 +10,10 @@ import (
 )
 
 type nativeIPv6Provider interface {
-	NativeIPv6() *service.NativeIPv6Service
+	NativeIPv6() service.NativeIPv6Admin
 }
 
-func (h *ProxyHandler) nativeIPv6(c *gin.Context) (*service.NativeIPv6Service, bool) {
+func (h *ProxyHandler) nativeIPv6(c *gin.Context) (service.NativeIPv6Admin, bool) {
 	provider, ok := h.adminService.(nativeIPv6Provider)
 	if !ok || provider.NativeIPv6() == nil {
 		response.ErrorFrom(c, service.ErrNativeIPv6Unavailable)

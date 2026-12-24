@@ -129,7 +129,7 @@ func (s *OpenAIGatewayService) refreshExcelBPSIPPool(ctx context.Context) {
 	}
 	records := make([]mihomo.BPSStaticProxy, 0, len(proxies))
 	for i := range proxies {
-		if proxies[i].IsExpired(now) {
+		if proxies[i].IsNativeIPv6() || proxies[i].IsExpired(now) {
 			continue
 		}
 		records = append(records, mihomo.BPSStaticProxy{ID: proxies[i].ID, Name: proxies[i].Name, URL: proxies[i].URL(), ExpiresAt: proxies[i].ExpiresAt})

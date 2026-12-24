@@ -53,6 +53,9 @@ func Parse(raw string) (trimmed string, parsed *url.URL, err error) {
 
 	scheme := strings.ToLower(parsed.Scheme)
 	if scheme == nativeipv6.Scheme {
+		if strings.Contains(trimmed, "#") {
+			return "", nil, fmt.Errorf("invalid IPv6 source URL")
+		}
 		parsed.Scheme = scheme
 		source, err := nativeipv6.ParseSource(parsed)
 		if err != nil {

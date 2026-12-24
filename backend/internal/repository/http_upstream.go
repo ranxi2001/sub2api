@@ -263,8 +263,11 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		defer func() { finishDrain(response, resultErr) }()
 	}
 	// Reject blocked/invalid proxy routes before host validation can resolve DNS.
-	if _, _, err := proxyurl.Parse(proxyURL); err != nil {
+	if _, route, err := proxyurl.Parse(proxyURL); err != nil {
 		return nil, err
+	} else if route != nil && route.Scheme == nativeipv6.Scheme && !nativeipv6.IsReady(route.Hostname()) {
+		// A pooled connection can outlive the source's ready state.
+		return nil, nativeipv6.ErrSourceNotReady
 	}
 	if req != nil {
 		if err := service.ValidateOAuth429Upstream(req, accountID); err != nil {
@@ -358,8 +361,11 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 		defer func() { finishDrain(response, resultErr) }()
 	}
 	// Reject blocked/invalid proxy routes before host validation can resolve DNS.
-	if _, _, err := proxyurl.Parse(proxyURL); err != nil {
+	if _, route, err := proxyurl.Parse(proxyURL); err != nil {
 		return nil, err
+	} else if route != nil && route.Scheme == nativeipv6.Scheme && !nativeipv6.IsReady(route.Hostname()) {
+		// A pooled connection can outlive the source's ready state.
+		return nil, nativeipv6.ErrSourceNotReady
 	}
 	if req != nil {
 		if err := service.ValidateOAuth429Upstream(req, accountID); err != nil {

@@ -42,7 +42,7 @@ func (a *Account) OpenAIProxyMode() string {
 // OpenAIRequestProxyEnabled keeps invalid explicit configuration on the
 // fail-closed route instead of silently reverting to a single/direct exit.
 func (a *Account) OpenAIRequestProxyEnabled() bool {
-	if a.RequireInitialProxy() {
+	if a.RequiresFixedEgress() {
 		return false
 	}
 	if !a.supportsOpenAIRequestProxies() {

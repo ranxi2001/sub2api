@@ -30,6 +30,17 @@ runtime:
     buckets: [] # e.g. ["17:openai:single"] (synthetic group ID)
     max_age_seconds: 900
 
+# Optional native IPv6 egress. Leave both values empty to disable.
+# 原生 IPv6 出口。默认关闭，启用时两项必填。详见 docs/native-ipv6-egress.md。
+# Requires Linux, iproute2 and CAP_NET_ADMIN for ip. Docker also needs host networking.
+# 仅限 Linux，ip 命令需要 CAP_NET_ADMIN。Docker 还需要使用宿主机网络。
+native_ipv6:
+  # Routed public IPv6 network (/64 to /120), without host bits.
+  # 可用的公网 IPv6 网络前缀，长度 /64 至 /120，主机位必须为零。
+  prefix: ""
+  # Interface name on this host, for example eth0. 本机承载该网段的网卡名。
+  interface: ""
+
 # Sub2API Configuration File
 # Sub2API 配置文件
 #

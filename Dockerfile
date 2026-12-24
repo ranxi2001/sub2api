@@ -118,12 +118,18 @@ RUN apk add --no-cache \
     ca-certificates \
     tzdata \
     su-exec \
+    iproute2 \
+    libcap \
+    setpriv \
     libpq \
     zstd-libs \
     lz4-libs \
     krb5-libs \
     libldap \
     libedit \
+    && ip_bin="$(readlink -f "$(command -v ip)")" \
+    && test "$(basename "$ip_bin")" = ip \
+    && setcap cap_net_admin=ep "$ip_bin" \
     && rm -rf /var/cache/apk/*
 
 # Copy pg_dump and psql from the same postgres image used in docker-compose

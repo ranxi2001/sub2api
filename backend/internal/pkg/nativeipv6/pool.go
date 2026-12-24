@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"net/netip"
 	"strings"
+	"unicode"
 )
 
 // MaxAddresses bounds the addresses one deployment may put on an interface.
@@ -36,7 +37,8 @@ func ParseConfig(prefix, device string) (*Config, error) {
 	if err != nil || !isPublicIPv6(network.Addr()) || network != network.Masked() || network.Bits() < 64 || network.Bits() > 120 {
 		return nil, errConfigPrefix
 	}
-	if device == "" || len(device) > 15 || strings.HasPrefix(device, "-") || strings.ContainsAny(device, " /\\\t\r\n\x00") {
+	if device == "" || device == "." || device == ".." || len(device) > 15 || strings.HasPrefix(device, "-") || strings.ContainsAny(device, ":/\\") ||
+		strings.IndexFunc(device, unicode.IsControl) >= 0 || strings.IndexFunc(device, unicode.IsSpace) >= 0 {
 		return nil, errConfigDevice
 	}
 	return &Config{Prefix: network, Interface: device}, nil

@@ -42,6 +42,23 @@ export default {
 
     // Proxies
     proxies: {
+      nativeIpv6: {
+        title: 'IPv6 egress',
+        notConfigured: 'No IPv6 prefix configured',
+        ready: '{count} ready',
+        pending: '{count} pending recovery',
+        unavailable: 'IPv6 is not ready',
+        autoAssign: 'Automatic IPv6 assignment',
+        allocate: 'Allocate IPv6',
+        allocated: 'Allocated {address}',
+        saved: 'IPv6 settings saved',
+        loadFailed: 'Could not load IPv6 status. Try again.',
+        saveFailed: 'Could not save IPv6 settings',
+        allocateFailed: 'Could not allocate an IPv6 address. Try again.',
+        hint: 'When enabled, new accounts get a dedicated IPv6 address if no proxy is selected.',
+        staticPool: '{platform} OAuth accounts use the static proxy pool first if no proxy is selected.',
+        locked: 'The server assigns this local address. You can only change its name and status. Allocate a new address to switch.'
+      },
       managementSections: 'Proxy management sections',
       proxyList: 'Static proxies / IP pool',
       subscriptions: 'Subscriptions',

@@ -2,11 +2,23 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
+
+// A concurrent binder can win after the service precheck. Preserve the same
+// conflict response for INSERT, single updates and bulk statements.
+func nativeIPv6BindingError(err error) error {
+	var pgErr *pq.Error
+	if errors.As(err, &pgErr) && pgErr.Constraint == "native_ipv6_account_owner" {
+		return service.ErrNativeIPv6Assigned.WithCause(err)
+	}
+	return err
+}
 
 // Allocation holds this lock while the new address is brought up, so instances
 // sharing the database cannot pick the same address.

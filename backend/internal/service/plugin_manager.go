@@ -950,6 +950,10 @@ func (m *PluginManager) RoundTripOpenAIOAuth(ctx context.Context, request *http.
 	if !m.ShouldRouteOpenAIOAuth(account) {
 		return nil, false, nil
 	}
+	// External plugins cannot bind this process's local source address.
+	if (account != nil && account.Proxy.IsNativeIPv6()) || strings.HasPrefix(strings.ToLower(proxyURL), "ipv6:") {
+		return nil, true, errors.New("OpenAI OAuth 插件不支持原生 IPv6 出口")
+	}
 	route := m.route.Load()
 	if route == nil {
 		return nil, false, nil

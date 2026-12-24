@@ -71,11 +71,15 @@ type NativeIPv6Service struct {
 	store    NativeIPv6Store
 	settings SettingRepository
 
-	reconcileMu sync.Mutex
-	statusMu    sync.RWMutex
-	ready       int
-	pending     int
-	lastErr     error
+	// Serialize the interface snapshot and publication of committed allocations
+	// before taking a database connection. Waiters can still cancel.
+	networkOp chan struct{}
+	statusMu  sync.RWMutex
+	ready     int
+	pending   int
+	lastErr   error
+	blocked   bool  // lastErr also prevents allocating new addresses
+	allocErr  error // why the interface refused the latest allocation
 
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -85,14 +89,15 @@ type NativeIPv6Service struct {
 
 func NewNativeIPv6Service(cfg config.NativeIPv6Config, store NativeIPv6Store, settings SettingRepository) *NativeIPv6Service {
 	parsed, err := nativeipv6.ParseConfig(cfg.Prefix, cfg.Interface)
-	s := &NativeIPv6Service{cfg: parsed, cfgErr: err, store: store, settings: settings, stop: make(chan struct{}), done: make(chan struct{})}
+	s := &NativeIPv6Service{cfg: parsed, cfgErr: err, store: store, settings: settings, networkOp: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if parsed != nil {
 		s.network = nativeipv6.LinuxNetwork{Interface: parsed.Interface}
 	}
 	return s
 }
 
-func (s *NativeIPv6Service) configured() bool {
+// Configured also reports partial configuration so errors stay visible.
+func (s *NativeIPv6Service) Configured() bool {
 	return s != nil && (s.cfg != nil || s.cfgErr != nil)
 }
 
@@ -148,11 +153,18 @@ func (s *NativeIPv6Service) reconcileOnce() {
 // failed database read keeps the last known state: ownership did not change, and
 // closing healthy exits would turn a database blip into an egress outage.
 func (s *NativeIPv6Service) reconcile(ctx context.Context) {
-	s.reconcileMu.Lock()
-	defer s.reconcileMu.Unlock()
+	if s.cfg == nil {
+		return
+	}
+	select {
+	case s.networkOp <- struct{}{}:
+		defer func() { <-s.networkOp }()
+	case <-ctx.Done():
+		return
+	}
 	stored, err := s.store.ListNativeIPv6Addresses(ctx)
 	if err != nil {
-		s.setStatus(-1, -1, err)
+		s.setStatus(-1, -1, err, true)
 		return
 	}
 	var wanted, released []netip.Addr
@@ -175,10 +187,11 @@ func (s *NativeIPv6Service) reconcile(ctx context.Context) {
 		for _, address := range wanted {
 			nativeipv6.SetReady(address, false)
 		}
-		s.setStatus(0, len(wanted), err)
+		s.setStatus(0, len(wanted), err, true)
 		return
 	}
-	var firstErr error
+	// A conflict affects one address only; firstErr affects every allocation.
+	var firstErr, conflict error
 	note := func(err error) {
 		if err != nil && firstErr == nil {
 			firstErr = err
@@ -192,10 +205,15 @@ func (s *NativeIPv6Service) reconcile(ctx context.Context) {
 	var added []netip.Addr
 	for _, address := range wanted {
 		state, present := current[address]
+		if present && !state.Ready() {
+			nativeipv6.SetReady(address, false)
+		}
 		if present && state.Duplicate {
 			// Another machine answered for this address. Retry detection later
 			// instead of sending from an address that is not exclusively ours.
-			nativeipv6.SetReady(address, false)
+			if state.PrefixLen != 128 {
+				continue
+			}
 			if err := s.network.Remove(ctx, address); err != nil {
 				note(err)
 				continue
@@ -216,7 +234,7 @@ func (s *NativeIPv6Service) reconcile(ctx context.Context) {
 		for _, address := range wanted {
 			nativeipv6.SetReady(address, false)
 		}
-		s.setStatus(0, len(wanted), err)
+		s.setStatus(0, len(wanted), err, true)
 		return
 	}
 	ready := 0
@@ -227,23 +245,34 @@ func (s *NativeIPv6Service) reconcile(ctx context.Context) {
 		if usable {
 			ready++
 		} else if present && state.Duplicate {
-			note(errors.New("IPv6 address " + address.String() + " is already used by another machine"))
+			conflict = errors.New("IPv6 address " + address.String() + " is already used by another machine")
 		}
 	}
-	if len(added) > 0 {
-		slog.Info("native_ipv6_addresses_restored", "count", len(added), "ready", ready, "total", len(wanted))
+	restored := 0
+	for _, address := range added {
+		if current[address].Ready() {
+			restored++
+		}
 	}
-	s.setStatus(ready, len(wanted)-ready, firstErr)
+	// A lasting conflict is retried every cycle; log only real recoveries.
+	if restored > 0 {
+		slog.Info("native_ipv6_addresses_restored", "count", restored, "ready", ready, "total", len(wanted))
+	}
+	if firstErr != nil {
+		s.setStatus(ready, len(wanted)-ready, firstErr, true)
+		return
+	}
+	s.setStatus(ready, len(wanted)-ready, conflict, false)
 }
 
 // setStatus keeps the previous counts when they are unknown (-1).
-func (s *NativeIPv6Service) setStatus(ready, pending int, err error) {
+func (s *NativeIPv6Service) setStatus(ready, pending int, err error, blocked bool) {
 	s.statusMu.Lock()
 	previous := s.lastErr
 	if ready >= 0 {
 		s.ready, s.pending = ready, pending
 	}
-	s.lastErr = err
+	s.lastErr, s.blocked = err, blocked
 	s.statusMu.Unlock()
 	if err != nil && (previous == nil || previous.Error() != err.Error()) {
 		slog.Warn("native_ipv6_not_ready", "error", err)
@@ -251,7 +280,7 @@ func (s *NativeIPv6Service) setStatus(ready, pending int, err error) {
 }
 
 func (s *NativeIPv6Service) Status(ctx context.Context) (NativeIPv6Status, error) {
-	if !s.configured() {
+	if !s.Configured() {
 		return NativeIPv6Status{}, nil
 	}
 	status := NativeIPv6Status{Configured: true}
@@ -263,9 +292,11 @@ func (s *NativeIPv6Service) Status(ctx context.Context) (NativeIPv6Status, error
 		status.Ready, status.Pending = s.ready, s.pending
 		if s.lastErr != nil {
 			status.Error = s.lastErr.Error()
+		} else if s.allocErr != nil {
+			status.Error = s.allocErr.Error()
 		}
+		status.Available = !s.blocked
 		s.statusMu.RUnlock()
-		status.Available = status.Error == ""
 	}
 	auto, err := s.AutoAssign(ctx)
 	if err != nil {
@@ -285,7 +316,7 @@ func (s *NativeIPv6Service) Status(ctx context.Context) (NativeIPv6Status, error
 // AutoAssign is off until an administrator turns it on, and has no effect on a
 // deployment without a configured prefix.
 func (s *NativeIPv6Service) AutoAssign(ctx context.Context) (bool, error) {
-	if !s.configured() || s.settings == nil {
+	if !s.Configured() || s.settings == nil {
 		return false, nil
 	}
 	raw, err := s.settings.GetValue(ctx, settingKeyNativeIPv6AutoAssign)
@@ -299,7 +330,10 @@ func (s *NativeIPv6Service) AutoAssign(ctx context.Context) (bool, error) {
 }
 
 func (s *NativeIPv6Service) SetAutoAssign(ctx context.Context, enabled bool) error {
-	if enabled && !s.configured() {
+	if enabled && s.Configured() && s.cfgErr != nil {
+		return ErrNativeIPv6Unavailable.WithCause(s.cfgErr)
+	}
+	if enabled && !s.Configured() {
 		return ErrNativeIPv6NotConfigured
 	}
 	if s == nil || s.settings == nil {
@@ -311,7 +345,7 @@ func (s *NativeIPv6Service) SetAutoAssign(ctx context.Context, enabled bool) err
 // Allocate puts a new address on the interface, waits until the kernel accepts
 // it and only then stores it. A failure leaves neither an entry nor an address.
 func (s *NativeIPv6Service) Allocate(ctx context.Context) (*Proxy, error) {
-	if !s.configured() {
+	if !s.Configured() {
 		return nil, ErrNativeIPv6NotConfigured
 	}
 	if s.cfgErr != nil {
@@ -319,6 +353,12 @@ func (s *NativeIPv6Service) Allocate(ctx context.Context) (*Proxy, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, nativeIPv6AllocateTimeout)
 	defer cancel()
+	select {
+	case s.networkOp <- struct{}{}:
+		defer func() { <-s.networkOp }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	var bound netip.Addr
 	proxy, err := s.store.CreateNativeIPv6Proxy(ctx, func(ctx context.Context, issued []NativeIPv6Address) (string, error) {
 		address, err := s.bindNewAddress(ctx, issued)
@@ -341,6 +381,9 @@ func (s *NativeIPv6Service) Allocate(ctx context.Context) (*Proxy, error) {
 		}
 		slog.Warn("native_ipv6_allocate_failed", "error", err)
 		return nil, ErrNativeIPv6Unavailable.WithCause(err)
+	}
+	if !bound.IsValid() || proxy == nil || proxy.Host != bound.String() {
+		return nil, ErrNativeIPv6Unavailable
 	}
 	nativeipv6.SetReady(bound, true)
 	s.statusMu.Lock()
@@ -376,7 +419,11 @@ func (s *NativeIPv6Service) bindNewAddress(ctx context.Context, issued []NativeI
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	if err := s.network.Add(ctx, address); err != nil {
+	err = s.network.Add(ctx, address)
+	s.statusMu.Lock()
+	s.allocErr = err
+	s.statusMu.Unlock()
+	if err != nil {
 		return netip.Addr{}, err
 	}
 	current, err = nativeipv6.WaitReady(ctx, s.network, []netip.Addr{address}, nativeIPv6ReadyTimeout)

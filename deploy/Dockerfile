@@ -95,6 +95,12 @@ RUN apk add --no-cache \
     tzdata \
     curl \
     su-exec \
+    iproute2 \
+    libcap \
+    setpriv \
+    && ip_bin="$(readlink -f "$(command -v ip)")" \
+    && test "$(basename "$ip_bin")" = ip \
+    && setcap cap_net_admin=ep "$ip_bin" \
     && rm -rf /var/cache/apk/*
 
 # Create non-root user

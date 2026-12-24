@@ -57,15 +57,23 @@ func parseInterfaceAddresses(table []byte, device string) (map[netip.Addr]Addres
 	scanner := bufio.NewScanner(bytes.NewReader(table))
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
-		if len(fields) != 6 || fields[5] != device {
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) != 6 {
+			return nil, errors.New("unexpected IPv6 interface address table")
+		}
+		if fields[5] != device {
 			continue
 		}
 		raw, err := hex.DecodeString(fields[0])
 		if err != nil || len(raw) != 16 {
 			return nil, errors.New("unexpected IPv6 interface address table")
 		}
+		_, indexErr := strconv.ParseUint(fields[1], 16, 32)
+		_, scopeErr := strconv.ParseUint(fields[3], 16, 8)
 		prefixLen, err := strconv.ParseUint(fields[2], 16, 8)
-		if err != nil {
+		if indexErr != nil || scopeErr != nil || err != nil || prefixLen > 128 {
 			return nil, errors.New("unexpected IPv6 interface address table")
 		}
 		flags, err := strconv.ParseUint(fields[4], 16, 32)

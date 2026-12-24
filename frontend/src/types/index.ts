@@ -1062,7 +1062,19 @@ export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigrav
 export type AccountPlatform = KnownAccountPlatform | (string & {})
 export type AccountType = 'gateway' | 'oauth' | 'setup-token' | 'apikey' | 'upstream' | 'bedrock' | 'service_account'
 export type OAuthAddMethod = 'oauth' | 'setup-token'
-export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks5h'
+export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks5h' | 'ipv6'
+
+export interface NativeIpv6Status {
+  configured: boolean
+  available: boolean
+  prefix: string
+  interface: string
+  ready: number
+  pending: number
+  error?: string
+  auto_assign: boolean
+  static_pool_platform?: string
+}
 
 // Claude Model type (returned by /v1/models and account models API)
 export interface ClaudeModel {

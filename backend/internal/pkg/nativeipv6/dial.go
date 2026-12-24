@@ -60,7 +60,7 @@ func SourceURL(host string) string {
 // ParseSource accepts only ipv6://[public address] without credentials, port,
 // path or zone.
 func ParseSource(u *url.URL) (netip.Addr, error) {
-	if u == nil || u.Scheme != Scheme || u.Opaque != "" || u.User != nil || u.Port() != "" ||
+	if u == nil || u.Scheme != Scheme || u.Opaque != "" || u.User != nil || u.Host != "["+u.Hostname()+"]" ||
 		u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return netip.Addr{}, errSourceInvalid
 	}
@@ -102,6 +102,9 @@ func Dialer(u *url.URL) (func(context.Context, string, string) (net.Conn, error)
 		}
 		var last error
 		for _, address := range addresses {
+			if _, ok := ready.Load(source); !ok {
+				return nil, ErrSourceNotReady
+			}
 			conn, err := dialer.DialContext(ctx, "tcp6", net.JoinHostPort(address.String(), port))
 			if err == nil {
 				return conn, nil
@@ -128,7 +131,9 @@ func resolveTarget(ctx context.Context, host string) ([]netip.Addr, error) {
 	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip6", host)
 	if err != nil {
 		var dnsErr *net.DNSError
-		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		// AddrError: the name exists, for example in /etc/hosts, with IPv4 only.
+		var addrErr *net.AddrError
+		if errors.As(err, &addrErr) || (errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
 			return nil, errTargetNoIPv6
 		}
 		return nil, err
@@ -148,20 +153,22 @@ func resolveTarget(ctx context.Context, host string) ([]netip.Addr, error) {
 }
 
 func isPublicIPv6(address netip.Addr) bool {
-	return address.Is6() && !address.Is4In6() && address.Zone() == "" && address.IsGlobalUnicast() && !address.IsPrivate()
+	// Restrict sources to global unicast space, excluding transition mechanisms.
+	return address.Is6() && address.Zone() == "" && globalUnicast.Contains(address) &&
+		!teredo.Contains(address) && !sixToFour.Contains(address)
 }
 
 // Translation and tunnel ranges are excluded too: they would leave through an
 // IPv4 address, which is not the fixed source the account was given.
-var nonPublicTargets = []netip.Prefix{
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("100::/64"),
-	netip.MustParsePrefix("2001::/32"),
-	netip.MustParsePrefix("2001:db8::/32"),
-	netip.MustParsePrefix("2002::/16"),
-	netip.MustParsePrefix("fec0::/10"),
-}
+var (
+	globalUnicast    = netip.MustParsePrefix("2000::/3")
+	teredo           = netip.MustParsePrefix("2001::/32")
+	sixToFour        = netip.MustParsePrefix("2002::/16")
+	nonPublicTargets = []netip.Prefix{
+		netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("3fff::/20"),
+	}
+)
 
 func isPublicTarget(address netip.Addr) bool {
 	if !isPublicIPv6(address) {

@@ -55,6 +55,9 @@ func (p *Proxy) URL() string {
 		return blockedInitialProxyURL
 	}
 	if p.IsNativeIPv6() {
+		if !p.IsActive() {
+			return blockedInitialProxyURL
+		}
 		return nativeipv6.SourceURL(p.Host)
 	}
 	u := &url.URL{

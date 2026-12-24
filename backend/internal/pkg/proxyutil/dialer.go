@@ -88,6 +88,7 @@ func ConfigureTransportProxy(transport *http.Transport, proxyURL *url.URL) error
 			return err
 		}
 		transport.Proxy = nil
+		transport.DialTLSContext = nil
 		transport.DialContext = dial
 		return nil
 
