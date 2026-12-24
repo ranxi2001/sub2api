@@ -130,16 +130,33 @@ func validateProviderSnapshotMetadata(order *dbent.PaymentOrder, providerKey str
 	if (providerKey == payment.TypeBinancePay || providerKey == payment.TypeOKXPay) && (psOrderProviderSnapshot(order) == nil || len(metadata) == 0) {
 		return fmt.Errorf("UID payment receipt metadata is required")
 	}
-	if order == nil || len(metadata) == 0 {
+	if order == nil || (len(metadata) == 0 && providerKey != payment.TypeQufu) {
 		return nil
 	}
 
 	snapshot := psOrderProviderSnapshot(order)
 	if snapshot == nil {
+		if providerKey == payment.TypeQufu {
+			return fmt.Errorf("qufu order is missing its merchant snapshot")
+		}
 		return nil
 	}
 
 	switch strings.TrimSpace(providerKey) {
+	case payment.TypeQufu:
+		if snapshot.MerchantID == "" || metadata["mch_id"] != snapshot.MerchantID {
+			return fmt.Errorf("qufu merchant mismatch")
+		}
+		if metadata["order_no"] != order.OutTradeNo || metadata["currency"] != payment.DefaultPaymentCurrency {
+			return fmt.Errorf("qufu order or currency mismatch")
+		}
+		if channel := psSnapshotStringValue(order.ProviderSnapshot["channel_type"]); channel == "" || metadata["channel_type"] != channel {
+			return fmt.Errorf("qufu payment channel mismatch")
+		}
+		if metadata["share_tag"] != "1" || metadata["share_fund_list"] != "" ||
+			psSnapshotStringValue(order.ProviderSnapshot["share_tag"]) != "1" || psSnapshotStringValue(order.ProviderSnapshot["share_fund_list"]) != "" {
+			return fmt.Errorf("qufu automatic split policy mismatch")
+		}
 	case payment.TypeBinancePay, payment.TypeOKXPay:
 		if metadata["currency"] != "USDT" || snapshot.MerchantID == "" || metadata["receiver_id"] != snapshot.MerchantID {
 			return fmt.Errorf("UID payment receipt identity mismatch")

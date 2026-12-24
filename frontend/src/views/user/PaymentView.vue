@@ -58,6 +58,9 @@
                 data-testid="recharge-bonus-notice"
                 v-html="renderedBonusNotice"
               ></div>
+              <p v-if="selectedWaiverMin > 0" class="mb-3 text-sm font-medium text-emerald-700 dark:text-emerald-300" data-testid="waiver-threshold">
+                {{ t(waivedFor(selectedMethod) ? 'payment.waiverApplied' : 'payment.waiverFrom', { amount: formatSelectedPaymentAmount(selectedWaiverMin) }) }}
+              </p>
               <AmountInput
                 v-model="amount"
                 :amounts="[10, 20, 50, 100, 200, 500, 1000, 2000, 5000]"
@@ -76,7 +79,7 @@
                 :selected="selectedMethod"
                 @select="selectedMethod = $event"
               />
-              <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
+              <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" :fee-waived="waivedFor('stripe')" />
             </div>
             <p v-if="selectedMethod === 'binance_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.binancePay.quoteNotice') }}</p>
             <p v-if="selectedMethod === 'okx_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.okxPay.quoteNotice') }}</p>
@@ -356,6 +359,7 @@ import type { CouponQuote } from '@/api/coupons'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import StripeSubtypeSelector from '@/components/payment/StripeSubtypeSelector.vue'
+import { BEPUSDT_TRADE_TYPES } from '@/components/payment/providerConfig'
 import { paymentFeeRange, quotePaymentFee, paymentRangeFitsLimits } from '@/components/payment/fees'
 import { METHOD_ORDER, getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
 import {
@@ -606,6 +610,7 @@ function onPaymentSettled() {
 const checkout = ref<CheckoutInfoResponse>({
   methods: {}, global_min: 0, global_max: 0,
   plans: [], balance_disabled: false, balance_recharge_multiplier: 1, subscription_usd_to_cny_rate: 0, recharge_fee_rate: 0, help_text: '', help_image_url: '', stripe_publishable_key: '',
+  recharge_fee_waiver_min: 0, usdt_recharge_fee_waiver_min: 0,
   recharge_bonus_tiers: [], recharge_bonus_mode: 'bonus', recharge_bonus_notice: '',
 })
 
@@ -667,7 +672,25 @@ watch(stripeSubMethods, (methods) => {
   if (!(selectedSubtype.value in methods)) selectedSubtype.value = Object.keys(methods)[0] ?? ''
 }, { immediate: true })
 
+const usdtWaiverMethods = new Set<string>([
+  'binance_pay', 'okx_pay',
+  ...BEPUSDT_TRADE_TYPES.filter(({ value }) => value.startsWith('usdt.')).map(({ value }) => value),
+])
+
+function waiverMin(method: string): number {
+  return (usdtWaiverMethods.has(method)
+    ? checkout.value.usdt_recharge_fee_waiver_min
+    : checkout.value.recharge_fee_waiver_min) ?? 0
+}
+const selectedWaiverMin = computed(() => waiverMin(selectedMethod.value))
+
+function waivedFor(method: string): boolean {
+  const threshold = waiverMin(method)
+  return activeTab.value === 'recharge' && threshold > 0 && validAmount.value >= threshold
+}
+
 function methodFeeRange(method: string) {
+  if (waivedFor(method)) return { min: 0, max: 0 }
   const limits = visibleMethods.value[method]
   const rates = method === 'stripe' && selectedSubtype.value
     ? limits?.sub_methods?.[selectedSubtype.value] ?? limits
@@ -700,7 +723,7 @@ function methodAvailableForAmount(base: number, method: string): boolean {
   if (method !== 'stripe' || !limits.sub_methods) return amountFitsMethod(base, method)
   const digits = currencyFractionDigits(normalizePaymentCurrency(limits.currency))
   return Object.values(limits.sub_methods).some(rates => {
-    const range = paymentFeeRange(rates, checkout.value.recharge_fee_rate)
+    const range = waivedFor(method) ? { min: 0, max: 0 } : paymentFeeRange(rates, checkout.value.recharge_fee_rate)
     return paymentRangeFitsLimits(
       quotePaymentFee(base, range.min, digits).total,
       quotePaymentFee(base, range.max, digits).total,

@@ -20,6 +20,7 @@ const (
 	TypeCard         PaymentType = "card"
 	TypeLink         PaymentType = "link"
 	TypeEasyPay      PaymentType = "easypay"
+	TypeQufu         PaymentType = "qufu"
 	TypeAirwallex    PaymentType = "airwallex"
 	TypeBEpusdt      PaymentType = "bepusdt"
 	TypeBinancePay   PaymentType = "binance_pay"

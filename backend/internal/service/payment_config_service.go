@@ -29,6 +29,8 @@ const (
 	// 0/未配置 = 关闭换算（订阅按 price 数值直付），显式配置后 CNY 通道订阅按 price × rate 收款。
 	SettingSubscriptionUSDToCNYRate      = "SUBSCRIPTION_USD_TO_CNY_RATE"
 	SettingRechargeFeeRate               = "RECHARGE_FEE_RATE"
+	SettingRechargeFeeWaiverMin          = "RECHARGE_FEE_WAIVER_MIN"
+	SettingUSDTRechargeFeeWaiverMin      = "USDT_RECHARGE_FEE_WAIVER_MIN"
 	SettingProductNamePrefix             = "PRODUCT_NAME_PREFIX"
 	SettingProductNameSuffix             = "PRODUCT_NAME_SUFFIX"
 	SettingHelpImageURL                  = "PAYMENT_HELP_IMAGE_URL"
@@ -62,6 +64,8 @@ type PaymentConfig struct {
 	// SubscriptionUSDToCNYRate 为 0 时订阅换算关闭（兼容存量行为）。
 	SubscriptionUSDToCNYRate float64 `json:"subscription_usd_to_cny_rate"`
 	RechargeFeeRate          float64 `json:"recharge_fee_rate"`
+	RechargeFeeWaiverMin     float64 `json:"recharge_fee_waiver_min"`
+	USDTRechargeFeeWaiverMin float64 `json:"usdt_recharge_fee_waiver_min"`
 	// RechargeBonusTiers 余额充值优惠阶梯（按 MinAmount 升序）；空表示无优惠。
 	RechargeBonusTiers []RechargeBonusTier `json:"recharge_bonus_tiers"`
 	// RechargeBonusMode 阶梯模式：bonus（赠金）/ discount（折扣），已归一化。
@@ -101,6 +105,8 @@ type UpdatePaymentConfigRequest struct {
 	BalanceRechargeMultiplier *float64 `json:"balance_recharge_multiplier"`
 	SubscriptionUSDToCNYRate  *float64 `json:"subscription_usd_to_cny_rate"`
 	RechargeFeeRate           *float64 `json:"recharge_fee_rate"`
+	RechargeFeeWaiverMin      *float64 `json:"recharge_fee_waiver_min"`
+	USDTRechargeFeeWaiverMin  *float64 `json:"usdt_recharge_fee_waiver_min"`
 	// RechargeBonusTiers nil 表示不更新；空切片表示清空阶梯。
 	RechargeBonusTiers  *[]RechargeBonusTier `json:"recharge_bonus_tiers"`
 	RechargeBonusMode   *string              `json:"recharge_bonus_mode"`
@@ -243,7 +249,7 @@ func (s *PaymentConfigService) GetPaymentConfig(ctx context.Context) (*PaymentCo
 	keys := []string{
 		SettingPaymentEnabled, SettingMinRechargeAmount, SettingMaxRechargeAmount,
 		SettingDailyRechargeLimit, SettingOrderTimeoutMinutes, SettingMaxPendingOrders,
-		SettingEnabledPaymentTypes, SettingBalancePayDisabled, SettingBalanceRechargeMult, SettingSubscriptionUSDToCNYRate, SettingRechargeFeeRate, SettingLoadBalanceStrategy,
+		SettingEnabledPaymentTypes, SettingBalancePayDisabled, SettingBalanceRechargeMult, SettingSubscriptionUSDToCNYRate, SettingRechargeFeeRate, SettingRechargeFeeWaiverMin, SettingUSDTRechargeFeeWaiverMin, SettingLoadBalanceStrategy,
 		SettingRechargeBonusTiers, SettingRechargeBonusMode, SettingRechargeBonusNotice,
 		SettingProductNamePrefix, SettingProductNameSuffix,
 		SettingHelpImageURL, SettingHelpText,
@@ -275,6 +281,8 @@ func (s *PaymentConfigService) parsePaymentConfig(vals map[string]string) *Payme
 		BalanceRechargeMultiplier: normalizeBalanceRechargeMultiplier(pcParseFloat(vals[SettingBalanceRechargeMult], defaultBalanceRechargeMultiplier)),
 		SubscriptionUSDToCNYRate:  normalizeSubscriptionUSDToCNYRate(pcParseFloat(vals[SettingSubscriptionUSDToCNYRate], 0)),
 		RechargeFeeRate:           pcParseFloat(vals[SettingRechargeFeeRate], 0),
+		RechargeFeeWaiverMin:      parseRechargeWaiver(vals[SettingRechargeFeeWaiverMin]),
+		USDTRechargeFeeWaiverMin:  parseRechargeWaiver(vals[SettingUSDTRechargeFeeWaiverMin]),
 		RechargeBonusTiers:        parseRechargeBonusTiers(vals[SettingRechargeBonusTiers]),
 		RechargeBonusNotice:       vals[SettingRechargeBonusNotice],
 		LoadBalanceStrategy:       vals[SettingLoadBalanceStrategy],
@@ -367,6 +375,11 @@ func (s *PaymentConfigService) UpdatePaymentConfig(ctx context.Context, req Upda
 			return infraerrors.BadRequest("INVALID_SUBSCRIPTION_USD_TO_CNY_RATE", "subscription USD to CNY rate must be 0 (disabled) or a positive number")
 		}
 	}
+	for _, threshold := range []*float64{req.RechargeFeeWaiverMin, req.USDTRechargeFeeWaiverMin} {
+		if threshold != nil && !validRechargeWaiver(*threshold) {
+			return infraerrors.BadRequest("INVALID_RECHARGE_FEE_WAIVER", "fee waiver must be a non-negative amount with up to two decimal places")
+		}
+	}
 	if req.RechargeFeeRate != nil {
 		v := *req.RechargeFeeRate
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 100 {
@@ -419,6 +432,12 @@ func (s *PaymentConfigService) UpdatePaymentConfig(ctx context.Context, req Upda
 	}
 	if req.RechargeFeeRate != nil {
 		m[SettingRechargeFeeRate] = formatNonNegativeFloat(req.RechargeFeeRate)
+	}
+	if req.RechargeFeeWaiverMin != nil {
+		m[SettingRechargeFeeWaiverMin] = formatNonNegativeFloat(req.RechargeFeeWaiverMin)
+	}
+	if req.USDTRechargeFeeWaiverMin != nil {
+		m[SettingUSDTRechargeFeeWaiverMin] = formatNonNegativeFloat(req.USDTRechargeFeeWaiverMin)
 	}
 	if req.RechargeBonusTiers != nil {
 		m[SettingRechargeBonusTiers] = rechargeBonusTiersValue
@@ -517,6 +536,32 @@ func formatPositiveFloatExact(v *float64) string {
 	return strconv.FormatFloat(*v, 'f', -1, 64)
 }
 
+func validRechargeWaiver(v float64) bool {
+	return v >= 0 && !math.IsInf(v, 0) && math.Round(v*100)/100 == v
+}
+
+func parseRechargeWaiver(raw string) float64 {
+	if v := pcParseFloat(raw, 0); validRechargeWaiver(v) {
+		return v
+	}
+	return 0
+}
+
+// Compare the amount the customer entered, before any discount, coupon or bonus.
+// The method is normalized by the server. Never accept a waiver flag from a client.
+func (cfg *PaymentConfig) waivesRechargeFee(req CreateOrderRequest) bool {
+	if req.OrderType != payment.OrderTypeBalance {
+		return false
+	}
+	threshold := cfg.RechargeFeeWaiverMin
+	method := req.PaymentType
+	if method == payment.TypeBinancePay || method == payment.TypeOKXPay ||
+		(strings.HasPrefix(method, "usdt.") && payment.IsBEpusdtTradeType(method)) {
+		threshold = cfg.USDTRechargeFeeWaiverMin
+	}
+	return threshold > 0 && req.Amount >= threshold
+}
+
 func formatNonNegativeFloat(v *float64) string {
 	if v == nil || *v < 0 {
 		return ""
@@ -598,6 +643,15 @@ func buildVisibleMethodSourceAvailability(instances []*dbent.PaymentProviderInst
 					available[VisibleMethodSourceEasyPayAlipay] = true
 				case payment.TypeWxpay:
 					available[VisibleMethodSourceEasyPayWechat] = true
+				}
+			}
+		case payment.TypeQufu:
+			for _, supportedType := range splitTypes(inst.SupportedTypes) {
+				switch NormalizeVisibleMethod(supportedType) {
+				case payment.TypeAlipay:
+					available[VisibleMethodSourceQufuAlipay] = true
+				case payment.TypeWxpay:
+					available[VisibleMethodSourceQufuWechat] = true
 				}
 			}
 		}

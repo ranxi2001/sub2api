@@ -87,6 +87,9 @@ func RegisterPaymentRoutes(
 		// EasyPay sends GET callbacks with query params
 		webhook.GET("/easypay", webhookHandler.EasyPayNotify)
 		webhook.POST("/easypay", webhookHandler.EasyPayNotify)
+		webhook.GET("/5fbao", webhookHandler.QufuNotify)
+		// Keep notifications working for existing orders with the legacy URL.
+		webhook.GET("/qufu", webhookHandler.QufuNotify)
 		webhook.POST("/bepusdt", webhookHandler.BEpusdtNotify)
 		webhook.POST("/alipay", webhookHandler.AlipayNotify)
 		webhook.POST("/wxpay", webhookHandler.WxpayNotify)
