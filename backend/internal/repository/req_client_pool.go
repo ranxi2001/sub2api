@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyurl"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
 
@@ -57,12 +58,8 @@ func getSharedReqClient(opts reqClientOptions) (*req.Client, error) {
 		// 在同一出口 IP 下稳定通过，故改用 Firefox 指纹。
 		client = client.ImpersonateFirefox()
 	}
-	trimmed, _, err := proxyurl.Parse(opts.ProxyURL)
-	if err != nil {
+	if err := configureReqClientProxy(client, opts.ProxyURL); err != nil {
 		return nil, err
-	}
-	if trimmed != "" {
-		client.SetProxyURL(trimmed)
 	}
 	client = instrumentReqClient(client)
 
@@ -71,6 +68,26 @@ func getSharedReqClient(opts reqClientOptions) (*req.Client, error) {
 		return c, nil
 	}
 	return client, nil
+}
+
+// configureReqClientProxy routes a req client through a proxy server, or binds it
+// to one of this host's IPv6 addresses. Empty means a direct connection.
+func configureReqClientProxy(client *req.Client, raw string) error {
+	trimmed, parsed, err := proxyurl.Parse(raw)
+	if err != nil || parsed == nil {
+		return err
+	}
+	if parsed.Scheme != nativeipv6.Scheme {
+		client.SetProxyURL(trimmed)
+		return nil
+	}
+	dial, err := nativeipv6.Dialer(parsed)
+	if err != nil {
+		return err
+	}
+	client.SetProxy(nil)
+	client.SetDial(dial)
+	return nil
 }
 
 func instrumentReqClient(client *req.Client) *req.Client {

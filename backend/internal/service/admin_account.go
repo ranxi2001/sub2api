@@ -377,7 +377,13 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	if s.accountDuplicateRepo == nil {
 		return nil, errors.New("account duplicate repository is not configured")
 	}
+	// One IPv6 address serves one account, so the copy gets its own.
+	releaseIPv6, err := s.replaceNativeIPv6ForDuplicate(ctx, duplicate)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.accountDuplicateRepo.CreateWithAccountGroups(ctx, duplicate, groups); err != nil {
+		releaseIPv6()
 		return nil, fmt.Errorf("create duplicate account: %w", err)
 	}
 	for i := range groups {
@@ -741,6 +747,16 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err := s.ValidateAccountGroupBindings(ctx, groupIDs); err != nil {
 		return nil, err
 	}
+	releaseIPv6, err := s.prepareNativeIPv6ForCreate(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	accountStored := false
+	defer func() {
+		if !accountStored {
+			releaseIPv6()
+		}
+	}()
 	atomicCreator := s.accountDuplicateRepo
 	if (account.IsGateway() || len(account.InitialProxyIDs) > 0) && atomicCreator == nil {
 		atomicCreator, _ = s.accountRepo.(AccountDuplicateRepository)
@@ -769,6 +785,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		}
 	}
 
+	accountStored = true
 	AfterAccountCommit(ctx, func(committed context.Context) { recordAutoConfigInitial(committed, s.accountRepo, account, groupIDs) })
 	AfterAccountCommit(ctx, func(_ context.Context) {
 		s.invalidateOpenAIVideoOptInCache()
@@ -1151,6 +1168,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	// 影子代理恒继承母账号(由 propagateProxyToShadows 同步),不接受独立编辑——外审 B/P1;
 	// 否则要等母账号下次改 proxy 才被覆盖,期间影子会出现"有时继承、有时独立"的漂移。
 	if input.ProxyID != nil && !account.IsCredentialShadow() {
+		if err := s.checkNativeIPv6Binding(ctx, *input.ProxyID, []*Account{account}); err != nil {
+			return nil, err
+		}
 		// 0 表示清除代理（前端发送 0 而不是 null 来表达清除意图）
 		if *input.ProxyID == 0 {
 			account.ProxyID = nil
@@ -1720,6 +1740,9 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 				return nil, infraerrors.Newf(http.StatusBadRequest, "SPARK_SHADOW_PROXY_INHERITED",
 					"spark shadow account %d proxy is inherited from its parent and cannot be set in bulk; manage it on the parent account", acc.ID)
 			}
+		}
+		if err := s.checkNativeIPv6Binding(ctx, *input.ProxyID, cachedTargets); err != nil {
+			return nil, err
 		}
 	}
 

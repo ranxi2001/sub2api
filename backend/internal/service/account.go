@@ -18,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/geminicli"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/typesafe"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
@@ -305,6 +306,11 @@ func accountLoadPreferenceRate(account *Account, loadRate int) int {
 
 func (a *Account) IsSchedulable() bool {
 	if a.ValidateInitialProxy() != nil {
+		return false
+	}
+	// This process cannot reach upstreams for the account until its own source
+	// address is back; there is no direct or IPv4 fallback.
+	if a.Proxy.IsNativeIPv6() && !nativeipv6.IsReady(a.Proxy.Host) {
 		return false
 	}
 	// Fail closed until the four gateway protocols and their final admission

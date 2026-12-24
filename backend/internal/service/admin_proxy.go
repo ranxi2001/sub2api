@@ -12,6 +12,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httpclient"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/util/httputil"
 )
@@ -74,6 +75,13 @@ func (s *adminServiceImpl) CreateProxy(ctx context.Context, input *CreateProxyIn
 		return nil, infraerrors.BadRequest("PROXY_WARN_DAYS_INVALID", "expiry_warn_days must be >= 0")
 	}
 
+	if input.Protocol == nativeipv6.Scheme {
+		return nil, ErrNativeIPv6Managed
+	}
+	if err := s.rejectNativeIPv6Backup(ctx, input.BackupProxyID); err != nil {
+		return nil, err
+	}
+
 	proxy := &Proxy{
 		Name:           input.Name,
 		Protocol:       input.Protocol,
@@ -106,6 +114,14 @@ func (s *adminServiceImpl) UpdateProxy(ctx context.Context, id int64, input *Upd
 	}
 	proxy, err := s.proxyRepo.GetByID(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	if proxy.IsNativeIPv6() || input.Protocol == nativeipv6.Scheme {
+		if err := validateNativeIPv6ProxyUpdate(proxy, input); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.rejectNativeIPv6Backup(ctx, input.BackupProxyID); err != nil {
 		return nil, err
 	}
 	if proxy.MihomoNodeID != "" && ((input.Protocol != "" && input.Protocol != proxy.Protocol) ||

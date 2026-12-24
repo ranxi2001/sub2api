@@ -14,6 +14,7 @@ import (
 	"log/slog"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -812,6 +813,9 @@ func validateDataProxy(item DataProxy) error {
 	}
 	if strings.TrimSpace(item.Host) == "" {
 		return errors.New("proxy host is required")
+	}
+	if item.Protocol == nativeipv6.Scheme {
+		return errors.New("IPv6 egress addresses belong to one server and cannot be imported; allocate a new one instead")
 	}
 	if item.Port <= 0 || item.Port > 65535 {
 		return errors.New("proxy port is invalid")
