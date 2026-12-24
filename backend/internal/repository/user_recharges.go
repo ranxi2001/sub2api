@@ -13,22 +13,17 @@ var _ service.UserRechargeRepository = (*channelRepository)(nil)
 
 // Financial history is read from durable facts, not the current user balance.
 // Never return codes, trade numbers, provider credentials, or raw snapshots.
+// All amounts use the site's CNY book value, including refunds and credited balances.
+// Provider currency metadata and crypto quantities do not change that unit.
 const userRechargeRecordsCTE = `WITH paid AS (
  SELECT p.id,p.user_id,p.user_email,p.user_name,p.order_type,p.pay_amount,p.amount,p.refund_amount,p.status,p.payment_type,p.paid_at,
-  p.provider_snapshot->>'crypto_amount' AS crypto_amount,
-  lower(COALESCE(NULLIF(p.provider_snapshot->>'provider_key',''),NULLIF(p.provider_key,''),p.payment_type)) AS method_key,
-  CASE WHEN upper(p.provider_snapshot->>'currency') ~ '^[A-Z]{3,4}$' THEN upper(p.provider_snapshot->>'currency') END AS order_currency
+  lower(COALESCE(NULLIF(p.provider_snapshot->>'provider_key',''),NULLIF(p.provider_key,''),p.payment_type)) AS method_key
  FROM payment_orders p
  WHERE p.paid_at >= $1 AND p.paid_at < $2 AND p.order_type IN ('balance','subscription')
 ), payments AS (
  SELECT 'payment:'||p.id AS id,p.user_id,COALESCE(u.email,p.user_email,'') AS user_account,
   COALESCE(u.username,p.user_name,'') AS user_name,'payment'::text AS source,p.order_type AS kind,
-  CASE WHEN p.method_key IN ('binance_pay','okx_pay') AND p.crypto_amount ~ '^[0-9]{1,16}(\.[0-9]{1,8})?$'
-   THEN p.crypto_amount ELSE p.pay_amount::text END AS amount,
-  CASE WHEN p.method_key IN ('binance_pay','okx_pay') AND p.crypto_amount ~ '^[0-9]{1,16}(\.[0-9]{1,8})?$'
-   THEN 'USDT' ELSE p.order_currency END AS currency,
-  CASE WHEN p.method_key IN ('binance_pay','okx_pay') AND p.crypto_amount ~ '^[0-9]{1,16}(\.[0-9]{1,8})?$'
-   THEN 'paid' ELSE 'order_amount' END AS amount_basis,
+  p.pay_amount::text AS amount,'CNY'::text AS currency,'order_amount'::text AS amount_basis,
   CASE WHEN p.order_type='balance' THEN p.amount::text END AS credited_amount,
   CASE WHEN p.method_key IN ('binance_pay','okx_pay','bepusdt','easypay','stripe','airwallex') THEN p.method_key
    WHEN p.method_key IN ('alipay','alipay_direct') THEN 'alipay'
@@ -37,13 +32,13 @@ const userRechargeRecordsCTE = `WITH paid AS (
    WHEN p.method_key LIKE 'usdt.%' OR p.method_key LIKE 'usdc.%' THEN 'bepusdt'
    ELSE 'unknown' END AS method,
   CASE WHEN p.payment_type IN ('alipay','wxpay') OR p.payment_type ~ '^(usdt|usdc)\.[a-z0-9]{2,16}$' THEN p.payment_type ELSE '' END AS method_detail,
-  p.status,CASE WHEN p.refund_amount>0 THEN p.refund_amount::text END AS refund_amount,p.order_currency AS refund_currency,p.paid_at AS recharged_at,p.pay_amount::text AS ledger_amount
+  p.status,CASE WHEN p.refund_amount>0 THEN p.refund_amount::text END AS refund_amount,'CNY'::text AS refund_currency,p.paid_at AS recharged_at,p.pay_amount::text AS ledger_amount
  FROM paid p LEFT JOIN users u ON u.id=p.user_id
 ), cards AS (
  SELECT 'card:'||(SELECT min(n) FROM unnest(c.receipt_redeem_ids) n) AS id,c.user_id,COALESCE(u.email,'') AS user_account,
   COALESCE(u.username,'') AS user_name,'card_auto'::text AS source,'balance'::text AS kind,
   COALESCE(c.receipt_paid_amount,c.amount)::text AS amount,
-  CASE WHEN c.receipt_paid_amount IS NOT NULL THEN 'CNY' ELSE 'USD' END AS currency,
+  'CNY'::text AS currency,
   CASE WHEN c.receipt_paid_amount IS NOT NULL THEN 'order_amount' ELSE 'credited' END AS amount_basis,c.amount::text AS credited_amount,
   'alipay'::text AS method,''::text AS method_detail,'COMPLETED'::text AS status,NULL::text AS refund_amount,NULL::text AS refund_currency,c.redeemed_at AS recharged_at,COALESCE(c.receipt_paid_amount,c.amount)::text AS ledger_amount
  FROM catfk_orders c LEFT JOIN users u ON u.id=c.user_id
@@ -53,7 +48,7 @@ const userRechargeRecordsCTE = `WITH paid AS (
   COALESCE(u.username,'') AS user_name,CASE WHEN r.type='admin_balance' THEN 'admin' ELSE 'redeem' END AS source,
   CASE WHEN r.type='subscription' THEN 'subscription' ELSE 'balance' END AS kind,
   CASE WHEN r.type<>'subscription' THEN r.value::text END AS amount,
-  CASE WHEN r.type<>'subscription' THEN 'USD' END AS currency,
+  'CNY'::text AS currency,
   'credited'::text AS amount_basis,CASE WHEN r.type<>'subscription' THEN r.value::text END AS credited_amount,
   'unknown'::text AS method,''::text AS method_detail,'COMPLETED'::text AS status,NULL::text AS refund_amount,NULL::text AS refund_currency,r.used_at AS recharged_at,CASE WHEN r.type<>'subscription' THEN r.value::text END AS ledger_amount
  FROM redeem_codes r LEFT JOIN users u ON u.id=r.used_by

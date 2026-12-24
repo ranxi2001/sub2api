@@ -1,0 +1,19 @@
+{
+  "source_commit": "66895f8caacd47c46a8854a5afe32f2e161752a2",
+  "mode": "Actual AccountOpsView and UserRechargeTable with isolated mock APIs and fictional data; no production API",
+  "created_at": "2026-12-24T08:53:39.352Z",
+  "currencies": [
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）",
+    "人民币（CNY）"
+  ],
+  "browser_errors": []
+}
