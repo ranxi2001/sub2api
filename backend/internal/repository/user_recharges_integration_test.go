@@ -51,6 +51,8 @@ func TestUserRechargesMergeExactSourcesWithoutDoubleCounting(t *testing.T) {
 	require.Len(t, out.Items, 7)
 	require.EqualValues(t, 1, out.UnlinkedLegacyCardOrders)
 	for _, item := range out.Items {
+		require.NotNil(t, item.Currency)
+		require.Equal(t, "CNY", *item.Currency)
 		require.NotEqual(t, fmt.Sprintf("redeem:%d", paymentCredit), item.ID)
 		require.NotEqual(t, fmt.Sprintf("redeem:%d", cardOne), item.ID)
 		require.NotEqual(t, fmt.Sprintf("redeem:%d", cardTwo), item.ID)
@@ -59,9 +61,12 @@ func TestUserRechargesMergeExactSourcesWithoutDoubleCounting(t *testing.T) {
 			require.Equal(t, "CNY", *item.Currency)
 		}
 		if item.Method == "binance_pay" {
-			require.Equal(t, "10.00", *item.Amount)
-			require.Equal(t, "USDT", *item.Currency)
+			require.Equal(t, "66.00", *item.Amount)
+			require.Equal(t, "order_amount", item.AmountBasis)
 			require.Equal(t, "subscription", item.Kind)
+		}
+		if item.Source == "redeem" && item.Kind == "subscription" {
+			require.Nil(t, item.Amount)
 		}
 		if item.Source == "admin" {
 			require.Equal(t, "credited", item.AmountBasis)
@@ -83,6 +88,7 @@ func TestUserRechargesMergeExactSourcesWithoutDoubleCounting(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "PARTIALLY_REFUNDED", out.Items[0].Status)
 	require.Equal(t, "10.00", *out.Items[0].RefundAmount)
+	require.Equal(t, "CNY", *out.Items[0].RefundCurrency)
 	filter.Method = ""
 	filter.Source = "admin"
 	filter.Search = "missing@example.invalid"
@@ -94,4 +100,40 @@ func TestUserRechargesMergeExactSourcesWithoutDoubleCounting(t *testing.T) {
 	out, err = repo.ListUserRecharges(ctx, filter)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, out.Total)
+
+	// An old automatic card receipt without a quoted price still uses CNY credits.
+	_, err = db.Exec(`UPDATE catfk_orders SET receipt_paid_amount=NULL WHERE trade_no='fixture-card-trade'`)
+	require.NoError(t, err)
+	filter.Search, filter.Source = "", "card_auto"
+	out, err = repo.ListUserRecharges(ctx, filter)
+	require.NoError(t, err)
+	require.Len(t, out.Items, 1)
+	require.Equal(t, "15.00000000", *out.Items[0].Amount)
+	require.Equal(t, "CNY", *out.Items[0].Currency)
+	require.Equal(t, "credited", out.Items[0].AmountBasis)
+
+	// Legacy provider labels, missing snapshots and crypto quantities must not
+	// replace the site's CNY order/refund amounts for any payment provider.
+	for _, method := range []string{"binance_pay", "okx_pay", "bepusdt", "easypay", "alipay", "wxpay", "stripe", "airwallex"} {
+		for _, snapshot := range []string{`{"currency":"USD","crypto_amount":"10.00"}`, `{}`} {
+			_, err = db.Exec(`UPDATE payment_orders SET payment_type=$1,provider_key=$1,provider_snapshot=$2::jsonb WHERE id=$3`, method, snapshot, order)
+			require.NoError(t, err)
+			filter.Source, filter.Method = "payment", method
+			out, err = repo.ListUserRecharges(ctx, filter)
+			require.NoError(t, err)
+			var found bool
+			for _, item := range out.Items {
+				if item.ID != fmt.Sprintf("payment:%d", order) {
+					continue
+				}
+				found = true
+				require.Equal(t, "198.00", *item.Amount)
+				require.Equal(t, "CNY", *item.Currency)
+				require.Equal(t, "order_amount", item.AmountBasis)
+				require.Equal(t, "10.00", *item.RefundAmount)
+				require.Equal(t, "CNY", *item.RefundCurrency)
+			}
+			require.True(t, found, "provider %s, snapshot %s", method, snapshot)
+		}
+	}
 }

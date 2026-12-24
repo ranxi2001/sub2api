@@ -59,10 +59,10 @@
             <td class="p-3"><p>{{ row.user_account || t('userRecharges.deletedUser', { id: row.user_id }) }}</p><p class="mt-1 text-xs text-gray-500">{{ row.user_name }} · #{{ row.user_id }}</p></td>
             <td class="p-3">{{ t('userRecharges.sources.' + row.source) }}<p class="mt-1 text-xs text-gray-500">{{ t('userRecharges.kinds.' + row.kind) }}</p></td>
             <td class="p-3 tabular-nums"><p class="font-medium">{{ amount(row.amount) }}</p><p class="mt-1 text-xs text-gray-500">{{ t('userRecharges.bases.' + row.amount_basis) }}</p></td>
-            <td class="p-3">{{ row.currency || t('userRecharges.unknown') }}</td>
+            <td class="p-3">{{ currency(row.currency) }}</td>
             <td class="p-3">{{ t('userRecharges.methods.' + row.method) }}<p v-if="row.method_detail && row.method_detail !== row.method" class="mt-1 text-xs text-gray-500">{{ methodDetail(row.method_detail) }}</p></td>
             <td class="whitespace-nowrap p-3">{{ date(row.recharged_at) }}</td>
-            <td class="p-3">{{ status(row.status) }}<p v-if="row.refund_amount" class="mt-1 text-xs text-gray-500">{{ t('userRecharges.refund', { amount: row.refund_amount, currency: row.refund_currency || t('userRecharges.unknown') }) }}</p></td>
+            <td class="p-3">{{ status(row.status) }}<p v-if="row.refund_amount" class="mt-1 text-xs text-gray-500">{{ t('userRecharges.refund', { amount: row.refund_amount, currency: currency(row.refund_currency) }) }}</p></td>
           </tr></tbody>
         </table>
       </div>
@@ -98,6 +98,7 @@ function amount(value: string | null) {
  return integer + '.' + fraction.replace(/0+$/, '').padEnd(2, '0')
 }
 const date = (value: string) => new Date(value).toLocaleString(locale.value, { timeZoneName: 'short' })
+const currency = (value: string | null) => value === 'CNY' ? t('userRecharges.cny') : value || t('userRecharges.unknown')
 const status = (value: string) => ['PAID', 'RECHARGING', 'COMPLETED', 'FAILED', 'REFUND_REQUESTED', 'REFUNDING', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'REFUND_FAILED'].includes(value) ? t('userRecharges.states.' + value) : t('userRecharges.unknown')
 const methodDetail = (value: string) => ['alipay', 'wxpay'].includes(value) ? t('userRecharges.methods.' + value) : value
 function cancel() { version++; controller?.abort(); clearTimeout(timer); timer = undefined; loading.value = false }
