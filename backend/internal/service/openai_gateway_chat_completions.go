@@ -554,7 +554,8 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		if account.Type == AccountTypeAPIKey &&
 			!account.routesByModel() &&
 			openai_compat.ResolveResponsesSupport(account.Extra) == openai_compat.ResponsesSupportUnknown &&
-			!isResponsesEndpointSupportedByStatus(resp.StatusCode) {
+			(isResponsesEndpointUnsupportedHTTPResponse(resp.StatusCode, upstreamMsg, respBody) ||
+				(resp.StatusCode == http.StatusNotFound && isConvertedResponsesInputStringRejectionBody(respBody))) {
 			logger.L().Info("openai chat_completions: /responses unsupported, falling back to raw chat completions",
 				zap.Int64("account_id", account.ID),
 				zap.Int("upstream_status", resp.StatusCode),
@@ -732,7 +733,17 @@ func splitResponsesValidationFields(value string) ([]string, bool) {
 }
 
 func isConvertedResponsesInputStringRejection(status int, responseBody []byte) bool {
-	if status != http.StatusBadRequest || !json.Valid(responseBody) {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	return isConvertedResponsesInputStringRejectionBody(responseBody)
+}
+
+// isConvertedResponsesInputStringRejectionBody 只看报文体识别结构化 input
+// 拒绝（不含状态码约束）。部分上游对能力未知的账号以 404 返回同类拒绝，
+// 降级分支需要单独识别这一形态；模型/资源类 404 不在此列。
+func isConvertedResponsesInputStringRejectionBody(responseBody []byte) bool {
+	if !json.Valid(responseBody) {
 		return false
 	}
 	envelope := gjson.ParseBytes(responseBody)

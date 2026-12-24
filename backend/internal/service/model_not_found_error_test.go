@@ -31,6 +31,18 @@ func TestIsUpstreamModelNotFoundError(t *testing.T) {
 			want:       true,
 		},
 		{
+			name:       "404 deployment not found code",
+			statusCode: http.StatusNotFound,
+			body:       []byte(`{"error":{"code":"deployment_not_found"}}`),
+			want:       true,
+		},
+		{
+			name:       "404 no available channel message",
+			statusCode: http.StatusNotFound,
+			body:       []byte(`{"error":{"message":"no available channel for model gpt-x"}}`),
+			want:       true,
+		},
+		{
 			name:       "404 endpoint not found is not model specific",
 			statusCode: http.StatusNotFound,
 			body:       []byte(`{"error":{"message":"endpoint not found"}}`),
@@ -120,6 +132,11 @@ func TestIsOpenAICompatibleModelNotFound400(t *testing.T) {
 		want bool
 	}{
 		{name: "structured code", body: `{"error":{"code":"model_not_found","message":"No such deployment"}}`, want: true},
+		{name: "unavailable code", body: `{"error":{"code":"MODEL_NOT_AVAILABLE"}}`, want: true},
+		{name: "deployment code", body: `{"error":{"code":"DeploymentNotFound"}}`, want: true},
+		{name: "quoted unsupported model", body: `The requested model 'astra' is unsupported`, want: true},
+		{name: "relay channel", body: `模型 astra 无可用渠道`, want: true},
+		{name: "model feature", body: `Model output is not supported`, want: false},
 		{name: "unknown provider", body: `{"error":{"message":"Unknown provider for model claude-x"}}`, want: true},
 		{name: "model not found", body: `{"error":{"message":"Model not found: claude-x"}}`, want: true},
 		{name: "unknown model", body: `{"error":{"message":"unknown model: claude-x"}}`, want: true},
@@ -128,6 +145,8 @@ func TestIsOpenAICompatibleModelNotFound400(t *testing.T) {
 		{name: "invalid parameter remains terminal", body: `{"error":{"code":"invalid_request_error","message":"Invalid value for temperature"}}`, want: false},
 		{name: "structured non-matching code overrides model not found message", body: `{"error":{"code":"invalid_request_error","message":"Model not found: claude-x"}}`, want: false},
 		{name: "structured non-matching error code overrides unsupported message", body: `{"error":{"code":"upstream_error","message":"The requested model is not supported"}}`, want: false},
+		{name: "function calling capability error is not a missing model", body: `{"error":{"message":"function calling not supported"}}`, want: false},
+		{name: "tools capability error is not a missing model", body: `{"error":{"message":"tools not supported"}}`, want: false},
 		{name: "echoed phrase is ignored", body: `{"error":{"message":"Invalid request"},"echo":"model not found"}`, want: false},
 	}
 
