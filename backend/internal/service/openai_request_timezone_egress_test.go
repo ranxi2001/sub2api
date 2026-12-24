@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	coderws "github.com/coder/websocket"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -25,6 +26,25 @@ type egressTimezoneProber struct {
 	mu    sync.Mutex
 	calls []string
 	probe func(context.Context, string) (*ProxyExitInfo, int64, error)
+}
+
+type requestTimezoneCaptureUpstream struct {
+	requests []*http.Request
+	proxies  []string
+}
+
+func (u *requestTimezoneCaptureUpstream) Do(req *http.Request, proxy string, _ int64, _ int) (*http.Response, error) {
+	u.requests = append(u.requests, req)
+	u.proxies = append(u.proxies, proxy)
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader("")),
+	}, nil
+}
+
+func (u *requestTimezoneCaptureUpstream) DoWithTLS(req *http.Request, proxy string, accountID int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u.Do(req, proxy, accountID, concurrency)
 }
 
 func (p *egressTimezoneProber) ProbeProxy(ctx context.Context, proxy string) (*ProxyExitInfo, int64, error) {
@@ -178,6 +198,40 @@ func TestRequestTimezoneEgressProxyChangeAndFailure(t *testing.T) {
 	require.Equal(t, "Asia/Shanghai", req.Header.Get("X-Timezone"))
 	require.Equal(t, []string{"proxy-a", "proxy-b", "bad"}, probe.calls)
 }
+
+func TestRequestTimezoneBindsAtSelectedHTTPTestEgress(t *testing.T) {
+	probe := &egressTimezoneProber{probe: func(_ context.Context, proxy string) (*ProxyExitInfo, int64, error) {
+		zone := "Asia/Tokyo"
+		if proxy == "proxy-b" {
+			zone = "America/New_York"
+		}
+		return &ProxyExitInfo{IP: "203.0.113.10", Timezone: zone}, 0, nil
+	}}
+	upstream := &requestTimezoneCaptureUpstream{}
+	gateway := timezoneAutoService(true, true, probe)
+	gateway.httpUpstream = upstream
+	account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	original := localeTestBody([]string{"<environment_context><timezone>Asia/Shanghai</timezone></environment_context>"}, nil)
+	ctx := gateway.withRequestTimezoneEgress(context.Background(), account)
+	for _, proxy := range []string{"proxy-a", "proxy-b"} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.com/v1/responses", bytes.NewReader(original))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Timezone", "Asia/Shanghai")
+		resp, err := gateway.doOpenAIProxyAttempt(req, account, runtimeProxyEgress{url: proxy, proxyID: 1})
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+	}
+	require.Equal(t, []string{"proxy-a", "proxy-b"}, upstream.proxies)
+	for index, want := range []string{"Asia/Tokyo", "America/New_York"} {
+		body, err := io.ReadAll(upstream.requests[index].Body)
+		require.NoError(t, err)
+		require.Contains(t, gjson.GetBytes(body, "input.0.content.0.text").String(), want)
+		require.Equal(t, want, upstream.requests[index].Header.Get("X-Timezone"))
+	}
+	require.Equal(t, []string{"proxy-a", "proxy-b"}, probe.calls)
+}
+
 func TestRequestTimezoneEgressCacheExpiryAndValidation(t *testing.T) {
 	for _, tc := range []struct {
 		ip, zone string
