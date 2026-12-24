@@ -274,7 +274,7 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 			resp = retriedResp
 		}
 		notificationTradeNo := o.PaymentTradeNo
-		isEasyPay := payment.GetBasePaymentType(prov.ProviderKey()) == payment.TypeEasyPay
+		requiresVerifiedFulfillment := payment.GetBasePaymentType(prov.ProviderKey()) == payment.TypeEasyPay || prov.ProviderKey() == payment.TypeQufu
 		if upstreamTradeNo := strings.TrimSpace(resp.TradeNo); paymentOrderShouldPersistUpstreamTradeNo(queryRef, upstreamTradeNo, notificationTradeNo) {
 			// Persist upstream tradeNo atomically inside toPaid/confirmCouponOrder only
 			// after amount, metadata, and recovery-window checks pass. Updating the row
@@ -283,14 +283,14 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		}
 		if err := s.HandlePaymentNotification(ctx, &payment.PaymentNotification{TradeNo: notificationTradeNo, OrderID: o.OutTradeNo, Amount: resp.Amount, Status: payment.ProviderStatusSuccess, Metadata: resp.Metadata}, prov.ProviderKey()); err != nil {
 			slog.Error("fulfillment failed during checkPaid", "orderID", o.ID, "error", err)
-			if isEasyPay || prov.ProviderKey() == payment.TypeBinancePay || prov.ProviderKey() == payment.TypeOKXPay {
+			if requiresVerifiedFulfillment || prov.ProviderKey() == payment.TypeBinancePay || prov.ProviderKey() == payment.TypeOKXPay {
 				// Invalid identity/amount and failed local persistence must remain
 				// eligible for reconciliation, never count as a recovered payment.
 				return ""
 			}
 			// Still return already_paid — order was paid, fulfillment can be retried
 		}
-		if isEasyPay {
+		if requiresVerifiedFulfillment {
 			current, loadErr := s.entClient.PaymentOrder.Get(ctx, o.ID)
 			if loadErr != nil || current.PaidAt == nil || (current.Status != OrderStatusPaid && current.Status != OrderStatusRecharging && current.Status != OrderStatusCompleted) {
 				return ""
@@ -348,7 +348,7 @@ func paymentOrderQueryReference(order *dbent.PaymentOrder, prov payment.Provider
 	}
 
 	switch payment.GetBasePaymentType(providerKey) {
-	case payment.TypeAlipay, payment.TypeEasyPay, payment.TypeWxpay:
+	case payment.TypeAlipay, payment.TypeEasyPay, payment.TypeWxpay, payment.TypeQufu:
 		return strings.TrimSpace(order.OutTradeNo)
 	default:
 		if tradeNo := strings.TrimSpace(order.PaymentTradeNo); tradeNo != "" {

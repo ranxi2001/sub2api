@@ -870,11 +870,13 @@ POST	/api/v1/payment/orders/verify	user	user	none	false	false	-
 GET	/api/v1/payment/plans	user	user	none	false	false	-
 POST	/api/v1/payment/public/orders/resolve	public	handler	none	false	false	-
 POST	/api/v1/payment/public/orders/verify	public	handler	none	false	false	-
+GET	/api/v1/payment/webhook/5fbao	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/airwallex	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/alipay	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/bepusdt	public	handler	none	false	false	-
 GET	/api/v1/payment/webhook/easypay	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/easypay	public	handler	none	false	false	-
+GET	/api/v1/payment/webhook/qufu	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/stripe	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/wxpay	public	handler	none	false	false	-
 GET	/api/v1/plugin-ui/:token/*path	capability	handler	none	false	false	-

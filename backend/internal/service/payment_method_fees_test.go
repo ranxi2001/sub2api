@@ -154,3 +154,49 @@ func TestProviderFeeCardAndLinkHaveIndependentQuotesAndCheckoutRates(t *testing.
 		require.Equal(t, tc.text, request.Amount)
 	}
 }
+
+func TestRechargeFeeWaiverConfigAndBoundary(t *testing.T) {
+	ctx := context.Background()
+	repo := &paymentConfigSettingRepoStub{}
+	svc := NewPaymentConfigService(newPaymentConfigServiceTestClient(t), repo, nil)
+	ordinary, usdt := 100.01, 200.0
+	require.NoError(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{
+		RechargeFeeWaiverMin: &ordinary, USDTRechargeFeeWaiverMin: &usdt,
+	}))
+	require.Equal(t, "100.01", repo.values[SettingRechargeFeeWaiverMin])
+	require.Equal(t, "200.00", repo.values[SettingUSDTRechargeFeeWaiverMin])
+	cfg, err := svc.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	for _, test := range []struct {
+		method string
+		amount float64
+		waived bool
+	}{
+		{"alipay", 100, false}, {"wxpay", 100.01, true}, {"stripe", 101, true},
+		{"usdt.trc20", 199.99, false}, {"usdt.bep20", 200, true}, {"usdc.polygon", 110, true},
+		{payment.TypeBinancePay, 199, false}, {payment.TypeOKXPay, 200, true},
+	} {
+		req := CreateOrderRequest{OrderType: payment.OrderTypeBalance, PaymentType: test.method, Amount: test.amount}
+		require.Equal(t, test.waived, cfg.waivesRechargeFee(req), test.method)
+		req.OrderType = payment.OrderTypeSubscription
+		require.False(t, cfg.waivesRechargeFee(req))
+	}
+	// 0.29 * 100 is not exactly representable in binary floating point.
+	cents := 0.29
+	require.NoError(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{RechargeFeeWaiverMin: &cents}))
+	require.Equal(t, "0.29", repo.values[SettingRechargeFeeWaiverMin])
+	cfg, err = svc.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.Equal(t, cents, cfg.RechargeFeeWaiverMin)
+	for _, invalid := range []float64{-1, 0.001, 0.291, 10.009} {
+		require.Error(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{USDTRechargeFeeWaiverMin: &invalid}))
+	}
+	require.Zero(t, parseRechargeWaiver("NaN"))
+	require.Zero(t, parseRechargeWaiver("+Inf"))
+	disabled := 0.0
+	require.NoError(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{RechargeFeeWaiverMin: &disabled}))
+	require.Equal(t, "200.00", repo.values[SettingUSDTRechargeFeeWaiverMin])
+	cfg, err = svc.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.False(t, cfg.waivesRechargeFee(CreateOrderRequest{OrderType: payment.OrderTypeBalance, PaymentType: "wxpay", Amount: 9999}))
+}
