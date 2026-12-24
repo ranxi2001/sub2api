@@ -12,8 +12,8 @@ import (
 var _ service.FundsLedgerRepository = (*channelRepository)(nil)
 
 // The owner defines all site book values as CNY. Use the order's book amount,
-// never the crypto transfer quantity or a market FX rate. Other reports retain
-// their original source currency fields.
+// never the crypto transfer quantity or a market FX rate. The recharge view
+// uses the same CNY amounts; stored provider snapshots remain unchanged.
 const fundsLedgerQuery = userRechargeRecordsCTE + `,
 income_rows AS (
  SELECT id,user_id,user_account,user_name,source,kind,ledger_amount AS amount,'CNY'::text AS currency,
