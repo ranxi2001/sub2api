@@ -18,6 +18,7 @@ var ErrSubsiteForbidden = infraerrors.Forbidden("SITE_ACCESS_DENIED", "This acco
 var ErrSubsiteUnavailable = infraerrors.ServiceUnavailable("SITE_UNAVAILABLE", "This site is unavailable")
 
 type Subsite struct {
+	MarkupRate   float64   `json:"markup_rate"`
 	ID           int64     `json:"id"`
 	OwnerUserID  int64     `json:"owner_user_id"`
 	Status       string    `json:"status"`
@@ -103,12 +104,14 @@ type SubsiteOpeningParams struct {
 	InitialDomain     *SubsiteInitialDomain
 }
 type SubsiteGroup struct {
-	GroupID            int64   `json:"group_id"`
-	GroupName          string  `json:"group_name"`
-	Enabled            bool    `json:"enabled"`
-	DisplayName        string  `json:"display_name"`
-	PurchaseMultiplier float64 `json:"purchase_multiplier"`
-	SellMultiplier     float64 `json:"sell_multiplier"`
+	PricingGroup       *Group   `json:"-"`
+	MarkupOverride     *float64 `json:"markup_override,omitempty"`
+	GroupID            int64    `json:"group_id"`
+	GroupName          string   `json:"group_name"`
+	Enabled            bool     `json:"enabled"`
+	DisplayName        string   `json:"display_name"`
+	PurchaseMultiplier float64  `json:"purchase_multiplier"`
+	SellMultiplier     float64  `json:"sell_multiplier"`
 }
 type SubsiteCustomer struct {
 	ID        int64     `json:"id"`
