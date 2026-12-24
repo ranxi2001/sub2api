@@ -146,14 +146,20 @@ func TestAPIKeyDailyLimitMidnight(t *testing.T) {
 	entry := apiKeyDailyUsageEntry(10, data, before)
 	require.Equal(t, 11.0, entry["used"])
 	require.Equal(t, 0.0, entry["remaining"])
-	require.Equal(t, "2027-01-01T00:00:00+08:00", entry["reset_at"].(time.Time).Format(time.RFC3339))
+	resetAt, ok := entry["reset_at"].(time.Time)
+	require.True(t, ok, "reset_at must be a time.Time")
+	require.Equal(t, "2027-01-01T00:00:00+08:00", resetAt.Format(time.RFC3339))
 	for _, start := range []*time.Time{&firstUse, nil} {
 		data.Window1dStart = start
 		entry = apiKeyDailyUsageEntry(10, data, midnight)
 		require.Equal(t, 0.0, entry["used"])
 		require.Equal(t, 10.0, entry["remaining"])
-		require.True(t, midnight.Equal(entry["window_start"].(time.Time)))
-		require.True(t, midnight.Add(24*time.Hour).Equal(entry["reset_at"].(time.Time)))
+		windowStart, ok := entry["window_start"].(time.Time)
+		require.True(t, ok, "window_start must be a time.Time")
+		resetAt, ok := entry["reset_at"].(time.Time)
+		require.True(t, ok, "reset_at must be a time.Time")
+		require.True(t, midnight.Equal(windowStart))
+		require.True(t, midnight.Add(24*time.Hour).Equal(resetAt))
 	}
 }
 
