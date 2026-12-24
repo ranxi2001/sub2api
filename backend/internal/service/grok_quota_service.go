@@ -518,7 +518,7 @@ func (s *GrokQuotaService) prepareProbe(ctx context.Context, accountID int64) (*
 }
 
 func (s *GrokQuotaService) resolveProxyURL(ctx context.Context, account *Account) string {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		raw, err := resolveInitialProxy(ctx, account, s.proxyRepo)
 		if err != nil {
 			return blockedInitialProxyURL

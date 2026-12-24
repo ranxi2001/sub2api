@@ -1098,11 +1098,22 @@ func truncateForLog(b []byte, maxBytes int) string {
 	return s
 }
 
+// 本机 IPv6 只能在当前主机绑定，不能作为 proxy 参数交给远端中继。
+func (a *Account) anthropicTransportProxyURL() string {
+	if a.ProxyID == nil || a.Proxy == nil {
+		return ""
+	}
+	if !a.Proxy.IsNativeIPv6() && a.IsCustomBaseURLEnabled() && a.GetCustomBaseURL() != "" {
+		return ""
+	}
+	return a.Proxy.URL()
+}
+
 // buildCustomRelayURL 构建自定义中继转发 URL
 // 在 path 后附加 beta=true 和可选的 proxy 查询参数
 func (s *GatewayService) buildCustomRelayURL(baseURL, path string, account *Account) string {
 	u := strings.TrimRight(baseURL, "/") + path + "?beta=true"
-	if account.ProxyID != nil && account.Proxy != nil {
+	if account.ProxyID != nil && account.Proxy != nil && !account.Proxy.IsNativeIPv6() {
 		proxyURL := account.Proxy.URL()
 		if proxyURL != "" {
 			u += "&proxy=" + url.QueryEscape(proxyURL)

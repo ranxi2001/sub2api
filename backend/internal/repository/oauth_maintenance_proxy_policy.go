@@ -41,6 +41,13 @@ func resolveOAuthMaintenanceProxy(ctx context.Context, client *dbent.Client, a *
 		return "", true, service.ErrOAuthInitialProxyUnavailable
 	}
 	savedRequired, _ := saved.Extra[service.OAuthInitialProxyRequiredExtraKey].(bool)
+	if !a.RequireInitialProxy() && !savedRequired && saved.Edges.Proxy != nil && saved.Edges.Proxy.Protocol == "ipv6" {
+		current := &service.Account{ProxyID: saved.ProxyID, Proxy: proxyEntityToService(saved.Edges.Proxy)}
+		if saved.Edges.Proxy.DeletedAt != nil || current.ValidateInitialProxy() != nil {
+			return "", true, service.ErrNativeIPv6Unavailable
+		}
+		return current.Proxy.URL(), true, nil
+	}
 	required = required || savedRequired
 	if !required {
 		return "", false, nil

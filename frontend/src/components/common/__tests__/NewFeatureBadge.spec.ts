@@ -50,6 +50,7 @@ describe('NewFeatureBadge', () => {
     ['channelResponseModel', NEW_FEATURE_NOTICES.channelResponseModel],
     ['accountUpstreamErrors', NEW_FEATURE_NOTICES.accountUpstreamErrors],
     ['proxyExitObservation', NEW_FEATURE_NOTICES.proxyExitObservation],
+    ['nativeIpv6', NEW_FEATURE_NOTICES.nativeIpv6],
     ['usageUsernameColumn', NEW_FEATURE_NOTICES.usageUsernameColumn],
     ['managementMCP', NEW_FEATURE_NOTICES.managementMCP],
     ['OAuth applications', NEW_FEATURE_NOTICES.oauthApplications],

@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), getById: vi.fn() },
   groups: { getAllIncludingInactive: vi.fn(), getById: vi.fn(), update: vi.fn() },
   channels: { list: vi.fn(), getById: vi.fn(), update: vi.fn() },
-  proxies: { getAll: vi.fn() }
+  proxies: { getAll: vi.fn(), getAllWithCount: vi.fn() }
 }))
 vi.mock('@/api/admin', () => ({ adminAPI: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 7 } }) }))
@@ -46,6 +46,7 @@ beforeEach(() => {
   api.groups.getById.mockImplementation(async () => JSON.parse(JSON.stringify(fixtureGroup)))
   api.channels.list.mockResolvedValue({ items: [], total: 0 })
   api.proxies.getAll.mockResolvedValue([])
+  api.proxies.getAllWithCount.mockResolvedValue([])
 })
 
 describe('media workspace', () => {
@@ -66,6 +67,7 @@ describe('media workspace', () => {
     await wrapper.get('[data-testid="create-video-account"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="create-account"]').attributes('data-kind')).toBe('video')
+    expect(api.proxies.getAllWithCount).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
   it('preserves the selected section in navigation and exposes group editing links', async () => {

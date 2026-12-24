@@ -468,7 +468,7 @@ func (s *OpenAIGatewayService) refreshHarvestIPPool(ctx context.Context) {
 	}
 	exits := make([]harvestIPPoolExit, 0, len(proxies))
 	for i := range proxies {
-		if proxies[i].IsExpired(now) {
+		if proxies[i].IsNativeIPv6() || proxies[i].IsExpired(now) {
 			continue
 		}
 		exits = append(exits, harvestIPPoolExit{url: proxies[i].URL(), name: strings.TrimSpace(proxies[i].Name)})
@@ -541,7 +541,7 @@ func (t *openAICodexTicket) needsRefresh(now time.Time, refreshBefore time.Durat
 }
 
 func (s *OpenAIGatewayService) lookupOpenAICodexTicket(account *Account, model string) *openAICodexTicket {
-	if s == nil || account.RequireInitialProxy() {
+	if s == nil || account.RequiresFixedEgress() {
 		return nil
 	}
 	s.openaiCodexTicketStateMu.Lock()
@@ -855,7 +855,7 @@ func (s *OpenAIGatewayService) openAICodexTicketBlocksAccount(account *Account, 
 }
 
 func (s *OpenAIGatewayService) openAICodexTicketReadyForRequest(account *Account, requestedModel string, requireCompact bool) bool {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return false
 	}
 	if s == nil || account == nil || !isOpenAICodexTicketAccount(account) || !s.openAICodexTicketEnabled() {
@@ -1418,7 +1418,7 @@ func IsMaskedProxyURL(raw string) bool {
 // OAuth session. They do not participate in harvest admission or inherit a
 // ticket identity/egress from another session.
 func isOpenAICodexTicketAccount(account *Account, upstreamModels ...string) bool {
-	if account.IsSIWCEnabled() || account.RequireInitialProxy() {
+	if account.IsSIWCEnabled() || account.RequiresFixedEgress() {
 		return false
 	}
 	if account == nil || !account.IsOpenAIOAuthLike() || account.IsShadow() || account.isExcelBPSAllModelsEnabled() {

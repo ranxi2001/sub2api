@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 )
 
 // allowedSchemes 代理协议白名单
@@ -31,7 +33,7 @@ var allowedSchemes = map[string]bool{
 //   - TrimSpace 后为空视为直连
 //   - url.Parse 失败返回 error（不含原始 URL，防凭据泄露）
 //   - Host 为空返回 error（用 Redacted() 脱敏）
-//   - Scheme 必须为 http/https/socks5/socks5h
+//   - Scheme 必须为 http/https/socks5/socks5h，或本机 IPv6 出口 ipv6://[公网地址]
 //   - socks5:// 自动升级为 socks5h://（确保 DNS 由代理端解析，防止 DNS 泄漏）
 func Parse(raw string) (trimmed string, parsed *url.URL, err error) {
 	trimmed = strings.TrimSpace(raw)
@@ -50,6 +52,19 @@ func Parse(raw string) (trimmed string, parsed *url.URL, err error) {
 	}
 
 	scheme := strings.ToLower(parsed.Scheme)
+	if scheme == nativeipv6.Scheme {
+		if strings.Contains(trimmed, "#") {
+			return "", nil, fmt.Errorf("invalid IPv6 source URL")
+		}
+		parsed.Scheme = scheme
+		source, err := nativeipv6.ParseSource(parsed)
+		if err != nil {
+			return "", nil, err
+		}
+		// 统一地址写法，保证同一出口只对应一个连接池键。
+		parsed.Host = "[" + source.String() + "]"
+		return parsed.String(), parsed, nil
+	}
 	if !allowedSchemes[scheme] {
 		return "", nil, fmt.Errorf("unsupported proxy scheme %q (allowed: http, https, socks5, socks5h)", scheme)
 	}

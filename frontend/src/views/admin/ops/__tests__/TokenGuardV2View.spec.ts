@@ -634,6 +634,22 @@ it('preserves legacy engine choices when only concurrency changes', async () => 
   expect(api.saveRuntime).toHaveBeenCalledWith({ engine: '', worker_concurrency: 4 })
 })
 
+it('formats IPv6 login exits and allows only the current account to reuse its assigned exit', async () => {
+  api.listAccounts.mockResolvedValueOnce({ items: [{ id: 42, name: 'Fixture', proxy_id: 7 }] })
+  api.listProxies.mockResolvedValueOnce([7, 8].map(id => ({
+    id, name: 'Exit', protocol: 'ipv6', host: '2001:db8::' + id, port: 0, account_count: 1
+  })))
+  const view = await mountControls()
+  await view.findAll('button').find(button => button.text() === 'tokenGuardV2.edit')!.trigger('click')
+  const own = view.get('option[value="proxy:7"]')
+  const other = view.get('option[value="proxy:8"]')
+  expect(own.text()).toContain('ipv6://[2001:db8::7]')
+  expect(own.text()).not.toContain(']:0')
+  expect(own.attributes('disabled')).toBeUndefined()
+  expect(other.attributes('disabled')).toBeDefined()
+  expect(other.text()).toContain('admin.accounts.ipv6Assigned')
+})
+
 it('uses local proxies for email OTP under the remote global engine', async () => {
   const data = await api.listGuard(); data.runtime_settings.engine = 'session_studio'
   api.listGuard.mockResolvedValue(data)

@@ -224,7 +224,7 @@ func (h *OpenAIOAuthHandler) RefreshToken(c *gin.Context) {
 	}
 
 	var proxyURL string
-	if req.ProxyID != nil {
+	if req.ProxyID != nil && *req.ProxyID != 0 {
 		proxy, err := h.adminService.GetProxy(c.Request.Context(), *req.ProxyID)
 		if err == nil && proxy != nil {
 			proxyURL = proxy.URL()
@@ -411,7 +411,7 @@ func (h *OpenAIOAuthHandler) CreateAccountFromCodexPAT(c *gin.Context) {
 	}
 
 	var proxyURL string
-	if req.ProxyID != nil {
+	if req.ProxyID != nil && *req.ProxyID != 0 {
 		proxy, err := h.adminService.GetProxy(c.Request.Context(), *req.ProxyID)
 		if err != nil {
 			response.ErrorFrom(c, err)

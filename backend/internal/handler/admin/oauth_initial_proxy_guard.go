@@ -53,6 +53,27 @@ func (h *AccountHandler) InitialOAuthProxyGuard(c *gin.Context) {
 		c.Abort()
 		return
 	}
+	// On native-enabled hosts a manual choice, including zero, precedes
+	// the static pool. Do not consume a reservation for these requests.
+	if provider, ok := h.adminService.(nativeIPv6Provider); ok && provider.NativeIPv6() != nil && provider.NativeIPv6().Configured() {
+		raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 8<<20+1))
+		var selected struct {
+			ProxyID *int64 `json:"proxy_id"`
+		}
+		if err != nil || len(raw) > 8<<20 || json.Unmarshal(raw, &selected) != nil ||
+			(selected.ProxyID != nil && *selected.ProxyID < 0) {
+			response.BadRequest(c, "Invalid OAuth request")
+			c.Abort()
+			return
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+		if selected.ProxyID != nil {
+			ctx := service.WithExplicitOAuthProxy(c.Request.Context(), *selected.ProxyID)
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+			return
+		}
+	}
 	ctx, id, err := preparer.PrepareInitialOAuthProxy(c.Request.Context(), platform)
 	if err != nil {
 		response.ErrorFrom(c, err)

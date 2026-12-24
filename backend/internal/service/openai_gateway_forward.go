@@ -59,7 +59,7 @@ func accountUsesPrismBrowser(account *Account, cfg *config.Config) bool {
 }
 
 func accountHasPrismBrowser(account *Account) bool {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return false
 	}
 	if account == nil || account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth || account.IsShadow() {

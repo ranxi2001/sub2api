@@ -55,6 +55,9 @@ func (h *ProxyHandler) ExportData(c *gin.Context) {
 	dataProxies := make([]DataProxy, 0, len(proxies))
 	for i := range proxies {
 		p := proxies[i]
+		if p.IsNativeIPv6() {
+			continue
+		}
 		key := buildProxyKey(p.Protocol, p.Host, p.Port, p.Username, p.Password)
 
 		var expiresAt *int64
@@ -122,6 +125,9 @@ func (h *ProxyHandler) ImportData(c *gin.Context) {
 	proxyNameToID := make(map[string]int64, len(existingProxies))
 	for i := range existingProxies {
 		p := existingProxies[i]
+		if p.IsNativeIPv6() {
+			continue
+		}
 		key := buildProxyKey(p.Protocol, p.Host, p.Port, p.Username, p.Password)
 		proxyByKey[key] = p
 		if p.Name != "" {

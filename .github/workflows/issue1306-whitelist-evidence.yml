@@ -79,9 +79,11 @@ jobs:
         shell: bash
         run: |
           git worktree add --detach "$BASELINE_DIR" "$BASELINE_SHA"
-          cmp frontend/package.json "$BASELINE_DIR/frontend/package.json"
-          cmp frontend/pnpm-lock.yaml "$BASELINE_DIR/frontend/pnpm-lock.yaml"
-          pnpm --dir "$BASELINE_DIR/frontend" install --offline --frozen-lockfile --ignore-scripts
+          # Each side installs from its own lockfile; record whether they differ.
+          for file in package.json pnpm-lock.yaml; do
+            diff -qs "frontend/$file" "$BASELINE_DIR/frontend/$file" || test "$?" -eq 1
+          done > "$EVIDENCE_DIR/dependencies.txt"
+          pnpm --dir "$BASELINE_DIR/frontend" install --frozen-lockfile --ignore-scripts
           npm install --prefix "$RUNNER_TEMP/issue1306-browser" --no-save --ignore-scripts playwright@1.56.1
           node "$PLAYWRIGHT_ROOT/cli.js" install --with-deps chromium
           sudo apt-get update

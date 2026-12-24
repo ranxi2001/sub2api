@@ -52,6 +52,7 @@ vi.mock('@/stores/app', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     user: { id: 41, role: 'admin' },
+    isAdmin: true,
     get isSimpleMode() {
       return authIsSimpleMode.value
     }
@@ -61,6 +62,8 @@ vi.mock('@/stores/auth', () => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     proxies: {
+      getNativeIpv6Status: vi.fn().mockResolvedValue({ configured: false }),
+      allocateNativeIpv6: vi.fn(),
       getProxyAccounts: vi.fn().mockResolvedValue([]),
       testProxy: vi.fn().mockResolvedValue({ success: true, message: 'Connected', latency_ms: 12 }),
     },
@@ -350,7 +353,7 @@ function buildOpenAIOAuthParentAccount() {
   } as any
 }
 
-function mountModal(account = buildAccount(), renderGroupSelector = false) {
+function mountModal(account = buildAccount(), renderGroupSelector = false, renderProxySelector = false) {
   return mount(EditAccountModal, {
     props: {
       show: true,
@@ -363,7 +366,7 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
         BaseDialog: BaseDialogStub,
         Select: SelectStub,
         Icon: true,
-        ProxySelector: true,
+        ProxySelector: !renderProxySelector,
         GroupSelector: renderGroupSelector ? false : GroupSelectorStub,
         ModelWhitelistSelector: ModelWhitelistSelectorStub
       }
@@ -372,6 +375,33 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
 }
 
 describe('EditAccountModal', () => {
+  it.each(['oauth', 'apikey'])('can replace a single %s account exit without enabling automatic assignment', async type => {
+    const previous = { id: 17, protocol: 'ipv6', host: '2001:db8::17', port: 0, name: 'Previous', account_count: 1 }
+    const base = type === 'oauth' ? buildOpenAIOAuthParentAccount() : buildAccount()
+    const account = { ...base, id: 7, proxy_id: 17, proxy: previous }
+    const replacement = { ...previous, id: 22, host: '2001:db8::22', name: 'New', account_count: 0 }
+    vi.mocked(adminAPI.proxies.getNativeIpv6Status).mockResolvedValueOnce({
+      configured: true, available: true, auto_assign: true, interface: 'eth0', prefix: '2001:db8::/64', ready: 1, pending: 0
+    })
+    vi.mocked(adminAPI.proxies.allocateNativeIpv6).mockResolvedValueOnce(replacement as any)
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account, false, true)
+    await wrapper.setProps({ proxies: [previous] })
+    await flushPromises()
+    const picker = wrapper.getComponent({ name: 'ProxySelector' })
+    expect(picker.text()).toContain('ipv6://[2001:db8::17]')
+    await picker.get('.select-trigger').trigger('click')
+    expect(picker.find('[data-testid="proxy-direct"]').exists()).toBe(false)
+    expect(picker.text()).not.toContain('admin.accounts.ipv6Assigned')
+    await picker.get('[data-testid="allocate-ipv6"]').trigger('click')
+    await flushPromises()
+    expect(picker.text()).toContain('ipv6://[2001:db8::22]')
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledWith(7, expect.objectContaining({ proxy_id: 22 }))
+  })
+
   it('shows and toggles the account stream-only setting', async () => {
     const wrapper = mountModal({ ...buildAccount(), stream_only: true } as any)
     await flushPromises()

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"time"
 
@@ -510,6 +511,21 @@ func ProvideProxyExpiryService(proxyRepo ProxyRepository, cfg *config.Config) *P
 	svc := NewProxyExpiryService(proxyRepo, time.Minute)
 	startBackgroundService(cfg, svc)
 	return svc
+}
+
+// ProvideNativeIPv6Service attaches IPv6 exits to account administration. It is
+// not a background job: every serving process needs its source addresses.
+func ProvideNativeIPv6Service(cfg *config.Config, proxies ProxyRepository, settings SettingRepository, admin AdminService) (*NativeIPv6Service, error) {
+	store, ok := proxies.(NativeIPv6Store)
+	if !ok {
+		return nil, errors.New("proxy repository does not support native IPv6 addresses")
+	}
+	svc := NewNativeIPv6Service(cfg.NativeIPv6, store, settings)
+	if impl, ok := admin.(*adminServiceImpl); ok {
+		impl.nativeIPv6 = svc
+	}
+	svc.Start()
+	return svc, nil
 }
 
 // ProvideSubscriptionExpiryService creates and starts SubscriptionExpiryService.
@@ -1200,6 +1216,7 @@ var ProviderSet = wire.NewSet(
 	ProvideOpenAICodexVersionSyncService,
 	ProvideClaudeCodeVersionSyncService,
 	ProvideProxyExpiryService,
+	ProvideNativeIPv6Service,
 	ProvideSubscriptionExpiryService,
 	ProvideTimingWheelService,
 	ProvideDashboardAggregationService,

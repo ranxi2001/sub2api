@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 )
 
 const (
@@ -42,9 +44,21 @@ func (p *Proxy) IsExpired(now time.Time) bool {
 	return p.ExpiresAt != nil && !p.ExpiresAt.After(now)
 }
 
+// IsNativeIPv6 reports whether this entry is one of a host's own IPv6 source
+// addresses instead of a proxy server.
+func (p *Proxy) IsNativeIPv6() bool {
+	return p != nil && p.Protocol == nativeipv6.Scheme
+}
+
 func (p *Proxy) URL() string {
 	if p.RequireValid && !IsInitialStaticProxy(p, time.Now()) {
 		return blockedInitialProxyURL
+	}
+	if p.IsNativeIPv6() {
+		if !p.IsActive() {
+			return blockedInitialProxyURL
+		}
+		return nativeipv6.SourceURL(p.Host)
 	}
 	u := &url.URL{
 		Scheme: p.Protocol,
