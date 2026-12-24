@@ -39,8 +39,8 @@ func TestIsWindowExpired(t *testing.T) {
 			want:     true,
 		},
 		{
-			name:     "active 1d window (started 12h ago)",
-			start:    rateLimitTimePtr(now.Add(-12 * time.Hour)),
+			name:     "active 1d window (Beijing midnight)",
+			start:    rateLimitTimePtr(APIKeyDayStart(now)),
 			duration: RateLimitWindow1d,
 			want:     false,
 		},
@@ -91,7 +91,7 @@ func TestAPIKey_EffectiveUsage(t *testing.T) {
 				Usage1d:       10.0,
 				Usage7d:       50.0,
 				Window5hStart: rateLimitTimePtr(now.Add(-1 * time.Hour)),
-				Window1dStart: rateLimitTimePtr(now.Add(-12 * time.Hour)),
+				Window1dStart: rateLimitTimePtr(APIKeyDayStart(now)),
 				Window7dStart: rateLimitTimePtr(now.Add(-3 * 24 * time.Hour)),
 			},
 			want5h: 5.0,
@@ -133,7 +133,7 @@ func TestAPIKey_EffectiveUsage(t *testing.T) {
 				Usage1d:       10.0,
 				Usage7d:       50.0,
 				Window5hStart: rateLimitTimePtr(now.Add(-6 * time.Hour)),
-				Window1dStart: rateLimitTimePtr(now.Add(-12 * time.Hour)),
+				Window1dStart: rateLimitTimePtr(APIKeyDayStart(now)),
 				Window7dStart: nil,
 			},
 			want5h: 0,
@@ -147,7 +147,7 @@ func TestAPIKey_EffectiveUsage(t *testing.T) {
 				Usage1d:       0,
 				Usage7d:       0,
 				Window5hStart: rateLimitTimePtr(now.Add(-1 * time.Hour)),
-				Window1dStart: rateLimitTimePtr(now.Add(-1 * time.Hour)),
+				Window1dStart: rateLimitTimePtr(APIKeyDayStart(now)),
 				Window7dStart: rateLimitTimePtr(now.Add(-1 * time.Hour)),
 			},
 			want5h: 0,
@@ -188,7 +188,7 @@ func TestAPIKeyRateLimitData_EffectiveUsage(t *testing.T) {
 				Usage1d:       8.0,
 				Usage7d:       40.0,
 				Window5hStart: rateLimitTimePtr(now.Add(-2 * time.Hour)),
-				Window1dStart: rateLimitTimePtr(now.Add(-10 * time.Hour)),
+				Window1dStart: rateLimitTimePtr(APIKeyDayStart(now)),
 				Window7dStart: rateLimitTimePtr(now.Add(-2 * 24 * time.Hour)),
 			},
 			want5h: 3.0,
@@ -242,4 +242,21 @@ func TestAPIKeyRateLimitData_EffectiveUsage(t *testing.T) {
 
 func rateLimitTimePtr(t time.Time) *time.Time {
 	return &t
+}
+
+func TestAPIKeyBeijingDailyBoundary(t *testing.T) {
+	midnight := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)
+	before := midnight.Add(-time.Nanosecond)
+	if !NextAPIKeyDailyReset(before).Equal(midnight) || !APIKeyDayStart(midnight).Equal(midnight) {
+		t.Fatal("expected Beijing midnight at 16:00 UTC")
+	}
+	for _, loc := range []*time.Location{time.UTC, time.FixedZone("PST", -8*3600), apiKeyBeijing} {
+		start := before.In(loc)
+		if windowExpiredAt(&start, RateLimitWindow1d, before) || !windowExpiredAt(&start, RateLimitWindow1d, midnight) {
+			t.Fatalf("legacy partial day did not roll over at midnight in %v", loc)
+		}
+		if windowExpiredAt(&start, RateLimitWindow5h, midnight) || windowExpiredAt(&start, RateLimitWindow7d, midnight) {
+			t.Fatal("midnight cleared other limits")
+		}
+	}
 }

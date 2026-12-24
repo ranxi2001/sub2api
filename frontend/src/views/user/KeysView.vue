@@ -303,38 +303,41 @@
                 </span>
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
-              <!-- Quota progress (if quota is set) -->
-              <div v-if="row.quota > 0" class="mt-1.5">
+              <div v-for="item in quotaProgress(row)" :key="item.label" class="mt-1.5">
                 <div class="flex items-center gap-1.5">
-                  <span class="key-usage-label text-gray-500 dark:text-gray-400">{{ t('keys.quota') }}:</span>
+                  <span class="key-usage-label text-gray-500 dark:text-gray-400">{{ t(item.label) }}:</span>
+                  <NewFeatureBadge v-if="authStore.isAdmin && item.daily" compact :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
                   <div :class="[
                     'key-quota-values flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 font-medium',
-                    row.quota_used >= row.quota ? 'text-red-500' :
-                    row.quota_used >= row.quota * 0.8 ? 'text-yellow-500' :
+                    item.used >= item.limit ? 'text-red-500' :
+                    item.used >= item.limit * 0.8 ? 'text-yellow-500' :
                     'text-gray-900 dark:text-white'
                   ]">
-                    <span class="key-usage-amount">${{ row.quota_used?.toFixed(2) || '0.00' }}</span>
+                    <span class="key-usage-amount">${{ item.used?.toFixed(2) || '0.00' }}</span>
                     <span>/</span>
-                    <span class="key-usage-amount">${{ row.quota?.toFixed(2) }}</span>
+                    <span class="key-usage-amount">${{ item.limit?.toFixed(2) }}</span>
                   </div>
                 </div>
                 <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
                   <div
                     :class="[
                       'h-full rounded-full transition-all',
-                      row.quota_used >= row.quota ? 'bg-red-500' :
-                      row.quota_used >= row.quota * 0.8 ? 'bg-yellow-500' :
-                      'bg-primary-500'
+                      item.used >= item.limit ? 'bg-red-500' :
+                      item.used >= item.limit * 0.8 ? 'bg-yellow-500' :
+                      'bg-green-500'
                     ]"
-                    :style="{ width: Math.min((row.quota_used / row.quota) * 100, 100) + '%' }"
+                    :style="{ width: Math.min((item.used / item.limit) * 100, 100) + '%' }"
                   />
                 </div>
+                <p v-if="item.daily" class="mt-1 text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                  {{ t('keys.dailyResetIn', { time: dailyCountdown }) }}
+                </p>
               </div>
             </div>
           </template>
 
           <template #cell-rate_limit="{ row }">
-            <div v-if="row.rate_limit_5h > 0 || row.rate_limit_1d > 0 || row.rate_limit_7d > 0" class="space-y-1.5 min-w-[140px]">
+            <div v-if="row.rate_limit_5h > 0 || row.rate_limit_7d > 0" class="space-y-1.5 min-w-[140px]">
               <!-- 5h window -->
               <div v-if="row.rate_limit_5h > 0">
                 <div class="flex items-center justify-between text-xs">
@@ -361,34 +364,6 @@
                 </div>
                 <div v-if="row.reset_5h_at && formatResetTime(row.reset_5h_at)" class="text-[10px] text-gray-400 dark:text-gray-500 tabular-nums">
                   ⟳ {{ formatResetTime(row.reset_5h_at) }}
-                </div>
-              </div>
-              <!-- 1d window -->
-              <div v-if="row.rate_limit_1d > 0">
-                <div class="flex items-center justify-between text-xs">
-                  <span class="text-gray-500 dark:text-gray-400">1d</span>
-                  <span :class="[
-                    'font-medium tabular-nums',
-                    row.usage_1d >= row.rate_limit_1d ? 'text-red-500' :
-                    row.usage_1d >= row.rate_limit_1d * 0.8 ? 'text-yellow-500' :
-                    'text-gray-700 dark:text-gray-300'
-                  ]">
-                    ${{ row.usage_1d?.toFixed(2) || '0.00' }}/${{ row.rate_limit_1d?.toFixed(2) }}
-                  </span>
-                </div>
-                <div class="h-1 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
-                  <div
-                    :class="[
-                      'h-full rounded-full transition-all',
-                      row.usage_1d >= row.rate_limit_1d ? 'bg-red-500' :
-                      row.usage_1d >= row.rate_limit_1d * 0.8 ? 'bg-yellow-500' :
-                      'bg-emerald-500'
-                    ]"
-                    :style="{ width: Math.min((row.usage_1d / row.rate_limit_1d) * 100, 100) + '%' }"
-                  />
-                </div>
-                <div v-if="row.reset_1d_at && formatResetTime(row.reset_1d_at)" class="text-[10px] text-gray-400 dark:text-gray-500 tabular-nums">
-                  ⟳ {{ formatResetTime(row.reset_1d_at) }}
                 </div>
               </div>
               <!-- 7d window -->
@@ -421,7 +396,7 @@
               </div>
               <!-- Reset button -->
               <button
-                v-if="row.usage_5h > 0 || row.usage_1d > 0 || row.usage_7d > 0"
+                v-if="row.usage_5h > 0 || row.usage_7d > 0"
                 @click.stop="confirmResetRateLimitFromTable(row)"
                 class="mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
                 :title="t('keys.resetRateLimitUsage')"
@@ -443,8 +418,10 @@
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
           </template>
 
-          <template #cell-status="{ value }">
-            <span :class="[
+          <template #cell-status="{ value, row }">
+            <span v-if="value === 'active' && row.rate_limit_1d > 0 && row.usage_1d >= row.rate_limit_1d"
+              class="badge badge-warning" :title="t('keys.dailyQuotaHint')">{{ t('keys.dailyExhausted') }}</span>
+            <span v-else :class="[
               'badge',
               value === 'active' ? 'badge-success' :
               value === 'quota_exhausted' ? 'badge-warning' :
@@ -484,7 +461,7 @@
               {{ t('common.delete') }}
             </button>
             <a v-else-if="!row.key" href="/settings/app-grants" class="text-primary-600">{{ t('apps.grants') }}</a>
-            <div v-else class="flex items-center gap-1 max-lg:flex-wrap">
+            <div v-else class="flex items-center gap-1 max-2xl:flex-wrap lg:max-2xl:max-w-[17rem]">
               <button
                 v-if="isCodexQuickConfigPlatform(row.group?.platform)"
                 @click="openCodexQuickConfigModal(row)"
@@ -893,9 +870,62 @@
                   class="btn btn-secondary text-sm"
                   :title="t('keys.resetQuotaUsed')"
                 >
-                  {{ t('keys.reset') }}
+                  {{ t('keys.resetQuotaUsed') }}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Daily Limit -->
+        <div class="space-y-3">
+          <div class="flex items-center gap-2" data-test="daily-quota-field">
+            <label for="key-daily-quota" class="input-label">{{ t('keys.rateLimit1d') }}</label>
+            <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
+          </div>
+          <div class="relative">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+            <input
+              id="key-daily-quota"
+              v-model.number="formData.rate_limit_1d"
+              type="number"
+              step="any"
+              min="0"
+              class="input pl-7"
+              placeholder="0"
+            />
+          </div>
+          <p class="input-hint">{{ t('keys.dailyQuotaHint') }}</p>
+          <div v-if="showEditModal && selectedKey && selectedKey.rate_limit_1d > 0" class="mt-2">
+            <label class="input-label">{{ t('keys.dailyUsed') }}</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex-1 rounded-lg bg-gray-100 px-3 py-2 dark:bg-dark-700 text-sm">
+                <span :class="[
+                  'font-medium',
+                  selectedKey.usage_1d >= selectedKey.rate_limit_1d ? 'text-red-500' :
+                  selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'text-yellow-500' :
+                  'text-gray-900 dark:text-white'
+                ]">
+                  ${{ selectedKey.usage_1d?.toFixed(4) || '0.0000' }}
+                </span>
+                <span class="mx-2 text-gray-400">/</span>
+                <span class="text-gray-500 dark:text-gray-400">
+                  ${{ selectedKey.rate_limit_1d?.toFixed(2) || '0.00' }}
+                </span>
+              </div>
+              <button type="button" class="btn btn-secondary text-sm" data-test="reset-daily"
+                @click="showResetDailyDialog = true">{{ t('keys.resetDaily') }}</button>
+            </div>
+            <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
+              <div
+                :class="[
+                  'h-full rounded-full transition-all',
+                  selectedKey.usage_1d >= selectedKey.rate_limit_1d ? 'bg-red-500' :
+                  selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'bg-yellow-500' :
+                  'bg-green-500'
+                ]"
+                :style="{ width: Math.min((selectedKey.usage_1d / selectedKey.rate_limit_1d) * 100, 100) + '%' }"
+              />
             </div>
           </div>
         </div>
@@ -906,6 +936,7 @@
             <label class="input-label mb-0">{{ t('keys.rateLimitSection') }}</label>
             <button
               type="button"
+              data-test="toggle-rate-limit"
               @click="formData.enable_rate_limit = !formData.enable_rate_limit"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -969,52 +1000,6 @@
               </div>
             </div>
 
-            <!-- Daily Limit -->
-            <div>
-              <label class="input-label">{{ t('keys.rateLimit1d') }}</label>
-              <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
-                <input
-                  v-model.number="formData.rate_limit_1d"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  class="input pl-7"
-                  :placeholder="'0'"
-                />
-              </div>
-              <!-- Usage info (edit mode only) -->
-              <div v-if="showEditModal && selectedKey && selectedKey.rate_limit_1d > 0" class="mt-2">
-                <div class="flex items-center gap-2">
-                  <div class="flex-1 rounded-lg bg-gray-100 px-3 py-2 dark:bg-dark-700 text-sm">
-                    <span :class="[
-                      'font-medium',
-                      selectedKey.usage_1d >= selectedKey.rate_limit_1d ? 'text-red-500' :
-                      selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'text-yellow-500' :
-                      'text-gray-900 dark:text-white'
-                    ]">
-                      ${{ selectedKey.usage_1d?.toFixed(4) || '0.0000' }}
-                    </span>
-                    <span class="mx-2 text-gray-400">/</span>
-                    <span class="text-gray-500 dark:text-gray-400">
-                      ${{ selectedKey.rate_limit_1d?.toFixed(2) || '0.00' }}
-                    </span>
-                  </div>
-                </div>
-                <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
-                  <div
-                    :class="[
-                      'h-full rounded-full transition-all',
-                      selectedKey.usage_1d >= selectedKey.rate_limit_1d ? 'bg-red-500' :
-                      selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'bg-yellow-500' :
-                      'bg-green-500'
-                    ]"
-                    :style="{ width: Math.min((selectedKey.usage_1d / selectedKey.rate_limit_1d) * 100, 100) + '%' }"
-                  />
-                </div>
-              </div>
-            </div>
-
             <!-- 7-Day Limit -->
             <div>
               <label class="input-label">{{ t('keys.rateLimit7d') }}</label>
@@ -1062,7 +1047,7 @@
             </div>
 
             <!-- Reset Rate Limit button (edit mode only) -->
-            <div v-if="showEditModal && selectedKey && (selectedKey.rate_limit_5h > 0 || selectedKey.rate_limit_1d > 0 || selectedKey.rate_limit_7d > 0)">
+            <div v-if="showEditModal && selectedKey && (selectedKey.rate_limit_5h > 0 || selectedKey.rate_limit_7d > 0)">
               <button
                 type="button"
                 @click="confirmResetRateLimit"
@@ -1197,14 +1182,18 @@
       :groups="groups"
       @close="showBulkEditModal = false"
       @updated="handleBulkUpdated"
-    />
+    >
+      <template #daily-notice>
+        <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
+      </template>
+    </BulkEditKeysModal>
 
     <ApiKeyModelPolicyDialog
       v-if="authStore.isAdmin"
       :show="showModelPolicy && showEditModal"
       :api-key="selectedKey"
       @close="showModelPolicy = false"
-      @updated="handleModelPolicyUpdated"
+      @updated="applyUpdatedKey"
     />
 
     <!-- Delete Confirmation Dialog -->
@@ -1229,6 +1218,18 @@
       :danger="true"
       @confirm="resetQuotaUsed"
       @cancel="showResetQuotaDialog = false"
+    />
+
+    <!-- Reset Daily Quota Confirmation Dialog -->
+    <ConfirmDialog
+      :show="showResetDailyDialog"
+      :title="t('keys.resetDaily')"
+      :message="t('keys.resetDailyConfirm', { name: selectedKey?.name, used: selectedKey?.usage_1d?.toFixed(4) })"
+      :confirm-text="t('keys.reset')"
+      :cancel-text="t('common.cancel')"
+      :danger="true"
+      @confirm="resetDailyQuota"
+      @cancel="showResetDailyDialog = false"
     />
 
     <!-- Reset Rate Limit Confirmation Dialog -->
@@ -1412,7 +1413,7 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 	import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 	import type { ApiKey, ApiKeyConcurrencySnapshot, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'
 import type { Column } from '@/components/common/types'
-import type { BatchApiKeyUsageStats } from '@/api/usage'
+import type { BatchApiKeyUsageStats, BatchApiKeysUsageResponse } from '@/api/usage'
 import { formatDateTime, formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -1621,16 +1622,19 @@ const concurrencyRows = computed(() => {
     }]
   }))
 })
-let concurrencyTimer: ReturnType<typeof setTimeout> | null = null
+let statsTimer: ReturnType<typeof setInterval> | null = null
+let usageController: AbortController | null = null
 let concurrencyController: AbortController | null = null
 let concurrencyGeneration = 0
 let concurrencyPageReady = false
 let disposed = false
 
-const stopConcurrencyRefresh = () => {
+const stopStatsRefresh = () => {
   concurrencyGeneration++
-  if (concurrencyTimer) clearTimeout(concurrencyTimer)
-  concurrencyTimer = null
+  if (statsTimer) clearInterval(statsTimer)
+  statsTimer = null
+  usageController?.abort()
+  usageController = null
   concurrencyController?.abort()
   concurrencyState.value = {
     ...concurrencyState.value,
@@ -1672,14 +1676,25 @@ const refreshConcurrency = async () => {
     concurrencyController = null
     if (!disposed && !document.hidden && concurrencyPageReady) {
       if (generation !== concurrencyGeneration) void refreshConcurrency()
-      else concurrencyTimer = setTimeout(refreshConcurrency, 5000)
     }
   }
 }
 
-const handleConcurrencyVisibility = () => {
-  stopConcurrencyRefresh()
-  if (!document.hidden) void refreshConcurrency()
+// Both requests start on the same tick. Slow responses only delay their own stream.
+const startStatsRefresh = (initial = false) => {
+  if (disposed || document.hidden || !concurrencyPageReady || statsTimer) return
+  const tick = (silent: boolean) => {
+    if (disposed || document.hidden || !concurrencyPageReady) return
+    void refreshConcurrency()
+    void loadUsageStats(silent)
+  }
+  tick(!initial)
+  statsTimer = setInterval(() => tick(true), 5000)
+}
+
+const handleStatsVisibility = () => {
+  stopStatsRefresh()
+  if (!document.hidden) startStatsRefresh()
 }
 
 const pagination = ref({
@@ -1703,6 +1718,7 @@ const showEditModal = ref(false)
 const showModelPolicy = ref(false)
 const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
+const showResetDailyDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
 const showUseKeyModal = ref(false)
 const showCodexQuickConfigModal = ref(false)
@@ -1930,7 +1946,7 @@ const isAbortError = (error: unknown) => {
 
 const loadApiKeys = async () => {
   concurrencyPageReady = false
-  stopConcurrencyRefresh()
+  stopStatsRefresh()
   abortController?.abort()
   const controller = new AbortController()
   abortController = controller
@@ -1968,14 +1984,16 @@ const loadApiKeys = async () => {
     })
     if (signal.aborted) return
     apiKeys.value = response.items
+    if (showEditModal.value && selectedKey.value) {
+      const fresh = response.items.find(item => item.id === selectedKey.value?.id)
+      if (fresh) selectedKey.value = fresh
+    }
     handleSelectionChange(selectedIds.value)
     pagination.value.total = response.total
     pagination.value.pages = response.pages
 
     usageLoading.value = response.items.length > 0
-    if (response.items.length > 0) {
-      void loadUsageStats(response.items.map((k) => k.id), controller, range)
-    }
+    concurrencyPageReady = true
 
   } catch (error) {
     if (signal.aborted || isAbortError(error)) {
@@ -1987,30 +2005,60 @@ const loadApiKeys = async () => {
   } finally {
     if (abortController === controller) {
       loading.value = false
-      concurrencyPageReady = true
-      void refreshConcurrency()
+      startStatsRefresh(true)
     }
   }
 }
 
-const loadUsageStats = async (
-  keyIds: number[],
-  controller: AbortController,
-  range: { start_date: string; end_date: string; timezone: string }
-) => {
+const loadUsageStats = async (silent: boolean) => {
+  if (usageController || !apiKeys.value.length) return
+  const controller = new AbortController()
+  usageController = controller
   const { signal } = controller
+  const ids = apiKeys.value.map(key => key.id)
+  // A tab can remain open across local midnight. Leave explicit ranges alone.
+  const today = new Date()
+  if (usagePreset.value === '30days' && usageEndDate.value !== formatDateLocalInput(today)) {
+    usageEndDate.value = formatDateLocalInput(today)
+    today.setDate(today.getDate() - 29)
+    usageStartDate.value = formatDateLocalInput(today)
+  }
+  const range = {
+    start_date: usageStartDate.value,
+    end_date: usageEndDate.value,
+    timezone: getBrowserTimeZone()
+  }
   try {
-    const response = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal, ...range })
-    if (signal.aborted || abortController !== controller || disposed) return
-    usageStats.value = response.stats
+    const stats: BatchApiKeysUsageResponse['stats'] = {}
+    const quotas: NonNullable<BatchApiKeysUsageResponse['quotas']> = {}
+    for (let offset = 0; offset < ids.length; offset += 100) {
+      const response = await usageAPI.getDashboardApiKeysUsage(ids.slice(offset, offset + 100), { signal, ...range })
+      if (signal.aborted || disposed) return
+      Object.assign(stats, response.stats)
+      Object.assign(quotas, response.quotas)
+    }
+    usageStats.value = stats
+    usageFailed.value = false
+    for (const key of apiKeys.value) {
+      const quota = quotas[key.id]
+      if (!quota) continue
+      // Keep row identity, ordering, selection and unsaved form fields intact.
+      key.quota = quota.quota
+      key.quota_used = quota.quota_used
+      key.rate_limit_1d = quota.rate_limit_1d
+      key.usage_1d = quota.usage_1d
+      key.status = quota.status
+    }
   } catch (error) {
-    if (signal.aborted || abortController !== controller || disposed) return
-    if (!isAbortError(error)) {
+    if (!silent && !signal.aborted && !disposed && !isAbortError(error)) {
       usageFailed.value = true
       appStore.showError(t('keys.failedToLoadUsage'))
     }
   } finally {
-    if (!signal.aborted && abortController === controller && !disposed) usageLoading.value = false
+    if (usageController === controller) {
+      usageController = null
+      usageLoading.value = false
+    }
   }
 }
 
@@ -2119,7 +2167,7 @@ const editKey = (key: ApiKey) => {
     ip_blacklist: (key.ip_blacklist || []).join('\n'),
     enable_quota: key.quota > 0,
     quota: key.quota > 0 ? key.quota : null,
-    enable_rate_limit: (key.rate_limit_5h > 0) || (key.rate_limit_1d > 0) || (key.rate_limit_7d > 0),
+    enable_rate_limit: (key.rate_limit_5h > 0) || (key.rate_limit_7d > 0),
     rate_limit_5h: key.rate_limit_5h || null,
     rate_limit_1d: key.rate_limit_1d || null,
     rate_limit_7d: key.rate_limit_7d || null,
@@ -2130,7 +2178,8 @@ const editKey = (key: ApiKey) => {
   showEditModal.value = true
 }
 
-const handleModelPolicyUpdated = (key: ApiKey) => {
+const applyUpdatedKey = (key: ApiKey) => {
+  usageController?.abort()
   // Preserve unsaved name/group edits in the main key form.
   if (selectedKey.value?.id === key.id) selectedKey.value = key
   const index = apiKeys.value.findIndex(item => item.id === key.id)
@@ -2270,12 +2319,13 @@ const handleSubmit = async () => {
     expiresAt = ''
   }
 
-  // Calculate rate limit values (send 0 when toggle is off)
-  const rateLimitData = formData.value.enable_rate_limit ? {
-    rate_limit_5h: formData.value.rate_limit_5h && formData.value.rate_limit_5h > 0 ? formData.value.rate_limit_5h : 0,
-    rate_limit_1d: formData.value.rate_limit_1d && formData.value.rate_limit_1d > 0 ? formData.value.rate_limit_1d : 0,
-    rate_limit_7d: formData.value.rate_limit_7d && formData.value.rate_limit_7d > 0 ? formData.value.rate_limit_7d : 0,
-  } : { rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 }
+  // The daily budget is independent of the 5h/7d switch.
+  const { enable_rate_limit, rate_limit_5h, rate_limit_1d, rate_limit_7d } = formData.value
+  const rateLimitData = {
+    rate_limit_5h: enable_rate_limit ? rate_limit_5h || 0 : 0,
+    rate_limit_1d: rate_limit_1d || 0,
+    rate_limit_7d: enable_rate_limit ? rate_limit_7d || 0 : 0,
+  }
 
   submitting.value = true
   try {
@@ -2403,6 +2453,7 @@ const resetQuotaUsed = async () => {
   try {
     const updatedKey = await keysAPI.update(key.id, { reset_quota: true })
     appStore.showSuccess(t('keys.quotaResetSuccess'))
+    usageController?.abort()
     key.quota_used = updatedKey.quota_used
     if (key.status !== updatedKey.status) {
       key.status = updatedKey.status
@@ -2413,6 +2464,18 @@ const resetQuotaUsed = async () => {
   } catch (error: any) {
     const errorMsg = error.response?.data?.detail || t('keys.failedToResetQuota')
     appStore.showError(errorMsg)
+  }
+}
+
+const resetDailyQuota = async () => {
+  const key = selectedKey.value
+  showResetDailyDialog.value = false
+  if (!key) return
+  try {
+    applyUpdatedKey(await keysAPI.update(key.id, { reset_daily_quota: true }))
+    appStore.showSuccess(t('keys.dailyResetSuccess'))
+  } catch (error: any) {
+    appStore.showError(error.response?.data?.detail || t('keys.dailyResetFailed'))
   }
 }
 
@@ -2432,15 +2495,8 @@ const resetRateLimitUsage = async () => {
   if (!selectedKey.value) return
   showResetRateLimitDialog.value = false
   try {
-    await keysAPI.update(selectedKey.value.id, { reset_rate_limit_usage: true })
+    applyUpdatedKey(await keysAPI.update(selectedKey.value.id, { reset_rate_limit_usage: true }))
     appStore.showSuccess(t('keys.rateLimitResetSuccess'))
-    // Refresh key data
-    await loadApiKeys()
-    // Update the editing key with fresh data
-    const refreshedKey = apiKeys.value.find(k => k.id === selectedKey.value!.id)
-    if (refreshedKey) {
-      selectedKey.value = refreshedKey
-    }
   } catch (error: any) {
     const errorMsg = error.response?.data?.detail || t('keys.failedToResetRateLimit')
     appStore.showError(errorMsg)
@@ -2528,6 +2584,22 @@ const closeCcsClientSelect = () => {
   pendingCcsRow.value = null
 }
 
+function quotaProgress(key: ApiKey) {
+  return [
+    { label: 'keys.quota', used: key.quota_used || 0, limit: key.quota, daily: false },
+    { label: 'keys.dailyQuota', used: key.usage_1d || 0, limit: key.rate_limit_1d, daily: true },
+  ].filter(item => item.limit > 0)
+}
+
+// Beijing midnight is 16:00 UTC, independent of the browser time zone.
+const beijingDay = (date: Date) => Math.floor((date.getTime() + 8 * 3600000) / 86400000)
+const dailyCountdown = computed(() => {
+  const midnight = (beijingDay(now.value) + 1) * 86400000 - 8 * 3600000
+  const seconds = Math.ceil((midnight - now.value.getTime()) / 1000)
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':')
+})
+
 function formatResetTime(resetAt: string | null): string {
   if (!resetAt) return ''
   const diff = new Date(resetAt).getTime() - now.value.getTime()
@@ -2547,15 +2619,24 @@ onMounted(() => {
   loadGroupPricing()
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
-  document.addEventListener('visibilitychange', handleConcurrencyVisibility)
-  resetTimer = setInterval(() => { now.value = new Date() }, 60000)
+  document.addEventListener('visibilitychange', handleStatsVisibility)
+  resetTimer = setInterval(() => {
+    const previousDay = beijingDay(now.value)
+    now.value = new Date()
+    if (previousDay !== beijingDay(now.value) && apiKeys.value.some(key => key.rate_limit_1d > 0)) {
+      showResetDailyDialog.value = false
+      usageController?.abort()
+      usageController = null
+      if (!document.hidden && concurrencyPageReady) void loadUsageStats(true)
+    }
+  }, 1000)
 })
 
 onUnmounted(() => {
   disposed = true
-  stopConcurrencyRefresh()
+  stopStatsRefresh()
   abortController?.abort()
-  document.removeEventListener('visibilitychange', handleConcurrencyVisibility)
+  document.removeEventListener('visibilitychange', handleStatsVisibility)
   document.removeEventListener('click', closeGroupSelector)
   if (resetTimer) clearInterval(resetTimer)
 })

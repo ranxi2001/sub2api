@@ -19,6 +19,7 @@ type AdminUpdateAPIKeySettingsInput struct {
 	ContextTokenLimit   *int
 	AllowLongContext    *bool
 	ResetRateLimitUsage bool
+	ResetDailyQuota     bool
 }
 
 // invalidateAdminAPIKeySettingsCaches runs only after the complete update commits.

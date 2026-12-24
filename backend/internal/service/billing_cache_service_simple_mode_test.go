@@ -94,3 +94,24 @@ func TestCheckBillingEligibilitySimpleModeKeyRateLimitsAreOptInAndDBAuthoritativ
 func simplePtrTime(t time.Time) *time.Time {
 	return &t
 }
+
+func TestDailyQuotaUsesCommittedCosts(t *testing.T) {
+	ctx := context.Background()
+	start := APIKeyDayStart(time.Now())
+	yesterday := start.Add(-time.Second)
+	data := &APIKeyRateLimitData{Usage1d: 10, Window1dStart: &start, QuotaUsed: 25}
+	loader := &simpleModeRateLimitLoaderStub{data: data}
+	svc := &BillingCacheService{apiKeyRateLimitLoader: loader}
+	key := &APIKey{ID: 1, RateLimit1d: 10, Quota: 100}
+	require.ErrorIs(t, svc.checkAPIKeyRateLimits(ctx, key), ErrAPIKeyRateLimit1dExceeded)
+	key.RateLimit1d = 11
+	require.NoError(t, svc.checkAPIKeyRateLimits(ctx, key))
+	require.ErrorIs(t, svc.checkFixedChargeAPIKey(ctx, key, 1.1), ErrAPIKeyRateLimit1dExceeded)
+	key.RateLimit1d = 5
+	data.Window1dStart = &yesterday
+	require.NoError(t, svc.checkAPIKeyRateLimits(ctx, key))
+	require.NoError(t, svc.checkFixedChargeAPIKey(ctx, key, 5))
+	require.Equal(t, 25.0, data.QuotaUsed)
+	loader.err = errors.New("db unavailable")
+	require.ErrorIs(t, svc.checkAPIKeyRateLimits(ctx, key), ErrBillingServiceUnavailable)
+}

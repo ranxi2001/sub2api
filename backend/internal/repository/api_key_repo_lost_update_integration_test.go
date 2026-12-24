@@ -97,7 +97,7 @@ func (s *APIKeyRepoSuite) TestUpdate_StillResetsUsageWhenDeclared() {
 	current.Window1dStart = nil
 	current.Window7dStart = nil
 	s.Require().NoError(
-		s.repo.Update(s.ctx, current, service.APIKeyUpdateFields{QuotaUsed: true, RateLimitUsage: true}),
+		s.repo.Update(s.ctx, current, service.APIKeyUpdateFields{QuotaUsed: true, RateLimitUsage: true, DailyQuotaUsage: true}),
 		"Update",
 	)
 

@@ -150,10 +150,10 @@ func TestAdminAPIKeyHandler_ResetRateLimitUsage(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	require.Zero(t, resp.Data.APIKey.Usage5h)
-	require.Zero(t, resp.Data.APIKey.Usage1d)
+	require.Equal(t, 3.4, resp.Data.APIKey.Usage1d)
 	require.Zero(t, resp.Data.APIKey.Usage7d)
 	require.Nil(t, resp.Data.APIKey.Window5hStart)
-	require.Nil(t, resp.Data.APIKey.Window1dStart)
+	require.NotNil(t, resp.Data.APIKey.Window1dStart)
 	require.Nil(t, resp.Data.APIKey.Window7dStart)
 }
 
@@ -239,4 +239,32 @@ type failingUpdateGroupService struct {
 
 func (f *failingUpdateGroupService) AdminUpdateAPIKeyGroupID(_ context.Context, _ int64, _ *int64) (*service.AdminUpdateAPIKeyGroupIDResult, error) {
 	return nil, f.err
+}
+
+func TestAdminAPIKeyHandler_ResetDailyQuota(t *testing.T) {
+	svc := newStubAdminService()
+	now := time.Now()
+	key := &svc.apiKeys[0]
+	key.Usage5h, key.Usage1d, key.Usage7d = 2, 4, 8
+	key.Window5hStart, key.Window1dStart, key.Window7dStart = &now, &now, &now
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/api-keys/10", bytes.NewBufferString(`{"reset_daily_quota":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	setupAPIKeyHandler(svc).ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var resp struct {
+		Data struct {
+			APIKey struct {
+				Usage5h       float64    `json:"usage_5h"`
+				Usage1d       float64    `json:"usage_1d"`
+				Usage7d       float64    `json:"usage_7d"`
+				Window1dStart *time.Time `json:"window_1d_start"`
+			} `json:"api_key"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.Equal(t, 2.0, resp.Data.APIKey.Usage5h)
+	require.Equal(t, 8.0, resp.Data.APIKey.Usage7d)
+	require.Zero(t, resp.Data.APIKey.Usage1d)
+	require.Nil(t, resp.Data.APIKey.Window1dStart)
 }

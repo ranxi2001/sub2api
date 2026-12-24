@@ -166,6 +166,7 @@ export const NEW_FEATURE_NOTICES = {
   apiKeyContextTokenLimit: 'api-key-context-token-limit-initial-announcement',
   apiKeyAccountAllowlist: 'api-key-account-allowlist-v1',
   usageRecordsApi: 'usage-records-api-initial-announcement',
+  apiKeyDailyQuota: 'api-key-daily-quota-initial-announcement',
   apiKeyUsageDateRange: 'api-key-usage-date-range-initial-announcement',
   providerProfit: 'profit-operations-provider-reconciliation',
   profitOperationsToday: 'profit-operations-today-filter-initial-announcement',

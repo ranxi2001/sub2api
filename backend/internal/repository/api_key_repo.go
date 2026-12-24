@@ -350,16 +350,18 @@ func (r *apiKeyRepository) update(ctx context.Context, key *service.APIKey, fiel
 	if fields.QuotaUsed {
 		builder.SetQuotaUsed(key.QuotaUsed)
 	}
-	if fields.RateLimits {
-		builder.
-			SetRateLimit5h(key.RateLimit5h).
-			SetRateLimit1d(key.RateLimit1d).
-			SetRateLimit7d(key.RateLimit7d)
+	if fields.RateLimits || fields.RateLimit5h {
+		builder.SetRateLimit5h(key.RateLimit5h)
+	}
+	if fields.RateLimits || fields.RateLimit1d {
+		builder.SetRateLimit1d(key.RateLimit1d)
+	}
+	if fields.RateLimits || fields.RateLimit7d {
+		builder.SetRateLimit7d(key.RateLimit7d)
 	}
 	if fields.RateLimitUsage {
 		builder.
 			SetUsage5h(key.Usage5h).
-			SetUsage1d(key.Usage1d).
 			SetUsage7d(key.Usage7d)
 
 		// Rate limit window start times
@@ -368,15 +370,18 @@ func (r *apiKeyRepository) update(ctx context.Context, key *service.APIKey, fiel
 		} else {
 			builder.ClearWindow5hStart()
 		}
-		if key.Window1dStart != nil {
-			builder.SetWindow1dStart(*key.Window1dStart)
-		} else {
-			builder.ClearWindow1dStart()
-		}
 		if key.Window7dStart != nil {
 			builder.SetWindow7dStart(*key.Window7dStart)
 		} else {
 			builder.ClearWindow7dStart()
+		}
+	}
+	if fields.DailyQuotaUsage {
+		builder.SetUsage1d(key.Usage1d)
+		if key.Window1dStart != nil {
+			builder.SetWindow1dStart(*key.Window1dStart)
+		} else {
+			builder.ClearWindow1dStart()
 		}
 	}
 	if fields.GroupID {
@@ -755,6 +760,22 @@ func latestUsageLogIPsQuery(apiKeyIDs []int64, dialectName string) (string, []an
 		WHERE rn = 1`, strings.Join(placeholders, ", ")), args
 }
 
+func (r *apiKeyRepository) OwnedQuotaSnapshots(ctx context.Context, userID int64, ids []int64) (map[int64]service.APIKeyQuotaSnapshot, error) {
+	rows, err := r.client.APIKey.Query().
+		Where(apikey.UserIDEQ(userID), apikey.IDIn(ids...), apikey.DeletedAtIsNil()).
+		Select(apikey.FieldID, apikey.FieldQuota, apikey.FieldQuotaUsed, apikey.FieldRateLimit1d, apikey.FieldUsage1d, apikey.FieldWindow1dStart, apikey.FieldStatus).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[int64]service.APIKeyQuotaSnapshot, len(rows))
+	for _, k := range rows {
+		key := service.APIKey{Usage1d: k.Usage1d, Window1dStart: k.Window1dStart}
+		result[k.ID] = service.APIKeyQuotaSnapshot{Quota: k.Quota, QuotaUsed: k.QuotaUsed, RateLimit1d: k.RateLimit1d, Usage1d: key.EffectiveUsage1d(), Status: k.Status}
+	}
+	return result, nil
+}
+
 func (r *apiKeyRepository) VerifyOwnership(ctx context.Context, userID int64, apiKeyIDs []int64) ([]int64, error) {
 	if len(apiKeyIDs) == 0 {
 		return []int64{}, nil
@@ -1043,16 +1064,19 @@ func (r *apiKeyRepository) UpdateLastUsed(ctx context.Context, id int64, usedAt 
 	return nil
 }
 
+// Pin the accounting day to Beijing even on UTC database connections.
+const apiKeyDaySQL = "(date_trunc('day', NOW() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai')"
+
 // IncrementRateLimitUsage atomically increments all rate limit usage counters and initializes
 // window start times via COALESCE if not already set.
 func (r *apiKeyRepository) IncrementRateLimitUsage(ctx context.Context, id int64, cost float64) error {
 	_, err := r.sql.ExecContext(ctx, `
 		UPDATE api_keys SET
 			usage_5h = CASE WHEN window_5h_start IS NOT NULL AND window_5h_start + INTERVAL '5 hours' <= NOW() THEN $1 ELSE usage_5h + $1 END,
-			usage_1d = CASE WHEN window_1d_start IS NOT NULL AND window_1d_start + INTERVAL '24 hours' <= NOW() THEN $1 ELSE usage_1d + $1 END,
+			usage_1d = CASE WHEN window_1d_start IS NULL OR window_1d_start < `+apiKeyDaySQL+` THEN $1 ELSE usage_1d + $1 END,
 			usage_7d = CASE WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN $1 ELSE usage_7d + $1 END,
 			window_5h_start = CASE WHEN window_5h_start IS NULL OR window_5h_start + INTERVAL '5 hours' <= NOW() THEN NOW() ELSE window_5h_start END,
-			window_1d_start = CASE WHEN window_1d_start IS NULL OR window_1d_start + INTERVAL '24 hours' <= NOW() THEN date_trunc('day', NOW()) ELSE window_1d_start END,
+			window_1d_start = GREATEST(window_1d_start, `+apiKeyDaySQL+`),
 			window_7d_start = CASE WHEN window_7d_start IS NULL OR window_7d_start + INTERVAL '7 days' <= NOW() THEN date_trunc('day', NOW()) ELSE window_7d_start END,
 			updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL`,
@@ -1066,8 +1090,8 @@ func (r *apiKeyRepository) ResetRateLimitWindows(ctx context.Context, id int64) 
 		UPDATE api_keys SET
 			usage_5h = CASE WHEN window_5h_start IS NOT NULL AND window_5h_start + INTERVAL '5 hours' <= NOW() THEN 0 ELSE usage_5h END,
 			window_5h_start = CASE WHEN window_5h_start IS NOT NULL AND window_5h_start + INTERVAL '5 hours' <= NOW() THEN NOW() ELSE window_5h_start END,
-			usage_1d = CASE WHEN window_1d_start IS NOT NULL AND window_1d_start + INTERVAL '24 hours' <= NOW() THEN 0 ELSE usage_1d END,
-			window_1d_start = CASE WHEN window_1d_start IS NOT NULL AND window_1d_start + INTERVAL '24 hours' <= NOW() THEN date_trunc('day', NOW()) ELSE window_1d_start END,
+			usage_1d = CASE WHEN window_1d_start IS NULL OR window_1d_start < `+apiKeyDaySQL+` THEN 0 ELSE usage_1d END,
+			window_1d_start = GREATEST(window_1d_start, `+apiKeyDaySQL+`),
 			usage_7d = CASE WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN 0 ELSE usage_7d END,
 			window_7d_start = CASE WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN date_trunc('day', NOW()) ELSE window_7d_start END,
 			updated_at = NOW()

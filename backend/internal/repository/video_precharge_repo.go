@@ -129,7 +129,7 @@ func checkVideoKey(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) e
 	var allowed bool
 	err = tx.QueryRowContext(ctx, `SELECT (quota<=0 OR quota_used+$2<=quota)
  AND (rate_limit_5h<=0 OR $2+CASE WHEN window_5h_start+interval '5 hours'<=now() THEN 0 ELSE usage_5h END<=rate_limit_5h)
- AND (rate_limit_1d<=0 OR $2+CASE WHEN window_1d_start+interval '24 hours'<=now() THEN 0 ELSE usage_1d END<=rate_limit_1d)
+ AND (rate_limit_1d<=0 OR $2+CASE WHEN window_1d_start IS NULL OR window_1d_start < `+apiKeyDaySQL+` THEN 0 ELSE usage_1d END<=rate_limit_1d)
  AND (rate_limit_7d<=0 OR $2+CASE WHEN window_7d_start+interval '7 days'<=now() THEN 0 ELSE usage_7d END<=rate_limit_7d)
  FROM api_keys WHERE id=$1`, keyID, v.Amount).Scan(&allowed)
 	if err != nil {

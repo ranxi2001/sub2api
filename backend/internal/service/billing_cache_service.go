@@ -606,6 +606,10 @@ func (s *BillingCacheService) InvalidateAPIKeyRateLimit(ctx context.Context, key
 // resets expired windows in-memory and triggers async DB reset,
 // and returns an error if any window limit is exceeded.
 func (s *BillingCacheService) checkAPIKeyRateLimits(ctx context.Context, apiKey *APIKey) error {
+	// Daily budgets must see committed debits even when Redis is stale.
+	if apiKey.RateLimit1d > 0 {
+		return s.checkStoredAPIKeyRateLimits(ctx, apiKey)
+	}
 	return s.checkAPIKeyRateLimitsWithPending(ctx, apiKey, 0)
 }
 
@@ -780,7 +784,7 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 	// API-key monetary windows from the database source of truth.
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		if s.cfg.SimpleModeKeyRateLimitEnabled {
-			return s.checkSimpleModeAPIKeyRateLimits(ctx, apiKey)
+			return s.checkStoredAPIKeyRateLimits(ctx, apiKey)
 		}
 		return nil
 	}
@@ -933,12 +937,12 @@ func (s *BillingCacheService) checkFixedChargeAPIKey(ctx context.Context, apiKey
 	return nil
 }
 
-// checkSimpleModeAPIKeyRateLimits is deliberately DB-authoritative. Redis
+// checkStoredAPIKeyRateLimits is deliberately DB-authoritative. Redis
 // updates are asynchronous and can be dropped or missed after a committed
-// transaction, so using the cache here could let a limited simple-mode key
+// transaction, so using the cache here could let a limited key
 // continue past its configured window. A read failure fails closed because
 // the operator explicitly opted into enforcement.
-func (s *BillingCacheService) checkSimpleModeAPIKeyRateLimits(ctx context.Context, apiKey *APIKey) error {
+func (s *BillingCacheService) checkStoredAPIKeyRateLimits(ctx context.Context, apiKey *APIKey) error {
 	if apiKey == nil || !apiKey.HasRateLimits() {
 		return nil
 	}
