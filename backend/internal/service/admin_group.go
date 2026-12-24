@@ -1499,6 +1499,7 @@ func (s *adminServiceImpl) AdminUpdateAPIKeySettings(ctx context.Context, keyID 
 		ReasoningEffort:   input.ReasoningEffort != nil,
 		AllowLongContext:  input.AllowLongContext != nil,
 		ContextTokenLimit: input.ContextTokenLimit != nil,
+		DailyQuotaUsage:   input.ResetDailyQuota,
 		RateLimitUsage:    input.ResetRateLimitUsage,
 	}
 	if fields.IsEmpty() {
@@ -1525,10 +1526,7 @@ func (s *adminServiceImpl) AdminUpdateAPIKeySettings(ctx context.Context, keyID 
 	if input.AllowLongContext != nil {
 		apiKey.AllowLongContext = *input.AllowLongContext
 	}
-	if input.ResetRateLimitUsage {
-		apiKey.Usage5h, apiKey.Usage1d, apiKey.Usage7d = 0, 0, 0
-		apiKey.Window5hStart, apiKey.Window1dStart, apiKey.Window7dStart = nil, nil, nil
-	}
+	fields.applyUsageResets(apiKey)
 
 	result := &AdminUpdateAPIKeyGroupIDResult{}
 
@@ -1608,7 +1606,7 @@ func (s *adminServiceImpl) AdminUpdateAPIKeySettings(ctx context.Context, keyID 
 			result.GrantedGroupName = group.Name
 
 			// 失效认证缓存（在事务提交后执行）
-			s.invalidateAdminAPIKeySettingsCaches(ctx, apiKey, input.ResetRateLimitUsage)
+			s.invalidateAdminAPIKeySettingsCaches(ctx, apiKey, fields.RateLimitUsage || fields.DailyQuotaUsage)
 
 			result.APIKey = apiKey
 			return result, nil
@@ -1621,34 +1619,19 @@ func (s *adminServiceImpl) AdminUpdateAPIKeySettings(ctx context.Context, keyID 
 	}
 
 	// 失效认证缓存
-	s.invalidateAdminAPIKeySettingsCaches(ctx, apiKey, input.ResetRateLimitUsage)
+	s.invalidateAdminAPIKeySettingsCaches(ctx, apiKey, fields.RateLimitUsage || fields.DailyQuotaUsage)
 
 	result.APIKey = apiKey
 	return result, nil
 }
 
-// AdminResetAPIKeyRateLimitUsage resets all API key rate-limit usage windows.
+// AdminResetAPIKeyRateLimitUsage resets only the 5h and 7d windows.
 func (s *adminServiceImpl) AdminResetAPIKeyRateLimitUsage(ctx context.Context, keyID int64) (*APIKey, error) {
-	apiKey, err := s.apiKeyRepo.GetByID(ctx, keyID)
+	result, err := s.AdminUpdateAPIKeySettings(ctx, keyID, AdminUpdateAPIKeySettingsInput{ResetRateLimitUsage: true})
 	if err != nil {
 		return nil, err
 	}
-	apiKey.Usage5h = 0
-	apiKey.Usage1d = 0
-	apiKey.Usage7d = 0
-	apiKey.Window5hStart = nil
-	apiKey.Window1dStart = nil
-	apiKey.Window7dStart = nil
-	if err := s.apiKeyRepo.Update(ctx, apiKey, APIKeyUpdateFields{RateLimitUsage: true}); err != nil {
-		return nil, fmt.Errorf("reset api key rate limit usage: %w", err)
-	}
-	if s.authCacheInvalidator != nil {
-		s.authCacheInvalidator.InvalidateAuthCacheByKey(ctx, apiKey.Key)
-	}
-	if s.billingCacheService != nil {
-		_ = s.billingCacheService.InvalidateAPIKeyRateLimit(ctx, apiKey.ID)
-	}
-	return apiKey, nil
+	return result.APIKey, nil
 }
 
 // ReplaceUserGroup 替换用户的专属分组

@@ -95,6 +95,7 @@ const messages: Record<string, string> = {
   'keys.total': 'Last 30 days',
   'keys.selectedPeriod': 'Selected period',
   'keys.quota': 'Quota',
+  'keys.dailyResetIn': 'Resets in {time}',
 }
 
 vi.mock('@/api', () => ({
@@ -219,6 +220,7 @@ const DataTableStub = {
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
         <slot name="cell-key" :value="row.key" :row="row" />
+        <slot name="cell-status" :value="row.status" :row="row" />
         <slot name="cell-name" :value="row.name" :row="row" />
         <div data-test="key-group"><slot name="cell-group" :row="row" /></div>
         <slot name="cell-actions" :row="row" />
@@ -590,6 +592,83 @@ describe('user KeysView column settings', () => {
     expect(updateKey.mock.calls[0][1]).not.toHaveProperty('model_mapping')
     expect(updateKey.mock.calls[0][1]).not.toHaveProperty('reasoning_effort')
     expect(updateKey.mock.calls[0][1]).not.toHaveProperty('allow_long_context')
+  })
+
+  it('creates a daily-only key with the rate switch off', async () => {
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'Create API Key').trigger('click')
+    await wrapper.get('[data-tour="key-form-name"]').setValue('daily')
+    wrapper.getComponent('[data-tour="key-form-group"]').vm.$emit('update:modelValue', 42)
+    await wrapper.get('#key-daily-quota').setValue('10.25')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(createKey.mock.calls[0][7]).toEqual({ rate_limit_5h: 0, rate_limit_1d: 10.25, rate_limit_7d: 0 })
+    wrapper.unmount()
+  })
+
+  it('keeps daily spending independent when disabling 5h and 7d or resetting their usage', async () => {
+    const key = { ...createApiKey(), group_id: 1, rate_limit_1d: 10, usage_1d: 8, rate_limit_5h: 4, rate_limit_7d: 50 }
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1 })
+    updateKey.mockResolvedValueOnce(key)
+    const wrapper = await mountView()
+    expect(wrapper.get('.key-quota-values').classes()).toContain('text-yellow-500')
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await getButtonByText(wrapper, 'keys.resetRateLimitUsage').trigger('click')
+    wrapper.findAllComponents({ name: 'ConfirmDialog' })
+      .find(dialog => dialog.props('title') === 'keys.resetRateLimitTitle')!.vm.$emit('confirm')
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledWith(key.id, { reset_rate_limit_usage: true })
+    await wrapper.get('[data-test="toggle-rate-limit"]').trigger('click')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateKey).toHaveBeenLastCalledWith(key.id, expect.objectContaining({
+      rate_limit_5h: 0, rate_limit_1d: 10, rate_limit_7d: 0
+    }))
+    wrapper.unmount()
+  })
+
+  it('resets only today after confirmation and preserves unsaved daily limit edits', async () => {
+    const key = { ...createApiKey(), group_id: 1, quota: 100, quota_used: 65, rate_limit_1d: 10, usage_1d: 10 }
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1 })
+    updateKey.mockResolvedValueOnce({ ...key, usage_1d: 0 })
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('keys.dailyExhausted')
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    expect(wrapper.text()).not.toContain('keys.rateLimit5h')
+    await wrapper.get('#key-daily-quota').setValue('15')
+    await wrapper.get('[data-test="reset-daily"]').trigger('click')
+    expect(updateKey).not.toHaveBeenCalled()
+    const confirmation = wrapper.findAllComponents({ name: 'ConfirmDialog' })
+      .find(dialog => dialog.props('title') === 'keys.resetDaily')!
+    expect(confirmation.props('show')).toBe(true)
+    confirmation.vm.$emit('confirm')
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledWith(key.id, { reset_daily_quota: true })
+    expect(wrapper.text()).not.toContain('keys.dailyExhausted')
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('data')[0]).toMatchObject({ usage_1d: 0, quota_used: 65 })
+    expect((wrapper.get('#key-daily-quota').element as HTMLInputElement).value).toBe('15')
+    await wrapper.get('#key-daily-quota').setValue('')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateKey).toHaveBeenLastCalledWith(key.id, expect.objectContaining({ rate_limit_1d: 0, quota: 100 }))
+    wrapper.unmount()
+  })
+
+  it('refreshes at Beijing midnight without overriding inactive status', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-12-24T15:59:59Z'))
+    const key = { ...createApiKey(), status: 'inactive' as const, rate_limit_1d: 10, usage_1d: 10 }
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1 })
+      .mockResolvedValueOnce({ items: [{ ...key, usage_1d: 0 }], total: 1 })
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('00:00:01')
+    expect(wrapper.text()).not.toContain('keys.dailyExhausted')
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+    expect(listKeys).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('.key-quota-values').text()).toContain('$0.00')
+    wrapper.unmount()
   })
 
   it.each([

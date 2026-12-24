@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -72,7 +73,7 @@ func TestAPIKeyUpdate_OnlyDeclaresRequestedColumns(t *testing.T) {
 		{
 			name: "rate limit threshold only",
 			req:  UpdateAPIKeyRequest{RateLimit5h: &rateLimit},
-			want: APIKeyUpdateFields{RateLimits: true},
+			want: APIKeyUpdateFields{RateLimit5h: true},
 		},
 		{
 			name: "ip whitelist only",
@@ -163,4 +164,53 @@ func TestUpdateQuotaUsed_ExhaustedMarkOnlyDeclaresStatus(t *testing.T) {
 
 	require.NoError(t, svc.UpdateQuotaUsed(context.Background(), 1, 5))
 	require.Equal(t, []APIKeyUpdateFields{{Status: true}}, repo.updateFields)
+}
+
+type resetCacheRecorder struct{ ids []int64 }
+
+func (c *resetCacheRecorder) InvalidateAPIKeyRateLimit(_ context.Context, id int64) error {
+	c.ids = append(c.ids, id)
+	return nil
+}
+
+func TestAPIKeyUpdate_IndependentUsageResets(t *testing.T) {
+	yes, no, limit := true, false, 15.0
+	now := time.Now()
+	for _, tc := range []struct {
+		name   string
+		req    UpdateAPIKeyRequest
+		fields APIKeyUpdateFields
+	}{
+		{"daily", UpdateAPIKeyRequest{ResetDailyQuota: &yes}, APIKeyUpdateFields{DailyQuotaUsage: true}},
+		{"rate", UpdateAPIKeyRequest{ResetRateLimitUsage: &yes}, APIKeyUpdateFields{RateLimitUsage: true}},
+		{"both", UpdateAPIKeyRequest{ResetDailyQuota: &yes, ResetRateLimitUsage: &yes}, APIKeyUpdateFields{RateLimitUsage: true, DailyQuotaUsage: true}},
+		{"threshold", UpdateAPIKeyRequest{RateLimit1d: &limit, ResetDailyQuota: &no}, APIKeyUpdateFields{RateLimit1d: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, repo := newUpdateFieldsAPIKeyService(&APIKey{ID: 11, UserID: 7, Status: StatusAPIKeyQuotaExhausted, Quota: 30, QuotaUsed: 30, Usage5h: 2, Usage1d: 4, Usage7d: 8, Window5hStart: &now, Window1dStart: &now, Window7dStart: &now})
+			cache := &resetCacheRecorder{}
+			svc.SetRateLimitCacheInvalidator(cache)
+			got, err := svc.Update(context.Background(), 11, 7, tc.req)
+			require.NoError(t, err)
+			require.Equal(t, []APIKeyUpdateFields{tc.fields}, repo.updateFields)
+			want := *repo.key
+			svc.compileAPIKeyIPRules(&want)
+			if tc.fields.DailyQuotaUsage {
+				want.Usage1d, want.Window1dStart = 0, nil
+			}
+			if tc.fields.RateLimitUsage {
+				want.Usage5h, want.Usage7d = 0, 0
+				want.Window5hStart, want.Window7dStart = nil, nil
+			}
+			if tc.fields.RateLimit1d {
+				want.RateLimit1d = limit
+			}
+			require.Equal(t, want, *got)
+			if tc.fields.RateLimitUsage || tc.fields.DailyQuotaUsage {
+				require.Equal(t, []int64{11}, cache.ids)
+			} else {
+				require.Empty(t, cache.ids)
+			}
+		})
+	}
 }

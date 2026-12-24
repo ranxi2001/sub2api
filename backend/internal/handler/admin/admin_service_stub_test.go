@@ -815,10 +815,8 @@ func (s *stubAdminService) AdminResetAPIKeyRateLimitUsage(ctx context.Context, k
 	for i := range s.apiKeys {
 		if s.apiKeys[i].ID == keyID {
 			s.apiKeys[i].Usage5h = 0
-			s.apiKeys[i].Usage1d = 0
 			s.apiKeys[i].Usage7d = 0
 			s.apiKeys[i].Window5hStart = nil
-			s.apiKeys[i].Window1dStart = nil
 			s.apiKeys[i].Window7dStart = nil
 			k := s.apiKeys[i]
 			return &k, nil
@@ -851,8 +849,11 @@ func (s *stubAdminService) AdminUpdateAPIKeySettings(ctx context.Context, keyID 
 		result.APIKey.AllowLongContext = *input.AllowLongContext
 	}
 	if input.ResetRateLimitUsage {
-		result.APIKey.Usage5h, result.APIKey.Usage1d, result.APIKey.Usage7d = 0, 0, 0
-		result.APIKey.Window5hStart, result.APIKey.Window1dStart, result.APIKey.Window7dStart = nil, nil, nil
+		result.APIKey.Usage5h, result.APIKey.Usage7d = 0, 0
+		result.APIKey.Window5hStart, result.APIKey.Window7dStart = nil, nil
+	}
+	if input.ResetDailyQuota {
+		result.APIKey.Usage1d, result.APIKey.Window1dStart = 0, nil
 	}
 	return result, nil
 }

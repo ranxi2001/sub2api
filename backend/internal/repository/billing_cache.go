@@ -25,7 +25,6 @@ const (
 
 	// Rate limit window durations — must match service.RateLimitWindow* constants.
 	rateLimitWindow5h = 5 * time.Hour
-	rateLimitWindow1d = 24 * time.Hour
 	rateLimitWindow7d = 7 * 24 * time.Hour
 )
 
@@ -102,7 +101,7 @@ var (
 	// (instead of accumulated) and the window timestamp is updated, matching the DB-side
 	// IncrementRateLimitUsage semantics.
 	//
-	// ARGV: [1]=cost, [2]=ttl_seconds, [3]=now_unix, [4]=window_5h_seconds, [5]=window_1d_seconds, [6]=window_7d_seconds
+	// ARGV: [1]=cost, [2]=ttl_seconds, [3]=now_unix, [4]=window_5h_seconds, [5]=beijing_midnight_unix, [6]=window_7d_seconds, [7]=next_midnight_unix
 	updateRateLimitUsageScript = redis.NewScript(`
 		local exists = redis.call('EXISTS', KEYS[1])
 		if exists == 0 then
@@ -111,7 +110,7 @@ var (
 		local cost = tonumber(ARGV[1])
 		local now = tonumber(ARGV[3])
 		local win5h = tonumber(ARGV[4])
-		local win1d = tonumber(ARGV[5])
+		local day_start = tonumber(ARGV[5])
 		local win7d = tonumber(ARGV[6])
 
 		-- Helper: check if window is expired and update usage + window accordingly
@@ -129,7 +128,17 @@ var (
 		end
 
 		update_window('usage_5h', 'window_5h', win5h)
-		update_window('usage_1d', 'window_1d', win1d)
+		-- Keep same-day usage from legacy rolling windows. Delayed updates
+		-- from yesterday must not overwrite the new day's counter.
+		local w = tonumber(redis.call('HGET', KEYS[1], 'window_1d') or 0)
+		if w < day_start then
+			redis.call('HSET', KEYS[1], 'usage_1d', ARGV[1], 'window_1d', ARGV[5])
+		elseif w < tonumber(ARGV[7]) then
+			redis.call('HINCRBYFLOAT', KEYS[1], 'usage_1d', ARGV[1])
+			if w ~= day_start then
+				redis.call('HSET', KEYS[1], 'window_1d', ARGV[5])
+			end
+		end
 		update_window('usage_7d', 'window_7d', win7d)
 		redis.call('EXPIRE', KEYS[1], ARGV[2])
 		return 1
@@ -349,15 +358,19 @@ func (c *billingCache) SetAPIKeyRateLimit(ctx context.Context, keyID int64, data
 }
 
 func (c *billingCache) UpdateAPIKeyRateLimitUsage(ctx context.Context, keyID int64, cost float64) error {
+	return c.updateAPIKeyRateLimitUsageAt(ctx, keyID, cost, time.Now())
+}
+
+func (c *billingCache) updateAPIKeyRateLimitUsageAt(ctx context.Context, keyID int64, cost float64, now time.Time) error {
 	key := billingRateLimitKey(keyID)
-	now := time.Now().Unix()
 	_, err := updateRateLimitUsageScript.Run(ctx, c.rdb, []string{key},
 		cost,
 		int(rateLimitCacheTTL.Seconds()),
-		now,
+		now.Unix(),
 		int(rateLimitWindow5h.Seconds()),
-		int(rateLimitWindow1d.Seconds()),
+		service.APIKeyDayStart(now).Unix(),
 		int(rateLimitWindow7d.Seconds()),
+		service.NextAPIKeyDailyReset(now).Unix(),
 	).Result()
 	if err != nil && !errors.Is(err, redis.Nil) {
 		log.Printf("Warning: update rate limit usage cache failed for api key %d: %v", keyID, err)

@@ -62,10 +62,10 @@ func TestAdminAPIKeyModelPolicyAndUsageResetShareWriteMask(t *testing.T) {
 	require.Equal(t, APIKeyUpdateFields{ReasoningEffort: true, RateLimitUsage: true}, repo.fields)
 	require.Equal(t, "high", result.APIKey.ReasoningEffort)
 	require.Zero(t, result.APIKey.Usage5h)
-	require.Zero(t, result.APIKey.Usage1d)
+	require.Equal(t, 9.0, result.APIKey.Usage1d)
 	require.Zero(t, result.APIKey.Usage7d)
 	require.Nil(t, result.APIKey.Window5hStart)
-	require.Nil(t, result.APIKey.Window1dStart)
+	require.NotNil(t, result.APIKey.Window1dStart)
 	require.Nil(t, result.APIKey.Window7dStart)
 }
 

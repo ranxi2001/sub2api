@@ -66,7 +66,8 @@ type UpdateAPIKeyRequest struct {
 	RateLimit5h         *float64 `json:"rate_limit_5h"`
 	RateLimit1d         *float64 `json:"rate_limit_1d"`
 	RateLimit7d         *float64 `json:"rate_limit_7d"`
-	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"` // 重置限速用量
+	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"` // 仅重置 5h 和 7d
+	ResetDailyQuota     *bool    `json:"reset_daily_quota"`
 }
 
 func validAPIKeyLimit(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
@@ -285,6 +286,7 @@ func (h *APIKeyHandler) Update(c *gin.Context) {
 		RateLimit1d:         req.RateLimit1d,
 		RateLimit7d:         req.RateLimit7d,
 		ResetRateLimitUsage: req.ResetRateLimitUsage,
+		ResetDailyQuota:     req.ResetDailyQuota,
 	}
 	if req.Name != "" {
 		svcReq.Name = &req.Name

@@ -149,8 +149,9 @@ export default {
     quotaMode: 'Key 限额模式',
     walletBalance: '钱包余额',
     // Ring card titles
-    totalQuota: '总额度',
+    totalQuota: '累计额度',
     limit5h: '5 小时限额',
+    keyDailyQuota: '每日额度（北京时间 00:00 重置）',
     limitDaily: '日限额',
     limit7d: '7 天限额',
     limitWeekly: '周限额',

@@ -88,16 +88,29 @@ type APIKeyUpdateFields struct {
 	ExpiresAt         bool
 	// QuotaUsed 仅供"重置配额用量"路径声明；常规计费走 IncrementQuotaUsed。
 	QuotaUsed bool
-	// RateLimits 覆盖 rate_limit_5h / _1d / _7d 三个阈值。
-	RateLimits bool
-	// RateLimitUsage 覆盖 usage_5h/_1d/_7d 与三个窗口起点，
-	// 仅供"重置限流用量"路径声明；常规计费走 IncrementRateLimitUsage。
-	RateLimitUsage bool
+	// 每个阈值独立更新，避免旧快照覆盖并发修改。
+	RateLimits  bool // 兼容显式更新全部阈值的调用方
+	RateLimit5h bool
+	RateLimit1d bool
+	RateLimit7d bool
+	// 手动重置只写对应的用量和窗口起点。
+	RateLimitUsage  bool // 5h 和 7d
+	DailyQuotaUsage bool // 1d
 	// IPWhitelist / IPBlacklist only write the explicitly requested ACL column.
 	IPWhitelist bool
 	IPBlacklist bool
 	// IPRules retains the legacy opt-in to write both ACL columns.
 	IPRules bool
+}
+
+func (f APIKeyUpdateFields) applyUsageResets(key *APIKey) {
+	if f.RateLimitUsage {
+		key.Usage5h, key.Usage7d = 0, 0
+		key.Window5hStart, key.Window7dStart = nil, nil
+	}
+	if f.DailyQuotaUsage {
+		key.Usage1d, key.Window1dStart = 0, nil
+	}
 }
 
 // IsEmpty 报告该次 Update 是否不写任何列。
@@ -272,7 +285,8 @@ type UpdateAPIKeyRequest struct {
 	RateLimit5h         *float64 `json:"rate_limit_5h"`
 	RateLimit1d         *float64 `json:"rate_limit_1d"`
 	RateLimit7d         *float64 `json:"rate_limit_7d"`
-	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"` // Reset all usage counters to 0
+	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"` // 仅重置 5h 和 7d
+	ResetDailyQuota     *bool    `json:"reset_daily_quota"`
 }
 
 func validateAPIKeyLimit(v float64) error {
@@ -1144,26 +1158,19 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	}
 	if req.RateLimit5h != nil {
 		apiKey.RateLimit5h = *req.RateLimit5h
-		fields.RateLimits = true
+		fields.RateLimit5h = true
 	}
 	if req.RateLimit1d != nil {
 		apiKey.RateLimit1d = *req.RateLimit1d
-		fields.RateLimits = true
+		fields.RateLimit1d = true
 	}
 	if req.RateLimit7d != nil {
 		apiKey.RateLimit7d = *req.RateLimit7d
-		fields.RateLimits = true
+		fields.RateLimit7d = true
 	}
-	resetRateLimit := req.ResetRateLimitUsage != nil && *req.ResetRateLimitUsage
-	if resetRateLimit {
-		apiKey.Usage5h = 0
-		apiKey.Usage1d = 0
-		apiKey.Usage7d = 0
-		apiKey.Window5hStart = nil
-		apiKey.Window1dStart = nil
-		apiKey.Window7dStart = nil
-		fields.RateLimitUsage = true
-	}
+	fields.RateLimitUsage = req.ResetRateLimitUsage != nil && *req.ResetRateLimitUsage
+	fields.DailyQuotaUsage = req.ResetDailyQuota != nil && *req.ResetDailyQuota
+	fields.applyUsageResets(apiKey)
 
 	// 上面的自动复活分支可能改了 status，这里统一登记。
 	if apiKey.Status != originalStatus {
@@ -1178,7 +1185,7 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	s.compileAPIKeyIPRules(apiKey)
 
 	// Invalidate Redis rate limit cache so reset takes effect immediately
-	if resetRateLimit && s.rateLimitCacheInvalid != nil {
+	if (fields.RateLimitUsage || fields.DailyQuotaUsage) && s.rateLimitCacheInvalid != nil {
 		_ = s.rateLimitCacheInvalid.InvalidateAPIKeyRateLimit(ctx, apiKey.ID)
 	}
 

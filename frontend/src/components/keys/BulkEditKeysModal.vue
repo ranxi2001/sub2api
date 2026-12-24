@@ -70,7 +70,7 @@
               :aria-label="t(field.label)"
               :data-test="`${field.key}-input`"
             />
-            <p class="input-hint">{{ t(field.key === 'concurrency_limit' ? 'keys.concurrencyLimitHint' : 'keys.bulkEdit.limitHint') }}</p>
+            <p class="input-hint">{{ t(field.key === 'concurrency_limit' ? 'keys.concurrencyLimitHint' : field.key === 'rate_limit_1d' ? 'keys.dailyQuotaHint' : 'keys.bulkEdit.limitHint') }}</p>
           </div>
         </div>
 
@@ -201,8 +201,8 @@ const expirationDate = ref('')
 const limitFields: Array<{ key: LimitField; label: string }> = [
   { key: 'concurrency_limit', label: 'keys.concurrencyLimit' },
   { key: 'quota', label: 'keys.quotaAmount' },
-  { key: 'rate_limit_5h', label: 'keys.rateLimit5h' },
   { key: 'rate_limit_1d', label: 'keys.rateLimit1d' },
+  { key: 'rate_limit_5h', label: 'keys.rateLimit5h' },
   { key: 'rate_limit_7d', label: 'keys.rateLimit7d' }
 ]
 const ipFields: Array<{ key: IPField; label: string }> = [

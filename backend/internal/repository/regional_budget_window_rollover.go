@@ -26,12 +26,17 @@ func regionalKeyWindows(ctx context.Context, tx *sql.Tx, id int64, admitted time
 		period       time.Duration
 	}{{"usage_5h", "window_5h_start", 5 * time.Hour}, {"usage_1d", "window_1d_start", 24 * time.Hour}, {"usage_7d", "window_7d_start", 7 * 24 * time.Hour}} {
 		desired := admitted
-		if i > 0 {
+		if i == 1 {
+			desired = service.APIKeyDayStart(admitted)
+			if starts[i].Valid && !starts[i].Time.Before(desired) {
+				continue
+			}
+		} else if i == 2 {
 			if err := tx.QueryRowContext(ctx, "SELECT date_trunc('day',$1::timestamptz)", admitted).Scan(&desired); err != nil {
 				return err
 			}
 		}
-		if starts[i].Valid && admitted.Before(starts[i].Time.Add(p.period)) {
+		if i != 1 && starts[i].Valid && admitted.Before(starts[i].Time.Add(p.period)) {
 			continue
 		}
 		if err := advanceRegionalWindow(ctx, tx, "api_keys", p.usage, p.start, id, desired); err != nil {
