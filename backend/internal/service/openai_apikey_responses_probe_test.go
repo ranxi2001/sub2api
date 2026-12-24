@@ -210,6 +210,9 @@ func TestDecideResponsesProbeSupport(t *testing.T) {
 	}{
 		// Endpoint clearly absent on third-party OpenAI-compatible upstreams.
 		{"404 endpoint absent", 404, fnCall, false},
+		{"404 no available channel is model routing failure", 404, []byte(`{"error":{"code":"no_available_channel"}}`), true},
+		{"404 deployment missing is model unavailable", 404, []byte(`{"error":{"code":"deployment_not_found"}}`), true},
+		{"404 previous response missing is resource failure", 404, []byte(`{"error":{"code":"previous_response_not_found"}}`), true},
 		{"405 method not allowed", 405, fnCall, false},
 		// 2xx: tool capability is judged by presence of a function_call output item.
 		{"200 with function_call", 200, fnCall, true},
@@ -226,6 +229,16 @@ func TestDecideResponsesProbeSupport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, decideResponsesProbeSupport(tc.status, tc.body))
 		})
+	}
+}
+
+func TestResponsesProbeRouting404DoesNotPersistCapability(t *testing.T) {
+	for _, body := range []string{
+		`{"error":{"code":"no_available_channel"}}`,
+		`{"error":{"code":"DeploymentNotFound"}}`,
+		`{"error":{"message":"astra is not supported by any configured account in this group"}}`,
+	} {
+		require.False(t, responsesProbeVerdictIsConclusive(http.StatusNotFound, []byte(body)), body)
 	}
 }
 

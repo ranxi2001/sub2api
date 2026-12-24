@@ -299,10 +299,11 @@ func (s *AccountTestService) ProbeOpenAIAPIKeyResponsesSupport(ctx context.Conte
 // coding/v3 × kimi-k2.6），仍按原逻辑判为不支持。
 //
 // 明确指向探测模型不可用的 400/404(model_not_found 等)只说明模型不存在,不说明端点
-// 能力,不下结论;其余非 2xx 的结论只看状态码、不依赖响应内容，恒可下结论。
+// 能力,不下结论;渠道和资源类 404 同样不应覆盖账号的探测标记。
 // 缺少 status 字段的响应体（含非 JSON）也按可下结论处理，保持既有行为。
 func responsesProbeVerdictIsConclusive(status int, body []byte) bool {
-	if isResponsesProbeModelUnavailable(status, body) {
+	if isResponsesProbeModelUnavailable(status, body) ||
+		(status == http.StatusNotFound && isOpenAIResponsesModelOrResourceNotFound404("", body)) {
 		return false
 	}
 	if status < 200 || status >= 300 {
@@ -325,7 +326,7 @@ func responsesProbeVerdictIsConclusive(status int, body []byte) bool {
 // 或 405；而 OpenAI 官方/有 Responses 实现的上游会因为请求体最简（缺字段）
 // 返回 400/422 等业务错误，但端点本身存在。
 //
-// 因此：仅 404 和 405 视为"端点不存在"，其他 status 视为"端点存在"。
+// 仅 404 和 405 可能表示端点不存在；404 还需检查响应体。
 //
 // 5xx 也视为"端点存在"——上游偶发故障不应误判为不支持。
 func isResponsesEndpointSupportedByStatus(status int) bool {
@@ -336,11 +337,136 @@ func isResponsesEndpointSupportedByStatus(status int) bool {
 	return true
 }
 
+func isResponsesEndpointUnsupportedHTTPResponse(status int, upstreamMsg string, respBody []byte) bool {
+	if isResponsesEndpointSupportedByStatus(status) {
+		return false
+	}
+	if status == http.StatusMethodNotAllowed {
+		return true
+	}
+	return !isOpenAIResponsesModelOrResourceNotFound404(upstreamMsg, respBody)
+}
+
+func isOpenAIResponsesModelOrResourceNotFound404(upstreamMsg string, respBody []byte) bool {
+	return classifyOpenAIResponses404(upstreamMsg, respBody) != responsesEndpointMissing
+}
+
+type responses404Kind int
+
+const (
+	responsesEndpointMissing responses404Kind = iota
+	responsesModelUnavailable
+	responsesResourceMissing
+)
+
+func classifyOpenAIResponses404(upstreamMsg string, respBody []byte) responses404Kind {
+	if isOpenAICompatibleModelNotFoundBody(respBody) {
+		return responsesModelUnavailable
+	}
+	if len(respBody) > 0 && gjson.ValidBytes(respBody) {
+		errCode := strings.ToLower(strings.TrimSpace(extractUpstreamErrorCode(respBody)))
+		switch errCode {
+		case "invalid_url", "unknown_url", "route_not_found", "endpoint_not_found", "path_not_found", "unknown_endpoint", "unsupported_endpoint":
+			return responsesEndpointMissing
+		case "model_not_found_error", "no_available_channel", "channel_not_found", "no_available_account", "account_not_found":
+			return responsesModelUnavailable
+		case "previous_response_not_found",
+			"response_not_found", "item_not_found", "conversation_not_found", "file_not_found", "container_not_found",
+			"prompt_not_found", "vector_store_not_found", "assistant_not_found", "thread_not_found", "batch_not_found":
+			return responsesResourceMissing
+		}
+		errType := strings.ToLower(strings.TrimSpace(gjson.GetBytes(respBody, "error.type").String()))
+		if errType == "model_not_found" || errType == "model_not_found_error" {
+			return responsesModelUnavailable
+		}
+		for _, path := range []string{"error.param", "response.error.param", "detail.param", "param"} {
+			param := gjson.GetBytes(respBody, path)
+			if param.Type != gjson.String || strings.TrimSpace(param.String()) == "" {
+				continue
+			}
+			switch strings.ToLower(strings.TrimSpace(param.String())) {
+			case "url", "path", "endpoint", "route":
+			case "model":
+				return responsesModelUnavailable
+			default:
+				return responsesResourceMissing
+			}
+			break
+		}
+	}
+
+	message := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
+	if message == "" && !gjson.ValidBytes(respBody) {
+		message = string(respBody)
+	}
+	for _, candidate := range []string{message, upstreamMsg} {
+		if isExplicitEndpointNotFoundMessage(candidate) {
+			return responsesEndpointMissing
+		}
+		if isOpenAIModelOrResourceNotFoundMessage(candidate) {
+			if isOpenAIResourceNotFoundMessage(candidate) {
+				return responsesResourceMissing
+			}
+			return responsesModelUnavailable
+		}
+	}
+	if isUpstreamModelNotFoundError(http.StatusNotFound, respBody) {
+		return responsesModelUnavailable
+	}
+	return responsesEndpointMissing
+}
+
+func isExplicitEndpointNotFoundMessage(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	for _, phrase := range []string{
+		"invalid url", "unknown request url", "endpoint not found", "route not found", "path not found",
+		"page not found", "cannot post ", "no route", "unsupported endpoint", "unknown endpoint", "unknown path", "not found: /",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func isOpenAIModelOrResourceNotFoundMessage(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	if isOpenAIModelAvailabilityOrMissingMessage(lower) || strings.HasPrefix(lower, "model:") {
+		return true
+	}
+	for _, phrase := range []string{
+		"no available channel", "no available account", "no configured account", "无可用渠道", "无可用账号",
+		"模型不存在", "不支持该模型", "不支持此模型", "未找到模型", "找不到模型",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return isOpenAIResourceNotFoundMessage(lower)
+}
+
+func isOpenAIResourceNotFoundMessage(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	if !strings.Contains(lower, "not found") && !strings.Contains(lower, "does not exist") {
+		return false
+	}
+	if strings.Contains(lower, "previous response") || strings.Contains(lower, "previous_response_id") {
+		return true
+	}
+	lower = strings.TrimPrefix(lower, "the ")
+	for _, prefix := range []string{"response ", "item ", "conversation ", "file ", "container ", "prompt ", "vector store ", "deployment "} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // decideResponsesProbeSupport 依据探测响应判定上游 /v1/responses 是否真正可用于
 // 携带工具的请求。
 //
 //   - 探测模型不可用的 400/404：与端点能力无关 → true(调用方同时不下结论,不写入)
-//   - 其他 404 / 405：端点不存在 → false
+//   - 端点类 404 / 405：端点不存在 → false
 //   - 其他非 2xx（401/403/422/5xx 等）：端点存在,但本次无法判定工具能力
 //     （鉴权/校验/瞬时故障）→ 保守按 true,保持既有"端点存在即支持"行为
 //   - 2xx：探测以 tool_choice=required 强制工具调用,响应必须含 function_call
@@ -350,7 +476,7 @@ func decideResponsesProbeSupport(status int, body []byte) bool {
 	if isResponsesProbeModelUnavailable(status, body) {
 		return true // The model error says nothing negative about the endpoint.
 	}
-	if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
+	if isResponsesEndpointUnsupportedHTTPResponse(status, "", body) {
 		return false
 	}
 	if status < 200 || status >= 300 {

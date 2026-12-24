@@ -66,6 +66,35 @@ func TestResponsesSolToolsSwitchAccount(t *testing.T) {
 	}
 }
 
+func TestResponsesSolToolsModelNotFoundFailover(t *testing.T) {
+	accounts := solToolsTestAccounts(true, true)
+	upstream := newAstraProCapturedUpstream(
+		&http.Response{
+			StatusCode: http.StatusNotFound, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"error":{"message":"gpt-6.1-sol is not supported by any configured account in this group"}}`)),
+		},
+		&http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(solToolsTestResponse)),
+		},
+	)
+	handler, repo := newSolToolsFailoverHandler(t, accounts, upstream)
+	body := solToolsTestRequest(false)
+	ctx, rec := newAstraProFailoverContext(t, body)
+	handler.Responses(ctx)
+
+	urls, accountIDs, bodies := upstream.snapshot()
+	require.Equal(t, []int64{1, 2}, accountIDs)
+	require.Equal(t, []string{"https://upstream.example/v1/responses", "https://upstream.example/v1/responses"}, urls)
+	require.Len(t, bodies, 2)
+	for _, sent := range bodies {
+		require.JSONEq(t, gjson.Get(body, "tools").Raw, gjson.GetBytes(sent, "tools").Raw)
+	}
+	require.Equal(t, 2, repo.selectorCalls())
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "function_call", gjson.GetBytes(rec.Body.Bytes(), "output.0.type").String())
+}
+
 func TestResponsesSolToolsFailoverExhausted(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {
