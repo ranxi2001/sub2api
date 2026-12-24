@@ -124,6 +124,47 @@ func (_u *GroupUpdate) AddRateMultiplier(v float64) *GroupUpdate {
 	return _u
 }
 
+// SetSubsiteDistributable sets the "subsite_distributable" field.
+func (_u *GroupUpdate) SetSubsiteDistributable(v bool) *GroupUpdate {
+	_u.mutation.SetSubsiteDistributable(v)
+	return _u
+}
+
+// SetNillableSubsiteDistributable sets the "subsite_distributable" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableSubsiteDistributable(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetSubsiteDistributable(*v)
+	}
+	return _u
+}
+
+// SetSubsiteMinRateMultiplier sets the "subsite_min_rate_multiplier" field.
+func (_u *GroupUpdate) SetSubsiteMinRateMultiplier(v float64) *GroupUpdate {
+	_u.mutation.ResetSubsiteMinRateMultiplier()
+	_u.mutation.SetSubsiteMinRateMultiplier(v)
+	return _u
+}
+
+// SetNillableSubsiteMinRateMultiplier sets the "subsite_min_rate_multiplier" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableSubsiteMinRateMultiplier(v *float64) *GroupUpdate {
+	if v != nil {
+		_u.SetSubsiteMinRateMultiplier(*v)
+	}
+	return _u
+}
+
+// AddSubsiteMinRateMultiplier adds value to the "subsite_min_rate_multiplier" field.
+func (_u *GroupUpdate) AddSubsiteMinRateMultiplier(v float64) *GroupUpdate {
+	_u.mutation.AddSubsiteMinRateMultiplier(v)
+	return _u
+}
+
+// ClearSubsiteMinRateMultiplier clears the value of the "subsite_min_rate_multiplier" field.
+func (_u *GroupUpdate) ClearSubsiteMinRateMultiplier() *GroupUpdate {
+	_u.mutation.ClearSubsiteMinRateMultiplier()
+	return _u
+}
+
 // SetPeakRateEnabled sets the "peak_rate_enabled" field.
 func (_u *GroupUpdate) SetPeakRateEnabled(v bool) *GroupUpdate {
 	_u.mutation.SetPeakRateEnabled(v)
@@ -1735,6 +1776,18 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedRateMultiplier(); ok {
 		_spec.AddField(group.FieldRateMultiplier, field.TypeFloat64, value)
 	}
+	if value, ok := _u.mutation.SubsiteDistributable(); ok {
+		_spec.SetField(group.FieldSubsiteDistributable, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SubsiteMinRateMultiplier(); ok {
+		_spec.SetField(group.FieldSubsiteMinRateMultiplier, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedSubsiteMinRateMultiplier(); ok {
+		_spec.AddField(group.FieldSubsiteMinRateMultiplier, field.TypeFloat64, value)
+	}
+	if _u.mutation.SubsiteMinRateMultiplierCleared() {
+		_spec.ClearField(group.FieldSubsiteMinRateMultiplier, field.TypeFloat64)
+	}
 	if value, ok := _u.mutation.PeakRateEnabled(); ok {
 		_spec.SetField(group.FieldPeakRateEnabled, field.TypeBool, value)
 	}
@@ -2496,6 +2549,47 @@ func (_u *GroupUpdateOne) SetNillableRateMultiplier(v *float64) *GroupUpdateOne 
 // AddRateMultiplier adds value to the "rate_multiplier" field.
 func (_u *GroupUpdateOne) AddRateMultiplier(v float64) *GroupUpdateOne {
 	_u.mutation.AddRateMultiplier(v)
+	return _u
+}
+
+// SetSubsiteDistributable sets the "subsite_distributable" field.
+func (_u *GroupUpdateOne) SetSubsiteDistributable(v bool) *GroupUpdateOne {
+	_u.mutation.SetSubsiteDistributable(v)
+	return _u
+}
+
+// SetNillableSubsiteDistributable sets the "subsite_distributable" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableSubsiteDistributable(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetSubsiteDistributable(*v)
+	}
+	return _u
+}
+
+// SetSubsiteMinRateMultiplier sets the "subsite_min_rate_multiplier" field.
+func (_u *GroupUpdateOne) SetSubsiteMinRateMultiplier(v float64) *GroupUpdateOne {
+	_u.mutation.ResetSubsiteMinRateMultiplier()
+	_u.mutation.SetSubsiteMinRateMultiplier(v)
+	return _u
+}
+
+// SetNillableSubsiteMinRateMultiplier sets the "subsite_min_rate_multiplier" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableSubsiteMinRateMultiplier(v *float64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetSubsiteMinRateMultiplier(*v)
+	}
+	return _u
+}
+
+// AddSubsiteMinRateMultiplier adds value to the "subsite_min_rate_multiplier" field.
+func (_u *GroupUpdateOne) AddSubsiteMinRateMultiplier(v float64) *GroupUpdateOne {
+	_u.mutation.AddSubsiteMinRateMultiplier(v)
+	return _u
+}
+
+// ClearSubsiteMinRateMultiplier clears the value of the "subsite_min_rate_multiplier" field.
+func (_u *GroupUpdateOne) ClearSubsiteMinRateMultiplier() *GroupUpdateOne {
+	_u.mutation.ClearSubsiteMinRateMultiplier()
 	return _u
 }
 
@@ -4139,6 +4233,18 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.AddedRateMultiplier(); ok {
 		_spec.AddField(group.FieldRateMultiplier, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.SubsiteDistributable(); ok {
+		_spec.SetField(group.FieldSubsiteDistributable, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SubsiteMinRateMultiplier(); ok {
+		_spec.SetField(group.FieldSubsiteMinRateMultiplier, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedSubsiteMinRateMultiplier(); ok {
+		_spec.AddField(group.FieldSubsiteMinRateMultiplier, field.TypeFloat64, value)
+	}
+	if _u.mutation.SubsiteMinRateMultiplierCleared() {
+		_spec.ClearField(group.FieldSubsiteMinRateMultiplier, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.PeakRateEnabled(); ok {
 		_spec.SetField(group.FieldPeakRateEnabled, field.TypeBool, value)
