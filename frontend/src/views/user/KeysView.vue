@@ -306,6 +306,7 @@
               <div v-for="item in quotaProgress(row)" :key="item.label" class="mt-1.5">
                 <div class="flex items-center gap-1.5">
                   <span class="key-usage-label text-gray-500 dark:text-gray-400">{{ t(item.label) }}:</span>
+                  <NewFeatureBadge v-if="authStore.isAdmin && item.daily" compact :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
                   <div :class="[
                     'key-quota-values flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 font-medium',
                     item.used >= item.limit ? 'text-red-500' :
@@ -878,7 +879,10 @@
 
         <!-- Daily Limit -->
         <div class="space-y-3">
-          <label for="key-daily-quota" class="input-label">{{ t('keys.rateLimit1d') }}</label>
+          <div class="flex items-center gap-2" data-test="daily-quota-field">
+            <label for="key-daily-quota" class="input-label">{{ t('keys.rateLimit1d') }}</label>
+            <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
+          </div>
           <div class="relative">
             <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
             <input
@@ -1178,7 +1182,11 @@
       :groups="groups"
       @close="showBulkEditModal = false"
       @updated="handleBulkUpdated"
-    />
+    >
+      <template #daily-notice>
+        <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
+      </template>
+    </BulkEditKeysModal>
 
     <ApiKeyModelPolicyDialog
       v-if="authStore.isAdmin"

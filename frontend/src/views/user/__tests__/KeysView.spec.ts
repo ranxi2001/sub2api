@@ -1402,6 +1402,29 @@ describe('user KeysView column settings', () => {
     expect(showError).toHaveBeenCalledWith('keys.invalidUsageDateRange')
   })
 
+  it('shares the daily notice between quota rows and the form without reviving other notices', async () => {
+    auth.isAdmin = true
+    const storage = 'sub2api:new-feature-notices:v1:41'
+    localStorage.setItem(storage, JSON.stringify([NEW_FEATURE_NOTICES.apiKeyModelPolicy]))
+    setKeys({ ...createApiKey(), rate_limit_1d: 10 })
+    const wrapper = await mountView()
+    const row = '.key-usage-cell [data-testid="new-feature-badge"]'
+    const field = '[data-test="daily-quota-field"] [data-testid="new-feature-badge"]'
+    expect(wrapper.find(row).exists()).toBe(true)
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await wrapper.get(field).trigger('click')
+    expect(wrapper.find(row).exists()).toBe(false)
+    expect(wrapper.find(field).exists()).toBe(false)
+    wrapper.unmount()
+    const reloaded = await mountView()
+    expect(reloaded.find(row).exists()).toBe(false)
+    expect(reloaded.find('[data-test="key-usage-date-range"] [data-testid="new-feature-badge"]').exists()).toBe(true)
+    expect(JSON.parse(localStorage.getItem(storage) ?? '[]')).toEqual([
+      NEW_FEATURE_NOTICES.apiKeyModelPolicy, NEW_FEATURE_NOTICES.apiKeyDailyQuota,
+    ])
+    reloaded.unmount()
+  })
+
   it('persists the admin date-range notice dismissal while older notices stay dismissed', async () => {
     auth.isAdmin = true
     localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.apiKeyModelPolicy]))

@@ -58,6 +58,7 @@
             />
             {{ t(field.label) }}
           </label>
+          <slot v-if="field.key === 'rate_limit_1d'" name="daily-notice" />
           <div v-if="enabled[field.key]">
             <input
               v-model="limits[field.key]"
