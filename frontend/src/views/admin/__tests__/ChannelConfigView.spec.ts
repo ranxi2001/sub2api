@@ -10,6 +10,7 @@ vi.mock('@/components/admin/operations/SmartOpsNav.vue',()=>({default:{template:
 vi.mock('@/components/common/NewFeatureBadge.vue',()=>({default:{template:'<span />'}}))
 vi.mock('@/components/admin/operations/UpstreamChannelManager.vue',()=>({default:{template:'<div data-testid="manager" />'}}))
 vi.mock('@/components/admin/operations/ProfitAnalytics.vue',()=>({default:{template:'<div data-testid="profit" />'}}))
+vi.mock('@/components/admin/operations/MatureProvidersPanel.vue',()=>({default:{template:'<div data-testid="providers" />'}}))
 vi.mock('../AccountOpsView.vue',()=>({default:{template:'<div data-testid="accounts" />'}}))
 describe('channel configuration',()=>{
  it('preserves legacy query filters without adopting arbitrary fields',()=>{
@@ -26,6 +27,8 @@ describe('channel configuration',()=>{
   ])
   expect(w.get('[data-testid="profit"]').isVisible()).toBe(true)
   expect(w.get('[data-testid="accounts"]').isVisible()).toBe(true)
+  await vi.waitFor(() => expect(w.find('[data-testid="providers"]').exists(), 'providers must not need expanding').toBe(true))
+  expect(w.html().indexOf('data-testid="providers"')).toBeLessThan(w.html().indexOf('data-testid="profit"'))
   const directory = w.get('[data-testid="channel-directory"]')
   ;(directory.element as HTMLDetailsElement).open = true
   await directory.trigger('toggle'); await flushPromises()

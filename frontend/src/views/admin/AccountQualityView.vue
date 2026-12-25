@@ -1,7 +1,6 @@
 <template>
   <AppLayout>
     <div class="quality-workspace">
-      <UpstreamPools :user-id="auth.user?.id" />
       <SmartOpsPageHeader :title="t('qualityOps.title')" :description="t('qualityOps.workspaceHint')">
         <template #actions>
           <span class="updated-label" aria-live="polite">{{ store.updatedAt ? t('qualityOps.updatedAt', { time: clock(store.updatedAt) }) : t('qualityOps.loading') }}</span>
@@ -329,7 +328,6 @@
 </template>
 
 <script setup lang="ts">
-import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'

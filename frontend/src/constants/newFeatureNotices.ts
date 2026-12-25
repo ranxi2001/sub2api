@@ -211,4 +211,5 @@ export const NEW_FEATURE_NOTICES = {
   globalPriceCatalog: 'global-model-price-catalog-v1',
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
+  providerSharedConcurrency: 'provider-shared-concurrency-v1',
 } as const
