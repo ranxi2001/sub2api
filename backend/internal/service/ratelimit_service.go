@@ -460,6 +460,15 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 			slog.Info("pool_mode_temp_unsched_pending", "account_id", account.ID, "status_code", statusCode)
 			return false
 		}
+		// The relay rejected this key, not one of its own accounts.
+		if isRelayAccountUnusable(statusCode, responseBody) {
+			until := time.Now().Add(relayAccountUnusableCooldown)
+			s.notifyAccountSchedulingBlocked(account, until, relayAccountUnusableReason)
+			if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, relayAccountUnusableReason); err != nil {
+				slog.Warn("relay_account_pause_failed", "account_id", account.ID, "error", err)
+			}
+			return true
+		}
 		slog.Info("pool_mode_error_skipped", "account_id", account.ID, "status_code", statusCode)
 		return false
 	}

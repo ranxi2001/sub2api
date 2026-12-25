@@ -87,6 +87,10 @@ func sameAccountRetryAllowed(failoverErr *service.UpstreamFailoverError, retryCo
 	if failoverErr == nil || !failoverErr.RetryableOnSameAccount {
 		return false
 	}
+	// A rejected key or an empty balance stays that way.
+	if failoverErr.RelayAccountUnusable() {
+		return false
+	}
 	if !sameAccountRetryDeadlineAllows(failoverErr) {
 		return false
 	}
@@ -301,6 +305,7 @@ func (s *FailoverState) HandleFailoverError(
 	if needForceCacheBilling(s.hasBoundSession, failoverErr, sameAccountRetry) {
 		s.ForceCacheBilling = true
 	}
+	service.RequestFailoverFromContext(ctx).RecordFailure(accountID, failoverErr, sameAccountRetry)
 
 	// 同账号重试：对 RetryableOnSameAccount 的临时性错误，先在同一账号上重试。
 	// 重试次数上限 retryLimit 由调用方传入（账号级 pool_mode_retry_count 配置）。
@@ -438,6 +443,26 @@ func failoverClientGone(c *gin.Context) bool {
 		c.Status(statusClientClosedRequest)
 	}
 	return true
+}
+
+// startRequestFailover 在账号循环开始前为本次请求启用换号规则（见 service.RequestFailover）。
+// ping 只对流式请求生效：上游迟迟没有输出时用它保持客户端连接。
+func startRequestFailover(c *gin.Context, gateway requestFailoverStarter, maxSwitches int, stream bool, ping SSEPingFormat) {
+	options := service.RequestFailoverOptions{MaxSwitches: maxSwitches}
+	if stream {
+		options.Ping = string(ping)
+	}
+	gateway.StartRequestFailover(c, options)
+}
+
+type requestFailoverStarter interface {
+	StartRequestFailover(c *gin.Context, options service.RequestFailoverOptions)
+}
+
+// writtenOutputSize 返回已写给客户端的字节数，不含等待期间的心跳。
+// 只发过心跳的请求仍可以换号。
+func writtenOutputSize(c *gin.Context) int {
+	return service.OpenAICompactKeepaliveAdjustedWrittenSize(c)
 }
 
 // sleepWithContext 等待指定时长，返回 false 表示 context 已取消。

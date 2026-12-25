@@ -710,6 +710,20 @@
             <OpenAIWebSocketIngressSettings />
           </div>
 
+          <!-- Request failover -->
+          <div class="card">
+            <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+              <h2 id="settings-section-request-failover" tabindex="-1" class="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
+                {{ t("admin.settings.requestFailover.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.requestFailover" :user-id="authStore.user?.id" />
+              </h2>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                {{ t("admin.settings.requestFailover.description") }}
+              </p>
+            </div>
+            <RequestFailoverSettings />
+          </div>
+
           <!-- OpenAI Response Header Timeout -->
           <div class="card">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
@@ -10428,6 +10442,7 @@ import GroupBadge from "@/components/common/GroupBadge.vue";
 import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import RequestTimezoneSettings from "@/components/settings/RequestTimezoneSettings.vue";
 import AccountPerformanceSettings from "@/components/settings/AccountPerformanceSettings.vue";
+import RequestFailoverSettings from "@/components/settings/RequestFailoverSettings.vue";
 import Toggle from "@/components/common/Toggle.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";

@@ -2955,6 +2955,45 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForCapability(
 	if len(platformOverride) > 0 {
 		platform = platformOverride[0]
 	}
+	return RequestFailoverFromContext(ctx).choose(ctx, failoverChoice{
+		excluded:     excludedIDs,
+		conversation: failoverConversation(groupID, sessionHash),
+		pinned:       strings.TrimSpace(previousResponseID) != "",
+		sessions:     renewedSessionStoreFrom(s.cache),
+		pick: func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+			return s.selectAccountForCapability(ctx, groupID, previousResponseID, sessionHash, requestedModel, excluded, requiredTransport, requiredCapability, requireCompact, previousResponseCanMove, useUpstreamTokenCost, platform)
+		},
+		acquire: s.tryAcquireAccountSlot,
+		alternatives: func(ctx context.Context) []Account {
+			accounts, err := s.listSchedulableAccounts(ctx, groupID, platform)
+			if err != nil {
+				return nil
+			}
+			supported := make([]Account, 0, len(accounts))
+			for i := range accounts {
+				if requestedModel == "" || accounts[i].IsModelSupportedInGroup(groupID, requestedModel) {
+					supported = append(supported, accounts[i])
+				}
+			}
+			return supported
+		},
+	})
+}
+
+func (s *OpenAIGatewayService) selectAccountForCapability(
+	ctx context.Context,
+	groupID *int64,
+	previousResponseID string,
+	sessionHash string,
+	requestedModel string,
+	excludedIDs map[int64]struct{},
+	requiredTransport OpenAIUpstreamTransport,
+	requiredCapability OpenAIEndpointCapability,
+	requireCompact bool,
+	previousResponseCanMove bool,
+	useUpstreamTokenCost bool,
+	platform string,
+) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
 	selectAccount := func(ctx context.Context) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
 		selection, decision, err := s.selectAccountWithScheduler(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, "", requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
 		if err == nil && selection != nil && selection.Account != nil && selection.Account.gatewayProtocolSource != nil {

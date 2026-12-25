@@ -19,6 +19,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'security', id: 'admin-api-key', titleKey: 'admin.settings.adminApiKey.title' },
   { tab: 'gateway', id: 'overload-cooldown', titleKey: 'admin.settings.overloadCooldown.title' },
   { tab: 'gateway', id: 'rate-limit429cooldown', titleKey: 'admin.settings.rateLimit429Cooldown.title' },
+  { tab: 'gateway', id: 'request-failover', titleKey: 'admin.settings.requestFailover.title', keywordKeys: ['admin.settings.requestFailover.timeoutTitle', 'admin.settings.requestFailover.description'] },
   { tab: 'gateway', id: 'openai-response-header-timeout', titleKey: 'admin.settings.openaiResponseHeaderTimeout.title' },
   { tab: 'gateway', id: 'openai-websocket-ingress', titleKey: 'admin.settings.openaiWebSocketIngress.title', keywordKeys: ['admin.settings.openaiWebSocketIngress.description'] },
   { tab: 'gateway', id: 'stream-timeout', titleKey: 'admin.settings.streamTimeout.title' },

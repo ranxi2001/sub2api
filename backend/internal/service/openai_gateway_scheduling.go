@@ -1863,9 +1863,11 @@ func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, grou
 		groupID = &primary
 	}
 	if openAICompositePoolActive(ctx) {
-		return s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
+		accounts, err := s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
+		return withoutAvoidedSites(ctx, accounts), err
 	}
-	return s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
+	accounts, err := s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
+	return withoutAvoidedSites(ctx, accounts), err
 }
 
 // listSchedulableAccountsForCompositePool 逐候选 platform 读取既有单平台桶并把
