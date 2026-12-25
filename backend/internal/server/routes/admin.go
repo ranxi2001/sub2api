@@ -1164,6 +1164,7 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	admin.GET("/channel-costs", h.Admin.Channel.ListChannelCostRecords)
 	admin.POST("/account-ops/groups/:id/recharges", h.Admin.Channel.CreateChannelCostRecord)
 	admin.GET("/profit-operations/snapshot", h.Admin.Channel.ProfitOperations)
+	admin.GET("/profit-operations/recharge-summary", h.Admin.Channel.RechargeSummary)
 	admin.GET("/profit-operations/providers", h.Admin.Channel.ListProviderProfitLinks)
 	admin.PUT("/providers/:id/profit-channel", h.Admin.Channel.SetProviderProfitLink)
 	admin.POST("/providers/:id/profit-charges/sync", h.Admin.Channel.SyncProviderProfitCharges)

@@ -38,6 +38,9 @@ export default {
     featureSearch: {
       title: 'Find a feature',
       placeholder: 'Search features or keywords…',
+      settingsPlaceholder: 'Search features, setting names or descriptions…',
+      indexUnavailable: 'Could not load setting names and descriptions. Menus and settings sections are still searchable.',
+      fieldHidden: 'This setting is hidden. Check the related switch or mode first.',
       resultCount: '{count} available features',
       noResults: 'No matching features. Try another name or keyword.',
       hint: '↑ ↓ Select · Enter Open · Esc Close'
