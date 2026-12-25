@@ -888,6 +888,9 @@ GET	/api/v1/admin/collaboration/settings	read	admin	none	false	true	-
 PUT	/api/v1/admin/collaboration/settings	write	admin	route	false	true	-
 GET	/api/v1/admin/subsites	read	admin	none	false	true	-
 GET	/api/v1/admin/subsites/settings	read	admin	none	false	true	-
+GET	/api/v1/admin/subsites/commissions	read	admin	none	false	true	-
+POST	/api/v1/admin/subsites/:id/commissions	write	admin	route	false	true	-
+PUT	/api/v1/admin/subsites/:id/upstream	write	admin	route	false	true	-
 PUT	/api/v1/admin/subsites/settings	write	admin	route	false	true	-
 PUT	/api/v1/admin/subsites/:id/status	write	admin	route	false	true	-
 GET	/api/v1/admin/subsites/:id/groups	read	admin	none	false	true	-

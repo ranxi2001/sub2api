@@ -547,8 +547,8 @@ func (s *APIKeyService) canUserBindGroup(ctx context.Context, user *User, group 
 		if err != nil {
 			return false
 		}
-		_, ok := groups[group.ID]
-		return ok && !group.IsSubscriptionType() && user.CanBindGroup(group.ID, group.IsExclusive)
+		offer, ok := groups[group.ID]
+		return ok && !group.IsSubscriptionType() && user.CanBindGroup(group.ID, group.IsExclusive && !offer.SelfOperated)
 	}
 	// 订阅类型分组：需要有效订阅
 	if group.IsSubscriptionType() {
@@ -1380,7 +1380,12 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	availableGroups := make([]Group, 0)
 	for _, group := range allGroups {
 		if siteGroups != nil {
-			if _, ok := siteGroups[group.ID]; !ok || group.IsSubscriptionType() {
+			offer, ok := siteGroups[group.ID]
+			if !ok || group.IsSubscriptionType() {
+				continue
+			}
+			if offer.SelfOperated && user.CanBindGroup(group.ID, false) {
+				availableGroups = append(availableGroups, group)
 				continue
 			}
 		}
@@ -1431,7 +1436,7 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 			if err != nil {
 				return nil, false, err
 			}
-			if !group.IsSubscriptionType() && user.CanBindGroup(id, group.IsExclusive) {
+			if !group.IsSubscriptionType() && user.CanBindGroup(id, group.IsExclusive && !siteGroups[id].SelfOperated) {
 				allowed[id] = struct{}{}
 			}
 		}

@@ -295,4 +295,7 @@ func RegisterSubsiteRoutes(v1 *gin.RouterGroup, h *SubsiteHandler, jwt middlewar
 	g.PUT("/:id/markup", h.Markup)
 	g.GET("/:id/customers", h.Customers)
 	g.GET("/:id/ledger", h.Ledger)
+	g.GET("/:id/commissions", h.OwnerWallet)
+	g.POST("/:id/commissions", h.SpendCommission)
+	g.POST("/:id/upstream-groups", h.CreateUpstreamGroup)
 }

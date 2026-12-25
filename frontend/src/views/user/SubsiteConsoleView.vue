@@ -78,6 +78,7 @@
  <template v-else>
  <div class="card flex flex-wrap items-center justify-between gap-4 p-5"><div><h2 class="font-semibold">{{site.site_name}}</h2><p class="text-sm text-gray-500">{{t(`companySites.status.${site.status}`)}}<span v-if="site.opening_fee_status==='charged'"> · {{t('companySites.feeStatus.charged')}} {{formatTeamUsd(site.opening_fee_amount)}}</span><span v-else-if="site.opening_fee_status==='refunded'"> · {{t('companySites.feeStatus.refunded')}}</span></p></div><router-link class="btn btn-secondary" to="/teams">{{t('teams.title')}}</router-link></div>
  <ConsoleTabs id="subsite-console" v-model="tab" :label="t('companySites.title')" :items="tabs"/>
+ <CommissionPanel v-if="tab==='ledger'" :site="site" @changed="load" />
  <form v-if="tab==='brand'" class="card grid gap-4 p-6 sm:grid-cols-2" @submit.prevent="saveBrand">
   <label>{{t('companySites.name')}}<input v-model="site.site_name" required maxlength="100" class="input mt-2 w-full"/></label>
   <label>{{t('companySites.subtitle')}}<input v-model="site.site_subtitle" maxlength="200" class="input mt-2 w-full"/></label>
@@ -108,6 +109,7 @@ import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
 import ImageUpload from '@/components/common/ImageUpload.vue'
 import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
 import SubsiteDomainGuidePanel from '@/components/user/subsite/SubsiteDomainGuidePanel.vue'
+import CommissionPanel from '@/components/user/subsite/CommissionPanel.vue'
 import {subsitesAPI,type Subsite,type SubsiteDomain,type SubsiteGroup,type SubsiteCustomer,type SubsiteLedger,type SubsiteOpeningConfig} from '@/api/subsites'
 import {useAppStore} from '@/stores'
 import {extractTeamErrorMessage,formatTeamUsd} from '@/utils/teamFormat'

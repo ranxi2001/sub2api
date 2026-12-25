@@ -1,5 +1,6 @@
 import {apiClient} from './client'
-export interface Subsite {id:number;owner_user_id:number;site_name:string;site_subtitle:string;logo_url:string;contact_url:string;footer_text:string;status:string;admin_password_set?:boolean;opening_fee_amount?:number;opening_fee_status?:string}
+
+export interface Subsite {rebate_mode?: 'resale' | 'self';id:number;owner_user_id:number;site_name:string;site_subtitle:string;logo_url:string;contact_url:string;footer_text:string;status:string;admin_password_set?:boolean;opening_fee_amount?:number;opening_fee_status?:string}
 export interface SubsiteDomain {id:number;domain:string;status:string;kind?:string;verification_token?:string}
 export interface SubsiteGroup {group_id:number;group_name:string;enabled:boolean;display_name:string;purchase_multiplier:number;sell_multiplier:number}
 export interface SubsiteCustomer{id:number;username:string;email:string;status:string;balance:number}

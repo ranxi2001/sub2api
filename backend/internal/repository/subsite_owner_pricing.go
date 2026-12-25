@@ -10,6 +10,35 @@ import (
 
 var _ service.SubsiteOwnerPricingStore = (*subsiteRepository)(nil)
 
+func (repo *subsiteRepository) ResolveOwnerPrices(ctx context.Context, siteID int64, ids []int64) (map[int64]service.SubsiteOwnerPrice, error) {
+	site, err := repo.Get(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	offers, err := repo.Groups(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	prices := make(map[int64]service.SubsiteOwnerPrice, len(ids))
+	for _, offer := range offers {
+		floor, sale, applied, err := service.ResolveSubsiteRates(ctx, site, offer, 0, nil)
+		if err != nil {
+			return nil, err
+		}
+		if !applied {
+			continue
+		}
+		source := "markup_rate"
+		if offer.SellMultiplier > 0 {
+			source = "sell_multiplier"
+		} else if offer.MarkupOverride != nil {
+			source = "markup_override"
+		}
+		prices[offer.GroupID] = service.SubsiteOwnerPrice{Floor: floor, EffectiveSellMultiplier: sale, Source: source}
+	}
+	return prices, nil
+}
+
 func (repo *subsiteRepository) OwnerMarkup(ctx context.Context, siteID, ownerID int64) (float64, error) {
 	var rate float64
 	err := repo.db.QueryRowContext(ctx, `SELECT markup_rate FROM subsites WHERE id=$1 AND owner_user_id=$2`, siteID, ownerID).Scan(&rate)
@@ -25,7 +54,7 @@ func (repo *subsiteRepository) SetOwnerMarkup(ctx context.Context, siteID, owner
 }
 
 const ownerGroupFilter = `sg.subsite_id=s.id AND sg.group_id=g.id AND s.id=$1 AND s.owner_user_id=$2
- AND sg.enabled AND g.subsite_distributable AND g.deleted_at IS NULL AND g.status='active'`
+ AND sg.enabled AND ` + subsiteDistributable + ` AND g.deleted_at IS NULL AND g.status='active'`
 
 func (repo *subsiteRepository) OwnerGroups(ctx context.Context, siteID, ownerID int64) ([]service.SubsiteOwnerGroup, error) {
 	rows, err := repo.db.QueryContext(ctx, `SELECT g.id,g.name,sg.display_name,sg.markup_override,NULLIF(sg.sell_multiplier,0)

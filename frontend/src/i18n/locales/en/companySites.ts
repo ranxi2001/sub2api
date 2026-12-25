@@ -1,4 +1,16 @@
 export default {
+  wallet: {
+    refundID: 'Refund reference', confirmRefund: 'Reverse the entire commission for this refunded sale? This does not credit the customer.',
+    title: 'Commission wallet', sites: 'All subsites', sources: 'All sources', start: 'From', end: 'Until',
+    onlyFrozen: 'Frozen only', search: 'Search', frozen: 'Frozen', available: 'Available', lifetime: 'Net earned', debt: 'Debt',
+    hint: 'Net earned includes refunds and adjustments. Released earnings pay down debt first. Legacy settlements below are separate.',
+    usage: 'Usage', image: 'Images', refund_reversal: 'Refund reversal', unfreeze: 'Released', transfer_balance: 'Transfer to balance',
+    redeem_issue: 'Issue redeem code', admin_adjust: 'Adjust commission', amount: 'Amount (USD)', reason: 'Required reason',
+    resale: 'Resale', self: 'Self-operated', group: 'Group name', account: 'Assigned upstream account ID',
+    configure: 'Save mode / assign unused account', create: 'Create group and bind account', time: 'Time', type: 'Source',
+    unlock: 'Expected release', reference: 'Reference / reason', actor: 'Operator', sale: 'Settlement', prev: 'Previous', next: 'Next', done: 'Completed',
+    days: 'Commission freeze (days)', percent: 'Platform fee on self-operated sales (%)'
+  },
   "title": "Subsite Center",
   "description": "Launch your own AI subsite: the platform deploys and maintains it, you manage the brand, users, pricing and payments.",
   "name": "Site name",
