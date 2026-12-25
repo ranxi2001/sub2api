@@ -229,7 +229,24 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/user/ConnectHubView.vue'),
     meta: { requiresAuth: true, requiresAdmin: false, title: 'Connection Hub', titleKey: 'connectHub.title' }
   },
-  {path:'/my-sites',name:'SubsiteConsole',component:()=>import('@/views/user/SubsiteConsoleView.vue'),meta:{requiresAuth:true,title:'Subsites',titleKey:'companySites.title'}},
+  {
+    path: '/my-sites',
+    name: 'SubsiteConsole',
+    component: () => import('@/views/user/SubsiteConsoleView.vue'),
+    meta: { requiresAuth: true, title: 'Subsites', titleKey: 'companySites.settings' }
+  },
+  {
+    path: '/my-sites/pricing',
+    name: 'SubsitePricing',
+    component: () => import('@/views/user/SubsitePricingView.vue'),
+    meta: { requiresAuth: true, title: 'Channel pricing', titleKey: 'companySites.groups' }
+  },
+  {
+    path: '/my-sites/customers',
+    name: 'SubsiteCustomers',
+    component: () => import('@/views/user/SubsiteCustomersView.vue'),
+    meta: { requiresAuth: true, title: 'Customers and settlements', titleKey: 'companySites.customerLedger' }
+  },
   {path:'/teams',name:'Teams',component:()=>import('@/views/user/TeamsView.vue'),meta:{requiresAuth:true,title:'Teams',titleKey:'teams.title'}},
   {path:'/teams/invite/:token',name:'TeamInviteAccept',component:()=>import('@/views/user/TeamInviteAcceptView.vue'),meta:{requiresAuth:false,title:'Team invitation',titleKey:'teams.invitePage.title'}},
   {path:'/teams/:id',name:'TeamWorkspace',component:()=>import('@/views/user/TeamWorkspaceView.vue'),meta:{requiresAuth:true,title:'Team',titleKey:'teams.workspace.title'}},
