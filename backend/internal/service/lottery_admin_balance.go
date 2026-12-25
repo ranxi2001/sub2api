@@ -77,6 +77,10 @@ func (s *adminServiceImpl) updateUserBalanceLottery(ctx context.Context, uid int
 			return nil, err
 		}
 	}
+	// 与余额扣减同事务：扣回失败则整笔退款不生效，管理员可直接重试。
+	if err = s.reverseAffiliateRebateForAdminRefund(txCtx, uid, operation, amount); err != nil {
+		return nil, fmt.Errorf("reverse affiliate rebate: %w", err)
+	}
 	u, err := s.userRepo.GetByID(txCtx, uid)
 	if err != nil {
 		return nil, err

@@ -425,7 +425,7 @@ export default {
 
     affiliates: {
       invitesDescription: '查看全站邀请关系和被邀请用户累计返利',
-      rebatesDescription: '查看每一笔返利入账，包括充值订单、兑换码和管理员充值产生的返利',
+      rebatesDescription: '查看每一笔返利入账与退款扣回，包括充值订单、兑换码和管理员充值产生的返利',
       transfersDescription: '查看返利额度转入余额与线下提现的流水',
       errors: {
         loadFailed: '加载邀请返利记录失败',
@@ -446,6 +446,7 @@ export default {
         orderAmount: '充值金额',
         payAmount: '支付金额',
         rebateAmount: '返利金额',
+        refundReversal: '退款扣回',
         paymentType: '支付方式',
         orderStatus: '订单状态',
         transferAmount: '提取金额',
@@ -732,6 +733,8 @@ export default {
       depositAmount: '充值金额',
       withdrawAmount: '退款金额',
       withdrawAll: '全部',
+      reverseAffiliateRebate: '同时扣回邀请人的返利',
+      reverseAffiliateRebateHint: '按退款金额从最近的充值往前扣回对应返利；没有邀请人或没产生过返利时不受影响。冲正误充值时可取消勾选。',
       depositNotesPlaceholder: '例如：新用户注册奖励、活动充值、补偿充值等',
       withdrawNotesPlaceholder: '例如：服务问题退款、错误充值退回、账户注销退款等',
       notesOptional: '备注为可选项，有助于未来查账',

@@ -1040,6 +1040,7 @@ export default {
       button: '转入余额',
       transferring: '转入中...',
       empty: '当前没有可转入额度',
+      debt: '被邀请用户退款，已转出的返利有 {amount} 待扣回，将从后续返利中抵扣',
       success: '已转入余额：{amount}'
     },
     invitees: {

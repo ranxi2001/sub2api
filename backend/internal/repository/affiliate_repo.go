@@ -44,7 +44,7 @@ LEFT JOIN (
 LEFT JOIN (
     SELECT user_id, COALESCE(SUM(amount), 0)::double precision AS matured_frozen_quota
     FROM user_affiliate_ledger
-    WHERE action = 'accrue' AND frozen_until IS NOT NULL AND frozen_until <= NOW()
+    WHERE action IN ('accrue', 'reverse') AND frozen_until IS NOT NULL AND frozen_until <= NOW()
     GROUP BY user_id
 ) matured ON matured.user_id = ua.user_id
 WHERE ua.user_id = $1
@@ -115,7 +115,7 @@ func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID
 	return bound, nil
 }
 
-func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
+func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount, baseAmount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
 	if amount <= 0 {
 		return false, nil
 	}
@@ -141,15 +141,15 @@ func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, invite
 
 		if freezeHours > 0 {
 			if _, err = txClient.ExecContext(txCtx, `
-INSERT INTO user_affiliate_ledger (user_id, action, amount, source_user_id, source_order_id, frozen_until, created_at, updated_at)
-VALUES ($1, 'accrue', $2, $3, $4, NOW() + make_interval(hours => $5), NOW(), NOW())`,
-				inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID), freezeHours); err != nil {
+INSERT INTO user_affiliate_ledger (user_id, action, amount, source_user_id, source_order_id, frozen_until, base_amount, created_at, updated_at)
+VALUES ($1, 'accrue', $2, $3, $4, NOW() + make_interval(hours => $5), $6, NOW(), NOW())`,
+				inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID), freezeHours, affiliateBaseAmountArg(baseAmount)); err != nil {
 				return fmt.Errorf("insert affiliate accrue ledger: %w", err)
 			}
 		} else {
 			if _, err = txClient.ExecContext(txCtx, `
-INSERT INTO user_affiliate_ledger (user_id, action, amount, source_user_id, source_order_id, created_at, updated_at)
-VALUES ($1, 'accrue', $2, $3, $4, NOW(), NOW())`, inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID)); err != nil {
+INSERT INTO user_affiliate_ledger (user_id, action, amount, source_user_id, source_order_id, base_amount, created_at, updated_at)
+VALUES ($1, 'accrue', $2, $3, $4, $5, NOW(), NOW())`, inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID), affiliateBaseAmountArg(baseAmount)); err != nil {
 				return fmt.Errorf("insert affiliate accrue ledger: %w", err)
 			}
 		}
@@ -163,10 +163,163 @@ VALUES ($1, 'accrue', $2, $3, $4, NOW(), NOW())`, inviterID, amount, inviteeUser
 	return applied, nil
 }
 
+// ReverseAccruals 扣回邀请人从 inviteeUserID 获得的返利。锁定邀请人返利档案后，
+// 把尚未扣完的 accrue 流水（按入账时间倒序；sourceOrderID 非空时只取该订单的）
+// 交给 plan 决定扣回明细，再逐笔写入 reverse 流水并扣减额度，返回扣回总额。
+//
+// 仍在冻结期的返利从冻结额度扣，reverse 流水沿用原流水的 frozen_until，
+// 解冻时两者一起转为可用额度。其余从可用额度扣：返利已转入余额时可用额度会变为
+// 负数，由后续返利抵扣，不直接动邀请人的账户余额。
+func (r *affiliateRepository) ReverseAccruals(ctx context.Context, inviteeUserID int64, sourceOrderID *int64, plan service.AffiliateReversalPlanner) (float64, error) {
+	if inviteeUserID <= 0 || plan == nil {
+		return 0, nil
+	}
+
+	var reversed float64
+	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
+		invitee, err := queryAffiliateByUserID(txCtx, txClient, inviteeUserID)
+		if errors.Is(err, service.ErrAffiliateProfileNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if invitee.InviterID == nil || *invitee.InviterID <= 0 {
+			return nil
+		}
+		inviterID := *invitee.InviterID
+
+		// 同时锁定档案并把已到期的冻结返利转为可用，之后仍带 frozen_until 的都在冻结期内。
+		if _, err := thawFrozenQuotaTx(txCtx, txClient, inviterID); err != nil {
+			return fmt.Errorf("thaw before reversal: %w", err)
+		}
+		inviter, err := queryAffiliateByUserID(txCtx, txClient, inviterID)
+		if errors.Is(err, service.ErrAffiliateProfileNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		accruals, err := listReversibleAccruals(txCtx, txClient, inviterID, inviteeUserID, sourceOrderID)
+		if err != nil {
+			return err
+		}
+		if len(accruals) == 0 {
+			return nil
+		}
+
+		var fromFrozen, fromAvailable float64
+		for _, item := range plan(inviter, accruals) {
+			if item.Amount <= 0 {
+				continue
+			}
+			frozen, err := insertAffiliateReversal(txCtx, txClient, item)
+			if err != nil {
+				return err
+			}
+			if frozen {
+				fromFrozen += item.Amount
+			} else {
+				fromAvailable += item.Amount
+			}
+		}
+		if fromFrozen+fromAvailable <= 0 {
+			return nil
+		}
+
+		if _, err := txClient.ExecContext(txCtx, `
+UPDATE user_affiliates
+SET aff_quota = aff_quota - $1,
+    aff_frozen_quota = GREATEST(aff_frozen_quota - $2, 0),
+    aff_history_quota = GREATEST(aff_history_quota - $1 - $2, 0),
+    updated_at = NOW()
+WHERE user_id = $3`, fromAvailable, fromFrozen, inviterID); err != nil {
+			return fmt.Errorf("deduct reversed affiliate quota: %w", err)
+		}
+		reversed = fromFrozen + fromAvailable
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return reversed, nil
+}
+
+func listReversibleAccruals(ctx context.Context, client affiliateQueryExecer, inviterID, inviteeUserID int64, sourceOrderID *int64) ([]service.AffiliateReversibleAccrual, error) {
+	rows, err := client.QueryContext(ctx, `
+SELECT a.id,
+       a.amount::double precision,
+       (a.amount + COALESCE(rev.total, 0))::double precision,
+       COALESCE(a.base_amount, 0)::double precision
+FROM user_affiliate_ledger a
+LEFT JOIN LATERAL (
+    SELECT SUM(r.amount) AS total
+    FROM user_affiliate_ledger r
+    WHERE r.source_ledger_id = a.id AND r.action = 'reverse'
+) rev ON TRUE
+WHERE a.user_id = $1
+  AND a.source_user_id = $2
+  AND a.action = 'accrue'
+  AND ($3::bigint IS NULL OR a.source_order_id = $3::bigint)
+  AND a.amount + COALESCE(rev.total, 0) > 0
+ORDER BY a.created_at DESC, a.id DESC`, inviterID, inviteeUserID, nullableInt64Arg(sourceOrderID))
+	if err != nil {
+		return nil, fmt.Errorf("query reversible affiliate accruals: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var items []service.AffiliateReversibleAccrual
+	for rows.Next() {
+		var item service.AffiliateReversibleAccrual
+		if err := rows.Scan(&item.LedgerID, &item.Amount, &item.Remaining, &item.BaseAmount); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, rows.Close()
+}
+
+// insertAffiliateReversal 写入一条 reverse 流水，返回被扣回的返利是否仍在冻结期。
+func insertAffiliateReversal(ctx context.Context, client affiliateQueryExecer, item service.AffiliateReversal) (bool, error) {
+	rows, err := client.QueryContext(ctx, `
+INSERT INTO user_affiliate_ledger (user_id, action, amount, base_amount, source_user_id, source_order_id, source_ledger_id, frozen_until, created_at, updated_at)
+SELECT user_id, 'reverse', -($2::numeric), $3::numeric, source_user_id, source_order_id, id, frozen_until, NOW(), NOW()
+FROM user_affiliate_ledger
+WHERE id = $1
+RETURNING frozen_until IS NOT NULL`, item.LedgerID, item.Amount, affiliateBaseAmountArg(item.BaseAmount))
+	if err != nil {
+		return false, fmt.Errorf("insert affiliate reversal ledger: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return false, fmt.Errorf("insert affiliate reversal ledger: %w", err)
+		}
+		return false, fmt.Errorf("affiliate accrual ledger %d not found", item.LedgerID)
+	}
+	var frozen bool
+	if err := rows.Scan(&frozen); err != nil {
+		return false, err
+	}
+	return frozen, rows.Close()
+}
+
+func affiliateBaseAmountArg(v float64) any {
+	if v <= 0 {
+		return nil
+	}
+	return v
+}
+
 func (r *affiliateRepository) GetAccruedRebateFromInvitee(ctx context.Context, inviterID, inviteeUserID int64) (float64, error) {
 	client := clientFromContext(ctx, r.client)
 	rows, err := client.QueryContext(ctx,
-		`SELECT COALESCE(SUM(amount), 0)::double precision FROM user_affiliate_ledger WHERE user_id = $1 AND source_user_id = $2 AND action = 'accrue'`,
+		`SELECT COALESCE(SUM(amount), 0)::double precision FROM user_affiliate_ledger WHERE user_id = $1 AND source_user_id = $2 AND action IN ('accrue', 'reverse')`,
 		inviterID, inviteeUserID)
 	if err != nil {
 		return 0, fmt.Errorf("query accrued rebate from invitee: %w", err)
@@ -193,6 +346,13 @@ func (r *affiliateRepository) ThawFrozenQuota(ctx context.Context, userID int64)
 
 // thawFrozenQuotaTx moves matured frozen quota to available quota within an existing tx.
 func thawFrozenQuotaTx(txCtx context.Context, txClient *dbent.Client, userID int64) (float64, error) {
+	// 先锁返利档案再改流水，与 AccrueQuota、ReverseAccruals 的加锁顺序一致：
+	// 扣回流水要沿用被扣回返利的冻结状态，两者并发会让额度落错账。
+	if _, err := txClient.ExecContext(txCtx,
+		"SELECT 1 FROM user_affiliates WHERE user_id = $1 FOR UPDATE", userID); err != nil {
+		return 0, fmt.Errorf("lock affiliate profile: %w", err)
+	}
+
 	rows, err := txClient.QueryContext(txCtx, `
 WITH matured AS (
     UPDATE user_affiliate_ledger
@@ -523,7 +683,7 @@ LEFT JOIN users u ON u.id = ua.user_id
 LEFT JOIN user_affiliate_ledger ual
        ON ual.user_id = $1
       AND ual.source_user_id = ua.user_id
-      AND ual.action = 'accrue'
+      AND ual.action IN ('accrue', 'reverse')
 WHERE ua.inviter_id = $1
 GROUP BY ua.user_id, u.email, u.username, ua.created_at
 ORDER BY ua.created_at DESC
@@ -592,7 +752,7 @@ JOIN user_affiliates inviter_aff ON inviter_aff.user_id = ua.inviter_id
 LEFT JOIN user_affiliate_ledger ual
        ON ual.user_id = ua.inviter_id
       AND ual.source_user_id = ua.user_id
-      AND ual.action = 'accrue'
+      AND ual.action IN ('accrue', 'reverse')
 `+where+`
 GROUP BY ua.inviter_id, inviter.email, inviter.username, ua.user_id, invitee.email, invitee.username, inviter_aff.aff_code, ua.created_at
 `+orderBy+`
@@ -632,14 +792,14 @@ func (r *affiliateRepository) ListAffiliateRebateRecords(ctx context.Context, fi
 		"inviter.email", "inviter.username", "invitee.email", "invitee.username",
 		"po.id::text", "po.out_trade_no", "po.payment_type", "po.status",
 	})
-	// 返利记录列出全部 accrue 流水：非订单来源的流水没有订单，被邀请人账号
+	// 返利记录列出全部 accrue 入账与 reverse 退款扣回流水（后者金额为负）：非订单来源的流水没有订单，被邀请人账号
 	// 删除后 source_user_id 为 NULL，这两类行都保留。
 	baseJoin := `
 FROM user_affiliate_ledger ual
 JOIN users inviter ON inviter.id = ual.user_id
 LEFT JOIN users invitee ON invitee.id = ual.source_user_id
 LEFT JOIN payment_orders po ON po.id = ual.source_order_id
-WHERE ual.action = 'accrue'`
+WHERE ual.action IN ('accrue', 'reverse')`
 	if where != "" {
 		where = strings.Replace(where, "WHERE ", " AND ", 1)
 	}
@@ -672,6 +832,7 @@ SELECT po.id,
        COALESCE(invitee.username, ''),
        po.amount::double precision,
        po.pay_amount::double precision,
+       ual.action,
        ual.amount::double precision,
        COALESCE(po.payment_type, ''),
        COALESCE(po.status, ''),
@@ -702,6 +863,7 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 			&item.InviteeUsername,
 			&orderAmount,
 			&payAmount,
+			&item.Action,
 			&item.RebateAmount,
 			&item.PaymentType,
 			&item.OrderStatus,

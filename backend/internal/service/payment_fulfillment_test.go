@@ -93,6 +93,7 @@ type paymentFulfillmentAffiliateAccrueCall struct {
 	amount        float64
 	freezeHours   int
 	sourceOrderID *int64
+	baseAmount    float64
 }
 
 type paymentFulfillmentAffiliateRepoStub struct {
@@ -122,7 +123,7 @@ func (r *paymentFulfillmentAffiliateRepoStub) BindInviter(context.Context, int64
 	panic("unexpected BindInviter call")
 }
 
-func (r *paymentFulfillmentAffiliateRepoStub) AccrueQuota(_ context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
+func (r *paymentFulfillmentAffiliateRepoStub) AccrueQuota(_ context.Context, inviterID, inviteeUserID int64, amount, baseAmount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
 	var sourceCopy *int64
 	if sourceOrderID != nil {
 		v := *sourceOrderID
@@ -134,8 +135,13 @@ func (r *paymentFulfillmentAffiliateRepoStub) AccrueQuota(_ context.Context, inv
 		amount:        amount,
 		freezeHours:   freezeHours,
 		sourceOrderID: sourceCopy,
+		baseAmount:    baseAmount,
 	})
 	return true, nil
+}
+
+func (r *paymentFulfillmentAffiliateRepoStub) ReverseAccruals(context.Context, int64, *int64, AffiliateReversalPlanner) (float64, error) {
+	panic("unexpected ReverseAccruals call")
 }
 
 func (r *paymentFulfillmentAffiliateRepoStub) GetAccruedRebateFromInvitee(context.Context, int64, int64) (float64, error) {

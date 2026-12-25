@@ -13,6 +13,13 @@
         </div>
       </div>
       <div><label class="input-label">{{ t('admin.users.notes') }}</label><textarea v-model="form.notes" rows="3" class="input"></textarea></div>
+      <div v-if="operation === 'subtract'" class="space-y-1">
+        <div class="flex items-start gap-2">
+          <label class="flex min-w-0 items-start gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"><input v-model="form.reverseAffiliateRebate" type="checkbox" name="reverse_affiliate_rebate" class="mt-0.5 shrink-0" /><span>{{ t('admin.users.reverseAffiliateRebate') }}</span></label>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.affiliateRefundReversal" :user-id="auth.user?.id" />
+        </div>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.users.reverseAffiliateRebateHint') }}</p>
+      </div>
       <div v-if="form.amount > 0" class="rounded-xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950"><div class="flex items-center justify-between text-sm"><span class="text-gray-700 dark:text-gray-300">{{ t('admin.users.newBalance') }}:</span><span class="font-bold text-gray-900 dark:text-gray-100">${{ formatBalance(calculateNewBalance()) }}</span></div></div>
     </form>
     <template #footer>
@@ -32,12 +39,15 @@ import { adminAPI } from '@/api/admin'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AdminUser } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ show: boolean, user: AdminUser | null, operation: 'add' | 'subtract' }>()
-const emit = defineEmits<{ close: []; success: [user: AdminUser] }>(); const { t } = useI18n(); const appStore = useAppStore()
+const emit = defineEmits<{ close: []; success: [user: AdminUser] }>(); const { t } = useI18n(); const appStore = useAppStore(); const auth = useAuthStore()
 
-const submitting = ref(false); const form = reactive({ amount: 0, notes: '' })
-watch(() => props.show, (v) => { if(v) { form.amount = 0; form.notes = '' } })
+const submitting = ref(false); const form = reactive({ amount: 0, notes: '', reverseAffiliateRebate: true })
+watch(() => props.show, (v) => { if(v) { form.amount = 0; form.notes = ''; form.reverseAffiliateRebate = true } })
 
 // 格式化余额：显示完整精度，去除尾部多余的0
 const formatBalance = (value: number) => {
@@ -77,7 +87,7 @@ const handleBalanceSubmit = async () => {
   }
   submitting.value = true
   try {
-    const updatedUser = await adminAPI.users.updateBalance(props.user.id, form.amount, props.operation, form.notes)
+    const updatedUser = await adminAPI.users.updateBalance(props.user.id, form.amount, props.operation, form.notes, ...(props.operation === 'subtract' ? [form.reverseAffiliateRebate] : []))
     appStore.showSuccess(t('common.success')); emit('success', updatedUser); emit('close')
   } catch (e: any) {
     console.error('Failed to update balance:', e)
