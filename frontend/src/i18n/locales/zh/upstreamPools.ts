@@ -7,7 +7,7 @@ export default {
   "initialChannel": "新增线路的运维渠道（可选）",
   "initialChannelConfirm": "将这批新增线路绑定到所选渠道，已有账号的归属保持不变。",
   "defaultGroup": "用户默认组",
-  "channelConfig": "渠道配置",
+  "channelConfig": "渠道管理",
   "useGroupRate": "已核对各线路计价基准一致，允许用最近 30 分钟的单组倍率比价。模型手填值优先，跨组、分时或同步失败时停用该读数。",
   "advertisedModels": "上游声明的模型",
   "successSamples": "近 10 分钟成功 / 样本",
