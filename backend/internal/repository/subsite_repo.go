@@ -278,6 +278,26 @@ func (r *subsiteRepository) RevokeDomain(ctx context.Context, id, user, domain i
 	res, err := r.db.ExecContext(ctx, `UPDATE subsite_domains d SET status='revoked' FROM subsites s WHERE d.subsite_id=s.id AND s.id=$1 AND s.owner_user_id=$2 AND d.id=$3`, id, user, domain)
 	return subsiteAffected(res, err)
 }
+
+const subsiteGroupsQuery = `SELECT g.id,g.name,sg.enabled,sg.display_name,sg.purchase_multiplier,sg.sell_multiplier FROM subsite_groups sg JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL WHERE sg.subsite_id=$1 ORDER BY g.id`
+
+func (r *subsiteRepository) AdminGroups(ctx context.Context, id int64) ([]service.AdminSubsiteGroup, error) {
+	rows, err := r.db.QueryContext(ctx, subsiteGroupsQuery, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	groups := []service.AdminSubsiteGroup{}
+	for rows.Next() {
+		var group service.AdminSubsiteGroup
+		if err := rows.Scan(&group.GroupID, &group.GroupName, &group.Enabled, &group.DisplayName, &group.PurchaseMultiplier, &group.SellMultiplier); err != nil { //nolint:staticcheck // SA1019: legacy prices remain populated read-only for existing admin clients; new pricing derives from group rate + markup.
+			return nil, err
+		}
+		groups = append(groups, group)
+	}
+	return groups, rows.Err()
+}
+
 func (r *subsiteRepository) Groups(ctx context.Context, id int64) ([]service.SubsiteGroup, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT g.id,g.name,sg.enabled,sg.display_name,`+subsitePricingColumns+` FROM subsite_groups sg JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL WHERE sg.subsite_id=$1 ORDER BY g.id`, id)
 	if err != nil {
@@ -298,16 +318,38 @@ func (r *subsiteRepository) Groups(ctx context.Context, id int64) ([]service.Sub
 	}
 	return out, rows.Err()
 }
+func (r *subsiteRepository) AuthorizeGroups(ctx context.Context, id int64, all bool, groupIDs []int64) (int64, error) {
+	if id <= 0 || all == (len(groupIDs) > 0) {
+		return 0, service.ErrTeamInvalidInput
+	}
+	query := `INSERT INTO subsite_groups (subsite_id, group_id, enabled)
+		SELECT s.id, g.id, TRUE FROM subsites s CROSS JOIN groups g
+		WHERE s.id = $1 AND s.status <> 'closed' AND g.deleted_at IS NULL AND g.subsite_distributable = TRUE`
+	args := []any{id}
+	if !all {
+		params := make([]string, len(groupIDs))
+		for index, groupID := range groupIDs {
+			if groupID <= 0 {
+				return 0, service.ErrTeamInvalidInput
+			}
+			args = append(args, groupID)
+			params[index] = fmt.Sprintf("$%d", len(args))
+		}
+		query += " AND g.id IN (" + strings.Join(params, ",") + ")"
+	}
+	result, err := r.db.ExecContext(ctx, query+" ORDER BY g.id ON CONFLICT (subsite_id, group_id) DO NOTHING", args...)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (r *subsiteRepository) SetGroup(ctx context.Context, id, user int64, admin bool, g service.SubsiteGroup) error {
 	if g.GroupID <= 0 || g.PurchaseMultiplier < 0 || g.SellMultiplier < g.PurchaseMultiplier || g.SellMultiplier > 100 || len([]rune(g.DisplayName)) > 100 {
 		return service.ErrTeamInvalidInput
 	}
 	if admin {
-		res, err := r.db.ExecContext(ctx, `INSERT INTO subsite_groups(subsite_id,group_id,enabled,display_name,purchase_multiplier,sell_multiplier,markup_override)
- SELECT s.id,g.id,$3,$4,$5,$6,$7 FROM subsites s,groups g WHERE s.id=$1 AND s.status<>'closed' AND g.id=$2
- AND g.deleted_at IS NULL AND g.subscription_type='standard' AND `+subsiteDistributable+`
- ON CONFLICT(subsite_id,group_id) DO UPDATE SET enabled=excluded.enabled,display_name=excluded.display_name,purchase_multiplier=excluded.purchase_multiplier,sell_multiplier=excluded.sell_multiplier,markup_override=excluded.markup_override,updated_at=now()`, id, g.GroupID, g.Enabled, g.DisplayName, g.PurchaseMultiplier, g.SellMultiplier, g.MarkupOverride)
-		return subsiteAffected(res, err)
+		return service.ErrSubsiteForbidden
 	}
 	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,markup_override=$7,updated_at=now()
  FROM subsites s,groups g WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active'
