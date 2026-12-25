@@ -12,6 +12,16 @@ var ErrFundsLedgerFilter = infraerrors.BadRequest("FUNDS_LEDGER_FILTER", "Invali
 type FundsLedgerFilter struct {
 	From, Until                    time.Time
 	IncomePage, CostPage, PageSize int
+	Breakdown                      bool
+	CostChannelID                  string
+}
+type RechargeRow struct {
+	ChannelID   string  `json:"channel_id"`
+	ChannelName string  `json:"channel_name"`
+	Income      *string `json:"income"`
+	Cost        string  `json:"cost"`
+	Profit      string  `json:"profit"`
+	Records     int64   `json:"records"`
 }
 type FundsLedgerSummary struct {
 	Income          string  `json:"income"`
@@ -40,6 +50,7 @@ type FundsCostPage struct {
 	PageSize int                 `json:"page_size"`
 }
 type FundsLedgerSnapshot struct {
+	Rows                     *[]RechargeRow     `json:"rows,omitempty"`
 	From                     time.Time          `json:"from"`
 	Until                    time.Time          `json:"until"`
 	QueriedAt                time.Time          `json:"queried_at"`
@@ -56,6 +67,10 @@ type FundsLedgerRepository interface {
 func NormalizeFundsLedgerFilter(f *FundsLedgerFilter) error {
 	// Validate absolute query bounds, not the calendar year in the process timezone.
 	f.From, f.Until = f.From.UTC(), f.Until.UTC()
+	if f.Breakdown && f.Until.Sub(f.From) > 32*24*time.Hour ||
+		f.CostChannelID != "" && (!f.Breakdown || !opsGroupID.MatchString(f.CostChannelID)) {
+		return ErrFundsLedgerFilter
+	}
 	if f.From.IsZero() || f.Until.IsZero() || f.From.Year() < 1970 || !f.From.Before(f.Until) ||
 		f.Until.Year() > 9999 || f.IncomePage < 1 || f.IncomePage > 10000 ||
 		f.CostPage < 1 || f.CostPage > 10000 || f.PageSize < 1 || f.PageSize > 100 {

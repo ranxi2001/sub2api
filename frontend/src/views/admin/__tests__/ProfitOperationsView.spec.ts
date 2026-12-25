@@ -6,16 +6,47 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import ProfitOperationsView from '../ProfitOperationsView.vue'
-import { readProfitOperations, type OperationsSnapshot } from '@/api/admin/profitOperations'
+import { readProfitOperations, readRechargeSummary, type OperationsSnapshot, type RechargeSummary } from '@/api/admin/profitOperations'
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('@/components/admin/operations/SmartOpsNav.vue', () => ({ default: { template: '<nav />' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('@/api/admin/profitOperations', () => ({ readProfitOperations: vi.fn(), listProfitProviders: () => Promise.resolve({items: [], total: 0, page: 1, page_size: 20}) }))
+vi.mock('@/api/admin/profitOperations', () => ({ readProfitOperations: vi.fn(), readRechargeSummary: vi.fn(), listProfitProviders: () => Promise.resolve({items: [], total: 0, page: 1, page_size: 20}) }))
 const fixture = () => ({ scope: { from: '2026-10-27T00:00:00Z', until: '2026-10-28T00:00:00Z', dimension: 'upstream' }, queried_at: '2026-10-28T00:00:00Z', attribution: 'current_config_estimate', currency: 'USD', usage: { summary: { requests: 3, standard_charge: 12, request_income: 4, upstream_cost: 3, gross_profit: 1, gross_margin: .25, supplier_requests: 0, bill_requests: 0, estimated_requests: 3, unknown_cost_requests: 0, cost_covered_requests: 3, unknown_upstream_requests: 1, default_multiplier_requests: 1 }, rows: [{ key: 'https://relay.example:8443/tenant/v1', name: 'https://relay.example:8443/tenant/v1', requests: 3, request_income: 4, upstream_cost: 3, gross_profit: 1, gross_margin: .25, supplier_requests: 0, bill_requests: 0, estimated_requests: 3 }], total: 21, accounts: [] }, quality: { status: 'ready', data: { summary: { rounds: 0 }, rows: [], total: 0 } }, errors: { status: 'ready', data: { records: 0, upstream_5xx: 0, rows: [] } } }) as unknown as OperationsSnapshot
 beforeEach(() => { setActivePinia(createPinia()); localStorage.clear(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 10, 5, 17, 18, 42)); vi.resetAllMocks(); vi.mocked(readProfitOperations).mockResolvedValue(fixture()) })
 afterEach(() => vi.useRealTimers())
 describe('independent profit operations', () => {
+ it('keeps each basis independent and drills into the applied cash window, not edited dates', async () => {
+  const snapshot = fixture()
+  snapshot.usage.basis = 'account_usage'
+  vi.mocked(readProfitOperations).mockResolvedValue(snapshot)
+  const dates = { from: '2026-11-05T00:00:00Z', until: '2026-11-05T16:00:00Z' }
+  vi.mocked(readRechargeSummary).mockResolvedValue({
+   ...dates, summary: { income: '20', cost: '32', profit: '-12', complete: true },
+   rows: [{ channel_id: 'manual-fixture1', channel_name: 'Alpha', cost: '32', income: null, profit: '-32', records: 1 },
+    { channel_id: '', channel_name: '', income: '20', cost: '0', profit: '20', records: 1 }],
+   costs: { items: [{ id: 1, channel_name: 'Alpha', payment_method: 'wechat', amount: '32', recharged_at: dates.from }], total: 1, page: 1, page_size: 10 },
+   income: { items: [{ id: 'payment:1', user_id: 1, user_account: 'customer', amount: '20', included: true, recharged_at: dates.from }], total: 1, page: 1, page_size: 10 }
+  } as RechargeSummary)
+  const wrapper = mount(ProfitOperationsView); await flushPromises()
+  expect(wrapper.find('[data-testid="upstream-channel-manager"]').exists()).toBe(false)
+  expect(readRechargeSummary).not.toHaveBeenCalled()
+  await wrapper.get('#profit-tab-cash').trigger('click'); await flushPromises()
+  const panel = wrapper.get('#profit-panel-cash')
+  expect(panel.get('tfoot').text()).toContain('12.00')
+  await panel.get('input').setValue('2026-11-04T00:00')
+  const links = panel.findAll('tbody button')
+  await links[0].trigger('click'); await flushPromises()
+  expect(readRechargeSummary).toHaveBeenLastCalledWith(expect.objectContaining({ ...dates, cost_channel_id: 'manual-fixture1' }), expect.anything())
+  expect(panel.text()).toContain('profitOps.costRecords.methods.wechat')
+  await links[1].trigger('click'); await flushPromises()
+  expect(panel.text()).toContain('customer')
+  await wrapper.get('#profit-tab-usage').trigger('click'); await wrapper.get('#profit-tab-cash').trigger('click')
+  expect(readProfitOperations).toHaveBeenCalledTimes(1)
+  expect(readRechargeSummary).toHaveBeenCalledTimes(3)
+  expect(panel.text()).toContain('customer')
+  wrapper.unmount()
+ })
  it('shows the persisted request accounting formula and current configuration estimate boundary', async () => {
   const w = mount(ProfitOperationsView); await flushPromises()
   expect(w.text()).toContain('profitOps.title'); expect(w.text()).toContain('profitOps.formula'); expect(w.text()).toContain('profitOps.attribution')
