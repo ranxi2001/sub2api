@@ -402,6 +402,12 @@ gateway:
   # Responses 历史图片预算：off 关闭，warn 仅告警，compact 允许精简历史图片。
   responses_history_images:
     mode: "off"
+    # Also apply to DeepSeek groups. Rewriting requires native Responses accounts.
+    # 纳入 DeepSeek 分组。仅原生 Responses 账号支持改写。
+    enable_deepseek: false
+    # Lossy fallback for listed keys in compact mode only, after thumbnails exceed max_mib.
+    # 仅在 compact 模式缩图后仍超过 max_mib 时，允许用文字标记替换旧工具图片。
+    omit_old_images: false
     # 0 < warn_mib < compact_mib < max_mib <= 256
     warn_mib: 60
     compact_mib: 80

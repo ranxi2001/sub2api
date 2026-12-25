@@ -31,7 +31,7 @@ func TestResponsesHistoryImagesSelectsCompleteOlderBatches(t *testing.T) {
 	const output = `{"type":"function_call_output","call_id":"%s","output":[{"type":"input_image","image_url":"data:image/jpeg;base64,aQ=="},{"type":"input_image","image_url":"data:image/png;base64,QUJD"}]}`
 	old := historyToolPair("a", url)
 	batch := strings.Join([]string{fmt.Sprintf(call, "b"), fmt.Sprintf(call, "c"), fmt.Sprintf(output, "c"), fmt.Sprintf(output, "b")}, ",")
-	run := func(s string) []gjson.Result {
+	run := func(s string) []historyImageCandidate {
 		t.Helper()
 		require.True(t, gjson.Valid(s))
 		return historyImageCandidates(context.Background(), gjson.Parse(s))
@@ -39,10 +39,10 @@ func TestResponsesHistoryImagesSelectsCompleteOlderBatches(t *testing.T) {
 	body := `  { "input":[` + old + "," + batch + `,{"type":"message","role":"user","content":"continue"}]}`
 	urls := run(body)
 	require.Len(t, urls, 1)
-	require.Equal(t, url, urls[0].Str)
+	require.Equal(t, url, urls[0].url.Str)
 	standalone := `{"type":"function_call_output","namespace":"agent","name":"notice","output":"plain text"}`
 	require.Len(t, run(strings.Replace(body, `"input":[`, `"input":[`+standalone+",", 1)), 1)
-	require.Equal(t, strings.Index(body, url)-1, urls[0].Index)
+	require.Equal(t, strings.Index(body, url)-1, urls[0].url.Index)
 	manyFields := strings.Builder{}
 	for i := 0; i < maxHistoryFields; i++ {
 		fmt.Fprintf(&manyFields, `"f%d":0,`, i)
@@ -204,12 +204,90 @@ func TestResponsesHistoryImagesWorkerSaturation(t *testing.T) {
 
 func TestResponsesHistoryImagesRecheckSelectedAccount(t *testing.T) {
 	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
-	require.True(t, account.AllowsResponsesHistoryImageRewrite())
+	require.True(t, account.AllowsResponsesHistoryImageRewrite(PlatformOpenAI))
 	account.Extra = map[string]any{"openai_passthrough": true}
-	require.False(t, account.AllowsResponsesHistoryImageRewrite())
+	require.False(t, account.AllowsResponsesHistoryImageRewrite(PlatformOpenAI))
 	account.Type = AccountTypeOAuth
 	account.Extra = map[string]any{"openai_excel_bps": true}
-	require.False(t, account.AllowsResponsesHistoryImageRewrite())
+	require.False(t, account.AllowsResponsesHistoryImageRewrite(PlatformOpenAI))
+	account = &Account{Platform: PlatformDeepseek, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_protocol": APIProtocolResponses}}
+	require.True(t, account.AllowsResponsesHistoryImageRewrite(PlatformDeepseek))
+	require.False(t, account.AllowsResponsesHistoryImageRewrite(PlatformOpenAI))
+	account.Credentials["api_protocol"] = APIProtocolChatCompletions
+	require.False(t, account.AllowsResponsesHistoryImageRewrite(PlatformDeepseek))
 	account = &Account{Platform: PlatformGateway}
-	require.False(t, account.AllowsResponsesHistoryImageRewrite())
+	require.False(t, account.AllowsResponsesHistoryImageRewrite(PlatformOpenAI))
+}
+
+func TestResponsesHistoryImagesOmitOnlyAsNeeded(t *testing.T) {
+	url := responsesHistoryTestURL("png", responsesHistoryTestImage(t, "png"))
+	const capBytes = 1 << 20
+	prefix := `{"input":[` + historyToolPair("old", url) + "," + historyToolPair("middle", url) + "," + historyToolPair("new", url) + `,{"role":"user","content":[{"type":"input_image","image_url":"` + url + `"}]}]}`
+	// Set the cap just below the body with both thumbnails. The older image
+	// must be omitted, the middle one kept as a preview and both protected
+	// images and all text kept verbatim.
+	thumb, ok := new(historyImageDecoder).thumbnail(context.Background(), url)
+	require.True(t, ok)
+	pad := capBytes - len(prefix) + 2*(len(url)-len(thumb))
+	for _, tc := range []struct {
+		name  string
+		extra int
+		allow bool
+		want  string
+	}{
+		{"exact_limit", 0, true, "compacted"},
+		{"opt_out", 1, false, "too_large"},
+		{"supersede_one_preview", 1, true, "omitted"},
+		{"protected_content_too_large", capBytes, true, "too_large"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(prefix + strings.Repeat(" ", pad+tc.extra))
+			before := bytes.Clone(body)
+			out, report, err := compactResponsesHistoryImages(context.Background(), parseRawJSONView(body), body, config.ResponsesHistoryImagesConfig{CompactMiB: 1, MaxMiB: 1, OmitOldImages: tc.allow}, ResponsesHistoryImageReport{Before: len(body), After: len(body)})
+			require.NoError(t, err)
+			require.True(t, bytes.Equal(before, body))
+			require.Equal(t, tc.want, report.Outcome)
+			if tc.want == "too_large" {
+				require.Nil(t, out)
+				require.Zero(t, report.Omitted)
+				return
+			}
+			require.True(t, gjson.ValidBytes(out))
+			require.Equal(t, len(out), report.After)
+			require.LessOrEqual(t, len(out), capBytes)
+			require.Equal(t, 3, bytes.Count(out, []byte("keep me")))
+			require.Equal(t, url, gjson.GetBytes(out, "input.5.output.1.image_url").Str)
+			require.Equal(t, url, gjson.GetBytes(out, "input.6.content.0.image_url").Str)
+			require.Equal(t, thumb, gjson.GetBytes(out, "input.3.output.1.image_url").Str)
+			if tc.want == "omitted" {
+				require.Equal(t, 1, report.Omitted)
+				require.Equal(t, 1, report.Reduced)
+				require.Contains(t, gjson.GetBytes(out, "input.1.output.1.text").Str, "omitted")
+			} else {
+				require.Zero(t, report.Omitted)
+				require.Equal(t, 2, report.Reduced)
+				require.Equal(t, capBytes, len(out))
+			}
+		})
+	}
+}
+
+func TestResponsesHistoryImagesOmitBeyondDecodeBudget(t *testing.T) {
+	url := responsesHistoryTestURL("jpeg", responsesHistoryTestImage(t, "jpeg"))
+	var pairs []string
+	for i := 0; i < maxHistoryDecodes+5; i++ {
+		pairs = append(pairs, historyToolPair(fmt.Sprint(i), url))
+	}
+	pairs[0] = strings.Replace(pairs[0], `"detail"`, `"extension":"preserve","detail"`, 1)
+	body := []byte(`{"input":[` + strings.Join(pairs, ",") + "]}")
+	candidates := historyImageCandidates(context.Background(), parseRawJSONView(body))
+	edits, size, omitted := omitOldHistoryImages(candidates, nil, len(body), 1)
+	require.Greater(t, omitted, maxHistoryDecodes)
+	require.Equal(t, len(pairs)-2, omitted)
+	out, ok := applyJSONSpanEdits(body, edits)
+	require.True(t, ok)
+	require.Equal(t, size, len(out))
+	require.True(t, gjson.ValidBytes(out))
+	require.Contains(t, string(out), pairs[0])
+	require.Contains(t, string(out), pairs[len(pairs)-1])
 }
