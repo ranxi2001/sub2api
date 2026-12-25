@@ -15,6 +15,17 @@ type balanceUserRepoStub struct {
 	adjustErr error
 	// changes 记录每次原子余额变更，顺序与调用顺序一致。
 	changes []BalanceChange
+	// totalRecharged 记录每次累计充值累加（管理员上分口径）。
+	totalRecharged    []adminRechargeAffiliateAccrual
+	totalRechargedErr error
+}
+
+func (s *balanceUserRepoStub) AddTotalRecharged(ctx context.Context, id int64, amount float64) error {
+	if s.totalRechargedErr != nil {
+		return s.totalRechargedErr
+	}
+	s.totalRecharged = append(s.totalRecharged, adminRechargeAffiliateAccrual{userID: id, amount: amount})
+	return nil
 }
 
 func (s *balanceUserRepoStub) AdjustBalance(ctx context.Context, id int64, delta float64) (BalanceChange, error) {
@@ -133,6 +144,35 @@ func TestAdminService_UpdateUserBalance_UsesAtomicPrimitives(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, []BalanceChange{tt.want}, repo.changes)
 			require.Equal(t, tt.want.New, user.Balance)
+		})
+	}
+}
+
+// 累计充值（users.total_recharged）只应被管理员上分（add）累加：
+// subtract 是扣款、set 是整额覆盖，都不是充值入账。
+func TestAdminService_UpdateUserBalance_AccruesTotalRechargedOnlyOnAdd(t *testing.T) {
+	tests := []struct {
+		name      string
+		operation string
+		amount    float64
+		want      []adminRechargeAffiliateAccrual
+	}{
+		{name: "add", operation: "add", amount: 5, want: []adminRechargeAffiliateAccrual{{userID: 7, amount: 5}}},
+		{name: "subtract", operation: "subtract", amount: 4, want: nil},
+		{name: "set", operation: "set", amount: 2, want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &balanceUserRepoStub{userRepoStub: &userRepoStub{user: &User{ID: 7, Balance: 10}}}
+			svc := &adminServiceImpl{
+				userRepo:       repo,
+				redeemCodeRepo: &balanceRedeemRepoStub{redeemRepoStub: &redeemRepoStub{}},
+			}
+
+			_, err := svc.UpdateUserBalance(context.Background(), 7, tt.amount, tt.operation, "")
+			require.NoError(t, err)
+			require.Equal(t, tt.want, repo.totalRecharged)
 		})
 	}
 }

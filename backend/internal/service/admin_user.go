@@ -673,6 +673,16 @@ func (s *adminServiceImpl) UpdateUserBalance(ctx context.Context, userID int64, 
 	if s.authCacheInvalidator != nil && balanceDiff != 0 {
 		s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, userID)
 	}
+	// 管理员上分与在线充值同口径计入累计充值：工单门槛与 Turnstile 豁免都认
+	// users.total_recharged，只走 UpdateBalance 的入账路径会让线下结算客户
+	// 永远为 0。余额已落库，这里失败只记日志不回滚，避免管理员重试造成重复上分。
+	if operation == "add" && balance > 0 {
+		if acc, ok := s.userRepo.(TotalRechargedAccrualRepository); ok {
+			if err := acc.AddTotalRecharged(ctx, userID, balance); err != nil {
+				logger.LegacyPrintf("service.admin", "accrue total_recharged for admin recharge failed: user_id=%d err=%v", userID, err)
+			}
+		}
+	}
 	s.tryAccrueAffiliateRebateForAdminRecharge(ctx, userID, operation, balance)
 	if err := s.reverseAffiliateRebateForAdminRefund(ctx, userID, operation, balance); err != nil {
 		// 此路径的余额扣减已单独提交，只能记录失败，不能让调用方误以为退款未执行。
