@@ -2,6 +2,18 @@ import { describe, expect, it, vi } from 'vitest'
 import { client as apiClient, settle as flushPromises, analysis, deferred, fixture, overrideGet, reads, render, unmount, wrapper } from './prioritySchedulingFixture'
 
 describe('priority performance reading lifecycle', () => {
+  it('allows manual refresh while polling is off and resumes on a 30 second interval', async () => {
+    vi.useFakeTimers(); render(); await flushPromises()
+    await wrapper!.get('[data-testid="auto-refresh"]').setValue(false)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(reads()).toHaveLength(1)
+    await wrapper!.get('[data-testid="latency-refresh"]').trigger('click'); await flushPromises()
+    expect(reads()).toHaveLength(2)
+    await wrapper!.get('[data-testid="auto-refresh"]').setValue(true)
+    await vi.advanceTimersByTimeAsync(30000); await flushPromises()
+    expect(reads()).toHaveLength(3)
+  })
+
   it('paginates the shared performance table and preserves the reader and unsaved draft on polling', async () => {
     vi.useFakeTimers(); overrideGet((url,options)=>url==='/admin/priority-scheduling/analysis'?{data:analysis(options.params,65)}:undefined)
     render(); await flushPromises()
