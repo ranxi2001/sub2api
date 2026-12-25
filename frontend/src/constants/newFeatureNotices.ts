@@ -214,4 +214,5 @@ export const NEW_FEATURE_NOTICES = {
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
   affiliateRefundReversal: 'affiliate-refund-reversal-v1',
+  priorityPerformanceScope: 'priority-performance-scope-v1',
 } as const

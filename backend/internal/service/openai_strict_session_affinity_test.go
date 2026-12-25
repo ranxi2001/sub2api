@@ -18,7 +18,7 @@ func TestStrictSessionAffinityWaitsWithoutChangingOwner(t *testing.T) {
 	f := newStrictSessionFixture()
 	f.request.StickyWeighted = true
 	for range 5 {
-		f.scheduler.stats.report(947101, false, nil)
+		f.scheduler.stats.reportModel(947101, "gpt-5.1", false, nil)
 	}
 	selected, decision, err := f.scheduler.Select(context.Background(), f.request)
 	require.NoError(t, err)

@@ -25,6 +25,7 @@ func (h *SettingHandler) SavePriorityScheduling(c *gin.Context) {
 	defaults := service.DefaultPrioritySchedulingConfig()
 	var request struct {
 		service.PrioritySchedulingConfig
+		PerformanceScope           *string  `json:"performance_scope"`
 		CacheWeight                *float64 `json:"cache_weight"`
 		TargetTPS                  *float64 `json:"target_tps"`
 		ErrorRateWeight            *float64 `json:"error_rate_weight"`
@@ -45,12 +46,13 @@ func (h *SettingHandler) SavePriorityScheduling(c *gin.Context) {
 		return
 	}
 	cfg := request.PrioritySchedulingConfig
-	if request.CacheWeight == nil || request.TargetTPS == nil || request.ErrorRateWeight == nil || request.ErrorRateWindowMinutes == nil || request.ErrorRatePriorSamples == nil || request.OAuthQuotaPriority == nil || request.OAuthQuotaThreshold == nil || request.BalanceProtocols == nil || request.LatencyPenaltyMode == nil || request.LatencyPenaltyMinutes == nil || request.LatencyPercentile == nil || request.LatencyMeasurement == nil || request.RecoveryExplorationPercent == nil {
+	if request.PerformanceScope == nil || request.CacheWeight == nil || request.TargetTPS == nil || request.ErrorRateWeight == nil || request.ErrorRateWindowMinutes == nil || request.ErrorRatePriorSamples == nil || request.OAuthQuotaPriority == nil || request.OAuthQuotaThreshold == nil || request.BalanceProtocols == nil || request.LatencyPenaltyMode == nil || request.LatencyPenaltyMinutes == nil || request.LatencyPercentile == nil || request.LatencyMeasurement == nil || request.RecoveryExplorationPercent == nil {
 		current, err := h.settingService.GetPrioritySchedulingConfig(c.Request.Context())
 		if err != nil {
 			response.Error(c, http.StatusServiceUnavailable, "Priority scheduling configuration unavailable")
 			return
 		}
+		cfg.PerformanceScope = current.PerformanceScope
 		cfg.CacheWeight = current.CacheWeight
 		cfg.TargetTPS = current.TargetTPS
 		cfg.ErrorRateWeight = current.ErrorRateWeight
@@ -64,6 +66,9 @@ func (h *SettingHandler) SavePriorityScheduling(c *gin.Context) {
 		cfg.LatencyPercentile = current.LatencyPercentile
 		cfg.LatencyMeasurement = current.LatencyMeasurement
 		cfg.RecoveryExplorationPercent = current.RecoveryExplorationPercent
+	}
+	if request.PerformanceScope != nil {
+		cfg.PerformanceScope = *request.PerformanceScope
 	}
 	if request.CacheWeight != nil {
 		cfg.CacheWeight = *request.CacheWeight

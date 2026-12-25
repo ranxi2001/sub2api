@@ -1,6 +1,8 @@
 import { apiClient } from '../client'
 import type { AccountPerformance } from '@/types/accountPerformance'
+export type PriorityPerformanceScope = 'model' | 'account'
 export interface PrioritySchedulingConfig {
+  performance_scope?: PriorityPerformanceScope
   error_rate_weight?: number
   error_rate_window_minutes?: number
   error_rate_prior_samples?: number
@@ -93,6 +95,7 @@ export interface PriorityCandidate {
 }
 export interface PrioritySnapshot {
   performance_source?: string
+  performance_scope?: PriorityPerformanceScope
   latency_percentile?: number
   latency_measurement?: string
   latency_penalty_mode?: 'deprioritize' | 'stop'

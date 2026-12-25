@@ -6,14 +6,14 @@
     </header>
     <details class="text-xs text-gray-500">
     <summary class="cursor-pointer">{{ snapshot.model }} · {{ new Date(snapshot.at).toLocaleString() }} · {{ t('priorityScheduling.reading.diagnostics') }}</summary>
-    <p v-if="isHistoricalAnalysis" data-testid="priority-analysis-notice" class="mb-3 text-sm text-gray-500">{{ t('priorityScheduling.analysis.notice') }}</p>
+    <p v-if="isHistoricalAnalysis" data-testid="priority-analysis-notice" class="mb-3 text-sm text-gray-500">{{ t(perModel ? 'priorityScheduling.analysis.modelNotice' : 'priorityScheduling.analysis.notice') }}</p>
     <p data-testid="priority-snapshot-at" class="mb-4 text-sm text-gray-500">{{ new Date(snapshot.at).toLocaleString() }} · {{ t('priorityScheduling.model') }}: {{ snapshot.model }} · {{ t('priorityScheduling.group') }}: {{ snapshot.group_id ?? '—' }} · {{ t(`priorityScheduling.modes.${snapshot.mode}`) }} · {{ t('priorityScheduling.latencyPenaltyMode') }}: {{ t(`priorityScheduling.latencyPenaltyModes.${snapshot.latency_penalty_mode || 'deprioritize'}`) }}</p>
     <p v-if="snapshot.history_status && snapshot.history_status !== 'ready'" role="status" class="text-sm text-amber-600">{{ t(`priorityScheduling.historyStates.${snapshot.history_status}`) }}</p>
     <p v-else-if="!snapshot.history_ready" class="text-sm text-amber-600">{{ t('priorityScheduling.historyPending') }}</p>
     <p v-if="snapshot.history_error && snapshot.history_ready" class="text-sm text-amber-600">{{ t('priorityScheduling.historyRetry') }}</p>
     <p v-if="snapshot.evaluated_at && snapshot.evaluated_at !== snapshot.at" data-testid="priority-evaluated-at" class="mb-3 text-xs text-gray-500">{{ t('priorityScheduling.evaluatedAt') }}: {{ new Date(snapshot.evaluated_at).toLocaleString() }}<template v-if="snapshot.history_observed_at"> · {{ t('priorityScheduling.historyObservedAt') }}: {{ new Date(snapshot.history_observed_at).toLocaleString() }}</template></p>
     <p v-if="snapshot.latency_fallback" role="status" class="mb-3 text-sm text-amber-600" data-testid="priority-latency-fallback">{{ t('priorityScheduling.latencyFallback') }}</p>
-    <p class="mb-3 text-xs text-gray-500">{{ t('priorityScheduling.performanceSource') }} · {{ t('priorityScheduling.window_minutes') }}: {{ snapshot.window_minutes ?? '—' }} · {{ t('priorityScheduling.configRevision') }}: {{ snapshot.config_revision ?? '—' }}<template v-if="snapshot.history_window_end"> · {{ t('priorityScheduling.windowEnd') }}: {{ new Date(snapshot.history_window_end).toLocaleString() }}</template></p>
+    <p class="mb-3 text-xs text-gray-500">{{ t(perModel ? 'priorityScheduling.performanceSourceModel' : 'priorityScheduling.performanceSource', { model: snapshot.model }) }} · {{ t('priorityScheduling.window_minutes') }}: {{ snapshot.window_minutes ?? '—' }} · {{ t('priorityScheduling.configRevision') }}: {{ snapshot.config_revision ?? '—' }}<template v-if="snapshot.history_window_end"> · {{ t('priorityScheduling.windowEnd') }}: {{ new Date(snapshot.history_window_end).toLocaleString() }}</template></p>
     </details>
     <div class="flex flex-wrap items-center gap-3 text-xs text-gray-500">
       <span v-for="dimension in dimensions" :key="dimension.key" class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-full" :class="dimension.color" />{{ t(`priorityScheduling.${dimension.label}`) }}</span>
@@ -33,7 +33,7 @@
           <small class="text-gray-500">{{ scoreValues(row) }}</small>
         </div>
       </template>
-      <template #cell-performance="{ row }"><AccountPerformanceCell :metrics="row.performance" :unavailable="!!snapshotError" :can-configure="false" :notice-user-id="auth.user?.id" /></template>
+      <template #cell-performance="{ row }"><AccountPerformanceCell :metrics="row.performance" :unavailable="!!snapshotError" :can-configure="false" :upstream-window-minutes="perModel ? row.error_window_minutes : undefined" :notice-user-id="auth.user?.id" /></template>
 
       <template #cell-load="{ row }"><div>{{ row.load_percent == null ? '—' : `${row.load_percent}%` }}</div><small class="text-gray-500">{{ row.samples }} {{ t('priorityScheduling.samples') }}</small></template>
       <template #cell-rate="{ row }"><div>{{ row.rate == null ? '—' : `${row.rate.toFixed(3)}×` }}</div><span class="chip">{{ t(`priorityScheduling.economics.${row.economics_source || 'unknown'}`) }}</span></template>
@@ -83,6 +83,7 @@ import type { PriorityCandidate, PrioritySnapshot } from '@/api/admin/prioritySc
 const props = defineProps<{ snapshot: PrioritySnapshot; groupName: string; snapshotError: boolean; refreshing: boolean }>()
 const { t } = useI18n()
 const auth = useAuthStore()
+const perModel = computed(() => props.snapshot.performance_scope === 'model')
 const isHistoricalAnalysis = computed(() => props.snapshot.selection_policy === 'read_only_analysis')
 const candidatePage = ref(1)
 const candidatePageSize = ref(getPersistedPageSize())
@@ -91,7 +92,7 @@ const candidateRows = computed(() => [...props.snapshot.candidates].sort((left, 
 const candidatePageRows = computed(() => candidateRows.value.slice((candidatePage.value - 1) * candidatePageSize.value, candidatePage.value * candidatePageSize.value))
 const performanceMinutes = computed(() => performanceWindowMinutes(candidateRows.value[0]?.performance))
 const candidateColumns = computed(() => ['account','tier','score','performance','load','rate','details','profit'].map(key => ({
-  key, label: key === 'performance' ? t('accountPerformance.column', { minutes: performanceMinutes.value }) : t(key === 'details' ? 'priorityScheduling.dashboard.reasons' : `priorityScheduling.${key}`),
+  key, label: key === 'performance' ? t(perModel.value ? 'priorityScheduling.performanceColumnModel' : 'accountPerformance.column', { minutes: performanceMinutes.value }) : t(key === 'details' ? 'priorityScheduling.dashboard.reasons' : `priorityScheduling.${key}`),
   class: ['account','score','profit','performance','details'].includes(key) ? 'w-52' : 'w-32'
 })))
 const dimensions = [

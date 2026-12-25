@@ -31,8 +31,17 @@
           </div>
         </fieldset>
         <details class="mt-4 border-t pt-3 dark:border-dark-700" data-testid="advanced-settings">
-        <summary class="cursor-pointer text-sm font-semibold">{{ t('priorityScheduling.dashboard.advanced') }}</summary>
+        <summary class="cursor-pointer text-sm font-semibold">{{ t('priorityScheduling.dashboard.advanced') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityPerformanceScope" :user-id="auth.user?.id" compact /></summary>
         <fieldset :disabled="saving" class="mt-4 min-w-0 space-y-5">
+          <div role="radiogroup" aria-labelledby="priority-performance-scope" data-testid="performance-scope">
+            <span id="priority-performance-scope" class="field-title">{{ t('priorityScheduling.performanceScope.title') }}</span>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label v-for="scope in performanceScopes" :key="scope" class="flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm" :class="draft.performance_scope === scope ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-900/10' : 'border-gray-200 dark:border-dark-700'">
+                <input v-model="draft.performance_scope" type="radio" name="priority-performance-scope" :value="scope" :data-testid="`performance-scope-${scope}`" class="mt-0.5" />
+                <span class="min-w-0"><span class="font-medium">{{ t(`priorityScheduling.performanceScope.${scope}`) }}</span><small class="mt-1 block leading-5 text-gray-500">{{ t(`priorityScheduling.performanceScope.${scope}Hint`) }}</small></span>
+              </label>
+            </div>
+          </div>
           <label class="block text-sm"><span class="flex items-center gap-3"><input v-model="draft.balance_protocols" data-testid="balance-protocols" type="checkbox" />{{ t('priorityScheduling.balanceProtocols') }}</span><small class="mt-1 block text-gray-500">{{ t('priorityScheduling.balanceProtocolsHint') }}</small></label>
           <section class="rounded-xl border border-gray-200 p-4 dark:border-dark-700">
             <label class="flex items-center gap-3 font-medium"><input v-model="draft.oauth_quota_priority" data-testid="oauth-quota-priority" type="checkbox" role="switch" />{{ t('priorityScheduling.oauthQuotaPriority') }}</label>
@@ -217,6 +226,7 @@ const presetWeights = computed(() => {
   const mode = currentMode(draft.value?.mode ?? 'balanced')
   return mode === 'custom' ? [] : presets[mode]
 })
+const performanceScopes = ['model', 'account'] as const
 const weightKeys = ['quality_weight','latency_weight','load_weight','cost_weight'] as const
 const fields = [
   { key: 'target_ttft_ms', min: 100, max: 120000 }, { key: 'target_tps', min: 0, max: 1000000 },
@@ -305,7 +315,7 @@ async function load() {
     const config = await getPriorityConfig()
     if (!active(version)) return
     const { teams: _legacyTeams, ...currentConfig } = config as PrioritySchedulingConfig & { teams?: unknown }
-    draft.value = { ...currentConfig, mode: currentMode(config.mode), group_ids: config.group_ids ?? [], cache_weight: currentConfig.cache_weight ?? 0, target_tps: currentConfig.target_tps ?? 30, error_rate_weight: currentConfig.error_rate_weight ?? 0, error_rate_window_minutes: currentConfig.error_rate_window_minutes ?? 10, error_rate_prior_samples: currentConfig.error_rate_prior_samples ?? 5, latency_percentile: currentConfig.latency_percentile ?? 90, latency_measurement: currentConfig.latency_measurement ?? 'legacy_forward', recovery_exploration_percent: currentConfig.recovery_exploration_percent ?? 0, latency_penalty_mode: currentConfig.latency_penalty_mode ?? 'deprioritize', latency_penalty_minutes: currentConfig.latency_penalty_minutes ?? 10, balance_protocols: currentConfig.balance_protocols ?? true, oauth_quota_priority: currentConfig.oauth_quota_priority ?? false, oauth_quota_threshold: currentConfig.oauth_quota_threshold ?? 90 }
+    draft.value = { ...currentConfig, mode: currentMode(config.mode), group_ids: config.group_ids ?? [], performance_scope: currentConfig.performance_scope ?? 'model', cache_weight: currentConfig.cache_weight ?? 0, target_tps: currentConfig.target_tps ?? 30, error_rate_weight: currentConfig.error_rate_weight ?? 0, error_rate_window_minutes: currentConfig.error_rate_window_minutes ?? 10, error_rate_prior_samples: currentConfig.error_rate_prior_samples ?? 5, latency_percentile: currentConfig.latency_percentile ?? 90, latency_measurement: currentConfig.latency_measurement ?? 'legacy_forward', recovery_exploration_percent: currentConfig.recovery_exploration_percent ?? 0, latency_penalty_mode: currentConfig.latency_penalty_mode ?? 'deprioritize', latency_penalty_minutes: currentConfig.latency_penalty_minutes ?? 10, balance_protocols: currentConfig.balance_protocols ?? true, oauth_quota_priority: currentConfig.oauth_quota_priority ?? false, oauth_quota_threshold: currentConfig.oauth_quota_threshold ?? 90 }
     savedGroups.value = [...draft.value.group_ids]
     savedMinutes.value = financeMinutes.value = config.window_minutes
     modelsText.value = (config.models ?? []).join('\n')
