@@ -725,6 +725,8 @@ GET	/api/v1/admin/settings/rate-limit-429-cooldown	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/rate-limit-429-cooldown	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/rectifier	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/rectifier	write	admin	none	false	true	-
+GET	/api/v1/admin/settings/request-failover	read	admin	none	false	true	-
+PUT	/api/v1/admin/settings/request-failover	write	admin	none	false	true	-
 POST	/api/v1/admin/settings/send-test-email	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/stream-timeout	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/stream-timeout	write	admin	none	false	true	-
