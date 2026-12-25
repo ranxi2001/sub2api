@@ -19,15 +19,16 @@ import (
 
 // ChannelHandler handles admin channel management
 type ChannelHandler struct {
-	profitJobs        providerProfitJobs
-	profitReports     profitReportCache
-	providerCancel    context.CancelFunc
-	providerWG        sync.WaitGroup
-	providerEncryptor service.SecretEncryptor
-	providerClient    *http.Client
-	channelService    *service.ChannelService
-	billingService    *service.BillingService
-	pricingService    *service.PricingService
+	providerLimitsChanged func(context.Context)
+	profitJobs            providerProfitJobs
+	profitReports         profitReportCache
+	providerCancel        context.CancelFunc
+	providerWG            sync.WaitGroup
+	providerEncryptor     service.SecretEncryptor
+	providerClient        *http.Client
+	channelService        *service.ChannelService
+	billingService        *service.BillingService
+	pricingService        *service.PricingService
 }
 
 // NewChannelHandler creates a new admin channel handler

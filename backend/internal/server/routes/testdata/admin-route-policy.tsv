@@ -557,6 +557,8 @@ POST	/api/v1/admin/providers	secret	admin	none	false	true	-
 DELETE	/api/v1/admin/providers/:id	secret	admin	none	false	true	-
 GET	/api/v1/admin/providers/:id	secret	admin	none	false	true	-
 PUT	/api/v1/admin/providers/:id	secret	admin	none	false	true	-
+POST	/api/v1/admin/providers/:id/accounts	secret	admin	none	false	true	-
+DELETE	/api/v1/admin/providers/:id/accounts/:account_id	write	admin	none	false	true	-
 GET	/api/v1/admin/providers/:id/groups	secret	admin	none	false	true	-
 GET	/api/v1/admin/providers/:id/keys	secret	admin	none	false	true	-
 POST	/api/v1/admin/providers/:id/keys	secret	admin	none	false	true	-
@@ -565,6 +567,7 @@ POST	/api/v1/admin/providers/:id/profit-charges/sync	secret	admin	none	false	tru
 GET	/api/v1/admin/providers/:id/profit-charges/sync/:job	secret	admin	none	false	true	-
 POST	/api/v1/admin/providers/:id/refresh	secret	admin	none	false	true	-
 GET	/api/v1/admin/providers/options	secret	admin	none	false	true	-
+GET	/api/v1/admin/providers/usage	read	admin	none	false	true	-
 GET	/api/v1/admin/proxies	read	admin	none	false	true	proxies.read
 POST	/api/v1/admin/proxies	write	admin	none	false	true	-
 DELETE	/api/v1/admin/proxies/:id	dangerous	admin	none	false	true	-
