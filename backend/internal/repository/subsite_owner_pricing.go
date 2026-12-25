@@ -33,7 +33,7 @@ func (repo *subsiteRepository) OwnerGroups(ctx context.Context, siteID, ownerID 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	groups := []service.SubsiteOwnerGroup{}
 	for rows.Next() {
 		var group service.SubsiteOwnerGroup
