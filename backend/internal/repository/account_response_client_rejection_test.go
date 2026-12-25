@@ -21,6 +21,10 @@ func TestAccountHTTPContextRejectionsDoNotPenalizeProvider(t *testing.T) {
 		failures int64
 	}{
 		{"context_400", 400, `{"error":{"code":"context_length_exceeded","message":"too many tokens"}}`, 0},
+		{"invalid_parameter_400", 400, `{"error":{"type":"invalid_request_error","param":"reasoning_effort","code":"unsupported_value"}}`, 0},
+		{"unsupported_parameter_400", 400, `{"error":{"code":"unsupported_parameter"}}`, 0},
+		{"generic_request_400", 400, `{"error":{"type":"invalid_request_error","message":"Request rejected"}}`, 1},
+		{"parameter_500", 500, `{"error":{"code":"unsupported_parameter"}}`, 1},
 		{"prompt_400", 400, `{"error":{"message":"prompt is too long: 300000 > 200000 tokens"}}`, 0},
 		{"payload_413", 413, `request too large`, 0},
 		{"context_422", 422, `{"error":{"message":"maximum context length exceeded"}}`, 0},

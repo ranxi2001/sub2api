@@ -226,9 +226,8 @@ func prioritySelectionCategory(item openAIAccountCandidateScore) int {
 	}
 }
 
-// Weighted sampling without replacement avoids a deterministic best-account
-// monopoly and keeps all overflow candidates. Exponential races are O(n log n)
-// and require no cross-instance counters or per-session scheduler state.
+// Within a risk and live capacity band, score precedes static priority.
+// Exact ties still share traffic via the weighted race, retaining overflow.
 func buildPrioritySelectionOrder(pool []openAIAccountCandidateScore, req OpenAIAccountScheduleRequest) []openAIAccountCandidateScore {
 	type choice struct {
 		candidate openAIAccountCandidateScore
@@ -249,7 +248,7 @@ func buildPrioritySelectionOrder(pool []openAIAccountCandidateScore, req OpenAIA
 		if choices[i].band != choices[j].band {
 			return choices[i].band < choices[j].band
 		}
-		if int(a.score/200) != int(b.score/200) {
+		if a.score != b.score {
 			return a.score > b.score
 		}
 		if a.account.Priority != b.account.Priority {
@@ -263,7 +262,7 @@ func buildPrioritySelectionOrder(pool []openAIAccountCandidateScore, req OpenAIA
 
 	// Cold accounts otherwise never gain enough evidence when an
 	// established eligible cohort exists. Reserve a 10% exploration probability
-	// for safe unknown accounts at that same explicit priority. When no eligible
+	// for safe unknown accounts regardless of static priority. When no eligible
 	// cohort exists, the same lane carries recovery probes instead: recovery
 	// accounts stay out of the ordinary race, but the configured recovery share
 	// can still collect fresh samples. Known degraded accounts, busy accounts,
@@ -287,7 +286,6 @@ func buildPrioritySelectionOrder(pool []openAIAccountCandidateScore, req OpenAIA
 			if candidate.priorityExploration &&
 				(!candidate.priorityLatencyRecovery || explorationRoll < float64(candidate.priorityRecoveryExplorationPercent)/100) &&
 				!candidate.priorityUnhealthy && choices[i].band <= choices[0].band &&
-				candidate.account.Priority == choices[0].candidate.account.Priority &&
 				(best < 0 || choices[i].key < choices[best].key) {
 				best = i
 			}
