@@ -19,6 +19,12 @@ func TestSubsiteBillingTermsFreezeAbsoluteRates(t *testing.T) {
 		mock.ExpectQuery(`SELECT s.owner_user_id,.*g.rate_multiplier,.*sg.sell_multiplier.*FROM subsites`).WithArgs(3, 7).
 			WillReturnRows(sqlmock.NewRows([]string{"owner", "markup", "rate", "distributable", "minimum", "override", "sale"}).
 				AddRow(4, .5, 2, distributable, .8, .25, 0))
+		if distributable {
+			// Merged rate resolution consults the per-user group rate next;
+			// no row means the override chain falls through to markup_override.
+			mock.ExpectQuery("SELECT rate_multiplier FROM subsite_user_group_rates").WithArgs(3, 5, 7).
+				WillReturnRows(sqlmock.NewRows([]string{"rate_multiplier"}))
+		}
 		terms, err := repo.GetAgentBillingTerms(t.Context(), 5, 7)
 		require.NoError(t, err)
 		if !distributable {
