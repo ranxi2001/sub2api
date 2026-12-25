@@ -851,6 +851,7 @@ export interface SystemSettings {
   subscription_enabled: boolean;
   api_key_multi_group_enabled?: boolean;
   api_key_group_quality_routing_enabled?: boolean;
+  api_key_group_failover_enabled?: boolean;
   public_transit_enabled: boolean;
   public_transit_page_enabled: boolean;
 
@@ -1239,6 +1240,7 @@ export interface UpdateSettingsRequest {
   subscription_enabled?: boolean;
   api_key_multi_group_enabled?: boolean;
   api_key_group_quality_routing_enabled?: boolean;
+  api_key_group_failover_enabled?: boolean;
   public_transit_enabled?: boolean;
   public_transit_page_enabled?: boolean;
 

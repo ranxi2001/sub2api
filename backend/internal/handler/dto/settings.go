@@ -377,6 +377,7 @@ type SystemSettings struct {
 	SubscriptionEnabled              bool `json:"subscription_enabled"`
 	APIKeyMultiGroupEnabled          bool `json:"api_key_multi_group_enabled"`
 	APIKeyGroupQualityRoutingEnabled bool `json:"api_key_group_quality_routing_enabled"`
+	APIKeyGroupFailoverEnabled       bool `json:"api_key_group_failover_enabled"`
 
 	// Model Plaza feature (public group/model pricing showcase)
 	ModelPlazaEnabled            bool                               `json:"model_plaza_enabled"`

@@ -152,7 +152,7 @@ func apiKeyAuthWithVideos(apiKeyService *service.APIKeyService, subscriptionServ
 		// ── 2. 验证 Key 存在 ─────────────────────────────────────────
 
 		lookup := apiKeyService.GetByKey
-		if c.GetBool("auto_credit.attempted") {
+		if c.GetBool("auto_credit.attempted") || service.APIKeyGroupFailoverFromContext(c.Request.Context()).Retrying() {
 			lookup = apiKeyService.GetByKeyUncached
 		}
 		var apiKey *service.APIKey
@@ -252,6 +252,10 @@ func apiKeyAuthWithVideos(apiKeyService *service.APIKeyService, subscriptionServ
 		}
 		apiKey, err = selectAPIKeyRequestGroup(c, apiKeyService, subscriptionService, cfg, apiKey, false)
 		if err != nil || c.IsAborted() {
+			return
+		}
+		if failover := service.APIKeyGroupFailoverFromContext(c.Request.Context()); failover.Retrying() && (!failover.Active() || apiKey == nil || apiKey.GroupID == nil || failover.Excludes(*apiKey.GroupID)) {
+			AbortWithError(c, http.StatusServiceUnavailable, "NO_AVAILABLE_API_KEY_GROUP", "No selected group is currently available for this request")
 			return
 		}
 		if app != nil && (apiKey.GroupID == nil || *apiKey.GroupID != app.App.GroupID) {
@@ -402,6 +406,9 @@ func apiKeyAuthWithVideos(apiKeyService *service.APIKeyService, subscriptionServ
 				if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 					if !c.GetBool("auto_credit.attempted") {
 						c.Set("auto_credit.attempted", true)
+						// Credit recovery can mutate the wallet; this request is no
+						// longer a side-effect-free cross-group preparation attempt.
+						service.APIKeyGroupFailoverFromContext(c.Request.Context()).Close()
 						recovered, recoveryErr := apiKeyService.RecoverAutoCreditAdmission(c.Request.Context(), apiKey)
 						if recoveryErr != nil {
 							AbortWithError(c, 503, "AUTO_CREDIT_UNAVAILABLE", "Credit authorization unavailable")

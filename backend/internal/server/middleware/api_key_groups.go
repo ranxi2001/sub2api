@@ -185,8 +185,30 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	}
 	balanceDenied := false
 	readToolPolicyBody := isDeepseekJSONToolRequest(c)
+	failover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
+	if failover != nil {
+		_, oauth := c.Get("oauth.principal")
+		eligible := !google && !oauth && !cfg.UsesSharedSimpleModePool() && !penaltyConfig.Applies(key.UserID) && keys.APIKeyGroupFailoverEnabled(c.Request.Context())
+		// Strict-session groups own their pre-dispatch claim. Keep the entire
+		// key on the original routing path rather than replacing/escaping that
+		// ownership contract with success-only, movable affinity.
+		for _, strictGroup := range cfg.Gateway.OpenAIScheduler.StrictSessionAffinityGroupIDs {
+			for _, groupID := range key.ConfiguredGroupIDs() {
+				if strictGroup == groupID {
+					eligible = false
+				}
+			}
+		}
+		if !failover.Activate(key, body, eligible) && failover.Retrying() {
+			AbortWithError(c, http.StatusServiceUnavailable, "NO_ELIGIBLE_API_KEY_GROUP", "No selected group is currently available for this request")
+			return nil, service.ErrGroupNotAllowed
+		}
+	}
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
+		if failover.Excludes(group.ID) || (failover.Retrying() && group.Platform != service.PlatformOpenAI) {
+			return false
+		}
 		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
 			return false
 		}
@@ -275,6 +297,11 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	var routeRequest *service.GroupRouteRequest
 	ctx, routeRequest = service.WithGroupRouteRequest(ctx, service.ExtractOpenAIClientSessionID(c, body), c.FullPath()+":"+c.Request.Method+":"+gjson.GetBytes(body, "service_tier").String())
 	routeRequest.PreserveOwner = gjson.GetBytes(body, "previous_response_id").String() != "" || strings.HasPrefix(path, "/v1/files")
+	if failover.Active() {
+		if id, sessionKind, valid := service.GroupFailoverClientSession(c.Request.Header); valid && id == service.ExtractOpenAIClientSessionID(c, body) {
+			routeRequest.FailoverSessionKind = sessionKind
+		}
+	}
 	selected, err := keys.SelectRequestGroup(ctx, key, models, kind, subscriptions, accepts, checkBilling)
 	if err == nil {
 		c.Set("api_key.group_route_request", routeRequest)
@@ -302,6 +329,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return nil, err
 	}
 	SetOpsFallbackAPIKey(c, selected)
+	if failover.Active() {
+		failover.Select(selected)
+	}
 	return selected, nil
 }
 

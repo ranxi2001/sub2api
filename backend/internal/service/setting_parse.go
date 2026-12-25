@@ -939,6 +939,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	// Subscription feature (default: enabled; only an explicit false disables)
 	result.SubscriptionEnabled = !isFalseSettingValue(settings[SettingKeySubscriptionEnabled])
 	result.APIKeyGroupQualityRoutingEnabled = settings[SettingKeyAPIKeyGroupQualityRoutingEnabled] == "true"
+	result.APIKeyGroupFailoverEnabled = settings[SettingKeyAPIKeyGroupFailoverEnabled] == "true"
 	result.APIKeyMultiGroupEnabled = !isFalseSettingValue(settings[SettingKeyAPIKeyMultiGroupEnabled])
 
 	// Model plaza feature (default: disabled; strict true)

@@ -110,6 +110,8 @@ func openAIClientModelFromContext(ctx context.Context, fallback string) string {
 
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (result *OpenAIForwardResult, resultErr error) {
+	APIKeyGroupFailoverFromContext(ctx).beginUpstreamAttempt() // discard prior account's evidence before local checks
+	resetGroupFailoverCompletion(c)                            // including a same-account retry in the same Gin context
 	if err := account.ValidateInitialProxy(); err != nil {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
@@ -172,6 +174,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	ctx = s.withOpenAIHTTPBudget(ctx, c)
 	var finishMeter func(*OpenAIForwardResult, error) error
 	var meterErr error
+	if s.regionalMetering != nil || (s.cfg != nil && s.cfg.Runtime.RegionalAuthFile != "") {
+		APIKeyGroupFailoverFromContext(ctx).Close() // durable regional hold cannot migrate
+	}
 	ctx, finishMeter, meterErr = s.beginRegionalMeter(ctx, c, account, body)
 	if meterErr != nil {
 		return nil, meterErr
@@ -1602,6 +1607,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return true, nil
 	}
 	for {
+		APIKeyGroupFailoverFromContext(ctx).beginUpstreamAttempt()
 		latest, admissionErr := s.admitOpenAITurn(ctx, c, account, extractOpenAICodexTicketModel(body), body)
 		if admissionErr != nil {
 			return nil, admissionErr

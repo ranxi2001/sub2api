@@ -56,6 +56,7 @@ export const NEW_FEATURE_NOTICES = {
   customerBilling: 'customer-billing-20261206',
   agentReseller: 'agent-group-reseller-20261209',
   groupQualityRouting: 'api-key-group-quality-routing-v1',
+  groupFailover: 'api-key-group-failover-v1',
   opsErrorReportDetails: 'ops-error-report-details-20261204',
   moderationExcludedAccounts: 'moderation-excluded-accounts-20261202',
   codexHiddenAutoModes: 'codex-hidden-auto-modes-20261202',
