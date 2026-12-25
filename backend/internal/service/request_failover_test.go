@@ -304,7 +304,7 @@ func TestRequestFailoverRenewsTheUpstreamSession(t *testing.T) {
 		body := `{"model":"gpt-5.4","prompt_cache_key":"key-1"}`
 		req, got := send(t, 0, relay, "/v1/responses", body, http.Header{"session_id": {"s1"}})
 		require.Equal(t, body, got)
-		require.Equal(t, []string{"s1"}, req.Header["session_id"])
+		require.Equal(t, "s1", getHeaderRaw(req.Header, "session_id"))
 	})
 
 	t.Run("OpenAI headers and cache key, then remembered", func(t *testing.T) {
@@ -312,7 +312,7 @@ func TestRequestFailoverRenewsTheUpstreamSession(t *testing.T) {
 		body := `{"model":"gpt-5.4","prompt_cache_key":"s1","input":"hi"}`
 		header := http.Header{"session_id": {"s1"}, "X-Client-Request-Id": {"s1"}, "Authorization": {"Bearer k"}}
 		req, got := send(t, 1, relay, "/v1/responses", body, header)
-		renewed := req.Header["session_id"][0]
+		renewed := getHeaderRaw(req.Header, "session_id")
 		require.NotEqual(t, "s1", renewed)
 		require.Equal(t, renewed, req.Header.Get("X-Client-Request-Id"), "copies of the ID change with it")
 		require.Equal(t, renewed, gjson.Get(got, "prompt_cache_key").String())
@@ -321,18 +321,18 @@ func TestRequestFailoverRenewsTheUpstreamSession(t *testing.T) {
 		require.Len(t, sessions, 1)
 
 		next, nextBody := send(t, 0, relay, "/v1/responses", body, header)
-		require.Equal(t, renewed, next.Header["session_id"][0], "the conversation stays on its new session")
+		require.Equal(t, renewed, getHeaderRaw(next.Header, "session_id"), "the conversation stays on its new session")
 		require.Equal(t, renewed, gjson.Get(nextBody, "prompt_cache_key").String())
 
 		again, _ := send(t, 1, relay, "/v1/responses", body, header)
-		require.NotEqual(t, renewed, again.Header["session_id"][0], "a new failure needs another session")
+		require.NotEqual(t, renewed, getHeaderRaw(again.Header, "session_id"), "a new failure needs another session")
 	})
 
 	t.Run("OpenAI without any session", func(t *testing.T) {
 		clear(sessions)
 		req, _ := send(t, 1, relay, "/v1/chat/completions", `{"model":"gpt-5.4","messages":[]}`, nil)
-		require.NotEmpty(t, req.Header["session_id"])
-		require.Equal(t, req.Header["session_id"], req.Header["X-Session-Id"])
+		require.NotEmpty(t, getHeaderRaw(req.Header, "session_id"))
+		require.Equal(t, getHeaderRaw(req.Header, "session_id"), req.Header.Get("X-Session-Id"))
 	})
 
 	t.Run("Claude keeps the format of the user ID", func(t *testing.T) {
@@ -352,7 +352,7 @@ func TestRequestFailoverRenewsTheUpstreamSession(t *testing.T) {
 	t.Run("never at the vendor itself", func(t *testing.T) {
 		clear(sessions)
 		req, _ := send(t, 1, "https://api.openai.com", "/v1/responses", `{"model":"gpt-5.4"}`, http.Header{"session_id": {"s1"}})
-		require.Equal(t, []string{"s1"}, req.Header["session_id"])
+		require.Equal(t, "s1", getHeaderRaw(req.Header, "session_id"))
 		require.Empty(t, sessions)
 	})
 }
