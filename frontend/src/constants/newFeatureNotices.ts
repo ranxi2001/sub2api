@@ -23,6 +23,7 @@ export const NEW_FEATURE_NOTICES = {
   codexVideoAutoAudio: 'codex-video-auto-audio-v1',
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
+  subsiteConsole: 'subsite-console-v2-20261225',
   substationCenter: 'substation-center-opening-20261222',
   supportTicketUserBan: 'support-ticket-user-ban-20261222',
   supportTicketAIReview: 'support-ticket-ai-review-20261222',
