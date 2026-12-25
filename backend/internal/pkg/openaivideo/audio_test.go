@@ -328,3 +328,68 @@ func TestAudioReplayIntegrity(t *testing.T) {
 		})
 	}
 }
+
+func TestAutoAudioTrackSelection(t *testing.T) {
+	track := func(kind string) []byte {
+		return mp4TestBox("trak", mp4TestBox("mdia", mp4TestBox("hdlr", make([]byte, 8), []byte(kind), make([]byte, 13))))
+	}
+	for _, tc := range []struct {
+		name      string
+		extra     []byte
+		wantAudio bool
+	}{
+		{"video only", nil, false},
+		{"subtitles", track("subt"), false},
+		{"soundtrack", track("soun"), true},
+		{"missing media", mp4TestBox("trak"), true},
+		{"incomplete handler", mp4TestBox("trak", mp4TestBox("mdia", mp4TestBox("hdlr"))), true},
+		{"unknown handler", track("????"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewStore()
+			defer store.Stop()
+			data := bytes.Join([][]byte{mp4TestBox("ftyp", []byte("isom\x00\x00\x02\x00isommp42")), mp4TestBox("moov", track("vide"), tc.extra), mp4TestBox("mdat", []byte("soun"))}, nil)
+			id := uploadOK(t, store, alice, data)
+			owner, ok := alice.owner()
+			ctx, release, found := store.AcquireForTurn(t.Context(), owner, ok, id)
+			if !found {
+				t.Fatal("staged file not found")
+			}
+			defer release()
+			ctx = WithAutoAudio(ctx)
+			if audioEnabled(ctx) != tc.wantAudio || audioMissing(ctx) == tc.wantAudio {
+				t.Fatal("incorrect audio selection")
+			}
+			if !tc.wantAudio {
+				return
+			}
+			body := []byte(strings.Replace(requestBody, "file-control", id, 1))
+			if tc.name == "soundtrack" {
+				wav := base64.StdEncoding.EncodeToString(pcmTestClip(12000))
+				tr := audioMCPTransport(t, testAudioBlock("audio/wav", wav)+","+imageBlocks(1))
+				out, err := runVideoFixture(ctx, body, newRemote(tr), func(payload []byte) ([]byte, error) {
+					if !bytes.Contains(payload, []byte("function_call_output")) {
+						return []byte(callBody), nil
+					}
+					if !bytes.Contains(payload, []byte(audioURLPrefix+wav)) {
+						t.Fatal("missing audio replay")
+					}
+					return []byte(answerBody), nil
+				})
+				if err != nil || ojson.GetBytes(out, "output.0.modalities").Raw != `["frames","audio"]` {
+					t.Fatalf("audio replay failed: %v", err)
+				}
+			}
+			// A viewer that unexpectedly omits audio must not turn an audiovisual
+			// request into a successful frame-only response.
+			turns := 0
+			_, err := runVideoFixture(ctx, body, newRemote(audioMCPTransport(t, imageBlocks(1))), func([]byte) ([]byte, error) {
+				turns++
+				return []byte(callBody), nil
+			})
+			if turns != 1 || !errors.Is(err, ErrAudioUnavailable) {
+				t.Fatalf("turns=%d error=%v", turns, err)
+			}
+		})
+	}
+}

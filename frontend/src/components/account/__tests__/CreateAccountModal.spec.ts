@@ -1760,7 +1760,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   it.each(['pat', 'agent_identity'])('video_read ignores direct OAuth settings on %s import', async (method) => {
     const wrapper = await prepareWSAcceleration(0)
     await wrapper.getComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
-    await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
+    await wrapper.getComponent('[data-testid="create-codex-video-read-audio"]').vm.$emit('update:modelValue', 'auto')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     if (method === 'agent_identity') {
       const flow = wrapper.getComponent(OAuthAuthorizationFlowStub)
@@ -1792,13 +1792,13 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(wrapper.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(true)
 
     await wrapper.getComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
-    await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
+    await wrapper.getComponent('[data-testid="create-codex-video-read-audio"]').vm.$emit('update:modelValue', 'auto')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex Video OAuth')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
     await flushPromises()
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_bridge).toBe(true)
-    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_audio).toBe(true)
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_audio).toBe('auto')
     wrapper.unmount()
 
     // OpenAI API Key defaults to disabled (omits codex_video_read_bridge) and supports explicit opt-in.

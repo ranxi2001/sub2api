@@ -20,6 +20,7 @@ export const NEW_FEATURE_NOTICES = {
   rollingRestart: 'rolling-restart-v1',
   codexVideoReadBridge: 'codex-video-read-bridge-v1',
   codexVideoReadAudio: 'codex-video-read-audio-v1',
+  codexVideoAutoAudio: 'codex-video-auto-audio-v1',
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
   substationCenter: 'substation-center-opening-20261222',
