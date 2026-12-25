@@ -22,12 +22,13 @@ describe('channel configuration',()=>{
   await router.push('/admin/channel-config' + query)
   const w = mount(ChannelConfig, {global:{plugins:[router]}})
   await flushPromises()
-  // C1: the page is the full channel directory; the profit panels moved to
-  // the profit dashboard (C2) and must not render here anymore. Legacy
-  // ?panel= queries are ignored rather than resurrecting the old layout.
+  // C1: the page is the full channel directory plus the embedded account-ops
+  // section (always mounted, scoped by the channel/account props); the
+  // profit panels moved to the profit dashboard (C2) and must not render
+  // here anymore. Legacy ?panel= queries no longer switch layouts.
   expect(w.find('[data-testid="channel-directory"]').exists()).toBe(true)
   expect(w.find('[data-testid="profit"]').exists()).toBe(false)
-  expect(w.find('[data-testid="accounts"]').exists()).toBe(false)
+  expect(w.find('[data-testid="accounts"]').exists()).toBe(true)
   w.unmount()
  })
 })
