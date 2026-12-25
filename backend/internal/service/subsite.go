@@ -34,6 +34,7 @@ type Subsite struct {
 	// OpeningFeeStatus is "none", "charged" or "refunded".
 	OpeningFeeAmount float64 `json:"opening_fee_amount"`
 	OpeningFeeStatus string  `json:"opening_fee_status"`
+	MarkupRate       float64 `json:"markup_rate"`
 }
 type SubsiteTenant = Subsite
 
@@ -103,12 +104,14 @@ type SubsiteOpeningParams struct {
 	InitialDomain     *SubsiteInitialDomain
 }
 type SubsiteGroup struct {
-	GroupID            int64   `json:"group_id"`
-	GroupName          string  `json:"group_name"`
-	Enabled            bool    `json:"enabled"`
-	DisplayName        string  `json:"display_name"`
-	PurchaseMultiplier float64 `json:"purchase_multiplier"`
-	SellMultiplier     float64 `json:"sell_multiplier"`
+	PricingGroup       *Group   `json:"-"`
+	GroupID            int64    `json:"group_id"`
+	GroupName          string   `json:"group_name"`
+	Enabled            bool     `json:"enabled"`
+	DisplayName        string   `json:"display_name"`
+	PurchaseMultiplier float64  `json:"purchase_multiplier"`
+	SellMultiplier     float64  `json:"sell_multiplier"`
+	MarkupOverride     *float64 `json:"markup_override"`
 }
 type SubsiteCustomer struct {
 	ID        int64     `json:"id"`
@@ -131,6 +134,9 @@ type SubsiteRepository interface {
 	RevokeDomain(context.Context, int64, int64, int64) error
 	Groups(context.Context, int64) ([]SubsiteGroup, error)
 	SetGroup(context.Context, int64, int64, bool, SubsiteGroup) error
+	SetMarkupRate(ctx context.Context, subsiteID, ownerID int64, rate float64) error
+	GetUserGroupRate(ctx context.Context, subsiteID, userID, groupID int64) (*float64, error)
+	SetUserGroupRate(ctx context.Context, subsiteID, userID, groupID int64, rate *float64) error
 	Customers(context.Context, int64, int, int) ([]SubsiteCustomer, error)
 	SetCustomerStatus(context.Context, int64, int64, int64, string) error
 	// UserPasswordHash returns the owner's main-account password hash ("" when

@@ -436,3 +436,16 @@ backend/internal/handler/ops_error_logger_test.go
 backend/internal/handler/auth_qq_error_test.go
 backend/internal/handler/auth_qq_oauth_test.go
 backend/internal/handler/admin/setting_handler_qq_test.go
+
+# Native IPv6 tests require the new source dialer, service and migration.
+backend/internal/config/native_ipv6_test.go
+backend/internal/handler/admin/native_ipv6_test.go
+backend/internal/pkg/nativeipv6/native_ipv6_test.go
+backend/internal/pkg/proxyurl/native_ipv6_test.go
+backend/internal/pkg/proxyutil/native_ipv6_test.go
+backend/internal/pkg/upstreamroute/native_ipv6_test.go
+backend/internal/repository/native_ipv6_integration_test.go
+backend/internal/repository/native_ipv6_test.go
+backend/internal/server/middleware/native_ipv6_test.go
+backend/internal/server/routes/native_ipv6_test.go
+backend/internal/service/native_ipv6_test.go

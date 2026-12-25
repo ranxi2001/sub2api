@@ -115,6 +115,18 @@ func TestImagePolicyRejectsFakeCompact(t *testing.T) {
 	}
 }
 
+type slowClosingImagePipe struct {
+	*io.PipeReader
+	release <-chan struct{}
+}
+
+func (p slowClosingImagePipe) Close() error {
+	err := p.PipeReader.Close()
+	// Wake the blocked read, but hold cleanup until the downstream error is observed.
+	<-p.release
+	return err
+}
+
 func TestImagePolicyProgressiveUsageAndCancellation(t *testing.T) {
 	for _, terminal := range []string{"response.completed", "response.failed", "response.incomplete"} {
 		t.Run(terminal, func(t *testing.T) {
@@ -133,9 +145,11 @@ func TestImagePolicyProgressiveUsageAndCancellation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r, w := io.Pipe()
-	stream := WithCompactedWindow(ctx, r, nil, nil)
+	release := make(chan struct{})
+	stream := WithCompactedWindow(ctx, slowClosingImagePipe{r, release}, nil, nil)
 	cancel()
 	_, err := io.ReadAll(stream)
+	close(release)
 	require.ErrorIs(t, err, context.Canceled)
 	require.NoError(t, stream.Close())
 	_ = w.Close()

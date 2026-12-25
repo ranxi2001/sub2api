@@ -6,6 +6,7 @@
 import { apiClient } from '../client'
 import type {
   Proxy,
+  NativeIpv6Status,
   ProxyAccountSummary,
   ProxyQualityCheckResult,
   CreateProxyRequest,
@@ -19,6 +20,29 @@ function assertProxyArray(value: unknown): asserts value is Proxy[] {
   if (!Array.isArray(value)) {
     throw new Error('Invalid proxy list response')
   }
+}
+
+const nativeIpv6Path = '/admin/proxies/native-ipv6'
+
+export async function getNativeIpv6Status(): Promise<NativeIpv6Status> {
+  const { data } = await apiClient.get<NativeIpv6Status>(nativeIpv6Path)
+  return data
+}
+
+export async function updateNativeIpv6(autoAssign: boolean): Promise<NativeIpv6Status> {
+  const { data } = await apiClient.put<NativeIpv6Status>(nativeIpv6Path, { auto_assign: autoAssign })
+  return data
+}
+
+export async function allocateNativeIpv6(): Promise<Proxy> {
+  const requestID = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const { data } = await apiClient.post<Proxy>(`${nativeIpv6Path}/allocate`, {}, {
+    headers: { 'Idempotency-Key': `native-ipv6-${requestID}` }
+  })
+  if (data?.protocol !== 'ipv6' || !Number.isSafeInteger(data.id) || data.id <= 0 || !data.host) {
+    throw new Error('Invalid IPv6 allocation response')
+  }
+  return data
 }
 
 /**
@@ -265,6 +289,9 @@ export async function importData(payload: {
 }
 
 export const proxiesAPI = {
+  getNativeIpv6Status,
+  updateNativeIpv6,
+  allocateNativeIpv6,
   list,
   getAll,
   getAllWithCount,

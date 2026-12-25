@@ -311,7 +311,7 @@ func (s *AntigravityOAuthService) RefreshAccountToken(ctx context.Context, accou
 	}
 
 	var proxyURL string
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		var proxyErr error
 		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
 		if proxyErr != nil {
@@ -482,7 +482,7 @@ func resolveDefaultTierID(loadRaw map[string]any) string {
 // FillProjectID 仅获取 project_id，不刷新 OAuth token
 func (s *AntigravityOAuthService) FillProjectID(ctx context.Context, account *Account, accessToken string) (string, error) {
 	var proxyURL string
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		var proxyErr error
 		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
 		if proxyErr != nil {

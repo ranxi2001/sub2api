@@ -101,11 +101,11 @@ func ReadPriorityAnalysis(ctx context.Context, accounts AccountRepository, usage
 	if routeModel == "" {
 		routeModel = q.Model
 	}
-	selected := make([]Account, 0, len(pool))
+	selected := make([]openAIAccountCandidateScore, 0, len(pool))
 	ids := make([]int64, 0, len(pool))
 	for _, a := range pool {
 		if a.IsModelSupported(routeModel) && a.IsModelAllowedInGroup(q.GroupID, routeModel) {
-			selected = append(selected, a)
+			selected = append(selected, openAIAccountCandidateScore{account: &a})
 			ids = append(ids, a.ID)
 		}
 	}
@@ -126,14 +126,14 @@ func ReadPriorityAnalysis(ctx context.Context, accounts AccountRepository, usage
 	}
 	snapshot := &PrioritySchedulingSnapshot{At: now, EvaluatedAt: now, Model: q.Model, GroupID: q.GroupID, Mode: cfg.Mode, SelectionPolicy: "read_only_analysis", PerformanceSource: "account_performance", ConfigRevision: revision, WindowMinutes: q.Minutes, MinSamples: cfg.MinSamples, LatencyPercentile: cfg.LatencyPercentile, LatencyMeasurement: cfg.LatencyMeasurement, LatencyPenaltyMode: cfg.LatencyPenaltyMode, HistoryReady: true, HistoryStatus: "ready", HistoryObservedAt: &now, HistoryWindowEnd: &now, Candidates: make([]PrioritySchedulingScore, 0, len(ids))}
 	series := &PriorityLatencySeries{ConfigRevision: revision, TargetTTFTMs: cfg.TargetTTFTMs, At: now, Model: q.Model, GroupID: q.GroupID, BucketMinutes: 5, LatencyPercentile: cfg.LatencyPercentile, LatencyMeasurement: cfg.LatencyMeasurement, Accounts: make([]PriorityLatencyAccountSeries, 0, len(ids))}
-	for i := range selected {
-		a := &selected[i]
-		item := openAIAccountCandidateScore{account: a}
+	priors := priorityPoolPriors(cfg, selected, signals)
+	for _, item := range selected {
+		a := item.account
 		signal, present := signals[a.ID]
 		if !present {
 			return nil, errors.New("priority analysis incomplete history")
 		}
-		score := applyPriorityCandidate(cfg, &item, signal, now)
+		score := applyPriorityCandidate(cfg, &item, signal, now, priors)
 		score.HistoryStatus = "ready"
 		score.CapacityBand = priorityCapacityBand(item)
 		score.SelectionWeight = prioritySelectionWeight(item, now)
@@ -141,7 +141,7 @@ func ReadPriorityAnalysis(ctx context.Context, accounts AccountRepository, usage
 		snapshot.Candidates = append(snapshot.Candidates, score)
 
 	}
-	slices.SortStableFunc(snapshot.Candidates, comparePrioritySnapshotScores)
+	rankPriorityScores(snapshot.Candidates)
 	return &PriorityAnalysis{Snapshot: snapshot, Latency: series}, nil
 }
 

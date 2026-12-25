@@ -99,7 +99,7 @@ func (s *OpenAIGatewayService) harvestAttemptSession(account *Account, model str
 }
 
 func (s *OpenAIGatewayService) executeCodexHarvestProbe(ctx context.Context, account *Account, token, model, proxy string, timeout time.Duration, reserve func() bool, sessionID string) (result codexHarvestProbeResult) {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return codexHarvestProbeResult{Err: ErrOAuthInitialProxyRouteConflict, Kind: "proxy_policy_conflict", Terminal: true}
 	}
 	release, err := mihomo.Lease(ctx, proxy)
@@ -124,7 +124,7 @@ func (s *OpenAIGatewayService) executeCodexHarvestProbe(ctx context.Context, acc
 }
 
 func (s *OpenAIGatewayService) requestCodexHarvestProbe(ctx context.Context, account *Account, token, model, proxy string, reserve func() bool, sessionID string) (out codexHarvestProbeResult) {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return codexHarvestProbeResult{Err: ErrOAuthInitialProxyRouteConflict, Kind: "proxy_policy_conflict", Terminal: true}
 	}
 	if openAICodexTicketTargetLength(account, s.openAICodexTicketConfig()) == 780 {

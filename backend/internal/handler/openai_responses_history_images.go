@@ -22,7 +22,7 @@ func (h *OpenAIGatewayHandler) prepareResponsesHistoryImages(c *gin.Context, log
 	}
 	log.Warn("openai.responses_history_images",
 		zap.String("outcome", report.Outcome), zap.Int("before_bytes", report.Before),
-		zap.Int("after_bytes", report.After), zap.Int("images_reduced", report.Reduced))
+		zap.Int("after_bytes", report.After), zap.Int("images_reduced", report.Reduced), zap.Int("images_omitted", report.Omitted))
 	c.Header("X-Responses-History-Images", report.Outcome)
 	if report.Outcome == "too_large" {
 		const code = "responses_history_too_large"

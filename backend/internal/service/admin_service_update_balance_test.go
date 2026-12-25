@@ -66,6 +66,9 @@ type adminRechargeAffiliateAccruerStub struct {
 	calls  []adminRechargeAffiliateAccrual
 	rebate float64
 	err    error
+
+	reverseCalls []adminRechargeAffiliateAccrual
+	reverseErr   error
 }
 
 type adminRechargeAffiliateAccrual struct {
@@ -76,6 +79,11 @@ type adminRechargeAffiliateAccrual struct {
 func (s *adminRechargeAffiliateAccruerStub) AccrueInviteRebate(_ context.Context, userID int64, amount float64) (float64, error) {
 	s.calls = append(s.calls, adminRechargeAffiliateAccrual{userID: userID, amount: amount})
 	return s.rebate, s.err
+}
+
+func (s *adminRechargeAffiliateAccruerStub) ReverseInviteRebate(_ context.Context, userID int64, amount float64) (float64, error) {
+	s.reverseCalls = append(s.reverseCalls, adminRechargeAffiliateAccrual{userID: userID, amount: amount})
+	return 0, s.reverseErr
 }
 
 func adminRechargeSettingService(enabled bool) *SettingService {
@@ -260,4 +268,46 @@ func TestAdminService_UpdateUserBalance_AffiliateFailureDoesNotRollbackRecharge(
 	require.Equal(t, 15.0, user.Balance)
 	require.Equal(t, []adminRechargeAffiliateAccrual{{userID: 7, amount: 5}}, affiliate.calls)
 	require.Len(t, redeemRepo.created, 1)
+}
+
+func TestAdminService_UpdateUserBalance_AffiliateReversal(t *testing.T) {
+	skip := WithSkipAffiliateReversal(context.Background())
+	tests := []struct {
+		name      string
+		ctx       context.Context
+		operation string
+		wantCalls []adminRechargeAffiliateAccrual
+	}{
+		{name: "refund reverses by default", ctx: context.Background(), operation: "subtract", wantCalls: []adminRechargeAffiliateAccrual{{userID: 7, amount: 4}}},
+		{name: "refund with reversal skipped", ctx: skip, operation: "subtract"},
+		{name: "deposit", ctx: context.Background(), operation: "add"},
+		{name: "set to a lower balance", ctx: context.Background(), operation: "set"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			affiliate := &adminRechargeAffiliateAccruerStub{}
+			svc := &adminServiceImpl{
+				userRepo:       &balanceUserRepoStub{userRepoStub: &userRepoStub{user: &User{ID: 7, Balance: 10}}},
+				redeemCodeRepo: &balanceRedeemRepoStub{redeemRepoStub: &redeemRepoStub{}},
+				// 返利开关关闭时，已入账的返利仍要随退款扣回。
+				settingService:   adminRechargeSettingService(false),
+				affiliateService: affiliate,
+			}
+			_, err := svc.UpdateUserBalance(tt.ctx, 7, 4, tt.operation, "")
+			require.NoError(t, err)
+			require.Equal(t, tt.wantCalls, affiliate.reverseCalls)
+		})
+	}
+}
+
+func TestAdminService_UpdateUserBalance_RejectedRefundDoesNotReverseRebate(t *testing.T) {
+	affiliate := &adminRechargeAffiliateAccruerStub{}
+	svc := &adminServiceImpl{
+		userRepo:         &balanceUserRepoStub{userRepoStub: &userRepoStub{user: &User{ID: 7, Balance: 3}}},
+		redeemCodeRepo:   &balanceRedeemRepoStub{redeemRepoStub: &redeemRepoStub{}},
+		affiliateService: affiliate,
+	}
+	_, err := svc.UpdateUserBalance(context.Background(), 7, 4, "subtract", "")
+	require.Error(t, err)
+	require.Empty(t, affiliate.reverseCalls)
 }

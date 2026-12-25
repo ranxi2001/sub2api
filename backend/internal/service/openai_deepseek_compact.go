@@ -1,11 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
 )
 
 // buildDeepSeekCompactChatBody rewrites a native remote compaction v2 request
@@ -65,11 +67,10 @@ func compactSummaryTextFromResponses(output []apicompat.ResponsesOutput) string 
 }
 
 // buildDeepSeekCompactResponse replaces a normal Responses output with a single
-// remote-compaction item carrying the summary. DeepSeek has no encrypted
-// reasoning, so the item carries only the visible summary (summary-only
-// compaction is accepted by Codex; encrypted_content stays absent).
+// remote-compaction item. Codex may retain only encrypted_content on replay.
 func buildDeepSeekCompactResponse(resp *apicompat.ResponsesResponse, summary string) *apicompat.ResponsesResponse {
 	out := *resp
+	summary = strings.TrimSpace(summary)
 	out.Status = "completed"
 	out.Output = []apicompat.ResponsesOutput{{
 		Type:   "compaction",
@@ -79,11 +80,75 @@ func buildDeepSeekCompactResponse(resp *apicompat.ResponsesResponse, summary str
 		// when the wire object carries encrypted_content. DeepSeek has no
 		// encrypted reasoning channel, so retain the visible summary as the
 		// opaque compaction payload accepted by the client.
-		EncryptedContent: strings.TrimSpace(summary),
+		EncryptedContent: summary,
 		Summary: []apicompat.ResponsesSummary{{
 			Type: "summary_text",
-			Text: strings.TrimSpace(summary),
+			Text: summary,
 		}},
 	}}
 	return &out
+}
+
+// Only the tagged plaintext emitted by this bridge is usable as a fallback.
+// Never interpret an opaque provider state as conversation text.
+func deepSeekTaggedSummary(payload string) (string, bool) {
+	text, ok := strings.CutPrefix(strings.TrimSpace(payload), "<summary>")
+	if !ok {
+		return "", false
+	}
+	text, ok = strings.CutSuffix(text, "</summary>")
+	if !ok {
+		return "", false
+	}
+	return strings.TrimSpace(text), true
+}
+
+func replayDeepSeekCompaction(body []byte) ([]byte, error) {
+	if !bytes.Contains(body, []byte("compaction")) && !JSONMayEscapePlainASCII(body) {
+		return body, nil
+	}
+	input := parseRawJSONView(body).Get("input")
+	if !input.IsArray() {
+		return body, nil
+	}
+	var edits []jsonSpanEdit
+	var replayErr error
+	input.ForEach(func(index, item gjson.Result) bool {
+		if !isOpenAICompactionType(item.Get("type").Str) {
+			return true
+		}
+		summary := compactSummaryText(item.Get("summary").Value())
+		if text, tagged := deepSeekTaggedSummary(summary); tagged {
+			summary = text
+		} else if summary == "" {
+			summary, _ = deepSeekTaggedSummary(item.Get("encrypted_content").Str)
+		}
+		if summary == "" {
+			replayErr = fmt.Errorf("input[%d]: DeepSeek cannot replay compaction without a readable summary", index.Int())
+			return false
+		}
+		message, err := marshalOpenAIUpstreamJSON(map[string]string{
+			"type": "message", "role": "assistant",
+			"content": "<conversation_summary>\n" + summary + "\n</conversation_summary>",
+		})
+		if err != nil {
+			replayErr = err
+			return false
+		}
+		edit, ok := newJSONSpanEdit(item, string(message))
+		if !ok {
+			replayErr = fmt.Errorf("invalid compaction item at input[%d]", index.Int())
+			return false
+		}
+		edits = append(edits, edit)
+		return true
+	})
+	if replayErr != nil {
+		return nil, replayErr
+	}
+	out, ok := applyJSONSpanEdits(body, edits)
+	if !ok {
+		return nil, fmt.Errorf("invalid compaction history")
+	}
+	return out, nil
 }

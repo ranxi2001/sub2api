@@ -109,9 +109,16 @@ func (s *AffiliateService) agentResellerRepository() (agentResellerRepository, e
 	return repo, nil
 }
 
-func validateAgentRateMultiplier(rate float64) error {
+func validateAgentRateBounds(rate float64) error {
 	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 || rate > AgentRateMultiplierMax {
 		return infraerrors.BadRequest("AGENT_RATE_INVALID", "rate multiplier must be between 0 and 100")
+	}
+	return nil
+}
+
+func validateAgentRateMultiplier(rate float64) error {
+	if err := validateAgentRateBounds(rate); err != nil {
+		return err
 	}
 	if !decimal.NewFromFloat(rate).Equal(decimal.NewFromFloat(rate).Round(6)) {
 		return infraerrors.BadRequest("AGENT_RATE_PRECISION", "rate supports at most six decimal places")

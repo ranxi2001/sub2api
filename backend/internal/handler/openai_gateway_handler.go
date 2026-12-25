@@ -1022,8 +1022,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	historyReservationFloor := 0
 	if h.cfg != nil && !imageIntent && !videoRead && !legacyCompact && !nativeV2 &&
 		h.cfg.Gateway.ResponsesHistoryImages.AppliesToAPIKey(apiKey.ID) && isBareOpenAIResponsesPath(c) &&
-		apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI &&
-		openAICompatibleRequestPlatform(c.Request.Context(), apiKey) == service.PlatformOpenAI &&
+		apiKey.Group != nil && (apiKey.Group.Platform == service.PlatformOpenAI ||
+		(apiKey.Group.Platform == service.PlatformDeepseek && h.cfg.Gateway.ResponsesHistoryImages.EnableDeepSeek)) &&
+		openAICompatibleRequestPlatform(c.Request.Context(), apiKey) == apiKey.Group.Platform &&
 		!compositePoolAttemptPolicyApplies(c, apiKey) {
 		originalBytes := len(body)
 		var proceed bool
@@ -1448,7 +1449,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		certifyGroupExhausted = func() {} // selecting a new account starts a new local-admission boundary
 		// The selection snapshot may have changed since image preflight. Never
 		// switch the frozen body back to the original or send it via passthrough.
-		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite() {
+		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite(requestPlatform) {
 			releaseCompositePoolSelection(selection)
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error",
 				"Request route changed during preparation. Please try again later.", streamStarted)

@@ -83,7 +83,7 @@
           </div>
         </div>
 
-        <div v-if="showRechargeRebate || (detail.aff_quota ?? 0)>0 || (detail.aff_frozen_quota ?? 0)>0" class="card p-6">
+        <div v-if="showRechargeRebate || (detail.aff_quota ?? 0)!==0 || (detail.aff_frozen_quota ?? 0)>0" class="card p-6">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.transfer.title') }}</h3>
@@ -100,7 +100,7 @@
             </button>
           </div>
           <p v-if="detail.aff_quota <= 0" class="mt-3 text-sm text-amber-600 dark:text-amber-400">
-            {{ t('affiliate.transfer.empty') }}
+            {{ detail.aff_quota < 0 ? t('affiliate.transfer.debt', { amount: formatCurrency(-detail.aff_quota) }) : t('affiliate.transfer.empty') }}
           </p>
         </div>
 

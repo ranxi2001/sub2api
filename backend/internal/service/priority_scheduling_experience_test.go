@@ -32,8 +32,8 @@ func TestPriorityComparableCapacityFavorsLowerLatency(t *testing.T) {
 		order := scheduler.buildOpenAISelectionOrder(req, plan)
 		counts[order[0].account.ID]++
 	}
-	require.Greater(t, counts[1], 1200, "lower P90 must matter even when both accounts miss the target: %v", counts)
-	require.Greater(t, counts[2], 300, "a slow but usable peer still gets recovery/overflow opportunities: %v", counts)
+	require.Equal(t, 2000, counts[1], "lower average latency wins within the same band")
+	require.Equal(t, int64(2), plan.selectionOrder[1].account.ID, "retain slower overflow")
 }
 
 func TestPriorityCapacityPrecedesSmallProfitDifference(t *testing.T) {
@@ -50,8 +50,7 @@ func TestPriorityCapacityPrecedesSmallProfitDifference(t *testing.T) {
 		counts[order[0].account.ID]++
 	}
 	require.Zero(t, counts[1], "43%% occupied must not beat idle peers for a small score advantage: %v", counts)
-	require.Greater(t, counts[2], 300)
-	require.Greater(t, counts[3], 300)
+	require.Equal(t, 1000, counts[2])
 }
 
 func TestPriorityColdGatewayBalancesCompatibleProtocols(t *testing.T) {

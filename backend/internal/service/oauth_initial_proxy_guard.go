@@ -5,6 +5,7 @@ import (
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 )
 
 const OAuthInitialProxyRequiredExtraKey = "oauth_initial_proxy_required"
@@ -25,6 +26,10 @@ func (a *Account) RequireInitialProxy() bool {
 
 func (a *Account) ValidateInitialProxy() error {
 	if !a.RequireInitialProxy() {
+		if a != nil && a.Proxy.IsNativeIPv6() && (a.ProxyID == nil || *a.ProxyID != a.Proxy.ID ||
+			!a.Proxy.IsActive() || !nativeipv6.IsReady(a.Proxy.Host)) {
+			return ErrNativeIPv6Unavailable
+		}
 		return nil
 	}
 	if a.ProxyID == nil || a.Proxy == nil || a.Proxy.ID != *a.ProxyID || !IsInitialStaticProxy(a.Proxy, time.Now()) {
@@ -61,6 +66,13 @@ func resolveInitialProxy(ctx context.Context, a *Account, repo ProxyRepository) 
 		return "", ErrOAuthInitialProxyUnavailable
 	}
 	p, err := repo.GetByID(ctx, *a.ProxyID)
+	if !a.RequireInitialProxy() && a.Proxy.IsNativeIPv6() {
+		if err != nil || !p.IsNativeIPv6() || p.ID != *a.ProxyID || p.Host != a.Proxy.Host ||
+			!p.IsActive() || !nativeipv6.IsReady(p.Host) {
+			return "", ErrNativeIPv6Unavailable
+		}
+		return p.URL(), nil
+	}
 	if err != nil || p == nil || p.ID != *a.ProxyID || !IsInitialStaticProxy(p, time.Now()) {
 		return "", ErrOAuthInitialProxyUnavailable
 	}

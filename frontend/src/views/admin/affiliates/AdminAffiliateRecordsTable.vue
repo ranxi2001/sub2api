@@ -85,7 +85,10 @@
             <span v-else class="text-sm text-gray-900 dark:text-white">¥{{ formatAmount(row.pay_amount) }}</span>
           </template>
           <template #cell-rebate_amount="{ row }">
-            <AmountText :value="row.rebate_amount" strong />
+            <div class="flex items-center gap-2">
+              <AmountText :value="row.rebate_amount" strong />
+              <span v-if="row.action === 'reverse'" class="badge badge-warning whitespace-nowrap">{{ t('admin.affiliates.records.refundReversal') }}</span>
+            </div>
           </template>
           <template #cell-action="{ row }">
             <span :class="['badge whitespace-nowrap', row.action === 'withdraw' ? 'badge-warning' : 'badge-primary']">
@@ -147,8 +150,8 @@
           <OverviewStat :label="t('admin.affiliates.overview.rebateRate')" :value="formatPercent(selectedOverview.rebate_rate_percent)" />
           <OverviewStat :label="t('admin.affiliates.overview.invitedCount')" :value="String(selectedOverview.invited_count)" />
           <OverviewStat :label="t('admin.affiliates.overview.rebatedInviteeCount')" :value="String(selectedOverview.rebated_invitee_count)" />
-          <OverviewStat :label="t('admin.affiliates.overview.availableQuota')" :value="'$' + formatAmount(selectedOverview.available_quota)" />
-          <OverviewStat :label="t('admin.affiliates.overview.historyQuota')" :value="'$' + formatAmount(selectedOverview.history_quota)" />
+          <OverviewStat :label="t('admin.affiliates.overview.availableQuota')" :value="formatUsd(selectedOverview.available_quota)" />
+          <OverviewStat :label="t('admin.affiliates.overview.historyQuota')" :value="formatUsd(selectedOverview.history_quota)" />
         </div>
       </div>
     </BaseDialog>
@@ -330,6 +333,11 @@ function formatAmount(value: number | null | undefined): string {
   return Number(value || 0).toFixed(2)
 }
 
+function formatUsd(value: number | null | undefined): string {
+  const amount = formatAmount(value)
+  return amount.startsWith('-') ? `-$${amount.slice(1)}` : `$${amount}`
+}
+
 function formatPercent(value: number | null | undefined): string {
   const rounded = Math.round(Number(value || 0) * 100) / 100
   return `${Number.isInteger(rounded) ? rounded.toString() : rounded.toString()}%`
@@ -384,10 +392,12 @@ const AmountText = defineComponent({
   },
   setup(amountProps) {
     return () => h('span', {
-      class: amountProps.strong
-        ? 'text-sm font-semibold text-emerald-600 dark:text-emerald-400'
-        : 'text-sm text-gray-900 dark:text-white',
-    }, `$${formatAmount(amountProps.value)}`)
+      class: !amountProps.strong
+        ? 'text-sm text-gray-900 dark:text-white'
+        : amountProps.value < 0
+          ? 'text-sm font-semibold text-red-600 dark:text-red-400'
+          : 'text-sm font-semibold text-emerald-600 dark:text-emerald-400',
+    }, formatUsd(amountProps.value))
   },
 })
 

@@ -17,6 +17,14 @@ type initialOAuthProxyReserver interface {
 	ReserveInitialOAuthProxy(context.Context, []int64) (*Proxy, error)
 }
 
+type explicitOAuthProxyKey struct{}
+
+// WithExplicitOAuthProxy carries the administrator's choice through token
+// exchange. A missing lookup must never restore an old session or go direct.
+func WithExplicitOAuthProxy(ctx context.Context, id int64) context.Context {
+	return context.WithValue(ctx, explicitOAuthProxyKey{}, id)
+}
+
 // PrepareInitialOAuthProxy commits a credential-free binding before handlers
 // exchange tokens, discover accounts or change upstream privacy settings.
 func (s *adminServiceImpl) PrepareInitialOAuthProxy(ctx context.Context, platform string) (context.Context, *int64, error) {
@@ -51,6 +59,24 @@ func (s *adminServiceImpl) PrepareInitialOAuthProxy(ctx context.Context, platfor
 // Revalidate just before any accountless OAuth network call. A lookup failure
 // cannot erase the mandatory proxy or reuse an old session's direct route.
 func initialOAuthProxyURL(ctx context.Context, repo ProxyRepository, current string) (string, error) {
+	if id, explicit := ctx.Value(explicitOAuthProxyKey{}).(int64); explicit {
+		if id == 0 {
+			return "", nil
+		}
+		if repo == nil {
+			return "", ErrProxyNotFound
+		}
+		p, err := repo.GetByID(ctx, id)
+		if err != nil || p == nil || p.ID != id {
+			return "", ErrProxyNotFound
+		}
+		if p.IsNativeIPv6() {
+			if err := (&Account{ProxyID: &id, Proxy: p}).ValidateInitialProxy(); err != nil {
+				return "", err
+			}
+		}
+		return p.URL(), nil
+	}
 	route, ok := ctx.Value(initialOAuthProxyContextKey{}).(initialOAuthProxyReservation)
 	if !ok {
 		return current, nil

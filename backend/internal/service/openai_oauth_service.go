@@ -55,7 +55,7 @@ type OpenAIAuthURLResult struct {
 // GenerateAuthURL generates an OpenAI OAuth authorization URL
 func (s *OpenAIOAuthService) GenerateAuthURL(ctx context.Context, proxyID *int64, redirectURI, platform string, oauthClient ...string) (*OpenAIAuthURLResult, error) {
 	var proxyURL string
-	if proxyID != nil {
+	if proxyID != nil && *proxyID != 0 {
 		proxy, err := s.proxyRepo.GetByID(ctx, *proxyID)
 		if err != nil {
 			return nil, infraerrors.Newf(http.StatusBadRequest, "OPENAI_OAUTH_PROXY_NOT_FOUND", "proxy not found: %v", err)
@@ -199,7 +199,7 @@ func (s *OpenAIOAuthService) ExchangeCode(ctx context.Context, input *OpenAIExch
 		if err != nil {
 			return nil, err
 		}
-	} else if input.ProxyID != nil {
+	} else if input.ProxyID != nil && *input.ProxyID != 0 {
 		proxy, err := s.proxyRepo.GetByID(ctx, *input.ProxyID)
 		if err != nil {
 			return nil, infraerrors.Newf(http.StatusBadRequest, "OPENAI_OAUTH_PROXY_NOT_FOUND", "proxy not found: %v", err)
@@ -427,7 +427,7 @@ func (s *OpenAIOAuthService) RefreshAccountToken(ctx context.Context, account *A
 	_, hasRequestRoute := openAIRequestProxyFromContext(ctx, account.ID)
 	if requiredProxy {
 		// The repository verified a persisted binding before refresh/enrichment.
-	} else if account.RequireInitialProxy() {
+	} else if account.RequiresFixedEgress() {
 		var proxyErr error
 		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
 		if proxyErr != nil {

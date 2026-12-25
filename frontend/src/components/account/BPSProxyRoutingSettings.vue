@@ -82,7 +82,7 @@
                     <span class="break-all font-medium">{{ proxy.name }}</span>
                     <span v-if="!available(proxy)" class="text-xs text-amber-600 dark:text-amber-400">{{ t('admin.accounts.openai.bpsProxyUnavailable') }}</span>
                   </span>
-                  <span class="block break-all text-xs text-gray-500 dark:text-gray-400">{{ proxy.protocol }}://{{ proxy.host }}:{{ proxy.port }}</span>
+                  <span class="block break-all text-xs text-gray-500 dark:text-gray-400">{{ formatProxyUrl(proxy) }}</span>
                   <span v-if="testResults[proxy.id]" class="mt-1 block text-xs" aria-live="polite">
                     <span v-if="testResults[proxy.id].success" class="inline-flex flex-wrap gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
                       <span>{{ t('admin.accounts.openai.bpsProxyTestSuccess') }}</span>
@@ -146,6 +146,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, w
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { Proxy, ProxyAccountSummary } from '@/types'
+import { formatProxyUrl } from '@/utils/proxyUrl'
 import Icon from '@/components/icons/Icon.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -184,13 +185,14 @@ const usageQueue: number[] = []
 const usagePending = new Set<number>()
 let usageActive = 0
 let disposed = false
+const groupProxies = computed(() => props.proxies.filter(proxy => proxy.protocol !== 'ipv6'))
 const filteredProxies = computed(() => {
   const query = search.value.trim().toLowerCase()
-  return props.proxies.filter(proxy => [proxy.name, proxy.protocol + '://' + proxy.host + ':' + proxy.port, '#' + proxy.id,
+  return groupProxies.value.filter(proxy => [proxy.name, formatProxyUrl(proxy), '#' + proxy.id,
     ...(usage[proxy.id]?.accounts.flatMap(account => [account.name, '#' + account.id]) ?? [])
   ].some(value => value.toLowerCase().includes(query)))
 })
-const missingProxyIds = computed(() => (props.loading || props.loadError) ? [] : props.proxyIds.filter(id => !props.proxies.some(proxy => proxy.id === id)))
+const missingProxyIds = computed(() => (props.loading || props.loadError) ? [] : props.proxyIds.filter(id => !groupProxies.value.some(proxy => proxy.id === id)))
 function available(proxy: Proxy): boolean {
   return proxy.status === 'active' && (!proxy.expires_at || Date.parse(proxy.expires_at) > Date.now())
 }
@@ -312,10 +314,10 @@ function escape(event: KeyboardEvent): void {
   void nextTick(() => triggerRef.value?.focus())
 }
 watch(() => props.mode, mode => { if (mode !== 'request') close() })
-watch([isOpen, () => props.loading, () => props.loadError, () => props.proxies.map(proxy => proxy.id).join(',')], ([open, loading, loadError], previous) => {
+watch([isOpen, () => props.loading, () => props.loadError, () => groupProxies.value.map(proxy => proxy.id).join(',')], ([open, loading, loadError], previous) => {
   if (!open || loading || loadError || props.mode !== 'request') return
   runUsageQueue()
-  for (const proxy of props.proxies) {
+  for (const proxy of groupProxies.value) {
     if (!previous?.[0] || !usage[proxy.id]) loadAccounts(proxy.id)
   }
 })

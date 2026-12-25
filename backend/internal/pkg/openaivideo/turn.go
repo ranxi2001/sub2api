@@ -26,6 +26,7 @@ type (
 type FrameModeratorFunc func(ctx context.Context, frames []string) error
 
 type stagedFile struct {
+	noAudio  bool
 	id       string
 	filename string
 	data     []byte
@@ -333,6 +334,8 @@ func Run(ctx context.Context, body []byte, v Viewer, infer func([]byte, *Turn) (
 	tool := readerToolDefinition
 	if withAudio {
 		tool = strings.Replace(tool, "frames only.", "frames and the original audio. Use at most 30 seconds per call.", 1)
+	} else if audioMissing(ctx) {
+		tool = strings.Replace(tool, "frames only.", "frames only. This video has no audio track.", 1)
 	}
 	workingLease := WorkingLeaseFromContext(ctx)
 	docEstimate := int64(len(body)) + int64(len(tool)) + 512

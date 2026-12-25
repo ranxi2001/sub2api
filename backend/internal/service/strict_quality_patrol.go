@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -144,7 +145,12 @@ func (s *ScheduledTestService) GetStrictQualityPatrol(ctx context.Context) (*Str
 	if _, observer := ObserverGroupIDs(ctx); observer {
 		return nil, ErrObserverScope
 	}
-	return s.loadStrictQualityPatrol(ctx)
+	cfg, err := s.loadStrictQualityPatrol(ctx)
+	if errors.Is(err, ErrSettingNotFound) {
+		defaults := DefaultStrictQualityPatrolConfig()
+		return &defaults, nil
+	}
+	return cfg, err
 }
 
 // UpdateStrictQualityPatrol validates and saves the configuration, then
@@ -250,6 +256,10 @@ func (s *ScheduledTestService) SyncStrictQualityPatrol(ctx context.Context) erro
 		return nil
 	}
 	cfg, err := s.loadStrictQualityPatrol(ctx)
+	if errors.Is(err, ErrSettingNotFound) {
+		// Only an explicit configuration should retire existing patrol plans.
+		return nil
+	}
 	if err != nil {
 		return err
 	}

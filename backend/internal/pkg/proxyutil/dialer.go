@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"golang.org/x/net/proxy"
 )
 
@@ -45,6 +46,7 @@ var socks5ForwardDialer = &net.Dialer{
 //   - http/https: 设置 transport.Proxy
 //   - socks5: 设置 transport.DialContext（客户端本地解析 DNS）
 //   - socks5h: 设置 transport.DialContext（代理端远程解析 DNS，推荐）
+//   - ipv6: 设置 transport.DialContext（从本机固定 IPv6 地址直接出网）
 //
 // 参数：
 //   - transport: 需要配置的 http.Transport
@@ -78,6 +80,16 @@ func ConfigureTransportProxy(transport *http.Transport, proxyURL *url.URL) error
 				return dialer.Dial(network, addr)
 			}
 		}
+		return nil
+
+	case nativeipv6.Scheme:
+		dial, err := nativeipv6.Dialer(proxyURL)
+		if err != nil {
+			return err
+		}
+		transport.Proxy = nil
+		transport.DialTLSContext = nil
+		transport.DialContext = dial
 		return nil
 
 	default:

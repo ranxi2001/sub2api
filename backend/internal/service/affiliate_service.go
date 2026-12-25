@@ -102,7 +102,10 @@ type AffiliateRepository interface {
 	EnsureUserAffiliate(ctx context.Context, userID int64) (*AffiliateSummary, error)
 	GetAffiliateByCode(ctx context.Context, code string) (*AffiliateSummary, error)
 	BindInviter(ctx context.Context, userID, inviterID int64) (bool, error)
-	AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error)
+	// AccrueQuota 入账一笔返利；baseAmount 是产生该返利的充值金额，供退款时按比例扣回。
+	AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount, baseAmount float64, freezeHours int, sourceOrderID *int64) (bool, error)
+	// ReverseAccruals 按 plan 扣回邀请人从该用户获得的返利，返回扣回总额；没有邀请人或返利时返回 0。
+	ReverseAccruals(ctx context.Context, inviteeUserID int64, sourceOrderID *int64, plan AffiliateReversalPlanner) (float64, error)
 	GetAccruedRebateFromInvitee(ctx context.Context, inviterID, inviteeUserID int64) (float64, error)
 	ThawFrozenQuota(ctx context.Context, userID int64) (float64, error)
 	TransferQuotaToBalance(ctx context.Context, userID int64) (float64, float64, error)
@@ -161,7 +164,8 @@ type AffiliateInviteRecord struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
-// AffiliateRebateRecord 是一笔返利入账流水。非订单来源（兑换码、管理员充值）
+// AffiliateRebateRecord 是一笔返利流水：Action 为 accrue（入账）或 reverse
+// （退款扣回，RebateAmount 为负数）。非订单来源（兑换码、管理员充值）
 // 的流水没有订单信息，OrderID/OrderAmount/PayAmount 为 nil；被邀请人账号被删除时
 // InviteeID 为 nil。
 type AffiliateRebateRecord struct {
@@ -175,6 +179,7 @@ type AffiliateRebateRecord struct {
 	InviteeUsername string    `json:"invitee_username"`
 	OrderAmount     *float64  `json:"order_amount"`
 	PayAmount       *float64  `json:"pay_amount"`
+	Action          string    `json:"action"`
 	RebateAmount    float64   `json:"rebate_amount"`
 	PaymentType     string    `json:"payment_type"`
 	OrderStatus     string    `json:"order_status"`
@@ -416,7 +421,7 @@ func (s *AffiliateService) AccrueInviteRebateForOrder(ctx context.Context, invit
 		freezeHours = s.settingService.GetAffiliateRebateFreezeHours(ctx)
 	}
 
-	applied, err := s.repo.AccrueQuota(ctx, *inviteeSummary.InviterID, inviteeUserID, rebate, freezeHours, sourceOrderID)
+	applied, err := s.repo.AccrueQuota(ctx, *inviteeSummary.InviterID, inviteeUserID, rebate, baseRechargeAmount, freezeHours, sourceOrderID)
 	if err != nil {
 		return 0, err
 	}

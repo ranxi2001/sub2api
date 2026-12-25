@@ -94,7 +94,8 @@ func (b *accountErrorResponseBody) observe() {
 	b.once.Do(func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if b.ctx.Err() == nil && b.complete && !b.oversized && service.IsUpstreamContextRejection(b.status, b.prefix) {
+		if b.ctx.Err() == nil && b.complete && !b.oversized &&
+			(service.IsUpstreamContextRejection(b.status, b.prefix) || service.IsUpstreamParameterRejection(b.status, b.prefix)) {
 			return
 		}
 		b.store.Record(b.account, b.status, b.received)

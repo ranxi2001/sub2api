@@ -26,6 +26,7 @@ enableAutoUnmount(afterEach)
 
 const {
   createAccountMock,
+  ipv6,
   generateAuthUrlMock,
   exchangeCodeMock,
   refreshOpenAITokenMock,
@@ -39,6 +40,7 @@ const {
   authIsSimpleMode,
 } = vi.hoisted(() => ({
   createAccountMock: vi.fn(),
+  ipv6: { admin: false, observer: false, status: vi.fn(), allocate: vi.fn(), generate: vi.fn(), exchange: vi.fn() },
   generateAuthUrlMock: vi.fn(),
   exchangeCodeMock: vi.fn(),
   refreshOpenAITokenMock: vi.fn(),
@@ -62,6 +64,8 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
+    get isAdmin() { return ipv6.admin },
+    get isObserver() { return ipv6.observer },
     get isSimpleMode() {
       return authIsSimpleMode.value
     },
@@ -71,6 +75,8 @@ vi.mock('@/stores/auth', () => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     proxies: {
+      getNativeIpv6Status: ipv6.status,
+      allocateNativeIpv6: ipv6.allocate,
       getProxyAccounts: vi.fn().mockResolvedValue([]),
       testProxy: vi.fn().mockResolvedValue({ success: true, message: 'Connected', latency_ms: 12 }),
     },
@@ -87,7 +93,11 @@ vi.mock('@/api/admin', () => ({
       importCodexSession: importCodexSessionMock,
       createOpenAICodexPAT: createOpenAICodexPATMock,
     },
+    gemini: { generateAuthUrl: ipv6.generate, exchangeCode: ipv6.exchange, getCapabilities: vi.fn().mockResolvedValue({}) },
+    grok: { generateAuthUrl: ipv6.generate, exchangeCode: ipv6.exchange },
     antigravity: {
+      generateAuthUrl: ipv6.generate,
+      exchangeCode: ipv6.exchange,
       refreshAntigravityToken: vi.fn().mockResolvedValue({ access_token: 'test-access-token' }),
     },
     settings: {
@@ -211,7 +221,7 @@ function mountModal(groups: any[] = [], realDialog = false, proxies: any[] = [],
         Select: true,
         Icon: true,
         PlatformIcon: true,
-        ProxySelector: true,
+        ProxySelector: !ipv6.admin,
         ProxyAdBanner: true,
         GroupSelector: realGatewayControls ? false : GroupSelectorStub,
         ModelWhitelistSelector: realGatewayControls ? false : ModelWhitelistSelectorStub,
@@ -283,6 +293,220 @@ function expectWSAcceleration(extra: unknown, enabled: boolean) {
     expect(extra).not.toHaveProperty('openai_oauth_ws_sse_acceleration')
   }
 }
+
+describe('CreateAccountModal native IPv6', () => {
+  const status = { configured: true, available: true, auto_assign: true }
+  const exit = { id: 61, name: 'Exit', protocol: 'ipv6', host: '2001:db8::61', port: 0, status: 'active' }
+  beforeEach(() => {
+    ipv6.admin = true
+    ipv6.status.mockReset().mockResolvedValue(status)
+    ipv6.allocate.mockReset().mockResolvedValue(exit)
+    const login = { auth_url: '/authorize', session_id: 'fixture', state: 'fixture' }
+    ipv6.generate.mockReset().mockResolvedValue(login)
+    ipv6.exchange.mockReset().mockResolvedValue({})
+    generateAuthUrlMock.mockReset().mockResolvedValue(login)
+    exchangeCodeMock.mockReset().mockResolvedValue({})
+    createAccountMock.mockReset().mockResolvedValue({ id: 7 })
+    probeUpstreamBillingMock.mockReset().mockResolvedValue({})
+  })
+  afterEach(() => { ipv6.admin = false; ipv6.observer = false })
+
+  async function next(wrapper: ReturnType<typeof mountModal>) {
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Fixture')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    return wrapper.getComponent(OAuthAuthorizationFlowStub)
+  }
+
+  it.each([
+    { configured: false, available: false, auto_assign: false },
+    { configured: true, available: true, auto_assign: false }
+  ])('keeps the original null payload and label when automatic assignment is off (%j)', async config => {
+    ipv6.status.mockResolvedValue(config)
+    const wrapper = await submitApiKeyAccount('anthropic')
+    expect(wrapper.get('.select-trigger').text()).toBe('admin.accounts.noProxy')
+    await wrapper.get('.select-trigger').trigger('click')
+    expect(wrapper.find('[data-testid="proxy-direct"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="allocate-ipv6"]').exists()).toBe(config.configured)
+    expect(createAccountMock.mock.calls[0][0]).toHaveProperty('proxy_id', null)
+    expect(ipv6.allocate).not.toHaveBeenCalled()
+  })
+
+  it('omits the unselected proxy for an API key, even when the same platform has an OAuth pool', async () => {
+    ipv6.status.mockResolvedValue({ ...status, static_pool_platform: 'openai' })
+    const wrapper = await submitApiKeyAccount('openai')
+    expect(wrapper.get('.select-trigger').text()).toBe('admin.accounts.autoAssignIpv6')
+    expect(createAccountMock.mock.calls[0][0]).not.toHaveProperty('proxy_id')
+    expect(ipv6.allocate).not.toHaveBeenCalled()
+  })
+
+  it.each(['Anthropic', 'OpenAI', 'Gemini', 'Antigravity', 'Grok'])(
+    'allocates once before %s authorization and uses that exit for exchange and creation', async platform => {
+      const wrapper = mountModal()
+      await selectButtonByText(wrapper, platform)
+      expect(wrapper.get('.select-trigger').text()).toBe('admin.accounts.autoAssignIpv6')
+      const flow = await next(wrapper)
+      const common = platform === 'OpenAI' || platform === 'Anthropic'
+      const generate = common ? generateAuthUrlMock : ipv6.generate
+      const exchange = common ? exchangeCodeMock : ipv6.exchange
+      let finish!: (proxy: typeof exit) => void
+      ipv6.allocate.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      flow.vm.$emit('generate-url')
+      flow.vm.$emit('generate-url')
+      await flushPromises()
+      expect(ipv6.allocate).toHaveBeenCalledOnce()
+      expect(generate).not.toHaveBeenCalled()
+      finish(exit)
+      await flushPromises()
+      expect(generate).toHaveBeenCalledOnce()
+      expect(generate.mock.lastCall?.at(-1)).toMatchObject({ proxy_id: 61 })
+      flow.vm.$emit('generate-url')
+      await flushPromises()
+      expect(ipv6.allocate).toHaveBeenCalledOnce()
+      expect(generate.mock.lastCall?.at(-1)).toMatchObject({ proxy_id: 61 })
+      flow.vm.authCode = 'fixture'
+      flow.vm.oauthState = 'fixture'
+      await flushPromises()
+      await selectButtonByText(wrapper, 'admin.accounts.oauth.completeAuth')
+      expect(exchange.mock.lastCall?.at(-1)).toMatchObject({ proxy_id: 61 })
+      expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ proxy_id: 61 }))
+    })
+
+  it('keeps direct explicit through OAuth and submits zero on creation', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await wrapper.get('.select-trigger').trigger('click')
+    await wrapper.get('[data-testid="proxy-direct"]').trigger('click')
+    expect(wrapper.get('.select-trigger').text()).toBe('admin.accounts.directConnection')
+    const flow = await next(wrapper)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    expect(generateAuthUrlMock).toHaveBeenCalledOnce()
+    expect(ipv6.allocate).not.toHaveBeenCalled()
+    flow.vm.authCode = 'fixture'
+    flow.vm.oauthState = 'fixture'
+    await flushPromises()
+    await selectButtonByText(wrapper, 'admin.accounts.oauth.completeAuth')
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ proxy_id: 0 }))
+  })
+
+  it('shows a concurrent IPv6 binding conflict after authorization without retrying direct', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    const flow = await next(wrapper)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    createAccountMock.mockRejectedValueOnce({ status: 409, message: '该地址已分配给其他账号' })
+    flow.vm.authCode = 'fixture'
+    flow.vm.oauthState = 'fixture'
+    await flushPromises()
+    await selectButtonByText(wrapper, 'admin.accounts.oauth.completeAuth')
+    expect(flow.props('error')).toBe('该地址已分配给其他账号')
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock.mock.lastCall?.[0]).toMatchObject({ proxy_id: 61 })
+  })
+
+  it('keeps the allocated exit on returning to the first step and lets a later account pick it after closing', async () => {
+    const wrapper = mountModal()
+    const flow = await next(wrapper)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    await selectButtonByText(wrapper, 'common.back')
+    expect(wrapper.get('.select-trigger').text()).toContain('ipv6://[2001:db8::61]')
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true, proxies: [exit] })
+    await flushPromises()
+    await wrapper.get('.select-trigger').trigger('click')
+    await wrapper.findAll('.select-option').at(-1)!.trigger('click')
+    expect(wrapper.get('.select-trigger').text()).toContain('ipv6://[2001:db8::61]')
+    expect(ipv6.allocate).toHaveBeenCalledOnce()
+    expect(createAccountMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves the matching OAuth static pool in charge unless an exit is explicitly selected', async () => {
+    ipv6.status.mockResolvedValue({ ...status, static_pool_platform: 'openai' })
+    const wrapper = mountModal([], false, [exit])
+    await flushPromises()
+    expect(wrapper.get('.select-trigger').text()).toBe('admin.accounts.autoAssignIpv6')
+    await selectButtonByText(wrapper, 'OpenAI')
+    expect(wrapper.get('.select-trigger').text()).toBe('admin.accounts.noProxy')
+    const flow = await next(wrapper)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    expect(generateAuthUrlMock.mock.lastCall?.[1]).toEqual({})
+    await selectButtonByText(wrapper, 'common.back')
+    await wrapper.get('.select-trigger').trigger('click')
+    await wrapper.findAll('.select-option').at(-1)!.trigger('click')
+    const second = await next(wrapper)
+    second.vm.$emit('generate-url')
+    await flushPromises()
+    expect(generateAuthUrlMock.mock.lastCall?.[1]).toEqual({ proxy_id: 61 })
+    expect(ipv6.allocate).not.toHaveBeenCalled()
+  })
+
+  it('does not allocate in OpenAI request routing mode', async () => {
+    const wrapper = mountModal([], false, [{ id: 21, protocol: 'http', name: 'Shared', status: 'active' }])
+    await selectButtonByText(wrapper, 'OpenAI')
+    await wrapper.get('[data-testid="openai-proxy-mode-request"]').setValue()
+    await wrapper.get('[data-testid="bps-proxy-trigger"]').trigger('click')
+    await wrapper.get('[data-testid="bps-proxy-21"]').setValue(true)
+    const flow = await next(wrapper)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    expect(generateAuthUrlMock.mock.lastCall?.[1]).toEqual({ proxy_mode: 'request', proxy_ids: [21] })
+    expect(ipv6.allocate).not.toHaveBeenCalled()
+  })
+
+  it.each(['status', 'allocation', 'unavailable'])('stops before login when IPv6 fails at %s', async phase => {
+    const message = '出口暂时不可用'
+    if (phase === 'status') ipv6.status.mockRejectedValue({ message })
+    if (phase === 'allocation') ipv6.allocate.mockRejectedValue({ message })
+    if (phase === 'unavailable') ipv6.status.mockResolvedValue({ ...status, available: false, error: message })
+    const wrapper = mountModal()
+    const flow = await next(wrapper)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    expect(flow.props('error')).toBe(message)
+    expect(generateAuthUrlMock).not.toHaveBeenCalled()
+    expect(createAccountMock).not.toHaveBeenCalled()
+  })
+
+  it('waits for the status read and ignores an allocation completed after closing', async () => {
+    let ready!: (value: typeof status) => void
+    let finish!: (proxy: typeof exit) => void
+    ipv6.status.mockReturnValueOnce(new Promise(resolve => { ready = resolve }))
+    ipv6.allocate.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountModal()
+    const flow = await next(wrapper)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    expect(generateAuthUrlMock).not.toHaveBeenCalled()
+    ready(status)
+    await flushPromises()
+    expect(ipv6.allocate).toHaveBeenCalledOnce()
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true, proxies: [exit] })
+    finish(exit)
+    await flushPromises()
+    expect(generateAuthUrlMock).not.toHaveBeenCalled()
+    expect(wrapper.get('.select-trigger').text()).toBe('admin.accounts.autoAssignIpv6')
+    await wrapper.get('.select-trigger').trigger('click')
+    expect(wrapper.text()).toContain('ipv6://[2001:db8::61]')
+  })
+
+  it('does not read the IPv6 configuration or allocate as an observer', async () => {
+    ipv6.admin = false
+    ipv6.observer = true
+    const wrapper = mountModal()
+    expect(wrapper.findComponent({ name: 'ProxySelector' }).exists()).toBe(false)
+    const flow = await next(wrapper)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    expect(ipv6.status).not.toHaveBeenCalled()
+    expect(ipv6.allocate).not.toHaveBeenCalled()
+    expect(generateAuthUrlMock).toHaveBeenCalledOnce()
+  })
+})
 
 describe('CreateAccountModal media entry', () => {
   beforeEach(() => {
@@ -1536,7 +1760,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   it.each(['pat', 'agent_identity'])('video_read ignores direct OAuth settings on %s import', async (method) => {
     const wrapper = await prepareWSAcceleration(0)
     await wrapper.getComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
-    await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
+    await wrapper.getComponent('[data-testid="create-codex-video-read-audio"]').vm.$emit('update:modelValue', 'auto')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     if (method === 'agent_identity') {
       const flow = wrapper.getComponent(OAuthAuthorizationFlowStub)
@@ -1568,13 +1792,13 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(wrapper.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(true)
 
     await wrapper.getComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
-    await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
+    await wrapper.getComponent('[data-testid="create-codex-video-read-audio"]').vm.$emit('update:modelValue', 'auto')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex Video OAuth')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
     await flushPromises()
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_bridge).toBe(true)
-    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_audio).toBe(true)
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_audio).toBe('auto')
     wrapper.unmount()
 
     // OpenAI API Key defaults to disabled (omits codex_video_read_bridge) and supports explicit opt-in.

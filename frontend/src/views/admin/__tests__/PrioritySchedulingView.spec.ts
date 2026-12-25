@@ -5,6 +5,39 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 describe('priority scheduling shares account performance', () => {
+  it('uses the matching live snapshot, sorts by score and explains ties, priors and load', async () => {
+    const latest = analysis({ model: 'another-model', group_id: 17, minutes: 60 }).snapshot
+    latest.selection_policy = 'capacity_first'
+    Object.assign(latest.candidates[1]!, { score: 95, load_percent: 37, reasons: ['prior_pool_median'], tier: 'insufficient', priority_tie_breaker: true, economics_source: 'rate' })
+    latest.candidates[2]!.latency_recovery = true
+    overrideGet(url => {
+      if (url.endsWith('/config')) return { data: { ...config, models: [] } }
+      if (url.endsWith('/snapshot')) return { data: { snapshot: latest } }
+    })
+    render(); await flushPromises()
+    const matrix = wrapper!.get('[data-testid="group-matrix"]')
+    expect(matrix.get('[data-reading-account]').text()).toContain('Fixture 2')
+    expect(matrix.text()).toContain('37%')
+    expect(matrix.text()).toContain('priorityScheduling.economics.rate')
+    expect(matrix.text()).toContain('priorityScheduling.reasons.prior_pool_median')
+    expect(matrix.text()).toContain('priorityScheduling.dashboard.tie')
+    expect(matrix.get('[data-tier]').attributes('data-tier')).toBe('cold')
+    expect(matrix.find('[data-tier="recovery"]').exists()).toBe(true)
+  })
+
+  it('saves group selections without replacing custom weights and loads latency on demand', async () => {
+    render(); await flushPromises()
+    await wrapper!.get('[data-testid="groups"] input[value="11"]').setValue(true)
+    await wrapper!.get('[data-testid="mode-cost"]').trigger('click')
+    expect(apiClient.put).not.toHaveBeenCalled()
+    await wrapper!.get('form').trigger('submit'); await flushPromises()
+    expect(apiClient.put).toHaveBeenCalledWith('/admin/priority-scheduling/config', expect.objectContaining({ group_ids: [17,11], mode: 'cost', quality_weight: 30 }))
+    expect(wrapper!.findAll('[data-testid="group-matrix"]')).toHaveLength(2)
+    await wrapper!.get('[data-testid="refresh-latency"]').trigger('click'); await flushPromises()
+    expect(wrapper!.get('[data-testid="latency-panel"]').text()).toContain('priorityScheduling.latencyPanel.empty')
+    expect(wrapper!.findAllComponents(NewFeatureBadge).some(badge => badge.props('noticeId') === 'priority-scheduling-dashboard-20261225')).toBe(true)
+  })
+
   it('renders the existing component and the exact evidence used by the server score', async () => {
     render(); await flushPromises()
     const cells=wrapper!.findAllComponents(AccountPerformanceCell)
@@ -18,7 +51,8 @@ describe('priority scheduling shares account performance', () => {
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('0.5%')
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('accountPerformance.localSample')
     expect(wrapper!.get('[data-testid="candidate-table"]').text()).toContain('75.0')
-    expect(wrapper!.find('[data-testid="latency-panel"]').exists()).toBe(false)
+    expect(wrapper!.find('[data-testid="latency-panel"]').exists()).toBe(true)
+    expect(wrapper!.get('[data-testid="score-bar"]').findAll('span')).toHaveLength(4)
     expect(apiClient.put).not.toHaveBeenCalled(); expect(apiClient.post).not.toHaveBeenCalled()
   })
 
@@ -102,8 +136,8 @@ describe('priority cache weight', () => {
     render(); await flushPromises()
     const weight = wrapper!.get<HTMLInputElement>('[data-testid="cache-weight"]')
     expect(weight.element.value).toBe('0')
-    for (const mode of ['balanced', 'experience', 'profit', 'custom']) {
-      await wrapper!.get('[data-testid="mode"]').setValue(mode)
+    for (const mode of ['balanced', 'quality', 'cost', 'custom']) {
+      await wrapper!.get(`[data-testid="mode-${mode}"]`).trigger('click')
       await weight.setValue('25.5')
       await wrapper!.get('form').trigger('submit')
       await flushPromises()

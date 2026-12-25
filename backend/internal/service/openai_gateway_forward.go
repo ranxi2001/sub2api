@@ -59,7 +59,7 @@ func accountUsesPrismBrowser(account *Account, cfg *config.Config) bool {
 }
 
 func accountHasPrismBrowser(account *Account) bool {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return false
 	}
 	if account == nil || account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth || account.IsShadow() {
@@ -486,6 +486,16 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	body, err = normalizeOpenAIResponsesNamespaces(c, account, body, wsDecision.Transport, passthroughEnabled, compactPath)
 	if err != nil {
 		return nil, err
+	}
+
+	// Both native Responses and the Chat bridge must see the same history,
+	// including when the next request is itself another compaction.
+	if !passthroughEnabled && !compactPath && (isDeepSeekResponsesUpstream(account, modelForBPS) ||
+		(account.IsDeepseek() && account.GetAPIProtocol() == APIProtocolChatCompletions)) {
+		body, err = replayDeepSeekCompaction(body)
+		if err != nil {
+			return nil, rejectGatewayRequest(c, writeResponsesError, err.Error(), err)
+		}
 	}
 
 	nativeCNResponses := account.UsesNativeCNResponses()
