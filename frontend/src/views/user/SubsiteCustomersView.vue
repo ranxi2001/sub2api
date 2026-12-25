@@ -78,6 +78,7 @@
       </div>
       <EmptyState v-else :title="t('companySites.noEntries')" />
     </section>
+    <CommissionPanel v-if="page.site" :site="page.site" @changed="refresh" />
   </SubsitePage>
 </template>
 
@@ -86,6 +87,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
+import CommissionPanel from '@/components/user/subsite/CommissionPanel.vue'
 import SubsitePage from '@/components/user/subsite/SubsitePage.vue'
 import { useSubsitePage } from '@/components/user/subsite/useSubsitePage'
 import { subsitesAPI, type SubsiteCustomer, type SubsiteLedger } from '@/api/subsites'
