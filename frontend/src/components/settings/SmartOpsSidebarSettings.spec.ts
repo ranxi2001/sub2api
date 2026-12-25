@@ -40,7 +40,7 @@ describe('smart operations sidebar settings', () => {
       expect(wrapper.find(`#smart-ops-sidebar-${former}`).exists()).toBe(false)
     }
     const channelConfig = wrapper.get('#smart-ops-sidebar-channel-config')
-    expect(channelConfig.attributes('aria-label')).toBe('渠道配置')
+    expect(channelConfig.attributes('aria-label')).toBe('渠道管理')
     expect(channelConfig.attributes('aria-checked')).toBe('true')
     await channelConfig.trigger('click')
     expect(wrapper.vm.hidden).toContain('/admin/channel-config')

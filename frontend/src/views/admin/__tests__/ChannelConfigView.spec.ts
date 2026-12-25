@@ -3,7 +3,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { describe, it, expect, vi } from 'vitest'
 import ChannelConfig from '../ChannelConfigView.vue'
 import { profitScopeFromQuery } from '../channelConfigScope'
-vi.mock('vue-i18n',()=>({useI18n:()=>({t:(key:string)=>key})}))
+vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/stores/auth',()=>({useAuthStore:()=>({user:{id:1}})}))
 vi.mock('@/components/layout/AppLayout.vue',()=>({default:{template:'<main><slot /></main>'}}))
 vi.mock('@/components/admin/operations/SmartOpsNav.vue',()=>({default:{template:'<nav />'}}))
