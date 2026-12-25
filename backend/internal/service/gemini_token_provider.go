@@ -117,7 +117,7 @@ func (p *GeminiTokenProvider) GetAccessToken(ctx context.Context, account *Accou
 		}
 
 		var proxyURL string
-		if account.RequireInitialProxy() {
+		if account.RequiresFixedEgress() {
 			var proxyErr error
 			proxyURL, proxyErr = resolveInitialProxy(ctx, account, p.geminiOAuthService.proxyRepo)
 			if proxyErr != nil {

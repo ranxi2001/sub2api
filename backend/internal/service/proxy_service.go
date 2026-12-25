@@ -72,6 +72,9 @@ func NewProxyService(proxyRepo ProxyRepository) *ProxyService {
 
 // Create 创建代理
 func (s *ProxyService) Create(ctx context.Context, req CreateProxyRequest) (*Proxy, error) {
+	if req.Protocol == "ipv6" {
+		return nil, ErrNativeIPv6Managed
+	}
 	// 创建代理
 	proxy := &Proxy{
 		Name:     req.Name,
@@ -124,6 +127,10 @@ func (s *ProxyService) Update(ctx context.Context, id int64, req UpdateProxyRequ
 		return nil, fmt.Errorf("get proxy: %w", err)
 	}
 
+	if (req.Protocol != nil && *req.Protocol == "ipv6") || (proxy.IsNativeIPv6() &&
+		(req.Protocol != nil || req.Host != nil || req.Port != nil || req.Username != nil || req.Password != nil)) {
+		return nil, ErrNativeIPv6Managed
+	}
 	// 更新字段
 	if req.Name != nil {
 		proxy.Name = *req.Name

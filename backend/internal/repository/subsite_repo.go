@@ -15,11 +15,16 @@ type subsiteRepository struct{ db *sql.DB }
 
 func NewSubsiteRepository(db *sql.DB) service.SubsiteRepository { return &subsiteRepository{db: db} }
 
-const subsiteColumns = "s.id,s.owner_user_id,s.status,s.site_name,s.site_subtitle,s.logo_url,s.contact_url,s.footer_text,s.created_at,(s.admin_password_hash <> ''),s.opening_fee_amount,s.opening_fee_status"
+const subsiteMarkup = `COALESCE((to_jsonb(s)->>'markup_rate')::double precision,0)`
+const subsiteDistributable = `COALESCE((to_jsonb(g)->>'subsite_distributable')::boolean,true)`
+const subsitePricingColumns = `g.rate_multiplier,` + subsiteDistributable + `,
+ (to_jsonb(g)->>'subsite_min_rate_multiplier')::double precision,
+ (to_jsonb(sg)->>'markup_override')::double precision,COALESCE(sg.sell_multiplier,0)`
+const subsiteColumns = "s.id,s.owner_user_id,s.status,s.site_name,s.site_subtitle,s.logo_url,s.contact_url,s.footer_text,s.created_at,(s.admin_password_hash <> ''),s.opening_fee_amount,s.opening_fee_status," + subsiteMarkup
 
 func scanSubsite(row interface{ Scan(...any) error }) (*service.Subsite, error) {
 	s := &service.Subsite{}
-	err := row.Scan(&s.ID, &s.OwnerUserID, &s.Status, &s.SiteName, &s.SiteSubtitle, &s.LogoURL, &s.ContactURL, &s.FooterText, &s.CreatedAt, &s.AdminPasswordSet, &s.OpeningFeeAmount, &s.OpeningFeeStatus)
+	err := row.Scan(&s.ID, &s.OwnerUserID, &s.Status, &s.SiteName, &s.SiteSubtitle, &s.LogoURL, &s.ContactURL, &s.FooterText, &s.CreatedAt, &s.AdminPasswordSet, &s.OpeningFeeAmount, &s.OpeningFeeStatus, &s.MarkupRate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, service.ErrSubsiteForbidden
 	}
@@ -294,7 +299,7 @@ func (r *subsiteRepository) AdminGroups(ctx context.Context, id int64) ([]servic
 }
 
 func (r *subsiteRepository) Groups(ctx context.Context, id int64) ([]service.SubsiteGroup, error) {
-	rows, err := r.db.QueryContext(ctx, subsiteGroupsQuery, id)
+	rows, err := r.db.QueryContext(ctx, `SELECT g.id,g.name,sg.enabled,sg.display_name,`+subsitePricingColumns+` FROM subsite_groups sg JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL WHERE sg.subsite_id=$1 ORDER BY g.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -302,9 +307,13 @@ func (r *subsiteRepository) Groups(ctx context.Context, id int64) ([]service.Sub
 	out := []service.SubsiteGroup{}
 	for rows.Next() {
 		var g service.SubsiteGroup
-		if err = rows.Scan(&g.GroupID, &g.GroupName, &g.Enabled, &g.DisplayName, &g.PurchaseMultiplier, &g.SellMultiplier); err != nil {
+		var group service.Group
+		if err = rows.Scan(&g.GroupID, &g.GroupName, &g.Enabled, &g.DisplayName, &group.RateMultiplier, &group.SubsiteDistributable, &group.SubsiteMinRateMultiplier, &g.MarkupOverride, &g.SellMultiplier); err != nil {
 			return nil, err
 		}
+		group.ID = g.GroupID
+		g.PricingGroup = &group
+		g.PurchaseMultiplier = service.ComputeSubsiteFloorRate(group.RateMultiplier, group.SubsiteMinRateMultiplier)
 		out = append(out, g)
 	}
 	return out, rows.Err()
@@ -342,9 +351,43 @@ func (r *subsiteRepository) SetGroup(ctx context.Context, id, user int64, admin 
 	if admin {
 		return service.ErrSubsiteForbidden
 	}
-	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,updated_at=now() FROM subsites s WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active' AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier)
+	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,markup_override=$7,updated_at=now()
+ FROM subsites s,groups g WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active'
+ AND g.id=sg.group_id AND g.deleted_at IS NULL AND `+subsiteDistributable+` AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier, g.MarkupOverride)
 	return subsiteAffected(res, err)
 }
+
+func (r *subsiteRepository) SetMarkupRate(ctx context.Context, subsiteID, ownerID int64, rate float64) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE subsites SET markup_rate=$3,updated_at=now()
+		WHERE id=$1 AND owner_user_id=$2 AND status='active'`, subsiteID, ownerID, rate)
+	return subsiteAffected(res, err)
+}
+
+func (r *subsiteRepository) GetUserGroupRate(ctx context.Context, subsiteID, userID, groupID int64) (*float64, error) {
+	var rate float64
+	err := r.db.QueryRowContext(ctx, `SELECT rate_multiplier FROM subsite_user_group_rates
+		WHERE subsite_id=$1 AND user_id=$2 AND group_id=$3`, subsiteID, userID, groupID).Scan(&rate)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &rate, nil
+}
+
+func (r *subsiteRepository) SetUserGroupRate(ctx context.Context, subsiteID, userID, groupID int64, rate *float64) error {
+	if rate == nil {
+		_, err := r.db.ExecContext(ctx, `DELETE FROM subsite_user_group_rates
+			WHERE subsite_id=$1 AND user_id=$2 AND group_id=$3`, subsiteID, userID, groupID)
+		return err
+	}
+	res, err := r.db.ExecContext(ctx, `INSERT INTO subsite_user_group_rates(subsite_id,user_id,group_id,rate_multiplier)
+		SELECT subsite_id,id,$3,$4 FROM users WHERE subsite_id=$1 AND id=$2 AND deleted_at IS NULL
+		ON CONFLICT(subsite_id,user_id,group_id) DO UPDATE SET rate_multiplier=excluded.rate_multiplier`, subsiteID, userID, groupID, *rate)
+	return subsiteAffected(res, err)
+}
+
 func (r *subsiteRepository) Customers(ctx context.Context, id int64, limit, offset int) ([]service.SubsiteCustomer, error) {
 	if limit < 1 || limit > 100 {
 		limit = 50
@@ -383,16 +426,29 @@ func (r *userGroupRateRepository) getSubsiteBillingTerms(ctx context.Context, us
 	if !site.Valid {
 		return nil, false, nil
 	}
-	var s service.AgentBillingSnapshot
-	s.SubsiteID = &site.Int64
-	err := r.db.QueryRowContext(ctx, `SELECT s.owner_user_id,g.id,sg.purchase_multiplier,sg.sell_multiplier,g.rate_multiplier FROM subsites s JOIN subsite_groups sg ON sg.subsite_id=s.id AND sg.group_id=$2 AND sg.enabled JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL AND g.status='active' JOIN users owner ON owner.id=s.owner_user_id AND owner.status='active' AND owner.deleted_at IS NULL WHERE s.id=$1 AND s.status='active' AND EXISTS(SELECT 1 FROM settings WHERE key='subsites_enabled' AND value='true')`, site.Int64, group).Scan(&s.AgentUserID, &s.GroupID, &s.PurchaseMultiplier, &s.SellMultiplier, &s.CustomerRateMultiplier)
+	tenant := service.Subsite{ID: site.Int64}
+	pricingGroup := service.Group{ID: group}
+	offer := service.SubsiteGroup{GroupID: group, Enabled: true, PricingGroup: &pricingGroup}
+	err := r.db.QueryRowContext(ctx, `SELECT s.owner_user_id,`+subsiteMarkup+`,`+subsitePricingColumns+`
+ FROM subsites s JOIN subsite_groups sg ON sg.subsite_id=s.id AND sg.group_id=$2 AND sg.enabled
+ JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL AND g.status='active'
+ JOIN users owner ON owner.id=s.owner_user_id AND owner.status='active' AND owner.deleted_at IS NULL
+ WHERE s.id=$1 AND s.status='active' AND EXISTS(SELECT 1 FROM settings WHERE key='subsites_enabled' AND value='true')`, site.Int64, group).Scan(
+		&tenant.OwnerUserID, &tenant.MarkupRate, &pricingGroup.RateMultiplier, &pricingGroup.SubsiteDistributable,
+		&pricingGroup.SubsiteMinRateMultiplier, &offer.MarkupOverride, &offer.SellMultiplier)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, true, service.ErrSubsiteForbidden
 	}
 	if err != nil {
 		return nil, true, fmt.Errorf("subsite pricing: %w", err)
 	}
-	return &s, true, nil
+	reader, _ := NewSubsiteRepository(r.db).(service.SubsiteUserGroupRateReader)
+	floor, effective, applied, err := service.ResolveSubsiteRates(ctx, &tenant, offer, user, reader)
+	if err != nil || !applied {
+		return nil, true, err
+	}
+	return &service.AgentBillingSnapshot{SubsiteID: &tenant.ID, AgentUserID: tenant.OwnerUserID, GroupID: group,
+		CustomerRateMultiplier: 1, PurchaseMultiplier: floor, SellMultiplier: effective}, true, nil
 }
 
 func (r *subsiteRepository) Ledger(ctx context.Context, id int64) (*service.SubsiteLedger, error) {

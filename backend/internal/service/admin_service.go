@@ -760,6 +760,7 @@ var ErrRPMStatusUnavailable = infraerrors.New(http.StatusNotImplemented, "RPM_ST
 // adminServiceImpl implements AdminService
 type adminServiceImpl struct {
 	lottery              *LotteryService
+	nativeIPv6           *NativeIPv6Service
 	mihomoProxyMu        sync.Mutex
 	excelOAuthReauth     *OpenAIOAuthReauthService
 	cfg                  *config.Config
@@ -820,6 +821,7 @@ func (s *adminServiceImpl) invalidateOpenAIVideoOptInCache() {
 
 type adminRechargeAffiliateAccruer interface {
 	AccrueInviteRebate(ctx context.Context, inviteeUserID int64, baseRechargeAmount float64) (float64, error)
+	ReverseInviteRebate(ctx context.Context, inviteeUserID int64, refundAmount float64) (float64, error)
 }
 
 type userGroupRateBatchReader interface {

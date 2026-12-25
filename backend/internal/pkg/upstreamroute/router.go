@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyurl"
 )
 
@@ -65,7 +66,7 @@ func New(c Config) (*Router, error) {
 			return nil, fmt.Errorf("upstream region %s proxy environment is empty", r.ID)
 		}
 		_, p, err := proxyurl.Parse(raw)
-		if err != nil || p == nil || p.Opaque != "" || p.Path != "" || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" {
+		if err != nil || p == nil || p.Scheme == nativeipv6.Scheme || p.Opaque != "" || p.Path != "" || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" {
 			return nil, fmt.Errorf("upstream region %s requires a valid HTTP(S) or SOCKS5 proxy origin", r.ID)
 		}
 		if p.Port() != "" {

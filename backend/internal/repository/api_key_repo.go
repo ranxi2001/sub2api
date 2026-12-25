@@ -201,6 +201,8 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				group.FieldStatus,
 				group.FieldSubscriptionType,
 				group.FieldRateMultiplier,
+				group.FieldSubsiteDistributable,
+				group.FieldSubsiteMinRateMultiplier,
 				group.FieldDailyLimitUsd,
 				group.FieldWeeklyLimitUsd,
 				group.FieldMonthlyLimitUsd,
@@ -590,6 +592,7 @@ func (r *apiKeyRepository) ListTeamKeyPage(ctx context.Context, id int64, onlyUs
 		u.Select(user.FieldID, user.FieldUsername)
 	}).WithGroup(func(g *dbent.GroupQuery) {
 		g.Select(group.FieldID, group.FieldName, group.FieldPlatform, group.FieldRateMultiplier,
+			group.FieldSubsiteDistributable, group.FieldSubsiteMinRateMultiplier,
 			group.FieldSubscriptionType, group.FieldAllowMessagesDispatch)
 	}).Order(dbent.Desc(apikey.FieldID)).Offset(p.Offset()).Limit(p.Limit()).
 		Select(apikey.FieldID, apikey.FieldTeamID, apikey.FieldUserID, apikey.FieldGroupID, apikey.FieldName,
@@ -1237,6 +1240,8 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 		I18n:                            g.I18n,
 		Platform:                        g.Platform,
 		RateMultiplier:                  g.RateMultiplier,
+		SubsiteDistributable:            g.SubsiteDistributable,
+		SubsiteMinRateMultiplier:        g.SubsiteMinRateMultiplier,
 		IsExclusive:                     g.IsExclusive,
 		Status:                          g.Status,
 		Hydrated:                        true,

@@ -13,8 +13,8 @@ import (
 
 // Only fixed outcomes and aggregate sizes are exposed to the request logger.
 type ResponsesHistoryImageReport struct {
-	Outcome                string
-	Before, After, Reduced int
+	Outcome                         string
+	Before, After, Reduced, Omitted int
 }
 
 // Limit peak decode memory across all users. Never queue large request bodies.
@@ -49,10 +49,14 @@ func historyImageRewriteAllowed(req *http.Request, root gjson.Result) bool {
 	return true
 }
 
+type historyImageCandidate struct {
+	url, part gjson.Result
+}
+
 // Collect only complete function/custom tool pairs. Calls outstanding at the
 // same time form a batch, even when results arrive out of order. Protect the
 // whole newest image-bearing batch, including tiny or unsupported images.
-func historyImageCandidates(ctx context.Context, root gjson.Result) []gjson.Result {
+func historyImageCandidates(ctx context.Context, root gjson.Result) []historyImageCandidate {
 	if hasDuplicateOrExcessJSONObjectKeys(root, maxHistoryFields) {
 		return nil
 	}
@@ -60,7 +64,7 @@ func historyImageCandidates(ctx context.Context, root gjson.Result) []gjson.Resu
 	if !input.IsArray() {
 		return nil
 	}
-	var images []gjson.Result
+	var images []historyImageCandidate
 	var batchStart, protected, items, parts int
 	pending := make(map[string]string)
 	seen := make(map[string]bool)
@@ -138,7 +142,7 @@ func historyImageCandidates(ctx context.Context, root gjson.Result) []gjson.Resu
 					valid = false
 					return false
 				}
-				images = append(images, url)
+				images = append(images, historyImageCandidate{url: url, part: part})
 			}
 			return true
 		})
@@ -158,9 +162,11 @@ func historyInlineImageCandidate(data string) bool {
 
 // AllowsResponsesHistoryImageRewrite is checked on the candidate snapshot and
 // again on each selected account, which may be newer or a neutral gateway.
-func (a *Account) AllowsResponsesHistoryImageRewrite() bool {
-	return a != nil && a.Platform == PlatformOpenAI && !a.IsGateway() &&
-		!a.IsExcelBPSEnabled() && !a.IsOpenAIPassthroughEnabled()
+func (a *Account) AllowsResponsesHistoryImageRewrite(platform string) bool {
+	if a == nil || a.Platform != platform || a.IsGateway() || a.IsExcelBPSEnabled() || a.IsOpenAIPassthroughEnabled() {
+		return false
+	}
+	return platform == PlatformOpenAI || (platform == PlatformDeepseek && a.Type == AccountTypeAPIKey && a.UsesNativeCNResponses())
 }
 
 // PrepareResponsesHistoryImages runs once before the canonical forward body,
@@ -172,6 +178,13 @@ func (s *OpenAIGatewayService) PrepareResponsesHistoryImages(req *http.Request, 
 	report := ResponsesHistoryImageReport{Before: n, After: n}
 	if key == nil || !policy.AppliesToAPIKey(key.ID) || n < policy.WarnMiB<<20 {
 		return body, report, nil
+	}
+	platform := PlatformOpenAI
+	if key.Group != nil {
+		platform = key.Group.Platform
+		if platform != PlatformOpenAI && (platform != PlatformDeepseek || !policy.EnableDeepSeek) {
+			return body, report, nil
+		}
 	}
 	report.Outcome = "warn"
 	if policy.Mode != config.ResponsesHistoryImagesModeCompact || n < policy.CompactMiB<<20 {
@@ -197,14 +210,14 @@ func (s *OpenAIGatewayService) PrepareResponsesHistoryImages(req *http.Request, 
 	// mixed group where one selection could consume such a checkpoint.
 	model := root.Get("model").Str
 	selectionCtx := WithGatewayOpenAISelection(ctx, model, model)
-	accounts, err := s.listSchedulableAccounts(selectionCtx, key.GroupID, PlatformOpenAI)
+	accounts, err := s.listSchedulableAccounts(selectionCtx, key.GroupID, platform)
 	if err != nil {
 		// A failed account precheck is an internal error, not a client
 		// fault: forward the body unchanged unless it exceeds the cap.
 		return unchanged("error_skipped")
 	}
 	for i := range accounts {
-		if !accounts[i].AllowsResponsesHistoryImageRewrite() {
+		if !accounts[i].AllowsResponsesHistoryImageRewrite(platform) {
 			return unchanged("route_skipped")
 		}
 	}
@@ -249,13 +262,14 @@ func compactResponsesHistoryImages(ctx context.Context, root gjson.Result, body 
 	}
 	// Prefer the biggest savings. Break ties by age, and preserve wire order
 	// when applying edits. Bound work for long runs of tiny screenshots.
-	slices.SortStableFunc(candidates, func(a, b gjson.Result) int { return len(b.Raw) - len(a.Raw) })
+	slices.SortStableFunc(candidates, func(a, b historyImageCandidate) int { return len(b.url.Raw) - len(a.url.Raw) })
 	var decoder historyImageDecoder
 	var edits []jsonSpanEdit
 	editCtx, release := httputil.WithRequestBodyMemoryScope(ctx)
 	defer release()
 	size := len(body)
-	for _, url := range candidates[:min(len(candidates), maxHistoryDecodes)] {
+	for _, candidate := range candidates[:min(len(candidates), maxHistoryDecodes)] {
+		url := candidate.url
 		if ctx.Err() != nil || size < policy.CompactMiB<<20 {
 			break
 		}
@@ -280,6 +294,13 @@ func compactResponsesHistoryImages(ctx context.Context, root gjson.Result, body 
 	if err := ctx.Err(); err != nil {
 		return nil, report, err
 	}
+	omitted := 0
+	if size > limit && policy.OmitOldImages {
+		edits, size, omitted = omitOldHistoryImages(candidates, edits, size, limit)
+		if err := ctx.Err(); err != nil {
+			return nil, report, err
+		}
+	}
 	if size > limit {
 		report.Outcome = "too_large"
 		return nil, report, nil
@@ -300,7 +321,65 @@ func compactResponsesHistoryImages(ctx context.Context, root gjson.Result, body 
 		return body, report, nil
 	}
 	report.Outcome = "compacted"
-	report.Reduced = len(edits)
+	if omitted > 0 {
+		report.Outcome = "omitted"
+	}
+	report.Reduced = len(edits) - omitted
+	report.Omitted = omitted
 	report.After = len(out)
 	return out, report, nil
+}
+
+// Omission is a separate opt-in after thumbnailing. Replace whole image parts
+// in wire order, superseding any pending thumbnail for the same part. Apply all
+// edits together so we never allocate a second intermediate request body.
+func omitOldHistoryImages(candidates []historyImageCandidate, edits []jsonSpanEdit, size, limit int) ([]jsonSpanEdit, int, int) {
+	const marker = `{"type":"input_text","text":"[Older tool image omitted to fit the request size limit.]"}`
+	byURL := make(map[int]int, len(edits))
+	for i, edit := range edits {
+		byURL[edit.start] = i
+	}
+	slices.SortFunc(candidates, func(a, b historyImageCandidate) int { return a.part.Index - b.part.Index })
+	omitted := 0
+	for _, candidate := range candidates {
+		if size <= limit {
+			break
+		}
+		// A URL-only edit can preserve extensions. Replacing the entire part
+		// must not discard text, signatures or unknown provider fields.
+		safe := true
+		candidate.part.ForEach(func(k, v gjson.Result) bool {
+			switch k.Str {
+			case "type", "image_url":
+			case "detail":
+				safe = v.Type == gjson.String
+			default:
+				safe = false
+			}
+			return safe
+		})
+		if !safe {
+			continue
+		}
+		edit, ok := newJSONSpanEdit(candidate.part, marker)
+		if !ok {
+			continue
+		}
+		saved := len(candidate.part.Raw) - len(marker)
+		idx, exists := byURL[candidate.url.Index]
+		if exists {
+			saved -= len(candidate.url.Raw) - len(edits[idx].replacement)
+		}
+		if saved <= 0 {
+			continue
+		}
+		if exists {
+			edits[idx] = edit
+		} else {
+			edits = append(edits, edit)
+		}
+		size -= saved
+		omitted++
+	}
+	return edits, size, omitted
 }

@@ -1226,6 +1226,8 @@ func (s *CRSSyncService) mapOrCreateProxy(ctx context.Context, enabled bool, cac
 	}
 	protocol := strings.ToLower(strings.TrimSpace(src.Protocol))
 	switch protocol {
+	case "ipv6":
+		return nil, ErrNativeIPv6Managed
 	case "socks":
 		protocol = "socks5"
 	case "socks5h":

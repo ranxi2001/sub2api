@@ -579,6 +579,9 @@ POST	/api/v1/admin/proxies/batch	write	admin	none	false	true	-
 POST	/api/v1/admin/proxies/batch-delete	write	admin	none	false	true	-
 GET	/api/v1/admin/proxies/data	secret	admin	route	false	true	-
 POST	/api/v1/admin/proxies/data	secret	admin	none	false	true	-
+GET	/api/v1/admin/proxies/native-ipv6	read	admin	none	false	true	-
+PUT	/api/v1/admin/proxies/native-ipv6	write	admin	none	false	true	-
+POST	/api/v1/admin/proxies/native-ipv6/allocate	write	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/activity-preview	read	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/activity-templates	read	admin	none	false	true	-
 POST	/api/v1/admin/qqbot/activity-templates	write	admin	none	false	true	-

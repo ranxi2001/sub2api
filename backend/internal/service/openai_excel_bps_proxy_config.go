@@ -157,7 +157,7 @@ func (s *adminServiceImpl) validateExcelBPSProxySettingsChange(ctx context.Conte
 	now := time.Now()
 	found := make(map[int64]bool, len(proxies))
 	for _, proxy := range proxies {
-		found[proxy.ID] = proxy.IsActive() && !proxy.IsExpired(now)
+		found[proxy.ID] = proxy.IsActive() && !proxy.IsExpired(now) && !proxy.IsNativeIPv6()
 	}
 	for _, id := range ids {
 		if !found[id] {

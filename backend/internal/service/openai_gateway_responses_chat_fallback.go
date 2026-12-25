@@ -348,6 +348,11 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 			zap.Int("summary_len", len(summary)),
 		)
 		compactResp := buildDeepSeekCompactResponse(responsesResp, summary)
+		// Codex may persist only encrypted_content. Make untagged DeepSeek
+		// summaries recognizable on replay without changing the visible text.
+		if _, tagged := deepSeekTaggedSummary(summary); !tagged && summary != "" && isDeepSeekSemanticsChatUpstream(account, upstreamModel) {
+			compactResp.Output[0].EncryptedContent = "<summary>" + summary + "</summary>"
+		}
 		encoded, err := json.Marshal(compactResp)
 		if err != nil {
 			return nil, fmt.Errorf("marshal deepseek compact response: %w", err)

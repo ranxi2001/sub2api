@@ -476,7 +476,7 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	if boundURL, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.accountRepo); err != nil {
 		return s.sendErrorAndEnd(c, err.Error())
 	} else if required {
-		if !IsInitialStaticProxy(account.Proxy, time.Now()) || account.Proxy.URL() != boundURL {
+		if (!account.Proxy.IsNativeIPv6() && !IsInitialStaticProxy(account.Proxy, time.Now())) || account.Proxy.URL() != boundURL {
 			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyUnavailable.Error())
 		}
 	}

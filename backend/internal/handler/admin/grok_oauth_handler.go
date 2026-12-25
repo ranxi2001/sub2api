@@ -126,7 +126,7 @@ func (h *GrokOAuthHandler) RefreshToken(c *gin.Context) {
 	}
 
 	var proxyURL string
-	if req.ProxyID != nil {
+	if req.ProxyID != nil && *req.ProxyID != 0 {
 		proxy, err := h.adminService.GetProxy(c.Request.Context(), *req.ProxyID)
 		if err != nil {
 			response.ErrorFrom(c, err)

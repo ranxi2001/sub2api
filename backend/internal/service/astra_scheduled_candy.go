@@ -18,7 +18,7 @@ type astraCandySkipObservationKey struct{}
 // to routing, ticket observation, account state or scheduling. Capacity pressure
 // drops this optional beta observation instead of delaying a business request.
 func (s *OpenAIGatewayService) observeScheduledAstraCandy(ctx context.Context, headers http.Header, account *Account, ticket *openAICodexTicket) {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return
 	}
 	if skip, _ := ctx.Value(astraCandySkipObservationKey{}).(bool); skip {

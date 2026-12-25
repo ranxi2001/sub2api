@@ -1323,8 +1323,7 @@ onBeforeUnmount(() => { alive = false; accountSelectionRequest++; detailRequest+
 </script>
 
 <style scoped>
-.quality-workspace { height: calc(100dvh - 8rem - 1px); min-height: 34rem; @apply flex w-full min-w-0 flex-col gap-4 text-gray-900 dark:text-gray-100; }
-.quality-workspace > :not(.workspace-columns) { flex-shrink: 0; }
+.quality-workspace { @apply flex w-full min-w-0 flex-col gap-4 text-gray-900 dark:text-gray-100; }
 .detail-footer .btn { @apply inline-flex items-center gap-2; }
 .updated-label { @apply mr-2 hidden text-xs tabular-nums text-gray-400 xl:block; }
 .workspace-message { @apply flex items-center justify-between gap-4 rounded-xl border px-4 py-3 text-sm; }
@@ -1340,7 +1339,8 @@ onBeforeUnmount(() => { alive = false; accountSelectionRequest++; detailRequest+
 .summary-cell strong { @apply mt-1 block text-2xl font-semibold tabular-nums tracking-tight; }
 .summary-cell strong small { @apply text-sm font-normal text-gray-400; }
 .summary-link { @apply ml-auto inline-flex items-center gap-1 text-xs text-primary-600; }
-.workspace-columns { display: grid; grid-template-columns: clamp(320px, 30%, 480px) minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; }
+.workspace-columns { display: grid; grid-template-columns: clamp(320px, 30%, 480px) minmax(0, 1fr); gap: 16px; }
+.rules-panel, .operations-panel { height: clamp(28rem, 70dvh, 52rem); }
 .workspace-panel { @apply flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900; }
 .panel-heading { @apply flex shrink-0 items-center justify-between gap-3 px-5 pb-4 pt-5; }
 .panel-heading h3 { @apply flex items-center gap-2 text-base font-semibold; }
@@ -1516,10 +1516,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .rule-model, .rule-schedule, .rule-actions { margin-top: 8px; }
 }
 @media (max-width: 1279px) {
-  .quality-workspace { height: auto; min-height: 0; }
   .workspace-columns { grid-template-columns: minmax(0, 1fr); }
   .rules-panel { height: clamp(24rem, 60dvh, 42rem); }
-  .operations-panel { height: clamp(28rem, 70dvh, 52rem); }
 }
 @media (max-width: 640px) {
   .operations-table { display: block; min-width: 0; }

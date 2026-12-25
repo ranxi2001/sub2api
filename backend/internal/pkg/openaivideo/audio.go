@@ -34,20 +34,36 @@ var (
 )
 
 type audioEnabledKey struct{}
+type audioSelection struct {
+	enabled bool
+	missing bool
+}
 type audioBudgetKey struct{}
 
 // WithAudio requests synchronized sound in addition to frames. The default is
 // frames only. This opt-in is set by the authenticated caller, not by the model.
 func WithAudio(ctx context.Context, enabled bool) context.Context {
-	return context.WithValue(ctx, audioEnabledKey{}, enabled)
+	return context.WithValue(ctx, audioEnabledKey{}, audioSelection{enabled: enabled})
+}
+
+// WithAutoAudio keeps strict audio checks unless the staged MP4 is known
+// to contain no audio track. The choice applies to every window of this turn.
+func WithAutoAudio(ctx context.Context) context.Context {
+	missing := fileFromContext(ctx).noAudio
+	return context.WithValue(ctx, audioEnabledKey{}, audioSelection{enabled: !missing, missing: missing})
+}
+
+func audioMissing(ctx context.Context) bool {
+	selection, _ := ctx.Value(audioEnabledKey{}).(audioSelection)
+	return selection.missing
 }
 
 func audioEnabled(ctx context.Context) bool {
 	if ctx == nil {
 		return false
 	}
-	enabled, _ := ctx.Value(audioEnabledKey{}).(bool)
-	return enabled
+	selection, _ := ctx.Value(audioEnabledKey{}).(audioSelection)
+	return selection.enabled
 }
 
 func audioBudget(ctx context.Context) int {
