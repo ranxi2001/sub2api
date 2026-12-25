@@ -1172,6 +1172,38 @@ func TestGatewayVideoReadCompositePoolNarrowsToOpenAIOAuth(t *testing.T) {
 	require.NotContains(t, wDisabled.Body.String(), "has no OpenAI account in this composite group to support video_read")
 }
 
+func TestGatewayVideoReadAutoAudio(t *testing.T) {
+	account := newOAuthVideoTestAccount(101, 1, nil)
+	account.Extra = map[string]any{service.CodexVideoReadAudioExtraKey: "auto"}
+	h := newVideoRouteHarness(t, true, service.PlatformOpenAI, []service.Account{account})
+	upload := httptest.NewRecorder()
+	h.router.ServeHTTP(upload, buildMultipartMP4Request(t, "/v1/files", "sk-video-alice", routeTestMP4Bytes()))
+	require.Equal(t, 200, upload.Code)
+	id := gjson.GetBytes(upload.Body.Bytes(), "id").Str
+	payload := fmt.Sprintf(`{"model":"gpt-5.4","tools":[{"type":"video_read","execution":"server"}],"input":[{"role":"user","content":[{"type":"input_text","text":"Verify frames."},{"type":"input_video_reference","execution":"server","file_id":%q}]}]}`, id)
+	req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(payload))
+	req.Header.Set("Authorization", "Bearer sk-video-alice")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.router.ServeHTTP(w, req)
+	require.Equal(t, 200, w.Code, "%s", w.Body.String())
+	require.JSONEq(t, `["frames"]`, gjson.GetBytes(w.Body.Bytes(), "output.0.modalities").Raw)
+	require.False(t, gjson.GetBytes(w.Body.Bytes(), "output.0.audio").Exists())
+	reads, turns := 0, 0
+	for _, call := range h.upstream.snapshot() {
+		switch {
+		case gjson.GetBytes(call.body, "method").Str == "tools/call":
+			require.JSONEq(t, `["frames"]`, gjson.GetBytes(call.body, "params.arguments.modalities").Raw)
+			reads++
+		case strings.Contains(call.url, "/codex/responses"):
+			require.Contains(t, string(call.body), "no audio track")
+			turns++
+		}
+	}
+	require.Equal(t, 1, reads)
+	require.Equal(t, 2, turns)
+}
+
 func TestGatewayVideoReadAudioFailureNeverReplaysOnAnotherAccount(t *testing.T) {
 	for _, tc := range []struct{ name, flags, message string }{
 		{"missing track", "", "no audio track"},

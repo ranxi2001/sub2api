@@ -3168,7 +3168,7 @@ describe('EditAccountModal', () => {
     expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeBadgeEnabled')
     expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadFramesOnly')
     const audio = wrapper.get('[data-testid="edit-codex-video-read-audio"]')
-    expect(audio.attributes('aria-checked')).toBe('false')
+    expect((audio.element as HTMLSelectElement).value).toBe('frames')
 
     await wrapper.get('[data-testid="edit-codex-video-read-bridge-select"]').setValue('disabled')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
@@ -3180,7 +3180,7 @@ describe('EditAccountModal', () => {
 
     updateAccountMock.mockClear()
     await wrapper.get('[data-testid="edit-codex-video-read-bridge-select"]').setValue('enabled')
-    await audio.trigger('click')
+    await audio.setValue('required')
     expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadWithAudio')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_bridge).toBe(true)
@@ -3193,15 +3193,28 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge_enabled')
   })
 
+  it('video_read preserves auto audio when editing an OAuth account', async () => {
+    const account = { ...buildAccount(), type: 'oauth', extra: { codex_video_read_audio: 'auto' } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const audio = wrapper.get('[data-testid="edit-codex-video-read-audio"]')
+    expect((audio.element as HTMLSelectElement).value).toBe('auto')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_audio).toBe('auto')
+    wrapper.unmount()
+  })
+
   it('video_read preserves the inherited account mode when turning off original audio', async () => {
     const account = { ...buildAccount(), type: 'oauth', extra: { codex_video_read_audio: true } }
     updateAccountMock.mockReset().mockResolvedValue(account)
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account)
     const toggle = wrapper.get('[data-testid="edit-codex-video-read-audio"]')
-    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect((toggle.element as HTMLSelectElement).value).toBe('required')
     expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeBadgeInherit')
-    await toggle.trigger('click')
+    await toggle.setValue('frames')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     await flushPromises()
     const extra = updateAccountMock.mock.calls[0]?.[1]?.extra
