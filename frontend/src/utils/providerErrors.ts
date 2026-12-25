@@ -21,5 +21,6 @@ export function providerErrorText(error: unknown, t: (key: string, values?: Reco
   if (known) return t(`matureProviders.errors.${known}`, { detail: e.message ?? '', id: e.account_id ?? '' })
   if (e.reason === 'PROVIDER_REMOTE_FAILED' || e.reason === 'PROVIDER_KEY_LIST_TOO_LARGE') return t('matureProviders.errors.remote', { detail: e.message ?? '' })
   if (!e.status && !e.reason) return t('matureProviders.errors.network')
+  if (e.status && e.status >= 500 && !e.reason) return t('matureProviders.errors.server', { status: e.status })
   return t('matureProviders.errors.other', { detail: e.message || e.status || '' })
 }

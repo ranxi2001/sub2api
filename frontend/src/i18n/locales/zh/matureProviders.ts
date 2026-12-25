@@ -157,7 +157,8 @@ export default {
     "mixedChannel": "分组「{detail}」里已有其他平台的账号，不能混用。换一个分组再试。",
     "remote": "上游没有正常响应：{detail}",
     "network": "连不上服务器，检查网络后重试。",
-    "other": "没有成功：{detail}"
+    "other": "没有成功：{detail}",
+    "server": "服务器出错（{status}），稍后重试。"
   },
   "total": "服务商总数",
   "page": "页",

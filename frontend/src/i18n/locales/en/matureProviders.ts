@@ -157,7 +157,8 @@ export default {
     "mixedChannel": "Group “{detail}” already has accounts of another platform that cannot be mixed. Choose another group.",
     "remote": "The upstream site did not respond correctly: {detail}",
     "network": "Cannot reach the server. Check your connection and try again.",
-    "other": "That did not work: {detail}"
+    "other": "That did not work: {detail}",
+    "server": "The server ran into a problem ({status}). Try again in a moment."
   },
   "total": "Total providers",
   "page": "Page",
