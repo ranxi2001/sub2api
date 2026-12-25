@@ -202,6 +202,13 @@ type RedeemUserAdjustmentRepository interface {
 	ApplyRedeemConcurrencyAdjustment(ctx context.Context, id int64, delta int) error
 }
 
+// TotalRechargedAccrualRepository 累加 users.total_recharged 的可选能力。
+// 独立于 UserRepository，避免无关测试桩实现：在线支付与正额兑换码入账在
+// UpdateBalance 内部同步累加，只有管理员上分路径需要显式调用本接口。
+type TotalRechargedAccrualRepository interface {
+	AddTotalRecharged(ctx context.Context, id int64, amount float64) error
+}
+
 type UserAuthIdentityRecord struct {
 	ProviderType    string
 	ProviderKey     string

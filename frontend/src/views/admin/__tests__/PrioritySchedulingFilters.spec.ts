@@ -3,7 +3,6 @@ import { client as apiClient, settle as flushPromises, analysis, choose, config,
 
 describe('priority shared performance scope', () => {
   it.each([
-    { configured: [], groups: directory, expected: 17 },
     { configured: [999,11], groups: directory, expected: 11 },
     { configured: [999], groups: directory, expected: 17 },
     { configured: [], groups: [directory[0]!], expected: 11 },
@@ -22,6 +21,17 @@ describe('priority shared performance scope', () => {
     expect(reads()[0]![1]).toMatchObject({ params: { model: `model-${expected}`, minutes: 60, ...(expected ? { group_id: expected } : {}) } })
     expect((wrapper!.vm as any).selectedGroup).toBe(expected)
     expect(apiClient.put).not.toHaveBeenCalled(); expect(apiClient.post).not.toHaveBeenCalled()
+  })
+
+  it.each([{ configured: [] }, { configured: [11, 17] }])('reads grouped models and renders the configured scope: $configured', async ({ configured }) => {
+    overrideGet((url, options) => {
+      if (url.endsWith('/config')) return { data: { ...config, models: [], group_ids: configured, window_minutes: 45 } }
+      if (url.endsWith('/models')) return { data: { models: options.params.group_id === 17 ? ['group-model'] : [] } }
+    })
+    render(); await flushPromises()
+    const ids = wrapper!.findAll('[data-testid="group-matrix"]').map(section => Number(section.attributes('data-group-id')))
+    expect(ids).toEqual(configured.length ? configured : directory.map(group => group.id))
+    expect(reads()[0]![1]).toMatchObject({ params: { model: 'group-model', minutes: 45 } })
   })
 
   it('preserves manually selected ungrouped and custom public models on refresh', async () => {

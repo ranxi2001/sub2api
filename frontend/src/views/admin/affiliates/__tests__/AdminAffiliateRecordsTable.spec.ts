@@ -114,6 +114,19 @@ describe('AdminAffiliateRecordsTable', () => {
     expect(wrapper.find('[data-test="affiliate-withdraw-open"]').exists()).toBe(false)
   })
 
+  it('marks refund reversals and shows them as negative amounts', async () => {
+    listRebateRecords.mockResolvedValue(page([
+      { order_id: null, inviter_id: 1, invitee_id: 2, order_amount: null, pay_amount: null, action: 'reverse', rebate_amount: -1.5, created_at: '2026-12-25T08:00:00Z' },
+    ]))
+
+    const wrapper = mountTable('rebates')
+    await flushPromises()
+
+    const cell = wrapper.get('[data-test="cell-rebate_amount"]')
+    expect(cell.text()).toContain('-$1.50')
+    expect(cell.text()).toContain('admin.affiliates.records.refundReversal')
+  })
+
   it('lists offline withdrawals next to balance transfers with their type', async () => {
     listTransferRecords.mockResolvedValue(page([
       {

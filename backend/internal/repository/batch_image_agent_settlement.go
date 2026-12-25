@@ -22,11 +22,15 @@ func batchImageAgentSettlementCommand(c *service.BatchImageBalanceHoldCommand) (
 	} else if c.ActualAmount != 0 {
 		return nil, service.ErrUsageBillingRequestConflict
 	}
-	purchase := base.Mul(decimal.NewFromFloat(s.PurchaseMultiplier)).Round(service.UsageBillingMonetaryScale)
 	s.BaseCost = base.Round(service.UsageBillingMonetaryScale).InexactFloat64()
 	s.CustomerCost = c.ActualAmount
-	s.PurchaseAmount = purchase.InexactFloat64()
-	s.CommissionAmount = customer.Sub(purchase).InexactFloat64()
+	if s.SubsiteID != nil {
+		s.SetSubsiteSplit()
+	} else {
+		purchase := base.Mul(decimal.NewFromFloat(s.PurchaseMultiplier)).Round(service.UsageBillingMonetaryScale)
+		s.PurchaseAmount = purchase.InexactFloat64()
+		s.CommissionAmount = customer.Sub(purchase).InexactFloat64()
+	}
 	return &service.UsageBillingCommand{RequestID: c.RequestID, APIKeyID: c.APIKeyID, UserID: c.UserID, TeamID: c.TeamID,
 		BalanceCost: c.ActualAmount, AgentPricing: &s, QuotedActualCost: &s.CustomerCost, RequestFingerprint: c.RequestFingerprint}, nil
 }

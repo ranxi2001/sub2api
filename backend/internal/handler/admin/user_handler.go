@@ -109,6 +109,8 @@ type UpdateBalanceRequest struct {
 	Balance   float64 `json:"balance" binding:"required,gt=0"`
 	Operation string  `json:"operation" binding:"required,oneof=set add subtract"`
 	Notes     string  `json:"notes"`
+	// ReverseAffiliateRebate 仅对 subtract 生效：是否按比例扣回邀请人的返利，缺省为扣回。
+	ReverseAffiliateRebate *bool `json:"reverse_affiliate_rebate,omitempty"`
 }
 
 type BindUserAuthIdentityRequest struct {
@@ -450,6 +452,9 @@ func (h *UserHandler) UpdateBalance(c *gin.Context) {
 	}
 	executeAdminIdempotentJSONWithResponse(c, "admin.users.balance.update", idempotencyPayload, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
 		ctx = service.WithAdminBalanceOperation(ctx, adminActorScope(c), c.GetHeader("Idempotency-Key"))
+		if req.ReverseAffiliateRebate != nil && !*req.ReverseAffiliateRebate {
+			ctx = service.WithSkipAffiliateReversal(ctx)
+		}
 		user, execErr := h.adminService.UpdateUserBalance(ctx, userID, req.Balance, req.Operation, req.Notes)
 		if execErr != nil {
 			return nil, execErr

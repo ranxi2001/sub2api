@@ -4700,7 +4700,7 @@ import type { CodexSessionImportRequest as UpstreamImportRequest, OpenAICodexPAT
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
-import { type VideoReadMode, writeVideoReadMode } from '@/utils/codexVideoRead'
+import { type VideoAudioMode, videoAudioSetting, type VideoReadMode, writeVideoReadMode } from '@/utils/codexVideoRead'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import MatureProviderImport, { type ProviderSelection } from './MatureProviderImport.vue'
 import GatewayAccountFields from './GatewayAccountFields.vue'
@@ -5465,7 +5465,7 @@ const codexCLIOnlyEnabled = ref(false)
 const codexCLIOnlyAppServerEnabled = ref(false)
 const codexRequestCompressionEnabled = ref(false)
 const videoMode = ref<VideoReadMode>('inherit')
-const videoAudio = ref(false)
+const videoAudio = ref<VideoAudioMode>('frames')
 const showVideoSettings = computed(() => form.platform === 'openai' && (
   form.type === 'apikey' || (form.type === 'oauth' && !isOpenAIBPSOAuth.value && !openaiPassthroughEnabled.value)
 ))
@@ -6045,7 +6045,7 @@ watch(
       codexCLIOnlyAppServerEnabled.value = false
       codexRequestCompressionEnabled.value = false
       videoMode.value = 'inherit'
-      videoAudio.value = false
+      videoAudio.value = 'frames'
     }
     if (newPlatform !== 'anthropic') {
       anthropicPassthroughEnabled.value = false
@@ -6083,10 +6083,10 @@ watch(
       codexCLIOnlyAppServerEnabled.value = false
       codexRequestCompressionEnabled.value = false
       videoMode.value = category === 'apikey' && platform === 'openai' ? 'disabled' : 'inherit'
-      videoAudio.value = false
+      videoAudio.value = 'frames'
     } else if (platform === 'openai') {
       videoMode.value = 'inherit'
-      videoAudio.value = false
+      videoAudio.value = 'frames'
     }
     if (platform !== 'openai' || category !== 'apikey') {
       openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
@@ -6647,7 +6647,7 @@ const resetForm = () => {
   codexCLIOnlyAppServerEnabled.value = false
   codexRequestCompressionEnabled.value = false
   videoMode.value = 'inherit'
-  videoAudio.value = false
+  videoAudio.value = 'frames'
   codexFingerprintMode.value = 'off'
   anthropicPassthroughEnabled.value = false
   anthropicStripClaudeCodeIdentityEnabled.value = false
@@ -6814,7 +6814,7 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
   if (showVideoSettings.value) {
     if (form.type === 'apikey' && videoMode.value === 'disabled') writeVideoReadMode(extra, 'inherit')
     else writeVideoReadMode(extra, videoMode.value)
-    if (videoAudio.value) extra.codex_video_read_audio = true
+    if (videoAudio.value !== 'frames') extra.codex_video_read_audio = videoAudioSetting(videoAudio.value)
   }
   // 收敛是显式 opt-in：off 即默认值，不落键；device/session/full 必须显式写入，
   // 否则管理员的选择会被当成默认而丢失（#5610）。

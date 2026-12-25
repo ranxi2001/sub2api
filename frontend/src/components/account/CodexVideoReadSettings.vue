@@ -34,8 +34,8 @@
       </div>
     </div>
     <template v-if="scope !== 'channel' && !apiKey">
-      <div class="flex items-center justify-between gap-4">
-        <div>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0 flex-1 basis-52">
           <div class="flex flex-wrap items-center gap-2">
             <label :id="scope + '-video-audio-label'" class="input-label mb-0 flex items-center gap-2">
               <input
@@ -56,14 +56,24 @@
           <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
             {{ t('admin.accounts.openai.codexVideoReadAudioDesc') }}
           </p>
+          <div class="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.accounts.openai.codexVideoReadAutoHint') }}
+            <NewFeatureBadge
+              v-if="userId != null"
+              :notice-id="NEW_FEATURE_NOTICES.codexVideoAutoAudio"
+              :user-id="userId"
+            />
+          </div>
         </div>
-        <Toggle
-          v-model="audio"
-          :aria-labelledby="scope + '-video-audio-label'"
-          :data-testid="scope + '-codex-video-read-audio'"
-          :disabled="scope === 'bulk' && !applyAudio"
-          class="disabled:cursor-not-allowed disabled:opacity-50"
-        />
+        <div class="w-44 shrink-0">
+          <Select
+            v-model="audio"
+            :aria-label="t('admin.accounts.openai.codexVideoReadAudio')"
+            :data-testid="scope + '-codex-video-read-audio'"
+            :disabled="scope === 'bulk' && !applyAudio"
+            :options="audioOptions"
+          />
+        </div>
       </div>
     </template>
     <p v-if="scope !== 'channel'" class="text-xs font-medium text-gray-600 dark:text-gray-300" role="status">
@@ -78,8 +88,7 @@ import { useI18n } from 'vue-i18n'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import Select from '@/components/common/Select.vue'
-import Toggle from '@/components/common/Toggle.vue'
-import type { VideoReadMode } from '@/utils/codexVideoRead'
+import type { VideoReadMode, VideoAudioMode } from '@/utils/codexVideoRead'
 
 const props = defineProps<{
   scope: 'create' | 'edit' | 'bulk' | 'channel'
@@ -87,7 +96,7 @@ const props = defineProps<{
   apiKey?: boolean
 }>()
 const mode = defineModel<VideoReadMode>('mode', { required: true })
-const audio = defineModel<boolean>('audio', { default: false })
+const audio = defineModel<VideoAudioMode>('audio', { default: 'frames' })
 const applyBridge = defineModel<boolean>('applyBridge', { default: false })
 const applyAudio = defineModel<boolean>('applyAudio', { default: false })
 const { t } = useI18n()
@@ -102,6 +111,11 @@ const options = computed(() => props.apiKey
       { value: 'enabled', label: t(prefix.value + 'codexVideoReadBridgeEnabled') },
       { value: 'disabled', label: t(prefix.value + 'codexVideoReadBridgeDisabled') },
     ])
+const audioOptions = computed(() => [
+  { value: 'frames', label: t('admin.accounts.openai.codexVideoReadFramesOnly') },
+  { value: 'auto', label: t('admin.accounts.openai.codexVideoReadAutoAudio') },
+  { value: 'required', label: t('admin.accounts.openai.codexVideoReadWithAudio') },
+])
 const summary = computed(() => {
   const bulk = props.scope === 'bulk'
   const bridge = bulk && !applyBridge.value ? t('admin.accounts.openai.codexVideoReadBridgeUnchanged')
@@ -110,7 +124,7 @@ const summary = computed(() => {
     : t('admin.accounts.openai.codexVideoReadBridgeBadgeDisabled')
   if (props.apiKey) return bridge
   const track = bulk && !applyAudio.value ? t('admin.accounts.openai.codexVideoReadAudioUnchanged')
-    : audio.value ? t('admin.accounts.openai.codexVideoReadWithAudio') : t('admin.accounts.openai.codexVideoReadFramesOnly')
+    : audioOptions.value.find(option => option.value === audio.value)?.label
   return [bridge, track].join(' · ')
 })
 </script>

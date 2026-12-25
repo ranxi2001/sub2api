@@ -77,6 +77,19 @@ func (s *adminServiceImpl) updateUserBalanceLottery(ctx context.Context, uid int
 			return nil, err
 		}
 	}
+	// 管理员上分计入累计充值（与非 lottery 路径 UpdateUserBalance 同口径，
+	// 仅 operation="add"）：同事务提交，失败整笔回滚、靠操作键幂等安全重试。
+	if operation == "add" && amount > 0 {
+		if acc, ok := s.userRepo.(TotalRechargedAccrualRepository); ok {
+			if err = acc.AddTotalRecharged(txCtx, uid, amount); err != nil {
+				return nil, fmt.Errorf("accrue total_recharged: %w", err)
+			}
+		}
+	}
+	// 与余额扣减同事务：扣回失败则整笔退款不生效，管理员可直接重试。
+	if err = s.reverseAffiliateRebateForAdminRefund(txCtx, uid, operation, amount); err != nil {
+		return nil, fmt.Errorf("reverse affiliate rebate: %w", err)
+	}
 	u, err := s.userRepo.GetByID(txCtx, uid)
 	if err != nil {
 		return nil, err

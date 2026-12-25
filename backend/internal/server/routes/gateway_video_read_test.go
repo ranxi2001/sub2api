@@ -665,6 +665,7 @@ func (u *videoRouteUpstream) defaultVideoOrResponsesReply(accountID int64, req *
 }
 
 type videoRouteHarness struct {
+	groupRepo      *videoRouteGroupRepo
 	router         *gin.Engine
 	upstream       *videoRouteUpstream
 	apiKeyRepo     *videoRouteAPIKeyRepo
@@ -798,6 +799,7 @@ func newVideoRouteHarness(t *testing.T, bridgeEnabled bool, groupPlatform string
 	)
 
 	return &videoRouteHarness{
+		groupRepo:      groupRepo,
 		router:         router,
 		upstream:       upstream,
 		apiKeyRepo:     apiKeyRepo,
@@ -1168,6 +1170,38 @@ func TestGatewayVideoReadCompositePoolNarrowsToOpenAIOAuth(t *testing.T) {
 	disabledReq.Header.Set("Authorization", "Bearer sk-video-alice")
 	disabledComposite.router.ServeHTTP(wDisabled, disabledReq)
 	require.NotContains(t, wDisabled.Body.String(), "has no OpenAI account in this composite group to support video_read")
+}
+
+func TestGatewayVideoReadAutoAudio(t *testing.T) {
+	account := newOAuthVideoTestAccount(101, 1, nil)
+	account.Extra = map[string]any{service.CodexVideoReadAudioExtraKey: "auto"}
+	h := newVideoRouteHarness(t, true, service.PlatformOpenAI, []service.Account{account})
+	upload := httptest.NewRecorder()
+	h.router.ServeHTTP(upload, buildMultipartMP4Request(t, "/v1/files", "sk-video-alice", routeTestMP4Bytes()))
+	require.Equal(t, 200, upload.Code)
+	id := gjson.GetBytes(upload.Body.Bytes(), "id").Str
+	payload := fmt.Sprintf(`{"model":"gpt-5.4","tools":[{"type":"video_read","execution":"server"}],"input":[{"role":"user","content":[{"type":"input_text","text":"Verify frames."},{"type":"input_video_reference","execution":"server","file_id":%q}]}]}`, id)
+	req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(payload))
+	req.Header.Set("Authorization", "Bearer sk-video-alice")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.router.ServeHTTP(w, req)
+	require.Equal(t, 200, w.Code, "%s", w.Body.String())
+	require.JSONEq(t, `["frames"]`, gjson.GetBytes(w.Body.Bytes(), "output.0.modalities").Raw)
+	require.False(t, gjson.GetBytes(w.Body.Bytes(), "output.0.audio").Exists())
+	reads, turns := 0, 0
+	for _, call := range h.upstream.snapshot() {
+		switch {
+		case gjson.GetBytes(call.body, "method").Str == "tools/call":
+			require.JSONEq(t, `["frames"]`, gjson.GetBytes(call.body, "params.arguments.modalities").Raw)
+			reads++
+		case strings.Contains(call.url, "/codex/responses"):
+			require.Contains(t, string(call.body), "no audio track")
+			turns++
+		}
+	}
+	require.Equal(t, 1, reads)
+	require.Equal(t, 2, turns)
 }
 
 func TestGatewayVideoReadAudioFailureNeverReplaysOnAnotherAccount(t *testing.T) {
@@ -2459,4 +2493,70 @@ func TestGatewayVideoReadDynamicPlanProbeFailoverAndFutureSupport(t *testing.T) 
 		require.Equal(t, http.StatusOK, w.Code, "%s", w.Body.String())
 		require.Equal(t, "Video verified on account 9699", gjson.GetBytes(w.Body.Bytes(), "output.1.content.0.text").String())
 	})
+}
+
+func (c *videoRouteConcurrencyCache) GetAccountsLoadBatch(_ context.Context, accounts []service.AccountWithConcurrency) (map[int64]*service.AccountLoadInfo, error) {
+	loads := make(map[int64]*service.AccountLoadInfo, len(accounts))
+	for _, a := range accounts {
+		loads[a.ID] = &service.AccountLoadInfo{}
+	}
+	return loads, nil
+}
+
+func TestGatewayVideoReadMultiGroup(t *testing.T) {
+	// The cheapest OpenAI group has opted out. Only the second one can read videos.
+	primary := newOAuthVideoTestAccount(101, 1, nil)
+	primary.Extra = map[string]any{service.CodexVideoReadBridgeExtraKey: false}
+	video := newOAuthVideoTestAccount(102, 1, nil)
+	video.GroupIDs = []int64{7101}
+	video.AccountGroups = nil
+	h := newVideoRouteHarness(t, true, service.PlatformOpenAI, []service.Account{primary, video})
+	for i, platform := range []string{service.PlatformOpenAI, service.PlatformDeepseek} {
+		group := *h.groupRepo.groups[7100]
+		group.ID, group.Platform, group.RateMultiplier = int64(7101+i), platform, 2
+		h.groupRepo.groups[group.ID] = &group
+	}
+	for _, key := range h.apiKeyRepo.keys {
+		key.GroupIDs = []int64{7100, 7101, 7102}
+	}
+	send := func(req *http.Request, status int) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.router.ServeHTTP(w, req)
+		require.Equal(t, status, w.Code, "%s", w.Body.String())
+		return w
+	}
+	upload := func() *http.Request {
+		return buildMultipartMP4Request(t, "/v1/files", "sk-video-alice", routeTestMP4Bytes())
+	}
+	for _, header := range []string{"", "native"} {
+		req := upload()
+		req.Header.Set("X-Sub2API-Video-Backend", header)
+		send(req, http.StatusServiceUnavailable)
+	}
+	id := gjson.GetBytes(send(upload(), http.StatusOK).Body.Bytes(), "id").Str
+	require.True(t, strings.HasPrefix(id, "file-cvx-"))
+	local := func(method, suffix, key string, status int) {
+		req := httptest.NewRequest(method, "/v1/files/"+id+suffix, nil)
+		req.Header.Set("Authorization", "Bearer "+key)
+		send(req, status)
+	}
+	local("GET", "", "sk-video-alice", 404)
+	local("GET", "/content", "sk-video-alice", 404)
+	local("DELETE", "", "sk-video-bob", 404)
+	require.Empty(t, h.upstream.snapshot())
+	payload := fmt.Sprintf(`{"model":"gpt-5.4","tools":[{"type":"video_read","execution":"server"}],"input":[{"role":"user","content":[{"type":"input_text","text":"Verify frames."},{"type":"input_video_reference","execution":"server","file_id":%q}]}]}`, id)
+	req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(payload))
+	req.Header.Set("Authorization", "Bearer sk-video-alice")
+	req.Header.Set("Content-Type", "application/json")
+	require.Equal(t, "video_read_call", gjson.GetBytes(send(req, 200).Body.Bytes(), "output.0.type").Str)
+	calls := h.upstream.snapshot()
+	require.NotEmpty(t, calls)
+	for _, call := range calls {
+		require.Equal(t, int64(102), call.accountID)
+	}
+	h.cfg.Gateway.CodexVideoReadBridgeEnabled = false
+	send(upload(), http.StatusServiceUnavailable)
+	h.apiKeyRepo.setBalance("sk-video-alice", 0)
+	local("DELETE", "", "sk-video-alice", 200)
+	require.Len(t, h.upstream.snapshot(), len(calls))
 }

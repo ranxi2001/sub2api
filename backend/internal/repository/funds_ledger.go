@@ -24,11 +24,22 @@ income_rows AS (
 ), cost_rows AS (
  SELECT id,channel_id,channel_name,amount::text,'CNY'::text AS currency,payment_method,recharged_at,created_at
  FROM channel_cost_records WHERE recharged_at >= $1 AND recharged_at < $2
+), cost_details AS (
+ SELECT * FROM cost_rows WHERE $6::text='' OR channel_id=$6
 ), totals AS (
  SELECT COALESCE((SELECT sum(amount::numeric) FROM income_rows WHERE included),0) AS income,
   COALESCE((SELECT sum(amount::numeric) FROM cost_rows),0) AS cost
+), breakdown AS (
+ SELECT channel_id,(array_agg(channel_name ORDER BY recharged_at DESC,id DESC))[1] AS channel_name,
+  NULL::text AS income,round(sum(amount::numeric),8)::text AS cost,
+  round(-sum(amount::numeric),8)::text AS profit,count(*) AS records
+ FROM cost_rows WHERE $7::boolean GROUP BY channel_id
+ UNION ALL
+ SELECT '','',round(income,8)::text,'0',round(income,8)::text,(SELECT count(*) FROM income_rows)
+ FROM totals WHERE $7 AND EXISTS(SELECT 1 FROM income_rows)
 )
 SELECT json_build_object(
+ 'rows',CASE WHEN $7 THEN COALESCE((SELECT json_agg(b ORDER BY channel_id='',cost::numeric DESC,channel_id) FROM breakdown b),'[]'::json) END,
  'summary',(SELECT json_build_object('income',round(income,8)::text,'cost',round(cost,8)::text,
   'profit',round(income-cost,8)::text,'margin',round(100*(income-cost)/NULLIF(income,0),8)::text,
   'complete',NOT EXISTS(SELECT 1 FROM income_rows WHERE NOT included),
@@ -37,8 +48,8 @@ SELECT json_build_object(
   'refunded_orders',(SELECT count(*) FROM income_rows WHERE refund_amount IS NOT NULL)) FROM totals),
  'income',json_build_object('total',(SELECT count(*) FROM income_rows),'items',COALESCE((SELECT json_agg(v ORDER BY recharged_at DESC,id DESC) FROM (
   SELECT * FROM income_rows ORDER BY recharged_at DESC,id DESC LIMIT $3 OFFSET $4) v),'[]'::json)),
- 'costs',json_build_object('total',(SELECT count(*) FROM cost_rows),'items',COALESCE((SELECT json_agg(v ORDER BY recharged_at DESC,id DESC) FROM (
-  SELECT * FROM cost_rows ORDER BY recharged_at DESC,id DESC LIMIT $3 OFFSET $5) v),'[]'::json)),
+ 'costs',json_build_object('total',(SELECT count(*) FROM cost_details),'items',COALESCE((SELECT json_agg(v ORDER BY recharged_at DESC,id DESC) FROM (
+  SELECT * FROM cost_details ORDER BY recharged_at DESC,id DESC LIMIT $3 OFFSET $5) v),'[]'::json)),
  'unlinked_legacy_card_orders',(SELECT count(*) FROM catfk_orders WHERE status='redeemed' AND cardinality(receipt_redeem_ids)=0 AND redeemed_at >= $1 AND redeemed_at < $2)
 )`
 
@@ -57,7 +68,7 @@ func (r *channelRepository) ReadFundsLedger(ctx context.Context, f service.Funds
 		return nil, err
 	}
 	var raw []byte
-	if err = tx.QueryRowContext(ctx, fundsLedgerQuery, f.From, f.Until, f.PageSize, (f.IncomePage-1)*f.PageSize, (f.CostPage-1)*f.PageSize).Scan(&raw); err != nil {
+	if err = tx.QueryRowContext(ctx, fundsLedgerQuery, f.From, f.Until, f.PageSize, (f.IncomePage-1)*f.PageSize, (f.CostPage-1)*f.PageSize, f.CostChannelID, f.Breakdown).Scan(&raw); err != nil {
 		return nil, err
 	}
 	out := &service.FundsLedgerSnapshot{From: f.From, Until: f.Until, QueriedAt: time.Now().UTC(), Currency: "CNY"}

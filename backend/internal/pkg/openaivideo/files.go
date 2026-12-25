@@ -144,6 +144,7 @@ type ownerUsage struct {
 }
 
 type storedFile struct {
+	noAudio  bool // true only for unambiguous track metadata
 	owner    OwnerHash
 	data     []byte
 	size     int64 // accounted bytes (buffer capacity)
@@ -633,7 +634,8 @@ func (s *Store) Upload(c *gin.Context, owner OwnerHash, hasOwner bool) {
 		writeFileError(c, http.StatusBadRequest, "invalid_request_error", "missing_file", "file", "file is required")
 		return
 	}
-	if errMP4 := ValidateMP4(data); errMP4 != nil {
+	var tracks mp4Tracks
+	if errMP4 := tracks.validate(data); errMP4 != nil {
 		writeFileError(c, http.StatusBadRequest, "invalid_request_error", "invalid_file_format", "file", "file must be an MP4 video: "+errMP4.Error())
 		return
 	}
@@ -646,7 +648,7 @@ func (s *Store) Upload(c *gin.Context, owner OwnerHash, hasOwner bool) {
 		s.releaseExtra(owner, int64(len(data)))
 	}
 
-	id, entry, ok := s.commit(owner, data, sanitizeFilename(filename), reserved)
+	id, entry, ok := s.commit(owner, data, sanitizeFilename(filename), reserved, tracks.noAudio())
 	if !ok {
 		writeFileError(c, http.StatusServiceUnavailable, "server_error", "video_storage_full", "", "Temporary video storage is full; retry later")
 		return
@@ -976,7 +978,7 @@ func (s *Store) chargeLocked(owner OwnerHash, bytes int64, files int) {
 	}
 }
 
-func (s *Store) commit(owner OwnerHash, data []byte, filename string, reserved int64) (string, *storedFile, bool) {
+func (s *Store) commit(owner OwnerHash, data []byte, filename string, reserved int64, noAudio bool) (string, *storedFile, bool) {
 	id, errID := newFileID()
 	if errID != nil {
 		return "", nil, false
@@ -992,6 +994,7 @@ func (s *Store) commit(owner OwnerHash, data []byte, filename string, reserved i
 		return "", nil, false
 	}
 	entry := &storedFile{
+		noAudio:  noAudio,
 		owner:    owner,
 		data:     data,
 		size:     int64(cap(data)),
@@ -1011,32 +1014,46 @@ func (s *Store) commit(owner OwnerHash, data []byte, filename string, reserved i
 // immediately, while owner and global memory quotas are refunded only after the
 // last active lease is released.
 func (s *Store) Acquire(owner OwnerHash, hasOwner bool, id string) ([]byte, func(), bool) {
-	data, _, release, ok := s.AcquireWithFilename(owner, hasOwner, id)
-	return data, release, ok
+	file, release, ok := s.acquire(owner, hasOwner, id)
+	return file.data, release, ok
 }
 
 // AcquireWithFilename behaves like Acquire and also returns the sanitized
 // filename originally supplied during upload.
 func (s *Store) AcquireWithFilename(owner OwnerHash, hasOwner bool, id string) ([]byte, string, func(), bool) {
+	file, release, ok := s.acquire(owner, hasOwner, id)
+	return file.data, file.filename, release, ok
+}
+
+// AcquireForTurn binds the validated container metadata to the same lease
+// as the bytes. Never infer track absence from a missing upstream audio block.
+func (s *Store) AcquireForTurn(ctx context.Context, owner OwnerHash, hasOwner bool, id string) (context.Context, func(), bool) {
+	file, release, ok := s.acquire(owner, hasOwner, id)
+	if !ok {
+		return ctx, nil, false
+	}
+	return context.WithValue(ctx, fileKey{}, file), release, true
+}
+
+func (s *Store) acquire(owner OwnerHash, hasOwner bool, id string) (stagedFile, func(), bool) {
 	if s == nil || !hasOwner || !validStoreFileID(id) {
-		return nil, "", nil, false
+		return stagedFile{}, nil, false
 	}
 	s.mu.Lock()
 	entry := s.files[id]
 	if entry == nil || !entry.owner.matches(owner) {
 		s.mu.Unlock()
-		return nil, "", nil, false
+		return stagedFile{}, nil, false
 	}
 	if !s.now().Before(entry.expires) {
 		s.removeLocked(id)
 		s.mu.Unlock()
-		return nil, "", nil, false
+		return stagedFile{}, nil, false
 	}
 	entry.refs++
-	data := entry.data
-	filename := entry.filename
+	file := stagedFile{id: id, data: entry.data, filename: entry.filename, noAudio: entry.noAudio}
 	s.mu.Unlock()
-	return data, filename, sync.OnceFunc(func() {
+	return file, sync.OnceFunc(func() {
 		s.releaseLease(entry)
 	}), true
 }
@@ -1292,6 +1309,17 @@ func childBoxes(b []byte, visit func(mp4Box) error) error {
 
 // ValidateMP4 checks that data is a valid ISO BMFF MP4 container carrying a video track.
 func ValidateMP4(data []byte) error {
+	var tracks mp4Tracks
+	return tracks.validate(data)
+}
+
+type mp4Tracks struct {
+	video, audio, ambiguous bool
+}
+
+func (t mp4Tracks) noAudio() bool { return t.video && !t.audio && !t.ambiguous }
+
+func (t *mp4Tracks) validate(data []byte) error {
 	var boxes []mp4Box
 	if err := childBoxes(data, func(box mp4Box) error {
 		if len(boxes) >= 4096 {
@@ -1335,27 +1363,49 @@ func ValidateMP4(data []byte) error {
 	if mdatCount == 0 {
 		return errors.New("missing mdat box")
 	}
-	hasVideo := false
 	errVideo := childBoxes(moov, func(trak mp4Box) error {
 		if trak.typ != "trak" {
 			return nil
 		}
-		return childBoxes(trak.body, func(mdia mp4Box) error {
+		media, handlers := 0, 0
+		err := childBoxes(trak.body, func(mdia mp4Box) error {
 			if mdia.typ != "mdia" {
 				return nil
 			}
+			media++
 			return childBoxes(mdia.body, func(hdlr mp4Box) error {
-				if hdlr.typ == "hdlr" && len(hdlr.body) >= 12 && string(hdlr.body[8:12]) == "vide" {
-					hasVideo = true
+				if hdlr.typ != "hdlr" {
+					return nil
+				}
+				handlers++
+				if len(hdlr.body) < 12 {
+					t.ambiguous = true
+					return nil
+				}
+				switch string(hdlr.body[8:12]) {
+				case "vide":
+					t.video = true
+				case "soun":
+					t.audio = true
+				case "text", "subt", "sbtl", "meta", "tmcd":
+					// Non-audio tracks can accompany a video.
+				default:
+					t.ambiguous = true
 				}
 				return nil
 			})
 		})
+		// Keep legacy validation permissive, but don't infer missing audio
+		// from incomplete or conflicting track descriptions.
+		if media != 1 || handlers != 1 {
+			t.ambiguous = true
+		}
+		return err
 	})
 	if errVideo != nil {
 		return errVideo
 	}
-	if !hasVideo {
+	if !t.video {
 		return errors.New("missing video track")
 	}
 	return nil

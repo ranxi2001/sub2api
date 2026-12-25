@@ -37,6 +37,7 @@ type userRepository struct {
 }
 
 var _ service.RedeemUserAdjustmentRepository = (*userRepository)(nil)
+var _ service.TotalRechargedAccrualRepository = (*userRepository)(nil)
 
 func NewUserRepository(client *dbent.Client, sqlDB *sql.DB) service.UserRepository {
 	return newUserRepositoryWithSQL(client, sqlDB)
@@ -977,6 +978,34 @@ func (r *userRepository) UpdateBalance(ctx context.Context, id int64, amount flo
 		return translatePersistenceError(err, service.ErrUserNotFound, nil)
 	}
 	if n == 0 {
+		return service.ErrUserNotFound
+	}
+	return nil
+}
+
+// AddTotalRecharged 原子累加累计充值（users.total_recharged）。仅供已确认属于
+// 充值口径的入账路径调用（管理员上分；在线支付/正额兑换码在 UpdateBalance
+// 内部累加，不要重复调用）。amount <= 0 直接跳过，与 UpdateBalance 口径一致。
+func (r *userRepository) AddTotalRecharged(ctx context.Context, id int64, amount float64) error {
+	if amount <= 0 {
+		return nil
+	}
+	const updateSQL = `
+		UPDATE users
+		SET total_recharged = COALESCE(total_recharged, 0) + $1,
+			updated_at = NOW()
+		WHERE id = $2 AND deleted_at IS NULL
+	`
+	client := clientFromContext(ctx, r.client)
+	result, err := client.ExecContext(ctx, updateSQL, amount, id)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
 		return service.ErrUserNotFound
 	}
 	return nil

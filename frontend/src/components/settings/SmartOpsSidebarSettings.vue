@@ -19,7 +19,7 @@
       </div>
       <div class="grid gap-x-8 gap-y-5 md:grid-cols-2">
         <div v-for="item in SMART_OPS_MENU_ITEMS" :key="item.path" class="flex items-center justify-between gap-4">
-          <label :for="toggleId(item.path)" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t(item.label) }}</label>
+          <label :for="toggleId(item.path)" :data-settings-field="item.label" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t(item.label) }}</label>
           <Toggle :id="toggleId(item.path)" :aria-label="t(item.label)" :model-value="!modelValue.includes(item.path)" @update:model-value="setVisible(item.path, $event)" />
         </div>
       </div>

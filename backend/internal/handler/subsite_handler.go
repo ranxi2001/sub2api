@@ -1,11 +1,14 @@
 package handler
 
 import (
+	"encoding/json"
+	"errors"
+	"strconv"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
-	"strconv"
 )
 
 type SubsiteHandler struct{ s *service.SubsiteService }
@@ -48,6 +51,19 @@ func (h *SubsiteHandler) List(c *gin.Context) {
 	}
 	response.Success(c, v)
 }
+func bindSubsiteFields(c *gin.Context, input any) bool {
+	if err := c.ShouldBindJSON(input); err != nil {
+		var mismatch *json.UnmarshalTypeError
+		if errors.As(err, &mismatch) && mismatch.Field != "" {
+			response.ErrorFrom(c, service.SubsiteFieldErrors(map[string]string{mismatch.Field: "INVALID_TYPE"}))
+		} else {
+			response.BadRequest(c, "invalid request")
+		}
+		return false
+	}
+	return true
+}
+
 func (h *SubsiteHandler) Create(c *gin.Context) {
 	u, ok := h.auth(c)
 	if !ok {
@@ -60,13 +76,11 @@ func (h *SubsiteHandler) Create(c *gin.Context) {
 		PlatformPrefix string `json:"platform_prefix"`
 		PlatformSuffix string `json:"platform_suffix"`
 		CustomDomain   string `json:"custom_domain"`
-		AdminPassword  string `json:"admin_password"`
 		TurnstileToken string `json:"turnstile_token"`
 		TencentTicket  string `json:"tencent_ticket"`
 		TencentRandstr string `json:"tencent_randstr"`
 	}
-	if c.ShouldBindJSON(&q) != nil {
-		response.BadRequest(c, "invalid request")
+	if !bindSubsiteFields(c, &q) {
 		return
 	}
 	v, e := h.s.OpenSite(c.Request.Context(), u, service.SubsiteOpeningInput{
@@ -76,7 +90,6 @@ func (h *SubsiteHandler) Create(c *gin.Context) {
 		PlatformPrefix: q.PlatformPrefix,
 		PlatformSuffix: q.PlatformSuffix,
 		CustomDomain:   q.CustomDomain,
-		AdminPassword:  q.AdminPassword,
 		CaptchaProof:   captchaProof(q.TurnstileToken, q.TencentTicket, q.TencentRandstr),
 		RemoteIP:       c.ClientIP(),
 	})
@@ -169,13 +182,41 @@ func (h *SubsiteHandler) VerifyDomain(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"verified": true})
 }
+func (h *SubsiteHandler) Markup(c *gin.Context) {
+	siteID, ownerID, ok := h.site(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	if c.Request.Method == "GET" {
+		rate, err := h.s.OwnerMarkup(ctx, siteID, ownerID)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, gin.H{"markup_rate": rate})
+		return
+	}
+	var input struct {
+		MarkupRate *float64 `json:"markup_rate"`
+	}
+	if !bindSubsiteFields(c, &input) {
+		return
+	}
+	if err := h.s.SetOwnerMarkup(ctx, siteID, ownerID, input.MarkupRate); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"updated": true})
+}
+
 func (h *SubsiteHandler) Groups(c *gin.Context) {
-	id, u, ok := h.site(c)
+	id, ownerID, ok := h.site(c)
 	if !ok {
 		return
 	}
 	if c.Request.Method == "GET" {
-		v, e := h.s.Repository().Groups(c.Request.Context(), id)
+		v, e := h.s.OwnerGroups(c.Request.Context(), id, ownerID)
 		if e != nil {
 			response.ErrorFrom(c, e)
 			return
@@ -183,12 +224,27 @@ func (h *SubsiteHandler) Groups(c *gin.Context) {
 		response.Success(c, v)
 		return
 	}
-	var q service.SubsiteGroup
-	if c.ShouldBindJSON(&q) != nil {
-		response.BadRequest(c, "invalid request")
-		return
+	var input struct {
+		GroupID int64 `json:"group_id"`
+		service.SubsiteOwnerOverride
 	}
-	if e := h.s.Repository().SetGroup(c.Request.Context(), id, u, false, q); e != nil {
+	if c.Request.Method == "DELETE" {
+		groupID, err := strconv.ParseInt(c.Param("group_id"), 10, 64)
+		if err != nil {
+			response.ErrorFrom(c, service.SubsiteFieldErrors(map[string]string{"group_id": "INVALID_ID"}))
+			return
+		}
+		input.GroupID = groupID
+	} else {
+		if !bindSubsiteFields(c, &input) {
+			return
+		}
+		if input.MarkupOverride == nil && input.SellMultiplier == nil {
+			response.ErrorFrom(c, service.SubsiteFieldErrors(map[string]string{"markup_override": "ONE_PRICE_REQUIRED", "sell_multiplier": "ONE_PRICE_REQUIRED"}))
+			return
+		}
+	}
+	if e := h.s.SetOwnerOverride(c.Request.Context(), id, ownerID, input.GroupID, input.SubsiteOwnerOverride); e != nil {
 		response.ErrorFrom(c, e)
 		return
 	}
@@ -234,6 +290,9 @@ func RegisterSubsiteRoutes(v1 *gin.RouterGroup, h *SubsiteHandler, jwt middlewar
 	g.POST("/:id/domains/:domain_id/verify", h.VerifyDomain)
 	g.GET("/:id/groups", h.Groups)
 	g.PUT("/:id/groups", h.Groups)
+	g.DELETE("/:id/groups/:group_id", h.Groups)
+	g.GET("/:id/markup", h.Markup)
+	g.PUT("/:id/markup", h.Markup)
 	g.GET("/:id/customers", h.Customers)
 	g.GET("/:id/ledger", h.Ledger)
 }
