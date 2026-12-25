@@ -187,7 +187,9 @@ func profitOAuthChannels(ctx context.Context, tx *sql.Tx, raw string) (map[int64
 }
 
 const profitOperationsCohort = `accounts_config AS (
- SELECT * FROM jsonb_to_recordset($3::jsonb) AS c(id bigint,name text,key text,attribution text,updated_at timestamptz,deleted boolean,multiplier numeric,cost_basis text,schedulable boolean,concurrency integer,status text,url_key text,url_attribution text,url_channel_id bigint,url_origin_hash text,channel_id bigint,channel_name text,channel_code text,channel_remark text,channel_revision bigint,assignment text,oauth_channel_id bigint,account_type text)
+ SELECT c.*, (a.extra->'new_api_apply_usd_rate') IS DISTINCT FROM 'false'::jsonb AS apply_usd_rate
+ FROM jsonb_to_recordset($3::jsonb) AS c(id bigint,name text,key text,attribution text,updated_at timestamptz,deleted boolean,multiplier numeric,cost_basis text,schedulable boolean,concurrency integer,status text,url_key text,url_attribution text,url_channel_id bigint,url_origin_hash text,channel_id bigint,channel_name text,channel_code text,channel_remark text,channel_revision bigint,assignment text,oauth_channel_id bigint,account_type text)
+ LEFT JOIN accounts a ON a.id=c.id
 ), cohort AS (
  SELECT * FROM accounts_config WHERE ($4='' OR key=$4) AND ($5::bigint=0 OR id=$5) AND ($11::bigint=0 OR channel_id=$11)
 )`
@@ -216,7 +218,7 @@ const profitOperationsBase = `WITH ` + profitOperationsCohort + `, event_rows AS
  COALESCE('channel:'||owner.channel_id::text,c.url_key,'unknown:account_missing') AS upstream_key,
  CASE WHEN e.channel_id IS NOT NULL OR h.channel_id IS NOT NULL THEN 'historical_channel' WHEN legacy.channel_id IS NOT NULL THEN 'legacy_channel_estimate' WHEN owner.channel_id IS NOT NULL THEN 'provider_url' ELSE COALESCE(c.url_attribution,'account_missing') END AS attribution,
  c.name AS account_name,c.updated_at AS config_updated_at,c.deleted,` + profitRequestCostMultiplierSQL + ` AS multiplier,
- u.procurement_cost_snapshot IS NOT NULL AS has_procurement_snapshot,
+ u.procurement_cost_snapshot IS NOT NULL AS has_procurement_snapshot,c.apply_usd_rate,
  owner.channel_id AS explicit_channel_id,ch.name AS channel_name,ch.code AS channel_code,ch.remark AS channel_remark,ch.revision AS channel_revision,p.id AS provider_id,p.site_type AS provider_site_type,
  CASE WHEN snap.amount IS NOT NULL THEN snap.amount
       WHEN $18::bool AND jsonb_typeof(p.metrics->'today_spend')='number' AND p.observed_at>=$12::timestamptz AND p.observed_at<$13::timestamptz THEN (p.metrics->>'today_spend')::numeric END AS wallet_spend,
@@ -279,19 +281,23 @@ const profitOperationsBase = `WITH ` + profitOperationsCohort + `, event_rows AS
  CASE WHEN stream AND first_token_ms>0 AND (actual_cost>0 OR total_cost>0 OR account_stats_cost>0 OR input_tokens>0 OR output_tokens>0 OR cache_read_tokens>0 OR cache_creation_tokens>0) THEN first_token_ms END AS ttft,
  CASE WHEN duration_ms>0 AND (actual_cost>0 OR total_cost>0 OR account_stats_cost>0 OR input_tokens>0 OR output_tokens>0 OR cache_read_tokens>0 OR cache_creation_tokens>0) THEN duration_ms END AS measured_duration
  FROM scoped
+), mixed_wallets AS (
+ SELECT provider_id FROM bases WHERE provider_site_type='newapi'
+ GROUP BY provider_id HAVING count(DISTINCT apply_usd_rate)>1
 ), priced AS MATERIALIZED (
- -- Bound channels do not take a per-request bill. Their report cost is the
- -- wallet snapshot stored for this exact window. Today's card is only a
- -- fallback when that window is the Asia/Shanghai consumption day. Unbound
- -- channels keep the multiplier estimate. A missing estimate stays NULL.
- SELECT *,CASE WHEN provider_id IS NULL THEN estimated END AS effective_cost FROM bases
+ SELECT bases.*,mixed.provider_id IS NOT NULL AS mixed_usd_rate,
+ CASE WHEN bases.provider_id IS NULL OR mixed.provider_id IS NOT NULL THEN estimated END AS effective_cost,
+ CASE WHEN mixed.provider_id IS NULL THEN
+   CASE WHEN provider_site_type='newapi' AND wallet_currency='USD' AND NOT apply_usd_rate THEN wallet_spend/7.0
+        ELSE wallet_spend END END AS settled_spend
+ FROM bases LEFT JOIN mixed_wallets mixed ON mixed.provider_id=bases.provider_id
 )`
 
 // One stored window amount per provider, never a sum across that provider's requests.
 const profitWalletColumns = `,
- COALESCE(count(provider_id)=count(*) AND count(*)>0 AND count(DISTINCT provider_id)=1 AND max(wallet_spend) IS NOT NULL AND max(NULLIF(wallet_currency,''))='USD', false) AS wallet_usd_ok,
- COALESCE(count(provider_id)=count(*) AND count(*)>0 AND count(DISTINCT provider_id)=1 AND max(wallet_spend) IS NOT NULL AND COALESCE(max(NULLIF(wallet_currency,'')),'')<>'' AND max(NULLIF(wallet_currency,''))<>'USD', false) AS wallet_other_currency,
- CASE WHEN count(DISTINCT provider_id)=1 AND count(provider_id)=count(*) THEN max(wallet_spend) END AS wallet_spend,
+ COALESCE(count(provider_id)=count(*) AND count(*)>0 AND count(DISTINCT provider_id)=1 AND max(settled_spend) IS NOT NULL AND max(NULLIF(wallet_currency,''))='USD', false) AS wallet_usd_ok,
+ COALESCE(count(provider_id)=count(*) AND count(*)>0 AND count(DISTINCT provider_id)=1 AND max(settled_spend) IS NOT NULL AND COALESCE(max(NULLIF(wallet_currency,'')),'')<>'' AND max(NULLIF(wallet_currency,''))<>'USD', false) AS wallet_other_currency,
+ CASE WHEN count(DISTINCT provider_id)=1 AND count(provider_id)=count(*) THEN max(settled_spend) END AS wallet_spend,
  CASE WHEN count(DISTINCT provider_id)=1 AND count(provider_id)=count(*) THEN NULLIF(max(NULLIF(wallet_currency,'')),'') END AS wallet_currency,
  CASE WHEN count(DISTINCT provider_id)=1 AND count(provider_id)=count(*) THEN max(wallet_observed_at) END AS wallet_observed_at,
  CASE WHEN count(DISTINCT provider_id)=1 AND count(provider_id)=count(*) THEN max(wallet_error) END AS wallet_error,
@@ -310,7 +316,8 @@ var profitOperationsAggregate = `count(*) AS requests,
  count(estimated) AS cost_covered_requests,count(*) FILTER(WHERE estimated IS NULL) AS unknown_cost_requests,
  count(provider_id) AS supplier_requests,
  count(upstream_reported) FILTER (WHERE provider_id IS NOT NULL) AS bill_requests,
- count(estimated) FILTER (WHERE provider_id IS NULL) AS estimated_requests,
+ count(effective_cost) AS estimated_requests,
+ count(*) FILTER (WHERE mixed_usd_rate) AS mixed_usd_rate_requests,
  CASE WHEN count(*)=0 THEN 0 WHEN count(effective_cost)=count(*) THEN sum(effective_cost) END AS upstream_cost,
  CASE WHEN count(*)=0 THEN 0 WHEN count(effective_cost)=count(*) AND count(income)=count(*) THEN sum(income)-sum(effective_cost) END AS gross_profit,
  CASE WHEN count(effective_cost)=count(*) AND count(income)=count(*) AND sum(income)>0 THEN (sum(income)-sum(effective_cost))/sum(income) END AS gross_margin,
@@ -403,7 +410,7 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
 	}
 	// A missing wallet stays unavailable. wallet_not_split is only for a usable
 	// window amount that must not be divided across account or model rows.
-	costSource := `CASE WHEN g.supplier_requests=0 THEN 'estimate' WHEN NOT g.wallet_usd_ok AND NOT g.wallet_other_currency THEN 'wallet_unavailable' WHEN $16::bool AND g.wallet_usd_ok AND $18::bool THEN 'wallet_today' WHEN $16::bool AND g.wallet_usd_ok THEN 'wallet_window' WHEN $16::bool AND g.wallet_other_currency THEN 'wallet_currency' WHEN NOT $16::bool AND ($15::bool OR NOT $17::bool) THEN 'wallet_not_split' ELSE 'wallet_unavailable' END`
+	costSource := `CASE WHEN g.supplier_requests=0 THEN 'estimate' WHEN g.mixed_usd_rate_requests=g.supplier_requests THEN 'estimate_mixed_usd_rate' WHEN NOT g.wallet_usd_ok AND NOT g.wallet_other_currency THEN 'wallet_unavailable' WHEN $16::bool AND g.wallet_usd_ok AND $18::bool THEN 'wallet_today' WHEN $16::bool AND g.wallet_usd_ok THEN 'wallet_window' WHEN $16::bool AND g.wallet_other_currency THEN 'wallet_currency' WHEN NOT $16::bool AND ($15::bool OR NOT $17::bool) THEN 'wallet_not_split' ELSE 'wallet_unavailable' END`
 	// Sort and direction are strictly validated before SQL construction.
 	// Rank after the wallet override so upstream_cost sorts by the displayed amount.
 	rowInner := `SELECT (to_jsonb(g) || jsonb_build_object(
@@ -418,10 +425,10 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
  g.name,g.key FROM grouped g` + billJoin
 	rowQuery := `SELECT merged, row_number() OVER (ORDER BY ` + order + `) AS ord FROM (` + rowInner + `) ordered ORDER BY ord`
 	query := profitOperationsBase + syncFrom + `, grouped AS (SELECT ` + dimension + ` AS key,` + name + ` AS name,` + profitOperationsAggregate + channelFields + profitWalletColumns + ` FROM priced GROUP BY ` + dimension + `), summary AS (SELECT ` + profitOperationsAggregate + ` FROM priced), channel_roll AS (
- SELECT COALESCE(explicit_channel_id,0) AS roll_channel,count(*) AS requests,count(provider_id) AS supplier_requests,count(effective_cost) AS estimate_rows,sum(effective_cost) AS estimate_sum` + profitWalletColumns + ` FROM priced GROUP BY COALESCE(explicit_channel_id,0)), wallet_total AS (
+ SELECT COALESCE(explicit_channel_id,0) AS roll_channel,count(*) AS requests,count(provider_id) FILTER (WHERE NOT mixed_usd_rate) AS supplier_requests,count(effective_cost) AS estimate_rows,sum(effective_cost) AS estimate_sum` + profitWalletColumns + ` FROM priced GROUP BY COALESCE(explicit_channel_id,0)), wallet_total AS (
  SELECT COALESCE(sum(requests),0) AS requests,COALESCE(bool_or(supplier_requests>0 AND NOT wallet_usd_ok),false) AS blocked,COALESCE(bool_or(supplier_requests>0 AND wallet_other_currency),false) AS other_currency,COALESCE(bool_or(supplier_requests=0 AND estimate_rows IS DISTINCT FROM requests),false) AS estimate_incomplete,COALESCE(sum(wallet_spend) FILTER (WHERE supplier_requests>0 AND wallet_usd_ok),0) AS wallet_sum,COALESCE(sum(estimate_sum) FILTER (WHERE supplier_requests=0 AND estimate_rows=requests),0) AS estimate_sum FROM channel_roll)
  SELECT jsonb_build_object('summary',(SELECT to_jsonb(s) || jsonb_build_object(
- 'cost_source',to_jsonb(CASE WHEN COALESCE(s.supplier_requests,0)=0 THEN 'estimate' WHEN w.blocked AND w.other_currency THEN 'wallet_currency' WHEN w.blocked OR w.estimate_incomplete THEN 'wallet_unavailable' WHEN $15::bool THEN 'wallet_not_split' WHEN s.supplier_requests<s.requests THEN 'mixed' WHEN $18::bool THEN 'wallet_today' ELSE 'wallet_window' END),
+ 'cost_source',to_jsonb(CASE WHEN COALESCE(s.supplier_requests,0)=0 THEN 'estimate' WHEN s.mixed_usd_rate_requests=s.supplier_requests THEN 'estimate_mixed_usd_rate' WHEN w.blocked AND w.other_currency THEN 'wallet_currency' WHEN w.blocked OR w.estimate_incomplete THEN 'wallet_unavailable' WHEN $15::bool THEN 'wallet_not_split' WHEN s.mixed_usd_rate_requests>0 OR s.supplier_requests<s.requests THEN 'mixed' WHEN $18::bool THEN 'wallet_today' ELSE 'wallet_window' END),
  'wallet_basis',to_jsonb(CASE WHEN $18::bool THEN 'wallet_today' ELSE 'wallet_window' END),
  'upstream_cost',CASE WHEN $14::bool AND NOT $15::bool THEN CASE WHEN w.requests=0 THEN to_jsonb(0::numeric) WHEN w.blocked OR w.estimate_incomplete THEN 'null'::jsonb ELSE to_jsonb(w.wallet_sum+w.estimate_sum) END ELSE to_jsonb(s.upstream_cost) END,
  'gross_profit',CASE WHEN $14::bool AND NOT $15::bool THEN CASE WHEN w.requests=0 THEN to_jsonb(0::numeric) WHEN NOT (w.blocked OR w.estimate_incomplete) AND s.request_income IS NOT NULL THEN to_jsonb(s.request_income-(w.wallet_sum+w.estimate_sum)) ELSE 'null'::jsonb END ELSE to_jsonb(s.gross_profit) END,
@@ -440,7 +447,7 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
  'catalog_total',(SELECT count(DISTINCT key) FROM cohort c WHERE NOT deleted AND ($6::bigint=0 OR EXISTS(SELECT 1 FROM account_groups ag WHERE ag.account_id=c.id AND ag.group_id=$6))),
  'account_details_limit',100,'historical_upstream_snapshot_requests',(SELECT historical_channel_requests FROM summary),'historical_cost_multiplier_snapshot_requests',(SELECT historical_multiplier_requests FROM summary),
  'wallet_synced_at',(SELECT to_jsonb(max(observed_at)) FROM provider_spend_snapshots WHERE window_from=$1 AND window_until=$2 AND amount IS NOT NULL),
- 'cost_formula','request procurement estimate: persisted usage_logs.total_cost * captured procurement multiplier once; unknown gateway snapshots stay unknown; legacy estimate: total_cost * current extra.cost_multiplier (default 0.1); bound channel wallet accounting is unchanged and never split across requests',
+ 'cost_formula','request procurement estimate: persisted usage_logs.total_cost * captured procurement multiplier once; unknown gateway snapshots stay unknown; legacy estimate: total_cost * current extra.cost_multiplier (default 0.1); New API USD-labelled wallet in USD billing units: checked as-is, unchecked CNY / 7, mixed flags use request estimates',
  'income_source','persisted usage_logs.actual_cost; subscription usage valuation, not cash receipts; no guarantee of debit in simple mode',
  'standard_source','persisted usage_logs.total_cost; historical model/cache/per-request pricing is not recalculated',
  'account_rate_multiplier_used',false,'error_rate',NULL)`
