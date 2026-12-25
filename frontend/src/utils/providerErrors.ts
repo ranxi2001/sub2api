@@ -10,6 +10,7 @@ const KNOWN: Record<string, string> = {
   PROVIDER_KEY_NOT_FOUND: 'keyGone',
   PROVIDER_KEY_UNAVAILABLE: 'keyDisabled',
   PROVIDER_KEY_SECRET_UNAVAILABLE: 'keyHidden',
+  ACCOUNT_NOT_FOUND: 'accountGone',
   PROVIDER_ACCOUNT_ELSEWHERE: 'keyElsewhere',
   MIXED_CHANNEL: 'mixedChannel'
 }

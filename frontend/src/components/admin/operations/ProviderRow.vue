@@ -68,14 +68,17 @@
       <div v-else class="max-h-80 overflow-auto rounded-lg border border-gray-200 dark:border-dark-700">
         <table class="w-full text-left text-sm">
           <thead class="sticky top-0 bg-gray-50 text-gray-500 dark:bg-dark-800 dark:text-gray-400"><tr>
-            <th class="px-4 py-2 font-normal">{{ t('matureProviders.account') }}</th><th v-if="hasRemoteGroups" class="hidden px-4 py-2 font-normal sm:table-cell">{{ t('matureProviders.remoteGroup') }}</th><th class="px-4 py-2 text-right font-normal">{{ t('matureProviders.concurrent') }}</th><th class="px-4 py-2"><span class="sr-only">{{ t('matureProviders.moveOut') }}</span></th>
+            <th class="px-2 py-2 sm:px-4 font-normal">{{ t('matureProviders.account') }}</th><th v-if="hasRemoteGroups" class="hidden px-2 py-2 sm:px-4 font-normal sm:table-cell">{{ t('matureProviders.remoteGroup') }}</th><th class="px-2 py-2 sm:px-4 text-right font-normal">{{ t('matureProviders.concurrent') }}</th><th class="px-2 py-2 sm:px-4"><span class="sr-only">{{ t('matureProviders.accountActions') }}</span></th>
           </tr></thead>
           <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
             <tr v-for="account in accounts" :key="account.id" class="hover:bg-gray-50 dark:hover:bg-dark-800/60" @mouseenter="focusedID = account.id" @mouseleave="focusedID = 0">
-              <td class="px-4 py-2"><span class="flex min-w-0 items-center gap-2"><PlatformIcon :platform="account.platform as GroupPlatform" size="sm" class="text-gray-500" /><span class="min-w-0 break-all text-gray-900 dark:text-gray-100">{{ account.name }}</span><span class="shrink-0 text-gray-400">#{{ account.id }}</span><span v-if="account.status !== 'active' || !account.schedulable" class="badge badge-warning shrink-0">{{ t(account.status === 'active' ? 'matureProviders.paused' : 'matureProviders.unhealthy') }}</span></span></td>
-              <td v-if="hasRemoteGroups" class="hidden px-4 py-2 text-gray-600 dark:text-gray-300 sm:table-cell">{{ account.remote_group || '' }}</td>
-              <td class="whitespace-nowrap px-4 py-2 text-right tabular-nums text-gray-600 dark:text-gray-300"><b class="font-semibold text-gray-900 dark:text-gray-100">{{ account.in_use }}</b> / {{ account.concurrency || t('matureProviders.unlimited') }}</td>
-              <td class="px-4 py-2 text-right"><button type="button" class="whitespace-nowrap rounded text-gray-500 hover:text-red-600 hover:underline dark:text-gray-400" @click="emit('detach', account)">{{ t('matureProviders.moveOut') }}</button></td>
+              <td class="w-full px-2 py-2 sm:px-4"><span class="flex min-w-0 items-center gap-2"><PlatformIcon :platform="account.platform as GroupPlatform" size="sm" class="text-gray-500" /><span class="min-w-0 break-all text-gray-900 dark:text-gray-100">{{ account.name }}</span><span class="hidden shrink-0 text-gray-400 sm:inline">#{{ account.id }}</span><span v-if="account.status !== 'active' || !account.schedulable" class="badge badge-warning shrink-0">{{ t(account.status === 'active' ? 'matureProviders.paused' : 'matureProviders.unhealthy') }}</span></span></td>
+              <td v-if="hasRemoteGroups" class="hidden px-2 py-2 sm:px-4 text-gray-600 dark:text-gray-300 sm:table-cell">{{ account.remote_group || '' }}</td>
+              <td class="whitespace-nowrap px-2 py-2 sm:px-4 text-right tabular-nums text-gray-600 dark:text-gray-300"><b class="font-semibold text-gray-900 dark:text-gray-100">{{ account.in_use }}</b> / {{ account.concurrency || t('matureProviders.unlimited') }}</td>
+              <td class="px-2 py-2 sm:px-4 text-right"><span class="inline-flex gap-3 whitespace-nowrap sm:gap-4">
+                <button type="button" class="rounded text-primary-700 hover:underline disabled:cursor-wait disabled:no-underline disabled:opacity-60 dark:text-primary-300" :disabled="openingAccount === account.id" :aria-label="t('matureProviders.editAccountNamed', { name: account.name })" :data-testid="`account-${account.id}-edit`" @click="emit('editAccount', account)">{{ t(openingAccount === account.id ? 'matureProviders.openingAccount' : 'matureProviders.editAccount') }}</button>
+                <button type="button" class="rounded text-gray-500 hover:text-red-600 hover:underline dark:text-gray-400" :data-testid="`account-${account.id}-move-out`" @click="emit('detach', account)">{{ t('matureProviders.moveOut') }}</button>
+              </span></td>
             </tr>
           </tbody>
         </table>
@@ -99,9 +102,11 @@ const props = defineProps<{
   usage?: ProviderUsage
   refreshing?: boolean
   error?: string
+  /** Account whose details are being read for editing. */
+  openingAccount?: number
   saveLimit: (limit: number) => Promise<boolean>
 }>()
-const emit = defineEmits<{ add: []; edit: []; remove: []; refresh: []; detach: [account: ProviderMember] }>()
+const emit = defineEmits<{ add: []; edit: []; remove: []; refresh: []; detach: [account: ProviderMember]; editAccount: [account: ProviderMember] }>()
 const { t } = useI18n()
 
 const open = ref(false), focusedID = ref(0)

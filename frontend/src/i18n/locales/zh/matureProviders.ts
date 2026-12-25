@@ -158,7 +158,8 @@ export default {
     "remote": "上游没有正常响应：{detail}",
     "network": "连不上服务器，检查网络后重试。",
     "other": "没有成功：{detail}",
-    "server": "服务器出错（{status}），稍后重试。"
+    "server": "服务器出错（{status}），稍后重试。",
+    "accountGone": "这个账号已经被删除，列表已更新。"
   },
   "total": "服务商总数",
   "page": "页",
@@ -186,5 +187,9 @@ export default {
   "totals": "累计消费 {spend}，累计充值 {recharge}",
   "readAt": "读取于 {time}",
   "costIs": "采购倍率 {rate}",
-  "accountRequired": "填写登录账号。暂时不想登录，就把密码也清空。"
+  "accountRequired": "填写登录账号。暂时不想登录，就把密码也清空。",
+  "accountActions": "操作",
+  "editAccount": "编辑",
+  "editAccountNamed": "编辑账号 {name}",
+  "openingAccount": "打开中…"
 }

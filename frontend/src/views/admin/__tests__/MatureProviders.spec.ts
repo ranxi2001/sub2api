@@ -10,6 +10,11 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, isAdmi
 vi.mock('@/stores', () => ({ useAuthStore: () => ({ user: { id: 1 }, isAdmin: true }) }))
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string, values?: object) => (values ? `${key} ${JSON.stringify(values)}` : key) }) }))
 
+vi.mock('@/components/account/EditAccountModal.vue', () => ({ default: {
+  name: 'EditAccountModal', props: { show: Boolean, account: Object, proxies: Array, proxiesLoadError: Boolean, groups: Array }, emits: ['close', 'updated', 'retry-proxies'],
+  template: '<div v-if="show" data-testid="account-editor">{{ account.name }}</div>'
+} }))
+
 const metrics = { balance: 812.4, today_spend: 36.18, total_spend: null, total_recharge: null, currency: 'USD' }
 const provider = { id: 7, revision: 3, max_concurrency: 400, name: 'Nebula', site_type: 'newapi', base_url: 'https://nebula.example.invalid', notes: '', cost_multiplier: null, low_balance_threshold: null, suppress_low_balance_alert: false, status: 'connected', metrics, auth_mode: 'password', account: 'boss', user_id: '', has_credential: true, refresh_interval_seconds: 0, observed_at: null, updated_at: '' }
 const member = (id: number, in_use: number, extra = {}) => ({ id, name: `acc-${id}`, platform: 'openai', status: 'active', schedulable: true, concurrency: 400, in_use, ...extra })
@@ -95,10 +100,56 @@ describe('provider list', () => {
     api.delete.mockResolvedValue({ data: {} })
     await open()
     await w.get('button[aria-expanded]').trigger('click')
-    await w.findAll('tbody button')[1].trigger('click')
+    await at('account-2-move-out').trigger('click')
     expect(api.delete).not.toHaveBeenCalled()
     await w.findAll('.modal-footer button').at(-1)!.trigger('click'); await flushPromises()
     expect(api.delete).toHaveBeenCalledWith('/admin/providers/7/accounts/2')
+  })
+  it('edits an account in the usual dialog without leaving the page', async () => {
+    const detail = { id: 2, name: 'acc-2', platform: 'openai', credentials: {} }
+    const base = api.get.getMockImplementation()!
+    api.get.mockImplementation(async (url: string) => {
+      if (url === '/admin/accounts/2') return { data: detail }
+      if (url === '/admin/proxies/all') return { data: [{ id: 4, name: 'Tokyo' }] }
+      return base(url)
+    })
+    await open()
+    await w.get('button[aria-expanded]').trigger('click')
+    await at('account-2-edit').trigger('click')
+    expect(at('account-2-edit').attributes('disabled')).toBeDefined()
+    await flushPromises(); await vi.dynamicImportSettled(); await flushPromises()
+    const editor = w.getComponent({ name: 'EditAccountModal' })
+    expect(editor.props()).toMatchObject({ show: true, account: detail, groups: [{ id: 5 }], proxies: [{ id: 4 }], proxiesLoadError: false })
+    expect(at('account-2-edit').attributes('disabled')).toBeUndefined()
+    usage = [{ provider_id: 7, in_use: 0, accounts: [member(2, 0, { name: 'renamed', concurrency: 50 })] }]
+    editor.vm.$emit('updated', detail); editor.vm.$emit('close'); await flushPromises()
+    expect(w.find('[data-testid="account-editor"]').exists()).toBe(false)
+    expect(w.get('tbody').text()).toContain('renamed')
+  })
+  it('opens only the account clicked last', async () => {
+    const pending: Record<string, (value: object) => void> = {}
+    const base = api.get.getMockImplementation()!
+    api.get.mockImplementation((url: string) => (/^\/admin\/accounts\/\d+$/.test(url) ? new Promise(resolve => { pending[url.split('/').pop()!] = resolve }) : url === '/admin/proxies/all' ? Promise.resolve({ data: [] }) : base(url)))
+    await open()
+    await w.get('button[aria-expanded]').trigger('click')
+    await at('account-1-edit').trigger('click')
+    await at('account-2-edit').trigger('click')
+    pending['2']({ data: { id: 2, name: 'second' } }); await flushPromises(); await vi.dynamicImportSettled(); await flushPromises()
+    pending['1']({ data: { id: 1, name: 'first' } }); await flushPromises()
+    expect(at('account-editor').text()).toBe('second')
+  })
+  it('explains when the account no longer exists and refreshes the list', async () => {
+    const base = api.get.getMockImplementation()!
+    api.get.mockImplementation(async (url: string) => {
+      if (url === '/admin/accounts/2') { usage = [{ provider_id: 7, in_use: 0, accounts: [member(1, 0)] }]; throw { status: 404, reason: 'ACCOUNT_NOT_FOUND' } }
+      return base(url)
+    })
+    await open()
+    await w.get('button[aria-expanded]').trigger('click')
+    await at('account-2-edit').trigger('click'); await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('matureProviders.errors.accountGone')
+    expect(w.find('[data-testid="account-2-edit"]').exists()).toBe(false)
+    expect(w.find('[data-testid="account-editor"]').exists()).toBe(false)
   })
   it('says what deletion does to the accounts', async () => {
     api.delete.mockResolvedValue({ data: {} })

@@ -23,23 +23,28 @@
 
     <ul v-if="providers.length" class="mt-5 divide-y divide-gray-100 border-t border-gray-100 pt-4 dark:divide-dark-700 dark:border-dark-700">
       <ProviderRow v-for="p in providers" :key="p.id" :provider="p" :usage="usage.get(p.id)" :refreshing="refreshing === p.id" :error="rowError?.id === p.id ? rowError.text : ''" :save-limit="limit => saveLimit(p, limit)"
-        @add="adding = p" @edit="openForm(p)" @remove="deleting = p" @refresh="refresh(p)" @detach="account => detaching = { provider: p, account }" />
+        @add="adding = p" @edit="openForm(p)" @remove="deleting = p" @refresh="refresh(p)" @detach="account => detaching = { provider: p, account }" :opening-account="openingAccount" @edit-account="account => editAccount(p, account)" />
     </ul>
     <p v-if="usageFailed" role="status" class="mt-3 text-sm text-amber-700 dark:text-amber-300">{{ t('matureProviders.usageFailed') }}</p>
     <div v-if="total > pageSize" class="mt-4 flex items-center justify-between gap-3 text-sm text-gray-600 dark:text-gray-300"><span>{{ t('matureProviders.pageOf', { page, total }) }}</span><div class="flex gap-2"><button type="button" class="btn btn-secondary btn-sm" :disabled="loading || page <= 1" @click="turn(-1)">{{ t('matureProviders.previous') }}</button><button type="button" class="btn btn-secondary btn-sm" :disabled="loading || page * pageSize >= total" @click="turn(1)">{{ t('matureProviders.next') }}</button></div></div>
 
     <ProviderFormDialog v-if="form" :key="form.provider?.id ?? 0" :provider="form.provider" @close="form = null" @saved="saved" />
     <ProviderAddAccountsDialog v-if="adding" :key="adding.id" :provider="adding" :members="usage.get(adding.id)?.accounts ?? []" @close="adding = null" @edit="editFromAdd" @added="pollUsage" />
+    <EditAccountModal v-if="editing" :key="editing.id" show :account="editing" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesError" :groups="groups" @retry-proxies="loadProxies" @close="editing = null" @updated="pollUsage" />
     <ConfirmDialog :show="!!deleting" danger :title="t('matureProviders.removeTitle', { name: deleting?.name })" :message="deleteMessage" :confirm-text="t('matureProviders.remove')" @confirm="remove" @cancel="deleting = null" />
     <ConfirmDialog :show="!!detaching" :title="t('matureProviders.moveOutTitle', { name: detaching?.account.name })" :message="t('matureProviders.moveOutNote', { name: detaching?.provider.name })" :confirm-text="t('matureProviders.moveOut')" @confirm="detach" @cancel="detaching = null" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { deleteProvider, getProvider, getProviderUsage, listProviders, providerInput, refreshProvider, removeProviderAccount, saveProvider, type MatureProvider, type ProviderMember, type ProviderUsage } from '@/api/admin/matureProviders'
+import { getById as getAccount } from '@/api/admin/accounts'
+import { getAll as getGroups } from '@/api/admin/groups'
+import { getAllWithCount as getProxies } from '@/api/admin/proxies'
+import type { Account, AdminGroup, Proxy } from '@/types'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { providerErrorText } from '@/utils/providerErrors'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -48,6 +53,9 @@ import SearchInput from '@/components/common/SearchInput.vue'
 import ProviderAddAccountsDialog from './ProviderAddAccountsDialog.vue'
 import ProviderFormDialog from './ProviderFormDialog.vue'
 import ProviderRow from './ProviderRow.vue'
+
+// The full account editor is large and rarely needed here.
+const EditAccountModal = defineAsyncComponent(() => import('@/components/account/EditAccountModal.vue').then(module => module.default))
 
 const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n(), auth = useAuthStore()
@@ -148,6 +156,32 @@ async function detach() {
   rowError.value = null
   try { await removeProviderAccount(target.provider.id, target.account.id); void pollUsage() }
   catch (e) { rowError.value = { id: target.provider.id, text: providerErrorText(e, t) } }
+}
+
+// Members are ordinary accounts, edited in the same dialog as on the accounts page.
+const editing = shallowRef<Account | null>(null), openingAccount = ref(0), groups = ref<AdminGroup[]>([])
+const proxies = ref<Proxy[]>([]), proxiesLoading = ref(false), proxiesError = ref(false)
+async function loadProxies() {
+  proxiesLoading.value = true
+  proxiesError.value = false
+  try { proxies.value = await getProxies() } catch { proxiesError.value = true }
+  finally { proxiesLoading.value = false }
+}
+async function editAccount(p: MatureProvider, account: ProviderMember) {
+  openingAccount.value = account.id
+  rowError.value = null
+  try {
+    const [detail, groupList] = await Promise.all([getAccount(account.id), getGroups()])
+    // A click on another account in the meantime wins.
+    if (!alive || openingAccount.value !== account.id) return
+    groups.value = groupList
+    editing.value = detail
+    void loadProxies()
+  } catch (e) {
+    if (openingAccount.value !== account.id) return
+    rowError.value = { id: p.id, text: providerErrorText(e, t) }
+    void pollUsage()
+  } finally { if (openingAccount.value === account.id) openingAccount.value = 0 }
 }
 
 onMounted(() => { document.addEventListener('visibilitychange', pollUsage); void load() })

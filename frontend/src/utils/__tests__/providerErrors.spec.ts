@@ -8,6 +8,7 @@ describe('provider error text', () => {
     [{ status: 409, reason: 'PROVIDER_REVISION' }, 'conflict'],
     [{ status: 502, reason: 'PROVIDER_LOGIN_FAILED' }, 'loginRejected'],
     [{ reason: 'PROVIDER_ACCOUNT_ELSEWHERE', account_id: 3 }, 'keyElsewhere'],
+    [{ status: 404, reason: 'ACCOUNT_NOT_FOUND' }, 'accountGone'],
     [{ message: 'Network Error' }, 'network'],
     [{ status: 500, message: 'Request failed with status code 500' }, 'server'],
     [{ status: 422, message: 'nope' }, 'other']

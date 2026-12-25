@@ -158,7 +158,8 @@ export default {
     "remote": "The upstream site did not respond correctly: {detail}",
     "network": "Cannot reach the server. Check your connection and try again.",
     "other": "That did not work: {detail}",
-    "server": "The server ran into a problem ({status}). Try again in a moment."
+    "server": "The server ran into a problem ({status}). Try again in a moment.",
+    "accountGone": "This account was deleted. The list is up to date now."
   },
   "total": "Total providers",
   "page": "Page",
@@ -186,5 +187,9 @@ export default {
   "totals": "Spent {spend} in total, topped up {recharge}",
   "readAt": "Read {time}",
   "costIs": "Cost multiplier {rate}",
-  "accountRequired": "Enter the username. To skip signing in for now, clear the password too."
+  "accountRequired": "Enter the username. To skip signing in for now, clear the password too.",
+  "accountActions": "Actions",
+  "editAccount": "Edit",
+  "editAccountNamed": "Edit account {name}",
+  "openingAccount": "Opening…"
 }
