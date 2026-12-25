@@ -25,6 +25,8 @@ type routeQualityPolicy interface{ APIKeyGroupQualityRoutingEnabled(context.Cont
 type groupRouteRequestKey struct{}
 
 type GroupRouteRequest struct {
+	FailoverSessionKind  string
+	failoverAffinity     *groupFailoverAffinity
 	session, scope       string
 	PreserveOwner        bool
 	bindings             RouteGroupBindingCache
@@ -159,7 +161,7 @@ func (s *APIKeyService) qualityRouteGroup(ctx context.Context, key *APIKey, cand
 	}
 	order := rankRouteGroups(ids, scores)
 	chosen := byID[order[0]]
-	if request != nil && request.session != "" && key.ID > 0 {
+	if request != nil && request.failoverAffinity == nil && request.session != "" && key.ID > 0 {
 		if provider, ok := s.groupRouter.(routeGroupBindingProvider); ok {
 			request.bindings = provider.RouteGroupBindings()
 		}
