@@ -125,6 +125,7 @@ export const NEW_FEATURE_NOTICES = {
   adminUsagePlatform: 'admin-usage-platform-filter-initial-announcement',
   usageTrendRate: 'usage-trend-tooltip-rpm-tpm-initial-announcement',
   priorityCacheWeight: 'priority-cache-weight-initial-announcement',
+  priorityPerformanceScope: 'priority-performance-scope-v1',
   openai409OmitEncryptedHistory: 'openai-409-omit-encrypted-history-beta',
   openaiSameUserContinuation: 'openai-same-user-continuation',
   openaiWebSocketIngress: 'openai-websocket-ingress-adaptive-v1',
@@ -214,5 +215,4 @@ export const NEW_FEATURE_NOTICES = {
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
   affiliateRefundReversal: 'affiliate-refund-reversal-v1',
-  priorityPerformanceScope: 'priority-performance-scope-v1',
 } as const
