@@ -535,6 +535,7 @@ GET	/api/v1/admin/priority-scheduling/sticky-bindings	read	admin	none	false	true
 POST	/api/v1/admin/priority-scheduling/sticky-bindings/clear	write	admin	none	false	true	-
 GET	/api/v1/admin/profit-operations/channel-accounts	read	admin	none	false	true	-
 GET	/api/v1/admin/profit-operations/providers	read	admin	none	false	true	-
+GET	/api/v1/admin/profit-operations/recharge-summary	read	admin	none	false	true	-
 GET	/api/v1/admin/profit-operations/snapshot	read	admin	none	false	true	-
 GET	/api/v1/admin/promo-codes	read	admin	none	false	true	promo.read
 POST	/api/v1/admin/promo-codes	write	admin	none	false	true	promo.write
