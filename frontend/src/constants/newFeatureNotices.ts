@@ -12,6 +12,7 @@ export const NEW_FEATURE_NOTICES = {
   groupPublishedModels: 'group-published-models-control-v1',
   fundsLedger: 'channel-funds-ledger-20261221',
   userRechargeRecords: 'user-recharge-history-20261221',
+  announcementSubsites: 'announcement-include-subsites-v1',
   announcementHeader: 'announcement-header-ticker-v1',
   publicTransit: 'public-transit-v1',
   apiKeyVideoRead: 'openai-api-key-video-read-v1',

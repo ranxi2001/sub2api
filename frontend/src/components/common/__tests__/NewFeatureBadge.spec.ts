@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Announcement subsite audience', NEW_FEATURE_NOTICES.announcementSubsites],
     ['Anthropic Beta allowlists', NEW_FEATURE_NOTICES.betaPolicyAllowlists],
     ['Pelican self tests', NEW_FEATURE_NOTICES.pelicanSelfTests],
     ['Channel funds ledger', NEW_FEATURE_NOTICES.fundsLedger],

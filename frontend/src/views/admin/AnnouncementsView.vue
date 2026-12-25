@@ -95,6 +95,7 @@
           <template #cell-targeting="{ row }">
             <span class="text-sm text-gray-600 dark:text-gray-300">
               {{ targetingSummary(row.targeting) }}
+              <span class="block text-xs">{{ t(row.targeting?.include_subsites ? 'admin.announcements.allSites' : 'admin.announcements.mainOnly') }}</span>
             </span>
           </template>
 
@@ -223,6 +224,17 @@
             <input v-model="form.ends_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
             <p class="input-hint">{{ t('admin.announcements.form.endsAtHint') }}</p>
           </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <label for="announcement-subsites" class="input-label mb-0">{{ t('admin.announcements.form.includeSubsites') }}</label>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.announcementSubsites" :user-id="authStore.user?.id" />
+            </div>
+            <p id="announcement-subsites-hint" class="input-hint">{{ t('admin.announcements.form.includeSubsitesHint') }}</p>
+          </div>
+          <Toggle id="announcement-subsites" v-model="includeSubsites" aria-describedby="announcement-subsites-hint" />
         </div>
 
         <AnnouncementTargetingEditor
@@ -476,6 +488,11 @@ async function loadSubscriptionGroups() {
     // not fatal
   }
 }
+
+const includeSubsites = computed({
+  get: () => form.targeting.include_subsites ?? false,
+  set: (value: boolean) => { form.targeting = { ...form.targeting, include_subsites: value } }
+})
 
 function resetForm() {
   form.title = ''
