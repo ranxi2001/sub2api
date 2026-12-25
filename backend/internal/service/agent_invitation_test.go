@@ -34,7 +34,7 @@ func (f *agentInviteFixture) BindInviter(_ context.Context, user, inviter int64)
 	f.bound = user == 11 && inviter == 9
 	return f.bound, nil
 }
-func (f *agentInviteFixture) AccrueQuota(context.Context, int64, int64, float64, int, *int64) (bool, error) {
+func (f *agentInviteFixture) AccrueQuota(context.Context, int64, int64, float64, float64, int, *int64) (bool, error) {
 	f.rebateCalls++
 	return true, nil
 }

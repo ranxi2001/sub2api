@@ -1036,6 +1036,7 @@ export default {
       button: 'Transfer to Balance',
       transferring: 'Transferring...',
       empty: 'No available rebate quota',
+      debt: 'An invited user was refunded. {amount} of already transferred rebates will be deducted from future rebates',
       success: '{amount} has been transferred to your balance'
     },
     invitees: {

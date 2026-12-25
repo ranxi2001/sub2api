@@ -572,6 +572,7 @@ func (s *PaymentService) finalizePendingRefundSuccess(ctx context.Context, p *Re
 	if !p.deductionHeld && p.DeductionType == payment.DeductionTypeBalance && p.BalanceToDeduct > 0 {
 		s.invalidateRefundBalanceCache(ctx, p.Order.UserID)
 	}
+	s.reverseAffiliateRebateForRefund(ctx, p)
 	return result, nil
 }
 
@@ -839,6 +840,7 @@ func (s *PaymentService) markRefundOk(ctx context.Context, p *RefundPlan) (*Refu
 		if err := tx.Commit(); err != nil {
 			return nil, err
 		}
+		s.reverseAffiliateRebateForRefund(ctx, p)
 		return result, nil
 	}
 	fs := OrderStatusRefunded
@@ -851,7 +853,53 @@ func (s *PaymentService) markRefundOk(ctx context.Context, p *RefundPlan) (*Refu
 		return nil, fmt.Errorf("mark refund: %w", err)
 	}
 	s.writeAuditLog(ctx, p.OrderID, "REFUND_SUCCESS", "admin", map[string]any{"refundAmount": p.RefundAmount, "reason": p.Reason, "balanceDeducted": p.BalanceToDeduct, "force": p.Force})
+	s.reverseAffiliateRebateForRefund(ctx, p)
 	return &RefundResult{Success: true, BalanceDeducted: p.BalanceToDeduct, SubDaysDeducted: p.SubDaysToDeduct}, nil
+}
+
+// reverseAffiliateRebateForRefund 退款成功后按退款占订单金额的比例扣回该订单产生的返利。
+// 网关此时已退款，扣回失败不能让订单停在退款中，因此使用独立事务，并把失败写入订单审计日志。
+// AFFILIATE_REBATE_REVERSED 审计与扣回同事务，(order_id, action) 唯一约束保证每单只扣一次。
+func (s *PaymentService) reverseAffiliateRebateForRefund(ctx context.Context, p *RefundPlan) {
+	if s.affiliateService == nil || p == nil || p.Order == nil || p.RefundAmount <= 0 || p.Order.Amount <= 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := s.reverseAffiliateRebateForRefundTx(ctx, p); err != nil {
+		slog.Error("affiliate rebate reversal failed after refund", "orderID", p.OrderID, "error", err)
+		s.writeAuditLog(ctx, p.OrderID, "AFFILIATE_REBATE_REVERSE_FAILED", "system", map[string]any{
+			"refundAmount": p.RefundAmount,
+			"error":        psErrMsg(err),
+		})
+	}
+}
+
+func (s *PaymentService) reverseAffiliateRebateForRefundTx(ctx context.Context, p *RefundPlan) error {
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return fmt.Errorf("begin affiliate rebate reversal: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	txCtx := dbent.NewTxContext(ctx, tx)
+
+	reversed, err := s.affiliateService.ReverseInviteRebateForOrder(txCtx, p.Order.UserID, p.OrderID, p.RefundAmount/p.Order.Amount)
+	if err != nil {
+		return fmt.Errorf("reverse affiliate rebate: %w", err)
+	}
+	if reversed <= 0 {
+		return nil
+	}
+	if err := createPaymentAuditLogTx(txCtx, tx.Client(), p.OrderID, "AFFILIATE_REBATE_REVERSED", map[string]any{
+		"refundAmount":   p.RefundAmount,
+		"reversedRebate": reversed,
+	}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit affiliate rebate reversal: %w", err)
+	}
+	return nil
 }
 
 func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Client, p *RefundPlan) (*RefundResult, error) {

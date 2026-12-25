@@ -674,6 +674,10 @@ func (s *adminServiceImpl) UpdateUserBalance(ctx context.Context, userID int64, 
 		s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, userID)
 	}
 	s.tryAccrueAffiliateRebateForAdminRecharge(ctx, userID, operation, balance)
+	if err := s.reverseAffiliateRebateForAdminRefund(ctx, userID, operation, balance); err != nil {
+		// 此路径的余额扣减已单独提交，只能记录失败，不能让调用方误以为退款未执行。
+		logger.LegacyPrintf("service.admin", "affiliate rebate reversal failed for admin refund: user_id=%d amount=%.8f err=%v", userID, balance, err)
+	}
 
 	if s.billingCacheService != nil {
 		go func() {
@@ -727,6 +731,33 @@ func (s *adminServiceImpl) tryAccrueAffiliateRebateForAdminRecharge(ctx context.
 	if rebate > 0 {
 		logger.LegacyPrintf("service.admin", "affiliate rebate accrued for admin recharge: user_id=%d amount=%.8f rebate=%.8f", userID, amount, rebate)
 	}
+}
+
+type skipAffiliateReversalKey struct{}
+
+// WithSkipAffiliateReversal 标记本次管理员退款不扣回邀请返利，
+// 用于冲正误充值等不对应真实充值的扣款。
+func WithSkipAffiliateReversal(ctx context.Context) context.Context {
+	return context.WithValue(ctx, skipAffiliateReversalKey{}, true)
+}
+
+// reverseAffiliateRebateForAdminRefund 管理员退款（subtract）时按比例扣回邀请人的返利。
+// 与返利开关无关：关闭返利只停止新增，已入账的返利仍随退款扣回。
+func (s *adminServiceImpl) reverseAffiliateRebateForAdminRefund(ctx context.Context, userID int64, operation string, amount float64) error {
+	if operation != "subtract" || amount <= 0 || s.affiliateService == nil {
+		return nil
+	}
+	if skip, _ := ctx.Value(skipAffiliateReversalKey{}).(bool); skip {
+		return nil
+	}
+	reversed, err := s.affiliateService.ReverseInviteRebate(ctx, userID, amount)
+	if err != nil {
+		return err
+	}
+	if reversed > 0 {
+		logger.LegacyPrintf("service.admin", "affiliate rebate reversed for admin refund: user_id=%d amount=%.8f rebate=%.8f", userID, amount, reversed)
+	}
+	return nil
 }
 
 func (s *adminServiceImpl) GetUserAPIKeys(ctx context.Context, userID int64, page, pageSize int, sortBy, sortOrder string) ([]APIKey, int64, error) {
