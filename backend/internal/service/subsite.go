@@ -104,6 +104,7 @@ type SubsiteOpeningParams struct {
 	InitialDomain     *SubsiteInitialDomain
 }
 type SubsiteGroup struct {
+	PricingGroup       *Group   `json:"-"`
 	GroupID            int64    `json:"group_id"`
 	GroupName          string   `json:"group_name"`
 	Enabled            bool     `json:"enabled"`

@@ -543,7 +543,7 @@ func (s *APIKeyService) incrementAPIKeyErrorCount(ctx context.Context, userID in
 // 对于标准类型分组：使用原有的 AllowedGroups 和 IsExclusive 逻辑
 func (s *APIKeyService) canUserBindGroup(ctx context.Context, user *User, group *Group) bool {
 	if user.SubsiteID != nil {
-		groups, err := s.subsiteGroupsForUser(ctx, user)
+		_, groups, err := s.subsiteGroupsForUser(ctx, user)
 		if err != nil {
 			return false
 		}
@@ -1353,7 +1353,7 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
-	siteGroups, err := s.subsiteGroupsForUser(ctx, user)
+	_, siteGroups, err := s.subsiteGroupsForUser(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -1420,7 +1420,7 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 	if err != nil {
 		return nil, false, fmt.Errorf("get user: %w", err)
 	}
-	siteGroups, err := s.subsiteGroupsForUser(ctx, user)
+	_, siteGroups, err := s.subsiteGroupsForUser(ctx, user)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1454,16 +1454,16 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 // GetUserGroupRates 获取用户的专属分组倍率配置
 // 返回 map[groupID]rateMultiplier
 func (s *APIKeyService) GetUserGroupRates(ctx context.Context, userID int64) (map[int64]float64, error) {
+	agentRates, absolute, err := s.sellingRates(ctx, userID)
+	if err != nil || absolute {
+		return agentRates, err
+	}
 	if s.userGroupRateRepo == nil {
 		return nil, nil
 	}
 	rates, err := s.userGroupRateRepo.GetByUserID(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("get user group rates: %w", err)
-	}
-	agentRates, err := s.GetAgentSellingMultipliers(ctx, userID)
-	if err != nil {
-		return nil, err
 	}
 	if len(agentRates) > 0 && rates == nil {
 		rates = map[int64]float64{}

@@ -34,10 +34,14 @@ func prepareAgentUsageBilling(ctx context.Context, requestID string, usage *Usag
 	if requestID == "" {
 		return errors.New("agent billing requires a stable request id")
 	}
-	if err := validateAgentRateMultiplier(snapshot.SellMultiplier); err != nil {
+	validateRate := validateAgentRateMultiplier
+	if snapshot.SubsiteID != nil {
+		validateRate = validateAgentRateBounds
+	}
+	if err := validateRate(snapshot.SellMultiplier); err != nil {
 		return err
 	}
-	if err := validateAgentRateMultiplier(snapshot.PurchaseMultiplier); err != nil {
+	if err := validateRate(snapshot.PurchaseMultiplier); err != nil {
 		return err
 	}
 	if snapshot.PurchaseMultiplier > snapshot.SellMultiplier {
@@ -49,8 +53,12 @@ func prepareAgentUsageBilling(ctx context.Context, requestID string, usage *Usag
 	base := decimal.NewFromFloat(p.Cost.ActualCost).Round(UsageBillingMonetaryScale)
 	snapshot.BaseCost = base.InexactFloat64()
 	snapshot.CustomerCost = base.Mul(decimal.NewFromFloat(snapshot.SellMultiplier)).Round(UsageBillingMonetaryScale).InexactFloat64()
-	snapshot.PurchaseAmount = base.Mul(decimal.NewFromFloat(snapshot.PurchaseMultiplier)).Round(UsageBillingMonetaryScale).InexactFloat64()
-	snapshot.CommissionAmount = decimal.NewFromFloat(snapshot.CustomerCost).Sub(decimal.NewFromFloat(snapshot.PurchaseAmount)).InexactFloat64()
+	if snapshot.SubsiteID != nil {
+		snapshot.SetSubsiteSplit()
+	} else {
+		snapshot.PurchaseAmount = base.Mul(decimal.NewFromFloat(snapshot.PurchaseMultiplier)).Round(UsageBillingMonetaryScale).InexactFloat64()
+		snapshot.CommissionAmount = decimal.NewFromFloat(snapshot.CustomerCost).Sub(decimal.NewFromFloat(snapshot.PurchaseAmount)).InexactFloat64()
+	}
 	p.Cost.ActualCost = snapshot.CustomerCost
 	usage.ActualCost = snapshot.CustomerCost
 	usage.RateMultiplier *= snapshot.SellMultiplier
@@ -79,27 +87,40 @@ func prepareAgentUsageBilling(ctx context.Context, requestID string, usage *Usag
 
 // GetAgentSellingMultipliers exposes only customer prices, never purchase terms.
 func (s *APIKeyService) GetAgentSellingMultipliers(ctx context.Context, userID int64) (map[int64]float64, error) {
+	rates, _, err := s.sellingRates(ctx, userID)
+	return rates, err
+}
+
+func (s *APIKeyService) sellingRates(ctx context.Context, userID int64) (map[int64]float64, bool, error) {
 	if s.subsites != nil && s.userRepo != nil {
 		user, err := s.userRepo.GetByID(ctx, userID)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		groups, err := s.subsiteGroupsForUser(ctx, user)
+		site, groups, err := s.subsiteGroupsForUser(ctx, user)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if groups != nil {
 			rates := make(map[int64]float64, len(groups))
+			reader, _ := s.subsites.repo.(SubsiteUserGroupRateReader)
 			for id, group := range groups {
-				rates[id] = group.SellMultiplier
+				_, effective, applied, err := ResolveSubsiteRates(ctx, site, group, userID, reader)
+				if err != nil {
+					return nil, true, err
+				}
+				if applied {
+					rates[id] = effective
+				}
 			}
-			return rates, nil
+			return rates, true, nil
 		}
 	}
 	if reader, ok := s.userGroupRateRepo.(agentBillingReader); ok {
-		return reader.GetAgentSellingMultipliers(ctx, userID)
+		rates, err := reader.GetAgentSellingMultipliers(ctx, userID)
+		return rates, false, err
 	}
-	return map[int64]float64{}, nil
+	return map[int64]float64{}, false, nil
 }
 
 func (s *APIKeyService) CaptureAgentBillingTerms(ctx context.Context, userID, groupID int64) (*AgentBillingSnapshot, error) {
