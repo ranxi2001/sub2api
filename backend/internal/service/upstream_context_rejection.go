@@ -7,6 +7,39 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func IsUpstreamParameterRejection(status int, body []byte) bool {
+	if status != http.StatusBadRequest || !gjson.ValidBytes(body) {
+		return false
+	}
+	upstream := gjson.GetBytes(body, "error")
+	if !upstream.IsObject() {
+		upstream = gjson.GetBytes(body, "response.error")
+	}
+	if !upstream.IsObject() {
+		return false
+	}
+	kind := upstream.Get("type")
+	if kind.Exists() && kind.String() != "invalid_request_error" {
+		return false
+	}
+	switch upstream.Get("code").String() {
+	case "unsupported_parameter", "unknown_parameter", "invalid_parameter", "missing_required_parameter":
+		return true
+	case "", "invalid_request_error", "invalid_value", "unsupported_value", "invalid_type":
+		if kind.String() != "invalid_request_error" {
+			return false
+		}
+		param := upstream.Get("param")
+		if param.Type == gjson.String && strings.TrimSpace(param.String()) != "" {
+			return true
+		}
+		message := strings.ToLower(strings.TrimSpace(upstream.Get("message").String()))
+		return strings.HasPrefix(message, "unsupported parameter:") || strings.HasPrefix(message, "unrecognized request argument supplied:")
+	default:
+		return false
+	}
+}
+
 // IsUpstreamContextRejection inspects only error fields, never echoed input.
 // Auth, permission and rate-limit responses retain their provider attribution.
 func IsUpstreamContextRejection(status int, body []byte) bool {

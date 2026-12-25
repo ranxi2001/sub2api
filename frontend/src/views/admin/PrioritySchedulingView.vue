@@ -1,9 +1,9 @@
 <template>
   <AppLayout>
     <div ref="readingRoot" class="min-w-0 space-y-5">
-      <UpstreamPools :user-id="auth.user?.id" />
       <SmartOpsPageHeader :title="t('priorityScheduling.title')" :description="t('priorityScheduling.description')">
         <template #badges>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.prioritySchedulingDashboard" :user-id="auth.user?.id" />
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityAccountPerformance" :user-id="auth.user?.id" />
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityCacheWeight" :user-id="auth.user?.id" />
         </template>
@@ -11,11 +11,28 @@
       <div v-if="error" role="alert" class="text-red-600">{{ error }} <button v-if="!draft" class="underline" @click="load">{{ t('priorityScheduling.retry') }}</button></div>
       <p v-if="notice" role="status" class="text-emerald-600">{{ notice }}</p>
       <p v-if="loading">{{ t('priorityScheduling.loading') }}</p>
-      <details v-if="draft" class="card">
-        <summary class="cursor-pointer px-5 py-4 font-semibold">{{ t('priorityScheduling.reading.configuration') }}</summary>
-      <form class="p-5 pt-0" @submit.prevent="save">
-        <fieldset :disabled="saving" class="min-w-0 space-y-5">
-          <label class="flex items-center gap-3 font-medium"><input v-model="draft.enabled" data-testid="enabled" type="checkbox" role="switch" />{{ t('priorityScheduling.enabled') }}</label>
+      <form v-if="draft" class="card p-4" @submit.prevent="save">
+        <fieldset :disabled="saving" class="flex min-w-0 flex-wrap items-center gap-4">
+          <label class="flex cursor-pointer items-center gap-2 text-sm font-medium"><input v-model="draft.enabled" data-testid="enabled" type="checkbox" role="switch" class="peer sr-only" /><span class="toggle" />{{ t('priorityScheduling.enabled') }}</label>
+          <div role="group" :aria-label="t('priorityScheduling.strategy')" data-testid="mode" class="flex flex-wrap rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
+            <button v-for="mode in modes" :key="mode" type="button" :data-testid="`mode-${mode}`" :aria-pressed="draft.mode === mode" class="rounded-lg px-3 py-2 text-sm font-medium" :class="draft.mode === mode ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-500'" @click="draft.mode = mode">{{ t(`priorityScheduling.modes.${mode}`) }}</button>
+          </div>
+          <details class="relative text-sm" data-testid="groups">
+            <summary class="cursor-pointer rounded-lg border px-3 py-2 dark:border-dark-700">{{ t('priorityScheduling.dashboard.scope') }} · {{ draft.group_ids.length || t('priorityScheduling.dashboard.all') }}</summary>
+            <div class="card absolute left-0 z-30 mt-1 max-h-64 w-64 space-y-2 overflow-auto p-3">
+              <button type="button" class="text-primary-600" @click="draft.group_ids = []">{{ t('priorityScheduling.groupHint') }}</button>
+              <label v-for="id in scopeOptions" :key="id" class="flex items-center gap-2"><input v-model="draft.group_ids" type="checkbox" :value="id" />{{ groupName(id) }}</label>
+            </div>
+          </details>
+          <button class="btn btn-primary" type="submit">{{ t(saving ? 'priorityScheduling.saving' : 'priorityScheduling.save') }}</button>
+          <div class="ml-auto flex items-center gap-3">
+            <label class="flex items-center gap-2 text-sm"><input v-model="autoRefresh" type="checkbox" data-testid="auto-refresh" />{{ t('priorityScheduling.dashboard.auto') }}</label>
+            <button type="button" class="btn btn-secondary" :disabled="refreshing || catalogLoading" data-testid="latency-refresh" @click="refresh">{{ t('priorityScheduling.refresh') }}</button>
+          </div>
+        </fieldset>
+        <details class="mt-4 border-t pt-3 dark:border-dark-700" data-testid="advanced-settings">
+        <summary class="cursor-pointer text-sm font-semibold">{{ t('priorityScheduling.dashboard.advanced') }}</summary>
+        <fieldset :disabled="saving" class="mt-4 min-w-0 space-y-5">
           <label class="block text-sm"><span class="flex items-center gap-3"><input v-model="draft.balance_protocols" data-testid="balance-protocols" type="checkbox" />{{ t('priorityScheduling.balanceProtocols') }}</span><small class="mt-1 block text-gray-500">{{ t('priorityScheduling.balanceProtocolsHint') }}</small></label>
           <section class="rounded-xl border border-gray-200 p-4 dark:border-dark-700">
             <label class="flex items-center gap-3 font-medium"><input v-model="draft.oauth_quota_priority" data-testid="oauth-quota-priority" type="checkbox" role="switch" />{{ t('priorityScheduling.oauthQuotaPriority') }}</label>
@@ -24,8 +41,7 @@
           </section>
           <div class="grid gap-5 lg:grid-cols-2">
             <section class="min-w-0 space-y-4">
-              <label class="block"><span class="field-title">{{ t('priorityScheduling.strategy') }}</span><select v-model="draft.mode" class="input w-full" data-testid="mode"><option v-for="mode in modes" :key="mode" :value="mode">{{ t(`priorityScheduling.modes.${mode}`) }}</option></select></label>
-              <div class="grid grid-cols-2 gap-3"><label v-for="(weight, index) in weightKeys" :key="weight"><span class="field-title">{{ t(`priorityScheduling.${weight}`) }}</span><input v-if="draft.mode === 'custom'" v-model.number="draft[weight]" type="number" min="0" max="100" step="0.1" required class="input w-full" /><div v-else class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800">{{ presets[draft.mode][index] }}</div></label></div>
+              <div class="grid grid-cols-2 gap-3"><label v-for="(weight, index) in weightKeys" :key="weight"><span class="field-title">{{ t(`priorityScheduling.${weight}`) }}</span><input v-if="draft.mode === 'custom'" v-model.number="draft[weight]" type="number" min="0" max="100" step="0.1" required class="input w-full" /><div v-else class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800">{{ presetWeights[index] }}</div></label></div>
               <label class="block">
                 <span class="field-title">{{ t('priorityScheduling.cache_weight') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityCacheWeight" :user-id="auth.user?.id" compact /></span>
                 <input v-model.number="draft.cache_weight" data-testid="cache-weight" type="number" min="0" max="100" step="0.1" required class="input w-full" />
@@ -41,69 +57,28 @@
 
               <h2 class="mb-3 font-medium">{{ t('priorityScheduling.thresholds') }}</h2><div class="grid gap-3 sm:grid-cols-2"><label v-for="field in fields" :key="field.key"><span class="field-title">{{ t(`priorityScheduling.${field.key}`) }} <NewFeatureBadge v-if="field.key === 'target_tps'" :notice-id="NEW_FEATURE_NOTICES.priorityAccountPerformance" :user-id="auth.user?.id" compact /></span><input v-model.number="draft[field.key]" type="number" :data-testid="field.key" :min="field.min" :max="field.max" step="1" required class="input w-full" /></label></div></section>
           </div>
-          <div class="grid gap-5 sm:grid-cols-2"><label><span class="field-title">{{ t('priorityScheduling.groupIds') }}</span><input v-model="groups" class="input w-full" data-testid="groups" /><small class="text-gray-500">{{ t('priorityScheduling.groupHint') }}</small></label><label><span class="field-title">{{ t('priorityScheduling.models') }}</span><textarea v-model="modelsText" class="input w-full" rows="3" /><small class="text-gray-500">{{ t('priorityScheduling.modelHint') }}</small></label></div>
+          <label class="block"><span class="field-title">{{ t('priorityScheduling.models') }}</span><textarea v-model="modelsText" class="input w-full" rows="3" /><small class="text-gray-500">{{ t('priorityScheduling.modelHint') }}</small></label>
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label><span class="field-title">{{ t('priorityScheduling.latencyPercentile') }}</span><select v-model.number="draft.latency_percentile" data-testid="latency-percentile" class="input w-full"><option v-for="value in [50,70,90,95]" :key="value" :value="value">P{{ value }}</option></select></label>
+            <label><span class="field-title">{{ t('priorityScheduling.latencyMeasurement') }}</span><select v-model="draft.latency_measurement" data-testid="latency-measurement" class="input w-full"><option value="legacy_forward">{{ t('priorityScheduling.legacyForward') }}</option><option value="attributed_v1">{{ t('priorityScheduling.attributedV1') }}</option></select></label>
+          </div>
           <button class="btn btn-primary" type="submit">{{ t(saving ? 'priorityScheduling.saving' : 'priorityScheduling.save') }}</button>
         </fieldset>
+        </details>
       </form>
-      </details>
-      <section class="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="priority-filters">
+      <section class="card grid gap-3 p-4 sm:grid-cols-3" data-testid="priority-filters">
         <label class="min-w-0"><span class="field-title">{{ t('priorityScheduling.model') }}</span><Select v-model="selectedModel" data-testid="priority-model-filter" :disabled="!initialized" :options="modelOptions" :searchable="true" :creatable="true" :aria-label="t('priorityScheduling.model')" /></label>
         <label class="min-w-0"><span class="field-title">{{ t('priorityScheduling.group') }}</span><Select v-model="selectedGroup" data-testid="priority-group-filter" :disabled="!initialized" :options="groupOptions" :searchable="true" :aria-label="t('priorityScheduling.group')" /></label>
-        <label><span class="field-title">{{ t('priorityScheduling.window_minutes') }}</span><select id="priority-profit-window" v-model.number="financeMinutes" :disabled="!initialized" class="input w-full" data-testid="latency-window"><option :value="15">15m</option><option :value="60">60m</option><option :value="180">180m</option></select></label>
-        <div class="flex items-end"><button class="btn btn-secondary w-full" :disabled="refreshing || catalogLoading" data-testid="latency-refresh" @click="refresh">{{ t('priorityScheduling.refresh') }}</button></div>
+        <label><span class="field-title">{{ t('priorityScheduling.window_minutes') }}</span><select id="priority-profit-window" v-model.number="financeMinutes" :disabled="!initialized" class="input w-full" data-testid="latency-window"><option v-for="minutes in windowOptions" :key="minutes" :value="minutes">{{ minutes }}</option></select></label>
         <p v-if="catalogError" class="text-sm text-red-600 sm:col-span-2 lg:col-span-4" role="alert">{{ t('priorityScheduling.filters.catalogError') }}</p>
       </section>
       <section class="card p-5">
-        <header class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-lg font-semibold">{{ t('priorityScheduling.filters.candidates') }}</h2><div class="flex flex-wrap items-center gap-2"><button class="btn btn-secondary" :disabled="recomputeLoading" data-testid="recompute" @click="recompute">{{ t(recomputeLoading ? 'priorityScheduling.recompute.running' : 'priorityScheduling.filters.recomputeLatest') }}</button><button class="btn btn-secondary" :disabled="refreshing" @click="refresh">{{ t('priorityScheduling.refresh') }}</button></div></header>
+        <header class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-lg font-semibold">{{ t('priorityScheduling.filters.candidates') }}</h2><button class="btn btn-secondary" :disabled="recomputeLoading" data-testid="recompute" @click="recompute">{{ t(recomputeLoading ? 'priorityScheduling.recompute.running' : 'priorityScheduling.filters.recomputeLatest') }}</button></header>
         <p v-if="recomputeError" role="alert" class="mt-3 text-red-600">{{ recomputeError }}</p>
         <details class="my-3 text-xs text-gray-500"><summary class="cursor-pointer">{{ t('priorityScheduling.reading.diagnostics') }}</summary><p class="mt-2 leading-5">{{ t('priorityScheduling.filters.analysisHint') }}</p></details>
         <p v-if="!snapshot" data-testid="snapshot-initial-state" :role="snapshotError ? 'alert' : 'status'" class="py-8 text-center text-sm text-gray-500">{{ t(snapshotError ? 'priorityScheduling.error' : refreshing ? 'priorityScheduling.loading' : 'priorityScheduling.filters.choose') }}</p>
-        <template v-else>
-          <p v-if="isHistoricalAnalysis" data-testid="priority-analysis-notice" class="mb-3 text-sm text-gray-500">{{ t('priorityScheduling.analysis.notice') }}</p>
-          <p data-testid="priority-snapshot-at" class="mb-4 text-sm text-gray-500">{{ new Date(snapshot.at).toLocaleString() }} · {{ t('priorityScheduling.model') }}: {{ snapshot.model }} · {{ t('priorityScheduling.group') }}: {{ snapshot.group_id ?? '—' }} · {{ t(`priorityScheduling.modes.${snapshot.mode}`) }} · {{ t('priorityScheduling.latencyPenaltyMode') }}: {{ t(`priorityScheduling.latencyPenaltyModes.${snapshot.latency_penalty_mode || 'deprioritize'}`) }}</p>
-          <p v-if="snapshot.history_status && snapshot.history_status !== 'ready'" role="status" class="text-sm text-amber-600">{{ t(`priorityScheduling.historyStates.${snapshot.history_status}`) }}</p>
-          <p v-else-if="!snapshot.history_ready" class="text-sm text-amber-600">{{ t('priorityScheduling.historyPending') }}</p>
-          <p v-if="snapshot.history_error && snapshot.history_ready" class="text-sm text-amber-600">{{ t('priorityScheduling.historyRetry') }}</p>
-          <p v-if="snapshot.evaluated_at && snapshot.evaluated_at !== snapshot.at" data-testid="priority-evaluated-at" class="mb-3 text-xs text-gray-500">{{ t('priorityScheduling.evaluatedAt') }}: {{ new Date(snapshot.evaluated_at).toLocaleString() }}<template v-if="snapshot.history_observed_at"> · {{ t('priorityScheduling.historyObservedAt') }}: {{ new Date(snapshot.history_observed_at).toLocaleString() }}</template></p>
-          <p v-if="snapshot.latency_fallback" role="status" class="mb-3 text-sm text-amber-600" data-testid="priority-latency-fallback">{{ t('priorityScheduling.latencyFallback') }}</p>
-          <p class="mb-3 text-xs text-gray-500">{{ t('priorityScheduling.performanceSource') }} · {{ t('priorityScheduling.window_minutes') }}: {{ snapshot.window_minutes ?? '—' }} · {{ t('priorityScheduling.configRevision') }}: {{ snapshot.config_revision ?? '—' }}<template v-if="snapshot.history_window_end"> · {{ t('priorityScheduling.windowEnd') }}: {{ new Date(snapshot.history_window_end).toLocaleString() }}</template></p>
-          <p data-testid="candidate-status" :role="snapshotError ? 'alert' : 'status'" class="reading-status mb-3 text-xs" :class="snapshotError ? 'text-red-600' : 'text-gray-500'">{{ t(snapshotError ? 'priorityScheduling.reading.stale' : refreshing ? 'priorityScheduling.reading.refreshing' : 'priorityScheduling.filters.updated') }}</p>
-          <div class="mb-3 flex flex-wrap items-center justify-between gap-3"><span class="text-sm font-medium">{{ t('priorityScheduling.account') }} ({{ candidateRows.length }})</span><label class="flex items-center gap-2 text-sm sm:hidden">{{ t('priorityScheduling.reading.pageSize') }}<select v-model.number="candidatePageSize" class="input" data-testid="candidate-mobile-size"><option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }}</option></select></label></div>
-          <div v-if="candidateRows.length" data-testid="priority-candidate-scroll" class="overflow-x-auto">
-          <DataTable :key="displayScope(snapshot)" data-testid="candidate-table" data-reading-scroll="candidates" class="reading-table candidate-table" :columns="candidateColumns" :data="candidatePageRows" row-key="account_id">
-            <template #cell-account="{ row }"><div class="account-cell" :data-reading-account="row.account_id"><strong class="font-medium" :title="row.account_name">{{ row.account_name }}</strong><small class="block text-gray-400">#{{ row.account_id }}</small></div></template>
-            <template #cell-tier="{ row }"><div><span :class="candidateTier(row) === 'eligible' ? 'text-emerald-600' : ['degraded', 'recovery'].includes(candidateTier(row)) ? 'text-amber-600' : 'text-gray-500'">{{ candidateTierLabel(row) }}</span></div></template>
-            <template #cell-priority="{ row }"><div>{{ row.priority }}</div></template>
-            <template #cell-score="{ row }"><div>{{ row.score.toFixed(1) }}</div></template>
-            <template #cell-performance="{ row }"><AccountPerformanceCell :metrics="row.performance" :unavailable="!!snapshotError" :can-configure="false" :notice-user-id="auth.user?.id" /></template>
-
-            <template #cell-rate="{ row }"><div>{{ row.rate == null ? '—' : `${row.rate.toFixed(3)}×` }}</div></template>
-            <template #cell-profit="{ row }"><div><template v-if="row.economics_source === 'usage'"><span :class="(row.profit ?? 0) < 0 ? 'text-red-600' : 'text-emerald-600'">${{ row.profit?.toFixed(4) }} · {{ row.margin == null ? '—' : `${(row.margin * 100).toFixed(1)}%` }}</span></template><span v-else class="text-xs text-gray-500">{{ t(`priorityScheduling.economics.${row.economics_source || 'unknown'}`) }}</span></div></template>
-            <template #cell-details="{ row }">
-              <details class="text-xs text-gray-500">
-                <summary class="cursor-pointer">{{ t('priorityScheduling.reading.diagnostics') }}</summary>
-                <div class="diagnostic-copy mt-2 space-y-2">
-                  <small v-if="row.bound_groups != null" class="block text-gray-400">{{ t('priorityScheduling.boundGroups') }}: {{ row.bound_groups }}</small>
-                  <small v-if="row.oauth_quota_role" class="block font-medium text-primary-600">{{ t(`priorityScheduling.oauthQuotaRoles.${row.oauth_quota_role}`) }}</small>
-                  <small v-if="row.history_status && row.history_status !== 'ready'" class="block text-amber-600">{{ t(`priorityScheduling.historyStates.${row.history_status}`) }}</small>
-                  <small v-if="row.latency_stopped" class="block font-medium text-red-600">{{ t('priorityScheduling.latencyPenaltyModes.stop') }}</small>
-                  <small v-if="row.reasons.includes('latency_above_target') && snapshot.latency_penalty_mode !== 'stop'" class="block font-medium text-amber-600">{{ t('priorityScheduling.softPenalty') }}</small>
-                  <small v-if="row.latency_recovery" class="block font-medium text-amber-600">{{ t('priorityScheduling.recoveryNote') }}</small>
-                  <small v-if="row.latency_penalty_until && !row.latency_recovery" class="block text-gray-400">{{ t('priorityScheduling.latencyPenaltyUntil') }}: {{ new Date(row.latency_penalty_until).toLocaleString() }}</small>
-                  <small v-for="reason in row.reasons" :key="reason" class="block text-gray-400">{{ t(`priorityScheduling.reasons.${reason}`) }}</small>
-                  <small v-if="row.selection_weight != null" class="block text-gray-400">{{ t(isHistoricalAnalysis ? 'priorityScheduling.analysis.estimatedWeight' : 'priorityScheduling.selectionWeight') }}: {{ row.selection_weight.toFixed(2) }}</small>
-                  <small v-if="row.exploration_eligible" class="block text-gray-400">{{ t('priorityScheduling.explorationEligible') }}</small>
-                  <small class="block">{{ t('priorityScheduling.baseScore') }}: {{ row.base_score?.toFixed(1) ?? '—' }} · {{ t('priorityScheduling.errorPenalty') }}: {{ row.error_penalty?.toFixed(3) ?? '—' }}</small>
-                  <small v-if="row.performance" class="block">{{ t('accountPerformance.samples', { tps: row.performance.tps_samples, ttft: row.performance.ttft_samples, quality: row.performance.quality_samples }) }}</small>
-                  <small v-if="row.performance" class="block">{{ new Date(row.performance.window_start).toLocaleString() }} – {{ new Date(row.performance.window_end).toLocaleString() }}</small>
-                  <div v-if="row.economics_source === 'usage'"><small class="block text-gray-400">${{ row.revenue.toFixed(4) }} − ${{ row.theoretical_cost.toFixed(4) }}</small></div>
-                </div>
-              </details>
-            </template>
-          </DataTable>
-          </div><p v-else class="py-4 text-sm text-gray-500" data-testid="priority-no-candidates">{{ t('priorityScheduling.noCandidates') }}</p>
-          <Pagination v-if="candidateRows.length" data-testid="candidate-pagination" :total="candidateRows.length" v-model:page="candidatePage" v-model:page-size="candidatePageSize" />
-        </template>
+        <PriorityAccountMatrix v-for="entry in matrices" :key="displayScope(entry.snapshot)" :snapshot="entry.snapshot" :group-name="groupName(entry.snapshot.group_id)" :refreshing="refreshing" :snapshot-error="entry.stale" />
+        <p v-for="id in failedGroups" :key="id" role="alert" class="text-sm text-red-600">{{ groupName(id) }} · {{ t('priorityScheduling.error') }}</p>
         <section v-if="recomputeResult" class="mt-5 border-t border-gray-100 pt-4 dark:border-dark-700" data-testid="recompute-diff">
           <header class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-medium">{{ t('priorityScheduling.recompute.title') }}</h3>
@@ -131,6 +106,22 @@
           </div>
         </section>
       </section>
+      <details ref="latencyPanel" class="card p-5" data-testid="latency-panel" @toggle="toggleLatency">
+        <summary class="cursor-pointer font-semibold">{{ t('priorityScheduling.latencyPanel.title') }}</summary>
+        <p class="my-3 text-sm text-gray-500">{{ t('priorityScheduling.dashboard.latencyHint') }}</p>
+        <button type="button" class="btn btn-secondary" :disabled="latencyLoading" data-testid="refresh-latency" @click="loadLatency">{{ t('priorityScheduling.latencyPanel.refresh') }}</button>
+        <p v-if="latencyError" role="alert" class="text-red-600">{{ t('priorityScheduling.latencyPanel.error') }}</p>
+        <template v-if="latency">
+          <p class="my-3 text-sm">{{ groupName(latency.group_id) }} · {{ latency.model }} · {{ new Date(latency.at).toLocaleString() }}</p>
+          <p v-if="!latency.accounts.length">{{ t('priorityScheduling.latencyPanel.empty') }}</p>
+          <details v-for="account in latency.accounts" :key="account.account_id" class="border-t py-3 text-sm dark:border-dark-700">
+            <summary class="cursor-pointer">{{ account.account_name }} · {{ account.samples }} {{ t('priorityScheduling.samples') }} · {{ t('priorityScheduling.recompute.average') }} {{ formatMs(account.mean_ttft_ms) }} · {{ t('priorityScheduling.latencyPanel.errors') }} {{ account.error_samples }}</summary>
+            <div class="overflow-auto"><table class="mt-2 w-full whitespace-nowrap text-left"><thead><tr><th v-for="key in ['window','samples','p50','p90','p99','slow','errors']" :key="key" class="p-2">{{ t(`priorityScheduling.latencyPanel.${key}`) }}</th></tr></thead>
+              <tbody><tr v-for="bucket in account.buckets" :key="bucket.bucket"><td class="p-2">{{ new Date(bucket.bucket).toLocaleString() }}</td><td>{{ bucket.samples }}</td><td>{{ formatMs(bucket.p50_ttft_ms) }}</td><td>{{ formatMs(bucket.p90_ttft_ms) }}</td><td>{{ formatMs(bucket.p99_ttft_ms) }}</td><td>{{ bucket.slow_samples }}</td><td>{{ bucket.error_samples }}</td></tr></tbody>
+            </table></div>
+          </details>
+        </template>
+      </details>
       <section class="card p-5" data-testid="sticky-panel">
         <header class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="text-lg font-semibold">{{ t('priorityScheduling.sticky.title') }}</h2>
@@ -163,6 +154,7 @@
         </template>
         <p v-else class="py-4 text-center text-sm text-gray-500">{{ t('priorityScheduling.sticky.loadHint') }}</p>
       </section>
+      <UpstreamPools :user-id="auth.user?.id" />
     </div>
   </AppLayout>
 </template>
@@ -172,50 +164,67 @@ import { nextTick, computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import Pagination from '@/components/common/Pagination.vue'
+import PriorityAccountMatrix from './PriorityAccountMatrix.vue'
 import Select from '@/components/common/Select.vue'
-import AccountPerformanceCell from '@/components/account/AccountPerformanceCell.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { performanceWindowMinutes } from '@/types/accountPerformance'
 import { getAll as getGroups } from '@/api/admin/groups'
-import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
-import { getConfiguredTablePageSizeOptions } from '@/utils/tablePreferences'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import {
   getPriorityConfig, savePriorityConfig, getPrioritySnapshot, getPriorityAnalysis, getPriorityModels,
   recomputePriorityScheduling, getPriorityStickyBindings, clearPriorityStickyBindings,
-  type PrioritySchedulingConfig, type PrioritySnapshot, type PriorityCandidate,
+  getPriorityLatency, type PrioritySchedulingConfig, type PrioritySnapshot, type PriorityLatencySeries,
   type PrioritySchedulingRecomputeResult, type PriorityStickyBindings,
 } from '@/api/admin/priorityScheduling'
 const { t } = useI18n(), auth = useAuthStore()
-const draft = ref<PrioritySchedulingConfig | null>(null), snapshot = ref<PrioritySnapshot | null>(null)
+const draft = ref<PrioritySchedulingConfig | null>(null)
+const matrices = ref<{ snapshot: PrioritySnapshot; stale: boolean }[]>([])
+const snapshot = computed(() => matrices.value[0]?.snapshot)
+const failedGroups = ref<number[]>([])
+const savedGroups = ref<number[]>([])
+const autoRefresh = ref(true)
 const mutationSnapshot = ref<PrioritySnapshot | null>(null)
-const isHistoricalAnalysis = computed(() => snapshot.value?.selection_policy === 'read_only_analysis')
-function candidateTier(row: PriorityCandidate) { return row.tier }
-function candidateTierLabel(row: PriorityCandidate) {
-  return t(`priorityScheduling.${isHistoricalAnalysis.value ? 'analysis' : 'tiers'}.${candidateTier(row)}`)
-}
 const selectedModel = ref(''), selectedGroup = ref(0)
 const catalogLoading = ref(false), catalogError = ref(false)
 const availableModels = ref<string[]>([]), availableGroups = ref<{ id: number; name: string }[]>([])
 const modelOptions = computed(() => [...new Set([...availableModels.value, ...(selectedModel.value ? [selectedModel.value] : [])])].sort().map(value => ({ value, label: value })))
-const groupOptions = computed(() => [{ value: 0, label: t('priorityScheduling.filters.ungrouped') }, ...availableGroups.value.map(group => ({ value: group.id, label: `${group.name} (#${group.id})` }))])
-const scopeQuery = () => ({ model: selectedModel.value, ...(selectedGroup.value > 0 ? { group_id: selectedGroup.value } : {}), minutes: financeMinutes.value })
+function groupName(id: number | null) {
+  if (!id) return t('priorityScheduling.filters.ungrouped')
+  const name = availableGroups.value.find(group => group.id === id)?.name
+  return name ? `${name} (#${id})` : `#${id}`
+}
+const scopeOptions = computed(() => [...new Set([...availableGroups.value.map(group => group.id), ...savedGroups.value])])
+const scopedGroups = computed(() => {
+  const ids = availableGroups.value.map(group => group.id)
+  return savedGroups.value.length ? savedGroups.value.filter(id => ids.includes(id)) : ids
+})
+const groupOptions = computed(() => [{ value: -1, label: t('priorityScheduling.dashboard.scope') }, { value: 0, label: groupName(0) }, ...availableGroups.value.map(group => ({ value: group.id, label: groupName(group.id) }))])
+const scopeQuery = (id: number) => ({ model: selectedModel.value, ...(id > 0 ? { group_id: id } : {}), minutes: financeMinutes.value })
 const scopeKey = () => JSON.stringify([auth.user?.id, auth.user?.role, selectedModel.value, selectedGroup.value, financeMinutes.value])
-const groups = ref(''), modelsText = ref(''), error = ref(''), snapshotError = ref(''), notice = ref('')
+const modelsText = ref(''), error = ref(''), snapshotError = ref(''), notice = ref('')
 const loading = ref(false), saving = ref(false), refreshing = ref(false)
 const financeMinutes = ref(60)
+const savedMinutes = ref(60)
+const windowOptions = computed(() => [...new Set([15, 60, 180, savedMinutes.value, financeMinutes.value])].sort((left, right) => left - right))
 const recomputeResult = ref<PrioritySchedulingRecomputeResult | null>(null), recomputeLoading = ref(false), recomputeError = ref('')
 const stickyGroupID = ref(2), sticky = ref<PriorityStickyBindings | null>(null), stickyLoading = ref(false), stickyError = ref(''), stickyNotice = ref('')
-const modes = ['experience', 'balanced', 'profit', 'custom'] as const
-const presets = { experience: [40,35,20,5], balanced: [30,25,25,20], profit: [20,15,20,45] }
+const modes = ['cost', 'balanced', 'quality', 'custom'] as const
+const presets = { quality: [40,35,20,5], balanced: [30,25,25,20], cost: [20,15,20,45] }
+function currentMode(mode: PrioritySchedulingConfig['mode']) {
+  return mode === 'profit' ? 'cost' : mode === 'experience' ? 'quality' : mode
+}
+const presetWeights = computed(() => {
+  const mode = currentMode(draft.value?.mode ?? 'balanced')
+  return mode === 'custom' ? [] : presets[mode]
+})
 const weightKeys = ['quality_weight','latency_weight','load_weight','cost_weight'] as const
 const fields = [
-  { key: 'target_ttft_ms', min: 100, max: 120000 }, { key: 'target_tps', min: 1, max: 1000000 },
+  { key: 'target_ttft_ms', min: 100, max: 120000 }, { key: 'target_tps', min: 0, max: 1000000 },
   { key: 'min_quality_percent', min: 0, max: 100 }, { key: 'window_minutes', min: 5, max: 1440 },
-  { key: 'min_samples', min: 1, max: 1000 }, { key: 'max_load_percent', min: 10, max: 100 }
+  { key: 'min_samples', min: 1, max: 1000 }, { key: 'max_load_percent', min: 10, max: 100 },
+  { key: 'quality_max_age_hours', min: 1, max: 168 }, { key: 'latency_penalty_minutes', min: 0, max: 1440 },
+  { key: 'recovery_exploration_percent', min: 0, max: 10 }, { key: 'error_rate_window_minutes', min: 1, max: 60 },
+  { key: 'error_rate_prior_samples', min: 1, max: 1000 }
 ] as const
 let alive = true, generation = 0, recomputeRequestGeneration = 0, stickyRequestGeneration = 0, snapshotRequestGeneration = 0
 let catalogRequestGeneration = 0
@@ -234,26 +243,6 @@ function invalidateAnalysis() {
 }
 const active = (version: number) => alive && generation === version
 const readingRoot = ref<HTMLElement | null>(null)
-const candidatePage = ref(1)
-const candidatePageSize = ref(getPersistedPageSize())
-const pageSizeOptions = computed(() => [...new Set([...getConfiguredTablePageSizeOptions(), candidatePageSize.value])].sort((a, b) => a - b))
-const candidateOrder = ref<number[]>([])
-// Keep existing accounts in their reading order, append new IDs, remove deleted IDs.
-function reconcileOrder(previous: number[], rows: { account_id: number }[]) {
-  const ids = new Set(rows.map(row => row.account_id))
-  const retained = previous.filter(id => ids.delete(id))
-  return [...retained, ...[...ids].sort((a, b) => a - b)]
-}
-function orderedRows<T extends { account_id: number }>(rows: T[], order: number[]) {
-  const byID = new Map(rows.map(row => [row.account_id, row]))
-  return order.flatMap(id => { const row = byID.get(id); return row ? [row] : [] })
-}
-const candidateRows = computed(() => orderedRows(snapshot.value?.candidates ?? [], candidateOrder.value))
-const candidatePageRows = computed(() => candidateRows.value.slice((candidatePage.value - 1) * candidatePageSize.value, candidatePage.value * candidatePageSize.value))
-const performanceMinutes = computed(() => performanceWindowMinutes(candidateRows.value[0]?.performance))
-const candidateColumns = computed(() => ['account','tier','priority','score','performance','rate','profit','details'].map(key => ({ key, label: key === 'performance' ? t('accountPerformance.column', { minutes: performanceMinutes.value }) : t(key === 'details' ? 'priorityScheduling.reading.diagnostics' : `priorityScheduling.${key}`), class: ['account','profit','performance'].includes(key) ? 'w-56' : 'w-28' })))
-function clampPage(page: number, size: number, total: number) { return Math.max(1, Math.min(page, Math.ceil(total / size))) }
-watch([candidateRows, candidatePageSize], () => { candidatePage.value = clampPage(candidatePage.value, candidatePageSize.value, candidateRows.value.length) })
 // Capture both scroll axes and the first visible account before a reactive patch.
 // Do not move a reader who scrolled again while Vue was patching.
 function readingAnchors(el: HTMLElement) {
@@ -307,10 +296,8 @@ function formatMs(value?: number | null) { return value != null && value >= 0 ? 
 function tierLabel(tier?: string) {
   return t(`priorityScheduling.tiers.${tier || 'insufficient'}`)
 }
-function accountName(accountID: number) {
-  return snapshot.value?.candidates.find(row => row.account_id === accountID)?.account_name ??
-    `#${accountID}`
-}
+const accountNames = computed(() => new Map(matrices.value.flatMap(entry => entry.snapshot.candidates.map(row => [row.account_id, row.account_name] as const))))
+function accountName(accountID: number) { return accountNames.value.get(accountID) ?? `#${accountID}` }
 async function load() {
   if (!canRead() || loading.value) return
   const version = generation; loading.value = true; error.value = ''
@@ -318,7 +305,10 @@ async function load() {
     const config = await getPriorityConfig()
     if (!active(version)) return
     const { teams: _legacyTeams, ...currentConfig } = config as PrioritySchedulingConfig & { teams?: unknown }
-    draft.value = { ...currentConfig, cache_weight: currentConfig.cache_weight ?? 0, target_tps: currentConfig.target_tps ?? 30, error_rate_weight: currentConfig.error_rate_weight ?? 0, error_rate_window_minutes: currentConfig.error_rate_window_minutes ?? 10, error_rate_prior_samples: currentConfig.error_rate_prior_samples ?? 5, latency_percentile: currentConfig.latency_percentile ?? 90, latency_measurement: currentConfig.latency_measurement ?? 'legacy_forward', recovery_exploration_percent: currentConfig.recovery_exploration_percent ?? 0, latency_penalty_mode: currentConfig.latency_penalty_mode ?? 'deprioritize', latency_penalty_minutes: currentConfig.latency_penalty_minutes ?? 10, balance_protocols: currentConfig.balance_protocols ?? true, oauth_quota_priority: currentConfig.oauth_quota_priority ?? false, oauth_quota_threshold: currentConfig.oauth_quota_threshold ?? 90 }; groups.value = (config.group_ids ?? []).join(', '); modelsText.value = (config.models ?? []).join('\n')
+    draft.value = { ...currentConfig, mode: currentMode(config.mode), group_ids: config.group_ids ?? [], cache_weight: currentConfig.cache_weight ?? 0, target_tps: currentConfig.target_tps ?? 30, error_rate_weight: currentConfig.error_rate_weight ?? 0, error_rate_window_minutes: currentConfig.error_rate_window_minutes ?? 10, error_rate_prior_samples: currentConfig.error_rate_prior_samples ?? 5, latency_percentile: currentConfig.latency_percentile ?? 90, latency_measurement: currentConfig.latency_measurement ?? 'legacy_forward', recovery_exploration_percent: currentConfig.recovery_exploration_percent ?? 0, latency_penalty_mode: currentConfig.latency_penalty_mode ?? 'deprioritize', latency_penalty_minutes: currentConfig.latency_penalty_minutes ?? 10, balance_protocols: currentConfig.balance_protocols ?? true, oauth_quota_priority: currentConfig.oauth_quota_priority ?? false, oauth_quota_threshold: currentConfig.oauth_quota_threshold ?? 90 }
+    savedGroups.value = [...draft.value.group_ids]
+    savedMinutes.value = financeMinutes.value = config.window_minutes
+    modelsText.value = (config.models ?? []).join('\n')
     const configuredGroup = config.group_ids?.[0]
     if (configuredGroup && configuredGroup > 0) stickyGroupID.value = configuredGroup
   } catch { if (active(version)) error.value = t('priorityScheduling.error') }
@@ -326,24 +316,28 @@ async function load() {
 }
 async function save() {
   if (!canRead() || !draft.value || saving.value) return
-  const ids = groups.value.trim() ? groups.value.split(/[,，]/).map(v => Number(v.trim())) : []
+  const ids = draft.value.group_ids
   if (ids.some(id => !Number.isSafeInteger(id) || id <= 0)) { error.value = t('priorityScheduling.invalid'); return }
   const version = generation; saving.value = true; error.value = ''; notice.value = ''
   const submitted = JSON.parse(JSON.stringify(draft.value)) as PrioritySchedulingConfig
-  const submittedGroups = groups.value, submittedModels = modelsText.value
+  const submittedModels = modelsText.value
   try {
     const config = await savePriorityConfig({ ...submitted, group_ids: [...new Set(ids)], models: [...new Set(submittedModels.split('\n').map(v => v.trim()).filter(Boolean))] })
     if (active(version) && draft.value) {
       // Apply normalization only to fields the user has not edited since PUT.
       const newer = Object.fromEntries(Object.entries(draft.value).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(submitted[key as keyof PrioritySchedulingConfig])))
       draft.value = { ...config, ...newer }
-      if (groups.value === submittedGroups) groups.value = (config.group_ids ?? []).join(', ')
+      const scopeChanged = JSON.stringify(savedGroups.value) !== JSON.stringify(config.group_ids)
+      savedGroups.value = [...(config.group_ids ?? [])]
+      const followWindow = financeMinutes.value === savedMinutes.value
+      savedMinutes.value = config.window_minutes
       if (modelsText.value === submittedModels) modelsText.value = (config.models ?? []).join('\n')
       invalidateAnalysis()
-      invalidateCatalog(); void loadCatalog()
       recomputeRequestGeneration++; recomputeResult.value = null; mutationSnapshot.value = null
       notice.value = t('priorityScheduling.saved')
-      void loadSnapshot(0)
+      if (followWindow) financeMinutes.value = savedMinutes.value
+      if (scopeChanged && selectedGroup.value !== -1) selectedGroup.value = -1
+      else { void loadCatalog(); void loadSnapshot() }
     }
   } catch { if (active(version)) error.value = t('priorityScheduling.error') }
   finally { if (active(version)) saving.value = false }
@@ -356,21 +350,34 @@ async function loadCatalog(initial = false) {
   const controller = new AbortController(); catalogController = controller
   catalogLoading.value = true; catalogError.value = false
   try {
-    const [openaiGroups, compositeGroups, models] = await Promise.all([getGroups('openai', controller.signal), getGroups('composite', controller.signal), getPriorityModels(group || undefined, controller.signal)])
+    const [openaiGroups, compositeGroups, latest] = await Promise.all([
+      getGroups('openai', controller.signal), getGroups('composite', controller.signal),
+      initial ? getPrioritySnapshot(controller.signal).catch(() => null) : null,
+    ])
     if (!active(version) || request !== catalogRequestGeneration || group !== selectedGroup.value) return
     availableGroups.value = [...new Map([...openaiGroups, ...compositeGroups].map(group => [group.id, group])).values()]
-    let catalogModels = models
     if (initial && !initialized.value) {
       const configuredGroup = draft.value?.group_ids?.find(id => availableGroups.value.some(group => group.id === id))
-      const defaultGroup = configuredGroup ?? openaiGroups.find(group => /gpt/i.test(group.name))?.id ?? openaiGroups[0]?.id ?? 0
-      if (defaultGroup !== group) {
-        selectedGroup.value = group = defaultGroup
-        catalogModels = await getPriorityModels(group || undefined, controller.signal)
-        if (!active(version) || request !== catalogRequestGeneration || group !== selectedGroup.value) return
+      selectedGroup.value = group = scopedGroups.value.length > 1 ? -1 : configuredGroup ?? openaiGroups.find(group => /gpt/i.test(group.name))?.id ?? openaiGroups[0]?.id ?? scopedGroups.value[0] ?? 0
+    }
+    const ids = group === -1 ? scopedGroups.value : [group]
+    const catalogModels: string[] = []
+    for (let start = 0; start < ids.length; start += 2) {
+      const catalogs = await Promise.allSettled(ids.slice(start, start + 2).map(id => getPriorityModels(id || undefined, controller.signal)))
+      if (!active(version) || request !== catalogRequestGeneration || group !== selectedGroup.value) return
+      for (const catalog of catalogs) {
+        if (catalog.status === 'fulfilled') catalogModels.push(...catalog.value)
+        else catalogError.value = true
       }
     }
-    availableModels.value = catalogModels
-    if (initial && !selectedModel.value) selectedModel.value = draft.value?.models?.find(model => catalogModels.includes(model)) ?? catalogModels[0] ?? ''
+    availableModels.value = [...new Set(catalogModels)]
+    if (initial && !selectedModel.value) {
+      const models = draft.value?.models ?? []
+      const inScope = latest && ids.includes(latest.group_id ?? 0) && latest.window_minutes === savedMinutes.value &&
+        (!models.length || models.includes(latest.model))
+      selectedModel.value = inScope ? latest.model : models.find(model => catalogModels.includes(model)) ?? catalogModels[0] ?? ''
+    }
+    return latest
   } catch {
     // Promise.all can fail before its sibling requests finish. Keep those reads
     // from escaping the scope/lifecycle cancellation boundary.
@@ -387,48 +394,94 @@ async function refresh() {
   stopHistoryRefresh()
   recomputeRequestGeneration++; recomputeResult.value = null
   if (!selectedModel.value || catalogError.value) await loadCatalog(!selectedModel.value)
-  await loadSnapshot(0)
+  await loadSnapshot()
 }
 function validAnalysis(value: Awaited<ReturnType<typeof getPriorityAnalysis>>, query: ReturnType<typeof scopeQuery>) {
   const current = value?.snapshot
   return !!current && current.model === query.model && current.group_id === (query.group_id ?? null) && current.window_minutes === query.minutes &&
     current.history_ready && !current.history_error && current.history_status === 'ready'
 }
-async function loadSnapshot(attempt: number) {
-  if (!canRead() || !selectedModel.value || refreshing.value) return
-  const request = ++snapshotRequestGeneration, key = scopeKey(), query = scopeQuery()
-  const priorScope = displayScope(snapshot.value)
+async function loadSnapshot(initialSnapshot?: PrioritySnapshot | null) {
+  if (!canRead() || refreshing.value) return
+  const request = ++snapshotRequestGeneration, key = scopeKey()
+  const ids = selectedGroup.value === -1 ? scopedGroups.value : [selectedGroup.value]
+  const queries = ids.map(scopeQuery)
   recomputeRequestGeneration++; recomputeLoading.value = false
   const version = generation; refreshing.value = true; snapshotError.value = ''
   const controller = new AbortController(); analysisController = controller
   try {
-    const result = await getPriorityAnalysis(query, controller.signal)
-    if (!active(version) || request !== snapshotRequestGeneration || key !== scopeKey()) return
-    if (!validAnalysis(result, query)) throw new Error('invalid analysis scope')
-    const restore = readingRestore()
-    if (displayScope(result.snapshot) !== priorScope) { candidateOrder.value = []; candidatePage.value = 1 }
-    snapshot.value = result.snapshot
-    candidateOrder.value = reconcileOrder(candidateOrder.value, result.snapshot.candidates)
-    void restore()
-    scheduleHistoryRefresh(version, 30000, attempt)
-  } catch {
-    if (active(version) && request === snapshotRequestGeneration && key === scopeKey()) {
-      snapshotError.value = t('priorityScheduling.error')
-      scheduleHistoryRefresh(version, 15000, 0)
+    const results = new Map<number, PrioritySnapshot>()
+    const read = async (query: ReturnType<typeof scopeQuery>) => {
+      if (!query.model) return
+      const result = await getPriorityAnalysis(query, controller.signal)
+      if (validAnalysis(result, query)) results.set(query.group_id ?? 0, result.snapshot)
     }
+    const readGroups = async () => {
+      for (let start = 0; start < queries.length && !controller.signal.aborted; start += 2) {
+        await Promise.allSettled(queries.slice(start, start + 2).map(read))
+      }
+    }
+    const [, latest] = await Promise.all([readGroups(), initialSnapshot === undefined ? getPrioritySnapshot(controller.signal).catch(() => null) : initialSnapshot])
+    if (!active(version) || request !== snapshotRequestGeneration || key !== scopeKey()) return
+    if (latest && ids.includes(latest.group_id ?? 0)) {
+      const id = latest.group_id ?? 0
+      const analysis = results.get(id)
+      if (!selectedModel.value || (latest.model === selectedModel.value && latest.window_minutes === financeMinutes.value &&
+        (!analysis || (latest.config_revision === analysis.config_revision && latest.history_ready)))) {
+        results.set(id, latest)
+      }
+    }
+    const restore = readingRestore()
+    const previous = new Map(matrices.value.map(entry => [entry.snapshot.group_id ?? 0, entry.snapshot]))
+    failedGroups.value = ids.filter(id => !results.has(id) && !previous.has(id) && selectedModel.value)
+    matrices.value = ids.flatMap(id => {
+      const current = results.get(id) ?? previous.get(id)
+      return current ? [{ snapshot: current, stale: !results.has(id) }] : []
+    })
+    if (failedGroups.value.length) snapshotError.value = t('priorityScheduling.error')
+    void restore()
   } finally {
     if (analysisController === controller) analysisController = undefined
-    if (active(version) && request === snapshotRequestGeneration) { refreshing.value = false }
+    if (active(version) && request === snapshotRequestGeneration) {
+      refreshing.value = false
+      scheduleHistoryRefresh(version)
+    }
   }
 }
-function scheduleHistoryRefresh(version: number, delay: number, attempt: number) {
+function scheduleHistoryRefresh(version: number) {
   stopHistoryRefresh()
-  if (!canRead() || !active(version)) return
+  if (!autoRefresh.value || !canRead() || !active(version)) return
   historyTimer = setTimeout(() => {
     if (!active(version)) return
-    if (document.visibilityState === 'hidden') { scheduleHistoryRefresh(version, 30000, attempt); return }
-    void loadSnapshot(attempt)
-  }, delay)
+    if (document.visibilityState === 'hidden' || recomputeLoading.value) { scheduleHistoryRefresh(version); return }
+    void loadSnapshot()
+  }, 30000)
+}
+watch(autoRefresh, () => scheduleHistoryRefresh(generation))
+const latency = ref<PriorityLatencySeries | null>(null), latencyLoading = ref(false), latencyError = ref(false)
+const latencyPanel = ref<HTMLDetailsElement>()
+let latencyRequest = 0
+watch(financeMinutes, () => {
+  latencyRequest++
+  latency.value = null
+  latencyLoading.value = latencyError.value = false
+  if (latencyPanel.value?.open) void loadLatency()
+})
+function toggleLatency(event: Event) {
+  if ((event.target as HTMLDetailsElement).open) void loadLatency()
+}
+async function loadLatency() {
+  if (!canRead() || latencyLoading.value) return
+  const version = generation, request = ++latencyRequest, minutes = financeMinutes.value
+  latencyLoading.value = true; latencyError.value = false
+  try {
+    const result = await getPriorityLatency(minutes)
+    if (active(version) && request === latencyRequest) latency.value = result
+  } catch {
+    if (active(version) && request === latencyRequest) latencyError.value = true
+  } finally {
+    if (active(version) && request === latencyRequest) latencyLoading.value = false
+  }
 }
 async function loadSticky(requestedGroupID?: number) {
   if (!canRead()) return
@@ -489,7 +542,7 @@ async function clearSticky(accountIDs: number[], requestedGroupID?: number) {
     if (!active(version) || request !== stickyRequestGeneration || result.group_id !== groupID) return
     stickyNotice.value = t('priorityScheduling.sticky.cleared', { count: result.deleted })
     sticky.value = { group_id: result.group_id, total: result.remaining, by_account: result.by_account }
-    await loadSnapshot(0)
+    await loadSnapshot()
   } catch { if (active(version) && request === stickyRequestGeneration) stickyError.value = t('priorityScheduling.sticky.clearError') }
   finally { if (active(version) && request === stickyRequestGeneration) stickyLoading.value = false }
 }
@@ -515,14 +568,14 @@ watch([selectedModel, selectedGroup, financeMinutes], () => {
   if (!initialized.value) return
   invalidateAnalysis()
   recomputeRequestGeneration++; recomputeResult.value = null; recomputeLoading.value = false
-  snapshot.value = null; candidateOrder.value = []; candidatePage.value = 1; snapshotError.value = ''
-  void loadSnapshot(0)
+  matrices.value = []; failedGroups.value = []; snapshotError.value = ''
+  void loadSnapshot()
 }, { flush: 'sync' })
 watch(selectedGroup, () => { if (initialized.value) void loadCatalog() })
 watch(() => auth.user ? `${auth.user.id}:${auth.user.role}` : '', () => {
-  invalidateAnalysis(); invalidateCatalog(); generation++; initialized.value = false; draft.value = null; snapshot.value = null; mutationSnapshot.value = null; selectedModel.value = ''; selectedGroup.value = 0; availableModels.value = []; availableGroups.value = []; catalogLoading.value = false; catalogError.value = false
-  groups.value = modelsText.value = error.value = notice.value = snapshotError.value = ''
-  candidateOrder.value = []; candidatePage.value = 1
+  invalidateAnalysis(); invalidateCatalog(); generation++; initialized.value = false; draft.value = null; matrices.value = []; mutationSnapshot.value = null; selectedModel.value = ''; selectedGroup.value = 0; availableModels.value = []; availableGroups.value = []; catalogLoading.value = false; catalogError.value = false
+  modelsText.value = error.value = notice.value = snapshotError.value = ''
+  failedGroups.value = []; savedGroups.value = []; latency.value = null; latencyLoading.value = latencyError.value = false
   recomputeResult.value = null; recomputeError.value = ''; recomputeLoading.value = false
   recomputeRequestGeneration++; stickyRequestGeneration++; snapshotRequestGeneration++
   sticky.value = null; stickyError.value = ''; stickyNotice.value = ''; stickyLoading.value = false; stickyGroupID.value = 2
@@ -532,23 +585,21 @@ onMounted(async () => {
   const version = generation
   await load()
   if (!active(version) || !canRead()) return
-  await loadCatalog(true)
+  const latest = await loadCatalog(true)
   if (!active(version) || !canRead()) return
   initialized.value = true
-  void loadSticky(); void refresh()
+  void loadSticky(); void loadSnapshot(latest)
 })
 onBeforeUnmount(() => { invalidateAnalysis(); invalidateCatalog(); alive = false; generation++ })
 </script>
 <style scoped>
 .card { @apply rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900; }
-.reading-status { min-height: 3rem; }
+.toggle { @apply inline-flex h-6 w-11 items-center rounded-full bg-gray-300 p-1 transition-colors dark:bg-dark-600; }
+.toggle::after { content: ''; @apply h-4 w-4 rounded-full bg-white shadow transition-transform; }
+input:checked + .toggle { @apply bg-primary-600; }
+input:checked + .toggle::after { @apply translate-x-5; }
+input:focus-visible + .toggle { @apply ring-2 ring-primary-400; }
 .field-title { @apply mb-2 block text-xs font-medium text-gray-600 dark:text-gray-300; }
 input[type=checkbox] { @apply h-4 w-4 rounded text-primary-600; }
-.reading-table { max-height: min(32rem, 55vh); max-height: min(32rem, 55dvh); overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
-.reading-table :deep(table) { table-layout: fixed; min-width: 76rem; }
-.candidate-table :deep(table) { min-width: 83rem; }
-.account-cell { width: 10rem; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
-.account-cell > strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.diagnostic-copy { max-width: 17rem; white-space: normal; overflow-wrap: anywhere; }
 button:disabled { @apply cursor-not-allowed opacity-50; }
 </style>

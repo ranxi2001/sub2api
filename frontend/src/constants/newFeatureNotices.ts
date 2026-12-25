@@ -64,6 +64,7 @@ export const NEW_FEATURE_NOTICES = {
   cryptoRateLock: 'crypto-rate-manual-lock-20261202',
   cryptoRateAdjustment: 'crypto-rate-fixed-adjustment-20261202',
   cryptoRateC2CDual: 'crypto-rate-c2c-dual-20261224',
+  prioritySchedulingDashboard: 'priority-scheduling-dashboard-20261225',
   errorRequestInsights: 'error-request-insights-20261202',
   aiOpsFoundation: 'ai-ops-foundation-emergency-20261202',
   oauthDailyProxyUsage: 'oauth-daily-proxy-usage-initial-announcement',
