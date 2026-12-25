@@ -182,7 +182,7 @@ func (s *OpenAIGatewayService) PrepareResponsesHistoryImages(req *http.Request, 
 	platform := PlatformOpenAI
 	if key.Group != nil {
 		platform = key.Group.Platform
-		if platform != PlatformOpenAI && !(platform == PlatformDeepseek && policy.EnableDeepSeek) {
+		if platform != PlatformOpenAI && (platform != PlatformDeepseek || !policy.EnableDeepSeek) {
 			return body, report, nil
 		}
 	}
