@@ -18,7 +18,6 @@ var ErrSubsiteForbidden = infraerrors.Forbidden("SITE_ACCESS_DENIED", "This acco
 var ErrSubsiteUnavailable = infraerrors.ServiceUnavailable("SITE_UNAVAILABLE", "This site is unavailable")
 
 type Subsite struct {
-	MarkupRate   float64   `json:"markup_rate"`
 	ID           int64     `json:"id"`
 	OwnerUserID  int64     `json:"owner_user_id"`
 	Status       string    `json:"status"`
