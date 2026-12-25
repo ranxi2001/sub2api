@@ -84,6 +84,7 @@
 </template>
 
 <script setup lang="ts">
+import { hasRateDiscount } from '@/utils/groupRate'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PlazaModel } from '@/api/modelPlaza'
@@ -176,7 +177,7 @@ const rows = computed(() => props.offers.map(offer => {
   const marginal = model.long_context_basis === 'marginal'
   return {
     group, periods, notes, marginal, expression: mode === 'expression',
-    oldRate: !independent && rate !== group.rate_multiplier ? group.rate_multiplier : null,
+    oldRate: !independent && hasRateDiscount(group.rate_multiplier, rate) ? group.rate_multiplier : null,
     zone: schedule?.weekdays_only ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
     hint: t(marginal ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
     efforts: Object.entries(model.pricing?.reasoning_effort_multipliers ?? {}).filter(([, v]) => v > 0 && v !== 1)

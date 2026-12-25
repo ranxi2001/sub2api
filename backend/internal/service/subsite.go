@@ -18,15 +18,17 @@ var ErrSubsiteForbidden = infraerrors.Forbidden("SITE_ACCESS_DENIED", "This acco
 var ErrSubsiteUnavailable = infraerrors.ServiceUnavailable("SITE_UNAVAILABLE", "This site is unavailable")
 
 type Subsite struct {
-	ID           int64     `json:"id"`
-	OwnerUserID  int64     `json:"owner_user_id"`
-	Status       string    `json:"status"`
-	SiteName     string    `json:"site_name"`
-	SiteSubtitle string    `json:"site_subtitle"`
-	LogoURL      string    `json:"logo_url"`
-	ContactURL   string    `json:"contact_url"`
-	FooterText   string    `json:"footer_text"`
-	CreatedAt    time.Time `json:"created_at"`
+	// MatchedDomain is set only after resolving a registered, active domain.
+	MatchedDomain string    `json:"-"`
+	ID            int64     `json:"id"`
+	OwnerUserID   int64     `json:"owner_user_id"`
+	Status        string    `json:"status"`
+	SiteName      string    `json:"site_name"`
+	SiteSubtitle  string    `json:"site_subtitle"`
+	LogoURL       string    `json:"logo_url"`
+	ContactURL    string    `json:"contact_url"`
+	FooterText    string    `json:"footer_text"`
+	CreatedAt     time.Time `json:"created_at"`
 	// AdminPasswordSet reports whether an independent subsite admin password
 	// was set at opening time. The hash itself is never exposed.
 	AdminPasswordSet bool `json:"admin_password_set"`
@@ -132,6 +134,7 @@ type SubsiteCustomer struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 type SubsiteRepository interface {
+	EmailSite(ctx context.Context, userID int64, requested *Subsite) (*Subsite, error)
 	Resolve(context.Context, string) (*Subsite, bool, error)
 	Get(context.Context, int64) (*Subsite, error)
 	List(context.Context, int64, bool) ([]Subsite, error)
@@ -191,7 +194,9 @@ func (s *SubsiteService) Resolve(ctx context.Context, host string) (*Subsite, bo
 	if !enabled || !site.IsActive() {
 		return nil, true, ErrSubsiteUnavailable
 	}
-	return site, true, nil
+	matched := *site
+	matched.MatchedDomain = host
+	return &matched, true, nil
 }
 func (s *SubsiteService) Authorize(ctx context.Context, id, user int64, admin bool) (*Subsite, error) {
 	enabled, err := s.Enabled(ctx)

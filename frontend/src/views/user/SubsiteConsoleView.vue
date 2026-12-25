@@ -93,7 +93,24 @@
   <SubsiteDomainGuidePanel variant="provider-steps" :provider="provider" :domain="domain||domains[0]?.domain||'ai.example.com'" cname-target="" @select-provider="provider=$event"/>
   <p class="text-sm text-gray-500">{{t('companySites.tlsHint')}}</p>
  </section>
- <section v-if="tab==='groups'" class="card space-y-4 p-6"><p class="text-sm text-gray-500">{{t('companySites.pricingHint')}}</p><form v-for="g in groups" :key="g.group_id" class="grid items-end gap-3 border-b pb-4 sm:grid-cols-4" @submit.prevent="saveGroup(g)"><label>{{g.group_name}}<input v-model="g.display_name" class="input mt-2 w-full"/></label><p>{{t('companySites.purchase')}} {{g.purchase_multiplier}}×</p><label>{{t('companySites.sale')}}<input v-model.number="g.sell_multiplier" type="number" :min="g.purchase_multiplier" max="100" step="0.000001" class="input mt-2 w-full"/></label><div class="flex items-center gap-3"><input v-model="g.enabled" type="checkbox" :aria-label="t('companySites.enabled')"/><button class="btn btn-primary" :disabled="busy">{{t('common.save')}}</button></div></form></section>
+ <section v-if="tab==='groups'" class="card space-y-4 p-6">
+  <p class="text-sm text-gray-500">{{ t('companySites.pricingHint') }}</p>
+  <form v-for="g in groups" :key="g.group_id" class="grid items-end gap-3 border-b pb-4 sm:grid-cols-4" @submit.prevent="saveGroup(g)">
+   <p v-if="g.floor != null">{{ g.display_name || g.group_name }}</p>
+   <label v-else>{{ g.group_name }}<input v-model="g.display_name" class="input mt-2 w-full"/></label>
+   <p>{{ t('companySites.purchase') }} {{ g.floor ?? g.purchase_multiplier }}×</p>
+   <label>
+    {{ t('companySites.sale') }}
+    <span v-if="g.effective_sell_multiplier != null" class="font-medium">{{ g.effective_sell_multiplier }}×</span>
+    <input v-model.number="g.sell_multiplier" type="number" required
+      :min="g.floor ?? g.purchase_multiplier" max="100" step="0.000001" class="input mt-2 w-full"/>
+   </label>
+   <div class="flex items-center gap-3">
+    <input v-if="g.enabled != null" v-model="g.enabled" type="checkbox" :aria-label="t('companySites.enabled')"/>
+    <button class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
+   </div>
+  </form>
+ </section>
  <section v-if="tab==='customers'" class="card overflow-x-auto p-5"><table class="w-full text-left text-sm"><thead><tr><th>{{t('companySites.customer')}}</th><th>{{t('companySites.balance')}}</th><th>{{t('common.status')}}</th></tr></thead><tbody><tr v-for="u in customers" :key="u.id" class="border-t"><td class="py-3">{{u.username||u.email}}</td><td>{{formatTeamUsd(u.balance)}}</td><td>{{u.status}}</td></tr></tbody></table></section>
  <section v-if="tab==='ledger'" class="space-y-4"><div class="grid gap-4 sm:grid-cols-3"><div v-for="key in ['commission','pending','settled'] as const" :key="key" class="card p-5"><p>{{t(`companySites.${key}`)}}</p><strong class="mt-2 block text-2xl">{{formatTeamUsd(ledger?.totals[key])}}</strong></div></div><div class="card overflow-x-auto p-5"><p class="mb-4 text-sm text-gray-500">{{t('companySites.settlementHint')}}</p><table class="w-full text-left text-sm"><thead><tr><th>{{t('companySites.customer')}}</th><th>{{t('companySites.spend')}}</th><th>{{t('companySites.purchase')}}</th><th>{{t('companySites.commission')}}</th></tr></thead><tbody><tr v-for="entry in ledger?.entries" :key="entry.id" class="border-t"><td class="py-3">#{{entry.user_id}}</td><td>{{formatTeamUsd(entry.actual_cost)}}</td><td>{{formatTeamUsd(entry.purchase_amount)}}</td><td>{{formatTeamUsd(entry.commission_amount)}}</td></tr></tbody></table></div></section>
  </template>
@@ -180,6 +197,11 @@ const submitOpening=()=>action(async()=>{
 const saveBrand=()=>action(async()=>{if(site.value)await subsitesAPI.brand(site.value.id,site.value)})
 const addDomain=()=>action(async()=>{if(!site.value)return;receipt.value=await subsitesAPI.addDomain(site.value.id,domain.value);domains.value=await subsitesAPI.domains(site.value.id)})
 const verify=(id:number)=>action(async()=>{if(!site.value)return;await subsitesAPI.verify(site.value.id,id);domains.value=await subsitesAPI.domains(site.value.id)})
-const saveGroup=(g:SubsiteGroup)=>action(async()=>{if(site.value)await subsitesAPI.saveGroup(site.value.id,g)})
+const saveGroup = (group: SubsiteGroup) => action(async () => {
+  if (!site.value) return
+  const id = site.value.id
+  await subsitesAPI.saveGroup(id, group)
+  groups.value = await subsitesAPI.groups(id)
+})
 onMounted(load)
 </script>
