@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	ratelimit "github.com/Wei-Shaw/sub2api/internal/middleware"
@@ -234,6 +235,12 @@ func ProvideUserHandler(userService *service.UserService, authService *service.A
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
 	db *sql.DB,
+	client *ent.Client,
+	adminService service.AdminService,
+	accounts service.AccountRepository,
+	probe *service.AccountTestService,
+	concurrency *service.ConcurrencyService,
+	ops service.OpsRepository,
 	qqBotHandler *QQBotHandler,
 	lotteryHandler *LotteryHandler,
 	authHandler *AuthHandler,
@@ -271,7 +278,7 @@ func ProvideHandlers(
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
 ) *Handlers {
-	supplierHandler := NewSupplierHandler(db)
+	supplierHandler := &SupplierHandler{db: db, client: client, admin: adminService, accounts: accounts, probe: probe, concurrency: concurrency, ops: ops}
 	return &Handlers{
 		QQBot:            qqBotHandler,
 		Lottery:          lotteryHandler,

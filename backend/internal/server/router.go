@@ -168,6 +168,11 @@ func registerRoutes(
 		supplier := v1.Group("/supplier")
 		supplier.Use(gin.HandlerFunc(jwtAuth), h.Supplier.Scope())
 		supplier.GET("/me", h.Supplier.Me)
+		supplier.GET("/overview", h.Supplier.Overview)
+		supplier.POST("/accounts", h.Supplier.Import)
+		supplier.PUT("/accounts/:id", h.Supplier.Update)
+		supplier.GET("/billing", h.Supplier.Billing)
+		supplier.GET("/rate-changes", h.Supplier.Rates)
 		supplier.GET("/accounts", h.Supplier.Accounts)
 		supplier.GET("/usage", h.Supplier.Usage)
 	}

@@ -31,6 +31,11 @@ func RegisterAdminRoutes(
 
 	admin := v1.Group("/admin")
 	admin.Use(gin.HandlerFunc(adminAuth))
+	admin.Use(func(c *gin.Context) {
+		if subject, ok := middleware.GetAuthSubjectFromContext(c); ok {
+			c.Request = c.Request.WithContext(service.WithSupplierActor(c.Request.Context(), subject.UserID))
+		}
+	})
 	// 面板全局按用户限流（默认管理员豁免，可在系统设置中关闭豁免）
 	admin.Use(panelRateLimiter.Global())
 	// 审计中间件挂在认证之后：所有管理面变更类操作 + 敏感读取入审计日志
@@ -43,8 +48,15 @@ func RegisterAdminRoutes(
 	if h.Supplier != nil {
 		admin.GET("/suppliers", h.Supplier.AdminList)
 		admin.POST("/suppliers", h.Supplier.AdminCreate)
+		admin.GET("/suppliers/:id", h.Supplier.AdminGet)
+		admin.PUT("/suppliers/:id", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminUpdate)
+		admin.DELETE("/suppliers/:id", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminDelete)
+		admin.POST("/suppliers/:id/login", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminLogin)
+		admin.PUT("/supplier-accounts/:id/rate", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminRate)
+		admin.GET("/supplier-groups", h.Supplier.AdminGroups)
+		admin.PUT("/supplier-groups/:id", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminGroup)
 		admin.GET("/supplier-accounts/pending", h.Supplier.ReviewQueue)
-		admin.POST("/supplier-accounts/:id/review", h.Supplier.Review)
+		admin.POST("/supplier-accounts/:id/review", gin.HandlerFunc(stepUpAuth), h.Supplier.Review)
 	}
 	registerQQBotAdminRoutes(admin, h)
 	if h.Team != nil {

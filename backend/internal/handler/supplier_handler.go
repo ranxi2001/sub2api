@@ -2,14 +2,27 @@ package handler
 
 import (
 	"database/sql"
-	"net/http"
+	"encoding/json"
+	"errors"
 	"strconv"
+	"strings"
+	"time"
 
+	"github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
-type SupplierHandler struct{ db *sql.DB }
+type SupplierHandler struct {
+	db          *sql.DB
+	client      *ent.Client
+	admin       service.AdminService
+	accounts    service.AccountRepository
+	probe       *service.AccountTestService
+	concurrency *service.ConcurrencyService
+	ops         service.OpsRepository
+}
 
 func NewSupplierHandler(db *sql.DB) *SupplierHandler { return &SupplierHandler{db: db} }
 
@@ -17,188 +30,189 @@ func (h *SupplierHandler) Scope() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		subject, ok := middleware.GetAuthSubjectFromContext(c)
 		if !ok {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			c.AbortWithStatus(401)
 			return
 		}
-		var supplierID int64
-		var status string
-		err := h.db.QueryRowContext(c.Request.Context(), `SELECT s.id,s.status FROM users u JOIN suppliers s ON s.id=u.supplier_id WHERE u.id=$1 AND u.deleted_at IS NULL AND s.deleted_at IS NULL`, subject.UserID).Scan(&supplierID, &status)
-		if err != nil || status != "active" {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "supplier access denied"})
+		var id int64
+		err := h.db.QueryRowContext(c.Request.Context(), `SELECT s.id FROM users u JOIN suppliers s ON s.id=u.supplier_id WHERE u.id=$1 AND u.deleted_at IS NULL AND s.deleted_at IS NULL AND s.status='active'`, subject.UserID).Scan(&id)
+		if err != nil {
+			c.AbortWithStatus(403)
 			return
 		}
-		c.Set("supplier_id", supplierID)
+		c.Set("supplier_id", id)
 		c.Next()
 	}
 }
 
-func supplierID(c *gin.Context) int64 {
-	id, _ := c.Get("supplier_id")
-	value, _ := id.(int64)
-	return value
+func supplierID(c *gin.Context) int64 { return c.GetInt64("supplier_id") }
+func supplierPathID(c *gin.Context) int64 {
+	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
+	return id
+}
+
+func supplierError(c *gin.Context, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		c.AbortWithStatus(404)
+		return
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "supplier account unavailable") || strings.Contains(strings.ToLower(err.Error()), "supplier policy forbids") {
+		c.AbortWithStatus(409)
+		return
+	}
+	c.AbortWithStatus(500)
+}
+
+func (h *SupplierHandler) list(c *gin.Context, query string, args ...any) {
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT row_to_json(item) FROM (`+query+`) item`, args...)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	defer rows.Close()
+	items := []json.RawMessage{}
+	for rows.Next() {
+		var item []byte
+		if err = rows.Scan(&item); err != nil {
+			supplierError(c, err)
+			return
+		}
+		items = append(items, item)
+	}
+	if err = rows.Err(); err != nil {
+		supplierError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": items})
+}
+
+// Use the request snapshot: usage_logs.account_stats_cost (free-tier quote or total_cost fallback) × account_rate_multiplier, never the current account rate.
+const supplierCost = `COALESCE(u.account_stats_cost,usage_free_tier_quote(u.customer_cost_details,u.rate_multiplier),u.total_cost)*COALESCE(u.account_rate_multiplier,1)`
+
+func (h *SupplierHandler) summary(c *gin.Context) (json.RawMessage, error) {
+	var data []byte
+	err := h.db.QueryRowContext(c.Request.Context(), `SELECT json_build_object('id',s.id,'name',s.name,'contact_name',s.contact_name,'contact_info',s.contact_info,'settlement_note',s.settlement_note,
+ 'counts',(SELECT json_build_object('pending',COUNT(*) FILTER(WHERE supplier_review_status='pending'),'approved',COUNT(*) FILTER(WHERE supplier_review_status='approved'),'rejected',COUNT(*) FILTER(WHERE supplier_review_status='rejected')) FROM accounts WHERE supplier_id=s.id AND deleted_at IS NULL),
+ 'today',(SELECT json_build_object('requests',COUNT(*),'accrued_amount',COALESCE(SUM(`+supplierCost+`),0)) FROM usage_logs u JOIN accounts a ON a.id=u.account_id WHERE a.supplier_id=s.id AND u.created_at>=CURRENT_DATE))
+ FROM suppliers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.status='active'`, supplierID(c)).Scan(&data)
+	return data, err
 }
 
 func (h *SupplierHandler) Me(c *gin.Context) {
-	var profile struct {
-		ID             int64  `json:"id"`
-		Name           string `json:"name"`
-		ContactName    string `json:"contact_name"`
-		ContactInfo    string `json:"contact_info"`
-		SettlementNote string `json:"settlement_note"`
-	}
-	err := h.db.QueryRowContext(c.Request.Context(), `SELECT id,name,contact_name,contact_info,settlement_note FROM suppliers WHERE id=$1 AND status='active' AND deleted_at IS NULL`, supplierID(c)).Scan(&profile.ID, &profile.Name, &profile.ContactName, &profile.ContactInfo, &profile.SettlementNote)
+	data, err := h.summary(c)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "supplier not found"})
+		supplierError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, profile)
+	c.JSON(200, data)
+}
+
+func (h *SupplierHandler) Overview(c *gin.Context) {
+	ctx := c.Request.Context()
+	profile, err := h.summary(c)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	rows, err := h.db.QueryContext(ctx, `SELECT id,platform FROM accounts WHERE deleted_at IS NULL ORDER BY platform`)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	defer rows.Close()
+	platforms := map[int64]string{}
+	ids := []int64{}
+	active := map[string]int{}
+	for rows.Next() {
+		var id int64
+		var platform string
+		if err = rows.Scan(&id, &platform); err != nil {
+			supplierError(c, err)
+			return
+		}
+		platforms[id] = platform
+		ids = append(ids, id)
+		active[platform] = 0
+	}
+	if err = rows.Err(); err != nil {
+		supplierError(c, err)
+		return
+	}
+	loads, err := h.concurrency.GetAccountConcurrencyBatch(ctx, ids)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	for _, id := range ids {
+		active[platforms[id]] += loads[id]
+	}
+	now := time.Now()
+	items := []gin.H{}
+	for platform, load := range active {
+		stats, err := h.ops.GetRealtimeTrafficSummary(ctx, &service.OpsDashboardFilter{Platform: platform, StartTime: now.Add(-time.Minute), EndTime: now})
+		if err != nil {
+			supplierError(c, err)
+			return
+		}
+		items = append(items, gin.H{"platform": platform, "rpm": stats.QPS.Current * 60, "tpm": stats.TPS.Current * 60, "concurrency": load})
+	}
+	c.JSON(200, gin.H{"profile": profile, "items": items})
 }
 
 func (h *SupplierHandler) Accounts(c *gin.Context) {
-	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,platform,type,status,supplier_review_status,rate_multiplier,supplier_declared_rate,supply_allow_distillation_group,supply_forbid_distillation,supply_forbid_coding_annotation FROM accounts WHERE supplier_id=$1 AND deleted_at IS NULL ORDER BY id DESC`, supplierID(c))
+	h.list(c, `SELECT a.id,a.name,a.platform,a.type,a.status,a.schedulable,a.supplier_review_status review_status,a.supplier_review_note review_note,
+ CASE WHEN a.supplier_review_status='approved' THEN a.rate_multiplier END settlement_rate,a.supplier_declared_rate declared_rate,
+ a.supply_allow_distillation_group,a.supply_forbid_distillation,a.supply_forbid_coding_annotation,
+ COUNT(u.id) FILTER(WHERE u.created_at>=CURRENT_DATE) today_requests,COUNT(u.id) total_requests
+ FROM accounts a LEFT JOIN usage_logs u ON u.account_id=a.id WHERE a.supplier_id=$1 AND a.deleted_at IS NULL GROUP BY a.id ORDER BY a.id DESC`, supplierID(c))
+}
+
+func (h *SupplierHandler) accountFilter(c *gin.Context) (int64, bool) {
+	raw, exists := c.GetQuery("account_id")
+	if !exists {
+		return 0, true
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		c.AbortWithStatus(400)
+		return 0, false
+	}
+	err = h.db.QueryRowContext(c.Request.Context(), `SELECT id FROM accounts WHERE id=$1 AND supplier_id=$2`, id, supplierID(c)).Scan(&id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not list accounts"})
-		return
+		supplierError(c, err)
+		return 0, false
 	}
-	defer rows.Close()
-	result := make([]gin.H, 0)
-	for rows.Next() {
-		var id int64
-		var name, platform, accountType, status, review string
-		var rate float64
-		var declared sql.NullFloat64
-		var allow, forbidDistill, forbidCoding bool
-		if err := rows.Scan(&id, &name, &platform, &accountType, &status, &review, &rate, &declared, &allow, &forbidDistill, &forbidCoding); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read account"})
-			return
-		}
-		result = append(result, gin.H{"id": id, "name": name, "platform": platform, "type": accountType, "status": status, "review_status": review, "settlement_rate": rate, "declared_rate": declared.Float64, "supply_allow_distillation_group": allow, "supply_forbid_distillation": forbidDistill, "supply_forbid_coding_annotation": forbidCoding})
-	}
-	c.JSON(http.StatusOK, gin.H{"items": result})
+	return id, true
 }
 
-func (h *SupplierHandler) Usage(c *gin.Context) {
-	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT a.id,a.name,u.model,date_trunc('day',u.created_at)::date,COUNT(*),COALESCE(SUM(u.input_tokens),0),COALESCE(SUM(u.output_tokens),0),COALESCE(SUM(u.cache_creation_tokens+u.cache_read_tokens),0),COALESCE(SUM(u.actual_cost),0) FROM usage_logs u JOIN accounts a ON a.id=u.account_id WHERE a.supplier_id=$1 AND u.created_at >= COALESCE(NULLIF($2,'')::timestamptz,NOW()-INTERVAL '30 days') AND u.created_at < COALESCE(NULLIF($3,'')::timestamptz,NOW()+INTERVAL '1 day') GROUP BY a.id,a.name,u.model,date_trunc('day',u.created_at)::date ORDER BY 4 DESC,a.id,u.model`, supplierID(c), c.Query("from"), c.Query("to"))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load usage"})
-		return
-	}
-	defer rows.Close()
-	items := make([]gin.H, 0)
-	for rows.Next() {
-		var id int64
-		var name, model string
-		var day any
-		var requests, input, output, cache int64
-		var cost float64
-		if err := rows.Scan(&id, &name, &model, &day, &requests, &input, &output, &cache, &cost); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read usage"})
-			return
-		}
-		items = append(items, gin.H{"account_id": id, "account_name": name, "model": model, "day": day, "requests": requests, "input_tokens": input, "output_tokens": output, "cache_tokens": cache, "accrued_amount": cost})
-	}
-	c.JSON(http.StatusOK, gin.H{"items": items})
-}
-
-func (h *SupplierHandler) AdminList(c *gin.Context) {
-	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,contact_name,contact_info,settlement_note,status,mature_provider_id,created_at FROM suppliers WHERE deleted_at IS NULL ORDER BY id DESC`)
-	if err != nil {
-		c.JSON(500, gin.H{"error": "could not list suppliers"})
-		return
-	}
-	defer rows.Close()
-	items := make([]gin.H, 0)
-	for rows.Next() {
-		var id int64
-		var name, contact, info, note, status string
-		var provider sql.NullInt64
-		var created any
-		if err := rows.Scan(&id, &name, &contact, &info, &note, &status, &provider, &created); err != nil {
-			c.JSON(500, gin.H{"error": "could not read suppliers"})
-			return
-		}
-		items = append(items, gin.H{"id": id, "name": name, "contact_name": contact, "contact_info": info, "settlement_note": note, "status": status, "mature_provider_id": provider, "created_at": created})
-	}
-	c.JSON(200, gin.H{"items": items})
-}
-
-func (h *SupplierHandler) AdminCreate(c *gin.Context) {
-	var in struct {
-		Name           string `json:"name"`
-		ContactName    string `json:"contact_name"`
-		ContactInfo    string `json:"contact_info"`
-		SettlementNote string `json:"settlement_note"`
-	}
-	if c.ShouldBindJSON(&in) != nil || in.Name == "" {
-		c.JSON(400, gin.H{"error": "name is required"})
-		return
-	}
-	var id int64
-	if err := h.db.QueryRowContext(c.Request.Context(), `INSERT INTO suppliers(name,contact_name,contact_info,settlement_note) VALUES($1,$2,$3,$4) RETURNING id`, in.Name, in.ContactName, in.ContactInfo, in.SettlementNote).Scan(&id); err != nil {
-		c.JSON(500, gin.H{"error": "could not create supplier"})
-		return
-	}
-	c.JSON(201, gin.H{"id": id})
-}
-
-func (h *SupplierHandler) ReviewQueue(c *gin.Context) {
-	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,platform,type,supplier_id,supplier_declared_rate FROM accounts WHERE supplier_review_status='pending' AND supplier_id IS NOT NULL AND deleted_at IS NULL ORDER BY id`)
-	if err != nil {
-		c.JSON(500, gin.H{"error": "could not load review queue"})
-		return
-	}
-	defer rows.Close()
-	items := make([]gin.H, 0)
-	for rows.Next() {
-		var id, sid int64
-		var name, platform, typ string
-		var rate sql.NullFloat64
-		if err := rows.Scan(&id, &name, &platform, &typ, &sid, &rate); err != nil {
-			c.JSON(500, gin.H{"error": "could not read review queue"})
-			return
-		}
-		items = append(items, gin.H{"id": id, "name": name, "platform": platform, "type": typ, "supplier_id": sid, "declared_rate": rate})
-	}
-	c.JSON(200, gin.H{"items": items})
-}
-
-func (h *SupplierHandler) Review(c *gin.Context) {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil || id < 1 {
-		c.JSON(400, gin.H{"error": "invalid account id"})
-		return
-	}
-	var in struct {
-		Action string  `json:"action"`
-		Rate   float64 `json:"rate"`
-		Note   string  `json:"note"`
-	}
-	if c.ShouldBindJSON(&in) != nil || (in.Action != "approve" && in.Action != "reject") {
-		c.JSON(400, gin.H{"error": "invalid review action"})
-		return
-	}
-	var result sql.Result
-	if in.Action == "approve" {
-		result, err = h.db.ExecContext(c.Request.Context(), `UPDATE accounts SET supplier_review_status='approved',supplier_reviewed_by=$2,supplier_reviewed_at=NOW(),rate_multiplier=$3,schedulable=FALSE WHERE id=$1 AND supplier_id IS NOT NULL AND supplier_review_status='pending'`, id, userID(c), in.Rate)
-	} else {
-		result, err = h.db.ExecContext(c.Request.Context(), `UPDATE accounts SET supplier_review_status='rejected',supplier_reviewed_by=$2,supplier_reviewed_at=NOW(),schedulable=FALSE WHERE id=$1 AND supplier_id IS NOT NULL AND supplier_review_status='pending'`, id, userID(c))
-	}
-	if err != nil {
-		c.JSON(500, gin.H{"error": "review failed"})
-		return
-	}
-	count, _ := result.RowsAffected()
-	if count == 0 {
-		c.JSON(404, gin.H{"error": "pending account not found"})
-		return
-	}
-	c.Status(204)
-}
-
-func userID(c *gin.Context) int64 {
-	subject, ok := middleware.GetAuthSubjectFromContext(c)
+func (h *SupplierHandler) Rates(c *gin.Context) {
+	id, ok := h.accountFilter(c)
 	if !ok {
-		return 0
+		return
 	}
-	return subject.UserID
+	h.list(c, `SELECT r.account_id,a.name account_name,r.old_rate,r.new_rate,r.created_at FROM supplier_rate_changes r JOIN accounts a ON a.id=r.account_id AND a.supplier_id=r.supplier_id WHERE r.supplier_id=$1 AND ($2::bigint=0 OR r.account_id=$2) ORDER BY r.id DESC`, supplierID(c), id)
+}
+
+func (h *SupplierHandler) Billing(c *gin.Context) { h.report(c, true) }
+func (h *SupplierHandler) Usage(c *gin.Context)   { h.report(c, false) }
+
+func (h *SupplierHandler) report(c *gin.Context, billing bool) {
+	id, ok := h.accountFilter(c)
+	if !ok {
+		return
+	}
+	now := time.Now()
+	from, err := time.Parse(time.DateOnly, c.DefaultQuery("from", now.AddDate(0, 0, -29).Format(time.DateOnly)))
+	to, endErr := time.Parse(time.DateOnly, c.DefaultQuery("to", now.Format(time.DateOnly)))
+	if err != nil || endErr != nil || to.Before(from) || to.Sub(from) >= 93*24*time.Hour {
+		c.AbortWithStatus(400)
+		return
+	}
+	model, group, failures := "u.model", ",model", ` UNION ALL SELECT account_id,created_at::date,COALESCE(model,''),0,0,0,0,0,1 FROM ops_error_logs WHERE created_at >= $2::date AND created_at < $3::date+1 AND (status_code>=400 OR error_type='transport_error')`
+	if billing {
+		model, group, failures = "NULL::text", "", ""
+	}
+	h.list(c, `WITH events(account_id,day,model,requests,input_tokens,output_tokens,cache_tokens,cost,errors) AS (
+ SELECT u.account_id,u.created_at::date,`+model+`,1,u.input_tokens,u.output_tokens,u.cache_creation_tokens+u.cache_read_tokens,`+supplierCost+`,0 FROM usage_logs u WHERE u.created_at >= $2::date AND u.created_at < $3::date+1`+failures+`)
+ SELECT a.id account_id,a.name account_name,day`+group+`,SUM(requests) requests,SUM(input_tokens) input_tokens,SUM(output_tokens) output_tokens,SUM(cache_tokens) cache_tokens,SUM(errors) errors,SUM(cost) accrued_amount
+ FROM events JOIN accounts a ON a.id=events.account_id WHERE a.supplier_id=$1 AND ($4::bigint=0 OR a.id=$4) GROUP BY a.id,day`+group+` ORDER BY day DESC,a.id`+group, supplierID(c), from.Format(time.DateOnly), to.Format(time.DateOnly), id)
 }

@@ -30,3 +30,15 @@ func TestSupplierPortalMigration(t *testing.T) {
 		require.Contains(t, source, clause)
 	}
 }
+
+func TestSupplierControlsMigration(t *testing.T) {
+	const file = "453_supplier_controls.sql"
+	data, err := migrations.FS.ReadFile(file)
+	require.NoError(t, err)
+	_, err = validateMigrationExecutionMode(file, string(data))
+	require.NoError(t, err)
+	source := strings.Join(strings.Fields(string(data)), " ")
+	for _, clause := range []string{"supplier_check_binding", "supplier_binding_forbidden", "NOT a.supply_allow_distillation_group", "a.supply_forbid_coding_annotation", "supplier_unbind", "supplier_guard_schedule", "supplier_review_status <> 'approved'", "supplier_record_rate", "OLD.supplier_review_status='approved'", "supply_distillation", "supply_coding_annotation"} {
+		require.Contains(t, source, clause)
+	}
+}
