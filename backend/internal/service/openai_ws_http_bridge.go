@@ -1177,6 +1177,10 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			}
 		case "response.incomplete":
 			MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, upstreamMessage, "")
+		default:
+			if IsOpenAIRefusalStreamEvent(eventType, upstreamMessage) {
+				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, upstreamMessage, "")
+			}
 		}
 		imageCounter.AddSSEData(upstreamMessage)
 

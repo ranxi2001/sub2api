@@ -1174,6 +1174,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			var compact bytes.Buffer
 			if err := json.Compact(&compact, []byte(dataLine)); err == nil {
 				dataLine = compact.String()
+		if eventName == "error" || (eventName == "" && strings.HasPrefix(strings.TrimSpace(dataLine), "{") && strings.EqualFold(strings.TrimSpace(gjson.Get(dataLine, "type").String()), "error")) {
+			return nil, dataLine, nil, &sseStreamErrorEventError{RawData: dataLine}
+		}
 			}
 		}
 

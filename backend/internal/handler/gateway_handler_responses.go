@@ -647,6 +647,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				quotaPlatformForCyber = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)
 			}
 			h.recordGatewayCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil && result == nil, body, quotaPlatformForCyber, pricingAt, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+		} else if service.GetOpsOpenAISafety(c) != nil {
+			h.recordGatewayOpenAISafetyIfMarked(c, apiKey, account, reqModel, body)
 		}
 		if service.IsUpstreamModerationDenied(err) {
 			return

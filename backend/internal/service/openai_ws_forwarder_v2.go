@@ -1001,6 +1001,10 @@ readLoop:
 			}
 		case "response.incomplete":
 			MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, message, "")
+		default:
+			if IsOpenAIRefusalStreamEvent(eventType, message) {
+				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, message, "")
+			}
 		}
 
 		// Missing output alone never permits replay. Only an explicit quota

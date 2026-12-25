@@ -1780,6 +1780,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					if eventType == "response.incomplete" {
 						MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, payload, "")
 					}
+					if IsOpenAIRefusalStreamEvent(eventType, payload) {
+						MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, payload, "")
+					}
 					return nil
 				}
 				if markOpenAIWSV2PassthroughCyberPolicy(c, payload) {

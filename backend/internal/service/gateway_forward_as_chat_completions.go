@@ -723,7 +723,13 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 		}
 	}
 	flushToolNameCarry(c, c.Writer.Size() != writerSizeBeforeStream, toolNameRestorer, processAnthropicEvent)
+<<<<<<< HEAD
 
+=======
+	if stream.upstreamErrPayload != "" {
+		MarkClaudeSafeguardError(c, "", http.StatusOK, []byte(stream.upstreamErrPayload), &usage)
+	}
+>>>>>>> 42b73f4fb (feat(risk-control): 统一全量上游安全拒绝封号策略并补齐 OpenAI/Claude 模型层拒答识别)
 	if failure := stream.failure(); failure != nil {
 		return finishAnthropicCompatStreamFailure(c, writerSizeBeforeStream, failure, resultWithUsage(), func() {
 			writeAnthropicCompatCCStreamFailure(c, failure)
