@@ -34,14 +34,12 @@ func TestFilterUserVisibleGroups_IntersectionOnly(t *testing.T) {
 		{ID: 2, Name: "g2", Platform: "anthropic"},
 		{ID: 3, Name: "g3", Platform: "openai"},
 	}
-	allowed := map[int64]*service.Group{1: {Name: "Local", RateMultiplier: 0.12}, 3: {Name: "g3"}}
+	allowed := map[int64]struct{}{1: {}, 3: {}}
 
 	visible := filterUserVisibleGroups(groups, allowed)
 	require.Len(t, visible, 2)
 	ids := []int64{visible[0].ID, visible[1].ID}
 	require.ElementsMatch(t, []int64{1, 3}, ids)
-	require.Equal(t, "Local", visible[0].Name)
-	require.Equal(t, 0.12, visible[0].RateMultiplier)
 }
 
 func TestToUserSupportedModels_FiltersByAllowedPlatforms(t *testing.T) {

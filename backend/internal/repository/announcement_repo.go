@@ -11,7 +11,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	entsql "entgo.io/ent/dialect/sql"
-	"entgo.io/ent/dialect/sql/sqljson"
 )
 
 type announcementRepository struct {
@@ -200,7 +199,7 @@ func announcementListOrders(params pagination.PaginationParams) []func(*entsql.S
 	}
 }
 
-func (r *announcementRepository) ListActive(ctx context.Context, now time.Time, forSubsite bool) ([]service.Announcement, error) {
+func (r *announcementRepository) ListActive(ctx context.Context, now time.Time) ([]service.Announcement, error) {
 	q := r.client.Announcement.Query().
 		Where(
 			announcement.StatusEQ(service.AnnouncementStatusActive),
@@ -209,12 +208,6 @@ func (r *announcementRepository) ListActive(ctx context.Context, now time.Time, 
 		).
 		Order(dbent.Desc(announcement.FieldID)).
 		Limit(200)
-	// Apply scope in SQL so main-only rows cannot crowd out shared notices.
-	if forSubsite {
-		q.Where(func(s *entsql.Selector) {
-			s.Where(sqljson.ValueEQ(announcement.FieldTargeting, true, sqljson.Path("include_subsites")))
-		})
-	}
 
 	items, err := q.All(ctx)
 	if err != nil {

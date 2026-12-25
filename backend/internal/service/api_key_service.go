@@ -1353,7 +1353,7 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
-	site, siteGroups, err := s.subsiteGroupsForUser(ctx, user)
+	_, siteGroups, err := s.subsiteGroupsForUser(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -1380,14 +1380,8 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	availableGroups := make([]Group, 0)
 	for _, group := range allGroups {
 		if siteGroups != nil {
-			offer, ok := siteGroups[group.ID]
-			if !ok || group.IsSubscriptionType() {
+			if _, ok := siteGroups[group.ID]; !ok || group.IsSubscriptionType() {
 				continue
-			}
-			group.Name, group.I18n = offer.displayName(group.Name, group.I18n)
-			_, group.RateMultiplier, _, err = ResolveSubsiteRates(ctx, site, offer, 0, nil)
-			if err != nil {
-				return nil, err
 			}
 		}
 		if s.canUserBindGroupInternal(user, &group, subscribedGroupIDs) {

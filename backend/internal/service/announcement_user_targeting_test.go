@@ -25,7 +25,7 @@ func (r *annTargetAnnouncementRepo) GetByID(_ context.Context, id int64) (*Annou
 	return nil, ErrAnnouncementNotFound
 }
 
-func (r *annTargetAnnouncementRepo) ListActive(context.Context, time.Time, bool) ([]Announcement, error) {
+func (r *annTargetAnnouncementRepo) ListActive(context.Context, time.Time) ([]Announcement, error) {
 	return append([]Announcement(nil), r.items...), nil
 }
 
@@ -142,43 +142,4 @@ func TestAnnouncementService_ReadStatusListsOnlyTargetedUsers(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statuses, 2)
 	require.Nil(t, users.listFilters[1].UserIDs)
-}
-
-func TestAnnouncementSubsiteScope(t *testing.T) {
-	svc, users, reads := newUserTargetedAnnouncementService(t)
-	users.users[0].SubsiteID = new(int64(10))
-	ctx := WithSubsiteTenant(t.Context(), &Subsite{ID: 10, Status: "active"})
-	for _, entry := range []context.Context{ctx, t.Context()} {
-		items, err := svc.ListForUser(entry, 7, false)
-		require.NoError(t, err)
-		require.Empty(t, items)
-		require.ErrorIs(t, svc.MarkRead(entry, 7, 2), ErrAnnouncementNotFound)
-	}
-	require.Empty(t, reads.marked)
-	status, _, err := svc.ListUserReadStatus(t.Context(), 2, pagination.PaginationParams{}, "")
-	require.NoError(t, err)
-	require.False(t, status[0].Eligible)
-	require.True(t, status[1].Eligible)
-
-	repo, ok := svc.announcementRepo.(*annTargetAnnouncementRepo)
-	require.True(t, ok)
-	for i := range repo.items {
-		rule := repo.items[i].Targeting
-		rule.IncludeSubsites = true
-		repo.items[i].Targeting, err = rule.NormalizeAndValidate()
-		require.NoError(t, err)
-	}
-	items, err := svc.ListForUser(ctx, 7, true)
-	require.NoError(t, err)
-	require.Equal(t, []int64{2, 1}, announcementIDs(items))
-	require.NoError(t, svc.MarkRead(ctx, 7, 2))
-	users.users[1].SubsiteID = new(int64(10))
-	items, err = svc.ListForUser(ctx, 8, false)
-	require.NoError(t, err)
-	require.Equal(t, []int64{2}, announcementIDs(items))
-	require.ErrorIs(t, svc.MarkRead(ctx, 8, 1), ErrAnnouncementNotFound)
-	other := WithSubsiteTenant(t.Context(), &Subsite{ID: 11, Status: "active"})
-	_, err = svc.ListForUser(other, 7, false)
-	require.ErrorIs(t, err, ErrSubsiteForbidden)
-	require.ErrorIs(t, svc.MarkRead(other, 7, 2), ErrSubsiteForbidden)
 }

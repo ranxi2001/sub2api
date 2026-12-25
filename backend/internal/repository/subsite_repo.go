@@ -47,44 +47,6 @@ func (r *subsiteRepository) Resolve(ctx context.Context, host string) (*service.
 	}
 	return s, true, nil
 }
-
-// EmailSite resolves account ownership for background jobs. A requested
-// domain is a selector only: the URL always comes from the verified row.
-func (r *subsiteRepository) EmailSite(ctx context.Context, userID int64, requested *service.Subsite) (*service.Subsite, error) {
-	var siteID int64
-	var preferred string
-	if requested != nil {
-		siteID, preferred = requested.ID, requested.MatchedDomain
-	}
-	if userID > 0 {
-		var owner sql.NullInt64
-		if err := r.db.QueryRowContext(ctx, "SELECT subsite_id FROM users WHERE id=$1 AND deleted_at IS NULL", userID).Scan(&owner); err != nil {
-			return nil, err
-		}
-		if requested != nil && (!owner.Valid || owner.Int64 != requested.ID) {
-			return nil, service.ErrSubsiteForbidden
-		}
-		if !owner.Valid {
-			return nil, nil
-		}
-		siteID = owner.Int64
-	}
-	site := &service.Subsite{ID: siteID, Status: "active"}
-	err := r.db.QueryRowContext(ctx, `SELECT s.site_name, d.domain
-		FROM subsites s JOIN subsite_domains d ON d.subsite_id=s.id
-		WHERE s.id=$1 AND s.status='active' AND d.status='active' AND d.verified_at IS NOT NULL
-		  AND ($2='' OR d.domain=$2)
-		  AND EXISTS (SELECT 1 FROM settings WHERE key='subsites_enabled' AND value='true')
-		ORDER BY d.id LIMIT 1`, siteID, preferred).Scan(&site.SiteName, &site.MatchedDomain)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, service.ErrSubsiteUnavailable
-	}
-	if err != nil {
-		return nil, err
-	}
-	return site, nil
-}
-
 func (r *subsiteRepository) Get(ctx context.Context, id int64) (*service.Subsite, error) {
 	return scanSubsite(r.db.QueryRowContext(ctx, "SELECT "+subsiteColumns+" FROM subsites s WHERE s.id=$1", id))
 }

@@ -43,8 +43,6 @@ var (
 )
 
 type AnnouncementTargeting struct {
-	// Legacy announcements without explicit opt-in stay on the main site.
-	IncludeSubsites bool `json:"include_subsites,omitempty"`
 	// AnyOf 表示 OR：任意一个条件组满足即可展示。
 	AnyOf []AnnouncementConditionGroup `json:"any_of,omitempty"`
 }
@@ -147,7 +145,7 @@ func (c AnnouncementCondition) Matches(userID int64, balance float64, activeSubs
 }
 
 func (t AnnouncementTargeting) NormalizeAndValidate() (AnnouncementTargeting, error) {
-	normalized := AnnouncementTargeting{IncludeSubsites: t.IncludeSubsites, AnyOf: make([]AnnouncementConditionGroup, 0, len(t.AnyOf))}
+	normalized := AnnouncementTargeting{AnyOf: make([]AnnouncementConditionGroup, 0, len(t.AnyOf))}
 
 	// 允许空 targeting（展示给所有用户）
 	if len(t.AnyOf) == 0 {

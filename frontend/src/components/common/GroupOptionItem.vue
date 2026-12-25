@@ -26,13 +26,13 @@
     <div class="flex shrink-0 items-center gap-2 pt-0.5">
       <div class="flex shrink-0 flex-col items-end gap-1">
         <!-- Rate pill (platform color) -->
-        <span v-if="rateMultiplier !== undefined || userRateMultiplier != null" :class="['inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', ratePillClass]">
-          <template v-if="hasDiscount">
+        <span v-if="rateMultiplier !== undefined" :class="['inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', ratePillClass]">
+          <template v-if="hasCustomRate">
             <span class="mr-1 line-through opacity-50">{{ rateMultiplier }}x</span>
             <span class="font-bold">{{ userRateMultiplier }}x</span>
           </template>
           <template v-else>
-            {{ userRateMultiplier ?? rateMultiplier }}x {{ t('admin.groups.rateLabel') }}
+            {{ rateMultiplier }}x {{ t('admin.groups.rateLabel') }}
           </template>
         </span>
         <span
@@ -59,7 +59,6 @@
 </template>
 
 <script setup lang="ts">
-import { hasRateDiscount } from '@/utils/groupRate'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GroupBadge from './GroupBadge.vue'
@@ -92,7 +91,15 @@ const props = withDefaults(defineProps<Props>(), {
   peakRateEnabled: false
 })
 
-const hasDiscount = computed(() => hasRateDiscount(props.rateMultiplier, props.userRateMultiplier))
+// Whether user has a custom rate different from default
+const hasCustomRate = computed(() => {
+  return (
+    props.userRateMultiplier !== null &&
+    props.userRateMultiplier !== undefined &&
+    props.rateMultiplier !== undefined &&
+    props.userRateMultiplier !== props.rateMultiplier
+  )
+})
 
 const appStore = useAppStore()
 

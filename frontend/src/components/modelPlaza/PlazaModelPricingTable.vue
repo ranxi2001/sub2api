@@ -374,7 +374,7 @@
               class="font-bold text-gray-700 dark:text-gray-300"
               >{{ requestRate(m) }}x</span
             >
-            <template v-else-if="hasDiscount">
+            <template v-else-if="hasCustomRate">
               <span class="mr-1 text-gray-400 line-through dark:text-dark-500">{{ rateMultiplier }}x</span>
               <span class="font-bold text-primary-600 dark:text-primary-400">{{ effectiveRate }}x</span>
             </template>
@@ -387,7 +387,6 @@
 </template>
 
 <script setup lang="ts">
-import { hasRateDiscount } from '@/utils/groupRate'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
@@ -425,7 +424,7 @@ const props = defineProps<{
   platform?: string
   /** 分组默认倍率。 */
   rateMultiplier: number
-  /** 用户专属倍率;实付价按此计算，低于参考价时展示划线倍率。 */
+  /** 用户专属倍率;与默认不同,实付价按此计算并划线展示原倍率。 */
   userRateMultiplier?: number | null
   /** 生图独立倍率:true 时图片计费模型的实付倍率取 imageRateMultiplier,不取分组/专属倍率。 */
   imageRateIndependent?: boolean
@@ -486,8 +485,8 @@ function multiplierText(value: PlazaPriceMultiplier): string {
 }
 
 const effectiveRate = computed(() => props.userRateMultiplier ?? props.rateMultiplier)
-const hasDiscount = computed(
-  () => hasRateDiscount(props.rateMultiplier, props.userRateMultiplier)
+const hasCustomRate = computed(
+  () => props.userRateMultiplier != null && props.userRateMultiplier !== props.rateMultiplier
 )
 
 function billingMode(m: PlazaModel): BillingMode {
