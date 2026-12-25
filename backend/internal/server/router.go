@@ -164,6 +164,13 @@ func registerRoutes(
 		h.PelicanShowcase.BindGateway(r, cfg.TrustForwardedIPForAPIKeyACL())
 	}
 	routes.RegisterUserRoutes(v1, h, jwtAuth, auditLog, settingService, panelRateLimiter)
+	if h.Supplier != nil {
+		supplier := v1.Group("/supplier")
+		supplier.Use(gin.HandlerFunc(jwtAuth), h.Supplier.Scope())
+		supplier.GET("/me", h.Supplier.Me)
+		supplier.GET("/accounts", h.Supplier.Accounts)
+		supplier.GET("/usage", h.Supplier.Usage)
+	}
 	handler.RegisterSubsiteRoutes(v1, h.Subsite, jwtAuth, auditLog, settingService, panelRateLimiter)
 	routes.RegisterModelPlazaRoutes(v1, h, optionalJWTAuth, settingService, panelRateLimiter)
 	routes.RegisterPublicPelicanShowcaseRoutes(v1, h, apiKeyAuth, panelRateLimiter)

@@ -40,6 +40,12 @@ func RegisterAdminRoutes(
 	// 受限密钥的账户操作走独立资源校验，普通管理员保持原处理器。
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	admin.Use(h.Admin.Account.InitialOAuthProxyGuard)
+	if h.Supplier != nil {
+		admin.GET("/suppliers", h.Supplier.AdminList)
+		admin.POST("/suppliers", h.Supplier.AdminCreate)
+		admin.GET("/supplier-accounts/pending", h.Supplier.ReviewQueue)
+		admin.POST("/supplier-accounts/:id/review", h.Supplier.Review)
+	}
 	registerQQBotAdminRoutes(admin, h)
 	if h.Team != nil {
 		admin.GET("/users/:id/team-deposit-review", middleware.AdminOnly(), h.Team.PersonalTransferReview)

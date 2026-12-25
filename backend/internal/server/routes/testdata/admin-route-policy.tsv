@@ -890,3 +890,7 @@ PUT	/api/v1/admin/subsites/:id/status	write	admin	route	false	true	-
 GET	/api/v1/admin/subsites/:id/groups	read	admin	none	false	true	-
 PUT	/api/v1/admin/subsites/:id/groups	write	admin	route	false	true	-
 POST	/api/v1/admin/subsites/:id/settle	write	admin	route	false	true	-
+GET	/api/v1/admin/suppliers	read	admin	none	false	true	-
+POST	/api/v1/admin/suppliers	write	admin	route	false	true	-
+GET	/api/v1/admin/supplier-accounts/pending	read	admin	none	false	true	-
+POST	/api/v1/admin/supplier-accounts/:id/review	write	admin	route	false	true	-
