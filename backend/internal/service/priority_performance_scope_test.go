@@ -108,7 +108,7 @@ func TestPriorityPerModelErrorsNeedMoreThanOneFailure(t *testing.T) {
 	require.NotContains(t, once.Reasons, "recent_errors")
 	require.Equal(t, 1.0, *once.ErrorRate, "the page still shows what was measured")
 	require.InDelta(t, 1.0/6, once.SmoothedRate, 1e-9)
-	require.Equal(t, 10, once.PriorityErrorEvidence.WindowMinutes)
+	require.Equal(t, 10, once.WindowMinutes)
 	require.Contains(t, score(PriorityPerformanceModel, 2, 2).Reasons, "recent_errors")
 	require.Contains(t, score(PriorityPerformanceModel, 30, 100).Reasons, "recent_errors")
 	require.NotContains(t, score(PriorityPerformanceModel, 0, 100).Reasons, "recent_errors")
