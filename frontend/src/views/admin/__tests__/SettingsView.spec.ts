@@ -1301,6 +1301,37 @@ describe("admin SettingsView payment visible method controls", () => {
     }
   });
 
+  it('focuses the requested field after loading and when only the field changes', async () => {
+    settingsRoute.query = { tab: 'email', field: 'smtp.port' }
+    settingsRoute.hash = '#settings-section-smtp'
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, email_verify_enabled: true, email_provider: 'smtp' })
+    const wrapper = mountView()
+    document.body.appendChild(wrapper.element)
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-settings-field="smtp.port"]').element)
+    settingsRoute.query.field = 'smtp.fromEmail'
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-settings-field="smtp.fromEmail"]').element)
+    await wrapper.get('#settings-tab-general').trigger('click')
+    await flushPromises()
+    expect(settingsRoute.query.field).toBeUndefined()
+    expect(updateSettings).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('leaves hidden settings disabled and focuses their section', async () => {
+    settingsRoute.query = { tab: 'features', field: 'features.affiliate.rebateRate' }
+    settingsRoute.hash = '#settings-section-features-affiliate'
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: false })
+    const wrapper = mountView()
+    document.body.appendChild(wrapper.element)
+    await flushPromises()
+    expect(wrapper.find('[data-settings-field="features.affiliate.rebateRate"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get(settingsRoute.hash).element)
+    expect(updateSettings).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it("opens the risk settings from a deep link after loading without changing switches", async () => {
     settingsRoute.query = { tab: 'features' };
     settingsRoute.hash = '#settings-section-features-risk-control';

@@ -29,7 +29,7 @@
       </div>
     </div>
 
-    <FeatureSearch v-if="isAdmin || showCustomerNavigation" :items="searchNavItems" :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
+    <FeatureSearch v-if="isAdmin || showCustomerNavigation" :items="searchNavItems" :admin-id="isAdmin ? authStore.user?.id : undefined" :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
 
     <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false" @navigate="handleMenuItemClick" />
 
