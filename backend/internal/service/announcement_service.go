@@ -231,20 +231,12 @@ func (s *AnnouncementService) List(ctx context.Context, params pagination.Pagina
 	return s.announcementRepo.List(ctx, params, filters)
 }
 
-func announcementMatchesUser(a *Announcement, user *User, groups map[int64]struct{}) bool {
-	return (user.SubsiteID == nil || a.Targeting.IncludeSubsites) &&
-		a.Targeting.Matches(user.ID, user.Balance, groups)
-}
-
 func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unreadOnly bool) ([]UserAnnouncement, error) {
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
 
-	if err := CheckSubsiteUser(ctx, user); err != nil {
-		return nil, err
-	}
 	activeSubs, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list active subscriptions: %w", err)
@@ -255,7 +247,7 @@ func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unr
 	}
 
 	now := time.Now()
-	anns, err := s.announcementRepo.ListActive(ctx, now, user.SubsiteID != nil)
+	anns, err := s.announcementRepo.ListActive(ctx, now)
 	if err != nil {
 		return nil, fmt.Errorf("list active announcements: %w", err)
 	}
@@ -267,7 +259,7 @@ func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unr
 		if !a.IsActiveAt(now) {
 			continue
 		}
-		if !announcementMatchesUser(&a, user, activeGroupIDs) {
+		if !a.Targeting.Matches(userID, user.Balance, activeGroupIDs) {
 			continue
 		}
 		visible = append(visible, a)
@@ -320,9 +312,6 @@ func (s *AnnouncementService) MarkRead(ctx context.Context, userID, announcement
 		return fmt.Errorf("get user: %w", err)
 	}
 
-	if err := CheckSubsiteUser(ctx, user); err != nil {
-		return err
-	}
 	a, err := s.announcementRepo.GetByID(ctx, announcementID)
 	if err != nil {
 		return err
@@ -342,7 +331,7 @@ func (s *AnnouncementService) MarkRead(ctx context.Context, userID, announcement
 		activeGroupIDs[activeSubs[i].GroupID] = struct{}{}
 	}
 
-	if !announcementMatchesUser(a, user, activeGroupIDs) {
+	if !a.Targeting.Matches(userID, user.Balance, activeGroupIDs) {
 		return ErrAnnouncementNotFound
 	}
 
@@ -410,7 +399,7 @@ func (s *AnnouncementService) ListUserReadStatus(
 			Email:    u.Email,
 			Username: u.Username,
 			Balance:  u.Balance,
-			Eligible: announcementMatchesUser(ann, &u, activeGroupIDs),
+			Eligible: domain.AnnouncementTargeting(ann.Targeting).Matches(u.ID, u.Balance, activeGroupIDs),
 			ReadAt:   ptr,
 		})
 	}

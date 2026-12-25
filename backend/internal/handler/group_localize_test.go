@@ -46,7 +46,7 @@ func TestLocalizeUserAvailableGroups(t *testing.T) {
 		{ID: 1, Name: "标准", Platform: "anthropic", I18n: service.GroupI18n{"en": {Name: "Standard"}}},
 		{ID: 2, Name: "无译文", Platform: "anthropic"},
 	}
-	allowed := map[int64]*service.Group{1: {Name: refs[0].Name, I18n: refs[0].I18n}, 2: {Name: refs[1].Name}}
+	allowed := map[int64]struct{}{1: {}, 2: {}}
 
 	english := filterUserVisibleGroups(refs, allowed)
 	localizeUserAvailableGroups(english, "en")

@@ -75,7 +75,7 @@ type AnnouncementRepository interface {
 	Delete(ctx context.Context, id int64) error
 
 	List(ctx context.Context, params pagination.PaginationParams, filters AnnouncementListFilters) ([]Announcement, *pagination.PaginationResult, error)
-	ListActive(ctx context.Context, now time.Time, forSubsite bool) ([]Announcement, error)
+	ListActive(ctx context.Context, now time.Time) ([]Announcement, error)
 }
 
 type AnnouncementReadRepository interface {

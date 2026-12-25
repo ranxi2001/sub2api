@@ -193,10 +193,10 @@
                   v-if="row.group"
                   class="key-group-badge"
                   :truncate="false"
-                  :name="availableById.get(row.group.id)?.name ?? row.group.name"
+                  :name="row.group.name"
                   :platform="row.group.platform"
                   :subscription-type="row.group.subscription_type"
-                  :rate-multiplier="availableById.get(row.group.id)?.rate_multiplier ?? (appStore.cachedPublicSettings?.subsite_id ? undefined : row.group.rate_multiplier)"
+                  :rate-multiplier="row.group.rate_multiplier"
                   :user-rate-multiplier="userGroupRates[row.group.id]"
                   :peak-rate-enabled="row.group.peak_rate_enabled"
                   :peak-start="row.group.peak_start"
@@ -1564,7 +1564,6 @@ const handleBulkUpdated = (succeededIds: number[]) => {
 }
 
 const groups = ref<Group[]>([])
-const availableById = computed(() => new Map(groups.value.map(group => [group.id, group])))
 const loading = ref(false)
 const submitting = ref(false)
 const now = ref(new Date())

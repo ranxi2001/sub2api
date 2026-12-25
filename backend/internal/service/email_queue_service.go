@@ -21,12 +21,12 @@ const (
 type EmailTask struct {
 	verificationKey string
 	pending         *emailguard.Reservation
-	prepareReset    func(context.Context) (passwordResetDelivery, bool)
+	prepareReset    func(context.Context) (string, string, bool)
 	invitation      *teamInviteJob
 	Email           string
 	SiteName        string
 	TaskType        string
-	site            *Subsite
+	ResetURL        string // Only used for password_reset task type
 	Locale          string // Optional Accept-Language locale hint
 }
 
@@ -95,9 +95,6 @@ func (s *EmailQueueService) processTask(workerID int, task EmailTask) {
 			return
 		}
 	}
-	if task.site != nil {
-		ctx = WithSubsiteTenant(ctx, task.site)
-	}
 	switch task.TaskType {
 	case TaskTypeTeamInvitation:
 		if job := task.invitation; job != nil {
@@ -108,11 +105,14 @@ func (s *EmailQueueService) processTask(workerID int, task EmailTask) {
 			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d failed to send verify code", workerID)
 		}
 	case TaskTypePasswordReset:
-		delivery, ok := task.prepareReset(ctx)
-		if !ok {
-			return
+		if task.prepareReset != nil {
+			var ok bool
+			task.SiteName, task.ResetURL, ok = task.prepareReset(ctx)
+			if !ok {
+				return
+			}
 		}
-		if err := s.emailService.sendQueuedPasswordReset(ctx, task.Email, delivery, task.Locale); err != nil {
+		if err := s.emailService.sendQueuedPasswordReset(ctx, task.Email, task.SiteName, task.ResetURL, task.Locale); err != nil {
 			logger.LegacyPrintf("service.email_queue", "[EmailQueue] Worker %d failed to send password reset", workerID)
 		}
 	default:
@@ -143,8 +143,7 @@ func (s *EmailQueueService) enqueue(task EmailTask, prepare func(*EmailTask) err
 
 func (s *EmailQueueService) enqueueVerifyCode(ctx context.Context, purpose string, userID int64, email, siteName, locale string) (int, error) {
 	var countdown int
-	site, _ := SubsiteTenantFromContext(ctx)
-	task := EmailTask{site: site, TaskType: TaskTypeVerifyCode, Email: email, SiteName: siteName, Locale: locale}
+	task := EmailTask{TaskType: TaskTypeVerifyCode, Email: email, SiteName: siteName, Locale: locale}
 	err := s.enqueue(task, func(t *EmailTask) error {
 		d, err := s.emailService.reserveEmailCode(ctx, purpose, userID, email, true)
 		if err != nil {
@@ -162,15 +161,23 @@ func (s *EmailQueueService) enqueueVerifyCode(ctx context.Context, purpose strin
 
 // When protected, decide eligibility in the worker. A syntactically valid
 // request has the same visible budget and queue effects for any account state.
-func (s *EmailQueueService) enqueuePasswordReset(ctx context.Context, email, locale string, prepare func(context.Context) (passwordResetDelivery, bool)) error {
-	site, _ := SubsiteTenantFromContext(ctx)
-	task := EmailTask{site: site, prepareReset: prepare, TaskType: TaskTypePasswordReset, Email: email, Locale: locale}
+func (s *EmailQueueService) enqueuePasswordReset(ctx context.Context, email, locale string, prepare func(context.Context) (string, string, bool)) error {
+	task := EmailTask{TaskType: TaskTypePasswordReset, Email: email, Locale: locale}
 	return s.enqueue(task, func(t *EmailTask) error {
 		d, err := s.emailService.reserveEmailCode(ctx, emailRecovery, 0, email, true)
 		if err != nil {
 			return err
 		}
-		t.pending = d.Pending
+		if d.Pending == nil {
+			var ok bool
+			t.SiteName, t.ResetURL, ok = prepare(ctx)
+			if !ok {
+				return ErrUserNotFound
+			}
+		} else {
+			t.pending = d.Pending
+			t.prepareReset = prepare
+		}
 		return nil
 	})
 }

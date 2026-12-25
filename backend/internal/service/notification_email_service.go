@@ -407,18 +407,6 @@ func (s *NotificationEmailService) Send(ctx context.Context, input NotificationE
 		}
 	}
 
-	switch normalizedEvent {
-	case NotificationEmailEventOpsAlert, NotificationEmailEventOpsScheduledReport, NotificationEmailEventAccountQuotaAlert:
-		// Platform reports keep the platform sender, even when triggered by a tenant.
-		ctx = WithSubsiteTenant(ctx, nil)
-	default:
-		if input.UserID > 0 && s.emailService != nil {
-			ctx, err = s.emailService.emailContext(ctx, input.UserID)
-			if err != nil {
-				return err
-			}
-		}
-	}
 	locale := normalizeNotificationLocale(input.Locale)
 	if strings.TrimSpace(input.Locale) == "" {
 		locale = s.ResolveRecipientLocale(ctx, input.UserID, recipient)
@@ -593,9 +581,6 @@ func (s *NotificationEmailService) runtimeVariables(ctx context.Context, event, 
 		}
 	}
 	variables["site_name"] = s.siteName(ctx)
-	if site, ok := SubsiteTenantFromContext(ctx); ok && event == NotificationEmailEventBalanceLow {
-		variables["recharge_url"] = "https://" + site.MatchedDomain + "/purchase"
-	}
 	variables["recipient_email"] = input.RecipientEmail
 	if strings.TrimSpace(input.RecipientName) != "" {
 		variables["recipient_name"] = input.RecipientName
@@ -609,9 +594,6 @@ func (s *NotificationEmailService) runtimeVariables(ctx context.Context, event, 
 }
 
 func (s *NotificationEmailService) siteName(ctx context.Context) string {
-	if site, ok := SubsiteTenantFromContext(ctx); ok {
-		return site.SiteName
-	}
 	if s == nil || s.settingRepo == nil {
 		return defaultSiteName
 	}
@@ -623,9 +605,6 @@ func (s *NotificationEmailService) siteName(ctx context.Context) string {
 }
 
 func (s *NotificationEmailService) baseURL(ctx context.Context) string {
-	if site, ok := SubsiteTenantFromContext(ctx); ok {
-		return "https://" + site.MatchedDomain
-	}
 	if s == nil || s.settingRepo == nil {
 		return ""
 	}

@@ -427,8 +427,6 @@ export default {
         active: 'Active',
         archived: 'Archived'
       },
-      mainOnly: 'Main site only',
-      allSites: 'Main site and all subsites',
       headerBadge: 'In header',
       notifyModeLabels: {
         silent: 'Silent',
@@ -439,8 +437,6 @@ export default {
         content: 'Content (Markdown supported)',
         status: 'Status',
         notifyMode: 'Notify Mode',
-        includeSubsites: 'Include all subsites',
-        includeSubsitesHint: 'By default, only main-site users can see this announcement. Enable to include subsite users who match the audience below.',
         showInHeader: 'Show in header',
         showInHeaderHint: 'Show the title and a short preview of the first line in the header for eligible users.',
         notifyModeHint: 'Popup mode will show a popup notification to users',

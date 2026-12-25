@@ -54,15 +54,6 @@ const lastEmitted = (wrapper: ReturnType<typeof mountEditor>) =>
   wrapper.emitted('update:modelValue')?.at(-1)?.[0] as AnnouncementTargeting | undefined
 
 describe('AnnouncementTargetingEditor', () => {
-  it('keeps subsite scope independent of audience edits', async () => {
-    const wrapper = mountEditor({ include_subsites: true, any_of: [] })
-    for (const mode of ['users', 'all', 'custom']) {
-      await wrapper.get(`input[name="announcement-targeting-mode"][value="${mode}"]`).trigger('change')
-      await settle()
-      expect(lastEmitted(wrapper)?.include_subsites).toBe(true)
-    }
-  })
-
   it('targets specific users through the dedicated mode', async () => {
     const wrapper = mountEditor({ any_of: [] })
     await wrapper.get('[data-testid="announcement-targeting-mode-users"]').trigger('change')
