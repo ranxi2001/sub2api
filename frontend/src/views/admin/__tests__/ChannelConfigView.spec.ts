@@ -8,28 +8,26 @@ vi.mock('@/stores/auth',()=>({useAuthStore:()=>({user:{id:1}})}))
 vi.mock('@/components/layout/AppLayout.vue',()=>({default:{template:'<main><slot /></main>'}}))
 vi.mock('@/components/admin/operations/SmartOpsNav.vue',()=>({default:{template:'<nav />'}}))
 vi.mock('@/components/common/NewFeatureBadge.vue',()=>({default:{template:'<span />'}}))
-vi.mock('@/components/admin/operations/UpstreamChannelManager.vue',()=>({default:{template:'<div data-testid="manager" />'}}))
 vi.mock('@/components/admin/operations/ProfitAnalytics.vue',()=>({default:{template:'<div data-testid="profit" />'}}))
 vi.mock('../AccountOpsView.vue',()=>({default:{template:'<div data-testid="accounts" />'}}))
+vi.mock('@/api/admin/upstreamChannels',()=>({listUpstreamChannels:vi.fn(async()=>({items:[],total:0})),getUpstreamChannel:vi.fn(),saveUpstreamChannel:vi.fn(),deleteUpstreamChannel:vi.fn(),getChannelMembers:vi.fn(async()=>[])}))
+vi.mock('@/api/admin/matureProviders',()=>({listProviders:vi.fn(async()=>({items:[],total:0}))}))
+vi.mock('@/api/admin/profitOperations',()=>({listProfitProviders:vi.fn(async()=>[]),linkProfitChannel:vi.fn()}))
 describe('channel configuration',()=>{
  it('preserves legacy query filters without adopting arbitrary fields',()=>{
   expect(profitScopeFromQuery({channel_id:'7',account_id:'42',page:'2',model:'fixture',from:'2026-11-01T00:00:00Z',panel:'profit',token:'discard'})).toEqual({channel_id:7,account_id:42,page:2,model:'fixture',from:'2026-11-01T00:00:00Z'})
  })
- it.each(['', '?panel=accounts', '?panel=channels', '?panel=profit'])('shows profit then combined channel management at %s', async query => {
+ it.each(['', '?panel=accounts', '?panel=channels', '?panel=profit'])('shows the channel directory without the migrated profit panels at %s', async query => {
   const router = createRouter({ history: createMemoryHistory(), routes: [{path:'/admin/channel-config',component:ChannelConfig}] })
   await router.push('/admin/channel-config' + query)
   const w = mount(ChannelConfig, {global:{plugins:[router]}})
-  await vi.waitFor(() => expect(w.find('[data-testid="accounts"]').exists()).toBe(true))
-  const panels = w.get('[data-testid="channel-config-panels"]').element.children
-  expect([...panels].map(p => [p.tagName, p.getAttribute('data-testid')])).toEqual([
-   ['SECTION','config-panel-profit'], ['SECTION','config-panel-channels']
-  ])
-  expect(w.get('[data-testid="profit"]').isVisible()).toBe(true)
-  expect(w.get('[data-testid="accounts"]').isVisible()).toBe(true)
-  const directory = w.get('[data-testid="channel-directory"]')
-  ;(directory.element as HTMLDetailsElement).open = true
-  await directory.trigger('toggle'); await flushPromises()
-  await vi.waitFor(() => expect(w.find('[data-testid="manager"]').exists()).toBe(true))
+  await flushPromises()
+  // C1: the page is the full channel directory; the profit panels moved to
+  // the profit dashboard (C2) and must not render here anymore. Legacy
+  // ?panel= queries are ignored rather than resurrecting the old layout.
+  expect(w.find('[data-testid="channel-directory"]').exists()).toBe(true)
+  expect(w.find('[data-testid="profit"]').exists()).toBe(false)
+  expect(w.find('[data-testid="accounts"]').exists()).toBe(false)
   w.unmount()
  })
 })
