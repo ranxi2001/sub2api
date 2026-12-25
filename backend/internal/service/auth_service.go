@@ -1620,35 +1620,23 @@ func (s *AuthService) IsPasswordResetEnabled(ctx context.Context) bool {
 	return s.settingService.IsPasswordResetEnabled(ctx)
 }
 
-// preparePasswordReset validates the password reset request and returns necessary data
-// Returns (siteName, resetURL, shouldProceed)
-// shouldProceed is false when we should silently return success (to prevent enumeration)
-func (s *AuthService) preparePasswordReset(ctx context.Context, email, frontendBaseURL string) (string, string, bool) {
-	// Check if user exists (but don't reveal this to the caller)
+// Keep account lookup and the decision to deliver private, including across sites.
+func (s *AuthService) preparePasswordReset(ctx context.Context, email, frontendBaseURL string) (passwordResetDelivery, bool) {
 	user, err := s.userRepo.GetByEmail(ctx, email)
-	if err != nil {
-		if errors.Is(err, ErrUserNotFound) {
-			return "", "", false
+	if err != nil || !user.IsActive() || CheckSubsiteUser(ctx, user) != nil {
+		if err != nil && !errors.Is(err, ErrUserNotFound) {
+			logger.LegacyPrintf("service.auth", "%s", "[Auth] Database error checking email for password reset")
 		}
-		logger.LegacyPrintf("service.auth", "%s", "[Auth] Database error checking email for password reset")
-		return "", "", false
+		return passwordResetDelivery{}, false
 	}
-
-	// Check if user is active
-	if !user.IsActive() {
-		return "", "", false
+	// The mailer resolves the current verified domain in the worker, including
+	// when recovery for a subsite account started on the main endpoint.
+	delivery := passwordResetDelivery{userID: user.ID, subsiteID: user.SubsiteID}
+	if user.SubsiteID == nil {
+		delivery.siteName = s.settingService.GetSiteName(ctx)
+		delivery.resetURL = strings.TrimSuffix(frontendBaseURL, "/") + "/reset-password"
 	}
-
-	// Get site name
-	siteName := "Sub2API"
-	if s.settingService != nil {
-		siteName = s.settingService.GetSiteName(ctx)
-	}
-
-	// Build reset URL base
-	resetURL := fmt.Sprintf("%s/reset-password", strings.TrimSuffix(frontendBaseURL, "/"))
-
-	return siteName, resetURL, true
+	return delivery, true
 }
 
 // RequestPasswordReset 请求密码重置（同步发送）
@@ -1665,12 +1653,12 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, email, frontendB
 		return nil
 	}
 
-	siteName, resetURL, shouldProceed := s.preparePasswordReset(ctx, email, frontendBaseURL)
+	delivery, shouldProceed := s.preparePasswordReset(ctx, email, frontendBaseURL)
 	if !shouldProceed {
 		return nil // Silent success to prevent enumeration
 	}
 
-	if err := s.emailService.sendReservedPasswordReset(ctx, email, siteName, resetURL, firstEmailLocale(locale)); err != nil {
+	if err := s.emailService.sendReservedPasswordReset(ctx, email, delivery, firstEmailLocale(locale)); err != nil {
 		return nil // Silent success to prevent enumeration
 	}
 
@@ -1688,7 +1676,7 @@ func (s *AuthService) RequestPasswordResetAsync(ctx context.Context, email, fron
 	}
 
 	// Never reveal eligibility, backpressure or cooldown to the caller.
-	_ = s.emailQueueService.enqueuePasswordReset(ctx, email, firstEmailLocale(locale), func(workerCtx context.Context) (string, string, bool) {
+	_ = s.emailQueueService.enqueuePasswordReset(ctx, email, firstEmailLocale(locale), func(workerCtx context.Context) (passwordResetDelivery, bool) {
 		return s.preparePasswordReset(workerCtx, email, frontendBaseURL)
 	})
 	return nil
@@ -1706,8 +1694,9 @@ func (s *AuthService) ResetPassword(ctx context.Context, email, token, newPasswo
 		return ErrServiceUnavailable
 	}
 
-	// Verify and consume the reset token (one-time use)
-	if err := s.emailService.ConsumePasswordResetToken(ctx, email, token); err != nil {
+	// Reject a different tenant or a replacement account before consuming the token.
+	record, err := s.emailService.verifiedResetToken(ctx, email, token)
+	if err != nil {
 		return err
 	}
 
@@ -1721,9 +1710,14 @@ func (s *AuthService) ResetPassword(ctx context.Context, email, token, newPasswo
 		return ErrServiceUnavailable
 	}
 
-	// Check if user is active
+	if record.UserID != user.ID || !int64PointerEqual(record.SubsiteID, user.SubsiteID) {
+		return ErrInvalidResetToken
+	}
 	if !user.IsActive() {
 		return ErrUserNotActive
+	}
+	if err := s.emailService.consumeVerifiedResetToken(ctx, email, token); err != nil {
+		return err
 	}
 
 	// Hash new password

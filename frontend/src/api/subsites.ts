@@ -14,6 +14,7 @@ export interface Subsite extends SubsiteBrand {
   status: string
   opening_fee_amount: number
   opening_fee_status: string
+  admin_password_set?: boolean
 }
 
 export interface SubsiteDomain {
@@ -31,6 +32,10 @@ export interface SubsiteGroup {
   display_name: string
   purchase_multiplier: number
   sell_multiplier: number
+  // New pricing model fields returned by the owner groups endpoint (#1474).
+  floor?: number
+  effective_sell_multiplier?: number
+  markup_override?: number | null
 }
 
 export interface SubsiteOwnerGroup {
@@ -112,6 +117,16 @@ export const subsitesAPI = {
     (await apiClient.put(`/my-sites/${id}/groups`, { group_id, markup_override })).data,
   clearOverride: async (id: number, groupId: number) =>
     (await apiClient.delete(`/my-sites/${id}/groups/${groupId}`)).data,
+  // Legacy fixed-price save kept for the admin collaboration page and older
+  // owner clients (#1474): when the new pricing fields are present, only the
+  // fixed sell multiplier is sent so a stale markup is never posted with it.
+  saveGroup: async (id: number, group: SubsiteGroup) => {
+    const payload = group.floor == null ? group : {
+      group_id: group.group_id,
+      sell_multiplier: group.sell_multiplier
+    }
+    return (await apiClient.put(`/my-sites/${id}/groups`, payload)).data
+  },
   customers: async (id: number, page = 1) =>
     (await apiClient.get<SubsiteCustomer[]>(`/my-sites/${id}/customers`, { params: { page, page_size: 50 } })).data,
   ledger: async (id: number) => (await apiClient.get<SubsiteLedger>(`/my-sites/${id}/ledger`)).data
