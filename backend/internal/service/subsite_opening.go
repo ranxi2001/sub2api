@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // Settings for the substation-center (分站中心) self-service opening flow.
@@ -22,8 +21,6 @@ const (
 	SettingKeySubsitePlatformReservedPrefixes = "subsite_platform_reserved_prefixes"
 	SettingKeySubsitePlatformPrefixMinLength  = "subsite_platform_prefix_min_length"
 	SubsiteOpeningFeeMax                      = 100000.0
-	SubsiteAdminPasswordMinBytes              = 12
-	SubsiteAdminPasswordMaxBytes              = 72
 	SubsitePlatformPrefixMaxLen               = 63
 	// SubsitePlatformPrefixMinLenDefault is the fallback minimum platform
 	// prefix length used when the admin setting is missing or unreadable.
@@ -35,8 +32,6 @@ const (
 var (
 	ErrSubsiteInsufficientBalance = infraerrors.BadRequest("SUBSITE_INSUFFICIENT_BALANCE", "Insufficient balance for the subsite opening fee")
 	ErrSubsiteDomainTaken         = infraerrors.Conflict("SUBSITE_DOMAIN_TAKEN", "This domain is already in use")
-	ErrSubsiteAdminPasswordSame   = infraerrors.BadRequest("SUBSITE_ADMIN_PASSWORD_SAME_AS_MAIN", "The subsite admin password must differ from the main account password")
-	ErrSubsiteAdminPasswordLength = infraerrors.BadRequest("SUBSITE_ADMIN_PASSWORD_LENGTH", "The subsite admin password must be 12-72 bytes")
 )
 
 // ParseSubsiteOpeningFee parses the stored opening-fee setting value. An empty
@@ -327,21 +322,6 @@ func (s *SubsiteService) validatePlatformPrefix(ctx context.Context, prefix stri
 	return validateSubsitePlatformPrefix(prefix, minLen, reserved)
 }
 
-// ValidateSubsiteAdminPassword enforces the 12-72 UTF-8 byte window and, when
-// the owner's main-account password hash is known, rejects a password equal to
-// the main account password (bcrypt comparison, never plaintext).
-func ValidateSubsiteAdminPassword(password, mainPasswordHash string) error {
-	if len(password) < SubsiteAdminPasswordMinBytes || len(password) > SubsiteAdminPasswordMaxBytes {
-		return ErrSubsiteAdminPasswordLength
-	}
-	if strings.TrimSpace(mainPasswordHash) != "" {
-		if err := bcrypt.CompareHashAndPassword([]byte(mainPasswordHash), []byte(password)); err == nil {
-			return ErrSubsiteAdminPasswordSame
-		}
-	}
-	return nil
-}
-
 // ShouldRefundOpeningFee is the single refund rule for the opening fee: a fee
 // is returned only when a site that was charged is closed while still pending
 // (application rejected / opening failed) and was therefore never activated.
@@ -368,7 +348,6 @@ type SubsiteOpeningInput struct {
 	PlatformPrefix string
 	PlatformSuffix string
 	CustomDomain   string
-	AdminPassword  string
 	CaptchaProof   CaptchaProof
 	RemoteIP       string
 }
@@ -410,6 +389,17 @@ func (s *SubsiteService) OpeningConfig(ctx context.Context) (*SubsiteOpeningConf
 	}, nil
 }
 
+func SubsiteFieldErrors(fields map[string]string) error {
+	return infraerrors.BadRequest("SUBSITE_INVALID_FIELDS", "Invalid subsite fields").WithMetadata(fields)
+}
+
+func openingDomainError(field string, err error) error {
+	if errors.Is(err, ErrSubsiteDomainTaken) {
+		return ErrSubsiteDomainTaken.WithMetadata(map[string]string{field: "DOMAIN_TAKEN"})
+	}
+	return err
+}
+
 // OpenSite validates and records one self-service opening submission. The fee
 // deduction, the subsite row and the initial domain row are written by the
 // repository in a single transaction, so a failed submission never charges.
@@ -421,52 +411,35 @@ func (s *SubsiteService) OpenSite(ctx context.Context, userID int64, in SubsiteO
 	if !enabled {
 		return nil, ErrSubsiteUnavailable
 	}
+	fields := map[string]string{}
 	name := strings.TrimSpace(in.SiteName)
-	if name == "" || len([]rune(name)) > 100 {
-		return nil, teamInvalidInput("invalid site name")
+	if name == "" {
+		fields["site_name"] = "REQUIRED"
+	} else if len([]rune(name)) > 100 {
+		fields["site_name"] = "TOO_LONG"
 	}
 	logo := strings.TrimSpace(in.LogoURL)
 	if logo != "" {
 		cleaned, err := ValidateSubsiteLogoValue(logo)
 		if err != nil {
-			return nil, err
+			fields["logo_url"] = "INVALID_LOGO"
 		}
 		logo = cleaned
 	}
-	mainHash, err := s.repo.UserPasswordHash(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if err := ValidateSubsiteAdminPassword(in.AdminPassword, mainHash); err != nil {
-		return nil, err
-	}
-	passwordHash, err := bcrypt.GenerateFromPassword([]byte(in.AdminPassword), bcrypt.DefaultCost)
-	if err != nil {
-		return nil, err
-	}
-
-	fee, err := s.settings.GetSubsiteOpeningFee(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	params := SubsiteOpeningParams{
-		SiteName:          name,
-		LogoURL:           logo,
-		AdminPasswordHash: string(passwordHash),
-		Fee:               fee,
-	}
+	params := SubsiteOpeningParams{SiteName: name, LogoURL: logo}
+	domainField := "custom_domain"
 	switch strings.TrimSpace(in.DomainMode) {
 	case "", "none":
 		// The owner adds a domain later from the workbench.
 	case "platform":
+		domainField = "platform_prefix"
 		suffixes, err := s.settings.GetSubsitePlatformDomainSuffixes(ctx)
 		if err != nil {
 			return nil, err
 		}
 		prefix := strings.ToLower(strings.TrimSpace(in.PlatformPrefix))
 		if err := s.validatePlatformPrefix(ctx, prefix); err != nil {
-			return nil, err
+			fields[domainField] = "INVALID_PREFIX"
 		}
 		suffix := ""
 		for _, candidate := range suffixes {
@@ -476,47 +449,60 @@ func (s *SubsiteService) OpenSite(ctx context.Context, userID int64, in SubsiteO
 			}
 		}
 		if suffix == "" {
-			return nil, teamInvalidInput("platform domain suffix is not available")
+			fields["platform_suffix"] = "UNAVAILABLE"
 		}
 		domain := prefix + "." + suffix
-		if err := s.checkDomainAvailable(ctx, domain); err != nil {
-			return nil, err
-		}
 		// Platform domains need no DNS proof: the platform assigns them, so
 		// the row starts as verified and activates with the site approval.
 		params.InitialDomain = &SubsiteInitialDomain{Domain: domain, Kind: "platform", Verified: true}
 	case "custom":
 		rawDomain := strings.TrimSpace(in.CustomDomain)
-		if rawDomain == "" {
-			return nil, teamInvalidInput("custom domain is required")
-		}
 		domain, err := NormalizeSubsiteDomain(rawDomain)
-		if err != nil {
-			return nil, err
+		if rawDomain == "" {
+			fields[domainField] = "REQUIRED"
+		} else if err != nil {
+			fields[domainField] = "INVALID_DOMAIN"
 		}
-		if err := s.checkDomainAvailable(ctx, domain); err != nil {
-			return nil, err
-		}
-		token, err := newSubsiteVerificationToken()
-		if err != nil {
-			return nil, err
-		}
-		params.InitialDomain = &SubsiteInitialDomain{Domain: domain, Kind: "custom", Token: token}
+		params.InitialDomain = &SubsiteInitialDomain{Domain: domain, Kind: "custom"}
 	default:
-		return nil, teamInvalidInput("invalid domain mode")
+		fields["domain_mode"] = "INVALID_MODE"
 	}
+	if len(fields) != 0 {
+		return nil, SubsiteFieldErrors(fields)
+	}
+	if initial := params.InitialDomain; initial != nil {
+		if err := s.checkDomainAvailable(ctx, initial.Domain, domainField); err != nil {
+			return nil, openingDomainError(domainField, err)
+		}
+		if initial.Kind == "custom" {
+			initial.Token, err = newSubsiteVerificationToken()
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	params.Fee, err = s.settings.GetSubsiteOpeningFee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// No subsite-specific admin password (#1452 decision): the owner's main
+	// account is the subsite admin identity, so admin_password_hash stays
+	// empty and is never verified. The column is kept for compatibility.
 
 	// Captcha last: proofs are single-use, so verify only after every local
 	// validation passed and immediately before the write.
 	if s.captcha != nil {
 		if err := s.captcha.VerifyCaptcha(ctx, in.CaptchaProof, in.RemoteIP); err != nil {
+			if infraerrors.Code(err) == 400 {
+				return nil, infraerrors.FromError(err).WithMetadata(map[string]string{"captcha": infraerrors.Reason(err)})
+			}
 			return nil, err
 		}
 	}
 
 	site, err := s.repo.CreateOpening(ctx, userID, params)
 	if err != nil {
-		return nil, err
+		return nil, openingDomainError(domainField, err)
 	}
 	result := &SubsiteOpeningResult{Site: site}
 	if params.InitialDomain != nil {
@@ -535,10 +521,10 @@ func (s *SubsiteService) OpenSite(ctx context.Context, userID int64, in SubsiteO
 	return result, nil
 }
 
-func (s *SubsiteService) checkDomainAvailable(ctx context.Context, domain string) error {
+func (s *SubsiteService) checkDomainAvailable(ctx context.Context, domain, field string) error {
 	if public, err := s.settings.GetPublicSettings(ctx); err == nil && public != nil {
 		if u, e := url.Parse(public.APIBaseURL); e == nil && strings.EqualFold(u.Hostname(), domain) {
-			return teamInvalidInput("main site domain is reserved")
+			return SubsiteFieldErrors(map[string]string{field: "DOMAIN_RESERVED"})
 		}
 	}
 	taken, err := s.repo.DomainTaken(ctx, domain)
