@@ -535,6 +535,7 @@ GET	/api/v1/admin/priority-scheduling/sticky-bindings	read	admin	none	false	true
 POST	/api/v1/admin/priority-scheduling/sticky-bindings/clear	write	admin	none	false	true	-
 GET	/api/v1/admin/profit-operations/channel-accounts	read	admin	none	false	true	-
 GET	/api/v1/admin/profit-operations/providers	read	admin	none	false	true	-
+GET	/api/v1/admin/profit-operations/recharge-summary	read	admin	none	false	true	-
 GET	/api/v1/admin/profit-operations/snapshot	read	admin	none	false	true	-
 GET	/api/v1/admin/promo-codes	read	admin	none	false	true	promo.read
 POST	/api/v1/admin/promo-codes	write	admin	none	false	true	promo.write
@@ -889,6 +890,8 @@ GET	/api/v1/plugin-ui/:token/*path	capability	handler	none	false	false	-
 GET	/api/v1/admin/collaboration/settings	read	admin	none	false	true	-
 PUT	/api/v1/admin/collaboration/settings	write	admin	route	false	true	-
 GET	/api/v1/admin/subsites	read	admin	none	false	true	-
+GET	/api/v1/admin/subsites/settings	read	admin	none	false	true	-
+PUT	/api/v1/admin/subsites/settings	write	admin	route	false	true	-
 PUT	/api/v1/admin/subsites/:id/status	write	admin	route	false	true	-
 GET	/api/v1/admin/subsites/:id/groups	read	admin	none	false	true	-
 PUT	/api/v1/admin/subsites/:id/groups	write	admin	route	false	true	-

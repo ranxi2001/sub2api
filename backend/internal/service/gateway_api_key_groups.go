@@ -7,6 +7,32 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 )
 
+type codexVideoGroupProbe struct{}
+
+// WithCodexVideoGroupProbe narrows a Files or Responses probe without
+// changing the original request's billing kind.
+func WithCodexVideoGroupProbe(ctx context.Context) context.Context {
+	return context.WithValue(ctx, codexVideoGroupProbe{}, true)
+}
+
+// GatewayGroupRouter shares the OpenAI scheduler's bridge policy and tool
+// cache. Embedding preserves the ordinary group binding cache.
+type GatewayGroupRouter struct {
+	*GatewayService
+	OpenAI *OpenAIGatewayService
+}
+
+func (r GatewayGroupRouter) ProbeAPIKeyGroup(ctx context.Context, group *Group, model, kind string) (APIKeyGroupAvailability, error) {
+	if video, _ := ctx.Value(codexVideoGroupProbe{}).(bool); video {
+		if r.OpenAI == nil || group == nil || (group.Platform != PlatformOpenAI && group.Platform != PlatformComposite) {
+			return APIKeyGroupAvailability{}, nil
+		}
+		ctx = r.OpenAI.withOpenAIVideoSchedulingChannelContext(ctx, &group.ID)
+		ctx = WithRequestStreamMode(ctx, RequestStreamModeNonStream)
+	}
+	return r.GatewayService.ProbeAPIKeyGroup(ctx, group, model, kind)
+}
+
 // ProbeAPIKeyGroup checks scheduler eligibility without reserving slots,
 // registering sessions, setting account errors, or binding sticky accounts.
 func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, model, kind string) (APIKeyGroupAvailability, error) {
@@ -17,7 +43,11 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	platform, forced := PlatformDeepseek, true
 	var fileOwner int64
 	capability := OpenAIEndpointCapabilityDeepseekTools
-	if kind == DeepseekToolsGroupKind {
+	video, _ := ctx.Value(codexVideoGroupProbe{}).(bool)
+	if video && kind == DeepseekToolsGroupKind {
+		// Staging has no model or upstream Files owner.
+		platform = PlatformOpenAI
+	} else if kind == DeepseekToolsGroupKind {
 		probe, _ := ctx.Value(openAIFileProbe{}).(bool)
 		if probe && group != nil && group.Platform == PlatformOpenAI {
 			platform = PlatformOpenAI
@@ -71,7 +101,13 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	eligible := make([]AccountWithConcurrency, 0, len(accounts))
 	for i := range accounts {
 		account := &accounts[i]
-		if kind == DeepseekToolsGroupKind && (!account.SupportsOpenAIEndpointCapability(capability) ||
+		if video {
+			if !account.matchesSchedulingGroup(&group.ID) || !isOpenAICompatibleAccountEligibleForRequestBeforeProfit(
+				ctx, account, &group.ID, PlatformOpenAI, model, false, OpenAIEndpointCapabilityCodexVideoRead,
+			) {
+				continue
+			}
+		} else if kind == DeepseekToolsGroupKind && (!account.SupportsOpenAIEndpointCapability(capability) ||
 			!account.matchesSchedulingGroup(&group.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
 			continue
 		}

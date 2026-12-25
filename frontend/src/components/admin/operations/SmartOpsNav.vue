@@ -43,9 +43,10 @@ interface SmartOpsNavItem { path: string; label: string; noticeId?: string }
 const items = computed((): SmartOpsNavItem[] => [
   { path: '/admin/lottery', label: 'lottery.adminTitle' },
   { path: '/admin/auto-config', label: 'autoConfig.title', noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
-  { path: '/admin/priority-scheduling', label: 'priorityScheduling.title' },
+  { path: '/admin/priority-scheduling', label: 'priorityScheduling.title', noticeId: NEW_FEATURE_NOTICES.prioritySchedulingDashboard },
   ...(authStore.isAdmin ? [{ path: '/admin/qqbot/overview', label: 'qqbot.title', noticeId: NEW_FEATURE_NOTICES.qqCommunity }] : []),
   { path: '/admin/channel-config', label: 'channelConfig.title', noticeId: NEW_FEATURE_NOTICES.channelConfig },
+  { path: '/admin/profit-operations', label: 'profitOps.title' },
   { path: '/admin/account-quality', label: 'qualityOps.title', noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
   { path: '/admin/controlled-experiments', label: 'controlledExperiments.title' },
   { path: '/admin/token-guard-v2', label: 'tokenGuardV2.title' },

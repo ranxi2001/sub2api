@@ -48,11 +48,14 @@ func RegisterAdminRoutes(
 	if h.Subsite != nil {
 		admin.GET("/collaboration/settings", h.Subsite.Settings)
 		admin.PUT("/collaboration/settings", gin.HandlerFunc(stepUpAuth), h.Subsite.SaveSettings)
-		admin.GET("/subsites", h.Subsite.AdminList)
-		admin.PUT("/subsites/:id/status", gin.HandlerFunc(stepUpAuth), h.Subsite.AdminStatus)
-		admin.GET("/subsites/:id/groups", h.Subsite.AdminGroups)
-		admin.PUT("/subsites/:id/groups", gin.HandlerFunc(stepUpAuth), h.Subsite.AdminGroups)
-		admin.POST("/subsites/:id/settle", gin.HandlerFunc(stepUpAuth), h.Subsite.AdminSettle)
+		subsites := handler.NewAdminSubsiteHandler(h.Subsite.Service())
+		admin.GET("/subsites/settings", subsites.Settings)
+		admin.PUT("/subsites/settings", gin.HandlerFunc(stepUpAuth), subsites.SaveSettings)
+		admin.GET("/subsites", subsites.List)
+		admin.PUT("/subsites/:id/status", gin.HandlerFunc(stepUpAuth), subsites.Status)
+		admin.GET("/subsites/:id/groups", subsites.Groups)
+		admin.PUT("/subsites/:id/groups", gin.HandlerFunc(stepUpAuth), subsites.AuthorizeGroups)
+		admin.POST("/subsites/:id/settle", gin.HandlerFunc(stepUpAuth), subsites.Settle)
 	}
 	if h.Lottery != nil {
 		lottery := admin.Group("/lottery")
@@ -1164,6 +1167,7 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	admin.GET("/channel-costs", h.Admin.Channel.ListChannelCostRecords)
 	admin.POST("/account-ops/groups/:id/recharges", h.Admin.Channel.CreateChannelCostRecord)
 	admin.GET("/profit-operations/snapshot", h.Admin.Channel.ProfitOperations)
+	admin.GET("/profit-operations/recharge-summary", h.Admin.Channel.RechargeSummary)
 	admin.GET("/profit-operations/providers", h.Admin.Channel.ListProviderProfitLinks)
 	admin.PUT("/providers/:id/profit-channel", h.Admin.Channel.SetProviderProfitLink)
 	admin.POST("/providers/:id/profit-charges/sync", h.Admin.Channel.SyncProviderProfitCharges)

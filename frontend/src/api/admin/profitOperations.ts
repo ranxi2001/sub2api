@@ -1,6 +1,20 @@
 import { apiClient } from '../client'
 import type { Section, Quality, ErrorLogs } from './channelOperations'
 import type { MatureProvider, ProviderMetrics } from './matureProviders'
+import type { FundsLedgerQuery, FundsLedgerSnapshot } from './fundsLedger'
+
+export interface RechargeRow {
+  channel_id: string
+  channel_name: string
+  records: number
+  income: string | null
+  cost: string
+  profit: string
+}
+export interface RechargeSummary extends FundsLedgerSnapshot { rows: RechargeRow[] }
+export async function readRechargeSummary(params: FundsLedgerQuery & { cost_channel_id?: string }, signal?: AbortSignal) {
+  return (await apiClient.get<RechargeSummary>('/admin/profit-operations/recharge-summary', { params, signal, timeout: 15_000 })).data
+}
 export interface OperationsQuery {
  from: string; until: string; upstream: string; channel_id?: number; account_id: number; group_id: number
  model: string; model_scope: 'public' | 'recorded' | 'upstream'; dimension: 'upstream' | 'account' | 'model'

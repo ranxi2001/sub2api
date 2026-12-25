@@ -86,6 +86,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 	if input.config.OAuthQuotaPriority {
 		snapshot.SelectionPolicy = "oauth_quota_priority"
 	}
+	priors := priorityPoolPriors(input.config, input.candidates, h.signals)
 	for _, item := range input.candidates {
 		// Roles describe the observed selection, not a new decision using stale load.
 		role := ""
@@ -95,7 +96,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 		if item.priorityAPIStandby {
 			role = "standby"
 		}
-		score := applyPriorityCandidate(input.config, &item, h.signals[item.account.ID], now)
+		score := applyPriorityCandidate(input.config, &item, h.signals[item.account.ID], now, priors)
 		score.OAuthQuotaRole = role
 		score.ExplorationEligible = item.priorityExploration
 		score.BoundGroups = priorityAccountGroupCount(item.account)
@@ -104,7 +105,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 		score.HistoryStatus = h.accountStatus(item.account.ID)
 		snapshot.Candidates = append(snapshot.Candidates, score)
 	}
-	slices.SortStableFunc(snapshot.Candidates, comparePrioritySnapshotScores)
+	rankPriorityScores(snapshot.Candidates)
 	snapshot.Candidates = snapshot.Candidates[:min(len(snapshot.Candidates), 100)]
 	return snapshot, h
 }
@@ -113,7 +114,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 // candidates first, then latency-limited accounts (recovery or active penalty),
 // and known quality/error/loss risk last. Capacity bands only break ties inside
 // a class.
-func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
+func comparePriorityCohort(a, b PrioritySchedulingScore) int {
 	category := func(v PrioritySchedulingScore) int {
 		switch {
 		case slices.Contains(v.Reasons, "quality_below_target") ||
@@ -148,6 +149,13 @@ func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
 	if v := cmp.Compare(tier(b), tier(a)); v != 0 {
 		return v
 	}
+	return cmp.Compare(b.Score, a.Score)
+}
+
+func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
+	if v := comparePriorityCohort(a, b); v != 0 {
+		return v
+	}
 	if v := cmp.Compare(a.Priority, b.Priority); v != 0 {
 		return v
 	}
@@ -155,4 +163,19 @@ func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
 		return v
 	}
 	return cmp.Compare(a.AccountID, b.AccountID)
+}
+
+func rankPriorityScores(scores []PrioritySchedulingScore) {
+	slices.SortStableFunc(scores, comparePrioritySnapshotScores)
+	for len(scores) > 0 {
+		end := 1
+		for end < len(scores) && comparePriorityCohort(scores[0], scores[end]) == 0 {
+			end++
+		}
+		tied := scores[0].Priority != scores[end-1].Priority
+		for index := range scores[:end] {
+			scores[index].PriorityTieBreaker = tied
+		}
+		scores = scores[end:]
+	}
 }

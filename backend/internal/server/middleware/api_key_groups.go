@@ -8,6 +8,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -129,6 +130,12 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if len(key.ConfiguredGroupIDs()) < 2 || isMultiGroupBillingInfoRequest(c, key) || IsGatewayUsagePath(c.Request.URL.Path) || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) {
 		return key, nil
 	}
+	// Reserved IDs belong to the local store, even after the bridge is
+	// disabled. The handler checks the authenticated user and key before
+	// deletion. Never probe a provider for a staged ID.
+	if (c.FullPath() == "/v1/files/:file_id" || c.FullPath() == "/v1/files/:file_id/content") && strings.HasPrefix(c.Param("file_id"), "file-cvx-") {
+		return key, nil
+	}
 	toolsRoute := service.IsDeepseekToolsRoute(c.FullPath())
 	var models []string
 	var body []byte
@@ -151,6 +158,10 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if !toolsRoute && service.IsAPIKeyModelPolicyPath(c.Request.URL.Path) {
 		models = service.APIKeyModelCandidates(key, models)
 	}
+	// Keep multipart uploads unread. Only explicit staging and subsequent
+	// Responses references require a video-capable account.
+	videoBridge := IsExplicitVideoUpload(c) || (c.Request.Method == http.MethodPost &&
+		strings.HasSuffix(strings.TrimRight(c.Request.URL.Path, "/"), "/responses") && openaivideo.HasBridgeFileReference(body))
 	kind := "token"
 	if toolsRoute {
 		kind = service.DeepseekToolsGroupKind
@@ -187,7 +198,11 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	readToolPolicyBody := isDeepseekJSONToolRequest(c)
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
-		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
+		if videoBridge {
+			if group.Platform != service.PlatformOpenAI && group.Platform != service.PlatformComposite {
+				return false
+			}
+		} else if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
 			return false
 		}
 		// Binding the restricted target must not make the normal cheapest-group
@@ -242,7 +257,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return true
 	}
 	ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, key.UserID)
-	if toolsRoute && strings.HasPrefix(c.FullPath(), "/v1/files") && !service.IsDeepseekFilesAnthropicRequest(c) {
+	if videoBridge {
+		ctx = service.WithCodexVideoGroupProbe(ctx)
+	} else if toolsRoute && strings.HasPrefix(c.FullPath(), "/v1/files") && !service.IsDeepseekFilesAnthropicRequest(c) {
 		ctx = service.WithOpenAIFileProbe(ctx)
 	}
 	if toolsRoute && (c.FullPath() == "/v1/files/:file_id" || c.FullPath() == "/v1/files/:file_id/content") {

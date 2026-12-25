@@ -1038,8 +1038,13 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		turnUsages = append(turnUsages, tu)
 	}
 
-	withAudio, _ := account.Extra[CodexVideoReadAudioExtraKey].(bool)
-	ctx = openaivideo.WithAudio(ctx, withAudio)
+	// Keep boolean settings compatible with existing accounts and snapshots.
+	audio := account.Extra[CodexVideoReadAudioExtraKey]
+	if audio == "auto" {
+		ctx = openaivideo.WithAutoAudio(ctx)
+	} else {
+		ctx = openaivideo.WithAudio(ctx, audio == true)
+	}
 	finalPayload, runErr := openaivideo.Run(ctx, body, remote, func(turnBody []byte, videoTurn *openaivideo.Turn) ([]byte, error) {
 		if workingLease != nil {
 			_ = workingLease.SetInferResponseBytes(0)
