@@ -3439,9 +3439,10 @@
         </div>
         <OpenAIProxySettings v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
           v-model:mode="openaiProxyMode" v-model:single-proxy-id="form.proxy_id" v-model:proxy-ids="openaiProxyIds"
-          :proxies="proxies" :loading="proxiesLoading" :load-error="proxiesLoadError"
+          :proxies="proxyOptions" :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6"
+          :loading="proxiesLoading" :load-error="proxiesLoadError"
           :user-id="authStore.user?.id" @retry="emit('retry-proxies')" />
-        <ProxySelector v-else v-model="form.proxy_id" :proxies="proxies" />
+        <ProxySelector v-else v-model="form.proxy_id" :proxies="proxyOptions" :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6" />
         <p v-if="isOpenAITwoFA && openaiProxyMode === 'request'" class="input-hint" role="alert" data-testid="openai-proxy-two-fa-hint">
           {{ t('admin.accounts.openai.proxyTwoFAFirstImport') }}
         </p>
@@ -4330,7 +4331,7 @@
         <button
           type="submit"
           form="create-account-form"
-          :disabled="submitting"
+          :disabled="submitting || nativeIpv6?.allocating"
           class="btn btn-primary"
           data-tour="account-form-submit"
         >
@@ -4713,6 +4714,8 @@ import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButto
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
+import { useAccountProxies } from '@/composables/useAccountProxies'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
@@ -4904,6 +4907,9 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { proxyOptions, nativeIpv6, ensureStatus } = useAccountProxies(props)
+const preparingOAuthProxy = ref(false)
+const oauthProxyError = ref('')
 const gatewayKind = ref<'sub2api' | 'new_api'>('sub2api')
 const gatewayBaseUrl = ref('')
 const gatewayApiKey = ref('')
@@ -4937,6 +4943,7 @@ const currentSessionId = computed(() => {
 })
 
 const currentOAuthLoading = computed(() => {
+  if (preparingOAuthProxy.value) return true
   if (form.platform === 'openai') return openaiOAuth.loading.value
   if (form.platform === 'gemini') return geminiOAuth.loading.value
   if (form.platform === 'antigravity') return antigravityOAuth.loading.value
@@ -4945,6 +4952,7 @@ const currentOAuthLoading = computed(() => {
 })
 
 const currentOAuthError = computed(() => {
+  if (oauthProxyError.value) return oauthProxyError.value
   if (form.platform === 'openai') return openaiOAuth.error.value
   if (form.platform === 'gemini') return geminiOAuth.error.value
   if (form.platform === 'antigravity') return antigravityOAuth.error.value
@@ -4991,7 +4999,7 @@ const openaiProxyFingerprint = (proxy: Proxy) => JSON.stringify([
 ])
 const resolveOpenAIMaintenanceProxyId = () => {
   if (openaiProxyMode.value !== 'request') return form.proxy_id
-  return openaiProxyIds.value.find(id => props.proxies.some(proxy => proxy.id === id && proxy.status === 'active' &&
+  return openaiProxyIds.value.find(id => props.proxies.some(proxy => proxy.id === id && proxy.protocol !== 'ipv6' && proxy.status === 'active' &&
     (!proxy.expires_at || Date.parse(proxy.expires_at) > Date.now()))) ?? null
 }
 function validateOpenAIRequestProxies(): boolean {
@@ -5826,6 +5834,16 @@ const form = reactive({
   expires_at: null as number | null
 })
 
+const usesRequestProxies = computed(() => form.platform === 'openai' && form.type === 'oauth' && openaiProxyMode.value === 'request')
+const autoAssignIpv6 = computed(() => {
+  const status = nativeIpv6.value?.status
+  return !!status?.configured && status.auto_assign && form.type !== 'gateway' && !usesRequestProxies.value &&
+    !(form.type === 'oauth' && status.static_pool_platform === form.platform)
+})
+watch(autoAssignIpv6, enabled => {
+  if (!enabled && form.proxy_id === 0) form.proxy_id = null
+})
+
 // Helper to check if current type needs OAuth flow
 const isOAuthFlow = computed(() => {
   if (form.platform === 'gateway') return false
@@ -5854,6 +5872,7 @@ const expiresAtInput = computed({
 })
 
 const canExchangeCode = computed(() => {
+  if (preparingOAuthProxy.value || oauthProxyError.value) return false
   const authCode = oauthFlowRef.value?.authCode || ''
   if (form.platform === 'openai') {
     return authCode.trim() && openaiOAuth.sessionId.value && !openaiOAuth.loading.value
@@ -6440,6 +6459,7 @@ async function runChannelCreation<T>(kind: string, payload: unknown, operation: 
 }
 function createAccountWithUpstream(payload: CreateAccountRequest) {
  payload = { ...payload, stream_only: form.stream_only }
+ if (autoAssignIpv6.value && payload.proxy_id === null) delete payload.proxy_id
  if (providerImportMode.value && payload.type === 'apikey' && providerSelection.value) {
    const credentials = { ...payload.credentials }
    delete credentials.api_key
@@ -6514,7 +6534,8 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       })
       return
     }
-    appStore.showError(error.response?.data?.message || error.response?.data?.detail || t('admin.accounts.failedToCreate'))
+    appStore.showError(error.response?.data?.message || error.response?.data?.detail ||
+      (nativeIpv6.value?.status?.configured && error.message) || t('admin.accounts.failedToCreate'))
   } finally {
     submitting.value = false
   }
@@ -6989,6 +7010,7 @@ const handleVertexServiceAccountDrop = async (event: DragEvent) => {
 }
 
 const handleSubmit = async () => {
+  if (nativeIpv6.value?.allocating) return
   if (form.platform === 'gateway') {
     await createAccountAndFinish('gateway', 'gateway', {
       upstream_kind: gatewayKind.value,
@@ -7333,20 +7355,55 @@ const goBackToBasicInfo = () => {
   oauthFlowRef.value?.reset()
 }
 
+// A late allocation may remain in the proxy list, but must never start a login
+// after the administrator went back or reopened the dialog.
+let oauthAttempt = 0
+watch([() => props.show, step], () => {
+  oauthAttempt++
+  preparingOAuthProxy.value = false
+  oauthProxyError.value = ''
+})
+
 const handleGenerateUrl = async () => {
+  if (currentOAuthLoading.value || !validateOpenAIRequestProxies()) return
+  if (nativeIpv6.value && form.proxy_id === null && !usesRequestProxies.value) {
+    const attempt = ++oauthAttempt
+    preparingOAuthProxy.value = true
+    oauthProxyError.value = ''
+    try {
+      await ensureStatus()
+      if (attempt !== oauthAttempt || !nativeIpv6.value) return
+      const status = nativeIpv6.value.status
+      if (!status) throw new Error(t('admin.proxies.nativeIpv6.loadFailed'))
+      if (autoAssignIpv6.value) {
+        if (!status.available) throw new Error(status.error || t('admin.proxies.nativeIpv6.unavailable'))
+        const id = await nativeIpv6.value.allocate()
+        if (id === null || attempt !== oauthAttempt) return
+        form.proxy_id = id
+      }
+    } catch (error) {
+      if (attempt === oauthAttempt) {
+        oauthProxyError.value = extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.allocateFailed'))
+        appStore.showError(oauthProxyError.value)
+      }
+      return
+    } finally {
+      if (attempt === oauthAttempt) preparingOAuthProxy.value = false
+    }
+  }
   if (form.platform === 'openai') {
-    if (!validateOpenAIRequestProxies()) return
     const mode = openaiProxyMode.value
-    const fingerprints = new Map(props.proxies.map(proxy => [proxy.id, openaiProxyFingerprint(proxy)]))
+    const singleProxyId = form.proxy_id
+    const fingerprints = new Map(proxyOptions.value.map(proxy => [proxy.id, openaiProxyFingerprint(proxy)]))
     openaiAuthorizationProxy.value = null
     const generated = await openaiOAuth.generateAuthUrl(
-      mode === 'request' ? undefined : form.proxy_id,
+      mode === 'request' ? undefined : singleProxyId,
       undefined,
       isOpenAIBPSOAuth.value ? 'excel' : 'codex',
       mode === 'request' ? { mode, ids: [...openaiProxyIds.value] } : undefined,
     )
     if (generated) {
-      const proxyId = mode === 'request' ? openaiOAuth.authorizationProxyId.value : form.proxy_id
+      const proxyId = mode === 'request' ? openaiOAuth.authorizationProxyId.value : singleProxyId
       openaiAuthorizationProxy.value = {
         sessionId: openaiOAuth.sessionId.value, mode, proxyId,
         fingerprint: proxyId === null ? null : fingerprints.get(proxyId) ?? null,
@@ -7841,7 +7898,8 @@ const handleOpenAIExchange = async (authCode: string) => {
     emit('created')
     handleClose()
   } catch (error: any) {
-    oauthClient.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
+    oauthClient.error.value = error.response?.data?.detail ||
+      (nativeIpv6.value?.status?.configured && error.message) || t('admin.accounts.oauth.authFailed')
     appStore.showError(oauthClient.error.value)
   } finally {
     oauthClient.loading.value = false

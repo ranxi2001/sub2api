@@ -11,6 +11,9 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyutil"
 )
 
 // Edge selection changes the dial destination only. Host, SNI and certificate
@@ -39,7 +42,13 @@ func codexMintHTTPClient(req *http.Request, proxy, edge string) (*http.Client, *
 		if err != nil || parsed.Host == "" {
 			return nil, nil, errors.New("invalid mint proxy")
 		}
-		transport.Proxy = http.ProxyURL(parsed)
+		if parsed.Scheme == nativeipv6.Scheme {
+			if err := proxyutil.ConfigureTransportProxy(transport, parsed); err != nil {
+				return nil, nil, err
+			}
+		} else {
+			transport.Proxy = http.ProxyURL(parsed)
+		}
 		transport.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, resp *http.Response) error {
 			if resp.StatusCode != http.StatusOK {
 				return &codexMintError{kind: "network_error", detail: fmt.Sprintf("mint transport: proxy_connect_http_%d", resp.StatusCode)}

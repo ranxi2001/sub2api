@@ -77,7 +77,7 @@ func (s *OpenAIGatewayService) harvestTicketConfig(ctx context.Context) config.O
 }
 
 func (s *OpenAIGatewayService) freshHarvestAccount(ctx context.Context, account *Account, model string) (*Account, bool) {
-	if ctx.Err() != nil || account == nil || account.RequireInitialProxy() || openAICodexSkipHarvest(account) || !s.openAICodexTicketEnabledContext(ctx) {
+	if ctx.Err() != nil || account == nil || account.RequiresFixedEgress() || openAICodexSkipHarvest(account) || !s.openAICodexTicketEnabledContext(ctx) {
 		return nil, false
 	}
 	if s.codexHarvest != nil {
@@ -91,7 +91,7 @@ func (s *OpenAIGatewayService) freshHarvestAccount(ctx context.Context, account 
 			return nil, false
 		}
 	}
-	if account.RequireInitialProxy() || !isOpenAICodexTicketAccount(account, model) || account.IsRateLimited() || openAICodexSkipHarvest(account) || s.codexTicketChatHeld(account.ID) || s.ticketProbeCoolingDown(account.ID, model, time.Now()) {
+	if account.RequiresFixedEgress() || !isOpenAICodexTicketAccount(account, model) || account.IsRateLimited() || openAICodexSkipHarvest(account) || s.codexTicketChatHeld(account.ID) || s.ticketProbeCoolingDown(account.ID, model, time.Now()) {
 		return nil, false
 	}
 	cfg := s.openAICodexTicketConfig()
@@ -137,7 +137,7 @@ func pinnedHarvestNode(nodes []mihomo.HarvestNode, ticket *openAICodexTicket, tr
 }
 
 func (s *OpenAIGatewayService) prepareHarvestAttempt(ctx context.Context, account *Account, model, proxy string, tried map[string]bool, controls CodexHarvestControls) (codexHarvestAttempt, bool) {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return codexHarvestAttempt{}, false
 	}
 	a := codexHarvestAttempt{proxy: proxy, release: func() {}}
@@ -238,7 +238,7 @@ func (s *OpenAIGatewayService) waitHarvestPace(ctx context.Context, _ CodexHarve
 }
 
 func (s *OpenAIGatewayService) reserveHarvestRequest(ctx context.Context, account *Account, model string, round *codexHarvestRound, learning bool) bool {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return false
 	}
 	controls, _ := s.harvestControls(ctx)

@@ -372,7 +372,7 @@ func (s *OpenAIOAuthReauthService) reauthProxyURL(ctx context.Context, proxyID *
 		return "", errors.New("invalid proxy id")
 	}
 	proxy, err := s.accounts.GetProxy(ctx, *proxyID)
-	if err != nil || proxy == nil || !proxy.IsActive() || proxy.IsExpired(time.Now()) || strings.TrimSpace(proxy.URL()) == "" {
+	if err != nil || proxy == nil || proxy.IsNativeIPv6() || !proxy.IsActive() || proxy.IsExpired(time.Now()) || strings.TrimSpace(proxy.URL()) == "" {
 		return "", errors.New("proxy is unavailable")
 	}
 	return proxy.URL(), nil
@@ -817,6 +817,11 @@ func (s *OpenAIOAuthReauthService) ClaimTaskWithEngines(ctx context.Context, wor
 	}
 	if !supported || (engine == OpenAIOAuthReauthEngineSessionStudio && mode != OpenAIOAuthReauthModePasswordTOTP) {
 		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "selected re-login engine is unsupported by this worker")
+		return nil, nil
+	}
+	if account.Proxy.IsNativeIPv6() {
+		// A re-login worker cannot bind a source on the gateway host.
+		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "re-login worker does not support native IPv6 egress")
 		return nil, nil
 	}
 	initialProxyConfig := DefaultOAuthAutoConfig()

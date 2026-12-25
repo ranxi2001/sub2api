@@ -127,7 +127,7 @@ func codex780Route(cookies []string, target string, now time.Time) ([]string, ti
 }
 
 func (s *OpenAIGatewayService) requestCodex780Probe(ctx context.Context, account *Account, token, model, proxy string, reserve func() bool, session string) (out codexHarvestProbeResult) {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return codexHarvestProbeResult{Err: ErrOAuthInitialProxyRouteConflict, Kind: "proxy_policy_conflict", Terminal: true}
 	}
 	controls, _ := s.harvestControls(ctx)
@@ -162,7 +162,7 @@ func (s *OpenAIGatewayService) requestCodex780Probe(ctx context.Context, account
 }
 
 func (s *OpenAIGatewayService) requestCodex780Shot(ctx context.Context, account *Account, token, model, proxy string, reserve func() bool, session, state string, seed []string, controls CodexHarvestControls) (out codexHarvestProbeResult) {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		return codexHarvestProbeResult{Err: ErrOAuthInitialProxyRouteConflict, Kind: "proxy_policy_conflict", Terminal: true}
 	}
 	ctx = context.WithValue(ctx, openAICodexStateProbeContextKey{}, true)

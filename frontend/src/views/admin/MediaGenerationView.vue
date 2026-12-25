@@ -199,7 +199,7 @@ const editingAccount = ref<Account | null>(null)
 async function loadProxies() {
   proxiesLoading.value = true
   proxiesError.value = false
-  try { proxies.value = await adminAPI.proxies.getAll() } catch { proxiesError.value = true }
+  try { proxies.value = await adminAPI.proxies.getAllWithCount() } catch { proxiesError.value = true }
   finally { proxiesLoading.value = false }
 }
 function openCreate(value: MediaKind) {

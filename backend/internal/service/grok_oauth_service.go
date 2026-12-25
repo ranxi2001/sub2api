@@ -346,7 +346,7 @@ func (s *GrokOAuthService) RefreshAccountToken(ctx context.Context, account *Acc
 
 	var proxyURL string
 	var err error
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		proxyURL, err = resolveInitialProxy(ctx, account, s.proxyRepo)
 	} else {
 		proxyURL, err = s.proxyURL(ctx, account.ProxyID)
@@ -467,7 +467,7 @@ func (s *GrokOAuthService) tokenInfoFromResponse(tokenResp *xai.TokenResponse, c
 }
 
 func (s *GrokOAuthService) proxyURL(ctx context.Context, proxyID *int64) (string, error) {
-	if proxyID == nil {
+	if proxyID == nil || *proxyID == 0 {
 		return "", nil
 	}
 	if s.proxyRepo == nil {

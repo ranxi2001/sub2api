@@ -16,6 +16,7 @@
       </label>
     </div>
     <ProxySelector v-if="mode === 'single'" :model-value="singleProxyId" :proxies="proxies" :disabled="loading"
+      :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6"
       @update:model-value="emit('update:singleProxyId', $event)" />
     <p v-if="mode === 'request'" class="text-sm text-amber-700 dark:text-amber-400" role="note" data-testid="openai-proxy-risk">
       {{ t('admin.accounts.openai.proxyRequestRisk') }}
@@ -30,6 +31,7 @@
 import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Proxy } from '@/types'
+import type { AccountNativeIpv6 } from '@/composables/useAccountProxies'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import BPSProxyRoutingSettings from './BPSProxyRoutingSettings.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -40,6 +42,8 @@ defineProps<{
   singleProxyId: number | null
   proxyIds: number[]
   proxies: Proxy[]
+  nativeIpv6?: AccountNativeIpv6
+  autoAssignIpv6?: boolean
   currentAccountId?: number | null
   userId?: number | null
   loading?: boolean

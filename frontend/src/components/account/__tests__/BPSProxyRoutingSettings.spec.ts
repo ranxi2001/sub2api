@@ -24,6 +24,19 @@ function render(proxies: Proxy[], selected: number[] = [], extra: Record<string,
 }
 
 describe('BPS account proxy selection', () => {
+  it('excludes native IPv6 from multi-proxy choices, account lookups and batch actions', async () => {
+    const wrapper = render([proxy(1, { protocol: 'ipv6', host: '2001:db8::1', port: 0 }), proxy(2)])
+    await wrapper.get('[data-testid="bps-proxy-trigger"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="bps-proxy-row-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="allocate-ipv6"]').exists()).toBe(false)
+    expect(getProxyAccounts).not.toHaveBeenCalledWith(1)
+    await wrapper.get('[data-testid="bps-proxy-select-results"]').trigger('click')
+    expect(wrapper.get('[data-testid="selection"]').text()).toBe('[2]')
+    await wrapper.get('[data-testid="bps-proxy-batch-test"]').trigger('click')
+    expect(testProxy).not.toHaveBeenCalledWith(1)
+  })
+
   it('expands a two-line searchable list and selects all available matches while preserving hidden and unavailable selections', async () => {
     const wrapper = render([proxy(1), proxy(2), proxy(3, { status: 'inactive' }), proxy(4, { name: 'Hidden proxy' })], [3, 4, 99])
     expect(wrapper.find('[data-testid="bps-proxy-options"]').exists()).toBe(false)

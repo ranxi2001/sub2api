@@ -276,7 +276,11 @@ func (s *adminServiceImpl) ApplyOAuthAutoConfig(ctx context.Context, input *Crea
 		policy.GroupIDs = slices.Clone(policy.GroupIDs)
 		input.InitialAPIKeyDisposition = &policy
 	}
-	if c.AutoProxyEnabled {
+	// With native egress enabled a manual choice (including direct) wins.
+	// A proxy embedded in an imported backup is still subject to pool policy.
+	_, reserved := ctx.Value(initialOAuthProxyContextKey{}).(initialOAuthProxyReservation)
+	explicit := s.nativeIPv6.Configured() && input.ProxyID != nil && !reserved && (input.OAuthImportSource == "" || *input.ProxyID == 0)
+	if c.AutoProxyEnabled && !explicit {
 		input.InitialProxyIDs = slices.Clone(c.StaticProxyIDs)
 		// Discard imported routing: only the administrator-selected pool may own this exit.
 		input.ProxyID = nil

@@ -10,7 +10,7 @@
         disabled && 'select-trigger-disabled'
       ]"
     >
-      <span class="select-value">
+      <span class="select-value" :title="selectedProxy?.protocol === 'ipv6' ? selectedLabel : undefined">
         {{ selectedLabel }}
       </span>
       <span class="select-icon">
@@ -38,7 +38,7 @@
             />
           </div>
           <button
-            v-if="proxies.length > 0"
+            v-if="options.length > 0"
             type="button"
             @click.stop="handleBatchTest"
             :disabled="batchTesting"
@@ -64,6 +64,17 @@
           </button>
         </div>
 
+        <div v-if="nativeIpv6?.status?.configured" class="flex flex-wrap items-center gap-2 border-b border-gray-100 px-3 py-2 dark:border-dark-700">
+          <button type="button" class="btn btn-secondary btn-sm" data-testid="allocate-ipv6"
+            :disabled="nativeIpv6.allocating || !nativeIpv6.status.available" @click.stop="allocateIpv6">
+            {{ t('admin.proxies.nativeIpv6.allocate') }}
+          </button>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.nativeIpv6" :user-id="nativeIpv6.userId" />
+          <p v-if="allocationError || !nativeIpv6.status.available" role="alert" class="w-full break-words text-xs text-red-600 dark:text-red-400">
+            {{ allocationError || nativeIpv6.status.error || t('admin.proxies.nativeIpv6.unavailable') }}
+          </p>
+        </div>
+
         <!-- Options list -->
         <div class="select-options">
           <!-- No Proxy option -->
@@ -71,16 +82,22 @@
             @click="selectOption(null)"
             :class="['select-option', modelValue === null && 'select-option-selected']"
           >
-            <span class="select-option-label">{{ t('admin.accounts.noProxy') }}</span>
+            <span class="select-option-label">{{ defaultLabel }}</span>
             <Icon v-if="modelValue === null" name="check" size="sm" class="text-primary-500" />
+          </div>
+          <div v-if="autoAssignIpv6" data-testid="proxy-direct" @click="selectOption(0)"
+            :class="['select-option', modelValue === 0 && 'select-option-selected']">
+            <span class="select-option-label">{{ t('admin.accounts.directConnection') }}</span>
+            <Icon v-if="modelValue === 0" name="check" size="sm" class="text-primary-500" />
           </div>
 
           <!-- Proxy options -->
           <div
             v-for="proxy in filteredProxies"
             :key="proxy.id"
-            @click="selectOption(proxy.id)"
-            :class="['select-option', modelValue === proxy.id && 'select-option-selected']"
+            :aria-disabled="isAssigned(proxy)"
+            @click="!isAssigned(proxy) && selectOption(proxy.id)"
+            :class="['select-option', modelValue === proxy.id && 'select-option-selected', isAssigned(proxy) && 'select-option-disabled']"
           >
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
@@ -106,14 +123,15 @@
                   </span>
                 </template>
               </div>
-              <div class="truncate text-xs text-gray-500 dark:text-gray-400">
-                {{ proxy.protocol }}://{{ proxy.host }}:{{ proxy.port }}
+              <div class="text-xs text-gray-500 dark:text-gray-400" :class="proxy.protocol === 'ipv6' ? 'break-all' : 'truncate'">
+                {{ formatProxyUrl(proxy) }}
               </div>
             </div>
 
             <!-- Account count: accounts currently bound to this proxy -->
+            <span v-if="isAssigned(proxy)" class="account-count-badge">{{ t('admin.accounts.ipv6Assigned') }}</span>
             <span
-              v-if="proxy.account_count !== undefined"
+              v-else-if="proxy.account_count !== undefined"
               class="account-count-badge"
               :title="t('admin.proxies.selectorAccountCountTitle')"
               data-test="proxy-account-count"
@@ -175,6 +193,11 @@ import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Icon from '@/components/icons/Icon.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import type { AccountNativeIpv6 } from '@/composables/useAccountProxies'
+import { extractApiErrorMessage } from '@/utils/apiError'
+import { formatProxyUrl } from '@/utils/proxyUrl'
 import type { Proxy } from '@/types'
 
 const { t } = useI18n()
@@ -193,6 +216,8 @@ interface Props {
   modelValue: number | null
   proxies: Proxy[]
   disabled?: boolean
+  nativeIpv6?: AccountNativeIpv6
+  autoAssignIpv6?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -213,25 +238,30 @@ const testResults = reactive<Record<number, ProxyTestResult>>({})
 const testingProxyIds = reactive(new Set<number>())
 const batchTesting = ref(false)
 
+const allocationError = ref('')
+const options = computed(() => props.nativeIpv6 ? props.proxies : props.proxies.filter(p => p.protocol !== 'ipv6'))
+const isAssigned = (proxy: Proxy) => proxy.protocol === 'ipv6' &&
+  (proxy.account_count ?? 0) > 0 && proxy.id !== props.nativeIpv6?.currentProxyId
+const defaultLabel = computed(() => t(props.autoAssignIpv6 ? 'admin.accounts.autoAssignIpv6' : 'admin.accounts.noProxy'))
+
 const selectedProxy = computed(() => {
   if (props.modelValue === null) return null
-  return props.proxies.find((p) => p.id === props.modelValue) || null
+  return options.value.find((p) => p.id === props.modelValue) || null
 })
 
 const selectedLabel = computed(() => {
-  if (!selectedProxy.value) {
-    return t('admin.accounts.noProxy')
-  }
+  if (props.autoAssignIpv6 && props.modelValue === 0) return t('admin.accounts.directConnection')
+  if (!selectedProxy.value) return defaultLabel.value
   const proxy = selectedProxy.value
-  return `${proxy.name} (${proxy.protocol}://${proxy.host}:${proxy.port})`
+  return `${proxy.name} (${formatProxyUrl(proxy)})`
 })
 
 const filteredProxies = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   if (!query) {
-    return props.proxies
+    return options.value
   }
-  return props.proxies.filter((proxy) => {
+  return options.value.filter((proxy) => {
     const name = proxy.name.toLowerCase()
     const host = proxy.host.toLowerCase()
     return name.includes(query) || host.includes(query)
@@ -256,9 +286,22 @@ watch(() => props.disabled, (disabled) => {
 })
 
 const selectOption = (value: number | null) => {
+  if (props.nativeIpv6?.allocating) return
+  allocationError.value = ''
   emit('update:modelValue', value)
   isOpen.value = false
   searchQuery.value = ''
+}
+
+async function allocateIpv6() {
+  if (!props.nativeIpv6?.status?.available || props.nativeIpv6.allocating) return
+  allocationError.value = ''
+  try {
+    const id = await props.nativeIpv6.allocate()
+    if (id !== null) selectOption(id)
+  } catch (error) {
+    allocationError.value = extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.allocateFailed'))
+  }
 }
 
 const handleTestProxy = async (proxy: Proxy) => {
@@ -279,12 +322,12 @@ const handleTestProxy = async (proxy: Proxy) => {
 }
 
 const handleBatchTest = async () => {
-  if (batchTesting.value || props.proxies.length === 0) return
+  if (batchTesting.value || options.value.length === 0) return
 
   batchTesting.value = true
 
   // Test all proxies in parallel
-  const testPromises = props.proxies.map(handleTestProxy)
+  const testPromises = options.value.map(handleTestProxy)
 
   await Promise.all(testPromises)
   batchTesting.value = false
@@ -359,11 +402,11 @@ onUnmounted(() => {
 }
 
 .select-search {
-  @apply flex flex-1 items-center gap-2;
+  @apply flex min-w-0 flex-1 items-center gap-2;
 }
 
 .select-search-input {
-  @apply flex-1 bg-transparent text-sm;
+  @apply min-w-0 flex-1 bg-transparent text-sm;
   @apply text-gray-900 dark:text-gray-100;
   @apply placeholder:text-gray-400 dark:placeholder:text-dark-400;
   @apply focus:outline-none;
@@ -391,6 +434,10 @@ onUnmounted(() => {
 .select-option-selected {
   @apply bg-primary-50 dark:bg-primary-900/20;
   @apply text-primary-700 dark:text-primary-300;
+}
+
+.select-option-disabled {
+  @apply cursor-not-allowed opacity-60;
 }
 
 .select-option-label {

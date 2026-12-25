@@ -303,17 +303,49 @@ func (r *subsiteRepository) SetGroup(ctx context.Context, id, user int64, admin 
 		return service.ErrTeamInvalidInput
 	}
 	if admin {
-		res, err := r.db.ExecContext(ctx, `INSERT INTO subsite_groups(subsite_id,group_id,enabled,display_name,purchase_multiplier,sell_multiplier)
- SELECT s.id,g.id,$3,$4,$5,$6 FROM subsites s,groups g WHERE s.id=$1 AND s.status<>'closed' AND g.id=$2
+		res, err := r.db.ExecContext(ctx, `INSERT INTO subsite_groups(subsite_id,group_id,enabled,display_name,purchase_multiplier,sell_multiplier,markup_override)
+ SELECT s.id,g.id,$3,$4,$5,$6,$7 FROM subsites s,groups g WHERE s.id=$1 AND s.status<>'closed' AND g.id=$2
  AND g.deleted_at IS NULL AND g.subscription_type='standard' AND `+subsiteDistributable+`
- ON CONFLICT(subsite_id,group_id) DO UPDATE SET enabled=excluded.enabled,display_name=excluded.display_name,purchase_multiplier=excluded.purchase_multiplier,sell_multiplier=excluded.sell_multiplier,updated_at=now()`, id, g.GroupID, g.Enabled, g.DisplayName, g.PurchaseMultiplier, g.SellMultiplier)
+ ON CONFLICT(subsite_id,group_id) DO UPDATE SET enabled=excluded.enabled,display_name=excluded.display_name,purchase_multiplier=excluded.purchase_multiplier,sell_multiplier=excluded.sell_multiplier,markup_override=excluded.markup_override,updated_at=now()`, id, g.GroupID, g.Enabled, g.DisplayName, g.PurchaseMultiplier, g.SellMultiplier, g.MarkupOverride)
 		return subsiteAffected(res, err)
 	}
-	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,updated_at=now()
+	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,markup_override=$7,updated_at=now()
  FROM subsites s,groups g WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active'
- AND g.id=sg.group_id AND g.deleted_at IS NULL AND `+subsiteDistributable+` AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier)
+ AND g.id=sg.group_id AND g.deleted_at IS NULL AND `+subsiteDistributable+` AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier, g.MarkupOverride)
 	return subsiteAffected(res, err)
 }
+
+func (r *subsiteRepository) SetMarkupRate(ctx context.Context, subsiteID, ownerID int64, rate float64) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE subsites SET markup_rate=$3,updated_at=now()
+		WHERE id=$1 AND owner_user_id=$2 AND status='active'`, subsiteID, ownerID, rate)
+	return subsiteAffected(res, err)
+}
+
+func (r *subsiteRepository) GetUserGroupRate(ctx context.Context, subsiteID, userID, groupID int64) (*float64, error) {
+	var rate float64
+	err := r.db.QueryRowContext(ctx, `SELECT rate_multiplier FROM subsite_user_group_rates
+		WHERE subsite_id=$1 AND user_id=$2 AND group_id=$3`, subsiteID, userID, groupID).Scan(&rate)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &rate, nil
+}
+
+func (r *subsiteRepository) SetUserGroupRate(ctx context.Context, subsiteID, userID, groupID int64, rate *float64) error {
+	if rate == nil {
+		_, err := r.db.ExecContext(ctx, `DELETE FROM subsite_user_group_rates
+			WHERE subsite_id=$1 AND user_id=$2 AND group_id=$3`, subsiteID, userID, groupID)
+		return err
+	}
+	res, err := r.db.ExecContext(ctx, `INSERT INTO subsite_user_group_rates(subsite_id,user_id,group_id,rate_multiplier)
+		SELECT subsite_id,id,$3,$4 FROM users WHERE subsite_id=$1 AND id=$2 AND deleted_at IS NULL
+		ON CONFLICT(subsite_id,user_id,group_id) DO UPDATE SET rate_multiplier=excluded.rate_multiplier`, subsiteID, userID, groupID, *rate)
+	return subsiteAffected(res, err)
+}
+
 func (r *subsiteRepository) Customers(ctx context.Context, id int64, limit, offset int) ([]service.SubsiteCustomer, error) {
 	if limit < 1 || limit > 100 {
 		limit = 50

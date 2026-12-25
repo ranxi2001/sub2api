@@ -121,11 +121,19 @@ type Config struct {
 	ImageStorage            ImageStorageConfig            `mapstructure:"image_storage"`
 	Plugins                 PluginConfig                  `mapstructure:"plugins"`
 	SupportTicket           SupportTicketStorageConfig    `mapstructure:"support_ticket"`
+	NativeIPv6              NativeIPv6Config              `mapstructure:"native_ipv6"`
 
 	ImageTaskResultTTLSeconds int `mapstructure:"image_task_result_ttl_seconds"`
 
 	// Enforce only API-key spending windows in simple mode.
 	SimpleModeKeyRateLimitEnabled bool `mapstructure:"simple_mode_key_rate_limit_enabled" yaml:"simple_mode_key_rate_limit_enabled"`
+}
+
+// NativeIPv6Config lets accounts leave through individual addresses of an IPv6
+// network routed to this host. Both fields empty keeps the feature off.
+type NativeIPv6Config struct {
+	Prefix    string `mapstructure:"prefix"`
+	Interface string `mapstructure:"interface"`
 }
 
 // SimpleModeConfig controls optional behavior in simple mode.
@@ -2876,6 +2884,10 @@ func setDefaults() {
 
 	// Async image task result retention.
 	viper.SetDefault("image_task_result_ttl_seconds", 86400)
+
+	// Native IPv6 egress. Empty defaults keep NATIVE_IPV6_* reachable by AutomaticEnv.
+	viper.SetDefault("native_ipv6.prefix", "")
+	viper.SetDefault("native_ipv6.interface", "")
 
 	// Image storage (async image task result offload to S3-compatible object storage)
 	viper.SetDefault("image_storage.enabled", false)
