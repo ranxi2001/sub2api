@@ -394,8 +394,6 @@ func (s *BalanceNotifyService) sendBalanceLowEmails(parent context.Context, reci
 	reminderKey := balanceLowReminderKey(deductionKey)
 	sourceID := strconv.FormatInt(userID, 10)
 	delivery := &NotificationEmailService{settingRepo: s.settingRepo}
-	subject := fmt.Sprintf("[%s] 余额不足提醒 / Balance Low Alert", sanitizeEmailHeader(siteName))
-	body := s.buildBalanceLowEmailBody(html.EscapeString(displayName), balance, threshold, html.EscapeString(siteName), rechargeURL)
 	for _, to := range recipients {
 		if parent.Err() != nil {
 			return
@@ -430,6 +428,19 @@ func (s *BalanceNotifyService) sendBalanceLowEmails(parent context.Context, reci
 			if err != nil || unsubscribed {
 				return
 			}
+			name, link := siteName, rechargeURL
+			if mailer, ok := s.emailService.(*EmailService); ok {
+				ctx, err = mailer.emailContext(ctx, userID)
+				if err != nil {
+					slog.Warn("balance notification site unavailable", "user_id", userID)
+					return
+				}
+				if site, ok := SubsiteTenantFromContext(ctx); ok {
+					name, link = site.SiteName, "https://"+site.MatchedDomain+"/purchase"
+				}
+			}
+			subject := fmt.Sprintf("[%s] 余额不足提醒 / Balance Low Alert", sanitizeEmailHeader(name))
+			body := s.buildBalanceLowEmailBody(html.EscapeString(displayName), balance, threshold, html.EscapeString(name), link)
 			if err := s.emailService.SendEmail(ctx, to, subject, body); err != nil {
 				slog.Warn("balance notification fallback failed; eligible for later retry", "user_id", userID)
 				return
