@@ -42,7 +42,11 @@ type failoverAffinityRouter struct {
 
 func (r failoverAffinityRouter) RouteGroupBindings() RouteGroupBindingCache { return r.bindings }
 func affinityGroups(s *APIKeyService) map[int64]*Group {
-	return s.groupRepo.(multiGroupRepoStub).groups
+	repo, ok := s.groupRepo.(multiGroupRepoStub)
+	if !ok {
+		panic("groupRepo is not a multiGroupRepoStub")
+	}
+	return repo.groups
 }
 func failoverAffinityFixture() (*APIKeyService, *APIKey, *failoverAffinityBindings, failoverAffinityRouter) {
 	s, k, b, _ := routeFixture()

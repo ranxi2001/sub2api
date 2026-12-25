@@ -23,7 +23,7 @@ func canOpenAIGroupForwardFailover(c *gin.Context, result *service.OpenAIForward
 	var recovery *service.OpenAIAgentRecoveryError
 	var blocked *service.OpenAIFastBlockedError
 	var failover *service.UpstreamFailoverError
-	return !errors.As(err, &recovery) && !errors.As(err, &blocked) && !(errors.As(err, &failover) && failover.SameAccountRetryOnly())
+	return !errors.As(err, &recovery) && !errors.As(err, &blocked) && (!errors.As(err, &failover) || !failover.SameAccountRetryOnly())
 }
 
 // Hold only bounded terminal errors produced inside Forward, until its result

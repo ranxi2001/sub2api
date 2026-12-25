@@ -158,7 +158,11 @@ func (w *groupFailoverWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 func (w *groupFailoverWriter) CloseNotify() <-chan bool {
-	if notifier, ok := w.ResponseWriter.(http.CloseNotifier); ok {
+	// SA1019: this wrapper must forward the wrapped writer's CloseNotifier
+	// surface like the other response-writer wrappers in this codebase
+	// (opsCaptureWriter, openAICompactKeepaliveWriter); it holds no *http.Request,
+	// so Request.Context() is not reachable from here.
+	if notifier, ok := w.ResponseWriter.(http.CloseNotifier); ok { //nolint:staticcheck // SA1019: interface forwarding, see comment above.
 		return notifier.CloseNotify()
 	}
 	return nil
