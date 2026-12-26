@@ -289,7 +289,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	openAIGatewayHandler := handler.ProvideOpenAIGatewayHandler(openAIGatewayService, pluginManager, concurrencyService, billingCacheService, apiKeyService, usageRecordWorkerPool, errorPassthroughService, contentModerationService, opsService, grokQuotaService, configConfig, coordinator, compositeRouteResolver, videoTaskRepository)
 	videoTaskHandler := handler.ProvideVideoTaskHandler(videoTaskRepository, apiKeyService, subscriptionService, configConfig, openAIGatewayHandler)
 	redeemHandler := handler.NewRedeemHandler(redeemService)
-	catfkService := service.NewCatfkService(settingService, redeemService)
+	catfkService := service.ProvideCatfkService(settingService, redeemService, proxyRepository)
 	catfkHandler := handler.NewCatfkHandler(catfkService)
 	subscriptionHandler := handler.NewSubscriptionHandler(subscriptionService)
 	announcementRepository := repository.NewAnnouncementRepository(client)

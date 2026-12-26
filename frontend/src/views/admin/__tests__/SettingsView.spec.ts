@@ -172,6 +172,7 @@ vi.mock("@/api", () => ({
     },
     proxies: {
       list: listProxies,
+      getAll: async () => (await listProxies())?.items ?? [],
     },
     payment: {
       getProviders,
@@ -2094,6 +2095,66 @@ describe("admin SettingsView payment visible method controls", () => {
         label_en: "Recharge Center",
       }),
     ]);
+    wrapper.unmount();
+  });
+
+  it.each(["tab", "card"])("dismisses both Liandong badges from the %s across remounts", async (entry) => {
+    const current = NEW_FEATURE_NOTICES.liandongDirectPayment;
+    const old = NEW_FEATURE_NOTICES.catfkRecharge;
+    const badges = (view: ReturnType<typeof mountView>, id: string) => view.findAllComponents(NewFeatureBadge)
+      .filter(b => b.props("noticeId") === id)
+      .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'));
+    const wrapper = mountView();
+    await flushPromises();
+    await openPaymentTab(wrapper);
+    const visible = badges(wrapper, current);
+    expect(visible).toHaveLength(2);
+    const tab = visible.find(b => b.classes().includes("settings-tab-badge"));
+    const card = wrapper.get('#ld-title + [data-testid="new-feature-badge"]');
+    expect(visible.map(b => b.element)).toContain(card.element);
+    await (entry === "tab" ? tab! : card).trigger("click");
+    expect(badges(wrapper, current)).toHaveLength(0);
+    expect(badges(wrapper, old)).toHaveLength(2);
+    wrapper.unmount();
+
+    const reloaded = mountView();
+    await flushPromises();
+    await openPaymentTab(reloaded);
+    expect(badges(reloaded, current)).toHaveLength(0);
+    expect(badges(reloaded, old)).toHaveLength(2);
+    reloaded.unmount();
+    const later = mount(NewFeatureBadge, {
+      props: { noticeId: "fixture-future-liandong", userId: 41 },
+      global: { plugins: [createPinia()] },
+    });
+    expect(later.find('[data-testid="new-feature-badge"]').exists()).toBe(true);
+    later.unmount();
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("loads Liandong settings and clears transient credentials after saving", async () => {
+    const saved = {
+      ...baseSettingsResponse, liandong_enabled: true, liandong_proxy_id: 7,
+      liandong_merchant_cookie_configured: true, liandong_goods_map: [{ goods_key: "card", face: 20 }],
+    };
+    getSettings.mockResolvedValue(saved);
+    updateSettings.mockResolvedValueOnce({
+      ...saved, liandong_merchant_token_configured: true, liandong_merchant_cookie_configured: false,
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openPaymentTab(wrapper);
+    await wrapper.get("#liandong_merchant_token").setValue("temporary");
+    const cookie = wrapper.get("#liandong_merchant_cookie");
+    (cookie.element.nextElementSibling as HTMLButtonElement).click();
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      liandong_enabled: true, liandong_proxy_id: 7, liandong_goods_map: saved.liandong_goods_map,
+      liandong_merchant_token: "temporary", liandong_clear_merchant_cookie: true,
+    }));
+    expect((wrapper.get("#liandong_merchant_token").element as HTMLInputElement).value).toBe("");
+    expect(wrapper.get("#liandong_merchant_cookie").attributes("disabled")).toBeUndefined();
     wrapper.unmount();
   });
 

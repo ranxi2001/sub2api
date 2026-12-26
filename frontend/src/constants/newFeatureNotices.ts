@@ -224,5 +224,6 @@ export const NEW_FEATURE_NOTICES = {
   globalPriceCatalog: 'global-model-price-catalog-v1',
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
+  liandongDirectPayment: 'liandong-direct-payment-20261227',
   affiliateRefundReversal: 'affiliate-refund-reversal-v1',
 } as const

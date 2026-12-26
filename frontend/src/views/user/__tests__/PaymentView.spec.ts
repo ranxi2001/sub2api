@@ -3,6 +3,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
+import RechargeCouponPicker from '@/components/payment/RechargeCouponPicker.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import StripeSubtypeSelector from '@/components/payment/StripeSubtypeSelector.vue'
@@ -27,6 +28,8 @@ const activeSubscriptionsState = vi.hoisted(() => ({ value: [] as Array<Record<s
 const showError = vi.hoisted(() => vi.fn())
 const showInfo = vi.hoisted(() => vi.fn())
 const showWarning = vi.hoisted(() => vi.fn())
+const liandongProducts = vi.hoisted(() => vi.fn())
+const liandongOrder = vi.hoisted(() => vi.fn())
 const getCheckoutInfo = vi.hoisted(() => vi.fn())
 const bridgeInvoke = vi.hoisted(() => vi.fn())
 const translate = vi.hoisted(() => vi.fn((key: string) => key))
@@ -103,6 +106,9 @@ vi.mock('@/stores', async () => {
 vi.mock('@/api/payment', () => ({
   paymentAPI: {
     getCheckoutInfo,
+    liandongProducts,
+    liandongOrder,
+    liandongReadiness: async () => ({ data: { status: 'ready' } }),
   },
 }))
 
@@ -970,6 +976,63 @@ describe('PaymentView subscription feature flag', () => {
   })
 })
 
+
+describe('PaymentView Liandong', () => {
+  async function mountShop(faces: number[], feeRate = 0) {
+    vi.useRealTimers()
+    routeState.query = {}
+    window.localStorage.clear()
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: {}, balance_recharge_multiplier: 2 }))
+    liandongProducts.mockResolvedValueOnce({ data: {
+      channel: 'WeixinNative', faces, display_name: 'WeChat Shop', prices: { 20: 1850 }, fee_rate: feeRate,
+    } })
+    const wrapper = shallowMount(PaymentView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, LiandongNative: false, Teleport: true,
+    } } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('hides the channel when the catalog has no faces', async () => {
+    const wrapper = await mountShop([])
+    expect(wrapper.findComponent(PaymentMethodSelector).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ld-native"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('excludes coupons when the customer pays the channel fee', async () => {
+    const wrapper = await mountShop([20], 2)
+    expect(wrapper.findComponent(RechargeCouponPicker).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('supports a standalone channel and requires a face before quoting in yuan', async () => {
+    const wrapper = await mountShop([20])
+    expect(wrapper.getComponent(PaymentMethodSelector).props('methods')).toContainEqual(
+      expect.objectContaining({ type: 'liandong', display_name: 'WeChat Shop' }),
+    )
+    const input = wrapper.getComponent(AmountInput)
+    expect(input.props('fixedOnly')).toBe(true)
+    expect(input.props('amounts')).toEqual([20])
+    const order = wrapper.get('[data-testid="ld-order"]')
+    expect(order.attributes('disabled')).toBeDefined()
+    expect(liandongOrder).not.toHaveBeenCalled()
+    input.vm.$emit('update:modelValue', 20)
+    await flushPromises()
+    expect(order.attributes('disabled')).toBeUndefined()
+    expect(order.text()).toContain('¥18.50')
+    const picker = wrapper.getComponent(RechargeCouponPicker)
+    expect(picker.props('amount')).toBe(10)
+    expect(picker.props('method')).toBe('liandong')
+    picker.vm.$emit('change', 7, null, true)
+    await flushPromises()
+    expect(order.attributes('disabled')).toBeDefined()
+    picker.vm.$emit('change', 7, { pay_amount: 9 }, false)
+    await flushPromises()
+    expect(order.text()).toContain('¥9.00')
+    wrapper.unmount()
+  })
+})
 
 describe('PaymentView provider and method fees', () => {
   const baseMethod = checkoutInfoFixture().data.methods.wxpay

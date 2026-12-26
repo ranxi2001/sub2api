@@ -321,6 +321,26 @@ export default {
 
   // Payment System
   payment: {
+    liandong: {
+      name: '链动微信支付',
+      checking: '正在检查微信支付通道…',
+      disabled: '微信支付通道已关闭。',
+      unconfigured: '微信支付通道尚未配置完成。',
+      proxy_error: '支付通道代理连接失败，请稍后重试。',
+      auth_expired: '商户登录已过期，请联系管理员。',
+      challenge: '商户需要完成验证，请稍后重试。',
+      offline: '微信支付通道暂不可用。',
+      failed: '暂时无法检查通道状态，请稍后重试。',
+      choose: '请先选择充值面额。',
+      scan: '请使用微信扫码支付，付款后请等待到账。',
+      paid: '已付款，正在兑换，请勿重复支付。',
+      redeemed: '已到账 ${amount}。',
+      closed: '订单已关闭。',
+      checkFailed: '暂时无法确认订单状态，请刷新查询，切勿重复付款。',
+      orderFailed: '订单尚未确认，请核对订单记录，避免重复付款。',
+      cancel: '取消订单',
+      again: '继续充值',
+    },
     uidTransferHelp: {
       open: '查看{method}充值说明',
       prepare: '在对应交易所 App 注册或登录，按平台要求完成账户验证，并确保有足够的可用 USDT。',

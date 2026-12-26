@@ -280,6 +280,15 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		TablePageSizeOptions:                                   settings.TablePageSizeOptions,
 		CatfkEnabled:                                           settings.CatfkEnabled,
 		CatfkShopURL:                                           settings.CatfkShopURL,
+		LiandongEnabled:                                        settings.LiandongEnabled,
+		LiandongDisplayName:                                    settings.LiandongDisplayName,
+		LiandongShopURL:                                        settings.LiandongShopURL,
+		LiandongMerchantTokenConfigured:                        settings.LiandongMerchantTokenConfigured,
+		LiandongMerchantCookieConfigured:                       settings.LiandongMerchantCookieConfigured,
+		LiandongProxyID:                                        settings.LiandongProxyID,
+		LiandongProxyURL:                                       service.MaskProxyURL(settings.LiandongProxyURL),
+		LiandongGoodsMap:                                       parseLiandongGoodsMapForDTO(settings.LiandongGoodsMap),
+		LiandongSyncPricing:                                    settings.LiandongSyncPricing,
 		CustomMenuItems:                                        dto.ParseCustomMenuItems(settings.CustomMenuItems),
 		CustomEndpoints:                                        dto.ParseCustomEndpoints(settings.CustomEndpoints),
 		DefaultConcurrency:                                     settings.DefaultConcurrency,
@@ -627,4 +636,12 @@ func systemSettingsResponseData(settings dto.SystemSettings, authSourceDefaults 
 	data["force_email_on_third_party_signup"] = authSourceDefaults.ForceEmailOnThirdPartySignup
 
 	return data
+}
+
+func parseLiandongGoodsMapForDTO(raw string) []service.LiandongGoodsMapping {
+	items, err := service.ParseLiandongGoodsMap(raw)
+	if err != nil || items == nil {
+		return []service.LiandongGoodsMapping{}
+	}
+	return items
 }

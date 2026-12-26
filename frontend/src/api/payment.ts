@@ -39,7 +39,37 @@ export interface CryptoCheckout {
   transaction_hash?: string
 }
 
+export interface LiandongCatalog {
+  channel: 'WeixinNative'
+  display_name: string
+  faces: number[]
+  /** Total prices in fen, keyed by face value. */
+  prices?: Record<string, number>
+  fee_rate: number
+}
+
+export type LiandongReadiness = 'ready' | 'disabled' | 'unconfigured' | 'proxy_error' | 'auth_expired' | 'challenge' | 'offline' | 'failed'
+
+export interface LiandongOrderResult {
+  trade_no: string
+  total_amount: number
+  qrcode: string
+}
+
+export interface LiandongCheckResult {
+  status: 'pending' | 'paid' | 'redeemed' | 'closed'
+  amount: number
+  native_qr?: string
+}
+
 export const paymentAPI = {
+  liandongProducts: () => apiClient.get<LiandongCatalog>('/liandong/products'),
+  liandongReadiness: () => apiClient.post<{ status: LiandongReadiness }>('/liandong/readiness', {}),
+  liandongOrder: (face: number, expectedTotal: number, couponId = 0) =>
+    apiClient.post<LiandongOrderResult>('/liandong/order', { face, coupon_id: couponId, expected_total: expectedTotal }),
+  liandongCheck: (trade: string) => apiClient.post<LiandongCheckResult>('/liandong/check', { trade_no: trade }),
+  liandongCancel: (trade: string) => apiClient.post<LiandongCheckResult>('/liandong/cancel', { trade_no: trade }),
+
   claimBinanceOrder(id: number, binanceOrderId: string) {
     return apiClient.post<PaymentOrder>(`/payment/orders/${id}/binance-claim`, { binance_order_id: binanceOrderId })
   },

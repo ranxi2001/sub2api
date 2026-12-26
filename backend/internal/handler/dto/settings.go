@@ -185,8 +185,17 @@ type SystemSettings struct {
 	PurchaseSubscriptionURL     string           `json:"purchase_subscription_url"`
 	TableDefaultPageSize        int              `json:"table_default_page_size"`
 	TablePageSizeOptions        []int            `json:"table_page_size_options"`
-	CatfkEnabled                bool             `json:"catfk_enabled"`
-	CatfkShopURL                string           `json:"catfk_shop_url"`
+	CatfkEnabled                     bool                           `json:"catfk_enabled"`
+	CatfkShopURL                     string                         `json:"catfk_shop_url"`
+	LiandongEnabled                  bool                           `json:"liandong_enabled"`
+	LiandongDisplayName              string                         `json:"liandong_display_name"`
+	LiandongShopURL                  string                         `json:"liandong_shop_url"`
+	LiandongMerchantTokenConfigured  bool                           `json:"liandong_merchant_token_configured"`
+	LiandongMerchantCookieConfigured bool                           `json:"liandong_merchant_cookie_configured"`
+	LiandongProxyID                  int64                          `json:"liandong_proxy_id"`
+	LiandongProxyURL                 string                         `json:"liandong_proxy_url"`
+	LiandongGoodsMap                 []service.LiandongGoodsMapping `json:"liandong_goods_map"`
+	LiandongSyncPricing              bool                           `json:"liandong_sync_pricing"`
 	CustomMenuItems             []CustomMenuItem `json:"custom_menu_items"`
 	CustomEndpoints             []CustomEndpoint `json:"custom_endpoints"`
 

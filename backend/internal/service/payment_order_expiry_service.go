@@ -145,5 +145,10 @@ func (s *PaymentOrderExpiryService) runOnce() {
 		if err := s.catfk.reconcile(ctx); err != nil {
 			slog.Warn("[PaymentOrderExpiry] failed to reconcile Catfk orders", "error", err)
 		}
+		ldCtx, ldStop := context.WithTimeout(context.Background(), 25*time.Second)
+		defer ldStop()
+		if err := s.catfk.reconcileLiandong(ldCtx); err != nil {
+			slog.Warn("[PaymentOrderExpiry] failed to reconcile Liandong orders", "error", err)
+		}
 	}
 }
