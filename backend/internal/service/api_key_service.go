@@ -1353,7 +1353,7 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
-	_, siteGroups, err := s.subsiteGroupsForUser(ctx, user)
+	site, siteGroups, err := s.subsiteGroupsForUser(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -1394,6 +1394,18 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 		}
 	}
 
+	// Apply the subsite's public price and alias only to the groups the user can bind.
+	if site != nil {
+		for i := range availableGroups {
+			group := &availableGroups[i]
+			offer := siteGroups[group.ID]
+			group.Name, group.I18n = offer.displayName(group.Name, group.I18n)
+			_, group.RateMultiplier, _, err = ResolveSubsiteRates(ctx, site, offer, 0, nil)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	return availableGroups, nil
 }
 

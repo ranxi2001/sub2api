@@ -66,7 +66,8 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	serviceUserPlatformQuotaRepository := repository.NewUserPlatformQuotaServiceAdapter(userPlatformQuotaRepository)
 	settingRepository := repository.NewSettingRepository(client)
 	emailCache := repository.NewEmailCache(redisClient)
-	emailService := service.ProvideEmailService(settingRepository, emailCache, secretEncryptor)
+	subsiteRepository := repository.NewSubsiteRepository(db)
+	emailService := service.ProvideEmailService(settingRepository, emailCache, secretEncryptor, subsiteRepository)
 	schedulerCache := repository.ProvideSchedulerCache(redisClient, configConfig)
 	accountRepository := repository.NewAccountRepository(client, db, schedulerCache)
 	notificationEmailService := service.NewNotificationEmailService(settingRepository, emailService)
@@ -95,7 +96,6 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	settingService := service.ProvideSettingService(scopedAdminKeyRepository, settingRepository, groupRepository, proxyRepository, configConfig)
 	emailQueueService := service.ProvideEmailQueueService(emailService)
 	teamService := service.ProvideTeamService(teamRepository, billingCacheService, settingService, emailQueueService)
-	subsiteRepository := repository.NewSubsiteRepository(db)
 	subsiteService := service.NewSubsiteService(subsiteRepository, settingService)
 	apiKeyService, err := service.ProvideAPIKeyServiceWithGroupProtection(apiKeyRepository, userRepository, groupRepository, userSubscriptionRepository, userGroupRateRepository, apiKeyCache, configConfig, billingCacheService, concurrencyService, regionalAuthAuthority, autoCreditRepository, groupAntiDistillationService, settingRepository, accountAntiDistillationService, teamService, subsiteService, db)
 	if err != nil {

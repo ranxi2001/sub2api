@@ -22,7 +22,7 @@ const config = {
 }
 const group = {
   group_id: 15, group_name: 'Channel One', floor: 1.2, effective_sell_multiplier: 1.56,
-  markup_override: null, sell_multiplier: null, source: 'global'
+  markup_override: null, sell_multiplier: null, source: 'markup_rate'
 }
 let data: Record<string, unknown>
 
@@ -159,6 +159,20 @@ describe('Subsite channel pricing', () => {
     const wrapper = await render(SubsitePricingView)
     expect(wrapper.text()).toContain(companySites.openFirst)
     expect(client.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the alias and the server price without reapplying the global markup', async () => {
+    data['/my-sites/7/groups'] = [{
+      ...group, display_name: 'Local channel', floor: 0.1, effective_sell_multiplier: 0.125,
+      markup_override: 0.25, source: 'markup_override'
+    }]
+    const wrapper = await render(SubsitePricingView)
+    const row = wrapper.get('tbody tr')
+    expect(row.text()).toContain('Local channel')
+    expect(row.text()).toContain('0.1×')
+    expect(row.text()).toContain('0.125×')
+    expect(row.text()).toContain('Override · 25%')
+    expect(client.put).not.toHaveBeenCalled()
   })
 
   it('uses server prices, converts percentages, supports a zero override and deletes it to inherit', async () => {

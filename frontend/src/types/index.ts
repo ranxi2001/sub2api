@@ -411,6 +411,7 @@ export interface AnnouncementConditionGroup {
 }
 
 export interface AnnouncementTargeting {
+  include_subsites?: boolean
   any_of?: AnnouncementConditionGroup[]
 }
 

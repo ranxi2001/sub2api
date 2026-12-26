@@ -36,6 +36,7 @@ describe('NewFeatureBadge', () => {
     ['Codex video audio', NEW_FEATURE_NOTICES.codexVideoReadAudio],
     ['company teams and white label subsites', NEW_FEATURE_NOTICES.companyCollaboration],
     ['subsite owner console', NEW_FEATURE_NOTICES.subsiteConsole],
+    ['Announcement subsite audience', NEW_FEATURE_NOTICES.announcementSubsites],
     ["Ollama Cloud", NEW_FEATURE_NOTICES.ollamaCloudPlatform],
     ["Composite account pool", NEW_FEATURE_NOTICES.compositeAccountPool],
     ["Codex compression", NEW_FEATURE_NOTICES.codexRequestCompression],
