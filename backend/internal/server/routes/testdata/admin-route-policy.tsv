@@ -897,6 +897,8 @@ GET	/api/v1/admin/subsites/:id/groups	read	admin	none	false	true	-
 PUT	/api/v1/admin/subsites/:id/groups	write	admin	route	false	true	-
 POST	/api/v1/admin/subsites/:id/settle	write	admin	route	false	true	-
 GET	/api/v1/admin/suppliers	read	admin	none	false	true	-
+GET	/api/v1/admin/supplier-invite	read	admin	none	false	true	-
+POST	/api/v1/admin/supplier-invite/regenerate	write	admin	route	false	true	-
 GET	/api/v1/admin/suppliers/:id	read	admin	none	false	true	-
 PUT	/api/v1/admin/suppliers/:id	write	admin	route	false	true	-
 DELETE	/api/v1/admin/suppliers/:id	write	admin	route	false	true	-

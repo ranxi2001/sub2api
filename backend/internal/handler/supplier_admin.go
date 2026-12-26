@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"net/url"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/ent"
@@ -19,7 +20,17 @@ type supplierProfile struct {
 	Status   *string `json:"status" binding:"omitempty,oneof=active disabled"`
 }
 
-const supplierFields = `s.id,s.name,s.contact_name,s.contact_info,s.settlement_note,s.status,s.mature_provider_id,s.created_at`
+const supplierFields = `s.id,s.name,s.contact_name,s.contact_info,s.settlement_note,s.status,s.mature_provider_id,s.created_at,s.source,s.default_settlement_rate`
+
+func (h *SupplierHandler) AdminInvite(c *gin.Context) {
+	token, err := h.settings.SupplierInviteToken(c.Request.Context(), c.Request.Method == "POST")
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(200, gin.H{"token": token, "register_path": "/register?supplier_invite=" + url.QueryEscape(token)})
+}
 
 func (h *SupplierHandler) AdminList(c *gin.Context) {
 	h.list(c, `SELECT `+supplierFields+` FROM suppliers s WHERE s.deleted_at IS NULL ORDER BY s.id DESC`)

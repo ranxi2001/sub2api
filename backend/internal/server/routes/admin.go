@@ -47,6 +47,8 @@ func RegisterAdminRoutes(
 	admin.Use(h.Admin.Account.InitialOAuthProxyGuard)
 	if h.Supplier != nil {
 		admin.GET("/suppliers", h.Supplier.AdminList)
+		admin.GET("/supplier-invite", h.Supplier.AdminInvite)
+		admin.POST("/supplier-invite/regenerate", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminInvite)
 		admin.POST("/suppliers", h.Supplier.AdminCreate)
 		admin.GET("/suppliers/:id", h.Supplier.AdminGet)
 		admin.PUT("/suppliers/:id", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminUpdate)

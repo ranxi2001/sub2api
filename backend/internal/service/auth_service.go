@@ -174,6 +174,10 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (str
 
 // RegisterWithVerification 用户注册（支持邮件验证、优惠码、邀请码和邀请返利码），返回token和用户。
 func (s *AuthService) RegisterWithVerification(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode string) (string, *User, error) {
+	return s.RegisterWithSupplierInvite(ctx, email, password, verifyCode, promoCode, invitationCode, affiliateCode, "")
+}
+
+func (s *AuthService) RegisterWithSupplierInvite(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode, supplierToken string) (string, *User, error) {
 	// 检查是否开放注册（默认关闭：settingService 未配置时不允许注册）
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		return "", nil, ErrRegDisabled
@@ -261,7 +265,11 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		Status:       StatusActive,
 	}
 
-	if err := s.createUserAndClaimInvitation(ctx, user, invitationRedeemCode); err != nil {
+	grantSupplier, err := s.settingService.matchesSupplierInvite(ctx, supplierToken)
+	if err != nil || grantSupplier && s.entClient == nil {
+		return "", nil, ErrServiceUnavailable
+	}
+	if err := s.createUserAndClaimInvitation(ctx, user, invitationRedeemCode, grantSupplier); err != nil {
 		// 优先检查邮箱冲突错误（竞态条件下可能发生）
 		switch {
 		case errors.Is(err, ErrEmailAliasNotAllowed):
@@ -1372,10 +1380,15 @@ func (s *AuthService) createUserWithRegistrationEmailGuard(ctx context.Context, 
 //
 // 无邀请码时保持原单次创建路径（不开事务）；entClient 缺失的异常配置下退化为顺序执行，
 // 并发正确性仍由 Use 的条件更新兜底（可能产生孤儿用户，但不会放行第二个注册）。
-func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *User, invitation *RedeemCode) error {
+func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *User, invitation *RedeemCode, grantSupplier bool) error {
 	commitUser := func(execCtx context.Context) error {
 		if err := s.createUserWithRegistrationEmailGuard(execCtx, user); err != nil {
 			return err
+		}
+		if grantSupplier {
+			if err := setSupplierIdentity(execCtx, dbent.TxFromContext(execCtx).Client(), user, true, "invite"); err != nil {
+				return err
+			}
 		}
 		if invitation == nil {
 			return nil
@@ -1393,7 +1406,7 @@ func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *Us
 		return nil
 	}
 
-	if invitation == nil {
+	if invitation == nil && !grantSupplier {
 		return commitUser(ctx)
 	}
 	if s.entClient == nil {

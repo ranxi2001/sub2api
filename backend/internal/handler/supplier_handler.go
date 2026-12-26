@@ -17,6 +17,7 @@ import (
 type SupplierHandler struct {
 	db          *sql.DB
 	client      *ent.Client
+	settings    *service.SettingService
 	admin       service.AdminService
 	accounts    service.AccountRepository
 	probe       *service.AccountTestService
