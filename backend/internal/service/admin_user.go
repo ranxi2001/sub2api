@@ -383,7 +383,7 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 		}
 	}
 
-	if err := s.userRepo.Update(ctx, user, fields); err != nil {
+	if err := s.updateUserWithSupplier(ctx, user, fields, input.Supplier); err != nil {
 		return nil, err
 	}
 	concurrencyDiff := user.Concurrency - oldConcurrency

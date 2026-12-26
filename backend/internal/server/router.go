@@ -171,6 +171,7 @@ func registerRoutes(
 		supplier.GET("/overview", h.Supplier.Overview)
 		supplier.POST("/accounts", h.Supplier.Import)
 		supplier.PUT("/accounts/:id", h.Supplier.Update)
+		supplier.DELETE("/accounts/:id", h.Supplier.Delete)
 		supplier.GET("/billing", h.Supplier.Billing)
 		supplier.GET("/rate-changes", h.Supplier.Rates)
 		supplier.GET("/accounts", h.Supplier.Accounts)
