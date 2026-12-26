@@ -69,6 +69,13 @@ func (repo fallbackSettingsRepo) GetMultiple(context.Context, []string) (map[str
 	return repo.values, nil
 }
 
+func (repo fallbackSettingsRepo) GetValue(_ context.Context, key string) (string, error) {
+	if value, ok := repo.values[key]; ok {
+		return value, nil
+	}
+	return "", ErrSettingNotFound
+}
+
 func TestReasoningEffortFallbackForward(t *testing.T) {
 	for _, test := range []struct{ name, input, message, want string }{
 		{"omitted", "", effortChoiceMessage, "medium"},

@@ -53,7 +53,7 @@ var (
 	effortListStart  = regexp.MustCompile(`\b(?:(?:supported|allowed|accepted|valid) (?:reasoning[ _.\-]+effort )?(?:values?|levels?|options?|efforts?)|(?:must be |should be )?one of|only supports|choose from|instead use)\b`)
 	effortChoice     = regexp.MustCompile(`\b(?:choose|select|specify|provide) (?:a |an |the |valid )*` + effortFieldPattern + `|` + effortFieldPattern + ` must be\b`)
 	effortOtherError = regexp.MustCompile(`context[_ ](?:length|window|limit)|too many tokens|authenticat|unauthorized|permission|api[_ ]key|access denied|forbidden|quota|rate[_ ]limit|invalid[_ ]token`)
-	effortQuotes = strings.NewReplacer("'", "", "\"", "", "`", " ")
+	effortQuotes     = strings.NewReplacer("'", "", "\"", "", "`", " ")
 )
 
 func ClassifyReasoningEffortRejection(status int, body []byte) ([]string, bool) {
