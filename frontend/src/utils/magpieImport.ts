@@ -1,4 +1,4 @@
-import type { ApiKey } from '@/types'
+import type { ApiKey, Group } from '@/types'
 import { resolveSiteProviderName } from '@/utils/codexQuickConfig'
 
 type ImportKey = Pick<ApiKey, 'id' | 'name' | 'key' | 'group_id' | 'group_ids' | 'group'>
@@ -6,15 +6,9 @@ type Endpoint = 'chat' | 'responses' | 'anthropic' | 'gemini'
 type Endpoints = Partial<Record<Endpoint, string>>
 type ImportResult =
   | { url: string }
-  | { error: 'unsupportedGroup' | 'invalidBase' | 'invalidKey' }
+  | { error: 'unsupportedGroup' | 'incompatibleGroups' | 'invalidBase' | 'invalidKey' }
 
-function resolveEndpoints(row: ImportKey, root: string): Endpoints | undefined {
-  const group = row.group
-  // Multi-group and composite routing can choose a different platform per model.
-  if (!group || row.group_id == null || (row.group_ids?.length ?? 0) > 1 || group.claude_code_only) {
-    return
-  }
-
+function groupEndpoints(group: Group, root: string, allAntigravity: boolean): Endpoints | undefined {
   const v1 = `${root}/v1`
   const openai = { chat: v1, responses: v1 }
   switch (group.platform) {
@@ -25,7 +19,7 @@ function resolveEndpoints(row: ImportKey, root: string): Endpoints | undefined {
     case 'gemini':
       return { gemini: `${root}/v1beta` }
     case 'antigravity': {
-      const dedicated = root.endsWith('/antigravity') ? root : `${root}/antigravity`
+      const dedicated = !allAntigravity || root.endsWith('/antigravity') ? root : `${root}/antigravity`
       return { anthropic: dedicated, gemini: `${dedicated}/v1beta` }
     }
     // These platforms serve Messages without the OpenAI group dispatch switch.
@@ -44,6 +38,33 @@ function resolveEndpoints(row: ImportKey, root: string): Endpoints | undefined {
     case 'hunyuan':
       return { ...openai, anthropic: root }
   }
+}
+
+function resolveEndpoints(row: ImportKey, root: string, groups: readonly Group[] = []) {
+  if (!row.group || row.group_id == null || row.group.id !== row.group_id) return
+  const ids = row.group_ids?.length ? row.group_ids : [row.group_id]
+  if (ids[0] !== row.group_id || ids.length > 20 || new Set(ids).size !== ids.length) return
+
+  const bound: Group[] = []
+  for (const id of ids) {
+    if (!Number.isSafeInteger(id) || id <= 0) return
+    const group = groups.find(g => g.id === id) ?? (id === row.group.id ? row.group : undefined)
+    if (!group || group.claude_code_only) return
+    bound.push(group)
+  }
+
+  const allAntigravity = bound.every(g => g.platform === 'antigravity')
+  const endpoints: Endpoints = {}
+  for (const group of bound) {
+    const next = groupEndpoints(group, root, allAntigravity)
+    if (!next) return
+    for (const protocol of Object.keys(next) as Endpoint[]) {
+      if (endpoints[protocol] && endpoints[protocol] !== next[protocol]) return 'incompatibleGroups'
+      endpoints[protocol] = next[protocol]
+    }
+  }
+  if (!allAntigravity && root.endsWith('/antigravity')) return 'incompatibleGroups'
+  return { endpoints, allOpenAI: bound.every(g => g.platform === 'openai') }
 }
 
 // Match the desktop importer's HTTP exception for loopback and private hosts.
@@ -91,29 +112,31 @@ export function buildMagpieImportLink(input: {
   baseUrl?: string
   siteName?: string
   row: ImportKey
+  groups?: readonly Group[]
 }): ImportResult {
   const { row, dashboardOrigin } = input
   const root = normalizeRoot(input.baseUrl?.trim() || dashboardOrigin)
   if (!root) return { error: 'invalidBase' }
 
-  const endpoints = resolveEndpoints(row, root)
-  if (!endpoints) return { error: 'unsupportedGroup' }
+  const resolved = resolveEndpoints(row, root, input.groups)
+  if (!resolved) return { error: 'unsupportedGroup' }
 
+  if (resolved === 'incompatibleGroups') return { error: resolved }
+  const { endpoints, allOpenAI } = resolved
   const key = row.key.trim()
   if (!key || [...row.key].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) || new TextEncoder().encode(key).length > 4096) {
     return { error: 'invalidKey' }
   }
 
   const site = resolveSiteProviderName(input.siteName)
-  const isOpenAI = row.group?.platform === 'openai'
   const keyName = row.name.trim()
-  const name = isOpenAI || !keyName ? site : `${keyName} · ${site}`
+  const name = allOpenAI || !keyName ? site : `${keyName} · ${site}`
   const query = new URLSearchParams({
     name,
     id: `sub2api-${instanceId(dashboardOrigin, root)}-${row.id}`,
     ...endpoints,
     key
   })
-  if (isOpenAI) query.set('catalog', 'openai')
+  if (allOpenAI) query.set('catalog', 'openai')
   return { url: `magpie://import?${query}` }
 }
