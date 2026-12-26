@@ -20,6 +20,9 @@ import (
 
 func (h *AccountHandler) SetMatureProviderCatalog(catalog *ChannelHandler) {
 	h.providerCatalog = catalog
+	if catalog != nil && h.concurrencyService != nil {
+		catalog.providerLimitsChanged = h.concurrencyService.ReloadProviderLimits
+	}
 }
 
 func (h *ChannelHandler) withMatureProviderSession(ctx context.Context, id, revision int64, run func(context.Context, *providerSession) error) error {
@@ -196,6 +199,10 @@ func (h *ChannelHandler) CreateMatureProviderKey(c *gin.Context) {
 	c.Data(status, "application/json", body)
 }
 
+func (s *providerSession) keyProvenance(id int64, key providerKeyView) map[string]any {
+	return map[string]any{"provider_id": id, "provider_revision": s.record.Revision, "provider_name": s.record.Name, "site_type": s.record.SiteType, "key_id": key.ID, "key_name": key.Name, "group_id": key.GroupID, "group_name": key.GroupName, "group_multiplier": key.GroupMultiplier}
+}
+
 func (h *ChannelHandler) resolveMatureProviderKey(ctx context.Context, id int64, keyID, platform string) (map[string]any, map[string]any, error) {
 	if id < 1 || !validProviderKeyID(keyID) {
 		return nil, nil, service.ErrMatureProviderValidation
@@ -211,7 +218,7 @@ func (h *ChannelHandler) resolveMatureProviderKey(ctx context.Context, id int64,
 			base += "/v1"
 		}
 		credentials = map[string]any{"api_key": key.secret, "base_url": base}
-		provenance = map[string]any{"provider_id": id, "provider_revision": s.record.Revision, "provider_name": s.record.Name, "site_type": s.record.SiteType, "key_id": key.ID, "key_name": key.Name, "group_id": key.GroupID, "group_name": key.GroupName, "group_multiplier": key.GroupMultiplier}
+		provenance = s.keyProvenance(id, key)
 		return nil
 	})
 	return credentials, provenance, err

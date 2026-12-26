@@ -85,6 +85,7 @@ describe('NewFeatureBadge', () => {
     ['Rolling restart', NEW_FEATURE_NOTICES.rollingRestart],
     ['BPS account search', NEW_FEATURE_NOTICES.bpsAccountSearch],
     ['mature providers', NEW_FEATURE_NOTICES.matureProviders],
+    ['provider shared concurrency', NEW_FEATURE_NOTICES.providerSharedConcurrency],
     ['provider key import', NEW_FEATURE_NOTICES.matureProviderImport],
     ['QQ community', NEW_FEATURE_NOTICES.qqCommunity],
     ['QQ reward coupons', NEW_FEATURE_NOTICES.qqRewardCoupons],
