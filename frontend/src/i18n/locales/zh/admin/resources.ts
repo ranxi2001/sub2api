@@ -424,6 +424,8 @@ export default {
         active: '展示中',
         archived: '已归档'
       },
+      mainOnly: '仅主站',
+      allSites: '主站和所有分站',
       headerBadge: '滚动中',
       notifyModeLabels: {
         silent: '静默',
@@ -434,6 +436,8 @@ export default {
         content: '内容（支持 Markdown）',
         status: '状态',
         notifyMode: '通知方式',
+        includeSubsites: '同步到所有分站',
+        includeSubsitesHint: '默认仅主站可见。开启后，符合下方展示条件的分站用户也能看到这条公告。',
         showInHeader: '顶部滚动展示',
         showInHeaderHint: '在页面顶部展示标题和首行摘要，仅对符合展示条件的用户可见。',
         notifyModeHint: '弹窗模式会自动弹出通知给用户',
