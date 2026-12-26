@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"sort"
 	"strings"
 	"time"
@@ -110,6 +111,34 @@ type supplierBindingResult struct {
 	At            time.Time             `json:"at"`
 	BoundGroupIDs []int64               `json:"bound_group_ids"`
 	Skipped       []SupplierBindingSkip `json:"skipped"`
+}
+
+func (settings SupplierBindingSettings) ApplySupplierDefaultRate(ctx context.Context, tx *sql.Tx, supplierID int64, rate *float64, active bool) error {
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.supplier_actor',$1,true)`, strconv.FormatInt(SupplierActor(ctx), 10)); err != nil {
+		return err
+	}
+	if rate == nil {
+		_, err := tx.ExecContext(ctx, `WITH pending AS (
+ UPDATE accounts SET supplier_review_status='pending',schedulable=false,supplier_reviewed_at=NULL,supplier_reviewed_by=NULL,updated_at=NOW()
+ WHERE supplier_id=$1 AND deleted_at IS NULL AND NOT supplier_rate_override AND supplier_review_status='approved' RETURNING id),
+ removed AS (DELETE FROM account_groups ag USING pending WHERE ag.account_id=pending.id RETURNING ag.account_id,ag.group_id)
+ INSERT INTO scheduler_outbox(event_type,account_id,payload) SELECT 'account_changed',pending.id,
+ jsonb_build_object('group_ids',COALESCE(jsonb_agg(removed.group_id) FILTER(WHERE removed.group_id IS NOT NULL),'[]'))
+ FROM pending LEFT JOIN removed ON removed.account_id=pending.id GROUP BY pending.id`, supplierID)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `WITH changed AS (
+ UPDATE accounts SET rate_multiplier=$2,supplier_review_status='approved',
+ supplier_reviewed_at=CASE WHEN supplier_review_status='pending' THEN NOW() ELSE supplier_reviewed_at END,
+ supplier_reviewed_by=CASE WHEN supplier_review_status='pending' THEN $3 ELSE supplier_reviewed_by END,
+ schedulable=$4 AND NOT supplier_paused AND (supplier_review_status='pending' OR schedulable),updated_at=NOW()
+ WHERE supplier_id=$1 AND deleted_at IS NULL AND NOT supplier_rate_override
+ AND (supplier_review_status='pending' OR (supplier_review_status='approved' AND rate_multiplier IS DISTINCT FROM $2)) RETURNING id)
+ INSERT INTO scheduler_outbox(event_type,account_id) SELECT 'account_changed',id FROM changed`, supplierID, *rate, SupplierActor(ctx), active)
+	if err != nil {
+		return err
+	}
+	return settings.BindUnbound(ctx, tx, supplierID)
 }
 
 func (settings SupplierBindingSettings) BindUnbound(ctx context.Context, tx *sql.Tx, supplierID int64) error {
