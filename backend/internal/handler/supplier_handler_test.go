@@ -18,7 +18,7 @@ func TestSupplierScopeRejectsMissingAndDisabledSupplier(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			mock.ExpectQuery("SELECT s.id FROM users").WithArgs(int64(12)).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 			engine := gin.New()
 			engine.Use(func(c *gin.Context) {
@@ -44,7 +44,7 @@ func TestSupplierAccountFilterHidesOtherSupplierAccount(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	mock.ExpectQuery("SELECT id FROM accounts WHERE id=\\$1 AND supplier_id=\\$2").WithArgs(int64(44), int64(12)).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	engine := gin.New()
 	handler := NewSupplierHandler(db)

@@ -65,7 +65,7 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 		supplierError(c, err)
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	ctx = ent.NewTxContext(ctx, tx)
 	unit := 1.0
 	account, err := h.admin.CreateAccount(ctx, &service.CreateAccountInput{Name: in.Name, Platform: in.Platform, Type: in.Type, Credentials: credentials, GroupRateMultiplier: &unit, Concurrency: 1, Priority: 50, SupplierImport: true, SkipDefaultGroupBind: true})
@@ -141,7 +141,7 @@ func (h *SupplierHandler) Update(c *gin.Context) {
 		supplierError(c, err)
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	err = tx.QueryRowContext(ctx, `UPDATE accounts SET name=COALESCE($3,name),schedulable=COALESCE($4,schedulable),supplier_paused=COALESCE(NOT $4,supplier_paused),
  supply_allow_distillation_group=COALESCE($5,supply_allow_distillation_group),supply_forbid_distillation=COALESCE($6,supply_forbid_distillation),supply_forbid_coding_annotation=COALESCE($7,supply_forbid_coding_annotation),
  credentials=COALESCE($8::jsonb,credentials),updated_at=NOW() WHERE id=$1 AND supplier_id=$2 AND deleted_at IS NULL AND platform=$9 RETURNING id`, id, sid, in.Name, in.Schedule, in.Allow, in.Distillation, in.Coding, replacement, platform).Scan(&id)

@@ -68,7 +68,7 @@ func (h *SupplierHandler) list(c *gin.Context, query string, args ...any) {
 		supplierError(c, err)
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := []json.RawMessage{}
 	for rows.Next() {
 		var item []byte
@@ -118,7 +118,7 @@ func (h *SupplierHandler) Overview(c *gin.Context) {
 		supplierError(c, err)
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	platforms := map[int64]string{}
 	ids := []int64{}
 	active := map[string]int{}

@@ -68,7 +68,7 @@ func (h *SupplierHandler) saveProfile(c *gin.Context, remove bool) {
 		supplierError(c, err)
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var status string
 	err = tx.QueryRowContext(ctx, `UPDATE suppliers SET name=COALESCE($2,name),contact_name=COALESCE($3,contact_name),contact_info=COALESCE($4,contact_info),settlement_note=COALESCE($5,settlement_note),
  mature_provider_id=NULLIF(COALESCE($6,mature_provider_id),0),status=CASE WHEN $8 THEN 'disabled' ELSE COALESCE($7,status) END,updated_at=NOW(),deleted_at=CASE WHEN $8 THEN NOW() END WHERE id=$1 AND deleted_at IS NULL RETURNING status`, id, in.Name, in.Contact, in.Info, in.Note, in.Provider, in.Status, remove).Scan(&status)
@@ -169,7 +169,7 @@ func (h *SupplierHandler) Review(c *gin.Context) {
 		supplierError(c, err)
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	ctx = ent.NewTxContext(ctx, tx)
 	result, err := tx.Client().ExecContext(ctx, `UPDATE accounts a SET supplier_review_status=CASE WHEN $2 THEN 'approved' ELSE 'rejected' END,supplier_reviewed_by=$3,supplier_reviewed_at=NOW(),supplier_review_note=$4,rate_multiplier=COALESCE($5,rate_multiplier),schedulable=$2 AND NOT supplier_paused,updated_at=NOW()
  WHERE a.id=$1 AND a.deleted_at IS NULL AND a.supplier_review_status='pending' AND EXISTS(SELECT 1 FROM suppliers s WHERE s.id=a.supplier_id AND s.status='active' AND s.deleted_at IS NULL)`, id, approved, subject.UserID, in.Reason, in.Rate)
@@ -218,7 +218,7 @@ func (h *SupplierHandler) AdminGroup(c *gin.Context) {
 		supplierError(c, err)
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	err = tx.QueryRowContext(ctx, `UPDATE groups SET supply_distillation=$2,supply_coding_annotation=$3,updated_at=NOW() WHERE id=$1 AND deleted_at IS NULL RETURNING id`, id, in.Distillation, in.Coding).Scan(&id)
 	if err != nil {
 		supplierError(c, err)
