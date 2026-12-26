@@ -42,7 +42,7 @@ func (repo *subsiteRepository) CreateUpstreamGroup(ctx context.Context, site, ow
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var platform string
 	err = tx.QueryRowContext(ctx, `SELECT a.platform FROM subsites s JOIN accounts a ON a.upstream_subsite_id=s.id
  WHERE s.id=$1 AND s.owner_user_id=$2 AND s.status='active' AND s.rebate_mode='self' AND a.id=$3 AND a.deleted_at IS NULL AND a.status='active' FOR UPDATE`, site, owner, account).Scan(&platform)
