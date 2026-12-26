@@ -388,6 +388,7 @@ type SystemSettings struct {
 	RequestCaptureEnabled       bool
 	RequestCaptureQuotaMiB      int64
 	RequestCaptureRetentionDays int
+	PaofuOpsEnabled             bool
 	// 使用详情中长上下文计费 x2 徽标的展示开关（默认开启）
 	ExcelBPSImageMode                     string
 	UsageShowLongContextBadge             bool

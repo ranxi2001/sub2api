@@ -1166,6 +1166,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.SidebarHiddenMenuItems = parseSidebarHiddenMenuItems(settings[SettingKeySidebarHiddenMenuItems], false)
 	result.SmartOpsHiddenMenuItems = parseSmartOpsHiddenMenuItems(settings[SettingKeySmartOpsHiddenMenuItems])
 	result.RequestCaptureEnabled = settings[SettingKeyRequestCaptureEnabled] == "true"
+	result.PaofuOpsEnabled = settings[SettingKeyPaofuOpsEnabled] == "true"
 	result.RequestCaptureQuotaMiB, _ = strconv.ParseInt(settings[SettingKeyRequestCaptureQuotaMiB], 10, 64)
 	if result.RequestCaptureQuotaMiB <= 0 {
 		result.RequestCaptureQuotaMiB = 1024
