@@ -223,6 +223,7 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'dashboard.welcomeMessage'
     }
   },
+  { path: '/supplier/:section?', name: 'SupplierPortal', component: () => import('@/views/supplier/SupplierView.vue'), meta: { requiresAuth: true, title: 'Supplier portal', titleKey: 'supplierPortal.title' } },
   {
     path: '/connect',
     name: 'ConnectHub',
@@ -763,6 +764,7 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.accounts.description'
     }
   },
+  { path: '/admin/suppliers', name: 'AdminSuppliers', component: () => import('@/views/admin/SuppliersView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Suppliers', titleKey: 'supplierPortal.adminTitle' } },
   {
     path: '/admin/plugins',
     name: 'AdminPlugins',
@@ -1137,6 +1139,7 @@ router.beforeEach(async (to, _from, next) => {
   if (!requiresAuth) {
     // If already authenticated and trying to access login/register, redirect to appropriate dashboard
     if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
+      if (authStore.user?.supplier_id) { next('/supplier'); return }
       // In backend mode, non-admin users should NOT be redirected away from login
       // (they are blocked from all protected routes, so redirecting would cause a loop)
       if (appStore.backendModeEnabled && !authStore.isAdmin) {
@@ -1218,6 +1221,15 @@ router.beforeEach(async (to, _from, next) => {
       path: '/login',
       query: { redirect: to.fullPath } // Save intended destination
     })
+    return
+  }
+
+  if (authStore.user?.supplier_id && !to.path.startsWith('/supplier')) {
+    next('/supplier')
+    return
+  }
+  if (!authStore.user?.supplier_id && to.path.startsWith('/supplier')) {
+    next('/dashboard')
     return
   }
 

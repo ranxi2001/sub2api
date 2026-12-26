@@ -110,6 +110,11 @@ func SubsiteID(v int64) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldSubsiteID, v))
 }
 
+// SupplierID applies equality check predicate on the "supplier_id" field. It's identical to SupplierIDEQ.
+func SupplierID(v int64) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSupplierID, v))
+}
+
 // Username applies equality check predicate on the "username" field. It's identical to UsernameEQ.
 func Username(v string) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldUsername, v))
@@ -758,6 +763,56 @@ func SubsiteIDIsNil() predicate.User {
 // SubsiteIDNotNil applies the NotNil predicate on the "subsite_id" field.
 func SubsiteIDNotNil() predicate.User {
 	return predicate.User(sql.FieldNotNull(FieldSubsiteID))
+}
+
+// SupplierIDEQ applies the EQ predicate on the "supplier_id" field.
+func SupplierIDEQ(v int64) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldSupplierID, v))
+}
+
+// SupplierIDNEQ applies the NEQ predicate on the "supplier_id" field.
+func SupplierIDNEQ(v int64) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldSupplierID, v))
+}
+
+// SupplierIDIn applies the In predicate on the "supplier_id" field.
+func SupplierIDIn(vs ...int64) predicate.User {
+	return predicate.User(sql.FieldIn(FieldSupplierID, vs...))
+}
+
+// SupplierIDNotIn applies the NotIn predicate on the "supplier_id" field.
+func SupplierIDNotIn(vs ...int64) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldSupplierID, vs...))
+}
+
+// SupplierIDGT applies the GT predicate on the "supplier_id" field.
+func SupplierIDGT(v int64) predicate.User {
+	return predicate.User(sql.FieldGT(FieldSupplierID, v))
+}
+
+// SupplierIDGTE applies the GTE predicate on the "supplier_id" field.
+func SupplierIDGTE(v int64) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldSupplierID, v))
+}
+
+// SupplierIDLT applies the LT predicate on the "supplier_id" field.
+func SupplierIDLT(v int64) predicate.User {
+	return predicate.User(sql.FieldLT(FieldSupplierID, v))
+}
+
+// SupplierIDLTE applies the LTE predicate on the "supplier_id" field.
+func SupplierIDLTE(v int64) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldSupplierID, v))
+}
+
+// SupplierIDIsNil applies the IsNil predicate on the "supplier_id" field.
+func SupplierIDIsNil() predicate.User {
+	return predicate.User(sql.FieldIsNull(FieldSupplierID))
+}
+
+// SupplierIDNotNil applies the NotNil predicate on the "supplier_id" field.
+func SupplierIDNotNil() predicate.User {
+	return predicate.User(sql.FieldNotNull(FieldSupplierID))
 }
 
 // UsernameEQ applies the EQ predicate on the "username" field.

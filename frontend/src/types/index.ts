@@ -64,6 +64,7 @@ export interface UserProfileSourceContext {
 }
 
 export interface User {
+  supplier_id?: number | null
   id: number
   username: string
   email: string
