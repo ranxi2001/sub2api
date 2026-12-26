@@ -68,6 +68,36 @@
               {{ p('description') }}
               <textarea v-model="profile.description" class="input mt-1 w-full" rows="3" maxlength="4096" />
             </label>
+            <fieldset class="space-y-3 border-t border-gray-100 pt-4 sm:col-span-2 dark:border-dark-700" data-testid="catalog-facts">
+              <legend class="float-left mb-1 w-full font-medium">
+                {{ p('factsTitle') }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.modelPlazaDetails" :user-id="auth.user?.id" class="ml-1 align-middle" />
+              </legend>
+              <p class="hint clear-both">{{ p('factsHint') }}</p>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label v-for="key in limitKeys" :key="key">
+                  {{ p(limitLabels[key]) }}
+                  <input
+                    v-model="limits[key]" :data-testid="'profile-' + key" type="number" min="1" max="1000000000" step="1" class="input mt-1 w-full"
+                    :placeholder="automatic[key] ? t('priceCatalog.factsAutomatic', { value: number(automatic[key]!) }) : p('factsUnknown')"
+                  />
+                </label>
+              </div>
+              <div v-for="list in factLists" :key="list.key" role="group" :aria-label="p(list.label)">
+                <div class="flex items-center gap-2">
+                  <span>{{ p(list.label) }}</span>
+                  <button v-if="choices[list.key].length" type="button" class="link !text-xs" :data-testid="'profile-reset-' + list.key" @click="choices[list.key] = []">{{ p('factsReset') }}</button>
+                  <span v-else class="hint">{{ p(automatic[list.key]?.length ? 'factsAuto' : 'factsUnknown') }}</span>
+                </div>
+                <div class="mt-1.5 flex flex-wrap gap-1.5">
+                  <button
+                    v-for="value in list.values" :key="value" type="button" :data-testid="'profile-' + list.key + '-' + value"
+                    class="rounded-lg border border-gray-200 px-2.5 py-1 text-xs transition hover:border-primary-400 aria-pressed:border-primary-500 aria-pressed:bg-primary-50 aria-pressed:font-medium aria-pressed:text-primary-700 dark:border-dark-600 dark:aria-pressed:bg-primary-500/15 dark:aria-pressed:text-primary-200"
+                    :aria-pressed="chosen(list.key).includes(value)" @click="toggleFact(list.key, value)"
+                  >{{ t('modelPlaza.facts.' + list.texts + '.' + value) }}</button>
+                </div>
+              </div>
+            </fieldset>
           </div>
         </section>
         <p v-if="profileOnly" class="hint" data-testid="catalog-profile-only">{{ p('profileOnly') }}</p>
@@ -184,8 +214,12 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import PlazaModelIcon from '@/components/modelPlaza/PlazaModelIcon.vue'
+import { abilities, modalities } from '@/components/modelPlaza/plazaFacts'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { listPlatforms } from '@/constants/platformCatalog'
+import { useAuthStore } from '@/stores/auth'
 import {
   priceCatalogAPI as api, type PriceRow, type PriceEdit, type PriceProfile,
   type PriceProfileEdit, type PriceTariff, type PriceQuote,
@@ -194,6 +228,7 @@ import {
 const props = defineProps<{ row: PriceRow | null; error: string; busy: boolean }>()
 const emit = defineEmits<{ close: []; reset: []; save: [edit: PriceEdit | PriceProfileEdit] }>()
 const { t, locale } = useI18n()
+const auth = useAuthStore()
 const p = (key: string) => t('priceCatalog.' + key)
 const number = (value: number) => value.toLocaleString(locale.value, { maximumSignificantDigits: 12 })
 const resetting = ref(false)
@@ -222,6 +257,27 @@ const profile = reactive({
 })
 const profileTags = ref(initialProfile?.tags?.join(', ') ?? '')
 const profileEndpoints = ref(initialProfile?.endpoints?.join(', ') ?? '')
+// Specifications start from the automatic values. Only a changed one is stored.
+const automatic = computed(() => props.row?.facts ?? {})
+const limitKeys = ['context_tokens', 'max_output_tokens'] as const
+const limitLabels = { context_tokens: 'contextTokens', max_output_tokens: 'maxOutputTokens' } as const
+const limits = reactive<Record<typeof limitKeys[number], number | string>>({
+  context_tokens: initialProfile?.context_tokens ?? '', max_output_tokens: initialProfile?.max_output_tokens ?? '',
+})
+const factLists = [
+  { key: 'input', label: 'inputTypes', texts: 'modalities', values: modalities },
+  { key: 'output', label: 'outputTypes', texts: 'modalities', values: modalities },
+  { key: 'capabilities', label: 'capabilities', texts: 'abilities', values: abilities },
+] as const
+type FactList = typeof factLists[number]['key']
+const choices = reactive<Record<FactList, string[]>>({
+  input: [...initialProfile?.input ?? []], output: [...initialProfile?.output ?? []], capabilities: [...initialProfile?.capabilities ?? []],
+})
+const chosen = (key: FactList) => choices[key].length ? choices[key] : automatic.value[key] ?? []
+function toggleFact(key: FactList, value: string) {
+  const current = chosen(key)
+  choices[key] = current.includes(value) ? current.filter(item => item !== value) : [...current, value]
+}
 const split = (s: string) => s.split(/[,，]/).map(item => item.trim()).filter(Boolean)
 
 const initialTariff = props.row?.tariff
@@ -260,6 +316,14 @@ function profileFields(): Pick<PriceEdit, 'profile' | 'clear_profile'> {
   if (icon) display.icon = icon
   if (profileTags.value.trim()) display.tags = split(profileTags.value)
   if (profileEndpoints.value.trim()) display.endpoints = split(profileEndpoints.value)
+  for (const key of limitKeys) {
+    const raw = String(limits[key] ?? '').trim()
+    if (!raw) continue
+    const value = Number(raw)
+    if (!Number.isSafeInteger(value) || value < 1 || value > 1e9) throw new Error(p('invalidLimit'))
+    display[key] = value
+  }
+  for (const { key } of factLists) if (choices[key].length) display[key] = [...choices[key]]
   return { profile: display }
 }
 
@@ -329,7 +393,7 @@ const storageHours = ref<string | number>('')
 const quoteBusy = ref(false)
 const result = ref<PriceQuote | null>(null)
 let version = 0
-watch([pricingState, profileEnabled, profile, profileTags, profileEndpoints, quantities, storageHours, quoteAt], () => {
+watch([pricingState, profileEnabled, profile, profileTags, profileEndpoints, limits, choices, quantities, storageHours, quoteAt], () => {
   version++
   result.value = null
   validation.value = ''

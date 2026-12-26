@@ -452,6 +452,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		ModelPlazaRequireAuth:        settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:      settings.PluginManagementEnabled,
 		ModelPlazaPerformanceEnabled: settings.ModelPlazaPerformanceEnabled,
+		ModelPlazaScoresEnabled:      settings.ModelPlazaScoresEnabled,
 		ModelPlazaDescription:        settings.ModelPlazaDescription,
 		ModelPlazaUSDToCNYRate:       settings.ModelPlazaUSDToCNYRate,
 		ModelPlazaCurrency:           settings.ModelPlazaCurrency,

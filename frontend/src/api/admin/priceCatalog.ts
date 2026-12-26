@@ -1,4 +1,5 @@
 import { apiClient } from '../client'
+import type { ModelFacts } from '../modelPlaza'
 
 export type PriceSource = 'builtin' | 'synced' | 'manual' | 'file'
 export interface PriceProfile {
@@ -9,6 +10,12 @@ export interface PriceProfile {
   endpoints?: string[]
   status?: 'active' | 'preview' | 'hidden'
   description?: string
+  /** Specifications. A missing value keeps the automatic one. */
+  context_tokens?: number
+  max_output_tokens?: number
+  input?: string[]
+  output?: string[]
+  capabilities?: string[]
 }
 export interface PriceTariff {
   mode: 'token' | 'per_request' | 'expression'
@@ -28,6 +35,8 @@ export interface PriceTariff {
   expression?: string
 }
 export interface PriceCard {
+  /** Automatic specifications of a catalog row, without the profile's own values. */
+  facts?: ModelFacts
   profile?: PriceProfile
   tariff?: PriceTariff
   source: PriceSource
@@ -38,7 +47,7 @@ export interface PriceCard {
   cache_read_input_token_cost: number
   cache_creation_input_token_cost: number
   image_only?: boolean
-  [field: string]: string | number | boolean | PriceProfile | PriceTariff | undefined
+  [field: string]: string | number | boolean | PriceProfile | PriceTariff | ModelFacts | undefined
 }
 export interface PriceRow extends PriceCard {
   model: string

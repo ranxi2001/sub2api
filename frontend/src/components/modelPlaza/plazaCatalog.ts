@@ -1,4 +1,4 @@
-import type { ModelPlazaGroup, PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
+import type { ModelFacts, ModelPlazaGroup, ModelPlazaResponse, PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '@/api/channels'
 import type { BillingMode } from '@/constants/channel'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
@@ -14,11 +14,19 @@ export interface CatalogEntry {
   name: string
   platform: string
   offers: PlazaOffer[]
+  /** Maker of the model. The platform only says which accounts serve it. */
+  vendor?: string
+  facts?: ModelFacts
+  /** Position by recent requests, starting at zero. */
+  popularity?: number
 }
 
 // The group can be composite. Preserve the model's own platform and exact API ID.
-export function buildCatalog(groups: ModelPlazaGroup[]): CatalogEntry[] {
+export function buildCatalog(
+  groups: ModelPlazaGroup[], extra: Pick<ModelPlazaResponse, 'facts' | 'popular'> = {}
+): CatalogEntry[] {
   const entries = new Map<string, CatalogEntry>()
+  const ranks = new Map(extra.popular?.map((model, index) => [JSON.stringify([model.platform, model.name]), index]))
   for (const group of groups) {
     for (const model of group.models) {
       if (model.profile?.status === 'hidden') continue
@@ -26,7 +34,8 @@ export function buildCatalog(groups: ModelPlazaGroup[]): CatalogEntry[] {
       const key = JSON.stringify([platform, name])
       let entry = entries.get(key)
       if (!entry) {
-        entry = { key, name, platform, offers: [] }
+        const facts = extra.facts?.[name]
+        entry = { key, name, platform, offers: [], facts, vendor: facts?.vendor || model.provider, popularity: ranks.get(key) }
         entries.set(key, entry)
       }
       entry.offers.push({ group, model })
@@ -164,10 +173,4 @@ export function summarizePricing(
       : line(row[field])
   }))
   return prices.some(price => price.lines.length) ? prices : []
-}
-
-export interface CatalogFilters {
-  platform: string
-  billing: string
-  group: string
 }

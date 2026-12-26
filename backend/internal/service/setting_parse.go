@@ -244,6 +244,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyModelPlazaMode:               ModelPlazaModeV1,
 		SettingKeyModelPlazaRequireAuth:        "false",
 		SettingKeyModelPlazaPerformanceEnabled: "false",
+		SettingKeyModelPlazaScoresEnabled:      "true",
 		SettingKeyModelPlazaDescription:        "",
 		SettingKeyModelPlazaUSDToCNYRate:       strconv.FormatFloat(defaultModelPlazaUSDToCNYRate, 'f', -1, 64),
 		SettingKeyPluginManagementEnabled:      "false",
@@ -949,6 +950,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.ModelPlazaMode = normalizeModelPlazaMode(settings[SettingKeyModelPlazaMode])
 	result.ModelPlazaRequireAuth = settings[SettingKeyModelPlazaRequireAuth] == "true"
 	result.ModelPlazaPerformanceEnabled = settings[SettingKeyModelPlazaPerformanceEnabled] == "true"
+	result.ModelPlazaScoresEnabled = settings[SettingKeyModelPlazaScoresEnabled] != "false"
 	result.ModelPlazaDescription = settings[SettingKeyModelPlazaDescription]
 	result.ModelPlazaUSDToCNYRate = modelPlazaUSDToCNYRate(settings[SettingKeyModelPlazaUSDToCNYRate])
 	result.ModelPlazaCurrency = parseModelPlazaCurrency(settings[SettingKeyModelPlazaCurrency])

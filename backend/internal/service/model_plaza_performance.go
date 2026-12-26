@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -26,6 +27,13 @@ type PlazaPerformanceHour struct {
 type ModelPlazaPerformanceRepository interface {
 	V2Enabled(ctx context.Context) (bool, error)
 	Hourly(ctx context.Context, groupID int64, start time.Time, models []PlazaPerformanceModel) ([]PlazaPerformanceHour, error)
+	// Totals sums the window for every group, platform and model at once.
+	Totals(ctx context.Context, start time.Time) (map[PlazaPerformanceKey]PlazaPerformanceHour, error)
+}
+
+type PlazaPerformanceKey struct {
+	GroupID int64
+	PlazaPerformanceModel
 }
 
 type PlazaPerformanceMetrics struct {
@@ -45,6 +53,10 @@ type ModelPlazaPerformanceService struct {
 	plaza *ModelPlazaService
 	repo  ModelPlazaPerformanceRepository
 	keys  *APIKeyService
+
+	totalsMu sync.Mutex
+	totalsAt time.Time
+	totals   map[PlazaPerformanceKey]PlazaPerformanceHour
 }
 
 func NewModelPlazaPerformanceService(plaza *ModelPlazaService, repo ModelPlazaPerformanceRepository, keys *APIKeyService) *ModelPlazaPerformanceService {
@@ -159,6 +171,47 @@ func (s *ModelPlazaPerformanceService) Get(ctx context.Context, rt ModelPlazaRun
 		return nil, err
 	}
 	return buildPlazaPerformance(start, hours), nil
+}
+
+const (
+	plazaTotalsTTL     = time.Minute
+	plazaTotalsTimeout = 1500 * time.Millisecond
+	// Fewer requests than this say little about a model and could reveal that
+	// a single visitor's call failed.
+	plazaTotalsMinRequests = 10
+)
+
+// Totals returns the last day of every group. The caller must drop groups and
+// models that its viewer cannot see. The result is shared: do not modify it.
+// Prices must not wait for monitoring, so a slow or failed read returns the
+// previous totals, or none.
+func (s *ModelPlazaPerformanceService) Totals(ctx context.Context) map[PlazaPerformanceKey]PlazaPerformanceHour {
+	s.totalsMu.Lock()
+	defer s.totalsMu.Unlock()
+	if !s.totalsAt.IsZero() && time.Since(s.totalsAt) < plazaTotalsTTL {
+		return s.totals
+	}
+	// Set first: a failing database is asked again only after the interval.
+	s.totalsAt = time.Now()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), plazaTotalsTimeout)
+	defer cancel()
+	start := time.Now().UTC().Truncate(time.Hour).Add(-(PlazaPerformanceHours - 1) * time.Hour)
+	if totals, err := s.repo.Totals(ctx, start); err == nil {
+		s.totals = totals
+	}
+	return s.totals
+}
+
+// Requests counts finished requests. It is only used to order models.
+func (h PlazaPerformanceHour) Requests() int64 { return h.Success + h.Errors }
+
+// Summary is nil below the minimum number of requests.
+func (h PlazaPerformanceHour) Summary() *PlazaPerformanceMetrics {
+	if h.Requests() < plazaTotalsMinRequests {
+		return nil
+	}
+	m := h.metrics()
+	return &m
 }
 
 func buildPlazaPerformance(start time.Time, hours []PlazaPerformanceHour) *PlazaPerformance {

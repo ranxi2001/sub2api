@@ -387,6 +387,7 @@ type SystemSettings struct {
 	ModelPlazaMode               string                             `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth        bool                               `json:"model_plaza_require_auth"`
 	ModelPlazaPerformanceEnabled bool                               `json:"model_plaza_performance_enabled"`
+	ModelPlazaScoresEnabled      bool                               `json:"model_plaza_scores_enabled"`
 	ModelPlazaDescription        string                             `json:"model_plaza_description"`
 	ModelPlazaUSDToCNYRate       float64                            `json:"model_plaza_usd_to_cny_rate"`
 	ModelPlazaCurrency           service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`

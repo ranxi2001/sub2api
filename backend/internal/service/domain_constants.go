@@ -631,6 +631,8 @@ const (
 
 	// The plaza may publish aggregate performance to its viewers only by explicit opt-in.
 	SettingKeyModelPlazaPerformanceEnabled = "model_plaza_performance_enabled"
+	// SettingKeyModelPlazaScoresEnabled shows bundled independent benchmark scores in V2. On unless "false".
+	SettingKeyModelPlazaScoresEnabled = "model_plaza_scores_enabled"
 
 	// SettingKeyModelPlazaRequireAuth controls whether the Model Plaza page requires a
 	// logged-in user. When false the page is public and anonymous visitors see only

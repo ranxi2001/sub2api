@@ -598,6 +598,7 @@ func normalizeModelPlazaMode(raw string) string {
 // by the public plaza handler.
 type ModelPlazaRuntime struct {
 	PerformanceEnabled bool
+	ScoresEnabled      bool
 	Monitor            ChannelMonitorRuntime
 	Enabled            bool
 	Mode               string
@@ -616,6 +617,7 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		SettingKeyModelPlazaMode,
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyModelPlazaPerformanceEnabled,
+		SettingKeyModelPlazaScoresEnabled,
 		SettingKeyChannelMonitorEnabled,
 		SettingKeyChannelMonitorMode,
 		SettingKeyModelPlazaDescription,
@@ -630,6 +632,7 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		Mode:               normalizeModelPlazaMode(vals[SettingKeyModelPlazaMode]),
 		RequireAuth:        vals[SettingKeyModelPlazaRequireAuth] == "true",
 		PerformanceEnabled: vals[SettingKeyModelPlazaPerformanceEnabled] == "true",
+		ScoresEnabled:      vals[SettingKeyModelPlazaScoresEnabled] != "false",
 		Monitor: ChannelMonitorRuntime{
 			Enabled: !isFalseSettingValue(vals[SettingKeyChannelMonitorEnabled]),
 			Mode:    normalizeChannelMonitorMode(vals[SettingKeyChannelMonitorMode]),

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -85,6 +86,10 @@ type modelPlazaModel struct {
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
 	TimePricing *modelPlazaTimePricing `json:"time_pricing,omitempty"`
+	// APIs 该分组内可用来调用此模型的客户端接口，推荐的在前（仅 V2）。
+	APIs []string `json:"apis,omitempty"`
+	// Stats 本站最近 24 小时的实测表现，请求太少时省略（仅开启状态展示时）。
+	Stats *service.PlazaPerformanceMetrics `json:"stats,omitempty"`
 }
 
 // modelPlazaGroup 广场分组条目（白名单字段）。
@@ -108,8 +113,11 @@ type modelPlazaGroup struct {
 	VideoRateIndependent bool    `json:"video_rate_independent"`
 	VideoRateMultiplier  float64 `json:"video_rate_multiplier"`
 	// 分组是否启用长上下文阶梯计费；关闭时模型实付列只展示最低档/基础价。
-	LongContextPricingEnabled bool              `json:"long_context_pricing_enabled"`
-	Models                    []modelPlazaModel `json:"models"`
+	LongContextPricingEnabled bool `json:"long_context_pricing_enabled"`
+	// 调用限制：只接受流式请求 / 只接受指定客户端。
+	StreamOnly bool              `json:"stream_only,omitempty"`
+	Client     string            `json:"client,omitempty"`
+	Models     []modelPlazaModel `json:"models"`
 }
 
 // modelPlazaResponse 广场页响应。
@@ -120,6 +128,16 @@ type modelPlazaResponse struct {
 	USDToCNYRate       float64                            `json:"usd_to_cny_rate"`
 	Currency           service.ModelPlazaCurrencySettings `json:"currency"`
 	Groups             []modelPlazaGroup                  `json:"groups"`
+	// Facts 按公开模型名给出参数，避免同一模型在多个分组里重复传输（仅 V2）。
+	Facts       map[string]*service.ModelFacts `json:"facts,omitempty"`
+	ScoreSource *service.ModelScoreSource      `json:"score_source,omitempty"`
+	// Popular 按近 24 小时请求数从多到少排列的模型，只给顺序，不给数量。
+	Popular []plazaModelRef `json:"popular,omitempty"`
+}
+
+type plazaModelRef struct {
+	Platform string `json:"platform"`
+	Name     string `json:"name"`
 }
 
 // Get 返回模型广场数据。
@@ -219,14 +237,62 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 			}
 		}
 	}
-	response.Success(c, modelPlazaResponse{
+	result := modelPlazaResponse{
 		Mode:               rt.Mode,
 		PerformanceEnabled: h.performance.Enabled(c.Request.Context(), rt),
 		Description:        rt.Description,
 		USDToCNYRate:       rt.USDToCNYRate,
 		Currency:           visiblePlazaCurrency(rt, out),
 		Groups:             out,
+	}
+	if rt.Mode == service.ModelPlazaModeV2 {
+		var names []string
+		for _, group := range out {
+			for _, model := range group.Models {
+				names = append(names, model.Name)
+			}
+		}
+		result.Facts, result.ScoreSource = h.plazaService.VisibleFacts(names, rt.ScoresEnabled)
+		if result.PerformanceEnabled {
+			result.Popular = addPlazaStats(out, h.performance.Totals(c.Request.Context()))
+		}
+	}
+	response.Success(c, result)
+}
+
+// addPlazaStats fills the measured results of models that this viewer already
+// sees and orders those models by their requests in the visible groups.
+func addPlazaStats(groups []modelPlazaGroup, totals map[service.PlazaPerformanceKey]service.PlazaPerformanceHour) []plazaModelRef {
+	requests := make(map[plazaModelRef]int64)
+	for i := range groups {
+		for j := range groups[i].Models {
+			m := &groups[i].Models[j]
+			total, ok := totals[service.PlazaPerformanceKey{
+				GroupID:               groups[i].ID,
+				PlazaPerformanceModel: service.PlazaPerformanceModel{Platform: m.Platform, Model: m.Name},
+			}]
+			if !ok {
+				continue
+			}
+			m.Stats = total.Summary()
+			requests[plazaModelRef{m.Platform, m.Name}] += total.Requests()
+		}
+	}
+	order := make([]plazaModelRef, 0, len(requests))
+	for ref := range requests {
+		order = append(order, ref)
+	}
+	sort.Slice(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if requests[a] != requests[b] {
+			return requests[a] > requests[b]
+		}
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		return a.Platform < b.Platform
 	})
+	return order
 }
 
 // filterPlazaVisibleGroups 按登录态裁剪分组可见性。
@@ -284,6 +350,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64, de
 			OfficialPricing:         toModelPlazaOfficialPricing(m.OfficialPricing),
 			LongContextBasis:        string(m.LongContextBasis),
 			TimePricing:             toModelPlazaTimePricing(m.TimePricing),
+			APIs:                    m.APIs,
 		})
 	}
 	dto := modelPlazaGroup{
@@ -303,6 +370,8 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64, de
 		VideoRateIndependent:      g.VideoRateIndependent,
 		VideoRateMultiplier:       g.VideoRateMultiplier,
 		LongContextPricingEnabled: g.LongContextPricingEnabled,
+		StreamOnly:                g.StreamOnly,
+		Client:                    g.Client,
 		Models:                    models,
 	}
 	if rate, ok := userRates[g.ID]; ok {

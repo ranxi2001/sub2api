@@ -98,6 +98,13 @@
             <option value="">{{ p('all') }}</option>
             <option v-for="key in sourceTypes" :key="key" :value="key">{{ p(key) }}</option></select
           >
+          <div v-if="missingCount || missingOnly" class="flex items-center gap-2 text-sm">
+            <label class="flex items-center gap-2">
+              <input v-model="missingOnly" type="checkbox" data-testid="missing-facts" />{{ p('missingFacts') }}
+              <span class="tabular-nums text-gray-500 dark:text-dark-300">{{ missingCount }}</span>
+            </label>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.modelPlazaDetails" :user-id="auth.user?.id" />
+          </div>
           <div class="ml-auto flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-dark-300">
             <span>{{ p('profileAndPricing') }}</span>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catalogProfiles" :user-id="auth.user?.id" />
@@ -393,9 +400,15 @@ const kinds = ['', 'added', 'changed', 'removed', 'conflict', 'different', 'unve
 const matches = (d: CatalogChange, k: string) =>
   !k || (k === 'conflict' ? d.conflict : d.kind === k || d.verification === k)
 const count = (k: string) => catalog.value?.changes.filter((d) => matches(d, k)).length ?? 0
+const missingOnly = ref(false)
+// Rows without facts come from an older backend and are not reported.
+const missingFacts = (r: PriceRow) =>
+  !!r.facts && ![r.profile, r.facts].some((facts) => facts?.context_tokens || facts?.output?.length)
+const missingCount = computed(() => catalog.value?.rows.filter(missingFacts).length ?? 0)
 const filteredRows = computed(() =>
   (catalog.value?.rows ?? []).filter(
     (r) =>
+      (!missingOnly.value || missingFacts(r)) &&
       (!sourceFilter.value || r.source === sourceFilter.value) &&
       [r.model, r.litellm_provider, r.profile?.provider, r.profile?.display_name,
         ...(r.profile?.tags ?? []), ...(r.profile?.endpoints ?? [])]
@@ -410,7 +423,7 @@ const pageCount = computed(() =>
 )
 const visibleRows = computed(() => filteredRows.value.slice((page.value - 1) * 40, page.value * 40))
 const visibleDiff = computed(() => filteredDiff.value.slice((page.value - 1) * 40, page.value * 40))
-watch([tab, search, sourceFilter, diffFilter], () => {
+watch([tab, search, sourceFilter, diffFilter, missingOnly], () => {
   page.value = 1
 })
 watch(pageCount, (n) => {

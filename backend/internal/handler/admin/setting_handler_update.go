@@ -413,6 +413,7 @@ type UpdateSettingsRequest struct {
 	ModelPlazaMode               string                              `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth        *bool                               `json:"model_plaza_require_auth"`
 	ModelPlazaPerformanceEnabled bool                                `json:"model_plaza_performance_enabled"`
+	ModelPlazaScoresEnabled      bool                                `json:"model_plaza_scores_enabled"`
 	ModelPlazaDescription        *string                             `json:"model_plaza_description"`
 	ModelPlazaUSDToCNYRate       *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
 	ModelPlazaCurrency           *service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
@@ -692,6 +693,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		req.ModelPlazaPerformanceEnabled = previousSettings.ModelPlazaPerformanceEnabled
 	} else if string(sentFields[service.SettingKeyModelPlazaPerformanceEnabled]) == "null" {
 		response.BadRequest(c, "model_plaza_performance_enabled must be a boolean")
+		return
+	}
+	if _, skip := omitted[service.SettingKeyModelPlazaScoresEnabled]; skip {
+		req.ModelPlazaScoresEnabled = previousSettings.ModelPlazaScoresEnabled
+	} else if string(sentFields[service.SettingKeyModelPlazaScoresEnabled]) == "null" {
+		response.BadRequest(c, "model_plaza_scores_enabled must be a boolean")
 		return
 	}
 	if _, skip := omitted[service.SettingKeyModelPlazaMode]; skip {
@@ -2649,6 +2656,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		}(),
 		ModelPlazaMode:               req.ModelPlazaMode,
 		ModelPlazaPerformanceEnabled: req.ModelPlazaPerformanceEnabled,
+		ModelPlazaScoresEnabled:      req.ModelPlazaScoresEnabled,
 		ModelPlazaRequireAuth: func() bool {
 			if req.ModelPlazaRequireAuth != nil {
 				return *req.ModelPlazaRequireAuth
@@ -3192,6 +3200,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ModelPlazaMode:               updatedSettings.ModelPlazaMode,
 		ModelPlazaRequireAuth:        updatedSettings.ModelPlazaRequireAuth,
 		ModelPlazaPerformanceEnabled: updatedSettings.ModelPlazaPerformanceEnabled,
+		ModelPlazaScoresEnabled:      updatedSettings.ModelPlazaScoresEnabled,
 		ModelPlazaDescription:        updatedSettings.ModelPlazaDescription,
 		ModelPlazaUSDToCNYRate:       updatedSettings.ModelPlazaUSDToCNYRate,
 		ModelPlazaCurrency:           updatedSettings.ModelPlazaCurrency,
