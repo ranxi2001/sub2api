@@ -83,25 +83,30 @@
               </button>
               <!-- Children -->
               <div v-if="!sidebarCollapsed && isGroupExpanded(item)" class="mb-1 ml-4 border-l border-gray-200 pl-2 dark:border-dark-600">
-                <div v-for="child in item.children" :key="child.path" class="relative">
-                  <router-link
-                    :to="child.path"
-                    class="sidebar-link mb-0.5 py-1.5 text-sm"
-                    :aria-current="activeChildPath === child.path ? 'page' : undefined"
-                    :class="{ 'sidebar-link-active': activeChildPath === child.path }"
-                    :style="child.noticeId ? { paddingRight: '3.5rem' } : undefined"
-                    @click="handleMenuItemClick(child.path)"
-                  >
-                    <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
-                    <span>{{ child.label }}</span>
-                  </router-link>
-                  <NewFeatureBadge
-                    v-if="child.noticeId"
-                    :notice-id="child.noticeId"
-                    :user-id="authStore.user?.id"
-                    class="absolute right-2 top-1/2 z-10 -translate-y-1/2"
-                  />
-                </div>
+                <template v-for="(child, index) in item.children" :key="child.path">
+                  <h3 v-if="child.section && child.section !== item.children[index - 1]?.section" class="px-3 pb-1 pt-3 text-xs font-semibold text-gray-500 dark:text-dark-400">
+                    {{ child.section }}
+                  </h3>
+                  <div class="relative">
+                    <router-link
+                      :to="child.path"
+                      class="sidebar-link mb-0.5 py-1.5 text-sm"
+                      :aria-current="activeChildPath === child.path ? 'page' : undefined"
+                      :class="{ 'sidebar-link-active': activeChildPath === child.path }"
+                      :style="child.noticeId ? { paddingRight: '3.5rem' } : undefined"
+                      @click="handleMenuItemClick(child.path)"
+                    >
+                      <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
+                      <span>{{ child.label }}</span>
+                    </router-link>
+                    <NewFeatureBadge
+                      v-if="child.noticeId"
+                      :notice-id="child.noticeId"
+                      :user-id="authStore.user?.id"
+                      class="absolute right-2 top-1/2 z-10 -translate-y-1/2"
+                    />
+                  </div>
+                </template>
               </div>
             </template>
             <!-- Normal item (no children) -->
@@ -126,7 +131,6 @@
                 <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
                 <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
                 <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-                <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/admin/suppliers'" :notice-id="NEW_FEATURE_NOTICES.supplierPortal" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
                 <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
                 <NewFeatureBadge v-if="authStore.isAdmin && ['/admin/oauth-apps', '/settings/app-grants'].includes(item.path)" :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
             <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
@@ -292,6 +296,7 @@ import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { getCustomMenuLabel } from '@/utils/customMenu'
 import { filterSmartOpsSidebar, smartOpsMenuPath } from '@/utils/smartOpsSidebar'
+import { PAOFU_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useSiteColorMode } from '@/composables/useSiteTheme'
 
@@ -302,6 +307,7 @@ interface NavItem {
   iconSvg?: string
   hideInSimpleMode?: boolean
   children?: NavItem[]
+  section?: string
   noticeId?: string
   /**
    * When true, the parent item only toggles the expand/collapse state and
@@ -1056,7 +1062,6 @@ const adminNavItems = computed((): NavItem[] => {
     // 「仅充值」站点连管理端的「订阅管理」入口也一并收起（路由本身不拦截）。
     { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
-    { path: '/admin/suppliers', label: t('supplierPortal.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.supplierPortal },
     { path: '/admin/media-generation', label: t('mediaGeneration.title'), icon: BatchImageIcon, noticeId: NEW_FEATURE_NOTICES.mediaGeneration },
     { path: '/admin/smart-ops', label: t('accountOps.smartTitle'), icon: SmartOpsIcon, expandOnly: true, children: [
       { path: '/admin/lottery', label: t('lottery.adminTitle'), icon: GiftIcon, hideInSimpleMode: true },
@@ -1076,6 +1081,12 @@ const adminNavItems = computed((): NavItem[] => {
       { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon, noticeId: NEW_FEATURE_NOTICES.loadBalancer },
       { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.companyCollaboration, featureFlag: () => !authStore.isSimpleMode },
       { path: '/admin/oauth-apps', label: t('apps.title'), icon: KeyIcon, featureFlag: () => authStore.isAdmin },
+      ...PAOFU_OPS_MENU_ITEMS.map((item, index) => ({
+        path: item.path, label: t(item.label), section: t('supplierPortal.ops'), keywords: t('supplierPortal.ops'),
+        icon: [UsersIcon, ProfitBoardIcon, CogIcon][index],
+        featureFlag: () => adminSettingsStore.paofuOpsEnabled === true,
+        noticeId: NEW_FEATURE_NOTICES.paofuOps,
+      })),
     ] },
     { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },

@@ -11,6 +11,7 @@ import (
 )
 
 const SettingKeySupplierInviteToken = "supplier_invite_token"
+const SettingKeyPaofuOpsEnabled = "paofu_ops_enabled"
 
 func (s *SettingService) SupplierInviteToken(ctx context.Context, regenerate bool) (string, error) {
 	if !regenerate {

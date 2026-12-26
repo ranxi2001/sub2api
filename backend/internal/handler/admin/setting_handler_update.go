@@ -464,6 +464,7 @@ type UpdateSettingsRequest struct {
 	RequestCaptureEnabled                 *bool   `json:"request_capture_enabled"`
 	RequestCaptureQuotaMiB                *int64  `json:"request_capture_quota_mib"`
 	RequestCaptureRetentionDays           *int    `json:"request_capture_retention_days"`
+	PaofuOpsEnabled                       *bool   `json:"paofu_ops_enabled"`
 	ExcelBPSImageMode                     *string `json:"excel_bps_image_mode"`
 	ExcelBPSImageRelayEnabled             *bool   `json:"excel_bps_image_relay_enabled"`
 	ExcelBPSImageBaseURL                  *string `json:"excel_bps_image_base_url"`
@@ -2051,6 +2052,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.RequestCaptureEnabled
 		}(),
+		PaofuOpsEnabled: func() bool {
+			if req.PaofuOpsEnabled != nil {
+				return *req.PaofuOpsEnabled
+			}
+			return previousSettings.PaofuOpsEnabled
+		}(),
 		RequestCaptureQuotaMiB: func() int64 {
 			if req.RequestCaptureQuotaMiB != nil {
 				return *req.RequestCaptureQuotaMiB
@@ -3219,6 +3226,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		RequestCaptureEnabled:                 updatedSettings.RequestCaptureEnabled,
 		RequestCaptureQuotaMiB:                updatedSettings.RequestCaptureQuotaMiB,
 		RequestCaptureRetentionDays:           updatedSettings.RequestCaptureRetentionDays,
+		PaofuOpsEnabled:                       updatedSettings.PaofuOpsEnabled,
 		ExcelBPSImageMode:                     updatedSettings.ExcelBPSImageMode,
 		ExcelBPSImageRelayEnabled:             updatedSettings.ExcelBPSImageRelayEnabled,
 		ExcelBPSImageMaxImageMiB:              updatedSettings.ExcelBPSImageMaxImageMiB,

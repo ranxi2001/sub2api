@@ -30,6 +30,7 @@ import { useAuthStore } from '@/stores/auth'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { smartOpsMenuPath } from '@/utils/smartOpsSidebar'
+import { PAOFU_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -62,6 +63,8 @@ const items = computed((): SmartOpsNavItem[] => [
     { path: '/admin/collaboration', label: 'companySites.adminTitle', noticeId: NEW_FEATURE_NOTICES.companyCollaboration },
   ] : []),
   ...(authStore.isAdmin ? [{ path: '/admin/oauth-apps', label: 'apps.title' }] : []),
+  ...(authStore.isAdmin && adminSettingsStore.paofuOpsEnabled
+    ? PAOFU_OPS_MENU_ITEMS.map(item => ({ ...item, noticeId: NEW_FEATURE_NOTICES.paofuOps })) : []),
 ])
 
 // On narrow screens scroll only the tab strip, leaving the page scroll position alone.

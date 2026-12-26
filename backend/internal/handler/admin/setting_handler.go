@@ -474,6 +474,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		RequestCaptureEnabled:                 settings.RequestCaptureEnabled,
 		RequestCaptureQuotaMiB:                settings.RequestCaptureQuotaMiB,
 		RequestCaptureRetentionDays:           settings.RequestCaptureRetentionDays,
+		PaofuOpsEnabled:                       settings.PaofuOpsEnabled,
 		ExcelBPSImageMode:                     settings.ExcelBPSImageMode,
 		ExcelBPSImageRelayEnabled:             settings.ExcelBPSImageRelayEnabled,
 		ExcelBPSImageBaseURL:                  settings.ExcelBPSImageBaseURL,
