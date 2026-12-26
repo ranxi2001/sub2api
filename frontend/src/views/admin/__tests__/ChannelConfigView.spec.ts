@@ -9,6 +9,7 @@ vi.mock('@/components/layout/AppLayout.vue',()=>({default:{template:'<main><slot
 vi.mock('@/components/admin/operations/SmartOpsNav.vue',()=>({default:{template:'<nav />'}}))
 vi.mock('@/components/common/NewFeatureBadge.vue',()=>({default:{template:'<span />'}}))
 vi.mock('@/components/admin/operations/ProfitAnalytics.vue',()=>({default:{template:'<div data-testid="profit" />'}}))
+vi.mock('@/components/admin/operations/MatureProvidersPanel.vue',()=>({default:{template:'<div data-testid="providers" />'}}))
 vi.mock('../AccountOpsView.vue',()=>({default:{template:'<div data-testid="accounts" />'}}))
 vi.mock('@/api/admin/upstreamChannels',()=>({listUpstreamChannels:vi.fn(async()=>({items:[],total:0})),getUpstreamChannel:vi.fn(),saveUpstreamChannel:vi.fn(),deleteUpstreamChannel:vi.fn(),getChannelMembers:vi.fn(async()=>[])}))
 vi.mock('@/api/admin/matureProviders',()=>({listProviders:vi.fn(async()=>({items:[],total:0}))}))
@@ -29,6 +30,9 @@ describe('channel configuration',()=>{
   expect(w.find('[data-testid="channel-directory"]').exists()).toBe(true)
   expect(w.find('[data-testid="profit"]').exists()).toBe(false)
   expect(w.find('[data-testid="accounts"]').exists()).toBe(true)
+  // Providers are managed on the page itself, above the channel directory.
+  await vi.waitFor(() => expect(w.find('[data-testid="providers"]').exists()).toBe(true))
+  expect(w.html().indexOf('data-testid="providers"')).toBeLessThan(w.html().indexOf('data-testid="channel-directory"'))
   w.unmount()
  })
 })

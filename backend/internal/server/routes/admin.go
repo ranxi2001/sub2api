@@ -1169,6 +1169,9 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		h.Admin.Account.SetUpstreamChannelService(h.Admin.Channel.UpstreamChannelService())
 		h.Admin.Account.SetMatureProviderCatalog(h.Admin.Channel)
 		h.Admin.Account.StartPoolJobs()
+		admin.GET("/providers/usage", h.Admin.Account.ProviderUsage)
+		admin.POST("/providers/:id/accounts", h.Admin.Account.AddProviderAccounts)
+		admin.DELETE("/providers/:id/accounts/:account_id", h.Admin.Account.RemoveProviderAccount)
 	}
 	admin.GET("/upstream-channels", h.Admin.Channel.ListUpstreamChannels)
 	admin.POST("/upstream-channels", h.Admin.Channel.MutateUpstreamChannel)

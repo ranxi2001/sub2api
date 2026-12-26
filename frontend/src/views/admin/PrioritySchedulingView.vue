@@ -159,7 +159,6 @@
   </AppLayout>
 </template>
 <script setup lang="ts">
-import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import { nextTick, computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'

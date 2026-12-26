@@ -64,7 +64,11 @@ func ProvideAdminHandlers(
 	settingService *service.SettingService,
 	openAIGatewayService *service.OpenAIGatewayService,
 	autoCredit service.AutoCreditRepository,
+	accountRepo service.AccountRepository,
 ) *AdminHandlers {
+	if members, ok := accountRepo.(service.ProviderAccountRepository); ok {
+		accountHandler.SetProviderAccounts(members)
+	}
 	userHandler.SetAutoCredit(autoCredit)
 	accountHandler.SetUpstreamBillingProbeService(upstreamBillingProbe)
 	accountHandler.SetOllamaCloudUsageService(ollamaCloudUsage)

@@ -13,6 +13,7 @@
         <StatCard :title="t('channelConfig.linked')" :value="linked?.length ?? '—'" :icon="linkIcon" icon-variant="success" />
         <StatCard :title="t('channelConfig.alerts')" :value="alerts ?? '—'" :icon="alertIcon" icon-variant="warning" />
       </div>
+      <MatureProvidersPanel @changed="loadProviders" />
       <section class="card min-w-0 overflow-hidden" data-testid="channel-directory">
         <div class="flex flex-wrap items-center justify-between gap-3 p-5">
           <h2 class="text-lg font-semibold">{{ t('channelConfig.directory') }}</h2>
@@ -131,7 +132,6 @@
             <button class="btn btn-secondary ml-2" :disabled="busy" @click="open('connections')">{{ t('channelConfig.connections') }}</button>
           </template>
           <template v-if="panel === 'connections'">
-            <MatureProvidersPanel passive @changed="loadProviders" />
             <ProfitProviders @changed="loadProviders" />
           </template>
           <UpstreamPools v-if="panel === 'pools'" in-dialog :user-id="auth.user?.id" />
