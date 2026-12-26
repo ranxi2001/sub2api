@@ -82,7 +82,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 		id := *input.request.GroupID
 		group = &id
 	}
-	snapshot := &PrioritySchedulingSnapshot{PerformanceSource: "account_performance", LatencyPercentile: input.config.LatencyPercentile, LatencyMeasurement: input.config.LatencyMeasurement, LatencyPenaltyMode: input.config.LatencyPenaltyMode, LatencyFallback: input.fallback, MinSamples: input.config.MinSamples, WindowMinutes: input.config.WindowMinutes, ConfigRevision: priorityConfigRevision(input.config), At: input.at, EvaluatedAt: now, Model: priorityHistoryModel(input.request), GroupID: group, Mode: input.config.Mode, SelectionPolicy: "capacity_first", HistoryReady: h.ready(), HistoryStatus: h.status, HistoryObservedAt: h.observed, HistoryWindowEnd: h.windowEnd, HistoryError: h.failure, HistoryRefreshing: h.refreshing, Candidates: make([]PrioritySchedulingScore, 0, len(input.candidates))}
+	snapshot := &PrioritySchedulingSnapshot{PerformanceSource: "account_performance", PerformanceScope: input.config.PerformanceScope, LatencyPercentile: input.config.LatencyPercentile, LatencyMeasurement: input.config.LatencyMeasurement, LatencyPenaltyMode: input.config.LatencyPenaltyMode, LatencyFallback: input.fallback, MinSamples: input.config.MinSamples, WindowMinutes: input.config.WindowMinutes, ConfigRevision: priorityConfigRevision(input.config), At: input.at, EvaluatedAt: now, Model: priorityHistoryModel(input.request), GroupID: group, Mode: input.config.Mode, SelectionPolicy: "capacity_first", HistoryReady: h.ready(), HistoryStatus: h.status, HistoryObservedAt: h.observed, HistoryWindowEnd: h.windowEnd, HistoryError: h.failure, HistoryRefreshing: h.refreshing, Candidates: make([]PrioritySchedulingScore, 0, len(input.candidates))}
 	if input.config.OAuthQuotaPriority {
 		snapshot.SelectionPolicy = "oauth_quota_priority"
 	}
@@ -98,7 +98,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 		}
 		score := applyPriorityCandidate(input.config, &item, h.signals[item.account.ID], now, priors)
 		score.OAuthQuotaRole = role
-		score.ExplorationEligible = item.priorityExploration
+		score.ExplorationEligible = item.priorityExploration || item.priorityTrial
 		score.BoundGroups = priorityAccountGroupCount(item.account)
 		score.CapacityBand = priorityCapacityBand(item)
 		score.SelectionWeight = prioritySelectionWeightWithQuota(item, input.quota[item.account.ID])

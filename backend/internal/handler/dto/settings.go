@@ -429,6 +429,7 @@ type SystemSettings struct {
 	RequestCaptureEnabled                 bool   `json:"request_capture_enabled"`
 	RequestCaptureQuotaMiB                int64  `json:"request_capture_quota_mib"`
 	RequestCaptureRetentionDays           int    `json:"request_capture_retention_days"`
+	PaofuOpsEnabled                       bool   `json:"paofu_ops_enabled"`
 	ExcelBPSImageMode                     string `json:"excel_bps_image_mode"`
 	ExcelBPSImageRelayEnabled             bool   `json:"excel_bps_image_relay_enabled"`
 	ExcelBPSImageBaseURL                  string `json:"excel_bps_image_base_url"`

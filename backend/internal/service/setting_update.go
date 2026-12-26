@@ -798,6 +798,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	}
 	updates[SettingKeySmartOpsHiddenMenuItems] = string(hiddenMenuItems)
 	updates[SettingKeyRequestCaptureEnabled] = strconv.FormatBool(captureConfig.Enabled)
+	updates[SettingKeyPaofuOpsEnabled] = strconv.FormatBool(settings.PaofuOpsEnabled)
 	updates[SettingKeyRequestCaptureQuotaMiB] = strconv.FormatInt(captureConfig.QuotaMiB, 10)
 	updates[SettingKeyRequestCaptureRetentionDays] = strconv.Itoa(captureConfig.RetentionDays)
 	updates[SettingKeyExcelBPSImageMode] = imageRelay.Mode

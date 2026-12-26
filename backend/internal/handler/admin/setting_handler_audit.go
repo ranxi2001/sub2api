@@ -45,6 +45,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.RequestCaptureEnabled != after.RequestCaptureEnabled {
 		changed = append(changed, "request_capture_enabled")
 	}
+	if before.PaofuOpsEnabled != after.PaofuOpsEnabled {
+		changed = append(changed, "paofu_ops_enabled")
+	}
 	if before.RequestCaptureQuotaMiB != after.RequestCaptureQuotaMiB {
 		changed = append(changed, "request_capture_quota_mib")
 	}

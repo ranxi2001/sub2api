@@ -64,7 +64,11 @@ func ProvideAdminHandlers(
 	settingService *service.SettingService,
 	openAIGatewayService *service.OpenAIGatewayService,
 	autoCredit service.AutoCreditRepository,
+	accountRepo service.AccountRepository,
 ) *AdminHandlers {
+	if members, ok := accountRepo.(service.ProviderAccountRepository); ok {
+		accountHandler.SetProviderAccounts(members)
+	}
 	userHandler.SetAutoCredit(autoCredit)
 	accountHandler.SetUpstreamBillingProbeService(upstreamBillingProbe)
 	accountHandler.SetOllamaCloudUsageService(ollamaCloudUsage)
@@ -236,6 +240,7 @@ func ProvideUserHandler(userService *service.UserService, authService *service.A
 func ProvideHandlers(
 	db *sql.DB,
 	client *ent.Client,
+	settings *service.SettingService,
 	adminService service.AdminService,
 	accounts service.AccountRepository,
 	probe *service.AccountTestService,
@@ -278,7 +283,7 @@ func ProvideHandlers(
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
 ) *Handlers {
-	supplierHandler := &SupplierHandler{db: db, client: client, admin: adminService, accounts: accounts, probe: probe, concurrency: concurrency, ops: ops}
+	supplierHandler := &SupplierHandler{db: db, client: client, settings: settings, admin: adminService, accounts: accounts, probe: probe, concurrency: concurrency, ops: ops}
 	return &Handlers{
 		QQBot:            qqBotHandler,
 		Lottery:          lotteryHandler,

@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
   supplierPortal: 'supplier-portal-20261225',
+  paofuOps: 'paofu-ops-v1',
   settingsFieldSearch: 'settings-field-search-v1',
   wanfubaoPayment: 'wanfubao-payment-v1',
   rechargeFeeWaiver: 'recharge-fee-waiver-v1',
@@ -131,7 +132,9 @@ export const NEW_FEATURE_NOTICES = {
   adminErrorPlatform: 'admin-error-platform-filter',
   adminUsagePlatform: 'admin-usage-platform-filter-initial-announcement',
   usageTrendRate: 'usage-trend-tooltip-rpm-tpm-initial-announcement',
+  requestFailover: 'request-failover-20261225',
   priorityCacheWeight: 'priority-cache-weight-initial-announcement',
+  priorityPerformanceScope: 'priority-performance-scope-v1',
   openai409OmitEncryptedHistory: 'openai-409-omit-encrypted-history-beta',
   openaiSameUserContinuation: 'openai-same-user-continuation',
   openaiWebSocketIngress: 'openai-websocket-ingress-adaptive-v1',
@@ -218,6 +221,7 @@ export const NEW_FEATURE_NOTICES = {
   nativeCNPlatforms: 'native-mimo-doubao-hunyuan-platforms-v1',
   openaiRelayIgnoreDefaultTier: 'openai-relay-ignore-default-tier-v1',
   openaiAutoResetWindows: 'openai-auto-reset-windows-v1',
+  providerSharedConcurrency: 'provider-shared-concurrency-v1',
   globalPriceCatalog: 'global-model-price-catalog-v1',
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   catfkRecharge: 'native-catfk-recharge-v1',

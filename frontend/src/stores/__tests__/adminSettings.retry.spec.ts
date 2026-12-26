@@ -67,6 +67,16 @@ describe('request capture setting', () => {
 })
 
 describe('smart operations menu preferences', () => {
+  it('only enables supplier operations with an explicit true setting', async () => {
+    const store = useAdminSettingsStore()
+    expect(store.paofuOpsEnabled).toBe(false)
+    mocks.getSettings.mockResolvedValueOnce({ paofu_ops_enabled: true })
+    await store.fetch()
+    expect(store.paofuOpsEnabled).toBe(true)
+    await store.fetch(true)
+    expect(store.paofuOpsEnabled).toBe(false)
+  })
+
   it('uses defaults for missing preferences and preserves saved choices on refresh', async () => {
     const store = useAdminSettingsStore()
     expect(store.smartOpsHiddenMenuItems).toEqual(DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)

@@ -765,6 +765,8 @@ const routes: RouteRecordRaw[] = [
     }
   },
   { path: '/admin/suppliers', name: 'AdminSuppliers', component: () => import('@/views/admin/SuppliersView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Suppliers', titleKey: 'supplierPortal.adminTitle' } },
+  { path: '/admin/supplier-board', name: 'AdminSupplierBoard', component: () => import('@/views/admin/SupplierBoardView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Supplier group board', titleKey: 'supplierPortal.board' } },
+  { path: '/admin/supplier-settings', name: 'AdminSupplierSettings', component: () => import('@/views/admin/SupplierSettingsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Supplier settings', titleKey: 'supplierPortal.settings' } },
   {
     path: '/admin/plugins',
     name: 'AdminPlugins',

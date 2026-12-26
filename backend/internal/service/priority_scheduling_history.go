@@ -193,7 +193,7 @@ func (s *OpenAIGatewayService) priorityHistory(req OpenAIAccountScheduleRequest,
 			value := *req.GroupID
 			group = &value
 		}
-		query := PrioritySchedulingQuery{LatencyPercentile: c.LatencyPercentile, LatencyMeasurement: c.LatencyMeasurement, TargetTTFTMs: c.TargetTTFTMs, AccountIDs: ids, Model: priorityHistoryModel(req), QualityModel: strings.TrimSpace(req.RequestedModel), GroupID: group, UsageUntil: now, UsageSince: now.Add(-time.Duration(c.WindowMinutes) * time.Minute), QualitySince: now.Add(-time.Duration(c.QualityMaxAgeHours) * time.Hour)}
+		query := PrioritySchedulingQuery{PerModel: c.perModel(), ErrorWindowMinutes: c.ErrorRateWindowMinutes, LatencyPercentile: c.LatencyPercentile, LatencyMeasurement: c.LatencyMeasurement, TargetTTFTMs: c.TargetTTFTMs, AccountIDs: ids, Model: priorityHistoryModel(req), QualityModel: strings.TrimSpace(req.RequestedModel), GroupID: group, UsageUntil: now, UsageSince: now.Add(-time.Duration(c.WindowMinutes) * time.Minute), QualitySince: now.Add(-time.Duration(c.QualityMaxAgeHours) * time.Hour)}
 		if req.ObservationEffortScoped {
 			value := req.ObservationEffort
 			query.ObservationEffort = &value
@@ -269,12 +269,17 @@ func (s *OpenAIGatewayService) priorityHistory(req OpenAIAccountScheduleRequest,
 			// A completed call may commit just after the previous read. Revisit
 			// cold accounts without billing hooks, synthetic samples or a query per
 			// completion. Two workers, 32 scopes and the global rolling launch budget bound SQL.
+			// Per model, some account is nearly always cold; only an entirely cold
+			// scope is worth the shorter interval.
 			ttl := priorityHistoryTTL
+			cold := 0
 			for _, signal := range entry.signals {
 				if signal.Performance == nil || (max(max(signal.Performance.TTFTSamples, signal.Performance.TPSSamples), signal.ProfitSamples) < c.MinSamples) {
-					ttl = priorityHistoryColdTTL
-					break
+					cold++
 				}
+			}
+			if cold > 0 && (!c.perModel() || cold == len(entry.signals)) {
+				ttl = priorityHistoryColdTTL
 			}
 			entry.expires = entry.observed.Add(ttl)
 		}()

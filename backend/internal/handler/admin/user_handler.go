@@ -84,6 +84,7 @@ type CreateUserRequest struct {
 // UpdateUserRequest represents admin update user request
 // 使用指针类型来区分"未提供"和"设置为0"
 type UpdateUserRequest struct {
+	Supplier *bool `json:"supplier"`
 	// Reason is audit-only metadata; the existing middleware records the request body.
 	Reason               string                        `json:"reason" binding:"omitempty,max=500"`
 	Email                string                        `json:"email" binding:"omitempty,email"`
@@ -371,7 +372,11 @@ func (h *UserHandler) Update(c *gin.Context) {
 
 	// 把普通用户提升为管理员属权限敏感操作：需最近完成 step-up 2FA 验证。
 	// 目标已是管理员时（前端编辑表单总是携带 role）不触发，避免日常编辑被打断。
-	if req.Role == service.RoleAdmin || req.Role == service.RoleObserver || req.ObserverGroupIDs != nil {
+	if req.Supplier != nil {
+		if !middleware.EnforceStepUp(c, h.totpService, h.userService, h.settingService) {
+			return
+		}
+	} else if req.Role == service.RoleAdmin || req.Role == service.RoleObserver || req.ObserverGroupIDs != nil {
 		target, err := h.adminService.GetUser(c.Request.Context(), userID)
 		if err != nil {
 			response.ErrorFrom(c, err)
@@ -386,6 +391,7 @@ func (h *UserHandler) Update(c *gin.Context) {
 
 	// 使用指针类型直接传递，nil 表示未提供该字段
 	user, err := h.adminService.UpdateUser(c.Request.Context(), userID, &service.UpdateUserInput{
+		Supplier:             req.Supplier,
 		Email:                req.Email,
 		Password:             req.Password,
 		Username:             req.Username,

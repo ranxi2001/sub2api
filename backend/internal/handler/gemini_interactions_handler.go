@@ -167,6 +167,7 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 
 	hasBoundSession := sessionKey != "" && sessionBoundAccountID > 0
 	maxAccountSwitches := h.maxAccountSwitchesGemini
+	startRequestFailover(c, h.gatewayService, maxAccountSwitches, stream, SSEPingFormatNone)
 	fs := NewFailoverState(maxAccountSwitches, hasBoundSession)
 	fs.SetBoundAccountID(sessionBoundAccountID)
 	stickyGuard := newStickySessionRollbackGuard(h.gatewayService, sessionKey)

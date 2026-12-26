@@ -52,6 +52,7 @@ const {
   getStreamTimeoutSettings,
   getOpenAIResponseHeaderTimeoutSettings,
   updateOpenAIResponseHeaderTimeoutSettings,
+  getRequestFailoverSettings,
   getOpenAIWebSocketIngressSettings,
   updateOpenAIWebSocketIngressSettings,
   getAccountPerformanceSettings,
@@ -97,6 +98,7 @@ const {
   getStreamTimeoutSettings: vi.fn(),
   getOpenAIResponseHeaderTimeoutSettings: vi.fn(),
   updateOpenAIResponseHeaderTimeoutSettings: vi.fn(),
+  getRequestFailoverSettings: vi.fn().mockResolvedValue({ enabled: false, first_output_seconds: 30, high_effort_first_output_seconds: 120, max_timeout_switches: 2 }),
   getOpenAIWebSocketIngressSettings: vi.fn(),
   updateOpenAIWebSocketIngressSettings: vi.fn(),
   getAccountPerformanceSettings: vi.fn(),
@@ -148,6 +150,7 @@ vi.mock("@/api", () => ({
       getStreamTimeoutSettings,
       getOpenAIResponseHeaderTimeoutSettings,
       updateOpenAIResponseHeaderTimeoutSettings,
+      getRequestFailoverSettings,
       getOpenAIWebSocketIngressSettings,
       updateOpenAIWebSocketIngressSettings,
       getAccountPerformanceSettings,
@@ -745,6 +748,23 @@ describe("admin SettingsView Resend provider", () => {
     getProviders.mockResolvedValue({ data: [] });
     fetchPublicSettings.mockResolvedValue(undefined);
     adminSettingsFetch.mockResolvedValue(undefined);
+  });
+
+  it('persists the opt-in supplier operations switch through admin settings', async () => {
+    settingsRoute.query = { tab: 'features' };
+    const wrapper = mountView();
+    await flushPromises();
+    const toggle = wrapper.get<HTMLInputElement>('#paofu-ops-enabled');
+    expect(toggle.element.checked).toBe(false);
+    await toggle.setValue(true);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ paofu_ops_enabled: true }));
+    wrapper.unmount();
+    const reloaded = mountView();
+    await flushPromises();
+    expect(reloaded.get<HTMLInputElement>('#paofu-ops-enabled').element.checked).toBe(true);
+    reloaded.unmount();
   });
 
   it('persists the error balance display mode and resolves its settings anchor', async () => {

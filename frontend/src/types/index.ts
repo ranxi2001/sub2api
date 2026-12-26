@@ -153,6 +153,7 @@ export interface ActionCaptchaRequestProof extends Partial<TencentCaptchaRequest
 }
 
 export interface RegisterRequest {
+  supplier_invite_token?: string
   email: string
   password: string
   verify_code?: string
@@ -2530,6 +2531,7 @@ export interface ObserverSetupOptions {
 }
 
 export interface UpdateUserRequest {
+  supplier?: boolean
   /** Optional operation reason recorded by the admin audit middleware, not user notes. */
   reason?: string
   email?: string

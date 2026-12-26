@@ -44,6 +44,9 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 	if isClientCanceledTransportError(ctx, err) {
 		return err
 	}
+	if failover := firstOutputTimeoutFailover(ctx, c, account, s.rateLimitService, err); failover != nil {
+		return failover
+	}
 	safeErr := sanitizeUpstreamErrorMessage(err.Error())
 	setOpsUpstreamError(c, 0, safeErr, "")
 	event.ProxyID, event.ProxyName = opsUpstreamProxyAttribution(account)
