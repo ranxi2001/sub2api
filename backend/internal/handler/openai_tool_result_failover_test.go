@@ -129,3 +129,85 @@ func TestOpenAIResponsesToolResultFailover(t *testing.T) {
 		}
 	}
 }
+
+// A client can submit another request even when gateway replay was blocked.
+// Exercise real admission, scheduling and HTTP error handling across requests.
+func TestOpenAIResponsesToolResultPoolBackoff(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"tool_result", issue715Body(true, false)},
+		{"stream", issue715Body(true, true)},
+		{"native_compaction", issue715CompactionBody()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts := issue715AccountsOfType(service.AccountTypeAPIKey)
+			for i := range accounts {
+				accounts[i].GroupIDs = []int64{3132}
+			}
+			accounts[0].Credentials["pool_mode"] = true
+			accounts[0].Credentials["pool_mode_retry_count"] = 3
+			accounts[0].Credentials["pool_mode_retry_status_codes"] = []any{float64(502)}
+			repo := &poolCapacityRepo{openAIWSFailoverHandlerAccountRepoStub: openAIWSFailoverHandlerAccountRepoStub{accounts: accounts}}
+
+			const failure = `{"error":{"message":"The service is temporarily unavailable.","type":"upstream_error"}}`
+			const fresh = `{"model":"gpt-5.1","input":"independent request","stream":false}`
+			success := func(id, model, output string) *http.Response {
+				return poolCapacityResponse(200, "application/json", fmt.Sprintf(`{"id":%q,"model":%q,"status":"completed","error":null,"output":[%s],"usage":{"input_tokens":5,"output_tokens":3}}`, id, model, output), "")
+			}
+			call := gjson.Get(tc.body, "input.#(type==function_call)").Raw
+			upstream := newAstraProCapturedUpstream(
+				success("resp_owner", "gpt-5.1", issue715Agent+","+call),
+				poolCapacityResponse(502, "application/json", failure, ""),
+				poolCapacityResponse(502, "application/json", failure, ""),
+				success("resp_other_model", "gpt-5.2", ""),
+				success("resp_independent", "gpt-5.1", ""),
+			)
+			h := newPoolCapacityHandler(t, repo, upstream)
+			first := issue758Request(t, h, strings.Replace(issue715Body(false, false), issue715Agent+",", "", 1))
+			require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+			for attempt := range 2 {
+				r := issue758Request(t, h, tc.body)
+				_, ids, _ := upstream.snapshot()
+				require.Len(t, ids, 2+attempt, "one send per client submission; no same-request replay")
+				require.Equal(t, http.StatusConflict, r.Code, r.Body.String())
+				require.Equal(t, "tool_result_delivery_unknown", gjson.GetBytes(r.Body.Bytes(), "error.code").String())
+				require.Equal(t, "false", r.Header().Get("X-Should-Retry"))
+			}
+			wait := issue758Request(t, h, tc.body)
+			require.Equal(t, http.StatusServiceUnavailable, wait.Code, wait.Body.String())
+			require.NotEmpty(t, wait.Header().Get("Retry-After"))
+			require.Equal(t, "encrypted_agent_recovery_owner_overloaded", gjson.GetBytes(wait.Body.Bytes(), "error.code").String())
+			_, ids, _ := upstream.snapshot()
+			require.Equal(t, []int64{1, 1, 1}, ids, "a bound request must wait without sending to either account")
+
+			status, answer := issue715Request(t, h, strings.Replace(fresh, "gpt-5.1", "gpt-5.2", 1), 99, "fixture-other-model", false)
+			require.Equal(t, http.StatusOK, status, answer)
+			status, answer = issue715Request(t, h, fresh, 99, "fixture-independent", false)
+			require.Equal(t, http.StatusOK, status, answer)
+			_, ids, bodies := upstream.snapshot()
+			require.Equal(t, []int64{1, 1, 1, 1, 2}, ids)
+			require.NotContains(t, string(bodies[4]), "fc_715_once")
+			require.Zero(t, repo.modelWrites)
+		})
+	}
+}
+
+func TestOpenAIResponsesToolResultCompactContextErrorDoesNotRetry(t *testing.T) {
+	accounts := issue715AccountsOfType(service.AccountTypeAPIKey)
+	call := gjson.Get(issue715CompactionBody(), "input.#(type==function_call)").Raw
+	upstream := newAstraProCapturedUpstream(
+		poolCapacityResponse(200, "application/json", `{"id":"resp_owner","model":"gpt-5.1","status":"completed","error":null,"output":[`+issue715Agent+","+call+`],"usage":{"input_tokens":5,"output_tokens":3}}`, ""),
+		poolCapacityResponse(502, "application/json", `{"error":{"code":"context_length_exceeded","message":"maximum context length exceeded"}}`, ""),
+	)
+	h := newOpenAIResponsesFailoverTestHandler(t, upstream, accounts...)
+	h.cfg.Gateway.OpenAICompactModel = "gpt-5.2"
+	first := issue758Request(t, h, strings.Replace(issue715Body(false, false), issue715Agent+",", "", 1))
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	rec := issue758Request(t, h, issue715CompactionBody())
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	require.Equal(t, "context_length_exceeded", gjson.GetBytes(rec.Body.Bytes(), "error.code").String())
+	_, ids, _ := upstream.snapshot()
+	require.Equal(t, []int64{1, 1}, ids)
+}

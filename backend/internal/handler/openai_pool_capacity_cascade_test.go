@@ -115,7 +115,7 @@ func poolCapacityAccount(id int64, priority int, pool bool) service.Account {
 	}
 }
 
-func newPoolCapacityRouter(t *testing.T, repo *poolCapacityRepo, upstream service.HTTPUpstream) *gin.Engine {
+func newPoolCapacityHandler(t *testing.T, repo *poolCapacityRepo, upstream service.HTTPUpstream) *OpenAIGatewayHandler {
 	t.Helper()
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Default.RateMultiplier = 1
@@ -128,6 +128,12 @@ func newPoolCapacityRouter(t *testing.T, repo *poolCapacityRepo, upstream servic
 		nil, nil, nil, nil, nil, nil, nil)
 	h := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(nil), billingCache,
 		service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
+	return h
+}
+
+func newPoolCapacityRouter(t *testing.T, repo *poolCapacityRepo, upstream service.HTTPUpstream) *gin.Engine {
+	t.Helper()
+	h := newPoolCapacityHandler(t, repo, upstream)
 	groupID := int64(99)
 	apiKey := &service.APIKey{ID: 100, GroupID: &groupID, User: &service.User{ID: 101, Status: service.StatusActive},
 		Group: &service.Group{ID: groupID, Platform: service.PlatformOpenAI, Status: service.StatusActive}}
