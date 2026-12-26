@@ -69,6 +69,20 @@ func TestSameAccountRetryDelayFor(t *testing.T) {
 	})
 }
 
+func TestRequestSameAccountRetryRequiresOptInToSkipRejectedRelayKey(t *testing.T) {
+	failure := &service.UpstreamFailoverError{
+		StatusCode:             http.StatusTooManyRequests,
+		ResponseBody:           []byte(`{"error":{"code":"insufficient_user_quota"}}`),
+		RetryableOnSameAccount: true,
+	}
+	require.True(t, requestSameAccountRetryAllowed(t.Context(), failure, 0, 1))
+	enabled := service.WithRequestFailover(t.Context(), &service.RequestFailover{})
+	require.False(t, requestSameAccountRetryAllowed(enabled, failure, 0, 1))
+	failure.ResponseBody = []byte(`{"error":{"message":"Too many requests"}}`)
+	require.True(t, requestSameAccountRetryAllowed(enabled, failure, 0, 1))
+	require.False(t, requestSameAccountRetryAllowed(enabled, failure, 1, 1))
+}
+
 func TestSameAccountRetryAllowedUsesDeadlineInsteadOfPoolCount(t *testing.T) {
 	err := &service.UpstreamFailoverError{
 		RetryableOnSameAccount:   true,

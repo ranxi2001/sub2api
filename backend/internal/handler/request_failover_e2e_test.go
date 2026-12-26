@@ -216,6 +216,7 @@ func answerStream(stream string, thenHang bool) relayAnswer {
 const relayBusy = `{"error":{"type":"upstream_error","message":"Upstream request failed"}}`
 
 func TestRequestFailoverEndToEnd(t *testing.T) {
+	const enabled = `{"enabled":true}`
 	const fast = `{"enabled":true,"first_output_seconds":5,"high_effort_first_output_seconds":5,"max_timeout_switches":2}`
 	for _, route := range failoverE2ERoutes() {
 		t.Run(route.name, func(t *testing.T) {
@@ -224,7 +225,7 @@ func TestRequestFailoverEndToEnd(t *testing.T) {
 				e := &failoverE2E{}
 				a := e.relay(t, "a", answerStatus(http.StatusBadGateway, relayBusy))
 				b := e.relay(t, "b", answerStream(route.success, false))
-				gateway := e.gateway(t, route.platform, "",
+				gateway := e.gateway(t, route.platform, enabled,
 					failoverE2EAccount(1, route.platform, "a1", a), failoverE2EAccount(2, route.platform, "a2", a), failoverE2EAccount(3, route.platform, "b1", b))
 				status, body := route.post(t, gateway)
 				require.Equal(t, http.StatusOK, status, body)
@@ -232,11 +233,11 @@ func TestRequestFailoverEndToEnd(t *testing.T) {
 				require.Equal(t, []string{"a1", "b1"}, e.keys(), "the second key of the broken provider must be skipped")
 			})
 
-			t.Run("switched off", func(t *testing.T) {
+			t.Run("off by default", func(t *testing.T) {
 				e := &failoverE2E{}
 				a := e.relay(t, "a", answerStatus(http.StatusBadGateway, relayBusy))
 				b := e.relay(t, "b", answerStream(route.success, false))
-				gateway := e.gateway(t, route.platform, `{"enabled":false}`,
+				gateway := e.gateway(t, route.platform, "",
 					failoverE2EAccount(1, route.platform, "a1", a), failoverE2EAccount(2, route.platform, "a2", a), failoverE2EAccount(3, route.platform, "b1", b))
 				status, body := route.post(t, gateway)
 				require.Equal(t, http.StatusOK, status, body)
@@ -252,7 +253,7 @@ func TestRequestFailoverEndToEnd(t *testing.T) {
 					}
 					answerStream(route.success, false)(w, r, attempt)
 				})
-				gateway := e.gateway(t, route.platform, "", failoverE2EAccount(1, route.platform, "a1", a))
+				gateway := e.gateway(t, route.platform, enabled, failoverE2EAccount(1, route.platform, "a1", a))
 				status, body := route.post(t, gateway)
 				require.Equal(t, http.StatusOK, status, body)
 				require.Contains(t, body, "all good")
@@ -265,7 +266,7 @@ func TestRequestFailoverEndToEnd(t *testing.T) {
 				e := &failoverE2E{}
 				a := e.relay(t, "a", answerStatus(http.StatusBadRequest, `{"error":{"type":"invalid_request_error","message":"max_tokens is too large"}}`))
 				b := e.relay(t, "b", answerStream(route.success, false))
-				gateway := e.gateway(t, route.platform, "", failoverE2EAccount(1, route.platform, "a1", a), failoverE2EAccount(3, route.platform, "b1", b))
+				gateway := e.gateway(t, route.platform, enabled, failoverE2EAccount(1, route.platform, "a1", a), failoverE2EAccount(3, route.platform, "b1", b))
 				status, _ := route.post(t, gateway)
 				require.Equal(t, http.StatusBadRequest, status)
 				require.Equal(t, []string{"a1"}, e.keys())

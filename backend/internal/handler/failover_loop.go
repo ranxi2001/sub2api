@@ -83,12 +83,15 @@ func sameAccountRetryDelayFor(failoverErr *service.UpstreamFailoverError, retryC
 	return delay
 }
 
+// Only requests that opted into automatic switching should suppress a retry
+// based on a relay's key or balance error.
+func requestSameAccountRetryAllowed(ctx context.Context, failoverErr *service.UpstreamFailoverError, retryCount, retryLimit int) bool {
+	return sameAccountRetryAllowed(failoverErr, retryCount, retryLimit) &&
+		(service.RequestFailoverFromContext(ctx) == nil || !failoverErr.RelayAccountUnusable())
+}
+
 func sameAccountRetryAllowed(failoverErr *service.UpstreamFailoverError, retryCount, retryLimit int) bool {
 	if failoverErr == nil || !failoverErr.RetryableOnSameAccount {
-		return false
-	}
-	// A rejected key or an empty balance stays that way.
-	if failoverErr.RelayAccountUnusable() {
 		return false
 	}
 	if !sameAccountRetryDeadlineAllows(failoverErr) {
@@ -298,7 +301,7 @@ func (s *FailoverState) HandleFailoverError(
 
 	// 同账号重试不算切换账号，粘性会话仅在实际切换时强制缓存计费。
 	retryCount := s.SameAccountRetryCount[accountID]
-	sameAccountRetry := sameAccountRetryAllowed(failoverErr, retryCount, retryLimit)
+	sameAccountRetry := requestSameAccountRetryAllowed(ctx, failoverErr, retryCount, retryLimit)
 	if !sameAccountRetry && failoverErr.SameAccountRetryOnly() {
 		return FailoverExhausted
 	}

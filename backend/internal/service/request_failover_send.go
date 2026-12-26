@@ -178,8 +178,11 @@ func sendWithFailover(req *http.Request, account *Account, send func(*http.Reque
 	}
 	request := readFailoverRequest(req, protocol, body)
 	resp, err := sendUntilFirstOutput(req, state, turn, request, send)
-	if err == nil && resp != nil && resp.StatusCode < http.StatusBadRequest {
-		state.attemptAnswered(context.WithoutCancel(ctx), turn, seed, renewed)
+	// Remember ambiguous resets before protocol handlers normalize them to
+	// a 502 indistinguishable from an explicit relay rejection.
+	answered := err == nil && resp != nil && resp.StatusCode < http.StatusBadRequest
+	if answered || isOpenAIUpstreamConnectionResetError(err) {
+		state.finishSessionRetry(context.WithoutCancel(ctx), turn, seed, renewed, answered)
 	}
 	return resp, err
 }
@@ -248,14 +251,9 @@ func sendUntilFirstOutput(req *http.Request, state *RequestFailover, turn *failo
 	if !settled.CompareAndSwap(false, true) {
 		return giveUp(resp)
 	}
+	// A broken stream is still an accepted response. Pass the buffered
+	// opening and the original read error to the protocol's stream handler.
 	resp.Body = stream
-	if stream.err != nil && stream.opened && !stream.started && !relayRestarts {
-		_ = stream.Close()
-		if errors.Is(stream.err, io.EOF) {
-			return nil, fmt.Errorf("upstream stream ended before any output: %w", io.ErrUnexpectedEOF)
-		}
-		return nil, fmt.Errorf("upstream stream broke before any output: %w", stream.err)
-	}
 	return resp, nil
 }
 
@@ -266,9 +264,7 @@ type firstOutputBody struct {
 	cancel context.CancelFunc
 	held   []byte
 	err    error
-	// opened is set once an event that announces an answer was seen, started
-	// once the answer itself began.
-	opened  bool
+	// started is set once the answer itself began.
 	started bool
 	// keepOpening replays the opening events even if an error follows them.
 	keepOpening bool
@@ -310,7 +306,6 @@ func (b *firstOutputBody) inspect(line []byte) {
 		if len(value) == 0 {
 			return
 		}
-		b.opened = true
 		b.started = streamEventHasOutput(value)
 		// An error instead of an answer: without the opening events the relay can
 		// still tell that the customer has received nothing.

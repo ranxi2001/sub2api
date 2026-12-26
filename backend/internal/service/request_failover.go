@@ -48,8 +48,10 @@ type RequestFailover struct {
 	timeouts int
 	// retry is the last failed account that is worth one more try with a new
 	// session when nothing else is left.
-	retry     *failoverTurn
-	retryUsed bool
+	retry *failoverTurn
+	// Closed after the extra attempt, or once a POST may have been accepted.
+	// The existing scheduler can still select a different eligible account.
+	retryClosed bool
 }
 
 type failedSite struct {
@@ -172,7 +174,7 @@ func (s *RequestFailover) RecordFailure(accountID int64, failure *UpstreamFailov
 		site.failures++
 		site.avoid = site.avoid || !sameAccount
 	}
-	if !sameAccount && (turn.site != "" || timedOut) {
+	if !sameAccount && !s.retryClosed && (turn.site != "" || timedOut) {
 		s.retry = turn
 	}
 }
@@ -268,11 +270,11 @@ func (s *RequestFailover) pickAwayFromFailedSites(ctx context.Context, choice fa
 func (s *RequestFailover) retryFailedAccount(ctx context.Context, choice failoverChoice) *AccountSelectionResult {
 	s.mu.Lock()
 	failed := s.retry
-	if failed == nil || s.retryUsed || choice.pinned {
+	if failed == nil || s.retryClosed || choice.pinned {
 		s.mu.Unlock()
 		return nil
 	}
-	s.retryUsed = true
+	s.retryClosed = true
 	s.mu.Unlock()
 
 	slot, err := choice.acquire(ctx, failed.account.ID, failed.account.Concurrency)
@@ -372,9 +374,9 @@ func relaySite(account *Account) string {
 // another account, or waiting is the only useful thing to do.
 func (s *RequestFailover) canMoveOn(ctx context.Context, turn *failoverTurn) bool {
 	s.mu.Lock()
-	retryUsed := s.retryUsed
+	retryClosed := s.retryClosed
 	s.mu.Unlock()
-	if turn.site != "" && !retryUsed {
+	if turn.site != "" && !retryClosed {
 		return true
 	}
 	if turn.choice.alternatives == nil {
@@ -453,11 +455,15 @@ func (s *RequestFailover) upstreamSession(ctx context.Context, turn *failoverTur
 	return turn.saved, false
 }
 
-// attemptAnswered runs when the upstream has accepted the request.
-func (s *RequestFailover) attemptAnswered(ctx context.Context, turn *failoverTurn, seed string, renewed bool) {
+// A successful response or a reset after connecting can both mean the POST
+// was consumed. Discard even an earlier retry candidate. Only remember a
+// renewed session if the upstream actually answered.
+func (s *RequestFailover) finishSessionRetry(ctx context.Context, turn *failoverTurn, seed string, renewed, answered bool) {
 	s.mu.Lock()
-	first := !turn.answered
-	turn.answered = true
+	s.retryClosed = true
+	s.retry = nil
+	first := answered && !turn.answered
+	turn.answered = turn.answered || answered
 	s.mu.Unlock()
 	if first && renewed && turn.choice.sessions != nil && turn.choice.conversation != "" {
 		_ = turn.choice.sessions.SetRenewedSession(ctx, turn.account.ID, turn.choice.conversation, seed, renewedSessionTTL)

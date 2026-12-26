@@ -26,7 +26,7 @@ func TestRequestFailoverSettingsAdmin(t *testing.T) {
 
 	status, data := call(http.MethodGet, "", h.GetRequestFailoverSettings)
 	require.Equal(t, http.StatusOK, status)
-	require.JSONEq(t, `{"enabled":true,"first_output_seconds":30,"high_effort_first_output_seconds":120,"max_timeout_switches":2}`, data.Raw)
+	require.JSONEq(t, `{"enabled":false,"first_output_seconds":30,"high_effort_first_output_seconds":120,"max_timeout_switches":2}`, data.Raw)
 
 	for _, body := range []string{
 		`[`, `{"first_output_seconds":4}`, `{"first_output_seconds":1801}`, `{"first_output_seconds":1.5}`,
@@ -39,6 +39,10 @@ func TestRequestFailoverSettingsAdmin(t *testing.T) {
 	require.Empty(t, repo.values, "a rejected value must not be saved")
 
 	status, data = call(http.MethodPut, `{"first_output_seconds":45}`, h.UpdateRequestFailoverSettings)
+	require.Equal(t, http.StatusOK, status)
+	require.JSONEq(t, `{"enabled":false,"first_output_seconds":45,"high_effort_first_output_seconds":120,"max_timeout_switches":2}`, data.Raw)
+
+	status, data = call(http.MethodPut, `{"enabled":true}`, h.UpdateRequestFailoverSettings)
 	require.Equal(t, http.StatusOK, status)
 	require.JSONEq(t, `{"enabled":true,"first_output_seconds":45,"high_effort_first_output_seconds":120,"max_timeout_switches":2}`, data.Raw)
 

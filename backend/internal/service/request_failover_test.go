@@ -102,6 +102,12 @@ func upstreamFailure(status int) *UpstreamFailoverError {
 	return &UpstreamFailoverError{StatusCode: status}
 }
 
+func enabledTestFailover() *RequestFailover {
+	settings := DefaultRequestFailoverSettings()
+	settings.Enabled = true
+	return newRequestFailover(settings, 10)
+}
+
 func TestRequestFailoverChoosesAnotherProviderFirst(t *testing.T) {
 	newPool := func() *failoverPool {
 		return &failoverPool{full: map[int64]bool{}, accounts: []Account{
@@ -120,7 +126,7 @@ func TestRequestFailoverChoosesAnotherProviderFirst(t *testing.T) {
 		require.NoError(t, err)
 		return selection.Account.ID
 	}
-	state := func() *RequestFailover { return newRequestFailover(DefaultRequestFailoverSettings(), 10) }
+	state := enabledTestFailover
 
 	t.Run("busy or broken provider is left alone", func(t *testing.T) {
 		for _, status := range []int{429, 500, 502, 503, 504, 529} {
@@ -190,7 +196,7 @@ func TestRequestFailoverRetriesTheOnlyAccountOnce(t *testing.T) {
 	start := func(t *testing.T, failure *UpstreamFailoverError) *RequestFailover {
 		t.Helper()
 		pool.acquired = nil
-		s := newRequestFailover(DefaultRequestFailoverSettings(), 10)
+		s := enabledTestFailover()
 		_, _, err := s.choose(t.Context(), pool.choice(nil))
 		require.NoError(t, err)
 		s.RecordFailure(1, failure, false)
@@ -270,6 +276,37 @@ func sentBody(t *testing.T, req *http.Request) string {
 	return string(raw)
 }
 
+func TestRequestFailoverDoesNotReuseEarlierCandidateAfterAmbiguousSend(t *testing.T) {
+	for _, err := range []error{io.EOF, io.ErrUnexpectedEOF, nil} {
+		s := enabledTestFailover()
+		pool := &failoverPool{accounts: []Account{
+			*relayTestAccount(1, "https://a.example"), *relayTestAccount(2, "https://b.example"),
+		}}
+		_, _, pickErr := s.choose(t.Context(), pool.choice(nil))
+		require.NoError(t, pickErr)
+		s.RecordFailure(1, upstreamFailure(502), false)
+		selection, _, pickErr := s.choose(t.Context(), pool.choice(map[int64]struct{}{1: {}}))
+		require.NoError(t, pickErr)
+		require.EqualValues(t, 2, selection.Account.ID)
+		req := generationRequest(t, WithRequestFailover(t.Context(), s), "/v1/responses", `{"stream":true}`, nil)
+		resp, sendErr := sendWithFailover(req, selection.Account, func(*http.Request) (*http.Response, error) {
+			if err != nil {
+				return nil, err
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+		})
+		require.ErrorIs(t, sendErr, err)
+		if resp != nil {
+			require.NoError(t, resp.Body.Close())
+		}
+		// Both transport EOF and a later stream failure can become a 502.
+		s.RecordFailure(2, upstreamFailure(502), false)
+		_, _, pickErr = s.choose(t.Context(), pool.choice(map[int64]struct{}{1: {}, 2: {}}))
+		require.ErrorIs(t, pickErr, ErrNoAvailableAccounts)
+		require.Empty(t, pool.acquired)
+	}
+}
+
 func TestRequestFailoverRenewsTheUpstreamSession(t *testing.T) {
 	const userID = `{"device_id":"d1","account_uuid":"","session_id":"11111111-2222-4333-8444-555555555555"}`
 	const legacyUserID = "user_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_account__session_11111111-2222-4333-8444-555555555555"
@@ -279,7 +316,7 @@ func TestRequestFailoverRenewsTheUpstreamSession(t *testing.T) {
 	send := func(t *testing.T, failures int, baseURL, path, body string, header http.Header) (*http.Request, string) {
 		t.Helper()
 		pool := &failoverPool{accounts: []Account{*relayTestAccount(1, baseURL)}}
-		s := newRequestFailover(DefaultRequestFailoverSettings(), 10)
+		s := enabledTestFailover()
 		choice := pool.choice(nil)
 		choice.sessions = sessions
 		selection, _, err := s.choose(t.Context(), choice)
@@ -412,7 +449,7 @@ func TestFirstOutputTimeout(t *testing.T) {
 		if a.others {
 			pool.accounts = append(pool.accounts, *relayTestAccount(2, base))
 		}
-		s := newRequestFailover(DefaultRequestFailoverSettings(), 10)
+		s := enabledTestFailover()
 		choice := pool.choice(nil)
 		choice.pinned = a.pinned
 		selection, _, err := s.choose(t.Context(), choice)
@@ -497,7 +534,7 @@ func TestFirstOutputTimeout(t *testing.T) {
 	t.Run("a client that leaves is not a timeout", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			pool := &failoverPool{accounts: []Account{*relayTestAccount(1, "https://a.example")}}
-			s := newRequestFailover(DefaultRequestFailoverSettings(), 10)
+			s := enabledTestFailover()
 			selection, _, err := s.choose(t.Context(), pool.choice(nil))
 			require.NoError(t, err)
 			ctx, leave := context.WithTimeout(WithRequestFailover(t.Context(), s), 10*time.Second)
@@ -514,11 +551,18 @@ func TestFirstOutputTimeout(t *testing.T) {
 			broken := func(req *http.Request) (*http.Response, error) {
 				return scriptedStream(req, io.EOF, scriptedChunk{0, start}), nil
 			}
-			_, _, err := run(t, attempt{path: "/v1/messages", answer: broken})
+			body, _, err := run(t, attempt{path: "/v1/messages", answer: broken})
+			require.NoError(t, err)
+			require.Equal(t, start, body, "the opening must reach the stream handler even on EOF")
+
+			body, _, err = run(t, attempt{path: "/v1/messages", answer: func(req *http.Request) (*http.Response, error) {
+				return scriptedStream(req, io.ErrUnexpectedEOF, scriptedChunk{0, start}), nil
+			}})
+			require.Equal(t, start, body)
 			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 
 			// The Responses relay handles this itself.
-			body, _, err := run(t, attempt{answer: broken})
+			body, _, err = run(t, attempt{answer: broken})
 			require.NoError(t, err)
 			require.Equal(t, start, body)
 
@@ -637,7 +681,7 @@ func TestFirstOutputTimeoutPingsTheClient(t *testing.T) {
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 		pool := &failoverPool{accounts: []Account{*relayTestAccount(1, "https://a.example")}}
-		s := newRequestFailover(DefaultRequestFailoverSettings(), 10)
+		s := enabledTestFailover()
 		s.pinger = newFailoverPinger(c, ": keepalive\n\n")
 		selection, _, err := s.choose(t.Context(), pool.choice(nil))
 		require.NoError(t, err)
@@ -721,25 +765,40 @@ func (r *unusableRelayRepo) SetTempUnschedulable(_ context.Context, _ int64, unt
 func TestPoolModePausesAKeyTheRelayRejects(t *testing.T) {
 	account := relayTestAccount(1, "https://a.example")
 	account.Credentials["pool_mode"] = true
-	handle := func(status int, body string) (*unusableRelayRepo, bool) {
+	handle := func(settings string, status int, body string) (*unusableRelayRepo, bool) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/responses", nil)
+		startRequestFailover(c, &SettingService{settingRepo: &failoverSettingRepoStub{value: settings}}, RequestFailoverOptions{})
 		repo := &unusableRelayRepo{}
-		stop := NewRateLimitService(repo, nil, nil, nil, nil).HandleUpstreamError(t.Context(), account, status, http.Header{}, []byte(body))
+		stop := NewRateLimitService(repo, nil, nil, nil, nil).HandleUpstreamError(c.Request.Context(), account, status, http.Header{}, []byte(body))
 		return repo, stop
 	}
-	repo, stop := handle(401, `{"code":"INVALID_API_KEY","message":"Invalid API key"}`)
-	require.True(t, stop)
-	require.Equal(t, relayAccountUnusableReason, repo.reason)
-	require.WithinDuration(t, time.Now().Add(relayAccountUnusableCooldown), repo.until, time.Minute)
+	const enabled = `{"enabled":true}`
+	for status, body := range map[int]string{
+		401: `{"code":"INVALID_API_KEY","message":"Invalid API key"}`,
+		402: "",
+		429: `{"error":{"message":"余额不足"}}`,
+	} {
+		for _, settings := range []string{"", `{"enabled":false}`} {
+			repo, stop := handle(settings, status, body)
+			require.False(t, stop, "status %d, settings %q", status, settings)
+			require.True(t, repo.until.IsZero())
+		}
+		repo, stop := handle(enabled, status, body)
+		require.True(t, stop, "status %d", status)
+		require.Equal(t, relayAccountUnusableReason, repo.reason)
+		require.WithinDuration(t, time.Now().Add(relayAccountUnusableCooldown), repo.until, time.Second)
+	}
 
 	// The relay's own account failed. The relay can pick another one.
-	repo, stop = handle(401, `{"error":{"code":"invalid_api_key","message":"Incorrect API key provided"}}`)
+	repo, stop := handle(enabled, 401, `{"error":{"code":"invalid_api_key","message":"Incorrect API key provided"}}`)
 	require.False(t, stop)
 	require.Empty(t, repo.reason)
 }
 
 func TestSendWithFailoverIgnoresOtherRequests(t *testing.T) {
 	pool := &failoverPool{accounts: []Account{*relayTestAccount(1, "https://a.example")}}
-	s := newRequestFailover(DefaultRequestFailoverSettings(), 10)
+	s := enabledTestFailover()
 	_, _, err := s.choose(t.Context(), pool.choice(nil))
 	require.NoError(t, err)
 	s.RecordFailure(1, upstreamFailure(502), true)

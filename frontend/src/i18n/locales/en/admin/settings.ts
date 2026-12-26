@@ -1439,16 +1439,16 @@ export default {
         description:
           'When a request fails before the customer has received anything, it moves to another account. Another provider comes first. If only the same provider is left, the request is retried with a new session ID so that provider picks a different account. Invalid parameters, oversized input and policy violations are returned without switching.',
         enabled: 'Enable automatic switching',
-        enabledHint: 'When off, requests only move to the next account by priority, whatever its provider, and the wait for the first output has no limit',
+        enabledHint: 'Off by default. Existing retry and timeout rules still apply. When enabled, a rejected key or insufficient balance also pauses the pool-mode account for 2 minutes.',
         timeoutTitle: 'First output timeout',
         timeoutHint:
-          'A streaming request that stays silent for too long moves to another account. After the last switch it waits until the answer arrives. It is never cut off when there is nowhere else to go.',
+          'A streaming request that stays silent for too long moves to another account. This timer stops after the last switch or when there is nowhere else to go. Other gateway timeouts still apply.',
         normalSeconds: 'Normal requests (seconds)',
         normalSecondsHint: '5–1800, default 30',
         highEffortSeconds: 'High-effort requests (seconds)',
         highEffortSecondsHint: '5–1800, default 120',
         maxSwitches: 'Maximum switches',
-        maxSwitchesHint: '0–5, default 2; 0 removes the time limit',
+        maxSwitchesHint: '0–5, default 2. Set to 0 to disable this first output timeout.',
         costHint:
           'The upstream may still charge for the attempt that timed out, and a new session ID means its cache is built again once. Cloudflare closes a silent connection after about 100 seconds, so keep the high-effort limit at 90 or less if your site is behind it.',
         outOfRange: '"{name}" must be a whole number from {min} to {max}',

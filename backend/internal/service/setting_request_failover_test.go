@@ -32,10 +32,11 @@ func (r *failoverSettingRepoStub) Set(_ context.Context, _, value string) error 
 
 func TestRequestFailoverSettingsHotPath(t *testing.T) {
 	defaults := DefaultRequestFailoverSettings()
+	require.False(t, defaults.Enabled)
 	custom := RequestFailoverSettings{Enabled: true, FirstOutputSeconds: 60, HighEffortFirstOutputSeconds: 90, MaxTimeoutSwitches: 1}
 
 	require.False(t, (*SettingService)(nil).requestFailoverSettings(t.Context()).Enabled)
-	for _, broken := range []string{"", "{", `{"first_output_seconds":1}`, `{"first_output_seconds":600}`} {
+	for _, broken := range []string{"", "{", `{}`, `{"enabled":true,"first_output_seconds":1}`, `{"first_output_seconds":600}`} {
 		s := &SettingService{settingRepo: &failoverSettingRepoStub{value: broken}}
 		require.Equal(t, defaults, s.requestFailoverSettings(t.Context()), broken)
 	}

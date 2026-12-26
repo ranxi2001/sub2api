@@ -98,7 +98,7 @@ const {
   getStreamTimeoutSettings: vi.fn(),
   getOpenAIResponseHeaderTimeoutSettings: vi.fn(),
   updateOpenAIResponseHeaderTimeoutSettings: vi.fn(),
-  getRequestFailoverSettings: vi.fn().mockResolvedValue({ enabled: true, first_output_seconds: 30, high_effort_first_output_seconds: 120, max_timeout_switches: 2 }),
+  getRequestFailoverSettings: vi.fn().mockResolvedValue({ enabled: false, first_output_seconds: 30, high_effort_first_output_seconds: 120, max_timeout_switches: 2 }),
   getOpenAIWebSocketIngressSettings: vi.fn(),
   updateOpenAIWebSocketIngressSettings: vi.fn(),
   getAccountPerformanceSettings: vi.fn(),

@@ -27,8 +27,8 @@ const (
 // RequestFailoverSettings controls how a request moves on when an account
 // fails before the customer has received any output.
 type RequestFailoverSettings struct {
-	// Enabled turns on both rules: prefer an account at another provider, and
-	// start a new upstream session when only the same provider is left.
+	// Enabled opts in to provider switching, session renewal, first-output
+	// timeouts and short cooldowns for rejected relay keys in pool mode.
 	Enabled bool `json:"enabled"`
 	// FirstOutputSeconds is how long a streaming request may stay silent
 	// before it moves on. HighEffortFirstOutputSeconds is the longer wait for
@@ -43,7 +43,7 @@ type RequestFailoverSettings struct {
 
 func DefaultRequestFailoverSettings() RequestFailoverSettings {
 	return RequestFailoverSettings{
-		Enabled:                      true,
+		Enabled:                      false,
 		FirstOutputSeconds:           30,
 		HighEffortFirstOutputSeconds: 120,
 		MaxTimeoutSwitches:           2,
