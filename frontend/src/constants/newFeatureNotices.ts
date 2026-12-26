@@ -130,6 +130,7 @@ export const NEW_FEATURE_NOTICES = {
   adminErrorPlatform: 'admin-error-platform-filter',
   adminUsagePlatform: 'admin-usage-platform-filter-initial-announcement',
   usageTrendRate: 'usage-trend-tooltip-rpm-tpm-initial-announcement',
+  requestFailover: 'request-failover-20261225',
   priorityCacheWeight: 'priority-cache-weight-initial-announcement',
   openai409OmitEncryptedHistory: 'openai-409-omit-encrypted-history-beta',
   openaiSameUserContinuation: 'openai-same-user-continuation',

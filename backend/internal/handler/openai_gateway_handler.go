@@ -1169,6 +1169,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
+	startRequestFailover(c, h.gatewayService, maxAccountSwitches, reqStream, SSEPingFormatComment)
 	headerTimeoutRetries := 0
 	// A Forward failure only arms this callback. The legacy account loop
 	// decides when the group is exhausted; never certify while it can retry.
@@ -1886,6 +1887,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
 						if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
 							c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), account.ID, failoverErr))
+							service.RequestFailoverFromContext(c.Request.Context()).RecordFailure(account.ID, failoverErr, true)
 							sameAccountRetryCount[account.ID]++
 							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
 							retryFields := appendUpstreamRetryAfterField([]zap.Field{
@@ -1910,6 +1912,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						return
 					}
 					c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), 0, nil))
+					service.RequestFailoverFromContext(c.Request.Context()).RecordFailure(account.ID, failoverErr, false)
 					h.gatewayService.RecordOpenAIAccountSwitch()
 					failedAccountIDs[account.ID] = struct{}{}
 					if lastFailoverErr == nil ||
@@ -2337,6 +2340,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
+	startRequestFailover(c, h.gatewayService, maxAccountSwitches, reqStream, SSEPingFormatClaude)
 	headerTimeoutRetries := 0
 	var forbiddenBudget grokForbiddenFailoverBudget
 	profitVetoCount := 0
@@ -2650,6 +2654,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
 						if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
 							c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), account.ID, failoverErr))
+							service.RequestFailoverFromContext(c.Request.Context()).RecordFailure(account.ID, failoverErr, true)
 							sameAccountRetryCount[account.ID]++
 							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
 							retryFields := appendUpstreamRetryAfterField([]zap.Field{
@@ -2674,6 +2679,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 						return
 					}
 					c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), 0, nil))
+					service.RequestFailoverFromContext(c.Request.Context()).RecordFailure(account.ID, failoverErr, false)
 					h.gatewayService.RecordOpenAIAccountSwitch()
 					failedAccountIDs[account.ID] = struct{}{}
 					lastFailoverErr = failoverErr

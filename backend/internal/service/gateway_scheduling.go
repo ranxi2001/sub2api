@@ -119,6 +119,44 @@ func (s *GatewayService) SelectAccountForModelWithEffectiveGroup(ctx context.Con
 // metadataUserID: 用于客户端亲和调度，从中提取客户端 ID
 // sub2apiUserID: 系统用户 ID，用于二维亲和调度
 func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (*AccountSelectionResult, error) {
+	selection, _, err := RequestFailoverFromContext(ctx).choose(ctx, failoverChoice{
+		excluded:     excludedIDs,
+		conversation: failoverConversation(groupID, sessionHash),
+		pinned:       geminiCachedContentBoundFromContext(ctx),
+		sessions:     renewedSessionStoreFrom(s.cache),
+		pick: func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+			selection, err := s.selectAccountWithLoadAwareness(ctx, groupID, sessionHash, requestedModel, excluded, metadataUserID, sub2apiUserID)
+			return selection, OpenAIAccountScheduleDecision{}, err
+		},
+		acquire: s.tryAcquireAccountSlot,
+		alternatives: func(ctx context.Context) []Account {
+			return s.failoverAlternatives(ctx, groupID, requestedModel)
+		},
+	})
+	return selection, err
+}
+
+// failoverAlternatives lists the accounts that could serve the model. It skips
+// the finer selection rules: a wrong answer only costs or saves one switch.
+func (s *GatewayService) failoverAlternatives(ctx context.Context, groupID *int64, requestedModel string) []Account {
+	ctx, platform, forced, err := s.resolvePlatform(ctx, groupID, nil, requestedModel)
+	if err != nil {
+		return nil
+	}
+	accounts, _, err := s.listSchedulableAccounts(ctx, groupID, platform, forced)
+	if err != nil {
+		return nil
+	}
+	supported := make([]Account, 0, len(accounts))
+	for i := range accounts {
+		if requestedModel == "" || s.isModelSupportedByAccountInGroup(ctx, &accounts[i], groupID, requestedModel) {
+			supported = append(supported, accounts[i])
+		}
+	}
+	return supported
+}
+
+func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (*AccountSelectionResult, error) {
 	// 调试日志：记录调度入口参数
 	excludedIDsList := make([]int64, 0, len(excludedIDs))
 	for id := range excludedIDs {
@@ -1122,7 +1160,7 @@ func (s *GatewayService) listSchedulableAccounts(ctx context.Context, groupID *i
 	defer func() {
 		if resultErr == nil {
 			accountsResult, resultErr = s.appendGatewayMessagesCandidates(ctx, groupID, platform, accountsResult)
-			accountsResult = filterAPIKeyGroupAccounts(ctx, accountsResult)
+			accountsResult = withoutAvoidedSites(ctx, filterAPIKeyGroupAccounts(ctx, accountsResult))
 			if RequestStreamModeFromContext(ctx) == RequestStreamModeNonStream {
 				filtered := accountsResult[:0]
 				for _, account := range accountsResult {

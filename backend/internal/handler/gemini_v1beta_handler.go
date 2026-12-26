@@ -609,6 +609,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			return
 		}
 	}
+	startRequestFailover(c, h.gatewayService, maxAccountSwitches, stream, SSEPingFormatNone)
 	fs := NewFailoverState(maxAccountSwitches, hasBoundSession)
 	fs.SetBoundAccountID(sessionBoundAccountID)
 	stickyGuard := newStickySessionRollbackGuard(h.gatewayService, sessionKey)

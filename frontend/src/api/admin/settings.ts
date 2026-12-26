@@ -1662,6 +1662,33 @@ export async function updateOpenAIResponseHeaderTimeoutSettings(
   return data;
 }
 
+// ==================== Request failover ====================
+
+/** When a request moves to another account, and how long it may stay silent. */
+export interface RequestFailoverSettings {
+  enabled: boolean;
+  first_output_seconds: number;
+  high_effort_first_output_seconds: number;
+  max_timeout_switches: number;
+}
+
+export async function getRequestFailoverSettings(): Promise<RequestFailoverSettings> {
+  const { data } = await apiClient.get<RequestFailoverSettings>(
+    "/admin/settings/request-failover",
+  );
+  return data;
+}
+
+export async function updateRequestFailoverSettings(
+  settings: RequestFailoverSettings,
+): Promise<RequestFailoverSettings> {
+  const { data } = await apiClient.put<RequestFailoverSettings>(
+    "/admin/settings/request-failover",
+    settings,
+  );
+  return data;
+}
+
 export type OpenAIWebSocketIngressMode = "auto" | "enabled" | "disabled";
 
 export interface OpenAIWebSocketIngressSettings {
@@ -1903,6 +1930,8 @@ export const settingsAPI = {
   updateStreamTimeoutSettings,
   getOpenAIResponseHeaderTimeoutSettings,
   updateOpenAIResponseHeaderTimeoutSettings,
+  getRequestFailoverSettings,
+  updateRequestFailoverSettings,
   getOpenAIWebSocketIngressSettings,
   updateOpenAIWebSocketIngressSettings,
   getAccountPerformanceSettings,

@@ -1421,6 +1421,29 @@ export default {
         saved: '流超时设置保存成功',
         saveFailed: '保存流超时设置失败'
       },
+      requestFailover: {
+        title: '自动换号',
+        description:
+          '客户还没收到内容时，请求失败会自动换号：优先换到另一家服务商；只剩同一家时，换一个会话 ID 再试，让对方换个号来接。参数错误、内容太长、内容违规不换号，直接返回。',
+        enabled: '启用自动换号',
+        enabledHint: '关闭后只按优先级换下一个账号，不区分服务商，也不限制首字等待时间',
+        timeoutTitle: '首字超时',
+        timeoutHint:
+          '流式请求等太久还没有第一个字，就换号重试。换满次数后，最后一次会一直等到出结果。没有别的号可换时不会中断。',
+        normalSeconds: '普通请求（秒）',
+        normalSecondsHint: '5–1800，默认 30',
+        highEffortSeconds: '高推理请求（秒）',
+        highEffortSecondsHint: '5–1800，默认 120',
+        maxSwitches: '最多换几次',
+        maxSwitchesHint: '0–5，默认 2；填 0 不限首字时间',
+        costHint:
+          '超时的那次请求，上游可能照样扣费；换会话 ID 后，上游缓存要重新建一次。如果网站套了 Cloudflare，它等约 100 秒就会断开，高推理时间不建议超过 90 秒。',
+        outOfRange: '“{name}”请填 {min}–{max} 之间的整数',
+        highEffortTooShort: '高推理请求的时间不能比普通请求短',
+        saved: '自动换号设置已保存，约 1 分钟内全部生效',
+        loadFailed: '加载自动换号设置失败',
+        saveFailed: '保存自动换号设置失败'
+      },
       openaiResponseHeaderTimeout: {
         title: 'OpenAI 响应头超时',
         description:

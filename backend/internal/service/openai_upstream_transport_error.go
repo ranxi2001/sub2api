@@ -109,6 +109,9 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 	if errors.As(err, &fileErr) {
 		return writeDeepseekReferenceError(c, fileErr.error)
 	}
+	if failover := firstOutputTimeoutFailover(ctx, c, account, s.rateLimitService, err); failover != nil {
+		return failover
+	}
 	var phaseTimeout *openAIHTTPPhaseTimeout
 	if errors.As(err, &phaseTimeout) {
 		return handleOpenAIHTTPPhaseError(c, account, err)

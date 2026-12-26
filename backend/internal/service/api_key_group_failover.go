@@ -186,11 +186,12 @@ func (s *APIKeyGroupFailover) observeUpstreamResult(ctx context.Context, resp *h
 	var dnsErr *net.DNSError
 	var timeout net.Error
 	var phase *openAIHTTPPhaseTimeout
+	var silent *firstOutputTimeoutError
 	if err != nil && (errors.As(context.Cause(ctx), &phase) || errors.Is(context.Cause(ctx), context.DeadlineExceeded)) {
 		observed = true
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		observed = observed || errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &phase) || (errors.As(err, &timeout) && timeout.Timeout())
+		observed = observed || errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &phase) || errors.As(err, &silent) || (errors.As(err, &timeout) && timeout.Timeout())
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
