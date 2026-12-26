@@ -18,7 +18,7 @@ const authorizeAllGroupsSQL = `INSERT INTO subsite_groups \(subsite_id, group_id
 func TestSubsiteAuthorizeAllNonExclusiveGroups(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	mock.ExpectExec(authorizeAllGroupsSQL).WithArgs(7).WillReturnResult(sqlmock.NewResult(0, 2))
 
 	added, err := NewSubsiteRepository(db).AuthorizeGroups(t.Context(), 7, true, nil)
@@ -30,7 +30,7 @@ func TestSubsiteAuthorizeAllNonExclusiveGroups(t *testing.T) {
 func TestSyncSubsiteGroupAuthorization(t *testing.T) {
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	repo := &groupRepository{sql: db}
 	mock.ExpectExec(`INSERT INTO subsite_groups (subsite_id, group_id, enabled)
 		SELECT s.id, $1, TRUE FROM subsites s WHERE s.status <> 'closed'
@@ -45,13 +45,13 @@ func TestSyncSubsiteGroupAuthorization(t *testing.T) {
 func TestSubsiteCreateKeepsSiteOnAuthorizationFailure(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	mock.ExpectQuery("INSERT INTO subsites").WithArgs(5, "site").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 	mock.ExpectExec(authorizeAllGroupsSQL).WithArgs(7).WillReturnError(errors.New("authorization failed"))
 	mock.ExpectQuery("SELECT .* FROM subsites s WHERE s.id=").WithArgs(7).WillReturnRows(sqlmock.NewRows([]string{
 		"id", "owner_user_id", "status", "site_name", "site_subtitle", "logo_url", "contact_url", "footer_text", "created_at",
-		"admin_password_set", "opening_fee_amount", "opening_fee_status", "markup_rate",
-	}).AddRow(7, 5, "active", "site", "", "", "", "", time.Now(), false, 0, "none", 0))
+		"admin_password_set", "opening_fee_amount", "opening_fee_status", "rebate_mode", "markup_rate",
+	}).AddRow(7, 5, "active", "site", "", "", "", "", time.Now(), false, 0, "none", "", 0))
 
 	site, err := NewSubsiteRepository(db).Create(t.Context(), 5, "site")
 	require.NoError(t, err)
@@ -62,7 +62,7 @@ func TestSubsiteCreateKeepsSiteOnAuthorizationFailure(t *testing.T) {
 func TestSubsiteOpeningRollsBackOnAuthorizationFailure(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	authErr := errors.New("authorization failed")
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT balance FROM users").WithArgs(5).WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(10))
