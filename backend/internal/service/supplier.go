@@ -110,6 +110,16 @@ func scanSupplierRow(rows *sql.Rows, dest ...any) error {
 	return rows.Close()
 }
 
+func LockSupplierDefaultRate(ctx context.Context, client *ent.Client, supplierID int64) (*float64, error) {
+	rows, err := client.QueryContext(ctx, `SELECT default_settlement_rate FROM suppliers WHERE id=$1 AND status='active' AND deleted_at IS NULL FOR SHARE`, supplierID)
+	if err != nil {
+		return nil, err
+	}
+	var rate *float64
+	err = scanSupplierRow(rows, &rate)
+	return rate, err
+}
+
 type supplierActorKey struct{}
 
 func WithSupplierActor(ctx context.Context, id int64) context.Context {
