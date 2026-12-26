@@ -17,11 +17,11 @@ func TestSubsiteAuthorizeGroupsIdempotent(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TABLE subsites(id INTEGER PRIMARY KEY, status TEXT);
-		CREATE TABLE groups(id INTEGER PRIMARY KEY, name TEXT, subsite_distributable BOOLEAN, deleted_at TEXT);
+		CREATE TABLE groups(id INTEGER PRIMARY KEY, name TEXT, is_exclusive BOOLEAN, deleted_at TEXT);
 		CREATE TABLE subsite_groups(subsite_id INTEGER, group_id INTEGER, enabled BOOLEAN,
 			display_name TEXT DEFAULT '', purchase_multiplier REAL, sell_multiplier REAL, markup_override REAL, PRIMARY KEY(subsite_id, group_id));
 		INSERT INTO subsites VALUES (7,'active'),(8,'closed');
-		INSERT INTO groups VALUES (1,'one',TRUE,NULL),(2,'two',TRUE,NULL),(3,'private',FALSE,NULL),(4,'deleted',TRUE,'now');`)
+		INSERT INTO groups VALUES (1,'one',FALSE,NULL),(2,'two',FALSE,NULL),(3,'private',TRUE,NULL),(4,'deleted',FALSE,'now');`)
 	require.NoError(t, err)
 	repo := NewSubsiteRepository(db)
 	ctx := context.Background()

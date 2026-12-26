@@ -113,7 +113,7 @@ func (repo *subsiteRepository) SetOwnerMarkup(ctx context.Context, siteID, owner
 }
 
 const ownerGroupFilter = `sg.subsite_id=s.id AND sg.group_id=g.id AND s.id=$1 AND s.owner_user_id=$2
- AND sg.enabled AND ` + subsiteDistributable + ` AND g.deleted_at IS NULL AND g.status='active'`
+ AND sg.enabled AND NOT g.is_exclusive AND g.deleted_at IS NULL AND g.status='active'`
 
 func (repo *subsiteRepository) OwnerGroups(ctx context.Context, siteID, ownerID int64) ([]service.SubsiteOwnerGroup, error) {
 	rows, err := repo.db.QueryContext(ctx, `SELECT g.id,g.name,sg.display_name,sg.markup_override,NULLIF(sg.sell_multiplier,0)
