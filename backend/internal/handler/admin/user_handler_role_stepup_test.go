@@ -56,6 +56,14 @@ func TestUpdateUserPromoteToAdminRequiresStepUp(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
+func TestSupplierIdentityRequiresStepUp(t *testing.T) {
+	router, _ := setupRoleStepUpRouter(t)
+	for _, enabled := range []bool{true, false} {
+		rec := doJSON(t, router, http.MethodPut, "/api/v1/admin/users/1", map[string]any{"supplier": enabled})
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+	}
+}
+
 func TestUpdateUserKeepAdminRoleSkipsStepUp(t *testing.T) {
 	router, _ := setupRoleStepUpRouter(t)
 
