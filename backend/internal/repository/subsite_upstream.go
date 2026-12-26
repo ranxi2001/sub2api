@@ -19,7 +19,7 @@ func (repo *subsiteRepository) ConfigureUpstream(ctx context.Context, site int64
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = subsiteAffected(tx.ExecContext(ctx, `UPDATE subsites SET rebate_mode=$2,updated_at=now() WHERE id=$1 AND status='active'`, site, mode)); err != nil {
 		return err
 	}

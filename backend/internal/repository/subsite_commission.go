@@ -129,7 +129,7 @@ func (repo *subsiteRepository) Wallet(ctx context.Context, filter service.Commis
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	wallet := &service.CommissionWallet{Entries: []service.CommissionEntry{}}
 	if filter.Site > 0 {
 		if err = lockWallet(ctx, tx, filter.Site, 0); err != nil {
@@ -150,7 +150,7 @@ func (repo *subsiteRepository) Wallet(ctx context.Context, filter service.Commis
 		for due.Next() {
 			var id int64
 			if err = due.Scan(&id); err != nil {
-				due.Close()
+				_ = due.Close()
 				return nil, err
 			}
 			sites = append(sites, id)
@@ -172,7 +172,7 @@ func (repo *subsiteRepository) Wallet(ctx context.Context, filter service.Commis
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var row service.CommissionEntry
 		if err = rows.Scan(&row.ID, &row.Site, &row.Source, &row.Amount, &row.Created, &row.Unlock, &row.Frozen, &row.Request, &row.Operation, &row.Actor, &row.Reason, &row.Mode, &row.Percent, &row.Original, &row.Settlement); err != nil {
@@ -219,7 +219,7 @@ func (repo *subsiteRepository) CommissionAction(ctx context.Context, site, actor
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = lockWallet(ctx, tx, site, owner); err != nil {
 		return "", err
 	}
