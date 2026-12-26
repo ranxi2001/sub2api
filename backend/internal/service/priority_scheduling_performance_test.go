@@ -63,6 +63,7 @@ func TestPriorityUnifiedPerformanceIgnoresLegacyMeasurements(t *testing.T) {
 
 func TestPriorityUnifiedPerformanceHTTPAndUnknownEvidence(t *testing.T) {
 	cfg := DefaultPrioritySchedulingConfig()
+	cfg.PerformanceScope = PriorityPerformanceAccount
 	cfg.ErrorRateWeight = 50
 	signal := performanceFixture(30, 4000, 0)
 	percent := 25.0
@@ -118,6 +119,7 @@ func TestPriorityUnifiedPerformanceSnapshotOwnsMetricPointers(t *testing.T) {
 
 func TestPriorityUnifiedPerformanceStickyUsesSameHTTPSource(t *testing.T) {
 	cfg := DefaultPrioritySchedulingConfig()
+	cfg.PerformanceScope = PriorityPerformanceAccount
 	cfg.Enabled = true
 	signal := performanceFixture(30, 4000, 0)
 	percent := 50.0
